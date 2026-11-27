@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"math"
 	"runtime/pprof"
 	"strings"
 	"sync"
@@ -470,27 +471,26 @@ func TestHandleCapturePprofAllFitsResultBudget(t *testing.T) {
 // a capture runs and the interval restarts when it finishes.
 func TestHandleCapturePprofIntervalRunsFromFinish(t *testing.T) {
 	h := newTestHeartbeatForDiag(t)
-	setCapturePprofCPUDuration(t, 100*time.Millisecond)
-	prev := setCapturePprofMinInterval(20 * time.Millisecond)
-	t.Cleanup(func() { setCapturePprofMinInterval(prev) })
-	goroutine := Command{ID: "g", Type: "capture_pprof", Payload: map[string]any{"profile": "goroutine"}}
+	cpu := 100 * time.Millisecond
+	setCapturePprofCPUDuration(t, cpu)
 
-	done := make(chan string)
+	start := time.Now()
+	done := make(chan string, 1)
 	go func() {
 		done <- handleCapturePprof(h, Command{ID: "cpu", Type: "capture_pprof", Payload: map[string]any{"profile": "cpu"}}).Status
 	}()
-	time.Sleep(50 * time.Millisecond)
-	if res := handleCapturePprof(h, goroutine); !strings.Contains(res.Error, "rate-limited") {
+	for deadline := time.Now().Add(time.Second); capturePprofLastNs.Load() != math.MaxInt64; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("slot was never held during the cpu capture")
+		}
+	}
+	if res := handleCapturePprof(h, Command{ID: "g", Type: "capture_pprof", Payload: map[string]any{"profile": "goroutine"}}); !strings.Contains(res.Error, "rate-limited") {
 		t.Fatalf("capture during a cpu capture: status = %q (error: %q), want rate-limited", res.Status, res.Error)
 	}
 	if status := <-done; status != "completed" {
 		t.Fatalf("cpu capture status = %q, want completed", status)
 	}
-	if res := handleCapturePprof(h, goroutine); !strings.Contains(res.Error, "rate-limited") {
-		t.Fatalf("capture right after the cpu capture finished: status = %q (error: %q), want rate-limited", res.Status, res.Error)
-	}
-	time.Sleep(30 * time.Millisecond)
-	if res := handleCapturePprof(h, goroutine); res.Status != "completed" {
-		t.Fatalf("capture after the interval: status = %q (error: %q), want completed", res.Status, res.Error)
+	if last := capturePprofLastNs.Load(); last < start.Add(cpu).UnixNano() {
+		t.Fatalf("slot stamped at %d, want at or after the capture finished (>= %d)", last, start.Add(cpu).UnixNano())
 	}
 }
