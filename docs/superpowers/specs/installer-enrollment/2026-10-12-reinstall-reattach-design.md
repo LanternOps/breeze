@@ -128,7 +128,7 @@ Paths are under `apps/api/src/` unless they start with `agent/` or `apps/web/`; 
 | F11 | Peripheral policy reconciliation skips a device whose stored digest is unchanged. The agent reports a digest only in a policy command's result, never its current state on heartbeat, so a new install behind an unchanged stored digest would never receive the policy (fail-open). | `services/peripheralPolicyState.ts:130-136,385`; `agent/internal/peripheral/types.go:86`; `jobs/peripheralJobs.ts:516` |
 | F12 | Parked devices are confined to an allow-list (heartbeat, commands, rotate-token, uninstall-intent), command claims are narrowed to `self_uninstall`, and enqueue is refused. A classification test reads the real route table. The parked heartbeat reads only `agentVersion`, `role` and `watchdogState`, so it records no capabilities. | `middleware/agentAuthParked.ts:33-68`; `services/drainClaimAllowlist.ts:17`; `middleware/agentAuth.ts:1086`; `routes/agents/parkedRouteClassification.test.ts:13-17`; `routes/agents/heartbeatParked.ts:12-16` |
 | F13 | Leaving the pool is one-way through `assignParkedDevice` (`via:'pool_assignment'`), with `possessionConfirmed`, step-up and full partner access. The move guard refuses moving any row **into** the pool. The ledger `device_pool_assignment_events` CHECKs `event_type IN ('enrolled','assigned','expired','purged')` plus a per-type shape CHECK, blocks UPDATE by trigger (DELETE stays granted for partner erasure) and refuses non-system reads and writes with a RESTRICTIVE policy. Every holding-area change takes a per-partner advisory lock first, then the device row, then the `partners` row. | `services/unassignedPool/assignParkedDevice.ts:5-19,292`; `migrations/2026-11-08-190100-unassigned-pool-org-guards.sql:81-112`; `migrations/2026-11-08-190200-device-pool-assignment-events.sql:36-50,77-91`; `migrations/2026-11-08-190300-device-pool-assignment-events-system-only.sql:39`; `services/unassignedPool/holdingAreaLock.ts:9-18` |
-| F14 | **Deploy keys did not exist yet** (wave D-1 added them, §10 "Decided in wave D-1"). There was no table, hash or mint route. What exists around them: snapshot columns on the ledger, the partner switch `partners.deploy_key_enrollment_enabled`, the platform env flag, the incident route `POST /pre-assignment/deploy-keys/:id/expire-devices`, and fixed limits (14 days, 50 uses, parked cap 50, `DEPLOY_KEY_RATE` 10/600 s per key and 25/600 s per partner). Pool enrollment is dark: `enrollment.ts` passes `{ preAssignment: false }`. | `services/unassignedPool/limits.ts:7-31`; `services/unassignedPool/enrollmentRateBuckets.ts:1-58`; `db/schema/orgs.ts:63`; `config/env.ts:172`; `routes/preAssignment.ts:357`; `routes/agents/enrollment.ts:1207` |
+| F14 | **Deploy keys did not exist yet** (wave D-1 added them, §10 "Decided in wave D-1"). There was no table, hash or mint route. What exists around them: snapshot columns on the ledger, the partner switch `partners.deploy_key_enrollment_enabled`, the platform env flag, the incident route `POST /pre-assignment/deploy-keys/:id/expire-devices`, and fixed limits (a 14-day parked TTL, parked cap 50 per partner, `DEPLOY_KEY_RATE` 10/600 s per key and 25/600 s per partner; wave D-1 added the per-key ceilings: 365 days, 1000 uses, 20 parked). Pool enrollment is dark: `enrollment.ts` passes `{ preAssignment: false }`. | `services/unassignedPool/limits.ts:7-31`; `services/unassignedPool/enrollmentRateBuckets.ts:1-58`; `db/schema/orgs.ts:63`; `config/env.ts:172`; `routes/preAssignment.ts:357`; `routes/agents/enrollment.ts:1207` |
 | F15 | Org enrollment keys already allow a 365-day TTL (`MAX_TTL_MINUTES = 525_600`) and up to 100 000 uses (or unlimited, `maxUsage: null`); keys are stored peppered-hashed. | `routes/enrollmentKeys.ts:750,764-777`; `services/enrollmentKeySecurity.ts:51-56` |
 | F16 | The agent collects serial, manufacturer and model, but **no system UUID** on any OS; Linux `product_serial`/`sys_vendor` are not run through the placeholder cleaner. | `agent/internal/collectors/hardware.go:15-30,156-199`; `hardware_linux.go:35-41` |
 | F17 | `possible_replacement_of_device_id` is set only on the #2764 collision path (hostname + org + site) and cleared by the offline detector. The banner offers "View old device" and "Decommission old device"; no adopt or reattach. | `routes/agents/enrollment.ts:461-488,900`; `jobs/offlineDetector.ts:721-732`; `apps/web/src/components/devices/PossibleReplacementBanner.tsx:170-187` |
@@ -1170,7 +1170,8 @@ customer row. Install: `breeze-agent enroll <deploy-key>` for images and scripts
 Where §10 was open or the code differed, wave D-1 (the API) settled it as follows. The web, the
 key-management UI and the alerts of §10.5 are wave D-2.
 
-- **No enrollment secret for a deploy key** (decided by the user on 2026-11-25). The production
+- **No enrollment secret for a deploy key** (owner decision, 2026-11-27, in the review of wave
+  D-1). The production
   secret gate of org-key enrollment (a per-key secret or `AGENT_ENROLLMENT_SECRET`) does not apply.
   The key is embedded in an image and treated as public (§10.5), so the global secret would ship
   inside every image and stop protecting org keys, and a per-key secret would sit next to the key
@@ -1195,18 +1196,25 @@ key-management UI and the alerts of §10.5 are wave D-2.
   the rule is checked under the holding-area lock. Rotate keeps the old key active (images in the
   field still carry it) until it is revoked. Revoke marks the key, then runs the §10.3 expiry for
   everything it parked; repeating it re-runs the expiry.
-- **Eligibility** is checked at mint, at rotate and on every enrollment. Mint and rotate do not
-  read the platform flag; enrollment does.
+- **Eligibility** is checked at mint, at rotate and on every enrollment, and starts with the
+  platform flag (owner decision, 2026-11-27): with `PRE_ASSIGNMENT_ENROLLMENT_ENABLED` off, mint
+  and rotate are refused (`DEPLOY_KEY_NOT_ELIGIBLE`, reason `platform_disabled`) and the partner
+  switch can be turned off but not on (409 `PRE_ASSIGNMENT_PLATFORM_DISABLED`), so no key or
+  switch can be staged while the platform is dark and go live when the flag flips.
 - **Order of the enrollment branch** (`routes/agents/enrollmentDeployKey.ts`), which differs from
   §10.6 in one place: the holding org is created by `getOrCreateUnassignedPoolOrg` in its own
   context before the device transaction (it takes its own advisory lock), not inside it. The
-  order is: the per-IP limit, the key in a short system context, the source CIDRs, the rate
-  buckets outside any context, the switches and eligibility, the holding org, the tenant gate, then
+  order is: the per-IP limit, the platform flag, the key in a short system context, the partner
+  switch, the key's state, the source CIDRs, the rate buckets outside any context, eligibility, the
+  holding org, the tenant gate, then
   one transaction: the holding-area lock (with the partner cap), the key row `FOR UPDATE` and its
   state again, eligibility again, the per-key `max_parked` (live devices whose latest `enrolled`
   row names the key), the device write, the use claim (which stamps `last_used_at` and
-  `last_used_ip`) and the `enrolled` row. Refusals do not say which switch or clause failed: the
-  agent gets `deploy_key_enrollment_unavailable` and the audit row has the detail.
+  `last_used_ip`) and the `enrolled` row. Both switches come before the key's state, so while
+  either is off every key, live or revoked, expired or exhausted, gets the same answer, no rate
+  bucket is spent and no audit row is written. Refusals do not say which switch or clause failed:
+  the agent gets `deploy_key_enrollment_unavailable` and, for eligibility, the audit row has the
+  detail.
 - **Scope of an enrollment.** The collision lookup is the holding org and site, without
   decommissioned rows, so an expired parked device cannot come back through its old token. An
   in-place re-enroll onto a parked row writes another `enrolled` row with the new key, so revoking
@@ -1215,12 +1223,16 @@ key-management UI and the alerts of §10.5 are wave D-2.
   reinstall detection, warranty sync and the `device.enrolled` event, whose partner-wide
   subscribers would see the parked device before assignment.
 - **Certificates** (§10.4, decision 9). A pool enrollment's certificate lives
-  `min(org policy, whole days left in the parked TTL)`, at least one day. All three renewal routes
+  `min(org policy, whole days left in the parked TTL)`, at least one day, so it can end up to a
+  day before the parked TTL does. All three renewal routes
   refuse a holding-org device with `device_pending_assignment`, and the parked beat no longer
   signals `renewCert`. Expiry (and so key revocation) moves the device's certificates to
   `pending_revocation` and revokes them after commit; purge waits until they are revoked. Assignment
   cannot hand certificate material to the agent, so it requests a renewal instead
-  (`devices.mtls_renewal_requested_serial`), which the next full beat signals. Where the edge WAF
+  (`devices.mtls_renewal_requested_serial`), which the next full beat signals. A certificate the
+  server asked to replace is renewed even when it has already expired (it ended inside the window,
+  or while the agent was offline) and the org's `expiredCertPolicy` is `quarantine`: the device
+  recovers with no manual approve; only that serial is exempt. Where the edge WAF
   requires mTLS, a parked device that reaches its expiry cannot reach the API to collect
   `self_uninstall`, which follows from decision 9.
 - **The agent.** A real agent enrolled with a deploy key keeps a 60-second parked beat, survives

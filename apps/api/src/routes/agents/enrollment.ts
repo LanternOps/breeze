@@ -114,9 +114,9 @@ enrollmentRoutes.post('/enroll', zValidator('json', enrollSchema), async (c) => 
   // #8318 wave D-1 — a holding-area deploy key (`bdk_` prefix) takes its own
   // branch (routes/agents/enrollmentDeployKey.ts) BEFORE any org-key lookup:
   // the device is parked in its partner's hidden holding org and nothing
-  // more. User decision (2026-11-25): a deploy key SKIPS the enrollment-secret
-  // gate below (per-key secret, AGENT_ENROLLMENT_SECRET and the production
-  // "no secret configured" 403). The key lives in an image treated as public
+  // more. Owner decision (2026-11-27, review of wave D-1): a deploy key SKIPS
+  // the enrollment-secret gate below (per-key secret, AGENT_ENROLLMENT_SECRET
+  // and the production "no secret configured" 403). The key lives in an image treated as public
   // (spec §10.5), so a global secret would leak with it and a per-key secret
   // would add nothing; the controls sit after parking instead (source CIDRs,
   // per-key and per-partner rate buckets and caps, eligibility, and a human
