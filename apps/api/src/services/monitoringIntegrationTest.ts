@@ -1,3 +1,5 @@
+import { outboundFailureMessage } from './outboundFailureMessage';
+
 export type MonitoringTestProvider = 'prometheus' | 'grafana' | 'pagerDuty' | 'opsGenie' | 'webhooks';
 
 export interface MonitoringTestInput {
@@ -69,7 +71,8 @@ function fetchFailure(e: unknown, host: string): MonitoringTestResult {
   if (err.name === 'SsrfBlockedError') {
     return { ok: false, kind: 'blocked', message: `${host} is not an allowed destination: ${err.message}` };
   }
-  return { ok: false, kind: 'unreachable', message: `Could not reach ${host}: ${err.message}` };
+  console.warn('[monitoringIntegrationTest] probe failed', { host, error: err });
+  return { ok: false, kind: 'unreachable', message: `Could not reach ${host}: ${outboundFailureMessage(err)}` };
 }
 
 export async function testMonitoringProvider(input: MonitoringTestInput, deps: MonitoringTestDeps): Promise<MonitoringTestResult> {
