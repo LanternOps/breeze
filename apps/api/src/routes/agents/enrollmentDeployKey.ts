@@ -75,7 +75,7 @@
  * parked device.
  */
 import type { Context } from 'hono';
-import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { devicePoolAssignmentEvents, devices, partnerDeployKeys } from '../../db/schema';
 import { collectAgentCredentialHashes } from '../../services/agentCredentialHashes';
@@ -89,7 +89,7 @@ import { enqueueIpClassify } from '../../services/ipClassify';
 import { partnerTrustMode } from '../../config/partnerTrustMode';
 import { lockPartnerExportOrg } from '../../db/partnerExportLock';
 import { isTransientLockError, pgErrorCode, retryOnTransientLockError } from '../../utils/pgErrors';
-import { deployKeyHashCandidates, isWellFormedDeployKey } from '../../services/deployKeys/keyFormat';
+import { hashDeployKey, isWellFormedDeployKey } from '../../services/deployKeys/keyFormat';
 import { readDeployKeyEligibility } from '../../services/deployKeys/eligibility';
 import {
   deployKeyStateRefusal,
@@ -224,11 +224,11 @@ export async function enrollWithDeployKey(
   //    not looked up at all.
   let key: ResolvedKey | null = null;
   if (isWellFormedDeployKey(data.enrollmentKey)) {
-    const candidates = deployKeyHashCandidates(data.enrollmentKey);
+    const keyHash = hashDeployKey(data.enrollmentKey);
     const [row] = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
       .select(keySelection)
       .from(partnerDeployKeys)
-      .where(inArray(partnerDeployKeys.keyHash, candidates))
+      .where(eq(partnerDeployKeys.keyHash, keyHash))
       .limit(1)));
     key = row ? { ...row, sourceCidrs: row.sourceCidrs ?? null } : null;
   }

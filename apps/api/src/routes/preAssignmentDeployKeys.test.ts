@@ -255,7 +255,9 @@ describe('POST /pre-assignment/deploy-keys (mint)', () => {
       authEpoch: 3,
       mfaEpoch: 4,
       sid: 'sid-1',
-      resourceDigest: deployKeyMintResourceDigest({ partnerId: PARTNER, imageLabel: 'win11' }),
+      resourceDigest: deployKeyMintResourceDigest({
+        partnerId: PARTNER, imageLabel: 'win11', expiresInDays: 365, maxUsage: 100, maxParked: 10, sourceCidrs: ['10.0.0.0/8'],
+      }),
     });
     expect(mintDeployKey).toHaveBeenCalledWith({
       actor: { auth: authState.current, partnerId: PARTNER },
@@ -361,7 +363,7 @@ describe('POST /pre-assignment/deploy-keys/:id/rotate', () => {
     expect(res.status).toBe(201);
     expect(validateStepUpGrant).toHaveBeenCalledWith(GRANT, expect.objectContaining({
       operation: 'deploy_key_rotate',
-      resourceDigest: deployKeyRotateResourceDigest({ partnerId: PARTNER, deployKeyId: KEY }),
+      resourceDigest: deployKeyRotateResourceDigest({ partnerId: PARTNER, deployKeyId: KEY, expiresInDays: 90, maxParked: 5, sourceCidrs: null }),
     }));
     expect(rotateDeployKey).toHaveBeenCalledWith({
       actor: { auth: authState.current, partnerId: PARTNER },

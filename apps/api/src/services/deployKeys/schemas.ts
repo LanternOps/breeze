@@ -2,8 +2,8 @@
  * Input shapes for minting and rotating deploy keys, against the ceilings in
  * services/unassignedPool/limits.ts. Dependency-light (zod, node:net, limits)
  * so the step-up mint schema (routes/auth/schemas.ts) can share the image
- * label rule with the route: a grant is minted for exactly the label the
- * route will accept.
+ * label and limit rules with the route: a grant is minted for exactly the
+ * label and limits the route will accept.
  */
 import { isIP } from 'node:net';
 import { z } from 'zod';
@@ -65,16 +65,31 @@ const maxUsageSchema = z.number().int().min(1).max(DEPLOY_KEY_MAX_USAGE);
 const maxParkedSchema = z.number().int().min(1).max(DEPLOY_KEY_MAX_PARKED);
 
 /**
+ * The limits a mint or rotate step-up grant is bound to, under the same rules
+ * as the route bodies below, so a grant shown for one set of limits cannot
+ * save a wider one (routes/auth/schemas.ts, services/mfaStepUpGrant.ts).
+ */
+export const deployKeyMintGrantTermsShape = {
+  expiresInDays: expiresInDaysSchema,
+  maxUsage: maxUsageSchema,
+  maxParked: maxParkedSchema,
+  sourceCidrs: deployKeySourceCidrsSchema.nullable().optional(),
+};
+export const deployKeyRotateGrantTermsShape = {
+  expiresInDays: expiresInDaysSchema,
+  maxUsage: maxUsageSchema.optional(),
+  maxParked: maxParkedSchema.optional(),
+  sourceCidrs: deployKeySourceCidrsSchema.nullable().optional(),
+};
+
+/**
  * Mint: every limit is the admin's explicit choice, at most the platform
  * ceiling. `sourceCidrs` omitted or null means "any source".
  */
 export const mintDeployKeyBodySchema = z.object({
   name: deployKeyNameSchema,
   imageLabel: deployKeyImageLabelSchema,
-  expiresInDays: expiresInDaysSchema,
-  maxUsage: maxUsageSchema,
-  maxParked: maxParkedSchema,
-  sourceCidrs: deployKeySourceCidrsSchema.nullable().optional(),
+  ...deployKeyMintGrantTermsShape,
   stepUpGrant: z.string().uuid().optional(),
 }).strict();
 
@@ -85,10 +100,7 @@ export const mintDeployKeyBodySchema = z.object({
  */
 export const rotateDeployKeyBodySchema = z.object({
   name: deployKeyNameSchema.optional(),
-  expiresInDays: expiresInDaysSchema,
-  maxUsage: maxUsageSchema.optional(),
-  maxParked: maxParkedSchema.optional(),
-  sourceCidrs: deployKeySourceCidrsSchema.nullable().optional(),
+  ...deployKeyRotateGrantTermsShape,
   stepUpGrant: z.string().uuid().optional(),
 }).strict();
 

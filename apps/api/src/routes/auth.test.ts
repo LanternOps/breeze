@@ -5698,16 +5698,21 @@ describe('auth routes', () => {
 			expect(mintStepUpGrant).not.toHaveBeenCalled();
 		});
 
-		it('mints a deploy_key_mint grant bound to the partner and the trimmed image label', async () => {
+		const mintLimits = { expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: [' 10.0.0.0/8 '] };
+
+		it('mints a deploy_key_mint grant bound to the partner, the trimmed image label and the key limits', async () => {
 			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
 			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-mint');
 			const res = await app.request('/auth/mfa/step-up', {
 				method: 'POST',
 				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
-				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'deploy_key_mint', resource: { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: '  Win11 Q4 ' } }),
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'deploy_key_mint', resource: { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: '  Win11 Q4 ', ...mintLimits } }),
 			});
 			expect(res.status).toBe(200);
-			expect(deployKeyMintResourceDigest).toHaveBeenCalledWith({ partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11 Q4' });
+			expect(deployKeyMintResourceDigest).toHaveBeenCalledWith({
+				partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11 Q4',
+				expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: ['10.0.0.0/8'],
+			});
 			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
 				operation: 'deploy_key_mint',
 				resourceDigest: 'sha256:de9101e7000000000000000000000000000000000000000000000000000000d1',
@@ -5717,7 +5722,7 @@ describe('auth routes', () => {
 		it('mints a deploy_key_rotate grant bound to the partner and the key', async () => {
 			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
 			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-rotate');
-			const resource = { partnerId: '00000000-0000-4000-8000-000000000040', deployKeyId: '00000000-0000-4000-8000-000000000041' };
+			const resource = { partnerId: '00000000-0000-4000-8000-000000000040', deployKeyId: '00000000-0000-4000-8000-000000000041', expiresInDays: 90, sourceCidrs: null };
 			const res = await app.request('/auth/mfa/step-up', {
 				method: 'POST',
 				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
@@ -5732,10 +5737,13 @@ describe('auth routes', () => {
 		});
 
 		it.each([
-			['deploy_key_mint without an image label', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040' }],
-			['deploy_key_mint with a blank image label', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: '   ' }],
-			['deploy_key_mint with a rotate-shaped resource', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', deployKeyId: '00000000-0000-4000-8000-000000000041' }],
-			['deploy_key_rotate with a mint-shaped resource', 'deploy_key_rotate', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11' }],
+			['deploy_key_mint without an image label', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', ...mintLimits }],
+			['deploy_key_mint with a blank image label', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: '   ', ...mintLimits }],
+			['deploy_key_mint without its limits', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11' }],
+			['deploy_key_mint over a ceiling', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11', ...mintLimits, maxUsage: 1001 }],
+			['deploy_key_mint with a rotate-shaped resource', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', deployKeyId: '00000000-0000-4000-8000-000000000041', ...mintLimits }],
+			['deploy_key_rotate with a mint-shaped resource', 'deploy_key_rotate', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11', expiresInDays: 30 }],
+			['deploy_key_rotate without a lifetime', 'deploy_key_rotate', { partnerId: '00000000-0000-4000-8000-000000000040', deployKeyId: '00000000-0000-4000-8000-000000000041' }],
 			['deploy_key_rotate without a resource', 'deploy_key_rotate', undefined],
 		])('rejects %s, before factor verification', async (_label, operation, resource) => {
 			const res = await app.request('/auth/mfa/step-up', {

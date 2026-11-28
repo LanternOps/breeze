@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { hashEnrollmentKey } from '../enrollmentKeySecurity';
 import {
   DEPLOY_KEY_PREFIX,
-  deployKeyHashCandidates,
   generateDeployKey,
   hashDeployKey,
   hasDeployKeyPrefix,
@@ -42,10 +41,5 @@ describe('deploy key format', () => {
     expect(hash).toBe(hashEnrollmentKey(raw));
     expect(hash).not.toBe(hashEnrollmentKey(raw.slice(DEPLOY_KEY_PREFIX.length)));
     expect(hash).not.toContain(raw.slice(DEPLOY_KEY_PREFIX.length));
-  });
-
-  it('lookup candidates start with the stored hash', () => {
-    const raw = generateDeployKey();
-    expect(deployKeyHashCandidates(raw)[0]).toBe(hashDeployKey(raw));
   });
 });

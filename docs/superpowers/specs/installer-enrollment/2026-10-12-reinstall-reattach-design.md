@@ -1191,7 +1191,8 @@ key-management UI and the alerts of §10.5 are wave D-2.
   `POST .../:deployKeyId/revoke`, with the gates of the other pre-assignment routes (full partner
   admin, interactive MFA-assured session). Mint and rotate open a way to enroll and need step-up
   (`deploy_key_mint` bound to `{ partnerId, imageLabel }`, `deploy_key_rotate` bound to
-  `{ partnerId, deployKeyId }`); revoke only closes one and needs none. "Active" for the two-keys
+  `{ partnerId, deployKeyId }`, both also bound to the key's limits: lifetime, `maxUsage`,
+  `maxParked` and `sourceCidrs`, sorted, with an omitted rotate limit bound as inherited); revoke only closes one and needs none. "Active" for the two-keys
   rule is `status = 'active' AND expires_at > now()`, image labels compare case-insensitively, and
   the rule is checked under the holding-area lock. The label is free text, so a partner also holds
   at most 50 active keys across all its labels (`DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER`, 409

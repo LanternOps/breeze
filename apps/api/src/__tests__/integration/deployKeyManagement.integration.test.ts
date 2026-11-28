@@ -413,7 +413,7 @@ describe('step-up inside the mint and rotate transactions', () => {
     const withSession: DeployKeyActor = { auth, partnerId };
     const binding: StepUpGrantBinding = {
       userId: auth.user.id, operation: 'deploy_key_mint', authEpoch: auth.token.aep, mfaEpoch: auth.token.mep,
-      sid, resourceDigest: deployKeyMintResourceDigest({ partnerId, imageLabel: baseKey.imageLabel }),
+      sid, resourceDigest: deployKeyMintResourceDigest({ partnerId, ...baseKey }),
     };
     const grantId = (await mintStepUpGrant(binding))!;
     okOrThrow(await mintDeployKey({ actor: withSession, key: baseKey, stepUp: { grantId, binding } }));
@@ -429,7 +429,7 @@ describe('step-up inside the mint and rotate transactions', () => {
     const first = okOrThrow(await mintDeployKey({ actor: withSession, key: baseKey, stepUp: null }));
     const binding: StepUpGrantBinding = {
       userId: auth.user.id, operation: 'deploy_key_rotate', authEpoch: auth.token.aep, mfaEpoch: auth.token.mep,
-      sid, resourceDigest: deployKeyRotateResourceDigest({ partnerId, deployKeyId: first.key.id }),
+      sid, resourceDigest: deployKeyRotateResourceDigest({ partnerId, deployKeyId: first.key.id, expiresInDays: 30 }),
     };
     const grantId = (await mintStepUpGrant(binding))!;
     await getTestDb().update(refreshTokenFamilies).set({ revokedAt: new Date(), revokedReason: 'logout' })
@@ -467,9 +467,18 @@ describe('HTTP routes — self-managed DB context, end to end', () => {
     const noGrant = await call('POST', '/deploy-keys', { ...baseKey });
     expect(noGrant.status).toBe(403);
 
+    // A grant shown for one set of limits does not save a wider one.
+    const widened = await call('POST', '/deploy-keys', {
+      ...baseKey,
+      maxUsage: 1000,
+      stepUpGrant: await grant('deploy_key_mint', deployKeyMintResourceDigest({ partnerId: env.partner.id, ...baseKey })),
+    });
+    expect(widened.status).toBe(403);
+    expect((await widened.json() as { code?: string }).code).toBe('STEP_UP_REQUIRED');
+
     const mint = await call('POST', '/deploy-keys', {
       ...baseKey,
-      stepUpGrant: await grant('deploy_key_mint', deployKeyMintResourceDigest({ partnerId: env.partner.id, imageLabel: baseKey.imageLabel })),
+      stepUpGrant: await grant('deploy_key_mint', deployKeyMintResourceDigest({ partnerId: env.partner.id, ...baseKey })),
     });
     expect(mint.status, await mint.clone().text()).toBe(201);
     const minted = await mint.json() as { deployKey: { id: string }; key: string };
@@ -477,7 +486,7 @@ describe('HTTP routes — self-managed DB context, end to end', () => {
 
     const rotate = await call('POST', `/deploy-keys/${minted.deployKey.id}/rotate`, {
       expiresInDays: 60,
-      stepUpGrant: await grant('deploy_key_rotate', deployKeyRotateResourceDigest({ partnerId: env.partner.id, deployKeyId: minted.deployKey.id })),
+      stepUpGrant: await grant('deploy_key_rotate', deployKeyRotateResourceDigest({ partnerId: env.partner.id, deployKeyId: minted.deployKey.id, expiresInDays: 60 })),
     });
     expect(rotate.status, await rotate.clone().text()).toBe(201);
     const rotated = await rotate.json() as { deployKey: { id: string; rotatedFromId: string } };

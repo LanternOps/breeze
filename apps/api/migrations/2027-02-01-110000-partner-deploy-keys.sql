@@ -35,6 +35,13 @@
 -- to two).
 --
 -- Idempotent. No inner BEGIN/COMMIT. Writes no rows.
+--
+-- The foreign keys take SHARE ROW EXCLUSIVE on partners and users, which every
+-- login and partner read waits behind while it is queued. lock_timeout bounds
+-- that wait: if a long transaction holds either table, the file fails after
+-- 5 s instead of stalling them, and re-runs on next start.
+
+SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS partner_deploy_keys (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

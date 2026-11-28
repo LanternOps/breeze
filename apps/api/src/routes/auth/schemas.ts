@@ -6,7 +6,7 @@ import { envFlag } from '../../utils/envFlag';
 import type { StepUpOperation } from '../../services/mfaStepUpGrant';
 import { MAINTENANCE_MAX_BULK_DEVICES, MAINTENANCE_MAX_DURATION_HOURS } from '../../services/maintenanceStepUpLimits';
 import { PARKED_ASSIGN_MAX_BULK_ITEMS } from '../../services/unassignedPool/limits';
-import { deployKeyImageLabelSchema } from '../../services/deployKeys/schemas';
+import { deployKeyImageLabelSchema, deployKeyMintGrantTermsShape, deployKeyRotateGrantTermsShape } from '../../services/deployKeys/schemas';
 
 // ============================================
 // Feature flags
@@ -273,18 +273,22 @@ export const preAssignmentEnableStepUpResource = z.object({
   partnerId: z.string().uuid(),
   enabled: z.literal(true),
 });
-// Minting a holding-area deploy key (#8318 wave D-1): bound to the partner and
-// the image label, under the same label rule the route applies. Rotating one:
-// bound to the partner and the key being rotated. Both strict, and FIRST in
-// the coarse union below, so the non-strict { partnerId, ... } members cannot
-// match first and strip imageLabel / deployKeyId.
+// Minting a holding-area deploy key (#8318 wave D-1): bound to the partner,
+// the image label and the key's limits (lifetime, uses, parked cap, source
+// networks), under the same rules the route applies. Rotating one: bound to
+// the partner, the key being rotated and the successor's limits (an omitted
+// limit is inherited, a null sourceCidrs clears the list). Both strict, and
+// FIRST in the coarse union below, so the non-strict { partnerId, ... }
+// members cannot match first and strip the bound fields.
 export const deployKeyMintStepUpResource = z.object({
   partnerId: z.string().uuid(),
   imageLabel: deployKeyImageLabelSchema,
+  ...deployKeyMintGrantTermsShape,
 }).strict();
 export const deployKeyRotateStepUpResource = z.object({
   partnerId: z.string().uuid(),
   deployKeyId: z.string().uuid(),
+  ...deployKeyRotateGrantTermsShape,
 }).strict();
 // Coarse pre-filter only. The AUTHORITY on "does this resource match this
 // operation" is RESOURCE_BOUND_OPERATIONS in routes/auth/mfa.ts, which

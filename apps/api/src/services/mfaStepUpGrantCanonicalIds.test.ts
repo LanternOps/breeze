@@ -62,12 +62,12 @@ const FIXTURES = {
   preAssignmentEnableResourceDigest: [{ partnerId: LOWER.partner }, { partnerId: up(LOWER.partner) }],
   // #8318 wave D-1: the image label is free text, hashed as given.
   deployKeyMintResourceDigest: [
-    { partnerId: LOWER.partner, imageLabel: 'Win11 Q4' },
-    { partnerId: up(LOWER.partner), imageLabel: 'Win11 Q4' },
+    { partnerId: LOWER.partner, imageLabel: 'Win11 Q4', expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: null },
+    { partnerId: up(LOWER.partner), imageLabel: 'Win11 Q4', expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: null },
   ],
   deployKeyRotateResourceDigest: [
-    { partnerId: LOWER.partner, deployKeyId: LOWER.device },
-    { partnerId: up(LOWER.partner), deployKeyId: up(LOWER.device) },
+    { partnerId: LOWER.partner, deployKeyId: LOWER.device, expiresInDays: 30 },
+    { partnerId: up(LOWER.partner), deployKeyId: up(LOWER.device), expiresInDays: 30 },
   ],
   scriptLanePolicyResourceDigest: [
     { orgId: LOWER.org, unattendedEnabled: true },

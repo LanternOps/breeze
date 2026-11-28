@@ -16,8 +16,10 @@
  *
  * Mint and rotate open a way for devices to enroll, so while two-factor
  * authentication is enabled each needs a single-use step-up grant:
- * `deploy_key_mint` bound to { partnerId, imageLabel }, `deploy_key_rotate`
- * bound to { partnerId, deployKeyId }. Revoke only closes and needs none.
+ * `deploy_key_mint` bound to { partnerId, imageLabel, expiresInDays, maxUsage,
+ * maxParked, sourceCidrs }, `deploy_key_rotate` bound to { partnerId,
+ * deployKeyId } and the same limits (omitted ones inherited). Revoke only
+ * closes and needs none.
  *
  * Self-managed DB context routes (middleware/selfManagedDbContextRoutes.ts):
  * the handlers hold no request transaction; the service
@@ -30,6 +32,7 @@ import { zValidator } from '../lib/validation';
 import type { AuthContext } from '../middleware/auth';
 import { deployKeyMintResourceDigest, deployKeyRotateResourceDigest } from '../services/mfaStepUpGrant';
 import { captureException } from '../services/sentry';
+import { safeErrorMessage } from '../services/aiModels/safeDbError';
 import { writeAuditEvent } from '../services/auditEvents';
 import {
   listDeployKeys,
@@ -137,7 +140,14 @@ preAssignmentDeployKeyRoutes.post(
       c,
       auth,
       'deploy_key_mint',
-      deployKeyMintResourceDigest({ partnerId: partner.partnerId, imageLabel: body.imageLabel }),
+      deployKeyMintResourceDigest({
+        partnerId: partner.partnerId,
+        imageLabel: body.imageLabel,
+        expiresInDays: body.expiresInDays,
+        maxUsage: body.maxUsage,
+        maxParked: body.maxParked,
+        sourceCidrs: body.sourceCidrs ?? null,
+      }),
       body.stepUpGrant,
     );
     if ('response' in stepUp) return stepUp.response;
@@ -157,7 +167,7 @@ preAssignmentDeployKeyRoutes.post(
         stepUp: stepUpFor(body.stepUpGrant, stepUp.binding),
       });
     } catch (err) {
-      console.error('[preAssignment] deploy key mint failed:', err);
+      console.error('[preAssignment] deploy key mint failed:', safeErrorMessage(err));
       captureException(err, c);
       return c.json({ error: 'Failed to mint deploy key' }, 500);
     }
@@ -188,7 +198,14 @@ preAssignmentDeployKeyRoutes.post(
       c,
       auth,
       'deploy_key_rotate',
-      deployKeyRotateResourceDigest({ partnerId: partner.partnerId, deployKeyId }),
+      deployKeyRotateResourceDigest({
+        partnerId: partner.partnerId,
+        deployKeyId,
+        expiresInDays: body.expiresInDays,
+        maxUsage: body.maxUsage,
+        maxParked: body.maxParked,
+        sourceCidrs: body.sourceCidrs,
+      }),
       body.stepUpGrant,
     );
     if ('response' in stepUp) return stepUp.response;
@@ -208,7 +225,7 @@ preAssignmentDeployKeyRoutes.post(
         stepUp: stepUpFor(body.stepUpGrant, stepUp.binding),
       });
     } catch (err) {
-      console.error(`[preAssignment] deploy key ${deployKeyId} rotation failed:`, err);
+      console.error(`[preAssignment] deploy key ${deployKeyId} rotation failed:`, safeErrorMessage(err));
       captureException(err, c);
       return c.json({ error: 'Failed to rotate deploy key' }, 500);
     }
@@ -240,7 +257,7 @@ preAssignmentDeployKeyRoutes.post(
     try {
       result = await revokeDeployKey({ actor: { auth, partnerId: partner.partnerId }, deployKeyId });
     } catch (err) {
-      console.error(`[preAssignment] deploy key ${deployKeyId} revocation failed:`, err);
+      console.error(`[preAssignment] deploy key ${deployKeyId} revocation failed:`, safeErrorMessage(err));
       captureException(err, c);
       // The key may already be revoked; repeating the request re-runs the expiry.
       return c.json({ error: 'Failed to revoke deploy key; retry to finish expiring its parked devices' }, 500);
