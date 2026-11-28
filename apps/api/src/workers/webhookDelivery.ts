@@ -19,6 +19,7 @@ import { organizations, webhooks as webhooksTable, webhookDeliveryStatusEnum } f
 import { partnerFanoutOrgCondition } from '../services/partnerFanoutOrgs';
 import { toWebhookConfig } from '../services/webhookConfig';
 import { scrubUrlsInText } from '../utils/endpointDisplay';
+import { outboundFailureMessage } from '../services/outboundFailureMessage';
 import { isSelfDeliveryOfHealthEvent } from '../services/connectionHealth/eventPayload';
 import { buildWebhookEnvelope } from '../services/webhookPayload/envelope';
 import { isAlertV2EventType } from '../services/webhookPayload/alertV2';
@@ -326,7 +327,8 @@ async function deliverWebhook(job: WebhookDeliveryJob): Promise<WebhookDeliveryR
       if (err.name === 'AbortError') {
         errorMessage = `Timeout after ${WEBHOOK_TIMEOUT_MS}ms`;
       } else {
-        errorMessage = err.message;
+        console.warn(`[webhookDelivery] delivery ${deliveryId} transport failure`, err);
+        errorMessage = outboundFailureMessage(err);
       }
     } else {
       errorMessage = 'Unknown error';

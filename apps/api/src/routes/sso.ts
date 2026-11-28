@@ -335,12 +335,14 @@ const tokenExchangeSchema = z.object({
 /**
  * Operator-facing reason a discovery attempt failed. discoverOIDCConfig already
  * shapes these for human eyes ("OIDC discovery blocked: no DNS records for …",
- * "OIDC discovery failed: 404", "OIDC discovery returned an endpoint that is not
- * HTTPS …"), and POST /providers/:id/test has always relayed them verbatim to
- * the UI — the caller supplied the issuer, so this leaks nothing they don't know.
+ * "OIDC discovery failed: 404", "OIDC discovery failed: the server could not be
+ * reached", "OIDC discovery returned an endpoint that is not HTTPS …"), and
+ * POST /providers/:id/test relays them verbatim to the UI. A transport failure
+ * arrives as fixed text naming its kind, with the original error as `cause`
+ * for the server log. Anything that is not an Error gets fixed text too.
  */
 function discoveryErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return error instanceof Error ? error.message : 'an unexpected error occurred';
 }
 
 /**
@@ -1949,6 +1951,9 @@ ssoRoutes.post(
 
     return c.json({ success: true, message: 'Provider configuration appears valid' });
   } catch (error: any) {
+    // The response carries discoverOIDCConfig's caller-safe text; the log keeps
+    // the original error (its `cause`) for the operator.
+    console.warn(`[sso] provider ${provider.id} configuration test failed:`, error);
     return c.json({
       success: false,
       error: error.message || 'Configuration test failed'

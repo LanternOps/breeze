@@ -1012,6 +1012,76 @@ class ConnectAttemptFailed extends Error {
   }
 }
 
+/** The request was over before its connection was opened; nothing was dialed. */
+class DialCancelledError extends Error {
+  constructor() {
+    super('the request ended before its connection was opened');
+    this.name = 'DialCancelledError';
+  }
+}
+
+/**
+ * A lookup that hands its answer to the socket on a later tick, the way
+ * `dns.lookup` always does. Node's connect path relies on that: it calls the
+ * lookup from inside `net.connect` / `tls.connect`, so a synchronous answer
+ * runs the TCP connect there too, and a connect that fails at once would
+ * destroy the socket before
+ * the TLS layer and the request have finished setting it up. Deferred, every
+ * connect failure reaches the request as an ordinary socket error.
+ *
+ * When `cancelled()` is true by the time the answer is due (the request was
+ * aborted or ended first), the socket is given `DialCancelledError` instead of
+ * the address, so nothing is dialed after the request is over.
+ */
+function deferredLookup(lookup: LookupFunction, cancelled: () => boolean): LookupFunction {
+  return ((hostname: string, options: unknown, cb?: unknown) => {
+    const callback = (typeof options === 'function' ? options : cb) as
+      | ((...answer: unknown[]) => void)
+      | undefined;
+    // Node's connect path always supplies one; without it there is nowhere to
+    // deliver the answer, so fail the connect attempt where it was made.
+    if (typeof callback !== 'function') throw new Error('lookup invoked without a callback');
+    const answerLater = (...answer: unknown[]): void => {
+      process.nextTick(() => {
+        if (cancelled()) callback(new DialCancelledError());
+        else callback(...answer);
+      });
+    };
+    const call = lookup as unknown as (...args: unknown[]) => void;
+    if (typeof options === 'function') call(hostname, answerLater);
+    else call(hostname, options, answerLater);
+  }) as LookupFunction;
+}
+
+/**
+ * The agent for one dial attempt. Like `agent: false`, it pools nothing and
+ * keeps nothing alive, so the request always opens its own connection through
+ * its own pinned lookup. In addition, the socket it creates:
+ *
+ * - gets `onSocketError` as an 'error' listener the moment it exists, for its
+ *   whole life, so every socket error has a handler;
+ * - is handed the lookup's answer asynchronously (`deferredLookup`), or no
+ *   address at all once `cancelled()` is true.
+ *
+ * `onSocketError` runs alongside Node's own listener, which forwards errors to
+ * the request while the request owns the socket.
+ */
+function attemptAgent(
+  isHttps: boolean,
+  onSocketError: (err: Error) => void,
+  cancelled: () => boolean,
+): http.Agent {
+  const agent: http.Agent = isHttps ? new https.Agent() : new http.Agent();
+  const createConnection = agent.createConnection.bind(agent);
+  agent.createConnection = (options, callback) => {
+    if (typeof options.lookup === 'function') options.lookup = deferredLookup(options.lookup, cancelled);
+    const socket = createConnection(options, callback);
+    socket?.on('error', onSocketError);
+    return socket;
+  };
+  return agent;
+}
+
 /**
  * One request, pinned to one validated `record`. When the connection to it
  * fails or stalls before it is established, and this is not the last
@@ -1054,6 +1124,22 @@ function dialPinned(ctx: DialContext, record: LookupAddress, isLast: boolean): P
     );
   };
 
+  // While the request owns its socket (from its 'socket' event until it
+  // closes), the request's own 'error' handler reports socket errors. Outside
+  // that window the attempt's agent logs them (`attemptAgent`).
+  let socketAssigned = false;
+  let requestClosed = false;
+  const noteSocketError = (err: Error): void => {
+    if (err instanceof DialCancelledError) return; // nothing was dialed
+    if (socketAssigned && !requestClosed) return;
+    const code = (err as NodeJS.ErrnoException).code;
+    const when = requestClosed ? 'after the request ended' : 'before the request took the socket';
+    console.warn(
+      `safeFetch: connection error from ${hostname} at ${record.address} ${when} `
+        + `(${code ? `${code}: ` : ''}${err.message})`
+    );
+  };
+
   const reqOptions: https.RequestOptions = {
     method,
     host: hostname,
@@ -1065,9 +1151,10 @@ function dialPinned(ctx: DialContext, record: LookupAddress, isLast: boolean): P
     // and pools them by host:port alone, so a pooled socket would carry this
     // request to whatever address an EARLIER request pinned — possibly under a
     // looser policy (`allowPrivateNetwork` / `allowCarrierNat`) — without ever
-    // calling `pinnedLookup` or re-checking the address. `agent: false` makes
-    // every request dial through its own pinned, policy-checked lookup.
-    agent: false
+    // calling `pinnedLookup` or re-checking the address. A single-use agent
+    // (`attemptAgent`) makes every request dial through its own pinned,
+    // policy-checked lookup.
+    agent: attemptAgent(isHttps, noteSocketError, () => requestClosed || signal?.aborted === true)
     // No `rejectUnauthorized: false` — cert chain validation stays on.
     // Node's default `servername` for https.request is `host`, which is the
     // original hostname — so SNI and cert hostname check both work correctly.
@@ -1243,13 +1330,16 @@ function dialPinned(ctx: DialContext, record: LookupAddress, isLast: boolean): P
     }
 
     req.on('socket', (socket: Socket) => {
+      socketAssigned = true;
       const onTcpConnect = (): void => {
         tcpConnected = true;
         clearConnectTimer();
         if (!isHttps) markEstablished();
       };
+      // A socket whose connect already failed is not connecting either, but it
+      // never connected: its error, queued behind this event, decides the attempt.
       if (socket.connecting) socket.once('connect', onTcpConnect);
-      else onTcpConnect();
+      else if (!socket.destroyed) onTcpConnect();
       if (isHttps) socket.once('secureConnect', markEstablished);
     });
 
@@ -1314,6 +1404,7 @@ function dialPinned(ctx: DialContext, record: LookupAddress, isLast: boolean): P
     // An attempt that handed over to the next address passes it on instead.
     onRequestStarted();
     req.once('close', () => {
+      requestClosed = true;
       if (!handedOff) release();
     });
 
