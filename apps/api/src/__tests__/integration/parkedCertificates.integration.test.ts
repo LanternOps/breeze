@@ -13,7 +13,8 @@
  *   - expiry: the scheduled expiry moves the device's active certificate to
  *     `revoked` (the provider is called after commit);
  *   - key revocation: revoking the deploy key expires the device and revokes
- *     its certificate;
+ *     its certificate, also when the revoke starts while the enrollment's
+ *     certificate is being issued (it waits on the key row, then revokes it);
  *   - purge: a removed parked device whose certificate is still live is not
  *     purged until the certificate is revoked; the next run purges it;
  *   - assignment: records the parked certificate's serial, the first full
@@ -50,6 +51,7 @@ import { revokeDeployKey, type DeployKeyActor } from '../../services/deployKeys/
 import { expireParkedDevice, purgeExpiredParkedDevice } from '../../services/unassignedPool/parkedExpiry';
 import { assignParkedDevice, type ParkedAssignmentActor } from '../../services/unassignedPool/assignParkedDevice';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../../services/unassignedPool/orgType';
+import { getOrCreateUnassignedPoolOrg } from '../../services/unassignedPool/poolOrg';
 
 const MOUNT = '/api/v1/agents';
 const DAY_MS = 86_400_000;
@@ -134,6 +136,8 @@ function app(): Hono {
 }
 
 async function seedKey(): Promise<{ id: string; plaintext: string }> {
+  // Mint creates the holding org before the key exists; enrollment only reads it.
+  await getOrCreateUnassignedPoolOrg(partnerId);
   const plaintext = generateDeployKey();
   const [row] = await getTestDb().insert(partnerDeployKeys).values({
     partnerId,
@@ -297,6 +301,48 @@ describe('revocation with the parked device', () => {
     const [after] = await certificates(parked.deviceId);
     expect(after).toMatchObject({ id: before!.id, state: 'revoked' });
     expect(provider.revoked).toEqual([before!.providerCertificateId]);
+  });
+
+  it('a revoke that starts while the certificate is being issued waits for the enrollment, then expires the device and revokes its certificate', async () => {
+    // The device write is a savepoint inside the enrollment's one system
+    // transaction, and the certificate is issued and recorded in that same
+    // transaction before it commits: the key row stays locked FOR UPDATE until
+    // then. A revoke started mid-issuance therefore blocks on the key row and
+    // runs its expiry only after the certificate is recorded, so the
+    // certificate is demoted and revoked with the device.
+    const key = await seedKey();
+    const actor = await actorFor();
+    let revoke: Promise<unknown> | undefined;
+    let settledDuringIssuance = false;
+    fakeCloudflare.issueCertificate.mockImplementationOnce(async (validityDays: number) => {
+      revoke = revokeDeployKey({ actor, deployKeyId: key.id });
+      void revoke.then(() => { settledDuringIssuance = true; });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      provider.validityDays.push(validityDays);
+      const pem = await mintLeafPem();
+      const now = Date.now();
+      return {
+        id: 'cf-raced',
+        certificate: pem,
+        privateKey: 'test-private-key-material',
+        serialNumber: new X509Certificate(pem).serialNumber,
+        issuedOn: new Date(now).toISOString(),
+        expiresOn: new Date(now + validityDays * DAY_MS).toISOString(),
+      };
+    });
+
+    const body = await enroll(key.plaintext, 'raced-01');
+    expect(settledDuringIssuance).toBe(false);
+    expect(body.mtls).toBeTruthy();
+    expect(await revoke).toMatchObject({ ok: true, expiry: { matched: 1, expired: 1, failed: 0 } });
+
+    expect((await deviceRow(body.deviceId))!.status).toBe('decommissioned');
+    await vi.waitFor(async () => {
+      const rows = await certificates(body.deviceId);
+      expect(rows.filter((row) => row.state === 'active' || row.state === 'pending_activation')).toEqual([]);
+      expect(rows.find((row) => row.providerCertificateId === 'cf-raced')).toMatchObject({ state: 'revoked' });
+    });
+    expect(provider.revoked).toContain('cf-raced');
   });
 
   it('purge waits for a live certificate to be revoked, then purges', async () => {
