@@ -1202,9 +1202,11 @@ key-management UI and the alerts of §10.5 are wave D-2.
   switch can be turned off but not on (409 `PRE_ASSIGNMENT_PLATFORM_DISABLED`), so no key or
   switch can be staged while the platform is dark and go live when the flag flips.
 - **Order of the enrollment branch** (`routes/agents/enrollmentDeployKey.ts`), which differs from
-  §10.6 in one place: the holding org is created by `getOrCreateUnassignedPoolOrg` in its own
-  context before the device transaction (it takes its own advisory lock), not inside it. The
-  order is: the per-IP limit, the platform flag, the key in a short system context, the partner
+  §10.6 in one place: enrollment never creates the holding org. Mint creates it (with
+  `getOrCreateUnassignedPoolOrg`, before the key exists), and enrollment only reads it
+  (`findUnassignedPoolOrg`, before the device transaction), refusing with
+  `deploy_key_enrollment_unavailable` when it is missing, so a deploy key creates no org and no
+  site. The order is: the per-IP limit, the platform flag, the key in a short system context, the partner
   switch, the key's state, the source CIDRs, the rate buckets outside any context, eligibility, the
   holding org, the tenant gate, then
   one transaction: the holding-area lock (with the partner cap), the key row `FOR UPDATE` and its

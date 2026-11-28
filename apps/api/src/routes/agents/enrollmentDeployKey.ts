@@ -26,7 +26,9 @@
  *      closed (429 `deploy_key_rate_limited`);
  *   6. the eligibility rule (services/deployKeys/eligibility.ts): 403
  *      `deploy_key_enrollment_unavailable`, the detail in the audit row only;
- *   7. the holding org + site (getOrCreateUnassignedPoolOrg, own context);
+ *   7. the holding org + site, read only (findUnassignedPoolOrg, own context):
+ *      a deploy key never creates an org or a site; mint created them, and
+ *      a missing one is refused as `deploy_key_enrollment_unavailable`;
  *   8. the tenant gate on the holding org, which cascades to the partner
  *      (getActiveOrgTenant, as the org path): 403 `tenant_inactive`;
  *   9. one system context: the hostname-collision lookup scoped to the holding
@@ -39,6 +41,13 @@
  *        the usage claim with last_used_at / last_used_ip, and the `enrolled`
  *        ledger row naming the key;
  *      then the mTLS certificate.
+ *      The device transaction is a savepoint of this one system transaction,
+ *      and the certificate is issued and recorded in it before it commits, so
+ *      the holding-area lock and the key row stay locked until the
+ *      certificate is recorded: a revoke (or an expiry) that starts meanwhile
+ *      waits, then demotes and revokes that certificate with the device. The
+ *      recording also refuses a decommissioned device
+ *      (services/deviceMtlsCertificateIssuance.ts).
  * LOCK ORDER (services/unassignedPool/holdingAreaLock.ts): holding-area lock,
  * then the key row. Revoke takes only the key row, so the two cannot deadlock.
  *
@@ -89,7 +98,7 @@ import {
 } from '../../services/deployKeys/enrollmentGate';
 import { checkDeployKeyRateBuckets } from '../../services/unassignedPool/enrollmentRateBuckets';
 import { isDeployKeyEnrollmentEnabled, preAssignmentPlatformEnabled } from '../../services/unassignedPool/switches';
-import { getOrCreateUnassignedPoolOrg } from '../../services/unassignedPool/poolOrg';
+import { findUnassignedPoolOrg } from '../../services/unassignedPool/poolOrg';
 import { lockPartnerHoldingArea } from '../../services/unassignedPool/holdingAreaLock';
 import { parkedCertificateLifetimeDays } from '../../services/unassignedPool/limits';
 import {
@@ -260,7 +269,8 @@ export async function enrollWithDeployKey(
   if (!eligibility.eligible) return unavailable(eligibility.reason, keyRef);
 
   // 7. The holding org and its site (own system context).
-  const pool = await getOrCreateUnassignedPoolOrg(partnerId);
+  const pool = await findUnassignedPoolOrg(partnerId);
+  if (!pool) return unavailable('holding_org_missing', keyRef);
 
   // 8. Tenant gate: the holding org, cascading to the partner.
   if (!(await getActiveOrgTenant(pool.orgId))) {

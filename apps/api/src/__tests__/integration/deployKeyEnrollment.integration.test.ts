@@ -7,7 +7,8 @@
  *     the `enrolled` ledger row names the key, the key's use count and last
  *     use are stamped, the response is the pre-assignment body, the parked
  *     list shows the key name, and the enrollment secret is not asked for;
- *   - refusals: unknown / malformed / revoked / expired / exhausted keys,
+ *   - refusals: unknown / malformed / revoked / expired / exhausted keys, a
+ *     missing holding org (enrollment never creates one),
  *     source CIDRs, switch off, platform flag off (checked before the key's
  *     state, so either switch off answers the same for every key), ineligible partner,
  *     suspended partner, Redis unavailable (fail closed) — none writes a row;
@@ -64,6 +65,7 @@ import {
 import { enrollmentRoutes } from '../../routes/agents/enrollment';
 import { generateDeployKey, hashDeployKey } from '../../services/deployKeys/keyFormat';
 import { listParkedDevices } from '../../services/unassignedPool/parkedDeviceReads';
+import { getOrCreateUnassignedPoolOrg } from '../../services/unassignedPool/poolOrg';
 import { revokeDeployKey, type DeployKeyActor } from '../../services/deployKeys/manage';
 import { PARKED_DEVICES_PER_PARTNER_MAX } from '../../services/unassignedPool/limits';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../../services/unassignedPool/orgType';
@@ -126,7 +128,10 @@ async function enroll(enrollmentKey: string, hostname = `parked-${randomUUID().s
 async function seedKey(overrides: Partial<{
   name: string; imageLabel: string; maxUsage: number; maxParked: number; usageCount: number;
   status: 'active' | 'revoked'; expired: boolean; sourceCidrs: string[]; forPartner: string;
+  withoutHoldingOrg: boolean;
 }> = {}) {
+  // Mint creates the holding org before the key exists; enrollment only reads it.
+  if (!overrides.withoutHoldingOrg) await getOrCreateUnassignedPoolOrg(overrides.forPartner ?? partnerId);
   const plaintext = generateDeployKey();
   const [row] = await getTestDb().insert(partnerDeployKeys).values({
     partnerId: overrides.forPartner ?? partnerId,
@@ -268,7 +273,13 @@ describe('refusals write nothing', () => {
     await getTestDb().update(partners).set({ trustState: 'restricted' }).where(eq(partners.id, partnerId));
     const body = await expectRefused(key.plaintext, 403, 'deploy_key_enrollment_unavailable');
     expect(JSON.stringify(body)).not.toMatch(/trust|restricted/);
+  });
+
+  it('never creates the holding org: a key whose holding org is missing is refused and nothing is written', async () => {
+    const key = await seedKey({ withoutHoldingOrg: true });
+    await expectRefused(key.plaintext, 403, 'deploy_key_enrollment_unavailable');
     expect(await holdingOrg()).toBeNull();
+    expect((await keyRow(key.id)).usageCount).toBe(0);
   });
 
   it.each([
