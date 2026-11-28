@@ -11,7 +11,7 @@ import {
 } from './limits';
 
 // The ceilings confirmed in review (spec 2026-10-12 §10.2, §13 decision 8).
-// The migration's CHECK constraints (2027-01-31-100000-partner-deploy-keys.sql)
+// The migration's CHECK constraints (2027-02-01-110000-partner-deploy-keys.sql)
 // repeat the first three numbers; change both together or not at all.
 describe('deploy-key ceilings', () => {
   it('match the confirmed numbers', () => {

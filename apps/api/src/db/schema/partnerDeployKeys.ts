@@ -20,7 +20,7 @@ export type PartnerDeployKeyStatus = 'active' | 'revoked';
 /**
  * Deploy keys for the holding area (#8318 wave D-1, spec §10.1).
  * Partner-axis (shape 3), RLS system-only on top of the partner-axis policy —
- * see migrations/2027-01-31-100000-partner-deploy-keys.sql. Only the peppered
+ * see migrations/2027-02-01-110000-partner-deploy-keys.sql. Only the peppered
  * hash of the key is stored; the plaintext is shown once.
  */
 export const partnerDeployKeys = pgTable('partner_deploy_keys', {
