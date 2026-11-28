@@ -1011,6 +1011,7 @@
     "endpointProtectionEdr": "Uç Nokta Koruması (EDR)",
     "isolateDevice": "Cihazı izole edin",
     "removeIsolation": "İzolasyonu kaldır",
+    "s1StatusUnknown": "Bu cihaz için SentinelOne izolasyonu kontrol edilemedi",
     "sentineloneThreats": "SentinelOne Tehditleri",
     "loading": "Yükleniyor…",
     "noSentineloneThreatsForThisDevice": "Bu cihaz için SentinelOne tehdidi yok.",
@@ -1028,7 +1029,9 @@
     "cancel": "İptal",
     "isolate": "İzole",
     "managedSecurityAgents": "Yönetilen güvenlik aracıları",
-    "since": "{{date}} tarihinden beri"
+    "since": "{{date}} tarihinden beri",
+    "isolationRequested": "Yalıtım istendi",
+    "isolationRemovalRequested": "Yalıtımın kaldırılması istendi"
   },
   "deviceEffectiveConfigTab": {
     "loadingEffectiveConfiguration": "Etkili yapılandırma yükleniyor...",
@@ -4482,6 +4485,9 @@
       "agentVersion": "Ajan sürümü",
       "lastSeen": "Son görülme"
     },
+    "lastSeenUnknown": "Bilinmiyor",
+    "healthStale": "Yakın zamanda doğrulanmadı",
+    "stateAsOf": "okunma: {{time}}",
     "health": {
       "healthy": "Sağlıklı",
       "degraded": "Düşük performanslı",
@@ -4550,6 +4556,23 @@
         "submitted": "Devam ediyor",
         "succeeded": "Başarılı",
         "failed": "Başarısız"
+      },
+      "awaitingConfirmation": "Kabul edildi, cihazın onaylaması bekleniyor",
+      "unknownRequester": "Bilinmeyen kullanıcı",
+      "failure": {
+        "vendor_rejected": "Sağlayıcı tarafından reddedildi",
+        "licence": "Şirketin sağlayıcı lisansı bu eylemi kapsamıyor",
+        "api_not_enabled": "Sağlayıcı API anahtarında bu eylemin gerektirdiği API yok",
+        "rate_limited": "Sağlayıcının istek sınırına ulaşıldı; hiçbir şey gönderilmedi",
+        "vendor_auth": "Sağlayıcı API anahtarını reddetti",
+        "audit_unavailable": "Gönderilmedi: denetim günlüğü kullanılamıyordu",
+        "outcome_unknown_reissue_manually": "Sonuç hiç onaylanmadı; yeniden denemeden önce sağlayıcı konsolunu kontrol edin",
+        "not_sent_or_rejected": "Sağlayıcıya göre uygulanmadı",
+        "detached_unsettled": "Şirket eşlemesi bu işlem bitmeden değişti",
+        "vendor_status_timeout": "Sağlayıcı, görevin bittiğini 24 saat içinde onaylamadı; sağlayıcı konsolunu kontrol edin",
+        "vendor_task_failed": "Sağlayıcı görevin başarısız olduğunu bildirdi",
+        "isolation_unconfirmed": "Kabul edildi, ancak cihaz 24 saat içinde onaylamadı. Cihaz yeniden bağlandığında sağlayıcının görevi yine de uygulanabilir; sağlayıcı konsolunu kontrol edin",
+        "unknown": "Eylem tamamlanmadı"
       }
     }
   },
@@ -5091,6 +5114,20 @@
       "blockedNoRecoveryKey": "Breeze bu cihazın güncel BitLocker kurtarma anahtarına sahip olana kadar BIOS ve donanım yazılımı engelli kalır. Anahtarı Breeze'e yedekleyin, ardından üretici güncellemelerini yeniden çalıştırın.",
       "retryLater": "Üreticinin aracı daha sonra yeniden denemeyi istedi. Breeze cihazda hiçbir şeyi değiştirmedi.",
       "interrupted": "Çalıştırma bitmeden durdu; genellikle cihaz yeniden başladığı veya ajan durduğu için. Üretici güncellemelerini yeniden çalıştırın."
+    },
+    "toolConfigOutcome": {
+      "notManual": "Üretici aracı manuel güncelleme modunda değil",
+      "policyNotManual": "Araç zamanlaması ilkeyle belirlenmiş",
+      "unreadable": "Araç zamanlaması okunamıyor",
+      "policyUnknown": "Üretici aracı tanınmayan bir ilke tarafından yönetiliyor",
+      "toolNotInstalled": "Üretici aracı kurulu değil"
+    },
+    "toolConfigHelp": {
+      "notManual": "Breeze üreticinin aracını başlatmadı, çünkü aracın kendi güncelleme zamanlaması manuel güncellemelere ayarlı değil ve bir cihazda iki zamanlama birden ürün yazılımını güncellememelidir. Cihazda yönetici olarak dcu-cli /configure -scheduleManual komutunu çalıştırın, ardından üretici güncellemelerini yeniden çalıştırın.",
+      "policyNotManual": "Breeze üreticinin aracını başlatmadı, çünkü bir ilke aracın güncelleme zamanlamasını manuel güncellemeler dışında bir değere ayarlıyor. İlkeyi manuel güncellemelere çevirin, ardından üretici güncellemelerini yeniden çalıştırın.",
+      "unreadable": "Breeze üretici aracının güncelleme zamanlamasını kayıt defterinden okuyamadı, bu yüzden aracı başlatmadı. Cihazdaki ajan günlüğünü kontrol edin, ardından üretici güncellemelerini yeniden çalıştırın.",
+      "policyUnknown": "Breeze üreticinin aracını başlatmadı, çünkü bir ilke Dell Command | Update'i Breeze'in yorumlayamadığı bir biçimde yönetiyor; bu yüzden Breeze aracın kendi güncellemelerini zamanlayıp zamanlamadığını anlayamıyor. İlkenin güncelleme zamanlamasını manuel güncellemelere ayarlayın veya ilkeyi kaldırın, ardından üretici güncellemelerini yeniden çalıştırın. Desteklenebilmesi için ilkenin yapısını lütfen Breeze'e de bildirin.",
+      "toolNotInstalled": "Dell Command | Update bu cihazda kurulu değil. Yeni bir kurulum kendi güncellemelerini otomatik olarak zamanladığı için Breeze onu kurmaz. Dell Command | Update'i cihaza kurun, yönetici olarak dcu-cli /configure -scheduleManual komutunu çalıştırarak manuel güncellemelere ayarlayın, ardından üretici güncellemelerini yeniden çalıştırın."
     },
     "categoriesHeading": "Bu cihazda neler çalıştırılabilir",
     "category": {

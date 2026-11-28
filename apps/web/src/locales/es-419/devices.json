@@ -1011,6 +1011,7 @@
     "endpointProtectionEdr": "Protección de terminales (EDR)",
     "isolateDevice": "Dispositivo de aislamiento",
     "removeIsolation": "Quitar aislamiento",
+    "s1StatusUnknown": "No se pudo comprobar el aislamiento de SentinelOne para este dispositivo",
     "sentineloneThreats": "SentinelOne Amenazas",
     "loading": "Cargando…",
     "noSentineloneThreatsForThisDevice": "No hay amenazas SentinelOne para este dispositivo.",
@@ -1028,7 +1029,9 @@
     "cancel": "Cancelar",
     "isolate": "Aislar",
     "managedSecurityAgents": "Agentes de seguridad administrados",
-    "since": "Desde {{date}}"
+    "since": "Desde {{date}}",
+    "isolationRequested": "Aislamiento solicitado",
+    "isolationRemovalRequested": "Se solicitó quitar el aislamiento"
   },
   "deviceEffectiveConfigTab": {
     "loadingEffectiveConfiguration": "Cargando configuración efectiva...",
@@ -4482,6 +4485,9 @@
       "agentVersion": "Versión del agente",
       "lastSeen": "Última vez visto"
     },
+    "lastSeenUnknown": "Desconocido",
+    "healthStale": "No verificado recientemente",
+    "stateAsOf": "lectura: {{time}}",
     "health": {
       "healthy": "Saludable",
       "degraded": "Degradado",
@@ -4550,6 +4556,23 @@
         "submitted": "En curso",
         "succeeded": "Correcto",
         "failed": "Fallido"
+      },
+      "awaitingConfirmation": "Aceptada, esperando la confirmación del dispositivo",
+      "unknownRequester": "Usuario desconocido",
+      "failure": {
+        "vendor_rejected": "Rechazada por el proveedor",
+        "licence": "La licencia del proveedor de la empresa no incluye esta acción",
+        "api_not_enabled": "A la clave de API del proveedor le falta la API que necesita esta acción",
+        "rate_limited": "Se alcanzó el límite de solicitudes del proveedor; no se envió nada",
+        "vendor_auth": "El proveedor rechazó la clave de API",
+        "audit_unavailable": "No se envió: el registro de auditoría no estaba disponible",
+        "outcome_unknown_reissue_manually": "El resultado nunca se confirmó; revisa la consola del proveedor antes de volver a intentarlo",
+        "not_sent_or_rejected": "El proveedor indica que no se aplicó",
+        "detached_unsettled": "La asignación de la empresa cambió antes de que esto terminara",
+        "vendor_status_timeout": "El proveedor no confirmó en 24 horas que la tarea terminara; revisa la consola del proveedor",
+        "vendor_task_failed": "El proveedor informó que la tarea falló",
+        "isolation_unconfirmed": "Aceptada, pero el dispositivo no la confirmó en 24 horas. La tarea del proveedor aún puede aplicarse cuando el dispositivo se vuelva a conectar; revisa la consola del proveedor",
+        "unknown": "La acción no se completó"
       }
     }
   },
@@ -5091,6 +5114,20 @@
       "blockedNoRecoveryKey": "El BIOS y el firmware siguen bloqueados hasta que Breeze tenga la clave de recuperación de BitLocker actual de este dispositivo. Respalde la clave en Breeze y luego ejecute de nuevo las actualizaciones del fabricante.",
       "retryLater": "La herramienta del fabricante pidió intentarlo más tarde. Breeze no cambió nada en el dispositivo.",
       "interrupted": "La ejecución se detuvo antes de finalizar, normalmente porque el dispositivo se reinició o el agente se detuvo. Ejecute de nuevo las actualizaciones del fabricante."
+    },
+    "toolConfigOutcome": {
+      "notManual": "Herramienta del fabricante sin modo de actualizaciones manuales",
+      "policyNotManual": "Programación de la herramienta definida por una directiva",
+      "unreadable": "Programación de la herramienta ilegible",
+      "policyUnknown": "Herramienta del fabricante administrada por una directiva no reconocida",
+      "toolNotInstalled": "Herramienta del fabricante no instalada"
+    },
+    "toolConfigHelp": {
+      "notManual": "Breeze no inició la herramienta del fabricante porque su propia programación de actualizaciones no está en actualizaciones manuales, y dos programaciones no deben actualizar el firmware en un mismo dispositivo. En el dispositivo, ejecute dcu-cli /configure -scheduleManual como administrador y luego ejecute de nuevo las actualizaciones del fabricante.",
+      "policyNotManual": "Breeze no inició la herramienta del fabricante porque una directiva define su programación de actualizaciones con un valor distinto de actualizaciones manuales. Cambie la directiva a actualizaciones manuales y luego ejecute de nuevo las actualizaciones del fabricante.",
+      "unreadable": "Breeze no pudo leer del registro la programación de actualizaciones de la herramienta del fabricante, así que no inició la herramienta. Revise el registro del agente en el dispositivo y luego ejecute de nuevo las actualizaciones del fabricante.",
+      "policyUnknown": "Breeze no inició la herramienta del fabricante porque una directiva administra Dell Command | Update de una forma que Breeze no puede interpretar, así que Breeze no puede saber si la herramienta programa sus propias actualizaciones. Cambie la programación de la directiva a actualizaciones manuales o elimine la directiva, y luego ejecute de nuevo las actualizaciones del fabricante. Informe también a Breeze la estructura de la directiva para que pueda admitirse.",
+      "toolNotInstalled": "Dell Command | Update no está instalado en este dispositivo. Breeze no lo instala, porque una instalación nueva programa sus propias actualizaciones de forma automática. Instale Dell Command | Update en el dispositivo, configúrelo en actualizaciones manuales ejecutando dcu-cli /configure -scheduleManual como administrador y luego ejecute de nuevo las actualizaciones del fabricante."
     },
     "categoriesHeading": "Qué se puede ejecutar en este dispositivo",
     "category": {
