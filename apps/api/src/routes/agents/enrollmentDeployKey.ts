@@ -3,27 +3,33 @@
  * 2026-10-12 §10.6, plan §4). Reached from routes/agents/enrollment.ts after
  * the per-IP rate limit, for any key carrying the `bdk_` prefix, before the
  * org-key lookup — so the org-key path never sees a deploy key and a deploy
- * key never reaches the enrollment-secret gate (user decision 2026-11-25:
- * the key is the only credential; see the comment at the branch).
+ * key never reaches the enrollment-secret gate (owner decision 2026-11-27,
+ * review of wave D-1: the key is the only credential; see the comment at the
+ * branch).
  *
  * The device is PARKED: created in the partner's hidden holding org and its
  * one site, with no customer org, no assignment and no candidate reveal.
  *
  * Order, each step outside the next one's context:
- *   1. resolve the key by hash in its own short system context; 401
- *      `deploy_key_not_found | deploy_key_revoked | deploy_key_expired |
+ *   0. the platform flag: off → 403 `deploy_key_enrollment_unavailable`
+ *      before any lookup, so nothing about the key is learned or audited;
+ *   1. resolve the key by hash in its own short system context; not found →
+ *      401 `deploy_key_not_found`;
+ *   2. the partner switch: off → the same 403 as step 0, before the key's
+ *      state, source networks or rate buckets are looked at, so a key holder
+ *      learns nothing about the key while either switch is off;
+ *   3. the key's state: 401 `deploy_key_revoked | deploy_key_expired |
  *      deploy_key_exhausted`, as the org-key reasons;
- *   2. the key's optional source CIDRs against the client IP the per-IP limit
+ *   4. the key's optional source CIDRs against the client IP the per-IP limit
  *      used (403 `deploy_key_source_not_allowed`);
- *   3. the per-key and per-partner rate buckets, outside any DB context, fail
+ *   5. the per-key and per-partner rate buckets, outside any DB context, fail
  *      closed (429 `deploy_key_rate_limited`);
- *   4. the platform flag + partner switch and the eligibility rule
- *      (services/deployKeys/eligibility.ts): 403
+ *   6. the eligibility rule (services/deployKeys/eligibility.ts): 403
  *      `deploy_key_enrollment_unavailable`, the detail in the audit row only;
- *   5. the holding org + site (getOrCreateUnassignedPoolOrg, own context);
- *   6. the tenant gate on the holding org, which cascades to the partner
+ *   7. the holding org + site (getOrCreateUnassignedPoolOrg, own context);
+ *   8. the tenant gate on the holding org, which cascades to the partner
  *      (getActiveOrgTenant, as the org path): 403 `tenant_inactive`;
- *   7. one system context: the hostname-collision lookup scoped to the holding
+ *   9. one system context: the hostname-collision lookup scoped to the holding
  *      org + site, then the device transaction (retried on a lost lock race):
  *        holding-area lock — admitParkedEnrollment for a fresh row (partner
  *        cap, admission declaration), lockPartnerHoldingArea for an in-place
@@ -82,7 +88,7 @@ import {
   type DeployKeyKeyRefusalReason,
 } from '../../services/deployKeys/enrollmentGate';
 import { checkDeployKeyRateBuckets } from '../../services/unassignedPool/enrollmentRateBuckets';
-import { isDeployKeyEnrollmentEnabled } from '../../services/unassignedPool/switches';
+import { isDeployKeyEnrollmentEnabled, preAssignmentPlatformEnabled } from '../../services/unassignedPool/switches';
 import { getOrCreateUnassignedPoolOrg } from '../../services/unassignedPool/poolOrg';
 import { lockPartnerHoldingArea } from '../../services/unassignedPool/holdingAreaLock';
 import { parkedCertificateLifetimeDays } from '../../services/unassignedPool/limits';
@@ -190,6 +196,21 @@ export async function enrollWithDeployKey(
     return c.json({ error: KEY_REFUSAL_MESSAGE[reason], reason }, 401);
   };
 
+  const unavailableResponse = () =>
+    c.json({ error: 'Deploy-key enrollment is not available', reason: 'deploy_key_enrollment_unavailable' }, 403);
+  const unavailable = (detail: string, keyRef: { deployKeyId: string; partnerId: string }) => {
+    deny({ orgId: null, reason: 'deploy_key_enrollment_unavailable', message: 'Deploy-key enrollment is not available for this partner', details: { ...keyRef, detail } });
+    recordAgentEnrollment('error', keyRef.partnerId);
+    return unavailableResponse();
+  };
+
+  // 0. Platform flag. Off: refuse before any lookup, with no audit row (the
+  //    per-IP limit already ran), so nothing is learned about the key.
+  if (!preAssignmentPlatformEnabled()) {
+    recordAgentEnrollment('error');
+    return unavailableResponse();
+  }
+
   // 1. Resolve the key (own short system context). A malformed bdk_ value is
   //    not looked up at all.
   let key: ResolvedKey | null = null;
@@ -203,19 +224,29 @@ export async function enrollWithDeployKey(
     key = row ? { ...row, sourceCidrs: row.sourceCidrs ?? null } : null;
   }
   if (!key) return refuseKey('deploy_key_not_found', null);
-  const stateRefusal = deployKeyStateRefusal(key);
-  if (stateRefusal) return refuseKey(stateRefusal, key);
   const partnerId = key.partnerId;
   const keyRef = { deployKeyId: key.id, partnerId };
 
-  // 2. Optional source allow-list, against the address the per-IP limit used.
+  // 2. Partner switch, before anything that depends on the key's state: with
+  //    it off the answer is the same whether the key is live, revoked,
+  //    expired or exhausted, and no rate bucket is spent.
+  if (!(await isDeployKeyEnrollmentEnabled(partnerId))) {
+    recordAgentEnrollment('error', partnerId);
+    return unavailableResponse();
+  }
+
+  // 3. The key's own state.
+  const stateRefusal = deployKeyStateRefusal(key);
+  if (stateRefusal) return refuseKey(stateRefusal, key);
+
+  // 4. Optional source allow-list, against the address the per-IP limit used.
   if (!sourceAllowed(key.sourceCidrs, enrollmentIp)) {
     deny({ orgId: null, reason: 'deploy_key_source_not_allowed', message: 'Enrollment source is not allowed for this deploy key', details: keyRef });
     recordAgentEnrollment('denied', partnerId);
     return c.json({ error: 'Enrollment is not allowed from this network for this deploy key', reason: 'deploy_key_source_not_allowed' }, 403);
   }
 
-  // 3. Rate buckets: a Redis round-trip, outside any DB context. Fail closed.
+  // 5. Rate buckets: a Redis round-trip, outside any DB context. Fail closed.
   const rate = await checkDeployKeyRateBuckets({ deployKeyId: key.id, partnerId });
   if (!rate.allowed) {
     deny({ orgId: null, reason: 'deploy_key_rate_limited', message: 'Deploy-key enrollment rate limit exceeded', details: { ...keyRef, bucket: rate.bucket } });
@@ -224,20 +255,14 @@ export async function enrollWithDeployKey(
     return c.json({ error: 'Enrollment rate limit exceeded', reason: 'deploy_key_rate_limited' }, 429);
   }
 
-  // 4. Switches and eligibility. One public reason; the detail is audited.
-  const unavailable = (detail: string) => {
-    deny({ orgId: null, reason: 'deploy_key_enrollment_unavailable', message: 'Deploy-key enrollment is not available for this partner', details: { ...keyRef, detail } });
-    recordAgentEnrollment('error', partnerId);
-    return c.json({ error: 'Deploy-key enrollment is not available', reason: 'deploy_key_enrollment_unavailable' }, 403);
-  };
-  if (!(await isDeployKeyEnrollmentEnabled(partnerId))) return unavailable('enrollment_disabled');
+  // 6. Eligibility. One public reason; the detail is audited.
   const eligibility = await runOutsideDbContext(() => withSystemDbAccessContext(() => readDeployKeyEligibility(db, partnerId)));
-  if (!eligibility.eligible) return unavailable(eligibility.reason);
+  if (!eligibility.eligible) return unavailable(eligibility.reason, keyRef);
 
-  // 5. The holding org and its site (own system context).
+  // 7. The holding org and its site (own system context).
   const pool = await getOrCreateUnassignedPoolOrg(partnerId);
 
-  // 6. Tenant gate: the holding org, cascading to the partner.
+  // 8. Tenant gate: the holding org, cascading to the partner.
   if (!(await getActiveOrgTenant(pool.orgId))) {
     deny({ orgId: pool.orgId, reason: 'tenant_inactive', message: 'Enrollment tenant is not active', details: keyRef });
     return c.json({ error: 'Enrollment tenant is not active', reason: 'tenant_inactive' }, 403);
@@ -258,7 +283,7 @@ export async function enrollWithDeployKey(
         ledgerEventId: string;
       };
 
-  // 7. Collision lookup + device transaction + certificate, one system context.
+  // 9. Collision lookup + device transaction + certificate, one system context.
   const outcome = await runOutsideDbContext(() => withSystemDbAccessContext(async (): Promise<Outcome> => {
     // #2764, scoped to the holding org + site: a customer-org row is never a
     // candidate. Decommissioned (expired) parked rows are not either: an

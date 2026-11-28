@@ -23,7 +23,7 @@
  */
 import './setup';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { and, eq, sql } from 'drizzle-orm';
@@ -106,7 +106,17 @@ function okOrThrow<T extends { ok: boolean }>(result: T): Extract<T, { ok: true 
   return result as Extract<T, { ok: true }>;
 }
 
+const originalPlatformFlag = process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED;
+beforeAll(() => {
+  process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'true';
+});
+afterAll(() => {
+  if (originalPlatformFlag === undefined) delete process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED;
+  else process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = originalPlatformFlag;
+});
+
 beforeEach(async () => {
+  process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'true';
   const partner = await eligiblePartner();
   partnerId = partner.id;
   actor = await actorFor(partnerId);
@@ -148,6 +158,20 @@ describe('mint', () => {
       if (originalBilling === undefined) delete process.env.BREEZE_BILLING_URL;
       else process.env.BREEZE_BILLING_URL = originalBilling;
     };
+
+    it('refuses mint and rotate while the platform flag is off, before anything is read or created', async () => {
+      const existing = okOrThrow(await mintDeployKey({ actor, key: baseKey, stepUp: null }));
+      process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'false';
+      const fresh = await createPartner({ status: 'active' });
+      await getTestDb().update(partners).set({ deployKeyEnrollmentEnabled: true }).where(eq(partners.id, fresh.id));
+      expect(await mintDeployKey({ actor: await actorFor(fresh.id), key: baseKey, stepUp: null }))
+        .toMatchObject({ ok: false, code: 'DEPLOY_KEY_NOT_ELIGIBLE', reason: 'platform_disabled' });
+      expect(await holdingOrgs(fresh.id)).toEqual([]);
+      expect(await rotateDeployKey({ actor, deployKeyId: existing.key.id, key: { expiresInDays: 30 }, stepUp: null }))
+        .toMatchObject({ ok: false, code: 'DEPLOY_KEY_NOT_ELIGIBLE', reason: 'platform_disabled' });
+      const rows = await getTestDb().select({ id: partnerDeployKeys.id }).from(partnerDeployKeys).where(eq(partnerDeployKeys.partnerId, partnerId));
+      expect(rows).toHaveLength(1);
+    });
 
     it('refuses with the partner switch off, and creates no holding org', async () => {
       await getTestDb().update(partners).set({ deployKeyEnrollmentEnabled: false }).where(eq(partners.id, partnerId));

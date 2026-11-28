@@ -50,6 +50,7 @@ import {
   expireDevicesParkedByDeployKey,
   setDeployKeyEnrollmentSwitch,
 } from '../services/unassignedPool/incidentActions';
+import { preAssignmentPlatformEnabled } from '../services/unassignedPool/switches';
 import {
   checkStepUp,
   partnerQuerySchema,
@@ -244,9 +245,15 @@ preAssignmentRoutes.post(
 
 // ---------------------------------------------------------------------------
 // Incident actions. The switch stops deploy-key enrollment for this partner
-// (the platform flag PRE_ASSIGNMENT_ENROLLMENT_ENABLED stops it everywhere);
-// expire-devices removes what one key already parked.
+// (the platform flag PRE_ASSIGNMENT_ENROLLMENT_ENABLED stops it everywhere,
+// and turning the switch on needs it); expire-devices removes what one key
+// already parked.
 // ---------------------------------------------------------------------------
+
+const PLATFORM_DISABLED_BODY = {
+  error: 'Pre-assignment enrollment is not enabled on this instance',
+  code: 'PRE_ASSIGNMENT_PLATFORM_DISABLED',
+} as const;
 
 preAssignmentRoutes.post(
   '/switch',
@@ -263,6 +270,10 @@ preAssignmentRoutes.post(
     // so (while two-factor authentication is enabled) it needs a single-use
     // step-up grant bound to this partner, consumed inside the switch's own
     // transaction. Turning it OFF is the kill switch: instant, no step-up.
+    // ON also needs the platform flag, checked before the step-up so no grant
+    // is spent: a switch turned on while the platform is dark would go live
+    // the moment the flag flips.
+    if (enabled && !preAssignmentPlatformEnabled()) return c.json(PLATFORM_DISABLED_BODY, 409);
     let stepUp: { grantId: string; binding: StepUpGrantBinding; auth: AuthContext } | null = null;
     if (enabled) {
       const checked = await checkStepUp(
@@ -278,6 +289,7 @@ preAssignmentRoutes.post(
 
     const updated = await setDeployKeyEnrollmentSwitch({ partnerId: partner.partnerId, enabled, stepUp });
     if (updated === 'STEP_UP_REQUIRED') return c.json(STEP_UP_REQUIRED_BODY, 403);
+    if (updated === 'PLATFORM_DISABLED') return c.json(PLATFORM_DISABLED_BODY, 409);
     if (!updated) return c.json({ error: 'Partner not found' }, 404);
     writeAuditEvent(c, {
       orgId: null,

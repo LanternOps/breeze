@@ -119,6 +119,7 @@ export type DeployKeyRefusal = {
 };
 
 const INELIGIBLE_MESSAGE: Record<Exclude<DeployKeyIneligibleReason, 'partner_not_found'>, string> = {
+  platform_disabled: 'Pre-assignment enrollment is not enabled on this instance',
   partner_not_trusted: 'Deploy keys need a partner in good standing (trust state "trusted")',
   enrollment_switch_off: 'Deploy-key enrollment is switched off for this partner',
   payment_method_missing: 'Deploy keys need a payment method on file',

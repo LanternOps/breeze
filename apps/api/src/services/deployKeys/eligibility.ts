@@ -3,6 +3,9 @@
  *
  * A gate for ISSUING or USING any deploy key, never evidence that an
  * enrollment is legitimate. Existing columns only (F22):
+ *   - the platform flag PRE_ASSIGNMENT_ENROLLMENT_ENABLED, first and before
+ *     any read, so no key can be minted or rotated while the platform is dark
+ *     and then go live when the flag flips;
  *   - `partners.trust_state = 'trusted'` AND `partners.deploy_key_enrollment_enabled`;
  *   - where billing is configured (`BREEZE_BILLING_URL`, the breeze-billing
  *     integration that writes the payment column), also
@@ -13,14 +16,16 @@
  *   - on a self-hosted instance with no billing, both payment clauses are skipped.
  *
  * Mint and rotate check it (services/deployKeys/manage.ts), and so does every
- * deploy-key enrollment. The platform flag PRE_ASSIGNMENT_ENROLLMENT_ENABLED is
- * NOT part of it: enrollment checks it separately (isDeployKeyEnrollmentEnabled),
- * and minting or rotating while the platform is dark stays possible.
+ * deploy-key enrollment (which also checks both switches before it looks at
+ * the key's state, routes/agents/enrollmentDeployKey.ts). Turning the partner
+ * switch ON needs the platform flag too (routes/preAssignment.ts); turning it
+ * off never does.
  */
 import { eq } from 'drizzle-orm';
 import type { db } from '../../db';
 import { partners } from '../../db/schema';
 import { billingStatusContradictsPayment } from '../partnerActivation';
+import { preAssignmentEnrollmentEnabled } from '../../config/env';
 
 export interface DeployKeyEligibilityFacts {
   trustState: string;
@@ -31,6 +36,7 @@ export interface DeployKeyEligibilityFacts {
 
 export type DeployKeyIneligibleReason =
   | 'partner_not_found'
+  | 'platform_disabled'
   | 'partner_not_trusted'
   | 'enrollment_switch_off'
   | 'payment_method_missing'
@@ -48,8 +54,9 @@ export function deployKeyBillingConfigured(): boolean {
 /** Pure decision over one partner's facts. */
 export function evaluateDeployKeyEligibility(
   facts: DeployKeyEligibilityFacts | null | undefined,
-  options: { billingConfigured: boolean } = { billingConfigured: deployKeyBillingConfigured() },
+  options: { billingConfigured: boolean; platformEnabled?: boolean } = { billingConfigured: deployKeyBillingConfigured() },
 ): DeployKeyEligibility {
+  if (!(options.platformEnabled ?? preAssignmentEnrollmentEnabled())) return { eligible: false, reason: 'platform_disabled' };
   if (!facts) return { eligible: false, reason: 'partner_not_found' };
   if (facts.trustState !== 'trusted') return { eligible: false, reason: 'partner_not_trusted' };
   if (!facts.deployKeyEnrollmentEnabled) return { eligible: false, reason: 'enrollment_switch_off' };
@@ -72,6 +79,7 @@ export async function readDeployKeyEligibility(
   executor: SelectExecutor,
   partnerId: string,
 ): Promise<DeployKeyEligibility> {
+  if (!preAssignmentEnrollmentEnabled()) return { eligible: false, reason: 'platform_disabled' };
   const [row] = await executor
     .select({
       trustState: partners.trustState,

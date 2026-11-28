@@ -8,7 +8,8 @@
  *     use are stamped, the response is the pre-assignment body, the parked
  *     list shows the key name, and the enrollment secret is not asked for;
  *   - refusals: unknown / malformed / revoked / expired / exhausted keys,
- *     source CIDRs, switch off, platform flag off, ineligible partner,
+ *     source CIDRs, switch off, platform flag off (checked before the key's
+ *     state, so either switch off answers the same for every key), ineligible partner,
  *     suspended partner, Redis unavailable (fail closed) — none writes a row;
  *   - caps: the key's max_parked and the partner's holding-area cap;
  *   - concurrent enrollments racing for the last uses: exactly max_usage win;
@@ -268,6 +269,32 @@ describe('refusals write nothing', () => {
     const body = await expectRefused(key.plaintext, 403, 'deploy_key_enrollment_unavailable');
     expect(JSON.stringify(body)).not.toMatch(/trust|restricted/);
     expect(await holdingOrg()).toBeNull();
+  });
+
+  it.each([
+    ['the partner switch is off', async () => {
+      await getTestDb().update(partners).set({ deployKeyEnrollmentEnabled: false }).where(eq(partners.id, partnerId));
+    }],
+    ['the platform flag is off', async () => {
+      process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'false';
+    }],
+  ])('while %s, a key holder learns nothing about the key and spends no rate bucket', async (_label, switchOff) => {
+    const live = await seedKey();
+    const revoked = await seedKey({ status: 'revoked' });
+    const expired = await seedKey({ expired: true });
+    const exhausted = await seedKey({ maxUsage: 2, usageCount: 2 });
+    const fenced = await seedKey({ sourceCidrs: ['10.20.0.0/16'] });
+    await switchOff();
+    const bodies: string[] = [];
+    for (const key of [live, revoked, expired, exhausted, fenced]) {
+      const body = await expectRefused(key.plaintext, 403, 'deploy_key_enrollment_unavailable');
+      bodies.push(JSON.stringify(body));
+      // Only the per-IP limiter reached Redis: the deploy-key buckets did not run.
+      expect(redisState.calls).toBe(1);
+    }
+    expect(new Set(bodies).size).toBe(1);
+    expect((await keyRow(exhausted.id)).usageCount).toBe(2);
+    expect((await keyRow(live.id)).usageCount).toBe(0);
   });
 
   it('a suspended partner is refused by the tenant gate', async () => {
