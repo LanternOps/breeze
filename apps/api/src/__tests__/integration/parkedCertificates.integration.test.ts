@@ -18,7 +18,9 @@
  *     purged until the certificate is revoked; the next run purges it;
  *   - assignment: records the parked certificate's serial, the first full
  *     heartbeat in the customer org signals renewCert, the renewal issues the
- *     org's lifetime, and the next beat signals nothing.
+ *     org's lifetime, and the next beat signals nothing; a parked certificate
+ *     that already lapsed renews the same way under a `quarantine` policy,
+ *     while a lapsed certificate nobody asked to replace is still quarantined.
  *
  * Run (needs `pnpm test-stack up`):
  *   cd apps/api && npx vitest run --config vitest.integration.config.ts --maxWorkers 1 \
@@ -375,6 +377,70 @@ describe('assignment gives the device its real certificate', () => {
     expect(rows.filter((row) => row.state === 'active')).toHaveLength(1);
 
     expect(await heartbeat(parked.agentId, parked.authToken)).not.toHaveProperty('renewCert');
+  });
+
+  it('a certificate that ended inside the parking window renews after assignment, under a quarantine policy, with no manual step', async () => {
+    // The parked certificate is cut to whole days (rounded down), so it can
+    // end up to a day before the 14-day window does; a device that went
+    // offline while parked comes back with it lapsed the same way.
+    const parked = await enrollParked();
+    const [parkedCert] = await certificates(parked.deviceId);
+    const lapsedAt = new Date(Date.now() - 3_600_000);
+    await getTestDb().update(deviceMtlsCertificates).set({ expiresAt: lapsedAt }).where(eq(deviceMtlsCertificates.id, parkedCert!.id));
+    await getTestDb().update(devices).set({ mtlsCertExpiresAt: lapsedAt }).where(eq(devices.id, parked.deviceId));
+
+    const target = await createOrganization({ partnerId, status: 'active' });
+    await getTestDb().update(organizations)
+      .set({ settings: { mtls: { expiredCertPolicy: 'quarantine', certLifetimeDays: 90 } } })
+      .where(eq(organizations.id, target.id));
+    const site = await createSite({ orgId: target.id });
+    const assigned = await assignParkedDevice({
+      actor: await actorFor(),
+      item: { deviceId: parked.deviceId, targetOrgId: target.id, targetSiteId: site.id },
+      stepUp: null,
+      audit: { req: { header: () => undefined } },
+    });
+    expect(assigned).toMatchObject({ ok: true });
+    expect(await heartbeat(parked.agentId, parked.authToken)).toMatchObject({ renewCert: true });
+
+    const renewed = await app().request(`${MOUNT}/renew-cert`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${parked.authToken}` },
+    });
+    expect(renewed.status, await renewed.clone().text()).toBe(200);
+    const after = await deviceRow(parked.deviceId);
+    expect(after!.status).not.toBe('quarantined');
+    expect(after!.quarantinedAt).toBeNull();
+    expect(after!.mtlsCertSerialNumber).not.toBe(parkedCert!.serialNumber);
+    expect(after!.mtlsCertExpiresAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(await heartbeat(parked.agentId, parked.authToken)).not.toHaveProperty('renewCert');
+  });
+
+  it('an expired certificate nobody asked to replace is still quarantined under that policy', async () => {
+    const parked = await enrollParked();
+    const target = await createOrganization({ partnerId, status: 'active' });
+    await getTestDb().update(organizations)
+      .set({ settings: { mtls: { expiredCertPolicy: 'quarantine', certLifetimeDays: 90 } } })
+      .where(eq(organizations.id, target.id));
+    const site = await createSite({ orgId: target.id });
+    expect(await assignParkedDevice({
+      actor: await actorFor(),
+      item: { deviceId: parked.deviceId, targetOrgId: target.id, targetSiteId: site.id },
+      stepUp: null,
+      audit: { req: { header: () => undefined } },
+    })).toMatchObject({ ok: true });
+    // The request is satisfied (or never made); the certificate then lapses.
+    const lapsedAt = new Date(Date.now() - 3_600_000);
+    await getTestDb().update(devices)
+      .set({ mtlsRenewalRequestedSerial: null, mtlsCertExpiresAt: lapsedAt })
+      .where(eq(devices.id, parked.deviceId));
+
+    const res = await app().request(`${MOUNT}/renew-cert`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${parked.authToken}` },
+    });
+    expect(res.status).toBe(403);
+    expect((await deviceRow(parked.deviceId))!.status).toBe('quarantined');
   });
 
   it('without mTLS configured, assignment records nothing and the beat asks for nothing', async () => {
