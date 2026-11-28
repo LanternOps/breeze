@@ -26,7 +26,7 @@ import './setup';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { getTestDb } from './setup';
 import { createPartner, createUser, setupTestEnvironment } from './db-utils';
 import { seedHoldingOrg, seedParkedDevice } from './unassignedPoolFixtures';
@@ -46,7 +46,7 @@ import {
   type DeployKeyActor,
   type MintDeployKeyInput,
 } from '../../services/deployKeys/manage';
-import { hashDeployKey, isWellFormedDeployKey } from '../../services/deployKeys/keyFormat';
+import { generateDeployKey, hashDeployKey, isWellFormedDeployKey } from '../../services/deployKeys/keyFormat';
 import {
   deployKeyMintResourceDigest,
   deployKeyRotateResourceDigest,
@@ -54,6 +54,7 @@ import {
   type StepUpGrantBinding,
 } from '../../services/mfaStepUpGrant';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../../services/unassignedPool/orgType';
+import { DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER } from '../../services/unassignedPool/limits';
 import { preAssignmentRoutes } from '../../routes/preAssignment';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 
@@ -262,6 +263,56 @@ describe('two active keys per image', () => {
     expect(results.filter((r) => r.ok)).toHaveLength(2);
     expect(results.filter((r) => !r.ok)).toEqual([expect.objectContaining({ code: 'ACTIVE_KEY_LIMIT_REACHED' })]);
     expect(await holdingOrgs(partnerId)).toHaveLength(1);
+  });
+});
+
+async function insertKeys(count: number, overrides: { status?: 'active' | 'revoked'; createdAt?: SQL; label?: (i: number) => string } = {}) {
+  const rows = Array.from({ length: count }, (_, i) => ({
+    partnerId,
+    name: `Seeded ${i}`,
+    imageLabel: overrides.label ? overrides.label(i) : `seeded-${i}-${randomUUID().slice(0, 6)}`,
+    keyHash: hashDeployKey(generateDeployKey()),
+    createdAt: overrides.createdAt ?? sql`now()`,
+    expiresAt: sql`now() + interval '30 days'`,
+    maxUsage: 10,
+    maxParked: 5,
+    ...(overrides.status === 'revoked' ? { status: 'revoked' as const, revokedAt: new Date() } : {}),
+  }));
+  return getTestDb().insert(partnerDeployKeys).values(rows as any).returning({ id: partnerDeployKeys.id });
+}
+
+describe('active keys per partner', () => {
+  it(`refuses mint and rotate past ${DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER} active keys across every label; revoking one frees a slot`, async () => {
+    okOrThrow(await mintDeployKey({ actor, key: baseKey, stepUp: null }));
+    const seeded = await insertKeys(DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER - 1);
+    // Revoked keys do not count.
+    await insertKeys(3, { status: 'revoked' });
+
+    expect(await mintDeployKey({ actor, key: { ...baseKey, imageLabel: 'brand-new-image' }, stepUp: null }))
+      .toMatchObject({ ok: false, code: 'PARTNER_ACTIVE_KEY_LIMIT_REACHED' });
+    expect(await rotateDeployKey({ actor, deployKeyId: seeded[0]!.id, key: { expiresInDays: 30 }, stepUp: null }))
+      .toMatchObject({ ok: false, code: 'PARTNER_ACTIVE_KEY_LIMIT_REACHED' });
+
+    okOrThrow(await revokeDeployKey({ actor, deployKeyId: seeded[1]!.id }));
+    expect(await mintDeployKey({ actor, key: { ...baseKey, imageLabel: 'brand-new-image' }, stepUp: null })).toMatchObject({ ok: true });
+    // Another partner is not affected.
+    const other = await eligiblePartner();
+    expect(await mintDeployKey({ actor: await actorFor(other.id), key: baseKey, stepUp: null })).toMatchObject({ ok: true });
+  });
+});
+
+describe('list', () => {
+  it('lists every working key even when more than the list limit of revoked keys are newer', async () => {
+    const old = okOrThrow(await mintDeployKey({ actor, key: baseKey, stepUp: null }));
+    await getTestDb().execute(sql`
+      UPDATE partner_deploy_keys SET created_at = now() - interval '200 days', expires_at = now() + interval '100 days'
+       WHERE id = ${old.key.id}::uuid`);
+    await insertKeys(500, { status: 'revoked' });
+
+    const listed = okOrThrow(await listDeployKeys(actor)).keys;
+    expect(listed).toHaveLength(500);
+    expect(listed[0]!.id).toBe(old.key.id);
+    expect(listed.slice(1).every((k) => k.status === 'revoked')).toBe(true);
   });
 });
 

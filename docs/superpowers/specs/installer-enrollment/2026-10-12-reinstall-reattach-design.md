@@ -1193,7 +1193,10 @@ key-management UI and the alerts of §10.5 are wave D-2.
   (`deploy_key_mint` bound to `{ partnerId, imageLabel }`, `deploy_key_rotate` bound to
   `{ partnerId, deployKeyId }`); revoke only closes one and needs none. "Active" for the two-keys
   rule is `status = 'active' AND expires_at > now()`, image labels compare case-insensitively, and
-  the rule is checked under the holding-area lock. Rotate keeps the old key active (images in the
+  the rule is checked under the holding-area lock. The label is free text, so a partner also holds
+  at most 50 active keys across all its labels (`DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER`, 409
+  `PARTNER_ACTIVE_KEY_LIMIT_REACHED`, same lock). The list returns at most 500 rows, active keys
+  first, so every key that still works is always listed. Rotate keeps the old key active (images in the
   field still carry it) until it is revoked. Revoke marks the key, then runs the §10.3 expiry for
   everything it parked; repeating it re-runs the expiry.
 - **Eligibility** is checked at mint, at rotate and on every enrollment, and starts with the

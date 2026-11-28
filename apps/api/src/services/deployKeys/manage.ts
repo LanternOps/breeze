@@ -15,9 +15,10 @@
  *      transaction below (it takes the same holding-area lock in its own
  *      transaction);
  *   3. one transaction: the per-partner holding-area lock, eligibility again,
- *      the active-key count for the image (at most
- *      DEPLOY_KEY_MAX_ACTIVE_PER_IMAGE, counted under the lock so two
- *      concurrent mints cannot both pass), then — when a step-up grant is
+ *      the active-key counts for the image (at most
+ *      DEPLOY_KEY_MAX_ACTIVE_PER_IMAGE) and for the partner (at most
+ *      DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER), counted under the lock so two
+ *      concurrent mints cannot both pass, then — when a step-up grant is
  *      given — the actor's assurance and live session are locked and the
  *      single-use grant consumed, and the row is written.
  *   Lifetime is measured on the database clock (`now()` + N days), the same
@@ -48,7 +49,7 @@ import { lockActorAssurance } from '../stepUpActorAssurance';
 import { lockLiveUserSession } from '../unassignedPool/assignParkedDeviceSteps';
 import { lockPartnerHoldingArea } from '../unassignedPool/holdingAreaLock';
 import { getOrCreateUnassignedPoolOrg } from '../unassignedPool/poolOrg';
-import { DEPLOY_KEY_MAX_ACTIVE_PER_IMAGE } from '../unassignedPool/limits';
+import { DEPLOY_KEY_MAX_ACTIVE_PER_IMAGE, DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER } from '../unassignedPool/limits';
 import { expireDevicesParkedByDeployKey, type ExpireByKeyResult } from '../unassignedPool/incidentActions';
 import { readDeployKeyEligibility, type DeployKeyIneligibleReason } from './eligibility';
 import { generateDeployKey, hashDeployKey } from './keyFormat';
@@ -58,7 +59,11 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const inSystemContext = <T>(fn: () => Promise<T>): Promise<T> =>
   runOutsideDbContext(() => withSystemDbAccessContext(fn));
 
-/** Most keys one list returns; a partner holds a handful per image. */
+/**
+ * Most keys one list returns. Active keys come first and number at most
+ * DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER, so every key that still works is always
+ * listed; only the oldest revoked or expired rows can fall off the end.
+ */
 const LIST_LIMIT = 500;
 
 export interface DeployKeyActor {
@@ -106,6 +111,7 @@ export type DeployKeyRefusalCode =
   | 'PARTNER_NOT_FOUND'
   | 'DEPLOY_KEY_NOT_ELIGIBLE'
   | 'ACTIVE_KEY_LIMIT_REACHED'
+  | 'PARTNER_ACTIVE_KEY_LIMIT_REACHED'
   | 'DEPLOY_KEY_NOT_FOUND'
   | 'DEPLOY_KEY_REVOKED'
   | 'STEP_UP_REQUIRED';
@@ -145,6 +151,26 @@ function activeLimitRefusal(): DeployKeyRefusal {
   );
 }
 
+function partnerActiveLimitRefusal(): DeployKeyRefusal {
+  return refuse(
+    'PARTNER_ACTIVE_KEY_LIMIT_REACHED',
+    `This partner already has ${DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER} active deploy keys. Revoke keys no image uses before minting or rotating another.`,
+  );
+}
+
+/** Unexpired active keys of the whole partner, every image label. */
+async function countActiveKeysForPartner(tx: Tx, partnerId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(partnerDeployKeys)
+    .where(and(
+      eq(partnerDeployKeys.partnerId, partnerId),
+      eq(partnerDeployKeys.status, 'active'),
+      sql`${partnerDeployKeys.expiresAt} > now()`,
+    ));
+  return row?.n ?? 0;
+}
+
 /** Unexpired active keys of one image (label compared case-insensitively). */
 async function countActiveKeysForImage(tx: Tx, partnerId: string, imageLabel: string): Promise<number> {
   const [row] = await tx
@@ -182,7 +208,11 @@ export async function listDeployKeys(actor: DeployKeyActor): Promise<{ ok: true;
     .select(VIEW_COLUMNS)
     .from(partnerDeployKeys)
     .where(eq(partnerDeployKeys.partnerId, actor.partnerId))
-    .orderBy(desc(partnerDeployKeys.createdAt), desc(partnerDeployKeys.id))
+    .orderBy(
+      desc(sql`(${partnerDeployKeys.status} = 'active' AND ${partnerDeployKeys.expiresAt} > now())`),
+      desc(partnerDeployKeys.createdAt),
+      desc(partnerDeployKeys.id),
+    )
     .limit(LIST_LIMIT));
   const now = Date.now();
   return { ok: true, keys: rows.map((r) => toView(r as DeployKeyRow, now)) };
@@ -226,6 +256,9 @@ export async function mintDeployKey(input: {
     if (!eligibility.eligible) return ineligible(eligibility.reason);
     if (await countActiveKeysForImage(tx, actor.partnerId, key.imageLabel) >= DEPLOY_KEY_MAX_ACTIVE_PER_IMAGE) {
       return activeLimitRefusal();
+    }
+    if (await countActiveKeysForPartner(tx, actor.partnerId) >= DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER) {
+      return partnerActiveLimitRefusal();
     }
     if (input.stepUp && !(await consumeStepUpInTransaction(tx, actor.auth, input.stepUp))) {
       return refuse('STEP_UP_REQUIRED', 'Step-up required');
@@ -287,6 +320,9 @@ export async function rotateDeployKey(input: {
     }
     if (await countActiveKeysForImage(tx, actor.partnerId, old.imageLabel) >= DEPLOY_KEY_MAX_ACTIVE_PER_IMAGE) {
       return activeLimitRefusal();
+    }
+    if (await countActiveKeysForPartner(tx, actor.partnerId) >= DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER) {
+      return partnerActiveLimitRefusal();
     }
     if (input.stepUp && !(await consumeStepUpInTransaction(tx, actor.auth, input.stepUp))) {
       return refuse('STEP_UP_REQUIRED', 'Step-up required');

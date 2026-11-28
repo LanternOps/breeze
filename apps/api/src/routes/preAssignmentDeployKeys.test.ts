@@ -321,6 +321,7 @@ describe('POST /pre-assignment/deploy-keys (mint)', () => {
 
   it.each([
     ['ACTIVE_KEY_LIMIT_REACHED', 409],
+    ['PARTNER_ACTIVE_KEY_LIMIT_REACHED', 409],
     ['DEPLOY_KEY_NOT_ELIGIBLE', 409],
     ['PARTNER_NOT_FOUND', 404],
     ['PARTNER_WIDE_WRITE_DENIED', 403],
@@ -389,6 +390,7 @@ describe('POST /pre-assignment/deploy-keys/:id/rotate', () => {
     ['DEPLOY_KEY_NOT_FOUND', 404],
     ['DEPLOY_KEY_REVOKED', 409],
     ['ACTIVE_KEY_LIMIT_REACHED', 409],
+    ['PARTNER_ACTIVE_KEY_LIMIT_REACHED', 409],
   ] as const)('maps %s to %i', async (code, status) => {
     vi.mocked(rotateDeployKey).mockResolvedValueOnce({ ok: false, code, message: 'refused' });
     const res = await post(`/pre-assignment/deploy-keys/${KEY}/rotate`, rotateBody);

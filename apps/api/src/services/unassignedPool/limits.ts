@@ -44,6 +44,15 @@ export const DEPLOY_KEY_MAX_PARKED = 20;
  */
 export const DEPLOY_KEY_MAX_ACTIVE_PER_IMAGE = 2;
 
+/**
+ * Active keys per partner, across all its image labels. The label is free
+ * text, so without this a partner could hold any number of live keys; 50 is
+ * 25 images each with a rotation in flight, and stays far below the list
+ * limit (services/deployKeys/manage.ts), which lists active keys first.
+ * Enforced under the holding-area lock at mint and rotate.
+ */
+export const DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER = 50;
+
 /** Longest deploy-key image label (partner_deploy_keys.image_label varchar(100)). */
 export const DEPLOY_KEY_IMAGE_LABEL_MAX_LENGTH = 100;
 
