@@ -38,8 +38,10 @@ func parkedTestHeartbeat(t *testing.T, rs *routeServer) (*Heartbeat, *parked.Sta
 		defer rc.mu.Unlock()
 		rc.calls++
 		rc.tasks = nil
+		rc.runs = nil
 		for _, task := range tasks {
 			rc.tasks = append(rc.tasks, task.name)
+			rc.runs = append(rc.runs, task.run)
 		}
 	}
 	t.Cleanup(func() { startParkedResume = prev })
@@ -50,6 +52,18 @@ type resumeCapture struct {
 	mu    sync.Mutex
 	calls int
 	tasks []string
+	// runs are the last resume's tasks, captured but not run.
+	runs []func()
+}
+
+// runLast runs the last resume's captured tasks, as the stagger would.
+func (rc *resumeCapture) runLast() {
+	rc.mu.Lock()
+	runs := append([]func(){}, rc.runs...)
+	rc.mu.Unlock()
+	for _, run := range runs {
+		run()
+	}
 }
 
 func (rc *resumeCapture) snapshot() (int, []string) {
@@ -459,5 +473,55 @@ func TestDeferredErrNamesTheParkedState(t *testing.T) {
 	}
 	if !errors.Is(fmt.Errorf("time-status: %w", err), errParkedDeferral) {
 		t.Fatal("a wrapped parked deferral is not recognised")
+	}
+}
+
+// The resume sends run up to the startup stagger after the resume stamped
+// their gates. A device parked again in that window has every send refused;
+// the stamps and the hourly claim must not survive that, or a reassignment
+// within the hour would skip the resume and hardware inventory would wait for
+// its 24-hour gate.
+func TestParkedResumeRefusedWhileReparkedIsNotSpent(t *testing.T) {
+	rs := newRouteServer(t)
+	const beat = "/api/v1/agents/agent-1/heartbeat"
+	rs.answer(beat, beatBody(true))
+	h, st, rc := parkedTestHeartbeat(t, rs)
+	h.mu.Lock()
+	before := struct{ inventory, hardware, patch time.Time }{h.lastInventoryUpdate, h.lastHardwareUpdate, h.lastPatchUpdate}
+	h.mu.Unlock()
+
+	if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
+		t.Fatal("parked beat failed")
+	}
+	rs.answer(beat, beatBody(false))
+	if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
+		t.Fatal("full beat failed")
+	}
+	if calls, _ := rc.snapshot(); calls != 1 {
+		t.Fatalf("resumes after assignment = %d, want 1", calls)
+	}
+
+	// Parked again before the staggered sends run: each is refused.
+	if ev := st.NoteRefusal(); ev.Transition != parked.Entered {
+		t.Fatalf("refusal did not re-park: %v", ev.Transition)
+	}
+	hitsBefore := rs.total.Load()
+	rc.runLast()
+	if n := rs.total.Load() - hitsBefore; n != 0 {
+		t.Fatalf("requests from resume sends while parked = %d, want 0", n)
+	}
+	h.mu.Lock()
+	after := struct{ inventory, hardware, patch time.Time }{h.lastInventoryUpdate, h.lastHardwareUpdate, h.lastPatchUpdate}
+	h.mu.Unlock()
+	if after != before {
+		t.Fatalf("gates after a refused resume = %+v, want them put back to %+v", after, before)
+	}
+
+	// Reassigned within the hour: the resume runs again.
+	if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
+		t.Fatal("full beat after re-parking failed")
+	}
+	if calls, tasks := rc.snapshot(); calls != 2 || len(tasks) == 0 {
+		t.Fatalf("resumes after reassignment = %d (tasks %v), want 2", calls, tasks)
 	}
 }

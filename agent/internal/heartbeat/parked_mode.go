@@ -205,6 +205,9 @@ func (h *Heartbeat) resumeAfterParked(now time.Time) {
 	}
 	postReliability := h.reliabilityCol != nil && reliabilityPostDue(h.loadLastReliabilityUpdate(), now)
 	h.mu.Lock()
+	prev := struct{ inventory, hardware, patch, patchRetry, reliability time.Time }{
+		h.lastInventoryUpdate, h.lastHardwareUpdate, h.lastPatchUpdate, h.nextPatchRetryAt, h.lastReliabilityUpdate,
+	}
 	h.lastInventoryUpdate = now
 	h.lastHardwareUpdate = now
 	h.lastPatchUpdate = now
@@ -214,15 +217,60 @@ func (h *Heartbeat) resumeAfterParked(now time.Time) {
 	}
 	h.mu.Unlock()
 
+	// Each gate is put back only if it still holds this resume's stamp, so a
+	// later send's own stamp is never undone.
+	restore := func(gate *time.Time, before time.Time) func() {
+		return func() {
+			h.mu.Lock()
+			if gate.Equal(now) {
+				*gate = before
+			}
+			h.mu.Unlock()
+		}
+	}
 	tasks := []startupTask{
-		{name: "inventory", run: h.sendInventory},
-		{name: "hardware inventory", run: h.sendHardwareInventory},
-		{name: "patch inventory", run: h.sendPatchInventory},
+		h.parkedResumeTask(now, "inventory", h.sendInventory, restore(&h.lastInventoryUpdate, prev.inventory)),
+		h.parkedResumeTask(now, "hardware inventory", h.sendHardwareInventory, restore(&h.lastHardwareUpdate, prev.hardware)),
+		h.parkedResumeTask(now, "patch inventory", h.sendPatchInventory, func() {
+			h.mu.Lock()
+			if h.lastPatchUpdate.Equal(now) {
+				h.lastPatchUpdate = prev.patch
+				h.nextPatchRetryAt = prev.patchRetry
+			}
+			h.mu.Unlock()
+		}),
 	}
 	if postReliability {
-		tasks = append(tasks, startupTask{name: "reliability", run: func() { h.sendReliabilityMetrics(now) }})
+		tasks = append(tasks, h.parkedResumeTask(now, "reliability", func() { h.sendReliabilityMetrics(now) },
+			restore(&h.lastReliabilityUpdate, prev.reliability)))
 	}
 	startParkedResume(h, tasks)
+}
+
+// parkedResumeTask wraps one resume send. The sends run up to the startup
+// stagger after the resume stamped their gates; if the device is parked
+// again by then (before the send, or by its refusal), the send did not
+// reach the server. The stamp is then put back and the hourly claim released,
+// so the next tick after assignment, or the next resume, sends it: otherwise
+// a device parked and reassigned within the hour would wait for the 24-hour
+// hardware gate, the delay parked mode removes.
+func (h *Heartbeat) parkedResumeTask(claimedAt time.Time, name string, run func(), restore func()) startupTask {
+	return startupTask{name: name, run: func() {
+		if !h.isParked() {
+			run()
+		}
+		if h.isParked() {
+			restore()
+			h.releaseParkedResume(claimedAt)
+			log.Debug("startup re-send refused: the device was parked again; it will be sent after the next assignment", "send", name)
+		}
+	}}
+}
+
+// releaseParkedResume gives back the hourly resume slot taken at claimedAt,
+// unless a later resume has taken it since.
+func (h *Heartbeat) releaseParkedResume(claimedAt time.Time) {
+	h.parkedResumeAt.CompareAndSwap(claimedAt.UnixNano(), 0)
 }
 
 // claimParkedResume reports whether a full resume may run at now, and if so
