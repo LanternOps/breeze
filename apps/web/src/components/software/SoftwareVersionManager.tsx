@@ -543,6 +543,7 @@ export default function SoftwareVersionManager({
     );
     if (fileInputRef.current) fileInputRef.current.value = "";
     setFieldErrors({});
+    setFormError(undefined);
     setIsFormOpen(true);
   };
   const openEditForm = (entry: VersionEntry) => {
@@ -572,6 +573,7 @@ export default function SoftwareVersionManager({
     );
     if (fileInputRef.current) fileInputRef.current.value = "";
     setFieldErrors({});
+    setFormError(undefined);
     setIsFormOpen(true);
   };
 
@@ -701,7 +703,9 @@ export default function SoftwareVersionManager({
       } catch (err) {
         console.error("Failed to update version:", err);
         reportSubmitError(
-          err instanceof Error ? err.message : "Failed to update version",
+          err instanceof Error
+            ? err.message
+            : i18n.t("policies:software.softwareVersionManager.failedToUpdateVersion"),
         );
       } finally {
         setSaving(false);
@@ -850,7 +854,9 @@ export default function SoftwareVersionManager({
       if (wasUserCancelled(controller)) return;
       console.error("Failed to create version:", err);
       reportSubmitError(
-        err instanceof Error ? err.message : "Failed to create version",
+        err instanceof Error
+            ? err.message
+            : i18n.t("policies:software.softwareVersionManager.failedToCreateVersion"),
       );
     } finally {
       if (uploadAbortRef.current === controller) uploadAbortRef.current = null;

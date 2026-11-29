@@ -54,5 +54,59 @@ describe('SoftwareVersionManager submit error visibility (#12777)', () => {
     expect(toastMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'error', message: expect.stringContaining('HTTP 502') }),
     );
+    // Shown once (inline), not duplicated in the banner above the form.
+    expect(screen.getAllByText(/HTTP 502/)).toHaveLength(1);
+  });
+
+  describe('with an existing version', () => {
+    const EXISTING = {
+      id: 'ver-1',
+      version: '1.2.3',
+      releaseDate: '2026-01-01T00:00:00Z',
+      architecture: 'x64',
+      fileType: 'msi',
+      isLatest: true,
+      downloadUrl: 'https://dl.example.com/app-1.2.3.msi',
+    };
+
+    async function renderWithVersion() {
+      fetchMock.mockImplementation((url: string, opts?: RequestInit) => {
+        if (/\/versions\/ver-1$/.test(String(url)) && opts?.method === 'PATCH') {
+          return Promise.resolve(jsonResponse({ error: 'patch refused' }, false, 400));
+        }
+        if (/\/versions$/.test(String(url)) && opts?.method === 'POST') {
+          return Promise.resolve(jsonResponse({ error: 'create refused' }, false, 400));
+        }
+        if (String(url).startsWith('/custom-fields')) {
+          return Promise.resolve(jsonResponse({ data: [] }));
+        }
+        return Promise.resolve(jsonResponse({ data: [EXISTING] }));
+      });
+      render(<SoftwareVersionManager catalogId="cat-1" embedded />);
+      await waitFor(() =>
+        expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+      );
+    }
+
+    it('shows an edit PATCH failure inline and toasts it', async () => {
+      await renderWithVersion();
+      fireEvent.click(screen.getByTestId('version-edit-ver-1'));
+      fireEvent.submit(screen.getByPlaceholderText('e.g. 1.0.0').closest('form')!);
+
+      expect(await screen.findByTestId('version-form-error')).toHaveTextContent('patch refused');
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', message: 'patch refused' }),
+      );
+    });
+
+    it('does not carry a failed create error into the edit form', async () => {
+      await renderWithVersion();
+      fireEvent.click(screen.getByRole('button', { name: /add version/i }));
+      fireEvent.submit(screen.getByPlaceholderText('e.g. 1.0.0').closest('form')!);
+      expect(await screen.findByTestId('version-form-error')).toHaveTextContent('create refused');
+
+      fireEvent.click(screen.getByTestId('version-edit-ver-1'));
+      expect(screen.queryByTestId('version-form-error')).not.toBeInTheDocument();
+    });
   });
 });
