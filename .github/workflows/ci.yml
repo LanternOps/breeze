@@ -791,6 +791,21 @@ jobs:
         if: matrix.shard == 1
         run: pnpm --filter=@breeze/api test:rls
 
+      # S3-compatibility smoke test (#8350): Breeze's real storage services
+      # (put/get/range, presign, multipart, batch delete, conditional writes)
+      # against the RustFS that docker-compose.dev.yml ships. Same tag AND
+      # digest as that file; bump both together. The endpoint is the
+      # container's bridge IP because the backup SSRF guard refuses loopback.
+      - name: Run S3-compatibility smoke test (RustFS)
+        if: matrix.shard == 1
+        run: |
+          docker run -d --name rustfs -e RUSTFS_ACCESS_KEY=rustfsadmin -e RUSTFS_SECRET_KEY=rustfsadmin \
+            rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rustfs)
+          for _ in $(seq 1 30); do curl -fsS "http://${ip}:9000/health" >/dev/null && break; sleep 2; done
+          S3_ENDPOINT="http://${ip}:9000" S3_ACCESS_KEY=rustfsadmin S3_SECRET_KEY=rustfsadmin \
+            pnpm --filter=@breeze/api test:storage || { docker logs rustfs | tail -50; exit 1; }
+
   test-m365-graph-read-executor:
     name: Test M365 Graph Read Executor
     runs-on: ubuntu-latest
@@ -2748,11 +2763,14 @@ jobs:
       # ./internal/hpwarrantyobserve (#5511) runs its real read-only WMI script
       # under Windows PowerShell 5.1 on the (non-HP) runner: the script must
       # parse and the missing root/HP namespace must map to `absent`.
+      # ./internal/wingetenv (#12835) puts the VC++ framework on SYSTEM winget's
+      # child PATH; its Windows branch (case-insensitive `Path`, `;`, backslash
+      # globbing, the real os.Environ) only executes here.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./cmd/breeze-watchdog
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
