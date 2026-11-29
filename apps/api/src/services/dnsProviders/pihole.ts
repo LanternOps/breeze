@@ -59,7 +59,8 @@ export class PiHoleProvider implements DnsProvider {
       });
     } catch (error) {
       if (error instanceof ResponseTooLargeError) {
-        // Tenant-visible via `lastSyncError`: say what happened, not a byte count.
+        // Tenant-visible via `lastSyncError`: name the cause in plain words
+        // rather than the raw `exceeded maxBytes (134217728)` text.
         throw new Error(
           `Pi-hole reply too large: the query log for this sync window exceeded the ${PIHOLE_V5_MAX_RESPONSE_BYTES / (1024 * 1024)} MiB limit`,
           { cause: error }

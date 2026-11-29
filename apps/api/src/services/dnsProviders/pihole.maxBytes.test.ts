@@ -35,6 +35,25 @@ describe('PiHoleProvider reply cap', () => {
     expect(url.searchParams.get('until')).toBe(String(Math.ceil(until.getTime() / 1000)));
   });
 
+  it('still drops rows outside [since, until] that the whole-second window lets through', async () => {
+    const since = new Date('2026-11-29T10:00:00.250Z');
+    const until = new Date('2026-11-29T10:15:30.750Z');
+    const sinceSec = Math.floor(since.getTime() / 1000);
+    const untilSec = Math.ceil(until.getTime() / 1000);
+    mocks.requestJson.mockResolvedValue({
+      data: [
+        [sinceSec, 'A', 'before.example', '10.0.0.1', 'OK'], // floored start: 250 ms before `since`
+        [sinceSec + 1, 'A', 'inside.example', '10.0.0.1', 'OK'],
+        [untilSec, 'A', 'after.example', '10.0.0.1', 'OK'] // ceiled end: 250 ms after `until`
+      ]
+    });
+    const provider = new PiHoleProvider('key', { apiEndpoint: 'https://pihole.example.test' });
+
+    const events = await provider.syncEvents(since, until);
+
+    expect(events.map((e) => e.domain)).toEqual(['inside.example']);
+  });
+
   it('says the reply was too large when the query log exceeds the cap', async () => {
     mocks.requestJson.mockRejectedValue(new ResponseTooLargeError(PIHOLE_V5_MAX_RESPONSE_BYTES));
     const provider = new PiHoleProvider('key', { apiEndpoint: 'https://pihole.example.test' });
