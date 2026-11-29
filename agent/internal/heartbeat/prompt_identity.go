@@ -106,6 +106,12 @@ func (h *Heartbeat) applyPromptIdentity(resp *HeartbeatResponse) {
 // stored yet, at most one at a time, and not again within
 // promptLogoRetryAfter of a failure for the same sha.
 func (h *Heartbeat) maybeFetchPromptLogo() {
+	// The logo route is refused while parked (#8318 D-1a), and this runs on
+	// every beat, parked beats included. The first full beat after
+	// assignment fetches it.
+	if h.isParked() || h.promptIdentity == nil {
+		return
+	}
 	sha, need := h.promptIdentity.NeedsLogo()
 	if !need {
 		return

@@ -12,6 +12,11 @@ import (
 // one a minute.
 const parkedProbeInterval = 10 * time.Minute
 
+// parkedAssignRedialSpread spreads the redial after assignment over
+// [0, spread): a bulk assignment releases a batch of devices on the same
+// beat, and without it they would all reconnect in the same instant.
+const parkedAssignRedialSpread = 30 * time.Second
+
 // waitWhileParked blocks while the device is parked, until the parked state
 // changes or parkedProbeInterval passes (then the caller dials once, as a
 // probe). It returns false when the client was stopped. Not parked (or no
@@ -26,9 +31,18 @@ func (c *Client) waitWhileParked() bool {
 	case <-c.done:
 		return false
 	case <-changed:
-		// Assigned: dial now. Still parked (a second change): the next call
-		// waits again.
-		return c.waitWhileParked()
+		if st.Parked() {
+			// A second change and still parked: wait again.
+			return c.waitWhileParked()
+		}
+		// Assigned: dial after a short random delay (see
+		// parkedAssignRedialSpread), not on the probe interval.
+		select {
+		case <-c.done:
+			return false
+		case <-wsClock.After(time.Duration(wsRand() * float64(parkedAssignRedialSpread))):
+			return !c.stopped()
+		}
 	case <-wsClock.After(parkedProbeInterval):
 		return !c.stopped()
 	}

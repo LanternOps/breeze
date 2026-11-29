@@ -1,7 +1,11 @@
 package logging
 
 import (
+	"compress/gzip"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -114,4 +118,73 @@ func TestShipperUnwiredParkedShipsAsBefore(t *testing.T) {
 	waitFor(t, "entries pulled into the batch", func() bool { return len(s.buffer) == 0 })
 	fireTick(t, f)
 	waitFor(t, "batch shipped", func() bool { return rs.requests.Load() == 1 })
+}
+
+// The first request after the device is parked is how the shipper learns it:
+// that refused batch is held and shipped on assignment, not dropped.
+func TestShipperHoldsTheBatchThatMeetsTheFirstParkedRefusal(t *testing.T) {
+	f := newSeamFixture(t, true, 0)
+	var assigned atomic.Bool
+	var requests atomic.Int32
+	var delivered atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if !assigned.Load() {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"device_pending_assignment"}`))
+			return
+		}
+		gz, err := gzip.NewReader(r.Body)
+		if err != nil {
+			t.Errorf("gzip: %v", err)
+			return
+		}
+		var body struct {
+			Logs []json.RawMessage `json:"logs"`
+		}
+		if err := json.NewDecoder(gz).Decode(&body); err != nil {
+			t.Errorf("decode: %v", err)
+			return
+		}
+		delivered.Add(int32(len(body.Logs)))
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	st := parked.New()
+	s := NewShipper(ShipperConfig{
+		ServerURL:  func() string { return srv.URL },
+		AgentID:    "test-agent",
+		AuthToken:  testToken("tok"),
+		MinLevel:   "debug",
+		HTTPClient: parked.WrapClient(srv.Client(), st),
+		Parked:     st,
+	})
+	s.Start()
+	t.Cleanup(s.Stop)
+
+	for _, e := range makeEntries(3) {
+		s.Enqueue(e)
+	}
+	waitFor(t, "entries pulled into the batch", func() bool { return len(s.buffer) == 0 })
+	fireTick(t, f)
+	waitFor(t, "the refused request parks the device", st.Parked)
+	// Held from then on: further ticks send nothing.
+	fireTick(t, f)
+	fireTick(t, f)
+	if n := requests.Load(); n != 1 {
+		t.Fatalf("requests while parked = %d, want 1 (the one refused)", n)
+	}
+	if got := s.DroppedLogCount(); got != 0 {
+		t.Fatalf("dropped after the refusal = %d, want 0", got)
+	}
+
+	assigned.Store(true)
+	st.ObserveBeat(true)
+	st.ObserveBeat(false)
+	waitFor(t, "the refused entries ship on assignment", func() bool { return delivered.Load() == 3 })
+	if got := s.DroppedLogCount(); got != 0 {
+		t.Fatalf("dropped = %d, want 0", got)
+	}
 }

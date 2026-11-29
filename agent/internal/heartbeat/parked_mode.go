@@ -158,6 +158,21 @@ func (h *Heartbeat) noteParkedRefusal(resp *http.Response) bool {
 // observation; a Left comes only from processHeartbeatResponse, before the
 // tick loop schedules this tick's sends.
 func (h *Heartbeat) onParkedTransition(ev parked.Event) {
+	LogParkedTransition(ev)
+	if ev.Transition == parked.Left {
+		h.resumeAfterParked(time.Now())
+		// A full beat leaves the state at its end, after the identity block
+		// it carried was applied while still parked: fetch the logo that
+		// beat announced now, not one beat later. Non-blocking.
+		h.maybeFetchPromptLogo()
+	}
+}
+
+// LogParkedTransition writes the one INFO line for a transition. It is the
+// whole observer until the heartbeat exists (agentapp installs it when it
+// creates the State, since the log shipper shares the State first), and part
+// of onParkedTransition after.
+func LogParkedTransition(ev parked.Event) {
 	switch ev.Transition {
 	case parked.Entered:
 		log.Info("device is waiting in its partner's holding area for assignment; "+
@@ -174,7 +189,6 @@ func (h *Heartbeat) onParkedTransition(ev parked.Event) {
 			log.Info("device assigned; resuming every loop and re-sending startup inventory",
 				"parkedFor", ev.ParkedFor.Round(time.Second))
 		}
-		h.resumeAfterParked(time.Now())
 	}
 }
 

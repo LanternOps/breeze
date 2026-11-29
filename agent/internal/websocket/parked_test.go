@@ -49,9 +49,17 @@ func TestParkedRefusalWaitsForAssignmentThenRedials(t *testing.T) {
 		t.Fatalf("dials while parked = %d, want 1", n)
 	}
 
-	// Assignment: the first full beat. The loop dials now, without the
-	// probe interval passing.
+	// Assignment: the first full beat. The loop dials after the spread
+	// delay (wsRand 0.5 → half of it), without the probe interval passing,
+	// so a bulk assignment does not reconnect every device at once.
 	st.ObserveBeat(false)
+	if got, want := clk.NextWait(t), parkedAssignRedialSpread/2; got != want {
+		t.Fatalf("wait after assignment = %v, want %v", got, want)
+	}
+	if n := s.dials.Load(); n != 1 {
+		t.Fatalf("dialed before the spread delay passed: %d dials, want 1", n)
+	}
+	clk.Advance(parkedAssignRedialSpread / 2)
 	waitConnected(t, connected)
 	if n := s.dials.Load(); n != 2 {
 		t.Fatalf("dials after assignment = %d, want 2", n)

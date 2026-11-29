@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -422,5 +423,41 @@ func TestParkedResumeRunsAtMostOncePerInterval(t *testing.T) {
 	}
 	if calls, tasks := rc.snapshot(); calls != 2 || len(tasks) == 0 {
 		t.Fatalf("resumes after the interval = %d (tasks %v), want 2", calls, tasks)
+	}
+}
+
+// Callers of loopReady that log or return the reason name the parked state,
+// not a Retry-After, while the device is parked.
+func TestLoopRefusalReasonNamesTheParkedState(t *testing.T) {
+	rs := newRouteServer(t)
+	h, st, _ := parkedTestHeartbeat(t, rs)
+	if got := h.loopRefusalReason(); got != "deferred by the server's Retry-After" {
+		t.Fatalf("not parked: reason = %q", got)
+	}
+	st.ObserveBeat(true)
+	if got := h.loopRefusalReason(); got != "the device is parked awaiting assignment" {
+		t.Fatalf("parked: reason = %q", got)
+	}
+}
+
+// A sender skipped because the device is parked still reads as ErrDeferred to
+// every caller, but its text names the parked state for the callers that log
+// it (time sync, wake status).
+func TestDeferredErrNamesTheParkedState(t *testing.T) {
+	rs := newRouteServer(t)
+	h, st, _ := parkedTestHeartbeat(t, rs)
+	if err := h.deferredErr(); err != ErrDeferred {
+		t.Fatalf("not parked: %v, want ErrDeferred", err)
+	}
+	st.ObserveBeat(true)
+	err := h.deferredErr()
+	if !errors.Is(err, ErrDeferred) {
+		t.Fatalf("parked: %v does not match ErrDeferred", err)
+	}
+	if want := "not sent: the device is parked awaiting assignment"; err.Error() != want {
+		t.Fatalf("parked: %q, want %q", err.Error(), want)
+	}
+	if !errors.Is(fmt.Errorf("time-status: %w", err), errParkedDeferral) {
+		t.Fatal("a wrapped parked deferral is not recognised")
 	}
 }

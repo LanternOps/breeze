@@ -842,6 +842,11 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 	// suspend while parked. Clients built here also note a 403
 	// device_pending_assignment into it.
 	parkedState := parked.New()
+	// The log shipper shares the state from its first request, before the
+	// heartbeat exists to own it (SetParkedState below). Until then a refusal
+	// still logs its one line; only a beat can leave the state, so nothing
+	// needs resuming before the heartbeat takes over.
+	parkedState.SetObserver(heartbeat.LogParkedTransition)
 
 	// Initialize log shipper for centralized diagnostics.
 	//

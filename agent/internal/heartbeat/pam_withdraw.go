@@ -108,10 +108,10 @@ func (h *Heartbeat) postPamWithdraw(ctx context.Context, e pamdecline.Entry) (ou
 		"Content-Type":  {"application/json"},
 		"Authorization": {h.authHeader()},
 	}
-	// Honour a server Retry-After for this route (W08 loop deferral): a
-	// deferred attempt is just another retry.
+	// Honour a server Retry-After for this route (W08 loop deferral) and the
+	// parked state (#8318 D-1a): a refused attempt is just another retry.
 	if !h.loopReady(http.MethodPost, url) {
-		return pamWithdrawRetry, "deferred by the server's Retry-After"
+		return pamWithdrawRetry, h.loopRefusalReason()
 	}
 	attemptCtx, cancel := context.WithTimeout(ctx, pamWithdrawAttemptTimeout)
 	defer cancel()

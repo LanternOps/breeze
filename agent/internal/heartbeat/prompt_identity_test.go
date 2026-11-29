@@ -16,6 +16,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/inbox"
 	"github.com/breeze-rmm/agent/internal/ipc"
+	"github.com/breeze-rmm/agent/internal/parked"
 	"github.com/breeze-rmm/agent/internal/prompthost"
 	"github.com/breeze-rmm/agent/internal/promptidentity"
 	"github.com/breeze-rmm/agent/internal/promptkinds"
@@ -291,5 +292,27 @@ func TestScopeChangeClosesOpenPromptsBeforeAnythingElse(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if n := len(envelopesOf(probe, ipc.TypePromptClose)); n != 1 {
 		t.Fatalf("an unchanged scope closed prompts (%d closes)", n)
+	}
+}
+
+// #8318 D-1a: a parked beat may carry the identity block, but the logo route
+// is refused while parked, so the logo is fetched on the first full beat.
+func TestPromptLogoWaitsForAssignmentWhileParked(t *testing.T) {
+	h, _, logoCalls := identityHeartbeat(t, fixtureLogoHandler(t))
+	st := parked.New()
+	h.SetParkedState(st)
+	prev := startParkedResume
+	startParkedResume = func(*Heartbeat, []startupTask) {}
+	t.Cleanup(func() { startParkedResume = prev })
+
+	h.processHeartbeatResponse(&HeartbeatResponse{Parked: true, PromptIdentity: identityBlock(hbScopeA)})
+	h.processHeartbeatResponse(&HeartbeatResponse{Parked: true, PromptIdentity: identityBlock(hbScopeA)})
+	if n := logoCalls.Load(); n != 0 {
+		t.Fatalf("logo requests while parked = %d, want 0", n)
+	}
+
+	h.processHeartbeatResponse(&HeartbeatResponse{PromptIdentity: identityBlock(hbScopeA)})
+	if n := logoCalls.Load(); n != 1 {
+		t.Fatalf("logo requests after assignment = %d, want 1", n)
 	}
 }

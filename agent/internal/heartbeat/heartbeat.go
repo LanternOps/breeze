@@ -2979,7 +2979,12 @@ func (h *Heartbeat) sendMonitoringResults(results []monitoring.CheckResult) {
 	url := h.monitoringResultsURL()
 	if !h.loopReady("PUT", url) {
 		// Point-in-time results: a deferred cycle drops them, as a shed would.
-		log.Info("monitoring results dropped: route deferred by server Retry-After", "count", len(results))
+		// While parked every cycle is refused: Debug, so parking logs once.
+		logAt := log.Info
+		if h.isParked() {
+			logAt = log.Debug
+		}
+		logAt("monitoring results dropped: "+h.loopRefusalReason(), "count", len(results))
 		return
 	}
 	headers := http.Header{
@@ -3054,7 +3059,7 @@ func (h *Heartbeat) authHeader() string {
 func (h *Heartbeat) sendInventoryData(endpoint string, payload any, label string) error {
 	url := fmt.Sprintf("%s/api/v1/agents/%s/%s", h.serverURL(), h.config.AgentID, endpoint)
 	if !h.loopReady("PUT", url) {
-		return ErrDeferred
+		return h.deferredErr()
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -3318,7 +3323,7 @@ func (h *Heartbeat) submitPeripheralEvents(events []peripheral.PeripheralEvent) 
 
 	url := fmt.Sprintf("%s/api/v1/agents/%s/peripherals/events", h.serverURL(), h.config.AgentID)
 	if !h.loopReady("PUT", url) {
-		return ErrDeferred
+		return h.deferredErr()
 	}
 	headers := http.Header{
 		"Content-Type":  {"application/json"},

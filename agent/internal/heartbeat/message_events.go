@@ -104,7 +104,7 @@ func (h *Heartbeat) postMessageEvent(ev messageEvent) error {
 	// deferral is honoured. Chat replies share the route but are exempt:
 	// a user is waiting on them (chat_events.go).
 	if !h.loopReady("POST", url) {
-		return ErrDeferred
+		return h.deferredErr()
 	}
 	headers := http.Header{
 		"Content-Type":  {"application/json"},
