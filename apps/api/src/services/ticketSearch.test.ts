@@ -17,13 +17,24 @@ describe('ticketSearchCondition (staff search box; #8313 spec §5)', () => {
     expect(params).toEqual(['%ZM-41023%', '%ZM-41023%', '%ZM-41023%', ORG_A, 'ZM-41023']);
   });
 
-  it('drops surrounding whitespace and ONE leading # for the customer-facing number only', () => {
+  it('drops surrounding whitespace and ONE leading # for the two ticket numbers only', () => {
     const { params } = dialect.sqlToQuery(ticketSearchCondition(' #PYNN5Y1GLB ', [ORG_A]));
-    // subject / internal_number keep the # (a subject can contain it); ticket_number does not.
-    expect(params.slice(0, 3)).toEqual(['%#PYNN5Y1GLB%', '%#PYNN5Y1GLB%', '%PYNN5Y1GLB%']);
+    // subject keeps the # (a subject can contain it); internal_number and ticket_number do not.
+    expect(params.slice(0, 3)).toEqual(['%#PYNN5Y1GLB%', '%PYNN5Y1GLB%', '%PYNN5Y1GLB%']);
     expect(dialect.sqlToQuery(ticketSearchCondition('# PYNN5Y1GLB', [ORG_A])).params[2]).toBe('%PYNN5Y1GLB%');
     // Only one # is stripped.
     expect(dialect.sqlToQuery(ticketSearchCondition('##AB', [ORG_A])).params[2]).toBe('%#AB%');
+  });
+
+  // #12865: the portal now shows the T-number as `#T-2026-0003`; a technician
+  // who pastes what the customer read finds the ticket. An older ticket's
+  // 10-character code still matches through ticket_number (above).
+  it('#12865: matches the T-number as the portal shows it (#T-2026-0003), padded or not', () => {
+    for (const pasted of ['#T-2026-0003', '  #T-2026-0003 ', '# T-2026-0003', 't-2026-0003']) {
+      const { sql, params } = dialect.sqlToQuery(ticketSearchCondition(pasted, [ORG_A]));
+      expect(sql).toContain('"tickets"."internal_number" ilike $2');
+      expect(params[1]!.toString().toUpperCase()).toBe('%T-2026-0003%');
+    }
   });
 
   it('still escapes wildcards in the customer-number term', () => {

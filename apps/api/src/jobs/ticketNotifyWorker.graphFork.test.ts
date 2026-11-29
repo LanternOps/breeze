@@ -162,7 +162,7 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
     expect(call[0]).toEqual(MAILBOX);
     expect(call[1]).toBe('orig-1');
     const opts = call[3] as { subject?: string } | undefined;
-    expect(opts?.subject).toBe('[KQ04YOHZ-N] We received your request: printer down');
+    expect(opts?.subject).toBe('[T-2026-0001] We received your request: printer down');
     expect(sendNewMock).not.toHaveBeenCalled();
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
@@ -196,7 +196,7 @@ describe('ticketNotifyWorker M365 Graph fork', () => {
 
     expect(sendNewMock).toHaveBeenCalledTimes(1);
     expect(sendNewMock).toHaveBeenCalledWith(
-      MAILBOX, 'cust@x.com', expect.stringContaining('KQ-1'), expect.stringContaining('<!doctype html>'),
+      MAILBOX, 'cust@x.com', expect.stringContaining('T-1'), expect.stringContaining('<!doctype html>'),
     );
     expect(sendThreadedMock).not.toHaveBeenCalled();
     expect(sendEmailMock).not.toHaveBeenCalled();

@@ -31,7 +31,7 @@ function decidedArm(kind: SlaDueKind, orgId: string, includeSubjects: boolean): 
   const subject = includeSubjects ? sql`t.subject AS subject` : sql`NULL::text AS subject`;
   return sql`
       SELECT
-        t.id, t.ticket_number, ${subject}, t.priority,
+        t.id, t.ticket_number, t.internal_number, ${subject}, t.priority,
         ${sql.raw(`'${kind}'::text`)} AS target,
         ${target} AS target_minutes,
         t.created_at,
@@ -55,7 +55,7 @@ function decidedArm(kind: SlaDueKind, orgId: string, includeSubjects: boolean): 
 export function decidedTargetsQuery(orgId: string, window: Window, includeSubjects: boolean): SQL {
   return sql`
     SELECT
-      d.id::text AS ticket_id, d.ticket_number, d.subject,
+      d.id::text AS ticket_id, d.ticket_number, d.internal_number, d.subject,
       d.priority::text AS priority, d.target, d.target_minutes,
       ${isoInstantSql(sql`d.created_at`)} AS created_at,
       ${isoInstantSql(sql`d.due_at`)} AS due_at,

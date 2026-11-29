@@ -105,6 +105,37 @@ describe.each([
     expect(compiled.params).toContain('T-2026-0001');
   });
 
+  // #12865: customer mail now carries the T-number. A reply to the new
+  // acknowledgement and a reply to an old one (10-character code) both thread
+  // for the requester, with the partner, status and deleted guards unchanged.
+  it.each([
+    ['the new acknowledgement (T-number)', 'Re: [T-2026-0001] We received your request: Printer', 'T-2026-0001'],
+    ['an old acknowledgement (10-character code)', 'Re: [KQ04YOHZ-N] We received your request: Printer', 'KQ04YOHZ-N'],
+  ])('#12865: the requester\'s reply to %s threads onto their ticket', async (_label, subject, token) => {
+    expect(await match({ subject, from: 'requester@example.com' }, PARTNER, sender('requester'))).toEqual(ticket);
+    const compiled = new PgDialect().sqlToQuery(mocks.where.mock.calls[0]![0]);
+    expect(compiled.sql).toContain('t.internal_number IN');
+    expect(compiled.sql).toContain('t.ticket_number IN');
+    expect(compiled.sql).toContain('"tickets"."partner_id" =');
+    expect(compiled.sql).toContain('"tickets"."deleted_at" is null');
+    expect(compiled.sql).toMatch(/"tickets"\."status" (<>|=) \$/);
+    expect(compiled.params).toEqual(expect.arrayContaining([PARTNER, 'closed', token]));
+    expect(mocks.lock).toHaveBeenCalledWith('update');
+  });
+
+  // T-numbers are a per-partner sequence, so T-2026-0001 can be quoted by a
+  // customer of another organization under the same partner. The token match
+  // is partner-wide; the sender binding is what keeps it to the requester.
+  it('#12865: another organization\'s customer quoting the T-number gets no match', async () => {
+    const otherOrg = '44444444-4444-4444-8444-444444444444';
+    expect(await match({ subject: 'Re: [T-2026-0001] Printer', from: 'someone@other.example' }, PARTNER,
+      sender('other-org-user', otherOrg))).toBeNull();
+    const emailOnly: SenderResolver = {
+      portalUser: vi.fn(async () => null), domainOrg: vi.fn(async () => ({ orgId: otherOrg, autoCreateContact: false })),
+    };
+    expect(await match({ subject: 'Re: [T-2026-0001] Printer', from: ticket.submitterEmail }, PARTNER, emailOnly)).toBeNull();
+  });
+
   it('ignores an unbracketed uppercase word that merely looks like a ticket_number', async () => {
     expect(await match({ subject: 'Re: ABCDEFGHIJ printer' }, PARTNER)).toBeNull();
     expect(mocks.where).not.toHaveBeenCalled();
