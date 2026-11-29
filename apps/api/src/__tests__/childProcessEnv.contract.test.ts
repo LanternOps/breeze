@@ -21,6 +21,13 @@
  * read. Any other use of a launcher (passed as a value, reassigned) is reported
  * too, since the scan cannot follow it.
  *
+ * A promisified wrapper must be a module-private `const`. An exported or non-`const`
+ * `promisify(launcher)` is reported where it is written, because files that import it
+ * never import `child_process` and so are not inspected. `promisify(execFile)('x')` is a
+ * launch. A re-export (`export { spawn } from 'node:child_process'`) is reported. A
+ * literal `env: undefined` / `null` / `void 0` counts as inheriting (Node falls back to
+ * `process.env`), and a spread written after `env` counts as options the scan cannot read.
+ *
  * Known limits: a dynamic `import('node:child_process')` is not followed, and
  * `env: someVariable` is trusted as explicit without checking what it holds.
  *
@@ -46,17 +53,20 @@ const SCAN_ROOTS = ['apps/api/src', 'ee'];
  * Existing call sites that inherit the environment. This list may only shrink: an
  * entry that no longer matches a flagged site fails the test, so delete it.
  */
-const KNOWN_INHERITING_SITES: ReadonlyArray<{ site: string; reason: string }> = [
+const KNOWN_INHERITING_SITES: ReadonlyArray<{ site: string; problem: LaunchProblem; reason: string }> = [
   {
     site: "apps/api/src/services/aiPatchTestRunner.ts > runOnVm > execFileAsync('ssh')",
+    problem: 'no_env',
     reason: 'fixed argv; allowlist env in follow-up',
   },
   {
     site: "apps/api/src/services/recoveryMediaService.ts > createBundleArchive > execFileAsync('tar')",
+    problem: 'no_env',
     reason: 'fixed argv; allowlist env in follow-up',
   },
   {
     site: 'apps/api/src/services/recoverySigning.ts > signRecoveryArtifact > execFileAsync(minisignBinary)',
+    problem: 'no_env',
     reason: 'fixed argv; allowlist env in follow-up',
   },
 ];
@@ -136,6 +146,13 @@ function snippet(node: ts.Expression | undefined, sf: ts.SourceFile): string {
   return text.length > 60 ? `${text.slice(0, 57)}...` : text;
 }
 
+/** `undefined`, `null` and `void 0`: Node treats a nullish `env` as "inherit process.env". */
+function isNullishLiteral(node: ts.Expression): boolean {
+  return node.kind === ts.SyntaxKind.NullKeyword
+    || (ts.isIdentifier(node) && node.text === 'undefined')
+    || ts.isVoidExpression(node);
+}
+
 /** Classify one launch call from its options argument. */
 function classifyCall(call: ts.CallExpression, launcher: string): LaunchProblem | null {
   const args = call.arguments.slice(1).map(unwrap);
@@ -148,11 +165,18 @@ function classifyCall(call: ts.CallExpression, launcher: string): LaunchProblem 
     return 'no_env';
   }
   let envValue: ts.Expression | undefined;
+  let spreadAfterEnv = false;
   for (const prop of options.properties) {
-    if (ts.isPropertyAssignment(prop) && prop.name.getText() === 'env') envValue = prop.initializer;
-    else if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === 'env') envValue = prop.name;
-    else if (ts.isSpreadAssignment(prop) && usesWholeProcessEnv(prop.expression)) return 'inherits_process_env';
+    if (ts.isPropertyAssignment(prop) && prop.name.getText() === 'env') { envValue = prop.initializer; spreadAfterEnv = false; }
+    else if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === 'env') { envValue = prop.name; spreadAfterEnv = false; }
+    else if (ts.isSpreadAssignment(prop)) {
+      if (usesWholeProcessEnv(prop.expression)) return 'inherits_process_env';
+      if (envValue) spreadAfterEnv = true;
+    }
   }
+  if (envValue && isNullishLiteral(unwrap(envValue))) return 'inherits_process_env';
+  // A spread written after `env` can replace it with something the scan cannot see.
+  if (envValue && spreadAfterEnv) return 'options_not_inline';
   if (!envValue) {
     // `{ ...opts }` may carry an env the scan cannot see.
     return options.properties.some((p) => ts.isSpreadAssignment(p)) ? 'options_not_inline' : 'no_env';
@@ -195,7 +219,26 @@ export function findChildProcessLaunches(path: string, text: string): LaunchSite
     ts.forEachChild(node, bind);
   };
   bind(sf);
-  if (launcherNames.size === 0 && moduleNames.size === 0) return [];
+
+  const rel = path.split(sep).join('/');
+  const sites: LaunchSite[] = [];
+  const seen = new Map<string, number>();
+  const push = (key: string, problem: LaunchProblem | null): void => {
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    sites.push({ site: n === 1 ? key : `${key} #${n}`, problem });
+  };
+
+  // `export { spawn } from 'node:child_process'` hands the launcher to files the scan cannot tie back.
+  for (const st of sf.statements) {
+    if (!ts.isExportDeclaration(st) || st.isTypeOnly || !st.moduleSpecifier || !ts.isStringLiteral(st.moduleSpecifier)
+      || !CHILD_PROCESS_MODULES.has(st.moduleSpecifier.text)) continue;
+    const clause = st.exportClause;
+    const exposesLauncher = !clause || ts.isNamespaceExport(clause)
+      || clause.elements.some((el) => !el.isTypeOnly && LAUNCHERS.has((el.propertyName ?? el.name).text));
+    if (exposesLauncher) push(`${rel} > <module> > export from '${st.moduleSpecifier.text}' (untracked use)`, 'untracked_use');
+  }
+  if (launcherNames.size === 0 && moduleNames.size === 0) return sites;
 
   /** `spawn` / `cp.spawn` -> launcher name, else undefined. */
   const launcherOf = (expr: ts.Expression): string | undefined => {
@@ -211,9 +254,26 @@ export function findChildProcessLaunches(path: string, text: string): LaunchSite
       || (ts.isPropertyAccessExpression(callee) && callee.name.text === 'promisify');
   };
 
+  /** Skip parens / `as` wrappers upward: the outermost expression node standing for `node`. */
+  const outerOf = (node: ts.Node): ts.Node => {
+    let cur = node;
+    while (cur.parent && (ts.isParenthesizedExpression(cur.parent) || ts.isAsExpression(cur.parent)
+      || ts.isNonNullExpression(cur.parent) || ts.isSatisfiesExpression(cur.parent)
+      || ts.isTypeAssertionExpression(cur.parent))) cur = cur.parent;
+    return cur;
+  };
+  /** A module-private `const x = <init>`: the only place a promisified wrapper may live. */
+  const isPrivateConstDeclaration = (decl: ts.Node | undefined): decl is ts.VariableDeclaration => {
+    if (!decl || !ts.isVariableDeclaration(decl) || !ts.isIdentifier(decl.name)) return false;
+    const list = decl.parent;
+    if (!ts.isVariableDeclarationList(list) || !(list.flags & ts.NodeFlags.Const)) return false;
+    const stmt = list.parent;
+    return !(ts.isVariableStatement(stmt) && stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword));
+  };
+
   // Pass 1b: `const execFileAsync = promisify(execFile)`.
   const bindWrappers = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+    if (isPrivateConstDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       const init = unwrap(node.initializer);
       if (ts.isCallExpression(init) && isPromisify(init) && init.arguments[0]) {
         const launcher = launcherOf(init.arguments[0]);
@@ -224,14 +284,6 @@ export function findChildProcessLaunches(path: string, text: string): LaunchSite
   };
   bindWrappers(sf);
 
-  const rel = path.split(sep).join('/');
-  const sites: LaunchSite[] = [];
-  const seen = new Map<string, number>();
-  const push = (key: string, problem: LaunchProblem | null): void => {
-    const n = (seen.get(key) ?? 0) + 1;
-    seen.set(key, n);
-    sites.push({ site: n === 1 ? key : `${key} #${n}`, problem });
-  };
   const handled = new Set<ts.Node>();
 
   // Pass 2: calls, then any other reference to a launcher.
@@ -243,9 +295,21 @@ export function findChildProcessLaunches(path: string, text: string): LaunchSite
         handled.add(ts.isPropertyAccessExpression(callee) ? callee.expression : callee);
         push(`${rel} > ${enclosingName(node)} > ${callee.getText(sf)}(${snippet(node.arguments[0], sf)})`,
           classifyCall(node, launcher));
+      } else if (ts.isCallExpression(callee) && isPromisify(callee) && callee.arguments[0]
+        && launcherOf(callee.arguments[0])) {
+        // `promisify(execFile)('x', [])`
+        const inner = launcherOf(callee.arguments[0])!;
+        push(`${rel} > ${enclosingName(node)} > promisify(${snippet(callee.arguments[0], sf)})(${snippet(node.arguments[0], sf)})`,
+          classifyCall(node, inner));
       } else if (isPromisify(node) && node.arguments[0] && launcherOf(node.arguments[0])) {
         const arg = unwrap(node.arguments[0]);
         handled.add(ts.isPropertyAccessExpression(arg) ? arg.expression : arg);
+        const outer = outerOf(node);
+        const bound = isPrivateConstDeclaration(outer.parent) && outer.parent.initializer === outer;
+        const invoked = ts.isCallExpression(outer.parent) && outer.parent.expression === outer;
+        if (!bound && !invoked) {
+          push(`${rel} > ${enclosingName(node)} > promisify(${snippet(node.arguments[0], sf)}) (untracked use)`, 'untracked_use');
+        }
       }
     }
     if (ts.isIdentifier(node) && !handled.has(node) && !declarationIds.has(node)
@@ -290,6 +354,20 @@ function scanRepo(): LaunchSite[] {
     }
     return sourceFiles(abs).flatMap((path) => findChildProcessLaunches(relative(repoRoot, path), readFileSync(path, 'utf8')));
   });
+}
+
+/** Known entries match on site AND problem: a listed site that changes shape is reported. */
+function evaluateSites(
+  sites: LaunchSite[],
+  known: ReadonlyArray<{ site: string; problem: LaunchProblem }>,
+): { offenders: string[]; stale: string[] } {
+  const keyOf = (site: string, problem: LaunchProblem | null) => `${site} [${problem}]`;
+  const allowed = new Set(known.map((e) => keyOf(e.site, e.problem)));
+  const flagged = new Set(sites.filter((s) => s.problem !== null).map((s) => keyOf(s.site, s.problem)));
+  return {
+    offenders: sites.filter((s) => s.problem !== null && !allowed.has(keyOf(s.site, s.problem))).map((s) => keyOf(s.site, s.problem)),
+    stale: known.filter((e) => !flagged.has(keyOf(e.site, e.problem))).map((e) => keyOf(e.site, e.problem)),
+  };
 }
 
 const check = (body: string, imports = "import { spawn, execFile, execSync, fork } from 'node:child_process';") =>
@@ -345,6 +423,56 @@ describe('the scan sees the shapes it claims to', () => {
   });
 });
 
+const PROMISIFY_IMPORTS = "import { execFile } from 'node:child_process';\nimport { promisify } from 'node:util';";
+const launches = (source: string) => findChildProcessLaunches('x.ts', source).map((s) => s.problem);
+
+describe('review follow-up shapes', () => {
+  it('reports a promisified launcher that leaves its file, and inline or reassigned wrappers', () => {
+    expect(launches(`${PROMISIFY_IMPORTS}\nexport const execFileAsync = promisify(execFile);`)).toEqual(['untracked_use']);
+    expect(launches(`${PROMISIFY_IMPORTS}\nconst execFileAsync = promisify(execFile);\nexport { execFileAsync };`)).toEqual(['untracked_use']);
+    expect(launches(`${PROMISIFY_IMPORTS}\nexport default promisify(execFile);`)).toEqual(['untracked_use']);
+    expect(launches(`${PROMISIFY_IMPORTS}\nlet r = promisify(execFile);`)).toEqual(['untracked_use']);
+    expect(launches(`${PROMISIFY_IMPORTS}\nlet r: any;\nr = promisify(execFile);`)).toEqual(['untracked_use']);
+    expect(launches(`${PROMISIFY_IMPORTS}\nuse(promisify(execFile));`)).toEqual(['untracked_use']);
+    // nearest allowed shape: a module-private const wrapper
+    expect(launches(`${PROMISIFY_IMPORTS}\nconst run = promisify(execFile);\nasync function f() { await run('x', [], { env: {} }); }`)).toEqual([null]);
+  });
+  it('treats promisify(L)(...) as a launch', () => {
+    expect(launches(`${PROMISIFY_IMPORTS}\nasync function f() { await promisify(execFile)('x', []); }`)).toEqual(['no_env']);
+    expect(launches(`${PROMISIFY_IMPORTS}\nasync function f() { await promisify(execFile)('x', [], { env: process.env }); }`)).toEqual(['inherits_process_env']);
+    expect(launches(`${PROMISIFY_IMPORTS}\nasync function f() { await promisify(execFile)('x', [], { env: { PATH: '' } }); }`)).toEqual([null]);
+  });
+  it('flags a literal nullish env, which Node replaces with process.env', () => {
+    expect(problems(`spawn('x', [], { env: undefined });`)).toEqual(['inherits_process_env']);
+    expect(problems(`spawn('x', [], { env: null });`)).toEqual(['inherits_process_env']);
+    expect(problems(`spawn('x', [], { env: void 0 });`)).toEqual(['inherits_process_env']);
+    expect(problems(`spawn('x', [], { env: {} });`)).toEqual([null]);
+  });
+  it('treats a spread after env as options the scan cannot read', () => {
+    expect(problems(`spawn('x', [], { env: {}, ...opts });`)).toEqual(['options_not_inline']);
+    expect(problems(`spawn('x', [], { env: {}, ...opts, env: { PATH: '' } });`)).toEqual([null]);
+    expect(problems(`spawn('x', [], { ...opts, env: {} });`)).toEqual([null]);
+  });
+  it('reports a re-export of child_process launchers', () => {
+    expect(launches(`export { spawn } from 'node:child_process';`)).toEqual(['untracked_use']);
+    expect(launches(`export { spawn as run } from 'child_process';`)).toEqual(['untracked_use']);
+    expect(launches(`export * from 'node:child_process';`)).toEqual(['untracked_use']);
+    expect(launches(`export * as cp from 'node:child_process';`)).toEqual(['untracked_use']);
+    expect(launches(`export { ChildProcess } from 'node:child_process';`)).toEqual([]);
+    expect(launches(`export type { spawn } from 'node:child_process';`)).toEqual([]);
+    expect(launches(`export { thing } from './other';`)).toEqual([]);
+  });
+  it('matches known sites on site and problem together', () => {
+    const known = [{ site: 'a.ts > f > execFileAsync(x)', problem: 'no_env' as const, reason: 'r' }];
+    expect(evaluateSites([{ site: 'a.ts > f > execFileAsync(x)', problem: 'no_env' }], known)).toEqual({ offenders: [], stale: [] });
+    const changed = evaluateSites([{ site: 'a.ts > f > execFileAsync(x)', problem: 'inherits_process_env' }], known);
+    expect(changed.offenders).toEqual(['a.ts > f > execFileAsync(x) [inherits_process_env]']);
+    expect(changed.stale).toEqual(['a.ts > f > execFileAsync(x) [no_env]']);
+    const fixed = evaluateSites([{ site: 'a.ts > f > execFileAsync(x)', problem: null }], known);
+    expect(fixed.stale).toEqual(['a.ts > f > execFileAsync(x) [no_env]']);
+  });
+});
+
 describe('server child processes get an explicit environment', () => {
   const sites = scanRepo();
 
@@ -355,8 +483,7 @@ describe('server child processes get an explicit environment', () => {
   });
 
   it('has no launch that inherits the server environment', () => {
-    const allowed = new Set(KNOWN_INHERITING_SITES.map((e) => e.site));
-    const offenders = sites.filter((s) => s.problem !== null && !allowed.has(s.site)).map((s) => `${s.site} [${s.problem}]`);
+    const { offenders } = evaluateSites(sites, KNOWN_INHERITING_SITES);
     expect(
       offenders,
       'A server child process must get an explicit, minimal environment so the API\'s '
@@ -369,8 +496,7 @@ describe('server child processes get an explicit environment', () => {
   }, 60_000);
 
   it('has no stale exception (the list only shrinks)', () => {
-    const flagged = new Set(sites.filter((s) => s.problem !== null).map((s) => s.site));
-    const stale = KNOWN_INHERITING_SITES.filter((e) => !flagged.has(e.site)).map((e) => e.site);
-    expect(stale, 'These KNOWN_INHERITING_SITES entries no longer match a flagged site; delete them.').toEqual([]);
+    const { stale } = evaluateSites(sites, KNOWN_INHERITING_SITES);
+    expect(stale, 'These KNOWN_INHERITING_SITES entries no longer match a flagged site and problem; delete or update them.').toEqual([]);
   });
 });
