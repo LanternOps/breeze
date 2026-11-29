@@ -1351,7 +1351,7 @@
           "successTitle": "Conexão bem-sucedida",
           "testing": "Testando {{name}}",
           "title": "Resultado do teste de conexão",
-          "verifyHelp": "Verifique as credenciais e permissões de API desta conexão."
+          "verifyHelp": "Verifique o endereço do servidor, as credenciais e as permissões de API desta conexão."
         },
         "title": "Integrações PSA"
       },

@@ -116,6 +116,26 @@ describe('webhook delivery worker', () => {
     expect(result.errorMessage).not.toContain('203.0.113.9');
   });
 
+  // #12853: like the other outbound callers, the log line names the
+  // configured host — the resolved address alone does not say which receiver
+  // failed. Only the host: a webhook URL can carry credentials.
+  it('logs a transport failure with the configured host, not only the resolved address', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const err = Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' });
+      safeFetchMock.mockRejectedValueOnce(err);
+
+      await deliverWebhook(makeJob());
+
+      const call = warn.mock.calls.find(([msg]) => typeof msg === 'string' && msg.includes('transport failure'));
+      expect(call).toBeDefined();
+      expect(call![1]).toMatchObject({ host: 'hooks.example.test', error: err });
+      expect(JSON.stringify(call![1])).not.toContain('signing-secret');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('does not re-resolve the URL before delivering — one pinned lookup only', async () => {
     // Regression pin for the TOCTOU split: a second DNS resolution here could
     // disagree with the record safeFetch pins and connects to.
