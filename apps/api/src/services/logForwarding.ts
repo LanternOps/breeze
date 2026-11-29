@@ -181,7 +181,9 @@ export async function bulkIndexToEndpoint(
     if (err instanceof ResponseTooLargeError) {
       // The receiver replies with far more than a _bulk ack ever holds — a
       // durable misconfiguration, not transient. Retrying would resend the batch.
-      console.warn(`[logForwarding] Bulk reply exceeded ${LOG_FORWARDING_MAX_RESPONSE_BYTES} bytes${orgSuffix}; dropping batch`);
+      // Report it like the other terminal drops so an operator can see it (#12823).
+      console.error(`[logForwarding] Bulk reply exceeded ${LOG_FORWARDING_MAX_RESPONSE_BYTES} bytes${orgSuffix}; dropping batch`);
+      captureException(err);
       return { indexed: 0, errors: events.length };
     }
     // Transport/TLS/timeout — transient, propagate so the worker retries.

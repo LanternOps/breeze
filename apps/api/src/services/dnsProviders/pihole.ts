@@ -1,11 +1,13 @@
 import type { DnsEvent, DnsProvider } from './index';
 import { requestJson } from './http';
 import { asArray, asNumber, asRecord, asString } from './helpers';
+import { ResponseTooLargeError } from '../urlSafety';
 
 /**
- * Pi-hole v5 `getAllQueries` returns the whole 24 h query log in one reply (no
- * paging), about 150 bytes a row. 128 MiB is roughly 850k queries in 24 h, past
- * a busy network, while still bounding a hostile endpoint.
+ * Pi-hole v5 `getAllQueries` returns its whole window in one reply (no paging),
+ * about 150 bytes a row. The sync asks for its own window (`from`/`until`), but
+ * a first sync spans 24 h; 128 MiB is roughly 850k queries, past a busy
+ * network, while still bounding a hostile endpoint.
  */
 export const PIHOLE_V5_MAX_RESPONSE_BYTES = 128 * 1024 * 1024;
 
@@ -43,9 +45,28 @@ export class PiHoleProvider implements DnsProvider {
   }
 
   async syncEvents(since: Date, until: Date): Promise<DnsEvent[]> {
-    const payload = await this.callApi({
-      getAllQueries: 'true'
-    });
+    // v5 `api.php` serves only the given interval when both `from` and `until`
+    // are set (FTL `getallqueries-time`, unix seconds); without them it returns
+    // the whole 24 h log on every sync (#12823). Floor the start and ceil the
+    // end so a row at a sub-second edge is not cut off; the overlap is filtered
+    // below and deduped by `providerEventId`.
+    let payload: Record<string, unknown>;
+    try {
+      payload = await this.callApi({
+        getAllQueries: 'true',
+        from: String(Math.floor(since.getTime() / 1000)),
+        until: String(Math.ceil(until.getTime() / 1000))
+      });
+    } catch (error) {
+      if (error instanceof ResponseTooLargeError) {
+        // Tenant-visible via `lastSyncError`: say what happened, not a byte count.
+        throw new Error(
+          `Pi-hole reply too large: the query log for this sync window exceeded the ${PIHOLE_V5_MAX_RESPONSE_BYTES / (1024 * 1024)} MiB limit`,
+          { cause: error }
+        );
+      }
+      throw error;
+    }
 
     const rows = asArray(payload.data);
     return rows.flatMap((entry): DnsEvent[] => {
