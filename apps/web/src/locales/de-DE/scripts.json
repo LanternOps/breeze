@@ -979,7 +979,15 @@
         "script_org_mismatch": "Das Skript gehört zu einer anderen Organisation als das Gerät",
         "os_incompatible": "Das Skript ist mit dem Betriebssystem dieses Geräts nicht kompatibel",
         "device_decommissioned": "Das Gerät wurde außer Betrieb genommen",
-        "maintenance_suppressed": "Übersprungen: Das Gerät befindet sich in einem Wartungsfenster"
+        "maintenance_suppressed": "Übersprungen: Das Gerät befindet sich in einem Wartungsfenster",
+        "secret_delivery_unavailable": "Die Übermittlung von Geheimnissen ist auf diesem Server nicht konfiguriert (kein aktiver Verschlüsselungsschlüssel); Skript nicht ausgeführt",
+        "secrets_unsupported_run_as": "Dieses Skript verwendet geheime Variablen, die eine Ausführung im Systemkontext erfordern; es ist für die Ausführung als Benutzer konfiguriert und wurde nicht ausgeführt",
+        "secret_gate_unavailable": "Der Server konnte die Fähigkeit dieses Geräts zur Übermittlung von Geheimnissen nicht prüfen, und dieses Skript verwendet geheime Variablen; Skript nicht ausgeführt",
+        "agent_upgrade_required": "Agent-Upgrade erforderlich: Dieses Skript verwendet geheime Variablen und der Geräte-Agent unterstützt keine sichere Übermittlung von Geheimnissen; Skript nicht ausgeführt",
+        "agent_upgrade_required_recorded": "Agent-Upgrade erforderlich: Dieses Skript verwendet geheime Variablen und der Geräte-Agent unterstützt keine sichere Übermittlung von Geheimnissen; Skript nicht ausgeführt",
+        "unresolved_variables": "Dieses Skript verweist auf Variablen, die für dieses Gerät nicht definiert sind; Skript nicht ausgeführt",
+        "unresolved_parameters": "Dieses Skript hat Parameter, die nicht befüllt werden konnten; Skript nicht ausgeführt",
+        "unknown": "Der Server hat die Ausführung dieses Skripts auf diesem Gerät abgelehnt"
       }
     },
     "confirm": {

@@ -979,7 +979,15 @@
         "script_org_mismatch": "Le script appartient à une autre organisation que l'appareil",
         "os_incompatible": "Le script n'est pas compatible avec le système d'exploitation de cet appareil",
         "device_decommissioned": "L'appareil a été mis hors service",
-        "maintenance_suppressed": "Ignoré : l'appareil est dans une fenêtre de maintenance"
+        "maintenance_suppressed": "Ignoré : l'appareil est dans une fenêtre de maintenance",
+        "secret_delivery_unavailable": "La livraison des secrets n'est pas configurée sur ce serveur (aucune clé de chiffrement des secrets active) ; script non exécuté",
+        "secrets_unsupported_run_as": "Ce script utilise des variables secrètes, qui exigent une exécution en contexte système ; il est configuré pour s'exécuter en tant qu'utilisateur et n'a pas été exécuté",
+        "secret_gate_unavailable": "Le serveur n'a pas pu vérifier la capacité de livraison des secrets de cet appareil, et ce script utilise des variables secrètes ; script non exécuté",
+        "agent_upgrade_required": "Mise à niveau de l'agent requise : ce script utilise des variables secrètes et l'agent de l'appareil ne prend pas en charge la livraison sécurisée des secrets ; script non exécuté",
+        "agent_upgrade_required_recorded": "Mise à niveau de l'agent requise : ce script utilise des variables secrètes et l'agent de l'appareil ne prend pas en charge la livraison sécurisée des secrets ; script non exécuté",
+        "unresolved_variables": "Ce script fait référence à des variables non définies pour cet appareil ; script non exécuté",
+        "unresolved_parameters": "Ce script comporte des paramètres qui n'ont pas pu être renseignés ; script non exécuté",
+        "unknown": "Le serveur a refusé d'exécuter ce script sur cet appareil"
       }
     },
     "confirm": {

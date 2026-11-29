@@ -19,7 +19,10 @@ describe('admissionReasonMessage', () => {
     }
   });
 
-  it('falls back to the raw code for an unknown reason', () => {
-    expect(admissionReasonMessage(t, 'something_new')).toBe('something_new');
+  it('falls back to a generic sentence, never the raw code, for an unknown reason', () => {
+    const msg = admissionReasonMessage(t, 'something_new');
+    expect(msg).not.toContain('something_new');
+    expect(msg).not.toContain('scriptExecutionModal.');
+    expect(msg.length).toBeGreaterThan(10);
   });
 });
