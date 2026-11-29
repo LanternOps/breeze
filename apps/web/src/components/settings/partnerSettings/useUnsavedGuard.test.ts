@@ -127,5 +127,35 @@ describe('useUnsavedGuard (#12622)', () => {
       expect(isBlocked('astro:before-preparation')).toBe(false);
       expect(isBlocked('beforeunload')).toBe(false);
     });
+
+    it('stays armed once Astro has started the navigation, however slow its fallback is', () => {
+      vi.useFakeTimers();
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      renderHook(() => useUnsavedGuard(true, MESSAGE));
+      expect(clickLink('/devices')).toBe(true);
+      expect(isBlocked('astro:before-preparation')).toBe(false);
+      vi.advanceTimersByTime(30_000);
+      expect(isBlocked('beforeunload')).toBe(false);
+    });
+
+    it('expires at the grace boundary when no navigation starts', () => {
+      vi.useFakeTimers();
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      renderHook(() => useUnsavedGuard(true, MESSAGE));
+      clickLink('/devices', {}, {}, (e) => e.preventDefault());
+      vi.advanceTimersByTime(999);
+      expect(isBlocked('beforeunload')).toBe(false);
+      vi.advanceTimersByTime(2);
+      expect(isBlocked('beforeunload')).toBe(true);
+    });
+
+    it('clears its timer on unmount', () => {
+      vi.useFakeTimers();
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const { unmount } = renderHook(() => useUnsavedGuard(true, MESSAGE));
+      clickLink('/devices', {}, {}, (e) => e.preventDefault());
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });

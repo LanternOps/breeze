@@ -33,7 +33,13 @@ export function useUnsavedGuard(isDirty: boolean, confirmMessage: string): void 
       if (dirtyRef.current && !leaving) e.preventDefault();
     };
     const onAstroNav = (e: Event) => {
-      if (dirtyRef.current && !leaving && !window.confirm(messageRef.current)) e.preventDefault();
+      if (leaving) {
+        // The navigation did start: stop the expiry so a slow fetch that falls
+        // back to a full page load does not raise a second, browser prompt.
+        clearTimeout(leavingTimer);
+        return;
+      }
+      if (dirtyRef.current && !window.confirm(messageRef.current)) e.preventDefault();
     };
     // Astro answers a cancelled astro:before-preparation with a full page load
     // (`location.href = to`), which then raises the browser's beforeunload prompt.
