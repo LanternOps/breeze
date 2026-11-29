@@ -761,6 +761,7 @@ apps/web/src/lib/__tests__/alertingVerification.test.ts
 apps/web/src/lib/__tests__/network-asset-single-writer.test.ts
 apps/web/src/lib/__tests__/no-bare-hash-anchor.test.ts
 apps/web/src/lib/__tests__/no-clipped-tables.test.ts
+apps/web/src/lib/__tests__/no-direct-random-uuid.test.ts
 apps/web/src/lib/__tests__/no-envelope-fallthrough.test.ts
 apps/web/src/lib/__tests__/no-hash-in-usestate.test.ts
 apps/web/src/lib/__tests__/no-silent-mutations.test.ts
