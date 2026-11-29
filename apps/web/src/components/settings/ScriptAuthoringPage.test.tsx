@@ -86,6 +86,7 @@ function partnerGetBody(canManage: boolean, policy: unknown = null) {
 }
 
 const PARTNER_ID = '22222222-2222-4222-8222-222222222222';
+const MCP_CEILING_URL = '/partner/ai/script-policy/mcp-proposal-ceiling';
 const STEP_UP_403 = { error: 'Step-up required', code: 'STEP_UP_REQUIRED' };
 
 /** A PUT handler that 403s STEP_UP_REQUIRED unless the body carries a grant —
@@ -121,6 +122,7 @@ function mockRoutes(opts: {
   passkeys?: unknown;
   orgPutGated?: boolean;
   partnerPutGated?: boolean;
+  mcpPutGated?: boolean;
 }) {
   const {
     org = orgGetBody(),
@@ -131,6 +133,7 @@ function mockRoutes(opts: {
     passkeys = { passkeys: [{ id: 'pk-1' }] },
     orgPutGated = false,
     partnerPutGated = false,
+    mcpPutGated = false,
   } = opts;
 
   fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
@@ -146,6 +149,10 @@ function mockRoutes(opts: {
     }
     if (url === '/partner/ai/script-policy' && init?.method === 'PUT') {
       if (partnerPutGated) return grantGatedPut(init);
+      return Promise.resolve(jsonRes({ policy: JSON.parse(String(init.body)) }, 200));
+    }
+    if (url === MCP_CEILING_URL && init?.method === 'PUT') {
+      if (mcpPutGated) return grantGatedPut(init);
       return Promise.resolve(jsonRes({ policy: JSON.parse(String(init.body)) }, 200));
     }
     if (url === '/ai/script-lane/reset') {
@@ -632,6 +639,45 @@ describe('ScriptAuthoringPage', () => {
       await waitFor(() => expect(getByTestId('script-authoring-error')).toBeInTheDocument());
       expect(queryByTestId('script-partner-stepup')).toBeNull();
       expect(mintStepUpGrant).not.toHaveBeenCalled();
+    });
+  });
+
+  // #12776: the card sits far below the page banner, so its step-up failures
+  // must render in the card itself.
+  describe('MCP proposal ceiling step-up errors (#12776)', () => {
+    async function raiseCeiling(utils: ReturnType<typeof renderPage>) {
+      await waitFor(() => expect(utils.getByTestId('script-mcp-ceiling-save')).toBeInTheDocument());
+      fireEvent.change(utils.getByTestId('script-mcp-ceiling-select'), { target: { value: 'low' } });
+      fireEvent.click(utils.getByTestId('script-mcp-ceiling-save'));
+    }
+
+    it('tells an account with no usable factor why inside the card, and reverts the select', async () => {
+      mockRoutes({ partner: partnerGetBody(true), mcpPutGated: true, usersMe: { mfaMethod: null }, passkeys: { passkeys: [] } });
+      const utils = renderPage();
+      await raiseCeiling(utils);
+
+      const error = await utils.findByTestId('script-mcp-ceiling-error');
+      expect(error.textContent).toMatch(/authenticator app or passkey/);
+      expect(utils.queryByTestId('script-authoring-error')).toBeNull();
+      expect(utils.getByTestId('script-mcp-ceiling-select')).toHaveValue('none');
+      expect(utils.getByTestId('script-mcp-ceiling-save')).toBeDisabled();
+      expect(utils.queryByTestId('script-mcp-ceiling-stepup')).toBeNull();
+      expect(mintStepUpGrant).not.toHaveBeenCalled();
+    });
+
+    it('shows a factor discovery failure inside the card and keeps the choice for a retry', async () => {
+      mockRoutes({ partner: partnerGetBody(true), mcpPutGated: true });
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+        url === '/users/me' ? Promise.resolve(jsonRes({}, 500)) : base(url, init));
+      const utils = renderPage();
+      await raiseCeiling(utils);
+
+      const error = await utils.findByTestId('script-mcp-ceiling-error');
+      expect(error.textContent).not.toMatch(/authenticator app or passkey/);
+      expect(utils.queryByTestId('script-authoring-error')).toBeNull();
+      expect(utils.getByTestId('script-mcp-ceiling-select')).toHaveValue('low');
+      await waitFor(() => expect(utils.getByTestId('script-mcp-ceiling-save')).toBeEnabled());
     });
   });
 
