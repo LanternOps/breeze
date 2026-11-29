@@ -30,10 +30,11 @@ func newWingetLocator() *wingetLocator {
 // Locate returns the path and version of the highest-version winget.exe
 // found under root, or errWingetNotFound if none match.
 func (l *wingetLocator) Locate() (string, string, error) {
-	// The wildcard spans both `<version>_x64` and `<version>_arm64`; the
-	// stricter wingetenv.ParseAppInstallerDir filter below rejects anything else the glob
-	// happens to match (e.g. neutral/split language packages).
-	matches, err := l.glob(filepath.Join(l.root, "Microsoft.DesktopAppInstaller_*__8wekyb3d8bbwe", "winget.exe"))
+	// The wildcard spans both `<version>_x64` and `<version>_arm64` in any
+	// casing; the stricter wingetenv.ParseAppInstallerDir filter below rejects
+	// anything else the glob happens to match (e.g. neutral/split language
+	// packages).
+	matches, err := l.glob(filepath.Join(l.root, wingetenv.AppInstallerGlob, "winget.exe"))
 	if err != nil {
 		return "", "", err
 	}
