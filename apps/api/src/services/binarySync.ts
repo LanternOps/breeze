@@ -1963,7 +1963,7 @@ export async function syncBinaries(): Promise<void> {
         }
         if (coveredWatchdogFilenames.size === 0 && remainingWatchdogBinaries.length === 0) {
           console.warn(
-            `[binarySync] No watchdog binaries registered — ${excludedWatchdogFilenames.size} excluded by the official release manifest, watchdog auto-update unavailable on this deploy (version: ${version})`,
+            `[binarySync] No watchdog binaries registered — ${excludedWatchdogFilenames.size} excluded (refused by the official release manifest policy or checksum check; see the refusal lines above), watchdog auto-update unavailable on this deploy (version: ${version})`,
           );
         }
       } catch (err) {
