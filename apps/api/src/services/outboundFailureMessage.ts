@@ -112,14 +112,15 @@ const SYSTEM_ERROR_TEXT_RE = /^[a-zA-Z]+ (E[A-Z0-9_]{2,})(?: |$)/;
 
 /**
  * Text read back from a stored failure record (for example
- * `webhook_deliveries.error_message`), made safe to show a tenant.
+ * `webhook_deliveries.error_message`), with legacy socket detail removed.
  *
  * Records written since #12851 already hold caller-safe text and pass through
  * unchanged. Older records can hold the raw system-error message, which names
- * the destination address, its port and the local socket; that is reduced to
- * the kind its errno code names, the same text `outboundFailureMessage` gives.
- * Anything else (an HTTP status summary, a policy refusal, fixed text) is
- * returned as it is.
+ * the destination address, its port and the local socket; text in that shape
+ * (`<syscall> <ECODE> …`) is reduced to the kind its errno code names, the
+ * same text `outboundFailureMessage` gives. Anything else (an HTTP status
+ * summary, a policy refusal, fixed text, other legacy wording such as a TLS
+ * altname mismatch) is returned as it is: this is not a general scrubber.
  */
 export function storedOutboundFailureText(text: string | null): string | null {
   if (text === null) return null;

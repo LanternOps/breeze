@@ -293,6 +293,7 @@ describe("MonitoringIntegration — field labels", () => {
             enabled: true,
             endpoints: [
               { id: "wh-1", name: "Existing", url: "https://hooks.example.test/a", enabled: true },
+              { id: "wh-2", name: "Second", url: "https://hooks.example.test/b", enabled: true },
             ],
           },
         },
@@ -303,7 +304,14 @@ describe("MonitoringIntegration — field labels", () => {
 
     // getByLabelText resolves through htmlFor/id or nesting, so it fails for a
     // bare sibling <label>.
-    expect(screen.getAllByLabelText("Endpoint URL")).toHaveLength(2);
+    // Prometheus plus one per webhook row, each row naming its own input.
+    const endpointUrls = screen.getAllByLabelText("Endpoint URL");
+    expect(endpointUrls).toHaveLength(3);
+    expect(endpointUrls.map((input) => (input as HTMLInputElement).value)).toEqual([
+      expect.any(String),
+      "https://hooks.example.test/a",
+      "https://hooks.example.test/b",
+    ]);
     expect(screen.getByLabelText("Metrics path")).toHaveAttribute("type", "text");
     expect(screen.getByLabelText("Scrape interval")).toBeInTheDocument();
     expect(screen.getByLabelText("Scrape timeout")).toBeInTheDocument();
@@ -313,9 +321,13 @@ describe("MonitoringIntegration — field labels", () => {
     expect(screen.getByLabelText("Integration key")).toBeInTheDocument();
     expect(screen.getByLabelText("Service ID")).toBeInTheDocument();
     expect(screen.getByLabelText("Team")).toBeInTheDocument();
-    expect(screen.getByLabelText("Name")).toHaveValue("Existing");
+    expect(screen.getAllByLabelText("Name").map((input) => (input as HTMLInputElement).value))
+      .toEqual(["Existing", "Second"]);
     expect(screen.getByLabelText("New name")).toBeInTheDocument();
     expect(screen.getByLabelText("New endpoint URL")).toHaveAttribute("type", "url");
+
+    const ids = Array.from(container.querySelectorAll("[id]")).map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
 
     for (const label of Array.from(container.querySelectorAll("label"))) {
       const forId = label.getAttribute("for");

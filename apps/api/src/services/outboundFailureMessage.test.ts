@@ -106,6 +106,7 @@ describe('storedOutboundFailureText', () => {
     ['connect EADDRNOTAVAIL 10.1.2.3:443 - Local (10.0.0.5:0)', OUTBOUND_FAILURE_REASONS.unreachable],
     ['connect ENETUNREACH 2606:4700:4700::1111:443 - Local (:::0)', OUTBOUND_FAILURE_REASONS.unreachable],
     ['getaddrinfo ENOTFOUND hooks.example.test', OUTBOUND_FAILURE_REASONS.nameResolution],
+    ['getaddrinfo EAI_AGAIN hooks.example.test', OUTBOUND_FAILURE_REASONS.nameResolution],
     ['read ECONNRESET', OUTBOUND_FAILURE_REASONS.closed],
     ['connect ETIMEDOUT 203.0.113.9:443', OUTBOUND_FAILURE_REASONS.timedOut],
     ['write EPIPE', OUTBOUND_FAILURE_REASONS.closed],
@@ -123,6 +124,7 @@ describe('storedOutboundFailureText', () => {
     'request did not complete within 30000ms',
     'superseded_by_edit: webhook was edited or disabled after this delivery was queued',
     'Unknown error',
+    '',
   ])('keeps %j as it is', (stored) => {
     expect(storedOutboundFailureText(stored)).toBe(stored);
   });
