@@ -33,7 +33,8 @@ import (
 //
 // On assignment (the first successful beat without `parked: true`) every
 // loop resumes at once, the WebSocket redials, and the startup sends run
-// again once: inventory, hardware, patches, and reliability when due.
+// again once: inventory, hardware, patches, and reliability when due; at most
+// once per parkedResumeMinInterval.
 //
 // The state lives in internal/parked; this file owns its transitions' side
 // effects and the one INFO line on each.
@@ -45,6 +46,16 @@ import (
 // assignment, so retrying every tick only produced a refused request and an
 // error line a minute. An expired certificate is still recovered every tick.
 const parkedSelfRenewInterval = time.Hour
+
+// parkedResumeMinInterval is the least time between two full resumes
+// (resumeAfterParked). Each one runs the inventory, hardware and patch scans;
+// once a beat in this process has said `parked: true`, every later refusal
+// re-parks and the next full beat would resume again, with nothing to bound
+// how often. Today only a server that really sees the device as parked sends
+// the refusal, so this is a bound, not a fix. A resume skipped inside the
+// window loses nothing: the previous one stamped the cadence gates, so the
+// regular inventory, hardware and patch cadences carry on from it.
+const parkedResumeMinInterval = time.Hour
 
 // parkedAllowedRoutes mirrors the server's allow-list
 // (apps/api/src/middleware/agentAuthParked.ts) plus the routes that
@@ -173,6 +184,11 @@ func (h *Heartbeat) onParkedTransition(ev parked.Event) {
 // event logs) is already due, because the tick scheduled nothing while
 // parked, and fires on the next tick.
 func (h *Heartbeat) resumeAfterParked(now time.Time) {
+	if !h.claimParkedResume(now) {
+		log.Debug("skipping the startup re-send after leaving the holding area: the last one ran less than parkedResumeMinInterval ago",
+			"minInterval", parkedResumeMinInterval)
+		return
+	}
 	postReliability := h.reliabilityCol != nil && reliabilityPostDue(h.loadLastReliabilityUpdate(), now)
 	h.mu.Lock()
 	h.lastInventoryUpdate = now
@@ -193,6 +209,20 @@ func (h *Heartbeat) resumeAfterParked(now time.Time) {
 		tasks = append(tasks, startupTask{name: "reliability", run: func() { h.sendReliabilityMetrics(now) }})
 	}
 	startParkedResume(h, tasks)
+}
+
+// claimParkedResume reports whether a full resume may run at now, and if so
+// records it: at most one per parkedResumeMinInterval.
+func (h *Heartbeat) claimParkedResume(now time.Time) bool {
+	for {
+		last := h.parkedResumeAt.Load()
+		if last != 0 && now.Sub(time.Unix(0, last)) < parkedResumeMinInterval {
+			return false
+		}
+		if h.parkedResumeAt.CompareAndSwap(last, now.UnixNano()) {
+			return true
+		}
+	}
 }
 
 // startParkedResume runs the resume tasks; a seam so tests can capture them.

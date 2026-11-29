@@ -377,3 +377,50 @@ func TestHardwareHealthFirstRunWaitsForAssignment(t *testing.T) {
 		t.Fatal("did not return on shutdown")
 	}
 }
+
+// A refusal after the first parked beat re-parks the device, and the next full
+// beat leaves again. Each exit must not re-run the full startup scans: at most
+// one resume per parkedResumeMinInterval.
+func TestParkedResumeRunsAtMostOncePerInterval(t *testing.T) {
+	rs := newRouteServer(t)
+	const beat = "/api/v1/agents/agent-1/heartbeat"
+	rs.answer(beat, beatBody(true))
+	h, st, rc := parkedTestHeartbeat(t, rs)
+
+	if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
+		t.Fatal("parked beat failed")
+	}
+	rs.answer(beat, beatBody(false))
+	if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
+		t.Fatal("full beat failed")
+	}
+	if calls, _ := rc.snapshot(); calls != 1 {
+		t.Fatalf("resumes after the first assignment = %d, want 1", calls)
+	}
+
+	// Re-parked by refusals and released by full beats, again and again.
+	for i := range 3 {
+		if ev := st.NoteRefusal(); ev.Transition != parked.Entered {
+			t.Fatalf("refusal %d did not re-park: %v", i, ev.Transition)
+		}
+		if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
+			t.Fatalf("full beat %d failed", i)
+		}
+		if st.Parked() {
+			t.Fatalf("still parked after full beat %d", i)
+		}
+	}
+	if calls, _ := rc.snapshot(); calls != 1 {
+		t.Fatalf("resumes within the interval = %d, want 1", calls)
+	}
+
+	// Once the interval has passed, the next exit resumes again.
+	h.parkedResumeAt.Store(time.Now().Add(-parkedResumeMinInterval - time.Minute).UnixNano())
+	st.NoteRefusal()
+	if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
+		t.Fatal("full beat after the interval failed")
+	}
+	if calls, tasks := rc.snapshot(); calls != 2 || len(tasks) == 0 {
+		t.Fatalf("resumes after the interval = %d (tasks %v), want 2", calls, tasks)
+	}
+}
