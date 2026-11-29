@@ -45,10 +45,11 @@ import type { EdrActionRequest, EdrAdapterContext, EdrProviderAdapter, EdrReconc
  *
  * A connection-wide vendor failure (`EdrProviderRequestError` with scope
  * `connection`: key rejected, rate limited, request budget spent) ends the
- * vendor reads for the rest of the run instead of repeating the same failure
- * for every row (#12809). The rows behind it still get the outcomes that need
- * no vendor read (grace, give-up, timeouts), exactly as when each of their
- * reads had failed. The next run tries the vendor again.
+ * run instead of repeating the same failure for every row (#12809). The row
+ * whose read failed gets the outcome a failed read always gets; the rows
+ * behind it are left untouched and unstamped, so they lead the next run. No
+ * row is given up on without a read attempt of its own: under a lasting
+ * outage each run still makes one real attempt, on the row at the front.
  */
 
 /** A queued row this young may still be mid-dispatch in a request. */
@@ -105,13 +106,14 @@ interface RunState {
   seen: Set<string>;
   /** Set when the budget stopped the run before a row. */
   outOfTime: boolean;
-  /** Set by the first connection-wide vendor failure: no more vendor reads this run. */
+  /** Set by the first connection-wide vendor failure: the run ends after that row. */
   vendorDown: boolean;
 }
 
 /**
- * One vendor read. `undefined` when it failed or the connection is already
- * down for this run; the caller treats that as "the vendor did not say".
+ * One vendor read. `undefined` when it failed, or when an earlier read of the
+ * same row already found the connection down; the caller treats that as "the
+ * vendor did not say".
  */
 async function readVendor<T>(run: RunState, actionId: string, op: string, read: () => Promise<T>): Promise<T | undefined> {
   if (run.vendorDown) return undefined;
@@ -126,7 +128,7 @@ async function readVendor<T>(run: RunState, actionId: string, op: string, read: 
     if (err instanceof EdrProviderRequestError && err.scope === 'connection') {
       run.vendorDown = true;
       console.warn(
-        `[EdrActionStatus] connection ${run.connectionId}: ${op} failed for action ${actionId} with a connection-wide error; no more vendor reads this run`,
+        `[EdrActionStatus] connection ${run.connectionId}: ${op} failed for action ${actionId} with a connection-wide error; ending this run, the remaining rows lead the next one`,
         detail,
       );
       return undefined;
@@ -244,7 +246,7 @@ export async function pollEdrActionStatus(
     const page = await pollPage(run, adapter, ctx, now, runStartedAt);
     checked += page.checked;
     settled += page.settled;
-    if (run.outOfTime || page.loaded < BATCH || page.checked === 0 || Date.now() >= run.deadline) break;
+    if (run.outOfTime || run.vendorDown || page.loaded < BATCH || page.checked === 0 || Date.now() >= run.deadline) break;
   }
   return { checked, settled };
 }
@@ -310,6 +312,7 @@ async function pollPage(
       // goes, so a run whose budget is already spent still makes progress.
       if (seen.size > 0 && Date.now() >= run.deadline) {
         run.outOfTime = true;
+        console.warn(`[EdrActionStatus] connection ${connectionId}: run budget spent after ${seen.size} rows; the rows not reached lead the next run`);
         break;
       }
       seen.add(row.id);
@@ -317,9 +320,12 @@ async function pollPage(
       const t = row.tenantId ? tenants.get(row.tenantId) : undefined;
       const s = await settleOne(run, adapter, ctx, t && { vendorTenantId: t.vendorTenantId, apiHost: t.apiHost }, row, now);
       if (s) out.push({ ...s, id: row.id, orgId: row.orgId, observed: row.status, requestedBy: row.requestedBy });
+      // A connection-wide failure: the rows behind this one are not read.
+      if (run.vendorDown) break;
     }
     return out;
   });
+  if (visited.length === 0) return { loaded, checked: 0, settled: 0 };
 
   // ---- phase 3 (system tx, CAS) ----
   const settledRows = await withSystemDbAccessContext(async () => {
