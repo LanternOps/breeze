@@ -99,8 +99,9 @@ type Deps struct {
 
 	// Parked is the holding-area state (#8318 D-1a): while it reads parked
 	// the loop fetches nothing (the server refuses the device's workspace
-	// routes) and picks up on the first tick after assignment. Nil keeps the
-	// old behaviour.
+	// routes). A refusal that parks the device is not counted as the server
+	// being unavailable, and leaving the state clears the back-off and the
+	// refusal run and fetches at once. Nil keeps the old behaviour.
 	Parked *parked.State
 
 	TickInterval  time.Duration
@@ -189,6 +190,11 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 		// resets both.
 		unavailableRefusals := 0
 		var unavailableSince time.Time
+		resetUnavailable := func() {
+			lastUnavailableStatus = 0
+			unavailableRefusals = 0
+			unavailableSince = time.Time{}
+		}
 		// auditedScope is the signature of the source set last announced by the
 		// consent signal (prominent log + device-audit event, #2425). Tracking
 		// the SCOPE rather than a mere on/off bool means a server that widens
@@ -373,10 +379,17 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 				return
 			}
 			config, err := deps.Client.FetchConfig(ctx)
+			if err != nil && deps.Parked.Parked() {
+				// #8318 D-1a: the refusal parked the device (the client's
+				// transport notes it), or a beat did meanwhile. That is not
+				// the server being unavailable: count nothing and set no
+				// back-off. Leaving the parked state fetches again at once.
+				resetUnavailable()
+				nextFetch = time.Time{}
+				return
+			}
 			if !errors.Is(err, ErrUnavailable) {
-				lastUnavailableStatus = 0
-				unavailableRefusals = 0
-				unavailableSince = time.Time{}
+				resetUnavailable()
 			}
 			if err != nil {
 				if errors.Is(err, ErrModuleAbsent) {
@@ -431,9 +444,23 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 			deps.Log.Error("workspace index loop requires a client")
 			return
 		}
+		// Taken before the first Parked read, so a transition in between is
+		// not missed (see parked.State.Changed). Nil (no state) never fires.
+		parkedChanged := deps.Parked.Changed()
 		fetch()
 		for {
 			select {
+			case <-parkedChanged:
+				parkedChanged = deps.Parked.Changed()
+				if !deps.Parked.Parked() {
+					// Assigned (#8318 D-1a). Refusals and back-off left from
+					// before or during the parked spell say nothing about the
+					// assigned device: start clean and fetch now, not on the
+					// next tick or after a back-off.
+					resetUnavailable()
+					nextFetch = time.Time{}
+					fetch()
+				}
 			case <-ctx.Done():
 				cancelActivity()
 				if running != nil {

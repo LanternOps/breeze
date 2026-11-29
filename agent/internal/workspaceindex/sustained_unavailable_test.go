@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/parked"
 )
 
 // #12727: a sustained ErrUnavailable answer stops crawls and watchers the way
@@ -40,6 +42,12 @@ type indexingServer struct {
 	firstEventStarted   chan struct{}
 	firstEventCancelled chan struct{}
 	once                [4]sync.Once
+
+	// #8318 D-1a: when set before the loop starts, the client notes parked
+	// refusals into it and the loop reads it; parkedRefusal makes a 403
+	// carry the parked refusal body.
+	parkedState   *parked.State
+	parkedRefusal atomic.Bool
 
 	// Set by holdFirstCompletion: the first run-1 completion report blocks
 	// until releaseFirstCompletion, so a test can land a poll while a
@@ -84,6 +92,12 @@ func (s *indexingServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if status != http.StatusOK {
 			if ra, _ := s.retryAfter.Load().(string); ra != "" {
 				w.Header().Set("Retry-After", ra)
+			}
+			if status == http.StatusForbidden && s.parkedRefusal.Load() {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				_, _ = fmt.Fprintf(w, `{"error":%q}`, parked.RefusalCode)
+				return
 			}
 			w.WriteHeader(status)
 			return
@@ -148,8 +162,13 @@ func startIndexingLoopWithServer(t *testing.T, log *slog.Logger, server *indexin
 	}
 	l.clock.Store(l.base.UnixNano())
 	ctx, cancel := context.WithCancel(context.Background())
+	client := newTestClient(t, l.server)
+	if server.parkedState != nil {
+		client = newParkedTestClient(t, l.server, server.parkedState)
+	}
 	done := StartLoop(ctx, Deps{
-		Client:    newTestClient(t, l.server),
+		Client:    client,
+		Parked:    server.parkedState,
 		Log:       log,
 		Audit:     l.audit,
 		Enumerate: func() []ProfileRoot { return []ProfileRoot{l.profile} },
