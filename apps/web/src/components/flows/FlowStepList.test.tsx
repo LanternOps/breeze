@@ -192,15 +192,85 @@ describe('FlowStepList names instead of ids', () => {
     expect(screen.getByTitle(CHANNEL_ID)).toBeTruthy();
   });
 
-  it('falls back to the id when the lists cannot be loaded or the id is unknown', async () => {
+  const runStep = () => (
+    <FlowStepList
+      steps={[step('run', 'run_script_on_targets', { scriptId: SCRIPT_ID, target: { type: 'all' } })]}
+      summaries={[summary('run', 'run_script_on_targets', 3)]}
+    />
+  );
+
+  it('falls back to the id, and says so in the console, when the list fails to load', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(runStep());
+    await waitFor(() => expect(warn).toHaveBeenCalled()); // the warn fires only after the rejection settled
+    expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain(`Script ${SCRIPT_ID}`);
+    warn.mockRestore();
+  });
+
+  it('stays quiet when the viewer is not allowed to read the list (403)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchWithAuth.mockResolvedValue({ ok: false, status: 403, json: async () => ({}) });
+    render(runStep());
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(warn).not.toHaveBeenCalled();
+    expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain(`Script ${SCRIPT_ID}`);
+    warn.mockRestore();
+  });
+
+  it('falls back to the id when the list loads but does not contain it', async () => {
+    fetchWithAuth.mockResolvedValue(json({ data: [{ id: 'other', name: 'Other' }] }));
+    render(runStep());
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain(`Script ${SCRIPT_ID}`);
+  });
+
+  it('follows pagination so a script beyond the first page still resolves', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url.includes('page=2')
+        ? json({ data: [{ id: SCRIPT_ID, name: 'Old script' }], pagination: { page: 2, limit: 100, total: 101 } })
+        : json({ data: [{ id: 'x', name: 'X' }], pagination: { page: 1, limit: 100, total: 101 } }),
+    );
+    render(runStep());
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Script Old script'));
+  });
+
+  it('keeps the script name when only the channel list fails', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url.startsWith('/scripts') ? json({ data: [{ id: SCRIPT_ID, name: 'Clear temp files' }] }) : json({}, false),
+    );
     render(
       <FlowStepList
-        steps={[step('run', 'run_script_on_targets', { scriptId: SCRIPT_ID, target: { type: 'all' } })]}
-        summaries={[summary('run', 'run_script_on_targets', 3)]}
+        steps={[
+          step('run', 'run_script_on_targets', { scriptId: SCRIPT_ID, target: { type: 'all' } }),
+          step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' }),
+        ]}
+        summaries={[summary('run', 'run_script_on_targets', 3), summary('tell', 'notify', 3)]}
       />,
     );
-    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
-    expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain(`Script ${SCRIPT_ID}`);
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Script Clear temp files'));
+    expect(screen.getByTestId('flow-step-builtin-tell').textContent).toContain(`Channel: ${CHANNEL_ID}`);
+  });
+
+  it('fetches only the list a flow needs', async () => {
+    lists();
+    render(
+      <FlowStepList
+        steps={[step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' })]}
+        summaries={[summary('tell', 'notify', 3)]}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-tell').textContent).toContain('Ops Slack'));
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(fetchWithAuth.mock.calls[0][0]).toContain('/alerts/channels');
+  });
+
+  it('renders a name with special characters literally', async () => {
+    fetchWithAuth.mockResolvedValue(json({ data: [{ id: SCRIPT_ID, name: 'A & B <x>' }] }));
+    render(runStep());
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Script A & B <x>'));
   });
 
   it('does not fetch lists for a flow with no script or channel step', () => {

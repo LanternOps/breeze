@@ -8,21 +8,33 @@ export interface FlowStepNames {
 
 const EMPTY: FlowStepNames = { scripts: new Map(), channels: new Map() };
 
+const PAGE_SIZE = 100; // the API's maximum
+const MAX_PAGES = 20;
+
+/** Reads every page (the list routes default to 50 rows), so an older item still resolves to its name. */
 async function readNames(path: string, keys: string[]): Promise<Map<string, string>> {
-  const res = await fetchWithAuth(path);
-  if (!res.ok) throw new Error(`${path} answered ${res.status}`);
-  const body = (await res.json()) as Record<string, unknown>;
-  for (const k of keys) {
-    const list = body[k];
-    if (Array.isArray(list)) {
-      const out = new Map<string, string>();
-      for (const row of list as Array<{ id?: unknown; name?: unknown }>) {
-        if (typeof row?.id === 'string' && typeof row.name === 'string') out.set(row.id, row.name);
-      }
-      return out;
+  const out = new Map<string, string>();
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = await fetchWithAuth(`${path}?limit=${PAGE_SIZE}&page=${page}`);
+    if (!res.ok) throw new FlowNameListError(path, res.status);
+    const body = (await res.json()) as Record<string, unknown>;
+    const key = keys.find((k) => Array.isArray(body[k]));
+    if (!key) throw new Error(`${path} returned an unexpected shape`);
+    const rows = body[key] as Array<{ id?: unknown; name?: unknown }>;
+    for (const row of rows) {
+      if (typeof row?.id === 'string' && typeof row.name === 'string') out.set(row.id, row.name);
     }
+    const total = (body.pagination as { total?: unknown } | undefined)?.total;
+    if (rows.length === 0 || typeof total !== 'number' || page * PAGE_SIZE >= total) return out;
   }
-  throw new Error(`${path} returned an unexpected shape`);
+  console.warn(`[useFlowStepNames] ${path} has more than ${MAX_PAGES * PAGE_SIZE} rows; the rest show ids`);
+  return out;
+}
+
+class FlowNameListError extends Error {
+  constructor(path: string, readonly status: number) {
+    super(`${path} answered ${status}`);
+  }
 }
 
 /**
@@ -44,7 +56,9 @@ export function useFlowStepNames(steps: ReadonlyArray<{ tool: string }>): FlowSt
     ]).then(([s, c]) => {
       if (cancelled) return;
       for (const r of [s, c]) {
-        if (r.status === 'rejected') console.warn('[useFlowStepNames] showing ids; could not load names', r.reason);
+        // 401/403 is an expected state for a viewer without read access to the list: ids are the intended fallback.
+        const denied = r.status === 'rejected' && r.reason instanceof FlowNameListError && (r.reason.status === 401 || r.reason.status === 403);
+        if (r.status === 'rejected' && !denied) console.warn('[useFlowStepNames] showing ids; could not load names', r.reason);
       }
       setNames({
         scripts: s.status === 'fulfilled' ? s.value : EMPTY.scripts,
