@@ -447,6 +447,25 @@ describe('ticket import mode (real Postgres, as breeze_app)', () => {
     expect(await search(customerNumber, [fx.orgB.id])).toEqual([]);
   });
 
+  // #12865: customers now read the T-number (`#T-2026-0003` in the portal);
+  // older tickets' customers still quote the 10-character code. Both find the
+  // same ticket, and neither reaches it from another organization's scope.
+  runDb('the staff search finds a ticket by its T-number as the portal shows it, and still by its old code', async () => {
+    const fx = await seed();
+    const window = await openWindow(fx);
+    const imported = await importTicket(window.id, source(fx, { subject: 'Unrelated subject', comments: [] }), { partnerId: fx.partner.id });
+    const [row] = await getTestDb().select({ ticketNumber: tickets.ticketNumber, internalNumber: tickets.internalNumber })
+      .from(tickets).where(eq(tickets.id, imported.ticketId));
+    expect(row!.internalNumber).toMatch(/^T-\d{4}-\d{4,}$/);
+    const search = (term: string, orgIds: string[]) => withDbAccessContext(fx.ownerContext(), () => db
+      .select({ id: tickets.id }).from(tickets)
+      .where(and(inArray(tickets.orgId, orgIds), ticketSearchCondition(term, orgIds))));
+    for (const term of [`#${row!.internalNumber}`, `  #${row!.internalNumber} `, row!.internalNumber!.toLowerCase(), `#${row!.ticketNumber}`]) {
+      expect(await search(term, [fx.orgA.id]), term).toEqual([{ id: imported.ticketId }]);
+    }
+    expect(await search(`#${row!.internalNumber}`, [fx.orgB.id])).toEqual([]);
+  });
+
   runDb('the throughput bucket refuses past writes_per_hour, refunds the refused attempt, and writes nothing', async () => {
     const fx = await seed();
     const window = await openWindow(fx, { writesPerHour: 600 });

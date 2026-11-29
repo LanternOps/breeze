@@ -1,4 +1,5 @@
 import { and, arrayContains, desc, eq, gt, isNull, or } from 'drizzle-orm';
+import { customerTicketNumber } from '@breeze/shared';
 import { ticketApprovalRequests, tickets, type TicketApprovalRequest } from '../../db/schema';
 import type { Tx } from '../autopay/types';
 import { normalizeApprovalEmail } from './requests';
@@ -109,9 +110,10 @@ const LIST_LIMIT = 100;
 function selectWithTicket(db: Tx) {
   return db.select({
     request: ticketApprovalRequests,
-    // Customer-facing number: the same one the portal Support pages show (routes/portal/tickets.ts).
+    // Customer-facing number (#12865): `customerTicketNumber`, the same one the
+    // portal Support pages show (routes/portal/tickets.ts).
     ticketNumber: tickets.ticketNumber,
-    ticketFallbackNumber: tickets.internalNumber,
+    internalNumber: tickets.internalNumber,
     ticketSubject: tickets.subject,
   })
     .from(ticketApprovalRequests)
@@ -119,10 +121,10 @@ function selectWithTicket(db: Tx) {
     .innerJoin(tickets, and(eq(tickets.id, ticketApprovalRequests.ticketId), eq(tickets.orgId, ticketApprovalRequests.orgId)));
 }
 
-type JoinedRow = { request: TicketApprovalRequest; ticketNumber: string | null; ticketFallbackNumber: string | null; ticketSubject: string | null };
+type JoinedRow = { request: TicketApprovalRequest; ticketNumber: string | null; internalNumber: string | null; ticketSubject: string | null };
 
 const flatten = (r: JoinedRow): RequestWithTicket => ({
-  ...r.request, ticketNumber: r.ticketNumber ?? r.ticketFallbackNumber, ticketSubject: r.ticketSubject,
+  ...r.request, ticketNumber: customerTicketNumber(r), ticketSubject: r.ticketSubject,
 });
 
 /** Requests in `orgId` the session email is a recipient of, newest first. */

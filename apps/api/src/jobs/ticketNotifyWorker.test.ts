@@ -219,7 +219,7 @@ describe('handleTicketEvent', () => {
     // stream.
     expect(sendEmailMock).toHaveBeenCalledWith(expect.objectContaining({
       to: 'enduser@acme.example',
-      subject: expect.stringContaining('KQ04YOHZ-N'),
+      subject: expect.stringContaining('T-2026-0042'),
       purpose: 'ticket.customer_notification'
     }));
     // W04 is the wave where a null partnerId would actually cost something: it
@@ -327,7 +327,7 @@ describe('handleTicketEvent', () => {
     });
 
     const arg = sendEmailMock.mock.calls[0]![0] as { html: string };
-    expect(arg.html).toContain('Hi KQ-9');
+    expect(arg.html).toContain('Hi T-9');
     expect(arg.html).toContain('<!doctype html>');
     expect(arg.html).not.toContain('SECRET');
   });
@@ -406,7 +406,7 @@ describe('handleTicketEvent', () => {
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     const arg = sendEmailMock.mock.calls[0]![0] as { to: string; subject: string; replyTo?: string; headers?: Record<string, string> };
     expect(arg.to).toBe('jane@x.com');
-    expect(arg.subject).toBe('[KQ04YOHZ-N] New reply: printer down');
+    expect(arg.subject).toBe('[T-2026-0001] New reply: printer down');
     expect(arg.replyTo).toBe('acme@tickets.example.com');
     expect(arg.headers!['Message-ID']).toBe('<ticket-t-1-c-9@tickets.example.com>');
     expect(arg.headers!['In-Reply-To']).toBe('<ticket-t-1@tickets.example.com>');
@@ -465,7 +465,7 @@ describe('handleTicketEvent', () => {
 
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     const arg = sendEmailMock.mock.calls[0]![0] as { subject: string; headers?: Record<string, string>; replyTo?: string };
-    expect(arg.subject).toBe('[KQ04YOHZ-N] Resolved: printer down');
+    expect(arg.subject).toBe('[T-2026-0001] Resolved: printer down');
     expect(arg.headers).toBeUndefined();   // no Message-ID → no collision with the autoresponse anchor
     expect(arg.replyTo).toBeUndefined();
     // And no anchor was stamped on the Resolved path.
@@ -490,7 +490,7 @@ describe('handleTicketEvent', () => {
     const arg = sendEmailMock.mock.calls[0]![0] as { to: string; subject: string; replyTo?: string; headers?: Record<string, string>; partnerName?: string | null };
     expect(arg.to).toBe('jane@x.com');
     expect(arg.partnerName).toBe('Acme MSP');
-    expect(arg.subject).toBe('[KQ04YOHZ-N] We received your request: printer down');
+    expect(arg.subject).toBe('[T-2026-0001] We received your request: printer down');
     expect(arg.replyTo).toBe('acme@tickets.example.com');
     expect(arg.headers!['Auto-Submitted']).toBe('auto-replied');
     expect(arg.headers!['Message-ID']).toBe('<ticket-t-1@tickets.example.com>');
@@ -517,9 +517,27 @@ describe('handleTicketEvent', () => {
     } as never);
 
     const arg = sendEmailMock.mock.calls[0]![0] as { subject: string; html: string };
-    expect(arg.subject).toBe('Re: printer down [KQ04YOHZ-N]');
+    expect(arg.subject).toBe('Re: printer down [T-2026-0001]');
     // Every variable resolves from its real source: submitterName, org row, partner.name, payload.to.
     expect(arg.html).toContain('Hi Jane Doe at Jane Co — Acme MSP got it (jane@x.com).');
+  });
+
+  it('#12865: a ticket without a T-number acknowledges with its 10-character code', async () => {
+    selectMock
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: null, ticketNumber: 'KQ04YOHZ-N', subject: 'printer down', submitterEmail: 'jane@x.com', emailThreadKey: null }])
+      .mockResolvedValueOnce([{ slug: 'acme', name: 'Acme MSP', settings: {} }])
+      .mockResolvedValueOnce([{ name: 'Jane Co' }]);
+
+    await handleTicketEvent({
+      type: 'ticket.autoresponse',
+      ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
+      actorUserId: null, eventId: 'evt-12-legacy',
+      payload: { to: 'jane@x.com', internalNumber: null, subject: 'printer down' }
+    } as never);
+
+    const arg = sendEmailMock.mock.calls[0]![0] as { subject: string; html: string };
+    expect(arg.subject).toBe('[KQ04YOHZ-N] We received your request: printer down');
+    expect(arg.html).toContain('KQ04YOHZ-N');
   });
 
   it('autoresponse honors the partner self-hosted inbound override as Reply-To', async () => {
@@ -695,7 +713,7 @@ describe('handleTicketEvent', () => {
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     const call = sendEmailMock.mock.calls[0]![0] as { to: string; subject: string; html: string };
     expect(call.to).toBe('user@acme.example');
-    expect(call.subject).toContain('KQ04YOHZ-N');
+    expect(call.subject).toContain('T-2026-0099');
     // HTML-escaped entities must appear; raw tag must NOT
     expect(call.html).toContain('&lt;script&gt;');
     expect(call.html).not.toContain('<script>');
