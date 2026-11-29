@@ -1300,6 +1300,66 @@ describe('#1254 mobile approval bridge (fan-out)', () => {
       expect(recorded).not.toContain('mmc.exe');
     });
 
+    // Fails every approval_requests insert; the elevation row insert succeeds.
+    function failingApprovalInserts() {
+      const values = vi.fn((row: { actionToolName?: string }) => ({
+        returning: row.actionToolName === 'uac_intercept'
+          ? vi.fn().mockRejectedValue(Object.assign(new Error('insert denied'), { cause: { code: '42501' } }))
+          : vi.fn().mockResolvedValue([{ id: 'req-uuid', status: 'pending' }]),
+      }));
+      vi.mocked(db.insert).mockReturnValue({ values } as any);
+      return { values };
+    }
+
+    it('#12749: approvers resolved but every approval insert failed: audited and logged as approval_insert_failed', async () => {
+      bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a', 'user-b'], 5));
+      const { values } = failingApprovalInserts();
+
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      expect(approvalValueCalls(values)).toHaveLength(2);
+      expect(noApproverAudits()).toEqual([expect.objectContaining({
+        orgId: 'org-1',
+        actorType: 'agent',
+        actorId: 'agent-123',
+        resourceType: 'elevation_request',
+        resourceId: 'req-uuid',
+        details: {
+          flow_type: 'uac_intercept',
+          reason: 'approval_insert_failed',
+          permission_holders: 5,
+          with_notifying_device: 2,
+        },
+      })]);
+      expect(noApproverWarnings()).toEqual([{
+        elevationRequestId: 'req-uuid',
+        orgId: 'org-1',
+        reason: 'approval_insert_failed',
+        permissionHolders: 5,
+        withNotifyingDevice: 2,
+      }]);
+      expect(bridgeFailures()).toEqual([]);
+      // Nobody was asked, so no push went out.
+      expect(bridgeMocks.dispatchApprovalPushToTokens).not.toHaveBeenCalled();
+    });
+
+    it('#12749: one approval insert failing while another succeeds records nothing', async () => {
+      bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a', 'user-b']));
+      let approvalInserts = 0;
+      const values = vi.fn((row: { actionToolName?: string }) => ({
+        returning: row.actionToolName === 'uac_intercept' && approvalInserts++ === 0
+          ? vi.fn().mockRejectedValue(new Error('insert denied'))
+          : vi.fn().mockResolvedValue([{ id: 'req-uuid', status: 'pending' }]),
+      }));
+      vi.mocked(db.insert).mockReturnValue({ values } as any);
+
+      const res = await post(buildApp());
+      expect(res.status).toBe(201);
+      expect(approvalValueCalls(values)).toHaveLength(2);
+      expect(noApproverAudits()).toEqual([]);
+      expect(noApproverWarnings()).toEqual([]);
+    });
+
     it('a request that reached an approver records nothing', async () => {
       bridgeMocks.resolveElevationApprovers.mockResolvedValue(approverResolution(['user-a'], 4));
       happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
