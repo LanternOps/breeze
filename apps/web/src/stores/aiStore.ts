@@ -36,6 +36,7 @@ import {
   type ChatRunState,
   alreadyDecidedOutcome,
 } from './processStreamEvent';
+import { randomUuid } from '@/lib/randomUuid';
 
 interface M365Connection {
   id: string;
@@ -1217,7 +1218,7 @@ export const useAiStore = create<AiState>()(
     const currentSessionId = get().sessionId;
     if (!currentSessionId) return;
 
-    const userMsgId = retry ? retriedBubble!.id : crypto.randomUUID();
+    const userMsgId = retry ? retriedBubble!.id : randomUuid();
     const userMsg: AiMessage = {
       id: userMsgId,
       role: 'user',

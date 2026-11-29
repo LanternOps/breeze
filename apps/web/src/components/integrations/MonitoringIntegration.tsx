@@ -22,6 +22,7 @@ import { ActionError, runAction } from "@/lib/runAction";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import { randomUuid } from '@/lib/randomUuid';
 
 type WebhookEndpoint = {
   id: string;
@@ -66,7 +67,7 @@ type MonitoringSettings = {
 
 type ProviderKey = Exclude<keyof MonitoringSettings, "metrics">;
 
-const createWebhookId = () => crypto.randomUUID();
+const createWebhookId = () => randomUuid();
 
 type TestResult = {
   state: "idle" | "testing" | "success" | "error";
