@@ -248,6 +248,8 @@ When a mapping is set, Breeze evaluates it each time the script completes on a d
 | Negative values | `critical` (abnormal termination, e.g., killed by signal; cannot be overridden). |
 | Unmapped non-zero | Falls back to the next-lower mapped entry, else `medium`. |
 
+**Windows PowerShell exit codes (agent 0.131.0+).** A PowerShell script on Windows reports the code it exits with: `exit 3` is 3 and `exit 3010` is 3010. Older agents reported any non-zero `exit` as 1. A thrown error is still 1, a script that ends without `exit` is still 0, and a negative code is still 1. If a mapping has keys such as `3` or `3010`, they start to match on Windows once the device's agent updates. cmd, bash and Python scripts, and PowerShell on macOS and Linux, are unchanged.
+
 **Which runs raise alerts (v0.117.0+).** Only unattended runs create an alert: scheduled runs, automations, configuration policies, and alert-triggered remediations. A script you run by hand, or one run by a monitor, never creates one. Before v0.117.0 the mapping was saved but no alert was ever raised.
 
 **One alert per script and device.** While an alert for a script on a device is open (active, acknowledged, or suppressed), later failures do not create another. The alert title names the script, the exit code and the device, and the message includes the first line of the script's error output. **Dismissing** the alert is a lasting opt-out: that script no longer raises exit-code alerts on that device.

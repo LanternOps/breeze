@@ -254,6 +254,8 @@ When Breeze auto-discovers a provider's endpoints from its issuer URL, it refuse
   Self-hosted deployments that legitimately run an internal IdP on a private address can permit it; hosted, multi-tenant deployments always enforce the strict public-endpoint rule. A discovery that is blocked returns an operator-facing reason (for example, "OIDC discovery returned an endpoint that is not HTTPS") and no provider is created or updated.
 </Aside>
 
+Each call Breeze makes to the provider during discovery and sign-in (discovery, token exchange, token refresh and userinfo) ends 30 seconds after it starts, in total (v0.131.0). A sign-in that reaches the limit fails like any other failed provider call. When the provider cannot be reached, the error names the kind of failure, such as "the connection was refused" or "the server's TLS certificate has expired", and the full error stays in the server log.
+
 ---
 
 ## Provider Configuration
