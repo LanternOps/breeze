@@ -9,9 +9,11 @@
  * Invoices apply the same rule in SQL (`invoiceTicketNumberSql`,
  * apps/api/src/services/invoiceRenderHelpers.ts).
  *
- * T-numbers are a per-partner, per-year sequence, so they are not unique to a
- * customer organization: anything that LOOKS UP a ticket by this number on a
- * customer's behalf must stay scoped to the caller's organization.
+ * T-numbers come from one per-partner, per-year sequence shared by all of the
+ * partner's customer organizations (unique per partner, so also unique within
+ * one org). Anything that LOOKS UP a ticket by this number on a customer's
+ * behalf must stay scoped to the caller's organization: a neighbouring number
+ * is usually another customer's ticket.
  */
 export function customerTicketNumber(t: { internalNumber?: string | null; ticketNumber: string }): string;
 export function customerTicketNumber(t: { internalNumber?: string | null; ticketNumber?: string | null }): string | null;

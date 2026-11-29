@@ -452,6 +452,18 @@ describe('handleTicketEvent', () => {
     expect(arg.headers!['In-Reply-To']).toBe('<ticket-t-1@tickets.example.com>');
   });
 
+  it.each([
+    ['comment', { type: 'ticket.commented', payload: { commentId: 'c-9', isPublic: true } }, '[KQ04YOHZ-N] New reply: printer down'],
+    ['resolved', { type: 'ticket.status_changed', payload: { from: 'open', to: 'resolved', resolutionNote: null } }, '[KQ04YOHZ-N] Resolved: printer down'],
+  ])('#12865: a ticket without a T-number gets its %s email under the 10-character code', async (_label, event, subject) => {
+    selectMock
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: null, ticketNumber: 'KQ04YOHZ-N', subject: 'printer down', submitterEmail: 'jane@x.com', emailThreadKey: null, status: 'resolved' }])
+      .mockResolvedValueOnce([{ slug: 'acme', settings: {} }]);
+    await handleTicketEvent({ ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1', actorUserId: 'u-1', eventId: `evt-legacy-${_label}`, ...event } as never);
+    const arg = sendEmailMock.mock.calls[0]![0] as { subject: string };
+    expect(arg.subject).toBe(subject);
+  });
+
   it('does NOT thread the Resolved status-changed email (no headers / no Reply-To / no anchor collision)', async () => {
     // Only ONE select (ticket) — no partner lookup happens because commentId is absent.
     selectMock.mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-2026-0001', ticketNumber: 'KQ04YOHZ-N', subject: 'printer down', submitterEmail: 'jane@x.com', emailThreadKey: null, status: 'resolved' }]);
@@ -947,6 +959,19 @@ describe('ticket.merged (#8972 W1, spec §3.7)', () => {
     expect(customer[0]!.subject).toContain('T-2026-0002');
     expect(customer[0]!.html).toContain('T-2026-0002');
     expect((customer[0]!.headers as Record<string, string>)['In-Reply-To']).toBe('<ticket-t-dst@tickets.example.com>');
+  });
+
+  it('#12865: the merge notice names each ticket by its customer number (T-number, else the code)', async () => {
+    selectMock.mockResolvedValue([]);
+    selectMock
+      .mockResolvedValueOnce([{ ...SURVIVOR, internalNumber: null }])
+      .mockResolvedValueOnce([SOURCE]);
+    await merged();
+    const customer = sendEmailMock.mock.calls.map((c) => c[0] as { purpose: string; subject: string; html: string })
+      .filter((e) => e.purpose === 'ticket.customer_notification');
+    expect(customer[0]!.subject).toBe('[T-2026-0009] Merged into KQ-2: Printer still broken');
+    expect(customer[0]!.html).toContain('KQ-2');
+    expect(customer[0]!.html).not.toContain('KQ-9');
   });
 
   it('notifyRequester: false sends no requester email', async () => {
