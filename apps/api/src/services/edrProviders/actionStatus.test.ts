@@ -368,7 +368,7 @@ describe('pollEdrActionStatus — settle open actions, never re-send', () => {
       warn.mockRestore();
     });
 
-    it('a budget that runs out on page 2 stops after the row in progress there (the first row of a later page gets no free pass)', async () => {
+    it('a budget that runs out on page 2 stops after the row in progress there; page 3 is never loaded', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       h.state.selects = [[connection], many(50, 0), [tenant], many(50, 50), [tenant], many(50, 100), [tenant]];
       let calls = 0;
