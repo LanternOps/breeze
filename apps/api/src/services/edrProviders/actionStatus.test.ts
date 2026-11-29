@@ -78,6 +78,7 @@ import {
   pollEdrActionStatus,
   requestFromRow,
 } from './actionStatus';
+import { EdrProviderRequestError } from './types';
 
 const NOW = new Date('2026-10-13T12:00:00Z');
 const ago = (msAgo: number) => new Date(NOW.getTime() - msAgo);
@@ -335,8 +336,121 @@ describe('pollEdrActionStatus — settle open actions, never re-send', () => {
     it('stops at the run budget; the rows it did not reach are the least recently checked next run', async () => {
       h.state.selects = [[connection], many(50, 0), [tenant], many(50, 50), [tenant]];
       h.reconcileAction.mockResolvedValue('unknown');
-      expect((await pollEdrActionStatus('c1', NOW, { budgetMs: 0 })).checked).toBe(50);
-      expect(h.reconcileAction).toHaveBeenCalledTimes(50);
+      // A spent budget still lets one row through, so every run makes progress.
+      expect((await pollEdrActionStatus('c1', NOW, { budgetMs: 0 })).checked).toBe(1);
+      expect(h.reconcileAction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('#12809: the run budget is checked before each row, not only between pages', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => row({
+      id: `act-${i}`, action: 'isolate', status: 'submitted', vendorActionId: null, submittedAt: ago(10 * 60_000),
+      requestedAt: ago(10 * 60_000), endpointId: `ep-${i}`,
+    }));
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('a vendor read that outlasts the budget ends the run after that row; the rows not reached are not stamped, so they lead the next run', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      h.state.selects = [[connection], many(5), [tenant]];
+      h.reconcileAction.mockImplementation(async () => {
+        vi.setSystemTime(Date.now() + 60_000); // a slow vendor: this one read takes longer than the whole budget
+        return 'unknown';
+      });
+      expect(await pollEdrActionStatus('c1', NOW, { budgetMs: 30_000 })).toEqual({ checked: 1, settled: 0 });
+      expect(h.reconcileAction).toHaveBeenCalledTimes(1);
+      const stamps = h.state.updates.filter((u) => !('status' in u.set));
+      expect(stamps).toHaveLength(1);
+      expect(JSON.stringify(stamps[0]!.where)).toContain('"act-0"');
+      for (const id of ['act-1', 'act-2', 'act-3', 'act-4']) expect(JSON.stringify(stamps[0]!.where)).not.toContain(`"${id}"`);
+    });
+
+    it('the row in progress when the budget runs out is still settled', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      h.state.selects = [[connection], many(3), [tenant]];
+      h.reconcileAction.mockImplementation(async () => {
+        vi.setSystemTime(Date.now() + 60_000);
+        return 'applied';
+      });
+      expect(await pollEdrActionStatus('c1', NOW, { budgetMs: 30_000 })).toEqual({ checked: 1, settled: 1 });
+      expect(settles()).toHaveLength(1);
+      expect(JSON.stringify(settles()[0]!.where)).toContain('"act-0"');
+    });
+
+    it('within budget every row of the page is read', async () => {
+      h.state.selects = [[connection], many(5), [tenant]];
+      h.reconcileAction.mockResolvedValue('unknown');
+      expect(await pollEdrActionStatus('c1', NOW, { budgetMs: 60_000 })).toEqual({ checked: 5, settled: 0 });
+    });
+  });
+
+  describe('#12809: a connection-wide vendor failure stops vendor reads for the rest of the run', () => {
+    const connErr = (code: string, reauth = false) =>
+      new EdrProviderRequestError(`GravityZone: ${code}`, { code, reauth, scope: 'connection' });
+    const many = (n: number, over: Record<string, unknown> = {}) => Array.from({ length: n }, (_, i) => row({
+      id: `act-${i}`, endpointId: `ep-${i}`, ...over,
+    }));
+
+    it.each([
+      ['authentication rejected', connErr('auth', true)],
+      ['rate limited', connErr('rate_limited')],
+      ['local request budget spent', connErr('rate_budget_exhausted')],
+    ])('%s on the first row → no further vendor calls this run', async (_label, err) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      h.state.selects = [[connection], many(5), [tenant]];
+      h.reconcileAction.mockRejectedValue(err);
+      expect(await pollEdrActionStatus('c1', NOW)).toEqual({ checked: 5, settled: 0 });
+      expect(h.reconcileAction).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('c1'), expect.objectContaining({ code: err.code }));
+      warn.mockRestore();
+    });
+
+    it('a submitted isolate whose live read hit a connection-wide failure does not also query the task', async () => {
+      h.state.selects = [[connection], [row({ status: 'submitted', vendorActionId: 'task-1', submittedAt: ago(60_000) })], [tenant]];
+      h.reconcileAction.mockRejectedValue(connErr('auth', true));
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await pollEdrActionStatus('c1', NOW);
+      expect(h.getActionStatus).not.toHaveBeenCalled();
+      vi.mocked(console.warn).mockRestore();
+    });
+
+    it('the time-based outcomes still apply to the rows behind it (no vendor read needed for them)', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      h.state.selects = [[connection], [
+        row({ id: 'act-0' }),
+        row({ id: 'act-1', requestedAt: ago(EDR_ACTION_UNKNOWN_GIVEUP_MS + 1000) }),
+        row({ id: 'act-2', action: 'scan', status: 'submitted', vendorActionId: 'task-2', submittedAt: ago(EDR_ACTION_SUBMITTED_TIMEOUT_MS + 1) }),
+      ], [tenant]];
+      h.reconcileAction.mockRejectedValue(connErr('rate_limited'));
+      expect(await pollEdrActionStatus('c1', NOW)).toEqual({ checked: 3, settled: 2 });
+      expect(h.reconcileAction).toHaveBeenCalledTimes(1);
+      expect(h.getActionStatus).not.toHaveBeenCalled();
+      expect(settles().map((s) => s.set.error)).toEqual(['outcome_unknown_reissue_manually', 'vendor_status_timeout']);
+      vi.mocked(console.warn).mockRestore();
+    });
+
+    it('a failure scoped to one row (tenant / operation) does not stop the others', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      h.state.selects = [[connection], many(3), [tenant]];
+      h.reconcileAction
+        .mockRejectedValueOnce(new EdrProviderRequestError('not found', { code: 'not_found', reauth: false, scope: 'tenant' }))
+        .mockRejectedValueOnce(new EdrProviderRequestError('HTTP 503', { code: 'upstream_error', reauth: false, scope: 'operation' }))
+        .mockResolvedValueOnce('unknown');
+      await pollEdrActionStatus('c1', NOW);
+      expect(h.reconcileAction).toHaveBeenCalledTimes(3);
+      vi.mocked(console.warn).mockRestore();
+    });
+
+    it('the breaker lasts one run: the next run reads the vendor again', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      h.state.selects = [[connection], many(2), [tenant]];
+      h.reconcileAction.mockRejectedValueOnce(connErr('rate_limited'));
+      await pollEdrActionStatus('c1', NOW);
+      expect(h.reconcileAction).toHaveBeenCalledTimes(1);
+      h.state.selects = [[connection], many(2), [tenant]];
+      h.reconcileAction.mockResolvedValue('unknown');
+      await pollEdrActionStatus('c1', NOW);
+      expect(h.reconcileAction).toHaveBeenCalledTimes(3);
+      vi.mocked(console.warn).mockRestore();
     });
   });
 

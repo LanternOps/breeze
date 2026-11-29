@@ -6,6 +6,7 @@ import { createAuditLogAsync } from '../auditService';
 import { buildEdrAdapterContext } from './context';
 import { decryptEdrSecret } from './credentials';
 import { getEdrProvider } from './registry';
+import { EdrProviderRequestError } from './types';
 import type { EdrActionRequest, EdrAdapterContext, EdrProviderAdapter, EdrReconcileVerdict } from './types';
 
 /*
@@ -36,8 +37,18 @@ import type { EdrActionRequest, EdrAdapterContext, EdrProviderAdapter, EdrReconc
  * Every open row is checked each run, not only the oldest page (#12789
  * review): rows are taken least recently checked first (`updated_at`, which a
  * check stamps on a row it leaves open), page by page, until none is left or
- * the run budget is spent. A run that hits the budget leaves the rows it did
- * not reach at the front of the next run.
+ * the run budget is spent. The budget is checked before each row, not only
+ * between pages (#12809): one slow vendor read (a 30 s timeout, a rate-limit
+ * pause) must not stretch a page of 50 into most of an hour. A run always
+ * finishes the row in progress and reads at least one row, then stops; the
+ * rows it did not reach are not stamped, so they lead the next run.
+ *
+ * A connection-wide vendor failure (`EdrProviderRequestError` with scope
+ * `connection`: key rejected, rate limited, request budget spent) ends the
+ * vendor reads for the rest of the run instead of repeating the same failure
+ * for every row (#12809). The rows behind it still get the outcomes that need
+ * no vendor read (grace, give-up, timeouts), exactly as when each of their
+ * reads had failed. The next run tries the vendor again.
  */
 
 /** A queued row this young may still be mid-dispatch in a request. */
@@ -85,16 +96,49 @@ export function requestFromRow(row: Pick<OpenRow, 'action' | 'payload'>): EdrAct
 
 const ms = (d: Date | string | null): number | null => (d ? new Date(d).getTime() : null);
 
-/** A vendor read failed: the row stays as it is, but an outage must be visible. */
-function logVendorReadFailure(actionId: string, op: string, err: unknown): void {
-  const code = (err as { code?: unknown } | null)?.code;
-  console.warn(`[EdrActionStatus] ${op} failed for action ${actionId}; left unchanged`, {
-    code: typeof code === 'string' ? code : undefined,
-    message: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
-  });
+/** State one run carries across its pages. */
+interface RunState {
+  connectionId: string;
+  /** Epoch ms after which no new row is started. */
+  deadline: number;
+  /** Rows reached in this run: each is read at most once, even if its stamp did not land. */
+  seen: Set<string>;
+  /** Set when the budget stopped the run before a row. */
+  outOfTime: boolean;
+  /** Set by the first connection-wide vendor failure: no more vendor reads this run. */
+  vendorDown: boolean;
+}
+
+/**
+ * One vendor read. `undefined` when it failed or the connection is already
+ * down for this run; the caller treats that as "the vendor did not say".
+ */
+async function readVendor<T>(run: RunState, actionId: string, op: string, read: () => Promise<T>): Promise<T | undefined> {
+  if (run.vendorDown) return undefined;
+  try {
+    return await read();
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code;
+    const detail = {
+      code: typeof code === 'string' ? code : undefined,
+      message: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+    };
+    if (err instanceof EdrProviderRequestError && err.scope === 'connection') {
+      run.vendorDown = true;
+      console.warn(
+        `[EdrActionStatus] connection ${run.connectionId}: ${op} failed for action ${actionId} with a connection-wide error; no more vendor reads this run`,
+        detail,
+      );
+      return undefined;
+    }
+    // The row stays as it is, but an outage must be visible.
+    console.warn(`[EdrActionStatus] ${op} failed for action ${actionId}; left unchanged`, detail);
+    return undefined;
+  }
 }
 
 async function settleOne(
+  run: RunState,
   adapter: EdrProviderAdapter,
   ctx: EdrAdapterContext,
   tenant: { vendorTenantId: string; apiHost: string | null } | undefined,
@@ -115,25 +159,20 @@ async function settleOne(
     // (after the request), says it took effect. `not_applied` is not a failure:
     // the endpoint may be offline and apply the task when it reconnects.
     const req = requestFromRow(row);
-    if (req && tenant && adapter.reconcileAction) {
-      try {
-        if (await adapter.reconcileAction(ctx, tenant, req) === 'applied') {
-          return { status: 'succeeded', error: null, confirmedBy: 'vendor_read' };
-        }
-      } catch (err) {
-        logVendorReadFailure(row.id, 'reconcileAction', err);
+    const reconcile = adapter.reconcileAction;
+    if (req && tenant && reconcile) {
+      if (await readVendor(run, row.id, 'reconcileAction', () => reconcile(ctx, tenant, req)) === 'applied') {
+        return { status: 'succeeded', error: null, confirmedBy: 'vendor_read' };
       }
     }
     const submittedAge = now.getTime() - (ms(row.submittedAt) ?? ms(row.requestedAt) ?? now.getTime());
     // A vendor task id, if the vendor gave one, can only fail the row early: a
     // finished task is still not the endpoint confirming its isolation state.
-    if (row.vendorActionId && tenant && adapter.getActionStatus) {
-      try {
-        const result = await adapter.getActionStatus(ctx, tenant, row.vendorActionId);
-        if (result.status === 'failed') return { status: 'failed', error: 'vendor_task_failed' };
-      } catch (err) {
-        logVendorReadFailure(row.id, 'getActionStatus', err);
-      }
+    const getStatus = adapter.getActionStatus;
+    const taskId = row.vendorActionId;
+    if (taskId && tenant && getStatus) {
+      const result = await readVendor(run, row.id, 'getActionStatus', () => getStatus(ctx, tenant, taskId));
+      if (result?.status === 'failed') return { status: 'failed', error: 'vendor_task_failed' };
     }
     return submittedAge > EDR_ACTION_SUBMITTED_TIMEOUT_MS ? { status: 'failed', error: 'isolation_unconfirmed' } : null;
   }
@@ -141,17 +180,14 @@ async function settleOne(
   if (row.status === 'submitted') {
     const submittedAge = now.getTime() - (ms(row.submittedAt) ?? ms(row.requestedAt) ?? now.getTime());
     const timedOut = submittedAge > EDR_ACTION_SUBMITTED_TIMEOUT_MS;
-    if (!row.vendorActionId || !tenant || !adapter.getActionStatus) {
+    const getStatus = adapter.getActionStatus;
+    const taskId = row.vendorActionId;
+    if (!taskId || !tenant || !getStatus) {
       return timedOut ? { status: 'failed', error: 'vendor_status_timeout' } : null;
     }
-    let result;
-    try {
-      result = await adapter.getActionStatus(ctx, tenant, row.vendorActionId);
-    } catch (err) {
-      // Transient: unchanged until the timeout (spec §4.3 terminal-vs-transient rule).
-      logVendorReadFailure(row.id, 'getActionStatus', err);
-      return timedOut ? { status: 'failed', error: 'vendor_status_timeout' } : null;
-    }
+    const result = await readVendor(run, row.id, 'getActionStatus', () => getStatus(ctx, tenant, taskId));
+    // A failed read is transient: unchanged until the timeout (spec §4.3 terminal-vs-transient rule).
+    if (!result) return timedOut ? { status: 'failed', error: 'vendor_status_timeout' } : null;
     if (result.status === 'succeeded') return { status: 'succeeded', error: null };
     if (result.status === 'failed') return { status: 'failed', error: 'vendor_task_failed' };
     return timedOut ? { status: 'failed', error: 'vendor_status_timeout' } : null;
@@ -160,14 +196,10 @@ async function settleOne(
   // queued: crash or unknown outcome. Grace first — dispatch may still be in flight.
   if (age < EDR_ACTION_UNKNOWN_GRACE_MS) return null;
   const req = requestFromRow(row);
+  const reconcile = adapter.reconcileAction;
   let verdict: EdrReconcileVerdict = 'unknown';
-  if (req && tenant && adapter.reconcileAction) {
-    try {
-      verdict = await adapter.reconcileAction(ctx, tenant, req);
-    } catch (err) {
-      logVendorReadFailure(row.id, 'reconcileAction', err);
-      verdict = 'unknown';
-    }
+  if (req && tenant && reconcile) {
+    verdict = (await readVendor(run, row.id, 'reconcileAction', () => reconcile(ctx, tenant, req))) ?? 'unknown';
   }
   if (verdict === 'applied') return { status: 'succeeded', error: 'reconciled_applied' };
   // Only `applied` settles early. "Not applied yet" is not evidence of "not
@@ -199,29 +231,33 @@ export async function pollEdrActionStatus(
   // A row checked in this run is stamped with an `updated_at` at or after this
   // instant (phase 3), so each page reads only rows this run has not reached.
   const runStartedAt = new Date();
-  const deadline = Date.now() + (opts.budgetMs ?? EDR_ACTION_STATUS_RUN_BUDGET_MS);
+  const run: RunState = {
+    connectionId,
+    deadline: Date.now() + (opts.budgetMs ?? EDR_ACTION_STATUS_RUN_BUDGET_MS),
+    seen: new Set<string>(),
+    outOfTime: false,
+    vendorDown: false,
+  };
   let checked = 0;
   let settled = 0;
-  // A row is read from the vendor at most once per run, even if its stamp did not land.
-  const seen = new Set<string>();
   for (;;) {
-    const page = await pollPage(connectionId, adapter, ctx, now, runStartedAt, seen);
+    const page = await pollPage(run, adapter, ctx, now, runStartedAt);
     checked += page.checked;
     settled += page.settled;
-    if (page.loaded < BATCH || page.checked === 0 || Date.now() >= deadline) break;
+    if (run.outOfTime || page.loaded < BATCH || page.checked === 0 || Date.now() >= run.deadline) break;
   }
   return { checked, settled };
 }
 
 /** One page: load (system tx) -> vendor reads (no DB) -> CAS writes and check stamps (system tx). */
 async function pollPage(
-  connectionId: string,
+  run: RunState,
   adapter: EdrProviderAdapter,
   ctx: EdrAdapterContext,
   now: Date,
   runStartedAt: Date,
-  seen: Set<string>,
 ): Promise<{ loaded: number; checked: number; settled: number }> {
+  const { connectionId, seen } = run;
   // ---- phase 1 (system tx, short) ----
   const { rows, tenants } = await withSystemDbAccessContext(async () => {
     const page = (await db
@@ -262,15 +298,24 @@ async function pollPage(
   }, 'edrActionStatus.load');
   const loaded = rows.length;
   const fresh = rows.filter((r) => !seen.has(r.id));
-  for (const r of fresh) seen.add(r.id);
   if (fresh.length === 0) return { loaded, checked: 0, settled: 0 };
 
   // ---- phase 2 (vendor reads, NO DB) ----
+  // Only the rows actually reached are marked seen and stamped below.
+  const visited: OpenRow[] = [];
   const settlements: Settlement[] = await runOutsideDbContext(async () => {
     const out: Settlement[] = [];
     for (const row of fresh) {
+      // The budget is checked before each row. The first row of a run always
+      // goes, so a run whose budget is already spent still makes progress.
+      if (seen.size > 0 && Date.now() >= run.deadline) {
+        run.outOfTime = true;
+        break;
+      }
+      seen.add(row.id);
+      visited.push(row);
       const t = row.tenantId ? tenants.get(row.tenantId) : undefined;
-      const s = await settleOne(adapter, ctx, t && { vendorTenantId: t.vendorTenantId, apiHost: t.apiHost }, row, now);
+      const s = await settleOne(run, adapter, ctx, t && { vendorTenantId: t.vendorTenantId, apiHost: t.apiHost }, row, now);
       if (s) out.push({ ...s, id: row.id, orgId: row.orgId, observed: row.status, requestedBy: row.requestedBy });
     }
     return out;
@@ -288,10 +333,11 @@ async function pollPage(
       if (updated.length > 0) won.push(s);
     }
     // Stamp the rows left open as checked, so the next page and the next run
-    // reach the rows behind them. Only still-open rows: a concurrent outcome
+    // reach the rows behind them. Only rows this run reached (the rest keep
+    // their place at the front) and only still-open ones: a concurrent outcome
     // write owns a row it settled.
     const settledIds = new Set(settlements.map((s) => s.id));
-    const stillOpen = fresh.filter((r) => !settledIds.has(r.id)).map((r) => r.id);
+    const stillOpen = visited.filter((r) => !settledIds.has(r.id)).map((r) => r.id);
     if (stillOpen.length > 0) {
       await db.update(edrActions)
         .set({ updatedAt: new Date() })
@@ -320,5 +366,5 @@ async function pollPage(
       initiatedBy: 'automation',
     });
   }
-  return { loaded, checked: fresh.length, settled: settledRows.length };
+  return { loaded, checked: visited.length, settled: settledRows.length };
 }
