@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { FLOW_STEP_DEFAULTS, type FlowDocumentV1, type FlowStepSummary } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
 import { cn } from '@/lib/utils';
+import { useFlowStepNames, type FlowStepNames } from './useFlowStepNames';
 
 const STEP_HASH_PREFIX = 'step-';
 
@@ -87,7 +88,7 @@ function topLevelFields(schema: unknown): string[] {
 }
 
 /** What a W5 built-in step does, at a glance (#5220). Reads the literal input; no lookups. */
-function BuiltinStepSummary({ stepId, tool, input }: { stepId: string; tool: BuiltinDisplayTool; input: unknown }) {
+function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; tool: BuiltinDisplayTool; input: unknown; names: FlowStepNames }) {
   const { t } = useTranslation('flows');
   const data = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const tools = Array.isArray(data.tools) ? data.tools.filter((x): x is string => typeof x === 'string') : [];
@@ -96,7 +97,9 @@ function BuiltinStepSummary({ stepId, tool, input }: { stepId: string; tool: Bui
     <div className="mt-2 space-y-0.5 text-xs" data-testid={`flow-step-builtin-${stepId}`}>
       <div className="font-medium">{t(/* i18n-dynamic */ `step.builtin.${tool}`)}</div>
       {tool === 'notify' && typeof data.channelId === 'string' && (
-        <div className="font-mono">{t('step.notify.channel', { channel: data.channelId })}</div>
+        <div className="font-mono" title={data.channelId}>
+          {t('step.notify.channel', { channel: names.channels.get(data.channelId) ?? data.channelId, interpolation: { escapeValue: false } })}
+        </div>
       )}
       {tool === 'http_request' && (
         <>
@@ -108,7 +111,9 @@ function BuiltinStepSummary({ stepId, tool, input }: { stepId: string; tool: Bui
       )}
       {tool === 'run_script_on_targets' && (
         <>
-          <div className="font-mono">{t('step.fleet.script', { scriptId: String(data.scriptId ?? '') })}</div>
+          <div className="font-mono" title={String(data.scriptId ?? '')}>
+            {t('step.fleet.script', { scriptId: names.scripts.get(String(data.scriptId ?? '')) ?? String(data.scriptId ?? ''), interpolation: { escapeValue: false } })}
+          </div>
           <SelectorLine selector={fleetSelector(data)} />
           <div className="text-muted-foreground">
             {data.whenOffline === 'skip' ? t('step.fleet.offlineSkip') : t('step.fleet.offlineQueue')}
@@ -154,6 +159,7 @@ export function FlowStepList({
   const [hashSelected, setSelected] = useHashState<string | null>(null, parseStepHash);
   const selected = compact ? null : hashSelected;
   const byId = new Map(summaries.map((s) => [s.id, s]));
+  const names = useFlowStepNames(steps);
 
   return (
     <ol className="space-y-2" data-testid="flow-steps">
@@ -217,7 +223,7 @@ export function FlowStepList({
               </span>
             </div>
             {isBuiltinDisplayTool(step.tool) && (
-              <BuiltinStepSummary stepId={step.id} tool={step.tool} input={step.input} />
+              <BuiltinStepSummary stepId={step.id} tool={step.tool} input={step.input} names={names} />
             )}
             {!compact && (
               <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">

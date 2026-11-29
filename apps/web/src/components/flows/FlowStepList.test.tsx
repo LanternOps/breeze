@@ -1,7 +1,20 @@
 /** Tool Catalog W5 (#5220) D4 — built-in step rendering in the flow step list. */
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FlowStepList } from './FlowStepList';
+
+const fetchWithAuth = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', () => ({ fetchWithAuth }));
+
+const SCRIPT_ID = '22222222-2222-4222-8222-222222222222';
+const CHANNEL_ID = '11111111-1111-4111-8111-111111111111';
+const json = (body: unknown, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
+
+beforeEach(() => {
+  fetchWithAuth.mockReset();
+  // Default: lists unavailable, so steps fall back to the id.
+  fetchWithAuth.mockResolvedValue(json({}, false));
+});
 
 const step = (id: string, tool: string, input: Record<string, unknown>) =>
   ({ id, tool, input, approval: 'default', onFailure: 'stop', timeoutSec: 60 }) as never;
@@ -142,5 +155,61 @@ describe('FlowStepList step badges and defaults (#9937)', () => {
     render(<FlowStepList steps={[custom]} summaries={[summary('go', 'run_script', 3)]} />);
     expect(screen.getByTestId('flow-step-go-on-failure').textContent).toBe('continue');
     expect(screen.getByTestId('flow-step-go-timeout').textContent).toBe('900s');
+  });
+});
+
+describe('FlowStepList names instead of ids', () => {
+  const lists = () =>
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url.startsWith('/scripts')
+        ? json({ data: [{ id: SCRIPT_ID, name: 'Clear temp files' }] })
+        : json({ data: [{ id: CHANNEL_ID, name: 'Ops Slack', type: 'slack' }] }),
+    );
+
+  it('shows the script name, keeping the id on hover', async () => {
+    lists();
+    render(
+      <FlowStepList
+        steps={[step('run', 'run_script_on_targets', { scriptId: SCRIPT_ID, target: { type: 'all' } })]}
+        summaries={[summary('run', 'run_script_on_targets', 3)]}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Script Clear temp files'));
+    expect(screen.getByTestId('flow-step-builtin-run').textContent).not.toContain(SCRIPT_ID);
+    expect(screen.getByTitle(SCRIPT_ID)).toBeTruthy();
+  });
+
+  it('shows the channel name, keeping the id on hover', async () => {
+    lists();
+    render(
+      <FlowStepList
+        steps={[step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' })]}
+        summaries={[summary('tell', 'notify', 3)]}
+        compact
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-tell').textContent).toContain('Channel: Ops Slack'));
+    expect(screen.getByTitle(CHANNEL_ID)).toBeTruthy();
+  });
+
+  it('falls back to the id when the lists cannot be loaded or the id is unknown', async () => {
+    render(
+      <FlowStepList
+        steps={[step('run', 'run_script_on_targets', { scriptId: SCRIPT_ID, target: { type: 'all' } })]}
+        summaries={[summary('run', 'run_script_on_targets', 3)]}
+      />,
+    );
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain(`Script ${SCRIPT_ID}`);
+  });
+
+  it('does not fetch lists for a flow with no script or channel step', () => {
+    render(
+      <FlowStepList
+        steps={[step('call', 'http_request', { method: 'GET', url: 'https://a.example' })]}
+        summaries={[summary('call', 'http_request', 2)]}
+      />,
+    );
+    expect(fetchWithAuth).not.toHaveBeenCalled();
   });
 });
