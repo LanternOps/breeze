@@ -58,7 +58,6 @@ vi.mock('../services/streamingSessionManager', () => ({
 }));
 
 vi.mock('../services/aiAgent', () => ({
-  handleApproval: vi.fn(),
 }));
 
 vi.mock('../services/auditEvents', () => ({

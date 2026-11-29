@@ -21,8 +21,8 @@ import {
   type PendingPlan,
   type ActivePlan,
   type ChatRunState,
-  alreadyDecidedOutcome,
 } from './processStreamEvent';
+import { decideChatToolExecution } from '@/lib/chatToolApproval';
 import {
   closeAiNotification,
   noteAiStreamFailure,
@@ -1156,30 +1156,25 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const tab = getTab(tabId);
           if (!tab?.sessionId) return;
 
-          try {
-            const res = await fetchWithAuth(`/ai/sessions/${tab.sessionId}/approve/${executionId}`, {
-              method: 'POST',
-              body: JSON.stringify({ approved }),
-            });
-            if (!res.ok) {
-              const data = await res.json().catch(() => null);
-              // #9431: decided elsewhere first — show that decision on the card.
-              const decided = alreadyDecidedOutcome(res.status, data);
-              if (decided) {
-                const current = getTab(tabId)?.pendingApproval;
-                if (current?.executionId === executionId) {
-                  updateTab(tabId, { pendingApproval: { ...current, resolution: decided }, hasApprovalPending: false });
-                }
-                return;
-              }
-              updateTab(tabId, { error: extractApiError(data, 'Failed to process approval. It may have timed out.') });
-              return;
-            }
+          const result = await decideChatToolExecution(
+            `/ai/sessions/${tab.sessionId}/approve/${executionId}`,
+            approved,
+            'Failed to process approval. It may have timed out.',
+          );
+          if (result.kind === 'decided') {
             updateTab(tabId, { pendingApproval: null, hasApprovalPending: false });
-          } catch (err) {
-            console.error('[Workspace] Approval failed:', err);
-            updateTab(tabId, { error: 'Failed to process approval' });
+            return;
           }
+          const current = getTab(tabId)?.pendingApproval;
+          if (current?.executionId !== executionId) return;
+          if (result.kind === 'already_decided') {
+            // #9431: decided elsewhere first — show that decision on the card.
+            updateTab(tabId, { pendingApproval: { ...current, resolution: result.outcome }, hasApprovalPending: false });
+          } else if (result.kind === 'policy_refused') {
+            // Still pending: the card links it to the Approvals page.
+            updateTab(tabId, { pendingApproval: { ...current, policyRefusal: result.refusal } });
+          }
+          // Any other failure was already toasted.
         },
 
         clearPendingApproval: (tabId: string) => {

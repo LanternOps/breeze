@@ -315,6 +315,16 @@ function intentIdFromHash(hash: string): string | undefined {
   return m ? m[1]! : undefined;
 }
 
+/**
+ * `/approvals#approval-<uuid>`: one approval request by its own id, for a row
+ * with no intent (a chat tool approval the policy sent here). Same
+ * hash-not-query-param convention as the two above.
+ */
+function approvalIdFromHash(hash: string): string | undefined {
+  const m = /^#?approval-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(hash);
+  return m ? m[1]! : undefined;
+}
+
 /** `GET /action-intents/:id/status` body (requester/approver-visible). */
 type IntentStatusView = {
   id: string;
@@ -341,6 +351,11 @@ export default function ApprovalsInbox() {
   // useState initializer.
   const [hashIntentId, setHashIntentId] = useHashState<string | null>(null, intentIdFromHash);
   const [highlightedIntentId, setHighlightedIntentId] = useState<string | null>(null);
+  // `#approval-<uuid>`: resolved once per hash after the first load, like the
+  // intent link below.
+  const [hashApprovalId, setHashApprovalId] = useHashState<string | null>(null, approvalIdFromHash);
+  const [highlightedApprovalId, setHighlightedApprovalId] = useState<string | null>(null);
+  const hashApprovalHandledRef = useRef<string | null>(null);
   const [intentGoneNotice, setIntentGoneNotice] = useState(false);
   // Guards the hash-intent handling to run exactly once, after the first load
   // — without it, every 30s poll refresh (which changes the `approvals`
@@ -358,6 +373,7 @@ export default function ApprovalsInbox() {
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     setHashProposalId(null);
     setHashIntentId(null);
+    setHashApprovalId(null);
     hashIntentHandledRef.current = null;
   };
   // Requester-visible status for a hashed intent that is not in the loaded
@@ -690,6 +706,28 @@ export default function ApprovalsInbox() {
     const timer = setTimeout(() => setHighlightedIntentId(null), INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
   }, [loading, hashIntentId, approvals]);
+
+  // `#approval-<uuid>`: once the first load lands, scroll to and highlight
+  // that request; a request no longer in the pending list gets the same
+  // dismissible notice as a stale intent link.
+  useEffect(() => {
+    // A failed load lists nothing: wait for a load that succeeds (Retry)
+    // rather than calling the request gone.
+    if (loading || loadError || !hashApprovalId || hashApprovalHandledRef.current === hashApprovalId) return;
+    hashApprovalHandledRef.current = hashApprovalId;
+    if (!approvals.some((approval) => approval.id === hashApprovalId)) {
+      setIntentGoneNotice(true);
+      return;
+    }
+    setIntentGoneNotice(false);
+    setHighlightedApprovalId(hashApprovalId);
+    // The id is a validated uuid, so it is safe inside the selector.
+    document
+      .querySelector(`[data-testid="approval-row-${hashApprovalId}"]`)
+      ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    const timer = setTimeout(() => setHighlightedApprovalId(null), INTENT_HIGHLIGHT_DURATION_MS);
+    return () => clearTimeout(timer);
+  }, [loading, loadError, hashApprovalId, approvals]);
 
   // Drains `graduationQueueRef` ALWAYS_ALLOW_ORG_BATCH_SIZE orgs at a time.
   // Deliberately NOT scoped to any one effect's cleanup: a poll refresh, a WS
@@ -1332,7 +1370,9 @@ export default function ApprovalsInbox() {
     // Sweep G2-4: the anchor a `#intent-<uuid>` deep link (RunDetailPage's
     // "View approval" trace link) targets, and the transient ring-highlight
     // once it's scrolled into view.
-    const isHighlighted = approval.intentId !== null && approval.intentId === highlightedIntentId;
+    const isHighlighted =
+      (approval.intentId !== null && approval.intentId === highlightedIntentId) ||
+      approval.id === highlightedApprovalId;
     return (
       <article
         key={approval.id}

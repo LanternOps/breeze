@@ -825,7 +825,9 @@
     "approval": {
       "title": "Genehmigung erforderlich",
       "approve": "Genehmigen",
-      "reject": "Ablehnen"
+      "reject": "Ablehnen",
+      "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Genehmigungen“.",
+      "openInApprovals": "In Genehmigungen öffnen"
     },
     "empty": {
       "title": "Breeze AI",

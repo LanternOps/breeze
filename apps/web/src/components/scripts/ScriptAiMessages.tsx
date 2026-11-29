@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import { Bot, User, Wrench, Check, X, Loader2 } from 'lucide-react';
 import { useScriptAiStore, type ScriptAiMessage } from '@/stores/scriptAiStore';
 import { SafeMarkdownImage } from '@/lib/safeMarkdownImage';
+import { approvalsPageHref } from '@/lib/chatToolApproval';
 
 type ScriptsT = TFunction<'scripts'>;
 
@@ -91,6 +92,21 @@ function ApprovalCard({ t }: { t: ScriptsT }) {
       <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
         {pendingApproval.description}
       </p>
+      {pendingApproval.policyRefusal && (
+        <div role="alert" data-testid="script-ai-approval-policy-refused" className="mt-2 text-xs text-amber-800 dark:text-amber-200">
+          <p>{t('scriptAiMessages.approval.policyRefused')}</p>
+          <a
+            href={approvalsPageHref(pendingApproval.policyRefusal.approvalRequestId)}
+            data-testid="script-ai-approval-open-approvals"
+            // A new tab, so the script editor and its unsaved changes stay put.
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-1 inline-block font-medium underline underline-offset-2 hover:no-underline"
+          >
+            {t('scriptAiMessages.approval.openInApprovals')}
+          </a>
+        </div>
+      )}
       <div className="mt-2 flex gap-2">
         <button
           type="button"

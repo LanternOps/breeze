@@ -606,6 +606,7 @@ export default function AiChatMessages({
           scriptRunContext={pendingApproval.scriptRunContext}
           standingInstructionConflict={pendingApproval.standingInstructionConflict}
           resolution={pendingApproval.resolution}
+          policyRefusal={pendingApproval.policyRefusal}
           onIntentDecided={onIntentDecided}
         />
       )}

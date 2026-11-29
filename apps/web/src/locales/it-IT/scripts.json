@@ -825,7 +825,9 @@
     "approval": {
       "title": "Approvazione richiesta",
       "approve": "Approva",
-      "reject": "Rifiuta"
+      "reject": "Rifiuta",
+      "policyRefused": "Il criterio di approvazione della tua organizzazione richiede una verifica più forte per approvare questa azione. È ancora in attesa: approvala nella pagina Approvazioni.",
+      "openInApprovals": "Apri in Approvazioni"
     },
     "empty": {
       "title": "Breeze AI",

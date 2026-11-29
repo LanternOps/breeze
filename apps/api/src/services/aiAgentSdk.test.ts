@@ -2194,7 +2194,7 @@ describe('createSessionPreToolUse', () => {
         reason: 'Execute command',
         orgId: 'org-1',
       }));
-      // The ledger row is stamped with the intent id so handleApproval can
+      // The ledger row is stamped with the intent id so the chat decision can
       // detect it's intent-backed (CRITICAL-3).
       expect(mockSet).toHaveBeenCalledWith({ intentId: 'intent-1' });
       expect(session.eventBus.publish).toHaveBeenCalledWith(expect.objectContaining({

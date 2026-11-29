@@ -825,7 +825,9 @@
     "approval": {
       "title": "Onay Gerekli",
       "approve": "Onayla",
-      "reject": "Reddet"
+      "reject": "Reddet",
+      "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Onaylar sayfasında onaylayın.",
+      "openInApprovals": "Onaylar'da aç"
     },
     "empty": {
       "title": "Breeze AI",
