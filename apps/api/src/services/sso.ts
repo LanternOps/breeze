@@ -1,6 +1,7 @@
 import { randomBytes, createHash } from 'crypto';
 import { createRemoteJWKSet, jwtVerify, customFetch, errors as joseErrors } from 'jose';
-import { safeFetch, SsrfBlockedError, isPrivateIp, isAlwaysBlockedIp } from './urlSafety';
+import { safeFetch, SsrfBlockedError, isPrivateIp, isAlwaysBlockedIp, type SafeFetchInit } from './urlSafety';
+import { callerSafeOutboundError } from './outboundFailureMessage';
 import type { SsoOidcPresetId } from '@breeze/shared';
 
 // ============================================
@@ -124,6 +125,24 @@ export function buildAuthorizationUrl(params: AuthorizationUrlParams): string {
   return url.toString();
 }
 
+/**
+ * `safeFetch` to a provider endpoint. These messages reach the browser (the
+ * callback redirect) and the admin UI, so a transport failure is reported as
+ * `"<what> failed: <kind>"` with no address, port or library detail; the
+ * original error stays attached as `cause` for the server log. A policy
+ * refusal and `safeFetch`'s own fixed-text bound errors pass through as they are.
+ */
+async function providerFetch(what: string, url: string, init: SafeFetchInit): Promise<Response> {
+  try {
+    return await safeFetch(url, init);
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) throw err;
+    const safe = callerSafeOutboundError(err);
+    if (safe === err) throw err;
+    throw new Error(`${what} failed: ${safe.message}`, { cause: err });
+  }
+}
+
 // ============================================
 // Token Exchange
 // ============================================
@@ -155,7 +174,7 @@ export async function exchangeCodeForTokens(params: TokenExchangeParams): Promis
     body.set('code_verifier', codeVerifier);
   }
 
-  const response = await safeFetch(config.tokenUrl, {
+  const response = await providerFetch('Token exchange', config.tokenUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -184,7 +203,7 @@ export async function getUserInfo(config: OIDCConfig, accessToken: string): Prom
   const allowPrivateNetwork = config.allowPrivateNetwork ?? false;
   assertSafeOidcEndpoint('userinfo_endpoint', config.userInfoUrl, allowPrivateNetwork);
 
-  const response = await safeFetch(config.userInfoUrl, {
+  const response = await providerFetch('User info fetch', config.userInfoUrl, {
     method: 'GET',
     headers: {
       'Authorization': `Bearer ${accessToken}`,
@@ -220,7 +239,7 @@ export async function refreshAccessToken(config: OIDCConfig, refreshToken: strin
   body.set('client_secret', config.clientSecret);
   body.set('refresh_token', refreshToken);
 
-  const response = await safeFetch(config.tokenUrl, {
+  const response = await providerFetch('Token refresh', config.tokenUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -398,7 +417,7 @@ function getIdTokenJwks(
       // safeFetch(urlStr, init) is signature-compatible with jose's
       // FetchImplementation: (url: string, options) => Promise<Response>.
       [customFetch]: (url: string, options: Record<string, unknown>) =>
-        safeFetch(url, {
+        providerFetch('JWKS fetch', url, {
           ...(options as object),
           timeoutMs: OIDC_JWKS_TIMEOUT_MS,
           maxBytes: OIDC_MAX_RESPONSE_BYTES, // unauthenticated route: cap the body
@@ -778,7 +797,9 @@ export async function discoverOIDCConfig(
 
   let response: Response;
   try {
-    response = await safeFetch(wellKnownUrl, {
+    // A transport failure arrives as "OIDC discovery failed: <kind>" (see
+    // `providerFetch`); every route relays this function's messages.
+    response = await providerFetch('OIDC discovery', wellKnownUrl, {
       method: 'GET',
       headers: { 'Accept': 'application/json' },
       allowPrivateNetwork,

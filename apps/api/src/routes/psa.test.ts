@@ -822,6 +822,23 @@ describe('psa routes', () => {
     expect(setArg.syncSettings.status).toBe('failed');
   });
 
+  it('names a refused connection by kind only when testConnection throws a transport error', async () => {
+    selectMock.mockReturnValueOnce(makeChain([connectionRow()]) as never);
+    updateMock.mockReturnValueOnce({ set: vi.fn(() => ({ where: vi.fn(async () => []) })) } as any);
+    createPSAProviderMock.mockReturnValueOnce({
+      testConnection: vi.fn(async () => {
+        throw Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' });
+      })
+    });
+
+    const res = await app.request('/psa/connections/conn-1/test', { method: 'POST' });
+
+    const body = await res.json();
+    expect(body.success).toBe(false);
+    expect(body.error).toContain('the connection was refused');
+    expect(body.error).not.toContain('203.0.113.9');
+  });
+
   it('maps PsaConfigError to a 400 instead of a deep TypeError', async () => {
     selectMock.mockReturnValueOnce(makeChain([connectionRow()]) as never);
     createPSAProviderMock.mockImplementationOnce(() => {

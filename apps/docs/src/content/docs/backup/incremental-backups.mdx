@@ -66,6 +66,8 @@ A run also starts a new chain after the agent on the device is re-enrolled, beca
 
 When a run is interrupted, the device keeps a checkpoint journal of the files it has already uploaded. The next run continues the same backup: it checks that each recorded file is unchanged and still stored correctly, then uploads only what is left. A journal is used for up to 7 days after the interrupted run started. After that, the backup starts over.
 
+A run that follows an interrupted run can wait before it uploads anything, until the interrupted run can no longer write to the same backup, which can take several minutes. While it waits, the job list, the job details and the device's **Backup** tab show **Waiting for the interrupted run to be released** and about how long until it starts, instead of a running job at 0 bytes. The message goes away once the time passes or data starts to move.
+
 A failed run leaves the objects it uploaded in the bucket so that a later run can continue from them. A run that is stopped without a journal, or that ends with no files, deletes what it uploaded.
 
 Breeze's storage cleanup is the only process that deletes backup objects, and it waits before doing so:

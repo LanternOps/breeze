@@ -258,14 +258,12 @@ See [Binary Distribution](/deploy/binaries/) for details on local vs GitHub mode
 
 | Variable | Default | Description |
 |---|---|---|
-| `S3_ENDPOINT` | — | S3-compatible endpoint (MinIO, R2, AWS). Uses path-style addressing. |
+| `S3_ENDPOINT` | — | S3-compatible endpoint (AWS, R2, RustFS, MinIO). Uses path-style addressing. |
 | `S3_ACCESS_KEY` | — | Access key |
 | `S3_SECRET_KEY` | — | Secret key |
 | `S3_BUCKET` | — | Bucket name |
 | `S3_REGION` | `us-east-1` | Bucket region |
 | `S3_PRESIGN_TTL` | `900` | Presigned URL expiration in seconds (15 min) |
-| `MINIO_API_PORT` | `9000` | MinIO API port (Docker only) |
-| `MINIO_CONSOLE_PORT` | `9001` | MinIO web console port (Docker only) |
 
 ## WebRTC / TURN
 
@@ -938,6 +936,10 @@ with its own rollout gate. See [Rollout Modes](/deploy/rollout-modes/).
 | `NETWORK_ISOLATION_TOKEN_SIGNING_KEY` | empty | **Not available yet.** Base64 of a 32-byte Ed25519 seed (`openssl rand -base64 32`) that signs offline release tokens for isolated devices. Use it for nothing else. Each device keeps the public key it received when isolation started, so a rotated key does not sign tokens for episodes that started before the rotation. Break-glass codes still work for those episodes unless the containment policy required signed tokens; then a local administrator can still release with `containment release --force`, which raises an alert. The API refuses to start if the value is set but malformed. Leave it unset. Mapped in both Compose files. |
 | `BREEZE_OEM_UPDATES_ENABLED` | `false` | **v0.127.0+, not available yet.** Master switch for [vendor updates](/features/vendor-updates/) (Dell, Surface, HP, Lenovo). Every lane stays closed in code even with the flag on, and the hardware has not been verified, so leave it unset. With it off, the Patches page hides the **Vendor updates** tab. Mapped in both Compose files. |
 | `BREEZE_BROWSER_DESKTOP_ENABLED` | `false` | Not available yet. Turns on remote desktop in the browser for testing; removed in a later release. Mapped in both Compose files. |
+| `LEARNED_NETWORKS_INGEST_ENABLED` | `true` | **v0.131.0+.** The server records the network attachments agents report in their heartbeat. This is groundwork: no screen uses it yet. Set `false` to stop recording. Any value other than a boolean (`true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off`) stops the API at boot. Mapped in both Compose files. |
+| `BACKUP_INDEX_DELTA_PUBLISH` | `off` | **v0.131.0+, not available yet.** Rollout switch for a new backup file index format. Leave it unset. Mapped in both Compose files. |
+| `BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS` | empty | **v0.131.0+, not available yet.** Organization IDs for the rollout above. Leave it unset. Mapped in both Compose files. |
+| `AI_TOOL_EXAMPLES` | `auto` | **v0.131.0+.** Accepted (`auto` or `off`), but it has no effect yet. Leave it unset. Mapped in both Compose files. |
 | `BREEZE_OEM_UPDATES_PARTNER_ALLOWLIST` | empty (all partners) | **v0.127.0+.** Comma-separated partner IDs. When set, only those partners get vendor updates. Mapped in both Compose files. |
 | `BREEZE_OEM_UPDATES_DISABLED_LANES` | empty | **v0.127.0+.** Kill switch: comma-separated makers (`dell`, `surface`, `hp`, `lenovo`) whose new runs stop after the API restarts. An unknown maker stops the API at boot. Mapped in both Compose files. |
 | `BREEZE_VENDOR_CANARY_PARTNER_IDS` | empty (off) | **v0.130.0+, canary only.** Comma-separated partner IDs (UUIDs, at most 3) allowed to run the read-only vendor observe steps for vendor updates, Wake-on-LAN and HP warranty on Surface, HP and Lenovo hardware. The steps report what a device would be offered or whether prerequisites are present; they never install, flash or reboot. Empty keeps every vendor canary off. A malformed value or more than 3 IDs stops the API at boot. Leave it unset unless you are asked to canary. Mapped in both Compose files. |

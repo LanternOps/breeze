@@ -253,7 +253,19 @@ describe('endpoint management evidence on real Postgres (#5784 W03)', () => {
     // Provisioned from the closed registry's default config, not from a route body.
     expect(managed!.config).toMatchObject({ staleEnrolmentDays: 14, trendDays: 30, includeLicences: true });
 
-    const res = await runDeliverableSweep(AS_OF);
+    // The sweep stamps the managed evidence run with the wall clock
+    // (generatedAt), and the compliance trend is the trendDays before it. The
+    // seeded rollup is dated against AS_OF, so the sweep must run at AS_OF too:
+    // on the real clock the rollup left the 30-day window on 2026-11-29 and the
+    // trend came back empty. Only Date is faked, so the driver's timers and
+    // Postgres keep real time.
+    vi.useFakeTimers({ toFake: ['Date'], now: AS_OF });
+    let res: Awaited<ReturnType<typeof runDeliverableSweep>>;
+    try {
+      res = await runDeliverableSweep(AS_OF);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(res).toMatchObject({ failed: 0 });
 
     const runs = await runsOf(managed!.id);
