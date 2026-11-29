@@ -987,7 +987,12 @@
         "agent_upgrade_required_recorded": "Aracı yükseltmesi gerekiyor: bu komut dosyası gizli değişkenler kullanıyor ve cihaz aracısı güvenli gizli bilgi iletimini desteklemiyor; komut dosyası çalıştırılmadı",
         "unresolved_variables": "Bu komut dosyası bu cihaz için tanımlı olmayan değişkenlere başvuruyor; komut dosyası çalıştırılmadı",
         "unresolved_parameters": "Bu komut dosyasının doldurulamayan parametreleri var; komut dosyası çalıştırılmadı",
-        "unknown": "Sunucu bu komut dosyasını bu cihazda çalıştırmayı reddetti"
+        "unknown": "Sunucu bu komut dosyasını bu cihazda çalıştırmayı reddetti",
+        "device_offline": "Cihaz çevrimdışı; komut dosyası sıraya alınmadı",
+        "device_pending_assignment": "Cihaz bir kuruluşa atanmayı bekliyor; komut dosyası sıraya alınmadı",
+        "maintenance_check_failed": "Sunucu bu cihazın bakım pencerelerini denetleyemedi; komut dosyası sıraya alınmadı",
+        "insert_failed": "Sunucu bu komut dosyası çalıştırmasını kaydedemedi; komut dosyası sıraya alınmadı",
+        "delivery_cancelled_recorded": "Cihaz artık bu komut dosyasını almaya uygun değil; çalıştırma iptal edildi"
       }
     },
     "confirm": {

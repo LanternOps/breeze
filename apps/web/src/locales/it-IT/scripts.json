@@ -987,7 +987,12 @@
         "agent_upgrade_required_recorded": "Aggiornamento dell'agente richiesto: questo script usa variabili segrete e l'agente del dispositivo non supporta la consegna sicura dei segreti; script non eseguito",
         "unresolved_variables": "Questo script fa riferimento a variabili non definite per questo dispositivo; script non eseguito",
         "unresolved_parameters": "Questo script ha parametri che non è stato possibile compilare; script non eseguito",
-        "unknown": "Il server ha rifiutato di eseguire questo script su questo dispositivo"
+        "unknown": "Il server ha rifiutato di eseguire questo script su questo dispositivo",
+        "device_offline": "Il dispositivo è offline; script non messo in coda",
+        "device_pending_assignment": "Il dispositivo è in attesa di assegnazione a un'organizzazione; script non messo in coda",
+        "maintenance_check_failed": "Il server non ha potuto controllare le finestre di manutenzione di questo dispositivo; script non messo in coda",
+        "insert_failed": "Il server non ha potuto registrare questa esecuzione dello script; script non messo in coda",
+        "delivery_cancelled_recorded": "Il dispositivo non è più idoneo a ricevere questo script; esecuzione annullata"
       }
     },
     "confirm": {

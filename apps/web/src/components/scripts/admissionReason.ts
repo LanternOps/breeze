@@ -19,6 +19,11 @@ export const DISPATCH_REASON_CODES = [
   'agent_upgrade_required_recorded',
   'unresolved_variables',
   'unresolved_parameters',
+  'device_offline',
+  'device_pending_assignment',
+  'maintenance_check_failed',
+  'insert_failed',
+  'delivery_cancelled_recorded',
 ] as const;
 
 const KNOWN = new Set<string>([...ADMISSION_REASON_CODES, ...DISPATCH_REASON_CODES]);

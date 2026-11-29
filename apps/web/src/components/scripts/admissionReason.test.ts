@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { i18n } from '@/lib/i18n';
-import { ADMISSION_REASON_CODES, admissionReasonMessage } from './admissionReason';
+import { ADMISSION_REASON_CODES, DISPATCH_REASON_CODES, admissionReasonMessage } from './admissionReason';
 
 const t = i18n.getFixedT('en', 'scripts');
 
@@ -12,9 +12,11 @@ describe('admissionReasonMessage', () => {
   });
 
   it('has a non-code message for every known code', () => {
-    for (const code of ADMISSION_REASON_CODES) {
+    const generic = admissionReasonMessage(t, 'something_new');
+    for (const code of [...ADMISSION_REASON_CODES, ...DISPATCH_REASON_CODES]) {
       const msg = admissionReasonMessage(t, code);
       expect(msg).not.toBe(code);
+      expect(msg).not.toBe(generic);
       expect(msg).not.toContain('scriptExecutionModal.');
     }
   });
