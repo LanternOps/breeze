@@ -1949,9 +1949,23 @@ export async function syncBinaries(): Promise<void> {
               `${serverUrl}/api/v1/agents/download/watchdog/${osParam}/${arch}`,
           });
         }
-        console.log(
-          `[binarySync] Registered ${watchdogBinaries.length} watchdog binaries (version: ${version})`,
-        );
+        // Report what was actually registered, per tier — a manifest-refused
+        // watchdog asset is dropped from both, so the scanned count can overstate.
+        if (coveredWatchdogFilenames.size > 0) {
+          console.log(
+            `[binarySync] Registered ${coveredWatchdogFilenames.size} watchdog binaries from the official release manifest (version: ${version})`,
+          );
+        }
+        if (remainingWatchdogBinaries.length > 0) {
+          console.log(
+            `[binarySync] Registered ${remainingWatchdogBinaries.length} watchdog binaries via per-deployment re-signing (version: ${version})`,
+          );
+        }
+        if (coveredWatchdogFilenames.size === 0 && remainingWatchdogBinaries.length === 0) {
+          console.warn(
+            `[binarySync] No watchdog binaries registered — ${excludedWatchdogFilenames.size} excluded (refused by the official release manifest policy or checksum check; see the refusal lines above), watchdog auto-update unavailable on this deploy (version: ${version})`,
+          );
+        }
       } catch (err) {
         rethrowReadOnlyDuringRetry(err);
         console.error(
