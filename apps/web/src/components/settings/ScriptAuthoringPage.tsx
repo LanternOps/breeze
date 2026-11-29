@@ -320,13 +320,22 @@ export default function ScriptAuthoringPage() {
 
   /** Opens a save's step-up prompt after the server asked for one. Resolves
    *  the factor first so the code box (TOTP) or passkey note is what shows;
-   *  an account with neither gets told so instead of an unusable prompt. */
-  const revealStepUp = useCallback(async (open: () => void) => {
+   *  an account with neither gets told so instead of an unusable prompt.
+   *  The message goes to the page banner unless the caller passes `onBlocked`
+   *  to show it beside its own Save button (#12776). */
+  const revealStepUp = useCallback(async (
+    open: () => void,
+    onBlocked: (message: string, reason: 'noFactor' | 'discoveryFailed') => void = setError,
+  ) => {
     const tier = await ensureReauthTier();
-    if (!tier || tier === 'password') {
-      // null = factor discovery itself failed (network, /users/me error), which
-      // must not read as "your account has no factor".
-      setError(tier ? t('scriptAuthoringPage.stepUp.noFactor') : t('scriptAuthoringPage.saveFailed'));
+    // null = factor discovery itself failed (network, /users/me error), which
+    // must not read as "your account has no factor".
+    if (!tier) {
+      onBlocked(t('scriptAuthoringPage.saveFailed'), 'discoveryFailed');
+      return;
+    }
+    if (tier === 'password') {
+      onBlocked(t('scriptAuthoringPage.stepUp.noFactor'), 'noFactor');
       return;
     }
     open();
