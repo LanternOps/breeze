@@ -193,10 +193,12 @@ async function resolvePamSupportName(orgId: string): Promise<string | null> {
  * the rest. No actuate command is enqueued (parity with pam.ts respond — that's
  * deferred to #1150).
  *
- * Returns the approver counts the resolver saw, so the caller can record a
- * request that resolved no eligible approver (#11231): `withDevice === 0`.
- * Approvers that resolved but whose approval insert or push then failed are
- * logged per approver above and below, not counted here.
+ * Returns the approver counts the resolver saw plus how many approval rows
+ * were created, so the caller can record a request that asked nobody on
+ * mobile: `asked === 0`, whether no approver resolved (#11231) or every
+ * resolved approver's insert failed (#12749). Each failed insert is also
+ * logged per approver below. Push failures are logged per approver and not
+ * counted: the approval row exists, so the request was asked.
  */
 async function fanOutMobileApprovals(args: {
   elevationRequestId: string;
@@ -240,7 +242,7 @@ async function fanOutMobileApprovals(args: {
   const { pushTargets, reach } = await runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
       const { approverIds, candidates, withDevice } = await resolveElevationApprovers(device.orgId);
-      const reach: ApproverReach = { candidates, withDevice };
+      const reach: ApproverReach = { candidates, withDevice, asked: 0 };
       if (approverIds.length === 0) return { pushTargets: [], reach };
 
       const targets: Array<{ approvalId: string; actionLabel: string; tokens: TaggedPushToken[] }> = [];
@@ -278,6 +280,7 @@ async function fanOutMobileApprovals(args: {
           continue;
         }
 
+        reach.asked += 1;
         const tokens = await getUserPushTokens(userId);
         targets.push({ approvalId, actionLabel, tokens });
       }
@@ -317,17 +320,36 @@ interface ApproverReach {
   candidates: number;
   /** Of those, how many have an active, notifications-enabled mobile device. */
   withDevice: number;
+  /** Of those, how many got an approval_requests row (#12749). */
+  asked: number;
 }
 
 /**
- * #11231: a pending request that resolved no eligible MOBILE approver: nobody
- * was asked by push. Record it as one warn line and one audit event, both
- * carrying why the list was empty as counts. `no_permission_holder` means
- * nobody can decide it at all, so it sits unseen until the stale-pending
- * expirer closes it. `no_notifying_device` means holders exist but none has a
- * notifying phone; those who can see the device's site are still told in-app
- * and by email (services/pamElevationNotify.ts, which logs its own warn line
- * when nobody is left to tell), so the event records a push gap.
+ * Why a pending request asked nobody on mobile. The first two mean no approver
+ * resolved (#11231); `approval_insert_failed` means approvers with a notifying
+ * device resolved but every one of their approval_requests inserts failed
+ * (#12749), so `with_notifying_device` is also the number of failed inserts.
+ */
+type NoApproverReason = 'no_permission_holder' | 'no_notifying_device' | 'approval_insert_failed';
+
+function noApproverReason(reach: ApproverReach): NoApproverReason {
+  if (reach.candidates === 0) return 'no_permission_holder';
+  if (reach.withDevice === 0) return 'no_notifying_device';
+  return 'approval_insert_failed';
+}
+
+/**
+ * #11231 / #12749: a pending request that asked no MOBILE approver: no
+ * approval_requests row was created, so nobody was asked by push. Record it as
+ * one warn line and one audit event, both carrying why as a reason and counts.
+ * `no_permission_holder` means nobody can decide it at all, so it sits unseen
+ * until the stale-pending expirer closes it. `no_notifying_device` means
+ * holders exist but none has a notifying phone. `approval_insert_failed` means
+ * holders with a notifying phone resolved but every approval insert for them
+ * failed (each failure is also logged per approver). In the last two cases
+ * those who can see the device's site are still told in-app and by email
+ * (services/pamElevationNotify.ts, which logs its own warn line when nobody is
+ * left to tell), so the event records a push gap.
  *
  * Not in any transaction of the request: `writeAuditEvent` persists on its own
  * pooled connection in a fresh system context (`persistAuditLog`) and is
@@ -339,15 +361,16 @@ interface ApproverReach {
  * The warn line is written first, so the condition is visible even if the
  * audit row is eventually dropped.
  *
- * Scope: only an empty resolution. A request whose resolved approvers all
- * failed at insert or push is not recorded here (see fanOutMobileApprovals).
+ * Scope: only a request with no approval row. A request whose approval rows
+ * were created but whose pushes all failed is not recorded here (see
+ * fanOutMobileApprovals).
  */
 function recordNoApproverReached(
   c: Parameters<typeof writeAuditEvent>[0],
   args: { orgId: string; actorId: string; elevationRequestId: string; reach: ApproverReach },
 ): void {
   const { orgId, actorId, elevationRequestId, reach } = args;
-  const reason = reach.candidates === 0 ? 'no_permission_holder' : 'no_notifying_device';
+  const reason = noApproverReason(reach);
   console.warn('[ElevationRequests] pending elevation reached no approver', {
     elevationRequestId,
     orgId,
@@ -883,7 +906,7 @@ elevationRequestsRoutes.post(
     if (ingest.mobileFanOut) {
       try {
         const reach = await fanOutMobileApprovals(ingest.mobileFanOut);
-        if (reach.withDevice === 0) {
+        if (reach.asked === 0) {
           recordNoApproverReached(c, {
             orgId: ingest.orgId,
             actorId: agent?.agentId ?? agentId,
