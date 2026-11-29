@@ -467,6 +467,8 @@ Disconnecting stops the integration and deletes its stored secrets:
 
 Data already synced is kept: agents, threats or incidents, and the site or organization mappings. Threat and incident lists still show those rows and mark each one **Disconnected integration** (`integrationDisconnected: true` in the API).
 
+The kept agent rows no longer count as current protection. A device covered only by a disconnected integration does not read as protected in the customer portal, in reports, in Trust Center evidence or in EDR status, so an organization's EDR coverage figures can drop after a disconnect.
+
 Connecting the same vendor again reattaches that history and the mappings, because Breeze reactivates the disconnected integration instead of creating a new one. Enter every key again; nothing deleted on disconnect comes back.
 
 The `isActive: false` field on `POST /integration` is refused. Use `DELETE /integration` to disconnect.
