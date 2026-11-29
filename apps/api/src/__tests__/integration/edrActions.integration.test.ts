@@ -740,16 +740,23 @@ describe('edr actions — #12789 action states and reasons (real PostgreSQL)', (
     expect(await pollEdrActionStatus(a.connection.id, new Date())).toEqual({ checked: N, settled: 0 });
     expect(new Set(fake.readTargets).size).toBe(N);
 
-    // A run cut short by its budget leaves the rows it did not reach first in line next time.
+    // A run cut short by its budget leaves the rows it did not reach first in
+    // line next time. The budget is checked before each row (#12809): a spent
+    // budget lets exactly one row through, and the rows of the page it did not
+    // reach are not stamped.
+    const queueOrder = async () => (await withSystemDbAccessContext(() => db.execute(sql`
+      SELECT payload->'target'->>'vendorEndpointId' AS ep FROM edr_actions
+       WHERE connection_id = ${a.connection.id}::uuid AND status IN ('queued', 'submitted')
+       ORDER BY updated_at, id`)) as unknown as { ep: string }[]).map((r) => r.ep);
+    const before = await queueOrder();
+    fake.readTargets = [];
+    expect(await pollEdrActionStatus(a.connection.id, new Date(), { budgetMs: 0 })).toEqual({ checked: 1, settled: 0 });
+    expect(fake.readTargets).toEqual([before[0]]);
+    // The rest kept their place: the old second row now leads, the row just read is last.
+    expect(await queueOrder()).toEqual([...before.slice(1), before[0]]);
     fake.readTargets = [];
     await pollEdrActionStatus(a.connection.id, new Date(), { budgetMs: 0 });
-    const firstRun = new Set(fake.readTargets);
-    expect(firstRun.size).toBe(50);
-    fake.readTargets = [];
-    await pollEdrActionStatus(a.connection.id, new Date(), { budgetMs: 0 });
-    const notReached = Array.from({ length: N }, (_, i) => `many-${String(i + 1).padStart(3, '0')}`).filter((id) => !firstRun.has(id));
-    expect(notReached).toHaveLength(N - 50);
-    expect(fake.readTargets.slice(0, notReached.length).sort()).toEqual(notReached.sort());
+    expect(fake.readTargets).toEqual([before[1]]);
 
     // A newly confirmed row settles on its first check.
     fake.reconcile = 'applied';
