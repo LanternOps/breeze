@@ -197,8 +197,11 @@ async function resolvePamSupportName(orgId: string): Promise<string | null> {
  * were created, so the caller can record a request that asked nobody on
  * mobile: `asked === 0`, whether no approver resolved (#11231) or every
  * resolved approver's insert failed (#12749). Each failed insert is also
- * logged per approver below. Push failures are logged per approver and not
- * counted: the approval row exists, so the request was asked.
+ * logged per approver below. Push dispatch failures (after the DB context
+ * closes) are logged per approver and not counted: the approval row exists, so
+ * the request was asked. A throw from the resolver or the push-token lookup
+ * rejects the whole fan-out instead; the caller logs it as a bridge failure
+ * and records no `no_approver` event.
  */
 async function fanOutMobileApprovals(args: {
   elevationRequestId: string;
