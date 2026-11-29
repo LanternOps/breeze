@@ -28,6 +28,8 @@ import {
   buildBackupStorageEncryptionResponse,
 } from '../../services/backupEncryption';
 import { checkBackupProviderCapabilities, type ProviderCapabilityStatus } from '../../services/backupSnapshotStorage';
+import { httpsEndpoint } from '../../services/backupStorageSessions';
+import { backupWriteRefusalMessage } from '../../services/backupStorageWriteDelivery';
 import { PERMISSIONS } from '../../services/permissions';
 import {
   backupDestinationPrefixReasonMessage,
@@ -142,6 +144,15 @@ async function probeS3Config(rawDetails: Record<string, unknown>): Promise<void>
   // message a user can act on (Sentry BREEZE-P). See coerceS3EndpointUrl for
   // the two distinct failure modes a scheme-less value produces.
   const normalizedEndpoint = coerceS3EndpointUrl(endpoint);
+
+  // #12664: backups, restores and verifies refuse a non-HTTPS storage
+  // endpoint (insecure_endpoint). Apply the same rule here, with the message
+  // the backup path reports, so the test cannot pass on a destination every
+  // backup then fails against. Checked before the SSRF lookup and the probe:
+  // a plain-http endpoint is never contacted.
+  if (!httpsEndpoint(details)) {
+    throw new Error(backupWriteRefusalMessage('insecure_endpoint'));
+  }
 
   // SSRF: the endpoint is tenant-controlled and this is the "test connection"
   // route, i.e. the most directly triggerable outbound primitive on the backup
