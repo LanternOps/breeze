@@ -17,6 +17,7 @@ import type {
   OSType,
   ScriptRunAs,
 } from '@breeze/shared';
+import { randomUuid } from '@/lib/randomUuid';
 
 // ============================================
 // Types
@@ -280,7 +281,7 @@ export const useScriptAiStore = create<ScriptAiState>()(
       if (!currentSessionId) return;
 
       // Add user message optimistically
-      const userMsgId = crypto.randomUUID();
+      const userMsgId = randomUuid();
       const userMsg: ScriptAiMessage = {
         id: userMsgId,
         role: 'user',

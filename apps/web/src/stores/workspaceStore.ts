@@ -31,6 +31,7 @@ import {
   type AiNotifyContext,
   type AiNotifySurface,
 } from '@/lib/aiNotifications';
+import { randomUuid } from '@/lib/randomUuid';
 
 export const MAX_TABS = 5;
 
@@ -174,7 +175,7 @@ interface TabAttachAttempt {
 
 function createEmptyTab(title?: string): TabState {
   return {
-    id: crypto.randomUUID(),
+    id: randomUuid(),
     sessionId: null,
     title: title ?? 'New Chat',
     isTitleCustom: false,
@@ -920,7 +921,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             : undefined;
           const retry = retriedBubble !== undefined && retriedBubble.content === trimmed;
 
-          const userMsgId = retry ? retriedBubble!.id : crypto.randomUUID();
+          const userMsgId = retry ? retriedBubble!.id : randomUuid();
           const userMsg: AiMessage = {
             id: userMsgId,
             role: 'user',
