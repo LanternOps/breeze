@@ -311,9 +311,9 @@ const tokenExchangeSchema = z.object({
  * The three provider routes that perform OIDC discovery (POST /providers,
  * PATCH /providers/:id, POST /providers/:id/test) are registered in
  * SELF_MANAGED_DB_CONTEXT_ROUTES, so `authMiddleware` does NOT open the ambient
- * request transaction for them: `discoverOIDCConfig` → `safeFetch` is a
- * 10-second-timeout call to a TENANT-CONTROLLED issuer host, and holding a
- * pooled `breeze_app` connection idle-in-transaction across it is
+ * request transaction for them: `discoverOIDCConfig` → `safeFetch` is a call
+ * of up to 30 s (OIDC_FETCH_DEADLINE_MS) to a TENANT-CONTROLLED issuer host,
+ * and holding a pooled `breeze_app` connection idle-in-transaction across it is
  * tenant-triggerable pool starvation (#1105 class — 25 connections in prod, and
  * these routes have no rate limit). `safeFetch`'s `assertOutsideHeldDbContext`
  * tripwire exists precisely to catch this.
@@ -335,12 +335,14 @@ const tokenExchangeSchema = z.object({
 /**
  * Operator-facing reason a discovery attempt failed. discoverOIDCConfig already
  * shapes these for human eyes ("OIDC discovery blocked: no DNS records for …",
- * "OIDC discovery failed: 404", "OIDC discovery returned an endpoint that is not
- * HTTPS …"), and POST /providers/:id/test has always relayed them verbatim to
- * the UI — the caller supplied the issuer, so this leaks nothing they don't know.
+ * "OIDC discovery failed: 404", "OIDC discovery failed: the server could not be
+ * reached", "OIDC discovery returned an endpoint that is not HTTPS …"), and
+ * POST /providers/:id/test relays them verbatim to the UI. A transport failure
+ * arrives as fixed text naming its kind, with the original error as `cause`
+ * for the server log. Anything that is not an Error gets fixed text too.
  */
 function discoveryErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return error instanceof Error ? error.message : 'an unexpected error occurred';
 }
 
 /**
@@ -1883,8 +1885,9 @@ ssoRoutes.post(
   const { id: providerId } = c.req.valid('param');
 
   // Short, explicit DB context — this route is in SELF_MANAGED_DB_CONTEXT_ROUTES
-  // (the discovery call below is tenant-controlled and 10s-bounded), so there is
-  // no ambient request transaction to read under.
+  // (the discovery call below is tenant-controlled and bounded at
+  // OIDC_FETCH_DEADLINE_MS = 30s), so there is no ambient request transaction
+  // to read under.
   const provider = await withAuthDbAccessContext(auth, async () => {
     const [row] = await db
       .select()
@@ -1948,6 +1951,9 @@ ssoRoutes.post(
 
     return c.json({ success: true, message: 'Provider configuration appears valid' });
   } catch (error: any) {
+    // The response carries discoverOIDCConfig's caller-safe text; the log keeps
+    // the original error (its `cause`) for the operator.
+    console.warn(`[sso] provider ${provider.id} configuration test failed:`, error);
     return c.json({
       success: false,
       error: error.message || 'Configuration test failed'

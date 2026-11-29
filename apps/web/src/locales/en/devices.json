@@ -1011,6 +1011,7 @@
     "endpointProtectionEdr": "Endpoint Protection (EDR)",
     "isolateDevice": "Isolate device",
     "removeIsolation": "Remove isolation",
+    "s1StatusUnknown": "Could not check SentinelOne isolation for this device",
     "sentineloneThreats": "SentinelOne Threats",
     "loading": "Loading…",
     "noSentineloneThreatsForThisDevice": "No SentinelOne threats for this device.",
@@ -1028,7 +1029,9 @@
     "cancel": "Cancel",
     "isolate": "Isolate",
     "managedSecurityAgents": "Managed security agents",
-    "since": "Since {{date}}"
+    "since": "Since {{date}}",
+    "isolationRequested": "Isolation requested",
+    "isolationRemovalRequested": "Isolation removal requested"
   },
   "deviceEffectiveConfigTab": {
     "loadingEffectiveConfiguration": "Loading effective configuration...",
@@ -4482,6 +4485,9 @@
       "agentVersion": "Agent version",
       "lastSeen": "Last seen"
     },
+    "lastSeenUnknown": "Unknown",
+    "healthStale": "Not recently verified",
+    "stateAsOf": "as of {{time}}",
     "health": {
       "healthy": "Healthy",
       "degraded": "Degraded",
@@ -4550,6 +4556,23 @@
         "submitted": "In progress",
         "succeeded": "Succeeded",
         "failed": "Failed"
+      },
+      "awaitingConfirmation": "Accepted, waiting for the device to confirm",
+      "unknownRequester": "Unknown user",
+      "failure": {
+        "vendor_rejected": "Rejected by the vendor",
+        "licence": "The company's vendor licence does not include this action",
+        "api_not_enabled": "The vendor API key lacks the API this action needs",
+        "rate_limited": "The vendor request limit was reached; nothing was sent",
+        "vendor_auth": "The vendor rejected the API key",
+        "audit_unavailable": "Not sent: the audit log was unavailable",
+        "outcome_unknown_reissue_manually": "The outcome was never confirmed; check the vendor console before trying again",
+        "not_sent_or_rejected": "The vendor shows it was not applied",
+        "detached_unsettled": "The company mapping changed before this finished",
+        "vendor_status_timeout": "The vendor did not confirm the task finished within 24 hours; check the vendor console",
+        "vendor_task_failed": "The vendor reported that the task failed",
+        "isolation_unconfirmed": "Accepted, but the device did not confirm it within 24 hours. The vendor's task may still apply when the device reconnects; check the vendor console",
+        "unknown": "The action did not complete"
       }
     }
   },
@@ -5091,6 +5114,20 @@
       "blockedNoRecoveryKey": "BIOS and firmware stay blocked until Breeze holds this device's current BitLocker recovery key. Back up the key to Breeze, then run vendor updates again.",
       "retryLater": "The vendor's tool asked to try again later. Breeze did not change anything on the device.",
       "interrupted": "The run stopped before it finished, usually because the device restarted or the agent stopped. Run vendor updates again."
+    },
+    "toolConfigOutcome": {
+      "notManual": "Vendor tool not in manual-updates mode",
+      "policyNotManual": "Vendor tool schedule set by policy",
+      "unreadable": "Vendor tool schedule unreadable",
+      "policyUnknown": "Vendor tool managed by an unrecognised policy",
+      "toolNotInstalled": "Vendor tool not installed"
+    },
+    "toolConfigHelp": {
+      "notManual": "Breeze did not start the vendor's tool because the tool's own update schedule is not set to manual updates, and two schedules must not update firmware on one device. On the device, run dcu-cli /configure -scheduleManual as an administrator, then run vendor updates again.",
+      "policyNotManual": "Breeze did not start the vendor's tool because a policy sets the tool's update schedule to something other than manual updates. Change the policy to manual updates, then run vendor updates again.",
+      "unreadable": "Breeze could not read the vendor tool's update schedule from the registry, so it did not start the tool. Check the agent log on the device, then run vendor updates again.",
+      "policyUnknown": "Breeze did not start the vendor's tool because a policy manages Dell Command | Update in a way Breeze cannot interpret, so Breeze cannot tell whether the tool schedules its own updates. Set the policy's update schedule to manual updates, or remove the policy, then run vendor updates again. Please also report the policy's layout to Breeze so it can be supported.",
+      "toolNotInstalled": "Dell Command | Update is not installed on this device. Breeze does not install it, because a new install schedules its own updates automatically. Install Dell Command | Update on the device, set it to manual updates by running dcu-cli /configure -scheduleManual as an administrator, then run vendor updates again."
     },
     "categoriesHeading": "What can run on this device",
     "category": {
