@@ -651,6 +651,7 @@ Response:
       "eventId": "event-uuid",
       "responseStatus": 200,
       "attempt": 1,
+      "errorMessage": null,
       "nextAttemptAt": null,
       "createdAt": "2026-02-18T12:34:56.000Z",
       "deliveredAt": "2026-02-18T12:34:57.123Z"
@@ -663,6 +664,8 @@ Response:
   }
 }
 ```
+
+`errorMessage` is the short reason the last attempt failed, or `null`. An HTTP failure reads `HTTP 503: <summary of the response>`. A connection failure is named by its kind, for example `the connection was refused` or `the host name could not be resolved`, with no address or port. The delivery history in the web UI shows it in the Response column.
 
 ### Delivery Statistics
 

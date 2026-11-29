@@ -103,6 +103,31 @@ export function outboundFailureMessage(err: unknown): string {
 }
 
 /**
+ * Node's system-error text: `<syscall> <CODE>`, then for a socket the
+ * destination (`203.0.113.9:443`) and sometimes the local socket
+ * (`- Local (10.0.0.5:0)`). E.g. "connect ECONNREFUSED 203.0.113.9:443",
+ * "getaddrinfo ENOTFOUND host", "read ECONNRESET".
+ */
+const SYSTEM_ERROR_TEXT_RE = /^[a-zA-Z]+ (E[A-Z0-9_]{2,})(?: |$)/;
+
+/**
+ * Text read back from a stored failure record (for example
+ * `webhook_deliveries.error_message`), made safe to show a tenant.
+ *
+ * Records written since #12851 already hold caller-safe text and pass through
+ * unchanged. Older records can hold the raw system-error message, which names
+ * the destination address, its port and the local socket; that is reduced to
+ * the kind its errno code names, the same text `outboundFailureMessage` gives.
+ * Anything else (an HTTP status summary, a policy refusal, fixed text) is
+ * returned as it is.
+ */
+export function storedOutboundFailureText(text: string | null): string | null {
+  if (text === null) return null;
+  const match = SYSTEM_ERROR_TEXT_RE.exec(text);
+  return match ? outboundFailureMessage({ code: match[1] }) : text;
+}
+
+/**
  * For an error thrown by `safeFetch`: `err` itself when its message is already
  * caller-safe, otherwise an `Error` carrying the caller-safe text with `err` as
  * its `cause` (logging the result still prints the original detail).

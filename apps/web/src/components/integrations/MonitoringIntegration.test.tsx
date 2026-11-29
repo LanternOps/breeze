@@ -278,3 +278,51 @@ describe("MonitoringIntegration — connection test outcome", () => {
     expect(showToastMock).not.toHaveBeenCalled();
   });
 });
+
+// #12853: the text fields had a <label> beside the input with no htmlFor/id,
+// so a screen reader announced an unnamed field and clicking a label did
+// nothing.
+describe("MonitoringIntegration — field labels", () => {
+  it("ties every label to its control", async () => {
+    fetchWithAuthMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          webhooks: {
+            enabled: true,
+            endpoints: [
+              { id: "wh-1", name: "Existing", url: "https://hooks.example.test/a", enabled: true },
+            ],
+          },
+        },
+      }),
+    } as Response);
+    const { container } = render(<MonitoringIntegration />);
+    await screen.findByDisplayValue("Existing");
+
+    // getByLabelText resolves through htmlFor/id or nesting, so it fails for a
+    // bare sibling <label>.
+    expect(screen.getAllByLabelText("Endpoint URL")).toHaveLength(2);
+    expect(screen.getByLabelText("Metrics path")).toHaveAttribute("type", "text");
+    expect(screen.getByLabelText("Scrape interval")).toBeInTheDocument();
+    expect(screen.getByLabelText("Scrape timeout")).toBeInTheDocument();
+    expect(screen.getByLabelText("Dashboard URL")).toHaveAttribute("type", "url");
+    expect(screen.getAllByLabelText("API key")).toHaveLength(2);
+    expect(screen.getByLabelText("Organization ID")).toBeInTheDocument();
+    expect(screen.getByLabelText("Integration key")).toBeInTheDocument();
+    expect(screen.getByLabelText("Service ID")).toBeInTheDocument();
+    expect(screen.getByLabelText("Team")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveValue("Existing");
+    expect(screen.getByLabelText("New name")).toBeInTheDocument();
+    expect(screen.getByLabelText("New endpoint URL")).toHaveAttribute("type", "url");
+
+    for (const label of Array.from(container.querySelectorAll("label"))) {
+      const forId = label.getAttribute("for");
+      const control = forId
+        ? document.getElementById(forId)
+        : label.querySelector("input, select, textarea");
+      expect(control, `label "${label.textContent}"`).not.toBeNull();
+    }
+  });
+});

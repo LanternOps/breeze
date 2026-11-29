@@ -27,6 +27,14 @@ import { buildAlertWebhookProjections } from '../services/webhookPayload/alertEn
 
 const { db } = dbModule;
 
+function urlHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return '(unparsable URL)';
+  }
+}
+
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
   const withSystem = dbModule.withSystemDbAccessContext;
   return typeof withSystem === 'function' ? withSystem(fn) : fn();
@@ -327,7 +335,15 @@ async function deliverWebhook(job: WebhookDeliveryJob): Promise<WebhookDeliveryR
       if (err.name === 'AbortError') {
         errorMessage = `Timeout after ${WEBHOOK_TIMEOUT_MS}ms`;
       } else {
-        console.warn(`[webhookDelivery] delivery ${deliveryId} transport failure`, err);
+        // The configured host, like the other outbound callers: the error
+        // itself names only the resolved address. Host only — the URL can
+        // carry credentials in its userinfo, path or query.
+        console.warn('[webhookDelivery] transport failure', {
+          deliveryId,
+          webhookId: webhook.id,
+          host: urlHost(webhook.url),
+          error: err
+        });
         errorMessage = outboundFailureMessage(err);
       }
     } else {
