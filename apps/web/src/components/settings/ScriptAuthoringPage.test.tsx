@@ -663,21 +663,54 @@ describe('ScriptAuthoringPage', () => {
       expect(utils.getByTestId('script-mcp-ceiling-save')).toBeDisabled();
       expect(utils.queryByTestId('script-mcp-ceiling-stepup')).toBeNull();
       expect(mintStepUpGrant).not.toHaveBeenCalled();
+
+      // The explanation belongs to the abandoned choice; a new one clears it.
+      fireEvent.change(utils.getByTestId('script-mcp-ceiling-select'), { target: { value: 'medium' } });
+      expect(utils.queryByTestId('script-mcp-ceiling-error')).toBeNull();
     });
 
     it('shows a factor discovery failure inside the card and keeps the choice for a retry', async () => {
-      mockRoutes({ partner: partnerGetBody(true), mcpPutGated: true });
+      mockRoutes({ partner: partnerGetBody(true), mcpPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
       const base = fetchWithAuth.getMockImplementation()!;
+      let usersMeFails = true;
       fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
-        url === '/users/me' ? Promise.resolve(jsonRes({}, 500)) : base(url, init));
+        url === '/users/me' && usersMeFails ? Promise.resolve(jsonRes({}, 500)) : base(url, init));
       const utils = renderPage();
       await raiseCeiling(utils);
 
       const error = await utils.findByTestId('script-mcp-ceiling-error');
-      expect(error.textContent).not.toMatch(/authenticator app or passkey/);
+      expect(error.textContent).toBe('Those settings could not be saved.');
       expect(utils.queryByTestId('script-authoring-error')).toBeNull();
       expect(utils.getByTestId('script-mcp-ceiling-select')).toHaveValue('low');
       await waitFor(() => expect(utils.getByTestId('script-mcp-ceiling-save')).toBeEnabled());
+
+      usersMeFails = false;
+      fireEvent.click(utils.getByTestId('script-mcp-ceiling-save'));
+      await utils.findByTestId('script-mcp-ceiling-stepup');
+      expect(utils.queryByTestId('script-mcp-ceiling-error')).toBeNull();
+    });
+
+    it('opens the prompt in the card, then mints a grant bound to the new ceiling and saves with it', async () => {
+      mockRoutes({ partner: partnerGetBody(true), mcpPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      const utils = renderPage();
+      await raiseCeiling(utils);
+
+      const prompt = await utils.findByTestId('script-mcp-ceiling-stepup');
+      expect(utils.queryByTestId('script-mcp-ceiling-error')).toBeNull();
+      expect(utils.queryByTestId('script-authoring-error')).toBeNull();
+      expect(showToast).not.toHaveBeenCalled();
+
+      fireEvent.change(within(prompt).getByTestId('approver-stepup-code'), { target: { value: '123456' } });
+      await waitFor(() => expect(utils.getByTestId('script-mcp-ceiling-save')).toBeEnabled());
+      fireEvent.click(utils.getByTestId('script-mcp-ceiling-save'));
+
+      await waitFor(() => expect(putCalls(MCP_CEILING_URL)).toHaveLength(2));
+      expect(putCalls(MCP_CEILING_URL)[1]).toEqual({ mcpUnattendedProposalMaxRisk: 'low', stepUpGrant: 'grant-1' });
+      expect(mintStepUpGrant).toHaveBeenCalledWith({
+        operation: 'ai_partner_mcp_proposal_ceiling',
+        reauth: { method: 'totp', code: '123456' },
+        resource: { partnerId: PARTNER_ID, mcpUnattendedProposalMaxRisk: 'low' },
+      });
     });
   });
 

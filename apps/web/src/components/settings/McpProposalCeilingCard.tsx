@@ -111,7 +111,10 @@ export default function McpProposalCeilingCard({
           data-testid="script-mcp-ceiling-select"
           value={draft}
           disabled={!canManage || saving}
-          onChange={(e) => setDraft(e.target.value as McpUnattendedProposalCeiling)}
+          onChange={(e) => {
+            setDraft(e.target.value as McpUnattendedProposalCeiling);
+            setError(null);
+          }}
           className="w-full max-w-xs rounded-md border bg-background px-3 py-2"
         >
           {MCP_UNATTENDED_PROPOSAL_CEILINGS.map((option) => (
