@@ -36,7 +36,7 @@ import {
   type ChatRunState,
 } from './processStreamEvent';
 import { randomUuid } from '@/lib/randomUuid';
-import { decideChatToolExecution } from '@/lib/chatToolApproval';
+import { decideChatPlan, decideChatToolExecution } from '@/lib/chatToolApproval';
 
 interface M365Connection {
   id: string;
@@ -1602,35 +1602,32 @@ export const useAiStore = create<AiState>()(
     const { sessionId } = get();
     if (!sessionId) return;
 
-    try {
-      const res = await fetchWithAuth(`/ai/sessions/${sessionId}/approve-plan`, {
-        method: 'POST',
-        body: JSON.stringify({ approved })
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        set({ error: extractApiError(data, 'Failed to process plan approval') });
-        return;
+    const plan = get().pendingPlan;
+    const result = await decideChatPlan(`/ai/sessions/${sessionId}/approve-plan`, approved, 'Failed to process plan approval');
+    if (result.kind === 'policy_refused') {
+      // The organization's approval policy refused the approve: the plan is
+      // still waiting, and the card links to its request on the Approvals page.
+      const current = get().pendingPlan;
+      if (current && current.planId === plan?.planId) {
+        set({ pendingPlan: { ...current, policyRefusal: result.refusal } });
       }
-      if (approved) {
-        const plan = get().pendingPlan;
-        if (plan) {
-          set({
-            pendingPlan: null,
-            activePlan: {
-              planId: plan.planId,
-              steps: plan.steps,
-              currentStepIndex: 0,
-              status: 'executing',
-            },
-          });
-        }
-      } else {
-        set({ pendingPlan: null });
+      return;
+    }
+    if (result.kind === 'failed') return;
+    if (approved) {
+      if (plan) {
+        set({
+          pendingPlan: null,
+          activePlan: {
+            planId: plan.planId,
+            steps: plan.steps,
+            currentStepIndex: 0,
+            status: 'executing',
+          },
+        });
       }
-    } catch (err) {
-      console.error('[AI] Plan approval failed:', err);
-      set({ error: 'Failed to process plan approval' });
+    } else {
+      set({ pendingPlan: null });
     }
   },
 

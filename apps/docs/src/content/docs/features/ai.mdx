@@ -241,6 +241,8 @@ The AI can propose multi-step action plans for complex operations that require h
 
 Action plans are subject to the same approval workflow as Tier 3 tools — the plan must be approved before any steps execute.
 
+Each proposed plan is also one request on the **Approvals** page and in the mobile app's approvals list, and it can be approved there instead of in the chat. No push notification is sent for it. The request is rated at the plan's highest-risk step among the steps the plan's approval covers, and your [Approval Security](/features/approval-security/) policy applies to it as it does to a single action. If the policy asks for a stronger verification than a tap in the chat, the plan card says so and links to the request; approving it on the Approvals page starts the plan. A step at Tier 3 or above still asks for its own approval when the plan reaches it.
+
 ### Dashboard sections
 
 The Risk Engine dashboard provides five views, each filterable by time range (24 h / 7 d / 30 d):

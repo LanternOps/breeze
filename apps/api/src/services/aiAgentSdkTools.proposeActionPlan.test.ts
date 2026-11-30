@@ -20,7 +20,14 @@ const { dbInsertMock, dbUpdateMock, withDbAccessContextMock, capturedDbCtx } = v
   const capturedDbCtx: unknown[] = [];
   return {
     dbInsertMock: vi.fn(),
-    dbUpdateMock: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => Promise.resolve()) })) })),
+    // `.returning` for the pending → approved CAS on the plan row.
+    dbUpdateMock: vi.fn(() => ({
+      set: vi.fn(() => ({
+        where: vi.fn(() => Object.assign(Promise.resolve(), {
+          returning: vi.fn(() => Promise.resolve([{ id: 'plan-1' }])),
+        })),
+      })),
+    })),
     withDbAccessContextMock: vi.fn((ctx: unknown, fn: () => unknown) => {
       capturedDbCtx.push(ctx);
       return fn();
@@ -40,6 +47,22 @@ vi.mock('../db', () => ({
 // "awaiting approval" state — that keeps the assertions below about the
 // FINAL result content meaningful.
 vi.mock('./aiAgent', () => ({ waitForPlanApproval: vi.fn(() => Promise.resolve(true)) }));
+
+// The plan's approval request (covered by chatPlanApproval's own tests and the
+// approve-plan integration suite); here it only has to be offered.
+const { openPlanApprovalMock } = vi.hoisted(() => ({
+  openPlanApprovalMock: vi.fn(async (input: { planId: string; riskTier: string }) => ({
+    planId: input.planId,
+    executionId: 'exec-plan-1',
+    approvalRequestId: 'req-plan-1',
+    riskTier: input.riskTier,
+  })),
+}));
+vi.mock('./approvals/chatPlanApproval', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./approvals/chatPlanApproval')>(),
+  classifyPlanSteps: vi.fn(async () => [{ allowed: true, tier: 1, secretBearing: false }]),
+  openPlanApproval: openPlanApprovalMock,
+}));
 
 vi.mock('./aiToolsM365', async (importOriginal) => ({
   ...await importOriginal<typeof import('./aiToolsM365')>(),
@@ -168,5 +191,60 @@ describe('propose_action_plan — org resolution (#3087 follow-up)', () => {
     // lifecycle (not just the initial insert) works under a partner login.
     expect(JSON.parse(result.content[0]!.text)).toMatchObject({ result: 'approved', planId: 'plan-1' });
     expect(session.activePlanId).toBe('plan-1');
+    // The plan is offered on an approval request under the session org.
+    expect(openPlanApprovalMock).toHaveBeenCalledWith(expect.objectContaining({
+      planId: 'plan-1',
+      riskTier: 'low',
+      session: expect.objectContaining({ orgId: 'session-org' }),
+    }));
+  });
+
+  it('marks the held approval as granted only once the plan has started', async () => {
+    const returning = vi.fn().mockResolvedValue([{ id: 'plan-1' }]);
+    dbInsertMock.mockReturnValue({ values: vi.fn().mockReturnValue({ returning }) });
+
+    const { handler, session } = getRegisteredHandler('propose_action_plan');
+    await handler({ title: 'Patch', steps: [{ toolName: 'query_devices', input: {}, reasoning: 'r' }] }, {});
+
+    expect((session as { planApproval?: { approved?: boolean } }).planApproval).toMatchObject({ planId: 'plan-1', approved: true });
+  });
+
+  it('reports an approved plan that could not be recorded as not started, never as rejected', async () => {
+    const returning = vi.fn().mockResolvedValue([{ id: 'plan-1' }]);
+    dbInsertMock.mockReturnValue({ values: vi.fn().mockReturnValue({ returning }) });
+    // The pending → approved CAS on the plan row matches nothing (an abort won).
+    dbUpdateMock.mockImplementation(() => ({
+      set: vi.fn(() => ({
+        where: vi.fn(() => Object.assign(Promise.resolve(), { returning: vi.fn(() => Promise.resolve([])) })),
+      })),
+    }));
+
+    const { handler, session } = getRegisteredHandler('propose_action_plan');
+    const result = await handler(
+      { title: 'Patch', steps: [{ toolName: 'query_devices', input: {}, reasoning: 'r' }] },
+      {},
+    ) as { content: Array<{ type: string; text: string }> };
+
+    expect(JSON.parse(result.content[0]!.text)).toMatchObject({ result: 'not_started' });
+    expect(session.activePlanId).toBeNull();
+    expect(session.approvedPlanSteps.size).toBe(0);
+    expect(session.eventBus.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'plan_complete', planId: 'plan-1', status: 'aborted' }));
+  });
+
+  it('does not offer a plan whose approval request could not be written', async () => {
+    const returning = vi.fn().mockResolvedValue([{ id: 'plan-1' }]);
+    dbInsertMock.mockReturnValue({ values: vi.fn().mockReturnValue({ returning }) });
+    openPlanApprovalMock.mockResolvedValueOnce(null as never);
+
+    const { handler, session } = getRegisteredHandler('propose_action_plan');
+    const result = await handler(
+      { title: 'Patch', steps: [{ toolName: 'query_devices', input: {}, reasoning: 'r' }] },
+      {},
+    ) as { content: Array<{ type: string; text: string }>; isError?: boolean };
+
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0]!.text).error).toMatch(/could not be offered for approval/);
+    expect(session.activePlanId).toBeNull();
+    expect(session.eventBus.publish).not.toHaveBeenCalled();
   });
 });

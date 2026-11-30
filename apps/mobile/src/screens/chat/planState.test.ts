@@ -11,6 +11,7 @@ import {
   applyPlanInput,
   applyHistoryStepResult,
   planDecisionFailure,
+  PLAN_POLICY_REFUSED_MESSAGE,
   planDecisionFromToolOutput,
   planGone,
   planStatusCaption,
@@ -265,6 +266,20 @@ describe('planDecisionFailure', () => {
     expect(planDecisionFailure(500)).toBe('retry');
     expect(planDecisionFailure(0)).toBe('retry');
     expect(planDecisionFailure(401)).toBe('retry');
+    expect(planDecisionFailure(403, 'Forbidden')).toBe('retry');
+  });
+
+  it('recognises the approval policy refusing the approve: the plan is still waiting', () => {
+    expect(planDecisionFailure(403, 'step_up_required')).toBe('policy');
+    expect(planDecisionFailure(403, 'reauth_required')).toBe('policy');
+    expect(planDecisionFailure(403, 'MFA required')).toBe('policy');
+  });
+});
+
+describe('PLAN_POLICY_REFUSED_MESSAGE', () => {
+  it('says the plan is still waiting and where to approve it', () => {
+    expect(PLAN_POLICY_REFUSED_MESSAGE).toMatch(/approval policy/i);
+    expect(PLAN_POLICY_REFUSED_MESSAGE).toMatch(/Approvals/);
   });
 });
 

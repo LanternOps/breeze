@@ -85,3 +85,40 @@ export async function decideChatToolExecution(
     return { kind: 'failed' };
   }
 }
+
+export type ChatPlanDecisionResult =
+  | { kind: 'decided' }
+  | { kind: 'policy_refused'; refusal: ChatApprovalPolicyRefusal }
+  /** Any other failure. Already shown as a toast (or handled by the sign-in redirect). */
+  | { kind: 'failed' };
+
+/**
+ * Approve or reject an action plan from its chat card
+ * (`POST .../sessions/:id/approve-plan`). Goes through `runAction`: an
+ * unexpected failure is toasted once; a policy refusal is returned for the
+ * card to show instead, with no toast.
+ */
+export async function decideChatPlan(
+  path: string,
+  approved: boolean,
+  errorFallback: string,
+): Promise<ChatPlanDecisionResult> {
+  try {
+    await runAction({
+      request: () => fetchWithAuth(path, { method: 'POST', body: JSON.stringify({ approved }) }),
+      errorFallback,
+      // The plan route never answers a policy refusal with a 401, so a 401 is
+      // an expired session and keeps runAction's sign-in handling.
+      suppressErrorToast: (status, _code, body) => chatApprovalPolicyRefusal(status, body) !== null,
+    });
+    return { kind: 'decided' };
+  } catch (err) {
+    if (err instanceof ActionError) {
+      const refusal = chatApprovalPolicyRefusal(err.status, err.body);
+      return refusal ? { kind: 'policy_refused', refusal } : { kind: 'failed' };
+    }
+    console.error('[AI] Plan approval failed:', err);
+    showToast({ type: 'error', message: errorFallback });
+    return { kind: 'failed' };
+  }
+}

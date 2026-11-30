@@ -22,7 +22,7 @@ import {
   type ActivePlan,
   type ChatRunState,
 } from './processStreamEvent';
-import { decideChatToolExecution } from '@/lib/chatToolApproval';
+import { decideChatPlan, decideChatToolExecution } from '@/lib/chatToolApproval';
 import {
   closeAiNotification,
   noteAiStreamFailure,
@@ -1195,33 +1195,35 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const tab = getTab(tabId);
           if (!tab?.sessionId) return;
 
-          try {
-            const res = await fetchWithAuth(`/ai/sessions/${tab.sessionId}/approve-plan`, {
-              method: 'POST',
-              body: JSON.stringify({ approved }),
+          const result = await decideChatPlan(
+            `/ai/sessions/${tab.sessionId}/approve-plan`,
+            approved,
+            'Failed to process plan approval',
+          );
+          if (result.kind === 'policy_refused') {
+            // The organization's approval policy refused the approve: the plan
+            // is still waiting, and the card links to its request on the
+            // Approvals page.
+            const current = getTab(tabId)?.pendingPlan;
+            if (current && current.planId === tab.pendingPlan?.planId) {
+              updateTab(tabId, { pendingPlan: { ...current, policyRefusal: result.refusal } });
+            }
+            return;
+          }
+          if (result.kind === 'failed') return;
+          if (approved && tab.pendingPlan) {
+            updateTab(tabId, {
+              pendingPlan: null,
+              hasApprovalPending: false,
+              activePlan: {
+                planId: tab.pendingPlan.planId,
+                steps: tab.pendingPlan.steps,
+                currentStepIndex: 0,
+                status: 'executing',
+              },
             });
-            if (!res.ok) {
-              const data = await res.json().catch(() => null);
-              updateTab(tabId, { error: extractApiError(data, 'Failed to process plan approval') });
-              return;
-            }
-            if (approved && tab.pendingPlan) {
-              updateTab(tabId, {
-                pendingPlan: null,
-                hasApprovalPending: false,
-                activePlan: {
-                  planId: tab.pendingPlan.planId,
-                  steps: tab.pendingPlan.steps,
-                  currentStepIndex: 0,
-                  status: 'executing',
-                },
-              });
-            } else {
-              updateTab(tabId, { pendingPlan: null, hasApprovalPending: false });
-            }
-          } catch (err) {
-            console.error('[Workspace] Plan approval failed:', err);
-            updateTab(tabId, { error: 'Failed to process plan approval' });
+          } else {
+            updateTab(tabId, { pendingPlan: null, hasApprovalPending: false });
           }
         },
 

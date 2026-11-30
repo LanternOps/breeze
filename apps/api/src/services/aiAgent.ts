@@ -6,7 +6,7 @@
  * via streamingSessionManager.ts and aiAgentSdkTools.ts.
  */
 
-import { db, withSystemDbAccessContext, runAfterDbContextCommit } from '../db';
+import { db, withSystemDbAccessContext, runAfterDbContextCommit, runOutsideDbContext } from '../db';
 import { captureException } from './sentry';
 import { requestLikeFromSnapshot, writeAuditEventAsync } from './auditEvents';
 import { aiSessions, aiMessages, aiToolExecutions, approvalRequests, delegantM365Connections, devices } from '../db/schema';
@@ -1186,28 +1186,80 @@ export async function getDecidedExecutionOutcome(
 // ============================================
 
 /**
- * Wait for plan approval via in-memory promise.
- * The resolver is stored on session.planApprovalResolver and called
- * when the user clicks Approve/Reject on the plan review card.
- * 10-minute timeout (longer than per-step 5-min).
+ * Wait for an action plan's approval.
+ *
+ * Rule: a plan starts only when its approval request is approved, which only
+ * the decide core does (from the chat card through `decideChatToolExecution`,
+ * or on the Approvals page), after evaluating the approval-security policy.
+ * The core mirrors the decision onto the plan's approval execution row, and
+ * this wait polls that row (`waitForApproval`), so an approve made on the
+ * Approvals page or on mobile releases the plan as well.
+ *
+ * `session.planApprovalResolver` is the in-memory side: `false` ends the wait
+ * as not approved (a reject, an abort, a pause); the stop wins over an approve
+ * that lands at the same time, and the close-out expires the request so it
+ * can no longer be approved. `true` decides nothing: it only checks the row
+ * now instead of at the next poll.
+ *
+ * On timeout the row is closed out the same way; an approve that beat the
+ * close-out still counts.
  */
 export function waitForPlanApproval(
-  planId: string,
   session: ActiveSession,
+  executionId: string,
   timeoutMs = 600_000,
 ): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
-    const timer = setTimeout(() => {
-      session.planApprovalResolver = null;
-      resolve(false);
-    }, timeoutMs);
-
-    session.planApprovalResolver = (approved: boolean) => {
-      clearTimeout(timer);
-      session.planApprovalResolver = null;
+    const stop = new AbortController();
+    let settled = false;
+    const finish = (approved: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (session.planApprovalResolver === resolver) session.planApprovalResolver = null;
       resolve(approved);
     };
+    const resolver = (approved: boolean) => {
+      if (!approved) {
+        stop.abort();
+        finish(false);
+        return;
+      }
+      void readExecutionStatus(executionId).then(
+        (status) => { if (status === 'approved') finish(true); },
+        (err) => console.warn('[AI] Plan approval check failed; the poll continues:', executionId, err),
+      );
+    };
+    session.planApprovalResolver = resolver;
+
+    waitForApproval(executionId, timeoutMs, stop.signal).then(
+      (approved) => finish(approved),
+      (err) => {
+        console.error('[AI] Plan approval wait failed:', executionId, err);
+        captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+          component: 'ai_plan_approval_wait',
+          executionId,
+        });
+        finish(false);
+      },
+    );
   });
+}
+
+/**
+ * The wake comes from a route, inside its request transaction: read on our
+ * own connection so a failure here can never touch that transaction.
+ */
+async function readExecutionStatus(executionId: string): Promise<string | null> {
+  const [row] = await runOutsideDbContext(() =>
+    withSystemDbAccessContext(() =>
+      db
+        .select({ status: aiToolExecutions.status })
+        .from(aiToolExecutions)
+        .where(eq(aiToolExecutions.id, executionId))
+        .limit(1),
+    ),
+  );
+  return row?.status ?? null;
 }
 
 

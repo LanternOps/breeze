@@ -200,7 +200,8 @@
     "stepCount_one": "{{count}} Schritt",
     "stepCount_other": "{{count}} Schritte",
     "approveAll": "Alle genehmigen",
-    "reject": "Ablehnen"
+    "reject": "Ablehnen",
+    "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diesen Aktionsplan eine stärkere Verifizierung. Er wartet weiterhin: Genehmigen Sie ihn auf der Seite „Genehmigungen“."
   },
   "aiToolCallCard": {
     "running": "Wird ausgeführt…",
