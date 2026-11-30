@@ -200,7 +200,8 @@
     "stepCount_one": "{{count}} etapa",
     "stepCount_other": "{{count}} etapas",
     "approveAll": "Aprovar tudo",
-    "reject": "Negar"
+    "reject": "Negar",
+    "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar este plano. Ele continua pendente: aprove-o na página Aprovações."
   },
   "aiToolCallCard": {
     "running": "Executando...",

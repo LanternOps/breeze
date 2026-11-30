@@ -200,7 +200,8 @@
     "stepCount_one": "{{count}} adım",
     "stepCount_other": "{{count}} adımlar",
     "approveAll": "Tümünü Onayla",
-    "reject": "Reddet"
+    "reject": "Reddet",
+    "policyRefused": "Organizasyonunuzun onay politikası bu planı onaylamak için daha güçlü bir doğrulama gerektiriyor. Plan hâlâ bekliyor: Onaylar sayfasında onaylayın."
   },
   "aiToolCallCard": {
     "running": "Koşuyor...",

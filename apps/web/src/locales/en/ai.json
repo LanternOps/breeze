@@ -200,7 +200,8 @@
     "stepCount_one": "{{count}} step",
     "stepCount_other": "{{count}} steps",
     "approveAll": "Approve All",
-    "reject": "Deny"
+    "reject": "Deny",
+    "policyRefused": "Your organization's approval policy needs a stronger verification to approve this plan. It is still waiting: approve it on the Approvals page."
   },
   "aiToolCallCard": {
     "running": "Running...",

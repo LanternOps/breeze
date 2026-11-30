@@ -16,7 +16,7 @@ import type { AuthContext } from '../middleware/auth';
 import { dbAccessContextFromAuth } from '../middleware/auth';
 import { db, withDbAccessContext, runOutsideDbContext } from '../db';
 import type { DbAccessContext } from '../db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { executeTool, aiTools, toolManagesDbContext, getAllRegisteredToolNames, getToolAlwaysLoad, getToolDomain, getToolSearchHint, compactDescriptionFor, type ExecuteToolOptions } from './aiTools';
 import type { ToolExposure } from './aiModels/toolExposure';
 import type { ToolExamplesMode } from './aiToolExamples';
@@ -35,9 +35,16 @@ import { buildToolHandoffResult, handoffIsError, type ToolHandoffStatus } from '
 import type { ActiveSession } from './streamingSessionManager';
 import type { SdkTool } from './aiAgents/outcomeTools';
 import { waitForPlanApproval } from './aiAgent';
+import {
+  PLAN_APPROVAL_TIMEOUT_MS,
+  classifyPlanSteps,
+  openPlanApproval,
+  planApprovalRiskTier,
+} from './approvals/chatPlanApproval';
 import { planCardKey, publishPendingCard, resolvePendingCard } from './sessionPendingCards';
 import {
   aiActionPlans,
+  aiToolExecutions,
   peripheralDeviceClassEnum,
   peripheralPolicyActionEnum,
 } from '../db/schema';
@@ -1719,6 +1726,72 @@ function lateBoundSessionAwareHandler(
  * reference. Throws on a template entry with no late-bound handler: binding
  * it as-is would share one closure across every session.
  */
+/**
+ * Record an approved plan on its row: pending → approved, by the session
+ * owner, who is the only person who can decide the plan's approval request.
+ * False when the row is no longer pending (an abort landed first) or the
+ * write failed; the plan then does not start.
+ */
+async function recordPlanApproved(orgId: string, planId: string, userId: string): Promise<boolean> {
+  try {
+    const updated = await withDbAccessContext(
+      { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
+      () =>
+        db.update(aiActionPlans)
+          .set({ status: 'approved', approvedBy: userId, approvedAt: new Date() })
+          .where(and(eq(aiActionPlans.id, planId), eq(aiActionPlans.status, 'pending')))
+          .returning({ id: aiActionPlans.id }),
+    );
+    return updated.length > 0;
+  } catch (err) {
+    console.error('[AI-SDK] Failed to record the plan approval; the plan does not start:', planId, err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    return false;
+  }
+}
+
+/**
+ * A plan that did not start: a row still pending becomes rejected. True when
+ * this call closed it. Best-effort.
+ */
+async function closePendingPlanRow(orgId: string, planId: string): Promise<boolean> {
+  try {
+    const closed = await withDbAccessContext(
+      { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
+      () =>
+        db.update(aiActionPlans)
+          .set({ status: 'rejected' })
+          .where(and(eq(aiActionPlans.id, planId), eq(aiActionPlans.status, 'pending')))
+          .returning({ id: aiActionPlans.id }),
+    );
+    return closed.length > 0;
+  } catch (err) {
+    console.error('[AI-SDK] Failed to close a plan that did not start:', planId, err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    return false;
+  }
+}
+
+/**
+ * The plan's approval was granted but the plan did not start: record that on
+ * its execution row, so the ledger does not read as an approval that ran. The
+ * approval request keeps the person's decision. Best-effort.
+ */
+async function closeApprovedPlanExecution(orgId: string, executionId: string): Promise<void> {
+  try {
+    await withDbAccessContext(
+      { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
+      () =>
+        db.update(aiToolExecutions)
+          .set({ status: 'rejected', errorMessage: 'The plan was approved but did not start; nothing was run.' })
+          .where(and(eq(aiToolExecutions.id, executionId), eq(aiToolExecutions.status, 'approved'))),
+    );
+  } catch (err) {
+    console.error('[AI-SDK] Failed to close the approval record of a plan that did not start:', executionId, err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+}
+
 function bindBreezeSdkTools(templates: readonly SdkTool[], binding: BreezeToolBinding): SdkTool[] {
   return templates.map((template) => {
     const bind = (template.handler as { [LATE_BOUND_HANDLER]?: (b: BreezeToolBinding) => SdkTool['handler'] })[LATE_BOUND_HANDLER];
@@ -5932,8 +6005,32 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
           return { content: [{ type: 'text' as const, text: JSON.stringify({ error: 'Failed to create action plan' }) }], isError: true };
         }
 
+        // Rule: approving a plan applies the organization's approval policy,
+        // once per plan, against its highest-risk step. The plan is decided on
+        // one approval request rated at that step; without it the plan is not
+        // offered, since an approve could not be checked against the policy.
+        const riskTier = planApprovalRiskTier(await classifyPlanSteps(session, planSteps));
+        const planApproval = await openPlanApproval({
+          session,
+          planId,
+          title: args.title,
+          steps: planSteps,
+          riskTier,
+          expiresAt: new Date(Date.now() + PLAN_APPROVAL_TIMEOUT_MS),
+        });
+        if (!planApproval) {
+          await closePendingPlanRow(orgId, planId);
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify({
+              error: 'The action plan could not be offered for approval. Nothing was run; try again.',
+            }) }],
+            isError: true,
+          };
+        }
+
         // Set active plan ID on session before emitting event
         session.activePlanId = planId;
+        session.planApproval = planApproval;
 
         // Emit plan_approval_required event. #9427: tracked as a pending card
         // until the wait below ends — a rejection or timeout publishes nothing.
@@ -5944,43 +6041,74 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
           steps: planSteps,
         });
 
-        // Block until user approves or rejects (10-min timeout)
+        // Block until the plan's approval request is decided (10-min timeout).
         let approved: boolean;
         try {
-          approved = await waitForPlanApproval(planId, session);
+          approved = await waitForPlanApproval(session, planApproval.executionId, PLAN_APPROVAL_TIMEOUT_MS);
         } finally {
           resolvePendingCard(session, planCard);
         }
 
-        if (!approved) {
-          session.activePlanId = null;
+        // The approval counts only for the plan this session still holds, and
+        // only once the plan row records it: an abort that landed first wins.
+        const holdsPlan = () => session.activePlanId === planId && session.planApproval?.planId === planId;
+        const started = approved
+          && holdsPlan()
+          && await recordPlanApproved(orgId, planId, session.auth.user.id)
+          && holdsPlan();
+
+        if (!started) {
+          if (session.activePlanId === planId) {
+            session.activePlanId = null;
+            session.planApproval = null;
+          }
+          // A deny on the Approvals page, or a timeout, leaves the row pending.
+          const closed = await closePendingPlanRow(orgId, planId);
+          if (approved) {
+            // Approved, but the plan did not start (an abort landed first, a
+            // newer plan replaced it, or its row could not be recorded). Say
+            // so, rather than reporting a rejection the person never made.
+            await closeApprovedPlanExecution(orgId, planApproval.executionId);
+          }
+          if (closed || approved) {
+            // Every window clears the card or progress bar for this plan.
+            session.eventBus.publish({ type: 'plan_complete', planId, status: 'aborted' });
+          }
           return {
-            content: [{ type: 'text' as const, text: JSON.stringify({
-              result: 'rejected',
-              message: 'The action plan was rejected by the user. Ask them what changes they would like.',
-            }) }],
+            content: [{ type: 'text' as const, text: JSON.stringify(approved
+              ? {
+                result: 'not_started',
+                message: 'The action plan was approved but could not be started, so nothing was run. Tell the user and ask whether to propose it again.',
+              }
+              : {
+                result: 'rejected',
+                message: 'The action plan was rejected by the user. Ask them what changes they would like.',
+              }) }],
           };
         }
 
-        // Populate approved plan steps map on the session
+        // Populate approved plan steps map on the session. Only now does the
+        // plan's approval let its steps run (planStepWithinApprovedRisk).
         session.approvedPlanSteps.clear();
         session.currentPlanStepIndex = 0;
         for (let i = 0; i < planSteps.length; i++) {
           const step = planSteps[i]!;
           session.approvedPlanSteps.set(i, { toolName: step.toolName, input: step.input });
         }
+        session.planApproval = { ...planApproval, approved: true };
 
-        // Update DB status to executing
+        // Update DB status to executing (an abort written meanwhile stays).
         try {
           await withDbAccessContext(
             { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
             () =>
               db.update(aiActionPlans)
                 .set({ status: 'executing' })
-                .where(eq(aiActionPlans.id, planId))
+                .where(and(eq(aiActionPlans.id, planId), eq(aiActionPlans.status, 'approved')))
           );
         } catch (err) {
           console.error('[AI-SDK] Failed to update plan status to executing:', err);
+          captureException(err instanceof Error ? err : new Error(String(err)));
         }
 
         return {

@@ -59,6 +59,7 @@ import { captureException, captureMessage } from './sentry';
 import { clearSdkSessionPointer, storeSdkSessionPointer } from './aiSdkSessionPointer';
 import { createBreezeMcpServer, BREEZE_MCP_TOOL_NAMES, chatToolDomain, listChatSurfaceToolNames } from './aiAgentSdkTools';
 import type { TopologyTurnRuntime } from './topology/aiInvestigation';
+import type { PlanApprovalState } from './approvals/chatPlanApproval';
 import { createSessionPreToolUse, createSessionPostToolUse, settleApprovalWaits } from './aiAgentSdk';
 import {
   flagSessionNow,
@@ -689,8 +690,19 @@ export interface ActiveSession {
   approvedPlanSteps: Map<number, { toolName: string; input: Record<string, unknown> }>;
   /** Current step index in the active plan */
   currentPlanStepIndex: number;
-  /** Resolver for the plan approval promise (in-memory, no DB polling) */
+  /**
+   * Settles the wait for the active plan's approval. `false` ends the wait
+   * as not approved (a reject, an abort, a pause). `true` only asks the wait
+   * to check now: a plan starts only once its approval request is approved
+   * through the decide core (`waitForPlanApproval`).
+   */
   planApprovalResolver: ((approved: boolean) => void) | null;
+  /**
+   * The approval request the active plan is decided on, rated at its
+   * highest-risk step (services/approvals/chatPlanApproval.ts). Kept while
+   * the plan runs: a step riskier than this takes its own approval.
+   */
+  planApproval?: PlanApprovalState | null;
   /**
    * #9427: cards this turn is blocked on and not yet decided, keyed
    * `approval:<executionId>` / `plan:<planId>`. Maintained only through
@@ -1364,6 +1376,7 @@ export class StreamingSessionManager {
       approvedPlanSteps: new Map(),
       currentPlanStepIndex: 0,
       planApprovalResolver: null,
+      planApproval: null,
       pendingCards: new Map(),
       pendingRunResults: [],
       tenantTools: tenantToolsByName,
