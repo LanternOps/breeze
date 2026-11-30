@@ -95,6 +95,7 @@
     "verificationFailed": "Doğrulama iptal edildi veya başarısız oldu. Yeniden deneyin.",
     "alreadyDecided": "Bu isteğe zaten karar verildi.",
     "expired": "Bu istek, karar verilmeden önce sona erdi.",
+    "targetRemoved": "Bu onayın ait olduğu cihaz, oturum veya istek kaldırıldı.",
     "decisionFailed": "Karar gönderilemedi. Yeniden deneyin.",
     "batchStepUp": "Bu toplu işlem için daha güçlü bir oturum açma gerekiyor. İstekleri tek tek onaylayın.",
     "batchNotHomogeneous": "Bu isteklere artık birlikte karar verilemez.",

@@ -1025,7 +1025,14 @@ export default function EnrollmentKeyManager() {
                 </div>
               )}
               <div>
-                <label htmlFor={`${formId}-site`} className="text-sm font-medium">{t('common:labels.site')}</label>
+                {/* With no select to point at (the sites request failed, or the
+                    org has no sites) a <label htmlFor> would name a missing id
+                    (#12853), so the heading is plain text there. */}
+                {formSitesResolved && (sitesError || formSites.length === 0) ? (
+                  <span className="text-sm font-medium">{t('common:labels.site')}</span>
+                ) : (
+                  <label htmlFor={`${formId}-site`} className="text-sm font-medium">{t('common:labels.site')}</label>
+                )}
                 {formSitesResolved && sitesError ? (
                   <div className="mt-1 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
                     {t('enrollmentKeys.sitesLoadFailed')}{' '}

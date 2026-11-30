@@ -3,6 +3,7 @@ import {
   OUTBOUND_FAILURE_REASONS,
   callerSafeOutboundError,
   outboundFailureMessage,
+  storedOutboundFailureText,
 } from './outboundFailureMessage';
 import {
   ResponseDeadlineError,
@@ -93,5 +94,42 @@ describe('callerSafeOutboundError', () => {
     expect(safe).not.toBe(err);
     expect(safe.message).toBe(OUTBOUND_FAILURE_REASONS.refused);
     expect(safe.cause).toBe(err);
+  });
+});
+
+// #12853: rows written before #12851 hold the raw socket text, which can name
+// the destination address, its port and the local socket. Text served from a
+// stored record is reduced to the kind; everything else passes through.
+describe('storedOutboundFailureText', () => {
+  it.each([
+    ['connect ECONNREFUSED 203.0.113.9:443', OUTBOUND_FAILURE_REASONS.refused],
+    ['connect EADDRNOTAVAIL 10.1.2.3:443 - Local (10.0.0.5:0)', OUTBOUND_FAILURE_REASONS.unreachable],
+    ['connect ENETUNREACH 2606:4700:4700::1111:443 - Local (:::0)', OUTBOUND_FAILURE_REASONS.unreachable],
+    ['getaddrinfo ENOTFOUND hooks.example.test', OUTBOUND_FAILURE_REASONS.nameResolution],
+    ['getaddrinfo EAI_AGAIN hooks.example.test', OUTBOUND_FAILURE_REASONS.nameResolution],
+    ['read ECONNRESET', OUTBOUND_FAILURE_REASONS.closed],
+    ['connect ETIMEDOUT 203.0.113.9:443', OUTBOUND_FAILURE_REASONS.timedOut],
+    ['write EPIPE', OUTBOUND_FAILURE_REASONS.closed],
+    ['connect EWHATEVER 203.0.113.9:443', OUTBOUND_FAILURE_REASONS.other],
+  ])('reduces the legacy socket text %j to its kind', (stored, expected) => {
+    expect(storedOutboundFailureText(stored)).toBe(expected);
+  });
+
+  it.each([
+    'the connection was refused',
+    'HTTP 503: Upstream is overloaded.',
+    'HTTP 502: connect ECONNREFUSED 10.0.0.1:80',
+    'Unsafe webhook URL: all resolved IPs for hooks.example.test are private/loopback/link-local',
+    'Timeout after 30000ms',
+    'request did not complete within 30000ms',
+    'superseded_by_edit: webhook was edited or disabled after this delivery was queued',
+    'Unknown error',
+    '',
+  ])('keeps %j as it is', (stored) => {
+    expect(storedOutboundFailureText(stored)).toBe(stored);
+  });
+
+  it('passes null through', () => {
+    expect(storedOutboundFailureText(null)).toBeNull();
   });
 });

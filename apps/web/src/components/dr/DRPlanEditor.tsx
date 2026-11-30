@@ -12,6 +12,7 @@ import { scrollErrorIntoView, useScrollToError } from '../../lib/scrollToError';
 import { runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { isAbsoluteRebuildPath } from '../../lib/rebuildPaths';
+import { randomUuid } from '../../lib/randomUuid';
 import DRPlanGroupCard, {
   DEFAULT_REBUILD_OUTPUT_DIR,
   DEFAULT_REBUILD_WAIT_TIMEOUT_MINUTES,
@@ -124,10 +125,7 @@ type DRPlanEditorProps = {
 };
 
 function createLocalId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `group-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return randomUuid();
 }
 
 function createEmptyGroup(): DRGroupForm {

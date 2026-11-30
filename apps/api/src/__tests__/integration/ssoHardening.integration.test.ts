@@ -818,7 +818,10 @@ describe('SSO hardening — real-DB (SR2-10 … SR2-12)', () => {
       expect(res.status).toBe(400);
       const body = await res.json() as { code?: string; error?: string };
       expect(body.code).toBe('oidc_discovery_failed');
-      expect(body.error).toContain('OIDC discovery failed: 404');
+      // #12853: the reason follows the issuer once, without the doubled prefix.
+      expect(body.error).toContain('OIDC discovery failed for issuer');
+      expect(body.error).toContain('": 404.');
+      expect(body.error).not.toContain('OIDC discovery failed: ');
 
       const after = await providerRow(provider.id);
       expect(after).toEqual(before);

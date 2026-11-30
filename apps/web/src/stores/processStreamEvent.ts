@@ -2,6 +2,8 @@ import type { AiStreamEvent, AiApprovalMode, AiApprovalScope, ActionPlanStep, Ai
 // Subpath, not the barrel: this module loads on the topology island, whose CSP
 // forbids the barrel's JIT-compiled schemas (see topologyImports.test.ts).
 import { topologyAiExplanationSchema } from '@breeze/shared/validators/topologyAi';
+import { randomUuid } from '@/lib/randomUuid';
+import type { ChatApprovalPolicyRefusal } from '../lib/chatToolApproval';
 
 export interface AiMessage {
   id: string;
@@ -122,6 +124,12 @@ export interface PendingApproval {
    * until the turn's next event removes it.
    */
   resolution?: AiApprovalOutcome;
+  /**
+   * The approval-security policy refused an approve from this card. The
+   * request is still pending; the card says so and links to it on the
+   * Approvals page.
+   */
+  policyRefusal?: ChatApprovalPolicyRefusal;
 }
 
 /**
@@ -599,7 +607,7 @@ export function processStreamEvent(
         if (targetIndex >= 0) {
           return { topologyPhase: null, messages: s.messages.map((m, i) => (i === targetIndex ? { ...m, ...patch, isStreaming: false } : m)) };
         }
-        const message: AiMessage = { id: crypto.randomUUID(), role: 'assistant', content: '', createdAt: new Date(), ...patch };
+        const message: AiMessage = { id: randomUuid(), role: 'assistant', content: '', createdAt: new Date(), ...patch };
         return { topologyPhase: null, messages: [...s.messages, message] };
       });
       return currentAssistantId;
@@ -698,7 +706,7 @@ function applyAttachState(
     }
   } else if (running) {
     const placeholder: AiMessage = {
-      id: crypto.randomUUID(),
+      id: randomUuid(),
       role: 'assistant',
       content: '',
       isStreaming: true,

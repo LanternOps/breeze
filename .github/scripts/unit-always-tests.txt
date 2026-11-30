@@ -19,6 +19,7 @@ apps/api/src/__tests__/alertTriggeredWriters.contract.test.ts
 apps/api/src/__tests__/backupSnapshotIndexReadPath.contract.test.ts
 apps/api/src/__tests__/capacityDashboard.contract.test.ts
 apps/api/src/__tests__/caughtQuerySavepoint.contract.test.ts
+apps/api/src/__tests__/childProcessEnv.contract.test.ts
 apps/api/src/__tests__/credentialOriginBindingCoverage.test.ts
 apps/api/src/__tests__/dbTransactionPromiseAll.contract.test.ts
 apps/api/src/__tests__/forceRebootExposure.contract.test.ts
@@ -501,6 +502,7 @@ apps/api/src/services/aiWorkspaceMetrics.test.ts
 apps/api/src/services/alertConditions/handlers/patchCompliance.test.ts
 apps/api/src/services/alertCooldownFallback.contract.test.ts
 apps/api/src/services/alertLifecycle/singleReader.contract.test.ts
+apps/api/src/services/approvals/chatToolApproval.contract.test.ts
 apps/api/src/services/attestation/androidKeyAttestation.test.ts
 apps/api/src/services/attestation/appleAppAttest.test.ts
 apps/api/src/services/auditDirectInsertTracking.test.ts
@@ -743,6 +745,7 @@ apps/web/src/components/settings/OrgPortalSettingsEditor.test.tsx
 apps/web/src/components/settings/orgDomains/orgDomainsGoogleDark.test.ts
 apps/web/src/components/settings/orgPortalPreviewSummary.test.ts
 apps/web/src/components/settings/partnerSettings/BadgeLegend.test.tsx
+apps/web/src/components/settings/ThemingSettings.test.tsx
 apps/web/src/components/ticketImport/importLabels.test.ts
 apps/web/src/components/tickets/TicketWorkbench.test.tsx
 apps/web/src/components/tickets/TicketsPage.focus.test.tsx
@@ -761,6 +764,7 @@ apps/web/src/lib/__tests__/alertingVerification.test.ts
 apps/web/src/lib/__tests__/network-asset-single-writer.test.ts
 apps/web/src/lib/__tests__/no-bare-hash-anchor.test.ts
 apps/web/src/lib/__tests__/no-clipped-tables.test.ts
+apps/web/src/lib/__tests__/no-direct-random-uuid.test.ts
 apps/web/src/lib/__tests__/no-envelope-fallthrough.test.ts
 apps/web/src/lib/__tests__/no-hash-in-usestate.test.ts
 apps/web/src/lib/__tests__/no-silent-mutations.test.ts

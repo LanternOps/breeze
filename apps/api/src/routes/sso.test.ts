@@ -1203,6 +1203,35 @@ describe('sso routes', () => {
       } as any);
     };
 
+    // #12853: the route used to prefix a message that providerFetch had
+    // already prefixed ("OIDC discovery failed for issuer "…": OIDC discovery
+    // failed: the connection was refused").
+    it('POST → 400 names the issuer once, without repeating the discovery prefix', async () => {
+      vi.mocked(discoverOIDCConfig).mockRejectedValue(
+        new Error('OIDC discovery failed: the connection was refused')
+      );
+
+      const res = await app.request('/sso/providers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Okta',
+          type: 'oidc',
+          issuer: 'https://idp.example.com',
+          clientId: 'client-id',
+          clientSecret: 'client-secret'
+        })
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.code).toBe('oidc_discovery_failed');
+      expect(body.error).toBe(
+        'OIDC discovery failed for issuer "https://idp.example.com": the connection was refused'
+      );
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
     it('POST → 400 and creates NOTHING when discovery is rejected', async () => {
       vi.mocked(discoverOIDCConfig).mockRejectedValue(
         new Error('OIDC discovery blocked: no DNS records for typo.example.com')
@@ -1419,8 +1448,10 @@ describe('sso routes', () => {
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.code).toBe('oidc_discovery_failed');
-      expect(body.error).toContain('OIDC discovery failed: 404');
-      expect(body.error).toContain('No changes were saved');
+      expect(body.error).toBe(
+        'OIDC discovery failed for issuer "https://login.microsoftonline.com/tenant/v2": 404. '
+          + 'No changes were saved — the provider still uses its previous issuer and endpoints.'
+      );
       // No endpoint NULLing, no issuer repoint, and — critically — no
       // configVersion bump, which would have killed every in-flight session.
       expect(db.update).not.toHaveBeenCalled();

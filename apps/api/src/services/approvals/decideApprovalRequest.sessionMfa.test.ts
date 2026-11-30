@@ -191,7 +191,9 @@ function captureWrite(): { set?: Record<string, unknown> } {
   const captured: { set?: Record<string, unknown> } = {};
   vi.mocked(db.transaction).mockImplementation(async (cb: any) => {
     const tx = {
-      select: () => ({ from: () => ({ where: () => ({ for: async () => [] }) }) }),
+      // Lock reads (`.for(...)`) and the lost-race re-read of the row (awaited
+      // bare) both find nothing.
+      select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve([]), { for: async () => [] }) }) }),
       update: () => ({
         set: (values: Record<string, unknown>) => {
           captured.set = values;

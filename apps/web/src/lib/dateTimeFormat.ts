@@ -67,14 +67,16 @@ function fallbackFor(value: DateInput, fallback?: string): string {
 /**
  * Resolves the hour cycle to format with, in priority order: an explicit
  * per-call override, then the user's stored appearance preference, then the
- * browser/OS's own 24h-vs-12h convention. Falling through all the way to
- * browser detection (rather than stopping at "nothing stored") matters
- * because otherwise an unset preference silently inherited the app UI
- * locale's default hour cycle instead of the user's actual environment —
- * e.g. a 24h-clock browser rendered AM/PM on the English UI locale (#4231).
+ * default for the console language (`defaultTimeFormatForLocale`): a
+ * country-specific language (de-DE, fr-CA, ...) uses its country's clock
+ * (#12619), while `en` and `es-419` defer to the browser, so a 24-hour
+ * browser on the English console still gets 24 hours (#4231).
+ *
+ * The default keys on the console language, not on a per-call `locale`
+ * override, because it stands in for a user-level choice.
  */
 export function getEffectiveTimeFormat(explicit?: TimeFormat | null): TimeFormat {
-  return normalizeTimeFormat(explicit) ?? readResolvedTimeFormatPreference();
+  return normalizeTimeFormat(explicit) ?? readResolvedTimeFormatPreference(resolvedFormattingLocale());
 }
 
 function formatIncludesTime(options: Intl.DateTimeFormatOptions, mode: FormatMode): boolean {

@@ -41,6 +41,7 @@ import {
   isAccountingProviderId,
   useActivePushProvider,
 } from '../../lib/accountingProviders';
+import { randomUuid } from '@/lib/randomUuid';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -332,7 +333,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     // payment after a success.
     const fingerprint = JSON.stringify([invoice.id, payment.amount, payment.method, payment.reference ?? null, payment.receivedAt]);
     if (paymentAttemptRef.current?.fingerprint !== fingerprint) {
-      paymentAttemptRef.current = { fingerprint, key: crypto.randomUUID() };
+      paymentAttemptRef.current = { fingerprint, key: randomUuid() };
     }
     const idempotencyKey = paymentAttemptRef.current.key;
     try {

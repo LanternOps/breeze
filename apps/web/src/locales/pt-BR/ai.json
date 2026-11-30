@@ -62,6 +62,8 @@
     "notSoleApprover": "Agora é necessário outro aprovador — você não pode mais aprovar a sua própria solicitação.",
     "siteCeiling": "Esta aprovação concede autoridade em toda a organização. Seu acesso é limitado a sites específicos — outro aprovador precisa decidir esta solicitação.",
     "mfaRequired": "Aprovar esta ação exige um segundo fator. Saia e entre novamente com o seu segundo fator, ou aprove na página Aprovações com um código do seu app autenticador.",
+    "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar esta ação. Ela continua pendente: aprove-a na página Aprovações.",
+    "openInApprovals": "Abrir em Aprovações",
     "codeRejected": "Esse código não foi aceito. Cada código funciona uma única vez; aguarde o próximo código do seu app autenticador e tente novamente.",
     "approverScopeRequired": "Esta aprovação afeta todas as organizações do parceiro, portanto exige um aprovador no nível do parceiro com acesso a todas as organizações.",
     "noApproverDevice": "Aprovar a sua própria solicitação requer Touch ID / Windows Hello.",

@@ -487,6 +487,46 @@ describe('ApprovalsInbox', () => {
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
+  it.each(['approve', 'deny'] as const)(
+    'says the target was removed for a %s answered 410 naming target_removed',
+    async (decision) => {
+      intentApprovalsMock.decide.mockRejectedValue(
+        new ActionError('Expired', 410, undefined, {
+          error: 'Expired',
+          finalStatus: 'expired',
+          reason: 'target_removed',
+        }),
+      );
+      render(<ApprovalsInbox />);
+      await screen.findByTestId('approval-row-approval-1');
+
+      if (decision === 'approve') {
+        fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+      } else {
+        fireEvent.click(screen.getByTestId('approval-deny-approval-1'));
+        fireEvent.click(await screen.findByTestId('approval-deny-confirm-approval-1'));
+      }
+
+      const error = await screen.findByTestId('approval-error-approval-1');
+      expect(error).toHaveTextContent('The device, session or request this approval was for has been removed.');
+      expect(error).not.toHaveTextContent(/could not be submitted/i);
+      expect(navigateToMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not say the target was removed for an ordinary 410 expiry', async () => {
+    intentApprovalsMock.decide.mockRejectedValue(
+      new ActionError('Expired', 410, undefined, { error: 'Expired', finalStatus: 'expired' }),
+    );
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+
+    const error = await screen.findByTestId('approval-error-approval-1');
+    expect(error).not.toHaveTextContent(/removed/i);
+  });
+
   // Review finding #2: a decide-time 403 `site_ceiling` (the approver holds
   // approvals:decide but is site/exact-device restricted, and the intent is
   // an org-wide-governance grant) used to fall through to the generic
@@ -1019,7 +1059,33 @@ describe('ApprovalsInbox — grouped agent cards and batch decisions', () => {
 
     fireEvent.click(screen.getByTestId(`approval-group-approve-${GROUP_KEY}`));
 
-    expect(await screen.findByTestId('approval-error-ap-b')).toHaveTextContent(/expired/i);
+    const error = await screen.findByTestId('approval-error-ap-b');
+    expect(error).toHaveTextContent(/expired/i);
+    expect(error).not.toHaveTextContent(/removed/i);
+  });
+
+  it('says the target was removed for a per-row 410 naming target_removed', async () => {
+    routeFetch([agentCard('ap-a'), agentCard('ap-b')], {
+      status: 200,
+      payload: {
+        results: [
+          { id: 'ap-a', httpStatus: 200, body: {} },
+          {
+            id: 'ap-b',
+            httpStatus: 410,
+            body: { error: 'Expired', finalStatus: 'expired', reason: 'target_removed' },
+          },
+        ],
+      },
+    });
+    render(<ApprovalsInbox />);
+    await screen.findByTestId(`approval-group-${GROUP_KEY}`);
+
+    fireEvent.click(screen.getByTestId(`approval-group-approve-${GROUP_KEY}`));
+
+    expect(await screen.findByTestId('approval-error-ap-b')).toHaveTextContent(
+      'The device, session or request this approval was for has been removed.',
+    );
   });
 
   it('never batches critical-tier cards: the batch route cannot collect re-auth', async () => {
@@ -1884,6 +1950,48 @@ describe('ApprovalsInbox — #intent-<id> deep link (sweep G2-4)', () => {
 
     expect(screen.queryByTestId('approval-intent-gone-notice')).not.toBeInTheDocument();
     expect(window.location.hash).toBe('');
+  });
+
+  // A chat approve the approval policy refused links here by the request's
+  // own id (the row has no intent).
+  it('scrolls to and highlights the request named by #approval-<id>', async () => {
+    routeFetch([{ ...pendingApproval, id: '77777777-7777-4777-8777-777777777777', intentId: null, executionId: 'exec-1' }]);
+    window.location.hash = `#approval-77777777-7777-4777-8777-777777777777`;
+
+    render(<ApprovalsInbox />);
+    const row = await screen.findByTestId('approval-row-77777777-7777-4777-8777-777777777777');
+
+    await waitFor(() => expect(row.className).toMatch(/ring-2/));
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+    expect(screen.queryByTestId('approval-intent-gone-notice')).not.toBeInTheDocument();
+  });
+
+  it('a failed load does not call the #approval-<id> request gone, and the retry still finds it', async () => {
+    const row = { ...pendingApproval, id: '77777777-7777-4777-8777-777777777777', intentId: null, executionId: 'exec-1' };
+    // Every read fails until Retry.
+    fetchMock.mockImplementation((async () => response({ error: 'down' }, false, 500)) as unknown as typeof fetchWithAuth);
+    window.location.hash = '#approval-77777777-7777-4777-8777-777777777777';
+
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approvals-error');
+    expect(screen.queryByTestId('approval-intent-gone-notice')).not.toBeInTheDocument();
+
+    routeFetch([row]);
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    const card = await screen.findByTestId('approval-row-77777777-7777-4777-8777-777777777777');
+    await waitFor(() => expect(card.className).toMatch(/ring-2/));
+    expect(screen.queryByTestId('approval-intent-gone-notice')).not.toBeInTheDocument();
+  });
+
+  it('shows the no-longer-pending notice for an #approval-<id> not in the list', async () => {
+    routeFetch([pendingApproval]);
+    window.location.hash = `#approval-77777777-7777-4777-8777-777777777777`;
+
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+
+    expect(await screen.findByTestId('approval-intent-gone-notice')).toHaveTextContent('That approval is no longer pending.');
+    expect(screen.getByTestId('approval-row-approval-1').className).not.toMatch(/ring-2/);
   });
 
   const statusFetch = (approvals: unknown[], status: { code: number; payload: unknown }) => {

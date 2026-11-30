@@ -95,6 +95,7 @@
     "verificationFailed": "La verifica è stata annullata o non è riuscita. Riprova.",
     "alreadyDecided": "Questa richiesta è già stata decisa.",
     "expired": "Questa richiesta è scaduta prima che si potesse decidere.",
+    "targetRemoved": "Il dispositivo, la sessione o la richiesta a cui si riferiva questa approvazione è stato rimosso.",
     "decisionFailed": "Impossibile inviare la decisione. Riprova.",
     "batchStepUp": "Questo gruppo richiede un accesso più sicuro. Approva le richieste una alla volta.",
     "batchNotHomogeneous": "Non è più possibile decidere queste richieste insieme.",

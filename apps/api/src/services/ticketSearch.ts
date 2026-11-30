@@ -4,10 +4,11 @@ import { escapeLike } from '../utils/sql';
 
 /**
  * The staff ticket search box (routes/tickets/tickets.ts): a substring of the
- * subject, the Breeze number (`internal_number`, T-2026-0001) or the
- * customer-facing `ticket_number` (#12678; the short code in the
- * acknowledgement email and the portal), or — #8313 (spec §5) — the WHOLE source
- * number an import recorded on `ticket_external_refs.external_number`
+ * subject, the Breeze number (`internal_number`, T-2026-0001, which customers
+ * also see since #12865) or the older 10-character `ticket_number` (#12678;
+ * what customers saw before #12865, still quoted from old mail), or — #8313
+ * (spec §5) — the WHOLE source number an import recorded on
+ * `ticket_external_refs.external_number`
  * (Zammad's "#41023"), case-insensitively. The source number is matched
  * exactly, through the (org_id, lower(external_number)) index: a substring
  * match over every integration's refs would be unindexable. Breeze still
@@ -22,11 +23,12 @@ export function ticketSearchCondition(search: string, visibleOrgIds: readonly st
   const whole = search.trim();
   if (!whole) return sql`false`;
   const term = `%${escapeLike(whole)}%`;
-  // The portal and the acknowledgement show the customer number as `#CODE`, so
-  // the number match ignores ONE leading `#` (and the space after it). Subject
-  // and Breeze number keep it: a subject may legitimately contain a `#`.
-  const customerCode = whole.replace(/^#/, '').trim();
-  const customerTerm = customerCode ? `%${escapeLike(customerCode)}%` : undefined;
+  // The portal shows the customer's number as `#T-2026-0003` (#12865), and older
+  // tickets' mail and bookmarks as `#CODE`, so both number matches ignore ONE
+  // leading `#` (and the space after it). The subject keeps it: a subject may
+  // legitimately contain a `#`.
+  const number = whole.replace(/^#/, '').trim();
+  const numberTerm = number ? `%${escapeLike(number)}%` : undefined;
   const refOrgs = visibleOrgIds === null
     ? undefined
     : visibleOrgIds.length > 0 ? inArray(ticketExternalRefs.orgId, [...visibleOrgIds]) : sql`false`;
@@ -35,5 +37,11 @@ export function ticketSearchCondition(search: string, visibleOrgIds: readonly st
     isNotNull(ticketExternalRefs.externalNumber),
     sql`lower(${ticketExternalRefs.externalNumber}) = lower(${whole})`,
   )})`;
-  return or(ilike(tickets.subject, term), ilike(tickets.internalNumber, term), customerTerm ? ilike(tickets.ticketNumber, customerTerm) : undefined, bySourceNumber)!;
+  return or(
+    ilike(tickets.subject, term),
+    // A lone `#` keeps the literal internal-number match it always had.
+    ilike(tickets.internalNumber, numberTerm ?? term),
+    numberTerm ? ilike(tickets.ticketNumber, numberTerm) : undefined,
+    bySourceNumber,
+  )!;
 }

@@ -25,13 +25,13 @@ import {
   listSessions,
   closeSession,
   getSessionMessages,
-  handleApproval,
   isIntentBackedExecution,
   getDecidedExecutionOutcome,
   searchSessions,
   listM365Connections,
   sanitizeErrorForClient,
 } from '../services/aiAgent';
+import { decideChatToolExecution } from '../services/approvals/chatToolApproval';
 import { InvalidSessionModelError } from '../services/aiModels/invalidSessionModelError';
 import { runPreFlightChecks, abortActivePlan, settleBlockedTurnForNewMessage } from '../services/aiAgentSdk';
 import { sanitizeThrownToolError } from '../services/aiToolErrors';
@@ -1438,8 +1438,15 @@ aiRoutes.post(
       return c.json({ error: 'Session not found' }, 404);
     }
 
-    const success = await handleApproval(executionId, approved, auth, sessionId);
-    if (!success) {
+    // An approve is decided by the decide core and meets the approval-security
+    // policy the Approvals page applies; a refusal carries the core's own
+    // status and error code, plus the approval request id to finish it on the
+    // Approvals page. A deny is never gated.
+    const decision = await decideChatToolExecution({ executionId, approved, auth, sessionId });
+    if (decision.outcome === 'refused') {
+      return c.json(decision.body, decision.httpStatus as 403);
+    }
+    if (decision.outcome === 'not_decidable') {
       // CRITICAL-3 (whole-branch review): a Tier-3 intent-backed execution
       // NEVER reports success here — its real decision lives on
       // action_intents.status, decided via the /approvals surface (mobile
@@ -1456,7 +1463,7 @@ aiRoutes.post(
         });
       }
       // #9431: a stale card (decided in another window, in Approvals, on
-      // mobile, or timed out). handleApproval's CAS already refused a second
+      // mobile, or timed out). The decision's CAS already refused a second
       // decision; say so, with the outcome, so the card can show it.
       const decided = await getDecidedExecutionOutcome(executionId, sessionId);
       if (decided) {
