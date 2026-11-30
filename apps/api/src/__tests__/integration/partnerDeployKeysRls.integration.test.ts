@@ -1,6 +1,6 @@
 /**
  * partner_deploy_keys — cross-partner forge proof (breeze_app role).
- * Migration under test: 2027-02-01-110000-partner-deploy-keys.sql.
+ * Migration under test: 2027-02-02-110000-partner-deploy-keys.sql.
  * Shape 3 (partner-axis): system OR breeze_has_partner_access(partner_id),
  * narrowed by a RESTRICTIVE system-only policy: every read and write goes
  * through system scope (services/deployKeys/*), never a partner request

@@ -491,7 +491,7 @@ const PARTNER_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, strin
   // scope on top of the partner-axis policy asserted here.
   // Functional proof: devicePoolAssignmentEventsRls.integration.test.ts.
   ['device_pool_assignment_events', 'partner_id'],
-  // partner_deploy_keys (#8318 wave D-1, 2027-02-01-110000): holding-area
+  // partner_deploy_keys (#8318 wave D-1, 2027-02-02-110000): holding-area
   // deploy keys, managed by full partner admins only. Partner-axis (Shape 3),
   // no org_id column, so no cascade / export / merge registration. Same
   // RESTRICTIVE system-only policy as the ledger above on top of the
