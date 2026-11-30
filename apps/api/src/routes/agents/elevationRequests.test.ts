@@ -1182,12 +1182,18 @@ describe('#1254 mobile approval bridge (fan-out)', () => {
   });
 
   it('#11231: a failing mobile bridge does not stop the notice', async () => {
-    bridgeMocks.resolveElevationApprovers.mockRejectedValueOnce(new Error('resolver down'));
+    // The fan-out's own system context failing (at commit, say) is not caught
+    // inside the fan-out (#12889 catches the lookups), so it reaches the bridge catch.
+    vi.mocked(withSystemDbAccessContext).mockRejectedValueOnce(new Error('system context down'));
     happyPathInsert([{ id: 'req-uuid', status: 'pending' }]);
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const res = await post(buildApp());
       expect(res.status).toBe(201);
+      expect(errors).toHaveBeenCalledWith(
+        '[ElevationRequests] mobile bridge failed for request=req-uuid:',
+        expect.objectContaining({ message: 'system context down' }),
+      );
       expect(notifyMocks.notifyPendingElevation).toHaveBeenCalledOnce();
     } finally {
       errors.mockRestore();
