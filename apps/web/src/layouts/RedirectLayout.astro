@@ -30,6 +30,7 @@ const pageTitle = titleKey ? tServer(Astro.locals.locale, titleKey) : title;
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!-- Same CSP-allowed external script as Layout.astro: the dark class before paint, so no white flash. -->
     <script is:inline src="/theme-bootstrap.js"></script>
+    {titleKey && <meta name="breeze-title-key" content={titleKey} />}
     <title>{pageTitle} | Breeze RMM</title>
   </head>
   <body class="min-h-screen bg-background antialiased">
