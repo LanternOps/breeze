@@ -3423,6 +3423,15 @@ orgRoutes.get('/sites/:id', requireScope('organization', 'partner', 'system'), r
   const auth = c.get('auth');
   const id = c.req.param('id')!;
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   const [site] = await db
     .select()
     .from(sites)
@@ -3459,6 +3468,15 @@ orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'),
   const id = c.req.param('id')!;
   const data = c.req.valid('json');
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   if (Object.keys(data).length === 0) {
     return c.json({ error: 'No updates provided', code: ERROR_CODES.NO_UPDATES_PROVIDED }, 400);
   }
@@ -3545,6 +3563,15 @@ orgRoutes.delete('/sites/:id', requireScope('organization', 'partner', 'system')
   const auth = c.get('auth');
   const id = c.req.param('id')!;
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   const [site] = await db
     .select()
     .from(sites)
