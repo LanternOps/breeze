@@ -1,6 +1,6 @@
 ---
 title: Chassis health — in-band fan, power, thermal and system-board health for servers
-status: draft (2026-11-30); not yet approved; advisor quorum NOT yet run (§12)
+status: product decisions approved (Todd, 2026-11-30, §11); advisor quorum pending (§12)
 date: 2026-11-30
 origin: owner request 2026-11-30 ("if the Dell warning light is flashing for any reason on the device, we get something in Breeze too")
 related: "2026-09-23 hardware-raid-monitoring-design (parent; its §2 defers chassis sensors to a follow-on, and its §8 component table was built to take them); #12928 (omreport CRLF fix, the storage half of the same field report)"
@@ -162,19 +162,16 @@ Servers without OMSA get nothing from v1. The likely next sources, each its own 
   `racadm` kind is gated to once per 24 hours for BMC facts, so sensors need their own
   kind and cadence.
 
-## 11. Open questions
+## 11. Product decisions (Todd, 2026-11-30)
 
-1. **Portal visibility (C5).** Hidden in v1 is the proposal. Confirm.
-2. **Is the subsystem rollup enough, or is "which fan" needed on day one?** The
-   proposal is rollup only (C2).
-3. **Does OMSA expose the same table on Linux and on older OMSA versions?** The only
-   capture in hand is one Windows T150. A Linux capture and one from an older
-   generation (R7x0 or earlier) are needed before W03.
-4. **Hardware log.** OMSA includes "Hardware Log" in the rollup, which goes
-   Non-Critical when the log is merely filling up. Keep it as a warning, or leave it
-   out as noise?
-5. **Intrusion cap.** Warning is the proposal. Some customers may want it ignored
-   entirely on tower servers in offices.
+1. **Portal:** chassis rows are hidden from the customer portal in v1 (C5).
+2. **Detail level:** subsystem rollup only; no per-probe rows in v1 (C2).
+3. **Hardware log:** kept as a subsystem row; Non-Critical is a warning like any other.
+4. **Intrusion:** reported, capped at warning.
+
+**Still open before W03:** the only capture in hand is one Windows T150. A Linux
+capture and one from an older PowerEdge generation (R7x0 or earlier) are needed to
+confirm the `omreport chassis` table is the same there.
 
 ## 12. Review status
 
