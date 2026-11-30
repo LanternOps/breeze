@@ -26,3 +26,9 @@ it('raises flags without lowering failed state', () => {
   expect(worstHardwareHealth(['unknown','ok'])).toBe('ok');
   expect(worstHardwareHealth(['critical','warning','ok'])).toBe('critical');
 });
+// A controller with no cache battery fitted is degraded write caching, not data
+// at risk: Dell OMSA reports it Non-Critical. A failed battery stays critical.
+it('rates a missing cache battery as a warning and a failed one as critical', () => {
+  expect(deriveHardwareHealth({componentType:'cache_battery',state:'missing',predictiveFailure:false})).toBe('warning');
+  expect(deriveHardwareHealth({componentType:'cache_battery',state:'failed',predictiveFailure:false})).toBe('critical');
+});
