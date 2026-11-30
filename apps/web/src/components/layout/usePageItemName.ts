@@ -1,15 +1,10 @@
 import { useEffect } from 'react';
 import { useRecentsStore } from '../../stores/recentsStore';
+import { getPageItemPrefix, setPageItemPrefix, stripPageItemName } from '../../lib/pageItemName';
+
+export { stripPageItemName };
 
 const SEPARATOR = ' · ';
-
-// The prefix this hook currently has on `document.title`, so the recents
-// recorder can read the page's own title back without it.
-let activePrefix: string | null = null;
-
-export function stripPageItemName(title: string): string {
-  return activePrefix && title.startsWith(activePrefix) ? title.slice(activePrefix.length) : title;
-}
 
 /**
  * For detail pages: once the item has loaded, show its name in the browser
@@ -26,11 +21,11 @@ export function usePageItemName(name: string | null | undefined): void {
     const prefix = `${trimmed}${SEPARATOR}`;
     const base = stripPageItemName(document.title);
     document.title = `${prefix}${base}`;
-    activePrefix = prefix;
+    setPageItemPrefix(prefix);
     namePage(`${window.location.pathname}${window.location.search}`, trimmed);
     return () => {
-      if (activePrefix === prefix) {
-        activePrefix = null;
+      if (getPageItemPrefix() === prefix) {
+        setPageItemPrefix(null);
         if (document.title.startsWith(prefix)) document.title = document.title.slice(prefix.length);
       }
     };

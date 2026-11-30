@@ -745,6 +745,7 @@ apps/web/src/components/settings/OrgPortalSettingsEditor.test.tsx
 apps/web/src/components/settings/orgDomains/orgDomainsGoogleDark.test.ts
 apps/web/src/components/settings/orgPortalPreviewSummary.test.ts
 apps/web/src/components/settings/partnerSettings/BadgeLegend.test.tsx
+apps/web/src/components/settings/ThemingSettings.test.tsx
 apps/web/src/components/ticketImport/importLabels.test.ts
 apps/web/src/components/tickets/TicketWorkbench.test.tsx
 apps/web/src/components/tickets/TicketsPage.focus.test.tsx
