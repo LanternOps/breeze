@@ -28,12 +28,34 @@ import (
 	"strings"
 )
 
+// Package directory names are matched case-insensitively: NTFS is
+// case-insensitive and the on-disk casing is not guaranteed (#12856 saw
+// microsoft.desktopappinstaller_..._x64__8wekyb3d8bbwe).
 var (
-	appInstallerDirRe = regexp.MustCompile(`^Microsoft\.DesktopAppInstaller_([0-9]+(?:\.[0-9]+)*)_(x64|arm64)__8wekyb3d8bbwe$`)
-	vclibsDirRe       = regexp.MustCompile(`^Microsoft\.VCLibs\.140\.00\.UWPDesktop_([0-9]+(?:\.[0-9]+)*)_(x64|arm64|x86)__8wekyb3d8bbwe$`)
+	appInstallerDirRe = regexp.MustCompile(`(?i)^Microsoft\.DesktopAppInstaller_([0-9]+(?:\.[0-9]+)*)_(x64|arm64)__8wekyb3d8bbwe$`)
+	vclibsDirRe       = regexp.MustCompile(`(?i)^Microsoft\.VCLibs\.140\.00\.UWPDesktop_([0-9]+(?:\.[0-9]+)*)_(x64|arm64|x86)__8wekyb3d8bbwe$`)
 )
 
-const vclibsGlob = `Microsoft.VCLibs.140.00.UWPDesktop_*__8wekyb3d8bbwe`
+// AppInstallerGlob matches App Installer package directories in any casing.
+var AppInstallerGlob = FoldGlob(`Microsoft.DesktopAppInstaller_*__8wekyb3d8bbwe`)
+
+var vclibsGlob = FoldGlob(`Microsoft.VCLibs.140.00.UWPDesktop_*__8wekyb3d8bbwe`)
+
+// FoldGlob rewrites each ASCII letter in a single path-element pattern as a
+// [xX] class, so filepath.Glob (case-sensitive on every OS) matches it in any
+// casing. Apply it to one element, never to a root that may hold separators.
+func FoldGlob(pattern string) string {
+	var b strings.Builder
+	for _, r := range pattern {
+		lo, up := strings.ToLower(string(r)), strings.ToUpper(string(r))
+		if lo != up && r < 0x80 {
+			b.WriteString("[" + lo + up + "]")
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
 
 // ParseAppInstallerDir extracts the version and architecture from a
 // Microsoft.DesktopAppInstaller_<ver>_<x64|arm64>__8wekyb3d8bbwe directory
@@ -43,7 +65,7 @@ func ParseAppInstallerDir(dir string) (version, arch string, ok bool) {
 	if m == nil {
 		return "", "", false
 	}
-	return m[1], m[2], true
+	return m[1], strings.ToLower(m[2]), true
 }
 
 // CompareVersions compares two dotted-numeric version strings component by
@@ -101,7 +123,7 @@ func VCLibsDir(wingetPath string, glob func(string) ([]string, error)) (string, 
 	for _, m := range matches {
 		k := lastSep(m)
 		mm := vclibsDirRe.FindStringSubmatch(m[k+1:])
-		if mm == nil || mm[2] != arch {
+		if mm == nil || !strings.EqualFold(mm[2], arch) {
 			continue
 		}
 		if bestVer == "" || CompareVersions(mm[1], bestVer) > 0 {
