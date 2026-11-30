@@ -825,7 +825,9 @@
     "approval": {
       "title": "Approval Required",
       "approve": "Approve",
-      "reject": "Deny"
+      "reject": "Deny",
+      "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
+      "openInApprovals": "Open in Approvals"
     },
     "empty": {
       "title": "Breeze AI",

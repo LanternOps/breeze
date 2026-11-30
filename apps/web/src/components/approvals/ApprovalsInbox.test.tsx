@@ -1886,6 +1886,48 @@ describe('ApprovalsInbox — #intent-<id> deep link (sweep G2-4)', () => {
     expect(window.location.hash).toBe('');
   });
 
+  // A chat approve the approval policy refused links here by the request's
+  // own id (the row has no intent).
+  it('scrolls to and highlights the request named by #approval-<id>', async () => {
+    routeFetch([{ ...pendingApproval, id: '77777777-7777-4777-8777-777777777777', intentId: null, executionId: 'exec-1' }]);
+    window.location.hash = `#approval-77777777-7777-4777-8777-777777777777`;
+
+    render(<ApprovalsInbox />);
+    const row = await screen.findByTestId('approval-row-77777777-7777-4777-8777-777777777777');
+
+    await waitFor(() => expect(row.className).toMatch(/ring-2/));
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+    expect(screen.queryByTestId('approval-intent-gone-notice')).not.toBeInTheDocument();
+  });
+
+  it('a failed load does not call the #approval-<id> request gone, and the retry still finds it', async () => {
+    const row = { ...pendingApproval, id: '77777777-7777-4777-8777-777777777777', intentId: null, executionId: 'exec-1' };
+    // Every read fails until Retry.
+    fetchMock.mockImplementation((async () => response({ error: 'down' }, false, 500)) as unknown as typeof fetchWithAuth);
+    window.location.hash = '#approval-77777777-7777-4777-8777-777777777777';
+
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approvals-error');
+    expect(screen.queryByTestId('approval-intent-gone-notice')).not.toBeInTheDocument();
+
+    routeFetch([row]);
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    const card = await screen.findByTestId('approval-row-77777777-7777-4777-8777-777777777777');
+    await waitFor(() => expect(card.className).toMatch(/ring-2/));
+    expect(screen.queryByTestId('approval-intent-gone-notice')).not.toBeInTheDocument();
+  });
+
+  it('shows the no-longer-pending notice for an #approval-<id> not in the list', async () => {
+    routeFetch([pendingApproval]);
+    window.location.hash = `#approval-77777777-7777-4777-8777-777777777777`;
+
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+
+    expect(await screen.findByTestId('approval-intent-gone-notice')).toHaveTextContent('That approval is no longer pending.');
+    expect(screen.getByTestId('approval-row-approval-1').className).not.toMatch(/ring-2/);
+  });
+
   const statusFetch = (approvals: unknown[], status: { code: number; payload: unknown }) => {
     fetchMock.mockImplementation((async (url: string) => {
       if (typeof url === 'string' && url.includes('/action-intents/')) {

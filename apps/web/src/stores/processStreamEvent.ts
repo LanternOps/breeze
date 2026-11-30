@@ -3,6 +3,7 @@ import type { AiStreamEvent, AiApprovalMode, AiApprovalScope, ActionPlanStep, Ai
 // forbids the barrel's JIT-compiled schemas (see topologyImports.test.ts).
 import { topologyAiExplanationSchema } from '@breeze/shared/validators/topologyAi';
 import { randomUuid } from '@/lib/randomUuid';
+import type { ChatApprovalPolicyRefusal } from '../lib/chatToolApproval';
 
 export interface AiMessage {
   id: string;
@@ -123,6 +124,12 @@ export interface PendingApproval {
    * until the turn's next event removes it.
    */
   resolution?: AiApprovalOutcome;
+  /**
+   * The approval-security policy refused an approve from this card. The
+   * request is still pending; the card says so and links to it on the
+   * Approvals page.
+   */
+  policyRefusal?: ChatApprovalPolicyRefusal;
 }
 
 /**

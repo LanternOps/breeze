@@ -18,6 +18,7 @@ import ScriptProposalApprovalCard from "./ScriptProposalApprovalCard";
 import ApprovalContentPreview from "./ApprovalContentPreview";
 import type { AiApprovalOutcome, AiApprovalScope, AiApprovalTicketContext, AiScriptRunContext, AiStandingInstructionConflict } from "@breeze/shared";
 import { useStableT } from '@/lib/i18n/useStableT';
+import { approvalsPageHref, type ChatApprovalPolicyRefusal } from '@/lib/chatToolApproval';
 
 // Fallback only: the product default (also `AI_APPROVAL_TIMEOUT_DEFAULT_MINUTES`
 // in @breeze/shared) for an approval card whose server didn't send
@@ -128,6 +129,12 @@ interface AiApprovalDialogProps {
    * and offers nothing to click.
    */
   resolution?: AiApprovalOutcome;
+  /**
+   * The approval-security policy refused an approve from this card. The
+   * request is still pending; the card says so and links to it on the
+   * Approvals page, where the verification the policy asks for is available.
+   */
+  policyRefusal?: ChatApprovalPolicyRefusal;
   /**
    * Prefix for the decision controls' `data-testid`s
    * (`<prefix>-approve` / `-deny` / `-error`). Defaults to `ai-approval`; the
@@ -300,6 +307,7 @@ export default function AiApprovalDialog({
   standingInstructionConflict,
   onIntentDecided,
   resolution,
+  policyRefusal,
   testIdPrefix = "ai-approval",
 }: AiApprovalDialogProps) {
   const { t } = useTranslation("ai");
@@ -640,6 +648,23 @@ export default function AiApprovalDialog({
                 ? t("aiApprovalDialog.expired")
                 : t("aiApprovalDialog.resolvedEnded")}
         </p>
+      )}
+
+      {policyRefusal && !resolution && (
+        <div
+          role="alert"
+          data-testid={`${testIdPrefix}-policy-refused`}
+          className="mt-2 rounded-md border border-amber-500/50 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          <p>{t("aiApprovalDialog.policyRefused")}</p>
+          <a
+            href={approvalsPageHref(policyRefusal.approvalRequestId)}
+            data-testid={`${testIdPrefix}-open-approvals`}
+            className="mt-1 inline-block font-medium underline underline-offset-2 hover:no-underline"
+          >
+            {t("aiApprovalDialog.openInApprovals")}
+          </a>
+        </div>
       )}
 
       {scriptRunContext && <RunContextRow ctx={scriptRunContext} />}

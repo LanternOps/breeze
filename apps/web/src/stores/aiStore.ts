@@ -34,9 +34,9 @@ import {
   type PendingPlan,
   type ActivePlan,
   type ChatRunState,
-  alreadyDecidedOutcome,
 } from './processStreamEvent';
 import { randomUuid } from '@/lib/randomUuid';
+import { decideChatToolExecution } from '@/lib/chatToolApproval';
 
 interface M365Connection {
   id: string;
@@ -1565,29 +1565,27 @@ export const useAiStore = create<AiState>()(
     const { sessionId } = get();
     if (!sessionId) return;
 
-    try {
-      const res = await fetchWithAuth(`/ai/sessions/${sessionId}/approve/${executionId}`, {
-        method: 'POST',
-        body: JSON.stringify({ approved })
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        // #9431: decided elsewhere first — show that decision on the card.
-        const decided = alreadyDecidedOutcome(res.status, data);
-        if (decided) {
-          set((s) => (s.pendingApproval?.executionId === executionId
-            ? { pendingApproval: { ...s.pendingApproval, resolution: decided } }
-            : {}));
-          return;
-        }
-        set({ error: extractApiError(data, 'Failed to process approval. It may have timed out.') });
-        return;
-      }
+    const result = await decideChatToolExecution(
+      `/ai/sessions/${sessionId}/approve/${executionId}`,
+      approved,
+      'Failed to process approval. It may have timed out.',
+    );
+    if (result.kind === 'decided') {
       set({ pendingApproval: null });
-    } catch (err) {
-      console.error('[AI] Approval failed:', err);
-      set({ error: 'Failed to process approval' });
+      return;
     }
+    // #9431: decided elsewhere first — show that decision on the card. A
+    // policy refusal keeps the card pending and links it to Approvals. Any
+    // other failure was already toasted.
+    const patch = result.kind === 'already_decided'
+      ? { resolution: result.outcome }
+      : result.kind === 'policy_refused'
+        ? { policyRefusal: result.refusal }
+        : null;
+    if (!patch) return;
+    set((s) => (s.pendingApproval?.executionId === executionId
+      ? { pendingApproval: { ...s.pendingApproval, ...patch } }
+      : {}));
   },
 
   clearPendingApproval: () => set({ pendingApproval: null }),

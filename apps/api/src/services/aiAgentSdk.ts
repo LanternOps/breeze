@@ -547,6 +547,10 @@ function approvalAuditDetails(
  */
 const INLINE_TOOL_EXECUTION_FAILED_ERROR_CODE = 'tool_execution_failed';
 
+/** A Tier 2 call that needed approval but whose approval request could not be written. */
+const APPROVAL_REQUEST_NOT_CREATED_MESSAGE =
+  'This action needs approval, but the approval request could not be created; it was not run. The user can ask again.';
+
 /** The exact object `callerRefusal` emits for a thrown typed refusal. */
 function isCallerRefusalResult(result: Record<string, unknown>): boolean {
   const payload = result.requiresCallerVerification;
@@ -2826,9 +2830,9 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             return await failMatchedPlanStep(denial);
           }
 
-          // Stamp the intent link onto the ledger row so handleApproval (web
+          // Stamp the intent link onto the ledger row so the chat decision (web
           // chat's POST /ai/sessions/:id/approve/:executionId route,
-          // services/aiAgent.ts) can detect this is an intent-backed execution
+          // services/aiAgent.ts loadSelfDecidableExecution) can detect this is an intent-backed execution
           // and refuse to report a self-approval success for it (whole-branch
           // review CRITICAL-3) — the intents flow is a four-eyes model, decided
           // via the /approvals surface (mobile push or Approvals queue), never
@@ -3630,10 +3634,33 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             );
             approvalRequestId = approvalRow?.id;
           } catch (err) {
-            console.error('[AI-SDK] Failed to create mobile approval_request row:', err);
-            // Non-fatal: SSE approval flow still works for in-app web UI even
-            // without the mobile-readable row. The approve/deny handler simply
-            // won't have an executionId to resolve back to.
+            captureException(err instanceof Error ? err : new Error(String(err)));
+            console.error('[AI-SDK] Failed to create the approval request:', err);
+          }
+
+          // An approve (from chat or the Approvals page) is decided on this
+          // approval request, where the approval-security policy is
+          // evaluated, so without it no card is shown: the call is closed out
+          // and refused instead of offering an Approve that cannot succeed.
+          if (!approvalRequestId) {
+            try {
+              const closed = await withDbAccessContext(
+                { scope: 'organization', orgId: session.orgId, accessibleOrgIds: [session.orgId] },
+                () =>
+                  db
+                    .update(aiToolExecutions)
+                    .set({ status: 'rejected', errorMessage: APPROVAL_REQUEST_NOT_CREATED_MESSAGE })
+                    .where(and(
+                      eq(aiToolExecutions.id, approvalExec!.id),
+                      eq(aiToolExecutions.status, 'pending'),
+                    ))
+              );
+              if (affectedRowCount(closed) > 0) noteToolCall('rejected');
+            } catch (err) {
+              captureException(err instanceof Error ? err : new Error(String(err)));
+              console.error('[AI-SDK] Failed to close out an approval with no approval request:', approvalExec.id, err);
+            }
+            return await failMatchedPlanStep({ allowed: false, error: APPROVAL_REQUEST_NOT_CREATED_MESSAGE });
           }
 
           // Best-effort push notification to the user's mobile device(s).
