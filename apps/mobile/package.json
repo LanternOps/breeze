@@ -60,7 +60,7 @@
   },
   "devDependencies": {
     "@sentry/cli": "3.8.2",
-    "@types/react": "~19.3.0",
+    "@types/react": "~19.3.3",
     "typescript": "~5.9.2",
     "vitest": "^4.1.12"
   },
