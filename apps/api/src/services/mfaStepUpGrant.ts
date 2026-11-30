@@ -83,6 +83,12 @@ export type StepUpOperation =
   // only accepts enabled=true. Turning it OFF is a kill switch and needs no
   // step-up.
   | 'pre_assignment_enable'
+  // Minting or rotating a holding-area deploy key (#8318 wave D-1): each opens
+  // a new way for devices to enroll into the partner's holding area. Mint is
+  // bound to { partnerId, imageLabel }; rotate to { partnerId, deployKeyId }
+  // (the key being rotated). Revoking only closes, so it needs no step-up.
+  | 'deploy_key_mint'
+  | 'deploy_key_rotate'
   // AI script authoring W04 (#5612): enabling the unattended lane on an org
   // is the same class of action as enabling agent act mode — a fresh MFA
   // proof, bound to the org AND to the value being set, so a grant minted to
@@ -433,6 +439,69 @@ export function parkedBulkAssignResourceDigest(items: readonly ParkedAssignResou
 /** Binding for turning ON deploy-key enrollment for one partner. */
 export function preAssignmentEnableResourceDigest(input: { partnerId: string }): `sha256:${string}` {
   const canonical = JSON.stringify({ kind: 'pre_assignment_enable', partnerId: canonicalId(input.partnerId), enabled: true });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Source networks as bound into a deploy-key digest: trimmed, deduplicated
+ * and sorted, so the order an admin typed them in never changes the digest.
+ * Null means "any source" (mint) or "clear the list" (rotate); undefined (rotate
+ * only) means "inherit", kept distinct as the string 'inherit'.
+ */
+function canonicalSourceCidrs(cidrs: readonly string[] | null | undefined): string[] | null | 'inherit' {
+  if (cidrs === undefined) return 'inherit';
+  if (cidrs === null) return null;
+  return [...new Set(cidrs.map((c) => c.trim()))].sort();
+}
+
+/**
+ * Binding for minting a deploy key: the partner, the image label and every
+ * limit the key will carry, so a grant shown for one set of limits cannot
+ * save a wider one. The label is hashed exactly as the route accepts it
+ * (trimmed, case kept); an omitted allow-list is the same as null (any source).
+ */
+export function deployKeyMintResourceDigest(input: {
+  partnerId: string;
+  imageLabel: string;
+  expiresInDays: number;
+  maxUsage: number;
+  maxParked: number;
+  sourceCidrs?: readonly string[] | null;
+}): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'deploy_key_mint',
+    partnerId: canonicalId(input.partnerId),
+    imageLabel: input.imageLabel,
+    expiresInDays: input.expiresInDays,
+    maxUsage: input.maxUsage,
+    maxParked: input.maxParked,
+    sourceCidrs: canonicalSourceCidrs(input.sourceCidrs ?? null),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Binding for rotating one deploy key of one partner, with the successor's
+ * limits. An omitted maxUsage / maxParked / sourceCidrs is inherited from the
+ * old key and bound as such ('inherit'); a null sourceCidrs clears the list.
+ */
+export function deployKeyRotateResourceDigest(input: {
+  partnerId: string;
+  deployKeyId: string;
+  expiresInDays: number;
+  maxUsage?: number;
+  maxParked?: number;
+  sourceCidrs?: readonly string[] | null;
+}): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'deploy_key_rotate',
+    partnerId: canonicalId(input.partnerId),
+    deployKeyId: canonicalId(input.deployKeyId),
+    expiresInDays: input.expiresInDays,
+    maxUsage: input.maxUsage ?? 'inherit',
+    maxParked: input.maxParked ?? 'inherit',
+    sourceCidrs: canonicalSourceCidrs(input.sourceCidrs),
+  });
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
