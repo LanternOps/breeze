@@ -95,6 +95,7 @@
     "verificationFailed": "La verificación se canceló o falló. Inténtalo de nuevo.",
     "alreadyDecided": "Esta solicitud ya fue decidida.",
     "expired": "Esta solicitud venció antes de que se pudiera decidir.",
+    "targetRemoved": "Se eliminó el dispositivo, la sesión o la solicitud a la que correspondía esta aprobación.",
     "decisionFailed": "No se pudo enviar la decisión. Inténtalo de nuevo.",
     "batchStepUp": "Este lote requiere un inicio de sesión más seguro. Aprueba las solicitudes de una en una.",
     "batchNotHomogeneous": "Estas solicitudes ya no se pueden decidir en conjunto.",

@@ -362,13 +362,16 @@ describe('decideApprovalRequest: diagnostic access grant branch', () => {
     expect(auditDiagnosticDecision).toHaveBeenCalledWith(denied, USER_ID, APPROVAL_ID, { selfApproved: false });
   });
 
-  it('404s diagnostic_access_grant_not_found when the grant (or its device/org) is gone', async () => {
+  it('answers the expiry refusal naming target_removed when the grant (or its device/org) is gone', async () => {
     queueApprovalPrefetch(approvalRow());
     queueGrantTarget(null);
 
     const res = await decideApprovalRequest({ auth: AUTH, id: APPROVAL_ID, status: 'approved' });
 
-    expect(res).toEqual({ httpStatus: 404, body: { error: 'diagnostic_access_grant_not_found' } });
+    expect(res).toEqual({
+      httpStatus: 410,
+      body: { error: 'Expired', finalStatus: 'expired', reason: 'target_removed' },
+    });
     expect(isEligibleApprover).not.toHaveBeenCalled();
     expect(db.transaction).not.toHaveBeenCalled();
   });

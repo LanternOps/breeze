@@ -95,6 +95,7 @@
     "verificationFailed": "La vérification a été annulée ou a échoué. Réessayez.",
     "alreadyDecided": "Cette demande a déjà été traitée.",
     "expired": "Cette demande a expiré avant qu’une décision ne soit prise.",
+    "targetRemoved": "L’appareil, la session ou la demande concernés par cette approbation ont été supprimés.",
     "decisionFailed": "Impossible d’envoyer la décision. Réessayez.",
     "batchStepUp": "Ce lot nécessite une connexion plus forte. Approuvez les demandes une par une.",
     "batchNotHomogeneous": "Ces demandes ne peuvent plus être traitées ensemble.",

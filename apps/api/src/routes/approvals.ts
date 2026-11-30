@@ -327,9 +327,12 @@ function makeDiagnosticDecideAuthorizer(
  * `POST /:id/report-suspicious`:
  *   - a PAM row: `pam:approve` in the elevation's org and access to its site;
  *   - a diagnostic read grant row: the decide core's approver rule for it;
+ *   - a row whose target was removed (`targetRemovedAt` set: its PAM
+ *     elevation, grant or execution was deleted, which cleared the link) is
+ *     refused for everyone, because nobody can be shown to hold authority
+ *     over a target that no longer exists;
  *   - any other row (one linked to an AI tool execution, a dev seed or test
- *     approval, or a row whose PAM elevation, grant or execution was deleted,
- *     which clears the link) concerns only the caller and is allowed.
+ *     approval) concerns only the caller and is allowed.
  * A row whose linked target cannot be read when this runs is refused.
  * Targets are read in one query per kind for the given rows, so call it once
  * per page of rows.
@@ -347,6 +350,7 @@ async function makeIntentlessRowAuthorizer(
   const pamDecideAuthorizer = makePamDecideAuthorizer(userId);
   const diagnosticDecideAuthorizer = makeDiagnosticDecideAuthorizer(userId);
   return async (approval) => {
+    if (approval.targetRemovedAt) return false;
     if (approval.elevationRequestId) {
       const target = elevationTargets.get(approval.elevationRequestId);
       return !!target && pamDecideAuthorizer(target);
@@ -530,6 +534,7 @@ async function fetchAuthorizedPendingApprovals(
             eq(approvalRequests.userId, userId),
             eq(approvalRequests.status, 'pending'),
             gt(approvalRequests.expiresAt, new Date()),
+            isNull(approvalRequests.targetRemovedAt),
           ),
         )
         .orderBy(desc(approvalRequests.createdAt), desc(approvalRequests.id)),
@@ -590,6 +595,8 @@ async function fetchAuthorizedRecentApprovals(
         .where(
           and(
             eq(approvalRequests.userId, userId),
+            // A row whose target was removed is listed to nobody.
+            isNull(approvalRequests.targetRemovedAt),
             // Intent-linked rows: the intent reached a terminal status.
             // Unlinked rows (PAM / legacy execution-linked / dev seed) have no
             // intent lifecycle, so fall back to the approval row's own status.

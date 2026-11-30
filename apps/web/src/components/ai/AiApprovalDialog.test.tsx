@@ -300,6 +300,31 @@ describe('intent-backed self-approve (sole operator)', () => {
     fireEvent.click(screen.getByRole('button', { name: /deny/i }));
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
     expect(screen.getByRole('alert')).toHaveTextContent(/expired/i);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/removed/i);
+    expect(screen.queryByRole('button', { name: /deny/i })).toBeNull();
+  });
+
+  it('410 naming target_removed → terminal state saying the target was removed', async () => {
+    decideIntentApproval.mockRejectedValue(
+      new ActionError('Expired', 410, undefined, {
+        error: 'Expired',
+        finalStatus: 'expired',
+        reason: 'target_removed',
+      }),
+    );
+    render(
+      <AiApprovalDialog
+        {...selfProps}
+        intentBacked
+        selfApprovalRequestId="ap-1"
+        onIntentDecided={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /deny/i }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The device, session or request this approval was for has been removed.',
+    );
     expect(screen.queryByRole('button', { name: /deny/i })).toBeNull();
   });
 

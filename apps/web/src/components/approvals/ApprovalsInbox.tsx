@@ -26,6 +26,7 @@ import {
   authenticatorCodeUsable,
   isSelfApprovalForbidden,
   isSiteAccessDenied,
+  isTargetRemovedRefusal,
   type BatchRowResult,
 } from '@/lib/intentApprovals';
 import { loginPathWithNext } from '@/lib/authScope';
@@ -119,6 +120,8 @@ type DecisionErrorKind =
   | 'verificationFailed'
   | 'alreadyDecided'
   | 'expired'
+  /** A 410 naming `target_removed`: what the request was for was removed. */
+  | 'targetRemoved'
   | 'decisionFailed'
   /** Issue #4459 — this row was one of the server's `offending` ids on a
    *  `batch_not_homogeneous` 422: it drifted out of the batchable set (someone
@@ -264,6 +267,9 @@ function classifyDecideError(err: unknown): DecisionErrorKind | null {
     }
     return null;
   }
+  if (err instanceof ActionError && err.status === 410 && isTargetRemovedRefusal(err.body)) {
+    return 'targetRemoved';
+  }
   // An ActionError was already toasted by runAction, but the toast is transient
   // and the row is where the retry lives — so both kinds of failure also get an
   // inline message.
@@ -290,7 +296,7 @@ function rowErrorKind(result: BatchRowResult): DecisionErrorKind {
   // "The decision could not be submitted. Try again." is actively wrong — it
   // invites a retry that cannot succeed.
   if (result.httpStatus === 409) return 'alreadyDecided';
-  if (result.httpStatus === 410) return 'expired';
+  if (result.httpStatus === 410) return isTargetRemovedRefusal(result.body) ? 'targetRemoved' : 'expired';
   return 'decisionFailed';
 }
 

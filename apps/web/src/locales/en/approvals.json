@@ -96,6 +96,7 @@
     "verificationFailed": "Verification was canceled or failed. Try again.",
     "alreadyDecided": "This request was already decided.",
     "expired": "This request expired before it could be decided.",
+    "targetRemoved": "The device, session or request this approval was for has been removed.",
     "decisionFailed": "The decision could not be submitted. Try again.",
     "batchStepUp": "This batch needs a stronger sign-in. Approve the requests one at a time.",
     "batchNotHomogeneous": "These requests can no longer be decided together.",

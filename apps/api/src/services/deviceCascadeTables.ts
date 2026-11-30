@@ -207,9 +207,9 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   'device_workload_runtimes', 'device_workloads',
   // Administrator-approved diagnostic read grants — FK device_id -> devices.id
   // plus a deferred composite (device_id, org_id) -> devices(id, org_id), both
-  // without cascade. approval_requests rows reference it ON DELETE SET NULL;
-  // a BEFORE DELETE trigger expires their pending cards first. Grants for a
-  // deleted device are void.
+  // without cascade. approval_requests rows reference it ON DELETE SET NULL,
+  // and approval_requests_close_on_target_removal closes and marks each one.
+  // Grants for a deleted device are void.
   'diagnostic_access_grants',
   // Durable external-system identity (#3257 W06) — FK (device_id, org_id) ->
   // devices(id, org_id) ON DELETE CASCADE; leaf table, no children.

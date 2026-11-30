@@ -872,6 +872,15 @@ describe('approve: nothing is checked or spent for a request the first checks re
     expect(requireCurrentPasswordStepUp).not.toHaveBeenCalled();
   });
 
+  it('a request whose target was removed: 410 naming the reason, nothing checked', async () => {
+    queueApprovalRow(approvalRow({ targetRemovedAt: new Date(), removedTargetKind: 'elevation_request' }));
+    const res = await postJson('/approvals/appr-1/approve', SECRETS);
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
+    expect(requireFreshMfaStepUp).not.toHaveBeenCalled();
+    expect(requireCurrentPasswordStepUp).not.toHaveBeenCalled();
+  });
+
   it('a malformed acknowledgedPatterns array: 400 before any code is checked', async () => {
     const res = await postJson('/approvals/appr-1/approve', { ...SECRETS, acknowledgedPatterns: [42] });
     expect(res.status).toBe(400);
@@ -883,7 +892,7 @@ describe('approve: nothing is checked or spent for a request the first checks re
     const row = approvalRow({ riskTier: 'low', intentId: null, diagnosticAccessGrantId: 'grant-1' });
     queueApprovalRow(row);
     // The decide core's own read of the same row, then its grant read (empty:
-    // the core refuses with 404, which is all this test needs to stop it).
+    // the core refuses with the expiry 410, which is all this test needs to stop it).
     queueApprovalRow(row);
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn().mockReturnValue({
@@ -893,7 +902,7 @@ describe('approve: nothing is checked or spent for a request the first checks re
       }),
     } as any);
     const res = await postJson('/approvals/appr-1/approve', { reauthMfaCode: '123456' });
-    expect(await res.json()).toEqual({ error: 'diagnostic_access_grant_not_found' });
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
     expect(requireFreshMfaStepUp).not.toHaveBeenCalled();
   });
 
