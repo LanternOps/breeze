@@ -371,7 +371,9 @@ export function convertAutomation(row: AutomationRow, ctx: ConversionContext): C
       if (preApprovable && !isWebhook) {
         candidates.push({ stepId: id, currentTargetCount: ctx.currentTargets ? ctx.currentTargets.count : null });
       } else {
-        findings.push(finding('approval_each_run', i, isWebhook ? 'webhook runs never honour pre-approval' : `actions[${i}] is not pre-approvable`));
+        findings.push(isWebhook
+          ? finding('approval_each_run', i, 'webhook runs never honour pre-approval')
+          : finding('approval_not_preapprovable', i, `actions[${i}] is not pre-approvable`));
       }
       sawScript = true;
       const fleetStepId = id;
