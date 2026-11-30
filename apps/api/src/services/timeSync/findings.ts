@@ -35,6 +35,14 @@ export interface TimeFindingsContext {
     enforceNtp: boolean;
     timezoneAutoFix: boolean;
   } | null;
+  /**
+   * Inventory's view of the device (`devices.is_virtual`). Windows ships
+   * `VMICTimeProvider\Enabled = 1` on every install, physical hardware
+   * included, where the provider has no host to reach. `false` therefore
+   * discounts the registry flag as evidence for `dc_vm_host_sync`; an observed
+   * `vm_host` source still counts. Omitted means unknown and keeps the flag.
+   */
+  deviceIsVirtual?: boolean;
 }
 /**
  * A mark stamped later than this after the snapshot's own `collectedAt` cannot
@@ -139,7 +147,9 @@ export function resolveTimeFindings(
     });
   if (
     ['dc', 'pdc_emulator', 'forest_root_pdc_emulator'].includes(domain.role) &&
-    (config.hostTimeProviderEnabled === true || status.sourceKind === 'vm_host')
+    ((config.hostTimeProviderEnabled === true &&
+      ctx.deviceIsVirtual !== false) ||
+      status.sourceKind === 'vm_host')
   )
     add('dc_vm_host_sync', { role: domain.role });
   const badHost =
