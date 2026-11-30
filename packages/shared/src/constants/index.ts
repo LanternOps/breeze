@@ -31,6 +31,10 @@ export * from './googleDwdScopes';
 // alert resolution reasons. Leaf module, no imports.
 export * from './fixMemory';
 
+// The reason an approval decide's expiry answer names when the request's
+// target was removed. Leaf module, no imports.
+export * from './approvalDecideRefusals';
+
 // Shared AI connection kind lists for registry and gateway dispatch.
 export * from './aiConnectionKinds';
 

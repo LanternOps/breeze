@@ -487,6 +487,46 @@ describe('ApprovalsInbox', () => {
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
+  it.each(['approve', 'deny'] as const)(
+    'says the target was removed for a %s answered 410 naming target_removed',
+    async (decision) => {
+      intentApprovalsMock.decide.mockRejectedValue(
+        new ActionError('Expired', 410, undefined, {
+          error: 'Expired',
+          finalStatus: 'expired',
+          reason: 'target_removed',
+        }),
+      );
+      render(<ApprovalsInbox />);
+      await screen.findByTestId('approval-row-approval-1');
+
+      if (decision === 'approve') {
+        fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+      } else {
+        fireEvent.click(screen.getByTestId('approval-deny-approval-1'));
+        fireEvent.click(await screen.findByTestId('approval-deny-confirm-approval-1'));
+      }
+
+      const error = await screen.findByTestId('approval-error-approval-1');
+      expect(error).toHaveTextContent('The device, session or request this approval was for has been removed.');
+      expect(error).not.toHaveTextContent(/could not be submitted/i);
+      expect(navigateToMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not say the target was removed for an ordinary 410 expiry', async () => {
+    intentApprovalsMock.decide.mockRejectedValue(
+      new ActionError('Expired', 410, undefined, { error: 'Expired', finalStatus: 'expired' }),
+    );
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+
+    const error = await screen.findByTestId('approval-error-approval-1');
+    expect(error).not.toHaveTextContent(/removed/i);
+  });
+
   // Review finding #2: a decide-time 403 `site_ceiling` (the approver holds
   // approvals:decide but is site/exact-device restricted, and the intent is
   // an org-wide-governance grant) used to fall through to the generic
@@ -1019,7 +1059,33 @@ describe('ApprovalsInbox — grouped agent cards and batch decisions', () => {
 
     fireEvent.click(screen.getByTestId(`approval-group-approve-${GROUP_KEY}`));
 
-    expect(await screen.findByTestId('approval-error-ap-b')).toHaveTextContent(/expired/i);
+    const error = await screen.findByTestId('approval-error-ap-b');
+    expect(error).toHaveTextContent(/expired/i);
+    expect(error).not.toHaveTextContent(/removed/i);
+  });
+
+  it('says the target was removed for a per-row 410 naming target_removed', async () => {
+    routeFetch([agentCard('ap-a'), agentCard('ap-b')], {
+      status: 200,
+      payload: {
+        results: [
+          { id: 'ap-a', httpStatus: 200, body: {} },
+          {
+            id: 'ap-b',
+            httpStatus: 410,
+            body: { error: 'Expired', finalStatus: 'expired', reason: 'target_removed' },
+          },
+        ],
+      },
+    });
+    render(<ApprovalsInbox />);
+    await screen.findByTestId(`approval-group-${GROUP_KEY}`);
+
+    fireEvent.click(screen.getByTestId(`approval-group-approve-${GROUP_KEY}`));
+
+    expect(await screen.findByTestId('approval-error-ap-b')).toHaveTextContent(
+      'The device, session or request this approval was for has been removed.',
+    );
   });
 
   it('never batches critical-tier cards: the batch route cannot collect re-auth', async () => {

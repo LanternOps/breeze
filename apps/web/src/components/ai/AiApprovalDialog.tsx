@@ -10,7 +10,12 @@ import {
 } from "lucide-react";
 import { cn, widthPercentClass } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
-import { CeremonyError, decideIntentApproval, FRESH_APPROVER_FACTOR_TOOLS } from "@/lib/intentApprovals";
+import {
+  CeremonyError,
+  decideIntentApproval,
+  FRESH_APPROVER_FACTOR_TOOLS,
+  isTargetRemovedRefusal,
+} from "@/lib/intentApprovals";
 import { ActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
 import { useRunContextLabel } from "../common/RunContext";
@@ -441,7 +446,12 @@ export default function AiApprovalDialog({
       // as the benign "already decided" would hide a security-relevant refusal.
       if (err instanceof ActionError && (err.status === 409 || err.status === 410)) {
         const token = (err.body as { error?: unknown } | null | undefined)?.error;
-        if (err.status === 410) setIntentError(t("aiApprovalDialog.expired"));
+        if (err.status === 410)
+          setIntentError(
+            isTargetRemovedRefusal(err.body)
+              ? t("approvals:errors.targetRemoved")
+              : t("aiApprovalDialog.expired"),
+          );
         else if (token === "digest_mismatch")
           setIntentError(t("aiApprovalDialog.contentChanged"));
         else setIntentError(t("aiApprovalDialog.alreadyDecided"));

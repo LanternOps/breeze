@@ -1,4 +1,8 @@
-import type { AiApprovalScope, ApprovalBatchScope } from '@breeze/shared';
+import {
+  APPROVAL_TARGET_REMOVED_REASON,
+  type AiApprovalScope,
+  type ApprovalBatchScope,
+} from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
 import {
   AssertionChallengeError,
@@ -95,6 +99,16 @@ function errorToken(err: unknown): string | undefined {
   if (!(err instanceof ActionError)) return undefined;
   const body = err.body as { error?: unknown } | null | undefined;
   return typeof body?.error === 'string' ? body.error : undefined;
+}
+
+/**
+ * A decide refusal body (a single decide's ActionError body, or one batch
+ * row's body) for a request that closed because what it was for was removed:
+ * the 410 "Expired" answer naming `reason: 'target_removed'`. An ordinary
+ * expiry names no reason.
+ */
+export function isTargetRemovedRefusal(body: unknown): boolean {
+  return (body as { reason?: unknown } | null | undefined)?.reason === APPROVAL_TARGET_REMOVED_REASON;
 }
 
 /** The server's L3 self-approve rejection (approvals.ts, 403). Same remedy as
@@ -604,7 +618,8 @@ export async function decideIntentApproval(
       // because their fingerprint scan failed.
       treatUnauthorizedAsError: true,
       // A fresh-factor refusal is a retryable scan, not "register a device".
-      friendly: (token: string) => {
+      friendly: (token: string, _message: string, body?: unknown) => {
+        if (isTargetRemovedRefusal(body)) return i18n.t('approvals:errors.targetRemoved');
         if (token === 'MFA_REQUIRED' && opts?.mfaRequiredMessage) return opts.mfaRequiredMessage;
         if (freshFactor && token === 'step_up_required') return i18n.t('ai:aiApprovalDialog.freshFactorRequired');
         return decideErrorCopy(token);
