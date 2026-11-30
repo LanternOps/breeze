@@ -1,6 +1,6 @@
 ---
 title: Chassis health — in-band fan, power, thermal and system-board health for servers
-status: product decisions approved (Todd, 2026-11-30, §11); advisor quorum pending (§12)
+status: product decisions approved (Todd, 2026-11-30, §11); advisor quorum (Fable + Codex gpt-6.2-astra xhigh) recorded in §12
 date: 2026-11-30
 origin: owner request 2026-11-30 ("if the Dell warning light is flashing for any reason on the device, we get something in Breeze too")
 related: "2026-09-23 hardware-raid-monitoring-design (parent; its §2 defers chassis sensors to a follow-on, and its §8 component table was built to take them); #12928 (omreport CRLF fix, the storage half of the same field report)"
@@ -51,7 +51,7 @@ fan, power supply, temperature, voltage, DIMM or the system-board battery is the
 | C3 | Chassis collection is its own source kind, `omreport_chassis`, not extra commands on the existing `omreport` source. | Three existing rules are keyed by source kind and would each misfire: the whole `omreport` source is superseded when any Broadcom CLI is present (correct for storage, wrong for chassis); staleness is applied per source; ingest rejects a snapshot listing a source twice. |
 | C4 | Chassis rows count toward the device hardware rollup and are alertable. | That is the product intent. `bmc` and `collector` stay excluded. |
 | C5 | Chassis rows are hidden from the customer portal in v1. | The portal read model shows every type not explicitly excluded. "Voltages: degraded" is technician-facing; exposing it to end customers is a separate product call. |
-| C6 | The agent must not lose storage health against a server that does not know `chassis`. | Today an unknown component type makes the server reject the **entire** snapshot (422) and the agent drops it without retry. A newer agent against an older self-hosted server would lose all hardware health. See §7. |
+| C6 | The agent must not lose storage health against a server that does not know `chassis`. | Today an unknown component type or source makes the server reject the **entire** snapshot (422) and the agent drops it without retry. A newer agent against an older self-hosted server would lose all hardware health. The server advertises chassis support and the agent stays silent until it does. See §7. |
 | C7 | No new tables or columns. | Rows go in `device_hardware_components`. No tenancy shape, cascade, merge or export-policy registration changes; the enum additions need none. |
 
 ## 4. Data model
@@ -107,11 +107,21 @@ a hardware failure.
 - **Shared constants:** add `chassis` to `HARDWARE_COMPONENT_TYPES` and
   `AGENT_REPORTABLE_COMPONENT_TYPES`; its states and health map; `omreport_chassis` to
   `HARDWARE_SOURCES` and `RAID_TIER_SOURCES`.
-- **Ingest:** no logic change; the rollup already includes every type except `bmc` and
-  `collector`. The intrusion cap is applied in `deriveHardwareHealth`.
-- **Monitors:** add `chassis` to the component-type filter list; new built-in monitor
-  `chassis_problem` (warning at `degraded`, critical at `failed`, same streak and
-  cooldown shape as `cache_battery_problem`); bump `BUILT_IN_MONITORS_VERSION` to 6.
+- **Schema:** add the values to both hard-coded Drizzle enums in
+  `db/schema/hardwareHealth.ts`.
+- **Ingest:** validation stays strict (§7). The rollup already includes every type
+  except `bmc` and `collector`. The intrusion cap is applied in `deriveHardwareHealth`.
+- **Capability:** the heartbeat `hardware_monitoring` settings payload gains
+  `chassis: true` (§7).
+- **Monitors:** add `chassis` to the component-type filter list. A monitor fires with
+  one configured severity for all its subjects, so this is **two** built-in monitors:
+  `chassis_degraded` (warning, subsystem health warning) and `chassis_failed`
+  (critical, subsystem health critical), with the same streak and cooldown shape as
+  `cache_battery_problem`. Bump `BUILT_IN_MONITORS_VERSION` to 6.
+- **Removal and retirement:** a subsystem absent from a complete `omreport_chassis`
+  report leaves the rollup immediately, and its open alert is retired by the existing
+  reaper. A failed or partial collection never starts that timer. This is the existing
+  behaviour for parentless rows; W01 adds a test pinning it for `chassis`.
 - **Alert titles:** label "Chassis"; the title names the subsystem, e.g. "Chassis:
   Power supplies degraded".
 - **Portal:** add `chassis` to the excluded types (C5).
@@ -122,16 +132,28 @@ a hardware failure.
 
 ## 7. Version skew (C6)
 
-Rollout order is server first, then agents. That covers hosted. It does not cover a
-self-hoster who updates agents before the server, so two changes ship with this work:
+The server validates component types and source names before ingest runs, and rejects
+the whole snapshot on any value it does not know. So a newer agent must not send
+`chassis` rows, **or even an `unavailable` report for the `omreport_chassis` source**,
+to a server that predates this work.
 
-1. **Agent fallback.** On a 422 `invalid_snapshot`, the agent resends the same snapshot
-   with `chassis` components and the `omreport_chassis` source removed, and suppresses
-   chassis collection for 24 hours. Storage health keeps flowing.
-2. **Server tolerance, forward-looking.** Ingest drops components whose type it does
-   not know and records a source warning, instead of rejecting the snapshot. This does
-   nothing for servers already deployed; it stops the next new type from needing the
-   same fallback.
+**Capability flag.** The server already pushes `hardware_monitoring` settings to the
+agent in the heartbeat response (`enabled`, the two poll intervals). It gains
+`chassis: true`. The agent registers and reports the `omreport_chassis` source only
+after it has received that flag, and stops if a later settings update omits it. An old
+server never sends the flag, so nothing changes for it. Chassis collection starts on
+the first settings update after the server is upgraded, with no blind period.
+
+**Ingest stays strict.** The first draft proposed having ingest drop component types
+it does not know instead of rejecting. That is withdrawn: a silently dropped row makes
+a previously known fault look absent, and absence from a complete report is exactly
+what retires an alert.
+
+**Capacity.** The agent keeps the first 2,000 rows and then trims from the tail for
+the byte limit. Chassis rows are few (at most nine) and bounded, so the agent reserves
+room for them ahead of trimming, and any source that loses rows to trimming is marked
+incomplete. Otherwise a critical fan could be trimmed on every poll on a host with
+very large arrays.
 
 ## 8. Web
 
@@ -147,11 +169,11 @@ self-hoster who updates agents before the server, so two changes ship with this 
 
 | Wave | Content | Ships in |
 |---|---|---|
-| W01 | Shared constants, migrations, ingest tolerance (§7.2), monitor + alert label, portal exclusion, AI tool text, docs | API |
+| W01 | Shared constants, schema enums, migrations, capability flag (§7), two monitors + alert label, portal exclusion, AI tool text, docs | API |
 | W02 | Chassis card, monitor option, locales | Web |
-| W03 | `omreport_chassis` source, 422 fallback (§7.1), fixtures | Agent |
+| W03 | `omreport_chassis` source gated on the capability flag (§7), reserved capacity, fixtures | Agent |
 
-W03 must not release before W01 is deployed to hosted.
+W03 is safe to release before W01 reaches a given server: without the flag the agent does nothing new.
 
 ## 10. Later sources (not designed here)
 
@@ -173,8 +195,18 @@ Servers without OMSA get nothing from v1. The likely next sources, each its own 
 capture and one from an older PowerEdge generation (R7x0 or earlier) are needed to
 confirm the `omreport chassis` table is the same there.
 
-## 12. Review status
+## 12. Advisor quorum (2026-11-30)
 
-- Advisor quorum (independent second opinion on C1, C3 and §7, which touch the agent
-  wire contract) has **not** been run.
-- No code has been written. Touchpoint list was taken from a read of current `main`.
+Independent read-only opinion from Codex gpt-6.2-astra at xhigh, checked against the
+code before adoption.
+
+| Point | Outcome |
+|---|---|
+| C1, new `chassis` type | Agreed. |
+| C3, separate `omreport_chassis` source kind | Agreed. Added reason: each source has one completeness flag and one circuit breaker, so combined commands would let healthy storage rows mask repeated chassis failures. |
+| §7, version skew | **Changed.** The draft's "resend without chassis on a 422" was replaced by the capability flag: a 422 also covers unrelated faults, the agent keeps only the status code, and even an `unavailable` source report would be rejected. |
+| §7, tolerant ingest | **Withdrawn.** Dropping unknown types can retire a real alert. |
+| Monitor severity | **Changed.** One monitor carries one severity, so the single `chassis_problem` monitor became two. |
+| Capacity and retirement | Added to §6 and §7. |
+
+No code has been written. Touchpoints were taken from a read of current `main`.
