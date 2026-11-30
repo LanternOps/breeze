@@ -1080,6 +1080,8 @@
     "snoozeWeek": "7 jours",
     "dismiss": "Ignorer",
     "resolve": "Résoudre",
+    "discuss": "Discuter",
+    "discussDraft": "Travaillons sur cette préoccupation : {{summary}}",
     "resolveOutcomePlaceholder": "Qu'est-il arrivé?",
     "resolveSubmit": "Marquer comme résolu",
     "snoozed": "Reporté",

@@ -102,6 +102,20 @@ export type WispTalkFocusRequest = {
 
 let wispTalkSequence = 0;
 
+/** What the last talk flow put in the composer, to tell it from text the user typed. */
+let lastTalkPrefill: string | null = null;
+
+/**
+ * The composer text after a talk flow. Anything the user typed stays; an
+ * earlier prefill nobody touched gives way to the new one, or a second
+ * "Talk to Wisp" / "Discuss" would pin its record and leave the old draft.
+ */
+function talkPrefill(current: string, target: WispTalkTarget): string {
+  if (current && current !== lastTalkPrefill) return current;
+  lastTalkPrefill = target.draft || i18n.t('ai:wisp.talk.draft', { label: target.label, defaultValue: 'About {{label}}: ' });
+  return lastTalkPrefill;
+}
+
 interface AiState {
   isOpen: boolean;
   sessionId: string | null;
@@ -1930,7 +1944,7 @@ export const useAiStore = create<AiState>()(
       throw new WispTalkError('session_create_failed', error ?? 'Failed to create session', { status: errorStatus ?? undefined });
     }
     set((state) => ({
-      composerDraft: state.composerDraft || i18n.t('ai:wisp.talk.draft', { label: target.label, defaultValue: 'About {{label}}: ' }),
+      composerDraft: talkPrefill(state.composerDraft, target),
       composerFocusRequest: state.composerFocusRequest + 1,
       showHistory: false,
     }));
@@ -2023,7 +2037,7 @@ export const useAiStore = create<AiState>()(
     if (sequence !== wispTalkSequence || sessionOwnerToken !== pinOwner
         || get().sessionId !== sessionId || get().wisp?.grantId !== grant.grantId) return 'superseded';
     set((state) => ({
-      composerDraft: state.composerDraft || i18n.t('ai:wisp.talk.draft', { label: target.label, defaultValue: 'About {{label}}: ' }),
+      composerDraft: talkPrefill(state.composerDraft, target),
       composerFocusRequest: state.composerFocusRequest + 1,
       showHistory: false,
     }));

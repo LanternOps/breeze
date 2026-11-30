@@ -49,6 +49,37 @@ describe('WispTalkButton', () => {
     await waitFor(() => expect(h.plain).toHaveBeenCalledWith(target));
     expect(h.fetch).not.toHaveBeenCalled(); expect(h.talk).not.toHaveBeenCalled();
   });
+  it('a host can name the button, supply the draft, and use the compact left-aligned form (concern cards)', async () => {
+    h.wisp = { threadId: 'store', grantId: 'g1', status: 'active' };
+    render(<WispTalkButton {...target} size="xs" text="Discuss" draft="Let's work on this concern: x" align="left" />);
+    const button = await screen.findByTestId('wisp-talk-button');
+    expect(button).toHaveTextContent('Discuss');
+    expect(button.className).toContain('text-[11px]');
+    // One radius and one weight: the card's own buttons are `rounded`, normal weight.
+    expect(button.className).not.toContain('rounded-md');
+    expect(button.className).not.toContain('font-medium');
+    fireEvent.click(button);
+    await waitFor(() => expect(h.talk).toHaveBeenCalledWith({ ...target, draft: "Let's work on this concern: x" }));
+  });
+
+  it("the host's button name applies only under a grant: without one it still says it opens plain AI", async () => {
+    h.server = false;
+    render(<WispTalkButton {...target} text="Discuss" />);
+    expect(await screen.findByTestId('wisp-talk-button')).toHaveTextContent('Ask AI about this');
+  });
+
+  it('align="left" anchors the focus confirmation to the left edge (a rail card would clip it otherwise)', async () => {
+    h.wisp = { threadId: 'store', grantId: 'g1', status: 'active', focusOrgId: 'o0' };
+    h.talk.mockImplementation(() => new Promise(() => {}));
+    const { rerender } = render(<WispTalkButton {...target} align="left" />);
+    fireEvent.click(await screen.findByTestId('wisp-talk-button'));
+    h.request = { target, from: 'A', to: 'B', resolve: vi.fn() };
+    rerender(<WispTalkButton {...target} align="left" />);
+    const popover = await screen.findByTestId('wisp-talk-focus-popover');
+    expect(popover.className).toContain('left-0');
+    expect(popover.className).not.toContain('right-0');
+  });
+
   it('uses the active store thread without a lookup and delegates the target including label', async () => {
     h.wisp = { threadId: 'store', grantId: 'g1', status: 'active' };
     render(<WispTalkButton {...target} />);

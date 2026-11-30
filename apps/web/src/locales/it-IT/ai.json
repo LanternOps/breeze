@@ -1080,6 +1080,8 @@
     "snoozeWeek": "7 giorni",
     "dismiss": "Ignora",
     "resolve": "Risolvi",
+    "discuss": "Discuti",
+    "discussDraft": "Lavoriamo su questa segnalazione: {{summary}}",
     "resolveOutcomePlaceholder": "Cosa è successo?",
     "resolveSubmit": "Segna come risolta",
     "snoozed": "Posticipata",
