@@ -31,6 +31,9 @@ export function computeWarrantyStatus(endDate: string | null, warnDays = 90): Wa
 }
 
 const SYNC_CADENCE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+// A failed lookup (vendor outage, rejected credential) retries sooner than the
+// weekly cadence: the device's coverage has not been re-checked at all.
+const FAILED_SYNC_RETRY_MS = 24 * 60 * 60 * 1000; // 1 day
 
 export interface SyncWarrantyOptions {
   /**
@@ -263,7 +266,11 @@ async function upsertWarranty(
     : 'unknown';
 
   const now = new Date();
-  const nextSyncAt = new Date(now.getTime() + SYNC_CADENCE_MS);
+  // A lookup that errored learned nothing about the subject's coverage.
+  const failed = Boolean(result.error);
+  const nextSyncAt = new Date(
+    now.getTime() + (failed ? FAILED_SYNC_RETRY_MS : SYNC_CADENCE_MS),
+  );
 
   // Exactly one subject column is non-null — device_warranty_one_subject_chk
   // rejects any other combination with 23514, and the two partial unique
@@ -302,20 +309,31 @@ async function upsertWarranty(
     .onConflictDoUpdate({
       target: conflictTarget,
       targetWhere: conflictWhere,
-      set: {
-        orgId,
-        manufacturer: normalizeManufacturer(manufacturer),
-        serialNumber,
-        status,
-        warrantyStartDate: result.warrantyStartDate,
-        warrantyEndDate: result.warrantyEndDate,
-        entitlements: result.entitlements,
-        dataSource: 'provider',
-        lastSyncAt: now,
-        lastSyncError: result.error ?? null,
-        nextSyncAt,
-        updatedAt: now,
-      },
+      // On a failed lookup only the sync bookkeeping moves. The coverage
+      // already on record (status, dates, entitlements, and whichever source
+      // supplied them) stays: a rejected credential once blanked warranty data
+      // for every Dell device until the next successful weekly sync.
+      set: failed
+        ? {
+            lastSyncAt: now,
+            lastSyncError: result.error ?? null,
+            nextSyncAt,
+            updatedAt: now,
+          }
+        : {
+            orgId,
+            manufacturer: normalizeManufacturer(manufacturer),
+            serialNumber,
+            status,
+            warrantyStartDate: result.warrantyStartDate,
+            warrantyEndDate: result.warrantyEndDate,
+            entitlements: result.entitlements,
+            dataSource: 'provider',
+            lastSyncAt: now,
+            lastSyncError: null,
+            nextSyncAt,
+            updatedAt: now,
+          },
     });
 
   await recordVendorShipDate(subject, result.shipDate ?? null);
