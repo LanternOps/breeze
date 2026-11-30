@@ -144,6 +144,19 @@ describe('ThemingSettings time format (#12619)', () => {
     );
   });
 
+  it('keeps a time format saved on the server when this browser has none stored', async () => {
+    const user = userEvent.setup();
+    render(<ThemingSettings preferences={{ timeFormat: '12h' }} />);
+    expect(window.localStorage.getItem('breeze.timeFormat')).toBeNull();
+
+    await user.click(screen.getByText('Deutsch (Deutschland)'));
+
+    expect(mocks.saveUserPreferences).toHaveBeenCalledWith(
+      expect.objectContaining({ locale: 'de-DE', timeFormat: '12h' }),
+      expect.any(String),
+    );
+  });
+
   it('shows a 12-hour example on the 12-hour option in every locale', () => {
     const bundles = import.meta.glob<{ default: { themingSettings?: { pM?: string } } }>(
       '../../locales/*/settings.json',

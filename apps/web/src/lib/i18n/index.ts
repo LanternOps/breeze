@@ -5,8 +5,9 @@
 // every other locale is code-split and loaded on demand, so adding thousands
 // of keys does not grow the common island bundle for English users.
 //
-// SSR intentionally renders English; the resolved client locale applies during
-// hydration. Cookie-based SSR locale selection is deferred beyond Phase 2.
+// React islands render English on the server (eager resources); the resolved
+// client locale applies after hydration. The `.astro` shells (titles, static
+// headings) render in the request's locale via `tServer` (./server.ts).
 import i18next, { type Resource } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import * as Sentry from '@sentry/astro';
@@ -47,16 +48,24 @@ export const TITLE_KEY_META_NAME = 'breeze-title-key';
 
 /**
  * Keep browser-owned metadata aligned with the language rendered by React islands.
+ * Runs at start-up, on every language change and on `astro:page-load`.
  *
  * The server renders `<title>` in the locale it was given (the locale cookie,
  * else Accept-Language). When that is not the reader's language, for example
  * the first page after sign-in on a new browser, the title is re-translated
  * here from the page's own `titleKey` (#12619). Pages that set a literal
  * `title` instead keep it.
+ *
+ * The title is left alone while i18next is not yet on the locale the page is
+ * meant to show (the stored locale applies only after hydration), so a title
+ * the server already rendered in that locale is not flipped to English first.
  */
 export function syncDocumentLocaleMetadata(targetDocument: Document = document): void {
   const locale = i18next.resolvedLanguage ?? i18next.language ?? 'en';
   targetDocument.documentElement.lang = locale;
+
+  const intendedLocale = fallbackFormattingLocale ?? readResolvedLocalePreference();
+  if (i18next.language !== intendedLocale) return;
 
   const titleKey = targetDocument
     .querySelector<HTMLMetaElement>(`meta[name="${TITLE_KEY_META_NAME}"]`)

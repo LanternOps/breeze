@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TITLE_KEY_META_NAME } from './index';
 
 const webSrcDir = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const enPagesPath = join(webSrcDir, 'locales/en/pages.json');
@@ -53,5 +54,25 @@ describe('titleKey usage', () => {
     }
 
     expect(problems, problems.join('\n')).toEqual([]);
+  });
+
+  // #12619: the client re-translates the title from this meta tag when the
+  // server rendered it in another locale. A layout that renders a titleKey
+  // title without it leaves that page's tab title in the server's language.
+  it('every layout that renders a titleKey title also emits the title-key meta tag', () => {
+    const problems: string[] = [];
+    for (const file of walkAstroFiles(join(webSrcDir, 'layouts'))) {
+      const source = readFileSync(file, 'utf8');
+      if (!/tServer\([^)]*titleKey\)/.test(source)) continue;
+      if (!source.includes(`<meta name="${TITLE_KEY_META_NAME}" content={titleKey} />`)) {
+        problems.push(`${file}: renders a titleKey title but no <meta name="${TITLE_KEY_META_NAME}">`);
+      }
+    }
+    expect(problems, problems.join('\n')).toEqual([]);
+  });
+
+  it('DashboardLayout passes titleKey through to Layout', () => {
+    const source = readFileSync(join(webSrcDir, 'layouts/DashboardLayout.astro'), 'utf8');
+    expect(source).toMatch(/<Layout[^>]*titleKey=\{titleKey\}/);
   });
 });

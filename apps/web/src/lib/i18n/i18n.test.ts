@@ -82,6 +82,7 @@ describe('i18n runtime (namespaced, lazy locales)', () => {
   });
 
   it('synchronizes the document language and localized page title', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'pt-BR');
     setTitleKey('titles.dashboard', 'Dashboard | Breeze RMM');
     await loadLocale('pt-BR');
     await i18n.changeLanguage('pt-BR');
@@ -104,6 +105,7 @@ describe('i18n runtime (namespaced, lazy locales)', () => {
   // Accept-Language). When that is not the reader's language, the client must
   // correct it for every page with a titleKey, not a hand-kept list of paths.
   it('translates the title of any page that declares a titleKey (#12619)', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
     await loadLocale('de-DE');
     await i18n.changeLanguage('de-DE');
 
@@ -117,6 +119,7 @@ describe('i18n runtime (namespaced, lazy locales)', () => {
   });
 
   it('keeps the item name a detail page put in front of the title', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
     await loadLocale('de-DE');
     setTitleKey('titles.jobsDetail', 'Edit Job | Breeze RMM');
     setPageItemPrefix('Daily cleanup · ');
@@ -127,6 +130,18 @@ describe('i18n runtime (namespaced, lazy locales)', () => {
     } finally {
       setPageItemPrefix(null);
     }
+  });
+
+  it('does not turn a localized server title English while the stored locale is still loading', () => {
+    // Full page load: the server rendered German from the cookie, i18next
+    // still starts in English until the stored locale applies after hydration.
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+    setTitleKey('titles.flows', 'Abläufe | Breeze RMM');
+    expect(i18n.language).toBe('en');
+
+    syncDocumentLocaleMetadata(document);
+
+    expect(document.title).toBe('Abläufe | Breeze RMM');
   });
 
   it('leaves the title alone on a page without a titleKey', async () => {
