@@ -3676,6 +3676,7 @@
       "pausedBadge": "Duraklatıldı",
       "unclassified": "Düzeltme türüne göre sınıflandırılamayan eski öneriler: {{n}}.",
       "legacyOmitted": "Burada sayılmayan eski öneriler: {{n}}.",
+      "droppedOperations": "Gösterilemeyen düzeltme türleri: {{n}}. Toplamlar bunları yine de sayar.",
       "groups": {
         "proposals": "Öneriler",
         "outcomes": "Ne oldu",
@@ -3723,6 +3724,7 @@
         "unknownDevice": "artık listede olmayan bir cihaz",
         "none": "Duraklatılmış düzeltme yok.",
         "error": "Duraklatılan düzeltmeler yüklenemedi.",
+        "incomplete": "Duraklatılmış bazı düzeltmeler gösterilemedi. Bir karar vermeden önce yeniden deneyin.",
         "more": "Daha fazla göster",
         "moreError": "Daha fazlası yüklenemedi. Yeniden deneyin."
       },
@@ -3748,6 +3750,7 @@
         "invalidCode": "Bu kod çalışmadı. Yeni bir kod girin.",
         "stepUpUnavailable": "Breeze sizin olduğunuzu doğrulayamadı. Yeniden deneyin.",
         "done": "İşaretlenen: {{n}}.",
+        "sentUnread": "Gönderildi. Aşağıdaki liste Breeze’in şu anda tuttuğu kayıtlardır.",
         "alreadyAcknowledged": "Bunların {{n}} tanesini başka biri zaten işaretlemişti.",
         "stillSuspended": "Bu düzeltme duraklatılmış durumda: başka hataların da incelenmesi gerekiyor."
       }

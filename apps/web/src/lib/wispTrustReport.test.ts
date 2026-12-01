@@ -75,7 +75,7 @@ describe('parseWispTrustReport', () => {
     expect(parseWispTrustReport({ ...report(), withheld: 'nope' })).toBeNull();
   });
   it('round-trips a full valid report', () => {
-    expect(parseWispTrustReport(report())).toEqual(report());
+    expect(parseWispTrustReport(report())).toEqual({ ...report(), droppedOperations: 0 });
   });
   it('drops unknown fields at the top, on rows, counts and graduation', () => {
     const wire = report({
@@ -83,7 +83,7 @@ describe('parseWispTrustReport', () => {
       totals: { ...counts(10), extra: 1 },
       operations: [row({ extra: 1, counts: { ...counts(), extra: 1 }, graduation: { ...graduation(), extra: 1 } })],
     });
-    expect(parseWispTrustReport(wire)).toEqual(report());
+    expect(parseWispTrustReport(wire)).toEqual({ ...report(), droppedOperations: 0 });
   });
   it.each([
     ['orgId missing', { orgId: undefined }],
@@ -138,13 +138,20 @@ describe('parseWispTrustReport', () => {
       { ...graduation(), assessmentVerified: -1 },
       { ...graduation(), bar: 1.5 },
       { ...graduation(), promoted: 'yes' },
-      { ...graduation(), blockedReason: 'nonsense' },
       { ...graduation(), blockedReason: undefined },
       { assessmentVerified: 1, bar: 2, blockedReason: null },
     ];
     for (const g of bads) {
       expect(opsOf(parseWispTrustReport(report({ operations: [row({ graduation: g })] })))).toEqual([{ ...row(), graduation: null }]);
     }
+  });
+  it('keeps the bar when the blocked reason is one this build does not know, without a reason', () => {
+    const g = { ...graduation(), blockedReason: 'nonsense' };
+    expect(opsOf(parseWispTrustReport(report({ operations: [row({ graduation: g })] })))?.[0].graduation).toEqual({ ...graduation(), blockedReason: null });
+  });
+  it('counts the rows it drops, so the page can say some kinds of fix are not shown', () => {
+    const out = parseWispTrustReport(report({ operations: [row({ opKey: '' }), row({ opKey: 'b' }), row({ adverseCount: -1 })] }));
+    expect(out && 'droppedOperations' in out ? out.droppedOperations : null).toBe(2);
   });
   it('keeps a null graduation and each known blocked reason', () => {
     expect(opsOf(parseWispTrustReport(report({ operations: [row({ graduation: null })] })))?.[0].graduation).toBeNull();
@@ -169,21 +176,21 @@ describe('parseWispSuspensionPage', () => {
   };
 
   it('reads a valid page', () => {
-    expect(parseWispSuspensionPage(page())).toEqual(page());
-    expect(parseWispSuspensionPage(page({ next: null }))).toEqual(page({ next: null }));
+    expect(parseWispSuspensionPage(page())).toEqual({ ...page(), dropped: 0 });
+    expect(parseWispSuspensionPage(page({ next: null }))).toEqual({ ...page({ next: null }), dropped: 0 });
   });
   it('reads the withheld variant and rejects another', () => {
     expect(parseWispSuspensionPage({ withheld: 'site_restricted', items: [] })).toEqual({ withheld: 'site_restricted' });
     expect(parseWispSuspensionPage({ withheld: 'x' })).toBeNull();
   });
   it('drops unknown fields', () => {
-    expect(parseWispSuspensionPage({ items: [{ ...item(), extra: 1 }], next: null, extra: 1 })).toEqual({ items: [item()], next: null });
+    expect(parseWispSuspensionPage({ items: [{ ...item(), extra: 1 }], next: null, extra: 1 })).toEqual({ items: [item()], next: null, dropped: 0 });
   });
   it.each(['2026-12-01T10:00:00.123456Z', '2026-12-01T10:00:00+00:00', '2026-12-01T10:00:00Z', '2026-12-01T12:00:00.5+02:00'])(
     'keeps adverseAt %s byte for byte, on items and next',
     (adverseAt) => {
       const out = parseWispSuspensionPage({ items: [item({ adverseAt })], next: { adverseAt, intentId: I2 } });
-      expect(out).toEqual({ items: [item({ adverseAt })], next: { adverseAt, intentId: I2 } });
+      expect(out).toEqual({ items: [item({ adverseAt })], next: { adverseAt, intentId: I2 }, dropped: 0 });
     },
   );
   it('drops items with a bad intentId, kind, opKey or adverseAt', () => {
@@ -196,21 +203,24 @@ describe('parseWispSuspensionPage', () => {
     expect(items({ items: [item({ adverseAt: 5 })], next: null })).toEqual([]);
     expect(items({ items: ['x', null, item({ kind: 'did_not_hold' })], next: null })).toEqual([item({ kind: 'did_not_hold' })]);
   });
+  it('counts the attempts it drops, so the page never reads "nothing paused" over a hidden one', () => {
+    const out = parseWispSuspensionPage({ items: ['x', item({ kind: 'weird' }), item()], next: null });
+    expect(out && 'dropped' in out ? out.dropped : null).toBe(2);
+  });
   it('reads a deviceName of the wrong type as null', () => {
     for (const deviceName of [5, undefined, {}, true]) {
       expect(items({ items: [item({ deviceName })], next: null })).toEqual([item({ deviceName: null })]);
     }
     expect(items({ items: [item({ deviceName: null })], next: null })).toEqual([item({ deviceName: null })]);
   });
-  it('caps items at 50, in order', () => {
-    const many = Array.from({ length: 60 }, (_, i) => item({ opKey: `op-${i}` }));
-    const got = items({ items: many, next: null });
-    expect(got).toHaveLength(50);
-    expect(got?.map((i) => i.opKey)).toEqual(many.slice(0, 50).map((i) => i.opKey));
+  it('refuses a page of more than 50: the cursor would skip the rest unseen', () => {
+    const fifty = Array.from({ length: 50 }, (_, i) => item({ opKey: `op-${i}` }));
+    expect(items({ items: fifty, next: null })).toHaveLength(50);
+    expect(parseWispSuspensionPage({ items: [...fifty, item()], next: null })).toBeNull();
   });
-  it('turns a malformed next into null', () => {
+  it('refuses a page whose next cursor is malformed: paging must not stop silently', () => {
     for (const next of [undefined, 'x', [], { adverseAt: 'bad', intentId: I2 }, { adverseAt: '2026-12-01T10:00:00Z', intentId: 'bad' }, { adverseAt: '2026-12-01T10:00:00Z' }, { intentId: I2 }]) {
-      expect(parseWispSuspensionPage({ items: [item()], next })).toEqual({ items: [item()], next: null });
+      expect(parseWispSuspensionPage({ items: [item()], next })).toBeNull();
     }
   });
   it('returns null when items is not an array or the body is not an object', () => {

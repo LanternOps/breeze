@@ -3676,6 +3676,7 @@
       "pausedBadge": "Pausiert",
       "unclassified": "Ältere Vorschläge, die sich keiner Art von Korrektur zuordnen ließen: {{n}}.",
       "legacyOmitted": "Ältere Vorschläge, die hier nicht mitgezählt werden: {{n}}.",
+      "droppedOperations": "Arten von Korrekturen, die nicht angezeigt werden konnten: {{n}}. Die Summen zählen sie trotzdem.",
       "groups": {
         "proposals": "Vorschläge",
         "outcomes": "Was passiert ist",
@@ -3723,6 +3724,7 @@
         "unknownDevice": "einem Gerät, das nicht mehr aufgeführt ist",
         "none": "Keine Korrektur ist pausiert.",
         "error": "Die pausierten Korrekturen konnten nicht geladen werden.",
+        "incomplete": "Einige pausierte Korrekturen konnten nicht angezeigt werden. Versuchen Sie es erneut, bevor Sie etwas entscheiden.",
         "more": "Mehr anzeigen",
         "moreError": "Weitere Einträge konnten nicht geladen werden. Versuchen Sie es erneut."
       },
@@ -3748,6 +3750,7 @@
         "invalidCode": "Dieser Code hat nicht funktioniert. Geben Sie einen neuen ein.",
         "stepUpUnavailable": "Breeze konnte nicht bestätigen, dass Sie es sind. Versuchen Sie es erneut.",
         "done": "Bestätigt: {{n}}.",
+        "sentUnread": "Gesendet. Die Liste unten zeigt, was Breeze jetzt gespeichert hat.",
         "alreadyAcknowledged": "Jemand anderes hatte {{n}} davon bereits bestätigt.",
         "stillSuspended": "Diese Korrektur bleibt pausiert: Weitere Fehler müssen noch geprüft werden."
       }

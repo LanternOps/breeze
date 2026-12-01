@@ -3676,6 +3676,7 @@
       "pausedBadge": "Paused",
       "unclassified": "Older proposals that could not be sorted by kind of fix: {{n}}.",
       "legacyOmitted": "Older proposals not counted here: {{n}}.",
+      "droppedOperations": "Kinds of fix that could not be shown: {{n}}. The totals still count them.",
       "groups": {
         "proposals": "Proposals",
         "outcomes": "What happened",
@@ -3723,6 +3724,7 @@
         "unknownDevice": "a device that is no longer listed",
         "none": "No fix is paused.",
         "error": "Couldn't load the paused fixes.",
+        "incomplete": "Some paused fixes could not be shown. Try again before deciding anything.",
         "more": "Show more",
         "moreError": "Couldn't load more. Try again."
       },
@@ -3748,6 +3750,7 @@
         "invalidCode": "That code did not work. Enter a new one.",
         "stepUpUnavailable": "Breeze could not confirm it is you. Try again.",
         "done": "Acknowledged: {{n}}.",
+        "sentUnread": "Sent. The list below is what Breeze holds now.",
         "alreadyAcknowledged": "Someone else had already acknowledged {{n}} of them.",
         "stillSuspended": "This fix is still paused: other failures still need review."
       }

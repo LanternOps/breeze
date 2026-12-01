@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { WISP_ASSESSMENT_BLOCKED_REASONS } from '@breeze/shared';
 import type { WispAdverseAttemptDto, WispTrustCounts, WispTrustReportDto } from '@breeze/shared';
 import { WISP_TRUST_COUNT_KEYS } from '@/lib/wispTrustReport';
 
@@ -137,6 +138,37 @@ describe('WispTrustSection: the report', () => {
     expectPersonText(screen.getByTestId('wisp-trust-section'));
   });
 
+  it.each(WISP_ASSESSMENT_BLOCKED_REASONS)('the blocked reason %s reads as a sentence, never a key', async (blockedReason) => {
+    route.report = () => json(200, { data: report({
+      operations: [{ opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 1, bar: 25, blockedReason, promoted: false }, adverseCount: 0 }],
+    }) });
+    await mount();
+    const bar = screen.getByTestId('wisp-trust-bar-0');
+    expectPersonText(bar);
+    expect(bar.textContent).not.toContain(blockedReason);
+  });
+
+  it('a promoted kind of fix says people approved it for policy decisions', async () => {
+    route.report = () => json(200, { data: report({
+      operations: [{ opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 30, bar: 25, blockedReason: null, promoted: true }, adverseCount: 0 }],
+    }) });
+    await mount();
+    expect(screen.getByTestId('wisp-trust-bar-0')).toHaveTextContent('People have approved this fix for decisions by policy.');
+  });
+
+  it('a kind of fix the page could not read is said, not hidden', async () => {
+    route.report = () => json(200, { data: { ...report(), operations: [...report().operations, { opKey: '', counts: counts(3), graduation: null, adverseCount: 1 }] } });
+    await mount();
+    expect(screen.getByTestId('wisp-trust-dropped-operations')).toHaveTextContent('could not be shown');
+  });
+
+  it('an empty period still says when older proposals are not counted', async () => {
+    route.report = () => json(200, { data: report({ totals: { ...counts(0), proposed: 0 }, operations: [], legacyRowsOmitted: 4 }) });
+    render(<WispTrustSection window={30} />);
+    await screen.findByTestId('wisp-trust-empty');
+    expect(screen.getByTestId('wisp-trust-legacy-omitted')).toHaveTextContent('4');
+  });
+
   it('says plainly when older proposals are not sorted or not counted', async () => {
     route.report = () => json(200, { data: report({ unclassified: 2, legacyRowsOmitted: 7 }) });
     await mount();
@@ -153,7 +185,11 @@ describe('WispTrustSection: the report', () => {
     if (pagesWithheld) route.pages = [() => json(200, { data: { withheld: 'site_restricted' } })];
     render(<WispTrustSection window={30} />);
     const withheld = await screen.findByTestId('wisp-trust-withheld');
+    await waitFor(() => expect(gets('/ai/agents/wisp-trust/suspensions')).toHaveLength(1));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(withheld).toHaveTextContent('shown only to people who can see the whole organization');
+    expect(screen.queryByTestId('wisp-trust-totals')).toBeNull();
+    expect(screen.queryByTestId('wisp-trust-suspended')).toBeNull();
     expect(screen.queryByTestId('wisp-trust-error')).toBeNull();
     expect(screen.getByTestId('wisp-trust-section').textContent).not.toMatch(/KIOSK/);
   });
@@ -193,7 +229,51 @@ describe('WispTrustSection: paused fixes', () => {
     expect(screen.getByTestId(`wisp-trust-attempt-${id(1)}`)).toHaveTextContent('a device that is no longer listed');
   });
 
+  it('attempts the page could not read never leave it saying nothing is paused', async () => {
+    route.pages = [() => json(200, { data: { items: [{ ...attempt(1), kind: 'cosmic' }], next: null } })];
+    await mount();
+    expect(screen.queryByTestId('wisp-trust-suspended-none')).toBeNull();
+    expect(screen.getByTestId('wisp-trust-suspended-incomplete')).toHaveTextContent('could not be shown');
+    fireEvent.click(screen.getByTestId('wisp-trust-suspended-retry'));
+    await waitFor(() => expect(gets('/ai/agents/wisp-trust/suspensions')).toHaveLength(2));
+  });
+
+  it('an empty paused list while the report says a fix is paused is not "nothing paused"', async () => {
+    route.pages = [() => json(200, { data: { items: [], next: null } })];
+    await mount(); // the default report has adverseCount 2 on the restart row
+    expect(screen.queryByTestId('wisp-trust-suspended-none')).toBeNull();
+    expect(screen.getByTestId('wisp-trust-suspended-incomplete')).toBeTruthy();
+  });
+
+  it('a paused list that failed to load offers a retry', async () => {
+    route.pages = [() => json(500, { error: 'boom' })];
+    render(<WispTrustSection window={30} />);
+    expect(await screen.findByTestId('wisp-trust-suspended-error')).toHaveTextContent("Couldn't load the paused fixes.");
+    route.pages = [() => json(200, { data: { items: [attempt(1)], next: null } })];
+    fireEvent.click(screen.getByTestId('wisp-trust-suspended-retry'));
+    await screen.findByTestId(`wisp-trust-attempt-${id(1)}`);
+  });
+
+  it('a page whose cursor cannot be followed is an error, never a silently finished list', async () => {
+    route.pages = [() => json(200, { data: { items: [attempt(1)], next: { adverseAt: 'soon', intentId: id(1) } } })];
+    render(<WispTrustSection window={30} />);
+    await screen.findByTestId('wisp-trust-suspended-error');
+    expect(screen.queryByTestId(`wisp-trust-attempt-${id(1)}`)).toBeNull();
+  });
+
+  it('a later page that fails says so and keeps what is shown', async () => {
+    route.pages = [
+      () => json(200, { data: { items: [attempt(1)], next: { adverseAt: attempt(1).adverseAt, intentId: id(1) } } }),
+      () => json(500, { error: 'boom' }),
+    ];
+    await mount();
+    fireEvent.click(screen.getByTestId('wisp-trust-suspended-more'));
+    expect(await screen.findByTestId('wisp-trust-suspended-more-error')).toBeTruthy();
+    expect(screen.getByTestId(`wisp-trust-attempt-${id(1)}`)).toBeTruthy();
+  });
+
   it('nothing paused says so', async () => {
+    route.report = () => json(200, { data: report({ operations: [{ opKey: RESTART, counts: counts(1), graduation: null, adverseCount: 0 }] }) });
     route.pages = [() => json(200, { data: { items: [], next: null } })];
     await mount();
     expect(screen.getByTestId('wisp-trust-suspended-none')).toHaveTextContent('No fix is paused.');
@@ -257,6 +337,94 @@ describe('WispTrustSection: acknowledging failures', () => {
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({
       orgId: ORG, opKey: RESTART, attempts: shown, reason: 'Checked the spooler logs', stepUpGrantId: 'grant-1',
     });
+  });
+
+  it('acknowledging one kind of fix sends only its own attempts and key', async () => {
+    route.pages = [() => json(200, { data: { items: [attempt(1), attempt(4, { opKey: OTHER })], next: null } })];
+    await mount();
+    await openAck(1);
+    await fillAndConfirm();
+    const shown = [{ intentId: id(4), kind: 'failed', adverseAt: attempt(4).adverseAt }];
+    expect(mint.mintStepUpGrant.mock.calls[0][0].resource).toEqual({ orgId: ORG, opKey: OTHER, attempts: shown, reason: 'Checked the spooler logs' });
+    expect(JSON.parse(String((posts()[0][1] as RequestInit).body))).toMatchObject({ opKey: OTHER, attempts: shown });
+  });
+
+  it('with a passkey, no code is asked for and the passkey proves it', async () => {
+    tierMock.discoverReauthTier.mockResolvedValue('passkey');
+    await mount();
+    fireEvent.click(screen.getByTestId('wisp-trust-ack-0'));
+    await waitFor(() => expect(screen.getByTestId('wisp-trust-ack-dialog')).toHaveTextContent('passkey'));
+    expect(screen.queryByTestId('wisp-trust-ack-code')).toBeNull();
+    fireEvent.change(screen.getByTestId('wisp-trust-ack-reason'), { target: { value: 'ok' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-ack-confirm')); });
+    expect(mint.mintStepUpGrant.mock.calls[0][0].reauth).toEqual({ method: 'passkey' });
+  });
+
+  it('a code shorter than six digits cannot be sent', async () => {
+    await mount();
+    await openAck();
+    fireEvent.change(screen.getByTestId('wisp-trust-ack-reason'), { target: { value: 'ok' } });
+    fireEvent.change(screen.getByTestId('wisp-trust-ack-code'), { target: { value: '12345' } });
+    expect(screen.getByTestId('wisp-trust-ack-confirm')).toBeDisabled();
+  });
+
+  it('when the factor cannot be looked up, it says so and cannot be sent', async () => {
+    tierMock.discoverReauthTier.mockRejectedValue(new Error('down'));
+    await mount();
+    fireEvent.click(screen.getByTestId('wisp-trust-ack-0'));
+    expect(await screen.findByTestId('wisp-trust-ack-error')).toHaveTextContent('could not confirm it is you');
+    expect(screen.getByTestId('wisp-trust-ack-confirm')).toBeDisabled();
+  });
+
+  it.each([
+    ['the step-up service is unavailable', () => new StepUpMintError('unavailable', 'x', 503)],
+    ['the passkey prompt was cancelled', () => new DOMException('cancelled', 'NotAllowedError')],
+  ])('when %s, it says Breeze could not confirm it is you, and sends nothing', async (_label, error) => {
+    mint.mintStepUpGrant.mockRejectedValue(error());
+    await mount();
+    await openAck();
+    await fillAndConfirm();
+    expect(await screen.findByTestId('wisp-trust-ack-error')).toHaveTextContent('could not confirm it is you');
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('an acknowledgement the server answered but did not describe re-reads and says only that it was sent', async () => {
+    await mount();
+    route.ack = () => json(200, { data: { nope: true } });
+    await openAck();
+    await fillAndConfirm();
+    await waitFor(() => expect(gets('/ai/agents/wisp-trust/suspensions')).toHaveLength(2));
+    expect(await screen.findByTestId('wisp-trust-ack-notice')).toHaveTextContent('Sent.');
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it('no success toast when the server acknowledged none of them', async () => {
+    await mount();
+    route.ack = () => json(200, { data: { acknowledged: [], alreadyAcknowledged: [id(1)], stillSuspended: false } });
+    await openAck();
+    await fillAndConfirm();
+    await screen.findByTestId('wisp-trust-ack-notice');
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it('a success toast when it acknowledged some', async () => {
+    await mount();
+    await openAck();
+    await fillAndConfirm();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+  });
+
+  it('switching organization closes an open acknowledgement and clears the last notice', async () => {
+    const view = render(<WispTrustSection window={30} />);
+    await screen.findByTestId('wisp-trust-suspended');
+    await openAck();
+    await fillAndConfirm();
+    await screen.findByTestId('wisp-trust-ack-notice');
+    await openAck();
+    org.currentOrgId = '22222222-2222-4222-8222-222222222222';
+    view.rerender(<WispTrustSection window={30} />);
+    await waitFor(() => expect(screen.queryByTestId('wisp-trust-ack-dialog')).toBeNull());
+    expect(screen.queryByTestId('wisp-trust-ack-notice')).toBeNull();
   });
 
   it('the step-up is asked for at the moment of the action, not before', async () => {

@@ -3676,6 +3676,7 @@
       "pausedBadge": "En pause",
       "unclassified": "Anciennes propositions qui n’ont pas pu être classées par type de correction : {{n}}.",
       "legacyOmitted": "Anciennes propositions non comptées ici : {{n}}.",
+      "droppedOperations": "Types de correction qui n’ont pas pu être affichés : {{n}}. Les totaux les comptent quand même.",
       "groups": {
         "proposals": "Propositions",
         "outcomes": "Ce qui s’est passé",
@@ -3723,6 +3724,7 @@
         "unknownDevice": "un appareil qui n’est plus répertorié",
         "none": "Aucune correction n’est en pause.",
         "error": "Impossible de charger les corrections en pause.",
+        "incomplete": "Certaines corrections en pause n’ont pas pu être affichées. Réessayez avant de décider quoi que ce soit.",
         "more": "Afficher plus",
         "moreError": "Impossible de charger la suite. Réessayez."
       },
@@ -3748,6 +3750,7 @@
         "invalidCode": "Ce code n’a pas fonctionné. Saisissez-en un nouveau.",
         "stepUpUnavailable": "Breeze n’a pas pu confirmer que c’est bien vous. Réessayez.",
         "done": "Pris en compte : {{n}}.",
+        "sentUnread": "Envoyé. La liste ci-dessous est ce que Breeze conserve maintenant.",
         "alreadyAcknowledged": "Quelqu’un d’autre en avait déjà pris {{n}} en compte.",
         "stillSuspended": "Cette correction reste en pause : d’autres échecs doivent encore être examinés."
       }

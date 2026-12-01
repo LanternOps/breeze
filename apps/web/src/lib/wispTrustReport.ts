@@ -2,6 +2,8 @@
 // routes' bodies are cast, so this is the one place they are checked. Each
 // function takes the unwrapped payload and returns only the contract's fields.
 // A malformed report is null (the page shows its error state, never zeros).
+// What a parser drops it counts, so the page can say something is not shown
+// instead of reading as complete.
 import {
   AI_AGENT_IMPACT_WINDOWS,
   WISP_ASSESSMENT_BLOCKED_REASONS,
@@ -13,7 +15,7 @@ import {
   type WispSuspensionPageDto,
   type WispTrustCounts,
   type WispTrustOperationRow,
-  type WispTrustReportResponse,
+  type WispTrustReportDto,
 } from '@breeze/shared';
 
 /** Every key of `WispTrustCounts`; a missing or extra key fails `tsc`. */
@@ -54,6 +56,11 @@ const isOpKey = (v: unknown): v is string => typeof v === 'string' && v.length >
 const isTimestamp = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
 const isSiteRestricted = (v: Record<string, unknown>) => v.withheld === 'site_restricted';
 
+/** The report, plus how many operation rows were malformed and dropped. */
+export type ParsedWispTrustReport = (WispTrustReportDto & { droppedOperations: number }) | { withheld: 'site_restricted' };
+/** One page, plus how many attempts were malformed and dropped. */
+export type ParsedWispSuspensionPage = (WispSuspensionPageDto & { dropped: number }) | { withheld: 'site_restricted' };
+
 export function parseWispTrustCounts(raw: unknown): WispTrustCounts | null {
   if (!isRecord(raw)) return null;
   const out: Record<string, number> = {};
@@ -69,8 +76,10 @@ function parseGraduation(raw: unknown): WispTrustOperationRow['graduation'] {
   if (!isRecord(raw)) return null;
   const { assessmentVerified, bar, blockedReason, promoted } = raw;
   if (!isCount(assessmentVerified) || !isCount(bar) || typeof promoted !== 'boolean') return null;
-  if (blockedReason !== null && !BLOCKED_REASONS.has(blockedReason)) return null;
-  return { assessmentVerified, bar, blockedReason: blockedReason as WispAssessmentBlockedReason | null, promoted };
+  if (blockedReason !== null && typeof blockedReason !== 'string') return null;
+  // A reason this build does not know keeps the bar and loses only the reason.
+  const reason = BLOCKED_REASONS.has(blockedReason) ? (blockedReason as WispAssessmentBlockedReason) : null;
+  return { assessmentVerified, bar, blockedReason: reason, promoted };
 }
 
 function parseRow(raw: unknown): WispTrustOperationRow | null {
@@ -81,7 +90,7 @@ function parseRow(raw: unknown): WispTrustOperationRow | null {
   return { opKey, counts, graduation: parseGraduation(raw.graduation), adverseCount };
 }
 
-export function parseWispTrustReport(raw: unknown): WispTrustReportResponse | null {
+export function parseWispTrustReport(raw: unknown): ParsedWispTrustReport | null {
   if (!isRecord(raw)) return null;
   if ('withheld' in raw) return isSiteRestricted(raw) ? { withheld: 'site_restricted' } : null;
   const { orgId, windowDays, generatedAt, operations, unclassified, legacyRowsOmitted } = raw;
@@ -91,12 +100,17 @@ export function parseWispTrustReport(raw: unknown): WispTrustReportResponse | nu
   if (!totals || !Array.isArray(operations)) return null;
   if (!isCount(unclassified) || !isCount(legacyRowsOmitted)) return null;
   const rows: WispTrustOperationRow[] = [];
+  let droppedOperations = 0;
   for (const candidate of operations) {
     if (rows.length >= WISP_TRUST_MAX_OPERATIONS) break;
     const parsed = parseRow(candidate);
     if (parsed) rows.push(parsed);
+    else droppedOperations += 1;
   }
-  return { orgId, windowDays: windowDays as AiAgentImpactWindow, generatedAt, totals, operations: rows, unclassified, legacyRowsOmitted };
+  return {
+    orgId, windowDays: windowDays as AiAgentImpactWindow, generatedAt, totals, operations: rows, unclassified, legacyRowsOmitted,
+    droppedOperations,
+  };
 }
 
 function parseAttempt(raw: unknown): WispAdverseAttemptDto | null {
@@ -110,24 +124,30 @@ function parseAttempt(raw: unknown): WispAdverseAttemptDto | null {
   return { intentId, opKey, kind, adverseAt, deviceName: typeof deviceName === 'string' ? deviceName : null };
 }
 
-function parseCursor(raw: unknown): WispSuspensionPageDto['next'] {
-  if (!isRecord(raw)) return null;
+/** `null` is the last page; a malformed cursor is `undefined` and refuses the page. */
+function parseCursor(raw: unknown): WispSuspensionPageDto['next'] | undefined {
+  if (raw === null) return null;
+  if (!isRecord(raw)) return undefined;
   const { adverseAt, intentId } = raw;
-  return isTimestamp(adverseAt) && isUuid(intentId) ? { adverseAt, intentId } : null;
+  return isTimestamp(adverseAt) && isUuid(intentId) ? { adverseAt, intentId } : undefined;
 }
 
-export function parseWispSuspensionPage(raw: unknown): WispSuspensionPageDto | { withheld: 'site_restricted' } | null {
+export function parseWispSuspensionPage(raw: unknown): ParsedWispSuspensionPage | null {
   if (!isRecord(raw)) return null;
   if ('withheld' in raw) return isSiteRestricted(raw) ? { withheld: 'site_restricted' } : null;
-  if (!Array.isArray(raw.items)) return null;
+  // More than a page, or a cursor that cannot be followed, would leave attempts
+  // unseen while the list looks complete: the page is refused instead.
+  if (!Array.isArray(raw.items) || raw.items.length > MAX_SUSPENSION_ITEMS) return null;
+  const next = parseCursor(raw.next);
+  if (next === undefined) return null;
   const items: WispAdverseAttemptDto[] = [];
+  let dropped = 0;
   for (const candidate of raw.items) {
-    if (items.length >= MAX_SUSPENSION_ITEMS) break;
     const parsed = parseAttempt(candidate);
     if (parsed) items.push(parsed);
+    else dropped += 1;
   }
-  // A malformed cursor stops paging; none is invented.
-  return { items, next: parseCursor(raw.next) };
+  return { items, next, dropped };
 }
 
 export function parseWispAcknowledgeResponse(raw: unknown): WispAcknowledgeResponse | null {

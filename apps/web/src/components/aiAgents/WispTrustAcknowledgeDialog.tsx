@@ -106,12 +106,17 @@ export default function WispTrustAcknowledgeDialog({
     // The same list, in the same order, for the grant and for the request.
     const shown: WispAcknowledgeAttempt[] = attempts.map((a) => ({ intentId: a.intentId, kind: a.kind, adverseAt: a.adverseAt }));
     const reauth: StepUpReauth = tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code };
+    const readResult = (body: unknown) =>
+      parseWispAcknowledgeResponse(body && typeof body === 'object' && 'data' in body ? (body as { data: unknown }).data : undefined);
+    let phase: 'proof' | 'request' = 'proof';
+    let result: WispAcknowledgeResponse | null;
     try {
       const stepUpGrantId = await mintStepUpGrant({
         operation: WISP_ACKNOWLEDGE_STEP_UP_OPERATION,
         resource: { orgId, opKey, attempts: shown, reason: trimmedReason },
         reauth,
       });
+      phase = 'request';
       const body = await runAction<unknown>({
         request: () =>
           fetchWithAuth('/ai/agents/wisp-trust/acknowledge', {
@@ -119,20 +124,27 @@ export default function WispTrustAcknowledgeDialog({
             body: JSON.stringify({ orgId, opKey, attempts: shown, reason: trimmedReason, stepUpGrantId }),
           }),
         errorFallback: t('aiAgentsPage.wispTrust.ack.failed'),
-        successMessage: t('aiAgentsPage.wispTrust.ack.success'),
+        // A success toast only for what the server says it acknowledged; the
+        // section's notice says the rest (none, someone else first, unreadable).
+        successMessage: (data) => ((readResult(data)?.acknowledged.length ?? 0) > 0 ? t('aiAgentsPage.wispTrust.ack.success') : ''),
         // Said in the dialog instead: a proof the server no longer accepts, and
         // a list that changed since it was shown.
         suppressErrorToast: (status, errorCode) =>
           (status === 403 && errorCode === 'STEP_UP_REQUIRED') || (status === 409 && errorCode === 'not_as_shown'),
       });
-      const data = body && typeof body === 'object' && 'data' in body ? (body as { data: unknown }).data : undefined;
-      onAcknowledged(parseWispAcknowledgeResponse(data));
+      result = readResult(body);
     } catch (err) {
       if (!live.current) return;
+      setBusy(false);
       // A TOTP code is single-use, and a grant is spent by any attempt.
       setCode('');
       if (err instanceof StepUpMintError) {
         setProblem(err.code === 'invalid_factor' ? 'invalidCode' : 'stepUpUnavailable');
+      } else if (phase === 'proof') {
+        // A cancelled passkey prompt or a network failure before any grant:
+        // nothing was sent.
+        console.warn('[wisp-trust] step-up failed', err);
+        setProblem('stepUpUnavailable');
       } else if (err instanceof ActionError) {
         if (err.status === 401) return; // the auth redirect handles it
         if (err.status === 403 && err.code === 'STEP_UP_REQUIRED') setProblem('stepUp');
@@ -142,9 +154,12 @@ export default function WispTrustAcknowledgeDialog({
         console.error('[wisp-trust] acknowledgement failed', err);
         setProblem('failed');
       }
-    } finally {
-      if (live.current) setBusy(false);
+      return;
     }
+    // Outside the try: the server acknowledged, so nothing the caller does next
+    // may be reported here as a failed acknowledgement.
+    if (live.current) setBusy(false);
+    onAcknowledged(result);
   };
 
   const title = t('aiAgentsPage.wispTrust.ack.title');

@@ -25,14 +25,13 @@ import type {
   WispAdverseAttemptDto,
   WispTrustCounts,
   WispTrustOperationRow,
-  WispTrustReportDto,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatRelativeTime } from '@/lib/utils';
-import { parseWispSuspensionPage, parseWispTrustReport } from '@/lib/wispTrustReport';
+import { parseWispSuspensionPage, parseWispTrustReport, type ParsedWispTrustReport } from '@/lib/wispTrustReport';
 import WispTrustAcknowledgeDialog from './WispTrustAcknowledgeDialog';
 
 /** The pilot operation, the one kind of fix with its own name. */
@@ -47,17 +46,30 @@ const COUNT_GROUPS: ReadonlyArray<{ key: 'proposals' | 'outcomes' | 'held'; coun
   { key: 'held', counts: ['held', 'didNotHold', 'unknown', 'checking', 'notChecked'] },
 ];
 
+type ReportDto = Exclude<ParsedWispTrustReport, { withheld: 'site_restricted' }>;
 type ReportState =
   | { status: 'loading' }
   | { status: 'error' }
   | { status: 'withheld' }
-  | { status: 'ready'; dto: WispTrustReportDto };
+  | { status: 'ready'; dto: ReportDto };
 
 type PausedState =
   | { status: 'loading' }
   | { status: 'error' }
   | { status: 'withheld' }
-  | { status: 'ready'; items: WispAdverseAttemptDto[]; next: { adverseAt: string; intentId: string } | null; more: 'idle' | 'loading' | 'error' };
+  | {
+    status: 'ready';
+    items: WispAdverseAttemptDto[];
+    next: { adverseAt: string; intentId: string } | null;
+    more: 'idle' | 'loading' | 'error';
+    /** Attempts the server sent that this page could not read; never shown as "nothing paused". */
+    dropped: number;
+  };
+
+/** What the last acknowledgement came back with; `unread` when its 2xx body could not be read. */
+type Notice = WispAcknowledgeResponse | 'unread';
+/** An acknowledgement in progress, frozen when the dialog opened. */
+type Acknowledging = { orgId: string; opKey: string; opLabel: string; attempts: WispAdverseAttemptDto[] };
 
 /** Reads `{ data }` from a GET; a failed or unreadable response throws. */
 async function readData(url: string): Promise<unknown> {
@@ -83,11 +95,19 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
   const [report, setReport] = useState<ReportState>({ status: 'loading' });
   const [paused, setPaused] = useState<PausedState>({ status: 'loading' });
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [acknowledging, setAcknowledging] = useState<{ opKey: string; attempts: WispAdverseAttemptDto[] } | null>(null);
-  const [notice, setNotice] = useState<WispAcknowledgeResponse | null>(null);
+  const [acknowledging, setAcknowledging] = useState<Acknowledging | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   // Each load has a number; a response for an older one (org or window changed) is dropped.
   const loadSeq = useRef(0);
+
+  // Another organization or window: an open acknowledgement and the last
+  // notice belong to what was shown before. (A reload after an acknowledgement
+  // keeps both: the notice describes it.)
+  useEffect(() => {
+    setAcknowledging(null);
+    setNotice(null);
+  }, [orgId, windowDays]);
 
   useEffect(() => {
     if (!orgId) return;
@@ -116,7 +136,7 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
         if (!page) setPaused({ status: 'error' });
         else if ('withheld' in page) setPaused({ status: 'withheld' });
         else {
-          setPaused({ status: 'ready', items: page.items, next: page.next, more: 'idle' });
+          setPaused({ status: 'ready', items: page.items, next: page.next, more: 'idle', dropped: page.dropped });
           // Everything on the first page starts ticked; a person can untick.
           setSelected(new Set(page.items.map((item) => item.intentId)));
         }
@@ -142,7 +162,13 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
         if (prev.status !== 'ready') return prev;
         const seen = new Set(prev.items.map((item) => item.intentId));
         // Later pages arrive unticked: a person acknowledges only what they chose.
-        return { status: 'ready', items: [...prev.items, ...page.items.filter((item) => !seen.has(item.intentId))], next: page.next, more: 'idle' };
+        return {
+          status: 'ready',
+          items: [...prev.items, ...page.items.filter((item) => !seen.has(item.intentId))],
+          next: page.next,
+          more: 'idle',
+          dropped: prev.dropped + page.dropped,
+        };
       });
     } catch (err) {
       if (seq !== loadSeq.current) return;
@@ -253,9 +279,34 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
     );
   };
 
-  const renderReport = (dto: WispTrustReportDto) => {
+  const renderNotes = (dto: ReportDto) => (
+    <>
+      {dto.droppedOperations > 0 && (
+        <p className="text-xs text-destructive" data-testid="wisp-trust-dropped-operations">
+          {t('aiAgentsPage.wispTrust.droppedOperations', { n: formatNumber(dto.droppedOperations) })}
+        </p>
+      )}
+      {dto.unclassified > 0 && (
+        <p className="text-xs text-muted-foreground" data-testid="wisp-trust-unclassified">
+          {t('aiAgentsPage.wispTrust.unclassified', { n: formatNumber(dto.unclassified) })}
+        </p>
+      )}
+      {dto.legacyRowsOmitted > 0 && (
+        <p className="text-xs text-muted-foreground" data-testid="wisp-trust-legacy-omitted">
+          {t('aiAgentsPage.wispTrust.legacyOmitted', { n: formatNumber(dto.legacyRowsOmitted) })}
+        </p>
+      )}
+    </>
+  );
+
+  const renderReport = (dto: ReportDto) => {
     if (dto.totals.proposed === 0 && dto.operations.length === 0) {
-      return <p className="text-sm text-muted-foreground" data-testid="wisp-trust-empty">{t('aiAgentsPage.wispTrust.empty')}</p>;
+      return (
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground" data-testid="wisp-trust-empty">{t('aiAgentsPage.wispTrust.empty')}</p>
+          {renderNotes(dto)}
+        </div>
+      );
     }
     return (
       <div className="space-y-4">
@@ -277,29 +328,36 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
             {renderGraduation(row, index)}
           </div>
         ))}
-        {dto.unclassified > 0 && (
-          <p className="text-xs text-muted-foreground" data-testid="wisp-trust-unclassified">
-            {t('aiAgentsPage.wispTrust.unclassified', { n: formatNumber(dto.unclassified) })}
-          </p>
-        )}
-        {dto.legacyRowsOmitted > 0 && (
-          <p className="text-xs text-muted-foreground" data-testid="wisp-trust-legacy-omitted">
-            {t('aiAgentsPage.wispTrust.legacyOmitted', { n: formatNumber(dto.legacyRowsOmitted) })}
-          </p>
-        )}
+        {renderNotes(dto)}
       </div>
     );
   };
 
   const renderPaused = () => {
     if (paused.status === 'loading' || paused.status === 'withheld') return null;
+    const retry = (
+      <button type="button" className="rounded-md border px-3 py-1.5 text-sm" onClick={reload} data-testid="wisp-trust-suspended-retry">
+        {t('aiAgentsPage.wispTrust.retry')}
+      </button>
+    );
     if (paused.status === 'error') {
-      return <p className="mt-4 text-sm text-destructive" data-testid="wisp-trust-suspended-error">{t('aiAgentsPage.wispTrust.suspended.error')}</p>;
+      return (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <p className="text-sm text-destructive" data-testid="wisp-trust-suspended-error">{t('aiAgentsPage.wispTrust.suspended.error')}</p>
+          {retry}
+        </div>
+      );
     }
+    // The report says a fix is paused, or attempts could not be read: never "nothing paused".
+    const reportSaysPaused = report.status === 'ready' && report.dto.operations.some((row) => row.adverseCount > 0);
+    const incomplete = paused.dropped > 0 || (paused.items.length === 0 && reportSaysPaused);
     return (
       <div className="mt-5 space-y-3" data-testid="wisp-trust-suspended">
         <h3 className="text-sm font-semibold">{t('aiAgentsPage.wispTrust.suspended.heading')}</h3>
-        {notice && (
+        {notice === 'unread' && (
+          <p role="status" className="text-sm" data-testid="wisp-trust-ack-notice">{t('aiAgentsPage.wispTrust.ack.sentUnread')}</p>
+        )}
+        {notice && notice !== 'unread' && (
           <p role="status" className="text-sm" data-testid="wisp-trust-ack-notice">
             {t('aiAgentsPage.wispTrust.ack.done', { n: formatNumber(notice.acknowledged.length) })}
             {notice.alreadyAcknowledged.length > 0 && (
@@ -308,7 +366,13 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
             {notice.stillSuspended && <> {t('aiAgentsPage.wispTrust.ack.stillSuspended')}</>}
           </p>
         )}
-        {pausedGroups.length === 0 && (
+        {incomplete && (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-destructive" data-testid="wisp-trust-suspended-incomplete">{t('aiAgentsPage.wispTrust.suspended.incomplete')}</p>
+            {retry}
+          </div>
+        )}
+        {pausedGroups.length === 0 && !incomplete && (
           <p className="text-sm text-muted-foreground" data-testid="wisp-trust-suspended-none">{t('aiAgentsPage.wispTrust.suspended.none')}</p>
         )}
         {pausedGroups.map((group, index) => {
@@ -346,7 +410,7 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
                 type="button"
                 className="mt-3 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
                 disabled={chosen.length === 0}
-                onClick={() => setAcknowledging({ opKey: group.opKey, attempts: chosen })}
+                onClick={() => orgId && setAcknowledging({ orgId, opKey: group.opKey, opLabel: opLabel(group.opKey), attempts: chosen })}
                 data-testid={`wisp-trust-ack-${index}`}
               >
                 {t('aiAgentsPage.wispTrust.ack.button', { n: formatNumber(chosen.length) })}
@@ -379,12 +443,12 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
         <p className="mt-1 text-sm text-muted-foreground">{t('aiAgentsPage.wispTrust.intro')}</p>
       </div>
       {body()}
-      {acknowledging && orgId && (
+      {acknowledging && (
         <WispTrustAcknowledgeDialog
           open
-          orgId={orgId}
+          orgId={acknowledging.orgId}
           opKey={acknowledging.opKey}
-          opLabel={opLabel(acknowledging.opKey)}
+          opLabel={acknowledging.opLabel}
           attempts={acknowledging.attempts}
           describe={attemptSentence}
           onClose={() => setAcknowledging(null)}
@@ -395,7 +459,7 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
           }}
           onAcknowledged={(result) => {
             setAcknowledging(null);
-            setNotice(result);
+            setNotice(result ?? 'unread');
             // Re-read, never subtract: what the server now holds is what is shown.
             reload();
           }}
