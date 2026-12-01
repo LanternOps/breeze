@@ -806,9 +806,15 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
       .where(where)
       .orderBy(severityRank, desc(wispConcerns.updatedAt))
       .limit(limit);
-    // One read for every linked proposal (wave map C8), in the same system context.
+    // One read for every linked proposal (wave map C8), in the same system
+    // context, with each proposal's fix watch (at most one per intent: the
+    // partial unique index on intent_id) joined in the same statement. The
+    // verdict and the watch's terminal state commit together, so one snapshot
+    // never shows a terminal watch without its verdict. The join pins the
+    // watch to the intent's org: the composite FK already ties them, so it
+    // only refuses what should not exist.
     const ids = [...new Set(rows.map((row) => linkedIntentId(row.c)).filter((id): id is string => id !== null))];
-    const intents: ProposalIntentRow[] = ids.length === 0 ? [] : await db
+    const intentRows = ids.length === 0 ? [] : await db
       .select({
         id: actionIntents.id,
         orgId: actionIntents.orgId,
@@ -822,10 +828,20 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
         createdAt: actionIntents.createdAt,
         wispVerification: actionIntents.wispVerification,
         wispOpKey: actionIntents.wispOpKey,
+        watchState: aiAgentFixWatches.state,
       })
       .from(actionIntents)
+      .leftJoin(aiAgentFixWatches, and(
+        eq(aiAgentFixWatches.intentId, actionIntents.id),
+        eq(aiAgentFixWatches.orgId, actionIntents.orgId),
+      ))
       .where(inArray(actionIntents.id, ids));
-    const byId = new Map(intents.map((i) => [i.id, i]));
+    const byId = new Map<string, ProposalIntentRow>();
+    const watchStateById = new Map<string, string>();
+    for (const { watchState, ...intent } of intentRows) {
+      byId.set(intent.id, intent);
+      if (watchState !== null) watchStateById.set(intent.id, watchState);
+    }
     // #12978: each SHOWN intent's action label (wave map C8), only for intents
     // org-checked above; an intent of another org is never part of either
     // read. An intent that reached a person has approval requests, and their
@@ -860,18 +876,11 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
       const opKey = intent.wispOpKey ?? storedIntentOpKey(intent.actionName, argumentsById.get(id));
       watchable.set(id, isWispWatchableOpKey(opKey));
     }
-    // Each done intent's fix watch (at most one per intent: the partial unique
-    // index on intent_id), in one read, pinned to the intent's org in SQL and
-    // again per row: the composite FK already ties a watch to its intent's
-    // org, so the second check only refuses what should not exist.
-    const doneOrgIds = [...new Set(doneIds.map((id) => byId.get(id)!.orgId))];
-    const watchRows = doneIds.length === 0 ? [] : await db
-      .select({ intentId: aiAgentFixWatches.intentId, orgId: aiAgentFixWatches.orgId, state: aiAgentFixWatches.state })
-      .from(aiAgentFixWatches)
-      .where(and(inArray(aiAgentFixWatches.intentId, doneIds), inArray(aiAgentFixWatches.orgId, doneOrgIds)));
+    // Only a done intent's watch is shown (read with the intent above).
     const watchStates = new Map<string, string>();
-    for (const w of watchRows) {
-      if (w.intentId && byId.get(w.intentId)?.orgId === w.orgId) watchStates.set(w.intentId, w.state);
+    for (const id of doneIds) {
+      const state = watchStateById.get(id);
+      if (state !== undefined) watchStates.set(id, state);
     }
     return { rows, byId, labels, watchStates, watchable };
   });

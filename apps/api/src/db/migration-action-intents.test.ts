@@ -400,9 +400,13 @@ describe('Wisp lifecycle migrations (W02)', () => {
     }
     expect(body.match(/ADD CONSTRAINT/g)).toHaveLength(CHECKS.length);
 
-    const validated = [...code(validate).matchAll(/ALTER TABLE action_intents VALIDATE CONSTRAINT (\w+);/g)]
-      .map((m) => m[1]);
+    // One ALTER TABLE with seven VALIDATE subcommands: Postgres checks every
+    // queued CHECK in one pass over the table (seven statements read it seven times).
+    const alters = code(validate).match(/ALTER TABLE[\s\S]*?;/g) ?? [];
+    expect(alters).toHaveLength(1);
+    const validated = [...alters[0]!.matchAll(/VALIDATE CONSTRAINT (\w+)[,;]/g)].map((m) => m[1]);
     expect(validated).toEqual([...CHECKS]);
+    expect(alters[0]).toMatch(/^ALTER TABLE action_intents\n/);
     expect(code(validate).split('\n').find((line) => line.trim().length > 0))
       .toBe("SELECT set_config('breeze.scope', 'system', true);");
     expect(code(validate)).not.toMatch(/lock_timeout/);

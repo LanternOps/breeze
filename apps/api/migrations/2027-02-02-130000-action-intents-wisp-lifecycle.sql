@@ -36,7 +36,8 @@
 --   error_code, and the deny-list freezes content.
 --
 -- action_intents_wisp_attempt_no_delete() (BEFORE DELETE, Wisp rows): a row
--- that may have run (execution_started_at set) or an unacknowledged adverse
+-- that may have run (execution_started_at set, or wisp_dispatch 'dispatched'
+-- or 'indeterminate', acknowledged or not) or an unacknowledged adverse
 -- attempt is deleted only in system scope, which is how tenant erasure runs
 -- (services/tenantCascade.ts). An org member's delete policy still removes a
 -- Wisp row that never ran. Without this, an org user could delete the
@@ -365,6 +366,7 @@ BEGIN
     RETURN OLD;
   END IF;
   IF OLD.execution_started_at IS NOT NULL
+     OR OLD.wisp_dispatch IN ('dispatched', 'indeterminate')
      OR (OLD.wisp_ack_at IS NULL
          AND ((OLD.status = 'failed'
                AND (OLD.wisp_dispatch IS NOT DISTINCT FROM 'dispatched'

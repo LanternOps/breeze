@@ -40,6 +40,7 @@ import type { AiAgentFixWatchState } from '../../db/schema/aiAgentFixWatches';
 import { splitSqlStatements } from '../../db/autoMigrate';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { replayMigration } from './replayMigration';
+import { cascadeDeleteOrg } from '../../services/tenantCascade';
 
 const LIFECYCLE = '2027-02-02-130000-action-intents-wisp-lifecycle.sql';
 const VALIDATE = '2027-02-02-130100-validate-action-intents-wisp-lifecycle-checks.sql';
@@ -798,13 +799,45 @@ describe('deleting a Wisp attempt', () => {
     expect(await readRow(s.id)).toBeDefined();
   });
 
-  it('an acknowledged failure with no claim time is deletable by policy', async () => {
+  it('an acknowledged dispatched failure with no claim time → refused (the acknowledgement does not make a sent attempt deletable)', async () => {
     const w = await seedWorld();
     const s = await seedTerminal(w, 'failed', 'dispatched', { executionStartedAt: null });
     expect(await asPerson(w, w.userId, () =>
       runSql(sql`UPDATE action_intents SET wisp_ack_by_user_id = ${w.userId}, wisp_ack_reason = 'seen' WHERE id = ${s.id}`),
     )).toBe(1);
+    expect((await readRow(s.id))?.wispAckAt).not.toBeNull();
+    await expectRefused(
+      () => asPerson(w, w.userId, () => runSql(sql`DELETE FROM action_intents WHERE id = ${s.id}`)),
+      NO_DELETE,
+    );
+    expect(await readRow(s.id)).toBeDefined();
+  });
+
+  it('an attempt lost while executing (indeterminate, no claim time) → refused as an org user', async () => {
+    const w = await seedWorld();
+    // The expiry reaper's write for a stale executing row that never stamped a claim time.
+    const s = await seedExecuting(w, { executionStartedAt: null, decidedAt: new Date(Date.now() - 60_000) });
+    expect(await asSystem(() =>
+      runSql(sql`UPDATE action_intents
+                    SET status = 'failed', error_code = 'execution_lost', wisp_dispatch = 'indeterminate'
+                  WHERE id = ${s.id}`),
+    )).toBe(1);
+    const row = await readRow(s.id);
+    expect(row).toMatchObject({ status: 'failed', errorCode: 'execution_lost', wispDispatch: 'indeterminate', executionStartedAt: null });
+    await expectRefused(
+      () => asPerson(w, w.userId, () => runSql(sql`DELETE FROM action_intents WHERE id = ${s.id}`)),
+      NO_DELETE,
+    );
+    expect(await readRow(s.id)).toBeDefined();
+    // Tenant erasure still removes it.
+    expect(await asSystem(() => runSql(sql`DELETE FROM action_intents WHERE id = ${s.id}`))).toBe(1);
+  });
+
+  it('a failure known not to have been sent (no claim time) → deletable by policy', async () => {
+    const w = await seedWorld();
+    const s = await seedTerminal(w, 'failed', 'not_dispatched', { executionStartedAt: null });
     expect(await asPerson(w, w.userId, () => runSql(sql`DELETE FROM action_intents WHERE id = ${s.id}`))).toBe(1);
+    expect(await readRow(s.id)).toBeUndefined();
   });
 
   it('system scope (tenant erasure) deletes a completed attempt, and its watch goes with it', async () => {
@@ -814,6 +847,27 @@ describe('deleting a Wisp attempt', () => {
     expect(await asSystem(() => runSql(sql`DELETE FROM action_intents WHERE id = ${s.id}`))).toBe(1);
     expect(await readRow(s.id)).toBeUndefined();
     expect(await watchCount(s.id)).toBe(0);
+  });
+
+  it('tenant erasure (cascadeDeleteOrg) removes every Wisp attempt an org user may not delete', async () => {
+    const w = await seedWorld();
+    const acked = await seedTerminal(w, 'failed', 'dispatched', { executionStartedAt: null });
+    expect(await asPerson(w, w.userId, () =>
+      runSql(sql`UPDATE action_intents SET wisp_ack_by_user_id = ${w.userId}, wisp_ack_reason = 'seen' WHERE id = ${acked.id}`),
+    )).toBe(1);
+    const lost = await seedExecuting(w, { executionStartedAt: null, decidedAt: new Date(Date.now() - 60_000) });
+    expect(await asSystem(() =>
+      runSql(sql`UPDATE action_intents
+                    SET status = 'failed', error_code = 'execution_lost', wisp_dispatch = 'indeterminate'
+                  WHERE id = ${lost.id}`),
+    )).toBe(1);
+    const completed = await seedTerminal(w, 'completed', 'dispatched');
+    await seedWatch(w, completed, 'watching');
+
+    await cascadeDeleteOrg(w.orgId, w.userId);
+
+    for (const id of [acked.id, lost.id, completed.id]) expect(await readRow(id)).toBeUndefined();
+    expect(await watchCount(completed.id)).toBe(0);
   });
 
   it('a never-claimed Wisp row → deletable by policy', async () => {

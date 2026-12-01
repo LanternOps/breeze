@@ -12,7 +12,8 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import postgres from 'postgres';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   actionIntents,
@@ -56,6 +57,7 @@ import {
   createUser,
   grantRolePermissions,
 } from './db-utils';
+import { getTestDb } from './setup';
 import { insertAgentIntent, runValues } from './agentRunLineageFixtures';
 
 const SYSTEM_CTX: DbAccessContext = {
@@ -733,6 +735,79 @@ describe('a proposal carries its verification and its not-run reason (W02)', () 
     expect(shown('broken')).toEqual({ state: 'failed', verification: null, notRun: null });
     // The single-concern read carries the same fields.
     expect((await getConcernForCeiling(ceilingFor(f), ids.held))?.proposal?.verification).toBe('held');
+  });
+});
+
+describe('a card reads the verdict and the watch at one instant (W02)', () => {
+  it('a verdict committed while the card is being read never reads as unknown', async () => {
+    const f = await seed();
+    const site = await createSite({ orgId: f.orgA });
+    const device = await createDevice({ orgId: f.orgA, siteId: site.id });
+    const s = await asSystem(async () => {
+      const [agent] = await db.insert(aiAgents).values({ orgId: f.orgA, partnerId: null, kind: 'triage', name: 'Triage', createdBy: f.user })
+        .returning({ id: aiAgents.id });
+      const [run] = await db.insert(aiAgentRuns).values(runValues(agent!.id, f.orgA, `wisp-concern-instant-${randomUUID()}`))
+        .returning({ id: aiAgentRuns.id });
+      const [intent] = await db.insert(actionIntents).values({
+        orgId: f.orgA, partnerId: f.partner, requestedByUserId: null, requestingApiKeyId: null,
+        requestingAgentRunId: run!.id, source: 'ai_agent', originPrincipalKind: 'ai_agent', originPrincipalId: agent!.id,
+        actionName: 'manage_services', actionVersion: 1,
+        arguments: { deviceId: device.id, action: 'restart', serviceName: 'Spooler' }, argumentDigest: 'a'.repeat(64),
+        targetSummary: 'Restart Spooler', impactSummary: 'The service restarts', reason: 'Wisp concern fixture', riskTier: 3,
+        idempotencyKey: `wisp-proposal:${run!.id}:0`, correlationId: randomUUID(),
+        expiresAt: new Date(Date.now() + 3_600_000), scopeKind: 'device', scopeDeviceId: device.id,
+        decidedByUserId: f.user, triggerKind: 'wisp_assessment', assessmentAutonomy: 'ask', assessmentAutonomyReason: 'grant_live:ask',
+        wispOpKey: 'manage_services:restart', wispEffectKey: `sha256:${'c'.repeat(64)}`, status: 'completed',
+      }).returning({ id: actionIntents.id });
+      const [watch] = await db.insert(aiAgentFixWatches).values({
+        orgId: f.orgA, partnerId: f.partner, agentId: agent!.id, runId: run!.id, deviceId: device.id, state: 'watching',
+        sourceKind: 'intent', intentId: intent!.id, opKeys: ['manage_services:restart'],
+      }).returning({ id: aiAgentFixWatches.id });
+      return { intentId: intent!.id, watchId: watch!.id };
+    });
+    const concernId = (await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: s.intentId } }))).id;
+
+    // A second session writes the verdict the way the watch worker does (the
+    // watch's terminal state and the intent's verdict in one transaction) and
+    // holds approval_requests, which the card reads for its label after the
+    // proposal, so the verdict commits while the card is mid-read.
+    const holder = postgres(process.env.DATABASE_URL ?? '', { max: 1, onnotice: () => {} });
+    try {
+      const conn = await holder.reserve();
+      await conn.unsafe('BEGIN');
+      const [backend] = await conn<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+      const pid = backend!.pid;
+      await conn`SELECT set_config('breeze.scope', 'system', true)`;
+      await conn`UPDATE ai_agent_fix_watches SET state = 'recurred' WHERE id = ${s.watchId}`;
+      await conn`UPDATE action_intents SET wisp_verification = 'did_not_hold' WHERE id = ${s.intentId}`;
+      await conn`LOCK TABLE approval_requests IN ACCESS EXCLUSIVE MODE`;
+
+      const reading = listConcernsForCeiling(ceilingFor(f));
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const rows = (await getTestDb().execute(sql`
+          SELECT query FROM pg_catalog.pg_stat_activity
+           WHERE datname = current_database() AND ${pid}::int = ANY(pg_catalog.pg_blocking_pids(pid))`)) as unknown as Array<{ query: string }>;
+        if (rows.length > 0) {
+          // The card is waiting on the label read, after it read the proposal.
+          expect(rows[0]!.query).toMatch(/approval_requests/);
+          break;
+        }
+        if (Date.now() > deadline) throw new Error('the card read never reached the label read');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await conn.unsafe('COMMIT');
+      conn.release();
+
+      const mid = (await reading).find((c) => c.id === concernId)?.proposal;
+      // The read began before the verdict committed: it shows that moment
+      // (still checking), never a terminal watch without its verdict.
+      expect(mid?.verification).toBe('checking');
+    } finally {
+      await holder.end();
+    }
+    const after = (await listConcernsForCeiling(ceilingFor(f))).find((c) => c.id === concernId)?.proposal;
+    expect(after?.verification).toBe('did_not_hold');
   });
 });
 
