@@ -165,6 +165,8 @@ export function signalRecordingWindowStart(): number | null {
 const CONNECTION_ERROR_CODES = new Set([
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND', 'EHOSTUNREACH', 'EAI_AGAIN',
   'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED', 'CONNECT_TIMEOUT',
+  // postgres.js 4: the server answered COMMIT with ROLLBACK, so the write did not happen.
+  'TRANSACTION_ROLLED_BACK',
 ]);
 
 // Raised by the database context openers (db/index.ts) before the caller's

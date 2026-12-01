@@ -44,6 +44,8 @@ const TRANSIENT_CODES = new Set([
   '57P01', '57P02', '57P03', '53300',
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN',
   'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED', 'CONNECT_TIMEOUT',
+  // postgres.js 4: the server answered COMMIT with ROLLBACK, so the write did not happen.
+  'TRANSACTION_ROLLED_BACK',
 ]);
 
 /** True for an error that says "try again later", not "this write is wrong". */

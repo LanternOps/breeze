@@ -148,6 +148,15 @@ describe('deferUntilDatabaseWritable', () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  it('retries a write whose COMMIT the server rolled back', async () => {
+    const rolledBack = Object.assign(new Error('The server rolled back the transaction instead of committing it'), { code: 'TRANSACTION_ROLLED_BACK' });
+    const task = vi.fn().mockRejectedValueOnce(rolledBack).mockResolvedValue(undefined);
+    deferUntilDatabaseWritable('rolled-back', task, { intervalMs: 1_000 });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(task).toHaveBeenCalledTimes(2);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
   it('a run in flight at shutdown that succeeds does not log completion', async () => {
     let resolveRun: () => void = () => {};
     const task = vi.fn(() => new Promise<void>((resolve) => { resolveRun = resolve; }));
