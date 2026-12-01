@@ -400,7 +400,28 @@ Stored in the existing `ai_agents.act_assets` jsonb (`AiAgentActAssets`, `packag
   - While it is set, the resolver's `operation` term is below `act_within_policy`, and any policy decision still waiting degrades to a person.
   - Only a person clears it, and clearing is audited.
   - An `unknown` outcome does not suspend; it blocks an automatic retry of that effect through the guard.
-- W02 picks the storage (existing columns or new org-scoped tables) and writes it back into this section.
+
+**Storage (W02, decided 2026-12-01; advisor quorum agreed).** Plan: `2026-12-01-wisp-autonomy-ladder-w02-verification-effect-guard-suspension.md`.
+
+- **Effect guard: derived from `action_intents`.** No guard table.
+  - Four immutable columns, set once at insert by `createActionIntent` and in the content deny-list: `wisp_effect_key text`, `wisp_subject_kind text`, `wisp_subject_key text`, `wisp_episode_started_at timestamptz`. CHECKs tie them to `trigger_kind = 'wisp_assessment'`; the subject is all three columns or none, and only with a key; `wisp_subject_kind` is `service_down` only. Export `included`. No CHECK ties the key to `scope_device_id` (that FK is `ON DELETE SET NULL`).
+  - Effect key: `${opKey}|${serviceName}` for `manage_services:restart` (exact name, as `subjectMatchesArguments`); `${opKey}|args:${argument_digest}` for every other key; none above 200 characters.
+  - Episode: the subject is observed when the newest `service_process_check_results` row for `(org, C5 device, serviceName)` is fresh (`SWEEP_PROBE_FRESHNESS_MS`) and down (`SERVICE_DOWN_STATUSES`); its start is the first down row after the newest non-down row. A stored episode is **still going on** while no non-down row for its subject exists after its start. The new proposal's own observation is stored, never compared.
+  - **Holds** (computed at check time, never stored), for Wisp rows in the org on the same `scope_device_id` and effect key, other than the caller's own `(run, idempotency_key)`:
+    1. live (`pending_approval`, `approved`, `executing`), whatever the episode;
+    2. dispatched (`executed_at IS NOT NULL`) **and** the same episode (no stored subject, or its episode still going on) **and** either `status_changed_at` within `WISP_EFFECT_GUARD_WINDOW_MS` (24 hours, pending an owner ruling) or the verification (C8) `checking` or `unknown`;
+    3. never when it ended without dispatch.
+    Wisp rows with no effect key (written before W02) are candidates on the same device, with their key computed from their arguments and their episode treated as unobserved.
+  - Serialization: `pg_advisory_xact_lock(hashtextextended('wisp-effect:<org>:<device>:<effect key>', 0))` inside the creation transaction, before the check and the insert. Both writers take it: `createActionIntent` at every level, and `recordRefusedProposal` when the C5 target was resolved. A refusal raised before the target is resolved is stored as before.
+  - A hit stores nothing and returns the holder (`ActionIntentSnapshot.effectGuardedBy`). The finalizer records `effect_guarded` in `outcome.assessmentSkipped` and links the concern to the holder.
+  - Index `action_intents_wisp_effect_idx ON action_intents (org_id, scope_device_id, wisp_effect_key) WHERE wisp_effect_key IS NOT NULL`, built `CONCURRENTLY`.
+- **Suspension: new table `wisp_operation_suspensions`,** shape 1, one row per `(org_id, op_key)` (primary key), modelled on `ai_agent_circuit_state`.
+  - Columns: `state` (`suspended` | `cleared`), `suspended_reason` (`attempted_failure` | `recurred`), `suspended_at`, `source_intent_id` (composite FK to `action_intents(id, org_id)`, `ON DELETE SET NULL (source_intent_id)`, `DEFERRABLE INITIALLY IMMEDIATE`), `cleared_at`, `cleared_by_user_id`, `clear_reason`, `updated_at`.
+  - A guard trigger makes `suspended → cleared` require a user id, and allows `cleared → suspended` in system scope only.
+  - Set in the same savepoint as the `failed` evidence row of an attempted Wisp failure, or in its own savepoint after the demote on a Wisp `recurred` verdict. Never on `inconclusive`. Not gated on promotion.
+  - Cleared only by `POST /ai/agents/wisp-trust/suspensions/clear`: `requireAiWrite`, `requireMfa()`, `assertAgentWriteAllowed`, a reason, and the audit row `wisp.operation.suspension_cleared` committed in the same transaction. Setting writes `wisp.operation.suspended` (system actor).
+  - Set and clear take `pg_advisory_xact_lock(hashtextextended('wisp-suspension:<org>:<op_key>', 0))`. **W03 takes the same lock in `attemptPolicyDecision` before it reads the suspension, and reads it again at release.**
+  - Registrations: `CORE_ORG_CASCADE_DELETE_ORDER`; `orgMergeRegistry.ts` `leave-for-erasure`; every column `included` in `CORE_TENANT_EXPORT_POLICY`. RLS shape 1 is auto-discovered. No `device_id`, so no device or org-move list.
 
 ### C8. Concern card states and wire fields (W01; W02 adds verification)
 
@@ -453,6 +474,11 @@ Activity feed: approval rows keep their wire shape (no new field, so `parseItem`
 
 Web: `apps/web/src/lib/wispConcernsApi.ts:15-28` casts the body; the panel validates `proposal` with a local guard and treats a malformed one as `null`.
 
+**Verification (W02).** `proposal` gains `verification: ProposalVerification | null`, beside the human description #12978 adds.
+- `PROPOSAL_VERIFICATION_STATES = ['checking', 'held', 'did_not_hold', 'unknown', 'not_checked']` and `deriveProposalVerification({ state, watchState, watchable, hasSubject })` (shared, `wispAutonomy.ts`).
+- `null` unless `state` is `done`. From the intent's `ai_agent_fix_watches` row: `pending`/`watching` → `checking`; `held_qualified` → `held`; `recurred` → `did_not_hold`; `inconclusive`, `cancelled` or any other state → `unknown`. No watch row: `unknown` when the key is in `WISP_WATCHABLE_OP_KEYS` (`['manage_services:restart']`) and the intent has a subject, else `not_checked`.
+- The concern read joins the watch in the same query. The web parser (`apps/web/src/lib/wispConcernProposal.ts`) keeps a known value on a `done` proposal only.
+
 ### C9. Migration names (W01)
 
 | File | Contents |
@@ -463,6 +489,45 @@ Web: `apps/web/src/lib/wispConcernsApi.ts:15-28` casts the body; the panel valid
 | `2027-02-02-120300-validate-wisp-assessment-trigger-kind-checks.sql` | `VALIDATE CONSTRAINT` for the six CHECKs `120000` added `NOT VALID`, in its own transaction. No `lock_timeout`: `VALIDATE` takes `SHARE UPDATE EXCLUSIVE`, which does not block writers |
 
 Every CHECK and index is created idempotently. Validating an already valid constraint is a no-op, so `120300` re-runs. Later waves follow the same pattern (global constraint "A CHECK on a hot table is added `NOT VALID`").
+
+### C10. Migration names and trust report wire (W02)
+
+| File | Contents |
+|---|---|
+| `2027-02-02-130000-action-intents-wisp-effect-identity.sql` | `SET LOCAL lock_timeout = '5s'`. C7's four columns (nullable, no default); five CHECKs added `NOT VALID`; `action_intents_block_content_update()` copied from `2027-02-02-120000-wisp-assessment-trigger-kind.sql:98-145` plus the four columns |
+| `2027-02-02-130100-validate-action-intents-wisp-effect-checks.sql` | `VALIDATE CONSTRAINT` for the five (`SHARE UPDATE EXCLUSIVE`, no `lock_timeout`) |
+| `2027-02-02-130200-action-intents-wisp-effect-idx.sql` | `-- @no-transaction`. `CREATE INDEX CONCURRENTLY IF NOT EXISTS action_intents_wisp_effect_idx`, with the invalid-index check. Writes no row, so no scope line (precedent `2027-01-02-190000-action-intents-live-origin-idx.sql`) |
+| `2027-02-02-130300-wisp-operation-suspensions.sql` | C7's table, CHECKs, composite FK, RLS enabled + forced + four policies, guard trigger |
+
+The five CHECKs: `action_intents_wisp_effect_origin_chk`, `action_intents_wisp_effect_key_chk`, `action_intents_wisp_subject_shape_chk`, `action_intents_wisp_subject_kind_chk`, `action_intents_wisp_subject_key_chk`.
+
+Trust report (`packages/shared/src/types/wispTrust.ts`), served by `GET /ai/agents/wisp-trust?orgId=&window=7|30|90` (`requireAiRead`) and shown on the AI agents Impact page:
+
+```ts
+export const WISP_ASSESSMENT_BLOCKED_REASONS = ['not_policy_decidable', 'needs_partner_baseline', 'has_failures', 'below_assessment_threshold', 'too_recent'] as const;
+export const WISP_TRUST_MAX_OPERATIONS = 50;
+export interface WispTrustCounts {
+  proposed: number; notSent: number; awaitingApproval: number;
+  acceptedByPerson: number; acceptedByPolicy: number; declined: number; expiredOrWithdrawn: number;
+  done: number; failed: number;
+  held: number; didNotHold: number; unknown: number; checking: number; notChecked: number;
+}
+export interface WispOperationSuspensionDto {
+  opKey: string; reason: WispOperationSuspensionReason; suspendedAt: string; sourceIntentId: string | null;
+}
+export interface WispTrustOperationRow {
+  opKey: string;
+  counts: WispTrustCounts;
+  /** Wisp's own verified fixes against max(promoteThreshold, sweepPromoteThreshold), over the 30-day graduation window. */
+  graduation: { assessmentVerified: number; bar: number; blockedReason: WispAssessmentBlockedReason | null; promoted: boolean } | null;
+  suspension: WispOperationSuspensionDto | null;
+}
+export interface WispTrustReportDto {
+  orgId: string; windowDays: AiAgentImpactWindow; generatedAt: string;
+  totals: WispTrustCounts;
+  operations: WispTrustOperationRow[]; // by `proposed` descending, at most WISP_TRUST_MAX_OPERATIONS
+}
+```
 
 ## Per wave
 
@@ -598,7 +663,7 @@ All of it sits behind `BREEZE_WISP_FULL_AUTO_ENABLED` (default off), first on ou
 | Wave | Plan |
 |---|---|
 | W01 | `2026-11-30-wisp-autonomy-ladder-w01-proposal-history-record-only-ask.md` |
-| W02 | written when W02 starts |
+| W02 | `2026-12-01-wisp-autonomy-ladder-w02-verification-effect-guard-suspension.md` |
 | W03 | written when W03 starts |
 | W04 | written when W04 starts |
 | W05 | written when W05 starts |
