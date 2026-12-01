@@ -810,8 +810,9 @@ func (r *RebootManager) emitNotification(gen uint64, rung rebootRung) {
 	}
 	// The closing rung fires with the OS timer, which will refuse a restart the
 	// breaker blocks and say so. Presenting "Restarting now" beside that message
-	// contradicts it, so the closing rung stands down.
-	if rung.final && r.recentRebootsLocked(r.nowFn()) >= r.maxRebootsPerDay {
+	// contradicts it, so the closing rung stands down. Once the OS path has
+	// committed, the count includes this restart and the warning must show.
+	if rung.final && !r.osInvoking && !r.osInvoked && r.recentRebootsLocked(r.nowFn()) >= r.maxRebootsPerDay {
 		r.mu.Unlock()
 		return
 	}
@@ -1030,7 +1031,9 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		r.dropPendingLocked("the circuit breaker blocking a restart")
 		notifyFn := r.notifyFn
 		maxPerDay := r.maxRebootsPerDay
+		surface, campaign := r.surface, r.campaign
 		r.mu.Unlock()
+		r.tellCancelled(surface, campaign)
 
 		log.Warn("reboot blocked by circuit breaker",
 			"recentReboots", recentCount, "maxPerDay", maxPerDay)

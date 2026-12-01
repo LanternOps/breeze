@@ -228,6 +228,28 @@ func TestCircuitBreakerSuppressesTheClosingRestartingNowPrompt(t *testing.T) {
 	}
 }
 
+func TestClosingPromptStillShowsForTheLastAllowedRestartWhenTheOSTimerRunsFirst(t *testing.T) {
+	rm, timers, notifications, _ := newTestManager(t, 3)
+	rm.rebootHistory = []time.Time{time.Now().Add(-time.Hour), time.Now().Add(-2 * time.Hour)}
+	if err := rm.Schedule(5*time.Minute, time.Time{}, "Patch install", "patch_job"); err != nil {
+		t.Fatalf("Schedule: %v", err)
+	}
+	at := PlanReboot(5 * time.Minute).OSInvokeAt
+	// Fire only the OS timer first: it records this restart, making the count 3.
+	timers.mu.Lock()
+	fns := timers.fns[at]
+	timers.mu.Unlock()
+	for i := len(fns) - 1; i >= 0; i-- {
+		fns[i]()
+	}
+	for _, n := range *notifications {
+		if n.title == "Restarting Now" {
+			return
+		}
+	}
+	t.Errorf("closing prompt missing for an allowed restart: %+v", *notifications)
+}
+
 func TestCancelBeforeOSCountdownDoesNotAbortTheOS(t *testing.T) {
 	rm, timers, notifications, osCalls := newTestManager(t, 3)
 	aborts := 0
