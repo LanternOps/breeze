@@ -46,7 +46,9 @@
  * watch that already has one in flight. Phase 1 self-reschedules every 5
  * minutes until the triggering alert resolves, is dismissed, or
  * `RECOVERY_TIMEOUT_HOURS` passes; phase 2 fires once, `FIX_HOLD_MINUTES`
- * after observed recovery, and is always terminal.
+ * after observed recovery, and is terminal — except a Wisp watch's `not_due`
+ * (before `due_at + WISP_VERDICT_SETTLE_SECONDS`), which re-delays the job
+ * by that margin the same way phase 1 re-delays itself.
  *
  * The phase-1 "still pending, check again in 5 minutes" case does NOT
  * re-`add()` a fresh job under the same `fix-watch-p1-<id>` — that jobId's
@@ -75,6 +77,7 @@ import {
   listPendingWatchesForRecovery,
   OVERDUE_WATCHING_SWEEP_PAGE,
   STRANDED_WATCH_SWEEP_PAGE,
+  WISP_VERDICT_SETTLE_SECONDS,
   type FinishedRunForWatch,
   type FixWatchOutcomeInput,
   type OverdueWatchingCursor,
@@ -412,8 +415,8 @@ async function revivePendingFixWatches(): Promise<number> {
  * The job body, exported for unit tests — the Worker below is a thin
  * wrapper. `token` is BullMQ's own lock token for the ACTIVE job, passed by
  * the Worker as the processor's second argument — required to re-delay a
- * still-pending phase-1 check (see the module header); phase 2 and every
- * terminal phase-1 outcome never need it.
+ * still-pending phase-1 check or a not-yet-due Wisp phase-2 check (see the
+ * module header); every terminal outcome never needs it.
  */
 export async function processFixWatchJob(job: Job<FixWatchQueueJobData>, token?: string): Promise<void> {
   assertQueueJobName(FIX_WATCH_QUEUE, job, FIX_WATCH_JOB_NAME);
@@ -453,9 +456,28 @@ export async function processFixWatchJob(job: Job<FixWatchQueueJobData>, token?:
     return;
   }
 
-  // Phase 2 is always terminal — `checkFixWatchPhase2` writes 'recurred' or
-  // 'held_qualified' (or is a no-op on 'not_found') and there is no phase 3.
-  await checkFixWatchPhase2(data.watchId);
+  // Phase 2 is terminal — `checkFixWatchPhase2` writes 'recurred',
+  // 'held_qualified' or 'inconclusive' (or is a no-op on 'not_found') and
+  // there is no phase 3 — except `not_due`, which only a Wisp watch returns
+  // (#12956 W02): it decides only once `due_at + WISP_VERDICT_SETTLE_SECONDS`
+  // has passed, so a check-row stamped at or before `due_at` whose heartbeat
+  // transaction was still open at `due_at` is read. This job is enqueued
+  // `FIX_HOLD_MINUTES` after phase 1 recorded recovery, i.e. at or after
+  // `due_at`, so one re-delay by the margin brings it past `due_at + margin`
+  // (another round only if the worker's and the database's clocks disagree).
+  // Re-delayed in place under the job's own lock token, as phase 1's
+  // still-pending case; a watch left behind is evaluated by `recover` once
+  // overdue.
+  const result = await checkFixWatchPhase2(data.watchId);
+  if (result.action !== 'not_due') return;
+  if (!token) {
+    console.error('[fixWatchWorker] cannot re-delay a not-yet-due phase 2 check without a lock token', {
+      watchId: data.watchId,
+    });
+    return;
+  }
+  await job.moveToDelayed(Date.now() + WISP_VERDICT_SETTLE_SECONDS * 1000, token);
+  throw new DelayedError();
 }
 
 let fixWatchWorker: Worker<FixWatchQueueJobData> | null = null;

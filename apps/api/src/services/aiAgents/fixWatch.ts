@@ -61,6 +61,11 @@ import {
   type WispWatchTarget,
 } from '../wisp/serviceVerification';
 
+// The worker re-delays a Wisp phase-2 job that ran before this margin had
+// passed (`fixWatchWorker.ts`); exported from here so the worker's imports
+// stay on this module.
+export { WISP_VERDICT_SETTLE_SECONDS } from '../wisp/serviceVerification';
+
 /**
  * v1 watch windows are CONSTANTS (plan header) — configurability needs the
  * quorum's own merge-semantics design (OR/max across org+partner-wide
@@ -820,9 +825,10 @@ export type FixWatchPhase2Outcome =
    *  is terminal either way and `processFixWatchJob` discards the result, so
    *  this member needs no worker change. */
   | { action: 'inconclusive' }
-  /** #12956 W02: a Wisp watch's phase 2 that ran before `due_at` evaluates
-   *  nothing and leaves the watch `watching`; `recover` evaluates it once it
-   *  is overdue. */
+  /** #12956 W02: a Wisp watch's phase 2 that ran before `due_at +
+   *  WISP_VERDICT_SETTLE_SECONDS` evaluates nothing and leaves the watch
+   *  `watching`; the worker re-delays the job by the margin, and `recover`
+   *  evaluates a watch left behind once it is overdue. */
   | { action: 'not_due' }
   | { action: 'not_found' };
 

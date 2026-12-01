@@ -111,6 +111,7 @@ import type { AiOriginRef } from '@breeze/shared';
 import { aiOriginAuditActor, aiOriginColumns } from './aiOriginColumns';
 import { createAuditLogAsync } from './auditService';
 import { markRequestAuditWritten } from './auditRequestTracking';
+import { RESULT_PROCESSING_FAILED_RESULT_STATUS } from './commandResultAcceptance';
 
 export interface CommandPayload {
   [key: string]: unknown;
@@ -118,6 +119,12 @@ export interface CommandPayload {
 
 export interface CommandResult {
   status: 'completed' | 'failed' | 'timeout';
+  /**
+   * #12956 W02: the agent's own answer on a row parked after its result
+   * could not be recorded (`provenance` `agent_result`, `status` the server's
+   * marker). Absent otherwise: an accepted result's `status` is the agent's.
+   */
+  agentStatus?: 'completed' | 'failed';
   exitCode?: number;
   stdout?: string;
   stderr?: string;
@@ -161,7 +168,9 @@ export interface CommandResult {
  *   before reaching the queue at all (the AI dispatch door, a tool handler).
  * - `agent_result` — the row is terminal with a result written by an accepted
  *   agent result frame (`commandResultAcceptance.ts`), i.e. none of the
- *   server-side markers (`timedOutBy`, `processingFailedAt`, a cancellation).
+ *   server-side markers (`timedOutBy`, a cancellation), or a row parked after
+ *   that frame's result could not be recorded (`processingFailedAt` with the
+ *   agent's `agentStatus`; see `terminalCommandProvenance`).
  * - `server_outcome` — anything else: a server timeout, a cancellation after a
  *   send attempt, a send that did not deliver and released its claim (the row
  *   can still be delivered later by the heartbeat claim), a row with no result.
@@ -952,20 +961,63 @@ const AGENT_STORED_RESULT_KEYS: ReadonlySet<string> = new Set([
  * failed), no queue-ack, no cancellation record, no key the ingest never
  * writes. Everything else is `server_outcome`.
  *
+ * One server rewrite IS an agent answer: a row parked by
+ * `markCommandResultProcessingFailed` (commandResultProcessingFailure.ts).
+ * An authenticated agent reported a result that passed the same acceptance
+ * predicate as the ingest CAS, but persisting it failed and rolled back; the
+ * park then writes top-level `failed`, `status: 'result_processing_failed'`,
+ * the `processingFailedAt` stamp (server-only: the agent schema cannot send
+ * it), `processingError`, and the agent's own status as `agentStatus`, keeping
+ * the agent's other fields. That row is `agent_result` with the agent's
+ * status (`completed` or `failed`) — see `terminalCommandAgentStatus`.
+ * Without this, an agent's real `failed` answer recorded a Wisp attempt as
+ * `indeterminate`, which never suspends its operation.
+ *
+ * Known server-written exception: the secret-env delivery gate
+ * (scriptSecretDelivery.ts) fails a `script` row it withholds with
+ * `{ status: 'failed', error, exitCode }`, which carries no server marker and
+ * so reads as `agent_result`. It never sent a frame. Only `script` rows that
+ * need secret env reach it, never a command a Wisp attempt reports today
+ * (`manage_services`); a server marker there is that file's change to make.
+ *
  * Reads `status` and `result` only. `executed_at` is a server reservation
  * (set by the claim, reset by a failed send) and is never delivery evidence.
  */
 export function terminalCommandProvenance(row: { status: string; result: unknown }): 'agent_result' | 'server_outcome' {
-  if (row.status !== 'completed' && row.status !== 'failed') return 'server_outcome';
+  return terminalCommandAgentStatus(row) ? 'agent_result' : 'server_outcome';
+}
+
+/** The extra keys `markCommandResultProcessingFailed` writes on a parked row. */
+const PARKED_RESULT_SERVER_KEYS: ReadonlySet<string> = new Set(['agentStatus', 'processingFailedAt', 'processingError']);
+
+/**
+ * The agent's own answer on a terminal row that holds one (see
+ * `terminalCommandProvenance`): the stored status for an accepted result,
+ * `agentStatus` for a parked one. `null` for every server outcome.
+ */
+export function terminalCommandAgentStatus(row: { status: string; result: unknown }): 'completed' | 'failed' | null {
+  if (row.status !== 'completed' && row.status !== 'failed') return null;
   const result = row.result;
-  if (!result || typeof result !== 'object' || Array.isArray(result)) return 'server_outcome';
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const record = result as Record<string, unknown>;
-  if (record.status !== 'completed' && record.status !== 'failed') return 'server_outcome';
-  if (record.status !== row.status) return 'server_outcome';
-  for (const key of Object.keys(record)) {
-    if (!AGENT_STORED_RESULT_KEYS.has(key)) return 'server_outcome';
+
+  if (record.status === RESULT_PROCESSING_FAILED_RESULT_STATUS) {
+    if (row.status !== 'failed') return null;
+    if (typeof record.processingFailedAt !== 'string') return null;
+    const agentStatus = record.agentStatus;
+    if (agentStatus !== 'completed' && agentStatus !== 'failed') return null;
+    for (const key of Object.keys(record)) {
+      if (!AGENT_STORED_RESULT_KEYS.has(key) && !PARKED_RESULT_SERVER_KEYS.has(key)) return null;
+    }
+    return agentStatus;
   }
-  return 'agent_result';
+
+  if (record.status !== 'completed' && record.status !== 'failed') return null;
+  if (record.status !== row.status) return null;
+  for (const key of Object.keys(record)) {
+    if (!AGENT_STORED_RESULT_KEYS.has(key)) return null;
+  }
+  return record.status;
 }
 
 /** The row `waitForCommandResult` observed, with where its outcome came from. */
@@ -1851,8 +1903,20 @@ async function dispatchPreparedCommand(
       status: 'failed' as const,
       error: 'Command did not complete',
     };
+    // #12956 W02 review: the agent's own answer rides beside the stored
+    // status as `agentStatus`. `status` is left exactly as every caller saw it
+    // before (for a parked row, the server's `result_processing_failed`
+    // marker); only the Wisp report (manage_services) reads `agentStatus`.
+    const agentStatus = result.result && result.provenance === 'agent_result' ? terminalCommandAgentStatus(result) : null;
     // Last, so nothing stored in the row's result can override it.
-    return { ...finalResult, commandId: command.id, provenance: result.result ? result.provenance : 'server_outcome' as const };
+    return {
+      ...finalResult,
+      // Only where it differs (a parked row): an accepted result's stored
+      // status already IS the agent's, so its shape is unchanged.
+      ...(agentStatus && agentStatus !== finalResult.status ? { agentStatus } : {}),
+      commandId: command.id,
+      provenance: result.result ? result.provenance : 'server_outcome' as const,
+    };
   });
 }
 

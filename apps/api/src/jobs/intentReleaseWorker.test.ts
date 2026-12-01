@@ -282,7 +282,9 @@ vi.mock('../db', () => {
     transaction: dbMock.transaction,
     // #12956 W02: a Wisp attempt's terminal write takes its per-operation
     // advisory lock through db.execute before the CAS.
-    execute: vi.fn(async () => ({ rows: [] })),
+    // A Wisp restart's claim also reads the database clock through it
+    // (`SELECT ... AS ms`), so it answers with one row.
+    execute: vi.fn(async () => [{ ms: Date.now() }]),
   };
   dbMock.ambient = database;
 
@@ -587,6 +589,14 @@ const settlementMock = vi.hoisted(() => ({ settleApprovalParkedRunForIntent: vi.
 vi.mock('../services/aiAgents/runApprovalSettlement', () => settlementMock);
 vi.mock('../services/wisp/releaseCeiling', () => ({
   checkWispCeilingForRelease: wispReleaseMock.checkWispCeilingForRelease,
+}));
+// #12956 W02 Task 7: the monitoring read a Wisp restart's claim makes. The
+// decision over it stays real; the read is proved on Postgres in
+// wispRelease.integration.test.ts.
+const serviceChecksMock = vi.hoisted(() => ({ readNewestServiceSample: vi.fn(async () => null as unknown) }));
+vi.mock('../services/wisp/serviceChecks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/wisp/serviceChecks')>()),
+  readNewestServiceSample: serviceChecksMock.readNewestServiceSample,
 }));
 vi.mock('bullmq', () => ({
   // `function`, not an arrow: the #4156 reporting tests construct it with `new`.
@@ -5868,6 +5878,61 @@ describe('BullMQ retry failure reporting (#4156)', () => {
 
     await expect(processor(makeJob(0))).rejects.toBe(transient);
     expect(sentryMock.captureException).not.toHaveBeenCalled();
+  });
+});
+
+describe('releaseApprovedIntent — a Wisp restart claim whose refusal write loses (#12956 W02 review)', () => {
+  const restartIntent = () => baseIntent({
+    status: 'approved',
+    actionName: 'manage_services',
+    arguments: { deviceId: 'device-1', action: 'restart', serviceName: 'Spooler' },
+    targetSummary: 'manage_services(deviceId=device-1, action=restart, serviceName=Spooler)',
+    triggerKind: 'wisp_assessment',
+    wispOpKey: 'manage_services:restart',
+    scopeDeviceId: 'device-1',
+  } as Partial<ActionIntent>);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetDbState();
+    serviceChecksMock.readNewestServiceSample.mockResolvedValue(null);
+  });
+
+  it('throws, so the claim transaction rolls back, instead of committing a claim with nothing sent', async () => {
+    const intent = restartIntent();
+    dbState.selectActionIntentsResults.push([intent]);
+    dbState.selectApprovalRequestsResults.push([
+      { id: 'approval-1', status: 'approved', boundArgumentDigest: intent.argumentDigest },
+    ]);
+    intentServiceMock.transitionIntent
+      .mockResolvedValueOnce(true) // approved -> executing (the claim)
+      .mockResolvedValueOnce(false); // executing -> failed (the refusal) loses
+
+    await expect(releaseApprovedIntent(intent.id)).rejects.toThrow(/refusal/);
+
+    expect(intentServiceMock.transitionIntent).toHaveBeenNthCalledWith(
+      1, intent.id, 'approved', 'executing', expect.anything(), { requireNotExpired: 'release' },
+    );
+    expect(intentServiceMock.transitionIntent).toHaveBeenNthCalledWith(
+      2, intent.id, 'executing', 'failed', expect.objectContaining({ errorCode: 'wisp_service_unconfirmed', wispDispatch: 'not_dispatched' }),
+    );
+    expect(serviceChecksMock.readNewestServiceSample).toHaveBeenCalledTimes(1);
+    expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
+    expect(auditMock.writeAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('control: a refusal that wins reports the refusal and does not throw', async () => {
+    const intent = restartIntent();
+    dbState.selectActionIntentsResults.push([intent]);
+    dbState.selectApprovalRequestsResults.push([
+      { id: 'approval-1', status: 'approved', boundArgumentDigest: intent.argumentDigest },
+    ]);
+    intentServiceMock.transitionIntent.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+
+    await releaseApprovedIntent(intent.id);
+
+    expect(intentServiceMock.transitionIntent).toHaveBeenCalledTimes(2);
+    expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
   });
 });
 

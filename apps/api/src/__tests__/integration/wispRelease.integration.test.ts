@@ -414,6 +414,26 @@ describe('Wisp release — the claim (R1)', () => {
     await a;
     await expectDispatched(id);
   }, 60_000);
+
+  runDb('the claim time is the database clock, not the worker clock', async () => {
+    // Verification compares the claim time with check rows the database
+    // stamped, so a worker whose clock is an hour ahead must not move it.
+    await checkRow(s, { status: 'running' });
+    const id = await approvedWispRestart(s);
+    const workerNow = new Date(Date.now() + 60 * 60 * 1000);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(workerNow);
+      await releaseApprovedIntent(id);
+    } finally {
+      vi.useRealTimers();
+    }
+    await expectRefused(id, 'wisp_service_running');
+    const [drift] = (await getTestDb().execute(sql`
+      SELECT abs(extract(epoch FROM (execution_started_at - now())))::float8 AS seconds
+        FROM action_intents WHERE id = ${id}::uuid`)) as unknown as Array<{ seconds: number }>;
+    expect(Number(drift!.seconds), 'execution_started_at is within seconds of the database now()').toBeLessThan(30);
+  }, 60_000);
 });
 
 // ===========================================================================

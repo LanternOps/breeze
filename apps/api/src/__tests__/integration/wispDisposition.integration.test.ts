@@ -90,6 +90,7 @@ import { db, withSystemDbAccessContext } from '../../db';
 import { getTestDb } from './setup';
 import {
   actionIntents,
+  aiAgentOpEvidence,
   aiAgentRuns,
   aiAgents,
   approvalRequests,
@@ -356,6 +357,33 @@ describe('Wisp disposition — refused before send', () => {
     await releaseApprovedIntent(id);
 
     await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'not_dispatched' });
+    expect(await commandsFor(s.deviceId)).toHaveLength(0);
+  }, 60_000);
+
+  runDb('a refusal before send stamps no executed_at: no `failed` evidence, and the org\'s promoted key is not demoted', async () => {
+    const id = await approvedWispIntent(s);
+    // The org holds the key unattended (an org override row carrying it), the
+    // shape `demoteSupervisedKey` revokes on an attempted failure. Seeded after
+    // the approval so it cannot change how the proposal was decided.
+    const [orgAgent] = await sys(() => db.insert(aiAgents).values({
+      orgId: s.orgId, partnerId: null, kind: 'triage', name: 'Disposition Triage',
+      ...effectivePolicyFields(),
+      actAssets: { supervisedActionKeys: [OP_KEY] },
+      createdBy: s.approver.id,
+    }).returning({ id: aiAgents.id }));
+    await getTestDb().update(devices).set({ status: 'offline' }).where(eq(devices.id, s.deviceId));
+
+    await releaseApprovedIntent(id);
+
+    const row = await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'not_dispatched' });
+    // Soft: each of the three is reported on its own.
+    expect.soft(row.executedAt, 'nothing left the server: no attempt time').toBeNull();
+    const evidence = await sys(() => db.select({ metric: aiAgentOpEvidence.metric }).from(aiAgentOpEvidence)
+      .where(and(eq(aiAgentOpEvidence.orgId, s.orgId), eq(aiAgentOpEvidence.sourceId, id))));
+    expect.soft(evidence.map((e) => e.metric), 'no failed (or any) evidence for an attempt never sent').toEqual([]);
+    const [kept] = await sys(() => db.select({ actAssets: aiAgents.actAssets }).from(aiAgents)
+      .where(eq(aiAgents.id, orgAgent!.id)));
+    expect.soft(kept!.actAssets?.supervisedActionKeys, 'the promoted key survives').toEqual([OP_KEY]);
     expect(await commandsFor(s.deviceId)).toHaveLength(0);
   }, 60_000);
 

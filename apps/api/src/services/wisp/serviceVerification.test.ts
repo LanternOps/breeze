@@ -28,6 +28,7 @@ import {
   readWispPhase1Evidence,
   readWispPhase2Evidence,
   stampWispVerdict,
+  WISP_VERDICT_SETTLE_SECONDS,
   wispVerdictForWatchState,
   type WispPhase1Evidence,
   type WispPhase2Evidence,
@@ -115,6 +116,11 @@ describe('wispVerdictForWatchState', () => {
 });
 
 describe('the statements', () => {
+  /** Every row read: one evidence subquery per `FROM wisp_names n` (see `evidenceRows`). */
+  function evidenceReads(text: string): string[] {
+    return text.split('FROM wisp_names n').slice(1);
+  }
+
   it('phase 1: service rows of one device, org pinned twice, UTC, the name lower-cased and trimmed on Windows', async () => {
     executed.rows.push([{ window_intact: true, self_recovered: false, recovery_at: null, deadline_passed: false }]);
     await readWispPhase1Evidence(TARGET, 24);
@@ -122,20 +128,48 @@ describe('the statements', () => {
     expect(q.sql).toContain(`r.watch_type = 'service'`);
     expect(q.sql).toMatch(/r\.org_id = \$\d+\s+AND d\.org_id = \$\d+/);
     expect(q.sql).toContain(`(r."timestamp" AT TIME ZONE 'UTC') AS at`);
+    expect(q.sql).toContain(`i.execution_started_at AT TIME ZONE 'UTC' AS claim_ts`);
+    // Materialized: an inlined CTE would put the conversion back into the row qual.
+    expect(q.sql).toContain('a AS MATERIALIZED (');
+    expect(q.sql).toContain('r1 AS MATERIALIZED (');
     expect(q.sql).toContain('d.is_ephemeral = false');
-    expect(q.sql).toContain('lower(r.name) = $');
+    // The stored names come from a loose index scan and are matched with
+    // lower() there; the rows themselves are read by exact stored name.
+    expect(q.sql).toMatch(/^\s*WITH RECURSIVE wisp_stored_names/);
+    expect(q.sql).toMatch(/r\.name > s\.name ORDER BY r\.name LIMIT 1/);
+    expect(q.sql).toMatch(/lower\(s\.name\) = lower\(\$\d+\)/);
+    expect(q.sql).not.toContain('lower(r.name)');
     expect(q.params).toContain('spooler');
     // R2 comes from a later pass: more than 30 s after R1.
-    expect(q.sql).toMatch(/ev\.at > r1\.at \+ make_interval\(secs => \$\d+::double precision\)/);
+    expect(q.sql).toMatch(/\(min\(e\.at\) \+ make_interval\(secs => \$\d+::double precision\)\) AT TIME ZONE 'UTC'/);
+    expect(q.sql).toContain(') AS after_ts');
+    expect(q.sql).toContain('r."timestamp" > r1.after_ts');
     expect(q.params).toContain(30);
+  });
+
+  it('phase 1: every row read is a bounded range of one stored name (the (device_id, name, "timestamp") index)', async () => {
+    executed.rows.push([]);
+    await readWispPhase1Evidence(TARGET, 24);
+    const reads = evidenceReads(compiled(0).sql);
+    expect(reads).toHaveLength(4);
+    for (const read of reads) {
+      expect(read).toMatch(/r\.device_id = \$\d+ AND r\.name = n\.name/);
+      // An upper bound in every read (before the claim, at or before C, at or
+      // before the phase-1 deadline): the raw column against a CTE column
+      // already on its scale, so the qual is leakproof and the index applies it
+      // under row-level security (no function call in the row qual).
+      expect(read).toMatch(/r\."timestamp" <=? a\.(claim_ts|done_ts|deadline_ts)\b/);
+      expect(read).not.toMatch(/r\."timestamp" [<>]=? \(/);
+    }
   });
 
   it('phase 1 on an exact-rule device compares the name exactly', async () => {
     executed.rows.push([]);
     await readWispPhase1Evidence({ ...TARGET, rule: 'exact' }, 24);
     const q = compiled(0);
-    expect(q.sql).toContain('r.name = $');
-    expect(q.sql).not.toContain('lower(r.name)');
+    expect(q.sql).toContain('r.name = n.name');
+    expect(q.sql).not.toContain('lower(');
+    expect(q.sql).not.toContain('wisp_stored_names');
     expect(q.params).toContain(' Spooler ');
   });
 
@@ -143,8 +177,23 @@ describe('the statements', () => {
     executed.rows.push([{ due_reached: true, window_intact: true, stopped_in_window: false, fresh_running_endpoint: true }]);
     await readWispPhase2Evidence(TARGET);
     const q = compiled(0);
-    expect(q.sql).toContain(`(r."timestamp" AT TIME ZONE 'UTC') <= (SELECT a.due FROM a)`);
-    expect(q.sql).toContain('now() >= a.due');
+    const reads = evidenceReads(q.sql);
+    expect(reads).toHaveLength(3);
+    for (const read of reads) {
+      expect(read).toMatch(/r\.device_id = \$\d+ AND r\.name = n\.name/);
+      expect(read).toMatch(/r\."timestamp" (<= a\.due_ts|< a\.claim_ts)\b/);
+      expect(q.sql).toContain('a AS MATERIALIZED (');
+      expect(read).not.toMatch(/r\."timestamp" [<>]=? \(/);
+    }
+  });
+
+  it('phase 2 decides only once due_at + the settle margin has passed', async () => {
+    executed.rows.push([{ due_reached: false, window_intact: true, stopped_in_window: false, fresh_running_endpoint: true }]);
+    await readWispPhase2Evidence(TARGET);
+    const q = compiled(0);
+    expect(q.sql).toMatch(/now\(\) >= a\.due \+ make_interval\(secs => \$\d+::double precision\) AS due_reached/);
+    expect(q.params).toContain(WISP_VERDICT_SETTLE_SECONDS);
+    expect(WISP_VERDICT_SETTLE_SECONDS).toBe(120);
   });
 
   it('nothing is read for an attempt with no device or no name', async () => {

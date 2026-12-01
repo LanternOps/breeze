@@ -670,6 +670,20 @@ describe('only system scope runs, ends or re-times a Wisp attempt', () => {
     expect(await readRow(id)).toMatchObject({ status: 'approved' });
   });
 
+  it.each([
+    ['failed', 'execution_lost'],
+    ['completed', null],
+  ] as const)('ending a never-run Wisp row as %s from org scope → refused (no fabricated outcome)', async (status, errorCode) => {
+    const w = await seedWorld();
+    const { id } = await seedExecuting(w);
+    expect(await asSystem(() => runSql(sql`UPDATE action_intents SET status = 'approved', execution_started_at = NULL WHERE id = ${id}`))).toBe(1);
+    await expectRefused(
+      () => asPerson(w, w.userId, () => runSql(sql`UPDATE action_intents SET status = ${status}, error_code = ${errorCode} WHERE id = ${id}`)),
+      RUN_BY_SYSTEM,
+    );
+    expect(await readRow(id)).toMatchObject({ status: 'approved' });
+  });
+
   it.each(['executing', 'completed', 'failed'] as const)(
     'inserting a Wisp row already %s from org scope → refused (no fabricated attempt)',
     async (status) => {

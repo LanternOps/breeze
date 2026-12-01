@@ -199,6 +199,18 @@ aiAgentWispTrustRoutes.post(
     const auth = c.get('auth');
     const body = c.req.valid('json');
 
+    // #12956 W02 review: an acknowledgement is written only by the signed-in
+    // person outside system scope (acknowledgeWispAttempts and the lifecycle
+    // trigger both refuse system scope), so a system-scope session could only
+    // ever reach a 500. Refused here, before the step-up check, so nobody is
+    // sent to prove a factor for a write that cannot happen.
+    if (auth.scope === 'system') {
+      return c.json({
+        error: 'An acknowledgement is made by a person in an organization or partner session, not a system session.',
+        code: 'system_scope_cannot_acknowledge',
+      }, 403);
+    }
+
     if (!auth.canAccessOrg(body.orgId)) return c.json({ error: 'Access to this organization denied' }, 403);
     try {
       assertAgentWriteAllowed(auth, { orgId: body.orgId, partnerId: null });

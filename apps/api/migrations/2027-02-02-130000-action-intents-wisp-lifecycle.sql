@@ -254,6 +254,7 @@ BEGIN
   IF NOT v_system
      AND ((OLD.status = 'executing' AND NEW.status IS DISTINCT FROM 'executing')
           OR (NEW.status = 'executing' AND OLD.status IS DISTINCT FROM 'executing')
+          OR (NEW.status IN ('completed', 'failed') AND OLD.status IS DISTINCT FROM NEW.status)
           OR NEW.executed_at IS DISTINCT FROM OLD.executed_at
           OR NEW.execution_started_at IS DISTINCT FROM OLD.execution_started_at) THEN
     RAISE EXCEPTION 'action_intents: only system scope runs, ends or re-times a wisp attempt'

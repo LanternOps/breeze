@@ -181,6 +181,20 @@ describe('intentReleaseWorker — every terminal write records a Wisp dispositio
     }
   });
 
+  it('the returned-error write stamps no executedAt for a not_dispatched Wisp attempt (no evidence, no demotion)', () => {
+    // `executedAt` is what earns `failed` evidence and demotes a supervised key
+    // (`isAttemptedTerminal`); a command that never left the server earns neither.
+    const site = callsTo(sf, ['terminalizeIntent']).find((s) => s.key === 'releaseApprovedIntent::failed');
+    expect(site, 'the returned-error terminal write').toBeDefined();
+    expect(site!.args[2]!.getText(sf).replace(/\s+/g, ' ')).toContain('executedAt: returnedErrorExecutedAt(wispDispatch)');
+    let helper: ts.FunctionDeclaration | undefined;
+    sf.forEachChild((node) => {
+      if (ts.isFunctionDeclaration(node) && node.name?.text === 'returnedErrorExecutedAt') helper = node;
+    });
+    expect(helper, 'returnedErrorExecutedAt is declared').toBeDefined();
+    expect(helper!.body!.getText(sf).replace(/\s+/g, ' ')).toContain("return wispDispatch === 'not_dispatched' ? null : new Date();");
+  });
+
   it('the only other transition out of executing is the pause back to approved, which writes no disposition', () => {
     const transitions = callsTo(sf, ['transitionIntent']).map((s) => ({
       fn: s.fn,

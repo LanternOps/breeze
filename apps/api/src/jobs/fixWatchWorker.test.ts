@@ -89,6 +89,7 @@ vi.mock('../services/aiAgents/fixWatch', () => ({
   STRANDED_WATCH_SWEEP_PAGE: 200,
   OVERDUE_WATCHING_SWEEP_PAGE: 50,
   FIX_HOLD_MINUTES: 60,
+  WISP_VERDICT_SETTLE_SECONDS: 120,
 }));
 
 import {
@@ -448,6 +449,32 @@ describe('processFixWatchJob — phase 2 dispatch', () => {
       expect(shared.addMock).not.toHaveBeenCalled();
     },
   );
+
+  it('not_due (a Wisp watch before due_at + the settle margin) re-delays THIS job by the margin under its own lock token', async () => {
+    // The on-time job fires at about due_at; a Wisp watch decides only once
+    // due_at + WISP_VERDICT_SETTLE_SECONDS has passed, so the job comes back
+    // after the margin instead of leaving the verdict to the overdue sweep.
+    shared.checkFixWatchPhase2Mock.mockResolvedValueOnce({ action: 'not_due' });
+    const moveToDelayed = vi.fn<(timestamp: number, token: string) => Promise<void>>(async () => undefined);
+    const before = Date.now();
+
+    await expect(processFixWatchJob(job({ moveToDelayed }) as never, 'lock-token-2')).rejects.toMatchObject({ name: 'DelayedError' });
+
+    expect(moveToDelayed).toHaveBeenCalledTimes(1);
+    const [timestamp, token] = moveToDelayed.mock.calls[0]!;
+    expect(token).toBe('lock-token-2');
+    expect(timestamp).toBeGreaterThanOrEqual(before + 120_000);
+    expect(timestamp).toBeLessThan(before + 130_000);
+    expect(shared.addMock).not.toHaveBeenCalled();
+  });
+
+  it('not_due with no lock token logs and returns (the overdue sweep evaluates the watch)', async () => {
+    shared.checkFixWatchPhase2Mock.mockResolvedValueOnce({ action: 'not_due' });
+    const moveToDelayed = vi.fn(async () => undefined);
+    await expect(processFixWatchJob(job({ moveToDelayed }) as never)).resolves.toBeUndefined();
+    expect(moveToDelayed).not.toHaveBeenCalled();
+    expect(shared.addMock).not.toHaveBeenCalled();
+  });
 
   it('rejects a job with the wrong name rather than silently no-oping', async () => {
     await expect(processFixWatchJob(job({ name: 'wrong-name' }) as never)).rejects.toThrow();

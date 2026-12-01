@@ -43,6 +43,13 @@ import {
   checkFixWatchPhase2,
   createSweepFixWatchRow,
 } from '../../services/aiAgents/fixWatch';
+import { decideWispRestartRelease, readNewestServiceSample } from '../../services/wisp/serviceChecks';
+import {
+  loadWispWatchTarget,
+  readWispPhase1Evidence,
+  readWispPhase2Evidence,
+  WISP_VERDICT_SETTLE_SECONDS,
+} from '../../services/wisp/serviceVerification';
 import { recoverStrandedFixWatches } from '../../jobs/fixWatchWorker';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 
@@ -501,6 +508,129 @@ describe('a lost job', () => {
     await expectVerdict(lost, 'held_qualified', 'held', ['verified']);
     expect((await watchOf(current)).state).toBe('watching');
     expect(await verdictOf(current)).toEqual({ verification: null, stamped: false });
+  });
+});
+
+describe('phase 2 waits for heartbeats still committing at due_at', () => {
+  // A check row's "timestamp" is its inserting transaction's START, so a row
+  // stamped at or before due_at may commit after due_at. Phase 2 decides only
+  // once due_at + WISP_VERDICT_SETTLE_SECONDS has passed.
+  // recover() records recovery at done + 60 s, so due_at = done + 61 min; the
+  // attempt is moved back by 61 min + X, which puts due_at X ago (a little
+  // more by the time phase 2 runs).
+  it('due + 30 s → not_due, the watch stays watching; due + 121 s → verdict', async () => {
+    expect(WISP_VERDICT_SETTLE_SECONDS).toBe(120);
+    const w = await seedWorld();
+
+    const early = await seedAttempt(w, { backdate: '61 minutes 30 seconds' });
+    await recover(early);
+    await row(early, 'running', 'due', -300);
+    await expect(checkFixWatchPhase2(early.watchId)).resolves.toEqual({ action: 'not_due' });
+    expect((await watchOf(early)).state).toBe('watching');
+    expect(await verdictOf(early)).toEqual({ verification: null, stamped: false });
+    expect(await evidenceOf(early)).toEqual([]);
+
+    const settled = await seedAttempt(w, { backdate: '63 minutes 1 second' });
+    await recover(settled);
+    await row(settled, 'running', 'due', -300);
+    await expect(checkFixWatchPhase2(settled.watchId)).resolves.toEqual({ action: 'held_qualified' });
+    await expectVerdict(settled, 'held_qualified', 'held', ['verified']);
+  });
+});
+
+describe('service-check reads stay on the (device_id, name, "timestamp") index', () => {
+  /**
+   * What this transaction has read from the check table so far: heap tuples
+   * (sequential + index fetches) and blocks requested from the table and all
+   * of its indexes. The per-transaction counters make the cost of one read
+   * measurable without a plan. A read that cannot use the
+   * (device_id, name, "timestamp") index walks every index entry (or heap
+   * row) the device keeps: ~200k entries, over a thousand blocks.
+   */
+  async function readCost(): Promise<{ tuples: number; blocks: number }> {
+    const [r] = (await db.execute(sql`
+      SELECT (pg_stat_get_xact_tuples_returned(t.oid) + pg_stat_get_xact_tuples_fetched(t.oid))::bigint AS tuples,
+             (pg_stat_get_xact_blocks_fetched(t.oid)
+               + (SELECT coalesce(sum(pg_stat_get_xact_blocks_fetched(x.indexrelid)), 0)
+                    FROM pg_index x WHERE x.indrelid = t.oid))::bigint AS blocks
+        FROM (SELECT 'service_process_check_results'::regclass::oid AS oid) t`)) as unknown as Array<{
+      tuples: string | number;
+      blocks: string | number;
+    }>;
+    return { tuples: Number(r!.tuples), blocks: Number(r!.blocks) };
+  }
+
+  /** `fn` in its own system transaction (the callers' precondition), with its cost. */
+  async function measured<T>(fn: () => Promise<T>): Promise<{ value: T; tuples: number; blocks: number; ms: number }> {
+    return withSystemDbAccessContext(async () => {
+      // A parallel scan's worker reads are not in this backend's counters;
+      // serial plans keep the count whole.
+      await db.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
+      const before = await readCost();
+      const started = performance.now();
+      const value = await fn();
+      const ms = performance.now() - started;
+      const after = await readCost();
+      return { value, tuples: after.tuples - before.tuples, blocks: after.blocks - before.blocks, ms };
+    });
+  }
+
+  it('a busy Windows device: the release read and the verification reads touch a handful of rows', async () => {
+    const w = await seedWorld('windows');
+    const a = await seedAttempt(w);
+    await recover(a);
+    await row(a, 'running', 'due', -300);
+
+    // ~14 days of one row a minute for 10 names on this device (201,600 rows):
+    // the attempt's service under ANOTHER casing (matched on Windows), ending
+    // well before the claim so it does not change the attempt's evidence, and
+    // nine other services up to now.
+    await getTestDb().execute(sql`
+      INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status, "timestamp")
+      SELECT ${w.orgId}, ${w.deviceId}, 'service',
+             CASE WHEN s = 0 THEN upper(${a.name}) ELSE 'Other-' || s END,
+             CASE WHEN m % 7 = 0 THEN 'stopped' ELSE 'running' END::check_result_status,
+             (now() AT TIME ZONE 'UTC') - make_interval(mins => m + CASE WHEN s = 0 THEN 300 ELSE 0 END)
+        FROM generate_series(0, 9) s, generate_series(0, 20159) m`);
+    // One fresh heartbeat batch reporting the service under two casings at
+    // the same ingestion time: on a tie 'stopped' never wins the release read.
+    await getTestDb().execute(sql`
+      INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status, "timestamp")
+      VALUES (${w.orgId}, ${w.deviceId}, 'service', lower(${a.name}), 'stopped',
+              date_trunc('second', now() AT TIME ZONE 'UTC') - interval '1 minute'),
+             (${w.orgId}, ${w.deviceId}, 'service', upper(${a.name}), 'running',
+              date_trunc('second', now() AT TIME ZONE 'UTC') - interval '1 minute')`);
+    await getTestDb().execute(sql`ANALYZE service_process_check_results`);
+
+    const release = await measured(() =>
+      readNewestServiceSample({ orgId: w.orgId, deviceId: w.deviceId, serviceName: a.name }));
+    expect(release.value).toEqual({ status: 'running', fresh: true, nameRule: 'case_insensitive' });
+    expect(decideWispRestartRelease(release.value)).toEqual({ admit: false, errorCode: 'wisp_service_running' });
+    expect(release.tuples).toBeLessThan(1_000);
+    expect(release.blocks).toBeLessThan(500);
+    expect(release.ms).toBeLessThan(1_000);
+
+    const target = await withSystemDbAccessContext(() =>
+      loadWispWatchTarget({ id: a.watchId, orgId: w.orgId, intentId: a.intentId }));
+    expect(target?.rule).toBe('case_insensitive');
+
+    const phase1 = await measured(() => readWispPhase1Evidence(target!, 24));
+    expect(phase1.value).toMatchObject({ windowIntact: true, selfRecovered: false });
+    expect(phase1.value?.recoveryAt).not.toBeNull();
+    expect(phase1.tuples).toBeLessThan(1_000);
+    expect(phase1.blocks).toBeLessThan(500);
+    expect(phase1.ms).toBeLessThan(1_000);
+
+    const phase2 = await measured(() => readWispPhase2Evidence(target!));
+    expect(phase2.value).toEqual({
+      dueReached: true, windowIntact: true, stoppedInWindow: false, freshRunningEndpoint: true,
+    });
+    expect(phase2.tuples).toBeLessThan(1_000);
+    expect(phase2.blocks).toBeLessThan(500);
+    expect(phase2.ms).toBeLessThan(1_000);
+
+    // The verdict over the same rows.
+    await expect(checkFixWatchPhase2(a.watchId)).resolves.toEqual({ action: 'held_qualified' });
   });
 });
 

@@ -310,6 +310,27 @@ describe('POST /ai/agents/wisp-trust/acknowledge', () => {
     expect(acknowledgeMock).not.toHaveBeenCalled();
   });
 
+  it('a system-scope session is refused 403 system_scope_cannot_acknowledge, before any step-up is asked for', async () => {
+    const system = buildApp({ scope: 'system', canAccessOrg: () => true });
+    for (const json of [body({ stepUpGrantId: undefined }), body()]) {
+      const res = await post(system, json);
+      expect(res.status).toBe(403);
+      const answer = await res.json() as { code?: string; error?: string };
+      expect(answer.code).toBe('system_scope_cannot_acknowledge');
+      expect(answer.error).toMatch(/organization or partner session/);
+    }
+    expect(epochsMock).not.toHaveBeenCalled();
+    expect(validateGrantMock).not.toHaveBeenCalled();
+    expect(acknowledgeMock).not.toHaveBeenCalled();
+    expect(insertValuesMock).not.toHaveBeenCalled();
+  });
+
+  it('control: a partner-scope session is not refused by the system-scope gate', async () => {
+    const res = await post(buildApp({ scope: 'partner', canAccessOrg: () => true }), body());
+    expect(res.status).toBe(200);
+    expect(acknowledgeMock).toHaveBeenCalledTimes(1);
+  });
+
   it('needs ai_agents:write', async () => {
     hasPermMock.mockImplementation((resource, action) => !(resource === 'ai_agents' && action === 'write'));
     expect((await post(buildApp(), body())).status).toBe(403);

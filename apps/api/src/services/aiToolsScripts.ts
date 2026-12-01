@@ -1161,7 +1161,9 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
       // A result without provenance cannot prove anything was or was not sent.
       report?.({
         provenance: result.provenance ?? 'server_outcome',
-        status: result.status,
+        // The agent's own answer when there is one (a parked row's stored
+        // status is the server's marker, not the agent's).
+        status: result.agentStatus ?? result.status,
         ...(result.commandId ? { commandId: result.commandId } : {}),
       });
       return JSON.stringify(result);

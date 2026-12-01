@@ -32,6 +32,30 @@
  * same transaction; a device that is gone, ephemeral, or not in the org yields
  * no sample at all (→ unconfirmed).
  *
+ * ## Index use
+ *
+ * The table keeps every check of every device for the retention period (a
+ * busy device: ~10 services × one row a minute × 14 days ≈ 200k rows). The
+ * only index that orders one service's rows is
+ * `(device_id, name, "timestamp")`, and a predicate on `lower(r.name)` cannot
+ * use it: Postgres would fetch and sort every row the device has kept, under a
+ * 2 s timeout, on every retry. So:
+ *  - the rows are always read by EXACT stored name; on the case-insensitive
+ *    rule the device's stored names are resolved first by a loose index scan
+ *    over `(device_id, name)` ({@link wispMatchedNamesCte}, cost ~ the number
+ *    of distinct names), then matched with `lower()` on that small set;
+ *  - only the freshness window is read: a row older than
+ *    `now() - SWEEP_PROBE_FRESHNESS_MS` cannot change the decision (with no
+ *    fresh row the answer is already `wisp_service_unconfirmed`). The bound is
+ *    on the raw column, `r."timestamp" >= (now() - …) AT TIME ZONE 'UTC'`,
+ *    which is exactly `(r."timestamp" AT TIME ZONE 'UTC') >= now() - …` (the
+ *    conversion is a bijection that keeps order) but is an index range. The
+ *    right-hand side is computed once in a MATERIALIZED CTE (`wisp_window`;
+ *    an inlined CTE would put the expression back) and the row
+ *    qual compares with that column: under forced row-level security the
+ *    index applies only leakproof quals ahead of the policy, and `now()`,
+ *    interval arithmetic and `timezone()` are not leakproof.
+ *
  * ## Bounded (R10)
  *
  * The read runs under `statement_timeout` = {@link WISP_SERVICE_CHECK_TIMEOUT_MS}
@@ -50,7 +74,7 @@
  * Ephemeral (Quick Support) enrolments are excluded, as in
  * `sweepSubjectProbe.ts`.
  */
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import {
   WISP_SERVICE_RUNNING_ERROR_CODE,
   WISP_SERVICE_UNCONFIRMED_ERROR_CODE,
@@ -78,6 +102,43 @@ export interface WispServiceSample {
 
 type OsType = 'windows' | 'macos' | 'linux';
 
+/**
+ * The CTEs `wisp_names(name)`: the stored names of one device's check rows
+ * that match a service name under a rule. The statement must open with
+ * `WITH RECURSIVE ${wispMatchedNamesCte(...)}` (other CTEs may follow).
+ *
+ *  - `exact`: the one name, as given (`r.name = n.name` is then the plain
+ *    equality the exact rule always was).
+ *  - `case_insensitive`: a loose index scan over `(device_id, name)` — each
+ *    step is `name > previous ORDER BY name LIMIT 1` within the device, one
+ *    index probe per distinct name, whatever the row count — and the names
+ *    whose `lower()` equals the canonical name's `lower()`. The scan reads
+ *    names only; every row read that follows pins the org, the watch type and
+ *    the non-ephemeral device itself.
+ *
+ * Callers join `wisp_names n` and read `r.name = n.name`, which with
+ * `r.device_id = $device` is an equality prefix of
+ * `(device_id, name, "timestamp")`.
+ */
+export function wispMatchedNamesCte(deviceId: string, serviceName: string, rule: WispNameRule): SQL {
+  const name = wispCanonicalServiceName(serviceName, rule);
+  if (rule === 'exact') {
+    return sql`wisp_names(name) AS (SELECT CAST(${name} AS varchar))`;
+  }
+  return sql`wisp_stored_names(name) AS (
+      (SELECT r.name FROM service_process_check_results r
+        WHERE r.device_id = ${deviceId} ORDER BY r.name LIMIT 1)
+      UNION ALL
+      SELECT (SELECT r.name FROM service_process_check_results r
+               WHERE r.device_id = ${deviceId} AND r.name > s.name ORDER BY r.name LIMIT 1)
+        FROM wisp_stored_names s
+       WHERE s.name IS NOT NULL
+    ),
+    wisp_names(name) AS (
+      SELECT s.name FROM wisp_stored_names s WHERE s.name IS NOT NULL AND lower(s.name) = lower(${name})
+    )`;
+}
+
 function rowsOf<T>(result: unknown): T[] {
   if (Array.isArray(result)) return result as T[];
   const rows = (result as { rows?: unknown } | null)?.rows;
@@ -85,9 +146,11 @@ function rowsOf<T>(result: unknown): T[] {
 }
 
 /**
- * The newest `watch_type = 'service'` check result for (org, device, service),
- * or null when the device is not a live non-ephemeral device of the org or has
- * no such row. See the module header for the rule, the clock and the bound.
+ * The newest `watch_type = 'service'` check result for (org, device, service)
+ * inside the freshness window, or null when the device is not a live
+ * non-ephemeral device of the org or has no such row in the window (both →
+ * unconfirmed). See the module header for the rule, the clock, the index use
+ * and the bound.
  */
 export async function readNewestServiceSample(input: {
   orgId: string;
@@ -114,23 +177,38 @@ export async function readNewestServiceSample(input: {
   let sample: WispServiceSample | null = null;
   if (device) {
     const nameRule = wispServiceNameRule(device.os_type);
-    const name = wispCanonicalServiceName(input.serviceName, nameRule);
-    const namePredicate = nameRule === 'case_insensitive'
-      ? sql`lower(r.name) = lower(${name})`
-      : sql`r.name = ${name}`;
+    const freshnessSecs = SWEEP_PROBE_FRESHNESS_MS / 1000;
+    // Per matched stored name, the newest row inside the freshness window (an
+    // index range on (device_id, name, "timestamp"), read backwards); then the
+    // newest of those. The same order at both levels, so the answer is the
+    // newest row across every matched name.
     const [row] = rowsOf<{ status: WispServiceCheckStatus; fresh: boolean }>(await db.execute(sql`
-      SELECT r.status,
-             (r."timestamp" AT TIME ZONE 'UTC') >= now() - make_interval(secs => ${SWEEP_PROBE_FRESHNESS_MS / 1000}::double precision) AS fresh
-      FROM service_process_check_results r
-      JOIN devices d ON d.id = r.device_id
-      WHERE r.org_id = ${input.orgId}
-        AND d.org_id = ${input.orgId}
-        AND r.device_id = ${input.deviceId}
-        AND d.is_ephemeral = false
-        AND r.watch_type = 'service'
-        AND ${namePredicate}
-      -- A tie on ingestion time (one heartbeat batch) never prefers 'stopped'.
-      ORDER BY r."timestamp" DESC, (r.status = 'stopped') ASC, r.id DESC
+      WITH RECURSIVE ${wispMatchedNamesCte(input.deviceId, input.serviceName, nameRule)},
+      -- The window's start on the raw column's scale, computed once (see
+      -- header); MATERIALIZED, or Postgres inlines it back into the row qual.
+      wisp_window(since) AS MATERIALIZED (
+        SELECT (now() - make_interval(secs => ${freshnessSecs}::double precision)) AT TIME ZONE 'UTC'
+      )
+      SELECT x.status, x.fresh
+      FROM wisp_names n
+      CROSS JOIN wisp_window win
+      CROSS JOIN LATERAL (
+        SELECT r.status, r."timestamp", r.id,
+               (r."timestamp" AT TIME ZONE 'UTC') >= now() - make_interval(secs => ${freshnessSecs}::double precision) AS fresh
+        FROM service_process_check_results r
+        JOIN devices d ON d.id = r.device_id
+        WHERE r.org_id = ${input.orgId}
+          AND d.org_id = ${input.orgId}
+          AND r.device_id = ${input.deviceId}
+          AND d.is_ephemeral = false
+          AND r.watch_type = 'service'
+          AND r.name = n.name
+          AND r."timestamp" >= win.since
+        -- A tie on ingestion time (one heartbeat batch) never prefers 'stopped'.
+        ORDER BY r."timestamp" DESC, (r.status = 'stopped') ASC, r.id DESC
+        LIMIT 1
+      ) x
+      ORDER BY x."timestamp" DESC, (x.status = 'stopped') ASC, x.id DESC
       LIMIT 1
     `));
     if (row) sample = { status: row.status, fresh: row.fresh === true, nameRule };

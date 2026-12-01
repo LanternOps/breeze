@@ -441,13 +441,28 @@ function wispDispatchFor(evidence: WispDispositionEvidence): WispDispatchDisposi
  * happened. `failIntent`'s `executed: true` option marks `execution_error`
  * and `secret_seal_invariant_violated` — "both of which mean a real attempt
  * was made … the earlier revalidation stops never touched execution" — and
- * the `tool_returned_error` and success CASes stamp it directly. There is
+ * the success CAS stamps it directly, and the `tool_returned_error` CAS does
+ * unless the command never left the server (`returnedErrorExecutedAt`). There is
  * deliberately no second, hand-maintained list of "which branches count":
  * a new terminal exit is classified by whether it stamps `executedAt`, so
  * the two can never drift apart.
  */
 function isAttemptedTerminal(patch: TerminalPatch): boolean {
   return patch.executedAt != null;
+}
+
+/**
+ * #12956 W02 review: the `executedAt` of the returned-error terminal write.
+ * A tool that returned ran, so it is stamped — except for a Wisp attempt the
+ * classifier found `not_dispatched` (its device-command report says
+ * `refused_before_send` / `no_row`): that command never left the server, so,
+ * like the claim-time refusal in `claimWispServiceRestart`, it is no attempt.
+ * No `executedAt` means no `failed` evidence and no `attempted_failure`
+ * demotion (`isAttemptedTerminal`). Every other disposition, and every row
+ * that is not a Wisp attempt (`wispDispatch` undefined), keeps the stamp.
+ */
+function returnedErrorExecutedAt(wispDispatch: WispDispatchDisposition | undefined): Date | null {
+  return wispDispatch === 'not_dispatched' ? null : new Date();
 }
 
 /**
@@ -1227,6 +1242,16 @@ function isWispServiceRestart(intent: ActionIntent): boolean {
   return isWispAttempt(intent) && wispOpKeyFor(intent) === WISP_SERVICE_RESTART_OP_KEY;
 }
 
+/** The database's clock (`clock_timestamp()`), to the millisecond. */
+async function databaseClockNow(): Promise<Date> {
+  const rows = (await db.execute(
+    sql`SELECT (extract(epoch FROM clock_timestamp()) * 1000)::float8 AS ms`,
+  )) as unknown as Array<{ ms: number | string }>;
+  const ms = Number(rows[0]?.ms);
+  if (!Number.isFinite(ms)) throw new Error('the database clock could not be read');
+  return new Date(ms);
+}
+
 type WispRestartClaim =
   | { outcome: 'lost' }
   | { outcome: 'admitted' }
@@ -1262,17 +1287,24 @@ type WispRestartClaim =
  *
  * Admitted: the claim commits and the release proceeds. A crash after this
  * point leaves `executing`, which the stale-executing reaper ends
- * `indeterminate` (Task 6). The claim time is `execution_started_at`; the
+ * `indeterminate` (Task 6). The claim time is `execution_started_at`, stamped
+ * from the database clock (`clock_timestamp()`) in the claim transaction; the
  * stopped row that admitted the release is what verification later reads as
  * proof that retention has not touched its window (plan D7).
  */
 async function claimWispServiceRestart(intent: ActionIntent): Promise<WispRestartClaim> {
   return withSystemDbAccessContext(async (): Promise<WispRestartClaim> => {
+    // #12956 W02 review: verification bounds its window by the claim time and
+    // compares it with check rows the DATABASE stamped, so the claim time is
+    // the database's clock too, never this worker's (which may drift). Read
+    // here (the clock, no row) and written by the claim itself, so the claim
+    // stays this function's one write to the row. Millisecond precision is
+    // enough: nothing is sent until the claim has committed.
     const won = await transitionIntent(
       intent.id,
       'approved',
       'executing',
-      { executedAt: null, executionStartedAt: new Date() },
+      { executedAt: null, executionStartedAt: await databaseClockNow() },
       { requireNotExpired: 'release' },
     );
     // R1: nothing below runs for a worker that lost the claim.
@@ -1292,9 +1324,16 @@ async function claimWispServiceRestart(intent: ActionIntent): Promise<WispRestar
       errorCode: decision.errorCode,
       wispDispatch: wispDispatchFor({ kind: 'not_run' }),
     });
-    // This transaction holds the row it just claimed, so the CAS cannot lose;
-    // if it ever did, someone else ended the attempt and there is nothing to report.
-    return refused ? { outcome: 'refused', errorCode: decision.errorCode } : { outcome: 'lost' };
+    // This transaction holds the row it just claimed, so the CAS cannot lose.
+    // If it ever did, returning would COMMIT an `approved -> executing` claim
+    // with nothing sent and nothing ended (#12956 W02 review): throw instead,
+    // so the claim rolls back loudly and the job's retry claims it again.
+    if (!refused) {
+      throw new Error(
+        `Wisp restart claim of intent ${intent.id}: the refusal write (${decision.errorCode}) lost its CAS; the claim is rolled back`,
+      );
+    }
+    return { outcome: 'refused', errorCode: decision.errorCode };
   });
 }
 
@@ -2055,7 +2094,7 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
     // is attempted, so a lost race cannot discard it (baseline §4).
     await persistTaskOperationOutcome(intent, storedResult, true);
     const failed = await terminalizeIntent(intent, 'failed', {
-      executedAt: new Date(),
+      executedAt: returnedErrorExecutedAt(wispDispatch),
       errorCode: 'tool_returned_error',
       result: storedResult,
       wispDispatch,

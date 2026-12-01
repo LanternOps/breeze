@@ -16,6 +16,7 @@ import {
   rearmIdempotentCommandForDelivery,
   resolveCommandCreatedBy,
   enqueueWatchdogCommand,
+  terminalCommandProvenance,
 } from './commandQueue';
 import { db } from '../db';
 import { createAuditLogAsync } from './auditService';
@@ -3031,5 +3032,78 @@ describe('enqueueWatchdogCommand', () => {
       trust: { capability: 'device_execute' },
     });
     expect(insertValues).not.toHaveBeenCalled();
+  });
+});
+
+// #12956 W02 review: a parked row (commandResultProcessingFailure.ts) keeps the
+// agent's own answer as `agentStatus`; it is an agent answer, not a server outcome.
+describe('terminalCommandProvenance — a row parked after its result could not be recorded', () => {
+  const parked = (agentStatus: unknown, extra: Record<string, unknown> = {}) => ({
+    status: 'failed',
+    result: {
+      status: 'result_processing_failed',
+      agentStatus,
+      processingFailedAt: '2026-12-01T10:00:00.000Z',
+      processingError: 'The agent reported a result, but the server could not record it. Run the command again.',
+      exitCode: 1,
+      stderr: 'access denied',
+      error: 'access denied',
+      ...extra,
+    },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    parkedDeviceIds.clear();
+    partnerTrustCommandMocks.assertDeviceExecuteAllowed.mockResolvedValue(undefined);
+    vi.mocked(db.select).mockReset();
+  });
+
+  it('a parked agent `failed` answer is agent_result', () => {
+    expect(terminalCommandProvenance(parked('failed'))).toBe('agent_result');
+  });
+
+  it('a parked agent `completed` answer is agent_result', () => {
+    expect(terminalCommandProvenance(parked('completed'))).toBe('agent_result');
+  });
+
+  it('a parked row with no valid agent status is server_outcome', () => {
+    expect(terminalCommandProvenance(parked(null))).toBe('server_outcome');
+    expect(terminalCommandProvenance(parked('timeout'))).toBe('server_outcome');
+    expect(terminalCommandProvenance(parked(undefined))).toBe('server_outcome');
+  });
+
+  it('a parked row with another server marker, or without its stamp, is server_outcome', () => {
+    expect(terminalCommandProvenance(parked('failed', { timedOutBy: 'wait_deadline' }))).toBe('server_outcome');
+    expect(terminalCommandProvenance(parked('failed', { processingFailedAt: undefined }))).toBe('server_outcome');
+    expect(terminalCommandProvenance({ ...parked('failed'), status: 'completed' })).toBe('server_outcome');
+  });
+
+  it('`agentStatus` on a result that is not parked is server_outcome', () => {
+    expect(terminalCommandProvenance({ status: 'failed', result: { status: 'failed', agentStatus: 'failed' } }))
+      .toBe('server_outcome');
+  });
+
+  it('executeCommand returns the agent\'s own status as agentStatus (status unchanged) and agent_result for a parked row', async () => {
+    for (const agentStatus of ['failed', 'completed'] as const) {
+      const row = { id: `cmd-parked-${agentStatus}`, ...parked(agentStatus) };
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'dev-p', status: 'online' }]) }),
+          }),
+        } as any)
+        .mockReturnValue({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([row]) }) }),
+        } as any);
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: row.id }]) }),
+      } as any);
+
+      const result = await executeCommand('dev-p', 'list_services');
+
+      expect({ status: result.status, agentStatus: result.agentStatus, provenance: result.provenance, commandId: result.commandId })
+        .toEqual({ status: row.result.status, agentStatus, provenance: 'agent_result', commandId: row.id });
+    }
   });
 });

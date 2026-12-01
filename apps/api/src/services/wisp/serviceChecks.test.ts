@@ -101,16 +101,38 @@ describe('readNewestServiceSample — the bounded read', () => {
     prime('windows', [{ status: 'stopped', fresh: true }]);
     const sample = await readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: ' Spooler ' });
     expect(sample?.nameRule).toBe('case_insensitive');
-    expect(text(2)).toContain('lower(r.name) = lower(');
+    // The device's stored names are resolved by a loose index scan over
+    // (device_id, name) and matched case-insensitively there; the rows are then
+    // read by EXACT stored name, so (device_id, name, "timestamp") serves them.
+    // `lower(r.name)` on the rows themselves cannot use that index.
+    expect(text(2)).toContain('with recursive');
+    expect(text(2)).toContain('r.name > s.name order by r.name limit 1');
+    expect(text(2)).toContain('lower(s.name) = lower(');
+    expect(text(2)).toContain('r.name = n.name');
+    expect(text(2)).not.toContain('lower(r.name)');
     expect(boundParams(executed[2])).toContain('spooler');
   });
 
   it.each(['linux', 'macos'] as const)('%s: exact name', async (os) => {
     prime(os, []);
     await expect(readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'Spooler' })).resolves.toBeNull();
-    expect(text(2)).toContain('r.name =');
+    expect(text(2)).toContain('r.name = n.name');
     expect(text(2)).not.toContain('lower(');
+    expect(text(2)).not.toContain('r.name > s.name');
     expect(boundParams(executed[2])).toContain('Spooler');
+  });
+
+  it.each(['windows', 'linux'] as const)('%s: only the freshness window is read, bounded on the raw column', async (os) => {
+    // A row older than the window cannot change the decision (no fresh row →
+    // unconfirmed), so it is never read; the bound is on the raw column so the
+    // (device_id, name, "timestamp") index range serves it.
+    prime(os, []);
+    await readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'Spooler' });
+    expect(text(2)).toContain('wisp_window(since) as materialized ( select (now() - make_interval(secs => ::double precision)) at time zone \'utc\' )');
+    // The row qual compares the raw column with that precomputed column: no
+    // function call (none is leakproof), so under row-level security the index
+    // still applies it.
+    expect(text(2)).toContain('r."timestamp" >= win.since');
   });
 
   it('no device row (gone, ephemeral, another org) → no sample, no sample read, timeout restored', async () => {

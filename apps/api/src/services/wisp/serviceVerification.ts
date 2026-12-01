@@ -77,7 +77,37 @@
  * is `running` and ingested at or after `due_at - SWEEP_PROBE_FRESHNESS_MS`.
  * Otherwise `unknown`. Rows after `due_at` are never read, so a job that runs
  * late reads the same window and gives the same answer while the proof
- * stands. Before `due_at` phase 2 evaluates nothing.
+ * stands.
+ *
+ * Phase 2 decides only once `now() >= due_at + WISP_VERDICT_SETTLE_SECONDS`;
+ * before that it evaluates nothing (`not_due`). A row's `"timestamp"` is its
+ * inserting transaction's START (`DEFAULT now()`), so a heartbeat stamped at
+ * or before `due_at` can still be uncommitted at `due_at`; read then, a
+ * `stopped` row on the boundary would be missed and the attempt graded
+ * `held` instead of `did_not_hold`. The margin outlasts that commit.
+ *
+ * ## Index use
+ *
+ * Every row read is a bounded `"timestamp"` range of ONE stored name of the
+ * device, so `(device_id, name, "timestamp")` serves it: the names come from
+ * `wispMatchedNamesCte` (a loose index scan on the case-insensitive rule,
+ * never `lower(r.name)` on the rows), and every bound is written on the raw
+ * column, `r."timestamp" <op> <t> AT TIME ZONE 'UTC'`, which is exactly
+ * `(r."timestamp" AT TIME ZONE 'UTC') <op> <t>` (the conversion is an
+ * order-preserving bijection). The converted bound is computed once, as a
+ * column of a MATERIALIZED CTE (an inlined CTE would put the expression
+ * back into the row qual), and the row qual compares the raw column with
+ * that column: under forced row-level security the index can apply only
+ * a leakproof qual ahead of the policy, and `timezone()` / interval arithmetic
+ * are not leakproof — written inline they would be applied as a filter after
+ * reading every row of the name. Each question is the FIRST
+ * row of a range per name (`firstRowPerName`, LATERAL … LIMIT 1): the
+ * retention proof, any row before the claim; self-recovery, a running row in
+ * [claim, C]; R1 and R2, the oldest rows in (C, phase-1 deadline] (an R1
+ * after the deadline leaves no R2 inside it either); the hold window, a
+ * stopped row in (recovery, due_at]; the endpoint, the newest running/stopped
+ * row in [due_at - SWEEP_PROBE_FRESHNESS_MS, due_at] (an older endpoint is
+ * not fresh, so it could only answer "not held").
  *
  * DB context: every function runs in the caller's SYSTEM context (the fix-watch
  * phase transaction) and opens none of its own.
@@ -88,14 +118,20 @@ import { db } from '../../db';
 import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
 import { SWEEP_PROBE_FRESHNESS_MS } from '../aiAgents/sweepSubjectProbe';
 import {
-  wispCanonicalServiceName,
   wispOperationLockKey,
   wispServiceNameRule,
   type WispNameRule,
 } from './effectIdentity';
+import { wispMatchedNamesCte } from './serviceChecks';
 
 /** Rows of one batch, re-sent by the agent's retry, are ingested within this of each other (see header). */
 export const WISP_SAME_PASS_WINDOW_SECONDS = 30;
+
+/**
+ * Phase 2 decides only this long after `due_at` (see header). A heartbeat's
+ * check-row insert is one short statement; two minutes covers its commit.
+ */
+export const WISP_VERDICT_SETTLE_SECONDS = 120;
 
 /** What a Wisp watch grades, read from its intent. */
 export interface WispWatchTarget {
@@ -190,25 +226,54 @@ export async function loadWispWatchTarget(watch: {
   };
 }
 
-/** `r.name` against the graded name, by the one rule. */
-function nameMatches(rule: WispNameRule, name: string): SQL {
-  const canonical = wispCanonicalServiceName(name, rule);
-  return rule === 'case_insensitive' ? sql`lower(r.name) = ${canonical}` : sql`r.name = ${canonical}`;
+/**
+ * `r."timestamp" <op> <bound>`: a bound on the raw column. `bound` is a
+ * `timestamp without time zone` COLUMN of a CTE, computed there as
+ * `<timestamptz> AT TIME ZONE 'UTC'` (see header), so this qual is one
+ * leakproof comparison with a parameter and the index can apply it.
+ */
+function ingested(op: '<' | '<=' | '>' | '>=', bound: SQL): SQL {
+  return sql`r."timestamp" ${sql.raw(op)} ${bound}`;
 }
 
-/** The evidence rows: this device's service rows of this name, the org pinned on both sides. */
-function evidenceRows(target: WispWatchTarget & { deviceId: string; serviceName: string }, bound: SQL): SQL {
+/**
+ * Per matched stored name (`wisp_names`, see `wispMatchedNamesCte`), the
+ * first evidence row inside `bound` in `order`: this device's service rows,
+ * the org pinned on both sides. A LATERAL with `LIMIT 1`, so each name is one
+ * ordered probe of `(device_id, name, "timestamp")` — the planner can neither
+ * flatten it into a hash join over the device's rows nor read past the first
+ * match. Every question phase 1 and 2 ask is a first row: an existence, a
+ * minimum, or the newest endpoint (across names, the same order picks the
+ * same row). The statement opens with `WITH RECURSIVE <wisp_names>`.
+ */
+function firstRowPerName(
+  target: WispWatchTarget & { deviceId: string; serviceName: string },
+  bound: SQL,
+  order: 'oldest' | 'newest_stopped_first',
+): SQL {
+  const orderBy = order === 'oldest'
+    ? sql`r."timestamp" ASC`
+    : sql`r."timestamp" DESC, (r.status = 'stopped') DESC`;
   return sql`
-    SELECT r.status::text AS status, (r."timestamp" AT TIME ZONE 'UTC') AS at
-      FROM service_process_check_results r
-      JOIN devices d ON d.id = r.device_id
-     WHERE r.org_id = ${target.orgId}
-       AND d.org_id = ${target.orgId}
-       AND r.device_id = ${target.deviceId}
-       AND d.is_ephemeral = false
-       AND r.watch_type = 'service'
-       AND ${nameMatches(target.rule, target.serviceName)}
-       AND ${bound}`;
+    SELECT x.status, x.at
+      FROM wisp_names n
+     CROSS JOIN LATERAL (
+       SELECT r.status::text AS status, (r."timestamp" AT TIME ZONE 'UTC') AS at
+         FROM service_process_check_results r
+         JOIN devices d ON d.id = r.device_id
+        WHERE r.device_id = ${target.deviceId} AND r.name = n.name
+          AND r.org_id = ${target.orgId}
+          AND d.org_id = ${target.orgId}
+          AND d.is_ephemeral = false
+          AND r.watch_type = 'service'
+          AND ${bound}
+        ORDER BY ${orderBy}
+        LIMIT 1
+     ) x`;
+}
+
+function namesCte(target: WispWatchTarget & { deviceId: string; serviceName: string }): SQL {
+  return wispMatchedNamesCte(target.deviceId, target.serviceName, target.rule);
 }
 
 function gradeable(target: WispWatchTarget): target is WispWatchTarget & { deviceId: string; serviceName: string } {
@@ -232,10 +297,13 @@ export async function readWispPhase1Evidence(
     recovery_at: string | null;
     deadline_passed: boolean;
   }>(sql`
-    WITH a AS (
-      SELECT i.execution_started_at AS claim_at,
-             i.status_changed_at AS done_at,
-             w.created_at + make_interval(hours => ${recoveryTimeoutHours}::int) AS deadline
+    WITH RECURSIVE ${namesCte(target)},
+    a AS MATERIALIZED (
+      SELECT w.created_at + make_interval(hours => ${recoveryTimeoutHours}::int) AS deadline,
+             -- The instants on the raw column's scale (see header).
+             i.execution_started_at AT TIME ZONE 'UTC' AS claim_ts,
+             i.status_changed_at AT TIME ZONE 'UTC' AS done_ts,
+             (w.created_at + make_interval(hours => ${recoveryTimeoutHours}::int)) AT TIME ZONE 'UTC' AS deadline_ts
         FROM ai_agent_fix_watches w
         JOIN action_intents i ON i.id = w.intent_id AND i.org_id = w.org_id
        WHERE w.id = ${target.watchId}
@@ -243,20 +311,22 @@ export async function readWispPhase1Evidence(
          AND i.status = 'completed'
          AND i.execution_started_at IS NOT NULL
     ),
-    ev AS (${evidenceRows(target, sql`TRUE`)}),
-    r1 AS (
-      SELECT min(ev.at) AS at FROM ev, a WHERE ev.at > a.done_at
+    -- R1's ingestion time + the same-pass window, on the raw column's scale.
+    r1 AS MATERIALIZED (
+      SELECT (SELECT (min(e.at) + make_interval(secs => ${WISP_SAME_PASS_WINDOW_SECONDS}::double precision)) AT TIME ZONE 'UTC'
+                FROM (${firstRowPerName(target, sql`${ingested('>', sql`a.done_ts`)} AND ${ingested('<=', sql`a.deadline_ts`)}`, 'oldest')}) e
+             ) AS after_ts
+        FROM a
     )
     SELECT
-      EXISTS (SELECT 1 FROM ev WHERE ev.at < a.claim_at) AS window_intact,
-      EXISTS (SELECT 1 FROM ev
-               WHERE ev.status = 'running' AND ev.at >= a.claim_at AND ev.at <= a.done_at) AS self_recovered,
-      (SELECT min(ev.at) FROM ev, r1
-        WHERE ev.status = 'running'
-          AND ev.at > r1.at + make_interval(secs => ${WISP_SAME_PASS_WINDOW_SECONDS}::double precision)
-          AND ev.at <= a.deadline)::text AS recovery_at,
+      EXISTS (${firstRowPerName(target, ingested('<', sql`a.claim_ts`), 'oldest')}) AS window_intact,
+      EXISTS (${firstRowPerName(target, sql`r.status = 'running'
+                 AND ${ingested('>=', sql`a.claim_ts`)} AND ${ingested('<=', sql`a.done_ts`)}`, 'oldest')}) AS self_recovered,
+      (SELECT min(e.at)
+         FROM (${firstRowPerName(target, sql`r.status = 'running'
+                 AND ${ingested('>', sql`r1.after_ts`)} AND ${ingested('<=', sql`a.deadline_ts`)}`, 'oldest')}) e)::text AS recovery_at,
       now() >= a.deadline AS deadline_passed
-    FROM a
+    FROM a CROSS JOIN r1
   `);
   if (!row) return null;
   return {
@@ -269,7 +339,7 @@ export async function readWispPhase1Evidence(
 
 /**
  * Phase 2's evidence, one statement, reading no row ingested after `due_at`:
- * whether `due_at` has been reached, the retention proof, a stopped row in
+ * whether `due_at + WISP_VERDICT_SETTLE_SECONDS` has been reached, the retention proof, a stopped row in
  * `(recovery_observed_at, due_at]`, and whether the newest running/stopped row
  * at or before `due_at` is running and fresh. Null when it cannot be graded.
  */
@@ -281,10 +351,14 @@ export async function readWispPhase2Evidence(target: WispWatchTarget): Promise<W
     stopped_in_window: boolean;
     fresh_running_endpoint: boolean | null;
   }>(sql`
-    WITH a AS (
-      SELECT i.execution_started_at AS claim_at,
-             w.recovery_observed_at AS rec,
-             w.due_at AS due
+    WITH RECURSIVE ${namesCte(target)},
+    a AS MATERIALIZED (
+      SELECT w.due_at AS due,
+             -- The instants on the raw column's scale (see header).
+             i.execution_started_at AT TIME ZONE 'UTC' AS claim_ts,
+             w.recovery_observed_at AT TIME ZONE 'UTC' AS rec_ts,
+             w.due_at AT TIME ZONE 'UTC' AS due_ts,
+             (w.due_at - make_interval(secs => ${SWEEP_PROBE_FRESHNESS_MS / 1000}::double precision)) AT TIME ZONE 'UTC' AS fresh_from_ts
         FROM ai_agent_fix_watches w
         JOIN action_intents i ON i.id = w.intent_id AND i.org_id = w.org_id
        WHERE w.id = ${target.watchId}
@@ -292,22 +366,19 @@ export async function readWispPhase2Evidence(target: WispWatchTarget): Promise<W
          AND w.recovery_observed_at IS NOT NULL
          AND w.due_at IS NOT NULL
          AND i.execution_started_at IS NOT NULL
-    ),
-    ev AS (${evidenceRows(target, sql`(r."timestamp" AT TIME ZONE 'UTC') <= (SELECT a.due FROM a)`)}),
-    endpoint AS (
-      SELECT ev.status, ev.at
-        FROM ev
-       WHERE ev.status IN ('running', 'stopped')
-       ORDER BY ev.at DESC, (ev.status = 'stopped') DESC
-       LIMIT 1
     )
     SELECT
-      now() >= a.due AS due_reached,
-      EXISTS (SELECT 1 FROM ev WHERE ev.at < a.claim_at) AS window_intact,
-      EXISTS (SELECT 1 FROM ev WHERE ev.status = 'stopped' AND ev.at > a.rec AND ev.at <= a.due) AS stopped_in_window,
+      now() >= a.due + make_interval(secs => ${WISP_VERDICT_SETTLE_SECONDS}::double precision) AS due_reached,
+      EXISTS (${firstRowPerName(target, ingested('<', sql`a.claim_ts`), 'oldest')}) AS window_intact,
+      EXISTS (${firstRowPerName(target, sql`r.status = 'stopped'
+                 AND ${ingested('>', sql`a.rec_ts`)} AND ${ingested('<=', sql`a.due_ts`)}`, 'oldest')}) AS stopped_in_window,
+      -- The newest running/stopped row at or before due_at, if it is fresh at
+      -- due_at; on a same-time tie 'stopped' wins (held needs running).
       (SELECT e.status = 'running'
-              AND e.at >= a.due - make_interval(secs => ${SWEEP_PROBE_FRESHNESS_MS / 1000}::double precision)
-         FROM endpoint e) AS fresh_running_endpoint
+         FROM (${firstRowPerName(target, sql`r.status IN ('running', 'stopped')
+                 AND ${ingested('>=', sql`a.fresh_from_ts`)} AND ${ingested('<=', sql`a.due_ts`)}`, 'newest_stopped_first')}) e
+        ORDER BY e.at DESC, (e.status = 'stopped') DESC
+        LIMIT 1) AS fresh_running_endpoint
     FROM a
   `);
   if (!row) return null;
@@ -329,7 +400,7 @@ export function decideWispPhase1(evidence: WispPhase1Evidence | null): WispPhase
   return { kind: 'wait' };
 }
 
-/** Phase 2, decided. Nothing is decided before `due_at`; a touched window is `unknown` whatever the rows say. */
+/** Phase 2, decided. Nothing is decided before `due_at` + the settle margin; a touched window is `unknown` whatever the rows say. */
 export function decideWispPhase2(evidence: WispPhase2Evidence | null): WispPhase2Decision {
   if (!evidence) return { kind: 'unknown', reason: 'ungradeable' };
   if (!evidence.dueReached) return { kind: 'not_due' };
