@@ -37,7 +37,19 @@ import { db, withDbAccessContext, withSystemDbAccessContext, type Database } fro
 import { actionIntents, aiAgentFixWatches, aiAgentRuns, aiAgents } from '../../db/schema';
 import type { NewActionIntent } from '../../db/schema/actionIntents';
 import type { AiAgentFixWatchState } from '../../db/schema/aiAgentFixWatches';
-import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
+import { Hono } from 'hono';
+import {
+  assignUserToOrganization,
+  createDevice,
+  createOrganization,
+  createPartner,
+  createRole,
+  createSite,
+  createUser,
+  grantRolePermissions,
+} from './db-utils';
+import { createAccessToken } from '../../services/jwt';
+import { indexMounts, loadMountedRouter } from '../helpers/indexMounts';
 import {
   acknowledgeWispAttempts,
   pageWispSuspensions,
@@ -626,4 +638,77 @@ describe('the acknowledgement', () => {
     const [row] = await getTestDb().select({ status: actionIntents.status }).from(actionIntents).where(eq(actionIntents.id, a.id));
     expect(row!.status).toBe('failed');
   });
+});
+
+/**
+ * The 50-attempt cap at the route. The app is composed from index.ts's own
+ * `/ai/agents*` mounts, in its order, with no injected auth: the router's
+ * `authMiddleware` reads a real JWT. A grant can never be minted for more than
+ * 50 attempts, so a step-up answer to 51 would send the person to prove a
+ * factor for nothing: the cap is answered first.
+ */
+describe('the acknowledgement route', () => {
+  async function buildApp(): Promise<Hono> {
+    const mounts = indexMounts.filter((m) => m.owner === 'api' && (m.path === '/ai/agents' || m.path.startsWith('/ai/agents/')));
+    expect(mounts.map((m) => m.path)).toContain('/ai/agents/wisp-trust');
+    const api = new Hono();
+    for (const mount of mounts) api.route(mount.path, await loadMountedRouter(mount.expression));
+    const app = new Hono();
+    app.route('/api/v1', api);
+    return app;
+  }
+
+  /** An organization user with every permission, signed in with MFA satisfied (not a step-up). */
+  async function signIn(w: World): Promise<string> {
+    const user = await createUser({ partnerId: w.partnerId, orgId: w.orgId, email: `wisp-susp-route-${randomUUID()}@example.com` });
+    const role = await createRole({ scope: 'organization', orgId: w.orgId });
+    await grantRolePermissions(role.id, [{ resource: '*', action: '*' }]);
+    await assignUserToOrganization(user.id, w.orgId, role.id);
+    return createAccessToken({
+      sub: user.id,
+      email: user.email,
+      roleId: role.id,
+      orgId: w.orgId,
+      partnerId: w.partnerId,
+      scope: 'organization',
+      mfa: true,
+      aep: 1,
+      mep: 1,
+      sid: randomUUID(),
+    });
+  }
+
+  function acknowledge(app: Hono, token: string, body: unknown): Promise<Response> {
+    return Promise.resolve(app.request('/api/v1/ai/agents/wisp-trust/acknowledge', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }));
+  }
+
+  it('51 attempts with no step-up grant → 400 too_many, not the step-up demand; nothing acknowledged', async () => {
+    const w = await seedWorld();
+    const ids: string[] = [];
+    for (let i = 0; i < 51; i += 1) ids.push((await seedDispatchedFailure(w)).id);
+    const page = shown(await asSystem(() => readWispOperationSuspension(w.orgId, OP_KEY)));
+    expect(page).toHaveLength(51);
+    const app = await buildApp();
+    const token = await signIn(w);
+
+    // No stepUpGrantId at all: had the step-up check come first, this would be 403 STEP_UP_REQUIRED.
+    const res = await acknowledge(app, token, { orgId: w.orgId, opKey: OP_KEY, attempts: page, reason: 'seen it' });
+    expect({ status: res.status, body: await res.json() }).toEqual({
+      status: 400,
+      body: { error: 'At most 50 attempts per acknowledgement', code: 'too_many' },
+    });
+    await expectUnacknowledged(ids);
+
+    // Control: the same request with 50 attempts reaches the step-up check.
+    const fifty = await acknowledge(app, token, { orgId: w.orgId, opKey: OP_KEY, attempts: page.slice(0, 50), reason: 'seen it' });
+    expect({ status: fifty.status, body: await fifty.json() }).toEqual({
+      status: 403,
+      body: { error: 'Step-up required', code: 'STEP_UP_REQUIRED' },
+    });
+    await expectUnacknowledged(ids);
+  }, 60_000);
 });

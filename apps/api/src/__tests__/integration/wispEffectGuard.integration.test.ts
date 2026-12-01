@@ -353,7 +353,14 @@ describe('one live proposal per effect (R7, wave map C7)', () => {
     expect(stored.wispEffectKey).toMatch(/^sha256:[0-9a-f]{64}$/);
 
     const runB = await newRun(fx, 'second');
-    await expectGuarded(await propose(fx, runB), a.id, runB);
+    const b = await propose(fx, runB);
+    const ofEffect = await sys(() => db.select({ id: actionIntents.id }).from(actionIntents).where(and(
+      eq(actionIntents.orgId, fx.orgId),
+      eq(actionIntents.scopeDeviceId, fx.windows.id),
+      eq(actionIntents.wispEffectKey, stored.wispEffectKey!),
+    )));
+    expect(ofEffect.map((r) => r.id), 'one row for the effect across both grants').toEqual([a.id]);
+    await expectGuarded(b, a.id, runB);
   });
 
   it('reject A, card B, replay A → A', async () => {
@@ -402,7 +409,14 @@ describe('one live proposal per effect (R7, wave map C7)', () => {
     await expectCard(await propose(fx, runB), runB);
   });
 
-  it('completed with a pending watch → holds; verdict held stamped → a new card allowed', async () => {
+  // Every verdict stops holding, not only `held`: the watch state each one
+  // needs is the lifecycle trigger's (a verdict must match its watch).
+  it.each([
+    ['held', 'held_qualified'],
+    ['did_not_hold', 'recurred'],
+    ['unknown', 'inconclusive'],
+    ['unknown', 'cancelled'],
+  ] as const)('completed with a pending watch → holds; verdict %s (watch %s) stamped → a new card allowed', async (verdict, watchState) => {
     const fx = await seedFixture();
     const runA = await newRun(fx);
     const a = await propose(fx, runA);
@@ -414,12 +428,14 @@ describe('one live proposal per effect (R7, wave map C7)', () => {
     const runB = await newRun(fx);
     await expectGuarded(await propose(fx, runB), a.id, runB);
 
-    // The verdict, the legal way: the watch reaches held_qualified, then system scope stamps it.
-    await sysUpdate(sql`UPDATE ai_agent_fix_watches SET state = 'held_qualified', evaluated_at = now() WHERE id = ${watchId}`);
-    await sysUpdate(sql`UPDATE action_intents SET wisp_verification = 'held', wisp_verified_at = now() WHERE id = ${a.id}`);
-    expect((await readIntent(a.id)).wispVerification).toBe('held');
+    // The verdict, the legal way: the watch reaches its state, then system scope stamps it.
+    await sysUpdate(sql`UPDATE ai_agent_fix_watches SET state = ${watchState}, evaluated_at = now() WHERE id = ${watchId}`);
+    await sysUpdate(sql`UPDATE action_intents SET wisp_verification = ${verdict}, wisp_verified_at = now() WHERE id = ${a.id}`);
+    expect((await readIntent(a.id)).wispVerification).toBe(verdict);
 
-    await expectCard(await propose(fx, runB), runB);
+    const b = await propose(fx, runB);
+    await expectCard(b, runB);
+    expect(b.id, 'a new row, not the holder').not.toBe(a.id);
   });
 
   it('late phase one cannot revive a replaced holder', async () => {

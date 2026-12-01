@@ -101,6 +101,10 @@ import { buildAgentAuthContext } from '../../services/aiAgents/agentAuthContext'
 import { createActionIntent } from '../../services/actionIntents/intentService';
 import { releaseApprovedIntent } from '../../jobs/intentReleaseWorker';
 import { reapExpiredIntents, reapStaleExecutingWispIntents } from '../../jobs/intentExpiryReaper';
+import { FIX_WATCH_JOB_NAME, processFixWatchJob } from '../../jobs/fixWatchWorker';
+import type { FixWatchQueueJobData } from '../../jobs/queueSchemas';
+import { loadWispAssessmentGraduation } from '../../services/aiAgents/graduationService';
+import type { Job } from 'bullmq';
 import { approvalRoutes } from '../../routes/approvals';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import { wispEffectIdentity, wispServiceNameRule } from '../../services/wisp/effectIdentity';
@@ -738,6 +742,150 @@ describe('Wisp release — a release paused before send holds nothing (wave map 
     expect(next.effectGuardedBy, 'an attempt that ended without sending anything holds nothing').toBeUndefined();
     expect(next.id).not.toBe(id);
     expect(next.status).toBe('pending_approval');
+  }, 60_000);
+});
+
+// ===========================================================================
+// Graduation (wave map C10 "Graduation (W02)"): the lane is credited by the
+// watch's verdict, and only by `held`
+// ===========================================================================
+
+describe('Wisp release — the lane is credited only by the verdict (wave map C10 "Graduation (W02)")', () => {
+  type Anchor = 'done' | 'rec' | 'due';
+
+  /** done = the terminal transition's time; rec / due = the watch's recovery and due times. */
+  function anchorSql(intentId: string, watchId: string, anchor: Anchor) {
+    switch (anchor) {
+      case 'done':
+        return sql`(SELECT status_changed_at FROM action_intents WHERE id = ${intentId}::uuid)`;
+      case 'rec':
+        return sql`(SELECT recovery_observed_at FROM ai_agent_fix_watches WHERE id = ${watchId}::uuid)`;
+      case 'due':
+        return sql`(SELECT due_at FROM ai_agent_fix_watches WHERE id = ${watchId}::uuid)`;
+    }
+  }
+
+  /** One Spooler check row ingested `offsetSec` from an anchor, computed in SQL (the heartbeat's frame). */
+  async function observed(intentId: string, watchId: string, status: 'running' | 'stopped', anchor: Anchor, offsetSec: number) {
+    await getTestDb().execute(sql`
+      INSERT INTO service_process_check_results
+        (org_id, device_id, watch_type, name, status, auto_restart_attempted, auto_restart_succeeded, "timestamp")
+      VALUES (${s.orgId}, ${s.devices.windows}, 'service', 'Spooler', ${status}, false, NULL,
+              CAST((${anchorSql(intentId, watchId, anchor)}) + make_interval(secs => ${offsetSec}::double precision) AS timestamp))`);
+  }
+
+  /**
+   * Test-only time move (superuser, triggers off): the attempt, its watch and
+   * the device's Spooler rows so far all happened `by` earlier, so the hold
+   * window is over when phase two runs. Nobody waits real minutes.
+   */
+  async function backdateAttempt(intentId: string, watchId: string, by: string) {
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`
+        UPDATE action_intents
+           SET execution_started_at = execution_started_at - ${by}::interval,
+               executed_at = executed_at - ${by}::interval,
+               status_changed_at = status_changed_at - ${by}::interval,
+               created_at = created_at - ${by}::interval
+         WHERE id = ${intentId}::uuid`);
+      await tx.execute(sql`UPDATE ai_agent_fix_watches SET created_at = created_at - ${by}::interval WHERE id = ${watchId}::uuid`);
+      await tx.execute(sql`
+        UPDATE service_process_check_results SET "timestamp" = "timestamp" - ${by}::interval
+         WHERE device_id = ${s.devices.windows} AND name = 'Spooler'`);
+    });
+  }
+
+  /** The fix-watch queue's real job body, as the worker runs it. */
+  function fixWatchJob(phase: 'phase1' | 'phase2', watchId: string): Promise<void> {
+    const job = { id: `test-${phase}-${watchId}`, name: FIX_WATCH_JOB_NAME, data: { phase, watchId } };
+    return processFixWatchJob(job as unknown as Job<FixWatchQueueJobData>);
+  }
+
+  async function watchState(watchId: string): Promise<string> {
+    const [row] = await sys(() => db.select({ state: aiAgentFixWatches.state }).from(aiAgentFixWatches)
+      .where(eq(aiAgentFixWatches.id, watchId)));
+    return row!.state;
+  }
+
+  /** The watch's verdict evidence rows (source id `<watchId>:<opKey>`). */
+  async function verdictEvidence(watchId: string): Promise<string[]> {
+    const rows = (await getTestDb().execute(sql`
+      SELECT metric FROM ai_agent_op_evidence
+       WHERE org_id = ${s.orgId} AND source_kind = 'watch' AND source_id LIKE ${`${watchId}%`}
+       ORDER BY metric`)) as unknown as Array<{ metric: string }>;
+    return rows.map((r) => r.metric);
+  }
+
+  /** Wisp's own lane for the restart, through the graduation read the trust report uses. */
+  async function lane() {
+    const graduation = await loadWispAssessmentGraduation(s.orgId, OP_KEY);
+    expect(graduation, 'the org has a triage agent, so Wisp has a lane').not.toBeNull();
+    return graduation!;
+  }
+
+  /**
+   * An approved restart released through the real worker (the agent's answer:
+   * completed), its watch opened by the release, and phase one run on two
+   * monitor passes after the command. No verdict yet, so no credit yet.
+   */
+  async function releasedAndRecovered(): Promise<{ id: string; watchId: string }> {
+    // The row that admits the release, five minutes before the claim.
+    await checkRow(s, { status: 'stopped', ageSeconds: 300 });
+    const id = await approvedWispRestart(s);
+    await releaseApprovedIntent(id);
+    await expectDispatched(id);
+    const [watch, ...more] = await watchesFor(id);
+    expect(more).toHaveLength(0);
+    const watchId = watch!.id;
+    expect(watch!.state).toBe('pending');
+    const released = await lane();
+    expect(released.assessmentVerified, 'no lane credit at release').toBe(0);
+
+    await backdateAttempt(id, watchId, '4 hours');
+    // Two running rows after the command, more than 30 s apart: the restart is observed.
+    await observed(id, watchId, 'running', 'done', 1);
+    await observed(id, watchId, 'running', 'done', 60);
+    await fixWatchJob('phase1', watchId);
+    expect(await watchState(watchId)).toBe('watching');
+
+    expect((await readIntent(id)).wispVerification, 'no verdict yet').toBeNull();
+    expect((await lane()).assessmentVerified, 'no lane credit before the verdict').toBe(0);
+    expect(await verdictEvidence(watchId), 'no verdict evidence before the verdict').toEqual([]);
+    return { id, watchId };
+  }
+
+  async function expectVerdict(id: string, watchId: string, watch: string, verification: string, evidence: string[]) {
+    expect(await watchState(watchId)).toBe(watch);
+    const row = await readIntent(id);
+    expect({ verification: row.wispVerification, stamped: row.wispVerifiedAt !== null }).toEqual({ verification, stamped: true });
+    expect(await verdictEvidence(watchId)).toEqual(evidence);
+  }
+
+  runDb('held: release, watch, phase one, phase two → the verdict is stamped and the lane is credited once', async () => {
+    const { id, watchId } = await releasedAndRecovered();
+    await observed(id, watchId, 'running', 'due', -300);
+    await fixWatchJob('phase2', watchId);
+    expect((await lane()).assessmentVerified, 'credited by the held verdict').toBe(1);
+    await expectVerdict(id, watchId, 'held_qualified', 'held', ['verified']);
+  }, 60_000);
+
+  runDb('did_not_hold: a stop inside the hold window → the verdict is stamped and the lane is not credited', async () => {
+    const { id, watchId } = await releasedAndRecovered();
+    await observed(id, watchId, 'stopped', 'rec', 1200);
+    await observed(id, watchId, 'running', 'due', -300);
+    await fixWatchJob('phase2', watchId);
+    expect((await lane()).assessmentVerified, 'a fix that did not hold earns no credit').toBe(0);
+    await expectVerdict(id, watchId, 'recurred', 'did_not_hold', ['recurred']);
+  }, 60_000);
+
+  runDb('unknown: no row near the due time → the verdict is stamped and the lane is not credited', async () => {
+    const { id, watchId } = await releasedAndRecovered();
+    // 55 minutes before due_at: too old to say the service was running at due_at.
+    await observed(id, watchId, 'running', 'rec', 300);
+    await fixWatchJob('phase2', watchId);
+    expect((await lane()).assessmentVerified, 'an unknown outcome earns no credit').toBe(0);
+    await expectVerdict(id, watchId, 'inconclusive', 'unknown', []);
   }, 60_000);
 });
 

@@ -494,3 +494,5 @@ suite wisp sources apps/api/src/services/partnerTrust.commands.ts
 # W02 (#12956): wispFixWatch / wispMonitoringClock drive the fix watch and the heartbeat ingest route.
 suite wisp sources apps/api/src/services/aiAgents/fixWatch.ts
 suite wisp sources apps/api/src/routes/agents/heartbeat.ts
+# W02 (#12956): wispRelease.integration reads Wisp's graduation lane after the watch's verdict.
+suite wisp sources apps/api/src/services/aiAgents/graduationService.ts
