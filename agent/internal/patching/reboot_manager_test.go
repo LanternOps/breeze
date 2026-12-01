@@ -214,6 +214,20 @@ func TestCircuitBreakerBlocksRebootAndTellsTheUser(t *testing.T) {
 	}
 }
 
+func TestCircuitBreakerSuppressesTheClosingRestartingNowPrompt(t *testing.T) {
+	rm, timers, notifications, _ := newTestManager(t, 1)
+	rm.rebootHistory = []time.Time{time.Now().Add(-time.Hour)}
+	if err := rm.Schedule(5*time.Minute, time.Time{}, "Patch install", "patch_job"); err != nil {
+		t.Fatalf("Schedule: %v", err)
+	}
+	at := PlanReboot(5 * time.Minute).OSInvokeAt
+	timers.runAt(at)
+
+	if len(*notifications) != 1 || (*notifications)[0].title != "Restart Blocked" {
+		t.Errorf("want only the Restart Blocked message, got %+v", *notifications)
+	}
+}
+
 func TestCancelBeforeOSCountdownDoesNotAbortTheOS(t *testing.T) {
 	rm, timers, notifications, osCalls := newTestManager(t, 3)
 	aborts := 0
