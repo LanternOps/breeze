@@ -659,6 +659,41 @@ describe('only system scope runs, ends or re-times a Wisp attempt', () => {
     expect((await readRow(id))?.executionStartedAt).toBeInstanceOf(Date);
   });
 
+  it('moving a pending Wisp row into executing from org scope → refused', async () => {
+    const w = await seedWorld();
+    const { id } = await seedExecuting(w);
+    expect(await asSystem(() => runSql(sql`UPDATE action_intents SET status = 'approved', execution_started_at = NULL WHERE id = ${id}`))).toBe(1);
+    await expectRefused(
+      () => asPerson(w, w.userId, () => runSql(sql`UPDATE action_intents SET status = 'executing' WHERE id = ${id}`)),
+      RUN_BY_SYSTEM,
+    );
+    expect(await readRow(id)).toMatchObject({ status: 'approved' });
+  });
+
+  it.each(['executing', 'completed', 'failed'] as const)(
+    'inserting a Wisp row already %s from org scope → refused (no fabricated attempt)',
+    async (status) => {
+      const w = await seedWorld();
+      const { id } = await seedExecuting(w);
+      // Copy a real Wisp row's content under a new id and idempotency key, as
+      // an org-scope session would have to, in the run state under test.
+      await expectRefused(
+        () => asPerson(w, w.userId, () => runSql(sql`
+          INSERT INTO action_intents
+            SELECT (jsonb_populate_record(NULL::action_intents,
+                      to_jsonb(ai) || jsonb_build_object(
+                        'id', gen_random_uuid(),
+                        'idempotency_key', 'fabricated:' || gen_random_uuid()::text,
+                        'status', ${status}::text,
+                        'execution_started_at', now(),
+                        'executed_at', now(),
+                        'error_code', CASE WHEN ${status}::text = 'failed' THEN 'tool_returned_error' END))).*
+              FROM action_intents ai WHERE ai.id = ${id}`)),
+        RUN_BY_SYSTEM,
+      );
+    },
+  );
+
   it('stamping executed_at from org scope → refused', async () => {
     const w = await seedWorld();
     const { id } = await seedExecuting(w);

@@ -232,6 +232,16 @@ BEGIN
       RAISE EXCEPTION 'action_intents: a new wisp row has no lifecycle yet'
         USING ERRCODE = 'integrity_constraint_violation';
     END IF;
+    -- Outside system scope a Wisp row is born unrun: an org-scope session
+    -- cannot insert an attempt that is already running or finished, which
+    -- would read as adverse (suspending the operation) or hold the effect.
+    IF public.breeze_current_scope() IS DISTINCT FROM 'system'
+       AND (NEW.status IN ('executing', 'completed', 'failed')
+            OR NEW.executed_at IS NOT NULL
+            OR NEW.execution_started_at IS NOT NULL) THEN
+      RAISE EXCEPTION 'action_intents: only system scope runs, ends or re-times a wisp attempt'
+        USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
     RETURN NEW;
   END IF;
 
@@ -243,6 +253,7 @@ BEGIN
   -- had never run.
   IF NOT v_system
      AND ((OLD.status = 'executing' AND NEW.status IS DISTINCT FROM 'executing')
+          OR (NEW.status = 'executing' AND OLD.status IS DISTINCT FROM 'executing')
           OR NEW.executed_at IS DISTINCT FROM OLD.executed_at
           OR NEW.execution_started_at IS DISTINCT FROM OLD.execution_started_at) THEN
     RAISE EXCEPTION 'action_intents: only system scope runs, ends or re-times a wisp attempt'
