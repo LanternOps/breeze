@@ -237,6 +237,18 @@ BEGIN
 
   v_system := public.breeze_current_scope() = 'system';
 
+  -- Only the release worker and the reaper (both system scope) run, end or
+  -- re-time an attempt. Otherwise an org-scope session could clear a live
+  -- attempt's claim time, end it with no disposition, and delete it as if it
+  -- had never run.
+  IF NOT v_system
+     AND ((OLD.status = 'executing' AND NEW.status IS DISTINCT FROM 'executing')
+          OR NEW.executed_at IS DISTINCT FROM OLD.executed_at
+          OR NEW.execution_started_at IS DISTINCT FROM OLD.execution_started_at) THEN
+    RAISE EXCEPTION 'action_intents: only system scope runs, ends or re-times a wisp attempt'
+      USING ERRCODE = 'integrity_constraint_violation';
+  END IF;
+
   -- A terminal Wisp row keeps the evidence that it ran.
   IF OLD.status IN ('completed', 'failed', 'rejected', 'expired', 'cancelled')
      AND (NEW.executed_at IS DISTINCT FROM OLD.executed_at

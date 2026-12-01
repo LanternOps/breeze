@@ -65,6 +65,7 @@ const VERDICT_WATCH = /action_intents: a wisp verdict must match the attempt's f
 const ACK_WRITER = /action_intents: a wisp acknowledgement is written by the signed-in person/;
 const ACK_ADVERSE = /action_intents: only an adverse wisp attempt is acknowledged/;
 const EXECUTION_TIMES = /action_intents: a terminal wisp attempt keeps its execution times/;
+const RUN_BY_SYSTEM = /action_intents: only system scope runs, ends or re-times a wisp attempt/;
 const NO_DELETE = /action_intents: a wisp attempt that may have run is deleted only with its tenant/;
 
 interface World {
@@ -344,6 +345,13 @@ describe('the disposition', () => {
     const { id } = await seedExecuting(w);
     await expectRefused(
       () => asPerson(w, w.userId, () => runSql(sql`UPDATE action_intents SET status = 'failed', wisp_dispatch = 'dispatched' WHERE id = ${id}`)),
+      // Ending the attempt from org scope is refused first; the disposition's
+      // own scope rule is pinned by the next case.
+      RUN_BY_SYSTEM,
+    );
+    // The disposition's own scope rule, on a row that stays executing.
+    await expectRefused(
+      () => asPerson(w, w.userId, () => runSql(sql`UPDATE action_intents SET wisp_dispatch = 'dispatched' WHERE id = ${id}`)),
       DISPOSITION_WRITER,
     );
     expect(await readRow(id)).toMatchObject({ status: 'executing', wispDispatch: null });
@@ -624,6 +632,44 @@ describe('a terminal Wisp row keeps its execution times', () => {
     expect(await asSystem(() => runSql(sql`UPDATE action_intents SET status = 'approved', execution_started_at = NULL WHERE id = ${id}`))).toBe(1);
     expect(await asSystem(() => runSql(sql`UPDATE action_intents SET status = 'executing', execution_started_at = now() WHERE id = ${id}`))).toBe(1);
   });
+});
+
+// Only the release worker and the reaper (both system scope) run, end or
+// re-time an attempt. Without this an org-scope session could clear a live
+// attempt's claim time, end it with no disposition, and then delete it as if
+// it had never run.
+describe('only system scope runs, ends or re-times a Wisp attempt', () => {
+  it('ending an executing Wisp row from org scope → refused', async () => {
+    const w = await seedWorld();
+    const { id } = await seedExecuting(w);
+    await expectRefused(
+      () => asPerson(w, w.userId, () => runSql(sql`UPDATE action_intents SET status = 'failed', error_code = 'tool_returned_error' WHERE id = ${id}`)),
+      RUN_BY_SYSTEM,
+    );
+    expect(await readRow(id)).toMatchObject({ status: 'executing' });
+  });
+
+  it('clearing a live attempt\'s claim time from org scope → refused', async () => {
+    const w = await seedWorld();
+    const { id } = await seedExecuting(w);
+    await expectRefused(
+      () => asPerson(w, w.userId, () => runSql(sql`UPDATE action_intents SET execution_started_at = NULL WHERE id = ${id}`)),
+      RUN_BY_SYSTEM,
+    );
+    expect((await readRow(id))?.executionStartedAt).toBeInstanceOf(Date);
+  });
+
+  it('stamping executed_at from org scope → refused', async () => {
+    const w = await seedWorld();
+    const { id } = await seedExecuting(w);
+    await expectRefused(
+      () => asPerson(w, w.userId, () => runSql(sql`UPDATE action_intents SET executed_at = now() WHERE id = ${id}`)),
+      RUN_BY_SYSTEM,
+    );
+  });
+});
+
+describe('other writers of a terminal Wisp row still work', () => {
 
   it('result nulling, secret sealing and FK SET NULL still work on a terminal Wisp row', async () => {
     const w = await seedWorld();
