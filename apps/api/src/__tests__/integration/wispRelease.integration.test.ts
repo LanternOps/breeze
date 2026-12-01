@@ -100,7 +100,7 @@ import {
 import { buildAgentAuthContext } from '../../services/aiAgents/agentAuthContext';
 import { createActionIntent } from '../../services/actionIntents/intentService';
 import { releaseApprovedIntent } from '../../jobs/intentReleaseWorker';
-import { reapStaleExecutingWispIntents } from '../../jobs/intentExpiryReaper';
+import { reapExpiredIntents, reapStaleExecutingWispIntents } from '../../jobs/intentExpiryReaper';
 import { approvalRoutes } from '../../routes/approvals';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import { wispEffectIdentity, wispServiceNameRule } from '../../services/wisp/effectIdentity';
@@ -236,11 +236,14 @@ function agentAuth(s: Scenario, runId: string, deviceId: string | null) {
 }
 
 /** The agent proposes a restart; the approver approves through the real route; the row is stamped as a Wisp proposal. */
-async function approvedWispRestart(s: Scenario, o: { os?: Os; serviceName?: string; wisp?: boolean } = {}): Promise<string> {
+async function approvedWispRestart(
+  s: Scenario,
+  o: { os?: Os; serviceName?: string; wisp?: boolean; runId?: string } = {},
+): Promise<string> {
   const os = o.os ?? 'windows';
   const deviceId = s.devices[os];
   const serviceName = o.serviceName ?? 'Spooler';
-  const snapshot = await createActionIntent(agentAuth(s, s.runId, deviceId), {
+  const snapshot = await createActionIntent(agentAuth(s, o.runId ?? s.runId, deviceId), {
     toolName: TOOL_NAME,
     input: { deviceId, action: 'restart', serviceName },
     source: 'ai_agent',
@@ -692,6 +695,49 @@ describe('Wisp release — a fault leaves the approval intact (R10, Review Focus
     const row = await readIntent(id);
     expect({ status: row.status, errorCode: row.errorCode, dispatch: row.wispDispatch })
       .toEqual({ status: 'failed', errorCode: 'execution_lost', dispatch: 'indeterminate' });
+  }, 60_000);
+});
+
+// ===========================================================================
+// A pause before send: the claim is undone, so the expired row never held
+// ===========================================================================
+
+describe('Wisp release — a release paused before send holds nothing (wave map C7 "Guard")', () => {
+  /** Test-only grant state move (superuser, triggers off); the release reads it through the real ceiling resolver. */
+  async function setGrantPaused(sc: Scenario, paused: boolean): Promise<void> {
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(paused
+        ? sql`UPDATE wisp_grants SET status = 'paused', paused_reason = 'user_paused', paused_at = now() WHERE id = ${sc.grant.id}::uuid`
+        : sql`UPDATE wisp_grants SET status = 'active', paused_reason = NULL, paused_at = NULL WHERE id = ${sc.grant.id}::uuid`);
+    });
+  }
+
+  runDb('claimed, paused before dispatch (grant paused), expired by the lease reaper → the next proposal is a new card', async () => {
+    await checkRow(s, { status: 'stopped' });
+    const runA = await newGrantedRun(s);
+    const id = await approvedWispRestart(s, { runId: runA });
+
+    // The claim and the check pass; the release authority finds the grant paused and pauses the release.
+    await setGrantPaused(s, true);
+    await releaseApprovedIntent(id);
+    expect(h.reads, 'the claim ran its check').toBe(1);
+    expect(h.toolCalls, 'nothing was sent').toBe(0);
+    expect((await readIntent(id)).status, 'the release paused back to approved').toBe('approved');
+
+    // Nothing releases it before its lease ends; the lease reaper expires it.
+    await sys(() => db.execute(sql`UPDATE action_intents SET release_by = now() - interval '1 minute' WHERE id = ${id}::uuid`));
+    await sys(() => reapExpiredIntents());
+    const expired = await readIntent(id);
+    expect({ status: expired.status, dispatch: expired.wispDispatch, executedAt: expired.executedAt })
+      .toEqual({ status: 'expired', dispatch: null, executedAt: null });
+
+    await setGrantPaused(s, false);
+    const runB = await newGrantedRun(s);
+    const next = await proposeRestart(s, runB);
+    expect(next.effectGuardedBy, 'an attempt that ended without sending anything holds nothing').toBeUndefined();
+    expect(next.id).not.toBe(id);
+    expect(next.status).toBe('pending_approval');
   }, 60_000);
 });
 

@@ -286,9 +286,16 @@ async function pauseIntentForRecoverableDenial(
   // puts the operation back to `reserved`, in the SAME transaction. Leaving it
   // `dispatched` would tell the reconciler an effect is in flight when the
   // claim was explicitly undone and the intent is claimable again.
+  //
+  // #12956 W02 (wave map C7 "Guard"): the reversal also clears the claim time
+  // the claim stamped. Nothing was sent, and the next claim stamps its own; a
+  // row that is later expired or cancelled from `approved` then reads as never
+  // claimed, so it does not hold its effect against the next proposal. The
+  // lifecycle trigger allows this only in system scope on a non-terminal row,
+  // which is what this CAS is.
   const won = isTaskLinkedIntent(intent)
     ? await revertTaskLinkedDispatchClaim(intent.id, code)
-    : await transitionIntent(intent.id, 'executing', 'approved');
+    : await transitionIntent(intent.id, 'executing', 'approved', { executionStartedAt: null });
   if (!won) return;
   const message = code === 'kill_switch_engaged'
     ? `[IntentReleaseWorker] intent ${intent.id} release paused — kill switch engaged`
@@ -2019,6 +2026,33 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
       return;
     }
     console.error(`[IntentReleaseWorker] tool execution threw for intent ${intent.id}:`, err);
+    // #12956 W02 (wave map C7 "Disposition"): a device-command report that
+    // arrived before the throw decides how a Wisp attempt ended. The handler
+    // reports before artifact capture, so this worker's own tool timeout
+    // firing during capture must not turn an agent's explicit failure into
+    // `indeterminate`. A report that reads as completed keeps the path below.
+    const reported = isWispAttempt(intent) && deviceCommandReport.last
+      ? classifyWispDisposition({
+        kind: 'tool_returned',
+        toolName: intent.actionName,
+        report: deviceCommandReport.last,
+        returnedError: false,
+      })
+      : null;
+    if (reported && 'status' in reported && reported.status === 'failed') {
+      const failed = await terminalizeIntent(intent, 'failed', {
+        executedAt: returnedErrorExecutedAt(reported.disposition),
+        errorCode: 'tool_returned_error',
+        wispDispatch: reported.disposition,
+      });
+      if (failed) {
+        auditReleaseFailure(intent, 'tool_returned_error', {
+          returnedError: true,
+          thrownAfterReport: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
     await failIntent(intent, 'execution_error', {
       details: { error: err instanceof Error ? err.message : String(err) },
       executed: true,

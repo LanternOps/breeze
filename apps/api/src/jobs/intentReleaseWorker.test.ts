@@ -1504,6 +1504,7 @@ describe('releaseApprovedIntent', () => {
         intent.id,
         'executing',
         'approved',
+        { executionStartedAt: null },
       );
       // Never the destructive terminal transition this fix replaces.
       expect(intentServiceMock.transitionIntent).not.toHaveBeenCalledWith(
@@ -1566,7 +1567,7 @@ describe('releaseApprovedIntent', () => {
       await releaseApprovedIntent(intent.id);
 
       expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
-      expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(intent.id, 'executing', 'approved');
+      expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(intent.id, 'executing', 'approved', { executionStartedAt: null });
       expect(intentServiceMock.transitionIntent).not.toHaveBeenCalledWith(
         intent.id, 'executing', 'failed', expect.anything(),
       );
@@ -1635,6 +1636,7 @@ describe('releaseApprovedIntent', () => {
         intent.id,
         'executing',
         'approved',
+        { executionStartedAt: null },
       );
       expect(intentServiceMock.transitionIntent).not.toHaveBeenCalledWith(
         intent.id, 'executing', 'failed', expect.anything(),
@@ -3208,7 +3210,7 @@ describe('releaseApprovedIntent', () => {
       expect(transitions).toHaveLength(2);
       if (expected.kind === 'pause') {
         expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
-          intent.id, 'executing', 'approved',
+          intent.id, 'executing', 'approved', { executionStartedAt: null },
         );
         return;
       }
@@ -4336,7 +4338,7 @@ describe('releaseApprovedIntent', () => {
 
       expect(dispatchClaimMock.revertTaskLinkedDispatchClaim).toHaveBeenCalledWith(intent.id, 'kill_switch_engaged');
       expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
-      expect(intentServiceMock.transitionIntent).not.toHaveBeenCalledWith(intent.id, 'executing', 'approved');
+      expect(intentServiceMock.transitionIntent).not.toHaveBeenCalledWith(intent.id, 'executing', 'approved', expect.anything());
     });
 
     it('failIntent, NOT executed (digest_mismatch): markOperationDispatchFailed is called, recordOperationResult is not', async () => {

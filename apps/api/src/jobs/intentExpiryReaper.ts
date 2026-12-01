@@ -276,29 +276,36 @@ type StaleWispCandidateRow = {
  * attempts. Same rule and same side effects as `reapStaleExecutingIntents`,
  * plus:
  *
- * - the per-operation lock `wisp-operation:<org>:<op key>` is taken for every
- *   candidate's operation BEFORE any row lock or CAS, in this transaction, in
- *   a fixed (sorted) order. Taking it after the row locks would invert the
- *   release worker's order (lock, then CAS) and deadlock against it. A row
- *   written before W02 stored its op key is keyed from its immutable
- *   arguments by the same `canonicalPolicyKey`;
- * - only the candidates whose lock is held are reaped (a row that became
- *   stale between the two statements waits for the next tick);
+ * - the candidates are grouped by their per-operation lock
+ *   `wisp-operation:<org>:<op key>`, and each group is reaped in its OWN
+ *   transaction: the lock first, then the CAS and its side effects, then
+ *   commit. Taking the lock after the row locks would invert the release
+ *   worker's order (lock, then CAS) and deadlock against it. A row written
+ *   before W02 stored its op key is keyed from its immutable arguments by the
+ *   same `canonicalPolicyKey`;
+ * - the lock is TRIED, never waited for: an operation whose lock another
+ *   transaction holds (a release in flight, an acknowledgement) is left for
+ *   the next pass, so one busy operation never stalls another org's reap, and
+ *   this pass never holds more than one operation lock at a time;
  * - `wisp_dispatch = 'indeterminate'` rides in the CAS's own UPDATE: the
  *   server gave up, which proves nothing about whether the command was sent.
+ *
+ * Opens its own transactions (`runDetached`), so it is called outside any
+ * transaction it would otherwise join.
  */
 export async function reapStaleExecutingWispIntents(): Promise<number> {
-  const candidates = extractRows<StaleWispCandidateRow>(await db.execute<StaleWispCandidateRow>(sql`
-    SELECT id, org_id, wisp_op_key, action_name, arguments
-      FROM ${actionIntents}
-     WHERE ${actionIntents.status} = 'executing'
-       AND ${actionIntents.executedAt} IS NULL
-       AND ${actionIntents.triggerKind} = 'wisp_assessment'
-       AND COALESCE(${actionIntents.executionStartedAt}, ${actionIntents.decidedAt})
-             < now() - (${STALE_EXECUTING_TIMEOUT_MINUTES} * interval '1 minute')
-     ORDER BY COALESCE(${actionIntents.executionStartedAt}, ${actionIntents.decidedAt}) ASC
-     LIMIT ${MAX_REAP_PER_RUN}
-  `));
+  const candidates = await runWithSystemDbAccess(async () =>
+    extractRows<StaleWispCandidateRow>(await db.execute<StaleWispCandidateRow>(sql`
+      SELECT id, org_id, wisp_op_key, action_name, arguments
+        FROM ${actionIntents}
+       WHERE ${actionIntents.status} = 'executing'
+         AND ${actionIntents.executedAt} IS NULL
+         AND ${actionIntents.triggerKind} = 'wisp_assessment'
+         AND COALESCE(${actionIntents.executionStartedAt}, ${actionIntents.decidedAt})
+               < now() - (${STALE_EXECUTING_TIMEOUT_MINUTES} * interval '1 minute')
+       ORDER BY COALESCE(${actionIntents.executionStartedAt}, ${actionIntents.decidedAt}) ASC
+       LIMIT ${MAX_REAP_PER_RUN}
+    `)));
   if (candidates.length === 0) return 0;
 
   // Loaded only when there is a Wisp row to reap: `canonicalPolicyKey` resolves
@@ -306,50 +313,66 @@ export async function reapStaleExecutingWispIntents(): Promise<number> {
   // not otherwise need.
   const { canonicalPolicyKey } = await import('../services/actionIntents/canonicalPolicyKey');
   const { wispOperationLockKey } = await import('../services/wisp/effectIdentity');
-  const lockKeys = [...new Set(candidates.map((row) =>
-    wispOperationLockKey(row.org_id, row.wisp_op_key ?? canonicalPolicyKey(row.action_name, row.arguments ?? {})),
-  ))].sort();
-  for (const key of lockKeys) {
-    await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+  const groups = new Map<string, string[]>();
+  for (const row of candidates) {
+    const key = wispOperationLockKey(
+      row.org_id,
+      row.wisp_op_key ?? canonicalPolicyKey(row.action_name, row.arguments ?? {}),
+    );
+    groups.set(key, [...(groups.get(key) ?? []), row.id]);
   }
 
-  const lockedIds = sql.join(candidates.map((row) => sql`${row.id}::uuid`), sql`, `);
-  const transitioned = await db.execute<StaleExecutingIntentRow>(sql`
-    WITH due AS (
-      SELECT id
-      FROM ${actionIntents}
-      WHERE ${actionIntents.id} IN (${lockedIds})
-        AND ${actionIntents.status} = 'executing'
-        AND ${actionIntents.executedAt} IS NULL
-        AND ${actionIntents.triggerKind} = 'wisp_assessment'
-        AND COALESCE(${actionIntents.executionStartedAt}, ${actionIntents.decidedAt})
-              < now() - (${STALE_EXECUTING_TIMEOUT_MINUTES} * interval '1 minute')
-      FOR UPDATE SKIP LOCKED
-    )
-    UPDATE ${actionIntents} AS a
-    SET status = 'failed',
-        error_code = 'execution_lost',
-        wisp_dispatch = 'indeterminate'
-    FROM due
-    WHERE a.id = due.id
-      AND a.status = 'executing'
-      AND a.executed_at IS NULL
-    RETURNING
-      a.id,
-      a.org_id,
-      a.action_name,
-      a.argument_digest,
-      a.source,
-      a.execution_started_at,
-      a.decided_at,
-      a.task_id,
-      a.requesting_flow_run_id;
-  `);
+  let reaped = 0;
+  for (const [lockKey, ids] of [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    reaped += await runDetached(() => runWithSystemDbAccess(async () => {
+      const [lock] = extractRows<{ locked: boolean }>(await db.execute<{ locked: boolean }>(sql`
+        SELECT pg_try_advisory_xact_lock(hashtextextended(${lockKey}, 0)) AS locked
+      `));
+      if (!lock?.locked) return 0;
 
-  const rows = extractRows<StaleExecutingIntentRow>(transitioned);
-  if (rows.length === 0) return 0;
-  await recordExecutionLost(rows);
-  return rows.length;
+      const lockedIds = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+      const transitioned = await db.execute<StaleExecutingIntentRow>(sql`
+        WITH due AS (
+          SELECT id
+          FROM ${actionIntents}
+          WHERE ${actionIntents.id} IN (${lockedIds})
+            AND ${actionIntents.status} = 'executing'
+            AND ${actionIntents.executedAt} IS NULL
+            AND ${actionIntents.triggerKind} = 'wisp_assessment'
+            AND COALESCE(${actionIntents.executionStartedAt}, ${actionIntents.decidedAt})
+                  < now() - (${STALE_EXECUTING_TIMEOUT_MINUTES} * interval '1 minute')
+          FOR UPDATE SKIP LOCKED
+        )
+        UPDATE ${actionIntents} AS a
+        SET status = 'failed',
+            error_code = 'execution_lost',
+            wisp_dispatch = 'indeterminate'
+        FROM due
+        WHERE a.id = due.id
+          AND a.status = 'executing'
+          AND a.executed_at IS NULL
+        RETURNING
+          a.id,
+          a.org_id,
+          a.action_name,
+          a.argument_digest,
+          a.source,
+          a.execution_started_at,
+          a.decided_at,
+          a.task_id,
+          a.requesting_flow_run_id;
+      `);
+
+      const rows = extractRows<StaleExecutingIntentRow>(transitioned);
+      if (rows.length === 0) return 0;
+      await recordExecutionLost(rows);
+      return rows.length;
+    }));
+  }
+  if (candidates.length === MAX_REAP_PER_RUN) {
+    console.warn(`[IntentExpiryReaper] Hit ${MAX_REAP_PER_RUN}-item cap on the Wisp stale-executing sweep — backlog may be growing`);
+  }
+  return reaped;
 }
 
 /**
@@ -510,10 +533,10 @@ function createWorker(): Worker<ReaperJobData> {
     async (_job: Job<ReaperJobData>) => {
       try {
         const expired = await runWithSystemDbAccess(reapExpiredIntents);
-        // Wisp attempts in their own pass and transaction: it takes their
-        // per-operation locks before any row lock (#12956 W02).
+        // Wisp attempts in their own pass, one transaction per operation: it
+        // tries each operation's lock before any row lock (#12956 W02).
         const staleFailed = (await runWithSystemDbAccess(reapStaleExecutingIntents))
-          + (await runWithSystemDbAccess(reapStaleExecutingWispIntents));
+          + (await reapStaleExecutingWispIntents());
         const secretsRedacted = await runWithSystemDbAccess(redactExpiredUnrevealedSecrets);
         if (expired > 0 || staleFailed > 0) {
           console.log(

@@ -78,7 +78,9 @@ const FAIL_INTENT_CALLS: Record<string, Entry> = {
 const TERMINALIZE_CALLS: Record<string, Entry> = {
   'failIntent::failed': { disposition: 'from failIntent options.executed (wispDispatch in the patch)', count: 1 },
   'releaseInvokedFlowIntent::completed': { disposition: 'never a Wisp intent: an invoked-flow release', count: 1 },
-  'releaseApprovedIntent::failed': { disposition: 'from the classifier (wispDispatch in the patch)', count: 1 },
+  // The returned-error write, and the write for a device-command report that
+  // arrived before the dispatch threw (the report decides, whatever followed it).
+  'releaseApprovedIntent::failed': { disposition: 'from the classifier (wispDispatch in the patch)', count: 2 },
   'releaseApprovedIntent::completed': { disposition: 'from the classifier (wispDispatch in the patch)', count: 1 },
   // #12956 W02 Task 7 (plan D6): the stale-approval refusal of a Wisp restart
   // (wisp_service_running / wisp_service_unconfirmed), written in the claim
@@ -184,9 +186,12 @@ describe('intentReleaseWorker — every terminal write records a Wisp dispositio
   it('the returned-error write stamps no executedAt for a not_dispatched Wisp attempt (no evidence, no demotion)', () => {
     // `executedAt` is what earns `failed` evidence and demotes a supervised key
     // (`isAttemptedTerminal`); a command that never left the server earns neither.
-    const site = callsTo(sf, ['terminalizeIntent']).find((s) => s.key === 'releaseApprovedIntent::failed');
-    expect(site, 'the returned-error terminal write').toBeDefined();
-    expect(site!.args[2]!.getText(sf).replace(/\s+/g, ' ')).toContain('executedAt: returnedErrorExecutedAt(wispDispatch)');
+    const sites = callsTo(sf, ['terminalizeIntent']).filter((s) => s.key === 'releaseApprovedIntent::failed');
+    expect(sites, 'the returned-error and reported-before-throw terminal writes').toHaveLength(2);
+    expect(sites.map((s) => s.args[2]!.getText(sf).replace(/\s+/g, ' ').match(/executedAt: [^,]+,/)?.[0]).sort()).toEqual([
+      'executedAt: returnedErrorExecutedAt(reported.disposition),',
+      'executedAt: returnedErrorExecutedAt(wispDispatch),',
+    ]);
     let helper: ts.FunctionDeclaration | undefined;
     sf.forEachChild((node) => {
       if (ts.isFunctionDeclaration(node) && node.name?.text === 'returnedErrorExecutedAt') helper = node;

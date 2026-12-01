@@ -45,6 +45,8 @@ const h = vi.hoisted(() => ({
   claimTrust: null as null | ((type: string) => Promise<void>),
   /** Claim-time payload refresh. `null` → the real refresh. */
   refresh: null as null | (() => Promise<unknown>),
+  /** The release worker's outer timeout for the tool, in ms. `null` → the real one. */
+  toolTimeoutMs: null as null | number,
 }));
 
 vi.mock('../../services/agentCommandRelay', async (importOriginal) => {
@@ -75,6 +77,13 @@ vi.mock('../../services/partnerTrust.commands', async (importOriginal) => {
       const real = actual.createDeviceExecuteBatchGate(deviceId, read);
       return (type: string, userId?: string | null) => (h.claimTrust ? h.claimTrust(type) : real(type, userId));
     },
+  };
+});
+vi.mock('../../services/toolTimeouts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/toolTimeouts')>();
+  return {
+    ...actual,
+    getToolTimeout: (toolName: string) => h.toolTimeoutMs ?? actual.getToolTimeout(toolName),
   };
 });
 vi.mock('../../services/commandDelivery', async (importOriginal) => {
@@ -110,6 +119,7 @@ import { withAuthDbAccessContext } from '../../middleware/auth';
 import { createMemoryBlobStorage, setBlobStorageForTests } from '../../services/artifacts/blobStorage';
 import type { DeviceCommandReport } from '../../services/commandQueue';
 import { classifyWispDisposition } from '../../services/actionIntents/wispDisposition';
+import { readWispOperationSuspension } from '../../services/wisp/operationSuspension';
 import { wispEffectIdentity, wispOperationLockKey } from '../../services/wisp/effectIdentity';
 import {
   assignUserToOrganization,
@@ -336,6 +346,7 @@ beforeEach(async () => {
   h.precheckTrust = null;
   h.claimTrust = null;
   h.refresh = null;
+  h.toolTimeoutMs = null;
   vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
   s = await seed();
 });
@@ -504,6 +515,33 @@ describe('Wisp disposition — the agent answered', () => {
     expect(stored).toHaveProperty('compacted');
   }, 60_000);
 
+  runDb('the outer tool timeout fires after the agent failure was reported (capture still storing) → the report decides: dispatched, adverse', async () => {
+    vi.stubEnv('BREEZE_AI_ARTIFACT_CAPTURE_ENABLED', 'true');
+    // The artifact store never answers until the case ends: capture is still
+    // pending when the release worker's own timeout for the tool fires.
+    let unblock!: () => void;
+    const blocked = new Promise<void>((r) => { unblock = r; });
+    const memory = createMemoryBlobStorage();
+    let puts = 0;
+    setBlobStorageForTests({ ...memory, put: async (input) => { puts += 1; await blocked; return memory.put(input); } });
+    h.toolTimeoutMs = 8_000;
+    try {
+      const id = await approvedWispIntent(s);
+      const release = releaseApprovedIntent(id);
+      const cmd = await commandIn(s, 'sent');
+      // Over the capture threshold: the handler reports the failure, then capture starts.
+      await agentResult(s, cmd.id, { status: 'failed', exitCode: 1, stderr: 'z'.repeat(20_000) });
+      await release;
+      expect(puts, 'capture was storing when the timeout fired').toBe(1);
+
+      await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'dispatched' });
+      const adverse = await sys(() => readWispOperationSuspension(s.orgId, OP_KEY));
+      expect(adverse.map((a) => ({ intentId: a.intentId, kind: a.kind }))).toEqual([{ intentId: id, kind: 'failed' }]);
+    } finally {
+      unblock();
+    }
+  }, 60_000);
+
   runDb('released claim then late agent failure → dispatched, adverse, while device_commands.executed_at is NULL', async () => {
     const id = await approvedWispIntent(s);
     h.push = async () => ({ status: 'offline' });
@@ -632,22 +670,35 @@ describe('Wisp disposition — lock, legacy row, control', () => {
     await expectTerminal(id, { status: 'completed', errorCode: null, dispatch: 'dispatched' });
   }, 60_000);
 
-  runDb('the reaper waits for the operation lock before its CAS', async () => {
-    const id = await approvedWispIntent(s);
-    await sys(() => db.execute(sql`
-      UPDATE action_intents SET status = 'executing', execution_started_at = now() - interval '30 minutes'
-       WHERE id = ${id}::uuid`));
-    const lock = await holdOperationLock(s.orgId);
-    let reap: Promise<number> | null = null;
-    try {
-      reap = sys(() => reapStaleExecutingWispIntents());
-      await new Promise((r) => setTimeout(r, 1_500));
-      expect((await readIntent(id)).status).toBe('executing');
-    } finally {
-      await lock.release();
+  runDb('the reaper holds one operation lock at a time: a busy operation is left for the next pass, the others are reaped', async () => {
+    const other = await seed();
+    const a = await approvedWispIntent(s);
+    const b = await approvedWispIntent(other);
+    for (const id of [a, b]) {
+      await sys(() => db.execute(sql`
+        UPDATE action_intents SET status = 'executing', execution_started_at = now() - interval '30 minutes'
+         WHERE id = ${id}::uuid`));
     }
-    expect(await reap).toBe(1);
-    await expectTerminal(id, { status: 'failed', errorCode: 'execution_lost', dispatch: 'indeterminate' });
+    // Org B's operation is busy (a release worker or an acknowledgement holds its lock).
+    const lockB = await holdOperationLock(other.orgId);
+    const reap = sys(() => reapStaleExecutingWispIntents());
+    try {
+      const outcome = await Promise.race([
+        reap.then(() => 'returned' as const),
+        new Promise<'still waiting'>((r) => setTimeout(() => r('still waiting'), 5_000)),
+      ]);
+      expect(outcome, 'the pass returns while org B\'s operation lock is held').toBe('returned');
+      expect(await reap).toBe(1);
+      await expectTerminal(a, { status: 'failed', errorCode: 'execution_lost', dispatch: 'indeterminate' });
+      // The lock comes before the CAS: the busy operation's row is untouched.
+      expect((await readIntent(b)).status).toBe('executing');
+    } finally {
+      await lockB.release();
+      await reap.catch(() => undefined);
+    }
+    // The next pass reaps it.
+    expect(await sys(() => reapStaleExecutingWispIntents())).toBe(1);
+    await expectTerminal(b, { status: 'failed', errorCode: 'execution_lost', dispatch: 'indeterminate' });
   }, 60_000);
 
   runDb('a legacy Wisp row (no stored op key) is locked and classified the same way', async () => {
