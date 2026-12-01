@@ -52,6 +52,7 @@ export const INVENTORY: ReplayInventory = {
 /** A partner-wide, active grant over the three orgs, grantor = the technician chatting. */
 export function replayCeiling(over: Partial<GrantCeiling> = {}): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: GRANT_ID,
     revisionId: REVISION_ID,
     partnerId: PARTNER_ID,

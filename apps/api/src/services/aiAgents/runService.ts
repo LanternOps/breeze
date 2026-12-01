@@ -68,6 +68,7 @@ import {
   WISP_CHAT_CALLABLE_AGENT_DENIED_ACTIONS,
   type GrantCeiling,
 } from '../wisp/grantAuthority';
+import { resolveAssessmentAutonomy, termsFromCeiling } from '../wisp/assessmentAutonomy';
 import { agentRunMatchesResourceScope } from './runResourceScope';
 import { recordAgentRunSkip } from './skipVisibility';
 import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger';
@@ -1462,6 +1463,20 @@ export async function createAndEnqueueAgentRun(
           ...resolvedPolicy.effective,
           toolAllowlist: intersectAllowlistWithCeiling(resolvedPolicy.effective.toolAllowlist, grantCeiling),
         },
+        // Wisp autonomy ladder (#12956, wave map C2 "Admission"): an
+        // assessment records the level it was admitted at, resolved once from
+        // this ceiling. The finalizer resolves each proposal against it, so a
+        // level raised mid-run never applies to that run. No other profile
+        // carries the key. Rule 2a below skips a grant-less assessment, so
+        // every admitted assessment reaches this branch. This does not lift
+        // the forced shadow below.
+        ...((input.profile ?? 'full') === 'assessment'
+          ? {
+              wispAssessmentAutonomy: resolveAssessmentAutonomy(
+                termsFromCeiling(grantCeiling, { admitted: null, opKey: null }),
+              ),
+            }
+          : {}),
       }
     : resolvedPolicy;
   snapshot = resolved;

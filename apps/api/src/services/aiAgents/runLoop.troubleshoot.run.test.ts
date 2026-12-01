@@ -264,6 +264,7 @@ function snapshot(effective: AiAgentPolicy, kind: 'troubleshoot' | 'triage'): Ai
 
 function ceiling(): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: 'g1', revisionId: 'r1', partnerId: PARTNER_ID, grantorUserId: 'u1', scopeOrgId: null, partnerWide: true,
     orgIds: new Set([ORG_ID]), siteIds: null, permissionKeys: new Set(['*:*']), toolAllowlist: null,
     deniedTools: new Set(), orgTerms: new Map(), status: 'active',

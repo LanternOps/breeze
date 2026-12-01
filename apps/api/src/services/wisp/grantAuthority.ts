@@ -45,6 +45,7 @@
 import { createHash } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
+import { ASSESSMENT_AUTONOMY_LEVELS, toAssessmentAutonomyLevel, type AssessmentAutonomyLevel } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { organizations } from '../../db/schema/orgs';
 import { organizationUsers, users } from '../../db/schema/users';
@@ -101,6 +102,13 @@ export type GrantCeiling = {
    * `resolveGrantCeiling` sets it; absent reads as off.
    */
   unattendedReads?: boolean;
+  /**
+   * #12956: the two grant terms of assessment autonomy, unmet. `pinned` is this
+   * revision's `ceiling_snapshot.assessmentAutonomy` (null = absent = 'ask');
+   * `live` is `wisp_grants.assessment_autonomy`. `resolveAssessmentAutonomy`
+   * meets them with the other terms; never read either alone as the level.
+   */
+  assessmentAutonomy: { pinned: AssessmentAutonomyLevel | null; live: AssessmentAutonomyLevel };
 };
 
 export type OrgCeilingTerm = {
@@ -381,6 +389,10 @@ export function ceilingSnapshotHash(snapshot: WispCeilingSnapshot): string {
     partnerWide: snapshot.partnerWide === true,
     // Only when on, so every unflagged ceiling keeps the hash it already had.
     ...(snapshot.unattendedReads === true ? { unattendedReads: true } : {}),
+    // #12956: absent and 'ask' fold nothing, so every existing revision keeps its hash.
+    ...(snapshot.assessmentAutonomy && snapshot.assessmentAutonomy !== 'ask'
+      ? { assessmentAutonomy: snapshot.assessmentAutonomy }
+      : {}),
   });
   return createHash('sha256').update(canonical).digest('hex');
 }
@@ -672,6 +684,7 @@ export const wispCeilingSnapshotSchema = z.object({
   deniedTools: z.array(z.string()),
   partnerWide: z.boolean().optional(),
   unattendedReads: z.boolean().optional(),
+  assessmentAutonomy: z.enum(ASSESSMENT_AUTONOMY_LEVELS).optional(),
 });
 
 /**
@@ -708,6 +721,7 @@ export async function resolveGrantCeiling(
           status: wispGrants.status,
           expiresAt: wispGrants.expiresAt,
           unattendedReads: wispGrants.unattendedReads,
+          assessmentAutonomy: wispGrants.assessmentAutonomy,
         })
         .from(wispGrants)
         .where(eq(wispGrants.id, grantId))
@@ -762,5 +776,11 @@ export async function resolveGrantCeiling(
     // 'paused' only for an allowPaused read; assertWithinCeiling refuses it.
     status: readablePause ? 'paused' : 'active',
     unattendedReads: grant.unattendedReads === true && snapshot.unattendedReads === true,
+    // The CHECK constraint names the four levels; anything else reads as the
+    // lowest, never higher (wave map C2: an unreadable level fails closed to 'record_only').
+    assessmentAutonomy: {
+      pinned: snapshot.assessmentAutonomy ?? null,
+      live: toAssessmentAutonomyLevel(grant.assessmentAutonomy),
+    },
   };
 }

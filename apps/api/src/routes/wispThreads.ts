@@ -49,7 +49,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { wispActivityQuerySchema, wispTimelineQuerySchema } from '@breeze/shared';
+import { toAssessmentAutonomyLevel, type AssessmentAutonomyLevel, wispActivityQuerySchema, wispTimelineQuerySchema } from '@breeze/shared';
 import { aiArtifactCaptureEnabled } from '../config/env';
 import { db } from '../db';
 import { readOwnPartnerAxisRows } from '../db/partnerAxisRead';
@@ -169,6 +169,8 @@ export type OwnThread = {
     unattendedReads: boolean;
     unattendedReadsPinned: boolean;
     summaryRefine: boolean;
+    /** #12956: the live assessment autonomy level. */
+    assessmentAutonomy: AssessmentAutonomyLevel;
   };
 };
 
@@ -200,6 +202,7 @@ export async function loadOwnThread(c: Context): Promise<OwnThread | null> {
         grantUnattendedReads: wispGrants.unattendedReads,
         grantUnattendedReadsPinned: sql<boolean>`EXISTS (SELECT 1 FROM wisp_grant_revisions r WHERE r.id = ${wispGrants.currentRevisionId} AND r.ceiling_snapshot->>'unattendedReads' = 'true')`,
         grantSummaryRefine: wispGrants.summaryRefine,
+        grantAssessmentAutonomy: wispGrants.assessmentAutonomy,
       })
       .from(wispThreads)
       .innerJoin(wispGrants, and(eq(wispGrants.id, wispThreads.grantId), eq(wispGrants.partnerId, wispThreads.partnerId)))
@@ -235,6 +238,8 @@ export async function loadOwnThread(c: Context): Promise<OwnThread | null> {
       unattendedReads: row.grantUnattendedReads === true && row.grantUnattendedReadsPinned === true,
       unattendedReadsPinned: row.grantUnattendedReadsPinned === true,
       summaryRefine: row.grantSummaryRefine === true,
+      // The CHECK names the four levels; anything else reads as the lowest.
+      assessmentAutonomy: toAssessmentAutonomyLevel(row.grantAssessmentAutonomy),
     },
   };
 }
@@ -307,6 +312,7 @@ export type GrantForPayload = {
   unattendedReads: boolean;
   unattendedReadsPinned: boolean;
   summaryRefine: boolean;
+  assessmentAutonomy: AssessmentAutonomyLevel;
 };
 
 /** GET / and GET /:id return the same members. */
@@ -338,6 +344,8 @@ export async function threadPayload(partnerId: string, thread: WispThread, grant
       unattendedReads: grant.unattendedReads === true,
       unattendedReadsPinned: grant.unattendedReadsPinned === true,
       summaryRefine: grant.summaryRefine === true,
+      // #12956: the live level (Record only / Ask first in this wave).
+      assessmentAutonomy: grant.assessmentAutonomy,
     },
     wideningAvailable: widening,
     // #11145: the chat surfaces have no timeline to read, so they learn it here.

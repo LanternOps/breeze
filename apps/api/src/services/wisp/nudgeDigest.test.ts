@@ -49,6 +49,7 @@ vi.mock('./nudgePreferences', () => ({
 }));
 
 import { buildDigestText, digestDue, runNudgeDigest, selectDigestCandidates } from './nudgeDigest';
+import { webReviewLink } from './nudgeLinks';
 
 const NOW = new Date('2026-10-24T12:00:00.000Z');
 const MIN = 60_000;
@@ -175,6 +176,27 @@ describe('runNudgeDigest', () => {
     expect(r.sent).toBe(1);
     expect(h.captureException).toHaveBeenCalledTimes(1);
     expect(h.notifyUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('#12956: the digest Open link names the concerns behind it, highest severity first; the mobile link stays the bare thread', async () => {
+    h.results.push([
+      row('g1', 'c1', { severity: 'medium' }),
+      row('g1', 'c2', { severity: 'high' }),
+      row('g1', 'c3', { severity: 'low' }),
+    ]);
+    await runNudgeDigest(NOW);
+    expect(h.notifyUser).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'digest',
+      link: webReviewLink('t-g1', ['c2', 'c1', 'c3']),
+      deepLink: 'breeze://wisp/thread/t-g1',
+    }));
+    expect(h.notifyUser.mock.calls[0]![0].link).toBe('/ai/wisp/thread/t-g1#review=c2,c1,c3');
+  });
+
+  it('#12956: a concern the live ceiling no longer covers is not named in the Open link', async () => {
+    h.results.push([row('g1', 'c1'), row('g1', 'cX', { severity: 'high' }), row('g1', 'c2')]);
+    await runNudgeDigest(NOW);
+    expect(h.notifyUser.mock.calls[0]![0].link).toBe('/ai/wisp/thread/t-g1#review=c1,c2');
   });
 
   it('a failing candidate does not stop the sweep', async () => {

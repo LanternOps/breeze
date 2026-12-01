@@ -26,7 +26,16 @@
  * `limit + 1` past the cursor; the union is merged, sorted and sliced.
  */
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
-import { WISP_ACTIVITY_KINDS, memoryBlockSubjectText, type ActivityItem, type CurrentActivity, type WispActivityKind } from '@breeze/shared';
+import {
+  WISP_ACTIVITY_KINDS,
+  deriveConcernProposalState,
+  parseWispClosedErrorCode,
+  memoryBlockSubjectText,
+  type ActivityItem,
+  type ConcernProposalState,
+  type CurrentActivity,
+  type WispActivityKind,
+} from '@breeze/shared';
 import { db } from '../../db';
 import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
@@ -333,12 +342,52 @@ async function concernRows({ ceiling, readable, cursor, take, threadId }: Source
   }));
 }
 
-async function approvalRows({ ceiling, readable, cursor, take }: SourceArgs): Promise<Row[]> {
+/** `wispAssessmentTriggerKey(concernId)` read back; only a canonical uuid is accepted. */
+const WISP_CONCERN_TRIGGER_KEY_RE = /^wisp_assessment:concern:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+function concernIdFromTriggerKey(key: string | null | undefined): string | null {
+  return key ? (WISP_CONCERN_TRIGGER_KEY_RE.exec(key)?.[1] ?? null) : null;
+}
+
+/** #12945 (wave map C8): an intent row is titled by its proposal state, server-built English. */
+function approvalTitle(state: ConcernProposalState, target: string): string {
+  switch (state) {
+    case 'would_do': return `Wisp would do: ${target}`;
+    case 'refused': return `Not sent: ${target}`;
+    case 'awaiting_approval': return `Approval requested: ${target}`;
+    default: return `Wisp proposal ${state}: ${target}`;
+  }
+}
+
+/**
+ * Only a pending row links to the approvals inbox (it lists pending intents
+ * only). Any other row links to its concern when its trigger key names one and
+ * the caller gave a thread, and has no link otherwise.
+ */
+function approvalHref(r: { id: string; status: string; triggerKey: string | null | undefined }, threadId: string | null): string | null {
+  if (r.status === 'pending_approval') return `/approvals#intent-${r.id}`;
+  const concernId = concernIdFromTriggerKey(r.triggerKey);
+  return concernId && threadId ? webDeepLink(threadId, concernId) : null;
+}
+
+/** An intent row's detail. A closed Wisp proposal says why it was not sent, never "cancelled". */
+function approvalDetail(status: string, errorCode: string | null): string {
+  if (status === 'pending_approval') return 'Waiting for approval';
+  const closed = status === 'cancelled' ? parseWispClosedErrorCode(errorCode) : null;
+  if (closed?.kind === 'record_only') return 'Not sent for approval (Record only)';
+  if (closed?.kind === 'refused') return `Not sent: ${humanize(closed.code)}`;
+  return humanize(status);
+}
+
+async function approvalRows({ ceiling, readable, cursor, take, threadId }: SourceArgs): Promise<Row[]> {
   // action_intents.org_id is NOT NULL: there is no partner-level branch.
   if (readable.length === 0) return [];
   const at = ms(actionIntents.createdAt);
   const rows = await db
-    .select({ id: actionIntents.id, orgId: actionIntents.orgId, status: actionIntents.status, targetSummary: actionIntents.targetSummary, createdAt: actionIntents.createdAt })
+    .select({
+      id: actionIntents.id, orgId: actionIntents.orgId, status: actionIntents.status, errorCode: actionIntents.errorCode,
+      triggerKey: actionIntents.triggerKey, targetSummary: actionIntents.targetSummary, createdAt: actionIntents.createdAt,
+    })
     .from(actionIntents)
     .innerJoin(aiAgentRuns, and(eq(aiAgentRuns.id, actionIntents.requestingAgentRunId), eq(aiAgentRuns.orgId, actionIntents.orgId)))
     .where(and(
@@ -350,9 +399,9 @@ async function approvalRows({ ceiling, readable, cursor, take }: SourceArgs): Pr
     .limit(take);
   return rows.map((r) => row('approval', r.id, r.createdAt, {
     orgId: r.orgId,
-    title: `Approval requested: ${truncate(r.targetSummary, 120)}`,
-    detail: r.status === 'pending_approval' ? 'Waiting for approval' : humanize(r.status),
-    href: `/approvals#intent-${r.id}`,
+    title: approvalTitle(deriveConcernProposalState({ status: r.status, errorCode: r.errorCode ?? null }), truncate(r.targetSummary, 120)),
+    detail: approvalDetail(r.status, r.errorCode ?? null),
+    href: approvalHref(r, threadId),
     costCents: null,
   }));
 }

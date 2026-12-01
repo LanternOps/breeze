@@ -19,6 +19,7 @@ import {
 import {
   AI_APPROVAL_SCOPES,
   type AiApprovalScope,
+  type AssessmentAutonomyLevel,
   type AssuranceLevel,
   type ScriptReviewerEvidence,
 } from '@breeze/shared';
@@ -230,6 +231,18 @@ export const actionIntents = pgTable(
     triggerKind: text('trigger_kind').$type<RemediationTriggerKind>(),
     triggerRefId: uuid('trigger_ref_id'),
     triggerKey: varchar('trigger_key', { length: 200 }),
+    /** Wisp autonomy ladder (#12956, migrations/2027-02-02-120000-wisp-
+     * assessment-trigger-kind.sql): the level a `wisp_assessment` proposal was
+     * decided at, and the resolver's machine-readable reason (at most
+     * ASSESSMENT_AUTONOMY_REASON_MAX). Both NULL on every other row and both
+     * set on a `wisp_assessment` row (action_intents_assessment_autonomy_
+     * origin_chk); level values checked by action_intents_assessment_autonomy_
+     * chk, reason length by action_intents_assessment_autonomy_reason_chk (SQL
+     * only, like every other CHECK on this table). Immutable
+     * (action_intents_block_content_update()).
+     */
+    assessmentAutonomy: text('assessment_autonomy').$type<AssessmentAutonomyLevel>(),
+    assessmentAutonomyReason: text('assessment_autonomy_reason'),
     // P2-2 typed target scope. `scopeKind` is immutable; `scopeDeviceId` may
     // only tombstone (non-null -> NULL), never retarget — enforced by
     // action_intents_block_content_update() (migrations/2026-09-23-ai-agents-
@@ -543,6 +556,14 @@ export const actionIntents = pgTable(
     // action_intents_scope_device_idx.
     scopeDeviceIdx: index('action_intents_scope_device_idx')
       .on(table.scopeDeviceId).where(sql`${table.scopeDeviceId} IS NOT NULL`),
+    // #12956 (wave map C1): one row per Wisp proposal, (run, ordinal) keyed
+    // 'wisp-proposal:<run>:<ordinal>', in EVERY status — unlike the live-only
+    // action_intents_org_idem_uniq above. Wisp writers name it as their
+    // ON CONFLICT arbiter with this same predicate. Mirrors
+    // migrations/2027-02-02-120000-wisp-assessment-trigger-kind.sql.
+    wispProposalUq: uniqueIndex('action_intents_wisp_proposal_uq')
+      .on(table.orgId, table.requestingAgentRunId, table.idempotencyKey)
+      .where(sql`${table.triggerKind} = 'wisp_assessment'`),
     // P2-4: composite-FK target for ticket_drafts.intent_id
     // (ticketDrafts.ts) — action_intents had no unique(id, org_id) before
     // this (ai_agent_runs already got one, as a named UNIQUE CONSTRAINT, in

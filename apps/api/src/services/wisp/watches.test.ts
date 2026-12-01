@@ -94,6 +94,7 @@ const ORG_OUT = '00000000-0000-4000-8000-000000000d99';
 
 function makeCeiling(over: Partial<GrantCeiling> = {}): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: GRANT,
     revisionId: REVISION,
     partnerId: PARTNER,

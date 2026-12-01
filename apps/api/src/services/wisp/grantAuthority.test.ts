@@ -61,6 +61,7 @@ import {
   isNeverDelegableToolAction,
   resolveGrantCeiling,
   WISP_CHAT_CALLABLE_AGENT_DENIED_ACTIONS,
+  wispCeilingSnapshotSchema,
   CeilingViolationError,
   GrantInactiveError,
   type GrantCeiling,
@@ -70,6 +71,7 @@ import type { WispCeilingSnapshot } from '../../db/schema/wisp';
 import { getRolesPermissionGrants } from '../roleInheritance';
 
 const ceiling = (o: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: 'g', revisionId: 'r', partnerId: 'p', grantorUserId: 'u1', scopeOrgId: null, partnerWide: true, status: 'active',
   orgIds: new Set(['org-a']), siteIds: null, permissionKeys: new Set(['devices:read', 'tickets:write']),
   toolAllowlist: null, deniedTools: new Set([...AGENT_HUMAN_ONLY_TOOLS, ...AGENT_DENIED_READ_TOOLS.keys()]), orgTerms: new Map(), ...o,
@@ -838,5 +840,81 @@ describe('unattended reads: pinned + live (#10973, Decision 7)', () => {
     expect(ceilingSnapshotHash(SNAPSHOT)).toBe(createHash('sha256').update(JSON.stringify({
       deniedTools: [], orgIds: ['o1'], permissionKeys: ['devices:read'], siteIds: null, toolAllowlist: null, version: 1, partnerWide: false,
     })).digest('hex'));
+  });
+});
+
+describe('assessment autonomy on the ceiling (#12956 W01)', () => {
+  const SNAP: WispCeilingSnapshot = {
+    version: 1, permissionKeys: ['devices:read'], orgIds: ['o1'], siteIds: null, toolAllowlist: null, deniedTools: [],
+  };
+  const grantRow = (o: Record<string, unknown> = {}) => ({
+    id: 'g1', partnerId: PARTNER, orgId: null, grantorUserId: USER, status: 'active', expiresAt: new Date(Date.now() + 86_400_000),
+    unattendedReads: false, assessmentAutonomy: 'ask', ...o,
+  });
+  const liveOk = () => {
+    queueSelect([{ status: 'active', partnerId: PARTNER }]);
+    shared.getUserPermissions.mockResolvedValueOnce(livePerms([
+      { resource: 'ai_sessions', action: 'use' }, { resource: 'devices', action: 'read' },
+    ]));
+    shared.computeAccessibleOrgIds.mockResolvedValueOnce({ orgIds: ['o1'], partnerOrgAccess: 'selected' });
+    queueSelect([{ id: 'o1' }]);
+    queueSelect([]); // organization_users
+  };
+  const resolveWith = async (live: unknown, snapshot: Record<string, unknown>) => {
+    queueSelect([grantRow({ assessmentAutonomy: live })]);
+    queueSelect([{ id: 'r1', grantId: 'g1', ceilingSnapshot: snapshot }]);
+    liveOk();
+    return (await resolveGrantCeiling('g1', 'r1')).assessmentAutonomy;
+  };
+  const CANONICAL = {
+    deniedTools: [], orgIds: ['o1'], permissionKeys: ['devices:read'], siteIds: null, toolAllowlist: null, version: 1, partnerWide: false,
+  };
+  const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+  it('keeps every existing hash: absent and ask fold nothing', () => {
+    expect(ceilingSnapshotHash({ ...SNAP })).toBe(sha(CANONICAL));
+    expect(ceilingSnapshotHash({ ...SNAP, assessmentAutonomy: 'ask' })).toBe(sha(CANONICAL));
+    expect(ceilingSnapshotHash({ ...SNAP, unattendedReads: true, assessmentAutonomy: 'ask' }))
+      .toBe(ceilingSnapshotHash({ ...SNAP, unattendedReads: true }));
+  });
+
+  it('folds a level other than ask into the hash, after unattendedReads', () => {
+    for (const level of ['record_only', 'act_within_policy', 'full_auto'] as const) {
+      expect(ceilingSnapshotHash({ ...SNAP, assessmentAutonomy: level })).not.toBe(ceilingSnapshotHash(SNAP));
+    }
+    expect(ceilingSnapshotHash({ ...SNAP, unattendedReads: true, assessmentAutonomy: 'act_within_policy' }))
+      .toBe(sha({ ...CANONICAL, unattendedReads: true, assessmentAutonomy: 'act_within_policy' }));
+  });
+
+  it('the snapshot schema accepts the four levels and absence', () => {
+    expect(wispCeilingSnapshotSchema.safeParse(SNAP).success).toBe(true);
+    for (const level of ['record_only', 'ask', 'act_within_policy', 'full_auto']) {
+      const parsed = wispCeilingSnapshotSchema.safeParse({ ...SNAP, assessmentAutonomy: level });
+      expect(parsed.success).toBe(true);
+      expect(parsed.success && parsed.data.assessmentAutonomy).toBe(level);
+    }
+  });
+
+  it.each([['turbo'], [''], [null], [1], [true]])('fails closed on a malformed level (%j)', (bad) => {
+    expect(wispCeilingSnapshotSchema.safeParse({ ...SNAP, assessmentAutonomy: bad }).success).toBe(false);
+  });
+
+  it('resolveGrantCeiling returns the pinned and live levels: no pin reads as null', async () => {
+    await expect(resolveWith('record_only', SNAP)).resolves.toEqual({ pinned: null, live: 'record_only' });
+  });
+
+  it('resolveGrantCeiling returns a pinned level from the revision snapshot', async () => {
+    await expect(resolveWith('ask', { ...SNAP, assessmentAutonomy: 'act_within_policy' }))
+      .resolves.toEqual({ pinned: 'act_within_policy', live: 'ask' });
+  });
+
+  it.each([[undefined], ['turbo']])('a live value outside the four levels (%j) reads as record_only, never higher', async (bad) => {
+    await expect(resolveWith(bad, SNAP)).resolves.toEqual({ pinned: null, live: 'record_only' });
+  });
+
+  it('a malformed pinned level is a corrupt pin, never a level (GrantInactiveError)', async () => {
+    queueSelect([grantRow()]);
+    queueSelect([{ id: 'r1', grantId: 'g1', ceilingSnapshot: { ...SNAP, assessmentAutonomy: 'turbo' } }]);
+    await expect(resolveGrantCeiling('g1', 'r1')).rejects.toMatchObject({ kind: 'corrupt' });
   });
 });
