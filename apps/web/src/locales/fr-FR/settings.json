@@ -3663,6 +3663,95 @@
         }
       }
     },
+    "wispTrust": {
+      "title": "Ce que Wisp a proposé",
+      "intro": "Ce que Wisp a proposé dans cette organisation, qui l’a accepté et si les corrections ont tenu. Lisez ceci avant de laisser Wisp en faire davantage seul.",
+      "noOrg": "Choisissez une organisation pour voir ce que Wisp y a proposé.",
+      "withheld": "L’historique de Wisp n’est affiché qu’aux personnes qui peuvent voir toute l’organisation.",
+      "loading": "Chargement de l’historique de Wisp…",
+      "error": "Impossible de charger l’historique de Wisp.",
+      "retry": "Réessayer",
+      "empty": "Wisp n’a rien proposé dans cette organisation sur cette période.",
+      "totals": "Tous les types de correction",
+      "pausedBadge": "En pause",
+      "unclassified": "Anciennes propositions qui n’ont pas pu être classées par type de correction : {{n}}.",
+      "legacyOmitted": "Anciennes propositions non comptées ici : {{n}}.",
+      "groups": {
+        "proposals": "Propositions",
+        "outcomes": "Ce qui s’est passé",
+        "held": "Si les corrections ont tenu"
+      },
+      "columns": {
+        "proposed": "Proposées",
+        "notSent": "Non envoyées (enregistrement seul ou retenues)",
+        "awaitingApproval": "En attente d’approbation",
+        "acceptedByPerson": "Approuvées par une personne",
+        "acceptedByPolicy": "Approuvées par une politique",
+        "declined": "Refusées",
+        "expiredOrWithdrawn": "Expirées ou retirées",
+        "done": "Terminées",
+        "failed": "Échec après l’envoi",
+        "indeterminate": "A peut-être été exécuté ; aucun résultat reçu",
+        "notRunRunning": "Non exécuté : le service était en cours d’exécution",
+        "notRunUnconfirmed": "Non exécuté : arrêt du service non confirmé",
+        "held": "Ont tenu",
+        "didNotHold": "N’ont pas tenu",
+        "unknown": "Impossible de déterminer",
+        "checking": "Vérification en cours",
+        "notChecked": "Non vérifiables"
+      },
+      "operation": {
+        "restartService": "Redémarrer un service",
+        "other": "Autre correction {{n}}"
+      },
+      "bar": {
+        "progress": "{{verified}} corrections vérifiées sur {{bar}}, d’après les propres évaluations de Wisp, sur les 30 derniers jours.",
+        "promoted": "Des personnes ont approuvé cette correction pour qu’elle soit décidée par politique.",
+        "blocked": {
+          "not_policy_decidable": "La politique ne décide jamais de ce type de correction.",
+          "needs_partner_baseline": "Il faut d’abord définir une base de référence pour chaque organisation.",
+          "has_failures": "Retenue : une tentative récente a échoué ou n’a pas tenu.",
+          "below_assessment_threshold": "Pas encore assez de corrections vérifiées.",
+          "too_recent": "La première correction vérifiée est trop récente."
+        }
+      },
+      "suspended": {
+        "heading": "Corrections en pause",
+        "label": "En pause : une correction que Wisp a exécutée ici a échoué ou n’a pas tenu. Wisp ne l’appliquera pas seul tant que quelqu’un n’a pas examiné les échecs.",
+        "failed": "Échec après l’envoi, sur {{device}}, {{when}}",
+        "didNotHold": "N’a pas tenu, sur {{device}}, {{when}}",
+        "unknownDevice": "un appareil qui n’est plus répertorié",
+        "none": "Aucune correction n’est en pause.",
+        "error": "Impossible de charger les corrections en pause.",
+        "more": "Afficher plus",
+        "moreError": "Impossible de charger la suite. Réessayez."
+      },
+      "ack": {
+        "button": "Prendre en compte {{n}} sélectionnés",
+        "max": "Vous pouvez en prendre en compte {{max}} au maximum à la fois.",
+        "title": "Prendre en compte les échecs",
+        "body": "Prendre en compte ces échecs permet à la politique de Wisp d’envisager de nouveau cette correction. Rien n’est appliqué maintenant. Indiquez ce que vous avez vérifié.",
+        "listHeading": "Vous prenez en compte :",
+        "reasonLabel": "Ce que vous avez vérifié",
+        "code": "Code de votre application d’authentification",
+        "passkey": "Breeze demandera votre passkey à la confirmation.",
+        "noFactor": "Prendre en compte des échecs nécessite un second facteur. Configurez-en un d’abord.",
+        "profileLink": "Ouvrir votre profil",
+        "confirm": "Prendre en compte",
+        "confirming": "Prise en compte…",
+        "cancel": "Annuler",
+        "success": "Échecs pris en compte.",
+        "failed": "Impossible de prendre en compte ces échecs.",
+        "stepUp": "Breeze doit s’assurer de nouveau que c’est bien vous. Saisissez un nouveau code et réessayez.",
+        "changed": "Quelque chose a changé depuis l’ouverture de cette liste. Rechargez et examinez de nouveau.",
+        "reload": "Recharger la liste",
+        "invalidCode": "Ce code n’a pas fonctionné. Saisissez-en un nouveau.",
+        "stepUpUnavailable": "Breeze n’a pas pu confirmer que c’est bien vous. Réessayez.",
+        "done": "Pris en compte : {{n}}.",
+        "alreadyAcknowledged": "Quelqu’un d’autre en avait déjà pris {{n}} en compte.",
+        "stillSuspended": "Cette correction reste en pause : d’autres échecs doivent encore être examinés."
+      }
+    },
     "graduation": {
       "title": "Habilitation progressive",
       "description": "Ce que cet agent a démontré sur les 30 derniers jours, opération par opération, et si ces preuves suffisent à demander une exécution préautorisée.",

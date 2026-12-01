@@ -229,6 +229,11 @@ const TARGET_GLOBS = [
   // guard's TARGET_GLOBS is a literal file list, not directory-wide, so the
   // drawer needs its own entry or its mutations are invisible to it.
   'src/components/aiAgents/ImpactWeightsDrawer.tsx',
+  // Wisp autonomy ladder W02 (#12956): acknowledging failures re-arms a paused
+  // fix; a silent failure would leave a person believing it was acknowledged.
+  // The section is listed too, so a mutation added there is caught.
+  'src/components/aiAgents/WispTrustAcknowledgeDialog.tsx',
+  'src/components/aiAgents/WispTrustSection.tsx',
   'src/components/devices/DeviceInfoTab.tsx',
   // Metric anomaly episodes W04: card actions (dismiss/resolve/promote/unsnooze)
   // are the only mutation surface for the rewritten panel.
