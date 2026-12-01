@@ -3295,6 +3295,8 @@ describe('user routes', () => {
       expect(vi.mocked(eq)).toHaveBeenCalledWith(organizations.partnerId, 'partner-123');
       expect(createAuditLogAsyncMock).toHaveBeenCalledWith(expect.objectContaining({
         action: 'user.org_access.update',
+        partnerId: 'partner-123',
+        orgId: undefined,
         resourceType: 'user',
         resourceId: TARGET,
         details: expect.objectContaining({
