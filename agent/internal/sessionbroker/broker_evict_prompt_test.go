@@ -36,7 +36,7 @@ func TestRegisterNonLifecycleIdleQuotaVictimReportedGoneOnce(t *testing.T) {
 	identity := "S-1-5-18"
 
 	var sessions []*Session
-	for i := 0; i < MaxConnectionsPerIdentity; i++ {
+	for i := range MaxConnectionsPerIdentity {
 		s := promptScopedSession(t, fmt.Sprintf("assist-%d", i), identity, ipc.HelperRoleAssist)
 		s.LastSeen = time.Now()
 		sessions = append(sessions, s)
@@ -50,14 +50,12 @@ func TestRegisterNonLifecycleIdleQuotaVictimReportedGoneOnce(t *testing.T) {
 
 	newcomer := promptScopedSession(t, "assist-new", identity, ipc.HelperRoleAssist)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() { // the evicted renderer's own teardown racing the eviction
-		defer wg.Done()
+	wg.Go(func() { // the evicted renderer's own teardown racing the eviction
 		for deadline := time.Now().Add(5 * time.Second); !victim.IsClosed() && time.Now().Before(deadline); {
 			time.Sleep(time.Millisecond)
 		}
 		_ = b.closeSession(victim)
-	}()
+	})
 	if err := b.registerNonLifecycleSession(identity, ipc.HelperRoleAssist, newcomer, nil); err != nil {
 		t.Fatalf("register: %v", err)
 	}
