@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Plus, Pencil, Trash2, Search, Settings, ChevronDown, AlertCircle } from 'lucide-react';
@@ -38,6 +38,7 @@ const DEVICE_TYPE_OPTIONS = [
 
 export default function CustomFieldsPage() {
   const { t } = useTranslation('settings');
+  const uid = useId();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [fields, setFields] = useState<CustomField[]>([]);
   const [loading, setLoading] = useState(true);
@@ -599,8 +600,9 @@ export default function CustomFieldsPage() {
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="text-sm font-medium">{t('customFieldsPage.form.displayName')}</label>
+                  <label className="text-sm font-medium" htmlFor={`${uid}-displayName`}>{t('customFieldsPage.form.displayName')}</label>
                   <input
+                    id={`${uid}-displayName`}
                     type="text"
                     data-testid="custom-field-name"
                     value={formName}
@@ -610,7 +612,7 @@ export default function CustomFieldsPage() {
                   />
                 </div>
                 <div>
-                  <label className="flex items-center gap-1 text-sm font-medium">
+                  <label className="flex items-center gap-1 text-sm font-medium" htmlFor={`${uid}-fieldKey`}>
                     {t('customFieldsPage.form.fieldKey')}
                     <HelpTooltip
                       text={t('customFieldsPage.form.fieldKeyScriptHelp')}
@@ -618,6 +620,7 @@ export default function CustomFieldsPage() {
                     />
                   </label>
                   <input
+                    id={`${uid}-fieldKey`}
                     type="text"
                     data-testid="custom-field-key"
                     value={formFieldKey}
@@ -740,8 +743,9 @@ export default function CustomFieldsPage() {
               {formType === 'number' && (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="text-sm font-medium">{t('customFieldsPage.form.minValue')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${uid}-minValue`}>{t('customFieldsPage.form.minValue')}</label>
                     <input
+                      id={`${uid}-minValue`}
                       type="number"
                       value={formOptions.min ?? ''}
                       onChange={(e) =>
@@ -754,8 +758,9 @@ export default function CustomFieldsPage() {
                     />
                   </div>
                   <div>
-                    <label className="text-sm font-medium">{t('customFieldsPage.form.maxValue')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${uid}-maxValue`}>{t('customFieldsPage.form.maxValue')}</label>
                     <input
+                      id={`${uid}-maxValue`}
                       type="number"
                       value={formOptions.max ?? ''}
                       onChange={(e) =>
@@ -773,8 +778,9 @@ export default function CustomFieldsPage() {
               {formType === 'text' && (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="text-sm font-medium">{t('customFieldsPage.form.maxLength')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${uid}-maxLength`}>{t('customFieldsPage.form.maxLength')}</label>
                     <input
+                      id={`${uid}-maxLength`}
                       type="number"
                       value={formOptions.maxLength ?? ''}
                       onChange={(e) =>
@@ -787,8 +793,9 @@ export default function CustomFieldsPage() {
                     />
                   </div>
                   <div>
-                    <label className="text-sm font-medium">{t('customFieldsPage.form.pattern')}</label>
+                    <label className="text-sm font-medium" htmlFor={`${uid}-pattern`}>{t('customFieldsPage.form.pattern')}</label>
                     <input
+                      id={`${uid}-pattern`}
                       type="text"
                       value={formOptions.pattern ?? ''}
                       onChange={(e) =>
