@@ -147,6 +147,10 @@ type PendingRebootRecord struct {
 	// leave the minimum warning. The 24-hour cutoff counts from it, so agent
 	// restarts that keep moving the restart out cannot defer it for ever.
 	FirstDueAt time.Time `json:"firstDueAt"`
+	// LastUserAction is the person's latest Postpone or Restart now. The
+	// console audits it from the next heartbeat; without it here, an agent
+	// restart before that heartbeat loses the audit row (#12847).
+	LastUserAction *RebootUserAction `json:"lastUserAction,omitempty"`
 }
 
 // AgentRun identifies the agent process for the pending-restart record.
@@ -287,6 +291,7 @@ func (r *RebootManager) persistPendingLocked() error {
 			WriterVersion:   r.agentRun.Version,
 			WriterStart:     r.agentRun.StartToken,
 			FirstDueAt:      r.firstDueLocked(),
+			LastUserAction:  r.lastUserAction,
 		},
 	}
 	// Written anyway (the count still matters), but say now that it cannot
@@ -486,6 +491,7 @@ func (r *RebootManager) RestorePendingReboot() bool {
 	// first desktop session that connects.
 	r.reannounce = rec.Campaign
 	r.dueAnchor = firstDue
+	r.lastUserAction = validUserAction(rec.LastUserAction, now)
 	// Rewritten as this process's record: the moved time (what the console
 	// now shows), the first due time the day-late cutoff counts from, and this
 	// process as the writer the next restore checks the history against.
@@ -652,6 +658,17 @@ func parseDeferralLedger(data []byte, path string) (DeferralLedger, error) {
 
 // errLedgerCorrupt marks a ledger that was read but does not parse.
 var errLedgerCorrupt = errors.New("reboot ledger is corrupt")
+
+// validUserAction drops a restored decision the agent could not have recorded
+// (unknown action or renderer, a zero or future time) instead of reporting it.
+func validUserAction(a *RebootUserAction, now time.Time) *RebootUserAction {
+	if a == nil || a.At.IsZero() || a.At.After(now.Add(time.Minute)) ||
+		(a.Action != UserActionPostponed && a.Action != UserActionRestartNow) ||
+		(a.Renderer != "assist" && a.Renderer != "native" && a.Renderer != "headless") {
+		return nil
+	}
+	return a
+}
 
 func removeLedger(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

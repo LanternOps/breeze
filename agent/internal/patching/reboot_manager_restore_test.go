@@ -659,3 +659,41 @@ func assertNothingArmed(t *testing.T, p restoreProc) {
 		t.Fatalf("timers armed: %v", offs)
 	}
 }
+
+func TestRestoreKeepsTheUserDecisionTheConsoleHasNotAuditedYet(t *testing.T) {
+	g := newRestoreRig(t)
+	a := g.manager()
+	deadline := g.clock.now().Add(4 * time.Hour)
+	if err := a.rm.ScheduleWithOptions(30*time.Minute, deadline, "Patch", "patch_job", allowDeferral(3, 25)); err != nil {
+		t.Fatalf("ScheduleWithOptions: %v", err)
+	}
+	if err := a.rm.UserPostpone(a.rm.currentCampaign(), "native"); err != nil {
+		t.Fatalf("UserPostpone: %v", err)
+	}
+	want := a.rm.State().LastUserAction
+
+	g.clock.advance(20 * time.Second)
+	stopAgent(a)
+	b := g.manager()
+	if !b.rm.RestorePendingReboot() {
+		t.Fatal("not restored")
+	}
+	got := b.rm.State().LastUserAction
+	if want == nil || got == nil || got.Action != UserActionPostponed || got.Renderer != "native" || !got.At.Equal(want.At) {
+		t.Fatalf("LastUserAction after restore = %+v, want %+v", got, want)
+	}
+}
+
+func TestRestoreDropsAnImplausibleUserDecision(t *testing.T) {
+	now := time.Now()
+	for _, a := range []*RebootUserAction{
+		{Action: "x", At: now, Renderer: "native"},
+		{Action: UserActionPostponed, At: now, Renderer: "x"},
+		{Action: UserActionPostponed, Renderer: "native"},
+		{Action: UserActionPostponed, At: now.Add(time.Hour), Renderer: "native"},
+	} {
+		if validUserAction(a, now) != nil {
+			t.Fatalf("accepted %+v", a)
+		}
+	}
+}

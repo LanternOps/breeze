@@ -287,4 +287,5 @@ func (r *RebootManager) recordUserAction(action, renderer string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.lastUserAction = &RebootUserAction{Action: action, At: r.nowFn(), Renderer: renderer}
+	r.savePendingLocked("recording a user decision")
 }
