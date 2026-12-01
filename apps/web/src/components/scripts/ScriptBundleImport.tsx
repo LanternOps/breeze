@@ -430,7 +430,6 @@ export function ScriptBundleImportModal({
                 type="file"
                 multiple
                 className="hidden"
-                // @ts-expect-error non-standard but universally supported attribute
                 webkitdirectory=""
                 onChange={e => {
                   void handleFiles(e.target.files);
