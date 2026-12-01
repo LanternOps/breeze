@@ -98,7 +98,7 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
  *                            fleet-wide action runs land (#4173).
  *  - maxFleetPercentPerDay — policyDecide.ts (`attemptPolicyDecision`, via
  *                            `computeExposureBudget`: distinct devices with an
- *                            unattended decision today, against
+ *                            unattended decision in the trailing 24 h, against
  *                            `floor(fleet * pct / 100)`), and the sweep cohort
  *                            walk in sweepActCohort.ts.
  *  - maxActionsPerRun      — actRevalidation.ts (step 5: reserves a slot per

@@ -670,7 +670,7 @@ describe('AiAgentForm — numeric limits', () => {
     // which IS finite, so the guard never fired and a cleared limit silently
     // stored 0 rather than falling back at all.
     mockEndpoints();
-    renderForm({ agent: makeAgent() });
+    renderForm({ agent: makeAgent({ limits: { maxDevicesPerRun: 42 } as AiAgentDto['limits'] }) });
 
     const input = await screen.findByTestId('ai-agent-limit-runs');
     fireEvent.change(input, { target: { value: '' } });
@@ -685,7 +685,7 @@ describe('AiAgentForm — numeric limits', () => {
     expect(limits.maxRunsPerHour).toBe(1);
     // #12955: the input is gone, the saved payload still carries the key.
     expect(screen.queryByTestId('ai-agent-limit-devices')).toBeNull();
-    expect(limits.maxDevicesPerRun).toBeTypeOf('number');
+    expect(limits.maxDevicesPerRun).toBe(42); // the stored value, not the default
   });
 });
 

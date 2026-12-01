@@ -147,6 +147,12 @@ describe('AgentSummaryCard', () => {
     expect(row.textContent).toContain('30');
   });
 
+  it('never quotes maxDevicesPerRun, whatever the policy holds (#12955)', () => {
+    const preview = buildPreview({ limits: { ...AI_AGENT_LIMIT_DEFAULTS, maxDevicesPerRun: 77 } });
+    render(<AgentSummaryCard preview={preview} name="Bot" orgName="Acme" />);
+    expect(screen.getByTestId('agent-summary-row-limits').textContent).not.toContain('77');
+  });
+
   it('counts approver roles, or says none are configured', () => {
     const { rerender } = render(<AgentSummaryCard preview={buildPreview()} name="Bot" orgName="Acme" />);
     expect(screen.getByTestId('agent-summary-row-approvers')).toHaveTextContent('2 roles');
