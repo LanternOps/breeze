@@ -25,7 +25,8 @@ import { parseWispAcknowledgeResponse } from '@/lib/wispTrustReport';
 import { fetchWithAuth } from '../../stores/auth';
 
 export const WISP_ACKNOWLEDGE_STEP_UP_OPERATION = 'wisp_acknowledge_failures';
-const REASON_MAX = 1000;
+/** The server's limit, after trimming (the DB CHECK, the step-up resource and the POST body agree). */
+const REASON_MAX = 500;
 
 export interface WispTrustAcknowledgeDialogProps {
   open: boolean;
@@ -89,7 +90,7 @@ export default function WispTrustAcknowledgeDialog({
 
   const trimmedReason = reason.trim();
   const factorReady = tier === 'passkey' || (tier === 'totp' && code.length === 6);
-  const canConfirm = !busy && problem !== 'changed' && attempts.length > 0 && trimmedReason.length > 0 && factorReady;
+  const canConfirm = !busy && problem !== 'changed' && attempts.length > 0 && trimmedReason.length > 0 && trimmedReason.length <= REASON_MAX && factorReady;
 
   const problemText: Record<Problem, string> = {
     stepUp: t('aiAgentsPage.wispTrust.ack.stepUp'),

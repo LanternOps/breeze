@@ -447,6 +447,17 @@ describe('WispTrustSection: acknowledging failures', () => {
     expect(screen.getByTestId('wisp-trust-ack-confirm')).not.toBeDisabled();
   });
 
+  it('a reason over 500 characters (the server limit, after trimming) cannot be sent', async () => {
+    await mount();
+    await openAck();
+    expect(screen.getByTestId('wisp-trust-ack-reason')).toHaveAttribute('maxLength', '500');
+    fireEvent.change(screen.getByTestId('wisp-trust-ack-code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByTestId('wisp-trust-ack-reason'), { target: { value: `  ${'x'.repeat(501)}  ` } });
+    expect(screen.getByTestId('wisp-trust-ack-confirm')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('wisp-trust-ack-reason'), { target: { value: `  ${'x'.repeat(500)}  ` } });
+    expect(screen.getByTestId('wisp-trust-ack-confirm')).not.toBeDisabled();
+  });
+
   it('without a second factor it cannot be done, and says how to set one up', async () => {
     tierMock.discoverReauthTier.mockResolvedValue('password');
     await mount();
