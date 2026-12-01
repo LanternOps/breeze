@@ -502,14 +502,14 @@ Every CHECK and index is created idempotently. Validating an already valid const
 
 CHECKs: `action_intents_wisp_columns_origin_chk`, `_wisp_op_key_chk`, `_wisp_effect_key_chk`, `_wisp_dispatch_chk`, `_wisp_verification_chk`, `_wisp_ack_shape_chk`, `_wisp_ack_adverse_chk`.
 
-Trust report (`packages/shared/src/types/wispTrust.ts`), `GET /ai/agents/wisp-trust?orgId=&window=7|30|90` (`requireAiRead`, own router with `authMiddleware`); suspensions `GET /ai/agents/wisp-trust/suspensions?orgId&cursor` (paged 50, independent of the operations list); acknowledgement `POST /ai/agents/wisp-trust/acknowledge` (step-up grant `wisp_acknowledge_failures`). A site-restricted caller gets `{ withheld: 'site_restricted' }` from both GETs, as the Impact measured band does. Counts by `wisp_op_key`; legacy rows keyed from stored arguments (≤ 10,000; the rest reported), legacy refused rows of a multiplexer whose sub-operation key is not `action` counted as `unclassified`.
+Trust report (`packages/shared/src/types/wispTrust.ts`), `GET /ai/agents/wisp-trust?orgId=&window=7|30|90` (`requireAiRead`, own router with `authMiddleware`); suspensions `GET /ai/agents/wisp-trust/suspensions?orgId&cursor` (paged 50, independent of the operations list); acknowledgement `POST /ai/agents/wisp-trust/acknowledge` (step-up grant `wisp_acknowledge_failures`). A site-restricted caller gets `{ withheld: 'site_restricted' }` from both GETs, as the Impact measured band does. An accepted attempt that ended `failed` is counted once, by its disposition (the written `wisp_dispatch`, else C7's legacy reading): `dispatched` in `failed` (failed after it was sent), `indeterminate` in `indeterminate`, and `not_dispatched` with an error code other than `wisp_service_running` / `wisp_service_unconfirmed` (a command refused before send, no command row, a stop before the tool ran, a legacy row never claimed) in `notRunOther`; a web reader treats a missing `notRunOther` (an older API) as 0. Counts by `wisp_op_key`; legacy rows keyed from stored arguments (≤ 10,000; the rest reported), legacy refused rows of a multiplexer whose sub-operation key is not `action` counted as `unclassified`.
 
 ```ts
 export const WISP_ASSESSMENT_BLOCKED_REASONS = ['not_policy_decidable', 'needs_partner_baseline', 'has_failures', 'below_assessment_threshold', 'too_recent'] as const;
 export const WISP_TRUST_MAX_OPERATIONS = 50;
 export interface WispTrustCounts {
   proposed: number; notSent: number; awaitingApproval: number;
-  acceptedByPerson: number; acceptedByPolicy: number; declined: number; expiredOrWithdrawn: number; notRunRunning: number; notRunUnconfirmed: number;
+  acceptedByPerson: number; acceptedByPolicy: number; declined: number; expiredOrWithdrawn: number; notRunRunning: number; notRunUnconfirmed: number; notRunOther: number;
   done: number; failed: number; indeterminate: number;
   held: number; didNotHold: number; unknown: number; checking: number; notChecked: number;
 }

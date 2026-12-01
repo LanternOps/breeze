@@ -3695,6 +3695,7 @@
         "indeterminate": "Potrebbe essere stato eseguito; nessun risultato ricevuto",
         "notRunRunning": "Non eseguito: il servizio era in esecuzione",
         "notRunUnconfirmed": "Non eseguito: impossibile confermare che il servizio fosse fermo",
+        "notRunOther": "Approvato, non eseguito per un altro motivo",
         "held": "Hanno funzionato",
         "didNotHold": "Non hanno funzionato",
         "unknown": "Impossibile stabilire",

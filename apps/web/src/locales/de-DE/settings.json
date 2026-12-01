@@ -3695,6 +3695,7 @@
         "indeterminate": "Möglicherweise ausgeführt; kein Ergebnis zurückgekommen",
         "notRunRunning": "Nicht ausgeführt: Der Dienst lief",
         "notRunUnconfirmed": "Nicht ausgeführt: Ausfall des Dienstes nicht bestätigt",
+        "notRunOther": "Genehmigt, aus anderem Grund nicht ausgeführt",
         "held": "Hat gewirkt",
         "didNotHold": "Hat nicht gewirkt",
         "unknown": "Nicht feststellbar",

@@ -51,7 +51,7 @@ const COUNT_GROUPS: ReadonlyArray<{ key: 'proposals' | 'outcomes' | 'held'; coun
     key: 'proposals',
     counts: ['proposed', 'notSent', 'awaitingApproval', 'acceptedByPerson', 'acceptedByPolicy', 'declined', 'expiredOrWithdrawn'],
   },
-  { key: 'outcomes', counts: ['done', 'failed', 'indeterminate', 'notRunRunning', 'notRunUnconfirmed'] },
+  { key: 'outcomes', counts: ['done', 'failed', 'indeterminate', 'notRunRunning', 'notRunUnconfirmed', 'notRunOther'] },
   { key: 'held', counts: ['held', 'didNotHold', 'unknown', 'checking', 'notChecked'] },
 ];
 

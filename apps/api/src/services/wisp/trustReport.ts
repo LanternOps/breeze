@@ -35,7 +35,10 @@
  *  - A `failed` attempt is counted by its dispatch disposition
  *    (`failureDisposition`: the written `wisp_dispatch`, else C7's reading of
  *    a row with none): `indeterminate` (may have acted, no proof either way)
- *    in `indeterminate` only; every other failure in `failed`.
+ *    in `indeterminate` only; `dispatched` in `failed` (failed after it was
+ *    sent); `not_dispatched` — a command refused before send, no command row,
+ *    a stop before the tool ran, or a legacy row never claimed — in
+ *    `notRunOther` (approved, never sent for another reason).
  *  - A `done` attempt whose disposition is `indeterminate` is also counted in
  *    `indeterminate`, beside `done`.
  *  - `held` / `didNotHold` / `unknown` / `checking` / `notChecked`: for a
@@ -132,6 +135,7 @@ export function emptyWispTrustCounts(): WispTrustCounts {
     expiredOrWithdrawn: 0,
     notRunRunning: 0,
     notRunUnconfirmed: 0,
+    notRunOther: 0,
     done: 0,
     failed: 0,
     indeterminate: 0,
@@ -147,13 +151,14 @@ export function emptyWispTrustCounts(): WispTrustCounts {
  * The disposition of a `failed` attempt: the written one, else C7's reading of
  * a row with none — the suspension's adverse rule (`executed_at` set and not
  * `execution_lost`) is a sent failure; any other claimed or reaped row may
- * have run and reads as `indeterminate`.
+ * have run and reads as `indeterminate`; a row never claimed ran nothing and
+ * reads as `not_dispatched`.
  */
-function failureDisposition(row: WispTrustTallyRow): string | null {
+function failureDisposition(row: WispTrustTallyRow): string {
   if (row.wispDispatch !== null) return row.wispDispatch;
   if (row.errorCode === 'execution_lost') return 'indeterminate';
   if (row.executed) return 'dispatched';
-  return row.claimed ? 'indeterminate' : null;
+  return row.claimed ? 'indeterminate' : 'not_dispatched';
 }
 
 /** Adds one row (`n` attempts) to `counts`, as the header defines each count. */
@@ -192,8 +197,12 @@ export function addWispTrustRow(counts: WispTrustCounts, row: WispTrustTallyRow)
     return;
   }
   if (state === 'failed') {
-    if (failureDisposition(row) === 'indeterminate') counts.indeterminate += n;
-    else counts.failed += n;
+    switch (failureDisposition(row)) {
+      case 'indeterminate': counts.indeterminate += n; break;
+      case 'not_dispatched': counts.notRunOther += n; break;
+      // `dispatched`, and any value this build does not know: never read as "not sent".
+      default: counts.failed += n; break;
+    }
     return;
   }
   if (state !== 'done') return;

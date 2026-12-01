@@ -341,6 +341,9 @@ describe('GET /ai/agents/wisp-trust', () => {
     await seedTerminal(w, 'failed', 'indeterminate');
     await seedTerminal(w, 'failed', 'not_dispatched', {}, 'wisp_service_running');
     await seedTerminal(w, 'failed', 'not_dispatched', {}, 'wisp_service_unconfirmed');
+    // Approved, never sent for another reason: a command with no row, a stop before the tool ran.
+    await seedTerminal(w, 'failed', 'not_dispatched', {}, 'tool_returned_error');
+    await seedTerminal(w, 'failed', 'not_dispatched', {}, 'session_required');
     await seedVerdict(w, 'held');
     await seedVerdict(w, 'did_not_hold');
     // Outside a 7-day window, inside 30 days.
@@ -353,15 +356,16 @@ describe('GET /ai/agents/wisp-trust', () => {
     const [restart] = data.operations;
     expect(restart.opKey).toBe(OP_KEY);
     expect(restart.counts).toEqual({
-      proposed: 12,
+      proposed: 14,
       notSent: 2,
       awaitingApproval: 1,
-      acceptedByPerson: 6,
+      acceptedByPerson: 8,
       acceptedByPolicy: 1,
       declined: 1,
       expiredOrWithdrawn: 1,
       notRunRunning: 1,
       notRunUnconfirmed: 1,
+      notRunOther: 2,
       done: 2,
       failed: 1,
       indeterminate: 1,
@@ -376,7 +380,7 @@ describe('GET /ai/agents/wisp-trust', () => {
     expect(restart.adverseCount).toBe(2);
 
     const wider = (await (await request(app, w.admin, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}&window=30`)).json()).data;
-    expect(wider.totals.proposed).toBe(13);
+    expect(wider.totals.proposed).toBe(15);
   });
 
   it('a failure that may have run is indeterminate, never "failed after it was sent": a legacy reaped row too', async () => {
@@ -490,6 +494,8 @@ describe('the routes\' real bodies, for the web parsers', () => {
     await seedIntent(w);
     await seedIntent(w, { status: 'cancelled', errorCode: 'wisp_record_only' });
     await seedTerminal(w, 'failed', 'not_dispatched', {}, 'wisp_service_running');
+    // Approved, never sent for another reason (no command row): the body carries a non-zero notRunOther.
+    await seedTerminal(w, 'failed', 'not_dispatched', {}, 'tool_returned_error');
     await seedTerminal(w, 'failed', 'indeterminate');
     await seedVerdict(w, 'held');
     const adverse: string[] = [];
@@ -500,7 +506,7 @@ describe('the routes\' real bodies, for the web parsers', () => {
     const report = await request(app, w.admin, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}&window=30`);
     expect(report.status).toBe(200);
     const reportBody = await report.json();
-    expect(reportBody.data.operations[0]).toMatchObject({ opKey: OP_KEY, adverseCount: 51 });
+    expect(reportBody.data.operations[0]).toMatchObject({ opKey: OP_KEY, adverseCount: 51, counts: { notRunOther: 1, failed: 50 } });
     writeFixture('report', report.status, reportBody);
 
     const first = await request(app, w.admin, `/api/v1/ai/agents/wisp-trust/suspensions?orgId=${w.orgId}`);

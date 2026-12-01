@@ -29,6 +29,7 @@ export const WISP_TRUST_COUNT_KEYS = [
   'expiredOrWithdrawn',
   'notRunRunning',
   'notRunUnconfirmed',
+  'notRunOther',
   'done',
   'failed',
   'indeterminate',
@@ -61,11 +62,22 @@ export type ParsedWispTrustReport = (WispTrustReportDto & { droppedOperations: n
 /** One page, plus how many attempts were malformed and dropped. */
 export type ParsedWispSuspensionPage = (WispSuspensionPageDto & { dropped: number }) | { withheld: 'site_restricted' };
 
+/**
+ * Counts added after the first release of the report. An older API sends none
+ * of them, so a missing one reads as 0; a present but malformed one still
+ * refuses the counts.
+ */
+const COUNTS_ABSENT_FROM_OLDER_APIS: ReadonlySet<string> = new Set(['notRunOther']);
+
 export function parseWispTrustCounts(raw: unknown): WispTrustCounts | null {
   if (!isRecord(raw)) return null;
   const out: Record<string, number> = {};
   for (const key of WISP_TRUST_COUNT_KEYS) {
     const v = raw[key];
+    if (v === undefined && COUNTS_ABSENT_FROM_OLDER_APIS.has(key)) {
+      out[key] = 0;
+      continue;
+    }
     if (!isCount(v)) return null;
     out[key] = v;
   }

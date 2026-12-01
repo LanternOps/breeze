@@ -140,6 +140,24 @@ describe('WispTrustSection: the report', () => {
     }
   });
 
+  it('labels the never-sent count apart from "failed after it was sent", and renders an older API with no such count as 0', async () => {
+    const older = (seed: number) => {
+      const c: Record<string, number> = { ...counts(seed) };
+      delete c.notRunOther;
+      return c as unknown as WispTrustCounts;
+    };
+    route.report = () => json(200, { data: report({
+      totals: older(9),
+      operations: [{ opKey: RESTART, counts: older(1), graduation: null, adverseCount: 0 }],
+    }) });
+    await mount();
+    const other = screen.getByTestId('wisp-trust-totals-count-notRunOther');
+    expect(other).toHaveTextContent('Approved, not run for another reason');
+    expect(other.querySelector('dd')).toHaveTextContent(/^0$/);
+    expect(screen.getByTestId('wisp-trust-totals-count-failed')).toHaveTextContent('Failed after it was sent');
+    expect(screen.getByTestId('wisp-trust-row-0-count-notRunOther').querySelector('dd')).toHaveTextContent(/^0$/);
+  });
+
   it('names each kind of fix in words, never by its key, and says which are paused', async () => {
     await mount();
     expect(screen.getByTestId('wisp-trust-row-label-0')).toHaveTextContent('Restart a service');

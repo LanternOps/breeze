@@ -51,9 +51,9 @@ const item = (extra: Record<string, unknown> = {}) => ({
 const opsOf = (out: unknown) => (out && typeof out === 'object' && 'operations' in out ? (out as { operations: Array<{ opKey: string; graduation: unknown }> }).operations : null);
 
 describe('WISP_TRUST_COUNT_KEYS', () => {
-  it('lists 17 distinct keys', () => {
-    expect(WISP_TRUST_COUNT_KEYS).toHaveLength(17);
-    expect(new Set(WISP_TRUST_COUNT_KEYS).size).toBe(17);
+  it('lists 18 distinct keys', () => {
+    expect(WISP_TRUST_COUNT_KEYS).toHaveLength(18);
+    expect(new Set(WISP_TRUST_COUNT_KEYS).size).toBe(18);
   });
 });
 
@@ -67,7 +67,19 @@ describe('parseWispTrustCounts', () => {
     }
     const missing: Record<string, unknown> = { ...counts() };
     delete missing[key];
-    expect(parseWispTrustCounts(missing)).toBeNull();
+    // notRunOther is the one count an older API does not send: missing reads as 0.
+    if (key === 'notRunOther') expect(parseWispTrustCounts(missing)).toEqual({ ...counts(), notRunOther: 0 });
+    else expect(parseWispTrustCounts(missing)).toBeNull();
+  });
+  it('an older API that sends no notRunOther still parses, as 0 (the report too)', () => {
+    const older: Record<string, unknown> = { ...counts() };
+    delete older.notRunOther;
+    expect(parseWispTrustCounts(older)).toEqual({ ...counts(), notRunOther: 0 });
+    const parsed = parseWispTrustReport(report({ totals: older, operations: [row({ counts: older })] }));
+    if (!parsed || 'withheld' in parsed) throw new Error('expected a report');
+    expect(parsed.droppedOperations).toBe(0);
+    expect(parsed.totals.notRunOther).toBe(0);
+    expect(parsed.operations[0]!.counts.notRunOther).toBe(0);
   });
   it('rejects non-objects', () => {
     for (const bad of [null, undefined, 3, 'x', []]) expect(parseWispTrustCounts(bad)).toBeNull();
@@ -121,7 +133,8 @@ describe('parseWispTrustReport', () => {
   });
 
   it.each(WISP_TRUST_COUNT_KEYS)('drops a row whose %s count is bad, and nulls bad totals', (key) => {
-    for (const bad of [-1, 1.5, '3', undefined]) {
+    // A missing notRunOther is an older API (read as 0, tested above), not a bad count.
+    for (const bad of key === 'notRunOther' ? [-1, 1.5, '3', null] : [-1, 1.5, '3', undefined]) {
       const r = row({ counts: { ...counts(), [key]: bad } });
       expect(opsOf(parseWispTrustReport(report({ operations: [r, row({ opKey: 'b' })] })))?.map((o) => o.opKey)).toEqual(['b']);
       expect(parseWispTrustReport(report({ totals: { ...counts(), [key]: bad } }))).toBeNull();
@@ -269,6 +282,8 @@ describe('the parsers accept the routes\' real bodies', () => {
     expect(parsed.droppedOperations).toBe(0);
     expect(parsed.totals).toEqual(reportFixture.body.data.totals);
     expect(parsed.operations.map((o) => [o.opKey, o.adverseCount])).toEqual([['manage_services:restart', 51]]);
+    // The route's approved-but-never-sent count is read, and kept out of "failed".
+    expect(parsed.totals).toMatchObject({ notRunOther: 1, failed: 50 });
   });
 
   it('GET suspensions: a full page with its cursor, then the last page', () => {

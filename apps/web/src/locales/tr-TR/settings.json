@@ -3695,6 +3695,7 @@
         "indeterminate": "Çalışmış olabilir; sonuç gelmedi",
         "notRunRunning": "Çalıştırılmadı: hizmet çalışıyordu",
         "notRunUnconfirmed": "Çalıştırılmadı: hizmetin durmuş olduğu doğrulanamadı",
+        "notRunOther": "Onaylandı, başka bir nedenle çalıştırılmadı",
         "held": "Kalıcı oldu",
         "didNotHold": "Kalıcı olmadı",
         "unknown": "Belirlenemedi",

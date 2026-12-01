@@ -44,7 +44,15 @@ export interface WispTrustCounts {
   notRunRunning: number;
   /** Refused at release: monitoring could not confirm the service was down (`wisp_service_unconfirmed`). */
   notRunUnconfirmed: number;
+  /**
+   * Approved, never sent to the device for another reason: a `failed` attempt
+   * whose disposition is `not_dispatched` (a command refused before send, no
+   * command row, a stop before the tool ran), or a legacy one never claimed.
+   * An older API omits it; readers treat a missing value as 0.
+   */
+  notRunOther: number;
   done: number;
+  /** Failed after it was sent (`wisp_dispatch = 'dispatched'`, or C7's legacy reading of one). */
   failed: number;
   /** May have acted; no proof either way (`wisp_dispatch = 'indeterminate'`). */
   indeterminate: number;

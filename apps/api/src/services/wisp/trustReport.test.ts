@@ -30,6 +30,7 @@ import {
   emptyWispTrustCounts,
   parseWispSuspensionCursor,
   summarizeWispTrust,
+  type WispTrustKeyedRow,
   type WispTrustLegacyRow,
   type WispTrustTallyRow,
 } from './trustReport';
@@ -99,6 +100,21 @@ describe('addWispTrustRow: one attempt, counted once per dimension', () => {
   it('a failure is counted by its dispatch disposition: only a sent failure is "failed"; one that may have run is indeterminate', () => {
     expect(tally({ status: 'failed', decidedVia: 'web', errorCode: 'tool_returned_error', wispDispatch: 'indeterminate' }))
       .toEqual(only({ proposed: 1, acceptedByPerson: 1, indeterminate: 1 }));
+    expect(tally({ status: 'failed', decidedVia: 'web', errorCode: 'tool_returned_error', wispDispatch: 'dispatched' }))
+      .toEqual(only({ proposed: 1, acceptedByPerson: 1, failed: 1 }));
+  });
+
+  it('an approved attempt never sent for another reason is "not run for another reason", never "failed"', () => {
+    // A command refused before send or with no command row (the report's no_row / refused_before_send).
+    expect(tally({ status: 'failed', decidedVia: 'web', errorCode: 'tool_returned_error', wispDispatch: 'not_dispatched' }))
+      .toEqual(only({ proposed: 1, acceptedByPerson: 1, notRunOther: 1 }));
+    // A stop before the tool ran.
+    expect(tally({ status: 'failed', decidedVia: 'policy', errorCode: 'session_required', wispDispatch: 'not_dispatched' }))
+      .toEqual(only({ proposed: 1, acceptedByPolicy: 1, notRunOther: 1 }));
+    // A legacy failure (no disposition) that was never claimed: nothing ran.
+    expect(tally({ status: 'failed', decidedVia: 'web', errorCode: 'content_changed', wispDispatch: null, claimed: false, executed: false }))
+      .toEqual(only({ proposed: 1, acceptedByPerson: 1, notRunOther: 1 }));
+    // A sent failure is still "failed".
     expect(tally({ status: 'failed', decidedVia: 'web', errorCode: 'tool_returned_error', wispDispatch: 'dispatched' }))
       .toEqual(only({ proposed: 1, acceptedByPerson: 1, failed: 1 }));
   });
@@ -188,6 +204,34 @@ describe('summarizeWispTrust', () => {
     expect(report.operations.map((o) => o.opKey).sort()).toEqual(['execute_command:flush_dns', 'manage_services:restart']);
     // Unclassified rows are still the org's proposals, not sent.
     expect(report.totals).toMatchObject({ proposed: 4, notSent: 4 });
+  });
+
+  it('one operation\'s outcome counts add up to its proposed, and its accepted attempts to their outcomes', () => {
+    const at = { opKey: 'manage_services:restart', decidedVia: 'web', wispVerification: null, watchState: null } as const;
+    const rows: WispTrustKeyedRow[] = [
+      { ...at, status: 'pending_approval', errorCode: null, decidedVia: null, wispDispatch: null, n: 1 },
+      { ...at, status: 'cancelled', errorCode: 'wisp_record_only', decidedVia: null, wispDispatch: null, n: 2 },
+      { ...at, status: 'rejected', errorCode: null, wispDispatch: null, n: 1 },
+      { ...at, status: 'expired', errorCode: null, decidedVia: null, wispDispatch: null, n: 1 },
+      { ...at, status: 'approved', errorCode: null, wispDispatch: null, n: 1 },
+      { ...at, status: 'failed', errorCode: 'wisp_service_running', wispDispatch: 'not_dispatched', n: 1 },
+      { ...at, status: 'failed', errorCode: 'wisp_service_unconfirmed', wispDispatch: 'not_dispatched', n: 1 },
+      { ...at, status: 'failed', errorCode: 'tool_returned_error', wispDispatch: 'not_dispatched', n: 3 },
+      { ...at, status: 'failed', errorCode: 'session_required', wispDispatch: 'not_dispatched', n: 1 },
+      { ...at, status: 'failed', errorCode: 'tool_returned_error', wispDispatch: 'dispatched', n: 2 },
+      { ...at, status: 'failed', errorCode: 'tool_returned_error', wispDispatch: 'indeterminate', n: 1 },
+      { ...at, status: 'completed', errorCode: null, wispDispatch: 'dispatched', n: 4 },
+    ];
+    const [op] = summarizeWispTrust({ keyed: rows, legacy: [], legacyTotal: 0 }).operations;
+    const c = op!.counts;
+    expect(c.proposed).toBe(19);
+    expect(c.notSent + c.awaitingApproval + c.acceptedByPerson + c.acceptedByPolicy + c.declined + c.expiredOrWithdrawn).toBe(c.proposed);
+    expect(c).toMatchObject({ notRunRunning: 1, notRunUnconfirmed: 1, notRunOther: 4, failed: 2, indeterminate: 1, done: 4 });
+    // Every accepted attempt but the one still approved has exactly one outcome
+    // (no done attempt here is indeterminate, so indeterminate counts failures only).
+    const live = 1;
+    expect(c.notRunRunning + c.notRunUnconfirmed + c.notRunOther + c.failed + c.indeterminate + c.done + live)
+      .toBe(c.acceptedByPerson + c.acceptedByPolicy);
   });
 
   it('reports the legacy rows beyond the scan as omitted', () => {

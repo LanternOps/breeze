@@ -3695,6 +3695,7 @@
         "indeterminate": "May have run; no result came back",
         "notRunRunning": "Not run: the service was running",
         "notRunUnconfirmed": "Not run: could not confirm the service was down",
+        "notRunOther": "Approved, not run for another reason",
         "held": "Held",
         "didNotHold": "Did not hold",
         "unknown": "Could not tell",
