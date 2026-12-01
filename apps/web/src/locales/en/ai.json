@@ -1143,6 +1143,11 @@
       "accepted": "Approved, running: {{target}}",
       "done": "Wisp did: {{target}}",
       "failed": "Failed: {{target}}",
+      "not_run": {
+        "service_running": "Not run: {{target}}. The service was running when it was approved.",
+        "unconfirmed": "Not run: {{target}}. Monitoring could not confirm the service was down at release.",
+        "other": "Not run: {{target}}. Breeze stopped it before it ran, so nothing was sent."
+      },
       "declined": "Denied: {{target}}",
       "expired": "Not decided in time: {{target}}",
       "withdrawn": "Withdrawn: {{target}}",
@@ -1166,6 +1171,13 @@
         "effect_unpinnable": "What this would change could not be pinned down.",
         "script_not_runnable": "The script it proposed cannot be run.",
         "create_refused": "Breeze would not create the approval card."
+      },
+      "verification": {
+        "checking": "Wisp did this: {{target}}. Checking whether it held.",
+        "held": "Wisp did this: {{target}}. It held.",
+        "did_not_hold": "Wisp did this: {{target}}. It did not hold: the problem came back.",
+        "unknown": "Wisp did this: {{target}}. Breeze could not tell whether it held.",
+        "not_checked": "Wisp did this: {{target}}. Breeze cannot check this kind of fix."
       }
     },
     "review": {

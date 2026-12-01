@@ -3663,6 +3663,98 @@
         }
       }
     },
+    "wispTrust": {
+      "title": "Cosa ha proposto Wisp",
+      "intro": "Cosa ha proposto Wisp in questa organizzazione, chi lo ha accettato e se le correzioni hanno funzionato. Leggete questa sezione prima di lasciare che Wisp faccia di più in autonomia.",
+      "noOrg": "Scegliete un’organizzazione per vedere cosa ha proposto Wisp.",
+      "withheld": "Lo storico di Wisp è mostrato solo a chi può vedere l’intera organizzazione.",
+      "loading": "Caricamento dello storico di Wisp…",
+      "error": "Impossibile caricare lo storico di Wisp.",
+      "retry": "Riprova",
+      "empty": "In questo periodo Wisp non ha proposto nulla in questa organizzazione.",
+      "totals": "Tutti i tipi di correzione",
+      "pausedBadge": "In pausa",
+      "unclassified": "Proposte meno recenti che non è stato possibile classificare per tipo di correzione: {{n}}.",
+      "legacyOmitted": "Proposte meno recenti non conteggiate qui: {{n}}.",
+      "droppedOperations": "Tipi di correzione che non è stato possibile mostrare: {{n}}. I totali li contano comunque.",
+      "groups": {
+        "proposals": "Proposte",
+        "outcomes": "Cosa è successo",
+        "held": "Se le correzioni hanno funzionato"
+      },
+      "columns": {
+        "proposed": "Proposte",
+        "notSent": "Non inviate (solo registrazione o trattenute)",
+        "awaitingApproval": "In attesa di approvazione",
+        "acceptedByPerson": "Approvate da una persona",
+        "acceptedByPolicy": "Approvate da una policy",
+        "declined": "Rifiutate",
+        "expiredOrWithdrawn": "Scadute o ritirate",
+        "done": "Eseguite",
+        "failed": "Non riuscite dopo l’invio",
+        "indeterminate": "Potrebbe essere stato eseguito; nessun risultato ricevuto",
+        "notRunRunning": "Non eseguito: il servizio era in esecuzione",
+        "notRunUnconfirmed": "Non eseguito: impossibile confermare che il servizio fosse fermo",
+        "held": "Hanno funzionato",
+        "didNotHold": "Non hanno funzionato",
+        "unknown": "Impossibile stabilire",
+        "checking": "Ancora in verifica",
+        "notChecked": "Non verificabili"
+      },
+      "operation": {
+        "restartService": "Riavviare un servizio",
+        "other": "Altra correzione {{n}}"
+      },
+      "bar": {
+        "progress": "{{verified}} correzioni verificate su {{bar}}, dalle valutazioni di Wisp stesso, negli ultimi 30 giorni.",
+        "promoted": "Alcune persone hanno approvato questa correzione perché sia decisa da una policy.",
+        "blocked": {
+          "not_policy_decidable": "La policy non decide mai questo tipo di correzione.",
+          "needs_partner_baseline": "Prima serve una baseline impostata per ogni organizzazione.",
+          "has_failures": "Trattenuta: un tentativo recente non è riuscito o non ha funzionato.",
+          "below_assessment_threshold": "Non ci sono ancora abbastanza correzioni verificate.",
+          "too_recent": "La prima correzione verificata è troppo recente."
+        }
+      },
+      "suspended": {
+        "heading": "Correzioni in pausa",
+        "label": "In pausa: una correzione eseguita da Wisp qui non è riuscita o non ha funzionato. Wisp non la applicherà in autonomia finché qualcuno non avrà esaminato gli errori.",
+        "failed": "Non riuscita dopo l’invio, su {{device}}, {{when}}",
+        "didNotHold": "Non ha funzionato, su {{device}}, {{when}}",
+        "unknownDevice": "un dispositivo non più presente nell’elenco",
+        "none": "Nessuna correzione è in pausa.",
+        "error": "Impossibile caricare le correzioni in pausa.",
+        "incomplete": "Alcune correzioni in pausa non sono state mostrate. Riprovate prima di decidere.",
+        "more": "Mostra altro",
+        "moreError": "Impossibile caricare altro. Riprovate."
+      },
+      "ack": {
+        "button": "Prendi in carico {{n}} selezionati",
+        "max": "Potete prendere in carico al massimo {{max}} elementi alla volta.",
+        "title": "Prendi in carico gli errori",
+        "body": "Prendendo in carico questi errori, la policy di Wisp potrà considerare di nuovo questa correzione. Ora non viene applicato nulla. Indicate cosa avete verificato.",
+        "listHeading": "State prendendo in carico:",
+        "reasonLabel": "Cosa avete verificato",
+        "code": "Codice della vostra app di autenticazione",
+        "passkey": "Breeze chiederà la vostra passkey alla conferma.",
+        "noFactor": "Prendere in carico gli errori richiede un secondo fattore. Impostatene prima uno.",
+        "profileLink": "Apri il profilo",
+        "confirm": "Prendi in carico",
+        "confirming": "Presa in carico…",
+        "cancel": "Annulla",
+        "success": "Errori presi in carico.",
+        "failed": "Impossibile prendere in carico questi errori.",
+        "stepUp": "Breeze deve verificare di nuovo che siate voi. Inserite un nuovo codice e riprovate.",
+        "changed": "Qualcosa è cambiato da quando avete aperto questo elenco. Ricaricate e controllate di nuovo.",
+        "reload": "Ricarica l’elenco",
+        "invalidCode": "Quel codice non ha funzionato. Inseritene uno nuovo.",
+        "stepUpUnavailable": "Breeze non ha potuto confermare che siate voi. Riprovate.",
+        "done": "Presi in carico: {{n}}.",
+        "sentUnread": "Inviato. L’elenco qui sotto è ciò che Breeze conserva ora.",
+        "alreadyAcknowledged": "Qualcun altro ne aveva già presi in carico {{n}}.",
+        "stillSuspended": "Questa correzione resta in pausa: altri errori richiedono ancora un esame."
+      }
+    },
     "graduation": {
       "title": "Abilitazione progressiva",
       "description": "Ciò che questo agente ha dimostrato negli ultimi 30 giorni, operazione per operazione, e se tali prove bastano per chiedere l’esecuzione preautorizzata.",

@@ -3663,6 +3663,98 @@
         }
       }
     },
+    "wispTrust": {
+      "title": "What Wisp proposed",
+      "intro": "What Wisp proposed in this organization, who accepted it, and whether the fixes held. Read this before letting Wisp do more on its own.",
+      "noOrg": "Choose an organization to see what Wisp proposed there.",
+      "withheld": "Wisp's record is shown only to people who can see the whole organization.",
+      "loading": "Loading Wisp's record…",
+      "error": "Couldn't load Wisp's record.",
+      "retry": "Try again",
+      "empty": "Wisp proposed nothing in this organization in this period.",
+      "totals": "All kinds of fix",
+      "pausedBadge": "Paused",
+      "unclassified": "Older proposals that could not be sorted by kind of fix: {{n}}.",
+      "legacyOmitted": "Older proposals not counted here: {{n}}.",
+      "droppedOperations": "Kinds of fix that could not be shown: {{n}}. The totals still count them.",
+      "groups": {
+        "proposals": "Proposals",
+        "outcomes": "What happened",
+        "held": "Whether fixes held"
+      },
+      "columns": {
+        "proposed": "Proposed",
+        "notSent": "Not sent (Record only or held back)",
+        "awaitingApproval": "Waiting for approval",
+        "acceptedByPerson": "Approved by a person",
+        "acceptedByPolicy": "Approved by policy",
+        "declined": "Denied",
+        "expiredOrWithdrawn": "Expired or withdrawn",
+        "done": "Done",
+        "failed": "Failed after it was sent",
+        "indeterminate": "May have run; no result came back",
+        "notRunRunning": "Not run: the service was running",
+        "notRunUnconfirmed": "Not run: could not confirm the service was down",
+        "held": "Held",
+        "didNotHold": "Did not hold",
+        "unknown": "Could not tell",
+        "checking": "Still checking",
+        "notChecked": "Cannot be checked"
+      },
+      "operation": {
+        "restartService": "Restart a service",
+        "other": "Other fix {{n}}"
+      },
+      "bar": {
+        "progress": "{{verified}} of {{bar}} verified fixes from Wisp's own assessments, over the last 30 days.",
+        "promoted": "People have approved this fix for decisions by policy.",
+        "blocked": {
+          "not_policy_decidable": "Policy never decides this kind of fix.",
+          "needs_partner_baseline": "It needs a baseline set for every organization first.",
+          "has_failures": "Held back: a recent attempt failed or did not hold.",
+          "below_assessment_threshold": "Not enough verified fixes yet.",
+          "too_recent": "The first verified fix is too recent."
+        }
+      },
+      "suspended": {
+        "heading": "Paused fixes",
+        "label": "Paused: a fix Wisp ran here failed or did not hold. Wisp will not apply it on its own until someone reviews the failures.",
+        "failed": "Failed after it was sent, on {{device}}, {{when}}",
+        "didNotHold": "Did not hold, on {{device}}, {{when}}",
+        "unknownDevice": "a device that is no longer listed",
+        "none": "No fix is paused.",
+        "error": "Couldn't load the paused fixes.",
+        "incomplete": "Some paused fixes could not be shown. Try again before deciding anything.",
+        "more": "Show more",
+        "moreError": "Couldn't load more. Try again."
+      },
+      "ack": {
+        "button": "Acknowledge {{n}} selected",
+        "max": "You can acknowledge at most {{max}} at a time.",
+        "title": "Acknowledge failures",
+        "body": "Acknowledging these failures lets Wisp's policy consider this fix again. It does not apply anything now. Say what you checked.",
+        "listHeading": "You are acknowledging:",
+        "reasonLabel": "What you checked",
+        "code": "Code from your authenticator app",
+        "passkey": "Breeze will ask for your passkey when you confirm.",
+        "noFactor": "Acknowledging failures needs a second factor. Set one up first.",
+        "profileLink": "Open your profile",
+        "confirm": "Acknowledge",
+        "confirming": "Acknowledging…",
+        "cancel": "Cancel",
+        "success": "Failures acknowledged.",
+        "failed": "Couldn't acknowledge these failures.",
+        "stepUp": "Breeze needs you to confirm it is you again. Enter a new code and try again.",
+        "changed": "Something changed since you opened this list. Reload and review again.",
+        "reload": "Reload the list",
+        "invalidCode": "That code did not work. Enter a new one.",
+        "stepUpUnavailable": "Breeze could not confirm it is you. Try again.",
+        "done": "Acknowledged: {{n}}.",
+        "sentUnread": "Sent. The list below is what Breeze holds now.",
+        "alreadyAcknowledged": "Someone else had already acknowledged {{n}} of them.",
+        "stillSuspended": "This fix is still paused: other failures still need review."
+      }
+    },
     "graduation": {
       "title": "Graduation",
       "description": "What this agent has earned over the last 30 days, operation by operation, and whether that evidence is enough to ask for pre-authorized execution.",

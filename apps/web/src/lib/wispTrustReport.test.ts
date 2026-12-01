@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import { WISP_ASSESSMENT_BLOCKED_REASONS, WISP_TRUST_MAX_OPERATIONS, type WispTrustCounts } from '@breeze/shared';
+import {
+  WISP_TRUST_COUNT_KEYS,
+  parseWispAcknowledgeResponse,
+  parseWispSuspensionPage,
+  parseWispTrustCounts,
+  parseWispTrustReport,
+} from './wispTrustReport';
+
+const ORG = '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01';
+const I1 = '1b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c02';
+const I2 = '2b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c03';
+
+const counts = (n = 1): WispTrustCounts =>
+  Object.fromEntries(WISP_TRUST_COUNT_KEYS.map((k, i) => [k, n + i])) as unknown as WispTrustCounts;
+const graduation = () => ({ assessmentVerified: 3, bar: 5, blockedReason: 'too_recent', promoted: false });
+const row = (extra: Record<string, unknown> = {}) => ({
+  opKey: 'manage_services:restart',
+  counts: counts(),
+  graduation: graduation(),
+  adverseCount: 2,
+  ...extra,
+});
+const report = (extra: Record<string, unknown> = {}) => ({
+  orgId: ORG,
+  windowDays: 30,
+  generatedAt: '2026-12-01T08:00:00.000Z',
+  totals: counts(10),
+  operations: [row()],
+  unclassified: 0,
+  legacyRowsOmitted: 4,
+  ...extra,
+});
+const item = (extra: Record<string, unknown> = {}) => ({
+  intentId: I1,
+  opKey: 'manage_services:restart',
+  kind: 'failed',
+  adverseAt: '2026-12-01T10:00:00.123456Z',
+  deviceName: 'KIOSK-01',
+  ...extra,
+});
+const opsOf = (out: unknown) => (out && typeof out === 'object' && 'operations' in out ? (out as { operations: Array<{ opKey: string; graduation: unknown }> }).operations : null);
+
+describe('WISP_TRUST_COUNT_KEYS', () => {
+  it('lists 17 distinct keys', () => {
+    expect(WISP_TRUST_COUNT_KEYS).toHaveLength(17);
+    expect(new Set(WISP_TRUST_COUNT_KEYS).size).toBe(17);
+  });
+});
+
+describe('parseWispTrustCounts', () => {
+  it('keeps a valid set and drops unknown fields', () => {
+    expect(parseWispTrustCounts({ ...counts(), extra: 9 })).toEqual(counts());
+  });
+  it.each(WISP_TRUST_COUNT_KEYS)('%s: rejects negative, fractional, string, missing', (key) => {
+    for (const bad of [-1, 1.5, '3', NaN, Number.MAX_SAFE_INTEGER + 2]) {
+      expect(parseWispTrustCounts({ ...counts(), [key]: bad })).toBeNull();
+    }
+    const missing: Record<string, unknown> = { ...counts() };
+    delete missing[key];
+    expect(parseWispTrustCounts(missing)).toBeNull();
+  });
+  it('rejects non-objects', () => {
+    for (const bad of [null, undefined, 3, 'x', []]) expect(parseWispTrustCounts(bad)).toBeNull();
+  });
+});
+
+describe('parseWispTrustReport', () => {
+  it('reads the withheld variant and drops extra fields', () => {
+    expect(parseWispTrustReport({ withheld: 'site_restricted', totals: counts() })).toEqual({ withheld: 'site_restricted' });
+  });
+  it('rejects another withheld value', () => {
+    expect(parseWispTrustReport({ withheld: 'other' })).toBeNull();
+    expect(parseWispTrustReport({ ...report(), withheld: 'nope' })).toBeNull();
+  });
+  it('round-trips a full valid report', () => {
+    expect(parseWispTrustReport(report())).toEqual({ ...report(), droppedOperations: 0 });
+  });
+  it('drops unknown fields at the top, on rows, counts and graduation', () => {
+    const wire = report({
+      extra: 1,
+      totals: { ...counts(10), extra: 1 },
+      operations: [row({ extra: 1, counts: { ...counts(), extra: 1 }, graduation: { ...graduation(), extra: 1 } })],
+    });
+    expect(parseWispTrustReport(wire)).toEqual({ ...report(), droppedOperations: 0 });
+  });
+  it.each([
+    ['orgId missing', { orgId: undefined }],
+    ['orgId not a uuid', { orgId: 'abc' }],
+    ['orgId uppercase', { orgId: ORG.toUpperCase() }],
+    ['orgId number', { orgId: 5 }],
+    ['windowDays missing', { windowDays: undefined }],
+    ['windowDays 14', { windowDays: 14 }],
+    ['windowDays string', { windowDays: '30' }],
+    ['generatedAt missing', { generatedAt: undefined }],
+    ['generatedAt empty', { generatedAt: '' }],
+    ['generatedAt number', { generatedAt: 5 }],
+    ['totals missing', { totals: undefined }],
+    ['totals malformed', { totals: { ...counts(), done: -1 } }],
+    ['operations missing', { operations: undefined }],
+    ['operations not array', { operations: {} }],
+    ['unclassified missing', { unclassified: undefined }],
+    ['unclassified negative', { unclassified: -1 }],
+    ['unclassified fractional', { unclassified: 1.5 }],
+    ['legacyRowsOmitted missing', { legacyRowsOmitted: undefined }],
+    ['legacyRowsOmitted string', { legacyRowsOmitted: '4' }],
+  ])('returns null when %s', (_name, patch) => {
+    expect(parseWispTrustReport(report(patch))).toBeNull();
+  });
+  it.each([null, undefined, 3, 'x', []])('returns null for %j', (bad) => {
+    expect(parseWispTrustReport(bad)).toBeNull();
+  });
+
+  it.each(WISP_TRUST_COUNT_KEYS)('drops a row whose %s count is bad, and nulls bad totals', (key) => {
+    for (const bad of [-1, 1.5, '3', undefined]) {
+      const r = row({ counts: { ...counts(), [key]: bad } });
+      expect(opsOf(parseWispTrustReport(report({ operations: [r, row({ opKey: 'b' })] })))?.map((o) => o.opKey)).toEqual(['b']);
+      expect(parseWispTrustReport(report({ totals: { ...counts(), [key]: bad } }))).toBeNull();
+    }
+  });
+  it('drops rows with a bad adverseCount', () => {
+    for (const bad of [-1, 0.5, '1', undefined]) {
+      expect(opsOf(parseWispTrustReport(report({ operations: [row({ adverseCount: bad })] })))).toEqual([]);
+    }
+  });
+  it('bounds opKey at 1..200', () => {
+    const ops = (k: unknown) => opsOf(parseWispTrustReport(report({ operations: [row({ opKey: k })] })));
+    expect(ops('')).toEqual([]);
+    expect(ops('x'.repeat(201))).toEqual([]);
+    expect(ops(5)).toEqual([]);
+    expect(ops('x'.repeat(200))).toHaveLength(1);
+  });
+  it('turns a malformed graduation into null and keeps the row', () => {
+    const bads: unknown[] = [
+      'x',
+      [],
+      { ...graduation(), assessmentVerified: -1 },
+      { ...graduation(), bar: 1.5 },
+      { ...graduation(), promoted: 'yes' },
+      { ...graduation(), blockedReason: undefined },
+      { assessmentVerified: 1, bar: 2, blockedReason: null },
+    ];
+    for (const g of bads) {
+      expect(opsOf(parseWispTrustReport(report({ operations: [row({ graduation: g })] })))).toEqual([{ ...row(), graduation: null }]);
+    }
+  });
+  it('keeps the bar when the blocked reason is one this build does not know, without a reason', () => {
+    const g = { ...graduation(), blockedReason: 'nonsense' };
+    expect(opsOf(parseWispTrustReport(report({ operations: [row({ graduation: g })] })))?.[0].graduation).toEqual({ ...graduation(), blockedReason: null });
+  });
+  it('counts the rows it drops, so the page can say some kinds of fix are not shown', () => {
+    const out = parseWispTrustReport(report({ operations: [row({ opKey: '' }), row({ opKey: 'b' }), row({ adverseCount: -1 })] }));
+    expect(out && 'droppedOperations' in out ? out.droppedOperations : null).toBe(2);
+  });
+  it('keeps a null graduation and each known blocked reason', () => {
+    expect(opsOf(parseWispTrustReport(report({ operations: [row({ graduation: null })] })))?.[0].graduation).toBeNull();
+    for (const blockedReason of [...WISP_ASSESSMENT_BLOCKED_REASONS, null]) {
+      const g = { ...graduation(), blockedReason };
+      expect(opsOf(parseWispTrustReport(report({ operations: [row({ graduation: g })] })))?.[0].graduation).toEqual(g);
+    }
+  });
+  it('caps rows at the maximum, in order', () => {
+    const ops = Array.from({ length: 60 }, (_, i) => row({ opKey: `op-${i}` }));
+    const keys = opsOf(parseWispTrustReport(report({ operations: ops })))?.map((o) => o.opKey);
+    expect(keys).toHaveLength(WISP_TRUST_MAX_OPERATIONS);
+    expect(keys).toEqual(ops.slice(0, 50).map((o) => o.opKey));
+  });
+});
+
+describe('parseWispSuspensionPage', () => {
+  const page = (extra: Record<string, unknown> = {}) => ({ items: [item()], next: { adverseAt: '2026-12-01T10:00:00.123456Z', intentId: I2 }, ...extra });
+  const items = (x: unknown) => {
+    const out = parseWispSuspensionPage(x);
+    return out && 'items' in out ? out.items : null;
+  };
+
+  it('reads a valid page', () => {
+    expect(parseWispSuspensionPage(page())).toEqual({ ...page(), dropped: 0 });
+    expect(parseWispSuspensionPage(page({ next: null }))).toEqual({ ...page({ next: null }), dropped: 0 });
+  });
+  it('reads the withheld variant and rejects another', () => {
+    expect(parseWispSuspensionPage({ withheld: 'site_restricted', items: [] })).toEqual({ withheld: 'site_restricted' });
+    expect(parseWispSuspensionPage({ withheld: 'x' })).toBeNull();
+  });
+  it('drops unknown fields', () => {
+    expect(parseWispSuspensionPage({ items: [{ ...item(), extra: 1 }], next: null, extra: 1 })).toEqual({ items: [item()], next: null, dropped: 0 });
+  });
+  it.each(['2026-12-01T10:00:00.123456Z', '2026-12-01T10:00:00+00:00', '2026-12-01T10:00:00Z', '2026-12-01T12:00:00.5+02:00'])(
+    'keeps adverseAt %s byte for byte, on items and next',
+    (adverseAt) => {
+      const out = parseWispSuspensionPage({ items: [item({ adverseAt })], next: { adverseAt, intentId: I2 } });
+      expect(out).toEqual({ items: [item({ adverseAt })], next: { adverseAt, intentId: I2 }, dropped: 0 });
+    },
+  );
+  it('drops items with a bad intentId, kind, opKey or adverseAt', () => {
+    expect(items({ items: [item({ intentId: 'nope' })], next: null })).toEqual([]);
+    expect(items({ items: [item({ intentId: I1.toUpperCase() })], next: null })).toEqual([]);
+    expect(items({ items: [item({ kind: 'weird' })], next: null })).toEqual([]);
+    expect(items({ items: [item({ opKey: '' })], next: null })).toEqual([]);
+    expect(items({ items: [item({ opKey: 'x'.repeat(201) })], next: null })).toEqual([]);
+    expect(items({ items: [item({ adverseAt: 'not a date' })], next: null })).toEqual([]);
+    expect(items({ items: [item({ adverseAt: 5 })], next: null })).toEqual([]);
+    expect(items({ items: ['x', null, item({ kind: 'did_not_hold' })], next: null })).toEqual([item({ kind: 'did_not_hold' })]);
+  });
+  it('counts the attempts it drops, so the page never reads "nothing paused" over a hidden one', () => {
+    const out = parseWispSuspensionPage({ items: ['x', item({ kind: 'weird' }), item()], next: null });
+    expect(out && 'dropped' in out ? out.dropped : null).toBe(2);
+  });
+  it('reads a deviceName of the wrong type as null', () => {
+    for (const deviceName of [5, undefined, {}, true]) {
+      expect(items({ items: [item({ deviceName })], next: null })).toEqual([item({ deviceName: null })]);
+    }
+    expect(items({ items: [item({ deviceName: null })], next: null })).toEqual([item({ deviceName: null })]);
+  });
+  it('refuses a page of more than 50: the cursor would skip the rest unseen', () => {
+    const fifty = Array.from({ length: 50 }, (_, i) => item({ opKey: `op-${i}` }));
+    expect(items({ items: fifty, next: null })).toHaveLength(50);
+    expect(parseWispSuspensionPage({ items: [...fifty, item()], next: null })).toBeNull();
+  });
+  it('refuses a page whose next cursor is malformed: paging must not stop silently', () => {
+    for (const next of [undefined, 'x', [], { adverseAt: 'bad', intentId: I2 }, { adverseAt: '2026-12-01T10:00:00Z', intentId: 'bad' }, { adverseAt: '2026-12-01T10:00:00Z' }, { intentId: I2 }]) {
+      expect(parseWispSuspensionPage({ items: [item()], next })).toBeNull();
+    }
+  });
+  it('returns null when items is not an array or the body is not an object', () => {
+    for (const bad of [{ next: null }, { items: {}, next: null }, { items: 'x' }, null, 3, []]) {
+      expect(parseWispSuspensionPage(bad)).toBeNull();
+    }
+  });
+});
+
+describe('parseWispAcknowledgeResponse', () => {
+  it('reads a valid response', () => {
+    const ok = { acknowledged: [I1], alreadyAcknowledged: [I2], stillSuspended: true };
+    expect(parseWispAcknowledgeResponse({ ...ok, extra: 1 })).toEqual(ok);
+  });
+  it('drops non-string entries', () => {
+    expect(parseWispAcknowledgeResponse({ acknowledged: [I1, 5, null], alreadyAcknowledged: [{}, I2], stillSuspended: false })).toEqual({
+      acknowledged: [I1],
+      alreadyAcknowledged: [I2],
+      stillSuspended: false,
+    });
+  });
+  it.each([
+    [null],
+    ['x'],
+    [{ acknowledged: [], alreadyAcknowledged: [] }],
+    [{ acknowledged: [], alreadyAcknowledged: [], stillSuspended: 'no' }],
+    [{ acknowledged: 'x', alreadyAcknowledged: [], stillSuspended: true }],
+    [{ acknowledged: [], stillSuspended: true }],
+  ])('returns null for %j', (bad) => {
+    expect(parseWispAcknowledgeResponse(bad)).toBeNull();
+  });
+});

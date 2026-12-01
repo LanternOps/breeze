@@ -3663,6 +3663,98 @@
         }
       }
     },
+    "wispTrust": {
+      "title": "Was Wisp vorgeschlagen hat",
+      "intro": "Was Wisp in dieser Organisation vorgeschlagen hat, wer es angenommen hat und ob die Korrekturen gewirkt haben. Lesen Sie dies, bevor Sie Wisp mehr eigenständig erledigen lassen.",
+      "noOrg": "Wählen Sie eine Organisation, um zu sehen, was Wisp dort vorgeschlagen hat.",
+      "withheld": "Die Aufzeichnung von Wisp wird nur Personen angezeigt, die die gesamte Organisation sehen können.",
+      "loading": "Aufzeichnung von Wisp wird geladen…",
+      "error": "Die Aufzeichnung von Wisp konnte nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "empty": "Wisp hat in diesem Zeitraum in dieser Organisation nichts vorgeschlagen.",
+      "totals": "Alle Arten von Korrekturen",
+      "pausedBadge": "Pausiert",
+      "unclassified": "Ältere Vorschläge, die sich keiner Art von Korrektur zuordnen ließen: {{n}}.",
+      "legacyOmitted": "Ältere Vorschläge, die hier nicht mitgezählt werden: {{n}}.",
+      "droppedOperations": "Arten von Korrekturen, die nicht angezeigt werden konnten: {{n}}. Die Summen zählen sie trotzdem.",
+      "groups": {
+        "proposals": "Vorschläge",
+        "outcomes": "Was passiert ist",
+        "held": "Ob Korrekturen gewirkt haben"
+      },
+      "columns": {
+        "proposed": "Vorgeschlagen",
+        "notSent": "Nicht gesendet (nur aufgezeichnet oder zurückgehalten)",
+        "awaitingApproval": "Wartet auf Genehmigung",
+        "acceptedByPerson": "Von einer Person genehmigt",
+        "acceptedByPolicy": "Per Richtlinie genehmigt",
+        "declined": "Abgelehnt",
+        "expiredOrWithdrawn": "Abgelaufen oder zurückgezogen",
+        "done": "Erledigt",
+        "failed": "Nach dem Senden fehlgeschlagen",
+        "indeterminate": "Möglicherweise ausgeführt; kein Ergebnis zurückgekommen",
+        "notRunRunning": "Nicht ausgeführt: Der Dienst lief",
+        "notRunUnconfirmed": "Nicht ausgeführt: Ausfall des Dienstes nicht bestätigt",
+        "held": "Hat gewirkt",
+        "didNotHold": "Hat nicht gewirkt",
+        "unknown": "Nicht feststellbar",
+        "checking": "Wird noch geprüft",
+        "notChecked": "Nicht prüfbar"
+      },
+      "operation": {
+        "restartService": "Dienst neu starten",
+        "other": "Weitere Korrektur {{n}}"
+      },
+      "bar": {
+        "progress": "{{verified}} von {{bar}} verifizierten Korrekturen aus Wisps eigenen Bewertungen in den letzten 30 Tagen.",
+        "promoted": "Personen haben diese Korrektur für Entscheidungen per Richtlinie genehmigt.",
+        "blocked": {
+          "not_policy_decidable": "Über diese Art von Korrektur entscheidet die Richtlinie nie.",
+          "needs_partner_baseline": "Zuerst muss für jede Organisation eine Baseline festgelegt werden.",
+          "has_failures": "Zurückgehalten: Ein neuerer Versuch ist fehlgeschlagen oder hat nicht gewirkt.",
+          "below_assessment_threshold": "Noch nicht genügend verifizierte Korrekturen.",
+          "too_recent": "Die erste verifizierte Korrektur liegt noch zu kurz zurück."
+        }
+      },
+      "suspended": {
+        "heading": "Pausierte Korrekturen",
+        "label": "Pausiert: Eine Korrektur, die Wisp hier ausgeführt hat, ist fehlgeschlagen oder hat nicht gewirkt. Wisp wendet sie nicht mehr eigenständig an, bis jemand die Fehler geprüft hat.",
+        "failed": "Nach dem Senden fehlgeschlagen, auf {{device}}, {{when}}",
+        "didNotHold": "Hat nicht gewirkt, auf {{device}}, {{when}}",
+        "unknownDevice": "einem Gerät, das nicht mehr aufgeführt ist",
+        "none": "Keine Korrektur ist pausiert.",
+        "error": "Die pausierten Korrekturen konnten nicht geladen werden.",
+        "incomplete": "Einige pausierte Korrekturen konnten nicht angezeigt werden. Versuchen Sie es erneut, bevor Sie etwas entscheiden.",
+        "more": "Mehr anzeigen",
+        "moreError": "Weitere Einträge konnten nicht geladen werden. Versuchen Sie es erneut."
+      },
+      "ack": {
+        "button": "{{n}} ausgewählte bestätigen",
+        "max": "Sie können höchstens {{max}} auf einmal bestätigen.",
+        "title": "Fehler bestätigen",
+        "body": "Wenn Sie diese Fehler bestätigen, kann die Richtlinie von Wisp diese Korrektur wieder in Betracht ziehen. Es wird jetzt nichts angewendet. Geben Sie an, was Sie geprüft haben.",
+        "listHeading": "Sie bestätigen:",
+        "reasonLabel": "Was Sie geprüft haben",
+        "code": "Code aus Ihrer Authenticator-App",
+        "passkey": "Breeze fordert beim Bestätigen Ihren Passkey an.",
+        "noFactor": "Zum Bestätigen von Fehlern ist ein zweiter Faktor nötig. Richten Sie zuerst einen ein.",
+        "profileLink": "Profil öffnen",
+        "confirm": "Bestätigen",
+        "confirming": "Wird bestätigt…",
+        "cancel": "Abbrechen",
+        "success": "Fehler bestätigt.",
+        "failed": "Diese Fehler konnten nicht bestätigt werden.",
+        "stepUp": "Breeze muss erneut sicherstellen, dass Sie es sind. Geben Sie einen neuen Code ein und versuchen Sie es erneut.",
+        "changed": "Seit dem Öffnen dieser Liste hat sich etwas geändert. Laden Sie neu und prüfen Sie erneut.",
+        "reload": "Liste neu laden",
+        "invalidCode": "Dieser Code hat nicht funktioniert. Geben Sie einen neuen ein.",
+        "stepUpUnavailable": "Breeze konnte nicht bestätigen, dass Sie es sind. Versuchen Sie es erneut.",
+        "done": "Bestätigt: {{n}}.",
+        "sentUnread": "Gesendet. Die Liste unten zeigt, was Breeze jetzt gespeichert hat.",
+        "alreadyAcknowledged": "Jemand anderes hatte {{n}} davon bereits bestätigt.",
+        "stillSuspended": "Diese Korrektur bleibt pausiert: Weitere Fehler müssen noch geprüft werden."
+      }
+    },
     "graduation": {
       "title": "Freigabestufen",
       "description": "Was dieser Agent in den letzten 30 Tagen je Vorgang nachgewiesen hat und ob diese Nachweise für einen Antrag auf vorab genehmigte Ausführung genügen.",
