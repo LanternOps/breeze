@@ -59,12 +59,19 @@ export async function resolveProposalDeviceTarget(input: {
 }): Promise<ProposalTarget> {
   const deviceArgs = aiTools.get(input.toolName)?.deviceArgs ?? [];
   if (deviceArgs.length === 0) return { kind: 'none' };
-  // assertArgsMatchScope only proves deviceId/deviceIds, so a scope on any
-  // other device tool would not be proved: refuse it.
-  if (!DEVICE_COMPLETE_TARGET_TOOLS.has(input.toolName)) return { kind: 'refused', code: 'target_indirect' };
-
   const ids = namedDeviceIds(deviceArgs, input.args);
-  if (!ids || ids.size !== 1) return { kind: 'refused', code: 'target_unresolved' };
+  if (!ids) return { kind: 'refused', code: 'target_unresolved' };
+  if (!DEVICE_COMPLETE_TARGET_TOOLS.has(input.toolName)) {
+    // A call that names no device (a ticket action whose optional deviceId is
+    // absent, a group-targeted call) has no device target to prove: no scope
+    // is passed, and createActionIntent's agent guardrails refuse any mutating
+    // call that is not device-bound (stored as agent_policy_denied). A call
+    // that does name devices on a tool outside the complete-target set is
+    // refused here: assertArgsMatchScope only proves deviceId/deviceIds for
+    // the complete-target tools, so such a scope would not be proved.
+    return ids.size === 0 ? { kind: 'none' } : { kind: 'refused', code: 'target_indirect' };
+  }
+  if (ids.size !== 1) return { kind: 'refused', code: 'target_unresolved' };
   const [deviceId] = [...ids] as [string];
   // Not a uuid names no device; never hand it to the uuid column.
   if (!UUID_RE.test(deviceId)) return { kind: 'refused', code: 'target_not_in_org' };

@@ -183,6 +183,8 @@ function clampTier(tier: number): number {
  */
 export async function recordRefusedProposal(input: RecordRefusedProposalInput): Promise<{ id: string; replayed: boolean }> {
   const principal = input.agentAuth.principal;
+  // A flow run never records a Wisp proposal, even for a tool a flow may call.
+  if (principal.kind === 'flow') invalid('A flow run cannot record a Wisp assessment proposal');
   if (principal.kind !== 'ai_agent' || principal.runId !== input.run.id || principal.agentId !== input.run.agentId) {
     invalid('A refused proposal is recorded only by the ai_agent principal of its own run');
   }

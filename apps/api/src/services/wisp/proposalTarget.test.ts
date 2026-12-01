@@ -59,7 +59,9 @@ vi.mock('../aiTools', () => ({
     ['run_script', { deviceArgs: ['deviceIds'] }],
     ['manage_services', { deviceArgs: ['deviceId'] }],
     ['remediate_vulnerability', { deviceArgs: ['deviceId'] }],
-    ['manage_tickets', {}],
+    // Real shape (aiToolsTicketing.ts): a ticket MAY name the device it is about.
+    ['manage_tickets', { deviceArgs: ['deviceId'] }],
+    ['no_device_tool', {}],
     // Names devices, but is not in DEVICE_COMPLETE_TARGET_TOOLS.
     ['install_patches', { deviceArgs: ['deviceIds'] }], // INDIRECT_TOOL
   ]),
@@ -93,17 +95,33 @@ describe('resolveProposalDeviceTarget (wave map C5)', () => {
   });
 
   it('a tool without device args has no target', async () => {
-    expect(await resolveProposalDeviceTarget({ toolName: 'manage_tickets', args: {}, orgId: ORG, ceiling })).toEqual({ kind: 'none' });
+    expect(await resolveProposalDeviceTarget({ toolName: 'no_device_tool', args: {}, orgId: ORG, ceiling })).toEqual({ kind: 'none' });
     expect(await resolveProposalDeviceTarget({ toolName: 'not_a_tool', args: { deviceId: DEV }, orgId: ORG, ceiling })).toEqual({ kind: 'none' });
     expect(h.selects).toBe(0);
   });
 
-  it('a device tool outside the complete-target set is indirect', async () => {
-    expect(await resolveProposalDeviceTarget({ toolName: INDIRECT_TOOL, args: { groupId: 'g' }, orgId: ORG, ceiling }))
-      .toEqual({ kind: 'refused', code: 'target_indirect' });
+  it('a device tool outside the complete-target set that names a device is indirect', async () => {
     expect(await resolveProposalDeviceTarget({ toolName: INDIRECT_TOOL, args: { deviceIds: [DEV] }, orgId: ORG, ceiling }))
       .toEqual({ kind: 'refused', code: 'target_indirect' });
+    expect(await resolveProposalDeviceTarget({ toolName: 'manage_tickets', args: { action: 'create', deviceId: DEV }, orgId: ORG, ceiling }))
+      .toEqual({ kind: 'refused', code: 'target_indirect' });
     expect(h.selects).toBe(0);
+  });
+
+  it('a tool outside the complete-target set that names no device has no device target (creation decides)', async () => {
+    // A ticket proposal must reach createActionIntent, whose agent guardrails
+    // refuse it as agent_policy_denied until a ticket scope exists (owner
+    // default), rather than being refused here as a device target.
+    expect(await resolveProposalDeviceTarget({ toolName: 'manage_tickets', args: { action: 'close', ticketId: 't1' }, orgId: ORG, ceiling }))
+      .toEqual({ kind: 'none' });
+    expect(await resolveProposalDeviceTarget({ toolName: INDIRECT_TOOL, args: { groupId: 'g' }, orgId: ORG, ceiling }))
+      .toEqual({ kind: 'none' });
+    expect(h.selects).toBe(0);
+  });
+
+  it('a malformed device argument on a tool outside the complete-target set is unresolved', async () => {
+    expect(await resolveProposalDeviceTarget({ toolName: 'manage_tickets', args: { deviceId: 42 }, orgId: ORG, ceiling }))
+      .toEqual({ kind: 'refused', code: 'target_unresolved' });
   });
 
   it('two devices, or none, is unresolved', async () => {
