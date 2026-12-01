@@ -1286,6 +1286,30 @@ describe('POST /approvals/:id/approve', () => {
     },
   );
 
+  // A row decided before its target was removed was decided, not closed by
+  // the removal: its 409 names no reason.
+  it.each([
+    ['approve', 'approved'],
+    ['deny', 'denied'],
+  ] as const)('returns 409 with no reason for a row %s-decided before its target was removed', async (action, status) => {
+    mockDecideFlow({
+      existing: {
+        id: 'a1',
+        userId: TEST_USER.id,
+        status,
+        riskTier: 'low',
+        expiresAt: new Date(Date.now() + 60_000),
+        targetRemovedAt: new Date(),
+        removedTargetKind: 'ai_tool_execution',
+      },
+      updateReturns: [],
+    });
+
+    const res = await buildApp().request(`/approvals/a1/${action}`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: `Already ${status}`, finalStatus: status });
+  });
+
   it.each(['approve', 'deny'] as const)(
     'returns 409 Already expired with no reason for an ordinary expiry the reaper closed (%s)',
     async (action) => {

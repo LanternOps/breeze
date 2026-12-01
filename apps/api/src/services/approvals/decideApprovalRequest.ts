@@ -602,10 +602,13 @@ function targetRemovedRefusal(): DecideApprovalResult {
 }
 
 /**
- * Whether a closed row was closed by a target removal: the reaper set it to
- * 'expired' after the removal ended its window. Its 409 names the reason, so
- * a client says why whether or not the reaper has run yet. A decided row
- * whose target was removed later was decided, so it names none.
+ * Whether a closed row is an expired row whose target was removed
+ * (`target_removed_at` set). Usually the removal ended its window and the
+ * reaper then set it to 'expired'; its 409 names the reason, so a client says
+ * why whether or not the reaper has run yet. The marker does not record which
+ * came first, so a row that expired normally and lost its target later also
+ * names it. A decided row whose target was removed later was decided, so it
+ * names none.
  */
 function expiredByTargetRemoval(row: Pick<ApprovalRequestRow, 'status' | 'targetRemovedAt'>): boolean {
   return row.status === 'expired' && !!row.targetRemovedAt;
