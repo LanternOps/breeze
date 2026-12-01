@@ -162,11 +162,13 @@ describe('dropUnparseableAbortDate', () => {
 
 /**
  * A store can also put `<AbortDate>` in the XML BODY of CreateMultipartUpload
- * / ListParts, in Go's `time.Time.String()` form, with no header at all. The
- * SDK deserializes every body member, AbortDate included, before it applies
- * header bindings, so stripping only the header never reached this case. The
- * production error message matches this mechanism exactly; the store's raw
- * response has not been captured.
+ * / ListParts, in Go's `time.Time.String()` form, with no header at all.
+ * Before @smithy/core 3.41.0 the SDK deserialized every body member, AbortDate
+ * included, before it applied header bindings, so stripping only the header
+ * never reached this case. The production error message matches this
+ * mechanism exactly; the store's raw response has not been captured. From
+ * 3.41.0 the body is read against a schema of only the members with no HTTP
+ * binding, so the SDK ignores the element; these tests hold on either.
  */
 const BODY_GO_TIME_STRING = '2026-11-23 18:17:53.781592214 +0000 UTC m=+1616448.187502702';
 
@@ -174,11 +176,30 @@ function withAbortDateElement(body: string, closingTag: string, value: string): 
   return body.replace(closingTag, `  <AbortDate>${value}</AbortDate>\n${closingTag}`);
 }
 
+/**
+ * Runs `send` and asserts the shim removed a body element on the way. An SDK
+ * that ignores the body element (@smithy/core >= 3.41.0) returns the same
+ * output with or without the rewrite, so the output alone cannot show it ran.
+ */
+async function expectBodyRewrite<T>(send: () => Promise<T>): Promise<T> {
+  __resetAbortDateWarningForTests();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    const out = await send();
+    expect(warn.mock.calls.map((call) => String(call[0]))).toContainEqual(expect.stringContaining('dropped an <AbortDate>'));
+    return out;
+  } finally {
+    warn.mockRestore();
+  }
+}
+
 describe('backup storage client: <AbortDate> in the response body the SDK cannot parse', () => {
   it('CreateMultipartUpload returns the upload id when the body carries a Go time string and there is no header', async () => {
     const client = storeClient({}, withAbortDateElement(CREATE_BODY, '</InitiateMultipartUploadResult>', BODY_GO_TIME_STRING));
 
-    const out = await client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' }));
+    const out = await expectBodyRewrite(() =>
+      client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' })),
+    );
 
     expect(out.UploadId).toBe('upload-123');
     expect(out.Bucket).toBe('backups');
@@ -188,7 +209,9 @@ describe('backup storage client: <AbortDate> in the response body the SDK cannot
   it('ListParts returns its parts when the body carries a Go time string and there is no header', async () => {
     const client = storeClient({}, withAbortDateElement(LIST_PARTS_BODY, '</ListPartsResult>', BODY_GO_TIME_STRING));
 
-    const out = await client.send(new ListPartsCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin', UploadId: 'upload-123' }));
+    const out = await expectBodyRewrite(() =>
+      client.send(new ListPartsCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin', UploadId: 'upload-123' })),
+    );
 
     expect(out.Parts?.map((p) => p.PartNumber)).toEqual([1]);
     expect(out.UploadId).toBe('upload-123');
@@ -206,9 +229,10 @@ describe('backup storage client: body rewrite is narrow and lossless', () => {
       const out = await client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' }));
 
       expect(out.UploadId).toBe('upload-123');
-      // Observed SDK behaviour: AbortDate is bound to the header, so a body
-      // value is parsed (which is what throws on a bad one) and then
-      // discarded. Nothing was removed, so nothing is logged.
+      // AbortDate is bound to the header, so a body value never reaches the
+      // output (older SDKs parse it, which is what throws on a bad one, then
+      // discard it; @smithy/core >= 3.41.0 does not read it). Nothing was
+      // removed, so nothing is logged.
       expect(out.AbortDate).toBeUndefined();
       expect(warn).not.toHaveBeenCalled();
     } finally {
@@ -216,10 +240,12 @@ describe('backup storage client: body rewrite is narrow and lossless', () => {
     }
   });
 
-  it('drops a whitespace-padded valid date the SDK would otherwise reject', async () => {
+  it('drops a whitespace-padded valid date (an SDK that parses the element rejects it)', async () => {
     const client = storeClient({}, withAbortDateElement(CREATE_BODY, '</InitiateMultipartUploadResult>', ` ${HTTP_DATE}\n`));
 
-    const out = await client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' }));
+    const out = await expectBodyRewrite(() =>
+      client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' })),
+    );
 
     expect(out.UploadId).toBe('upload-123');
   });
@@ -230,7 +256,9 @@ describe('backup storage client: body rewrite is narrow and lossless', () => {
       withAbortDateElement(CREATE_BODY, '</InitiateMultipartUploadResult>', BODY_GO_TIME_STRING),
     );
 
-    const out = await client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' }));
+    const out = await expectBodyRewrite(() =>
+      client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' })),
+    );
 
     expect(out.UploadId).toBe('upload-123');
     expect(out.AbortDate).toBeUndefined();
@@ -253,7 +281,7 @@ describe('backup storage client: body rewrite is narrow and lossless', () => {
     expect(Buffer.concat(chunks).equals(bytes)).toBe(true);
     const { client } = storeClientWith({ chunks });
 
-    const out = await client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: key }));
+    const out = await expectBodyRewrite(() => client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: key })));
 
     expect(out.UploadId).toBe('upload-123');
     expect(out.Key).toBe(key);
@@ -315,7 +343,15 @@ describe('backup storage client: body rewrite is narrow and lossless', () => {
       expect(out.Key).toBe(key);
     });
 
-    it('an over-cap body with a bad element is not rewritten (the SDK error surfaces unchanged), and the skip is logged', async () => {
+    // Over the cap the body reaches the SDK exactly as the store sent it, bad
+    // <AbortDate> included, so these two cases show what the SDK itself does
+    // with that element. Before @smithy/core 3.41.0 it threw "Invalid RFC7231
+    // date-time value"; from 3.41.0 HttpBindingProtocol.deserializeResponse
+    // reads the body against a schema of only the members with no HTTP
+    // binding, and AbortDate is bound to x-amz-abort-date, so the element is
+    // ignored. Whether the shim rewrote the body is read from the warnings:
+    // a skip logs "over the", a rewrite logs "dropped an <AbortDate>".
+    it('an over-cap body with a bad element is not rewritten, the skip is logged, and the SDK ignores the element', async () => {
       restoreCap = __setAbortDateBodyCapForTests(64);
       __resetAbortDateWarningForTests();
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -324,9 +360,13 @@ describe('backup storage client: body rewrite is narrow and lossless', () => {
           chunks: [Buffer.from(withAbortDateElement(CREATE_BODY, '</InitiateMultipartUploadResult>', BODY_GO_TIME_STRING))],
         });
 
-        await expect(
-          client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' })),
-        ).rejects.toThrow(/Invalid RFC7231 date-time value/);
+        const out = await client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' }));
+
+        expect(out.UploadId).toBe('upload-123');
+        expect(out.Bucket).toBe('backups');
+        expect(out.Key).toBe('snapshots/s1/data.bin');
+        // Absent, not an Invalid Date.
+        expect(out).not.toHaveProperty('AbortDate');
         expect(warn).toHaveBeenCalledTimes(1);
         expect(String(warn.mock.calls[0]?.[0])).toContain('over the');
         expect(JSON.stringify(warn.mock.calls[0])).toContain('s3.storage.example.test');
@@ -337,14 +377,24 @@ describe('backup storage client: body rewrite is narrow and lossless', () => {
 
     it('skips buffering when content-length already exceeds the cap', async () => {
       // The real body fits the cap; only the declared length says otherwise,
-      // so this fails if the length header is ignored.
+      // so this fails if the length header is ignored (the body would then be
+      // buffered and rewritten, logging "dropped" instead of "over the").
       const xml = withAbortDateElement(CREATE_BODY, '</InitiateMultipartUploadResult>', BODY_GO_TIME_STRING);
       restoreCap = __setAbortDateBodyCapForTests(Buffer.byteLength(xml) + 1);
-      const { client } = storeClientWith({ headers: { 'content-length': '100000' }, chunks: [Buffer.from(xml)] });
+      __resetAbortDateWarningForTests();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const { client } = storeClientWith({ headers: { 'content-length': '100000' }, chunks: [Buffer.from(xml)] });
 
-      await expect(
-        client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' })),
-      ).rejects.toThrow(/Invalid RFC7231 date-time value/);
+        const out = await client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' }));
+
+        expect(out.UploadId).toBe('upload-123');
+        expect(out).not.toHaveProperty('AbortDate');
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0]?.[0])).toContain('over the');
+      } finally {
+        warn.mockRestore();
+      }
     });
   });
 });
