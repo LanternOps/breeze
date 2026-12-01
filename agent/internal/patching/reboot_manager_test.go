@@ -5,6 +5,7 @@ package patching
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -239,8 +240,8 @@ func TestClosingPromptStillShowsForTheLastAllowedRestartWhenTheOSTimerRunsFirst(
 	timers.mu.Lock()
 	fns := timers.fns[at]
 	timers.mu.Unlock()
-	for i := len(fns) - 1; i >= 0; i-- {
-		fns[i]()
+	for _, fn := range slices.Backward(fns) {
+		fn()
 	}
 	for _, n := range *notifications {
 		if n.title == "Restarting Now" {
