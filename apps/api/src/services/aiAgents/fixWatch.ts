@@ -600,10 +600,14 @@ export type FixWatchPhase1Outcome =
  */
 const WATCH_WITH_WISP_FLAG = {
   ...getTableColumns(aiAgentFixWatches),
+  // The outer columns are written fully qualified on purpose: in a
+  // single-table select drizzle renders `${aiAgentFixWatches.orgId}` as a
+  // bare "org_id", which would bind to the inner `wi.org_id` and make the org
+  // pin vacuous (#9692).
   isWisp: sql<boolean>`EXISTS (
     SELECT 1 FROM action_intents wi
-     WHERE wi.id = ${aiAgentFixWatches.intentId}
-       AND wi.org_id = ${aiAgentFixWatches.orgId}
+     WHERE wi.id = "ai_agent_fix_watches"."intent_id"
+       AND wi.org_id = "ai_agent_fix_watches"."org_id"
        AND wi.trigger_kind = 'wisp_assessment')`,
 };
 
