@@ -17,7 +17,9 @@ import {
   resolveCommandCreatedBy,
   enqueueWatchdogCommand,
   terminalCommandProvenance,
+  type DeviceCommandReport,
 } from './commandQueue';
+import { withDeviceCommandReports } from './deviceCommandReports';
 import { db } from '../db';
 import { createAuditLogAsync } from './auditService';
 import { sendCommandToAgent, isAgentConnected } from '../routes/agentWs';
@@ -864,6 +866,57 @@ describe('command queue service', () => {
       status: 'failed',
       result: expect.objectContaining({ status: 'timeout' })
     }));
+  });
+
+  // #12956 W02: `run_script` waits through `waitForCommandResult`, never through
+  // `aiExecuteCommand`, so the Wisp disposition of a script hears the agent's
+  // answer only from this report.
+  it('reports an agent-failed terminal row into the open device-command report scope', async () => {
+    const failed = {
+      id: 'cmd-agent-failed',
+      status: 'failed',
+      result: { status: 'failed', exitCode: 1, stderr: 'Access is denied.' },
+    };
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([failed]) }) }),
+    } as any);
+    const reports: DeviceCommandReport[] = [];
+
+    await withDeviceCommandReports((r) => reports.push(r), () => waitForCommandResult('cmd-agent-failed', 1000, 100));
+
+    expect(reports).toEqual([{ provenance: 'agent_result', status: 'failed', commandId: 'cmd-agent-failed' }]);
+  });
+
+  it('reports the server timeout it wrote as a server outcome', async () => {
+    vi.useFakeTimers();
+    const pending = { id: 'cmd-server-timeout', status: 'pending', type: 'script' };
+    const timedOut = {
+      id: 'cmd-server-timeout',
+      status: 'failed',
+      result: { status: 'timeout', error: 'Command timed out after 250ms', timedOutBy: 'server' },
+    };
+    const limitMock = vi.fn()
+      .mockResolvedValueOnce([pending])
+      .mockResolvedValueOnce([pending])
+      .mockResolvedValueOnce([pending])
+      .mockResolvedValueOnce([timedOut]);
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: limitMock }) }),
+    } as any);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: 'cmd-server-timeout', status: 'failed' }]),
+        }),
+      }),
+    } as any);
+    const reports: DeviceCommandReport[] = [];
+
+    const promise = withDeviceCommandReports((r) => reports.push(r), () => waitForCommandResult('cmd-server-timeout', 250, 100));
+    await vi.advanceTimersByTimeAsync(300);
+    await promise;
+
+    expect(reports).toEqual([{ provenance: 'server_outcome', status: 'failed', commandId: 'cmd-server-timeout' }]);
   });
 
   it('should return failed when device does not exist', async () => {

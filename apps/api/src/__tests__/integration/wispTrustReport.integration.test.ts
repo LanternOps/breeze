@@ -28,8 +28,6 @@ import './setup';
 import { getTestDb } from './setup';
 
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
@@ -40,6 +38,7 @@ import type { AiAgentFixWatchState } from '../../db/schema/aiAgentFixWatches';
 import { createAccessToken } from '../../services/jwt';
 import { mintStepUpGrant, wispAcknowledgeResourceDigest } from '../../services/mfaStepUpGrant';
 import { indexMounts, loadMountedRouter } from '../helpers/indexMounts';
+import { captureWispTrustFixture } from '../helpers/wispTrustFixtures';
 import {
   assignUserToOrganization,
   createDevice,
@@ -73,15 +72,12 @@ const STEP_UP_REQUIRED = { error: 'Step-up required', code: 'STEP_UP_REQUIRED' }
 /**
  * The web's parser tests (apps/web/src/lib/wispTrustReport.test.ts) read the
  * real bodies of these routes from committed files under the web app's
- * `src/lib/__fixtures__/wispTrust/`. They are rewritten only when
- * WISP_TRUST_FIXTURE_DIR names that directory; otherwise the capture test only
- * asserts. Nothing here reads them.
+ * `src/lib/__fixtures__/wispTrust/`. They are rewritten when
+ * WISP_TRUST_FIXTURE_DIR names that directory; otherwise each live body's shape
+ * is compared with the committed file (`captureWispTrustFixture`).
  */
 function writeFixture(name: string, status: number, body: unknown): void {
-  const dir = process.env.WISP_TRUST_FIXTURE_DIR;
-  if (!dir) return;
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${name}.json`), `${JSON.stringify({ status, body }, null, 2)}\n`);
+  captureWispTrustFixture(name, { status, body }, 'src/__tests__/integration/wispTrustReport.integration.test.ts');
 }
 
 /** The `/ai/agents*` mounts of index.ts, in its order, under `/api/v1`. */

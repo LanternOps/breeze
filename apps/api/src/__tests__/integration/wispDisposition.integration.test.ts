@@ -109,7 +109,7 @@ import {
 import { buildAgentAuthContext } from '../../services/aiAgents/agentAuthContext';
 import { createActionIntent } from '../../services/actionIntents/intentService';
 import { releaseApprovedIntent } from '../../jobs/intentReleaseWorker';
-import { reapStaleExecutingIntents, reapStaleExecutingWispIntents } from '../../jobs/intentExpiryReaper';
+import { reapStaleExecutingIntents, reapStaleExecutingWispIntents, WispStaleReapError } from '../../jobs/intentExpiryReaper';
 import { approvalRoutes } from '../../routes/approvals';
 import { createAgentWsHandlers } from '../../routes/agentWs';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
@@ -704,6 +704,52 @@ describe('Wisp disposition — lock, legacy row, control', () => {
     // The next pass reaps it.
     expect(await sys(() => reapStaleExecutingWispIntents())).toBe(1);
     await expectTerminal(b, { status: 'failed', errorCode: 'execution_lost', dispatch: 'indeterminate' });
+  }, 60_000);
+
+  runDb('a group that fails is reported, and the groups after it are still reaped in the same pass', async () => {
+    const other = await seed();
+    const a = await approvedWispIntent(s);
+    const b = await approvedWispIntent(other);
+    for (const id of [a, b]) {
+      await sys(() => db.execute(sql`
+        UPDATE action_intents SET status = 'executing', execution_started_at = now() - interval '30 minutes'
+         WHERE id = ${id}::uuid`));
+    }
+    // Groups run in lock-key order, the same order every pass: the one that
+    // fails is the FIRST, so a pass that stopped at it would starve the other.
+    const keyOf = (orgId: string) => wispOperationLockKey(orgId, OP_KEY);
+    const [failing, later] = keyOf(s.orgId) < keyOf(other.orgId) ? [a, b] : [b, a];
+    // A write inside the failing group's transaction (its outbox row) raises.
+    const fn = `test_fail_outbox_${randomUUID().replace(/-/g, '')}`;
+    await getTestDb().execute(sql.raw(`
+      CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.intent_id = '${failing}'::uuid THEN RAISE EXCEPTION 'injected outbox failure'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER ${fn} BEFORE INSERT ON intent_outbox FOR EACH ROW EXECUTE FUNCTION ${fn}();`));
+    let outcome: { reaped: number } | { error: unknown };
+    try {
+      outcome = await sys(() => reapStaleExecutingWispIntents()).then(
+        (reaped) => ({ reaped }),
+        (error: unknown) => ({ error }),
+      );
+    } finally {
+      await getTestDb().execute(sql.raw(`DROP TRIGGER ${fn} ON intent_outbox; DROP FUNCTION ${fn}();`));
+    }
+    await expectTerminal(later, { status: 'failed', errorCode: 'execution_lost', dispatch: 'indeterminate' });
+    // The failed group rolled back whole: its row is untouched for the next pass.
+    expect((await readIntent(failing)).status).toBe('executing');
+    // The pass does not return as if it were clean: it rejects, naming the group.
+    expect('error' in outcome, 'the pass reports the failed group').toBe(true);
+    const error = (outcome as { error: unknown }).error;
+    expect(error).toBeInstanceOf(WispStaleReapError);
+    expect((error as WispStaleReapError).reaped).toBe(1);
+    expect((error as WispStaleReapError).failures.map((f) => ({ lockKey: f.lockKey, intentIds: f.intentIds })))
+      .toEqual([{ lockKey: keyOf(failing === a ? s.orgId : other.orgId), intentIds: [failing] }]);
+    // The next pass reaps it.
+    expect(await sys(() => reapStaleExecutingWispIntents())).toBe(1);
+    await expectTerminal(failing, { status: 'failed', errorCode: 'execution_lost', dispatch: 'indeterminate' });
   }, 60_000);
 
   runDb('a legacy Wisp row (no stored op key) is locked and classified the same way', async () => {

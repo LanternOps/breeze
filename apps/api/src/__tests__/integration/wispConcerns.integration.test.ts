@@ -11,8 +11,6 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import postgres from 'postgres';
 import { and, eq, sql } from 'drizzle-orm';
@@ -59,6 +57,7 @@ import {
   createUser,
   grantRolePermissions,
 } from './db-utils';
+import { captureWispTrustFixture } from '../helpers/wispTrustFixtures';
 import { getTestDb } from './setup';
 import { insertAgentIntent, runValues } from './agentRunLineageFixtures';
 
@@ -736,16 +735,13 @@ describe('a proposal carries its verification and its not-run reason (W02)', () 
     expect(shown('unconfirmed')).toEqual({ state: 'not_run', verification: null, notRun: 'unconfirmed' });
     expect(shown('broken')).toEqual({ state: 'failed', verification: null, notRun: null });
     // The route answers `{ concerns }` with exactly these objects (routes/wispConcerns.ts):
-    // their JSON is the wire body the web parser reads. Written only when
-    // WISP_TRUST_FIXTURE_DIR names the web app's fixture directory
-    // (apps/web/src/lib/wispConcernProposal.test.ts reads the file).
-    const fixtureDir = process.env.WISP_TRUST_FIXTURE_DIR;
-    if (fixtureDir) {
-      mkdirSync(fixtureDir, { recursive: true });
-      const proposals = Object.fromEntries((['held', 'checking', 'running', 'unconfirmed', 'broken'] as const)
-        .map((k) => [k, JSON.parse(JSON.stringify(byId.get(ids[k]) ?? null))]));
-      writeFileSync(join(fixtureDir, 'concern-proposals.json'), `${JSON.stringify(proposals, null, 2)}\n`);
-    }
+    // their JSON is the wire body the web parser reads
+    // (apps/web/src/lib/wispConcernProposal.test.ts reads the committed file).
+    // Written when WISP_TRUST_FIXTURE_DIR names the web app's fixture
+    // directory; otherwise its shape is compared with the committed file.
+    const proposals = Object.fromEntries((['held', 'checking', 'running', 'unconfirmed', 'broken'] as const)
+      .map((k) => [k, JSON.parse(JSON.stringify(byId.get(ids[k]) ?? null))]));
+    captureWispTrustFixture('concern-proposals', proposals, 'src/__tests__/integration/wispConcerns.integration.test.ts');
     // The single-concern read carries the same fields.
     expect((await getConcernForCeiling(ceilingFor(f), ids.held))?.proposal?.verification).toBe('held');
   });
