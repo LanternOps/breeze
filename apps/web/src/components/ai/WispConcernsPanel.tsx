@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
-import { CONCERN_FEEDBACK_NOTE_MAX, CONCERN_SEVERITIES } from '@breeze/shared';
+import { CONCERN_FEEDBACK_NOTE_MAX, CONCERN_KIND_TO_ENTITY_KIND, CONCERN_SEVERITIES } from '@breeze/shared';
 import type { Concern, ConcernSeverity, ConcernStatus } from '@breeze/shared';
 import {
   dismissWispConcern,
@@ -12,11 +12,13 @@ import {
 } from '../../lib/wispConcernsApi';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
+import { useAiStore } from '@/stores/aiStore';
 import { formatRelativeTime } from '@/lib/utils';
 import { concernIdFromHash } from '../wisp/wispThreadHash';
 import { needsYouOrder } from '../wisp/wispHome';
 import { safeActivityHref } from '../wisp/wispActivity';
 import { claimSamePageHashClick } from '../../lib/samePageHashClick';
+import WispTalkButton from '../wisp/WispTalkButton';
 
 const LIVE: ConcernStatus[] = ['open', 'snoozed'];
 const ALL: ConcernStatus[] = ['open', 'snoozed', 'resolved', 'dismissed'];
@@ -31,6 +33,17 @@ const SEVERITY_DOT: Record<ConcernSeverity, string> = {
   low: 'bg-sky-500',
   info: 'bg-muted-foreground',
 };
+
+/** The concern as the chat draft quotes it: one line, cut at a word. */
+const DISCUSS_LABEL_MAX = 240;
+function discussLabel(summary: string): string {
+  const line = summary.replace(/\s+/g, ' ').trim();
+  const chars = [...line];
+  if (chars.length <= DISCUSS_LABEL_MAX) return line;
+  const cut = chars.slice(0, DISCUSS_LABEL_MAX).join('');
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${(lastSpace > cut.length / 2 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
 
 function readHashId(): string | null {
   return concernIdFromHash(typeof window === 'undefined' ? '' : window.location.hash);
@@ -74,6 +87,10 @@ export function WispConcernsPanel({
   const [feedbackNoteId, setFeedbackNoteId] = useState<string | null>(null);
   const [feedbackNote, setFeedbackNote] = useState('');
   const [busy, setBusy] = useState(false);
+  // Discuss needs a live conversation to bring the concern into: the chat in
+  // Wisp mode on this grant. Each row's button is told so (`grantLive`), so it
+  // asks the server nothing per row and never falls back to plain AI.
+  const chatOnThisGrant = useAiStore((s) => s.wisp?.grantId === grantId && s.wisp.status === 'active');
 
   // Only the newest load may commit (grant switch, filter flip, unmount).
   const loadToken = useRef(0);
@@ -244,6 +261,12 @@ export function WispConcernsPanel({
     const snoozedUntil = c.recipient?.snoozedUntil ? new Date(c.recipient.snoozedUntil) : null;
     const quiet = live && snoozedUntil && snoozedUntil.getTime() > Date.now() ? snoozedUntil : null;
     const created = new Date(c.createdAt);
+    // Discuss brings the concern into the conversation: the subject is linked
+    // to the thread and the composer is prefilled, nothing is sent. A subject
+    // with no linkable record (an incident, an integration, a readiness note)
+    // has nothing to link.
+    const entityKind = chatOnThisGrant ? CONCERN_KIND_TO_ENTITY_KIND[c.subject.kind] : undefined;
+    const label = discussLabel(c.summary);
     return (
       <li
         key={c.id}
@@ -349,6 +372,20 @@ export function WispConcernsPanel({
             >
               {t('wispConcerns.resolve')}
             </button>
+            {entityKind && (
+              <WispTalkButton
+                kind={entityKind}
+                id={c.subject.id}
+                orgId={c.orgId}
+                label={label}
+                draft={t('wispConcerns.discussDraft', { summary: label })}
+                text={t('wispConcerns.discuss')}
+                size="xs"
+                align="left"
+                grantLive
+                testId={`wisp-concern-discuss-${c.id}`}
+              />
+            )}
           </div>
         )}
         {live && resolvingId === c.id && (

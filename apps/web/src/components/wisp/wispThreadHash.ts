@@ -42,3 +42,17 @@ export function checkInIdFromLink(link: string | null): string | null {
   const at = link.indexOf('#');
   return at === -1 ? null : checkInIdFromHash(link.slice(at));
 }
+
+/** The rail's concern list (`WispNeedsYou` owns `id="needs-you"`); the narrow rail drawer opens for it. */
+export const NEEDS_YOU_HASH = '#needs-you';
+
+const THREAD_PATH = /^\/ai\/wisp\/thread\/[^/?#]+\/?#?$/;
+
+/**
+ * `/ai/wisp/thread/<t>` with no fragment: the thread itself. A post is only
+ * ever shown on its own thread, so following such a link from the post reloads
+ * the page the reader is already on.
+ */
+export function isBareThreadLink(link: string | null): boolean {
+  return !!link && THREAD_PATH.test(link);
+}

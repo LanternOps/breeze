@@ -10,6 +10,13 @@ const api = vi.hoisted(() => ({
   feedbackWispConcern: vi.fn(),
 }));
 vi.mock('../../lib/wispConcernsApi', () => api);
+// The real button is covered by WispTalkButton.test.tsx; here only what the card hands it.
+vi.mock('../wisp/WispTalkButton', () => ({
+  default: (props: Record<string, unknown>) => <button type="button" data-testid="wisp-concern-discuss" data-props={JSON.stringify(props)} />,
+}));
+// Discuss is offered only while the chat beside the cards is live on this grant.
+const chat = vi.hoisted(() => ({ wisp: null as null | { grantId: string; status: string } }));
+vi.mock('@/stores/aiStore', () => ({ useAiStore: (sel: (s: unknown) => unknown) => sel({ wisp: chat.wisp }) }));
 const showToast = vi.fn();
 vi.mock('@/components/shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
@@ -26,6 +33,7 @@ const concern = (id: string, severity: string, extra: Record<string, unknown> = 
 beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
+  chat.wisp = { grantId: 'g1', status: 'active' };
   api.listWispConcerns.mockResolvedValue([]);
   api.snoozeWispConcern.mockResolvedValue(undefined);
   api.dismissWispConcern.mockResolvedValue(undefined);
@@ -37,6 +45,71 @@ const mountWith = async (list: unknown[]) => {
   render(<WispConcernsPanel grantId="g1" threadId="t1" />);
   await screen.findAllByTestId('wisp-concern-row');
 };
+
+const discussProps = (row: HTMLElement) => {
+  const el = row.querySelector('[data-testid="wisp-concern-discuss"]');
+  return el ? (JSON.parse(el.getAttribute('data-props') ?? '{}') as Record<string, unknown>) : null;
+};
+
+describe('WispConcernsPanel: Discuss brings a concern into the chat', () => {
+  it("a live concern offers Discuss, aimed at the concern's subject with the concern as the draft", async () => {
+    await mountWith([concern('a', 'high', { orgId: 'o-9', subject: { kind: 'device', id: 'dev-1' }, summary: 'FS-01: disk   almost\nfull' })]);
+    expect(discussProps(screen.getByTestId('wisp-concern-row'))).toEqual({
+      kind: 'device',
+      id: 'dev-1',
+      orgId: 'o-9',
+      label: 'FS-01: disk almost full',
+      draft: "Let's work on this concern: FS-01: disk almost full",
+      text: 'Discuss',
+      size: 'xs',
+      align: 'left',
+      // The panel offers Discuss only beside a chat live on this grant, and says so.
+      grantLive: true,
+      testId: 'wisp-concern-discuss-a',
+    });
+  });
+
+  it('a customer concern targets the organization entity', async () => {
+    await mountWith([concern('a', 'high', { subject: { kind: 'org', id: 'o-1' } })]);
+    expect(discussProps(screen.getByTestId('wisp-concern-row'))).toMatchObject({ kind: 'organization', id: 'o-1' });
+  });
+
+  it('a long summary is cut at a word so the draft stays readable', async () => {
+    const summary = `${'word '.repeat(100)}end`;
+    await mountWith([concern('a', 'high', { summary })]);
+    const label = discussProps(screen.getByTestId('wisp-concern-row'))!.label as string;
+    expect(label.length).toBeLessThanOrEqual(241);
+    expect(label.endsWith('word…')).toBe(true);
+  });
+
+  it('a summary with no spaces is cut between characters, never through one', async () => {
+    await mountWith([concern('a', 'high', { summary: '😀'.repeat(300) })]);
+    const label = discussProps(screen.getByTestId('wisp-concern-row'))!.label as string;
+    expect(label).toBe(`${'😀'.repeat(240)}…`);
+  });
+
+  it.each([
+    ['the chat is not in Wisp mode', null],
+    ['the chat is on another grant', { grantId: 'g2', status: 'active' }],
+    ['the grant is paused (no composer to bring it into)', { grantId: 'g1', status: 'paused' }],
+  ])('no Discuss while %s', async (_why, wisp) => {
+    chat.wisp = wisp;
+    await mountWith([concern('a', 'high', { subject: { kind: 'device', id: 'dev-1' } })]);
+    expect(discussProps(screen.getByTestId('wisp-concern-row'))).toBeNull();
+  });
+
+  it.each(['incident', 'integration', 'readiness'])('a %s concern has nothing to link, so no Discuss', async (kind) => {
+    await mountWith([concern('a', 'high', { subject: { kind, id: 'x-1' } })]);
+    expect(discussProps(screen.getByTestId('wisp-concern-row'))).toBeNull();
+  });
+
+  it.each(['resolved', 'dismissed'])('a %s concern offers no Discuss', async (status) => {
+    api.listWispConcerns.mockResolvedValue([concern('a', 'high', { status })]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" />);
+    fireEvent.click(await screen.findByTestId('wisp-concerns-filter'));
+    expect(discussProps(await screen.findByTestId('wisp-concern-row'))).toBeNull();
+  });
+});
 
 describe('WispConcernsPanel', () => {
   it('fetches live concerns and groups rows high to info', async () => {

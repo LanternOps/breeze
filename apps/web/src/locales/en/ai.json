@@ -1081,6 +1081,8 @@
     "snoozeWeek": "7 days",
     "dismiss": "Dismiss",
     "resolve": "Resolve",
+    "discuss": "Discuss",
+    "discussDraft": "Let's work on this concern: {{summary}}",
     "resolveOutcomePlaceholder": "What happened?",
     "resolveSubmit": "Mark resolved",
     "snoozed": "Snoozed",

@@ -1081,6 +1081,8 @@
     "snoozeWeek": "7 Tage",
     "dismiss": "Verwerfen",
     "resolve": "Lösen",
+    "discuss": "Besprechen",
+    "discussDraft": "Lass uns an diesem Anliegen arbeiten: {{summary}}",
     "resolveOutcomePlaceholder": "Was ist passiert?",
     "resolveSubmit": "Als gelöst markieren",
     "snoozed": "Zurückgestellt",
