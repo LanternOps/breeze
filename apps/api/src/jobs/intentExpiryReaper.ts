@@ -302,8 +302,9 @@ function reportWispReapFailure(failure: WispStaleReapFailure): void {
     { cause: failure.error },
   );
   console.error(report.message, failure.error);
-  // The ids ride in the message; the fingerprint keeps every such failure in one
-  // Sentry issue instead of one per operation.
+  // The lock key and intent ids are in the log line above: Sentry's scrubber
+  // replaces exception messages, so the event carries only the org tag. The
+  // fingerprint keeps every such failure in one Sentry issue.
   captureException(report, undefined, { org_id: failure.orgId }, {
     fingerprint: ['intent-expiry-reaper', failure.lockKey === null ? 'wisp-stale-unkeyable' : 'wisp-stale-group-failed'],
   });
