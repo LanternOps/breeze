@@ -1057,6 +1057,7 @@ export * from './restorePoint';
 // Wisp memory blocks (#9906 W03)
 export * from './wispMemory';
 export * from './wispConcerns';
+export * from './wispAutonomy';
 export * from './wispActivity';
 export * from './wispTimeline';
 export * from './wispCheckIns';
