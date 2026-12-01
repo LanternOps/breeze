@@ -402,22 +402,24 @@ Decided 2026-12-01 (third revision of the W02 plan, after two independent review
 | `wisp_verification`, `wisp_verified_at` | write-once | `held` / `did_not_hold` / `unknown`, with the watch's verdict; time from `clock_timestamp()` |
 | `wisp_ack_at`, `wisp_ack_by_user_id`, `wisp_ack_reason` | write-once | a person's acknowledgement of an adverse attempt; time from `clock_timestamp()`; user = `breeze_current_user_id()` |
 
-`action_intents_wisp_lifecycle_guard()` lets each write-once column be written once, only at the moment that defines it. `action_intents_wisp_adverse_no_delete()` refuses to delete an unacknowledged adverse attempt outside system scope.
+`action_intents_wisp_lifecycle_guard()` (BEFORE INSERT OR UPDATE) requires the six write-once columns NULL at insert; lets `wisp_dispatch` and `wisp_verification` be written once, only from system scope, only at the transition that defines them, and the verdict only when it matches the intent's fix-watch state; lets the acknowledgement be written once outside system scope by `breeze_current_user_id()`; and freezes `executed_at` and `execution_started_at` on a terminal Wisp row. `action_intents_wisp_attempt_no_delete()` (BEFORE DELETE) lets only system scope (tenant erasure) delete a Wisp row that may have run (`execution_started_at` set) or an unacknowledged adverse attempt.
 
-**Identity.** `(org, resolved device, op key, canonical effect object)`, all server-derived, computed from the call's **full** arguments by one function used by both writers, legacy rows and readers. No observation episode; the guard reads no telemetry. An op key over 200 characters: `createActionIntent` refuses with `wisp_effect_unkeyable` (C1b → `create_refused`).
+**Identity.** `(org, resolved device, op key, canonical effect object)`, all server-derived, computed from the call's **full** arguments by one function used by both writers, legacy rows and readers. **Service-name rule** (one function for the guard, the release check and the watch): case-insensitive on a `windows` device, exact on `macos`/`linux` or with no device row. A watch grades the name from the intent's `arguments`, never from `subject_key` (`varchar(200)`). No observation episode; the guard reads no telemetry. An op key over 200 characters: `createActionIntent` refuses with `wisp_effect_unkeyable` (C1b → `create_refused`).
 
 **Guard.** Both Wisp writers (`createActionIntent` with `wispAssessment`; `recordRefusedProposal` when the C5 target resolved), inside the creation transaction: lock `hashtextextended('wisp-effect:<org>:<device>:<effect key>', 0)`; return the writer's own `(run, idempotency_key)` row first; then look for a holder among same-effect Wisp rows on the device (rows without keys: key computed from stored arguments), using database `now()` and row timestamps only. A candidate holds while it is:
 1. live (`pending_approval`, `approved`, `executing`);
-2. possibly dispatched (`wisp_dispatch` `dispatched` or `indeterminate`; a terminal row with `execution_started_at` and no disposition reads as `indeterminate`) **with no verdict**, until its watch's deadline (`pending`: `created_at + RECOVERY_TIMEOUT_HOURS`; `watching`: `due_at`), or for at most 24 hours after `status_changed_at` when it has no watch;
+2. possibly dispatched (`wisp_dispatch` `dispatched` or `indeterminate`; a terminal row with `execution_started_at` and no disposition reads as `indeterminate`) **with no verdict**, until its watch's latest possible deadline `watch.created_at + RECOVERY_TIMEOUT_HOURS + FIX_HOLD_MINUTES` (a phase one that runs late can still record a recovery at the last moment), or for at most 24 hours after `status_changed_at` when it has no watch;
 3. for a new Record-only proposal only: a Record-only row of the same effect within 24 hours.
 
 A row known to have ended without dispatch never holds; a row with a verdict stops holding (a new card may follow). A hit stores nothing, returns the holder (`effectGuardedBy`), and the finalizer records `effect_guarded` and links the concern.
 
-**Disposition.** `not_dispatched`: every stop before the tool ran, the stale-approval refusal, and a returned tool error with no command row (or a command never claimed by the agent). `dispatched`: `completed`, and a claimed `manage_services` command that reported failure. `indeterminate`: everything else that may have acted (`execution_error`, secret-guard failures after the tool ran, other returned errors, `execution_lost`).
+**Disposition.** Decided from `CommandResult.provenance` (`no_row`, `refused_before_send`, `agent_result`, `server_outcome`), set at every return of the command queue and handed to the release worker by the tool handler **before** artifact capture, truncation or the returned-error heuristic; the model-facing string never decides it. `not_dispatched` needs affirmative evidence: a stop before the tool ran, the stale-approval refusal, `no_row` or `refused_before_send`. `dispatched`: an accepted agent result (`completed`, or `failed` = adverse), whatever `device_commands.executed_at` says (that column is a reversible server reservation). `indeterminate`: everything else that may have acted (`server_outcome`, agent `timeout`, no report, `execution_error`, secret-guard failures, other tools' returned errors, `execution_lost`). For a Wisp `manage_services` intent the report also decides `completed` vs `failed`.
 
-**Stale approval.** For `manage_services:restart`, the claim and a fresh, service-only "down now" check run in one short transaction; a service not observed down within `SWEEP_PROBE_FRESHNESS_MS` is refused in that transaction (`failed`, `wisp_not_observed_down`, `not_dispatched`, card state `not_run`).
+**Stale approval.** For `manage_services:restart`, one short transaction: claim (a lost CAS returns at once, inside the transaction, with no read or write); `SET LOCAL statement_timeout = '2s'` and read the newest service-only row (UTC; a timeout rolls everything back and the job retries); only a fresh `stopped` row admits the restart. A fresh `running` row → `failed`/`wisp_service_running`; no fresh row, `error` or `not_found` → `failed`/`wisp_service_unconfirmed`; both `not_dispatched`, card state `not_run`.
 
-**Suspension (derived).** Adverse attempt: `status = 'failed'` with `wisp_dispatch = 'dispatched'` (a row with no disposition: `executed_at` set and not `execution_lost`), or `wisp_verification = 'did_not_hold'`. `(org, op key)` is suspended while it has an unacknowledged adverse attempt. The per-operation lock `hashtextextended('wisp-operation:<org>:<op key>', 0)` is taken by a Wisp attempt's terminal transition (before its CAS), the verdict transaction, the acknowledgement, and **W03's decision and final dispatch authorization**. An acknowledgement names the attempts the person was shown, by id, all or nothing; a later adverse attempt suspends again. It needs an interactive session (not a personal API key), AI-agent write, MFA, a reason, and the audit row in the same transaction. `unknown` and `indeterminate` never suspend.
+**Verification evidence.** Check rows are `timestamp without time zone`, ingestion time, read as UTC. Only `stopped` and `running` are evidence. Recovery is the second `running` row ingested after the command's completion (the agent sends a run before starting the next); a `running` row between claim and completion → `unknown`. `did_not_hold` = a `stopped` row in `(recovery, due_at]`; `held` needs a fresh `running` endpoint at `due_at`; rows after `due_at` are never read. A verdict is read only while a row older than the window start still exists (retention deletes by age), else `unknown`.
+
+**Suspension (derived).** Adverse attempt: `status = 'failed'` with `wisp_dispatch = 'dispatched'` (a row with no disposition: `executed_at` set and not `execution_lost`), or `wisp_verification = 'did_not_hold'`. `(org, op key)` is suspended while it has an unacknowledged adverse attempt. The per-operation lock `hashtextextended('wisp-operation:<org>:<op key>', 0)` is taken by a Wisp attempt's terminal transition (before its CAS), the verdict transaction, the acknowledgement, and **W03's decision and final dispatch authorization**. An acknowledgement carries the attempts the person was shown (id, kind, adverse time), at most 50, and a reason, under an operation-bound step-up grant `wisp_acknowledge_failures` bound to exactly those (not `requireMfa()`, which admits password-only sessions). Under the lock it stamps those still unacknowledged and still adverse with the same kind and time, skips those someone else acknowledged, and refuses everything if any differs; an attempt that became adverse after the page rendered cannot be acknowledged unseen. It needs an interactive session (not a personal API key), AI-agent write, the grant, and the audit row in the same transaction. It is the one transaction allowed to update several intents (in id order). `unknown` and `indeterminate` never suspend.
 
 **What this gives up** (plan D3): two outages of one service inside a holder's window produce one proposal; an approval for an earlier outage can release against a later one while the service is down; an unresolved outcome keeps unattended retries with a person until a later attempt is seen to hold.
 
@@ -474,7 +476,7 @@ Web: `apps/web/src/lib/wispConcernsApi.ts:15-28` casts the body; the panel valid
 
 **Verification (W02).** `proposal.verification: ProposalVerification | null` (`checking`, `held`, `did_not_hold`, `unknown`, `not_checked`), beside `actionLabel` (#12978, PR #12983).
 - `null` unless `state` is `done`. The intent's `wisp_verification` wins when set. Otherwise from its fix watch: `pending`/`watching` → `checking`; any other watch state → `unknown`. No watch: `not_checked` for an op not in `WISP_WATCHABLE_OP_KEYS` (`['manage_services:restart']`), else `unknown`.
-- New state `not_run`: `failed` with `error_code = 'wisp_not_observed_down'` (the stale-approval refusal). Card: "Not run: <action>. The service was not down when it was approved."
+- New state `not_run`: `failed` with `error_code` `wisp_service_running` or `wisp_service_unconfirmed`. Wire field `proposal.notRun: 'service_running' | 'unconfirmed' | null` (non-null only on `not_run`). Cards: "Not run: <action>. The service was running when it was approved." / "Not run: <action>. Monitoring could not confirm the service was down at release."
 - The web parser (`apps/web/src/lib/wispConcernProposal.ts`) keeps a known `verification` on a `done` proposal only. Card text uses `actionLabel ?? targetSummary`, as #12978 does.
 
 ### C9. Migration names (W01)
@@ -492,32 +494,34 @@ Every CHECK and index is created idempotently. Validating an already valid const
 
 | File | Contents |
 |---|---|
-| `2027-02-02-130000-action-intents-wisp-lifecycle.sql` | `SET LOCAL lock_timeout = '5s'`. C7's eight columns (nullable, no default); seven CHECKs `NOT VALID`; `action_intents_block_content_update()` copied from `2027-02-02-120000-wisp-assessment-trigger-kind.sql:98-145` plus the two key columns; `action_intents_wisp_lifecycle_guard()` (BEFORE UPDATE) and `action_intents_wisp_adverse_no_delete()` (BEFORE DELETE), `DROP TRIGGER IF EXISTS` then `CREATE` |
+| `2027-02-02-130000-action-intents-wisp-lifecycle.sql` | `SET LOCAL lock_timeout = '5s'`. C7's eight columns (nullable, no default); seven CHECKs `NOT VALID`; `action_intents_block_content_update()` copied from `2027-02-02-120000-wisp-assessment-trigger-kind.sql:98-145` plus the two key columns; `action_intents_wisp_lifecycle_guard()` (BEFORE INSERT OR UPDATE) and `action_intents_wisp_attempt_no_delete()` (BEFORE DELETE), `DROP TRIGGER IF EXISTS` then `CREATE` |
 | `2027-02-02-130100-validate-action-intents-wisp-lifecycle-checks.sql` | `VALIDATE CONSTRAINT` for the seven (`SHARE UPDATE EXCLUSIVE`, no `lock_timeout`) |
 | `2027-02-02-130200-action-intents-wisp-idx.sql` | `-- @no-transaction`. `CREATE INDEX CONCURRENTLY IF NOT EXISTS action_intents_wisp_effect_idx (org_id, scope_device_id, wisp_effect_key) WHERE wisp_effect_key IS NOT NULL` and `action_intents_wisp_adverse_idx (org_id, wisp_op_key) WHERE trigger_kind = 'wisp_assessment' AND wisp_ack_at IS NULL AND (status = 'failed' OR wisp_verification = 'did_not_hold')`, each with the invalid-index check. No scope line (precedent `2027-01-02-190000-action-intents-live-origin-idx.sql`) |
 
 CHECKs: `action_intents_wisp_columns_origin_chk`, `_wisp_op_key_chk`, `_wisp_effect_key_chk`, `_wisp_dispatch_chk`, `_wisp_verification_chk`, `_wisp_ack_shape_chk`, `_wisp_ack_adverse_chk`.
 
-Trust report (`packages/shared/src/types/wispTrust.ts`), `GET /ai/agents/wisp-trust?orgId=&window=7|30|90` (`requireAiRead`, own router with `authMiddleware`); acknowledgement `POST /ai/agents/wisp-trust/acknowledge`. Counts by `wisp_op_key`; legacy rows keyed from stored arguments (≤ 10,000; the rest reported), legacy refused rows of a multiplexer whose sub-operation key is not `action` counted as `unclassified`.
+Trust report (`packages/shared/src/types/wispTrust.ts`), `GET /ai/agents/wisp-trust?orgId=&window=7|30|90` (`requireAiRead`, own router with `authMiddleware`); suspensions `GET /ai/agents/wisp-trust/suspensions?orgId&cursor` (paged 50, independent of the operations list); acknowledgement `POST /ai/agents/wisp-trust/acknowledge` (step-up grant `wisp_acknowledge_failures`). A site-restricted caller gets `{ withheld: 'site_restricted' }` from both GETs, as the Impact measured band does. Counts by `wisp_op_key`; legacy rows keyed from stored arguments (≤ 10,000; the rest reported), legacy refused rows of a multiplexer whose sub-operation key is not `action` counted as `unclassified`.
 
 ```ts
 export const WISP_ASSESSMENT_BLOCKED_REASONS = ['not_policy_decidable', 'needs_partner_baseline', 'has_failures', 'below_assessment_threshold', 'too_recent'] as const;
 export const WISP_TRUST_MAX_OPERATIONS = 50;
 export interface WispTrustCounts {
   proposed: number; notSent: number; awaitingApproval: number;
-  acceptedByPerson: number; acceptedByPolicy: number; declined: number; expiredOrWithdrawn: number; notRun: number;
+  acceptedByPerson: number; acceptedByPolicy: number; declined: number; expiredOrWithdrawn: number; notRunRunning: number; notRunUnconfirmed: number;
   done: number; failed: number; indeterminate: number;
   held: number; didNotHold: number; unknown: number; checking: number; notChecked: number;
 }
-export interface WispAdverseAttemptDto { intentId: string; kind: 'failed' | 'did_not_hold'; at: string; deviceName: string | null }
+export interface WispAdverseAttemptDto { intentId: string; opKey: string; kind: 'failed' | 'did_not_hold'; adverseAt: string; deviceName: string | null }
+export interface WispSuspensionPageDto { items: WispAdverseAttemptDto[]; next: { adverseAt: string; intentId: string } | null }
 export interface WispTrustOperationRow {
   opKey: string;
   counts: WispTrustCounts;
   /** Wisp's own verified fixes against max(promoteThreshold, sweepPromoteThreshold), over the 30-day graduation window. */
   graduation: { assessmentVerified: number; bar: number; blockedReason: WispAssessmentBlockedReason | null; promoted: boolean } | null;
-  /** Unacknowledged adverse attempts; non-empty = suspended. */
-  adverse: WispAdverseAttemptDto[];
+  /** Count of unacknowledged adverse attempts; > 0 = suspended. The attempts come from the suspensions endpoint. */
+  adverseCount: number;
 }
+export type WispTrustReportResponse = WispTrustReportDto | { withheld: 'site_restricted' };
 export interface WispTrustReportDto {
   orgId: string; windowDays: AiAgentImpactWindow; generatedAt: string;
   totals: WispTrustCounts;
@@ -611,7 +615,7 @@ All of it sits behind `BREEZE_WISP_ASSESSMENT_ACT_ENABLED` (default off), first 
 - At decision **and** at final dispatch authorization, the newest prior possibly-dispatched attempt of the same effect must have verdict `held`; otherwise a person decides. Indeterminate dispatch, no watch, a pending or overdue watch and `unknown` all require a person, and a later refusal does not clear that requirement.
 - An unattended repeat of the same effect on the same device within 24 hours of a dispatched attempt goes to a person.
 - The decision and the final dispatch authorization take the per-operation lock (`wisp-operation:<org>:<op key>`) and re-read suspension under it.
-- An org merge is refused while the losing org has unacknowledged adverse Wisp attempts or possibly-dispatched attempts with no verdict.
+- An org merge carries the losing org's outstanding retry restrictions for the moved devices to the survivor (unacknowledged adverse attempts of an operation, and effects whose newest possibly-dispatched attempt has no `held` verdict), so the survivor's decisions see them. A merge is never blocked by them: a non-pilot action never gets a verdict, and a permanent block would strand the losing org. W03 designs the carrier.
 
 **Migrations and RLS.** None for the policy fields (jsonb). If the after-action post needs a new `wisp_thread_posts.kind`, that is a CHECK migration on an existing table (`apps/api/src/db/schema/wispThreadPosts.ts:49`), with no export change.
 
