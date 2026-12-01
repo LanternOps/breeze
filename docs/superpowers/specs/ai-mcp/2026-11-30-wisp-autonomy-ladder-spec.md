@@ -1,6 +1,6 @@
 ---
 title: Wisp autonomy ladder (record only, ask first, act within policy, full auto)
-status: decisions answered by the owner on 2026-11-30 (§8); ready for the wave plan
+status: decisions answered by the owner on 2026-11-30 (§8); wave plan approved by the owner on 2026-11-30
 date: 2026-11-30
 tracking_issue: 12956
 builds_on:

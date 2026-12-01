@@ -57,6 +57,108 @@ A transient fault stores nothing. A partial unique index makes one row per propo
 
 Also exercised: concerns linked before this wave to decided or expired intents stop counting as "approval waiting" on the home, the brief and the needs-you list (Task 15).
 
+## Execution split and parallelism
+
+W01 runs as two sub-issues **in parallel**, each branched from `main` and opening one PR to `main` (never stacked). W01a is sub-issue #12969 and W01b is sub-issue #12974 (tracked as wave key W06) of #12956. The wave map contracts (C1–C9) are the oracle; W01b builds against them with `fetchWithAuth` mocked.
+
+| Part | Branch | Tasks | Owns |
+|---|---|---|---|
+| **W01a — API** | `feature/12956-wisp-autonomy-ladder/wave-12969` | 1–15, 18-api, 19 (own-branch steps) | `packages/shared/src/types/**` (`wispAutonomy.ts`, `remediationTrigger.ts`, `index.ts`, `aiAgents.ts`, `wispConcerns.ts`, their tests); the three C9 migrations; every `apps/api/**` path in Tasks 2–15 and 18; one web fixture, `apps/web/src/components/wisp/WispHomeContent.test.tsx` (below) |
+| **W01b — web** | `feature/12956-wisp-autonomy-ladder/wave-12974` | 16, 17, 18-web, 19 (whole wave) | `apps/web/src/components/ai/{WispConcernsPanel,useWispGrantControls,WispGrantSettingsPanel}.tsx` and their tests; `components/wisp/{wispThreadHash.ts,wispThreadHash.test.ts,WispPost.tsx}`; `stores/aiStore.ts`; `lib/{wispGrant.ts,wispGrant.test.ts}`; `locales/*/ai.json` |
+
+**Task 18 is split by file**, because it is the only task that mixes the two:
+- 18-api is `nudgeLinks.ts`, `nudgeDigest.ts`, `notifyUser.ts` and their tests (W01a).
+- 18-web is `wispThreadHash.ts`, `WispPost.tsx`, the `WispConcernsPanel.tsx` review filter, their tests and the `wispConcerns.review.*` keys (W01b).
+- They meet only at the `#review=<ids>` link format in Task 18's Interfaces.
+
+**Task 19 is split by step** (below).
+
+**Files both parts would otherwise touch.**
+
+| File | Owner | How the other part gets it |
+|---|---|---|
+| `packages/shared/src/types/wispAutonomy.ts`, `packages/shared/src/types/index.ts` (Task 1) | W01a | W01b copies both verbatim: `git show origin/<W01a branch>:<path> > <path>` |
+| `packages/shared/src/types/wispConcerns.ts` (Task 15) | W01a | Copied verbatim, the same way |
+| `apps/web/src/components/wisp/WispHomeContent.test.tsx` | W01a | Its typed `Concern` literal (`:94`) stops type-checking once Task 15 adds the required `proposal` field, on either branch. W01a's Task 15 adds `proposal: null` there. W01b copies the file verbatim together with `wispConcerns.ts` and changes nothing else in it. |
+| `apps/web/src/locales/*/ai.json` | W01b | W01a adds no locale key |
+| `tenantExportPolicyRegistry.ts`, `parkedFanout.contract.test.ts` | W01a | W01b never touches them |
+
+W01b re-copies after any W01a review change to those four files. Before opening its PR, rebased on `main` with W01a merged, it checks that `git diff origin/main --` over the four paths is empty. A non-empty diff means a stale copy: re-copy it from `main`.
+
+**When each part can start.**
+- W01a can start now. It touches none of PR #12957's files.
+- W01b waits for PR #12957 to be on `main`. The plan ties only Task 18 to #12957. But #12957 also edits `WispConcernsPanel.tsx` and its test, `aiStore.ts`, `WispPost.tsx`, `wispThreadHash.ts` and all 8 `ai.json` files, so Tasks 16 and 17 would conflict with it too.
+- W01b's group W-A then needs W01a's group A pushed (Task 1). Its group W-B needs W01a's group D pushed (Task 15 and the fixture line).
+
+**Merge order.** W01a merges first, then W01b. Against an older API, W01b's grant control gets a 400, because `settingsBody` is a `strictObject`. Ship both in one release. With W01a alone, the digest's Open link carries a `#review=` hash the web does not read yet, so it lands on the bare thread.
+
+**PARALLEL GROUPS**
+- Two tasks share a group only if their file lists are disjoint (tests and registries included) and neither consumes the other's output.
+- Concurrent subagents never `git commit`. The session commits once per group, after every member passes, and runs the groups in order.
+- A migration task (2, 3, 14) never shares a group with another task that runs integration suites. Integration runs on one test stack already queue behind each other (`src/__tests__/integration/globalSetup.ts` holds a run lock). But each run applies the migration files in the worktree, so it would apply and record a half-written migration.
+
+W01a:
+
+| Group | Tasks | Why the tasks are disjoint and independent |
+|---|---|---|
+| A | 1 ∥ 18-api | The shared types vs `services/wisp/{nudgeLinks,nudgeDigest,notifyUser}.ts`. 18-api uses nothing from Task 1. **Push after commit** (unblocks W-A). |
+| B | 3 alone | A migration. It shares `tenantExportPolicyRegistry.ts` with Task 2. |
+| C | 2 ∥ 4 | 2: the `actionIntents.ts` schema, the registry, its migration and its tests. 4 (unit only): `schema/wisp.ts`, `grantAuthority.ts`, `grants.test.ts`, and it needs Task 3's column. Task 4's `GrantCeiling` fixture sweep stays out of Task 2's files. |
+| D | 15 ∥ 5 ∥ 9 ∥ 10 | Concerns and activity; the resolver; `closedProposal`/`proposalTarget`; the release worker. No path is shared and no migration is in the group. 5 needs 4; 9 and 10 need 2. Task 9 runs before Task 8 because Task 8's branch uses `CLOSED_PROPOSAL_LIFECYCLE` from Task 9. Task 9's code lists already name Task 8's two new codes (C1b). **Push after commit** (unblocks W-B). |
+| E | 6 ∥ 7 ∥ 8 | `runService`; the Wisp routes and grants service; `intentService`. 6 needs 5. 7 needs 3, and comes after 4 because both edit `grants.test.ts`. 8 needs 9. |
+| F | 13 ∥ (11 + 12) | 13 is test-only. 11 and 12 run as one subagent: Task 12 is written and seen red at Task 11 Step 2b. 13 needs 8 and 9; 12 needs 8, 9 and 10. |
+| G | 14 alone | A migration. It comes after 13, because Task 13's first mutation control needs the trigger absent. Task 13 Step 3's second control (with the trigger dropped) runs here. |
+| H | 19 (W01a steps) alone | — |
+
+W01b:
+
+| Group | Tasks | Why the tasks are disjoint and independent |
+|---|---|---|
+| W-A | 17 without locale files ∥ the 18-web parser (`wispThreadHash.ts` and its test) | Disjoint paths. The parser is pure. Task 17's tests assert on test ids and calls, not on text. |
+| W-B | 16, with `locales/en/ai.json` only | Its refusal-text test needs the `en` string. It shares no file with W-A: fold it into W-A if W01a's group D is already pushed. |
+| W-C | the rest of 18-web (`WispPost.tsx`, `WispConcernsPanel.tsx` and its test) ∥ the locale fan-out | Code vs locale files. The fan-out writes Task 17's and Task 18's keys to all 8 `ai.json` files and Task 16's keys to the 7 non-`en` files. It needs only the key names fixed in the Interfaces of Tasks 16–18. 18-web needs Task 16's panel. |
+| W-D | 19 (whole wave) alone | — |
+
+**Sonnet.**
+- W01a: none. Every API task touches a migration, the intent state machine, a DB trigger, the grant guard, the autonomy resolver or a server-built link that must stay relative. Task 1 is pure code, but every later wave keys on its vocabulary.
+- W01b: two items, each on Sonnet with an Opus reviewer:
+  - the 18-web `parseReviewHash` parser (a pure helper);
+  - the W-C locale fan-out (copy only).
+- Tasks 16, 17 and the rest of 18-web stay on Opus. They cover card-state gating, `runAction` error handling and hash-click routing.
+
+**Migration slots (W01a).**
+- `2027-02-02-120000-wisp-assessment-trigger-kind.sql` (Task 2)
+- `2027-02-02-120100-wisp-grants-assessment-autonomy.sql` (Task 3)
+- `2027-02-02-120200-action-intents-terminal-status-final.sql` (Task 14)
+
+The newest migration on `main` on 2026-11-30 is `2027-02-02-110100-device-mtls-renewal-request.sql`. Re-check it at session start and again at Task 19 Step 1 (`git ls-tree --name-only origin/main apps/api/migrations/ | sort | tail -1`). If a newer one has landed, rename only these three unshipped files forward, keep their order, and re-run Tasks 2, 3 and 14.
+
+**Task 19 split.**
+- **W01a, before its PR:** Steps 1–4 on its own branch. That includes the web typecheck, because Task 15 changes a shared type the web reads.
+- **W01b (lands last) owns whole-wave verification.** On its branch, rebased on `main` with #12957 and W01a merged:
+  - the shared-copy diff is empty;
+  - Step 2 (API and web typecheck, `pnpm lint`) passes on the combined tree;
+  - Step 3 (the api, web and shared unit suites) passes on the combined tree;
+  - CI on its head is green, the integration job included. Re-run Step 4 locally only if the rebase touched `apps/api` or `packages/shared`.
+  - Each "Acceptance" item of wave map W01 is matched to the merged test that proves it, and that list goes in the PR.
+
+**PR bodies.**
+- **W01a** carries:
+  - `Closes #12969`, `Closes #12958` and `Closes #12945`;
+  - Task 14's rolling-deploy caveat;
+  - the note that Tasks 10 and 11 are in this PR;
+  - the integration-job note;
+  - the settings rule 9 block.
+- **Why W01a closes #12958 and #12945.** Task 19 Step 5 assigns both closing lines to the wave's PR, and W01a's merge completes both fixes:
+  - #12958 (a proposal never becomes a card) is fixed by Tasks 9, 11 and 12.
+  - #12945 (a concern keeps showing "approval waiting") is fixed by Task 15's pending-only `approvalIntentId`. Every existing reader already uses that field, including today's web panel (wave map C8).
+- **W01b** carries:
+  - only `Closes #12974`;
+  - the known limit that the mobile digest still opens the bare thread;
+  - the rule 9 home (the grant settings panel);
+  - one statement that covers both parts.
+- Neither PR closes #12956.
+
 ---
 
 ### Task 1: Shared vocabulary
