@@ -84,25 +84,30 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
  *  - maxTurnsPerRun        — run loop (`aiAgentRunner`, Task 4)
  *  - maxBudgetCentsPerRun  — run loop (SDK `maxBudgetUsd`)
  *  - wallClockSeconds      — run loop (abort controller)
- *  - maxDevicesPerRun      — DEFERRED: wave 3 creates single-device runs only
- *                            (`CreateAgentRunInput.deviceId` is one id, not a
- *                            list), so there is nothing to cap yet. Enforce it
- *                            when fleet-wide runs land.
- *  - maxFleetPercentPerDay — DEFERRED to wave 5 (fleet remediation): needs a
- *                            per-day distinct-device count against org fleet
- *                            size, which only means something once an agent can
- *                            touch more than one device.
- *  - maxActionsPerRun      — DEFERRED to Part B (#3826): the field ships in
- *                            wave 4a so partners can pre-configure it and
- *                            snapshots carry it; Part B's run loop is what
- *                            enforces it.
- *  - maxPolicyDecisionsPerDay — DEFERRED to wave 5 Part B (#3827): the field
- *                            ships in this PR (wave 5 Part A) so partners can
- *                            pre-configure it and every snapshot from now on
- *                            carries it; `resolvePolicyDecisionState` is a
- *                            stub that always returns `human_required`, so
- *                            nothing consumes the cap yet — Part B's
- *                            `attemptPolicyDecision` is the enforcer.
+ *  - maxDevicesPerRun      — NOT ENFORCED, and nothing reads it: runs are
+ *                            single-device (`CreateAgentRunInput.deviceId` is
+ *                            one id, not a list). It stays in the policy type,
+ *                            default and validator so stored snapshots and API
+ *                            payloads remain valid; the web no longer shows it
+ *                            (#12955). The caps that really bound device reach
+ *                            are `maxUnattendedDevicesPerSweep` (per sweep
+ *                            occurrence), `maxFleetPercentPerDay` and, for
+ *                            analysis runs, `analysisMaxInputDevicesPerRun` /
+ *                            `analysisMaxFrameDevices` (both in this file's
+ *                            analysis admission, step 4d). Enforce it when
+ *                            fleet-wide action runs land (#4173).
+ *  - maxFleetPercentPerDay — policyDecide.ts (`attemptPolicyDecision`, via
+ *                            `computeExposureBudget`: distinct devices with an
+ *                            unattended decision in the trailing 24 h, against
+ *                            `floor(fleet * pct / 100)`), and the sweep cohort
+ *                            walk in sweepActCohort.ts.
+ *  - maxActionsPerRun      — actRevalidation.ts (step 5: reserves a slot per
+ *                            dispatched action against the LIVE cap, before
+ *                            dispatch).
+ *  - maxPolicyDecisionsPerDay — policyDecide.ts (`attemptPolicyDecision`,
+ *                            `day_cap_exceeded`, via `computeExposureBudget`),
+ *                            and the sweep cohort walk in sweepActCohort.ts
+ *                            (`day_cap`).
  *  - maxConsecutiveFailures — agentCircuit.ts via transitionRunStatus (wave 6
  *                            PR 2, #3828): the field ships in this task so
  *                            partners can pre-configure it and every
