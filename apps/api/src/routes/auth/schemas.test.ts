@@ -105,6 +105,23 @@ describe('mfaStepUpSchema operation field', () => {
     })).toThrow();
   });
 
+  // #12956 W02 (R9): acknowledging Wisp failures needs a proven second factor
+  // bound to the exact attempts shown, so it is client-requestable with a
+  // resource binding (the strict schema is tested in mfaStepUpGrant.test.ts).
+  it('accepts wisp_acknowledge_failures with its attempts resource', () => {
+    const resource = {
+      orgId: '00000000-0000-4000-8000-000000000041',
+      opKey: 'manage_services:restart',
+      attempts: [{ intentId: '00000000-0000-4000-8000-000000000042', kind: 'failed', adverseAt: '2026-12-01T10:00:00.123456Z' }],
+      reason: 'Restarted it by hand',
+    };
+    const parsed = mfaStepUpSchema.parse({ method: 'passkey', credential: { id: 'cred-1' }, operation: 'wisp_acknowledge_failures', resource });
+    expect(parsed.operation).toBe('wisp_acknowledge_failures');
+    expect(parsed.resource).toEqual(resource);
+    const operation: StepUpOperation = 'wisp_acknowledge_failures';
+    expect(operation).toBe('wisp_acknowledge_failures');
+  });
+
   it('rejects unknown operations', () => {
     expect(() =>
       mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'admin_takeover' })

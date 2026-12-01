@@ -6,15 +6,24 @@ import {
   ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS,
   ASSESSMENT_AUTONOMY_TERMS,
   CONCERN_PROPOSAL_STATES,
+  PROPOSAL_VERIFICATION_STATES,
+  WISP_DISPATCH_DISPOSITIONS,
   WISP_PROPOSAL_IDEMPOTENCY_PREFIX,
   WISP_PROPOSAL_REFUSAL_CODES,
   WISP_RECORD_ONLY_ERROR_CODE,
   WISP_REFUSED_ERROR_PREFIX,
+  WISP_SERVICE_RUNNING_ERROR_CODE,
+  WISP_SERVICE_UNCONFIRMED_ERROR_CODE,
+  WISP_VERIFICATION_VERDICTS,
+  WISP_WATCHABLE_OP_KEYS,
   deriveConcernProposalState,
+  deriveProposalVerification,
   isSelectableAssessmentAutonomyLevel,
+  isWispWatchableOpKey,
   minAutonomyLevel,
   parseWispClosedErrorCode,
   toAssessmentAutonomyLevel,
+  wispNotRunReason,
   wispProposalIdempotencyKey,
   wispRefusedErrorCode,
 } from '../index';
@@ -136,7 +145,7 @@ describe('closed proposal codes', () => {
 });
 
 describe('concern proposal states', () => {
-  it('lists the nine card states', () => {
+  it('lists the ten card states', () => {
     expect([...CONCERN_PROPOSAL_STATES]).toEqual([
       'would_do',
       'refused',
@@ -144,6 +153,7 @@ describe('concern proposal states', () => {
       'accepted',
       'done',
       'failed',
+      'not_run',
       'declined',
       'expired',
       'withdrawn',
@@ -170,5 +180,104 @@ describe('concern proposal states', () => {
   it('reads a Wisp error code only on a cancelled intent', () => {
     // A closed proposal is always `cancelled`; any other status keeps its own state.
     expect(deriveConcernProposalState({ status: 'failed', errorCode: 'wisp_record_only' })).toBe('failed');
+  });
+});
+
+describe('W02 vocabulary (#12956)', () => {
+  it('names the dispositions, verdicts and card verification states', () => {
+    expect([...WISP_DISPATCH_DISPOSITIONS]).toEqual(['not_dispatched', 'dispatched', 'indeterminate']);
+    expect([...WISP_VERIFICATION_VERDICTS]).toEqual(['held', 'did_not_hold', 'unknown']);
+    expect([...PROPOSAL_VERIFICATION_STATES]).toEqual(['checking', 'held', 'did_not_hold', 'unknown', 'not_checked']);
+  });
+
+  it('names the not-run error codes', () => {
+    expect(WISP_SERVICE_RUNNING_ERROR_CODE).toBe('wisp_service_running');
+    expect(WISP_SERVICE_UNCONFIRMED_ERROR_CODE).toBe('wisp_service_unconfirmed');
+  });
+
+  it('watches only a service restart', () => {
+    expect([...WISP_WATCHABLE_OP_KEYS]).toEqual(['manage_services:restart']);
+    expect(isWispWatchableOpKey('manage_services:restart')).toBe(true);
+    for (const v of [
+      'manage_services:stop',
+      'manage_services',
+      'MANAGE_SERVICES:RESTART',
+      'manage_services:restart ',
+      '',
+      null,
+      undefined,
+      1,
+      {},
+      ['manage_services:restart'],
+    ]) {
+      expect(isWispWatchableOpKey(v)).toBe(false);
+    }
+  });
+});
+
+describe('not run (#12956 W02, C8)', () => {
+  it.each([
+    [WISP_SERVICE_RUNNING_ERROR_CODE, 'service_running'],
+    [WISP_SERVICE_UNCONFIRMED_ERROR_CODE, 'unconfirmed'],
+  ] as const)('a failed intent with %s is not_run (%s)', (errorCode, reason) => {
+    expect(deriveConcernProposalState({ status: 'failed', errorCode })).toBe('not_run');
+    expect(wispNotRunReason(errorCode)).toBe(reason);
+  });
+
+  it('any other failure stays failed', () => {
+    for (const errorCode of ['execution_lost', 'wisp_service_running_extra', 'wisp_service', '', null]) {
+      expect(deriveConcernProposalState({ status: 'failed', errorCode })).toBe('failed');
+      expect(wispNotRunReason(errorCode)).toBeNull();
+    }
+  });
+
+  it('reads a not-run code only on a failed intent', () => {
+    expect(deriveConcernProposalState({ status: 'cancelled', errorCode: WISP_SERVICE_RUNNING_ERROR_CODE })).toBe('withdrawn');
+    expect(deriveConcernProposalState({ status: 'completed', errorCode: WISP_SERVICE_UNCONFIRMED_ERROR_CODE })).toBe('done');
+  });
+});
+
+describe('deriveProposalVerification (#12956 W02, C8)', () => {
+  const done = { state: 'done' as const, verdict: null, watchState: null, watchable: true };
+
+  it.each(CONCERN_PROPOSAL_STATES.filter((s) => s !== 'done'))('is null on a %s proposal, whatever the evidence', (state) => {
+    for (const verdict of [null, ...WISP_VERIFICATION_VERDICTS]) {
+      for (const watchState of [null, 'pending', 'watching', 'held_qualified']) {
+        for (const watchable of [true, false]) {
+          expect(deriveProposalVerification({ state, verdict, watchState, watchable })).toBeNull();
+        }
+      }
+    }
+  });
+
+  it('the verdict wins over the watch state', () => {
+    for (const verdict of WISP_VERIFICATION_VERDICTS) {
+      for (const watchState of [null, 'pending', 'watching', 'recurred', 'held_qualified']) {
+        for (const watchable of [true, false]) {
+          expect(deriveProposalVerification({ ...done, verdict, watchState, watchable })).toBe(verdict);
+        }
+      }
+    }
+  });
+
+  it.each(['pending', 'watching'])('a %s watch with no verdict is checking', (watchState) => {
+    expect(deriveProposalVerification({ ...done, watchState })).toBe('checking');
+    expect(deriveProposalVerification({ ...done, watchState, watchable: false })).toBe('checking');
+  });
+
+  it.each(['recurred', 'held_qualified', 'inconclusive', 'cancelled', 'something_new'])(
+    'a %s watch with no verdict is unknown (never held)',
+    (watchState) => {
+      expect(deriveProposalVerification({ ...done, watchState })).toBe('unknown');
+    },
+  );
+
+  it('no watch: not_checked for an operation Wisp does not watch, unknown for one it does', () => {
+    expect(deriveProposalVerification({ ...done, watchable: false })).toBe('not_checked');
+    expect(deriveProposalVerification({ ...done, watchable: true })).toBe('unknown');
+  });
+
+  it('a verdict value this build does not know reads as unknown, never held', () => {
+    expect(deriveProposalVerification({ ...done, verdict: 'verified', watchState: 'pending' })).toBe('unknown');
   });
 });

@@ -361,6 +361,9 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   // #12956 W01 (2027-02-02-120200): RAISEs when a terminal row's status or
   // error_code changes. It never reads or reverts org_id, so a repoint passes.
   'action_intents.action_intents_terminal_status_final': 'RAISEs only when a terminal row changes status or error_code; never reads or reverts org_id',
+  // #12956 W02 (2027-02-02-130000): BEFORE INSERT OR UPDATE guard on Wisp rows' lifecycle columns
+  // (write-once disposition/verdict/acknowledgement, frozen execution times on terminal rows).
+  'action_intents.action_intents_wisp_lifecycle_guard': 'governs only the Wisp lifecycle columns and terminal execution times; never RAISEs on or reverts an org_id change',
   // Backup key root W01 (#8731, 2026-12-28-110000): BEFORE UPDATE OF key_layout, key_prefix.
   'backup_snapshots.backup_snapshots_key_root_immutable': 'guards key_layout/key_prefix immutability only; never reads or reverts org_id',
   'backup_snapshot_id_reservations.backup_snapshot_id_reservations_key_root_immutable': 'guards key_layout/key_prefix immutability only; never reads or reverts org_id',

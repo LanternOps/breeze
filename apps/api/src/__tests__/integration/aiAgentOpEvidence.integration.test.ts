@@ -614,6 +614,25 @@ describe('ai_agent_op_evidence — a released Wisp-origin intent earns no unveri
     await makeAssessmentRun();
     const intentId = await createAndApproveAgentIntent(s);
     await stampWispOrigin(intentId);
+    // #12956 W02 Task 7 (plan D6): a Wisp restart is sent only when monitoring
+    // shows the service stopped at release (a fresh `stopped` check, UTC).
+    // A Wisp proposal always names its device; the check reads it.
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`
+        UPDATE action_intents SET scope_kind = 'device', scope_device_id = ${s.deviceId}::uuid WHERE id = ${intentId}::uuid`);
+    });
+    await getTestDb().execute(sql`
+      INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status, "timestamp")
+      VALUES (${s.orgId}, ${s.deviceId}, 'service', ${SERVICE_NAME}, 'stopped', (now() AT TIME ZONE 'UTC') - interval '1 minute')`);
+    // #12956 W02: a Wisp manage_services attempt completes only on the
+    // handler's typed report of an accepted agent result (the real handler
+    // reports through `reportDeviceCommand`); this fake makes the same report.
+    h.executeTool.mockImplementationOnce((async (...args: unknown[]) => {
+      const opts = args[3] as { reportDeviceCommand?: (r: unknown) => void } | undefined;
+      opts?.reportDeviceCommand?.({ provenance: 'agent_result', status: 'completed', commandId: randomUUID() });
+      return JSON.stringify({ ok: true });
+    }) as never);
 
     await releaseApprovedIntent(intentId);
 

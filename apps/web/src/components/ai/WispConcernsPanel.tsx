@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { useTranslation } from 'react-i18next';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import { CONCERN_FEEDBACK_NOTE_MAX, CONCERN_KIND_TO_ENTITY_KIND, CONCERN_SEVERITIES } from '@breeze/shared';
-import type { Concern, ConcernSeverity, ConcernStatus } from '@breeze/shared';
+import type { Concern, ConcernProposal, ConcernSeverity, ConcernStatus } from '@breeze/shared';
 import {
   dismissWispConcern,
   feedbackWispConcern,
@@ -204,6 +204,24 @@ export function WispConcernsPanel({
       }
     }, () => { setFeedbackNoteId(null); setFeedbackNote(''); });
 
+  /**
+   * W02 (#12956): the card's one sentence about its proposal. A done proposal
+   * says whether the fix held; a not-run one says why the approved fix was not
+   * run (a reason this build does not know still says nothing was sent). The
+   * action is in a person's words (#12978); an older API sends no label, so
+   * the target summary stands in.
+   */
+  const proposalSentence = (p: ConcernProposal): string => {
+    const target = p.actionLabel ?? p.targetSummary;
+    if (p.state === 'done' && p.verification) {
+      return t(/* i18n-dynamic */ `wispConcerns.proposal.verification.${p.verification}`, { target });
+    }
+    if (p.state === 'not_run') {
+      return t(/* i18n-dynamic */ `wispConcerns.proposal.not_run.${p.notRun ?? 'other'}`, { target });
+    }
+    return t(/* i18n-dynamic */ `wispConcerns.proposal.${p.state}`, { target });
+  };
+
   const renderFeedback = (c: Concern) => {
     const r = c.recipient;
     if (!r) return null;
@@ -337,10 +355,20 @@ export function WispConcernsPanel({
           <p className="mt-1 pl-3.5 text-[11px]" data-testid={`wisp-concern-outcome-text-${c.id}`}>{c.outcome}</p>
         )}
         {proposal && (
-          <div className="mt-1 pl-3.5 text-[11px]" data-testid={`wisp-concern-proposal-${c.id}`} data-state={proposal.state}>
+          <div
+            className="mt-1 pl-3.5 text-[11px]"
+            data-testid={`wisp-concern-proposal-${c.id}`}
+            data-state={proposal.state}
+            data-not-run={proposal.notRun ?? undefined}
+          >
             <span className="break-words" data-testid={`wisp-concern-proposal-text-${c.id}`}>
-              {/* #12978: the action in a person's words; an older API sends none, so the target summary stands in. */}
-              {t(/* i18n-dynamic */ `wispConcerns.proposal.${proposal.state}`, { target: proposal.actionLabel ?? proposal.targetSummary })}
+              {proposal.verification ? (
+                <span data-testid={`wisp-concern-verification-${c.id}`} data-verification={proposal.verification}>
+                  {proposalSentence(proposal)}
+                </span>
+              ) : (
+                proposalSentence(proposal)
+              )}
             </span>
             {proposal.state === 'refused' && proposal.refusal && (
               <span className="block text-muted-foreground" data-testid={`wisp-concern-proposal-reason-${c.id}`}>

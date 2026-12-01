@@ -28,7 +28,7 @@
  * `inSystemDbContext` — the same join-or-open shape `resolveEffectiveAgentSystem`
  * and `agentCircuit` use.
  */
-import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import {
   AI_AGENT_GRADUATION_MIN_AGE_DAYS,
@@ -40,6 +40,8 @@ import {
   type AiAgentGraduationRowDto,
   type AiAgentGraduationState,
   type AiAgentGraduationWindow,
+  type WispAssessmentBlockedReason,
+  type WispTrustOperationRow,
 } from '@breeze/shared';
 import {
   db,
@@ -67,7 +69,7 @@ import { organizations } from '../../db/schema/orgs';
 // socket-local dispatch — see `policyDecidableKeys.ts`'s header (P2-5, #4192,
 // Task A2-3).
 import { isPolicyDecidableKey } from '../actionIntents/policyDecidableKeys';
-import { mergeAgentPolicies, normalizeAgentPolicy } from './effectivePolicy';
+import { mergeAgentPolicies, normalizeAgentPolicy, resolveEffectiveAgentSystem } from './effectivePolicy';
 
 /** The only evidence namespace a graduation row is ever computed from. */
 const GRADUATION_NAMESPACE = 'policy_key' as const;
@@ -196,6 +198,63 @@ function metricCount(metric: AiAgentEvidenceMetric): SQL<number> {
   return sql<number>`COUNT(*) ${metricFilter(metric)}::int`;
 }
 
+/* ------------------------------------------------------------------ *
+ * Lane provenance (#12956 W02, plan D9)
+ * ------------------------------------------------------------------ */
+
+/**
+ * Arm A of every lane: the evidence row IS an intent's own row
+ * (`source_id` = the intent id), that intent still exists in the same org,
+ * and `intentCond` (over alias `i`) holds for it.
+ *
+ * The regex guard is load-bearing: an unguarded `::uuid` cast over a malformed
+ * `source_id` raises 22P02 and takes the whole graduation sweep down with it.
+ * `org_id` is pinned on both sides — this ladder runs system-scoped, so the
+ * predicate IS the isolation boundary.
+ */
+function evidenceIntentArm(intentCond: SQL): SQL {
+  return sql`(${aiAgentOpEvidence.sourceKind} = 'intent'
+     AND ${aiAgentOpEvidence.sourceId} ~ '^[0-9a-fA-F-]{36}$'
+     AND EXISTS (SELECT 1 FROM ${actionIntents} i
+                  WHERE i.id = ${aiAgentOpEvidence.sourceId}::uuid
+                    AND i.org_id = ${aiAgentOpEvidence.orgId}
+                    AND ${intentCond}))`;
+}
+
+/**
+ * Arm B of every lane: the evidence row is a fix watch's verdict
+ * (`source_id` = `${watchId}:${opKey}`), that watch still exists in the same
+ * org, and `watchCond` (over alias `w`) holds for it. A watch deleted with its
+ * device fails this arm, so its evidence proves no origin and counts toward no
+ * lane's successes. Same guard and org pins as `evidenceIntentArm`.
+ */
+function evidenceWatchArm(watchCond: SQL): SQL {
+  return sql`(${aiAgentOpEvidence.sourceKind} = 'watch'
+     AND split_part(${aiAgentOpEvidence.sourceId}, ':', 1) ~ '^[0-9a-fA-F-]{36}$'
+     AND EXISTS (SELECT 1 FROM ${aiAgentFixWatches} w
+                  WHERE w.id = split_part(${aiAgentOpEvidence.sourceId}, ':', 1)::uuid
+                    AND w.org_id = ${aiAgentOpEvidence.orgId}
+                    AND ${watchCond}))`;
+}
+
+/** The watch's own intent (alias `wi`, org-pinned to the watch) exists and `intentCond` holds for it. */
+function watchIntentExists(intentCond: SQL): SQL {
+  return sql`EXISTS (SELECT 1 FROM ${actionIntents} wi
+                      WHERE wi.id = w.intent_id
+                        AND wi.org_id = w.org_id
+                        AND ${intentCond})`;
+}
+
+/**
+ * WISP-lane provenance: the evidence came from an intent a Wisp assessment
+ * filed, either as that intent's own row or through the fix watch that graded
+ * it (`ai_agent_fix_watches.intent_id`).
+ */
+const wispProvenance = sql`(
+  ${evidenceIntentArm(sql`i.trigger_kind = 'wisp_assessment'`)}
+  OR ${evidenceWatchArm(watchIntentExists(sql`wi.trigger_kind = 'wisp_assessment'`))}
+)`;
+
 /**
  * #4442 W05 — the SWEEP-lane provenance predicate shared by `sweepVerified`
  * and `sweepExecuted`.
@@ -209,48 +268,112 @@ function metricCount(metric: AiAgentEvidenceMetric): SQL<number> {
  *  - arm B: after W02 the sweep lane's `verified` rows are written by
  *    `recordWatchVerdictEvidence` — WATCH rows, whose `source_id` is
  *    `${watchId}:${opKey}`, not a bare uuid. A single-arm (intent-only) join
- *    would count ZERO verified and block every sweep key forever.
+ *    would count ZERO verified and block every sweep key forever. The watch's
+ *    subject alone is not sweep provenance (#12956 W02): a Wisp watch can carry
+ *    a subject too, so the watch's own intent must be a sweep intent. Every
+ *    sweep watch has one (`createSweepFixWatchRow` sets `intent_id`).
  *
- * The two regex guards are load-bearing, not defensive style: an unguarded
- * `::uuid` cast over a malformed `source_id` raises 22P02 and takes the whole
- * graduation sweep down with it. Both EXISTS sub-selects pin `org_id` on both
- * sides — this ladder runs from a system-scoped worker, so the predicate IS
- * the isolation boundary.
+ * Guards and org pins: see `evidenceIntentArm` / `evidenceWatchArm`.
  */
 const sweepProvenance = sql`(
-  (${aiAgentOpEvidence.sourceKind} = 'intent'
-     AND ${aiAgentOpEvidence.sourceId} ~ '^[0-9a-fA-F-]{36}$'
-     AND EXISTS (SELECT 1 FROM ${actionIntents} i
-                  WHERE i.id = ${aiAgentOpEvidence.sourceId}::uuid
-                    AND i.org_id = ${aiAgentOpEvidence.orgId}
-                    AND i.trigger_kind = 'sweep_finding'))
-  OR (${aiAgentOpEvidence.sourceKind} = 'watch'
-     AND split_part(${aiAgentOpEvidence.sourceId}, ':', 1) ~ '^[0-9a-fA-F-]{36}$'
-     AND EXISTS (SELECT 1 FROM ${aiAgentFixWatches} w
-                  WHERE w.id = split_part(${aiAgentOpEvidence.sourceId}, ':', 1)::uuid
-                    AND w.org_id = ${aiAgentOpEvidence.orgId}
-                    AND w.subject_kind IS NOT NULL))
+  ${evidenceIntentArm(sql`i.trigger_kind = 'sweep_finding'`)}
+  OR ${evidenceWatchArm(sql`w.subject_kind IS NOT NULL AND ${watchIntentExists(sql`wi.trigger_kind = 'sweep_finding'`)}`)}
 )`;
 
-/** The sweep-lane subset of `verified` — what `sweepPromoteThreshold` is measured against. */
-const sweepVerifiedCount = sql<number>`COUNT(*) FILTER (WHERE ${aiAgentOpEvidence.metric} = 'verified' AND ${sweepProvenance})::int`;
+/**
+ * ORDINARY-lane (alert/triage, sweep included) provenance (#12956 W02): the
+ * evidence's intent row exists and is not Wisp's, or its watch row exists and
+ * that watch's intent is absent (an act run) or not Wisp's.
+ *
+ * POSITIVE, never `NOT wispProvenance`: a watch deleted with its device makes
+ * both lanes' EXISTS false, so "not Wisp" would hand its orphaned evidence to
+ * this lane. Orphaned evidence counts toward no lane's successes.
+ */
+const ordinaryProvenance = sql`(
+  ${evidenceIntentArm(sql`i.trigger_kind IS DISTINCT FROM 'wisp_assessment'`)}
+  OR ${evidenceWatchArm(sql`(w.intent_id IS NULL OR ${watchIntentExists(sql`wi.trigger_kind IS DISTINCT FROM 'wisp_assessment'`)})`)}
+)`;
 
 /**
- * The sweep-lane subset of `executed` — the key's sweep-lane EXPOSURE. The
- * sweep bar applies only when this is `> 0` (see `firstBlockedReason`).
+ * The success metrics a lane counts, as SQL literals (not bound parameters),
+ * so the compiled FILTER reads the metric it counts.
  */
-const sweepExecutedCount = sql<number>`COUNT(*) FILTER (WHERE ${aiAgentOpEvidence.metric} = 'executed' AND ${sweepProvenance})::int`;
+const SUCCESS_METRIC_LITERAL = {
+  executed: sql`'executed'`,
+  verified: sql`'verified'`,
+} as const;
 
-/** The six counters + the window's earliest `verified`, selected identically everywhere. */
+/** `metric` rows of one lane. */
+function laneCount(metric: keyof typeof SUCCESS_METRIC_LITERAL, provenance: SQL): SQL<number> {
+  return sql<number>`COUNT(*) FILTER (WHERE ${aiAgentOpEvidence.metric} = ${SUCCESS_METRIC_LITERAL[metric]} AND ${provenance})::int`;
+}
+
+/** The earliest `verified` row of one lane — what `too_recent` is measured from. */
+function laneFirstVerifiedAt(provenance: SQL): SQL<unknown> {
+  return sql<unknown>`MIN(${aiAgentOpEvidence.occurredAt}) FILTER (WHERE ${aiAgentOpEvidence.metric} = 'verified' AND ${provenance})`;
+}
+
+/**
+ * The six counters + the window's earliest `verified`, selected identically
+ * everywhere.
+ *
+ * #12956 W02 (plan D9): `executed`, `verified` and `firstVerifiedAt` are the
+ * ORDINARY lane's, from positive non-Wisp provenance only, so Wisp's successes
+ * never qualify ordinary promotion. `sweepVerified`/`sweepExecuted` are the
+ * sweep subset of that lane. `failed` and `recurred` carry NO provenance
+ * filter: a failure or recurrence from any lane, or from evidence whose watch
+ * is gone, blocks every lane.
+ */
 const WINDOW_SELECT = {
-  executed: metricCount('executed'),
-  verified: metricCount('verified'),
-  sweepVerified: sweepVerifiedCount,
-  sweepExecuted: sweepExecutedCount,
+  executed: laneCount('executed', ordinaryProvenance),
+  verified: laneCount('verified', ordinaryProvenance),
+  sweepVerified: laneCount('verified', sweepProvenance),
+  sweepExecuted: laneCount('executed', sweepProvenance),
   failed: metricCount('failed'),
   recurred: metricCount('recurred'),
-  firstVerifiedAt: sql<unknown>`MIN(${aiAgentOpEvidence.occurredAt}) ${metricFilter('verified')}`,
+  firstVerifiedAt: laneFirstVerifiedAt(ordinaryProvenance),
 } as const;
+
+/**
+ * Wisp's own lane of one key (#12956 W02, plan D9). `assessmentExecuted`,
+ * `assessmentVerified` and `assessmentFirstVerifiedAt` count only evidence with
+ * positive Wisp provenance; `failed` and `recurred` count every lane, as in the
+ * ordinary window, so a failure anywhere blocks Wisp too.
+ */
+export interface AssessmentWindow {
+  assessmentExecuted: number;
+  assessmentVerified: number;
+  failed: number;
+  recurred: number;
+  assessmentFirstVerifiedAt: string | null;
+}
+
+const ASSESSMENT_WINDOW_SELECT = {
+  assessmentExecuted: laneCount('executed', wispProvenance),
+  assessmentVerified: laneCount('verified', wispProvenance),
+  failed: metricCount('failed'),
+  recurred: metricCount('recurred'),
+  assessmentFirstVerifiedAt: laneFirstVerifiedAt(wispProvenance),
+} as const;
+
+interface RawAssessmentWindowRow {
+  opKey: string;
+  assessmentExecuted: number;
+  assessmentVerified: number;
+  failed: number;
+  recurred: number;
+  assessmentFirstVerifiedAt: unknown;
+}
+
+function toAssessmentWindow(row: RawAssessmentWindowRow | undefined): AssessmentWindow {
+  return {
+    assessmentExecuted: Number(row?.assessmentExecuted ?? 0),
+    assessmentVerified: Number(row?.assessmentVerified ?? 0),
+    failed: Number(row?.failed ?? 0),
+    recurred: Number(row?.recurred ?? 0),
+    assessmentFirstVerifiedAt: toIso(row?.assessmentFirstVerifiedAt),
+  };
+}
 
 interface RawWindowRow {
   executed: number;
@@ -362,6 +485,72 @@ function firstBlockedReason(
   }
   if (window.firstVerifiedAt === null) return 'too_recent';
   const firstVerifiedMs = new Date(window.firstVerifiedAt).getTime();
+  if (Number.isNaN(firstVerifiedMs) || now.getTime() - firstVerifiedMs < MIN_AGE_MS) return 'too_recent';
+  return null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Wisp's assessment lane (#12956 W02, plan D9, spec §4.5)
+ * ------------------------------------------------------------------ */
+
+/** Wisp's lane of one key, as the trust report shows it (`WispTrustOperationRow.graduation`). */
+export type WispAssessmentGraduation = NonNullable<WispTrustOperationRow['graduation']>;
+
+/**
+ * Wisp's bar: `max(promoteThreshold, sweepPromoteThreshold)`. Wisp chooses its
+ * own targets, as a sweep does, so it never clears a lower bar than either the
+ * ordinary or the sweep lane (spec §4.5).
+ */
+export function assessmentPromoteBar(t: { promoteThreshold: number; sweepPromoteThreshold: number }): number {
+  return Math.max(t.promoteThreshold, t.sweepPromoteThreshold);
+}
+
+export interface AssessmentEligibilityInput {
+  opKey: string;
+  window: AssessmentWindow;
+  /** The PARTNER baseline row's `actAssets.supervisedActionKeys` — the CEILING. */
+  partnerCeilingKeys: string[];
+  /** The EFFECTIVE (C3-merged) `actAssets.supervisedActionKeys` — the GRANT. */
+  orgGrantedKeys: string[];
+  promoteThreshold: number;
+  sweepPromoteThreshold: number;
+  now: Date;
+}
+
+/**
+ * The ordinary ladder's checks, in its order, over Wisp's own counts:
+ * `not_policy_decidable`, `needs_partner_baseline`, `has_failures` (a failure
+ * or recurrence in ANY lane), `below_assessment_threshold` (Wisp-verified
+ * fixes against `assessmentPromoteBar`), `too_recent` (the first Wisp-verified
+ * fix younger than the minimum age). Ordinary and sweep successes never reach
+ * these counts, so they cannot arm Wisp, and Wisp's never reach the ordinary
+ * ladder (spec §8, decision 6).
+ *
+ * `promoted` is the grant, exactly as the ordinary ladder reads it: the org's
+ * effective supervised keys hold the key. It is reported beside the blocked
+ * reason, not derived from it; W03 combines the two.
+ */
+export function evaluateAssessmentEligibility(input: AssessmentEligibilityInput): WispAssessmentGraduation {
+  const bar = assessmentPromoteBar(input);
+  return {
+    assessmentVerified: input.window.assessmentVerified,
+    bar,
+    blockedReason: firstAssessmentBlockedReason(input, bar),
+    promoted: input.orgGrantedKeys.includes(input.opKey),
+  };
+}
+
+function firstAssessmentBlockedReason(
+  input: AssessmentEligibilityInput,
+  bar: number,
+): WispAssessmentBlockedReason | null {
+  const { opKey, window, partnerCeilingKeys, now } = input;
+  if (!isPolicyDecidableKey(opKey)) return 'not_policy_decidable';
+  if (!partnerCeilingKeys.includes(opKey)) return 'needs_partner_baseline';
+  if (window.failed > 0 || window.recurred > 0) return 'has_failures';
+  if (window.assessmentVerified < bar) return 'below_assessment_threshold';
+  if (window.assessmentFirstVerifiedAt === null) return 'too_recent';
+  const firstVerifiedMs = new Date(window.assessmentFirstVerifiedAt).getTime();
   if (Number.isNaN(firstVerifiedMs) || now.getTime() - firstVerifiedMs < MIN_AGE_MS) return 'too_recent';
   return null;
 }
@@ -714,9 +903,84 @@ export async function loadGraduationRows(
 }
 
 /**
+ * Wisp's lane for each of `opKeys` in one org (#12956 W02) — the read the
+ * trust report calls (`WispTrustOperationRow.graduation`). Returns `null` when
+ * the org has no effective triage agent: Wisp shares the org's triage agent
+ * (`wisp/assessment.ts` admits its runs as `kind: 'triage'`), so with none
+ * there is no lane to report. Otherwise every requested key is in the map;
+ * a key with no evidence reads as zero.
+ *
+ * One statement for all keys: the window is the ordinary one (trailing
+ * 30 days, bounded below at the key's `demoted_at`), read with a LEFT JOIN to
+ * that key's graduation row, as `loadGraduationRows` does.
+ *
+ * Runs under a system context (the partner ceiling is invisible to an org
+ * token). The CALLER must have authorized `orgId` first.
+ */
+export async function loadWispAssessmentGraduations(
+  orgId: string,
+  opKeys: readonly string[],
+): Promise<Map<string, WispAssessmentGraduation> | null> {
+  return inSystemDbContext(async () => {
+    const resolved = await resolveEffectiveAgentSystem(orgId, 'triage');
+    if (!resolved) return null;
+    const agentId = resolved.agentId;
+    const keys = [...new Set(opKeys)];
+    const result = new Map<string, WispAssessmentGraduation>();
+    if (keys.length === 0) return result;
+
+    const context = await loadPolicyContext(orgId, agentId);
+    const rows = await db
+      .select({ opKey: aiAgentOpEvidence.opKey, ...ASSESSMENT_WINDOW_SELECT })
+      .from(aiAgentOpEvidence)
+      .leftJoin(aiAgentGraduation, and(
+        eq(aiAgentGraduation.orgId, aiAgentOpEvidence.orgId),
+        eq(aiAgentGraduation.agentId, aiAgentOpEvidence.agentId),
+        eq(aiAgentGraduation.opKey, aiAgentOpEvidence.opKey),
+      ))
+      .where(and(
+        eq(aiAgentOpEvidence.orgId, orgId),
+        eq(aiAgentOpEvidence.agentId, agentId),
+        eq(aiAgentOpEvidence.namespace, GRADUATION_NAMESPACE),
+        inArray(aiAgentOpEvidence.opKey, keys),
+        sql`${aiAgentOpEvidence.occurredAt} > ${windowLowerBound(sql`${aiAgentGraduation.demotedAt}`)}`,
+      ))
+      .groupBy(aiAgentOpEvidence.opKey);
+
+    const byKey = new Map((rows as RawAssessmentWindowRow[]).map((row) => [row.opKey, row]));
+    const now = new Date();
+    for (const opKey of keys) {
+      result.set(opKey, evaluateAssessmentEligibility({
+        opKey,
+        window: toAssessmentWindow(byKey.get(opKey)),
+        partnerCeilingKeys: context.partnerCeilingKeys,
+        orgGrantedKeys: context.orgGrantedKeys,
+        promoteThreshold: context.promoteThreshold,
+        sweepPromoteThreshold: context.sweepPromoteThreshold,
+        now,
+      }));
+    }
+    return result;
+  });
+}
+
+/** One key of `loadWispAssessmentGraduations`; `null` when the org has no triage agent. */
+export async function loadWispAssessmentGraduation(
+  orgId: string,
+  opKey: string,
+): Promise<WispAssessmentGraduation | null> {
+  const lanes = await loadWispAssessmentGraduations(orgId, [opKey]);
+  return lanes?.get(opKey) ?? null;
+}
+
+/**
  * Act-mode operation reliability for the same agent over the same trailing
  * window. `act_op` keys are the manifest's dot keys, never graduated — this is
  * a reliability read only, so there is no `demoted_at` bound to apply.
+ *
+ * Plain metric counts, not `WINDOW_SELECT`'s lane counters: act-op evidence is
+ * `act_execution` rows and act-run watch rows, which carry no intent, so the
+ * policy-key lanes' provenance does not apply to it (#12956 W02).
  */
 export async function loadActOpReliability(
   orgId: string,
@@ -726,10 +990,10 @@ export async function loadActOpReliability(
     const rows = await db
       .select({
         opKey: aiAgentOpEvidence.opKey,
-        executed: WINDOW_SELECT.executed,
-        verified: WINDOW_SELECT.verified,
-        failed: WINDOW_SELECT.failed,
-        recurred: WINDOW_SELECT.recurred,
+        executed: metricCount('executed'),
+        verified: metricCount('verified'),
+        failed: metricCount('failed'),
+        recurred: metricCount('recurred'),
       })
       .from(aiAgentOpEvidence)
       .where(and(

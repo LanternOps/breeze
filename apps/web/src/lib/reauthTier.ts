@@ -3,18 +3,32 @@ import { fetchWithAuth } from '../stores/auth';
 import { pickReauthTier, type ReauthTier } from '../components/settings/StepUpPrompt';
 
 /**
+ * Why `discoverReauthTier` could not read the factors. `twoFactorUnavailable`
+ * is true when the server has two-factor authentication turned off: every
+ * passkey and MFA route then answers 404 (`mfaDisabledResponse`), so no step-up
+ * can be proved and trying again cannot help.
+ */
+export class ReauthDiscoveryError extends Error {
+  constructor(readonly twoFactorUnavailable: boolean) {
+    super(twoFactorUnavailable ? 'two-factor authentication is not available on this server' : 'factor discovery failed');
+    this.name = 'ReauthDiscoveryError';
+  }
+}
+
+/**
  * The caller's strongest step-up factor, read live: `GET /users/me` for the
  * MFA method and whether an authenticator app is enrolled (#10650), and
- * `GET /auth/passkeys` for the passkey count. Throws when either read fails or
- * comes back malformed, so the caller can say the prompt could not open.
+ * `GET /auth/passkeys` for the passkey count. Throws `ReauthDiscoveryError`
+ * when either read fails or comes back malformed, so the caller can say the
+ * prompt could not open (and whether two-factor authentication is off).
  */
 export async function discoverReauthTier(): Promise<ReauthTier> {
   const [userResponse, passkeyResponse] = await Promise.all([fetchWithAuth('/users/me'), fetchWithAuth('/auth/passkeys')]);
-  if (!userResponse.ok || !passkeyResponse.ok) throw new Error('factor discovery failed');
+  if (!userResponse.ok || !passkeyResponse.ok) throw new ReauthDiscoveryError(userResponse.ok && passkeyResponse.status === 404);
   const user = await userResponse.json() as { mfaMethod?: string | null; totpEnrolled?: boolean } | null;
   const passkeyData = await passkeyResponse.json() as unknown;
   const passkeys = Array.isArray(passkeyData) ? passkeyData : (passkeyData as { passkeys?: unknown[] } | null)?.passkeys;
-  if (!user || typeof user !== 'object' || !Array.isArray(passkeys)) throw new Error('factor discovery failed');
+  if (!user || typeof user !== 'object' || !Array.isArray(passkeys)) throw new ReauthDiscoveryError(false);
   return pickReauthTier(passkeys.length, user.mfaMethod ?? null, user.totpEnrolled);
 }
 

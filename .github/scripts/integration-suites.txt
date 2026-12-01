@@ -486,3 +486,13 @@ suite wisp sources apps/api/src/services/aiTools.ts
 suite wisp sources apps/api/src/services/aiToolsArtifacts.ts
 suite wisp sources apps/api/src/services/aiToolsWisp.ts
 suite wisp sources apps/api/src/services/orgMerge.ts
+# W02 (#12956): wispDisposition.integration drives a released Wisp command end to end (agent WS, relay, policy).
+suite wisp sources apps/api/src/routes/agentWs.ts
+suite wisp sources apps/api/src/services/agentCommandRelay.ts
+suite wisp sources apps/api/src/services/aiRemoteToolsPolicy.ts
+suite wisp sources apps/api/src/services/partnerTrust.commands.ts
+# W02 (#12956): wispFixWatch / wispMonitoringClock drive the fix watch and the heartbeat ingest route.
+suite wisp sources apps/api/src/services/aiAgents/fixWatch.ts
+suite wisp sources apps/api/src/routes/agents/heartbeat.ts
+# W02 (#12956): wispRelease.integration reads Wisp's graduation lane after the watch's verdict.
+suite wisp sources apps/api/src/services/aiAgents/graduationService.ts

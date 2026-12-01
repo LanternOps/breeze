@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CONCERN_PROPOSAL_STATES, WISP_PROPOSAL_REFUSAL_CODES } from '@breeze/shared';
+import { CONCERN_PROPOSAL_STATES, PROPOSAL_VERIFICATION_STATES, WISP_PROPOSAL_REFUSAL_CODES } from '@breeze/shared';
 import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 const api = vi.hoisted(() => ({
@@ -509,6 +509,109 @@ describe('WispConcernsPanel: what became of the proposal (#12956)', () => {
     await mountWith([concern('a', 'high', { proposal: proposal({ state: 'would_do', targetSummary: '<img src=x onerror="alert(1)">' }) })]);
     expect(card().querySelector('img')).toBeNull();
     expect(card()).toHaveTextContent('<img src=x onerror="alert(1)">');
+  });
+});
+
+describe('WispConcernsPanel: whether the fix held, and why an approved fix was not run (#12956 W02)', () => {
+  const LABEL = 'Restart service "Spooler" on KIOSK-01';
+  const SIGNATURE = 'manage_services(deviceId=6eae0f70-0000-4000-8000-000000000000, action=restart, serviceName=Spooler)';
+  const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const text = () => screen.getByTestId('wisp-concern-proposal-text-a').textContent ?? '';
+  /** No key, no op key, no uuid, no `snake_case` code: text for a person. */
+  const expectPersonText = (s: string) => {
+    expect(s).not.toMatch(/wispConcerns\./);
+    expect(s).not.toMatch(/manage_services|restart\b:/);
+    expect(s).not.toMatch(UUID);
+    expect(s).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
+  };
+
+  it.each(PROPOSAL_VERIFICATION_STATES)('a done card with verification %s says so in words, with the action label', async (verification) => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state: 'done', verification, targetSummary: SIGNATURE, actionLabel: LABEL }),
+    })]);
+    const line = screen.getByTestId('wisp-concern-verification-a');
+    expect(line).toHaveAttribute('data-verification', verification);
+    expect(text()).toContain(LABEL);
+    expect(text()).not.toContain(SIGNATURE);
+    expectPersonText(text());
+  });
+
+  it('every verification state reads differently', async () => {
+    const seen = new Set<string>();
+    for (const verification of PROPOSAL_VERIFICATION_STATES) {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state: 'done', verification, actionLabel: LABEL }) })]);
+      seen.add(text());
+      cleanup();
+    }
+    expect(seen.size).toBe(PROPOSAL_VERIFICATION_STATES.length);
+  });
+
+  it('held, did not hold and could not tell are each stated plainly', async () => {
+    const said = async (verification: string) => {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state: 'done', verification, actionLabel: LABEL }) })]);
+      const s = text();
+      cleanup();
+      return s;
+    };
+    expect(await said('held')).toMatch(/It held\./);
+    expect(await said('did_not_hold')).toMatch(/did not hold/);
+    expect(await said('unknown')).toMatch(/could not tell/);
+  });
+
+  it('a done card from an older API (no verification) shows no verification line', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'done', actionLabel: LABEL }) })]);
+    expect(screen.queryByTestId('wisp-concern-verification-a')).toBeNull();
+    expect(text()).toContain(LABEL);
+  });
+
+  it.each(CONCERN_PROPOSAL_STATES.filter((s) => s !== 'done'))('a %s card never shows a verification line, whatever the wire says', async (state) => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state, verification: 'held', refusal: state === 'refused' ? 'create_refused' : null, actionLabel: LABEL }),
+    })]);
+    expect(screen.queryByTestId('wisp-concern-verification-a')).toBeNull();
+    expect(text()).not.toMatch(/held/i);
+  });
+
+  it('service running: the card says the approved restart was not run because the service was running', async () => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state: 'not_run', notRun: 'service_running', targetSummary: SIGNATURE, actionLabel: LABEL }),
+    })]);
+    expect(screen.getByTestId('wisp-concern-proposal-a')).toHaveAttribute('data-not-run', 'service_running');
+    expect(text()).toBe(`Not run: ${LABEL}. The service was running when it was approved.`);
+    expectPersonText(text());
+  });
+
+  it('unconfirmed: the card says monitoring could not confirm the service was down', async () => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state: 'not_run', notRun: 'unconfirmed', targetSummary: SIGNATURE, actionLabel: LABEL }),
+    })]);
+    expect(screen.getByTestId('wisp-concern-proposal-a')).toHaveAttribute('data-not-run', 'unconfirmed');
+    expect(text()).toBe(`Not run: ${LABEL}. Monitoring could not confirm the service was down at release.`);
+    expectPersonText(text());
+  });
+
+  it('a not-run card whose reason this build does not know still says it was not run, and nothing was sent', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'not_run', notRun: 'cosmic_rays', actionLabel: LABEL }) })]);
+    expect(text()).toMatch(/^Not run: /);
+    expect(text()).toMatch(/nothing was sent/i);
+    expect(text()).not.toContain('cosmic_rays');
+    expectPersonText(text());
+  });
+
+  it('the not-run reasons and the fallback each read differently', async () => {
+    const seen = new Set<string>();
+    for (const notRun of ['service_running', 'unconfirmed', null]) {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state: 'not_run', notRun, actionLabel: LABEL }) })]);
+      seen.add(text());
+      cleanup();
+    }
+    expect(seen.size).toBe(3);
+  });
+
+  it('a not-run card never claims the fix ran or held', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'not_run', notRun: 'unconfirmed', verification: 'held', actionLabel: LABEL }) })]);
+    expect(screen.queryByTestId('wisp-concern-verification-a')).toBeNull();
+    expect(text()).not.toMatch(/Wisp did|held/i);
   });
 });
 

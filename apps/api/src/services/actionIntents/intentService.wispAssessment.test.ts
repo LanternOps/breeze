@@ -232,6 +232,7 @@ vi.mock('./intentApprovers', () => ({
   resolveAgentIntentApprovers: h.mocks.resolveAgentIntentApprovers,
   resolveIntentTargetScope: h.mocks.resolveIntentTargetScope,
   isOrgWideGovernanceIntent: () => false,
+  DEVICE_COMPLETE_TARGET_TOOLS: new Set(['execute_command', 'manage_services', 'remediate_vulnerability', 'run_script']),
 }));
 vi.mock('../../middleware/auth', () => ({
   dbAccessContextFromAuth: vi.fn((auth: { scope: string; orgId: string | null; accessibleOrgIds: string[] | null; user: { id: string } }) => ({
@@ -266,6 +267,26 @@ vi.mock('../../config/env', () => ({
   flowApprovalTtlHours: () => 24,
 }));
 vi.mock('./policyDecide', () => ({ attemptPolicyDecision: h.mocks.attemptPolicyDecision }));
+// #12956 W02 (wave map C7): the identity and the effect guard run against real
+// Postgres in wispEffectGuard.integration.test.ts. Here they are seams, so a
+// case can drive each guard outcome and see what createActionIntent does with it.
+const guard = vi.hoisted(() => ({
+  identityOk: true,
+  resolveWispProposalIdentity: vi.fn(async () => ({
+    ok: true as const, opKey: 'manage_services:restart', effectKey: `sha256:${'e'.repeat(64)}`, rule: 'case_insensitive' as const,
+  })),
+  runWispEffectGuard: vi.fn(async (): Promise<unknown> => ({ kind: 'free' })),
+}));
+vi.mock('../wisp/effectIdentity', () => ({
+  wispEffectIdentity: vi.fn(() => (guard.identityOk
+    ? { ok: true, opKey: 'manage_services:restart', effectKey: `sha256:${'e'.repeat(64)}` }
+    : { ok: false, reason: 'op_key_too_long' })),
+}));
+vi.mock('./wispEffectGuard', () => ({
+  resolveWispProposalIdentity: guard.resolveWispProposalIdentity,
+  runWispEffectGuard: guard.runWispEffectGuard,
+}));
+
 vi.mock('drizzle-orm', () => ({
   eq: vi.fn((...args: unknown[]) => ({ op: 'eq', args })),
   and: vi.fn((...args: unknown[]) => ({ op: 'and', args })),
@@ -418,6 +439,8 @@ function reset() {
 beforeEach(() => {
   reset();
   vi.clearAllMocks();
+  guard.identityOk = true;
+  guard.runWispEffectGuard.mockResolvedValue({ kind: 'free' });
   run = makeRun();
   mocks.resolveWritableToolOrgId.mockReturnValue({ orgId: ORG_ID });
   mocks.checkGuardrails.mockReturnValue({
@@ -647,6 +670,97 @@ describe('createActionIntent — wispAssessment at ask', () => {
     expect(state.outboxInserts).toHaveLength(0);
     expect(mocks.createNotification).not.toHaveBeenCalled();
     expect(mocks.recordActionIntentEvent).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W02: identity and the effect guard (wave map C7)
+// ---------------------------------------------------------------------------
+
+describe('createActionIntent — the effect guard (W02)', () => {
+  const holderRow = {
+    id: 'holder',
+    status: 'pending_approval',
+    errorCode: null,
+    actionName: 'manage_services',
+    argumentDigest: 'digest-of-the-holder',
+    source: 'ai_agent',
+    expiresAt: new Date(),
+    approvalExpiresAt: new Date(),
+    result: null,
+  };
+
+  it('stamps the op and effect keys from the full arguments on the insert', async () => {
+    queueAgentContext();
+    await createActionIntent(agentAuth, { ...base, ...wisp() });
+    expect(guard.resolveWispProposalIdentity).toHaveBeenCalledWith({
+      orgId: ORG_ID, deviceId: DEV, toolName: 'manage_services', fullArgs: base.input,
+    });
+    expect(state.insertedIntents[0]).toMatchObject({
+      wispOpKey: 'manage_services:restart',
+      wispEffectKey: `sha256:${'e'.repeat(64)}`,
+    });
+  });
+
+  it('guards on the scoped device, with the record-only flag of the new proposal', async () => {
+    queueAgentContext();
+    await createActionIntent(agentAuth, { ...base, ...wisp({ level: 'record_only' }) });
+    expect(guard.runWispEffectGuard).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: ORG_ID, deviceId: DEV, effectKey: `sha256:${'e'.repeat(64)}`, rule: 'case_insensitive', newIsRecordOnly: true,
+    }));
+  });
+
+  it('a guarded proposal stores nothing and returns the holder as effectGuardedBy', async () => {
+    queueAgentContext();
+    guard.runWispEffectGuard.mockResolvedValue({ kind: 'guarded', holder: { intentId: 'holder', status: 'pending_approval' } });
+    state.selectIntentResults.push([holderRow]);
+    const out = await createActionIntent(agentAuth, { ...base, ...wisp() });
+    expect(out).toMatchObject({
+      id: 'holder',
+      replayed: true,
+      approvalRequestIds: [],
+      effectGuardedBy: { intentId: 'holder', status: 'pending_approval' },
+    });
+    expect(state.insertedIntents).toHaveLength(0);
+    expect(state.approvalInserts).toHaveLength(0);
+    expect(state.outboxInserts).toHaveLength(0);
+    expect(mocks.createNotification).not.toHaveBeenCalled();
+    expect(mocks.recordActionIntentEvent).not.toHaveBeenCalled();
+  });
+
+  it('the own row read under the lock is a plain replay (no effectGuardedBy)', async () => {
+    queueAgentContext();
+    guard.runWispEffectGuard.mockResolvedValue({ kind: 'own', own: { ...holderRow, id: 'mine' } });
+    state.selectApprovalResults.push([{ id: 'approval-mine', userId: APPROVER_1 }]);
+    const out = await createActionIntent(agentAuth, { ...base, ...wisp() });
+    expect(out).toMatchObject({ id: 'mine', replayed: true, approvalRequestIds: ['approval-mine'] });
+    expect(out.effectGuardedBy).toBeUndefined();
+    expect(state.insertedIntents).toHaveLength(0);
+  });
+
+  it('a guard that throws is a fault: nothing stored, fanout_failed', async () => {
+    queueAgentContext();
+    guard.runWispEffectGuard.mockRejectedValue(new Error('lock wait'));
+    await expect(createActionIntent(agentAuth, { ...base, ...wisp() })).rejects.toMatchObject({ code: 'fanout_failed' });
+    expect(state.insertedIntents).toHaveLength(0);
+  });
+
+  it('an unkeyable proposal is refused wisp_effect_unkeyable before any read', async () => {
+    guard.identityOk = false;
+    await expect(createActionIntent(agentAuth, { ...base, ...wisp() })).rejects.toMatchObject({ code: 'wisp_effect_unkeyable' });
+    expect(state.selectRunResults).toHaveLength(0);
+    expect(guard.runWispEffectGuard).not.toHaveBeenCalled();
+    expect(state.insertedIntents).toHaveLength(0);
+  });
+
+  it('a non-Wisp caller is never keyed or guarded (control)', async () => {
+    state.selectRunResults.push([makeRun({ profile: null, grantId: null })]);
+    state.selectAgentResults.push([{ id: AGENT_ID, name: 'Assessment agent' }]);
+    state.selectDeviceResults.push([{ id: DEV, orgId: ORG_ID, siteId: SITE_ID, hostname: 'host-1', displayName: null }]);
+    await createActionIntent(agentAuth, { ...base, scope: { deviceId: DEV } });
+    expect(guard.resolveWispProposalIdentity).not.toHaveBeenCalled();
+    expect(guard.runWispEffectGuard).not.toHaveBeenCalled();
+    expect(state.insertedIntents[0]).toMatchObject({ wispOpKey: null, wispEffectKey: null });
   });
 });
 

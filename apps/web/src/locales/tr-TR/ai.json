@@ -1143,6 +1143,11 @@
       "accepted": "Onaylandı, çalışıyor: {{target}}",
       "done": "Wisp yaptı: {{target}}",
       "failed": "Başarısız: {{target}}",
+      "not_run": {
+        "service_running": "Çalıştırılmadı: {{target}}. Onaylandığında hizmet çalışıyordu.",
+        "unconfirmed": "Çalıştırılmadı: {{target}}. İzleme, çalıştırılmadan hemen önce hizmetin durmuş olduğunu doğrulayamadı.",
+        "other": "Çalıştırılmadı: {{target}}. Breeze çalıştırmadan önce durdurdu; bu yüzden hiçbir şey gönderilmedi."
+      },
       "declined": "Reddedildi: {{target}}",
       "expired": "Zamanında karara bağlanmadı: {{target}}",
       "withdrawn": "Geri çekildi: {{target}}",
@@ -1166,6 +1171,13 @@
         "effect_unpinnable": "Bunun neyi değiştireceği belirlenemedi.",
         "script_not_runnable": "Önerilen betik çalıştırılamıyor.",
         "create_refused": "Breeze onayı oluşturmayı reddetti."
+      },
+      "verification": {
+        "checking": "Wisp bunu yaptı: {{target}}. Düzelmenin kalıcı olup olmadığı kontrol ediliyor.",
+        "held": "Wisp bunu yaptı: {{target}}. Düzelme kalıcı oldu.",
+        "did_not_hold": "Wisp bunu yaptı: {{target}}. Düzelme kalıcı olmadı: sorun geri geldi.",
+        "unknown": "Wisp bunu yaptı: {{target}}. Breeze düzelmenin kalıcı olup olmadığını belirleyemedi.",
+        "not_checked": "Wisp bunu yaptı: {{target}}. Breeze bu tür bir düzeltmeyi kontrol edemez."
       }
     },
     "review": {

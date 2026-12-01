@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CONCERN_PROPOSAL_STATES, WISP_PROPOSAL_REFUSAL_CODES } from '@breeze/shared';
+import { CONCERN_PROPOSAL_STATES, PROPOSAL_VERIFICATION_STATES, WISP_PROPOSAL_REFUSAL_CODES } from '@breeze/shared';
 import { parseConcernProposal } from './wispConcernProposal';
+// Real proposals as the concerns route answers them, written by
+// apps/api/src/__tests__/integration/wispConcerns.integration.test.ts
+// (WISP_TRUST_FIXTURE_DIR=<this directory>).
+import concernProposals from './__fixtures__/wispTrust/concern-proposals.json';
 
 const I1 = '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01';
 const wire = (extra: Record<string, unknown> = {}) => ({
@@ -12,6 +16,8 @@ const wire = (extra: Record<string, unknown> = {}) => ({
   decidedBy: null,
   refusal: null,
   at: '2026-12-01T08:00:00.000Z',
+  verification: null,
+  notRun: null,
   ...extra,
 });
 
@@ -82,7 +88,62 @@ describe('parseConcernProposal (#12956 wave map C8)', () => {
     expect(parsed?.targetSummary).toBe(wire().targetSummary);
   });
 
+  // W02 (wave map C8): whether a done fix held, and why an approved proposal
+  // was not run. Each is kept only on the state it describes, so a newer or
+  // confused server can never put "held" on a card that did not run.
+  it.each(PROPOSAL_VERIFICATION_STATES)('keeps the verification %s on a done proposal', (verification) => {
+    expect(parseConcernProposal(wire({ state: 'done', verification }))?.verification).toBe(verification);
+  });
+
+  it.each(CONCERN_PROPOSAL_STATES.filter((s) => s !== 'done'))('a %s proposal carries no verification, whatever the wire says', (state) => {
+    const refusal = state === 'refused' ? 'target_not_in_org' : null;
+    expect(parseConcernProposal(wire({ state, refusal, verification: 'held' }))?.verification).toBeNull();
+  });
+
+  it.each([
+    ['absent (an older API)', undefined],
+    ['null', null],
+    ['a value this build does not know', 'probably_held'],
+    ['not a string', 1],
+  ])('a done proposal whose verification is %s reads as null, and the proposal still parses', (_what, verification) => {
+    const parsed = parseConcernProposal(wire({ state: 'done', verification }));
+    expect(parsed?.state).toBe('done');
+    expect(parsed?.verification).toBeNull();
+  });
+
+  it.each(['service_running', 'unconfirmed'] as const)('keeps the not-run reason %s on a not_run proposal', (notRun) => {
+    expect(parseConcernProposal(wire({ state: 'not_run', notRun }))?.notRun).toBe(notRun);
+  });
+
+  it.each(CONCERN_PROPOSAL_STATES.filter((s) => s !== 'not_run'))('a %s proposal carries no not-run reason, whatever the wire says', (state) => {
+    const refusal = state === 'refused' ? 'target_not_in_org' : null;
+    expect(parseConcernProposal(wire({ state, refusal, notRun: 'service_running' }))?.notRun).toBeNull();
+  });
+
+  it.each([
+    ['absent (an older API)', undefined],
+    ['null', null],
+    ['a value this build does not know', 'service_on_fire'],
+    ['not a string', true],
+  ])('a not_run proposal whose reason is %s reads as null, and the proposal still parses', (_what, notRun) => {
+    const parsed = parseConcernProposal(wire({ state: 'not_run', notRun }));
+    expect(parsed?.state).toBe('not_run');
+    expect(parsed?.notRun).toBeNull();
+  });
+
   it('drops fields the contract does not name', () => {
     expect(parseConcernProposal(wire({ arguments: { script: 'rm -rf' } }))).not.toHaveProperty('arguments');
+  });
+});
+
+describe('parseConcernProposal accepts the route\'s real proposals', () => {
+  it.each(Object.entries(concernProposals))('%s', (_name, wireProposal) => {
+    expect(parseConcernProposal(wireProposal)).toEqual(wireProposal);
+  });
+
+  it('carries the verification and the not-run reason', () => {
+    expect(parseConcernProposal(concernProposals.held)).toMatchObject({ state: 'done', verification: 'held', notRun: null });
+    expect(parseConcernProposal(concernProposals.running)).toMatchObject({ state: 'not_run', verification: null, notRun: 'service_running' });
+    expect(parseConcernProposal(concernProposals.unconfirmed)).toMatchObject({ state: 'not_run', notRun: 'unconfirmed' });
   });
 });

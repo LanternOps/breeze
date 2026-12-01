@@ -171,6 +171,7 @@ apps/api/src/__tests__/integration/topologyExecutePermission.integration.test.ts
 apps/api/src/__tests__/integration/tpmAttestation.integration.test.ts
 apps/api/src/__tests__/integration/webhookRetryBudget.integration.test.ts
 apps/api/src/__tests__/integration/wispConcernsReadinessSubjectMigration.integration.test.ts
+apps/api/src/__tests__/integration/wispLifecycleColumns.integration.test.ts
 apps/api/src/__tests__/integration/wispThreadsRls.integration.test.ts
 apps/api/src/__tests__/integration/workspaceEnrichmentByok.integration.test.ts
 apps/api/src/__tests__/integration/yaraBuiltinPack.integration.test.ts
@@ -195,6 +196,7 @@ apps/api/src/__tests__/site-ceiling-write-coverage.test.ts
 apps/api/src/__tests__/tpmBaselineWriters.contract.test.ts
 apps/api/src/__tests__/unassignedPoolContracts.test.ts
 apps/api/src/__tests__/unassignedPoolVisibility.contract.test.ts
+apps/api/src/__tests__/wispAckWriters.contract.test.ts
 apps/api/src/__tests__/zodUnitLength.contract.test.ts
 apps/api/src/config/agentInstallerOsFloor.test.ts
 apps/api/src/config/agentVersionServerVersionDecoupling.test.ts
@@ -338,6 +340,7 @@ apps/api/src/jobs/autopayWorker.test.ts
 apps/api/src/jobs/backupWorker.test.ts
 apps/api/src/jobs/edrProviderSync.test.ts
 apps/api/src/jobs/historyRetention/networkChangeEvents.test.ts
+apps/api/src/jobs/intentReleaseWorker.dispositionInventory.test.ts
 apps/api/src/jobs/metricAnomalyIncidentPublisher.test.ts
 apps/api/src/jobs/offlineDetector.legacyClosure.contract.test.ts
 apps/api/src/jobs/offlineDetector_reeval.test.ts
@@ -537,6 +540,7 @@ apps/api/src/services/callerVerification/writers.test.ts
 apps/api/src/services/capacityMetrics.test.ts
 apps/api/src/services/cisBenchmarkSafeguards.contract.test.ts
 apps/api/src/services/clientAiTools.contract.test.ts
+apps/api/src/services/commandQueue.provenanceInventory.test.ts
 apps/api/src/services/commandResultHandlers.filesystem.test.ts
 apps/api/src/services/commandResultHandlers.security.test.ts
 apps/api/src/services/configurationPolicy.retiredFeatureTypes.test.ts
