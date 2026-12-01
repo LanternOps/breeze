@@ -260,12 +260,12 @@ After the first release: Wisp rows per device and effect; legacy rows; how often
 
 ## Execution split and parallelism
 
-Two parts **in parallel**, each from `main` to `main`. W02a is #12970; W02b a second sub-issue the orchestrator files.
+Two parts **in parallel**, each from `main` to `main`. W02a is sub-issue #12970; W02b is sub-issue #12984.
 
 | Part | Branch | Tasks | Owns |
 |---|---|---|---|
 | **W02a — API** | `feature/12956-wisp-autonomy-ladder/wave-12970` | 1–14 | `packages/shared/src/types/**`; the three migrations; every `apps/api/**` path in Tasks 2–13 (including `services/commandQueue.ts`, `services/aiToolsScripts.ts`, `services/mfaStepUpGrant.ts`, `routes/auth/schemas.ts`); `apps/web/src/lib/wispConcernProposal.ts` and test (Task 11) |
-| **W02b — web** | `feature/12956-wisp-autonomy-ladder/wave-<W02b issue>` | 15–18 | `WispConcernsPanel.tsx` and test; new `lib/wispTrustReport.ts`; new `components/aiAgents/WispTrustSection.tsx`; `ImpactPage.tsx` (one mount); `locales/*/{ai,settings}.json` |
+| **W02b — web** | `feature/12956-wisp-autonomy-ladder/wave-12984` | 15–18 | `WispConcernsPanel.tsx` and test; new `lib/wispTrustReport.ts`; new `components/aiAgents/WispTrustSection.tsx`; `ImpactPage.tsx` (one mount); `locales/*/{ai,settings}.json` |
 
 Copied verbatim by W02b: `packages/shared/src/types/{wispAutonomy,wispTrust,index}.ts`, `apps/web/src/lib/wispConcernProposal{,.test}.ts`. W02a adds no locale key. W02b re-copies after any W02a change to them and checks `git diff origin/main --` is empty before its PR.
 
