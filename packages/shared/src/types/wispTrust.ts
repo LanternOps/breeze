@@ -1,0 +1,139 @@
+/**
+ * Wisp autonomy ladder W02 (#12956, wave map C10): the trust report wire.
+ *
+ *  - `GET /ai/agents/wisp-trust?orgId=&window=7|30|90` → `WispTrustReportResponse`
+ *  - `GET /ai/agents/wisp-trust/suspensions?orgId=&cursor=` → `WispSuspensionPageDto`
+ *    (or `{ withheld: 'site_restricted' }`)
+ *  - `POST /ai/agents/wisp-trust/acknowledge` (`WispAcknowledgeRequest`) →
+ *    `WispAcknowledgeResponse`, under the step-up grant `wisp_acknowledge_failures`
+ *
+ * A site-restricted caller gets `{ withheld: 'site_restricted' }` from both
+ * GETs, as the Impact page's measured band does. Counts are keyed by the
+ * operation key (`canonicalPolicyKey(tool, arguments)`). The web copies this
+ * file verbatim.
+ */
+
+import type { AiAgentImpactWindow } from './aiAgentImpact';
+
+/** Why Wisp's own lane of an operation has not graduated. */
+export const WISP_ASSESSMENT_BLOCKED_REASONS = [
+  'not_policy_decidable',
+  'needs_partner_baseline',
+  'has_failures',
+  'below_assessment_threshold',
+  'too_recent',
+] as const;
+export type WispAssessmentBlockedReason = (typeof WISP_ASSESSMENT_BLOCKED_REASONS)[number];
+
+/** At most this many operations in one report, by `proposed` descending. */
+export const WISP_TRUST_MAX_OPERATIONS = 50;
+
+/** At most this many attempts in one acknowledgement request. */
+export const WISP_ACKNOWLEDGE_MAX_ATTEMPTS = 50;
+
+/** Proposal outcomes for one operation (or the org's totals) over the window. */
+export interface WispTrustCounts {
+  proposed: number;
+  notSent: number;
+  awaitingApproval: number;
+  acceptedByPerson: number;
+  acceptedByPolicy: number;
+  declined: number;
+  expiredOrWithdrawn: number;
+  /** Refused at release: the service was running (`wisp_service_running`). */
+  notRunRunning: number;
+  /** Refused at release: monitoring could not confirm the service was down (`wisp_service_unconfirmed`). */
+  notRunUnconfirmed: number;
+  done: number;
+  failed: number;
+  /** May have acted; no proof either way (`wisp_dispatch = 'indeterminate'`). */
+  indeterminate: number;
+  held: number;
+  didNotHold: number;
+  unknown: number;
+  checking: number;
+  notChecked: number;
+}
+
+/**
+ * One unacknowledged adverse attempt: a dispatched failure (`failed`, adverse
+ * at `status_changed_at`) or a fix that did not hold (`did_not_hold`, adverse
+ * at `wisp_verified_at`).
+ */
+export interface WispAdverseAttemptDto {
+  intentId: string;
+  opKey: string;
+  kind: 'failed' | 'did_not_hold';
+  /** ISO 8601. */
+  adverseAt: string;
+  deviceName: string | null;
+}
+
+/** One page (at most 50) of unacknowledged adverse attempts, ordered by `(adverseAt, intentId)`. */
+export interface WispSuspensionPageDto {
+  items: WispAdverseAttemptDto[];
+  next: { adverseAt: string; intentId: string } | null;
+}
+
+export interface WispTrustOperationRow {
+  opKey: string;
+  counts: WispTrustCounts;
+  /** Wisp's own verified fixes against max(promoteThreshold, sweepPromoteThreshold), over the 30-day graduation window. */
+  graduation: {
+    assessmentVerified: number;
+    bar: number;
+    blockedReason: WispAssessmentBlockedReason | null;
+    promoted: boolean;
+  } | null;
+  /** Count of unacknowledged adverse attempts; > 0 = suspended. The attempts come from the suspensions endpoint. */
+  adverseCount: number;
+}
+
+export type WispTrustReportResponse = WispTrustReportDto | { withheld: 'site_restricted' };
+
+export interface WispTrustReportDto {
+  orgId: string;
+  windowDays: AiAgentImpactWindow;
+  generatedAt: string;
+  totals: WispTrustCounts;
+  /** By `proposed` descending, at most `WISP_TRUST_MAX_OPERATIONS`. */
+  operations: WispTrustOperationRow[];
+  /** Legacy refused rows of a multiplexer whose sub-operation key is not `action`. */
+  unclassified: number;
+  /** Legacy rows (no stored key) beyond the 10,000 keyed from stored arguments. */
+  legacyRowsOmitted: number;
+}
+
+/**
+ * An adverse attempt exactly as the page showed it. The server acknowledges it
+ * only while it is still unacknowledged and still adverse with the same kind
+ * and adverse time; any difference refuses the whole request.
+ */
+export interface WispAcknowledgeAttempt {
+  intentId: string;
+  kind: 'failed' | 'did_not_hold';
+  /** ISO 8601, as shown. */
+  adverseAt: string;
+}
+
+/**
+ * `POST /ai/agents/wisp-trust/acknowledge`. The step-up grant is bound to
+ * `{ orgId, opKey, attempts, reason }`. At most `WISP_ACKNOWLEDGE_MAX_ATTEMPTS`
+ * attempts.
+ */
+export interface WispAcknowledgeRequest {
+  orgId: string;
+  opKey: string;
+  attempts: WispAcknowledgeAttempt[];
+  reason: string;
+  stepUpGrantId: string;
+}
+
+export interface WispAcknowledgeResponse {
+  /** Intent ids this request acknowledged. */
+  acknowledged: string[];
+  /** Intent ids someone else acknowledged first; skipped. */
+  alreadyAcknowledged: string[];
+  /** True while the operation still has an unacknowledged adverse attempt. */
+  stillSuspended: boolean;
+}
