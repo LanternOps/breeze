@@ -6204,7 +6204,19 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         // #12938: every outcome is recorded before the SDK sees it, so the
         // dropped-call fallback (#3094) never reads a decided plan as a call
         // rejected before it ran.
-        const result = await proposeActionPlan(session, args);
+        let result: SdkToolResult;
+        try {
+          result = await proposeActionPlan(session, args);
+        } catch (err) {
+          // A throw is recorded as the call's error result like any other
+          // failure, rather than left for the fallback to report.
+          console.error('[AI-SDK] propose_action_plan failed:', err);
+          captureException(err instanceof Error ? err : new Error(String(err)));
+          result = {
+            content: [{ type: 'text' as const, text: JSON.stringify({ error: 'The action plan failed. Nothing was run; try again.' }) }],
+            isError: true,
+          };
+        }
         // Bounded and never thrown, like safePostToolUse: the bookkeeping must
         // not change or delay the result the model gets.
         try {

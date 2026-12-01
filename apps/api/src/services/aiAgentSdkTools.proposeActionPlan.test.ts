@@ -107,7 +107,7 @@ vi.mock('./aiToolsGoogle', async (importOriginal) => ({
   googleRemoveLicenseHandler: vi.fn(),
 }));
 
-import { createBreezeMcpServer } from './aiAgentSdkTools';
+import { createBreezeMcpServer, POST_TOOL_USE_TIMEOUT_MS } from './aiAgentSdkTools';
 import { waitForPlanApproval } from './aiAgent';
 import { recordToolOutcomeForAutoFlag } from './aiSessionAutoFlag';
 import { noteStreamedToolUse, takeDroppedToolUse } from './aiToolUseCorrelation';
@@ -406,6 +406,84 @@ describe('propose_action_plan — records its own tool result (#12938)', () => {
     expect(publishedToolResults(session)).toEqual([expect.objectContaining({ toolUseId: TOOL_USE_ID, isError: false })]);
     expect(takeDroppedToolUse(session, TOOL_USE_ID)).toBeUndefined();
     expect(session.eventBus.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+    errSpy.mockRestore();
+  });
+
+  it('an approved plan that could not start is a non-error result, not left pending', async () => {
+    const { handler, session } = getRegisteredHandler('propose_action_plan');
+    noteStreamedToolUse(session, TOOL_USE_ID, 'propose_action_plan');
+    // The pending → approved CAS on the plan row matches nothing (an abort won).
+    dbUpdateMock.mockImplementation(() => ({
+      set: vi.fn(() => ({
+        where: vi.fn(() => Object.assign(Promise.resolve(), { returning: vi.fn(() => Promise.resolve([])) })),
+      })),
+    }));
+
+    const result = await handler(planArgs, extra) as { content: Array<{ text: string }>; isError?: boolean };
+
+    expect(JSON.parse(result.content[0]!.text)).toMatchObject({ result: 'not_started' });
+    expect(publishedToolResults(session)).toEqual([expect.objectContaining({
+      toolUseId: TOOL_USE_ID,
+      isError: false,
+      output: expect.objectContaining({ result: 'not_started' }),
+    })]);
+    expect(takeDroppedToolUse(session, TOOL_USE_ID)).toBeUndefined();
+    expect(insertedTables()).not.toContain(aiToolExecutions);
+  });
+
+  it('a plan that could not be offered for approval is recorded as an error result', async () => {
+    openPlanApprovalMock.mockResolvedValueOnce(null as never);
+    const { handler, session } = getRegisteredHandler('propose_action_plan');
+    noteStreamedToolUse(session, TOOL_USE_ID, 'propose_action_plan');
+
+    await handler(planArgs, extra);
+
+    expect(publishedToolResults(session)).toEqual([expect.objectContaining({
+      toolUseId: TOOL_USE_ID,
+      isError: true,
+      output: { error: expect.stringMatching(/could not be offered for approval/) },
+    })]);
+    expect(takeDroppedToolUse(session, TOOL_USE_ID)).toBeUndefined();
+  });
+
+  it('a transcript write that hangs is cut off by the timeout, and the call is already claimed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { handler, session } = getRegisteredHandler('propose_action_plan');
+      noteStreamedToolUse(session, TOOL_USE_ID, 'propose_action_plan');
+      const planReturning = vi.fn().mockResolvedValue([{ id: 'plan-1' }]);
+      dbInsertMock.mockImplementation((table: unknown) => ({
+        values: vi.fn(() => (table === aiMessages
+          ? new Promise(() => undefined)
+          : Object.assign(Promise.resolve(), { returning: planReturning }))),
+      }));
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      const pending = handler(planArgs, extra) as Promise<{ content: Array<{ text: string }> }>;
+      await vi.advanceTimersByTimeAsync(POST_TOOL_USE_TIMEOUT_MS + 1);
+      const result = await pending;
+
+      expect(JSON.parse(result.content[0]!.text)).toMatchObject({ result: 'approved' });
+      expect(takeDroppedToolUse(session, TOOL_USE_ID)).toBeUndefined();
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Recording the propose_action_plan result failed'), expect.stringContaining('timed out'));
+      errSpy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a plan that throws is recorded as an error result, not left pending', async () => {
+    vi.mocked(waitForPlanApproval).mockRejectedValueOnce(new Error('wait exploded'));
+    const { handler, session } = getRegisteredHandler('propose_action_plan');
+    noteStreamedToolUse(session, TOOL_USE_ID, 'propose_action_plan');
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const result = await handler(planArgs, extra) as { content: Array<{ text: string }>; isError?: boolean };
+
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0]!.text).error).toMatch(/Nothing was run/);
+    expect(publishedToolResults(session)).toEqual([expect.objectContaining({ toolUseId: TOOL_USE_ID, isError: true })]);
+    expect(takeDroppedToolUse(session, TOOL_USE_ID)).toBeUndefined();
     errSpy.mockRestore();
   });
 
