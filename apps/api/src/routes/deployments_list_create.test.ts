@@ -80,6 +80,7 @@ vi.mock('../db/schema', () => ({
   },
   devices: {
     id: 'devices.id',
+    orgId: 'devices.orgId',
     hostname: 'hostname',
     displayName: 'displayName'
   }
@@ -274,6 +275,14 @@ describe('deployment routes', () => {
   // ----------------------------------------------------------------
   describe('POST /deployments', () => {
     it('should create a deployment in draft status', async () => {
+      // All listed ids belong to the org, so the shared ownership check in
+      // createDraftDeployment passes (own device row returned) and the insert
+      // runs.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ id: DEVICE_ID }])
+        })
+      } as any);
       vi.mocked(db.insert).mockReturnValueOnce({
         values: vi.fn().mockReturnValue({
           returning: vi.fn().mockResolvedValue([makeDeployment()])
@@ -412,6 +421,142 @@ describe('deployment routes', () => {
       });
 
       expect(res.status).toBe(400);
+    });
+
+    // ----------------------------------------------------------------
+    // Target device ownership (shared writer, three write paths)
+    // ----------------------------------------------------------------
+    const FOREIGN_DEVICE_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+    it('refuses a create listing a device id from another org, without persisting', async () => {
+      // The org owns no device with the listed id.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([])
+        })
+      } as any);
+
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(validCreatePayload)
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: 'FOREIGN_TARGET_DEVICE_IDS',
+        deviceIds: [DEVICE_ID]
+      });
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('lists a non-existent device id the same way as a foreign one', async () => {
+      // One owned id and one that simply does not exist: only the missing one
+      // is refused, so the caller can tell the two apart.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ id: DEVICE_ID }])
+        })
+      } as any);
+
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          ...validCreatePayload,
+          targetConfig: { type: 'devices', deviceIds: [DEVICE_ID, FOREIGN_DEVICE_ID] }
+        })
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: 'FOREIGN_TARGET_DEVICE_IDS',
+        deviceIds: [FOREIGN_DEVICE_ID]
+      });
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('checks a partner-scope caller against the orgId they passed', async () => {
+      vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+        c.set('auth', {
+          user: { id: 'user-456', email: 'partner@example.com', name: 'Partner User' },
+          scope: 'partner',
+          orgId: null,
+          partnerId: PARTNER_ID,
+          accessibleOrgIds: [ORG_ID, ORG_ID_2],
+          canAccessOrg: (orgId: string) => [ORG_ID, ORG_ID_2].includes(orgId)
+        });
+        return next();
+      });
+      // The device belongs to ORG_ID, but the caller targeted ORG_ID_2: the
+      // ownership query runs against the orgId THEY passed, so the id is
+      // foreign for that org and the create is refused.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([])
+        })
+      } as any);
+
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ ...validCreatePayload, orgId: ORG_ID_2 })
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: 'FOREIGN_TARGET_DEVICE_IDS',
+        deviceIds: [DEVICE_ID]
+      });
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses a PUT replacing targetConfig with an outside device id', async () => {
+      // First select: getDeploymentWithAccess. Second: the ownership check.
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([makeDeployment()])
+            })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([])
+          })
+        } as any);
+
+      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          targetConfig: { type: 'devices', deviceIds: [FOREIGN_DEVICE_ID] }
+        })
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: 'FOREIGN_TARGET_DEVICE_IDS',
+        deviceIds: [FOREIGN_DEVICE_ID]
+      });
+      expect(db.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('target device ids bound', () => {
+    it('rejects more than 1000 target device ids', async () => {
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({
+          ...validCreatePayload,
+          targetConfig: { type: 'devices', deviceIds: Array.from({ length: 1001 }, () => DEVICE_ID) }
+        })
+      });
+
+      expect(res.status).toBe(400);
+      expect(db.insert).not.toHaveBeenCalled();
     });
   });
 
