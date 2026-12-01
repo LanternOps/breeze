@@ -17,6 +17,7 @@
 // generatedAt is read from the DATABASE clock (SELECT now()), never
 // `new Date()` — Global Constraints: timestamps/comparisons use the DB
 // clock, never host clocks.
+import { MAX_CLASSIFY_ATTEMPTS } from './enrichmentService';
 import type { WorkspaceDatabase } from '../hostTypes';
 import { sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -154,7 +155,7 @@ export function createDashboardService(db: WorkspaceDatabase, deps: DashboardSer
         WHERE c.org_id = ${orgId}
           AND c.status = 'extracted'
           AND fi.deleted_at IS NULL
-          AND (en.id IS NULL OR en.model IS NULL)
+          AND (en.id IS NULL OR (en.model IS NULL AND en.classify_attempts < ${MAX_CLASSIFY_ATTEMPTS}))
       `),
       d.execute(sql`SELECT count(*)::int AS n FROM workspace_content_chunks WHERE org_id = ${orgId}`),
     ]);

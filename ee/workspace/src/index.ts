@@ -19,7 +19,7 @@ import { createContentIngestService } from './services/contentIngestService';
 import { createContentSearchService } from './services/contentSearchService';
 import { createCrosswalkService } from './services/crosswalkService';
 import { createDashboardService } from './services/dashboardService';
-import { createEnrichmentService } from './services/enrichmentService';
+import { createEnrichmentService, type EnrichmentDeps } from './services/enrichmentService';
 import { createFilingService } from './services/filingService';
 import { createCrawlRunsService } from './services/crawlRunsService';
 import { createCredentialService } from './services/credentialService';
@@ -40,9 +40,10 @@ import { getOrgSettings } from './services/orgSettingsService';
 function buildEnrichmentService(
   db: WorkspaceDatabase,
   ai: ExtensionAiContext | undefined,
+  log: EnrichmentDeps['log'],
 ): ReturnType<typeof createEnrichmentService> | undefined {
   if (!ai) return undefined;
-  return createEnrichmentService(db, { invoke: ai.invoke });
+  return createEnrichmentService(db, { invoke: ai.invoke, log });
 }
 
 const workspaceExtension: BreezeExtensionV1 = {
@@ -78,7 +79,7 @@ const workspaceExtension: BreezeExtensionV1 = {
       // the ingest phase exactly the same either way.
       embedder: buildEmbedder(),
     });
-    const enrichmentService = buildEnrichmentService(db, context.ai);
+    const enrichmentService = buildEnrichmentService(db, context.ai, context.log);
     // Enrichment-absent (no context.ai capability) must still let the runner
     // construct and drive a job through: this no-op stand-in reports the
     // enrich phase already drained, so the pipeline advances straight to
