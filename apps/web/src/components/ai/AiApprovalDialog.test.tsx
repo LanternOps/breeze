@@ -304,10 +304,13 @@ describe('intent-backed self-approve (sole operator)', () => {
     expect(screen.queryByRole('button', { name: /deny/i })).toBeNull();
   });
 
-  it('410 naming target_removed → terminal state saying the target was removed', async () => {
+  it.each([
+    [410, 'Expired'],
+    [409, 'Already expired'],
+  ] as const)('%i naming target_removed → terminal state saying the target was removed', async (status, error) => {
     decideIntentApproval.mockRejectedValue(
-      new ActionError('Expired', 410, undefined, {
-        error: 'Expired',
+      new ActionError(error, status, undefined, {
+        error,
         finalStatus: 'expired',
         reason: 'target_removed',
       }),

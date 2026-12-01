@@ -487,12 +487,19 @@ describe('ApprovalsInbox', () => {
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
-  it.each(['approve', 'deny'] as const)(
-    'says the target was removed for a %s answered 410 naming target_removed',
-    async (decision) => {
+  // #12894: after the expiry reaper closes the row the same decide answers
+  // 409 Already expired, still naming the reason.
+  it.each([
+    ['approve', 410, 'Expired'],
+    ['deny', 410, 'Expired'],
+    ['approve', 409, 'Already expired'],
+    ['deny', 409, 'Already expired'],
+  ] as const)(
+    'says the target was removed for a %s answered %i naming target_removed',
+    async (decision, status, token) => {
       intentApprovalsMock.decide.mockRejectedValue(
-        new ActionError('Expired', 410, undefined, {
-          error: 'Expired',
+        new ActionError(token, status, undefined, {
+          error: token,
           finalStatus: 'expired',
           reason: 'target_removed',
         }),
@@ -1064,7 +1071,10 @@ describe('ApprovalsInbox — grouped agent cards and batch decisions', () => {
     expect(error).not.toHaveTextContent(/removed/i);
   });
 
-  it('says the target was removed for a per-row 410 naming target_removed', async () => {
+  it.each([
+    [410, 'Expired'],
+    [409, 'Already expired'],
+  ] as const)('says the target was removed for a per-row %i naming target_removed', async (httpStatus, error) => {
     routeFetch([agentCard('ap-a'), agentCard('ap-b')], {
       status: 200,
       payload: {
@@ -1072,8 +1082,8 @@ describe('ApprovalsInbox — grouped agent cards and batch decisions', () => {
           { id: 'ap-a', httpStatus: 200, body: {} },
           {
             id: 'ap-b',
-            httpStatus: 410,
-            body: { error: 'Expired', finalStatus: 'expired', reason: 'target_removed' },
+            httpStatus,
+            body: { error, finalStatus: 'expired', reason: 'target_removed' },
           },
         ],
       },
@@ -1702,6 +1712,42 @@ describe('ApprovalsInbox — organization filter, search, and sort (findings #1)
     });
 
     expect(screen.queryByTestId('approval-row-r1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('approval-row-r2')).toBeInTheDocument();
+  });
+
+  // #12939: a request raised from a Breeze AI chat has no intent; the server
+  // names its AI session's organization, and the page groups it there.
+  it('groups a chat-raised request under its organization, not "Unknown organization"', async () => {
+    const chatRow = {
+      ...pendingApproval,
+      id: 'chat-1',
+      requestingClientLabel: 'Breeze AI',
+      actionLabel: 'Manage alerts: acknowledge',
+      actionToolName: 'manage_alerts',
+      riskTier: 'medium',
+      intentId: null,
+      executionId: 'exec-1',
+      approvalScope: null,
+      orgId: 'org-2',
+      orgName: 'Contoso',
+    };
+    routeFetch([
+      { ...pendingApproval, id: 'r1', orgId: 'org-1', orgName: 'Acme' },
+      chatRow,
+      { ...pendingApproval, id: 'r2', orgId: 'org-2', orgName: 'Contoso' },
+    ]);
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-chat-1');
+
+    expect(screen.getByTestId('approval-org-chat-1')).toHaveTextContent('Contoso');
+    const select = screen.getByTestId('approvals-filter-org') as HTMLSelectElement;
+    const optionTexts = Array.from(select.options).map((option) => option.textContent);
+    expect(optionTexts).toContain('Contoso (2 pending)');
+    expect(optionTexts.some((text) => text?.startsWith('Unknown organization'))).toBe(false);
+
+    fireEvent.change(select, { target: { value: 'org-2' } });
+    expect(screen.queryByTestId('approval-row-r1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('approval-row-chat-1')).toBeInTheDocument();
     expect(screen.getByTestId('approval-row-r2')).toBeInTheDocument();
   });
 

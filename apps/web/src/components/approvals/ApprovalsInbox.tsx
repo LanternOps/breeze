@@ -120,7 +120,7 @@ type DecisionErrorKind =
   | 'verificationFailed'
   | 'alreadyDecided'
   | 'expired'
-  /** A 410 naming `target_removed`: what the request was for was removed. */
+  /** A 410 (or, once the reaper closed the row, a 409) naming `target_removed`: what the request was for was removed. */
   | 'targetRemoved'
   | 'decisionFailed'
   /** Issue #4459 — this row was one of the server's `offending` ids on a
@@ -267,7 +267,8 @@ function classifyDecideError(err: unknown): DecisionErrorKind | null {
     }
     return null;
   }
-  if (err instanceof ActionError && err.status === 410 && isTargetRemovedRefusal(err.body)) {
+  // A 410, or the 409 once the expiry reaper has closed the row, naming why.
+  if (err instanceof ActionError && (err.status === 410 || err.status === 409) && isTargetRemovedRefusal(err.body)) {
     return 'targetRemoved';
   }
   // An ActionError was already toasted by runAction, but the toast is transient
@@ -295,7 +296,7 @@ function rowErrorKind(result: BatchRowResult): DecisionErrorKind {
   // while the set was being decided. Neither is retryable, so the generic
   // "The decision could not be submitted. Try again." is actively wrong — it
   // invites a retry that cannot succeed.
-  if (result.httpStatus === 409) return 'alreadyDecided';
+  if (result.httpStatus === 409) return isTargetRemovedRefusal(result.body) ? 'targetRemoved' : 'alreadyDecided';
   if (result.httpStatus === 410) return isTargetRemovedRefusal(result.body) ? 'targetRemoved' : 'expired';
   return 'decisionFailed';
 }
