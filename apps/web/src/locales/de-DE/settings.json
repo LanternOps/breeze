@@ -4983,7 +4983,7 @@
       "executesUnattendedList": "Führt {{list}} aus, ohne auf die Genehmigung eines Technikers zu warten.",
       "preauthorizedNote": "Einige davon sind vorautorisierte Operationen, die im Voraus durch das Vier-Augen-Prüfverfahren gewährt wurden.",
       "neverTouchesEmpty": "Noch nichts geschützt.",
-      "limits": "Ein Sweep im Act-Modus gibt pro Durchlauf höchstens {{sweepDevices}} für unbeaufsichtigte Aktionen frei, {{runs}}, {{minutes}} pro Lauf, ein Tagesbudget von {{budget}}, höchstens {{fleetPercent}} der Flotte pro Tag und {{cooldown}} zwischen zwei Läufen auf demselben Gerät.",
+      "limits": "Ein Sweep darf ohne menschliches Zutun höchstens {{sweepDevices}} bearbeiten, {{runs}}, {{minutes}} pro Lauf, ein Tagesbudget von {{budget}}, höchstens {{fleetPercent}} der Flotte pro Tag und {{cooldown}} zwischen zwei Läufen auf demselben Gerät.",
       "approversNone": "Es sind noch keine Rollen konfiguriert, daher wird niemand benachrichtigt.",
       "mayPropose_one": "{{count}} Operation in {{capabilityPhrase}}: {{breakdown}}.",
       "mayPropose_other": "{{count}} Operationen in {{capabilityPhrase}}: {{breakdown}}.",

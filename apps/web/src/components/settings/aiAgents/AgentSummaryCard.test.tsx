@@ -136,9 +136,9 @@ describe('AgentSummaryCard', () => {
     const row = screen.getByTestId('agent-summary-row-limits');
     // #12955: the enforced sweep cap, never the unread maxDevicesPerRun.
     expect(row.textContent).toContain('3 devices');
-    expect(row.textContent).toContain('eligible for unattended action');
+    expect(row.textContent).toContain('Up to 3 devices per sweep can be acted on without a person');
     expect(row.textContent).not.toMatch(/devices? per run/i);
-    expect(row.textContent).not.toContain('Up to');
+    expect(row.textContent).not.toContain('act-mode');
     expect(row.textContent).toContain(String(AI_AGENT_LIMIT_DEFAULTS.maxRunsPerHour));
     expect(row.textContent).toContain(String(Math.round(AI_AGENT_LIMIT_DEFAULTS.wallClockSeconds / 60)));
     expect(row.textContent).toContain('$10.00');
@@ -193,7 +193,7 @@ describe('AgentSummaryCard', () => {
     });
     render(<AgentSummaryCard preview={preview} name="Bot" orgName="Acme" />);
     const text = screen.getByTestId('agent-summary-row-limits').textContent ?? '';
-    expect(text).toContain('makes at most 1 device eligible');
+    expect(text).toContain('Up to 1 device per sweep can be acted on without a person');
     expect(text).toContain('1 run per hour');
     expect(text).toContain('1 minute per run');
     expect(text).toContain('1 minute between runs');

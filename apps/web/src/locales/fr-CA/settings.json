@@ -4983,7 +4983,7 @@
       "executesUnattendedList": "Exécute {{list}} sans attendre l'approbation d'un technicien.",
       "preauthorizedNote": "Certaines sont des opérations préautorisées, accordées à l'avance via le processus de contrôle à quatre yeux.",
       "neverTouchesEmpty": "Rien n'est encore protégé.",
-      "limits": "Chaque occurrence d'un balayage en mode act rend admissibles à une action sans surveillance au plus {{sweepDevices}}, {{runs}}, {{minutes}} par exécution, un budget quotidien de {{budget}}, pas plus de {{fleetPercent}} du parc par jour, et {{cooldown}} entre deux exécutions sur le même appareil.",
+      "limits": "Chaque balayage peut agir sans intervention humaine sur au plus {{sweepDevices}}, {{runs}}, {{minutes}} par exécution, un budget quotidien de {{budget}}, pas plus de {{fleetPercent}} du parc par jour, et {{cooldown}} entre deux exécutions sur le même appareil.",
       "approversNone": "Aucun rôle n'est encore configuré, donc personne ne sera notifié.",
       "mayPropose_one": "{{count}} opération répartie sur {{capabilityPhrase}}: {{breakdown}}.",
       "mayPropose_other": "{{count}} opérations réparties sur {{capabilityPhrase}}: {{breakdown}}.",

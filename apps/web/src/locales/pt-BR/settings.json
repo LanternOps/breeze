@@ -4983,7 +4983,7 @@
       "executesUnattendedList": "Executa {{list}} sem esperar a aprovação de um técnico.",
       "preauthorizedNote": "Algumas delas são operações pré-autorizadas, concedidas antecipadamente pelo processo de revisão de quatro olhos.",
       "neverTouchesEmpty": "Nada está protegido ainda.",
-      "limits": "Cada ocorrência de uma varredura no modo act habilita no máximo {{sweepDevices}} para ação sem supervisão, {{runs}}, {{minutes}} por execução, um orçamento diário de {{budget}}, no máximo {{fleetPercent}} da frota por dia, e {{cooldown}} entre execuções no mesmo dispositivo.",
+      "limits": "Cada varredura pode agir sem intervenção humana em até {{sweepDevices}}, {{runs}}, {{minutes}} por execução, um orçamento diário de {{budget}}, no máximo {{fleetPercent}} da frota por dia, e {{cooldown}} entre execuções no mesmo dispositivo.",
       "approversNone": "Ainda não há funções configuradas, então ninguém será notificado.",
       "mayPropose_one": "{{count}} operação em {{capabilityPhrase}}: {{breakdown}}.",
       "mayPropose_other": "{{count}} operações em {{capabilityPhrase}}: {{breakdown}}.",

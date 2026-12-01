@@ -4983,7 +4983,7 @@
       "executesUnattendedList": "Ejecuta {{list}} sin esperar la aprobación de un técnico.",
       "preauthorizedNote": "Algunas de estas son operaciones preautorizadas, otorgadas de antemano mediante el proceso de revisión de cuatro ojos.",
       "neverTouchesEmpty": "Todavía no hay nada protegido.",
-      "limits": "Cada ocurrencia de un barrido en modo act habilita como máximo {{sweepDevices}} para acciones sin supervisión, {{runs}}, {{minutes}} por ejecución, un presupuesto diario de {{budget}}, no más del {{fleetPercent}} de la flota por día, y {{cooldown}} entre ejecuciones en el mismo dispositivo.",
+      "limits": "Cada barrido puede actuar sin intervención humana sobre hasta {{sweepDevices}}, {{runs}}, {{minutes}} por ejecución, un presupuesto diario de {{budget}}, no más del {{fleetPercent}} de la flota por día, y {{cooldown}} entre ejecuciones en el mismo dispositivo.",
       "approversNone": "Todavía no hay roles configurados, por lo que no se notificará a nadie.",
       "mayPropose_one": "{{count}} operación en {{capabilityPhrase}}: {{breakdown}}.",
       "mayPropose_other": "{{count}} operaciones en {{capabilityPhrase}}: {{breakdown}}.",
