@@ -167,7 +167,7 @@ Rules that apply to every term:
 - Lowering any live term takes effect for the next decision and invalidates policy decisions still waiting.
 - A grant or revision with no value resolves to `ask`.
 - The resolved level and the reason a proposal qualified are written into the run's `policy_snapshot` and onto the intent.
-- Decision and release both call the resolver again. A level lowered between proposal and release turns a pending policy decision back into a human card.
+- Decision and release both call the resolver again. A level lowered before the decision sends the proposal to a person. A level lowered between the decision and release refuses the release, as a revoked authorization does today: nothing runs, and the fix comes back as a card at the next assessment.
 
 This keeps "never acts outside the authority of the human it works for". The delegation ceiling (orchestrator §4.1) still intersects the grantor's live authority at release (`agentReleaseAuthority.ts`).
 
@@ -181,7 +181,7 @@ This keeps "never acts outside the authority of the human it works for". The del
 **Level 2, Ask first (repair).**
 - The finalizer resolves a device target for each device-tool proposal and passes it as `scope: { deviceId }`. The device must be in the run's org and inside the grant's live site reach. The existing creation check (`intentService.ts:2300-2340`) then proves that the arguments name that device.
 - It stamps a new trigger kind, `wisp_assessment` (proposed; `action_intents.trigger_kind` has a DB CHECK from `apps/api/migrations/2026-10-16-182900-remediation-trigger-provenance.sql:19`, so this is a migration).
-- A proposal that cannot become a card is stored closed with its refusal reason, never only logged. The stored row holds the operation key, a redacted target and the reason. It does not need an executable payload.
+- A proposal that cannot become a card is stored closed with its refusal reason, never only logged. The stored row holds the tool and its action, a redacted target and the reason. It does not need an executable payload.
 - A ticket proposal stays unsupported until it carries a ticket scope. Today it is refused, and the refusal is now visible.
 
 **Level 3, Act within policy.**
@@ -274,7 +274,7 @@ The audit never presents a policy decision as a human approval.
   - They are inside existing jsonb on a table with no `org_id` (`tenantExportPolicyRegistry.ts:1204-1205`), so no registration.
   - They must be folded into `ceilingSnapshotHash` the way `unattendedReads` is (`grantAuthority.ts:383`).
 - **`action_intents.trigger_kind`**: add `wisp_assessment` to `REMEDIATION_TRIGGER_KINDS` (`packages/shared/src/types/remediationTrigger.ts:6`) and to the DB CHECKs in the same migration.
-- **Proposal history: no new table and no new status.** A proposal stored closed uses an existing terminal status and `error_code`. **Inferred:** no transition leaves a terminal status. Wave 1 must prove that with a contract test over every decide and release path, because the whole design rests on a closed proposal being inert.
+- **Proposal history: no new table and no new status.** A proposal stored closed uses an existing terminal status and `error_code`. The whole design rests on a closed proposal being inert, so the wave map (contract C1) lists every path that changes an intent's status. **Verified there:** no path can approve, release or execute a closed proposal. One path, the deferred hand-over to human approvers, selects by decision state and not by status, so it can still write to a finished proposal that was waiting for a policy decision. Wave 1 therefore stores a closed proposal in a decision state that path never selects, adds the status condition to that path, makes a finished status final in the database, and tests every listed path against a closed proposal.
 - **AI-agent policy fields** (proposed): the two "partner allows and org opts in" fields of §4.2, and the pilot's service-name list. They live in the existing policy on `ai_agents`, so no new table. They must not be resolved org-only (§3.8).
 - **Suspension and the effect guard.** Wave 2 chooses for each between existing columns and a new org-scoped table.
   - If either is a new table: RLS in the same migration, `CORE_ORG_CASCADE_DELETE_ORDER`, `orgMergeRegistry.ts` and the export policy, per `docs/agents/tenancy-rls.md:49-57`.
@@ -293,7 +293,7 @@ Each wave ships on its own and leaves the product consistent.
 
 | Wave | Delivers | Needs first |
 |---|---|---|
-| **W1: One proposal history, Record only and a working Ask (#12958)** | The resolver. The grant field (revision key and live column) with `record_only` and `ask` selectable and the other two rejected. Device scope and the `wisp_assessment` trigger kind. Proposals stored closed at level 1 and when refused. The contract test that a closed proposal is inert. Concern card states. Digest Open lands on the proposal review. An integration test that turns a real assessment proposal into a card against Postgres. | #12945, #12942 |
+| **W1: One proposal history, Record only and a working Ask (#12958)** | A Wisp-origin fix earns no evidence until W2's watch exists. The resolver. The grant field (revision key and live column) with `record_only` and `ask` selectable and the other two rejected. Device scope and the `wisp_assessment` trigger kind. Proposals stored closed at level 1 and when refused. The contract test that a closed proposal is inert. Concern card states. Digest Open lands on the proposal review. An integration test that turns a real assessment proposal into a card against Postgres. | PR #12957. This wave also fixes #12945. #12942 is separate and does not block it. |
 | **W2: Honest verification, one proposal per effect, suspension** | Wisp arm in `watchReleasedIntent` and the fix-watch for the pilot key. Assessment-origin evidence filter in graduation. Durable effect guard. Suspension per org and operation. Concern card "did / did not hold" for human-approved fixes. The trust report. | #12955 |
 | **W3: Act within policy, pilot** | The two policy fields. Admission lift, the `wisp_assessment` allowance in both scoped gates, the resolver re-checked at decision and immediately before dispatch with the kill epoch, the durable stop and the remaining exposure. After-action post and brief section. Behind `BREEZE_WISP_ASSESSMENT_ACT_ENABLED`, first on our own tenant. | #12951, #12950, #12952; W2's evidence |
 | **W4: The public promise** | Replace `wisp.mdx:16,153` and the orchestrator §3 sentence with the restated rule before any customer tenant is armed. | W3 canary results |

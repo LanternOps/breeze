@@ -1,0 +1,538 @@
+---
+spec: docs/superpowers/specs/ai-mcp/2026-11-30-wisp-autonomy-ladder-spec.md
+tracking_issue: LanternOps/breeze#12956
+---
+
+# Wisp Autonomy Ladder: Wave Map and Cross-Wave Contracts
+
+> **For agentic workers:** this is the orchestrator document. Each wave has its own plan (`2026-11-30-wisp-autonomy-ladder-wNN-*.md`) in the `superpowers:writing-plans` format. Where a wave plan and this document disagree on a **name, signature, column, value or error code**, this document wins and the wave plan is corrected. Where they disagree on behaviour, the spec wins. The spec's §8 decisions are final and are not reopened here.
+
+**Goal:** One proposal record per fix Wisp wants, at every level. The level decides who may accept it: nobody (Record only), a person (Ask first), Breeze's policy for an operation that earned trust (Act within policy), or Breeze's policy for every qualified operation (Full auto).
+
+**Spec:** `docs/superpowers/specs/ai-mcp/2026-11-30-wisp-autonomy-ladder-spec.md` (decisions answered 2026-11-30).
+
+Code facts below were read on this branch after merging `origin/main` at `fc40d200e5`. Each cites `path:line`. Anything not read is labelled **inferred**.
+
+## Waves
+
+Each wave ships on its own and leaves the product consistent. W02 to W05 get their detailed plan when they start: W02's storage choices depend on what W01's rows look like in production, and the W03 and W05 canary gates depend on evidence that earlier waves produce.
+
+| Wave | Title | Flag | Needs first | Rigor |
+|---|---|---|---|---|
+| **W01** | One proposal history: Record only and a working Ask | none (Record only is opt-in; Ask is a repair) | PR #12957 merged. #12958 and #12945 are folded in. #12942 is separate and does not block | high (action_intents, migrations, tenancy) |
+| **W02** | Honest verification, one proposal per effect, suspension | none (changes only Wisp-origin evidence and dedupe) | W01; #12955 | high (evidence ledger, possible new org tables) |
+| **W03** | Act within policy, pilot `manage_services:restart` | `BREEZE_WISP_ASSESSMENT_ACT_ENABLED` and the existing `BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED` | W02 evidence; #12951, #12950, #12952 | high (unattended execution) |
+| **W04** | The public promise | none (docs) | W03 canary results | low |
+| **W05** | Full auto | `BREEZE_WISP_FULL_AUTO_ENABLED` | W03, W04; a suspension observed on a never-promoted operation | high (unattended execution) |
+
+W01 and W02 cannot run in parallel: W02's effect guard and evidence filter key on W01's `wisp_assessment` trigger kind and `assessment_autonomy` column.
+
+W01 already closes the unverified-credit fallback for Wisp-origin intents (C1c). Without that, the first approved card W01 makes possible would write an immutable `verified` evidence row. W02 adds the fix-watch that actually verifies.
+
+## Prerequisite issues
+
+Read with `gh issue view` on 2026-11-30.
+
+| Issue | Recommendation | Reason |
+|---|---|---|
+| #12958 (assessment proposals are refused at creation and only logged) | **Folded into W01** | It is W01's Ask repair: the same finalizer code passes the scope and trigger and stores refusals. |
+| #12945 (concern keeps showing "approval waiting" after the decision) | **Folded into W01** | The fix (expose the approval link only while the intent is pending) is the same intent-status read that produces W01's concern card states. Doing it separately builds that read twice. |
+| #12942 (digest and nudge titles cut before the problem) | **Fixed separately, not a blocker** | It needs a product call on a concern headline field and edits prompts and digest text. W01's card states read the intent, not the summary, so W01 does not depend on its design. Both edit `apps/api/src/services/wisp/nudgeDigest.ts`, so whichever lands second rebases. |
+| #12955 ("Max devices per run" is never read) | **Fixed separately first** (before W02) | Small UI and comment change with its own product call. W02 and W03 need the limits a partner reads to be the limits that apply. |
+| #12951 (no way to stop a queued or running agent run) | **Fixed separately first** (before W03) | It is a feature of every agent run, not of Wisp. W03 consumes its stop check at decision and dispatch. |
+| #12950 (one profile can spend the triage agent's daily budget) | **Fixed separately first** (before W03) | A per-profile budget split for every `triage` profile, with a product call on how to split. W03 needs assessments to keep their budget under alert bursts. |
+| #12952 (no outcome evals for unattended prompts) | **Fixed separately first** (before W03) | Eval infrastructure shared by several processes. **The issue as filed does not list Wisp assessment `propose_action` outcomes**; spec §9 requires one. Extend the issue before W03 starts. |
+
+PR #12957 (digest "Open" goes to the waiting concerns) is open. W01's digest task builds on its `claimSamePageHashClick` change and its `WispPost` handling, so it must merge first.
+
+## Product defaults (owner, 2026-11-30)
+
+- A Tier 1 (read-only) proposal is stored as refused (`wisp_refused:tier_not_proposable`), like every other refusal.
+- The digest review is capped at the 10 concerns behind that digest.
+- Only the grantor changes a grant's level. A partner admin's brakes are pause and revoke.
+- Ticket proposals stay refused, visibly (`wisp_refused:agent_policy_denied`), until a ticket scope exists.
+
+## Global constraints (every wave)
+
+- **One record.** Every assessment proposal is exactly one `action_intents` row at every level. No new table, no new status and no second store for proposal history (§8 decision 3). One identity per proposal: `(run, proposal ordinal)` (C1).
+- **The model never accepts and never targets.** The model's tool surface stays read-only (`maxActionsPerRun: 0`, `apps/api/src/services/aiAgents/assessmentProfile.ts:145`). Only the finalizer submits a proposal. The target device, the org, the trigger and the level are server-resolved; model-supplied ids are inputs to be checked, never authority.
+- **A level that is not built cannot be stored.** The API validator accepts only `ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS` (C3). W01 ships `['record_only', 'ask']`; W03 adds `act_within_policy`; W05 adds `full_auto`.
+- **Lowering is immediate; raising needs a pin.** Lowering any term takes effect at the next decision. Raising the revision maximum needs a new revision under the grantor's step-up, like unattended reads (`apps/api/src/services/wisp/grants.ts:457-536`).
+- **Never acts outside the grantor's authority.** Release keeps intersecting the grantor's live authority (`apps/api/src/services/actionIntents/agentReleaseAuthority.ts`).
+- **Ladder governs actions only.** Concerns, nudges, digests, check-ins and specialist requests behave the same at every level (§8 decision 4).
+- **A fault is not a refusal.** A transient infrastructure failure stores nothing and fails the finalizer item as today. Only a deterministic refusal becomes a closed row (C1b).
+- **Migrations:** hand-written SQL, idempotent (every CHECK and index drop-then-add or guarded), no inner `BEGIN`/`COMMIT`, `SELECT set_config('breeze.scope', 'system', true);` first in every file (even one that writes no rows, per the precedent `apps/api/migrations/2027-01-22-120000-wisp-grants-unattended-reads.sql:11`). Names sort after the newest top-level `.sql` on the base branch; at plan time that is `2027-02-02-110100-device-mtls-renewal-request.sql`. Before committing, compare this branch's added files (`git diff --name-only --diff-filter=A origin/main...HEAD -- 'apps/api/migrations/*.sql'`) against `git ls-tree --name-only origin/main apps/api/migrations/ | grep -E '/[0-9]{4}-[^/]*\.sql$' | sort | tail -1`, and rename only your own unshipped file. Run `pnpm db:check-drift`.
+- **Redefining a shared function copies its newest definition verbatim** and adds lines. Newest `action_intents_block_content_update()`: `apps/api/migrations/2027-01-19-110200-action-intents-origin-auth-epoch.sql:33-75`. Newest `wisp_grants_update_guard()` and `wisp_grants_insert_guard()`: `apps/api/migrations/2027-01-22-120000-wisp-grants-unattended-reads.sql:27-100`.
+- **Status and kind columns are `text` + CHECK**, never `pgEnum`.
+- **Every new column on an org-cascade table gets an export classification** in `CORE_TENANT_EXPORT_POLICY` (`apps/api/src/services/tenantExportPolicyRegistry.ts`). A new `org_id` table also goes in `CORE_ORG_CASCADE_DELETE_ORDER` and `orgMergeRegistry.ts`, plus the device lists when it has `device_id` (`docs/agents/tenancy-rls.md:45-57`).
+- **New `apps/api/src/services` files** are classified in `apps/api/src/__tests__/parkedFanout.contract.test.ts` when it discovers them (a `devices` read or a Quick Support exclusion).
+- **Tests:** Vitest beside source, red first. One API file: `cd apps/api && npx vitest run <path>`. One integration file: `pnpm test-stack up`, then `cd apps/api && npx vitest run --config vitest.integration.config.ts <path>`. Never `pnpm --filter <pkg> test -- --run <path>`. Vitest path filters are substring matches; check the reported file count.
+- **CI traps:** `pnpm test` does not run the integration or RLS contract suites. The org-cascade and export-policy suites fail only under Integration Tests, never Test API. A stacked PR (base ≠ `main`) runs no CI: `gh workflow run CI --ref <branch>`. `orgMerge.test.ts` reds only in the full Test API run.
+- **Typecheck:** `NODE_OPTIONS=--max-old-space-size=12288`; check tsc's own exit code; never pipe it to `tail`.
+- **Web:** mutations through `runAction`; a new `en` locale key goes into all 8 locales (`en`, `de-DE`, `es-419`, `fr-CA`, `fr-FR`, `it-IT`, `pt-BR`, `tr-TR`); web parsers that pick fields drop unknown ones (`apps/web/src/components/wisp/wispActivity.ts:17-39`, `apps/web/src/lib/wispGrant.ts:100-140`), so every new wire field is added to its parser and its parser test.
+- **Settings rule 9** (`docs/agents/settings.md:25-28`): any PR that touches a `*Settings*` component states home, level, resolver and the before/after count in its description.
+- **Public repo:** no hostnames, IPs, tenant names or people's names in code, tests, docs or PR text. Write requirements, not lists of gaps.
+
+## Cross-wave contracts
+
+### C1. Closed proposal (W01)
+
+**Identity.** Every assessment proposal is identified by `(run, proposal ordinal)`, where the ordinal is its zero-based index in `outcome.assessment.proposedActions`. All three outcomes (card, Record only, refused) use one key:
+
+```ts
+// packages/shared/src/types/wispAutonomy.ts
+export const WISP_PROPOSAL_IDEMPOTENCY_PREFIX = 'wisp-proposal:';
+export function wispProposalIdempotencyKey(runId: string, ordinal: number): string; // `wisp-proposal:${runId}:${ordinal}`
+```
+
+Migration A adds `CREATE UNIQUE INDEX action_intents_wisp_proposal_uq ON action_intents (org_id, requesting_agent_run_id, idempotency_key) WHERE trigger_kind = 'wisp_assessment'`. It covers **every status**, unlike `action_intents_org_idem_uniq`, which covers live statuses only (`apps/api/migrations/2026-07-18-action-intents.sql:83-86`). Every writer of a Wisp row inserts with `ON CONFLICT (org_id, requesting_agent_run_id, idempotency_key) WHERE trigger_kind = 'wisp_assessment' DO NOTHING`, then selects and returns the existing row. There is no lookup before the insert. The first stored outcome for an identity is final: a retry after a refusal returns the refused row.
+
+`createActionIntent` already takes a caller-supplied key from any principal: `explicitKey` wins over the derived key unless there is task context (`intentService.ts:1057-1076`, `:2496-2514`). What must change:
+- The key is derived **inside** `createActionIntent` from `wispAssessment` (below), not passed as `idempotencyKey`. An explicit `idempotencyKey` together with `wispAssessment` is rejected.
+- Any caller-supplied `idempotencyKey` that starts with `wisp-proposal:` is rejected (`idempotency_key_reserved`). Otherwise an MCP caller could put the same key in the same org and take the live index first.
+- The Wisp insert names the new index as its `ON CONFLICT` arbiter instead of the live one (`intentService.ts:3233-3236`). Postgres absorbs a conflict only on the named arbiter (the comment at `:2488-2492`). The live index can only collide with a row that has the same key, which the reserved prefix limits to the same proposal, and that row also conflicts on the arbiter.
+- The existing replay branch (`:3239-3332`) stays as it is for every other caller.
+- Consequence (accepted): two identical proposals at different ordinals of one run are two rows. W02's effect guard removes that duplication.
+
+**Representation.** A proposal that nobody may accept is inserted **already terminal**:
+
+| Column | Value |
+|---|---|
+| `status` | `'cancelled'` |
+| `error_code` | `'wisp_record_only'` (Record only) or `'wisp_refused:<code>'`, `<code>` ∈ `WISP_PROPOSAL_REFUSAL_CODES` (C1a) |
+| `policy_decision_state` | `'human_required'` (**load-bearing**, see the enumeration, row 5) |
+| `policy_authorization_key`, `policy_snapshot_digest`, `policy_classification_version`, `policy_reservation_id`, `policy_kill_epoch` | `NULL` |
+| `decided_at` | insert time |
+| `decided_by_user_id`, `decided_via`, `decided_assurance_level`, `release_by` | `NULL` |
+| `expires_at`, `approval_expires_at` | insert time (`expires_at` is NOT NULL; the reaper reads both; neither matters for a terminal row) |
+| `idempotency_key` | `wispProposalIdempotencyKey(runId, ordinal)` |
+| `correlation_id` | a fresh `randomUUID()`, as `createActionIntent` does for every non-MCP intent (`intentService.ts:3164`). NOT NULL with no default (`2026-07-18-action-intents.sql:54`). |
+| `trigger_kind` / `trigger_ref_id` / `trigger_key` | `'wisp_assessment'` / the assessment run id / `wispAssessmentTriggerKey(concernId)` or `NULL` (C4) |
+| `assessment_autonomy` / `assessment_autonomy_reason` | the resolved level and its `reason` (C2) |
+| `source`, `origin_principal_kind`, `origin_principal_id`, `requesting_agent_run_id` | `'ai_agent'`, `'ai_agent'`, the agent id, the run id (the actor CHECKs `action_intents_one_actor_chk`, `_agent_origin_chk`, `_agent_source_chk` require all four) |
+| `scope_kind` / `scope_device_id` | `'device'` / the device, only when C5 resolved and validated it; else `NULL` |
+| `result` | `NULL`. **Never** put the refusal reason in `result`: `nullIntentResultsBatch` nulls `result` on every terminal intent past the retention window (`apps/api/src/jobs/aiToolOutputRetention.ts:264-285`). |
+
+Side effects of a closed insert: **none**. No `approval_requests` row, no `intent_outbox` row, no `ai_unattended_exposure` row, no push or in-app notification, no `triggerPolicyDecisionAttempt`. One `action_intent` audit event with outcome `cancelled` and `details.errorCode` (the existing shape at `apps/api/src/services/actionIntents/intentService.ts:3622-3650`).
+
+Why `cancelled`: it is the only terminal status that means "withdrawn before any decision". `rejected` claims a person decided; `expired` claims a deadline passed; `completed`/`failed` claim execution. A row cancelled in its own creation transaction already exists: the no-approver branch of `runHumanFanout` (`intentService.ts:1454-1468`).
+
+**Content columns.** A Record-only row carries the full content `createActionIntent` computes (arguments, `argument_digest`, `effect_digest`, summaries, tier, approval scope), so the record shows exactly what would have been sent. A refused row carries no executable payload:
+- `arguments = { action }` when the proposal had a string `action` matching `^[a-z][a-z0-9_]{0,63}$`, else `{}`;
+- `argument_digest = computeArgumentDigest(canonicalizeArguments(...))` over those redacted arguments (`apps/api/src/services/actionIntents/canonicalize.ts`);
+- `effect_digest NULL`;
+- `risk_tier` = the effective tier the finalizer computed, clamped to 1..4;
+- `target_summary` server-built (device display name, else `'Target not resolved'`);
+- `impact_summary = 'Not sent for approval: <refusal code>'`.
+
+The operation key cannot use `action_intents.operation_key`, which `action_intents_task_link_chk` ties to a task (`apps/api/migrations/2026-10-14-100000-ai-operator-thin-slice.sql:477-480`). It is derived from `action_name` + `arguments.action` with the shared `canonicalPolicyKey`.
+
+Content is immutable from the first write. Every content column above is in `action_intents_block_content_update()` (newest definition `2027-01-19-110200-action-intents-origin-auth-epoch.sql:33-75`); W01 adds `assessment_autonomy` and `assessment_autonomy_reason`. The content hash (`argument_digest`) is computed once at insert and never recomputed.
+
+**Where the branch lives.**
+- `createActionIntent` gains **one** input, required together and internal-only:
+
+  ```ts
+  wispAssessment?: {
+    level: Extract<AssessmentAutonomyLevel, 'record_only' | 'ask'>; // W03 widens
+    reason: string;            // the resolver's reason, ≤ 200 chars
+    ordinal: number;           // proposal ordinal in the run
+    concernId: string | null;  // for the trigger key
+  };
+  ```
+
+  From it, `createActionIntent` derives everything else: the trigger (`{ kind: 'wisp_assessment', refId: run.id, key: wispAssessmentTriggerKey(concernId) }`), the idempotency key, the two level columns, and "closed at insert" (`level === 'record_only'`). A caller-supplied `trigger` with kind `wisp_assessment`, a `trigger` alongside `wispAssessment`, or an explicit `idempotencyKey` alongside it is refused (`wisp_input_invalid`), so no inconsistent combination can be expressed.
+- At `record_only` it runs every check a card runs (tier, scope, argument match, agent guardrails, approvers), then inserts the row closed. It skips the script-proposal claim (`intentService.ts:3342-3350`), the operation reservation (`:3379-3402`), the script-reviewer and ticket autonomy evaluators (`:2978-3052`), the fan-out (`:3413-3436`) and both outbox inserts (`:3442-3447`, `:3467-3473`).
+- Refusals: `recordRefusedProposal(input)` in a new `apps/api/src/services/actionIntents/closedProposal.ts`. The finalizer calls it when its own checks refuse, or when `createActionIntent` throws an `ActionIntentError` classified as a refusal (C1b). It writes the same lifecycle columns through the shared constant `CLOSED_PROPOSAL_LIFECYCLE` and the same identity.
+- The finalizer (`apps/api/src/services/aiAgents/assessmentFinalizer.ts:267-368`) chooses between the three outcomes.
+
+**C1a. Refusal codes** (`WISP_PROPOSAL_REFUSAL_CODES`, `packages/shared/src/types/wispAutonomy.ts`):
+
+| Code | Raised by | From |
+|---|---|---|
+| `propose_cap` | finalizer | ordinal ≥ `AI_AGENT_LIMIT_DEFAULTS.maxActionsPerRun` (`assessmentFinalizer.ts:272`) and < the row ceiling |
+| `concern_not_in_org` | finalizer | model-named concern not visible in the run's org (`assessmentFinalizer.ts:277-282`) |
+| `tier_not_proposable` | finalizer | effective tier ≤ 1 (`:286-290`) |
+| `tool_blocked` | finalizer / create | tier ≥ 4, human-only tool, coordinator carrier (`:293-296`); `tool_blocked`, `coordinator_carrier_only` |
+| `not_tier3` | create | `tool_not_tier3` |
+| `unknown_arguments` | finalizer | `findUnknownInputKeys` (`:301-305`) |
+| `outside_ceiling` | finalizer / create | `CeilingViolationError` (`:309-317`); `site_ceiling` |
+| `standing_instruction` | finalizer | standing-instruction `refuse` (`:329-331`) |
+| `standing_instruction_unverified` | finalizer | the standing check threw (`:334-338`) |
+| `target_unresolved` | C5 | a device tool whose target is not exactly one device in its `deviceArgs` |
+| `target_indirect` | C5 | a device-targeting tool outside `DEVICE_COMPLETE_TARGET_TOOLS` |
+| `target_not_in_org` | C5 / create | device missing or in another org; `scope_device_invalid`, `org_argument_mismatch`, `topology_site_mismatch` |
+| `target_outside_reach` | C5 | device site outside the grant's live site terms for the org (see C5 for when this can occur) |
+| `scope_argument_mismatch` | create | `scope_argument_mismatch` |
+| `agent_policy_denied` | create | `agent_policy_denied` (every non-device mutating proposal, including tickets, until a ticket scope exists) |
+| `effect_unpinnable` | create | `effect_digest_unresolvable` (`intentService.ts:3501-3502`) |
+| `script_not_runnable` | create | `proposal_not_runnable` (`:3345`) |
+| `create_refused` | create | a refusal-class code not named above (reserved; W01 maps none to it) |
+
+**Row ceiling.** `ASSESSMENT_MAX_PROPOSAL_ROWS_PER_RUN = 10`. Ordinals below `maxActionsPerRun` (default 3, `packages/shared/src/types/aiAgents.ts:335`) get a real outcome. Ordinals from there up to 9 are stored as `wisp_refused:propose_cap`. Ordinals ≥ 10 write no row and add one `propose_overflow` entry each to `outcome.assessmentSkipped`, which is the run's count. Why 10: it is the validator's maximum for `maxActionsPerRun` (`packages/shared/src/validators/aiAgents.ts:46`), so no configurable per-run cap can exceed it. It also matches the per-run raise cap `ASSESSMENT_MAX_RAISES_PER_RUN = 10` (`assessmentFinalizer.ts:84`). With `ASSESSMENT_MAX_RUNS_PER_HOUR = 6` (`assessmentProfile.ts:30`), the worst case is 60 proposal rows per org per hour.
+
+**C1b. Refusal or fault.** Every `ActionIntentError` code `createActionIntent` can throw (`intentService.ts:1649-3507`, enumerated by reading every `new ActionIntent*Error`):
+
+| Class | Codes | Finalizer does |
+|---|---|---|
+| **Refusal** (deterministic for this proposal) | `agent_policy_denied`, `tool_blocked`, `tool_not_tier3`, `coordinator_carrier_only`, `site_ceiling`, `scope_device_invalid`, `scope_argument_mismatch`, `org_argument_mismatch`, `topology_site_mismatch`, `effect_digest_unresolvable`, `proposal_not_runnable` | store a `wisp_refused:<C1a code>` row |
+| **Fault** (transient, or a caller bug that must surface) | `fanout_failed` (wraps every non-`ActionIntentError` DB/RLS failure, `:3490-3507`), `idempotency_race`, `idempotency_conflict`, `agent_run_invalid`, `agent_target_invalid` (wraps any throw from target resolution, `:2798-2801`), `org_resolution_failed`, `connection_unavailable`, `operation_replay`, `too_many_pending_actions`; and the codes no assessment can reach because the finalizer never passes their inputs: `agent_source_mismatch`, `builtin_intent_invalid`, `external_tool_not_allowed_for_agent`, `flow_*`, `invalid_*`, `invoked_flow_not_allowed`, `mcp_proposal_autonomy_not_allowed`, `plan_approval_invalid`, `principal_not_supported`, `scope_not_allowed`, `scope_ticket_invalid`, `task_context_*`, `tool_not_in_agent_allowlist`; the new `wisp_input_invalid` and `idempotency_key_reserved` | store nothing; rethrow so `item()` fails and the run returns `assessment_partially_applied` (`assessmentFinalizer.ts:496-504`, `:575`). The next assessment proposes again. |
+| Unknown code | anything not listed | **fault** (fail closed to "not stored", visible in error tracking) |
+
+`classifyCreateError(err: ActionIntentError): { kind: 'refusal'; code: WispProposalRefusalCode } | { kind: 'fault' }` holds this table. A test pins its keys to the codes found in the source, so a new code fails the test until it is classified.
+
+**C1c. Evidence (W01).** `watchReleasedIntent` (`apps/api/src/jobs/intentReleaseWorker.ts:625-710`) gains a Wisp arm after the sweep arm (`:648-681`) and before the unconditional `verified` credit (`:682-698`): `anchor.triggerKind === 'wisp_assessment'` returns `null` and credits nothing. W02 replaces the body of that arm with the fix-watch.
+
+**The proof: every path that changes an intent's status.** I searched every `update(actionIntents)`, `UPDATE ${actionIntents}` and `UPDATE action_intents` in `apps/api/src` (non-test), and every `transitionIntent(` caller.
+
+| # | Path | Predicate on the current status | Can it move a terminal row? |
+|---|---|---|---|
+| 1 | Human decide: `decideApprovalRequest` CAS (`apps/api/src/services/approvals/decideApprovalRequest.ts:2062-2076`) | `status = 'pending_approval'`; it also needs an `approval_requests` row, which a closed row never gets | No |
+| 2 | Report-suspicious reject (`apps/api/src/routes/approvals.ts:1452-1460`) | `status = 'pending_approval'` | No |
+| 3 | Script-proposal deny: `denyIntentForProposal` (`apps/api/src/services/scriptProposals/intentLink.ts:30-33`) | `status = 'pending_approval'` | No |
+| 4 | Policy authorize CAS in `runAuthorizeTransaction` (`apps/api/src/services/actionIntents/policyDecide.ts:373-395`) | `status = 'pending_approval' AND policy_decision_state = 'unattempted'` | No |
+| 5 | Policy degrade: `attemptPolicyDecision` → `degradeToHumanRequired` → `runDeferredHumanFanout` (`policyDecide.ts:516-523`, `:246-261`; `intentService.ts:3731`, CAS `:3820-3824`) | **`policy_decision_state = 'unattempted'` only, no status predicate.** With the policy-decide flag off, `attemptPolicyDecision` degrades *before* its status check (`policyDecide.ts:518-523` vs `:526`). | **Yes, for a terminal row still marked `unattempted`** (for example an intent cancelled or expired before its policy attempt ran). The winning fan-out gives every eligible approver an approval card for that terminal intent. With zero eligible approvers it runs row 6, which turns an `expired` row into `cancelled` and emits an `intent_cancelled` outbox event. |
+| 6 | No-approver cancel inside `runHumanFanout` (`intentService.ts:1465-1468`, outbox `:1490-1494`) | `WHERE id = $1` only | At creation it acts on the row's own insert. Reached through row 5, it rewrites any status (including `expired` → `cancelled`) plus `error_code` and `decided_at`, and publishes `intent_cancelled`. |
+| 7 | `cancelActionIntent` (`intentService.ts:4014-4018`; also called from `apps/api/src/services/mcpIntentCreation.ts:329`) | `status IN ('pending_approval','approved')` | No |
+| 8 | `transitionIntent` (`intentService.ts:4175-4181`). Callers: `intentReleaseWorker.ts:282` executing→approved, `:753` executing→terminal (`terminalizeIntent`), `:1267` approved→executing (`releaseApprovedIntent`); `aiAgentSdk.ts:951` executing→terminal, `:3123` approved→executing | `status IN (<from>)`; every caller passes a live from-status | No |
+| 9 | Task dispatch: `claimTaskLinkedIntentForDispatch` (`apps/api/src/services/aiOperator/dispatchClaim.ts:217-224`), `revertTaskLinkedDispatchClaim` (`:283-286`) | `approved` / `executing` | No |
+| 10 | Flow claims: `casIntentApprovedToExecuting` (`apps/api/src/services/flows/intentClaimStore.ts:183-190`), `casIntentApprovedToCancelled` (`:200-205`) | `approved` | No |
+| 11 | `revokeIntentsForSubject` (`apps/api/src/services/actionIntents/revokeIntentsForSubject.ts:72-86`) | `pending_approval`, `approved` | No |
+| 12 | `bumpPlanRevisionInTx` (`apps/api/src/services/aiOperator/planApproval.ts:918-925`) | `pending_approval`, `approved` | No |
+| 13 | `cancelOpenFlowRunIntents` (`apps/api/src/services/flows/versions.ts:557-565`) | `pending_approval`, `approved` | No |
+| 14 | Reaper `reapExpiredIntents` (`apps/api/src/jobs/intentExpiryReaper.ts:158-181`) | `pending_approval`, `approved` | No |
+| 15 | Reaper `reapStaleExecutingIntents` (`intentExpiryReaper.ts:222-240`) | `executing` | No |
+| 16 | `closeOutUndecidedIntent` (`apps/api/src/services/actionIntents/intentExpiry.ts:173-180`) | `pending_approval` | No |
+| 17 | Kill-and-clear | Writes no intent. Bumps the kill epoch; release refuses a policy-decided intent whose stamped epoch differs (`agentReleaseAuthority.ts:465`) | n/a |
+
+Writers that touch a terminal row, or its child records, without changing its status:
+- `result`: `aiToolOutputRetention.ts:275-285`; `intentExpiryReaper.ts:387-393` (completed only); `resultSecrets.ts:107-119`.
+- `decided_by_user_id` falls to `NULL` when the deciding user is deleted (FK `ON DELETE SET NULL`, `apps/api/src/db/schema/actionIntents.ts:433-435`).
+- Scope tombstones:
+  - ticket deletion (`scope_ticket_id`, FK `ON DELETE SET NULL (scope_ticket_id)`, `apps/api/migrations/2026-10-13-100100-action-intents-ticket-delete-tombstone.sql:9-12`);
+  - `ticketService.ts:4236-4239` and `ticketMerge/movers.ts:59` in every status;
+  - device-org moves (`moveDeviceOrgInTransaction.ts:883` live only, `:935` every status for tickets of the moved device);
+  - `deviceInstallBoundary/handlers/workInFlight.ts:70-72` live only;
+  - device deletion (`scope_device_id` FK `ON DELETE SET NULL`, `actionIntents.ts:257`).
+- `dispatch_started_at` (`callerVerification/dispatch.ts:165`).
+- Child records: the approval reaper expires pending `approval_requests` (`apps/api/src/jobs/approvalExpiryReaper.ts:76-91`); the outbox publisher stamps `intent_outbox.published_at` (`apps/api/src/jobs/intentOutboxPublisher.ts:303-309`); the exposure retention job deletes old `ai_unattended_exposure` rows (`apps/api/src/jobs/aiUnattendedExposureRetention.ts:54-57`). A closed proposal has none of these child records.
+
+Database: `action_intents` has no status guard today. Its triggers are the content deny-list and the `status_changed_at` stamp (`2027-01-04-121000-action-intents-status-changed-at.sql:31-46`). `flow_runs` has the guard this design wants (`2027-01-07-140000-flow-webhooks-tools-budgets.sql:170-172`).
+
+**Result.**
+- No path approves, releases or executes a terminal row.
+- One path, rows 5 and 6 together, can move a terminal row today. On a terminal row still marked `unattempted`, it gives eligible approvers approval cards. With zero approvers, it turns an `expired` row into `cancelled` and emits a cancellation outbox event. So "no path moves a terminal row to another status" is false for that one case.
+- A closed proposal is inserted `human_required`, so row 5's CAS loses and the closed proposal is inert. This needs no weakened check.
+- W01 makes this structural three ways:
+  - the closed insert stamps `human_required`;
+  - row 5's CAS gains `status = 'pending_approval'`;
+  - a new trigger, `action_intents_terminal_status_final`, refuses any change to `status` or `error_code` once the status is terminal.
+- W01 adds two tests: an integration test that calls every path in this table against a closed row, and a static test that fails when a new status writer appears.
+
+### C2. `resolveAssessmentAutonomy` (W01 creates; W03 and W05 extend)
+
+`apps/api/src/services/wisp/assessmentAutonomy.ts` (new). The resolver is pure; the file also holds one reader:
+
+```ts
+export type AssessmentAutonomyTerm =
+  | 'agent_policy' | 'grant_revision' | 'grant_live' | 'admission'
+  | 'operation' | 'rollout_flag' | 'not_built';
+
+export interface AssessmentAutonomyTerms {
+  /** ceiling_snapshot.assessmentAutonomy of the run's pinned revision; null = absent = 'ask'. */
+  revisionMax: AssessmentAutonomyLevel | null;
+  /** wisp_grants.assessment_autonomy, read live. */
+  live: AssessmentAutonomyLevel;
+  /** the run's policy_snapshot.wispAssessmentAutonomy.level; null at admission itself. */
+  admitted: AssessmentAutonomyLevel | null;
+  /** canonicalPolicyKey of the proposal; null at admission. */
+  opKey: string | null;
+  // W03 adds: policy: { wispActAllowed: boolean; fullAutoAllowed: boolean };
+  //           flags: { assessmentAct: boolean; fullAuto: boolean };
+  //           operation: { promoted: boolean; suspended: boolean };
+  // W05 adds: operation.qualifiedAtConsentedVersion: boolean
+}
+
+export interface AssessmentAutonomyResolution {
+  level: AssessmentAutonomyLevel;
+  /** the term that set `level` below the grantor's live choice; null when nothing did. */
+  limitedBy: AssessmentAutonomyTerm | null;
+  /** stable machine code, ≤ 200 chars, e.g. 'grant_live:record_only', 'not_built:act_within_policy'. */
+  reason: string;
+}
+
+export function resolveAssessmentAutonomy(terms: AssessmentAutonomyTerms): AssessmentAutonomyResolution;
+
+/** One-column read of the grant's live level under system context. A missing or non-active grant reads as 'record_only'. */
+export async function readLiveAssessmentAutonomy(grantId: string): Promise<AssessmentAutonomyLevel>;
+```
+
+Rule: take the minimum by `ASSESSMENT_AUTONOMY_RANK` of every term, then clamp to the highest built level (`not_built`). Ties name the first term in this order: `admission`, `grant_live`, `grant_revision`, `agent_policy`, `rollout_flag`, `operation`, `not_built`. A `null` revision max reads as `'ask'`.
+
+`GrantCeiling.assessmentAutonomy: { pinned: AssessmentAutonomyLevel | null; live: AssessmentAutonomyLevel }` is filled by `resolveGrantCeiling` (`apps/api/src/services/wisp/grantAuthority.ts:691-766`) from the revision snapshot and the grant row it already reads.
+
+Callers:
+
+| Caller | Wave | `admitted` | `live` | `opKey` | Writes / effect |
+|---|---|---|---|---|---|
+| Admission, `createAndEnqueueAgentRun`, assessment profile only (`apps/api/src/services/aiAgents/runService.ts`, after the grant ceiling at `:1407-1439`) | W01 | `null` | from the ceiling | `null` | `policy_snapshot.wispAssessmentAutonomy = { level, limitedBy, reason }`. This is an optional key on `AiAgentPolicySnapshot`; absent reads as `'ask'`; no version bump (precedent: `supervisedActionKeys`, `packages/shared/src/types/aiAgents.ts:625-631`) |
+| Finalizer, **per proposal** (`assessmentFinalizer.ts` `applyProposals`) | W01 | snapshot value | `readLiveAssessmentAutonomy(grantId)` re-read immediately before each proposal; the finalizer's single ceiling read (`:519`) is not reused for the level | proposal key | `action_intents.assessment_autonomy` and `assessment_autonomy_reason`; `record_only` → closed row |
+| `attemptPolicyDecision` (`policyDecide.ts:473`) for `trigger_kind = 'wisp_assessment'` | W03 | snapshot value | live | intent key | a level below `act_within_policy` degrades to a person (card) |
+| Release, `checkAgentReleaseAuthority` (`agentReleaseAuthority.ts`) | W03 | snapshot value | live | intent key | A level below the one the decision used is a non-pausable revalidation stop. As today (`apps/api/src/jobs/intentReleaseWorker.ts:1286-1299`), the intent is terminalized as `failed` with that error code and nothing runs. It does not go back to a person; the fix comes back as a card at the next assessment. |
+
+### C3. Grant field (W01)
+
+- Shared (`packages/shared/src/types/wispAutonomy.ts`): `ASSESSMENT_AUTONOMY_LEVELS = ['record_only', 'ask', 'act_within_policy', 'full_auto'] as const`; `AssessmentAutonomyLevel`; `ASSESSMENT_AUTONOMY_RANK: Record<AssessmentAutonomyLevel, 0 | 1 | 2 | 3>`; `ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS` (W01: `['record_only', 'ask']`).
+- Live column `wisp_grants.assessment_autonomy text NOT NULL DEFAULT 'ask'`, CHECK `wisp_grants_assessment_autonomy_chk` naming all four values (drop-then-add, so the migration re-runs). Drizzle `assessmentAutonomy`. Export classification `included` (`tenantExportPolicyRegistry.ts:1206`).
+- `wisp_grants_update_guard()` gains, in the unattended-reads pattern:
+  - only the grantor (or system scope) may change the value;
+  - a value ranked above `'ask'` requires the current revision's `ceiling_snapshot->>'assessmentAutonomy'` to rank at least as high, checked when the value rises or the revision pointer moves;
+  - when `current_revision_id` falls to NULL, a value above `'ask'` falls to `'ask'`.
+- `wisp_grants_insert_guard()`: outside system scope, a new grant starts at `'ask'` or `'record_only'`.
+- Revision key `ceiling_snapshot.assessmentAutonomy?: AssessmentAutonomyLevel` (`WispCeilingSnapshot`, `apps/api/src/db/schema/wisp.ts:51-74`; `wispCeilingSnapshotSchema`, `grantAuthority.ts:667-676`). It is folded into `ceilingSnapshotHash` (`grantAuthority.ts:373-386`) **only when present and not `'ask'`**, so every existing revision keeps its hash.
+- **W01 has no writer for the revision key.** The only two revision writers are `createGrant` and `refreshGrant` (`apps/api/src/services/wisp/grants.ts:413`, `:489`). W01 changes neither to write the key, and W01 adds no `buildGrantSnapshot` option for it. Every revision therefore pins at most `'ask'`, and the DB guard keeps every grant's live value at or below `'ask'`. A W01 test asserts that both writers produce snapshots without the key and that no other revision insert exists. W03 adds the writer through `refreshGrant` under step-up.
+- API: `PATCH /wisp/grants/:id/settings` accepts `assessmentAutonomy: z.enum(ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS)`. Grantor only (`WispGrantError('forbidden')` otherwise). Audited in `wisp.grant.settings_changed` `from`/`to`. `WispGrantDto` and the thread payload carry `assessmentAutonomy: AssessmentAutonomyLevel` (the live value).
+
+### C4. Trigger kind `wisp_assessment` (W01)
+
+- `REMEDIATION_TRIGGER_KINDS` (`packages/shared/src/types/remediationTrigger.ts:6-9`) gains `'wisp_assessment'`.
+- One migration widens all three CHECKs from `2026-10-16-182900-remediation-trigger-provenance.sql`: `action_intents_trigger_kind_chk` (`:17-21`), `script_executions_trigger_kind_chk` (`:42-46`), `automation_action_results_trigger_kind_chk` (`:60-64`). The other two take the kind when a released intent's trigger is propagated (inferred from `scriptExecution.ts:329` copying `input.trigger.kind`; not traced through the release worker).
+- `wispAssessmentTriggerKey(concernId: string | null): string | null` → `buildTriggerKey(['wisp_assessment', 'concern', concernId])`, `null` without a concern.
+- Only `createActionIntent` (from `wispAssessment`) and `recordRefusedProposal` stamp this kind. Both require the `ai_agent` principal of a run with `profile = 'assessment'` and a `grant_id` (`wisp_input_invalid` otherwise). W03's scoped-gate allowance keys on this kind, so no other path may stamp it.
+- `action_intents.assessment_autonomy text NULL` and `action_intents.assessment_autonomy_reason text NULL`, with these CHECKs:
+  - `action_intents_assessment_autonomy_chk`: `NULL` or one of the four values;
+  - `action_intents_assessment_autonomy_reason_chk`: `char_length(assessment_autonomy_reason) <= 200`;
+  - `action_intents_assessment_autonomy_origin_chk`: `(trigger_kind IS NOT DISTINCT FROM 'wisp_assessment') = (assessment_autonomy IS NOT NULL) AND (assessment_autonomy IS NULL) = (assessment_autonomy_reason IS NULL)`.
+
+  Both columns are immutable (added to the content deny-list) and both are export `included`.
+
+### C5. Device target resolution (W01)
+
+`resolveProposalDeviceTarget` in `apps/api/src/services/wisp/proposalTarget.ts` (new):
+
+```ts
+export type ProposalTarget =
+  | { kind: 'device'; deviceId: string; displayName: string }
+  | { kind: 'none' }                       // the tool names no device argument
+  | { kind: 'refused'; code: Extract<WispProposalRefusalCode, 'target_unresolved' | 'target_indirect' | 'target_not_in_org' | 'target_outside_reach'> };
+
+export async function resolveProposalDeviceTarget(input: {
+  toolName: string;
+  args: Record<string, unknown>;
+  orgId: string;          // the run's org, never the model's
+  ceiling: GrantCeiling;  // the finalizer's live ceiling
+}): Promise<ProposalTarget>;
+```
+
+- Device argument names come from the tool registry's `deviceArgs` (`aiTools.get(toolName)?.deviceArgs`, as `resolveIntentTargetScope` reads them, `apps/api/src/services/actionIntents/intentApprovers.ts:328-341`). No `deviceArgs` → `none`.
+- A tool with `deviceArgs` that is not in `DEVICE_COMPLETE_TARGET_TOOLS` (`intentApprovers.ts:269-274`) → `target_indirect`. `assertArgsMatchScope` only knows `deviceId`/`deviceIds` (`apps/api/src/services/actionIntents/intentTargetScope.ts:179-196`), so a scope on any other tool would not be proved.
+- The union of string and string-array values in those arguments must be exactly one distinct id, else `target_unresolved`.
+- That device is read under system context. It must exist with `org_id = orgId` (`target_not_in_org`). Its `site_id` must be allowed by `ceilingSiteIdsForOrg(ceiling, orgId)` (`grantAuthority.ts:235`), where `null` means unrestricted (`target_outside_reach`).
+- **When `target_outside_reach` can occur:** not in W01. Assessment admits only orgs in `assessableOrgIds(ceiling)` (`apps/api/src/services/wisp/assessment.ts:266`). That set excludes every org reached through a ceiling-wide or per-org site restriction (`apps/api/src/services/wisp/assessableOrgs.ts:23-26`). The finalizer refuses the whole run on the same rule (`assessmentFinalizer.ts:519-520`). So `ceilingSiteIdsForOrg` is always `null` for an assessed org. The check is defence in depth; it becomes reachable only if a later change admits site-restricted orgs to assessment. It is unit-tested, not integration-tested.
+- The finalizer passes `scope: { deviceId }`. `createActionIntent` then re-proves the org (`intentService.ts:2303-2308`), proves the arguments name that device (`:2320-2327`), and re-runs the agent guardrails with that device and its site (`:2370-2406`).
+
+### C6. AI-agent policy fields (W03, W05): names and resolution only
+
+Stored in the existing `ai_agents.act_assets` jsonb (`AiAgentActAssets`, `packages/shared/src/types/aiAgents.ts:614`; validator `packages/shared/src/validators/aiAgents.ts:271-276`). No table, no migration.
+
+| Field | Type | Wave | Effective value |
+|---|---|---|---|
+| `wispActAllowed` | `boolean` | W03 | `partner.wispActAllowed === true && org.wispActAllowed === true` |
+| `wispRestartServiceNames` | `string[]` | W03 | `intersect(partner, org)`; empty when either is absent |
+| `wispFullAutoAllowed` | `boolean` | W05 | `partner.wispFullAutoAllowed === true && org.wispFullAutoAllowed === true` |
+
+`mergeAgentPolicies` (`apps/api/src/services/aiAgents/effectivePolicy.ts:146`) applies this in both branches. In the no-org-row fast path (`:151-200`) all three resolve to `false` or `[]`, because no org opted in. This must **not** copy the org-row-only rule of `ticketAutonomousWrites` and `anomalyEnabled` (`effectivePolicy.ts:280-286`), which never consults the partner. The fields are separate from `mode` and `supervisedActionKeys`, so allowing Wisp to act does not arm alert triage (§8 decision 8).
+
+### C7. Effect guard and suspension (W02): identity and semantics only
+
+- **Effect identity:** `(org_id, target device id, canonical effect key, observation episode)`.
+  - The canonical effect key is `canonicalPolicyKey(tool, args)` plus the arguments that name the effect's object (the service name for the pilot).
+  - The observation episode is the system-observed subject (for the pilot, the `service_down` subject key) plus the episode's first-observed time. It is never a model-supplied id.
+- **Effect guard semantics:** while an identity has a live Wisp-origin intent, or one that finished within the guard window, or one whose verification is `unknown`, a new assessment proposal with that identity creates no new row; the concern links to the existing intent. It holds across runs and across grants. Levels 1 and 2 use it too: one proposal per effect. **An intent that ended without dispatch does not hold the guard**: closed, rejected, expired, cancelled, or `failed` before dispatch, including the release revocation in C2. So the fix can come back as a new card.
+- **Suspension identity:** `(org_id, op_key)`, across every Wisp grant.
+  - It is set by an attempted failure or a fix-watch `recurred` verdict on a Wisp-origin intent, whether or not the key was ever promoted.
+  - While it is set, the resolver's `operation` term is below `act_within_policy`, and any policy decision still waiting degrades to a person.
+  - Only a person clears it, and clearing is audited.
+  - An `unknown` outcome does not suspend; it blocks an automatic retry of that effect through the guard.
+- W02 picks the storage (existing columns or new org-scoped tables) and writes it back into this section.
+
+### C8. Concern card states and wire fields (W01; W02 adds verification)
+
+`ConcernProposalState` (shared, `wispAutonomy.ts`) is derived from the linked intent by `deriveConcernProposalState(intent: { status; errorCode })`:
+
+| Intent | State | Card |
+|---|---|---|
+| `cancelled`, `error_code = 'wisp_record_only'` | `would_do` | "Wisp would do X" (not sent) |
+| `cancelled`, `error_code` starts `wisp_refused:` | `refused` | "Wisp wanted to do X; it was not sent: <reason>" |
+| `pending_approval` | `awaiting_approval` | "Wisp proposes X" + Review link |
+| `approved`, `executing` | `accepted` | "Approved, running" (by a person or by policy) |
+| `completed` | `done` | "Wisp did X" (W02 adds verified / did not hold / unknown) |
+| `failed` | `failed` | "X failed" |
+| `rejected` | `declined` | "Declined" |
+| `expired` | `expired` | "Not decided in time" |
+| `cancelled`, any other `error_code` | `withdrawn` | "Withdrawn" |
+
+Wire, on `Concern` (`packages/shared/src/types/wispConcerns.ts:122-147`):
+
+```ts
+proposal: {
+  intentId: string;
+  state: ConcernProposalState;
+  actionName: string;          // intent.action_name
+  targetSummary: string;       // intent.target_summary (server-built)
+  decidedBy: 'person' | 'policy' | null;
+  refusal: WispProposalRefusalCode | null;
+  at: string;                  // status_changed_at ?? created_at, ISO
+} | null;
+```
+
+`approvalIntentId` keeps its name and becomes **non-null only while that intent is `pending_approval`**. That one change fixes #12945 for every existing reader at once:
+- `apps/api/src/services/wisp/home.ts:40`;
+- `brief.ts:213`, `:343`;
+- `apps/web/src/components/wisp/WispNeedsYou.tsx:31`;
+- `apps/web/src/components/ai/WispConcernsPanel.tsx:280`;
+- `apps/mobile/src/screens/wisp/wispThreadState.ts:26`, `:58-60`;
+- the nudge fallback at `assessmentFinalizer.ts:243-246`.
+
+The raw `evidence.approvalIntentId` keeps the latest proposal id in any state.
+
+Activity feed: approval rows keep their wire shape (no new field, so `parseItem` needs no change), but the server builds the title from the state. Today every intent under the grant reads "Approval requested" (`apps/api/src/services/wisp/activity.ts:351-356`).
+
+Web: `apps/web/src/lib/wispConcernsApi.ts:15-28` casts the body; the panel validates `proposal` with a local guard and treats a malformed one as `null`.
+
+### C9. Migration names (W01)
+
+| File | Contents |
+|---|---|
+| `2027-02-02-120000-wisp-assessment-trigger-kind.sql` | C4: three trigger-kind CHECKs; `action_intents.assessment_autonomy` and `assessment_autonomy_reason` with three CHECKs; `action_intents_wisp_proposal_uq` (C1); content deny-list redefinition |
+| `2027-02-02-120100-wisp-grants-assessment-autonomy.sql` | C3: column; CHECK (drop-then-add); both grant guards redefined |
+| `2027-02-02-120200-action-intents-terminal-status-final.sql` | C1: `action_intents_terminal_status_final` BEFORE UPDATE trigger |
+
+Every CHECK and index is created idempotently.
+
+## Per wave
+
+### W01. One proposal history: Record only and a working Ask
+
+**Scope.** Spec §6 W1, plus closing the unverified-credit fallback for Wisp-origin intents (C1c), which spec §6 placed in W2. The detailed plan is `2026-11-30-wisp-autonomy-ladder-w01-proposal-history-record-only-ask.md`.
+
+**Migrations and RLS.** C9's three files. No new table. `action_intents` is shape 1 (`org_id`); `wisp_grants` is partner-anchored with an optional `org_id`; both keep their RLS unchanged. No rows written.
+
+**Registrations.** `CORE_ORG_CASCADE_DELETE_ORDER`, `orgMergeRegistry.ts`, device and ticket lists: none, because no table is added and adding a column or an index does not change a table's cascade or merge entry. `CORE_TENANT_EXPORT_POLICY`: `action_intents.assessment_autonomy`, `action_intents.assessment_autonomy_reason` and `wisp_grants.assessment_autonomy` → `included`.
+
+**Suites.**
+- Integration: `tenant-export-policy.integration.test.ts`, `tenantExportErasureRoundtrip.integration.test.ts`, `remediationTriggerCheck.integration.test.ts`, `actionIntentsImmutabilityTrigger.integration.test.ts`, `aiAgentOpEvidence.integration.test.ts`, and the new `wispAssessmentProposal`, `closedProposalInert`, `wispGrantsAssessmentAutonomy` and `actionIntentsTerminalStatusFinal` integration tests.
+- Unit and contract: `src/db/migration-action-intents.test.ts`, `src/db/migrationRlsScope.test.ts`, `src/__tests__/parkedFanout.contract.test.ts`.
+- `pnpm db:check-drift`; the full Test API and Test Web runs.
+
+**CI traps.** The export-policy suites fail only under Integration Tests. If W01 is split into stacked PRs, dispatch CI per branch, and keep the evidence arm (C1c) in the same PR as the card repair.
+
+**Known limit (follow-up).** The mobile app's digest push still opens the bare thread. The digest's mobile link is `mobileDeepLink(threadId, null)` (`apps/api/src/services/wisp/nudgeDigest.ts:164`), and the mobile parser reads only `?concern=` (`apps/mobile/src/services/notifications.ts:351-367`). W01 changes the web digest link only. A follow-up issue adds a mobile `?review=` link and a mobile review view. The orchestrator files it; this plan touches no GitHub state.
+
+**Acceptance.**
+- A device-tool proposal from a real assessment run becomes a pending card with `scope_device_id`, `trigger_kind = 'wisp_assessment'` and approval rows. This is proved on real Postgres with an unmocked `createActionIntent`.
+- At Record only, the same proposal is a `cancelled` / `wisp_record_only` row, and no approval, outbox or exposure row exists.
+- Every refusal is a `wisp_refused:<code>` row. A fault stores nothing.
+- One row per `(run, ordinal)`, even when the run is finalized twice or concurrently.
+- Every path in C1's table leaves a closed row unchanged.
+- A released Wisp-origin intent writes no `verified` evidence.
+- The grant control stores `record_only` and `ask` and rejects the other two with 400.
+- Concern cards show the state; the approvals badge counts pending intents only.
+- The web digest "Open" lands on a review of the concerns and proposals behind it.
+
+### W02. Honest verification, one proposal per effect, suspension
+
+**Scope.** Spec §6 W2, less the no-credit arm W01 already ships. W02 covers:
+- the fix-watch inside W01's Wisp arm of `watchReleasedIntent` (C1c): a watch row for the pilot key `manage_services:restart`, crediting nothing when no watch can be created;
+- the assessment-origin evidence filter in graduation (`graduationService.ts:351`), with the bar `max(promoteThreshold, sweepPromoteThreshold)`;
+- C7's effect guard and suspension;
+- "did / did not hold / unknown" states on the concern card;
+- the trust report.
+
+**Migrations and RLS.** Chosen in W02. A new org-scoped table needs shape 1 RLS (enabled, forced, policies) in the same migration and `DEFERRABLE INITIALLY IMMEDIATE` composite FKs to `org_id`. An effect-guard table keyed by target device has a `device_id`, so it also needs a device-cascade entry and an org-move disposition (`docs/agents/tenancy-rls.md:61-69`). Neither table is config, so "partner-wide first" does not apply.
+
+**Registrations.** For each new table: `CORE_ORG_CASCADE_DELETE_ORDER`, `orgMergeRegistry.ts`, `CORE_TENANT_EXPORT_POLICY`, the RLS allowlist, and `CORE_DEVICE_CASCADE_DELETE_TABLES` plus the org-move lists when it has `device_id`. If W02 uses existing columns only: export classification for each new column, and nothing else.
+
+**Suites.** As W01, plus:
+- `tenantCascade.integration.test.ts`, `orgMerge.test.ts` (full Test API run), `orgMergeRegistry.integration.test.ts`;
+- `moveOrg.coverage.test.ts`, `cascadeDelete.test.ts`;
+- `rls-coverage` (`DB_CONTEXTLESS_WRITE_STRICT=true pnpm --filter=@breeze/api test:rls-coverage`);
+- integration tests for lost telemetry (no credit, retry blocked) and for two grants racing one effect.
+
+**Acceptance.**
+- A Wisp-origin release with a watch is credited only by the watch's verdict. An `unknown` verdict earns nothing and blocks a retry.
+- A failure suspends `(org, op)` for every grant.
+- A second assessment of the same episode creates no second row. An intent that ended without dispatch does not block a new proposal.
+- Triage evidence for the same key does not count toward Wisp's bar.
+
+### W03. Act within policy (pilot)
+
+**Scope.** Spec §6 W3 and §4.3 level 3:
+- C6's `wispActAllowed` and `wispRestartServiceNames`, with their editor beside the existing agent policy;
+- `act_within_policy` becomes selectable: the revision key is written under step-up through `refreshGrant`, and `wispAssessment.level` widens;
+- the admission lift for assessments when the resolver's admission terms allow acting (`runService.ts:1547-1565`); the ticket, anomaly and troubleshooting arms are untouched;
+- a second allowance keyed on `trigger_kind = 'wisp_assessment'` in both scoped gates: `resolvePolicyDecisionState` (`intentService.ts:1264-1275`) and `scopedAttemptAllowed` before the attempt is triggered (`:3531-3539`);
+- that allowance needs a trusted subject assembled by the finalizer, checked with `subjectMatchesArguments` (`intentTargetScope.ts:279`);
+- freshness and a live re-probe at decision and again before release;
+- the resolver re-checked at decision and immediately before dispatch, with the kill epoch (C2's release row);
+- the durable stop from #12951;
+- exposure through `ai_unattended_exposure`; overflow becomes a card;
+- an after-action post and a brief section.
+
+All of it sits behind `BREEZE_WISP_ASSESSMENT_ACT_ENABLED` (default off), first on our own tenant.
+
+**Migrations and RLS.** None for the policy fields (jsonb). If the after-action post needs a new `wisp_thread_posts.kind`, that is a CHECK migration on an existing table (`apps/api/src/db/schema/wispThreadPosts.ts:49`), with no export change.
+
+**Registrations.** None expected. Re-check if a column or table is added.
+
+**Suites.**
+- `policyDecide.sweepFlagOff.test.ts`, plus a Wisp mirror with the new flag off;
+- `redTeam.contract.test.ts`;
+- integration tests for a target swapped between proposal and release, revocation racing a decision, and a grant lowered while work is queued;
+- the #12952 assessment outcome eval.
+
+**Acceptance.**
+- With both flags on, a `manage_services:restart` for a re-probed `service_down` subject is decided by policy, released, verified and reported. It must be promoted, allowed by the partner, opted in by the org, and raised by the grant.
+- Any term lowered, a flag off, a stop or a kill sends the proposal to a person, or ends the intent before dispatch.
+- The audit never shows a policy decision as a human approval.
+- Canary: 14 days on our own tenant, one org, one operation, before W04.
+
+### W04. The public promise
+
+**Scope.** Replace `apps/docs/src/content/docs/features/wisp.mdx:16` and `:153` and the orchestrator §3 sentence (`docs/superpowers/specs/ai-mcp/2026-10-19-wisp-orchestrator-design.md:65`) with the restated rule (§8 decision 1). Lands before any customer tenant is armed.
+
+**Migrations, registrations, suites.** None; docs build only.
+
+**Acceptance.** Public docs describe all four levels, who can set each, and the brakes that stay on (§8 decision 12).
+
+### W05. Full auto
+
+**Scope.** Spec §6 W5 and §4.3 level 4:
+- a versioned qualified list (a code constant, starting with the pilot);
+- revision keys `fullAutoListVersion` and `includeNewOperations`, folded into the ceiling hash like C3;
+- `full_auto` becomes selectable with re-authentication, on a screen that shows what it covers and what it never covers;
+- `wispFullAutoAllowed` (C6);
+- one device per action;
+- a standing-instruction `warn` sends the proposal to a person;
+- scripts run only through the automatic reviewer.
+
+All of it sits behind `BREEZE_WISP_FULL_AUTO_ENABLED` (default off), first on our own tenant.
+
+**Migrations, registrations.** None expected (jsonb keys and code). Re-check if storage is added.
+
+**Suites.** Integration tests:
+- a failure suspends a never-promoted operation;
+- a multi-device proposal and a standing-instruction warning each go to a person;
+- a newly qualified operation does not reach a grant that did not opt in.
+
+**Acceptance.** Four-eyes, fresh-factor, Tier 4, access, billing, secret-bearing and never-delegable operations are never eligible at any level. Each further operation is qualified as its own reviewed change.
+
+## Wave plans
+
+| Wave | Plan |
+|---|---|
+| W01 | `2026-11-30-wisp-autonomy-ladder-w01-proposal-history-record-only-ask.md` |
+| W02 | written when W02 starts |
+| W03 | written when W03 starts |
+| W04 | written when W04 starts |
+| W05 | written when W05 starts |
