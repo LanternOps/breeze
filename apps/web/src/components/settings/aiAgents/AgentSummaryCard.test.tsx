@@ -134,7 +134,11 @@ describe('AgentSummaryCard', () => {
   it('reads the six-limit sentence from preview.limits plus the sibling cooldownSeconds, with currency and percent formatting', () => {
     render(<AgentSummaryCard preview={buildPreview({ cooldownSeconds: 1800 })} name="Bot" orgName="Acme" />);
     const row = screen.getByTestId('agent-summary-row-limits');
-    expect(row.textContent).toContain(String(AI_AGENT_LIMIT_DEFAULTS.maxDevicesPerRun));
+    // #12955: the enforced sweep cap, never the unread maxDevicesPerRun.
+    expect(row.textContent).toContain('3 devices');
+    expect(row.textContent).toContain('eligible for unattended action');
+    expect(row.textContent).not.toMatch(/devices? per run/i);
+    expect(row.textContent).not.toContain('Up to');
     expect(row.textContent).toContain(String(AI_AGENT_LIMIT_DEFAULTS.maxRunsPerHour));
     expect(row.textContent).toContain(String(Math.round(AI_AGENT_LIMIT_DEFAULTS.wallClockSeconds / 60)));
     expect(row.textContent).toContain('$10.00');
@@ -178,12 +182,12 @@ describe('AgentSummaryCard', () => {
 
   it('pluralises the limits sentence for a single device / run / minute (#5048 QA)', () => {
     const preview = buildPreview({
-      limits: { ...AI_AGENT_LIMIT_DEFAULTS, maxDevicesPerRun: 1, maxRunsPerHour: 1, wallClockSeconds: 60 },
+      limits: { ...AI_AGENT_LIMIT_DEFAULTS, maxUnattendedDevicesPerSweep: 1, maxRunsPerHour: 1, wallClockSeconds: 60 },
       cooldownSeconds: 60,
     });
     render(<AgentSummaryCard preview={preview} name="Bot" orgName="Acme" />);
     const text = screen.getByTestId('agent-summary-row-limits').textContent ?? '';
-    expect(text).toContain('Up to 1 device per run');
+    expect(text).toContain('makes at most 1 device eligible');
     expect(text).toContain('1 run per hour');
     expect(text).toContain('1 minute per run');
     expect(text).toContain('1 minute between runs');
