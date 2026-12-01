@@ -74,7 +74,7 @@ describe('readNewestServiceSample — the bounded read', () => {
   it('bounds the read, pins org/device/service-only/non-ephemeral, reads the column in the session\'s frame, then restores the timeout', async () => {
     prime('linux', [{ status: 'stopped', fresh: true, auto_restarted: false }]);
     await expect(readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'nginx.service' }))
-      .resolves.toEqual({ status: 'stopped', fresh: true, autoRestarted: false, nameRule: 'exact' });
+      .resolves.toEqual({ status: 'stopped', fresh: true, autoRestarted: false, nameRule: 'systemd_unit' });
 
     expect(executed).toHaveLength(4);
     expect(text(0)).toContain("set_config( 'statement_timeout'");
@@ -99,6 +99,8 @@ describe('readNewestServiceSample — the bounded read', () => {
     expect(boundParams(executed[2]).filter((p) => p === ORG)).toHaveLength(2);
     expect(boundParams(executed[2])).toContain(1800);
     expect(boundParams(executed[2])).toContain(WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS);
+    // Linux (review A1): `nginx.service` is the unit `nginx`; a monitor configured with either spelling is read.
+    expect(boundParams(executed[2])).toEqual(expect.arrayContaining(['nginx', 'nginx.service']));
 
     // The terminal write that may follow is not bounded by the read's timeout.
     expect(text(3)).toBe('set local statement_timeout = 0');

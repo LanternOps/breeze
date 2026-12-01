@@ -13,8 +13,9 @@
  *  - `dispatchPreparedCommand` — every return, including those inside the
  *    `runOutsideDbContextSafe(async () => { ... })` body it delegates to (the
  *    outer `return runOutsideDbContextSafe(...)` itself is the delegation);
- *  - `waitForCommandResult` — every return (it returns the row it observed,
- *    stamped `agent_result` or `server_outcome`);
+ *  - `observeCommandResult` (the poll `waitForCommandResult` delegates to) —
+ *    every return (it returns the row it observed, stamped `agent_result` or
+ *    `server_outcome`);
  *  - the three `executeCommand*` entry points — their precheck refusal, which
  *    returns before any row exists.
  *
@@ -31,7 +32,7 @@ const SOURCE_PATH = resolve(import.meta.dirname, 'commandQueue.ts');
 
 const CHECKED_FUNCTIONS = [
   'dispatchPreparedCommand',
-  'waitForCommandResult',
+  'observeCommandResult',
   'executeCommand',
   'executeCommandWithSystemPrecheck',
   'executeCommandWithCallerPrecheck',
@@ -115,7 +116,7 @@ describe('commandQueue — every CommandResult return carries provenance (#12956
     // undelivered interactive send, cancelled while waiting, the polled row.
     expect(byFn('dispatchPreparedCommand')).toBeGreaterThanOrEqual(6);
     // waitForCommandResult: the terminal row seen while polling, the row after the timeout write.
-    expect(byFn('waitForCommandResult')).toBeGreaterThanOrEqual(2);
+    expect(byFn('observeCommandResult')).toBeGreaterThanOrEqual(2);
     for (const fn of ['executeCommand', 'executeCommandWithSystemPrecheck', 'executeCommandWithCallerPrecheck']) {
       // the precheck refusal (the dispatch return is a call into dispatchPreparedCommand)
       expect(byFn(fn), fn).toBeGreaterThanOrEqual(1);

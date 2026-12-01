@@ -34,6 +34,7 @@ import {
 // form.
 import type { ToolExecutionContext } from './toolExecutionContext';
 import type { DeviceCommandReport } from './commandQueue';
+import { withDeviceCommandReports } from './deviceCommandReports';
 
 /**
  * #12956 W02 (R2): how a tool handler tells the intent release worker what
@@ -972,8 +973,13 @@ export async function executeTool(
   // typed without a third one, since a handler written `(input, auth, ...rest)`
   // or reading `arguments` would otherwise capture pre-verified release
   // material the host never intended to hand out.
+  //
+  // #12956 W02: a core handler runs inside the release worker's device-command
+  // report scope, so every command it sends through the shared command path
+  // (`aiExecuteCommand`, `waitForCommandResult`) is reported without a call of
+  // its own (deviceCommandReports.ts). No callback → no scope.
   const rawResult = coreTool
-    ? await coreTool.handler(effectiveInput, auth, coreHandlerContext)
+    ? await withDeviceCommandReports(opts?.reportDeviceCommand, () => coreTool.handler(effectiveInput, auth, coreHandlerContext))
     : await (tool as RegistryAiTool).handler(effectiveInput, auth);
 
   // Large-result capture (execution-plane spec §5.2). HERE, after the handler

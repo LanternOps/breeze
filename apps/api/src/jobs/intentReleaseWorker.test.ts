@@ -3748,7 +3748,13 @@ describe('releaseApprovedIntent', () => {
         const intent = agentIntent({ triggerKind: 'wisp_assessment' } as Partial<ActionIntent>);
         // An assessment run carries no triggering alert.
         primeAgentThroughRevalidation(intent, { runRow: [{ agentId: AGENT_ID, alertId: null }] });
-        aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ ok: true }));
+        // A Wisp attempt of a device tool completes only on an agent's answer,
+        // which the command path reports through the release's callback.
+        aiToolsMock.executeTool.mockImplementationOnce(async (...args: unknown[]) => {
+          const opts = args[3] as { reportDeviceCommand?: (r: unknown) => void } | undefined;
+          opts?.reportDeviceCommand?.({ provenance: 'agent_result', status: 'completed', commandId: 'cmd-1' });
+          return JSON.stringify({ ok: true });
+        });
         intentServiceMock.transitionIntent.mockResolvedValueOnce(true);
 
         await releaseApprovedIntent(intent.id);

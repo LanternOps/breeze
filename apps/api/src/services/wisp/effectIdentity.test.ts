@@ -5,7 +5,10 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  executeCommandDispatchPayload,
+  WISP_SYSTEMD_NON_SERVICE_UNIT_SUFFIXES,
   wispCanonicalServiceName,
+  wispServiceDispatchName,
   wispEffectIdentity,
   wispEffectLockKey,
   wispOperationLockKey,
@@ -31,7 +34,7 @@ function restartKey(serviceName: unknown, osType: 'windows' | 'macos' | 'linux' 
 describe('wispEffectIdentity', () => {
   it('platform rule', () => {
     expect(wispServiceNameRule('windows')).toBe('case_insensitive');
-    expect(wispServiceNameRule('linux')).toBe('exact');
+    expect(wispServiceNameRule('linux')).toBe('systemd_unit');
     expect(wispServiceNameRule('macos')).toBe('exact');
     expect(wispServiceNameRule(null)).toBe('exact');
 
@@ -43,15 +46,53 @@ describe('wispEffectIdentity', () => {
     expect(restartKey('Spooler', 'macos')).not.toBe(restartKey('spooler', 'macos'));
     // No device row: the exact rule.
     expect(restartKey('Spooler', null)).not.toBe(restartKey('spooler', null));
-    // The exact rule does not trim either.
-    expect(restartKey(' spooler', 'linux')).not.toBe(restartKey('spooler', 'linux'));
+    // Every rule trims: padding is never part of the name the agent is sent (review A1).
+    expect(restartKey(' spooler', 'linux')).toBe(restartKey('spooler', 'linux'));
+    expect(restartKey('sshd ', 'macos')).toBe(restartKey('sshd', 'macos'));
+    // Linux: one trailing `.service` is the same unit (the agent appends it).
+    expect(restartKey('nginx.service', 'linux')).toBe(restartKey('nginx', 'linux'));
+    // macOS and no device row: no suffix is removed.
+    expect(restartKey('nginx.service', 'macos')).not.toBe(restartKey('nginx', 'macos'));
+    expect(restartKey('nginx.service', null)).not.toBe(restartKey('nginx', null));
 
     // The same rule backs the comparison helper used by the guard, release check and watch.
     expect(wispCanonicalServiceName('  Spooler ', 'case_insensitive')).toBe('spooler');
-    expect(wispCanonicalServiceName('  Spooler ', 'exact')).toBe('  Spooler ');
+    expect(wispCanonicalServiceName('  Spooler ', 'exact')).toBe('Spooler');
+    expect(wispCanonicalServiceName(' nginx.service ', 'systemd_unit')).toBe('nginx');
     expect(wispServiceNamesMatch('Spooler', 'spooler', 'case_insensitive')).toBe(true);
     expect(wispServiceNamesMatch('Spooler', 'spooler', 'exact')).toBe(false);
     expect(wispServiceNamesMatch('sshd', 'sshd', 'exact')).toBe(true);
+  });
+
+  it('the name sent: trimmed, one trailing `.service` removed on Linux, other unit suffixes refused (review A1)', () => {
+    expect(wispServiceDispatchName(' Spooler ', 'case_insensitive')).toEqual({ ok: true, name: 'Spooler' });
+    expect(wispServiceDispatchName('nginx.service', 'systemd_unit')).toEqual({ ok: true, name: 'nginx' });
+    expect(wispServiceDispatchName('nginx.service.service', 'systemd_unit')).toEqual({ ok: true, name: 'nginx.service' });
+    expect(wispServiceDispatchName('nginx.service', 'exact')).toEqual({ ok: true, name: 'nginx.service' });
+    for (const suffix of WISP_SYSTEMD_NON_SERVICE_UNIT_SUFFIXES) {
+      expect(wispServiceDispatchName(`backup${suffix}`, 'systemd_unit'), suffix).toEqual({ ok: false, reason: 'unsupported_unit' });
+      // Only Linux unit names carry unit suffixes.
+      expect(wispServiceDispatchName(`backup${suffix}`, 'case_insensitive').ok, suffix).toBe(true);
+    }
+    expect(wispServiceDispatchName('   ', 'exact')).toEqual({ ok: false, reason: 'empty' });
+    expect(wispServiceDispatchName('.service', 'systemd_unit')).toEqual({ ok: false, reason: 'empty' });
+  });
+
+  it('execute_command: the serviceName alias and payload.name are one effect, as the handler dispatches them (review A3)', () => {
+    const call = (payload: Record<string, unknown>) => effectKeyOf(
+      'execute_command', { deviceId: 'd-1', commandType: 'restart_service', payload }, 'case_insensitive',
+    );
+    expect(call({ serviceName: 'Spooler' })).toBe(call({ name: 'Spooler' }));
+    // `name` wins when both are given, as in the handler.
+    expect(call({ name: 'Spooler', serviceName: 'W32Time' })).toBe(call({ name: 'Spooler' }));
+    expect(call({ serviceName: 'W32Time' })).not.toBe(call({ name: 'Spooler' }));
+    // Only the three service commands fold the alias.
+    const kill = (payload: Record<string, unknown>) => effectKeyOf(
+      'execute_command', { deviceId: 'd-1', commandType: 'kill_process', payload }, 'case_insensitive',
+    );
+    expect(kill({ serviceName: 'x' })).not.toBe(kill({ name: 'x' }));
+    expect(executeCommandDispatchPayload('restart_service', { serviceName: 'a' })).toEqual({ name: 'a' });
+    expect(executeCommandDispatchPayload('file_read', { serviceName: 'a' })).toEqual({ serviceName: 'a' });
   });
 
   it('a restart is identified by its service alone, not by the other arguments', () => {

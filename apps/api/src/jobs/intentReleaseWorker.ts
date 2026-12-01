@@ -44,6 +44,7 @@ import { classifyWispDisposition, type WispDispositionEvidence } from '../servic
 import { wispOperationLockKey } from '../services/wisp/effectIdentity';
 import { decideWispRestartRelease, readNewestServiceSample } from '../services/wisp/serviceChecks';
 import type { DeviceCommandReport } from '../services/commandQueue';
+import { mergeDeviceCommandReports } from '../services/deviceCommandReports';
 import { insertOpEvidence, intentEvidenceSourceId } from '../services/aiAgents/opEvidence';
 import { createIntentFixWatchRow, createSweepFixWatchRow } from '../services/aiAgents/fixWatch';
 import { isActEligibleSweepKind } from '../services/aiAgents/sweepSubjectProbe';
@@ -1834,13 +1835,16 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
   };
 
   // #12956 W02 (R2): a Wisp attempt hands the handler a report callback. The
-  // handler calls it synchronously, before it returns, so the report is held
-  // HERE before `executeTool` runs artifact capture, and before the truncation
-  // and `isReturnedToolError` below. The last report wins. Every other intent
-  // passes nothing and its handler sees exactly today's context.
+  // handler and the shared command path (deviceCommandReports.ts) call it
+  // before the handler returns, so the report is held HERE before
+  // `executeTool` runs artifact capture, and before the truncation and
+  // `isReturnedToolError` below. `last` stands for every report the call made
+  // (`mergeDeviceCommandReports`: a later report of the same command replaces
+  // the earlier one; across commands the worst outcome stands). Every other
+  // intent passes nothing and its handler sees exactly today's context.
   const deviceCommandReport: { last: DeviceCommandReport | null } = { last: null };
   const reportDeviceCommand = isWispAttempt(intent)
-    ? (report: DeviceCommandReport): void => { deviceCommandReport.last = report; }
+    ? (report: DeviceCommandReport): void => { deviceCommandReport.last = mergeDeviceCommandReports(deviceCommandReport.last, report); }
     : undefined;
 
   let carrier: SecretToolResult | null = null;

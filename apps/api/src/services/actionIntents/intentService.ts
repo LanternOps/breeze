@@ -26,6 +26,7 @@ import {
 import { closedProposalLifecycle } from './closedProposalLifecycle';
 import { resolveWispProposalIdentity, runWispEffectGuard, type WispEffectHolder } from './wispEffectGuard';
 import { wispEffectIdentity } from '../wisp/effectIdentity';
+import { wispServiceDispatchName } from '../wisp/serviceNames';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type Database, type DbAccessContext } from '../../db';
 import { createNotification } from '../userNotifications';
 import { captureException } from '../sentry';
@@ -77,6 +78,7 @@ import { loadFlowIntentRun, type FlowIntentRunFacts } from '../flows/intentRun';
 import { isFlowToolName } from '../flows/toolNames';
 import { flowIntentApproverRule } from './flowIntentApproverRule';
 import {
+  DEVICE_COMPLETE_TARGET_TOOLS,
   isOrgWideGovernanceIntent,
   resolveAgentIntentApprovers,
   resolveIntentApprovers,
@@ -1808,6 +1810,22 @@ export async function createActionIntent(
       'wisp_effect_unkeyable',
     );
   }
+  // #12956 W02 (wave map C5, C7): a Wisp proposal is scoped to a device only
+  // for a tool whose device arguments are its complete target, as the
+  // finalizer resolves it (`resolveProposalDeviceTarget`). Any other tool
+  // with a device scope is refused here too, so this writer cannot store a
+  // Wisp intent for a device tool the release worker does not classify.
+  if (
+    wispAssessment
+    && input.scope !== undefined
+    && 'deviceId' in input.scope
+    && !DEVICE_COMPLETE_TARGET_TOOLS.has(input.toolName)
+  ) {
+    throw new ActionIntentError(
+      `"${input.toolName}" does not name its complete device target, so it cannot be a device-scoped Wisp proposal`,
+      'wisp_target_indirect',
+    );
+  }
   // A Wisp proposal's trigger is DERIVED, never the caller's (wave map C4). It
   // goes through the same schema parse as a caller trigger, so the stored
   // shape cannot differ. `refId` is the principal's run, which the run load
@@ -3167,6 +3185,23 @@ export async function createActionIntent(
           throw new ActionIntentError(
             'The proposal cannot be keyed for the effect guard: its operation key is longer than 200 characters',
             'wisp_effect_unkeyable',
+          );
+        }
+        // #12956 W02 (wave map C7 Identity): the service a Wisp restart names
+        // must be the one the agent acts on. On Linux a name with a systemd
+        // unit suffix other than `.service` would reach a different unit (the
+        // agent appends `.service`), and an empty name names nothing: refused
+        // before anything is stored or sent.
+        const serviceName = (input.input as Record<string, unknown>).serviceName;
+        if (
+          input.toolName === 'manage_services'
+          && (input.input as Record<string, unknown>).action !== 'list'
+          && typeof serviceName === 'string'
+          && !wispServiceDispatchName(serviceName, identity.rule).ok
+        ) {
+          throw new ActionIntentError(
+            'The proposal names a service the device cannot be sent as that service (a non-service unit, or an empty name)',
+            'wisp_service_name_unsupported',
           );
         }
         wispKeys = { opKey: identity.opKey, effectKey: identity.effectKey };

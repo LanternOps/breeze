@@ -232,6 +232,7 @@ vi.mock('./intentApprovers', () => ({
   resolveAgentIntentApprovers: h.mocks.resolveAgentIntentApprovers,
   resolveIntentTargetScope: h.mocks.resolveIntentTargetScope,
   isOrgWideGovernanceIntent: () => false,
+  DEVICE_COMPLETE_TARGET_TOOLS: new Set(['execute_command', 'manage_services', 'remediate_vulnerability', 'run_script']),
 }));
 vi.mock('../../middleware/auth', () => ({
   dbAccessContextFromAuth: vi.fn((auth: { scope: string; orgId: string | null; accessibleOrgIds: string[] | null; user: { id: string } }) => ({

@@ -190,7 +190,9 @@ describe('the statements', () => {
     expect(q.sql).toContain('r.name = n.name');
     expect(q.sql).not.toContain('lower(');
     expect(q.sql).not.toContain('wisp_stored_names');
-    expect(q.params).toContain(' Spooler ');
+    // Trimmed under every rule (review A1): the name the agent was sent.
+    expect(q.params).toContain('Spooler');
+    expect(q.params).not.toContain(' Spooler ');
   });
 
   it('phase 2 never reads a row ingested after due_at', async () => {

@@ -112,6 +112,7 @@ import { aiOriginAuditActor, aiOriginColumns } from './aiOriginColumns';
 import { createAuditLogAsync } from './auditService';
 import { markRequestAuditWritten } from './auditRequestTracking';
 import { RESULT_PROCESSING_FAILED_RESULT_STATUS } from './commandResultAcceptance';
+import { reportDeviceCommand } from './deviceCommandReports';
 
 export interface CommandPayload {
   [key: string]: unknown;
@@ -1030,11 +1031,33 @@ export type ObservedCommand = QueuedCommand & { provenance: 'agent_result' | 'se
  * row holding an accepted agent result (see `terminalCommandProvenance`),
  * otherwise `server_outcome` — including the row this function itself timed
  * out, and a cancellation.
+ *
+ * The row it returns is also reported to an open device-command report scope
+ * (`deviceCommandReports.ts`; a Wisp release), so a tool that dispatches and
+ * waits reports the agent's answer without a call of its own.
  */
 export async function waitForCommandResult(
   commandId: string,
   timeoutMs: number = 30000,
   pollIntervalMs: number = 500
+): Promise<ObservedCommand> {
+  const observed = await observeCommandResult(commandId, timeoutMs, pollIntervalMs);
+  const agentStatus = observed.provenance === 'agent_result' ? terminalCommandAgentStatus(observed) : null;
+  reportDeviceCommand({
+    provenance: observed.provenance,
+    // Only an agent's own answer is a status; a server outcome reads `failed`
+    // (the disposition of a server outcome never depends on it).
+    status: agentStatus ?? 'failed',
+    commandId: observed.id,
+  });
+  return observed;
+}
+
+/** `waitForCommandResult`'s poll: the row it observed, stamped with where its outcome came from. */
+async function observeCommandResult(
+  commandId: string,
+  timeoutMs: number,
+  pollIntervalMs: number,
 ): Promise<ObservedCommand> {
   const startTime = Date.now();
   let lastObservedCommand: QueuedCommand | null = null;

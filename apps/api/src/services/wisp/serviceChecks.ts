@@ -101,7 +101,12 @@ import {
 import * as dbModule from '../../db';
 import { tightenStatementTimeout } from '../../db/lockTimeout';
 import { SWEEP_PROBE_FRESHNESS_MS } from '../aiAgents/sweepSubjectProbe';
-import { wispCanonicalServiceName, wispServiceNameRule, type WispNameRule } from './effectIdentity';
+import {
+  wispCanonicalServiceName,
+  wispServiceDispatchName,
+  wispServiceNameRule,
+  type WispNameRule,
+} from './effectIdentity';
 
 /** The read's statement timeout (plan D6). */
 export const WISP_SERVICE_CHECK_TIMEOUT_MS = 2_000;
@@ -157,8 +162,10 @@ type OsType = 'windows' | 'macos' | 'linux';
  * that match a service name under a rule. The statement must open with
  * `WITH RECURSIVE ${wispMatchedNamesCte(...)}` (other CTEs may follow).
  *
- *  - `exact`: the one name, as given (`r.name = n.name` is then the plain
+ *  - `exact`: the one canonical name (`r.name = n.name` is then the plain
  *    equality the exact rule always was).
+ *  - `systemd_unit`: the canonical name and the same name with `.service`
+ *    (a monitor may be configured with either; both are one unit).
  *  - `case_insensitive`: a loose index scan over `(device_id, name)` — each
  *    step is `name > previous ORDER BY name LIMIT 1` within the device, one
  *    index probe per distinct name, whatever the row count — and the names
@@ -175,6 +182,9 @@ export function wispMatchedNamesCte(deviceId: string, serviceName: string, rule:
   const name = wispCanonicalServiceName(serviceName, rule);
   if (rule === 'exact') {
     return sql`wisp_names(name) AS (SELECT CAST(${name} AS varchar))`;
+  }
+  if (rule === 'systemd_unit') {
+    return sql`wisp_names(name) AS (VALUES (CAST(${name} AS varchar)), (CAST(${`${name}.service`} AS varchar)))`;
   }
   return sql`wisp_stored_names(name) AS (
       (SELECT r.name FROM service_process_check_results r
@@ -226,7 +236,9 @@ export async function readNewestServiceSample(input: {
   `));
 
   let sample: WispServiceSample | null = null;
-  if (device) {
+  // A name that cannot be sent as the service it names (another systemd unit
+  // suffix) has no sample: the release is refused unconfirmed.
+  if (device && wispServiceDispatchName(input.serviceName, wispServiceNameRule(device.os_type)).ok) {
     const nameRule = wispServiceNameRule(device.os_type);
     const freshnessSecs = SWEEP_PROBE_FRESHNESS_MS / 1000;
     // Per matched stored name, the newest row inside the freshness window (an

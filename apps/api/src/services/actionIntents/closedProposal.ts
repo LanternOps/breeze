@@ -117,6 +117,12 @@ const REFUSAL_BY_ERROR_CODE: Readonly<Record<string, WispProposalRefusalCode>> =
   // W02 (wave map C7): the op key is over 200 characters, so the proposal has
   // no effect identity and cannot be guarded. Deterministic for the proposal.
   wisp_effect_unkeyable: 'create_refused',
+  // W02 (wave map C7 Identity): a Linux service name with another systemd unit
+  // suffix (or an empty name) cannot be sent as the service it names.
+  wisp_service_name_unsupported: 'create_refused',
+  // W02 (wave map C5): a device scope on a tool whose device arguments are not
+  // its complete target — the finalizer's own `target_indirect`.
+  wisp_target_indirect: 'target_indirect',
 });
 
 /** Refusal-class `createActionIntent` codes: stored as a closed `wisp_refused:<code>` row. */

@@ -15,9 +15,15 @@
 import { createHash } from 'node:crypto';
 import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
 import { canonicalizeArguments } from '../actionIntents/canonicalize';
+import { executeCommandDispatchPayload, wispServiceDispatchName, type WispNameRule } from './serviceNames';
 
-/** How two service names on one device compare. */
-export type WispNameRule = 'case_insensitive' | 'exact';
+export {
+  executeCommandDispatchPayload,
+  WISP_SYSTEMD_NON_SERVICE_UNIT_SUFFIXES,
+  wispServiceDispatchName,
+  wispServiceNameRule,
+  type WispNameRule,
+} from './serviceNames';
 
 /** `action_intents.wisp_op_key` is 1..200 characters (migration CHECK). */
 export const WISP_OP_KEY_MAX_LENGTH = 200;
@@ -26,24 +32,23 @@ export const WISP_OP_KEY_MAX_LENGTH = 200;
 const SERVICE_RESTART_OP_KEY = 'manage_services:restart';
 
 /**
- * The service-name rule for a device's OS. Windows service names are
- * case-insensitive; Linux unit names and macOS labels are case-sensitive.
- * A missing device row (`null`) takes the exact rule: two names that might be
- * two services are never merged into one effect.
- */
-export function wispServiceNameRule(osType: 'windows' | 'macos' | 'linux' | null): WispNameRule {
-  return osType === 'windows' ? 'case_insensitive' : 'exact';
-}
-
-/**
- * The canonical form of a service name under a rule.
- * - `case_insensitive`: `lower(trim(name))`.
- * - `exact`: the name exactly as given, NOT trimmed — on a case-sensitive
- *   platform a leading or trailing space is part of the name the agent was
- *   asked about, and the SQL probe on those platforms is `r.name = $name`.
+ * The canonical form of a service name under a rule: the dispatch name
+ * ({@link wispServiceDispatchName}), lower-cased under `case_insensitive`. A
+ * name that cannot be sent keys as its trimmed form (a Wisp writer refuses it
+ * before it is stored, and the release check never admits it).
  */
 export function wispCanonicalServiceName(name: string, rule: WispNameRule): string {
-  return rule === 'case_insensitive' ? name.trim().toLowerCase() : name;
+  const dispatch = wispServiceDispatchName(name, rule);
+  const out = dispatch.ok ? dispatch.name : name.trim();
+  return rule === 'case_insensitive' ? out.toLowerCase() : out;
+}
+
+/** The arguments an effect is keyed on: the call's, with what the handler normalises before dispatch normalised. */
+function effectArguments(toolName: string, fullArgs: Record<string, unknown>): Record<string, unknown> {
+  if (toolName !== 'execute_command') return fullArgs;
+  const payload = fullArgs.payload;
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return fullArgs;
+  return { ...fullArgs, payload: executeCommandDispatchPayload(fullArgs.commandType, payload as Record<string, unknown>) };
 }
 
 /** Whether two service names are the same service under a rule. */
@@ -63,7 +68,9 @@ export function wispServiceNamesMatch(a: string, b: string, rule: WispNameRule):
  *   `{ serviceName: <canonical name under the rule> }` for
  *   `manage_services:restart` with a string `serviceName`, so other arguments
  *   do not split one service into two effects; for every other operation (and
- *   a restart without a string `serviceName`) it is the full arguments. The
+ *   a restart without a string `serviceName`) it is the full arguments, with
+ *   an `execute_command` service payload folded as the handler dispatches it
+ *   ({@link executeCommandDispatchPayload}). The
  *   JSON is the shared canonicalizer's (keys sorted at every depth), so the
  *   key does not depend on argument key order.
  *
@@ -86,7 +93,7 @@ export function wispEffectIdentity(
   const effectObject: Record<string, unknown> =
     opKey === SERVICE_RESTART_OP_KEY && typeof serviceName === 'string'
       ? { serviceName: wispCanonicalServiceName(serviceName, rule) }
-      : fullArgs;
+      : effectArguments(toolName, fullArgs);
 
   // Equal to JSON.stringify([opKey, <effect object with keys sorted>]).
   const pair = `[${JSON.stringify(opKey)},${canonicalizeArguments(effectObject)}]`;

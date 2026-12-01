@@ -120,7 +120,7 @@ import { createMemoryBlobStorage, setBlobStorageForTests } from '../../services/
 import type { DeviceCommandReport } from '../../services/commandQueue';
 import { classifyWispDisposition } from '../../services/actionIntents/wispDisposition';
 import { readWispOperationSuspension } from '../../services/wisp/operationSuspension';
-import { wispEffectIdentity, wispOperationLockKey } from '../../services/wisp/effectIdentity';
+import { wispEffectIdentity, wispOperationLockKey, wispServiceNameRule, type WispNameRule } from '../../services/wisp/effectIdentity';
 import {
   assignUserToOrganization,
   createOrganization,
@@ -145,7 +145,7 @@ function effectivePolicyFields() {
     enabled: true,
     mode: 'shadow' as const,
     model: null,
-    toolAllowlist: [TOOL_NAME],
+    toolAllowlist: [TOOL_NAME, 'execute_command'],
     protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
     limits: {},
     triggers: {},
@@ -166,8 +166,8 @@ interface Scenario {
   approver: { id: string; email: string; roleId: string };
 }
 
-/** Partner-baseline triage agent, an assessment run, one online Windows device, one eligible approver. */
-async function seed(): Promise<Scenario> {
+/** Partner-baseline triage agent, an assessment run, one online device (Windows unless named), one eligible approver. */
+async function seed(os: 'windows' | 'linux' = 'windows'): Promise<Scenario> {
   const partner = await createPartner();
   const org = await createOrganization({ partnerId: partner.id });
   const site = await createSite({ orgId: org.id });
@@ -185,8 +185,8 @@ async function seed(): Promise<Scenario> {
     siteId: site.id,
     agentId: agentWsId,
     hostname: `disposition-host-${unique}`,
-    osType: 'windows',
-    osVersion: '11',
+    osType: os,
+    osVersion: os === 'windows' ? '11' : '22.04',
     architecture: 'x86_64',
     agentVersion: '0.0.0-test',
     status: 'online',
@@ -231,11 +231,11 @@ function agentAuth(s: Scenario) {
   );
 }
 
-/** The agent proposes a restart; the approver approves through the real route. */
-async function createApproved(s: Scenario): Promise<string> {
+/** The agent proposes a restart (or the call named); the approver approves through the real route. */
+async function createApproved(s: Scenario, call?: { toolName: string; input: Record<string, unknown> }): Promise<string> {
   const snapshot = await createActionIntent(agentAuth(s), {
-    toolName: TOOL_NAME,
-    input: { deviceId: s.deviceId, action: 'restart', serviceName: SERVICE_NAME },
+    toolName: call?.toolName ?? TOOL_NAME,
+    input: call?.input ?? { deviceId: s.deviceId, action: 'restart', serviceName: SERVICE_NAME },
     source: 'ai_agent',
     // A Wisp proposal always names its device (the release check reads it).
     scope: { deviceId: s.deviceId },
@@ -259,8 +259,13 @@ async function createApproved(s: Scenario): Promise<string> {
 }
 
 /** What a Wisp writer stamps at insert. `legacy` leaves the keys NULL, as on a row written before this wave. */
-async function stampWisp(intentId: string, o: { legacy?: boolean } = {}): Promise<void> {
-  const identity = wispEffectIdentity(TOOL_NAME, { deviceId: 'x', action: 'restart', serviceName: SERVICE_NAME }, 'case_insensitive');
+async function stampWisp(
+  intentId: string,
+  o: { legacy?: boolean; call?: { toolName: string; input: Record<string, unknown> }; rule?: WispNameRule } = {},
+): Promise<void> {
+  const identity = o.call
+    ? wispEffectIdentity(o.call.toolName, o.call.input, o.rule ?? 'case_insensitive')
+    : wispEffectIdentity(TOOL_NAME, { deviceId: 'x', action: 'restart', serviceName: SERVICE_NAME }, 'case_insensitive');
   if (!identity.ok) throw new Error('unkeyable');
   await getTestDb().transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL session_replication_role = replica`);
@@ -719,5 +724,137 @@ describe('Wisp disposition — lock, legacy row, control', () => {
     await release;
     // Unchanged for every non-Wisp row: the string heuristic still reads this as a completion.
     await expectTerminal(id, { status: 'completed', errorCode: null, dispatch: null });
+  }, 60_000);
+});
+
+// ===========================================================================
+// #12956 W02 review A1, A2/B5: the name that is sent, and every device tool
+// ===========================================================================
+
+type Call = { toolName: string; input: Record<string, unknown> };
+
+/** An approved Wisp intent for `call`, keyed under the device's rule, with no check row. */
+async function approvedWispCall(sc: Scenario, call: Call, os: 'windows' | 'linux'): Promise<string> {
+  const id = await createApproved(sc, call);
+  await stampWisp(id, { call, rule: wispServiceNameRule(os) });
+  return id;
+}
+
+/** A fresh `stopped` service check row stored under `name` (what the monitor was configured with). */
+async function stoppedRow(sc: Scenario, name: string): Promise<void> {
+  await getTestDb().execute(sql`
+    INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status, "timestamp")
+    VALUES (${sc.orgId}, ${sc.deviceId}, 'service', ${name}, 'stopped', (now() AT TIME ZONE 'UTC') - interval '1 minute')`);
+}
+
+/**
+ * Releases `id`. When a command row reaches `sent`, answers it with `frame` and
+ * returns the row as it was sent (its payload is what the agent received);
+ * null when the release ended without sending anything.
+ */
+async function releaseAndAnswer(sc: Scenario, id: string, frame: Record<string, unknown>) {
+  const release = releaseApprovedIntent(id);
+  let done = false;
+  void release.finally(() => { done = true; });
+  for (;;) {
+    const sent = (await commandsFor(sc.deviceId)).find((r) => r.status === 'sent');
+    if (sent) {
+      await agentResult(sc, sent.id, frame);
+      await release;
+      return sent;
+    }
+    if (done) {
+      await release;
+      return null;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+const sentName = (row: { payload: unknown } | null) => (row?.payload as { name?: unknown } | null | undefined)?.name;
+
+describe('Wisp release — the name sent is the name the release check read (A1)', () => {
+  runDb('Linux `nginx.service`: the check reads `nginx`, and the agent receives `nginx`', async () => {
+    const sc = await seed('linux');
+    const call = { toolName: TOOL_NAME, input: { deviceId: sc.deviceId, action: 'restart', serviceName: 'nginx.service' } };
+    const id = await approvedWispCall(sc, call, 'linux');
+    await stoppedRow(sc, 'nginx');
+
+    const sent = await releaseAndAnswer(sc, id, { status: 'completed', exitCode: 0 });
+
+    expect(sentName(sent)).toBe('nginx');
+    await expectTerminal(id, { status: 'completed', errorCode: null, dispatch: 'dispatched' });
+  }, 60_000);
+
+  runDb('Linux `nginx.service` against a monitor configured as `nginx.service`: one service, the agent receives `nginx`', async () => {
+    const sc = await seed('linux');
+    const call = { toolName: TOOL_NAME, input: { deviceId: sc.deviceId, action: 'restart', serviceName: 'nginx.service' } };
+    const id = await approvedWispCall(sc, call, 'linux');
+    await stoppedRow(sc, 'nginx.service');
+
+    const sent = await releaseAndAnswer(sc, id, { status: 'completed', exitCode: 0 });
+
+    expect(sentName(sent)).toBe('nginx');
+    await expectTerminal(id, { status: 'completed', errorCode: null, dispatch: 'dispatched' });
+  }, 60_000);
+
+  runDb('Windows `" Spooler "`: the check reads `Spooler`, and the agent receives `Spooler`', async () => {
+    const call = { toolName: TOOL_NAME, input: { deviceId: s.deviceId, action: 'restart', serviceName: ' Spooler ' } };
+    const id = await approvedWispCall(s, call, 'windows');
+    await stoppedRow(s, 'Spooler');
+
+    const sent = await releaseAndAnswer(s, id, { status: 'completed', exitCode: 0 });
+
+    expect(sentName(sent)).toBe('Spooler');
+    await expectTerminal(id, { status: 'completed', errorCode: null, dispatch: 'dispatched' });
+  }, 60_000);
+
+  runDb('Linux `backup.timer` (a row approved before the creation refusal): nothing is sent, not adverse', async () => {
+    const sc = await seed('linux');
+    const call = { toolName: TOOL_NAME, input: { deviceId: sc.deviceId, action: 'restart', serviceName: 'backup.timer' } };
+    const id = await approvedWispCall(sc, call, 'linux');
+    await stoppedRow(sc, 'backup.timer');
+
+    const sent = await releaseAndAnswer(sc, id, { status: 'completed', exitCode: 0 });
+
+    expect(sent).toBeNull();
+    await expectTerminal(id, { status: 'failed', errorCode: 'wisp_service_unconfirmed', dispatch: 'not_dispatched' });
+    expect(await commandsFor(sc.deviceId)).toHaveLength(0);
+  }, 60_000);
+});
+
+describe('Wisp disposition — every device-command tool a Wisp intent can carry (A2, B5)', () => {
+  const restartCall = (deviceId: string): Call => ({
+    toolName: 'execute_command',
+    input: { deviceId, commandType: 'restart_service', payload: { name: SERVICE_NAME } },
+  });
+
+  runDb('execute_command restart_service with a stderr-only agent failure → dispatched, adverse (never completed)', async () => {
+    const id = await approvedWispCall(s, restartCall(s.deviceId), 'windows');
+
+    const sent = await releaseAndAnswer(s, id, { status: 'failed', exitCode: 1, stderr: 'Access is denied.' });
+
+    expect(sent).not.toBeNull();
+    const row = await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'dispatched' });
+    expect(row.result).not.toHaveProperty('error');
+  }, 60_000);
+
+  runDb('execute_command restart_service answered completed → dispatched, completed', async () => {
+    const id = await approvedWispCall(s, restartCall(s.deviceId), 'windows');
+
+    const sent = await releaseAndAnswer(s, id, { status: 'completed', exitCode: 0 });
+
+    expect(sent).not.toBeNull();
+    await expectTerminal(id, { status: 'completed', errorCode: null, dispatch: 'dispatched' });
+  }, 60_000);
+
+  runDb('execute_command refused by the remote-tools policy before a row exists → not_dispatched', async () => {
+    const id = await approvedWispCall(s, restartCall(s.deviceId), 'windows');
+    h.policy = async () => ({ allowed: false, reason: 'disabled', error: 'REMOTE_TOOLS_DISABLED_BY_POLICY: disabled' });
+
+    await releaseApprovedIntent(id);
+
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'not_dispatched' });
+    expect(await commandsFor(s.deviceId)).toHaveLength(0);
   }, 60_000);
 });

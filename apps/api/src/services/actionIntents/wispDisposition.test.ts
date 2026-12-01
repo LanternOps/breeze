@@ -34,8 +34,9 @@ describe('classifyWispDisposition — stops and failures outside the tool result
 });
 
 describe('classifyWispDisposition — manage_services decides from its report, never from the string', () => {
-  it('manage_services is the reporting tool', () => {
-    expect([...WISP_DEVICE_COMMAND_REPORTING_TOOLS]).toEqual(['manage_services']);
+  it('the device tools a Wisp intent can carry are the reporting tools', () => {
+    expect([...WISP_DEVICE_COMMAND_REPORTING_TOOLS].sort())
+      .toEqual(['execute_command', 'manage_services', 'remediate_vulnerability', 'run_script']);
   });
 
   it('refused_before_send and no_row are not_dispatched, failed', () => {
@@ -79,18 +80,39 @@ describe('classifyWispDisposition — manage_services decides from its report, n
   });
 });
 
-describe('classifyWispDisposition — any other tool', () => {
+describe('classifyWispDisposition — a device tool other than manage_services (review A2, B5)', () => {
+  it('a returned call with no report is indeterminate and failed, never completed', () => {
+    for (const tool of ['run_script', 'execute_command', 'remediate_vulnerability']) {
+      expect(classifyWispDisposition(returned(tool, null, false)), tool)
+        .toEqual({ disposition: 'indeterminate', status: 'failed', errorCode: 'tool_returned_error' });
+    }
+  });
+
+  it('a stderr-only agent failure (no `error` in the string) is dispatched and failed', () => {
+    const agentFailed = report({ provenance: 'agent_result', status: 'failed' });
+    expect(classifyWispDisposition(returned('execute_command', agentFailed, false)))
+      .toEqual({ disposition: 'dispatched', status: 'failed', errorCode: 'tool_returned_error' });
+  });
+
+  it('an agent completion is dispatched and completed', () => {
+    const agentDone = report({ provenance: 'agent_result', status: 'completed' });
+    expect(classifyWispDisposition(returned('run_script', agentDone, false))).toEqual({ disposition: 'dispatched', status: 'completed' });
+  });
+});
+
+describe('classifyWispDisposition — a tool that sends no device command', () => {
   it('a completed result is dispatched', () => {
-    expect(classifyWispDisposition(returned('run_script', null, false))).toEqual({ disposition: 'dispatched', status: 'completed' });
+    expect(classifyWispDisposition(returned('manage_alerts', null, false))).toEqual({ disposition: 'dispatched', status: 'completed' });
   });
 
   it('a returned error is indeterminate and failed', () => {
-    expect(classifyWispDisposition(returned('run_script', null, true)))
+    expect(classifyWispDisposition(returned('manage_alerts', null, true)))
       .toEqual({ disposition: 'indeterminate', status: 'failed', errorCode: 'tool_returned_error' });
   });
 
-  it('a report from another tool is ignored', () => {
+  it('a report it made through the shared command path decides', () => {
     const refused = report({ provenance: 'refused_before_send', status: 'failed' });
-    expect(classifyWispDisposition(returned('run_script', refused, false))).toEqual({ disposition: 'dispatched', status: 'completed' });
+    expect(classifyWispDisposition(returned('manage_alerts', refused, false)))
+      .toEqual({ disposition: 'not_dispatched', status: 'failed', errorCode: 'tool_returned_error' });
   });
 });

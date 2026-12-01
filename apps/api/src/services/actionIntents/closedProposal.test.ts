@@ -446,6 +446,10 @@ describe('classifyCreateError (wave map C1b)', () => {
     ['proposal_not_runnable', 'script_not_runnable'],
     // W02 (wave map C7): an op key over 200 characters cannot be keyed for the effect guard.
     ['wisp_effect_unkeyable', 'create_refused'],
+    // W02 review A1: a Linux name with another unit suffix (or empty) cannot be sent as that service.
+    ['wisp_service_name_unsupported', 'create_refused'],
+    // W02 review A2/B5: a device scope on a tool outside the complete-target set.
+    ['wisp_target_indirect', 'target_indirect'],
   ])('%s is a refusal → %s', (code, out) =>
     expect(classifyCreateError(new ActionIntentError('x', code))).toEqual({ kind: 'refusal', code: out }));
 

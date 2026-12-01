@@ -61,7 +61,7 @@ function effectivePolicyFields() {
     enabled: true,
     mode: 'shadow' as const,
     model: null,
-    toolAllowlist: [TOOL_NAME],
+    toolAllowlist: [TOOL_NAME, 'execute_command', 'manage_processes'],
     protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
     limits: {},
     triggers: {},
@@ -190,11 +190,11 @@ const restart = (device: Device, serviceName: string) => ({ deviceId: device.id,
 function propose(
   fx: Fixture,
   runId: string,
-  o: { device?: Device; serviceName?: string; level?: 'ask' | 'record_only'; ordinal?: number; input?: Record<string, unknown> } = {},
+  o: { device?: Device; serviceName?: string; level?: 'ask' | 'record_only'; ordinal?: number; input?: Record<string, unknown>; toolName?: string } = {},
 ) {
   const device = o.device ?? fx.windows;
   return createActionIntent(agentAuthFor(fx, runId), {
-    toolName: TOOL_NAME,
+    toolName: o.toolName ?? TOOL_NAME,
     input: o.input ?? restart(device, o.serviceName ?? 'Spooler'),
     source: 'ai_agent',
     orgId: fx.orgId,
@@ -656,5 +656,102 @@ describe('one live proposal per effect (R7, wave map C7)', () => {
     await expectCard(b, runB);
     expect(await sys(() => db.select({ id: actionIntents.id }).from(actionIntents)
       .where(and(eq(actionIntents.scopeDeviceId, fx.linux.id), eq(actionIntents.triggerKind, 'wisp_assessment'))))).toHaveLength(1);
+  });
+});
+
+/** The create's refusal, or a failed assertion when it stored a row. */
+async function createRefusal(p: Promise<unknown>): Promise<ActionIntentError> {
+  let raised: unknown;
+  try {
+    await p;
+  } catch (err) {
+    raised = err;
+  }
+  expect(raised).toBeInstanceOf(ActionIntentError);
+  return raised as ActionIntentError;
+}
+
+describe('one service name for the key, the check and the command (review A1)', () => {
+  it('Linux: nginx.service then nginx → guarded (one unit)', async () => {
+    const fx = await seedFixture();
+    const runA = await newRun(fx);
+    const a = await propose(fx, runA, { device: fx.linux, serviceName: 'nginx.service' });
+    expect(a.status).toBe('pending_approval');
+
+    const runB = await newRun(fx);
+    await expectGuarded(await propose(fx, runB, { device: fx.linux, serviceName: 'nginx' }), a.id, runB);
+  });
+
+  it('Windows: " Spooler " then Spooler → guarded', async () => {
+    const fx = await seedFixture();
+    const runA = await newRun(fx);
+    const a = await propose(fx, runA, { device: fx.windows, serviceName: ' Spooler ' });
+    expect(a.status).toBe('pending_approval');
+
+    const runB = await newRun(fx);
+    await expectGuarded(await propose(fx, runB, { device: fx.windows, serviceName: 'Spooler' }), a.id, runB);
+  });
+
+  it('Linux: a non-service unit (backup.timer) is refused at creation → create_refused, nothing stored', async () => {
+    const fx = await seedFixture();
+    const runA = await newRun(fx);
+    const before = await rowCount();
+
+    const err = await createRefusal(propose(fx, runA, { device: fx.linux, serviceName: 'backup.timer' }));
+
+    expect(classifyCreateError(err)).toEqual({ kind: 'refusal', code: 'create_refused' });
+    expect(await rowCount(), 'the refused create stored nothing').toBe(before);
+  });
+
+  it('Windows: a name ending in .timer is an ordinary service name → a card', async () => {
+    const fx = await seedFixture();
+    const runA = await newRun(fx);
+    await expectCard(await propose(fx, runA, { device: fx.windows, serviceName: 'backup.timer' }), runA);
+  });
+});
+
+describe('the effect of an execute_command service call is the command it dispatches (review A3)', () => {
+  const restartVia = (device: Device, payload: Record<string, unknown>) => ({
+    deviceId: device.id, commandType: 'restart_service', payload,
+  });
+
+  it('payload.name, then the payload.serviceName alias → guarded by the first; one row', async () => {
+    const fx = await seedFixture();
+    const runA = await newRun(fx);
+    const a = await propose(fx, runA, { toolName: 'execute_command', input: restartVia(fx.windows, { name: 'Spooler' }) });
+    expect(a.status).toBe('pending_approval');
+
+    const runB = await newRun(fx);
+    const b = await propose(fx, runB, { toolName: 'execute_command', input: restartVia(fx.windows, { serviceName: 'Spooler' }) });
+    await expectGuarded(b, a.id, runB);
+    expect(await sys(() => db.select({ id: actionIntents.id }).from(actionIntents)
+      .where(eq(actionIntents.triggerKind, 'wisp_assessment')))).toHaveLength(1);
+  });
+
+  it('two different services through execute_command → two cards', async () => {
+    const fx = await seedFixture();
+    const runA = await newRun(fx);
+    await propose(fx, runA, { toolName: 'execute_command', input: restartVia(fx.windows, { name: 'Spooler' }) });
+    const runB = await newRun(fx);
+    await expectCard(
+      await propose(fx, runB, { toolName: 'execute_command', input: restartVia(fx.windows, { serviceName: 'W32Time' }) }),
+      runB,
+    );
+  });
+});
+
+describe('a device tool outside the complete-target set cannot be a Wisp intent (review A2/B5 reachability)', () => {
+  it('manage_processes kill on a device → refused at creation, nothing stored', async () => {
+    const fx = await seedFixture();
+    const runA = await newRun(fx);
+    const before = await rowCount();
+
+    const err = await createRefusal(propose(fx, runA, {
+      toolName: 'manage_processes',
+      input: { action: 'kill', deviceId: fx.windows.id, processId: '4242' },
+    }));
+
+    expect(classifyCreateError(err).kind).toBe('refusal');
+    expect(await rowCount(), 'the refused create stored nothing').toBe(before);
   });
 });
