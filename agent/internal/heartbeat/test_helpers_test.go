@@ -21,6 +21,9 @@ func newTestBrokerWithSessions(t *testing.T, sessions ...*sessionbroker.Session)
 
 	setUnexportedField(t, broker, "sessions", sessionMap)
 	setUnexportedField(t, broker, "byIdentity", byIdentity)
+	// FindCapableSession and friends read the lock-free snapshot New()
+	// published empty; republish it from the live maps set above.
+	broker.SetConsoleUser("")
 	return broker
 }
 
