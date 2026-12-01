@@ -1,0 +1,368 @@
+/**
+ * #12956 W02 Task 12 (R9, plan D8/D10, wave map C10) — routing, gates and
+ * error mapping of `/ai/agents/wisp-trust`. The services are mocked; the real
+ * reads, the real grant store and the real acknowledgement are proved in
+ * __tests__/integration/wispTrustReport.integration.test.ts.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Hono } from 'hono';
+
+const {
+  hasPermMock,
+  loadReportMock,
+  loadPageMock,
+  acknowledgeMock,
+  validateGrantMock,
+  consumeGrantMock,
+  epochsMock,
+  insertValuesMock,
+  markAuditMock,
+  order,
+} = vi.hoisted(() => ({
+  hasPermMock: vi.fn<(resource: string, action: string) => boolean>(() => true),
+  loadReportMock: vi.fn(),
+  loadPageMock: vi.fn(),
+  acknowledgeMock: vi.fn(),
+  validateGrantMock: vi.fn(async () => true),
+  consumeGrantMock: vi.fn(async () => true),
+  epochsMock: vi.fn(async () => ({ authEpoch: 3, mfaEpoch: 4 })),
+  insertValuesMock: vi.fn(async (_values: Record<string, unknown>) => undefined),
+  markAuditMock: vi.fn(),
+  order: [] as string[],
+}));
+
+vi.mock('../db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../db')>()),
+  db: { insert: () => ({ values: insertValuesMock }) },
+  withDbTransaction: (fn: () => Promise<unknown>) => fn(),
+}));
+
+vi.mock('../middleware/auth', () => ({
+  authMiddleware: async (_c: unknown, next: () => Promise<void>) => next(),
+  requireScope: () => async (_c: unknown, next: () => Promise<void>) => next(),
+  // Imported by preAssignmentShared (for STEP_UP_REQUIRED_BODY); this router never uses it.
+  requireMfa: () => async (_c: unknown, next: () => Promise<void>) => next(),
+  // The real gate's behaviour: only an interactive user session passes.
+  requireInteractiveSession: () => async (
+    c: { get: (k: string) => { principal?: { kind: string } } | undefined; json: (body: unknown, status: number) => Response },
+    next: () => Promise<void>,
+  ) => (c.get('auth')?.principal?.kind === 'user_session' ? next() : c.json({ error: 'Interactive user session required' }, 403)),
+  requirePermission: (resource: string, action: string) => async (
+    c: { json: (body: unknown, status: number) => Response },
+    next: () => Promise<void>,
+  ) => (hasPermMock(resource, action) ? next() : c.json({ error: 'Permission denied' }, 403)),
+}));
+
+// trustReport.ts is imported for its real cursor parser only; its heavy
+// imports are cut here.
+vi.mock('../services/actionIntents/canonicalPolicyKey', () => ({ canonicalPolicyKey: (name: string) => name }));
+vi.mock('../services/aiAgents/graduationService', () => ({ loadWispAssessmentGraduations: vi.fn() }));
+vi.mock('../services/wisp/trustReport', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/wisp/trustReport')>();
+  return {
+    parseWispSuspensionCursor: actual.parseWispSuspensionCursor,
+    loadWispTrustReport: loadReportMock,
+    loadWispSuspensionPage: loadPageMock,
+  };
+});
+vi.mock('../services/wisp/operationSuspension', () => ({
+  acknowledgeWispAttempts: acknowledgeMock,
+  normalizeWispAckReason: (reason: string) => {
+    const t = reason.trim();
+    return t.length >= 1 && t.length <= 500 ? t : null;
+  },
+  WISP_ADVERSE_AT_PATTERN: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/,
+}));
+vi.mock('../services/mfaStepUpGrant', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/mfaStepUpGrant')>();
+  return {
+    wispAcknowledgeResourceDigest: actual.wispAcknowledgeResourceDigest,
+    validateStepUpGrant: validateGrantMock,
+    consumeStepUpGrant: consumeGrantMock,
+  };
+});
+vi.mock('../services/authEpochs', () => ({ getUserEpochs: epochsMock }));
+vi.mock('../services/auditEvents', () => ({
+  buildAuditLogParams: (_c: unknown, event: Record<string, unknown>) => ({ ...event, actorType: 'user' }),
+}));
+vi.mock('../services/auditRequestTracking', () => ({ markRequestAuditWritten: markAuditMock }));
+vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
+
+import { wispAcknowledgeResourceDigest } from '../services/mfaStepUpGrant';
+import { aiAgentWispTrustRoutes } from './aiAgentWispTrust';
+
+const ORG_ID = '33333333-3333-4333-8333-333333333333';
+const OTHER_ORG = '44444444-4444-4444-8444-444444444444';
+const USER_ID = '77777777-7777-4777-8777-777777777777';
+const SID = '88888888-8888-4888-8888-888888888888';
+const GRANT = '99999999-9999-4999-8999-999999999999';
+const INTENT_A = '6f1c2a34-5b6d-4e7f-8a9b-0c1d2e3f4a5b';
+const INTENT_B = '0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d';
+const AT = '2026-12-01T10:11:12.123456Z';
+
+interface AuthOver {
+  principal?: { kind: string };
+  allowedSiteIds?: string[];
+  canAccessOrg?: (id: string) => boolean;
+  scope?: string;
+  token?: { sid?: string };
+}
+
+function buildApp(over: AuthOver = {}): Hono {
+  const app = new Hono();
+  app.use('*', async (c, next) => {
+    c.set('auth', {
+      principal: { kind: 'user_session' },
+      scope: 'organization',
+      orgId: ORG_ID,
+      partnerId: null,
+      partnerOrgAccess: null,
+      accessibleOrgIds: [ORG_ID],
+      user: { id: USER_ID, email: 'tech@example.com', name: 'Tech' },
+      token: { sid: SID },
+      canAccessOrg: (id: string) => id === ORG_ID,
+      orgCondition: () => undefined,
+      ...over,
+    } as never);
+    await next();
+  });
+  app.route('/ai/agents/wisp-trust', aiAgentWispTrustRoutes);
+  return app;
+}
+
+const attempts = [
+  { intentId: INTENT_A, kind: 'failed' as const, adverseAt: AT },
+  { intentId: INTENT_B, kind: 'did_not_hold' as const, adverseAt: AT },
+];
+const body = (over: Record<string, unknown> = {}) => ({
+  orgId: ORG_ID,
+  opKey: 'manage_services:restart',
+  attempts,
+  reason: '  Checked the service; it is back.  ',
+  stepUpGrantId: GRANT,
+  ...over,
+});
+const post = (app: Hono, json: unknown) => app.request('/ai/agents/wisp-trust/acknowledge', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(json),
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  order.length = 0;
+  hasPermMock.mockImplementation(() => true);
+  validateGrantMock.mockImplementation(async () => true);
+  consumeGrantMock.mockImplementation(async () => {
+    order.push('consume');
+    return true;
+  });
+  epochsMock.mockImplementation(async () => ({ authEpoch: 3, mfaEpoch: 4 }));
+  insertValuesMock.mockImplementation(async () => {
+    order.push('audit');
+  });
+  acknowledgeMock.mockImplementation(async () => {
+    order.push('acknowledge');
+    return { acknowledged: [INTENT_A, INTENT_B].sort(), alreadyAcknowledged: [], stillSuspended: false };
+  });
+  loadReportMock.mockResolvedValue({ orgId: ORG_ID, windowDays: 30 });
+  loadPageMock.mockResolvedValue({ items: [], next: null });
+});
+
+describe('GET /ai/agents/wisp-trust', () => {
+  it('returns the report in a data envelope, for the requested window', async () => {
+    const res = await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}&window=7`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { orgId: ORG_ID, windowDays: 30 } });
+    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 7);
+  });
+
+  it('defaults the window to 30 days and refuses any other window', async () => {
+    await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}`);
+    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30);
+    expect((await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}&window=14`)).status).toBe(400);
+  });
+
+  it('needs ai_agents:read', async () => {
+    hasPermMock.mockImplementation((resource, action) => !(resource === 'ai_agents' && action === 'read'));
+    expect((await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}`)).status).toBe(403);
+    expect(loadReportMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses an org the caller cannot reach', async () => {
+    const res = await buildApp().request(`/ai/agents/wisp-trust?orgId=${OTHER_ORG}`);
+    expect(res.status).toBe(403);
+    expect(loadReportMock).not.toHaveBeenCalled();
+  });
+
+  it('site-restricted caller sees no device names: the whole report is withheld, nothing is read', async () => {
+    const res = await buildApp({ allowedSiteIds: ['11111111-1111-4111-8111-111111111111'] })
+      .request(`/ai/agents/wisp-trust?orgId=${ORG_ID}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { withheld: 'site_restricted' } });
+    expect(loadReportMock).not.toHaveBeenCalled();
+  });
+
+  it('an organization caller may omit orgId; a partner caller must name it', async () => {
+    await buildApp().request('/ai/agents/wisp-trust');
+    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30);
+    const res = await buildApp({ scope: 'partner' }).request('/ai/agents/wisp-trust');
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('GET /ai/agents/wisp-trust/suspensions', () => {
+  it('returns one page in a data envelope; the cursor is `<adverseAt>|<intentId>`', async () => {
+    loadPageMock.mockResolvedValue({ items: [], next: { adverseAt: AT, intentId: INTENT_A } });
+    const res = await buildApp().request(
+      `/ai/agents/wisp-trust/suspensions?orgId=${ORG_ID}&cursor=${encodeURIComponent(`${AT}|${INTENT_A}`)}`,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { items: [], next: { adverseAt: AT, intentId: INTENT_A } } });
+    expect(loadPageMock).toHaveBeenCalledWith(ORG_ID, { adverseAt: AT, intentId: INTENT_A });
+  });
+
+  it('starts at the beginning without a cursor', async () => {
+    await buildApp().request(`/ai/agents/wisp-trust/suspensions?orgId=${ORG_ID}`);
+    expect(loadPageMock).toHaveBeenCalledWith(ORG_ID, null);
+  });
+
+  it('a malformed cursor is 400, before any read', async () => {
+    const res = await buildApp().request(`/ai/agents/wisp-trust/suspensions?orgId=${ORG_ID}&cursor=${encodeURIComponent(`${AT}|nope`)}`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'invalid_cursor' });
+    expect(loadPageMock).not.toHaveBeenCalled();
+  });
+
+  it('site-restricted caller sees no device names: withheld before the page is read', async () => {
+    const res = await buildApp({ allowedSiteIds: [] }).request(`/ai/agents/wisp-trust/suspensions?orgId=${ORG_ID}`);
+    expect(await res.json()).toEqual({ data: { withheld: 'site_restricted' } });
+    expect(loadPageMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses an org the caller cannot reach', async () => {
+    expect((await buildApp().request(`/ai/agents/wisp-trust/suspensions?orgId=${OTHER_ORG}`)).status).toBe(403);
+    expect(loadPageMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /ai/agents/wisp-trust/acknowledge', () => {
+  it('acknowledges under a grant bound to exactly what was shown, consumes it, audits once, in one transaction', async () => {
+    const res = await post(buildApp(), body());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: { acknowledged: [INTENT_A, INTENT_B].sort(), alreadyAcknowledged: [], stillSuspended: false },
+    });
+    const binding = {
+      userId: USER_ID,
+      operation: 'wisp_acknowledge_failures',
+      authEpoch: 3,
+      mfaEpoch: 4,
+      sid: SID,
+      resourceDigest: wispAcknowledgeResourceDigest({ orgId: ORG_ID, opKey: 'manage_services:restart', attempts, reason: body().reason }),
+    };
+    expect(validateGrantMock).toHaveBeenCalledWith(GRANT, binding);
+    expect(consumeGrantMock).toHaveBeenCalledWith(GRANT, binding);
+    expect(acknowledgeMock).toHaveBeenCalledWith(
+      { orgId: ORG_ID, opKey: 'manage_services:restart', attempts, userId: USER_ID, reason: body().reason },
+      expect.anything(),
+    );
+    expect(order).toEqual(['acknowledge', 'consume', 'audit']);
+    expect(insertValuesMock).toHaveBeenCalledTimes(1);
+    expect(insertValuesMock.mock.calls[0]![0]).toMatchObject({
+      orgId: ORG_ID,
+      partnerId: null,
+      action: 'wisp.failures.acknowledged',
+      resourceType: 'action_intent',
+      actorId: USER_ID,
+    });
+    expect(markAuditMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('password-only session refused: no grant is 403 STEP_UP_REQUIRED and nothing is acknowledged', async () => {
+    const res = await post(buildApp(), body({ stepUpGrantId: undefined }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Step-up required', code: 'STEP_UP_REQUIRED' });
+    expect(acknowledgeMock).not.toHaveBeenCalled();
+  });
+
+  it('a grant that does not bind these attempts is 403 STEP_UP_REQUIRED', async () => {
+    validateGrantMock.mockImplementation(async () => false);
+    const res = await post(buildApp(), body());
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Step-up required', code: 'STEP_UP_REQUIRED' });
+    expect(acknowledgeMock).not.toHaveBeenCalled();
+  });
+
+  it('a grant spent between the check and the write is 403 and leaves nothing behind', async () => {
+    consumeGrantMock.mockImplementation(async () => false);
+    const res = await post(buildApp(), body());
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Step-up required', code: 'STEP_UP_REQUIRED' });
+    expect(insertValuesMock).not.toHaveBeenCalled();
+    expect(markAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('a personal API key is refused before anything is read', async () => {
+    const res = await post(buildApp({ principal: { kind: 'api_key' } }), body());
+    expect(res.status).toBe(403);
+    expect(validateGrantMock).not.toHaveBeenCalled();
+    expect(acknowledgeMock).not.toHaveBeenCalled();
+  });
+
+  it('needs ai_agents:write', async () => {
+    hasPermMock.mockImplementation((resource, action) => !(resource === 'ai_agents' && action === 'write'));
+    expect((await post(buildApp(), body())).status).toBe(403);
+    expect(acknowledgeMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses an org the caller cannot reach, and a site-restricted caller', async () => {
+    expect((await post(buildApp(), body({ orgId: OTHER_ORG }))).status).toBe(403);
+    expect((await post(buildApp({ allowedSiteIds: ['11111111-1111-4111-8111-111111111111'] }), body())).status).toBe(403);
+    expect(acknowledgeMock).not.toHaveBeenCalled();
+  });
+
+  it('more than 50 attempts is 400 too_many, before the grant is looked at', async () => {
+    const many = Array.from({ length: 51 }, (_, i) => ({
+      intentId: `6f1c2a34-5b6d-4e7f-8a9b-${String(i).padStart(12, '0')}`,
+      kind: 'failed',
+      adverseAt: AT,
+    }));
+    const res = await post(buildApp(), body({ attempts: many }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'too_many' });
+    expect(validateGrantMock).not.toHaveBeenCalled();
+  });
+
+  it('an attempt that changed since the page rendered is 409 not_as_shown; the grant is not spent and nothing is audited', async () => {
+    acknowledgeMock.mockImplementation(async () => ({ refused: 'not_as_shown' }));
+    const res = await post(buildApp(), body());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'not_as_shown' });
+    expect(consumeGrantMock).not.toHaveBeenCalled();
+    expect(insertValuesMock).not.toHaveBeenCalled();
+  });
+
+  it('an attempt of another operation is 400 wrong_operation', async () => {
+    acknowledgeMock.mockImplementation(async () => ({ refused: 'wrong_operation' }));
+    const res = await post(buildApp(), body());
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'wrong_operation' });
+  });
+
+  it('an audit row that cannot be written fails the request (500) and is not reported as written', async () => {
+    insertValuesMock.mockImplementation(async () => {
+      throw new Error('audit insert failed');
+    });
+    const res = await post(buildApp(), body());
+    expect(res.status).toBe(500);
+    expect(markAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a malformed body (bad adverse time, blank reason)', async () => {
+    expect((await post(buildApp(), body({ attempts: [{ ...attempts[0], adverseAt: '2026-12-01T10:11:12.123Z' }] }))).status).toBe(400);
+    expect((await post(buildApp(), body({ reason: '   ' }))).status).toBe(400);
+    expect((await post(buildApp(), body({ attempts: [] }))).status).toBe(400);
+    expect(acknowledgeMock).not.toHaveBeenCalled();
+  });
+});
