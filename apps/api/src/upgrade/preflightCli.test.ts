@@ -2,20 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { crashExitCode, strictRequested } from './preflightCli';
 import { runUpgradePreflight } from './upgradePreflightRunner';
 
-describe('runUpgradePreflight with a malformed DATABASE_URL', () => {
-  // An unusable URL must become the broad report, not a crash, like every other
-  // database failure. postgres.js 3 threw synchronously on it; 4 opens the pool
-  // and fails on the first query, so the note names the read rather than the open.
-  it('returns the broad report instead of throwing', async () => {
+describe('runUpgradePreflight with an unreachable database', () => {
+  // A database failure must become the broad report, not a crash. Port 1 refuses
+  // at once, so the case needs no DNS.
+  it('returns the broad report when the database is unreachable', async () => {
     const logger = { log: () => {}, warn: () => {} };
     const { report, exitCode } = await runUpgradePreflight({
-      databaseUrl: 'not a url',
+      databaseUrl: 'postgres://breeze:breeze@127.0.0.1:1/breeze',
       currentVersion: '0.116.0',
       logger,
       strict: true,
     });
     expect(report.historyKnown).toBe(false);
-    expect(report.historyNote).toMatch(/could not (open a database connection|read breeze_version_history)/);
+    expect(report.historyNote).toMatch(/could not read breeze_version_history: connect ECONNREFUSED/);
     expect(exitCode).toBe(1);
   });
 });
