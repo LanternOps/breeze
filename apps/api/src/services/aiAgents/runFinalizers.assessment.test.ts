@@ -111,7 +111,7 @@ function concern(overrides: Partial<Concern> = {}): Concern {
     subject: { kind: 'ticket', id: TICKET_ID },
     summary: 'Printer ticket waiting on the customer for three days',
     severity: 'medium', status: 'open', evidence: { ticketNumber: 'T-1' }, outcome: null,
-    signature: null, childConcernIds: [], approvalIntentId: null,
+    signature: null, childConcernIds: [], approvalIntentId: null, proposal: null,
     createdAt: '2026-10-20T10:00:00.000Z', updatedAt: '2026-10-21T10:00:00.000Z', resolvedAt: null,
     ...overrides,
   };

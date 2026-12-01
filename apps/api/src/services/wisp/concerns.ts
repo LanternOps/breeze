@@ -20,7 +20,10 @@ import {
   CONCERN_FEEDBACK_NOTE_MAX,
   CONCERN_PATTERN_EVIDENCE_KEY,
   LIVE_CONCERN_STATUSES,
+  deriveConcernProposalState,
+  parseWispClosedErrorCode,
   type Concern,
+  type ConcernProposal,
   type ConcernRecipientState,
   type ConcernSeverity,
   type ConcernStatus,
@@ -28,6 +31,7 @@ import {
 } from '@breeze/shared';
 import { isPgUniqueViolation, pgErrorConstraint } from '@breeze/shared/pgErrors';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction } from '../../db';
+import { actionIntents } from '../../db/schema/actionIntents';
 import { wispConcernRecipients, wispConcerns, type WispConcernRecipientRow, type WispConcernRow } from '../../db/schema/wispConcerns';
 import { wispGrants } from '../../db/schema/wisp';
 import { captureException } from '../sentry';
@@ -585,9 +589,54 @@ function toRecipientState(r: Pick<WispConcernRecipientRow,
   };
 }
 
-function toConcern(c: WispConcernRow, r: WispConcernRecipientRow | null): Concern {
+/**
+ * Lowercase only: Postgres renders uuids lowercase, the evidence link is copied
+ * from one, and the match against the read intent's id is by string.
+ */
+const CANONICAL_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The intent columns a concern's proposal is read from (wave map C8). */
+type ProposalIntentRow = {
+  id: string;
+  orgId: string;
+  status: string;
+  errorCode: string | null;
+  decidedVia: string | null;
+  decidedByUserId: string | null;
+  actionName: string;
+  targetSummary: string;
+  statusChangedAt: Date | null;
+  createdAt: Date;
+};
+
+/** The raw `evidence.approvalIntentId` when it is a well-formed uuid; anything else links nothing. */
+function linkedIntentId(c: WispConcernRow): string | null {
+  const raw = ((c.evidence ?? {}) as Record<string, unknown>).approvalIntentId;
+  return typeof raw === 'string' && CANONICAL_UUID_RE.test(raw) ? raw : null;
+}
+
+function toProposal(intent: ProposalIntentRow): ConcernProposal {
+  const state = deriveConcernProposalState({ status: intent.status, errorCode: intent.errorCode });
+  const closed = state === 'refused' ? parseWispClosedErrorCode(intent.errorCode) : null;
+  return {
+    intentId: intent.id,
+    state,
+    actionName: intent.actionName,
+    targetSummary: intent.targetSummary,
+    decidedBy: intent.decidedVia === 'policy' ? 'policy' : intent.decidedByUserId ? 'person' : null,
+    refusal: closed?.kind === 'refused' ? closed.code : null,
+    at: (intent.statusChangedAt ?? intent.createdAt).toISOString(),
+  };
+}
+
+/**
+ * `intent` is the row named by `evidence.approvalIntentId`, already checked to
+ * be in the concern's org (undefined otherwise). `approvalIntentId` is set only
+ * while that proposal waits for a person (#12945); `evidence` keeps the raw link.
+ */
+function toConcern(c: WispConcernRow, r: WispConcernRecipientRow | null, intent?: ProposalIntentRow): Concern {
   const evidence = (c.evidence ?? {}) as Record<string, unknown>;
-  const intent = evidence.approvalIntentId;
+  const proposal = intent ? toProposal(intent) : null;
   return {
     id: c.id,
     partnerId: c.partnerId,
@@ -600,7 +649,8 @@ function toConcern(c: WispConcernRow, r: WispConcernRecipientRow | null): Concer
     outcome: c.outcome,
     signature: c.signature,
     childConcernIds: c.childConcernIds ?? [],
-    approvalIntentId: typeof intent === 'string' ? intent : null,
+    approvalIntentId: proposal?.state === 'awaiting_approval' ? proposal.intentId : null,
+    proposal,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
     resolvedAt: iso(c.resolvedAt),
@@ -643,17 +693,44 @@ function visibilityWhere(ceiling: GrantCeiling, orgId?: string): SQL | null {
 const severityRank = sql`CASE ${wispConcerns.severity} WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END`;
 
 async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: number): Promise<Concern[]> {
-  const rows = await inSystemContext(() => db
-    .select({ c: wispConcerns, r: wispConcernRecipients })
-    .from(wispConcerns)
-    .leftJoin(wispConcernRecipients, and(
-      eq(wispConcernRecipients.concernId, wispConcerns.id),
-      eq(wispConcernRecipients.grantId, ceiling.grantId),
-    ))
-    .where(where)
-    .orderBy(severityRank, desc(wispConcerns.updatedAt))
-    .limit(limit));
-  return rows.map((row) => toConcern(row.c, row.r));
+  const { rows, intents } = await inSystemContext(async () => {
+    const rows = await db
+      .select({ c: wispConcerns, r: wispConcernRecipients })
+      .from(wispConcerns)
+      .leftJoin(wispConcernRecipients, and(
+        eq(wispConcernRecipients.concernId, wispConcerns.id),
+        eq(wispConcernRecipients.grantId, ceiling.grantId),
+      ))
+      .where(where)
+      .orderBy(severityRank, desc(wispConcerns.updatedAt))
+      .limit(limit);
+    // One read for every linked proposal (wave map C8), in the same system context.
+    const ids = [...new Set(rows.map((row) => linkedIntentId(row.c)).filter((id): id is string => id !== null))];
+    const intents: ProposalIntentRow[] = ids.length === 0 ? [] : await db
+      .select({
+        id: actionIntents.id,
+        orgId: actionIntents.orgId,
+        status: actionIntents.status,
+        errorCode: actionIntents.errorCode,
+        decidedVia: actionIntents.decidedVia,
+        decidedByUserId: actionIntents.decidedByUserId,
+        actionName: actionIntents.actionName,
+        targetSummary: actionIntents.targetSummary,
+        statusChangedAt: actionIntents.statusChangedAt,
+        createdAt: actionIntents.createdAt,
+      })
+      .from(actionIntents)
+      .where(inArray(actionIntents.id, ids));
+    return { rows, intents };
+  });
+  const byId = new Map(intents.map((i) => [i.id, i]));
+  return rows.map((row) => {
+    const id = linkedIntentId(row.c);
+    const intent = id ? byId.get(id) : undefined;
+    // Only an intent in the concern's own org is ever shown: a partner-level
+    // concern (org NULL) or a link into another org reads as no proposal.
+    return toConcern(row.c, row.r, intent && row.c.orgId !== null && intent.orgId === row.c.orgId ? intent : undefined);
+  });
 }
 
 export async function listConcernsForCeiling(ceiling: GrantCeiling, f: { status?: ConcernStatus[]; orgId?: string } = {}): Promise<Concern[]> {

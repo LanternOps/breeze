@@ -3723,6 +3723,49 @@ describe('releaseApprovedIntent', () => {
         ]);
       });
 
+      // ---------------------------------------------------------------------
+      // #12956 W01 — the WISP arm (wave map C1c; spec §4.5, §8 decision 7),
+      // after the sweep arm and before the unconditional credit. A released
+      // Wisp-origin intent earns no unverified evidence: until W02's watch
+      // exists, it credits nothing. Every other origin keeps the fallback.
+      // ---------------------------------------------------------------------
+      it('a wisp_assessment intent with no watch credits nothing — only the `executed` row', async () => {
+        const intent = agentIntent({ triggerKind: 'wisp_assessment' } as Partial<ActionIntent>);
+        // An assessment run carries no triggering alert.
+        primeAgentThroughRevalidation(intent, { runRow: [{ agentId: AGENT_ID, alertId: null }] });
+        aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ ok: true }));
+        intentServiceMock.transitionIntent.mockResolvedValueOnce(true);
+
+        await releaseApprovedIntent(intent.id);
+
+        expect(fixWatchMock.createIntentFixWatchRow).not.toHaveBeenCalled();
+        expect(fixWatchMock.createSweepFixWatchRow).not.toHaveBeenCalled();
+        expect(opEvidenceMock.insertOpEvidence).toHaveBeenCalledTimes(1);
+        expect(opEvidenceMock.insertOpEvidence.mock.calls[0]![0]).toEqual([
+          expect.objectContaining({ metric: 'executed' }),
+        ]);
+        expect(fixWatchMock.enqueueFixWatchPhase1).not.toHaveBeenCalled();
+        // The release itself still completes.
+        expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+          intent.id, 'executing', 'completed', expect.objectContaining({ executedAt: expect.any(Date) }),
+        );
+      });
+
+      it('every other no-watch origin (trigger_kind NULL) still gets the fallback `verified` credit — unchanged', async () => {
+        const intent = agentIntent({ triggerKind: null } as Partial<ActionIntent>);
+        primeAgentThroughRevalidation(intent, { runRow: [{ agentId: AGENT_ID, alertId: null }] });
+        aiToolsMock.executeTool.mockResolvedValueOnce(JSON.stringify({ ok: true }));
+        intentServiceMock.transitionIntent.mockResolvedValueOnce(true);
+
+        await releaseApprovedIntent(intent.id);
+
+        expect(opEvidenceMock.insertOpEvidence).toHaveBeenCalledTimes(2);
+        expect(opEvidenceMock.insertOpEvidence.mock.calls[1]![0]).toEqual([
+          expect.objectContaining({ metric: 'verified', sourceId: intent.id }),
+        ]);
+        expect(opEvidenceMock.insertOpEvidence.mock.calls[1]![1]).toBe(dbMock.executor);
+      });
+
       it('an ALERT-anchored intent that ALSO carries a sweep trigger still takes the alert arm — the alert is the better anchor', async () => {
         const intent = agentIntent({
           triggerKind: 'sweep_finding',

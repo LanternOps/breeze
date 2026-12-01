@@ -117,6 +117,7 @@ function concern(over: Partial<Concern> = {}): Concern {
     signature: null,
     childConcernIds: [],
     approvalIntentId: null,
+    proposal: null,
     createdAt: new Date(0).toISOString(),
     updatedAt: new Date(0).toISOString(),
     resolvedAt: null,
