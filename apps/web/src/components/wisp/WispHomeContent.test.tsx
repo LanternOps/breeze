@@ -104,6 +104,7 @@ const concern = (id: string, status: ConcernStatus): Concern => ({
   signature: null,
   childConcernIds: [],
   approvalIntentId: null,
+  proposal: null,
   createdAt: '',
   updatedAt: '',
   resolvedAt: null,
