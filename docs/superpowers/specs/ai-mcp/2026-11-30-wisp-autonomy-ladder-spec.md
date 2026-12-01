@@ -15,6 +15,8 @@ related: "#12958, #12951, #12952, #12950, #12955, #12945, #12942, #11990 (PR #11
 
 # Wisp autonomy ladder
 
+> **2026-12-01, wave 2 plan:** the effect guard (§4.6) now promises one live proposal per effect, not one per outage, and suspension (§4.5) lasts until a person acknowledges the failures. Identifying an outage meant rebuilding it from monitoring samples that expire; the simpler rule fails closed (`docs/superpowers/plans/ai-mcp/2026-12-01-wisp-autonomy-ladder-w02-verification-effect-guard-suspension.md`, D3).
+
 Wisp proposes a fix. The level decides who may accept it: nobody, a person, or Breeze's policy on the person's behalf. There are four levels, and the top one, Full auto, is for customers who choose to give Wisp complete control.
 
 The owner's direction on 2026-11-30 was that the product must be ready for Wisp to have complete control, for those who want it. That replaces the 2026-10-19 line "Wisp introduces no new tier and no new bypass" with a restated rule (§8, decision 1):
@@ -232,13 +234,13 @@ Unattended reads and specialist launch policy stay separate controls.
 - `watchReleasedIntent` gains a Wisp arm between the sweep arm and the fallback. If no watch can be created, it credits nothing, as the sweep arm does (`intentReleaseWorker.ts:675-679`). The fallback closes for `wisp_assessment` intents only in this feature. Closing it for every origin is a separate change (§8, decision 7).
 - Graduation for level 3 counts only **assessment-origin** verified rows, at least `max(promoteThreshold, sweepPromoteThreshold)` of them (`packages/shared/src/types/aiAgents.ts:163`, `:281`). Wisp shares the org's triage agent (`wisp/assessment.ts:294`), so triage evidence for the same key must not arm Wisp (§8, decision 6).
 - Promotion to level 3 stays a human four-eyes action, and #4175 stays a suggestion. Demotion stays automatic: an attempted failure or a `recurred` verdict removes the org key (`supervisedKeyDemote.ts`).
-- **Suspension (new, levels 3 and 4).** A failure or a fix that did not hold suspends that operation for the org, across every Wisp grant and for policy decisions still waiting, until a person re-arms it. An unknown outcome blocks an automatic retry. Suspension does not depend on the operation having been promoted (§3.8).
+- **Suspension (new, levels 3 and 4).** A Wisp attempt that failed after its command was sent, or a fix that did not hold, suspends that operation for the org, across every Wisp grant and for policy decisions still waiting, until a person acknowledges that failure. Suspension is derived from the attempts themselves: each adverse attempt stays unacknowledged until a person who has just proved a second factor acknowledges it, among the failures they were shown, and a failure that arrives after the acknowledgement suspends again. An unknown outcome does not suspend; it sends the next decision for that effect to a person until a later attempt is seen to hold. Suspension does not depend on the operation having been promoted (§3.8).
 
 ### 4.6 Caps, stop and duplicates
 
 - **Caps.** Reuse `ai_unattended_exposure` (`apps/api/src/db/schema/aiUnattendedExposure.ts:31`) and its org lock for fleet-percent and per-day limits shared across grants. A partner may raise the caps and may not remove them. Overflow becomes a human card, never a silent drop. "Max devices per run" must actually be enforced first (#12955). One profile must not be able to spend the shared daily budget (#12950).
 - **Stop.** A durable per-run stop (#12951) must be checked before each tool, before finalization, at decision and at dispatch. Pausing or revoking the grant, lowering a live term and kill-and-clear each invalidate policy decisions still waiting.
-- **Duplicates.** Add a durable effect guard for Wisp-origin intents. Its identity is the org, the target, the canonical effect and the observation episode. It holds across runs, grants and recently finished intents, so §3.6c cannot repeat an effect. Levels 1 and 2 also benefit: one proposal per effect, not one per run.
+- **Duplicates.** Add a durable effect guard for Wisp-origin intents: one live proposal per effect. Its identity is the org, the resolved target device, the operation and the canonical effect, all derived by the server; it reads no monitoring data. A same-effect proposal holds the guard while it is live, while it may have run and has no verification verdict yet (until its fix-watch deadline, or 24 hours when nothing watches it), and, for Record only, against later Record-only proposals for 24 hours. One known to have ended without running never holds. The guard holds across runs and grants, so §3.6c cannot repeat an effect. Levels 1 and 2 also benefit: one live proposal per effect, not one per run.
 
 ### 4.7 Audit
 
