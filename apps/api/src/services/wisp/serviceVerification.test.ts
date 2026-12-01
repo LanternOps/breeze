@@ -34,6 +34,7 @@ import {
   type WispPhase2Evidence,
   type WispWatchTarget,
 } from './serviceVerification';
+import { WISP_ZONE_SHIFT_MARGIN_SECONDS } from './serviceChecks';
 
 const dialect = new PgDialect();
 function compiled(i: number): { sql: string; params: unknown[] } {
@@ -56,7 +57,7 @@ beforeEach(() => {
 });
 
 describe('decideWispPhase1', () => {
-  const base: WispPhase1Evidence = { windowIntact: true, selfRecovered: false, recoveryAt: null, deadlinePassed: false };
+  const base: WispPhase1Evidence = { windowIntact: true, zoneSteady: true, selfRecovered: false, recoveryAt: null, deadlinePassed: false };
 
   it('waits with no recovery row before the deadline', () => {
     expect(decideWispPhase1(base)).toEqual({ kind: 'wait' });
@@ -67,6 +68,12 @@ describe('decideWispPhase1', () => {
   it('a touched window outranks a recovery row', () => {
     expect(decideWispPhase1({ ...base, windowIntact: false, recoveryAt: 'T' }))
       .toEqual({ kind: 'unknown', reason: 'window_touched' });
+  });
+  it('an offset change across the window outranks a recovery row and ends the wait', () => {
+    expect(decideWispPhase1({ ...base, zoneSteady: false, recoveryAt: 'T' }))
+      .toEqual({ kind: 'unknown', reason: 'zone_offset_changed' });
+    expect(decideWispPhase1({ ...base, zoneSteady: false }))
+      .toEqual({ kind: 'unknown', reason: 'zone_offset_changed' });
   });
   it('self-recovery outranks a recovery row', () => {
     expect(decideWispPhase1({ ...base, selfRecovered: true, recoveryAt: 'T' }))
@@ -85,7 +92,7 @@ describe('decideWispPhase1', () => {
 });
 
 describe('decideWispPhase2', () => {
-  const base: WispPhase2Evidence = { dueReached: true, windowIntact: true, stoppedInWindow: false, freshRunningEndpoint: true };
+  const base: WispPhase2Evidence = { dueReached: true, windowIntact: true, zoneSteady: true, stoppedInWindow: false, freshRunningEndpoint: true };
 
   it('held', () => expect(decideWispPhase2(base)).toEqual({ kind: 'held' }));
   it('a stopped row in the window → did_not_hold', () => {
@@ -98,6 +105,12 @@ describe('decideWispPhase2', () => {
     expect(decideWispPhase2({ ...base, windowIntact: false })).toEqual({ kind: 'unknown', reason: 'window_touched' });
     expect(decideWispPhase2({ ...base, windowIntact: false, stoppedInWindow: true }))
       .toEqual({ kind: 'unknown', reason: 'window_touched' });
+  });
+  it('an offset change across the window is unknown whatever the rows say, once due', () => {
+    expect(decideWispPhase2({ ...base, zoneSteady: false })).toEqual({ kind: 'unknown', reason: 'zone_offset_changed' });
+    expect(decideWispPhase2({ ...base, zoneSteady: false, stoppedInWindow: true }))
+      .toEqual({ kind: 'unknown', reason: 'zone_offset_changed' });
+    expect(decideWispPhase2({ ...base, zoneSteady: false, dueReached: false })).toEqual({ kind: 'not_due' });
   });
   it('no fresh running endpoint → unknown', () => {
     expect(decideWispPhase2({ ...base, freshRunningEndpoint: false })).toEqual({ kind: 'unknown', reason: 'no_fresh_running' });
@@ -201,6 +214,19 @@ describe('the statements', () => {
     expect(q.sql).toMatch(/now\(\) >= a\.due \+ make_interval\(secs => \$\d+::double precision\) AS due_reached/);
     expect(q.params).toContain(WISP_VERDICT_SETTLE_SECONDS);
     expect(WISP_VERDICT_SETTLE_SECONDS).toBe(120);
+  });
+
+  it('both phases read, in the same statement, whether the zone offset changed from the margin before the claim to the read', async () => {
+    executed.rows.push([], []);
+    await readWispPhase1Evidence(TARGET, 24);
+    await readWispPhase2Evidence(TARGET);
+    for (const i of [0, 1]) {
+      const q = compiled(i);
+      expect(q.sql).toMatch(/\(\(CAST\(statement_timestamp\(\) AS timestamp\) - CAST\(\(i\.execution_started_at - make_interval\(secs => \$\d+::double precision\)\) AS timestamp\)\) = \(statement_timestamp\(\) - \(i\.execution_started_at - make_interval\(secs => \$\d+::double precision\)\)\)\) AS zone_steady/);
+      expect(q.sql).toContain('a.zone_steady');
+      expect(q.params).toContain(WISP_ZONE_SHIFT_MARGIN_SECONDS);
+    }
+    expect(WISP_ZONE_SHIFT_MARGIN_SECONDS).toBe(3 * 3600);
   });
 
   it('nothing is read for an attempt with no device or no name', async () => {

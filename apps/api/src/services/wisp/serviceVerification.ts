@@ -19,8 +19,19 @@
  * intent's and the watch's own columns) becomes `CAST(<bound> AS timestamp)`,
  * and a row's time comes back as `CAST(r."timestamp" AS timestamptz)`. Never
  * `AT TIME ZONE 'UTC'`: on a database whose default zone is not UTC that
- * shifts every row by the offset. (On a zone with daylight saving, the hour
- * repeated when clocks go back is ambiguous in the column itself.) No
+ * shifts every row by the offset.
+ *
+ * On a zone with daylight saving the column itself is ambiguous: when clocks
+ * go back, the same wall-clock hour is written twice, so a stop in the first
+ * 01:xx and a recovery in the second cannot be ordered, and a hold window from
+ * 01:45 EDT to 01:45 EST is empty on the column's scale. So every phase reads,
+ * in the same statement as its evidence, whether the session zone's UTC
+ * offset is the same at `WISP_ZONE_SHIFT_MARGIN_SECONDS` before the claim and
+ * at the read (`wispZoneSteadySql`). Every row a phase reads was written in
+ * that span or before it, and a change up to the margin before the claim can
+ * still move an older row into the window. If the offset differs, the attempt
+ * is `unknown` (phase 1 records no recovery; phase 2 grades nothing), never
+ * `held` and never `did_not_hold`. No
  * boundary passes through a JavaScript `Date`; the one value handed back to
  * the caller (the recovery time) goes as Postgres text and is cast back in the
  * statement that stores it, so it is exact.
@@ -94,7 +105,7 @@
  * is `running` and ingested at or after `due_at - SWEEP_PROBE_FRESHNESS_MS`.
  * Otherwise `unknown`. Rows after `due_at` are never read, so a job that runs
  * late reads the same window and gives the same answer while the proof
- * stands.
+ * stands (and while the zone's offset has not changed since; see the clock).
  *
  * Phase 2 decides only once `now() >= due_at + WISP_VERDICT_SETTLE_SECONDS`;
  * before that it evaluates nothing (`not_due`). A row's `"timestamp"` is its
@@ -145,7 +156,12 @@ import {
   wispServiceNameRule,
   type WispNameRule,
 } from './effectIdentity';
-import { WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS, wispMatchedNamesCte } from './serviceChecks';
+import {
+  WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS,
+  WISP_ZONE_SHIFT_MARGIN_SECONDS,
+  wispMatchedNamesCte,
+  wispZoneSteadySql,
+} from './serviceChecks';
 
 /** Rows of one batch, re-sent by the agent's retry, are ingested within this of each other (see header). */
 export const WISP_SAME_PASS_WINDOW_SECONDS = 30;
@@ -174,6 +190,8 @@ export interface WispWatchTarget {
 
 export interface WispPhase1Evidence {
   windowIntact: boolean;
+  /** The session zone's UTC offset is the same from the margin before the claim to the read (see header). */
+  zoneSteady: boolean;
   selfRecovered: boolean;
   /** R2's ingestion time as Postgres `timestamptz` text, or null. */
   recoveryAt: string | null;
@@ -183,6 +201,8 @@ export interface WispPhase1Evidence {
 export interface WispPhase2Evidence {
   dueReached: boolean;
   windowIntact: boolean;
+  /** The session zone's UTC offset is the same from the margin before the claim to the read (see header). */
+  zoneSteady: boolean;
   stoppedInWindow: boolean;
   freshRunningEndpoint: boolean;
 }
@@ -191,13 +211,13 @@ export type WispPhase1Decision =
   | { kind: 'recovered'; recoveryAt: string }
   | { kind: 'wait' }
   | { kind: 'timed_out' }
-  | { kind: 'unknown'; reason: 'ungradeable' | 'window_touched' | 'self_recovered' };
+  | { kind: 'unknown'; reason: 'ungradeable' | 'window_touched' | 'zone_offset_changed' | 'self_recovered' };
 
 export type WispPhase2Decision =
   | { kind: 'not_due' }
   | { kind: 'held' }
   | { kind: 'did_not_hold' }
-  | { kind: 'unknown'; reason: 'ungradeable' | 'window_touched' | 'no_fresh_running' };
+  | { kind: 'unknown'; reason: 'ungradeable' | 'window_touched' | 'zone_offset_changed' | 'no_fresh_running' };
 
 type Row = Record<string, unknown>;
 
@@ -297,6 +317,18 @@ function firstRowPerName(
      ) x`;
 }
 
+/**
+ * A column of CTE `a` (which joins the intent as `i`): no UTC offset change
+ * from {@link WISP_ZONE_SHIFT_MARGIN_SECONDS} before the claim to the read's
+ * clock — every row a phase can read was written in that span (see header).
+ */
+function zoneSteadySinceClaim(): SQL {
+  return wispZoneSteadySql(
+    sql`(i.execution_started_at - make_interval(secs => ${WISP_ZONE_SHIFT_MARGIN_SECONDS}::double precision))`,
+    sql`statement_timestamp()`,
+  );
+}
+
 function namesCte(target: WispWatchTarget & { deviceId: string; serviceName: string }): SQL {
   return wispMatchedNamesCte(target.deviceId, target.serviceName, target.rule);
 }
@@ -318,6 +350,7 @@ export async function readWispPhase1Evidence(
   if (!gradeable(target)) return null;
   const [row] = await rowsOf<{
     window_intact: boolean;
+    zone_steady: boolean;
     self_recovered: boolean;
     recovery_at: string | null;
     deadline_passed: boolean;
@@ -325,6 +358,7 @@ export async function readWispPhase1Evidence(
     WITH RECURSIVE ${namesCte(target)},
     a AS MATERIALIZED (
       SELECT w.created_at + make_interval(hours => ${recoveryTimeoutHours}::int) AS deadline,
+             ${zoneSteadySinceClaim()} AS zone_steady,
              -- The instants on the raw column's scale (see header). A row
              -- stamped after the read's clock (plus the skew) is never read.
              CAST(i.execution_started_at AS timestamp) AS claim_ts,
@@ -355,12 +389,14 @@ export async function readWispPhase1Evidence(
       (SELECT min(e.at)
          FROM (${firstRowPerName(target, sql`r.status = 'running'
                  AND ${ingested('>', sql`r1.after_ts`)} AND ${ingested('<=', sql`a.deadline_ts`)}`, 'oldest')}) e)::text AS recovery_at,
-      now() >= a.deadline AS deadline_passed
+      now() >= a.deadline AS deadline_passed,
+      a.zone_steady
     FROM a CROSS JOIN r1
   `);
   if (!row) return null;
   return {
     windowIntact: row.window_intact === true,
+    zoneSteady: row.zone_steady === true,
     selfRecovered: row.self_recovered === true,
     recoveryAt: row.recovery_at ?? null,
     deadlinePassed: row.deadline_passed === true,
@@ -378,12 +414,14 @@ export async function readWispPhase2Evidence(target: WispWatchTarget): Promise<W
   const [row] = await rowsOf<{
     due_reached: boolean;
     window_intact: boolean;
+    zone_steady: boolean;
     stopped_in_window: boolean;
     fresh_running_endpoint: boolean | null;
   }>(sql`
     WITH RECURSIVE ${namesCte(target)},
     a AS MATERIALIZED (
       SELECT w.due_at AS due,
+             ${zoneSteadySinceClaim()} AS zone_steady,
              -- The instants on the raw column's scale (see header).
              CAST(i.execution_started_at AS timestamp) AS claim_ts,
              CAST(w.recovery_observed_at AS timestamp) AS rec_ts,
@@ -408,33 +446,45 @@ export async function readWispPhase2Evidence(target: WispWatchTarget): Promise<W
          FROM (${firstRowPerName(target, sql`r.status IN ('running', 'stopped')
                  AND ${ingested('>=', sql`a.fresh_from_ts`)} AND ${ingested('<=', sql`a.due_ts`)}`, 'newest_stopped_first')}) e
         ORDER BY e.at DESC, (e.status = 'stopped') DESC
-        LIMIT 1) AS fresh_running_endpoint
+        LIMIT 1) AS fresh_running_endpoint,
+      a.zone_steady
     FROM a
   `);
   if (!row) return null;
   return {
     dueReached: row.due_reached === true,
     windowIntact: row.window_intact === true,
+    zoneSteady: row.zone_steady === true,
     stoppedInWindow: row.stopped_in_window === true,
     freshRunningEndpoint: row.fresh_running_endpoint === true,
   };
 }
 
-/** Phase 1, decided. Self-recovery and a touched window outrank a recovery row. */
+/**
+ * Phase 1, decided. Self-recovery, a touched window and an offset change
+ * outrank a recovery row. An offset change ends the watch at once: the span
+ * from the claim to any later read still crosses it, so waiting could only
+ * end in a timeout.
+ */
 export function decideWispPhase1(evidence: WispPhase1Evidence | null): WispPhase1Decision {
   if (!evidence) return { kind: 'unknown', reason: 'ungradeable' };
   if (!evidence.windowIntact) return { kind: 'unknown', reason: 'window_touched' };
+  if (!evidence.zoneSteady) return { kind: 'unknown', reason: 'zone_offset_changed' };
   if (evidence.selfRecovered) return { kind: 'unknown', reason: 'self_recovered' };
   if (evidence.recoveryAt !== null) return { kind: 'recovered', recoveryAt: evidence.recoveryAt };
   if (evidence.deadlinePassed) return { kind: 'timed_out' };
   return { kind: 'wait' };
 }
 
-/** Phase 2, decided. Nothing is decided before `due_at` + the settle margin; a touched window is `unknown` whatever the rows say. */
+/**
+ * Phase 2, decided. Nothing is decided before `due_at` + the settle margin; a
+ * touched window or an offset change is `unknown` whatever the rows say.
+ */
 export function decideWispPhase2(evidence: WispPhase2Evidence | null): WispPhase2Decision {
   if (!evidence) return { kind: 'unknown', reason: 'ungradeable' };
   if (!evidence.dueReached) return { kind: 'not_due' };
   if (!evidence.windowIntact) return { kind: 'unknown', reason: 'window_touched' };
+  if (!evidence.zoneSteady) return { kind: 'unknown', reason: 'zone_offset_changed' };
   if (evidence.stoppedInWindow) return { kind: 'did_not_hold' };
   if (evidence.freshRunningEndpoint) return { kind: 'held' };
   return { kind: 'unknown', reason: 'no_fresh_running' };

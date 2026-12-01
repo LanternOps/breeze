@@ -313,6 +313,12 @@ async function expectVerdict(a: Attempt, state: string, verification: string, ev
   expect(await evidenceOf(a)).toEqual(evidence);
 }
 
+async function targetOf(a: Attempt) {
+  const t = await withSystemDbAccessContext(() =>
+    loadWispWatchTarget({ id: a.watchId, orgId: a.world.orgId, intentId: a.intentId }));
+  return t!;
+}
+
 /** Deletes this attempt's rows older than the claim, as an age-based retention purge would. */
 async function purgeBeforeClaim(a: Attempt): Promise<void> {
   await getTestDb().execute(sql`
@@ -545,12 +551,6 @@ describe('the clock is the writing session\'s time zone (a non-UTC database)', (
   // Fixed-offset zones, so the result never depends on a DST change.
   const ZONES = ['Asia/Tokyo', 'Etc/GMT+5'];
 
-  async function targetOf(a: Attempt) {
-    const t = await withSystemDbAccessContext(() =>
-      loadWispWatchTarget({ id: a.watchId, orgId: a.world.orgId, intentId: a.intentId }));
-    return t!;
-  }
-
   /** Phase 1 read and decided in `zone`, then stored the way fixWatch stores a recovery. */
   async function recoverInZone(a: Attempt, zone: string): Promise<void> {
     await row(a, 'stopped', 'claim', -300, { zone });
@@ -602,6 +602,106 @@ describe('the clock is the writing session\'s time zone (a non-UTC database)', (
         .toEqual({ kind: 'did_not_hold' });
     });
   }
+});
+
+describe('a window across which the database zone\'s UTC offset changes is not graded', () => {
+  // America/New_York falls back at 2026-11-01 06:00 UTC (02:00 EDT → 01:00
+  // EST): every local time from 01:00 to 02:00 happens twice, so the column
+  // (local wall clock, no offset) cannot order rows from the two hours.
+  // Writer and reader both run in that zone. The control is the same instants
+  // and rows in Etc/GMT+5 (EST all year, no offset change): graded as usual,
+  // whatever the real clock reads when the suite runs.
+  const ZONE = 'America/New_York';
+  const STEADY = 'Etc/GMT+5';
+
+  /**
+   * Pins one attempt to absolute instants, triggers off: claimed at `claim`,
+   * completed (C) two minutes later; with `rec`, the watch is `watching` with
+   * recovery at `rec` and due_at = rec + 60 min.
+   */
+  async function pin(a: Attempt, at: { claim: string; rec?: string }): Promise<void> {
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`
+        UPDATE action_intents
+           SET created_at = ${at.claim}::timestamptz - interval '1 minute',
+               execution_started_at = ${at.claim}::timestamptz,
+               executed_at = ${at.claim}::timestamptz + interval '2 minutes',
+               status_changed_at = ${at.claim}::timestamptz + interval '2 minutes'
+         WHERE id = ${a.intentId}`);
+      await tx.execute(sql`
+        UPDATE ai_agent_fix_watches
+           SET created_at = ${at.claim}::timestamptz + interval '2 minutes'
+         WHERE id = ${a.watchId}`);
+      if (at.rec) {
+        await tx.execute(sql`
+          UPDATE ai_agent_fix_watches
+             SET state = 'watching',
+                 recovery_observed_at = ${at.rec}::timestamptz,
+                 due_at = ${at.rec}::timestamptz + interval '60 minutes'
+           WHERE id = ${a.watchId}`);
+      }
+    });
+  }
+
+  /**
+   * The admitting stop before the claim; recovery; the service stopping ten
+   * minutes after recovery (inside the true hold window); a running row five
+   * minutes before due_at.
+   */
+  async function holdWindowRows(a: Attempt, zone: string): Promise<void> {
+    await row(a, 'stopped', 'claim', -300, { zone });
+    await row(a, 'running', 'rec', 0, { zone });
+    await row(a, 'stopped', 'rec', 600, { zone });
+    await row(a, 'running', 'due', -300, { zone });
+  }
+
+  it('phase 2: a hold window across the fall-back is unknown, never held', async () => {
+    const w = await seedWorld();
+    const at = { claim: '2026-11-01 04:00:00+00', rec: '2026-11-01 05:45:00+00' };
+
+    const control = await seedAttempt(w);
+    await pin(control, at);
+    await holdWindowRows(control, STEADY);
+    expect(decideWispPhase2(await inZone(STEADY, async () => readWispPhase2Evidence(await targetOf(control)))))
+      .toEqual({ kind: 'did_not_hold' });
+
+    // Recovery 05:45 UTC = 01:45 EDT and due_at 06:45 UTC = 01:45 EST: the
+    // same local time, so (recovery, due_at] is empty on the column's scale
+    // and the stop at 01:55 EDT is never seen.
+    const shifted = await seedAttempt(w);
+    await pin(shifted, at);
+    await holdWindowRows(shifted, ZONE);
+    expect(decideWispPhase2(await inZone(ZONE, async () => readWispPhase2Evidence(await targetOf(shifted)))))
+      .toEqual({ kind: 'unknown', reason: 'zone_offset_changed' });
+  });
+
+  it('phase 1: running rows from the first 01:xx hour, before the claim, are not recovery', async () => {
+    const w = await seedWorld();
+    const at = { claim: '2026-11-01 06:05:00+00' };
+    // Running at 01:40 and 01:50 EDT, then the stop that admitted the release
+    // at 01:00 EST; claimed at 01:05 EST. No running row follows the command.
+    async function rows(a: Attempt, zone: string): Promise<void> {
+      await row(a, 'running', 'claim', -1500, { zone });
+      await row(a, 'running', 'claim', -900, { zone });
+      await row(a, 'stopped', 'claim', -300, { zone });
+    }
+
+    const control = await seedAttempt(w);
+    await pin(control, at);
+    await rows(control, STEADY);
+    expect(decideWispPhase1(await inZone(STEADY, async () => readWispPhase1Evidence(await targetOf(control), 24))))
+      .toEqual({ kind: 'timed_out' });
+
+    // Stored as 01:40 and 01:50: after C (01:07 EST) on the column's scale.
+    // Claim and C are both EST, so only a window reaching back before the
+    // claim sees the offset change.
+    const shifted = await seedAttempt(w);
+    await pin(shifted, at);
+    await rows(shifted, ZONE);
+    expect(decideWispPhase1(await inZone(ZONE, async () => readWispPhase1Evidence(await targetOf(shifted), 24))))
+      .toEqual({ kind: 'unknown', reason: 'zone_offset_changed' });
+  });
 });
 
 describe('retention (R5)', () => {
@@ -770,7 +870,7 @@ describe('service-check reads stay on the (device_id, name, "timestamp") index',
     expect(target?.rule).toBe('case_insensitive');
 
     const phase1 = await measured(() => readWispPhase1Evidence(target!, 24));
-    expect(phase1.value).toMatchObject({ windowIntact: true, selfRecovered: false });
+    expect(phase1.value).toMatchObject({ windowIntact: true, zoneSteady: true, selfRecovered: false });
     expect(phase1.value?.recoveryAt).not.toBeNull();
     expect(phase1.tuples).toBeLessThan(1_000);
     expect(phase1.blocks).toBeLessThan(500);
@@ -778,7 +878,7 @@ describe('service-check reads stay on the (device_id, name, "timestamp") index',
 
     const phase2 = await measured(() => readWispPhase2Evidence(target!));
     expect(phase2.value).toEqual({
-      dueReached: true, windowIntact: true, stoppedInWindow: false, freshRunningEndpoint: true,
+      dueReached: true, windowIntact: true, zoneSteady: true, stoppedInWindow: false, freshRunningEndpoint: true,
     });
     expect(phase2.tuples).toBeLessThan(1_000);
     expect(phase2.blocks).toBeLessThan(500);

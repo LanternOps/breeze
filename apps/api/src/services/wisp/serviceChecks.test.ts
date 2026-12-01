@@ -30,6 +30,7 @@ import {
   readNewestServiceSample,
   WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS,
   WISP_SERVICE_CHECK_TIMEOUT_MS,
+  WISP_ZONE_SHIFT_MARGIN_SECONDS,
   type WispServiceSample,
 } from './serviceChecks';
 
@@ -136,11 +137,24 @@ describe('readNewestServiceSample — the bounded read', () => {
     prime(os, []);
     await readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'Spooler' });
     // In the column's own frame (the session's wall clock), from the statement's clock.
-    expect(text(2)).toContain('wisp_window(since, until) as materialized ( select cast(statement_timestamp() - make_interval(secs => ::double precision) as timestamp), cast(statement_timestamp() + make_interval(secs => ::double precision) as timestamp) )');
+    expect(text(2)).toContain('wisp_window(since, until, steady) as materialized ( select cast(statement_timestamp() - make_interval(secs => ::double precision) as timestamp), cast(statement_timestamp() + make_interval(secs => ::double precision) as timestamp),');
     // The row qual compares the raw column with that precomputed column: no
     // function call (none is leakproof), so under row-level security the index
     // still applies it.
     expect(text(2)).toContain('r."timestamp" >= win.since');
+  });
+
+  it('no sample is read when the zone offset changed from the margin before the window to the read', async () => {
+    // On a fall-back the wall-clock column repeats an hour: an hour-old row
+    // would read as fresh. The check is in the same statement, and a window
+    // that is not steady yields no row (→ unconfirmed).
+    prime('linux', []);
+    await readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'Spooler' });
+    expect(text(2).replace(/\s+/g, '')).toContain(
+      '((cast(statement_timestamp()astimestamp)-cast((statement_timestamp()-make_interval(secs=>::doubleprecision))astimestamp))=(statement_timestamp()-(statement_timestamp()-make_interval(secs=>::doubleprecision))))',
+    );
+    expect(text(2)).toContain(') x where win.steady order by');
+    expect(boundParams(executed[2])).toContain(1800 + WISP_ZONE_SHIFT_MARGIN_SECONDS);
   });
 
   it('no device row (gone, ephemeral, another org) → no sample, no sample read, timeout restored', async () => {

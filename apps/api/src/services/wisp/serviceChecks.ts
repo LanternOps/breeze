@@ -35,7 +35,11 @@
  * instant is `statement_timestamp()`, not `now()`: the claim before this read
  * can wait on a row lock, and the transaction's start would widen the window.
  * A sample stamped more than {@link WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS}
- * after that instant (a time-zone or clock change) is not fresh.
+ * after that instant (a time-zone or clock change) is not fresh. When the
+ * zone's UTC offset differs between {@link WISP_ZONE_SHIFT_MARGIN_SECONDS}
+ * before the window and the read (a DST change), the wall-clock column cannot
+ * tell an hour-old sample from a fresh one, so no sample is read
+ * (→ unconfirmed).
  *
  * ## Service-name rule (R6)
  *
@@ -109,6 +113,30 @@ export const WISP_SERVICE_CHECK_TIMEOUT_MS = 2_000;
  */
 export const WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS = 60;
 
+/**
+ * How far before a read's window an offset change is still looked for. When
+ * the zone goes back by d (a fall-back), rows written in the d before the
+ * change carry the same wall-clock times as rows written in the d after it, so
+ * a change up to d BEFORE the window can still put an older row inside it on
+ * the column's scale. The largest step back in current zones is 2 h
+ * (Antarctica/Troll, +02 → +00); a DST hour is 1 h.
+ */
+export const WISP_ZONE_SHIFT_MARGIN_SECONDS = 3 * 3600;
+
+/**
+ * `true` when the session `TimeZone` has the same UTC offset at `from` and at
+ * `to` (both `timestamptz`): the wall-clock span between them equals the real
+ * span. When it does not, the column (wall clock, no offset) cannot order the
+ * rows of that span — on a fall-back the same local hour happens twice — and
+ * no comparison across it is trusted (see {@link readNewestServiceSample} and
+ * `serviceVerification.ts`). Never true across a change, so a read that
+ * depends on it fails closed. A zone with no offset changes (UTC, the default)
+ * is always steady.
+ */
+export function wispZoneSteadySql(from: SQL, to: SQL): SQL {
+  return sql`((CAST(${to} AS timestamp) - CAST(${from} AS timestamp)) = (${to} - ${from}))`;
+}
+
 /** `check_result_status` (the column's enum). */
 export type WispServiceCheckStatus = 'running' | 'stopped' | 'not_found' | 'error';
 
@@ -171,9 +199,9 @@ function rowsOf<T>(result: unknown): T[] {
 /**
  * The newest `watch_type = 'service'` check result for (org, device, service)
  * inside the freshness window, or null when the device is not a live
- * non-ephemeral device of the org or has no such row in the window (both →
- * unconfirmed). See the module header for the rule, the clock, the index use
- * and the bound.
+ * non-ephemeral device of the org, has no such row in the window, or the
+ * zone's UTC offset changed across the window (all → unconfirmed). See the
+ * module header for the rule, the clock, the index use and the bound.
  */
 export async function readNewestServiceSample(input: {
   orgId: string;
@@ -209,10 +237,15 @@ export async function readNewestServiceSample(input: {
       WITH RECURSIVE ${wispMatchedNamesCte(input.deviceId, input.serviceName, nameRule)},
       -- The window on the raw column's scale (the session's wall clock, see
       -- header), computed once; MATERIALIZED, or Postgres inlines it back into
-      -- the row qual.
-      wisp_window(since, until) AS MATERIALIZED (
+      -- the row qual. steady: no offset change from the margin before the
+      -- window to the read (see header); otherwise no row is read.
+      wisp_window(since, until, steady) AS MATERIALIZED (
         SELECT CAST(statement_timestamp() - make_interval(secs => ${freshnessSecs}::double precision) AS timestamp),
-               CAST(statement_timestamp() + make_interval(secs => ${WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS}::double precision) AS timestamp)
+               CAST(statement_timestamp() + make_interval(secs => ${WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS}::double precision) AS timestamp),
+               ${wispZoneSteadySql(
+                 sql`(statement_timestamp() - make_interval(secs => ${freshnessSecs + WISP_ZONE_SHIFT_MARGIN_SECONDS}::double precision))`,
+                 sql`statement_timestamp()`,
+               )}
       )
       SELECT x.status, x.fresh, x.auto_restarted
       FROM wisp_names n
@@ -235,6 +268,7 @@ export async function readNewestServiceSample(input: {
         ORDER BY r."timestamp" DESC, (r.status = 'stopped' AND r.auto_restart_succeeded IS NOT TRUE) ASC, r.id DESC
         LIMIT 1
       ) x
+      WHERE win.steady
       ORDER BY x."timestamp" DESC, (x.status = 'stopped' AND NOT x.auto_restarted) ASC, x.id DESC
       LIMIT 1
     `));

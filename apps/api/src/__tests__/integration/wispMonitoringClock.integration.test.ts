@@ -12,7 +12,7 @@
  * that frame. These cases run the writer and the reader in non-UTC zones:
  * reading the column as UTC would make a 45-minute-old sample look fresh on a
  * zone east of UTC and a 1-minute-old sample look stale on one west of it.
- * Fixed-offset zones, so no case depends on a DST change.
+ * Fixed-offset zones, except the one case about an offset change.
  */
 import './setup';
 import { getTestDb } from './setup';
@@ -119,6 +119,29 @@ describe('the monitoring clock', () => {
         .toEqual({ admit: false, errorCode: 'wisp_service_unconfirmed' });
     });
   }
+
+  it('a 70-minute-old stopped sample from before a fall-back half an hour ago is not fresh', async () => {
+    // A POSIX zone (UTC+1 in summer, UTC+0 after) whose summer time ended 30
+    // minutes ago: the database clock is real, so the zone moves to it. The
+    // sample was written at local now - 10 min (UTC+1 then), which on the
+    // column's scale lies inside the 30-minute freshness window read now.
+    const [at] = (await getTestDb().execute(sql`
+      SELECT (extract(doy from s.x) - 1)::int AS day, to_char(s.x, 'HH24:MI:SS') AS clock
+        FROM (SELECT (now() AT TIME ZONE 'UTC') + interval '30 minutes' AS x) s`,
+    )) as unknown as Array<{ day: number; clock: string }>;
+    const zone = `WSA0WSB-1,0/0,${at!.day}/${at!.clock}`;
+
+    const w = await world();
+    await writeInZone(zone, { orgId: w.org.id, deviceId: w.device.id }, 'stopped', 70 * 60);
+    expect(await releaseInZone(zone, { orgId: w.org.id, deviceId: w.device.id }))
+      .toEqual({ admit: false, errorCode: 'wisp_service_unconfirmed' });
+
+    // Control: the same row in a zone with no offset change is stale.
+    const steady = await world();
+    await writeInZone('UTC', { orgId: steady.org.id, deviceId: steady.device.id }, 'stopped', 70 * 60);
+    expect(await releaseInZone('UTC', { orgId: steady.org.id, deviceId: steady.device.id }))
+      .toEqual({ admit: false, errorCode: 'wisp_service_unconfirmed' });
+  });
 
   it('a sample stamped in the future beyond the skew is refused', async () => {
     const w = await world();
