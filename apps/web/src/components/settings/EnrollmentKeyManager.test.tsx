@@ -560,6 +560,39 @@ describe('EnrollmentKeyManager — create form site selector', () => {
       expect(await screen.findByTestId('key-usage-default-k-new')).toHaveTextContent('default');
       expect(screen.queryByTestId('key-usage-default-k-old')).toBeNull();
     });
+
+  it('removes the save-this-key banner when that key is deleted', async () => {
+    routeFetch([], [makeSite({ id: 'site-a', name: 'Site A' })]);
+    const base = fetchWithAuth.getMockImplementation()!;
+    let created = false;
+    let deleted = false;
+    fetchWithAuth.mockImplementation((rawUrl: unknown, opts?: { method?: string; body?: string }) => {
+      const url = String(rawUrl ?? '');
+      if (url === '/enrollment-keys' && opts?.method === 'POST') {
+        created = true;
+        return Promise.resolve(jsonRes({ key: 'NEWKEY-123', id: 'k-new' }));
+      }
+      if (url === '/enrollment-keys/k-new' && opts?.method === 'DELETE') {
+        deleted = true;
+        return Promise.resolve(jsonRes({ success: true }));
+      }
+      if (created && url.startsWith('/enrollment-keys?')) {
+        return Promise.resolve(
+          jsonRes({
+            data: deleted ? [] : [makeRow({ id: 'k-new', name: 'New key' })],
+            pagination: { page: 1, limit: 50, total: deleted ? 0 : 1 },
+          }),
+        );
+      }
+      return base(rawUrl, opts);
+    });
+    await openCreateForm();
+    submitForm();
+    expect(await screen.findByText('NEWKEY-123')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Key' }));
+    await waitFor(() => expect(screen.queryByText('NEWKEY-123')).toBeNull());
+  });
   });
 
   it('blocks submit and hides the site dropdown when the org has no sites', async () => {
