@@ -33,6 +33,25 @@ import {
 // the edge type-only means it is erased at build time and no import cycle can
 // form.
 import type { ToolExecutionContext } from './toolExecutionContext';
+import type { DeviceCommandReport } from './commandQueue';
+
+/**
+ * #12956 W02 (R2): how a tool handler tells the intent release worker what
+ * became of the device command it ran. Called synchronously by the handler,
+ * on every path, BEFORE it returns — so the worker holds the report before
+ * artifact capture, the 64 KiB truncation and the returned-error heuristic
+ * ever see the tool's string. Supplied only by the release worker, for a Wisp
+ * attempt (`ExecuteToolOptions.reportDeviceCommand`); absent everywhere else.
+ */
+export type ReportDeviceCommand = (report: DeviceCommandReport) => void;
+
+/**
+ * The third argument a CORE handler receives: the verified release material
+ * (`ToolExecutionContext`), plus the device-command report callback when the
+ * caller supplied one. Kept beside, not inside, `ToolExecutionContext`, which
+ * documents itself as verified-release material only.
+ */
+export type ToolHandlerContext = ToolExecutionContext & { reportDeviceCommand?: ReportDeviceCommand };
 
 // Pre-existing domain modules
 import { registerAgentLogTools } from './aiToolsAgentLogs';
@@ -226,7 +245,7 @@ export interface AiTool {
   handler: (
     input: Record<string, unknown>,
     auth: AuthContext,
-    context?: ToolExecutionContext,
+    context?: ToolHandlerContext,
   ) => Promise<string>;
   /**
    * #11432: the refusal this tool's handler would return for `input` under
@@ -793,6 +812,16 @@ export type ExecuteToolOptions = {
    * site; topology tools refuse when this is absent. Ignored by every other tool.
    */
   topologyBinding?: TopologyToolBinding;
+  /**
+   * #12956 W02 (R2): the intent release worker's device-command report
+   * callback, for a Wisp attempt. Handed to a CORE handler on its context
+   * (`ToolHandlerContext.reportDeviceCommand`). When this function returns a
+   * refusal BEFORE the handler runs (unknown helper scope, input validation,
+   * the device gate, the topology gate), it reports `refused_before_send`
+   * itself: the handler, the only thing that can send, never ran. Absent for
+   * every other caller, which then sees exactly today's behaviour.
+   */
+  reportDeviceCommand?: ReportDeviceCommand;
 };
 
 export async function executeTool(
@@ -828,10 +857,16 @@ export async function executeTool(
 
   // Helper device-scope gate (finding A): force the tool onto the Helper's own
   // device, or deny org-wide tools, before anything else runs.
+  // A refusal returned before the handler ran: nothing was sent.
+  const refusedBeforeHandler = (body: Record<string, unknown>): string => {
+    opts?.reportDeviceCommand?.({ provenance: 'refused_before_send', status: 'failed' });
+    return JSON.stringify(body);
+  };
+
   let effectiveInput = input;
   if (auth.helperDeviceId) {
     const scoped = applyHelperDeviceScope(toolName, input, auth.helperDeviceId);
-    if ('error' in scoped) return JSON.stringify({ error: scoped.error });
+    if ('error' in scoped) return refusedBeforeHandler({ error: scoped.error });
     effectiveInput = scoped.input;
   }
 
@@ -841,7 +876,7 @@ export async function executeTool(
     ? extensionTool.validateInput(effectiveInput)
     : validateToolInput(toolName, effectiveInput);
   if (!validation.success) {
-    return JSON.stringify({ error: validation.error });
+    return refusedBeforeHandler({ error: validation.error });
   }
 
   // A self-managed tool (#7128) may arrive with no DB context at all — the SDK
@@ -876,7 +911,7 @@ export async function executeTool(
   });
   if (!gate.ok) {
     const { ok: _ok, ...denial } = gate; // { error } or { error, condition, policy }
-    return JSON.stringify(denial);
+    return refusedBeforeHandler(denial);
   }
 
   // A-W05 (D13a/Q4): `read_artifact` must read with the SAME anchor capture
@@ -921,9 +956,16 @@ export async function executeTool(
   // its reference identity.
   if (coreTool && isTopologyAiToolName(toolName)) {
     const gate = await authorizeTopologyAiToolCall(effectiveInput, auth, opts?.topologyBinding);
-    if (!gate.ok) return JSON.stringify({ error: gate.error, code: gate.code });
+    if (!gate.ok) return refusedBeforeHandler({ error: gate.error, code: gate.code });
     handlerContext = { ...handlerContext, topologyRequest: gate.ctx, topologyAliasScope: topologyAiAliasScope(gate.sessionId) };
   }
+
+  // #12956 W02: the release worker's report callback rides on the handler
+  // context only when supplied, so every other call keeps its context's
+  // reference identity (aiTools.executeToolGate.test.ts).
+  const coreHandlerContext: ToolHandlerContext | undefined = opts?.reportDeviceCommand
+    ? { ...handlerContext, reportDeviceCommand: opts.reportDeviceCommand }
+    : handlerContext;
 
   // Only CORE handlers receive the execution context. Extension handlers are
   // third-party code and are called with exactly two arguments — not merely
@@ -931,7 +973,7 @@ export async function executeTool(
   // or reading `arguments` would otherwise capture pre-verified release
   // material the host never intended to hand out.
   const rawResult = coreTool
-    ? await coreTool.handler(effectiveInput, auth, handlerContext)
+    ? await coreTool.handler(effectiveInput, auth, coreHandlerContext)
     : await (tool as RegistryAiTool).handler(effectiveInput, auth);
 
   // Large-result capture (execution-plane spec §5.2). HERE, after the handler

@@ -1,0 +1,636 @@
+/**
+ * #12956 W02 Task 6 (R2, R3; plan D4, wave map C7 "Disposition") — whether a
+ * released Wisp attempt's command was sent, on real Postgres, through the real
+ * release pipeline.
+ *
+ * Every case runs `releaseApprovedIntent` on an approved `wisp_assessment`
+ * intent for `manage_services` and lets the REAL handler, `aiExecuteCommand`,
+ * `executeCommand`, the command row, the claim, the release of an undelivered
+ * claim and `waitForCommandResult` run. `executeTool` is never mocked. The
+ * agent is simulated the way a real one is heard: its result frame goes through
+ * the real agent WebSocket handler, whose terminal compare-and-set is
+ * `commandAcceptsAgentResultCondition` (commandResultAcceptance.ts).
+ *
+ * Test doubles, each defaulting to the real implementation and overridden only
+ * by the case that names it: the WebSocket push (`dispatchCommandToAgent`, no
+ * agent socket exists in a test), the remote-tools policy decision, the
+ * partner-trust decision at precheck and at claim, and the claim-time payload
+ * refresh.
+ *
+ * The intent is created by the agent and approved through the real route, then
+ * stamped with what a Wisp writer stamps at insert (`trigger_kind`, the
+ * autonomy level and reason, the op and effect keys). Those columns are
+ * immutable after insert, so the stamp goes through the superuser pool with
+ * triggers suppressed for that one transaction; the CHECKs still apply. The
+ * same approach as `aiAgentOpEvidence.integration.test.ts`.
+ *
+ * Asserted per case: the intent's terminal status, `error_code`,
+ * `wisp_dispatch`, and the command row's state where one exists.
+ */
+import './setup';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import { Hono } from 'hono';
+
+const h = vi.hoisted(() => ({
+  /** The WebSocket push. `null` → the real relay. */
+  push: null as null | ((agentId: string, frame: unknown) => Promise<{ status: string }>),
+  pushCalls: 0,
+  /** The remote-tools policy decision. `null` → the real check. */
+  policy: null as null | ((deviceId: string, type: string) => Promise<unknown>),
+  /** Precheck trust. `null` → the real gate. */
+  precheckTrust: null as null | ((deviceId: string, type: string) => Promise<void>),
+  /** Claim-time trust. `null` → the real gate. */
+  claimTrust: null as null | ((type: string) => Promise<void>),
+  /** Claim-time payload refresh. `null` → the real refresh. */
+  refresh: null as null | (() => Promise<unknown>),
+}));
+
+vi.mock('../../services/agentCommandRelay', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/agentCommandRelay')>();
+  return {
+    ...actual,
+    dispatchCommandToAgent: async (agentId: string, frame: never, opts?: never) => {
+      h.pushCalls += 1;
+      return h.push ? h.push(agentId, frame) : actual.dispatchCommandToAgent(agentId, frame, opts);
+    },
+  };
+});
+vi.mock('../../services/aiRemoteToolsPolicy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/aiRemoteToolsPolicy')>();
+  return {
+    ...actual,
+    checkAiRemoteToolsPolicy: (deviceId: string, type: string) =>
+      (h.policy ? h.policy(deviceId, type) : actual.checkAiRemoteToolsPolicy(deviceId, type)),
+  };
+});
+vi.mock('../../services/partnerTrust.commands', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/partnerTrust.commands')>();
+  return {
+    ...actual,
+    assertDeviceExecuteAllowed: (deviceId: string, type: string, userId?: string | null) =>
+      (h.precheckTrust ? h.precheckTrust(deviceId, type) : actual.assertDeviceExecuteAllowed(deviceId, type, userId)),
+    createDeviceExecuteBatchGate: (deviceId: string, read: never) => {
+      const real = actual.createDeviceExecuteBatchGate(deviceId, read);
+      return (type: string, userId?: string | null) => (h.claimTrust ? h.claimTrust(type) : real(type, userId));
+    },
+  };
+});
+vi.mock('../../services/commandDelivery', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/commandDelivery')>();
+  return {
+    ...actual,
+    refreshClaimedPayloadForPush: (...args: Parameters<typeof actual.refreshClaimedPayloadForPush>) =>
+      (h.refresh ? h.refresh() : actual.refreshClaimedPayloadForPush(...args)) as ReturnType<typeof actual.refreshClaimedPayloadForPush>,
+  };
+});
+
+import { db, withSystemDbAccessContext } from '../../db';
+import { getTestDb } from './setup';
+import {
+  actionIntents,
+  aiAgentRuns,
+  aiAgents,
+  approvalRequests,
+  deviceCommands,
+  devices,
+} from '../../db/schema';
+import { buildAgentAuthContext } from '../../services/aiAgents/agentAuthContext';
+import { createActionIntent } from '../../services/actionIntents/intentService';
+import { releaseApprovedIntent } from '../../jobs/intentReleaseWorker';
+import { reapStaleExecutingIntents, reapStaleExecutingWispIntents } from '../../jobs/intentExpiryReaper';
+import { approvalRoutes } from '../../routes/approvals';
+import { createAgentWsHandlers } from '../../routes/agentWs';
+import { createAccessToken, type TokenPayload } from '../../services/jwt';
+import { TrustDeniedError } from '../../services/partnerTrust.commands';
+import { aiTools } from '../../services/aiTools';
+import { withAuthDbAccessContext } from '../../middleware/auth';
+import { createMemoryBlobStorage, setBlobStorageForTests } from '../../services/artifacts/blobStorage';
+import type { DeviceCommandReport } from '../../services/commandQueue';
+import { classifyWispDisposition } from '../../services/actionIntents/wispDisposition';
+import { wispEffectIdentity, wispOperationLockKey } from '../../services/wisp/effectIdentity';
+import {
+  assignUserToOrganization,
+  createOrganization,
+  createPartner,
+  createRole,
+  createSite,
+  createUser,
+  grantRolePermissions,
+} from './db-utils';
+
+const runDb = it.runIf(!!process.env.DATABASE_URL);
+const sys = withSystemDbAccessContext;
+
+const TOOL_NAME = 'manage_services';
+const SERVICE_NAME = 'Spooler';
+const OP_KEY = 'manage_services:restart';
+/** MAX_RESULT_BYTES in the release worker is 64 KiB. */
+const OVER_64_KIB = 70 * 1024;
+
+function effectivePolicyFields() {
+  return {
+    enabled: true,
+    mode: 'shadow' as const,
+    model: null,
+    toolAllowlist: [TOOL_NAME],
+    protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
+    limits: {},
+    triggers: {},
+    recipients: { userIds: [], roleIds: [] },
+    instructions: null,
+    cooldownSeconds: 900,
+  };
+}
+
+interface Scenario {
+  partnerId: string;
+  orgId: string;
+  siteId: string;
+  deviceId: string;
+  agentWsId: string;
+  agentId: string;
+  runId: string;
+  approver: { id: string; email: string; roleId: string };
+}
+
+/** Partner-baseline triage agent, an assessment run, one online Windows device, one eligible approver. */
+async function seed(): Promise<Scenario> {
+  const partner = await createPartner();
+  const org = await createOrganization({ partnerId: partner.id });
+  const site = await createSite({ orgId: org.id });
+  const creator = await createUser({ partnerId: partner.id, orgId: org.id, email: `creator-${randomUUID()}@disposition.test` });
+
+  const role = await createRole({ scope: 'organization', orgId: org.id });
+  await grantRolePermissions(role.id, [{ resource: 'devices', action: 'execute' }]);
+  const approver = await createUser({ partnerId: partner.id, orgId: org.id, email: `approver-${randomUUID()}@disposition.test` });
+  await assignUserToOrganization(approver.id, org.id, role.id);
+
+  const unique = randomUUID().slice(0, 8);
+  const agentWsId = `disposition-agent-${unique}`;
+  const [device] = await getTestDb().insert(devices).values({
+    orgId: org.id,
+    siteId: site.id,
+    agentId: agentWsId,
+    hostname: `disposition-host-${unique}`,
+    osType: 'windows',
+    osVersion: '11',
+    architecture: 'x86_64',
+    agentVersion: '0.0.0-test',
+    status: 'online',
+    enrolledAt: new Date(),
+  }).returning({ id: devices.id });
+
+  const [agent] = await sys(() => db.insert(aiAgents).values({
+    partnerId: partner.id, orgId: null, kind: 'triage', name: 'Disposition Triage',
+    ...effectivePolicyFields(), createdBy: creator.id,
+  }).returning({ id: aiAgents.id }));
+
+  const [run] = await sys(() => db.insert(aiAgentRuns).values({
+    agentId: agent!.id,
+    orgId: org.id,
+    deviceId: device!.id,
+    triggerKind: 'alert',
+    dedupeKey: `disposition-${randomUUID()}`,
+    modeAtStart: 'shadow',
+    profile: 'assessment',
+    policySnapshot: {
+      schemaVersion: 1, agentId: agent!.id, kind: 'triage', effective: effectivePolicyFields(), resolvedAt: new Date().toISOString(),
+    } as never,
+  }).returning({ id: aiAgentRuns.id }));
+
+  return {
+    partnerId: partner.id,
+    orgId: org.id,
+    siteId: site.id,
+    deviceId: device!.id,
+    agentWsId,
+    agentId: agent!.id,
+    runId: run!.id,
+    approver: { id: approver.id, email: approver.email, roleId: role.id },
+  };
+}
+
+function agentAuth(s: Scenario) {
+  return buildAgentAuthContext(
+    { id: s.agentId, orgId: null, partnerId: s.partnerId, name: 'Disposition Triage', kind: 'triage' },
+    { id: s.runId, orgId: s.orgId, deviceId: s.deviceId, deviceSiteId: s.siteId },
+    { id: s.orgId, partnerId: s.partnerId },
+  );
+}
+
+/** The agent proposes a restart; the approver approves through the real route. */
+async function createApproved(s: Scenario): Promise<string> {
+  const snapshot = await createActionIntent(agentAuth(s), {
+    toolName: TOOL_NAME,
+    input: { deviceId: s.deviceId, action: 'restart', serviceName: SERVICE_NAME },
+    source: 'ai_agent',
+  });
+  expect(snapshot.status).toBe('pending_approval');
+  const [approval] = await sys(() =>
+    db.select({ id: approvalRequests.id }).from(approvalRequests).where(eq(approvalRequests.intentId, snapshot.id)));
+  const payload: Omit<TokenPayload, 'type'> = {
+    sub: s.approver.id, email: s.approver.email, roleId: s.approver.roleId, orgId: s.orgId,
+    partnerId: s.partnerId, scope: 'organization', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+  };
+  const app = new Hono();
+  app.route('/approvals', approvalRoutes);
+  const res = await app.request(`/approvals/${approval!.id}/approve`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${await createAccessToken(payload)}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+  return snapshot.id;
+}
+
+/** What a Wisp writer stamps at insert. `legacy` leaves the keys NULL, as on a row written before this wave. */
+async function stampWisp(intentId: string, o: { legacy?: boolean } = {}): Promise<void> {
+  const identity = wispEffectIdentity(TOOL_NAME, { deviceId: 'x', action: 'restart', serviceName: SERVICE_NAME }, 'case_insensitive');
+  if (!identity.ok) throw new Error('unkeyable');
+  await getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx.execute(sql`
+      UPDATE action_intents
+         SET trigger_kind = 'wisp_assessment',
+             assessment_autonomy = 'ask',
+             assessment_autonomy_reason = 'grant_default',
+             wisp_op_key = ${o.legacy ? null : identity.opKey},
+             wisp_effect_key = ${o.legacy ? null : identity.effectKey}
+       WHERE id = ${intentId}::uuid`);
+  });
+}
+
+async function approvedWispIntent(s: Scenario, o: { legacy?: boolean } = {}): Promise<string> {
+  const id = await createApproved(s);
+  await stampWisp(id, o);
+  const row = await readIntent(id);
+  expect(row.triggerKind).toBe('wisp_assessment');
+  expect(row.status).toBe('approved');
+  return id;
+}
+
+async function readIntent(id: string) {
+  const [row] = await sys(() => db.select().from(actionIntents).where(eq(actionIntents.id, id)).limit(1));
+  return row!;
+}
+
+async function commandsFor(deviceId: string) {
+  return getTestDb().select().from(deviceCommands).where(eq(deviceCommands.deviceId, deviceId));
+}
+
+async function waitFor<T>(probe: () => Promise<T | null | undefined | false>, what: string, timeoutMs = 15_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await probe();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+/** The restart command row once it is in `status`. */
+function commandIn(s: Scenario, status: string, extra: (row: typeof deviceCommands.$inferSelect) => boolean = () => true) {
+  return waitFor(async () => {
+    const rows = await commandsFor(s.deviceId);
+    return rows.find((r) => r.type === 'restart_service' && r.status === status && extra(r));
+  }, `a restart_service row in ${status}`);
+}
+
+/** The agent's result frame through the real WebSocket handler (commandAcceptsAgentResultCondition). */
+async function agentResult(s: Scenario, commandId: string, body: Record<string, unknown>): Promise<void> {
+  const fakeWs = { send: () => {} } as unknown as Parameters<ReturnType<typeof createAgentWsHandlers>['onMessage']>[1];
+  const handlers = createAgentWsHandlers(s.agentWsId, {
+    agentId: s.agentWsId, siteId: s.siteId, installIncarnation: 1, deviceId: s.deviceId, orgId: s.orgId, partnerId: s.partnerId,
+  });
+  await handlers.onOpen({}, fakeWs);
+  await handlers.onMessage({ data: JSON.stringify({ type: 'command_result', commandId, ...body }) } as MessageEvent, fakeWs);
+  await handlers.onClose({}, fakeWs);
+}
+
+async function expectTerminal(
+  id: string,
+  want: { status: 'completed' | 'failed'; errorCode: string | null; dispatch: 'not_dispatched' | 'dispatched' | 'indeterminate' | null },
+) {
+  const row = await readIntent(id);
+  expect({ status: row.status, errorCode: row.errorCode, dispatch: row.wispDispatch }).toEqual(want);
+  return row;
+}
+
+let s: Scenario;
+
+beforeEach(async () => {
+  h.push = async () => ({ status: 'sent' });
+  h.pushCalls = 0;
+  h.policy = null;
+  h.precheckTrust = null;
+  h.claimTrust = null;
+  h.refresh = null;
+  vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
+  s = await seed();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  setBlobStorageForTests(null);
+});
+
+// ===========================================================================
+// Refused before anything was sent → not_dispatched
+// ===========================================================================
+
+describe('Wisp disposition — refused before send', () => {
+  runDb('the handler refuses on device access (device offline): refused_before_send → not_dispatched', async () => {
+    const id = await approvedWispIntent(s);
+    await getTestDb().update(devices).set({ status: 'offline' }).where(eq(devices.id, s.deviceId));
+
+    await releaseApprovedIntent(id);
+
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'not_dispatched' });
+    expect(await commandsFor(s.deviceId)).toHaveLength(0);
+  }, 60_000);
+
+  runDb('the remote-tools policy refuses in aiExecuteCommand: refused_before_send → not_dispatched', async () => {
+    const id = await approvedWispIntent(s);
+    h.policy = async () => ({ allowed: false, reason: 'disabled', error: 'REMOTE_TOOLS_DISABLED_BY_POLICY: disabled' });
+
+    await releaseApprovedIntent(id);
+
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'not_dispatched' });
+    expect(await commandsFor(s.deviceId)).toHaveLength(0);
+  }, 60_000);
+
+  runDb('the precheck refuses before a row exists (no commandId): no_row → not_dispatched', async () => {
+    const id = await approvedWispIntent(s);
+    h.precheckTrust = async (deviceId, type) => {
+      throw new TrustDeniedError('trust_untrusted' as never, 'test', deviceId, type);
+    };
+
+    await releaseApprovedIntent(id);
+
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'not_dispatched' });
+    expect(await commandsFor(s.deviceId)).toHaveLength(0);
+  }, 60_000);
+
+  runDb('a claim-time cancellation: refused_before_send → not_dispatched', async () => {
+    const id = await approvedWispIntent(s);
+    h.claimTrust = async (type) => {
+      throw new TrustDeniedError('trust_untrusted' as never, 'test', s.deviceId, type);
+    };
+
+    await releaseApprovedIntent(id);
+
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'not_dispatched' });
+    const [cmd] = await commandsFor(s.deviceId);
+    expect(cmd!.status).toBe('cancelled');
+    expect(h.pushCalls).toBe(0);
+  }, 60_000);
+
+  runDb('a payload-refresh refusal after the claim: refused_before_send → not_dispatched', async () => {
+    const id = await approvedWispIntent(s);
+    h.refresh = async () => ({ ok: false, refusal: 'delivery refused by the test' });
+
+    await releaseApprovedIntent(id);
+
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'not_dispatched' });
+    expect(h.pushCalls).toBe(0);
+  }, 60_000);
+
+  runDb('"Unknown action" (unreachable through release: the input schema rejects it first) reports refused_before_send', async () => {
+    const reports: DeviceCommandReport[] = [];
+    const auth = agentAuth(s);
+    const out = await withAuthDbAccessContext(auth, () => aiTools.get(TOOL_NAME)!.handler(
+      { deviceId: s.deviceId, action: 'bogus' },
+      auth,
+      { reportDeviceCommand: (r) => { reports.push(r); } },
+    ));
+    expect(JSON.parse(out)).toEqual({ error: 'Unknown action: bogus' });
+    expect(reports).toEqual([{ provenance: 'refused_before_send', status: 'failed' }]);
+    expect(classifyWispDisposition({ kind: 'tool_returned', toolName: TOOL_NAME, report: reports[0]!, returnedError: true }))
+      .toEqual({ disposition: 'not_dispatched', status: 'failed', errorCode: 'tool_returned_error' });
+    expect(await commandsFor(s.deviceId)).toHaveLength(0);
+  }, 60_000);
+});
+
+// ===========================================================================
+// An accepted agent result → dispatched
+// ===========================================================================
+
+describe('Wisp disposition — the agent answered', () => {
+  async function releaseWithAgentFrame(id: string, frame: Record<string, unknown>) {
+    const release = releaseApprovedIntent(id);
+    const cmd = await commandIn(s, 'sent');
+    await agentResult(s, cmd.id, frame);
+    await release;
+    return cmd.id;
+  }
+
+  runDb('agent result completed → dispatched, intent completed', async () => {
+    const id = await approvedWispIntent(s);
+    await releaseWithAgentFrame(id, { status: 'completed', exitCode: 0, stdout: 'restarted' });
+    await expectTerminal(id, { status: 'completed', errorCode: null, dispatch: 'dispatched' });
+  }, 60_000);
+
+  runDb('agent result failed with an error → dispatched, adverse (intent failed)', async () => {
+    const id = await approvedWispIntent(s);
+    await releaseWithAgentFrame(id, { status: 'failed', exitCode: 1, error: 'service did not start' });
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'dispatched' });
+  }, 60_000);
+
+  runDb('stderr-only failure → dispatched, adverse (the model-facing string has no `error`)', async () => {
+    const id = await approvedWispIntent(s);
+    await releaseWithAgentFrame(id, { status: 'failed', exitCode: 1, stderr: 'Access is denied.' });
+    const row = await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'dispatched' });
+    expect(row.result).not.toHaveProperty('error');
+  }, 60_000);
+
+  runDb('oversized failure → dispatched, adverse (the stored result is truncated)', async () => {
+    const id = await approvedWispIntent(s);
+    await releaseWithAgentFrame(id, { status: 'failed', exitCode: 1, error: 'failed', stdout: 'x'.repeat(OVER_64_KIB) });
+    const row = await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'dispatched' });
+    expect(row.result).toEqual({ truncated: true });
+  }, 60_000);
+
+  runDb('captured result → classified from the report, not from the captured string', async () => {
+    vi.stubEnv('BREEZE_AI_ARTIFACT_CAPTURE_ENABLED', 'true');
+    setBlobStorageForTests(createMemoryBlobStorage());
+    const id = await approvedWispIntent(s);
+    // Over the 8,000-character capture threshold, under the 64 KiB store cap.
+    await releaseWithAgentFrame(id, { status: 'failed', exitCode: 1, error: 'failed', stdout: 'y'.repeat(20_000) });
+    const row = await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'dispatched' });
+    // The string the worker saw was replaced by capture: it holds no commandId
+    // or provenance at its top level.
+    const stored = row.result as Record<string, unknown>;
+    expect(stored).not.toHaveProperty('provenance');
+    expect(stored).not.toHaveProperty('commandId');
+    expect(stored).toHaveProperty('artifact');
+    expect(stored).toHaveProperty('compacted');
+  }, 60_000);
+
+  runDb('released claim then late agent failure → dispatched, adverse, while device_commands.executed_at is NULL', async () => {
+    const id = await approvedWispIntent(s);
+    h.push = async () => ({ status: 'offline' });
+    const release = releaseApprovedIntent(id);
+    // Every push attempt answered offline; the claim is released back to pending.
+    const cmd = await commandIn(s, 'pending', () => h.pushCalls >= 3);
+    expect(cmd.executedAt).toBeNull();
+    await agentResult(s, cmd.id, { status: 'failed', exitCode: 1, error: 'service did not start' });
+    await release;
+
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'dispatched' });
+    const [after] = await commandsFor(s.deviceId);
+    expect(after!.status).toBe('failed');
+    expect(after!.executedAt, 'nothing on the row says it was delivered').toBeNull();
+  }, 60_000);
+
+  runDb('an agent-reported timeout is stored as an agent failure (ingest collapses it) → dispatched, adverse', async () => {
+    const id = await approvedWispIntent(s);
+    await releaseWithAgentFrame(id, { status: 'timeout', exitCode: 1 });
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'dispatched' });
+  }, 60_000);
+});
+
+// ===========================================================================
+// Anything ambiguous → indeterminate
+// ===========================================================================
+
+describe('Wisp disposition — ambiguous outcomes', () => {
+  runDb('server timeout after delivery (the stale reaper marker) → indeterminate', async () => {
+    const id = await approvedWispIntent(s);
+    const release = releaseApprovedIntent(id);
+    const cmd = await commandIn(s, 'sent');
+    // Exactly what staleCommandReaper writes: a server marker, reopenable by a late agent result.
+    await getTestDb().update(deviceCommands).set({
+      status: 'failed',
+      completedAt: new Date(),
+      result: { status: 'timeout', error: 'Command expired', timedOutBy: 'server' },
+    }).where(and(eq(deviceCommands.id, cmd.id), eq(deviceCommands.status, 'sent')));
+    await release;
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'indeterminate' });
+  }, 60_000);
+
+  runDb('cancelled after a send attempt → indeterminate', async () => {
+    const id = await approvedWispIntent(s);
+    h.push = async () => ({ status: 'offline' });
+    const release = releaseApprovedIntent(id);
+    const cmd = await commandIn(s, 'pending', () => h.pushCalls >= 3);
+    // A server cancel writer (the device-decommission shape) on the released row.
+    await getTestDb().update(deviceCommands).set({
+      status: 'cancelled',
+      completedAt: new Date(),
+      result: { status: 'cancelled', reason: 'device_decommissioned' },
+    }).where(and(eq(deviceCommands.id, cmd.id), eq(deviceCommands.status, 'pending')));
+    await release;
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'indeterminate' });
+  }, 60_000);
+
+  runDb('undelivered send: every push offline, the claim released, no answer by the wait deadline → indeterminate', async () => {
+    const id = await approvedWispIntent(s);
+    h.push = async () => ({ status: 'offline' });
+    // The tool's own 30 s wait runs out; waitForCommandResult writes the server timeout marker.
+    await releaseApprovedIntent(id);
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'indeterminate' });
+    const [cmd] = await commandsFor(s.deviceId);
+    expect(cmd!.status).toBe('failed');
+    expect((cmd!.result as Record<string, unknown>).timedOutBy).toBe('server');
+    expect(h.pushCalls).toBe(3);
+  }, 90_000);
+
+  runDb('the handler threw before it reported → execution_error, indeterminate', async () => {
+    const id = await approvedWispIntent(s);
+    h.policy = async () => { throw new Error('policy lookup exploded'); };
+    await releaseApprovedIntent(id);
+    await expectTerminal(id, { status: 'failed', errorCode: 'execution_error', dispatch: 'indeterminate' });
+  }, 60_000);
+
+  runDb('reaper execution_lost on a Wisp attempt → indeterminate', async () => {
+    const id = await approvedWispIntent(s);
+    await sys(() => db.execute(sql`
+      UPDATE action_intents SET status = 'executing', execution_started_at = now() - interval '30 minutes'
+       WHERE id = ${id}::uuid`));
+    // The general pass leaves Wisp rows to the Wisp pass, which takes the operation lock first.
+    await sys(() => reapStaleExecutingIntents());
+    expect((await readIntent(id)).status).toBe('executing');
+    expect(await sys(() => reapStaleExecutingWispIntents())).toBe(1);
+    await expectTerminal(id, { status: 'failed', errorCode: 'execution_lost', dispatch: 'indeterminate' });
+  }, 60_000);
+});
+
+// ===========================================================================
+// The operation lock, legacy rows, and the non-Wisp control
+// ===========================================================================
+
+describe('Wisp disposition — lock, legacy row, control', () => {
+  /** Hold `wisp-operation:<org>:<op>` on another connection until `release()`. */
+  async function holdOperationLock(orgId: string) {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => { locked = r; });
+    const holder = getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${wispOperationLockKey(orgId, OP_KEY)}, 0))`);
+      locked();
+      await gate;
+    });
+    await isLocked;
+    return { release: async () => { release(); await holder; } };
+  }
+
+  runDb('the terminal write waits for the operation lock before its CAS', async () => {
+    const id = await approvedWispIntent(s);
+    const lock = await holdOperationLock(s.orgId);
+    let release: Promise<void> | null = null;
+    try {
+      release = releaseApprovedIntent(id);
+      const cmd = await commandIn(s, 'sent');
+      await agentResult(s, cmd.id, { status: 'completed', exitCode: 0, stdout: 'restarted' });
+      // The command is answered and the tool has returned; the CAS waits on the lock.
+      await waitFor(async () => (await commandsFor(s.deviceId))[0]?.status === 'completed', 'the command row completed');
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect((await readIntent(id)).status).toBe('executing');
+    } finally {
+      await lock.release();
+    }
+    await release;
+    await expectTerminal(id, { status: 'completed', errorCode: null, dispatch: 'dispatched' });
+  }, 60_000);
+
+  runDb('the reaper waits for the operation lock before its CAS', async () => {
+    const id = await approvedWispIntent(s);
+    await sys(() => db.execute(sql`
+      UPDATE action_intents SET status = 'executing', execution_started_at = now() - interval '30 minutes'
+       WHERE id = ${id}::uuid`));
+    const lock = await holdOperationLock(s.orgId);
+    let reap: Promise<number> | null = null;
+    try {
+      reap = sys(() => reapStaleExecutingWispIntents());
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect((await readIntent(id)).status).toBe('executing');
+    } finally {
+      await lock.release();
+    }
+    expect(await reap).toBe(1);
+    await expectTerminal(id, { status: 'failed', errorCode: 'execution_lost', dispatch: 'indeterminate' });
+  }, 60_000);
+
+  runDb('a legacy Wisp row (no stored op key) is locked and classified the same way', async () => {
+    const id = await approvedWispIntent(s, { legacy: true });
+    expect((await readIntent(id)).wispOpKey).toBeNull();
+    const release = releaseApprovedIntent(id);
+    const cmd = await commandIn(s, 'sent');
+    await agentResult(s, cmd.id, { status: 'failed', exitCode: 1, stderr: 'Access is denied.' });
+    await release;
+    await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'dispatched' });
+  }, 60_000);
+
+  runDb('control: a non-Wisp intent records no disposition and keeps today\'s classification', async () => {
+    const id = await createApproved(s);
+    const release = releaseApprovedIntent(id);
+    const cmd = await commandIn(s, 'sent');
+    await agentResult(s, cmd.id, { status: 'failed', exitCode: 1, stderr: 'Access is denied.' });
+    await release;
+    // Unchanged for every non-Wisp row: the string heuristic still reads this as a completion.
+    await expectTerminal(id, { status: 'completed', errorCode: null, dispatch: null });
+  }, 60_000);
+});

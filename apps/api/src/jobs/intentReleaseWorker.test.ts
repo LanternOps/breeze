@@ -280,6 +280,9 @@ vi.mock('../db', () => {
   const database = {
     select: makeSelect(),
     transaction: dbMock.transaction,
+    // #12956 W02: a Wisp attempt's terminal write takes its per-operation
+    // advisory lock through db.execute before the CAS.
+    execute: vi.fn(async () => ({ rows: [] })),
   };
   dbMock.ambient = database;
 

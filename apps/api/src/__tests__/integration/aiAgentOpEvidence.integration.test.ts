@@ -614,6 +614,14 @@ describe('ai_agent_op_evidence — a released Wisp-origin intent earns no unveri
     await makeAssessmentRun();
     const intentId = await createAndApproveAgentIntent(s);
     await stampWispOrigin(intentId);
+    // #12956 W02: a Wisp manage_services attempt completes only on the
+    // handler's typed report of an accepted agent result (the real handler
+    // reports through `reportDeviceCommand`); this fake makes the same report.
+    h.executeTool.mockImplementationOnce((async (...args: unknown[]) => {
+      const opts = args[3] as { reportDeviceCommand?: (r: unknown) => void } | undefined;
+      opts?.reportDeviceCommand?.({ provenance: 'agent_result', status: 'completed', commandId: randomUUID() });
+      return JSON.stringify({ ok: true });
+    }) as never);
 
     await releaseApprovedIntent(intentId);
 

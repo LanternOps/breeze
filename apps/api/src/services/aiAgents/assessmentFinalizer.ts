@@ -24,6 +24,10 @@
  *                          - refused: a closed row with its reason
  *                            (recordRefusedProposal).
  *                        A transient fault stores nothing and fails the item.
+ *                        A proposal whose effect another Wisp row still
+ *                        holds (W02, wave map C7) stores nothing either: it
+ *                        is recorded `effect_guarded`, its concern links the
+ *                        holder, and the holder is never counted as a card.
  *   5. request_specialist — left in the outcome untouched (W07)
  *   then the readiness note (Task 15; re-evaluated every run, #11429), the
  *   `last_assessed_run_id` touch of every non-readiness concern the run
@@ -63,6 +67,7 @@ import { aiAgentRuns } from '../../db/schema/aiAgents';
 import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
 import { classifyCreateError, recordRefusedProposal } from '../actionIntents/closedProposal';
 import { ActionIntentError, createActionIntent } from '../actionIntents/intentService';
+import type { WispEffectHolder } from '../actionIntents/wispEffectGuard';
 import { checkGuardrails } from '../aiGuardrails';
 import { AGENT_COORDINATOR_CARRIER_TOOLS, HUMAN_ONLY_TOOLS } from '../aiToolExposure';
 import { toolInputSchemas } from '../aiToolSchemas';
@@ -355,6 +360,20 @@ async function applyProposal(
       await updateConcern(concern.id, { evidence: { ...concern.evidence, [APPROVAL_INTENT_KEY]: intentId } });
     }
   };
+  /**
+   * #12956 W02 (wave map C7 "Guard", plan D5): either writer found a
+   * same-effect Wisp row that still holds the effect and stored NOTHING. The
+   * proposal is recorded as `effect_guarded` and the concern links the holder
+   * (C8: the raw link names the latest proposal for the concern, and for a
+   * guarded proposal that is the holder; wave map Open ruling 2 keeps this
+   * until the owner rules). The holder is another run's row, so it is never
+   * counted as a card this run minted (`intentIds`), whatever its status:
+   * counting it would let a nudge of this run carry it as its own card.
+   */
+  const linkHolder = async (holder: WispEffectHolder): Promise<void> => {
+    ap.skipped.push('effect_guarded');
+    await link(holder.intentId);
+  };
   /** A deterministic refusal: stored closed with its C1a code, then linked. A failed write is a fault. */
   const refuse = async (refusal: WispProposalRefusalCode): Promise<void> => {
     const row = await recordRefusedProposal({
@@ -372,6 +391,7 @@ async function applyProposal(
       concernId: concern?.id ?? null,
       target,
     });
+    if (row.effectGuardedBy) return linkHolder(row.effectGuardedBy);
     await link(row.id);
   };
 
@@ -466,6 +486,9 @@ async function applyProposal(
     return refuse(cls.code);
   }
 
+  // A guarded proposal stored nothing: the snapshot is the holder's, and a
+  // pending holder is another run's card, never this run's.
+  if (intent.effectGuardedBy) return linkHolder(intent.effectGuardedBy);
   // Only a card left waiting for a person is counted in intentIds. Every
   // other status (an approved row, a Record-only row, a no-eligible-approvers
   // cancel, a replayed closed row) is a real record of the proposal but not a

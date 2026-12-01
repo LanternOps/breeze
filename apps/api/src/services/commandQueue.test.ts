@@ -791,7 +791,7 @@ describe('command queue service', () => {
     await vi.advanceTimersByTimeAsync(100);
     const result = await promise;
 
-    expect(result).toEqual(completed);
+    expect(result).toEqual({ ...completed, provenance: 'agent_result' });
     expect(limitMock).toHaveBeenCalledTimes(2);
   });
 
@@ -816,7 +816,7 @@ describe('command queue service', () => {
     await vi.advanceTimersByTimeAsync(100);
     const result = await promise;
 
-    expect(result).toEqual(cancelled);
+    expect(result).toEqual({ ...cancelled, provenance: 'server_outcome' });
     expect(limitMock).toHaveBeenCalledTimes(2);
     // Never overwritten with a timeout.
     expect(updateSet).not.toHaveBeenCalled();
@@ -858,7 +858,7 @@ describe('command queue service', () => {
     await vi.advanceTimersByTimeAsync(300);
     const result = await promise;
 
-    expect(result).toEqual(timedOut);
+    expect(result).toEqual({ ...timedOut, provenance: 'server_outcome' });
     expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({
       status: 'failed',
       result: expect.objectContaining({ status: 'timeout' })
@@ -915,7 +915,7 @@ describe('command queue service', () => {
 
     // executeCommand attaches the device_commands row id so callers can
     // reference the persisted result (#2401).
-    expect(result).toEqual({ ...completed.result, commandId: completed.id });
+    expect(result).toEqual({ ...completed.result, commandId: completed.id, provenance: 'agent_result' });
   });
 
   // Wave 3b (#3824): device_commands.created_by FK-references users(id), but

@@ -207,19 +207,54 @@ async function seed() {
 }
 type Fx = Awaited<ReturnType<typeof seed>>;
 
-const setLiveLevel = (fx: Fx, level: AssessmentAutonomyLevel) => withSystemDbAccessContext(() =>
-  db.update(wispGrants).set({ assessmentAutonomy: level }).where(eq(wispGrants.id, fx.grantId)));
+/** A Wisp grant a run is admitted under: its id, pinned revision and thread. */
+type GrantRef = { grantId: string; revisionId: string; threadId: string };
+
+const setLiveLevel = (grantId: string, level: AssessmentAutonomyLevel) => withSystemDbAccessContext(() =>
+  db.update(wispGrants).set({ assessmentAutonomy: level }).where(eq(wispGrants.id, grantId)));
+
+/**
+ * A second grant of the same grantor, scoped to org A only (the seed's grant
+ * is partner-wide): "two grants in one org".
+ */
+async function secondGrant(fx: Fx): Promise<GrantRef> {
+  const snapshot: WispCeilingSnapshot = {
+    version: 1,
+    permissionKeys: GRANTOR_PERMISSIONS.map((p) => `${p.resource}:${p.action}`),
+    orgIds: [fx.orgAId],
+    siteIds: null,
+    toolAllowlist: null,
+    deniedTools: [],
+    partnerWide: false,
+  };
+  const ref = await withSystemDbAccessContext(async () => {
+    const [g] = await db.insert(wispGrants).values({
+      partnerId: fx.partnerId, orgId: fx.orgAId, grantorUserId: fx.grantorId, status: 'active',
+      expiresAt: new Date(Date.now() + 30 * DAY),
+    }).returning({ id: wispGrants.id });
+    const [r] = await db.insert(wispGrantRevisions).values({
+      grantId: g!.id, partnerId: fx.partnerId, revision: 1, ceilingSnapshot: snapshot,
+      factorProof: { method: 'step_up', verifiedAt: new Date().toISOString() },
+    }).returning({ id: wispGrantRevisions.id });
+    await db.update(wispGrants).set({ currentRevisionId: r!.id }).where(eq(wispGrants.id, g!.id));
+    return { grantId: g!.id, revisionId: r!.id };
+  });
+  const thread = await getOrCreateThread(ref.grantId);
+  return { ...ref, threadId: thread.id };
+}
 
 /**
  * An assessment run as admission leaves it (profile 'assessment', the grant,
  * the shadow snapshot and the admitted level), marked running, plus the
- * RunContext and LoopResult the run loop hands the finalizer.
+ * RunContext and LoopResult the run loop hands the finalizer. Under the
+ * seed's grant unless `grant` names another.
  */
 async function assessmentRun(
   fx: Fx,
-  o: { live: AssessmentAutonomyLevel; admitted?: AssessmentAutonomyLevel; proposals: ProposeActionInput[] },
+  o: { live: AssessmentAutonomyLevel; admitted?: AssessmentAutonomyLevel; proposals: ProposeActionInput[]; grant?: GrantRef },
 ): Promise<{ ctx: RunContext; result: () => LoopResult }> {
-  await setLiveLevel(fx, o.live);
+  const grant: GrantRef = o.grant ?? { grantId: fx.grantId, revisionId: fx.revisionId, threadId: fx.threadId };
+  await setLiveLevel(grant.grantId, o.live);
   const admitted = o.admitted ?? o.live;
   const policySnapshot = {
     effective: {
@@ -242,16 +277,16 @@ async function assessmentRun(
       modeAtStart: 'shadow',
       policySnapshot: policySnapshot as never,
       profile: 'assessment',
-      grantId: fx.grantId,
-      grantRevisionId: fx.revisionId,
-      triggerRef: { wisp: { grantId: fx.grantId, grantRevisionId: fx.revisionId, reason: { kind: 'tick' }, watermark: null } },
+      grantId: grant.grantId,
+      grantRevisionId: grant.revisionId,
+      triggerRef: { wisp: { grantId: grant.grantId, grantRevisionId: grant.revisionId, reason: { kind: 'tick' }, watermark: null } },
       status: 'running',
     }).returning();
     return row!;
   });
 
   const assessment: AssessmentRunContext = {
-    grantId: fx.grantId, grantRevisionId: fx.revisionId, grantorUserId: fx.grantorId, threadId: fx.threadId,
+    grantId: grant.grantId, grantRevisionId: grant.revisionId, grantorUserId: fx.grantorId, threadId: grant.threadId,
     threadSummary: '', openConcerns: [], changedSince: null,
     digest: { alerts: [], tickets: [], incidents: [], runs: [], intents: [], anomalies: [] },
     watch: null, reason: { kind: 'tick' }, readiness: null, nudgeFeedback: [], firstLook: false, noEarlierAssessment: false,
@@ -391,7 +426,7 @@ describe('a Wisp assessment proposal becomes one record (real Postgres, #12958)'
   runDb('a grant lowered to Record only after admission at Ask: the proposal is a closed row (live level re-read)', async () => {
     const fx = await seed();
     const { ctx, result } = await assessmentRun(fx, { live: 'ask', admitted: 'ask', proposals: [restartService(fx.deviceAId, 'Spooler')] });
-    await setLiveLevel(fx, 'record_only');
+    await setLiveLevel(fx.grantId, 'record_only');
     await finalizeAssessment(ctx, result());
 
     const [intent] = await intentsForRun(ctx.run.id);
@@ -458,7 +493,7 @@ describe('a Wisp assessment proposal becomes one record (real Postgres, #12958)'
     // The grant goes back to Ask; the same run is finalized again. It now
     // resolves to Ask, so a second writer would file a card if the closed row
     // did not hold the proposal's identity.
-    await setLiveLevel(fx, 'ask');
+    await setLiveLevel(fx.grantId, 'ask');
     const second = run.result();
     expect(await finalizeAssessment(run.ctx, second)).toBeNull();
     expect(second.outcome.assessmentSkipped).toBeUndefined();
@@ -614,5 +649,127 @@ describe('a concern describes its proposal in a person\'s words (real Postgres, 
     const concern = await listedConcern(fx);
     expect(concern.proposal).toMatchObject({ intentId: row.id, state: 'refused', refusal: 'agent_policy_denied' });
     expect(concern.proposal?.actionLabel).toBe(buildActionLabel({ toolName: 'manage_services', input: { action: 'restart' } }));
+  });
+});
+
+// #12956 W02 Task 5 (wave map C7 "Guard", plan D5): one live proposal per
+// effect, through the REAL finalizer. A proposal whose effect another Wisp row
+// still holds stores nothing; the finalizer records `effect_guarded`, links
+// the concern to the holder, and never counts the holder as a card this run
+// minted.
+describe('a guarded proposal links its concern to the holder (real Postgres, W02)', () => {
+  /** A second open concern in org A (a ticket subject, so it never shares the seed concern's slot). */
+  const ticketConcern = (fx: Fx, grantId: string) => upsertConcern({
+    partnerId: fx.partnerId,
+    orgId: fx.orgAId,
+    subject: { kind: 'ticket', id: fx.ticketId },
+    summary: 'The customer reports printing fails',
+    severity: 'medium',
+    evidence: { observed: 'ticket says nothing prints' },
+    raisedByGrantId: grantId,
+  });
+  /** The concern as the given grant's concern list returns it. */
+  const listedFor = async (grant: { grantId: string; revisionId: string }, concernId: string) => {
+    const listed = await listConcernsForCeiling(await resolveGrantCeiling(grant.grantId, grant.revisionId));
+    const concern = listed.find((c) => c.id === concernId);
+    expect(concern, 'the concern is visible to the grant').toBeDefined();
+    return concern!;
+  };
+  /** Every Wisp row of org A with this service name on device A, any run. */
+  const effectRows = (fx: Fx, serviceName: string) => sys(() => db.select().from(actionIntents).where(sql`
+    ${actionIntents.orgId} = ${fx.orgAId}
+    AND ${actionIntents.triggerKind} = 'wisp_assessment'
+    AND ${actionIntents.scopeDeviceId} = ${fx.deviceAId}
+    AND ${actionIntents.arguments}->>'serviceName' = ${serviceName}`));
+
+  runDb('two grants → one card: the second run records effect_guarded and links its concern to the first card', async () => {
+    const fx = await seed();
+    const other = await secondGrant(fx);
+    const { id: otherConcernId } = await ticketConcern(fx, other.grantId);
+
+    // Grant 1 (partner-wide): a pending card for the effect.
+    const first = await assessmentRun(fx, { live: 'ask', proposals: [restartService(fx.deviceAId, 'Spooler', fx.concernId)] });
+    const r1 = first.result();
+    expect(await finalizeAssessment(first.ctx, r1)).toBeNull();
+    const [card] = await intentsForRun(first.ctx.run.id);
+    expect(card).toMatchObject({ status: 'pending_approval', scopeDeviceId: fx.deviceAId });
+    expect(r1.intentIds).toEqual([card!.id]);
+    const approvalsBefore = await approvalRowsFor(card!.id);
+    expect(approvalsBefore).not.toHaveLength(0);
+
+    // Grant 2 (org A only), another run: the same effect for another concern.
+    const second = await assessmentRun(fx, {
+      live: 'ask', grant: other, proposals: [restartService(fx.deviceAId, 'Spooler', otherConcernId)],
+    });
+    const r2 = second.result();
+    expect(await finalizeAssessment(second.ctx, r2)).toBeNull();
+
+    // Exactly one card for the effect; the second run stored nothing.
+    expect(await intentsForRun(second.ctx.run.id)).toHaveLength(0);
+    const rows = await effectRows(fx, 'Spooler');
+    expect(rows.map((r) => r.id)).toEqual([card!.id]);
+    expect(rows[0]).toMatchObject({ status: 'pending_approval' });
+    // Not a card this run minted, and recorded as guarded.
+    expect(r2.intentIds).toEqual([]);
+    expect(r2.outcome.assessmentSkipped).toEqual(['effect_guarded']);
+    // No second fan-out for the holder.
+    expect(await approvalRowsFor(card!.id)).toHaveLength(approvalsBefore.length);
+    expect(await outboxRowsFor(card!.id)).toHaveLength(1);
+    // The second concern links the first card, which still waits for a person.
+    expect((await concernEvidence(otherConcernId)).approvalIntentId).toBe(card!.id);
+    const listed = await listedFor(other, otherConcernId);
+    expect(listed.approvalIntentId).toBe(card!.id);
+    expect(listed.proposal).toMatchObject({ intentId: card!.id, state: 'awaiting_approval' });
+    // The first concern is untouched.
+    expect((await concernEvidence(fx.concernId)).approvalIntentId).toBe(card!.id);
+  });
+
+  // Wave map "Open rulings" 2 is the owner's. Until it is ruled, C8 stands as
+  // written: the latest proposal for a concern replaces
+  // `evidence.approvalIntentId`, even while the link points at a still-pending
+  // card. For a guarded proposal the latest proposal IS the holder, so the
+  // link ends on the holder; when the holder is the pending card the concern
+  // already links, the link is unchanged. If the owner picks Option B, this
+  // is the one test that changes (plan D12).
+  runDb('ruling 2 (as written): a guarded proposal moves a concern\'s link from its pending card to the holder; a holder that is that card leaves it unchanged', async () => {
+    const fx = await seed();
+    const other = await secondGrant(fx);
+    const { id: otherConcernId } = await ticketConcern(fx, other.grantId);
+
+    // The seed concern links a pending card P for one effect (W32Time).
+    const runP = await assessmentRun(fx, { live: 'ask', proposals: [restartService(fx.deviceAId, 'W32Time', fx.concernId)] });
+    expect(await finalizeAssessment(runP.ctx, runP.result())).toBeNull();
+    const [pendingCard] = await intentsForRun(runP.ctx.run.id);
+    expect(pendingCard).toMatchObject({ status: 'pending_approval' });
+    expect((await concernEvidence(fx.concernId)).approvalIntentId).toBe(pendingCard!.id);
+
+    // The other concern links holder H, a pending card for another effect (Spooler), from grant 2.
+    const runH = await assessmentRun(fx, { live: 'ask', grant: other, proposals: [restartService(fx.deviceAId, 'Spooler', otherConcernId)] });
+    expect(await finalizeAssessment(runH.ctx, runH.result())).toBeNull();
+    const [holder] = await intentsForRun(runH.ctx.run.id);
+    expect(holder).toMatchObject({ status: 'pending_approval' });
+
+    // (1) A Spooler proposal for the seed concern is guarded by H: the link moves from P to H.
+    const moved = await assessmentRun(fx, { live: 'ask', proposals: [restartService(fx.deviceAId, 'Spooler', fx.concernId)] });
+    const rMoved = moved.result();
+    expect(await finalizeAssessment(moved.ctx, rMoved)).toBeNull();
+    expect(rMoved.outcome.assessmentSkipped).toEqual(['effect_guarded']);
+    expect(rMoved.intentIds).toEqual([]);
+    expect(await intentsForRun(moved.ctx.run.id)).toHaveLength(0);
+    expect((await concernEvidence(fx.concernId)).approvalIntentId).toBe(holder!.id);
+    expect((await listedFor(fx, fx.concernId)).approvalIntentId).toBe(holder!.id);
+    // P left the concern but still waits in the approvals inbox.
+    const [stillPending] = await sys(() => db.select().from(actionIntents).where(eq(actionIntents.id, pendingCard!.id)));
+    expect(stillPending).toMatchObject({ status: 'pending_approval' });
+    expect(await approvalRowsFor(pendingCard!.id)).not.toHaveLength(0);
+
+    // (2) A Spooler proposal for the other concern is guarded by the card that concern already links: unchanged.
+    const same = await assessmentRun(fx, { live: 'ask', grant: other, proposals: [restartService(fx.deviceAId, 'Spooler', otherConcernId)] });
+    const rSame = same.result();
+    expect(await finalizeAssessment(same.ctx, rSame)).toBeNull();
+    expect(rSame.outcome.assessmentSkipped).toEqual(['effect_guarded']);
+    expect(rSame.intentIds).toEqual([]);
+    expect((await concernEvidence(otherConcernId)).approvalIntentId).toBe(holder!.id);
+    expect((await listedFor(other, otherConcernId)).approvalIntentId).toBe(holder!.id);
   });
 });

@@ -122,9 +122,13 @@ export async function aiExecuteCommand(
   options: Omit<ExecuteCommandOptions, 'aiOrigin'> = {},
 ): Promise<CommandResult> {
   const aiOrigin = requireAiOrigin(auth, toolName);
-  if (refuseRawNetworkIsolation(type, payload)) return { status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES };
+  // Both refusals return before any command row exists (#12956 W02: a Wisp
+  // attempt's disposition reads `provenance`, never the error text).
+  if (refuseRawNetworkIsolation(type, payload)) {
+    return { status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES, provenance: 'refused_before_send' };
+  }
   const policy = await checkAiRemoteToolsPolicy(deviceId, type);
-  if (!policy.allowed) return { status: 'failed', error: policy.error };
+  if (!policy.allowed) return { status: 'failed', error: policy.error, provenance: 'refused_before_send' };
   if (!hasDbAccessContext()) {
     return executeCommandWithCallerPrecheck(
       deviceId, type, payload, dbAccessContextFromAuth(auth), { ...options, aiOrigin },
@@ -143,9 +147,11 @@ export async function aiExecuteCommandWithSystemPrecheck(
   options: Omit<Parameters<typeof executeCommandWithSystemPrecheck>[3], 'aiOrigin'>,
 ): Promise<CommandResult> {
   const aiOrigin = requireAiOrigin(auth, toolName);
-  if (refuseRawNetworkIsolation(type, payload)) return { status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES };
+  if (refuseRawNetworkIsolation(type, payload)) {
+    return { status: 'failed', error: USE_NETWORK_ISOLATION_ROUTES, provenance: 'refused_before_send' };
+  }
   const policy = await checkAiRemoteToolsPolicy(deviceId, type);
-  if (!policy.allowed) return { status: 'failed', error: policy.error };
+  if (!policy.allowed) return { status: 'failed', error: policy.error, provenance: 'refused_before_send' };
   return executeCommandWithSystemPrecheck(deviceId, type, payload, { ...options, aiOrigin });
 }
 

@@ -486,3 +486,8 @@ suite wisp sources apps/api/src/services/aiTools.ts
 suite wisp sources apps/api/src/services/aiToolsArtifacts.ts
 suite wisp sources apps/api/src/services/aiToolsWisp.ts
 suite wisp sources apps/api/src/services/orgMerge.ts
+# W02 (#12956): wispDisposition.integration drives a released Wisp command end to end (agent WS, relay, policy).
+suite wisp sources apps/api/src/routes/agentWs.ts
+suite wisp sources apps/api/src/services/agentCommandRelay.ts
+suite wisp sources apps/api/src/services/aiRemoteToolsPolicy.ts
+suite wisp sources apps/api/src/services/partnerTrust.commands.ts

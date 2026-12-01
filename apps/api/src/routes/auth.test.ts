@@ -277,6 +277,8 @@ vi.mock('../services/mfaStepUpGrant', () => ({
   partnerPaymentSettingsResourceDigest: vi.fn(() => 'sha256:9a75e77000000000000000000000000000000000000000000000000000000007'),
   autopayRequestRecipientResourceDigest: vi.fn(() => 'sha256:7ec191e000000000000000000000000000000000000000000000000000000008'),
   orgPaymentSettingsResourceDigest: vi.fn(() => 'sha256:0a95e77000000000000000000000000000000000000000000000000000000009'),
+  // #12956 W02: Wisp failure acknowledgement, another distinct constant.
+  wispAcknowledgeResourceDigest: vi.fn(() => 'sha256:a1c4000000000000000000000000000000000000000000000000000000000012'),
   // NB: the MAINTENANCE_MAX_* maxima are deliberately NOT restated here. They
   // live in services/maintenanceStepUpLimits.ts, which nothing mocks, so the
   // schemas under test bind the REAL 168/500 rather than a copy in this
@@ -5320,6 +5322,50 @@ describe('auth routes', () => {
 				operation: 'caller_verification_administrative_disable',
 				resourceDigest: 'sha256:ca11e7ver1f1cat10nadm1n000000000000000000000000000000000000000a',
 			}));
+		});
+
+		// #12956 W02 (R9): the grant is bound to the exact attempts shown.
+		it('mints a wisp_acknowledge_failures grant bound to its own digest of the attempts shown', async () => {
+			const { wispAcknowledgeResourceDigest } = await import('../services/mfaStepUpGrant');
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-wisp-ack');
+			const resource = {
+				orgId: '00000000-0000-4000-8000-000000000004',
+				opKey: 'manage_services:restart',
+				attempts: [{ intentId: '00000000-0000-4000-8000-000000000005', kind: 'failed', adverseAt: '2026-12-01T10:00:00.123456Z' }],
+				reason: 'Restarted it by hand',
+			};
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'wisp_acknowledge_failures', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(wispAcknowledgeResourceDigest).toHaveBeenCalledWith(resource);
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'wisp_acknowledge_failures',
+				resourceDigest: 'sha256:a1c4000000000000000000000000000000000000000000000000000000000012',
+			}));
+		});
+
+		it('rejects wisp_acknowledge_failures before factor verification when the resource is missing or not as shown', async () => {
+			const attempt = { intentId: '00000000-0000-4000-8000-000000000005', kind: 'failed', adverseAt: '2026-12-01T10:00:00.123456Z' };
+			for (const resource of [
+				undefined,
+				{ orgId: '00000000-0000-4000-8000-000000000004', opKey: 'manage_services:restart', attempts: [], reason: 'x' },
+				// A millisecond time is not the microsecond text the page was given.
+				{ orgId: '00000000-0000-4000-8000-000000000004', opKey: 'manage_services:restart', attempts: [{ ...attempt, adverseAt: '2026-12-01T10:00:00.123Z' }], reason: 'x' },
+				{ orgId: '00000000-0000-4000-8000-000000000004', opKey: 'manage_services:restart', attempts: [attempt], reason: '   ' },
+			]) {
+				const res = await app.request('/auth/mfa/step-up', {
+					method: 'POST',
+					headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+					body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'wisp_acknowledge_failures', resource }),
+				});
+				expect(res.status).toBe(400);
+			}
+			expect(verifyStepUpPasskeyAssertion).not.toHaveBeenCalled();
+			expect(mintStepUpGrant).not.toHaveBeenCalled();
 		});
 
 		it('rejects caller_verification_administrative_disable before factor verification when the resource is missing or short', async () => {

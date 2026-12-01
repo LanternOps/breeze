@@ -1125,12 +1125,21 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         required: ['deviceId', 'action']
       }
     },
-    handler: async (input, auth) => {
+    // #12956 W02 (R2): EVERY path reports its device command through
+    // `context.reportDeviceCommand` (supplied by the intent release worker for
+    // a Wisp attempt) before it returns. The worker decides whether the
+    // command was sent from this typed report, never from the string below,
+    // which artifact capture and truncation may replace.
+    handler: async (input, auth, context) => {
+      const report = context?.reportDeviceCommand;
       const deviceId = input.deviceId as string;
       const action = input.action as string;
 
       const access = await verifyDeviceAccess(deviceId, auth, true);
-      if ('error' in access) return JSON.stringify({ error: access.error });
+      if ('error' in access) {
+        report?.({ provenance: 'refused_before_send', status: 'failed' });
+        return JSON.stringify({ error: access.error });
+      }
 
       const commandTypeMap: Record<string, string> = {
         list: 'list_services',
@@ -1140,12 +1149,21 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
       };
 
       const commandType = commandTypeMap[action];
-      if (!commandType) return JSON.stringify({ error: `Unknown action: ${action}` });
+      if (!commandType) {
+        report?.({ provenance: 'refused_before_send', status: 'failed' });
+        return JSON.stringify({ error: `Unknown action: ${action}` });
+      }
 
       const result = await aiExecuteCommand(auth, 'manage_services', deviceId, commandType, {
         name: input.serviceName
       }, { userId: auth.user.id, timeoutMs: 30000 });
 
+      // A result without provenance cannot prove anything was or was not sent.
+      report?.({
+        provenance: result.provenance ?? 'server_outcome',
+        status: result.status,
+        ...(result.commandId ? { commandId: result.commandId } : {}),
+      });
       return JSON.stringify(result);
     }
   });
