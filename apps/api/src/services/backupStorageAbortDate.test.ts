@@ -176,11 +176,30 @@ function withAbortDateElement(body: string, closingTag: string, value: string): 
   return body.replace(closingTag, `  <AbortDate>${value}</AbortDate>\n${closingTag}`);
 }
 
+/**
+ * Runs `send` and asserts the shim removed a body element on the way. An SDK
+ * that ignores the body element (@smithy/core >= 3.41.0) returns the same
+ * output with or without the rewrite, so the output alone cannot show it ran.
+ */
+async function expectBodyRewrite<T>(send: () => Promise<T>): Promise<T> {
+  __resetAbortDateWarningForTests();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    const out = await send();
+    expect(warn.mock.calls.map((call) => String(call[0]))).toContainEqual(expect.stringContaining('dropped an <AbortDate>'));
+    return out;
+  } finally {
+    warn.mockRestore();
+  }
+}
+
 describe('backup storage client: <AbortDate> in the response body the SDK cannot parse', () => {
   it('CreateMultipartUpload returns the upload id when the body carries a Go time string and there is no header', async () => {
     const client = storeClient({}, withAbortDateElement(CREATE_BODY, '</InitiateMultipartUploadResult>', BODY_GO_TIME_STRING));
 
-    const out = await client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' }));
+    const out = await expectBodyRewrite(() =>
+      client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' })),
+    );
 
     expect(out.UploadId).toBe('upload-123');
     expect(out.Bucket).toBe('backups');
@@ -190,7 +209,9 @@ describe('backup storage client: <AbortDate> in the response body the SDK cannot
   it('ListParts returns its parts when the body carries a Go time string and there is no header', async () => {
     const client = storeClient({}, withAbortDateElement(LIST_PARTS_BODY, '</ListPartsResult>', BODY_GO_TIME_STRING));
 
-    const out = await client.send(new ListPartsCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin', UploadId: 'upload-123' }));
+    const out = await expectBodyRewrite(() =>
+      client.send(new ListPartsCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin', UploadId: 'upload-123' })),
+    );
 
     expect(out.Parts?.map((p) => p.PartNumber)).toEqual([1]);
     expect(out.UploadId).toBe('upload-123');
@@ -219,10 +240,12 @@ describe('backup storage client: body rewrite is narrow and lossless', () => {
     }
   });
 
-  it('drops a whitespace-padded valid date the SDK would otherwise reject', async () => {
+  it('drops a whitespace-padded valid date (an SDK that parses the element rejects it)', async () => {
     const client = storeClient({}, withAbortDateElement(CREATE_BODY, '</InitiateMultipartUploadResult>', ` ${HTTP_DATE}\n`));
 
-    const out = await client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' }));
+    const out = await expectBodyRewrite(() =>
+      client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' })),
+    );
 
     expect(out.UploadId).toBe('upload-123');
   });
@@ -233,7 +256,9 @@ describe('backup storage client: body rewrite is narrow and lossless', () => {
       withAbortDateElement(CREATE_BODY, '</InitiateMultipartUploadResult>', BODY_GO_TIME_STRING),
     );
 
-    const out = await client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' }));
+    const out = await expectBodyRewrite(() =>
+      client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: 'snapshots/s1/data.bin' })),
+    );
 
     expect(out.UploadId).toBe('upload-123');
     expect(out.AbortDate).toBeUndefined();
@@ -256,7 +281,7 @@ describe('backup storage client: body rewrite is narrow and lossless', () => {
     expect(Buffer.concat(chunks).equals(bytes)).toBe(true);
     const { client } = storeClientWith({ chunks });
 
-    const out = await client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: key }));
+    const out = await expectBodyRewrite(() => client.send(new CreateMultipartUploadCommand({ Bucket: 'backups', Key: key })));
 
     expect(out.UploadId).toBe('upload-123');
     expect(out.Key).toBe(key);
