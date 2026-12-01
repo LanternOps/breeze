@@ -723,18 +723,26 @@ async function serializePage(page: AuthorizedApproval[]) {
   // the page's batched lookups so a page with no orgId at all (every row
   // intent-less) never issues it at all.
   const orgNames = await lookupOrgNames(page.map(({ targetRef }) => targetRef?.orgId ?? null));
-  return page.map(({ approval, approvalScope, attribution, targetRef, intent }) =>
-    serialize(
+  // A row raised from a Breeze AI chat (a per-step tool approval or an action
+  // plan) has no intent: its organization is its AI session's (#12939).
+  const executionOrgs = await lookupExecutionOrgs(page.map((r) => r.approval));
+  return page.map(({ approval, approvalScope, attribution, targetRef, intent }) => {
+    const executionOrg = (!targetRef && approval.executionId && executionOrgs.get(approval.executionId)) || null;
+    const orgId = targetRef?.orgId ?? executionOrg?.orgId ?? null;
+    const orgName = targetRef
+      ? (targetRef.orgId && orgNames.get(targetRef.orgId)) || null
+      : executionOrg?.orgName ?? null;
+    return serialize(
       approval,
       (approval.executionId && tenants.get(approval.executionId)) || null,
       approvalScope,
       attribution,
       targetDevices.get(approval.id) ?? null,
-      targetRef?.orgId ?? null,
-      (targetRef?.orgId && orgNames.get(targetRef.orgId)) || null,
+      orgId,
+      orgName,
       toIntentOutcome(intent ?? null, approval),
-    ),
-  );
+    );
+  });
 }
 
 approvalRoutes.get('/pending', async (c) => {
@@ -1842,6 +1850,48 @@ async function lookupCustomerTenants(
     }
   }
   return map;
+}
+
+/**
+ * Resolve the organization (id and display name) of every approval row on a
+ * page that is linked to an AI tool execution and to nothing else: a request
+ * raised from a Breeze AI chat, per step or for an action plan. Walks
+ * executionId -> ai_tool_executions.sessionId -> ai_sessions.orgId ->
+ * organizations in ONE query for the page (no N+1).
+ *
+ * Read in the request's own DB access context, like `lookupCustomerTenants`
+ * above, not under system scope: row level security on ai_sessions and
+ * organizations decides what is returned, so a row is named only with an
+ * organization the caller's session can read. The row itself is listed by the
+ * unchanged rule (`makeIntentlessRowAuthorizer`: it concerns only its owner);
+ * this lookup only names it. A row whose session or organization the caller's
+ * session cannot read is absent from the map and serializes `orgId: null`,
+ * `orgName: null`, as before.
+ */
+async function lookupExecutionOrgs(
+  rows: (typeof approvalRequests.$inferSelect)[],
+): Promise<Map<string, { orgId: string; orgName: string }>> {
+  const executionIds = [
+    ...new Set(
+      rows
+        .filter((r) => r.executionId && !r.intentId && !r.elevationRequestId && !r.diagnosticAccessGrantId)
+        .map((r) => r.executionId as string),
+    ),
+  ];
+  if (executionIds.length === 0) return new Map();
+
+  const joined = await db
+    .select({
+      executionId: aiToolExecutions.id,
+      orgId: organizations.id,
+      orgName: organizations.name,
+    })
+    .from(aiToolExecutions)
+    .innerJoin(aiSessions, eq(aiSessions.id, aiToolExecutions.sessionId))
+    .innerJoin(organizations, eq(organizations.id, aiSessions.orgId))
+    .where(inArray(aiToolExecutions.id, executionIds));
+
+  return new Map(joined.map((row) => [row.executionId, { orgId: row.orgId, orgName: row.orgName }]));
 }
 
 /**

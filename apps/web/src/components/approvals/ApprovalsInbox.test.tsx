@@ -1715,6 +1715,42 @@ describe('ApprovalsInbox — organization filter, search, and sort (findings #1)
     expect(screen.getByTestId('approval-row-r2')).toBeInTheDocument();
   });
 
+  // #12939: a request raised from a Breeze AI chat has no intent; the server
+  // names its AI session's organization, and the page groups it there.
+  it('groups a chat-raised request under its organization, not "Unknown organization"', async () => {
+    const chatRow = {
+      ...pendingApproval,
+      id: 'chat-1',
+      requestingClientLabel: 'Breeze AI',
+      actionLabel: 'Manage alerts: acknowledge',
+      actionToolName: 'manage_alerts',
+      riskTier: 'medium',
+      intentId: null,
+      executionId: 'exec-1',
+      approvalScope: null,
+      orgId: 'org-2',
+      orgName: 'Contoso',
+    };
+    routeFetch([
+      { ...pendingApproval, id: 'r1', orgId: 'org-1', orgName: 'Acme' },
+      chatRow,
+      { ...pendingApproval, id: 'r2', orgId: 'org-2', orgName: 'Contoso' },
+    ]);
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-chat-1');
+
+    expect(screen.getByTestId('approval-org-chat-1')).toHaveTextContent('Contoso');
+    const select = screen.getByTestId('approvals-filter-org') as HTMLSelectElement;
+    const optionTexts = Array.from(select.options).map((option) => option.textContent);
+    expect(optionTexts).toContain('Contoso (2 pending)');
+    expect(optionTexts.some((text) => text?.startsWith('Unknown organization'))).toBe(false);
+
+    fireEvent.change(select, { target: { value: 'org-2' } });
+    expect(screen.queryByTestId('approval-row-r1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('approval-row-chat-1')).toBeInTheDocument();
+    expect(screen.getByTestId('approval-row-r2')).toBeInTheDocument();
+  });
+
   it('searches over the action label, target hostname, and agent name', async () => {
     routeFetch([
       {
