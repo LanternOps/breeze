@@ -171,6 +171,7 @@ apps/api/src/__tests__/integration/topologyExecutePermission.integration.test.ts
 apps/api/src/__tests__/integration/tpmAttestation.integration.test.ts
 apps/api/src/__tests__/integration/webhookRetryBudget.integration.test.ts
 apps/api/src/__tests__/integration/wispConcernsReadinessSubjectMigration.integration.test.ts
+apps/api/src/__tests__/integration/wispLifecycleColumns.integration.test.ts
 apps/api/src/__tests__/integration/wispThreadsRls.integration.test.ts
 apps/api/src/__tests__/integration/workspaceEnrichmentByok.integration.test.ts
 apps/api/src/__tests__/integration/yaraBuiltinPack.integration.test.ts

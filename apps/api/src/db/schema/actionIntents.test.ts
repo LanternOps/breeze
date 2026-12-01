@@ -372,6 +372,9 @@ describe('action_intents schema', () => {
         // (2027-02-02-120000-wisp-assessment-trigger-kind.sql).
         'assessmentAutonomy',
         'assessmentAutonomyReason',
+        // #12956 W02 (2027-02-02-130000-action-intents-wisp-lifecycle.sql).
+        'wispOpKey', 'wispEffectKey', 'wispDispatch', 'wispVerification',
+        'wispVerifiedAt', 'wispAckAt', 'wispAckByUserId', 'wispAckReason',
       ].sort(),
     );
   });

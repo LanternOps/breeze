@@ -22,6 +22,8 @@ import {
   type AssessmentAutonomyLevel,
   type AssuranceLevel,
   type ScriptReviewerEvidence,
+  type WispDispatchDisposition,
+  type WispVerificationVerdict,
 } from '@breeze/shared';
 import { organizations, partners } from './orgs';
 import { users } from './users';
@@ -243,6 +245,40 @@ export const actionIntents = pgTable(
      */
     assessmentAutonomy: text('assessment_autonomy').$type<AssessmentAutonomyLevel>(),
     assessmentAutonomyReason: text('assessment_autonomy_reason'),
+    /**
+     * Wisp autonomy ladder W02 (#12956, wave map C7/C10,
+     * migrations/2027-02-02-130000-action-intents-wisp-lifecycle.sql): the
+     * lifecycle of a Wisp attempt. All eight are NULL on every non-Wisp row
+     * (action_intents_wisp_columns_origin_chk); text + CHECK, never pgEnum.
+     *
+     * Identity, immutable (action_intents_block_content_update()), written at
+     * insert by both Wisp writers; NULL on Wisp rows that predate W02:
+     *   - wispOpKey: canonicalPolicyKey(tool, full arguments), 1..200.
+     *   - wispEffectKey: 'sha256:' + 64 hex (services/wisp/effectIdentity.ts).
+     *
+     * Write-once, enforced by action_intents_wisp_lifecycle_guard() (BEFORE
+     * INSERT OR UPDATE): NULL at insert, then written once by its own writer.
+     *   - wispDispatch (WISP_DISPATCH_DISPOSITIONS): system scope, in the
+     *     statement that moves the row executing -> completed/failed.
+     *   - wispVerification (WISP_VERIFICATION_VERDICTS) + wispVerifiedAt:
+     *     system scope, on a completed row whose fix watch holds the matching
+     *     state; the trigger stamps wispVerifiedAt with clock_timestamp().
+     *   - wispAckAt / wispAckByUserId / wispAckReason: the session's own user
+     *     (never system scope) on an adverse attempt; the trigger stamps
+     *     wispAckAt. wispAckByUserId deliberately has NO FK: a historical
+     *     copy (the audit row names the person).
+     * The same trigger freezes executed_at / execution_started_at on a
+     * terminal Wisp row; action_intents_wisp_attempt_no_delete() lets only
+     * system scope (tenant erasure) delete a Wisp row that may have run.
+     */
+    wispOpKey: text('wisp_op_key'),
+    wispEffectKey: text('wisp_effect_key'),
+    wispDispatch: text('wisp_dispatch').$type<WispDispatchDisposition>(),
+    wispVerification: text('wisp_verification').$type<WispVerificationVerdict>(),
+    wispVerifiedAt: timestamp('wisp_verified_at', { withTimezone: true }),
+    wispAckAt: timestamp('wisp_ack_at', { withTimezone: true }),
+    wispAckByUserId: uuid('wisp_ack_by_user_id'),
+    wispAckReason: text('wisp_ack_reason'),
     // P2-2 typed target scope. `scopeKind` is immutable; `scopeDeviceId` may
     // only tombstone (non-null -> NULL), never retarget — enforced by
     // action_intents_block_content_update() (migrations/2026-09-23-ai-agents-
@@ -564,6 +600,17 @@ export const actionIntents = pgTable(
     wispProposalUq: uniqueIndex('action_intents_wisp_proposal_uq')
       .on(table.orgId, table.requestingAgentRunId, table.idempotencyKey)
       .where(sql`${table.triggerKind} = 'wisp_assessment'`),
+    // #12956 W02 (wave map C10): built CONCURRENTLY by
+    // migrations/2027-02-02-130200-action-intents-wisp-idx.sql. The effect
+    // guard's same-effect holder lookup, and derived suspension's
+    // unacknowledged-adverse lookup (a superset of plan D8's adverse rule; the
+    // query applies the disposition part).
+    wispEffectIdx: index('action_intents_wisp_effect_idx')
+      .on(table.orgId, table.scopeDeviceId, table.wispEffectKey)
+      .where(sql`${table.wispEffectKey} IS NOT NULL`),
+    wispAdverseIdx: index('action_intents_wisp_adverse_idx')
+      .on(table.orgId, table.wispOpKey)
+      .where(sql`${table.triggerKind} = 'wisp_assessment' AND ${table.wispAckAt} IS NULL AND (${table.status} = 'failed' OR ${table.wispVerification} = 'did_not_hold')`),
     // P2-4: composite-FK target for ticket_drafts.intent_id
     // (ticketDrafts.ts) — action_intents had no unique(id, org_id) before
     // this (ai_agent_runs already got one, as a named UNIQUE CONSTRAINT, in
