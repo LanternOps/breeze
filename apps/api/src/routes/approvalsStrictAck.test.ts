@@ -881,6 +881,20 @@ describe('approve: nothing is checked or spent for a request the first checks re
     expect(requireCurrentPasswordStepUp).not.toHaveBeenCalled();
   });
 
+  it('a request whose target was removed, after the reaper expired it: 409 naming the reason, nothing checked', async () => {
+    queueApprovalRow(approvalRow({
+      status: 'expired',
+      expiresAt: new Date(Date.now() - 1_000),
+      targetRemovedAt: new Date(),
+      removedTargetKind: 'elevation_request',
+    }));
+    const res = await postJson('/approvals/appr-1/approve', SECRETS);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Already expired', finalStatus: 'expired', reason: 'target_removed' });
+    expect(requireFreshMfaStepUp).not.toHaveBeenCalled();
+    expect(requireCurrentPasswordStepUp).not.toHaveBeenCalled();
+  });
+
   it('a malformed acknowledgedPatterns array: 400 before any code is checked', async () => {
     const res = await postJson('/approvals/appr-1/approve', { ...SECRETS, acknowledgedPatterns: [42] });
     expect(res.status).toBe(400);

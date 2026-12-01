@@ -104,8 +104,9 @@ function errorToken(err: unknown): string | undefined {
 /**
  * A decide refusal body (a single decide's ActionError body, or one batch
  * row's body) for a request that closed because what it was for was removed:
- * the 410 "Expired" answer naming `reason: 'target_removed'`. An ordinary
- * expiry names no reason.
+ * the 410 "Expired" answer naming `reason: 'target_removed'`, or the 409
+ * "Already expired" answer naming it once the expiry reaper has closed the row.
+ * An ordinary expiry names no reason.
  */
 export function isTargetRemovedRefusal(body: unknown): boolean {
   return (body as { reason?: unknown } | null | undefined)?.reason === APPROVAL_TARGET_REMOVED_REASON;

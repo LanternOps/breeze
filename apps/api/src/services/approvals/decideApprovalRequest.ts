@@ -602,6 +602,16 @@ function targetRemovedRefusal(): DecideApprovalResult {
 }
 
 /**
+ * Whether a closed row was closed by a target removal: the reaper set it to
+ * 'expired' after the removal ended its window. Its 409 names the reason, so
+ * a client says why whether or not the reaper has run yet. A decided row
+ * whose target was removed later was decided, so it names none.
+ */
+function expiredByTargetRemoval(row: Pick<ApprovalRequestRow, 'status' | 'targetRemovedAt'>): boolean {
+  return row.status === 'expired' && !!row.targetRemovedAt;
+}
+
+/**
  * The first checks of every decide. They read only the caller's own approval
  * row: the caller is a person in an interactive session, and the row is the
  * caller's, still pending and not expired.
@@ -638,7 +648,11 @@ export async function loadDecidableApprovalRow(
     return {
       refusal: {
         httpStatus: 409,
-        body: { error: `Already ${existing.status}`, finalStatus: existing.status },
+        body: {
+          error: `Already ${existing.status}`,
+          finalStatus: existing.status,
+          ...(expiredByTargetRemoval(existing) ? { reason: APPROVAL_TARGET_REMOVED_REASON } : {}),
+        },
       },
     };
   }
@@ -1699,7 +1713,7 @@ export async function decideApprovalRequest(
   // Push dispatch and any other network I/O stay OUTSIDE this transaction
   // (#1105 — never hold a txn across network I/O); there is none in this path.
   type DecideWriteResult =
-    | { lostRace: true; targetRemoved?: boolean }
+    | { lostRace: true; targetRemoved?: boolean; expiredByTargetRemoval?: boolean }
     | {
         lostRace: false;
         updated: typeof approvalRequests.$inferSelect;
@@ -1830,7 +1844,11 @@ export async function decideApprovalRequest(
               .from(approvalRequests)
               .where(and(eq(approvalRequests.id, id), eq(approvalRequests.userId, userId)));
             const closedByRemoval = !!current?.targetRemovedAt && current.status === 'pending';
-            return { lostRace: true, targetRemoved: closedByRemoval };
+            return {
+              lostRace: true,
+              targetRemoved: closedByRemoval,
+              expiredByTargetRemoval: !!current && expiredByTargetRemoval(current),
+            };
           }
           let updated = casRows[0]!;
 
@@ -2150,7 +2168,15 @@ export async function decideApprovalRequest(
     // The target was removed while this decide ran: the removal closed the
     // row and nobody decided it, so answer as the pre-check would.
     if (writeResult.targetRemoved) return targetRemovedRefusal();
-    return { httpStatus: 409, body: { error: 'Already decided', finalStatus: 'expired' } };
+    // The reaper closed the row after its target was removed: still name why.
+    return {
+      httpStatus: 409,
+      body: {
+        error: 'Already decided',
+        finalStatus: 'expired',
+        ...(writeResult.expiredByTargetRemoval ? { reason: APPROVAL_TARGET_REMOVED_REASON } : {}),
+      },
+    };
   }
 
   const { updated, wonIntent, enforcementStatus, refusalReason } = writeResult;

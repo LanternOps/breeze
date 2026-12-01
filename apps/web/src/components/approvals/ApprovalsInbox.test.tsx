@@ -487,12 +487,19 @@ describe('ApprovalsInbox', () => {
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
-  it.each(['approve', 'deny'] as const)(
-    'says the target was removed for a %s answered 410 naming target_removed',
-    async (decision) => {
+  // #12894: after the expiry reaper closes the row the same decide answers
+  // 409 Already expired, still naming the reason.
+  it.each([
+    ['approve', 410, 'Expired'],
+    ['deny', 410, 'Expired'],
+    ['approve', 409, 'Already expired'],
+    ['deny', 409, 'Already expired'],
+  ] as const)(
+    'says the target was removed for a %s answered %i naming target_removed',
+    async (decision, status, token) => {
       intentApprovalsMock.decide.mockRejectedValue(
-        new ActionError('Expired', 410, undefined, {
-          error: 'Expired',
+        new ActionError(token, status, undefined, {
+          error: token,
           finalStatus: 'expired',
           reason: 'target_removed',
         }),
@@ -1064,7 +1071,10 @@ describe('ApprovalsInbox — grouped agent cards and batch decisions', () => {
     expect(error).not.toHaveTextContent(/removed/i);
   });
 
-  it('says the target was removed for a per-row 410 naming target_removed', async () => {
+  it.each([
+    [410, 'Expired'],
+    [409, 'Already expired'],
+  ] as const)('says the target was removed for a per-row %i naming target_removed', async (httpStatus, error) => {
     routeFetch([agentCard('ap-a'), agentCard('ap-b')], {
       status: 200,
       payload: {
@@ -1072,8 +1082,8 @@ describe('ApprovalsInbox — grouped agent cards and batch decisions', () => {
           { id: 'ap-a', httpStatus: 200, body: {} },
           {
             id: 'ap-b',
-            httpStatus: 410,
-            body: { error: 'Expired', finalStatus: 'expired', reason: 'target_removed' },
+            httpStatus,
+            body: { error, finalStatus: 'expired', reason: 'target_removed' },
           },
         ],
       },

@@ -446,12 +446,11 @@ export default function AiApprovalDialog({
       // as the benign "already decided" would hide a security-relevant refusal.
       if (err instanceof ActionError && (err.status === 409 || err.status === 410)) {
         const token = (err.body as { error?: unknown } | null | undefined)?.error;
-        if (err.status === 410)
-          setIntentError(
-            isTargetRemovedRefusal(err.body)
-              ? t("approvals:errors.targetRemoved")
-              : t("aiApprovalDialog.expired"),
-          );
+        // Checked first: the 409 a row the expiry reaper closed answers names
+        // the same reason as the 410 before it.
+        if (isTargetRemovedRefusal(err.body))
+          setIntentError(t("approvals:errors.targetRemoved"));
+        else if (err.status === 410) setIntentError(t("aiApprovalDialog.expired"));
         else if (token === "digest_mismatch")
           setIntentError(t("aiApprovalDialog.contentChanged"));
         else setIntentError(t("aiApprovalDialog.alreadyDecided"));
