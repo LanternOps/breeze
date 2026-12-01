@@ -1574,6 +1574,30 @@ describe('command queue service', () => {
       expect(sendCommandToAgent).not.toHaveBeenCalled();
     });
 
+    // #12956 W02: `remediate_vulnerability` is a queueing tool (wispDisposition.ts,
+    // WISP_DEVICE_WORK_QUEUEING_TOOLS): a released Wisp remediation is
+    // completed/indeterminate only because the queue path it uses makes NO
+    // device-command report. A report here would decide every such release.
+    it('queueCommandForExecution makes no device-command report, queued or refused', async () => {
+      const reports: unknown[] = [];
+      setupOnlineDeviceMocks();
+      vi.mocked(isAgentConnected).mockReturnValue(false);
+      const queued = await withDeviceCommandReports((r) => reports.push(r), () =>
+        queueCommandForExecution('dev-online', CommandTypes.FILE_LIST, { path: '/' }));
+      expect(queued.command).toBeTruthy();
+
+      setupOnlineDeviceMocks();
+      vi.mocked(isAgentConnected).mockReturnValue(true);
+      vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
+        status: 'cancelled', id: 'cmd-x', reason: 'requester_inactive',
+      });
+      const cancelled = await withDeviceCommandReports((r) => reports.push(r), () =>
+        queueCommandForExecution('dev-online', CommandTypes.FILE_LIST, { path: '/' }));
+      expect(cancelled.refusal).toBe('cancelled');
+
+      expect(reports).toEqual([]);
+    });
+
     it('reports a command the heartbeat cancelled while we waited as failed with its reason', async () => {
       setupOnlineDeviceMocks({
         completedResult: {

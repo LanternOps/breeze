@@ -150,8 +150,9 @@ const WRITERS: Record<string, Entry> = {
   'apps/api/src/jobs/intentExpiryReaper.ts::reapStaleExecutingIntents': {
     c1: 'row 15 (stale-executing reaper)', from: ['executing'], sites: 1, writes: ['status', 'error_code'],
   },
-  // #12956 W02: the same reap for Wisp attempts, under the per-operation lock, recording the disposition.
-  'apps/api/src/jobs/intentExpiryReaper.ts::reapStaleExecutingWispIntents': {
+  // #12956 W02: the same reap for Wisp attempts, one operation group per transaction
+  // (reapStaleExecutingWispIntents → reapWispGroup), under the per-operation lock, recording the disposition.
+  'apps/api/src/jobs/intentExpiryReaper.ts::reapWispGroup': {
     c1: 'row 15 (stale-executing reaper, Wisp attempts)', from: ['executing'], sites: 1,
     writes: ['status', 'error_code', 'wisp_dispatch'],
   },
