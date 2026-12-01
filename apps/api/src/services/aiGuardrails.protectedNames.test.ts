@@ -26,6 +26,17 @@ describe('touchesProtectedNames', () => {
   it('returns null when nothing matches', () => {
     expect(touchesProtectedNames({ services: ['Themes'], paths: ['D:\\temp'] }, PROTECTED)).toBeNull();
   });
+  // The manage_services handler sends the canonical name (trimmed; on Linux
+  // without one trailing `.service`), so a protected service is matched in
+  // that same form, whichever spelling the input or the policy uses.
+  it.each([' Spooler ', 'Spooler.service', ' spooler.SERVICE '])('matches the service a spelling dispatches as: %j', (name) => {
+    expect(touchesProtectedNames({ services: [name] }, PROTECTED)).toContain('is protected');
+  });
+  it('a policy entry written as a systemd unit protects the bare name', () => {
+    expect(touchesProtectedNames({ services: ['nginx'] }, { ...PROTECTED, services: ['nginx.service'] })).toContain(
+      'is protected',
+    );
+  });
   it('an empty name set never matches', () => {
     expect(touchesProtectedNames({}, PROTECTED)).toBeNull();
   });
