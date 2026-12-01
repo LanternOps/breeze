@@ -111,7 +111,7 @@ function assertExtensionMigrationSafe(file: ExtensionMigrationFile): void {
   }
 }
 
-type ReservedSql = Awaited<ReturnType<postgres.Sql['reserve']>>;
+type ReservedSql = postgres.ReservedSql & postgres.Sql;
 
 async function acquireExtensionLock(
   conn: ReservedSql,
@@ -260,7 +260,8 @@ export async function reconcileExtensionMigrations(
   // ── 4. Apply pending files on ONE reserved connection, under the session
   //       advisory lock. Lock, per-file transactions, and unlock all pinned to
   //       `reserved` — see the concurrency contract at the top of this file.
-  const reserved = await sql.reserve();
+  // postgres.js 4's ReservedSql is not a Sql, which Breeze's lock/ledger helpers take (drizzle-team/drizzle-orm#6686)
+  const reserved = (await sql.reserve()) as ReservedSql;
   try {
     await acquireExtensionLock(reserved, name, lockWait);
     try {

@@ -53,5 +53,6 @@ export default defineConfig({
   // (today: @anthropic-ai/sdk, drizzle-orm, hono, zod) is deliberately left OFF this
   // list: it stays external and resolves from apps/api's own deployed node_modules,
   // which pnpm already dedupes at install time -- smaller bundle, one copy on disk.
-  noExternal: [/^@breeze\//, 'dotenv', 'mailparser', 'v9u-smb2'],
+  // postgres 4 is ESM-only: esbuild's __toESM(require(...), 1) would make `.default` the namespace object, not the factory. Bundling sidesteps it.
+  noExternal: [/^@breeze\//, 'dotenv', 'mailparser', 'v9u-smb2', 'postgres'],
 });

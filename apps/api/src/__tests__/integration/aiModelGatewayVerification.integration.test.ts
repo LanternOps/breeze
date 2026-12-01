@@ -243,8 +243,8 @@ describe('verifyConnectionOffering surface turns (#11397, real DB)', () => {
     await fixtureSql`
       INSERT INTO ai_model_assignments (partner_id, offering_partner_id, surface, role, default_offering_id, permitted_offering_ids, fallback_offering_ids)
       VALUES (${offeringPartnerId}, ${offeringPartnerId}, ${surface}, 'default', ${cols.def ?? null},
-        ${cols.permitted === undefined || cols.permitted === null ? null : fixtureSql.array(cols.permitted, 2950)},
-        ${cols.fallback === undefined || cols.fallback === null ? null : fixtureSql.array(cols.fallback, 2950)})`;
+        ${cols.permitted ?? null}::uuid[],
+        ${cols.fallback ?? null}::uuid[])`;
   };
   const readiness = async (offeringId: string) =>
     ((await offeringRow(offeringId)).capabilities as Record<string, Record<string, Record<string, unknown>>> | null)?.breeze_surface_readiness ?? {};

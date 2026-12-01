@@ -103,7 +103,7 @@ describe('ee/workspace bundled-dependency contract (apps/api/tsup.config.ts)', (
   });
 
   it('every explicitly-bundled third-party entry in noExternal is still a real ee/workspace dependency', () => {
-    const noExternal = [...noExternalStrings()].filter((name) => name !== 'dotenv');
+    const noExternal = [...noExternalStrings()].filter((name) => !['dotenv', 'postgres'].includes(name));
     const stale = noExternal.filter((name) => !workspaceThirdPartyDeps.includes(name));
 
     expect(
@@ -116,7 +116,7 @@ describe('ee/workspace bundled-dependency contract (apps/api/tsup.config.ts)', (
   });
 
   it('explicitly-bundled entries do not shadow an apps/api dependency of the same name', () => {
-    const noExternal = [...noExternalStrings()].filter((name) => name !== 'dotenv');
+    const noExternal = [...noExternalStrings()].filter((name) => !['dotenv', 'postgres'].includes(name));
     const redundant = noExternal.filter((name) => apiDeps.has(name));
 
     expect(
