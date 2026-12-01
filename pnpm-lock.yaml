@@ -1474,8 +1474,8 @@ importers:
   packages/office-addin-core:
     dependencies:
       '@azure/msal-browser':
-        specifier: ^5.18.0
-        version: 5.18.0
+        specifier: ^5.30.0
+        version: 5.30.0
       dompurify:
         specifier: ^3.4.17
         version: 3.4.17
@@ -1973,6 +1973,10 @@ packages:
 
   '@azure/msal-browser@5.18.0':
     resolution: {integrity: sha512-SPTeHYZghdEdRddJzNjhH+CI5MSQtquNYwGJnYXfOHIBRXCmrWimBS85OhwXpXFIlrCtNTbBPm5mPAWRNEoktA==}
+    engines: {node: '>=0.8.0'}
+
+  '@azure/msal-browser@5.30.0':
+    resolution: {integrity: sha512-o/ADxWxEFcVrE65a7ssOGuxnivq8lcy+2hSGlOOwtn0gGd6iiwl3q8/BMVRorYE81UB/r4B+8WGEUxWnqP7ryA==}
     engines: {node: '>=0.8.0'}
 
   '@azure/msal-common@16.12.0':
@@ -13193,6 +13197,10 @@ snapshots:
   '@azure/msal-browser@5.18.0':
     dependencies:
       '@azure/msal-common': 16.12.0
+
+  '@azure/msal-browser@5.30.0':
+    dependencies:
+      '@azure/msal-common': 16.17.0
 
   '@azure/msal-common@16.12.0': {}
 
