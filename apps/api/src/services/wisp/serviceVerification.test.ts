@@ -121,14 +121,18 @@ describe('the statements', () => {
     return text.split('FROM wisp_names n').slice(1);
   }
 
-  it('phase 1: service rows of one device, org pinned twice, UTC, the name lower-cased and trimmed on Windows', async () => {
+  it('phase 1: service rows of one device, org pinned twice, the session frame, the name lower-cased and trimmed on Windows', async () => {
     executed.rows.push([{ window_intact: true, self_recovered: false, recovery_at: null, deadline_passed: false }]);
     await readWispPhase1Evidence(TARGET, 24);
     const q = compiled(0);
     expect(q.sql).toContain(`r.watch_type = 'service'`);
     expect(q.sql).toMatch(/r\.org_id = \$\d+\s+AND d\.org_id = \$\d+/);
-    expect(q.sql).toContain(`(r."timestamp" AT TIME ZONE 'UTC') AS at`);
-    expect(q.sql).toContain(`i.execution_started_at AT TIME ZONE 'UTC' AS claim_ts`);
+    // The column holds the writing session's wall clock: read in that frame, never as UTC.
+    expect(q.sql).toContain(`CAST(r."timestamp" AS timestamptz) AS at`);
+    expect(q.sql).toContain(`CAST(i.execution_started_at AS timestamp) AS claim_ts`);
+    expect(q.sql).not.toContain('AT TIME ZONE');
+    // A row stamped after the read's clock (plus the skew) is never recovery.
+    expect(q.sql).toMatch(/least\(w\.created_at \+ make_interval\(hours => \$\d+::int\),\s+statement_timestamp\(\) \+ make_interval/);
     // Materialized: an inlined CTE would put the conversion back into the row qual.
     expect(q.sql).toContain('a AS MATERIALIZED (');
     expect(q.sql).toContain('r1 AS MATERIALIZED (');
@@ -137,11 +141,14 @@ describe('the statements', () => {
     // lower() there; the rows themselves are read by exact stored name.
     expect(q.sql).toMatch(/^\s*WITH RECURSIVE wisp_stored_names/);
     expect(q.sql).toMatch(/r\.name > s\.name ORDER BY r\.name LIMIT 1/);
-    expect(q.sql).toMatch(/lower\(s\.name\) = lower\(\$\d+\)/);
+    expect(q.sql).toMatch(/lower\(btrim\(s\.name\)\) = lower\(\$\d+\)/);
     expect(q.sql).not.toContain('lower(r.name)');
     expect(q.params).toContain('spooler');
-    // R2 comes from a later pass: more than 30 s after R1.
-    expect(q.sql).toMatch(/\(min\(e\.at\) \+ make_interval\(secs => \$\d+::double precision\)\) AT TIME ZONE 'UTC'/);
+    // R2 comes from a later pass: more than 30 s after R1, the first RUNNING row after C.
+    expect(q.sql).toMatch(/CAST\(min\(e\.at\) \+ make_interval\(secs => \$\d+::double precision\) AS timestamp\)/);
+    expect(q.sql).toMatch(/r\.status = 'running'\s+AND r\."timestamp" > a\.done_ts/);
+    // Self-recovery includes a stop the agent's own monitor restarted.
+    expect(q.sql).toContain(`(r.status = 'running' OR (r.status = 'stopped' AND r.auto_restart_succeeded IS TRUE))`);
     expect(q.sql).toContain(') AS after_ts');
     expect(q.sql).toContain('r."timestamp" > r1.after_ts');
     expect(q.params).toContain(30);

@@ -3,8 +3,8 @@
  *
  * Driven through a mocked `db.execute` and asserted on the COMPILED SQL as well
  * as the answer: the org pin on both sides of the join, the device pin, the
- * service-only watch type, the ephemeral exclusion, the UTC read of the
- * timezone-less column and the platform name rule are the whole contract of the
+ * service-only watch type, the ephemeral exclusion, the session-frame read of
+ * the timezone-less column and the platform name rule are the whole contract of the
  * read, and an answer test alone would pass with any of them missing. Real
  * Postgres behaviour (time zone, timeout, rollback) is in
  * `wispRelease.integration.test.ts`.
@@ -28,6 +28,7 @@ vi.mock('../../db', async (importOriginal) => ({
 import {
   decideWispRestartRelease,
   readNewestServiceSample,
+  WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS,
   WISP_SERVICE_CHECK_TIMEOUT_MS,
   type WispServiceSample,
 } from './serviceChecks';
@@ -59,7 +60,7 @@ const ORG = '11111111-1111-4111-8111-111111111111';
 const DEV = '22222222-2222-4222-8222-222222222222';
 
 /** tighten (prior 0 = disabled), device row, sample row(s). */
-function prime(os: 'windows' | 'linux' | 'macos' | null, sample: Array<{ status: string; fresh: boolean }> = []) {
+function prime(os: 'windows' | 'linux' | 'macos' | null, sample: Array<{ status: string; fresh: boolean; auto_restarted?: boolean }> = []) {
   results = [[{ prior_ms: 0, applied: `${WISP_SERVICE_CHECK_TIMEOUT_MS}ms` }], os ? [{ os_type: os }] : [], ...(os ? [sample] : [])];
 }
 
@@ -69,10 +70,10 @@ beforeEach(() => {
 });
 
 describe('readNewestServiceSample — the bounded read', () => {
-  it('bounds the read, pins org/device/service-only/non-ephemeral, reads the column as UTC, then restores the timeout', async () => {
-    prime('linux', [{ status: 'stopped', fresh: true }]);
+  it('bounds the read, pins org/device/service-only/non-ephemeral, reads the column in the session\'s frame, then restores the timeout', async () => {
+    prime('linux', [{ status: 'stopped', fresh: true, auto_restarted: false }]);
     await expect(readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'nginx.service' }))
-      .resolves.toEqual({ status: 'stopped', fresh: true, nameRule: 'exact' });
+      .resolves.toEqual({ status: 'stopped', fresh: true, autoRestarted: false, nameRule: 'exact' });
 
     expect(executed).toHaveLength(4);
     expect(text(0)).toContain("set_config( 'statement_timeout'");
@@ -88,10 +89,15 @@ describe('readNewestServiceSample — the bounded read', () => {
     expect(read).toContain('r.device_id =');
     expect(read).toContain("r.watch_type = 'service'");
     expect(read).toContain('d.is_ephemeral = false');
-    expect(read).toContain(`(r."timestamp" at time zone 'utc') >= now() - make_interval(secs =>`);
-    expect(read).toContain('order by r."timestamp" desc, (r.status = \'stopped\') asc');
+    // Fresh: not after the read's clock plus the skew (the lower bound is the row qual).
+    expect(read).toContain('r."timestamp" <= win.until as fresh');
+    expect(read).not.toContain('at time zone');
+    expect(read).toContain('(r.auto_restart_succeeded is true) as auto_restarted');
+    // A tie never prefers a stopped row that could admit the restart.
+    expect(read).toContain('order by r."timestamp" desc, (r.status = \'stopped\' and r.auto_restart_succeeded is not true) asc');
     expect(boundParams(executed[2]).filter((p) => p === ORG)).toHaveLength(2);
     expect(boundParams(executed[2])).toContain(1800);
+    expect(boundParams(executed[2])).toContain(WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS);
 
     // The terminal write that may follow is not bounded by the read's timeout.
     expect(text(3)).toBe('set local statement_timeout = 0');
@@ -107,7 +113,8 @@ describe('readNewestServiceSample — the bounded read', () => {
     // `lower(r.name)` on the rows themselves cannot use that index.
     expect(text(2)).toContain('with recursive');
     expect(text(2)).toContain('r.name > s.name order by r.name limit 1');
-    expect(text(2)).toContain('lower(s.name) = lower(');
+    // Stored names are trimmed too: the heartbeat stores a name as the agent sent it.
+    expect(text(2)).toContain('lower(btrim(s.name)) = lower(');
     expect(text(2)).toContain('r.name = n.name');
     expect(text(2)).not.toContain('lower(r.name)');
     expect(boundParams(executed[2])).toContain('spooler');
@@ -128,7 +135,8 @@ describe('readNewestServiceSample — the bounded read', () => {
     // (device_id, name, "timestamp") index range serves it.
     prime(os, []);
     await readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'Spooler' });
-    expect(text(2)).toContain('wisp_window(since) as materialized ( select (now() - make_interval(secs => ::double precision)) at time zone \'utc\' )');
+    // In the column's own frame (the session's wall clock), from the statement's clock.
+    expect(text(2)).toContain('wisp_window(since, until) as materialized ( select cast(statement_timestamp() - make_interval(secs => ::double precision) as timestamp), cast(statement_timestamp() + make_interval(secs => ::double precision) as timestamp) )');
     // The row qual compares the raw column with that precomputed column: no
     // function call (none is leakproof), so under row-level security the index
     // still applies it.
@@ -162,7 +170,7 @@ describe('readNewestServiceSample — the bounded read', () => {
 });
 
 describe('decideWispRestartRelease — only a fresh stopped row admits (R4)', () => {
-  const s = (status: WispServiceSample['status'], fresh = true): WispServiceSample => ({ status, fresh, nameRule: 'exact' });
+  const s = (status: WispServiceSample['status'], fresh = true): WispServiceSample => ({ status, fresh, autoRestarted: false, nameRule: 'exact' });
 
   it('fresh stopped → admit', () => {
     expect(decideWispRestartRelease(s('stopped'))).toEqual({ admit: true });
@@ -178,5 +186,9 @@ describe('decideWispRestartRelease — only a fresh stopped row admits (R4)', ()
   });
   it('no row → wisp_service_unconfirmed', () => {
     expect(decideWispRestartRelease(null)).toEqual({ admit: false, errorCode: 'wisp_service_unconfirmed' });
+  });
+  it('a fresh stopped row whose local auto-restart succeeded → wisp_service_unconfirmed (the service is already back)', () => {
+    expect(decideWispRestartRelease({ ...s('stopped'), autoRestarted: true }))
+      .toEqual({ admit: false, errorCode: 'wisp_service_unconfirmed' });
   });
 });

@@ -45,6 +45,8 @@ import {
 } from '../../services/aiAgents/fixWatch';
 import { decideWispRestartRelease, readNewestServiceSample } from '../../services/wisp/serviceChecks';
 import {
+  decideWispPhase1,
+  decideWispPhase2,
   loadWispWatchTarget,
   readWispPhase1Evidence,
   readWispPhase2Evidence,
@@ -223,23 +225,43 @@ function anchorSql(a: Attempt, anchor: Anchor): SQL {
   }
 }
 
-/** One check row, ingested `offsetSec` seconds from an anchor (UTC, computed in SQL). */
+/**
+ * One check row, ingested `offsetSec` seconds from an anchor, computed in SQL
+ * and stored the way the heartbeat's `DEFAULT now()` stores it: the writing
+ * session's wall-clock time. `zone` runs the writer in that session time zone
+ * (default: the test connection's, UTC).
+ */
 async function row(
   a: Attempt,
   status: Status,
   anchor: Anchor,
   offsetSec: number,
-  opts: { name?: string; watchType?: 'service' | 'process' } = {},
+  opts: { name?: string; watchType?: 'service' | 'process'; zone?: string; autoRestartSucceeded?: boolean } = {},
 ): Promise<void> {
-  await getTestDb().execute(sql`
-    INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status, "timestamp")
+  const insert = sql`
+    INSERT INTO service_process_check_results
+      (org_id, device_id, watch_type, name, status, auto_restart_attempted, auto_restart_succeeded, "timestamp")
     VALUES (
       ${a.world.orgId}, ${a.world.deviceId},
       ${opts.watchType ?? 'service'}::monitoring_watch_type,
       ${opts.name ?? a.name},
       ${status}::check_result_status,
-      ((${anchorSql(a, anchor)}) + make_interval(secs => ${offsetSec}::double precision)) AT TIME ZONE 'UTC'
-    )`);
+      ${opts.autoRestartSucceeded !== undefined},
+      ${opts.autoRestartSucceeded ?? null}::boolean,
+      CAST((${anchorSql(a, anchor)}) + make_interval(secs => ${offsetSec}::double precision) AS timestamp)
+    )`;
+  await getTestDb().transaction(async (tx) => {
+    if (opts.zone) await tx.execute(sql.raw(`SET LOCAL TIME ZONE '${opts.zone}'`));
+    await tx.execute(insert);
+  });
+}
+
+/** `fn` in a system transaction whose session time zone is `zone` (the reader's frame). */
+function inZone<T>(zone: string, fn: () => Promise<T>): Promise<T> {
+  return withSystemDbAccessContext(async () => {
+    await db.execute(sql.raw(`SET LOCAL TIME ZONE '${zone}'`));
+    return fn();
+  });
 }
 
 /** The stopped row that admitted the release: ingested before the claim. */
@@ -296,7 +318,7 @@ async function purgeBeforeClaim(a: Attempt): Promise<void> {
   await getTestDb().execute(sql`
     DELETE FROM service_process_check_results
      WHERE device_id = ${a.world.deviceId} AND name = ${a.name}
-       AND "timestamp" < (${anchorSql(a, 'claim')} AT TIME ZONE 'UTC')`);
+       AND "timestamp" < CAST(${anchorSql(a, 'claim')} AS timestamp)`);
 }
 
 describe('recovery needs a running observation provably after the command (R4)', () => {
@@ -333,6 +355,41 @@ describe('recovery needs a running observation provably after the command (R4)',
     expect(await verdictOf(a)).toEqual({ verification: null, stamped: false });
   });
 
+  it('recovery is the second running row after C, more than 30 s after the first', async () => {
+    const w = await seedWorld();
+
+    // An inspection error, then one running row more than 30 s later: one
+    // running observation, which may predate the command. Not recovery.
+    const errorThenRunning = await seedAttempt(w);
+    await proof(errorThenRunning);
+    await row(errorThenRunning, 'error', 'done', 1);
+    await row(errorThenRunning, 'running', 'done', 32);
+    await expect(checkFixWatchPhase1(errorThenRunning.watchId)).resolves.toEqual({ action: 'still_pending' });
+    expect((await watchOf(errorThenRunning)).state).toBe('pending');
+
+    // One running row alone.
+    const one = await seedAttempt(w);
+    await proof(one);
+    await row(one, 'running', 'done', 1);
+    await expect(checkFixWatchPhase1(one.watchId)).resolves.toEqual({ action: 'still_pending' });
+
+    // Two running rows 5 s apart (one observation, re-sent).
+    const fiveApart = await seedAttempt(w);
+    await proof(fiveApart);
+    await row(fiveApart, 'running', 'done', 1);
+    await row(fiveApart, 'running', 'done', 6);
+    await expect(checkFixWatchPhase1(fiveApart.watchId)).resolves.toEqual({ action: 'still_pending' });
+
+    // Two running rows more than 30 s apart: recovery at the second.
+    const twoPasses = await seedAttempt(w);
+    await proof(twoPasses);
+    await row(twoPasses, 'error', 'done', 1);
+    await row(twoPasses, 'running', 'done', 32);
+    await row(twoPasses, 'running', 'done', 70);
+    await expect(checkFixWatchPhase1(twoPasses.watchId)).resolves.toEqual({ action: 'recovered' });
+    expect((await watchOf(twoPasses)).recAtDonePlus).toBe(70);
+  });
+
   it('self-recovery', async () => {
     const w = await seedWorld();
     const a = await seedAttempt(w);
@@ -343,6 +400,27 @@ describe('recovery needs a running observation provably after the command (R4)',
     await row(a, 'running', 'done', 60);
     await expect(checkFixWatchPhase1(a.watchId)).resolves.toEqual({ action: 'inconclusive' });
     await expectVerdict(a, 'inconclusive', 'unknown', []);
+  });
+
+  it('a stopped row the monitor restarted itself, between the claim and C, is self-recovery', async () => {
+    const w = await seedWorld();
+    const a = await seedAttempt(w);
+    await proof(a);
+    // The agent's monitor saw the service stopped and restarted it on its own
+    // while the command was in flight: the service came back without it.
+    await row(a, 'stopped', 'claim', 10, { autoRestartSucceeded: true });
+    await row(a, 'running', 'done', 1);
+    await row(a, 'running', 'done', 60);
+    await expect(checkFixWatchPhase1(a.watchId)).resolves.toEqual({ action: 'inconclusive' });
+    await expectVerdict(a, 'inconclusive', 'unknown', []);
+
+    // Control: a failed local restart between the claim and C is not self-recovery.
+    const failed = await seedAttempt(w);
+    await proof(failed);
+    await row(failed, 'stopped', 'claim', 10, { autoRestartSucceeded: false });
+    await row(failed, 'running', 'done', 1);
+    await row(failed, 'running', 'done', 60);
+    await expect(checkFixWatchPhase1(failed.watchId)).resolves.toEqual({ action: 'recovered' });
   });
 
   it('inspection error is not evidence', async () => {
@@ -404,6 +482,17 @@ describe('the hold window (recovery, due_at]', () => {
     await expectVerdict(atDue, 'recurred', 'did_not_hold', ['recurred']);
   });
 
+  it('a stopped row inside the window that the monitor restarted itself is still a recurrence', async () => {
+    const w = await seedWorld();
+    const a = await seedAttempt(w);
+    await recover(a);
+    // The service went down after recovery; the local restart does not undo that.
+    await row(a, 'stopped', 'rec', 1200, { autoRestartSucceeded: true });
+    await row(a, 'running', 'due', -300);
+    await expect(checkFixWatchPhase2(a.watchId)).resolves.toEqual({ action: 'recurred' });
+    await expectVerdict(a, 'recurred', 'did_not_hold', ['recurred']);
+  });
+
   it('a stopped row only after due_at → held', async () => {
     const w = await seedWorld();
     const a = await seedAttempt(w);
@@ -447,6 +536,72 @@ describe('the hold window (recovery, due_at]', () => {
     await expect(checkFixWatchPhase2(a.watchId)).resolves.toEqual({ action: 'recurred' });
     await expectVerdict(a, 'recurred', 'did_not_hold', ['recurred']);
   });
+});
+
+describe('the clock is the writing session\'s time zone (a non-UTC database)', () => {
+  // A database whose default time zone is not UTC stores the heartbeat's
+  // `DEFAULT now()` as local wall-clock time. Writer and reader here run in
+  // the same non-UTC zone (the API's sessions all take the database default).
+  // Fixed-offset zones, so the result never depends on a DST change.
+  const ZONES = ['Asia/Tokyo', 'Etc/GMT+5'];
+
+  async function targetOf(a: Attempt) {
+    const t = await withSystemDbAccessContext(() =>
+      loadWispWatchTarget({ id: a.watchId, orgId: a.world.orgId, intentId: a.intentId }));
+    return t!;
+  }
+
+  /** Phase 1 read and decided in `zone`, then stored the way fixWatch stores a recovery. */
+  async function recoverInZone(a: Attempt, zone: string): Promise<void> {
+    await row(a, 'stopped', 'claim', -300, { zone });
+    await row(a, 'running', 'done', 1, { zone });
+    await row(a, 'running', 'done', 60, { zone });
+    const target = await targetOf(a);
+    const decision = decideWispPhase1(await inZone(zone, () => readWispPhase1Evidence(target, 24)));
+    expect(decision.kind, `phase 1 in ${zone}`).toBe('recovered');
+    const recoveryAt = (decision as { recoveryAt: string }).recoveryAt;
+    await withSystemDbAccessContext(() => db.execute(sql`
+      UPDATE ai_agent_fix_watches
+         SET state = 'watching',
+             recovery_observed_at = ${recoveryAt}::timestamptz,
+             due_at = ${recoveryAt}::timestamptz + interval '60 minutes'
+       WHERE id = ${a.watchId}`));
+    expect((await watchOf(a)).recAtDonePlus, `recovery is the second running row in ${zone}`).toBe(60);
+  }
+
+  for (const zone of ZONES) {
+    it(`${zone}: phase 1 places every row on the right side of the claim and C`, async () => {
+      const w = await seedWorld();
+      await recoverInZone(await seedAttempt(w), zone);
+
+      // A running row between the claim and C is still self-recovery.
+      const self = await seedAttempt(w);
+      await row(self, 'stopped', 'claim', -300, { zone });
+      await row(self, 'running', 'claim', 10, { zone });
+      await row(self, 'running', 'done', 1, { zone });
+      await row(self, 'running', 'done', 60, { zone });
+      expect(decideWispPhase1(await inZone(zone, async () => readWispPhase1Evidence(await targetOf(self), 24))))
+        .toEqual({ kind: 'unknown', reason: 'self_recovered' });
+    });
+
+    it(`${zone}: phase 2 grades the hold window`, async () => {
+      const w = await seedWorld();
+
+      const held = await seedAttempt(w);
+      await recoverInZone(held, zone);
+      await row(held, 'running', 'due', -300, { zone });
+      await row(held, 'stopped', 'due', 60, { zone });
+      expect(decideWispPhase2(await inZone(zone, async () => readWispPhase2Evidence(await targetOf(held)))))
+        .toEqual({ kind: 'held' });
+
+      const recurred = await seedAttempt(w);
+      await recoverInZone(recurred, zone);
+      await row(recurred, 'stopped', 'rec', 1200, { zone });
+      await row(recurred, 'running', 'due', -300, { zone });
+      expect(decideWispPhase2(await inZone(zone, async () => readWispPhase2Evidence(await targetOf(recurred)))))
+        .toEqual({ kind: 'did_not_hold' });
+    });
+  }
 });
 
 describe('retention (R5)', () => {
@@ -604,7 +759,7 @@ describe('service-check reads stay on the (device_id, name, "timestamp") index',
 
     const release = await measured(() =>
       readNewestServiceSample({ orgId: w.orgId, deviceId: w.deviceId, serviceName: a.name }));
-    expect(release.value).toEqual({ status: 'running', fresh: true, nameRule: 'case_insensitive' });
+    expect(release.value).toEqual({ status: 'running', fresh: true, autoRestarted: false, nameRule: 'case_insensitive' });
     expect(decideWispRestartRelease(release.value)).toEqual({ admit: false, errorCode: 'wisp_service_running' });
     expect(release.tuples).toBeLessThan(1_000);
     expect(release.blocks).toBeLessThan(500);

@@ -25,9 +25,9 @@
  * insert, so the stamp goes through the superuser pool with triggers
  * suppressed for that one transaction (as `wispDisposition.integration`).
  *
- * Check rows are inserted with an explicit ingestion time in UTC
- * (`now() AT TIME ZONE 'UTC'` minus an age), the way the heartbeat's
- * `DEFAULT now()` lands on a UTC server.
+ * Check rows are inserted with an explicit ingestion time in the session's
+ * frame (`now()` minus an age, cast to `timestamp`), the way the heartbeat's
+ * `DEFAULT now()` lands.
  */
 import './setup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -289,15 +289,25 @@ async function readIntent(id: string) {
   return row!;
 }
 
-/** One check row, ingested `ageSeconds` ago (UTC, as the heartbeat stores it). */
+/** One check row, ingested `ageSeconds` ago (the session's wall clock, as the heartbeat's `DEFAULT now()` stores it). */
 async function checkRow(
   s: Scenario,
-  o: { os?: Os; name?: string; status: 'running' | 'stopped' | 'not_found' | 'error'; ageSeconds?: number; watchType?: 'service' | 'process' },
+  o: {
+    os?: Os;
+    name?: string;
+    status: 'running' | 'stopped' | 'not_found' | 'error';
+    ageSeconds?: number;
+    watchType?: 'service' | 'process';
+    /** The agent's local auto-restart outcome for this observation (unset: none attempted). */
+    autoRestartSucceeded?: boolean;
+  },
 ): Promise<void> {
   await getTestDb().execute(sql`
-    INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status, "timestamp")
+    INSERT INTO service_process_check_results
+      (org_id, device_id, watch_type, name, status, auto_restart_attempted, auto_restart_succeeded, "timestamp")
     VALUES (${s.orgId}, ${s.devices[o.os ?? 'windows']}, ${o.watchType ?? 'service'}, ${o.name ?? 'Spooler'}, ${o.status},
-            (now() AT TIME ZONE 'UTC') - make_interval(secs => ${o.ageSeconds ?? 60}::double precision))`);
+            ${o.autoRestartSucceeded !== undefined}, ${o.autoRestartSucceeded ?? null}::boolean,
+            CAST(now() - make_interval(secs => ${o.ageSeconds ?? 60}::double precision) AS timestamp))`);
 }
 
 async function outboxEvents(intentId: string): Promise<string[]> {
@@ -520,6 +530,23 @@ describe('Wisp release — monitoring decides at release (D6, R4)', () => {
     }, 60_000);
   }
 
+  runDb('a fresh stopped row the monitor already restarted (auto-restart succeeded) → wisp_service_unconfirmed, nothing sent', async () => {
+    await checkRow(s, { status: 'stopped', autoRestartSucceeded: true });
+    const id = await approvedWispRestart(s);
+    await releaseApprovedIntent(id);
+    await expectRefused(id, 'wisp_service_unconfirmed');
+    const [commands] = (await getTestDb().execute(sql`
+      SELECT count(*)::int AS n FROM device_commands WHERE device_id = ${s.devices.windows}`)) as unknown as Array<{ n: number }>;
+    expect(commands!.n, 'no device command').toBe(0);
+  }, 60_000);
+
+  runDb('control: a fresh stopped row whose local auto-restart failed admits', async () => {
+    await checkRow(s, { status: 'stopped', autoRestartSucceeded: false });
+    const id = await approvedWispRestart(s);
+    await releaseApprovedIntent(id);
+    await expectDispatched(id);
+  }, 60_000);
+
   runDb('the device is ephemeral → wisp_service_unconfirmed', async () => {
     await checkRow(s, { status: 'stopped' });
     const id = await approvedWispRestart(s);
@@ -548,6 +575,14 @@ describe('Wisp release — the service-name rule (R6)', () => {
     const id = await approvedWispRestart(s, { os: 'windows', serviceName: 'Spooler' });
     await releaseApprovedIntent(id);
     await expectDispatched(id);
+  }, 60_000);
+
+  runDb('a Windows row stored with surrounding spaces is the same service (a newer padded running row refuses)', async () => {
+    await checkRow(s, { status: 'stopped', name: 'Spooler', ageSeconds: 120 });
+    await checkRow(s, { status: 'running', name: ' Spooler ', ageSeconds: 30 });
+    const id = await approvedWispRestart(s, { os: 'windows', serviceName: 'Spooler' });
+    await releaseApprovedIntent(id);
+    await expectRefused(id, 'wisp_service_running');
   }, 60_000);
 
   runDb('a Linux device whose rows say SPOOLER does not confirm a proposal of Spooler', async () => {

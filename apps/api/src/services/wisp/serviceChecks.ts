@@ -15,14 +15,27 @@
  *    `wisp_service_unconfirmed`. `error` is an inspection failure (the service
  *    may be running) and `not_found` says nothing about a stopped service, so
  *    neither is evidence either way (R4). Fail closed: only positive `stopped`
- *    evidence admits a restart.
+ *    evidence admits a restart;
+ *  - newest fresh row `stopped` with `auto_restart_succeeded` → refuse,
+ *    `wisp_service_unconfirmed`. The agent's monitor saw the service stopped,
+ *    restarted it itself, and sent the original status with that flag
+ *    (agent/internal/monitoring/monitor.go `maybeAutoRestartUntil`): the
+ *    service is most likely back, but no row says it is running.
  *
  * ## Clock (R4)
  *
- * `service_process_check_results."timestamp"` is `timestamp WITHOUT time zone`
- * holding the server's ingestion time in UTC. It is read as
- * `(r."timestamp" AT TIME ZONE 'UTC')` and compared with `now()` in SQL, so the
- * answer does not depend on the session time zone or on a JavaScript clock.
+ * `service_process_check_results."timestamp"` is `timestamp WITHOUT time zone
+ * DEFAULT now()`, and the heartbeat sends no value: a row holds the writing
+ * session's wall-clock time in that session's `TimeZone`. The API never sets
+ * `TimeZone` per session, so the heartbeat and this read take the same
+ * database default, and the column is compared in that frame: the bounds are
+ * `CAST(<timestamptz> AS timestamp)` (the session's wall clock at that
+ * instant), never `AT TIME ZONE 'UTC'`, which on a database whose default
+ * zone is not UTC would make a stale sample look fresh east of UTC. The
+ * instant is `statement_timestamp()`, not `now()`: the claim before this read
+ * can wait on a row lock, and the transaction's start would widen the window.
+ * A sample stamped more than {@link WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS}
+ * after that instant (a time-zone or clock change) is not fresh.
  *
  * ## Service-name rule (R6)
  *
@@ -43,18 +56,18 @@
  *  - the rows are always read by EXACT stored name; on the case-insensitive
  *    rule the device's stored names are resolved first by a loose index scan
  *    over `(device_id, name)` ({@link wispMatchedNamesCte}, cost ~ the number
- *    of distinct names), then matched with `lower()` on that small set;
+ *    of distinct names), then matched with `lower(btrim())` on that small set;
  *  - only the freshness window is read: a row older than
- *    `now() - SWEEP_PROBE_FRESHNESS_MS` cannot change the decision (with no
- *    fresh row the answer is already `wisp_service_unconfirmed`). The bound is
- *    on the raw column, `r."timestamp" >= (now() - …) AT TIME ZONE 'UTC'`,
- *    which is exactly `(r."timestamp" AT TIME ZONE 'UTC') >= now() - …` (the
- *    conversion is a bijection that keeps order) but is an index range. The
- *    right-hand side is computed once in a MATERIALIZED CTE (`wisp_window`;
- *    an inlined CTE would put the expression back) and the row
- *    qual compares with that column: under forced row-level security the
- *    index applies only leakproof quals ahead of the policy, and `now()`,
- *    interval arithmetic and `timezone()` are not leakproof.
+ *    `statement_timestamp() - SWEEP_PROBE_FRESHNESS_MS` cannot change the
+ *    decision (with no fresh row the answer is already
+ *    `wisp_service_unconfirmed`). The bound is on the raw column,
+ *    `r."timestamp" >= CAST(statement_timestamp() - … AS timestamp)` (the
+ *    column's own frame, see Clock), which is an index range. The bounds are
+ *    computed once in a MATERIALIZED CTE (`wisp_window`; an inlined CTE would
+ *    put the expression back) and the row qual compares with those columns:
+ *    under forced row-level security the index applies only leakproof quals
+ *    ahead of the policy, and `statement_timestamp()`, interval arithmetic and
+ *    the cast are not leakproof.
  *
  * ## Bounded (R10)
  *
@@ -89,13 +102,22 @@ import { wispCanonicalServiceName, wispServiceNameRule, type WispNameRule } from
 /** The read's statement timeout (plan D6). */
 export const WISP_SERVICE_CHECK_TIMEOUT_MS = 2_000;
 
+/**
+ * A sample stamped later than this after the read's own clock is not fresh.
+ * Writer and reader share the database clock and time zone, so a legitimate
+ * row is never ahead of it; one that is comes from a time-zone or clock change.
+ */
+export const WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS = 60;
+
 /** `check_result_status` (the column's enum). */
 export type WispServiceCheckStatus = 'running' | 'stopped' | 'not_found' | 'error';
 
 export interface WispServiceSample {
   status: WispServiceCheckStatus;
-  /** `(r."timestamp" AT TIME ZONE 'UTC') >= now() - SWEEP_PROBE_FRESHNESS_MS`, computed in SQL. */
+  /** Ingested within `SWEEP_PROBE_FRESHNESS_MS` before the read and not after its skew, computed in SQL. */
   fresh: boolean;
+  /** The agent restarted the service itself after this observation, and the restart succeeded. */
+  autoRestarted: boolean;
   /** The rule the name was matched under (from the device's `os_type`). */
   nameRule: WispNameRule;
 }
@@ -112,7 +134,8 @@ type OsType = 'windows' | 'macos' | 'linux';
  *  - `case_insensitive`: a loose index scan over `(device_id, name)` — each
  *    step is `name > previous ORDER BY name LIMIT 1` within the device, one
  *    index probe per distinct name, whatever the row count — and the names
- *    whose `lower()` equals the canonical name's `lower()`. The scan reads
+ *    whose trimmed `lower()` equals the canonical name (the heartbeat stores
+ *    a name as the agent sent it, padding included). The scan reads
  *    names only; every row read that follows pins the org, the watch type and
  *    the non-ephemeral device itself.
  *
@@ -135,7 +158,7 @@ export function wispMatchedNamesCte(deviceId: string, serviceName: string, rule:
        WHERE s.name IS NOT NULL
     ),
     wisp_names(name) AS (
-      SELECT s.name FROM wisp_stored_names s WHERE s.name IS NOT NULL AND lower(s.name) = lower(${name})
+      SELECT s.name FROM wisp_stored_names s WHERE s.name IS NOT NULL AND lower(btrim(s.name)) = lower(${name})
     )`;
 }
 
@@ -182,19 +205,22 @@ export async function readNewestServiceSample(input: {
     // index range on (device_id, name, "timestamp"), read backwards); then the
     // newest of those. The same order at both levels, so the answer is the
     // newest row across every matched name.
-    const [row] = rowsOf<{ status: WispServiceCheckStatus; fresh: boolean }>(await db.execute(sql`
+    const [row] = rowsOf<{ status: WispServiceCheckStatus; fresh: boolean; auto_restarted: boolean }>(await db.execute(sql`
       WITH RECURSIVE ${wispMatchedNamesCte(input.deviceId, input.serviceName, nameRule)},
-      -- The window's start on the raw column's scale, computed once (see
-      -- header); MATERIALIZED, or Postgres inlines it back into the row qual.
-      wisp_window(since) AS MATERIALIZED (
-        SELECT (now() - make_interval(secs => ${freshnessSecs}::double precision)) AT TIME ZONE 'UTC'
+      -- The window on the raw column's scale (the session's wall clock, see
+      -- header), computed once; MATERIALIZED, or Postgres inlines it back into
+      -- the row qual.
+      wisp_window(since, until) AS MATERIALIZED (
+        SELECT CAST(statement_timestamp() - make_interval(secs => ${freshnessSecs}::double precision) AS timestamp),
+               CAST(statement_timestamp() + make_interval(secs => ${WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS}::double precision) AS timestamp)
       )
-      SELECT x.status, x.fresh
+      SELECT x.status, x.fresh, x.auto_restarted
       FROM wisp_names n
       CROSS JOIN wisp_window win
       CROSS JOIN LATERAL (
         SELECT r.status, r."timestamp", r.id,
-               (r."timestamp" AT TIME ZONE 'UTC') >= now() - make_interval(secs => ${freshnessSecs}::double precision) AS fresh
+               r."timestamp" <= win.until AS fresh,
+               (r.auto_restart_succeeded IS TRUE) AS auto_restarted
         FROM service_process_check_results r
         JOIN devices d ON d.id = r.device_id
         WHERE r.org_id = ${input.orgId}
@@ -204,14 +230,17 @@ export async function readNewestServiceSample(input: {
           AND r.watch_type = 'service'
           AND r.name = n.name
           AND r."timestamp" >= win.since
-        -- A tie on ingestion time (one heartbeat batch) never prefers 'stopped'.
-        ORDER BY r."timestamp" DESC, (r.status = 'stopped') ASC, r.id DESC
+        -- A tie on ingestion time (one heartbeat batch) never prefers a
+        -- 'stopped' row that could admit the restart.
+        ORDER BY r."timestamp" DESC, (r.status = 'stopped' AND r.auto_restart_succeeded IS NOT TRUE) ASC, r.id DESC
         LIMIT 1
       ) x
-      ORDER BY x."timestamp" DESC, (x.status = 'stopped') ASC, x.id DESC
+      ORDER BY x."timestamp" DESC, (x.status = 'stopped' AND NOT x.auto_restarted) ASC, x.id DESC
       LIMIT 1
     `));
-    if (row) sample = { status: row.status, fresh: row.fresh === true, nameRule };
+    if (row) {
+      sample = { status: row.status, fresh: row.fresh === true, autoRestarted: row.auto_restarted === true, nameRule };
+    }
   }
 
   // Restore before anything else runs in the caller's transaction. One
@@ -233,13 +262,14 @@ export type WispRestartReleaseDecision =
 
 /**
  * Whether a Wisp restart may be sent, from the newest sample. Only a fresh
- * `stopped` row admits; a fresh `running` row is `wisp_service_running`;
- * everything else (no row, a stale row, `error`, `not_found`) is
+ * `stopped` row the agent did not already restart admits; a fresh `running`
+ * row is `wisp_service_running`; everything else (no row, a stale or future
+ * row, `error`, `not_found`, a stop the agent's monitor restarted) is
  * `wisp_service_unconfirmed`.
  */
 export function decideWispRestartRelease(sample: WispServiceSample | null): WispRestartReleaseDecision {
   if (!sample || !sample.fresh) return { admit: false, errorCode: WISP_SERVICE_UNCONFIRMED_ERROR_CODE };
-  if (sample.status === 'stopped') return { admit: true };
+  if (sample.status === 'stopped' && !sample.autoRestarted) return { admit: true };
   if (sample.status === 'running') return { admit: false, errorCode: WISP_SERVICE_RUNNING_ERROR_CODE };
   return { admit: false, errorCode: WISP_SERVICE_UNCONFIRMED_ERROR_CODE };
 }

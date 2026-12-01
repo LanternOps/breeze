@@ -673,7 +673,7 @@ async function endWispWatch(
 
 /**
  * Phase 1 of a Wisp watch (`serviceVerification.ts` has the rules): recovery
- * is a running row from a pass after the command, in an intact window,
+ * is the second running row ingested after the command, in an intact window,
  * stamped from that row's ingestion time in SQL — never from worker time.
  * Self-recovery or a touched window → `unknown` at once; no recovery by
  * `created_at + RECOVERY_TIMEOUT_HOURS` → `unknown`.

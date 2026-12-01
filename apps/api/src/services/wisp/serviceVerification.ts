@@ -11,12 +11,18 @@
  * ## The rows, and the clock
  *
  * `service_process_check_results."timestamp"` is `timestamp without time
- * zone DEFAULT now()`: the server's ingestion time of the whole batch, in UTC
- * (the heartbeat route inserts with no timestamp). Every read converts it
- * with `AT TIME ZONE 'UTC'` and compares it, in SQL, with `timestamptz`
- * values (`now()`, the intent's and the watch's own columns). No boundary
- * passes through a JavaScript `Date`; the one value handed back to the
- * caller (the recovery time) goes as Postgres text and is cast back in the
+ * zone DEFAULT now()`: the server's ingestion time of the whole batch, as the
+ * writing session's wall clock in that session's `TimeZone` (the heartbeat
+ * route inserts with no timestamp). The API never sets `TimeZone` per
+ * session, so the writer and these reads take the same database default, and
+ * every read compares in that frame: a `timestamptz` bound (`now()`, the
+ * intent's and the watch's own columns) becomes `CAST(<bound> AS timestamp)`,
+ * and a row's time comes back as `CAST(r."timestamp" AS timestamptz)`. Never
+ * `AT TIME ZONE 'UTC'`: on a database whose default zone is not UTC that
+ * shifts every row by the offset. (On a zone with daylight saving, the hour
+ * repeated when clocks go back is ambiguous in the column itself.) No
+ * boundary passes through a JavaScript `Date`; the one value handed back to
+ * the caller (the recovery time) goes as Postgres text and is cast back in the
  * statement that stores it, so it is exact.
  *
  * Evidence is only `watch_type = 'service'` rows of the intent's scope device,
@@ -41,23 +47,34 @@
  * after the command but that were ingested before C count as self-recovery
  * (`unknown`) instead of recovery — more `unknown`, never a false `held`.
  *
- * ## Recovery is a row from a later pass
+ * ## Recovery is the second running row after C
  *
  * The agent runs every check, then sends the run's results and waits for that
  * send to return before the next run starts (agent/internal/monitoring/
  * monitor.go: passes run sequentially in one goroutine, and runChecksUntil
  * calls sendResults synchronously; the send is an HTTP PUT with a 15-second
  * context and retries inside it, agent/internal/heartbeat/heartbeat.go). A
- * retry can re-send a batch the server already committed, so ONE observation
- * can be ingested twice, up to ~15 s apart. Hence:
- *   R1 = the first service row (any status) ingested after C;
+ * pass checks its services one after another before it sends, so its first
+ * `running` row ingested after C may have been observed before the command.
+ * A retry can re-send a batch the server already committed, so ONE
+ * observation can be ingested twice, up to ~15 s apart. Hence:
+ *   R1 = the first `running` row ingested after C;
  *   R2 = the first `running` row ingested more than 30 s after R1.
  * Any duplicate of R1's observation is ingested inside the 15 s send window;
  * a row ingested later than that comes from a pass that started after R1's
  * send returned, hence after R1's ingestion > C. R2 is recovery;
  * `recovery_observed_at` = R2's ingestion time and `due_at` =
- * `recovery_observed_at + FIX_HOLD_MINUTES`, both computed in SQL. A
- * `running` row ingested in [claim, C] is self-recovery → `unknown`.
+ * `recovery_observed_at + FIX_HOLD_MINUTES`, both computed in SQL. One limit:
+ * a monitoring config change starts a new pass without waiting for the
+ * previous pass's send (monitor.go `ApplyConfig` calls `Stop` then `Start`),
+ * so two passes can overlap; W03 needs a provable observation order before
+ * unattended action relies on `held`.
+ *
+ * Self-recovery → `unknown`: a `running` row ingested in [claim, C], or a
+ * `stopped` row in [claim, C] whose `auto_restart_succeeded` is set (the
+ * agent's monitor restarted the service itself while the command was in
+ * flight). The same `stopped` row inside the hold window is still a
+ * recurrence: the service went down after recovery, whoever restarted it.
  *
  * ## The window is intact
  *
@@ -84,7 +101,12 @@
  * inserting transaction's START (`DEFAULT now()`), so a heartbeat stamped at
  * or before `due_at` can still be uncommitted at `due_at`; read then, a
  * `stopped` row on the boundary would be missed and the attempt graded
- * `held` instead of `did_not_hold`. The margin outlasts that commit.
+ * `held` instead of `did_not_hold`. The margin covers that commit in normal
+ * operation, but nothing bounds it: the heartbeat's insert transaction
+ * (`routes/agents/heartbeat.ts` monitoring-results) has no statement, lock or
+ * idle-in-transaction timeout in a production deployment, and the server sets
+ * no request timeout. A batch whose transaction stays open past the margin
+ * can still be missed; the verdict is write-once.
  *
  * ## Index use
  *
@@ -92,19 +114,20 @@
  * device, so `(device_id, name, "timestamp")` serves it: the names come from
  * `wispMatchedNamesCte` (a loose index scan on the case-insensitive rule,
  * never `lower(r.name)` on the rows), and every bound is written on the raw
- * column, `r."timestamp" <op> <t> AT TIME ZONE 'UTC'`, which is exactly
- * `(r."timestamp" AT TIME ZONE 'UTC') <op> <t>` (the conversion is an
- * order-preserving bijection). The converted bound is computed once, as a
+ * column, `r."timestamp" <op> CAST(<t> AS timestamp)` (the column's own
+ * frame, see the clock). The converted bound is computed once, as a
  * column of a MATERIALIZED CTE (an inlined CTE would put the expression
  * back into the row qual), and the row qual compares the raw column with
  * that column: under forced row-level security the index can apply only
- * a leakproof qual ahead of the policy, and `timezone()` / interval arithmetic
+ * a leakproof qual ahead of the policy, and the cast / interval arithmetic
  * are not leakproof — written inline they would be applied as a filter after
  * reading every row of the name. Each question is the FIRST
  * row of a range per name (`firstRowPerName`, LATERAL … LIMIT 1): the
  * retention proof, any row before the claim; self-recovery, a running row in
- * [claim, C]; R1 and R2, the oldest rows in (C, phase-1 deadline] (an R1
- * after the deadline leaves no R2 inside it either); the hold window, a
+ * [claim, C]; R1 and R2, the oldest running rows in (C, phase-1 deadline]
+ * (an R1 after the deadline leaves no R2 inside it either; the deadline is
+ * capped at the read's clock plus `WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS`, so
+ * a row stamped in the future is never recovery); the hold window, a
  * stopped row in (recovery, due_at]; the endpoint, the newest running/stopped
  * row in [due_at - SWEEP_PROBE_FRESHNESS_MS, due_at] (an older endpoint is
  * not fresh, so it could only answer "not held").
@@ -122,14 +145,16 @@ import {
   wispServiceNameRule,
   type WispNameRule,
 } from './effectIdentity';
-import { wispMatchedNamesCte } from './serviceChecks';
+import { WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS, wispMatchedNamesCte } from './serviceChecks';
 
 /** Rows of one batch, re-sent by the agent's retry, are ingested within this of each other (see header). */
 export const WISP_SAME_PASS_WINDOW_SECONDS = 30;
 
 /**
  * Phase 2 decides only this long after `due_at` (see header). A heartbeat's
- * check-row insert is one short statement; two minutes covers its commit.
+ * check-row insert is one device lookup and one insert; two minutes covers its
+ * commit in normal operation. It is a margin, not a bound: nothing caps how
+ * long that transaction stays open (see header).
  */
 export const WISP_VERDICT_SETTLE_SECONDS = 120;
 
@@ -229,7 +254,7 @@ export async function loadWispWatchTarget(watch: {
 /**
  * `r."timestamp" <op> <bound>`: a bound on the raw column. `bound` is a
  * `timestamp without time zone` COLUMN of a CTE, computed there as
- * `<timestamptz> AT TIME ZONE 'UTC'` (see header), so this qual is one
+ * `CAST(<timestamptz> AS timestamp)` (see header), so this qual is one
  * leakproof comparison with a parameter and the index can apply it.
  */
 function ingested(op: '<' | '<=' | '>' | '>=', bound: SQL): SQL {
@@ -258,7 +283,7 @@ function firstRowPerName(
     SELECT x.status, x.at
       FROM wisp_names n
      CROSS JOIN LATERAL (
-       SELECT r.status::text AS status, (r."timestamp" AT TIME ZONE 'UTC') AS at
+       SELECT r.status::text AS status, CAST(r."timestamp" AS timestamptz) AS at
          FROM service_process_check_results r
          JOIN devices d ON d.id = r.device_id
         WHERE r.device_id = ${target.deviceId} AND r.name = n.name
@@ -300,10 +325,13 @@ export async function readWispPhase1Evidence(
     WITH RECURSIVE ${namesCte(target)},
     a AS MATERIALIZED (
       SELECT w.created_at + make_interval(hours => ${recoveryTimeoutHours}::int) AS deadline,
-             -- The instants on the raw column's scale (see header).
-             i.execution_started_at AT TIME ZONE 'UTC' AS claim_ts,
-             i.status_changed_at AT TIME ZONE 'UTC' AS done_ts,
-             (w.created_at + make_interval(hours => ${recoveryTimeoutHours}::int)) AT TIME ZONE 'UTC' AS deadline_ts
+             -- The instants on the raw column's scale (see header). A row
+             -- stamped after the read's clock (plus the skew) is never read.
+             CAST(i.execution_started_at AS timestamp) AS claim_ts,
+             CAST(i.status_changed_at AS timestamp) AS done_ts,
+             CAST(least(w.created_at + make_interval(hours => ${recoveryTimeoutHours}::int),
+                        statement_timestamp() + make_interval(secs => ${WISP_SERVICE_CHECK_FUTURE_SKEW_SECONDS}::double precision))
+                  AS timestamp) AS deadline_ts
         FROM ai_agent_fix_watches w
         JOIN action_intents i ON i.id = w.intent_id AND i.org_id = w.org_id
        WHERE w.id = ${target.watchId}
@@ -311,16 +339,18 @@ export async function readWispPhase1Evidence(
          AND i.status = 'completed'
          AND i.execution_started_at IS NOT NULL
     ),
-    -- R1's ingestion time + the same-pass window, on the raw column's scale.
+    -- R1 (the first running row after C) + the same-pass window, on the raw column's scale.
     r1 AS MATERIALIZED (
-      SELECT (SELECT (min(e.at) + make_interval(secs => ${WISP_SAME_PASS_WINDOW_SECONDS}::double precision)) AT TIME ZONE 'UTC'
-                FROM (${firstRowPerName(target, sql`${ingested('>', sql`a.done_ts`)} AND ${ingested('<=', sql`a.deadline_ts`)}`, 'oldest')}) e
+      SELECT (SELECT CAST(min(e.at) + make_interval(secs => ${WISP_SAME_PASS_WINDOW_SECONDS}::double precision) AS timestamp)
+                FROM (${firstRowPerName(target, sql`r.status = 'running'
+                 AND ${ingested('>', sql`a.done_ts`)} AND ${ingested('<=', sql`a.deadline_ts`)}`, 'oldest')}) e
              ) AS after_ts
         FROM a
     )
     SELECT
       EXISTS (${firstRowPerName(target, ingested('<', sql`a.claim_ts`), 'oldest')}) AS window_intact,
-      EXISTS (${firstRowPerName(target, sql`r.status = 'running'
+      -- Running, or stopped and restarted by the agent's own monitor.
+      EXISTS (${firstRowPerName(target, sql`(r.status = 'running' OR (r.status = 'stopped' AND r.auto_restart_succeeded IS TRUE))
                  AND ${ingested('>=', sql`a.claim_ts`)} AND ${ingested('<=', sql`a.done_ts`)}`, 'oldest')}) AS self_recovered,
       (SELECT min(e.at)
          FROM (${firstRowPerName(target, sql`r.status = 'running'
@@ -355,10 +385,10 @@ export async function readWispPhase2Evidence(target: WispWatchTarget): Promise<W
     a AS MATERIALIZED (
       SELECT w.due_at AS due,
              -- The instants on the raw column's scale (see header).
-             i.execution_started_at AT TIME ZONE 'UTC' AS claim_ts,
-             w.recovery_observed_at AT TIME ZONE 'UTC' AS rec_ts,
-             w.due_at AT TIME ZONE 'UTC' AS due_ts,
-             (w.due_at - make_interval(secs => ${SWEEP_PROBE_FRESHNESS_MS / 1000}::double precision)) AT TIME ZONE 'UTC' AS fresh_from_ts
+             CAST(i.execution_started_at AS timestamp) AS claim_ts,
+             CAST(w.recovery_observed_at AS timestamp) AS rec_ts,
+             CAST(w.due_at AS timestamp) AS due_ts,
+             CAST(w.due_at - make_interval(secs => ${SWEEP_PROBE_FRESHNESS_MS / 1000}::double precision) AS timestamp) AS fresh_from_ts
         FROM ai_agent_fix_watches w
         JOIN action_intents i ON i.id = w.intent_id AND i.org_id = w.org_id
        WHERE w.id = ${target.watchId}

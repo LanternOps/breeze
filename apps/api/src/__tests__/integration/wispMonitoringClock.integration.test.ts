@@ -1,14 +1,18 @@
 /**
- * #12956 W02 Task 8 (R4) — the clock Wisp verification reads.
+ * #12956 W02 Task 8 (R4) — the clock Wisp's release check and verification
+ * read.
  *
  * `service_process_check_results."timestamp"` is `timestamp without time
  * zone DEFAULT now()`: the server's ingestion time, written by the heartbeat
- * route with no explicit timestamp. Every Wisp verification query reads it as
- * `(r."timestamp" AT TIME ZONE 'UTC')` and compares it with `timestamptz`
- * values in SQL. That is only right if the API's database sessions run in UTC;
- * a non-UTC session time zone would store local wall-clock time and shift every
- * boundary by the offset. This suite writes a row the way an agent does —
- * through the route — and fails if the stored value is not UTC.
+ * route with no explicit timestamp, so it holds the WRITING session's
+ * wall-clock time in that session's `TimeZone`. On a database whose default
+ * time zone is not UTC (a self-hoster's external Postgres) that is local time.
+ * The API never sets `TimeZone` per session, so the writer and every reader
+ * take the same database default, and the Wisp reads compare the column in
+ * that frame. These cases run the writer and the reader in non-UTC zones:
+ * reading the column as UTC would make a 45-minute-old sample look fresh on a
+ * zone east of UTC and a 1-minute-old sample look stale on one west of it.
+ * Fixed-offset zones, so no case depends on a DST change.
  */
 import './setup';
 import { getTestDb } from './setup';
@@ -16,15 +20,56 @@ import { getTestDb } from './setup';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { sql } from 'drizzle-orm';
+import { db, withSystemDbAccessContext } from '../../db';
 import { heartbeatRoutes } from '../../routes/agents/heartbeat';
+import { decideWispRestartRelease, readNewestServiceSample } from '../../services/wisp/serviceChecks';
 import { createDevice, createOrganization, createPartner, createSite, deviceAgentId } from './db-utils';
 
+async function world() {
+  const partner = await createPartner();
+  const org = await createOrganization({ partnerId: partner.id });
+  const site = await createSite({ orgId: org.id });
+  const device = await createDevice({ orgId: org.id, siteId: site.id });
+  return { partner, org, site, device };
+}
+
+/**
+ * A heartbeat's row, written in a session whose time zone is `zone`: the
+ * session's wall clock `ageSeconds` ago (negative: ahead of it). Age 0 takes
+ * the column's own `DEFAULT now()`.
+ */
+async function writeInZone(
+  zone: string,
+  w: { orgId: string; deviceId: string },
+  status: 'running' | 'stopped',
+  ageSeconds: number,
+): Promise<void> {
+  await getTestDb().transaction(async (tx) => {
+    await tx.execute(sql.raw(`SET LOCAL TIME ZONE '${zone}'`));
+    if (ageSeconds === 0) {
+      await tx.execute(sql`
+        INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status)
+        VALUES (${w.orgId}, ${w.deviceId}, 'service', 'Spooler', ${status}::check_result_status)`);
+      return;
+    }
+    await tx.execute(sql`
+      INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status, "timestamp")
+      VALUES (${w.orgId}, ${w.deviceId}, 'service', 'Spooler', ${status}::check_result_status,
+              CAST(now() - make_interval(secs => ${ageSeconds}::double precision) AS timestamp))`);
+  });
+}
+
+/** The release check, read in a system transaction whose session time zone is `zone`. */
+function releaseInZone(zone: string, w: { orgId: string; deviceId: string }) {
+  return withSystemDbAccessContext(async () => {
+    await db.execute(sql.raw(`SET LOCAL TIME ZONE '${zone}'`));
+    return decideWispRestartRelease(await readNewestServiceSample({ orgId: w.orgId, deviceId: w.deviceId, serviceName: 'Spooler' }));
+  });
+}
+
 describe('the monitoring clock', () => {
-  it('check rows are UTC', async () => {
-    const partner = await createPartner();
-    const org = await createOrganization({ partnerId: partner.id });
-    const site = await createSite({ orgId: org.id });
-    const device = await createDevice({ orgId: org.id, siteId: site.id });
+  it('the route stores the writing session\'s wall clock (it sends no timestamp)', async () => {
+    const { partner, org, site, device } = await world();
     const agentId = await deviceAgentId(device.id);
 
     const app = new Hono();
@@ -49,11 +94,36 @@ describe('the monitoring clock', () => {
     });
     expect(res.status, await res.clone().text()).toBe(200);
 
+    // Both pools take the database's default time zone.
     const rows = (await getTestDb().execute(sql`
-      SELECT abs(extract(epoch from ((r."timestamp" AT TIME ZONE 'UTC') - now())))::float8 AS skew
+      SELECT abs(extract(epoch from (r."timestamp" - LOCALTIMESTAMP)))::float8 AS skew
         FROM service_process_check_results r
        WHERE r.device_id = ${device.id} AND r.name = 'Spooler'`)) as unknown as Array<{ skew: number }>;
     expect(rows).toHaveLength(1);
     expect(Number(rows[0]!.skew)).toBeLessThan(5);
+  });
+
+  for (const zone of ['Asia/Tokyo', 'Etc/GMT+5']) {
+    it(`${zone}: a fresh stopped sample admits, a 45-minute-old one does not`, async () => {
+      const fresh = await world();
+      await writeInZone(zone, { orgId: fresh.org.id, deviceId: fresh.device.id }, 'stopped', 60);
+      expect(await releaseInZone(zone, { orgId: fresh.org.id, deviceId: fresh.device.id })).toEqual({ admit: true });
+
+      const viaDefault = await world();
+      await writeInZone(zone, { orgId: viaDefault.org.id, deviceId: viaDefault.device.id }, 'stopped', 0);
+      expect(await releaseInZone(zone, { orgId: viaDefault.org.id, deviceId: viaDefault.device.id })).toEqual({ admit: true });
+
+      const stale = await world();
+      await writeInZone(zone, { orgId: stale.org.id, deviceId: stale.device.id }, 'stopped', 45 * 60);
+      expect(await releaseInZone(zone, { orgId: stale.org.id, deviceId: stale.device.id }))
+        .toEqual({ admit: false, errorCode: 'wisp_service_unconfirmed' });
+    });
+  }
+
+  it('a sample stamped in the future beyond the skew is refused', async () => {
+    const w = await world();
+    await writeInZone('UTC', { orgId: w.org.id, deviceId: w.device.id }, 'stopped', -10 * 60);
+    expect(await releaseInZone('UTC', { orgId: w.org.id, deviceId: w.device.id }))
+      .toEqual({ admit: false, errorCode: 'wisp_service_unconfirmed' });
   });
 });
