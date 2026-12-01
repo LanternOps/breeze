@@ -61,12 +61,9 @@ describeIf('postgres.js: BEGIN pipelined behind a busy query', () => {
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
     process.on('unhandledRejection', onUnhandled);
     try {
-      // Open both connections first. While they are still connecting, a queued
-      // BEGIN is handed to a fresh socket with an empty pipeline and never
-      // reaches the short-circuit.
+      // Open both connections first, so BEGIN cannot land on a fresh socket.
       await Promise.all([sql`select pg_sleep(0.05)`, sql`select pg_sleep(0.05)`]);
-      // Both connections busy, each at its pipeline limit, so BEGIN is queued
-      // and then pipelined onto whichever connection frees up first.
+      // Both connections busy: BEGIN must still reserve the one it lands on.
       const busy = [sql`select pg_sleep(0.2), 1 as x`, sql`select pg_sleep(0.2), 1 as x`];
       for (const q of busy) q.then(() => {}, () => {});
       await new Promise((resolve) => setImmediate(resolve));
