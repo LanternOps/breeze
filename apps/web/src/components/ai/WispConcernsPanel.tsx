@@ -88,8 +88,8 @@ export function WispConcernsPanel({
   const [feedbackNote, setFeedbackNote] = useState('');
   const [busy, setBusy] = useState(false);
   // Discuss needs a live conversation to bring the concern into: the chat in
-  // Wisp mode on this grant. (It also keeps the button from looking up a
-  // grant per customer: under this grant every row's button is already live.)
+  // Wisp mode on this grant. Each row's button is told so (`grantLive`), so it
+  // asks the server nothing per row and never falls back to plain AI.
   const chatOnThisGrant = useAiStore((s) => s.wisp?.grantId === grantId && s.wisp.status === 'active');
 
   // Only the newest load may commit (grant switch, filter flip, unmount).
@@ -382,6 +382,8 @@ export function WispConcernsPanel({
                 text={t('wispConcerns.discuss')}
                 size="xs"
                 align="left"
+                grantLive
+                testId={`wisp-concern-discuss-${c.id}`}
               />
             )}
           </div>

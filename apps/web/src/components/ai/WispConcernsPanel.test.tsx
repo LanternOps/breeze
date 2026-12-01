@@ -63,6 +63,9 @@ describe('WispConcernsPanel: Discuss brings a concern into the chat', () => {
       text: 'Discuss',
       size: 'xs',
       align: 'left',
+      // The panel offers Discuss only beside a chat live on this grant, and says so.
+      grantLive: true,
+      testId: 'wisp-concern-discuss-a',
     });
   });
 

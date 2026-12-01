@@ -22,7 +22,7 @@ const SIZE_CLASSES = {
 
 /** Opens a draft about this record. Grant eligibility is only an affordance;
  * pinning and customer focus remain authorized by the server. */
-export default function WispTalkButton({ kind, id, orgId, label, size = 'md', text, draft, align = 'right' }: {
+export default function WispTalkButton({ kind, id, orgId, label, size = 'md', text, draft, align = 'right', grantLive = false, testId = 'wisp-talk-button' }: {
   kind: WispEntityKind;
   id: string;
   orgId: string | null;
@@ -34,13 +34,23 @@ export default function WispTalkButton({ kind, id, orgId, label, size = 'md', te
   draft?: string;
   /** Which edge the focus confirmation hangs from: `left` where the button sits at a clipping container's left edge. */
   align?: 'left' | 'right';
+  /**
+   * The host already knows the chat beside it is in Wisp mode on a live grant
+   * that covers this record (a concern card under that grant). The button then
+   * asks nothing and decides nothing: no Wisp-on request, no grant lookup, and
+   * never plain AI, which would take that chat out of Wisp mode. The server
+   * still authorizes the pin and the focus.
+   */
+  grantLive?: boolean;
+  /** One per row where a host renders several (`wisp-concern-discuss-<id>`). */
+  testId?: string;
 }) {
   const { t } = useTranslation('ai');
   const { can } = usePermissions();
   const canUseAi = can('ai_sessions', 'use');
   const claims = useJwtClaims();
   const partnerToken = claims.status === 'resolved' && claims.claims.scope === 'partner';
-  const serverOn = useWispEnabled({ enabled: partnerToken && canUseAi });
+  const serverOn = useWispEnabled({ enabled: !grantLive && partnerToken && canUseAi });
   const entitlement = useEntitlement('wisp');
   const wisp = useAiStore((s) => s.wisp);
   const talk = useAiStore((s) => s.talkToWispAbout);
@@ -60,6 +70,7 @@ export default function WispTalkButton({ kind, id, orgId, label, size = 'md', te
   }, []);
 
   useEffect(() => {
+    if (grantLive) return;
     if (!eligible || active) { setGrant(!!active && eligible); return; }
     let live = true;
     setGrant(null);
@@ -70,12 +81,13 @@ export default function WispTalkButton({ kind, id, orgId, label, size = 'md', te
       if (live) setGrant('failed');
     });
     return () => { live = false; };
-  }, [eligible, active, orgId, kind, id]);
+  }, [grantLive, eligible, active, orgId, kind, id]);
 
   const ownsRequest = busy && request?.target.kind === kind && request.target.id === id;
   ownedRequest.current = ownsRequest ? request : null;
-  if (!canUseAi || claims.status !== 'resolved' || (eligible && !active && grant === null)) return null;
-  const hasGrant = eligible && (active || grant === true);
+  if (!canUseAi) return null;
+  if (!grantLive && (claims.status !== 'resolved' || (eligible && !active && grant === null))) return null;
+  const hasGrant = grantLive || (eligible && (active || grant === true));
   const click = async () => {
     if (busy) return;
     setBusy(true);
@@ -96,7 +108,7 @@ export default function WispTalkButton({ kind, id, orgId, label, size = 'md', te
 
   return (
     <div className="relative inline-flex shrink-0">
-      <button type="button" data-testid="wisp-talk-button" disabled={busy}
+      <button type="button" data-testid={testId} disabled={busy}
         aria-expanded={ownsRequest ? true : undefined} aria-controls={ownsRequest ? `wisp-talk-focus-${kind}-${id}` : undefined}
         onClick={() => void click()}
         className={`inline-flex items-center whitespace-nowrap border transition hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default disabled:opacity-70 ${SIZE_CLASSES[size]}`}>

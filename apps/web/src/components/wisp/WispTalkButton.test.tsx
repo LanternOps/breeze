@@ -68,6 +68,46 @@ describe('WispTalkButton', () => {
     expect(await screen.findByTestId('wisp-talk-button')).toHaveTextContent('Ask AI about this');
   });
 
+  // A concern card renders one button per row beside a chat already in Wisp
+  // mode on the grant. The button's own lookups must not decide anything there:
+  // while one was pending it said "Ask AI about this" and a click left Wisp mode.
+  it.each([
+    ['the Wisp-on lookup has not answered', () => { h.server = false; }],
+    ['entitlements have not loaded', () => { h.entitlement = 'loading'; }],
+    ['the token claims have not resolved', () => { h.claims = { status: 'loading' }; }],
+  ])('grantLive: still Discuss, still Wisp, while %s', async (_why, arrange) => {
+    h.wisp = { threadId: 'store', grantId: 'g1', status: 'active' };
+    arrange();
+    render(<WispTalkButton {...target} text="Discuss" grantLive />);
+    const button = await screen.findByTestId('wisp-talk-button');
+    expect(button).toHaveTextContent('Discuss');
+    fireEvent.click(button);
+    await waitFor(() => expect(h.talk).toHaveBeenCalledWith(target));
+    expect(h.plain).not.toHaveBeenCalled();
+  });
+
+  it('grantLive: asks nothing (no Wisp-on request per row, no grant lookup)', async () => {
+    h.wisp = { threadId: 'store', grantId: 'g1', status: 'active' };
+    render(<><WispTalkButton {...target} grantLive /><WispTalkButton {...target} id="t2" grantLive /></>);
+    await waitFor(() => expect(screen.getAllByTestId('wisp-talk-button')).toHaveLength(2));
+    // `enabled: false` is the hook's "ask nothing" contract (wispVisibility.ts).
+    expect(h.visibilityOpts).toEqual({ enabled: false });
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+
+  it('grantLive does not lift the permission gate', () => {
+    h.canUseAi = false; h.wisp = { threadId: 'store', grantId: 'g1', status: 'active' };
+    render(<WispTalkButton {...target} grantLive />);
+    expect(screen.queryByTestId('wisp-talk-button')).toBeNull();
+  });
+
+  it('a host can give each button its own test id (one per concern row)', async () => {
+    h.wisp = { threadId: 'store', grantId: 'g1', status: 'active' };
+    render(<WispTalkButton {...target} testId="wisp-concern-discuss-c1" />);
+    expect(await screen.findByTestId('wisp-concern-discuss-c1')).toBeInTheDocument();
+    expect(screen.queryByTestId('wisp-talk-button')).toBeNull();
+  });
+
   it('align="left" anchors the focus confirmation to the left edge (a rail card would clip it otherwise)', async () => {
     h.wisp = { threadId: 'store', grantId: 'g1', status: 'active', focusOrgId: 'o0' };
     h.talk.mockImplementation(() => new Promise(() => {}));
