@@ -1,0 +1,160 @@
+/**
+ * Wisp W02 (#12956; plan D6, R4, R6, R10) — the release-time service check.
+ *
+ * Driven through a mocked `db.execute` and asserted on the COMPILED SQL as well
+ * as the answer: the org pin on both sides of the join, the device pin, the
+ * service-only watch type, the ephemeral exclusion, the UTC read of the
+ * timezone-less column and the platform name rule are the whole contract of the
+ * read, and an answer test alone would pass with any of them missing. Real
+ * Postgres behaviour (time zone, timeout, rollback) is in
+ * `wispRelease.integration.test.ts`.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const executed: unknown[] = [];
+let results: unknown[] = [];
+
+vi.mock('../../db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../db')>()),
+  db: {
+    execute: vi.fn((statement: unknown) => {
+      executed.push(statement);
+      const next = results.length > 0 ? results.shift() : [];
+      return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+    }),
+  },
+}));
+
+import {
+  decideWispRestartRelease,
+  readNewestServiceSample,
+  WISP_SERVICE_CHECK_TIMEOUT_MS,
+  type WispServiceSample,
+} from './serviceChecks';
+
+function sqlText(node: unknown): string {
+  if (!node || typeof node !== 'object') return '';
+  const n = node as Record<string, unknown>;
+  if (Array.isArray(n.queryChunks)) return n.queryChunks.map(sqlText).join(' ');
+  if (Array.isArray(n.value) && !('encoder' in n)) return (n.value as unknown[]).join('');
+  return '';
+}
+function boundParams(node: unknown, out: unknown[] = []): unknown[] {
+  if (typeof node === 'string' || typeof node === 'number' || typeof node === 'boolean') {
+    out.push(node);
+    return out;
+  }
+  if (!node || typeof node !== 'object') return out;
+  const n = node as Record<string, unknown>;
+  if (Array.isArray(n.queryChunks)) {
+    for (const chunk of n.queryChunks) boundParams(chunk, out);
+    return out;
+  }
+  if ('encoder' in n && 'value' in n) out.push(n.value);
+  return out;
+}
+const text = (i: number) => sqlText(executed[i]).replace(/\s+/g, ' ').toLowerCase();
+
+const ORG = '11111111-1111-4111-8111-111111111111';
+const DEV = '22222222-2222-4222-8222-222222222222';
+
+/** tighten (prior 0 = disabled), device row, sample row(s). */
+function prime(os: 'windows' | 'linux' | 'macos' | null, sample: Array<{ status: string; fresh: boolean }> = []) {
+  results = [[{ prior_ms: 0, applied: `${WISP_SERVICE_CHECK_TIMEOUT_MS}ms` }], os ? [{ os_type: os }] : [], ...(os ? [sample] : [])];
+}
+
+beforeEach(() => {
+  executed.length = 0;
+  results = [];
+});
+
+describe('readNewestServiceSample — the bounded read', () => {
+  it('bounds the read, pins org/device/service-only/non-ephemeral, reads the column as UTC, then restores the timeout', async () => {
+    prime('linux', [{ status: 'stopped', fresh: true }]);
+    await expect(readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'nginx.service' }))
+      .resolves.toEqual({ status: 'stopped', fresh: true, nameRule: 'exact' });
+
+    expect(executed).toHaveLength(4);
+    expect(text(0)).toContain("set_config( 'statement_timeout'");
+    expect(boundParams(executed[0])).toContain(WISP_SERVICE_CHECK_TIMEOUT_MS);
+
+    expect(text(1)).toContain('d.org_id =');
+    expect(text(1)).toContain('d.is_ephemeral = false');
+    expect(boundParams(executed[1])).toEqual([DEV, ORG]);
+
+    const read = text(2);
+    expect(read).toContain('r.org_id =');
+    expect(read).toContain('d.org_id =');
+    expect(read).toContain('r.device_id =');
+    expect(read).toContain("r.watch_type = 'service'");
+    expect(read).toContain('d.is_ephemeral = false');
+    expect(read).toContain(`(r."timestamp" at time zone 'utc') >= now() - make_interval(secs =>`);
+    expect(read).toContain('order by r."timestamp" desc, (r.status = \'stopped\') asc');
+    expect(boundParams(executed[2]).filter((p) => p === ORG)).toHaveLength(2);
+    expect(boundParams(executed[2])).toContain(1800);
+
+    // The terminal write that may follow is not bounded by the read's timeout.
+    expect(text(3)).toBe('set local statement_timeout = 0');
+  });
+
+  it('Windows: case-insensitive (`SPOOLER` rows answer a proposal of `Spooler`)', async () => {
+    prime('windows', [{ status: 'stopped', fresh: true }]);
+    const sample = await readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: ' Spooler ' });
+    expect(sample?.nameRule).toBe('case_insensitive');
+    expect(text(2)).toContain('lower(r.name) = lower(');
+    expect(boundParams(executed[2])).toContain('spooler');
+  });
+
+  it.each(['linux', 'macos'] as const)('%s: exact name', async (os) => {
+    prime(os, []);
+    await expect(readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'Spooler' })).resolves.toBeNull();
+    expect(text(2)).toContain('r.name =');
+    expect(text(2)).not.toContain('lower(');
+    expect(boundParams(executed[2])).toContain('Spooler');
+  });
+
+  it('no device row (gone, ephemeral, another org) → no sample, no sample read, timeout restored', async () => {
+    prime(null);
+    await expect(readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'Spooler' })).resolves.toBeNull();
+    expect(executed).toHaveLength(3);
+    expect(text(2)).toBe('set local statement_timeout = 0');
+  });
+
+  it('a stricter caller timeout is left in force (never widened, nothing to restore)', async () => {
+    results = [[{ prior_ms: 500 }], [{ os_type: 'linux' }], []];
+    await readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'x' });
+    expect(executed).toHaveLength(3);
+  });
+
+  it('a looser caller timeout is restored to its own value', async () => {
+    results = [[{ prior_ms: 30_000 }], [{ os_type: 'linux' }], []];
+    await readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'x' });
+    expect(text(3)).toBe('set local statement_timeout = 30000');
+  });
+
+  it('a statement timeout propagates (the caller\'s transaction rolls back; R10)', async () => {
+    const timeout = Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' });
+    results = [[{ prior_ms: 0 }], [{ os_type: 'windows' }], timeout];
+    await expect(readNewestServiceSample({ orgId: ORG, deviceId: DEV, serviceName: 'Spooler' })).rejects.toBe(timeout);
+  });
+});
+
+describe('decideWispRestartRelease — only a fresh stopped row admits (R4)', () => {
+  const s = (status: WispServiceSample['status'], fresh = true): WispServiceSample => ({ status, fresh, nameRule: 'exact' });
+
+  it('fresh stopped → admit', () => {
+    expect(decideWispRestartRelease(s('stopped'))).toEqual({ admit: true });
+  });
+  it('fresh running → wisp_service_running', () => {
+    expect(decideWispRestartRelease(s('running'))).toEqual({ admit: false, errorCode: 'wisp_service_running' });
+  });
+  it.each(['error', 'not_found'] as const)('fresh %s → wisp_service_unconfirmed (neither stopped nor running)', (status) => {
+    expect(decideWispRestartRelease(s(status))).toEqual({ admit: false, errorCode: 'wisp_service_unconfirmed' });
+  });
+  it.each(['stopped', 'running'] as const)('a stale %s row → wisp_service_unconfirmed', (status) => {
+    expect(decideWispRestartRelease(s(status, false))).toEqual({ admit: false, errorCode: 'wisp_service_unconfirmed' });
+  });
+  it('no row → wisp_service_unconfirmed', () => {
+    expect(decideWispRestartRelease(null)).toEqual({ admit: false, errorCode: 'wisp_service_unconfirmed' });
+  });
+});

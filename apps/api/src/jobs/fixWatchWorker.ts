@@ -71,10 +71,13 @@ import {
   checkFixWatchPhase2,
   createFixWatchRow,
   FIX_HOLD_MINUTES,
+  listOverdueWispWatchingWatches,
   listPendingWatchesForRecovery,
+  OVERDUE_WATCHING_SWEEP_PAGE,
   STRANDED_WATCH_SWEEP_PAGE,
   type FinishedRunForWatch,
   type FixWatchOutcomeInput,
+  type OverdueWatchingCursor,
   type PendingWatchCursor,
 } from '../services/aiAgents/fixWatch';
 import { fixWatchQueueJobDataSchema, type FixWatchQueueJobData } from './queueSchemas';
@@ -272,11 +275,15 @@ const STRANDED_WATCH_SWEEP_MAX_PAGES = 25;
 let recoveryCursor: PendingWatchCursor | null = null;
 
 /**
- * Re-enqueues phase 1 for every watch stranded in `pending` — see the module
- * header for the two ways that happens. Returns how many watches actually
- * got a NEW job, which is a repair count, not a candidate count: healthy
- * watches (the overwhelming majority of any `pending` page) are skipped by
- * `reviveStrandedPhase1`'s Redis probe and never counted or logged.
+ * The `recover` phase. Two pages:
+ *  1. re-enqueues phase 1 for every watch stranded in `pending` — see the
+ *     module header for the two ways that happens;
+ *  2. evaluates every Wisp watch stranded in `watching` well past its
+ *     `due_at` (#12956 W02, `evaluateOverdueWispWatches`).
+ * Returns page 1's count: how many watches actually got a NEW job, which is a
+ * repair count, not a candidate count: healthy watches (the overwhelming
+ * majority of any `pending` page) are skipped by `reviveStrandedPhase1`'s
+ * Redis probe and never counted or logged.
  *
  * A failure PROPAGATES: this runs as a BullMQ job, so its own
  * attempts/backoff (and the next 2-minute tick) are the retry lane — and the
@@ -284,6 +291,89 @@ let recoveryCursor: PendingWatchCursor | null = null;
  * batch identically.
  */
 export async function recoverStrandedFixWatches(): Promise<number> {
+  // Two independent pages: a Redis failure on the pending page must not keep
+  // an overdue Wisp verdict from being rendered, nor the reverse. The first
+  // failure is rethrown after both ran, so the job still fails loudly.
+  let failure: unknown = null;
+  let repaired = 0;
+  try {
+    repaired = await revivePendingFixWatches();
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    await evaluateOverdueWispWatches();
+  } catch (error) {
+    failure ??= error;
+  }
+  if (failure !== null) throw failure;
+  return repaired;
+}
+
+/** Overdue-watching pages one tick reads (#12956 W02); same resume-from-cursor
+ *  rule as the pending page budget. */
+const OVERDUE_WATCHING_SWEEP_MAX_PAGES = 4;
+
+/** Where the previous tick's overdue page stopped; same lifetime as `recoveryCursor`. */
+let overdueCursor: OverdueWatchingCursor | null = null;
+
+/**
+ * The second page of `recover` (#12956 W02, R5): every Wisp watch still
+ * `watching` well past its `due_at` is evaluated now. Its phase-2 job was
+ * lost (attempts exhausted, or the enqueue after phase 1 never landed), and
+ * nothing else would ever render the verdict its attempt's suspension and
+ * effect guard depend on. Phase 2 reads only the bounded window
+ * `(recovery, due_at]` plus the retention proof, so a late evaluation gives
+ * the same verdict an on-time one would have.
+ *
+ * Each page is read in its own system transaction, and each watch is
+ * evaluated by `checkFixWatchPhase2` in ITS own transaction — one watch per
+ * transaction. A watch that fails is reported and skipped, so one bad row
+ * cannot block the rest; the next pass over the set retries it. Budgeted per
+ * tick and resumed from the cursor. Returns how many watches were evaluated.
+ */
+export async function evaluateOverdueWispWatches(): Promise<number> {
+  let cursor = overdueCursor;
+  let pages = 0;
+  let evaluated = 0;
+
+  for (;;) {
+    const page = await listOverdueWispWatchingWatches(cursor);
+    for (const row of page) {
+      try {
+        const result = await checkFixWatchPhase2(row.id);
+        if (result.action !== 'not_found' && result.action !== 'not_due') evaluated += 1;
+      } catch (error) {
+        console.error('[fixWatchWorker] overdue Wisp watch evaluation failed — retried on a later pass', {
+          watchId: row.id, error,
+        });
+        captureException(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+    pages += 1;
+
+    if (page.length < OVERDUE_WATCHING_SWEEP_PAGE) {
+      cursor = null;
+      break;
+    }
+    cursor = page[page.length - 1] ?? null;
+    if (pages >= OVERDUE_WATCHING_SWEEP_MAX_PAGES) {
+      console.warn('[fixWatchWorker] overdue Wisp watch sweep hit its page budget — resuming from the cursor next tick', {
+        evaluated,
+      });
+      break;
+    }
+  }
+
+  overdueCursor = cursor;
+  if (evaluated > 0) {
+    console.warn('[fixWatchWorker] evaluated overdue Wisp fix watches', { evaluated });
+  }
+  return evaluated;
+}
+
+/** The pending page of `recover`: re-enqueues phase 1 for stranded `pending` watches. */
+async function revivePendingFixWatches(): Promise<number> {
   let cursor = recoveryCursor;
   let pages = 0;
   let scanned = 0;
@@ -421,6 +511,7 @@ export async function initializeFixWatchWorker(): Promise<void> {
 
 export async function shutdownFixWatchWorker(): Promise<void> {
   recoveryCursor = null;
+  overdueCursor = null;
   if (fixWatchWorker) {
     await fixWatchWorker.close();
     fixWatchWorker = null;

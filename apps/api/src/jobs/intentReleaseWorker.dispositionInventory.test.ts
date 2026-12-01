@@ -80,6 +80,10 @@ const TERMINALIZE_CALLS: Record<string, Entry> = {
   'releaseInvokedFlowIntent::completed': { disposition: 'never a Wisp intent: an invoked-flow release', count: 1 },
   'releaseApprovedIntent::failed': { disposition: 'from the classifier (wispDispatch in the patch)', count: 1 },
   'releaseApprovedIntent::completed': { disposition: 'from the classifier (wispDispatch in the patch)', count: 1 },
+  // #12956 W02 Task 7 (plan D6): the stale-approval refusal of a Wisp restart
+  // (wisp_service_running / wisp_service_unconfirmed), written in the claim
+  // transaction before anything is sent.
+  'claimWispServiceRestart::failed': { disposition: 'not_dispatched', count: 1 },
 };
 
 /** `transitionIntent(` calls in the inline chat release (aiAgentSdk.ts), keyed by function. */
@@ -169,6 +173,11 @@ describe('intentReleaseWorker — every terminal write records a Wisp dispositio
       const entry = TERMINALIZE_CALLS[site.key]!;
       if (entry.disposition.startsWith('never a Wisp intent')) continue;
       expect(objectHasProperty(site.args[2], 'wispDispatch'), `${site.key} patch carries wispDispatch`).toBe(true);
+      if (entry.disposition === 'not_dispatched') {
+        // A stop before anything was sent: the classifier's `not_run` evidence, and no `executedAt`.
+        expect(site.args[2]!.getText(site.sf).replace(/\s+/g, ' '), site.key).toContain("wispDispatchFor({ kind: 'not_run' })");
+        expect(objectHasProperty(site.args[2], 'executedAt'), `${site.key} stamps no executedAt`).toBe(false);
+      }
     }
   });
 

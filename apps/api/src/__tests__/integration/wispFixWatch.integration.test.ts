@@ -1,0 +1,591 @@
+/**
+ * #12956 W02 Task 8 (R4, R5, R6) — a released Wisp restart is verified from
+ * service checks, on a live database.
+ *
+ * The watch is the one the release worker opens from the claimed row
+ * (`createSweepFixWatchRow`, `subject_kind 'service_down'`, `subject_key` =
+ * the first 200 characters of the name). What makes it a WISP watch is its
+ * intent's `trigger_kind = 'wisp_assessment'`; a sweep watch with the same
+ * shape keeps today's probe (last case).
+ *
+ * Time. `service_process_check_results."timestamp"` is the server's ingestion
+ * time, `timestamp without time zone`, UTC. Every row here is inserted with a
+ * timestamp computed IN SQL from the attempt's own anchors:
+ *   claim = action_intents.execution_started_at,
+ *   done  = action_intents.status_changed_at of the terminal transition (C),
+ *   rec   = ai_agent_fix_watches.recovery_observed_at,
+ *   due   = ai_agent_fix_watches.due_at,
+ * so no boundary passes through a JavaScript Date. An attempt is seeded the
+ * way the release worker leaves it (executing → completed with its
+ * disposition, in system scope, which stamps `status_changed_at`), and then
+ * every timestamp of that attempt is moved back by a fixed interval with
+ * triggers off (`session_replication_role = replica`, superuser, one
+ * transaction) — the plan's own "test-only update with triggers off" — so the
+ * hold window is already over when phase 2 runs.
+ *
+ * Several attempts share one device; each uses its own service name, so their
+ * rows never mix.
+ *
+ * Lives under `src/__tests__/integration/` (the integration runner's include;
+ * `./setup` truncates the tenant tables before each test).
+ */
+import './setup';
+import { getTestDb } from './setup';
+
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { sql, type SQL } from 'drizzle-orm';
+import { db, withSystemDbAccessContext } from '../../db';
+import { actionIntents, aiAgentRuns, aiAgents } from '../../db/schema';
+import type { NewActionIntent } from '../../db/schema/actionIntents';
+import {
+  checkFixWatchPhase1,
+  checkFixWatchPhase2,
+  createSweepFixWatchRow,
+} from '../../services/aiAgents/fixWatch';
+import { recoverStrandedFixWatches } from '../../jobs/fixWatchWorker';
+import { createOrganization, createPartner, createSite, createUser } from './db-utils';
+
+const OP_KEY = 'manage_services:restart';
+const EFFECT_KEY = `sha256:${'b'.repeat(64)}`;
+/** Every seeded attempt is moved this far into the past (see the header). */
+const DEFAULT_BACKDATE = '4 hours';
+
+interface World {
+  orgId: string;
+  partnerId: string;
+  userId: string;
+  agentId: string;
+  deviceId: string;
+}
+
+interface Attempt {
+  intentId: string;
+  runId: string;
+  watchId: string;
+  name: string;
+  world: World;
+}
+
+type Anchor = 'claim' | 'done' | 'rec' | 'due';
+type Status = 'running' | 'stopped' | 'error' | 'not_found';
+
+async function seedWorld(osType: 'windows' | 'linux' = 'windows'): Promise<World> {
+  const adminDb = getTestDb();
+  const partner = await createPartner();
+  const org = await createOrganization({ partnerId: partner.id });
+  const site = await createSite({ orgId: org.id });
+  const user = await createUser({ partnerId: partner.id, orgId: org.id, email: `wisp-watch-${randomUUID()}@example.com` });
+  const id8 = randomUUID().slice(0, 8);
+  const [device] = (await adminDb.execute(sql`
+    INSERT INTO devices (org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version)
+    VALUES (${org.id}, ${site.id}, ${`agent-${randomUUID()}`}, ${`wisp-watch-${id8}`}, ${osType}, '1', 'amd64', '2.0.0')
+    RETURNING id
+  `)) as unknown as Array<{ id: string }>;
+  const [agent] = await withSystemDbAccessContext(() =>
+    db
+      .insert(aiAgents)
+      .values({ orgId: org.id, partnerId: null, kind: 'triage', name: 'Wisp watch', createdBy: user.id })
+      .returning({ id: aiAgents.id }),
+  );
+  return { orgId: org.id, partnerId: partner.id, userId: user.id, agentId: agent!.id, deviceId: device!.id };
+}
+
+/** One run and one intent row under it, inserted in system scope. */
+async function seedIntentRow(w: World, name: string, over: Partial<NewActionIntent>): Promise<{ intentId: string; runId: string }> {
+  return withSystemDbAccessContext(async () => {
+    const [run] = await db
+      .insert(aiAgentRuns)
+      .values({
+        agentId: w.agentId,
+        orgId: w.orgId,
+        triggerKind: 'alert',
+        dedupeKey: `wisp-watch-${randomUUID()}`,
+        modeAtStart: 'shadow',
+        // Recipients resolve to nobody: the recurrence notice runs and sends nothing.
+        policySnapshot: { schemaVersion: 1, effective: { recipients: { userIds: [], roleIds: [] } } } as never,
+      })
+      .returning({ id: aiAgentRuns.id });
+    const values: NewActionIntent = {
+      orgId: w.orgId,
+      partnerId: w.partnerId,
+      requestedByUserId: null,
+      requestingApiKeyId: null,
+      requestingAgentRunId: run!.id,
+      source: 'ai_agent',
+      originPrincipalKind: 'ai_agent',
+      originPrincipalId: w.agentId,
+      actionName: 'manage_services',
+      actionVersion: 1,
+      arguments: { deviceId: w.deviceId, action: 'restart', serviceName: name },
+      argumentDigest: 'b'.repeat(64),
+      targetSummary: 'Restart a service',
+      impactSummary: 'The service restarts',
+      reason: 'Wisp fix-watch fixture',
+      riskTier: 3,
+      idempotencyKey: `wisp-proposal:${run!.id}:0`,
+      correlationId: randomUUID(),
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      scopeKind: 'device',
+      scopeDeviceId: w.deviceId,
+      decidedByUserId: w.userId,
+      ...over,
+    };
+    const [row] = await db.insert(actionIntents).values(values).returning({ id: actionIntents.id });
+    return { intentId: row!.id, runId: run!.id };
+  });
+}
+
+/** The watch exactly as the release worker opens it from the claimed row. */
+async function openWatch(w: World, intentId: string, runId: string, name: string): Promise<string> {
+  const watchId = await withSystemDbAccessContext(() =>
+    createSweepFixWatchRow({
+      intentId,
+      orgId: w.orgId,
+      runId,
+      agentId: w.agentId,
+      deviceId: w.deviceId,
+      subjectKind: 'service_down',
+      subjectKey: name.slice(0, 200),
+      opKey: OP_KEY,
+    }),
+  );
+  expect(watchId).toBeTruthy();
+  return watchId!;
+}
+
+/** Moves every timestamp of one attempt (intent and watch) back by `by`, triggers off. */
+async function backdate(intentId: string, watchId: string, by: string): Promise<void> {
+  await getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx.execute(sql`
+      UPDATE action_intents
+         SET execution_started_at = execution_started_at - ${by}::interval,
+             executed_at = executed_at - ${by}::interval,
+             status_changed_at = status_changed_at - ${by}::interval,
+             created_at = created_at - ${by}::interval
+       WHERE id = ${intentId}`);
+    await tx.execute(sql`
+      UPDATE ai_agent_fix_watches
+         SET created_at = created_at - ${by}::interval
+       WHERE id = ${watchId}`);
+  });
+}
+
+/**
+ * A completed, dispatched Wisp restart of `name`, claimed two minutes before
+ * it completed, with its watch, all moved `backdate` into the past.
+ */
+async function seedAttempt(
+  w: World,
+  opts: { name?: string; backdate?: string | null } = {},
+): Promise<Attempt> {
+  const name = opts.name ?? `Svc-${randomUUID().slice(0, 8)}`;
+  const { intentId, runId } = await seedIntentRow(w, name, {
+    status: 'executing',
+    executionStartedAt: sql`now() - interval '2 minutes'` as unknown as Date,
+    triggerKind: 'wisp_assessment',
+    assessmentAutonomy: 'ask',
+    assessmentAutonomyReason: 'grant_live:ask',
+    wispOpKey: OP_KEY,
+    wispEffectKey: EFFECT_KEY,
+  });
+  // The release worker's terminal transition: system scope, one statement,
+  // disposition with the status change (the lifecycle trigger requires it).
+  await withSystemDbAccessContext(() =>
+    db.execute(sql`UPDATE action_intents
+                      SET status = 'completed', executed_at = now(), wisp_dispatch = 'dispatched'
+                    WHERE id = ${intentId}`),
+  );
+  const watchId = await openWatch(w, intentId, runId, name);
+  const by = opts.backdate === undefined ? DEFAULT_BACKDATE : opts.backdate;
+  if (by) await backdate(intentId, watchId, by);
+  return { intentId, runId, watchId, name, world: w };
+}
+
+function anchorSql(a: Attempt, anchor: Anchor): SQL {
+  switch (anchor) {
+    case 'claim':
+      return sql`(SELECT execution_started_at FROM action_intents WHERE id = ${a.intentId})`;
+    case 'done':
+      return sql`(SELECT status_changed_at FROM action_intents WHERE id = ${a.intentId})`;
+    case 'rec':
+      return sql`(SELECT recovery_observed_at FROM ai_agent_fix_watches WHERE id = ${a.watchId})`;
+    case 'due':
+      return sql`(SELECT due_at FROM ai_agent_fix_watches WHERE id = ${a.watchId})`;
+  }
+}
+
+/** One check row, ingested `offsetSec` seconds from an anchor (UTC, computed in SQL). */
+async function row(
+  a: Attempt,
+  status: Status,
+  anchor: Anchor,
+  offsetSec: number,
+  opts: { name?: string; watchType?: 'service' | 'process' } = {},
+): Promise<void> {
+  await getTestDb().execute(sql`
+    INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status, "timestamp")
+    VALUES (
+      ${a.world.orgId}, ${a.world.deviceId},
+      ${opts.watchType ?? 'service'}::monitoring_watch_type,
+      ${opts.name ?? a.name},
+      ${status}::check_result_status,
+      ((${anchorSql(a, anchor)}) + make_interval(secs => ${offsetSec}::double precision)) AT TIME ZONE 'UTC'
+    )`);
+}
+
+/** The stopped row that admitted the release: ingested before the claim. */
+async function proof(a: Attempt, name?: string): Promise<void> {
+  await row(a, 'stopped', 'claim', -300, { name });
+}
+
+/** Proof, then the pre-command sample and a later pass's running row → phase 1 records recovery at done + 60 s. */
+async function recover(a: Attempt, name?: string): Promise<void> {
+  await proof(a, name);
+  await row(a, 'running', 'done', 1, { name });
+  await row(a, 'running', 'done', 60, { name });
+  await expect(checkFixWatchPhase1(a.watchId)).resolves.toEqual({ action: 'recovered' });
+}
+
+async function watchOf(a: Attempt): Promise<{ state: string; recAtDonePlus: number | null; holdMinutes: number | null }> {
+  const [r] = (await getTestDb().execute(sql`
+    SELECT w.state,
+           extract(epoch from (w.recovery_observed_at - i.status_changed_at))::float8 AS rec_at_done_plus,
+           (extract(epoch from (w.due_at - w.recovery_observed_at)) / 60)::float8 AS hold_minutes
+      FROM ai_agent_fix_watches w
+      JOIN action_intents i ON i.id = w.intent_id
+     WHERE w.id = ${a.watchId}`)) as unknown as Array<{ state: string; rec_at_done_plus: number | null; hold_minutes: number | null }>;
+  return {
+    state: r!.state,
+    recAtDonePlus: r!.rec_at_done_plus === null ? null : Number(r!.rec_at_done_plus),
+    holdMinutes: r!.hold_minutes === null ? null : Number(r!.hold_minutes),
+  };
+}
+
+async function verdictOf(a: Attempt): Promise<{ verification: string | null; stamped: boolean }> {
+  const [r] = (await getTestDb().execute(sql`
+    SELECT wisp_verification, wisp_verified_at IS NOT NULL AS stamped FROM action_intents WHERE id = ${a.intentId}`,
+  )) as unknown as Array<{ wisp_verification: string | null; stamped: boolean }>;
+  return { verification: r!.wisp_verification, stamped: r!.stamped };
+}
+
+async function evidenceOf(a: Attempt): Promise<string[]> {
+  const rows = (await getTestDb().execute(sql`
+    SELECT metric FROM ai_agent_op_evidence
+     WHERE org_id = ${a.world.orgId} AND source_kind = 'watch' AND source_id LIKE ${`${a.watchId}%`}
+     ORDER BY metric`)) as unknown as Array<{ metric: string }>;
+  return rows.map((r) => r.metric);
+}
+
+async function expectVerdict(a: Attempt, state: string, verification: string, evidence: string[]): Promise<void> {
+  expect((await watchOf(a)).state).toBe(state);
+  expect(await verdictOf(a)).toEqual({ verification, stamped: true });
+  expect(await evidenceOf(a)).toEqual(evidence);
+}
+
+/** Deletes this attempt's rows older than the claim, as an age-based retention purge would. */
+async function purgeBeforeClaim(a: Attempt): Promise<void> {
+  await getTestDb().execute(sql`
+    DELETE FROM service_process_check_results
+     WHERE device_id = ${a.world.deviceId} AND name = ${a.name}
+       AND "timestamp" < (${anchorSql(a, 'claim')} AT TIME ZONE 'UTC')`);
+}
+
+describe('recovery needs a running observation provably after the command (R4)', () => {
+  it('pre-command running sample ingested late', async () => {
+    const w = await seedWorld();
+    const a = await seedAttempt(w);
+    await proof(a);
+    // The pass that observed this may have started before the command
+    // completed; it is ingested 1 s after C. Not recovery.
+    await row(a, 'running', 'done', 1);
+    await expect(checkFixWatchPhase1(a.watchId)).resolves.toEqual({ action: 'still_pending' });
+    expect((await watchOf(a)).state).toBe('pending');
+
+    // A row from a later pass: ingested more than 30 s after the first one.
+    await row(a, 'running', 'done', 45);
+    await expect(checkFixWatchPhase1(a.watchId)).resolves.toEqual({ action: 'recovered' });
+    const watch = await watchOf(a);
+    expect(watch.state).toBe('watching');
+    // recovery_observed_at is that row's ingestion time, due_at 60 min later, both from SQL.
+    expect(watch.recAtDonePlus).toBe(45);
+    expect(watch.holdMinutes).toBe(60);
+  });
+
+  it('a retried duplicate of a pre-command sample is not recovery', async () => {
+    const w = await seedWorld();
+    const a = await seedAttempt(w);
+    await proof(a);
+    // The agent's send retried after the server had committed the batch: the
+    // same observation, ingested twice inside the 15-second send window.
+    await row(a, 'running', 'done', 1);
+    await row(a, 'running', 'done', 6);
+    await expect(checkFixWatchPhase1(a.watchId)).resolves.toEqual({ action: 'still_pending' });
+    expect((await watchOf(a)).state).toBe('pending');
+    expect(await verdictOf(a)).toEqual({ verification: null, stamped: false });
+  });
+
+  it('self-recovery', async () => {
+    const w = await seedWorld();
+    const a = await seedAttempt(w);
+    await proof(a);
+    // Running between the claim and C: the service may have come back on its own.
+    await row(a, 'running', 'claim', 10);
+    await row(a, 'running', 'done', 1);
+    await row(a, 'running', 'done', 60);
+    await expect(checkFixWatchPhase1(a.watchId)).resolves.toEqual({ action: 'inconclusive' });
+    await expectVerdict(a, 'inconclusive', 'unknown', []);
+  });
+
+  it('inspection error is not evidence', async () => {
+    const w = await seedWorld();
+
+    // Only `error` rows after C: no recovery, and at the phase-1 deadline → unknown.
+    const onlyErrors = await seedAttempt(w, { backdate: '26 hours' });
+    await proof(onlyErrors);
+    await row(onlyErrors, 'error', 'done', 1);
+    await row(onlyErrors, 'error', 'done', 60);
+    await row(onlyErrors, 'error', 'done', 120);
+    await expect(checkFixWatchPhase1(onlyErrors.watchId)).resolves.toEqual({ action: 'timed_out' });
+    await expectVerdict(onlyErrors, 'inconclusive', 'unknown', []);
+
+    // An `error` row inside the hold window is not a recurrence.
+    const errorInWindow = await seedAttempt(w);
+    await recover(errorInWindow);
+    await row(errorInWindow, 'error', 'rec', 600);
+    await row(errorInWindow, 'not_found', 'rec', 900);
+    await row(errorInWindow, 'running', 'due', -300);
+    await expect(checkFixWatchPhase2(errorInWindow.watchId)).resolves.toEqual({ action: 'held_qualified' });
+    await expectVerdict(errorInWindow, 'held_qualified', 'held', ['verified']);
+  });
+
+  it('a process watch named like the service is ignored', async () => {
+    const w = await seedWorld();
+    const a = await seedAttempt(w);
+    await proof(a);
+    await row(a, 'running', 'done', 1, { watchType: 'process' });
+    await row(a, 'running', 'done', 60, { watchType: 'process' });
+    await expect(checkFixWatchPhase1(a.watchId)).resolves.toEqual({ action: 'still_pending' });
+
+    await row(a, 'running', 'done', 61);
+    await row(a, 'running', 'done', 120);
+    await expect(checkFixWatchPhase1(a.watchId)).resolves.toEqual({ action: 'recovered' });
+    await row(a, 'stopped', 'rec', 600, { watchType: 'process' });
+    await row(a, 'running', 'due', -300);
+    await expect(checkFixWatchPhase2(a.watchId)).resolves.toEqual({ action: 'held_qualified' });
+    await expectVerdict(a, 'held_qualified', 'held', ['verified']);
+  });
+});
+
+describe('the hold window (recovery, due_at]', () => {
+  it('a stopped row inside the window → did_not_hold', async () => {
+    const w = await seedWorld();
+    const inside = await seedAttempt(w);
+    await recover(inside);
+    await row(inside, 'stopped', 'rec', 1200);
+    await row(inside, 'running', 'due', -300);
+    await expect(checkFixWatchPhase2(inside.watchId)).resolves.toEqual({ action: 'recurred' });
+    await expectVerdict(inside, 'recurred', 'did_not_hold', ['recurred']);
+
+    // The window's upper bound is inclusive.
+    const atDue = await seedAttempt(w);
+    await recover(atDue);
+    await row(atDue, 'running', 'due', -300);
+    await row(atDue, 'stopped', 'due', 0);
+    await expect(checkFixWatchPhase2(atDue.watchId)).resolves.toEqual({ action: 'recurred' });
+    await expectVerdict(atDue, 'recurred', 'did_not_hold', ['recurred']);
+  });
+
+  it('a stopped row only after due_at → held', async () => {
+    const w = await seedWorld();
+    const a = await seedAttempt(w);
+    await recover(a);
+    await row(a, 'running', 'due', -300);
+    // Rows after due_at are never read: the service stopping later is a new outage.
+    await row(a, 'stopped', 'due', 1);
+    await row(a, 'stopped', 'due', 1800);
+    await expect(checkFixWatchPhase2(a.watchId)).resolves.toEqual({ action: 'held_qualified' });
+    await expectVerdict(a, 'held_qualified', 'held', ['verified']);
+  });
+
+  it('no row within freshness of due_at → unknown', async () => {
+    const w = await seedWorld();
+    const stale = await seedAttempt(w);
+    await recover(stale);
+    // 55 minutes before due_at: older than SWEEP_PROBE_FRESHNESS_MS (30 min).
+    await row(stale, 'running', 'rec', 300);
+    await expect(checkFixWatchPhase2(stale.watchId)).resolves.toEqual({ action: 'inconclusive' });
+    await expectVerdict(stale, 'inconclusive', 'unknown', []);
+
+    // Exactly SWEEP_PROBE_FRESHNESS_MS before due_at is still fresh.
+    const edge = await seedAttempt(w);
+    await recover(edge);
+    await row(edge, 'running', 'due', -1800);
+    await expect(checkFixWatchPhase2(edge.watchId)).resolves.toEqual({ action: 'held_qualified' });
+    await expectVerdict(edge, 'held_qualified', 'held', ['verified']);
+  });
+
+  it('a phase-2 job three hours late gives the same verdict', async () => {
+    const w = await seedWorld();
+    // due_at is about three hours ago (the attempt is moved four hours back).
+    const a = await seedAttempt(w);
+    await recover(a);
+    await row(a, 'stopped', 'rec', 1200);
+    await row(a, 'running', 'due', -300);
+    // Everything ingested since due_at says running; a late job that read the
+    // newest sample would call this held.
+    await row(a, 'running', 'due', 60);
+    await row(a, 'running', 'due', 7200);
+    await expect(checkFixWatchPhase2(a.watchId)).resolves.toEqual({ action: 'recurred' });
+    await expectVerdict(a, 'recurred', 'did_not_hold', ['recurred']);
+  });
+});
+
+describe('retention (R5)', () => {
+  it('retention reaching into the window yields unknown, never held', async () => {
+    const w = await seedWorld();
+
+    // The running endpoint survives; the proof row older than the window does not.
+    const purged = await seedAttempt(w);
+    await recover(purged);
+    await row(purged, 'running', 'due', -300);
+    await purgeBeforeClaim(purged);
+    await expect(checkFixWatchPhase2(purged.watchId)).resolves.toEqual({ action: 'inconclusive' });
+    await expectVerdict(purged, 'inconclusive', 'unknown', []);
+
+    // The same rows with the proof present → the real verdict.
+    const intact = await seedAttempt(w);
+    await recover(intact);
+    await row(intact, 'running', 'due', -300);
+    await expect(checkFixWatchPhase2(intact.watchId)).resolves.toEqual({ action: 'held_qualified' });
+    await expectVerdict(intact, 'held_qualified', 'held', ['verified']);
+
+    // Phase 1 reads the proof too: no row before the claim → no recovery.
+    const noProof = await seedAttempt(w);
+    await row(noProof, 'running', 'done', 1);
+    await row(noProof, 'running', 'done', 60);
+    await expect(checkFixWatchPhase1(noProof.watchId)).resolves.toEqual({ action: 'inconclusive' });
+    await expectVerdict(noProof, 'inconclusive', 'unknown', []);
+
+    // A stamped did_not_hold survives a later purge of every row.
+    const recurred = await seedAttempt(w);
+    await recover(recurred);
+    await row(recurred, 'stopped', 'rec', 1200);
+    await expect(checkFixWatchPhase2(recurred.watchId)).resolves.toEqual({ action: 'recurred' });
+    await getTestDb().execute(sql`DELETE FROM service_process_check_results WHERE device_id = ${w.deviceId} AND name = ${recurred.name}`);
+    await expect(checkFixWatchPhase2(recurred.watchId)).resolves.toEqual({ action: 'not_found' });
+    await expectVerdict(recurred, 'recurred', 'did_not_hold', ['recurred']);
+  });
+});
+
+describe('a lost job', () => {
+  it('a lost watching job is evaluated by recover', async () => {
+    const w = await seedWorld();
+    // Phase 1 recorded recovery and the phase-2 job was lost: due_at is ~3 h ago.
+    const lost = await seedAttempt(w);
+    await recover(lost);
+    await row(lost, 'running', 'due', -300);
+
+    // A watch still inside its hold window: due_at is in the future.
+    const current = await seedAttempt(w, { backdate: null });
+    await proof(current);
+    await row(current, 'running', 'done', 1);
+    await row(current, 'running', 'done', 60);
+    await expect(checkFixWatchPhase1(current.watchId)).resolves.toEqual({ action: 'recovered' });
+    // A phase-2 job that runs before due_at evaluates nothing and leaves the watch for recover.
+    await expect(checkFixWatchPhase2(current.watchId)).resolves.toEqual({ action: 'not_due' });
+
+    await recoverStrandedFixWatches();
+
+    await expectVerdict(lost, 'held_qualified', 'held', ['verified']);
+    expect((await watchOf(current)).state).toBe('watching');
+    expect(await verdictOf(current)).toEqual({ verification: null, stamped: false });
+  });
+});
+
+describe('the service name (R6)', () => {
+  // 255 characters, mixed case: subject_key keeps only the first 200.
+  const LONG_NAME = `Svc${'a'.repeat(252)}`;
+
+  it('a 255-character name is graded', async () => {
+    expect(LONG_NAME).toHaveLength(255);
+    const win = await seedWorld('windows');
+
+    const exact = await seedAttempt(win, { name: LONG_NAME });
+    await recover(exact);
+    await row(exact, 'running', 'due', -300);
+    await expect(checkFixWatchPhase2(exact.watchId)).resolves.toEqual({ action: 'held_qualified' });
+    await expectVerdict(exact, 'held_qualified', 'held', ['verified']);
+
+    // Windows service names are case-insensitive.
+    const winVariant = await seedAttempt(await seedWorld('windows'), { name: LONG_NAME });
+    await recover(winVariant, LONG_NAME.toUpperCase());
+    expect((await watchOf(winVariant)).state).toBe('watching');
+
+    // Linux unit names are not: the proof is the exact name, the later rows are a different unit.
+    const linux = await seedAttempt(await seedWorld('linux'), { name: LONG_NAME });
+    await proof(linux);
+    await row(linux, 'running', 'done', 1, { name: LONG_NAME.toUpperCase() });
+    await row(linux, 'running', 'done', 60, { name: LONG_NAME.toUpperCase() });
+    await expect(checkFixWatchPhase1(linux.watchId)).resolves.toEqual({ action: 'still_pending' });
+  });
+});
+
+describe('the verdict is stamped with the watch transition', () => {
+  it('a forced stamp failure rolls back the watch CAS', async () => {
+    const w = await seedWorld();
+    const a = await seedAttempt(w);
+    await recover(a);
+    await row(a, 'running', 'due', -300);
+
+    const fn = `wisp_watch_test_fail_${randomUUID().replace(/-/g, '')}`;
+    await getTestDb().execute(sql.raw(`
+      CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.id = '${a.intentId}'::uuid AND NEW.wisp_verification IS NOT NULL THEN
+          RAISE EXCEPTION 'forced stamp failure';
+        END IF;
+        RETURN NEW;
+      END $$`));
+    await getTestDb().execute(sql.raw(
+      `CREATE TRIGGER ${fn} BEFORE UPDATE ON action_intents FOR EACH ROW EXECUTE FUNCTION ${fn}()`));
+    try {
+      await expect(checkFixWatchPhase2(a.watchId)).rejects.toThrow();
+      expect((await watchOf(a)).state).toBe('watching');
+      expect(await verdictOf(a)).toEqual({ verification: null, stamped: false });
+      expect(await evidenceOf(a)).toEqual([]);
+    } finally {
+      await getTestDb().execute(sql.raw(`DROP TRIGGER IF EXISTS ${fn} ON action_intents`));
+      await getTestDb().execute(sql.raw(`DROP FUNCTION IF EXISTS ${fn}()`));
+    }
+
+    await expect(checkFixWatchPhase2(a.watchId)).resolves.toEqual({ action: 'held_qualified' });
+    await expectVerdict(a, 'held_qualified', 'held', ['verified']);
+  });
+});
+
+describe('sweep watches are unchanged', () => {
+  it('a sweep watch over the same rows behaves as today', async () => {
+    const w = await seedWorld();
+    const name = `Svc-${randomUUID().slice(0, 8)}`;
+    // A completed, non-Wisp intent with the same watch shape on the same device and name.
+    const { intentId, runId } = await seedIntentRow(w, name, { status: 'completed', executedAt: new Date() });
+    const sweepWatchId = await openWatch(w, intentId, runId, name);
+    const wisp = await seedAttempt(w, { name, backdate: null });
+    await proof(wisp);
+
+    // One fresh running row: the sweep probe calls that cleared; the Wisp watch needs a later pass.
+    await getTestDb().execute(sql`
+      INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status)
+      VALUES (${w.orgId}, ${w.deviceId}, 'service', ${name}, 'running')`);
+    await expect(checkFixWatchPhase1(sweepWatchId)).resolves.toEqual({ action: 'recovered' });
+    await expect(checkFixWatchPhase1(wisp.watchId)).resolves.toEqual({ action: 'still_pending' });
+
+    // Phase 2 of the sweep watch reads the newest fresh sample, at once.
+    await expect(checkFixWatchPhase2(sweepWatchId)).resolves.toEqual({ action: 'held_qualified' });
+    const [sweepIntent] = (await getTestDb().execute(sql`
+      SELECT wisp_verification FROM action_intents WHERE id = ${intentId}`)) as unknown as Array<{ wisp_verification: string | null }>;
+    expect(sweepIntent!.wisp_verification).toBeNull();
+  });
+});

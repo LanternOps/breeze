@@ -226,6 +226,8 @@ async function createApproved(s: Scenario): Promise<string> {
     toolName: TOOL_NAME,
     input: { deviceId: s.deviceId, action: 'restart', serviceName: SERVICE_NAME },
     source: 'ai_agent',
+    // A Wisp proposal always names its device (the release check reads it).
+    scope: { deviceId: s.deviceId },
   });
   expect(snapshot.status).toBe('pending_approval');
   const [approval] = await sys(() =>
@@ -265,6 +267,12 @@ async function stampWisp(intentId: string, o: { legacy?: boolean } = {}): Promis
 async function approvedWispIntent(s: Scenario, o: { legacy?: boolean } = {}): Promise<string> {
   const id = await createApproved(s);
   await stampWisp(id, o);
+  // #12956 W02 Task 7 (plan D6): a Wisp restart is sent only when monitoring
+  // shows the service stopped at release; this suite is about what happens
+  // after it is sent, so the service is down (a fresh `stopped` check, UTC).
+  await getTestDb().execute(sql`
+    INSERT INTO service_process_check_results (org_id, device_id, watch_type, name, status, "timestamp")
+    VALUES (${s.orgId}, ${s.deviceId}, 'service', ${SERVICE_NAME}, 'stopped', (now() AT TIME ZONE 'UTC') - interval '1 minute')`);
   const row = await readIntent(id);
   expect(row.triggerKind).toBe('wisp_assessment');
   expect(row.status).toBe('approved');

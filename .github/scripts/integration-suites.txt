@@ -491,3 +491,6 @@ suite wisp sources apps/api/src/routes/agentWs.ts
 suite wisp sources apps/api/src/services/agentCommandRelay.ts
 suite wisp sources apps/api/src/services/aiRemoteToolsPolicy.ts
 suite wisp sources apps/api/src/services/partnerTrust.commands.ts
+# W02 (#12956): wispFixWatch / wispMonitoringClock drive the fix watch and the heartbeat ingest route.
+suite wisp sources apps/api/src/services/aiAgents/fixWatch.ts
+suite wisp sources apps/api/src/routes/agents/heartbeat.ts

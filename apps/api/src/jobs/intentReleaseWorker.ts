@@ -1,5 +1,10 @@
 import { Job, Worker } from 'bullmq';
-import { parseSweepTriggerKey, type AiAgentRecipients, type WispDispatchDisposition } from '@breeze/shared';
+import {
+  isWispWatchableOpKey,
+  parseSweepTriggerKey,
+  type AiAgentRecipients,
+  type WispDispatchDisposition,
+} from '@breeze/shared';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { actionIntents, type ActionIntent, type ActionIntentStatus } from '../db/schema/actionIntents';
@@ -37,6 +42,7 @@ import {
 import { canonicalPolicyKey } from '../services/actionIntents/canonicalPolicyKey';
 import { classifyWispDisposition, type WispDispositionEvidence } from '../services/actionIntents/wispDisposition';
 import { wispOperationLockKey } from '../services/wisp/effectIdentity';
+import { decideWispRestartRelease, readNewestServiceSample } from '../services/wisp/serviceChecks';
 import type { DeviceCommandReport } from '../services/commandQueue';
 import { insertOpEvidence, intentEvidenceSourceId } from '../services/aiAgents/opEvidence';
 import { createIntentFixWatchRow, createSweepFixWatchRow } from '../services/aiAgents/fixWatch';
@@ -625,6 +631,67 @@ async function recordIntentTerminalEvidence(
 }
 
 /**
+ * #12956 W02 Task 7 (plan D6/D7, wave map C7) — the fix watch of a released
+ * Wisp attempt, opened inside the terminal transaction (`tx`, the watch arm's
+ * own savepoint).
+ *
+ * Every condition is read from the CLAIMED row in this transaction, never from
+ * the object the worker loaded while the row was still `approved`: that object
+ * has no `execution_started_at` (the claim stamped it) and no `wisp_dispatch`
+ * (the terminal CAS just wrote it). The watch is opened only when:
+ *  - the row is `completed` with `wisp_dispatch = 'dispatched'` (an accepted
+ *    agent result; a failed or indeterminate attempt has no fix to verify);
+ *  - the claim time is on the row (verification reads `execution_started_at`
+ *    as the start of its window);
+ *  - the operation is watchable (`WISP_WATCHABLE_OP_KEYS`);
+ *  - the row still targets a device (`scope_device_id` tombstones to NULL);
+ *  - `arguments.serviceName` is a non-empty string.
+ *
+ * `subject_key` is `varchar(200)` and is for display and the existing CHECK
+ * only: it holds the first 200 characters of the name. Verification grades the
+ * name from the intent's immutable `arguments` and identifies a Wisp watch by
+ * its intent's `trigger_kind` (plan D2, R6).
+ */
+async function openWispFixWatch(
+  intent: ActionIntent,
+  anchor: IntentEvidenceAnchor,
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+): Promise<string | null> {
+  if (!isWispWatchableOpKey(anchor.opKey)) return null;
+  const [claimed] = await tx
+    .select({
+      status: actionIntents.status,
+      wispDispatch: actionIntents.wispDispatch,
+      executionStartedAt: actionIntents.executionStartedAt,
+      scopeDeviceId: actionIntents.scopeDeviceId,
+      arguments: actionIntents.arguments,
+    })
+    .from(actionIntents)
+    .where(and(eq(actionIntents.id, intent.id), eq(actionIntents.orgId, intent.orgId)))
+    .limit(1);
+  if (!claimed) return null;
+  if (claimed.status !== 'completed' || claimed.wispDispatch !== 'dispatched') return null;
+  if (claimed.executionStartedAt == null || !claimed.scopeDeviceId) return null;
+  const serviceName = (claimed.arguments as Record<string, unknown> | null)?.serviceName;
+  if (typeof serviceName !== 'string' || serviceName.length === 0) return null;
+
+  return createSweepFixWatchRow(
+    {
+      intentId: intent.id,
+      orgId: intent.orgId,
+      runId: anchor.runId,
+      agentId: anchor.agentId,
+      deviceId: claimed.scopeDeviceId,
+      subjectKind: 'service_down',
+      // Code points, as `varchar(200)` counts them (never a split surrogate pair).
+      subjectKey: Array.from(serviceName).slice(0, 200).join(''),
+      opKey: anchor.opKey,
+    },
+    tx,
+  );
+}
+
+/**
  * Opens the VERIFICATION episode for a successfully released intent (P2-5
  * Task 5, #4192 — closes #4206), in its OWN SAVEPOINT nested inside the
  * terminal CAS's transaction. Returns the watch id whose phase-1 job the
@@ -714,15 +781,15 @@ async function watchReleasedIntent(
 
       // #12956 W01 — the Wisp arm (wave map C1c), BETWEEN the sweep arm and
       // the unconditional credit. A released Wisp-origin intent earns no
-      // unverified evidence (spec §4.5): with no watch to grade it, it credits
-      // NOTHING and returns null, as the sweep arm does when its watch cannot
-      // be created. The fallback below is closed for `wisp_assessment` only;
-      // every other origin keeps it (closing it everywhere is a separate
-      // change, spec §8 decision 7). The `executed` row written by
-      // `recordIntentTerminalEvidence` is unaffected. W02 puts the fix-watch
-      // inside this arm.
+      // unverified evidence (spec §4.5): it credits NOTHING here, ever. The
+      // fallback below is closed for `wisp_assessment` only; every other
+      // origin keeps it (closing it everywhere is a separate change, spec §8
+      // decision 7). The `executed` row written by `recordIntentTerminalEvidence`
+      // is unaffected. W02 (#12956 Task 7) opens the fix watch that will grade
+      // it, for a watchable operation that was dispatched; otherwise, and when
+      // creation fails, it returns null as the sweep arm does.
       if (anchor.triggerKind === 'wisp_assessment') {
-        return null;
+        return openWispFixWatch(intent, anchor, tx);
       }
 
       await insertOpEvidence(
@@ -1152,6 +1219,85 @@ export class FlowRunLeasedError extends Error {
   }
 }
 
+/** The op key whose Wisp release is decided by monitoring in its claim transaction. */
+const WISP_SERVICE_RESTART_OP_KEY = 'manage_services:restart';
+
+/** A Wisp `manage_services:restart` attempt (stored op key, or computed for a legacy row). */
+function isWispServiceRestart(intent: ActionIntent): boolean {
+  return isWispAttempt(intent) && wispOpKeyFor(intent) === WISP_SERVICE_RESTART_OP_KEY;
+}
+
+type WispRestartClaim =
+  | { outcome: 'lost' }
+  | { outcome: 'admitted' }
+  | { outcome: 'refused'; errorCode: string };
+
+/**
+ * #12956 W02 Task 7 (plan D6, wave map C7 "Stale approval"; R1, R4, R10) —
+ * the claim of a Wisp service restart, and the check that decides whether it
+ * may be sent, in ONE system transaction.
+ *
+ * An approval can be hours old. The restart is sent only when monitoring shows
+ * the service stopped NOW: only a fresh `stopped` row admits it
+ * (`decideWispRestartRelease`). Otherwise the attempt ends here, before
+ * anything is sent: `failed` with `wisp_service_running` (a fresh `running`
+ * row) or `wisp_service_unconfirmed` (no fresh row, `error`, `not_found`, no
+ * device or no service name), `wisp_dispatch = 'not_dispatched'`.
+ *
+ * 1. The claim (`approved -> executing`, the release deadline folded in).
+ *    A LOST claim returns at once, INSIDE the transaction, before any read or
+ *    write (R1): another worker owns the attempt, and a loser that went on to
+ *    read monitoring could refuse — and terminalize — an attempt the winner is
+ *    in the middle of sending.
+ * 2. The bounded read (`readNewestServiceSample`, 2 s `statement_timeout`).
+ *    A timeout or any other fault is NOT caught: it rolls back the whole
+ *    transaction, the claim included, so the intent stays `approved` and the
+ *    job's retry claims it again (R10). Nothing is half-done: the claim and a
+ *    refusal commit together or not at all.
+ * 3. A refusal is written by `terminalizeIntent` (the operation lock before
+ *    the CAS, the disposition in the CAS's own statement, the terminal outbox
+ *    event), which JOINS this transaction. It writes no `executedAt`, so it
+ *    earns no evidence and demotes nothing, and its post-commit notification
+ *    step has nothing to send.
+ *
+ * Admitted: the claim commits and the release proceeds. A crash after this
+ * point leaves `executing`, which the stale-executing reaper ends
+ * `indeterminate` (Task 6). The claim time is `execution_started_at`; the
+ * stopped row that admitted the release is what verification later reads as
+ * proof that retention has not touched its window (plan D7).
+ */
+async function claimWispServiceRestart(intent: ActionIntent): Promise<WispRestartClaim> {
+  return withSystemDbAccessContext(async (): Promise<WispRestartClaim> => {
+    const won = await transitionIntent(
+      intent.id,
+      'approved',
+      'executing',
+      { executedAt: null, executionStartedAt: new Date() },
+      { requireNotExpired: 'release' },
+    );
+    // R1: nothing below runs for a worker that lost the claim.
+    if (!won) return { outcome: 'lost' };
+
+    const args = (intent.arguments ?? {}) as Record<string, unknown>;
+    const serviceName = typeof args.serviceName === 'string' && args.serviceName.length > 0 ? args.serviceName : null;
+    // `scope_device_id` is immutable except for its tombstone to NULL; a NULL
+    // (device gone) or a missing name has no check to read → unconfirmed.
+    const sample = intent.scopeDeviceId && serviceName
+      ? await readNewestServiceSample({ orgId: intent.orgId, deviceId: intent.scopeDeviceId, serviceName })
+      : null;
+    const decision = decideWispRestartRelease(sample);
+    if (decision.admit) return { outcome: 'admitted' };
+
+    const refused = await terminalizeIntent(intent, 'failed', {
+      errorCode: decision.errorCode,
+      wispDispatch: wispDispatchFor({ kind: 'not_run' }),
+    });
+    // This transaction holds the row it just claimed, so the CAS cannot lose;
+    // if it ever did, someone else ended the attempt and there is nothing to report.
+    return refused ? { outcome: 'refused', errorCode: decision.errorCode } : { outcome: 'lost' };
+  });
+}
+
 /**
  * Processes one `intent_approved` job end to end. Exported for direct
  * testing without spinning up a real BullMQ Worker.
@@ -1332,6 +1478,16 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
         console.warn(message);
       }
     }
+  } else if (isWispServiceRestart(intent)) {
+    // #12956 W02 Task 7 (plan D6): the claim and the stale-approval check, one
+    // transaction. A refusal is already committed with its claim; report it
+    // the way `failIntent` reports a stop before the tool ran, and stop.
+    const claim = await claimWispServiceRestart(intent);
+    if (claim.outcome === 'refused') {
+      auditReleaseFailure(intent, claim.errorCode, { actionName: intent.actionName });
+      return;
+    }
+    claimed = claim.outcome === 'admitted';
   } else {
     claimed = await transitionIntent(
       intentId,
