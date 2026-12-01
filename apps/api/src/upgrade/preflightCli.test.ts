@@ -16,7 +16,7 @@ describe('runUpgradePreflight with an unreachable database', () => {
     expect(report.historyKnown).toBe(false);
     expect(report.historyNote).toMatch(/could not read breeze_version_history: connect ECONNREFUSED/);
     expect(exitCode).toBe(1);
-  });
+  }, 15_000); // each retry against the refused port waits out postgres.js' reconnect backoff
 });
 
 describe('strictRequested', () => {
