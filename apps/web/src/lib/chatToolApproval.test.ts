@@ -5,7 +5,7 @@ vi.mock('../components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 import { showToast } from '../components/shared/Toast';
 import { fetchWithAuth } from '../stores/auth';
-import { approvalsPageHref, chatApprovalPolicyRefusal, decideChatToolExecution } from './chatToolApproval';
+import { approvalsPageHref, chatApprovalPolicyRefusal, decideChatPlan, decideChatToolExecution } from './chatToolApproval';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const REQ = '11111111-2222-4333-8444-555555555555';
@@ -83,6 +83,42 @@ describe('chatApprovalPolicyRefusal', () => {
     expect(chatApprovalPolicyRefusal(503, { error: 'step_up_required', approvalRequestId: REQ })).toBeNull();
     expect(chatApprovalPolicyRefusal(403, { error: 'step_up_required', approvalRequestId: REQ })).toEqual({ approvalRequestId: REQ, code: 'step_up_required' });
     expect(chatApprovalPolicyRefusal(403, { error: 'MFA required', code: 'MFA_REQUIRED', approvalRequestId: REQ })).toEqual({ approvalRequestId: REQ, code: 'MFA_REQUIRED' });
+  });
+});
+
+describe('decideChatPlan', () => {
+  const PLAN_PATH = '/ai/sessions/s1/approve-plan';
+
+  it('posts the decision and reports it decided', async () => {
+    fetchMock.mockResolvedValueOnce(json({ success: true, approved: true }, 200));
+
+    await expect(decideChatPlan(PLAN_PATH, true, 'fallback')).resolves.toEqual({ kind: 'decided' });
+    expect(fetchMock).toHaveBeenCalledWith(PLAN_PATH, { method: 'POST', body: JSON.stringify({ approved: true }) });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('returns a policy refusal for the card to show, without a toast', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'step_up_required', requiredLevel: 2, approvalRequestId: REQ }, 403));
+
+    await expect(decideChatPlan(PLAN_PATH, true, 'fallback')).resolves.toEqual({
+      kind: 'policy_refused',
+      refusal: { approvalRequestId: REQ, code: 'step_up_required' },
+    });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('toasts any other failure once', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'The plan approval is no longer pending' }, 409));
+
+    await expect(decideChatPlan(PLAN_PATH, true, 'fallback')).resolves.toEqual({ kind: 'failed' });
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('toasts a transport failure once', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('network down'));
+
+    await expect(decideChatPlan(PLAN_PATH, false, 'fallback')).resolves.toEqual({ kind: 'failed' });
+    expect(showToast).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -195,13 +195,12 @@ async function resolvePamSupportName(orgId: string): Promise<string | null> {
  *
  * Returns the approver counts the resolver saw plus how many approval rows
  * were created, so the caller can record a request that asked nobody on
- * mobile: `asked === 0`, whether no approver resolved (#11231) or every
- * resolved approver's insert failed (#12749). Each failed insert is also
- * logged per approver below. Push dispatch failures (after the DB context
- * closes) are logged per approver and not counted: the approval row exists, so
- * the request was asked. A throw from the resolver or the push-token lookup
- * rejects the whole fan-out instead; the caller logs it as a bridge failure
- * and records no `no_approver` event.
+ * mobile: `asked === 0`, whether no approver resolved (#11231), every
+ * resolved approver's insert failed (#12749), or the approver lookup itself
+ * failed (#12889, counts null). Each failed insert is also logged per approver
+ * below. A failed push-token lookup and push dispatch failures (after the DB
+ * context closes) are logged per approver and not counted: the approval row
+ * exists, so the request was asked.
  */
 async function fanOutMobileApprovals(args: {
   elevationRequestId: string;
@@ -244,7 +243,17 @@ async function fanOutMobileApprovals(args: {
   // round-trip (the held-context tripwire in db/index.ts).
   const { pushTargets, reach } = await runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
-      const { approverIds, candidates, withDevice } = await resolveElevationApprovers(device.orgId);
+      // A savepoint, so a caught lookup failure does not rethrow when this
+      // context commits (#11203). Unknown counts are null, not 0 (#12889).
+      const { approverIds, candidates, withDevice } = await withDbTransaction(() =>
+        resolveElevationApprovers(device.orgId),
+      ).catch((err: unknown) => {
+        const { cause, name } = err as { cause?: { code?: unknown }; name?: unknown };
+        console.error(
+          `[ElevationRequests] approver lookup failed for elevation=${elevationRequestId}: ${String(cause?.code ?? name ?? 'unknown')}`,
+        );
+        return { approverIds: [], candidates: null, withDevice: null };
+      });
       const reach: ApproverReach = { candidates, withDevice, asked: 0 };
       if (approverIds.length === 0) return { pushTargets: [], reach };
 
@@ -284,7 +293,15 @@ async function fanOutMobileApprovals(args: {
         }
 
         reach.asked += 1;
-        const tokens = await getUserPushTokens(userId);
+        // A savepoint too, so a failed lookup cannot roll back the approval rows
+        // already inserted (#12889). The approver keeps the row, only the push is lost.
+        const tokens = await withDbTransaction(() => getUserPushTokens(userId)).catch((err: unknown) => {
+          const { cause, name } = err as { cause?: { code?: unknown }; name?: unknown };
+          console.error(
+            `[ElevationRequests] push-token lookup failed for user=${userId} elevation=${elevationRequestId}: ${String(cause?.code ?? name ?? 'unknown')}`,
+          );
+          return [];
+        });
         targets.push({ approvalId, actionLabel, tokens });
       }
       return { pushTargets: targets, reach };
@@ -319,10 +336,10 @@ async function fanOutMobileApprovals(args: {
 
 /** What the approver resolution found for one request: counts, never identities. */
 interface ApproverReach {
-  /** Active users holding pam:approve for the org. */
-  candidates: number;
-  /** Of those, how many have an active, notifications-enabled mobile device. */
-  withDevice: number;
+  /** Active users holding pam:approve for the org; null when the lookup failed. */
+  candidates: number | null;
+  /** Of those, how many have an active, notifications-enabled mobile device; null likewise. */
+  withDevice: number | null;
   /** Of those, how many got an approval_requests row (#12749). */
   asked: number;
 }
@@ -332,10 +349,17 @@ interface ApproverReach {
  * resolved (#11231); `approval_insert_failed` means approvers with a notifying
  * device resolved but every one of their approval_requests inserts failed
  * (#12749), so `with_notifying_device` is also the number of failed inserts.
+ * `approver_lookup_failed` means the approver lookup itself failed (#12889), so
+ * both counts are unknown and recorded as null.
  */
-type NoApproverReason = 'no_permission_holder' | 'no_notifying_device' | 'approval_insert_failed';
+type NoApproverReason =
+  | 'no_permission_holder'
+  | 'no_notifying_device'
+  | 'approval_insert_failed'
+  | 'approver_lookup_failed';
 
 function noApproverReason(reach: ApproverReach): NoApproverReason {
+  if (reach.candidates === null) return 'approver_lookup_failed';
   if (reach.candidates === 0) return 'no_permission_holder';
   if (reach.withDevice === 0) return 'no_notifying_device';
   return 'approval_insert_failed';
@@ -352,7 +376,9 @@ function noApproverReason(reach: ApproverReach): NoApproverReason {
  * failed (each failure is also logged per approver). In the last two cases
  * those who can see the device's site are still told in-app and by email
  * (services/pamElevationNotify.ts, which logs its own warn line when nobody is
- * left to tell), so the event records a push gap.
+ * left to tell), so the event records a push gap. `approver_lookup_failed`
+ * means the lookup of who can approve failed (#12889): both counts are unknown,
+ * so they are null, never 0 (which would read as nobody holding pam:approve).
  *
  * Not in any transaction of the request: `writeAuditEvent` persists on its own
  * pooled connection in a fresh system context (`persistAuditLog`) and is

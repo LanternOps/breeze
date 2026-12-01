@@ -200,7 +200,8 @@
     "stepCount_one": "{{count}} pas",
     "stepCount_other": "{{count}} marches",
     "approveAll": "Approuver tout",
-    "reject": "Refuser"
+    "reject": "Refuser",
+    "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver ce plan. Il est toujours en attente : approuvez-le sur la page Approbations."
   },
   "aiToolCallCard": {
     "running": "En cours…",
