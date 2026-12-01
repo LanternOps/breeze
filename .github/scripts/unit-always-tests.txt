@@ -421,6 +421,7 @@ apps/api/src/services/accounting/accountingMappingService.test.ts
 apps/api/src/services/accounting/neutralCore.guard.test.ts
 apps/api/src/services/actionIntents/actionIntentStatusWriters.contract.test.ts
 apps/api/src/services/actionIntents/closedProposal.test.ts
+apps/api/src/services/actionIntents/runScriptGroupTarget.test.ts
 apps/api/src/services/actionIntents/secretBearingTools.contract.test.ts
 apps/api/src/services/agentEditionCompat.test.ts
 apps/api/src/services/agentOrgRateLimit.test.ts

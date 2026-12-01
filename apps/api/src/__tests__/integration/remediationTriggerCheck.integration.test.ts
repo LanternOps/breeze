@@ -40,7 +40,7 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
   actionIntents,
   aiAgentRuns,
@@ -481,5 +481,26 @@ describe('remediation trigger CHECK constraints (live DB)', () => {
         }),
       );
     });
+  });
+
+  // 2027-02-02-120000 adds these CHECKs NOT VALID (no scan under ACCESS
+  // EXCLUSIVE on agent-hot tables); 2027-02-02-120300 validates them in its own
+  // transaction. A constraint left NOT VALID would never prove existing rows.
+  it('every CHECK the wisp_assessment migration adds is validated once all migrations apply', async () => {
+    const names = [
+      'action_intents_trigger_kind_chk',
+      'action_intents_assessment_autonomy_chk',
+      'action_intents_assessment_autonomy_reason_chk',
+      'action_intents_assessment_autonomy_origin_chk',
+      'script_executions_trigger_kind_chk',
+      'automation_action_results_trigger_kind_chk',
+    ];
+    const rows = (await getTestDb().execute(sql`
+      SELECT conname, convalidated FROM pg_constraint
+       WHERE contype = 'c' AND conname IN (${sql.join(names.map((n) => sql`${n}`), sql`, `)})
+       ORDER BY conname
+    `)) as unknown as Array<{ conname: string; convalidated: boolean }>;
+    expect(rows.map((r) => r.conname)).toEqual([...names].sort());
+    expect(rows.filter((r) => !r.convalidated).map((r) => r.conname)).toEqual([]);
   });
 });

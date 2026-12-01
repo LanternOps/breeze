@@ -25,19 +25,36 @@
 -- NULL, and no existing row has trigger_kind 'wisp_assessment' (the previous
 -- action_intents_trigger_kind_chk refused it).
 --
--- Lock and scan cost. Every action_intents column and CHECK change is one
--- ALTER TABLE statement, so the table is scanned once to validate all four
--- CHECKs (the added columns are nullable with no default: no rewrite). The
--- identity index is built without CONCURRENTLY: its predicate matches no
--- existing row, but the build still scans the table. The script_executions
--- and automation_action_results CHECK swaps come last, so their ACCESS
--- EXCLUSIVE locks are held only until the migration's transaction commits.
--- The constraints stay validated (no NOT VALID), as in the precedent file.
+-- Lock and scan cost. No table is scanned under ACCESS EXCLUSIVE.
+--   * Every CHECK this file adds is NOT VALID: it is enforced on every new
+--     and updated row from the moment it is added, and the drop of the old
+--     CHECK and the add of the new one are one ALTER TABLE per table, so
+--     there is never a moment without one. The scan that proves existing
+--     rows runs in 2027-02-02-120300-validate-wisp-assessment-trigger-kind-checks.sql,
+--     in its own transaction, under VALIDATE's SHARE UPDATE EXCLUSIVE lock,
+--     which lets reads and writes continue.
+--   * The added columns are nullable with no default: no rewrite.
+--   * The identity index is built first and without CONCURRENTLY. Its
+--     predicate matches no existing row, but the build still scans
+--     action_intents under a SHARE lock: reads continue, writes to
+--     action_intents wait for the scan. The ACCESS EXCLUSIVE locks taken
+--     afterwards (action_intents, script_executions,
+--     automation_action_results) cover catalog changes only and are held
+--     until this file's transaction commits.
+--   * lock_timeout bounds each lock wait. If a long transaction holds one of
+--     these tables, the file fails after 5 s instead of queueing every agent
+--     write behind it, rolls back, and re-runs on the next start.
 --
 -- Writes no rows; elects system scope first anyway, per the migrations README.
 SELECT set_config('breeze.scope', 'system', true);
+SET LOCAL lock_timeout = '5s';
 
--- 1. action_intents: the wisp_assessment trigger kind (C4), the level a
+-- 1. At most one row per proposal (run, ordinal), in every status (C1) ------
+CREATE UNIQUE INDEX IF NOT EXISTS action_intents_wisp_proposal_uq
+  ON action_intents (org_id, requesting_agent_run_id, idempotency_key)
+  WHERE trigger_kind = 'wisp_assessment';
+
+-- 2. action_intents: the wisp_assessment trigger kind (C4), the level a
 --    proposal was decided at and why (C2, C4) -------------------------------
 --   * action_intents_trigger_kind_chk gains 'wisp_assessment'.
 --   * action_intents_assessment_autonomy_chk mirrors ASSESSMENT_AUTONOMY_LEVELS
@@ -59,22 +76,17 @@ ALTER TABLE action_intents
     CHECK (trigger_kind IS NULL OR trigger_kind IN (
       'manual','schedule','sweep_finding','alert','monitor',
       'fleet_finding','policy','automation','ticket','anomaly','api',
-      'wisp_assessment')),
+      'wisp_assessment')) NOT VALID,
   ADD CONSTRAINT action_intents_assessment_autonomy_chk
     CHECK (assessment_autonomy IS NULL OR assessment_autonomy IN (
-      'record_only','ask','act_within_policy','full_auto')),
+      'record_only','ask','act_within_policy','full_auto')) NOT VALID,
   ADD CONSTRAINT action_intents_assessment_autonomy_reason_chk
-    CHECK (char_length(assessment_autonomy_reason) <= 200),
+    CHECK (char_length(assessment_autonomy_reason) <= 200) NOT VALID,
   ADD CONSTRAINT action_intents_assessment_autonomy_origin_chk
     CHECK (
       (trigger_kind IS NOT DISTINCT FROM 'wisp_assessment') = (assessment_autonomy IS NOT NULL)
       AND (assessment_autonomy IS NULL) = (assessment_autonomy_reason IS NULL)
-    );
-
--- 2. At most one row per proposal (run, ordinal), in every status (C1) ------
-CREATE UNIQUE INDEX IF NOT EXISTS action_intents_wisp_proposal_uq
-  ON action_intents (org_id, requesting_agent_run_id, idempotency_key)
-  WHERE trigger_kind = 'wisp_assessment';
+    ) NOT VALID;
 
 -- 3. Immutable content ---------------------------------------------------------
 -- A level that could be rewritten after the fact would let a closed Record
@@ -133,15 +145,15 @@ BEGIN
 END $$ LANGUAGE plpgsql;
 
 -- 4. The wisp_assessment trigger kind on the tables a released proposal's
---    trigger is carried onto (C4). Last, so these ACCESS EXCLUSIVE locks are
---    held for the shortest time. -------------------------------------------
+--    trigger is carried onto (C4). script_executions takes every agent script
+--    result, so neither swap scans: NOT VALID, validated by the 120300 file.
 ALTER TABLE script_executions
   DROP CONSTRAINT IF EXISTS script_executions_trigger_kind_chk,
   ADD CONSTRAINT script_executions_trigger_kind_chk
     CHECK (trigger_kind IS NULL OR trigger_kind IN (
       'manual','schedule','sweep_finding','alert','monitor',
       'fleet_finding','policy','automation','ticket','anomaly','api',
-      'wisp_assessment'));
+      'wisp_assessment')) NOT VALID;
 
 ALTER TABLE automation_action_results
   DROP CONSTRAINT IF EXISTS automation_action_results_trigger_kind_chk,
@@ -149,4 +161,4 @@ ALTER TABLE automation_action_results
     CHECK (trigger_kind IS NULL OR trigger_kind IN (
       'manual','schedule','sweep_finding','alert','monitor',
       'fleet_finding','policy','automation','ticket','anomaly','api',
-      'wisp_assessment'));
+      'wisp_assessment')) NOT VALID;

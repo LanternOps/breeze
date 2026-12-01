@@ -47,7 +47,14 @@
 -- Tenancy: a trigger on an already-registered table; no column, policy,
 -- cascade or export-policy change. Writes no rows; elects system scope first
 -- anyway, per the migrations README.
+--
+-- DROP/CREATE TRIGGER lock action_intents against writes (ACCESS EXCLUSIVE
+-- for the drop, SHARE ROW EXCLUSIVE for the create), briefly once granted.
+-- lock_timeout bounds the wait: if a long transaction holds action_intents,
+-- the file fails after 5 s instead of queueing every intent write behind it,
+-- rolls back, and re-runs on the next start.
 SELECT set_config('breeze.scope', 'system', true);
+SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION action_intents_terminal_status_final()
 RETURNS trigger
