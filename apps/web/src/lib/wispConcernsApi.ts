@@ -26,9 +26,17 @@ export async function listWispConcerns(
   // A malformed body is a contract break, not "no concerns": surface it.
   if (!Array.isArray(body?.concerns)) throw new Error('wisp concerns list: response has no concerns array');
   // #12956: the proposal decides what a card offers, so it is read, not cast.
-  return body.concerns.map((c) =>
-    typeof c === 'object' && c !== null ? { ...(c as Concern), proposal: parseConcernProposal((c as { proposal?: unknown }).proposal) } : c,
-  ) as Concern[];
+  // An unreadable one shows as none (no state, no approval link); say so in
+  // the console, so a web/API version skew is visible rather than silent.
+  return body.concerns.map((c) => {
+    if (typeof c !== 'object' || c === null) return c;
+    const raw = (c as { proposal?: unknown }).proposal;
+    const proposal = parseConcernProposal(raw);
+    if (proposal === null && raw != null) {
+      console.warn('[wispConcernsApi] unreadable concern proposal; showing none', { concernId: (c as { id?: unknown }).id });
+    }
+    return { ...(c as Concern), proposal };
+  }) as Concern[];
 }
 
 async function postConcernAction(

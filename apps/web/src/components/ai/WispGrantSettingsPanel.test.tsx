@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ASSESSMENT_AUTONOMY_LEVELS, ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS } from '@breeze/shared';
 import type { WispState } from '@/stores/aiStore';
@@ -45,8 +46,14 @@ function wisp(overrides: Partial<Wisp> = {}): Wisp {
 }
 
 let settings: WispGrantSettingsControls;
+/** Holds the grant like the rail does, so a saved level re-renders the control and a failed one does not. */
 function Harness({ w }: { w: Wisp }) {
-  const controls = useWispGrantControls({ wisp: w, orgName: null });
+  const [current, setCurrent] = useState(w);
+  const controls = useWispGrantControls({
+    wisp: current,
+    orgName: null,
+    onWispChange: (patch) => { h.updateWisp(patch); setCurrent((prev) => ({ ...prev, ...patch })); },
+  });
   settings = controls.settings;
   return <WispGrantSettingsPanel settings={controls.settings} className="" />;
 }
@@ -77,6 +84,16 @@ describe('Wisp grant settings: how far Wisp may act on what its checks find (#12
     expect(screen.getByTestId('wisp-autonomy-full_auto-unavailable')).toHaveTextContent('Not available yet');
   });
 
+  it('every level has its own label, never a raw key', () => {
+    renderPanel({ assessmentAutonomy: 'ask' });
+    const labels = ASSESSMENT_AUTONOMY_LEVELS.map((level) => radio(level).closest('label')?.textContent?.trim() ?? '');
+    for (const label of labels) {
+      expect(label).not.toBe('');
+      expect(label).not.toMatch(/wisp\.settings\./);
+    }
+    expect(new Set(labels).size).toBe(ASSESSMENT_AUTONOMY_LEVELS.length);
+  });
+
   it('checks the live level', () => {
     renderPanel({ assessmentAutonomy: 'record_only' });
     expect(radio('record_only')).toBeChecked();
@@ -105,6 +122,9 @@ describe('Wisp grant settings: how far Wisp may act on what its checks find (#12
     expect(action.successMessage).toBe('Saved. Applies from the next check.');
     expect(action.errorFallback).toBe("Couldn't change how far Wisp may act");
     expect(h.updateWisp).toHaveBeenCalledWith({ assessmentAutonomy: 'record_only' });
+    // The store's new level is what the control now shows.
+    expect(radio('record_only')).toBeChecked();
+    expect(radio('ask')).not.toBeChecked();
   });
 
   it('choosing the level already in force sends nothing', async () => {

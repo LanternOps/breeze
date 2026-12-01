@@ -31,8 +31,13 @@ describe('listWispConcerns', () => {
       ok: true, status: 200,
       json: async () => ({ concerns: [{ id: 'c1', proposal }, { id: 'c2', proposal: { state: 'teleported' } }, { id: 'c3' }] }),
     });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const out = await listWispConcerns('g1');
     expect(out.map((c) => c.proposal)).toEqual([proposal, null, null]);
+    // Only the unreadable one is reported; an absent proposal is ordinary.
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('unreadable concern proposal'), { concernId: 'c2' });
+    warn.mockRestore();
   });
   it('crossOrg skips the switcher orgId injection (the thread page lists the whole grant)', async () => {
     await listWispConcerns('g1', ['open'], { crossOrg: true });
