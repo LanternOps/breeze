@@ -12,11 +12,12 @@ const STATUS_DOT: Record<string, string> = {
 };
 
 /**
- * Hashes that point into the rail: a nudge's `#concern=<id>` and the section
- * links. Below `lg` the rail exists only inside the drawer, so the drawer
- * opens for them or the link would land on nothing.
+ * Hashes that point into the rail: a nudge's `#concern=<id>`, a digest's
+ * `#review=<ids>` (#12956) and the section links. Below `lg` the rail exists
+ * only inside the drawer, so the drawer opens for them or the link would land
+ * on nothing.
  */
-const RAIL_HASH = /^#(concern=|needs-you$|links$|activity$)/;
+const RAIL_HASH = /^#(concern=|review=|needs-you$|links$|activity$)/;
 const railHash = () => typeof window !== 'undefined' && RAIL_HASH.test(window.location.hash);
 
 /**

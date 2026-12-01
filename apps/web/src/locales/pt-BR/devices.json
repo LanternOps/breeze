@@ -557,7 +557,8 @@
       "automation": "Automação",
       "ticket": "Chamado",
       "anomaly": "Anomalia",
-      "api": "Chamada de API"
+      "api": "Chamada de API",
+      "wisp_assessment": "Verificação do Wisp"
     }
   },
   "deviceAlertHistory": {

@@ -762,6 +762,16 @@
         "deviceNote": "Notiz zu einem Gerät speichern",
         "applies": "Gilt für neue Unterhaltungen und neue Hintergrundläufe."
       },
+      "autonomy": {
+        "title": "Wenn Wisp etwas zu beheben findet",
+        "description": "Legen Sie fest, was mit den Korrekturen geschieht, die die Hintergrundprüfungen von Wisp vorschlagen.",
+        "record_only": "Nur aufzeichnen: Wisp hält fest, was es tun würde, und sendet nichts",
+        "ask": "Erst fragen: Jede Korrektur wird zu einer Genehmigungskarte für eine Person",
+        "act_within_policy": "Innerhalb der Richtlinie handeln: Die Richtlinie von Breeze darf Korrekturen annehmen, die sich Vertrauen verdient haben",
+        "full_auto": "Vollautomatisch: Die Richtlinie von Breeze darf jede qualifizierte Korrektur annehmen, die Sie selbst ausführen könnten",
+        "notAvailable": "Noch nicht verfügbar",
+        "applies": "Gilt ab der nächsten Prüfung. Anliegen, Hinweise und Zusammenfassungen laufen auf jeder Stufe weiter."
+      },
       "summaryRefine": {
         "title": "Vom Modell verfasste Sitzungsnotizen",
         "description": "Wenn eine Unterhaltung endet, schreibt das Modell auf, was geklärt wurde und was noch offen ist. Jede Notiz ist ein Modellaufruf und wird auf das Tagesbudget von Wisp angerechnet. Wenn deaktiviert, behält Wisp stattdessen eine einfache Zusammenfassung."
@@ -813,7 +823,9 @@
       "unattendedReadsOffFailed": "Unbeaufsichtigte Lesezugriffe konnten nicht deaktiviert werden",
       "summaryRefineOn": "Sitzungsnotizen aktiviert",
       "summaryRefineOff": "Sitzungsnotizen deaktiviert",
-      "summaryRefineFailed": "Sitzungsnotizen konnten nicht geändert werden"
+      "summaryRefineFailed": "Sitzungsnotizen konnten nicht geändert werden",
+      "autonomySaved": "Gespeichert. Gilt ab der nächsten Prüfung.",
+      "autonomyFailed": "Wie weit Wisp handeln darf, konnte nicht geändert werden"
     },
     "spend": {
       "meter": "{{spent}} von {{budget}} heute",
@@ -1123,7 +1135,42 @@
     "feedbackSend": "Senden",
     "feedbackGivenUseful": "Sie haben dies als nützlich markiert",
     "feedbackGivenNotUseful": "Sie haben dies als nicht nützlich markiert",
-    "feedbackSaved": "Danke. Wisp merkt sich das."
+    "feedbackSaved": "Danke. Wisp merkt sich das.",
+    "proposal": {
+      "would_do": "Wisp würde dies tun (nicht gesendet): {{target}}",
+      "refused": "Wisp wollte dies tun, es wurde aber nicht gesendet: {{target}}",
+      "awaiting_approval": "Wisp schlägt vor: {{target}}",
+      "accepted": "Genehmigt, wird ausgeführt: {{target}}",
+      "done": "Wisp hat ausgeführt: {{target}}",
+      "failed": "Fehlgeschlagen: {{target}}",
+      "declined": "Abgelehnt: {{target}}",
+      "expired": "Nicht rechtzeitig entschieden: {{target}}",
+      "withdrawn": "Zurückgezogen: {{target}}",
+      "refusal": {
+        "propose_cap": "Wisp hat in einer Prüfung mehr Korrekturen vorgeschlagen, als erlaubt ist.",
+        "concern_not_in_org": "Das genannte Anliegen gehört nicht zu dieser Organisation.",
+        "tier_not_proposable": "Dies liest nur Daten, daher gibt es nichts zu genehmigen.",
+        "tool_blocked": "Diese Art von Aktion wird von Wisp nie vorgeschlagen.",
+        "not_tier3": "Diese Aktion kann nicht auf einer Genehmigungskarte stehen.",
+        "unknown_arguments": "Der Vorschlag enthielt Einstellungen, die diese Aktion nicht kennt.",
+        "outside_ceiling": "Das liegt außerhalb dessen, was Ihre Berechtigung erlaubt.",
+        "standing_instruction": "Eine dauerhafte Anweisung besagt, dies nicht zu tun.",
+        "standing_instruction_unverified": "Dauerhafte Anweisungen konnten nicht geprüft werden, daher wurde es zurückgehalten.",
+        "target_unresolved": "Es wurde nicht genau ein Gerät genannt.",
+        "target_indirect": "Diese Aktion lässt sich keinem einzelnen Gerät zuordnen.",
+        "target_not_in_org": "Das Gerät gehört nicht zu dieser Organisation.",
+        "target_outside_reach": "Das Gerät liegt außerhalb der Standorte, die Ihre Berechtigung abdeckt.",
+        "scope_argument_mismatch": "Das genannte Gerät passte nicht zur Aktion.",
+        "agent_policy_denied": "Die KI-Agent-Richtlinie erlaubt Wisp nicht, dies vorzuschlagen.",
+        "effect_unpinnable": "Was sich dadurch ändern würde, ließ sich nicht festlegen.",
+        "script_not_runnable": "Das vorgeschlagene Skript kann nicht ausgeführt werden.",
+        "create_refused": "Breeze hat die Erstellung der Genehmigung abgelehnt."
+      }
+    },
+    "review": {
+      "heading": "Aus dieser Zusammenfassung",
+      "seeAll": "Alles anzeigen, was Ihre Aufmerksamkeit braucht"
+    }
   },
   "transcriptRetention": {
     "removedOn": "Transkript am {{date}} durch Aufbewahrungsrichtlinie entfernt",

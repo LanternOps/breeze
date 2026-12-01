@@ -64,6 +64,10 @@ describe('wispHome helpers (W08 Task 9)', () => {
     expect(homeSectionFromHash('#links')).toBe('links');
     expect(homeSectionFromHash('#thread')).toBe('thread');
     expect(homeSectionFromHash('#concern=abc')).toBe('needs-you');
+    // #12956: a digest's review lands on the concern list; a malformed one is no section.
+    expect(homeSectionFromHash('#review=c-1,c-2')).toBe('needs-you');
+    expect(homeSectionFromHash('#review=')).toBeNull();
+    expect(homeSectionFromHash('#review=%3Cx%3E')).toBeNull();
     expect(homeSectionFromHash('')).toBeNull();
     expect(homeSectionFromHash('#session=abc')).toBeNull();
   });

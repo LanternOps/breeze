@@ -762,6 +762,16 @@
         "deviceNote": "Salvar uma nota sobre um dispositivo",
         "applies": "Aplica-se a novas conversas e a novas execuções em segundo plano."
       },
+      "autonomy": {
+        "title": "Quando o Wisp encontra algo para corrigir",
+        "description": "Escolha o que acontece com as correções que as verificações em segundo plano do Wisp propõem.",
+        "record_only": "Só registrar: o Wisp registra o que faria e não envia nada",
+        "ask": "Perguntar antes: cada correção vira um cartão de aprovação para uma pessoa",
+        "act_within_policy": "Agir dentro da política: a política do Breeze pode aceitar correções que ganharam confiança",
+        "full_auto": "Automático total: a política do Breeze pode aceitar toda correção qualificada que você mesmo poderia fazer",
+        "notAvailable": "Ainda não disponível",
+        "applies": "Vale a partir da próxima verificação. Pendências, lembretes e resumos continuam em todos os níveis."
+      },
       "summaryRefine": {
         "title": "Notas de sessão escritas pelo modelo",
         "description": "Quando uma conversa termina, o modelo escreve o que foi concluído e o que continua em aberto. Cada nota é uma chamada ao modelo e conta para o orçamento diário do Wisp. Quando desativado, o Wisp mantém um resumo simples."
@@ -813,7 +823,9 @@
       "unattendedReadsOffFailed": "Não foi possível desativar as leituras sem supervisão",
       "summaryRefineOn": "Notas de sessão ativadas",
       "summaryRefineOff": "Notas de sessão desativadas",
-      "summaryRefineFailed": "Não foi possível alterar as notas de sessão"
+      "summaryRefineFailed": "Não foi possível alterar as notas de sessão",
+      "autonomySaved": "Salvo. Vale a partir da próxima verificação.",
+      "autonomyFailed": "Não foi possível alterar até onde o Wisp pode agir"
     },
     "spend": {
       "meter": "{{spent}} de {{budget}} hoje",
@@ -1123,7 +1135,42 @@
     "feedbackSend": "Enviar",
     "feedbackGivenUseful": "Você marcou isto como útil",
     "feedbackGivenNotUseful": "Você marcou isto como não útil",
-    "feedbackSaved": "Obrigado. O Wisp vai se lembrar disso."
+    "feedbackSaved": "Obrigado. O Wisp vai se lembrar disso.",
+    "proposal": {
+      "would_do": "O Wisp faria isto (não enviado): {{target}}",
+      "refused": "O Wisp queria fazer isto, mas não foi enviado: {{target}}",
+      "awaiting_approval": "O Wisp propõe: {{target}}",
+      "accepted": "Aprovado, em execução: {{target}}",
+      "done": "O Wisp fez: {{target}}",
+      "failed": "Falhou: {{target}}",
+      "declined": "Recusado: {{target}}",
+      "expired": "Não decidido a tempo: {{target}}",
+      "withdrawn": "Retirado: {{target}}",
+      "refusal": {
+        "propose_cap": "O Wisp propôs, em uma verificação, mais correções do que pode.",
+        "concern_not_in_org": "A pendência citada não está nesta organização.",
+        "tier_not_proposable": "Isto apenas lê dados, então não há nada a aprovar.",
+        "tool_blocked": "O Wisp nunca propõe este tipo de ação.",
+        "not_tier3": "Esta ação não pode ir em um cartão de aprovação.",
+        "unknown_arguments": "A proposta tinha configurações que esta ação não aceita.",
+        "outside_ceiling": "Isto está fora do que sua permissão autoriza.",
+        "standing_instruction": "Uma instrução permanente diz para não fazer isto.",
+        "standing_instruction_unverified": "Não foi possível verificar as instruções permanentes, por isso foi retido.",
+        "target_unresolved": "Ele não indicou exatamente um dispositivo.",
+        "target_indirect": "Esta ação não pode ser ligada a um único dispositivo.",
+        "target_not_in_org": "O dispositivo não está nesta organização.",
+        "target_outside_reach": "O dispositivo está fora dos locais que sua permissão abrange.",
+        "scope_argument_mismatch": "O dispositivo indicado não correspondia à ação.",
+        "agent_policy_denied": "A política de agentes de IA não permite que o Wisp proponha isto.",
+        "effect_unpinnable": "Não foi possível determinar o que isto alteraria.",
+        "script_not_runnable": "O script proposto não pode ser executado.",
+        "create_refused": "O Breeze se recusou a criar a aprovação."
+      }
+    },
+    "review": {
+      "heading": "Deste resumo",
+      "seeAll": "Ver tudo o que precisa de você"
+    }
   },
   "transcriptRetention": {
     "removedOn": "Transcrição removida pela retenção em {{date}}",

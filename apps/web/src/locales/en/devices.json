@@ -557,7 +557,8 @@
       "automation": "Automation",
       "ticket": "Ticket",
       "anomaly": "Anomaly",
-      "api": "API"
+      "api": "API",
+      "wisp_assessment": "Wisp check"
     }
   },
   "deviceAlertHistory": {

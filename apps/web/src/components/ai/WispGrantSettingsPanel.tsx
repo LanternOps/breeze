@@ -1,10 +1,12 @@
 import { useTranslation } from 'react-i18next';
+import { ASSESSMENT_AUTONOMY_LEVELS, isSelectableAssessmentAutonomyLevel } from '@breeze/shared';
 import { centsToDollars, TICK_MAX, type WispGrantSettingsControls } from './useWispGrantControls';
 
 /**
  * The grant's operational settings (W04 Task 8): daily budget and check-in
- * floor behind one Save, then the unattended-reads (#10973) and session-notes
- * (#10390) switches in their own sections (settings rule 7). The full header
+ * floor behind one Save, then the unattended-reads (#10973) switch, the
+ * assessment autonomy level (#12956) and the session-notes (#10390) switch in
+ * their own sections (settings rule 7). The full header
  * shows it inline; the docked pane shows it in a popover.
  */
 export default function WispGrantSettingsPanel({ settings, className }: { settings: WispGrantSettingsControls; className: string }) {
@@ -13,6 +15,7 @@ export default function WispGrantSettingsPanel({ settings, className }: { settin
     budget, setBudget, tick, setTick, saving, save, budgetMax, tickMin,
     unattendedReadsOn, unattendedReadsSaving, toggleUnattendedReads,
     summaryRefineOn, summaryRefineSaving, toggleSummaryRefine,
+    assessmentAutonomy, assessmentAutonomySaving, setAssessmentAutonomy,
   } = settings;
 
   return (
@@ -81,6 +84,39 @@ export default function WispGrantSettingsPanel({ settings, className }: { settin
         </ul>
         <p className="text-muted-foreground">{t('wisp.settings.unattendedReads.applies')}</p>
       </section>
+      {/* #12956, settings rule 7: its own section, outside the Save form. Autosaves; a level not built yet is shown and cannot be chosen. */}
+      <fieldset className="space-y-1 border-t pt-2" data-testid="wisp-settings-autonomy" aria-describedby="wisp-autonomy-description">
+        <legend className="font-medium">{t('wisp.settings.autonomy.title')}</legend>
+        <p id="wisp-autonomy-description" className="text-muted-foreground">{t('wisp.settings.autonomy.description')}</p>
+        {ASSESSMENT_AUTONOMY_LEVELS.map((level) => {
+          const selectable = isSelectableAssessmentAutonomyLevel(level);
+          return (
+            <label key={level} className={`flex items-start gap-2 ${selectable ? '' : 'text-muted-foreground'}`}>
+              <input
+                type="radio"
+                name="wisp-assessment-autonomy"
+                value={level}
+                data-testid={`wisp-autonomy-${level}`}
+                checked={assessmentAutonomy === level}
+                disabled={!selectable || assessmentAutonomySaving}
+                onChange={() => {
+                  if (isSelectableAssessmentAutonomyLevel(level)) void setAssessmentAutonomy(level);
+                }}
+                className="mt-0.5"
+              />
+              <span>
+                {t(/* i18n-dynamic */ `wisp.settings.autonomy.${level}`)}
+                {!selectable && (
+                  <span className="ml-1 text-[11px]" data-testid={`wisp-autonomy-${level}-unavailable`}>
+                    ({t('wisp.settings.autonomy.notAvailable')})
+                  </span>
+                )}
+              </span>
+            </label>
+          );
+        })}
+        <p className="text-muted-foreground">{t('wisp.settings.autonomy.applies')}</p>
+      </fieldset>
       {/* #10390, settings rule 7: its own section, outside the Save form. Autosaves both ways. */}
       <section className="space-y-1 border-t pt-2" data-testid="wisp-settings-summary-refine" aria-labelledby="wisp-summary-refine-title">
         <div className="flex items-center justify-between gap-2">
