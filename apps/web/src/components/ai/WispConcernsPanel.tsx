@@ -339,11 +339,14 @@ export function WispConcernsPanel({
         {proposal && (
           <div className="mt-1 pl-3.5 text-[11px]" data-testid={`wisp-concern-proposal-${c.id}`} data-state={proposal.state}>
             <span className="break-words" data-testid={`wisp-concern-proposal-text-${c.id}`}>
-              {t(/* i18n-dynamic */ `wispConcerns.proposal.${proposal.state}`, { target: proposal.targetSummary })}
+              {/* #12978: the action in a person's words; an older API sends none, so the target summary stands in. */}
+              {t(/* i18n-dynamic */ `wispConcerns.proposal.${proposal.state}`, { target: proposal.actionLabel ?? proposal.targetSummary })}
             </span>
             {proposal.state === 'refused' && proposal.refusal && (
               <span className="block text-muted-foreground" data-testid={`wisp-concern-proposal-reason-${c.id}`}>
-                {t(/* i18n-dynamic */ `wispConcerns.proposal.refusal.${proposal.refusal}`)}
+                {t('wispConcerns.proposal.notSent', {
+                  reason: t(/* i18n-dynamic */ `wispConcerns.proposal.refusal.${proposal.refusal}`),
+                })}
               </span>
             )}
           </div>

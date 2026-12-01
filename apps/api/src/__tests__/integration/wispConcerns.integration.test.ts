@@ -16,6 +16,7 @@ import { and, eq } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   actionIntents,
+  approvalRequests,
   aiAgentRuns,
   aiAgents,
   aiMemoryBlocks,
@@ -39,6 +40,7 @@ import {
   updateConcern,
   upsertConcern,
 } from '../../services/wisp/concerns';
+import { buildActionLabel } from '../../services/actionIntents/actionLabel';
 import { buildBrief } from '../../services/wisp/brief';
 import { needsYouOrder } from '../../services/wisp/home';
 import {
@@ -541,6 +543,61 @@ describe('a concern reads its proposal state (#12945)', () => {
     });
     expect(byId.get(cF.id)).toMatchObject({ approvalIntentId: null, proposal: null });
     expect((await getConcernForCeiling(ceilingFor(f), cR.id))?.approvalIntentId).toBeNull();
+  });
+
+  // #12978: the card shows the label the approvals page shows: the intent's
+  // approval request label when it has one, else buildActionLabel over the
+  // stored intent. Never another org's label.
+  it('a proposal reads its approval request\'s label; one without a request reads buildActionLabel; another org\'s label never appears', async () => {
+    const f = await seed();
+    const withCard = await intentIn(f.partner, f.orgA, f.user, 'pending_approval');
+    const noCard = await intentIn(f.partner, f.orgA, f.user, 'rejected');
+    const foreign = await intentIn(f.partner, f.orgB, f.user, 'pending_approval');
+    const card = (intentId: string, actionLabel: string) => asSystem(() => db.insert(approvalRequests).values({
+      userId: f.user, intentId, requestingClientLabel: 'Triage', actionLabel, actionToolName: 'm365.mailbox.disable',
+      riskTier: 'high', riskSummary: 'User loses mailbox access immediately', expiresAt: new Date(Date.now() + 3_600_000),
+    }));
+    await card(withCard, 'Disable the mailbox of user@example.com');
+    const FOREIGN_LABEL = `Org B only ${randomUUID()}`;
+    await card(foreign, FOREIGN_LABEL);
+    const cCard = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: withCard } }));
+    const cNone = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: noCard } }));
+    const cForeign = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: foreign } }));
+
+    const listed = await listConcernsForCeiling(ceilingFor(f));
+    const byId = new Map(listed.map((c) => [c.id, c]));
+    expect(byId.get(cCard.id)?.proposal).toMatchObject({
+      intentId: withCard, actionLabel: 'Disable the mailbox of user@example.com', targetSummary: 'Disable mailbox user@example.com',
+    });
+    expect(byId.get(cNone.id)?.proposal?.actionLabel)
+      .toBe(buildActionLabel({ toolName: 'm365.mailbox.disable', input: { mailbox: 'user@example.com' } }));
+    expect(byId.get(cForeign.id)?.proposal).toBeNull();
+    expect(JSON.stringify(listed)).not.toContain(FOREIGN_LABEL);
+    expect((await getConcernForCeiling(ceilingFor(f), cCard.id))?.proposal?.actionLabel).toBe('Disable the mailbox of user@example.com');
+  });
+
+  it('a decided proposal keeps its approval request\'s label (a denied row), and the earliest row\'s label is the one read', async () => {
+    const f = await seed();
+    const denied = await intentIn(f.partner, f.orgA, f.user, 'rejected');
+    const pending = await intentIn(f.partner, f.orgA, f.user, 'pending_approval');
+    const other = await createUser({ partnerId: f.partner, email: `wisp-concern-label-${randomUUID()}@wisp.test` });
+    const row = (userId: string, intentId: string, actionLabel: string, extra: Record<string, unknown> = {}) => asSystem(() =>
+      db.insert(approvalRequests).values({
+        userId, intentId, requestingClientLabel: 'Triage', actionLabel, actionToolName: 'm365.mailbox.disable',
+        riskTier: 'high', riskSummary: 'User loses mailbox access immediately', expiresAt: new Date(Date.now() + 3_600_000),
+        ...extra,
+      }));
+    // A decided card keeps the label the approvals page showed, not the fallback.
+    await row(f.user, denied, 'Disable the mailbox of user@example.com', { status: 'denied', decidedAt: new Date() });
+    // Two approver rows: the earliest one's label is read.
+    await row(other.id, pending, 'Earliest label', { createdAt: new Date(Date.now() - 60_000) });
+    await row(f.user, pending, 'Later label', { createdAt: new Date() });
+    const cDenied = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: denied } }));
+    const cPending = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: pending } }));
+
+    const byId = new Map((await listConcernsForCeiling(ceilingFor(f))).map((c) => [c.id, c]));
+    expect(byId.get(cDenied.id)?.proposal).toMatchObject({ state: 'declined', actionLabel: 'Disable the mailbox of user@example.com' });
+    expect(byId.get(cPending.id)?.proposal?.actionLabel).toBe('Earliest label');
   });
 
   it('the brief and the home no longer count a concern behind a rejected intent as an approval waiting', async () => {

@@ -14,7 +14,7 @@
  *
  * `reapConcerns` (retention) is W05b Task 10's, not this file's yet.
  */
-import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import {
   CONCERN_FEEDBACK_NOTE_MAX,
@@ -32,8 +32,10 @@ import {
 import { isPgUniqueViolation, pgErrorConstraint } from '@breeze/shared/pgErrors';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction } from '../../db';
 import { actionIntents } from '../../db/schema/actionIntents';
+import { approvalRequests } from '../../db/schema/approvals';
 import { wispConcernRecipients, wispConcerns, type WispConcernRecipientRow, type WispConcernRow } from '../../db/schema/wispConcerns';
 import { wispGrants } from '../../db/schema/wisp';
+import { buildActionLabel } from '../actionIntents/actionLabel';
 import { captureException } from '../sentry';
 import {
   CeilingViolationError,
@@ -632,7 +634,24 @@ function decidedByOf(intent: Pick<ProposalIntentRow, 'decidedVia' | 'decidedByUs
   return null;
 }
 
-function toProposal(intent: ProposalIntentRow): ConcernProposal {
+/**
+ * #12978: the proposal in a person's words, for an intent with no approval
+ * request (Record only, a refusal, an intent that never fanned out). It is
+ * `buildActionLabel` over the stored action name and arguments, the call the
+ * deferred fan-out makes to label an approval request from a stored intent
+ * (intentService.ts). Without a guardrail description that call is the
+ * fallback label: the tool in words plus its action and a recognisable name
+ * (or the call-specific Pax8 or Google-destination copy), never the raw
+ * arguments. A refused row keeps only `{ action }`, so it reads as the action
+ * alone; the stored `target_summary` ("Target not resolved" or a device name)
+ * is never used.
+ */
+function storedIntentActionLabel(actionName: string, args: unknown): string {
+  const input = typeof args === 'object' && args !== null && !Array.isArray(args) ? args as Record<string, unknown> : {};
+  return buildActionLabel({ toolName: actionName, input });
+}
+
+function toProposal(intent: ProposalIntentRow, actionLabel: string): ConcernProposal {
   const state = deriveConcernProposalState({ status: intent.status, errorCode: intent.errorCode });
   const closed = state === 'refused' ? parseWispClosedErrorCode(intent.errorCode) : null;
   return {
@@ -640,6 +659,7 @@ function toProposal(intent: ProposalIntentRow): ConcernProposal {
     state,
     actionName: intent.actionName,
     targetSummary: intent.targetSummary,
+    actionLabel,
     decidedBy: decidedByOf(intent),
     refusal: closed?.kind === 'refused' ? closed.code : null,
     at: (intent.statusChangedAt ?? intent.createdAt).toISOString(),
@@ -651,9 +671,13 @@ function toProposal(intent: ProposalIntentRow): ConcernProposal {
  * be in the concern's org (undefined otherwise). `approvalIntentId` is set only
  * while that proposal waits for a person (#12945); `evidence` keeps the raw link.
  */
-function toConcern(c: WispConcernRow, r: WispConcernRecipientRow | null, intent?: ProposalIntentRow): Concern {
+function toConcern(
+  c: WispConcernRow,
+  r: WispConcernRecipientRow | null,
+  shown?: { intent: ProposalIntentRow; actionLabel: string },
+): Concern {
   const evidence = (c.evidence ?? {}) as Record<string, unknown>;
-  const proposal = intent ? toProposal(intent) : null;
+  const proposal = shown ? toProposal(shown.intent, shown.actionLabel) : null;
   return {
     id: c.id,
     partnerId: c.partnerId,
@@ -709,8 +733,19 @@ function visibilityWhere(ceiling: GrantCeiling, orgId?: string): SQL | null {
 
 const severityRank = sql`CASE ${wispConcerns.severity} WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END`;
 
+/**
+ * The intent a concern row shows, or undefined. Only an intent in the
+ * concern's own org is ever shown: a partner-level concern (org NULL) or a
+ * link into another org reads as no proposal.
+ */
+function shownIntent(c: WispConcernRow, byId: ReadonlyMap<string, ProposalIntentRow>): ProposalIntentRow | undefined {
+  const id = linkedIntentId(c);
+  const intent = id ? byId.get(id) : undefined;
+  return intent && c.orgId !== null && intent.orgId === c.orgId ? intent : undefined;
+}
+
 async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: number): Promise<Concern[]> {
-  const { rows, intents } = await inSystemContext(async () => {
+  const { rows, byId, labels } = await inSystemContext(async () => {
     const rows = await db
       .select({ c: wispConcerns, r: wispConcernRecipients })
       .from(wispConcerns)
@@ -738,15 +773,33 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
       })
       .from(actionIntents)
       .where(inArray(actionIntents.id, ids));
-    return { rows, intents };
+    const byId = new Map(intents.map((i) => [i.id, i]));
+    // #12978: each SHOWN intent's action label (wave map C8), only for intents
+    // org-checked above; an intent of another org is never part of either
+    // read. An intent that reached a person has approval requests, and their
+    // label (the same on every approver's row) is exactly what the approvals
+    // page shows, so the card can never disagree with it. Only an intent with
+    // none has its arguments read, to build the label from the stored intent.
+    const shownIds = [...new Set(rows.map((row) => shownIntent(row.c, byId)?.id).filter((id): id is string => id !== undefined))];
+    const labelRows = shownIds.length === 0 ? [] : await db
+      .selectDistinctOn([approvalRequests.intentId], { intentId: approvalRequests.intentId, actionLabel: approvalRequests.actionLabel })
+      .from(approvalRequests)
+      .where(inArray(approvalRequests.intentId, shownIds))
+      .orderBy(approvalRequests.intentId, asc(approvalRequests.createdAt));
+    const labels = new Map<string, string>();
+    for (const l of labelRows) if (l.intentId && l.actionLabel) labels.set(l.intentId, l.actionLabel);
+    const unlabelled = shownIds.filter((id) => !labels.has(id));
+    const argumentRows = unlabelled.length === 0 ? [] : await db
+      .select({ id: actionIntents.id, arguments: actionIntents.arguments })
+      .from(actionIntents)
+      .where(inArray(actionIntents.id, unlabelled));
+    const argumentsById = new Map(argumentRows.map((a) => [a.id, a.arguments]));
+    for (const id of unlabelled) labels.set(id, storedIntentActionLabel(byId.get(id)!.actionName, argumentsById.get(id)));
+    return { rows, byId, labels };
   });
-  const byId = new Map(intents.map((i) => [i.id, i]));
   return rows.map((row) => {
-    const id = linkedIntentId(row.c);
-    const intent = id ? byId.get(id) : undefined;
-    // Only an intent in the concern's own org is ever shown: a partner-level
-    // concern (org NULL) or a link into another org reads as no proposal.
-    return toConcern(row.c, row.r, intent && row.c.orgId !== null && intent.orgId === row.c.orgId ? intent : undefined);
+    const intent = shownIntent(row.c, byId);
+    return toConcern(row.c, row.r, intent ? { intent, actionLabel: labels.get(intent.id)! } : undefined);
   });
 }
 

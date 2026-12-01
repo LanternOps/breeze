@@ -27,7 +27,7 @@ function refusalOf(raw: unknown): ConcernProposal['refusal'] {
 
 export function parseConcernProposal(raw: unknown): ConcernProposal | null {
   if (!isRecord(raw)) return null;
-  const { intentId, state, actionName, targetSummary, decidedBy, refusal, at } = raw;
+  const { intentId, state, actionName, targetSummary, actionLabel, decidedBy, refusal, at } = raw;
   if (!STATES.has(state)) return null;
   if (typeof intentId !== 'string' || !INTENT_ID.test(intentId)) return null;
   if (typeof actionName !== 'string' || typeof targetSummary !== 'string' || typeof at !== 'string') return null;
@@ -36,6 +36,8 @@ export function parseConcernProposal(raw: unknown): ConcernProposal | null {
     state: state as ConcernProposalState,
     actionName,
     targetSummary,
+    // #12978: absent from an older API; the card then falls back to targetSummary.
+    actionLabel: typeof actionLabel === 'string' && actionLabel.trim() ? actionLabel : null,
     decidedBy: decidedBy === 'person' || decidedBy === 'policy' ? decidedBy : null,
     refusal: state === 'refused' ? refusalOf(refusal) : null,
     at,

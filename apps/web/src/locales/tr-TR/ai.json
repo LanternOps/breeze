@@ -1138,7 +1138,7 @@
     "feedbackSaved": "Teşekkürler. Wisp bunu hatırlayacak.",
     "proposal": {
       "would_do": "Wisp bunu yapardı (gönderilmedi): {{target}}",
-      "refused": "Wisp bunu yapmak istedi ancak gönderilmedi: {{target}}",
+      "refused": "Wisp bunu yapmak istedi: {{target}}",
       "awaiting_approval": "Wisp öneriyor: {{target}}",
       "accepted": "Onaylandı, çalışıyor: {{target}}",
       "done": "Wisp yaptı: {{target}}",
@@ -1146,6 +1146,7 @@
       "declined": "Reddedildi: {{target}}",
       "expired": "Zamanında karara bağlanmadı: {{target}}",
       "withdrawn": "Geri çekildi: {{target}}",
+      "notSent": "Gönderilmedi: {{reason}}",
       "refusal": {
         "propose_cap": "Wisp tek bir kontrolde izin verilenden fazla düzeltme önerdi.",
         "concern_not_in_org": "Belirtilen endişe bu organizasyonda yok.",

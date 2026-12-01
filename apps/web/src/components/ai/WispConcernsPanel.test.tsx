@@ -461,6 +461,50 @@ describe('WispConcernsPanel: what became of the proposal (#12956)', () => {
     expect(screen.queryByTestId('wisp-concern-proposal-a')).toBeNull();
   });
 
+  // #12978: the card describes the proposal in a person's words.
+  const SIGNATURE = 'manage_services(deviceId=6eae0f70-0000-4000-8000-000000000000, action=restart, serviceName=Spooler)';
+
+  it.each(CONCERN_PROPOSAL_STATES)('the %s card shows the action label, never the audit signature', async (state) => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({
+        state, refusal: state === 'refused' ? 'unknown_arguments' : null,
+        targetSummary: SIGNATURE, actionLabel: 'Restart service "Spooler" on KIOSK-01',
+      }),
+    })]);
+    expect(screen.getByTestId('wisp-concern-proposal-text-a')).toHaveTextContent('Restart service "Spooler" on KIOSK-01');
+    expect(card().textContent).not.toContain('manage_services(');
+  });
+
+  it('an older API that sends no action label still renders the card, from the target summary', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'would_do', targetSummary: SIGNATURE }) })]);
+    expect(screen.getByTestId('wisp-concern-proposal-text-a')).toHaveTextContent(SIGNATURE);
+  });
+
+  it('a refused card says what Wisp wanted, then why it was not sent; never "Target not resolved"', async () => {
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({
+        state: 'refused', refusal: 'unknown_arguments',
+        targetSummary: 'Target not resolved', actionLabel: 'Manage services: restart',
+      }),
+    })]);
+    const text = screen.getByTestId('wisp-concern-proposal-text-a');
+    const reason = screen.getByTestId('wisp-concern-proposal-reason-a');
+    expect(text).toHaveTextContent('Wisp wanted to do this: Manage services: restart');
+    // The sentence before the target never says "not sent", so the target
+    // cannot read as the reason.
+    expect(text.textContent).not.toMatch(/not sent/i);
+    expect(reason).toHaveTextContent('Not sent: The proposal had settings this action does not take.');
+    // What Wisp wanted comes first, then why.
+    expect(text.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card().textContent).not.toContain('Target not resolved');
+  });
+
+  it('server text in the action label renders as text, never as markup', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'would_do', actionLabel: '<img src=x onerror="alert(1)">' }) })]);
+    expect(card().querySelector('img')).toBeNull();
+    expect(card()).toHaveTextContent('<img src=x onerror="alert(1)">');
+  });
+
   it('server text in the target renders as text, never as markup', async () => {
     await mountWith([concern('a', 'high', { proposal: proposal({ state: 'would_do', targetSummary: '<img src=x onerror="alert(1)">' }) })]);
     expect(card().querySelector('img')).toBeNull();
