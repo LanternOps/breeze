@@ -66,6 +66,8 @@ const CONCERN_KINDS: ReadonlySet<WispNudgeKind> = new Set(['concern', 'nudge_res
 const SPECIALIST_DEDUPE_KEY_RE = /^wisp\.specialist_(result|step):[A-Za-z0-9-]{1,64}:[a-z_]{1,32}$/;
 /** A same-origin relative path: one leading slash, never `//` or a scheme. */
 const RELATIVE_LINK_RE = /^\/(?!\/)[^\s\\]*$/;
+/** `user_notifications.link` / `wisp_thread_posts.link` are varchar(500). */
+const LINK_MAX = 500;
 
 export type NudgePayload = {
   userId: string;
@@ -96,6 +98,15 @@ export type NudgePayload = {
    * (relative, same origin).
    */
   checkIn?: { id: string; orgId: string | null; link?: string };
+  /**
+   * kind 'digest' only (#12956 W01): replaces the digest's web link (the
+   * in-app row's and the post's `link`) — the thread with the concerns behind
+   * it, `webReviewLink`. Relative and same origin like `checkIn.link`, and
+   * also at most 500 characters; anything else is refused (throws, nothing
+   * written). The
+   * mobile `deepLink` is separate and unchanged.
+   */
+  link?: string;
   /**
    * Set iff kind === 'specialist_result' (#11085): a device-troubleshooting
    * run's report (or one of its approved steps). `orgId` is the run's org: it
@@ -250,6 +261,12 @@ function assertPayloadShape(p: NudgePayload): void {
   if (p.kind === 'check_in' && !p.checkIn?.id) throw new Error('notifyUser: a check_in nudge needs checkIn');
   if (p.kind !== 'check_in' && p.checkIn !== undefined) throw new Error(`notifyUser: a ${p.kind} nudge carries no checkIn`);
   if (p.checkIn?.link !== undefined && !RELATIVE_LINK_RE.test(p.checkIn.link)) throw new Error('notifyUser: a check_in link must be a relative path');
+  if (p.link !== undefined) {
+    if (p.kind !== 'digest') throw new Error(`notifyUser: a ${p.kind} nudge carries no link`);
+    if (!RELATIVE_LINK_RE.test(p.link) || p.link.length > LINK_MAX) {
+      throw new Error(`notifyUser: a digest link must be a relative path of at most ${LINK_MAX} characters`);
+    }
+  }
   if (p.kind === 'specialist_result') {
     if (!p.specialist?.orgId || !p.specialist.grantRevisionId) throw new Error('notifyUser: a specialist_result needs specialist');
     if (!SPECIALIST_DEDUPE_KEY_RE.test(p.specialist.dedupeKey)) {
@@ -392,7 +409,7 @@ async function deliverNudge(p: NudgePayload): Promise<NotifyUserResult> {
   const orgId = p.specialist ? p.specialist.orgId : p.checkIn ? p.checkIn.orgId : concern?.orgId ?? null;
   const link = p.specialist
     ? p.specialist.link
-    : p.checkIn ? p.checkIn.link ?? webCheckInLink(p.threadId, p.checkIn.id) : webDeepLink(p.threadId, p.concernId);
+    : p.checkIn ? p.checkIn.link ?? webCheckInLink(p.threadId, p.checkIn.id) : p.link ?? webDeepLink(p.threadId, p.concernId);
   const dedupeKey = p.specialist ? p.specialist.dedupeKey : nudgeDedupeKey({
     kind: p.kind,
     concernId: p.concernId,

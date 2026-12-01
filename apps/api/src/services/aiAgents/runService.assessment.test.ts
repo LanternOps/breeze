@@ -138,6 +138,7 @@ function snapshot(allowlist: string[]): AiAgentPolicySnapshot {
 
 function ceiling(o: Partial<GrantCeiling> = {}): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: 'g1', revisionId: 'r1', partnerId: PARTNER_ID, grantorUserId: 'u1', scopeOrgId: null, partnerWide: true,
     orgIds: new Set([ORG_ID]), siteIds: null, permissionKeys: new Set(['*:*']), toolAllowlist: null,
     deniedTools: new Set(['manage_ai_agents', 'get_user_risk_scores']), orgTerms: new Map(), status: 'active', ...o,
@@ -256,5 +257,86 @@ describe("profileCaps('assessment') — pinned per-(agent, org) caps", () => {
     await expect(createAndEnqueueAgentRun(input())).resolves.toEqual({
       created: false, skipped: 'max_concurrent_assessment_runs',
     });
+  });
+});
+
+describe('admission records the assessment autonomy level (wave map C2, Admission row)', () => {
+  function insertedRun(): { policySnapshot: AiAgentPolicySnapshot; modeAtStart: string; profile: string } {
+    const run = dbMockState.insertValues[0];
+    if (!run) throw new Error('no run was inserted');
+    return run as unknown as { policySnapshot: AiAgentPolicySnapshot; modeAtStart: string; profile: string };
+  }
+
+  it('stamps the admitted level on an assessment run', async () => {
+    resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: null, live: 'record_only' } }));
+    await expect(createAndEnqueueAgentRun(input())).resolves.toMatchObject({ created: true });
+    expect(insertedRun().policySnapshot.wispAssessmentAutonomy).toEqual({
+      level: 'record_only', limitedBy: null, reason: 'grant_live:record_only',
+    });
+  });
+
+  it("an unpinned revision with the grant at 'ask' stamps 'ask', limited by nothing", async () => {
+    resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: null, live: 'ask' } }));
+    await expect(createAndEnqueueAgentRun(input())).resolves.toMatchObject({ created: true });
+    expect(insertedRun().policySnapshot.wispAssessmentAutonomy).toEqual({
+      level: 'ask', limitedBy: null, reason: 'grant_live:ask',
+    });
+  });
+
+  it('does not write the level onto the resolved policy object it was built from', async () => {
+    const snap = snapshot(['get_device']);
+    resolveEffectiveAgentSystem.mockResolvedValue(snap);
+    await expect(createAndEnqueueAgentRun(input())).resolves.toMatchObject({ created: true });
+    expect(insertedRun().policySnapshot.wispAssessmentAutonomy).toBeDefined();
+    expect(snap).not.toHaveProperty('wispAssessmentAutonomy');
+  });
+
+  it('leaves every other profile without the key', async () => {
+    // Under the same grant ceiling, so only the profile decides.
+    await expect(createAndEnqueueAgentRun(input({ profile: 'triage', dedupeKey: 'wisp:triage-under-grant' })))
+      .resolves.toMatchObject({ created: true });
+    expect(insertedRun().profile).toBe('triage');
+    expect(insertedRun().policySnapshot).not.toHaveProperty('wispAssessmentAutonomy');
+
+    // And with no grant at all.
+    dbMockState.insertValues = [];
+    seedAdmission();
+    await expect(createAndEnqueueAgentRun(input({ profile: 'triage', grant: undefined, dedupeKey: 'manual:t3' })))
+      .resolves.toMatchObject({ created: true });
+    expect(insertedRun().policySnapshot).not.toHaveProperty('wispAssessmentAutonomy');
+  });
+
+  // The admitted level per live level, from the C2 rules: the minimum of the
+  // live level and the pinned revision's (an absent pin reads 'ask'), clamped
+  // to the highest built level ('ask'); a tie names the live term first.
+  const ADMITTED = {
+    pinned: {
+      record_only: { level: 'record_only', limitedBy: null, reason: 'grant_live:record_only' },
+      ask: { level: 'ask', limitedBy: null, reason: 'grant_live:ask' },
+      act_within_policy: { level: 'ask', limitedBy: 'not_built', reason: 'not_built:act_within_policy' },
+      full_auto: { level: 'ask', limitedBy: 'not_built', reason: 'not_built:full_auto' },
+    },
+    unpinned: {
+      record_only: { level: 'record_only', limitedBy: null, reason: 'grant_live:record_only' },
+      ask: { level: 'ask', limitedBy: null, reason: 'grant_live:ask' },
+      act_within_policy: { level: 'ask', limitedBy: 'grant_revision', reason: 'grant_revision:ask' },
+      full_auto: { level: 'ask', limitedBy: 'grant_revision', reason: 'grant_revision:ask' },
+    },
+  } as const;
+
+  it('still forces shadow for an assessment at every level, and stamps the exact admitted level', async () => {
+    for (const pin of ['pinned', 'unpinned'] as const) {
+      for (const live of ['record_only', 'ask', 'act_within_policy', 'full_auto'] as const) {
+        const snap = snapshot([]);
+        snap.effective.mode = 'act';
+        resolveEffectiveAgentSystem.mockResolvedValue(snap);
+        resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: pin === 'pinned' ? live : null, live } }));
+        dbMockState.insertValues = [];
+        seedAdmission();
+        await expect(createAndEnqueueAgentRun(input({ dedupeKey: `wisp:assess-${pin}-${live}` }))).resolves.toMatchObject({ created: true });
+        expect(insertedRun().modeAtStart, `${pin} ${live}`).toBe('shadow');
+        expect(insertedRun().policySnapshot.wispAssessmentAutonomy, `${pin} ${live}`).toEqual(ADMITTED[pin][live]);
+      }
+    }
   });
 });

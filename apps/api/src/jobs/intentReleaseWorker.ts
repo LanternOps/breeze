@@ -679,6 +679,19 @@ async function watchReleasedIntent(
         return null;
       }
 
+      // #12956 W01 — the Wisp arm (wave map C1c), BETWEEN the sweep arm and
+      // the unconditional credit. A released Wisp-origin intent earns no
+      // unverified evidence (spec §4.5): with no watch to grade it, it credits
+      // NOTHING and returns null, as the sweep arm does when its watch cannot
+      // be created. The fallback below is closed for `wisp_assessment` only;
+      // every other origin keeps it (closing it everywhere is a separate
+      // change, spec §8 decision 7). The `executed` row written by
+      // `recordIntentTerminalEvidence` is unaffected. W02 puts the fix-watch
+      // inside this arm.
+      if (anchor.triggerKind === 'wisp_assessment') {
+        return null;
+      }
+
       await insertOpEvidence(
         [
           {

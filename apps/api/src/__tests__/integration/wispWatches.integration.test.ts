@@ -54,6 +54,7 @@ async function seedGrant(partnerId: string, grantorUserId: string, orgIds: strin
 
 function ceilingFor(g: { grantId: string; revisionId: string }, partnerId: string, grantorUserId: string, orgIds: string[]): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: g.grantId, revisionId: g.revisionId, partnerId, grantorUserId,
     scopeOrgId: null, partnerWide: true, orgIds: new Set(orgIds), siteIds: null,
     permissionKeys: new Set(['ai_sessions:use']), toolAllowlist: null, deniedTools: new Set(),

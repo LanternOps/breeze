@@ -107,6 +107,7 @@ const auth = {
 } as AuthContext;
 
 const ceiling: GrantCeiling = {
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: 'grant-1', revisionId: 'revision-1', partnerId: auth.partnerId!,
   grantorUserId: auth.user.id, scopeOrgId: null, partnerWide: true,
   orgIds: new Set([ORG_A, ORG_B]), siteIds: null, permissionKeys: new Set(['tickets:read']),

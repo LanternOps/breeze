@@ -41,6 +41,7 @@ const NOW = new Date('2026-11-08T12:00:00.000Z');
 const FINISHED = new Date('2026-11-08T11:58:00.000Z');
 
 const ceiling = (over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: '00000000-0000-4000-8000-000000000a01',
   revisionId: '00000000-0000-4000-8000-000000000a02',
   partnerId: PARTNER,

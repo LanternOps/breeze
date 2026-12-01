@@ -17,6 +17,7 @@
  *     every read is equality-keyed on the ids the caller already holds.
  */
 import { and, desc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
+import { ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS, isSelectableAssessmentAutonomyLevel, toAssessmentAutonomyLevel, type AssessmentAutonomyLevel, type SelectableAssessmentAutonomyLevel } from '@breeze/shared';
 import { isPgUniqueViolation } from '@breeze/shared/pgErrors';
 import { db } from '../../db';
 import { wispGrantRevisions, wispGrants } from '../../db/schema/wisp';
@@ -68,6 +69,8 @@ export type WispGrant = {
   unattendedReadsPinned: boolean;
   /** #10390: a closed session's summary is also written by the model, charged to this grant's budget. */
   summaryRefine: boolean;
+  /** #12956: the LIVE assessment autonomy level (how far Wisp may act on what its assessments find). */
+  assessmentAutonomy: AssessmentAutonomyLevel;
   createdAt: Date;
 };
 
@@ -147,8 +150,17 @@ function toGrant(row: WispGrantRow, unattendedReadsPinned = false): WispGrant {
     unattendedReads: row.unattendedReads === true && unattendedReadsPinned,
     unattendedReadsPinned,
     summaryRefine: row.summaryRefine === true,
+    assessmentAutonomy: liveAssessmentAutonomy(row.assessmentAutonomy),
     createdAt: row.createdAt,
   };
+}
+
+/**
+ * The CHECK constraint names the four levels; anything else reads as the
+ * lowest, never higher (the same rule as resolveGrantCeiling's live level).
+ */
+function liveAssessmentAutonomy(value: unknown): AssessmentAutonomyLevel {
+  return toAssessmentAutonomyLevel(value);
 }
 
 /** Grants as a caller sees them: each row with its current revision's pin looked up. */
@@ -567,11 +579,22 @@ export async function revokeGrant(input: { auth: AuthContext; grantId: string })
  *
  * #10390: `summaryRefine` is spend, not authority, so it follows budget: either
  * direction, the grantor or a partner admin, no step-up.
+ *
+ * #12956: `assessmentAutonomy` is the grantor's own choice, in either
+ * direction (wave map C3); a partner admin's brakes are pause and revoke. The
+ * selectable levels are at or below the default pin 'ask', so no step-up. The
+ * wisp_grants_update_guard trigger refuses a non-grantor change as well.
  */
 export async function updateGrantSettings(input: {
   auth: AuthContext;
   grantId: string;
-  patch: { budgetCentsPerDay?: number; floorTickMinutes?: number; unattendedReads?: boolean; summaryRefine?: boolean };
+  patch: {
+    budgetCentsPerDay?: number;
+    floorTickMinutes?: number;
+    unattendedReads?: boolean;
+    summaryRefine?: boolean;
+    assessmentAutonomy?: SelectableAssessmentAutonomyLevel;
+  };
   bounds?: GrantSettingsBounds;
 }): Promise<WispGrant> {
   if (input.patch.unattendedReads === true) {
@@ -583,12 +606,13 @@ export async function updateGrantSettings(input: {
     budgetCentsPerDayMax: requested.budgetCentsPerDayMax,
     minFloorTickMinutes: Math.max(DEFAULT_SETTINGS_BOUNDS.minFloorTickMinutes, requested.minFloorTickMinutes),
   };
-  const { budgetCentsPerDay, floorTickMinutes, unattendedReads, summaryRefine } = input.patch;
+  const { budgetCentsPerDay, floorTickMinutes, unattendedReads, summaryRefine, assessmentAutonomy } = input.patch;
   const outOfBounds = () => new WispGrantError(
     'settings_out_of_bounds',
     `Budget must be 0–${bounds.budgetCentsPerDayMax} cents/day and the floor tick ${bounds.minFloorTickMinutes}–${MAX_FLOOR_TICK_MINUTES} minutes.`,
   );
-  if (budgetCentsPerDay === undefined && floorTickMinutes === undefined && unattendedReads === undefined && summaryRefine === undefined) throw outOfBounds();
+  if (budgetCentsPerDay === undefined && floorTickMinutes === undefined && unattendedReads === undefined
+    && summaryRefine === undefined && assessmentAutonomy === undefined) throw outOfBounds();
   if (budgetCentsPerDay !== undefined
     && (!Number.isInteger(budgetCentsPerDay) || budgetCentsPerDay < 0 || budgetCentsPerDay > bounds.budgetCentsPerDayMax)) {
     throw outOfBounds();
@@ -596,6 +620,10 @@ export async function updateGrantSettings(input: {
   if (floorTickMinutes !== undefined
     && (!Number.isInteger(floorTickMinutes) || floorTickMinutes < bounds.minFloorTickMinutes || floorTickMinutes > MAX_FLOOR_TICK_MINUTES)) {
     throw outOfBounds();
+  }
+  // The route's schema already narrows this; a level this wave does not build never reaches the write.
+  if (assessmentAutonomy !== undefined && !isSelectableAssessmentAutonomyLevel(assessmentAutonomy)) {
+    throw new WispGrantError('settings_out_of_bounds', `The assessment autonomy level must be one of: ${ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS.join(', ')}.`);
   }
 
   const { auth } = input;
@@ -606,11 +634,21 @@ export async function updateGrantSettings(input: {
   if (unattendedReads !== undefined && row.grantorUserId !== auth.user.id) {
     throw new WispGrantError('forbidden', 'Only the grantor can change unattended reads.');
   }
-  const set: { budgetCentsPerDay?: number; floorTickMinutes?: number; unattendedReads?: boolean; summaryRefine?: boolean } = {};
+  if (assessmentAutonomy !== undefined && row.grantorUserId !== auth.user.id) {
+    throw new WispGrantError('forbidden', 'Only the grantor can change what Wisp may do with what it finds.');
+  }
+  const set: {
+    budgetCentsPerDay?: number;
+    floorTickMinutes?: number;
+    unattendedReads?: boolean;
+    summaryRefine?: boolean;
+    assessmentAutonomy?: AssessmentAutonomyLevel;
+  } = {};
   if (budgetCentsPerDay !== undefined) set.budgetCentsPerDay = budgetCentsPerDay;
   if (floorTickMinutes !== undefined) set.floorTickMinutes = floorTickMinutes;
   if (unattendedReads !== undefined) set.unattendedReads = unattendedReads;
   if (summaryRefine !== undefined) set.summaryRefine = summaryRefine;
+  if (assessmentAutonomy !== undefined) set.assessmentAutonomy = assessmentAutonomy;
   const [updated] = await db.update(wispGrants).set(set).where(eq(wispGrants.id, row.id)).returning();
   if (!updated) throw new WispGrantError('not_found', 'Wisp grant not found.');
   // Before the audit: a failed read here aborts the request transaction, and
@@ -626,12 +664,14 @@ export async function updateGrantSettings(input: {
         floorTickMinutes: row.floorTickMinutes,
         ...(unattendedReads !== undefined ? { unattendedReads: row.unattendedReads } : {}),
         ...(summaryRefine !== undefined ? { summaryRefine: row.summaryRefine } : {}),
+        ...(assessmentAutonomy !== undefined ? { assessmentAutonomy: row.assessmentAutonomy } : {}),
       },
       to: {
         budgetCentsPerDay: updated.budgetCentsPerDay,
         floorTickMinutes: updated.floorTickMinutes,
         ...(unattendedReads !== undefined ? { unattendedReads: updated.unattendedReads } : {}),
         ...(summaryRefine !== undefined ? { summaryRefine: updated.summaryRefine } : {}),
+        ...(assessmentAutonomy !== undefined ? { assessmentAutonomy: updated.assessmentAutonomy } : {}),
       },
     },
   });

@@ -69,6 +69,7 @@ const R1 = '88888888-8888-4888-8888-888888888888';
 const T1 = '77777777-7777-4777-8777-777777777777';
 
 const ceiling = (over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: G1, revisionId: R1, partnerId: P1, grantorUserId: U1, scopeOrgId: null, partnerWide: false,
   orgIds: new Set([O1]), siteIds: null, permissionKeys: new Set(), toolAllowlist: null,
   deniedTools: new Set(), orgTerms: new Map(), status: 'active', ...over,
@@ -411,6 +412,76 @@ describe('listActivity — specialist runs (#11084)', () => {
     expect(page1.nextCursor).not.toBeNull();
     const page2 = await listActivity(ceiling(), { limit: 2, cursor: page1.nextCursor! });
     expect(page2.items.map((i) => i.id)).toEqual([uid(3)]);
+  });
+});
+
+// #12945 (wave map C8): an intent row is titled by its proposal state; only a
+// pending one links to the approvals inbox.
+describe('listActivity — intent rows by state', () => {
+  const C9 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const intent = (over: Record<string, unknown>) => ({
+    ...intentRow(1, O1, t(1)), targetSummary: 'KIOSK-01', errorCode: null, triggerKey: null, ...over,
+  });
+  const only = async (row: Record<string, unknown>, threadId?: string) => {
+    h.rows.action_intents = [row];
+    const { items } = await listActivity(ceiling(), threadId ? { threadId } : {});
+    const approvals = items.filter((i) => i.kind === 'approval');
+    expect(approvals).toHaveLength(1);
+    return approvals[0]!;
+  };
+
+  it('titles intent rows by state, never "Approval requested" for a closed proposal', async () => {
+    const item = await only(intent({ status: 'cancelled', errorCode: 'wisp_record_only' }));
+    expect(item.title).toBe('Wisp would do: KIOSK-01');
+    expect(item.href ?? '').not.toMatch(/^\/approvals/);
+  });
+
+  it.each([
+    ['pending_approval', null, 'Approval requested: KIOSK-01'],
+    ['cancelled', 'wisp_record_only', 'Wisp would do: KIOSK-01'],
+    ['cancelled', 'wisp_refused:target_not_in_org', 'Not sent: KIOSK-01'],
+    ['rejected', null, 'Wisp proposal declined: KIOSK-01'],
+    ['expired', null, 'Wisp proposal expired: KIOSK-01'],
+    ['completed', null, 'Wisp proposal done: KIOSK-01'],
+    ['cancelled', 'user_cancelled', 'Wisp proposal withdrawn: KIOSK-01'],
+  ])('%s (error %s) → "%s"', async (status, errorCode, title) => {
+    expect((await only(intent({ status, errorCode }))).title).toBe(title);
+  });
+
+  it.each([
+    ['pending_approval', null, 'Waiting for approval'],
+    ['cancelled', 'wisp_record_only', 'Not sent for approval (Record only)'],
+    ['cancelled', 'wisp_refused:target_not_in_org', 'Not sent: target not in org'],
+    ['cancelled', 'wisp_refused:a_code_this_build_does_not_know', 'Not sent: create refused'],
+    ['rejected', null, 'rejected'],
+  ])('%s (error %s) has detail "%s", never "cancelled" for a closed proposal', async (status, errorCode, detail) => {
+    expect((await only(intent({ status, errorCode }))).detail).toBe(detail);
+  });
+
+  it('a pending row keeps its approvals link', async () => {
+    const item = await only(intent({ status: 'pending_approval', triggerKey: `wisp_assessment:concern:${C9}` }), T1);
+    expect(item.href).toBe(`/approvals#intent-${uid(1)}`);
+  });
+
+  it('a closed row links to its concern when the trigger key names one', async () => {
+    const item = await only(intent({ status: 'rejected', triggerKey: `wisp_assessment:concern:${C9}` }), T1);
+    expect(item.href).toBe(`/ai/wisp/thread/${T1}#concern=${C9}`);
+  });
+
+  it.each([
+    ['no trigger key', null, T1],
+    ['a non-Wisp trigger key', `sweep:disk_pressure:${C9}`, T1],
+    ['a malformed concern id', 'wisp_assessment:concern:not-a-uuid', T1],
+    ['a concern id with a tail', `wisp_assessment:concern:${C9}:x`, T1],
+    ['no thread to link into', `wisp_assessment:concern:${C9}`, undefined],
+  ])('a closed row has no href with %s', async (_label, triggerKey, threadId) => {
+    const item = await only(intent({ status: 'cancelled', errorCode: 'wisp_record_only', triggerKey }), threadId);
+    expect(item.href).toBeNull();
+  });
+
+  it('the intent query reads error_code and trigger_key', async () => {
+    await only(intent({ status: 'pending_approval' }));
+    expect(h.selected.action_intents).toEqual(expect.arrayContaining(['errorCode', 'triggerKey']));
   });
 });
 
