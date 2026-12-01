@@ -132,7 +132,7 @@ const grantRow = (o: Record<string, unknown> = {}) => ({
   id: 'g1', partnerId: PARTNER, orgId: null, grantorUserId: USER, grantee: 'wisp', currentRevisionId: 'r1',
   status: 'active', pausedReason: null, pausedAt: null, revokedAt: null, revokedByUserId: null,
   expiresAt: new Date(Date.now() + 30 * 86_400_000), budgetCentsPerDay: 200, floorTickMinutes: 30,
-  createdAt: new Date(), updatedAt: new Date(), ...o,
+  assessmentAutonomy: 'ask', createdAt: new Date(), updatedAt: new Date(), ...o,
 });
 
 const callsOf = (op: string) => h.calls.filter((c) => c.op === op);
@@ -837,6 +837,66 @@ describe('unattended reads (#10973): default off, step-up to enable, grantor-onl
     h.results.push([]); // revision not flagged
     const [g] = await listGrants({ auth: auth(), view: 'mine' });
     expect(g).toMatchObject({ unattendedReads: false, unattendedReadsPinned: false });
+  });
+});
+
+describe('assessment autonomy (#12956 W01): the grantor sets the level in settings', () => {
+  it.each([
+    ['ask', 'record_only'],
+    ['record_only', 'ask'],
+  ] as const)('the grantor moves it %s → %s with no step-up, and the audit records from/to', async (from, to) => {
+    h.results.push([grantRow({ assessmentAutonomy: from })], [grantRow({ assessmentAutonomy: to })]);
+    const g = await updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { assessmentAutonomy: to } });
+    expect(g.assessmentAutonomy).toBe(to);
+    expect(setsApplied()[0]).toEqual({ assessmentAutonomy: to });
+    expect(h.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(h.createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'wisp.grant.settings_changed',
+      details: expect.objectContaining({
+        from: expect.objectContaining({ assessmentAutonomy: from }),
+        to: expect.objectContaining({ assessmentAutonomy: to }),
+      }),
+    }));
+  });
+
+  it.each(['record_only', 'ask'] as const)('a partner admin who is not the grantor may not set it to %s (pause and revoke are their brakes); nothing written', async (level) => {
+    h.results.push([grantRow({ grantorUserId: ADMIN, assessmentAutonomy: level === 'ask' ? 'record_only' : 'ask' })]);
+    await expect(updateGrantSettings({ auth: auth({ partnerOrgAccess: 'all' }), grantId: 'g1', patch: { assessmentAutonomy: level } }))
+      .rejects.toMatchObject({ code: 'forbidden' });
+    expect(callsOf('update')).toHaveLength(0);
+    expect(h.createAuditLogAsync).not.toHaveBeenCalled();
+  });
+
+  it.each(['act_within_policy', 'full_auto'])('a direct service call with %s (not selectable in this wave) is refused before any read or write', async (level) => {
+    await expect(updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { assessmentAutonomy: level as never } }))
+      .rejects.toMatchObject({ code: 'settings_out_of_bounds' });
+    expect(callsOf('select')).toHaveLength(0);
+    expect(callsOf('update')).toHaveLength(0);
+  });
+
+  it('a partner admin bundling the level with a budget change is refused whole: nothing written', async () => {
+    h.results.push([grantRow({ grantorUserId: ADMIN })]);
+    await expect(updateGrantSettings({ auth: auth({ partnerOrgAccess: 'all' }), grantId: 'g1', patch: { budgetCentsPerDay: 500, assessmentAutonomy: 'record_only' } }))
+      .rejects.toMatchObject({ code: 'forbidden' });
+    expect(callsOf('update')).toHaveLength(0);
+  });
+
+  it('a change that does not touch the level leaves it out of the audit from/to', async () => {
+    h.results.push([grantRow()], [grantRow({ floorTickMinutes: 60 })]);
+    await updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { floorTickMinutes: 60 } });
+    const details = h.createAuditLogAsync.mock.calls[0]![0].details as { from: object; to: object };
+    expect(details.from).not.toHaveProperty('assessmentAutonomy');
+    expect(details.to).not.toHaveProperty('assessmentAutonomy');
+  });
+
+  it('a grant carries its live level; a value outside the four reads as the lowest', async () => {
+    h.results.push([
+      grantRow({ id: 'a', currentRevisionId: null, assessmentAutonomy: 'record_only' }),
+      grantRow({ id: 'b', currentRevisionId: null, assessmentAutonomy: 'ask' }),
+      grantRow({ id: 'c', currentRevisionId: null, assessmentAutonomy: 'bogus' }),
+    ]);
+    const grants = await listGrants({ auth: auth(), view: 'mine' });
+    expect(grants.map((g) => [g.id, g.assessmentAutonomy])).toEqual([['a', 'record_only'], ['b', 'ask'], ['c', 'record_only']]);
   });
 });
 

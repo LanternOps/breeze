@@ -147,7 +147,8 @@ const compile = (cond: unknown) => dialect.sqlToQuery(cond as SQL);
 
 const grant = (o: Record<string, unknown> = {}) => ({
   id: GRANT_ID, partnerId: PARTNER, orgId: null, grantorUserId: USER, grantee: 'wisp', currentRevisionId: REV,
-  status: 'active', pausedReason: null, expiresAt: new Date('2027-04-01T00:00:00Z'), budgetCentsPerDay: 200, floorTickMinutes: 30, ...o,
+  status: 'active', pausedReason: null, expiresAt: new Date('2027-04-01T00:00:00Z'), budgetCentsPerDay: 200, floorTickMinutes: 30,
+  assessmentAutonomy: 'ask', ...o,
 });
 const thread = (o: Record<string, unknown> = {}) => ({
   id: THREAD_ID, grantId: GRANT_ID, partnerId: PARTNER, summary: 'did things', summaryUpdatedAt: null,
@@ -157,7 +158,8 @@ const thread = (o: Record<string, unknown> = {}) => ({
 const ownRow = (o: Record<string, unknown> = {}) => ({
   ...thread(),
   grantOrgId: null, grantStatus: 'active', grantRevisionId: REV,
-  grantExpiresAt: new Date('2027-04-01T00:00:00Z'), grantBudgetCentsPerDay: 200, grantFloorTickMinutes: 30, grantPausedReason: null, ...o,
+  grantExpiresAt: new Date('2027-04-01T00:00:00Z'), grantBudgetCentsPerDay: 200, grantFloorTickMinutes: 30, grantPausedReason: null,
+  grantAssessmentAutonomy: 'ask', ...o,
 });
 const ceiling = {
   grantId: GRANT_ID, revisionId: REV, partnerId: PARTNER, orgIds: new Set([ORG]), status: 'active', scopeOrgId: null,
@@ -281,6 +283,7 @@ describe('GET /wisp/thread', () => {
         currentRevisionId: REV, budgetCentsPerDay: 200, floorTickMinutes: 30,
         // w00 A32 spend meter — field names are the cross-wave contract.
         spentTodayCents: 42, backgroundCents: 30, chatCents: 12, budgetResetsAt: '2026-10-25T00:00:00.000Z', pausedReason: null, unattendedReads: false, unattendedReadsPinned: false, summaryRefine: false,
+        assessmentAutonomy: 'ask',
       },
       wideningAvailable: widening,
       firstLookState: 'looking',
@@ -297,6 +300,13 @@ describe('GET /wisp/thread', () => {
     h.firstLookPostTimes.mockResolvedValueOnce(times);
     const res = await buildApp().request('/wisp/thread');
     expect((await res.json() as { data: { firstLookState: string } }).data.firstLookState).toBe(state);
+  });
+
+  it('#12956: the payload carries the grant\'s live assessment autonomy level', async () => {
+    h.getActiveGrantForUser.mockResolvedValue(grant({ assessmentAutonomy: 'record_only' }));
+    h.getOrCreateThread.mockResolvedValue(thread());
+    const res = await buildApp().request('/wisp/thread');
+    expect((await res.json() as { data: { grant: Record<string, unknown> } }).data.grant.assessmentAutonomy).toBe('record_only');
   });
 
   it('returns thread.focusOrgId and focusOrgName (no org read when unfocused)', async () => {
@@ -682,6 +692,7 @@ describe('GET /wisp/thread/:id (W06 Task 6)', () => {
           budgetCentsPerDay: 200, floorTickMinutes: 30, spentTodayCents: 42, backgroundCents: 30, chatCents: 12, budgetResetsAt: '2026-10-25T00:00:00.000Z',
           pausedReason: null,
           unattendedReads: false, unattendedReadsPinned: false, summaryRefine: false,
+          assessmentAutonomy: 'ask',
         },
         wideningAvailable: false,
         firstLookState: 'looking',
@@ -710,6 +721,18 @@ describe('GET /wisp/thread/:id (W06 Task 6)', () => {
     h.dbResults.push([ownRow({ grantSummaryRefine: false })]);
     body = await (await buildApp().request(`/wisp/thread/${THREAD_ID}`)).json();
     expect(body.data.grant).toMatchObject({ summaryRefine: false });
+  });
+
+  it('#12956: carries the grant\'s live assessment autonomy level; a value outside the four reads as the lowest', async () => {
+    h.dbResults.push([ownRow({ grantAssessmentAutonomy: 'record_only' })]);
+    let body = await (await buildApp().request(`/wisp/thread/${THREAD_ID}`)).json();
+    expect(body.data.grant).toMatchObject({ assessmentAutonomy: 'record_only' });
+    h.dbResults.push([ownRow({ grantAssessmentAutonomy: 'ask' })]);
+    body = await (await buildApp().request(`/wisp/thread/${THREAD_ID}`)).json();
+    expect(body.data.grant).toMatchObject({ assessmentAutonomy: 'ask' });
+    h.dbResults.push([ownRow({ grantAssessmentAutonomy: 'bogus' })]);
+    body = await (await buildApp().request(`/wisp/thread/${THREAD_ID}`)).json();
+    expect(body.data.grant).toMatchObject({ assessmentAutonomy: 'record_only' });
   });
 
   it('carries pausedReason so a paused thread can say why', async () => {

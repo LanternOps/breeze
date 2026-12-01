@@ -83,6 +83,7 @@ const STEP_UP = '55555555-5555-4555-8555-555555555555';
 const grant = (o: Record<string, unknown> = {}) => ({
   id: GRANT_ID, partnerId: PARTNER, orgId: null, grantorUserId: USER, grantee: 'wisp', currentRevisionId: 'r1',
   status: 'active', pausedReason: null, expiresAt: new Date('2027-04-01T00:00:00Z'), budgetCentsPerDay: 200, floorTickMinutes: 30,
+  assessmentAutonomy: 'ask',
   // Fields that must never reach the wire even if a service leaked them:
   factorProof: { method: 'step_up' }, ceilingSnapshot: { orgIds: [ORG] }, ...o,
 });
@@ -355,6 +356,12 @@ describe('GET /wisp/grants', () => {
     expect(body.grants[0]).not.toHaveProperty('factorProof');
     expect(h.svc.listGrants).toHaveBeenCalledWith(expect.objectContaining({ view: 'mine' }));
   });
+
+  it('#12956: each DTO carries the live assessment autonomy level', async () => {
+    h.svc.listGrants.mockResolvedValue([grant(), grant({ id: 'g2', assessmentAutonomy: 'record_only' })]);
+    const body = await (await buildApp().request('/wisp/grants')).json() as { grants: Array<Record<string, unknown>> };
+    expect(body.grants.map((g) => g.assessmentAutonomy)).toEqual(['ask', 'record_only']);
+  });
 });
 
 describe('GET /wisp/grants/preview', () => {
@@ -514,6 +521,30 @@ describe('PATCH /wisp/grants/:id/settings', () => {
     expect(h.svc.updateGrantSettings).toHaveBeenCalledWith(expect.objectContaining({ patch: { unattendedReads: false } }));
     h.svc.updateGrantSettings.mockRejectedValueOnce(new WispGrantError('forbidden', 'no'));
     expect((await patch(buildApp(), `/wisp/grants/${GRANT_ID}/settings`, { unattendedReads: false })).status).toBe(403);
+  });
+});
+
+describe('PATCH /wisp/grants/:id/settings — assessment autonomy (#12956 W01)', () => {
+  // Guards: the levels this wave does not build are refused at the schema, so
+  // the service never sees them (proven red by widening the enum).
+  it.each(['act_within_policy', 'full_auto', 'bogus'])('refuses %s with 400 and calls no service', async (level) => {
+    const res = await patch(buildApp(), `/wisp/grants/${GRANT_ID}/settings`, { assessmentAutonomy: level });
+    expect(res.status).toBe(400);
+    expect(h.svc.updateGrantSettings).not.toHaveBeenCalled();
+  });
+
+  it.each(['record_only', 'ask'] as const)('accepts %s, hands it to the service and returns it on the DTO', async (level) => {
+    h.svc.updateGrantSettings.mockResolvedValueOnce(grant({ assessmentAutonomy: level }));
+    const res = await patch(buildApp(), `/wisp/grants/${GRANT_ID}/settings`, { assessmentAutonomy: level });
+    expect(res.status).toBe(200);
+    expect((await res.json() as Record<string, unknown>).assessmentAutonomy).toBe(level);
+    expect(h.svc.updateGrantSettings).toHaveBeenCalledWith(expect.objectContaining({ grantId: GRANT_ID, patch: { assessmentAutonomy: level } }));
+  });
+
+  it('a non-grantor refusal from the service is 403', async () => {
+    h.svc.updateGrantSettings.mockRejectedValueOnce(new WispGrantError('forbidden', 'Only the grantor can change the assessment autonomy level.'));
+    const res = await patch(buildApp(), `/wisp/grants/${GRANT_ID}/settings`, { assessmentAutonomy: 'record_only' });
+    expect(res.status).toBe(403);
   });
 });
 

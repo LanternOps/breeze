@@ -1,4 +1,6 @@
-export const AI_AGENT_KINDS = ['triage', 'patch', 'helpdesk', 'designer', 'research', 'troubleshoot'] as const;
+import type { AssessmentAutonomyLevel } from './wispAutonomy';
+
+export const AI_AGENT_KINDS = ['triage','patch', 'helpdesk', 'designer', 'research', 'troubleshoot'] as const;
 export type AiAgentKind = (typeof AI_AGENT_KINDS)[number];
 
 /**
@@ -797,6 +799,37 @@ export interface AiAgentPolicySnapshot {
   effective: AiAgentPolicy;
   provenance: AiAgentPolicyProvenance;
   resolvedAt: string;
+  /**
+   * Wisp autonomy ladder (#12956) — the assessment autonomy level this run
+   * was admitted at, resolved once at admission from the grant ceiling
+   * (`resolveAssessmentAutonomy` in apps/api/src/services/wisp/
+   * assessmentAutonomy.ts). Stamped on `profile = 'assessment'` runs only;
+   * no other profile carries the key.
+   *
+   * Optional, and `AI_AGENT_POLICY_SNAPSHOT_VERSION` is NOT bumped for it —
+   * same precedent as `AiAgentActAssets.supervisedActionKeys`: an assessment
+   * enqueued before this deploy has no such key, and every read site must
+   * treat its absence as `'ask'`, never throw on it.
+   */
+  wispAssessmentAutonomy?: AiAgentSnapshotAssessmentAutonomy;
+}
+
+/**
+ * The stored shape of `AiAgentPolicySnapshot.wispAssessmentAutonomy`. It
+ * mirrors the API's `AssessmentAutonomyResolution` structurally (that type
+ * lives with its resolver in the API, which shared cannot import). The API
+ * assigns a resolution straight into this field, so a term the resolver
+ * gains without a matching member here fails the API typecheck.
+ */
+export interface AiAgentSnapshotAssessmentAutonomy {
+  level: AssessmentAutonomyLevel;
+  /** The resolver term that held `level` below the grant's live level; null when none did. */
+  limitedBy:
+    | 'agent_policy' | 'grant_revision' | 'grant_live' | 'admission'
+    | 'operation' | 'rollout_flag' | 'not_built'
+    | null;
+  /** Stable machine code, at most `ASSESSMENT_AUTONOMY_REASON_MAX` chars, e.g. 'grant_live:ask'. */
+  reason: string;
 }
 
 /**

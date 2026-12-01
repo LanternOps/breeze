@@ -9,7 +9,9 @@
  *   POST  /grants/:id/revoke          → { success: true }
  *   POST  /grants/:id/pause           → WispGrantDto   (grantor; no step-up — pausing never widens)
  *   POST  /grants/:id/resume          → WispGrantDto | 409 NOT_USER_PAUSED
- *   PATCH /grants/:id/settings        { budgetCentsPerDay?, floorTickMinutes?, unattendedReads?: false, summaryRefine? } → WispGrantDto (w00 A6)
+ *   PATCH /grants/:id/settings        { budgetCentsPerDay?, floorTickMinutes?, unattendedReads?: false, summaryRefine?,
+ *                                       assessmentAutonomy?: 'record_only' | 'ask' } → WispGrantDto (w00 A6; #12956,
+ *                                       the level is grantor-only and the unbuilt levels are a 400)
  *
  *   /thread/*                       → W04 thread routes (routes/wispThreads.ts)
  *   /concerns/*, /watches/*         → W05 triage routes (routes/wispConcerns.ts, routes/wispWatches.ts)
@@ -26,7 +28,12 @@
  */
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { ENTITLEMENTS, WISP_BRIEF_TIMEZONE_MAX } from '@breeze/shared';
+import {
+  ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS,
+  ENTITLEMENTS,
+  WISP_BRIEF_TIMEZONE_MAX,
+  type AssessmentAutonomyLevel,
+} from '@breeze/shared';
 import { wispEnabled } from '../config/env';
 import { runAfterDbContextCommit } from '../db';
 import { zValidator } from '../lib/validation';
@@ -79,6 +86,8 @@ export type WispGrantDto = {
   unattendedReadsPinned: boolean;
   /** #10390: a closed session's summary is also written by the model, charged to this grant's budget. */
   summaryRefine: boolean;
+  /** #12956: the live assessment autonomy level. */
+  assessmentAutonomy: AssessmentAutonomyLevel;
 };
 
 function toDto(grant: WispGrant): WispGrantDto {
@@ -97,6 +106,7 @@ function toDto(grant: WispGrant): WispGrantDto {
     unattendedReads: grant.unattendedReads === true,
     unattendedReadsPinned: grant.unattendedReadsPinned === true,
     summaryRefine: grant.summaryRefine === true,
+    assessmentAutonomy: grant.assessmentAutonomy,
   };
 }
 
@@ -189,9 +199,12 @@ const settingsBody = z
     floorTickMinutes: z.number().int().min(15).max(240).optional(),
     unattendedReads: z.boolean().optional(),
     summaryRefine: z.boolean().optional(),
+    // #12956: only the levels this wave builds; the others are a 400 here.
+    assessmentAutonomy: z.enum(ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS).optional(),
   })
-  .refine((v) => v.budgetCentsPerDay !== undefined || v.floorTickMinutes !== undefined || v.unattendedReads !== undefined || v.summaryRefine !== undefined, {
-    message: 'Provide budgetCentsPerDay, floorTickMinutes, unattendedReads and/or summaryRefine',
+  .refine((v) => v.budgetCentsPerDay !== undefined || v.floorTickMinutes !== undefined || v.unattendedReads !== undefined
+    || v.summaryRefine !== undefined || v.assessmentAutonomy !== undefined, {
+    message: 'Provide budgetCentsPerDay, floorTickMinutes, unattendedReads, summaryRefine and/or assessmentAutonomy',
   });
 
 export const wispRoutes = new Hono();
@@ -311,6 +324,9 @@ wispRoutes.post('/grants/:id/resume', requireMfa(), async (c) => {
 // #10973: `unattendedReads: false` is the grantor's off switch, here for the same
 // reason (off never widens). On needs a step-up, so it goes through /refresh; the
 // 400 is a wrong request, not the 403 a stale proof gets there.
+// #12956: `assessmentAutonomy` is the grantor's Record only / Ask first choice.
+// Both are at or below the default pin 'ask', so no step-up; a partner admin
+// gets 403 (their brakes are pause and revoke).
 wispRoutes.patch('/grants/:id/settings', requireMfa(), zValidator('json', settingsBody), async (c) => {
   const grantId = grantIdParam(c);
   if (!grantId) return c.json(NOT_FOUND, 404);

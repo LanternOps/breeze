@@ -9,18 +9,19 @@
  * `ai_unattended_exposure` row and sends no notification.
  *
  * This module holds:
- *  - `CLOSED_PROPOSAL_LIFECYCLE` / `closedProposalLifecycle(now)`: the lifecycle
- *    columns every closed proposal carries. `createActionIntent`'s Record-only
- *    branch spreads the same values, so the two writers cannot drift.
+ *  - `CLOSED_PROPOSAL_LIFECYCLE` / `closedProposalLifecycle(now)` (re-exported
+ *    from closedProposalLifecycle.ts): the lifecycle columns every closed
+ *    proposal carries. `createActionIntent`'s Record-only branch spreads the
+ *    same values, so the two writers cannot drift.
  *  - `recordRefusedProposal`: the refused-proposal writer. It stores no
  *    executable payload (wave map C1, "Content columns").
  *  - `classifyCreateError`: whether a `createActionIntent` failure is a
  *    deterministic refusal (stored closed) or a fault (stored nothing).
  *
- * Import note: this module imports `ActionIntentError` from intentService.ts,
- * and intentService.ts imports the lifecycle constant from here. Neither side
- * may read the other's bindings at module top level (only inside functions),
- * which keeps the cycle safe.
+ * Import note: this module imports `ActionIntentError` from intentService.ts.
+ * The lifecycle constant lives in the leaf module closedProposalLifecycle.ts,
+ * which intentService.ts imports directly, so intentService.ts never imports
+ * this file and there is no import cycle.
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
@@ -41,6 +42,7 @@ import { aiAgentRuns, aiAgents } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
 import type { AuthContext } from '../../middleware/auth';
 import { canonicalizeArguments, computeArgumentDigest } from './canonicalize';
+import { CLOSED_PROPOSAL_LIFECYCLE, closedProposalLifecycle } from './closedProposalLifecycle';
 import { ActionIntentError } from './intentService';
 import { recordActionIntentEvent } from './metrics';
 
@@ -48,42 +50,10 @@ import { recordActionIntentEvent } from './metrics';
 // Lifecycle (wave map C1, "Representation")
 // ---------------------------------------------------------------------------
 
-/**
- * The lifecycle columns of every closed proposal that do not depend on the
- * insert time. `error_code` is not here: it is per outcome. The insert-time
- * columns (`decided_at`, `expires_at`, `approval_expires_at`) come from
- * `closedProposalLifecycle(now)`; a writer spreads that, never this alone.
- */
-export const CLOSED_PROPOSAL_LIFECYCLE = Object.freeze({
-  status: 'cancelled' as const,
-  // Load-bearing: the deferred policy fan-out CAS only matches 'unattempted'.
-  policyDecisionState: 'human_required' as const,
-  policyAuthorizationKey: null,
-  policySnapshotDigest: null,
-  policyClassificationVersion: null,
-  policyReservationId: null,
-  policyKillEpoch: null,
-  decidedByUserId: null,
-  decidedVia: null,
-  decidedAssuranceLevel: null,
-  releaseBy: null,
-  // Never the refusal reason: retention nulls `result` on terminal rows.
-  result: null,
-});
-
-/**
- * `CLOSED_PROPOSAL_LIFECYCLE` plus the insert-time columns. `expires_at` is
- * NOT NULL and the reaper reads both deadlines; neither matters for a row
- * that is terminal from its first write, so both are the insert time.
- */
-export function closedProposalLifecycle(now: Date) {
-  return {
-    ...CLOSED_PROPOSAL_LIFECYCLE,
-    decidedAt: now,
-    expiresAt: now,
-    approvalExpiresAt: now,
-  };
-}
+// The lifecycle constant lives in the leaf module closedProposalLifecycle.ts
+// (imported above), so intentService.ts can share it without importing this
+// file. Re-exported here so existing importers keep working.
+export { CLOSED_PROPOSAL_LIFECYCLE, closedProposalLifecycle };
 
 // ---------------------------------------------------------------------------
 // Refusal or fault (wave map C1b)
