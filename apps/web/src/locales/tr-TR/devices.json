@@ -557,7 +557,8 @@
       "automation": "Otomasyon",
       "ticket": "Destek talebi",
       "anomaly": "Anormallik",
-      "api": "API çağrısı"
+      "api": "API çağrısı",
+      "wisp_assessment": "Wisp kontrolü"
     }
   },
   "deviceAlertHistory": {

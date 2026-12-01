@@ -132,7 +132,7 @@ describe('WispRailStrip', () => {
   describe('a deep link into the rail opens the drawer (the rail lives only in it below lg)', () => {
     afterEach(() => { window.history.replaceState(null, '', '/'); });
 
-    it.each(['#concern=c-1', '#needs-you', '#links', '#activity'])('%s opens it on load', (hash) => {
+    it.each(['#concern=c-1', '#needs-you', '#links', '#activity', '#review=c-1,c-2'])('%s opens it on load', (hash) => {
       window.history.replaceState(null, '', `/ai/wisp/thread/t1${hash}`);
       render(<WispRailStrip wisp={mkWisp()} current={null} needsYouCount={0} rail={rail} />);
       expect(screen.getByTestId('wisp-rail-drawer')).toBeInTheDocument();

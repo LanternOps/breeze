@@ -1143,7 +1143,7 @@
       "accepted": "Approved, running: {{target}}",
       "done": "Wisp did: {{target}}",
       "failed": "Failed: {{target}}",
-      "declined": "Declined: {{target}}",
+      "declined": "Denied: {{target}}",
       "expired": "Not decided in time: {{target}}",
       "withdrawn": "Withdrawn: {{target}}",
       "refusal": {
@@ -1164,7 +1164,7 @@
         "agent_policy_denied": "The AI agent policy does not allow Wisp to propose this.",
         "effect_unpinnable": "What this would change could not be pinned down.",
         "script_not_runnable": "The script it proposed cannot be run.",
-        "create_refused": "Breeze refused to create the approval."
+        "create_refused": "Breeze would not create the approval card."
       }
     },
     "review": {

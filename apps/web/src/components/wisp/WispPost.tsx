@@ -7,7 +7,7 @@ import RunSummaryMarkdown from '../aiAgents/RunSummaryMarkdown';
 import WispBriefPost from './WispBriefPost';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { safeActivityHref } from './wispActivity';
-import { NEEDS_YOU_HASH, checkInIdFromLink, isBareThreadLink } from './wispThreadHash';
+import { NEEDS_YOU_HASH, checkInIdFromLink, hashForReview, isBareThreadLink, reviewIdsFromLink } from './wispThreadHash';
 
 /**
  * "Open" on a link into this same page (a digest's `#needs-you`; a nudge's
@@ -26,15 +26,30 @@ function openOnThisPage(event: MouseEvent<HTMLAnchorElement>) {
 }
 
 /**
+ * A digest's "Open" (#12956): its server link is its own thread, naming the
+ * concerns behind it as `#review=<ids>`. Only ids that pass the review-hash
+ * rule are rebuilt into a same-page `#review=` hash; nothing else from the
+ * server link reaches the page. A link into a thread that names none (an
+ * older server's bare thread link, a malformed review) opens the waiting
+ * concerns instead; a link elsewhere is followed as it is.
+ */
+function digestHref(safeLink: string | null): string {
+  const ids = reviewIdsFromLink(safeLink);
+  if (ids) return hashForReview(ids);
+  return !safeLink || safeLink.startsWith('/ai/wisp/thread/') ? NEEDS_YOU_HASH : safeLink;
+}
+
+/**
  * One durable proactive Wisp post (morning brief, nudge, digest, check-in, first look or
  * the couldn't-look variant of it, or a resolved-nudge follow-up) in the Wisp
  * chat thread. A brief with sections reuses the brief card; every other post
  * is a plain prose block: eyebrow, title, optional body and an optional "Open"
  * link. Nudge actions live in the rail's concern row (that row component is
  * not exported from WispConcernsPanel), so a nudge links to it via `post.link`.
- * A digest's server link is its own bare thread, so its "Open" goes to the
- * rail's concern list (`#needs-you`) instead; any other post whose link is the
- * bare thread gets no "Open" link, since it would reload this same page.
+ * A digest's "Open" lands on a review of the concerns its link names
+ * (`#review=<ids>`), or on the rail's concern list (`#needs-you`) when it
+ * names none (`digestHref`); any other post whose link is the bare thread gets
+ * no "Open" link, since it would reload this same page.
  * All server text renders as literal React text, except a body the server
  * marks `bodyFormat: 'markdown'` (a specialist run's report, #11673): that is
  * the run's own summary, rendered with the run page's safe markdown subset
@@ -95,7 +110,7 @@ export default function WispPost({
   const isCheckIn = post.kind === 'check_in';
   const safeLink = isCheckIn || post.kind === 'first_look' ? null : safeActivityHref(post.link);
   const selfLink = isBareThreadLink(safeLink);
-  const href = post.kind === 'digest' && (!safeLink || selfLink) ? NEEDS_YOU_HASH : selfLink ? null : safeLink;
+  const href = post.kind === 'digest' ? digestHref(safeLink) : selfLink ? null : safeLink;
   const checkInId = isCheckIn ? checkInIdFromLink(post.link) : null;
 
   return (

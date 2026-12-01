@@ -431,7 +431,7 @@ describe('WispConcernsPanel: what became of the proposal (#12956)', () => {
   it('a refusal code this build does not know shows the catch-all reason, never the server text', async () => {
     await mountWith([concern('a', 'high', { proposal: proposal({ state: 'refused', refusal: 'quantum_veto' }) })]);
     const reason = screen.getByTestId('wisp-concern-proposal-reason-a');
-    expect(reason).toHaveTextContent('Breeze refused to create the approval.');
+    expect(reason).toHaveTextContent('Breeze would not create the approval card.');
     expect(reason.textContent).not.toContain('quantum_veto');
   });
 

@@ -144,7 +144,7 @@ describe('Wisp grant settings: how far Wisp may act on what its checks find (#12
   });
 
   it('a server refusal (403: only the grantor may change it) is toasted by runAction alone and keeps the old choice', async () => {
-    h.runAction.mockRejectedValueOnce(Object.assign(new ActionError('forbidden'), { status: 403 }));
+    h.runAction.mockRejectedValueOnce(Object.assign(new ActionError('forbidden', 403), { status: 403 }));
     renderPanel({ assessmentAutonomy: 'ask' });
     await act(async () => { fireEvent.click(radio('record_only')); });
     expect(h.showToast).not.toHaveBeenCalled();
@@ -153,7 +153,7 @@ describe('Wisp grant settings: how far Wisp may act on what its checks find (#12
   });
 
   it('a 401 is silent: the auth redirect handles it', async () => {
-    h.runAction.mockRejectedValueOnce(Object.assign(new ActionError('unauthorized'), { status: 401 }));
+    h.runAction.mockRejectedValueOnce(Object.assign(new ActionError('unauthorized', 401), { status: 401 }));
     renderPanel({ assessmentAutonomy: 'ask' });
     await act(async () => { fireEvent.click(radio('record_only')); });
     expect(h.showToast).not.toHaveBeenCalled();

@@ -82,6 +82,27 @@ describe('WispPost', () => {
     expect(screen.getByTestId('wisp-post-open').getAttribute('href')).toBe('#needs-you');
   });
 
+  // #12956: the server's digest link names the concerns behind it.
+  it("a digest whose link names its concerns opens a review of them on this page", () => {
+    render(<WispPost post={post({ kind: 'digest', link: '/ai/wisp/thread/th-1#review=c-1,c-2', concernId: null })} />);
+    expect(screen.getByTestId('wisp-post-open').getAttribute('href')).toBe('#review=c-1,c-2');
+  });
+
+  it("only ids that pass the id rule reach the digest's link", () => {
+    render(<WispPost post={post({ kind: 'digest', link: '/ai/wisp/thread/th-1#review=c-1,<script>,c-2,..%2Fx', concernId: null })} />);
+    expect(screen.getByTestId('wisp-post-open').getAttribute('href')).toBe('#review=c-1,c-2');
+  });
+
+  it.each([
+    '/ai/wisp/thread/th-1#review=',
+    '/ai/wisp/thread/th-1#review=%3Cimg%3E',
+    '/ai/wisp/thread/th-1#reviewx=c-1',
+    '/ai/wisp/thread/th-1#needs-you',
+  ])("a digest link into its thread that names no valid concern (%s) opens the waiting concerns", (link) => {
+    render(<WispPost post={post({ kind: 'digest', link, concernId: null })} />);
+    expect(screen.getByTestId('wisp-post-open').getAttribute('href')).toBe('#needs-you');
+  });
+
   // Astro's ClientRouter turns a same-page fragment click into a bare
   // history.pushState: no hashchange, so the rail drawer, the section scroll
   // and the concern row never hear about it (HashLink.tsx has the mechanism).
@@ -112,6 +133,18 @@ describe('WispPost', () => {
         fireEvent.click(screen.getByTestId('wisp-post-open'));
         await waitFor(() => expect(ctx.urls.some((u) => u.endsWith('/wisp#needs-you'))).toBe(true));
         expect(window.location.hash).toBe('#needs-you');
+        expect(ctx.router.intercepted).toHaveLength(0);
+      } finally {
+        ctx.done();
+      }
+    });
+
+    it("a digest's review Open fires a real hashchange to #review= on its thread page", async () => {
+      const ctx = setup('/ai/wisp/thread/th-1');
+      try {
+        render(<WispPost post={post({ kind: 'digest', link: '/ai/wisp/thread/th-1#review=c-1,c-2', concernId: null })} />);
+        fireEvent.click(screen.getByTestId('wisp-post-open'));
+        await waitFor(() => expect(ctx.urls.some((u) => u.endsWith('/ai/wisp/thread/th-1#review=c-1,c-2'))).toBe(true));
         expect(ctx.router.intercepted).toHaveLength(0);
       } finally {
         ctx.done();

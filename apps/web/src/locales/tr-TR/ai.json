@@ -762,6 +762,16 @@
         "deviceNote": "Bir cihaz hakkında not kaydet",
         "applies": "Yeni konuşmalara ve yeni arka plan çalıştırmalarına uygulanır."
       },
+      "autonomy": {
+        "title": "Wisp düzeltilecek bir şey bulduğunda",
+        "description": "Wisp’in arka plan kontrollerinin önerdiği düzeltmelere ne olacağını seçin.",
+        "record_only": "Yalnızca kaydet: Wisp ne yapacağını kaydeder ve hiçbir şey göndermez",
+        "ask": "Önce sor: her düzeltme bir kişi için onay kartına dönüşür",
+        "act_within_policy": "İlke dahilinde işlem yap: Breeze’in ilkesi, güven kazanmış düzeltmeleri kabul edebilir",
+        "full_auto": "Tam otomatik: Breeze’in ilkesi, sizin yapabileceğiniz her uygun düzeltmeyi kabul edebilir",
+        "notAvailable": "Henüz kullanılamıyor",
+        "applies": "Sonraki kontrolden itibaren geçerli olur. Endişeler, hatırlatmalar ve özetler her düzeyde sürer."
+      },
       "summaryRefine": {
         "title": "Model tarafından yazılan oturum notları",
         "description": "Bir konuşma bittiğinde model, varılan sonuçları ve hâlâ açık olanları yazar. Her not bir model çağrısıdır ve Wisp'in günlük bütçesinden düşülür. Kapalıyken Wisp bunun yerine basit bir özet tutar."
@@ -813,7 +823,9 @@
       "unattendedReadsOffFailed": "Gözetimsiz okumalar kapatılamadı",
       "summaryRefineOn": "Oturum notları açıldı",
       "summaryRefineOff": "Oturum notları kapatıldı",
-      "summaryRefineFailed": "Oturum notları değiştirilemedi"
+      "summaryRefineFailed": "Oturum notları değiştirilemedi",
+      "autonomySaved": "Kaydedildi. Sonraki kontrolden itibaren geçerli olur.",
+      "autonomyFailed": "Wisp’in ne kadar işlem yapabileceği değiştirilemedi"
     },
     "spend": {
       "meter": "Bugün {{budget}} içinden {{spent}}",
@@ -1123,7 +1135,42 @@
     "feedbackSend": "Gönder",
     "feedbackGivenUseful": "Bunu yararlı olarak işaretlediniz",
     "feedbackGivenNotUseful": "Bunu yararlı değil olarak işaretlediniz",
-    "feedbackSaved": "Teşekkürler. Wisp bunu hatırlayacak."
+    "feedbackSaved": "Teşekkürler. Wisp bunu hatırlayacak.",
+    "proposal": {
+      "would_do": "Wisp bunu yapardı (gönderilmedi): {{target}}",
+      "refused": "Wisp bunu yapmak istedi ancak gönderilmedi: {{target}}",
+      "awaiting_approval": "Wisp öneriyor: {{target}}",
+      "accepted": "Onaylandı, çalışıyor: {{target}}",
+      "done": "Wisp yaptı: {{target}}",
+      "failed": "Başarısız: {{target}}",
+      "declined": "Reddedildi: {{target}}",
+      "expired": "Zamanında karara bağlanmadı: {{target}}",
+      "withdrawn": "Geri çekildi: {{target}}",
+      "refusal": {
+        "propose_cap": "Wisp tek bir kontrolde izin verilenden fazla düzeltme önerdi.",
+        "concern_not_in_org": "Belirtilen endişe bu organizasyonda yok.",
+        "tier_not_proposable": "Bu yalnızca veri okur, bu yüzden onaylanacak bir şey yok.",
+        "tool_blocked": "Bu tür bir eylemi Wisp hiçbir zaman önermez.",
+        "not_tier3": "Bu eylem bir onay kartına konamaz.",
+        "unknown_arguments": "Öneride, bu eylemin almadığı ayarlar vardı.",
+        "outside_ceiling": "Bu, yetkinizin izin verdiği kapsamın dışında.",
+        "standing_instruction": "Kalıcı bir talimat bunun yapılmamasını söylüyor.",
+        "standing_instruction_unverified": "Kalıcı talimatlar doğrulanamadığı için bekletildi.",
+        "target_unresolved": "Tam olarak bir cihaz belirtmedi.",
+        "target_indirect": "Bu eylem tek bir cihaza bağlanamıyor.",
+        "target_not_in_org": "Cihaz bu organizasyonda değil.",
+        "target_outside_reach": "Cihaz, yetkinizin kapsadığı sitelerin dışında.",
+        "scope_argument_mismatch": "Belirtilen cihaz eylemle eşleşmedi.",
+        "agent_policy_denied": "Yapay zeka aracısı ilkesi, Wisp’in bunu önermesine izin vermiyor.",
+        "effect_unpinnable": "Bunun neyi değiştireceği belirlenemedi.",
+        "script_not_runnable": "Önerilen betik çalıştırılamıyor.",
+        "create_refused": "Breeze onayı oluşturmayı reddetti."
+      }
+    },
+    "review": {
+      "heading": "Bu özetten",
+      "seeAll": "Sizi bekleyen her şeyi gör"
+    }
   },
   "transcriptRetention": {
     "removedOn": "Transkript {{date}} tarihinde saklama süresi nedeniyle kaldırıldı",
