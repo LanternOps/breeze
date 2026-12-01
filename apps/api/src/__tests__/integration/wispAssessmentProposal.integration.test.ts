@@ -73,10 +73,12 @@ import {
 } from '../../db/schema';
 import { tickets } from '../../db/schema/portal';
 import type { WispCeilingSnapshot } from '../../db/schema/wisp';
+import { buildActionLabel } from '../../services/actionIntents/actionLabel';
+import { recordRefusedProposal } from '../../services/actionIntents/closedProposal';
 import { finalizeAssessment } from '../../services/aiAgents/runFinalizers';
 import { buildAgentAuthContext } from '../../services/aiAgents/agentAuthContext';
 import type { AssessmentRunContext, LoopResult, RunContext } from '../../services/aiAgents/runLoopTypes';
-import { listConcernsForCeiling, upsertConcern } from '../../services/wisp/concerns';
+import { listConcernsForCeiling, updateConcern, upsertConcern } from '../../services/wisp/concerns';
 import { resolveGrantCeiling } from '../../services/wisp/grantAuthority';
 import { getOrCreateThread } from '../../services/wisp/threads';
 import { getTestDb } from './setup';
@@ -529,5 +531,88 @@ describe('a Wisp assessment proposal becomes one record (real Postgres, #12958)'
     expect(intents[0]).toMatchObject({ status: 'cancelled', errorCode: 'wisp_refused:target_not_in_org', idempotencyKey: wispProposalIdempotencyKey(run.ctx.run.id, 0) });
     expect(await approvalRowsFor(intents[0]!.id)).toHaveLength(0);
     expect(await outboxRowsFor(intents[0]!.id)).toHaveLength(0);
+  });
+});
+
+// #12978: the card describes the proposal in a person's words, in every state,
+// with the label the approvals page shows: the approval request's own label
+// when the proposal reached a person, else buildActionLabel over the stored
+// action name and arguments. Never the audit signature, never "Target not
+// resolved".
+describe('a concern describes its proposal in a person\'s words (real Postgres, #12978)', () => {
+  const approvalLabelsFor = (intentId: string) => sys(() =>
+    db.select({ actionLabel: approvalRequests.actionLabel }).from(approvalRequests).where(eq(approvalRequests.intentId, intentId)));
+
+  runDb('Ask: the card reads the approval request\'s label, the one the approvals page shows', async () => {
+    const fx = await seed();
+    const { ctx, result } = await assessmentRun(fx, { live: 'ask', proposals: [restartService(fx.deviceAId, 'Spooler', fx.concernId)] });
+    expect(await finalizeAssessment(ctx, result())).toBeNull();
+    const [intent] = await intentsForRun(ctx.run.id);
+    const labels = await approvalLabelsFor(intent!.id);
+    expect(labels.length).toBeGreaterThan(0);
+
+    const concern = await listedConcern(fx);
+    expect(concern.proposal).toMatchObject({ intentId: intent!.id, state: 'awaiting_approval' });
+    expect(concern.proposal?.actionLabel).toBe(labels[0]!.actionLabel);
+    expect(concern.proposal?.actionLabel).toBe('Restart service "Spooler" on proposal-host-a');
+    // The audit signature is still on the wire, unchanged.
+    expect(concern.proposal?.targetSummary).toBe(intent!.targetSummary);
+    expect(concern.proposal?.targetSummary).toContain('manage_services(');
+  });
+
+  runDb('Record only: no approval request, so the card reads buildActionLabel over the stored intent', async () => {
+    const fx = await seed();
+    const { ctx, result } = await assessmentRun(fx, { live: 'record_only', proposals: [restartService(fx.deviceAId, 'Spooler', fx.concernId)] });
+    expect(await finalizeAssessment(ctx, result())).toBeNull();
+    const [intent] = await intentsForRun(ctx.run.id);
+
+    const concern = await listedConcern(fx);
+    expect(concern.proposal).toMatchObject({ intentId: intent!.id, state: 'would_do' });
+    expect(concern.proposal?.actionLabel)
+      .toBe(buildActionLabel({ toolName: 'manage_services', input: intent!.arguments as Record<string, unknown> }));
+    expect(concern.proposal?.actionLabel).toBe('Manage services: restart Spooler');
+  });
+
+  runDb('a refusal with no resolved device says what Wisp wanted, never "Target not resolved"', async () => {
+    const fx = await seed();
+    // An argument manage_services does not take: refused before any device is resolved.
+    const proposal = restartService(fx.deviceAId, 'Spooler', fx.concernId);
+    const { ctx, result } = await assessmentRun(fx, { live: 'ask', proposals: [{ ...proposal, input: { ...proposal.input, force: true } }] });
+    expect(await finalizeAssessment(ctx, result())).toBeNull();
+    const [intent] = await intentsForRun(ctx.run.id);
+    expect(intent).toMatchObject({ errorCode: 'wisp_refused:unknown_arguments', targetSummary: 'Target not resolved', scopeDeviceId: null });
+
+    const concern = await listedConcern(fx);
+    expect(concern.proposal).toMatchObject({ intentId: intent!.id, state: 'refused', refusal: 'unknown_arguments' });
+    expect(concern.proposal?.actionLabel).toBe(buildActionLabel({ toolName: 'manage_services', input: { action: 'restart' } }));
+    expect(concern.proposal?.actionLabel).toBe('Manage services: restart');
+    expect(concern.proposal?.actionLabel).not.toContain('Target not resolved');
+  });
+
+  runDb('a refusal with a resolved device is described the same way, from its stored action', async () => {
+    const fx = await seed();
+    const { ctx, result } = await assessmentRun(fx, { live: 'ask', proposals: [] });
+    const row = await recordRefusedProposal({
+      agentAuth: result().agentAuth,
+      run: { id: ctx.run.id, orgId: fx.orgAId, agentId: fx.agentId },
+      partnerId: fx.partnerId,
+      ordinal: 0,
+      toolName: 'manage_services',
+      input: { deviceId: fx.deviceAId, action: 'restart', serviceName: 'Spooler' },
+      reason: 'restart Spooler',
+      tier: 3,
+      refusal: 'agent_policy_denied',
+      level: 'ask',
+      levelReason: 'grant_live:ask',
+      concernId: fx.concernId,
+      target: { deviceId: fx.deviceAId, displayName: 'proposal-host-a' },
+    });
+    await updateConcern(fx.concernId, { evidence: { approvalIntentId: row.id } });
+    const [intent] = await intentsForRun(ctx.run.id);
+    expect(intent).toMatchObject({ id: row.id, scopeDeviceId: fx.deviceAId, targetSummary: 'proposal-host-a', arguments: { action: 'restart' } });
+
+    const concern = await listedConcern(fx);
+    expect(concern.proposal).toMatchObject({ intentId: row.id, state: 'refused', refusal: 'agent_policy_denied' });
+    expect(concern.proposal?.actionLabel).toBe(buildActionLabel({ toolName: 'manage_services', input: { action: 'restart' } }));
   });
 });

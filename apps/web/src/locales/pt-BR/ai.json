@@ -1138,7 +1138,7 @@
     "feedbackSaved": "Obrigado. O Wisp vai se lembrar disso.",
     "proposal": {
       "would_do": "O Wisp faria isto (não enviado): {{target}}",
-      "refused": "O Wisp queria fazer isto, mas não foi enviado: {{target}}",
+      "refused": "O Wisp queria fazer isto: {{target}}",
       "awaiting_approval": "O Wisp propõe: {{target}}",
       "accepted": "Aprovado, em execução: {{target}}",
       "done": "O Wisp fez: {{target}}",
@@ -1146,6 +1146,7 @@
       "declined": "Recusado: {{target}}",
       "expired": "Não decidido a tempo: {{target}}",
       "withdrawn": "Retirado: {{target}}",
+      "notSent": "Não enviado: {{reason}}",
       "refusal": {
         "propose_cap": "O Wisp propôs, em uma verificação, mais correções do que pode.",
         "concern_not_in_org": "A pendência citada não está nesta organização.",

@@ -198,8 +198,20 @@ export interface ConcernProposal {
   state: ConcernProposalState;
   /** The intent's `action_name`. */
   actionName: string;
-  /** The intent's server-built `target_summary`. */
+  /**
+   * The intent's server-built `target_summary`: the audit signature (or, on a
+   * refused row, the resolved device's name or a fixed placeholder). Not
+   * written for a person; a card shows `actionLabel`.
+   */
   targetSummary: string;
+  /**
+   * #12978: the action in a person's words. The label of the intent's approval
+   * request when it has one (exactly what the approvals page shows), else
+   * `buildActionLabel` over the stored action name and arguments. `null` only
+   * from an older API that did not send it; a reader then falls back to
+   * `targetSummary`.
+   */
+  actionLabel: string | null;
   /**
    * Who decided it: `'policy'` when Breeze's automation decided (policy, or an
    * automated approval lane); `'person'` when a person did (even if that user

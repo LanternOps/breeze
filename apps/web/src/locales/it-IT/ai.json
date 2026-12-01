@@ -1138,7 +1138,7 @@
     "feedbackSaved": "Grazie. Wisp se lo ricorderà.",
     "proposal": {
       "would_do": "Wisp lo farebbe (non inviato): {{target}}",
-      "refused": "Wisp voleva farlo, ma non è stato inviato: {{target}}",
+      "refused": "Wisp voleva fare questo: {{target}}",
       "awaiting_approval": "Wisp propone: {{target}}",
       "accepted": "Approvato, in esecuzione: {{target}}",
       "done": "Wisp ha eseguito: {{target}}",
@@ -1146,6 +1146,7 @@
       "declined": "Rifiutato: {{target}}",
       "expired": "Non deciso in tempo: {{target}}",
       "withdrawn": "Ritirato: {{target}}",
+      "notSent": "Non inviato: {{reason}}",
       "refusal": {
         "propose_cap": "Wisp ha proposto più correzioni in un controllo di quante gliene siano consentite.",
         "concern_not_in_org": "La segnalazione indicata non appartiene a questa organizzazione.",

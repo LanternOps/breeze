@@ -7,7 +7,8 @@ const wire = (extra: Record<string, unknown> = {}) => ({
   intentId: I1,
   state: 'awaiting_approval',
   actionName: 'manage_services',
-  targetSummary: 'KIOSK-01',
+  targetSummary: 'manage_services(deviceId=6eae0f70-0000-4000-8000-000000000000, action=restart, serviceName=Spooler)',
+  actionLabel: 'Restart service "Spooler" on KIOSK-01',
   decidedBy: null,
   refusal: null,
   at: '2026-12-01T08:00:00.000Z',
@@ -60,6 +61,25 @@ describe('parseConcernProposal (#12956 wave map C8)', () => {
     ['a missing time', wire({ at: null })],
   ])('%s is no proposal', (_what, value) => {
     expect(parseConcernProposal(value)).toBeNull();
+  });
+
+  // #12978: the action in a person's words. A parser that dropped it would
+  // pass every component test (they build the proposal themselves) and leave
+  // production cards on the audit signature.
+  it('keeps the action label', () => {
+    expect(parseConcernProposal(wire())?.actionLabel).toBe('Restart service "Spooler" on KIOSK-01');
+  });
+
+  it.each([
+    ['absent (an older API)', undefined],
+    ['null', null],
+    ['not a string', 42],
+    ['blank', '   '],
+  ])('an action label that is %s reads as null, and the proposal still parses', (_what, actionLabel) => {
+    const parsed = parseConcernProposal(wire({ actionLabel }));
+    expect(parsed).not.toBeNull();
+    expect(parsed?.actionLabel).toBeNull();
+    expect(parsed?.targetSummary).toBe(wire().targetSummary);
   });
 
   it('drops fields the contract does not name', () => {
