@@ -299,6 +299,7 @@
     "subnetsHelp": "Enter CIDR ranges separated by commas or new lines.",
     "validation": {
       "invalidCidr": "\"{{value}}\": not a valid CIDR range or IP address",
+      "nameRequired": "Enter a profile name.",
       "octet": "\"{{value}}\": octet value exceeds 255",
       "prefix": "\"{{value}}\": prefix length must be 0–32",
       "subnetRequired": "At least one subnet or IP address is required.",

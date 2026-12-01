@@ -180,6 +180,8 @@ export default function DiscoveryProfileForm({
   const [formValues, setFormValues] = useState<DiscoveryProfileFormValues>(initialValues ?? defaultValues);
   const [subnetsText, setSubnetsText] = useState((initialValues?.subnets ?? []).join('\n'));
   const [subnetErrors, setSubnetErrors] = useState<string[]>([]);
+  const [nameError, setNameError] = useState(false);
+  const nameInput = useRef<HTMLInputElement>(null);
   // Site-move offer (edit mode). `movableAssetCount` is undefined until the
   // loader has been asked, null when it failed (checkbox still shown, no count).
   const [moveAssets, setMoveAssets] = useState(false);
@@ -251,6 +253,12 @@ export default function DiscoveryProfileForm({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
+    if (!formValues.name.trim()) {
+      setNameError(true);
+      nameInput.current?.focus();
+      return;
+    }
+
     const subnets = subnetsText
       .split(/\n|,/)
       .map(value => value.trim())
@@ -289,12 +297,15 @@ export default function DiscoveryProfileForm({
           <div>
             <label className="text-sm font-medium">{t('discoveryProfileForm.fields.profileName')}</label>
             <input
+              ref={nameInput}
               type="text"
               value={formValues.name}
-              onChange={event => setFormValues(prev => ({ ...prev, name: event.target.value }))}
+              onChange={event => { setNameError(false); setFormValues(prev => ({ ...prev, name: event.target.value })); }}
               placeholder={t('discoveryProfileForm.placeholders.profileName')}
-              className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              aria-invalid={nameError}
+              className={`mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${nameError ? 'border-destructive' : ''}`}
             />
+            {nameError && <p className="mt-1 text-xs text-destructive">{t('discoveryProfileForm.validation.nameRequired')}</p>}
           </div>
           <div>
             <label className="text-sm font-medium">{t('common:labels.site')}</label>
