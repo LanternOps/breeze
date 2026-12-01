@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CONCERN_PROPOSAL_STATES, WISP_PROPOSAL_REFUSAL_CODES } from '@breeze/shared';
 import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
 const api = vi.hoisted(() => ({
@@ -28,6 +29,13 @@ const concern = (id: string, severity: string, extra: Record<string, unknown> = 
   severity, status: 'open', evidence: {}, outcome: null, signature: null, childConcernIds: [],
   approvalIntentId: null, createdAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
   updatedAt: '2026-10-01T00:00:00Z', resolvedAt: null, ...extra,
+});
+
+const INT1 = '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01';
+/** A proposal as the concern wire carries it (#12956 wave map C8). */
+const proposal = (extra: Record<string, unknown> = {}) => ({
+  intentId: INT1, state: 'awaiting_approval', actionName: 'manage_services', targetSummary: 'KIOSK-01',
+  decidedBy: null, refusal: null, at: '2026-12-01T08:00:00.000Z', ...extra,
 });
 
 beforeEach(() => {
@@ -275,9 +283,9 @@ describe('WispConcernsPanel', () => {
     for (const id of ['b', 'c', 'd', 'e', 'f', 'g']) expect(screen.queryByTestId(`wisp-concern-link-${id}`)).toBeNull();
   });
 
-  it('W06 T7: a concern with an approval intent links to its approval card', async () => {
-    await mountWith([concern('a', 'high', { approvalIntentId: 'int-1' }), concern('b', 'low')]);
-    expect(screen.getByTestId('wisp-concern-approval-a').getAttribute('href')).toBe('/approvals#intent-int-1');
+  it('W06 T7: a concern whose proposal waits on a person links to its approval card', async () => {
+    await mountWith([concern('a', 'high', { approvalIntentId: INT1, proposal: proposal({ state: 'awaiting_approval' }) }), concern('b', 'low')]);
+    expect(screen.getByTestId('wisp-concern-approval-a').getAttribute('href')).toBe(`/approvals#intent-${INT1}`);
     expect(screen.queryByTestId('wisp-concern-approval-b')).toBeNull();
   });
 
@@ -287,9 +295,9 @@ describe('WispConcernsPanel', () => {
     const onHashChange = vi.fn();
     window.addEventListener('hashchange', onHashChange);
     try {
-      await mountWith([concern('a', 'high', { approvalIntentId: 'int-1' })]);
+      await mountWith([concern('a', 'high', { approvalIntentId: INT1, proposal: proposal({ state: 'awaiting_approval' }) })]);
       fireEvent.click(screen.getByTestId('wisp-concern-approval-a'));
-      expect(window.location.hash).toBe('#intent-int-1');
+      expect(window.location.hash).toBe(`#intent-${INT1}`);
       await waitFor(() => expect(onHashChange).toHaveBeenCalledTimes(1));
     } finally {
       window.removeEventListener('hashchange', onHashChange);
@@ -368,5 +376,164 @@ describe('WispConcernsPanel', () => {
     api.listWispConcerns.mockRejectedValue(new Error('x'));
     render(<WispConcernsPanel grantId="g1" threadId="t1" />);
     expect((await screen.findByTestId('wisp-concerns-load-error')).textContent).toContain("Couldn't load concerns");
+  });
+});
+
+describe('WispConcernsPanel: what became of the proposal (#12956)', () => {
+  const card = () => screen.getByTestId('wisp-concern-proposal-a');
+
+  it.each(CONCERN_PROPOSAL_STATES)('renders the %s state, with "review approval" only while it waits on a person', async (state) => {
+    const pending = state === 'awaiting_approval';
+    await mountWith([concern('a', 'high', {
+      proposal: proposal({ state, refusal: state === 'refused' ? 'target_not_in_org' : null }),
+      approvalIntentId: pending ? INT1 : null,
+    })]);
+    expect(card()).toHaveAttribute('data-state', state);
+    expect(card()).toHaveTextContent('KIOSK-01');
+    // Every state has its own words: a missing label would show the raw key.
+    expect(card().textContent).not.toMatch(/wispConcerns\./);
+    expect(screen.queryByTestId('wisp-concern-approval-a') !== null).toBe(pending);
+  });
+
+  it('every state reads differently', async () => {
+    const texts = new Set<string>();
+    for (const state of CONCERN_PROPOSAL_STATES) {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state, refusal: state === 'refused' ? 'create_refused' : null }) })]);
+      texts.add(card().getAttribute('data-state') + ':' + (screen.getByTestId('wisp-concern-proposal-text-a').textContent ?? ''));
+      cleanup();
+    }
+    expect(new Set([...texts].map((t) => t.split(':').slice(1).join(':'))).size).toBe(CONCERN_PROPOSAL_STATES.length);
+  });
+
+  it.each(WISP_PROPOSAL_REFUSAL_CODES)('a refusal %s shows its own reason, never a raw key', async (code) => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'refused', refusal: code }) })]);
+    const reason = screen.getByTestId('wisp-concern-proposal-reason-a');
+    expect(reason.textContent ?? '').not.toMatch(/wispConcerns\./);
+    expect((reason.textContent ?? '').trim()).not.toBe('');
+    expect(reason.textContent).not.toContain(code);
+  });
+
+  it('every refusal code reads differently', async () => {
+    const reasons = new Set<string>();
+    for (const code of WISP_PROPOSAL_REFUSAL_CODES) {
+      await mountWith([concern('a', 'high', { proposal: proposal({ state: 'refused', refusal: code }) })]);
+      reasons.add(screen.getByTestId('wisp-concern-proposal-reason-a').textContent ?? '');
+      cleanup();
+    }
+    expect(reasons.size).toBe(WISP_PROPOSAL_REFUSAL_CODES.length);
+  });
+
+  it('shows the refusal reason from its code', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'refused', refusal: 'target_not_in_org' }) })]);
+    expect(screen.getByTestId('wisp-concern-proposal-reason-a')).toHaveTextContent(/organization/i);
+  });
+
+  it('a refusal code this build does not know shows the catch-all reason, never the server text', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'refused', refusal: 'quantum_veto' }) })]);
+    const reason = screen.getByTestId('wisp-concern-proposal-reason-a');
+    expect(reason).toHaveTextContent('Breeze refused to create the approval.');
+    expect(reason.textContent).not.toContain('quantum_veto');
+  });
+
+  it('only a refused proposal shows a reason', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'would_do' }) })]);
+    expect(screen.queryByTestId('wisp-concern-proposal-reason-a')).toBeNull();
+  });
+
+  it('a decided proposal never offers "review approval", even if an approval id is still on the wire', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'declined' }), approvalIntentId: INT1 })]);
+    expect(screen.queryByTestId('wisp-concern-approval-a')).toBeNull();
+  });
+
+  it('a pending proposal without an approval id offers no link (the server withholds it: another org, a partner concern)', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'awaiting_approval' }), approvalIntentId: null })]);
+    expect(card()).toHaveAttribute('data-state', 'awaiting_approval');
+    expect(screen.queryByTestId('wisp-concern-approval-a')).toBeNull();
+  });
+
+  it('an approval id with no proposal offers no link', async () => {
+    await mountWith([concern('a', 'high', { approvalIntentId: INT1 })]);
+    expect(screen.queryByTestId('wisp-concern-approval-a')).toBeNull();
+  });
+
+  it('treats a malformed proposal as none', async () => {
+    await mountWith([concern('a', 'high', { proposal: { state: 'teleported' } })]);
+    expect(screen.queryByTestId('wisp-concern-proposal-a')).toBeNull();
+  });
+
+  it('server text in the target renders as text, never as markup', async () => {
+    await mountWith([concern('a', 'high', { proposal: proposal({ state: 'would_do', targetSummary: '<img src=x onerror="alert(1)">' }) })]);
+    expect(card().querySelector('img')).toBeNull();
+    expect(card()).toHaveTextContent('<img src=x onerror="alert(1)">');
+  });
+});
+
+describe('WispConcernsPanel: a digest review lists the concerns behind it first (#12956)', () => {
+  it('lists the reviewed concerns first, in the digest order, under their own heading, each with its proposal state', async () => {
+    api.listWispConcerns.mockResolvedValue([
+      concern('a', 'high'),
+      concern('b', 'low', { proposal: proposal({ state: 'would_do' }) }),
+      concern('x', 'high'),
+    ]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={['b', 'a']} />);
+    const rows = await screen.findAllByTestId('wisp-concern-row');
+    expect(rows.map((r) => r.getAttribute('data-concern-id'))).toEqual(['b', 'a', 'x']);
+    const review = screen.getByTestId('wisp-concerns-review');
+    expect(within(review).getByTestId('wisp-concerns-review-heading')).toHaveTextContent('From this digest');
+    expect(within(review).getAllByTestId('wisp-concern-row').map((r) => r.getAttribute('data-concern-id'))).toEqual(['b', 'a']);
+    expect(within(review).getByTestId('wisp-concern-proposal-b')).toHaveAttribute('data-state', 'would_do');
+    expect(screen.getByTestId('wisp-concerns-review-see-all')).toHaveAttribute('href', '#needs-you');
+  });
+
+  it('ids the server did not return are ignored: the review only filters what the grant can already see', async () => {
+    api.listWispConcerns.mockResolvedValue([concern('a', 'high')]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={['a', 'zz']} />);
+    const review = await screen.findByTestId('wisp-concerns-review');
+    expect(within(review).getAllByTestId('wisp-concern-row').map((r) => r.getAttribute('data-concern-id'))).toEqual(['a']);
+  });
+
+  it('a reviewed concern resolved since the digest widens the list once so it still shows', async () => {
+    api.listWispConcerns.mockImplementation(async (_g: string, statuses: string[]) =>
+      statuses.includes('resolved') ? [concern('a', 'high'), concern('gone', 'low', { status: 'resolved' })] : [concern('a', 'high')]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={['gone']} />);
+    await waitFor(() => expect(within(screen.getByTestId('wisp-concerns-review')).getAllByTestId('wisp-concern-row')
+      .map((r) => r.getAttribute('data-concern-id'))).toEqual(['gone']));
+    expect(api.listWispConcerns).toHaveBeenLastCalledWith('g1', ['open', 'snoozed', 'resolved', 'dismissed']);
+  });
+
+  it('a review naming ids in no list widens once and does not loop', async () => {
+    api.listWispConcerns.mockResolvedValue([concern('a', 'high')]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={['nope']} />);
+    await waitFor(() => expect(api.listWispConcerns).toHaveBeenCalledTimes(2));
+    await act(async () => { await Promise.resolve(); });
+    expect(api.listWispConcerns).toHaveBeenCalledTimes(2);
+  });
+
+  it('without a review, or when none of its concerns is listed, there is no review section', async () => {
+    await mountWith([concern('a', 'high')]);
+    expect(screen.queryByTestId('wisp-concerns-review')).toBeNull();
+    cleanup();
+    api.listWispConcerns.mockResolvedValue([concern('a', 'high')]);
+    render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={[]} />);
+    await screen.findAllByTestId('wisp-concern-row');
+    expect(screen.queryByTestId('wisp-concerns-review')).toBeNull();
+  });
+
+  it('"See everything" leaves the review on this page with a real hashchange', async () => {
+    window.history.pushState({}, '', '/ai/wisp/thread/t1#review=a');
+    const standIn = installAstroClientRouterStandIn();
+    const onHashChange = vi.fn();
+    window.addEventListener('hashchange', onHashChange);
+    try {
+      api.listWispConcerns.mockResolvedValue([concern('a', 'high')]);
+      render(<WispConcernsPanel grantId="g1" threadId="t1" reviewConcernIds={['a']} />);
+      fireEvent.click(await screen.findByTestId('wisp-concerns-review-see-all'));
+      expect(window.location.hash).toBe('#needs-you');
+      await waitFor(() => expect(onHashChange).toHaveBeenCalled());
+    } finally {
+      window.removeEventListener('hashchange', onHashChange);
+      standIn.uninstall();
+      window.history.pushState({}, '', '/');
+    }
   });
 });

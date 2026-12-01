@@ -762,6 +762,16 @@
         "deviceNote": "Save a note about a device",
         "applies": "Applies to new conversations and new background runs."
       },
+      "autonomy": {
+        "title": "When Wisp finds something to fix",
+        "description": "Choose what happens to the fixes Wisp's background checks propose.",
+        "record_only": "Record only: Wisp records what it would do and sends nothing",
+        "ask": "Ask first: every fix becomes an approval card for a person",
+        "act_within_policy": "Act within policy: Breeze's policy may accept fixes that have earned trust",
+        "full_auto": "Full auto: Breeze's policy may accept every qualified fix you could do yourself",
+        "notAvailable": "Not available yet",
+        "applies": "Applies from the next check. Concerns, nudges and digests continue at every level."
+      },
       "summaryRefine": {
         "title": "Model-written session notes",
         "description": "When a conversation ends, the model writes what was concluded and what is still open. Each note is one model call and counts against Wisp's daily budget. When off, Wisp keeps a plain digest instead."
@@ -813,7 +823,9 @@
       "unattendedReadsOffFailed": "Couldn't turn off unattended reads",
       "summaryRefineOn": "Session notes turned on",
       "summaryRefineOff": "Session notes turned off",
-      "summaryRefineFailed": "Couldn't change session notes"
+      "summaryRefineFailed": "Couldn't change session notes",
+      "autonomySaved": "Saved. Applies from the next check.",
+      "autonomyFailed": "Couldn't change how far Wisp may act"
     },
     "spend": {
       "meter": "{{spent}} of {{budget}} today",
@@ -1123,7 +1135,42 @@
     "feedbackSend": "Send",
     "feedbackGivenUseful": "You marked this useful",
     "feedbackGivenNotUseful": "You marked this not useful",
-    "feedbackSaved": "Thanks. Wisp will remember that."
+    "feedbackSaved": "Thanks. Wisp will remember that.",
+    "proposal": {
+      "would_do": "Wisp would do this (not sent): {{target}}",
+      "refused": "Wisp wanted to do this, but it was not sent: {{target}}",
+      "awaiting_approval": "Wisp proposes: {{target}}",
+      "accepted": "Approved, running: {{target}}",
+      "done": "Wisp did: {{target}}",
+      "failed": "Failed: {{target}}",
+      "declined": "Declined: {{target}}",
+      "expired": "Not decided in time: {{target}}",
+      "withdrawn": "Withdrawn: {{target}}",
+      "refusal": {
+        "propose_cap": "Wisp proposed more fixes in one check than it may.",
+        "concern_not_in_org": "The concern it named is not in this organization.",
+        "tier_not_proposable": "This only reads data, so there is nothing to approve.",
+        "tool_blocked": "This kind of action is never proposed by Wisp.",
+        "not_tier3": "This action cannot go on an approval card.",
+        "unknown_arguments": "The proposal had settings this action does not take.",
+        "outside_ceiling": "This is outside what your delegation allows.",
+        "standing_instruction": "A standing instruction says not to do this.",
+        "standing_instruction_unverified": "Standing instructions could not be checked, so it was held back.",
+        "target_unresolved": "It did not name exactly one device.",
+        "target_indirect": "This action cannot be tied to one device.",
+        "target_not_in_org": "The device is not in this organization.",
+        "target_outside_reach": "The device is outside the sites your delegation covers.",
+        "scope_argument_mismatch": "The device it named did not match the action.",
+        "agent_policy_denied": "The AI agent policy does not allow Wisp to propose this.",
+        "effect_unpinnable": "What this would change could not be pinned down.",
+        "script_not_runnable": "The script it proposed cannot be run.",
+        "create_refused": "Breeze refused to create the approval."
+      }
+    },
+    "review": {
+      "heading": "From this digest",
+      "seeAll": "See everything that needs you"
+    }
   },
   "transcriptRetention": {
     "removedOn": "Transcript removed by retention on {{date}}",

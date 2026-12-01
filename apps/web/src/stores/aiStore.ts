@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { AiAttachState, AiPageContext, AiStreamEvent, AiApprovalMode, AiTopologyProgressPhase, TopologyAiSelection, AiContinuationRequired, AiModelChoice, AiTurnModel, WispFirstLookState } from '@breeze/shared';
+import type { AiAttachState, AiPageContext, AiStreamEvent, AiApprovalMode, AiTopologyProgressPhase, TopologyAiSelection, AiContinuationRequired, AiModelChoice, AiTurnModel, WispFirstLookState, AssessmentAutonomyLevel } from '@breeze/shared';
 import { fetchWithAuth } from './auth';
 import { registerLogoutHook } from './logoutHooks';
 import { noSessionOrgId, useAiModelPickerStore } from './aiModelPickerStore';
@@ -85,6 +85,12 @@ export type WispState = {
   unattendedReads?: boolean;
   /** #10390: a closed session's summary is also written by the model, charged to the daily budget. */
   summaryRefine?: boolean;
+  /**
+   * #12956: the grant's live assessment autonomy level (how far Wisp may act on
+   * what its background checks find). `undefined` = not read yet; the settings
+   * control then shows Ask first, the level every grant starts at.
+   */
+  assessmentAutonomy?: AssessmentAutonomyLevel;
   /**
    * #11672: the thread's last session as of the thread read. A hint for
    * `enterWispMode`, which resumes it only after checking it is still live
