@@ -42,5 +42,6 @@
   "PORTAL_INVITE_LOGIN_EMAIL_DIFFERS": "Bu kişinin portal girişi farklı bir e-posta adresi kullanıyor. Önce kişinin e-postasını güncelleyin veya girişin bağlantısını kaldırın.",
   "PORTAL_INVITE_ALREADY_ACTIVE": "Bu kişinin zaten etkin bir portal girişi var.",
   "PORTAL_INVITE_USER_DISABLED": "Bu kişinin portal girişi devre dışı. Yeniden davet etmek yerine girişi yeniden etkinleştirin.",
-  "PORTAL_INVITE_EXTERNAL_IDENTITY": "Bu e-posta yalnızca bir Microsoft Entra oturumuna ait. Bunun için web portal daveti gönderilemez."
+  "PORTAL_INVITE_EXTERNAL_IDENTITY": "Bu e-posta yalnızca bir Microsoft Entra oturumuna ait. Bunun için web portal daveti gönderilemez.",
+  "approval_request_missing": "Bu eylem artık sohbetten onaylanamaz. Breeze AI'ya yeni bir mesajda yeniden sorun."
 }

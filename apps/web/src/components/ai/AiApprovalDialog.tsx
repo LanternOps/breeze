@@ -10,7 +10,12 @@ import {
 } from "lucide-react";
 import { cn, widthPercentClass } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
-import { CeremonyError, decideIntentApproval, FRESH_APPROVER_FACTOR_TOOLS } from "@/lib/intentApprovals";
+import {
+  CeremonyError,
+  decideIntentApproval,
+  FRESH_APPROVER_FACTOR_TOOLS,
+  isTargetRemovedRefusal,
+} from "@/lib/intentApprovals";
 import { ActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
 import { useRunContextLabel } from "../common/RunContext";
@@ -18,6 +23,7 @@ import ScriptProposalApprovalCard from "./ScriptProposalApprovalCard";
 import ApprovalContentPreview from "./ApprovalContentPreview";
 import type { AiApprovalOutcome, AiApprovalScope, AiApprovalTicketContext, AiScriptRunContext, AiStandingInstructionConflict } from "@breeze/shared";
 import { useStableT } from '@/lib/i18n/useStableT';
+import { approvalsPageHref, type ChatApprovalPolicyRefusal } from '@/lib/chatToolApproval';
 
 // Fallback only: the product default (also `AI_APPROVAL_TIMEOUT_DEFAULT_MINUTES`
 // in @breeze/shared) for an approval card whose server didn't send
@@ -128,6 +134,12 @@ interface AiApprovalDialogProps {
    * and offers nothing to click.
    */
   resolution?: AiApprovalOutcome;
+  /**
+   * The approval-security policy refused an approve from this card. The
+   * request is still pending; the card says so and links to it on the
+   * Approvals page, where the verification the policy asks for is available.
+   */
+  policyRefusal?: ChatApprovalPolicyRefusal;
   /**
    * Prefix for the decision controls' `data-testid`s
    * (`<prefix>-approve` / `-deny` / `-error`). Defaults to `ai-approval`; the
@@ -300,6 +312,7 @@ export default function AiApprovalDialog({
   standingInstructionConflict,
   onIntentDecided,
   resolution,
+  policyRefusal,
   testIdPrefix = "ai-approval",
 }: AiApprovalDialogProps) {
   const { t } = useTranslation("ai");
@@ -433,7 +446,11 @@ export default function AiApprovalDialog({
       // as the benign "already decided" would hide a security-relevant refusal.
       if (err instanceof ActionError && (err.status === 409 || err.status === 410)) {
         const token = (err.body as { error?: unknown } | null | undefined)?.error;
-        if (err.status === 410) setIntentError(t("aiApprovalDialog.expired"));
+        // Checked first: the 409 a row the expiry reaper closed answers names
+        // the same reason as the 410 before it.
+        if (isTargetRemovedRefusal(err.body))
+          setIntentError(t("approvals:errors.targetRemoved"));
+        else if (err.status === 410) setIntentError(t("aiApprovalDialog.expired"));
         else if (token === "digest_mismatch")
           setIntentError(t("aiApprovalDialog.contentChanged"));
         else setIntentError(t("aiApprovalDialog.alreadyDecided"));
@@ -640,6 +657,23 @@ export default function AiApprovalDialog({
                 ? t("aiApprovalDialog.expired")
                 : t("aiApprovalDialog.resolvedEnded")}
         </p>
+      )}
+
+      {policyRefusal && !resolution && (
+        <div
+          role="alert"
+          data-testid={`${testIdPrefix}-policy-refused`}
+          className="mt-2 rounded-md border border-amber-500/50 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          <p>{t("aiApprovalDialog.policyRefused")}</p>
+          <a
+            href={approvalsPageHref(policyRefusal.approvalRequestId)}
+            data-testid={`${testIdPrefix}-open-approvals`}
+            className="mt-1 inline-block font-medium underline underline-offset-2 hover:no-underline"
+          >
+            {t("aiApprovalDialog.openInApprovals")}
+          </a>
+        </div>
       )}
 
       {scriptRunContext && <RunContextRow ctx={scriptRunContext} />}

@@ -15,6 +15,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
+  actionIntents,
+  approvalRequests,
+  aiAgentRuns,
+  aiAgents,
   aiMemoryBlocks,
   wispConcernRecipients,
   wispConcerns,
@@ -36,6 +40,9 @@ import {
   updateConcern,
   upsertConcern,
 } from '../../services/wisp/concerns';
+import { buildActionLabel } from '../../services/actionIntents/actionLabel';
+import { buildBrief } from '../../services/wisp/brief';
+import { needsYouOrder } from '../../services/wisp/home';
 import {
   assignUserToPartner,
   createOrganization,
@@ -44,6 +51,7 @@ import {
   createUser,
   grantRolePermissions,
 } from './db-utils';
+import { insertAgentIntent, runValues } from './agentRunLineageFixtures';
 
 const SYSTEM_CTX: DbAccessContext = {
   scope: 'system', orgId: null, accessibleOrgIds: null, accessiblePartnerIds: null, userId: null,
@@ -90,6 +98,7 @@ async function secondGrant(f: Fixture, orgIds: string[]): Promise<string> {
 }
 
 const ceilingFor = (f: Fixture, over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: f.grant, revisionId: randomUUID(), partnerId: f.partner, grantorUserId: f.user,
   scopeOrgId: null, partnerWide: false, orgIds: new Set([f.orgA]), siteIds: null,
   permissionKeys: new Set(['ai_sessions:use']), toolAllowlist: null, deniedTools: new Set(),
@@ -480,5 +489,168 @@ describe('resolveConcern with a live grant', () => {
     const blocks = await asSystem(() => db.select().from(aiMemoryBlocks)
       .where(eq(aiMemoryBlocks.subjectKey, `concern:ticket:${subjectId}`)));
     expect(blocks).toHaveLength(0);
+  });
+});
+
+// #12945 (wave map C8): a concern reads its linked proposal's state from the
+// real action_intents row; the approval link is set only while it is pending.
+describe('a concern reads its proposal state (#12945)', () => {
+  /** An agent-originated intent in `orgId`, moved to `status` when not pending. */
+  async function intentIn(partnerId: string, orgId: string, userId: string, status: 'pending_approval' | 'rejected') {
+    // One agent per (org, kind): reuse the org's triage agent when it exists.
+    const agentId = await asSystem(async () => {
+      const [existing] = await db.select({ id: aiAgents.id }).from(aiAgents)
+        .where(and(eq(aiAgents.orgId, orgId), eq(aiAgents.kind, 'triage')));
+      if (existing) return existing.id;
+      const [agent] = await db.insert(aiAgents).values({ orgId, partnerId: null, kind: 'triage', name: 'Triage', createdBy: userId })
+        .returning({ id: aiAgents.id });
+      return agent!.id;
+    });
+    const runId = await asSystem(async () => {
+      const [run] = await db.insert(aiAgentRuns).values(runValues(agentId, orgId, `wisp-concern-proposal-${randomUUID()}`))
+        .returning({ id: aiAgentRuns.id });
+      return run!.id;
+    });
+    const id = await insertAgentIntent(orgId, partnerId, agentId, runId);
+    if (status !== 'pending_approval') {
+      await asSystem(() => db.update(actionIntents)
+        .set({ status, decidedAt: new Date(), decidedByUserId: userId })
+        .where(eq(actionIntents.id, id)));
+    }
+    return id;
+  }
+
+  it('a rejected intent reports no approval link and a declined proposal; a pending one keeps its link; another org\'s is never shown', async () => {
+    const f = await seed();
+    const pending = await intentIn(f.partner, f.orgA, f.user, 'pending_approval');
+    const rejected = await intentIn(f.partner, f.orgA, f.user, 'rejected');
+    const foreign = await intentIn(f.partner, f.orgB, f.user, 'pending_approval');
+    const cP = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: pending } }));
+    const cR = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: rejected } }));
+    const cF = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: foreign } }));
+
+    const byId = new Map((await listConcernsForCeiling(ceilingFor(f))).map((c) => [c.id, c]));
+
+    expect(byId.get(cP.id)).toMatchObject({
+      approvalIntentId: pending,
+      proposal: { intentId: pending, state: 'awaiting_approval', decidedBy: null, refusal: null, actionName: 'm365.mailbox.disable' },
+    });
+    expect(byId.get(cR.id)).toMatchObject({
+      approvalIntentId: null,
+      proposal: { intentId: rejected, state: 'declined', decidedBy: 'person' },
+      // The stored evidence keeps the raw link.
+      evidence: { approvalIntentId: rejected },
+    });
+    expect(byId.get(cF.id)).toMatchObject({ approvalIntentId: null, proposal: null });
+    expect((await getConcernForCeiling(ceilingFor(f), cR.id))?.approvalIntentId).toBeNull();
+  });
+
+  // #12978: the card shows the label the approvals page shows: the intent's
+  // approval request label when it has one, else buildActionLabel over the
+  // stored intent. Never another org's label.
+  it('a proposal reads its approval request\'s label; one without a request reads buildActionLabel; another org\'s label never appears', async () => {
+    const f = await seed();
+    const withCard = await intentIn(f.partner, f.orgA, f.user, 'pending_approval');
+    const noCard = await intentIn(f.partner, f.orgA, f.user, 'rejected');
+    const foreign = await intentIn(f.partner, f.orgB, f.user, 'pending_approval');
+    const card = (intentId: string, actionLabel: string) => asSystem(() => db.insert(approvalRequests).values({
+      userId: f.user, intentId, requestingClientLabel: 'Triage', actionLabel, actionToolName: 'm365.mailbox.disable',
+      riskTier: 'high', riskSummary: 'User loses mailbox access immediately', expiresAt: new Date(Date.now() + 3_600_000),
+    }));
+    await card(withCard, 'Disable the mailbox of user@example.com');
+    const FOREIGN_LABEL = `Org B only ${randomUUID()}`;
+    await card(foreign, FOREIGN_LABEL);
+    const cCard = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: withCard } }));
+    const cNone = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: noCard } }));
+    const cForeign = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: foreign } }));
+
+    const listed = await listConcernsForCeiling(ceilingFor(f));
+    const byId = new Map(listed.map((c) => [c.id, c]));
+    expect(byId.get(cCard.id)?.proposal).toMatchObject({
+      intentId: withCard, actionLabel: 'Disable the mailbox of user@example.com', targetSummary: 'Disable mailbox user@example.com',
+    });
+    expect(byId.get(cNone.id)?.proposal?.actionLabel)
+      .toBe(buildActionLabel({ toolName: 'm365.mailbox.disable', input: { mailbox: 'user@example.com' } }));
+    expect(byId.get(cForeign.id)?.proposal).toBeNull();
+    expect(JSON.stringify(listed)).not.toContain(FOREIGN_LABEL);
+    expect((await getConcernForCeiling(ceilingFor(f), cCard.id))?.proposal?.actionLabel).toBe('Disable the mailbox of user@example.com');
+  });
+
+  it('a decided proposal keeps its approval request\'s label (a denied row), and the earliest row\'s label is the one read', async () => {
+    const f = await seed();
+    const denied = await intentIn(f.partner, f.orgA, f.user, 'rejected');
+    const pending = await intentIn(f.partner, f.orgA, f.user, 'pending_approval');
+    const other = await createUser({ partnerId: f.partner, email: `wisp-concern-label-${randomUUID()}@wisp.test` });
+    const row = (userId: string, intentId: string, actionLabel: string, extra: Record<string, unknown> = {}) => asSystem(() =>
+      db.insert(approvalRequests).values({
+        userId, intentId, requestingClientLabel: 'Triage', actionLabel, actionToolName: 'm365.mailbox.disable',
+        riskTier: 'high', riskSummary: 'User loses mailbox access immediately', expiresAt: new Date(Date.now() + 3_600_000),
+        ...extra,
+      }));
+    // A decided card keeps the label the approvals page showed, not the fallback.
+    await row(f.user, denied, 'Disable the mailbox of user@example.com', { status: 'denied', decidedAt: new Date() });
+    // Two approver rows: the earliest one's label is read.
+    await row(other.id, pending, 'Earliest label', { createdAt: new Date(Date.now() - 60_000) });
+    await row(f.user, pending, 'Later label', { createdAt: new Date() });
+    const cDenied = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: denied } }));
+    const cPending = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: pending } }));
+
+    const byId = new Map((await listConcernsForCeiling(ceilingFor(f))).map((c) => [c.id, c]));
+    expect(byId.get(cDenied.id)?.proposal).toMatchObject({ state: 'declined', actionLabel: 'Disable the mailbox of user@example.com' });
+    expect(byId.get(cPending.id)?.proposal?.actionLabel).toBe('Earliest label');
+  });
+
+  it('the brief and the home no longer count a concern behind a rejected intent as an approval waiting', async () => {
+    vi.stubEnv('IS_HOSTED', 'true');
+    vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
+    vi.stubEnv('BREEZE_WISP_ENABLED', 'true');
+
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const grantor = await createUser({ partnerId: partner.id, email: `wisp-concern-proposal-${randomUUID()}@wisp.test` });
+    const role = await createRole({ scope: 'partner', partnerId: partner.id });
+    await grantRolePermissions(role.id, [{ resource: 'ai_sessions', action: 'use' }]);
+    await assignUserToPartner(grantor.id, partner.id, role.id, 'all');
+    const snapshot: WispCeilingSnapshot = {
+      version: 1, permissionKeys: ['ai_sessions:use'], orgIds: [org.id], siteIds: null,
+      toolAllowlist: null, deniedTools: [], partnerWide: true,
+    };
+    const grantId = await asSystem(async () => {
+      const [g] = await db.insert(wispGrants).values({
+        partnerId: partner.id, grantorUserId: grantor.id, expiresAt: new Date(Date.now() + 30 * 86_400_000),
+      }).returning({ id: wispGrants.id });
+      const [r] = await db.insert(wispGrantRevisions).values({
+        grantId: g!.id, partnerId: partner.id, revision: 1, ceilingSnapshot: snapshot,
+        factorProof: { method: 'step_up', verifiedAt: new Date().toISOString() },
+      }).returning({ id: wispGrantRevisions.id });
+      await db.update(wispGrants).set({ currentRevisionId: r!.id }).where(eq(wispGrants.id, g!.id));
+      return g!.id;
+    });
+
+    const pending = await intentIn(partner.id, org.id, grantor.id, 'pending_approval');
+    const rejected = await intentIn(partner.id, org.id, grantor.id, 'rejected');
+    // MEDIUM and LOW: neither needs you by severity alone, only by a waiting approval.
+    const waiting = await upsertConcern({
+      partnerId: partner.id, orgId: org.id, subject: { kind: 'ticket', id: randomUUID() },
+      summary: 'Restart the print spooler?', severity: 'low', evidence: { approvalIntentId: pending }, raisedByGrantId: grantId,
+    });
+    const declined = await upsertConcern({
+      partnerId: partner.id, orgId: org.id, subject: { kind: 'ticket', id: randomUUID() },
+      summary: 'Rebuild the mail profile?', severity: 'medium', evidence: { approvalIntentId: rejected }, raisedByGrantId: grantId,
+    });
+
+    const brief = await buildBrief(grantId, new Date());
+    expect(brief.title).toMatch(/ — 1 need you, 2 open$/);
+    expect(brief.sections.find((s) => s.heading === 'Needs you')?.lines).toEqual(['Restart the print spooler?']);
+
+    const ceiling: GrantCeiling = {
+      assessmentAutonomy: { pinned: null, live: 'ask' },
+      grantId, revisionId: randomUUID(), partnerId: partner.id, grantorUserId: grantor.id,
+      scopeOrgId: null, partnerWide: true, orgIds: new Set([org.id]), siteIds: null,
+      permissionKeys: new Set(['ai_sessions:use']), toolAllowlist: null, deniedTools: new Set(),
+      orgTerms: new Map(), status: 'active',
+    };
+    // home.ts: the concern an approval waits on sorts first, ahead of a higher-severity declined one.
+    expect(needsYouOrder(await listConcernsForCeiling(ceiling)).map((c) => c.id)).toEqual([waiting.id, declined.id]);
   });
 });

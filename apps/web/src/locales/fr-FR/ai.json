@@ -61,6 +61,10 @@
     "expired": "Cette demande a expiré avant de pouvoir être traitée.",
     "notSoleApprover": "Un autre approbateur est désormais requis – vous ne pouvez plus approuver votre propre demande.",
     "siteCeiling": "Cette approbation accorde une autorité à l'échelle de l'organisation. Votre accès est limité à des sites spécifiques – un autre approbateur doit donc décider de cette demande.",
+    "mfaRequired": "L'approbation de cette action nécessite un second facteur. Déconnectez-vous puis reconnectez-vous avec votre second facteur, ou approuvez-la sur la page Approbations avec un code de votre application d'authentification.",
+    "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver cette action. Elle est toujours en attente : approuvez-la sur la page Approbations.",
+    "openInApprovals": "Ouvrir dans Approbations",
+    "codeRejected": "Ce code n'a pas été accepté. Chaque code ne fonctionne qu'une seule fois : attendez le prochain code de votre application d'authentification, puis réessayez.",
     "approverScopeRequired": "Cette approbation concerne toutes les organisations du partenaire : elle nécessite donc un approbateur au niveau du partenaire ayant accès à toutes les organisations.",
     "noApproverDevice": "Approuver votre propre demande nécessite Touch ID / Windows Hello.",
     "freshFactorRequired": "Cette vérification exige une nouvelle confirmation par clé d'accès (Touch ID, Windows Hello ou une clé matérielle) pour cette approbation. Réessayez.",
@@ -196,7 +200,8 @@
     "stepCount_one": "{{count}} pas",
     "stepCount_other": "{{count}} marches",
     "approveAll": "Approuver tout",
-    "reject": "Refuser"
+    "reject": "Refuser",
+    "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver ce plan. Il est toujours en attente : approuvez-le sur la page Approbations."
   },
   "aiToolCallCard": {
     "running": "En cours…",
@@ -757,6 +762,16 @@
         "deviceNote": "Enregistrer une note sur un appareil",
         "applies": "S’applique aux nouvelles conversations et aux nouvelles exécutions en arrière-plan."
       },
+      "autonomy": {
+        "title": "Quand Wisp trouve quelque chose à corriger",
+        "description": "Choisissez ce qu’il advient des corrections que proposent les vérifications en arrière-plan de Wisp.",
+        "record_only": "Enregistrer seulement : Wisp consigne ce qu’il ferait et n’envoie rien",
+        "ask": "Demander d’abord : chaque correction devient une carte d’approbation pour une personne",
+        "act_within_policy": "Agir selon la politique : la politique de Breeze peut accepter les corrections qui ont gagné la confiance",
+        "full_auto": "Automatique complet : la politique de Breeze peut accepter toute correction admissible que vous pourriez faire vous-même",
+        "notAvailable": "Pas encore disponible",
+        "applies": "S’applique dès la prochaine vérification. Les points de vigilance, rappels et résumés continuent à tous les niveaux."
+      },
       "summaryRefine": {
         "title": "Notes de session rédigées par le modèle",
         "description": "À la fin d’une conversation, le modèle rédige ce qui a été conclu et ce qui reste en suspens. Chaque note représente un appel au modèle et compte dans le budget quotidien de Wisp. Si cette option est désactivée, Wisp conserve plutôt un simple résumé."
@@ -808,7 +823,9 @@
       "unattendedReadsOffFailed": "Impossible de désactiver les lectures sans surveillance",
       "summaryRefineOn": "Notes de session activées",
       "summaryRefineOff": "Notes de session désactivées",
-      "summaryRefineFailed": "Impossible de modifier les notes de session"
+      "summaryRefineFailed": "Impossible de modifier les notes de session",
+      "autonomySaved": "Enregistré. S’applique dès la prochaine vérification.",
+      "autonomyFailed": "Impossible de modifier la latitude d’action de Wisp"
     },
     "spend": {
       "meter": "{{spent}} sur {{budget}} aujourd’hui",
@@ -1076,6 +1093,8 @@
     "snoozeWeek": "7 jours",
     "dismiss": "Ignorer",
     "resolve": "Résoudre",
+    "discuss": "Discuter",
+    "discussDraft": "Travaillons sur ce point de vigilance : {{summary}}",
     "resolveOutcomePlaceholder": "Que s'est-il passé ?",
     "resolveSubmit": "Marquer comme résolu",
     "snoozed": "Reporté",
@@ -1116,7 +1135,43 @@
     "feedbackSend": "Envoyer",
     "feedbackGivenUseful": "Vous avez jugé ceci utile",
     "feedbackGivenNotUseful": "Vous avez jugé ceci pas utile",
-    "feedbackSaved": "Merci. Wisp s’en souviendra."
+    "feedbackSaved": "Merci. Wisp s’en souviendra.",
+    "proposal": {
+      "would_do": "Wisp ferait ceci (non envoyé) : {{target}}",
+      "refused": "Wisp voulait faire ceci : {{target}}",
+      "awaiting_approval": "Wisp propose : {{target}}",
+      "accepted": "Approuvé, en cours d’exécution : {{target}}",
+      "done": "Wisp a fait : {{target}}",
+      "failed": "Échec : {{target}}",
+      "declined": "Refusé : {{target}}",
+      "expired": "Non décidé à temps : {{target}}",
+      "withdrawn": "Retiré : {{target}}",
+      "notSent": "Non envoyé : {{reason}}",
+      "refusal": {
+        "propose_cap": "Wisp a proposé plus de corrections en une vérification qu’il n’y est autorisé.",
+        "concern_not_in_org": "Le point de vigilance cité ne fait pas partie de cette organisation.",
+        "tier_not_proposable": "Cette action ne fait que lire des données : il n’y a rien à approuver.",
+        "tool_blocked": "Wisp ne propose jamais ce type d’action.",
+        "not_tier3": "Cette action ne peut pas figurer sur une carte d’approbation.",
+        "unknown_arguments": "La proposition contenait des paramètres que cette action n’accepte pas.",
+        "outside_ceiling": "Cela dépasse ce que permet votre autorisation.",
+        "standing_instruction": "Une instruction permanente demande de ne pas faire cela.",
+        "standing_instruction_unverified": "Les instructions permanentes n’ont pas pu être vérifiées, donc l’action a été retenue.",
+        "target_unresolved": "Elle ne désignait pas exactement un appareil.",
+        "target_indirect": "Cette action ne peut pas être rattachée à un seul appareil.",
+        "target_not_in_org": "L’appareil ne fait pas partie de cette organisation.",
+        "target_outside_reach": "L’appareil est hors des sites couverts par votre autorisation.",
+        "scope_argument_mismatch": "L’appareil désigné ne correspondait pas à l’action.",
+        "agent_policy_denied": "La politique des agents IA n’autorise pas Wisp à proposer cela.",
+        "effect_unpinnable": "Ce que cela modifierait n’a pas pu être déterminé.",
+        "script_not_runnable": "Le script proposé ne peut pas être exécuté.",
+        "create_refused": "Breeze a refusé de créer l’approbation."
+      }
+    },
+    "review": {
+      "heading": "Issu de ce résumé",
+      "seeAll": "Voir tout ce qui requiert votre attention"
+    }
   },
   "transcriptRetention": {
     "removedOn": "Transcription supprimée par la conservation le {{date}}",

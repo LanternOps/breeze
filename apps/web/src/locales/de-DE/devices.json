@@ -557,7 +557,8 @@
       "automation": "Automatisierung",
       "ticket": "Supportanfrage",
       "anomaly": "Anomalie",
-      "api": "API-Aufruf"
+      "api": "API-Aufruf",
+      "wisp_assessment": "Wisp-Prüfung"
     }
   },
   "deviceAlertHistory": {
@@ -1011,6 +1012,7 @@
     "endpointProtectionEdr": "Endpunktschutz (EDR)",
     "isolateDevice": "Gerät isolieren",
     "removeIsolation": "Isolation entfernen",
+    "s1StatusUnknown": "SentinelOne-Isolierung für dieses Gerät konnte nicht geprüft werden",
     "sentineloneThreats": "SentinelOne-Bedrohungen",
     "loading": "Laden…",
     "noSentineloneThreatsForThisDevice": "Keine SentinelOne-Bedrohungen für dieses Gerät.",
@@ -1028,7 +1030,9 @@
     "cancel": "Abbrechen",
     "isolate": "Isolieren",
     "managedSecurityAgents": "Verwaltete Sicherheits-Agents",
-    "since": "Seit {{date}}"
+    "since": "Seit {{date}}",
+    "isolationRequested": "Isolierung angefordert",
+    "isolationRemovalRequested": "Aufhebung der Isolierung angefordert"
   },
   "deviceEffectiveConfigTab": {
     "loadingEffectiveConfiguration": "Effektive Konfiguration wird geladen...",
@@ -1490,6 +1494,11 @@
       "lastKnown": "Zuletzt gemeldet: {{time}}. Das Gerät hat sich seitdem nicht gemeldet, daher trifft dies möglicherweise nicht mehr zu.",
       "howToFix": "So beheben Sie das Problem",
       "noDetail": "keine Angabe"
+    },
+    "plaintextServerConnection": {
+      "title": "Die Verbindung des Agents ist nicht verschlüsselt",
+      "message": "Dieser Agent verbindet sich über einfaches http:// (einen unverschlüsselten WebSocket) mit dem Server. Jeder auf dem Netzwerkpfad zwischen Gerät und Server kann den Datenverkehr einschließlich der Zugangsdaten des Agents mitlesen und verändern. Ändern Sie die server_url des Agents auf die https://-Adresse des Servers.",
+      "howToFix": "So beheben Sie das Problem"
     },
     "logShipping": {
       "label": "Log-Übertragung",
@@ -2168,6 +2177,7 @@
     "perUserBadge": "Pro Benutzer",
     "perUserBadgeTitle": "Im Profil des angemeldeten Benutzers installiert; kann derzeit nicht aus dem Systemkontext gepatcht werden",
     "perUserNotScanned": "Benutzerbezogene Apps wurden nicht gescannt (keine interaktive Benutzersitzung) – benutzerbezogene Updates fehlen möglicherweise.",
+    "thirdPartyScanFailed": "Drittanbieter-Scan fehlgeschlagen: {{reason}}",
     "rebootRequired": "Neustart erforderlich",
     "table": {
       "approval": "Zustimmung",
@@ -4477,6 +4487,9 @@
       "agentVersion": "Agent-Version",
       "lastSeen": "Zuletzt gesehen"
     },
+    "lastSeenUnknown": "Unbekannt",
+    "healthStale": "Nicht kürzlich überprüft",
+    "stateAsOf": "Stand: {{time}}",
     "health": {
       "healthy": "Gesund",
       "degraded": "Eingeschränkt",
@@ -4545,6 +4558,23 @@
         "submitted": "In Bearbeitung",
         "succeeded": "Erfolgreich",
         "failed": "Fehlgeschlagen"
+      },
+      "awaitingConfirmation": "Angenommen, Bestätigung durch das Gerät steht aus",
+      "unknownRequester": "Unbekannter Benutzer",
+      "failure": {
+        "vendor_rejected": "Vom Anbieter abgelehnt",
+        "licence": "Die Anbieterlizenz des Unternehmens umfasst diese Aktion nicht",
+        "api_not_enabled": "Dem API-Schlüssel des Anbieters fehlt die API, die diese Aktion benötigt",
+        "rate_limited": "Das Anfragelimit des Anbieters wurde erreicht; es wurde nichts gesendet",
+        "vendor_auth": "Der Anbieter hat den API-Schlüssel abgelehnt",
+        "audit_unavailable": "Nicht gesendet: Das Audit-Protokoll war nicht verfügbar",
+        "outcome_unknown_reissue_manually": "Das Ergebnis wurde nie bestätigt; prüfen Sie die Anbieterkonsole, bevor Sie es erneut versuchen",
+        "not_sent_or_rejected": "Laut Anbieter wurde die Aktion nicht angewendet",
+        "detached_unsettled": "Die Unternehmenszuordnung hat sich vor dem Abschluss geändert",
+        "vendor_status_timeout": "Der Anbieter hat innerhalb von 24 Stunden nicht bestätigt, dass die Aufgabe abgeschlossen ist; prüfen Sie die Konsole des Anbieters",
+        "vendor_task_failed": "Der Anbieter hat gemeldet, dass die Aufgabe fehlgeschlagen ist",
+        "isolation_unconfirmed": "Angenommen, aber das Gerät hat es nicht innerhalb von 24 Stunden bestätigt. Die Aufgabe des Anbieters kann noch greifen, wenn sich das Gerät wieder verbindet; prüfen Sie die Anbieterkonsole",
+        "unknown": "Die Aktion wurde nicht abgeschlossen"
       }
     }
   },
@@ -5086,6 +5116,20 @@
       "blockedNoRecoveryKey": "BIOS und Firmware bleiben blockiert, bis Breeze den aktuellen BitLocker-Wiederherstellungsschlüssel dieses Geräts besitzt. Sichern Sie den Schlüssel in Breeze und führen Sie die Herstellerupdates dann erneut aus.",
       "retryLater": "Das Tool des Herstellers hat darum gebeten, es später erneut zu versuchen. Breeze hat nichts auf dem Gerät geändert.",
       "interrupted": "Der Lauf wurde vor dem Abschluss gestoppt, meist weil das Gerät neu gestartet wurde oder der Agent angehalten wurde. Führen Sie die Herstellerupdates erneut aus."
+    },
+    "toolConfigOutcome": {
+      "notManual": "Hersteller-Tool nicht im Modus für manuelle Updates",
+      "policyNotManual": "Zeitplan des Hersteller-Tools per Richtlinie festgelegt",
+      "unreadable": "Zeitplan des Hersteller-Tools nicht lesbar",
+      "policyUnknown": "Hersteller-Tool von nicht erkannter Richtlinie verwaltet",
+      "toolNotInstalled": "Hersteller-Tool nicht installiert"
+    },
+    "toolConfigHelp": {
+      "notManual": "Breeze hat das Tool des Herstellers nicht gestartet, weil dessen eigener Update-Zeitplan nicht auf manuelle Updates eingestellt ist. Zwei Zeitpläne dürfen auf einem Gerät keine Firmware aktualisieren. Führen Sie auf dem Gerät als Administrator dcu-cli /configure -scheduleManual aus und führen Sie die Herstellerupdates dann erneut aus.",
+      "policyNotManual": "Breeze hat das Tool des Herstellers nicht gestartet, weil eine Richtlinie dessen Update-Zeitplan auf etwas anderes als manuelle Updates festlegt. Stellen Sie die Richtlinie auf manuelle Updates um und führen Sie die Herstellerupdates dann erneut aus.",
+      "unreadable": "Breeze konnte den Update-Zeitplan des Hersteller-Tools nicht aus der Registrierung lesen und hat das Tool daher nicht gestartet. Prüfen Sie das Agent-Protokoll auf dem Gerät und führen Sie die Herstellerupdates dann erneut aus.",
+      "policyUnknown": "Breeze hat das Tool des Herstellers nicht gestartet, weil eine Richtlinie Dell Command | Update auf eine Weise verwaltet, die Breeze nicht interpretieren kann. Breeze kann daher nicht feststellen, ob das Tool eigene Updates plant. Stellen Sie den Update-Zeitplan der Richtlinie auf manuelle Updates um oder entfernen Sie die Richtlinie und führen Sie die Herstellerupdates dann erneut aus. Melden Sie Breeze bitte auch den Aufbau der Richtlinie, damit er unterstützt werden kann.",
+      "toolNotInstalled": "Dell Command | Update ist auf diesem Gerät nicht installiert. Breeze installiert es nicht, weil eine neue Installation ihre Updates automatisch selbst plant. Installieren Sie Dell Command | Update auf dem Gerät, stellen Sie es auf manuelle Updates um, indem Sie als Administrator dcu-cli /configure -scheduleManual ausführen, und führen Sie die Herstellerupdates dann erneut aus."
     },
     "categoriesHeading": "Was auf diesem Gerät ausgeführt werden kann",
     "category": {

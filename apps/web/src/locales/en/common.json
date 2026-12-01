@@ -1351,7 +1351,7 @@
           "successTitle": "Connection successful",
           "testing": "Testing {{name}}",
           "title": "Connection Test Result",
-          "verifyHelp": "Verify the credentials and API permissions for this connection."
+          "verifyHelp": "Check this connection's server address, credentials and API permissions."
         },
         "title": "PSA Integrations"
       },
@@ -2420,6 +2420,8 @@
           "closed": "closed"
         },
         "viewInSource": "View in {{source}}",
+        "disconnectedIntegration": "Disconnected integration",
+        "disconnectedIntegrationTooltip": "Synced from an integration that is no longer connected",
         "promoteFromEdr": "Promote from the EDR view",
         "pagination": "Page {{page}} of {{totalPages}} ({{total}} total)",
         "previous": "Previous",

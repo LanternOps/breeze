@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
-import type { TicketTemplateVars } from '@breeze/shared';
+import { customerTicketNumber, type TicketTemplateVars } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listCannedResponses, type CannedResponse } from '../../lib/ticketResponseTemplatesApi';
@@ -215,7 +215,8 @@ export default function TicketWorkbench({ ticketId, onChanged, onTicketPatched, 
   const templateVars = useMemo<TicketTemplateVars>(() => {
     if (!ticket) return {};
     const vars: TicketTemplateVars = {
-      ticket_number: ticket.internalNumber ?? '',
+      // The number the customer sees (#12865): this text is sent to them.
+      ticket_number: customerTicketNumber(ticket) ?? '',
       ticket_subject: ticket.subject ?? '',
       requester_name: ticket.submitterName ?? '',
       requester_email: ticket.submitterEmail ?? '',

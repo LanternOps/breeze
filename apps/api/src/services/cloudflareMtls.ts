@@ -19,6 +19,12 @@ import { X509Certificate } from 'crypto';
 
 /** Hard ceiling on the revoke call so a hung Cloudflare connection can't wedge a worker slot forever. */
 const REVOKE_TIMEOUT_MS = 10_000;
+// Issuance callers can hold locks while they wait: deploy-key enrollment
+// issues inside its system transaction, with the holding-area lock and the
+// key row held (#8318 wave D-1). Bounded so a hung provider cannot hold them
+// open; it covers the response body too. Longer than revoke: issuance
+// generates a key pair.
+const ISSUE_TIMEOUT_MS = 15_000;
 
 export type CertificateRevocationResult = 'revoked' | 'not_found';
 
@@ -141,18 +147,41 @@ export class CloudflareMtlsService {
   }
 
   async issueCertificate(validityDays: number): Promise<CfCertResult> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ISSUE_TIMEOUT_MS);
+    try {
+      return await this.issueCertificateWithin(validityDays, controller.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async issueCertificateWithin(validityDays: number, signal: AbortSignal): Promise<CfCertResult> {
     const csr = ''; // Cloudflare generates key pair when CSR is empty
-    const resp = await fetch(`${this.baseUrl}/client_certificates`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${this.apiToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        csr,
-        validity_days: validityDays,
-      }),
-    });
+    let resp: Response;
+    try {
+      resp = await fetch(`${this.baseUrl}/client_certificates`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${this.apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          csr,
+          validity_days: validityDays,
+        }),
+        signal,
+      });
+    } catch {
+      // Network failure, DNS failure, or the timeout: no status in any of
+      // them, all retryable (as revoke).
+      throw new CloudflareMtlsError(
+        'issue',
+        undefined,
+        true,
+        'Cloudflare mTLS certificate issuance request failed or timed out',
+      );
+    }
 
     // FINAL-REVIEW I9: the issue path used to throw
     // `Cloudflare API error ${status}: ${text}` with the RAW upstream body,
@@ -182,7 +211,7 @@ export class CloudflareMtlsService {
       );
     }
 
-    const json = await resp.json() as {
+    let json: {
       success: boolean;
       result: {
         id: string;
@@ -193,6 +222,17 @@ export class CloudflareMtlsService {
         issued_on: string;
       };
     };
+    try {
+      json = await resp.json() as typeof json;
+    } catch {
+      // A body cut off by the timeout (or malformed): same bounded error.
+      throw new CloudflareMtlsError(
+        'issue',
+        undefined,
+        true,
+        'Cloudflare mTLS certificate issuance response failed or timed out',
+      );
+    }
 
     if (!json.success || !json.result) {
       throw new Error('Cloudflare API returned unsuccessful response');

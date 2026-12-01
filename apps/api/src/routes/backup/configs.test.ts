@@ -8,6 +8,7 @@ vi.mock('../../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.
 import { Hono } from 'hono';
 import { configsRoutes } from './configs';
 import { __setLookupForTests } from '../../services/urlSafety';
+import { backupWriteRefusalMessage } from '../../services/backupStorageWriteDelivery';
 
 const CONFIG_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ORG_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -252,6 +253,51 @@ describe('backup config routes', () => {
     expect(s3SendMock).toHaveBeenCalledTimes(2);
   });
 
+  // #12664: backups, restores and verifies refuse a non-HTTPS storage endpoint
+  // (insecure_endpoint). The connection test must refuse it with the same
+  // message, before any DNS lookup or request, or it tests green on a
+  // destination every backup then fails against.
+  it.each([
+    ['http://minio.lan:9000'],
+    ['HTTP://MINIO.LAN:9000'],
+    ['  http://storage.example.test/  '],
+  ])('fails the connection test for a plain-http endpoint (%s) with the backup HTTPS message', async (endpoint) => {
+    process.env.IS_HOSTED = 'false';
+    const lookup = vi.fn(async () => [{ address: '10.0.0.5', family: 4 }]);
+    __setLookupForTests(lookup);
+    selectMock.mockReturnValueOnce(chainMock([makeConfig({
+      providerConfig: {
+        bucket: 'backups',
+        region: 'us-east-1',
+        accessKey: 'key',
+        secretKey: 'secret',
+        endpoint,
+      },
+    })]));
+    updateMock.mockReturnValueOnce(chainMock([makeConfig()]));
+    s3SendMock.mockResolvedValue({});
+    checkBackupProviderCapabilitiesMock.mockResolvedValue({
+      objectLock: { supported: true, error: null },
+    });
+
+    const res = await app.request(`/backup/configs/${CONFIG_ID}/test`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.status).toBe('failed');
+    expect(body.error).toBe(
+      'Backups to S3 storage require the storage endpoint to use HTTPS. Change the backup destination endpoint to HTTPS.',
+    );
+    expect(body.error).toBe(backupWriteRefusalMessage('insecure_endpoint'));
+    expect(lookup).not.toHaveBeenCalled();
+    expect(s3ClientCtorMock).not.toHaveBeenCalled();
+    expect(s3SendMock).not.toHaveBeenCalled();
+    expect(checkBackupProviderCapabilitiesMock).not.toHaveBeenCalled();
+  });
+
   // A self-hosted install commonly backs up to MinIO or a NAS on its own LAN.
   // Without the opt-out the probe would refuse every such endpoint — a hard
   // breaking change for self-hosters — while hosted must stay strict.
@@ -264,7 +310,7 @@ describe('backup config routes', () => {
         region: 'us-east-1',
         accessKey: 'key',
         secretKey: 'secret',
-        endpoint: 'http://minio.lan:9000',
+        endpoint: 'https://minio.lan:9000',
       },
     })]));
     updateMock.mockReturnValueOnce(chainMock([makeConfig()]));
@@ -291,7 +337,7 @@ describe('backup config routes', () => {
         region: 'us-east-1',
         accessKey: 'key',
         secretKey: 'secret',
-        endpoint: 'http://minio.lan:9000',
+        endpoint: 'https://minio.lan:9000',
       },
     })]));
     updateMock.mockReturnValueOnce(chainMock([makeConfig()]));
@@ -322,7 +368,7 @@ describe('backup config routes', () => {
         region: 'us-east-1',
         accessKey: 'key',
         secretKey: 'secret',
-        endpoint: 'http://metadata.example.test',
+        endpoint: 'https://metadata.example.test',
       },
     })]));
     updateMock.mockReturnValueOnce(chainMock([makeConfig()]));

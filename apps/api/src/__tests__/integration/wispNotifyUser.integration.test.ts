@@ -99,6 +99,7 @@ async function seed() {
     deepLink: mobileDeepLink(thread.id, concernId), concernId, threadId: thread.id, grantId, ...o,
   });
   const ceiling: GrantCeiling = {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId, revisionId: randomUUID(), partnerId: partner.id, grantorUserId: userA.id, scopeOrgId: null, partnerWide: false,
     orgIds: new Set([org.id]), siteIds: null, permissionKeys: new Set(['ai_sessions:use']), toolAllowlist: null,
     deniedTools: new Set(), orgTerms: new Map(), status: 'active',

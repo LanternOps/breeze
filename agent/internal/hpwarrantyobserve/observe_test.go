@@ -500,3 +500,15 @@ func TestScriptOutputWithBOM(t *testing.T) {
 		t.Fatalf("namespaces = %+v errors = %+v", o.Namespaces, o.Errors)
 	}
 }
+
+// #12856: WindowsApps can hold the App Installer package in lowercase.
+func TestWingetFoundInLowercasePackageDir(t *testing.T) {
+	f := newFakeHost(t)
+	dir := "microsoft.desktopappinstaller_1.30.310.0_x64__8wekyb3d8bbwe"
+	f.dirs[pf+`\WindowsApps`] = []string{dir}
+	f.files = map[string]bool{pf + `\WindowsApps\` + dir + `\winget.exe`: true}
+	o := Collect(context.Background(), f.host(), "observe")
+	if o.Winget.Present == nil || !*o.Winget.Present || o.Winget.Version == nil || *o.Winget.Version != "v1.30.310.0" {
+		t.Errorf("lowercase App Installer dir: %+v", o.Winget)
+	}
+}

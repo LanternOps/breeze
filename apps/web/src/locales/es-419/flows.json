@@ -602,6 +602,10 @@
         "title": "Aprobación en cada ejecución por webhook",
         "line": "La preaprobación nunca se aplica a ejecuciones por webhook, así que cada ejecución espera a una persona."
       },
+      "approval_not_preapprovable": {
+        "title": "Aprobación en cada ejecución",
+        "line": "Un paso de este trabajo no se puede preaprobar, así que cada ejecución espera a una persona."
+      },
       "command_becomes_script": {
         "title": "El comando se convierte en script",
         "line": "El comando se guarda como un script de la biblioteca que revisas antes de cambiar."

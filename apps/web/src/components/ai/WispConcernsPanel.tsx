@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
-import { CONCERN_FEEDBACK_NOTE_MAX, CONCERN_SEVERITIES } from '@breeze/shared';
+import { CONCERN_FEEDBACK_NOTE_MAX, CONCERN_KIND_TO_ENTITY_KIND, CONCERN_SEVERITIES } from '@breeze/shared';
 import type { Concern, ConcernSeverity, ConcernStatus } from '@breeze/shared';
 import {
   dismissWispConcern,
@@ -12,11 +12,14 @@ import {
 } from '../../lib/wispConcernsApi';
 import { ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
+import { useAiStore } from '@/stores/aiStore';
 import { formatRelativeTime } from '@/lib/utils';
-import { concernIdFromHash } from '../wisp/wispThreadHash';
+import { parseConcernProposal } from '@/lib/wispConcernProposal';
+import { NEEDS_YOU_HASH, concernIdFromHash } from '../wisp/wispThreadHash';
 import { needsYouOrder } from '../wisp/wispHome';
 import { safeActivityHref } from '../wisp/wispActivity';
 import { claimSamePageHashClick } from '../../lib/samePageHashClick';
+import WispTalkButton from '../wisp/WispTalkButton';
 
 const LIVE: ConcernStatus[] = ['open', 'snoozed'];
 const ALL: ConcernStatus[] = ['open', 'snoozed', 'resolved', 'dismissed'];
@@ -32,8 +35,31 @@ const SEVERITY_DOT: Record<ConcernSeverity, string> = {
   info: 'bg-muted-foreground',
 };
 
+/** The concern as the chat draft quotes it: one line, cut at a word. */
+const DISCUSS_LABEL_MAX = 240;
+function discussLabel(summary: string): string {
+  const line = summary.replace(/\s+/g, ' ').trim();
+  const chars = [...line];
+  if (chars.length <= DISCUSS_LABEL_MAX) return line;
+  const cut = chars.slice(0, DISCUSS_LABEL_MAX).join('');
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${(lastSpace > cut.length / 2 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
 function readHashId(): string | null {
   return concernIdFromHash(typeof window === 'undefined' ? '' : window.location.hash);
+}
+
+/**
+ * "See everything" leaves a digest review for the whole list on this same
+ * page. Astro's router would move a same-page hash with a bare pushState
+ * (no `hashchange`), so the host would never drop the review: claim the click
+ * and assign the hash for real, announcing it by hand if it is unchanged.
+ */
+function leaveReview(event: MouseEvent<HTMLAnchorElement>) {
+  const before = window.location.hash;
+  if (!claimSamePageHashClick(event, event.currentTarget.getAttribute('href') ?? '')) return;
+  if (window.location.hash === before) window.dispatchEvent(new HashChangeEvent('hashchange'));
 }
 
 function tomorrowNineLocal(): Date {
@@ -50,6 +76,7 @@ export function WispConcernsPanel({
   title,
   onLoaded,
   refreshKey = 0,
+  reviewConcernIds = null,
 }: {
   grantId: string;
   threadId: string;
@@ -61,6 +88,12 @@ export function WispConcernsPanel({
   onLoaded?: (concerns: Concern[]) => void;
   /** Bumped by the host to reload (the thread page, when the grant's status changes — #10104). */
   refreshKey?: number;
+  /**
+   * #12956: a digest's Open (`#review=<ids>`, read by the host): these concerns
+   * are listed first, in this order, under their own heading. The ids only
+   * pick from what the server already returned for the grant.
+   */
+  reviewConcernIds?: readonly string[] | null;
 }) {
   const { t } = useTranslation('ai');
   const [concerns, setConcerns] = useState<Concern[]>([]);
@@ -74,6 +107,10 @@ export function WispConcernsPanel({
   const [feedbackNoteId, setFeedbackNoteId] = useState<string | null>(null);
   const [feedbackNote, setFeedbackNote] = useState('');
   const [busy, setBusy] = useState(false);
+  // Discuss needs a live conversation to bring the concern into: the chat in
+  // Wisp mode on this grant. Each row's button is told so (`grantLive`), so it
+  // asks the server nothing per row and never falls back to plain AI.
+  const chatOnThisGrant = useAiStore((s) => s.wisp?.grantId === grantId && s.wisp.status === 'active');
 
   // Only the newest load may commit (grant switch, filter flip, unmount).
   const loadToken = useRef(0);
@@ -110,16 +147,19 @@ export function WispConcernsPanel({
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // A nudge link can outlive its concern's live status (resolved or dismissed
-  // meanwhile): widen to every status once so the row shows its outcome,
-  // rather than the link selecting nothing (W06 review focus 3).
+  // A nudge or digest link can outlive its concern's live status (resolved or
+  // dismissed meanwhile): widen to every status once so the row shows its
+  // outcome, rather than the link selecting nothing (W06 review focus 3).
+  const reviewKey = reviewConcernIds?.join(',') ?? '';
+  const linkedKey = [selectedId ?? '', reviewKey].join('|');
   const widenedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!loaded || loadFailed || showAll || !selectedId || widenedFor.current === selectedId) return;
-    if (concerns.some((c) => c.id === selectedId)) return;
-    widenedFor.current = selectedId;
+    if (!loaded || loadFailed || showAll || widenedFor.current === linkedKey) return;
+    const linked = [...(selectedId ? [selectedId] : []), ...(reviewKey ? reviewKey.split(',') : [])];
+    if (linked.every((id) => concerns.some((c) => c.id === id))) return;
+    widenedFor.current = linkedKey;
     setShowAll(true);
-  }, [loaded, loadFailed, showAll, selectedId, concerns]);
+  }, [loaded, loadFailed, showAll, selectedId, reviewKey, linkedKey, concerns]);
 
   // The hash is read-only here: `#concern=<id>` deep-links IN (w00), but this
   // panel lives in the global sidebar, so writing the hash would clobber the
@@ -230,13 +270,21 @@ export function WispConcernsPanel({
     );
   };
 
-  const grouped = useMemo(
-    () => SEVERITY_ORDER
+  // #12956: the digest's concerns, in the digest's order; the rest group below.
+  const reviewed = useMemo(() => {
+    if (!reviewKey) return [];
+    const byId = new Map(concerns.map((c) => [c.id, c]));
+    return reviewKey.split(',').flatMap((id) => byId.get(id) ?? []);
+  }, [concerns, reviewKey]);
+
+  const grouped = useMemo(() => {
+    const reviewedIds = new Set(reviewed.map((c) => c.id));
+    const rest = concerns.filter((c) => !reviewedIds.has(c.id));
+    return SEVERITY_ORDER
       // Within a severity, approvals first: they block work (W08 needsYouOrder).
-      .map((severity) => ({ severity, items: needsYouOrder(concerns.filter((c) => c.severity === severity)) }))
-      .filter((g) => g.items.length > 0),
-    [concerns],
-  );
+      .map((severity) => ({ severity, items: needsYouOrder(rest.filter((c) => c.severity === severity)) }))
+      .filter((g) => g.items.length > 0);
+  }, [concerns, reviewed]);
 
   const renderRow = (c: Concern) => {
     const expanded = selectedId === c.id;
@@ -244,6 +292,17 @@ export function WispConcernsPanel({
     const snoozedUntil = c.recipient?.snoozedUntil ? new Date(c.recipient.snoozedUntil) : null;
     const quiet = live && snoozedUntil && snoozedUntil.getTime() > Date.now() ? snoozedUntil : null;
     const created = new Date(c.createdAt);
+    // Discuss brings the concern into the conversation: the subject is linked
+    // to the thread and the composer is prefilled, nothing is sent. A subject
+    // with no linkable record (an incident, an integration, a readiness note)
+    // has nothing to link.
+    const entityKind = chatOnThisGrant ? CONCERN_KIND_TO_ENTITY_KIND[c.subject.kind] : undefined;
+    const label = discussLabel(c.summary);
+    // #12956: what became of Wisp's proposal. "Review approval" only while a
+    // person is asked AND the server still hands out the approval link (it
+    // withholds it for another org's intent or a partner-level concern).
+    const proposal = parseConcernProposal(c.proposal);
+    const approvalIntentId = proposal?.state === 'awaiting_approval' ? c.approvalIntentId : null;
     return (
       <li
         key={c.id}
@@ -277,9 +336,24 @@ export function WispConcernsPanel({
         {expanded && c.outcome && (
           <p className="mt-1 pl-3.5 text-[11px]" data-testid={`wisp-concern-outcome-text-${c.id}`}>{c.outcome}</p>
         )}
-        {c.approvalIntentId && (
+        {proposal && (
+          <div className="mt-1 pl-3.5 text-[11px]" data-testid={`wisp-concern-proposal-${c.id}`} data-state={proposal.state}>
+            <span className="break-words" data-testid={`wisp-concern-proposal-text-${c.id}`}>
+              {/* #12978: the action in a person's words; an older API sends none, so the target summary stands in. */}
+              {t(/* i18n-dynamic */ `wispConcerns.proposal.${proposal.state}`, { target: proposal.actionLabel ?? proposal.targetSummary })}
+            </span>
+            {proposal.state === 'refused' && proposal.refusal && (
+              <span className="block text-muted-foreground" data-testid={`wisp-concern-proposal-reason-${c.id}`}>
+                {t('wispConcerns.proposal.notSent', {
+                  reason: t(/* i18n-dynamic */ `wispConcerns.proposal.refusal.${proposal.refusal}`),
+                })}
+              </span>
+            )}
+          </div>
+        )}
+        {approvalIntentId && (
           <a
-            href={`/approvals#intent-${encodeURIComponent(c.approvalIntentId)}`}
+            href={`/approvals#intent-${encodeURIComponent(approvalIntentId)}`}
             // The panel can be open on /approvals itself (#12476).
             onClick={(event) => {
               claimSamePageHashClick(event, event.currentTarget.getAttribute('href') ?? '');
@@ -349,6 +423,20 @@ export function WispConcernsPanel({
             >
               {t('wispConcerns.resolve')}
             </button>
+            {entityKind && (
+              <WispTalkButton
+                kind={entityKind}
+                id={c.subject.id}
+                orgId={c.orgId}
+                label={label}
+                draft={t('wispConcerns.discussDraft', { summary: label })}
+                text={t('wispConcerns.discuss')}
+                size="xs"
+                align="left"
+                grantLive
+                testId={`wisp-concern-discuss-${c.id}`}
+              />
+            )}
           </div>
         )}
         {live && resolvingId === c.id && (
@@ -396,14 +484,32 @@ export function WispConcernsPanel({
       ) : loaded && concerns.length === 0 ? (
         <p className="text-muted-foreground" data-testid="wisp-concerns-empty">{t('wispConcerns.empty')}</p>
       ) : (
-        grouped.map((g) => (
-          <section key={g.severity} className="space-y-1" data-testid={`wisp-concerns-group-${g.severity}`}>
-            <h4 className="text-[10px] font-semibold uppercase text-muted-foreground">
-              {t(/* i18n-dynamic */ `wispConcerns.severity.${g.severity}`)}
-            </h4>
-            <ul className="space-y-1">{g.items.map(renderRow)}</ul>
-          </section>
-        ))
+        <>
+          {reviewed.length > 0 && (
+            <section className="space-y-1" data-testid="wisp-concerns-review">
+              <h4 className="text-[10px] font-semibold uppercase text-muted-foreground" data-testid="wisp-concerns-review-heading">
+                {t('wispConcerns.review.heading')}
+              </h4>
+              <ul className="space-y-1">{reviewed.map(renderRow)}</ul>
+              <a
+                href={NEEDS_YOU_HASH}
+                onClick={leaveReview}
+                data-testid="wisp-concerns-review-see-all"
+                className="inline-block text-[11px] font-medium text-primary underline-offset-2 hover:underline"
+              >
+                {t('wispConcerns.review.seeAll')}
+              </a>
+            </section>
+          )}
+          {grouped.map((g) => (
+            <section key={g.severity} className="space-y-1" data-testid={`wisp-concerns-group-${g.severity}`}>
+              <h4 className="text-[10px] font-semibold uppercase text-muted-foreground">
+                {t(/* i18n-dynamic */ `wispConcerns.severity.${g.severity}`)}
+              </h4>
+              <ul className="space-y-1">{g.items.map(renderRow)}</ul>
+            </section>
+          ))}
+        </>
       )}
     </div>
   );

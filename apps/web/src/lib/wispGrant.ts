@@ -1,7 +1,7 @@
 // Wisp W04 (web): grant handshake + thread read shared by the step-up modal
 // (create / refresh) and the thread header. Server contracts: W02
 // `routes/wisp.ts` (grants) and W04a `routes/wispThreads.ts` (thread).
-import type { WispFirstLookState } from '@breeze/shared';
+import { toAssessmentAutonomyLevel, type WispFirstLookState } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
 import type { WispGrantStatus, WispState } from '../stores/aiStore';
 import { extractApiError } from './apiError';
@@ -132,6 +132,10 @@ export function wispStateFromThread(body: unknown): NonNullable<WispState> | nul
     unattendedReads: grant?.unattendedReads === true,
     // #10390: off unless the server says literally true.
     summaryRefine: grant?.summaryRefine === true,
+    // #12956: the live level. An older payload without the key means the column
+    // default, Ask first; a value outside the four levels reads as the lowest,
+    // never higher (the server's own rule).
+    assessmentAutonomy: grant && 'assessmentAutonomy' in grant ? toAssessmentAutonomyLevel(grant.assessmentAutonomy) : 'ask',
     // #11672: the session a surface entering Wisp resumes when it is still live.
     lastSessionId: str(thread?.lastSessionId) || null,
   };

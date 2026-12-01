@@ -64,7 +64,7 @@ import { aiRunContextInputShape } from './scriptRunRequest';
 import { findUnknownInputKeys, formatUnknownKeyFinding, unknownKeysCovered } from './aiToolUnknownKeys';
 import { SPECIALIST_KINDS, type SpecialistKind } from './wisp/specialistPolicy';
 import { keysetZodShape, pageZodShape } from './aiToolPagination';
-import { fleetFilterZodShape } from './fleetFilter';
+import { FLEET_SAMPLE_PAGE, fleetFilterZodShape } from './fleetFilter';
 import { fleetToolInputSchemas } from './aiToolSchemasFleet';
 import { backupToolSchemas } from './aiToolSchemasBackup';
 import { localDestinationTargetError } from './localStoreTargets';
@@ -89,6 +89,7 @@ import { orgAdminWriteToolSchemas } from './aiToolSchemasOrgAdminWrites';
 import { aiAgentLaunchToolSchemas } from './aiToolSchemasAiAgentLaunch';
 import { aiAgentScheduleToolSchemas } from './aiToolSchemasAiAgentSchedules';
 import { fleetDesignToolSchemas } from './aiToolSchemasFleetDesigns';
+import { manageTicketsFieldsSchema } from './aiToolSchemasTicketFields';
 import {
   peripheralDeviceClassEnum,
   peripheralPolicyActionEnum,
@@ -892,21 +893,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     workType: z.string().optional(),
     // Interpreted in the ticket org's currency (spec §9); the entry snapshots that currency.
     hourlyRate: z.number().nonnegative().optional(),
-    fields: z.object({
-      subject: z.string().min(1).max(255).optional(),
-      description: z.string().max(50_000).optional(),
-      categoryId: uuid.nullable().optional(),
-      priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
-      dueDate: z.string().datetime().nullable().optional(),
-      responseSlaMinutes: z.number().int().nonnegative().nullable().optional(),
-      resolutionSlaMinutes: z.number().int().nonnegative().nullable().optional(),
-      deviceId: uuid.nullable().optional(),
-      tags: z.array(z.string().min(1).max(100)).max(50).optional(),
-      submittedBy: uuid.nullable().optional(),
-      submitterName: z.string().max(255).nullable().optional(),
-      submitterEmail: z.string().email().max(255).nullable().optional(),
-      ticketType: ticketTypeSchema.optional(),
-    }).optional(),
+    fields: manageTicketsFieldsSchema.optional(),
     overrides: z.object({
       subject: z.string().min(1).max(255).optional(),
       description: z.string().max(50_000).optional(),
@@ -1737,7 +1724,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     confirmation_phrase: z.string().min(1).max(500),
   }),
 
-  get_fleet_device_stats: z.object({ orgId: uuid.optional(), ...fleetFilterZodShape(), ...pageZodShape(10, 100) }),
+  get_fleet_device_stats: z.object({ orgId: uuid.optional(), ...fleetFilterZodShape(), ...pageZodShape(FLEET_SAMPLE_PAGE.defaultLimit, FLEET_SAMPLE_PAGE.maxLimit) }),
 
   get_fleet_health: z.object({
     orgId: uuid.optional(),

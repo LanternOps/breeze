@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -16,9 +17,6 @@ import (
 	agentws "github.com/breeze-rmm/agent/internal/websocket"
 	"github.com/breeze-rmm/agent/internal/workspaceindex"
 )
-
-// crawlConfigAbsentBackoff mirrors workspaceindex/loop.go moduleAbsentBackoff.
-const crawlConfigAbsentBackoff = 6 * time.Hour
 
 // simulatedUptime is added to run time for the heartbeat's uptime field.
 const simulatedUptime = 72 * time.Hour
@@ -129,6 +127,12 @@ func (a *Agent) agentPath(action string) string {
 	return "/api/v1/agents/" + a.identity().AgentID + "/" + action
 }
 
+// workspacePath is the workspace-index request path the real agent sends: the
+// default endpoint base carries the agent ID (#12690).
+func (a *Agent) workspacePath(action string) string {
+	return workspaceindex.DefaultEndpointBase + "/" + url.PathEscape(a.identity().AgentID) + "/" + action
+}
+
 // send is one agent HTTP call through the agent's own retry wrapper.
 func (a *Agent) send(ctx context.Context, method, path string, payload any) (*http.Response, []byte, error) {
 	headers := http.Header{"Authorization": {"Bearer " + a.identity().AuthToken}}
@@ -157,11 +161,28 @@ func (a *Agent) recordOutcome(ctx context.Context, route string, resp *http.Resp
 	if ctx.Err() != nil {
 		return
 	}
-	status := 0
+	a.rec.ObserveOutcome(route, time.Now(), outcomeOfResult(route, resp, err))
+}
+
+// outcomeOfResult is outcomeOK for what httputil.Do returned. Do reports a
+// retryable status (503) as an error with no response, so the status is read
+// back from that error; otherwise crawl-config's 503 would count as a failure.
+func outcomeOfResult(route string, resp *http.Response, err error) bool {
 	if resp != nil {
-		status = resp.StatusCode
+		return outcomeOK(route, resp.StatusCode, err)
 	}
-	a.rec.ObserveOutcome(route, time.Now(), outcomeOK(route, status, err))
+	if rse, ok := finalRetryableStatus(err); ok {
+		return outcomeOK(route, rse.StatusCode, nil)
+	}
+	return outcomeOK(route, 0, err)
+}
+
+// finalRetryableStatus returns err as the retryable-status answer httputil.Do
+// ended on. It does not search the chain: Do wraps an earlier 503 into a later
+// transport or context error, and that is not the server's final answer.
+func finalRetryableStatus(err error) (*httputil.RetryableStatusError, bool) {
+	rse, ok := err.(*httputil.RetryableStatusError) //nolint:errorlint // direct match on purpose, see above
+	return rse, ok
 }
 
 func (a *Agent) sendAsync(ctx context.Context, method, action string, payload any) {
@@ -342,9 +363,23 @@ func (a *Agent) crawlConfigLoop(ctx context.Context) {
 		if !sleepCtx(ctx, wait) {
 			return
 		}
-		resp, _, err := a.send(ctx, http.MethodGet, workspaceindex.DefaultEndpointBase+"/crawl-config", nil)
-		if err == nil && resp.StatusCode == http.StatusNotFound {
-			wait = crawlConfigAbsentBackoff
+		resp, _, err := a.send(ctx, http.MethodGet, a.workspacePath("crawl-config"), nil)
+		// 404 (module absent), 503 and 403 back off exactly as the agent's
+		// loop does; the wait comes from the agent package itself. httputil.Do
+		// returns a retryable 503 as an error once its retries are spent.
+		status, hint := 0, time.Duration(0)
+		if err == nil {
+			status, hint = resp.StatusCode, workspaceindex.ConfigPollRetryAfter(resp.Header)
+		} else if rse, ok := finalRetryableStatus(err); ok {
+			// Known gap: httputil.Do caps this hint at 300 s and retries a 503
+			// before returning it, so the sim's 503 wait honours a shorter
+			// Retry-After than the agent's client does (which reads it up to 6 h),
+			// and reads "Retry-After: 0" as no hint (30-60 min) where the agent
+			// reads it as the one-minute floor.
+			status, hint = rse.StatusCode, rse.RetryAfter
+		}
+		if backoff, ok := workspaceindex.ConfigPollBackoff(status, hint); ok {
+			wait = backoff
 			continue
 		}
 		wait = a.jitter(period, 0.10)

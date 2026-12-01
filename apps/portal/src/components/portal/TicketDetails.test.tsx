@@ -417,7 +417,7 @@ describe('TicketDetails — merged request (#8972)', () => {
     render(<TicketDetails ticket={merged()} />);
     const banner = screen.getByTestId('portal-ticket-merged-banner');
     // #10072: the survivor is named the way the tickets list and header name
-    // it (`#<ticketNumber>`), not by the staff-side internal number.
+    // it (`#<ticketNumber>`, the number the API sends: the T-number since #12865).
     expect(banner.textContent).toContain('This request was merged into #HD0XTUGGVV.');
     const link = screen.getByTestId('portal-ticket-merged-link');
     expect(link.textContent).toBe('Open #HD0XTUGGVV');

@@ -26,7 +26,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('../../db', () => {
-  const select = vi.fn(() => {
+  const select = vi.fn((..._args: unknown[]) => {
     h.calls.push('select');
     const chain: Record<string, unknown> = {};
     for (const m of ['from', 'leftJoin', 'innerJoin', 'orderBy', 'limit']) chain[m] = () => chain;
@@ -72,8 +72,10 @@ vi.mock('../../db', () => {
     }),
   }));
   const execute = vi.fn(async (q: unknown) => { h.calls.push('execute'); h.executes.push(q); return h.executeRows.shift() ?? []; });
+  // DISTINCT ON reads resolve from the same queue as plain selects.
+  const selectDistinctOn = vi.fn((..._args: unknown[]) => select());
   return {
-    db: { select, insert, update, execute },
+    db: { select, selectDistinctOn, insert, update, execute },
     withDbTransaction: vi.fn((fn: () => Promise<unknown>) => fn()),
     getCurrentDbAccessContext: vi.fn(() => undefined),
     runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
@@ -93,6 +95,8 @@ vi.mock('./memoryBroker', () => ({ rememberForGrant: h.rememberForGrant }));
 vi.mock('../sentry', () => ({ captureException: h.captureException }));
 vi.mock('./nudgeResolved', () => ({ notifyNudgeResolved: h.notifyNudgeResolved }));
 
+import { deriveConcernProposalState } from '@breeze/shared';
+import { actionIntentStatusEnum } from '../../db/schema/actionIntents';
 import { getCurrentDbAccessContext, runOutsideDbContext } from '../../db';
 import { CeilingViolationError, GrantInactiveError, type GrantCeiling } from './grantAuthority';
 import {
@@ -116,8 +120,22 @@ const C1 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const G1 = '99999999-9999-4999-8999-999999999999';
 const R1 = '88888888-8888-4888-8888-888888888888';
 const S1 = '77777777-7777-4777-8777-777777777777';
+const I1 = '55555555-5555-4555-8555-555555555555';
+const U1 = '44444444-4444-4444-8444-444444444444';
+const D1 = '6eae0f70-1111-4111-8111-111111111111';
+const AT = new Date('2026-10-24T10:00:00Z');
+const CHANGED = new Date('2026-10-24T11:00:00Z');
+
+/** An `action_intents` row as `selectWithRecipient`'s proposal read returns it. */
+const intentRow = (over: Record<string, unknown> = {}) => ({
+  id: I1, orgId: O1, status: 'pending_approval', errorCode: null, decidedVia: null, decidedByUserId: null,
+  actionName: 'manage_services', targetSummary: 'KIOSK-01', statusChangedAt: CHANGED, createdAt: AT, ...over,
+});
+/** The stored arguments, read only for a shown intent with no approval label (#12978). */
+const SPOOLER_ARGS = { deviceId: D1, action: 'restart', serviceName: 'Spooler' };
 
 const ceiling = (over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: G1, revisionId: R1, partnerId: P1, grantorUserId: 'u', scopeOrgId: null, partnerWide: false,
   orgIds: new Set([O1]), siteIds: null, permissionKeys: new Set(), toolAllowlist: null,
   deniedTools: new Set(), orgTerms: new Map(), status: 'active', ...over,
@@ -426,7 +444,7 @@ describe('listConcernsForCeiling', () => {
       {
         c: {
           id: C1, partnerId: P1, orgId: O1, subjectKind: 'ticket', subjectId: S1, summary: 's', severity: 'high',
-          status: 'open', evidence: { approvalIntentId: 'intent-1' }, outcome: null, signature: null,
+          status: 'open', evidence: { approvalIntentId: I1 }, outcome: null, signature: null,
           childConcernIds: [], createdAt: at, updatedAt: at, resolvedAt: null,
         },
         r: {
@@ -443,13 +461,239 @@ describe('listConcernsForCeiling', () => {
         r: null,
       },
     ]);
+    h.selectRows.push([intentRow({ status: 'pending_approval' })]);
     const out = await listConcernsForCeiling(ceiling());
     expect(out[0]).toMatchObject({
-      id: C1, subject: { kind: 'ticket', id: S1 }, approvalIntentId: 'intent-1', createdAt: at.toISOString(),
+      id: C1, subject: { kind: 'ticket', id: S1 }, approvalIntentId: I1, createdAt: at.toISOString(),
       recipient: { nudgeCount: 2, digestOnly: true, lastNudgedAt: at.toISOString() },
     });
     expect(out[1]!.approvalIntentId).toBeNull();
+    expect(out[1]!.proposal).toBeNull();
     expect(out[1]).not.toHaveProperty('recipient');
+  });
+});
+
+// #12945 (wave map C8): a concern reads its linked proposal's state, and the
+// approval link is set only while that intent waits for a person.
+describe('listConcernsForCeiling — the linked proposal', () => {
+  const render = (w: unknown) => new PgDialect().sqlToQuery(w as SQL);
+  const concernRow = (evidence: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    c: {
+      id: C1, partnerId: P1, orgId: O1, subjectKind: 'device', subjectId: S1, summary: 's', severity: 'medium',
+      status: 'open', evidence, outcome: null, signature: null,
+      childConcernIds: [], createdAt: AT, updatedAt: AT, resolvedAt: null, ...over,
+    },
+    r: null,
+  });
+
+  it.each([
+    ['pending_approval', null, 'awaiting_approval', true],
+    ['rejected', null, 'declined', false],
+    ['expired', null, 'expired', false],
+    ['approved', null, 'accepted', false],
+    ['completed', null, 'done', false],
+    ['cancelled', 'wisp_record_only', 'would_do', false],
+    ['cancelled', 'wisp_refused:target_not_in_org', 'refused', false],
+    ['executing', null, 'accepted', false],
+    ['failed', null, 'failed', false],
+    ['cancelled', null, 'withdrawn', false],
+    ['cancelled', 'no_eligible_approvers', 'withdrawn', false],
+  ] as const)('a %s intent (error %s) → state %s; approval link only while pending (%s)', async (status, errorCode, state, linked) => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ status, errorCode })]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.state).toBe(state);
+    expect(c!.approvalIntentId).toBe(linked ? I1 : null);
+    // The stored evidence keeps the raw link in every state.
+    expect(c!.evidence.approvalIntentId).toBe(I1);
+  });
+
+  it('fills every proposal field from the intent row', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ status: 'cancelled', errorCode: 'wisp_refused:target_not_in_org' })]);
+    h.selectRows.push([]); // no approval label
+    h.selectRows.push([{ id: I1, arguments: SPOOLER_ARGS }]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal).toEqual({
+      intentId: I1, state: 'refused', actionName: 'manage_services', targetSummary: 'KIOSK-01',
+      actionLabel: 'Manage services: restart Spooler',
+      decidedBy: null, refusal: 'target_not_in_org', at: CHANGED.toISOString(),
+    });
+  });
+
+  it.each([
+    ['policy', null, 'policy'],
+    // The other automated lanes: no person decided (decided_by_user_id null).
+    ['ticket_autonomy', null, 'policy'],
+    ['script_reviewer', null, 'policy'],
+    [null, U1, 'person'],
+    ['person', U1, 'person'],
+    // A person's decision channel still reads as a person after that user is
+    // deleted (decided_by_user_id is ON DELETE SET NULL).
+    ['session_tap', null, 'person'],
+    ['webauthn_platform', null, 'person'],
+    ['mobile_hw_key', null, 'person'],
+    ['plan_approval', null, 'person'],
+    ['a_future_channel', null, 'person'],
+    [null, null, null],
+  ] as const)('decided_via %s, decided_by_user_id %s → decidedBy %s', async (decidedVia, decidedByUserId, decidedBy) => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ status: 'approved', decidedVia, decidedByUserId })]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.decidedBy).toBe(decidedBy);
+    expect(c!.proposal?.refusal).toBeNull();
+  });
+
+  it('at falls back to created_at when status_changed_at is null', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ statusChangedAt: null })]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.at).toBe(AT.toISOString());
+  });
+
+  it('an intent in another org is never shown', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ orgId: O2, status: 'pending_approval' })]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal).toBeNull();
+    expect(c!.approvalIntentId).toBeNull();
+  });
+
+  it('a partner-level concern never matches an intent (an intent always has an org)', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 }, { orgId: null })]);
+    h.selectRows.push([intentRow({ status: 'pending_approval' })]);
+    const [c] = await listConcernsForCeiling(ceiling({ partnerWide: true }));
+    expect(c!.proposal).toBeNull();
+    expect(c!.approvalIntentId).toBeNull();
+  });
+
+  it('a missing intent gives no proposal and no approval link', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal).toBeNull();
+    expect(c!.approvalIntentId).toBeNull();
+  });
+
+  it.each([
+    ['not-a-uuid'],
+    ['ABCDEF12-3456-4789-8abc-def012345678'],
+    [`${I1} `],
+  ])('a malformed evidence id (%s) is ignored without an intent query', async (raw) => {
+    h.selectRows.push([concernRow({ approvalIntentId: raw })]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal).toBeNull();
+    expect(c!.approvalIntentId).toBeNull();
+    expect(h.calls).toEqual(['system', 'select']);
+  });
+
+  it('reads every linked intent in ONE query inside the same system context', async () => {
+    const I2 = '66666666-6666-4666-8666-666666666666';
+    h.selectRows.push([concernRow({ approvalIntentId: I1 }), concernRow({ approvalIntentId: I2 }, { id: 'c2' })]);
+    h.selectRows.push([intentRow({ status: 'pending_approval' }), intentRow({ id: I2, status: 'rejected' })]);
+    const out = await listConcernsForCeiling(ceiling());
+    // Then the approval labels of the shown intents, and the arguments of
+    // those with none (#12978).
+    expect(h.calls).toEqual(['system', 'select', 'select', 'select', 'select']);
+    const { sql: text, params } = render(h.selectWheres[1]);
+    expect(text).toContain('"action_intents"."id" in');
+    expect(params).toEqual(expect.arrayContaining([I1, I2]));
+    expect(out.map((c) => c.approvalIntentId)).toEqual([I1, null]);
+    expect(out.map((c) => c.proposal?.state)).toEqual(['awaiting_approval', 'declined']);
+  });
+});
+
+// #12978 (wave map C8): the card describes the proposal in a person's words,
+// with the label the approvals page shows (the approval request's own label)
+// and otherwise the label buildActionLabel gives the stored intent.
+describe('listConcernsForCeiling — the proposal\'s action label (#12978)', () => {
+  const render = (w: unknown) => new PgDialect().sqlToQuery(w as SQL);
+  const concernRow = (evidence: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    c: {
+      id: C1, partnerId: P1, orgId: O1, subjectKind: 'device', subjectId: S1, summary: 's', severity: 'medium',
+      status: 'open', evidence, outcome: null, signature: null,
+      childConcernIds: [], createdAt: AT, updatedAt: AT, resolvedAt: null, ...over,
+    },
+    r: null,
+  });
+
+  it('a proposal with an approval request shows that request\'s label, never the audit signature', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ status: 'pending_approval', targetSummary: `manage_services(deviceId=${D1}, action=restart, serviceName=Spooler)` })]);
+    h.selectRows.push([{ intentId: I1, actionLabel: 'Restart service "Spooler" on KIOSK-01' }]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.actionLabel).toBe('Restart service "Spooler" on KIOSK-01');
+    // The audit signature stays on the wire for other readers.
+    expect(c!.proposal?.targetSummary).toBe(`manage_services(deviceId=${D1}, action=restart, serviceName=Spooler)`);
+    // The label read is pinned to the shown intent.
+    const { sql: text, params } = render(h.selectWheres[2]);
+    expect(text).toContain('"approval_requests"."intent_id" in');
+    expect(params).toEqual([I1]);
+    // A labelled intent's arguments are never read.
+    expect(h.calls).toEqual(['system', 'select', 'select', 'select']);
+  });
+
+  it.each([
+    ['cancelled', 'wisp_record_only', { deviceId: D1, action: 'restart', serviceName: 'Spooler' }, 'Manage services: restart Spooler'],
+    // A refused row keeps only `{ action }` (closedProposal.ts).
+    ['cancelled', 'wisp_refused:unknown_arguments', { action: 'restart' }, 'Manage services: restart'],
+    ['cancelled', 'wisp_refused:target_unresolved', {}, 'Manage services'],
+  ] as const)('a %s (%s) proposal with no approval request is described by buildActionLabel', async (status, errorCode, args, label) => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ status, errorCode, targetSummary: 'Target not resolved' })]);
+    h.selectRows.push([]);
+    h.selectRows.push([{ id: I1, arguments: args }]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.actionLabel).toBe(label);
+    expect(c!.proposal?.actionLabel).not.toContain('Target not resolved');
+  });
+
+  it('an unrecognised tool gets the approvals page\'s fallback, never its raw arguments', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ status: 'cancelled', errorCode: 'wisp_record_only', actionName: 'some_future_tool' })]);
+    h.selectRows.push([]);
+    h.selectRows.push([{ id: I1, arguments: { token: 'hunter2', deviceId: D1, payload: { secret: 's3cr3t' } } }]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.actionLabel).toBe('Some future tool');
+  });
+
+  it('arguments that are not an object read as none', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ status: 'cancelled', errorCode: 'wisp_record_only' })]);
+    h.selectRows.push([]);
+    h.selectRows.push([{ id: I1, arguments: ['restart'] }]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.actionLabel).toBe('Manage services');
+  });
+
+  it('reads labels and arguments only for the shown intents when some linked intents are in another org', async () => {
+    const I2 = '66666666-6666-4666-8666-666666666666';
+    h.selectRows.push([concernRow({ approvalIntentId: I1 }), concernRow({ approvalIntentId: I2 }, { id: 'c2' })]);
+    h.selectRows.push([intentRow({ status: 'cancelled', errorCode: 'wisp_record_only' }), intentRow({ id: I2, orgId: O2 })]);
+    h.selectRows.push([]);
+    h.selectRows.push([{ id: I1, arguments: SPOOLER_ARGS }]);
+    const out = await listConcernsForCeiling(ceiling());
+    expect(render(h.selectWheres[2]).params).toEqual([I1]);
+    expect(render(h.selectWheres[3]).params).toEqual([I1]);
+    expect(out.map((c) => c.proposal?.actionLabel ?? null)).toEqual(['Manage services: restart Spooler', null]);
+  });
+
+  it('two concerns linked to one intent both carry its label, read once', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 }), concernRow({ approvalIntentId: I1 }, { id: 'c2' })]);
+    h.selectRows.push([intentRow({ status: 'approved' })]);
+    h.selectRows.push([{ intentId: I1, actionLabel: 'Restart service "Spooler" on KIOSK-01' }]);
+    const out = await listConcernsForCeiling(ceiling());
+    expect(render(h.selectWheres[2]).params).toEqual([I1]);
+    expect(out.map((c) => c.proposal?.actionLabel)).toEqual(['Restart service "Spooler" on KIOSK-01', 'Restart service "Spooler" on KIOSK-01']);
+  });
+
+  it('never reads the approval label of an intent in another org', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ orgId: O2, status: 'pending_approval' })]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal).toBeNull();
+    // No label read at all: the only linked intent is not shown.
+    expect(h.calls).toEqual(['system', 'select', 'select']);
   });
 });
 
@@ -535,5 +779,18 @@ describe('isLiveConcernRaisedByGrant', () => {
   it('is false WITHOUT a query when the ceiling can see no concerns', async () => {
     expect(await isLiveConcernRaisedByGrant(ceiling({ orgIds: new Set() }), C1)).toBe(false);
     expect(h.calls).toEqual([]);
+  });
+});
+
+// A new action_intents status must not silently read as "withdrawn" on a
+// concern card: only `cancelled` (without a closed-proposal code) may.
+describe('deriveConcernProposalState over every action_intents status', () => {
+  it('maps every status but cancelled to a state other than withdrawn', () => {
+    expect(actionIntentStatusEnum.length).toBeGreaterThanOrEqual(8);
+    const withdrawn = actionIntentStatusEnum.filter(
+      (status) => status !== 'cancelled' && deriveConcernProposalState({ status, errorCode: null }) === 'withdrawn',
+    );
+    expect(withdrawn).toEqual([]);
+    expect(deriveConcernProposalState({ status: 'cancelled', errorCode: null })).toBe('withdrawn');
   });
 });

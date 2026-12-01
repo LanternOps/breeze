@@ -27,6 +27,7 @@ import { evaluatePamBridge, type PamBridgeVerdict } from '../../services/pamBrid
 import { evaluatePamRules, type PamRuleMatch } from '../../services/pamRuleEngine';
 import { publishEvent, type EventType } from '../../services/eventBus';
 import { resolveElevationApprovers } from '../../services/pamApprovers';
+import { notifyPendingElevation } from '../../services/pamElevationNotify';
 import {
   dispatchApprovalPushToTokens,
   getUserPushTokens,
@@ -191,15 +192,24 @@ async function resolvePamSupportName(orgId: string): Promise<string | null> {
  * each per-approver push is additionally swallowed so one bad token can't drop
  * the rest. No actuate command is enqueued (parity with pam.ts respond — that's
  * deferred to #1150).
+ *
+ * Returns the approver counts the resolver saw plus how many approval rows
+ * were created, so the caller can record a request that asked nobody on
+ * mobile: `asked === 0`, whether no approver resolved (#11231), every
+ * resolved approver's insert failed (#12749), or the approver lookup itself
+ * failed (#12889, counts null). Each failed insert is also logged per approver
+ * below. A failed push-token lookup and push dispatch failures (after the DB
+ * context closes) are logged per approver and not counted: the approval row
+ * exists, so the request was asked.
  */
 async function fanOutMobileApprovals(args: {
   elevationRequestId: string;
-  device: { id: string; orgId: string; hostname: string };
+  device: { id: string; orgId: string; siteId: string | null; hostname: string };
   payload: ElevationRequestPayload;
   reason: string;
   bridgeVerdict: PamBridgeVerdict | null;
   expiresAt: Date;
-}): Promise<void> {
+}): Promise<ApproverReach> {
   const { elevationRequestId, device, payload, reason, bridgeVerdict, expiresAt } = args;
 
   const hasSigner = !!payload.target_executable_signer;
@@ -231,10 +241,21 @@ async function fanOutMobileApprovals(args: {
   // inside this one system context; we then perform the Expo network calls
   // AFTER it closes so we never hold the DB transaction open across the network
   // round-trip (the held-context tripwire in db/index.ts).
-  const pushTargets = await runOutsideDbContext(() =>
+  const { pushTargets, reach } = await runOutsideDbContext(() =>
     withSystemDbAccessContext(async () => {
-      const approverIds = await resolveElevationApprovers(device.orgId);
-      if (approverIds.length === 0) return [];
+      // A savepoint, so a caught lookup failure does not rethrow when this
+      // context commits (#11203). Unknown counts are null, not 0 (#12889).
+      const { approverIds, candidates, withDevice } = await withDbTransaction(() =>
+        resolveElevationApprovers(device.orgId),
+      ).catch((err: unknown) => {
+        const { cause, name } = err as { cause?: { code?: unknown }; name?: unknown };
+        console.error(
+          `[ElevationRequests] approver lookup failed for elevation=${elevationRequestId}: ${String(cause?.code ?? name ?? 'unknown')}`,
+        );
+        return { approverIds: [], candidates: null, withDevice: null };
+      });
+      const reach: ApproverReach = { candidates, withDevice, asked: 0 };
+      if (approverIds.length === 0) return { pushTargets: [], reach };
 
       const targets: Array<{ approvalId: string; actionLabel: string; tokens: TaggedPushToken[] }> = [];
       for (const userId of approverIds) {
@@ -271,10 +292,19 @@ async function fanOutMobileApprovals(args: {
           continue;
         }
 
-        const tokens = await getUserPushTokens(userId);
+        reach.asked += 1;
+        // A savepoint too, so a failed lookup cannot roll back the approval rows
+        // already inserted (#12889). The approver keeps the row, only the push is lost.
+        const tokens = await withDbTransaction(() => getUserPushTokens(userId)).catch((err: unknown) => {
+          const { cause, name } = err as { cause?: { code?: unknown }; name?: unknown };
+          console.error(
+            `[ElevationRequests] push-token lookup failed for user=${userId} elevation=${elevationRequestId}: ${String(cause?.code ?? name ?? 'unknown')}`,
+          );
+          return [];
+        });
         targets.push({ approvalId, actionLabel, tokens });
       }
-      return targets;
+      return { pushTargets: targets, reach };
     }),
   );
 
@@ -301,6 +331,96 @@ async function fanOutMobileApprovals(args: {
       );
     }
   }
+  return reach;
+}
+
+/** What the approver resolution found for one request: counts, never identities. */
+interface ApproverReach {
+  /** Active users holding pam:approve for the org; null when the lookup failed. */
+  candidates: number | null;
+  /** Of those, how many have an active, notifications-enabled mobile device; null likewise. */
+  withDevice: number | null;
+  /** Of those, how many got an approval_requests row (#12749). */
+  asked: number;
+}
+
+/**
+ * Why a pending request asked nobody on mobile. The first two mean no approver
+ * resolved (#11231); `approval_insert_failed` means approvers with a notifying
+ * device resolved but every one of their approval_requests inserts failed
+ * (#12749), so `with_notifying_device` is also the number of failed inserts.
+ * `approver_lookup_failed` means the approver lookup itself failed (#12889), so
+ * both counts are unknown and recorded as null.
+ */
+type NoApproverReason =
+  | 'no_permission_holder'
+  | 'no_notifying_device'
+  | 'approval_insert_failed'
+  | 'approver_lookup_failed';
+
+function noApproverReason(reach: ApproverReach): NoApproverReason {
+  if (reach.candidates === null) return 'approver_lookup_failed';
+  if (reach.candidates === 0) return 'no_permission_holder';
+  if (reach.withDevice === 0) return 'no_notifying_device';
+  return 'approval_insert_failed';
+}
+
+/**
+ * #11231 / #12749: a pending request that asked no MOBILE approver: no
+ * approval_requests row was created, so nobody was asked by push. Record it as
+ * one warn line and one audit event, both carrying why as a reason and counts.
+ * `no_permission_holder` means nobody can decide it at all, so it sits unseen
+ * until the stale-pending expirer closes it. `no_notifying_device` means
+ * holders exist but none has a notifying phone. `approval_insert_failed` means
+ * holders with a notifying phone resolved but every approval insert for them
+ * failed (each failure is also logged per approver). In the last two cases
+ * those who can see the device's site are still told in-app and by email
+ * (services/pamElevationNotify.ts, which logs its own warn line when nobody is
+ * left to tell), so the event records a push gap. `approver_lookup_failed`
+ * means the lookup of who can approve failed (#12889): both counts are unknown,
+ * so they are null, never 0 (which would read as nobody holding pam:approve).
+ *
+ * Not in any transaction of the request: `writeAuditEvent` persists on its own
+ * pooled connection in a fresh system context (`persistAuditLog`) and is
+ * fire-and-forget. The write itself never rejects (a failed write goes to the
+ * audit retry queue); a synchronous failure building the audit params would
+ * throw, and the caller's bridge try/catch keeps that from failing the 201.
+ * It runs after the fan-out's system context has closed, so it never holds a
+ * second connection beside that one or rolls back anything the fan-out wrote.
+ * The warn line is written first, so the condition is visible even if the
+ * audit row is eventually dropped.
+ *
+ * Scope: only a request with no approval row. A request whose approval rows
+ * were created but whose pushes all failed is not recorded here (see
+ * fanOutMobileApprovals).
+ */
+function recordNoApproverReached(
+  c: Parameters<typeof writeAuditEvent>[0],
+  args: { orgId: string; actorId: string; elevationRequestId: string; reach: ApproverReach },
+): void {
+  const { orgId, actorId, elevationRequestId, reach } = args;
+  const reason = noApproverReason(reach);
+  console.warn('[ElevationRequests] pending elevation reached no approver', {
+    elevationRequestId,
+    orgId,
+    reason,
+    permissionHolders: reach.candidates,
+    withNotifyingDevice: reach.withDevice,
+  });
+  writeAuditEvent(c, {
+    orgId,
+    actorType: 'agent',
+    actorId,
+    action: 'agent.elevation_request.no_approver',
+    resourceType: 'elevation_request',
+    resourceId: elevationRequestId,
+    details: {
+      flow_type: 'uac_intercept',
+      reason,
+      permission_holders: reach.candidates,
+      with_notifying_device: reach.withDevice,
+    },
+  });
 }
 
 export const elevationRequestsRoutes = new Hono();
@@ -777,7 +897,7 @@ elevationRequestsRoutes.post(
           mobileFanOut: decision.kind === 'pending'
             ? {
                 elevationRequestId: row.id,
-                device: { id: device.id, orgId: device.orgId, hostname: device.hostname },
+                device: { id: device.id, orgId: device.orgId, siteId: device.siteId ?? null, hostname: device.hostname },
                 payload,
                 reason,
                 bridgeVerdict,
@@ -814,13 +934,43 @@ elevationRequestsRoutes.post(
     // 201 even if the entire bridge fails.
     if (ingest.mobileFanOut) {
       try {
-        await fanOutMobileApprovals(ingest.mobileFanOut);
+        const reach = await fanOutMobileApprovals(ingest.mobileFanOut);
+        if (reach.asked === 0) {
+          recordNoApproverReached(c, {
+            orgId: ingest.orgId,
+            actorId: agent?.agentId ?? agentId,
+            elevationRequestId: ingest.mobileFanOut.elevationRequestId,
+            reach,
+          });
+        }
       } catch (bridgeErr) {
         console.error(
           `[ElevationRequests] mobile bridge failed for request=${ingest.mobileFanOut.elevationRequestId}:`,
           bridgeErr,
         );
       }
+
+      // #11231: every permission holder hears about the request in-app and by
+      // email, phone or not. Separate from the mobile bridge above so neither
+      // one's failure silences the other; it writes on its own system context,
+      // so it can never roll back the approval rows. Not awaited: the 201 never
+      // waits on the recipient writes or the emails, and a failure here is
+      // logged, never returned to the agent. `emailDelivery` never rejects.
+      const { elevationRequestId, device } = ingest.mobileFanOut;
+      void notifyPendingElevation({
+        elevationRequestId,
+        orgId: device.orgId,
+        siteId: device.siteId,
+        deviceId: device.id,
+        deviceHostname: device.hostname,
+      }).catch((notifyErr: unknown) => {
+        // The SQLSTATE or error name only: a query error carries bound values.
+        const { cause, name } = (notifyErr ?? {}) as { cause?: { code?: unknown }; name?: unknown };
+        console.error(
+          `[ElevationRequests] approver notification failed for request=${elevationRequestId}: ${String(cause?.code ?? name ?? 'unknown')}`,
+        );
+        captureException(notifyErr instanceof Error ? notifyErr : new Error(String(notifyErr)));
+      });
     }
 
     // #8928: the MSP's name, for the end-user notices. Best-effort: a failed

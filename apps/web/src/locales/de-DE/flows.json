@@ -602,6 +602,10 @@
         "title": "Freigabe bei jedem Webhook-Lauf",
         "line": "Eine Vorabfreigabe gilt nie für Webhook-Läufe, daher wartet jeder Lauf auf eine Person."
       },
+      "approval_not_preapprovable": {
+        "title": "Freigabe bei jedem Lauf",
+        "line": "Ein Schritt dieses Jobs kann nicht vorab freigegeben werden, daher wartet jeder Lauf auf eine Person."
+      },
       "command_becomes_script": {
         "title": "Befehl wird zum Skript",
         "line": "Der Befehl wird als Bibliotheksskript gespeichert, das Sie vor dem Umschalten prüfen."

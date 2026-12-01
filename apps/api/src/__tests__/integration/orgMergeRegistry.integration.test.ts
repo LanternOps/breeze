@@ -358,6 +358,9 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   // status_changed_at = clock_timestamp() when status changes. It never reads
   // or reverts org_id, so a merge repoint of action_intents passes.
   'action_intents.action_intents_stamp_status_changed_at': 'stamps status_changed_at only when status changes; never reads or reverts org_id',
+  // #12956 W01 (2027-02-02-120200): RAISEs when a terminal row's status or
+  // error_code changes. It never reads or reverts org_id, so a repoint passes.
+  'action_intents.action_intents_terminal_status_final': 'RAISEs only when a terminal row changes status or error_code; never reads or reverts org_id',
   // Backup key root W01 (#8731, 2026-12-28-110000): BEFORE UPDATE OF key_layout, key_prefix.
   'backup_snapshots.backup_snapshots_key_root_immutable': 'guards key_layout/key_prefix immutability only; never reads or reverts org_id',
   'backup_snapshot_id_reservations.backup_snapshot_id_reservations_key_root_immutable': 'guards key_layout/key_prefix immutability only; never reads or reverts org_id',
@@ -404,7 +407,6 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   // or reverts the org_id change itself; the merge fences these rows in its
   // resolve phase first, so the repoint finds them already dead.
   'diagnostic_access_grants.diagnostic_access_grants_fence_org_change': 'kills a live grant on org change; never reads-to-block or reverts org_id',
-  'diagnostic_access_grants.diagnostic_access_grants_expire_pending_approvals': 'BEFORE DELETE only: expires the grant\'s pending approval rows; never blocks or rewrites org_id',
   // AI Suggested Fixes W2 (2026-12-07-100000): BEFORE INSERT OR UPDATE guard
   // that compares only created_by / provisioned_by and RAISEs on a change
   // outside the system scope. It never reads org_id, and org merge runs in the
@@ -436,11 +438,14 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   'alerts.breeze_alerts_partner_feed_xid': 'only stamps partner_feed_xid; never reads or reverts org_id',
   'tickets.breeze_tickets_partner_feed_xid': 'only stamps partner_feed_xid; never reads or reverts org_id',
   // #6488 (2026-10-31-100700): fires on an actual org_id/device_id change and
-  // only drops a complete/hydrating file_index_status to 'none', so the
-  // snapshot's origin provenance is re-verified under the new org. Never
-  // RAISEs and never reverts org_id — a merge repoint is exactly the case it
-  // exists for.
-  'backup_snapshots.backup_snapshots_file_index_tenancy_reset': 'only resets file_index_status on an org/device change; never reads-to-block or reverts org_id',
+  // drops a complete/hydrating file_index_status to 'none', so the snapshot's
+  // origin provenance is re-verified under the new org. #11736
+  // (2027-01-31-120000) also resets a 'delta' snapshot to 'rows' (NULL
+  // checkpoint pointer, status 'none') and deletes its backup_snapshot_files
+  // rows, so it re-hydrates instead of reading a checkpoint the merge left
+  // unreferenced. Never RAISEs and never reverts org_id — a merge repoint is
+  // exactly the case it exists for.
+  'backup_snapshots.backup_snapshots_file_index_tenancy_reset': 'only resets the file index (status, and a delta snapshot\'s format, pointer and rows) on an org/device change; never reads-to-block or reverts org_id',
   // Snapshot attestations (2026-11-08-110000): the BEFORE UPDATE guard freezes
   // the attested/binding columns and the status transition, and deliberately
   // leaves org_id out of both, so a device move or merge repoint passes.

@@ -85,6 +85,7 @@
     "eventTypes": {
       "deviceOnline": "Device Online",
       "deviceOffline": "Device Offline",
+      "deviceEnrolled": "Device enrolled",
       "alertTriggered": "Alert Triggered",
       "alertResolved": "Alert Resolved",
       "scriptCompleted": "Script Completed",
@@ -824,7 +825,9 @@
     "approval": {
       "title": "Approval Required",
       "approve": "Approve",
-      "reject": "Deny"
+      "reject": "Deny",
+      "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
+      "openInApprovals": "Open in Approvals"
     },
     "empty": {
       "title": "Breeze AI",
@@ -981,7 +984,20 @@
         "script_org_mismatch": "This script belongs to a different organization than the device",
         "os_incompatible": "Script is not compatible with this device's operating system",
         "device_decommissioned": "Device has been decommissioned",
-        "maintenance_suppressed": "Skipped: device is in a maintenance window"
+        "maintenance_suppressed": "Skipped: device is in a maintenance window",
+        "secret_delivery_unavailable": "Secret delivery is not configured on this server (no active secret-encryption key); script not executed",
+        "secrets_unsupported_run_as": "This script uses secret variables, which require system-context execution; it is configured to run as a user and was not executed",
+        "secret_gate_unavailable": "The server could not verify this device's secret-delivery capability, and this script uses secret variables; script not executed",
+        "agent_upgrade_required": "Agent upgrade required: this script uses secret variables and the device agent does not support secure secret delivery; script not executed",
+        "agent_upgrade_required_recorded": "Agent upgrade required: this script uses secret variables and the device agent does not support secure secret delivery; script not executed",
+        "unresolved_variables": "This script references variables that are not defined for this device; script not executed",
+        "unresolved_parameters": "This script has parameters that could not be filled in; script not executed",
+        "unknown": "The server refused to run this script on this device",
+        "device_offline": "Device is offline; script not queued",
+        "device_pending_assignment": "Device is waiting to be assigned to an organization; script not queued",
+        "maintenance_check_failed": "The server could not check this device's maintenance windows; script not queued",
+        "insert_failed": "The server could not record this script run; script not queued",
+        "delivery_cancelled_recorded": "The device is no longer eligible to receive this script; run cancelled"
       }
     },
     "confirm": {

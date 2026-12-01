@@ -514,9 +514,10 @@ describe('AiAgentForm — renders the create flow\'s step components (#5063)', (
     expect(within(does).getByTestId('ai-agent-respect-maintenance')).toBeInTheDocument();
     expect(within(safety).getByTestId('ai-agent-services')).toBeInTheDocument();
     expect(within(safety).getByTestId('ai-agent-policy-decide')).toBeInTheDocument();
-    expect(within(safety).getByTestId('ai-agent-limit-devices')).toBeInTheDocument();
+    expect(within(safety).getByTestId('ai-agent-limit-runs')).toBeInTheDocument();
+    expect(within(safety).queryByTestId('ai-agent-limit-devices')).toBeNull(); // #12955
     expect(await within(safety).findByTestId('ai-agent-role-r-1')).toBeInTheDocument();
-    for (const id of ['ai-agent-permissions', 'ai-agent-services', 'ai-agent-policy-decide', 'ai-agent-limit-devices', 'ai-agent-role-r-1']) {
+    for (const id of ['ai-agent-permissions', 'ai-agent-services', 'ai-agent-policy-decide', 'ai-agent-limit-runs', 'ai-agent-role-r-1']) {
       expect(screen.getAllByTestId(id)).toHaveLength(1);
     }
 
@@ -669,9 +670,9 @@ describe('AiAgentForm — numeric limits', () => {
     // which IS finite, so the guard never fired and a cleared limit silently
     // stored 0 rather than falling back at all.
     mockEndpoints();
-    renderForm({ agent: makeAgent() });
+    renderForm({ agent: makeAgent({ limits: { maxDevicesPerRun: 42 } as AiAgentDto['limits'] }) });
 
-    const input = await screen.findByTestId('ai-agent-limit-devices');
+    const input = await screen.findByTestId('ai-agent-limit-runs');
     fireEvent.change(input, { target: { value: '' } });
     expect(input).toHaveValue(1); // this field's min
 
@@ -680,7 +681,11 @@ describe('AiAgentForm — numeric limits', () => {
       expect(fetchMock.mock.calls.some(([, init]) =>
         (init as RequestInit | undefined)?.method === 'PATCH')).toBe(true));
 
-    expect((writeBody().limits as { maxDevicesPerRun: number }).maxDevicesPerRun).toBe(1);
+    const limits = writeBody().limits as { maxRunsPerHour: number; maxDevicesPerRun: number };
+    expect(limits.maxRunsPerHour).toBe(1);
+    // #12955: the input is gone, the saved payload still carries the key.
+    expect(screen.queryByTestId('ai-agent-limit-devices')).toBeNull();
+    expect(limits.maxDevicesPerRun).toBe(42); // the stored value, not the default
   });
 });
 

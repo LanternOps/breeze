@@ -2,6 +2,7 @@ package sim
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -23,11 +24,35 @@ func TestAgentDrivesEverySteadyStateStream(t *testing.T) {
 	if got := f.count(RouteCrawlConfig); got != 1 {
 		t.Errorf("crawl-config 404 must back off for 6 h: got %d requests, want 1", got)
 	}
+	// #12690: like the real agent, the sim puts its agent ID in the workspace
+	// path; the ID-less path is a 401 on a server with Workspace enabled.
+	if got, want := f.crawlConfigPaths(), []string{"/api/v1/workspace/agent/" + id.AgentID + "/crawl-config"}; !slices.Equal(got, want) {
+		t.Errorf("crawl-config paths = %q, want %q", got, want)
+	}
 	if hb := f.count(RouteHeartbeat); hb < 15 || hb > 27 {
 		t.Errorf("heartbeats at 100 ms over ~2.4 s: got %d, want 15..27", hb)
 	}
 	if u := f.count(RouteUnifi); u < 30 || u > 52 {
 		t.Errorf("unifi polls at 50 ms over ~2.5 s: got %d, want 30..52", u)
+	}
+}
+
+// #12713: the real agent backs off 30-60 min on a 503 or 403 from crawl-config;
+// the simulator must not keep polling at its 100 ms test cadence.
+func TestCrawlConfigBacksOffOnUnavailable(t *testing.T) {
+	for _, status := range []int{503, 403} {
+		f := newFakeAPI(t)
+		f.mu.Lock()
+		f.crawlStatus = status
+		f.mu.Unlock()
+		cfg := testConfig(f, t.TempDir())
+		id := f.preEnroll(0)
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*ms)
+		NewAgent(&cfg, newTestRecorder(), id, nil).Run(ctx)
+		cancel()
+		if got := f.count(RouteCrawlConfig); got != 1 {
+			t.Errorf("crawl-config %d must back off: got %d requests, want 1", status, got)
+		}
 	}
 }
 

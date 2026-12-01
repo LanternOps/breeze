@@ -165,6 +165,30 @@ export interface ApproveStepUp {
 export type ReauthFactor = { kind: 'password' | 'totp'; value: string };
 
 /**
+ * The `reason` a decision's 410, or its 409 once the expiry reaper has closed
+ * the request, names when the request closed because what it was for (a
+ * device's elevation, a diagnostic grant, an AI session's action) was removed.
+ * Mirrors the API's APPROVAL_TARGET_REMOVED_REASON (declared here rather than
+ * imported: this app takes no `@breeze/shared` dependency).
+ */
+const TARGET_REMOVED_REASON = 'target_removed';
+
+async function namesTargetRemoved(res: Response): Promise<boolean> {
+  const data = (await res.json().catch(() => null)) as { reason?: unknown } | null;
+  return data?.reason === TARGET_REMOVED_REASON;
+}
+
+/** The error code for a decision answered 410: TARGET_REMOVED when the server names that reason, otherwise EXPIRED. */
+async function goneCode(res: Response): Promise<'TARGET_REMOVED' | 'EXPIRED'> {
+  return (await namesTargetRemoved(res)) ? 'TARGET_REMOVED' : 'EXPIRED';
+}
+
+/** The error code for a decision answered 409: TARGET_REMOVED when the server names that reason, otherwise ALREADY_DECIDED. */
+async function conflictCode(res: Response): Promise<'TARGET_REMOVED' | 'ALREADY_DECIDED'> {
+  return (await namesTargetRemoved(res)) ? 'TARGET_REMOVED' : 'ALREADY_DECIDED';
+}
+
+/**
  * The 401s the approve route answers for a rejected re-auth, told apart from
  * a failed hardware step-up so the screen can say what to fix.
  *   - `reauth_required` (`error`): critical approve with a trusted key but no
@@ -182,17 +206,27 @@ async function approveUnauthorizedCode(res: Response, sentReauth: boolean): Prom
  * 403s the approve route answers:
  *   - `{ error: 'step_up_required' }`: an enforcing partner policy wants a
  *     higher assurance than this approve reached.
- *   - `{ error, message }` from requireFreshMfaStepUp when the partner's MFA
- *     policy does not permit TOTP. It is the only 403 on this route that
- *     carries `message`; the decide-path 403s are bare snake_case tokens
- *     (services/approvals/decideApprovalRequest.ts), so this is told apart by
- *     shape, never by matching the human text.
+ *   - `{ error, message, code: 'mfa_method_not_permitted' }` from
+ *     requireFreshMfaStepUp when the partner's MFA policy does not permit
+ *     TOTP. Told apart by its code (or, from an older server, by `error` and
+ *     `message` being the same prose), never by matching the human text:
+ *     several decide-path 403s also carry a `message` beside their token.
+ *   - `{ error, code: 'MFA_REQUIRED' }`: approving this request needs a
+ *     second factor (the session's MFA sign-in, or an authenticator code sent
+ *     with this approve).
  * Anything else keeps the generic `Approve failed: 403`.
  */
 async function approveForbiddenCode(res: Response, reauth: ReauthFactor | undefined): Promise<string> {
-  const data = (await res.json().catch(() => null)) as { error?: unknown; message?: unknown } | null;
+  const data = (await res.json().catch(() => null)) as { error?: unknown; message?: unknown; code?: unknown } | null;
+  if (data?.code === 'MFA_REQUIRED') return 'MFA_REQUIRED';
   if (data?.error === 'step_up_required') return 'STEP_UP_REQUIRED';
-  if (reauth?.kind === 'totp' && typeof data?.message === 'string') return 'REAUTH_METHOD_NOT_PERMITTED';
+  // The code check's own refusal carries `code: 'mfa_method_not_permitted'`.
+  // A server that predates that code sends `error` and `message` as the same
+  // prose; decide refusals that carry a message pair it with a snake_case token.
+  const methodRefused =
+    data?.code === 'mfa_method_not_permitted'
+    || (data?.code === undefined && typeof data?.message === 'string' && data?.error === data?.message);
+  if (reauth?.kind === 'totp' && methodRefused) return 'REAUTH_METHOD_NOT_PERMITTED';
   return `Approve failed: ${res.status}`;
 }
 
@@ -220,8 +254,8 @@ export async function approveRequest(
   // expired token, so it must not be refreshed and replayed — and a re-auth
   // password/code must never be sent twice.
   const res = await authedFetch(`${PREFIX}/${id}/approve`, { method: 'POST', body }, { retryOnAuthFailure: false });
-  if (res.status === 409) throw new Error('ALREADY_DECIDED');
-  if (res.status === 410) throw new Error('EXPIRED');
+  if (res.status === 409) throw new Error(await conflictCode(res));
+  if (res.status === 410) throw new Error(await goneCode(res));
   if (res.status === 401) throw new Error(await approveUnauthorizedCode(res, !!reauth));
   // The re-auth helpers rate-limit per user (5 per 5 min) and answer 429, and
   // answer 503 when their rate-limit store is down.
@@ -259,8 +293,8 @@ export async function denyRequest(id: string, reason?: string): Promise<Approval
     method: 'POST',
     body: JSON.stringify({ reason }),
   }, { retryOnAuthFailure: false });
-  if (res.status === 409) throw new Error('ALREADY_DECIDED');
-  if (res.status === 410) throw new Error('EXPIRED');
+  if (res.status === 409) throw new Error(await conflictCode(res));
+  if (res.status === 410) throw new Error(await goneCode(res));
   if (!res.ok) throw new Error(`Deny failed: ${res.status}`);
   const json = await res.json();
   return json.approval;

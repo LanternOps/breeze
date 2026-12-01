@@ -68,6 +68,7 @@ const LINK = '00000000-0000-4000-8000-000000000f03';
 const TWO = ['link_entity', 'list_links'];
 
 const ceiling: GrantCeiling = {
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: GRANT,
   revisionId: REVISION,
   partnerId: PARTNER,

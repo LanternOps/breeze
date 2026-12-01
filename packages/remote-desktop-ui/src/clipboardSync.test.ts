@@ -53,8 +53,23 @@ async function agentHash(type: string, text: string, image: Uint8Array = new Uin
   return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// Remote content is fingerprinted (crypto.subtle, async) before it is applied.
-const flush = () => new Promise<void>((r) => setTimeout(r, 15));
+// Remote content is fingerprinted (crypto.subtle, async) before it is applied,
+// and how long that takes depends on the runner. A fixed timer raced it on a
+// loaded CI host, so flush() drains the sync's inbound chain (every remote
+// change is applied through it) and only then yields once more.
+let current: ClipboardSync | null = null;
+const flush = async () => {
+  const sync = current as unknown as { inbound?: Promise<unknown> } | null;
+  // A renamed field must fail loudly, not quietly turn this back into a timer.
+  if (!sync || !('inbound' in sync)) throw new Error('flush(): ClipboardSync.inbound not found; update this helper');
+  const inbound = () => sync.inbound;
+  for (let i = 0; i < 10; i++) {
+    const seen = inbound();
+    await seen;
+    if (inbound() === seen) break;
+  }
+  await new Promise<void>((r) => setTimeout(r, 0));
+};
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 const W4A_STATUS = {
@@ -71,6 +86,7 @@ function setup(opts: {
   status?: Record<string, unknown> | null;
   now?: () => number;
   copySettleMs?: number;
+  legacyAckMs?: number;
 } = {}) {
   const channel = new FakeChannel();
   const io = fakeIO(opts.local);
@@ -87,8 +103,9 @@ function setup(opts: {
     lastCopyIntentAt: () => copyIntentAt,
     now: opts.now,
     onChange,
-    timings: { legacyAckMs: 30, ackMs: 60, bufferWaitMs: 80, pollMs: 2, copySettleMs: opts.copySettleMs ?? 200 },
+    timings: { legacyAckMs: opts.legacyAckMs ?? 30, ackMs: 60, bufferWaitMs: 80, pollMs: 2, copySettleMs: opts.copySettleMs ?? 200 },
   });
+  current = sync;
   if (opts.status !== null) channel.deliver(opts.status ?? W4A_STATUS);
   return {
     channel, io, sync, onChange,
@@ -760,11 +777,14 @@ describe('ClipboardSync legacy agent', () => {
   });
 
   it('dispatches as soon as the ack arrives', async () => {
-    const { channel, sync } = setup({ local: { text: 'quick' }, status: null });
+    // The legacy wait is far longer than any scheduling delay a loaded host adds, so finishing
+    // well before it can only mean the ack ended the wait; no tight wall-clock bound is needed.
+    const legacyAckMs = 2_000;
+    const { channel, sync } = setup({ local: { text: 'quick' }, status: null, legacyAckMs });
     autoAck(channel);
     const started = Date.now();
     await sync.pasteTransaction(() => {});
-    expect(Date.now() - started).toBeLessThan(25);
+    expect(Date.now() - started).toBeLessThan(legacyAckMs / 2);
   });
 
   it('skips the push for text it already synced but still dispatches', async () => {

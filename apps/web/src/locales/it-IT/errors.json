@@ -42,5 +42,6 @@
   "PORTAL_INVITE_LOGIN_EMAIL_DIFFERS": "L’accesso al portale di questo contatto usa un indirizzo e-mail diverso. Aggiorna l’e-mail del contatto o scollega prima l’accesso.",
   "PORTAL_INVITE_ALREADY_ACTIVE": "Questa persona ha già un accesso al portale attivo.",
   "PORTAL_INVITE_USER_DISABLED": "L’accesso al portale di questa persona è disattivato. Riattivalo invece di invitare di nuovo.",
-  "PORTAL_INVITE_EXTERNAL_IDENTITY": "Questo indirizzo e-mail appartiene solo a un accesso Microsoft Entra. Non è possibile inviare un invito al portale web."
+  "PORTAL_INVITE_EXTERNAL_IDENTITY": "Questo indirizzo e-mail appartiene solo a un accesso Microsoft Entra. Non è possibile inviare un invito al portale web.",
+  "approval_request_missing": "Questa azione non può più essere approvata dalla chat. Chiedilo di nuovo a Breeze AI in un nuovo messaggio."
 }

@@ -52,7 +52,7 @@ export interface EdrCapabilities {
    * Opt-in. Columns only the per-endpoint detail call knows: on conflict the list
    * upsert keeps the stored value instead of overwriting it with the list's
    * placeholder. A first insert still takes the list values. Default [] = every
-   * column overwrites (GravityZone).
+   * column overwrites.
    */
   detailOwnedFields?: readonly EdrDetailOwnedField[];
   /** Opt-in. Vendor calls per tenant/connection, fed to `planCadence`; default `DEFAULT_ESTIMATED_CALLS`. */
@@ -88,8 +88,14 @@ export interface VendorEdrDetection {
   vendorEndpointId: string | null; severity: EdrSeverity; vendorSeverity: string | null;
   status: EdrDetectionStatus; vendorStatus: string | null; title: string | null;
   category: string | null; threatName: string | null; filePath: string | null;
-  processName: string | null; mitreTechniques: string[]; detectedAt: Date | null;
-  resolvedAt: Date | null; lastVendorUpdateAt: Date | null; details: Record<string, unknown>;
+  processName: string | null; mitreTechniques: string[];
+  /**
+   * The three times: `null` = known to be empty (clears a stored value); `undefined` = could not be
+   * read this run (GravityZone, account timezone read failed, #12821): the stored value is kept and
+   * a new row starts with none. Never a guessed time.
+   */
+  detectedAt: Date | null | undefined;
+  resolvedAt: Date | null | undefined; lastVendorUpdateAt: Date | null | undefined; details: Record<string, unknown>;
   /**
    * Adapter-owned vendor locator for later reads/actions on this object (Emsisoft: the incident's
    * sha1 / host / IP). Written by sync from vendor data only, never from a request. Stored in
@@ -132,7 +138,14 @@ export type EdrTestResult =
 
 export type GuardedFetch = (
   url: string,
-  init: { method: 'GET' | 'POST' | 'PATCH'; headers: Record<string, string>; body?: string; timeoutMs?: number },
+  init: {
+    method: 'GET' | 'POST' | 'PATCH';
+    headers: Record<string, string>;
+    body?: string;
+    timeoutMs?: number;
+    /** Overall bound on the whole exchange (safeFetch `deadlineMs`); unset = safeFetch's default. */
+    deadlineMs?: number;
+  },
 ) => Promise<{ status: number; headers: Headers; text(): Promise<string> }>;
 
 export interface EdrRateLimiter { acquire(operationClass?: string): Promise<void> }
@@ -162,7 +175,9 @@ export type EdrActionRequest =
  * `succeeded` = the vendor accepted (and, for a synchronous call, applied) it;
  * `submitted` = the vendor queued a task to poll; `failed` = a TERMINAL vendor
  * verdict, only ever returned by `getActionStatus` (a refused `performAction`
- * throws `EdrProviderRequestError` instead).
+ * throws `EdrProviderRequestError` instead). For an isolate / un-isolate the
+ * ledger never takes `succeeded` from here: dispatch records it `submitted`
+ * and the reconciler confirms it from inventory `isolation_state` (#12789).
  */
 export type EdrActionResult =
   | { status: 'succeeded' }
@@ -257,7 +272,11 @@ export interface EdrProviderAdapter {
     tenant: VendorEdrTenantRef,
     vendorActionId: string,
   ): Promise<EdrActionResult | { status: 'submitted' }>;
-  /** W03. Crash/ambiguity reconciliation. Read-only vendor calls ONLY — never re-sends. */
+  /**
+   * W03. Crash/ambiguity reconciliation. Read-only vendor calls ONLY — never re-sends.
+   * Also the only confirmation of an accepted isolate / un-isolate (#12789): a
+   * live read taken after the request. Required for an adapter offering either.
+   */
   reconcileAction?(ctx: EdrAdapterContext, tenant: VendorEdrTenantRef, req: EdrActionRequest): Promise<EdrReconcileVerdict>;
   /**
    * W03 PR-B. PURE secret check + hint extraction for an inbound vendor push.

@@ -1,5 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Concern } from '@breeze/shared';
 
 const h = vi.hoisted(() => ({ panelProps: null as null | Record<string, unknown> }));
@@ -38,6 +38,31 @@ describe('WispNeedsYou (W08 Task 9)', () => {
   it('passes refreshKey through so the host can reload the concerns (#10104)', () => {
     render(<WispNeedsYou grantId="g-1" threadId="th-1" initial={[]} refreshKey={4} />);
     expect(h.panelProps).toMatchObject({ refreshKey: 4 });
+  });
+
+  describe("a digest's Open (#review=<ids>, #12956)", () => {
+    afterEach(() => { window.history.replaceState(null, '', '/'); });
+
+    it('hands the panel the concerns the review names', () => {
+      window.history.replaceState(null, '', '/ai/wisp/thread/th-1#review=c-1,c-2');
+      render(<WispNeedsYou grantId="g-1" threadId="th-1" initial={[]} />);
+      expect(h.panelProps?.reviewConcernIds).toEqual(['c-1', 'c-2']);
+    });
+
+    it('follows the hash: a new review replaces it, any other hash ends it', () => {
+      render(<WispNeedsYou grantId="g-1" threadId="th-1" initial={[]} />);
+      expect(h.panelProps?.reviewConcernIds ?? null).toBeNull();
+      act(() => { window.location.hash = '#review=c-3'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      expect(h.panelProps?.reviewConcernIds).toEqual(['c-3']);
+      act(() => { window.location.hash = '#needs-you'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      expect(h.panelProps?.reviewConcernIds ?? null).toBeNull();
+    });
+
+    it('a malformed review hash names nothing', () => {
+      window.history.replaceState(null, '', '/ai/wisp/thread/th-1#review=%3Cimg%3E');
+      render(<WispNeedsYou grantId="g-1" threadId="th-1" initial={[]} />);
+      expect(h.panelProps?.reviewConcernIds ?? null).toBeNull();
+    });
   });
 
   it('shows no count chip when nothing is waiting', () => {

@@ -104,3 +104,83 @@ describe('ThemingSettings language fieldset', () => {
     });
   });
 });
+
+describe('ThemingSettings time format (#12619)', () => {
+  beforeEach(async () => {
+    window.localStorage.clear();
+    await i18n.changeLanguage('en');
+    mocks.saveUserPreferences.mockReset();
+    mocks.saveUserPreferences.mockImplementation(async (preferences) => preferences);
+    mocks.showToast.mockReset();
+    mocks.applyLocale.mockReset();
+    mocks.applyLocale.mockResolvedValue({ locale: 'de-DE', usedFallback: false });
+  });
+
+  it('picking a language does not save the automatic time format as a choice', async () => {
+    const user = userEvent.setup();
+    render(<ThemingSettings />);
+
+    await user.click(screen.getByText('Deutsch (Deutschland)'));
+
+    expect(mocks.saveUserPreferences).toHaveBeenCalledTimes(1);
+    const saved = mocks.saveUserPreferences.mock.calls[0][0] as Record<string, unknown>;
+    expect(saved.locale).toBe('de-DE');
+    expect(saved).not.toHaveProperty('timeFormat');
+    expect(window.localStorage.getItem('breeze.timeFormat')).toBeNull();
+    // With nothing chosen, the de-DE console's clock is 24-hour.
+    expect(screen.getByRole('button', { name: /15:45/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps a time format the user saved earlier when another setting changes', async () => {
+    window.localStorage.setItem('breeze.timeFormat', '12h');
+    const user = userEvent.setup();
+    render(<ThemingSettings preferences={{ timeFormat: '12h' }} />);
+
+    await user.click(screen.getByText('Deutsch (Deutschland)'));
+
+    expect(mocks.saveUserPreferences).toHaveBeenCalledWith(
+      expect.objectContaining({ locale: 'de-DE', timeFormat: '12h' }),
+      expect.any(String),
+    );
+  });
+
+  it('keeps a time format saved on the server when this browser has none stored', async () => {
+    const user = userEvent.setup();
+    render(<ThemingSettings preferences={{ timeFormat: '12h' }} />);
+    expect(window.localStorage.getItem('breeze.timeFormat')).toBeNull();
+
+    await user.click(screen.getByText('Deutsch (Deutschland)'));
+
+    expect(mocks.saveUserPreferences).toHaveBeenCalledWith(
+      expect.objectContaining({ locale: 'de-DE', timeFormat: '12h' }),
+      expect.any(String),
+    );
+  });
+
+  it('shows a 12-hour example on the 12-hour option in every locale', () => {
+    const bundles = import.meta.glob<{ default: { themingSettings?: { pM?: string } } }>(
+      '../../locales/*/settings.json',
+      { eager: true },
+    );
+    const examples = Object.entries(bundles).map(([path, mod]) => [path, mod.default.themingSettings?.pM]);
+    expect(examples.length).toBeGreaterThanOrEqual(8);
+    for (const [path, example] of examples) {
+      // "15:45 Uhr" under "12-hour" made the two options look the same.
+      expect(example, path).toMatch(/\b3\D+45\b/);
+      expect(example, path).not.toMatch(/15/);
+    }
+  });
+
+  it('saves the time format when the user picks one', async () => {
+    const user = userEvent.setup();
+    render(<ThemingSettings />);
+
+    await user.click(screen.getByRole('button', { name: /15:45/ }));
+
+    expect(mocks.saveUserPreferences).toHaveBeenCalledWith(
+      expect.objectContaining({ timeFormat: '24h' }),
+      expect.any(String),
+    );
+    expect(window.localStorage.getItem('breeze.timeFormat')).toBe('24h');
+  });
+});

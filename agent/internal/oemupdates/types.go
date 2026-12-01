@@ -71,7 +71,9 @@ const (
 	SkipPower           = "power"
 )
 
-// Takeover values. W02 never takes over a vendor schedule (W06 adds it).
+// Takeover values, mirroring the wire enum. No lane takes a vendor schedule over
+// (#12267), so the agent reports only not_attempted; ok and policy_locked stay
+// valid for results from older agents.
 const (
 	TakeoverOK           = "ok"
 	TakeoverPolicyLocked = "policy_locked"
@@ -710,6 +712,17 @@ type ToolFreeLane interface {
 type HardwareCheckedLane interface {
 	Lane
 	CheckHardware() (Outcome, error)
+}
+
+// ToolConfigCheckedLane is a lane whose vendor tool must be present and
+// configured a set way before Breeze installs, replaces or runs it (Dell:
+// installed already, and in manual-updates mode, #12267).
+// EnsureTool asks before it fetches or installs anything, and the runner asks
+// again before the flash guard and Apply, so an install or a change in between is
+// caught. It can only refuse. It must not spawn a process or write anything.
+type ToolConfigCheckedLane interface {
+	Lane
+	CheckToolConfig() (Outcome, error)
 }
 
 // Lane is one vendor's update path.

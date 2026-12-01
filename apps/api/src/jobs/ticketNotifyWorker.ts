@@ -30,6 +30,7 @@
 import { createHash } from 'node:crypto';
 import { DelayedError, Worker, type Job } from 'bullmq';
 import { and, eq } from 'drizzle-orm';
+import { customerTicketNumber } from '@breeze/shared';
 import * as dbModule from '../db';
 import { organizations, partners, tickets, ticketComments, devices, ticketStatuses } from '../db/schema';
 import { getEmailService } from '../services/email';
@@ -303,7 +304,7 @@ async function composeLaidOutRequesterMail(
     id,
     custom: asPartnerEmailCustom(partner.emailTemplates?.[id]),
     vars: {
-      ticket_number: ticket.ticketNumber ?? '',
+      ticket_number: customerTicketNumber(ticket),
       ticket_subject: ticket.subject ?? '',
       requester_name: ticket.submitterName ?? '',
       requester_email: ticket.submitterEmail ?? '',
@@ -315,7 +316,7 @@ async function composeLaidOutRequesterMail(
     },
     ctaUrl: href || undefined,
     brandName: partner.name,
-    ticketNumber: ticket.ticketNumber,
+    ticketNumber: customerTicketNumber(ticket),
     ticketSubject: ticket.subject,
   });
   return {
@@ -718,7 +719,7 @@ async function collectMergeNotifications(
     id: 'ticket_merged',
     custom: asPartnerEmailCustom(partner.emailTemplates?.ticket_merged),
     vars: {
-      ticket_number: String(sourceLabel),
+      ticket_number: customerTicketNumber(source),
       ticket_subject: source.subject ?? '',
       requester_name: source.submitterName ?? '',
       requester_email: source.submitterEmail,
@@ -726,13 +727,13 @@ async function collectMergeNotifications(
       partner_name: partner.name,
       portal_url: href,
       email_only_hint: hasPortalUser ? '' : EMAIL_ONLY_HINT,
-      merged_into_number: String(label),
+      merged_into_number: customerTicketNumber(survivor),
     },
     ctaUrl: href || undefined,
     brandName: partner.name,
     // The SOURCE's number and subject: the requester knows that ticket, and a
     // reply's subject token resolves through the merge to the survivor (§3.8).
-    ticketNumber: String(sourceLabel),
+    ticketNumber: customerTicketNumber(source),
     ticketSubject: source.subject,
   });
   // A unique Message-ID under the survivor; In-Reply-To/References = the
@@ -804,7 +805,7 @@ async function collectAutoresponse(
       body: partner.inbound?.autoresponseBody ?? null,
     },
     vars: {
-      ticket_number: ticket.ticketNumber ?? '',
+      ticket_number: customerTicketNumber(ticket),
       ticket_subject: ticket.subject ?? event.payload.subject,
       requester_name: ticket.submitterName ?? '',
       requester_email: event.payload.to,
@@ -812,7 +813,7 @@ async function collectAutoresponse(
       partner_name: partner.name,
     },
     brandName: partner.name,
-    ticketNumber: ticket.ticketNumber,
+    ticketNumber: customerTicketNumber(ticket),
     ticketSubject: event.payload.subject,
   });
 

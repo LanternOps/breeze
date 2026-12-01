@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { isSelectableAssessmentAutonomyLevel, type AssessmentAutonomyLevel, type SelectableAssessmentAutonomyLevel } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
@@ -49,6 +50,11 @@ export type WispGrantSettingsControls = {
   summaryRefineOn: boolean;
   summaryRefineSaving: boolean;
   toggleSummaryRefine: () => Promise<void>;
+  /** #12956: the grant's live level; Ask first when the store has none yet. */
+  assessmentAutonomy: AssessmentAutonomyLevel;
+  assessmentAutonomySaving: boolean;
+  /** Saves a level a person may choose; anything else is refused here and never sent. */
+  setAssessmentAutonomy: (level: SelectableAssessmentAutonomyLevel) => Promise<void>;
 };
 
 export type WispGrantControls = {
@@ -107,6 +113,7 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
   const [refreshEnables, setRefreshEnables] = useState(false);
   const [unattendedReadsSaving, setUnattendedReadsSaving] = useState(false);
   const [summaryRefineSaving, setSummaryRefineSaving] = useState(false);
+  const [assessmentAutonomySaving, setAssessmentAutonomySaving] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [budget, setBudget] = useState(centsToDollars(wisp.budgetCentsPerDay));
   const [tick, setTick] = useState(String(wisp.floorTickMinutes));
@@ -226,6 +233,30 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
     }
   };
 
+  // #12956: how far Wisp may act on what its checks find. Both levels built in
+  // this wave are at or below the default pin (Ask first), so either direction
+  // autosaves with no step-up (settings rule 7). The server lets only the
+  // grantor change it; this surface only ever holds the caller's own grant.
+  const assessmentAutonomy: AssessmentAutonomyLevel = wisp.assessmentAutonomy ?? 'ask';
+  const setAssessmentAutonomy = async (level: SelectableAssessmentAutonomyLevel) => {
+    // A level not built yet is shown but never submitted, whatever asked for it.
+    if (!isSelectableAssessmentAutonomyLevel(level) || level === assessmentAutonomy || assessmentAutonomySaving) return;
+    setAssessmentAutonomySaving(true);
+    const errorFallback = t('wisp.toast.autonomyFailed');
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/wisp/grants/${wisp.grantId}/settings`, { method: 'PATCH', body: JSON.stringify({ assessmentAutonomy: level }) }),
+        errorFallback,
+        successMessage: t('wisp.toast.autonomySaved'),
+      });
+      updateWisp({ assessmentAutonomy: level });
+    } catch (err) {
+      handleMutationError(err, errorFallback);
+    } finally {
+      setAssessmentAutonomySaving(false);
+    }
+  };
+
   const openSettings = (force = false) => {
     setBudget(centsToDollars(wisp.budgetCentsPerDay));
     setTick(String(wisp.floorTickMinutes));
@@ -327,6 +358,9 @@ export function useWispGrantControls({ wisp, orgName, onWispChange, onRevoked }:
       summaryRefineOn,
       summaryRefineSaving,
       toggleSummaryRefine,
+      assessmentAutonomy,
+      assessmentAutonomySaving,
+      setAssessmentAutonomy,
     },
     showRefreshHint,
     startNewConversation,

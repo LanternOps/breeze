@@ -1351,7 +1351,7 @@
           "successTitle": "Connexion réussie",
           "testing": "Test {{name}}",
           "title": "Résultat du test de connexion",
-          "verifyHelp": "Vérifiez les identifiants et les permissions API pour cette connexion."
+          "verifyHelp": "Vérifiez l’adresse du serveur, les identifiants et les permissions API de cette connexion."
         },
         "title": "Intégrations PSA"
       },
@@ -2420,6 +2420,8 @@
           "closed": "fermé"
         },
         "viewInSource": "Vue en {{source}}",
+        "disconnectedIntegration": "Intégration déconnectée",
+        "disconnectedIntegrationTooltip": "Synchronisé depuis une intégration qui n'est plus connectée",
         "promoteFromEdr": "Promouvoir du point de vue EDR",
         "pagination": "Page {{page}} de {{totalPages}} ({{total}} total)",
         "previous": "Précédent",

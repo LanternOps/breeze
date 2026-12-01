@@ -279,7 +279,7 @@ describe('AgentCreateFlow — step navigation persists state', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('agent-summary-card');
 
@@ -347,7 +347,7 @@ describe('AgentCreateFlow — recipients (#5048 QA)', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
   }
 
   it('marks a role with no active members so the operator is not steered into an unreachable recipient', async () => {
@@ -378,7 +378,7 @@ describe('AgentCreateFlow — recipients (#5048 QA)', () => {
     // move never clears issues — #5064 review). The card arrives after the
     // debounced preview, so wait for its Edit link rather than assume it.
     fireEvent.click(await screen.findByTestId('agent-summary-row-approvers-edit', {}, { timeout: 2000 }));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
     expect(screen.getByTestId('ai-agent-issues').textContent).toMatch(/no active members/i);
   });
 });
@@ -391,7 +391,7 @@ describe('AgentCreateFlow — forward jumps (#5064 review)', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('agent-summary-card');
 
@@ -521,7 +521,7 @@ describe('AgentCreateFlow — Safety step (moved from AiAgentsPage.test.tsx)', (
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
   }
 
   it('says roles could not be loaded rather than claiming none exist', async () => {
@@ -541,14 +541,17 @@ describe('AgentCreateFlow — Safety step (moved from AiAgentsPage.test.tsx)', (
     renderFlow();
     await advanceToSafety();
 
-    fireEvent.change(screen.getByTestId('ai-agent-limit-devices'), { target: { value: '' } });
-    expect(screen.getByTestId('ai-agent-limit-devices')).toHaveValue(1); // this field's min
+    fireEvent.change(screen.getByTestId('ai-agent-limit-runs'), { target: { value: '' } });
+    expect(screen.getByTestId('ai-agent-limit-runs')).toHaveValue(1); // this field's min
+    expect(screen.queryByTestId('ai-agent-limit-devices')).toBeNull(); // #12955: no dead input
 
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     fireEvent.click(await screen.findByTestId('agent-create-flow-create'));
 
-    const limits = () => postBody().limits as { maxDevicesPerRun: number };
-    await waitFor(() => expect(limits().maxDevicesPerRun).toBeTypeOf('number'));
+    const limits = () => postBody().limits as { maxRunsPerHour: number; maxDevicesPerRun: number };
+    await waitFor(() => expect(limits().maxRunsPerHour).toBeTypeOf('number'));
+    expect(limits().maxRunsPerHour).toBe(1);
+    // #12955: the input is gone but the web still sends the stored value.
     expect(limits().maxDevicesPerRun).toBe(1);
   });
 
@@ -563,7 +566,7 @@ describe('AgentCreateFlow — Safety step (moved from AiAgentsPage.test.tsx)', (
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
 
     expect(screen.queryByTestId('ai-agent-policy-decide')).toBeNull();
     expect(screen.queryByTestId('ai-agent-supervised-keys-grant-only-hint')).toBeNull();
@@ -582,7 +585,7 @@ describe('AgentCreateFlow — Safety step (moved from AiAgentsPage.test.tsx)', (
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
 
     expect(await screen.findByTestId('ai-agent-scripts-ceiling-unavailable')).toBeInTheDocument();
   });
@@ -604,7 +607,7 @@ describe('AgentCreateFlow — Safety step (moved from AiAgentsPage.test.tsx)', (
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
 
     expect(screen.queryByTestId('ai-agent-policy-keys-details')).toBeNull();
     expect(screen.getByTestId('ai-agent-policy-decide')).toBeInTheDocument();
@@ -642,7 +645,7 @@ describe('AgentCreateFlow — Create posts the same body buildAgentSaveBody woul
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     fireEvent.click(await screen.findByTestId('agent-create-flow-create'));
 
@@ -661,7 +664,7 @@ describe('AgentCreateFlow — review step preview and onCreated', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-permissions');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    await screen.findByTestId('ai-agent-limit-devices');
+    await screen.findByTestId('ai-agent-limit-runs');
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
   }
 

@@ -41,7 +41,7 @@ services:
       - breeze
 
   grafana:
-    image: ${GRAFANA_IMAGE_REF:-grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf}
+    image: ${GRAFANA_IMAGE_REF:-grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101}
     container_name: breeze-grafana
     restart: unless-stopped
     environment:
@@ -70,7 +70,7 @@ services:
       - breeze
 
   alertmanager:
-    image: ${ALERTMANAGER_IMAGE_REF:-prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c}
+    image: ${ALERTMANAGER_IMAGE_REF:-prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36}
     container_name: breeze-alertmanager
     restart: unless-stopped
     command:
@@ -91,7 +91,7 @@ services:
       - breeze
 
   loki:
-    image: ${LOKI_IMAGE_REF:-grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7}
+    image: ${LOKI_IMAGE_REF:-grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e}
     container_name: breeze-loki
     restart: unless-stopped
     command: -config.file=/etc/loki/config.yml
@@ -125,7 +125,7 @@ services:
       - breeze
 
   redis-exporter:
-    image: ${REDIS_EXPORTER_IMAGE_REF:-oliver006/redis_exporter:v1.97.0@sha256:f5f903fbe77571d455ede0453b084d6840bc62fc105efac001034421cab83b99}
+    image: ${REDIS_EXPORTER_IMAGE_REF:-oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad}
     container_name: breeze-redis-exporter
     restart: unless-stopped
     command: >

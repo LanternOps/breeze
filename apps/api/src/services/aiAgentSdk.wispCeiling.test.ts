@@ -478,6 +478,9 @@ function makeActiveSession(overrides: Record<string, unknown> = {}) {
     eventBus: { publish: vi.fn() },
     abortController: new AbortController(),
     activePlanId: null,
+    // The approval request a 'plan-1' plan was approved on, at medium risk
+    // (a Tier 2 step). Applies only while activePlanId is 'plan-1'.
+    planApproval: { planId: 'plan-1', executionId: 'exec-plan-1', approvalRequestId: 'req-plan-1', riskTier: 'medium', approved: true },
     approvedPlanSteps: new Map(),
     currentPlanStepIndex: 0,
     toolUseIdQueue: ['tool-use-1'],

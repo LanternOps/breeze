@@ -1351,7 +1351,7 @@
           "successTitle": "Bağlantı başarılı",
           "testing": "Test ediliyor {{name}}",
           "title": "Bağlantı Testi Sonucu",
-          "verifyHelp": "Bu bağlantı için kimlik bilgilerini ve API izinlerini doğrulayın."
+          "verifyHelp": "Bu bağlantının sunucu adresini, kimlik bilgilerini ve API izinlerini kontrol edin."
         },
         "title": "PSA Entegrasyonları"
       },
@@ -2420,6 +2420,8 @@
           "closed": "kapalı"
         },
         "viewInSource": "{{source}}'da görüntüle",
+        "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
+        "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
         "promoteFromEdr": "EDR görünümünden yükseltme",
         "pagination": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
         "previous": "Önceki",

@@ -1344,7 +1344,7 @@ describe('webhook routes', () => {
     });
   });
 
-  it('GET /:id/deliveries returns only the fields the delivery history renders', async () => {
+  it('GET /:id/deliveries returns only the fields the delivery history renders, including the failure reason', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(mockSelectLimit([{
         id: WEBHOOK_ID_1,
@@ -1369,7 +1369,7 @@ describe('webhook routes', () => {
         responseStatus: 500,
         responseBody: 'response-body-marker',
         responseTimeMs: 120,
-        errorMessage: 'boom',
+        errorMessage: 'the connection was refused',
         createdAt: new Date('2026-01-01T00:00:00Z'),
         deliveredAt: null
       }]) as any);
@@ -1391,7 +1391,10 @@ describe('webhook routes', () => {
       event: 'device.online',
       responseStatus: 500,
       attempt: 2,
-      createdAt: '2026-01-01T00:00:00.000Z'
+      createdAt: '2026-01-01T00:00:00.000Z',
+      // #12853: the stored short reason is served so the history can say why
+      // a delivery failed (it holds no address or port since #12851).
+      errorMessage: 'the connection was refused'
     });
     expect(row).not.toHaveProperty('payload');
     expect(row).not.toHaveProperty('responseBody');
@@ -1399,6 +1402,48 @@ describe('webhook routes', () => {
     expect(text).not.toContain('payload-marker');
     expect(text).not.toContain('response-body-marker');
   });
+  // #12853: a row written before #12851 holds the raw socket text, which can
+  // name the destination and the local socket. The list serves its kind only.
+  it('GET /:id/deliveries serves a legacy socket error by its kind, without addresses', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(mockSelectLimit([{
+        id: WEBHOOK_ID_1,
+        orgId: '11111111-1111-1111-1111-111111111111',
+        name: 'Hook',
+        url: 'https://example.com/hook',
+        secret: null,
+        events: ['device.online'],
+        headers: [],
+        status: 'active'
+      }]) as any)
+      .mockReturnValueOnce(mockSelectWhere([{ count: 1 }]) as any)
+      .mockReturnValueOnce(mockSelectList([{
+        id: DELIVERY_ID_1,
+        webhookId: WEBHOOK_ID_1,
+        eventType: 'device.online',
+        eventId: 'evt-1',
+        status: 'failed',
+        attempts: 7,
+        nextRetryAt: null,
+        responseStatus: null,
+        errorMessage: 'connect EADDRNOTAVAIL 10.1.2.3:443 - Local (10.0.0.5:0)',
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        deliveredAt: null
+      }]) as any);
+
+    const res = await app.request(`/webhooks/${WEBHOOK_ID_1}/deliveries`, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' }
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0].errorMessage).toBe('the server could not be reached');
+    const text = JSON.stringify(body);
+    expect(text).not.toContain('10.1.2.3');
+    expect(text).not.toContain('10.0.0.5');
+  });
+
   // #9651: the form offered `alert.created`, which nothing publishes, so the
   // subscription saved fine and never fired. The API now rewrites the legacy
   // name to `alert.triggered` and rejects names that are never published.

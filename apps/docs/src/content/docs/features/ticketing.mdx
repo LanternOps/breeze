@@ -9,7 +9,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 Breeze includes a built-in ticketing system designed for MSP technician workflows. Tickets arrive from the customer portal, from alerts, from technicians creating them by hand, and through the API -- and they all land in one queue. Open **Tickets** from the left sidebar to start working.
 
-Every ticket gets a number in the form `T-YYYY-NNNN` (for example `T-2026-0042`), which appears throughout the dashboard and is the easiest way to reference a ticket with your team or a customer.
+Every ticket gets a number in the form `T-YYYY-NNNN` (for example `T-2026-0042`), which appears throughout the dashboard and is the easiest way to reference a ticket with your team or a customer. Customers see the same number in the portal and in every email Breeze sends them. A ticket without a T-number shows its 10-character code instead.
 
 ## The Queue
 
@@ -26,7 +26,7 @@ Across the top, view tabs slice the queue:
 | **Closed** | Resolved and closed tickets, newest first |
 | **Archived** | Deleted tickets, with a **Restore** action -- only visible to Partner Admins and Org Admins (see [Deleting and Restoring Tickets](#deleting-and-restoring-tickets)) |
 
-Below the tabs, a filter bar narrows any view by **organization**, **priority**, **category**, and **assignee**, and a search box matches against ticket subjects. Each row shows the ticket number, subject, status, priority, and an SLA chip when the clock is running low.
+Below the tabs, a filter bar narrows any view by **organization**, **priority**, **category**, and **assignee**, and a search box matches against ticket subjects and numbers (a leading `#` is ignored, and a ticket's old 10-character code still finds it). Each row shows the ticket number, subject, status, priority, and an SLA chip when the clock is running low.
 
 ### Ticket types
 
@@ -293,14 +293,14 @@ The address's local part (the bit before the `@`) is editable on the Inbound ema
 ### How emails become tickets
 
 - **New tickets.** An email from a recognized customer creates a new ticket, with the subject as the ticket subject and the body as the first message.
-- **Threading.** Replies are matched back to their original ticket using the email's reply headers or the ticket number in the subject (for example `T-2026-0042`), so an ongoing conversation stays on one ticket. A reply to a resolved ticket reopens it.
+- **Threading.** Replies are matched back to their original ticket using the email's reply headers or the ticket number in the subject (for example `T-2026-0042`), so an ongoing conversation stays on one ticket. Replies to emails sent before customers saw T-numbers, which carry the old 10-character code in square brackets, still thread onto the ticket. A reply to a resolved ticket reopens it.
 - **Public replies thread back.** When a technician sends a public reply, the requester gets a laid-out email notice (the reply text is not in that mail), and their response threads back into the same ticket.
 
 ### Autoresponder
 
 An optional **autoresponder** sends customers a one-time acknowledgement when their email is received, so they know the ticket was created. It's rate-limited to avoid mail loops and is toggled per partner on the Inbound email card.
 
-Edit the acknowledgement under **Settings → Partner → Email templates** (Ticket received acknowledgement) -- subject, heading, and HTML body. Merge variables: `{{ticket_number}}`, `{{ticket_subject}}`, `{{requester_name}}`, `{{requester_email}}`, `{{org_name}}`, and `{{partner_name}}`. Leave it on the default to keep the built-in wording. This mail has no portal button; the customer replies to the email. Plain-text subject and body previously saved on the Inbound email card still apply until you save a template here.
+Edit the acknowledgement under **Settings → Partner → Email templates** (Ticket received acknowledgement) -- subject, heading, and HTML body. Merge variables: `{{ticket_number}}` (the T-number), `{{ticket_subject}}`, `{{requester_name}}`, `{{requester_email}}`, `{{org_name}}`, and `{{partner_name}}`. Leave it on the default to keep the built-in wording. This mail has no portal button; the customer replies to the email. Plain-text subject and body previously saved on the Inbound email card still apply until you save a template here.
 
 ### Review queue
 

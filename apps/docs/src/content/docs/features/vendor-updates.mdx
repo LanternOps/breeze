@@ -17,10 +17,31 @@ Scope:
 - Servers, virtual machines and devices from a maker with no lane are not covered, and read **Not managed**. Quick Support devices are left out of the view.
 - There is no per-update approval. You choose categories per maker. For Surface, HP and Lenovo you can block individual update IDs by listing them in the policy.
 - Dell does not support blocking individual updates. Dell Command | Update offers another package for the same component when one is blocked, so a policy cannot list blocked IDs for Dell. To stop Dell updates, turn off the category or the maker. A policy saved with Dell blocked IDs before this rule sends no Dell runs (its devices read **Not managed**) until it is saved without them.
+- Breeze does not change a vendor tool's own update schedule or settings. For Dell, it checks the schedule instead (see [Dell Command | Update must be in manual-updates mode](#dell-command--update-must-be-in-manual-updates-mode)).
 
 <Aside type="caution">
 **Availability.** A maker's lane opens only after Breeze has validated that vendor's tool in a lab. Today every lane is closed, so real devices read **Not managed** or **Not supported**. This page describes how the feature behaves once lanes open.
 </Aside>
+
+### Dell Command | Update must be in manual-updates mode
+
+Dell Command | Update has its own update schedule. If that schedule is on, the tool installs BIOS, firmware and driver updates by itself beside Breeze's runs, and two schedules then update firmware on one machine. So before every Dell run, scheduled or **Run vendor updates**, the agent reads the tool's schedule mode from the registry. It runs the tool only when the mode is **manual updates**. It never changes the schedule, and it does not start the tool to read it.
+
+A new install of Dell Command | Update is **not** in manual-updates mode: with no schedule set, the tool updates automatically (every 3 days, per Dell's CLI help). Restoring the tool's defaults does the same.
+
+When the mode is anything other than manual updates, the agent does not start the tool, and it does not install or replace the tool either. The run reports **Tool unavailable** with one of these reasons. The device's vendor updates section names the reason and what to do, and the device reads **Failing**:
+
+| Reason (`errorCode`) | Shown as | What to do |
+|---|---|---|
+| `vendor_tool_not_installed` | Vendor tool not installed | Dell Command \| Update is not installed on the device. Breeze does not install it, because a new install schedules its own updates automatically. Install Dell Command \| Update, run `dcu-cli /configure -scheduleManual` as an administrator, then run vendor updates again. |
+| `vendor_schedule_not_manual` | Vendor tool not in manual-updates mode | On the device, run `dcu-cli /configure -scheduleManual` as an administrator (the CLI is in `C:\Program Files\Dell\CommandUpdate\`), then run vendor updates again. This covers no schedule set (the automatic default), automatic, daily, weekly and monthly. |
+| `vendor_schedule_policy_not_manual` | Vendor tool schedule set by policy | A Group Policy setting for Dell Command \| Update sets a schedule other than manual updates. Change the policy to manual updates, then run vendor updates again. |
+| `vendor_schedule_unreadable` | Vendor tool schedule unreadable | The agent could not read the schedule from the registry. Check the agent log on the device, then run vendor updates again. |
+| `vendor_schedule_policy_unknown` | Vendor tool managed by an unrecognised policy | A policy root for Dell Command \| Update exists (for the Dell Client Device Manager root, any key under `HKLM\SOFTWARE\Policies\Dell\ClientDeviceManager` counts), but the agent found no manual-updates schedule where it looks, so it cannot tell whether the tool schedules its own updates. Set the policy's update schedule to manual updates, or remove the policy, then run vendor updates again. Please report the policy's layout to Breeze so it can be supported. |
+
+A refused run uses one of the month's attempts like any other **Tool unavailable** run. If the last scheduled night passes this way, the `Vendor update: run failing` alert names the reason.
+
+Breeze reads Dell's policy keys too. Dell Command | Update has two policy roots: `HKLM\SOFTWARE\Policies\Dell\UpdateService\Clients\CommandUpdate`, and `HKLM\SOFTWARE\Policies\Dell\ClientDeviceManager\UpdateModule\UpdateService\Clients\CommandUpdate`, which the tool's settings code selects instead when Dell Client Device Manager policy is configured (this was read from the tool, not observed in a running tool). Dell does not document either layout, so the layouts and how they rank against the tool's own setting are unverified. Breeze reads both roots on every run, and does not try to copy the tool's choice between them. The rule, for each root: a policy schedule other than manual updates blocks the run with `vendor_schedule_policy_not_manual`; a root that is present with no manual-updates schedule where Breeze looks blocks it with `vendor_schedule_policy_unknown` (for the Client Device Manager root, any `HKLM\SOFTWARE\Policies\Dell\ClientDeviceManager` key counts as present); and a policy set to manual updates does not stand in for the tool's own setting, which must still read manual updates. Other keys under `HKLM\SOFTWARE\Policies\Dell`, such as the empty `Telemetry` key a normal install creates, do not affect the check. This rule trades refusing some policy-managed devices for never running beside a second scheduler.
 
 ---
 
@@ -98,7 +119,7 @@ Vendor updates use the normal [alerts](/features/alerts/) machinery. An organiza
 | `Vendor update: device overdue` | A device reads Overdue. Raised once per monthly occurrence, even if a technician closes the alert. An alert still open from an earlier month stands in for a new one. | A run finishes after the alert, or the device leaves management. A kill switch or a closed gate leaves it open. |
 | `Vendor update: run failing` | A device reads Failing, the last catch-up night for this month's occurrence has passed, and its last run was that occurrence's scheduled run. Raised once per monthly occurrence, even if a technician closes the alert. It never fires while a retry is possible, or when the last run was **Run vendor updates**. A device with all 3 attempts used reads Overdue and raises the overdue rule instead. | A run finishes after the alert, the next month's occurrence starts, or the device leaves management. A kill switch or a closed gate leaves it open. |
 | `Vendor update: restart overdue` | A device reads Restart overdue. Raised once per owed restart. | The device is no longer Restart overdue. |
-| `Vendor update: schedule not handed back` | No policy runs vendor updates on the device any more, and giving the vendor tool's own schedule back failed 3 times. | The handback goes through. |
+| `Vendor update: schedule not handed back` | No policy runs vendor updates on the device any more, and giving the vendor tool's own schedule back failed 3 times. Current agents never change that schedule, so this can only come from an older agent. | The handback goes through. |
 | `Vendor update: device did not come back` | A device has not checked in after a BIOS or firmware update started, past its return deadline. It may be at a BitLocker recovery prompt or a failed flash. | The device checks in again. |
 | `Vendor update: BitLocker still suspended` | BitLocker protection did not come back after a vendor update and its restart. | BitLocker protection is back on. |
 

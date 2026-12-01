@@ -1038,11 +1038,20 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 	// value.
 	shipperServerURL.Bind(hb.ServerURL)
 
-	// Log agent start audit event (nil-safe: Log() is a no-op on nil receiver)
-	hb.AuditLog().Log(audit.EventAgentStart, "", map[string]any{
+	// Log agent start audit event (nil-safe: a no-op returning "" on a nil
+	// receiver). Every agent version writes this entry with its version; its
+	// hash is this process's start token for the pending-restart record.
+	startToken := hb.AuditLog().LogEntry(audit.EventAgentStart, "", map[string]any{
 		"version": version,
 		"agentId": cfg.AgentID,
 	})
+
+	// A restart this agent had scheduled before it last stopped is re-armed
+	// before the first heartbeat, so the console never sees it disappear
+	// (#12827). Never in a support session: it schedules no restarts.
+	if !cfg.SupportMode {
+		hb.RestorePendingReboot(startToken)
+	}
 
 	go hb.Start()
 
@@ -1107,15 +1116,10 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 	} else if cfg.WorkspaceIndex.Enabled != nil && !*cfg.WorkspaceIndex.Enabled {
 		log.Debug("workspace indexing disabled by local configuration")
 	} else {
-		workspaceClient := workspaceindex.NewClient(workspaceindex.ClientConfig{
-			// URL provider, not a copied string — see the UniFi collector
-			// wiring above (#2423).
-			ServerURL:    hb.ServerURL,
-			EndpointBase: cfg.WorkspaceIndex.EndpointBase,
-			AuthToken:    secureToken,
-			HTTPClient:   newUnifiAPIClient(secureToken, tlsCfg),
-			AuthMonitor:  authMon,
-		})
+		// URL provider, not a copied string — see the UniFi collector wiring
+		// above (#2423). The agent ID builds the default base (#12690).
+		workspaceClient := workspaceindex.NewClient(workspaceIndexClientConfig(
+			cfg, hb.ServerURL, secureToken, newUnifiAPIClient(secureToken, tlsCfg), authMon))
 		var workspaceIndexCtx context.Context
 		workspaceIndexCtx, workspaceIndexCancel = context.WithCancel(context.Background())
 		workspaceIndexDeps := workspaceindex.Deps{Client: workspaceClient}

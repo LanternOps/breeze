@@ -90,6 +90,7 @@ vi.mock('./secretCrypto', () => ({
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { registerIntegrationTools } from './aiToolsIntegrations';
+import { OUTBOUND_FAILURE_REASONS } from './outboundFailureMessage';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -531,5 +532,76 @@ describe('aiToolsIntegrations — query_webhooks shows the endpoint host, not th
     const parsed = JSON.parse(result);
     expect(parsed.webhooks[0].url).toBe('[invalid-url]');
     expect(result).not.toContain('pathPart');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Suite: stored delivery failure text
+// ---------------------------------------------------------------------------
+
+describe('aiToolsIntegrations — query_webhooks delivery failure text', () => {
+  let toolMap: Map<string, AiTool>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    toolMap = buildToolMap();
+    mocks.decryptForColumn.mockImplementation((_table: string, _col: string, val: string) => val);
+  });
+
+  function delivery(id: string, errorMessage: string | null) {
+    return {
+      id,
+      eventType: 'alert.triggered',
+      status: 'failed',
+      attempts: 3,
+      responseStatus: null,
+      responseTimeMs: null,
+      errorMessage,
+      createdAt: new Date('2026-06-01T00:00:00Z'),
+      deliveredAt: null,
+    };
+  }
+
+  async function recentDeliveries(rows: unknown[]) {
+    mocks.dbSelect
+      .mockReturnValueOnce(makeSelectChain([webhookRow(WEBHOOK_ID, 'https://hooks.example.com/x')]))
+      .mockReturnValueOnce(makeSelectChain(rows));
+    const result = await toolMap.get('query_webhooks')!.handler({ includeDeliveries: true }, makeAuth());
+    return { result, deliveries: JSON.parse(result).webhooks[0].recentDeliveries };
+  }
+
+  it('reduces a stored raw socket error to its kind, with no address or port', async () => {
+    const { result, deliveries } = await recentDeliveries([
+      delivery('d1', 'connect ECONNREFUSED 10.20.30.40:8443'),
+      delivery('d2', 'read ECONNRESET'),
+    ]);
+
+    expect(deliveries[0].errorMessage).toBe(OUTBOUND_FAILURE_REASONS.refused);
+    expect(deliveries[1].errorMessage).toBe(OUTBOUND_FAILURE_REASONS.closed);
+    expect(result).not.toContain('10.20.30.40');
+    expect(result).not.toContain('8443');
+  });
+
+  it('leaves text that is already caller-safe, and a missing error, as they are', async () => {
+    const { deliveries } = await recentDeliveries([
+      delivery('d1', 'HTTP 502: bad gateway'),
+      delivery('d2', null),
+    ]);
+
+    expect(deliveries[0].errorMessage).toBe('HTTP 502: bad gateway');
+    expect(deliveries[1].errorMessage).toBeNull();
+  });
+
+  it('keeps the other delivery fields unchanged', async () => {
+    const { deliveries } = await recentDeliveries([delivery('d1', 'getaddrinfo ENOTFOUND internal.example')]);
+
+    expect(deliveries[0].errorMessage).toBe(OUTBOUND_FAILURE_REASONS.nameResolution);
+    expect(deliveries[0]).toMatchObject({
+      id: 'd1',
+      eventType: 'alert.triggered',
+      status: 'failed',
+      attempts: 3,
+      responseStatus: null,
+    });
   });
 });
