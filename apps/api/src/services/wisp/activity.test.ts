@@ -69,6 +69,7 @@ const R1 = '88888888-8888-4888-8888-888888888888';
 const T1 = '77777777-7777-4777-8777-777777777777';
 
 const ceiling = (over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: G1, revisionId: R1, partnerId: P1, grantorUserId: U1, scopeOrgId: null, partnerWide: false,
   orgIds: new Set([O1]), siteIds: null, permissionKeys: new Set(), toolAllowlist: null,
   deniedTools: new Set(), orgTerms: new Map(), status: 'active', ...over,

@@ -90,6 +90,7 @@ async function secondGrant(f: Fixture, orgIds: string[]): Promise<string> {
 }
 
 const ceilingFor = (f: Fixture, over: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: f.grant, revisionId: randomUUID(), partnerId: f.partner, grantorUserId: f.user,
   scopeOrgId: null, partnerWide: false, orgIds: new Set([f.orgA]), siteIds: null,
   permissionKeys: new Set(['ai_sessions:use']), toolAllowlist: null, deniedTools: new Set(),

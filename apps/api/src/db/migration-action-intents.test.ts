@@ -160,6 +160,12 @@ describe('Action intents migration', () => {
     // Tier-3 flow-tool call approved, bound with tool_revision
     // 'flowpub:<publicationId>' (plan Decision 8). Immutable for the same reason.
     'invoked_flow_id',
+    // 2027-02-02-120000 (Wisp autonomy ladder W01, #12956): the level a Wisp
+    // proposal was decided at and the resolver's reason. Written once at
+    // INSERT; an editable level would let a closed Record only proposal be
+    // re-labelled as one a person was asked about, or the reverse.
+    'assessment_autonomy',
+    'assessment_autonomy_reason',
   ] as const;
 
   // Deliberately MUTABLE. release_by is written by the approve fan-in

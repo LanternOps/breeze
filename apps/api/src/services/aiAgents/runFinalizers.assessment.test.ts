@@ -94,6 +94,7 @@ const OTHER_PARTNER = '00000000-0000-4000-8000-0000000000b3';
 
 function ceiling(o: Partial<GrantCeiling> = {}): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: GRANT_ID, revisionId: REVISION_ID, partnerId: PARTNER_ID,
     // Deliberately NOT the context's grantor: the nudge recipient is
     // `ctx.assessment.grantorUserId`, read once at context load.

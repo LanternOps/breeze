@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { wispGrantRevisions, wispGrants } from '../../db/schema';
@@ -835,5 +837,70 @@ describe('unattended reads (#10973): default off, step-up to enable, grantor-onl
     h.results.push([]); // revision not flagged
     const [g] = await listGrants({ auth: auth(), view: 'mine' });
     expect(g).toMatchObject({ unattendedReads: false, unattendedReadsPinned: false });
+  });
+});
+
+describe('assessment autonomy (#12956 W01): no revision writer pins a level', () => {
+  const scope = { partnerId: PARTNER, orgId: null };
+  const revisionSnapshots = () => valuesInserted()
+    .filter((v) => 'ceilingSnapshot' in v)
+    .map((v) => v.ceilingSnapshot as Record<string, unknown>);
+
+  it('createGrant and refreshGrant (with and without unattended reads) never pin a level', async () => {
+    const writes: Array<[string, () => Promise<unknown>]> = [
+      ['createGrant', () => {
+        h.results.push([grantRow({ currentRevisionId: null })], [{ id: 'r1' }], [grantRow()]);
+        return createGrant({ auth: auth(), scope, stepUpGrantId: 'step-1' });
+      }],
+      ['refreshGrant', () => {
+        h.results.push([grantRow()], [{ maxRevision: 1 }], [{ id: 'r2' }], [grantRow({ currentRevisionId: 'r2' })]);
+        return refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' });
+      }],
+      ['refreshGrant + unattendedReads', () => {
+        h.results.push([grantRow()], [{ maxRevision: 1 }], [{ id: 'r2' }], [grantRow({ currentRevisionId: 'r2', unattendedReads: true })]);
+        return refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1', unattendedReads: true });
+      }],
+    ];
+    for (const [label, write] of writes) {
+      h.results.length = 0;
+      h.calls.length = 0;
+      await write();
+      const snapshots = revisionSnapshots();
+      expect(snapshots, label).toHaveLength(1);
+      expect(snapshots[0], label).not.toHaveProperty('assessmentAutonomy');
+    }
+  });
+
+  it('the preview a step-up binds to never pins a level either', async () => {
+    for (const extra of [{}, { unattendedReads: true as const }]) {
+      const preview = await previewGrantCeiling({ auth: auth(), scope, ...extra });
+      expect(preview.ceilingSnapshot).not.toHaveProperty('assessmentAutonomy');
+    }
+  });
+
+  it('services/wisp/grants.ts holds the only two wisp_grant_revisions inserts (a third writer is a review decision)', () => {
+    const SRC = path.resolve(__dirname, '..', '..');
+    const EE = path.resolve(SRC, '..', '..', '..', 'ee');
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) {
+          if (name === '__tests__' || name === 'node_modules' || name === 'dist') continue;
+          walk(full, out);
+        } else if (name.endsWith('.ts') && !/\.(test|spec)\.ts$/.test(name) && !name.endsWith('.d.ts')) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+    const files = [...walk(SRC), ...(existsSync(EE) ? walk(EE) : [])];
+    expect(files.length).toBeGreaterThan(100);
+    const INSERT = /\binsert\(\s*(?:\w+\.)?wispGrantRevisions\s*\)|\bINSERT\s+INTO\s+(?:public\.)?wisp_grant_revisions\b/gi;
+    const counts: Record<string, number> = {};
+    for (const file of files) {
+      const n = readFileSync(file, 'utf8').match(INSERT)?.length ?? 0;
+      if (n > 0) counts[path.relative(SRC, file)] = n;
+    }
+    expect(counts).toEqual({ [path.join('services', 'wisp', 'grants.ts')]: 2 });
   });
 });

@@ -368,6 +368,10 @@ describe('action_intents schema', () => {
         // #9758: auth_epoch at filing for an MCP OAuth intent
         // (2027-01-19-110200-action-intents-origin-auth-epoch.sql).
         'originAuthEpoch',
+        // #12956: the level a wisp_assessment proposal was decided at, and why
+        // (2027-02-02-120000-wisp-assessment-trigger-kind.sql).
+        'assessmentAutonomy',
+        'assessmentAutonomyReason',
       ].sort(),
     );
   });

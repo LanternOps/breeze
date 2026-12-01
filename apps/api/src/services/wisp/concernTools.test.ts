@@ -87,6 +87,7 @@ const WATCH = '00000000-0000-4000-8000-000000000f02';
 const FIVE = ['create_watch', 'list_concerns', 'raise_concern', 'resolve_concern', 'snooze_concern'];
 
 const ceiling: GrantCeiling = {
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: GRANT,
   revisionId: REVISION,
   partnerId: PARTNER,
