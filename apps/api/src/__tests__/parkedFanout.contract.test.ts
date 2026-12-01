@@ -341,6 +341,7 @@ const EXEMPT: Record<string, string> = {
   'services/actionIntents/laneQueries.ts': 'derived: device lookup by id and org for lane admission',
   'services/actionIntents/policyDecide.ts': 'derived: single device lookup by id to enrich an existing run\'s policy scope',
   'services/actionIntents/runScriptSnapshot.ts': 'derived: resolves devices from ids passed as tool-call arguments, already through the central device gate',
+  'services/actionIntents/wispEffectGuard.ts': 'derived: single device lookup by id and org for the proposal\'s own target (service-name rule)',
   'services/agentCertificateBinding.ts': 'agent self-service: certificate lookup for the connecting agent\'s own device (rotation stays allowed for parked devices)',
   'services/agentHealthObservations.ts': 'agent self-service: agent records a health observation for its own device',
   'services/agentOrgRateLimit.ts': 'counts one org\'s devices for rate-limit sizing, not a target selector',

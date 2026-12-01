@@ -316,4 +316,15 @@ export interface ConcernProposal {
   refusal: WispProposalRefusalCode | null;
   /** `status_changed_at`, else `created_at`, as ISO 8601. */
   at: string;
+  /**
+   * W02: whether the fix held, by `deriveProposalVerification`. Non-null only
+   * when `state` is `done`. `null` also from an older API that did not send it.
+   */
+  verification: ProposalVerification | null;
+  /**
+   * W02: why an approved restart was not run (`wispNotRunReason` of the
+   * intent's `error_code`). Non-null only when `state` is `not_run`. `null`
+   * also from an older API, or a reason this build does not know.
+   */
+  notRun: WispNotRunReason | null;
 }

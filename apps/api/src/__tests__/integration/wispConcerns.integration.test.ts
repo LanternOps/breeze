@@ -16,6 +16,7 @@ import { and, eq } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   actionIntents,
+  aiAgentFixWatches,
   approvalRequests,
   aiAgentRuns,
   aiAgents,
@@ -26,6 +27,8 @@ import {
   wispGrants,
 } from '../../db/schema';
 import type { WispCeilingSnapshot } from '../../db/schema/wisp';
+import type { NewActionIntent } from '../../db/schema/actionIntents';
+import type { AiAgentFixWatchState } from '../../db/schema/aiAgentFixWatches';
 import type { GrantCeiling } from '../../services/wisp/grantAuthority';
 import {
   ConcernSubjectHeldError,
@@ -45,9 +48,11 @@ import { buildBrief } from '../../services/wisp/brief';
 import { needsYouOrder } from '../../services/wisp/home';
 import {
   assignUserToPartner,
+  createDevice,
   createOrganization,
   createPartner,
   createRole,
+  createSite,
   createUser,
   grantRolePermissions,
 } from './db-utils';
@@ -654,3 +659,89 @@ describe('a concern reads its proposal state (#12945)', () => {
     expect(needsYouOrder(await listConcernsForCeiling(ceiling)).map((c) => c.id)).toEqual([waiting.id, declined.id]);
   });
 });
+
+// W02 (wave map C8): a done card says whether the fix held, from the intent's
+// written verdict or its fix watch; a card whose approved restart was refused
+// at release says why it was not run. Real rows, real triggers.
+describe('a proposal carries its verification and its not-run reason (W02)', () => {
+  it('reads the verdict, the watch, the operation (keyed or legacy) and the not-run code from the real rows', async () => {
+    const f = await seed();
+    const site = await createSite({ orgId: f.orgA });
+    const device = await createDevice({ orgId: f.orgA, siteId: site.id });
+    const agentId = await asSystem(async () => {
+      const [agent] = await db.insert(aiAgents).values({ orgId: f.orgA, partnerId: null, kind: 'triage', name: 'Triage', createdBy: f.user })
+        .returning({ id: aiAgents.id });
+      return agent!.id;
+    });
+    /** A Wisp restart proposal on the device, inserted with `over` (status, keys, error code). */
+    const wispIntent = (over: Partial<NewActionIntent>) => asSystem(async () => {
+      const [run] = await db.insert(aiAgentRuns).values(runValues(agentId, f.orgA, `wisp-concern-verification-${randomUUID()}`))
+        .returning({ id: aiAgentRuns.id });
+      const [row] = await db.insert(actionIntents).values({
+        orgId: f.orgA, partnerId: f.partner, requestedByUserId: null, requestingApiKeyId: null,
+        requestingAgentRunId: run!.id, source: 'ai_agent', originPrincipalKind: 'ai_agent', originPrincipalId: agentId,
+        actionName: 'manage_services', actionVersion: 1,
+        arguments: { deviceId: device.id, action: 'restart', serviceName: 'Spooler' }, argumentDigest: 'a'.repeat(64),
+        targetSummary: 'Restart Spooler', impactSummary: 'The service restarts', reason: 'Wisp concern fixture', riskTier: 3,
+        idempotencyKey: `wisp-proposal:${run!.id}:0`, correlationId: randomUUID(),
+        expiresAt: new Date(Date.now() + 3_600_000), scopeKind: 'device', scopeDeviceId: device.id,
+        decidedByUserId: f.user, triggerKind: 'wisp_assessment', assessmentAutonomy: 'ask', assessmentAutonomyReason: 'grant_live:ask',
+        wispOpKey: 'manage_services:restart', wispEffectKey: `sha256:${'b'.repeat(64)}`,
+        ...over,
+      }).returning({ id: actionIntents.id });
+      return { id: row!.id, runId: run!.id };
+    });
+    const watchFor = (s: { id: string; runId: string }, state: AiAgentFixWatchState) => asSystem(() =>
+      db.insert(aiAgentFixWatches).values({
+        orgId: f.orgA, partnerId: f.partner, agentId, runId: s.runId, deviceId: device.id, state,
+        sourceKind: 'intent', intentId: s.id, opKeys: ['manage_services:restart'],
+      }));
+
+    const held = await wispIntent({ status: 'completed' });
+    await watchFor(held, 'held_qualified');
+    await asSystem(() => db.update(actionIntents).set({ wispVerification: 'held' }).where(eq(actionIntents.id, held.id)));
+    const checking = await wispIntent({ status: 'completed' });
+    await watchFor(checking, 'watching');
+    const unwatched = await wispIntent({ status: 'completed' });
+    // A row written before the keys: the operation comes from its stored arguments.
+    const legacy = await wispIntent({ status: 'completed', wispOpKey: null, wispEffectKey: null });
+    // An operation Wisp does not watch.
+    const mailbox = await intentFor(f, agentId);
+    await asSystem(() => db.update(actionIntents).set({ status: 'completed' }).where(eq(actionIntents.id, mailbox)));
+    const running = await wispIntent({ status: 'failed', errorCode: 'wisp_service_running' });
+    const unconfirmed = await wispIntent({ status: 'failed', errorCode: 'wisp_service_unconfirmed' });
+    const broken = await wispIntent({ status: 'failed', errorCode: 'tool_returned_error' });
+
+    const link = async (intentId: string) => (await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: intentId } }))).id;
+    const ids = {
+      held: await link(held.id), checking: await link(checking.id), unwatched: await link(unwatched.id),
+      legacy: await link(legacy.id), mailbox: await link(mailbox), running: await link(running.id),
+      unconfirmed: await link(unconfirmed.id), broken: await link(broken.id),
+    };
+    const byId = new Map((await listConcernsForCeiling(ceilingFor(f))).map((c) => [c.id, c.proposal]));
+    const shown = (k: keyof typeof ids) => {
+      const p = byId.get(ids[k]);
+      return { state: p?.state, verification: p?.verification, notRun: p?.notRun };
+    };
+    expect(shown('held')).toEqual({ state: 'done', verification: 'held', notRun: null });
+    expect(shown('checking')).toEqual({ state: 'done', verification: 'checking', notRun: null });
+    expect(shown('unwatched')).toEqual({ state: 'done', verification: 'unknown', notRun: null });
+    expect(shown('legacy')).toEqual({ state: 'done', verification: 'unknown', notRun: null });
+    expect(shown('mailbox')).toEqual({ state: 'done', verification: 'not_checked', notRun: null });
+    expect(shown('running')).toEqual({ state: 'not_run', verification: null, notRun: 'service_running' });
+    expect(shown('unconfirmed')).toEqual({ state: 'not_run', verification: null, notRun: 'unconfirmed' });
+    expect(shown('broken')).toEqual({ state: 'failed', verification: null, notRun: null });
+    // The single-concern read carries the same fields.
+    expect((await getConcernForCeiling(ceilingFor(f), ids.held))?.proposal?.verification).toBe('held');
+  });
+});
+
+/** A non-Wisp agent intent (a mailbox disable) in the fixture's org A, under its own run. */
+async function intentFor(f: Fixture, agentId: string): Promise<string> {
+  const runId = await asSystem(async () => {
+    const [run] = await db.insert(aiAgentRuns).values(runValues(agentId, f.orgA, `wisp-concern-mailbox-${randomUUID()}`))
+      .returning({ id: aiAgentRuns.id });
+    return run!.id;
+  });
+  return insertAgentIntent(f.orgA, f.partner, agentId, runId);
+}

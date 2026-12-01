@@ -110,8 +110,10 @@ import {
   resolveConcern,
   resolveConcernBySignature,
   resolveConcernsForAlert,
+  storedIntentOpKey,
   upsertConcern,
 } from './concerns';
+import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const O1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -129,7 +131,8 @@ const CHANGED = new Date('2026-10-24T11:00:00Z');
 /** An `action_intents` row as `selectWithRecipient`'s proposal read returns it. */
 const intentRow = (over: Record<string, unknown> = {}) => ({
   id: I1, orgId: O1, status: 'pending_approval', errorCode: null, decidedVia: null, decidedByUserId: null,
-  actionName: 'manage_services', targetSummary: 'KIOSK-01', statusChangedAt: CHANGED, createdAt: AT, ...over,
+  actionName: 'manage_services', targetSummary: 'KIOSK-01', statusChangedAt: CHANGED, createdAt: AT,
+  wispVerification: null, wispOpKey: null, ...over,
 });
 /** The stored arguments, read only for a shown intent with no approval label (#12978). */
 const SPOOLER_ARGS = { deviceId: D1, action: 'restart', serviceName: 'Spooler' };
@@ -518,6 +521,7 @@ describe('listConcernsForCeiling — the linked proposal', () => {
       intentId: I1, state: 'refused', actionName: 'manage_services', targetSummary: 'KIOSK-01',
       actionLabel: 'Manage services: restart Spooler',
       decidedBy: null, refusal: 'target_not_in_org', at: CHANGED.toISOString(),
+      verification: null, notRun: null,
     });
   });
 
@@ -694,6 +698,181 @@ describe('listConcernsForCeiling — the proposal\'s action label (#12978)', () 
     expect(c!.proposal).toBeNull();
     // No label read at all: the only linked intent is not shown.
     expect(h.calls).toEqual(['system', 'select', 'select']);
+  });
+});
+
+// W02 (wave map C8): a done card says whether the fix held; a card whose
+// approved restart was refused at release says why it was not run. Both are
+// read beside the label, in one read per kind for every shown intent.
+describe('listConcernsForCeiling — verification and the not-run reason (W02)', () => {
+  const render = (w: unknown) => new PgDialect().sqlToQuery(w as SQL);
+  const I2 = '66666666-6666-4666-8666-666666666666';
+  const concernRow = (evidence: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    c: {
+      id: C1, partnerId: P1, orgId: O1, subjectKind: 'device', subjectId: S1, summary: 's', severity: 'medium',
+      status: 'open', evidence, outcome: null, signature: null,
+      childConcernIds: [], createdAt: AT, updatedAt: AT, resolvedAt: null, ...over,
+    },
+    r: null,
+  });
+  /** A completed, keyed Wisp restart. */
+  const done = (over: Record<string, unknown> = {}) =>
+    intentRow({ status: 'completed', wispOpKey: 'manage_services:restart', ...over });
+  const label = (intentId = I1) => ({ intentId, actionLabel: 'Restart service "Spooler" on KIOSK-01' });
+  const watch = (state: string, over: Record<string, unknown> = {}) => ({ intentId: I1, orgId: O1, state, ...over });
+
+  it.each(['held', 'did_not_hold', 'unknown'] as const)('a written verdict (%s) wins over a running watch', async (verdict) => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([done({ wispVerification: verdict })]);
+    h.selectRows.push([label()]);
+    h.selectRows.push([watch('watching')]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.state).toBe('done');
+    expect(c!.proposal?.verification).toBe(verdict);
+    expect(c!.proposal?.notRun).toBeNull();
+  });
+
+  it('a verdict this build does not know reads as unknown, never held', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([done({ wispVerification: 'probably_held' })]);
+    h.selectRows.push([label()]);
+    h.selectRows.push([watch('held_qualified')]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.verification).toBe('unknown');
+  });
+
+  it.each([
+    ['pending', 'checking'],
+    ['watching', 'checking'],
+    // A watch that ended without a written verdict proves nothing.
+    ['held_qualified', 'unknown'],
+    ['recurred', 'unknown'],
+    ['inconclusive', 'unknown'],
+    ['cancelled', 'unknown'],
+  ] as const)('with no verdict, a %s watch reads %s', async (state, verification) => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([done()]);
+    h.selectRows.push([label()]);
+    h.selectRows.push([watch(state)]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.verification).toBe(verification);
+  });
+
+  it.each([
+    ['manage_services:restart', 'unknown'],
+    ['manage_services:stop', 'not_checked'],
+  ] as const)('with no verdict and no watch, op %s reads %s', async (wispOpKey, verification) => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([done({ wispOpKey })]);
+    h.selectRows.push([label()]);
+    h.selectRows.push([]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.verification).toBe(verification);
+  });
+
+  it.each([
+    [{ deviceId: D1, action: 'restart', serviceName: 'Spooler' }, 'unknown'],
+    [{ deviceId: D1, action: 'stop', serviceName: 'Spooler' }, 'not_checked'],
+  ] as const)('a keyless legacy row reads its operation from its stored arguments (%o → %s)', async (args, verification) => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([done({ wispOpKey: null })]);
+    h.selectRows.push([label()]);
+    h.selectRows.push([{ id: I1, arguments: args }]);
+    h.selectRows.push([]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.verification).toBe(verification);
+    // The label still comes from the approval request; the arguments are read
+    // only for the operation key, and only for the shown intent.
+    expect(c!.proposal?.actionLabel).toBe('Restart service "Spooler" on KIOSK-01');
+    expect(render(h.selectWheres[3]).params).toEqual([I1]);
+  });
+
+  // storedIntentOpKey is canonicalPolicyKey over the same leaf resolver (an
+  // import of canonicalPolicyKey here would close an import cycle).
+  it.each([
+    ['manage_services', { action: 'restart', serviceName: 'Spooler' }],
+    ['manage_services', { action: 'stop' }],
+    ['manage_services', {}],
+    ['manage_services', { action: 42 }],
+    ['execute_command', { commandType: 'run_script', action: 'restart' }],
+    ['launch_specialist', { kind: 'network' }],
+    ['m365.mailbox.disable', { mailbox: 'user@example.com' }],
+  ] as const)('the legacy operation key of %s %o is canonicalPolicyKey\'s', (actionName, args) => {
+    expect(storedIntentOpKey(actionName, args)).toBe(canonicalPolicyKey(actionName, { ...args }));
+  });
+
+  it('stored arguments that are not an object read as none for the operation key', () => {
+    expect(storedIntentOpKey('manage_services', ['restart'])).toBe('manage_services');
+    expect(storedIntentOpKey('manage_services', null)).toBe('manage_services');
+  });
+
+  it('a watch row of another org is never read as the intent\'s', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([done()]);
+    h.selectRows.push([label()]);
+    h.selectRows.push([watch('watching', { orgId: O2 })]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    // As if there were no watch: a watchable restart with none is unknown.
+    expect(c!.proposal?.verification).toBe('unknown');
+  });
+
+  it('reads every shown done intent\'s watch in ONE query, pinned to the intent\'s org', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 }), concernRow({ approvalIntentId: I2 }, { id: 'c2' })]);
+    h.selectRows.push([done(), done({ id: I2 })]);
+    h.selectRows.push([label(), label(I2)]);
+    h.selectRows.push([watch('watching'), watch('inconclusive', { intentId: I2 })]);
+    const out = await listConcernsForCeiling(ceiling());
+    expect(out.map((c) => c.proposal?.verification)).toEqual(['checking', 'unknown']);
+    expect(h.calls).toEqual(['system', 'select', 'select', 'select', 'select']);
+    const { sql: text, params } = render(h.selectWheres[3]);
+    expect(text).toContain('"ai_agent_fix_watches"."intent_id" in');
+    expect(text).toContain('"ai_agent_fix_watches"."org_id" in');
+    expect(params).toEqual(expect.arrayContaining([I1, I2, O1]));
+  });
+
+  it.each([
+    ['pending_approval', null],
+    ['approved', null],
+    ['executing', null],
+    ['failed', 'tool_returned_error'],
+    ['failed', 'wisp_service_running'],
+    ['rejected', null],
+    ['expired', null],
+    ['cancelled', 'wisp_record_only'],
+  ] as const)('a %s intent (error %s) carries no verification, and no watch is read', async (status, errorCode) => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ status, errorCode, wispOpKey: 'manage_services:restart', wispVerification: 'held' })]);
+    h.selectRows.push([label()]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.verification).toBeNull();
+    expect(h.calls).toEqual(['system', 'select', 'select', 'select']);
+  });
+
+  it.each([
+    ['wisp_service_running', 'service_running'],
+    ['wisp_service_unconfirmed', 'unconfirmed'],
+  ] as const)('a failed intent with %s is not_run with the reason %s', async (errorCode, notRun) => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ status: 'failed', errorCode, decidedByUserId: U1, wispOpKey: 'manage_services:restart' })]);
+    h.selectRows.push([label()]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal).toMatchObject({ state: 'not_run', notRun, verification: null });
+  });
+
+  it.each([
+    ['failed', 'tool_returned_error', 'failed'],
+    ['completed', null, 'done'],
+    ['pending_approval', null, 'awaiting_approval'],
+    // A not-run code on any status but failed names no reason.
+    ['cancelled', 'wisp_service_running', 'withdrawn'],
+  ] as const)('a %s intent (error %s) is %s with no not-run reason', async (status, errorCode, state) => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ status, errorCode, wispOpKey: 'manage_services:restart' })]);
+    h.selectRows.push([label()]);
+    h.selectRows.push([]);
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.proposal?.state).toBe(state);
+    expect(c!.proposal?.notRun).toBeNull();
   });
 });
 
