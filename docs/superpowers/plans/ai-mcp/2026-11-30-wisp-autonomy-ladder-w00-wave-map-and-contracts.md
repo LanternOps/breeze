@@ -409,7 +409,7 @@ Stored in the existing `ai_agents.act_assets` jsonb (`AiAgentActAssets`, `packag
 | Intent | State | Card |
 |---|---|---|
 | `cancelled`, `error_code = 'wisp_record_only'` | `would_do` | "Wisp would do X" (not sent) |
-| `cancelled`, `error_code` starts `wisp_refused:` | `refused` | "Wisp wanted to do X; it was not sent: <reason>" |
+| `cancelled`, `error_code` starts `wisp_refused:` | `refused` | "Wisp wanted to do this: X", then "Not sent: <reason>" |
 | `pending_approval` | `awaiting_approval` | "Wisp proposes X" + Review link |
 | `approved`, `executing` | `accepted` | "Approved, running" (by a person or by policy) |
 | `completed` | `done` | "Wisp did X" (W02 adds verified / did not hold / unknown) |
@@ -426,6 +426,7 @@ proposal: {
   state: ConcernProposalState;
   actionName: string;          // intent.action_name
   targetSummary: string;       // intent.target_summary (server-built)
+  actionLabel: string | null;  // the action in a person's words (#12978)
   decidedBy: 'person' | 'policy' | null;
   refusal: WispProposalRefusalCode | null;
   at: string;                  // status_changed_at ?? created_at, ISO
@@ -434,6 +435,7 @@ proposal: {
 
 - `decidedBy`: `'policy'` when `decided_via` is `policy`, `ticket_autonomy` or `script_reviewer`; else `'person'` when `decided_via` or `decided_by_user_id` is set (so a decision stays attributed after the deciding user is deleted); else `null`.
 - `refusal`: the refusal code when `state` is `refused`, else `null`.
+- `actionLabel` (#12978): what the card shows. It is the label of the intent's approval request when it has one, which is exactly what the approvals page shows. Otherwise (Record only, a refusal, an intent that never reached a person) it is `buildActionLabel` over the stored action name and arguments, the call the deferred fan-out makes from a stored intent. A refused row keeps only `{ action }`, so it reads as the action alone. Built at read time; nothing new is stored. The label is read only for an intent in the concern's own org. `targetSummary` stays on the wire as the audit signature, and the card no longer shows it. The web reads a missing or blank `actionLabel` (an older API) as `null` and falls back to `targetSummary`.
 - `proposal` is `null` when the raw link is not a canonical lowercase UUID, when the intent is missing or in another org than the concern, and on a partner-level concern (an intent always has an org). The concern list reads every linked intent in one query.
 
 `approvalIntentId` keeps its name and becomes **non-null only while that intent is `pending_approval`** (and `null` in every case where `proposal` is `null`). That one change repairs the behaviour reported in #12945 for every existing reader at once:
