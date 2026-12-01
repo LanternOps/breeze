@@ -3744,7 +3744,7 @@
         "cancel": "Annuler",
         "success": "Échecs pris en compte.",
         "failed": "Impossible de prendre en compte ces échecs.",
-        "stepUp": "Breeze doit s’assurer de nouveau que c’est bien vous. Saisissez un nouveau code et réessayez.",
+        "stepUp": "Breeze doit s’assurer de nouveau que c’est bien vous. Réessayez.",
         "changed": "Quelque chose a changé depuis l’ouverture de cette liste. Rechargez et examinez de nouveau.",
         "reload": "Recharger la liste",
         "invalidCode": "Ce code n’a pas fonctionné. Saisissez-en un nouveau.",
@@ -3752,7 +3752,11 @@
         "done": "Pris en compte : {{n}}.",
         "sentUnread": "Envoyé. La liste ci-dessous est ce que Breeze conserve maintenant.",
         "alreadyAcknowledged": "Quelqu’un d’autre en avait déjà pris {{n}} en compte.",
-        "stillSuspended": "Cette correction reste en pause : d’autres échecs doivent encore être examinés."
+        "stillSuspended": "Cette correction reste en pause : d’autres échecs doivent encore être examinés.",
+        "twoFactorOff": "Prendre en compte des échecs nécessite l’authentification à deux facteurs, qui n’est pas disponible sur ce serveur.",
+        "reasonCount": "{{n}} caractères sur {{max}}",
+        "noWrite": "Seules les personnes qui peuvent gérer les agents IA peuvent prendre en compte ces échecs.",
+        "systemScope": "Les échecs se prennent en compte depuis une session d’organisation ou de partenaire, pas depuis une session système."
       }
     },
     "graduation": {

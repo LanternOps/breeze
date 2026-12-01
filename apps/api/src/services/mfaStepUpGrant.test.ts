@@ -674,6 +674,11 @@ describe('wisp_acknowledge_failures step-up (#12956 W02, R9)', () => {
     ];
     for (const resource of refused) expect(wispAcknowledgeFailuresStepUpResource.safeParse(resource).success).toBe(false);
     expect(wispAcknowledgeFailuresStepUpResource.safeParse({ ...base, reason: 'r'.repeat(WISP_ACK_REASON_MAX_LENGTH) }).success).toBe(true);
+    // Counted in code points, as the POST body and the DB CHECK (char_length) count it:
+    // 251 emoji (502 UTF-16 units) fit; 501 do not.
+    expect(wispAcknowledgeFailuresStepUpResource.safeParse({ ...base, reason: '\u{1F600}'.repeat(251) }).success).toBe(true);
+    expect(wispAcknowledgeFailuresStepUpResource.safeParse({ ...base, reason: `  ${'\u{1F600}'.repeat(WISP_ACK_REASON_MAX_LENGTH)}  ` }).success).toBe(true);
+    expect(wispAcknowledgeFailuresStepUpResource.safeParse({ ...base, reason: '\u{1F600}'.repeat(WISP_ACK_REASON_MAX_LENGTH + 1) }).success).toBe(false);
 
     const parsed = mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'wisp_acknowledge_failures', resource: base });
     expect(parsed.operation).toBe('wisp_acknowledge_failures');

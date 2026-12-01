@@ -96,9 +96,29 @@ describe('addWispTrustRow: one attempt, counted once per dimension', () => {
       .toEqual(only({ proposed: 1, acceptedByPerson: 1, notRunUnconfirmed: 1 }));
   });
 
-  it('indeterminate is the dispatch disposition, counted beside the outcome', () => {
+  it('a failure is counted by its dispatch disposition: only a sent failure is "failed"; one that may have run is indeterminate', () => {
     expect(tally({ status: 'failed', decidedVia: 'web', errorCode: 'tool_returned_error', wispDispatch: 'indeterminate' }))
-      .toEqual(only({ proposed: 1, acceptedByPerson: 1, failed: 1, indeterminate: 1 }));
+      .toEqual(only({ proposed: 1, acceptedByPerson: 1, indeterminate: 1 }));
+    expect(tally({ status: 'failed', decidedVia: 'web', errorCode: 'tool_returned_error', wispDispatch: 'dispatched' }))
+      .toEqual(only({ proposed: 1, acceptedByPerson: 1, failed: 1 }));
+  });
+
+  it('a failure with no disposition reads by C7\'s legacy rule', () => {
+    const legacy = { status: 'failed', decidedVia: 'web', wispDispatch: null } as const;
+    // Reaped: may have run.
+    expect(tally({ ...legacy, errorCode: 'execution_lost', claimed: true, executed: false }))
+      .toEqual(only({ proposed: 1, acceptedByPerson: 1, indeterminate: 1 }));
+    expect(tally({ ...legacy, errorCode: 'execution_lost', claimed: true, executed: true }))
+      .toEqual(only({ proposed: 1, acceptedByPerson: 1, indeterminate: 1 }));
+    // Claimed, no completion recorded: may have run.
+    expect(tally({ ...legacy, errorCode: 'tool_returned_error', claimed: true, executed: false }))
+      .toEqual(only({ proposed: 1, acceptedByPerson: 1, indeterminate: 1 }));
+    // Completed by the device and failed: the suspension's adverse rule, a sent failure.
+    expect(tally({ ...legacy, errorCode: 'tool_returned_error', claimed: true, executed: true }))
+      .toEqual(only({ proposed: 1, acceptedByPerson: 1, failed: 1 }));
+  });
+
+  it('a done attempt with an indeterminate disposition is counted beside done', () => {
     expect(tally({ status: 'completed', decidedVia: 'web', wispDispatch: 'indeterminate', watchable: false }))
       .toEqual(only({ proposed: 1, acceptedByPerson: 1, done: 1, indeterminate: 1, notChecked: 1 }));
   });
@@ -225,6 +245,11 @@ describe('parseWispSuspensionCursor', () => {
       `2026-12-01T10:11:12.123Z|${id}`,
       `${at}|not-a-uuid`,
       `${at} |${id}`,
+      // The shape, but no such instant.
+      `2026-99-99T00:00:00.000000Z|${id}`,
+      `2026-02-30T10:11:12.123456Z|${id}`,
+      `2026-12-01T24:00:00.000000Z|${id}`,
+      `2026-12-01T10:60:12.123456Z|${id}`,
     ]) {
       expect(parseWispSuspensionCursor(raw), raw).toBeNull();
     }

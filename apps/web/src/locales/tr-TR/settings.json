@@ -3744,7 +3744,7 @@
         "cancel": "İptal",
         "success": "Hatalar işaretlendi.",
         "failed": "Bu hatalar işaretlenemedi.",
-        "stepUp": "Breeze'in sizin olduğunuzu yeniden doğrulaması gerekiyor. Yeni bir kod girip yeniden deneyin.",
+        "stepUp": "Breeze'in sizin olduğunuzu yeniden doğrulaması gerekiyor. Yeniden deneyin.",
         "changed": "Bu listeyi açtığınızdan beri bir şey değişti. Yeniden yükleyip tekrar inceleyin.",
         "reload": "Listeyi yeniden yükle",
         "invalidCode": "Bu kod çalışmadı. Yeni bir kod girin.",
@@ -3752,7 +3752,11 @@
         "done": "İşaretlenen: {{n}}.",
         "sentUnread": "Gönderildi. Aşağıdaki liste Breeze’in şu anda tuttuğu kayıtlardır.",
         "alreadyAcknowledged": "Bunların {{n}} tanesini başka biri zaten işaretlemişti.",
-        "stillSuspended": "Bu düzeltme duraklatılmış durumda: başka hataların da incelenmesi gerekiyor."
+        "stillSuspended": "Bu düzeltme duraklatılmış durumda: başka hataların da incelenmesi gerekiyor.",
+        "twoFactorOff": "Hataları işaretlemek için iki faktörlü kimlik doğrulama gerekir; bu sunucuda kullanılamıyor.",
+        "reasonCount": "{{n}} / {{max}} karakter",
+        "noWrite": "Bu hataları yalnızca yapay zekâ aracılarını yönetebilen kişiler işaretleyebilir.",
+        "systemScope": "Hatalar bir sistem oturumundan değil, bir kuruluş veya iş ortağı oturumundan işaretlenir."
       }
     },
     "graduation": {

@@ -1,0 +1,57 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orgId": "22ac61d9-1e1e-4d26-a344-0705c50eb537",
+      "windowDays": 30,
+      "generatedAt": "2026-12-01T20:26:54.000Z",
+      "totals": {
+        "proposed": 56,
+        "notSent": 1,
+        "awaitingApproval": 1,
+        "acceptedByPerson": 54,
+        "acceptedByPolicy": 0,
+        "declined": 0,
+        "expiredOrWithdrawn": 0,
+        "notRunRunning": 1,
+        "notRunUnconfirmed": 0,
+        "done": 2,
+        "failed": 50,
+        "indeterminate": 1,
+        "held": 1,
+        "didNotHold": 1,
+        "unknown": 0,
+        "checking": 0,
+        "notChecked": 0
+      },
+      "operations": [
+        {
+          "opKey": "manage_services:restart",
+          "counts": {
+            "proposed": 56,
+            "notSent": 1,
+            "awaitingApproval": 1,
+            "acceptedByPerson": 54,
+            "acceptedByPolicy": 0,
+            "declined": 0,
+            "expiredOrWithdrawn": 0,
+            "notRunRunning": 1,
+            "notRunUnconfirmed": 0,
+            "done": 2,
+            "failed": 50,
+            "indeterminate": 1,
+            "held": 1,
+            "didNotHold": 1,
+            "unknown": 0,
+            "checking": 0,
+            "notChecked": 0
+          },
+          "graduation": null,
+          "adverseCount": 51
+        }
+      ],
+      "unclassified": 0,
+      "legacyRowsOmitted": 0
+    }
+  }
+}

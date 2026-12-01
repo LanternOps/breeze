@@ -11,6 +11,13 @@
  *   and shows what the server says: an attempt is never hidden as acknowledged
  *   on the strength of the click alone.
  * - Text is for a person: an operation key, an id or a code never reaches it.
+ * - Only a viewer who can acknowledge is offered it: `ai_agents:write`, in an
+ *   organization or partner session (the server refuses a system session and a
+ *   viewer without the permission before any step-up). Anyone else sees the
+ *   paused attempts and a sentence saying why there is no control.
+ * - A later page answered `withheld` (the caller's sites changed) switches the
+ *   whole section to the withheld state, and an acknowledgement answered after
+ *   the organization changed is not applied to the one now shown.
  *
  * A report, not a settings page (docs/agents/settings.md rule 2): nothing here
  * is a setting.
@@ -28,6 +35,8 @@ import type {
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { useJwtClaims } from '@/lib/authScope';
+import { usePermissions } from '@/lib/permissions';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatRelativeTime } from '@/lib/utils';
@@ -92,6 +101,17 @@ export interface WispTrustSectionProps {
 export default function WispTrustSection({ window: windowDays }: WispTrustSectionProps) {
   const { t } = useTranslation('settings');
   const orgId = useOrgStore((s) => s.currentOrgId);
+  // The organization shown now, for callbacks that outlive a switch.
+  const shownOrgId = useRef(orgId);
+  shownOrgId.current = orgId;
+  const jwt = useJwtClaims();
+  const { permissions, can } = usePermissions();
+  /** Why this viewer is offered no acknowledge control; null when they are. Unknown yet: no control, no sentence. */
+  const ackUnavailable: 'systemScope' | 'noWrite' | 'unknown' | null =
+    jwt.status !== 'resolved' ? 'unknown'
+      : jwt.claims.scope === 'system' ? 'systemScope'
+        : permissions === undefined ? 'unknown'
+          : can('ai_agents', 'write') ? null : 'noWrite';
   const [report, setReport] = useState<ReportState>({ status: 'loading' });
   const [paused, setPaused] = useState<PausedState>({ status: 'loading' });
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -157,7 +177,15 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
     try {
       const page = parseWispSuspensionPage(await readData(suspensionsUrl(orgId, paused.next)));
       if (seq !== loadSeq.current) return;
-      if (!page || 'withheld' in page) throw new Error('wisp_trust_page_malformed');
+      if (page && 'withheld' in page) {
+        // The caller may no longer see the whole organization: nothing read
+        // earlier stays on screen, names and acknowledge controls included.
+        setPaused({ status: 'withheld' });
+        setSelected(new Set());
+        setAcknowledging(null);
+        return;
+      }
+      if (!page) throw new Error('wisp_trust_page_malformed');
       setPaused((prev) => {
         if (prev.status !== 'ready') return prev;
         const seen = new Set(prev.items.map((item) => item.intentId));
@@ -243,10 +271,10 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
     if (!g) return null;
     return (
       <p className="mt-2 text-xs text-muted-foreground" data-testid={`wisp-trust-bar-${index}`}>
-        {g.promoted
-          ? t('aiAgentsPage.wispTrust.bar.promoted')
-          : t('aiAgentsPage.wispTrust.bar.progress', { verified: formatNumber(g.assessmentVerified), bar: formatNumber(g.bar) })}
-        {!g.promoted && g.blockedReason && (
+        {/* A promotion is people's; Wisp's own count against the bar and its blocker are shown either way. */}
+        {g.promoted && <>{t('aiAgentsPage.wispTrust.bar.promoted')} </>}
+        {t('aiAgentsPage.wispTrust.bar.progress', { verified: formatNumber(g.assessmentVerified), bar: formatNumber(g.bar) })}
+        {g.blockedReason && (
           <> {t(/* i18n-dynamic */ `aiAgentsPage.wispTrust.bar.blocked.${g.blockedReason}`)}</>
         )}
       </p>
@@ -375,6 +403,11 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
         {pausedGroups.length === 0 && !incomplete && (
           <p className="text-sm text-muted-foreground" data-testid="wisp-trust-suspended-none">{t('aiAgentsPage.wispTrust.suspended.none')}</p>
         )}
+        {pausedGroups.length > 0 && (ackUnavailable === 'systemScope' || ackUnavailable === 'noWrite') && (
+          <p className="text-sm text-muted-foreground" data-testid="wisp-trust-ack-unavailable">
+            {t(ackUnavailable === 'systemScope' ? 'aiAgentsPage.wispTrust.ack.systemScope' : 'aiAgentsPage.wispTrust.ack.noWrite')}
+          </p>
+        )}
         {pausedGroups.map((group, index) => {
           const chosen = group.items.filter((item) => selected.has(item.intentId));
           const full = chosen.length >= WISP_ACKNOWLEDGE_MAX_ATTEMPTS;
@@ -388,33 +421,39 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
                   const checked = selected.has(item.intentId);
                   return (
                     <li key={item.intentId} data-testid={`wisp-trust-attempt-${item.intentId}`} data-kind={item.kind}>
-                      <label className="flex items-start gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          className="mt-1"
-                          checked={checked}
-                          disabled={!checked && full}
-                          onChange={() => toggle(item.intentId, group.items)}
-                          data-testid={`wisp-trust-attempt-select-${item.intentId}`}
-                        />
-                        <span title={formatDateTime(item.adverseAt)}>{sentence}</span>
-                      </label>
+                      {ackUnavailable === null ? (
+                        <label className="flex items-start gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            checked={checked}
+                            disabled={!checked && full}
+                            onChange={() => toggle(item.intentId, group.items)}
+                            data-testid={`wisp-trust-attempt-select-${item.intentId}`}
+                          />
+                          <span title={formatDateTime(item.adverseAt)}>{sentence}</span>
+                        </label>
+                      ) : (
+                        <span className="text-sm" title={formatDateTime(item.adverseAt)}>{sentence}</span>
+                      )}
                     </li>
                   );
                 })}
               </ul>
-              {full && (
+              {ackUnavailable === null && full && (
                 <p className="mt-1 text-xs text-muted-foreground">{t('aiAgentsPage.wispTrust.ack.max', { max: WISP_ACKNOWLEDGE_MAX_ATTEMPTS })}</p>
               )}
-              <button
-                type="button"
-                className="mt-3 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
-                disabled={chosen.length === 0}
-                onClick={() => orgId && setAcknowledging({ orgId, opKey: group.opKey, opLabel: opLabel(group.opKey), attempts: chosen })}
-                data-testid={`wisp-trust-ack-${index}`}
-              >
-                {t('aiAgentsPage.wispTrust.ack.button', { n: formatNumber(chosen.length) })}
-              </button>
+              {ackUnavailable === null && (
+                <button
+                  type="button"
+                  className="mt-3 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+                  disabled={chosen.length === 0}
+                  onClick={() => orgId && setAcknowledging({ orgId, opKey: group.opKey, opLabel: opLabel(group.opKey), attempts: chosen })}
+                  data-testid={`wisp-trust-ack-${index}`}
+                >
+                  {t('aiAgentsPage.wispTrust.ack.button', { n: formatNumber(chosen.length) })}
+                </button>
+              )}
             </div>
           );
         })}
@@ -458,6 +497,9 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
             reload();
           }}
           onAcknowledged={(result) => {
+            // Answered after the organization changed: it describes an
+            // organization no longer shown, so nothing here changes.
+            if (shownOrgId.current !== acknowledging.orgId) return;
             setAcknowledging(null);
             setNotice(result ?? 'unread');
             // Re-read, never subtract: what the server now holds is what is shown.

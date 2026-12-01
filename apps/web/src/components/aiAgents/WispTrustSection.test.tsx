@@ -10,12 +10,23 @@ vi.mock('../../stores/orgStore', () => ({ useOrgStore: (sel: (s: unknown) => unk
 const showToast = vi.fn();
 vi.mock('@/components/shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 const tierMock = vi.hoisted(() => ({ discoverReauthTier: vi.fn() }));
-vi.mock('@/lib/reauthTier', () => tierMock);
+vi.mock('@/lib/reauthTier', async (importOriginal) => ({ ...(await importOriginal<object>()), discoverReauthTier: tierMock.discoverReauthTier }));
+const viewer = vi.hoisted(() => ({ canWrite: true, scope: 'organization' as 'organization' | 'partner' | 'system' | null }));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => resource === 'ai_agents' && action === 'write' && viewer.canWrite }),
+}));
+vi.mock('@/lib/authScope', () => ({
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: viewer.scope, orgId: null, partnerId: null } }),
+}));
 const mint = vi.hoisted(() => ({ mintStepUpGrant: vi.fn() }));
 vi.mock('@/lib/mfaStepUp', async (importOriginal) => ({ ...(await importOriginal<object>()), mintStepUpGrant: mint.mintStepUpGrant }));
 
 const { fetchWithAuth } = await import('../../stores/auth');
 const { StepUpMintError } = await import('@/lib/mfaStepUp');
+const { ReauthDiscoveryError } = await import('@/lib/reauthTier');
+// The routes' real error bodies (apps/api/src/__tests__/integration/wispTrustReport.integration.test.ts).
+const { default: notAsShownFixture } = await import('@/lib/__fixtures__/wispTrust/acknowledge-409-not-as-shown.json');
+const { default: stepUpRequiredFixture } = await import('@/lib/__fixtures__/wispTrust/acknowledge-403-step-up-required.json');
 const { default: WispTrustSection } = await import('./WispTrustSection');
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -53,6 +64,8 @@ const posts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestIn
 beforeEach(() => {
   vi.clearAllMocks();
   org.currentOrgId = ORG;
+  viewer.canWrite = true;
+  viewer.scope = 'organization';
   let page = 0;
   route = {
     report: () => json(200, { data: report() }),
@@ -154,6 +167,17 @@ describe('WispTrustSection: the report', () => {
     }) });
     await mount();
     expect(screen.getByTestId('wisp-trust-bar-0')).toHaveTextContent('People have approved this fix for decisions by policy.');
+  });
+
+  it('a promoted kind of fix still shows Wisp\'s own count against the bar and what holds it back', async () => {
+    route.report = () => json(200, { data: report({
+      operations: [{ opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 0, bar: 25, blockedReason: 'has_failures', promoted: true }, adverseCount: 0 }],
+    }) });
+    await mount();
+    const bar = screen.getByTestId('wisp-trust-bar-0');
+    expect(bar).toHaveTextContent('People have approved this fix for decisions by policy.');
+    expect(bar).toHaveTextContent('0 of 25 verified fixes');
+    expect(bar).toHaveTextContent('Held back: a recent attempt failed or did not hold.');
   });
 
   it('a kind of fix the page could not read is said, not hidden', async () => {
@@ -270,6 +294,21 @@ describe('WispTrustSection: paused fixes', () => {
     fireEvent.click(screen.getByTestId('wisp-trust-suspended-more'));
     expect(await screen.findByTestId('wisp-trust-suspended-more-error')).toBeTruthy();
     expect(screen.getByTestId(`wisp-trust-attempt-${id(1)}`)).toBeTruthy();
+  });
+
+  it('a later page withheld (the caller\'s sites changed) switches to the withheld state: no names, no acknowledge controls', async () => {
+    route.pages = [
+      () => json(200, { data: { items: [attempt(1)], next: { adverseAt: attempt(1).adverseAt, intentId: id(1) } } }),
+      () => json(200, { data: { withheld: 'site_restricted' } }),
+    ];
+    await mount();
+    expect(screen.getByTestId(`wisp-trust-attempt-${id(1)}`)).toHaveTextContent('KIOSK-01');
+    fireEvent.click(screen.getByTestId('wisp-trust-suspended-more'));
+    expect(await screen.findByTestId('wisp-trust-withheld')).toBeTruthy();
+    expect(screen.queryByTestId(`wisp-trust-attempt-${id(1)}`)).toBeNull();
+    expect(screen.queryByTestId('wisp-trust-ack-0')).toBeNull();
+    expect(screen.getByTestId('wisp-trust-section')).not.toHaveTextContent('KIOSK-01');
+    expect(screen.queryByTestId('wisp-trust-suspended-more-error')).toBeNull();
   });
 
   it('nothing paused says so', async () => {
@@ -450,7 +489,6 @@ describe('WispTrustSection: acknowledging failures', () => {
   it('a reason over 500 characters (the server limit, after trimming) cannot be sent', async () => {
     await mount();
     await openAck();
-    expect(screen.getByTestId('wisp-trust-ack-reason')).toHaveAttribute('maxLength', '500');
     fireEvent.change(screen.getByTestId('wisp-trust-ack-code'), { target: { value: '123456' } });
     fireEvent.change(screen.getByTestId('wisp-trust-ack-reason'), { target: { value: `  ${'x'.repeat(501)}  ` } });
     expect(screen.getByTestId('wisp-trust-ack-confirm')).toBeDisabled();
@@ -519,7 +557,7 @@ describe('WispTrustSection: acknowledging failures', () => {
 
   it('a refused step-up (403) asks for a new code and leaves the section unchanged', async () => {
     await mount();
-    route.ack = () => json(403, { error: 'Step-up required', code: 'STEP_UP_REQUIRED' });
+    route.ack = () => json(stepUpRequiredFixture.status, stepUpRequiredFixture.body);
     await openAck();
     await fillAndConfirm();
     expect(await screen.findByTestId('wisp-trust-ack-error')).toHaveTextContent('confirm it is you again');
@@ -555,5 +593,102 @@ describe('WispTrustSection: acknowledging failures', () => {
     await fillAndConfirm();
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(gets('/ai/agents/wisp-trust/suspensions')).toHaveLength(1);
+  });
+});
+
+describe('WispTrustSection: who may acknowledge, and the factor', () => {
+  it('an acknowledgement answered after the organization changed is ignored: no notice, no re-read, in the new organization', async () => {
+    let answer: (r: Response) => void = () => {};
+    const view = render(<WispTrustSection window={30} />);
+    await screen.findByTestId('wisp-trust-suspended');
+    const pending = new Promise<Response>((resolve) => { answer = resolve; });
+    route.ack = () => pending as unknown as Response;
+    await openAck();
+    await fillAndConfirm();
+    const OTHER_ORG = '22222222-2222-4222-8222-222222222222';
+    org.currentOrgId = OTHER_ORG;
+    view.rerender(<WispTrustSection window={30} />);
+    await screen.findByTestId('wisp-trust-suspended');
+    const readsBefore = gets(`/ai/agents/wisp-trust/suspensions?orgId=${OTHER_ORG}`).length;
+    await act(async () => { answer(json(200, { data: { acknowledged: [id(1)], alreadyAcknowledged: [], stillSuspended: false } })); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.queryByTestId('wisp-trust-ack-notice')).toBeNull();
+    expect(gets(`/ai/agents/wisp-trust/suspensions?orgId=${OTHER_ORG}`)).toHaveLength(readsBefore);
+  });
+
+  it('a viewer without ai_agents:write sees the paused fixes but no acknowledge control, and is told why', async () => {
+    viewer.canWrite = false;
+    await mount();
+    expect(screen.getByTestId(`wisp-trust-attempt-${id(1)}`)).toHaveTextContent('KIOSK-01');
+    expect(screen.queryByTestId('wisp-trust-ack-0')).toBeNull();
+    expect(screen.queryByTestId(`wisp-trust-attempt-select-${id(1)}`)).toBeNull();
+    expect(screen.getByTestId('wisp-trust-ack-unavailable')).toHaveTextContent('Only people who can manage AI agents');
+    expect(tierMock.discoverReauthTier).not.toHaveBeenCalled();
+  });
+
+  it('a system-scope session sees no acknowledge control, and is told to use an organization or partner session', async () => {
+    viewer.scope = 'system';
+    await mount();
+    expect(screen.queryByTestId('wisp-trust-ack-0')).toBeNull();
+    expect(screen.getByTestId('wisp-trust-ack-unavailable')).toHaveTextContent('organization or partner session');
+    expectPersonText(screen.getByTestId('wisp-trust-section'));
+  });
+
+  it('with two-factor authentication off on the server it says so, offers no retry, and cannot be sent', async () => {
+    tierMock.discoverReauthTier.mockRejectedValue(new ReauthDiscoveryError(true));
+    await mount();
+    fireEvent.click(screen.getByTestId('wisp-trust-ack-0'));
+    expect(await screen.findByTestId('wisp-trust-ack-error')).toHaveTextContent('needs two-factor authentication, which is not available on this server');
+    expect(screen.queryByTestId('wisp-trust-ack-factor-retry')).toBeNull();
+    expect(screen.getByTestId('wisp-trust-ack-confirm')).toBeDisabled();
+  });
+
+  it('a factor lookup that failed can be tried again', async () => {
+    tierMock.discoverReauthTier.mockRejectedValueOnce(new Error('down'));
+    await mount();
+    fireEvent.click(screen.getByTestId('wisp-trust-ack-0'));
+    await screen.findByTestId('wisp-trust-ack-error');
+    fireEvent.click(screen.getByTestId('wisp-trust-ack-factor-retry'));
+    expect(await screen.findByTestId('wisp-trust-ack-code')).toBeTruthy();
+    expect(screen.queryByTestId('wisp-trust-ack-error')).toBeNull();
+    expect(tierMock.discoverReauthTier).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refused step-up with a passkey asks to confirm again, never for a code', async () => {
+    tierMock.discoverReauthTier.mockResolvedValue('passkey');
+    route.ack = () => json(stepUpRequiredFixture.status, stepUpRequiredFixture.body);
+    await mount();
+    fireEvent.click(screen.getByTestId('wisp-trust-ack-0'));
+    await waitFor(() => expect(screen.getByTestId('wisp-trust-ack-dialog')).toHaveTextContent('passkey'));
+    fireEvent.change(screen.getByTestId('wisp-trust-ack-reason'), { target: { value: 'ok' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-ack-confirm')); });
+    const error = await screen.findByTestId('wisp-trust-ack-error');
+    expect(error).toHaveTextContent('confirm it is you again');
+    expect(error.textContent).not.toMatch(/code/i);
+  });
+
+  it('a 409 not_as_shown body from the real route is said in the dialog', async () => {
+    route.ack = () => json(notAsShownFixture.status, notAsShownFixture.body);
+    await mount();
+    await openAck();
+    await fillAndConfirm();
+    expect(await screen.findByTestId('wisp-trust-ack-error')).toHaveTextContent('Something changed since you opened this list');
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('a reason is counted in characters (code points), as the server counts it: 251 emoji can be sent', async () => {
+    await mount();
+    await openAck();
+    const reason = screen.getByTestId('wisp-trust-ack-reason');
+    // The textarea never cuts a reason the server would accept.
+    expect(Number(reason.getAttribute('maxLength'))).toBeGreaterThanOrEqual(1000);
+    fireEvent.change(screen.getByTestId('wisp-trust-ack-code'), { target: { value: '123456' } });
+    fireEvent.change(reason, { target: { value: '\u{1F600}'.repeat(251) } });
+    expect(screen.getByTestId('wisp-trust-ack-reason-count')).toHaveTextContent('251 of 500');
+    expect(screen.getByTestId('wisp-trust-ack-confirm')).not.toBeDisabled();
+    fireEvent.change(reason, { target: { value: `  ${'\u{1F600}'.repeat(500)}  ` } });
+    expect(screen.getByTestId('wisp-trust-ack-confirm')).not.toBeDisabled();
+    fireEvent.change(reason, { target: { value: '\u{1F600}'.repeat(501) } });
+    expect(screen.getByTestId('wisp-trust-ack-confirm')).toBeDisabled();
   });
 });

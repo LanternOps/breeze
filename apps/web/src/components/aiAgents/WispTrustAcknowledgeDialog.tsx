@@ -19,14 +19,24 @@ import type { WispAcknowledgeAttempt, WispAcknowledgeResponse, WispAdverseAttemp
 import { Dialog } from '@/components/shared/Dialog';
 import type { ReauthTier } from '@/components/settings/StepUpPrompt';
 import { mintStepUpGrant, StepUpMintError, type StepUpReauth } from '@/lib/mfaStepUp';
-import { discoverReauthTier } from '@/lib/reauthTier';
+import { discoverReauthTier, ReauthDiscoveryError } from '@/lib/reauthTier';
 import { ActionError, runAction } from '@/lib/runAction';
 import { parseWispAcknowledgeResponse } from '@/lib/wispTrustReport';
 import { fetchWithAuth } from '../../stores/auth';
 
 export const WISP_ACKNOWLEDGE_STEP_UP_OPERATION = 'wisp_acknowledge_failures';
-/** The server's limit, after trimming (the DB CHECK, the step-up resource and the POST body agree). */
+/**
+ * The server's limit, after trimming, in characters (code points): the DB CHECK
+ * (`char_length`), the step-up resource and the POST body all count that way.
+ */
 const REASON_MAX = 500;
+/**
+ * The textarea's own cap counts UTF-16 units, two for an emoji. Twice the limit
+ * never cuts a reason the server would accept; the count below gates sending.
+ */
+const REASON_INPUT_MAX_UNITS = REASON_MAX * 2;
+/** Characters as the server counts them (code points). */
+const characterCount = (text: string): number => [...text].length;
 
 export interface WispTrustAcknowledgeDialogProps {
   open: boolean;
@@ -60,7 +70,9 @@ export default function WispTrustAcknowledgeDialog({
 }: WispTrustAcknowledgeDialogProps) {
   const { t } = useTranslation('settings');
   const [tier, setTier] = useState<ReauthTier | null>(null);
-  const [tierFailed, setTierFailed] = useState(false);
+  /** Why the factors could not be read: two-factor authentication is off on the server, or anything else (retryable). */
+  const [tierFailed, setTierFailed] = useState<'twoFactorOff' | 'failed' | null>(null);
+  const [tierAttempt, setTierAttempt] = useState(0);
   const [reason, setReason] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -77,20 +89,21 @@ export default function WispTrustAcknowledgeDialog({
     if (!open) return;
     let cancelled = false;
     setTier(null);
-    setTierFailed(false);
+    setTierFailed(null);
     discoverReauthTier()
       .then((next) => { if (!cancelled) setTier(next); })
       .catch((err: unknown) => {
         if (cancelled) return;
         console.warn('[wisp-trust] step-up factor discovery failed', err);
-        setTierFailed(true);
+        setTierFailed(err instanceof ReauthDiscoveryError && err.twoFactorUnavailable ? 'twoFactorOff' : 'failed');
       });
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, tierAttempt]);
 
   const trimmedReason = reason.trim();
+  const reasonLength = characterCount(trimmedReason);
   const factorReady = tier === 'passkey' || (tier === 'totp' && code.length === 6);
-  const canConfirm = !busy && problem !== 'changed' && attempts.length > 0 && trimmedReason.length > 0 && trimmedReason.length <= REASON_MAX && factorReady;
+  const canConfirm = !busy && problem !== 'changed' && attempts.length > 0 && reasonLength > 0 && reasonLength <= REASON_MAX && factorReady;
 
   const problemText: Record<Problem, string> = {
     stepUp: t('aiAgentsPage.wispTrust.ack.stepUp'),
@@ -184,12 +197,18 @@ export default function WispTrustAcknowledgeDialog({
             data-testid="wisp-trust-ack-reason"
             className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
             rows={3}
-            maxLength={REASON_MAX}
+            maxLength={REASON_INPUT_MAX_UNITS}
             value={reason}
             disabled={busy}
             onChange={(e) => setReason(e.target.value)}
           />
         </label>
+        <p
+          className={`text-xs ${reasonLength > REASON_MAX ? 'text-destructive' : 'text-muted-foreground'}`}
+          data-testid="wisp-trust-ack-reason-count"
+        >
+          {t('aiAgentsPage.wispTrust.ack.reasonCount', { n: reasonLength, max: REASON_MAX })}
+        </p>
 
         {tier === 'password' ? (
           <p role="alert" className="text-sm text-destructive" data-testid="wisp-trust-ack-no-factor">
@@ -214,8 +233,21 @@ export default function WispTrustAcknowledgeDialog({
           <p className="text-xs text-muted-foreground">{t('aiAgentsPage.wispTrust.ack.passkey')}</p>
         ) : null}
 
-        {tierFailed && !problem && (
-          <p role="alert" className="text-sm text-destructive" data-testid="wisp-trust-ack-error">{problemText.stepUpUnavailable}</p>
+        {tierFailed === 'twoFactorOff' && !problem && (
+          <p role="alert" className="text-sm text-destructive" data-testid="wisp-trust-ack-error">{t('aiAgentsPage.wispTrust.ack.twoFactorOff')}</p>
+        )}
+        {tierFailed === 'failed' && !problem && (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="text-sm text-destructive" data-testid="wisp-trust-ack-error">{problemText.stepUpUnavailable}</p>
+            <button
+              type="button"
+              className="rounded-md border px-3 py-1.5 text-sm"
+              onClick={() => setTierAttempt((n) => n + 1)}
+              data-testid="wisp-trust-ack-factor-retry"
+            >
+              {t('aiAgentsPage.wispTrust.retry')}
+            </button>
+          </div>
         )}
         {problem && (
           <p role="alert" className="text-sm text-destructive" data-testid="wisp-trust-ack-error">{problemText[problem]}</p>

@@ -3744,7 +3744,7 @@
         "cancel": "Cancel",
         "success": "Failures acknowledged.",
         "failed": "Couldn't acknowledge these failures.",
-        "stepUp": "Breeze needs you to confirm it is you again. Enter a new code and try again.",
+        "stepUp": "Breeze needs you to confirm it is you again. Try again.",
         "changed": "Something changed since you opened this list. Reload and review again.",
         "reload": "Reload the list",
         "invalidCode": "That code did not work. Enter a new one.",
@@ -3752,7 +3752,11 @@
         "done": "Acknowledged: {{n}}.",
         "sentUnread": "Sent. The list below is what Breeze holds now.",
         "alreadyAcknowledged": "Someone else had already acknowledged {{n}} of them.",
-        "stillSuspended": "This fix is still paused: other failures still need review."
+        "stillSuspended": "This fix is still paused: other failures still need review.",
+        "twoFactorOff": "Acknowledging failures needs two-factor authentication, which is not available on this server.",
+        "reasonCount": "{{n}} of {{max}} characters",
+        "noWrite": "Only people who can manage AI agents can acknowledge these failures.",
+        "systemScope": "Failures are acknowledged from an organization or partner session, not a system session."
       }
     },
     "graduation": {

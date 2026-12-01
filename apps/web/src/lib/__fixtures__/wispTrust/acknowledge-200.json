@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "acknowledged": [
+        "8f0e9c71-2a0e-4eae-a836-c9c905b0010f",
+        "e7a41746-00fc-4624-92f7-2e4c8f1478af"
+      ],
+      "alreadyAcknowledged": [],
+      "stillSuspended": true
+    }
+  }
+}

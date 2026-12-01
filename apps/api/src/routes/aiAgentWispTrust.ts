@@ -130,9 +130,12 @@ const acknowledgeBodySchema = z.object({
   stepUpGrantId: z.string().uuid().optional(),
 }).strict();
 
-/** The org a request reads: the named one, else an organization caller's own. */
+/**
+ * The org a request reads: the named one (lower-cased, the form ids are stored
+ * and answered in), else an organization caller's own.
+ */
 function resolveOrgId(c: Context, auth: AuthContext, requested: string | undefined): { orgId: string } | { response: Response } {
-  const orgId = requested ?? (auth.scope === 'organization' ? auth.orgId ?? undefined : undefined);
+  const orgId = requested?.toLowerCase() ?? (auth.scope === 'organization' ? auth.orgId ?? undefined : undefined);
   if (!orgId) return { response: c.json({ error: 'orgId is required', code: 'org_id_required' }, 400) };
   if (!auth.canAccessOrg(orgId)) return { response: c.json({ error: 'Access to this organization denied' }, 403) };
   return { orgId };

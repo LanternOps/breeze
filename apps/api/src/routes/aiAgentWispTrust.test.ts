@@ -99,6 +99,7 @@ const GRANT = '99999999-9999-4999-8999-999999999999';
 const INTENT_A = '6f1c2a34-5b6d-4e7f-8a9b-0c1d2e3f4a5b';
 const INTENT_B = '0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d';
 const AT = '2026-12-01T10:11:12.123456Z';
+const HEX_ORG = 'abcdef01-2345-4abc-8def-0123456789ab';
 
 interface AuthOver {
   principal?: { kind: string };
@@ -203,6 +204,15 @@ describe('GET /ai/agents/wisp-trust', () => {
     expect(loadReportMock).not.toHaveBeenCalled();
   });
 
+  it('a system-scope reader naming an upper-case org id reads (and is answered for) the lower-case id', async () => {
+    loadReportMock.mockImplementation(async (orgId: string, windowDays: number) => ({ orgId, windowDays }));
+    const res = await buildApp({ scope: 'system', canAccessOrg: () => true })
+      .request(`/ai/agents/wisp-trust?orgId=${HEX_ORG.toUpperCase()}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { orgId: HEX_ORG, windowDays: 30 } });
+    expect(loadReportMock).toHaveBeenCalledWith(HEX_ORG, 30);
+  });
+
   it('an organization caller may omit orgId; a partner caller must name it', async () => {
     await buildApp().request('/ai/agents/wisp-trust');
     expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30);
@@ -232,6 +242,21 @@ describe('GET /ai/agents/wisp-trust/suspensions', () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: 'invalid_cursor' });
     expect(loadPageMock).not.toHaveBeenCalled();
+  });
+
+  it('a cursor with an impossible date is 400 invalid_cursor, before any read', async () => {
+    for (const at of ['2026-99-99T00:00:00.000000Z', '2026-02-30T00:00:00.000000Z', '2026-12-01T24:00:00.000000Z']) {
+      const res = await buildApp().request(`/ai/agents/wisp-trust/suspensions?orgId=${ORG_ID}&cursor=${encodeURIComponent(`${at}|${INTENT_A}`)}`);
+      expect(res.status, at).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'invalid_cursor' });
+    }
+    expect(loadPageMock).not.toHaveBeenCalled();
+  });
+
+  it('a system-scope reader naming an upper-case org id reads (and is answered for) the lower-case id', async () => {
+    const app = buildApp({ scope: 'system', canAccessOrg: () => true });
+    await app.request(`/ai/agents/wisp-trust/suspensions?orgId=${HEX_ORG.toUpperCase()}`);
+    expect(loadPageMock).toHaveBeenCalledWith(HEX_ORG, null);
   });
 
   it('site-restricted caller sees no device names: withheld before the page is read', async () => {

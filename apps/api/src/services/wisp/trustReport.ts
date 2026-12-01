@@ -31,10 +31,13 @@
  *  - `notRunRunning` / `notRunUnconfirmed`: refused at release because
  *    monitoring did not show the service stopped (`wisp_service_running` /
  *    `wisp_service_unconfirmed`); nothing was sent.
- *  - `done`: `completed`. `failed`: any other `failed`.
- *  - `indeterminate`: the dispatch disposition `wisp_dispatch =
- *    'indeterminate'` (may have acted, no proof either way). It sits BESIDE
- *    `done`/`failed` — an attempt counted here is also counted there.
+ *  - `done`: `completed`.
+ *  - A `failed` attempt is counted by its dispatch disposition
+ *    (`failureDisposition`: the written `wisp_dispatch`, else C7's reading of
+ *    a row with none): `indeterminate` (may have acted, no proof either way)
+ *    in `indeterminate` only; every other failure in `failed`.
+ *  - A `done` attempt whose disposition is `indeterminate` is also counted in
+ *    `indeterminate`, beside `done`.
  *  - `held` / `didNotHold` / `unknown` / `checking` / `notChecked`: for a
  *    `done` row only, `deriveProposalVerification` over the written verdict
  *    (`wisp_verification`), the attempt's fix watch (`ai_agent_fix_watches`
@@ -105,6 +108,10 @@ export interface WispTrustTallyRow {
   watchState: string | null;
   /** `isWispWatchableOpKey(opKey)`. */
   watchable: boolean;
+  /** `execution_started_at` is set (the attempt was claimed for release). Read only when there is no disposition. */
+  claimed?: boolean;
+  /** `executed_at` is set. Read only when there is no disposition. */
+  executed?: boolean;
   n: number;
 }
 
@@ -134,6 +141,19 @@ export function emptyWispTrustCounts(): WispTrustCounts {
     checking: 0,
     notChecked: 0,
   };
+}
+
+/**
+ * The disposition of a `failed` attempt: the written one, else C7's reading of
+ * a row with none — the suspension's adverse rule (`executed_at` set and not
+ * `execution_lost`) is a sent failure; any other claimed or reaped row may
+ * have run and reads as `indeterminate`.
+ */
+function failureDisposition(row: WispTrustTallyRow): string | null {
+  if (row.wispDispatch !== null) return row.wispDispatch;
+  if (row.errorCode === 'execution_lost') return 'indeterminate';
+  if (row.executed) return 'dispatched';
+  return row.claimed ? 'indeterminate' : null;
 }
 
 /** Adds one row (`n` attempts) to `counts`, as the header defines each count. */
@@ -166,19 +186,19 @@ export function addWispTrustRow(counts: WispTrustCounts, row: WispTrustTallyRow)
   if (row.decidedVia !== null && AUTOMATED_DECIDED_VIA.has(row.decidedVia)) counts.acceptedByPolicy += n;
   else counts.acceptedByPerson += n;
 
-  if (row.wispDispatch === 'indeterminate') counts.indeterminate += n;
-
   if (state === 'not_run') {
     if (wispNotRunReason(row.errorCode) === 'service_running') counts.notRunRunning += n;
     else counts.notRunUnconfirmed += n;
     return;
   }
   if (state === 'failed') {
-    counts.failed += n;
+    if (failureDisposition(row) === 'indeterminate') counts.indeterminate += n;
+    else counts.failed += n;
     return;
   }
   if (state !== 'done') return;
 
+  if (row.wispDispatch === 'indeterminate') counts.indeterminate += n;
   counts.done += n;
   const verification = deriveProposalVerification({
     state,
@@ -282,6 +302,8 @@ const WATCH_JOIN = sql`LEFT JOIN ai_agent_fix_watches w ON w.intent_id = a.id AN
 
 interface TallyColumns {
   status: string;
+  claimed: boolean;
+  executed: boolean;
   error_code: string | null;
   decided_via: string | null;
   wisp_dispatch: string | null;
@@ -297,6 +319,8 @@ function tallyOf(row: TallyColumns): Omit<WispTrustTallyRow, 'watchable' | 'n'> 
     wispDispatch: row.wisp_dispatch,
     wispVerification: row.wisp_verification,
     watchState: row.watch_state,
+    claimed: row.claimed,
+    executed: row.executed,
   };
 }
 
@@ -316,18 +340,23 @@ export async function loadWispTrustReport(
   const keyed = await rowsOf<TallyColumns & { op_key: string; n: number }>(executor, sql`
     SELECT a.wisp_op_key AS op_key, a.status, a.error_code, a.decided_via,
            a.wisp_dispatch, a.wisp_verification, w.state AS watch_state,
+           (a.execution_started_at IS NOT NULL) AS claimed,
+           (a.executed_at IS NOT NULL) AS executed,
            count(*)::int AS n
       FROM action_intents a
       ${WATCH_JOIN}
      WHERE ${inWindow(orgId, windowDays)}
        AND a.wisp_op_key IS NOT NULL
      GROUP BY a.wisp_op_key, a.status, a.error_code, a.decided_via,
-              a.wisp_dispatch, a.wisp_verification, w.state`);
+              a.wisp_dispatch, a.wisp_verification, w.state,
+              (a.execution_started_at IS NOT NULL), (a.executed_at IS NOT NULL)`);
 
   // `total` is computed over the whole window before LIMIT applies.
   const legacy = await rowsOf<TallyColumns & { action_name: string; args: unknown; total: number }>(executor, sql`
     SELECT a.action_name, a.arguments AS args, a.status, a.error_code, a.decided_via,
            a.wisp_dispatch, a.wisp_verification, w.state AS watch_state,
+           (a.execution_started_at IS NOT NULL) AS claimed,
+           (a.executed_at IS NOT NULL) AS executed,
            count(*) OVER ()::int AS total
       FROM action_intents a
       ${WATCH_JOIN}
@@ -366,9 +395,26 @@ export async function loadWispTrustReport(
   };
 }
 
+/** True when the `YYYY-MM-DDTHH:MM:SS` part of a wire time names a real instant (UTC). */
+function isRealUtcInstant(adverseAt: string): boolean {
+  const [year, month, day, hour, minute, second] = [
+    adverseAt.slice(0, 4), adverseAt.slice(5, 7), adverseAt.slice(8, 10),
+    adverseAt.slice(11, 13), adverseAt.slice(14, 16), adverseAt.slice(17, 19),
+  ].map(Number) as [number, number, number, number, number, number];
+  const instant = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  return instant.getUTCFullYear() === year
+    && instant.getUTCMonth() === month - 1
+    && instant.getUTCDate() === day
+    && instant.getUTCHours() === hour
+    && instant.getUTCMinutes() === minute
+    && instant.getUTCSeconds() === second;
+}
+
 /**
  * The suspensions cursor on the wire: `<adverseAt>|<intentId>` (the page's
- * `next` joined with `|`), split on the LAST `|`. Null when malformed.
+ * `next` joined with `|`), split on the LAST `|`. Null when malformed,
+ * including a time of the right shape that names no instant (month 99,
+ * 30 February, hour 24), which the database would refuse to cast.
  */
 export function parseWispSuspensionCursor(raw: string): WispSuspensionCursor | null {
   const at = raw.lastIndexOf('|');
@@ -376,6 +422,7 @@ export function parseWispSuspensionCursor(raw: string): WispSuspensionCursor | n
   const adverseAt = raw.slice(0, at);
   const intentId = raw.slice(at + 1).toLowerCase();
   if (!WISP_ADVERSE_AT_PATTERN.test(adverseAt) || !UUID_PATTERN.test(intentId)) return null;
+  if (!isRealUtcInstant(adverseAt)) return null;
   return { adverseAt, intentId };
 }
 

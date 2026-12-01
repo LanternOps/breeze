@@ -3744,7 +3744,7 @@
         "cancel": "Abbrechen",
         "success": "Fehler bestätigt.",
         "failed": "Diese Fehler konnten nicht bestätigt werden.",
-        "stepUp": "Breeze muss erneut sicherstellen, dass Sie es sind. Geben Sie einen neuen Code ein und versuchen Sie es erneut.",
+        "stepUp": "Breeze muss erneut sicherstellen, dass Sie es sind. Versuchen Sie es erneut.",
         "changed": "Seit dem Öffnen dieser Liste hat sich etwas geändert. Laden Sie neu und prüfen Sie erneut.",
         "reload": "Liste neu laden",
         "invalidCode": "Dieser Code hat nicht funktioniert. Geben Sie einen neuen ein.",
@@ -3752,7 +3752,11 @@
         "done": "Bestätigt: {{n}}.",
         "sentUnread": "Gesendet. Die Liste unten zeigt, was Breeze jetzt gespeichert hat.",
         "alreadyAcknowledged": "Jemand anderes hatte {{n}} davon bereits bestätigt.",
-        "stillSuspended": "Diese Korrektur bleibt pausiert: Weitere Fehler müssen noch geprüft werden."
+        "stillSuspended": "Diese Korrektur bleibt pausiert: Weitere Fehler müssen noch geprüft werden.",
+        "twoFactorOff": "Zum Bestätigen von Fehlern ist die Zwei-Faktor-Authentifizierung nötig, die auf diesem Server nicht verfügbar ist.",
+        "reasonCount": "{{n}} von {{max}} Zeichen",
+        "noWrite": "Nur Personen, die KI-Agenten verwalten dürfen, können diese Fehler bestätigen.",
+        "systemScope": "Fehler werden in einer Organisations- oder Partnersitzung bestätigt, nicht in einer Systemsitzung."
       }
     },
     "graduation": {

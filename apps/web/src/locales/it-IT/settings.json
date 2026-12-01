@@ -3744,7 +3744,7 @@
         "cancel": "Annulla",
         "success": "Errori presi in carico.",
         "failed": "Impossibile prendere in carico questi errori.",
-        "stepUp": "Breeze deve verificare di nuovo che siate voi. Inserite un nuovo codice e riprovate.",
+        "stepUp": "Breeze deve verificare di nuovo che siate voi. Riprovate.",
         "changed": "Qualcosa è cambiato da quando avete aperto questo elenco. Ricaricate e controllate di nuovo.",
         "reload": "Ricarica l’elenco",
         "invalidCode": "Quel codice non ha funzionato. Inseritene uno nuovo.",
@@ -3752,7 +3752,11 @@
         "done": "Presi in carico: {{n}}.",
         "sentUnread": "Inviato. L’elenco qui sotto è ciò che Breeze conserva ora.",
         "alreadyAcknowledged": "Qualcun altro ne aveva già presi in carico {{n}}.",
-        "stillSuspended": "Questa correzione resta in pausa: altri errori richiedono ancora un esame."
+        "stillSuspended": "Questa correzione resta in pausa: altri errori richiedono ancora un esame.",
+        "twoFactorOff": "Prendere in carico gli errori richiede l’autenticazione a due fattori, che non è disponibile su questo server.",
+        "reasonCount": "{{n}} di {{max}} caratteri",
+        "noWrite": "Solo chi può gestire gli agenti IA può prendere in carico questi errori.",
+        "systemScope": "Gli errori si prendono in carico da una sessione di organizzazione o di partner, non da una sessione di sistema."
       }
     },
     "graduation": {

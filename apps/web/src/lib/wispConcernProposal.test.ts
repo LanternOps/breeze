@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CONCERN_PROPOSAL_STATES, PROPOSAL_VERIFICATION_STATES, WISP_PROPOSAL_REFUSAL_CODES } from '@breeze/shared';
 import { parseConcernProposal } from './wispConcernProposal';
+// Real proposals as the concerns route answers them, written by
+// apps/api/src/__tests__/integration/wispConcerns.integration.test.ts
+// (WISP_TRUST_FIXTURE_DIR=<this directory>).
+import concernProposals from './__fixtures__/wispTrust/concern-proposals.json';
 
 const I1 = '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01';
 const wire = (extra: Record<string, unknown> = {}) => ({
@@ -129,5 +133,17 @@ describe('parseConcernProposal (#12956 wave map C8)', () => {
 
   it('drops fields the contract does not name', () => {
     expect(parseConcernProposal(wire({ arguments: { script: 'rm -rf' } }))).not.toHaveProperty('arguments');
+  });
+});
+
+describe('parseConcernProposal accepts the route\'s real proposals', () => {
+  it.each(Object.entries(concernProposals))('%s', (_name, wireProposal) => {
+    expect(parseConcernProposal(wireProposal)).toEqual(wireProposal);
+  });
+
+  it('carries the verification and the not-run reason', () => {
+    expect(parseConcernProposal(concernProposals.held)).toMatchObject({ state: 'done', verification: 'held', notRun: null });
+    expect(parseConcernProposal(concernProposals.running)).toMatchObject({ state: 'not_run', verification: null, notRun: 'service_running' });
+    expect(parseConcernProposal(concernProposals.unconfirmed)).toMatchObject({ state: 'not_run', notRun: 'unconfirmed' });
   });
 });

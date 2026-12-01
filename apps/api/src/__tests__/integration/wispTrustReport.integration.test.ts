@@ -28,6 +28,8 @@ import './setup';
 import { getTestDb } from './setup';
 
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
@@ -67,6 +69,20 @@ vi.mock('../../services/auditEvents', async (importOriginal) => {
 const OP_KEY = 'manage_services:restart';
 const EFFECT_KEY = `sha256:${'a'.repeat(64)}`;
 const STEP_UP_REQUIRED = { error: 'Step-up required', code: 'STEP_UP_REQUIRED' };
+
+/**
+ * The web's parser tests (apps/web/src/lib/wispTrustReport.test.ts) read the
+ * real bodies of these routes from committed files under the web app's
+ * `src/lib/__fixtures__/wispTrust/`. They are rewritten only when
+ * WISP_TRUST_FIXTURE_DIR names that directory; otherwise the capture test only
+ * asserts. Nothing here reads them.
+ */
+function writeFixture(name: string, status: number, body: unknown): void {
+  const dir = process.env.WISP_TRUST_FIXTURE_DIR;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${name}.json`), `${JSON.stringify({ status, body }, null, 2)}\n`);
+}
 
 /** The `/ai/agents*` mounts of index.ts, in its order, under `/api/v1`. */
 async function buildApp(): Promise<Hono> {
@@ -351,7 +367,7 @@ describe('GET /ai/agents/wisp-trust', () => {
       notRunRunning: 1,
       notRunUnconfirmed: 1,
       done: 2,
-      failed: 2,
+      failed: 1,
       indeterminate: 1,
       held: 1,
       didNotHold: 1,
@@ -365,6 +381,24 @@ describe('GET /ai/agents/wisp-trust', () => {
 
     const wider = (await (await request(app, w.admin, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}&window=30`)).json()).data;
     expect(wider.totals.proposed).toBe(13);
+  });
+
+  it('a failure that may have run is indeterminate, never "failed after it was sent": a legacy reaped row too', async () => {
+    const w = await seedWorld();
+    // Written before dispositions: claimed, then reaped.
+    await seedIntent(w, {
+      status: 'failed',
+      errorCode: 'execution_lost',
+      decidedVia: 'web',
+      decidedByUserId: w.admin.userId,
+      executionStartedAt: new Date(Date.now() - 60_000),
+      wispOpKey: null,
+      wispEffectKey: null,
+    });
+    await seedTerminal(w, 'failed', 'indeterminate');
+    const { data } = await (await request(app, w.admin, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}`)).json();
+    expect(data.totals).toMatchObject({ proposed: 2, acceptedByPerson: 2, failed: 0, indeterminate: 2 });
+    expect(data.operations[0].adverseCount).toBe(0);
   });
 
   it('two execute_command sub-operations are two rows, keyed or legacy', async () => {
@@ -447,11 +481,97 @@ describe('GET /ai/agents/wisp-trust/suspensions', () => {
     const w = await seedWorld();
     const res = await request(app, w.admin, `/api/v1/ai/agents/wisp-trust/suspensions?orgId=${w.orgId}&cursor=${encodeURIComponent('yesterday|nope')}`);
     expect(res.status).toBe(400);
+    // The right shape, but no such instant: refused before the timestamp cast.
+    const impossible = await request(app, w.admin, `/api/v1/ai/agents/wisp-trust/suspensions?orgId=${w.orgId}&cursor=${encodeURIComponent(`2026-99-99T00:00:00.000000Z|${randomUUID()}`)}`);
+    expect(impossible.status).toBe(400);
+    expect(await impossible.json()).toMatchObject({ code: 'invalid_cursor' });
+  });
+});
+
+describe('the routes\' real bodies, for the web parsers', () => {
+  it('report, suspension pages, withheld, acknowledgement, 409 not_as_shown and 403 STEP_UP_REQUIRED', async () => {
+    const w = await seedWorld();
+    await seedIntent(w);
+    await seedIntent(w, { status: 'cancelled', errorCode: 'wisp_record_only' });
+    await seedTerminal(w, 'failed', 'not_dispatched', {}, 'wisp_service_running');
+    await seedTerminal(w, 'failed', 'indeterminate');
+    await seedVerdict(w, 'held');
+    const adverse: string[] = [];
+    // 51 adverse attempts: the first suspensions page carries `next`.
+    for (let i = 0; i < 50; i++) adverse.push((await seedDispatchedFailure(w)).id);
+    adverse.push((await seedVerdict(w, 'did_not_hold')).id);
+
+    const report = await request(app, w.admin, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}&window=30`);
+    expect(report.status).toBe(200);
+    const reportBody = await report.json();
+    expect(reportBody.data.operations[0]).toMatchObject({ opKey: OP_KEY, adverseCount: 51 });
+    writeFixture('report', report.status, reportBody);
+
+    const first = await request(app, w.admin, `/api/v1/ai/agents/wisp-trust/suspensions?orgId=${w.orgId}`);
+    const firstBody = await first.json();
+    expect(first.status).toBe(200);
+    expect(firstBody.data.items).toHaveLength(50);
+    expect(firstBody.data.next).not.toBeNull();
+    writeFixture('suspensions-page-1', first.status, firstBody);
+    const cursor = `${firstBody.data.next.adverseAt}|${firstBody.data.next.intentId}`;
+    const second = await request(app, w.admin, `/api/v1/ai/agents/wisp-trust/suspensions?orgId=${w.orgId}&cursor=${encodeURIComponent(cursor)}`);
+    const secondBody = await second.json();
+    expect(second.status).toBe(200);
+    expect(secondBody.data).toMatchObject({ next: null });
+    writeFixture('suspensions-page-2', second.status, secondBody);
+
+    const restricted = await signIn(w.orgId, w.partnerId, [w.siteId]);
+    const withheld = await request(app, restricted, `/api/v1/ai/agents/wisp-trust/suspensions?orgId=${w.orgId}`);
+    const withheldBody = await withheld.json();
+    expect(withheldBody).toEqual({ data: { withheld: 'site_restricted' } });
+    writeFixture('withheld', withheld.status, withheldBody);
+
+    const reason = 'Restarted it by hand and watched it stay up.';
+    const page: Array<ShownAttempt & { intentId: string }> = [...firstBody.data.items, ...secondBody.data.items];
+    const two = shown(page.slice(0, 2));
+
+    const noGrant = await request(app, w.admin, '/api/v1/ai/agents/wisp-trust/acknowledge', { orgId: w.orgId, opKey: OP_KEY, attempts: two, reason });
+    const noGrantBody = await noGrant.json();
+    expect(noGrant.status).toBe(403);
+    expect(noGrantBody).toEqual(STEP_UP_REQUIRED);
+    writeFixture('acknowledge-403-step-up-required', noGrant.status, noGrantBody);
+
+    const pending = await seedIntent(w);
+    const changed = [...two, { intentId: pending.id, kind: 'failed' as const, adverseAt: two[0]!.adverseAt }];
+    const changedRes = await request(app, w.admin, '/api/v1/ai/agents/wisp-trust/acknowledge', {
+      orgId: w.orgId, opKey: OP_KEY, attempts: changed, reason, stepUpGrantId: await grantFor(w, w.admin, OP_KEY, changed, reason),
+    });
+    const changedBody = await changedRes.json();
+    expect(changedRes.status).toBe(409);
+    expect(changedBody).toMatchObject({ code: 'not_as_shown' });
+    writeFixture('acknowledge-409-not-as-shown', changedRes.status, changedBody);
+
+    const ok = await request(app, w.admin, '/api/v1/ai/agents/wisp-trust/acknowledge', {
+      orgId: w.orgId, opKey: OP_KEY, attempts: two, reason, stepUpGrantId: await grantFor(w, w.admin, OP_KEY, two, reason),
+    });
+    const okBody = await ok.json();
+    expect(ok.status).toBe(200);
+    expect(okBody.data).toMatchObject({ alreadyAcknowledged: [], stillSuspended: true });
+    expect(okBody.data.acknowledged).toHaveLength(2);
+    writeFixture('acknowledge-200', ok.status, okBody);
   });
 });
 
 describe('POST /ai/agents/wisp-trust/acknowledge', () => {
   const REASON = '  Restarted it by hand and watched it stay up.  ';
+
+  it('a reason of 251 emoji (502 UTF-16 units, 251 characters) is accepted and stored whole', async () => {
+    const w = await seedWorld();
+    const a = await seedDispatchedFailure(w);
+    const attempts = shown((await suspensions(app, w)).items);
+    const reason = '\u{1F600}'.repeat(251);
+    const res = await request(app, w.admin, '/api/v1/ai/agents/wisp-trust/acknowledge', {
+      orgId: w.orgId, opKey: OP_KEY, attempts, reason, stepUpGrantId: await grantFor(w, w.admin, OP_KEY, attempts, reason),
+    });
+    expect(res.status).toBe(200);
+    const [row] = await ackRows([a.id]);
+    expect(row!.wispAckReason).toBe(reason);
+  });
 
   it('password-only session refused: an MFA session with no step-up grant cannot acknowledge', async () => {
     const w = await seedWorld();

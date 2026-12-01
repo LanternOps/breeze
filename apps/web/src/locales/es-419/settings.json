@@ -3744,7 +3744,7 @@
         "cancel": "Cancelar",
         "success": "Fallas reconocidas.",
         "failed": "No se pudieron reconocer estas fallas.",
-        "stepUp": "Breeze necesita que confirme otra vez que es usted. Ingrese un código nuevo e inténtelo de nuevo.",
+        "stepUp": "Breeze necesita que confirme otra vez que es usted. Inténtelo de nuevo.",
         "changed": "Algo cambió desde que abrió esta lista. Vuelva a cargarla y revísela de nuevo.",
         "reload": "Volver a cargar la lista",
         "invalidCode": "Ese código no funcionó. Ingrese uno nuevo.",
@@ -3752,7 +3752,11 @@
         "done": "Reconocidas: {{n}}.",
         "sentUnread": "Enviado. La lista de abajo es lo que Breeze tiene ahora.",
         "alreadyAcknowledged": "Otra persona ya había reconocido {{n}} de ellas.",
-        "stillSuspended": "Esta corrección sigue en pausa: aún hay otras fallas por revisar."
+        "stillSuspended": "Esta corrección sigue en pausa: aún hay otras fallas por revisar.",
+        "twoFactorOff": "Reconocer fallas requiere la autenticación de dos factores, que no está disponible en este servidor.",
+        "reasonCount": "{{n}} de {{max}} caracteres",
+        "noWrite": "Solo las personas que pueden administrar agentes de IA pueden reconocer estas fallas.",
+        "systemScope": "Las fallas se reconocen desde una sesión de organización o de partner, no desde una sesión de sistema."
       }
     },
     "graduation": {

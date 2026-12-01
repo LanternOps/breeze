@@ -7,6 +7,14 @@ import {
   parseWispTrustCounts,
   parseWispTrustReport,
 } from './wispTrustReport';
+// The routes' real bodies, written by
+// apps/api/src/__tests__/integration/wispTrustReport.integration.test.ts
+// (WISP_TRUST_FIXTURE_DIR=<this directory>). Static imports, so the import graph sees them.
+import reportFixture from './__fixtures__/wispTrust/report.json';
+import pageOneFixture from './__fixtures__/wispTrust/suspensions-page-1.json';
+import pageTwoFixture from './__fixtures__/wispTrust/suspensions-page-2.json';
+import withheldFixture from './__fixtures__/wispTrust/withheld.json';
+import ackOkFixture from './__fixtures__/wispTrust/acknowledge-200.json';
 
 const ORG = '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01';
 const I1 = '1b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c02';
@@ -251,5 +259,38 @@ describe('parseWispAcknowledgeResponse', () => {
     [{ acknowledged: [], stillSuspended: true }],
   ])('returns null for %j', (bad) => {
     expect(parseWispAcknowledgeResponse(bad)).toBeNull();
+  });
+});
+
+describe('the parsers accept the routes\' real bodies', () => {
+  it('GET report', () => {
+    const parsed = parseWispTrustReport(reportFixture.body.data);
+    if (!parsed || 'withheld' in parsed) throw new Error('expected a report');
+    expect(parsed.droppedOperations).toBe(0);
+    expect(parsed.totals).toEqual(reportFixture.body.data.totals);
+    expect(parsed.operations.map((o) => [o.opKey, o.adverseCount])).toEqual([['manage_services:restart', 51]]);
+  });
+
+  it('GET suspensions: a full page with its cursor, then the last page', () => {
+    const first = parseWispSuspensionPage(pageOneFixture.body.data);
+    if (!first || 'withheld' in first) throw new Error('expected a page');
+    expect(first.items).toHaveLength(50);
+    expect(first.dropped).toBe(0);
+    expect(first.next).toEqual(pageOneFixture.body.data.next);
+    // Kept byte for byte: the acknowledgement echoes it.
+    expect(first.items[0]!.adverseAt).toBe(pageOneFixture.body.data.items[0]!.adverseAt);
+    const second = parseWispSuspensionPage(pageTwoFixture.body.data);
+    if (!second || 'withheld' in second) throw new Error('expected a page');
+    expect(second.items.map((i) => i.kind)).toEqual(['did_not_hold']);
+    expect(second.next).toBeNull();
+  });
+
+  it('GET withheld, from either endpoint', () => {
+    expect(parseWispSuspensionPage(withheldFixture.body.data)).toEqual({ withheld: 'site_restricted' });
+    expect(parseWispTrustReport(withheldFixture.body.data)).toEqual({ withheld: 'site_restricted' });
+  });
+
+  it('POST acknowledge', () => {
+    expect(parseWispAcknowledgeResponse(ackOkFixture.body.data)).toEqual(ackOkFixture.body.data);
   });
 });
