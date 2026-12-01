@@ -576,6 +576,30 @@ describe('a concern reads its proposal state (#12945)', () => {
     expect((await getConcernForCeiling(ceilingFor(f), cCard.id))?.proposal?.actionLabel).toBe('Disable the mailbox of user@example.com');
   });
 
+  it('a decided proposal keeps its approval request\'s label (a denied row), and the earliest row\'s label is the one read', async () => {
+    const f = await seed();
+    const denied = await intentIn(f.partner, f.orgA, f.user, 'rejected');
+    const pending = await intentIn(f.partner, f.orgA, f.user, 'pending_approval');
+    const other = await createUser({ partnerId: f.partner, email: `wisp-concern-label-${randomUUID()}@wisp.test` });
+    const row = (userId: string, intentId: string, actionLabel: string, extra: Record<string, unknown> = {}) => asSystem(() =>
+      db.insert(approvalRequests).values({
+        userId, intentId, requestingClientLabel: 'Triage', actionLabel, actionToolName: 'm365.mailbox.disable',
+        riskTier: 'high', riskSummary: 'User loses mailbox access immediately', expiresAt: new Date(Date.now() + 3_600_000),
+        ...extra,
+      }));
+    // A decided card keeps the label the approvals page showed, not the fallback.
+    await row(f.user, denied, 'Disable the mailbox of user@example.com', { status: 'denied', decidedAt: new Date() });
+    // Two approver rows: the earliest one's label is read.
+    await row(other.id, pending, 'Earliest label', { createdAt: new Date(Date.now() - 60_000) });
+    await row(f.user, pending, 'Later label', { createdAt: new Date() });
+    const cDenied = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: denied } }));
+    const cPending = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: pending } }));
+
+    const byId = new Map((await listConcernsForCeiling(ceilingFor(f))).map((c) => [c.id, c]));
+    expect(byId.get(cDenied.id)?.proposal).toMatchObject({ state: 'declined', actionLabel: 'Disable the mailbox of user@example.com' });
+    expect(byId.get(cPending.id)?.proposal?.actionLabel).toBe('Earliest label');
+  });
+
   it('the brief and the home no longer count a concern behind a rejected intent as an approval waiting', async () => {
     vi.stubEnv('IS_HOSTED', 'true');
     vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
