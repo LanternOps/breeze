@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { i18n } from '@/lib/i18n';
-import { ADMISSION_REASON_CODES, DISPATCH_REASON_CODES, admissionReasonMessage } from './admissionReason';
+import { ADMISSION_REASON_CODES, DISPATCH_REASON_CODES, admissionReasonMessage, admissionReasonsSummary } from './admissionReason';
 
 const t = i18n.getFixedT('en', 'scripts');
 
@@ -26,5 +26,17 @@ describe('admissionReasonMessage', () => {
     expect(msg).not.toContain('something_new');
     expect(msg).not.toContain('scriptExecutionModal.');
     expect(msg.length).toBeGreaterThan(10);
+  });
+
+  it('summarizes distinct refused targets as sentences, never codes', () => {
+    const out = admissionReasonsSummary(t, [
+      { admission: 'excluded', reasonCode: 'device_offline' },
+      { admission: 'excluded', reasonCode: 'device_offline' },
+      { admission: 'denied', reasonCode: 'maintenance_check_failed' },
+      { admission: 'denied' },
+    ]);
+    expect(out).not.toMatch(/device_offline|maintenance_check_failed|denied/);
+    expect(out).toContain(admissionReasonMessage(t, 'device_offline'));
+    expect(out.split(admissionReasonMessage(t, 'device_offline'))).toHaveLength(2);
   });
 });
