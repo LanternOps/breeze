@@ -45,7 +45,7 @@
 import { createHash } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { ASSESSMENT_AUTONOMY_LEVELS, type AssessmentAutonomyLevel } from '@breeze/shared';
+import { ASSESSMENT_AUTONOMY_LEVELS, toAssessmentAutonomyLevel, type AssessmentAutonomyLevel } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { organizations } from '../../db/schema/orgs';
 import { organizationUsers, users } from '../../db/schema/users';
@@ -777,12 +777,10 @@ export async function resolveGrantCeiling(
     status: readablePause ? 'paused' : 'active',
     unattendedReads: grant.unattendedReads === true && snapshot.unattendedReads === true,
     // The CHECK constraint names the four levels; anything else reads as the
-    // lowest, never higher (wave map C2: a missing grant reads 'record_only').
+    // lowest, never higher (wave map C2: an unreadable level fails closed to 'record_only').
     assessmentAutonomy: {
       pinned: snapshot.assessmentAutonomy ?? null,
-      live: (ASSESSMENT_AUTONOMY_LEVELS as readonly string[]).includes(grant.assessmentAutonomy)
-        ? grant.assessmentAutonomy
-        : 'record_only',
+      live: toAssessmentAutonomyLevel(grant.assessmentAutonomy),
     },
   };
 }

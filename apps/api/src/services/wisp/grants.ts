@@ -17,7 +17,7 @@
  *     every read is equality-keyed on the ids the caller already holds.
  */
 import { and, desc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
-import { ASSESSMENT_AUTONOMY_LEVELS, ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS, type AssessmentAutonomyLevel, type SelectableAssessmentAutonomyLevel } from '@breeze/shared';
+import { ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS, isSelectableAssessmentAutonomyLevel, toAssessmentAutonomyLevel, type AssessmentAutonomyLevel, type SelectableAssessmentAutonomyLevel } from '@breeze/shared';
 import { isPgUniqueViolation } from '@breeze/shared/pgErrors';
 import { db } from '../../db';
 import { wispGrantRevisions, wispGrants } from '../../db/schema/wisp';
@@ -160,7 +160,7 @@ function toGrant(row: WispGrantRow, unattendedReadsPinned = false): WispGrant {
  * lowest, never higher (the same rule as resolveGrantCeiling's live level).
  */
 function liveAssessmentAutonomy(value: unknown): AssessmentAutonomyLevel {
-  return (ASSESSMENT_AUTONOMY_LEVELS as readonly unknown[]).includes(value) ? (value as AssessmentAutonomyLevel) : 'record_only';
+  return toAssessmentAutonomyLevel(value);
 }
 
 /** Grants as a caller sees them: each row with its current revision's pin looked up. */
@@ -622,8 +622,7 @@ export async function updateGrantSettings(input: {
     throw outOfBounds();
   }
   // The route's schema already narrows this; a level this wave does not build never reaches the write.
-  if (assessmentAutonomy !== undefined
-    && !(ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS as readonly string[]).includes(assessmentAutonomy)) {
+  if (assessmentAutonomy !== undefined && !isSelectableAssessmentAutonomyLevel(assessmentAutonomy)) {
     throw new WispGrantError('settings_out_of_bounds', `The assessment autonomy level must be one of: ${ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS.join(', ')}.`);
   }
 

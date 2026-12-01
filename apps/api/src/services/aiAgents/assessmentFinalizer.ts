@@ -16,8 +16,9 @@
  *   3. nudge           → notifyUser to the grantor (W06: in-app via deliverInApp,
  *                        push, quiet hours, prefs; it counts the nudge itself),
  *                        unless the recipient state says not to
- *   4. propose_action  → exactly one `action_intents` row per proposal
- *                        (#12956, wave map C1), keyed (run, ordinal):
+ *   4. propose_action  → at most one `action_intents` row per proposal (up to
+ *                        ASSESSMENT_MAX_PROPOSAL_ROWS_PER_RUN; #12956, wave
+ *                        map C1), keyed (run, ordinal):
  *                          - Ask: a pending approval card (createActionIntent);
  *                          - Record only: a row created closed (createActionIntent);
  *                          - refused: a closed row with its reason
@@ -44,6 +45,7 @@ import { and, eq } from 'drizzle-orm';
 import {
   AI_AGENT_LIMIT_DEFAULTS,
   CONCERN_PATTERN_EVIDENCE_KEY,
+  isSelectableAssessmentAutonomyLevel,
   type AssessmentAutonomyLevel,
   type SelectableAssessmentAutonomyLevel,
   type WispProposalRefusalCode,
@@ -98,7 +100,7 @@ export const ASSESSMENT_MAX_RAISES_PER_RUN = 10;
 
 /**
  * propose_action rows written per run (wave map C1, "Row ceiling"). Ordinals
- * below `maxActionsPerRun` get a real outcome; the rest up to this ceiling are
+ * below `AI_AGENT_LIMIT_DEFAULTS.maxActionsPerRun` get a real outcome; the rest up to this ceiling are
  * stored as `wisp_refused:propose_cap`; from here on nothing is written and
  * each is counted as `propose_overflow`. 10 is the validator's maximum for
  * `maxActionsPerRun`, so no configurable cap can exceed it.
@@ -267,7 +269,8 @@ async function applyNudges(ap: Applier, nudges: NudgeInput[]): Promise<void> {
       // card or one this run minted; otherwise the concern's card (or none).
       // Both are pending cards only: the wire `approvalIntentId` is set only
       // while the proposal waits for a person, and `intentIds` holds only the
-      // cards this run left pending, so a closed proposal is never a card.
+      // cards this run left `pending_approval` (never an approved or closed
+      // row), so a closed proposal is never a card.
       const approvalIntentId = nudge.approvalIntentId
         && (nudge.approvalIntentId === c.approvalIntentId || ap.result.intentIds.includes(nudge.approvalIntentId))
         ? nudge.approvalIntentId
@@ -293,11 +296,11 @@ async function applyNudges(ap: Applier, nudges: NudgeInput[]): Promise<void> {
 }
 
 /**
- * A Record-only or Ask level for `createActionIntent`. The resolver already
- * clamps to the built levels; anything else fails closed to Record only.
+ * A selectable level for `createActionIntent`. The resolver already clamps to
+ * the built levels; anything else fails closed to Record only.
  */
 function selectableLevel(level: AssessmentAutonomyLevel): SelectableAssessmentAutonomyLevel {
-  return level === 'ask' ? 'ask' : 'record_only';
+  return isSelectableAssessmentAutonomyLevel(level) ? level : 'record_only';
 }
 
 async function applyProposals(ap: Applier, proposals: ProposeActionInput[]): Promise<void> {
@@ -315,10 +318,11 @@ async function applyProposals(ap: Applier, proposals: ProposeActionInput[]): Pro
 }
 
 /**
- * One proposal → exactly one row (wave map C1): a card, a Record-only row, or
- * a refusal. Every refusal is stored closed under the same (run, ordinal)
- * identity and linked from the concern; a fault (C1b) is rethrown so the item
- * fails and nothing is stored.
+ * One proposal → at most one action_intents row (up to
+ * ASSESSMENT_MAX_PROPOSAL_ROWS_PER_RUN, wave map C1): a card, a Record-only
+ * row, or a refusal. Every refusal is stored closed under the same (run,
+ * ordinal) identity and linked from its concern when it has one; a fault
+ * (C1b) is rethrown so the item fails and nothing is stored.
  */
 async function applyProposal(
   ap: Applier,
@@ -332,7 +336,7 @@ async function applyProposal(
   // tools); pure, so it is known for every row, refused or not.
   const { tier } = checkGuardrails(proposal.toolName, proposal.input);
 
-  // Review Focus 1: the grant's live level is re-read immediately before each
+  // The grant's live level is re-read immediately before each
   // proposal, never taken from the finalizer's one ceiling read, so a grant
   // lowered to Record only mid-finalization closes every later proposal.
   const live = await readLiveAssessmentAutonomy(ap.grantId);
@@ -363,7 +367,7 @@ async function applyProposal(
       reason,
       tier,
       refusal,
-      level: resolution.level,
+      level: selectableLevel(resolution.level),
       levelReason: resolution.reason,
       concernId: concern?.id ?? null,
       target,
@@ -375,10 +379,11 @@ async function applyProposal(
 
   if (proposal.concernId) {
     concern = await ownConcern(ap, proposal.concernId);
-    // Not this run's concern: refused, and linked from nothing.
+    // Not a concern in the run's org/partner: refused, and linked from nothing.
     if (!concern) return refuse('concern_not_in_org');
   }
-  // An assessment proposes Tier 2/3 only. Tier 1 is stored refused (owner default).
+  // An assessment proposes Tier 2/3 only. Tier 1 is stored as a refusal
+  // rather than dropped (a product decision).
   if (tier <= 1) return refuse('tier_not_proposable');
   // Human-only tools are never proposable — in particular the Wisp approval
   // carrier, which only the coordinator mints (W07).
@@ -453,22 +458,19 @@ async function applyProposal(
     if (!(error instanceof ActionIntentError)) throw error;
     const cls = classifyCreateError(error);
     if (cls.kind === 'fault') throw error;
+    // The stored row keeps only the code; log the server's message so the
+    // reason is not lost.
+    console.warn('[assessmentFinalizer] proposal refused at creation', {
+      runId: run.id, ordinal, code: error.code, message: error.message,
+    });
     return refuse(cls.code);
   }
 
-  if (intent.status === 'pending_approval') {
-    ap.result.intentIds.push(intent.id);
-  } else if (intent.status === 'approved') {
-    // Policy-decided at creation: counted, but nobody waits on it.
-    // Unreachable for assessments today: a Wisp proposal is inserted
-    // `human_required`. Kept so a future change cannot leave an approved
-    // intent uncounted.
-    ap.result.intentIds.push(intent.id);
-    ap.result.decidedIntentIds = [...(ap.result.decidedIntentIds ?? []), intent.id];
-  }
-  // Every other status (a Record-only row, a no-eligible-approvers cancel, a
-  // replayed closed row) is a real record of the proposal but not a card: it
-  // is linked, never counted in intentIds.
+  // Only a card left waiting for a person is counted in intentIds. Every
+  // other status (an approved row, a Record-only row, a no-eligible-approvers
+  // cancel, a replayed closed row) is a real record of the proposal but not a
+  // card: it is linked, never counted.
+  if (intent.status === 'pending_approval') ap.result.intentIds.push(intent.id);
   await link(intent.id);
 }
 

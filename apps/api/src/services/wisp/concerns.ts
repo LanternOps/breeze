@@ -615,6 +615,23 @@ function linkedIntentId(c: WispConcernRow): string | null {
   return typeof raw === 'string' && CANONICAL_UUID_RE.test(raw) ? raw : null;
 }
 
+/**
+ * `decided_via` values written by Breeze's automation, never by a person
+ * (`decided_by_user_id` is always null for them).
+ */
+const AUTOMATED_DECIDED_VIA: ReadonlySet<string> = new Set(['policy', 'ticket_autonomy', 'script_reviewer']);
+
+/**
+ * Who decided the intent. Any other `decided_via` is a person's decision
+ * channel, and still reads as a person after that user is deleted
+ * (`decided_by_user_id` is ON DELETE SET NULL).
+ */
+function decidedByOf(intent: Pick<ProposalIntentRow, 'decidedVia' | 'decidedByUserId'>): ConcernProposal['decidedBy'] {
+  if (intent.decidedVia !== null && AUTOMATED_DECIDED_VIA.has(intent.decidedVia)) return 'policy';
+  if (intent.decidedByUserId !== null || intent.decidedVia !== null) return 'person';
+  return null;
+}
+
 function toProposal(intent: ProposalIntentRow): ConcernProposal {
   const state = deriveConcernProposalState({ status: intent.status, errorCode: intent.errorCode });
   const closed = state === 'refused' ? parseWispClosedErrorCode(intent.errorCode) : null;
@@ -623,7 +640,7 @@ function toProposal(intent: ProposalIntentRow): ConcernProposal {
     state,
     actionName: intent.actionName,
     targetSummary: intent.targetSummary,
-    decidedBy: intent.decidedVia === 'policy' ? 'policy' : intent.decidedByUserId ? 'person' : null,
+    decidedBy: decidedByOf(intent),
     refusal: closed?.kind === 'refused' ? closed.code : null,
     at: (intent.statusChangedAt ?? intent.createdAt).toISOString(),
   };

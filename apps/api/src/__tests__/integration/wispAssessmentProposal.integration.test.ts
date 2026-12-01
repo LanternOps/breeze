@@ -18,7 +18,11 @@
  *    row and nothing else (no approval, outbox or exposure row);
  *  - a device in another org: a `wisp_refused:target_not_in_org` row;
  *  - a ticket proposal: refused visibly (no ticket scope yet);
- *  - a run finalized twice, or by two executors at once: one row per ordinal.
+ *  - a run finalized twice, or by two executors at once (at Ask, at Record
+ *    only and for a refusal): one row per ordinal, and the first stored
+ *    outcome is final even when the grant is raised before the second;
+ *  - the concern reads back through `listConcernsForCeiling` with the
+ *    proposal's state, and links a card only while it waits for a person.
  *
  * No site-restricted case: an org reached only through a site restriction is
  * skipped before any proposal is processed (wave map C5), so
@@ -31,7 +35,7 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 vi.hoisted(() => {
   process.env.BREEZE_AI_AGENTS_ENABLED = 'true';
@@ -62,6 +66,7 @@ import {
   aiUnattendedExposure,
   approvalRequests,
   intentOutbox,
+  userNotifications,
   wispConcerns,
   wispGrantRevisions,
   wispGrants,
@@ -71,7 +76,8 @@ import type { WispCeilingSnapshot } from '../../db/schema/wisp';
 import { finalizeAssessment } from '../../services/aiAgents/runFinalizers';
 import { buildAgentAuthContext } from '../../services/aiAgents/agentAuthContext';
 import type { AssessmentRunContext, LoopResult, RunContext } from '../../services/aiAgents/runLoopTypes';
-import { upsertConcern } from '../../services/wisp/concerns';
+import { listConcernsForCeiling, upsertConcern } from '../../services/wisp/concerns';
+import { resolveGrantCeiling } from '../../services/wisp/grantAuthority';
 import { getOrCreateThread } from '../../services/wisp/threads';
 import { getTestDb } from './setup';
 import {
@@ -295,6 +301,23 @@ const outboxRowsFor = (intentId: string) => sys(() =>
   db.select({ id: intentOutbox.id }).from(intentOutbox).where(eq(intentOutbox.intentId, intentId)));
 const exposureRowsFor = (intentId: string) => sys(() =>
   db.select({ id: aiUnattendedExposure.id }).from(aiUnattendedExposure).where(eq(aiUnattendedExposure.intentId, intentId)));
+/**
+ * Bell rows about this intent. Producers stamp the intent id in `metadata`
+ * (approval request) or in `dedupe_key` (policy-authorized, outcome), so both
+ * are matched.
+ */
+const notificationRowsFor = (intentId: string) => sys(() =>
+  db.select({ id: userNotifications.id }).from(userNotifications).where(sql`
+    ${userNotifications.metadata}->>'intentId' = ${intentId}
+    OR ${userNotifications.dedupeKey} LIKE ${`%:${intentId}%`}`));
+/** The concern as the grant's own concern list returns it (the real read path). */
+const listedConcern = async (fx: Fx) => {
+  const ceiling = await resolveGrantCeiling(fx.grantId, fx.revisionId);
+  const listed = await listConcernsForCeiling(ceiling);
+  const concern = listed.find((c) => c.id === fx.concernId);
+  expect(concern, 'the seeded concern is visible to the grant').toBeDefined();
+  return concern!;
+};
 const concernEvidence = async (concernId: string) => {
   const [row] = await sys(() => db.select({ evidence: wispConcerns.evidence }).from(wispConcerns).where(eq(wispConcerns.id, concernId)));
   return (row?.evidence ?? {}) as Record<string, unknown>;
@@ -323,6 +346,10 @@ describe('a Wisp assessment proposal becomes one record (real Postgres, #12958)'
     });
     expect(await approvalRowsFor(intent!.id)).not.toHaveLength(0);
     expect((await concernEvidence(fx.concernId)).approvalIntentId).toBe(intent!.id);
+    // Read back through the real concern list: the card waits for a person.
+    const concern = await listedConcern(fx);
+    expect(concern.approvalIntentId).toBe(intent!.id);
+    expect(concern.proposal).toMatchObject({ intentId: intent!.id, state: 'awaiting_approval' });
     // The card is what the run counts; nothing was skipped.
     expect(r.intentIds).toEqual([intent!.id]);
     expect(r.outcome.assessmentSkipped).toBeUndefined();
@@ -349,7 +376,13 @@ describe('a Wisp assessment proposal becomes one record (real Postgres, #12958)'
     expect(await approvalRowsFor(intent!.id)).toHaveLength(0);
     expect(await outboxRowsFor(intent!.id)).toHaveLength(0);
     expect(await exposureRowsFor(intent!.id)).toHaveLength(0);
+    expect(await notificationRowsFor(intent!.id)).toHaveLength(0);
+    // The raw evidence keeps the link to the closed row...
     expect((await concernEvidence(fx.concernId)).approvalIntentId).toBe(intent!.id);
+    // ...but the concern list links no card: nothing waits for a person.
+    const concern = await listedConcern(fx);
+    expect(concern.approvalIntentId).toBeNull();
+    expect(concern.proposal).toMatchObject({ intentId: intent!.id, state: 'would_do' });
     expect(r.intentIds).toEqual([]);
   });
 
@@ -398,8 +431,12 @@ describe('a Wisp assessment proposal becomes one record (real Postgres, #12958)'
       live: 'record_only',
       proposals: [restartService(fx.deviceAId, 'Spooler'), restartService(fx.deviceAId, 'W32Time')],
     });
-    await finalizeAssessment(run.ctx, run.result());
-    await finalizeAssessment(run.ctx, run.result());
+    expect(await finalizeAssessment(run.ctx, run.result())).toBeNull();
+    // The second finalization finds both identities held: a clean replay,
+    // not a failure and not a skip.
+    const second = run.result();
+    expect(await finalizeAssessment(run.ctx, second)).toBeNull();
+    expect(second.outcome.assessmentSkipped).toBeUndefined();
 
     const intents = await intentsForRun(run.ctx.run.id);
     expect(intents.map((i) => i.idempotencyKey)).toEqual([
@@ -408,13 +445,89 @@ describe('a Wisp assessment proposal becomes one record (real Postgres, #12958)'
     ]);
   });
 
-  runDb('two concurrent finalizations of the same run write one row per ordinal', async () => {
+  runDb('the first stored outcome is final: a Record-only row stays closed when the grant is raised to Ask and the run is finalized again', async () => {
     const fx = await seed();
-    const run = await assessmentRun(fx, { live: 'ask', proposals: [restartService(fx.deviceAId, 'Spooler')] });
-    await Promise.allSettled([finalizeAssessment(run.ctx, run.result()), finalizeAssessment(run.ctx, run.result())]);
+    // Admitted at Ask, live at Record only: the first finalization stores a closed row.
+    const run = await assessmentRun(fx, { live: 'record_only', admitted: 'ask', proposals: [restartService(fx.deviceAId, 'Spooler')] });
+    expect(await finalizeAssessment(run.ctx, run.result())).toBeNull();
+    const [first] = await intentsForRun(run.ctx.run.id);
+    expect(first).toMatchObject({ status: 'cancelled', errorCode: 'wisp_record_only' });
+
+    // The grant goes back to Ask; the same run is finalized again. It now
+    // resolves to Ask, so a second writer would file a card if the closed row
+    // did not hold the proposal's identity.
+    await setLiveLevel(fx, 'ask');
+    const second = run.result();
+    expect(await finalizeAssessment(run.ctx, second)).toBeNull();
+    expect(second.outcome.assessmentSkipped).toBeUndefined();
+    expect(second.intentIds).toEqual([]);
 
     const intents = await intentsForRun(run.ctx.run.id);
     expect(intents).toHaveLength(1);
+    expect(intents[0]).toMatchObject({
+      id: first!.id,
+      status: 'cancelled',
+      errorCode: 'wisp_record_only',
+      assessmentAutonomy: 'record_only',
+    });
+    expect(await approvalRowsFor(first!.id)).toHaveLength(0);
+    expect(await outboxRowsFor(first!.id)).toHaveLength(0);
+  });
+
+  runDb('two concurrent finalizations at Ask write one card, one set of approval rows and one outbox row', async () => {
+    const fx = await seed();
+    const run = await assessmentRun(fx, { live: 'ask', proposals: [restartService(fx.deviceAId, 'Spooler')] });
+    const results = await Promise.all([finalizeAssessment(run.ctx, run.result()), finalizeAssessment(run.ctx, run.result())]);
+
+    // Whatever each call returned, the proposal is one card with one fan-out.
+    const intents = await intentsForRun(run.ctx.run.id);
+    expect(intents).toHaveLength(1);
     expect(intents[0]).toMatchObject({ status: 'pending_approval', idempotencyKey: wispProposalIdempotencyKey(run.ctx.run.id, 0) });
+    // One fan-out: the grantor (the only eligible approver) has one card.
+    const approvals = await sys(() => db.select({ userId: approvalRequests.userId })
+      .from(approvalRequests).where(eq(approvalRequests.intentId, intents[0]!.id)));
+    expect(approvals.map((a) => a.userId)).toEqual([fx.grantorId]);
+    expect(await outboxRowsFor(intents[0]!.id)).toHaveLength(1);
+
+    // Usually both succeed: the loser meets the winner's row on the arbiter
+    // and replays it. Under load the loser can instead race past the arbiter
+    // pre-check, wait on the winner in the live index and raise 23505 (the
+    // race intentService documents, wave map C1b fault): that call reports
+    // 'assessment_partially_applied' and stores nothing. Both were observed
+    // on a local stack. Never two failures: the winner always succeeds.
+    expect(results.filter((r) => r === null).length, JSON.stringify(results)).toBeGreaterThanOrEqual(1);
+    for (const r of results) expect([null, 'assessment_partially_applied']).toContain(r);
+  });
+
+  runDb('two concurrent finalizations at Record only write one closed row and both succeed', async () => {
+    const fx = await seed();
+    const run = await assessmentRun(fx, { live: 'record_only', proposals: [restartService(fx.deviceAId, 'Spooler')] });
+    const first = run.result();
+    const second = run.result();
+    expect(await Promise.all([finalizeAssessment(run.ctx, first), finalizeAssessment(run.ctx, second)])).toEqual([null, null]);
+    expect(first.outcome.assessmentSkipped).toBeUndefined();
+    expect(second.outcome.assessmentSkipped).toBeUndefined();
+
+    const intents = await intentsForRun(run.ctx.run.id);
+    expect(intents).toHaveLength(1);
+    expect(intents[0]).toMatchObject({ status: 'cancelled', errorCode: 'wisp_record_only', idempotencyKey: wispProposalIdempotencyKey(run.ctx.run.id, 0) });
+    expect(await approvalRowsFor(intents[0]!.id)).toHaveLength(0);
+    expect(await outboxRowsFor(intents[0]!.id)).toHaveLength(0);
+  });
+
+  runDb('two concurrent finalizations of a refused proposal write one refused row and both succeed', async () => {
+    const fx = await seed();
+    const run = await assessmentRun(fx, { live: 'ask', proposals: [restartService(fx.deviceBId, 'Spooler')] });
+    const first = run.result();
+    const second = run.result();
+    expect(await Promise.all([finalizeAssessment(run.ctx, first), finalizeAssessment(run.ctx, second)])).toEqual([null, null]);
+    expect(first.outcome.assessmentSkipped).toBeUndefined();
+    expect(second.outcome.assessmentSkipped).toBeUndefined();
+
+    const intents = await intentsForRun(run.ctx.run.id);
+    expect(intents).toHaveLength(1);
+    expect(intents[0]).toMatchObject({ status: 'cancelled', errorCode: 'wisp_refused:target_not_in_org', idempotencyKey: wispProposalIdempotencyKey(run.ctx.run.id, 0) });
+    expect(await approvalRowsFor(intents[0]!.id)).toHaveLength(0);
+    expect(await outboxRowsFor(intents[0]!.id)).toHaveLength(0);
   });
 });

@@ -286,6 +286,14 @@ describe('wisp concern tools — handlers', () => {
     expect(concerns.upsertConcern.mock.calls[2]![0].evidence).toEqual({ ticketNumber: 'T-2' });
   });
 
+  it('raise_concern strips a model-sent approvalIntentId: only the assessment finalizer links a proposal', async () => {
+    concerns.upsertConcern.mockResolvedValueOnce({ id: CONCERN, created: true });
+    await run('raise_concern', raise({
+      evidence: { ticketNumber: 'T-3', approvalIntentId: '00000000-0000-4000-8000-0000000000ee', pattern: 'p' },
+    }));
+    expect(concerns.upsertConcern.mock.calls[0]![0].evidence).toEqual({ ticketNumber: 'T-3' });
+  });
+
   it('raise_concern accepts device/quote/invoice/contract subjects and rejects alert/integration/run/task/incident/site at the schema', async () => {
     concerns.upsertConcern.mockResolvedValue({ id: CONCERN, created: true });
     for (const kind of ['device', 'quote', 'invoice', 'contract', 'ticket']) {

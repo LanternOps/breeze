@@ -65,7 +65,8 @@ export async function resolveProposalDeviceTarget(input: {
     // A call that names no device (a ticket action whose optional deviceId is
     // absent, a group-targeted call) has no device target to prove: no scope
     // is passed, and createActionIntent's agent guardrails refuse any mutating
-    // call that is not device-bound (stored as agent_policy_denied). A call
+    // call that is not device-bound (outside the guardrail's workspace-tool
+    // exemption; stored as agent_policy_denied). A call
     // that does name devices on a tool outside the complete-target set is
     // refused here: assertArgsMatchScope only proves deviceId/deviceIds for
     // the complete-target tools, so such a scope would not be proved.

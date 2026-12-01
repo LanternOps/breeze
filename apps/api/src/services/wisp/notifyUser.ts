@@ -101,8 +101,9 @@ export type NudgePayload = {
   /**
    * kind 'digest' only (#12956 W01): replaces the digest's web link (the
    * in-app row's and the post's `link`) — the thread with the concerns behind
-   * it, `webReviewLink`. Relative, same origin, at most 500 characters, like
-   * `checkIn.link`: anything else is refused (throws, nothing written). The
+   * it, `webReviewLink`. Relative and same origin like `checkIn.link`, and
+   * also at most 500 characters; anything else is refused (throws, nothing
+   * written). The
    * mobile `deepLink` is separate and unchanged.
    */
   link?: string;

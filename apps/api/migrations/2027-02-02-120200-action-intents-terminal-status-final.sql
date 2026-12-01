@@ -1,5 +1,5 @@
--- #12956 / Wisp autonomy ladder W01 (Task 14): a terminal action intent's
--- status and error_code are final.
+-- #12956 / Wisp autonomy ladder W01: a terminal action intent's status and
+-- error_code are final.
 --
 -- Once an intent is completed, failed, rejected, expired or cancelled, no
 -- UPDATE may change its status or its error_code. Every other column a
@@ -12,14 +12,14 @@
 --
 -- Why a trigger: wave map C1 (docs/superpowers/plans/ai-mcp/
 -- 2026-11-30-wisp-autonomy-ladder-w00-wave-map-and-contracts.md, "The proof:
--- every path that changes an intent's status") enumerates the 17 paths that
--- write an intent's status. Every one carries a live from-status predicate
--- except rows 5-6: the deferred human fan-out's CAS
--- (runDeferredHumanFanout) predicated only on policy_decision_state, and the
--- no-approver cancel inside runHumanFanout, reached through it, rewrote
+-- every path that changes an intent's status") enumerates every status writer
+-- (17 rows; row 17, kill-and-clear, writes no intent). Every one carries a
+-- live from-status predicate except rows 5-6: the deferred human fan-out's
+-- CAS (runDeferredHumanFanout) predicated only on policy_decision_state, and
+-- the no-approver cancel inside runHumanFanout, reached through it, rewrote
 -- status, error_code and decided_at by id alone. Together they could cancel
--- an expired intent and give approvers cards for a dead one. Task 8 closed
--- them in code (the CAS now also requires status = 'pending_approval'). This
+-- an expired intent and give approvers cards for a dead one. This wave closes
+-- them in code: the deferred fan-out CAS now requires pending_approval. This
 -- trigger makes the rule structural for every intent origin and every writer
 -- added later, mirroring flow_runs_immutable_guard
 -- (2027-01-07-140000-flow-webhooks-tools-budgets.sql).

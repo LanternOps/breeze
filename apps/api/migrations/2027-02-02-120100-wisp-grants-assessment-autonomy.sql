@@ -7,8 +7,8 @@
 --     PINNED maximum. Only a step-up refresh writes it (W03); absent = 'ask'.
 --   * wisp_grants.assessment_autonomy is the LIVE level, so lowering it takes
 --     effect at the next decision.
--- Only the grantor changes the level. A partner admin's brakes are pause and
--- revoke, which already stop every path.
+-- Outside system scope, only the grantor changes the level. A partner admin's
+-- brakes are pause and revoke, which already stop every path.
 --
 -- Writes no rows; elects system scope first anyway, per the migrations README.
 SELECT set_config('breeze.scope', 'system', true);
@@ -27,8 +27,9 @@ ALTER TABLE wisp_grants ADD CONSTRAINT wisp_grants_assessment_autonomy_chk
 --   * a level above 'ask' requires the current revision's
 --     ceiling_snapshot->>'assessmentAutonomy' to rank at least as high
 --     (absent ranks as 'ask'), checked whenever the level rises or the pointer
---     moves. This one binds system scope too: no path raises the level past
---     its pin;
+--     moves. This one binds system scope too: no UPDATE raises the level past
+--     its pin. (A system-scope INSERT is not checked; see the insert
+--     guard.)
 --   * a revision erased underneath (ON DELETE SET NULL of current_revision_id)
 --     drops a level above 'ask' back to 'ask' rather than blocking the erasure.
 -- Ranks compare with array_position over the ordered level list.

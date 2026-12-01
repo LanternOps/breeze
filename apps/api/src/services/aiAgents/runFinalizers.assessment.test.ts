@@ -507,6 +507,15 @@ describe('finalizeAssessment (Wisp W05b)', () => {
       expect(concerns.updateConcern).toHaveBeenCalledWith(C1, { evidence: { ticketNumber: 'T-1', approvalIntentId: 'intent-2' } });
       expect(result.outcome.assessmentSkipped).toBeUndefined();
     });
+
+    it('an approved row (a replay of a policy-decided proposal) is linked but is not a card', async () => {
+      createActionIntent.mockResolvedValue({ id: 'intent-3', status: 'approved', replayed: true });
+      const result = makeResult(calls({ proposedActions: [{ toolName: 'run_script', input: {}, reason: 'r', concernId: C1 }] }));
+      expect(await finalizeAssessment(makeCtx(), result)).toBeNull();
+      expect(result.intentIds).toEqual([]);
+      expect(result.decidedIntentIds ?? []).toEqual([]);
+      expect(concerns.updateConcern).toHaveBeenCalledWith(C1, { evidence: { ticketNumber: 'T-1', approvalIntentId: 'intent-3' } });
+    });
   });
 
   describe('propose_action standing instructions (#10428)', () => {
@@ -664,6 +673,21 @@ describe('finalizeAssessment (Wisp W05b)', () => {
       createActionIntent.mockRejectedValue(new ActionIntentError('denied', 'agent_policy_denied'));
       expect(await finalize({ proposedActions: [restart()] })).toBeNull();
       expect(recordRefusedProposal).toHaveBeenCalledWith(expect.objectContaining({ refusal: 'agent_policy_denied' }));
+    });
+
+    it('a creation refusal logs the server message before it is stored, so the reason is not lost', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        createActionIntent.mockRejectedValue(new ActionIntentError('policy says no for this device', 'agent_policy_denied'));
+        expect(await finalize({ proposedActions: [restart()] })).toBeNull();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('[assessmentFinalizer]'), expect.objectContaining({
+          runId: RUN_ID, ordinal: 0, code: 'agent_policy_denied', message: 'policy says no for this device',
+        }));
+        expect(recordRefusedProposal).toHaveBeenCalledWith(expect.objectContaining({ refusal: 'agent_policy_denied', ordinal: 0 }));
+        expect(warn.mock.invocationCallOrder[0]!).toBeLessThan(recordRefusedProposal.mock.invocationCallOrder[0]!);
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('a wrapped database fault stores nothing and fails the item', async () => {

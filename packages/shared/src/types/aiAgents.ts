@@ -1,6 +1,6 @@
-import type { AssessmentAutonomyLevel } from './wispAutonomy';
+import type { AssessmentAutonomyLevel, AssessmentAutonomyTermName } from './wispAutonomy';
 
-export const AI_AGENT_KINDS = ['triage','patch', 'helpdesk', 'designer', 'research', 'troubleshoot'] as const;
+export const AI_AGENT_KINDS = ['triage', 'patch', 'helpdesk', 'designer', 'research', 'troubleshoot'] as const;
 export type AiAgentKind = (typeof AI_AGENT_KINDS)[number];
 
 /**
@@ -817,17 +817,14 @@ export interface AiAgentPolicySnapshot {
 /**
  * The stored shape of `AiAgentPolicySnapshot.wispAssessmentAutonomy`. It
  * mirrors the API's `AssessmentAutonomyResolution` structurally (that type
- * lives with its resolver in the API, which shared cannot import). The API
- * assigns a resolution straight into this field, so a term the resolver
- * gains without a matching member here fails the API typecheck.
+ * lives with its resolver in the API, which shared cannot import). Both take
+ * their terms from `ASSESSMENT_AUTONOMY_TERMS`, and the API assigns a
+ * resolution straight into this field.
  */
 export interface AiAgentSnapshotAssessmentAutonomy {
   level: AssessmentAutonomyLevel;
   /** The resolver term that held `level` below the grant's live level; null when none did. */
-  limitedBy:
-    | 'agent_policy' | 'grant_revision' | 'grant_live' | 'admission'
-    | 'operation' | 'rollout_flag' | 'not_built'
-    | null;
+  limitedBy: AssessmentAutonomyTermName | null;
   /** Stable machine code, at most `ASSESSMENT_AUTONOMY_REASON_MAX` chars, e.g. 'grant_live:ask'. */
   reason: string;
 }

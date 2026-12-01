@@ -305,7 +305,10 @@ describe('recordRefusedProposal', () => {
       ['a fractional ordinal', () => ({ ...input, ordinal: 1.5 })],
       ['an unknown refusal code', () => ({ ...input, refusal: 'nope' as Input['refusal'] })],
       ['an unknown level', () => ({ ...input, level: 'max' as Input['level'] })],
+      ['a level that is not selectable (act_within_policy)', () => ({ ...input, level: 'act_within_policy' as Input['level'] })],
+      ['a level that is not selectable (full_auto)', () => ({ ...input, level: 'full_auto' as Input['level'] })],
       ['an over-long level reason', () => ({ ...input, levelReason: 'x'.repeat(201) })],
+      ['an empty level reason', () => ({ ...input, levelReason: '' })],
       ['a non-finite tier', () => ({ ...input, tier: Number.NaN })],
     ];
     it.each(cases)('%s is wisp_input_invalid with no insert', async (_label, build) => {
@@ -437,8 +440,57 @@ describe('classifyCreateError (wave map C1b)', () => {
     return { codes, passThrough };
   }
 
+  // The two non-literal throws re-wrap a helper error's own code. Their code
+  // lists are read from the helpers' sources, so a new code fails here until
+  // it is classified.
+  const TOPOLOGY_PROPOSAL = resolve(import.meta.dirname, '../topology/aiDiagnosticApproval.ts');
+  const TOPOLOGY_GATE = resolve(import.meta.dirname, '../topology/aiToolGate.ts');
+  const RUN_SCRIPT_GROUP_TARGET = resolve(import.meta.dirname, 'runScriptGroupTarget.ts');
+
+  function unionMembers(src: string, typeName: string): string[] {
+    const m = new RegExp(`export type ${typeName} =([^;]+);`).exec(src);
+    expect(m, typeName).not.toBeNull();
+    return [...m![1]!.matchAll(/'([a-z0-9_]+)'/g)].map((x) => x[1]!);
+  }
+
+  function topologyProposalCodes(): string[] {
+    const proposal = readFileSync(TOPOLOGY_PROPOSAL, 'utf8');
+    const table = /const PROPOSAL_REFUSALS[^{]*\{([\s\S]*?)\n\};/.exec(proposal);
+    expect(table).not.toBeNull();
+    const keys = [...table![1]!.matchAll(/^\s*([a-z0-9_]+):/gm)].map((x) => x[1]!);
+    const literals = [...proposal.matchAll(/refuseProposal\('([a-z0-9_]+)'\)/g)].map((x) => x[1]!);
+    // `refuseProposal(gate.code)` passes every gate refusal code through.
+    expect(proposal).toContain('refuseProposal(gate.code)');
+    const gate = unionMembers(readFileSync(TOPOLOGY_GATE, 'utf8'), 'TopologyAiGateCode');
+    return [...new Set([...keys, ...literals, ...gate])].sort();
+  }
+
+  function runScriptGroupTargetCodes(): string[] {
+    return unionMembers(readFileSync(RUN_SCRIPT_GROUP_TARGET, 'utf8'), 'RunScriptGroupTargetErrorCode').sort();
+  }
+
+  it('a run_script group-target refusal is deterministic for the proposal: target_unresolved', () => {
+    const codes = runScriptGroupTargetCodes();
+    expect(codes.length).toBeGreaterThanOrEqual(6);
+    for (const code of codes) {
+      expect(classifyCreateError(new ActionIntentError('x', code)), code).toEqual({ kind: 'refusal', code: 'target_unresolved' });
+    }
+  });
+
+  it('a diagnose_connectivity proposal refusal is deterministic: create_refused (a site mismatch stays target_not_in_org)', () => {
+    const codes = topologyProposalCodes();
+    expect(codes.length).toBeGreaterThanOrEqual(10);
+    for (const code of codes) {
+      const expected = code === 'topology_site_mismatch' ? 'target_not_in_org' : 'create_refused';
+      expect(classifyCreateError(new ActionIntentError('x', code)), code).toEqual({ kind: 'refusal', code: expected });
+    }
+  });
+
   it('classifies every ActionIntentError code createActionIntent can throw', () => {
-    const { codes, passThrough } = collectThrownCodes(readFileSync(INTENT_SERVICE, 'utf8'));
+    const thrown = collectThrownCodes(readFileSync(INTENT_SERVICE, 'utf8'));
+    const passThrough = thrown.passThrough;
+    // The pass-through families' codes are thrown by createActionIntent too.
+    const codes = new Set([...thrown.codes, ...topologyProposalCodes(), ...runScriptGroupTargetCodes()]);
     // Guard against a vacuous pass: the collector must actually see the throws.
     expect(codes.size).toBeGreaterThanOrEqual(40);
     const classified = new Set<string>([...REFUSAL_ERROR_CODES, ...FAULT_ERROR_CODES]);
@@ -447,9 +499,8 @@ describe('classifyCreateError (wave map C1b)', () => {
     // Every refusal entry is a code createActionIntent really throws (no stale keys).
     expect(REFUSAL_ERROR_CODES.filter((c) => !codes.has(c))).toEqual([]);
     // The only non-literal throws re-wrap a helper's own error code (the
-    // diagnose_connectivity proposal and run_script group resolution). Those
-    // codes are not ActionIntentError codes of their own; they fall to the
-    // unknown-code row of C1b (fault). A new non-literal throw fails here.
+    // diagnose_connectivity proposal and run_script group resolution), whose
+    // code lists are read from source above. A new non-literal throw fails here.
     expect(passThrough).toEqual(['err.message, err.code', 'err.message, err.code']);
   });
 });

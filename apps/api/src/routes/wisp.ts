@@ -325,7 +325,8 @@ wispRoutes.post('/grants/:id/resume', requireMfa(), async (c) => {
 // reason (off never widens). On needs a step-up, so it goes through /refresh; the
 // 400 is a wrong request, not the 403 a stale proof gets there.
 // #12956: `assessmentAutonomy` is the grantor's Record only / Ask first choice.
-// Both are at or below the default pin 'ask', so no step-up; a partner admin
+// Both selectable levels (Record only, Ask first) are at or below the default
+// pin 'ask', so no step-up; a partner admin
 // gets 403 (their brakes are pause and revoke).
 wispRoutes.patch('/grants/:id/settings', requireMfa(), zValidator('json', settingsBody), async (c) => {
   const grantId = grantIdParam(c);

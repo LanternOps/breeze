@@ -75,9 +75,9 @@ export type WispCeilingSnapshot = {
   unattendedReads?: boolean;
   /**
    * #12956: the highest assessment autonomy level the grantor authorized on
-   * this revision. `wisp_grants.assessment_autonomy` may rise above `'ask'`
-   * only as far as the current revision pins it (wisp_grants_update_guard).
-   * Absent = `'ask'`. W01 has no writer for it.
+   * this revision. On UPDATE, `wisp_grants.assessment_autonomy` may rise above
+   * `'ask'` only as far as the current revision pins it
+   * (wisp_grants_update_guard). Absent = `'ask'`. W01 has no writer for it.
    */
   assessmentAutonomy?: AssessmentAutonomyLevel;
 };
@@ -119,9 +119,9 @@ export const wispGrants = pgTable('wisp_grants', {
   /**
    * #12956 (2027-02-02-120100): the live autonomy level for what assessments
    * find. Grantor-only; above 'ask' only while the current revision's
-   * `ceiling_snapshot.assessmentAutonomy` pins at least as high; falls back to
-   * 'ask' when the revision is erased. All enforced by wisp_grants_update_guard /
-   * wisp_grants_insert_guard.
+   * `ceiling_snapshot.assessmentAutonomy` pins at least as high; a level above
+   * 'ask' drops to 'ask' when the revision is erased. All enforced by
+   * wisp_grants_update_guard / wisp_grants_insert_guard.
    */
   assessmentAutonomy: text('assessment_autonomy').$type<AssessmentAutonomyLevel>().notNull().default('ask'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

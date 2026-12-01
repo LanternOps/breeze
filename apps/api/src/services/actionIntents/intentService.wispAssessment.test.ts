@@ -60,6 +60,8 @@ const h = vi.hoisted(() => {
       onConflictArgs: [] as Array<{ target: Array<{ name: string }>; where?: unknown }>,
       /** When set, the intent insert returns no row (a conflict on the arbiter). */
       onConflictReturnsNothing: false,
+      /** When set, the intent insert rejects with this error. */
+      insertError: null as unknown,
       approvalInserts: [] as unknown[],
       approvalInsertResults: [] as unknown[][],
       outboxInserts: [] as Record<string, unknown>[],
@@ -140,7 +142,9 @@ vi.mock('../../db', () => ({
             onConflictDoNothing: vi.fn((arg: { target: Array<{ name: string }>; where?: unknown }) => {
               h.state.onConflictArgs.push(arg);
               return {
-                returning: vi.fn(async () => (h.state.onConflictReturnsNothing
+                returning: vi.fn(async () => {
+                  if (h.state.insertError) throw h.state.insertError;
+                  return h.state.onConflictReturnsNothing
                   ? []
                   : [{
                     id: 'intent-new',
@@ -151,7 +155,8 @@ vi.mock('../../db', () => ({
                     result: null,
                     createdAt: new Date(),
                     ...v,
-                  }])),
+                  }];
+                }),
               };
             }),
           };
@@ -251,7 +256,10 @@ vi.mock('../expoPush', () => ({
 }));
 vi.mock('../userNotifications', () => ({ createNotification: h.mocks.createNotification }));
 vi.mock('./metrics', () => ({ recordActionIntentEvent: h.mocks.recordActionIntentEvent }));
-vi.mock('./effectDigest', () => ({ computeEffectDigestOutcome: h.mocks.computeEffectDigestOutcome }));
+vi.mock('./effectDigest', () => ({
+  computeEffectDigestOutcome: h.mocks.computeEffectDigestOutcome,
+  EffectDigestUnresolvableError: class EffectDigestUnresolvableError extends Error {},
+}));
 vi.mock('../../config/env', () => ({
   policyDecideEnabled: h.mocks.policyDecideEnabled,
   sweepActEnabled: h.mocks.sweepActEnabled,
@@ -392,6 +400,7 @@ function reset() {
   state.insertedIntents.length = 0;
   state.onConflictArgs.length = 0;
   state.onConflictReturnsNothing = false;
+  state.insertError = null;
   state.approvalInserts.length = 0;
   state.approvalInsertResults.length = 0;
   state.outboxInserts.length = 0;
@@ -448,6 +457,19 @@ describe('createActionIntent — wispAssessment input guards', () => {
   it('refuses wispAssessment from a run that is not an assessment under a grant', async () => {
     run = makeRun({ profile: 'full', grantId: null });
     queueAgentContext();
+    await expect(createActionIntent(agentAuth, { ...base, ...wisp() })).rejects.toMatchObject({ code: 'wisp_input_invalid' });
+    expect(state.insertedIntents).toHaveLength(0);
+  });
+
+  it('refuses wispAssessment from an assessment run bound to a device', async () => {
+    // Assessment runs are device-less; a device-bound run would let a
+    // proposal with no resolved target inherit the run's device.
+    run = makeRun({ deviceId: DEV });
+    state.selectRunResults.push([run]);
+    state.selectAgentResults.push([{ id: AGENT_ID, name: 'Assessment agent' }]);
+    // The run's own device read, then the scoped device.
+    state.selectDeviceResults.push([{ siteId: SITE_ID }]);
+    state.selectDeviceResults.push([{ id: DEV, orgId: ORG_ID, siteId: SITE_ID, hostname: 'host-1', displayName: null }]);
     await expect(createActionIntent(agentAuth, { ...base, ...wisp() })).rejects.toMatchObject({ code: 'wisp_input_invalid' });
     expect(state.insertedIntents).toHaveLength(0);
   });
@@ -550,6 +572,47 @@ describe('createActionIntent — wispAssessment at ask', () => {
     expect(state.insertedIntents[0]).toMatchObject({ policyDecisionState: 'human_required' });
     expect(state.approvalInserts.length).toBeGreaterThan(0);
     expect(mocks.attemptPolicyDecision).not.toHaveBeenCalled();
+  });
+
+  it('an Ask run_script proposal is never script-lane approved, even from a run recorded as act', async () => {
+    run = makeRun({ modeAtStart: 'act' });
+    mocks.evaluateScriptReviewerAutonomy.mockResolvedValue({ granted: true, reason: 'granted' } as never);
+    queueAgentContext();
+    const out = await createActionIntent(agentAuth, {
+      ...base,
+      toolName: 'run_script',
+      input: { proposalId: PROPOSAL_ID, deviceIds: [DEV] },
+      ...wisp(),
+    });
+    expect(mocks.evaluateScriptReviewerAutonomy).not.toHaveBeenCalled();
+    expect(out.status).toBe('pending_approval');
+    expect(state.insertedIntents[0]).toMatchObject({ policyDecisionState: 'human_required' });
+  });
+
+  it('a live-index unique violation on a Wisp proposal is idempotency_race, not fanout_failed', async () => {
+    queueAgentContext();
+    state.insertError = Object.assign(new Error('Failed query'), {
+      cause: Object.assign(new Error('duplicate key value violates unique constraint'), {
+        code: '23505', constraint_name: 'action_intents_org_idem_uniq',
+      }),
+    });
+    const err = await createActionIntent(agentAuth, { ...base, ...wisp() }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'idempotency_race' });
+  });
+
+  it('a unique violation on another constraint, or for a non-Wisp caller, is still fanout_failed (control)', async () => {
+    const pgErr = (constraint: string) => Object.assign(new Error('Failed query'), {
+      cause: Object.assign(new Error('duplicate key'), { code: '23505', constraint_name: constraint }),
+    });
+    queueAgentContext();
+    state.insertError = pgErr('some_other_uniq');
+    await expect(createActionIntent(agentAuth, { ...base, ...wisp() })).rejects.toMatchObject({ code: 'fanout_failed' });
+
+    reset();
+    run = makeRun({ profile: 'full', grantId: null });
+    queueAgentContext();
+    state.insertError = pgErr('action_intents_org_idem_uniq');
+    await expect(createActionIntent(agentAuth, { ...base, scope: { deviceId: DEV } })).rejects.toMatchObject({ code: 'fanout_failed' });
   });
 
   it('a non-Wisp agent caller still uses the live arbiter and stamps no level', async () => {
@@ -660,7 +723,8 @@ describe('createActionIntent — wispAssessment at record_only', () => {
     queueAgentContext();
     await createActionIntent(agentAuth, { ...base, ...scriptProposal, ...wisp() });
     expect(mocks.consumeProposalForIntent).toHaveBeenCalledWith(expect.anything(), PROPOSAL_ID, 'intent-new');
-    expect(mocks.evaluateScriptReviewerAutonomy).toHaveBeenCalled();
+    // The script-reviewer lane is skipped for every Wisp proposal, Ask included.
+    expect(mocks.evaluateScriptReviewerAutonomy).not.toHaveBeenCalled();
     expect(mocks.evaluateTicketAutonomy).toHaveBeenCalled();
     expect(state.approvalInserts.length).toBeGreaterThan(0);
     expect(state.outboxInserts.length).toBeGreaterThan(0);

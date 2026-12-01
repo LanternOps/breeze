@@ -138,15 +138,18 @@ export interface Concern {
   /**
    * The intent linked by `evidence.approvalIntentId`, set ONLY while that
    * intent is `pending_approval` (an approval card is waiting on a person);
-   * null in every other state, and when the intent is missing or in another
-   * org. W06's web page and mobile sheet open the approval card from it. The
-   * raw `evidence.approvalIntentId` keeps the latest proposal id in any state.
+   * null in every other state, when the intent is missing or in another org,
+   * on a partner-level concern (an intent always has an org), and when the
+   * raw link is not a canonical lowercase uuid. W06's web page and mobile sheet
+   * open the approval card from it. The raw `evidence.approvalIntentId` keeps
+   * the latest proposal id in any state.
    */
   approvalIntentId: string | null;
   /**
    * The proposal linked by `evidence.approvalIntentId`, read from its intent
-   * (#12956 wave map C8); null when there is none, or it is missing or in
-   * another org.
+   * (#12956 wave map C8); null when there is none, when it is missing or in
+   * another org, on a partner-level concern, and when the raw link is not a
+   * canonical lowercase uuid.
    */
   proposal: ConcernProposal | null;
   createdAt: string;

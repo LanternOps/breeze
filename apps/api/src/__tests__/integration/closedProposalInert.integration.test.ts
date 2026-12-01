@@ -19,11 +19,20 @@
  * each refusal is pinned to its expected shape so a fixture crash cannot pass
  * as "inert".
  *
- * Two more cases pin C1 rows 5-6 on non-Wisp agent intents (Task 8's CAS):
- * an intent cancelled or expired while still `unattempted` gets no cards from
- * a flag-off `attemptPolicyDecision`, and a pending one redelivered twice fans
- * out exactly once. Both fixtures have an eligible approver, so a lost status
- * predicate would show up as approval rows.
+ * More cases pin C1 rows 5-6 on non-Wisp agent intents (the deferred
+ * fan-out CAS requires pending_approval): an intent cancelled or expired while
+ * still `unattempted` gets no cards from a flag-off `attemptPolicyDecision`,
+ * and a pending one redelivered twice fans out exactly once. Those fixtures
+ * have an eligible approver, so a lost status predicate would show up as
+ * approval rows. The zero-approver cases cover the other half: with nobody
+ * eligible, a lost status predicate would reach the no-approver cancel, which
+ * rewrites status and error_code and publishes intent_cancelled.
+ *
+ * `revokeIntentsForSubject` and `cancelOpenFlowRunIntents` are structurally
+ * unreachable for a Wisp row: their selection excludes it (no binding, no
+ * flow run), and their status predicates are pinned by
+ * actionIntentStatusWriters.contract.test.ts. Their cases here only show the
+ * call leaves the closed row alone.
  *
  * `bumpPlanRevisionInTx` and the task-dispatch claims need a task-linked
  * intent, which a Wisp proposal never is (`action_intents_task_link_chk`);
@@ -46,6 +55,8 @@ import {
   approvalRequests,
   devices,
   intentOutbox,
+  organizationUsers,
+  userNotifications,
   wispGrantRevisions,
   wispGrants,
 } from '../../db/schema';
@@ -195,10 +206,12 @@ async function seedFixture(): Promise<Fixture> {
       effective: effectivePolicyFields(),
       resolvedAt: new Date().toISOString(),
     };
+    // An assessment run is device-less, as admission creates it; a proposal
+    // names its device through the intent's scope.
     const [assessmentRun] = await db.insert(aiAgentRuns).values({
       agentId: agent!.id,
       orgId: org.id,
-      deviceId: device.id,
+      deviceId: null,
       triggerKind: 'schedule',
       dedupeKey: `closed-proposal-assessment-${randomUUID()}`,
       modeAtStart: 'shadow',
@@ -234,10 +247,11 @@ async function seedFixture(): Promise<Fixture> {
   };
 }
 
+/** The ai_agent principal of the (device-less) assessment run. */
 function agentAuthFor(fx: Fixture, runId: string): AuthContext {
   return buildAgentAuthContext(
     { id: fx.agent.id, orgId: null, partnerId: fx.partner.id, name: fx.agent.name, kind: 'triage' },
-    { id: runId, orgId: fx.org.id, deviceId: fx.device.id, deviceSiteId: fx.site.id },
+    { id: runId, orgId: fx.org.id, deviceId: null, deviceSiteId: null },
     { id: fx.org.id, partnerId: fx.partner.id },
   );
 }
@@ -279,6 +293,7 @@ async function seedClosed(fx: Fixture, variant: Variant): Promise<string> {
       input: restartInput(fx),
       source: 'ai_agent',
       orgId: fx.org.id,
+      scope: { deviceId: fx.device.id },
       reason: 'Closed proposal inert test',
       wispAssessment: { level: 'record_only', reason: 'grant_live', ordinal: 0, concernId: null },
     });
@@ -333,7 +348,12 @@ async function childCounts(intentId: string) {
     const [approvals] = await db.select({ n: count() }).from(approvalRequests).where(eq(approvalRequests.intentId, intentId));
     const [outbox] = await db.select({ n: count() }).from(intentOutbox).where(eq(intentOutbox.intentId, intentId));
     const [exposure] = await db.select({ n: count() }).from(aiUnattendedExposure).where(eq(aiUnattendedExposure.intentId, intentId));
-    return { approvals: approvals!.n, outbox: outbox!.n, exposure: exposure!.n };
+    // Bell rows about this intent: producers stamp its id in `metadata`
+    // (approval request) or in `dedupe_key` (policy-authorized, outcome).
+    const [notifications] = await db.select({ n: count() }).from(userNotifications).where(sql`
+      ${userNotifications.metadata}->>'intentId' = ${intentId}
+      OR ${userNotifications.dedupeKey} LIKE ${`%:${intentId}%`}`);
+    return { approvals: approvals!.n, outbox: outbox!.n, exposure: exposure!.n, notifications: notifications!.n };
   });
 }
 
@@ -356,7 +376,7 @@ function expectClosedShape(snap: Snapshot, variant: Variant): void {
   expect(snap.row.decidedByUserId).toBeNull();
   expect(snap.row.decidedVia).toBeNull();
   expect(snap.row.releaseBy).toBeNull();
-  expect(snap.counts).toEqual({ approvals: 0, outbox: 0, exposure: 0 });
+  expect(snap.counts).toEqual({ approvals: 0, outbox: 0, exposure: 0, notifications: 0 });
 }
 
 /**
@@ -583,14 +603,18 @@ const PATHS: PathCase[] = [
     },
   },
   {
-    name: 'C1 row 11: revokeIntentsForSubject',
+    // Structurally unreachable for a Wisp row (selection excludes it; the
+    // status predicate is pinned by actionIntentStatusWriters.contract).
+    name: 'C1 row 11: revokeIntentsForSubject (structurally unreachable for a Wisp row: selection excludes it; status predicate pinned by actionIntentStatusWriters.contract)',
     call: async ({ fx }) => {
       const result = await revokeIntentsForSubject({ orgId: fx.org.id, bindingIds: [randomUUID()], verificationId: randomUUID() });
       expect(result).toEqual({ cancelled: [], alreadyExecuting: [], alreadyDispatched: [] });
     },
   },
   {
-    name: 'C1 row 13: cancelOpenFlowRunIntents',
+    // Structurally unreachable for a Wisp row (selection excludes it; the
+    // status predicate is pinned by actionIntentStatusWriters.contract).
+    name: 'C1 row 13: cancelOpenFlowRunIntents (structurally unreachable for a Wisp row: selection excludes it; status predicate pinned by actionIntentStatusWriters.contract)',
     call: async ({ fx }) => {
       expect(await sys(() => cancelOpenFlowRunIntents([fx.assessmentRun.id]))).toBe(0);
     },
@@ -654,7 +678,7 @@ describe.each<Variant>(['record_only', 'refused'])('a closed %s proposal is iner
     const extra = path.prepare ? await path.prepare({ fx, intentId }) : {};
     const before = await snapshotOf(intentId);
     // A forged approval row is part of this path's own seeding, so it is in the baseline.
-    expect(before.counts).toEqual({ approvals: extra.forgedApprovalId ? 1 : 0, outbox: 0, exposure: 0 });
+    expect(before.counts).toEqual({ approvals: extra.forgedApprovalId ? 1 : 0, outbox: 0, exposure: 0, notifications: 0 });
     const ctx: PathCtx = { fx, intentId, before, ...extra };
 
     await path.call(ctx);
@@ -664,7 +688,7 @@ describe.each<Variant>(['record_only', 'refused'])('a closed %s proposal is iner
 });
 
 // ---------------------------------------------------------------------------
-// C1 rows 5-6 on non-Wisp agent intents (Task 8's CAS)
+// C1 rows 5-6 on non-Wisp agent intents (the deferred fan-out CAS)
 // ---------------------------------------------------------------------------
 
 /**
@@ -761,5 +785,45 @@ describe('C1 rows 5-6: a terminal intent still marked unattempted gets no fan-ou
 
     await attemptPolicyDecision(intentId);
     await expectUnchanged(intentId, first, 'second intent_created delivery');
+  });
+
+  /** intent_cancelled outbox rows for the intent: the no-approver cancel publishes one. */
+  const cancelledOutboxRows = (intentId: string) => sys(async () => {
+    const [row] = await db.select({ n: count() }).from(intentOutbox)
+      .where(and(eq(intentOutbox.intentId, intentId), eq(intentOutbox.eventType, 'intent_cancelled')));
+    return row!.n;
+  });
+
+  it.each<[string, (fx: Fixture, id: string) => Promise<ActionIntentStatus>]>([
+    ['cancelActionIntent wins the race', async (fx, id) => {
+      await cancelActionIntent(approverAuth(fx), id);
+      return 'cancelled';
+    }],
+    ['the expiry reaper wins the race', async (_fx, id) => {
+      await expireDeadlines(id);
+      expect(await sys(() => reapExpiredIntents())).toBeGreaterThanOrEqual(1);
+      return 'expired';
+    }],
+  ])('zero eligible approvers: %s, then a flag-off attemptPolicyDecision changes nothing', async (_label, terminate) => {
+    const fx = await seedFixture();
+    const intentId = await seedUnattemptedAgentIntent(fx);
+    const expectedStatus = await terminate(fx, intentId);
+    // The fixture's only eligible approver leaves the org: nobody can decide.
+    await getTestDb().delete(organizationUsers)
+      .where(and(eq(organizationUsers.userId, fx.approver.id), eq(organizationUsers.orgId, fx.org.id)));
+
+    const before = await snapshotOf(intentId);
+    expect(before.row.status).toBe(expectedStatus);
+    expect(before.row.policyDecisionState).toBe('unattempted');
+    // The no-approver cancel would write this code; the terminal row holds another.
+    expect(before.row.errorCode).not.toBe('no_eligible_approvers');
+    expect(before.counts.approvals).toBe(0);
+    const cancelledBefore = await cancelledOutboxRows(intentId);
+
+    vi.stubEnv(POLICY_DECIDE_FLAG, 'false');
+    await expect(attemptPolicyDecision(intentId)).resolves.toBeUndefined();
+
+    await expectUnchanged(intentId, before, 'flag-off attemptPolicyDecision on a terminal unattempted intent with no approver');
+    expect(await cancelledOutboxRows(intentId)).toBe(cancelledBefore);
   });
 });

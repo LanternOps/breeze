@@ -49,7 +49,7 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { ASSESSMENT_AUTONOMY_LEVELS, type AssessmentAutonomyLevel, wispActivityQuerySchema, wispTimelineQuerySchema } from '@breeze/shared';
+import { toAssessmentAutonomyLevel, type AssessmentAutonomyLevel, wispActivityQuerySchema, wispTimelineQuerySchema } from '@breeze/shared';
 import { aiArtifactCaptureEnabled } from '../config/env';
 import { db } from '../db';
 import { readOwnPartnerAxisRows } from '../db/partnerAxisRead';
@@ -239,9 +239,7 @@ export async function loadOwnThread(c: Context): Promise<OwnThread | null> {
       unattendedReadsPinned: row.grantUnattendedReadsPinned === true,
       summaryRefine: row.grantSummaryRefine === true,
       // The CHECK names the four levels; anything else reads as the lowest.
-      assessmentAutonomy: (ASSESSMENT_AUTONOMY_LEVELS as readonly string[]).includes(row.grantAssessmentAutonomy)
-        ? row.grantAssessmentAutonomy
-        : 'record_only',
+      assessmentAutonomy: toAssessmentAutonomyLevel(row.grantAssessmentAutonomy),
     },
   };
 }

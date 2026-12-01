@@ -4,14 +4,17 @@ import {
   ASSESSMENT_AUTONOMY_RANK,
   ASSESSMENT_AUTONOMY_REASON_MAX,
   ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS,
+  ASSESSMENT_AUTONOMY_TERMS,
   CONCERN_PROPOSAL_STATES,
   WISP_PROPOSAL_IDEMPOTENCY_PREFIX,
   WISP_PROPOSAL_REFUSAL_CODES,
   WISP_RECORD_ONLY_ERROR_CODE,
   WISP_REFUSED_ERROR_PREFIX,
   deriveConcernProposalState,
+  isSelectableAssessmentAutonomyLevel,
   minAutonomyLevel,
   parseWispClosedErrorCode,
+  toAssessmentAutonomyLevel,
   wispProposalIdempotencyKey,
   wispRefusedErrorCode,
 } from '../index';
@@ -27,6 +30,27 @@ describe('assessment autonomy levels', () => {
 
   it('offers only the built levels', () => {
     expect([...ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS]).toEqual(['record_only', 'ask']);
+  });
+
+  it('accepts only a selectable level from untrusted input', () => {
+    expect(isSelectableAssessmentAutonomyLevel('record_only')).toBe(true);
+    expect(isSelectableAssessmentAutonomyLevel('ask')).toBe(true);
+    for (const v of ['act_within_policy', 'full_auto', 'ASK', '', null, undefined, 1, {}, ['ask']]) {
+      expect(isSelectableAssessmentAutonomyLevel(v)).toBe(false);
+    }
+  });
+
+  it('reads an unknown level as record_only (fails closed)', () => {
+    for (const level of ASSESSMENT_AUTONOMY_LEVELS) expect(toAssessmentAutonomyLevel(level)).toBe(level);
+    for (const v of ['autonomous', 'Ask', '', null, undefined, 3, {}, ['ask']]) {
+      expect(toAssessmentAutonomyLevel(v)).toBe('record_only');
+    }
+  });
+
+  it('names the resolver terms', () => {
+    expect([...ASSESSMENT_AUTONOMY_TERMS]).toEqual([
+      'agent_policy', 'grant_revision', 'grant_live', 'admission', 'operation', 'rollout_flag', 'not_built',
+    ]);
   });
 
   it('caps the resolver reason at 200 characters', () => {

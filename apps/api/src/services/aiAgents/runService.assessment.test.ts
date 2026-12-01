@@ -306,17 +306,37 @@ describe('admission records the assessment autonomy level (wave map C2, Admissio
     expect(insertedRun().policySnapshot).not.toHaveProperty('wispAssessmentAutonomy');
   });
 
-  it('still forces shadow for an assessment at every level', async () => {
-    for (const live of ['record_only', 'ask', 'act_within_policy', 'full_auto'] as const) {
-      const snap = snapshot([]);
-      snap.effective.mode = 'act';
-      resolveEffectiveAgentSystem.mockResolvedValue(snap);
-      resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: live, live } }));
-      dbMockState.insertValues = [];
-      seedAdmission();
-      await expect(createAndEnqueueAgentRun(input({ dedupeKey: `wisp:assess-${live}` }))).resolves.toMatchObject({ created: true });
-      expect(insertedRun().modeAtStart, live).toBe('shadow');
-      expect(insertedRun().policySnapshot.wispAssessmentAutonomy, live).toBeDefined();
+  // The admitted level per live level, from the C2 rules: the minimum of the
+  // live level and the pinned revision's (an absent pin reads 'ask'), clamped
+  // to the highest built level ('ask'); a tie names the live term first.
+  const ADMITTED = {
+    pinned: {
+      record_only: { level: 'record_only', limitedBy: null, reason: 'grant_live:record_only' },
+      ask: { level: 'ask', limitedBy: null, reason: 'grant_live:ask' },
+      act_within_policy: { level: 'ask', limitedBy: 'not_built', reason: 'not_built:act_within_policy' },
+      full_auto: { level: 'ask', limitedBy: 'not_built', reason: 'not_built:full_auto' },
+    },
+    unpinned: {
+      record_only: { level: 'record_only', limitedBy: null, reason: 'grant_live:record_only' },
+      ask: { level: 'ask', limitedBy: null, reason: 'grant_live:ask' },
+      act_within_policy: { level: 'ask', limitedBy: 'grant_revision', reason: 'grant_revision:ask' },
+      full_auto: { level: 'ask', limitedBy: 'grant_revision', reason: 'grant_revision:ask' },
+    },
+  } as const;
+
+  it('still forces shadow for an assessment at every level, and stamps the exact admitted level', async () => {
+    for (const pin of ['pinned', 'unpinned'] as const) {
+      for (const live of ['record_only', 'ask', 'act_within_policy', 'full_auto'] as const) {
+        const snap = snapshot([]);
+        snap.effective.mode = 'act';
+        resolveEffectiveAgentSystem.mockResolvedValue(snap);
+        resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: pin === 'pinned' ? live : null, live } }));
+        dbMockState.insertValues = [];
+        seedAdmission();
+        await expect(createAndEnqueueAgentRun(input({ dedupeKey: `wisp:assess-${pin}-${live}` }))).resolves.toMatchObject({ created: true });
+        expect(insertedRun().modeAtStart, `${pin} ${live}`).toBe('shadow');
+        expect(insertedRun().policySnapshot.wispAssessmentAutonomy, `${pin} ${live}`).toEqual(ADMITTED[pin][live]);
+      }
     }
   });
 });

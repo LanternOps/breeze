@@ -93,6 +93,8 @@ vi.mock('./memoryBroker', () => ({ rememberForGrant: h.rememberForGrant }));
 vi.mock('../sentry', () => ({ captureException: h.captureException }));
 vi.mock('./nudgeResolved', () => ({ notifyNudgeResolved: h.notifyNudgeResolved }));
 
+import { deriveConcernProposalState } from '@breeze/shared';
+import { actionIntentStatusEnum } from '../../db/schema/actionIntents';
 import { getCurrentDbAccessContext, runOutsideDbContext } from '../../db';
 import { CeilingViolationError, GrantInactiveError, type GrantCeiling } from './grantAuthority';
 import {
@@ -487,6 +489,10 @@ describe('listConcernsForCeiling — the linked proposal', () => {
     ['completed', null, 'done', false],
     ['cancelled', 'wisp_record_only', 'would_do', false],
     ['cancelled', 'wisp_refused:target_not_in_org', 'refused', false],
+    ['executing', null, 'accepted', false],
+    ['failed', null, 'failed', false],
+    ['cancelled', null, 'withdrawn', false],
+    ['cancelled', 'no_eligible_approvers', 'withdrawn', false],
   ] as const)('a %s intent (error %s) → state %s; approval link only while pending (%s)', async (status, errorCode, state, linked) => {
     h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
     h.selectRows.push([intentRow({ status, errorCode })]);
@@ -509,8 +515,18 @@ describe('listConcernsForCeiling — the linked proposal', () => {
 
   it.each([
     ['policy', null, 'policy'],
+    // The other automated lanes: no person decided (decided_by_user_id null).
+    ['ticket_autonomy', null, 'policy'],
+    ['script_reviewer', null, 'policy'],
     [null, U1, 'person'],
     ['person', U1, 'person'],
+    // A person's decision channel still reads as a person after that user is
+    // deleted (decided_by_user_id is ON DELETE SET NULL).
+    ['session_tap', null, 'person'],
+    ['webauthn_platform', null, 'person'],
+    ['mobile_hw_key', null, 'person'],
+    ['plan_approval', null, 'person'],
+    ['a_future_channel', null, 'person'],
     [null, null, null],
   ] as const)('decided_via %s, decided_by_user_id %s → decidedBy %s', async (decidedVia, decidedByUserId, decidedBy) => {
     h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
@@ -659,5 +675,18 @@ describe('isLiveConcernRaisedByGrant', () => {
   it('is false WITHOUT a query when the ceiling can see no concerns', async () => {
     expect(await isLiveConcernRaisedByGrant(ceiling({ orgIds: new Set() }), C1)).toBe(false);
     expect(h.calls).toEqual([]);
+  });
+});
+
+// A new action_intents status must not silently read as "withdrawn" on a
+// concern card: only `cancelled` (without a closed-proposal code) may.
+describe('deriveConcernProposalState over every action_intents status', () => {
+  it('maps every status but cancelled to a state other than withdrawn', () => {
+    expect(actionIntentStatusEnum.length).toBeGreaterThanOrEqual(8);
+    const withdrawn = actionIntentStatusEnum.filter(
+      (status) => status !== 'cancelled' && deriveConcernProposalState({ status, errorCode: null }) === 'withdrawn',
+    );
+    expect(withdrawn).toEqual([]);
+    expect(deriveConcernProposalState({ status: 'cancelled', errorCode: null })).toBe('withdrawn');
   });
 });

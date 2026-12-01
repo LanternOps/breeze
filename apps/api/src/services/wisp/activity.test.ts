@@ -448,6 +448,16 @@ describe('listActivity — intent rows by state', () => {
     expect((await only(intent({ status, errorCode }))).title).toBe(title);
   });
 
+  it.each([
+    ['pending_approval', null, 'Waiting for approval'],
+    ['cancelled', 'wisp_record_only', 'Not sent for approval (Record only)'],
+    ['cancelled', 'wisp_refused:target_not_in_org', 'Not sent: target not in org'],
+    ['cancelled', 'wisp_refused:a_code_this_build_does_not_know', 'Not sent: create refused'],
+    ['rejected', null, 'rejected'],
+  ])('%s (error %s) has detail "%s", never "cancelled" for a closed proposal', async (status, errorCode, detail) => {
+    expect((await only(intent({ status, errorCode }))).detail).toBe(detail);
+  });
+
   it('a pending row keeps its approvals link', async () => {
     const item = await only(intent({ status: 'pending_approval', triggerKey: `wisp_assessment:concern:${C9}` }), T1);
     expect(item.href).toBe(`/approvals#intent-${uid(1)}`);

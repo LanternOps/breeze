@@ -963,4 +963,59 @@ describe('assessment autonomy (#12956 W01): no revision writer pins a level', ()
     }
     expect(counts).toEqual({ [path.join('services', 'wisp', 'grants.ts')]: 2 });
   });
+
+  it("services/wisp/grants.ts updateGrantSettings is the only writer of a grant's assessment autonomy", () => {
+    const SRC = path.resolve(__dirname, '..', '..');
+    const EE = path.resolve(SRC, '..', '..', '..', 'ee');
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) {
+          if (name === '__tests__' || name === 'node_modules' || name === 'dist') continue;
+          walk(full, out);
+        } else if (name.endsWith('.ts') && !/\.(test|spec)\.ts$/.test(name) && !name.endsWith('.d.ts')) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+    /** The balanced-paren argument text starting at `open` (the index just after a `(`). */
+    const argAt = (src: string, open: number): string => {
+      let depth = 1;
+      let i = open;
+      while (i < src.length && depth > 0) {
+        if (src[i] === '(') depth += 1;
+        else if (src[i] === ')') depth -= 1;
+        i += 1;
+      }
+      return src.slice(open, i - 1);
+    };
+    const enclosingFunction = (src: string, at: number): string =>
+      [...src.slice(0, at).matchAll(/(?:async\s+)?function\s+(\w+)/g)].at(-1)?.[1] ?? '<module>';
+
+    const files = [...walk(SRC), ...(existsSync(EE) ? walk(EE) : [])];
+    expect(files.length).toBeGreaterThan(100);
+    const UPDATE = /\bupdate\(\s*(?:\w+\.)?wispGrants\s*\)\s*\.set\(/g;
+    const RAW = /\bUPDATE\s+(?:public\.)?wisp_grants\b[^;`]*?\bassessment_autonomy\b/gi;
+    const writers: string[] = [];
+    let updates = 0;
+    for (const file of files) {
+      const src = readFileSync(file, 'utf8');
+      const rel = path.relative(SRC, file);
+      for (const m of src.matchAll(UPDATE)) {
+        updates += 1;
+        const arg = argAt(src, m.index! + m[0].length).trim();
+        // An inline object names the column itself; an identifier is followed
+        // to its own assignments in the same file.
+        const writes = /^\w+$/.test(arg)
+          ? new RegExp(`\\b${arg}\\.assessmentAutonomy\\s*=|\\b${arg}\\b[^=;]*=\\s*\\{[^;]*\\bassessmentAutonomy\\b`).test(src)
+          : /\bassessmentAutonomy\b/.test(arg);
+        if (writes) writers.push(`${rel}:${enclosingFunction(src, m.index!)}`);
+      }
+      for (const m of src.matchAll(RAW)) writers.push(`${rel}:${enclosingFunction(src, m.index!)}`);
+    }
+    // Guard against a vacuous pass: the scan must see the grant updates.
+    expect(updates).toBeGreaterThanOrEqual(5);
+    expect(writers).toEqual([`${path.join('services', 'wisp', 'grants.ts')}:updateGrantSettings`]);
+  });
 });

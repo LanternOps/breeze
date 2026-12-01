@@ -36,7 +36,8 @@ const LINK_MAX = 500;
 /**
  * The web link of a digest (#12956 W01): the thread, with the concerns behind
  * the digest in the hash — `/ai/wisp/thread/:threadId#review=:id1,:id2,…`
- * (a contract with the web's `parseReviewHash`). The ids keep the order given
+ * (a contract with the web's review-hash parser (#12974,
+ * apps/web/src/components/wisp/wispThreadHash.ts)). The ids keep the order given
  * (the digest's severity order); malformed ids are dropped and repeats
  * collapsed BEFORE the `DIGEST_REVIEW_MAX` cut, and ids stop being added once
  * the next would push the link past 500 characters. No valid id left → the

@@ -13,10 +13,11 @@
  * A level that is not built cannot be selected: only
  * `ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS` is accepted from a person.
  *
- * Every proposal is exactly one `action_intents` row, identified by its run and
- * its ordinal in that run. A proposal nobody may accept (Record only, or
- * refused) is stored already terminal (`cancelled`), and its `error_code`
- * says why: `wisp_record_only`, or `wisp_refused:<refusal code>`.
+ * A proposal that is stored is exactly one `action_intents` row, identified by
+ * its run and its ordinal in that run. Proposals past the per-run row ceiling,
+ * and proposals hit by a fault, store nothing. A proposal nobody may accept
+ * (Record only, or refused) is stored already terminal (`cancelled`), and its
+ * `error_code` says why: `wisp_record_only`, or `wisp_refused:<refusal code>`.
  */
 
 export const ASSESSMENT_AUTONOMY_LEVELS = ['record_only', 'ask', 'act_within_policy', 'full_auto'] as const;
@@ -30,8 +31,36 @@ export const ASSESSMENT_AUTONOMY_RANK: Readonly<Record<AssessmentAutonomyLevel, 
 });
 
 /** The levels a person may choose. Widened only when a level is built. */
-export const ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS = ['record_only', 'ask'] as const;
+export const ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS = ['record_only', 'ask'] as const satisfies readonly AssessmentAutonomyLevel[];
 export type SelectableAssessmentAutonomyLevel = (typeof ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS)[number];
+
+const LEVEL_SET: ReadonlySet<unknown> = new Set(ASSESSMENT_AUTONOMY_LEVELS);
+const SELECTABLE_SET: ReadonlySet<unknown> = new Set(ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS);
+
+/** True only for a level a person may choose today. */
+export function isSelectableAssessmentAutonomyLevel(value: unknown): value is SelectableAssessmentAutonomyLevel {
+  return SELECTABLE_SET.has(value);
+}
+
+/**
+ * Reads a stored or untrusted level. A value outside the four levels (a corrupt
+ * snapshot or row) reads as `record_only`, never higher.
+ */
+export function toAssessmentAutonomyLevel(value: unknown): AssessmentAutonomyLevel {
+  return LEVEL_SET.has(value) ? (value as AssessmentAutonomyLevel) : 'record_only';
+}
+
+/** The terms the assessment autonomy resolver can name as the one that limited a level. */
+export const ASSESSMENT_AUTONOMY_TERMS = [
+  'agent_policy',
+  'grant_revision',
+  'grant_live',
+  'admission',
+  'operation',
+  'rollout_flag',
+  'not_built',
+] as const;
+export type AssessmentAutonomyTermName = (typeof ASSESSMENT_AUTONOMY_TERMS)[number];
 
 /** The lower of two levels. Every term that limits autonomy combines this way. */
 export function minAutonomyLevel(a: AssessmentAutonomyLevel, b: AssessmentAutonomyLevel): AssessmentAutonomyLevel {
@@ -59,6 +88,8 @@ export function wispProposalIdempotencyKey(runId: string, ordinal: number): stri
 /**
  * Why a proposal was stored closed instead of being sent. Each code is a
  * deterministic outcome for that proposal; a transient fault stores nothing.
+ * `standing_instruction_unverified` fails closed: the standing-instruction
+ * check could not run, so the proposal is refused rather than sent.
  * `create_refused` is the reserved catch-all for a refusal not named here.
  */
 export const WISP_PROPOSAL_REFUSAL_CODES = [
@@ -169,7 +200,12 @@ export interface ConcernProposal {
   actionName: string;
   /** The intent's server-built `target_summary`. */
   targetSummary: string;
-  /** Who accepted or declined it; `null` while undecided or when nobody decided. */
+  /**
+   * Who decided it: `'policy'` when Breeze's automation decided (policy, or an
+   * automated approval lane); `'person'` when a person did (even if that user
+   * was since deleted); `null` while undecided or when nobody decided
+   * (expired, withdrawn, closed).
+   */
   decidedBy: 'person' | 'policy' | null;
   /** The refusal code when `state` is `refused`, else `null`. */
   refusal: WispProposalRefusalCode | null;

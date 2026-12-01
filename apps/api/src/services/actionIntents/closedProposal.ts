@@ -26,14 +26,14 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import {
-  ASSESSMENT_AUTONOMY_LEVELS,
   ASSESSMENT_AUTONOMY_REASON_MAX,
   WISP_PROPOSAL_REFUSAL_CODES,
+  isSelectableAssessmentAutonomyLevel,
   serializeAiOrigin,
   wispAssessmentTriggerKey,
   wispProposalIdempotencyKey,
   wispRefusedErrorCode,
-  type AssessmentAutonomyLevel,
+  type SelectableAssessmentAutonomyLevel,
   type WispProposalRefusalCode,
 } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -45,6 +45,7 @@ import { canonicalizeArguments, computeArgumentDigest } from './canonicalize';
 import { CLOSED_PROPOSAL_LIFECYCLE, closedProposalLifecycle } from './closedProposalLifecycle';
 import { ActionIntentError } from './intentService';
 import { recordActionIntentEvent } from './metrics';
+import type { RunScriptGroupTargetErrorCode } from './runScriptGroupTarget';
 
 // ---------------------------------------------------------------------------
 // Lifecycle (wave map C1, "Representation")
@@ -52,15 +53,55 @@ import { recordActionIntentEvent } from './metrics';
 
 // The lifecycle constant lives in the leaf module closedProposalLifecycle.ts
 // (imported above), so intentService.ts can share it without importing this
-// file. Re-exported here so existing importers keep working.
+// file. Re-exported here so tests can import every closed-proposal symbol from
+// one place.
 export { CLOSED_PROPOSAL_LIFECYCLE, closedProposalLifecycle };
 
 // ---------------------------------------------------------------------------
 // Refusal or fault (wave map C1b)
 // ---------------------------------------------------------------------------
 
+/**
+ * `run_script { groupId }` resolution refusals (runScriptGroupTarget.ts),
+ * re-thrown by `createActionIntent` with their own code. Each is a property of
+ * the proposal's arguments and the org's groups, so the same proposal fails
+ * the same way every run: the target cannot be resolved.
+ */
+const RUN_SCRIPT_GROUP_TARGET_REFUSALS = [
+  'group_target_invalid',
+  'group_target_not_found',
+  'group_target_no_targets',
+  'group_target_partner_unsupported',
+  'group_target_too_large',
+  'group_target_out_of_scope',
+] as const satisfies readonly RunScriptGroupTargetErrorCode[];
+
+/**
+ * `diagnose_connectivity` proposal refusals (topology/aiDiagnosticApproval.ts,
+ * including the gate codes it passes through), re-thrown by
+ * `createActionIntent` with their own code. An assessment's ai_agent principal
+ * is always refused `topology_session_required` (only a person's topology
+ * session may propose one); every code is deterministic for the proposal, and
+ * a database error there is not one of these codes, so it stays a fault.
+ * `topology_site_mismatch` is mapped with the literal throws below. The
+ * coverage test reads this family's codes from source.
+ */
+const TOPOLOGY_PROPOSAL_REFUSALS = [
+  'topology_session_required',
+  'topology_site_unavailable',
+  'topology_ai_disabled',
+  'ai_not_configured',
+  'topology_permission_denied',
+  'diagnostics_disabled',
+  'graph_revision_changed',
+  'diagnostic_not_plannable',
+  'invalid_input',
+] as const;
+
 /** A `createActionIntent` code that is deterministic for the proposal, and the C1a code it is stored as. */
 const REFUSAL_BY_ERROR_CODE: Readonly<Record<string, WispProposalRefusalCode>> = Object.freeze({
+  ...Object.fromEntries(RUN_SCRIPT_GROUP_TARGET_REFUSALS.map((code) => [code, 'target_unresolved' as const])),
+  ...Object.fromEntries(TOPOLOGY_PROPOSAL_REFUSALS.map((code) => [code, 'create_refused' as const])),
   agent_policy_denied: 'agent_policy_denied',
   tool_blocked: 'tool_blocked',
   coordinator_carrier_only: 'tool_blocked',
@@ -143,7 +184,9 @@ export interface RecordRefusedProposalInput {
   reason: string;
   tier: number;
   refusal: WispProposalRefusalCode;
-  level: AssessmentAutonomyLevel;
+  /** Only a level a person may choose today, as for `createActionIntent`. */
+  level: SelectableAssessmentAutonomyLevel;
+  /** The resolver's reason, 1..ASSESSMENT_AUTONOMY_REASON_MAX characters. */
   levelReason: string;
   concernId: string | null;
   /** Only a target `resolveProposalDeviceTarget` resolved and validated (wave map C5); else null. */
@@ -154,7 +197,6 @@ export interface RecordRefusedProposalInput {
 const ACTION_IDENTIFIER = /^[a-z][a-z0-9_]{0,63}$/;
 const ACTION_NAME_MAX = 255; // action_intents.action_name varchar(255)
 const REFUSAL_CODE_SET: ReadonlySet<string> = new Set(WISP_PROPOSAL_REFUSAL_CODES);
-const LEVEL_SET: ReadonlySet<string> = new Set(ASSESSMENT_AUTONOMY_LEVELS);
 const TARGET_NOT_RESOLVED = 'Target not resolved';
 
 function invalid(message: string): never {
@@ -175,7 +217,8 @@ function clampTier(tier: number): number {
  * Stores a refused Wisp proposal closed, under the proposal's one identity
  * (run, ordinal). Atomic on `action_intents_wisp_proposal_uq`: a second writer
  * of the same identity (any outcome, any status) gets the existing row back
- * with `replayed: true`. There is no lookup before the insert.
+ * with `replayed: true`. There is no read of an existing proposal row before
+ * the insert.
  *
  * Only the `ai_agent` principal of a run with `profile = 'assessment'` and a
  * grant may stamp `trigger_kind = 'wisp_assessment'` (wave map C4); the run is
@@ -190,8 +233,12 @@ export async function recordRefusedProposal(input: RecordRefusedProposalInput): 
   }
   if (!Number.isInteger(input.ordinal) || input.ordinal < 0) invalid('Proposal ordinal must be a non-negative integer');
   if (!REFUSAL_CODE_SET.has(input.refusal)) invalid('Unknown refusal code');
-  if (!LEVEL_SET.has(input.level)) invalid('Unknown assessment autonomy level');
-  if (typeof input.levelReason !== 'string' || input.levelReason.length > ASSESSMENT_AUTONOMY_REASON_MAX) {
+  if (!isSelectableAssessmentAutonomyLevel(input.level)) invalid('Assessment autonomy level is not selectable');
+  if (
+    typeof input.levelReason !== 'string'
+    || input.levelReason.length === 0
+    || input.levelReason.length > ASSESSMENT_AUTONOMY_REASON_MAX
+  ) {
     invalid('Assessment autonomy reason is missing or too long');
   }
   if (!Number.isFinite(input.tier)) invalid('Proposal tier must be a finite number');
@@ -270,8 +317,9 @@ export async function recordRefusedProposal(input: RecordRefusedProposalInput): 
           impactSummary: `Not sent for approval: ${input.refusal}`,
           reason: input.reason || null,
           riskTier: clampTier(input.tier),
-          // Never classified (no guardrail ran) and never decided: the
-          // strictest scope, and the column default for the version.
+          // Never decided, so the strictest approval scope. The row is never
+          // classified for approval either: classification_version keeps its
+          // column default (0).
           approvalScope: 'four_eyes',
           idempotencyKey,
           correlationId: randomUUID(),

@@ -15,18 +15,17 @@
  */
 import { eq } from 'drizzle-orm';
 import {
-  ASSESSMENT_AUTONOMY_LEVELS,
   ASSESSMENT_AUTONOMY_RANK,
   ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS,
+  ASSESSMENT_AUTONOMY_TERMS,
+  toAssessmentAutonomyLevel,
   type AssessmentAutonomyLevel,
 } from '@breeze/shared';
 import { db } from '../../db';
 import { wispGrants } from '../../db/schema/wisp';
 import { inSystemContext, type GrantCeiling } from './grantAuthority';
 
-export type AssessmentAutonomyTerm =
-  | 'agent_policy' | 'grant_revision' | 'grant_live' | 'admission'
-  | 'operation' | 'rollout_flag' | 'not_built';
+export type AssessmentAutonomyTerm = (typeof ASSESSMENT_AUTONOMY_TERMS)[number];
 
 export interface AssessmentAutonomyTerms {
   /** ceiling_snapshot.assessmentAutonomy of the run's pinned revision; null = absent = 'ask'. */
@@ -35,7 +34,7 @@ export interface AssessmentAutonomyTerms {
   live: AssessmentAutonomyLevel;
   /** the run's policy_snapshot.wispAssessmentAutonomy.level; null at admission itself. */
   admitted: AssessmentAutonomyLevel | null;
-  /** canonicalPolicyKey of the proposal; null at admission. */
+  /** canonicalPolicyKey of the proposal; null at admission. Unused until the operation term lands (W03). */
   opKey: string | null;
 }
 
@@ -47,12 +46,8 @@ export interface AssessmentAutonomyResolution {
   reason: string;
 }
 
-const LEVEL_SET: ReadonlySet<string> = new Set(ASSESSMENT_AUTONOMY_LEVELS);
-
 /** A value outside the four levels (a corrupt snapshot or row) reads as the lowest, never higher. */
-function asLevel(value: unknown): AssessmentAutonomyLevel {
-  return typeof value === 'string' && LEVEL_SET.has(value) ? (value as AssessmentAutonomyLevel) : 'record_only';
-}
+const asLevel = toAssessmentAutonomyLevel;
 
 /** The highest level a person may choose today; anything above it is not built. */
 const HIGHEST_BUILT: AssessmentAutonomyLevel = ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS.reduce<AssessmentAutonomyLevel>(

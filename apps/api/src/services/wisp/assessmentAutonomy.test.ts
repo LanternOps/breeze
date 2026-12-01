@@ -77,13 +77,18 @@ describe('resolveAssessmentAutonomy', () => {
     }
   });
 
-  it('is never above the live level or a selectable level', () => {
+  it('is never above the live level, the pinned revision, the admitted level or a selectable level', () => {
     for (const live of ASSESSMENT_AUTONOMY_LEVELS) {
       for (const revisionMax of [null, ...ASSESSMENT_AUTONOMY_LEVELS]) {
         for (const admitted of [null, ...ASSESSMENT_AUTONOMY_LEVELS]) {
           const { level } = resolveAssessmentAutonomy(t({ live, revisionMax, admitted }));
-          expect(ASSESSMENT_AUTONOMY_RANK[level]).toBeLessThanOrEqual(ASSESSMENT_AUTONOMY_RANK[live]);
-          expect(ASSESSMENT_AUTONOMY_RANK[level]).toBeLessThanOrEqual(ASSESSMENT_AUTONOMY_RANK.ask);
+          const label = `live ${live}, revision ${revisionMax}, admitted ${admitted}`;
+          expect(ASSESSMENT_AUTONOMY_RANK[level], label).toBeLessThanOrEqual(ASSESSMENT_AUTONOMY_RANK[live]);
+          expect(ASSESSMENT_AUTONOMY_RANK[level], label).toBeLessThanOrEqual(ASSESSMENT_AUTONOMY_RANK[revisionMax ?? 'ask']);
+          if (admitted !== null) {
+            expect(ASSESSMENT_AUTONOMY_RANK[level], label).toBeLessThanOrEqual(ASSESSMENT_AUTONOMY_RANK[admitted]);
+          }
+          expect(ASSESSMENT_AUTONOMY_RANK[level], label).toBeLessThanOrEqual(ASSESSMENT_AUTONOMY_RANK.ask);
         }
       }
     }

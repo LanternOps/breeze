@@ -16,7 +16,7 @@ import {
 } from '@breeze/shared';
 import {
   ASSESSMENT_AUTONOMY_REASON_MAX,
-  ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS,
+  isSelectableAssessmentAutonomyLevel,
   WISP_PROPOSAL_IDEMPOTENCY_PREFIX,
   WISP_RECORD_ONLY_ERROR_CODE,
   wispAssessmentTriggerKey,
@@ -96,6 +96,7 @@ import {
 } from './intentTargetScope';
 import { evaluateTicketAutonomy } from './ticketAutonomy';
 import { createAuditLogAsync } from '../auditService';
+import { isPgUniqueViolation } from '../../utils/pgErrors';
 import { evaluateScriptReviewerAutonomy, type ScriptReviewerDecision } from './scriptReviewerAutonomy';
 import { aiOperatorOperations, aiOperatorTasks } from '../../db/schema/aiOperatorTasks';
 import {
@@ -464,7 +465,8 @@ export interface CreateActionIntentInput {
    * `assessment_autonomy*` columns, and "closed at insert" (`level ===
    * 'record_only'`). A caller `trigger`, an explicit `idempotencyKey`, task,
    * plan-approval, autonomy, sweep-act or coordinator-carrier context
-   * alongside it is refused, so no inconsistent combination can be expressed.
+   * alongside it is refused (`wisp_input_invalid`). The other bindings are
+   * already closed to the ai_agent principal.
    *
    * The insert's ON CONFLICT arbiter is `action_intents_wisp_proposal_uq`
    * (every status): the first stored outcome for (run, ordinal) is final, and a
@@ -1692,7 +1694,6 @@ type WispAssessmentContext = NonNullable<CreateActionIntentInput['wispAssessment
   recordOnly: boolean;
 };
 
-const SELECTABLE_ASSESSMENT_LEVELS: ReadonlySet<string> = new Set(ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS);
 /** Lowercase canonical UUID of any version, the form Postgres returns. */
 const CANONICAL_UUID_ANY_VERSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -1702,7 +1703,8 @@ const CANONICAL_UUID_ANY_VERSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
  * trigger it derives replaces the caller's.
  *
  *  - Every principal (chat, MCP, agent, flow): a caller-supplied key with the
- *    reserved `wisp-proposal:` prefix is refused (`idempotency_key_reserved`).
+ *    reserved `wisp-proposal:` prefix is refused (`idempotency_key_reserved`)
+ *    (when `wispAssessment` is absent).
  *    Otherwise an MCP caller could put a proposal's key in the org first and
  *    hold the live index against it.
  *  - Without `wispAssessment`, a caller trigger of kind `wisp_assessment` is
@@ -1710,8 +1712,8 @@ const CANONICAL_UUID_ANY_VERSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
  *  - With it: the `ai_agent` principal only, its shape, and none of the inputs
  *    it derives or that would give the row a second decision path.
  *
- * The run itself (`profile = 'assessment'` and a grant) is checked after the
- * run load, inside `createActionIntent`.
+ * The run itself (`profile = 'assessment'`, a grant, and no device) is checked
+ * after the run load, inside `createActionIntent`.
  */
 function validateWispAssessmentInput(
   auth: AuthContext,
@@ -1750,7 +1752,7 @@ function validateWispAssessmentInput(
   ) {
     invalid('wispAssessment cannot be combined with task, plan-approval, autonomy, sweep-act or coordinator-carrier context');
   }
-  if (typeof wisp.level !== 'string' || !SELECTABLE_ASSESSMENT_LEVELS.has(wisp.level)) {
+  if (!isSelectableAssessmentAutonomyLevel(wisp.level)) {
     invalid('wispAssessment.level is not a selectable assessment autonomy level');
   }
   if (typeof wisp.reason !== 'string' || wisp.reason.length === 0 || wisp.reason.length > ASSESSMENT_AUTONOMY_REASON_MAX) {
@@ -2417,10 +2419,13 @@ export async function createActionIntent(
     }
     // #12956 W01 (wave map C4): only a run with profile 'assessment' and a
     // grant may stamp trigger_kind 'wisp_assessment'. Checked against the
-    // SERVER row, before any other run-derived check.
-    if (wispAssessment && (loaded.run.profile !== 'assessment' || !loaded.run.grantId)) {
+    // SERVER row, before any other run-derived check. An assessment run is
+    // device-less: the finalizer leaves a proposal with no resolved device
+    // unscoped and relies on the guardrails refusing a mutating call with no
+    // device, which a device-bound run would bypass.
+    if (wispAssessment && (loaded.run.profile !== 'assessment' || !loaded.run.grantId || loaded.run.deviceId)) {
       throw new ActionIntentError(
-        'wispAssessment is only valid for an assessment run under a grant',
+        'wispAssessment is only valid for a device-less assessment run under a grant',
         'wisp_input_invalid',
       );
     }
@@ -3182,9 +3187,11 @@ export async function createActionIntent(
         ? (input.input as { proposalId?: unknown }).proposalId
         : undefined;
       let scriptLaneDecision: ScriptReviewerDecision | null = null;
-      if (recordOnly) {
-        // #12956 W01 (wave map C1): skipped for a Record-only proposal, which
-        // is closed at insert and can be approved by nothing.
+      if (wispAssessment) {
+        // #12956 W01 (wave map C1): skipped for every Wisp proposal. A
+        // Record-only row is closed at insert and can be approved by nothing;
+        // an Ask card waits for a person, never for the script-reviewer lane,
+        // even if a later wave admits assessment runs as `act`.
       } else if (typeof proposalIdArg === 'string' && input.source === 'mcp_api') {
         // MCP proposal runs answer to the partner's MCP ceiling, decided on the
         // MCP route before the call is filed here; a call filed here is one
@@ -3426,7 +3433,7 @@ export async function createActionIntent(
         // committed first row and DO NOTHING wins. Two LIVE (Ask) inserts of
         // the same proposal racing past that pre-check together can still make
         // the loser's live-index check wait on the winner and raise 23505.
-        // That surfaces as `fanout_failed` (the catch below), which wave map
+        // That surfaces as `idempotency_race` (the catch below), which wave map
         // C1b classes as a fault: the loser stores nothing, the winner's row
         // stands, and the identity still has exactly one row. A Record-only or
         // refused row is terminal, outside the live index, so it can only meet
@@ -3694,9 +3701,8 @@ export async function createActionIntent(
       // decisionState (PR-B pointer: intentReleaseWorker.ts's intent_created
       // no-op branch is where a policy-authorized intent's outbox row is
       // eventually consumed differently; not touched in this PR).
-      // #12956 W01 (wave map C1): skipped for a Record-only proposal. The
-      // intent_created consumer would attempt a policy decision on it, and a
-      // closed proposal has no intent_outbox row at all.
+      // Skipped for a Record-only proposal: a closed proposal has no
+      // intent_outbox row at all (wave map C1).
       if (!recordOnly) {
         await db.insert(intentOutbox).values({
           intentId: inserted.id,
@@ -3762,6 +3768,12 @@ export async function createActionIntent(
     // Wrapping it as `fanout_failed` would tell the operator the outbox broke.
     if (err instanceof EffectDigestUnresolvableError) {
       throw new ActionIntentError(err.message, 'effect_digest_unresolvable');
+    }
+    // #12956 W01: two inserts of the same Wisp proposal raced past the arbiter
+    // and the loser hit the live index (see the insert above). A fault, not a
+    // broken outbox: the winner's row stands and the loser stores nothing.
+    if (wispAssessment && isPgUniqueViolation(err, 'action_intents_org_idem_uniq')) {
+      throw new ActionIntentError('A concurrent writer stored this proposal first', 'idempotency_race');
     }
     console.error('[intentService] action intent creation transaction failed (rolled back):', err);
     throw new ActionIntentError(

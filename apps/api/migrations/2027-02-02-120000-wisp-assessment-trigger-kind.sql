@@ -1,7 +1,7 @@
 -- #12956 / Wisp autonomy ladder W01: the trigger kind, the level and the
--- identity of a Wisp assessment proposal (wave map C1, C2, C4). Every
--- assessment proposal is exactly one action_intents row at every level, and
--- that row says which level it was decided at.
+-- identity of a Wisp assessment proposal (wave map C1, C2, C4). Each
+-- assessment proposal within the run's row ceiling is at most one
+-- action_intents row, and that row says which level it was decided at.
 --
 --   * trigger_kind 'wisp_assessment' (C4) marks a row filed by the assessment
 --     finalizer. The three trigger-kind CHECKs from
@@ -14,75 +14,69 @@
 --     reason (ASSESSMENT_AUTONOMY_REASON_MAX = 200). The origin CHECK pairs
 --     them with the kind: a wisp_assessment row carries both, no other row
 --     carries either. Both are immutable content (deny-list below).
---   * action_intents_wisp_proposal_uq (C1) makes one row per proposal atomic
---     in every status: the identity is (run, ordinal), keyed
---     'wisp-proposal:<run>:<ordinal>'. Unlike action_intents_org_idem_uniq it
---     is not limited to live statuses, so a proposal stored closed (Record
---     only, or refused) still holds its identity. Writers name it as their
---     ON CONFLICT arbiter.
+--   * action_intents_wisp_proposal_uq (C1) makes at most one row per proposal
+--     (run, ordinal) in every status, keyed 'wisp-proposal:<run>:<ordinal>'.
+--     Unlike action_intents_org_idem_uniq it is not limited to live statuses,
+--     so a proposal stored closed (Record only, or refused) still holds its
+--     identity. Writers name it as their ON CONFLICT arbiter.
 --
 -- Existing rows: none can violate the new CHECKs. assessment_autonomy and
 -- assessment_autonomy_reason are added here, so every existing row has both
 -- NULL, and no existing row has trigger_kind 'wisp_assessment' (the previous
--- action_intents_trigger_kind_chk refused it). The unique index's predicate
--- matches no existing row, so building it only scans.
+-- action_intents_trigger_kind_chk refused it).
+--
+-- Lock and scan cost. Every action_intents column and CHECK change is one
+-- ALTER TABLE statement, so the table is scanned once to validate all four
+-- CHECKs (the added columns are nullable with no default: no rewrite). The
+-- identity index is built without CONCURRENTLY: its predicate matches no
+-- existing row, but the build still scans the table. The script_executions
+-- and automation_action_results CHECK swaps come last, so their ACCESS
+-- EXCLUSIVE locks are held only until the migration's transaction commits.
+-- The constraints stay validated (no NOT VALID), as in the precedent file.
 --
 -- Writes no rows; elects system scope first anyway, per the migrations README.
 SELECT set_config('breeze.scope', 'system', true);
 
--- 1. The wisp_assessment trigger kind (C4) -----------------------------------
-ALTER TABLE action_intents DROP CONSTRAINT IF EXISTS action_intents_trigger_kind_chk;
-ALTER TABLE action_intents ADD CONSTRAINT action_intents_trigger_kind_chk
-  CHECK (trigger_kind IS NULL OR trigger_kind IN (
-    'manual','schedule','sweep_finding','alert','monitor',
-    'fleet_finding','policy','automation','ticket','anomaly','api',
-    'wisp_assessment'));
+-- 1. action_intents: the wisp_assessment trigger kind (C4), the level a
+--    proposal was decided at and why (C2, C4) -------------------------------
+--   * action_intents_trigger_kind_chk gains 'wisp_assessment'.
+--   * action_intents_assessment_autonomy_chk mirrors ASSESSMENT_AUTONOMY_LEVELS
+--     in @breeze/shared. Every level is storable; the API limits what a
+--     person may select.
+--   * action_intents_assessment_autonomy_reason_chk mirrors
+--     ASSESSMENT_AUTONOMY_REASON_MAX in @breeze/shared.
+--   * action_intents_assessment_autonomy_origin_chk: a wisp_assessment row
+--     carries a level; no other row does. A level always comes with its
+--     reason, and a reason never comes without a level.
+ALTER TABLE action_intents
+  ADD COLUMN IF NOT EXISTS assessment_autonomy text,
+  ADD COLUMN IF NOT EXISTS assessment_autonomy_reason text,
+  DROP CONSTRAINT IF EXISTS action_intents_trigger_kind_chk,
+  DROP CONSTRAINT IF EXISTS action_intents_assessment_autonomy_chk,
+  DROP CONSTRAINT IF EXISTS action_intents_assessment_autonomy_reason_chk,
+  DROP CONSTRAINT IF EXISTS action_intents_assessment_autonomy_origin_chk,
+  ADD CONSTRAINT action_intents_trigger_kind_chk
+    CHECK (trigger_kind IS NULL OR trigger_kind IN (
+      'manual','schedule','sweep_finding','alert','monitor',
+      'fleet_finding','policy','automation','ticket','anomaly','api',
+      'wisp_assessment')),
+  ADD CONSTRAINT action_intents_assessment_autonomy_chk
+    CHECK (assessment_autonomy IS NULL OR assessment_autonomy IN (
+      'record_only','ask','act_within_policy','full_auto')),
+  ADD CONSTRAINT action_intents_assessment_autonomy_reason_chk
+    CHECK (char_length(assessment_autonomy_reason) <= 200),
+  ADD CONSTRAINT action_intents_assessment_autonomy_origin_chk
+    CHECK (
+      (trigger_kind IS NOT DISTINCT FROM 'wisp_assessment') = (assessment_autonomy IS NOT NULL)
+      AND (assessment_autonomy IS NULL) = (assessment_autonomy_reason IS NULL)
+    );
 
-ALTER TABLE script_executions DROP CONSTRAINT IF EXISTS script_executions_trigger_kind_chk;
-ALTER TABLE script_executions ADD CONSTRAINT script_executions_trigger_kind_chk
-  CHECK (trigger_kind IS NULL OR trigger_kind IN (
-    'manual','schedule','sweep_finding','alert','monitor',
-    'fleet_finding','policy','automation','ticket','anomaly','api',
-    'wisp_assessment'));
-
-ALTER TABLE automation_action_results DROP CONSTRAINT IF EXISTS automation_action_results_trigger_kind_chk;
-ALTER TABLE automation_action_results ADD CONSTRAINT automation_action_results_trigger_kind_chk
-  CHECK (trigger_kind IS NULL OR trigger_kind IN (
-    'manual','schedule','sweep_finding','alert','monitor',
-    'fleet_finding','policy','automation','ticket','anomaly','api',
-    'wisp_assessment'));
-
--- 2. The level a proposal was decided at, and why (C2, C4) -------------------
-ALTER TABLE action_intents ADD COLUMN IF NOT EXISTS assessment_autonomy text;
-ALTER TABLE action_intents ADD COLUMN IF NOT EXISTS assessment_autonomy_reason text;
-
--- Mirrors ASSESSMENT_AUTONOMY_LEVELS in @breeze/shared. Every level is
--- storable; the API limits what a person may select.
-ALTER TABLE action_intents DROP CONSTRAINT IF EXISTS action_intents_assessment_autonomy_chk;
-ALTER TABLE action_intents ADD CONSTRAINT action_intents_assessment_autonomy_chk
-  CHECK (assessment_autonomy IS NULL OR assessment_autonomy IN (
-    'record_only','ask','act_within_policy','full_auto'));
-
--- Mirrors ASSESSMENT_AUTONOMY_REASON_MAX in @breeze/shared.
-ALTER TABLE action_intents DROP CONSTRAINT IF EXISTS action_intents_assessment_autonomy_reason_chk;
-ALTER TABLE action_intents ADD CONSTRAINT action_intents_assessment_autonomy_reason_chk
-  CHECK (char_length(assessment_autonomy_reason) <= 200);
-
--- A wisp_assessment row carries a level; no other row does. A level always
--- comes with its reason, and a reason never comes without a level.
-ALTER TABLE action_intents DROP CONSTRAINT IF EXISTS action_intents_assessment_autonomy_origin_chk;
-ALTER TABLE action_intents ADD CONSTRAINT action_intents_assessment_autonomy_origin_chk
-  CHECK (
-    (trigger_kind IS NOT DISTINCT FROM 'wisp_assessment') = (assessment_autonomy IS NOT NULL)
-    AND (assessment_autonomy IS NULL) = (assessment_autonomy_reason IS NULL)
-  );
-
--- 3. One row per proposal, in every status (C1) ------------------------------
+-- 2. At most one row per proposal (run, ordinal), in every status (C1) ------
 CREATE UNIQUE INDEX IF NOT EXISTS action_intents_wisp_proposal_uq
   ON action_intents (org_id, requesting_agent_run_id, idempotency_key)
   WHERE trigger_kind = 'wisp_assessment';
 
--- 4. Immutable content ---------------------------------------------------------
+-- 3. Immutable content ---------------------------------------------------------
 -- A level that could be rewritten after the fact would let a closed Record
 -- only proposal be re-labelled as one a person was asked about, or the
 -- reverse. Redefinition of the deny-list from
@@ -137,3 +131,22 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$ LANGUAGE plpgsql;
+
+-- 4. The wisp_assessment trigger kind on the tables a released proposal's
+--    trigger is carried onto (C4). Last, so these ACCESS EXCLUSIVE locks are
+--    held for the shortest time. -------------------------------------------
+ALTER TABLE script_executions
+  DROP CONSTRAINT IF EXISTS script_executions_trigger_kind_chk,
+  ADD CONSTRAINT script_executions_trigger_kind_chk
+    CHECK (trigger_kind IS NULL OR trigger_kind IN (
+      'manual','schedule','sweep_finding','alert','monitor',
+      'fleet_finding','policy','automation','ticket','anomaly','api',
+      'wisp_assessment'));
+
+ALTER TABLE automation_action_results
+  DROP CONSTRAINT IF EXISTS automation_action_results_trigger_kind_chk,
+  ADD CONSTRAINT automation_action_results_trigger_kind_chk
+    CHECK (trigger_kind IS NULL OR trigger_kind IN (
+      'manual','schedule','sweep_finding','alert','monitor',
+      'fleet_finding','policy','automation','ticket','anomaly','api',
+      'wisp_assessment'));
