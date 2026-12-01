@@ -7,7 +7,7 @@
  * the REST handlers and the tools run the same code.
  */
 import { z } from 'zod';
-import { and, eq, sql, or, inArray, isNotNull, isNull, type SQL } from 'drizzle-orm';
+import { and, eq, ne, sql, or, inArray, isNotNull, isNull, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
   softwareCatalog,
@@ -379,9 +379,28 @@ type SoftwareVersionRow = typeof softwareVersions.$inferSelect;
  */
 export type SoftwareVersionWriteRefusal = {
   ok: false;
-  status: 400 | 403 | 404;
+  status: 400 | 403 | 404 | 409;
   body: Record<string, unknown>;
 };
+
+/** 409 refusal when the catalog already has this (version, architecture); NULL architecture matches NULL. */
+export async function duplicateVersionRefusal(
+  catalogId: string,
+  version: string,
+  architecture: string | null | undefined,
+  excludeId?: string,
+): Promise<SoftwareVersionWriteRefusal | null> {
+  const arch = architecture?.trim() || null;
+  const [dup] = await db.select({ id: softwareVersions.id }).from(softwareVersions)
+    .where(and(
+      eq(softwareVersions.catalogId, catalogId),
+      eq(softwareVersions.version, version),
+      arch ? eq(softwareVersions.architecture, arch) : or(isNull(softwareVersions.architecture), eq(softwareVersions.architecture, '')),
+      excludeId ? ne(softwareVersions.id, excludeId) : undefined,
+    )).limit(1);
+  if (!dup) return null;
+  return { ok: false, status: 409, body: { error: `Version ${version}${arch ? ` (${arch})` : ''} already exists for this package` } };
+}
 
 /**
  * Everything POST /catalog/:id/versions does between loading the catalog row
@@ -414,6 +433,9 @@ export async function prepareSoftwareVersionCreate<D>(params: {
   if (isImmutableBuiltin(catalogItem, auth)) {
     return { ok: false, status: 403, body: { error: BUILTIN_PACKAGE_IMMUTABLE } };
   }
+
+  const duplicate = await duplicateVersionRefusal(catalogItem.id, payload.version, payload.architecture);
+  if (duplicate) return duplicate;
 
   // #6958: de-duplicate supportedOs BEFORE the single-OS rule runs.
   const normalizedOs = normalizeSupportedOs(payload.supportedOs);
@@ -471,7 +493,7 @@ export async function prepareSoftwareVersionCreate<D>(params: {
       checksum: payload.checksum ?? null,
       fileSize: payload.fileSize ?? null,
       supportedOs,
-      architecture: payload.architecture ?? null,
+      architecture: payload.architecture?.trim() || null,
       silentInstallArgs,
       silentUninstallArgs: payload.silentUninstallArgs || silentDefaults?.uninstall || null,
       preInstallScript: payload.preInstallScript ?? null,
@@ -520,6 +542,16 @@ export async function prepareSoftwareVersionUpdate<D>(params: {
       eq(softwareVersions.catalogId, id),
     ));
   if (!existingVersion) return { ok: false, status: 404, body: { error: 'Version not found' } };
+
+  if (payload.version !== undefined || payload.architecture !== undefined) {
+    const duplicate = await duplicateVersionRefusal(
+      id,
+      payload.version ?? existingVersion.version,
+      payload.architecture ?? existingVersion.architecture,
+      versionId,
+    );
+    if (duplicate) return duplicate;
+  }
 
   // #6958: scripts stay immutable here (the schema has no script keys). A
   // script-enabled version is bound to its one OS, which picks the script's

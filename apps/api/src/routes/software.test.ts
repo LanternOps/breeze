@@ -1111,6 +1111,45 @@ describe('software routes', () => {
     });
   });
 
+  const selectRows = (rows: any): any => {
+    const p: any = new Proxy(() => p, {
+      get: (_t, prop) => (prop === 'then' ? (resolve: any) => resolve(rows) : () => p),
+    });
+    return p;
+  };
+
+  it('PATCH /software/catalog/:id/versions/:versionId 409s a rename onto an existing (version, architecture) (#12898)', async () => {
+    const id = '11111111-1111-1111-1111-111111111111';
+    const vid = '22222222-2222-2222-2222-222222222222';
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectRows([{ id, orgId: 'org-123', name: 'Acme Tool' }]))
+      .mockReturnValueOnce(selectRows([{ id: vid, catalogId: id, version: '0.9.0', architecture: 'x64' }]))
+      .mockReturnValueOnce(selectRows([{ id: 'ver-other' }]));
+    const res = await app.request(`/software/catalog/${id}/versions/${vid}`, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: '1.0.0' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Version 1.0.0 (x64) already exists for this package' });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('POST /software/catalog/:id/versions 409s a duplicate (version, architecture) (#12898)', async () => {
+    const id = '11111111-1111-1111-1111-111111111111';
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectRows([{ id, orgId: 'org-123', name: 'Acme Tool' }]))
+      .mockReturnValueOnce(selectRows([{ id: 'ver-existing' }]));
+    const res = await app.request(`/software/catalog/${id}/versions`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: '1.0.0', architecture: 'x64', downloadUrl: 'https://example.com/a.msi' }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Version 1.0.0 (x64) already exists for this package' });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
   describe('POST /software/catalog/:id/versions/upload', () => {
     const catalogId = '11111111-1111-1111-1111-111111111111';
 
@@ -1153,6 +1192,22 @@ describe('software routes', () => {
       const call = vi.mocked(uploadBinary).mock.calls[0]!;
       expect(call[2]).toBe(expectedChecksum); // checksum from the streamed hash
       expect(typeof call[0]).toBe('string');  // temp file path, not an in-memory buffer
+    });
+
+    it('409s a duplicate (version, architecture) before any object is written (#12898)', async () => {
+      vi.mocked(isS3Configured).mockReturnValueOnce(true);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([{ id: catalogId, orgId: 'org-123', name: 'Acme Tool' }]))
+        .mockReturnValueOnce(selectResult([{ id: 'ver-existing' }]));
+      const fd = new FormData();
+      fd.append('version', '1.0.0');
+      fd.append('file', new File(['payload'], 'pkg.msi', { type: 'application/octet-stream' }));
+      const res = await app.request(`/software/catalog/${catalogId}/versions/upload`, {
+        method: 'POST', headers: { Authorization: 'Bearer token' }, body: fd,
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Version 1.0.0 already exists for this package' });
+      expect(uploadBinary).not.toHaveBeenCalled();
     });
 
     it('compensates the uploaded object when the version insert loses a catalog-delete race', async () => {
