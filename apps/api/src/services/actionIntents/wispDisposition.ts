@@ -26,28 +26,45 @@
  * anything else → `failed` with `tool_returned_error`. The returned-error
  * heuristic over the tool's string (`isReturnedToolError`) never moves that
  * decision: a failed result carrying only `stderr`, an oversized failure and a
- * result replaced by artifact capture all read correctly from the report. A
- * tool that can send a device command and returned with NO report is
- * `failed`/`indeterminate`, never `completed`.
+ * result replaced by artifact capture all read correctly from the report.
+ *
+ * A device tool a Wisp proposal may carry returned with NO report:
+ * - a tool that sends a device command and waits for its answer in the call
+ *   (`WISP_DEVICE_COMMAND_AWAITING_TOOLS`) is `failed`/`indeterminate`, never
+ *   `completed`: it may have sent a command whose answer nobody heard;
+ * - a tool that queues work and returns without waiting
+ *   (`WISP_DEVICE_WORK_QUEUEING_TOOLS`) is `completed`/`indeterminate` when it
+ *   returned no error (the work was accepted; nobody has heard what the
+ *   device did), and `failed`/`indeterminate` when it returned one.
  */
 import type { WispDispatchDisposition } from '@breeze/shared';
 import type { DeviceCommandReport } from '../commandQueue';
 
 /**
- * The tools a Wisp intent can carry that can send a device command: every
- * tool whose device arguments are its complete target
- * (`DEVICE_COMPLETE_TARGET_TOOLS`, the only tools a Wisp proposal may scope to
- * a device; `wispDisposition.registry.contract.test.ts` keeps the two equal).
- * A returned call of one of these with no report is `failed`/`indeterminate`:
- * it can have sent a command whose outcome nobody heard, so it is never
- * `completed`. `remediate_vulnerability` queues its installs without waiting
- * for an answer, so a released Wisp remediation is never `completed`.
+ * The device tools a Wisp proposal may scope to a device
+ * (`DEVICE_COMPLETE_TARGET_TOOLS`) come in two kinds, and each is in exactly
+ * one (`wispDisposition.registry.contract.test.ts`):
+ *
+ * Tools that send a device command and wait for its answer inside the call.
+ * One that returned with no report is `failed`/`indeterminate`: it can have
+ * sent a command whose outcome nobody heard, so it is never `completed`.
  */
-export const WISP_DEVICE_COMMAND_REPORTING_TOOLS: ReadonlySet<string> = new Set([
+export const WISP_DEVICE_COMMAND_AWAITING_TOOLS: ReadonlySet<string> = new Set([
   'execute_command',
   'manage_services',
-  'remediate_vulnerability',
   'run_script',
+]);
+
+/**
+ * Tools that queue work on the device and return without waiting for it
+ * (`remediate_vulnerability` queues `install_patches` commands through
+ * `queueCommandForExecution` and never reads an answer). One that returned
+ * without an error is `completed`/`indeterminate` — the work was accepted and
+ * nobody has heard what the device did — so it is never adverse; one that
+ * returned an error is `failed`/`indeterminate`.
+ */
+export const WISP_DEVICE_WORK_QUEUEING_TOOLS: ReadonlySet<string> = new Set([
+  'remediate_vulnerability',
 ]);
 
 /** What the release worker or reaper knows about how the attempt ended. */
@@ -88,7 +105,10 @@ export function classifyWispDisposition(evidence: WispDispositionEvidence): Wisp
     case 'tool_returned': {
       const report = evidence.report;
       if (!report) {
-        if (WISP_DEVICE_COMMAND_REPORTING_TOOLS.has(evidence.toolName)) return failed('indeterminate');
+        if (WISP_DEVICE_COMMAND_AWAITING_TOOLS.has(evidence.toolName)) return failed('indeterminate');
+        if (WISP_DEVICE_WORK_QUEUEING_TOOLS.has(evidence.toolName)) {
+          return evidence.returnedError ? failed('indeterminate') : { disposition: 'indeterminate', status: 'completed' };
+        }
         return evidence.returnedError ? failed('indeterminate') : { disposition: 'dispatched', status: 'completed' };
       }
       switch (report.provenance) {

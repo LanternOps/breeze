@@ -47,6 +47,8 @@ const h = vi.hoisted(() => ({
   refresh: null as null | (() => Promise<unknown>),
   /** The release worker's outer timeout for the tool, in ms. `null` → the real one. */
   toolTimeoutMs: null as null | number,
+  /** The remediation core `remediate_vulnerability` calls. `null` → the real one. */
+  remediate: null as null | (() => Promise<unknown>),
 }));
 
 vi.mock('../../services/agentCommandRelay', async (importOriginal) => {
@@ -86,6 +88,14 @@ vi.mock('../../services/toolTimeouts', async (importOriginal) => {
     getToolTimeout: (toolName: string) => h.toolTimeoutMs ?? actual.getToolTimeout(toolName),
   };
 });
+vi.mock('../../services/vulnerabilityRemediation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/vulnerabilityRemediation')>();
+  return {
+    ...actual,
+    remediateVulnerabilities: (...args: Parameters<typeof actual.remediateVulnerabilities>) =>
+      (h.remediate ? h.remediate() : actual.remediateVulnerabilities(...args)) as ReturnType<typeof actual.remediateVulnerabilities>,
+  };
+});
 vi.mock('../../services/commandDelivery', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/commandDelivery')>();
   return {
@@ -98,7 +108,13 @@ vi.mock('../../services/commandDelivery', async (importOriginal) => {
 import { db, withSystemDbAccessContext } from '../../db';
 import { getTestDb } from './setup';
 import {
+  deriveConcernProposalState,
+  deriveProposalVerification,
+  isWispWatchableOpKey,
+} from '@breeze/shared';
+import {
   actionIntents,
+  aiAgentFixWatches,
   aiAgentOpEvidence,
   aiAgentRuns,
   aiAgents,
@@ -120,6 +136,8 @@ import { createMemoryBlobStorage, setBlobStorageForTests } from '../../services/
 import type { DeviceCommandReport } from '../../services/commandQueue';
 import { classifyWispDisposition } from '../../services/actionIntents/wispDisposition';
 import { readWispOperationSuspension } from '../../services/wisp/operationSuspension';
+import { loadWispTrustReport } from '../../services/wisp/trustReport';
+import { findWispEffectHolder } from '../../services/actionIntents/wispEffectGuard';
 import { wispEffectIdentity, wispOperationLockKey, wispServiceNameRule, type WispNameRule } from '../../services/wisp/effectIdentity';
 import {
   assignUserToOrganization,
@@ -145,7 +163,7 @@ function effectivePolicyFields() {
     enabled: true,
     mode: 'shadow' as const,
     model: null,
-    toolAllowlist: [TOOL_NAME, 'execute_command'],
+    toolAllowlist: [TOOL_NAME, 'execute_command', 'remediate_vulnerability'],
     protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
     limits: {},
     triggers: {},
@@ -352,6 +370,7 @@ beforeEach(async () => {
   h.claimTrust = null;
   h.refresh = null;
   h.toolTimeoutMs = null;
+  h.remediate = null;
   vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
   s = await seed();
 });
@@ -902,5 +921,62 @@ describe('Wisp disposition — every device-command tool a Wisp intent can carry
 
     await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'not_dispatched' });
     expect(await commandsFor(s.deviceId)).toHaveLength(0);
+  }, 60_000);
+});
+
+// Item 1 of the owner decisions on PR #13012: a tool that queues work and
+// returns without waiting (`WISP_DEVICE_WORK_QUEUEING_TOOLS`). The real
+// `remediate_vulnerability` handler runs; only the remediation core it calls
+// is replaced (`h.remediate`), since queueing an install needs a catalogue,
+// findings and approved patches this suite does not seed.
+describe('Wisp disposition — a tool that queues work and does not wait (remediate_vulnerability)', () => {
+  const remediateCall = (deviceId: string): Call => ({
+    toolName: 'remediate_vulnerability',
+    input: { deviceId, deviceVulnerabilityIds: [randomUUID()] },
+  });
+
+  runDb('returned without an error → completed / indeterminate: a done card, counted done and indeterminate, holds the effect, never adverse', async () => {
+    h.remediate = async () => ({ scheduled: 1, installs: 1, alreadyQueued: [], skipped: [] });
+    const id = await approvedWispCall(s, remediateCall(s.deviceId), 'windows');
+
+    await releaseApprovedIntent(id);
+
+    const row = await expectTerminal(id, { status: 'completed', errorCode: null, dispatch: 'indeterminate' });
+    expect(row.wispOpKey).toBe('remediate_vulnerability');
+    expect(h.pushCalls).toBe(0);
+
+    // The card (C8): done; the operation is not watched and no watch was opened → not_checked.
+    expect(await getTestDb().select({ id: aiAgentFixWatches.id }).from(aiAgentFixWatches)
+      .where(eq(aiAgentFixWatches.intentId, id))).toHaveLength(0);
+    const state = deriveConcernProposalState({ status: row.status, errorCode: row.errorCode });
+    expect(state).toBe('done');
+    expect(deriveProposalVerification({
+      state, verdict: row.wispVerification, watchState: null, watchable: isWispWatchableOpKey(row.wispOpKey!),
+    })).toBe('not_checked');
+
+    // The trust report: in done AND in indeterminate, never in failed.
+    const report = await sys(() => loadWispTrustReport(s.orgId, 30));
+    const op = report.operations.find((o) => o.opKey === 'remediate_vulnerability');
+    expect(op?.counts).toMatchObject({ proposed: 1, done: 1, indeterminate: 1, failed: 0, notChecked: 1 });
+    expect(op?.adverseCount).toBe(0);
+
+    // The effect guard: a possibly sent attempt with no verdict and no watch holds the effect.
+    expect(await sys(() => findWispEffectHolder({
+      orgId: s.orgId, deviceId: s.deviceId, effectKey: row.wispEffectKey!, rule: 'case_insensitive', newIsRecordOnly: false,
+    }))).toEqual({ intentId: id, status: 'completed' });
+
+    // Suspension: never adverse.
+    expect(await sys(() => readWispOperationSuspension(s.orgId, 'remediate_vulnerability'))).toEqual([]);
+  }, 60_000);
+
+  runDb('returned an error → failed / indeterminate, not adverse', async () => {
+    h.remediate = async () => { throw new Error('queue unavailable'); };
+    const id = await approvedWispCall(s, remediateCall(s.deviceId), 'windows');
+
+    await releaseApprovedIntent(id);
+
+    const row = await expectTerminal(id, { status: 'failed', errorCode: 'tool_returned_error', dispatch: 'indeterminate' });
+    expect(row.result).toHaveProperty('error');
+    expect(await sys(() => readWispOperationSuspension(s.orgId, 'remediate_vulnerability'))).toEqual([]);
   }, 60_000);
 });
