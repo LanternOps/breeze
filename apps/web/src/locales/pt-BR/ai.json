@@ -1081,6 +1081,8 @@
     "snoozeWeek": "7 dias",
     "dismiss": "Dispensar",
     "resolve": "Resolver",
+    "discuss": "Conversar",
+    "discussDraft": "Vamos trabalhar nesta pendência: {{summary}}",
     "resolveOutcomePlaceholder": "O que aconteceu?",
     "resolveSubmit": "Marcar como resolvida",
     "snoozed": "Adiada",

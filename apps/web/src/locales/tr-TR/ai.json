@@ -1081,6 +1081,8 @@
     "snoozeWeek": "7 gün",
     "dismiss": "Yok say",
     "resolve": "Çöz",
+    "discuss": "Görüş",
+    "discussDraft": "Bu endişe üzerinde çalışalım: {{summary}}",
     "resolveOutcomePlaceholder": "Ne oldu?",
     "resolveSubmit": "Çözüldü olarak işaretle",
     "snoozed": "Ertelendi",
