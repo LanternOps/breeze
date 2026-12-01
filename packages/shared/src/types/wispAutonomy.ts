@@ -146,7 +146,70 @@ export function parseWispClosedErrorCode(errorCode: string | null): WispClosedEr
   return null;
 }
 
-/** What a concern card shows about the proposal linked to it. */
+/**
+ * W02 (#12956, wave map C7): whether a Wisp attempt was sent, written once in
+ * its terminal transition out of `executing` (`action_intents.wisp_dispatch`).
+ *  - `not_dispatched`: affirmative evidence that nothing reached the device;
+ *  - `dispatched`: the agent accepted and reported on the command;
+ *  - `indeterminate`: anything else that may have acted. Never adverse, never
+ *    evidence of a fix.
+ */
+export const WISP_DISPATCH_DISPOSITIONS = ['not_dispatched', 'dispatched', 'indeterminate'] as const;
+export type WispDispatchDisposition = (typeof WISP_DISPATCH_DISPOSITIONS)[number];
+
+/**
+ * W02 (C7): a released Wisp attempt's verdict, from its fix watch, written
+ * once (`action_intents.wisp_verification`). Only `held` earns evidence;
+ * `did_not_hold` is adverse; `unknown` is neither.
+ */
+export const WISP_VERIFICATION_VERDICTS = ['held', 'did_not_hold', 'unknown'] as const;
+export type WispVerificationVerdict = (typeof WISP_VERIFICATION_VERDICTS)[number];
+
+const VERDICT_SET: ReadonlySet<unknown> = new Set(WISP_VERIFICATION_VERDICTS);
+
+/**
+ * W02 (C8): what a `done` card says about whether the fix held. `checking`
+ * while the watch runs; `not_checked` for an operation Wisp does not watch.
+ */
+export const PROPOSAL_VERIFICATION_STATES = ['checking', 'held', 'did_not_hold', 'unknown', 'not_checked'] as const;
+export type ProposalVerification = (typeof PROPOSAL_VERIFICATION_STATES)[number];
+
+/** W02 (C8): the operation keys whose released attempts Wisp verifies with a fix watch. */
+export const WISP_WATCHABLE_OP_KEYS = ['manage_services:restart'] as const;
+export type WispWatchableOpKey = (typeof WISP_WATCHABLE_OP_KEYS)[number];
+
+const WATCHABLE_SET: ReadonlySet<unknown> = new Set(WISP_WATCHABLE_OP_KEYS);
+
+/** True only for an exact watchable operation key (`canonicalPolicyKey` output). */
+export function isWispWatchableOpKey(value: unknown): value is WispWatchableOpKey {
+  return WATCHABLE_SET.has(value);
+}
+
+/**
+ * W02 (C7, stale approval): a service restart is refused at release, before
+ * anything is sent, when monitoring does not show the service stopped now.
+ * The intent ends `failed` with one of these codes and `not_dispatched`.
+ *  - running: a fresh check shows the service running;
+ *  - unconfirmed: no fresh check, or only `error`/`not_found`.
+ */
+export const WISP_SERVICE_RUNNING_ERROR_CODE = 'wisp_service_running';
+export const WISP_SERVICE_UNCONFIRMED_ERROR_CODE = 'wisp_service_unconfirmed';
+
+/** W02 (C8): why a proposal in state `not_run` was not run. */
+export type WispNotRunReason = 'service_running' | 'unconfirmed';
+
+/** The not-run reason an intent's `error_code` names, or `null` for any other code. */
+export function wispNotRunReason(errorCode: string | null): WispNotRunReason | null {
+  if (errorCode === WISP_SERVICE_RUNNING_ERROR_CODE) return 'service_running';
+  if (errorCode === WISP_SERVICE_UNCONFIRMED_ERROR_CODE) return 'unconfirmed';
+  return null;
+}
+
+/**
+ * What a concern card shows about the proposal linked to it. `not_run` (W02):
+ * approved, then refused at release because monitoring did not show the
+ * service stopped; nothing was sent.
+ */
 export const CONCERN_PROPOSAL_STATES = [
   'would_do',
   'refused',
@@ -154,6 +217,7 @@ export const CONCERN_PROPOSAL_STATES = [
   'accepted',
   'done',
   'failed',
+  'not_run',
   'declined',
   'expired',
   'withdrawn',
@@ -163,8 +227,9 @@ export type ConcernProposalState = (typeof CONCERN_PROPOSAL_STATES)[number];
 /**
  * Derives the card state from the linked intent. A closed proposal is
  * recognised by its `error_code` on a `cancelled` intent; any other cancelled
- * intent was withdrawn. A status this build does not know also reads as
- * `withdrawn`, which offers no action.
+ * intent was withdrawn. A `failed` intent with a not-run code is `not_run`;
+ * any other failure is `failed`. A status this build does not know also reads
+ * as `withdrawn`, which offers no action.
  */
 export function deriveConcernProposalState(intent: { status: string; errorCode: string | null }): ConcernProposalState {
   switch (intent.status) {
@@ -182,7 +247,7 @@ export function deriveConcernProposalState(intent: { status: string; errorCode: 
     case 'completed':
       return 'done';
     case 'failed':
-      return 'failed';
+      return wispNotRunReason(intent.errorCode) ? 'not_run' : 'failed';
     case 'rejected':
       return 'declined';
     case 'expired':
@@ -190,6 +255,34 @@ export function deriveConcernProposalState(intent: { status: string; errorCode: 
     default:
       return 'withdrawn';
   }
+}
+
+/**
+ * W02 (C8): the verification a card shows. `null` unless the proposal is
+ * `done`. The intent's written verdict (`wisp_verification`) wins; a value
+ * this build does not know reads as `unknown`, never `held`. With no verdict,
+ * the intent's fix watch decides: `pending`/`watching` → `checking`, any other
+ * watch state → `unknown` (a watch that ended without a written verdict proves
+ * nothing). With no watch: `not_checked` for an operation Wisp does not watch,
+ * else `unknown` (the watch it should have had is missing).
+ *
+ * `watchState` is the raw `ai_agent_fix_watches.state` (`pending`, `watching`,
+ * `recurred`, `held_qualified`, `inconclusive`, `cancelled`), or `null` with no
+ * watch. `watchable` is `isWispWatchableOpKey(opKey)` for the intent.
+ */
+export function deriveProposalVerification(input: {
+  state: ConcernProposalState;
+  verdict: string | null;
+  watchState: string | null;
+  watchable: boolean;
+}): ProposalVerification | null {
+  if (input.state !== 'done') return null;
+  if (input.verdict !== null) {
+    return VERDICT_SET.has(input.verdict) ? (input.verdict as WispVerificationVerdict) : 'unknown';
+  }
+  if (input.watchState === 'pending' || input.watchState === 'watching') return 'checking';
+  if (input.watchState !== null) return 'unknown';
+  return input.watchable ? 'unknown' : 'not_checked';
 }
 
 /** The proposal linked to a concern, as the concern wire carries it. */
