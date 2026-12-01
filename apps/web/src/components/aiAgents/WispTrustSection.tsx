@@ -405,7 +405,7 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
         )}
         {pausedGroups.length > 0 && (ackUnavailable === 'systemScope' || ackUnavailable === 'noWrite') && (
           <p className="text-sm text-muted-foreground" data-testid="wisp-trust-ack-unavailable">
-            {t(ackUnavailable === 'systemScope' ? 'aiAgentsPage.wispTrust.ack.systemScope' : 'aiAgentsPage.wispTrust.ack.noWrite')}
+            {ackUnavailable === 'systemScope' ? t('aiAgentsPage.wispTrust.ack.systemScope') : t('aiAgentsPage.wispTrust.ack.noWrite')}
           </p>
         )}
         {pausedGroups.map((group, index) => {
