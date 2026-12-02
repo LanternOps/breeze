@@ -179,7 +179,7 @@ All three remain entry conditions of W03b.
 
 ### D9. Merge and move
 
-- **Merge:** a `custom` merge executor, run in Phase B's transaction, revokes every unrevoked promotion of the **survivor** (`revoked_via = 'org_merge'`, `revoked_at = clock_timestamp()`, reason naming the merge event). The loser's rows stay with the loser and are erased with it. Re-promotion in the survivor needs new credited evidence after the merge.
+- **Merge:** a `custom` merge executor, run in Phase B's transaction, takes the survivor's `wisp-operation:<org>:<op>` lock for the pilot operation (so a grant in flight commits first and is then revoked) and revokes every unrevoked promotion of the **survivor** (`revoked_via = 'org_merge'`, `revoked_at = clock_timestamp()`, a reason that says another organization was merged into this one and names neither org, since it is exported with the survivor's data). The preview counts the loser's rows as dropped and says how many of the survivor's will be revoked. The loser's rows stay with the loser and are erased with it. Re-promotion in the survivor needs new credited evidence after the merge.
 - **Move:** a promotion is per org and does not move with a device. The proof carries the device's ownership epoch (D4), so W03b can require a proven, person-approved attempt for a device whose epoch changed (W03b outline, contract 6). W03a reads no other org's rows.
 
 ### D10. An agent-reported timeout stays adverse

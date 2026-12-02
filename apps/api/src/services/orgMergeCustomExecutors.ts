@@ -64,6 +64,7 @@ import { buildRepoint, keyExpr } from './orgMergeExecutors';
 import { moveBindings, resolveBindingMerge } from './callerVerification/merge';
 import { expireUnactuatedElevationRequests } from './pamDeviceMoveGuard';
 import { learnedNetworkFoldDropCount, resolveLearnedNetworks } from './learnedNetworks/orgMerge';
+import { WISP_PILOT_OP_KEY } from '@breeze/shared';
 
 export interface MergeTableOutcome {
   moved: number;
@@ -681,16 +682,47 @@ const moveScriptProposals: CustomMergeExecutor = async () => ({ moved: 0, droppe
 // revocation with revoked_via = 'org_merge', which is what this writes; it
 // also admits an operator revoke there that names the person
 // (revoked_via = 'operator' with revoked_by_user_id set). Only unrevoked rows
-// are touched, so an operator's earlier revocation is left as it was. The merge
-// event row is written after the walk, so the reason names the merged-away
-// org instead of the event id (org_merge_events.loser_org_id finds the event).
+// are touched, so an operator's earlier revocation is left as it was.
+//
+// A grant in flight is revoked too. Before the UPDATE this takes the
+// survivor's per-operation lock (`wisp-operation:<survivor>:<op>`) for every
+// operation a promotion can name (the pilot only; the table's CHECK allows no
+// other), the lock the promotion executor holds from before its eligibility
+// read until its commit. A grant that has inserted but not committed finishes
+// first, and the UPDATE (a new statement, so a new snapshot) then sees and
+// revokes it; a grant that starts later waits for the merge to commit. Lock
+// order: every holder of this lock (the executor, a Wisp attempt's terminal
+// transition, the verdict, the acknowledgement, the stale-attempt reaper)
+// takes it first in its transaction and then writes only rows of tables this
+// merge leaves for erasure or does not reach before this point (action
+// intents, evidence, fix watches, graduation, agent rows, audit, promotions),
+// none of them a partner-export-locked table and none a row the merge has
+// locked by now (the org rows are FOR NO KEY UPDATE, which their foreign-key
+// KEY SHARE does not wait on; the locked devices are the loser's). So waiting
+// here, while holding the merge's earlier locks, inverts no order.
+//
+// The reason is exported with the survivor's data, so it names neither org.
 // ---------------------------------------------------------------------------
-const revokeSurvivorWispPromotions: CustomMergeExecutor = async (loser, survivor) => {
+const WISP_PROMOTABLE_OP_KEYS: readonly string[] = [WISP_PILOT_OP_KEY];
+
+const WISP_MERGE_REVOKED_REASON =
+  'Ended by an organization merge: another organization was merged into this one, so the record this promotion rested on changed.';
+
+const revokeSurvivorWispPromotions: CustomMergeExecutor = async (_loser, survivor) => {
+  // Loaded here, not at the top: the key builder's module pulls in the command
+  // dispatch graph, which this module does not otherwise need (as the stale
+  // Wisp reaper loads it).
+  const { wispOperationLockKey } = await import('./wisp/effectIdentity');
+  for (const opKey of WISP_PROMOTABLE_OP_KEYS) {
+    await dbModule.db.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${wispOperationLockKey(survivor, opKey)}, 0))`,
+    );
+  }
   const revoked = await run(sql`
     UPDATE wisp_operation_promotions
        SET revoked_at = clock_timestamp(),
            revoked_via = 'org_merge',
-           revoked_reason = ${`Organization merge: organization ${loser} was merged into this organization.`}
+           revoked_reason = ${WISP_MERGE_REVOKED_REASON}
      WHERE org_id = ${uuid(survivor)}
        AND revoked_at IS NULL`);
 
@@ -2265,6 +2297,31 @@ export const CUSTOM_WOULD_REVOKE_COUNTS: Readonly<Record<string, (loser: string)
 };
 
 /**
+ * The same, for executors that revoke rows of the SURVIVING organization, for
+ * `previewOrgMerge`, which pushes `note(n)` for each entry whose count is
+ * above zero. Keyed by table; `count` takes the survivor's id and MUST stay
+ * identical to its executor's WHERE.
+ */
+export interface SurvivorRevokePreview {
+  count: (survivor: string) => SQL;
+  note: (n: number) => string;
+}
+
+export const CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS: Readonly<Record<string, SurvivorRevokePreview>> = {
+  // revokeSurvivorWispPromotions: every unrevoked promotion of the survivor.
+  wisp_operation_promotions: {
+    count: (survivor) => sql`
+      SELECT count(*)::int AS n FROM wisp_operation_promotions
+       WHERE org_id = ${uuid(survivor)}
+         AND revoked_at IS NULL`,
+    note: (n) =>
+      `this merge will REVOKE ${n} Wisp promotion of the surviving organization — a promotion rests on one `
+      + 'organization\'s own record of proven fixes and the merge changes that record; two people can promote '
+      + 'again once Wisp has new proven results after the merge',
+  },
+};
+
+/**
  * Read-only `SELECT count(*)` mirrors of every custom executor that DELETEs,
  * for `previewOrgMerge`. Tables absent from this map drop nothing, so preview
  * reports `wouldDrop: 0` for them (`contacts`, `backup_configs`,
@@ -2274,6 +2331,10 @@ export const CUSTOM_WOULD_REVOKE_COUNTS: Readonly<Record<string, (loser: string)
  * `ticket_drafts` drops EVERY loser-org row unconditionally (no collision
  * key), unlike the others below — its mirror is just `loserRows`, matching
  * `resolveTicketDrafts`'s unconditional DELETE.
+ *
+ * `wisp_operation_promotions` is the one entry whose executor deletes nothing:
+ * the loser's rows cannot move and are erased with the loser shell in Phase C,
+ * so they are a loss all the same and are counted here as `loserRows`.
  */
 export const CUSTOM_WOULD_DROP_COUNTS: Readonly<Record<string, (loser: string, survivor: string) => SQL>> = {
   ticket_drafts: (loser) => sql`SELECT count(*)::int AS n FROM ticket_drafts WHERE org_id = ${uuid(loser)}`,
@@ -2287,6 +2348,9 @@ export const CUSTOM_WOULD_DROP_COUNTS: Readonly<Record<string, (loser: string, s
   m365_intune_devices: (loser) => sql`SELECT count(*)::int AS n FROM m365_intune_devices WHERE org_id = ${uuid(loser)}`,
   m365_ca_policies: (loser) => sql`SELECT count(*)::int AS n FROM m365_ca_policies WHERE org_id = ${uuid(loser)}`,
   m365_license_skus: (loser) => sql`SELECT count(*)::int AS n FROM m365_license_skus WHERE org_id = ${uuid(loser)}`,
+  // The loser's Wisp promotions never move (org_id is trigger-immutable); they
+  // are erased with the loser shell, so every loser row is a loss, not a move.
+  wisp_operation_promotions: (loser) => sql`SELECT count(*)::int AS n FROM wisp_operation_promotions WHERE org_id = ${uuid(loser)}`,
   discovered_assets: collidingRowCount('discovered_assets', DISCOVERED_ASSET_KEY),
   // Folded gateways plus merged networks, from the same fingerprint pairing resolveLearnedNetworks uses.
   learned_networks: learnedNetworkFoldDropCount,
