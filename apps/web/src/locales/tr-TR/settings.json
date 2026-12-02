@@ -3716,7 +3716,9 @@
         "didNotHold": "Kalıcı olmadı",
         "unknown": "Belirlenemedi",
         "checking": "Hâlâ kontrol ediliyor",
-        "notChecked": "Kontrol edilemez"
+        "notChecked": "Kontrol edilemez",
+        "notRunWithdrawn": "Wisp tarafından göndermeden önce geri çekildi",
+        "notRunNotDelivered": "Gönderilmedi: cihaza ulaşılamadı"
       },
       "operation": {
         "restartService": "Bir hizmeti yeniden başlat",
@@ -3744,7 +3746,10 @@
         "error": "Duraklatılan düzeltmeler yüklenemedi.",
         "incomplete": "Duraklatılmış bazı düzeltmeler gösterilemedi. Bir karar vermeden önce yeniden deneyin.",
         "more": "Daha fazla göster",
-        "moreError": "Daha fazlası yüklenemedi. Yeniden deneyin."
+        "moreError": "Daha fazlası yüklenemedi. Yeniden deneyin.",
+        "unconfirmed": "Çalışıp çalışmadığı doğrulanamadı, {{device}} üzerinde, {{when}}.",
+        "lateCompleted": "Cihaz o zamandan beri çalıştığını bildirdi.",
+        "lateFailed": "Cihaz o zamandan beri başarısız olduğunu bildirdi."
       },
       "ack": {
         "button": "Seçilen {{n}} kaydı onaylandı olarak işaretle",
@@ -3822,6 +3827,52 @@
           "personRequired": "Bir terfiyi yalnızca oturum açmış bir kişi kaldırabilir.",
           "notAccepted": "Sunucu bu isteği kabul etmedi. Breeze'in daha eski bir sürümünü çalıştırıyor olabilir.",
           "noSecondApprover": "Burada bu terfiyi onaylayabilecek ikinci bir kişi yok, bu yüzden terfi istenmedi."
+        }
+      },
+      "unattended": {
+        "heading": "Kendi başına işlem yapma",
+        "notAvailable": "Kendi başına işlem yapma burada kullanılamıyor.",
+        "blocked": "Biri önceki bir denemeyi inceleyene kadar Wisp'in burada kendi başına işlem yapması duraklatıldı.",
+        "on": "Wisp, politikanız uyarınca burada durmuş bir hizmeti kendi başına yeniden başlatabilir.",
+        "off": "Wisp burada henüz kendi başına işlem yapmıyor.",
+        "needPolicy": "Yapay zeka aracısı politikanız buna izin vermedi.",
+        "needPromotion": "Bu tür yeniden başlatma yükseltilmedi.",
+        "needLevel": "Wisp düzeyi, politika dahilinde işlem yapmanın altında.",
+        "numberUnavailable": "kullanılamıyor",
+        "ofTotal": "{{total}} içinde {{value}}",
+        "missing": "({{n}} sayılamadı)",
+        "canaryUnavailable": "Kendi başına işlem yapmaya ilişkin sayılar kullanılamıyor.",
+        "canaryIntro": "Wisp'in politikasının bu dönemde yetkilendirdiği denemeler: {{n}}.",
+        "suspensions": "Bir kişiyi bekleyen duraklatmalar: {{open}}. Çok geç incelenenler: {{breaches}}.",
+        "rows": {
+          "provenHolds": "Kalıcı olduğu kanıtlanan yeniden başlatmalar, {{bar}} eşiğine karşı",
+          "authorized": "Politika tarafından yetkilendirildi",
+          "claimed": "Gönderim için ayrıldı",
+          "deviceResult": "Cihaz bir sonuç bildirdi",
+          "provenHold": "Kalıcı oldu, sonradan kanıtlandı",
+          "socketAccepted": "Cihaza olan bağlantı tarafından kabul edildi",
+          "notSent": "Yetkilendirildi ama hiç gönderilmedi",
+          "couldNotConfirm": "Çalışıp çalışmadığı doğrulanamadı",
+          "withdrawn": "Göndermeden önce geri çekildi",
+          "deviceTimeouts": "Cihaz zamanında yanıt vermedi",
+          "handedToPerson": "Bunun yerine bir kişiye devredildi",
+          "lateFailureRevocations": "Geç bir hata nedeniyle sona eren yükseltmeler",
+          "proposedAnyway": "Wisp işlem yapamasa da önerildi",
+          "exposureUsed": "İzin verilen risk payının ne kadarı kullanıldı",
+          "auditComplete": "Kaydı eksiksiz olan denemeler"
+        },
+        "unavailable": {
+          "not_persisted": "kaydedilmedi",
+          "stored_as_failed": "başarısızlık olarak kaydedildi",
+          "external": "Breeze dışında ölçüldü"
+        },
+        "caveat": {
+          "different_population": "farklı bir grubu sayar",
+          "point_in_time": "şu anki duruma göre",
+          "external": "Breeze dışında ölçüldü",
+          "first_gate_only": "yalnızca ilk kontrol",
+          "individually_eligible_when_sampled": "her biri örneklendiğinde uygundu",
+          "claim_not_write": "yazıldığında değil, ayrıldığında sayıldı"
         }
       }
     },

@@ -720,7 +720,12 @@
       "open": "Apri",
       "opening": "Apertura…",
       "grantEnded": "Wisp non è più attivo per questo ambito. Conferma la tua identità per riattivarlo.",
-      "unattendedReadsTitle": "Attiva le letture non presidiate"
+      "unattendedReadsTitle": "Attiva le letture non presidiate",
+      "actingTitle": "Consenti a Wisp di agire entro il criterio",
+      "actingExplain": "Questo consente a Wisp di riavviare un servizio fermo senza chiedere, ma solo dove il criterio dell’agente IA lo consente e due persone hanno promosso quel tipo di riavvio. Puoi abbassare questo livello in qualsiasi momento.",
+      "actingNeedsFactor": "Per attivarlo serve una passkey o un’app di autenticazione. Configurane prima una nel tuo profilo.",
+      "levelNotAvailable": "Agire entro il criterio non è attivato per questa organizzazione.",
+      "grantChanged": "Questa autorizzazione di Wisp è cambiata durante la conferma. Chiudi e riprova."
     },
     "header": {
       "scopeAll": "Tutte le organizzazioni",
@@ -770,7 +775,9 @@
         "act_within_policy": "Agisci entro il criterio: il criterio di Breeze può accettare le correzioni che si sono guadagnate fiducia",
         "full_auto": "Automatico completo: il criterio di Breeze può accettare ogni correzione idonea che potresti eseguire tu stesso",
         "notAvailable": "Non ancora disponibile",
-        "applies": "Si applica dal prossimo controllo. Segnalazioni, promemoria e riepiloghi continuano a ogni livello."
+        "applies": "Si applica dal prossimo controllo. Segnalazioni, promemoria e riepiloghi continuano a ogni livello.",
+        "actingUnavailable": "Non ancora attivato per questa organizzazione.",
+        "actingHelp": "Wisp può riavviare in autonomia un servizio fermo, solo dove il tuo criterio lo consente e due persone hanno promosso quel tipo di riavvio. Attivarlo richiede di confermare che sei tu."
       },
       "summaryRefine": {
         "title": "Note di sessione scritte dal modello",
@@ -825,7 +832,9 @@
       "summaryRefineOff": "Note di sessione disattivate",
       "summaryRefineFailed": "Impossibile modificare le note di sessione",
       "autonomySaved": "Salvato. Si applica dal prossimo controllo.",
-      "autonomyFailed": "Impossibile modificare fino a dove può agire Wisp"
+      "autonomyFailed": "Impossibile modificare fino a dove può agire Wisp",
+      "actingOn": "Wisp ora può agire entro il tuo criterio",
+      "actingOnFailed": "Impossibile consentire a Wisp di agire entro il criterio"
     },
     "spend": {
       "meter": "{{spent}} su {{budget}} oggi",
@@ -982,7 +991,10 @@
       "unread": "Non letto",
       "specialistResult": "Report dello specialista",
       "firstLook": "Prima occhiata",
-      "couldntLook": "Nessuna occhiata ancora"
+      "couldntLook": "Nessuna occhiata ancora",
+      "actionReport": "Rapporto sull’azione",
+      "unknownKind": "Aggiornamento",
+      "unknownBody": "Wisp ha pubblicato un aggiornamento che questa versione dell’app non può ancora mostrare."
     },
     "checkIn": {
       "runNow": "Esegui ora",
@@ -1146,7 +1158,9 @@
       "not_run": {
         "service_running": "Non eseguito: {{target}}. Il servizio era in esecuzione quando è stato approvato.",
         "unconfirmed": "Non eseguito: {{target}}. Il monitoraggio non ha potuto confermare che il servizio fosse fermo subito prima dell’esecuzione.",
-        "other": "Non eseguito: {{target}}. Breeze l’ha fermato prima dell’esecuzione, quindi non è stato inviato nulla."
+        "other": "Non eseguito: {{target}}. Breeze l’ha fermato prima dell’esecuzione, quindi non è stato inviato nulla.",
+        "withdrawn": "Non eseguito: {{target}}. Wisp l’ha ritirato prima dell’invio, quindi non è stato inviato nulla.",
+        "not_sent": "Non eseguito: {{target}}. Non è stato possibile recapitarlo, quindi non è stato inviato nulla."
       },
       "declined": "Rifiutato: {{target}}",
       "expired": "Non deciso in tempo: {{target}}",
@@ -1178,6 +1192,44 @@
         "did_not_hold": "Wisp ha eseguito questo: {{target}}. Non ha funzionato: il problema si è ripresentato.",
         "unknown": "Wisp ha eseguito questo: {{target}}. Breeze non ha potuto stabilire se ha funzionato.",
         "not_checked": "Wisp ha eseguito questo: {{target}}. Breeze non può verificare questo tipo di correzione."
+      },
+      "attempt": {
+        "inProgress": "Gestito da Wisp secondo il tuo criterio, in corso.",
+        "done": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}.",
+        "restarted": {
+          "checking": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Verifica in corso per capire se ha funzionato.",
+          "held": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Ha funzionato.",
+          "did_not_hold": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Non ha funzionato: il problema si è ripresentato.",
+          "unknown": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Breeze non ha potuto stabilire se ha funzionato.",
+          "not_checked": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Breeze non può verificare questo tipo di correzione."
+        },
+        "failed": "Wisp ha provato a farlo secondo il tuo criterio ed è fallito: {{target}}.",
+        "withdrawn": "Wisp non l’ha fatto: {{target}}. {{reason}}",
+        "notSent": "Wisp non l’ha fatto: {{target}}. Il dispositivo non era raggiungibile, quindi non è stato inviato nulla.",
+        "unconfirmed": "Wisp non ha potuto confermare se è stato eseguito: {{target}}. I riavvii non presidiati sono in pausa qui finché qualcuno non lo esamina.",
+        "why": {
+          "switchedOff": "L’azione in autonomia è stata disattivata prima che potesse essere inviato.",
+          "shape": "Non corrispondeva più a ciò che Wisp può fare in autonomia.",
+          "policy": "Il criterio dell’agente IA non lo consentiva al momento del controllo.",
+          "runStopped": "Il controllo che lo aveva proposto è stato interrotto.",
+          "runSlotUsed": "Wisp aveva già agito una volta per questo controllo.",
+          "kill": "L’interruttore di emergenza dell’IA era attivo.",
+          "wispOff": "Wisp era disattivato per questo partner.",
+          "agent": "L’agente IA è stato disattivato o modificato.",
+          "grant": "La tua delega a Wisp è cambiata.",
+          "standing": "Un’istruzione permanente dice di non farlo.",
+          "promotion": "L’autorizzazione di Wisp ad agire in autonomia qui era cambiata.",
+          "pausedHere": "I riavvii non presidiati qui sono in pausa finché qualcuno non esamina un tentativo precedente.",
+          "history": "Per un riavvio precedente di questo servizio non è ancora stato dimostrato che abbia funzionato.",
+          "repeat": "Wisp ha già agito su questo dispositivo nelle ultime 24 ore.",
+          "cap": "È stato raggiunto un limite a ciò che Wisp può fare in autonomia.",
+          "deviceUnreachable": "Il dispositivo non era raggiungibile.",
+          "observation": "Il servizio non risultava più fermo.",
+          "level": "Il livello di Wisp per questo controllo era inferiore ad agire.",
+          "finalCheck": "Un controllo finale prima dell’invio non è stato superato.",
+          "expired": "Il tempo concesso per l’invio è scaduto.",
+          "other": "Qualcosa è cambiato prima che potesse essere inviato."
+        }
       }
     },
     "review": {
