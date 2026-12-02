@@ -21,16 +21,16 @@ export type WispGrantStepUpModalProps = {
    * merges the switch here, so a failed thread read cannot leave it showing off
    * for a grant that is on, with no way to turn it off (#10973).
    */
-  onRefreshed?(grant: { unattendedReads?: boolean }): void;
+  onRefreshed?(grant: { unattendedReads?: boolean; assessmentAutonomy?: string }): void;
   /**
    * Refresh an existing grant (same handshake, its own scope) instead of
    * creating one. `unattendedReads` turns that switch on in the same refresh
    * (#10973); without it the server keeps the switch as the grant has it.
    */
-  refresh?: { grantId: string; orgId: string | null; unattendedReads?: true };
+  refresh?: { grantId: string; orgId: string | null; unattendedReads?: true; assessmentAutonomy?: 'act_within_policy' };
 };
 
-type GrantDto = { id: string; orgId: string | null; unattendedReads?: boolean };
+type GrantDto = { id: string; orgId: string | null; unattendedReads?: boolean; assessmentAutonomy?: string };
 
 const isStepUpRequired = (err: unknown): boolean =>
   err instanceof ActionError && err.status === 403 && err.code === 'STEP_UP_REQUIRED';
@@ -88,7 +88,10 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
 
   const orgId = refresh ? refresh.orgId : scope === 'org' ? defaultOrgId : null;
   const enablingUnattendedReads = refresh?.unattendedReads === true;
-  const title = enablingUnattendedReads
+  const raisingLevel = refresh?.assessmentAutonomy === 'act_within_policy';
+  const title = raisingLevel
+    ? t('wisp.modal.actingTitle')
+    : enablingUnattendedReads
     ? t('wisp.modal.unattendedReadsTitle')
     : refresh ? t('wisp.modal.refreshTitle') : t('wisp.modal.title');
   const missingOrg = !refresh && scope === 'org' && !defaultOrgId;
@@ -180,10 +183,14 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
     setBusy(true);
     setError(null);
     const reauth: StepUpReauth = tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code };
-    const errorFallback = enablingUnattendedReads
+    const errorFallback = raisingLevel
+      ? t('wisp.toast.actingOnFailed')
+      : enablingUnattendedReads
       ? t('wisp.toast.unattendedReadsOnFailed')
       : refresh ? t('wisp.toast.refreshFailed') : t('wisp.toast.onFailed');
-    const successMessage = enablingUnattendedReads
+    const successMessage = raisingLevel
+      ? t('wisp.toast.actingOn')
+      : enablingUnattendedReads
       ? t('wisp.toast.unattendedReadsOn')
       : refresh ? t('wisp.toast.refreshed') : t('wisp.toast.on');
     const attempt = async (): Promise<GrantDto> => {
@@ -193,6 +200,7 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
         reauth,
         ...(refresh ? { refreshGrantId: refresh.grantId } : {}),
         ...(enablingUnattendedReads ? { unattendedReads: true } : {}),
+        ...(raisingLevel ? { assessmentAutonomy: 'act_within_policy' as const } : {}),
       });
       const browserTimezone = detectBrowserTimezone();
       const dto = await runAction<GrantDto>({
@@ -200,7 +208,11 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
           refresh
             ? fetchWithAuth(`/wisp/grants/${refresh.grantId}/refresh`, {
               method: 'POST',
-              body: JSON.stringify({ stepUpGrantId, ...(enablingUnattendedReads ? { unattendedReads: true } : {}) }),
+              body: JSON.stringify({
+                stepUpGrantId,
+                ...(enablingUnattendedReads ? { unattendedReads: true } : {}),
+                ...(raisingLevel ? { assessmentAutonomy: 'act_within_policy' } : {}),
+              }),
             })
             : fetchWithAuth('/wisp/grants', {
               method: 'POST',
@@ -210,7 +222,9 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
         // Handled below rather than toasted: a stale proof (re-verify) and an
         // already-live grant for this scope (reopen it).
         suppressErrorToast: (status, errorCode) =>
-          (status === 403 && errorCode === 'STEP_UP_REQUIRED') || (status === 409 && errorCode === 'ALREADY_ACTIVE'),
+          (status === 403 && errorCode === 'STEP_UP_REQUIRED') || (status === 409 && errorCode === 'ALREADY_ACTIVE')
+          // W03b: said in the dialog, in words, instead of the server's text.
+          || (raisingLevel && (errorCode === 'step_up_unavailable' || errorCode === 'level_not_available' || errorCode === 'grant_changed')),
       });
       if (refresh) onRefreshed?.(dto);
       return dto;
@@ -248,6 +262,15 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
         // runAction already toasted it (401 is the auth redirect's job); the modal stays open.
         // A refresh that lost a race has spent its proof, and a TOTP code is single-use.
         if (err.status === 409 && err.code === 'NOT_ACTIVE') setCode('');
+        // W03b: a raise the server would not take. The proof is spent whichever it was.
+        if (raisingLevel && (err.code === 'step_up_unavailable' || err.code === 'level_not_available' || err.code === 'grant_changed')) {
+          setCode('');
+          setError(
+            err.code === 'step_up_unavailable' ? t('wisp.modal.actingNeedsFactor')
+              : err.code === 'level_not_available' ? t('wisp.modal.levelNotAvailable')
+                : t('wisp.modal.grantChanged'),
+          );
+        }
       } else {
         console.error('[wisp] grant step-up failed', err);
         setError(t('wisp.modal.stepUpUnavailable'));
@@ -262,6 +285,7 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
       <div data-testid="wisp-grant-modal" className="space-y-4">
         <h2 className="text-base font-semibold">{title}</h2>
         {!reenter && <p className="text-sm text-muted-foreground">{t('wisp.modal.explain')}</p>}
+        {raisingLevel && <p className="text-sm text-muted-foreground" data-testid="wisp-grant-acting-explain">{t('wisp.modal.actingExplain')}</p>}
         {enablingUnattendedReads && (
           <p className="text-sm text-muted-foreground">{t('wisp.settings.unattendedReads.applies')}</p>
         )}

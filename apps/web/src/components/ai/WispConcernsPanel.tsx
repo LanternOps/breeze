@@ -15,6 +15,7 @@ import { showToast } from '@/components/shared/Toast';
 import { useAiStore } from '@/stores/aiStore';
 import { formatRelativeTime } from '@/lib/utils';
 import { parseConcernProposal } from '@/lib/wispConcernProposal';
+import { withdrawalCategory } from '@/lib/wispAttempt';
 import { NEEDS_YOU_HASH, concernIdFromHash } from '../wisp/wispThreadHash';
 import { needsYouOrder } from '../wisp/wispHome';
 import { safeActivityHref } from '../wisp/wispActivity';
@@ -213,6 +214,28 @@ export function WispConcernsPanel({
    */
   const proposalSentence = (p: ConcernProposal): string => {
     const target = p.actionLabel ?? p.targetSummary;
+    const a = p.attempt;
+    // W03b (plan D11): a proposal Wisp's policy decided says what became of the
+    // attempt. "Did this" is said only for an attempt a device result confirms
+    // (phase `sent` on a finished row); a could-not-confirm attempt never says
+    // it, whatever else the row holds.
+    if (a) {
+      if (a.phase === 'unconfirmed') return t('wispConcerns.proposal.attempt.unconfirmed', { target });
+      if (a.phase === 'not_sent') return t('wispConcerns.proposal.attempt.notSent', { target });
+      if (a.phase === 'withdrawn') {
+        return t('wispConcerns.proposal.attempt.withdrawn', {
+          target,
+          reason: t(/* i18n-dynamic */ `wispConcerns.proposal.attempt.why.${withdrawalCategory(a.reason)}`),
+        });
+      }
+      if (p.state === 'accepted') return t('wispConcerns.proposal.attempt.inProgress');
+      if (a.phase === 'sent' && p.state === 'done') {
+        return p.verification
+          ? t(/* i18n-dynamic */ `wispConcerns.proposal.attempt.restarted.${p.verification}`, { target })
+          : t('wispConcerns.proposal.attempt.done', { target });
+      }
+      if (a.phase === 'sent' && p.state === 'failed') return t('wispConcerns.proposal.attempt.failed', { target });
+    }
     if (p.state === 'done' && p.verification) {
       return t(/* i18n-dynamic */ `wispConcerns.proposal.verification.${p.verification}`, { target });
     }
@@ -320,7 +343,9 @@ export function WispConcernsPanel({
     // person is asked AND the server still hands out the approval link (it
     // withholds it for another org's intent or a partner-level concern).
     const proposal = parseConcernProposal(c.proposal);
-    const approvalIntentId = proposal?.state === 'awaiting_approval' ? c.approvalIntentId : null;
+    // An attempt means a request is no longer live: no link to approve it, whatever else the wire says.
+    const approvalIntentId = proposal?.state === 'awaiting_approval' && !proposal.attempt ? c.approvalIntentId : null;
+    const shownVerification = proposal?.attempt?.phase === 'unconfirmed' ? null : (proposal?.verification ?? null);
     return (
       <li
         key={c.id}
@@ -360,10 +385,11 @@ export function WispConcernsPanel({
             data-testid={`wisp-concern-proposal-${c.id}`}
             data-state={proposal.state}
             data-not-run={proposal.notRun ?? undefined}
+            data-attempt={proposal.attempt?.phase}
           >
             <span className="break-words" data-testid={`wisp-concern-proposal-text-${c.id}`}>
-              {proposal.verification ? (
-                <span data-testid={`wisp-concern-verification-${c.id}`} data-verification={proposal.verification}>
+              {shownVerification ? (
+                <span data-testid={`wisp-concern-verification-${c.id}`} data-verification={shownVerification}>
                   {proposalSentence(proposal)}
                 </span>
               ) : (
