@@ -34,6 +34,36 @@ const customerIdParamSchema = z.object({ id: z.string().guid() });
  */
 const mappingSchema = z.object({ orgId: z.string().guid().nullable() });
 
+export type CustomerCountState = 'ready' | 'pending_sync' | 'last_sync_failed';
+
+/**
+ * A refreshed row has last_seen_at = the sync's `now`, which precedes the
+ * connection's last_sync_at (written after persist) by the persist duration.
+ * Anything older than this margin was not refreshed by the last sync.
+ */
+const REFRESH_MARGIN_MS = 10 * 60_000;
+
+/**
+ * Tells a real zero from a count that is not current yet, using only columns
+ * that already exist (#12934):
+ * - pending_sync: never synced, or touched after the last sync finished (a
+ *   remap resets the count to 0 and bumps updated_at until the next sync).
+ * - last_sync_failed: the last successful sync did not refresh this row
+ *   (the customer was skipped: access denied or unavailable). Customers the
+ *   vendor removed are deleted by the sync, so they never show up here. Not
+ *   keyed on last_sync_error: the sync's "running" marker clears it.
+ */
+export function deriveCountState(
+  customer: { lastSeenAt: Date | null; updatedAt: Date },
+  connection: { lastSyncAt: Date | null },
+): CustomerCountState {
+  if (!customer.lastSeenAt || !connection.lastSyncAt) return 'pending_sync';
+  const syncedAt = connection.lastSyncAt.getTime();
+  if (customer.updatedAt.getTime() > syncedAt) return 'pending_sync';
+  if (customer.lastSeenAt.getTime() < syncedAt - REFRESH_MARGIN_MS) return 'last_sync_failed';
+  return 'ready';
+}
+
 /** Accept-one and accept-all. Only the ids travel; the server recomputes each match. */
 const acceptSuggestionsSchema = z.object({
   items: z.array(z.object({
@@ -60,7 +90,10 @@ backupProviderCustomerRoutes.get(
     if (isGateFailure(gate)) return c.json({ error: gate.error }, gate.status);
 
     const [connection] = await db
-      .select({ id: backupProviderConnections.id })
+      .select({
+        id: backupProviderConnections.id,
+        lastSyncAt: backupProviderConnections.lastSyncAt,
+      })
       .from(backupProviderConnections)
       .where(and(
         eq(backupProviderConnections.id, id),
@@ -81,6 +114,7 @@ backupProviderCustomerRoutes.get(
         mappingSource: backupProviderCustomers.mappingSource,
         deviceCount: backupProviderCustomers.deviceCount,
         lastSeenAt: backupProviderCustomers.lastSeenAt,
+        updatedAt: backupProviderCustomers.updatedAt,
       })
       .from(backupProviderCustomers)
       .leftJoin(organizations, eq(backupProviderCustomers.orgId, organizations.id))
@@ -105,8 +139,12 @@ backupProviderCustomerRoutes.get(
     // unmapped customer are NOT stored (spec D8), so without this a
     // partner-wide view silently implies complete vendor coverage.
     const unmapped = rows.filter((row) => row.orgId === null);
+    const data = rows.map(({ updatedAt, ...row }) => ({
+      ...row,
+      countState: deriveCountState({ lastSeenAt: row.lastSeenAt, updatedAt }, connection),
+    }));
     return c.json({
-      data: rows.map((row) => ({ ...row, suggestion: suggestions.get(row.id) ?? null })),
+      data: data.map((row) => ({ ...row, suggestion: suggestions.get(row.id) ?? null })),
       summary: {
         customers: rows.length,
         unmappedCustomers: unmapped.length,

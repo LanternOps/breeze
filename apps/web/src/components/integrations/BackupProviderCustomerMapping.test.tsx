@@ -20,7 +20,7 @@ const res = (payload: unknown, ok = true): Response =>
 const customer = (o: Partial<BackupProviderCustomer> = {}): BackupProviderCustomer => ({
   id: "cust-1", vendorCustomerId: "9001", vendorCustomerName: "Acme North", vendorLevel: "EndCustomer",
   vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12, unmappedDeviceCount: 12,
-  lastSeenAt: "2026-09-15T11:50:00.000Z", ...o,
+  lastSeenAt: "2026-09-15T11:50:00.000Z", countState: "ready", ...o,
 });
 
 const onChanged = vi.fn();
@@ -114,6 +114,26 @@ describe("BackupProviderCustomerMapping", () => {
     const row = screen.getByTestId("backup-mapping-row-cust-1");
     expect(within(row).getByTestId("backup-mapping-devices-cust-1").textContent).toContain("12");
   });
+});
+
+it("shows a real zero as 0 when the count is current", () => {
+  render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ deviceCount: 0 })]} onChanged={onChanged} />);
+  expect(screen.getByTestId("backup-mapping-devices-cust-1").textContent).toBe("0");
+});
+
+it("says a remapped customer is waiting for the next sync instead of showing 0", () => {
+  render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ deviceCount: 0, countState: "pending_sync" })]} onChanged={onChanged} />);
+  expect(screen.getByTestId("backup-mapping-devices-cust-1").textContent).toBe("Waiting for next sync");
+});
+
+it("says a customer skipped by the last sync failed instead of showing a stale count", () => {
+  render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ deviceCount: 0, countState: "last_sync_failed" })]} onChanged={onChanged} />);
+  expect(screen.getByTestId("backup-mapping-devices-cust-1").textContent).toBe("Last sync failed");
+});
+
+it("shows the count when an older API sends no countState", () => {
+  render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ deviceCount: 5, countState: undefined })]} onChanged={onChanged} />);
+  expect(screen.getByTestId("backup-mapping-devices-cust-1").textContent).toBe("5");
 });
 
 describe("BackupProviderCustomerMapping name-match suggestions (#12933)", () => {
@@ -217,7 +237,7 @@ describe("BackupProviderCustomerMapping name-match suggestions (#12933)", () => 
   });
 });
 
-it.each([["dropsuite", "Workloads", "workloads"], ["cove", "Devices", "devices"]])("uses %s inventory wording", (provider, heading, noun) => {
+it.each([["dropsuite", "Workload types", "workloads"], ["cove", "Devices", "devices"]])("uses %s inventory wording", (provider, heading, noun) => {
   render(<BackupProviderCustomerMapping connectionId="conn-1" provider={provider} customers={[customer()]} onChanged={onChanged} />);
   expect(screen.getByTestId("backup-mapping-count-heading")).toHaveTextContent(heading);
   expect(screen.getByTestId("backup-mapping-summary")).toHaveTextContent(noun);
