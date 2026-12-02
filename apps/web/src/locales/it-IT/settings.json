@@ -5237,6 +5237,11 @@
       "errors": {
         "mfaRequired": "Per reimpostare l'interruttore serve una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore."
       }
+    },
+    "spendToday": {
+      "split": "Speso oggi in {{org}}: {{total}} (verdetti sugli avvisi {{verdict}}, triage degli avvisi {{alertTriage}}, valutazioni di Wisp {{assessment}}, altre esecuzioni {{other}}).",
+      "total": "Speso oggi in {{org}}: {{total}}.",
+      "shareRule": "I verdetti sugli avvisi, il triage degli avvisi e le valutazioni di Wisp possono usare ciascuno fino al {{percent}}% del budget giornaliero. Quando uno raggiunge la propria quota, viene rifiutato solo quel tipo; le altre esecuzioni continuano finché il budget giornaliero non è esaurito."
     }
   },
   "apiKeyForm": {

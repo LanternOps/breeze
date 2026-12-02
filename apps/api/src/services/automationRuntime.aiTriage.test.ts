@@ -72,6 +72,7 @@ const EXPECTED_OUTCOME: Record<AgentRunSkipReason, 'succeeded' | 'failed'> = {
   max_runs_per_hour: 'succeeded',
   org_budget_exceeded: 'succeeded',
   agent_daily_budget_exceeded: 'succeeded',
+  agent_profile_daily_budget_exceeded: 'succeeded',
   duplicate: 'succeeded',
   max_concurrent_verdict_runs: 'succeeded',
   verdict_rate: 'succeeded',

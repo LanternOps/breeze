@@ -45,6 +45,7 @@ suite agent sources apps/api/src/routes/devices/watchdogLogs.ts
 suite agent sources apps/api/src/services/aiAgents/agentAuthContext.ts
 suite agent sources apps/api/src/services/aiAgents/agentCircuit.ts
 suite agent sources apps/api/src/services/aiAgents/agentService.ts
+suite agent sources apps/api/src/services/aiAgents/dailyBudgetShare.ts
 suite agent sources apps/api/src/services/aiAgents/recipients.ts
 suite agent sources apps/api/src/services/aiAgents/runService.ts
 suite agent sources apps/api/src/services/aiGuardrails.ts

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, count, eq, gte, inArray, isNotNull, isNull, lt, or, sql, sum } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { AI_AGENT_LIMIT_DEFAULTS } from '@breeze/shared';
+import { AI_AGENT_LIMIT_DEFAULTS, dailyBudgetShareBucket, isAtDailyBudgetShare } from '@breeze/shared';
 import type {
   AgentRunVerdict,
   AiAgentEscalationRole,
@@ -18,6 +18,7 @@ import { envFlag, isHosted } from '../../config/env';
 import { agentRunModelRole } from './agentModelRole';
 import { ASSESSMENT_MAX_CONCURRENT_RUNS, ASSESSMENT_MAX_RUNS_PER_HOUR } from './assessmentProfile';
 import { TROUBLESHOOT_MAX_CONCURRENT_RUNS, TROUBLESHOOT_MAX_RUNS_PER_HOUR } from './troubleshootProfile';
+import { dailyBudgetShareScope, startOfUtcDay } from './dailyBudgetShare';
 import { PG_UUID_REGEX } from '../../utils/uuid';
 import {
   db,
@@ -79,7 +80,11 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
  *
  *  - maxConcurrentRuns     — HERE (admission rule 6)
  *  - maxRunsPerHour        — HERE (admission rule 6)
- *  - maxBudgetCentsPerDay  — HERE (admission rule 7), per agent per org
+ *  - maxBudgetCentsPerDay  — HERE (admission rule 7), per agent per org;
+ *                            rule 7a also holds verdicts, alert-started full
+ *                            triage and Wisp assessments to
+ *                            AI_AGENT_DAILY_BUDGET_SHARE_PERCENT of it each
+ *                            (#12950, dailyBudgetShare.ts)
  *  - cooldownSeconds       — HERE (admission rule 5), policy root not `limits`
  *  - maxTurnsPerRun        — run loop (`aiAgentRunner`, Task 4)
  *  - maxBudgetCentsPerRun  — run loop (SDK `maxBudgetUsd`)
@@ -116,8 +121,12 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
  *                            terminalization chokepoint) is a later task in
  *                            this same PR.
  *  - maxVerdictRunsPerHour — HERE (admission rule 6b), verdict-profile runs
- *                            only — counted separately from maxRunsPerHour so
- *                            verdict volume can never starve full-profile runs.
+ *                            only — counted separately from maxRunsPerHour, so
+ *                            verdict volume cannot use up full-profile runs'
+ *                            hourly RATE. Spend is separate: every profile
+ *                            draws on the one maxBudgetCentsPerDay pot (rule
+ *                            7), and verdicts are held to their share of it by
+ *                            rule 7a (#12950), not by this cap.
  *  - maxConcurrentVerdictRuns — HERE (admission rule 6b), verdict-profile runs
  *                            only — counted separately from maxConcurrentRuns.
  *  - verdictBudgetCentsPerRun — run loop (verdictLimits(), verdictProfile.ts):
@@ -475,6 +484,11 @@ export type AgentRunSkipReason =
   | 'max_concurrent_runs' | 'max_runs_per_hour' | 'org_budget_exceeded'
   | 'agent_daily_budget_exceeded' | 'duplicate' | 'ownership_mismatch'
   | 'device_not_in_org'
+  // #12950 — an alert verdict, alert-started full triage run or Wisp
+  // assessment refused because that shape has spent its share of the agent's
+  // daily budget in this org (admission rule 7a). A spend event like
+  // `agent_daily_budget_exceeded`, so it is published too.
+  | 'agent_profile_daily_budget_exceeded'
   // AI Suggested Fixes W2 — research-profile volume guards.
   | 'max_concurrent_research_runs' | 'research_rate' | 'research_auto_cap'
   // Phase 2 wave P2-1 (alert verdicts) — the verdict-profile equivalents of
@@ -890,6 +904,8 @@ const PUBLISHED_SKIP_REASONS: ReadonlySet<AgentRunSkipReason> = new Set([
   'max_concurrent_runs', 'max_runs_per_hour', 'org_budget_exceeded',
   'agent_daily_budget_exceeded', 'duplicate', 'ownership_mismatch',
   'device_not_in_org',
+  // #12950 — the per-shape share of the daily budget, a spend event like the total.
+  'agent_profile_daily_budget_exceeded',
   // Execution plane W04 — policy and spend events, not volume guards.
   'analysis_not_available', 'external_processing_disabled', 'workspace_capability_missing',
   'analysis_region_unavailable', 'compute_budget_exceeded', 'compute_credits_exhausted',
@@ -1751,9 +1767,10 @@ export async function createAndEnqueueAgentRun(
 
     // Phase 2 wave P2-1 (alert verdicts). `profileScope` narrows the
     // concurrency/rate counts below (step 6b) to this run's OWN profile, so a
-    // burst of cheap verdict-profile runs can never starve — or be starved
-    // by — the full triage/patch/helpdesk budget. Ordered agentOrgScope,
-    // profileScope, status/queuedAt to match
+    // burst of cheap verdict-profile runs can never use up — or be held back
+    // by — the full triage/patch/helpdesk run caps. (Daily SPEND is one pot
+    // per (agent, org); step 7a gives the high-volume shapes a share of it.)
+    // Ordered agentOrgScope, profileScope, status/queuedAt to match
     // ai_agent_runs_agent_profile_queued_idx (agent_id, org_id, profile,
     // queued_at DESC), the index Task 1 added for exactly these counts.
     const profile: AiAgentRunProfile = input.profile ?? 'full';
@@ -2015,17 +2032,38 @@ export async function createAndEnqueueAgentRun(
     //    funding of the offering resolved in step 3d.
     if (await checkBudget(orgId, billingSource)) return skip('org_budget_exceeded');
 
-    const startOfUtcDay = new Date();
-    startOfUtcDay.setUTCHours(0, 0, 0, 0);
+    const dayStart = startOfUtcDay();
     const [spend] = await db
       .select({ totalCostCents: sum(aiAgentRuns.costCents) })
       .from(aiAgentRuns)
-      .where(and(agentOrgScope, gte(aiAgentRuns.queuedAt, startOfUtcDay)));
+      .where(and(agentOrgScope, gte(aiAgentRuns.queuedAt, dayStart)));
     // `sum` is numeric: postgres.js hands it back as a string, and NULL on an
     // empty set.
     const spentCents = Number(spend?.totalCostCents ?? 0) || 0;
     if (spentCents >= effective.limits.maxBudgetCentsPerDay) {
       return skip('agent_daily_budget_exceeded');
+    }
+
+    // 7a. #12950 — the daily-budget SHARE. Alert verdicts, alert-started full
+    //     triage and Wisp assessments can each fill the pot above by
+    //     themselves at their shipped rate caps, and then every other run of
+    //     this agent in this org (sweeps, full triage, assessments) is
+    //     refused until UTC midnight. Each of the three may spend at most
+    //     AI_AGENT_DAILY_BUDGET_SHARE_PERCENT of the EFFECTIVE daily cap;
+    //     every other run is held by the total alone. Same window, scope and
+    //     sum as the total, narrowed to this run's share (dailyBudgetShare.ts
+    //     builds the SQL from the shared scope table). Runs after the total,
+    //     so at 100% every run still gets `agent_daily_budget_exceeded`.
+    const shareBucket = dailyBudgetShareBucket(profile, triggerKind);
+    if (shareBucket !== null) {
+      const [shareSpend] = await db
+        .select({ totalCostCents: sum(aiAgentRuns.costCents) })
+        .from(aiAgentRuns)
+        .where(and(agentOrgScope, dailyBudgetShareScope(shareBucket), gte(aiAgentRuns.queuedAt, dayStart)));
+      const shareSpentCents = Number(shareSpend?.totalCostCents ?? 0) || 0;
+      if (isAtDailyBudgetShare(shareSpentCents, effective.limits.maxBudgetCentsPerDay)) {
+        return skip('agent_profile_daily_budget_exceeded');
+      }
     }
 
     // 7b. Execution plane W04 (spec §5.6) — the COMPUTE budget, which is a
@@ -2042,7 +2080,7 @@ export async function createAndEnqueueAgentRun(
           reserved: sum(aiAgentRuns.computeReservedCents),
         })
         .from(aiAgentRuns)
-        .where(and(eq(aiAgentRuns.orgId, orgId), gte(aiAgentRuns.queuedAt, startOfUtcDay)));
+        .where(and(eq(aiAgentRuns.orgId, orgId), gte(aiAgentRuns.queuedAt, dayStart)));
       const usedCents = (Number(computeSpend?.settled ?? 0) || 0)
         + (Number(computeSpend?.reserved ?? 0) || 0);
       // The ceiling is per-org DB CONFIGURATION (`ai_budgets`, W02's column),
