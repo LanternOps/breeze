@@ -162,9 +162,9 @@ All three remain entry conditions of W03b.
 `evaluateWispPromotion(orgId, agentId, opKey)` replaces the ordinary rule for the Wisp lane only:
 - `not_pilot` unless `opKey = 'manage_services:restart'` (replaces `needs_partner_baseline`: the partner's consent to **act** is a W03b term, `wispActAllowed`, C6);
 - window lower bound `GREATEST(now() - window, <newest Wisp adverse time for (org, op)>)` (A12);
-- `has_failures` when any `failed`/`recurred` evidence of any lane is in that window (wave 2's rule kept);
-- credited count ≥ `max(promoteThreshold, sweepPromoteThreshold)` (A11);
-- earliest credited success at least `MIN_AGE_MS` old;
+- `has_failures` when any `failed`/`recurred` evidence of any lane is in that window (wave 2's rule kept); a row of a Wisp attempt is placed at that attempt's database time (`status_changed_at`, `wisp_verified_at`), never the API's `occurred_at`, so the attempt that sets the cutoff is never inside its own window;
+- credited count ≥ `max(promoteThreshold, sweepPromoteThreshold)` (A11), counting only verdicts newer than the newest merge into the org (D9); the cutoff, the counts and every hold-window re-read are one statement (one snapshot);
+- earliest credited success at least `MIN_AGE_MS` old (336 elapsed hours, not 14 calendar days);
 - `already_promoted` when `readWispPromotion` is valid.
 
 ### D7. Two different people

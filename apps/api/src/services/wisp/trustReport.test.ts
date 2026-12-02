@@ -39,11 +39,11 @@ vi.mock('../aiAgents/graduationService', async () => {
     evaluateWispPromotion: vi.fn(async () => ({ creditedHeld: 2, bar, earliestCreditedAt: '2026-11-01T00:00:00.000Z', blockedReason: 'below_assessment_threshold' })),
     firstWispPromotionBlockedReason: vi.fn(() => 'below_assessment_threshold'),
     loadWispAssessmentGraduations: vi.fn(async () => null),
+    readWispLaneAgentId: vi.fn(async () => 'baseline-agent'),
   };
 });
 vi.mock('./promotions', () => ({
   WISP_BASELINE_AGENT_KIND: 'triage',
-  readWispBaselineAgentId: vi.fn(async () => 'baseline-agent'),
   readWispPromotion: vi.fn(),
 }));
 vi.mock('../actionIntents/canonicalPolicyKey', async () => {
@@ -60,8 +60,8 @@ import { WISP_PILOT_OP_KEY, WISP_TRUST_MAX_OPERATIONS, type WispTrustCounts } fr
 import { withDbAccessContext, type Database } from '../../db';
 import { resolveIntentApprovers } from '../actionIntents/intentApprovers';
 import { readWispOperationSuspension } from './operationSuspension';
-import { evaluateWispPromotion, loadWispAssessmentGraduations } from '../aiAgents/graduationService';
-import { readWispBaselineAgentId, readWispPromotion } from './promotions';
+import { evaluateWispPromotion, loadWispAssessmentGraduations, readWispLaneAgentId } from '../aiAgents/graduationService';
+import { readWispPromotion } from './promotions';
 import {
   addWispTrustRow,
   emptyWispTrustCounts,
@@ -397,7 +397,7 @@ describe('loadWispTrustReport — the pilot promotion (W03a)', () => {
     vi.mocked(withDbAccessContext).mockClear();
     vi.mocked(readWispOperationSuspension).mockReset().mockResolvedValue([]);
     vi.mocked(readWispPromotion).mockReset();
-    vi.mocked(readWispBaselineAgentId).mockReset().mockResolvedValue('baseline-agent');
+    vi.mocked(readWispLaneAgentId).mockReset().mockResolvedValue('baseline-agent');
     vi.mocked(evaluateWispPromotion).mockReset().mockResolvedValue({ creditedHeld: 2, bar: 6, earliestCreditedAt: '2026-11-01T00:00:00.000Z', blockedReason: 'below_assessment_threshold' } as never);
     vi.mocked(loadWispAssessmentGraduations).mockReset().mockResolvedValue(null);
   });
@@ -456,7 +456,7 @@ describe('loadWispTrustReport — the pilot promotion (W03a)', () => {
 
   it('no baseline triage agent: zero credited restarts against the default bar, nothing evaluated', async () => {
     vi.mocked(readWispPromotion).mockResolvedValue({ row: null, valid: false, invalidBy: null });
-    vi.mocked(readWispBaselineAgentId).mockResolvedValue(null);
+    vi.mocked(readWispLaneAgentId).mockResolvedValue(null);
     const report = await loadWispTrustReport(ORG, 30, quietExecutor());
     expect(report.operations[0]!.promotion).toMatchObject({ creditedHeld: 0, earliestCreditedAt: null, current: null });
     expect(evaluateWispPromotion).not.toHaveBeenCalled();

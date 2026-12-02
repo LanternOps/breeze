@@ -660,37 +660,25 @@ function refusalCode(r: Settled<unknown>): string | undefined {
 }
 
 /**
- * Which refusal the executor must give once the adverse event `adverseIntentId`
- * committed before its eligibility read, and why, from the committed rows.
+ * The adverse event `adverseIntentId` wrote its own ledger row (`failed` /
+ * `recurred`), with a time the API's clock gave it.
  *
- * The lane's window starts at the newest adverse time (`wispCredit.ts`), which
- * is this event's database time (`status_changed_at` for a failure,
- * `wisp_verified_at` for `did_not_hold`), so every credited verdict (older)
- * falls outside it: `below_assessment_threshold`. The event's own evidence row
- * (`failed` / `recurred`) is stamped by the API's clock (`occurredAt: new
- * Date()`) after the database stamped the adverse time; when it lands after
- * that time it is inside the window and `has_failures` comes first. Which one
- * depends only on the two stored times, read here.
+ * Once that event committed before the executor's eligibility read, the
+ * refusal is `below_assessment_threshold`, whatever the ledger row's time: the
+ * lane's window starts at the event's database time (`status_changed_at` for
+ * a failure, `wisp_verified_at` for `did_not_hold`), every credited verdict is
+ * older, and the event's own ledger row is placed at that same database time
+ * (`wispCredit.ts`), so it is never inside the window it starts.
  */
-async function expectedRefusal(adverseIntentId: string, metric: 'failed' | 'recurred'): Promise<{
-  code: 'has_failures' | 'below_assessment_threshold';
-  evidenceAfterCutoff: boolean;
-}> {
+async function expectAdverseEvidenceRecorded(adverseIntentId: string, metric: 'failed' | 'recurred'): Promise<void> {
   const [row] = (await getTestDb().execute(sql`
     SELECT EXISTS (
              SELECT 1 FROM ai_agent_op_evidence e
               WHERE e.org_id = a.org_id AND e.run_id = a.requesting_agent_run_id
                 AND e.op_key = ${OP_KEY} AND e.metric = ${metric}
-                AND e.occurred_at > (CASE WHEN a.wisp_verification = 'did_not_hold' THEN a.wisp_verified_at ELSE a.status_changed_at END)
-           ) AS after_cutoff,
-           EXISTS (
-             SELECT 1 FROM ai_agent_op_evidence e
-              WHERE e.org_id = a.org_id AND e.run_id = a.requesting_agent_run_id
-                AND e.op_key = ${OP_KEY} AND e.metric = ${metric}
            ) AS recorded
-      FROM action_intents a WHERE a.id = ${adverseIntentId}`)) as unknown as Array<{ after_cutoff: boolean; recorded: boolean }>;
+      FROM action_intents a WHERE a.id = ${adverseIntentId}`)) as unknown as Array<{ recorded: boolean }>;
   expect(row!.recorded, `the adverse event wrote its ${metric} evidence row`).toBe(true);
-  return { code: row!.after_cutoff ? 'has_failures' : 'below_assessment_threshold', evidenceAfterCutoff: row!.after_cutoff };
 }
 
 /** The newest adverse time of the org's operation equals the given attempt's adverse time. */
@@ -924,8 +912,19 @@ afterEach(async () => {
   // A failed case must not leave a lock held over the next test's TRUNCATE.
   for (const holder of holders) await holder.release().catch(() => undefined);
   holders = [];
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
+
+/**
+ * The API process's clock (JavaScript `Date` only, still advancing) set ahead
+ * of the database's by `ms`: an evidence row the API stamps lands after the
+ * database time of the transition it belongs to, whatever the host's real
+ * skew is.
+ */
+function apiClockAhead(ms: number): void {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: Date.now() + ms });
+}
 
 // ===========================================================================
 // 1. Failure first (A16, Review Focus 1)
@@ -933,6 +932,7 @@ afterEach(async () => {
 
 describe('race 1 — failure first: the executor waits on the operation lock while a failure commits', () => {
   it('the executor refuses (from the failure, read under the lock) and writes no row', async () => {
+    apiClockAhead(120_000);
     const w = await seedWorld();
     await seedEligible(w);
     const intentId = await approvedPromotionIntent(w);
@@ -960,10 +960,10 @@ describe('race 1 — failure first: the executor waits on the operation lock whi
     expect(failed).toEqual({ ok: true, value: true });
     expect((await readIntentRow(attempt.id)).wispDispatch).toBe('dispatched');
     await expectNewestAdverseIs(w, attempt.id);
-    const expected = await expectedRefusal(attempt.id, 'failed');
+    await expectAdverseEvidenceRecorded(attempt.id, 'failed');
     expect(result.ok, 'the executor refused').toBe(false);
-    expect(refusalCode(result), `the failure starts the window; its evidence is ${expected.evidenceAfterCutoff ? 'inside' : 'not inside'} it`)
-      .toBe(expected.code);
+    expect(refusalCode(result), 'the failure starts the window and its own ledger row is not inside it')
+      .toBe('below_assessment_threshold');
     expect(await promotionRows(w.orgId)).toEqual([]);
     expect(await reading(w)).toEqual({ row: null, valid: false, invalidBy: null });
   }, 120_000);
@@ -1030,6 +1030,7 @@ describe('race 2 — promotion first: a failure waits on the executor, then comm
 
 describe('race 3 — a did_not_hold verdict on each side of the executor', () => {
   it('verdict first: the executor waits on the verdict, then refuses; no row', async () => {
+    apiClockAhead(120_000);
     const w = await seedWorld();
     await seedEligible(w);
     const intentId = await approvedPromotionIntent(w);
@@ -1054,10 +1055,10 @@ describe('race 3 — a did_not_hold verdict on each side of the executor', () =>
 
     expect((await readIntentRow(dnh.intentId)).wispVerification).toBe('did_not_hold');
     await expectNewestAdverseIs(w, dnh.intentId);
-    const expected = await expectedRefusal(dnh.intentId, 'recurred');
+    await expectAdverseEvidenceRecorded(dnh.intentId, 'recurred');
     expect(result.ok, 'the executor refused').toBe(false);
-    expect(refusalCode(result), `the verdict starts the window; its evidence is ${expected.evidenceAfterCutoff ? 'inside' : 'not inside'} it`)
-      .toBe(expected.code);
+    expect(refusalCode(result), 'the verdict starts the window and its own ledger row is not inside it')
+      .toBe('below_assessment_threshold');
     expect(await promotionRows(w.orgId)).toEqual([]);
   }, 120_000);
 

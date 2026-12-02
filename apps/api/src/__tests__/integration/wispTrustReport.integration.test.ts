@@ -1177,6 +1177,18 @@ async function queriesBlockedBy(pid: number): Promise<string[]> {
   return rows.filter((r) => (r.blockers ?? []).map(Number).includes(pid)).map((r) => r.query);
 }
 
+/** Sessions blocked by `pid` while waiting for a lock on `relation`. */
+async function waitersOnRelationHeldBy(pid: number, relation: string): Promise<number> {
+  const rows = (await getTestDb().execute(sql`
+    SELECT count(*)::int AS n
+      FROM pg_locks l
+     WHERE NOT l.granted
+       AND l.relation = to_regclass(${relation})
+       AND ${pid}::int = ANY (pg_blocking_pids(l.pid))`,
+  )) as unknown as Array<{ n: number }>;
+  return rows[0]?.n ?? 0;
+}
+
 async function waitUntil(what: string, check: () => Promise<boolean>, ms = 15_000): Promise<void> {
   const deadline = Date.now() + ms;
   for (;;) {
@@ -1253,8 +1265,10 @@ describe('the promotion reads agree with each other (one snapshot)', () => {
     holder = await hold(['LOCK TABLE ai_agent_op_evidence IN ACCESS EXCLUSIVE MODE']);
     const holderPid = holder.pid;
     const report = settle(asOrgReader(w, () => loadWispTrustReport(w.orgId, 30)));
+    // By the lock it waits on, not the statement's text: the credit statement
+    // is longer than pg_stat_activity keeps, so its table name may be cut off.
     await waitUntil('the report waits on the credit evidence', async () =>
-      (await queriesBlockedBy(holderPid)).some((q) => /ai_agent_op_evidence/.test(q)));
+      (await waitersOnRelationHeldBy(holderPid, 'ai_agent_op_evidence')) > 0);
     // A dispatched failure commits while the report is part-way through.
     await seedDispatchedFailure(w);
     await holder.release();

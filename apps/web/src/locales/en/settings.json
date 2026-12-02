@@ -3714,7 +3714,8 @@
           "needs_partner_baseline": "It needs a baseline set for every organization first.",
           "has_failures": "Held back: a recent attempt failed or did not hold.",
           "below_assessment_threshold": "Not enough verified fixes yet.",
-          "too_recent": "The first verified fix is too recent."
+          "too_recent": "The first verified fix is too recent.",
+          "not_pilot": "Only restarting a service can be promoted for now."
         }
       },
       "suspended": {

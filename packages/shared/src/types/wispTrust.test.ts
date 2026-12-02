@@ -23,6 +23,7 @@ describe('Wisp trust report vocabulary (#12956 W02, C10)', () => {
       'has_failures',
       'below_assessment_threshold',
       'too_recent',
+      'not_pilot',
     ]);
   });
 

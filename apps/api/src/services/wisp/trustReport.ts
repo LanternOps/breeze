@@ -106,6 +106,7 @@ import {
   evaluateWispPromotion,
   firstWispPromotionBlockedReason,
   loadWispAssessmentGraduations,
+  readWispLaneAgentId,
   type WispPromotionEvaluation,
 } from '../aiAgents/graduationService';
 import { TOOL_ACTION_INPUT_KEYS } from '../aiToolActionKey';
@@ -115,7 +116,7 @@ import {
   WISP_ADVERSE_AT_PATTERN,
   type WispSuspensionCursor,
 } from './operationSuspension';
-import { readWispBaselineAgentId, readWispPromotion, WISP_BASELINE_AGENT_KIND } from './promotions';
+import { readWispPromotion, WISP_BASELINE_AGENT_KIND } from './promotions';
 
 /** At most this many legacy (unkeyed) rows are keyed per report. */
 export const WISP_TRUST_LEGACY_ROW_LIMIT = 10_000;
@@ -465,10 +466,12 @@ async function someoneElseCanApprove(orgId: string, readerUserId: string | null)
  *  - `current`: the newest promotion row with its validity derived now
  *    (`readWispPromotion`): valid, or why it no longer counts.
  *  - `creditedHeld`, `bar`, `earliestCreditedAt`, `blockedReason`:
- *    `evaluateWispPromotion` over the org's current partner baseline triage
- *    agent, the agent the promotion executor evaluates and Wisp's evidence is
- *    keyed by. With no such agent there is no evidence of Wisp's own: zero
- *    credited restarts against the default bar.
+ *    `evaluateWispPromotion` over the org's partner baseline triage agent,
+ *    switched on or not (`readWispLaneAgentId`, the agent Wisp's evidence is
+ *    keyed by and the graduation block reads, so the two blocks give one
+ *    record's numbers and reason; the executor records a promotion only while
+ *    that baseline is switched on). With no such agent there is no evidence
+ *    of Wisp's own: zero credited restarts against the default bar.
  *  - `requestedBy` / `approvedBy`: the people's names; a user who no longer
  *    exists (or has no name) reads as {@link WISP_TRUST_UNKNOWN_USER}.
  *  - `pendingRequest`: the newest Wisp-lane request still waiting for its
@@ -491,9 +494,10 @@ export async function loadWispPilotPromotion(orgId: string, reader: WispTrustRea
   const evidenceOn = wispEvidenceEnabled();
   const standing = await runOutsideDbContext(() => withDbAccessContext(systemDbAccessContext('wisp.trustReport.promotion'), async () => {
     const reading = await readWispPromotion(orgId, opKey);
-    const baselineId = await readWispBaselineAgentId(orgId);
-    const evaluation: WispPromotionEvaluation = baselineId !== null
-      ? await evaluateWispPromotion(orgId, baselineId, opKey, { promotionValid: reading.valid })
+    // The agent the graduation block reads (B-5): both blocks give one record's numbers.
+    const laneAgentId = await readWispLaneAgentId(orgId);
+    const evaluation: WispPromotionEvaluation = laneAgentId !== null
+      ? await evaluateWispPromotion(orgId, laneAgentId, opKey, { promotionValid: reading.valid })
       : noEvidenceEvaluation(opKey, reading.valid);
     const adverse = await readWispOperationSuspension(orgId, opKey);
     const pendingRequest = await readPendingWispPromotionRequest(orgId);

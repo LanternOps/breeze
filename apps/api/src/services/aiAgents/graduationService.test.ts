@@ -1183,10 +1183,18 @@ describe('the Wisp assessment lane (#12956 W02)', () => {
       .toBe('has_failures');
   });
 
+  it('an operation outside the pilot is not_pilot, as the promotion block reads it (wave map C10)', () => {
+    for (const opKey of ['manage_services:start', 'manage_services:stop', UNREGISTERED_OP_KEY]) {
+      expect(evaluateAssessmentEligibility({ ...base, opKey }).blockedReason, opKey).toBe('not_pilot');
+      expect(evaluateAssessmentEligibility({ ...base, opKey, window: { ...base.window, failed: 1 } }).blockedReason, opKey)
+        .toBe('not_pilot');
+    }
+  });
+
   it('reports the reasons in the ladder’s order', () => {
     expect(evaluateAssessmentEligibility({
       ...base, opKey: UNREGISTERED_OP_KEY, partnerCeilingKeys: [], window: { ...base.window, failed: 1 },
-    }).blockedReason).toBe('not_policy_decidable');
+    }).blockedReason).toBe('not_pilot');
     // W03a (wave map C10): the partner's baseline is not a term of Wisp's
     // own lane (the partner's consent to act is W03b's), so a missing
     // baseline never blocks it and never reads beside a Wisp promotion.

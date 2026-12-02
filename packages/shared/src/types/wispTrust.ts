@@ -15,13 +15,19 @@
 
 import type { AiAgentImpactWindow } from './aiAgentImpact';
 
-/** Why Wisp's own lane of an operation has not graduated. */
+/**
+ * Why Wisp's own lane of an operation has not graduated. From W03a the API
+ * gives `not_pilot` for any operation but {@link WISP_PILOT_OP_KEY} (the
+ * reason the promotion block gives) and no longer gives
+ * `needs_partner_baseline`, which stays listed for an older API.
+ */
 export const WISP_ASSESSMENT_BLOCKED_REASONS = [
   'not_policy_decidable',
   'needs_partner_baseline',
   'has_failures',
   'below_assessment_threshold',
   'too_recent',
+  'not_pilot',
 ] as const;
 export type WispAssessmentBlockedReason = (typeof WISP_ASSESSMENT_BLOCKED_REASONS)[number];
 
