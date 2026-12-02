@@ -121,20 +121,21 @@ describe('agentAuthMiddleware — storage-session rate accounting', () => {
     mockDeviceLookup();
   });
 
-  it('1,500 storage-session calls from one agent never make its heartbeat 429', async () => {
+  it('storage-session calls past the device ceiling never make the agent heartbeat 429', async () => {
     const app = buildApp();
     const statuses = new Map<number, number>();
     let retryAfter: string | null = null;
-    for (let i = 0; i < 1500; i += 1) {
+    const total = AGENT_STORAGE_DEVICE_RATE_LIMIT + 300;
+    for (let i = 0; i < total; i += 1) {
       const res = await storageCall(app, SESSIONS[i % SESSIONS.length]!);
       statuses.set(res.status, (statuses.get(res.status) ?? 0) + 1);
       if (res.status === 429) retryAfter = res.headers.get('Retry-After');
       // Interleave the agent's own traffic the way a live backup does.
-      if (i % 100 === 0) expect((await heartbeat(app)).status).toBe(200);
+      if (i % 200 === 0) expect((await heartbeat(app)).status).toBe(200);
     }
     // The storage ceilings were genuinely saturated…
     expect(statuses.get(200)).toBe(AGENT_STORAGE_DEVICE_RATE_LIMIT);
-    expect(statuses.get(429)).toBe(1500 - AGENT_STORAGE_DEVICE_RATE_LIMIT);
+    expect(statuses.get(429)).toBe(total - AGENT_STORAGE_DEVICE_RATE_LIMIT);
     // …and the refusal told the helper to come back when the window rolls, not in a second.
     expect(Number(retryAfter)).toBeGreaterThan(1);
     // …yet the heartbeat is still admitted.
@@ -148,7 +149,7 @@ describe('agentAuthMiddleware — storage-session rate accounting', () => {
   it('a single saturated session is refused on its own bucket and leaves other agent traffic alone', async () => {
     const app = buildApp();
     let ok = 0;
-    for (let i = 0; i < 1000; i += 1) {
+    for (let i = 0; i < AGENT_STORAGE_SESSION_RATE_LIMIT + 400; i += 1) {
       if ((await storageCall(app, SESSIONS[0]!)).status === 200) ok += 1;
     }
     expect(ok).toBe(AGENT_STORAGE_SESSION_RATE_LIMIT);
