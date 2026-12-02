@@ -113,9 +113,19 @@ interface HistoryInput {
   excludeIntentId: string;
 }
 
+const ASCII_UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const ASCII_LOWER = 'abcdefghijklmnopqrstuvwxyz';
+function asciiLower(s: string): string {
+  return s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+
 /** Legacy attempts (no effect key) of the proposal's effect: filtered to its service in SQL, keyed exactly here. */
 async function legacyMatches(input: HistoryInput): Promise<string[]> {
-  const needle = wispCanonicalServiceName(input.serviceName, input.rule).toLowerCase();
+  // A superset pre-filter for the exact keying below. ASCII is folded exactly
+  // (translate, never locale lower()); a stored name with any non-ASCII
+  // character always passes, because JS and PostgreSQL case folding differ
+  // outside ASCII (e.g. a final sigma) and the exact comparison is the JS one.
+  const needle = asciiLower(wispCanonicalServiceName(input.serviceName, input.rule));
   const rows = await rowsOf<{ id: string; action_name: string; args: unknown }>(sql`
     SELECT a.id, a.action_name, a.arguments AS args
       FROM action_intents a
@@ -126,7 +136,8 @@ async function legacyMatches(input: HistoryInput): Promise<string[]> {
        AND a.action_name = ${SERVICE_TOOL}
        AND a.id <> ${input.excludeIntentId}
        AND jsonb_typeof(a.arguments -> 'serviceName') = 'string'
-       AND strpos(lower(a.arguments ->> 'serviceName'), ${needle}) > 0
+       AND (octet_length(a.arguments ->> 'serviceName') <> char_length(a.arguments ->> 'serviceName')
+            OR strpos(translate(a.arguments ->> 'serviceName', ${ASCII_UPPER}, ${ASCII_LOWER}), ${needle}) > 0)
        AND ${MAY_HAVE_BEEN_SENT}
      LIMIT ${WISP_HISTORY_LEGACY_SCAN_LIMIT + 1}`);
   if (rows.length > WISP_HISTORY_LEGACY_SCAN_LIMIT) {

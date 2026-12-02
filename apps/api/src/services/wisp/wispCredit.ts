@@ -544,7 +544,8 @@ export async function readWispLane(input: {
        WHERE s.name IS NOT NULL
     ),
     -- wispMatchedNamesCte per candidate: exact → the canonical name;
-    -- systemd_unit → it and it + '.service'; case_insensitive → the stored
+    -- systemd_unit → it + '.service', and it unless it ends in '.service'
+    -- (that spelling is another unit); case_insensitive → the stored
     -- names whose trimmed lower() equals the canonical name.
     cand_names(evidence_id, name) AS (
       SELECT c.evidence_id, CAST(v.exact_name AS varchar)
@@ -554,6 +555,7 @@ export async function readWispLane(input: {
       SELECT c.evidence_id, CAST(v.systemd_name AS varchar)
         FROM cand c JOIN credit_names v ON v.raw = c.service_name
        WHERE c.rule = 'systemd_unit'
+         AND right(v.systemd_name, 8) <> '.service'
       UNION ALL
       SELECT c.evidence_id, CAST(v.systemd_name || '.service' AS varchar)
         FROM cand c JOIN credit_names v ON v.raw = c.service_name

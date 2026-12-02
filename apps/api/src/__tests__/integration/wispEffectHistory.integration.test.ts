@@ -271,6 +271,15 @@ describe('B14: the newest attempt that may have been sent', () => {
     expect(await history(w)).toBe('ok');
   });
 
+  it('a legacy attempt whose stored name differs only in case, outside ASCII, is found (Windows names compare case-insensitively)', async () => {
+    const w = await seedWorld({ serviceName: 'svc\u03bf\u03c2' });
+    armActing(w.orgId);
+    expect(w.os).toBe('windows');
+    const a = await seedClaimed(w, { legacy: true, serviceName: 'SVC\u039f\u03a3' });
+    await terminalize(a, 'failed', null);
+    expect(await history(w)).toBe('history:pending');
+  });
+
   it('a later not-sent attempt does not clear an earlier unresolved one', async () => {
     const w = await world();
     const a = await seedClaimed(w);
