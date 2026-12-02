@@ -79,7 +79,7 @@ async function scheduleAiGroupPeripheralReconciliation(deviceIds: readonly strin
 import type { AiTool } from './aiTools';
 import type { ToolExecutionContext } from './toolExecutionContext';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
-import { createDraftDeployment } from './deploymentWrites';
+import { createDraftDeployment, ForeignTargetDeviceIdsError, foreignTargetDeviceRefusal } from './deploymentWrites';
 import { type UserPermissions } from './permissions';
 import { aiCallerPermissions } from './aiToolCallerPermissions';
 import {
@@ -1040,18 +1040,30 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         if (!resolvedOrg.orgId) return JSON.stringify({ error: resolvedOrg.error ?? 'Organization context required' });
         const orgId = resolvedOrg.orgId;
         // Same shared writer as POST /deployments: refuses a site- or
-        // device-restricted caller before inserting.
-        const dep = await createDraftDeployment(auth, {
-          orgId,
-          name: input.name as string,
-          type: input.type as string,
-          payload: input.payload as Record<string, unknown>,
-          targetType: input.targetType as string,
-          targetConfig: input.targetConfig as Record<string, unknown>,
-          rolloutConfig: input.rolloutConfig as Record<string, unknown>,
-          schedule: (input.schedule as Record<string, unknown>) ?? null,
-          createdBy: auth.user.id,
-        });
+        // device-restricted caller before inserting, and refuses target
+        // device ids the organization does not own before the draft is
+        // persisted. The refusal is returned verbatim instead of thrown: a
+        // thrown error would reach sanitizeThrownToolError, whose generic
+        // message would leave the model blind to the offending ids.
+        let dep: Awaited<ReturnType<typeof createDraftDeployment>>;
+        try {
+          dep = await createDraftDeployment(auth, {
+            orgId,
+            name: input.name as string,
+            type: input.type as string,
+            payload: input.payload as Record<string, unknown>,
+            targetType: input.targetType as string,
+            targetConfig: input.targetConfig as Record<string, unknown>,
+            rolloutConfig: input.rolloutConfig as Record<string, unknown>,
+            schedule: (input.schedule as Record<string, unknown>) ?? null,
+            createdBy: auth.user.id,
+          });
+        } catch (err) {
+          if (err instanceof ForeignTargetDeviceIdsError) {
+            return JSON.stringify(foreignTargetDeviceRefusal(err.deviceIds));
+          }
+          throw err;
+        }
 
         return JSON.stringify({ success: true, deploymentId: dep?.id, name: dep?.name });
       }

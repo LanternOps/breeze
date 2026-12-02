@@ -146,6 +146,22 @@ const validCreatePayload = {
 };
 
 
+// Scans a captured drizzle condition (SQL chunks carry the raw parameter
+// values) for a value, guarding against cycles in chunk objects.
+function deepIncludes(value: unknown, needle: string, seen = new Set<unknown>()): boolean {
+  if (value === needle) return true;
+  if (typeof value === 'string') return value.includes(needle);
+  if (value && typeof value === 'object') {
+    if (seen.has(value)) return false;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      return value.some((item) => deepIncludes(item, needle, seen));
+    }
+    return Object.values(value).some((item) => deepIncludes(item, needle, seen));
+  }
+  return false;
+}
+
 describe('deployment routes', () => {
   it.each(['POST', 'PUT'])('refuses partner group deployment targets without persisting (%s)', async (method) => {
     const groupId = '77777777-7777-4777-8777-777777777777';
@@ -490,10 +506,15 @@ describe('deployment routes', () => {
       });
       // The device belongs to ORG_ID, but the caller targeted ORG_ID_2: the
       // ownership query runs against the orgId THEY passed, so the id is
-      // foreign for that org and the create is refused.
+      // foreign for that org and the create is refused. The captured `where`
+      // condition pins the ownership query to ORG_ID_2, not the device's org.
+      const ownershipWhereArgs: unknown[] = [];
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue([])
+          where: vi.fn((...args: unknown[]) => {
+            ownershipWhereArgs.push(...args);
+            return Promise.resolve([]);
+          })
         })
       } as any);
 
@@ -509,6 +530,10 @@ describe('deployment routes', () => {
         deviceIds: [DEVICE_ID]
       });
       expect(db.insert).not.toHaveBeenCalled();
+      // The ownership query filtered on the orgId the caller passed.
+      expect(ownershipWhereArgs).toHaveLength(1);
+      expect(deepIncludes(ownershipWhereArgs[0], ORG_ID_2)).toBe(true);
+      expect(deepIncludes(ownershipWhereArgs[0], ORG_ID)).toBe(false);
     });
 
     it('refuses a PUT replacing targetConfig with an outside device id', async () => {
