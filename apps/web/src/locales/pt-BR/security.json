@@ -76,6 +76,7 @@
     "colWord": "Palavra",
     "neverDiscovered": "Nunca encontradas por busca ({{total}})",
     "empty": "Não há buscas nem chamadas de ferramentas neste período.",
+    "chooseOrg": "Escolha uma organização para ver o relatório de descoberta de ferramentas dela.",
     "error": "Não foi possível carregar os dados de descoberta de ferramentas.",
     "retry": "Tentar novamente"
   },

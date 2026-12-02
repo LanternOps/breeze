@@ -116,6 +116,25 @@ describe('ToolDiscoveryPanel', () => {
     expect(screen.queryByTestId('ai-risk-discovery-retry')).not.toBeInTheDocument();
   });
 
+  it('asks for an organization, not an empty report, when the API has no org to report on', async () => {
+    fetchWithAuthMock.mockResolvedValue(res(400, { error: 'Choose an organization', code: 'org_required' }));
+    render(<ToolDiscoveryPanel since={SINCE} />);
+
+    expect(await screen.findByTestId('ai-risk-discovery-no-org')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-risk-discovery-empty')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ai-risk-discovery-error')).not.toBeInTheDocument();
+  });
+
+  it('treats any other 400 as a load error (control)', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchWithAuthMock.mockResolvedValue(res(400, { error: 'The window may span at most 31 days' }));
+    render(<ToolDiscoveryPanel since={SINCE} />);
+
+    expect(await screen.findByTestId('ai-risk-discovery-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-risk-discovery-no-org')).not.toBeInTheDocument();
+    err.mockRestore();
+  });
+
   it('refetches when the window changes', async () => {
     fetchWithAuthMock.mockResolvedValue(res(200, report()));
     const { rerender } = render(<ToolDiscoveryPanel since={SINCE} />);

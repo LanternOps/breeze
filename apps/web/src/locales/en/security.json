@@ -76,6 +76,7 @@
     "colWord": "Word",
     "neverDiscovered": "Never found by search ({{total}})",
     "empty": "No tool searches or tool calls in this time period.",
+    "chooseOrg": "Choose an organization to see its tool discovery report.",
     "error": "Tool discovery data could not be loaded.",
     "retry": "Try again"
   },

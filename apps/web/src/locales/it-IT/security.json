@@ -76,6 +76,7 @@
     "colWord": "Parola",
     "neverDiscovered": "Mai trovati tramite ricerca ({{total}})",
     "empty": "Nessuna ricerca o chiamata di strumenti in questo periodo.",
+    "chooseOrg": "Scegli un'organizzazione per vedere il suo report di individuazione degli strumenti.",
     "error": "Impossibile caricare i dati di individuazione degli strumenti.",
     "retry": "Riprova"
   },

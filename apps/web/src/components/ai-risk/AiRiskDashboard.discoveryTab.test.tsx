@@ -89,6 +89,24 @@ describe('AiRiskDashboard - Tool discovery tab and hash tab state', () => {
     await waitFor(() => expect(screen.getByTestId('discovery-panel').getAttribute('data-since')).not.toBe(first));
   });
 
+  it('on the discovery tab, Refresh reloads only the panel and hides the dashboard reads\' time', async () => {
+    window.location.hash = '#discovery';
+    render(<AiRiskDashboard />);
+    await screen.findByTestId('discovery-panel');
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(3)); // mount-time preload of the other tabs
+    await new Promise((r) => setTimeout(r, 0));
+
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText(/updated/i)).not.toBeInTheDocument();
+
+    // Control: on a dashboard tab, Refresh runs the dashboard reads again.
+    fireEvent.click(screen.getByRole('button', { name: /analytics/i }));
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(6));
+  });
+
   it('does not put the other tabs\' load error over the discovery tab', async () => {
     fetchWithAuthMock.mockResolvedValue(res(500, { error: 'boom' }));
     window.location.hash = '#discovery';

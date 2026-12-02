@@ -13,7 +13,7 @@ import { aiMessages, aiSessions, aiToolExecutions, aiToolSearchEvents, organizat
 import { readDiscoveryRows, type DiscoveryRows } from '../../services/aiToolDiscoveryInputs';
 import { clearPermissionCache } from '../../services/permissions';
 import { createAccessToken } from '../../services/jwt';
-import { createOrganization, createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
+import { createOrganization, createPartner, createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
 /**
@@ -121,6 +121,40 @@ describe('GET /ai/admin/tool-discovery (real DB)', () => {
     expect(queriesOf(b)).toEqual(['bravo backup job failed']);
     expect(toolsOf(b)).toEqual(['manage_services', 'run_script']);
     expect(JSON.stringify(b)).not.toContain('alpha');
+  });
+
+  it('a partner reader gets 403 for an org under another partner, and 400 org_required with no org', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner', rolePermissions: PERMS });
+    const otherPartner = await createPartner();
+    const foreignOrg = (await createOrganization({ partnerId: otherPartner.id })).id;
+    await seedQuestion(foreignOrg, { query: 'charlie vpn tunnel down', tool: 'manage_services', droppedTool: 'run_script' });
+    const token = await mfaToken(env, 'partner');
+
+    const denied = await request(token, `/ai/admin/tool-discovery?orgId=${foreignOrg}`);
+    expect(denied.status).toBe(403);
+    expect(await denied.text()).not.toContain('charlie');
+
+    // No org chosen: an explicit 400, not an all-zero report that reads as "no activity".
+    const noOrg = await request(token, '/ai/admin/tool-discovery');
+    expect(noOrg.status).toBe(400);
+    expect((await noOrg.json() as { code?: string }).code).toBe('org_required');
+  });
+
+  it('a reader without ai_sessions:read_all is refused for its own org', async () => {
+    const env = await setupTestEnvironment({
+      rolePermissions: PERMS.filter((p) => !(p.resource === 'ai_sessions' && p.action === 'read_all')),
+    });
+    await seedQuestion(env.organization.id, { query: 'delta outlook keeps crashing', tool: 'query_devices', droppedTool: 'manage_processes' });
+    const token = await mfaToken(env, 'organization');
+
+    const res = await request(token, `/ai/admin/tool-discovery?orgId=${env.organization.id}`);
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain('delta');
+
+    // Control: the same reader with the permission gets the report.
+    const allowed = await setupTestEnvironment({ rolePermissions: PERMS });
+    await seedQuestion(allowed.organization.id, { query: 'echo outlook keeps crashing', tool: 'query_devices', droppedTool: 'manage_processes' });
+    expect(queriesOf(await getBody(await mfaToken(allowed, 'organization'), '/ai/admin/tool-discovery'))).toEqual(['echo outlook keeps crashing']);
   });
 
   it('an org reader gets 403 for another org and never sees its rows by default', async () => {

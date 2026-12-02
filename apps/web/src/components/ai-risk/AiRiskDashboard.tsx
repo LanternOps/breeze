@@ -152,13 +152,19 @@ export default function AiRiskDashboard() {
   const [accessDenied, setAccessDenied] = useState(false);
   const needsData = activeTab !== "guardrails" && activeTab !== "rate-limits";
   // The discovery tab loads its own report (ToolDiscoveryPanel) and shows its
-  // own error and access states; the dashboard-wide reads below do not feed it.
+  // own loading, error and access states. The dashboard-wide reads below still
+  // run on mount (they preload the other tabs), but their results, errors,
+  // spinner and "Updated" time are not shown on it, and its Refresh reloads
+  // only the panel.
   const usesDashboardReads = needsData && activeTab !== "discovery";
   // Bumped by Refresh so the discovery panel reloads with a fresh window.
   const [refreshCount, setRefreshCount] = useState(0);
   const discoverySince = useMemo(() => getSinceDate(timeRange), [timeRange, refreshCount]);
   const refresh = () => {
-    setRefreshCount((n) => n + 1);
+    if (!usesDashboardReads) {
+      setRefreshCount((n) => n + 1);
+      return;
+    }
     void fetchData();
   };
   const fetchData = useCallback(async () => {
@@ -272,10 +278,10 @@ export default function AiRiskDashboard() {
           {needsData && (
             <button
               onClick={refresh}
-              disabled={loading}
+              disabled={usesDashboardReads && loading}
               className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
             >
-              {loading ? (
+              {usesDashboardReads && loading ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <RefreshCw className="h-4 w-4" />
@@ -284,7 +290,7 @@ export default function AiRiskDashboard() {
             </button>
           )}
 
-          {needsData && lastUpdated && (
+          {usesDashboardReads && lastUpdated && (
             <span className="text-xs text-muted-foreground">
               {t("aiRiskAiRiskDashboard.updated", {
                 time: formatTime(lastUpdated),

@@ -3,8 +3,11 @@
  * response keys are pinned by TOOL_DISCOVERY_RESPONSE_KEYS in
  * apps/api/src/routes/aiToolDiscovery.ts; this keeps only what the Tool
  * discovery panel renders. A body that is not this report (an older API's
- * 404 body, an HTML error page) parses to null so the panel shows its error
- * state instead of an empty report.
+ * 404 body, an HTML error page), or one where any rendered field is missing or
+ * of the wrong type, parses to null so the panel shows its error state. The
+ * parser is strict on purpose: the API always sends every field as a finite
+ * number, so a default here could only turn a renamed field into a plausible
+ * "0" or "0%", or quietly shorten a list.
  */
 
 export interface DiscoveryPercentiles {
@@ -42,55 +45,80 @@ export interface ToolDiscoveryReport {
 
 type Obj = Record<string, unknown>;
 
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
-const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+/** Thrown inside the parser when a rendered field breaks the contract. */
+class ContractBreak extends Error {}
 
-function percentiles(v: unknown): DiscoveryPercentiles {
-  const o = isObj(v) ? v : {};
-  return { p50: num(o.p50), p90: num(o.p90), max: num(o.max) };
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function obj(v: unknown, field: string): Obj {
+  if (!isObj(v)) throw new ContractBreak(field);
+  return v;
 }
 
-function toolRow(v: unknown): ToolDiscoveryToolRow | null {
-  if (!isObj(v)) return null;
-  const tool = str(v.tool);
-  if (!tool) return null;
-  const d = isObj(v.byDiscovery) ? v.byDiscovery : {};
+function num(v: unknown, field: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new ContractBreak(field);
+  return v;
+}
+
+function str(v: unknown, field: string): string {
+  if (typeof v !== 'string' || v.length === 0) throw new ContractBreak(field);
+  return v;
+}
+
+function list<T>(v: unknown, field: string, item: (entry: unknown) => T): T[] {
+  if (!Array.isArray(v)) throw new ContractBreak(field);
+  return v.map(item);
+}
+
+function toolRow(v: unknown): ToolDiscoveryToolRow {
+  const row = obj(v, 'perTool[]');
+  const d = obj(row.byDiscovery, 'perTool[].byDiscovery');
   return {
-    tool,
-    calls: num(v.calls),
-    schemaInvalid: num(v.schemaInvalid),
-    schemaInvalidRate: num(v.schemaInvalidRate),
+    tool: str(row.tool, 'perTool[].tool'),
+    calls: num(row.calls, 'perTool[].calls'),
+    schemaInvalid: num(row.schemaInvalid, 'perTool[].schemaInvalid'),
+    schemaInvalidRate: num(row.schemaInvalidRate, 'perTool[].schemaInvalidRate'),
     byDiscovery: {
-      always_loaded: num(d.always_loaded),
-      searched_this_turn: num(d.searched_this_turn),
-      loaded_earlier: num(d.loaded_earlier),
-      unknown: num(d.unknown),
+      always_loaded: num(d.always_loaded, 'byDiscovery.always_loaded'),
+      searched_this_turn: num(d.searched_this_turn, 'byDiscovery.searched_this_turn'),
+      loaded_earlier: num(d.loaded_earlier, 'byDiscovery.loaded_earlier'),
+      unknown: num(d.unknown, 'byDiscovery.unknown'),
     },
   };
 }
 
 export function parseToolDiscoveryReport(body: unknown): ToolDiscoveryReport | null {
-  if (!isObj(body) || typeof body.turns !== 'number' || !Array.isArray(body.perTool)) return null;
-  return {
-    turns: num(body.turns),
-    searches: num(body.searches),
-    searchesPerTurn: percentiles(body.searchesPerTurn),
-    emptySearchRate: num(body.emptySearchRate),
-    topEmptyQueries: list(body.topEmptyQueries).flatMap((q) => {
-      const query = isObj(q) ? str(q.query) : null;
-      return query && isObj(q) ? [{ query, count: num(q.count) }] : [];
-    }),
-    neverDiscovered: list(body.neverDiscovered).filter((n): n is string => typeof n === 'string' && n.length > 0),
-    discoveredNotCalled: list(body.discoveredNotCalled).flatMap((d) => {
-      const tool = isObj(d) ? str(d.tool) : null;
-      return tool && isObj(d) ? [{ tool, discovered: num(d.discovered) }] : [];
-    }),
-    perTool: body.perTool.map(toolRow).filter((r): r is ToolDiscoveryToolRow => r !== null),
-    searchHintCandidates: list(body.searchHintCandidates).flatMap((w) => {
-      const word = isObj(w) ? str(w.word) : null;
-      return word && isObj(w) ? [{ word, count: num(w.count) }] : [];
-    }),
-  };
+  try {
+    const b = obj(body, 'body');
+    const spt = obj(b.searchesPerTurn, 'searchesPerTurn');
+    return {
+      turns: num(b.turns, 'turns'),
+      searches: num(b.searches, 'searches'),
+      searchesPerTurn: {
+        p50: num(spt.p50, 'searchesPerTurn.p50'),
+        p90: num(spt.p90, 'searchesPerTurn.p90'),
+        max: num(spt.max, 'searchesPerTurn.max'),
+      },
+      emptySearchRate: num(b.emptySearchRate, 'emptySearchRate'),
+      topEmptyQueries: list(b.topEmptyQueries, 'topEmptyQueries', (e) => {
+        const q = obj(e, 'topEmptyQueries[]');
+        return { query: str(q.query, 'topEmptyQueries[].query'), count: num(q.count, 'topEmptyQueries[].count') };
+      }),
+      neverDiscovered: list(b.neverDiscovered, 'neverDiscovered', (e) => str(e, 'neverDiscovered[]')),
+      discoveredNotCalled: list(b.discoveredNotCalled, 'discoveredNotCalled', (e) => {
+        const d = obj(e, 'discoveredNotCalled[]');
+        return { tool: str(d.tool, 'discoveredNotCalled[].tool'), discovered: num(d.discovered, 'discoveredNotCalled[].discovered') };
+      }),
+      perTool: list(b.perTool, 'perTool', toolRow),
+      searchHintCandidates: list(b.searchHintCandidates, 'searchHintCandidates', (e) => {
+        const w = obj(e, 'searchHintCandidates[]');
+        return { word: str(w.word, 'searchHintCandidates[].word'), count: num(w.count, 'searchHintCandidates[].count') };
+      }),
+    };
+  } catch (err) {
+    if (!(err instanceof ContractBreak)) throw err;
+    // Name the field so a contract break is findable from the browser console.
+    if (isObj(body)) console.error('[ai-risk] tool discovery report does not match the contract at', err.message);
+    return null;
+  }
 }

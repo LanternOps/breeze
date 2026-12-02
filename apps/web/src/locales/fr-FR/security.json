@@ -76,6 +76,7 @@
     "colWord": "Mot",
     "neverDiscovered": "Jamais trouvés par recherche ({{total}})",
     "empty": "Aucune recherche d’outils ni aucun appel d’outils sur cette période.",
+    "chooseOrg": "Choisissez une organisation pour voir son rapport de découverte des outils.",
     "error": "Les données de découverte des outils n’ont pas pu être chargées.",
     "retry": "Réessayer"
   },

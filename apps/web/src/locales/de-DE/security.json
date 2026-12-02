@@ -76,6 +76,7 @@
     "colWord": "Wort",
     "neverDiscovered": "Nie per Suche gefunden ({{total}})",
     "empty": "In diesem Zeitraum gibt es keine Tool-Suchen oder Tool-Aufrufe.",
+    "chooseOrg": "Wählen Sie eine Organisation aus, um ihren Bericht zur Tool-Erkennung zu sehen.",
     "error": "Die Daten zur Tool-Erkennung konnten nicht geladen werden.",
     "retry": "Erneut versuchen"
   },

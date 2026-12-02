@@ -1188,7 +1188,7 @@ describe('GET /ai/admin/tool-discovery', () => {
     const at = rows.searchEvents[0]!.createdAt;
     // 40 distinct empty queries, each with a distinct hint-candidate word.
     const words = Array.from({ length: 40 }, (_, i) => `word${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}x`);
-    rows.searchEvents.push(...words.map((w, i) => ({ ...rows.searchEvents[0]!, id: `s-extra-${i}`, query: w, createdAt: at })));
+    rows.searchEvents.push(...words.map((w, i) => ({ ...rows.searchEvents[0]!, id: `s-extra-${i}`, query: w, createdAt: at })) as typeof rows.searchEvents);
     // 30 fleet-shaped questions (>= 10 calls each), each with its own query_devices filter field: 30 distinct E2 shapes.
     const base = at.getTime() - 10 * 60_000;
     for (let q = 0; q < 30; q++) {
@@ -1227,7 +1227,7 @@ describe('GET /ai/admin/tool-discovery', () => {
     expect(body.perTool).toEqual([]);
   });
 
-  it('a partner/system caller with no org gets an empty report of the same shape and no read', async () => {
+  it('a partner/system caller with no org gets 400 org_required, not an empty report, and no read', async () => {
     const { authMiddleware } = await import('../middleware/auth');
     vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
       c.set('auth', {
@@ -1239,11 +1239,11 @@ describe('GET /ai/admin/tool-discovery', () => {
 
     const res = await get('/ai/admin/tool-discovery');
 
-    expect(res.status).toBe(200);
+    // An all-zero report here would read as "no AI activity" for an org nobody chose.
+    expect(res.status).toBe(400);
     const body = await res.json();
-    expect(Object.keys(body).sort()).toEqual([...ADMIN_REPORT_KEYS].sort());
-    expect(body.turns).toBe(0);
-    expect(body.neverDiscovered).toEqual([]);
+    expect(body.code).toBe('org_required');
+    expect(body).not.toHaveProperty('turns');
     expect(readDiscoveryRows).not.toHaveBeenCalled();
     expect(loadDiscoveryRegistry).not.toHaveBeenCalled();
   });

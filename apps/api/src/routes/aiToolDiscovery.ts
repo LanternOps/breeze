@@ -107,16 +107,11 @@ export function registerAiToolDiscoveryRoute(routes: Hono): void {
 
       const orgId = orgParam || auth.orgId;
       if (!orgId) {
-        // Partner/system caller without a specific org: an empty report of the
-        // same shape, as /admin/tool-executions returns empty analytics. An
-        // empty registry keeps neverDiscovered empty rather than listing every tool.
-        return c.json(toResponse(buildDiscoveryReport({
-          searchEvents: [], executions: [], droppedResults: [], turnRows: [], userTurns: [], sessions: [],
-          isEscalatedCall: () => false,
-          registry: { allToolNames: [], searchHints: new Map(), alwaysLoad: new Set() },
-          window: { since, until },
-          mode: 'org',
-        })));
+        // Partner/system caller without a specific org. Unlike
+        // /admin/tool-executions (empty analytics), this is a 400: an all-zero
+        // report would read as "no AI activity" for an org nobody chose. The
+        // dashboard tab shows "choose an organization" on this code.
+        return c.json({ error: 'Choose an organization for the tool-discovery report', code: 'org_required' }, 400);
       }
       if (orgId !== auth.orgId && !auth.canAccessOrg(orgId)) {
         return c.json({ error: 'Access denied to this organization' }, 403);

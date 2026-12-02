@@ -8,8 +8,8 @@ import { formatNumber, formatPercent } from "@/lib/i18n/format";
 import { parseToolDiscoveryReport, type ToolDiscoveryReport } from "./toolDiscoveryReport";
 
 /**
- * "Tool discovery" tab of the AI risk dashboard (#12421 W04): how the
- * assistant finds tools through tool search and how its calls end, from
+ * "Tool discovery" tab of the AI risk dashboard (#12421 W04): how Breeze AI
+ * finds tools through tool search and how its calls end, from
  * GET /ai/admin/tool-discovery. Read-only.
  *
  * The panel loads its own report, only while its tab is open: the report
@@ -22,6 +22,7 @@ type State =
   | { kind: "loading" }
   | { kind: "error" }
   | { kind: "denied" }
+  | { kind: "noOrg" }
   | { kind: "ready"; report: ToolDiscoveryReport };
 
 interface Props {
@@ -47,6 +48,17 @@ export function ToolDiscoveryPanel({ since }: Props) {
         if (res.status === 403) {
           setState({ kind: "denied" });
           return;
+        }
+        // The API answers 400 org_required to a partner/system caller with no
+        // organization selected; an all-zero report there would read as "no
+        // AI activity" for an org nobody chose.
+        if (res.status === 400) {
+          const body: unknown = await res.json().catch(() => null);
+          if (!active) return;
+          if (typeof body === "object" && body !== null && (body as { code?: unknown }).code === "org_required") {
+            setState({ kind: "noOrg" });
+            return;
+          }
         }
         const report = res.ok ? parseToolDiscoveryReport(await res.json()) : null;
         if (!active) return;
@@ -88,6 +100,20 @@ export function ToolDiscoveryPanel({ since }: Props) {
       <div>
         {header}
         <AccessDenied testId="ai-risk-discovery-access-denied" />
+      </div>
+    );
+  }
+
+  if (state.kind === "noOrg") {
+    return (
+      <div>
+        {header}
+        <div
+          data-testid="ai-risk-discovery-no-org"
+          className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground shadow-xs"
+        >
+          {t("aiRiskToolDiscovery.chooseOrg")}
+        </div>
       </div>
     );
   }

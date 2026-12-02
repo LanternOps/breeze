@@ -59,36 +59,35 @@ describe('parseToolDiscoveryReport', () => {
     expect(parseToolDiscoveryReport(body)).toBeNull();
   });
 
-  it('drops malformed list entries and defaults missing optional fields', () => {
-    const parsed = parseToolDiscoveryReport({
-      turns: 1,
-      perTool: [
-        { tool: 'query_devices', calls: 2, byDiscovery: { always_loaded: 2 } },
-        { calls: 3 },
-        'junk',
-      ],
-      topEmptyQueries: [{ query: 'disk full', count: 1 }, { count: 4 }],
-      neverDiscovered: ['list_quotes', 7],
-      discoveredNotCalled: [{ discovered: 1 }],
-      searchHintCandidates: [{ word: 'spooler' }],
-      emptySearchRate: 'NaN',
-    });
-    expect(parsed).toEqual({
-      turns: 1,
-      searches: 0,
-      searchesPerTurn: { p50: 0, p90: 0, max: 0 },
-      emptySearchRate: 0,
-      topEmptyQueries: [{ query: 'disk full', count: 1 }],
-      neverDiscovered: ['list_quotes'],
-      discoveredNotCalled: [],
-      perTool: [{
-        tool: 'query_devices',
-        calls: 2,
-        schemaInvalid: 0,
-        schemaInvalidRate: 0,
-        byDiscovery: { always_loaded: 2, searched_this_turn: 0, loaded_earlier: 0, unknown: 0 },
-      }],
-      searchHintCandidates: [{ word: 'spooler', count: 0 }],
-    });
+  // Strict on purpose: a renamed or dropped field must show the error state,
+  // not a plausible "0" or "0%" next to real counts, and a malformed row must
+  // not quietly shorten a list.
+  const perToolRow = WIRE.perTool[0]!;
+  it.each([
+    ['searches missing', { ...WIRE, searches: undefined }],
+    ['emptySearchRate not a number', { ...WIRE, emptySearchRate: 'NaN' }],
+    ['searchesPerTurn missing', { ...WIRE, searchesPerTurn: undefined }],
+    ['searchesPerTurn.p90 missing', { ...WIRE, searchesPerTurn: { p50: 1, max: 6 } }],
+    ['a list that is not an array', { ...WIRE, topEmptyQueries: null }],
+    ['neverDiscovered with a non-string', { ...WIRE, neverDiscovered: ['list_quotes', 7] }],
+    ['a top-search entry without a query', { ...WIRE, topEmptyQueries: [{ count: 4 }] }],
+    ['a not-called entry without a count', { ...WIRE, discoveredNotCalled: [{ tool: 'manage_processes' }] }],
+    ['a hint candidate without a count', { ...WIRE, searchHintCandidates: [{ word: 'spooler' }] }],
+    ['a per-tool row without a tool', { ...WIRE, perTool: [{ ...perToolRow, tool: undefined }] }],
+    ['a per-tool row with a renamed schemaInvalid', { ...WIRE, perTool: [{ ...perToolRow, schemaInvalid: undefined, invalid: 2 }] }],
+    ['a per-tool row without schemaInvalidRate', { ...WIRE, perTool: [{ ...perToolRow, schemaInvalidRate: undefined }] }],
+    ['a per-tool row without byDiscovery', { ...WIRE, perTool: [{ ...perToolRow, byDiscovery: undefined }] }],
+    ['a per-tool row with a partial byDiscovery', { ...WIRE, perTool: [{ ...perToolRow, byDiscovery: { always_loaded: 2 } }] }],
+    ['a per-tool entry that is not an object', { ...WIRE, perTool: ['junk'] }],
+  ])('returns null when a rendered field breaks the contract: %s', (_label, body) => {
+    expect(parseToolDiscoveryReport(body)).toBeNull();
+  });
+
+  it('accepts the all-zero report of a quiet window (control)', () => {
+    const quiet = {
+      ...WIRE, turns: 0, searches: 0, emptySearchRate: 0, searchesPerTurn: { p50: 0, p90: 0, max: 0 },
+      topEmptyQueries: [], neverDiscovered: [], discoveredNotCalled: [], perTool: [], searchHintCandidates: [],
+    };
+    expect(parseToolDiscoveryReport(quiet)).toMatchObject({ turns: 0, perTool: [], emptySearchRate: 0 });
   });
 });

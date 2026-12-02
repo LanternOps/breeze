@@ -76,6 +76,7 @@
     "colWord": "Sözcük",
     "neverDiscovered": "Aramayla hiç bulunmayanlar ({{total}})",
     "empty": "Bu zaman aralığında araç araması veya araç çağrısı yok.",
+    "chooseOrg": "Araç keşfi raporunu görmek için bir kuruluş seçin.",
     "error": "Araç keşfi verileri yüklenemedi.",
     "retry": "Yeniden dene"
   },
