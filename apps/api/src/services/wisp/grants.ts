@@ -16,9 +16,19 @@
  *     in SYSTEM context: their callers are workers and the reconciler, and
  *     every read is equality-keyed on the ids the caller already holds.
  */
-import { and, desc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
-import { ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS, isSelectableAssessmentAutonomyLevel, toAssessmentAutonomyLevel, type AssessmentAutonomyLevel, type SelectableAssessmentAutonomyLevel } from '@breeze/shared';
+import { and, desc, eq, getTableColumns, inArray, isNull, max, sql } from 'drizzle-orm';
+import {
+  ASSESSMENT_AUTONOMY_RANK,
+  ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS,
+  isBuiltAssessmentAutonomyLevel,
+  isSelectableAssessmentAutonomyLevel,
+  toAssessmentAutonomyLevel,
+  type AssessmentAutonomyLevel,
+  type BuiltAssessmentAutonomyLevel,
+  type SelectableAssessmentAutonomyLevel,
+} from '@breeze/shared';
 import { isPgUniqueViolation } from '@breeze/shared/pgErrors';
+import { wispActingAvailable } from '../../config/env';
 import { db } from '../../db';
 import { wispGrantRevisions, wispGrants } from '../../db/schema/wisp';
 import type { WispCeilingSnapshot, WispGrantPauseReason, WispGrantRow, WispGrantStatus } from '../../db/schema/wisp';
@@ -93,7 +103,13 @@ export type WispGrantErrorCode =
   /** Entitlements could not be resolved (resolver past its stale ceiling); transient. */
   | 'entitlement_check_failed'
   /** W08 (w00 A35): a partner administrator turned Wisp off for the partner. */
-  | 'partner_disabled';
+  | 'partner_disabled'
+  /** W03b (#12956, B11): Act within policy is not available for any organization the grant reaches. */
+  | 'level_not_available'
+  /** W03b (#12956, B27): pinning a level above Ask needs a real second factor, and this deployment has 2FA off. */
+  | 'step_up_unavailable'
+  /** W03b (#12956, B27): the grant's status, unattended reads, revision or level changed while refreshing. */
+  | 'grant_changed';
 
 export class WispGrantError extends Error {
   constructor(public readonly code: WispGrantErrorCode, message: string) {
@@ -180,6 +196,105 @@ async function toGrantWithPin(row: WispGrantRow): Promise<WispGrant> {
   return grant!;
 }
 
+// ---------------------------------------------------------------------------
+// W03b (#12956, plan D10, B11): which levels a grant offers
+// ---------------------------------------------------------------------------
+
+/**
+ * The levels a grant whose reach is `reachOrgIds` offers: Record only and Ask
+ * always; Act within policy only while `wispActingAvailable` holds for one of
+ * those orgs. That predicate is the ONLY availability check (B11), read at
+ * call time; nothing here re-reads its inputs. Both grant serialisers, the
+ * preview and the refresh use this one function.
+ */
+export function assessmentAutonomySelectableForReach(reachOrgIds: Iterable<string>): BuiltAssessmentAutonomyLevel[] {
+  const levels: BuiltAssessmentAutonomyLevel[] = [...ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS];
+  for (const orgId of reachOrgIds) {
+    if (wispActingAvailable(orgId)) {
+      levels.push('act_within_policy');
+      break;
+    }
+  }
+  return levels;
+}
+
+/** The orgs a grant reaches: an org-scoped grant its org; a partner-wide grant its pinned revision's `orgIds`. */
+function reachOf(orgId: string | null, pinnedOrgIds: readonly string[]): readonly string[] {
+  return orgId !== null ? [orgId] : pinnedOrgIds;
+}
+
+function stringsOf(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
+
+/**
+ * `assessmentAutonomySelectable` for each grant, keyed by grant id: the
+ * serialisers' answer. A partner-wide grant's reach is its current revision's
+ * `orgIds`, read in ONE statement in the caller's context (so a revision the
+ * caller's own request just wrote is seen); an org-scoped grant needs no read.
+ */
+export async function assessmentAutonomySelectable(
+  grants: ReadonlyArray<{ id: string; orgId: string | null; currentRevisionId: string | null }>,
+): Promise<Map<string, BuiltAssessmentAutonomyLevel[]>> {
+  const wideRevisionIds = [...new Set(grants.flatMap((g) => (g.orgId === null && g.currentRevisionId ? [g.currentRevisionId] : [])))];
+  const pinnedOrgIds = new Map<string, string[]>();
+  if (wideRevisionIds.length > 0) {
+    const rows = await db
+      .select({ id: wispGrantRevisions.id, orgIds: sql<unknown>`${wispGrantRevisions.ceilingSnapshot}->'orgIds'` })
+      .from(wispGrantRevisions)
+      .where(inArray(wispGrantRevisions.id, wideRevisionIds));
+    for (const row of rows) pinnedOrgIds.set(row.id, stringsOf(row.orgIds));
+  }
+  return new Map(grants.map((g) => [
+    g.id,
+    assessmentAutonomySelectableForReach(reachOf(g.orgId, (g.currentRevisionId && pinnedOrgIds.get(g.currentRevisionId)) || [])),
+  ]));
+}
+
+/** A named level for a new revision: Act within policy is pinned; Ask and below leave the default pin (absent = Ask). */
+function pinForLevel(level: BuiltAssessmentAutonomyLevel): AssessmentAutonomyLevel | undefined {
+  return ASSESSMENT_AUTONOMY_RANK[level] > ASSESSMENT_AUTONOMY_RANK.ask ? level : undefined;
+}
+
+/**
+ * The current revision's pin, copied into a refresh that names no level, so an
+ * unrelated refresh keeps an Act grant at Act. Absent, Ask or an unreadable
+ * value copies nothing.
+ */
+function copiedPin(raw: unknown): AssessmentAutonomyLevel | undefined {
+  return isBuiltAssessmentAutonomyLevel(raw) && raw !== 'ask' ? raw : undefined;
+}
+
+function assertLevelAvailable(level: BuiltAssessmentAutonomyLevel | undefined, scope: WispGrantScope, snapshot: WispCeilingSnapshot): void {
+  if (level !== 'act_within_policy') return;
+  if (!assessmentAutonomySelectableForReach(reachOf(scope.orgId, snapshot.orgIds)).includes(level)) {
+    throw new WispGrantError('level_not_available', 'Letting Wisp act within your policy is not available for the organizations this grant covers.');
+  }
+}
+
+function pinsAboveAsk(snapshot: WispCeilingSnapshot): boolean {
+  const pin = snapshot.assessmentAutonomy;
+  return pin !== undefined && ASSESSMENT_AUTONOMY_RANK[pin] > ASSESSMENT_AUTONOMY_RANK.ask;
+}
+
+/**
+ * TEST-ONLY pause point inside a refresh. Production never sets it:
+ * `__setWispGrantRefreshTestHooks` refuses outside the test runner.
+ */
+export interface WispGrantRefreshTestHooks {
+  /** After the grant was read and the step-up consumed, before the revision and the compare-and-set. */
+  beforeUpdate?: (grantId: string) => Promise<void> | void;
+}
+
+let refreshTestHooks: WispGrantRefreshTestHooks = {};
+
+export function __setWispGrantRefreshTestHooks(hooks: WispGrantRefreshTestHooks): void {
+  if (process.env.VITEST !== 'true') {
+    throw new Error('__setWispGrantRefreshTestHooks is for the test runner only');
+  }
+  refreshTestHooks = hooks;
+}
+
 function systemContext<T>(fn: () => Promise<T>): Promise<T> {
   return inSystemContext(fn);
 }
@@ -234,7 +349,7 @@ function liveOrThrow(live: LiveHumanTerm): Extract<LiveHumanTerm, { ok: true }> 
 export function buildGrantSnapshot(
   live: Extract<LiveHumanTerm, { ok: true }>,
   scope: WispGrantScope,
-  opts: { unattendedReads?: boolean } = {},
+  opts: { unattendedReads?: boolean; assessmentAutonomy?: AssessmentAutonomyLevel } = {},
 ): WispCeilingSnapshot {
   const orgIds = scope.orgId === null ? [...live.orgIds] : live.orgIds.filter((id) => id === scope.orgId);
   if (orgIds.length === 0) throw new WispGrantError('org_out_of_reach', 'Organization not found.');
@@ -249,6 +364,9 @@ export function buildGrantSnapshot(
     partnerWide: scope.orgId === null && live.partnerOrgAccess === 'all',
     // #10973: bound into the ceiling hash, so the step-up proves this exact widening.
     ...(opts.unattendedReads === true ? { unattendedReads: true } : {}),
+    // #12956 W03b: the level pin, bound into the ceiling hash like the switch.
+    // 'ask' is the default pin and is never written.
+    ...(opts.assessmentAutonomy !== undefined && opts.assessmentAutonomy !== 'ask' ? { assessmentAutonomy: opts.assessmentAutonomy } : {}),
   };
 }
 
@@ -257,9 +375,24 @@ export function buildGrantSnapshot(
  * Under ENABLE_2FA=false no step-up can be minted at all (the mint route is
  * off), exactly like every other step-up gate (partnerAiScriptPolicy.ts);
  * config/validate.ts refuses BREEZE_WISP_ENABLED in production in that state.
+ *
+ * #12956 W03b: a ceiling that pins a level above Ask lets Wisp act without a
+ * person, so it needs an actual factor: with 2FA off it is refused
+ * (`step_up_unavailable`), never passed through.
  */
-async function consumeWispStepUp(auth: AuthContext, scope: WispGrantScope, ceilingHash: string, stepUpGrantId: string): Promise<string> {
-  if (!ENABLE_2FA) return 'mfa_disabled';
+async function consumeWispStepUp(
+  auth: AuthContext,
+  scope: WispGrantScope,
+  ceilingHash: string,
+  stepUpGrantId: string,
+  opts: { requireFactor?: boolean } = {},
+): Promise<string> {
+  if (!ENABLE_2FA) {
+    if (opts.requireFactor === true) {
+      throw new WispGrantError('step_up_unavailable', 'Letting Wisp act without asking needs two-factor verification, which is turned off on this server.');
+    }
+    return 'mfa_disabled';
+  }
   const epochs = await getUserEpochs(auth.user.id);
   const sid = auth.token?.sid;
   if (!stepUpGrantId || !epochs || !sid) {
@@ -297,6 +430,22 @@ async function assertPartnerEnabled(partnerId: string): Promise<void> {
 
 async function loadGrantInContext(grantId: string): Promise<WispGrantRow> {
   const [row] = await db.select().from(wispGrants).where(eq(wispGrants.id, grantId)).limit(1);
+  if (!row) throw new WispGrantError('not_found', 'Wisp grant not found.');
+  return row;
+}
+
+/** The grant with its current revision's level pin (raw jsonb text; null when absent), in one read. */
+async function loadGrantWithPin(grantId: string): Promise<WispGrantRow & { pinnedAssessmentAutonomy?: string | null }> {
+  const [row] = await db
+    .select({
+      ...getTableColumns(wispGrants),
+      // Outer columns spelled with their table: drizzle renders a one-table
+      // select's columns unqualified, and a bare "id" here would bind to r.id.
+      pinnedAssessmentAutonomy: sql<string | null>`(SELECT r.ceiling_snapshot->>'assessmentAutonomy' FROM wisp_grant_revisions r WHERE r.id = wisp_grants.current_revision_id AND r.grant_id = wisp_grants.id)`,
+    })
+    .from(wispGrants)
+    .where(eq(wispGrants.id, grantId))
+    .limit(1);
   if (!row) throw new WispGrantError('not_found', 'Wisp grant not found.');
   return row;
 }
@@ -353,12 +502,19 @@ async function resolvePlanBudgetDefault(partnerId: string): Promise<number> {
  * grant whose switch is on keeps it, so the server reports that hash rather than
  * trusting the client's possibly stale idea of the switch. `unattendedReads`
  * asks for the ceiling that turns it on.
+ *
+ * #12956 W03b: `assessmentAutonomy` names the level a refresh will set; Act
+ * within policy is pinned in the snapshot (and so its hash), and refused with
+ * `level_not_available` while it is not available for the grant's reach. A
+ * refresh preview naming no level copies the current revision's pin, exactly
+ * as that refresh will.
  */
 export async function previewGrantCeiling(input: {
   auth: AuthContext;
   scope: WispGrantScope;
   unattendedReads?: true;
   refreshGrantId?: string;
+  assessmentAutonomy?: BuiltAssessmentAutonomyLevel;
 }): Promise<{
   scope: WispGrantScope;
   ceilingSnapshot: WispCeilingSnapshot;
@@ -366,13 +522,16 @@ export async function previewGrantCeiling(input: {
 }> {
   assertInteractivePartnerCaller(input.auth, input.scope);
   let unattendedReads = input.unattendedReads === true;
+  let pin = input.assessmentAutonomy !== undefined ? pinForLevel(input.assessmentAutonomy) : undefined;
   if (input.refreshGrantId) {
-    const row = await loadGrantInContext(input.refreshGrantId);
+    const row = await loadGrantWithPin(input.refreshGrantId);
     if (row.grantorUserId !== input.auth.user.id) throw new WispGrantError('forbidden', 'Only the grantor can refresh a Wisp grant.');
     unattendedReads ||= row.unattendedReads === true;
+    if (input.assessmentAutonomy === undefined) pin = copiedPin(row.pinnedAssessmentAutonomy);
   }
   const live = liveOrThrow(await computeLiveHumanTerm(input.auth.user.id, input.scope.partnerId));
-  const ceilingSnapshot = buildGrantSnapshot(live, input.scope, { unattendedReads });
+  const ceilingSnapshot = buildGrantSnapshot(live, input.scope, { unattendedReads, assessmentAutonomy: pin });
+  assertLevelAvailable(input.assessmentAutonomy, input.scope, ceilingSnapshot);
   return { scope: input.scope, ceilingSnapshot, ceilingHash: ceilingSnapshotHash(ceilingSnapshot) };
 }
 
@@ -465,15 +624,28 @@ export async function createGrant(input: { auth: AuthContext; scope: WispGrantSc
  * true` writes the flagged revision and sets the live column in one transaction,
  * under a step-up whose digest covers the flag. Without it, a grant whose switch
  * is on keeps it: a refresh that widens reach must not silently stop the reads.
+ *
+ * #12956 W03b (plan D10, B27): this is also the only way to RAISE the
+ * assessment autonomy level. A named level is pinned on the new revision (Act
+ * within policy only while available: `level_not_available` before the proof
+ * is consumed) and set live in the same compare-and-set. A refresh naming no
+ * level copies the current pin and leaves the live level alone. A ceiling that
+ * pins a level above Ask needs an actual factor (`step_up_unavailable` with 2FA
+ * off). The compare-and-set checks the CURRENT values of status, unattended
+ * reads, revision and level read before the step-up (`grant_changed`), so a
+ * refresh racing a lowering never undoes it. Known limit (plan D15): an edit
+ * that is undone before the compare-and-set (Ask → Record only → Ask) is not
+ * detected.
  */
 export async function refreshGrant(input: {
   auth: AuthContext;
   grantId: string;
   stepUpGrantId: string;
   unattendedReads?: true;
+  assessmentAutonomy?: BuiltAssessmentAutonomyLevel;
 }): Promise<WispGrant> {
   const { auth } = input;
-  const row = await loadGrantInContext(input.grantId);
+  const row = await loadGrantWithPin(input.grantId);
   if (row.grantorUserId !== auth.user.id) throw new WispGrantError('forbidden', 'Only the grantor can refresh a Wisp grant.');
   if (row.status !== 'active' && row.status !== 'paused') throw new WispGrantError('not_active', 'This Wisp grant has ended; turn Wisp on again.');
   const scope: WispGrantScope = { partnerId: row.partnerId, orgId: row.orgId ?? null };
@@ -486,8 +658,16 @@ export async function refreshGrant(input: {
   const live = liveOrThrow(await computeLiveHumanTerm(auth.user.id, scope.partnerId));
   const enabling = input.unattendedReads === true && row.unattendedReads !== true;
   const pinsUnattendedReads = input.unattendedReads === true || row.unattendedReads === true;
-  const snapshot = buildGrantSnapshot(live, scope, { unattendedReads: pinsUnattendedReads });
-  const method = await consumeWispStepUp(auth, scope, ceilingSnapshotHash(snapshot), input.stepUpGrantId);
+  const level = input.assessmentAutonomy;
+  const snapshot = buildGrantSnapshot(live, scope, {
+    unattendedReads: pinsUnattendedReads,
+    assessmentAutonomy: level !== undefined ? pinForLevel(level) : copiedPin(row.pinnedAssessmentAutonomy),
+  });
+  assertLevelAvailable(level, scope, snapshot);
+  const method = await consumeWispStepUp(auth, scope, ceilingSnapshotHash(snapshot), input.stepUpGrantId, {
+    requireFactor: pinsAboveAsk(snapshot),
+  });
+  await refreshTestHooks.beforeUpdate?.(row.id);
 
   let refreshed: { updated: WispGrantRow; revisionNumber: number };
   try {
@@ -509,25 +689,33 @@ export async function refreshGrant(input: {
       .returning({ id: wispGrantRevisions.id });
     if (!revision) throw new Error('wisp grant revision insert returned no row');
     // A paused grant stays paused: refresh widens the pin, never the status.
-    // The switch is compared too: flipped by another tab since the row was read,
-    // this revision no longer matches what the step-up proved.
+    // The switch, the revision and the level are compared too: changed by
+    // another tab since the row was read, this revision no longer matches what
+    // the step-up proved, and a lowering made meanwhile must stand.
     const [next] = await tx
       .update(wispGrants)
       .set({
         currentRevisionId: revision.id,
         expiresAt: new Date(Date.now() + GRANT_LIFETIME_MS),
         ...(input.unattendedReads === true ? { unattendedReads: true } : {}),
+        ...(level !== undefined ? { assessmentAutonomy: level } : {}),
       })
-      .where(and(eq(wispGrants.id, row.id), eq(wispGrants.status, row.status), eq(wispGrants.unattendedReads, row.unattendedReads === true)))
+      .where(and(
+        eq(wispGrants.id, row.id),
+        eq(wispGrants.status, row.status),
+        eq(wispGrants.unattendedReads, row.unattendedReads === true),
+        row.currentRevisionId === null ? isNull(wispGrants.currentRevisionId) : eq(wispGrants.currentRevisionId, row.currentRevisionId),
+        eq(wispGrants.assessmentAutonomy, row.assessmentAutonomy),
+      ))
       .returning();
-    if (!next) throw new WispGrantError('not_active', 'This Wisp grant changed while refreshing; try again.');
+    if (!next) throw new WispGrantError('grant_changed', 'This Wisp grant changed while refreshing; try again.');
     return { updated: next, revisionNumber: nextRevision };
     });
   } catch (err) {
     // Two concurrent refreshes compute the same revision n+1; the loser trips
     // wisp_grant_revisions_grant_rev_uq. Not a server error: tell it to retry.
     if (isPgUniqueViolation(err, 'wisp_grant_revisions_grant_rev_uq')) {
-      throw new WispGrantError('not_active', 'This Wisp grant changed while refreshing; try again.');
+      throw new WispGrantError('grant_changed', 'This Wisp grant changed while refreshing; try again.');
     }
     throw err;
   }
@@ -542,6 +730,9 @@ export async function refreshGrant(input: {
       revisionId: grant.currentRevisionId,
       revision: revisionNumber,
       ...(enabling ? { unattendedReads: 'enabled' } : {}),
+      ...(updated.assessmentAutonomy !== row.assessmentAutonomy
+        ? { assessmentAutonomy: { from: row.assessmentAutonomy, to: updated.assessmentAutonomy } }
+        : {}),
     },
   });
   return grant;

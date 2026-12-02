@@ -31,6 +31,10 @@
  *  - `notRunRunning` / `notRunUnconfirmed`: refused at release because
  *    monitoring did not show the service stopped (`wisp_service_running` /
  *    `wisp_service_unconfirmed`); nothing was sent.
+ *  - `notRunWithdrawn` (W03b): an authorised attempt withdrawn before
+ *    sending (`cancelled`, `wisp_withdrawn:<reason>`); `notRunNotDelivered`
+ *    (W03b): one that could not be delivered (`failed`, `wisp_not_delivered`).
+ *    A not-run reason this build does not know is `notRunOther`.
  *  - `done`: `completed`.
  *  - A `failed` attempt is counted by its dispatch disposition
  *    (`failureDisposition`: the written `wisp_dispatch`, else C7's reading of
@@ -68,7 +72,12 @@
  * age: a suspension does not expire with the window), and, for the pilot
  * operation only, `promotion` ({@link loadWispPilotPromotion}). The pilot's
  * `adverseCount` is read in the promotion's own snapshot, so the row's
- * validity and its suspension always agree. The promotion also says whether
+ * validity and its suspension always agree. From W03b the pilot's
+ * `adverseCount` counts exactly what blocks unattended work
+ * (`readWispOperationBlocked`: the unacknowledged adverse attempts plus the
+ * unacknowledged policy-authorised attempts that ended "could not confirm"),
+ * the same attempts the suspensions page lists for it, so "> 0 = suspended"
+ * holds for both kinds. The promotion also says whether
  * a request is waiting and whether the person reading can request one now
  * (`requestRefusal`); the web keeps no memory of a request of its own.
  *
@@ -98,7 +107,7 @@ import {
   type WispTrustPromotionDto,
   type WispTrustReportDto,
 } from '@breeze/shared';
-import { wispEvidenceEnabled } from '../../config/env';
+import { wispActingAvailable, wispEvidenceEnabled } from '../../config/env';
 import { db as ambientDb, runOutsideDbContext, systemDbAccessContext, withDbAccessContext, type Database } from '../../db';
 import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
 import {
@@ -112,11 +121,13 @@ import {
 import { TOOL_ACTION_INPUT_KEYS } from '../aiToolActionKey';
 import {
   pageWispSuspensions,
+  readWispOperationBlocked,
   readWispOperationSuspension,
   WISP_ADVERSE_AT_PATTERN,
   type WispSuspensionCursor,
 } from './operationSuspension';
 import { readWispBaselineAgentId, readWispPromotion, WISP_BASELINE_AGENT_KIND } from './promotions';
+import { readWispActingLine } from './trustActing';
 
 /** At most this many legacy (unkeyed) rows are keyed per report. */
 export const WISP_TRUST_LEGACY_ROW_LIMIT = 10_000;
@@ -223,8 +234,15 @@ export function addWispTrustRow(counts: WispTrustCounts, row: WispTrustTallyRow)
   else counts.acceptedByPerson += n;
 
   if (state === 'not_run') {
-    if (wispNotRunReason(row.errorCode) === 'service_running') counts.notRunRunning += n;
-    else counts.notRunUnconfirmed += n;
+    // Each not-run row by its own reason (W03b); a reason this build does not
+    // know is "not run for another reason", never folded into another bucket.
+    switch (wispNotRunReason(row.errorCode)) {
+      case 'service_running': counts.notRunRunning += n; break;
+      case 'unconfirmed': counts.notRunUnconfirmed += n; break;
+      case 'withdrawn': counts.notRunWithdrawn += n; break;
+      case 'not_sent': counts.notRunNotDelivered += n; break;
+      default: counts.notRunOther += n; break;
+    }
     return;
   }
   if (state === 'failed') {
@@ -385,7 +403,11 @@ export interface WispPilotPromotion {
   dto: WispTrustPromotionDto;
   /** Whether its newest promotion is valid now. */
   valid: boolean;
-  /** The pilot operation's unacknowledged adverse attempts, read in the same snapshot as `valid`. */
+  /**
+   * What blocks unattended work for the pilot operation (its unacknowledged
+   * adverse attempts plus, W03b, its unacknowledged unconfirmed ones), read in
+   * the same snapshot as `valid`.
+   */
   adverseCount: number;
 }
 
@@ -487,15 +509,30 @@ async function someoneElseCanApprove(orgId: string, readerUserId: string | null)
  *    `no_second_person` ({@link someoneElseCanApprove}, read after the
  *    transaction and only when nothing earlier applies). The server decides
  *    again when a request is made; this is what the page offers.
- *  - `actingAvailable`: always false. A promotion is a record in W03a; this
- *    report is not a reader that allows any action.
+ *  - `actingAvailable` (W03b): `wispActingAvailable(orgId)`, THE one
+ *    availability predicate, read once here.
+ *  - `acting` (W03b): the acting line ({@link readWispActingLine}) for the
+ *    grant the reader selected (`options.grantId`, already checked by the
+ *    route to reach the org), read inside this snapshot after the promotion
+ *    and the block, and told the same validity and block it reports.
+ *  - `adverseCount` (W03b): `readWispOperationBlocked`'s adverse plus
+ *    unconfirmed attempts, so it equals what the suspensions page lists for
+ *    the pilot and "> 0 = suspended" stays true for unattended work.
+ *
+ * This file still decides nothing: the eligibility function re-reads every
+ * term at the decision and at the claim.
  *
  * A read fault throws, and the report fails with it: a fault never reads as
  * a valid promotion, and never as "no promotion".
  */
-export async function loadWispPilotPromotion(orgId: string, reader: WispTrustReader | null = null): Promise<WispPilotPromotion> {
+export async function loadWispPilotPromotion(
+  orgId: string,
+  reader: WispTrustReader | null = null,
+  options: { grantId?: string | null } = {},
+): Promise<WispPilotPromotion> {
   const opKey = WISP_PILOT_OP_KEY;
   const evidenceOn = wispEvidenceEnabled();
+  const actingAvailable = wispActingAvailable(orgId);
   const standing = await runOutsideDbContext(() => withDbAccessContext(systemDbAccessContext('wisp.trustReport.promotion'), async () => {
     const reading = await readWispPromotion(orgId, opKey);
     // The agent the graduation block reads (B-5): both blocks give one record's numbers.
@@ -503,7 +540,8 @@ export async function loadWispPilotPromotion(orgId: string, reader: WispTrustRea
     const evaluation: WispPromotionEvaluation = laneAgentId !== null
       ? await evaluateWispPromotion(orgId, laneAgentId, opKey, { promotionValid: reading.valid })
       : noEvidenceEvaluation(opKey, reading.valid);
-    const adverse = await readWispOperationSuspension(orgId, opKey);
+    // W03b: what blocks unattended work (adverse + unconfirmed), the count the row shows.
+    const block = await readWispOperationBlocked(orgId, opKey);
     const pendingRequest = await readPendingWispPromotionRequest(orgId);
     // The agent the executor records a promotion for: the partner baseline,
     // switched on, and the one this org's Wisp evidence is keyed by.
@@ -535,7 +573,15 @@ export async function loadWispPilotPromotion(orgId: string, reader: WispTrustRea
             : evaluation.blockedReason !== null ? 'blocked'
               : executorAgentId === null || executorAgentId !== laneAgentId ? 'baseline_off'
                 : null;
-    return { reading, evaluation, adverseCount: adverse.length, pendingRequest, current, refusal };
+    // W03b: the acting line, in this snapshot, from the same validity and block.
+    const acting = await readWispActingLine(orgId, {
+      available: actingAvailable,
+      promotionValid: reading.valid,
+      blocked: block.blocked,
+      grantId: options.grantId ?? null,
+    });
+    const adverseCount = block.adverse.length + block.unconfirmed.length;
+    return { reading, evaluation, adverseCount, pendingRequest, current, refusal, acting };
   }, { isolationLevel: 'repeatable read' }));
 
   const requestRefusal: WispPromotionRequestRefusal | null = standing.refusal
@@ -552,9 +598,8 @@ export async function loadWispPilotPromotion(orgId: string, reader: WispTrustRea
       current: standing.current,
       pendingRequest: standing.pendingRequest,
       requestRefusal,
-      // W03b: the acting line is filled by the trust report task; until then nothing here acts.
-      actingAvailable: false,
-      acting: null,
+      actingAvailable,
+      acting: standing.acting,
     },
   };
 }
@@ -599,7 +644,7 @@ export async function loadWispTrustReport(
   orgId: string,
   windowDays: AiAgentImpactWindow,
   executor: Database = ambientDb,
-  options: { reader?: WispTrustReader | null } = {},
+  options: { reader?: WispTrustReader | null; grantId?: string | null } = {},
 ): Promise<WispTrustReportDto> {
   const [clock] = await rowsOf<{ generated_at: string }>(executor, sql`
     SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS generated_at`);
@@ -642,7 +687,7 @@ export async function loadWispTrustReport(
   // Before graduation: Wisp's `promoted` is this reading (C12), never the
   // ordinary grant. A promotion row can name only the pilot operation (the
   // table's CHECK), so no other operation reads as promoted.
-  const pilot = await loadWispPilotPromotion(orgId, options.reader ?? null);
+  const pilot = await loadWispPilotPromotion(orgId, options.reader ?? null, { grantId: options.grantId ?? null });
   const opKeys = summary.operations.map((o) => o.opKey);
   const graduations = opKeys.length > 0
     ? await loadWispAssessmentGraduations(orgId, opKeys, {

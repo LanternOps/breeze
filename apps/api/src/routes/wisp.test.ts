@@ -20,6 +20,9 @@ const h = vi.hoisted(() => ({
     updateGrantSettings: vi.fn(),
     userPauseGrant: vi.fn(),
     userResumeGrant: vi.fn(),
+    /** W03b: the one selection helper both serialisers use; per grant id. */
+    assessmentAutonomySelectable: vi.fn(async (grants: Array<{ id: string }>) =>
+      new Map(grants.map((g) => [g.id, ['record_only', 'ask']]))),
   },
 }));
 
@@ -573,5 +576,94 @@ describe('POST /wisp/grants/:id/{pause,resume} (w00 A29)', () => {
     expect(h.publishEvent).toHaveBeenCalledWith(
       'wisp.grant.resumed', PARTNER, { grantId: GRANT_ID, partnerId: PARTNER, orgId: null, grantorUserId: USER }, 'wisp',
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// W03b (#12956, plan D10, B11, B27): raising and lowering
+// ---------------------------------------------------------------------------
+
+describe('W03b: assessmentAutonomySelectable on the grant DTO', () => {
+  const ACT = ['record_only', 'ask', 'act_within_policy'];
+
+  it('GET /grants: each DTO carries the levels the helper offers for that grant', async () => {
+    h.svc.listGrants.mockResolvedValue([grant(), grant({ id: 'g2', orgId: ORG })]);
+    h.svc.assessmentAutonomySelectable.mockResolvedValueOnce(new Map([[GRANT_ID, ACT], ['g2', ['record_only', 'ask']]]));
+    const body = await (await buildApp().request('/wisp/grants')).json() as { grants: Array<Record<string, unknown>> };
+    expect(body.grants.map((g) => g.assessmentAutonomySelectable)).toEqual([ACT, ['record_only', 'ask']]);
+    expect(h.svc.assessmentAutonomySelectable).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['refresh', () => { h.svc.refreshGrant.mockResolvedValueOnce(grant()); return post(buildApp(), `/wisp/grants/${GRANT_ID}/refresh`, { stepUpGrantId: STEP_UP }); }],
+    ['create', () => { h.svc.createGrant.mockResolvedValueOnce(grant()); return post(buildApp(), '/wisp/grants', { orgId: null, stepUpGrantId: STEP_UP }); }],
+    ['settings', () => { h.svc.updateGrantSettings.mockResolvedValueOnce(grant()); return patch(buildApp(), `/wisp/grants/${GRANT_ID}/settings`, { assessmentAutonomy: 'ask' }); }],
+    ['pause', () => { h.svc.userPauseGrant.mockResolvedValueOnce(grant()); return post(buildApp(), `/wisp/grants/${GRANT_ID}/pause`); }],
+    ['resume', () => { h.svc.userResumeGrant.mockResolvedValueOnce(grant()); return post(buildApp(), `/wisp/grants/${GRANT_ID}/resume`); }],
+  ] as const)('%s: the single DTO carries it too', async (_label, call) => {
+    h.svc.assessmentAutonomySelectable.mockResolvedValueOnce(new Map([[GRANT_ID, ACT]]));
+    const res = await call();
+    expect(res.status).toBeLessThan(300);
+    expect((await res.json() as Record<string, unknown>).assessmentAutonomySelectable).toEqual(ACT);
+  });
+});
+
+describe('W03b: preview and refresh carry the level', () => {
+  it('preview: a built level reaches the service; an unbuilt one is 400', async () => {
+    h.svc.previewGrantCeiling.mockResolvedValue({ scope: {}, ceilingSnapshot: {}, ceilingHash: 'a'.repeat(64) });
+    const res = await buildApp().request(`/wisp/grants/preview?grantId=${GRANT_ID}&assessmentAutonomy=act_within_policy`);
+    expect(res.status).toBe(200);
+    expect(h.svc.previewGrantCeiling).toHaveBeenCalledWith(expect.objectContaining({ refreshGrantId: GRANT_ID, assessmentAutonomy: 'act_within_policy' }));
+    h.svc.previewGrantCeiling.mockClear();
+    for (const level of ['full_auto', 'bogus']) {
+      expect((await buildApp().request(`/wisp/grants/preview?assessmentAutonomy=${level}`)).status, level).toBe(400);
+    }
+    expect(h.svc.previewGrantCeiling).not.toHaveBeenCalled();
+  });
+
+  it('preview: no level named → none passed (the service copies the current pin)', async () => {
+    h.svc.previewGrantCeiling.mockResolvedValue({ scope: {}, ceilingSnapshot: {}, ceilingHash: 'a'.repeat(64) });
+    await buildApp().request(`/wisp/grants/preview?grantId=${GRANT_ID}`);
+    expect(h.svc.previewGrantCeiling.mock.calls[0]![0]).not.toHaveProperty('assessmentAutonomy');
+  });
+
+  it('refresh: a built level reaches the service; an unbuilt one is 400 and the service never runs', async () => {
+    h.svc.refreshGrant.mockResolvedValueOnce(grant({ assessmentAutonomy: 'act_within_policy' }));
+    const ok = await post(buildApp(), `/wisp/grants/${GRANT_ID}/refresh`, { stepUpGrantId: STEP_UP, assessmentAutonomy: 'act_within_policy' });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ assessmentAutonomy: 'act_within_policy' });
+    expect(h.svc.refreshGrant).toHaveBeenCalledWith(expect.objectContaining({ grantId: GRANT_ID, assessmentAutonomy: 'act_within_policy' }));
+    h.svc.refreshGrant.mockClear();
+    for (const level of ['full_auto', 'bogus']) {
+      expect((await post(buildApp(), `/wisp/grants/${GRANT_ID}/refresh`, { stepUpGrantId: STEP_UP, assessmentAutonomy: level })).status, level).toBe(400);
+    }
+    expect(h.svc.refreshGrant).not.toHaveBeenCalled();
+  });
+
+  it('refresh: no level named → none passed', async () => {
+    h.svc.refreshGrant.mockResolvedValueOnce(grant());
+    await post(buildApp(), `/wisp/grants/${GRANT_ID}/refresh`, { stepUpGrantId: STEP_UP });
+    expect(h.svc.refreshGrant.mock.calls[0]![0]).not.toHaveProperty('assessmentAutonomy');
+  });
+
+  it('the settings PATCH still refuses Act within policy (raising is the refresh)', async () => {
+    const res = await patch(buildApp(), `/wisp/grants/${GRANT_ID}/settings`, { assessmentAutonomy: 'act_within_policy' });
+    expect(res.status).toBe(400);
+    expect(h.svc.updateGrantSettings).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['level_not_available', 400, 'LEVEL_NOT_AVAILABLE'],
+    ['step_up_unavailable', 409, 'STEP_UP_UNAVAILABLE'],
+    ['grant_changed', 409, 'GRANT_CHANGED'],
+  ] as const)('maps %s to %i %s in the existing envelope', async (code, status, wire) => {
+    h.svc.refreshGrant.mockRejectedValueOnce(new WispGrantError(code, 'In words.'));
+    const res = await post(buildApp(), `/wisp/grants/${GRANT_ID}/refresh`, { stepUpGrantId: STEP_UP, assessmentAutonomy: 'act_within_policy' });
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error: 'In words.', code: wire });
+    h.svc.previewGrantCeiling.mockRejectedValueOnce(new WispGrantError(code, 'In words.'));
+    const preview = await buildApp().request(`/wisp/grants/preview?assessmentAutonomy=act_within_policy`);
+    expect(preview.status).toBe(status);
+    expect(await preview.json()).toEqual({ error: 'In words.', code: wire });
   });
 });

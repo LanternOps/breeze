@@ -479,6 +479,8 @@ suite topology sources apps/api/src/services/reportGenerationService.ts
 suite wisp tests apps/api/src/__tests__/integration/fixWatchWispProof.integration.test.ts
 # W03b (#12956): the unattended eligibility function (its two sibling suites match the wisp glob below).
 suite wisp tests apps/api/src/__tests__/integration/unattendedEligibility.integration.test.ts
+# W03b Task 9 (#12956): wispActionReports and wispOutcomeSurfaces are wisp suites through the wisp glob below;
+# what they import outside it (routes/approvals.ts, jobs/fixWatchWorker.ts, ...) is unowned and selects every suite.
 suite wisp tests apps/api/src/__tests__/integration/wisp[!a-z0-9]*
 suite wisp sources apps/api/src/services/wisp*
 suite wisp sources apps/api/src/routes/wisp*

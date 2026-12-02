@@ -38,7 +38,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { AI_AGENT_LIMIT_DEFAULTS } from '@breeze/shared';
+import { AI_AGENT_LIMIT_DEFAULTS, type WispAcknowledgeKind, type WispActingLineDto } from '@breeze/shared';
 import {
   actionIntents,
   aiAgentFixWatches,
@@ -57,6 +57,7 @@ import { indexMounts, loadMountedRouter } from '../helpers/indexMounts';
 import { captureWispTrustFixture } from '../helpers/wispTrustFixtures';
 import { readWispPromotion } from '../../services/wisp/promotions';
 import { loadWispTrustReport } from '../../services/wisp/trustReport';
+import * as unattended from './wispUnattendedFixtures';
 import {
   assignUserToOrganization,
   createDevice,
@@ -277,7 +278,7 @@ function request(app: Hono, person: Person, path: string, body?: unknown): Promi
   }));
 }
 
-interface ShownAttempt { intentId: string; kind: 'failed' | 'did_not_hold'; adverseAt: string }
+interface ShownAttempt { intentId: string; kind: WispAcknowledgeKind; adverseAt: string }
 
 async function grantFor(w: World, person: Person, opKey: string, attempts: ShownAttempt[], reason: string): Promise<string> {
   const grant = await mintStepUpGrant({
@@ -386,6 +387,9 @@ describe('GET /ai/agents/wisp-trust', () => {
       notRunRunning: 1,
       notRunUnconfirmed: 1,
       notRunOther: 2,
+      // W03b: nothing here was withdrawn or left undelivered after a policy authorisation.
+      notRunWithdrawn: 0,
+      notRunNotDelivered: 0,
       done: 2,
       failed: 1,
       indeterminate: 1,
@@ -658,6 +662,7 @@ interface PilotRow {
     pendingRequest: { requestedBy: string; requestedAt: string } | null;
     requestRefusal: string | null;
     actingAvailable: boolean;
+    acting: WispActingLineDto | null;
   } | null;
 }
 
@@ -712,6 +717,16 @@ describe('GET /ai/agents/wisp-trust — the pilot row and its promotion (W03a, A
       pendingRequest: null,
       requestRefusal: 'blocked',
       actingAvailable: false,
+      // W03b: acting is off, no baseline agent opted in, no promotion, nothing blocks, no grant selected.
+      acting: {
+        available: false,
+        policyOptIn: false,
+        promotionValid: false,
+        blocked: false,
+        grantId: null,
+        grantLevel: null,
+        limitedBy: null,
+      },
     });
   });
 
@@ -1299,5 +1314,142 @@ describe('the promotion reads agree with each other (one snapshot)', () => {
     // is seen everywhere (ended by it, suspended): never valid AND suspended.
     const seen = { valid: row.promotion!.current!.valid, adverseCount: row.adverseCount };
     expect([{ valid: true, adverseCount: 0 }, { valid: false, adverseCount: 1 }]).toContainEqual(seen);
+  });
+});
+
+// --- W03b (#12956): the acting line, the unconfirmed acknowledgement, the new not-run buckets ---
+
+/** A W03b world (grant, revision, both agent rows opted in, a promotion) and a signed-in person of its org. */
+async function seedActingWorld(): Promise<{ u: unattended.UnattendedBaseWorld; person: Person; w: World }> {
+  const u = await unattended.seedBaseWorld();
+  const person = await signIn(u.orgId, u.partnerId);
+  const w: World = { orgId: u.orgId, partnerId: u.partnerId, siteId: u.siteId, deviceId: u.deviceId, agentId: u.agentId, admin: person };
+  return { u, person, w };
+}
+
+/** A policy-authorised attempt that was withdrawn before sending (`withdrawAttempt`'s statement, system scope). */
+async function seedWithdrawn(u: unattended.UnattendedBaseWorld, code: string): Promise<string> {
+  const runId = await unattended.seedRun(u);
+  const id = await unattended.seedIntent({ ...u, runId }, u.serviceName);
+  await unattended.authorize(id);
+  expect(await withSystemDbAccessContext(() => runSql(sql`
+    UPDATE action_intents SET status = 'cancelled', error_code = ${code}
+     WHERE id = ${id} AND status = 'approved' AND wisp_command_id IS NULL AND decided_via = 'policy'`))).toBe(1);
+  return id;
+}
+
+/** A claimed policy attempt whose command was never delivered (the delivery's `terminalizeIntent`, system scope). */
+async function seedNotDelivered(u: unattended.UnattendedBaseWorld): Promise<string> {
+  const runId = await unattended.seedRun(u);
+  const id = await unattended.seedIntent({ ...u, runId }, u.serviceName);
+  await unattended.authorize(id);
+  await unattended.claim(id);
+  expect(await withSystemDbAccessContext(() => runSql(sql`
+    UPDATE action_intents SET status = 'failed', executed_at = now(), wisp_dispatch = 'not_dispatched', error_code = 'wisp_not_delivered'
+     WHERE id = ${id}`))).toBe(1);
+  return id;
+}
+
+async function actingOf(app: Hono, w: World, person: Person, grantId?: string): Promise<{ row: PilotRow; acting: WispActingLineDto | null; actingAvailable: boolean }> {
+  const q = grantId === undefined ? '' : `&grantId=${grantId}`;
+  const res = await request(app, person, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}&window=30${q}`);
+  expect(res.status).toBe(200);
+  const body = await res.json() as { data: { operations: PilotRow[] } };
+  const row = pilotRowOf(body);
+  expect(row.promotion, 'the pilot row carries its promotion').not.toBeNull();
+  return { row, acting: row.promotion!.acting, actingAvailable: row.promotion!.actingAvailable };
+}
+
+describe('W03b: the trust report\'s acting line, grant selection and new buckets', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('armed, with the grant selected: available, opted in, promotion valid, not blocked, the grant at act_within_policy', async () => {
+    const { u, person, w } = await seedActingWorld();
+    unattended.armActing(u.orgId);
+    const { acting, actingAvailable } = await actingOf(app, w, person, u.grantId);
+    expect(actingAvailable).toBe(true);
+    expect(acting).toEqual({
+      available: true,
+      policyOptIn: true,
+      promotionValid: true,
+      blocked: false,
+      grantId: u.grantId,
+      grantLevel: 'act_within_policy',
+      limitedBy: null,
+    });
+    // The web parser reads this body (acting non-null) from report-acting.json.
+    const res = await request(app, person, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}&window=30&grantId=${u.grantId}`);
+    writeFixture('report-acting', res.status, await res.json());
+  });
+
+  it('without the rollout switches the grant is held at ask by the rollout flag; with no grant selected, no grant line', async () => {
+    const { u, person, w } = await seedActingWorld();
+    evidenceOn();
+    const selected = await actingOf(app, w, person, u.grantId);
+    expect(selected.actingAvailable).toBe(false);
+    expect(selected.acting).toMatchObject({ available: false, grantId: u.grantId, grantLevel: 'ask', limitedBy: 'rollout_flag' });
+    const none = await actingOf(app, w, person);
+    expect(none.acting).toMatchObject({ grantId: null, grantLevel: null, limitedBy: null });
+  });
+
+  it('the org\'s own policy opt-in is read from the effective policy: the org row turning it off reads false', async () => {
+    const { u, person, w } = await seedActingWorld();
+    unattended.armActing(u.orgId);
+    await withSystemDbAccessContext(() => runSql(sql`
+      UPDATE ai_agents SET act_assets = jsonb_set(act_assets, '{wispActAllowed}', 'false'::jsonb) WHERE id = ${u.orgAgentId}`));
+    const { acting } = await actingOf(app, w, person, u.grantId);
+    expect(acting).toMatchObject({ policyOptIn: false, available: true });
+  });
+
+  it('a grant of another partner, or an unknown id, is 404 grant_not_found', async () => {
+    const { person, w } = await seedActingWorld();
+    const other = await unattended.seedBaseWorld();
+    for (const grantId of [other.grantId, randomUUID()]) {
+      const res = await request(app, person, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}&grantId=${grantId}`);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ code: 'grant_not_found' });
+    }
+  });
+
+  it('adverseCount counts what blocks unattended work and equals the suspension list\'s length (adverse + unconfirmed)', async () => {
+    const { u, person, w } = await seedActingWorld();
+    unattended.armActing(u.orgId);
+    const full = { ...u, intentId: randomUUID() };
+    await unattended.seedPolicyAttempt(full, u.serviceName, 'dispatched');
+    await unattended.seedPolicyAttempt(full, u.serviceName, 'indeterminate');
+    const { row, acting } = await actingOf(app, w, person, u.grantId);
+    const listed = await suspensions(app, w, person);
+    expect(listed.items.map((i) => i.kind).sort()).toEqual(['failed', 'unconfirmed']);
+    expect(row.adverseCount).toBe(2);
+    expect(row.adverseCount).toBe(listed.items.length);
+    expect(acting).toMatchObject({ blocked: true });
+  });
+
+  it('withdrawn and not-delivered attempts are counted in their own not-run buckets, and an unknown reason in notRunOther', async () => {
+    const { u, person, w } = await seedActingWorld();
+    evidenceOn();
+    await seedWithdrawn(u, 'wisp_withdrawn:device:offline');
+    await seedWithdrawn(u, 'wisp_withdrawn:lease_expired');
+    await seedNotDelivered(u);
+    const { row } = await actingOf(app, w, person);
+    expect(row.counts).toMatchObject({ notRunWithdrawn: 2, notRunNotDelivered: 1, notRunUnconfirmed: 0, notRunOther: 0 });
+  });
+
+  it('B22: an unconfirmed attempt is acknowledged through the route under a real wisp_acknowledge_failures step-up', async () => {
+    const { u, person, w } = await seedActingWorld();
+    unattended.armActing(u.orgId);
+    const attempt = await unattended.seedPolicyAttempt({ ...u, intentId: randomUUID() }, u.serviceName, 'indeterminate');
+    const listed = await suspensions(app, w, person);
+    const attempts = shown(listed.items);
+    expect(attempts).toEqual([{ intentId: attempt, kind: 'unconfirmed', adverseAt: expect.any(String) }]);
+    const reason = 'Checked the service by hand.';
+    const res = await request(app, person, '/api/v1/ai/agents/wisp-trust/acknowledge', {
+      orgId: w.orgId, opKey: OP_KEY, attempts, reason, stepUpGrantId: await grantFor(w, person, OP_KEY, attempts, reason),
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual({ acknowledged: [attempt], alreadyAcknowledged: [], stillSuspended: false });
+    const [ack] = await ackRows([attempt]);
+    expect(ack).toMatchObject({ wispAckByUserId: person.userId, wispAckReason: reason });
+    expect((await suspensions(app, w, person)).items).toEqual([]);
   });
 });

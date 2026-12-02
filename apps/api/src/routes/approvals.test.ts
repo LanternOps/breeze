@@ -5410,3 +5410,67 @@ describe('W04 #5219: supervised flow intents are visible to their pool', () => {
     expect(body.approvals.map((a: any) => a.id)).toEqual(['appr-fl-1']);
   });
 });
+
+// W03b (#12956, plan D2 "Approvals views", D11): a Wisp attempt Breeze's
+// policy decided is listed read-only (`wispHandled`) in Pending and Recent
+// while it is in progress, never counted as needing action, then once it ends
+// as an ordinary Recent entry with its D11 sentence.
+describe('W03b: policy-decided Wisp attempts in the approvals views', () => {
+  const IN_PROGRESS = 'Handled by Wisp under your policy, in progress.';
+  function wispRow(status: string, over: Record<string, unknown> = {}) {
+    return {
+      approval: buildPendingApproval({ id: `a-wisp-${status}`, intentId: `intent-wisp-${status}`, status: 'expired', decidedAt: new Date() }),
+      intent: {
+        id: `intent-wisp-${status}`, orgId: 'org-9', status, approvalScope: 'four_eyes', requestedByUserId: null,
+        errorCode: null, result: null, executedAt: null,
+        triggerKind: 'wisp_assessment', decidedVia: 'policy', wispUnattendedReason: 'authorized',
+        wispDispatch: null, wispCommandId: null, scopeDeviceId: null, arguments: { serviceName: 'Spooler' },
+        ...over,
+      },
+    };
+  }
+  /** One node for every select: the pending listing resolves at `.orderBy()`, Recent at `.limit()`, lookups empty. */
+  function mockJoin(rows: Array<{ approval: unknown; intent: unknown | null }>) {
+    const node: any = {};
+    node.from = vi.fn().mockReturnValue(node);
+    node.leftJoin = vi.fn().mockReturnValue(node);
+    node.innerJoin = vi.fn().mockReturnValue(node);
+    node.where = vi.fn().mockReturnValue(node);
+    node.limit = vi.fn().mockResolvedValue(rows);
+    node.orderBy = vi.fn(() => Object.assign(Promise.resolve(rows), { limit: node.limit }));
+    node.then = (resolve: (v: unknown[]) => void) => resolve([]);
+    vi.mocked(db.select).mockReturnValue(node);
+  }
+
+  it.each(['approved', 'executing'])('Pending lists an %s attempt read-only; the count excludes it', async (status) => {
+    const person = { approval: buildPendingApproval({ id: 'a-person' }), intent: null };
+    const row = wispRow(status, status === 'executing' ? { wispDispatch: 'pending', wispCommandId: 'cmd-1' } : {});
+    mockJoin([row, person]);
+    const body = await (await buildApp().request('/approvals/pending')).json();
+    const wisp = body.approvals.find((a: { id: string }) => a.id === `a-wisp-${status}`);
+    expect(wisp.wispHandled).toEqual({ state: 'in_progress', sentence: IN_PROGRESS });
+    expect(body.approvals.find((a: { id: string }) => a.id === 'a-person').wispHandled).toBeNull();
+
+    mockJoin([row, person]);
+    expect(await (await buildApp().request('/approvals/pending/count')).json()).toEqual({ count: 1 });
+  });
+
+  it('Recent lists an in-progress attempt read-only, then an ended one with its D11 sentence', async () => {
+    mockJoin([wispRow('approved')]);
+    let body = await (await buildApp().request('/approvals/pending?view=recent')).json();
+    expect(body.approvals[0].wispHandled).toEqual({ state: 'in_progress', sentence: IN_PROGRESS });
+
+    mockJoin([wispRow('failed', { errorCode: 'execution_error', wispDispatch: 'indeterminate', wispCommandId: 'cmd-1' })]);
+    body = await (await buildApp().request('/approvals/pending?view=recent')).json();
+    const unconfirmed = 'Wisp could not confirm whether this restart ran. Unattended restarts are paused here until someone reviews it.';
+    expect(body.approvals[0].wispHandled).toEqual({ state: 'ended', sentence: unconfirmed });
+    expect(body.approvals[0].intentOutcome.reason).toBe(unconfirmed);
+    expect(body.approvals[0].wispHandled.sentence).not.toMatch(/restarted/);
+  });
+
+  it('a person-decided Wisp row carries no wispHandled', async () => {
+    mockJoin([wispRow('completed', { decidedVia: 'person', wispUnattendedReason: null })]);
+    const body = await (await buildApp().request('/approvals/pending?view=recent')).json();
+    expect(body.approvals[0].wispHandled).toBeNull();
+  });
+});

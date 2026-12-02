@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   evidenceOn: true,
   /** Who could approve a Wisp-lane request (`resolveIntentApprovers`). */
   approvers: [] as string[],
+  /** `wispActingAvailable(orgId)` (W03b). */
+  actingAvailable: false,
 }));
 
 vi.mock('../../db', () => ({
@@ -23,13 +25,25 @@ vi.mock('../../db', () => ({
   withDbAccessContext: vi.fn((_context: unknown, fn: () => unknown) => fn()),
   withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
 }));
-vi.mock('../../config/env', () => ({ wispEvidenceEnabled: () => h.evidenceOn }));
+vi.mock('../../config/env', () => ({ wispEvidenceEnabled: () => h.evidenceOn, wispActingAvailable: () => h.actingAvailable }));
 vi.mock('../actionIntents/intentApprovers', () => ({ resolveIntentApprovers: vi.fn(async () => h.approvers) }));
 vi.mock('../actionIntents/partnerAxisApprover', () => ({ intentRequiresPartnerAxisApprover: vi.fn(async () => false) }));
 vi.mock('./operationSuspension', () => ({
   WISP_ADVERSE_AT_PATTERN: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/,
   pageWispSuspensions: vi.fn(),
   readWispOperationSuspension: vi.fn(async () => []),
+  readWispOperationBlocked: vi.fn(async () => ({ blocked: false, adverse: [], unconfirmed: [] })),
+}));
+vi.mock('./trustActing', () => ({
+  readWispActingLine: vi.fn(async (_orgId: string, input: { available: boolean; promotionValid: boolean; blocked: boolean }) => ({
+    available: input.available,
+    policyOptIn: false,
+    promotionValid: input.promotionValid,
+    blocked: input.blocked,
+    grantId: null,
+    grantLevel: null,
+    limitedBy: null,
+  })),
 }));
 vi.mock('../aiAgents/graduationService', async () => {
   const bar = 6;
@@ -60,7 +74,8 @@ vi.mock('../actionIntents/canonicalPolicyKey', async () => {
 import { WISP_PILOT_OP_KEY, WISP_TRUST_MAX_OPERATIONS, type WispTrustCounts } from '@breeze/shared';
 import { withDbAccessContext, type Database } from '../../db';
 import { resolveIntentApprovers } from '../actionIntents/intentApprovers';
-import { readWispOperationSuspension } from './operationSuspension';
+import { readWispOperationBlocked, readWispOperationSuspension } from './operationSuspension';
+import { readWispActingLine } from './trustActing';
 import { evaluateWispPromotion, loadWispAssessmentGraduations, readWispLaneAgentId } from '../aiAgents/graduationService';
 import { readWispBaselineAgentId, readWispPromotion } from './promotions';
 import {
@@ -135,6 +150,18 @@ describe('addWispTrustRow: one attempt, counted once per dimension', () => {
       .toEqual(only({ proposed: 1, acceptedByPerson: 1, notRunRunning: 1 }));
     expect(tally({ status: 'failed', decidedVia: 'web', errorCode: 'wisp_service_unconfirmed', wispDispatch: 'not_dispatched' }))
       .toEqual(only({ proposed: 1, acceptedByPerson: 1, notRunUnconfirmed: 1 }));
+  });
+
+  it('W03b: an authorised attempt withdrawn before sending, or not delivered, is "not run" in its own bucket', () => {
+    expect(tally({ status: 'cancelled', decidedVia: 'policy', errorCode: 'wisp_withdrawn:device:offline' }))
+      .toEqual(only({ proposed: 1, acceptedByPolicy: 1, notRunWithdrawn: 1 }));
+    // A withdrawal reason this build does not know is still a withdrawal.
+    expect(tally({ status: 'cancelled', decidedVia: 'policy', errorCode: 'wisp_withdrawn:from_the_future' }))
+      .toEqual(only({ proposed: 1, acceptedByPolicy: 1, notRunWithdrawn: 1 }));
+    expect(tally({ status: 'failed', decidedVia: 'policy', errorCode: 'wisp_not_delivered', wispDispatch: 'not_dispatched' }))
+      .toEqual(only({ proposed: 1, acceptedByPolicy: 1, notRunNotDelivered: 1 }));
+    // Neither is ever read as "monitoring could not confirm the service was down".
+    expect(tally({ status: 'cancelled', decidedVia: 'policy', errorCode: 'wisp_withdrawn:lease_expired' }).notRunUnconfirmed).toBe(0);
   });
 
   it('a failure is counted by its dispatch disposition: only a sent failure is "failed"; one that may have run is indeterminate', () => {
@@ -397,6 +424,9 @@ describe('loadWispTrustReport — the pilot promotion (W03a)', () => {
     vi.mocked(resolveIntentApprovers).mockClear();
     vi.mocked(withDbAccessContext).mockClear();
     vi.mocked(readWispOperationSuspension).mockReset().mockResolvedValue([]);
+    vi.mocked(readWispOperationBlocked).mockReset().mockResolvedValue({ blocked: false, adverse: [], unconfirmed: [] });
+    vi.mocked(readWispActingLine).mockClear();
+    h.actingAvailable = false;
     vi.mocked(readWispPromotion).mockReset();
     vi.mocked(readWispLaneAgentId).mockReset().mockResolvedValue('baseline-agent');
     vi.mocked(readWispBaselineAgentId).mockReset().mockResolvedValue('baseline-agent');
@@ -430,6 +460,15 @@ describe('loadWispTrustReport — the pilot promotion (W03a)', () => {
         pendingRequest: null,
         requestRefusal: 'promotion_not_removed',
         actingAvailable: false,
+        acting: {
+          available: false,
+          policyOptIn: false,
+          promotionValid: true,
+          blocked: false,
+          grantId: null,
+          grantLevel: null,
+          limitedBy: null,
+        },
       },
     }]);
     // Eligibility is evaluated over the baseline agent, told the promotion's validity.
@@ -474,15 +513,54 @@ describe('loadWispTrustReport — the pilot promotion (W03a)', () => {
 
   it('the promotion, its progress, the suspension and a waiting request are read in one repeatable-read snapshot', async () => {
     vi.mocked(readWispPromotion).mockResolvedValue({ row: promotionRow as never, valid: false, invalidBy: 'adverse_after' });
-    vi.mocked(readWispOperationSuspension).mockResolvedValue([{ intentId: 'x' }, { intentId: 'y' }] as never);
+    vi.mocked(readWispOperationBlocked).mockResolvedValue({ blocked: true, adverse: [{ intentId: 'x' }, { intentId: 'y' }] as never, unconfirmed: [] });
     h.systemRows.push([], []);
+    let inSnapshot = false;
+    vi.mocked(withDbAccessContext).mockImplementationOnce(async (_context, fn) => {
+      inSnapshot = true;
+      try { return await fn(); } finally { inSnapshot = false; }
+    });
+    const seenInSnapshot: boolean[] = [];
+    vi.mocked(readWispActingLine).mockImplementationOnce(async (_orgId, input) => {
+      seenInSnapshot.push(inSnapshot);
+      return { available: input.available, policyOptIn: true, promotionValid: input.promotionValid, blocked: input.blocked, grantId: null, grantLevel: null, limitedBy: null };
+    });
     const report = await loadWispTrustReport(ORG, 30, quietExecutor());
     expect(vi.mocked(withDbAccessContext).mock.calls[0]![0]).toMatchObject({ scope: 'system' });
     expect(vi.mocked(withDbAccessContext).mock.calls[0]![2]).toEqual({ isolationLevel: 'repeatable read' });
     // The pilot's suspension count is the one read beside its validity (once, inside that snapshot).
     expect(report.operations[0]!.adverseCount).toBe(2);
-    expect(readWispOperationSuspension).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(readWispOperationSuspension).mock.calls[0]!.length).toBe(2);
+    expect(readWispOperationBlocked).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(readWispOperationBlocked).mock.calls[0]!.length).toBe(2);
+    // W03b: the acting line is read in the same snapshot, told the same validity and block.
+    expect(seenInSnapshot).toEqual([true]);
+    expect(report.operations[0]!.promotion!.acting).toMatchObject({ promotionValid: false, blocked: true, policyOptIn: true });
+  });
+
+  it('W03b: adverseCount counts exactly what blocks unattended work (adverse and unconfirmed), so > 0 still means suspended', async () => {
+    vi.mocked(readWispPromotion).mockResolvedValue({ row: null, valid: false, invalidBy: null });
+    vi.mocked(readWispOperationBlocked).mockResolvedValue({
+      blocked: true,
+      adverse: [{ intentId: 'a' }] as never,
+      unconfirmed: [{ intentId: 'u1', deviceId: null }, { intentId: 'u2', deviceId: null }],
+    });
+    const report = await loadWispTrustReport(ORG, 30, quietExecutor());
+    expect(report.operations[0]!.adverseCount).toBe(3);
+    // Only unconfirmed attempts: still suspended for unattended work.
+    vi.mocked(readWispOperationBlocked).mockResolvedValue({ blocked: true, adverse: [], unconfirmed: [{ intentId: 'u1', deviceId: null }] });
+    expect((await loadWispTrustReport(ORG, 30, quietExecutor())).operations[0]!.adverseCount).toBe(1);
+  });
+
+  it('W03b: actingAvailable is the one availability predicate for the org, passed to the acting line with the selected grant', async () => {
+    vi.mocked(readWispPromotion).mockResolvedValue({ row: null, valid: false, invalidBy: null });
+    const GRANT = '12121212-1212-4212-8212-121212121212';
+    for (const available of [false, true]) {
+      h.actingAvailable = available;
+      vi.mocked(readWispActingLine).mockClear();
+      const report = await loadWispTrustReport(ORG, 30, quietExecutor(), { grantId: GRANT });
+      expect(report.operations[0]!.promotion!.actingAvailable).toBe(available);
+      expect(vi.mocked(readWispActingLine).mock.calls[0]).toEqual([ORG, { available, promotionValid: false, blocked: false, grantId: GRANT }]);
+    }
   });
 
   describe('whether the reader can request a promotion now (first reason that applies)', () => {

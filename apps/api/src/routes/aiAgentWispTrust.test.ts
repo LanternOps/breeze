@@ -17,6 +17,8 @@ const {
   epochsMock,
   insertValuesMock,
   markAuditMock,
+  reportGrantMock,
+  loadCanaryMock,
   order,
 } = vi.hoisted(() => ({
   hasPermMock: vi.fn<(resource: string, action: string) => boolean>(() => true),
@@ -28,6 +30,8 @@ const {
   epochsMock: vi.fn(async () => ({ authEpoch: 3, mfaEpoch: 4 })),
   insertValuesMock: vi.fn(async (_values: Record<string, unknown>) => undefined),
   markAuditMock: vi.fn(),
+  reportGrantMock: vi.fn(),
+  loadCanaryMock: vi.fn(),
   order: [] as string[],
 }));
 
@@ -65,6 +69,8 @@ vi.mock('../services/wisp/trustReport', async (importOriginal) => {
     loadWispSuspensionPage: loadPageMock,
   };
 });
+vi.mock('../services/wisp/trustActing', () => ({ readWispReportGrant: reportGrantMock }));
+vi.mock('../services/wisp/canaryReport', () => ({ loadWispCanaryReport: loadCanaryMock }));
 vi.mock('../services/wisp/operationSuspension', () => ({
   acknowledgeWispAttempts: acknowledgeMock,
   normalizeWispAckReason: (reason: string) => {
@@ -168,6 +174,112 @@ beforeEach(() => {
   });
   loadReportMock.mockResolvedValue({ orgId: ORG_ID, windowDays: 30 });
   loadPageMock.mockResolvedValue({ items: [], next: null });
+  reportGrantMock.mockImplementation(async (_orgId: string, grantId: string) => (grantId === REACHING_GRANT ? { id: grantId } : null));
+  loadCanaryMock.mockResolvedValue({ orgId: ORG_ID, cohort: 0 });
+});
+
+const REACHING_GRANT = '12121212-1212-4212-8212-121212121212';
+const FOREIGN_GRANT = '13131313-1313-4313-8313-131313131313';
+
+describe('GET /ai/agents/wisp-trust?grantId (W03b)', () => {
+  it('a grant that reaches the org selects the acting line\'s grant', async () => {
+    const res = await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}&grantId=${REACHING_GRANT}`);
+    expect(res.status).toBe(200);
+    expect(reportGrantMock).toHaveBeenCalledWith(ORG_ID, REACHING_GRANT);
+    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30, undefined, { reader: { userId: USER_ID }, grantId: REACHING_GRANT });
+  });
+
+  it('a grant that does not reach the org (another partner, or none) is 404, nothing read', async () => {
+    const res = await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}&grantId=${FOREIGN_GRANT}`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'grant_not_found' });
+    expect(loadReportMock).not.toHaveBeenCalled();
+  });
+
+  it('a malformed grantId is 400', async () => {
+    expect((await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}&grantId=not-a-uuid`)).status).toBe(400);
+    expect(loadReportMock).not.toHaveBeenCalled();
+  });
+
+  it('a site-restricted reader is withheld before the grant is looked at', async () => {
+    const res = await buildApp({ allowedSiteIds: ['11111111-1111-4111-8111-111111111111'] })
+      .request(`/ai/agents/wisp-trust?orgId=${ORG_ID}&grantId=${REACHING_GRANT}`);
+    expect(await res.json()).toEqual({ data: { withheld: 'site_restricted' } });
+    expect(reportGrantMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /ai/agents/wisp-trust/canary (W03b, B30)', () => {
+  const FROM = '2026-11-01T00:00:00.000Z';
+  const TO = '2026-11-15T00:00:00.000Z';
+  const canary = (q: Record<string, string>, over: AuthOver = {}) =>
+    buildApp(over).request(`/ai/agents/wisp-trust/canary?${new URLSearchParams(q).toString()}`);
+  const q = (over: Record<string, string> = {}) => ({
+    orgId: ORG_ID, opKey: 'manage_services:restart', grantId: REACHING_GRANT, from: FROM, to: TO, ...over,
+  });
+
+  it('returns the canary report in a data envelope for the org, operation, grant and window', async () => {
+    const res = await canary(q());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { orgId: ORG_ID, cohort: 0 } });
+    expect(loadCanaryMock).toHaveBeenCalledWith({
+      orgId: ORG_ID, opKey: 'manage_services:restart', grantId: REACHING_GRANT, from: FROM, to: TO,
+    });
+  });
+
+  it('needs ai_agents:read', async () => {
+    hasPermMock.mockImplementation((resource, action) => !(resource === 'ai_agents' && action === 'read'));
+    expect((await canary(q())).status).toBe(403);
+    expect(loadCanaryMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses an org the caller cannot reach', async () => {
+    expect((await canary(q({ orgId: OTHER_ORG }))).status).toBe(403);
+    expect(loadCanaryMock).not.toHaveBeenCalled();
+  });
+
+  it('a site-restricted reader gets withheld, as the trust report does; nothing is read', async () => {
+    const res = await canary(q(), { allowedSiteIds: ['11111111-1111-4111-8111-111111111111'] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { withheld: 'site_restricted' } });
+    expect(loadCanaryMock).not.toHaveBeenCalled();
+    expect(reportGrantMock).not.toHaveBeenCalled();
+  });
+
+  it('from must be before to', async () => {
+    for (const bad of [q({ from: TO, to: FROM }), q({ from: FROM, to: FROM })]) {
+      const res = await canary(bad);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'invalid_window' });
+    }
+    expect(loadCanaryMock).not.toHaveBeenCalled();
+  });
+
+  it('at most 90 days: exactly 90 is read, a millisecond more is 400', async () => {
+    expect((await canary(q({ from: '2026-08-01T00:00:00.000Z', to: '2026-10-30T00:00:00.000Z' }))).status).toBe(200);
+    const res = await canary(q({ from: '2026-08-01T00:00:00.000Z', to: '2026-10-30T00:00:00.001Z' }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'window_too_long' });
+    expect(loadCanaryMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a grant that does not reach the org is 404; a missing or malformed grant, operation or time is 400', async () => {
+    const res = await canary(q({ grantId: FOREIGN_GRANT }));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'grant_not_found' });
+    const { grantId: _g, ...noGrant } = q();
+    const { opKey: _o, ...noOp } = q();
+    for (const bad of [noGrant, noOp, q({ grantId: 'nope' }), q({ from: 'yesterday' }), q({ to: '2026-13-01T00:00:00Z' })]) {
+      expect((await canary(bad)).status).toBe(400);
+    }
+    expect(loadCanaryMock).not.toHaveBeenCalled();
+  });
+
+  it('an organization caller may omit orgId', async () => {
+    const { orgId: _org, ...rest } = q();
+    expect((await canary(rest)).status).toBe(200);
+    expect(loadCanaryMock).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_ID }));
+  });
 });
 
 describe('GET /ai/agents/wisp-trust', () => {
@@ -273,6 +385,18 @@ describe('GET /ai/agents/wisp-trust/suspensions', () => {
 });
 
 describe('POST /ai/agents/wisp-trust/acknowledge', () => {
+  it('W03b (B22): an attempt shown as unconfirmed is acknowledged under a grant bound to that kind', async () => {
+    const shown = [{ intentId: INTENT_A, kind: 'unconfirmed' as const, adverseAt: AT }];
+    const res = await post(buildApp(), body({ attempts: shown }));
+    expect(res.status).toBe(200);
+    expect(acknowledgeMock).toHaveBeenCalledWith(expect.objectContaining({ attempts: shown }), expect.anything());
+    expect(validateGrantMock).toHaveBeenCalledWith(GRANT, expect.objectContaining({
+      resourceDigest: wispAcknowledgeResourceDigest({ orgId: ORG_ID, opKey: 'manage_services:restart', attempts: shown, reason: body().reason }),
+    }));
+    // Any other kind is still refused.
+    expect((await post(buildApp(), body({ attempts: [{ intentId: INTENT_A, kind: 'adverse', adverseAt: AT }] }))).status).toBe(400);
+  });
+
   it('acknowledges under a grant bound to exactly what was shown, consumes it, audits once, in one transaction', async () => {
     const res = await post(buildApp(), body());
     expect(res.status).toBe(200);

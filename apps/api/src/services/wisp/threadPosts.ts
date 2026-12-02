@@ -2,12 +2,15 @@
  * Wisp companion W02a (#10212) — durable proactive posts on a Wisp thread
  * (`wisp_thread_posts`; spec 2026-10-25-wisp-home-companion §6, quorum B).
  *
- * The ONLY writer is `notifyUser` (services/wisp/notifyUser.ts), through
+ * Two writers. `notifyUser` (services/wisp/notifyUser.ts), through
  * `deliverInApp` when the in-app channel is on (one system-context callback,
  * so the notification and the post commit together, before any push) or
  * directly under its own system context when it is off. Budget, watch and
  * assessment notices also go through `deliverInApp` but pass no post, so they
- * never become posts.
+ * never become posts. And (#12956 W03b) `reportWispUnattendedAttempt`
+ * (services/wisp/actionReports.ts), which writes the `action_report` of an
+ * unattended attempt on the same transaction as its audit row and its
+ * `wisp_reported` claim, with no notification (it is a record, not a nudge).
  *
  * `recordThreadPost` opens no context of its own: it runs on the caller's
  * connection (always a system context). A retried delivery with the same

@@ -240,7 +240,12 @@ describe('buildBrief', () => {
     h.selectQueue.wisp_grants = [[{ currentRevisionId: REVISION, status: 'active' }]];
     await buildBrief(GRANT, NOW);
     // #11428: the overnight assessment counts read ai_agent_runs, also in system context.
-    expect(h.selects).toEqual([{ table: 'wisp_grants', system: true }, { table: 'ai_agent_runs', system: true }]);
+    // W03b: the unattended-attempt count reads action_intents, also in system context.
+    expect(h.selects).toEqual([
+      { table: 'wisp_grants', system: true },
+      { table: 'ai_agent_runs', system: true },
+      { table: 'action_intents', system: true },
+    ]);
     expect(h.resolveGrantCeiling).toHaveBeenCalledWith(GRANT, REVISION);
     expect(h.listConcernsForCeiling).toHaveBeenCalledWith(CEILING, expect.objectContaining({ status: ['open', 'snoozed'] }));
   });
@@ -639,6 +644,53 @@ describe('buildBrief', () => {
       expect(h.selects.some((s) => s.table === 'ai_agent_runs')).toBe(false);
       expect(brief.sections.find((s) => s.heading === 'Last 24 hours')).toBeUndefined();
     });
+  });
+});
+
+// W03b (#12956, plan D12): the brief says how often Wisp acted without asking,
+// in a safe summary (no names, no ids); the thread carries the detail.
+describe('buildBrief — unattended attempts', () => {
+  const NOW = new Date('2026-10-24T12:00:00Z');
+  beforeEach(() => {
+    h.selectQueue.wisp_grants = [[{ currentRevisionId: REVISION, status: 'active' }]];
+  });
+
+  it('counts the policy-authorised attempts in the window and points at the thread', async () => {
+    h.selectQueue.action_intents = [[{ n: 3 }]];
+    const brief = await buildBrief(GRANT, NOW, { since: new Date('2026-10-23T12:00:00Z') });
+    expect(brief.sections.find((s) => s.heading === 'Since your last brief')?.lines)
+      .toEqual(['Wisp acted 3 times without asking; see the thread.']);
+  });
+
+  it('one attempt reads "once"', async () => {
+    h.selectQueue.action_intents = [[{ n: 1 }]];
+    const brief = await buildBrief(GRANT, NOW);
+    expect(brief.sections.find((s) => s.heading === 'Last 24 hours')?.lines)
+      .toEqual(['Wisp acted once without asking; see the thread.']);
+  });
+
+  it('zero (or no row) adds no line', async () => {
+    h.selectQueue.action_intents = [[{ n: 0 }]];
+    expect((await buildBrief(GRANT, NOW)).sections.map((s) => s.heading)).toEqual(['Spend']);
+    h.selectQueue.wisp_grants = [[{ currentRevisionId: REVISION, status: 'active' }]];
+    h.selectQueue.action_intents = [[]];
+    expect((await buildBrief(GRANT, NOW)).sections.map((s) => s.heading)).toEqual(['Spend']);
+  });
+
+  it('the line never names a service, a device or an id, and the push body never carries it', async () => {
+    h.selectQueue.action_intents = [[{ n: 2 }]];
+    const brief = await buildBrief(GRANT, NOW);
+    const line = brief.sections.flatMap((s) => s.lines).find((l) => l.startsWith('Wisp acted'))!;
+    expect(line).toBe('Wisp acted 2 times without asking; see the thread.');
+    expect(brief.body).not.toContain('Wisp acted');
+  });
+
+  it('a ceiling that reads no org-level rows reads no attempts', async () => {
+    h.resolveGrantCeiling.mockResolvedValue({ ...CEILING, siteIds: new Set(['00000000-0000-4000-8000-000000000f01']) });
+    h.selectQueue.action_intents = [[{ n: 5 }]];
+    const brief = await buildBrief(GRANT, NOW);
+    expect(h.selects.some((s) => s.table === 'action_intents')).toBe(false);
+    expect(brief.sections.flatMap((s) => s.lines).some((l) => l.startsWith('Wisp acted'))).toBe(false);
   });
 });
 

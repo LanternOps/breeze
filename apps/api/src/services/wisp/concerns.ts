@@ -20,6 +20,7 @@ import {
   CONCERN_FEEDBACK_NOTE_MAX,
   CONCERN_PATTERN_EVIDENCE_KEY,
   LIVE_CONCERN_STATUSES,
+  deriveConcernAttempt,
   deriveConcernProposalState,
   deriveProposalVerification,
   isWispWatchableOpKey,
@@ -618,6 +619,11 @@ type ProposalIntentRow = {
   wispVerification: string | null;
   /** W02: `canonicalPolicyKey` stamped at insert; null on a row written before the keys. */
   wispOpKey: string | null;
+  /** W03b (C8): what `deriveConcernAttempt` reads of an unattended attempt. */
+  triggerKind: string | null;
+  wispDispatch: string | null;
+  wispCommandId: string | null;
+  wispUnattendedReason: string | null;
 };
 
 /**
@@ -713,9 +719,16 @@ function toProposal(intent: ProposalIntentRow, extras: ProposalExtras): ConcernP
       watchable: extras.watchable,
     }),
     notRun: state === 'not_run' ? wispNotRunReason(intent.errorCode) : null,
-    // W03b (C8): the unattended attempt's phase. Filled from the intent's policy
-    // decision columns by deriveConcernAttempt in the concerns task; null until then.
-    attempt: null,
+    // W03b (C8): where a policy-decided Wisp attempt stands; null for any other row.
+    attempt: deriveConcernAttempt({
+      status: intent.status,
+      decidedVia: intent.decidedVia,
+      triggerKind: intent.triggerKind,
+      errorCode: intent.errorCode,
+      wispDispatch: intent.wispDispatch,
+      wispCommandId: intent.wispCommandId,
+      wispUnattendedReason: intent.wispUnattendedReason,
+    }),
   };
 }
 
@@ -831,6 +844,10 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
         createdAt: actionIntents.createdAt,
         wispVerification: actionIntents.wispVerification,
         wispOpKey: actionIntents.wispOpKey,
+        triggerKind: actionIntents.triggerKind,
+        wispDispatch: actionIntents.wispDispatch,
+        wispCommandId: actionIntents.wispCommandId,
+        wispUnattendedReason: actionIntents.wispUnattendedReason,
         watchState: aiAgentFixWatches.state,
       })
       .from(actionIntents)

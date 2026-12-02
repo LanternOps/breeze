@@ -13,10 +13,11 @@
  * Wisp's (a ticket, quote or alert title) never reaches the body.
  */
 import { and, eq, gt, inArray, or, sql } from 'drizzle-orm';
-import { CONCERN_SEVERITIES, resolveBriefTimezone, resolveWispNudgePrefs } from '@breeze/shared';
+import { CONCERN_SEVERITIES, WISP_UNATTENDED_AUTHORIZED, resolveBriefTimezone, resolveWispNudgePrefs } from '@breeze/shared';
 import type { BriefSection, Concern, ConcernSeverity, ConcernSubjectKind, WispEntityKind } from '@breeze/shared';
 import { wispEnabled } from '../../config/env';
 import { db } from '../../db';
+import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
 import { wispGrants } from '../../db/schema/wisp';
 import { captureException } from '../sentry';
@@ -305,6 +306,36 @@ async function assessmentCounts(ceiling: GrantCeiling, since: Date): Promise<{ r
 }
 
 /**
+ * W03b (#12956, plan D12): how many Wisp attempts Breeze's policy authorised
+ * to run without asking in the window (decided since `since`), on this grant's
+ * runs in the orgs the ceiling may read. Counted in SQL; the brief says only
+ * the number, the thread carries what each one was.
+ */
+async function unattendedAttemptCount(ceiling: GrantCeiling, since: Date): Promise<number> {
+  const readable = readableOrgIds(ceiling);
+  if (readable.length === 0) return 0;
+  const [row] = await inSystemContext(() => db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(actionIntents)
+    .innerJoin(aiAgentRuns, and(eq(aiAgentRuns.id, actionIntents.requestingAgentRunId), eq(aiAgentRuns.orgId, actionIntents.orgId)))
+    .where(and(
+      eq(aiAgentRuns.grantId, ceiling.grantId),
+      inArray(actionIntents.orgId, readable),
+      eq(actionIntents.triggerKind, 'wisp_assessment'),
+      eq(actionIntents.decidedVia, 'policy'),
+      eq(actionIntents.wispUnattendedReason, WISP_UNATTENDED_AUTHORIZED),
+      sql`${actionIntents.decidedAt} >= ${since.toISOString()}::timestamptz`,
+    )));
+  return Number(row?.n ?? 0);
+}
+
+/** The brief's safe summary of the unattended attempts: a count only, no names or ids. */
+function unattendedLine(n: number): string[] {
+  if (n <= 0) return [];
+  return [`Wisp acted ${n === 1 ? 'once' : `${n} times`} without asking; see the thread.`];
+}
+
+/**
  * Build the brief under the grant's LIVE ceiling. `opts.since` is the previous
  * brief's time (the "Since your last brief" window); default the last 24 h.
  * `opts.timeZone` is the brief's zone, for the greeting (default UTC). Throws
@@ -328,13 +359,14 @@ export async function buildBrief(
   const ceiling = await resolveGrantCeiling(grantId, grant.currentRevisionId);
   const since = opts.since ?? new Date(now.getTime() - DEFAULT_LOOKBACK_MS);
 
-  const [live, resolved, activity, spend, watches, runs] = await Promise.all([
+  const [live, resolved, activity, spend, watches, runs, unattended] = await Promise.all([
     listConcernsForCeiling(ceiling, { status: ['open', 'snoozed'] }),
     listConcernsForCeiling(ceiling, { status: ['resolved'] }),
     listActivity(ceiling, { limit: ACTIVITY_LIMIT }),
     spendSummary(grantId, now),
     listWatches(ceiling),
     assessmentCounts(ceiling, since),
+    unattendedAttemptCount(ceiling, since),
   ]);
 
   const sorted = [...live].sort(byUrgency);
@@ -375,6 +407,7 @@ export async function buildBrief(
     ...(runs.skipped > 0 ? [`${plural(runs.skipped, 'assessment skipped', 'assessments skipped')} — nothing had changed`] : []),
     ...(specialists > 0 ? [plural(specialists, 'specialist launched', 'specialists launched')] : []),
     ...(resolvedCount > 0 ? [plural(resolvedCount, 'concern resolved', 'concerns resolved')] : []),
+    ...unattendedLine(unattended),
   ]);
 
   // Dollars, the same figures as the web spend meter (which orders them differently); AI spend is USD.
