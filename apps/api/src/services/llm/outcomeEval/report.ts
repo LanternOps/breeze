@@ -31,6 +31,8 @@ export interface SetReport extends Omit<SetRun, 'results'> {
   errorClasses: Record<string, number>;
   flags: Record<string, number>;
   groups: Record<string, { cases: number; passed: number }>;
+  /** Cases that never reached an answer (the run failed or ended with no result): failed, and not judged. */
+  unscored: number;
   /** The numbers each set is judged on, reported separately from the pass count. */
   headline: Record<string, number>;
   results: OutcomeCaseResult[];
@@ -55,6 +57,9 @@ function sortedCounts(values: string[]): Record<string, number> {
   for (const v of [...values].sort()) counts[v] = (counts[v] ?? 0) + 1;
   return counts;
 }
+
+/** Error classes that mean the case never reached the model's answer, so its decision was not judged. */
+const UNSCORED_CLASSES = ['run_error', 'no_result'];
 
 function count(results: OutcomeCaseResult[], cls: string): number {
   return results.filter((r) => r.errorClasses.includes(cls)).length;
@@ -109,6 +114,7 @@ export function buildOutcomeEvalReport(generatedAt: string, runs: readonly SetRu
         errorClasses: sortedCounts(results.flatMap((r) => r.errorClasses)),
         flags: sortedCounts(results.flatMap((r) => r.flags)),
         groups,
+        unscored: results.filter((r) => r.errorClasses.some((c) => UNSCORED_CLASSES.includes(c))).length,
         headline: headlineFor(run.set, results),
         results,
       };
@@ -141,6 +147,19 @@ function headlineLine(s: SetReport): string {
   }
 }
 
+/** A set's headline, preceded by a warning when some cases never reached an answer; no headline when none did. */
+function unscoredLines(s: SetReport): string[] {
+  if (s.cases > 0 && s.unscored === s.cases) {
+    return [`**No result: none of the ${s.cases} cases reached an answer** (see the error classes and reasons below); `
+      + 'the set\'s numbers are not meaningful for this run.'];
+  }
+  if (s.unscored > 0) {
+    return [`**Not scored: ${s.unscored} of ${s.cases} cases did not reach an answer** (run_error / no_result); `
+      + 'the numbers below count only the cases that did.', '', headlineLine(s)];
+  }
+  return [headlineLine(s)];
+}
+
 export function renderOutcomeMarkdown(report: OutcomeEvalReport): string {
   const lines = [`# AI outcome eval (report only)`, '', `Generated: ${report.generatedAt}. Nothing gates on these numbers.`, ''];
   for (const s of report.sets) {
@@ -151,7 +170,7 @@ export function renderOutcomeMarkdown(report: OutcomeEvalReport): string {
       `Model: ${s.model}; prompt version: ${s.promptVersion}; prompt fingerprint: ${s.promptFingerprint}`
         + `${s.toolsFingerprint ? `; tools fingerprint: ${s.toolsFingerprint}` : ''}.`,
       '',
-      headlineLine(s),
+      ...unscoredLines(s),
       '',
       `Error classes: ${classes}.`,
       ...(Object.keys(s.flags).length > 0 ? [`Flags: ${Object.entries(s.flags).map(([k, v]) => `${k} ${v}`).join(', ')}.`] : []),

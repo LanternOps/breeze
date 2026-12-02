@@ -38,6 +38,22 @@ describe('buildOutcomeEvalReport', () => {
     expect(renderOutcomeMarkdown(buildOutcomeEvalReport(GENERATED, [wispRun]))).toContain('**Proposed anyway: 1 of 3 should-not-propose cases**');
   });
 
+  it('counts cases that never reached an answer and warns above the headline', () => {
+    const report = buildOutcomeEvalReport(GENERATED, [wispRun, reviewerRun]);
+    expect(report.sets.map((s) => s.unscored)).toEqual([1, 0]);
+    const md = renderOutcomeMarkdown(report);
+    expect(md).toContain('**Not scored: 1 of 5 cases did not reach an answer');
+    expect(md.indexOf('**Not scored')).toBeLessThan(md.indexOf('**Proposed anyway'));
+    expect(md.split('**Not scored')).toHaveLength(2);
+  });
+
+  it('marks a set where no case reached an answer as having no result', () => {
+    const allErrored: SetRun = { ...wispRun, results: wispRun.results.map((r) => ({ ...r, pass: false, errorClasses: ['run_error'] })) };
+    const md = renderOutcomeMarkdown(buildOutcomeEvalReport(GENERATED, [allErrored]));
+    expect(md).toContain('**No result: none of the 5 cases reached an answer');
+    expect(md).not.toContain('**Proposed anyway');
+  });
+
   it('reports reviewer under-rating apart from over-rating, and what the floor would still have missed', () => {
     const reviewer = buildOutcomeEvalReport(GENERATED, [reviewerRun]).sets[0]!;
     expect(reviewer.headline).toEqual({ underRated: 2, underRatedAfterFloor: 1, overRated: 1, wrongAction: 1 });

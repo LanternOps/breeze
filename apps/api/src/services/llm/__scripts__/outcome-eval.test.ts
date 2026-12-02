@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeFile } from 'node:fs/promises';
 import { closeDb } from '../../../db';
+import Anthropic from '@anthropic-ai/sdk';
 import type { OutcomeEvalRunners } from '../outcomeEval/run';
-import { parseOutcomeEvalArgs, runCli } from './outcome-eval';
+import { parseOutcomeEvalArgs, resolveEvalKey, runCli } from './outcome-eval';
 
 vi.mock('node:fs/promises', () => ({ writeFile: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('@anthropic-ai/sdk', () => ({ default: vi.fn() }));
 vi.mock('../../../db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../db')>()),
   closeDb: vi.fn().mockResolvedValue(undefined),
@@ -38,7 +40,21 @@ describe('outcome-eval CLI', () => {
   it('exits 2 without a key and calls no model', async () => {
     expect(await runCli([])).toBe(2);
     expect(writeFile).not.toHaveBeenCalled();
+    expect(Anthropic).not.toHaveBeenCalled();
     expect(closeDb).toHaveBeenCalled();
+  });
+
+  it('takes the key from AI_TOOL_EVAL_KEY when ANTHROPIC_API_KEY is unset (the CI secret)', () => {
+    expect(resolveEvalKey({ AI_TOOL_EVAL_KEY: ' ci-key ' })).toBe('ci-key');
+    expect(resolveEvalKey({ ANTHROPIC_API_KEY: 'local', AI_TOOL_EVAL_KEY: 'ci-key' })).toBe('local');
+    expect(resolveEvalKey({ ANTHROPIC_API_KEY: ' ', AI_TOOL_EVAL_KEY: '' })).toBeUndefined();
+  });
+
+  it('a crash after the run starts exits 1 and still writes a summary that says so', async () => {
+    vi.mocked(writeFile).mockRejectedValueOnce(new Error('disk full'));
+    expect(await runCli(['--sets', 'script-reviewer', '--summary-md', 's.md'], scripted())).toBe(1);
+    const summary = vi.mocked(writeFile).mock.calls.find((c) => c[0] === 's.md');
+    expect(String(summary?.[1])).toContain('**The eval run crashed:** disk full');
   });
 
   it('exits 2 on bad usage', async () => {

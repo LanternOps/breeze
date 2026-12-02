@@ -1,7 +1,7 @@
 /**
  * #12952 — shared shapes of the outcome eval: what one scored case looks like
  * and what a run of the model produced for it. The scorers are pure functions
- * from (case, observation) to a `OutcomeCaseResult`; only the CLI
+ * from (case, observation) to an `OutcomeCaseResult`; only the CLI
  * (`__scripts__/outcome-eval.ts`) ever calls a model.
  */
 

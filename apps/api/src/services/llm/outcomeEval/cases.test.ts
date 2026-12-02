@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALERT_VERDICT_CASES } from './alertVerdictCases';
 import { buildVerdictCasePrompts } from './alertVerdict';
-import { promptFingerprint } from './report';
 import { SCRIPT_REVIEWER_CASES } from './scriptReviewerCases';
 import { buildReviewerCasePrompt } from './scriptReviewer';
 import { WISP_PROPOSAL_CASES } from './wispProposalCases';
@@ -71,12 +70,5 @@ describe('alert verdict cases', () => {
 
   it('every case builds the production verdict prompt', () => {
     for (const c of ALERT_VERDICT_CASES) expect(buildVerdictCasePrompts(c).user, c.id).toContain(c.alert.title);
-  });
-});
-
-describe('prompt fingerprints', () => {
-  it('are stable for the shipped cases', () => {
-    const wisp = () => promptFingerprint(WISP_PROPOSAL_CASES.map((c) => ({ id: c.id, ...buildWispCasePrompts(c) })));
-    expect(wisp()).toBe(wisp());
   });
 });

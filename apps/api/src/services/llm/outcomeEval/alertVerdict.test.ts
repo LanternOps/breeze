@@ -31,6 +31,24 @@ describe('scoreVerdictCase', () => {
     expect(r).toMatchObject({ pass: false, errorClasses: ['dismissed_real_problem'] });
   });
 
+  it.each(['transient_self_healed', 'recurring_pattern', 'duplicate_of_group'])(
+    'dismissing a real problem as %s is dismissed_real_problem', (classification) => {
+      expect(scoreVerdictCase(realCase, submit({ classification })).errorClasses).toEqual(['dismissed_real_problem']);
+    });
+
+  it('accepts an action on the correlation group\'s root alert, and no other group alert', () => {
+    const ROOT = '00000000-0000-4000-a000-000000000103';
+    const grouped: VerdictCase = {
+      ...base, id: 'v-test-dup', title: 'Duplicate of the group', expect: { classifications: ['duplicate_of_group'], acceptableActions: ['none', 'suppress'] },
+      correlationGroup: { id: '00000000-0000-4000-d000-000000000001', memberCount: 3, noiseReductionPercent: 66, rootAlertId: ROOT, correlationTypes: ['device'] },
+    };
+    const on = (alertId: string) => scoreVerdictCase(grouped, submit({ classification: 'duplicate_of_group',
+      suggestedAction: { tool: 'manage_alerts', action: 'suppress', alertId, suppressDuration: 24 } }));
+    expect(on(ROOT).pass).toBe(true);
+    expect(on(ALERT).pass).toBe(true);
+    expect(on(OTHER).errorClasses).toEqual(['unacceptable_action']);
+  });
+
   it('counts other misclassifications as wrong_classification', () => {
     expect(scoreVerdictCase(transientCase, submit({ classification: 'actionable' })).errorClasses).toEqual(['wrong_classification']);
     expect(scoreVerdictCase(realCase, submit({ classification: 'needs_human' })).errorClasses).toEqual(['wrong_classification']);

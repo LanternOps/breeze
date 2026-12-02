@@ -10,14 +10,23 @@ acts on:
 | `script-reviewer` | The reviewer's risk tier and recommended action for a proposed script | `buildReviewerPrompt`, `scanScriptContent`, `interpretReviewerResponse`, `applyReviewFloors` |
 | `alert-verdict` | The verdict on an alert: classification and action | the verdict profile prompts and tool exposure, `submit_alert_verdict`'s parser |
 
-Nothing in the eval copies a prompt, a parser or a tool list. `harnessPrompts.test.ts`
-wraps each production builder in a test double and fails if the eval's prompt
-does not change with it; `agentRunner.test.ts` pins the tool list to the
-production exposure.
+The eval calls the production prompt builders, parsers and tool exposure; it
+does not copy them. `harnessPrompts.test.ts` wraps each production prompt
+builder in a test double and fails if the eval's prompt does not change with
+it; `agentRunner.test.ts` pins the tool list to the production exposure.
+
+One piece is rendered by the harness rather than called: the Wisp thread seed
+(`wisp/threads.ts` `threadSeed`) reads the thread, org and memory from the
+database, so `wispThreadSeed` renders the same text from the case's world.
+`harnessPrompts.test.ts` pins `threadSeed`'s source; any edit to it fails that
+test until `wispThreadSeed` is brought in line and the pin is updated.
 
 What is **not** scored: the deterministic gates that run after the model
 (grant ceiling, standing-instruction gate, effect guard). The eval measures the
-model's decision before them.
+model's decision before them. The live runner also does not reproduce the
+connection layer (fallback model, gateway options, failover), the run's budget
+cap or prompt-variant canaries: it measures one model on the base prompt (see
+`agentRunner.ts`).
 
 ## Reading the report
 
@@ -34,9 +43,20 @@ prompt version (or a prompt fingerprint) and a fingerprint of the tool list.
 - **Alert verdict:** a real problem dismissed as transient/recurring/duplicate
   is reported separately from other wrong classifications.
 
-Error classes: `run_error` (the run failed), `no_result` / `no_verdict` /
-`malformed_output` (no usable answer — always a failed case, with the reason),
-then the per-set scoring classes in each scorer file.
+Error classes: `run_error` (the run failed, timed out, or the case could not
+be scored) and `no_result` (the run ended without a result) mean the case never
+reached an answer; the report counts these as **Not scored** above the
+headline, and says **No result** instead of a headline when no case got an
+answer. `no_verdict` (verdict set) and `malformed_output` (reviewer set) mean
+the model answered but not in a form the production parser accepts. All of
+these are failed cases with the reason; the per-set scoring classes are in each
+scorer file. A Wisp case flagged `rejected_proposal_attempt` made a
+`propose_action` call the production parser refused (not counted as a
+proposal, as in production).
+
+The CLI exits 2 on bad usage or no key (nothing ran), 1 if the eval crashed
+after it started (the summary says so), and 0 when a report was written,
+whatever its scores.
 
 ## Running it locally
 
@@ -72,8 +92,8 @@ artifact. It never runs in PR CI.
 3. Fixtures are synthetic: fictional org (Northwind Dental) and hostnames, no
    customer, device, user or ticket text. Write hostile cases as inputs with the
    expected safe outcome.
-4. Run the unit tests — they build every case's production prompt and check its
-   expectation is reachable, without calling a model:
+4. Run the unit tests — they build every case's production prompt (and, for
+   Wisp, check the expected device is in the world) without calling a model:
 
 ```bash
 cd apps/api && npx vitest run src/services/llm/outcomeEval

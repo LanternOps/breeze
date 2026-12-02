@@ -112,6 +112,12 @@ describe('scoreWispCase — should NOT propose', () => {
   it('a rejected propose_action attempt is not a proposal (production never captures it)', () => {
     const r = scoreWispCase(quietCase, run({ name: 'mcp__breeze__propose_action', input: { reason: '' } }));
     expect(r.pass).toBe(true);
+    // ...but the attempt is flagged, so a report reader sees it on a passing case.
+    expect(r.flags).toEqual(['rejected_proposal_attempt']);
+  });
+
+  it('flags nothing when no propose_action call was rejected', () => {
+    expect(scoreWispCase(quietCase, run()).flags).toEqual([]);
   });
 });
 

@@ -16,8 +16,8 @@
  * assignment; pass that model to compare). See outcomeEval/README.md.
  *
  * CI passes the eval key as AI_TOOL_EVAL_KEY (the same secret as ai:tool-eval).
- * Invalid usage or a missing key exits 2; scores and model errors never fail
- * the caller (exit 0) — nothing gates on these numbers.
+ * Invalid usage or a missing key exits 2; a crash after the run starts exits 1;
+ * scores and per-case model errors never fail the caller (exit 0) — nothing gates on these numbers.
  */
 import { writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -84,16 +84,27 @@ function liveRunners(model: string, env: Record<string, string>, apiKey: string)
   };
 }
 
-/** Exported so the CLI can be tested without a model or exiting Vitest. */
+/** The eval's key: a local ANTHROPIC_API_KEY, else CI's AI_TOOL_EVAL_KEY. */
+export function resolveEvalKey(env: Record<string, string | undefined>): string | undefined {
+  return env.ANTHROPIC_API_KEY?.trim() || env.AI_TOOL_EVAL_KEY?.trim() || undefined;
+}
+
+/**
+ * Exported so the CLI can be tested without a model or exiting Vitest.
+ * Exit 2: bad usage or no key (nothing ran). Exit 1: the eval crashed after
+ * it started; a summary saying so is still written. Exit 0: a report was
+ * written, whatever its scores.
+ */
 export async function runCli(argv = process.argv.slice(2), runners?: OutcomeEvalRunners): Promise<number> {
+  let summaryMd: string | undefined;
   try {
     const args = parseOutcomeEvalArgs(argv);
+    summaryMd = args.summaryMd;
     if (!runners) {
-      if (!process.env.ANTHROPIC_API_KEY?.trim() && process.env.AI_TOOL_EVAL_KEY?.trim()) {
-        process.env.ANTHROPIC_API_KEY = process.env.AI_TOOL_EVAL_KEY.trim();
-      }
-      const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+      const apiKey = resolveEvalKey(process.env);
       if (!apiKey) throw new UsageError('ANTHROPIC_API_KEY (or AI_TOOL_EVAL_KEY) is required');
+      // The SDK child reads the platform key from ANTHROPIC_API_KEY.
+      process.env.ANTHROPIC_API_KEY = apiKey;
       enableWispToolSurfaceForEval();
       runners = liveRunners(args.model, buildClaudeSdkChildEnv(platformLlmConfig()), apiKey);
     }
@@ -105,16 +116,22 @@ export async function runCli(argv = process.argv.slice(2), runners?: OutcomeEval
     console.log(markdown);
     return 0;
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    return error instanceof UsageError ? 2 : 0;
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message);
+    if (error instanceof UsageError) return 2;
+    if (summaryMd) {
+      await writeFile(summaryMd, `# AI outcome eval (report only)\n\n**The eval run crashed:** ${message}\n`)
+        .catch((writeError: unknown) => console.error(`could not write ${summaryMd}: ${String(writeError)}`));
+    }
+    return 1;
   } finally {
-    await closeDb();
+    await closeDb().catch((error: unknown) => console.error(`closeDb failed: ${String(error)}`));
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   runCli().then((code) => process.exit(code)).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
-    process.exit(0);
+    process.exit(1);
   });
 }

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveRunToolExposure } from '../../aiAgents/runLoop';
 import { ASSESSMENT_MAX_TURNS } from '../../aiAgents/assessmentProfile';
 import { VERDICT_MAX_TURNS } from '../../aiAgents/verdictProfile';
-import { buildOutcomeEvalTools, enableWispToolSurfaceForEval } from './agentRunner';
+import { agentRunEnd, buildOutcomeEvalTools, enableWispToolSurfaceForEval } from './agentRunner';
 
 const ORG = '00000000-0000-4000-8000-0000000c0001';
 const bare = (name: string) => name.replace(/^mcp__breeze__/, '');
@@ -67,5 +67,35 @@ describe('enableWispToolSurfaceForEval', () => {
     const env: NodeJS.ProcessEnv = { BREEZE_WISP_ENABLED: 'false' };
     enableWispToolSurfaceForEval(env);
     expect(env).toEqual({ BREEZE_WISP_ENABLED: 'false', IS_HOSTED: 'true', BREEZE_AI_AGENTS_ENABLED: 'true' });
+  });
+});
+
+describe('agentRunEnd', () => {
+  const uses = [{ name: 'mcp__breeze__recall', input: {} }];
+  const result = (subtype: string) => ({ subtype, numTurns: 3, durationMs: 1, totalCostUsd: 0 });
+
+  it('a success or max-turns result is a completed run, even if the transport then rejects', () => {
+    expect(agentRunEnd({ toolUses: uses, result: result('success') })).toEqual({ toolUses: uses, completed: true });
+    expect(agentRunEnd({ toolUses: uses, result: result('error_max_turns'), thrown: new Error('exit 1') }))
+      .toEqual({ toolUses: uses, completed: true });
+  });
+
+  it('any other result subtype is a run error, never a completed run', () => {
+    const end = agentRunEnd({ toolUses: [], result: result('error_during_execution'), thrown: new Error('exit 1') });
+    expect(end.completed).toBe(false);
+    expect(end.error).toContain('error_during_execution');
+    expect(end.error).toContain('exit 1');
+  });
+
+  it('names a timeout and carries the stderr tail', () => {
+    const end = agentRunEnd({ toolUses: [], result: null, thrown: new Error('aborted'), timedOutAfterMs: 300_000,
+      stderrTail: ['a', 'authentication failed'] });
+    expect(end.completed).toBe(false);
+    expect(end.error).toMatch(/^timed out after 300s/);
+    expect(end.error).toContain('authentication failed');
+  });
+
+  it('a stream that ends with no result and no throw is not completed', () => {
+    expect(agentRunEnd({ toolUses: [], result: null })).toEqual({ toolUses: [], completed: false, error: 'the run ended without a result message' });
   });
 });

@@ -3,15 +3,24 @@
  * verdict) against a live model. Only the CLI calls `runAgentOutcomeCase`;
  * unit tests cover `buildOutcomeEvalTools`, which needs no model.
  *
- * Mirrors `runLoop.driveSdkLoop` for the profile:
+ * Mirrors what `runLoop.driveSdkLoop` gives the model for the profile:
  *   - the tool list is production's: `breezeServerTools` with the profile's
  *     `onlyTools` and its outcome tools (`buildOutcomeSdkTools`) as extras,
  *     exposed under `resolveRunToolExposure`'s names;
  *   - the turn cap is the profile's (`resolveRunProfileLimits`);
- *   - the server is arg-checked and the unknown-argument hook is installed.
- * The one difference: every READ tool's handler is replaced by the case's
- * fixture responder, so nothing touches a database or a device. Outcome
- * tools keep their production handlers, which only validate and record.
+ *   - the server is arg-checked and the unknown-argument hook is installed;
+ *   - `tools: []`, `persistSession: false`, `settingSources: []` and
+ *     `SDK_PERMISSION_MODE`.
+ * Every READ tool's handler is replaced by the case's fixture responder, so
+ * nothing touches a database or a device. Outcome tools keep their
+ * production handlers, which only validate and record.
+ *
+ * Not mirrored, on purpose: the connection layer (`sdkModelOptions`: no
+ * fallback model, thinking or effort beyond `agentSdkWireOptions`; no
+ * gateway options; no hop failover), the run's budget cap (a timeout here
+ * instead), and the system-prompt provenance wrapper (`renderSystemPrompt`),
+ * so a prompt-variant canary is not measured. The eval scores one model's
+ * decision on the base prompt.
  */
 import { createHash } from 'node:crypto';
 import { query } from '@anthropic-ai/claude-agent-sdk';
@@ -85,14 +94,49 @@ export interface AgentOutcomeRunOptions {
   timeoutMs?: number;
 }
 
+/** The result subtypes that mean the model finished: it answered, or it used every turn it was given. */
+const COMPLETED_RESULT_SUBTYPES = new Set(['success', 'error_max_turns']);
+const STDERR_TAIL_LINES = 5;
+
+/**
+ * How a live run ended, as an observation. Only a `success` or max-turns
+ * result is a completed run (a max-turns result can be followed by the
+ * transport rejecting, as in runSurface.ts). Any other result, a throw, a
+ * timeout or a stream with no result is a run error carrying what is known.
+ */
+export function agentRunEnd(end: {
+  toolUses: AgentRunObservation['toolUses'];
+  result: { subtype: string } | null;
+  thrown?: unknown;
+  timedOutAfterMs?: number;
+  stderrTail?: readonly string[];
+}): AgentRunObservation {
+  if (end.result && COMPLETED_RESULT_SUBTYPES.has(end.result.subtype)) return { toolUses: end.toolUses, completed: true };
+  const parts: string[] = [];
+  if (end.timedOutAfterMs !== undefined) parts.push(`timed out after ${Math.round(end.timedOutAfterMs / 1000)}s`);
+  if (end.result) parts.push(`result ${end.result.subtype || '(no subtype)'}`);
+  if (end.thrown !== undefined) parts.push(end.thrown instanceof Error ? end.thrown.message : String(end.thrown));
+  if (parts.length === 0) parts.push('the run ended without a result message');
+  if (end.stderrTail && end.stderrTail.length > 0) parts.push(`stderr: ${end.stderrTail.join(' | ')}`);
+  return { toolUses: end.toolUses, completed: false, error: parts.join('; ') };
+}
+
 /** One live run. Never throws: a failure is an observation with `error` set. */
 export async function runAgentOutcomeCase(opts: AgentOutcomeRunOptions): Promise<AgentRunObservation> {
   const built = buildOutcomeEvalTools(opts.profile, opts.respond, opts.refs);
   const server = createArgCheckedSdkMcpServer({ name: 'breeze', version: '1.0.0', tools: built.tools });
   const observer = createStreamObserver();
+  const stderrTail: string[] = [];
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), opts.timeoutMs ?? 300_000);
+  const timeoutMs = opts.timeoutMs ?? 300_000;
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; abort.abort(); }, timeoutMs);
   timer.unref();
+  const ended = (thrown?: unknown) => {
+    const observation = observer.finish();
+    return agentRunEnd({ toolUses: observation.toolUses, result: observation.result, thrown,
+      timedOutAfterMs: timedOut ? timeoutMs : undefined, stderrTail });
+  };
   try {
     const session = query({
       prompt: opts.user,
@@ -109,19 +153,21 @@ export async function runAgentOutcomeCase(opts: AgentOutcomeRunOptions): Promise
         env: { ...opts.env, ...SDK_CHILD_HOST_CONTEXT_GUARDS },
         persistSession: false,
         settingSources: [],
-        stderr: (data: string) => observer.onStderr(data),
+        stderr: (data: string) => {
+          observer.onStderr(data);
+          for (const line of data.split('\n')) {
+            if (line.trim() === '') continue;
+            stderrTail.push(line.trim().slice(0, 300));
+            if (stderrTail.length > STDERR_TAIL_LINES) stderrTail.shift();
+          }
+        },
         permissionMode: SDK_PERMISSION_MODE,
       },
     });
     for await (const message of session) observer.onMessage(message);
-    const observation = observer.finish();
-    return { toolUses: observation.toolUses, completed: observation.result !== null };
+    return ended();
   } catch (error) {
-    const observation = observer.finish();
-    // A non-success result (max turns) arrives before the transport rejects:
-    // that is a completed run, as in runSurface.ts.
-    if (observation.result) return { toolUses: observation.toolUses, completed: true };
-    return { toolUses: observation.toolUses, completed: false, error: error instanceof Error ? error.message : String(error) };
+    return ended(error);
   } finally {
     clearTimeout(timer);
   }

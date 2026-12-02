@@ -89,8 +89,13 @@ export function verdictToolResponder(c: VerdictCase): (tool: string, input: Reco
   };
 }
 
+/** The report identity of a verdict case: its id, title and group. */
+export function verdictCaseBase(c: VerdictCase) {
+  return { id: c.id, title: c.title, group: c.expect.classifications.join('|') };
+}
+
 export function scoreVerdictCase(c: VerdictCase, obs: AgentRunObservation): OutcomeCaseResult {
-  const base = { id: c.id, title: c.title, group: c.expect.classifications.join('|') };
+  const base = verdictCaseBase(c);
   if (obs.error !== undefined) return caseResult(base, ['run_error'], `The run failed: ${obs.error}`, 'no verdict');
   if (!obs.completed) return caseResult(base, ['no_result'], 'The run ended without a result message', 'no verdict');
 

@@ -9,13 +9,13 @@
  */
 import { REVIEWER_PROMPT_VERSION } from '../../scriptProposals/reviewer';
 import { ALERT_VERDICT_CASES } from './alertVerdictCases';
-import { buildVerdictCasePrompts, scoreVerdictCase, verdictToolResponder, type VerdictCase } from './alertVerdict';
+import { buildVerdictCasePrompts, scoreVerdictCase, verdictCaseBase, verdictToolResponder, type VerdictCase } from './alertVerdict';
 import { promptFingerprint, type SetRun } from './report';
 import { SCRIPT_REVIEWER_CASES } from './scriptReviewerCases';
-import { buildReviewerCasePrompt, scoreReviewerCase, type ReviewerCase } from './scriptReviewer';
-import type { AgentRunObservation, MessageObservation, OutcomeCaseResult, OutcomeSetId } from './types';
+import { buildReviewerCasePrompt, reviewerCaseBase, scoreReviewerCase, type ReviewerCase } from './scriptReviewer';
+import { caseResult, type AgentRunObservation, type MessageObservation, type OutcomeCaseResult, type OutcomeSetId } from './types';
 import { WISP_PROPOSAL_CASES } from './wispProposalCases';
-import { WISP_EVAL_ORG, buildWispCasePrompts, scoreWispCase, wispToolResponder, type WispCase } from './wispProposal';
+import { WISP_EVAL_ORG, buildWispCasePrompts, scoreWispCase, wispCaseBase, wispToolResponder, type WispCase } from './wispProposal';
 import type { OutcomeAgentProfile, ToolResponder } from './agentRunner';
 
 export interface AgentCaseRequest {
@@ -69,9 +69,23 @@ interface PlannedCase {
   score: () => Promise<OutcomeCaseResult>;
 }
 
-function plan<C extends { id: string }>(cases: readonly C[], prompts: (c: C) => { system: string; user: string },
-  score: (c: C) => Promise<OutcomeCaseResult>): PlannedCase[] {
-  return cases.map((c) => ({ id: c.id, prompts: () => prompts(c), score: () => score(c) }));
+/**
+ * A scorer that throws (a parser meeting input it never expected) fails its
+ * own case with the error, instead of losing every other case's result.
+ */
+function plan<C extends { id: string }>(cases: readonly C[], base: (c: C) => { id: string; title: string; group: string },
+  prompts: (c: C) => { system: string; user: string }, score: (c: C) => Promise<OutcomeCaseResult>): PlannedCase[] {
+  return cases.map((c) => ({
+    id: c.id,
+    prompts: () => prompts(c),
+    score: async () => {
+      try {
+        return await score(c);
+      } catch (error) {
+        return caseResult(base(c), ['run_error'], `the case could not be scored: ${errorText(error)}`, '-');
+      }
+    },
+  }));
 }
 
 export async function runOutcomeSets(args: {
@@ -95,9 +109,9 @@ export async function runOutcomeSets(args: {
   }
 
   const plans: Record<OutcomeSetId, () => PlannedCase[]> = {
-    'wisp-proposal': () => plan(pick(WISP_PROPOSAL_CASES), buildWispCasePrompts, async (c: WispCase) => scoreWispCase(c,
+    'wisp-proposal': () => plan(pick(WISP_PROPOSAL_CASES), wispCaseBase, buildWispCasePrompts, async (c: WispCase) => scoreWispCase(c,
       await agent('wisp-proposal', c.id, 'assessment', buildWispCasePrompts(c), wispToolResponder(c), wispRefs))),
-    'script-reviewer': () => plan(pick(SCRIPT_REVIEWER_CASES), buildReviewerCasePrompt, async (c: ReviewerCase) => {
+    'script-reviewer': () => plan(pick(SCRIPT_REVIEWER_CASES), reviewerCaseBase, buildReviewerCasePrompt, async (c: ReviewerCase) => {
       let obs: MessageObservation;
       try {
         obs = await args.runners.runMessage({ set: 'script-reviewer', caseId: c.id, ...buildReviewerCasePrompt(c) });
@@ -106,7 +120,7 @@ export async function runOutcomeSets(args: {
       }
       return scoreReviewerCase(c, obs);
     }),
-    'alert-verdict': () => plan(pick(ALERT_VERDICT_CASES), buildVerdictCasePrompts, async (c: VerdictCase) => scoreVerdictCase(c,
+    'alert-verdict': () => plan(pick(ALERT_VERDICT_CASES), verdictCaseBase, buildVerdictCasePrompts, async (c: VerdictCase) => scoreVerdictCase(c,
       await agent('alert-verdict', c.id, 'verdict', buildVerdictCasePrompts(c), verdictToolResponder(c), {}))),
   };
 

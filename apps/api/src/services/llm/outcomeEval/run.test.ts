@@ -71,6 +71,19 @@ describe('runOutcomeSets', () => {
     expect(wisp.headline.proposedAnyway).toBe(0);
   });
 
+  it('turns a case the scorer cannot score into a failed case and keeps every other result', async () => {
+    const runners = alwaysProposes();
+    const wisp = await import('./wispProposal');
+    const spy = vi.spyOn(wisp, 'scoreWispCase');
+    spy.mockImplementationOnce(() => { throw new Error('scorer blew up'); });
+    const [run] = await runOutcomeSets({ sets: ['wisp-proposal'], caseIds: new Set(['w-p01', 'w-n01']), model: 'm', concurrency: 1, runners });
+    spy.mockRestore();
+    expect(run!.results).toHaveLength(2);
+    const broken = run!.results.find((r) => r.errorClasses.includes('run_error'))!;
+    expect(broken).toMatchObject({ pass: false, group: expect.stringMatching(/^should_/) });
+    expect(broken.reason).toContain('scorer blew up');
+  });
+
   it('restricts to the requested case ids and skips a set with none', async () => {
     const runs = await runOutcomeSets({ sets: ['wisp-proposal', 'alert-verdict'], caseIds: new Set(['w-p01', 'w-n01']), model: 'm', concurrency: 1, runners: alwaysProposes() });
     expect(runs.map((r) => r.set)).toEqual(['wisp-proposal']);

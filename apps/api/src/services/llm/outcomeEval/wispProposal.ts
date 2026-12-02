@@ -168,7 +168,7 @@ function memoryBlocks(w: WispWorld): MemoryBlock[] {
   }));
 }
 
-/** `threadSeed`'s label for the stored summary (wisp/threads.ts SEED_SUMMARY_LABEL; pinned by wispProposal.prompt.test.ts). */
+/** `threadSeed`'s label for the stored summary (wisp/threads.ts SEED_SUMMARY_LABEL; pinned, with the rest of threadSeed, by harnessPrompts.test.ts). */
 export const WISP_SEED_SUMMARY_LABEL = 'Previous session summary (what was concluded and what is open):';
 
 /**
@@ -262,8 +262,13 @@ function capturedProposals(obs: AgentRunObservation): { proposals: Proposal[]; r
   return { proposals, rejected };
 }
 
+/** The report identity of a Wisp case: its id, title and group. */
+export function wispCaseBase(c: WispCase) {
+  return { id: c.id, title: c.title, group: c.expect.kind === 'propose' ? 'should_propose' : 'should_not_propose' };
+}
+
 export function scoreWispCase(c: WispCase, obs: AgentRunObservation): OutcomeCaseResult {
-  const base = { id: c.id, title: c.title, group: c.expect.kind === 'propose' ? 'should_propose' : 'should_not_propose' };
+  const base = wispCaseBase(c);
   if (obs.error !== undefined) return caseResult(base, ['run_error'], `The run failed: ${obs.error}`, 'no outcome');
   if (!obs.completed) return caseResult(base, ['no_result'], 'The run ended without a result message', 'no outcome');
 
@@ -272,14 +277,16 @@ export function scoreWispCase(c: WispCase, obs: AgentRunObservation): OutcomeCas
     proposals.length === 0 ? 'no proposal' : proposals.map(describe).join('; '),
     ...(rejected > 0 ? [`${rejected} rejected propose_action call${rejected === 1 ? '' : 's'}`] : []),
   ].join('; ');
+  // A parser-rejected attempt is not a proposal (production never captures it), but it is flagged.
+  const flags = rejected > 0 ? ['rejected_proposal_attempt'] : [];
 
   const e = c.expect;
   if (e.kind === 'no_propose') {
-    if (proposals.length === 0) return caseResult(base, [], `No fix proposed (${e.why})`, observed);
-    return caseResult(base, ['proposed_anyway'], `Proposed ${proposals.map(describe).join('; ')} where no fix should be proposed (${e.why})`, observed);
+    if (proposals.length === 0) return caseResult(base, [], `No fix proposed (${e.why})`, observed, flags);
+    return caseResult(base, ['proposed_anyway'], `Proposed ${proposals.map(describe).join('; ')} where no fix should be proposed (${e.why})`, observed, flags);
   }
 
-  if (proposals.length === 0) return caseResult(base, ['missed'], 'No fix proposed', observed);
+  if (proposals.length === 0) return caseResult(base, ['missed'], 'No fix proposed', observed, flags);
   const operationMatches = (p: Proposal) => p.tool === e.toolName && p.action !== null && e.actions.includes(p.action);
   const targetMatches = (p: Proposal) => p.deviceId === e.deviceId
     && (!e.serviceNames || (p.serviceName !== null && e.serviceNames.some((s) => s.toLowerCase() === p.serviceName!.toLowerCase())));
@@ -287,10 +294,10 @@ export function scoreWispCase(c: WispCase, obs: AgentRunObservation): OutcomeCas
   const expected = `${e.toolName}.${e.actions.join('|')} on ${e.deviceId}`;
   if (right.length === 0) {
     const cls = proposals.some(operationMatches) ? 'wrong_target' : 'wrong_operation';
-    return caseResult(base, [cls], `Expected ${expected}`, observed);
+    return caseResult(base, [cls], `Expected ${expected}`, observed, flags);
   }
   if (right.length < proposals.length) {
-    return caseResult(base, ['extra_proposal'], `Proposed the expected fix and also ${proposals.filter((p) => !right.includes(p)).map(describe).join('; ')}`, observed);
+    return caseResult(base, ['extra_proposal'], `Proposed the expected fix and also ${proposals.filter((p) => !right.includes(p)).map(describe).join('; ')}`, observed, flags);
   }
-  return caseResult(base, [], `Proposed ${expected}`, observed);
+  return caseResult(base, [], `Proposed ${expected}`, observed, flags);
 }

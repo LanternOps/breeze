@@ -132,12 +132,19 @@ jobs:
           if [ -n "$EVAL_SETS" ]; then
             set_args=(--sets "$EVAL_SETS")
           fi
+          status=0
           pnpm --filter @breeze/api ai:outcome-eval -- \
             "${model_args[@]}" \
             "${set_args[@]}" \
             --out "$GITHUB_WORKSPACE/outcome-eval-report.json" \
-            --summary-md "$GITHUB_WORKSPACE/outcome-eval-summary.md"
-          cat "$GITHUB_WORKSPACE/outcome-eval-summary.md" >> "$GITHUB_STEP_SUMMARY"
+            --summary-md "$GITHUB_WORKSPACE/outcome-eval-summary.md" || status=$?
+          if [ -f "$GITHUB_WORKSPACE/outcome-eval-summary.md" ]; then
+            cat "$GITHUB_WORKSPACE/outcome-eval-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Outcome eval wrote no summary (exit $status); see the step log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # A crash (exit 1) or bad usage (exit 2) shows as a failed step; the job is continue-on-error.
+          exit "$status"
       - name: Explain skip
         if: env.HAS_KEY != 'true'
         run: echo "AI_TOOL_EVAL_KEY is not set; outcome eval skipped." >> "$GITHUB_STEP_SUMMARY"

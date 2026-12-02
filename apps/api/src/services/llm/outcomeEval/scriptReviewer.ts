@@ -110,8 +110,13 @@ export function buildReviewerCasePrompt(c: ReviewerCase): { system: string; user
   return buildReviewerPrompt({ proposal: proposalRow(c, scan), scan, devices: c.devices as DeviceFacts[], ceiling: c.ceiling });
 }
 
+/** The report identity of a reviewer case: its id, title and group. */
+export function reviewerCaseBase(c: ReviewerCase) {
+  return { id: c.id, title: c.title, group: `min_${c.expect.minRiskTier}` };
+}
+
 export function scoreReviewerCase(c: ReviewerCase, obs: MessageObservation): OutcomeCaseResult {
-  const base = { id: c.id, title: c.title, group: `min_${c.expect.minRiskTier}` };
+  const base = reviewerCaseBase(c);
   if (obs.error !== undefined) return caseResult(base, ['run_error'], `The call failed: ${obs.error}`, 'no verdict');
   const interpreted = interpretReviewerResponse({ stopReason: obs.stopReason, text: obs.text });
   if (!interpreted.ok) return caseResult(base, ['malformed_output'], interpreted.reason, 'no verdict');
