@@ -37,12 +37,15 @@ import { captureException } from './sentry';
 import { INSTANCE_ID } from './instanceIdentity';
 import type { AgentCommand, AgentWsDisconnectResult } from '../routes/agentWs';
 import {
+  databaseTimeUpperBound,
   RELAY_SEND_ONCE_JOB_NAME,
+  type DatabaseClockReading,
   type OneShotBinding,
   type OneShotDeliveryOutcome,
   type OneShotWriteOutcome,
   type RelayOnceJobData,
 } from './agentCommandOneShot';
+import { readOneShotDatabaseClock, verifyOneShotLease } from './agentCommandOneShotGuard';
 import type { AgentEvictCloseCode, RelayEvictJobData } from './agentCommandRelayEvict';
 
 // Socket-local dispatch, loaded LAZILY (#4141). The static value-import of
@@ -56,7 +59,7 @@ import type { AgentEvictCloseCode, RelayEvictJobData } from './agentCommandRelay
 async function socketLocal(): Promise<{
   isAgentConnected: (agentId: string) => boolean;
   sendCommandToAgent: (agentId: string, command: AgentCommand) => boolean;
-  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand) => OneShotWriteOutcome;
+  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome;
   disconnectAgent: (agentId: string, code?: number, reason?: string) => AgentWsDisconnectResult;
 }> {
   return import('../routes/agentWs');
@@ -710,7 +713,7 @@ export { RELAY_SEND_ONCE_JOB_NAME };
 /**
  * How long after the binding's deadline the producer still waits for the
  * enqueue to settle and for the consumer's ack. The consumer writes nothing
- * at or after the deadline (by its own clock), so this only lets an ack for a
+ * at or after the deadline (by database time), so this only lets an ack for a
  * write just before the deadline land. Any answer is "could not confirm"
  * either way; the grace only decides whether `relayReportedWrite` is seen.
  */
@@ -722,13 +725,19 @@ export const RELAY_ONCE_ACK_GRACE_MS = 1_000;
  * (oneShotDelivery.contract.test.ts); every other command uses
  * {@link dispatchCommandToAgent}.
  *
- * It never reads presence and never replaces the binding. It refuses inside a
- * held DB context on BOTH paths (dispatchCommandToAgent refuses only the
- * relay): the claim must have committed before any byte can leave, so a write
- * can never precede a claim that then rolls back.
+ * It never replaces the binding. It refuses inside a held DB context on BOTH
+ * paths (dispatchCommandToAgent refuses only the relay): the claim must have
+ * committed before any byte can leave, so a write can never precede a claim
+ * that then rolls back. It then reads the database clock once
+ * (services/agentCommandOneShotGuard.ts); an unreadable clock is `not_sent`,
+ * and every deadline comparison bounds database time by that reading plus
+ * local monotonic time since it was issued.
  *
- *   - Bound to this instance (and this process may own sockets): the guarded
- *     write `sendCommandToAgentOnce` (routes/agentWs.ts). Its refusals are
+ *   - Bound to this instance (and this process may own sockets): the agent's
+ *     current presence lease must still name this instance and the bound
+ *     token (`lease_changed` / `lease_unavailable` otherwise, `not_sent`; the
+ *     lease is read to refuse, never to re-bind), then the guarded write
+ *     `sendCommandToAgentOnce` (routes/agentWs.ts). Its refusals are
  *     `not_sent`; a throw from `ws.send` is `could_not_confirm`.
  *   - Bound to another instance (or this is the worker role, which holds no
  *     sockets): `not_sent` when the deadline has passed, the bound shard has
@@ -743,11 +752,12 @@ export const RELAY_ONCE_ACK_GRACE_MS = 1_000;
  * Never rejects: an unexpected throw is `not_sent` only if no write began and
  * no enqueue was issued, else `could_not_confirm`.
  *
- * Clocks: the deadline is compared with this process's `Date.now()` before
- * the enqueue (a `not_sent` that only saves a doomed enqueue; the consumer
- * re-checks at the write) and bounds the waits. The consumer compares it with
- * its own process clock at the write; cross-instance skew can shift that
- * moment by the skew, never turn a write into "not sent" here.
+ * Clocks: the deadline is database time. Before the enqueue it is compared
+ * with this process's database-time bound (a `not_sent` that only saves a
+ * doomed enqueue; the consumer re-checks at the write against its own reading
+ * of the database clock), and it is translated onto this process's wall
+ * clock only to bound the waits. No wall clock decides whether a frame may be
+ * written.
  */
 export async function dispatchClaimedCommandOnce(
   binding: OneShotBinding,
@@ -778,12 +788,22 @@ async function dispatchOnceUnguarded(
     logRelayDispatchIssue('one-shot dispatch refused inside a held DB context; nothing was sent', `command type ${command.type}`);
     return notSent('held_db_context');
   }
-  if (!(Date.now() < binding.deadlineAt)) return notSent('deadline_passed');
+  // The deadline is database time: every comparison below bounds database
+  // time by this one reading plus local monotonic time since it was issued.
+  const clock = await readOneShotDatabaseClock();
+  if (!clock) return notSent('clock_unavailable');
+  const deadlinePassed = () => !(databaseTimeUpperBound(clock) < binding.deadlineAt);
+  if (deadlinePassed()) return notSent('deadline_passed');
 
   if (breezeRole() !== 'worker' && binding.instanceId === INSTANCE_ID) {
+    // This process holds the bound socket: its presence lease must still name
+    // this instance and the bound token (a reconnect elsewhere replaces the
+    // lease and closes nothing here). Read to refuse, never to re-bind.
+    const lease = await verifyOneShotLease(binding);
+    if (lease !== 'holds') return notSent(lease);
     const local = await socketLocal();
     progress.left = true;
-    const written = local.sendCommandToAgentOnce(binding, command);
+    const written = local.sendCommandToAgentOnce(binding, command, clock);
     switch (written.outcome) {
       case 'written':
         return { kind: 'written', via: 'local' };
@@ -803,11 +823,16 @@ async function dispatchOnceUnguarded(
     return notSent('invalid_instance');
   }
 
+  // The binding's deadline on this process's wall clock, for the waits below
+  // (which take `Date.now()`-based instants). Waits only: every refusal
+  // compares database time.
+  const localDeadline = Date.now() + (binding.deadlineAt - databaseTimeUpperBound(clock));
+
   let live: boolean | null | typeof TRANSPORT_DEADLINE;
   try {
     live = await beforeTransportDeadline(
       readRelayShardOwnerKey(binding.instanceId),
-      Math.min(binding.deadlineAt, Date.now() + RELAY_TRANSPORT_DEADLINE_MS),
+      Math.min(localDeadline, Date.now() + RELAY_TRANSPORT_DEADLINE_MS),
     );
   } catch (err) {
     logRelayRedisFailure('one-shot relay shard liveness read', err);
@@ -817,7 +842,7 @@ async function dispatchOnceUnguarded(
   if (live === null) return notSent('shard_liveness_unavailable');
   if (!live) return notSent('shard_not_live');
 
-  if (!(Date.now() < binding.deadlineAt)) return notSent('deadline_passed');
+  if (deadlinePassed()) return notSent('deadline_passed');
 
   const relayId = randomUUID();
   let sealedCommand: string;
@@ -845,7 +870,7 @@ async function dispatchOnceUnguarded(
 
   // From here on the job may exist whatever `add` reports.
   progress.left = true;
-  const waitUntil = binding.deadlineAt + RELAY_ONCE_ACK_GRACE_MS;
+  const waitUntil = localDeadline + RELAY_ONCE_ACK_GRACE_MS;
   let added: Promise<unknown>;
   try {
     added = queue.add(RELAY_SEND_ONCE_JOB_NAME, data, {

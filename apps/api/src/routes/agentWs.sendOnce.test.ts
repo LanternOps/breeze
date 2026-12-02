@@ -2,9 +2,11 @@
  * `sendCommandToAgentOnce` (#12956 W03b, D6, B20): the guarded local write of
  * the one-shot delivery. It checks, synchronously and immediately before the
  * write, that the live connection is the bound one (token), is not parked, is
- * trusted by exactly the predicate `sendCommandToAgent` uses, and that the
- * bound deadline has not passed. A refusal writes nothing; a throw from
- * `ws.send` is "could not confirm", never "not sent".
+ * `trusted` in every partner-trust mode, and that the bound deadline has not
+ * passed by database time (the caller's clock reading plus local monotonic
+ * time since it was issued; this process's wall clock never decides it). A
+ * refusal writes nothing; a throw from `ws.send` is "could not confirm",
+ * never "not sent".
  *
  * Drives the real socket map (`registerConnection`); fakes only the edges
  * (Redis, presence, role, trust mode, capability evaluation), the same way
@@ -56,7 +58,7 @@ import {
   sendCommandToAgentOnce,
   type AgentCommand,
 } from './agentWs';
-import type { OneShotBinding, OneShotWriteOutcome } from '../services/agentCommandOneShot';
+import type { DatabaseClockReading, OneShotBinding, OneShotWriteOutcome } from '../services/agentCommandOneShot';
 import { clearAgentPresenceUnfenced } from '../services/agentPresence';
 import { breezeRole } from '../config/env';
 import { partnerTrustMode } from '../config/partnerTrustMode';
@@ -94,6 +96,14 @@ function binding(agentId: string, overrides: Partial<OneShotBinding> = {}): OneS
   return { agentId, instanceId: 'inst-self', connectionToken: TOKEN, deadlineAt: Date.now() + 15_000, ...overrides };
 }
 
+/**
+ * A reading of the database clock issued `issuedMsAgo` of local monotonic time
+ * ago. By default the database and this process agree (`Date.now()`).
+ */
+function clockNow(dbNowMs: number = Date.now(), issuedMsAgo = 0): DatabaseClockReading {
+  return { dbNowMs, readStartedAt: performance.now() - issuedMsAgo };
+}
+
 let errorSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -108,7 +118,7 @@ afterEach(() => {
 
 interface OnceRow {
   row: string;
-  arrange: () => { agentId: string; ws: FakeWs | null; bind?: Partial<OneShotBinding> };
+  arrange: () => { agentId: string; ws: FakeWs | null; bind?: Partial<OneShotBinding>; clock?: DatabaseClockReading };
   type?: string;
   outcome: OneShotWriteOutcome;
   write: boolean;
@@ -163,6 +173,45 @@ const ROWS: OnceRow[] = [
     },
     outcome: { outcome: 'not_sent', reason: 'deadline_passed' }, write: false, connectedAfter: true,
   },
+  // The deadline is database time. The writer bounds it by the caller's
+  // reading of the database clock plus local monotonic time since the read
+  // was issued; its own wall clock (`Date.now()`) never decides it.
+  {
+    row: 'wall clock 60 s behind the database, deadline passed by database time → not_sent deadline_passed',
+    arrange: () => {
+      vi.useFakeTimers({ now: 940_000, toFake: ['Date'] }); // the wall clock still sees 59 s left
+      const agentId = nextAgent('slow-wall');
+      return { agentId, ws: connect(agentId), bind: { deadlineAt: 999_000 }, clock: clockNow(1_000_000) };
+    },
+    outcome: { outcome: 'not_sent', reason: 'deadline_passed' }, write: false, connectedAfter: true,
+  },
+  {
+    row: 'wall clock 60 s ahead of the database, deadline 10 s ahead by database time → written',
+    arrange: () => {
+      vi.useFakeTimers({ now: 1_060_000, toFake: ['Date'] }); // the wall clock sees the deadline 50 s ago
+      const agentId = nextAgent('fast-wall');
+      return { agentId, ws: connect(agentId), bind: { deadlineAt: 1_010_000 }, clock: clockNow(1_000_000) };
+    },
+    outcome: { outcome: 'written' }, write: true, connectedAfter: true,
+  },
+  {
+    row: 'local time elapsed since the reading counts: read 100 ms before the deadline, issued 150 ms ago → not_sent deadline_passed',
+    arrange: () => {
+      const agentId = nextAgent('elapsed');
+      const deadlineAt = Date.now() + 15_000;
+      return { agentId, ws: connect(agentId), bind: { deadlineAt }, clock: clockNow(deadlineAt - 100, 150) };
+    },
+    outcome: { outcome: 'not_sent', reason: 'deadline_passed' }, write: false, connectedAfter: true,
+  },
+  {
+    row: 'read 100 ms before the deadline, issued just now → written (the control for the row above)',
+    arrange: () => {
+      const agentId = nextAgent('elapsed-ok');
+      const deadlineAt = Date.now() + 15_000;
+      return { agentId, ws: connect(agentId), bind: { deadlineAt }, clock: clockNow(deadlineAt - 100, 0) };
+    },
+    outcome: { outcome: 'written' }, write: true, connectedAfter: true,
+  },
   {
     row: 'bound, trusted, in time → written',
     arrange: () => {
@@ -185,9 +234,9 @@ const ROWS: OnceRow[] = [
 
 describe('sendCommandToAgentOnce', () => {
   it.each(ROWS.map((r) => [r.row, r] as const))('%s', (_name, r) => {
-    const { agentId, ws, bind } = r.arrange();
+    const { agentId, ws, bind, clock } = r.arrange();
     const cmd = command(r.type);
-    expect(sendCommandToAgentOnce(binding(agentId, bind), cmd)).toEqual(r.outcome);
+    expect(sendCommandToAgentOnce(binding(agentId, bind), cmd, clock ?? clockNow())).toEqual(r.outcome);
     if (ws) {
       expect(ws.send).toHaveBeenCalledTimes(r.write ? 1 : 0);
       if (r.write) expect(ws.send).toHaveBeenCalledWith(JSON.stringify(cmd));
@@ -200,21 +249,26 @@ describe('sendCommandToAgentOnce', () => {
     const agentId = nextAgent('worker');
     const ws = connect(agentId);
     vi.mocked(breezeRole).mockReturnValue('worker');
-    expect(() => sendCommandToAgentOnce(binding(agentId), command())).toThrow(/socket-local and cannot run in the worker role/);
+    expect(() => sendCommandToAgentOnce(binding(agentId), command(), clockNow())).toThrow(/socket-local and cannot run in the worker role/);
     expect(ws.send).not.toHaveBeenCalled();
   });
 
   it('never falls back to another connection: the bound token is refused even when the agent is connected', () => {
     const agentId = nextAgent('no-fallback');
     const ws = connect(agentId, { connectionToken: 'replacement' });
-    expect(sendCommandToAgentOnce(binding(agentId, { connectionToken: TOKEN }), command()))
+    expect(sendCommandToAgentOnce(binding(agentId, { connectionToken: TOKEN }), command(), clockNow()))
       .toEqual({ outcome: 'not_sent', reason: 'token_mismatch' });
     expect(ws.send).not.toHaveBeenCalled();
   });
 
-  // The trust predicate is shared with sendCommandToAgent, not copied: for
-  // every combination the two agree on whether the frame is written.
-  describe('agrees with sendCommandToAgent on parked and trust gates', () => {
+  // The one-shot send writes only to a socket whose trust state is `trusted`,
+  // in every partner-trust mode and for every command type. A healthy agent's
+  // socket is `trusted` in each mode (mode off never resolves trust, so every
+  // socket opens `trusted`; shadow and enforce carry the partner's state), so
+  // it stays sendable. The trust check comes first, so a refused one-shot
+  // fires no shadow-mode capability evaluation; a trusted parked socket is
+  // then refused by the shared refusal.
+  describe('writes only to a trusted socket, in every trust mode', () => {
     const modes = ['off', 'shadow', 'enforce'] as const;
     const states = ['trusted', 'probation', 'restricted'] as const;
     const types = ['manage_services', 'self_uninstall'] as const;
@@ -222,23 +276,37 @@ describe('sendCommandToAgentOnce', () => {
       types.flatMap((type) => [false, true].map((parked) => ({ mode, trustState, type, parked })))));
     it.each(cases)('mode=$mode trust=$trustState type=$type parked=$parked', ({ mode, trustState, type, parked }) => {
       vi.mocked(partnerTrustMode).mockReturnValue(mode);
-      const ordinary = nextAgent('parity-a');
-      const ordinaryWs = connect(ordinary, { trustState, parked });
-      const once = nextAgent('parity-b');
-      const onceWs = connect(once, { trustState, parked });
+      const agentId = nextAgent('trust');
+      const ws = connect(agentId, { trustState, parked });
 
-      const sent = sendCommandToAgent(ordinary, command(type));
-      const ordinaryEvaluations = vi.mocked(evaluateCapability).mock.calls.length;
-      vi.mocked(evaluateCapability).mockClear();
-      const result = sendCommandToAgentOnce(binding(once), command(type));
+      const result = sendCommandToAgentOnce(binding(agentId), command(type), clockNow());
 
-      expect(result.outcome === 'written').toBe(sent);
-      expect(onceWs.send).toHaveBeenCalledTimes(ordinaryWs.send.mock.calls.length);
-      // The shadow-mode capability evaluation fires the same way on both paths.
-      expect(vi.mocked(evaluateCapability).mock.calls.length).toBe(ordinaryEvaluations);
-      if (!sent) {
-        expect(result).toEqual({ outcome: 'not_sent', reason: parked && type !== 'self_uninstall' ? 'parked' : 'untrusted' });
+      if (trustState !== 'trusted') {
+        expect(result).toEqual({ outcome: 'not_sent', reason: 'untrusted' });
+      } else if (parked && type !== 'self_uninstall') {
+        expect(result).toEqual({ outcome: 'not_sent', reason: 'parked' });
+      } else {
+        expect(result).toEqual({ outcome: 'written' });
       }
+      expect(ws.send).toHaveBeenCalledTimes(result.outcome === 'written' ? 1 : 0);
+      expect(evaluateCapability).not.toHaveBeenCalled();
+    });
+
+    // The ordinary send keeps its own trust gate (commandDeliveryBaseline.test.ts
+    // records it): in shadow mode it still writes to a probation socket.
+    it('the ordinary send is unchanged: shadow mode, probation socket → sendCommandToAgent writes, the one-shot does not', () => {
+      vi.mocked(partnerTrustMode).mockReturnValue('shadow');
+      const ordinary = nextAgent('ordinary-shadow');
+      const ordinaryWs = connect(ordinary, { trustState: 'probation' });
+      const once = nextAgent('once-shadow');
+      const onceWs = connect(once, { trustState: 'probation' });
+
+      expect(sendCommandToAgent(ordinary, command())).toBe(true);
+      expect(ordinaryWs.send).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(evaluateCapability)).toHaveBeenCalledTimes(1);
+      expect(sendCommandToAgentOnce(binding(once), command(), clockNow())).toEqual({ outcome: 'not_sent', reason: 'untrusted' });
+      expect(vi.mocked(evaluateCapability)).toHaveBeenCalledTimes(1);
+      expect(onceWs.send).not.toHaveBeenCalled();
     });
   });
 });

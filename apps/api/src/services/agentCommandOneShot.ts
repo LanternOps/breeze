@@ -16,10 +16,10 @@
  * ordinary path (`dispatchCommandToAgent`, `relay-send`), recorded by
  * `commandDeliveryBaseline.test.ts`.
  *
- * Types and one constant only. This module imports nothing, so both
- * routes/agentWs.ts and services/agentCommandRelay.ts can import it without a
- * cycle, and the relay consumer can read the job name without loading the
- * relay module (whose unit tests mock it wholesale).
+ * Types, one constant and one pure function. This module imports nothing, so
+ * both routes/agentWs.ts and services/agentCommandRelay.ts can import it
+ * without a cycle, and the relay consumer can read the job name without
+ * loading the relay module (whose unit tests mock it wholesale).
  */
 
 /** BullMQ job name of a one-shot send on a relay shard. An older consumer refuses it without sending. */
@@ -40,6 +40,29 @@ export interface OneShotBinding {
   deadlineAt: number;
 }
 
+/**
+ * One reading of PostgreSQL's clock, taken by the writer before its final
+ * check (B20, B29). The binding's `deadlineAt` is database time, so the
+ * writer bounds database time, never its own wall clock.
+ */
+export interface DatabaseClockReading {
+  /** `clock_timestamp()` in epoch milliseconds, rounded up. */
+  dbNowMs: number;
+  /** `performance.now()` just BEFORE the read was issued. */
+  readStartedAt: number;
+}
+
+/**
+ * An upper bound on database time at `monotonicNow`: the reading plus all
+ * local monotonic time since the read was ISSUED. The database took its
+ * reading no earlier than that, so the bound never runs behind database time
+ * (clock rates assumed equal). Wall-clock skew between this process and the
+ * database does not enter it.
+ */
+export function databaseTimeUpperBound(reading: DatabaseClockReading, monotonicNow: number = performance.now()): number {
+  return reading.dbNowMs + Math.max(0, monotonicNow - reading.readStartedAt);
+}
+
 /** Why a guarded write refused. Each is decided before any byte is written. */
 export type OneShotNotSentReason =
   | 'no_connection'
@@ -47,6 +70,18 @@ export type OneShotNotSentReason =
   | 'parked'
   | 'untrusted'
   | 'deadline_passed';
+
+/**
+ * Why the socket-owning instance refused before its guarded write, from the
+ * two reads that precede it (services/agentCommandOneShotGuard.ts):
+ *
+ *   - `lease_changed`: the agent's presence lease is absent or no longer names
+ *     the bound instance and connection token (the agent reconnected,
+ *     possibly on another instance, while the old socket stayed open).
+ *   - `lease_unavailable`: the lease could not be read in time.
+ *   - `clock_unavailable`: the database clock could not be read in time.
+ */
+export type OneShotGuardRefusal = 'lease_changed' | 'lease_unavailable' | 'clock_unavailable';
 
 /** The answer of `sendCommandToAgentOnce`. */
 export type OneShotWriteOutcome =
@@ -93,6 +128,6 @@ export type RelayOnceAck =
   | { status: 'sent'; via: 'relay' }
   | { status: 'expired' }
   | { status: 'indeterminate'; reason: 'already_sent' | 'claim_held' }
-  | { status: 'not_sent'; reason: OneShotNotSentReason | 'wrong_instance' | 'command_mismatch' }
+  | { status: 'not_sent'; reason: OneShotNotSentReason | OneShotGuardRefusal | 'wrong_instance' | 'command_mismatch' }
   | { status: 'could_not_confirm'; reason: 'write_threw' }
   | { status: 'infrastructure_error'; message: string };

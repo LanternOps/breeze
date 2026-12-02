@@ -27,7 +27,7 @@ import './setup';
 
 import { randomUUID } from 'crypto';
 import { Queue, Worker } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../jobs/workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
@@ -40,6 +40,7 @@ import * as workerA from '../../jobs/agentCommandRelayWorker';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { RELAY_SEND_ONCE_JOB_NAME, type OneShotBinding, type RelayOnceJobData } from '../../services/agentCommandOneShot';
 import { cancelUnwrittenCommand } from '../../services/commandQueue';
+import { setAgentPresence } from '../../services/agentPresence';
 import { withSystemDbAccessContext } from '../../db';
 import { deviceCommands } from '../../db/schema';
 import type { AgentCommand } from '../../routes/agentWs';
@@ -77,23 +78,61 @@ function makeCommand(): AgentCommand {
   return { id: randomUUID(), type: 'manage_services', payload: { action: 'restart', name: 'Spooler' } };
 }
 
-function installSocket(
+/**
+ * A socket on `instance`, with the presence lease its real `onOpen` would set
+ * (`lease: false` leaves presence untouched).
+ */
+async function installSocket(
   instance: Instance,
   id: string,
-  opts: { connectionToken?: string; parked?: boolean; trustState?: 'trusted' | 'probation' } = {},
-): string[] {
+  opts: { connectionToken?: string; parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; lease?: boolean } = {},
+): Promise<string[]> {
   const frames: string[] = [];
+  const connectionToken = opts.connectionToken ?? TOKEN;
   instance.ws.registerConnection(id, { send: (data: string) => frames.push(data) }, {
     partnerId: 'partner-int',
     trustState: opts.trustState ?? 'trusted',
     parked: opts.parked,
-    connectionToken: opts.connectionToken ?? TOKEN,
+    connectionToken,
   });
+  if (opts.lease !== false) await setAgentPresence(id, { instanceId: instance.id, connectionToken });
   return frames;
 }
 
 function bindingTo(instance: Instance, id: string, overrides: Partial<OneShotBinding> = {}): OneShotBinding {
   return { agentId: id, instanceId: instance.id, connectionToken: TOKEN, deadlineAt: Date.now() + 15_000, ...overrides };
+}
+
+/** PostgreSQL's clock now, in epoch milliseconds. */
+async function databaseNowMs(): Promise<number> {
+  const rows = Array.from((await getTestDb().execute(sql`
+    SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint::text AS ms`)) as unknown as Iterable<{ ms: string }>);
+  return Number(rows[0]!.ms);
+}
+
+/**
+ * Moves this process's wall clock (`Date.now`) by `offsetMs` against
+ * PostgreSQL's, for every module graph in the process. Monotonic time
+ * (`performance.now`) and timers are left alone.
+ */
+function skewAppClock(offsetMs: number): void {
+  const realNow = Date.now.bind(Date);
+  clockSpies.push(vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offsetMs));
+}
+const clockSpies: Array<{ mockRestore(): void }> = [];
+
+/** A `relay-send-once` job for B, as A's producer would build it. */
+function onceJobFor(id: string, command: AgentCommand, deadlineAt: number): { name: string; data: RelayOnceJobData } {
+  const sealedCommand = relayA.sealRelayCommand(command, {
+    agentId: id, commandId: command.id, targetInstanceId: B.id, expiresAt: deadlineAt,
+  });
+  return {
+    name: RELAY_SEND_ONCE_JOB_NAME,
+    data: {
+      relayId: `relay-${randomUUID()}`, agentId: id, commandId: command.id,
+      targetInstanceId: B.id, connectionToken: TOKEN, deadlineAt, sealedCommand,
+    },
+  };
 }
 
 async function queueKeys(instanceId: string): Promise<string[]> {
@@ -128,6 +167,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   vi.unstubAllEnvs();
+  clockSpies.splice(0).forEach((spy) => spy.mockRestore());
   await Promise.all(extraWorkers.splice(0).map((w) => w.close()));
   await Promise.all(extraQueues.splice(0).map((q) => q.close()));
   for (const instance of [A, B]) await instance.worker.shutdownAgentCommandRelayWorker();
@@ -145,13 +185,15 @@ describe('B20: refused before the hand-off leaves the claiming process → not s
   // graph (A's lazy socket import resolves to the newest graph, B's).
   it('local binding, no connection → not_sent no_connection', async () => {
     const id = agentId('no-conn');
+    // The lease still names B, but B's socket is gone.
+    await setAgentPresence(id, { instanceId: B.id, connectionToken: TOKEN });
     await expect(B.relay.dispatchClaimedCommandOnce(bindingTo(B, id), makeCommand()))
       .resolves.toEqual({ kind: 'not_sent', reason: 'no_connection' });
   });
 
   it('local binding, parked connection → not_sent parked, nothing written', async () => {
     const id = agentId('parked');
-    const frames = installSocket(B, id, { parked: true });
+    const frames = await installSocket(B, id, { parked: true });
     await expect(B.relay.dispatchClaimedCommandOnce(bindingTo(B, id), makeCommand()))
       .resolves.toEqual({ kind: 'not_sent', reason: 'parked' });
     expect(frames).toEqual([]);
@@ -161,15 +203,42 @@ describe('B20: refused before the hand-off leaves the claiming process → not s
     vi.stubEnv('IS_HOSTED', 'true');
     vi.stubEnv('PARTNER_TRUST_MODE', 'enforce');
     const id = agentId('untrusted');
-    const frames = installSocket(B, id, { trustState: 'probation' });
+    const frames = await installSocket(B, id, { trustState: 'probation' });
     await expect(B.relay.dispatchClaimedCommandOnce(bindingTo(B, id), makeCommand()))
       .resolves.toEqual({ kind: 'not_sent', reason: 'untrusted' });
     expect(frames).toEqual([]);
   });
 
+  // The one-shot send writes only to a trusted socket, in every trust mode:
+  // shadow mode admits a probation or restricted socket for ordinary commands,
+  // never for this one.
+  it.each(['probation', 'restricted'] as const)(
+    'local binding, %s connection under shadow → not_sent untrusted, nothing written',
+    async (trustState) => {
+      vi.stubEnv('IS_HOSTED', 'true');
+      vi.stubEnv('PARTNER_TRUST_MODE', 'shadow');
+      const id = agentId(`shadow-${trustState}`);
+      const frames = await installSocket(B, id, { trustState });
+      await expect(B.relay.dispatchClaimedCommandOnce(bindingTo(B, id), makeCommand()))
+        .resolves.toEqual({ kind: 'not_sent', reason: 'untrusted' });
+      expect(frames).toEqual([]);
+    },
+  );
+
+  it('local binding, trusted connection under shadow → written (a healthy agent stays sendable)', async () => {
+    vi.stubEnv('IS_HOSTED', 'true');
+    vi.stubEnv('PARTNER_TRUST_MODE', 'shadow');
+    const id = agentId('shadow-trusted');
+    const frames = await installSocket(B, id);
+    const command = makeCommand();
+    await expect(B.relay.dispatchClaimedCommandOnce(bindingTo(B, id), command))
+      .resolves.toEqual({ kind: 'written', via: 'local' });
+    expect(frames).toEqual([JSON.stringify(command)]);
+  });
+
   it('local binding, bound and trusted → written/local (the control for the refusals above)', async () => {
     const id = agentId('local-ok');
-    const frames = installSocket(B, id);
+    const frames = await installSocket(B, id);
     const command = makeCommand();
     await expect(B.relay.dispatchClaimedCommandOnce(bindingTo(B, id), command))
       .resolves.toEqual({ kind: 'written', via: 'local' });
@@ -178,7 +247,7 @@ describe('B20: refused before the hand-off leaves the claiming process → not s
 
   it('relay binding, the bound instance\'s shard has no consumer → not_sent, nothing enqueued', async () => {
     const id = agentId('dead-shard');
-    const frames = installSocket(B, id);
+    const frames = await installSocket(B, id);
     await expect(A.relay.dispatchClaimedCommandOnce(bindingTo(B, id), makeCommand()))
       .resolves.toEqual({ kind: 'not_sent', reason: 'shard_not_live' });
     expect(await queueKeys(B.id)).toEqual([]);
@@ -188,7 +257,7 @@ describe('B20: refused before the hand-off leaves the claiming process → not s
   it('relay binding, the envelope cannot be sealed → not_sent, nothing enqueued', async () => {
     await B.worker.initializeAgentCommandRelayWorker();
     const id = agentId('seal');
-    const frames = installSocket(B, id);
+    const frames = await installSocket(B, id);
     vi.stubEnv('APP_ENCRYPTION_KEY_ID', '');
     vi.stubEnv('SECRET_ENCRYPTION_KEY_ID', '');
     await expect(A.relay.dispatchClaimedCommandOnce(bindingTo(B, id), makeCommand()))
@@ -204,7 +273,7 @@ describe('B20: once relay-send-once is enqueued, every answer is could_not_confi
   it('B writes to the bound connection → could_not_confirm with relayReportedWrite; one frame', async () => {
     await B.worker.initializeAgentCommandRelayWorker();
     const id = agentId('written');
-    const frames = installSocket(B, id);
+    const frames = await installSocket(B, id);
     const command = makeCommand();
     await expect(A.relay.dispatchClaimedCommandOnce(bindingTo(B, id), command))
       .resolves.toEqual({ kind: 'could_not_confirm', reason: 'relay_reported_write', relayReportedWrite: true });
@@ -215,7 +284,7 @@ describe('B20: once relay-send-once is enqueued, every answer is could_not_confi
   it('a stalled job processed twice after a write → one write; the producer\'s answer stays could_not_confirm', async () => {
     await B.worker.initializeAgentCommandRelayWorker();
     const id = agentId('stalled');
-    const frames = installSocket(B, id);
+    const frames = await installSocket(B, id);
     const command = makeCommand();
     const first = await A.relay.dispatchClaimedCommandOnce(bindingTo(B, id), command);
     expect(first).toEqual({ kind: 'could_not_confirm', reason: 'relay_reported_write', relayReportedWrite: true });
@@ -268,12 +337,139 @@ describe('B20: once relay-send-once is enqueued, every answer is could_not_confi
     const command = makeCommand();
     const bound = bindingTo(B, id); // the claim read TOKEN
     // The agent reconnects to B before the job runs: a new connection and lease.
-    const frames = installSocket(B, id, { connectionToken: 'tok-after-reconnect' });
+    const frames = await installSocket(B, id, { connectionToken: 'tok-after-reconnect' });
     await A.relay.dispatchClaimedCommandOnce(bound, command).then((outcome) => {
       expect(outcome).toEqual({ kind: 'could_not_confirm', reason: 'relay_ack_not_sent', relayReportedWrite: false });
     });
     expect(frames).toEqual([]);
     expect(await claimState(id, command.id)).toBe('claimed');
+  }, 20_000);
+
+  it('B holds a probation socket under shadow → B writes nothing; the producer answers could_not_confirm', async () => {
+    vi.stubEnv('IS_HOSTED', 'true');
+    vi.stubEnv('PARTNER_TRUST_MODE', 'shadow');
+    await B.worker.initializeAgentCommandRelayWorker();
+    const id = agentId('relay-shadow');
+    const frames = await installSocket(B, id, { trustState: 'probation' });
+    const command = makeCommand();
+    await expect(A.relay.dispatchClaimedCommandOnce(bindingTo(B, id), command))
+      .resolves.toEqual({ kind: 'could_not_confirm', reason: 'relay_ack_not_sent', relayReportedWrite: false });
+    expect(frames).toEqual([]);
+  }, 20_000);
+});
+
+describe('B20: the one-shot send writes only to a socket that still holds the presence lease', () => {
+  const ELSEWHERE = 'instance-c';
+
+  it('relay: the agent reconnected on another instance while its old socket on B stays open → B writes nothing', async () => {
+    await B.worker.initializeAgentCommandRelayWorker();
+    const id = agentId('moved-relay');
+    const frames = await installSocket(B, id); // the claim bound B and TOKEN
+    const command = makeCommand();
+    // The reconnect on C replaces the lease; nothing closes B's socket.
+    await setAgentPresence(id, { instanceId: ELSEWHERE, connectionToken: 'tok-on-c' });
+    expect(B.ws.isAgentConnected(id)).toBe(true);
+
+    await expect(A.relay.dispatchClaimedCommandOnce(bindingTo(B, id), command))
+      .resolves.toEqual({ kind: 'could_not_confirm', reason: 'relay_ack_not_sent', relayReportedWrite: false });
+    expect(frames).toEqual([]);
+    // The claim is kept: a redelivery of the job cannot write either.
+    expect(await claimState(id, command.id)).toBe('claimed');
+  }, 20_000);
+
+  it('relay: B\'s consumer acks the refusal as not_sent lease_changed', async () => {
+    const id = agentId('moved-ack');
+    const frames = await installSocket(B, id);
+    await setAgentPresence(id, { instanceId: ELSEWHERE, connectionToken: 'tok-on-c' });
+    const job = onceJobFor(id, makeCommand(), (await databaseNowMs()) + 10_000);
+    await B.worker.processAgentCommandRelayJob(job as never);
+    expect(await ackOf(job.data.relayId)).toEqual({ status: 'not_sent', reason: 'lease_changed' });
+    expect(frames).toEqual([]);
+  });
+
+  it('relay: no lease at all → B writes nothing', async () => {
+    const id = agentId('no-lease-ack');
+    const frames = await installSocket(B, id, { lease: false });
+    const job = onceJobFor(id, makeCommand(), (await databaseNowMs()) + 10_000);
+    await B.worker.processAgentCommandRelayJob(job as never);
+    expect(await ackOf(job.data.relayId)).toEqual({ status: 'not_sent', reason: 'lease_changed' });
+    expect(frames).toEqual([]);
+  });
+
+  it('local: the lease moved to another instance after the claim → not_sent lease_changed, nothing written', async () => {
+    const id = agentId('moved-local');
+    const frames = await installSocket(B, id);
+    await setAgentPresence(id, { instanceId: ELSEWHERE, connectionToken: 'tok-on-c' });
+    await expect(B.relay.dispatchClaimedCommandOnce(bindingTo(B, id), makeCommand()))
+      .resolves.toEqual({ kind: 'not_sent', reason: 'lease_changed' });
+    expect(frames).toEqual([]);
+  });
+
+  it('local: the lease names B but another connection token → not_sent lease_changed, nothing written', async () => {
+    const id = agentId('retoken-local');
+    const frames = await installSocket(B, id);
+    await setAgentPresence(id, { instanceId: B.id, connectionToken: 'tok-newer' });
+    await expect(B.relay.dispatchClaimedCommandOnce(bindingTo(B, id), makeCommand()))
+      .resolves.toEqual({ kind: 'not_sent', reason: 'lease_changed' });
+    expect(frames).toEqual([]);
+  });
+});
+
+describe('B20/B29: the writer bounds the deadline by database time, whatever its own clock says', () => {
+  const SKEW_MS = 20_000;
+
+  it('local: app clock behind the database, deadline passed by database time → not_sent deadline_passed, nothing written', async () => {
+    const id = agentId('slow-clock-local');
+    const frames = await installSocket(B, id);
+    const deadlineAt = (await databaseNowMs()) - 2_000;
+    skewAppClock(-SKEW_MS); // the app clock still sees 18 s left
+    await expect(B.relay.dispatchClaimedCommandOnce(bindingTo(B, id, { deadlineAt }), makeCommand()))
+      .resolves.toEqual({ kind: 'not_sent', reason: 'deadline_passed' });
+    expect(frames).toEqual([]);
+  });
+
+  it('local: app clock ahead of the database, deadline still ahead by database time → written', async () => {
+    const id = agentId('fast-clock-local');
+    const frames = await installSocket(B, id);
+    const command = makeCommand();
+    const deadlineAt = (await databaseNowMs()) + 10_000;
+    skewAppClock(SKEW_MS); // the app clock sees the deadline 10 s ago
+    await expect(B.relay.dispatchClaimedCommandOnce(bindingTo(B, id, { deadlineAt }), command))
+      .resolves.toEqual({ kind: 'written', via: 'local' });
+    expect(frames).toEqual([JSON.stringify(command)]);
+  });
+
+  it('relay consumer: app clock behind the database, deadline passed by database time → no write', async () => {
+    const id = agentId('slow-clock-relay');
+    const frames = await installSocket(B, id);
+    const job = onceJobFor(id, makeCommand(), (await databaseNowMs()) - 2_000);
+    skewAppClock(-SKEW_MS);
+    await B.worker.processAgentCommandRelayJob(job as never);
+    expect(await ackOf(job.data.relayId)).toEqual({ status: 'expired' });
+    expect(frames).toEqual([]);
+  });
+
+  it('relay consumer: app clock ahead of the database, deadline still ahead by database time → one write', async () => {
+    const id = agentId('fast-clock-relay');
+    const frames = await installSocket(B, id);
+    const command = makeCommand();
+    const job = onceJobFor(id, command, (await databaseNowMs()) + 10_000);
+    skewAppClock(SKEW_MS);
+    await B.worker.processAgentCommandRelayJob(job as never);
+    expect(await ackOf(job.data.relayId)).toEqual({ status: 'sent', via: 'relay' });
+    expect(frames).toEqual([JSON.stringify(command)]);
+  });
+
+  it('relay end to end: app clock ahead of the database, deadline still ahead by database time → B writes once', async () => {
+    await B.worker.initializeAgentCommandRelayWorker();
+    const id = agentId('fast-clock-e2e');
+    const frames = await installSocket(B, id);
+    const command = makeCommand();
+    const deadlineAt = (await databaseNowMs()) + 10_000;
+    skewAppClock(SKEW_MS);
+    await expect(A.relay.dispatchClaimedCommandOnce(bindingTo(B, id, { deadlineAt }), command))
+      .resolves.toEqual({ kind: 'could_not_confirm', reason: 'relay_reported_write', relayReportedWrite: true });
+    expect(frames).toEqual([JSON.stringify(command)]);
   }, 20_000);
 });
 

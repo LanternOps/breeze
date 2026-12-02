@@ -24,10 +24,12 @@ import {
 // unit tests mock it wholesale, and every job (not only a one-shot) compares
 // its name with this constant.
 import {
+  databaseTimeUpperBound,
   RELAY_SEND_ONCE_JOB_NAME,
   type RelayOnceAck,
   type RelayOnceJobData,
 } from '../services/agentCommandOneShot';
+import { readOneShotDatabaseClock, verifyOneShotLease } from '../services/agentCommandOneShotGuard';
 import {
   isValidEvictRequest,
   parseRelayEvictJob,
@@ -169,7 +171,10 @@ async function processRelaySendJob(d: RelayJobData): Promise<void> {
  * absolute deadline. The producer treats every ack as "could not confirm";
  * only `sent` is recorded as "the relay reported a write".
  *
- *   1. The deadline (this process's clock; expired → `expired`, no claim).
+ *   1. One reading of the database clock (unreadable → `not_sent
+ *      clock_unavailable`, no claim), then the deadline by database time
+ *      (expired → `expired`, no claim). The carried deadline is database
+ *      time; this process's wall clock never decides it.
  *   2. The send claim, FIRST, before anything else that could lead to a
  *      write. Same key family as `relay-send` (`agent-relay-claim:<agent>:<command>`),
  *      so the two job kinds of one command id exclude each other. A claim
@@ -178,10 +183,13 @@ async function processRelaySendJob(d: RelayJobData): Promise<void> {
  *      BullMQ hands out again can never write again.
  *   3. The target instance, then the envelope (AAD binds agent, command,
  *      target and deadline); a failure acks, claim kept.
- *   4. `sendCommandToAgentOnce` with the CARRIED token and deadline. It
- *      compares them with the LIVE connection synchronously at the write and
- *      may refuse the binding; nothing here replaces it: no presence read,
- *      no fallback to `sendCommandToAgent`.
+ *   4. The agent's current presence lease must still name this instance and
+ *      the carried token (`not_sent lease_changed` / `lease_unavailable`,
+ *      claim kept): read to refuse, never to re-bind.
+ *   5. `sendCommandToAgentOnce` with the CARRIED token and deadline and the
+ *      clock reading. It compares them with the LIVE connection synchronously
+ *      at the write and may refuse the binding; nothing here replaces it: no
+ *      fallback to `sendCommandToAgent`.
  */
 async function processRelaySendOnceJob(raw: unknown): Promise<void> {
   const d = parseRelayOnceJob(raw);
@@ -195,7 +203,11 @@ async function processRelaySendOnceJob(raw: unknown): Promise<void> {
   }
   const ack = (outcome: RelayOnceAck) => writeRelayAckPayload(d.relayId, outcome);
 
-  if (!(Date.now() < d.deadlineAt)) return ack({ status: 'expired' });
+  // The deadline is database time: one reading of the database clock, and
+  // every comparison below adds the local monotonic time since it was issued.
+  const clock = await readOneShotDatabaseClock();
+  if (!clock) return ack({ status: 'not_sent', reason: 'clock_unavailable' });
+  if (!(databaseTimeUpperBound(clock) < d.deadlineAt)) return ack({ status: 'expired' });
 
   let claim: Awaited<ReturnType<typeof claimRelaySendOnce>>;
   try {
@@ -229,10 +241,15 @@ async function processRelaySendOnceJob(raw: unknown): Promise<void> {
   }
   if (command?.id !== d.commandId) return ack({ status: 'not_sent', reason: 'command_mismatch' });
 
-  const written = sendCommandToAgentOnce(
-    { agentId: d.agentId, instanceId: INSTANCE_ID, connectionToken: d.connectionToken, deadlineAt: d.deadlineAt },
-    command,
-  );
+  const binding = { agentId: d.agentId, instanceId: INSTANCE_ID, connectionToken: d.connectionToken, deadlineAt: d.deadlineAt };
+  // The last await before the write: the agent's CURRENT presence lease must
+  // still name this instance and the carried token. A reconnect on another
+  // instance replaces the lease but closes nothing here, so the socket's own
+  // token check cannot see it. Read to refuse, never to re-bind.
+  const lease = await verifyOneShotLease(binding);
+  if (lease !== 'holds') return ack({ status: 'not_sent', reason: lease });
+
+  const written = sendCommandToAgentOnce(binding, command, clock);
   switch (written.outcome) {
     case 'written':
       try {

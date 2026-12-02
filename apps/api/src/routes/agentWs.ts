@@ -159,7 +159,13 @@ import { breezeRole } from '../config/env';
 import { partnerTrustMode } from '../config/partnerTrustMode';
 import type { PartnerTrustState } from '../db/schema/orgs';
 import type { AgentEvictCloseCode } from '../services/agentCommandRelayEvict';
-import type { OneShotBinding, OneShotNotSentReason, OneShotWriteOutcome } from '../services/agentCommandOneShot';
+import {
+  databaseTimeUpperBound,
+  type DatabaseClockReading,
+  type OneShotBinding,
+  type OneShotNotSentReason,
+  type OneShotWriteOutcome,
+} from '../services/agentCommandOneShot';
 import {
   evaluateCapability,
   isLifecycleCommand,
@@ -5626,29 +5632,43 @@ function writeCommandFrame(agentId: string, conn: ActiveAgentConnection, command
  * Every check runs synchronously, against the live connection record,
  * immediately before the write, with nothing awaited in between (the model is
  * {@link disconnectAgentConnection}): the connection exists, it is the bound
- * one (`connectionToken`), the bound deadline has not passed, and it passes
- * the same parked and trust gates as {@link sendCommandToAgent}. A failed
- * check is `not_sent` and nothing is written. The binding is never replaced:
- * no presence read, no fallback to another connection or to
- * `sendCommandToAgent`.
+ * one (`connectionToken`), the bound deadline has not passed by database
+ * time, it passes the same parked and trust gates as
+ * {@link sendCommandToAgent}, and, stricter than those gates in every
+ * partner-trust mode, its trust state is `trusted`. A failed check is
+ * `not_sent` and nothing is written. The binding is never replaced: no
+ * fallback to another connection or to `sendCommandToAgent`. (The callers
+ * read the presence lease before this, only to refuse a binding whose lease
+ * has moved: services/agentCommandOneShotGuard.ts.)
  *
  * A throw from `ws.send` is `could_not_confirm` (a partial write may have
  * happened), with the same eviction `sendCommandToAgent` applies.
  *
- * The deadline is compared with this process's clock (`Date.now()`): the
- * write happens here, in memory, so no database clock can be read at the
- * write without an await between the check and the send.
+ * The deadline is database time. `clock` is one reading of the database clock
+ * the caller took before calling; the check bounds database time NOW by that
+ * reading plus the local monotonic time elapsed since the read was issued
+ * (`databaseTimeUpperBound`), so this process's wall clock never decides it.
  *
  * Unlike `sendCommandToAgent`, a `stop_desktop` does not cut the desktop relay
  * here: no one-shot sender sends one.
  */
-export function sendCommandToAgentOnce(binding: OneShotBinding, command: AgentCommand): OneShotWriteOutcome {
+export function sendCommandToAgentOnce(
+  binding: OneShotBinding,
+  command: AgentCommand,
+  clock: DatabaseClockReading,
+): OneShotWriteOutcome {
   assertSocketLocalDispatchAllowed('sendCommandToAgentOnce');
   const notSent = (reason: OneShotNotSentReason): OneShotWriteOutcome => ({ outcome: 'not_sent', reason });
   const conn = activeConnections.get(binding.agentId);
   if (!conn) return notSent('no_connection');
   if (conn.connectionToken !== binding.connectionToken) return notSent('token_mismatch');
-  if (!(Date.now() < binding.deadlineAt)) return notSent('deadline_passed');
+  if (!(databaseTimeUpperBound(clock) < binding.deadlineAt)) return notSent('deadline_passed');
+  // Stricter than the shared gate, in every partner-trust mode: an unattended
+  // action is written only to a socket whose trust state is `trusted`. A
+  // healthy agent's socket is: mode off opens every socket `trusted`, and
+  // shadow and enforce carry the partner's state. Checked before the shared
+  // gate, so a refused one-shot fires no shadow-mode capability evaluation.
+  if (conn.trustState !== 'trusted') return notSent('untrusted');
   const refusal = commandSendRefusal(conn, command);
   if (refusal !== null) return notSent(refusal);
   return writeCommandFrame(binding.agentId, conn, command)

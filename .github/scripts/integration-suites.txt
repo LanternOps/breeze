@@ -504,6 +504,7 @@ suite wisp sources apps/api/src/services/partnerTrust.commands.ts
 # W03b (#12956): wispOneShotDelivery.integration drives the one-shot relay consumer on a second instance's shard.
 suite wisp sources apps/api/src/jobs/agentCommandRelayWorker.ts
 suite wisp sources apps/api/src/services/agentCommandOneShot.ts
+suite wisp sources apps/api/src/services/agentCommandOneShotGuard.ts
 suite wisp sources apps/api/src/services/agentCommandRelayShard.ts
 # W03b (#12956): wispUnattendedDelivery.integration reads the kill row the claim locks.
 suite wisp sources apps/api/src/services/aiKillState.ts

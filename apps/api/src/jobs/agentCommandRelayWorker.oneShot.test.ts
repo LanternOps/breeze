@@ -1,12 +1,15 @@
 /**
  * The `relay-send-once` branch of the relay consumer (#12956 W03b, D6, B20).
  *
- * Order: the deadline, then the send claim (taken FIRST and never released on
- * any path, so a stalled job processed again can never write again), then the
- * target instance and the envelope, then the guarded write
- * `sendCommandToAgentOnce`, which compares the LIVE connection with the
- * CARRIED token and the deadline at the write. It may refuse the binding; it
- * never replaces it: no presence read, no fallback to `sendCommandToAgent`.
+ * Order: one reading of the database clock and the deadline by database
+ * time, then the send claim (taken FIRST and never released on any path, so a
+ * stalled job processed again can never write again), then the target
+ * instance and the envelope, then the agent's current presence lease (it must
+ * still name this instance and the carried token: read to refuse, never to
+ * re-bind), then the guarded write `sendCommandToAgentOnce`, which compares
+ * the LIVE connection with the CARRIED token, and database time with the
+ * deadline, at the write. It may refuse the binding; it never replaces it: no
+ * routing presence read, no fallback to `sendCommandToAgent`.
  *
  * Drives the real consumer, the real socket map, the real envelope and the
  * real claim script semantics (an in-memory Redis implementing CLAIM_LUA),
@@ -17,10 +20,13 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 const { store, fakeRedis, redisHooks } = vi.hoisted(() => {
   const store = new Map<string, string>();
   const ttls = new Map<string, string>();
-  const redisHooks: { afterClaim?: () => void; claimThrows?: Error } = {};
+  const redisHooks: { afterClaim?: () => void; claimThrows?: Error; getThrows?: Error } = {};
   const fakeRedis = {
     ttls,
-    get: vi.fn(async (key: string) => store.get(key) ?? null),
+    get: vi.fn(async (key: string) => {
+      if (redisHooks.getThrows) throw redisHooks.getThrows;
+      return store.get(key) ?? null;
+    }),
     set: vi.fn(async (key: string, value: string, _px?: string, ttl?: number) => {
       store.set(key, value);
       if (ttl !== undefined) ttls.set(key, String(ttl));
@@ -75,6 +81,18 @@ vi.mock('../services/agentPresence', async (importOriginal) => ({
   clearAgentPresenceUnfenced: vi.fn(async () => {}),
 }));
 
+// The database clock: by default the database agrees with this process's
+// wall clock. A test that needs them apart sets the reading itself.
+vi.mock('../services/agentCommandOneShotGuard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/agentCommandOneShotGuard')>()),
+  readOneShotDatabaseClock: vi.fn(async () => ({ dbNowMs: Date.now(), readStartedAt: performance.now() })),
+}));
+
+vi.mock('../services/partnerTrust', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/partnerTrust')>()),
+  evaluateCapability: vi.fn(async () => ({ allow: true })),
+}));
+
 vi.mock('../config/env', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../config/env')>()),
   breezeRole: vi.fn(() => 'all'),
@@ -117,6 +135,7 @@ import {
 } from '../routes/agentWs';
 import { readAgentPresence } from '../services/agentPresence';
 import { partnerTrustMode } from '../config/partnerTrustMode';
+import { readOneShotDatabaseClock } from '../services/agentCommandOneShotGuard';
 
 const SELF = 'inst-self';
 const TOKEN = 'conn-token-bound';
@@ -128,7 +147,14 @@ function nextAgent(label: string): string {
 }
 
 type FakeWs = { send: Mock<(data: string) => void>; close: Mock<(code?: number, reason?: string) => void> };
-function connect(agentId: string, opts: { parked?: boolean; trustState?: 'trusted' | 'probation'; connectionToken?: string } = {}): FakeWs {
+/** The agent's presence lease, as `onOpen` sets it. */
+function lease(agentId: string, instanceId = SELF, connectionToken = TOKEN): void {
+  store.set(`agent-presence:${agentId}`, JSON.stringify({ instanceId, connectionToken }));
+}
+function connect(
+  agentId: string,
+  opts: { parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; connectionToken?: string; leaseToken?: string } = {},
+): FakeWs {
   const ws = { send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
   registerConnection(agentId, ws, {
     partnerId: 'partner-1',
@@ -136,6 +162,7 @@ function connect(agentId: string, opts: { parked?: boolean; trustState?: 'truste
     parked: opts.parked,
     connectionToken: opts.connectionToken ?? TOKEN,
   });
+  lease(agentId, SELF, opts.leaseToken ?? opts.connectionToken ?? TOKEN);
   return ws;
 }
 
@@ -166,19 +193,23 @@ function claimOf(agentId: string, commandId: string): string | undefined {
 
 let warnSpy: ReturnType<typeof vi.spyOn>;
 let errorSpy: ReturnType<typeof vi.spyOn>;
+let monotonicSpy: { mockRestore(): void } | undefined;
 beforeEach(() => {
   vi.clearAllMocks();
   store.clear();
   fakeRedis.ttls.clear();
   delete redisHooks.afterClaim;
   delete redisHooks.claimThrows;
+  delete redisHooks.getThrows;
   vi.mocked(partnerTrustMode).mockReturnValue('off');
   warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => {
   vi.useRealTimers();
-  // The binding is never replaced: no presence read, no ordinary send.
+  monotonicSpy?.mockRestore();
+  monotonicSpy = undefined;
+  // The binding is never replaced: no routing presence read, no ordinary send.
   expect(readAgentPresence).not.toHaveBeenCalled();
   expect(sendCommandToAgent).not.toHaveBeenCalled();
   warnSpy.mockRestore();
@@ -194,6 +225,7 @@ describe('relay-send-once consumer', () => {
     expect(ws.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify(command));
     expect(sendCommandToAgentOnce).toHaveBeenCalledExactlyOnceWith(
       { agentId, instanceId: SELF, connectionToken: TOKEN, deadlineAt: data.deadlineAt }, command,
+      expect.objectContaining({ dbNowMs: expect.any(Number), readStartedAt: expect.any(Number) }),
     );
     expect(claimOf(agentId, command.id)).toBe('sent');
     expect(ackOf(data.relayId)).toEqual({ status: 'sent', via: 'relay' });
@@ -233,7 +265,8 @@ describe('relay-send-once consumer', () => {
 
   it('the connection was replaced after the claim (token changed) → refuses, never re-binds, claim still held', async () => {
     const agentId = nextAgent('token');
-    const ws = connect(agentId, { connectionToken: 'a-newer-connection' });
+    // The local socket is newer; its lease has not been written yet.
+    const ws = connect(agentId, { connectionToken: 'a-newer-connection', leaseToken: TOKEN });
     const { job, command, data } = onceJob(agentId);
     await processAgentCommandRelayJob(job);
     expect(ackOf(data.relayId)).toEqual({ status: 'not_sent', reason: 'token_mismatch' });
@@ -242,11 +275,31 @@ describe('relay-send-once consumer', () => {
   });
 
   it.each([
-    ['no connection', 'no_connection', (_a: string): FakeWs | null => null],
+    ['no connection (the lease still names it)', 'no_connection', (a: string): FakeWs | null => { lease(a); return null; }],
     ['parked', 'parked', (a: string): FakeWs | null => connect(a, { parked: true })],
     ['untrusted (enforce)', 'untrusted', (a: string): FakeWs | null => {
       vi.mocked(partnerTrustMode).mockReturnValue('enforce');
       return connect(a, { trustState: 'probation' });
+    }],
+    ['probation under shadow', 'untrusted', (a: string): FakeWs | null => {
+      vi.mocked(partnerTrustMode).mockReturnValue('shadow');
+      return connect(a, { trustState: 'probation' });
+    }],
+    ['the agent reconnected on another instance (the old socket still open here)', 'lease_changed', (a: string): FakeWs | null => {
+      const ws = connect(a);
+      lease(a, 'inst-other', 'tok-elsewhere');
+      return ws;
+    }],
+    ['the lease names this instance with a newer token', 'lease_changed', (a: string): FakeWs | null => connect(a, { leaseToken: 'tok-newer' })],
+    ['no lease', 'lease_changed', (a: string): FakeWs | null => {
+      const ws = connect(a);
+      store.delete(`agent-presence:${a}`);
+      return ws;
+    }],
+    ['the lease cannot be read', 'lease_unavailable', (a: string): FakeWs | null => {
+      const ws = connect(a);
+      redisHooks.getThrows = new Error('ECONNRESET');
+      return ws;
     }],
   ] as const)('%s → ack not_sent %s; the claim is STILL held', async (_label, reason, arrange) => {
     const agentId = nextAgent(`refused-${reason}`);
@@ -258,16 +311,53 @@ describe('relay-send-once consumer', () => {
     expect(claimOf(agentId, command.id)).toBe('claimed');
   });
 
-  it('the deadline passes between the claim and the write → not_sent deadline_passed at the write; claim held', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+  it('the deadline passes (by database time) between the claim and the write → not_sent deadline_passed at the write; claim held', async () => {
     const agentId = nextAgent('deadline-at-write');
     const ws = connect(agentId);
     const { job, command, data } = onceJob(agentId);
-    redisHooks.afterClaim = () => vi.setSystemTime(data.deadlineAt);
+    // 16 s of local monotonic time pass after the claim; the wall clock is untouched.
+    redisHooks.afterClaim = () => {
+      const after = performance.now() + 16_000;
+      monotonicSpy = vi.spyOn(performance, 'now').mockReturnValue(after);
+    };
     await processAgentCommandRelayJob(job);
     expect(ackOf(data.relayId)).toEqual({ status: 'not_sent', reason: 'deadline_passed' });
     expect(ws.send).not.toHaveBeenCalled();
     expect(claimOf(agentId, command.id)).toBe('claimed');
+  });
+
+  it('the database clock cannot be read → ack not_sent clock_unavailable; no claim taken, nothing sent', async () => {
+    const agentId = nextAgent('no-clock');
+    const ws = connect(agentId);
+    vi.mocked(readOneShotDatabaseClock).mockResolvedValueOnce(null);
+    const { job, command, data } = onceJob(agentId);
+    await processAgentCommandRelayJob(job);
+    expect(ackOf(data.relayId)).toEqual({ status: 'not_sent', reason: 'clock_unavailable' });
+    expect(claimOf(agentId, command.id)).toBeUndefined();
+    expect(ws.send).not.toHaveBeenCalled();
+  });
+
+  it('wall clock behind the database, deadline passed by database time → ack expired; no claim, nothing sent', async () => {
+    const agentId = nextAgent('slow-wall');
+    const ws = connect(agentId);
+    const dbNow = Date.now() + 60_000; // this process's wall clock runs 60 s behind
+    vi.mocked(readOneShotDatabaseClock).mockResolvedValueOnce({ dbNowMs: dbNow, readStartedAt: performance.now() });
+    const { job, command, data } = onceJob(agentId, { deadlineAt: dbNow - 1_000 });
+    await processAgentCommandRelayJob(job);
+    expect(ackOf(data.relayId)).toEqual({ status: 'expired' });
+    expect(claimOf(agentId, command.id)).toBeUndefined();
+    expect(ws.send).not.toHaveBeenCalled();
+  });
+
+  it('wall clock ahead of the database, deadline still ahead by database time → one write, ack sent', async () => {
+    const agentId = nextAgent('fast-wall');
+    const ws = connect(agentId);
+    const dbNow = Date.now() - 60_000; // this process's wall clock runs 60 s ahead
+    vi.mocked(readOneShotDatabaseClock).mockResolvedValueOnce({ dbNowMs: dbNow, readStartedAt: performance.now() });
+    const { job, command, data } = onceJob(agentId, { deadlineAt: dbNow + 10_000 });
+    await processAgentCommandRelayJob(job);
+    expect(ackOf(data.relayId)).toEqual({ status: 'sent', via: 'relay' });
+    expect(ws.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify(command));
   });
 
   it('ws.send throws → ack could_not_confirm write_threw; claim held', async () => {
@@ -293,6 +383,7 @@ describe('relay-send-once consumer', () => {
 
   it('a job processed twice after a refusal, the bound connection arriving in between → still no write', async () => {
     const agentId = nextAgent('twice-refused');
+    lease(agentId);
     const { job, command, data } = onceJob(agentId);
     await processAgentCommandRelayJob(job);
     expect(ackOf(data.relayId)).toEqual({ status: 'not_sent', reason: 'no_connection' });

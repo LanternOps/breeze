@@ -6,7 +6,11 @@
  * liveness unreadable), a seal failure, and every refusal of the guarded local
  * write. From the moment `queue.add` is called, every answer is "could not
  * confirm"; only a `sent` ack marks `relayReportedWrite`. The binding is never
- * replaced: no presence read, ever.
+ * replaced: the routing presence read (`readAgentPresence`) is never made.
+ * Bound to this instance, the agent's current lease is read only to refuse a
+ * binding whose lease has moved (`lease_changed`). Every deadline comparison
+ * is database time: one reading of the database clock plus local monotonic
+ * time since it was issued; the wall clock never decides it.
  *
  * Drives the real producer, the real socket map and the real envelope; fakes
  * Redis (an in-memory store), the BullMQ queue handle, the role, the
@@ -17,9 +21,9 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 
 const { store, fakeRedis, redisHooks } = vi.hoisted(() => {
   const store = new Map<string, string>();
-  const redisHooks: { existsImpl?: (key: string) => Promise<number> } = {};
+  const redisHooks: { existsImpl?: (key: string) => Promise<number>; getImpl?: (key: string) => Promise<string | null> } = {};
   const fakeRedis = {
-    get: vi.fn(async (key: string) => store.get(key) ?? null),
+    get: vi.fn(async (key: string) => (redisHooks.getImpl ? redisHooks.getImpl(key) : store.get(key) ?? null)),
     set: vi.fn(async (key: string, value: string) => {
       store.set(key, value);
       return 'OK';
@@ -55,6 +59,13 @@ vi.mock('./agentPresence', async (importOriginal) => ({
   clearAgentPresenceUnfenced: vi.fn(async () => {}),
 }));
 
+// The database clock: by default the database agrees with this process's
+// wall clock. A test that needs them apart sets the reading itself.
+vi.mock('./agentCommandOneShotGuard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./agentCommandOneShotGuard')>()),
+  readOneShotDatabaseClock: vi.fn(async () => ({ dbNowMs: Date.now(), readStartedAt: performance.now() })),
+}));
+
 vi.mock('../db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../db')>()),
   hasDbAccessContext: vi.fn(() => false),
@@ -72,6 +83,11 @@ vi.mock('../config/env', async (importOriginal) => ({
 
 vi.mock('../config/partnerTrustMode', () => ({
   partnerTrustMode: vi.fn(() => 'off'),
+}));
+
+vi.mock('./partnerTrust', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./partnerTrust')>()),
+  evaluateCapability: vi.fn(async () => ({ allow: true })),
 }));
 
 vi.mock('./instanceIdentity', () => ({ INSTANCE_ID: 'inst-self' }));
@@ -101,6 +117,7 @@ import { hasDbAccessContext } from '../db';
 import { breezeRole } from '../config/env';
 import { partnerTrustMode } from '../config/partnerTrustMode';
 import { getRedis } from './redis';
+import { readOneShotDatabaseClock } from './agentCommandOneShotGuard';
 
 const SELF = 'inst-self';
 const OTHER = 'inst-other';
@@ -119,7 +136,14 @@ function binding(agentId: string, overrides: Partial<OneShotBinding> = {}): OneS
 }
 
 type FakeWs = { send: Mock<(data: string) => void>; close: Mock<(code?: number, reason?: string) => void> };
-function connectLocal(agentId: string, opts: { parked?: boolean; trustState?: 'trusted' | 'probation'; connectionToken?: string } = {}): FakeWs {
+/** The agent's presence lease, as `onOpen` sets it. */
+function lease(agentId: string, instanceId = SELF, connectionToken = TOKEN): void {
+  store.set(`agent-presence:${agentId}`, JSON.stringify({ instanceId, connectionToken }));
+}
+function connectLocal(
+  agentId: string,
+  opts: { parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; connectionToken?: string; leaseToken?: string } = {},
+): FakeWs {
   const ws = { send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
   registerConnection(agentId, ws, {
     partnerId: 'partner-1',
@@ -127,6 +151,7 @@ function connectLocal(agentId: string, opts: { parked?: boolean; trustState?: 't
     parked: opts.parked,
     connectionToken: opts.connectionToken ?? TOKEN,
   });
+  lease(agentId, SELF, opts.leaseToken ?? opts.connectionToken ?? TOKEN);
   return ws;
 }
 
@@ -148,6 +173,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   store.clear();
   delete redisHooks.existsImpl;
+  delete redisHooks.getImpl;
   vi.mocked(getRedis).mockImplementation(() => fakeRedis as never);
   vi.mocked(breezeRole).mockReturnValue('all');
   vi.mocked(hasDbAccessContext).mockReturnValue(false);
@@ -182,12 +208,37 @@ describe('dispatchClaimedCommandOnce: bound to this instance (local write)', () 
   });
 
   it.each([
-    ['no connection', 'no_connection', (_a: string): FakeWs | null => null],
-    ['token changed after the claim', 'token_mismatch', (a: string): FakeWs | null => connectLocal(a, { connectionToken: 'newer' })],
+    ['no connection (the lease still names it)', 'no_connection', (a: string): FakeWs | null => { lease(a); return null; }],
+    ['token changed after the claim (the lease not yet)', 'token_mismatch', (a: string): FakeWs | null => connectLocal(a, { connectionToken: 'newer', leaseToken: TOKEN })],
     ['parked', 'parked', (a: string): FakeWs | null => connectLocal(a, { parked: true })],
     ['untrusted (enforce)', 'untrusted', (a: string): FakeWs | null => {
       vi.mocked(partnerTrustMode).mockReturnValue('enforce');
       return connectLocal(a, { trustState: 'probation' });
+    }],
+    ['probation under shadow', 'untrusted', (a: string): FakeWs | null => {
+      vi.mocked(partnerTrustMode).mockReturnValue('shadow');
+      return connectLocal(a, { trustState: 'probation' });
+    }],
+    ['restricted with trust mode off', 'untrusted', (a: string): FakeWs | null => connectLocal(a, { trustState: 'restricted' })],
+    ['the lease moved to another instance (the old socket still open)', 'lease_changed', (a: string): FakeWs | null => {
+      const ws = connectLocal(a);
+      lease(a, OTHER, 'tok-elsewhere');
+      return ws;
+    }],
+    ['the lease names this instance with a newer token', 'lease_changed', (a: string): FakeWs | null => connectLocal(a, { leaseToken: 'tok-newer' })],
+    ['no lease', 'lease_changed', (a: string): FakeWs | null => {
+      const ws = connectLocal(a);
+      store.delete(`agent-presence:${a}`);
+      return ws;
+    }],
+    ['the lease cannot be read', 'lease_unavailable', (a: string): FakeWs | null => {
+      const ws = connectLocal(a);
+      redisHooks.getImpl = async () => { throw new Error('ECONNRESET'); };
+      return ws;
+    }],
+    ['the database clock cannot be read', 'clock_unavailable', (a: string): FakeWs | null => {
+      vi.mocked(readOneShotDatabaseClock).mockResolvedValueOnce(null);
+      return connectLocal(a);
     }],
   ] as const)('%s → not_sent %s, no write, never relayed', async (_label, reason, arrange) => {
     const agentId = nextAgent(`local-${reason}`);
@@ -205,6 +256,26 @@ describe('dispatchClaimedCommandOnce: bound to this instance (local write)', () 
     await expect(dispatchClaimedCommandOnce(binding(agentId, { instanceId: SELF, deadlineAt: Date.now() - 1 }), command()))
       .resolves.toEqual(notSent('deadline_passed'));
     expect(ws.send).not.toHaveBeenCalled();
+  });
+
+  it('wall clock behind the database, deadline passed by database time → not_sent deadline_passed, no write', async () => {
+    const agentId = nextAgent('local-slow-wall');
+    const ws = connectLocal(agentId);
+    const dbNow = Date.now() + 60_000; // this process's wall clock runs 60 s behind
+    vi.mocked(readOneShotDatabaseClock).mockResolvedValueOnce({ dbNowMs: dbNow, readStartedAt: performance.now() });
+    await expect(dispatchClaimedCommandOnce(binding(agentId, { instanceId: SELF, deadlineAt: dbNow - 1_000 }), command()))
+      .resolves.toEqual(notSent('deadline_passed'));
+    expect(ws.send).not.toHaveBeenCalled();
+  });
+
+  it('wall clock ahead of the database, deadline still ahead by database time → written/local', async () => {
+    const agentId = nextAgent('local-fast-wall');
+    const ws = connectLocal(agentId);
+    const dbNow = Date.now() - 60_000; // this process's wall clock runs 60 s ahead
+    vi.mocked(readOneShotDatabaseClock).mockResolvedValueOnce({ dbNowMs: dbNow, readStartedAt: performance.now() });
+    await expect(dispatchClaimedCommandOnce(binding(agentId, { instanceId: SELF, deadlineAt: dbNow + 10_000 }), command()))
+      .resolves.toEqual({ kind: 'written', via: 'local' });
+    expect(ws.send).toHaveBeenCalledTimes(1);
   });
 
   it('ws.send throws → could_not_confirm write_threw (never not_sent)', async () => {
@@ -248,6 +319,23 @@ describe('dispatchClaimedCommandOnce: bound to another instance, refused before 
   it('deadline passed', async () => {
     shardLive(OTHER);
     await expect(dispatchClaimedCommandOnce(binding(nextAgent('late'), { deadlineAt: Date.now() - 1 }), command()))
+      .resolves.toEqual(notSent('deadline_passed'));
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it('the database clock cannot be read: nothing enqueued', async () => {
+    shardLive(OTHER);
+    vi.mocked(readOneShotDatabaseClock).mockResolvedValueOnce(null);
+    await expect(dispatchClaimedCommandOnce(binding(nextAgent('no-clock')), command()))
+      .resolves.toEqual(notSent('clock_unavailable'));
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it('wall clock behind the database, deadline passed by database time: nothing enqueued', async () => {
+    shardLive(OTHER);
+    const dbNow = Date.now() + 60_000;
+    vi.mocked(readOneShotDatabaseClock).mockResolvedValueOnce({ dbNowMs: dbNow, readStartedAt: performance.now() });
+    await expect(dispatchClaimedCommandOnce(binding(nextAgent('slow-wall'), { deadlineAt: dbNow - 1_000 }), command()))
       .resolves.toEqual(notSent('deadline_passed'));
     expect(queue.add).not.toHaveBeenCalled();
   });
@@ -349,6 +437,18 @@ describe('dispatchClaimedCommandOnce: once queue.add is called, every answer is 
     });
     await expect(dispatchClaimedCommandOnce(binding(nextAgent('late-ack'), { deadlineAt: Date.now() + 100 }), command()))
       .resolves.toEqual(unconfirmed('relay_no_ack'));
+  });
+});
+
+describe('dispatchClaimedCommandOnce: the waits follow database time', () => {
+  it('wall clock ahead of the database, deadline still ahead by database time → enqueued and the ack is read', async () => {
+    shardLive(OTHER);
+    ackOnAdd({ status: 'sent', via: 'relay' });
+    const dbNow = Date.now() - 60_000;
+    vi.mocked(readOneShotDatabaseClock).mockResolvedValueOnce({ dbNowMs: dbNow, readStartedAt: performance.now() });
+    await expect(dispatchClaimedCommandOnce(binding(nextAgent('fast-wall'), { deadlineAt: dbNow + 10_000 }), command()))
+      .resolves.toEqual(unconfirmed('relay_reported_write', true));
+    expect(queue.add).toHaveBeenCalledTimes(1);
   });
 });
 
