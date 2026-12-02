@@ -100,16 +100,67 @@ remapMock.mockImplementation(async () => {
   if (remapState.error) throw new FakeRemapError(remapState.error.code, remapState.error.message);
   return remapState.result;
 });
+const { FakeAcceptError, acceptMock, acceptState } = vi.hoisted(() => {
+  const statusOf: Record<string, number> = { NOT_FOUND: 404, ALREADY_MAPPED: 409, NOT_SUGGESTED: 409, DUPLICATE_CUSTOMER: 400 };
+  class FakeAcceptError extends Error {
+    code: string;
+    status: number;
+    customerIds: string[];
+    constructor(code: string, message: string, customerIds: string[]) {
+      super(message);
+      this.code = code;
+      this.status = statusOf[code]!;
+      this.customerIds = customerIds;
+      this.name = 'AcceptSuggestionError';
+    }
+  }
+  const acceptState = {
+    result: null as unknown,
+    error: null as null | { code: string; message: string; customerIds: string[] },
+  };
+  const acceptMock = vi.fn(async (): Promise<unknown> => {
+    if (acceptState.error) {
+      throw new FakeAcceptError(acceptState.error.code, acceptState.error.message, acceptState.error.customerIds);
+    }
+    return acceptState.result;
+  });
+  return { FakeAcceptError, acceptMock, acceptState };
+});
 vi.mock('../../services/backupProviders/mapping', () => ({
   remapCustomer: remapMock,
   RemapCustomerError: FakeRemapError,
+  acceptCustomerSuggestions: acceptMock,
+  AcceptSuggestionError: FakeAcceptError,
 }));
 
+// Mappable orgs per partner: the route must only ever ask for the caller's own.
+const { orgsByPartner, loadMappableOrgsMock } = vi.hoisted(() => {
+  const orgsByPartner: Record<string, Array<{ id: string; name: string }>> = {};
+  const loadMappableOrgsMock = vi.fn(async (_executor: unknown, partnerId: string) => orgsByPartner[partnerId] ?? []);
+  return { orgsByPartner, loadMappableOrgsMock };
+});
+vi.mock('../../services/mappableOrgs', () => ({ loadMappableOrgs: loadMappableOrgsMock }));
+
 import { backupProviderCustomerRoutes } from './providerCustomers';
+import { writeRouteAudit } from '../../services/auditEvents';
 
 const CONNECTION_ID = '33333333-3333-4333-8333-333333333333';
 const CUSTOMER_ID = '44444444-4444-4444-8444-444444444444';
+const CUSTOMER_2 = '55555555-5555-4555-8555-555555555555';
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
+const ORG_2 = '22222222-2222-4222-8222-222222222222';
+const OTHER_PARTNER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const OTHER_PARTNER_ORG = '66666666-6666-4666-8666-666666666666';
+
+const unmappedCustomer = (id: string, vendorCustomerName: string, o: Record<string, unknown> = {}) => ({
+  id, vendorCustomerId: id.slice(0, 4), vendorCustomerName, vendorLevel: 'EndCustomer', vendorExternalCode: null,
+  orgId: null, orgName: null, mappingSource: null, deviceCount: 3, lastSeenAt: null, ...o,
+});
+
+const postAccept = (app: Hono, items: unknown) =>
+  app.request(`/backup/providers/connections/${CONNECTION_ID}/customers/accept-suggestions`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items }),
+  });
 
 describe('backup provider customer routes', () => {
   let app: Hono;
@@ -124,6 +175,15 @@ describe('backup provider customer routes', () => {
     dbState.connections = [{ id: CONNECTION_ID, partnerId: authState.partnerId, name: 'Fabrikam MSP Cove' }];
     dbState.customers = [];
     dbState.capturedSelectWheres = [];
+    authState.accessibleOrgIds = [ORG_ID, ORG_2];
+    for (const key of Object.keys(orgsByPartner)) delete orgsByPartner[key];
+    orgsByPartner[authState.partnerId!] = [{ id: ORG_ID, name: 'Acme Inc' }, { id: ORG_2, name: 'Globex' }];
+    orgsByPartner[OTHER_PARTNER] = [{ id: OTHER_PARTNER_ORG, name: 'Initech' }];
+    acceptState.error = null;
+    acceptState.result = {
+      accepted: [{ customerId: CUSTOMER_ID, orgId: ORG_ID, matchTier: 'normalized', matchKey: 'acme' }],
+      syncJobId: 'job-2',
+    };
     remapState.error = null;
     remapState.result = {
       customerId: CUSTOMER_ID, connectionId: CONNECTION_ID, orgId: ORG_ID,
@@ -160,7 +220,7 @@ describe('backup provider customer routes', () => {
       expect(body.data).toHaveLength(2);
       // The unmapped summary is what stops a partner-wide view implying complete
       // vendor coverage (spec, Non-goals).
-      expect(body.summary).toEqual({ customers: 2, unmappedCustomers: 1, unmappedDeviceCount: 7 });
+      expect(body.summary).toEqual({ customers: 2, unmappedCustomers: 1, unmappedDeviceCount: 7, suggestedCustomers: 0 });
     });
 
     it('404s for a connection outside the caller partner', async () => {
@@ -180,6 +240,122 @@ describe('backup provider customer routes', () => {
       await app.request(`/backup/providers/connections/${CONNECTION_ID}/customers`);
       expect(dbState.capturedSelectWheres).toHaveLength(1);
       expect(referencesColumn(dbState.capturedSelectWheres[0], 'partner_id')).toBe(true);
+    });
+
+    it('suggests an org by name for an undecided customer and counts it', async () => {
+      dbState.customers = [unmappedCustomer(CUSTOMER_ID, 'ACME, Inc.')];
+      const res = await app.request(`/backup/providers/connections/${CONNECTION_ID}/customers`);
+      const body = await res.json();
+      expect(body.data[0].suggestion).toEqual({
+        status: 'match', orgId: ORG_ID, orgName: 'Acme Inc', tier: 'normalized', matchKey: 'acme',
+      });
+      expect(body.summary.suggestedCustomers).toBe(1);
+      // Only the caller's own partner is ever searched for a match.
+      expect(loadMappableOrgsMock).toHaveBeenCalledTimes(1);
+      expect(loadMappableOrgsMock.mock.calls[0]![1]).toBe(authState.partnerId);
+    });
+
+    it('never suggests another partner’s org, even on an exact name', async () => {
+      dbState.customers = [unmappedCustomer(CUSTOMER_ID, 'Initech')];
+      const res = await app.request(`/backup/providers/connections/${CONNECTION_ID}/customers`);
+      const body = await res.json();
+      expect(body.data[0].suggestion).toBeNull();
+      expect(JSON.stringify(body)).not.toContain(OTHER_PARTNER_ORG);
+    });
+
+    it('offers no auto-selected org when two orgs match the name', async () => {
+      orgsByPartner[authState.partnerId!] = [{ id: ORG_ID, name: 'Acme LLC' }, { id: ORG_2, name: 'Acme Corp' }];
+      dbState.customers = [unmappedCustomer(CUSTOMER_ID, 'Acme')];
+      const body = await (await app.request(`/backup/providers/connections/${CONNECTION_ID}/customers`)).json();
+      expect(body.data[0].suggestion.status).toBe('ambiguous');
+      expect(body.data[0].suggestion).not.toHaveProperty('orgId');
+      expect(body.summary.suggestedCustomers).toBe(0);
+    });
+
+    it('drops a suggestion that names an org the caller cannot reach', async () => {
+      authState.accessibleOrgIds = [ORG_2];
+      dbState.customers = [unmappedCustomer(CUSTOMER_ID, 'Acme')];
+      const body = await (await app.request(`/backup/providers/connections/${CONNECTION_ID}/customers`)).json();
+      expect(body.data[0].suggestion).toBeNull();
+    });
+
+    it('gives a partner user restricted to some orgs no suggestions at all', async () => {
+      authState.partnerOrgAccess = 'selected';
+      dbState.customers = [unmappedCustomer(CUSTOMER_ID, 'Acme')];
+      const res = await app.request(`/backup/providers/connections/${CONNECTION_ID}/customers`);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data[0].suggestion).toBeNull();
+      expect(loadMappableOrgsMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /connections/:id/customers/accept-suggestions', () => {
+    it('accepts through acceptCustomerSuggestions under the caller partner and audits each mapping', async () => {
+      const res = await postAccept(app, [{ customerId: CUSTOMER_ID, orgId: ORG_ID }]);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: { mapped: 1, syncJobId: 'job-2' } });
+      expect(acceptMock).toHaveBeenCalledWith({
+        connectionId: CONNECTION_ID,
+        partnerId: authState.partnerId,
+        items: [{ customerId: CUSTOMER_ID, orgId: ORG_ID }],
+      });
+      expect(vi.mocked(writeRouteAudit)).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        orgId: ORG_ID,
+        action: 'backup_provider.customer.map',
+        resourceId: CUSTOMER_ID,
+        details: expect.objectContaining({ source: 'suggestion', matchTier: 'normalized', matchKey: 'acme' }),
+      }));
+    });
+
+    it('refuses an org outside the caller’s reach before anything is read for writing', async () => {
+      const res = await postAccept(app, [{ customerId: CUSTOMER_ID, orgId: OTHER_PARTNER_ORG }]);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ customerIds: [CUSTOMER_ID] });
+      expect(acceptMock).not.toHaveBeenCalled();
+    });
+
+    it('answers an already-mapped customer with 409 ALREADY_MAPPED', async () => {
+      acceptState.error = { code: 'ALREADY_MAPPED', message: 'already mapped', customerIds: [CUSTOMER_ID] };
+      const res = await postAccept(app, [{ customerId: CUSTOMER_ID, orgId: ORG_ID }]);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'ALREADY_MAPPED', customerIds: [CUSTOMER_ID] });
+      expect(vi.mocked(writeRouteAudit)).not.toHaveBeenCalled();
+    });
+
+    it('answers a no-longer-suggested org with 409 NOT_SUGGESTED and a missing customer with 404', async () => {
+      acceptState.error = { code: 'NOT_SUGGESTED', message: 'changed', customerIds: [CUSTOMER_ID] };
+      expect((await postAccept(app, [{ customerId: CUSTOMER_ID, orgId: ORG_ID }])).status).toBe(409);
+      acceptState.error = { code: 'NOT_FOUND', message: 'gone', customerIds: [CUSTOMER_ID] };
+      expect((await postAccept(app, [{ customerId: CUSTOMER_ID, orgId: ORG_ID }])).status).toBe(404);
+    });
+
+    it('404s for a connection outside the caller partner', async () => {
+      dbState.connections = [];
+      const res = await postAccept(app, [{ customerId: CUSTOMER_ID, orgId: ORG_ID }]);
+      expect(res.status).toBe(404);
+      expect(acceptMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty batch and a customer listed twice', async () => {
+      expect((await postAccept(app, [])).status).toBe(400);
+      expect((await postAccept(app, [
+        { customerId: CUSTOMER_ID, orgId: ORG_ID },
+        { customerId: CUSTOMER_ID, orgId: ORG_2 },
+      ])).status).toBe(400);
+      expect(acceptMock).not.toHaveBeenCalled();
+    });
+
+    it('is gated on the write permission, MFA and full partner org access', async () => {
+      gates.permission = true;
+      expect((await postAccept(app, [{ customerId: CUSTOMER_ID, orgId: ORG_ID }])).status).toBe(403);
+      gates.permission = false;
+      gates.mfa = true;
+      expect((await postAccept(app, [{ customerId: CUSTOMER_ID, orgId: ORG_ID }])).status).toBe(403);
+      gates.mfa = false;
+      authState.partnerOrgAccess = 'selected';
+      expect((await postAccept(app, [{ customerId: CUSTOMER_ID, orgId: ORG_ID }])).status).toBe(403);
+      expect(acceptMock).not.toHaveBeenCalled();
     });
   });
 

@@ -18,6 +18,7 @@ import { PageHeader } from '../shared/PageHeader';
 import AiAgentForm, { type AiAgentDto } from './AiAgentForm';
 import AgentCreateFlow from './aiAgents/AgentCreateFlow';
 import AgentCircuitNotice from './aiAgents/AgentCircuitNotice';
+import AgentSpendToday from './aiAgents/AgentSpendToday';
 import WispPartnerSettingsCard from './WispPartnerSettingsCard';
 import { replaceUrl } from '../../lib/replaceUrl';
 
@@ -847,6 +848,12 @@ export default function AiAgentsPage() {
                   selectedOrgId={orgScope.scope === 'org' ? orgScope.orgId : null}
                   onUnauthorized={UNAUTHORIZED}
                   onReset={() => void load()}
+                />
+                {/* #12950: which run type used today's budget, per org. */}
+                <AgentSpendToday
+                  agentId={agent.id}
+                  spendToday={agent.spendToday}
+                  selectedOrgId={orgScope.scope === 'org' ? orgScope.orgId : null}
                 />
                 {justReenabledId === agent.id && (
                   <p

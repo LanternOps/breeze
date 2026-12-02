@@ -171,6 +171,9 @@ export const SKIP_REASON_REFUSALS = {
   max_concurrent_runs: 'max_concurrent_analysis_runs',
   org_budget_exceeded: 'org_budget_exceeded',
   agent_daily_budget_exceeded: 'org_budget_exceeded',
+  // #12950 — analysis is not a capped share, so this is unreachable here;
+  // a spend refusal all the same.
+  agent_profile_daily_budget_exceeded: 'org_budget_exceeded',
   device_not_in_org: 'device_not_in_org',
   // Other profiles' volume guards. Unreachable from this path (the run is
   // admitted as `profile: 'analysis'`), but the map is total by construction.

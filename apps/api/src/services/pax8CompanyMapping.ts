@@ -2,9 +2,11 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db, withDbTransaction } from '../db';
 import { organizations, pax8CompanyMappings } from '../db/schema';
 import {
-  matchExternalRecordsToOrgs,
+  buildOrgSuggestions,
+  confirmedSuggestion,
   type AutoMapOrgRow,
   type OrgMatchTier,
+  type OrgSuggestion,
 } from './externalTenantMapping';
 import { loadMappableOrgs } from './mappableOrgs';
 import { mapPax8Company, Pax8MapRefusedError } from './pax8SyncService';
@@ -23,17 +25,7 @@ export interface Pax8CompanyRowForMatch {
   createdAt: Date;
 }
 
-export type Pax8CompanySuggestion =
-  | { status: 'match'; orgId: string; orgName: string; tier: OrgMatchTier; matchKey: string }
-  | { status: 'ambiguous'; candidates: Array<{ orgId: string; orgName: string }>; tier: OrgMatchTier; matchKey: string }
-  | {
-      status: 'contested';
-      orgId: string;
-      orgName: string;
-      tier: OrgMatchTier;
-      matchKey: string;
-      contestedWith: Array<{ pax8CompanyId: string; pax8CompanyName: string | null }>;
-    };
+export type Pax8CompanySuggestion = OrgSuggestion<{ pax8CompanyId: string; pax8CompanyName: string | null }>;
 
 const NEW_UNMAPPED_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -45,47 +37,22 @@ export function buildPax8CompanySuggestions(
   rows: Pax8CompanyRowForMatch[],
   orgs: AutoMapOrgRow[],
 ): Map<string, Pax8CompanySuggestion> {
-  const orgName = new Map(orgs.map((o) => [o.id, o.name]));
-  const nameOf = (id: string) => orgName.get(id) ?? '';
   const companyById = new Map(rows.map((r) => [r.pax8CompanyId, r]));
 
-  const excludedOrgIds = new Set<string>();
+  const claimedOrgIds = new Set<string>();
   for (const row of rows) {
-    if (!row.ignored && row.mappedOrgId !== null) excludedOrgIds.add(row.mappedOrgId);
+    if (!row.ignored && row.mappedOrgId !== null) claimedOrgIds.add(row.mappedOrgId);
   }
 
-  const matches = matchExternalRecordsToOrgs(
-    rows.filter(isUnmappedActive).map((r) => ({ id: r.pax8CompanyId, name: r.pax8CompanyName })),
+  return buildOrgSuggestions({
+    records: rows.filter(isUnmappedActive).map((r) => ({ id: r.pax8CompanyId, name: r.pax8CompanyName })),
+    claimedOrgIds,
     orgs,
-    { cardinality: 'one_to_one', excludedOrgIds },
-  );
-
-  const out = new Map<string, Pax8CompanySuggestion>();
-  for (const [companyId, m] of matches) {
-    if (m.status === 'match') {
-      out.set(companyId, { status: 'match', orgId: m.orgId, orgName: nameOf(m.orgId), tier: m.tier, matchKey: m.matchKey });
-    } else if (m.status === 'ambiguous') {
-      out.set(companyId, {
-        status: 'ambiguous',
-        candidates: m.candidateOrgIds.map((orgId) => ({ orgId, orgName: nameOf(orgId) })),
-        tier: m.tier,
-        matchKey: m.matchKey,
-      });
-    } else if (m.status === 'contested') {
-      out.set(companyId, {
-        status: 'contested',
-        orgId: m.orgId,
-        orgName: nameOf(m.orgId),
-        tier: m.tier,
-        matchKey: m.matchKey,
-        contestedWith: m.contestedWith.map((id) => ({
-          pax8CompanyId: id,
-          pax8CompanyName: companyById.get(id)?.pax8CompanyName ?? null,
-        })),
-      });
-    }
-  }
-  return out;
+    describeRecord: (id) => ({
+      pax8CompanyId: id,
+      pax8CompanyName: companyById.get(id)?.pax8CompanyName ?? null,
+    }),
+  });
 }
 
 export function summarizePax8Companies(
@@ -122,10 +89,8 @@ export function verifyPax8SuggestionSource(
   suggestions: Map<string, Pax8CompanySuggestion>,
 ): VerifiedPax8MapSource {
   if (claimedSource === 'suggestion' && orgId) {
-    const s = suggestions.get(pax8CompanyId);
-    if (s && s.status === 'match' && s.orgId === orgId) {
-      return { source: 'suggestion', matchTier: s.tier, matchKey: s.matchKey };
-    }
+    const s = confirmedSuggestion(suggestions, pax8CompanyId, orgId);
+    if (s) return { source: 'suggestion', matchTier: s.tier, matchKey: s.matchKey };
   }
   return { source: 'manual', matchTier: null, matchKey: null };
 }

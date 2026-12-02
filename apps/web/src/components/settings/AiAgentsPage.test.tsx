@@ -2105,3 +2105,61 @@ describe('AiAgentsPage report links (#10135)', () => {
     expect(triageRow.queryByTestId('ai-agents-kind-link-designer')).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// #12950 — which run type used the day's budget. The list route reports each
+// agent's spend today per org, split by the three capped shares; the card says
+// it so a refused run can be explained.
+// ---------------------------------------------------------------------------
+describe('AiAgentsPage — spend today (#12950)', () => {
+  const SPENT_A = {
+    orgId: 'org-1', orgName: 'Acme', totalCents: 57,
+    byShare: { verdict: 15, alert_triage: 25, assessment: 7, other: 10 },
+  };
+  const SPENT_B = {
+    orgId: 'org-2', orgName: 'Globex', totalCents: 30,
+    byShare: { verdict: 0, alert_triage: 0, assessment: 0, other: 30 },
+  };
+
+  it("shows each org's spend today split by run type, with the share rule", async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [SPENT_A] }]);
+    render(<AiAgentsPage />);
+
+    const line = await screen.findByTestId('ai-agent-spend-today-a1-org-1');
+    expect(line).toHaveTextContent('Acme');
+    expect(line).toHaveTextContent('$0.57');
+    expect(line).toHaveTextContent('alert verdicts $0.15');
+    expect(line).toHaveTextContent('alert triage $0.25');
+    expect(line).toHaveTextContent('Wisp assessments $0.07');
+    expect(line).toHaveTextContent('other runs $0.10');
+    expect(screen.getByTestId('ai-agent-spend-today-a1')).toHaveTextContent('40%');
+  });
+
+  it('says only the total when no capped run type spent anything', async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [SPENT_B] }]);
+    render(<AiAgentsPage />);
+
+    const line = await screen.findByTestId('ai-agent-spend-today-a1-org-2');
+    expect(line).toHaveTextContent('Globex');
+    expect(line).toHaveTextContent('$0.30');
+    expect(line).not.toHaveTextContent('alert verdicts');
+    expect(screen.getByTestId('ai-agent-spend-today-a1')).not.toHaveTextContent('40%');
+  });
+
+  it('shows nothing when nothing was spent, or the server did not report it', async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [] }, { ...ORG_AGENT }]);
+    render(<AiAgentsPage />);
+
+    await screen.findByTestId('ai-agent-row-a1');
+    expect(screen.queryByTestId(/^ai-agent-spend-today-/)).toBeNull();
+  });
+
+  it('narrows to the selected org when one is selected', async () => {
+    orgState.current = { ...orgState.current, currentOrgId: 'org-2', allOrgs: false };
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [SPENT_A, SPENT_B] }]);
+    render(<AiAgentsPage />);
+
+    expect(await screen.findByTestId('ai-agent-spend-today-a1-org-2')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-agent-spend-today-a1-org-1')).toBeNull();
+  });
+});
