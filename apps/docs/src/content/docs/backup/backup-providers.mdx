@@ -106,11 +106,20 @@ Each Cove customer must be mapped to a Breeze organization before its devices ap
 
 On each sync Breeze maps a new customer automatically only when the Cove customer's **external code** is set to a Breeze organization ID.
 
-A customer whose name exactly matches one organization name (ignoring case) is **not** mapped automatically. It stays unmapped until you map it yourself. Before v0.118.0 such name matches were mapped on sync; mappings made that way are not changed by the upgrade, but check them. To have customers map themselves, set each Cove customer's external code to its Breeze organization ID.
+A customer whose name matches an organization name is **not** mapped automatically. It stays unmapped until you map it yourself. Before v0.118.0 such name matches were mapped on sync; mappings made that way are not changed by the upgrade, but check them. To have customers map themselves, set each Cove customer's external code to its Breeze organization ID.
 
 An organization is only auto-mapped to one customer. Auto-mapped rows show an **Auto** badge.
 
 To map a customer yourself, pick an organization in the **Customer mapping** list, or choose **Unmapped (kept)** to deliberately leave it out. Manual choices are never overridden by auto-mapping. Re-mapping a customer immediately removes its devices, history and open alerts from the old organization and starts a sync so they reappear under the new one.
+
+### Suggested matches
+
+The **Customer mapping** list suggests an organization for each unmapped customer whose name matches one, the same way the Pax8 company mapping does. Names match when they are the same apart from case, or apart from punctuation, accents and company suffixes such as *Inc*, *LLC* or *Ltd*. Nothing is mapped until you accept it:
+
+- Click **Accept** on a row's **Suggested** chip to map that one customer.
+- Click **Review suggested matches** above the list to see every suggestion, untick any you do not want, and map the rest at once.
+
+There is no suggestion to accept when two organizations match the same name (the row shows the possible matches and its dropdown lists only those), or when two customers match the same organization (the row names the other customer). Pick the organization yourself in those cases. Customers you mapped or set to **Unmapped (kept)** get no suggestion, and an organization already mapped to a customer of the connection is never suggested for another. Suggestions are shown only to users with access to every organization, the same users who can change mappings. If the list changed since you opened it, the accept is refused and the list reloads. An accepted suggestion counts as a manual mapping, so auto-mapping never changes it.
 
 ## Device Matching
 
