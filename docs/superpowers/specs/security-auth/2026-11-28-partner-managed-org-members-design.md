@@ -344,11 +344,14 @@ target's `users` row and `refresh_token_families` aren't reachable from the requ
    at the next sign-in through the existing `428` enrollment gate.
 9. `revokeAllRefreshFamilies(tx, userId, 'moved-to-org')`.
 10. **Human API keys.** `UPDATE api_keys SET status = 'revoked' WHERE created_by = :userId AND
-    principal_type = 'human' AND status <> 'revoked' RETURNING id, org_id, name, key_prefix`, on
-    every org, the target org included. Service-principal keys aren't touched (refusal 7 covers
-    their principals). The returned rows feed the audit after commit (D7). `revokeApiKey` isn't
-    used here: it writes its audit row through `createAuditLogAsync`, which commits outside the
-    transaction, so a move that rolls back would leave rows for revocations that never happened.
+    principal_type = 'human' AND status <> 'revoked' AND org_id IN (SELECT id FROM organizations
+    WHERE partner_id = :callerPartnerId) RETURNING id, org_id, name, key_prefix`: every org of the
+    caller's partner, the target org and suspended orgs included. The partner bound is explicit
+    because the transaction runs in system context. A key on another partner's org is left alone and
+    answers `401` after the move: its creator has no membership there (refusals 4 and 6, F17).
+    Service-principal keys aren't touched (refusal 7 covers their principals). The returned rows
+    feed the audit after commit (D7). `revokeApiKey` isn't used here: it writes its
+    audit row through `createAuditLogAsync`, which commits outside the transaction, so a move that rolls back would leave rows for revocations that never happened.
 
 A deadlock error (`40P01`) that gets through anyway maps to `409` retry, not `500`.
 
@@ -376,7 +379,7 @@ the membership, so it survives the move.
 | Outstanding step-up grants | dead: they are bound to `auth_epoch` (F18) |
 | Live remote sessions | torn down after commit. If teardown fails, the epoch-driven lease recheck stays the backstop and it is logged, as for removal |
 | Password, factors, passkeys, avatar, preferences | kept: same `users` row. The person signs in with the same password or passkey and lands in the org. Refusal 9 covers SSO-only accounts |
-| Human API keys they created | revoked, on every org, in the transaction (step 10). The key's `status` is read on every request (`middleware/apiKeyAuth.ts:156-179`), so each answers `401` from the commit on. Keeping the keys the new org role still backs (F17) was rejected: those keys were minted by partner staff, the target org's admins never approved them, and the person can mint new ones as an org member if the new role allows it. The move dialog lists the keys with their orgs and says they will be revoked (D8) |
+| Human API keys they created | revoked, on every org of the caller's partner, in the transaction (step 10). The key's `status` is read on every request (`middleware/apiKeyAuth.ts:156-179`), so each answers `401` from the commit on. Keeping the keys the new org role still backs (F17) was rejected: those keys were minted by partner staff, the target org's admins never approved them, and the person can mint new ones as an org member if the new role allows it. The move dialog lists the keys with their orgs and says they will be revoked (D8) |
 | Partner service principals they own | blocked by refusal 7 |
 
 **Service principals.** After a move, the owner check of #11815 fails for every principal the
@@ -416,8 +419,8 @@ staff (F12).
 | org role change | `user.role.assign` (existing) | `org_id` = target org | `actorScope: 'partner'`, `previousRoleId`, `previousRoleName` |
 | org removal | `user.remove` (existing) | `org_id` = target org | `actorScope: 'partner'` |
 | org MFA reset | `user.mfa_reset` (existing) | `org_id` = target org | `actorScope: 'partner'` |
-| move, source | `user.move_to_org.source` (new) | `org_id` NULL, `partner_id` = caller's partner | shared details below |
-| move, target | `user.move_to_org.target` (new) | `org_id` = target org | shared details below |
+| move, source | `user.move_to_org.source` (new) | `org_id` NULL, `partner_id` = caller's partner | the common details and the partner-internal ones, below |
+| move, target | `user.move_to_org.target` (new) | `org_id` = target org | the common details and `revokedApiKeyCount`, below |
 
 - **The org-side routes reuse the existing action names.** The effect on the org is the same as
   when an org admin does it. Readers and filters keyed on these names keep working, and
@@ -431,7 +434,7 @@ staff (F12).
   `teardownFailed`).
 - **Partner-internal details stay on the partner-axis row.** `previousPartnerRoleId`/`Name`,
   `previousOrgAccess`, `previousOrgIds`, `previousUsersOrgId` and the revoked API keys of every org
-  (`id`, `orgId`, `keyPrefix`) go on the source row only. The target org's admins read the
+  of the partner (`id`, `orgId`, `keyPrefix`) go on the source row only. The target org's admins read the
   target row (`audit:read`), and those fields would show them the ids of the partner's other
   customers. The target row carries only `revokedApiKeyCount` for keys on the target org.
 - **Revoked API keys** also get one `api_key.revoke` row each, on the key's own org, written after
@@ -444,7 +447,9 @@ staff (F12).
   the `orgId` as requested, the refusal `code`, and whether it came from the pre-checks or the
   locked re-check. It is written through `createAuditLogAsync` after the rollback, so it survives
   it. No org-axis row: nothing changed in the org, and the requested `orgId` may not be one the
-  caller reaches (refusal 11). Refusals in the auth layer (session, permission, gate) stay as
+  caller reaches (refusal 11). A request that carries no `stepUpGrant` and gets refusal 13 writes
+  no row: that is the normal first step of a move with a second factor, not a refused move. A grant that is sent and
+  refused (stale, mismatched or already used) does write one. Refusals in the auth layer (session, permission, gate) stay as
   today, with no row. Refusals on the org-side routes write no row, matching their `/users`
   counterparts.
 
@@ -457,9 +462,10 @@ staff (F12).
 - **Invite dialog** opened from the tab: org roles only (D3), optional site restriction.
 - **Partner Users page** (`apps/web/src/components/settings/UsersPage.tsx`): a row action
   **Move to organization…**. The dialog picks the org, role and sites, then lists any blockers from
-  refusals 4 to 9 with a link to resolve each. It lists the person's API keys, with name, prefix
-  and org, under a warning that all of them will be revoked by the move, and the confirm button
-  names the count. It warns that the person will be signed out everywhere and will sign in to the org with the
+  refusals 4 to 9 with a link to resolve each. It lists the person's API keys on orgs of the
+  caller's partner (the same bound as step 10), with name, prefix and org, under a warning that all
+  of them will be revoked by the move, and the confirm button names the count. It never shows a key
+  or org of another partner. It warns that the person will be signed out everywhere and will sign in to the org with the
   same password or passkey. It runs the step-up modal the device move dialog already uses.
 - E2E with `data-testid` only.
 
@@ -509,7 +515,8 @@ API unit (`routes/orgUsers.test.ts`, `routes/users.moveToOrg.test.ts`, `services
 - The D1 caller re-check: a caller whose `role_id` changed after the permission read gets `409`.
 - Move: each refusal 1 to 13 writes nothing (no membership change, no epoch bump, no family
   or API key revoke) and records one `user.move_to_org.refused` row with its code, on the partner
-  axis only. A refusal from the locked re-check does the same. A valid move gives the exact row state, `auth_epoch` + 1, families revoked with
+  axis only, except refusal 13 for a request with no grant, which records none. A refusal from the
+  locked re-check does the same. A valid move gives the exact row state, `auth_epoch` + 1, families revoked with
   `moved-to-org`, `runPostCommitCleanup`, teardown and the ticket-assignee re-check called after
   commit. A racing consume of the
   same grant gives `403` with no writes. With `ENABLE_2FA` off the move needs no grant and records
@@ -531,8 +538,10 @@ Integration (real Postgres, `--maxWorkers 1` locally):
 - Two D4 invites of the same existing person into two orgs: one succeeds, the other gets
   `MEMBER_OF_ANOTHER_ORG`.
 - Login after a move resolves the org membership. The old refresh token is refused. Every human
-  API key the person created, on the target org and on others, answers `401`; a service-principal
-  key of the partner is untouched. A move that rolls back after step 10 leaves every key active.
+  API key the person created, on the target org and on the partner's other orgs, answers `401`; a
+  service-principal key of the partner is untouched. A key of the same creator on another partner's
+  org keeps its row unchanged, gets no `api_key.revoke` row and isn't in the list the dialog shows.
+  A move that rolls back after step 10 leaves every key active.
 - `users.org_id` = internal org with no membership: overwritten. With a membership: refusal 6.
 
 Web: the tab's visibility per access level, the dialog's role filter, the move dialog's blockers
@@ -562,6 +571,11 @@ team member into an organization", shipped in the same PRs as the behaviour.
 - **Strictness of the D4 and D6 refusals.** They turn today's silent no-ops (a dual membership that
   never takes effect) into explicit `409`s. A deployment that relied on dual membership on purpose
   would see a refusal instead. That is visible and recoverable.
+- **The move's audit rows are written after commit.** A crash between the commit and those writes
+  leaves a completed move, with its keys revoked, and no audit row for it. `createAuditLogAsync`
+  commits outside the move's transaction, so calling it before the commit would leave false rows on
+  a rollback (D6 step 10). This is the same window as
+  today's role change (`writeUserAudit` after `assignMembershipRoleForScope`).
 
 ## 9. Alternatives considered
 
@@ -589,6 +603,11 @@ team member into an organization", shipped in the same PRs as the behaviour.
   provider lookup for an org, and whether password reset is open to such an account, are settled
   in PR B.
 - The principal-creation race in D6 (fails closed, as stated).
+- The same race for human API keys. Key creation reads the creator's epochs without a lock
+  (`routes/apiKeys.ts:473-487`), so a key inserted after step 10's update, from a read made before
+  step 8, isn't revoked by the move. F17 doesn't check `auth_epoch`, so the key then works only
+  where the new org role backs every scope of it. PR B decides whether creation takes a lock on the
+  creator's `users` row.
 - Whether existing deployments hold org-scope system rows bound to a partner, created by code that
   no longer exists. No code on main creates them (F7). D3 refuses them either way.
 - Whether any partner audit reader recovers attribution for today's NULL/NULL partner-axis rows by
@@ -612,5 +631,5 @@ team member into an organization", shipped in the same PRs as the behaviour.
 | O11 | Org-side routes on a target who also holds a partner membership | Rank-check against the partner role as well, D5 |
 | O12 | Move of an account with no password and no SSO in the target org | Refuse, D6 refusal 9 |
 | O13 | Service principals owned by the person | Disable as the remedy (permanent); ownership transfer is a separate change, D6 |
-| O14 | Human API keys the person created | Revoke all of them in the move, on every org, with a warning in the dialog (owner decision, 2026-12-01), D6, D8 |
+| O14 | Human API keys the person created | Revoke all of them in the move, on every org of the caller's partner, with a warning in the dialog (owner decision, 2026-12-01), D6, D8 |
 | O15 | Org-side writes on a platform-admin target | Refuse with `403`, D5 |
