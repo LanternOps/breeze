@@ -59,9 +59,10 @@ type walkConfig struct {
 	FileErrorsFatal bool
 	// Background lowers each worker's OS-thread priority (DECISION W02-c).
 	Background bool
-	// afterWalk, when set, runs once the walk has listed every file and
-	// before the workers are waited on. Tests use it to change the tree only
-	// after the walk has seen it; nil in production.
+	// afterWalk, when set, runs after the walk has queued every file and
+	// before the job channel is closed; workers may still be mid-scan. Tests
+	// use it to change the tree only after the walk has seen it. Unexported
+	// and nil in production.
 	afterWalk func()
 }
 
