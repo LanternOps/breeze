@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/config"
 )
@@ -188,16 +189,28 @@ func TestScanWorkerSkipsFileReplacedAfterTheWalk(t *testing.T) {
 	replacement := filepath.Join(t.TempDir(), "other.txt")
 	writeFixture(t, replacement, "different file")
 
+	// The walk feeds the worker while it runs, so the replacement must wait
+	// until the walk has listed both files; otherwise the walk could list
+	// the replacement itself, and reading that would be correct.
+	walked := make(chan struct{})
+	cfg := yaraCfg(1)
+	cfg.afterWalk = func() { close(walked) }
 	m := &recordingMatcher{}
 	m.onScan = func(p string) {
 		if p != first {
+			return
+		}
+		select {
+		case <-walked:
+		case <-time.After(10 * time.Second):
+			t.Error("the walk did not finish")
 			return
 		}
 		if err := os.Rename(replacement, second); err != nil {
 			t.Error(err)
 		}
 	}
-	if _, err := walkAndMatch(context.Background(), []string{root}, defaultThreatScanOptions(), m, yaraCfg(1)); err != nil {
+	if _, err := walkAndMatch(context.Background(), []string{root}, defaultThreatScanOptions(), m, cfg); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range m.scanned() {
