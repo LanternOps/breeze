@@ -218,7 +218,11 @@ describe('daily budget share per run shape (#12950, real Postgres)', () => {
 
   it('at 100% of the total every shape is refused with the existing code', async () => {
     const t = await seedTenant({ partnerDailyCents: 100 });
-    await spend(t, 'manual', 100);
+    // Verdicts and alert triage are ALSO at their share: the total is checked
+    // first, so they get the total's code, not the share's.
+    await spend(t, 'verdict', 40);
+    await spend(t, 'alertTriage', 40);
+    await spend(t, 'manual', 20);
     for (const shape of ['verdict', 'alertTriage', 'assessment', 'sweep', 'manual'] as const) {
       expect(await admit(t, shape)).toEqual({ created: false, skipped: 'agent_daily_budget_exceeded' });
     }
