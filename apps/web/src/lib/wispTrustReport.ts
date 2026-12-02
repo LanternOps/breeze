@@ -8,6 +8,7 @@ import {
   AI_AGENT_IMPACT_WINDOWS,
   WISP_ASSESSMENT_BLOCKED_REASONS,
   WISP_PROMOTION_BLOCKED_REASONS,
+  WISP_PILOT_OP_KEY,
   WISP_PROMOTION_INVALID_BY,
   WISP_TRUST_MAX_OPERATIONS,
   type AiAgentImpactWindow,
@@ -149,7 +150,13 @@ function parseRow(raw: unknown): WispTrustOperationRow | null {
   const { opKey, adverseCount } = raw;
   const counts = parseWispTrustCounts(raw.counts);
   if (!isOpKey(opKey) || !counts || !isCount(adverseCount)) return null;
-  return { opKey, counts, graduation: parseGraduation(raw.graduation), adverseCount, promotion: parsePromotion(raw.promotion) };
+  const promotion = parsePromotion(raw.promotion);
+  // An older API sends no promotion; one this build cannot read is shown as
+  // none, so the page says nothing about it. Said once per report read.
+  if (promotion === null && opKey === WISP_PILOT_OP_KEY && raw.promotion !== undefined && raw.promotion !== null) {
+    console.warn('[wisp-trust] the pilot operation\'s promotion could not be read; it is not shown');
+  }
+  return { opKey, counts, graduation: parseGraduation(raw.graduation), adverseCount, promotion };
 }
 
 export function parseWispTrustReport(raw: unknown): ParsedWispTrustReport | null {

@@ -262,6 +262,8 @@ const intentRow = (overrides: Record<string, unknown> = {}) => ({
   id: INTENT_ID,
   orgId: ORG_ID,
   requestingAgentRunId: null,
+  // The ordinary lane's arguments as the promote route writes them (no `lane`).
+  arguments: { action: 'authorize_supervised_key', kind: 'triage', opKey: OP_KEY, orgId: ORG_ID },
   ...overrides,
 });
 
@@ -733,16 +735,36 @@ describe('authorizeSupervisedKey — Wisp lane', () => {
     ]);
   });
 
-  it('an intent without lane, or with any other lane, stays on the ordinary lane (A19)', async () => {
-    for (const args of [undefined, { lane: 'ordinary' }, { lane: 'WISP' }]) {
+  it('an intent without lane, or with lane ordinary, stays on the ordinary lane (A19)', async () => {
+    for (const args of [{ action: 'authorize_supervised_key' }, { lane: 'ordinary' }]) {
       resetState();
       evaluateGraduationMock.mockClear();
       evaluateGraduationMock.mockResolvedValue(evaluation({ state: 'tracking', blockedReason: 'below_threshold' }));
-      queueGrant({ intent: [intentRow(args ? { arguments: args, requestedByUserId: REQUESTER, decidedByUserId: APPROVER } : {})] });
+      queueGrant({ intent: [intentRow({ arguments: args, requestedByUserId: REQUESTER, decidedByUserId: APPROVER })] });
 
       await expectCode(grant(), 'not_eligible');
       expect(evaluateGraduationMock).toHaveBeenCalledTimes(1);
     }
+    expect(wisp.log).toEqual([]);
+  });
+
+  it.each([
+    ['another lane', { lane: 'WISP' }],
+    ['a non-string lane', { lane: 1 }],
+    ['a null lane', { lane: null }],
+    ['arguments that are a string', 'lane=wisp'],
+    ['arguments that are null', null],
+    ['arguments that are an array', [{ lane: 'wisp' }]],
+    ['no arguments at all', undefined],
+  ])('refuses an intent with %s, and never falls back to the ordinary lane', async (_label, args) => {
+    // The policy-decide flag is on, so the ordinary lane would otherwise be open.
+    state.policyDecideEnabled = true;
+    queueGrant({ intent: [intentRow({ arguments: args, requestedByUserId: REQUESTER, decidedByUserId: APPROVER })] });
+
+    await expectCode(grant(), 'no_authorizing_intent');
+    expect(evaluateGraduationMock).not.toHaveBeenCalled();
+    expect(state.executed).toHaveLength(0);
+    expectNoWispWrite();
     expect(wisp.log).toEqual([]);
   });
 });

@@ -455,6 +455,26 @@ describe('a purged window and a dirty one (A10)', () => {
     expect(await credited(w)).toBe(0);
   });
 
+  it('a device no longer in the watch\'s org earns no credit, even with every row of its window gone from view', async () => {
+    const w = await seedWorld();
+    const f = await seedHeldFix(w);
+    expect(await credited(w)).toBe(1);
+    // A late stopped row, then the device leaves the org. Once it has, the
+    // window re-read (scoped to the watch's org) sees none of its rows, so a
+    // clean read would be a read of nothing.
+    await checkRow(w, f, 'stopped', 'rec', 1200);
+    const away = await createOrganization({ partnerId: w.partnerId });
+    const awaySite = await createSite({ orgId: away.id });
+    // Written with triggers off: the move route cannot leave this state today
+    // (the device-org cascade re-stamps the watch while its intent stays, and
+    // the intent FK refuses the move at commit), so the state is written
+    // directly. Credit must fail closed on it whichever path produces it.
+    await withTriggersOff([
+      sql`UPDATE devices SET org_id = ${away.id}, site_id = ${awaySite.id} WHERE id = ${w.deviceId}`,
+    ]);
+    expect(await credited(w)).toBe(0);
+  });
+
   it('a held verdict without a proof never counts', async () => {
     const w = await seedWorld();
     await seedHeldFix(w, { proof: false });

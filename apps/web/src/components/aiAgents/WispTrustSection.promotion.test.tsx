@@ -170,6 +170,23 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
     expect(screen.getByTestId('wisp-trust-promotion-request')).toBeTruthy();
   });
 
+  it.each(['no_eligible_approvers', 'no_eligible_approvers_site_ceiling'])(
+    'a request nobody else can approve (%s) says so in words; nothing is shown as requested and Request stays',
+    async (code) => {
+      route.report = () => json(200, withPromotion(noPromotionFixture, { creditedHeld: 21, blockedReason: null }));
+      route.promote = () => json(409, { error: code });
+      await mountBlock();
+      await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-request')); });
+      await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+      expect(showToast.mock.calls[0]![0]).toMatchObject({
+        type: 'error',
+        message: 'No second person can approve this promotion here, so it was not requested.',
+      });
+      expect(screen.queryByTestId('wisp-trust-promotion-requested')).toBeNull();
+      expect(screen.getByTestId('wisp-trust-promotion-request')).toBeTruthy();
+    },
+  );
+
   it('an expired session (401) toasts nothing: the sign-in redirect handles it', async () => {
     route.report = () => json(200, withPromotion(noPromotionFixture, { creditedHeld: 21, blockedReason: null }));
     route.promote = () => json(401, { error: 'Unauthorized' });
@@ -248,7 +265,7 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
     adverse_after: 'A failure after the promotion ended it.',
     baseline_replaced: 'The agent it was granted to has been replaced.',
   };
-  it.each(WISP_PROMOTION_INVALID_BY)('a promotion ended by %s says why, and offers no removal', async (invalidBy) => {
+  it.each(WISP_PROMOTION_INVALID_BY)('a promotion ended by %s says why, and offers removal only while it was never removed', async (invalidBy) => {
     const current = { ...invalidFixture.body.data.operations[0]!.promotion.current, valid: false, invalidBy };
     route.report = () => json(200, withPromotion(invalidFixture, { current }));
     const block = await mountBlock();
@@ -256,8 +273,35 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
     expect(sentence).toHaveTextContent(`Promoted by Requesting operator and Approving operator on ${formatDate(current.promotedAt)}. This promotion no longer counts.`);
     expect(sentence).toHaveTextContent(ENDED_SENTENCES[invalidBy]);
     expect(sentence).not.toHaveTextContent('Unattended action is off');
-    expect(screen.queryByTestId('wisp-trust-promotion-remove')).toBeNull();
+    // An ended promotion that was never removed blocks every new one until it
+    // is removed, so its removal is offered; a removed one has nothing left to remove.
+    if (invalidBy === 'revoked') expect(screen.queryByTestId('wisp-trust-promotion-remove')).toBeNull();
+    else expect(screen.getByTestId('wisp-trust-promotion-remove')).toBeTruthy();
     expectPersonText(block);
+  });
+
+  it.each(['adverse_after', 'baseline_replaced'] as const)(
+    'an ended promotion (%s) that was never removed: Remove names it, and Request is not offered',
+    async (invalidBy) => {
+      const current = { ...invalidFixture.body.data.operations[0]!.promotion.current, valid: false, invalidBy };
+      route.report = () => json(200, withPromotion(invalidFixture, { current, blockedReason: null, creditedHeld: 21 }));
+      await mountBlock();
+      expect(screen.queryByTestId('wisp-trust-promotion-request')).toBeNull();
+      fireEvent.click(screen.getByTestId('wisp-trust-promotion-remove'));
+      await screen.findByTestId('wisp-trust-promotion-remove-dialog');
+      await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-remove-confirm')); });
+      expect(postsTo('/ai/agents/graduation/revoke')).toEqual([
+        { orgId: invalidFixture.body.data.orgId, opKey: RESTART, lane: 'wisp', promotionId: INVALID_ID },
+      ]);
+    },
+  );
+
+  it('a removed promotion does not hold back a new request', async () => {
+    const current = { ...invalidFixture.body.data.operations[0]!.promotion.current, valid: false, invalidBy: 'revoked' };
+    route.report = () => json(200, withPromotion(invalidFixture, { current, blockedReason: null, creditedHeld: 21 }));
+    await mountBlock();
+    expect(screen.getByTestId('wisp-trust-promotion-request')).toBeTruthy();
+    expect(screen.queryByTestId('wisp-trust-promotion-remove')).toBeNull();
   });
 
   it('the real ended-by-a-failure body reads "A failure after the promotion ended it."', async () => {
@@ -273,6 +317,27 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
     expect(screen.getByTestId('wisp-trust-promotion-current')).toBeTruthy();
     expect(screen.queryByTestId('wisp-trust-promotion-remove')).toBeNull();
     expect(screen.getByTestId('wisp-trust-promotion-no-write')).toHaveTextContent('Only people who can manage AI agents');
+  });
+
+  it('the pilot row never shows the older policy sentence, even when its promotion cannot be read, and says so once in the console', async () => {
+    // The real promoted body (its graduation says promoted), with a promotion this build cannot read.
+    const body = withPromotion(promotedFixture, { actingAvailable: true }) as Body;
+    const row0 = (body.data.operations as Array<Record<string, unknown>>)[0]!;
+    expect(row0.opKey).toBe(RESTART);
+    expect(row0.graduation).toMatchObject({ promoted: true });
+    route.report = () => json(200, body);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      render(<WispTrustSection window={30} />);
+      const bar = await screen.findByTestId('wisp-trust-bar-0');
+      expect(screen.queryByTestId('wisp-trust-promotion')).toBeNull();
+      expect(bar).not.toHaveTextContent('decisions by policy');
+      const notes = warn.mock.calls.filter(([line]) => String(line).startsWith('[wisp-trust]'));
+      expect(notes).toHaveLength(1);
+      expect(JSON.stringify(notes)).not.toContain(RESTART);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('an older API without a promotion renders no promotion block', async () => {

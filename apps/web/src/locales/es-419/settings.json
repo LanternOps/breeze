@@ -3797,7 +3797,8 @@
           "disabled": "Las promociones están desactivadas en este servidor.",
           "noPromotion": "Esa promoción ya no existe. El registro de abajo muestra lo vigente.",
           "alreadyRevoked": "Otra persona ya eliminó esta promoción.",
-          "personRequired": "Solo una persona con sesión iniciada puede eliminar una promoción."
+          "personRequired": "Solo una persona con sesión iniciada puede eliminar una promoción.",
+          "noSecondApprover": "Aquí no hay una segunda persona que pueda aprobar esta promoción, por eso no se solicitó."
         }
       }
     },

@@ -28,7 +28,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { WISP_ACKNOWLEDGE_MAX_ATTEMPTS } from '@breeze/shared';
+import { WISP_ACKNOWLEDGE_MAX_ATTEMPTS, WISP_PILOT_OP_KEY } from '@breeze/shared';
 import type {
   AiAgentImpactWindow,
   WispAcknowledgeResponse,
@@ -281,9 +281,10 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
     return (
       <p className="mt-2 text-xs text-muted-foreground" data-testid={`wisp-trust-bar-${index}`}>
         {/* A promotion is people's; Wisp's own count against the bar and its blocker are shown either way.
-            A row with a promotion block (W03a) says it there: the policy sentence would contradict
-            "unattended action is off". */}
-        {g.promoted && !row.promotion && <>{t('aiAgentsPage.wispTrust.bar.promoted')} </>}
+            The pilot row's promotion is said in its promotion block (W03a), and never by the policy
+            sentence, which would contradict "unattended action is off" — not even when the block
+            could not be read. */}
+        {g.promoted && !row.promotion && row.opKey !== WISP_PILOT_OP_KEY && <>{t('aiAgentsPage.wispTrust.bar.promoted')} </>}
         {t('aiAgentsPage.wispTrust.bar.progress', { verified: formatNumber(g.assessmentVerified), bar: formatNumber(g.bar) })}
         {g.blockedReason && (
           <> {t(/* i18n-dynamic */ `aiAgentsPage.wispTrust.bar.blocked.${g.blockedReason}`)}</>

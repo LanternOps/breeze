@@ -3797,7 +3797,8 @@
           "disabled": "Hochstufungen sind auf diesem Server ausgeschaltet.",
           "noPromotion": "Diese Hochstufung gibt es nicht mehr. Die Aufzeichnung unten zeigt den aktuellen Stand.",
           "alreadyRevoked": "Jemand hat diese Hochstufung bereits entfernt.",
-          "personRequired": "Nur eine angemeldete Person kann eine Hochstufung entfernen."
+          "personRequired": "Nur eine angemeldete Person kann eine Hochstufung entfernen.",
+          "noSecondApprover": "Hier kann keine zweite Person diese Hochstufung genehmigen, daher wurde sie nicht beantragt."
         }
       }
     },

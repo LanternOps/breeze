@@ -38,6 +38,12 @@
  * The static contracts `wispPromotionWriters.contract.test.ts` and
  * `wispPromotionReaders.contract.test.ts` hold every other file away from the
  * table.
+ *
+ * One read outside this file: the effect-digest pin
+ * (`actionIntents/effectDigest.ts`, `manage_ai_agents`) reads the id of the
+ * org's current unrevoked promotion to bind a waiting Wisp-lane request, so a
+ * promotion granted, revoked or replaced while it waits fails the release. It
+ * never decides validity; that is decided here, when read.
  */
 import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 import type { WispPromotionInvalidBy } from '@breeze/shared';

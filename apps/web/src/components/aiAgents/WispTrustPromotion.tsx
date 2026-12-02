@@ -11,7 +11,10 @@
  * - The current promotion: who promoted it and when, and that unattended action
  *   is off (W03a arms nothing); or why it no longer counts.
  * - **Remove promotion** names the shown promotion by its id, after a confirm
- *   step, so a removal aimed at one promotion can never touch a newer one.
+ *   step, so a removal aimed at one promotion can never touch a newer one. It
+ *   is offered for any promotion not yet removed, valid or ended: an ended
+ *   promotion that was never removed holds back every new one at the server
+ *   until it is removed, so **Request promotion** is not offered beside it.
  * - Both writes go through `runAction`; afterwards the section re-reads the
  *   report and shows what the server holds.
  * - Text is for a person: the operation key, the promotion id or an error code
@@ -62,7 +65,10 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, request
 
   const current = promotion.current;
   const valid = current?.valid === true;
-  const canRequest = canWrite && promotion.blockedReason === null && !valid && !requested;
+  /** Not removed yet (valid, or ended some other way): the server refuses a new promotion until it is. */
+  const unremoved = current !== null && current.invalidBy !== 'revoked';
+  const canRequest = canWrite && promotion.blockedReason === null && !unremoved && !requested;
+  const canRemove = canWrite && unremoved;
 
   const blockedSentence = (reasonKey: WispPromotionBlockedReason): string => {
     switch (reasonKey) {
@@ -90,6 +96,9 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, request
       case 'no_promotion': return t('aiAgentsPage.wispTrust.promotion.errors.noPromotion');
       case 'already_revoked': return t('aiAgentsPage.wispTrust.promotion.errors.alreadyRevoked');
       case 'person_required': return t('aiAgentsPage.wispTrust.promotion.errors.personRequired');
+      case 'no_eligible_approvers':
+      case 'no_eligible_approvers_site_ceiling':
+        return t('aiAgentsPage.wispTrust.promotion.errors.noSecondApprover');
       default: return /^[A-Za-z0-9_.:-]+$/.test(code) ? fallback : undefined;
     }
   };
@@ -193,7 +202,7 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, request
       {!canWrite && (
         <p className="text-xs text-muted-foreground" data-testid="wisp-trust-promotion-no-write">{t('aiAgentsPage.wispTrust.promotion.noWrite')}</p>
       )}
-      {(canRequest || (canWrite && valid)) && (
+      {(canRequest || canRemove) && (
         <div className="flex flex-wrap gap-2">
           {canRequest && (
             <button
@@ -206,7 +215,7 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, request
               {requesting ? t('aiAgentsPage.wispTrust.promotion.requesting') : t('aiAgentsPage.wispTrust.promotion.request')}
             </button>
           )}
-          {canWrite && valid && current && (
+          {canRemove && current && (
             <button
               type="button"
               className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive"

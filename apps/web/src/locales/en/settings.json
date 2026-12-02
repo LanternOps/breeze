@@ -3797,7 +3797,8 @@
           "disabled": "Promotions are switched off on this server.",
           "noPromotion": "That promotion no longer exists. The record below shows what is current.",
           "alreadyRevoked": "Someone already removed this promotion.",
-          "personRequired": "Only a signed-in person can remove a promotion."
+          "personRequired": "Only a signed-in person can remove a promotion.",
+          "noSecondApprover": "No second person can approve this promotion here, so it was not requested."
         }
       }
     },

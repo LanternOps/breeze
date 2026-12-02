@@ -22,9 +22,10 @@
  *    one `get_service` read after the verdict answered `Running` for that
  *    command, device and service (written by `serviceProof.ts`, guarded by the
  *    database);
- *  - its hold window is re-read NOW (`readWispHoldWindow`) and holds no
- *    `stopped` row and no auto-restart flag in `(recovery_observed_at, due_at]`,
- *    with no UTC offset change across it. A heartbeat whose transaction
+ *  - its hold window is re-read NOW (`readWispHoldWindow`), the device is
+ *    still in the watch's org, and the window holds no `stopped` row and no
+ *    auto-restart flag in `(recovery_observed_at, due_at]`, with no UTC offset
+ *    change across it. A heartbeat whose transaction
  *    committed after the verdict is seen here and removes the credit; the
  *    verdict itself is write-once and does not change.
  *
@@ -150,14 +151,16 @@ export async function readWispLaneLowerBound(orgId: string, opKey: string): Prom
 
 /**
  * Whether a re-read hold window keeps a held, proven restart's credit (see the
- * header): no stopped or auto-restart row among the rows still there, no
- * offset change across it. `intact` does not enter: an intact window was
- * re-read in full; a purged one rests on the check the proof read made.
+ * header): the device is still in the watch's org, no stopped or auto-restart
+ * row among the rows still there, no offset change across it. `intact` does
+ * not enter: an intact window was re-read in full; a purged one rests on the
+ * check the proof read made. A device that has left the org earns nothing:
+ * its window's rows are no longer read, so "clean" would mean "unread".
  * Null (ungradeable) earns nothing.
  */
 export function holdWindowKeepsCredit(window: WispHoldWindow | null): boolean {
   if (window === null) return false;
-  return window.clean && window.zoneSteady;
+  return window.deviceInOrg && window.clean && window.zoneSteady;
 }
 
 export interface WispCreditedHeld {

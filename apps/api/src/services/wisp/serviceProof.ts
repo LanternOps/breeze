@@ -52,7 +52,7 @@ import { wispEvidenceEnabled } from '../../config/env';
 import { aiExecuteCommandWithSystemPrecheck } from '../aiDispatch';
 import { CommandTypes } from '../commandTypes';
 import { terminalCommandAgentStatus, terminalCommandProvenance, type CommandResult } from '../commandQueue';
-import { captureException } from '../sentry';
+import { captureException, captureMessage } from '../sentry';
 import { wispServiceDispatchName, wispServiceNamesMatch, type WispNameRule } from './effectIdentity';
 import {
   assertWithinCeiling,
@@ -72,7 +72,22 @@ export type WispProofOutcome =
   | { kind: 'proven'; commandId: string }
   | {
     kind: 'no_proof';
-    reason: 'excluded' | 'consent_lapsed' | 'not_sent' | 'not_matching' | 'not_running' | 'moved' | 'window_dirty' | 'lost_reservation';
+    /**
+     * `lost_reservation`: this call never held the reservation (another
+     * sweep or an earlier call took it), so it sent nothing.
+     * `reservation_changed`: this call reserved and sent its read, and by the
+     * record step the reservation was no longer the one it took.
+     */
+    reason:
+      | 'excluded'
+      | 'consent_lapsed'
+      | 'not_sent'
+      | 'not_matching'
+      | 'not_running'
+      | 'moved'
+      | 'window_dirty'
+      | 'lost_reservation'
+      | 'reservation_changed';
   };
 
 type NoProofReason = Extract<WispProofOutcome, { kind: 'no_proof' }>['reason'];
@@ -346,7 +361,7 @@ async function record(r: Reservation, result: CommandResult): Promise<WispProofO
        AND wisp_proof_ownership_epoch = ${r.epoch}
        AND wisp_proof_command_id IS NULL
   `);
-  if (!watch) return noProof('lost_reservation');
+  if (!watch) return noProof('reservation_changed');
 
   // The stored answer of exactly the command this read created: by its id,
   // for the watch's device, a get_service row created after the reservation
@@ -388,7 +403,7 @@ async function record(r: Reservation, result: CommandResult): Promise<WispProofO
   // The hold window is clean now (plan D5): credit rests on this check once
   // retention has removed the window's rows.
   const window = await readWispHoldWindow(r.target);
-  if (!window || !(window.intact && window.clean && window.zoneSteady)) return noProof('window_dirty');
+  if (!window || !(window.intact && window.clean && window.zoneSteady && window.deviceInOrg)) return noProof('window_dirty');
 
   const [written] = await rowsOf<{ id: string }>(sql`
     UPDATE ai_agent_fix_watches
@@ -398,7 +413,7 @@ async function record(r: Reservation, result: CommandResult): Promise<WispProofO
        AND wisp_proof_command_id IS NULL
     RETURNING id
   `);
-  if (!written) return noProof('lost_reservation');
+  if (!written) return noProof('reservation_changed');
   return { kind: 'proven', commandId };
 }
 
@@ -408,9 +423,48 @@ function report(error: unknown, watchId: string, stage: 'send' | 'record'): void
 }
 
 /**
+ * Every no-proof after a reservation is logged with the read's outcome (never
+ * the device's output). A read that was never sent, or that no agent answered
+ * (a server timeout or cancellation), is also reported: the one read for this
+ * watch is spent, and nothing retries it. A fault already reported by
+ * {@link report} is not reported twice.
+ */
+function noteNoProof(
+  watchId: string,
+  reason: NoProofReason,
+  result: CommandResult | null,
+  faultReported: boolean,
+): void {
+  const provenance = result?.provenance ?? null;
+  console.warn('[wispProof] no proof for a reserved read', {
+    watchId,
+    reason,
+    provenance,
+    status: result?.status ?? null,
+  });
+  if (faultReported) return;
+  if (reason === 'not_sent') {
+    captureMessage('[wispProof] the reserved proof read was not sent', {
+      eventCode: 'wisp_proof_read_not_sent',
+      level: 'warning',
+      fingerprint: ['wispProof', 'read_not_sent'],
+    });
+  } else if (reason === 'not_matching' && provenance !== 'agent_result') {
+    captureMessage('[wispProof] the proof read has no agent answer', {
+      eventCode: 'wisp_proof_read_not_answered',
+      level: 'warning',
+      fingerprint: ['wispProof', 'read_not_answered'],
+    });
+  }
+}
+
+/**
  * Proves one held Wisp restart, or says why not. Sends at most one read for
  * the watch, ever. A fault before the reservation throws (nothing was
  * reserved); a fault after it is reported and returns no proof.
+ *
+ * With `BREEZE_WISP_EVIDENCE_ENABLED` off it returns `consent_lapsed` at
+ * once, before reading anything.
  */
 export async function proveWispHeld(watchId: string): Promise<WispProofOutcome> {
   if (!wispEvidenceEnabled()) return noProof('consent_lapsed');
@@ -419,26 +473,37 @@ export async function proveWispHeld(watchId: string): Promise<WispProofOutcome> 
   if (reserved.kind === 'stop') return reserved.outcome;
   const r = reserved.reservation;
 
-  let result: CommandResult;
+  let result: CommandResult | null = null;
+  let outcome: WispProofOutcome;
+  let faultReported = false;
   try {
     result = await send(r);
   } catch (error) {
     report(error, watchId, 'send');
-    return noProof('not_sent');
+    faultReported = true;
   }
-  try {
-    return await inSystemTransaction('wispProof.record', () => record(r, result));
-  } catch (error) {
-    report(error, watchId, 'record');
-    return noProof('not_matching');
+  if (result === null) {
+    outcome = noProof('not_sent');
+  } else {
+    const sent = result;
+    try {
+      outcome = await inSystemTransaction('wispProof.record', () => record(r, sent));
+    } catch (error) {
+      report(error, watchId, 'record');
+      faultReported = true;
+      outcome = noProof('not_matching');
+    }
   }
+  if (outcome.kind === 'no_proof') noteNoProof(watchId, outcome.reason, result, faultReported);
+  return outcome;
 }
 
 /**
  * The `recover` sweep's proof step: walks the unreserved candidates, oldest
  * verdict first, and proves each until `budget` reads have been reserved this
- * tick (exclusions, consent refusals and lost races cost no read). Reads run
- * one at a time. A fault on one watch is reported and the walk goes on.
+ * tick. Exclusions, consent refusals and a reservation another caller already
+ * holds cost no read; anything after this call's own reservation costs one.
+ * Reads run one at a time. A fault on one watch is reported and the walk goes on.
  * Returns how many proofs were recorded.
  */
 export async function sweepWispProofs(budget: number): Promise<number> {
@@ -468,5 +533,11 @@ export async function sweepWispProofs(budget: number): Promise<number> {
   return proven;
 }
 
-/** Outcomes reached without a reservation by this call, so without a read. */
+/**
+ * Outcomes reached before this call held a reservation, so before any read
+ * was sent. Every other outcome comes after the reservation (a read was sent,
+ * or the one read for the watch was spent trying), and counts against the
+ * budget; a reservation that changed after the send is `reservation_changed`,
+ * not `lost_reservation`, for exactly that reason.
+ */
 const NO_READ_REASONS: ReadonlySet<NoProofReason> = new Set(['excluded', 'consent_lapsed', 'lost_reservation']);

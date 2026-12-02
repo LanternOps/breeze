@@ -4106,6 +4106,29 @@ describe('POST /ai-agents/graduation/promote — Wisp lane', () => {
     expect(createActionIntentMock).not.toHaveBeenCalled();
   });
 
+  it.each(['no_eligible_approvers', 'no_eligible_approvers_site_ceiling'])(
+    'answers 409 %s when the intent was cancelled because nobody else can approve it',
+    async (errorCode) => {
+      envMock.wispEvidenceEnabled.mockReturnValue(true);
+      createActionIntentMock.mockResolvedValueOnce({ id: INTENT_ID, status: 'cancelled', errorCode });
+
+      const res = await promote(buildApp());
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: errorCode });
+    },
+  );
+
+  it('the ordinary lane still answers 201 with the intent id whatever the intent status', async () => {
+    envMock.wispEvidenceEnabled.mockReturnValue(true);
+    createActionIntentMock.mockResolvedValueOnce({ id: INTENT_ID, status: 'cancelled', errorCode: 'no_eligible_approvers' });
+
+    const res = await promote(buildApp(), { orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart' });
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ intentId: INTENT_ID });
+  });
+
   it('keeps the access and site-ceiling gates', async () => {
     envMock.wispEvidenceEnabled.mockReturnValue(true);
 

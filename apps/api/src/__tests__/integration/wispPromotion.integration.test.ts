@@ -31,7 +31,7 @@ import { getTestDb } from './setup';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { asc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, sql, type SQL } from 'drizzle-orm';
 import { Hono } from 'hono';
 
 const h = vi.hoisted(() => ({ demoteThrows: false, demoteCalls: 0 }));
@@ -541,10 +541,18 @@ describe('a Wisp promotion needs two different people (A13)', () => {
     });
     await seedEligible(w);
 
-    // The real fan-out: no requester-owned row; the intent is cancelled.
-    const intentId = await raiseWispPromotion(w);
-    expect(await approvalRowsOf(intentId)).toEqual([]);
-    const intent = await readIntent(intentId);
+    // The real fan-out: no requester-owned row; the intent is cancelled, and
+    // the route says so (409) instead of handing back an id that never moves.
+    const res = await requestPromotion(w);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'no_eligible_approvers' });
+    const intents = await asSystem(() =>
+      db.select().from(actionIntents)
+        .where(and(eq(actionIntents.orgId, w.orgId), eq(actionIntents.actionName, 'manage_ai_agents'))),
+    );
+    expect(intents).toHaveLength(1);
+    const intent = intents[0]!;
+    expect(await approvalRowsOf(intent.id)).toEqual([]);
     expect(intent.status).toBe('cancelled');
     expect(intent.errorCode).toBe('no_eligible_approvers');
     expect(await promotionRows(w.orgId)).toEqual([]);
@@ -601,7 +609,9 @@ describe('a Wisp promotion needs two different people (A13)', () => {
   it('an org with one eligible operator stays on Ask', async () => {
     const w = await seedWorld({ soleOperator: true });
     await seedEligible(w);
-    await raiseWispPromotion(w);
+    const res = await requestPromotion(w);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'no_eligible_approvers' });
 
     expect(await promotionRows(w.orgId)).toEqual([]);
     expect(await reading(w)).toEqual({ row: null, valid: false, invalidBy: null });

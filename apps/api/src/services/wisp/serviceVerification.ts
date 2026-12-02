@@ -470,21 +470,29 @@ export async function readWispPhase2Evidence(target: WispWatchTarget): Promise<W
  *    the agent monitor's auto-restart flags (attempted or succeeded). A row
  *    whose heartbeat transaction committed after the verdict is read here;
  *  - `zoneSteady`: no UTC offset change from the margin before the claim to
- *    `due_at` (the span every row of the window was stamped in).
+ *    `due_at` (the span every row of the window was stamped in);
+ *  - `deviceInOrg`: the device is still in the watch's org. The window's rows
+ *    are read only for a device in that org, so for a device that has left it
+ *    `clean` describes no rows at all.
  * Null when the watch cannot be graded (no device or name, or no recovery or
- * deadline). Credit needs `intact && clean && zoneSteady` now, or, once
- * retention has removed the window, the same check passed when the proof was
- * recorded (the proof read records nothing otherwise).
+ * deadline).
+ *
+ * How the readers use it: credit (`wispCredit.ts`, `holdWindowKeepsCredit`)
+ * needs `clean && zoneSteady && deviceInOrg` now, whatever `intact` says (a
+ * window retention has purged rests on the check the proof read made before
+ * it recorded the command); the proof read (`serviceProof.ts`) records its
+ * command only when all four hold.
  */
 export interface WispHoldWindow {
   intact: boolean;
   clean: boolean;
   zoneSteady: boolean;
+  deviceInOrg: boolean;
 }
 
 export async function readWispHoldWindow(target: WispWatchTarget): Promise<WispHoldWindow | null> {
   if (!gradeable(target)) return null;
-  const [row] = await rowsOf<{ window_intact: boolean; dirty: boolean; zone_steady: boolean }>(sql`
+  const [row] = await rowsOf<{ window_intact: boolean; dirty: boolean; zone_steady: boolean; device_in_org: boolean }>(sql`
     WITH RECURSIVE ${namesCte(target)},
     a AS MATERIALIZED (
       -- Steady from the margin before the claim to due_at, not to the read:
@@ -511,7 +519,8 @@ export async function readWispHoldWindow(target: WispWatchTarget): Promise<WispH
       EXISTS (${firstRowPerName(target, ingested('<', sql`a.claim_ts`), 'oldest')}) AS window_intact,
       EXISTS (${firstRowPerName(target, sql`(r.status = 'stopped' OR r.auto_restart_attempted IS TRUE OR r.auto_restart_succeeded IS TRUE)
                  AND ${ingested('>', sql`a.rec_ts`)} AND ${ingested('<=', sql`a.due_ts`)}`, 'oldest')}) AS dirty,
-      a.zone_steady
+      a.zone_steady,
+      EXISTS (SELECT 1 FROM devices d WHERE d.id = ${target.deviceId} AND d.org_id = ${target.orgId}) AS device_in_org
     FROM a
   `);
   if (!row) return null;
@@ -519,6 +528,7 @@ export async function readWispHoldWindow(target: WispWatchTarget): Promise<WispH
     intact: row.window_intact === true,
     clean: row.dirty !== true,
     zoneSteady: row.zone_steady === true,
+    deviceInOrg: row.device_in_org === true,
   };
 }
 

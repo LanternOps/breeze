@@ -181,15 +181,24 @@ describe('WispTrustSection: the report', () => {
 
   it('a promoted kind of fix says people approved it for policy decisions', async () => {
     route.report = () => json(200, { data: report({
-      operations: [{ opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 30, bar: 25, blockedReason: null, promoted: true }, adverseCount: 0, promotion: null }],
+      operations: [{ opKey: OTHER, counts: counts(1), graduation: { assessmentVerified: 30, bar: 25, blockedReason: null, promoted: true }, adverseCount: 0, promotion: null }],
     }) });
     await mount();
     expect(screen.getByTestId('wisp-trust-bar-0')).toHaveTextContent('People have approved this fix for decisions by policy.');
   });
 
+  it('the pilot restart never says it, even with no promotion block (that block owns its promotion)', async () => {
+    route.report = () => json(200, { data: report({
+      operations: [{ opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 30, bar: 25, blockedReason: null, promoted: true }, adverseCount: 0, promotion: null }],
+    }) });
+    await mount();
+    expect(screen.getByTestId('wisp-trust-bar-0')).toHaveTextContent('30 of 25 verified fixes');
+    expect(screen.getByTestId('wisp-trust-bar-0')).not.toHaveTextContent('decisions by policy');
+  });
+
   it('a promoted kind of fix still shows Wisp\'s own count against the bar and what holds it back', async () => {
     route.report = () => json(200, { data: report({
-      operations: [{ opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 0, bar: 25, blockedReason: 'has_failures', promoted: true }, adverseCount: 0, promotion: null }],
+      operations: [{ opKey: OTHER, counts: counts(1), graduation: { assessmentVerified: 0, bar: 25, blockedReason: 'has_failures', promoted: true }, adverseCount: 0, promotion: null }],
     }) });
     await mount();
     const bar = screen.getByTestId('wisp-trust-bar-0');

@@ -981,6 +981,14 @@ aiAgentsRoutes.post(
         orgId,
         requestingClientLabel: 'Breeze',
       }));
+      // A Wisp promotion needs a second person: the lane has no sole-operator
+      // fallback, so an org where nobody else can approve gets an intent that
+      // is already cancelled (`no_eligible_approvers`, or its site-ceiling
+      // variant). That is "not requested", never "requested, waiting", so the
+      // caller is told so instead of being handed an id that will never move.
+      if (lane === 'wisp' && intent.status === 'cancelled') {
+        return c.json({ error: intent.errorCode ?? 'cancelled' }, 409);
+      }
       return c.json({ intentId: intent.id }, 201);
     } catch (err) {
       // Every ActionIntentError is a caller-fixable refusal (tool blocked or

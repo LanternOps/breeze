@@ -50,6 +50,8 @@ const h = vi.hoisted(() => ({
   dispatchFault: null as null | Error,
   dispatchCalls: 0,
   captured: [] as unknown[],
+  /** `captureMessage` calls: the event code each was reported under. */
+  messages: [] as Array<{ message: string; eventCode: string }>,
 }));
 
 vi.mock('../../services/agentCommandRelay', async (importOriginal) => {
@@ -89,6 +91,10 @@ vi.mock('../../services/sentry', async (importOriginal) => {
     captureException: (error: unknown, ...rest: unknown[]) => {
       h.captured.push(error);
       return (actual.captureException as (...a: unknown[]) => unknown)(error, ...rest);
+    },
+    captureMessage: (message: string, options: Parameters<typeof actual.captureMessage>[1]) => {
+      h.messages.push({ message, eventCode: options.eventCode });
+      return actual.captureMessage(message, options);
     },
   };
 });
@@ -470,6 +476,7 @@ beforeEach(() => {
   h.dispatchFault = null;
   h.dispatchCalls = 0;
   h.captured = [];
+  h.messages = [];
   vi.stubEnv('IS_HOSTED', 'true');
   vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
   vi.stubEnv('BREEZE_WISP_ENABLED', 'true');
@@ -546,6 +553,55 @@ describe('one read per watch, ever (A2)', () => {
     expect(await getServiceRows(w.deviceId)).toEqual([]);
     expect(h.frames).toEqual([]);
     expect((await proofOf(a)).commandId).toBeNull();
+  }, 60_000);
+});
+
+describe('the tick budget counts every read sent', () => {
+  it('a read whose reservation changed after the send still spends the budget', async () => {
+    const w = await seedWorld();
+    const first = await heldAttempt(w, { name: 'Spooler' });
+    const second = await heldAttempt(w, { name: 'W32Time' });
+    h.agent = async (frame) => {
+      await answersWith(w, 'Running')(frame);
+      // Between the send and the record, the reservation is no longer the one
+      // this worker took (another epoch is written over it, guard off).
+      await getTestDb().transaction(async (tx) => {
+        await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+        await tx.execute(sql`
+          UPDATE ai_agent_fix_watches
+             SET wisp_proof_ownership_epoch = wisp_proof_ownership_epoch + 1
+           WHERE id = ${first.watchId}`);
+      });
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(sweepWispProofs(1)).resolves.toBe(0);
+    await expect(proveWispHeld(first.watchId)).resolves.toEqual({ kind: 'no_proof', reason: 'lost_reservation' });
+
+    // One read was sent, so a budget of one is spent: the second candidate waits for a later tick.
+    expect(h.frames).toHaveLength(1);
+    expect(h.frames[0]!.frame.payload).toEqual({ name: 'Spooler' });
+    expect((await proofOf(first)).commandId).toBeNull();
+    expect(await proofOf(second)).toEqual({ reserved: false, epoch: null, commandId: null });
+  }, 60_000);
+
+  it('the outcome after the send names the changed reservation', async () => {
+    const w = await seedWorld();
+    const a = await heldAttempt(w);
+    h.agent = async (frame) => {
+      await answersWith(w, 'Running')(frame);
+      await getTestDb().transaction(async (tx) => {
+        await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+        await tx.execute(sql`
+          UPDATE ai_agent_fix_watches
+             SET wisp_proof_ownership_epoch = wisp_proof_ownership_epoch + 1
+           WHERE id = ${a.watchId}`);
+      });
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(proveWispHeld(a.watchId)).resolves.toEqual({ kind: 'no_proof', reason: 'reservation_changed' });
+    expect(h.frames).toHaveLength(1);
   }, 60_000);
 });
 
@@ -655,12 +711,41 @@ describe('a proof is the agent\'s answer to exactly this read (A3)', () => {
     const w = await seedWorld(os ?? 'windows');
     const a = await heldAttempt(w, name ? { name } : {});
     h.agent = (frame) => agent(w, frame);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await expect(proveWispHeld(a.watchId)).resolves.toEqual({ kind: 'no_proof', reason });
 
     // Reserved and sent once; reserved without a command id is "no proof".
     expect(await proofOf(a)).toEqual({ reserved: true, epoch: await epochOf(w.deviceId), commandId: null });
     expect(h.frames).toHaveLength(1);
+    // Every no-proof after the reservation is logged with the read's outcome,
+    // never with what the device said.
+    const logged = warn.mock.calls.filter(([line]) => String(line).startsWith('[wispProof]'));
+    expect(logged).toEqual([[
+      expect.any(String),
+      { watchId: a.watchId, reason, provenance: expect.any(String), status: expect.any(String) },
+    ]]);
+    expect(JSON.stringify(logged)).not.toContain('displayName');
+    // A read the agent never answered is reported; an agent's own answer is not.
+    const provenance = (logged[0]![1] as { provenance: string }).provenance;
+    expect(h.messages.map((m) => m.eventCode)).toEqual(
+      reason === 'not_matching' && provenance !== 'agent_result' ? ['wisp_proof_read_not_answered'] : [],
+    );
+  }, 60_000);
+
+  it('a read refused before it was sent is logged and reported', async () => {
+    const w = await seedWorld();
+    const a = await heldAttempt(w);
+    h.policy = async () => ({ allowed: false, error: 'REMOTE_TOOLS_DISABLED_BY_POLICY', reason: 'remote tools are off' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(proveWispHeld(a.watchId)).resolves.toEqual({ kind: 'no_proof', reason: 'not_sent' });
+
+    expect(warn.mock.calls.filter(([line]) => String(line).startsWith('[wispProof]'))).toEqual([[
+      expect.any(String),
+      { watchId: a.watchId, reason: 'not_sent', provenance: 'refused_before_send', status: expect.any(String) },
+    ]]);
+    expect(h.messages.map((m) => m.eventCode)).toEqual(['wisp_proof_read_not_sent']);
   }, 60_000);
 });
 
@@ -830,6 +915,46 @@ describe('ownership and the hold window at record time (A7, D5)', () => {
     expect((await proofOf(a)).commandId).toBeNull();
     // The verdict is wave 2's and stays.
     expect((await verdictOf(a)).verification).toBe('held');
+  }, 60_000);
+
+  /** Moves the verdict (and the worker's `evaluated_at`) to `mins` minutes ago, triggers off. */
+  async function verdictAged(a: Attempt, mins: number): Promise<void> {
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`
+        UPDATE action_intents SET wisp_verified_at = now() - make_interval(mins => ${mins}) WHERE id = ${a.intentId}`);
+      await tx.execute(sql`
+        UPDATE ai_agent_fix_watches SET evaluated_at = now() - make_interval(mins => ${mins}) WHERE id = ${a.watchId}`);
+    });
+  }
+
+  it('a verdict 1 h 59 min old is read', async () => {
+    const w = await seedWorld();
+    const a = await heldAttempt(w);
+    h.agent = answersWith(w, 'Running');
+    await verdictAged(a, WISP_PROOF_WINDOW_HOURS * 60 - 1);
+
+    await expect(sweepWispProofs(10)).resolves.toBe(1);
+    expect(h.frames).toHaveLength(1);
+    expect((await proofOf(a)).commandId).not.toBeNull();
+  }, 60_000);
+
+  it('a verdict 2 h 01 min old is not read, though its row is inside the 3-hour index range', async () => {
+    const w = await seedWorld();
+    const a = await heldAttempt(w);
+    h.agent = answersWith(w, 'Running');
+    await verdictAged(a, WISP_PROOF_WINDOW_HOURS * 60 + 1);
+    // The index range (evaluated_at, three hours) admits the row, so only the
+    // database's two-hour comparison on wisp_verified_at can be what refuses it.
+    const [inRange] = (await getTestDb().execute(sql`
+      SELECT evaluated_at > now() - interval '3 hours' AS in_range FROM ai_agent_fix_watches WHERE id = ${a.watchId}`,
+    )) as unknown as Array<{ in_range: boolean }>;
+    expect(inRange!.in_range).toBe(true);
+
+    await expect(sweepWispProofs(10)).resolves.toBe(0);
+    await expect(proveWispHeld(a.watchId)).resolves.toEqual({ kind: 'no_proof', reason: 'excluded' });
+    expect(await proofOf(a)).toEqual({ reserved: false, epoch: null, commandId: null });
+    expect(h.frames).toEqual([]);
   }, 60_000);
 
   it('a verdict older than 2 hours is not read', async () => {

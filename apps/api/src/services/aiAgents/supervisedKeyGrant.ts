@@ -183,10 +183,19 @@ interface AuthorizingIntent {
   decidedByUserId: string | null;
 }
 
-/** The promotion lane the approved intent carries: only an exact `lane: 'wisp'` is the Wisp lane. */
-function intentLane(args: unknown): 'wisp' | 'ordinary' {
-  if (typeof args !== 'object' || args === null || Array.isArray(args)) return 'ordinary';
-  return (args as Record<string, unknown>).lane === 'wisp' ? 'wisp' : 'ordinary';
+/**
+ * The promotion lane the approved intent carries. Arguments that are an
+ * object without `lane` are the ordinary lane (as written before the Wisp
+ * lane existed); an exact `'wisp'` or `'ordinary'` names its lane. Anything
+ * else (arguments that are not an object, or a `lane` of any other value) is
+ * `null`: no lane was approved, and the caller refuses it rather than
+ * defaulting to the ordinary lane, which writes keys.
+ */
+function intentLane(args: unknown): 'wisp' | 'ordinary' | null {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return null;
+  if (!Object.prototype.hasOwnProperty.call(args, 'lane')) return 'ordinary';
+  const lane = (args as Record<string, unknown>).lane;
+  return lane === 'wisp' || lane === 'ordinary' ? lane : null;
 }
 
 /** Join the ambient system context, or open one. Mirrors `graduationService.ts`. */
@@ -326,8 +335,16 @@ export async function authorizeSupervisedKey(
 
     // The lane comes from the approved intent's own arguments, never from the
     // tool input. An intent without `lane` is the ordinary lane, exactly as
-    // before the Wisp lane existed.
-    const lane = intentLane(intent?.arguments);
+    // before the Wisp lane existed; an intent whose arguments name no valid
+    // lane authorizes nothing. (A missing intent is refused below, after the
+    // ordinary flag, as before.)
+    const lane = intent ? intentLane(intent.arguments) : 'ordinary';
+    if (lane === null) {
+      throw new SupervisedKeyGrantError(
+        'no_authorizing_intent',
+        'The approved action intent names no promotion lane this grant can use',
+      );
+    }
 
     // ORDINARY lane: the flag is read LIVE, before every other check — it may
     // have moved since the approval was raised. The Wisp lane never needs it

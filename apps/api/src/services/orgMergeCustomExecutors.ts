@@ -677,8 +677,11 @@ const moveScriptProposals: CustomMergeExecutor = async () => ({ moved: 0, droppe
 // (wisp_operation_promotions_guard), and they are erased with the loser shell.
 //
 // It runs in the RESOLVE phase so the revocation is in place before any table
-// moves. The guard admits this write only in system scope with
-// revoked_via = 'org_merge', which is how the merge's Phase B runs. The merge
+// moves. In system scope (how the merge's Phase B runs) the guard admits a
+// revocation with revoked_via = 'org_merge', which is what this writes; it
+// also admits an operator revoke there that names the person
+// (revoked_via = 'operator' with revoked_by_user_id set). Only unrevoked rows
+// are touched, so an operator's earlier revocation is left as it was. The merge
 // event row is written after the walk, so the reason names the merged-away
 // org instead of the event id (org_merge_events.loser_org_id finds the event).
 // ---------------------------------------------------------------------------

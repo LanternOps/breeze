@@ -3797,7 +3797,8 @@
           "disabled": "Terfiler bu sunucuda kapalı.",
           "noPromotion": "Bu terfi artık yok. Aşağıdaki kayıt güncel durumu gösterir.",
           "alreadyRevoked": "Bu terfiyi başka biri zaten kaldırdı.",
-          "personRequired": "Bir terfiyi yalnızca oturum açmış bir kişi kaldırabilir."
+          "personRequired": "Bir terfiyi yalnızca oturum açmış bir kişi kaldırabilir.",
+          "noSecondApprover": "Burada bu terfiyi onaylayabilecek ikinci bir kişi yok, bu yüzden terfi istenmedi."
         }
       }
     },

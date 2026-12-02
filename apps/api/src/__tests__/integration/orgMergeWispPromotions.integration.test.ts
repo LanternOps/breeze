@@ -24,7 +24,7 @@ import { db, withSystemDbAccessContext } from '../../db';
 import { aiAgents } from '../../db/schema';
 import { executeOrgMerge } from '../../services/orgMerge';
 import { cascadeDeleteOrg } from '../../services/tenantCascade';
-import { readWispPromotion } from '../../services/wisp/promotions';
+import { readWispPromotion, revokeWispPromotionByOperator } from '../../services/wisp/promotions';
 import { createOrganization, createPartner, createUser } from './db-utils';
 
 const OP_KEY = 'manage_services:restart';
@@ -150,6 +150,43 @@ describe('an org merge and Wisp promotions (A18)', () => {
     expect(stats.tablesDeleted.wisp_operation_promotions).toBe(1);
     expect(await rowById(loserPromotion)).toBeUndefined();
     expect(await rowById(survivorPromotion)).toMatchObject({ revoked_via: 'org_merge' });
+  });
+
+  it('a survivor promotion an operator already revoked keeps that revocation, and the merge completes', async () => {
+    const w = await seedWorld();
+    const promotionId = await seedPromotion(w, w.survivorId);
+    await expect(withSystemDbAccessContext(() => revokeWispPromotionByOperator(
+      { orgId: w.survivorId, promotionId, reason: 'Not trusted for this customer yet' },
+      { userId: w.approverId },
+    ))).resolves.toBe('revoked');
+    const before = await rowById(promotionId);
+    expect(before).toMatchObject({ revoked_via: 'operator', revoked_by_user_id: w.approverId });
+    expect(before!.revoked_at).not.toBeNull();
+
+    await executeOrgMerge({
+      loserOrgId: w.loserId,
+      survivorOrgId: w.survivorId,
+      partnerId: w.partnerId,
+      performedBy: w.actor.id,
+      performedByEmail: w.actor.email,
+    });
+    const [merged] = (await getTestDb().execute(sql`
+      SELECT count(*)::int AS n FROM org_merge_events
+       WHERE loser_org_id = ${w.loserId} AND survivor_org_id = ${w.survivorId}`)) as unknown as Array<{ n: number }>;
+    expect(merged!.n, 'the merge committed').toBe(1);
+
+    const after = await rowById(promotionId);
+    expect({
+      revoked_via: after!.revoked_via,
+      revoked_by_user_id: after!.revoked_by_user_id,
+      revoked_at: after!.revoked_at,
+      revoked_reason: after!.revoked_reason,
+    }).toEqual({
+      revoked_via: before!.revoked_via,
+      revoked_by_user_id: before!.revoked_by_user_id,
+      revoked_at: before!.revoked_at,
+      revoked_reason: before!.revoked_reason,
+    });
   });
 
   it('a merge with no promotions on either side writes none', async () => {
