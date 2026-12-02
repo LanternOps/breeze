@@ -122,6 +122,23 @@ describe('mfaStepUpSchema operation field', () => {
     expect(operation).toBe('wisp_acknowledge_failures');
   });
 
+  // #12956 W03b (B22): a policy-authorised attempt that could not be
+  // confirmed is acknowledged through the same step-up with kind `unconfirmed`.
+  it('accepts an unconfirmed attempt in the wisp_acknowledge_failures resource, and no other kind', () => {
+    const resource = {
+      orgId: '00000000-0000-4000-8000-000000000041',
+      opKey: 'manage_services:restart',
+      attempts: [{ intentId: '00000000-0000-4000-8000-000000000043', kind: 'unconfirmed', adverseAt: '2026-12-01T10:00:00.123456Z' }],
+      reason: 'Checked the device by hand',
+    };
+    const parsed = mfaStepUpSchema.parse({ method: 'passkey', credential: { id: 'cred-1' }, operation: 'wisp_acknowledge_failures', resource });
+    expect(parsed.resource).toEqual(resource);
+    expect(() => mfaStepUpSchema.parse({
+      method: 'passkey', credential: { id: 'cred-1' }, operation: 'wisp_acknowledge_failures',
+      resource: { ...resource, attempts: [{ ...resource.attempts[0], kind: 'withdrawn' }] },
+    })).toThrow();
+  });
+
   it('rejects unknown operations', () => {
     expect(() =>
       mfaStepUpSchema.parse({ method: 'totp', code: '123456', operation: 'admin_takeover' })

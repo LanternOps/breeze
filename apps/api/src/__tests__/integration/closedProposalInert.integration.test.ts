@@ -79,6 +79,8 @@ import { cancelOpenFlowRunIntents } from '../../services/flows/versions';
 import { casIntentApprovedToCancelled, casIntentApprovedToExecuting } from '../../services/flows/intentClaimStore';
 import { _resetAiKillStateCacheForTest, bumpAiKillState } from '../../services/aiKillState';
 import { processIntentReleaseJob, releaseApprovedIntent } from '../../jobs/intentReleaseWorker';
+import { decideWispUnattended } from '../../services/wisp/unattendedDecision';
+import { armActing } from './wispUnattendedFixtures';
 import { reapExpiredIntents, reapStaleExecutingIntents } from '../../jobs/intentExpiryReaper';
 import { approvalRoutes } from '../../routes/approvals';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
@@ -617,6 +619,17 @@ const PATHS: PathCase[] = [
     name: 'C1 row 13: cancelOpenFlowRunIntents (structurally unreachable for a Wisp row: selection excludes it; status predicate pinned by actionIntentStatusWriters.contract)',
     call: async ({ fx }) => {
       expect(await sys(() => cancelOpenFlowRunIntents([fx.assessmentRun.id]))).toBe(0);
+    },
+  },
+  {
+    // #12956 W03b (C11): the Wisp decision's three writers (authorise, refusal,
+    // sample), with acting armed for the closed row's org, called directly and
+    // through the intent_created consumer.
+    name: 'C1 row 4 (Wisp unattended decision, C11): decideWispUnattended and the intent_created consumer, acting armed',
+    prepare: async ({ fx }) => { armActing(fx.org.id); return {}; },
+    call: async ({ intentId }) => {
+      expect(await decideWispUnattended(intentId)).toBe('not_candidate');
+      await expect(processIntentReleaseJob({ intentId, eventType: 'intent_created' })).resolves.toEqual({ released: false });
     },
   },
   {

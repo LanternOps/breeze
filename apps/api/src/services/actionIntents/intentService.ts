@@ -16,12 +16,12 @@ import {
 } from '@breeze/shared';
 import {
   ASSESSMENT_AUTONOMY_REASON_MAX,
-  isSelectableAssessmentAutonomyLevel,
+  isBuiltAssessmentAutonomyLevel,
   WISP_PROPOSAL_IDEMPOTENCY_PREFIX,
   WISP_RECORD_ONLY_ERROR_CODE,
   wispAssessmentTriggerKey,
   wispProposalIdempotencyKey,
-  type SelectableAssessmentAutonomyLevel,
+  type BuiltAssessmentAutonomyLevel,
 } from '@breeze/shared';
 import { closedProposalLifecycle } from './closedProposalLifecycle';
 import { resolveWispProposalIdentity, runWispEffectGuard, type WispEffectHolder } from './wispEffectGuard';
@@ -490,7 +490,13 @@ export interface CreateActionIntentInput {
    * second call returns it with `replayed: true`.
    */
   wispAssessment?: {
-    level: SelectableAssessmentAutonomyLevel;
+    /**
+     * The resolved level, any level a grant may store (W03b, #12956 D2): an
+     * `act_within_policy` proposal is recorded as such, so the creation event's
+     * consumer can read it from the committed row. Creation treats it exactly
+     * as `ask` (a card for a person).
+     */
+    level: BuiltAssessmentAutonomyLevel;
     /** The resolver's machine-readable reason, 1..ASSESSMENT_AUTONOMY_REASON_MAX chars. */
     reason: string;
     /** Zero-based index of the proposal in the run's proposed actions. */
@@ -1786,8 +1792,8 @@ function validateWispAssessmentInput(
   ) {
     invalid('wispAssessment cannot be combined with task, plan-approval, autonomy, sweep-act or coordinator-carrier context');
   }
-  if (!isSelectableAssessmentAutonomyLevel(wisp.level)) {
-    invalid('wispAssessment.level is not a selectable assessment autonomy level');
+  if (!isBuiltAssessmentAutonomyLevel(wisp.level)) {
+    invalid('wispAssessment.level is not a built assessment autonomy level');
   }
   if (typeof wisp.reason !== 'string' || wisp.reason.length === 0 || wisp.reason.length > ASSESSMENT_AUTONOMY_REASON_MAX) {
     invalid(`wispAssessment.reason must be 1..${ASSESSMENT_AUTONOMY_REASON_MAX} characters`);

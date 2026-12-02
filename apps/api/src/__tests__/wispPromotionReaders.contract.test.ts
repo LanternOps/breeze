@@ -46,6 +46,14 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   // The trust report SHOWS the promotion (through readWispPromotion) and
   // hands the reading to nothing that decides an action.
   'services/wisp/trustReport.ts': 'the trust report (display only, through readWispPromotion)',
+  // W03b (plan D3a, C11): the one eligibility function reads the promotion's
+  // validity at use (readWispPromotion), at the decision and the last check.
+  // This is the reader that lets a promotion arm unattended work, by design.
+  'services/wisp/unattendedEligibility.ts': 'W03b unattended eligibility (promotion valid at use, through readWispPromotion)',
+  // W03b (plan D7, B24; C12 "Late failure"): the Wisp lane's earning window
+  // starts after the newest late_failure revocation of (org, op). Reads
+  // max(revoked_at) only, never validity, and allows nothing.
+  'services/wisp/wispCredit.ts': 'the earning cutoff (newest late_failure revocation time only)',
 };
 
 /** Allowed, but not required to match yet (added by a later task of this wave). */

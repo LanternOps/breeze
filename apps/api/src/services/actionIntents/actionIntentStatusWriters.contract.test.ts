@@ -82,6 +82,17 @@ const WRITERS: Record<string, Entry> = {
       'policyAuthorizationKey', 'policySnapshotDigest', 'policyClassificationVersion', 'policyReservationId', 'policyKillEpoch',
     ],
   },
+  // #12956 W03b (wave map C11): the Wisp unattended decision's authorising CAS, the
+  // row 4 shape for a Wisp card (already human_required): it requires pending_approval,
+  // no unattended reason yet, and the 120 s window by the statement's own clock.
+  'apps/api/src/services/wisp/unattendedDecision.ts::authorizeWispIntent': {
+    c1: 'row 4 (policy authorize CAS, Wisp unattended decision; requires no unattended reason and the window)', from: ['pending_approval'], sites: 1,
+    writes: [
+      'status', 'policy_decision_state', 'decided_via', 'decided_by_user_id', 'decided_assurance_level', 'decided_at', 'release_by',
+      'policy_authorization_key', 'policy_snapshot_digest', 'policy_classification_version', 'policy_reservation_id', 'policy_kill_epoch',
+      'wisp_unattended_reason', 'wisp_decision_promotion_id',
+    ],
+  },
   'apps/api/src/services/actionIntents/intentService.ts::runDeferredHumanFanout': {
     c1: 'row 5 (policy degrade CAS; its winner runs row 6)', from: ['pending_approval'], sites: 1,
     writes: ['policyDecisionState'],
@@ -168,6 +179,14 @@ const WRITERS: Record<string, Entry> = {
   // #12956 W02: a person's acknowledgement of adverse Wisp attempts (wave map C7); the lifecycle trigger stamps wisp_ack_at.
   'apps/api/src/services/wisp/operationSuspension.ts::acknowledgeWispAttempts': {
     c1: 'non-status writer: wisp_ack_by_user_id, wisp_ack_reason', from: 'any', sites: 1, writes: ['wisp_ack_by_user_id', 'wisp_ack_reason'],
+  },
+  // #12956 W03b (wave map C11): the decision's final refusal (`person:`) and the Ask
+  // sample (`sample:`); each only while the row is pending_approval with no reason yet.
+  'apps/api/src/services/wisp/unattendedDecision.ts::writeWispRefusal': {
+    c1: 'non-status writer: wisp_unattended_reason', from: 'any', sites: 1, writes: ['wisp_unattended_reason'],
+  },
+  'apps/api/src/services/wisp/unattendedDecision.ts::writeWispSample': {
+    c1: 'non-status writer: wisp_unattended_reason', from: 'any', sites: 1, writes: ['wisp_unattended_reason'],
   },
   'apps/api/src/jobs/aiToolOutputRetention.ts::nullIntentResultsBatch': {
     c1: 'non-status writer: result', from: 'any', sites: 1, writes: ['result'],

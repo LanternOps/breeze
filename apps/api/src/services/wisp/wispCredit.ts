@@ -47,7 +47,7 @@
  * ## The window and its cutoff
  *
  * The lane's window starts at `GREATEST(now() - 30 days, <newest adverse time
- * of (org, op)>)`. An adverse attempt is wave 2's (`operationSuspension.ts`):
+ * of (org, op)>, <newest late-failure revocation of (org, op)>)`. An adverse attempt is wave 2's (`operationSuspension.ts`):
  * a dispatched failure, a legacy failure (no disposition, `executed_at` set,
  * not `execution_lost`), or a `did_not_hold` verdict, ACKNOWLEDGED OR NOT:
  * acknowledging a failure lifts the suspension, it does not bring back the
@@ -56,6 +56,13 @@
  * under the per-operation lock. A legacy row (no `wisp_op_key`) is keyed in
  * SQL from its stored `action_name` and `arguments` exactly as
  * `canonicalPolicyKey` keys it (see {@link wispIntentOpKeySql}).
+ *
+ * From W03b the window also starts after the newest `late_failure`
+ * revocation of a Wisp promotion of `(org, op)`
+ * ({@link newestWispLateFailureRevokedAtSql}): a restart Wisp could not
+ * confirm that later turned out to have failed ends the promotion, and the
+ * credit earned before that never counts toward a new one. Nothing else about
+ * the window changes.
  *
  * ## Database time on both sides
  *
@@ -159,6 +166,25 @@ export function newestWispAdverseAtSql(orgId: string, opKey: string): SQL {
        AND ${WISP_ADVERSE_SQL}
        AND (a.wisp_op_key = ${opKey}
             OR (a.wisp_op_key IS NULL AND ${wispIntentOpKeySql()} = ${opKey}))
+  )`;
+}
+
+/**
+ * W03b (plan D7, B24; wave map C12 "Late failure"). Scalar subquery: the
+ * newest `late_failure` revocation time (timestamptz) of `(org, op)`'s Wisp
+ * promotions; NULL when there is none. It is a cutoff for earning a promotion
+ * again: credit earned at or before it never counts. Written by
+ * `revokeWispPromotionForLateFailure` (`promotions.ts`) with
+ * `clock_timestamp()` under the operation lock, so it is the database's time,
+ * comparable with the verdict times the lane places credit at.
+ */
+export function newestWispLateFailureRevokedAtSql(orgId: string, opKey: string): SQL {
+  return sql`(
+    SELECT max(p.revoked_at)
+      FROM wisp_operation_promotions p
+     WHERE p.org_id = ${orgId}
+       AND p.op_key = ${opKey}
+       AND p.revoked_via = 'late_failure'
   )`;
 }
 
@@ -316,9 +342,12 @@ export async function readWispLane(input: {
   const [row] = await rowsOf<LaneStatementRow>(sql`
     WITH RECURSIVE
     lane_bound AS MATERIALIZED (
+      -- GREATEST ignores NULLs: no adverse attempt and no late failure leave
+      -- the plain window start.
       SELECT GREATEST(
                now() - make_interval(days => ${AI_AGENT_GRADUATION_WINDOW_DAYS}::int),
-               ${newestWispAdverseAtSql(orgId, opKey)}
+               ${newestWispAdverseAtSql(orgId, opKey)},
+               ${newestWispLateFailureRevokedAtSql(orgId, opKey)}
              ) AS lower_bound,
              (SELECT max(m.created_at) FROM org_merge_events m WHERE m.survivor_org_id = ${orgId}) AS merged_at
     ),

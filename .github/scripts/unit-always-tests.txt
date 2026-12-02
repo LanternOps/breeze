@@ -200,6 +200,7 @@ apps/api/src/__tests__/tpmBaselineWriters.contract.test.ts
 apps/api/src/__tests__/unassignedPoolContracts.test.ts
 apps/api/src/__tests__/unassignedPoolVisibility.contract.test.ts
 apps/api/src/__tests__/wispAckWriters.contract.test.ts
+apps/api/src/__tests__/wispCardFirstReaders.contract.test.ts
 apps/api/src/__tests__/wispPromotionReaders.contract.test.ts
 apps/api/src/__tests__/wispPromotionWriters.contract.test.ts
 apps/api/src/__tests__/wispProofWriters.contract.test.ts

@@ -642,6 +642,70 @@ describe('finalizeAssessment (Wisp W05b)', () => {
         .toEqual([0, 1].map((ordinal) => ({ level: 'ask', reason: 'rollout_flag:ask', ordinal, concernId: null })));
     });
 
+    // #12956 W03b (D2): with acting available, an Act-within-policy resolution
+    // is recorded at that level (the decision reads it from the row); before
+    // W03b it was clamped to the selectable list and stored as Record only.
+    it('W03b: acting available records an act_within_policy resolution as act_within_policy, a card', async () => {
+      resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: 'act_within_policy', live: 'act_within_policy' } }));
+      admitted('act_within_policy'); live('act_within_policy');
+      wispActingAvailable.mockReturnValue(true);
+      await finalize({ proposedActions: [restart()] });
+      expect(createActionIntent.mock.calls[0]![1].wispAssessment).toEqual({
+        level: 'act_within_policy', reason: 'grant_live:act_within_policy', ordinal: 0, concernId: null,
+      });
+      expect(result.intentIds).toEqual(['intent-1']);
+    });
+
+    it('W03b: a refusal under an act_within_policy resolution records that level', async () => {
+      resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: 'act_within_policy', live: 'act_within_policy' } }));
+      admitted('act_within_policy'); live('act_within_policy');
+      wispActingAvailable.mockReturnValue(true);
+      resolveProposalDeviceTarget.mockResolvedValue({ kind: 'refused', code: 'target_not_in_org' });
+      await finalize({ proposedActions: [restart()] });
+      expect(recordRefusedProposal).toHaveBeenCalledWith(expect.objectContaining({
+        level: 'act_within_policy', levelReason: 'grant_live:act_within_policy',
+      }));
+    });
+
+    describe('W03b (D2): the nudge for a card Wisp may act on', () => {
+      const SENTENCE = 'Wisp proposes restarting Spooler on K. Under your policy Wisp may do it itself; the card will say.';
+      const NUDGE = { concernId: C1, nextStep: 'Call the customer about the printer' };
+      const arm = (level: 'act_within_policy' | 'ask') => {
+        resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: level, live: level } }));
+        admitted(level); live(level);
+        wispActingAvailable.mockReturnValue(true);
+        resolveProposalDeviceTarget.mockResolvedValue({ kind: 'device', deviceId: DEV, displayName: 'K' });
+      };
+
+      it('a nudge carrying a restart card recorded at act_within_policy says Wisp may do it itself', async () => {
+        arm('act_within_policy');
+        await finalize({ proposedActions: [restart({ concernId: C1 })], nudges: [{ ...NUDGE, approvalIntentId: 'intent-1' }] });
+        expect(notifyUser).toHaveBeenCalledTimes(1);
+        expect(notifyUser.mock.calls[0]![0]).toMatchObject({ approvalIntentId: 'intent-1', body: SENTENCE });
+      });
+
+      it('an Ask card keeps the nudge text unchanged (control)', async () => {
+        arm('ask');
+        await finalize({ proposedActions: [restart({ concernId: C1 })], nudges: [{ ...NUDGE, approvalIntentId: 'intent-1' }] });
+        expect(notifyUser.mock.calls[0]![0]).toMatchObject({ approvalIntentId: 'intent-1', body: NUDGE.nextStep });
+      });
+
+      it('another operation at act_within_policy keeps the nudge text unchanged (control)', async () => {
+        arm('act_within_policy');
+        await finalize({
+          proposedActions: [{ toolName: 'manage_services', input: { deviceId: DEV, action: 'stop', serviceName: 'Spooler' }, reason: 'stop it', concernId: C1 }],
+          nudges: [{ ...NUDGE, approvalIntentId: 'intent-1' }],
+        });
+        expect(notifyUser.mock.calls[0]![0]).toMatchObject({ approvalIntentId: 'intent-1', body: NUDGE.nextStep });
+      });
+
+      it('a nudge that carries no such card keeps its text (control)', async () => {
+        arm('act_within_policy');
+        await finalize({ proposedActions: [restart({ concernId: C1 })], nudges: [NUDGE] });
+        expect(notifyUser.mock.calls[0]![0]).toMatchObject({ approvalIntentId: null, body: NUDGE.nextStep });
+      });
+    });
+
     it('a grant raised mid-run stays at the admitted level', async () => {
       admitted('record_only'); live('ask');
       await finalize({ proposedActions: [restart()] });

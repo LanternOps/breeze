@@ -55,6 +55,7 @@ import {
 } from '../services/aiAgents/supervisedKeyDemote';
 import { enqueueFixWatchPhase1 } from './fixWatchWorker';
 import { attemptPolicyDecision, PolicyDecisionTransientError } from '../services/actionIntents/policyDecide';
+import { decideWispUnattended } from '../services/wisp/unattendedDecision';
 import { revalidateApprovedIntentForRelease } from '../services/actionIntents/revalidateRelease';
 import {
   callerRefusal,
@@ -2721,9 +2722,34 @@ export async function processIntentReleaseJob(data: IntentReleaseJobData): Promi
     // `intent_approved` outbox row `createActionIntent` also wrote for it
     // (see that module's header) — a backstop for the case where that
     // sibling row's own publish is the one that gets stuck.
-    const decidedVia = await loadIntentDecidedVia(data.intentId);
-    if (decidedVia === 'ticket_autonomy') {
+    const route = await loadIntentCreatedRoute(data.intentId);
+    if (route?.decidedVia === 'ticket_autonomy') {
       return releaseAndNotify(data.intentId);
+    }
+    // #12956 W03b (plan D2, D4; wave map C11): the Wisp branch. A Wisp
+    // proposal was created as a person's card; this is the one place its
+    // unattended decision is made, from the committed row (the event carries
+    // only its ids). It runs BEFORE the generic attempt, which then no-ops on
+    // the row's `human_required` state; neither the generic decision nor the
+    // generic release gains a Wisp exemption. A routing read that failed
+    // (`null`) also reaches it: the decision re-reads the row itself and
+    // returns `not_candidate` for anything that is not a Wisp candidate.
+    // Only a transient fault is rethrown (BullMQ retries the job); any other
+    // error is logged and captured, and the job continues as before.
+    if (route === null || route.triggerKind === 'wisp_assessment') {
+      try {
+        await decideWispUnattended(data.intentId);
+      } catch (err) {
+        if (err instanceof PolicyDecisionTransientError) {
+          console.error(
+            `[IntentReleaseWorker] decideWispUnattended transient failure for intent ${data.intentId} — rethrowing for BullMQ retry:`,
+            err,
+          );
+          throw err;
+        }
+        console.error(`[IntentReleaseWorker] decideWispUnattended failed for intent ${data.intentId}:`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+      }
     }
     try {
       await attemptPolicyDecision(data.intentId);
@@ -2751,26 +2777,29 @@ export async function processIntentReleaseJob(data: IntentReleaseJobData): Promi
 /**
  * Narrow, defensive read used ONLY to route the `intent_created` recovery
  * branch above — `null` (missing row, or any read fault) falls through to
- * the ordinary `attemptPolicyDecision` call, which is itself a safe no-op
- * for a row it does not recognize as `unattempted`.
+ * the Wisp decision (which re-reads the row and no-ops on anything but a Wisp
+ * candidate) and the ordinary `attemptPolicyDecision` call, which is itself a
+ * safe no-op for a row it does not recognize as `unattempted`.
  *
  * #4464: the SELECT is wrapped rather than left to throw — this runs once
  * per `intent_created` event in a batch, and an unhandled rejection here
  * previously aborted the whole batch instead of degrading just this one
  * event to the existing fail-open path.
  */
-async function loadIntentDecidedVia(intentId: string): Promise<string | null> {
+async function loadIntentCreatedRoute(
+  intentId: string,
+): Promise<{ decidedVia: string | null; triggerKind: string | null } | null> {
   try {
     const [row] = await withSystemDbAccessContext(() =>
       db
-        .select({ decidedVia: actionIntents.decidedVia })
+        .select({ decidedVia: actionIntents.decidedVia, triggerKind: actionIntents.triggerKind })
         .from(actionIntents)
         .where(eq(actionIntents.id, intentId))
         .limit(1),
     );
-    return row?.decidedVia ?? null;
+    return row ? { decidedVia: row.decidedVia ?? null, triggerKind: row.triggerKind ?? null } : null;
   } catch (err) {
-    console.error(`[IntentReleaseWorker] loadIntentDecidedVia failed for intent ${intentId}:`, err);
+    console.error(`[IntentReleaseWorker] loadIntentCreatedRoute failed for intent ${intentId}:`, err);
     captureException(err instanceof Error ? err : new Error(String(err)));
     return null;
   }

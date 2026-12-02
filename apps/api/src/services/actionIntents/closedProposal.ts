@@ -28,12 +28,12 @@ import { and, eq } from 'drizzle-orm';
 import {
   ASSESSMENT_AUTONOMY_REASON_MAX,
   WISP_PROPOSAL_REFUSAL_CODES,
-  isSelectableAssessmentAutonomyLevel,
+  isBuiltAssessmentAutonomyLevel,
   serializeAiOrigin,
   wispAssessmentTriggerKey,
   wispProposalIdempotencyKey,
   wispRefusedErrorCode,
-  type SelectableAssessmentAutonomyLevel,
+  type BuiltAssessmentAutonomyLevel,
   type WispProposalRefusalCode,
 } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -197,8 +197,8 @@ export interface RecordRefusedProposalInput {
   reason: string;
   tier: number;
   refusal: WispProposalRefusalCode;
-  /** Only a level a person may choose today, as for `createActionIntent`. */
-  level: SelectableAssessmentAutonomyLevel;
+  /** A level a grant may store (the built list), as for `createActionIntent`. */
+  level: BuiltAssessmentAutonomyLevel;
   /** The resolver's reason, 1..ASSESSMENT_AUTONOMY_REASON_MAX characters. */
   levelReason: string;
   concernId: string | null;
@@ -279,7 +279,7 @@ export async function recordRefusedProposal(input: RecordRefusedProposalInput): 
   }
   if (!Number.isInteger(input.ordinal) || input.ordinal < 0) invalid('Proposal ordinal must be a non-negative integer');
   if (!REFUSAL_CODE_SET.has(input.refusal)) invalid('Unknown refusal code');
-  if (!isSelectableAssessmentAutonomyLevel(input.level)) invalid('Assessment autonomy level is not selectable');
+  if (!isBuiltAssessmentAutonomyLevel(input.level)) invalid('Assessment autonomy level is not built');
   if (
     typeof input.levelReason !== 'string'
     || input.levelReason.length === 0

@@ -35,6 +35,7 @@ import {
   type WispUnattendedPhase,
 } from '../../services/wisp/unattendedEligibility';
 import {
+  assignUserToOrganization,
   assignUserToPartner,
   createDevice,
   createOrganization,
@@ -171,6 +172,31 @@ export async function checkRow(
     )`);
 }
 
+/**
+ * The admission-time policy snapshot of a run of the baseline agent, as the
+ * run service stores it (the shape creation's guardrail check reads).
+ */
+export function runPolicySnapshot(agentId: string): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    agentId,
+    kind: 'triage',
+    resolvedAt: new Date().toISOString(),
+    effective: {
+      enabled: true,
+      mode: 'shadow',
+      model: null,
+      toolAllowlist: ['manage_services'],
+      protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
+      limits: {},
+      triggers: {},
+      recipients: { userIds: [], roleIds: [] },
+      instructions: null,
+      cooldownSeconds: 900,
+    },
+  };
+}
+
 /** A Wisp assessment run of the baseline agent under the world's grant. */
 export async function seedRun(
   w: Pick<UnattendedWorld, 'agentId' | 'orgId' | 'grantId' | 'revisionId'>,
@@ -186,7 +212,7 @@ export async function seedRun(
         triggerKind: 'schedule',
         dedupeKey: `wisp-unattended-${randomUUID()}`,
         modeAtStart: (over.modeAtStart ?? 'shadow') as never,
-        policySnapshot: { schemaVersion: 1 } as never,
+        policySnapshot: runPolicySnapshot(w.agentId) as never,
         profile: (over.profile ?? 'assessment') as never,
         grantId: w.grantId,
         grantRevisionId: w.revisionId,
@@ -267,7 +293,17 @@ export async function repromote(w: Pick<UnattendedWorld, 'orgId' | 'agentId' | '
   return seedPromotion(w);
 }
 
+/** The world before any proposal exists (Task 5 creates its proposals through the real creation path). */
+export type UnattendedBaseWorld = Omit<UnattendedWorld, 'intentId'>;
+
 export async function seedWorld(opts: WorldOptions = {}): Promise<UnattendedWorld> {
+  const base = await seedBaseWorld(opts);
+  const intentId = await seedIntent(base, base.serviceName);
+  return { ...base, intentId };
+}
+
+/** Everything `seedWorld` seeds except the pending proposal. */
+export async function seedBaseWorld(opts: WorldOptions = {}): Promise<UnattendedBaseWorld> {
   const os = opts.os ?? 'windows';
   const serviceName = opts.serviceName ?? 'Spooler';
   const partner = await createPartner();
@@ -316,9 +352,25 @@ export async function seedWorld(opts: WorldOptions = {}): Promise<UnattendedWorl
   };
   const runId = await seedRun(base);
   const promotionId = await seedPromotion(base);
-  const intentId = await seedIntent({ ...base, runId }, serviceName);
   if (opts.reading ?? true) await checkRow(base, serviceName, 'stopped', -30);
-  return { ...base, runId, promotionId, intentId };
+  return { ...base, runId, promotionId };
+}
+
+/**
+ * Makes the world's `approverId` an org approver (approvals:decide plus the
+ * restart's device permissions), so a proposal fans out to them and they can
+ * decide it through the real approvals route. Returns what a token needs.
+ */
+export async function seedApprover(w: Pick<UnattendedWorld, 'orgId' | 'partnerId' | 'approverId'>): Promise<{ roleId: string; email: string }> {
+  const role = await createRole({ scope: 'organization', orgId: w.orgId, partnerId: w.partnerId });
+  await grantRolePermissions(role!.id, [
+    { resource: 'approvals', action: 'decide' },
+    { resource: 'devices', action: 'read' },
+    { resource: 'devices', action: 'execute' },
+  ]);
+  await assignUserToOrganization(w.approverId, w.orgId, role!.id);
+  const rows = (await getTestDb().execute(sql`SELECT email FROM users WHERE id = ${w.approverId}`)) as unknown as Array<{ email: string }>;
+  return { roleId: role!.id, email: rows[0]!.email };
 }
 
 export async function loadIntent(intentId: string): Promise<WispUnattendedIntent> {
