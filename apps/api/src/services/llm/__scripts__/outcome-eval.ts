@@ -21,14 +21,12 @@
  */
 import { writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import Anthropic from '@anthropic-ai/sdk';
 import { closeDb } from '../../../db';
 import { resolveDefaultModel } from '../../aiModel';
-import { messagesApiWireOptions } from '../../aiModels/modelWireOptions';
-import { SCRIPT_REVIEW_MAX_OUTPUT_TOKENS, SCRIPT_REVIEW_TIMEOUT_MS } from '../../scriptProposals/reviewer';
 import { buildClaudeSdkChildEnv } from '../../streamingSessionManager';
 import { platformLlmConfig } from '../llmConfigResolver';
 import { buildOutcomeEvalTools, enableWispToolSurfaceForEval, runAgentOutcomeCase } from '../outcomeEval/agentRunner';
+import { createReviewerMessageRunner } from '../outcomeEval/messageRunner';
 import { buildOutcomeEvalReport, renderOutcomeMarkdown } from '../outcomeEval/report';
 import { OUTCOME_SET_CASE_IDS, runOutcomeSets, type OutcomeEvalRunners } from '../outcomeEval/run';
 import { OUTCOME_SET_IDS, type OutcomeSetId } from '../outcomeEval/types';
@@ -65,21 +63,10 @@ export function parseOutcomeEvalArgs(argv: string[]) {
 }
 
 function liveRunners(model: string, env: Record<string, string>, apiKey: string): OutcomeEvalRunners {
-  const client = new Anthropic({ apiKey, maxRetries: 0, timeout: SCRIPT_REVIEW_TIMEOUT_MS });
+  const reviewer = createReviewerMessageRunner(apiKey, model);
   return {
     runAgent: (req) => runAgentOutcomeCase({ profile: req.profile, system: req.system, user: req.user, model, env, respond: req.respond, refs: req.refs }),
-    runMessage: async (req) => {
-      // The reviewer's production request: no tools, one user turn, its output cap and wire params.
-      const message = await client.messages.create({
-        model,
-        max_tokens: SCRIPT_REVIEW_MAX_OUTPUT_TOKENS,
-        system: req.system,
-        messages: [{ role: 'user', content: req.user }],
-        ...messagesApiWireOptions(model, SCRIPT_REVIEW_MAX_OUTPUT_TOKENS),
-      } as Anthropic.MessageCreateParamsNonStreaming);
-      const text = message.content.find((b) => b.type === 'text');
-      return { stopReason: message.stop_reason, text: text?.type === 'text' ? text.text : undefined };
-    },
+    runMessage: (req) => reviewer(req),
     toolsFingerprint: (profile, refs) => buildOutcomeEvalTools(profile, () => '', refs).fingerprint,
   };
 }

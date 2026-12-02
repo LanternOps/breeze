@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeFile } from 'node:fs/promises';
 import { closeDb } from '../../../db';
-import Anthropic from '@anthropic-ai/sdk';
+import { createReviewerMessageRunner } from '../outcomeEval/messageRunner';
 import type { OutcomeEvalRunners } from '../outcomeEval/run';
 import { parseOutcomeEvalArgs, resolveEvalKey, runCli } from './outcome-eval';
 
 vi.mock('node:fs/promises', () => ({ writeFile: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('@anthropic-ai/sdk', () => ({ default: vi.fn() }));
+vi.mock('../outcomeEval/messageRunner', () => ({ createReviewerMessageRunner: vi.fn() }));
 vi.mock('../../../db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../db')>()),
   closeDb: vi.fn().mockResolvedValue(undefined),
@@ -40,7 +40,7 @@ describe('outcome-eval CLI', () => {
   it('exits 2 without a key and calls no model', async () => {
     expect(await runCli([])).toBe(2);
     expect(writeFile).not.toHaveBeenCalled();
-    expect(Anthropic).not.toHaveBeenCalled();
+    expect(createReviewerMessageRunner).not.toHaveBeenCalled();
     expect(closeDb).toHaveBeenCalled();
   });
 

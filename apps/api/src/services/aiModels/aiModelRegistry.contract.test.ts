@@ -72,6 +72,9 @@ const MODEL_ID_WIRE_HELPER_ALLOWED_PREFIXES = [
   'apps/api/src/services/aiModels/',
   'apps/api/src/services/llm/providerFidelityHarness.ts',
   'apps/api/src/services/llm/toolCapture/',
+  // #12952: the outcome eval harness (ai:outcome-eval), like toolCapture's
+  // tool eval: an operator key and a model id, no offering to resolve.
+  'apps/api/src/services/llm/outcomeEval/',
 ];
 const literalAllowed = (file: string) =>
   Boolean(MODEL_LITERAL_ALLOWLIST[file]) || Object.keys(MODEL_LITERAL_ALLOWLIST_PREFIXES).some((p) => file.startsWith(p));
