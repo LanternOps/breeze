@@ -89,9 +89,11 @@ const runRow = (n: number, orgId: string, at: Date, over: Record<string, unknown
 const concernRow = (n: number, orgId: string | null, at: Date, over: Record<string, unknown> = {}) => ({
   id: uid(n), orgId, summary: 'Backup failing on FS01', severity: 'high', status: 'open', outcome: null, updatedAt: at, ...over,
 });
+// `reviewOpen` is the SQL term `intentReviewOpenSql` (W03b, D11): true for a live pending row here.
 const intentRow = (n: number, orgId: string, at: Date) => ({
-  id: uid(n), orgId, status: 'pending_approval', targetSummary: 'Restart Print Spooler on FS01', createdAt: at,
+  id: uid(n), orgId, status: 'pending_approval', reviewOpen: true, targetSummary: 'Restart Print Spooler on FS01', createdAt: at,
 });
+const reviewOpenFor = (over: Record<string, unknown>) => ({ reviewOpen: (over.status ?? 'pending_approval') === 'pending_approval' });
 const memoryRow = (n: number, ownerKind: string, ownerOrgId: string | null, at: Date) => ({
   id: uid(n), ownerKind, ownerOrgId, blockType: 'org_fact', subjectKey: 'backup:vendor', status: 'unconfirmed', createdAt: at,
 });
@@ -424,7 +426,7 @@ describe('listActivity — specialist runs (#11084)', () => {
 describe('listActivity — intent rows by state', () => {
   const C9 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
   const intent = (over: Record<string, unknown>) => ({
-    ...intentRow(1, O1, t(1)), targetSummary: 'KIOSK-01', errorCode: null, triggerKey: null, ...over,
+    ...intentRow(1, O1, t(1)), targetSummary: 'KIOSK-01', errorCode: null, triggerKey: null, ...reviewOpenFor(over), ...over,
   });
   const only = async (row: Record<string, unknown>, threadId?: string) => {
     h.rows.action_intents = [row];
@@ -498,7 +500,7 @@ describe('listActivity — Wisp restart outcomes in words (W03b)', () => {
     targetSummary: `manage_services(deviceId=${uid(9)}, action=restart, serviceName=Spooler)`,
     errorCode: null, triggerKey: null, decidedVia: null, triggerKind: 'wisp_assessment',
     wispOpKey: 'manage_services:restart', wispUnattendedReason: null, wispDispatch: null, wispCommandId: null,
-    serviceName: 'Spooler', deviceDisplayName: 'FRONT-DESK', deviceHostname: 'fd-01', ...over,
+    serviceName: 'Spooler', deviceDisplayName: 'FRONT-DESK', deviceHostname: 'fd-01', ...reviewOpenFor(over), ...over,
   });
   const policy = (over: Record<string, unknown>) => restart({ decidedVia: 'policy', wispUnattendedReason: 'authorized', ...over });
   const only = async (row: Record<string, unknown>) => {

@@ -4,12 +4,13 @@
  *
  *   GET   /grants/preview?orgId=&grantId=&unattendedReads=true&assessmentAutonomy= → { scope, ceilingSnapshot, ceilingHash }
  *                                     (w00 A4; #12956 W03b: a built level, pinned in the snapshot and its hash;
- *                                     400 LEVEL_NOT_AVAILABLE when Act within policy is not available)
+ *                                     400 level_not_available when Act within policy is not available. With
+ *                                     grantId the scope is that grant's own; an orgId that differs is 400 scope_mismatch)
  *   POST  /grants                     { orgId, stepUpGrantId } → 201 WispGrantDto
  *   GET   /grants?view=mine|partner   → { grants }
  *   POST  /grants/:id/refresh         { stepUpGrantId, unattendedReads?: true, assessmentAutonomy?: built level } → WispGrantDto
- *                                     (#12956 W03b: the only raise; 400 LEVEL_NOT_AVAILABLE, 409 STEP_UP_UNAVAILABLE
- *                                     (2FA off), 409 GRANT_CHANGED (the grant changed while refreshing))
+ *                                     (#12956 W03b: the only raise; 400 level_not_available, 409 step_up_unavailable
+ *                                     (2FA off), 409 grant_changed (the grant changed while refreshing))
  *   POST  /grants/:id/revoke          → { success: true }
  *   POST  /grants/:id/pause           → WispGrantDto   (grantor; no step-up — pausing never widens)
  *   POST  /grants/:id/resume          → WispGrantDto | 409 NOT_USER_PAUSED
@@ -181,13 +182,14 @@ function errorResponse(c: Context, err: unknown): Response {
       return c.json({ error: err.message, code: err.code.toUpperCase() }, 409);
     case 'settings_out_of_bounds':
       return c.json({ error: err.message, code: 'SETTINGS_OUT_OF_BOUNDS' }, 400);
-    // #12956 W03b (plan D10): raising the assessment autonomy level.
+    // #12956 W03b (plan D10; wave map C3): raising the assessment autonomy
+    // level. The wire codes are the lowercase values C3 names.
     case 'level_not_available':
-      return c.json({ error: err.message, code: 'LEVEL_NOT_AVAILABLE' }, 400);
+    case 'scope_mismatch':
+      return c.json({ error: err.message, code: err.code }, 400);
     case 'step_up_unavailable':
-      return c.json({ error: err.message, code: 'STEP_UP_UNAVAILABLE' }, 409);
     case 'grant_changed':
-      return c.json({ error: err.message, code: 'GRANT_CHANGED' }, 409);
+      return c.json({ error: err.message, code: err.code }, 409);
     // The same bodies as W01's requireEntitlement('wisp'), so mounting that
     // middleware (W04) changes no client contract.
     case 'entitlement_required':
@@ -272,7 +274,9 @@ wispRoutes.get('/grants/preview', zValidator('query', previewQuery), async (c) =
   try {
     const preview = await previewGrantCeiling({
       auth,
-      scope: { partnerId: auth.partnerId!, orgId: orgId ?? null },
+      // A refresh preview (grantId) takes the grant's own scope; an orgId it
+      // names must match it. A create preview without orgId is partner-wide.
+      scope: { partnerId: auth.partnerId!, ...(orgId ? { orgId } : grantId ? {} : { orgId: null }) },
       ...(unattendedReads ? { unattendedReads: true as const } : {}),
       ...(grantId ? { refreshGrantId: grantId } : {}),
       ...(assessmentAutonomy ? { assessmentAutonomy } : {}),

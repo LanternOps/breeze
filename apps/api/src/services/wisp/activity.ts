@@ -56,6 +56,7 @@ import {
   wispRestartNames,
   type WispAttemptCopyRow,
 } from './actionReportCopy';
+import { effectiveIntentStatusSql, intentReviewOpenSql } from './approvalReview';
 import { webDeepLink } from './nudgeLinks';
 import { SPECIALIST_KIND_LABELS, type SpecialistKind } from './specialistPolicy';
 
@@ -371,12 +372,14 @@ function approvalTitle(state: ConcernProposalState, target: string): string {
 }
 
 /**
- * Only a pending row links to the approvals inbox (it lists pending intents
- * only). Any other row links to its concern when its trigger key names one and
- * the caller gave a thread, and has no link otherwise.
+ * Only a row a person can still review links to the approvals inbox (W03b,
+ * D11: a pending intent inside its deadline with a live request; database
+ * time, `intentReviewOpenSql`). Any other row links to its concern when its
+ * trigger key names one and the caller gave a thread, and has no link
+ * otherwise.
  */
-function approvalHref(r: { id: string; status: string; triggerKey: string | null | undefined }, threadId: string | null): string | null {
-  if (r.status === 'pending_approval') return `/approvals#intent-${r.id}`;
+function approvalHref(r: { id: string; reviewOpen: boolean; triggerKey: string | null | undefined }, threadId: string | null): string | null {
+  if (r.reviewOpen) return `/approvals#intent-${r.id}`;
   const concernId = concernIdFromTriggerKey(r.triggerKey);
   return concernId && threadId ? webDeepLink(threadId, concernId) : null;
 }
@@ -407,12 +410,14 @@ async function approvalRows({ ceiling, readable, cursor, take, threadId }: Sourc
   const at = ms(actionIntents.createdAt);
   const rows = await db
     .select({
-      id: actionIntents.id, orgId: actionIntents.orgId, status: actionIntents.status, errorCode: actionIntents.errorCode,
+      // W03b (D11): past its decide-by deadline a pending row reads as the expiry the reaper will write.
+      id: actionIntents.id, orgId: actionIntents.orgId, status: effectiveIntentStatusSql, errorCode: actionIntents.errorCode,
+      reviewOpen: intentReviewOpenSql,
       triggerKey: actionIntents.triggerKey, targetSummary: actionIntents.targetSummary, createdAt: actionIntents.createdAt,
       // W03b (D11): what names a Wisp restart in words and says how an unattended attempt went.
       decidedVia: actionIntents.decidedVia, triggerKind: actionIntents.triggerKind, wispOpKey: actionIntents.wispOpKey,
       wispUnattendedReason: actionIntents.wispUnattendedReason, wispDispatch: actionIntents.wispDispatch,
-      wispCommandId: actionIntents.wispCommandId,
+      wispCommandId: actionIntents.wispCommandId, wispVerification: actionIntents.wispVerification,
       serviceName: sql<string | null>`${actionIntents.arguments} ->> 'serviceName'`,
       deviceDisplayName: devices.displayName, deviceHostname: devices.hostname,
     })
@@ -434,6 +439,7 @@ async function approvalRows({ ceiling, readable, cursor, take, threadId }: Sourc
     wispUnattendedReason: r.wispUnattendedReason ?? null,
     wispDispatch: r.wispDispatch ?? null,
     wispCommandId: r.wispCommandId ?? null,
+    wispVerification: r.wispVerification ?? null,
   });
   // Session A's reason-in-words, loaded only when a withdrawn attempt needs it
   // (its module pulls in the delivery graph).

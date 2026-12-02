@@ -2,36 +2,50 @@
   "status": 200,
   "body": {
     "data": {
-      "orgId": "51135c08-d107-4d63-9b4f-6c2ee097e9d7",
+      "orgId": "b92a2587-59e9-4f2a-ad83-d8b26abab80b",
       "opKey": "manage_services:restart",
-      "grantId": "def64dd9-5cd0-4f7e-a028-57428c8d8b89",
-      "from": "2026-12-01T21:23:34.552Z",
-      "to": "2026-12-02T22:23:34.552Z",
-      "asOf": "2026-12-02T21:23:34.610Z",
+      "grantId": "a0c33b98-8028-4444-bfef-d8941f0ccdd2",
+      "from": "2026-12-01T22:59:23.618Z",
+      "to": "2026-12-02T23:59:23.618Z",
+      "asOf": "2026-12-02T22:59:23.637Z",
       "cohort": 10,
       "authorized": {
         "value": 5,
         "denominator": 6,
-        "missing": 1,
+        "missing": 0,
         "unavailable": null,
         "label": null
       },
       "claimed": {
         "value": 3,
-        "denominator": 5,
+        "denominator": 6,
         "missing": 1,
         "unavailable": null,
         "label": "claim_not_write"
       },
       "deviceResult": {
         "value": 1,
-        "denominator": 3,
-        "missing": 0,
+        "denominator": 6,
+        "missing": 1,
         "unavailable": null,
         "label": null
       },
       "provenHold": {
         "value": 1,
+        "denominator": 6,
+        "missing": 0,
+        "unavailable": null,
+        "label": null
+      },
+      "failedResults": {
+        "value": 0,
+        "denominator": 1,
+        "missing": 1,
+        "unavailable": null,
+        "label": null
+      },
+      "didNotHold": {
+        "value": 0,
         "denominator": 1,
         "missing": 0,
         "unavailable": null,
@@ -93,7 +107,7 @@
       "handedToPerson": {
         "value": 1,
         "denominator": 6,
-        "missing": 1,
+        "missing": 0,
         "unavailable": null,
         "label": "first_gate_only"
       },
@@ -107,6 +121,12 @@
         "unavailable": null,
         "label": null
       },
+      "unattributed": {
+        "population": "org_operation_window",
+        "proposals": 1,
+        "candidates": 1,
+        "askRows": 0
+      },
       "provenHolds": {
         "value": 0,
         "denominator": null,
@@ -118,32 +138,35 @@
       "suspensions": {
         "items": [
           {
-            "intentId": "27d21cee-d67b-4f53-818d-6ec99a60f354",
+            "intentId": "7d06c9c6-575c-408d-af14-cb7916fffa41",
             "kind": "failed",
-            "adverseAt": "2026-11-30T21:23:34.542Z",
+            "adverseAt": "2026-11-30T22:59:23.609Z",
             "acknowledgedAt": null,
             "hoursToAcknowledge": null,
             "breached": true,
             "openBeforeFrom": true
           },
           {
-            "intentId": "7fb91433-f7e7-43f1-b56c-4867c720fccf",
+            "intentId": "daca66c0-4890-4a96-b731-41cedad0289f",
             "kind": "unconfirmed",
-            "adverseAt": "2026-12-02T21:23:34.415Z",
-            "acknowledgedAt": "2026-12-02T21:23:34.447Z",
+            "adverseAt": "2026-12-02T22:59:23.545Z",
+            "acknowledgedAt": "2026-12-02T22:59:23.558Z",
             "hoursToAcknowledge": 0,
             "breached": false,
             "openBeforeFrom": false
           }
         ],
-        "breaches": 1
+        "breaches": 1,
+        "population": "org_operation",
+        "label": "different_population"
       },
       "lateFailureRevocations": {
         "value": 1,
         "denominator": null,
         "missing": 0,
         "unavailable": null,
-        "label": null
+        "label": "different_population",
+        "population": "org_operation"
       },
       "proposedAnyway": {
         "value": null,

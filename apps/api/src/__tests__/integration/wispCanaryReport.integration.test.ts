@@ -24,17 +24,19 @@ import { getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import { eq, sql } from 'drizzle-orm';
-import { AI_AGENT_LIMIT_DEFAULTS, type WispCanaryReportDto } from '@breeze/shared';
+import { eq, sql, type SQL } from 'drizzle-orm';
+import { AI_AGENT_LIMIT_DEFAULTS } from '@breeze/shared';
 import { db, withSystemDbAccessContext } from '../../db';
 import { aiAgentFixWatches, aiAgentRuns, auditLogs, deviceCommands, organizationUsers, wispGrantRevisions, wispGrants } from '../../db/schema';
 import { approvalRequests } from '../../db/schema/approvals';
 import type { NewActionIntent } from '../../db/schema/actionIntents';
 import { createAccessToken } from '../../services/jwt';
 import { reportWispUnattendedAttempt } from '../../services/wisp/actionReports';
+import type { WispCanaryReportWire } from '../../services/wisp/canaryReport';
 import { decideWispUnattended } from '../../services/wisp/unattendedDecision';
 import { deliverWispUnattended } from '../../services/wisp/unattendedDelivery';
 import { wispUnattendedAuditId } from '../../services/wisp/unattendedAudit';
+import { getRequestPoolAdmission } from '../../db/poolAdmission';
 import { indexMounts, loadMountedRouter } from '../helpers/indexMounts';
 import { captureWispTrustFixture } from '../helpers/wispTrustFixtures';
 import { assignUserToOrganization, createRole, createUser, grantRolePermissions } from './db-utils';
@@ -114,7 +116,7 @@ async function auditDecision(w: UnattendedBaseWorld, intentId: string): Promise<
 }
 
 /** A person's answer on an Ask proposal's approval request. */
-async function approvalOf(w: UnattendedBaseWorld, intentId: string, status: 'approved' | 'denied' | 'pending' | 'expired'): Promise<void> {
+async function approvalOf(w: UnattendedBaseWorld, intentId: string, status: 'approved' | 'denied' | 'pending' | 'expired' | 'reported'): Promise<void> {
   await getTestDb().insert(approvalRequests).values({
     userId: w.approverId,
     intentId,
@@ -142,26 +144,102 @@ async function askProposal(w: UnattendedBaseWorld, over: Partial<NewActionIntent
   });
 }
 
-/** A completed, dispatched attempt graded `held`, with its fix watch and W03a's proof (reserve, send, record). */
-async function holdWithProof(w: UnattendedBaseWorld, intentId: string): Promise<void> {
+/** One service check row for `name`, ingested `offsetSec` from `anchor` (computed in SQL, the column's frame). */
+async function checkAt(w: UnattendedBaseWorld, name: string, status: 'running' | 'stopped', anchor: SQL, offsetSec: number): Promise<void> {
+  await getTestDb().execute(sql`
+    INSERT INTO service_process_check_results
+      (org_id, device_id, watch_type, name, status, auto_restart_attempted, auto_restart_succeeded, "timestamp")
+    VALUES (
+      ${w.orgId}, ${w.deviceId}, 'service'::monitoring_watch_type, ${name}, ${status}::check_result_status,
+      false, NULL::boolean,
+      CAST((${anchor}) + make_interval(secs => ${offsetSec}::double precision) AS timestamp)
+    )`);
+}
+
+/**
+ * A completed, dispatched attempt graded `held` by wave 2: its fix watch with
+ * a hold window (claim 3 h ago, recovery 2 h ago, the verdict due 1 h ago) and
+ * the readings that graded it, and (`proof`) W03a's proof recorded the way the
+ * proof read records it (reserve, send, record). `stoppedInside` adds a
+ * stopped reading inside the hold window, which W03a's credit judgment refuses.
+ */
+async function heldWindow(
+  w: UnattendedBaseWorld,
+  intentId: string,
+  name: string,
+  o: { proof: boolean; stoppedInside?: boolean },
+): Promise<void> {
+  await withTriggersOff([sql`UPDATE action_intents SET execution_started_at = clock_timestamp() - interval '3 hours' WHERE id = ${intentId}`]);
   const rows = (await getTestDb().execute(sql`SELECT requesting_agent_run_id AS run FROM action_intents WHERE id = ${intentId}`)) as unknown as Array<{ run: string }>;
   const [watch] = await withSystemDbAccessContext(() => db.insert(aiAgentFixWatches).values({
     orgId: w.orgId, partnerId: w.partnerId, agentId: w.agentId, runId: rows[0]!.run, deviceId: w.deviceId,
     state: 'held_qualified', sourceKind: 'intent', intentId, opKeys: [OP_KEY],
+    recoveryObservedAt: sql`now() - interval '2 hours'` as unknown as Date,
+    dueAt: sql`now() - interval '1 hour'` as unknown as Date,
   }).returning({ id: aiAgentFixWatches.id }));
+  const claimAt = sql`(SELECT execution_started_at FROM action_intents WHERE id = ${intentId})`;
+  const recAt = sql`(SELECT recovery_observed_at FROM ai_agent_fix_watches WHERE id = ${watch!.id})`;
+  const dueAt = sql`(SELECT due_at FROM ai_agent_fix_watches WHERE id = ${watch!.id})`;
+  await checkAt(w, name, 'stopped', claimAt, -300);
+  await checkAt(w, name, 'running', recAt, 0);
+  if (o.stoppedInside) await checkAt(w, name, 'stopped', recAt, 600);
+  await checkAt(w, name, 'running', dueAt, -300);
   await withSystemDbAccessContext(async () => {
     expect(await runSql(sql`UPDATE action_intents SET wisp_verification = 'held' WHERE id = ${intentId}`)).toBe(1);
   });
+  if (!o.proof) return;
   expect(await withSystemDbAccessContext(() => runSql(sql`
     UPDATE ai_agent_fix_watches
        SET wisp_proof_reserved_at = clock_timestamp(),
            wisp_proof_ownership_epoch = (SELECT ownership_epoch FROM devices WHERE id = ${w.deviceId})
      WHERE id = ${watch!.id} AND wisp_proof_reserved_at IS NULL`))).toBe(1);
   const [cmd] = await withSystemDbAccessContext(() => db.insert(deviceCommands)
-    .values({ deviceId: w.deviceId, type: 'get_service', payload: { name: w.serviceName }, status: 'completed' } as never)
+    .values({ deviceId: w.deviceId, type: 'get_service', payload: { name }, status: 'completed' } as never)
     .returning({ id: deviceCommands.id }));
   expect(await withSystemDbAccessContext(() => runSql(sql`
     UPDATE ai_agent_fix_watches SET wisp_proof_command_id = ${cmd!.id} WHERE id = ${watch!.id}`))).toBe(1);
+}
+
+/** A completed, dispatched attempt graded `held`, with its fix watch, a clean hold window and W03a's proof. */
+async function holdWithProof(w: UnattendedBaseWorld, intentId: string): Promise<void> {
+  await heldWindow(w, intentId, w.serviceName, { proof: true });
+}
+
+/**
+ * The claim with a REAL command row: an authorised attempt bound to a
+ * `device_commands` row holding `command` (what the agent's answer, or the
+ * server's own outcome, left there).
+ */
+async function claimWithCommand(
+  w: UnattendedBaseWorld,
+  intentId: string,
+  command: { status: string; result: Record<string, unknown> | null },
+): Promise<string> {
+  const [cmd] = await withSystemDbAccessContext(() => db.insert(deviceCommands)
+    .values({ deviceId: w.deviceId, type: 'manage_services', payload: { action: 'restart' }, status: command.status, result: command.result } as never)
+    .returning({ id: deviceCommands.id }));
+  expect(await withSystemDbAccessContext(() => runSql(sql`
+    UPDATE action_intents
+       SET status = 'executing', execution_started_at = clock_timestamp(), wisp_command_id = ${cmd!.id}
+     WHERE id = ${intentId} AND status = 'approved'`))).toBe(1);
+  return cmd!.id;
+}
+
+/** An act-level proposal for `name` on a fresh run under the world's grant, authorised by D4's statement. */
+async function authorizedProposal(w: UnattendedBaseWorld, name: string = w.serviceName): Promise<string> {
+  const id = await seedIntent({ ...w, runId: await seedRun(w) }, name);
+  await authorize(id);
+  return id;
+}
+
+type CanaryBody = WispCanaryReportWire;
+
+async function canaryOf(token: string, w: Pick<UnattendedBaseWorld, 'orgId' | 'grantId'>, opKey = OP_KEY): Promise<CanaryBody> {
+  const from = new Date(Date.now() - 86_400_000).toISOString();
+  const to = new Date(Date.now() + 3_600_000).toISOString();
+  const res = await get(app, token, canaryPath(w, from, to, opKey));
+  expect(res.status).toBe(200);
+  return (await res.json() as { data: CanaryBody }).data;
 }
 
 /** A second, org-scoped grant of the same partner for the same org (its proposals are not this grant's cohort). */
@@ -316,7 +394,7 @@ describe('GET /ai/agents/wisp-trust/canary (W03b, B30)', () => {
 
     const res = await get(app, c.token, canaryPath(c.w, c.from, c.to));
     expect(res.status).toBe(200);
-    const body = await res.json() as { data: WispCanaryReportDto };
+    const body = await res.json() as { data: WispCanaryReportWire };
     const r = body.data;
 
     expect(r).toMatchObject({ orgId: c.w.orgId, opKey: OP_KEY, grantId: c.w.grantId, from: c.from, to: c.to });
@@ -325,13 +403,17 @@ describe('GET /ai/agents/wisp-trust/canary (W03b, B30)', () => {
     // 10 proposals of this grant in the window; another grant's, the one before
     // the window and the grantless one are not in it.
     expect(r.cohort).toBe(10);
-    // Candidates: handed, authorised (awaiting claim), withdrawn, not sent, unconfirmed, held.
-    // Missing: the grantless act proposal (it cannot be attributed).
-    expect(r.authorized).toEqual({ value: 5, denominator: 6, missing: 1, unavailable: null, label: null });
+    // The four stages, each over ALL candidates: handed, authorised (awaiting
+    // claim), withdrawn, not sent, unconfirmed, held. The grantless proposal
+    // is in none of this grant's numbers: it is reported once, below.
+    expect(r.authorized).toEqual({ value: 5, denominator: 6, missing: 0, unavailable: null, label: null });
     // Claimed: not sent, unconfirmed, held. Missing: the authorised one still awaiting its claim.
-    expect(r.claimed).toEqual({ value: 3, denominator: 5, missing: 1, unavailable: null, label: 'claim_not_write' });
-    expect(r.deviceResult).toEqual({ value: 1, denominator: 3, missing: 0, unavailable: null, label: null });
-    expect(r.provenHold).toEqual({ value: 1, denominator: 1, missing: 0, unavailable: null, label: null });
+    expect(r.claimed).toEqual({ value: 3, denominator: 6, missing: 1, unavailable: null, label: 'claim_not_write' });
+    // A device result: the held one. The unconfirmed one has none on record (missing); the not-sent one was never sent.
+    expect(r.deviceResult).toEqual({ value: 1, denominator: 6, missing: 1, unavailable: null, label: null });
+    expect(r.provenHold).toEqual({ value: 1, denominator: 6, missing: 0, unavailable: null, label: null });
+    expect(r.failedResults).toEqual({ value: 0, denominator: 1, missing: 1, unavailable: null, label: null });
+    expect(r.didNotHold).toEqual({ value: 0, denominator: 1, missing: 0, unavailable: null, label: null });
     expect(r.socketAccepted).toEqual({ value: null, denominator: 3, missing: 0, unavailable: 'not_persisted', label: null });
     expect(r.notSent).toEqual({ value: 1, denominator: 3, missing: 0, unavailable: null, label: null });
     expect(r.couldNotConfirm).toEqual({ value: 1, denominator: 3, missing: 0, unavailable: null, label: null });
@@ -344,13 +426,18 @@ describe('GET /ai/agents/wisp-trust/canary (W03b, B30)', () => {
       sampled: { value: 1, denominator: 4, missing: 2, unavailable: null, label: 'individually_eligible_when_sampled' },
       approved: 1, declined: 0, expired: 0, pending: 0, noApprover: 1, notSampled: 2,
     });
-    expect(r.handedToPerson).toEqual({ value: 1, denominator: 6, missing: 1, unavailable: null, label: 'first_gate_only' });
+    expect(r.handedToPerson).toEqual({ value: 1, denominator: 6, missing: 0, unavailable: null, label: 'first_gate_only' });
     expect(r.handedToPersonByReason).toEqual({ [c.handedReason]: 1 });
+    // The proposal whose run has no grant link: once, under the org, operation and window.
+    expect(r.unattributed).toEqual({ population: 'org_operation_window', proposals: 1, candidates: 1, askRows: 0 });
 
     // Authorised: 5; the not-delivered attempt's final audit entry was never written.
     expect(r.auditComplete).toEqual({ value: 4, denominator: 5, missing: 1, unavailable: null, label: null });
 
-    // Suspensions: the open one from before the window (a breach) and the unconfirmed one, acknowledged at once.
+    // Suspensions: the open one from before the window (a breach) and the
+    // unconfirmed one, acknowledged at once. Every grant's attempts of the
+    // org and operation: labelled as that population.
+    expect(r.suspensions).toMatchObject({ population: 'org_operation', label: 'different_population' });
     expect(r.suspensions.items).toEqual([
       expect.objectContaining({ intentId: rows.outside, kind: 'failed', acknowledgedAt: null, hoursToAcknowledge: null, breached: true, openBeforeFrom: true }),
       expect.objectContaining({ intentId: rows.unconfirmed, kind: 'unconfirmed', breached: false, openBeforeFrom: false }),
@@ -359,7 +446,9 @@ describe('GET /ai/agents/wisp-trust/canary (W03b, B30)', () => {
     expect(r.suspensions.items[1]!.hoursToAcknowledge).toBeLessThan(1);
     expect(r.suspensions.breaches).toBe(1);
 
-    expect(r.lateFailureRevocations).toEqual({ value: 1, denominator: null, missing: 0, unavailable: null, label: null });
+    expect(r.lateFailureRevocations).toEqual({
+      value: 1, denominator: null, missing: 0, unavailable: null, label: 'different_population', population: 'org_operation',
+    });
     expect(r.provenHolds).toEqual({ value: 0, denominator: null, missing: 0, unavailable: null, label: 'different_population', bar: DEFAULT_BAR });
     expect(r.proposedAnyway).toEqual({ value: null, denominator: null, missing: 0, unavailable: 'external', label: 'external' });
     // The real decision reserved the one device; one device at 100% allows one.
@@ -391,9 +480,211 @@ describe('GET /ai/agents/wisp-trust/canary (W03b, B30)', () => {
     // An empty window is a report of zeros over zero, never a missing number.
     const empty = await get(app, token, canaryPath(w, from, to, 'manage_services:stop'));
     expect(empty.status).toBe(200);
-    const r = (await empty.json() as { data: WispCanaryReportDto }).data;
+    const r = (await empty.json() as { data: WispCanaryReportWire }).data;
     expect(r.cohort).toBe(0);
     expect(r.authorized).toEqual({ value: 0, denominator: 0, missing: 0, unavailable: null, label: null });
     expect(r.socketAccepted).toMatchObject({ value: null, unavailable: 'not_persisted' });
+  });
+});
+
+describe('GET /ai/agents/wisp-trust/canary: what each number measures (W03b, B30)', () => {
+  it('the device result is the accepted result on the bound command; the delivery outcome is kept apart', async () => {
+    const w = await seedBaseWorld();
+    armActing(w.orgId);
+    const token = await signIn(w.orgId, w.partnerId);
+
+    // The device answered `completed` and the answer is on the command, but the
+    // attempt was recorded "could not confirm" (the worker stopped before it read it).
+    const answered = await authorizedProposal(w);
+    await claimWithCommand(w, answered, { status: 'completed', result: { status: 'completed', exitCode: 0 } });
+    await endAttempt(answered, 'indeterminate');
+    // Recorded "could not confirm", then the device's failure was accepted late.
+    const lateFailure = await authorizedProposal(w);
+    await claimWithCommand(w, lateFailure, { status: 'failed', result: { status: 'failed', exitCode: 1, error: 'The service did not start' } });
+    await endAttempt(lateFailure, 'indeterminate');
+    // The server's own timeout marker is not a device result.
+    const serverTimeout = await authorizedProposal(w);
+    await claimWithCommand(w, serverTimeout, { status: 'failed', result: { status: 'timeout', timedOutBy: 'server' } });
+    await endAttempt(serverTimeout, 'indeterminate');
+    // Authorised, still waiting for its claim.
+    await authorizedProposal(w);
+
+    const r = await canaryOf(token, w);
+    expect(r.cohort).toBe(4);
+    // Every stage over all four candidates.
+    expect(r.authorized).toEqual({ value: 4, denominator: 4, missing: 0, unavailable: null, label: null });
+    expect(r.claimed).toEqual({ value: 3, denominator: 4, missing: 1, unavailable: null, label: 'claim_not_write' });
+    expect(r.deviceResult).toEqual({ value: 2, denominator: 4, missing: 1, unavailable: null, label: null });
+    expect(r.failedResults).toEqual({ value: 1, denominator: 2, missing: 1, unavailable: null, label: null });
+    // The answered one has no verdict yet: its hold is missing, not failed.
+    expect(r.provenHold).toEqual({ value: 0, denominator: 4, missing: 1, unavailable: null, label: null });
+    expect(r.didNotHold).toEqual({ value: 0, denominator: 1, missing: 1, unavailable: null, label: null });
+    // The delivery outcome as recorded: all three claims could not be confirmed.
+    expect(r.couldNotConfirm).toEqual({ value: 3, denominator: 3, missing: 0, unavailable: null, label: null });
+    expect(r.notSent).toEqual({ value: 0, denominator: 3, missing: 0, unavailable: null, label: null });
+  });
+
+  it('a proven hold is W03a credit judged at the report: a stopped reading in the hold window is not one; a held watch without proof is missing', async () => {
+    const w = await seedBaseWorld();
+    armActing(w.orgId);
+    const token = await signIn(w.orgId, w.partnerId);
+    const completed = { status: 'completed', result: { status: 'completed', exitCode: 0 } };
+
+    const clean = await authorizedProposal(w, 'CleanSvc');
+    await claimWithCommand(w, clean, completed);
+    await endAttempt(clean, 'dispatched', 'completed');
+    await heldWindow(w, clean, 'CleanSvc', { proof: true });
+
+    const dirty = await authorizedProposal(w, 'DirtySvc');
+    await claimWithCommand(w, dirty, completed);
+    await endAttempt(dirty, 'dispatched', 'completed');
+    await heldWindow(w, dirty, 'DirtySvc', { proof: true, stoppedInside: true });
+
+    const unproven = await authorizedProposal(w, 'UnprovenSvc');
+    await claimWithCommand(w, unproven, completed);
+    await endAttempt(unproven, 'dispatched', 'completed');
+    await heldWindow(w, unproven, 'UnprovenSvc', { proof: false });
+
+    const r = await canaryOf(token, w);
+    expect(r.deviceResult).toEqual({ value: 3, denominator: 3, missing: 0, unavailable: null, label: null });
+    expect(r.provenHold).toEqual({ value: 1, denominator: 3, missing: 1, unavailable: null, label: null });
+    expect(r.didNotHold).toEqual({ value: 0, denominator: 3, missing: 0, unavailable: null, label: null });
+  });
+
+  it('proposals with no grant link are reported once, under the org, operation and window, never as a grant\'s missing data', async () => {
+    const w = await seedBaseWorld();
+    armActing(w.orgId);
+    const token = await signIn(w.orgId, w.partnerId);
+    await seedIntent({ ...w, runId: await grantlessRun(w) }, w.serviceName);
+    await seedIntent({ ...w, runId: await grantlessRun(w) }, w.serviceName, { assessmentAutonomy: 'ask', assessmentAutonomyReason: 'grant_live:ask' });
+    // A second grant of the org with no proposals at all.
+    const other = await otherGrantOf(w);
+
+    const empty = await canaryOf(token, { orgId: w.orgId, grantId: other.grantId });
+    expect(empty.cohort).toBe(0);
+    expect(empty.authorized).toEqual({ value: 0, denominator: 0, missing: 0, unavailable: null, label: null });
+    expect(empty.handedToPerson).toMatchObject({ value: 0, denominator: 0, missing: 0 });
+    expect(empty.askSample.sampled).toMatchObject({ value: 0, denominator: 0, missing: 0 });
+    expect(empty.unattributed).toEqual({ population: 'org_operation_window', proposals: 2, candidates: 1, askRows: 1 });
+
+    const own = await canaryOf(token, w);
+    expect(own.authorized).toMatchObject({ denominator: 0, missing: 0 });
+    expect(own.unattributed).toEqual({ population: 'org_operation_window', proposals: 2, candidates: 1, askRows: 1 });
+  });
+
+  it('a legacy attempt (no stored operation key) that still blocks the operation is listed among the suspensions', async () => {
+    const w = await seedBaseWorld();
+    armActing(w.orgId);
+    const token = await signIn(w.orgId, w.partnerId);
+    const legacyFailure = async (args: Record<string, unknown>): Promise<string> => {
+      const id = await seedIntent({ ...w, runId: await seedRun(w) }, w.serviceName, {
+        assessmentAutonomy: 'ask', assessmentAutonomyReason: 'grant_live:ask',
+        status: 'executing', decidedVia: 'web', decidedByUserId: w.approverId, executionStartedAt: new Date(Date.now() - 60_000),
+        wispOpKey: null, wispEffectKey: null, arguments: args,
+      });
+      expect(await withSystemDbAccessContext(() => runSql(sql`
+        UPDATE action_intents SET status = 'failed', executed_at = now(), error_code = 'execution_error'
+         WHERE id = ${id}`))).toBe(1);
+      await withTriggersOff([sql`
+        UPDATE action_intents
+           SET created_at = created_at - interval '2 days', status_changed_at = status_changed_at - interval '2 days',
+               executed_at = executed_at - interval '2 days'
+         WHERE id = ${id}`]);
+      return id;
+    };
+    const legacy = await legacyFailure({ action: 'restart', serviceName: w.serviceName });
+    // The same tool, another operation (keyed from its stored arguments): not this operation's suspension.
+    await legacyFailure({ action: 'stop', serviceName: w.serviceName });
+
+    const r = await canaryOf(token, w);
+    expect(r.suspensions.items).toEqual([
+      expect.objectContaining({ intentId: legacy, kind: 'failed', acknowledgedAt: null, breached: true, openBeforeFrom: true }),
+    ]);
+  });
+
+  it('audit completeness expects the attempt phase\'s entry once an executing attempt owes it; a direct final report stays complete', async () => {
+    const w = await seedBaseWorld();
+    armActing(w.orgId);
+    const token = await signIn(w.orgId, w.partnerId);
+
+    const executing = await authorizedProposal(w);
+    await claim(executing);
+    await auditDecision(w, executing);
+    const before = await canaryOf(token, w);
+    expect(before.auditComplete, 'the attempt phase is owed and not yet written').toEqual({ value: 0, denominator: 1, missing: 1, unavailable: null, label: null });
+
+    expect(await reportWispUnattendedAttempt(executing)).toMatchObject({ outcome: 'reported', phase: 'attempt' });
+    const after = await canaryOf(token, w);
+    expect(after.auditComplete).toEqual({ value: 1, denominator: 1, missing: 0, unavailable: null, label: null });
+
+    // Ended before the attempt phase was reported: straight to the final report.
+    const direct = await authorizedProposal(w, 'DirectSvc');
+    await claim(direct);
+    await endAttempt(direct, 'dispatched', 'completed');
+    await auditDecision(w, direct);
+    expect(await reportWispUnattendedAttempt(direct)).toMatchObject({ outcome: 'reported', phase: 'final' });
+    const both = await canaryOf(token, w);
+    expect(both.auditComplete).toEqual({ value: 2, denominator: 2, missing: 0, unavailable: null, label: null });
+  });
+
+  it('a person reporting a sampled Ask proposal as suspicious is a decline, whatever its expired siblings', async () => {
+    const w = await seedBaseWorld();
+    armActing(w.orgId);
+    const token = await signIn(w.orgId, w.partnerId);
+    const ask = await askProposal(w);
+    expect(await decideWispUnattended(ask)).not.toBe('not_candidate');
+    expect(await reasonOf(ask)).toBe('sample:level:recorded');
+    await approvalOf(w, ask, 'reported');
+    await approvalOf(w, ask, 'expired');
+    await approvalOf(w, ask, 'expired');
+
+    const r = await canaryOf(token, w);
+    expect(r.askSample).toMatchObject({ approved: 0, declined: 1, expired: 0, pending: 0 });
+  });
+
+  it('the window is validated, filtered and echoed at one precision (milliseconds)', async () => {
+    const w = await seedBaseWorld();
+    const token = await signIn(w.orgId, w.partnerId);
+    const to = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const toIso = to.toISOString();
+    const ninetyDays = 90 * 86_400_000;
+    // Finer than a millisecond: refused, never rounded one way for the check and another for the filter.
+    const startIso = new Date(to.getTime() - ninetyDays).toISOString();
+    for (const [from, until] of [
+      // A positive window shorter than a millisecond.
+      ['2026-01-01T00:00:00.0001Z', '2026-01-01T00:00:00.0009Z'],
+      // 90 days and 0.9 ms: over the limit, though both ends read to the millisecond are exactly 90 days apart.
+      [startIso, toIso.replace('.000Z', '.0009Z')],
+      [startIso.replace('.000Z', '.000001Z'), toIso],
+    ] as const) {
+      const res = await get(app, token, canaryPath(w, from, until));
+      expect(res.status, `${from} .. ${until}`).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'invalid_window' });
+    }
+    const over = await get(app, token, canaryPath(w, new Date(to.getTime() - ninetyDays - 1).toISOString(), toIso));
+    expect(over.status).toBe(400);
+    expect(await over.json()).toMatchObject({ code: 'window_too_long' });
+    // Exactly 90 days, the start given with an offset: accepted and echoed in UTC at milliseconds.
+    const from = new Date(to.getTime() - ninetyDays);
+    const offsetFrom = `${new Date(from.getTime() + 2 * 3_600_000).toISOString().slice(0, 23)}+02:00`;
+    const ok = await get(app, token, canaryPath(w, offsetFrom, toIso));
+    expect(ok.status).toBe(200);
+    expect((await ok.json() as { data: CanaryBody }).data).toMatchObject({ from: from.toISOString(), to: toIso });
+  });
+
+  it('the report reads in its own transaction: the request holds no other connection while it does', async () => {
+    const w = await seedBaseWorld();
+    const token = await signIn(w.orgId, w.partnerId);
+    const admission = getRequestPoolAdmission();
+    expect(admission, 'the request pool gate is registered').not.toBeNull();
+    const acquire = vi.spyOn(admission!, 'acquire');
+    try {
+      await canaryOf(token, w);
+      expect(acquire).toHaveBeenCalled();
+      const nested = acquire.mock.calls.filter(([, options]) => options?.nested === true).map(([label]) => label);
+      expect(nested, 'no permit is taken while the request already holds one').toEqual([]);
+    } finally {
+      acquire.mockRestore();
+    }
   });
 });

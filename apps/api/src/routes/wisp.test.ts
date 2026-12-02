@@ -621,6 +621,16 @@ describe('W03b: preview and refresh carry the level', () => {
     expect(h.svc.previewGrantCeiling).not.toHaveBeenCalled();
   });
 
+  it("preview: with grantId the scope names an org only when the query does (the service takes the grant's own); without it, no orgId is partner-wide", async () => {
+    h.svc.previewGrantCeiling.mockResolvedValue({ scope: {}, ceilingSnapshot: {}, ceilingHash: 'a'.repeat(64) });
+    await buildApp().request(`/wisp/grants/preview?grantId=${GRANT_ID}`);
+    expect(h.svc.previewGrantCeiling.mock.calls[0]![0].scope).toEqual({ partnerId: PARTNER });
+    await buildApp().request(`/wisp/grants/preview?grantId=${GRANT_ID}&orgId=${ORG}`);
+    expect(h.svc.previewGrantCeiling.mock.calls[1]![0].scope).toEqual({ partnerId: PARTNER, orgId: ORG });
+    await buildApp().request('/wisp/grants/preview');
+    expect(h.svc.previewGrantCeiling.mock.calls[2]![0].scope).toEqual({ partnerId: PARTNER, orgId: null });
+  });
+
   it('preview: no level named → none passed (the service copies the current pin)', async () => {
     h.svc.previewGrantCeiling.mockResolvedValue({ scope: {}, ceilingSnapshot: {}, ceilingHash: 'a'.repeat(64) });
     await buildApp().request(`/wisp/grants/preview?grantId=${GRANT_ID}`);
@@ -653,9 +663,11 @@ describe('W03b: preview and refresh carry the level', () => {
   });
 
   it.each([
-    ['level_not_available', 400, 'LEVEL_NOT_AVAILABLE'],
-    ['step_up_unavailable', 409, 'STEP_UP_UNAVAILABLE'],
-    ['grant_changed', 409, 'GRANT_CHANGED'],
+    // Wave map C3: these wire codes are lowercase.
+    ['level_not_available', 400, 'level_not_available'],
+    ['step_up_unavailable', 409, 'step_up_unavailable'],
+    ['grant_changed', 409, 'grant_changed'],
+    ['scope_mismatch', 400, 'scope_mismatch'],
   ] as const)('maps %s to %i %s in the existing envelope', async (code, status, wire) => {
     h.svc.refreshGrant.mockRejectedValueOnce(new WispGrantError(code, 'In words.'));
     const res = await post(buildApp(), `/wisp/grants/${GRANT_ID}/refresh`, { stepUpGrantId: STEP_UP, assessmentAutonomy: 'act_within_policy' });

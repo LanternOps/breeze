@@ -194,11 +194,6 @@ interface AuthorizedApproval {
    * terminal outcome to report.
    */
   intent?: typeof actionIntents.$inferSelect | null;
-  /**
-   * W03b (D2): a policy-decided Wisp attempt still in progress, listed
-   * read-only in Pending and never counted by `GET /pending/count`.
-   */
-  wispInProgress?: true;
 }
 
 /**
@@ -521,9 +516,9 @@ async function resolveRowLiveAuthorization(
  * W03b (plan D2 "Approvals views", D11): a Wisp proposal Breeze's policy
  * decided (`decided_via = 'policy'`, `wisp_unattended_reason = 'authorized'`)
  * while it is authorised or being sent. The decision expired every person's
- * request for it in the same transaction, so nobody can decide it any more;
- * both views list it as a read-only entry (`wispHandled`), and the
- * needs-action count (`GET /pending/count`) never counts it.
+ * request for it in the same transaction, so nobody can decide it any more:
+ * Pending (and so `GET /pending/count`) no longer lists it, and Recent lists
+ * it as a read-only entry (`wispHandled`).
  */
 const wispInProgressIntent = and(
   eq(actionIntents.triggerKind, 'wisp_assessment'),
@@ -531,11 +526,6 @@ const wispInProgressIntent = and(
   eq(actionIntents.wispUnattendedReason, WISP_UNATTENDED_AUTHORIZED),
   inArray(actionIntents.status, ['approved', 'executing']),
 );
-
-/** `wispInProgressIntent`, on a row already read. */
-function isWispInProgress(intent: ActionIntent): boolean {
-  return isPolicyAuthorizedWispAttempt(intent) && (intent.status === 'approved' || intent.status === 'executing');
-}
 
 /**
  * The full, already-live-authorized set of this caller's pending approval
@@ -565,12 +555,10 @@ async function fetchAuthorizedPendingApprovals(
           and(
             eq(approvalRequests.userId, userId),
             isNull(approvalRequests.targetRemovedAt),
-            or(
-              and(eq(approvalRequests.status, 'pending'), gt(approvalRequests.expiresAt, new Date())),
-              // W03b (D2): a policy-decided Wisp attempt still in progress,
-              // listed read-only (its request was expired by the decision).
-              wispInProgressIntent,
-            ),
+            // W03b (D2, D11; wave map C8): a Wisp attempt Breeze's policy
+            // decided is never listed here: its requests were expired by the
+            // decision, and its read-only entry lives in Recent only.
+            and(eq(approvalRequests.status, 'pending'), gt(approvalRequests.expiresAt, new Date())),
           ),
         )
         .orderBy(desc(approvalRequests.createdAt), desc(approvalRequests.id)),
@@ -582,21 +570,6 @@ async function fetchAuthorizedPendingApprovals(
   const intentlessRowAuthorizer = await makeIntentlessRowAuthorizer(userId, rows.map(({ approval }) => approval));
   const authorized: AuthorizedApproval[] = [];
   for (const { approval, intent } of rows) {
-    if (intent && isWispInProgress(intent)) {
-      // Nobody can decide it any more, so the pending-status gate does not
-      // apply: the Recent view's identity/permission rule decides visibility.
-      if (await isIntentRowVisibleToUser(intent, userId, orgDecideAuthorizer, agentDecideAuthorizer)) {
-        authorized.push({
-          approval,
-          approvalScope: intent.approvalScope ?? null,
-          attribution: toIntentAttribution(intent),
-          targetRef: toIntentTargetRef(intent),
-          intent,
-          wispInProgress: true,
-        });
-      }
-      continue;
-    }
     if (!approval.intentId) {
       // A PAM or diagnostic read grant row is offered only to a caller who
       // can still decide it.
@@ -896,8 +869,7 @@ approvalRoutes.get('/pending', async (c) => {
  * own system context (`runOutsideDbContext`), so call it outside any held one.
  */
 export async function countAuthorizedPendingApprovals(userId: string): Promise<number> {
-  // W03b (D2): an in-progress Wisp entry needs no action, so it is not counted.
-  return (await fetchAuthorizedPendingApprovals(userId)).filter((r) => !r.wispInProgress).length;
+  return (await fetchAuthorizedPendingApprovals(userId)).length;
 }
 
 approvalRoutes.get('/pending/count', async (c) => {

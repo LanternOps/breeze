@@ -308,6 +308,8 @@ export const ceilingRefusal = (c: Context, reason: 'inactive' | 'corrupt') =>
 
 export type GrantForPayload = {
   id: string;
+  /** #12956 W03b (B11, B30): the selectable levels follow the grantor's live reach. */
+  grantorUserId: string;
   status: WispGrantStatus;
   orgId: string | null;
   expiresAt: Date;
@@ -330,7 +332,7 @@ export async function threadPayload(partnerId: string, thread: WispThread, grant
     firstLookPostTimes(thread.id),
   ]);
   // #12956 W03b (B11): the same helper as the grants route's DTO, so the two cannot diverge.
-  const selectable = (await assessmentAutonomySelectable([grant])).get(grant.id) ?? [...ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS];
+  const selectable = (await assessmentAutonomySelectable([{ ...grant, partnerId }])).get(grant.id) ?? [...ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS];
   return {
     thread: threadDto(thread),
     focusOrgName,
@@ -399,7 +401,8 @@ wispThreadRoutes.get('/', zValidator('query', threadQuery), async (c) => {
 wispThreadRoutes.get('/:id', async (c) => {
   const own = await loadOwnThread(c);
   if (!own) return c.json(NOT_FOUND, 404);
-  return c.json({ data: await threadPayload(partnerIdOf(authOf(c)), own.thread, { ...own.grant }) });
+  // loadOwnThread only answers the caller's own thread: its grantor is the caller.
+  return c.json({ data: await threadPayload(partnerIdOf(authOf(c)), own.thread, { ...own.grant, grantorUserId: authOf(c).user.id }) });
 });
 
 /** The live line names an org: show it only while that org is still inside the grant's live ceiling. */

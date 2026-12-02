@@ -22,6 +22,7 @@ import { db } from '../../db';
 import { wispConcerns } from '../../db/schema/wispConcerns';
 import { wispThreadPosts, type WispThreadPostKind } from '../../db/schema/wispThreadPosts';
 import { inSystemContext } from './grantAuthority';
+import { wispUnattendedAuditId } from './unattendedAudit';
 
 export type ThreadPostKind = WispThreadPostKind;
 
@@ -84,6 +85,34 @@ export function specialistResultDedupeKey(runId: string, status: string): string
  */
 export function isSpecialistReportPost(kind: string, dedupeKey: string | null): boolean {
   return kind === 'specialist_result' && dedupeKey !== null && dedupeKey.startsWith(SPECIALIST_RESULT_KEY_PREFIX);
+}
+
+/**
+ * #12956 W03b (plan D12): the after-action posts of one unattended attempt:
+ * the `final` report, and at most one `follow_up` when a later fact (the fix
+ * watch's verdict, or a failure learned late) must reach the person. Each is
+ * written with exactly one audit row, whose id derives from the intent and
+ * the part, so a reader can go from the post to the authorisation that
+ * produced it (the timeline's `provenance`).
+ */
+export type WispActionReportPart = 'final' | 'follow_up';
+
+const ACTION_REPORT_KEY_PREFIX = 'wisp.action_report:';
+const ACTION_REPORT_KEY_RE = /^wisp\.action_report:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(final|follow_up)$/;
+
+export function wispActionReportDedupeKey(intentId: string, part: WispActionReportPart): string {
+  return `${ACTION_REPORT_KEY_PREFIX}${intentId}:${part}`;
+}
+
+/** The audit row an after-action post was written with (UUID v5 of the intent, the part and `reported`). */
+export function wispActionReportAuditId(intentId: string, part: WispActionReportPart): string {
+  return wispUnattendedAuditId(intentId, part, 'reported');
+}
+
+/** The intent and part an after-action post's dedupe key names; null for any other key. */
+export function parseWispActionReportDedupeKey(key: string): { intentId: string; part: WispActionReportPart } | null {
+  const m = ACTION_REPORT_KEY_RE.exec(key);
+  return m ? { intentId: m[1]!, part: m[2] as WispActionReportPart } : null;
 }
 
 export type FirstLookPostTimes = { firstLookAt: string | null; couldntLookAt: string | null };

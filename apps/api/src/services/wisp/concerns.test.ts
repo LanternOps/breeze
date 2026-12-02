@@ -136,6 +136,8 @@ const intentRow = (over: Record<string, unknown> = {}) => ({
   actionName: 'manage_services', targetSummary: 'KIOSK-01', statusChangedAt: CHANGED, createdAt: AT,
   wispVerification: null, wispOpKey: null, ...over,
 });
+/** W03b (D11): the label read's rows for `intentId`: one person's request, live (pending, unexpired) unless said otherwise. */
+const requestRows = (intentId: string, live = true, actionLabel = 'Restart the print spooler on KIOSK-01') => [{ intentId, actionLabel, live }];
 /** The stored arguments, read only for a shown intent with no approval label (#12978). */
 const SPOOLER_ARGS = { deviceId: D1, action: 'restart', serviceName: 'Spooler' };
 
@@ -468,6 +470,7 @@ describe('listConcernsForCeiling', () => {
       },
     ]);
     h.selectRows.push([intentRow({ status: 'pending_approval' })]);
+    h.selectRows.push(requestRows(I1));
     const out = await listConcernsForCeiling(ceiling());
     expect(out[0]).toMatchObject({
       id: C1, subject: { kind: 'ticket', id: S1 }, approvalIntentId: I1, createdAt: at.toISOString(),
@@ -507,6 +510,8 @@ describe('listConcernsForCeiling — the linked proposal', () => {
   ] as const)('a %s intent (error %s) → state %s; approval link only while pending (%s)', async (status, errorCode, state, linked) => {
     h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
     h.selectRows.push([intentRow({ status, errorCode })]);
+    // A live request in every case: only a pending intent is linked.
+    h.selectRows.push(requestRows(I1));
     const [c] = await listConcernsForCeiling(ceiling());
     expect(c!.proposal?.state).toBe(state);
     expect(c!.approvalIntentId).toBe(linked ? I1 : null);
@@ -594,13 +599,22 @@ describe('listConcernsForCeiling — the linked proposal', () => {
     expect(h.calls).toEqual(['system', 'select']);
   });
 
+  it('a pending intent nobody can review any more (deadline passed or no live request, database time) offers no approval link', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([intentRow({ status: 'pending_approval' })]);
+    h.selectRows.push(requestRows(I1, false));
+    const [c] = await listConcernsForCeiling(ceiling());
+    expect(c!.approvalIntentId).toBeNull();
+  });
+
   it('reads every linked intent in ONE query inside the same system context', async () => {
     const I2 = '66666666-6666-4666-8666-666666666666';
     h.selectRows.push([concernRow({ approvalIntentId: I1 }), concernRow({ approvalIntentId: I2 }, { id: 'c2' })]);
     h.selectRows.push([intentRow({ status: 'pending_approval' }), intentRow({ id: I2, status: 'rejected' })]);
+    h.selectRows.push(requestRows(I1));
     const out = await listConcernsForCeiling(ceiling());
-    // Then the approval labels of the shown intents, and the arguments of
-    // those with none (#12978).
+    // Then the approval labels of the shown intents (with whether a request
+    // is live), and the arguments of those with none (#12978).
     expect(h.calls).toEqual(['system', 'select', 'select', 'select', 'select']);
     const { sql: text, params } = render(h.selectWheres[1]);
     expect(text).toContain('"action_intents"."id" in');
@@ -721,7 +735,7 @@ describe('listConcernsForCeiling — verification and the not-run reason (W02)',
   /** A completed, keyed Wisp restart. */
   const done = (over: Record<string, unknown> = {}) =>
     intentRow({ status: 'completed', wispOpKey: 'manage_services:restart', ...over });
-  const label = (intentId = I1) => ({ intentId, actionLabel: 'Restart service "Spooler" on KIOSK-01' });
+  const label = (intentId = I1) => ({ intentId, actionLabel: 'Restart service "Spooler" on KIOSK-01', live: true });
 
   it.each(['held', 'did_not_hold', 'unknown'] as const)('a written verdict (%s) wins over a running watch', async (verdict) => {
     h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
@@ -928,7 +942,7 @@ describe('listConcernsForCeiling — proposal.attempt (W03b)', () => {
     },
     r: null,
   });
-  const label = (intentId = I1) => ({ intentId, actionLabel: 'Restart service "Spooler" on KIOSK-01' });
+  const label = (intentId = I1) => ({ intentId, actionLabel: 'Restart service "Spooler" on KIOSK-01', live: true });
   const policy = (over: Record<string, unknown> = {}) => intentRow({
     decidedVia: 'policy', triggerKind: 'wisp_assessment', wispUnattendedReason: 'authorized',
     wispDispatch: null, wispCommandId: null, wispOpKey: 'manage_services:restart', ...over,

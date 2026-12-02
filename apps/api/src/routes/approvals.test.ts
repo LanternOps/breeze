@@ -5442,13 +5442,13 @@ describe('W03b: policy-decided Wisp attempts in the approvals views', () => {
     vi.mocked(db.select).mockReturnValue(node);
   }
 
-  it.each(['approved', 'executing'])('Pending lists an %s attempt read-only; the count excludes it', async (status) => {
+  it.each(['approved', 'executing'])('Pending never lists an %s attempt (policy has won; it lives in Recent); the count excludes it', async (status) => {
     const person = { approval: buildPendingApproval({ id: 'a-person' }), intent: null };
     const row = wispRow(status, status === 'executing' ? { wispDispatch: 'pending', wispCommandId: 'cmd-1' } : {});
+    // Even a row the query returned is refused by the live-authorization rule (its intent is no longer pending).
     mockJoin([row, person]);
     const body = await (await buildApp().request('/approvals/pending')).json();
-    const wisp = body.approvals.find((a: { id: string }) => a.id === `a-wisp-${status}`);
-    expect(wisp.wispHandled).toEqual({ state: 'in_progress', sentence: IN_PROGRESS });
+    expect(body.approvals.find((a: { id: string }) => a.id === `a-wisp-${status}`)).toBeUndefined();
     expect(body.approvals.find((a: { id: string }) => a.id === 'a-person').wispHandled).toBeNull();
 
     mockJoin([row, person]);

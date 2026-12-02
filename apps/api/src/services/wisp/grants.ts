@@ -11,7 +11,9 @@
  * Context discipline:
  *   - caller-facing create / refresh / revoke / settings / user pause+resume /
  *     list run in the caller's REQUEST DB context — RLS (self-only INSERT) and
- *     the wisp_grants_update_guard trigger are part of the contract;
+ *     the wisp_grants_update_guard trigger are part of the contract. Refresh and
+ *     settings write in a transaction of their own under that same context,
+ *     with their audit row (changeGrantWithAudit, #12956 W03b);
  *   - pauseGrant / resumeGrant / getActiveGrantForUser / wideningAvailable run
  *     in SYSTEM context: their callers are workers and the reconciler, and
  *     every read is equality-keyed on the ids the caller already holds.
@@ -29,13 +31,14 @@ import {
 } from '@breeze/shared';
 import { isPgUniqueViolation } from '@breeze/shared/pgErrors';
 import { wispActingAvailable } from '../../config/env';
-import { db } from '../../db';
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbAccessContext } from '../../db';
+import { auditLogs } from '../../db/schema/audit';
 import { wispGrantRevisions, wispGrants } from '../../db/schema/wisp';
 import type { WispCeilingSnapshot, WispGrantPauseReason, WispGrantRow, WispGrantStatus } from '../../db/schema/wisp';
 import { hasSatisfiedMfa, type AuthContext } from '../../middleware/auth';
 import { ENABLE_2FA } from '../../routes/auth/schemas';
-import { createAuditLogAsync } from '../auditService';
-import { ANONYMOUS_ACTOR_ID } from '../auditEvents';
+import { createAuditLogAsync, markRequestAuditWritten } from '../auditService';
+import { ANONYMOUS_ACTOR_ID, buildAuditLogParams, requestLikeFromSnapshot } from '../auditEvents';
 import { getUserEpochs } from '../authEpochs';
 import { consumeStepUpGrant, wispGrantResourceDigest } from '../mfaStepUpGrant';
 import { canManagePartnerWidePolicies } from '../partnerWideAccess';
@@ -45,6 +48,7 @@ import {
   ceilingSnapshotHash,
   computeLiveHumanTerm,
   inSystemContext,
+  intersectSnapshotWithLive,
   wispCeilingSnapshotSchema,
   type LiveHumanTerm,
 } from './grantAuthority';
@@ -109,7 +113,9 @@ export type WispGrantErrorCode =
   /** W03b (#12956, B27): pinning a level above Ask needs a real second factor, and this deployment has 2FA off. */
   | 'step_up_unavailable'
   /** W03b (#12956, B27): the grant's status, unattended reads, revision or level changed while refreshing. */
-  | 'grant_changed';
+  | 'grant_changed'
+  /** W03b (#12956, B11/B27): a refresh preview named an organization other than the grant's own scope. */
+  | 'scope_mismatch';
 
 export class WispGrantError extends Error {
   constructor(public readonly code: WispGrantErrorCode, message: string) {
@@ -223,32 +229,60 @@ function reachOf(orgId: string | null, pinnedOrgIds: readonly string[]): readonl
   return orgId !== null ? [orgId] : pinnedOrgIds;
 }
 
-function stringsOf(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
-}
-
 /**
  * `assessmentAutonomySelectable` for each grant, keyed by grant id: the
- * serialisers' answer. A partner-wide grant's reach is its current revision's
- * `orgIds`, read in ONE statement in the caller's context (so a revision the
- * caller's own request just wrote is seen); an org-scoped grant needs no read.
+ * serialisers' answer, from the grant's CURRENT reach (B11, B30): its current
+ * revision's pinned orgs intersected with the grantor's LIVE reach
+ * (`intersectSnapshotWithLive`, the intersection `resolveGrantCeiling` uses),
+ * clamped to the scope org for an org-scoped grant. An org the grantor no
+ * longer reaches never offers Act, however the revision pinned it.
+ *
+ * The revisions are read in ONE statement in the caller's context (so a
+ * revision the caller's own request just wrote is seen). The live term is
+ * computed only for a grant whose pinned reach could offer Act at all, once
+ * per grantor; a grant with no readable revision, or whose grantor's live term
+ * fails, offers Record only and Ask.
  */
 export async function assessmentAutonomySelectable(
-  grants: ReadonlyArray<{ id: string; orgId: string | null; currentRevisionId: string | null }>,
+  grants: ReadonlyArray<{ id: string; partnerId: string; grantorUserId: string; orgId: string | null; currentRevisionId: string | null }>,
 ): Promise<Map<string, BuiltAssessmentAutonomyLevel[]>> {
-  const wideRevisionIds = [...new Set(grants.flatMap((g) => (g.orgId === null && g.currentRevisionId ? [g.currentRevisionId] : [])))];
-  const pinnedOrgIds = new Map<string, string[]>();
-  if (wideRevisionIds.length > 0) {
+  const revisionIds = [...new Set(grants.flatMap((g) => (g.currentRevisionId ? [g.currentRevisionId] : [])))];
+  const snapshots = new Map<string, WispCeilingSnapshot>();
+  if (revisionIds.length > 0) {
     const rows = await db
-      .select({ id: wispGrantRevisions.id, orgIds: sql<unknown>`${wispGrantRevisions.ceilingSnapshot}->'orgIds'` })
+      .select({ id: wispGrantRevisions.id, grantId: wispGrantRevisions.grantId, ceilingSnapshot: wispGrantRevisions.ceilingSnapshot })
       .from(wispGrantRevisions)
-      .where(inArray(wispGrantRevisions.id, wideRevisionIds));
-    for (const row of rows) pinnedOrgIds.set(row.id, stringsOf(row.orgIds));
+      .where(inArray(wispGrantRevisions.id, revisionIds));
+    for (const row of rows) {
+      const parsed = wispCeilingSnapshotSchema.safeParse(row.ceilingSnapshot);
+      if (parsed.success) snapshots.set(`${row.grantId}:${row.id}`, parsed.data as WispCeilingSnapshot);
+    }
   }
-  return new Map(grants.map((g) => [
-    g.id,
-    assessmentAutonomySelectableForReach(reachOf(g.orgId, (g.currentRevisionId && pinnedOrgIds.get(g.currentRevisionId)) || [])),
-  ]));
+  const liveTerms = new Map<string, LiveHumanTerm>();
+  const out = new Map<string, BuiltAssessmentAutonomyLevel[]>();
+  for (const g of grants) {
+    const snapshot = g.currentRevisionId ? snapshots.get(`${g.id}:${g.currentRevisionId}`) : undefined;
+    const pinnedReach = snapshot ? reachOf(g.orgId, snapshot.orgIds) : [];
+    // Nothing pinned is available: the live reach, a subset, cannot offer more.
+    if (!snapshot || !assessmentAutonomySelectableForReach(pinnedReach).includes('act_within_policy')) {
+      out.set(g.id, [...ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS]);
+      continue;
+    }
+    const key = `${g.grantorUserId}:${g.partnerId}`;
+    let live = liveTerms.get(key);
+    if (!live) {
+      live = await computeLiveHumanTerm(g.grantorUserId, g.partnerId);
+      liveTerms.set(key, live);
+    }
+    out.set(g.id, assessmentAutonomySelectableForReach(live.ok ? currentReachOrgIds(g.orgId, snapshot, live) : []));
+  }
+  return out;
+}
+
+/** The pinned orgs the grantor still reaches, clamped to the scope org for an org-scoped grant (as resolveGrantCeiling does). */
+function currentReachOrgIds(scopeOrgId: string | null, snapshot: WispCeilingSnapshot, live: Extract<LiveHumanTerm, { ok: true }>): string[] {
+  const { orgIds } = intersectSnapshotWithLive(snapshot, live);
+  return [...orgIds].filter((id) => scopeOrgId === null || id === scopeOrgId);
 }
 
 /** A named level for a new revision: Act within policy is pinned; Ask and below leave the default pin (absent = Ask). */
@@ -278,12 +312,14 @@ function pinsAboveAsk(snapshot: WispCeilingSnapshot): boolean {
 }
 
 /**
- * TEST-ONLY pause point inside a refresh. Production never sets it:
- * `__setWispGrantRefreshTestHooks` refuses outside the test runner.
+ * TEST-ONLY pause points inside a refresh and a settings change. Production
+ * never sets them: `__setWispGrantRefreshTestHooks` refuses outside the test runner.
  */
 export interface WispGrantRefreshTestHooks {
   /** After the grant was read and the step-up consumed, before the revision and the compare-and-set. */
   beforeUpdate?: (grantId: string) => Promise<void> | void;
+  /** Refresh and settings: after the change and its audit row, before their transaction commits. */
+  beforeCommit?: (grantId: string) => Promise<void> | void;
 }
 
 let refreshTestHooks: WispGrantRefreshTestHooks = {};
@@ -299,12 +335,60 @@ function systemContext<T>(fn: () => Promise<T>): Promise<T> {
   return inSystemContext(fn);
 }
 
-async function audit(input: {
+type GrantAuditInput = {
   grant: Pick<WispGrant, 'id' | 'partnerId' | 'orgId'>;
   action: string;
   actor: { type: 'user'; id: string; email?: string } | { type: 'system' };
   details?: Record<string, unknown>;
-}): Promise<void> {
+};
+
+/**
+ * #12956 W03b (B26, B27): a caller-facing change to a grant and its audit row
+ * commit or roll back TOGETHER, in one transaction of their own.
+ *
+ * - The transaction is opened outside the request's transaction, under the
+ *   caller's OWN access context, so the self-only RLS and
+ *   `wisp_grants_update_guard` still judge the change. Being its own
+ *   transaction, nothing the request does afterwards (building the response)
+ *   can roll the change back underneath an audit row that says it happened.
+ * - The audit row is its LAST statement. It is written in system scope, as
+ *   every audit row is (`createAuditLogAsync`): a partner-wide grant's row has
+ *   no org, and both the audit_logs insert policy and the chain seal that runs
+ *   at commit admit an org-less row only there. Nothing but the commit follows
+ *   it, so no grant statement ever runs in that scope.
+ */
+async function changeGrantWithAudit<T>(work: () => Promise<{ value: T; audit: GrantAuditInput }>): Promise<T> {
+  const context = getCurrentDbAccessContext();
+  if (!context) throw new Error('A Wisp grant change runs in the caller’s database context');
+  const value = await runOutsideDbContext(() => withDbAccessContext(context, async () => {
+    const { value, audit } = await work();
+    if (context.scope !== 'system') await db.execute(sql`select set_config('breeze.scope', 'system', true)`);
+    await db.insert(auditLogs).values(grantAuditRow(audit));
+    await refreshTestHooks.beforeCommit?.(audit.grant.id);
+    return value;
+  }));
+  markRequestAuditWritten();
+  return value;
+}
+
+/** The audit row of a grant event, as `createAuditLogAsync` would write it. */
+function grantAuditRow(input: GrantAuditInput): typeof auditLogs.$inferInsert {
+  const { actorType = 'user', partnerId, trigger: _trigger, ...row } = buildAuditLogParams(requestLikeFromSnapshot({}), {
+    orgId: input.grant.orgId,
+    partnerId: input.grant.partnerId,
+    actorType: input.actor.type,
+    actorId: input.actor.type === 'user' ? input.actor.id : ANONYMOUS_ACTOR_ID,
+    actorEmail: input.actor.type === 'user' ? input.actor.email : undefined,
+    action: input.action,
+    resourceType: 'wisp_grant',
+    resourceId: input.grant.id,
+    details: input.details,
+    result: 'success',
+  });
+  return { ...row, actorType, partnerId: row.orgId ? null : (partnerId ?? null) };
+}
+
+async function audit(input: GrantAuditInput): Promise<void> {
   await createAuditLogAsync({
     partnerId: input.grant.partnerId,
     orgId: input.grant.orgId,
@@ -508,10 +592,18 @@ async function resolvePlanBudgetDefault(partnerId: string): Promise<number> {
  * `level_not_available` while it is not available for the grant's reach. A
  * refresh preview naming no level copies the current revision's pin, exactly
  * as that refresh will.
+ *
+ * #12956 W03b (B11, B27): a refresh preview evaluates the NAMED grant's own
+ * scope, the one its refresh will hash and its step-up must bind: an
+ * org-scoped grant previewed by id alone is that org, never the caller's
+ * partner-wide reach. `scope.orgId` left undefined names no org; an org (or
+ * `null`, partner-wide) that differs from the grant's own is refused with
+ * `scope_mismatch`.
  */
 export async function previewGrantCeiling(input: {
   auth: AuthContext;
-  scope: WispGrantScope;
+  /** A create's scope. With `refreshGrantId`, `orgId` is optional and must match the grant's own when given. */
+  scope: { partnerId: string; orgId?: string | null };
   unattendedReads?: true;
   refreshGrantId?: string;
   assessmentAutonomy?: BuiltAssessmentAutonomyLevel;
@@ -520,19 +612,26 @@ export async function previewGrantCeiling(input: {
   ceilingSnapshot: WispCeilingSnapshot;
   ceilingHash: string;
 }> {
-  assertInteractivePartnerCaller(input.auth, input.scope);
+  let scope: WispGrantScope = { partnerId: input.scope.partnerId, orgId: input.scope.orgId ?? null };
+  assertInteractivePartnerCaller(input.auth, scope);
   let unattendedReads = input.unattendedReads === true;
   let pin = input.assessmentAutonomy !== undefined ? pinForLevel(input.assessmentAutonomy) : undefined;
   if (input.refreshGrantId) {
     const row = await loadGrantWithPin(input.refreshGrantId);
     if (row.grantorUserId !== input.auth.user.id) throw new WispGrantError('forbidden', 'Only the grantor can refresh a Wisp grant.');
+    const grantScope: WispGrantScope = { partnerId: row.partnerId, orgId: row.orgId ?? null };
+    if (input.scope.orgId !== undefined && input.scope.orgId !== grantScope.orgId) {
+      throw new WispGrantError('scope_mismatch', 'This preview names a different organization from the one this Wisp grant covers.');
+    }
+    scope = grantScope;
+    assertInteractivePartnerCaller(input.auth, scope);
     unattendedReads ||= row.unattendedReads === true;
     if (input.assessmentAutonomy === undefined) pin = copiedPin(row.pinnedAssessmentAutonomy);
   }
-  const live = liveOrThrow(await computeLiveHumanTerm(input.auth.user.id, input.scope.partnerId));
-  const ceilingSnapshot = buildGrantSnapshot(live, input.scope, { unattendedReads, assessmentAutonomy: pin });
-  assertLevelAvailable(input.assessmentAutonomy, input.scope, ceilingSnapshot);
-  return { scope: input.scope, ceilingSnapshot, ceilingHash: ceilingSnapshotHash(ceilingSnapshot) };
+  const live = liveOrThrow(await computeLiveHumanTerm(input.auth.user.id, scope.partnerId));
+  const ceilingSnapshot = buildGrantSnapshot(live, scope, { unattendedReads, assessmentAutonomy: pin });
+  assertLevelAvailable(input.assessmentAutonomy, scope, ceilingSnapshot);
+  return { scope, ceilingSnapshot, ceilingHash: ceilingSnapshotHash(ceilingSnapshot) };
 }
 
 export async function createGrant(input: { auth: AuthContext; scope: WispGrantScope; stepUpGrantId: string }): Promise<WispGrant> {
@@ -669,15 +768,17 @@ export async function refreshGrant(input: {
   });
   await refreshTestHooks.beforeUpdate?.(row.id);
 
-  let refreshed: { updated: WispGrantRow; revisionNumber: number };
+  // The revision, the compare-and-set and the audit row commit together
+  // (changeGrantWithAudit): a refresh is never audited unless it happened.
+  let updated: WispGrantRow;
   try {
-    refreshed = await db.transaction(async (tx) => {
-    const [agg] = await tx
+    updated = await changeGrantWithAudit(async () => {
+    const [agg] = await db
       .select({ maxRevision: max(wispGrantRevisions.revision) })
       .from(wispGrantRevisions)
       .where(eq(wispGrantRevisions.grantId, row.id));
     const nextRevision = Number(agg?.maxRevision ?? 0) + 1;
-    const [revision] = await tx
+    const [revision] = await db
       .insert(wispGrantRevisions)
       .values({
         grantId: row.id,
@@ -692,7 +793,7 @@ export async function refreshGrant(input: {
     // The switch, the revision and the level are compared too: changed by
     // another tab since the row was read, this revision no longer matches what
     // the step-up proved, and a lowering made meanwhile must stand.
-    const [next] = await tx
+    const [next] = await db
       .update(wispGrants)
       .set({
         currentRevisionId: revision.id,
@@ -709,7 +810,22 @@ export async function refreshGrant(input: {
       ))
       .returning();
     if (!next) throw new WispGrantError('grant_changed', 'This Wisp grant changed while refreshing; try again.');
-    return { updated: next, revisionNumber: nextRevision };
+    return {
+      value: next,
+      audit: {
+        grant: next,
+        action: 'wisp.grant.refreshed',
+        actor: { type: 'user', id: auth.user.id, email: auth.user.email },
+        details: {
+          revisionId: next.currentRevisionId,
+          revision: nextRevision,
+          ...(enabling ? { unattendedReads: 'enabled' } : {}),
+          ...(next.assessmentAutonomy !== row.assessmentAutonomy
+            ? { assessmentAutonomy: { from: row.assessmentAutonomy, to: next.assessmentAutonomy } }
+            : {}),
+        },
+      },
+    };
     });
   } catch (err) {
     // Two concurrent refreshes compute the same revision n+1; the loser trips
@@ -719,23 +835,7 @@ export async function refreshGrant(input: {
     }
     throw err;
   }
-  const { updated, revisionNumber } = refreshed;
-
-  const grant = toGrant(updated, pinsUnattendedReads);
-  await audit({
-    grant,
-    action: 'wisp.grant.refreshed',
-    actor: { type: 'user', id: auth.user.id, email: auth.user.email },
-    details: {
-      revisionId: grant.currentRevisionId,
-      revision: revisionNumber,
-      ...(enabling ? { unattendedReads: 'enabled' } : {}),
-      ...(updated.assessmentAutonomy !== row.assessmentAutonomy
-        ? { assessmentAutonomy: { from: row.assessmentAutonomy, to: updated.assessmentAutonomy } }
-        : {}),
-    },
-  });
-  return grant;
+  return toGrant(updated, pinsUnattendedReads);
 }
 
 /** Grantor or partner admin (canManagePartnerWidePolicies). Revoking a revoked/expired grant is a no-op. */
@@ -840,33 +940,38 @@ export async function updateGrantSettings(input: {
   if (unattendedReads !== undefined) set.unattendedReads = unattendedReads;
   if (summaryRefine !== undefined) set.summaryRefine = summaryRefine;
   if (assessmentAutonomy !== undefined) set.assessmentAutonomy = assessmentAutonomy;
-  const [updated] = await db.update(wispGrants).set(set).where(eq(wispGrants.id, row.id)).returning();
-  if (!updated) throw new WispGrantError('not_found', 'Wisp grant not found.');
-  // Before the audit: a failed read here aborts the request transaction, and
-  // the update with it, so no audit row may claim a change that rolled back.
-  const grant = await toGrantWithPin(updated);
-  await audit({
-    grant,
-    action: 'wisp.grant.settings_changed',
-    actor: { type: 'user', id: auth.user.id, email: auth.user.email },
-    details: {
-      from: {
-        budgetCentsPerDay: row.budgetCentsPerDay,
-        floorTickMinutes: row.floorTickMinutes,
-        ...(unattendedReads !== undefined ? { unattendedReads: row.unattendedReads } : {}),
-        ...(summaryRefine !== undefined ? { summaryRefine: row.summaryRefine } : {}),
-        ...(assessmentAutonomy !== undefined ? { assessmentAutonomy: row.assessmentAutonomy } : {}),
+  // The change and its audit row commit together (changeGrantWithAudit): a
+  // lowering is never audited unless it happened, and never undone by a later
+  // failure while the response is built.
+  const updated = await changeGrantWithAudit(async () => {
+    const [next] = await db.update(wispGrants).set(set).where(eq(wispGrants.id, row.id)).returning();
+    if (!next) throw new WispGrantError('not_found', 'Wisp grant not found.');
+    return {
+      value: next,
+      audit: {
+        grant: next,
+        action: 'wisp.grant.settings_changed',
+        actor: { type: 'user', id: auth.user.id, email: auth.user.email },
+        details: {
+          from: {
+            budgetCentsPerDay: row.budgetCentsPerDay,
+            floorTickMinutes: row.floorTickMinutes,
+            ...(unattendedReads !== undefined ? { unattendedReads: row.unattendedReads } : {}),
+            ...(summaryRefine !== undefined ? { summaryRefine: row.summaryRefine } : {}),
+            ...(assessmentAutonomy !== undefined ? { assessmentAutonomy: row.assessmentAutonomy } : {}),
+          },
+          to: {
+            budgetCentsPerDay: next.budgetCentsPerDay,
+            floorTickMinutes: next.floorTickMinutes,
+            ...(unattendedReads !== undefined ? { unattendedReads: next.unattendedReads } : {}),
+            ...(summaryRefine !== undefined ? { summaryRefine: next.summaryRefine } : {}),
+            ...(assessmentAutonomy !== undefined ? { assessmentAutonomy: next.assessmentAutonomy } : {}),
+          },
+        },
       },
-      to: {
-        budgetCentsPerDay: updated.budgetCentsPerDay,
-        floorTickMinutes: updated.floorTickMinutes,
-        ...(unattendedReads !== undefined ? { unattendedReads: updated.unattendedReads } : {}),
-        ...(summaryRefine !== undefined ? { summaryRefine: updated.summaryRefine } : {}),
-        ...(assessmentAutonomy !== undefined ? { assessmentAutonomy: updated.assessmentAutonomy } : {}),
-      },
-    },
+    };
   });
-  return grant;
+  return toGrantWithPin(updated);
 }
 
 /** w00 A29: the grantor's own off-switch. No step-up — pausing never widens. */

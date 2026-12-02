@@ -87,10 +87,11 @@ import { captureException } from '../services/sentry';
 import {
   acknowledgeWispAttempts,
   normalizeWispAckReason,
+  readWispOperationBlocked,
   WISP_ADVERSE_AT_PATTERN,
 } from '../services/wisp/operationSuspension';
 import { loadWispCanaryReport } from '../services/wisp/canaryReport';
-import { readWispReportGrant } from '../services/wisp/trustActing';
+import { WispReportGrantNotFoundError } from '../services/wisp/trustActing';
 import { loadWispSuspensionPage, loadWispTrustReport, parseWispSuspensionCursor } from '../services/wisp/trustReport';
 import { STEP_UP_REQUIRED_BODY } from './preAssignmentShared';
 
@@ -124,6 +125,22 @@ const canaryQuerySchema = z.object({
 });
 
 const CANARY_MAX_MS = WISP_CANARY_MAX_DAYS * 24 * 60 * 60 * 1000;
+
+/** More than three fractional-second digits, of which one past the third is not zero: finer than a millisecond. */
+const SUB_MILLISECOND = /\.\d{3}\d*[1-9]/;
+
+/**
+ * A canary window bound read at ONE precision (milliseconds): the same
+ * instant is validated, filtered on and echoed. A bound finer than a
+ * millisecond is refused (null), never rounded one way for the check and
+ * another for the filter. Trailing zero digits are the same instant and pass.
+ */
+function canaryInstant(text: string): { ms: number; iso: string } | null {
+  if (SUB_MILLISECOND.test(text)) return null;
+  const ms = Date.parse(text);
+  if (!Number.isFinite(ms)) return null;
+  return { ms, iso: new Date(ms).toISOString() };
+}
 
 const GRANT_NOT_FOUND = { error: 'Grant not found', code: 'grant_not_found' } as const;
 
@@ -183,14 +200,21 @@ aiAgentWispTrustRoutes.get(
     if ('response' in org) return org.response;
     // The site rule, before anything is read.
     if (isSiteRestricted(auth)) return c.json({ data: WITHHELD satisfies WispTrustReportResponse });
-    // W03b: a selected grant must be one of the org's partner that reaches the org.
+    // W03b: a selected grant must be one of the org's partner that reaches the
+    // org; checked inside the report's own snapshot (this route is
+    // self-managed: it holds no request transaction while the report reads).
     const grantId = query.grantId?.toLowerCase();
-    if (grantId !== undefined && !(await readWispReportGrant(org.orgId, grantId))) return c.json(GRANT_NOT_FOUND, 404);
     // Whether a promotion can be requested is said for this person (wave map C10).
-    const data: WispTrustReportResponse = await loadWispTrustReport(org.orgId, query.window, undefined, {
-      reader: { userId: auth.user.id },
-      ...(grantId !== undefined ? { grantId } : {}),
-    });
+    let data: WispTrustReportResponse;
+    try {
+      data = await loadWispTrustReport(org.orgId, query.window, undefined, {
+        reader: { userId: auth.user.id },
+        ...(grantId !== undefined ? { grantId } : {}),
+      });
+    } catch (err) {
+      if (err instanceof WispReportGrantNotFoundError) return c.json(GRANT_NOT_FOUND, 404);
+      throw err;
+    }
     return c.json({ data });
   },
 );
@@ -229,21 +253,24 @@ aiAgentWispTrustRoutes.get(
     if ('response' in org) return org.response;
     // The site rule, before anything is read: the report aggregates the whole org.
     if (isSiteRestricted(auth)) return c.json({ data: WITHHELD satisfies WispCanaryReportResponse });
-    const from = Date.parse(query.from);
-    const to = Date.parse(query.to);
-    if (!(from < to)) return c.json({ error: 'The window must start before it ends', code: 'invalid_window' }, 400);
-    if (to - from > CANARY_MAX_MS) {
+    const from = canaryInstant(query.from);
+    const to = canaryInstant(query.to);
+    if (!from || !to) {
+      return c.json({ error: 'The window\'s start and end are given to the millisecond at most', code: 'invalid_window' }, 400);
+    }
+    if (!(from.ms < to.ms)) return c.json({ error: 'The window must start before it ends', code: 'invalid_window' }, 400);
+    if (to.ms - from.ms > CANARY_MAX_MS) {
       return c.json({ error: `The window is at most ${WISP_CANARY_MAX_DAYS} days`, code: 'window_too_long' }, 400);
     }
     const grantId = query.grantId.toLowerCase();
-    if (!(await readWispReportGrant(org.orgId, grantId))) return c.json(GRANT_NOT_FOUND, 404);
-    const data: WispCanaryReportResponse = await loadWispCanaryReport({
-      orgId: org.orgId,
-      opKey: query.opKey,
-      grantId,
-      from: query.from,
-      to: query.to,
-    });
+    let data: WispCanaryReportResponse;
+    try {
+      // The grant is checked inside the report's snapshot (this route is self-managed).
+      data = await loadWispCanaryReport({ orgId: org.orgId, opKey: query.opKey, grantId, from: from.iso, to: to.iso });
+    } catch (err) {
+      if (err instanceof WispReportGrantNotFoundError) return c.json(GRANT_NOT_FOUND, 404);
+      throw err;
+    }
     return c.json({ data });
   },
 );
@@ -320,7 +347,7 @@ aiAgentWispTrustRoutes.post(
     let outcome: Outcome;
     try {
       outcome = await withDbTransaction(async (): Promise<Outcome> => {
-        const result = await acknowledgeWispAttempts({
+        const acknowledged = await acknowledgeWispAttempts({
           orgId: body.orgId,
           opKey: body.opKey,
           attempts: body.attempts,
@@ -328,7 +355,14 @@ aiAgentWispTrustRoutes.post(
           reason: body.reason,
         }, db);
         // A refusal wrote nothing; the grant stays unspent.
-        if ('refused' in result) return { refused: result.refused };
+        if ('refused' in acknowledged) return { refused: acknowledged.refused };
+        // Whether the operation is STILL held, by the full blocking rule (an
+        // unacknowledged adverse attempt, or an unacknowledged attempt Wisp
+        // could not confirm), read in this transaction under the operation
+        // lock the acknowledgement took (held to commit), so no terminal
+        // transition of the operation lands between the write and this read.
+        const block = await readWispOperationBlocked(body.orgId.toLowerCase(), body.opKey, db);
+        const result: WispAcknowledgeResponse = { ...acknowledged, stillSuspended: block.blocked };
         if (!(await consumeStepUpGrant(grantId, binding))) throw new StepUpGrantRefused();
         const { actorType = 'user', partnerId: _partnerId, trigger: _trigger, ...row } = buildAuditLogParams(c, {
           orgId: body.orgId,

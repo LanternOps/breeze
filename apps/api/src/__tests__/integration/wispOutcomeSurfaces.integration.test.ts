@@ -212,12 +212,12 @@ async function activityFor(w: World, intentId: string) {
 }
 
 describe('B25: approvals views while a policy-decided attempt is in progress, then once it ends', () => {
-  it('approved, then executing: Pending and Recent both show the read-only entry; the needs-action count excludes it; Approve is refused', async () => {
+  it('approved, then executing: Pending is empty, Recent shows the read-only entry; the needs-action count excludes it; Approve is refused', async () => {
     const w = await world();
     const intentId = await authorized(w);
 
     const approved = await views(w, intentId);
-    expect(approved.pending?.wispHandled).toEqual({ state: 'in_progress', sentence: IN_PROGRESS });
+    expect(approved.pending, 'Pending is empty once policy has won').toBeNull();
     expect(approved.recent?.wispHandled).toEqual({ state: 'in_progress', sentence: IN_PROGRESS });
     expect(approved.count).toBe(0);
 
@@ -229,7 +229,7 @@ describe('B25: approvals views while a policy-decided attempt is in progress, th
 
     await claim(intentId);
     const executing = await views(w, intentId);
-    expect(executing.pending?.wispHandled).toEqual({ state: 'in_progress', sentence: IN_PROGRESS });
+    expect(executing.pending, 'Pending stays empty while the attempt is being sent').toBeNull();
     expect(executing.recent?.wispHandled).toEqual({ state: 'in_progress', sentence: IN_PROGRESS });
     expect(executing.count).toBe(0);
 
@@ -347,6 +347,32 @@ describe('B25 / D11: every outcome has a durable history entry with its sentence
     item = await activityFor(nobody, closed);
     expect(item.detail).toBe('Nobody here could approve this, so it was not sent.');
     expect(item.href).toBeNull();
+  });
+
+  it('past its decide-by deadline, before the reaper runs: the card offers no review and the entry no live link (database time)', async () => {
+    // The intent's deadline has passed; the reaper has not yet expired it.
+    const w = await world();
+    const lapsed = await proposeAndDecide(w, { level: 'ask' });
+    const c1 = await concernFor(w, lapsed);
+    expect((await concernProposal(w, c1)).approvalIntentId, 'reviewable while live').toBe(lapsed);
+    expect((await activityFor(w, lapsed)).href).toBe(`/approvals#intent-${lapsed}`);
+    await withTriggersOff([sql`
+      UPDATE action_intents SET approval_expires_at = clock_timestamp() - interval '1 second' WHERE id = ${lapsed}`]);
+    expect((await readIntent(lapsed)).status).toBe('pending_approval');
+    expect((await concernProposal(w, c1)).approvalIntentId).toBeNull();
+    let item = await activityFor(w, lapsed);
+    expect(item.href).not.toBe(`/approvals#intent-${lapsed}`);
+    expect(item.detail).toBe('Nobody decided this in time, so it was not sent.');
+
+    // The intent's deadline is live but no person's request is: nothing to review either.
+    const w2 = await world();
+    const unasked = await proposeAndDecide(w2, { level: 'ask' });
+    const c2 = await concernFor(w2, unasked);
+    await withTriggersOff([sql`
+      UPDATE approval_requests SET expires_at = clock_timestamp() - interval '1 second' WHERE intent_id = ${unasked}`]);
+    expect((await concernProposal(w2, c2)).approvalIntentId).toBeNull();
+    item = await activityFor(w2, unasked);
+    expect(item.href).not.toBe(`/approvals#intent-${unasked}`);
   });
 
   it('a pending card links to the approvals inbox; once policy wins, the entry says so and offers no live link', async () => {

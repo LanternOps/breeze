@@ -32,6 +32,13 @@ export const WISP_EXPIRED_SENTENCE = 'Nobody decided this in time, so it was not
 export const WISP_UNCONFIRMED_SENTENCE =
   'Wisp could not confirm whether this restart ran. Unattended restarts are paused here until someone reviews it.';
 
+/**
+ * D11: a restart Wisp could not confirm whose failure was accepted later, which
+ * ended the operation's promotion (said in the after-action report).
+ */
+export const WISP_LATE_FAILURE_SENTENCE =
+  'A restart Wisp could not confirm later turned out to have failed, so its permission to act here has ended.';
+
 /** The `error_code` prefix creation writes when no eligible approver exists (intentService). */
 const NO_ELIGIBLE_APPROVERS_PREFIX = 'no_eligible_approvers';
 
@@ -44,6 +51,17 @@ export interface WispAttemptCopyRow {
   wispUnattendedReason: string | null;
   wispDispatch: string | null;
   wispCommandId: string | null;
+  /**
+   * The fix watch's verdict on a completed restart (`held` / `did_not_hold` /
+   * `unknown`), when the reader has it; absent or null = not known yet.
+   */
+  wispVerification?: string | null;
+}
+
+/** What a reader knows beyond the intent row (the after-action report reads it). */
+export interface WispAttemptFacts {
+  /** The attempt could not be confirmed, its failure was accepted later and the promotion ended. */
+  lateFailure?: boolean;
 }
 
 /** A Wisp row Breeze's policy authorised to run unattended (D4). */
@@ -110,10 +128,31 @@ export function wispRestartLabel(names: WispRestartNames): string {
 
 export type ReasonInWords = (reason: WispWithdrawalReason) => string;
 
+/** D11's "then the verdict": a completed restart's sentence once the fix watch has decided. */
+function completedSentence(target: string, verdict: string | null | undefined): string {
+  switch (verdict) {
+    case 'held':
+      return `Wisp restarted ${target}. It stayed running.`;
+    case 'did_not_hold':
+      return `Wisp restarted ${target}, but it did not stay running.`;
+    case 'unknown':
+      return `Wisp restarted ${target}. Wisp could not tell whether it stayed running.`;
+    default:
+      return `Wisp restarted ${target}. Checking that it stays running.`;
+  }
+}
+
 /** D11's sentence for a policy-authorised attempt. */
-export function wispAttemptSentence(row: WispAttemptCopyRow, names: WispRestartNames, reasonInWords: ReasonInWords): string {
+export function wispAttemptSentence(
+  row: WispAttemptCopyRow,
+  names: WispRestartNames,
+  reasonInWords: ReasonInWords,
+  facts: WispAttemptFacts = {},
+): string {
   const target = `${names.service} on ${names.device}`;
-  switch (wispAttemptOutcome(row)) {
+  const outcome = wispAttemptOutcome(row);
+  if (outcome === 'unconfirmed' && facts.lateFailure === true) return WISP_LATE_FAILURE_SENTENCE;
+  switch (outcome) {
     case 'in_progress':
       return WISP_IN_PROGRESS_SENTENCE;
     case 'withdrawn': {
@@ -125,7 +164,7 @@ export function wispAttemptSentence(row: WispAttemptCopyRow, names: WispRestartN
     case 'unconfirmed':
       return WISP_UNCONFIRMED_SENTENCE;
     case 'completed':
-      return `Wisp restarted ${target}. Checking that it stays running.`;
+      return completedSentence(target, row.wispVerification);
     case 'failed':
       return `Wisp's restart of ${target} failed.`;
     case 'ended':
@@ -134,16 +173,18 @@ export function wispAttemptSentence(row: WispAttemptCopyRow, names: WispRestartN
 }
 
 /** A short title for the attempt's outcome (the post's title; words only). */
-export function wispAttemptTitle(row: WispAttemptCopyRow): string {
+export function wispAttemptTitle(row: WispAttemptCopyRow, facts: WispAttemptFacts = {}): string {
   switch (wispAttemptOutcome(row)) {
     case 'in_progress':
       return 'Wisp is restarting a service';
     case 'completed':
+      if (row.wispVerification === 'held') return 'Wisp restarted a service and it stayed running';
+      if (row.wispVerification === 'did_not_hold') return 'A service Wisp restarted did not stay running';
       return 'Wisp restarted a service';
     case 'failed':
       return 'Wisp restart failed';
     case 'unconfirmed':
-      return 'Wisp could not confirm a restart';
+      return facts.lateFailure === true ? 'Wisp restart failed' : 'Wisp could not confirm a restart';
     default:
       return 'Wisp did not restart a service';
   }

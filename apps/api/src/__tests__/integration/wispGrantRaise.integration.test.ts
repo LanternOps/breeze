@@ -26,7 +26,7 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 
-const h = vi.hoisted(() => ({ enable2fa: { value: true } }));
+const h = vi.hoisted(() => ({ enable2fa: { value: true }, failResponseRead: { value: false } }));
 
 // ENABLE_2FA is a module constant; the established pattern reads it through a getter.
 vi.mock('../../routes/auth/schemas', async (importOriginal) => {
@@ -39,17 +39,44 @@ vi.mock('../../routes/auth/schemas', async (importOriginal) => {
   };
 });
 vi.mock('../../jobs/workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
+// The routes build their response after the change with `assessmentAutonomySelectable`.
+// `failResponseRead` makes that read fail with a database error on the request's
+// own transaction, which then cannot commit: the shape of a response that fails
+// after the change was made.
+vi.mock('../../services/wisp/grants', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/wisp/grants')>();
+  return {
+    ...actual,
+    assessmentAutonomySelectable: async (...args: Parameters<typeof actual.assessmentAutonomySelectable>) => {
+      if (h.failResponseRead.value) {
+        const { db } = await import('../../db');
+        const { sql: rawSql } = await import('drizzle-orm');
+        await db.execute(rawSql`SELECT 1 / 0`);
+      }
+      return actual.assessmentAutonomySelectable(...args);
+    },
+  };
+});
 
+import { eq } from 'drizzle-orm';
+import { generate, generateSecret } from 'otplib';
+import { db } from '../../db';
+import { users, wispGrantRevisions, wispGrants } from '../../db/schema';
+import type { WispCeilingSnapshot } from '../../db/schema/wisp';
+import { authRoutes } from '../../routes/auth';
 import { wispRoutes } from '../../routes/wisp';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
+import { encryptMfaTotpSecret } from '../../services/mfaSecretCrypto';
 import { mintStepUpGrant, wispGrantResourceDigest } from '../../services/mfaStepUpGrant';
 import { upsertEntitlementRow } from '../../services/entitlements';
 import { __setWispGrantRefreshTestHooks } from '../../services/wisp/grants';
 import { decideWispUnattended } from '../../services/wisp/unattendedDecision';
 import { deliverWispUnattended } from '../../services/wisp/unattendedDelivery';
-import { userEpochs } from './db-utils';
+import { createOrganization, userEpochs } from './db-utils';
 import {
   armActing,
+  asSystem,
+  GRANTOR_PERMISSIONS,
   installFakeAgent,
   proposeAndDecide,
   seedApprover,
@@ -75,6 +102,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   __setWispGrantRefreshTestHooks({});
   h.enable2fa.value = true;
+  h.failResponseRead.value = false;
 });
 
 afterAll(async () => {
@@ -88,6 +116,8 @@ async function q<T>(statement: ReturnType<typeof sql>): Promise<T[]> {
 
 const app = new Hono();
 app.route('/wisp', wispRoutes);
+// The real step-up mint (POST /auth/mfa/step-up), for the tests that prove a factor.
+app.route('/auth', authRoutes);
 
 /** The grantor's interactive partner-scope session (mfa: true), with its sid for the step-up binding. */
 async function grantorSession(w: UnattendedBaseWorld): Promise<Session> {
@@ -133,15 +163,92 @@ function preview(w: World, level?: Level): Promise<Reply> {
   return call(w, 'GET', `/grants/preview?grantId=${w.grantId}${level ? `&assessmentAutonomy=${level}` : ''}`);
 }
 
-/** A real `wisp_grant` step-up for this session, bound to the partner-wide scope and `ceilingHash`. */
-async function mint(w: World, ceilingHash: string): Promise<string> {
+/** A `wisp_grant` step-up for this session, bound to the scope (partner-wide unless `orgId`) and `ceilingHash`. */
+async function mint(w: World, ceilingHash: string, orgId: string | null = null): Promise<string> {
   const epochs = await userEpochs(w.grantorId);
   const id = await mintStepUpGrant({
     userId: w.grantorId, operation: 'wisp_grant', authEpoch: epochs.authEpoch, mfaEpoch: epochs.mfaEpoch, sid: w.session.sid,
-    resourceDigest: wispGrantResourceDigest({ grantorUserId: w.grantorId, partnerId: w.partnerId, orgId: null, requestedCeilingHash: ceilingHash }),
+    resourceDigest: wispGrantResourceDigest({ grantorUserId: w.grantorId, partnerId: w.partnerId, orgId, requestedCeilingHash: ceilingHash }),
   });
   if (!id) throw new Error('mintStepUpGrant returned null (is the test Redis up?)');
   return id;
+}
+
+/**
+ * Gives the grantor an authenticator-app factor and a fresh session (the
+ * factor change can move the MFA epoch the token carries). Returns the secret.
+ */
+async function enrolAuthenticator(w: World): Promise<string> {
+  const secret = generateSecret({ length: 20 });
+  await getTestDb().update(users).set({ mfaEnabled: true, mfaMethod: 'totp', mfaSecret: encryptMfaTotpSecret(secret) })
+    .where(eq(users.id, w.grantorId));
+  w.session = await grantorSession(w);
+  return secret;
+}
+
+/**
+ * The REAL step-up mint: POST /auth/mfa/step-up with a code from the grantor's
+ * authenticator (`epoch` in seconds: each code must be a newer time step than
+ * the last one used), bound to the partner-wide scope and `ceilingHash`.
+ */
+async function stepUpThroughRoute(w: World, secret: string, ceilingHash: string, epoch: number): Promise<Reply> {
+  const res = await app.request('/auth/mfa/step-up', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${w.session.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      method: 'totp',
+      code: await generate({ secret, epoch }),
+      operation: 'wisp_grant',
+      resource: { partnerId: w.partnerId, orgId: null, requestedCeilingHash: ceilingHash },
+    }),
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> };
+}
+
+/** A second organization of the world's partner (the grantor's partner role reaches every org). */
+async function secondOrg(w: World): Promise<string> {
+  const org = await createOrganization({ partnerId: w.partnerId });
+  return org.id;
+}
+
+function pinnedSnapshot(orgIds: string[], opts: { partnerWide: boolean; act: boolean }): WispCeilingSnapshot {
+  return {
+    version: 1,
+    permissionKeys: GRANTOR_PERMISSIONS.map((p) => `${p.resource}:${p.action}`).sort(),
+    orgIds: [...orgIds].sort(),
+    siteIds: null,
+    toolAllowlist: null,
+    deniedTools: [],
+    partnerWide: opts.partnerWide,
+    ...(opts.act ? { assessmentAutonomy: 'act_within_policy' as const } : {}),
+  };
+}
+
+/** An org-scoped grant of the same grantor for `orgId`, at Ask (revision 1 pins nothing above Ask). */
+async function orgScopedGrant(w: World, orgId: string): Promise<string> {
+  return asSystem(async () => {
+    const [g] = await db.insert(wispGrants).values({
+      partnerId: w.partnerId, orgId, grantorUserId: w.grantorId, status: 'active',
+      expiresAt: new Date(Date.now() + 30 * 86_400_000),
+    }).returning({ id: wispGrants.id });
+    const [r] = await db.insert(wispGrantRevisions).values({
+      grantId: g!.id, partnerId: w.partnerId, revision: 1, ceilingSnapshot: pinnedSnapshot([orgId], { partnerWide: false, act: false }),
+      factorProof: { method: 'step_up', verifiedAt: new Date().toISOString() },
+    }).returning({ id: wispGrantRevisions.id });
+    await db.update(wispGrants).set({ currentRevisionId: r!.id }).where(eq(wispGrants.id, g!.id));
+    return g!.id;
+  });
+}
+
+/** Moves the world's partner-wide grant to a revision 2 that pins Act within policy over `orgIds`. */
+async function repinPartnerWide(w: World, orgIds: string[]): Promise<void> {
+  await asSystem(async () => {
+    const [r] = await db.insert(wispGrantRevisions).values({
+      grantId: w.grantId, partnerId: w.partnerId, revision: 2, ceilingSnapshot: pinnedSnapshot(orgIds, { partnerWide: true, act: true }),
+      factorProof: { method: 'step_up', verifiedAt: new Date().toISOString() },
+    }).returning({ id: wispGrantRevisions.id });
+    await db.update(wispGrants).set({ currentRevisionId: r!.id }).where(eq(wispGrants.id, w.grantId));
+  });
 }
 
 /** Preview (with `level` named, or none) and mint the proof for exactly that hash. */
@@ -154,14 +261,19 @@ async function proofFor(w: World, level?: Level): Promise<string> {
 const refresh = (w: World, body: { stepUpGrantId: string; assessmentAutonomy?: Level }) =>
   call(w, 'POST', `/grants/${w.grantId}/refresh`, body);
 
-async function grantState(w: World): Promise<{ level: string; revision: number; pin: string | null; revisions: number; proof: string }> {
+async function grantState(w: World, grantId = w.grantId): Promise<{ level: string; revision: number; pin: string | null; revisions: number; proof: string }> {
   const [row] = await q<{ level: string; revision: number; pin: string | null; revisions: number; proof: string }>(sql`
     SELECT g.assessment_autonomy AS level, r.revision, r.ceiling_snapshot->>'assessmentAutonomy' AS pin,
            r.factor_proof->>'method' AS proof,
            (SELECT count(*)::int FROM wisp_grant_revisions WHERE grant_id = g.id) AS revisions
       FROM wisp_grants g JOIN wisp_grant_revisions r ON r.id = g.current_revision_id
-     WHERE g.id = ${w.grantId}`);
+     WHERE g.id = ${grantId}`);
   return row!;
+}
+
+async function auditsOf(w: World, action: string): Promise<Array<{ details: Record<string, unknown> }>> {
+  return q<{ details: Record<string, unknown> }>(sql`
+    SELECT details FROM audit_logs WHERE resource_id = ${w.grantId} AND action = ${action}`);
 }
 
 async function selectableOnBothSerialisers(w: World): Promise<{ grants: unknown; thread: unknown }> {
@@ -196,10 +308,10 @@ describe('B11: one availability rule on both serialisers, the preview and the re
     expect(await selectableOnBothSerialisers(w)).toEqual({ grants: NO_ACT, thread: NO_ACT });
     const p = await preview(w, 'act_within_policy');
     expect(p.status).toBe(400);
-    expect(p.body).toMatchObject({ code: 'LEVEL_NOT_AVAILABLE' });
+    expect(p.body).toMatchObject({ code: 'level_not_available' });
     const refused = await refresh(w, { stepUpGrantId: proof, assessmentAutonomy: 'act_within_policy' });
     expect(refused.status).toBe(400);
-    expect(refused.body).toMatchObject({ code: 'LEVEL_NOT_AVAILABLE' });
+    expect(refused.body).toMatchObject({ code: 'level_not_available' });
     expect((await grantState(w)).revisions).toBe(1);
 
     // The same proof still works once acting is available again: the refusal came before it was consumed.
@@ -278,7 +390,7 @@ describe('B27: raising through preview, step-up and refresh', () => {
     g.release();
     const res = await refreshing;
     expect(res.status).toBe(409);
-    expect(res.body).toMatchObject({ code: 'GRANT_CHANGED' });
+    expect(res.body).toMatchObject({ code: 'grant_changed' });
     expect(await grantState(w)).toMatchObject({ level: 'ask', revision: 1, revisions: 1 });
   });
 
@@ -305,10 +417,10 @@ describe('B27: raising through preview, step-up and refresh', () => {
     h.enable2fa.value = false;
     const raise = await refresh(w, { stepUpGrantId: proof, assessmentAutonomy: 'act_within_policy' });
     expect(raise.status).toBe(409);
-    expect(raise.body).toMatchObject({ code: 'STEP_UP_UNAVAILABLE' });
+    expect(raise.body).toMatchObject({ code: 'step_up_unavailable' });
     const unrelated = await refresh(w, { stepUpGrantId: proof });
     expect(unrelated.status).toBe(409);
-    expect(unrelated.body).toMatchObject({ code: 'STEP_UP_UNAVAILABLE' });
+    expect(unrelated.body).toMatchObject({ code: 'step_up_unavailable' });
     expect(await grantState(w)).toMatchObject({ level: 'act_within_policy', revisions: 1 });
 
     // Control: the same deployment still refreshes a ceiling that pins nothing above Ask.
@@ -376,5 +488,135 @@ describe('B9: a real re-raise makes a new revision, so a waiting authorisation i
     expect(await grantState(w)).toMatchObject({ level: 'act_within_policy', revision: 2 });
 
     expect(await deliverWispUnattended(intentId)).toEqual({ outcome: 'withdrawn', reason: 'grant:revision_changed' });
+  });
+});
+
+describe('B11/B27: a preview by grant id evaluates that grant’s own scope', () => {
+  it('an org-scoped grant previewed by its id alone is refused Act while only another org is enabled', async () => {
+    const w = await world();
+    const orgB = await secondOrg(w);
+    const scopedId = await orgScopedGrant(w, w.orgId);
+    vi.stubEnv('BREEZE_WISP_ACT_ORG_IDS', orgB);
+    const p = await call(w, 'GET', `/grants/preview?grantId=${scopedId}&assessmentAutonomy=act_within_policy`);
+    expect(p.status, 'acting is not available for the grant’s own org').toBe(400);
+    expect(p.body).toMatchObject({ code: 'level_not_available' });
+  });
+
+  it('an org-scoped grant previewed by its id alone: the proof for that preview raises it through the refresh', async () => {
+    const w = await world();
+    await secondOrg(w);
+    const scopedId = await orgScopedGrant(w, w.orgId);
+    const p = await call(w, 'GET', `/grants/preview?grantId=${scopedId}&assessmentAutonomy=act_within_policy`);
+    expect(p.status).toBe(200);
+    expect(p.body.scope).toEqual({ partnerId: w.partnerId, orgId: w.orgId });
+    expect((p.body.ceilingSnapshot as Record<string, unknown>).orgIds).toEqual([w.orgId]);
+    const proof = await mint(w, p.body.ceilingHash as string, w.orgId);
+    const res = await call(w, 'POST', `/grants/${scopedId}/refresh`, { stepUpGrantId: proof, assessmentAutonomy: 'act_within_policy' });
+    expect(res.status, 'the refresh hashes the same scope the preview did').toBe(200);
+    expect(await grantState(w, scopedId)).toMatchObject({ level: 'act_within_policy', revision: 2, pin: 'act_within_policy' });
+  });
+
+  it('a preview naming an org other than the grant’s own is refused; naming its own org is the same preview', async () => {
+    const w = await world();
+    const orgB = await secondOrg(w);
+    const scopedId = await orgScopedGrant(w, w.orgId);
+    const other = await call(w, 'GET', `/grants/preview?grantId=${scopedId}&orgId=${orgB}`);
+    expect(other.status).toBe(400);
+    expect(other.body).toMatchObject({ code: 'scope_mismatch' });
+    const wideWithOrg = await call(w, 'GET', `/grants/preview?grantId=${w.grantId}&orgId=${w.orgId}`);
+    expect(wideWithOrg.status, 'a partner-wide grant is not previewed as one org').toBe(400);
+    expect(wideWithOrg.body).toMatchObject({ code: 'scope_mismatch' });
+
+    const own = await call(w, 'GET', `/grants/preview?grantId=${scopedId}&orgId=${w.orgId}`);
+    const alone = await call(w, 'GET', `/grants/preview?grantId=${scopedId}`);
+    expect(own.status).toBe(200);
+    expect(own.body.ceilingHash).toBe(alone.body.ceilingHash);
+  });
+});
+
+describe('B11/B30: the levels offered follow the grant’s CURRENT reach', () => {
+  it('the grantor loses access to the only enabled org but keeps another: both serialisers stop offering Act', async () => {
+    const w = await world();
+    const orgB = await secondOrg(w);
+    await repinPartnerWide(w, [w.orgId, orgB]);
+    // armActing listed only the world's org.
+    expect(await selectableOnBothSerialisers(w), 'control: the enabled org is still reached').toEqual({ grants: ACT, thread: ACT });
+
+    await getTestDb().execute(sql`
+      UPDATE partner_users SET org_access = 'selected', org_ids = ${`{${orgB}}`}::uuid[]
+       WHERE user_id = ${w.grantorId} AND partner_id = ${w.partnerId}`);
+    expect(await selectableOnBothSerialisers(w)).toEqual({ grants: NO_ACT, thread: NO_ACT });
+  });
+});
+
+describe('B26/B27: a level change and its audit commit or roll back together', () => {
+  it('raise: a response that fails after the change leaves no audit of a change that did not happen', async () => {
+    const w = await world();
+    await lower(w, 'ask');
+    const proof = await proofFor(w, 'act_within_policy');
+    h.failResponseRead.value = true;
+    const res = await refresh(w, { stepUpGrantId: proof, assessmentAutonomy: 'act_within_policy' });
+    h.failResponseRead.value = false;
+    expect(res.status).toBe(500);
+    const raised = (await grantState(w)).level === 'act_within_policy';
+    const audits = await auditsOf(w, 'wisp.grant.refreshed');
+    expect({ raised, audits: audits.length }, 'the audit exists exactly when the level changed').toEqual({ raised, audits: raised ? 1 : 0 });
+  });
+
+  it('lowering: a response that fails after the change leaves no audit of a change that did not happen', async () => {
+    const w = await world();
+    h.failResponseRead.value = true;
+    const res = await lower(w, 'ask');
+    h.failResponseRead.value = false;
+    expect(res.status).toBe(500);
+    const lowered = (await grantState(w)).level === 'ask';
+    const audits = (await auditsOf(w, 'wisp.grant.settings_changed'))
+      .filter((a) => (a.details.to as Record<string, unknown> | undefined)?.assessmentAutonomy === 'ask');
+    expect({ lowered, audits: audits.length }, 'the audit exists exactly when the level changed').toEqual({ lowered, audits: lowered ? 1 : 0 });
+  });
+
+  it('raise: a failure after the audit row, inside the change’s transaction, rolls back the change and the audit', async () => {
+    const w = await world();
+    await lower(w, 'ask');
+    const proof = await proofFor(w, 'act_within_policy');
+    __setWispGrantRefreshTestHooks({ beforeCommit: () => { throw new Error('injected failure before commit'); } });
+    const res = await refresh(w, { stepUpGrantId: proof, assessmentAutonomy: 'act_within_policy' });
+    expect(res.status).toBe(500);
+    expect(await grantState(w)).toMatchObject({ level: 'ask', revision: 1, revisions: 1 });
+    expect(await auditsOf(w, 'wisp.grant.refreshed')).toHaveLength(0);
+  });
+
+  it('lowering: a failure after the audit row, inside the change’s transaction, rolls back the change and the audit', async () => {
+    const w = await world();
+    __setWispGrantRefreshTestHooks({ beforeCommit: () => { throw new Error('injected failure before commit'); } });
+    const res = await lower(w, 'ask');
+    expect(res.status).toBe(500);
+    expect((await grantState(w)).level).toBe('act_within_policy');
+    expect(await auditsOf(w, 'wisp.grant.settings_changed')).toHaveLength(0);
+  });
+});
+
+describe('B27: a raise proven with a real second factor through the step-up route', () => {
+  it('Ask → Act within policy with a proof from POST /auth/mfa/step-up; a proof for another ceiling is refused', async () => {
+    const w = await world();
+    await lower(w, 'ask');
+    const secret = await enrolAuthenticator(w);
+    const now = Math.floor(Date.now() / 1000);
+
+    // Control: a real proof for the plain (Ask) ceiling cannot raise.
+    const plain = await preview(w, 'ask');
+    const wrong = await stepUpThroughRoute(w, secret, plain.body.ceilingHash as string, now);
+    expect(wrong.status, 'the factor was accepted').toBe(200);
+    const refused = await refresh(w, { stepUpGrantId: wrong.body.stepUpGrantId as string, assessmentAutonomy: 'act_within_policy' });
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ code: 'STEP_UP_REQUIRED' });
+    expect(await grantState(w)).toMatchObject({ level: 'ask', revisions: 1 });
+
+    const p = await preview(w, 'act_within_policy');
+    const proof = await stepUpThroughRoute(w, secret, p.body.ceilingHash as string, now + 30);
+    expect(proof.status).toBe(200);
+    const res = await refresh(w, { stepUpGrantId: proof.body.stepUpGrantId as string, assessmentAutonomy: 'act_within_policy' });
+    expect(res.status).toBe(200);
+    expect(await grantState(w)).toMatchObject({ level: 'act_within_policy', revision: 2, pin: 'act_within_policy', proof: 'step_up' });
   });
 });

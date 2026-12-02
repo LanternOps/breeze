@@ -8,7 +8,7 @@ import type { ActivityItem, Concern, WispNudgePreferences } from '@breeze/shared
 import { resolveWispNudgePrefs } from '@breeze/shared';
 
 const h = vi.hoisted(() => ({
-  state: { inSystem: false },
+  state: { inSystem: false, dbNow: null as Date | null, executes: [] as boolean[] },
   selects: [] as Array<{ table: string; system: boolean }>,
   selectQueue: {} as Record<string, unknown[][]>,
   resolveGrantCeiling: vi.fn(),
@@ -38,7 +38,12 @@ vi.mock('../../db', async () => {
       Promise.resolve(h.selectQueue[entry.table]?.shift() ?? []).then(res, rej);
     return chain;
   });
-  return { db: { select } };
+  // W03b (D12): the brief's watermark is read from the database clock (`SELECT clock_timestamp()`).
+  const execute = vi.fn(async () => {
+    h.state.executes.push(h.state.inSystem);
+    return [{ at: h.state.dbNow }];
+  });
+  return { db: { select, execute } };
 });
 vi.mock('./grantAuthority', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./grantAuthority')>()),
@@ -142,6 +147,8 @@ beforeEach(() => {
   h.notifyUser.mockResolvedValue({ inApp: true, pushed: 1, suppressed: null });
   h.loadNudgeBookkeeping.mockResolvedValue(new Map());
   h.markBriefSent.mockResolvedValue(undefined);
+  h.state.dbNow = null;
+  h.state.executes = [];
 });
 
 // ---------------------------------------------------------------------------
@@ -648,7 +655,9 @@ describe('buildBrief', () => {
 });
 
 // W03b (#12956, plan D12): the brief says how often Wisp acted without asking,
-// in a safe summary (no names, no ids); the thread carries the detail.
+// in a safe summary (no names, no ids); the thread carries the detail. These
+// cover the wording over a stand-in count; which attempts count and in which
+// window is proven on real Postgres (wispActionReportReach.integration).
 describe('buildBrief — unattended attempts', () => {
   const NOW = new Date('2026-10-24T12:00:00Z');
   beforeEach(() => {
@@ -720,6 +729,8 @@ describe('briefScheduleFor (#10391)', () => {
 
 describe('runMorningBriefs', () => {
   const NOW = new Date('2026-10-24T12:30:00Z'); // 08:30 EDT
+  // The database clock agrees with the sweep's unless a test says otherwise.
+  beforeEach(() => { h.state.dbNow = NOW; });
 
   /** Every buildBrief call reads the grant row again. */
   function queueSweep(
@@ -809,6 +820,15 @@ describe('runMorningBriefs', () => {
     expect(second).toEqual({ due: 0, sent: 0, suppressed: 0 });
     expect(h.notifyUser).toHaveBeenCalledTimes(1);
     expect(h.markBriefSent).toHaveBeenCalledWith(USER, PARTNER, NOW);
+  });
+
+  it('stamps the brief with the database clock\'s watermark, read in a system context, not the sweep\'s own clock', async () => {
+    const dbNow = new Date(NOW.getTime() + 1_500);
+    h.state.dbNow = dbNow;
+    queueSweep([grantRow()]);
+    await runMorningBriefs(NOW);
+    expect(h.state.executes).toEqual([true]);
+    expect(h.markBriefSent).toHaveBeenCalledWith(USER, PARTNER, dbNow);
   });
 
   it('builds the notifyUser payload outside any DB context with the brief date as the dedupe key', async () => {

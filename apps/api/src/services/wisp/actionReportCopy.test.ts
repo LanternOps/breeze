@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   WISP_EXPIRED_SENTENCE,
   WISP_IN_PROGRESS_SENTENCE,
+  WISP_LATE_FAILURE_SENTENCE,
   WISP_NO_APPROVER_SENTENCE,
   WISP_UNCONFIRMED_SENTENCE,
   isNoEligibleApproverCode,
@@ -38,6 +39,10 @@ const CASES: Array<[string, WispAttemptCopyRow, string]> = [
   ['completed', row({ status: 'completed', wispDispatch: 'dispatched', wispCommandId: CMD }), 'Wisp restarted Spooler on FRONT-DESK. Checking that it stays running.'],
   ['failed', row({ status: 'failed', errorCode: 'execution_error', wispDispatch: 'dispatched', wispCommandId: CMD }), "Wisp's restart of Spooler on FRONT-DESK failed."],
   ['expired after the decision', row({ status: 'expired' }), 'Wisp did not restart Spooler on FRONT-DESK.'],
+  // D11 "then the verdict": a completed restart once the fix watch has decided.
+  ['completed, held', row({ status: 'completed', wispDispatch: 'dispatched', wispCommandId: CMD, wispVerification: 'held' }), 'Wisp restarted Spooler on FRONT-DESK. It stayed running.'],
+  ['completed, did not hold', row({ status: 'completed', wispDispatch: 'dispatched', wispCommandId: CMD, wispVerification: 'did_not_hold' }), 'Wisp restarted Spooler on FRONT-DESK, but it did not stay running.'],
+  ['completed, unknown', row({ status: 'completed', wispDispatch: 'dispatched', wispCommandId: CMD, wispVerification: 'unknown' }), 'Wisp restarted Spooler on FRONT-DESK. Wisp could not tell whether it stayed running.'],
 ];
 
 describe('wispAttemptSentence (D11)', () => {
@@ -55,6 +60,15 @@ describe('wispAttemptSentence (D11)', () => {
     expect(wispAttemptOutcome(row({ status: 'completed', wispDispatch: null, wispCommandId: CMD }))).toBe('ended');
   });
 
+  it('a restart Wisp could not confirm whose failure was learned late says the permission has ended (D11)', () => {
+    const r = row({ status: 'failed', errorCode: 'execution_error', wispDispatch: 'indeterminate', wispCommandId: CMD });
+    expect(wispAttemptSentence(r, names, reasonInWords, { lateFailure: true })).toBe(WISP_LATE_FAILURE_SENTENCE);
+    expect(wispAttemptTitle(r, { lateFailure: true })).toBe('Wisp restart failed');
+    // Only an unconfirmed attempt is ever said that way.
+    const done = row({ status: 'completed', wispDispatch: 'dispatched', wispCommandId: CMD });
+    expect(wispAttemptSentence(done, names, reasonInWords, { lateFailure: true })).not.toBe(WISP_LATE_FAILURE_SENTENCE);
+  });
+
   it('a withdrawal reason this build does not know reads as "other", in words', () => {
     const said = wispAttemptSentence(row({ status: 'cancelled', errorCode: 'wisp_withdrawn:a_future_reason' }), names, (r) => `reason ${r}`);
     expect(said).toBe('Wisp did not restart Spooler on FRONT-DESK: reason other.');
@@ -65,7 +79,7 @@ describe('words only (B25): no operation key, id or code in any sentence or titl
   const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
   const CODES = ['manage_services', 'wisp_withdrawn:', 'wisp_not_delivered', 'person:', 'sample:'];
   const texts = [
-    WISP_IN_PROGRESS_SENTENCE, WISP_NO_APPROVER_SENTENCE, WISP_EXPIRED_SENTENCE, WISP_UNCONFIRMED_SENTENCE,
+    WISP_IN_PROGRESS_SENTENCE, WISP_NO_APPROVER_SENTENCE, WISP_EXPIRED_SENTENCE, WISP_UNCONFIRMED_SENTENCE, WISP_LATE_FAILURE_SENTENCE,
     wispRestartLabel(names),
     ...CASES.flatMap(([, r]) => [wispAttemptSentence(r, names, reasonInWords), wispAttemptTitle(r)]),
   ];

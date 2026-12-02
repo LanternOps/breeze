@@ -314,7 +314,9 @@ describe('GET /wisp/thread', () => {
     h.getOrCreateThread.mockResolvedValue(thread());
     const res = await buildApp().request(`/wisp/thread?orgId=${ORG}`);
     expect((await res.json() as { data: { grant: Record<string, unknown> } }).data.grant.assessmentAutonomySelectable).toEqual(ACT);
-    expect(h.assessmentAutonomySelectable).toHaveBeenCalledWith([expect.objectContaining({ id: GRANT_ID, orgId: ORG, currentRevisionId: REV })]);
+    expect(h.assessmentAutonomySelectable).toHaveBeenCalledWith([
+      expect.objectContaining({ id: GRANT_ID, partnerId: PARTNER, grantorUserId: USER, orgId: ORG, currentRevisionId: REV }),
+    ]);
   });
 
   it('#12956: the payload carries the grant\'s live assessment autonomy level', async () => {
@@ -758,7 +760,8 @@ describe('GET /wisp/thread/:id (W06 Task 6)', () => {
     const body = await (await buildApp().request(`/wisp/thread/${THREAD_ID}`)).json();
     expect(body.data.grant).toMatchObject({ assessmentAutonomy: 'act_within_policy', assessmentAutonomySelectable: ACT });
     expect(h.assessmentAutonomySelectable).toHaveBeenCalledWith([
-      expect.objectContaining({ id: GRANT_ID, orgId: null, currentRevisionId: REV }),
+      // The own-thread read answers only the caller's thread: its grantor is the caller.
+      expect.objectContaining({ id: GRANT_ID, partnerId: PARTNER, grantorUserId: USER, orgId: null, currentRevisionId: REV }),
     ]);
   });
 
