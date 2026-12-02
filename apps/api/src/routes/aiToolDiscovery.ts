@@ -49,8 +49,22 @@ export type ToolDiscoveryResponse = Pick<DiscoveryReport, (typeof TOOL_DISCOVERY
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FINGERPRINT_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** List caps for the two report lists that grow with the data rather than with the registry. */
+export const TOOL_DISCOVERY_MAX_HINT_CANDIDATES = 25;
+export const TOOL_DISCOVERY_MAX_E2_SHAPES = 20;
+
 function toResponse(report: DiscoveryReport): ToolDiscoveryResponse {
-  return Object.fromEntries(TOOL_DISCOVERY_RESPONSE_KEYS.map((key) => [key, report[key]])) as ToolDiscoveryResponse;
+  const picked = Object.fromEntries(TOOL_DISCOVERY_RESPONSE_KEYS.map((key) => [key, report[key]])) as ToolDiscoveryResponse;
+  // Both lists are sorted most-frequent first by the aggregation.
+  picked.searchHintCandidates = report.searchHintCandidates.slice(0, TOOL_DISCOVERY_MAX_HINT_CANDIDATES);
+  picked.e2 = { ...report.e2, shapes: report.e2.shapes.slice(0, TOOL_DISCOVERY_MAX_E2_SHAPES) };
+  return picked;
+}
+
+/** A date Postgres can store and JS can print as a plain ISO year (no `-010000-…` extended years). */
+function isStorableDate(d: Date): boolean {
+  const year = d.getUTCFullYear();
+  return !isNaN(d.getTime()) && year >= 1970 && year <= 9999;
 }
 
 const requireAiSessionsReadAll = requirePermission(
@@ -77,11 +91,11 @@ export function registerAiToolDiscoveryRoute(routes: Hono): void {
         return c.json({ error: "Invalid 'fingerprint'" }, 400);
       }
       const until = untilParam ? new Date(untilParam) : new Date();
-      if (isNaN(until.getTime())) {
+      if (!isStorableDate(until)) {
         return c.json({ error: `Invalid 'until' date: ${untilParam}` }, 400);
       }
       const since = sinceParam ? new Date(sinceParam) : new Date(until.getTime() - DEFAULT_WINDOW_MS);
-      if (isNaN(since.getTime())) {
+      if (!isStorableDate(since)) {
         return c.json({ error: `Invalid 'since' date: ${sinceParam}` }, 400);
       }
       if (since.getTime() > until.getTime()) {

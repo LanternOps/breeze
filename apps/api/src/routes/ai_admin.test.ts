@@ -1170,6 +1170,8 @@ describe('GET /ai/admin/tool-discovery', () => {
     // unbounded scan cannot be asked for from a query parameter.
     ['since=2026-01-01T00:00:00Z&until=2026-11-01T00:00:00Z', 'at most 31 days'],
     ['since=2026-10-01T00:00:00Z&until=2026-11-01T00:00:01Z', 'at most 31 days'],
+    // A year JS accepts but Postgres cannot store must be a 400, not a 500 from the read.
+    ['since=-010000-01-01T00:00:00Z&until=-010000-01-02T00:00:00Z', "Invalid 'until'"],
     ['orgId=not-a-uuid', "Invalid 'orgId'"],
     [`fingerprint=${'x'.repeat(65)}`, "Invalid 'fingerprint'"],
   ])('400 for %s, before any read', async (query, message) => {
@@ -1179,6 +1181,33 @@ describe('GET /ai/admin/tool-discovery', () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error).toContain(message);
     expect(readDiscoveryRows).not.toHaveBeenCalled();
+  });
+
+  it('caps the word list and the E2 shapes so the body stays bounded', async () => {
+    const rows = fixtureRows();
+    const at = rows.searchEvents[0]!.createdAt;
+    // 40 distinct empty queries, each with a distinct hint-candidate word.
+    const words = Array.from({ length: 40 }, (_, i) => `word${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}x`);
+    rows.searchEvents.push(...words.map((w, i) => ({ ...rows.searchEvents[0]!, id: `s-extra-${i}`, query: w, createdAt: at })));
+    // 30 fleet-shaped questions (>= 10 calls each), each with its own query_devices filter field: 30 distinct E2 shapes.
+    const base = at.getTime() - 10 * 60_000;
+    for (let q = 0; q < 30; q++) {
+      const messageId = `00000000-0000-4000-8000-0000000001${String(q).padStart(2, '0')}`;
+      rows.userTurns.push({ sessionId: SESSION_A, messageId, createdAt: new Date(base + q * 10_000) });
+      for (let c = 0; c < 10; c++) {
+        rows.executions.push({
+          ...rows.executions[0]!, id: `e-${q}-${c}`, toolName: 'query_devices', toolUseId: `toolu_${q}_${c}`,
+          toolInput: { [`field${q}`]: 'x' } as never, createdAt: new Date(base + q * 10_000 + c + 1),
+        });
+      }
+    }
+    vi.mocked(readDiscoveryRows).mockResolvedValueOnce(rows as never);
+    await authAsOrg(ORG_A);
+
+    const body = await (await get('/ai/admin/tool-discovery')).json();
+    expect(body.searchHintCandidates).toHaveLength(25);
+    expect(body.e2.fleetShapedQuestions).toBe(30);
+    expect(body.e2.shapes).toHaveLength(20);
   });
 
   it('accepts a window of exactly 31 days', async () => {
