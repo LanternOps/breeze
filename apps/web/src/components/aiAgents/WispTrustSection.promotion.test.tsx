@@ -287,6 +287,17 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
     expect(screen.getByTestId('wisp-trust-promotion-request')).toBeTruthy();
   });
 
+  it('a refused request re-reads the report, so the page shows what the server now holds (another person asked first)', async () => {
+    let reads = 0;
+    route.report = () => { reads += 1; return json(200, reads === 1 ? requestableBody() : pendingFixture.body); };
+    route.promote = () => json(409, { error: 'no_eligible_approvers' });
+    await mountBlock();
+    await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-request')); });
+    await waitFor(() => expect(reportGets()).toHaveLength(2));
+    expect(await screen.findByTestId('wisp-trust-promotion-pending')).toBeTruthy();
+    expect(screen.queryByTestId('wisp-trust-promotion-request')).toBeNull();
+  });
+
   it.each(['no_eligible_approvers', 'no_eligible_approvers_site_ceiling'])(
     'a request nobody else can approve (%s) says so in words; nothing is shown as requested and Request stays',
     async (code) => {

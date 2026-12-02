@@ -99,9 +99,11 @@ export type WispProofOutcome =
      * sweep or an earlier call took it), so it sent nothing.
      * `reservation_changed`: this call reserved and sent its read, and by the
      * record step the reservation was no longer the one it took.
-     * `consent_lapsed` and `moved` can come before the reservation (nothing
-     * spent) or after it (before the send: nothing sent; at the record: the
-     * answer is not recorded); either way the watch has no proof.
+     * `consent_lapsed` can come before the reservation (nothing spent; a
+     * device already out of the watch's org reads this way too) or after it;
+     * `moved` comes only after it. After the reservation, before the send
+     * nothing is sent, and at the record the answer is not recorded; either
+     * way the watch has no proof.
      */
     reason:
       | 'excluded'

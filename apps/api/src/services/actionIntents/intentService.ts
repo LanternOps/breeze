@@ -1820,7 +1820,7 @@ export async function createActionIntent(
   if (isWispLanePromotion(input.toolName, input.input) !== (input.wispPromotionRoute === true)) {
     throw new ActionIntentError(WISP_PROMOTION_ROUTE_ONLY_MESSAGE, 'wisp_promotion_route_only');
   }
-  // #12956 W01: first, so the reserved key and the Wisp input are refused
+  // #12956 W01: next after the promotion-route guard, so the reserved key and the Wisp input are refused
   // before anything else reads them, and so the derived trigger below is the
   // one every later check and the insert see.
   const wispAssessment = validateWispAssessmentInput(auth, input);

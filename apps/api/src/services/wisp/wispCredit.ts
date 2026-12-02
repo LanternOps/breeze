@@ -66,8 +66,10 @@
  * the intent's `status_changed_at` (its terminal transition, the same value
  * the cutoff reads for a failure), a Wisp watch's verdict row at the verdict's
  * `wisp_verified_at`. So the attempt that set the cutoff is never inside the
- * window it starts, and a success verified after the cutoff is never dropped,
- * whichever way the worker's clock is off. A row of another lane carries no
+ * window it starts, and a success verified after the cutoff is never dropped
+ * because the worker's clock is off (within {@link WISP_LEDGER_CLOCK_MARGIN_HOURS}
+ * behind: each read first bounds `occurred_at` by the lower bound less that
+ * margin, which the window index serves). A row of another lane carries no
  * Wisp time and is placed at its `occurred_at`, as wave 2 placed every row.
  * A credited row is placed by its verdict alone. The 14-day minimum age is
  * elapsed time (`AI_AGENT_GRADUATION_MIN_AGE_DAYS × 24` hours), never
@@ -249,7 +251,8 @@ export interface WispLaneRead {
  * The canonical names, under every rule, of the service names of the org's
  * proven Wisp restarts verified in the trailing window: the one TS
  * definition (`wispCanonicalServiceName`), handed to the statement as JSON.
- * A superset of the statement's candidates' names (its bound is never older).
+ * Read just before the statement: a restart proven between the two reads is
+ * missing here and earns nothing in that one evaluation (never too much).
  */
 async function readWispCreditNames(orgId: string): Promise<string> {
   const rows = await rowsOf<{ name: string }>(sql`

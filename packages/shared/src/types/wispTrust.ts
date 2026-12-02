@@ -65,6 +65,9 @@ export type WispPromotionInvalidBy = (typeof WISP_PROMOTION_INVALID_BY)[number];
  *  - `request_pending`: a request is waiting for its second person
  *    (`pendingRequest`);
  *  - `blocked`: the evidence does not allow one yet (`blockedReason` says why);
+ *  - `baseline_off`: the partner baseline triage agent is switched off, or is
+ *    not the agent this org's evidence is keyed by, so the executor would
+ *    refuse;
  *  - `no_second_person`: nobody but this reader could approve it here.
  */
 export const WISP_PROMOTION_REQUEST_REFUSALS = [

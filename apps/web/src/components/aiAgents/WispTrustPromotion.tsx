@@ -9,7 +9,9 @@
  *   (`requestRefusal` null); otherwise the reason is said in words: proof
  *   collection switched off, a promotion to remove first, a request already
  *   waiting (who asked and when, from `pendingRequest`), the evidence (the
- *   blocked reason), or nobody else here who could approve it.
+ *   blocked reason), the partner's triage agent switched off or not the one
+ *   this organization uses, or nobody else here who could approve it. A
+ *   refused request re-reads the report.
  * - Nothing about a request is remembered in the browser: the block shows what
  *   the report holds on each read, so a request approved, rejected, expired or
  *   removed elsewhere reads as it is now.
@@ -139,6 +141,9 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, onChang
       setRequesting(false);
       if (err instanceof ActionError && err.status === 401) return; // the auth redirect handles it
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: fallback });
+      // Refused: what is shown may be stale (another person asked first, the
+      // last other approver left, proof collection was switched off), so re-read it.
+      if (err instanceof ActionError && (err.status === 400 || err.status === 403 || err.status === 409)) onChanged();
       return;
     }
     setRequesting(false);

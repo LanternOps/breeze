@@ -376,7 +376,8 @@ const WISP_LANE_COUNTS = sql`
  * Wisp's lane of `(org, agent, op)`, in the caller's system context: the
  * window's lower bound (`GREATEST(now() - window, <newest adverse Wisp
  * attempt>)`), the counts and the credit, read in one statement
- * (`readWispLane`), so one evaluation sees one snapshot.
+ * (`readWispLane`, after its read of the credited service names), so the
+ * bound, counts and credit agree with each other.
  */
 async function loadWispLaneWindow(orgId: string, agentId: string, opKey: string): Promise<WispLaneWindow> {
   const lane = await readWispLane({ orgId, agentId, opKey, counts: WISP_LANE_COUNTS });
