@@ -5,11 +5,12 @@
  * had — the org row's identity and its sorted supervised keys — and it never
  * reads the Wisp promotion table.
  *
- * Wisp lane (`lane: 'wisp'`, #12956 W03a): pins the org's current (unrevoked)
- * Wisp promotion id for the operation, or none, so a promotion granted or
- * revoked between the request and its release changes the digest and the
- * release fails `content_changed`. It does not pin the ordinary key list,
- * which the Wisp lane never reads or writes.
+ * Wisp lane (`lane: 'wisp'`, #12956 W03a): pins the promotion history of the
+ * operation for the org (how many promotions were recorded, how many are
+ * revoked), so any grant or revoke between the request and its release,
+ * including a grant followed by its revoke, changes the digest and the release
+ * fails `content_changed`. It does not pin the ordinary key list, which the
+ * Wisp lane never reads or writes.
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
@@ -19,8 +20,6 @@ import { computeEffectDigestOutcome } from './effectDigest';
 
 const ORG_ID = '00000000-0000-4000-8000-0000000000b1';
 const ORG_AGENT_ID = '00000000-0000-4000-8000-0000000000b2';
-const PROMOTION_ID = '00000000-0000-4000-8000-0000000000b3';
-const OTHER_PROMOTION_ID = '00000000-0000-4000-8000-0000000000b4';
 const OP_KEY = 'manage_services:restart';
 const ARGS = { action: 'authorize_supervised_key', kind: 'triage', opKey: OP_KEY, orgId: ORG_ID };
 
@@ -80,33 +79,36 @@ describe('manage_ai_agents effect pin — ordinary lane', () => {
 describe('manage_ai_agents effect pin — Wisp lane', () => {
   const WISP = { ...ARGS, lane: 'wisp' };
 
-  it('pins the current promotion id, and none when there is none', async () => {
-    const none = await pinned(WISP, { wisp_operation_promotions: [] });
+  /** The aggregate row the resolver reads: promotions recorded, and how many of them are revoked. */
+  const history = (recorded: number, revoked: number) => ({ wisp_operation_promotions: [{ recorded, revoked }] });
+
+  it('pins how many promotions were recorded and how many are revoked; none recorded pins zeros', async () => {
+    const none = await pinned(WISP, history(0, 0));
     expect(none.digest).toBe(sha256(JSON.stringify({
-      orgId: ORG_ID, kind: 'triage', opKey: OP_KEY, lane: 'wisp', promotionId: null,
+      orgId: ORG_ID, kind: 'triage', opKey: OP_KEY, lane: 'wisp', promotionsRecorded: 0, promotionsRevoked: 0,
     })));
     expect(none.tables).toEqual(['wisp_operation_promotions']);
 
-    const current = await pinned(WISP, { wisp_operation_promotions: [{ id: PROMOTION_ID }] });
+    const current = await pinned(WISP, history(2, 1));
     expect(current.digest).toBe(sha256(JSON.stringify({
-      orgId: ORG_ID, kind: 'triage', opKey: OP_KEY, lane: 'wisp', promotionId: PROMOTION_ID,
+      orgId: ORG_ID, kind: 'triage', opKey: OP_KEY, lane: 'wisp', promotionsRecorded: 2, promotionsRevoked: 1,
     })));
   });
 
-  it('a promotion granted, revoked or replaced between request and release changes the digest', async () => {
-    const none = await pinned(WISP, { wisp_operation_promotions: [] });
-    const one = await pinned(WISP, { wisp_operation_promotions: [{ id: PROMOTION_ID }] });
-    const other = await pinned(WISP, { wisp_operation_promotions: [{ id: OTHER_PROMOTION_ID }] });
-    expect(new Set([none.digest, one.digest, other.digest]).size).toBe(3);
+  it('every grant and every revoke changes the digest, and a grant then its revoke never matches the start', async () => {
+    // none -> granted -> revoked -> granted again -> revoked again
+    const states = [history(0, 0), history(1, 0), history(1, 1), history(2, 1), history(2, 2)];
+    const digests = await Promise.all(states.map(async (rows) => (await pinned(WISP, rows)).digest));
+    expect(new Set(digests).size).toBe(states.length);
   });
 
   it('is independent of the ordinary key list, and differs from the ordinary pin', async () => {
     const a = await pinned(WISP, {
-      wisp_operation_promotions: [],
+      ...history(0, 0),
       ai_agents: [{ id: ORG_AGENT_ID, actAssets: { supervisedActionKeys: [] } }],
     });
     const b = await pinned(WISP, {
-      wisp_operation_promotions: [],
+      ...history(0, 0),
       ai_agents: [{ id: ORG_AGENT_ID, actAssets: { supervisedActionKeys: [OP_KEY] } }],
     });
     expect(a.digest).toBe(b.digest);

@@ -34,6 +34,11 @@
  *     the module (a second worker: no memory shared): both reach the
  *     reservation CAS and wait on the watch row → one `get_service` command,
  *     one proof.
+ *  7. An operator revoke while a release waits on the operation lock: the
+ *     release of a request approved while promotion P stood passes its own
+ *     pin check, waits on the lock a holder has, P is revoked (a revoke takes
+ *     no operation lock), the lock is released → the executor's pin check
+ *     under the lock refuses `content_changed`; no unrevoked row.
  *
  * Every writer is the real one: the executor is called directly with an
  * intent raised by the real promote route and approved through the real
@@ -1216,6 +1221,56 @@ describe('race 5 — a stale operator revoke racing a re-promotion', () => {
     ]);
     expect(rows.filter((r) => r.revoked_at === null)).toHaveLength(1);
     expect(await reading(w)).toMatchObject({ valid: true, invalidBy: null, row: { id: p2Id } });
+  }, 120_000);
+});
+
+// ===========================================================================
+// 7. A revoke while the release waits on the operation lock
+// ===========================================================================
+
+describe('race 7 — an operator revoke lands while the release waits on the operation lock', () => {
+  it('the release, past its own pin check, is refused as changed under the lock; no unrevoked row', async () => {
+    const w = await seedWorld();
+    await seedEligible(w);
+    const first = await approvedPromotionIntent(w);
+    await releaseApprovedIntent(first);
+    expect((await readIntentRow(first)).status).toBe('completed');
+    const [p] = await promotionRows(w.orgId);
+    expect(p!.promoting_intent_id).toBe(first);
+
+    // A second request, approved while P stands: it is bound to P, unrevoked.
+    const second = await approvedPromotionIntent(w);
+
+    // The real release of it: its pin check passes (P still stands), then
+    // its executor waits on the operation lock a holder has.
+    const opLock = await holding([`SELECT pg_advisory_xact_lock(hashtextextended('${wispOperationLockKey(w.orgId, OP_KEY)}', 0))`]);
+    const release = settle(releaseApprovedIntent(second));
+    await waitUntil('the release waits on the operation lock', async () => (await operationLockWaiterBehind(opLock.pid)) !== undefined);
+    expect((await readIntentRow(second)).status, 'the release claimed the intent and passed its pin check').toBe('executing');
+
+    // An operator removes P meanwhile. The revoke takes no operation lock: it does not wait.
+    const revoked = await within(
+      asPerson(w, w.requester.id, () =>
+        revokeWispPromotionByOperator({ orgId: w.orgId, promotionId: p!.id, reason: 'Not trusted yet' }, { userId: w.requester.id })),
+      15_000,
+      'the revoke',
+    );
+    expect(revoked).toBe('revoked');
+    expect(release.done(), 'the release is still waiting').toBe(false);
+
+    await opLock.release();
+    const result = await within(release.result, 30_000, 'the release');
+    expect(result.ok, errorText(result)).toBe(true);
+
+    const released = await readIntentRow(second);
+    expect({
+      status: released.status,
+      errorCode: released.errorCode,
+      refusal: (released.result as { error?: unknown } | null)?.error,
+    }).toEqual({ status: 'failed', errorCode: 'tool_returned_error', refusal: 'content_changed' });
+    const rows = await promotionRows(w.orgId);
+    expect(rows.map((r) => r.id)).toEqual([p!.id]);
+    expect(rows.filter((r) => r.revoked_at === null)).toEqual([]);
   }, 120_000);
 });
 

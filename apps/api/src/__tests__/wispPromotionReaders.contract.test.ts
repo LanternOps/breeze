@@ -26,12 +26,15 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   // The record module: derives validity at use, grants, and the operator revoke.
   'services/wisp/promotions.ts': 'the record module (read with validity, grant, operator revoke)',
   // The promotion executor, through promotions.ts: reads the current promotion
-  // under the operation lock to recompute eligibility, then grants.
-  'services/aiAgents/supervisedKeyGrant.ts': 'the promotion executor (eligibility and the grant)',
-  // Pins the current promotion id of the Wisp-lane promotion intent, so a
+  // under the operation lock to recompute eligibility, then grants. It also
+  // recomputes the intent's effect pin under that lock (through effectDigest.ts).
+  'services/aiAgents/supervisedKeyGrant.ts': 'the promotion executor (eligibility, the pin re-check and the grant)',
+  // Pins the promotion history of the Wisp-lane promotion intent (how many
+  // promotions of the operation were recorded and how many are revoked), so a
   // promotion granted or revoked between request and release fails the
-  // release with content_changed. Reads the id only, never validity.
-  'services/actionIntents/effectDigest.ts': 'the effect pin of the Wisp-lane promotion intent',
+  // release, and the executor under its lock, with content_changed. Reads
+  // counts only, never validity.
+  'services/actionIntents/effectDigest.ts': 'the effect pin of the Wisp-lane promotion intent (counts only)',
   // The operator revoke route, through promotions.ts.
   'routes/aiAgents.ts': 'the operator revoke (writes by promotion id)',
   // The merge revokes the survivor's promotions inside the merge transaction.

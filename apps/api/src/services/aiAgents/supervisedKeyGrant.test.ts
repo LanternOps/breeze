@@ -179,6 +179,24 @@ vi.mock('../wisp/promotions', () => ({
   grantWispPromotion: wisp.grantWispPromotion,
 }));
 
+// The Wisp lane's re-check of the intent's effect pin under the operation
+// lock. The resolver's SQL is proven on a live database (wispPromotion and
+// wispPromotionRaces integration suites); here only where the executor makes
+// the comparison and what it refuses.
+const pin = vi.hoisted(() => ({
+  recomputed: 'pin-at-approval' as string | null,
+  calls: [] as Array<{ toolName: string; args: unknown; scope: unknown }>,
+}));
+vi.mock('../actionIntents/effectDigest', () => ({
+  computeEffectDigestForRelease: vi.fn(async (toolName: string, args: unknown, _database: unknown, scope: unknown) => {
+    pin.calls.push({ toolName, args, scope });
+    wisp.log.push('pin');
+    return { digest: pin.recomputed };
+  }),
+  hasPinnedDigest: (intent: { effectDigest?: string | null }) =>
+    typeof intent.effectDigest === 'string' && intent.effectDigest.length > 0,
+}));
+
 vi.mock('../auditService', () => ({
   createAuditLog: vi.fn(async (params: Record<string, unknown>) => {
     state.audits.push(params);
@@ -571,8 +589,11 @@ describe('authorizeSupervisedKey — Wisp lane', () => {
   const REQUESTER = '00000000-0000-4000-8000-0000000000d1';
   const APPROVER = '00000000-0000-4000-8000-0000000000d2';
   const PROMOTION_ID = '00000000-0000-4000-8000-0000000000c1';
+  const WISP_ARGS = { action: 'authorize_supervised_key', kind: 'triage', opKey: OP_KEY, orgId: ORG_ID, lane: 'wisp' };
   const wispIntent = (overrides: Record<string, unknown> = {}) => intentRow({
-    arguments: { action: 'authorize_supervised_key', kind: 'triage', opKey: OP_KEY, orgId: ORG_ID, lane: 'wisp' },
+    actionName: 'manage_ai_agents',
+    arguments: WISP_ARGS,
+    effectDigest: 'pin-at-approval',
     requestedByUserId: REQUESTER,
     decidedByUserId: APPROVER,
     ...overrides,
@@ -584,6 +605,8 @@ describe('authorizeSupervisedKey — Wisp lane', () => {
     wisp.log = [];
     wisp.reading = { row: null, valid: false, invalidBy: null };
     wisp.granted = { inserted: true, id: PROMOTION_ID };
+    pin.recomputed = 'pin-at-approval';
+    pin.calls = [];
     wisp.readWispPromotion.mockImplementation(async () => {
       wisp.log.push('read');
       return wisp.reading;
@@ -667,8 +690,37 @@ describe('authorizeSupervisedKey — Wisp lane', () => {
     expect(sqlText(state.executed[1])).toContain('pg_advisory_xact_lock(hashtext(');
     expect(sqlParams(state.executed[1])).toEqual(expect.arrayContaining([`${ORG_ID}:${AGENT_ID}:${OP_KEY}`]));
     // The baseline is read once before the locks and again under them; the
-    // promotion read, the eligibility and the insert all follow the locks.
-    expect(wisp.log).toEqual(['baseline', 'baseline', 'read', 'evaluate', 'grant']);
+    // promotion read, the eligibility, the pin check and the insert all follow the locks.
+    expect(wisp.log).toEqual(['baseline', 'baseline', 'read', 'evaluate', 'pin', 'grant']);
+  });
+
+  it('recomputes the intent\'s effect pin under the locks, through the release\'s function, before the insert', async () => {
+    state.selectQueue.push([wispIntent()]);
+
+    await grant();
+
+    expect(pin.calls).toEqual([{ toolName: 'manage_ai_agents', args: WISP_ARGS, scope: { intentOrgId: ORG_ID } }]);
+  });
+
+  it('refuses content_changed when the promotion history differs from what the approval was bound to', async () => {
+    pin.recomputed = 'pin-now';
+    state.selectQueue.push([wispIntent()]);
+
+    await expectCode(grant(), 'content_changed');
+    expectNoWispWrite();
+    expect(state.audits).toEqual([]);
+    expect(wisp.log).toEqual(['baseline', 'baseline', 'read', 'evaluate', 'pin']);
+  });
+
+  it.each([
+    ['no pin was stored', { effectDigest: null }],
+    ['an empty pin was stored', { effectDigest: '' }],
+  ])('refuses content_changed when %s, even if the recompute pins nothing too', async (_label, overrides) => {
+    pin.recomputed = null;
+    state.selectQueue.push([wispIntent(overrides)]);
+
+    await expectCode(grant(), 'content_changed');
+    expectNoWispWrite();
   });
 
   it('passes the current promotion reading into eligibility, and refuses with its blocked reason', async () => {

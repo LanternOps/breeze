@@ -83,6 +83,7 @@ import { aiAgents, type AiAgentRow } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
 import { policyDecideEnabled, wispEvidenceEnabled } from '../../config/env';
 import { createAuditLog } from '../auditService';
+import { computeEffectDigestForRelease, hasPinnedDigest } from '../actionIntents/effectDigest';
 import { wispOperationLockKey } from '../wisp/effectIdentity';
 import {
   grantWispPromotion,
@@ -124,12 +125,18 @@ export type SupervisedKeyGrantCode =
   //   `promotion_not_removed`  an earlier promotion of the operation no longer
   //                            counts but has not been removed, so a new one
   //                            cannot be recorded beside it;
+  //   `content_changed`        the promotion history the approval was bound to
+  //                            (the intent's effect digest) is not the history
+  //                            under the operation lock: a promotion was
+  //                            granted or revoked after the release's own pin
+  //                            check. Same word as the release's refusal;
   //   and the eligibility reasons of `evaluateWispPromotion` (`not_pilot`,
   //   `has_failures`, `below_assessment_threshold`, `too_recent`,
   //   `already_promoted`), verbatim.
   | 'wisp_evidence_disabled'
   | 'same_person'
   | 'promotion_not_removed'
+  | 'content_changed'
   | WispPromotionBlockedReason;
 
 export class SupervisedKeyGrantError extends Error {
@@ -178,7 +185,10 @@ interface AuthorizingIntent {
   id: string;
   orgId: string;
   requestingAgentRunId: string | null;
+  actionName: string;
   arguments: unknown;
+  /** The effect pin stored at creation; the Wisp lane recomputes it under its lock. */
+  effectDigest: string | null;
   requestedByUserId: string | null;
   decidedByUserId: string | null;
 }
@@ -325,7 +335,9 @@ export async function authorizeSupervisedKey(
         id: actionIntents.id,
         orgId: actionIntents.orgId,
         requestingAgentRunId: actionIntents.requestingAgentRunId,
+        actionName: actionIntents.actionName,
         arguments: actionIntents.arguments,
+        effectDigest: actionIntents.effectDigest,
         requestedByUserId: actionIntents.requestedByUserId,
         decidedByUserId: actionIntents.decidedByUserId,
       })
@@ -583,8 +595,20 @@ export async function authorizeSupervisedKey(
  *      agent row is locked, the order every site that takes both keeps;
  *   6. the graduation lock for (org, baseline agent, op);
  *   7. under both: the baseline is re-read (a replaced baseline refuses), the
- *      current promotion is read, Wisp-lane eligibility is recomputed, and the
- *      row is inserted with `promoted_at = clock_timestamp()`.
+ *      current promotion is read, Wisp-lane eligibility is recomputed, the
+ *      intent's effect pin is recomputed and compared, and the row is
+ *      inserted with `promoted_at = clock_timestamp()`.
+ *
+ * The pin check (step 7) is the release's own `content_changed` check made
+ * again where it decides: the release compares the pin BEFORE this lock, and
+ * an operator revoke takes no operation lock, so a revoke can land between
+ * the two. The pin is the promotion history of (org, op) (`effectDigest.ts`,
+ * the `manage_ai_agents` resolver), recomputed through the same
+ * `computeEffectDigestForRelease` the release uses. It runs after the
+ * current-promotion read on purpose: once that read found no unrevoked row,
+ * nothing can change the history before the insert (a grant needs this lock,
+ * and there is nothing left to revoke), so the comparison is exact; and when
+ * that read found an unrevoked row the executor has already refused.
  * Every refusal is a `SupervisedKeyGrantError`, which the handler returns so
  * the release terminalizes the intent `failed` with the code as its reason.
  */
@@ -647,6 +671,21 @@ async function authorizeWispPromotion(
       throw new SupervisedKeyGrantError(
         'promotion_not_removed',
         'An earlier promotion of this operation no longer counts and must be removed before a new one is recorded',
+      );
+    }
+
+    // The approval is bound to the promotion history it was raised against.
+    // A Wisp-lane intent with no pin authorizes nothing.
+    const pin = await computeEffectDigestForRelease(
+      intent.actionName,
+      intent.arguments as Record<string, unknown>,
+      db,
+      { intentOrgId: intent.orgId },
+    );
+    if (!hasPinnedDigest(intent) || pin.digest !== intent.effectDigest) {
+      throw new SupervisedKeyGrantError(
+        'content_changed',
+        'A promotion of this operation was recorded or removed after this request was approved; request it again',
       );
     }
 

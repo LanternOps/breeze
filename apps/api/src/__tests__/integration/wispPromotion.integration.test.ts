@@ -660,11 +660,14 @@ describe('only the promotion executor grants, once per intent (A14)', () => {
 
     // While it is valid: eligibility says it is already promoted.
     await expect(again()).rejects.toMatchObject({ code: 'already_promoted' });
-    // Once it is revoked, the same approval still cannot record a second row.
+    // Once it is revoked, the same approval still cannot record a second row:
+    // its own grant and the revoke changed the promotion history it was bound
+    // to, which the executor checks under the operation lock before the insert
+    // (the insert's per-intent uniqueness, `already_granted`, stays behind it).
     expect((await revokeAs(w, w.requester, promotionId)).status).toBe(200);
     const refused = await again().catch((err: unknown) => err);
     expect(refused).toBeInstanceOf(SupervisedKeyGrantError);
-    expect((refused as SupervisedKeyGrantError).code).toBe('already_granted');
+    expect((refused as SupervisedKeyGrantError).code).toBe('content_changed');
 
     expect((await promotionRows(w.orgId)).filter((row) => row.promoting_intent_id === intentId)).toHaveLength(1);
   });
@@ -799,6 +802,40 @@ describe('revoke names a promotion; re-promotion is a new row (A17)', () => {
 
     const unknown = await revokeAs(w, w.requester, randomUUID());
     expect(unknown.status).toBe(404);
+  });
+
+  it('an approval that waited across a grant and a revoke is refused as changed', async () => {
+    const w = await seedWorld();
+    await seedEligible(w);
+    // Two people's requests, both approved while no promotion exists: both bound "none yet".
+    const secondRequester = await person(w.partnerId, w.orgId, [
+      { resource: PERMISSIONS.AI_AGENTS_READ.resource, action: PERMISSIONS.AI_AGENTS_READ.action },
+      { resource: PERMISSIONS.AI_AGENTS_WRITE.resource, action: PERMISSIONS.AI_AGENTS_WRITE.action },
+    ], 'second-requester');
+    const a = await raiseWispPromotion(w);
+    const raisedB = await postAs(w, secondRequester, '/ai/agents/graduation/promote', { orgId: w.orgId, kind: KIND, opKey: OP_KEY, lane: 'wisp' });
+    expect(raisedB.status, JSON.stringify(await raisedB.clone().json())).toBe(201);
+    const b = ((await raisedB.json()) as { intentId: string }).intentId;
+    expect(b).not.toBe(a);
+    await approve(w, a, w.approver!);
+    await approve(w, b, w.approver!);
+
+    await releaseApprovedIntent(a);
+    expect((await readIntent(a)).status).toBe('completed');
+    const [granted] = await promotionRows(w.orgId);
+    expect(granted!.promoting_intent_id).toBe(a);
+    expect((await revokeAs(w, w.requester, granted!.id)).status).toBe(200);
+
+    // The removal leaves no unrevoked row again, but the state B was approved
+    // against ("no promotion was ever recorded") is not the state now.
+    await releaseApprovedIntent(b);
+
+    const released = await readIntent(b);
+    expect({ status: released.status, errorCode: released.errorCode }).toEqual({ status: 'failed', errorCode: 'content_changed' });
+    const rows = await promotionRows(w.orgId);
+    expect(rows.map((row) => row.id)).toEqual([granted!.id]);
+    expect(rows.filter((row) => row.revoked_at === null)).toEqual([]);
+    expect(await reading(w)).toMatchObject({ valid: false, invalidBy: 'revoked', row: { id: granted!.id } });
   });
 });
 
