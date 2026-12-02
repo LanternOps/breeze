@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
+import type { AiAgentRunStatus } from '@breeze/shared';
 import {
   AI_AGENT_LIMIT_DEFAULTS,
   type AiAgentLimits,
@@ -153,7 +154,7 @@ vi.mock('./runService', () => ({ transitionRunStatus }));
 // other test in this file unaffected. `createRunStopSignal` stays REAL, so the
 // stop tests below exercise the loop's actual wiring, not a stand-in.
 const readRunStatusForStop = vi.hoisted(() =>
-  vi.fn<(runId: string) => Promise<string | null>>(async () => 'running'));
+  vi.fn<(runId: string) => Promise<AiAgentRunStatus | null>>(async () => 'running'));
 const recordStoppedRunSpend = vi.hoisted(() =>
   vi.fn<(runId: string, spend: Record<string, unknown>) => Promise<boolean>>(async () => true));
 vi.mock('./runStop', async (importOriginal) => {
@@ -163,7 +164,7 @@ vi.mock('./runStop', async (importOriginal) => {
     readRunStatusForStop,
     recordStoppedRunSpend,
     createRunStopSignal: (runId: string, onStop: () => void) =>
-      actual.createRunStopSignal(runId, onStop, readRunStatusForStop as (id: string) => Promise<never>),
+      actual.createRunStopSignal(runId, onStop, readRunStatusForStop),
   };
 });
 
@@ -4812,7 +4813,7 @@ describe('executeAgentRun — stopped by a person (#12951)', () => {
 
   it('a natural completion that loses the race to a stop records its billed spend on the cancelled row, once', async () => {
     seedRows();
-    let status = 'running';
+    let status: AiAgentRunStatus = 'running';
     readRunStatusForStop.mockImplementation(async () => status);
     transitionRunStatus.mockImplementation(async (_id, _from, to) => {
       if (to === 'running') return true;
