@@ -21,12 +21,13 @@
 --      2027-01-31-120000-backup-tree-checkpoints.sql, with only that name (and
 --      its comment) added to the NOT IN list
 --      (deviceOwnershipEpochs.integration.test.ts pins the full exclusion set).
---      Its one caller, breeze_cascade_device_org_id(), is not changed; the
---      function is also read by integration tests that list device children.
+--      Its one runtime caller, breeze_cascade_device_org_id(), is not changed
+--      (a shipped one-time backfill also called it; integration tests read it).
 --   2. breeze_fix_watches_device_moved(), run by a new AFTER UPDATE OF org_id
 --      trigger on devices, ends every watch of the moved device that is still
 --      live (pending or watching) in another org as 'inconclusive' (the
---      existing "could not be told" outcome; no verdict, no evidence): it can
+--      existing "could not be told" outcome; no evidence, and a Wisp attempt's
+--      verdict is 'unknown', as the watch job stamps for it): it can
 --      no longer be graded for the org it belongs to, and the device's
 --      readings in its new org must never grade it. It also clears alert_id
 --      and recurrence_alert_id where that alert is no longer in the watch's org
@@ -199,6 +200,23 @@ BEGIN
               AND NOT EXISTS (SELECT 1 FROM public.alerts a WHERE a.id = w.alert_id AND a.org_id = w.org_id))
           OR (w.recurrence_alert_id IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM public.alerts a WHERE a.id = w.recurrence_alert_id AND a.org_id = w.org_id)));
+  -- A Wisp attempt whose watch this just ended gets the verdict the watch job
+  -- would have stamped for 'inconclusive': 'unknown' (wispVerdictForWatchState).
+  -- action_intents_wisp_lifecycle_guard() accepts it in system scope on a
+  -- completed attempt whose watch is already inconclusive, which the UPDATE
+  -- above has just made true. Without it the attempt would keep holding its
+  -- effect (wispEffectGuard.ts) until the watch's latest deadline.
+  UPDATE public.action_intents i
+     SET wisp_verification = 'unknown'
+    FROM public.ai_agent_fix_watches w
+   WHERE w.device_id = NEW.id
+     AND w.org_id IS DISTINCT FROM NEW.org_id
+     AND w.state = 'inconclusive'
+     AND i.id = w.intent_id
+     AND i.org_id = w.org_id
+     AND i.trigger_kind = 'wisp_assessment'
+     AND i.status = 'completed'
+     AND i.wisp_verification IS NULL;
   PERFORM set_config('breeze.scope', COALESCE(_prev_scope, ''), true);
   RETURN NULL;
 END;

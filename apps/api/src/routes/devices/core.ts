@@ -183,24 +183,24 @@ import { DEVICE_HARDWARE_READ_COLUMNS } from '../../services/deviceHardwareColum
  * orgMergeRegistry entry for this table. It is listed in
  * INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts.
  *
- * ai_agent_fix_watches is deliberately ABSENT too (wave 6 PR 2, #3828): it
- * has both org_id and device_id columns but is cascade-deleted, not moved —
- * identical reasoning to ai_unattended_exposure above, transplanted to
- * watch history: (a) a fix-held watch's org attribution stays with the run
- * it watches, which itself never follows a device move (ai_agent_runs is
+ * ai_agent_fix_watches is deliberately ABSENT too (wave 6 PR 2, #3828,
+ * #13033): it has both org_id and device_id columns but stays with its org on
+ * a device move (and is erased with that org), never re-stamped:
+ * (a) a fix-held watch's org attribution stays with the run and the intent
+ * it watches, neither of which follows a device move (ai_agent_runs is
  * ABSENT from this same list, above), so re-stamping the watch's org_id
- * while its run stays under the old org would split one remediation's
- * story across two orgs; (b) the same (org_id, partner_id) composite FK
- * fragility applies the moment the two orgs sit under different partners.
+ * would split one remediation's story across two orgs, and for an
+ * intent-anchored watch fail with 23503 on ai_agent_fix_watches_intent_org_fk;
+ * (b) the (org_id, partner_id) composite FK would fail the moment the two
+ * orgs sit under different partners.
  * It is listed in INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts.
- * The database's generic restamp loop used to re-stamp it anyway, which made
- * a move of a device with an intent-anchored watch fail with 23503 on
- * ai_agent_fix_watches_intent_org_fk (#13033). It is now excluded from
- * breeze_device_child_orgid_tables(), and the breeze_device_moved_fix_watches
- * trigger on devices (2027-02-02-150000-fix-watch-device-move.sql) ends any
- * watch still live as 'inconclusive' and clears alert pointers that followed
- * the device. The trigger covers every path (this move, the org merge and a
- * raw UPDATE), so the move has no statement of its own for it.
+ * The database's generic restamp loop re-stamped it anyway until #13033;
+ * it is now excluded from breeze_device_child_orgid_tables(), and the
+ * breeze_device_moved_fix_watches trigger on devices
+ * (2027-02-02-150000-fix-watch-device-move.sql) ends any watch still live as
+ * 'inconclusive' and clears alert pointers that followed the device. The
+ * trigger covers every path (this move, the org merge and a raw UPDATE), so
+ * the move has no statement of its own for it.
  *
  * fix_outcomes is deliberately ABSENT too (AI Suggested Fixes W1): it has
  * org_id and device_id but is cascade-deleted, not moved — identical

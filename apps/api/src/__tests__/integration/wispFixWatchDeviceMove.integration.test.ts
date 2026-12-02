@@ -1,13 +1,15 @@
 /**
  * #13033 — a device with an AI fix watch can be moved to another org, and its
  * org can be merged, on a live database with every constraint enforced (no
- * deferred foreign key, no disabled trigger).
+ * deferred foreign key, no disabled trigger; only the repair test seeds its
+ * legacy rows with triggers off, as an earlier build left them).
  *
  * The rule: a watch belongs with the org that owns its intent, its run and its
  * evidence. A device move or an org merge never re-stamps a watch's org. A watch
  * that is still live (`pending` / `watching`) when its device leaves the org
- * ends `inconclusive` at the move: it can no longer be graded for the org it
- * belongs to, and the device's history in the old org never follows it.
+ * ends `inconclusive` at the move (a Wisp attempt's verdict `unknown`): it can
+ * no longer be graded for the org it belongs to, and the device's readings in
+ * its new org never grade it.
  *
  * Lives under `src/__tests__/integration/` (the integration runner's include;
  * `./setup` truncates the tenant tables before each test).
@@ -347,8 +349,10 @@ describe('device move: a live watch', () => {
     await expect(checkFixWatchPhase1(a.watchId)).resolves.toEqual({ action: 'not_found' });
     await expect(checkFixWatchPhase2(a.watchId)).resolves.toEqual({ action: 'not_found' });
     expect((await watchOf(a.watchId))?.state).toBe('inconclusive');
-    // Never a success: no verdict, no evidence, in either org.
-    expect(await scalar<string | null>(sql`SELECT wisp_verification AS v FROM action_intents WHERE id = ${a.intentId}`)).toBeNull();
+    // Never a success: the verdict the watch job stamps for inconclusive, and
+    // no evidence in either org.
+    expect(await scalar<string | null>(sql`
+      SELECT wisp_verification || ':' || (wisp_verified_at IS NOT NULL) AS v FROM action_intents WHERE id = ${a.intentId}`)).toBe('unknown:true');
     expect(await evidenceIn(w.orgA)).toBe(0);
     expect(await evidenceIn(w.orgB)).toBe(0);
   });
@@ -505,6 +509,22 @@ describe('an act-run watch (no intent) follows the same rule', () => {
     expect(row).toEqual({ org_id: w.orgA, state: 'held_qualified', alert_id: null, recurrence_alert_id: null });
   });
 
+  it('a watch ended by the move keeps a pointer to an alert that stayed in its org', async () => {
+    const w = await seedWorld();
+    // Live, so the move rewrites the row and the alert test decides the pointer.
+    const graded = await seedActRunWatch(w, 'pending');
+    const stays = await newDevice(w.orgA, w.siteA);
+    const [stayed] = (await getTestDb().execute(sql`
+      INSERT INTO alerts (org_id, device_id, severity, title) VALUES (${w.orgA}, ${stays}, 'high', 'stays in A') RETURNING id`)) as unknown as Array<{ id: string }>;
+    await withSystemDbAccessContext(() => db.execute(sql`
+      UPDATE ai_agent_fix_watches SET alert_id = ${stayed!.id} WHERE id = ${graded}`));
+
+    await moveDevice(w, w.deviceId, w.orgA, w.orgB, w.siteB);
+
+    expect(await scalar<string>(sql`
+      SELECT state || '|' || alert_id::text AS v FROM ai_agent_fix_watches WHERE id = ${graded}`)).toBe(`inconclusive|${stayed!.id}`);
+  });
+
   it('the migration returns an act-run watch an earlier move re-stamped to its run\'s org, ends it if live, and is idempotent', async () => {
     const w = await seedWorld();
     const graded = await seedActRunWatch(w, 'held_qualified');
@@ -513,9 +533,18 @@ describe('an act-run watch (no intent) follows the same rule', () => {
     // The shape an earlier build left behind: the generic device-move loop
     // re-stamped the act-run watches to the device's new org, run left behind.
     // A live one was not ended. Written with triggers off (superuser, test only).
+    // Its alert followed the device to B; its recurrence alert stayed in A.
+    const stays = await newDevice(w.orgA, w.siteA);
+    const [movedAlert, stayedAlert] = (await getTestDb().execute(sql`
+      INSERT INTO alerts (org_id, device_id, severity, title)
+      VALUES (${w.orgB}, ${w.deviceId}, 'high', 'moved'), (${w.orgA}, ${stays}, 'high', 'stayed')
+      RETURNING id`)) as unknown as Array<{ id: string }>;
     await getTestDb().transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL session_replication_role = replica`);
-      await tx.execute(sql`UPDATE ai_agent_fix_watches SET org_id = ${w.orgB}, state = 'held_qualified' WHERE id = ${graded}`);
+      await tx.execute(sql`UPDATE ai_agent_fix_watches
+                              SET org_id = ${w.orgB}, state = 'held_qualified',
+                                  alert_id = ${movedAlert!.id}, recurrence_alert_id = ${stayedAlert!.id}
+                            WHERE id = ${graded}`);
       await tx.execute(sql`UPDATE ai_agent_fix_watches SET org_id = ${w.orgB}, state = 'pending', evaluated_at = NULL WHERE id = ${live}`);
     });
     expect(await crossOrgReferences(w.orgB)).toBe(2);
@@ -526,5 +555,8 @@ describe('an act-run watch (no intent) follows the same rule', () => {
     expect(await watchOf(graded)).toEqual({ org_id: w.orgA, state: 'held_qualified', device_id: w.deviceId, evaluated: true });
     expect(await watchOf(live)).toEqual({ org_id: w.orgA, state: 'inconclusive', device_id: w.deviceId, evaluated: true });
     expect(await crossOrgReferences(w.orgB)).toBe(0);
+    expect(await scalar<string>(sql`
+      SELECT coalesce(alert_id::text, 'null') || '|' || coalesce(recurrence_alert_id::text, 'null') AS v
+        FROM ai_agent_fix_watches WHERE id = ${graded}`)).toBe(`null|${stayedAlert!.id}`);
   });
 });
