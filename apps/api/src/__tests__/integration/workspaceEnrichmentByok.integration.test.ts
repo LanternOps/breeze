@@ -104,8 +104,8 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
  * PROOF: the real `ee/workspace` enrichment service runs against the real
  * extension schema. Hand-copying a trimmed subset of the DDL here would let the
  * fixture drift silently away from the shipped migrations and quietly hollow
- * the proof out. The file set is already minimal — three of the extension's
- * eight migrations; the crawler/finder/chunks/ingest-jobs files are NOT applied.
+ * the proof out. The file set is already minimal — four of the extension's
+ * nine migrations; the crawler/finder/chunks/ingest-jobs files are NOT applied.
  * `memory_blocks` and `workspace_file_activity` are unavoidable collateral of
  * `2026-07-10-workspace-foundation.sql` (which is also the only source of the
  * `workspace_sources`/`workspace_file_index` the fixtures need), and shipped
@@ -120,10 +120,11 @@ const REQUIRED_WORKSPACE_MIGRATIONS = [
   '2026-07-10-workspace-foundation.sql',
   '2026-07-19-content.sql',
   '2026-07-24-org-settings-dlp.sql',
+  '2027-02-03-120000-enrichment-classify-attempts.sql',
 ];
 
 /**
- * The tables the three migrations above create — the DROP MECHANISM, not the
+ * The tables the migrations above create — the DROP MECHANISM, not the
  * guard. Dropped in one statement with CASCADE, so declaration order is
  * irrelevant.
  *
