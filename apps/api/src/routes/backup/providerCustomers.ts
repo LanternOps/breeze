@@ -26,22 +26,30 @@ const mappingSchema = z.object({ orgId: z.string().guid().nullable() });
 export type CustomerCountState = 'ready' | 'pending_sync' | 'last_sync_failed';
 
 /**
+ * A refreshed row has last_seen_at = the sync's `now`, which precedes the
+ * connection's last_sync_at (written after persist) by the persist duration.
+ * Anything older than this margin was not refreshed by the last sync.
+ */
+const REFRESH_MARGIN_MS = 10 * 60_000;
+
+/**
  * Tells a real zero from a count that is not current yet, using only columns
  * that already exist (#12934):
  * - pending_sync: never synced, or touched after the last sync finished (a
  *   remap resets the count to 0 and bumps updated_at until the next sync).
- * - last_sync_failed: the last sync reported skipped customers and this row
- *   was not refreshed by it. Every refreshed row shares one last_seen_at
- *   (the sync's `now`), so an older one was skipped.
+ * - last_sync_failed: the last successful sync did not refresh this row
+ *   (the customer was skipped: access denied or unavailable). Customers the
+ *   vendor removed are deleted by the sync, so they never show up here. Not
+ *   keyed on last_sync_error: the sync's "running" marker clears it.
  */
 export function deriveCountState(
   customer: { lastSeenAt: Date | null; updatedAt: Date },
-  connection: { lastSyncAt: Date | null; lastSyncError: string | null },
-  newestSeenMs: number,
+  connection: { lastSyncAt: Date | null },
 ): CustomerCountState {
-  if (!customer.lastSeenAt) return 'pending_sync';
-  if (connection.lastSyncAt && customer.updatedAt.getTime() > connection.lastSyncAt.getTime()) return 'pending_sync';
-  if (connection.lastSyncError && customer.lastSeenAt.getTime() < newestSeenMs) return 'last_sync_failed';
+  if (!customer.lastSeenAt || !connection.lastSyncAt) return 'pending_sync';
+  const syncedAt = connection.lastSyncAt.getTime();
+  if (customer.updatedAt.getTime() > syncedAt) return 'pending_sync';
+  if (customer.lastSeenAt.getTime() < syncedAt - REFRESH_MARGIN_MS) return 'last_sync_failed';
   return 'ready';
 }
 
@@ -62,7 +70,6 @@ backupProviderCustomerRoutes.get(
       .select({
         id: backupProviderConnections.id,
         lastSyncAt: backupProviderConnections.lastSyncAt,
-        lastSyncError: backupProviderConnections.lastSyncError,
       })
       .from(backupProviderConnections)
       .where(and(
@@ -95,14 +102,9 @@ backupProviderCustomerRoutes.get(
     // unmapped customer are NOT stored (spec D8), so without this a
     // partner-wide view silently implies complete vendor coverage.
     const unmapped = rows.filter((row) => row.orgId === null);
-    const newestSeen = rows.reduce((max, row) => Math.max(max, row.lastSeenAt?.getTime() ?? 0), 0);
     const data = rows.map(({ updatedAt, ...row }) => ({
       ...row,
-      countState: deriveCountState(
-        { lastSeenAt: row.lastSeenAt, updatedAt },
-        { lastSyncAt: connection.lastSyncAt, lastSyncError: connection.lastSyncError },
-        newestSeen,
-      ),
+      countState: deriveCountState({ lastSeenAt: row.lastSeenAt, updatedAt }, connection),
     }));
     return c.json({
       data,

@@ -111,10 +111,10 @@ export default function BackupProviderCustomerMapping({
                   </td>
                   <td className="py-3 pr-4 text-muted-foreground">{row.vendorLevel ?? "--"}</td>
                   <td data-testid={`backup-mapping-devices-${row.id}`} className="py-3 pr-4 text-muted-foreground">
-                    {row.countState === "pending_sync"
-                      ? t("backupProviders.countWaitingSync")
-                      : row.countState === "last_sync_failed"
-                        ? t("backupProviders.countSyncFailed")
+                    {row.countState === "last_sync_failed"
+                      ? t("backupProviders.countSyncFailed")
+                      : row.countState === "pending_sync"
+                        ? t("backupProviders.countWaitingSync")
                         : row.deviceCount}
                   </td>
                   <td className="py-3 pr-4">
