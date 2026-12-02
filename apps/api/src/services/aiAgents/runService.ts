@@ -81,7 +81,7 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
  *  - maxConcurrentRuns     — HERE (admission rule 6)
  *  - maxRunsPerHour        — HERE (admission rule 6)
  *  - maxBudgetCentsPerDay  — HERE (admission rule 7), per agent per org;
- *                            rule 7b also holds verdicts, alert-started full
+ *                            rule 7a also holds verdicts, alert-started full
  *                            triage and Wisp assessments to
  *                            AI_AGENT_DAILY_BUDGET_SHARE_PERCENT of it each
  *                            (#12950, dailyBudgetShare.ts)
@@ -126,7 +126,7 @@ import { closeAgentRunSession, reconcileHungExecutions } from './executionLedger
  *                            hourly RATE. Spend is separate: every profile
  *                            draws on the one maxBudgetCentsPerDay pot (rule
  *                            7), and verdicts are held to their share of it by
- *                            rule 7b (#12950), not by this cap.
+ *                            rule 7a (#12950), not by this cap.
  *  - maxConcurrentVerdictRuns — HERE (admission rule 6b), verdict-profile runs
  *                            only — counted separately from maxConcurrentRuns.
  *  - verdictBudgetCentsPerRun — run loop (verdictLimits(), verdictProfile.ts):
@@ -486,7 +486,7 @@ export type AgentRunSkipReason =
   | 'device_not_in_org'
   // #12950 — an alert verdict, alert-started full triage run or Wisp
   // assessment refused because that shape has spent its share of the agent's
-  // daily budget in this org (admission rule 7b). A spend event like
+  // daily budget in this org (admission rule 7a). A spend event like
   // `agent_daily_budget_exceeded`, so it is published too.
   | 'agent_profile_daily_budget_exceeded'
   // AI Suggested Fixes W2 — research-profile volume guards.
@@ -1769,9 +1769,8 @@ export async function createAndEnqueueAgentRun(
     // concurrency/rate counts below (step 6b) to this run's OWN profile, so a
     // burst of cheap verdict-profile runs can never use up — or be held back
     // by — the full triage/patch/helpdesk run caps. (Daily SPEND is one pot
-    // per (agent, org); step 7b gives the high-volume shapes a share of it.)
-    // Ordered agentOrgScope,
-    // profileScope, status/queuedAt to match
+    // per (agent, org); step 7a gives the high-volume shapes a share of it.)
+    // Ordered agentOrgScope, profileScope, status/queuedAt to match
     // ai_agent_runs_agent_profile_queued_idx (agent_id, org_id, profile,
     // queued_at DESC), the index Task 1 added for exactly these counts.
     const profile: AiAgentRunProfile = input.profile ?? 'full';
@@ -2045,7 +2044,7 @@ export async function createAndEnqueueAgentRun(
       return skip('agent_daily_budget_exceeded');
     }
 
-    // 7b. #12950 — the daily-budget SHARE. Alert verdicts, alert-started full
+    // 7a. #12950 — the daily-budget SHARE. Alert verdicts, alert-started full
     //     triage and Wisp assessments can each fill the pot above by
     //     themselves at their shipped rate caps, and then every other run of
     //     this agent in this org (sweeps, full triage, assessments) is

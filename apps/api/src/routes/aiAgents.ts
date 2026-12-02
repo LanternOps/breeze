@@ -54,6 +54,7 @@ import { TroubleshootAgentEditError } from '../services/aiAgents/troubleshootAge
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { getCircuitState, listOpenCircuits, resetCircuit } from '../services/aiAgents/agentCircuit';
 import { loadAgentSpendToday } from '../services/aiAgents/dailyBudgetShare';
+import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import { readAiKillState } from '../services/aiKillState';
 import { readAgentRunSkipSummary } from '../services/aiAgents/skipVisibility';
 import { AI_AGENTS_ENV_FLAG_NAME, aiAgentsEnvFlagEnabled } from '../services/aiAgents/subsystemState';
@@ -508,8 +509,12 @@ aiAgentsRoutes.get(
     // #12950: each agent's spend today per org, split by daily-budget share,
     // so a run refused `agent_profile_daily_budget_exceeded` (or the total)
     // can be traced to the run type that used the day's budget. One grouped
-    // read for the page, scoped by the same org condition.
-    const spendToday = await loadAgentSpendToday(auth.orgCondition, agentIds);
+    // read for the page, scoped by the same org condition. NOT reported to a
+    // site-restricted caller: the org-wide sum includes runs on other sites
+    // and device-less runs they may not see (aiAgentRunSiteScope.ts), and a
+    // sum narrowed to their sites would disagree with what admission enforces.
+    const siteRestricted = normalizeSiteAllowlist(auth.allowedSiteIds) !== undefined;
+    const spendToday = siteRestricted ? null : await loadAgentSpendToday(auth.orgCondition, agentIds);
     // #4170: one query for the whole page, same convention as loadLastRuns
     // above — never one per row. Reported both per-row (`hasPartnerBaseline`,
     // so the list can flag an org row the resolver would treat as inert) and
@@ -535,7 +540,7 @@ aiAgentsRoutes.get(
           lastRunFindingsToReview: last?.lastRunFindingsToReview ?? null,
           nextOccurrenceAt: nextOccurrences.get(row.id) ?? null,
           openCircuits: openCircuits.get(row.id) ?? [],
-          spendToday: spendToday.get(row.id) ?? [],
+          ...(spendToday ? { spendToday: spendToday.get(row.id) ?? [] } : {}),
         };
       }),
       partnerBaselineKinds: Array.from(partnerBaselineKinds),

@@ -288,7 +288,7 @@ function seedAdmissionReads(options: {
   perHour?: number;
   dailyCents?: number | null;
   /**
-   * #12950 — the step-7b share sum, read only for a capped run shape (alert
+   * #12950 — the step-7a share sum, read only for a capped run shape (alert
    * verdict, alert-started full triage, Wisp assessment). Omitted = this
    * admission makes no share read, so nothing is queued for it.
    */
@@ -1147,7 +1147,7 @@ describe('createAndEnqueueAgentRun skip reasons', () => {
 
 describe('createAndEnqueueAgentRun admission success', () => {
   it('inserts a queued run, publishes ai.agent.run.queued and enqueues the job', async () => {
-    seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7b share read (#12950)
+    seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7a share read (#12950)
     const result = await createAndEnqueueAgentRun(
       input({
         triggerKind: 'alert',
@@ -1834,7 +1834,7 @@ describe('createAndEnqueueAgentRun — anomaly-triggered admission (#3828 wave-6
 
     it('does not gate a non-anomaly trigger kind (alert admission unaffected by anomalyEnabled being unset)', async () => {
       resolveEffectiveAgentSystem.mockResolvedValue(snapshot({ triggers: triggers() }));
-      seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7b share read (#12950)
+      seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7a share read (#12950)
       const result = await createAndEnqueueAgentRun(
         input({ triggerKind: 'alert', alertId: ALERT_ID, dedupeKey: `alert:${ALERT_ID}` }),
       );
@@ -1892,7 +1892,7 @@ describe('createAndEnqueueAgentRun — cross-kind enqueue_failed reclaim guard (
   });
 
   it('an alert admission colliding with an anomaly-kind enqueue_failed row at the same key reports duplicate, not a reclaim', async () => {
-    seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7b share read (#12950)
+    seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7a share read (#12950)
     const dedupeKey = `alert:${ALERT_ID}`;
     // The incumbent row at this key is the anomaly-triggered run whose
     // cross-dedupe collapsed onto the alert's key.
@@ -1915,7 +1915,7 @@ describe('createAndEnqueueAgentRun — cross-kind enqueue_failed reclaim guard (
   });
 
   it('a SAME-kind enqueue_failed reclaim still succeeds (regression: the trigger_kind predicate must not block legitimate same-kind retries)', async () => {
-    seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7b share read (#12950)
+    seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7a share read (#12950)
     dbMockState.insertRows = [];
     dbMockState.updateRows = [{ id: RUN_ID, orgId: ORG_ID, status: 'queued', deviceId: DEVICE_ID }];
 
@@ -2338,17 +2338,24 @@ describe('createAndEnqueueAgentRun verdict-profile admission (P2-1)', () => {
       [{ value: concurrent }], // 6b concurrency
       [{ value: perHour }], // 6b per-hour
       [{ totalCostCents: dailyCents }], // 7 daily spend
-      [{ totalCostCents: shareCents }], // 7b verdict share spend (#12950)
+      [{ totalCostCents: shareCents }], // 7a verdict share spend (#12950)
     ];
   }
 
-  // #12950 — rule 7b, the verdict share of the daily budget.
+  // #12950 — rule 7a, the verdict share of the daily budget.
   it('agent_profile_daily_budget_exceeded when verdicts spent their share of the daily cap', async () => {
     const share = (AI_AGENT_LIMIT_DEFAULTS.maxBudgetCentsPerDay * AI_AGENT_DAILY_BUDGET_SHARE_PERCENT) / 100;
     seedVerdictAdmissionReads({ dailyCents: share, shareCents: share });
     expect(await createAndEnqueueAgentRun(input({ profile: 'verdict', dedupeKey: 'alert-verdict:a1' })))
       .toEqual({ created: false, skipped: 'agent_profile_daily_budget_exceeded' });
     expect(dbMockState.insertValues).toHaveLength(0);
+    // A spend event like the total: published, so a refusal is never silent.
+    expect(publishEvent).toHaveBeenCalledWith(
+      'ai.agent.run.skipped',
+      ORG_ID,
+      expect.objectContaining({ reason: 'agent_profile_daily_budget_exceeded', agentId: AGENT_ID }),
+      'ai-agent-runner',
+    );
   });
 
   it('admits a verdict one cent under its share', async () => {

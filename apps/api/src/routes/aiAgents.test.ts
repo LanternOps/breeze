@@ -4840,6 +4840,19 @@ describe('GET /ai-agents', () => {
     expect(sqlParams(passedCondition(aiAgentCircuitState.orgId))).toContain(ORG_ID);
   });
 
+  // Org-wide spend includes runs on other sites and device-less runs, which a
+  // site-restricted caller may not see (aiAgentRunSiteScope.ts). Narrowing the
+  // sum to their sites would disagree with what admission enforces, so the
+  // field is not reported to them at all ("not reported", never "nothing").
+  it('does not report spendToday to a site-restricted caller, and does not read it', async () => {
+    const res = await buildApp(false, { allowedSiteIds: [SITE_ID] }).request('/ai-agents');
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0]).not.toHaveProperty('spendToday');
+    expect(loadAgentSpendTodayMock).not.toHaveBeenCalled();
+  });
+
   it('reports an empty spendToday array — never omits it — when nothing was spent', async () => {
     const body = await (await buildApp().request('/ai-agents')).json();
     expect(body.data[0].spendToday).toEqual([]);

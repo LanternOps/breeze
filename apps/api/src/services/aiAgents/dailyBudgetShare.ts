@@ -1,7 +1,7 @@
 /**
  * #12950 — the daily-budget SHARES of an agent's `maxBudgetCentsPerDay`.
  *
- * Admission (runService.ts, step 7b) refuses an alert verdict, an
+ * Admission (runService.ts, step 7a) refuses an alert verdict, an
  * alert-started full triage run or a Wisp assessment with
  * `agent_profile_daily_budget_exceeded` once that shape has spent
  * `AI_AGENT_DAILY_BUDGET_SHARE_PERCENT` of the agent's effective daily cap in
@@ -22,7 +22,7 @@ import { db } from '../../db';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
 
-/** Midnight UTC of the day `now` falls in: the window both spend rules sum over. */
+/** Midnight UTC of the day `now` falls in: the window the daily spend rules sum over. */
 export function startOfUtcDay(now: Date = new Date()): Date {
   const start = new Date(now);
   start.setUTCHours(0, 0, 0, 0);

@@ -5241,7 +5241,7 @@
     "spendToday": {
       "split": "Bugün {{org}} içinde harcanan: {{total}} (uyarı kararları {{verdict}}, uyarı triyajı {{alertTriage}}, Wisp değerlendirmeleri {{assessment}}, diğer çalıştırmalar {{other}}).",
       "total": "Bugün {{org}} içinde harcanan: {{total}}.",
-      "shareRule": "Uyarı kararları, uyarı triyajı ve Wisp değerlendirmeleri her biri günlük bütçenin en fazla %{{percent}} kadarını kullanabilir. Bütçenin geri kalanı diğer çalıştırmalar için boş kalır."
+      "shareRule": "Uyarı kararları, uyarı triyajı ve Wisp değerlendirmeleri her biri günlük bütçenin en fazla %{{percent}} kadarını kullanabilir. Biri payına ulaştığında yalnızca o tür reddedilir; diğer çalıştırmalar günlük bütçe tükenene kadar devam eder."
     }
   },
   "apiKeyForm": {

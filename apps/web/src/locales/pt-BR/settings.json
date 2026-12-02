@@ -5241,7 +5241,7 @@
     "spendToday": {
       "split": "Gasto hoje em {{org}}: {{total}} (veredictos de alertas {{verdict}}, triagem de alertas {{alertTriage}}, avaliações do Wisp {{assessment}}, outras execuções {{other}}).",
       "total": "Gasto hoje em {{org}}: {{total}}.",
-      "shareRule": "Veredictos de alertas, triagem de alertas e avaliações do Wisp podem usar, cada um, até {{percent}}% do orçamento diário. O restante do orçamento fica livre para outras execuções."
+      "shareRule": "Veredictos de alertas, triagem de alertas e avaliações do Wisp podem usar, cada um, até {{percent}}% do orçamento diário. Quando um deles atinge sua parcela, apenas esse tipo é recusado; as outras execuções continuam até o orçamento diário se esgotar."
     }
   },
   "apiKeyForm": {

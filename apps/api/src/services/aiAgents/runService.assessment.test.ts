@@ -152,7 +152,7 @@ function ceiling(o: Partial<GrantCeiling> = {}): GrantCeiling {
 function seedAdmission(opts: { concurrent?: number; perWindow?: number } = {}): void {
   const { concurrent = 0, perWindow = 0 } = opts;
   dbMockState.rowQueues.organizations = [[{ id: ORG_ID, partnerId: PARTNER_ID }]];
-  // Reap, 6b concurrency, 6b window, 7 daily spend, 7b assessment share spend (#12950).
+  // Reap, 6b concurrency, 6b window, 7 daily spend, 7a assessment share spend (#12950).
   dbMockState.rowQueues.ai_agent_runs = [
     [], [{ value: concurrent }], [{ value: perWindow }], [{ totalCostCents: 0 }], [{ totalCostCents: 0 }],
   ];

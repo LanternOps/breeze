@@ -425,14 +425,17 @@ export const AI_AGENT_LIMIT_DEFAULTS: Readonly<AiAgentLimits> = Object.freeze({
  * #12950 — the share of an agent's effective `maxBudgetCentsPerDay` that ONE
  * high-volume run shape may spend in a UTC day (per agent, per org).
  *
- * Every profile already has its own concurrency and hourly rate caps, but the
- * daily spend cap is one pot. At the shipped defaults a single burst of
- * alert verdicts, of automation-started triage or of Wisp assessments could
- * fill it alone, and every other run of the agent in that org was refused
+ * Every profile already has its own concurrency and rate caps, but the daily
+ * spend cap is one pot. At the shipped defaults a single burst of alert
+ * verdicts, of alert-started full triage or of Wisp assessments could fill it
+ * alone, and every other run of the agent in that org was refused
  * `agent_daily_budget_exceeded` until UTC midnight. Capping each of the three
  * at 40% means two of them at their limit still leave 20% of the day for
- * everything else. The total cap is unchanged and still refuses every run at
- * 100%.
+ * everything else (the third capped type included). The shares reserve
+ * nothing: the three together can still reach the total, which is unchanged
+ * and still refuses every run at 100%. Admission checks the share before a
+ * run, and a run's cost lands when it settles, so runs already in flight can
+ * carry a type a little past its share (the total behaves the same way).
  *
  * A constant, deliberately NOT an `AiAgentLimits` field: no policy snapshot
  * version, validator, merge rule or settings control. It follows the
@@ -1079,8 +1082,10 @@ export interface AiAgentDto {
    * #12950 — this agent's spend today (UTC) in each org this caller can see
    * where it has spent anything, split by daily-budget share, so a refused
    * run can be traced to the run shape that used the day's budget. Read-only;
-   * no setting. Optional because only the list route computes it: absent
-   * means "not reported", empty means "nothing spent today".
+   * no setting. Optional because only the list route computes it, and it is
+   * not reported to a site-restricted caller (the org-wide sum includes runs
+   * they may not see): absent means "not reported", empty means "nothing
+   * spent today".
    */
   spendToday?: AiAgentSpendTodayDto[];
   /**

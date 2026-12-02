@@ -28,5 +28,12 @@ function parseEntry(raw: unknown): AiAgentSpendTodayDto | null {
  */
 export function parseSpendToday(raw: unknown): AiAgentSpendTodayDto[] | undefined {
   if (!Array.isArray(raw)) return undefined;
-  return raw.map(parseEntry).filter((entry): entry is AiAgentSpendTodayDto => entry !== null);
+  const parsed: AiAgentSpendTodayDto[] = [];
+  for (const item of raw) {
+    const entry = parseEntry(item);
+    // A dropped entry would otherwise read as "nothing spent" with no trace.
+    if (entry) parsed.push(entry);
+    else console.warn('[AgentSpendToday] dropped a spendToday entry it could not read', item);
+  }
+  return parsed;
 }

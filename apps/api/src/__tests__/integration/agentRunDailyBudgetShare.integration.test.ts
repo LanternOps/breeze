@@ -1,7 +1,7 @@
 /**
  * #12950 — one busy run shape cannot use up an agent's whole daily budget.
  *
- * Admission (`createAndEnqueueAgentRun`, step 7) refuses an alert verdict, an
+ * Admission (`createAndEnqueueAgentRun`, step 7a) refuses an alert verdict, an
  * alert-started full triage run or a Wisp assessment once THAT shape has spent
  * `AI_AGENT_DAILY_BUDGET_SHARE_PERCENT` of the agent's effective
  * `maxBudgetCentsPerDay` in this org since UTC midnight. Every other shape is
@@ -16,7 +16,7 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 
 vi.mock('../../services/eventBus', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/eventBus')>();
@@ -32,7 +32,7 @@ import {
   type CreateAgentRunInput,
   type CreateAgentRunResult,
 } from '../../services/aiAgents/runService';
-import { loadAgentSpendToday } from '../../services/aiAgents/dailyBudgetShare';
+import { loadAgentSpendToday, startOfUtcDay } from '../../services/aiAgents/dailyBudgetShare';
 import {
   assignUserToPartner,
   createOrganization,
@@ -123,6 +123,24 @@ async function seedTenant(opts: { partnerDailyCents: number; orgDailyCents?: num
 }
 type Tenant = Awaited<ReturnType<typeof seedTenant>>;
 
+/** A second org (with a device) under the same partner, so the partner-wide agent serves both. */
+async function addOrg(t: Tenant): Promise<Tenant> {
+  const org = await createOrganization({ partnerId: t.partner.id });
+  const site = await createSite({ orgId: org.id });
+  const unique = randomUUID().slice(0, 8);
+  const [device] = await sys(() => db.insert(devices).values({
+    orgId: org.id, siteId: site.id, agentId: `share-${unique}`, hostname: `share-${unique}`,
+    osType: 'linux', osVersion: '22.04', architecture: 'x86_64', agentVersion: '0.0.0-test', status: 'online',
+  }).returning({ id: devices.id }));
+  return { ...t, org, deviceId: device!.id };
+}
+
+async function partnerAgentId(t: Tenant): Promise<string> {
+  const [agent] = await sys(() => db.select({ id: aiAgents.id }).from(aiAgents)
+    .where(eq(aiAgents.partnerId, t.partner.id)));
+  return agent!.id;
+}
+
 type Shape = 'verdict' | 'alertTriage' | 'assessment' | 'sweep' | 'manual' | 'operatorAlert';
 
 function input(t: Tenant, shape: Shape): CreateAgentRunInput {
@@ -134,7 +152,8 @@ function input(t: Tenant, shape: Shape): CreateAgentRunInput {
       // automationRuntime's ai_triage action: the default `full` profile.
       return { ...base, triggerKind: 'alert', deviceId: t.deviceId };
     case 'operatorAlert':
-      // An AI Operator task run whose task came from an alert: also `full`/`alert`.
+      // Stands in for an AI Operator task run whose task came from an alert:
+      // taskCoordinator.ts admits those with the same full/alert pair.
       return { ...base, triggerKind: 'alert', deviceId: t.deviceId, triggerRef: { operatorTask: true } };
     case 'assessment':
       return { ...base, triggerKind: 'schedule', profile: 'assessment', deviceId: null, grant: t.grant };
@@ -259,6 +278,27 @@ describe('daily budget share per run shape (#12950, real Postgres)', () => {
     expectAdmitted(await admit(t, 'verdict'), 'verdict');
   });
 
+  it('one partner-wide agent: a verdict burst in one org does not refuse verdicts in another org', async () => {
+    const t = await seedTenant({ partnerDailyCents: 100 });
+    const second = await addOrg(t);
+    await spend(t, 'verdict', 40);
+    expect(await admit(t, 'verdict')).toEqual({ created: false, skipped: 'agent_profile_daily_budget_exceeded' });
+    expectAdmitted(await admit(second, 'verdict'), 'verdict in the second org');
+
+    // The report keeps the two orgs apart under the one agent.
+    await spend(second, 'alertTriage', 9);
+    const agentId = await partnerAgentId(t);
+    const byAgent = await sys(() => loadAgentSpendToday(
+      () => inArray(aiAgentRuns.orgId, [t.org.id, second.org.id]), [agentId],
+    ));
+    const entries = byAgent.get(agentId) ?? [];
+    expect(entries).toHaveLength(2);
+    expect(entries.find((e) => e.orgId === t.org.id)?.byShare)
+      .toEqual({ verdict: 40, alert_triage: 0, assessment: 0, other: 0 });
+    expect(entries.find((e) => e.orgId === second.org.id)?.byShare)
+      .toEqual({ verdict: 0, alert_triage: 9, assessment: 0, other: 0 });
+  });
+
   it("loadAgentSpendToday reports today's spend per share for each org", async () => {
     const t = await seedTenant({ partnerDailyCents: 1000 });
     await spend(t, 'verdict', 12);
@@ -268,11 +308,17 @@ describe('daily budget share per run shape (#12950, real Postgres)', () => {
     await spend(t, 'assessment', 7);
     await spend(t, 'sweep', 4);
     await spend(t, 'manual', 6);
-    const [agent] = await sys(() => db.select({ id: aiAgents.id }).from(aiAgents)
-      .where(eq(aiAgents.partnerId, t.partner.id)));
+    // Yesterday's spend is not today's.
+    const old = expectAdmitted(await admit(t, 'verdict'), 'verdict');
+    const yesterday = startOfUtcDay();
+    yesterday.setUTCMinutes(-30);
+    await sys(() => db.update(aiAgentRuns)
+      .set({ status: 'completed', costCents: 300, queuedAt: yesterday })
+      .where(eq(aiAgentRuns.id, old.id)));
+    const agent = { id: await partnerAgentId(t) };
 
-    const byAgent = await sys(() => loadAgentSpendToday(() => eq(aiAgentRuns.orgId, t.org.id), [agent!.id]));
-    expect(byAgent.get(agent!.id)).toEqual([{
+    const byAgent = await sys(() => loadAgentSpendToday(() => eq(aiAgentRuns.orgId, t.org.id), [agent.id]));
+    expect(byAgent.get(agent.id)).toEqual([{
       orgId: t.org.id,
       orgName: expect.any(String),
       totalCents: 57,
@@ -280,7 +326,7 @@ describe('daily budget share per run shape (#12950, real Postgres)', () => {
     }]);
 
     // The org condition is applied: an org the caller cannot see reports nothing.
-    const hidden = await sys(() => loadAgentSpendToday(() => eq(aiAgentRuns.orgId, randomUUID()), [agent!.id]));
-    expect(hidden.get(agent!.id)).toBeUndefined();
+    const hidden = await sys(() => loadAgentSpendToday(() => eq(aiAgentRuns.orgId, randomUUID()), [agent.id]));
+    expect(hidden.get(agent.id)).toBeUndefined();
   });
 });

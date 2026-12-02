@@ -357,8 +357,8 @@ When admission is refused, Breeze does not create a run row, so nothing new appe
 | `resource_scope_unverifiable` | The run's device could not be checked against the agent's site, group or tag scope (database error). The run is skipped rather than allowed; retry once the platform is healthy. | Yes |
 | `no_effective_agent` | No enabled partner baseline agent of that kind exists. | No, log only |
 | `kill_switch_off` | `BREEZE_AI_AGENTS_ENABLED` is off. | No, log only |
-| `agent_daily_budget_exceeded` | The agent has spent its daily budget in this organization. Every run is refused until midnight UTC. | Yes |
-| `agent_profile_daily_budget_exceeded` | One run type has spent its 40% share of the agent's daily budget in this organization. Only that type is refused until midnight UTC (see below). | Yes |
+| `agent_daily_budget_exceeded` | The agent has spent its daily budget in this organization. Every run is refused until midnight UTC, or until the daily budget is raised. | Yes |
+| `agent_profile_daily_budget_exceeded` | One run type has spent its 40% share of the agent's daily budget in this organization. Only that type is refused until midnight UTC, or until the daily budget is raised (see below). | Yes |
 
 Only a skip that happens *after* the agent has been resolved publishes an `ai.agent.run.skipped` event. `kill_switch_off` and `no_effective_agent` are deliberately log-only: they fire on every trigger in every organization for as long as the condition holds, so publishing them would put a write on the hot alert path for a non-event. If you want to catch those two, alert on the log line rather than the event.
 
@@ -366,13 +366,13 @@ A run that was already admitted can also stop before it starts. If the agent is 
 
 ### Daily spend
 
-An agent's daily budget is one total per organization, counted from midnight UTC. Three run types can each spend at most **40%** of it in a day:
+An agent's daily budget is one total per organization, counted from midnight UTC. Three run types each stop being admitted once they have spent **40%** of it in a day:
 
 - alert verdicts
-- full alert triage started by an alert (the `ai_triage` automation action, and AI tasks that started from an alert)
+- full alert triage started by an alert: runs admitted with trigger kind `alert` on the default profile, which are the `ai_triage` automation action and AI tasks that started from an alert
 - Wisp assessments
 
-Once one of these has spent its share, only that type is refused, with `agent_profile_daily_budget_exceeded`. Scheduled sweeps and reports, anomaly runs, analysis runs, manual runs and the other two capped types keep running. If two types reach their share, at least 20% of the day is still left for everything else. All runs are still refused at 100% of the total.
+Once one of these has spent its share, only that type is refused, with `agent_profile_daily_budget_exceeded`. Scheduled sweeps and reports, anomaly runs, analysis runs, manual runs and the other two capped types keep running. If two types reach their share, at least 20% of the day is still left for everything else, the third capped type included. The shares do not reserve budget for any run type: all runs are still refused at 100% of the total. A run's cost is counted when it finishes, so runs already in progress can take a type slightly past its share.
 
 The share follows the agent's effective daily budget. Raising the budget raises each share with it. There is no separate setting for the share. **Settings → AI Agents** shows each agent's spend so far today in each organization, split by these run types.
 
