@@ -204,8 +204,11 @@ export type RevokeWispPromotionOutcome = 'revoked' | 'already_revoked' | 'not_fo
 
 /**
  * An operator removes one promotion, named by its id. Runs in the signed-in
- * person's own request context (never system scope), so the guard trigger
- * checks `revoked_by_user_id` against `breeze_current_user_id()`. Only an
+ * person's own request context, recording that person: in org or partner
+ * scope the guard trigger checks `revoked_by_user_id` against
+ * `breeze_current_user_id()`; a system-scope login's request context is
+ * `system`, where the trigger accepts an operator revoke that names a user.
+ * The route supplies the person; this writer never runs without one. Only an
  * unrevoked row of `orgId` with that id changes; a stale id (already revoked,
  * or another org's) changes nothing, and a newer promotion is never touched.
  */
@@ -214,9 +217,11 @@ export async function revokeWispPromotionByOperator(
   actor: { userId: string },
   executor: Executor = db,
 ): Promise<RevokeWispPromotionOutcome> {
-  const context = getCurrentDbAccessContext();
-  if (!context || context.scope === 'system') {
+  if (!getCurrentDbAccessContext()) {
     throw new Error('revokeWispPromotionByOperator runs in the signed-in person\'s request context');
+  }
+  if (!actor.userId) {
+    throw new Error('revokeWispPromotionByOperator records the person who revoked');
   }
   const reason = input.reason?.trim() || WISP_OPERATOR_REVOKE_DEFAULT_REASON;
   const revoked = await rowsOf<{ id: string }>(executor, sql`

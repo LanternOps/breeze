@@ -57,30 +57,50 @@
  * totals, never under a guessed operation.
  *
  * **Operations** are ordered by `proposed` descending (then key), at most
- * `WISP_TRUST_MAX_OPERATIONS`; `totals` cover every operation. Each listed
+ * `WISP_TRUST_MAX_OPERATIONS`; `totals` cover every operation. The pilot
+ * operation (`WISP_PILOT_OP_KEY`) is always listed (W03a, wave map C10 "Trust
+ * row"), with zero counts when the window has none of its rows; any other
+ * operation is listed only when the window has a row of it. Each listed
  * operation carries Wisp's graduation lane (`loadWispAssessmentGraduations`;
- * `null` when the org has no triage agent) and `adverseCount`, the number of
- * its unacknowledged adverse attempts (`readWispOperationSuspension`, any age:
- * a suspension does not expire with the window).
+ * `null` when the org has no triage agent; its `promoted` is the Wisp
+ * promotion read below, never the ordinary grant), `adverseCount`, the number
+ * of its unacknowledged adverse attempts (`readWispOperationSuspension`, any
+ * age: a suspension does not expire with the window), and, for the pilot
+ * operation only, `promotion` ({@link loadWispPilotPromotion}).
+ *
+ * **Nothing acts.** The promotion is shown, never used: this file reads the
+ * promotion record to display it and passes no reading to anything that
+ * decides an action (`wispPromotionReaders.contract.test.ts` lists it as a
+ * display reader).
  */
 import { sql, type SQL } from 'drizzle-orm';
 import {
+  AI_AGENT_LIMIT_DEFAULTS,
   deriveConcernProposalState,
   deriveProposalVerification,
   isWispWatchableOpKey,
   parseWispClosedErrorCode,
   wispNotRunReason,
+  WISP_PILOT_OP_KEY,
   WISP_TRUST_MAX_OPERATIONS,
   type AiAgentImpactWindow,
   type WispAdverseAttemptDto,
+  type WispPromotionCurrentDto,
   type WispSuspensionPageDto,
   type WispTrustCounts,
   type WispTrustOperationRow,
+  type WispTrustPromotionDto,
   type WispTrustReportDto,
 } from '@breeze/shared';
-import { db as ambientDb, type Database } from '../../db';
+import { db as ambientDb, runOutsideDbContext, withSystemDbAccessContext, type Database } from '../../db';
 import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
-import { loadWispAssessmentGraduations } from '../aiAgents/graduationService';
+import {
+  assessmentPromoteBar,
+  evaluateWispPromotion,
+  firstWispPromotionBlockedReason,
+  loadWispAssessmentGraduations,
+  type WispPromotionEvaluation,
+} from '../aiAgents/graduationService';
 import { TOOL_ACTION_INPUT_KEYS } from '../aiToolActionKey';
 import {
   pageWispSuspensions,
@@ -88,6 +108,7 @@ import {
   WISP_ADVERSE_AT_PATTERN,
   type WispSuspensionCursor,
 } from './operationSuspension';
+import { readWispBaselineAgentId, readWispPromotion } from './promotions';
 
 /** At most this many legacy (unkeyed) rows are keyed per report. */
 export const WISP_TRUST_LEGACY_ROW_LIMIT = 10_000;
@@ -247,12 +268,22 @@ export interface WispTrustSummary {
   legacyRowsOmitted: number;
 }
 
+function byProposedThenKey(a: { opKey: string; counts: WispTrustCounts }, b: { opKey: string; counts: WispTrustCounts }): number {
+  return b.counts.proposed - a.counts.proposed || (a.opKey < b.opKey ? -1 : a.opKey > b.opKey ? 1 : 0);
+}
+
 /** The counts of one report from its grouped keyed rows and its legacy rows. */
 export function summarizeWispTrust(input: {
   keyed: readonly WispTrustKeyedRow[];
   legacy: readonly WispTrustLegacyRow[];
   /** Every legacy row in the window, including those past the scan. */
   legacyTotal: number;
+  /**
+   * Operations listed whether or not the window has a row of theirs (zero
+   * counts then), and never cut by the cap: they take their slots first and
+   * the busiest other operations fill the rest. Sorted like every other row.
+   */
+  alwaysListed?: readonly string[];
 }): WispTrustSummary {
   const totals = emptyWispTrustCounts();
   const byKey = new Map<string, WispTrustCounts>();
@@ -280,10 +311,13 @@ export function summarizeWispTrust(input: {
     add(canonicalPolicyKey(row.actionName, storedArguments(row.args)), row);
   }
 
-  const operations = [...byKey.entries()]
-    .map(([opKey, counts]) => ({ opKey, counts }))
-    .sort((a, b) => b.counts.proposed - a.counts.proposed || (a.opKey < b.opKey ? -1 : a.opKey > b.opKey ? 1 : 0))
-    .slice(0, WISP_TRUST_MAX_OPERATIONS);
+  const pinned = new Set((input.alwaysListed ?? []).slice(0, WISP_TRUST_MAX_OPERATIONS));
+  for (const opKey of pinned) if (!byKey.has(opKey)) byKey.set(opKey, emptyWispTrustCounts());
+  const all = [...byKey.entries()].map(([opKey, counts]) => ({ opKey, counts })).sort(byProposedThenKey);
+  const operations = [
+    ...all.filter((o) => pinned.has(o.opKey)),
+    ...all.filter((o) => !pinned.has(o.opKey)).slice(0, WISP_TRUST_MAX_OPERATIONS - pinned.size),
+  ].sort(byProposedThenKey);
 
   return {
     totals,
@@ -333,10 +367,115 @@ function tallyOf(row: TallyColumns): Omit<WispTrustTallyRow, 'watchable' | 'n'> 
   };
 }
 
+/** What a person reads for a user who no longer exists (never their id). */
+export const WISP_TRUST_UNKNOWN_USER = 'Unknown user';
+
+/** The pilot operation's promotion standing, and whether its newest promotion is valid now. */
+export interface WispPilotPromotion {
+  dto: WispTrustPromotionDto;
+  valid: boolean;
+}
+
+/**
+ * The promotion standing of the pilot operation (wave map C10 "Trust row",
+ * C12; plan D3, D6) for an org the caller has ALREADY authorized (org access
+ * and the site rule, in the route). Reads only.
+ *
+ * One system transaction, opened outside the request's own (the partner
+ * baseline agent is invisible to an org session, and either person may be a
+ * partner-level user). Every read in it is pinned to `orgId`, or to the two
+ * user ids on this org's own promotion row, and only their names leave it.
+ *
+ *  - `current`: the newest promotion row with its validity derived now
+ *    (`readWispPromotion`): valid, or why it no longer counts.
+ *  - `creditedHeld`, `bar`, `earliestCreditedAt`, `blockedReason`:
+ *    `evaluateWispPromotion` over the org's current partner baseline triage
+ *    agent, the agent the promotion executor evaluates and Wisp's evidence is
+ *    keyed by. With no such agent there is no evidence of Wisp's own: zero
+ *    credited restarts against the default bar.
+ *  - `requestedBy` / `approvedBy`: the people's names; a user who no longer
+ *    exists (or has no name) reads as {@link WISP_TRUST_UNKNOWN_USER}.
+ *  - `actingAvailable`: always false. A promotion is a record in W03a; this
+ *    report is not a reader that allows any action.
+ *
+ * A read fault throws, and the report fails with it: a fault never reads as
+ * a valid promotion, and never as "no promotion".
+ */
+export async function loadWispPilotPromotion(orgId: string): Promise<WispPilotPromotion> {
+  const opKey = WISP_PILOT_OP_KEY;
+  return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const reading = await readWispPromotion(orgId, opKey);
+    const baselineId = await readWispBaselineAgentId(orgId);
+    const evaluation: WispPromotionEvaluation = baselineId !== null
+      ? await evaluateWispPromotion(orgId, baselineId, opKey, { promotionValid: reading.valid })
+      : noEvidenceEvaluation(opKey, reading.valid);
+
+    let current: WispPromotionCurrentDto | null = null;
+    if (reading.row !== null) {
+      const { requestedByUserId, approvedByUserId } = reading.row;
+      const names = new Map<string, string>();
+      const rows = await rowsOf<{ id: string; name: string | null }>(ambientDb, sql`
+        SELECT u.id, NULLIF(btrim(u.name), '') AS name
+          FROM users u
+         WHERE u.id IN (${requestedByUserId}::uuid, ${approvedByUserId}::uuid)`);
+      for (const row of rows) if (row.name !== null) names.set(row.id, row.name);
+      current = {
+        id: reading.row.id,
+        promotedAt: reading.row.promotedAt.toISOString(),
+        requestedBy: names.get(requestedByUserId) ?? WISP_TRUST_UNKNOWN_USER,
+        approvedBy: names.get(approvedByUserId) ?? WISP_TRUST_UNKNOWN_USER,
+        valid: reading.valid,
+        invalidBy: reading.invalidBy,
+      };
+    }
+
+    return {
+      valid: reading.valid,
+      dto: {
+        creditedHeld: evaluation.creditedHeld,
+        bar: evaluation.bar,
+        earliestCreditedAt: evaluation.earliestCreditedAt,
+        blockedReason: evaluation.blockedReason,
+        current,
+        actingAvailable: false,
+      },
+    };
+  }, 'wisp.trustReport.promotion'));
+}
+
+/** No baseline triage agent: nothing of Wisp's own was ever credited; the default bar. */
+function noEvidenceEvaluation(opKey: string, promotionValid: boolean): WispPromotionEvaluation {
+  const bar = assessmentPromoteBar(AI_AGENT_LIMIT_DEFAULTS);
+  return {
+    creditedHeld: 0,
+    bar,
+    earliestCreditedAt: null,
+    blockedReason: firstWispPromotionBlockedReason({
+      opKey,
+      window: {
+        assessmentExecuted: 0,
+        assessmentVerified: 0,
+        failed: 0,
+        recurred: 0,
+        assessmentFirstVerifiedAt: null,
+        earliestCreditedOldEnough: false,
+      },
+      bar,
+      promotionValid,
+    }),
+  };
+}
+
 /**
  * The trust report of one org. The caller has checked org access and the
  * site rule. Reads run on `executor` (the request context by default), one
- * after another; graduation runs in its own system context.
+ * after another; graduation and the pilot promotion run in their own system
+ * contexts, pinned to this org.
+ *
+ * The pilot operation (`WISP_PILOT_OP_KEY`) is always listed, with zero
+ * counts when the window has none of its rows, so a quiet promoted org still
+ * shows its promotion and the way to remove it. Every other operation is
+ * listed only when the window has a row of it.
  */
 export async function loadWispTrustReport(
   orgId: string,
@@ -378,10 +517,19 @@ export async function loadWispTrustReport(
     keyed: keyed.map((row) => ({ ...tallyOf(row), opKey: row.op_key, n: Number(row.n) })),
     legacy: legacy.map((row) => ({ ...tallyOf(row), actionName: row.action_name, args: row.args, n: 1 })),
     legacyTotal: legacy.length > 0 ? Number(legacy[0]!.total) : 0,
+    alwaysListed: [WISP_PILOT_OP_KEY],
   });
 
+  // Before graduation: Wisp's `promoted` is this reading (C12), never the
+  // ordinary grant. A promotion row can name only the pilot operation (the
+  // table's CHECK), so no other operation reads as promoted.
+  const pilot = await loadWispPilotPromotion(orgId);
   const opKeys = summary.operations.map((o) => o.opKey);
-  const graduations = opKeys.length > 0 ? await loadWispAssessmentGraduations(orgId, opKeys) : null;
+  const graduations = opKeys.length > 0
+    ? await loadWispAssessmentGraduations(orgId, opKeys, {
+      validPromotionKeys: new Set(pilot.valid ? [WISP_PILOT_OP_KEY] : []),
+    })
+    : null;
 
   // One suspension read per listed operation, in sequence on the request
   // context (never beside each other in a Promise.all). A read that throws
@@ -395,7 +543,7 @@ export async function loadWispTrustReport(
       counts,
       graduation: graduations?.get(opKey) ?? null,
       adverseCount: adverse.length,
-      promotion: null, // W03a Task 7 fills this for the pilot operation
+      promotion: opKey === WISP_PILOT_OP_KEY ? pilot.dto : null,
     });
   }
 

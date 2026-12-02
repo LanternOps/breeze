@@ -188,11 +188,11 @@ Wave 2 stores an agent `timeout` as a dispatched failure. In W03a that failure i
 
 ## Needs the owner
 
-**Before W03a is switched on** (none blocks the start):
-1. **macOS** excluded from proof and credit (D4). Default: yes.
-2. **Proof window** of 2 hours after a `held` verdict (D4). Default: 2 hours.
-3. **Agent-reported timeout** stays adverse, so it ends a promotion and resets the count (D10). Default: yes.
-4. **Ordinary-lane failures** in the window block Wisp promotion (D6, wave 2's rule). Default: yes.
+**Before W03a is switched on: decided by the owner on 2026-12-02**, all four at the plan's defaults; the code builds exactly these:
+1. **macOS** devices are excluded from proof and credit (D4).
+2. A **proof read** is allowed only within 2 hours of a `held` verdict (D4).
+3. An **agent-reported timeout** stays a failure: it ends a promotion and the count starts again from it (D10).
+4. **Failures in the alert-triage (ordinary) lane** inside the window block a Wisp promotion (D6, wave 2's rule).
 
 **Before W03b starts or is switched on:** see the W03b outline, "Needs the owner".
 

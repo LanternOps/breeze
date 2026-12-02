@@ -66,7 +66,7 @@ import { releaseApprovedIntent, terminalizeIntent } from '../../jobs/intentRelea
 import { authorizeSupervisedKey, SupervisedKeyGrantError } from '../../services/aiAgents/supervisedKeyGrant';
 import { canonicalizeArguments, computeArgumentDigest } from '../../services/actionIntents/canonicalize';
 import { computeEffectDigestOutcome } from '../../services/actionIntents/effectDigest';
-import { readWispPromotion } from '../../services/wisp/promotions';
+import { readWispPromotion, revokeWispPromotionByOperator } from '../../services/wisp/promotions';
 import { acknowledgeWispAttempts, readWispOperationSuspension } from '../../services/wisp/operationSuspension';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import { PERMISSIONS } from '../../services/permissions';
@@ -754,6 +754,24 @@ describe('revoke names a promotion; re-promotion is a new row (A17)', () => {
     const second = await promote(w);
     expect(second.promotionId).not.toBe(first.promotionId);
     expect(await reading(w)).toMatchObject({ valid: true, row: { id: second.promotionId } });
+  });
+
+  it('a system-scope person revokes under their own name (no fault)', async () => {
+    // A system-scope login's request context is `system`; the guard trigger
+    // accepts an operator revoke there when it names a user. The writer must
+    // revoke, recording that person, rather than fault.
+    const w = await seedWorld();
+    await seedEligible(w);
+    const first = await promote(w);
+    const outcome = await asSystem(() =>
+      revokeWispPromotionByOperator({ orgId: w.orgId, promotionId: first.promotionId, reason: null }, { userId: w.approver!.id }),
+    );
+    expect(outcome).toBe('revoked');
+    expect((await promotionRows(w.orgId))[0]).toMatchObject({
+      id: first.promotionId,
+      revoked_via: 'operator',
+      revoked_by_user_id: w.approver!.id,
+    });
   });
 
   it('a stale revoke does not touch the new promotion', async () => {

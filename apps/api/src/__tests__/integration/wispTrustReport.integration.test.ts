@@ -19,7 +19,12 @@
  *  - the acknowledgement needs a step-up grant bound to exactly the attempts
  *    shown — an MFA session alone is refused — writes its audit row exactly
  *    once in the same transaction, and a failed audit insert leaves the
- *    attempts unacknowledged.
+ *    attempts unacknowledged;
+ *  - W03a (A20, wave map C10 "Trust row"): the pilot operation is always
+ *    listed for an authorized reader, with its credited count, bar, earliest
+ *    credited success, blocked reason, and its promotion (who requested, who
+ *    approved, when) or why it no longer counts, with acting off; a quiet
+ *    promoted org still shows the row, and its revoke works by the id shown.
  *
  * Fixtures are per-test (`./setup` truncates Postgres and flushes Redis before
  * each).
@@ -32,7 +37,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
-import { actionIntents, aiAgentFixWatches, aiAgentRuns, aiAgents, auditLogs, organizationUsers } from '../../db/schema';
+import { AI_AGENT_LIMIT_DEFAULTS } from '@breeze/shared';
+import {
+  actionIntents,
+  aiAgentFixWatches,
+  aiAgentOpEvidence,
+  aiAgentRuns,
+  aiAgents,
+  auditLogs,
+  deviceCommands,
+  organizationUsers,
+} from '../../db/schema';
 import type { NewActionIntent } from '../../db/schema/actionIntents';
 import type { AiAgentFixWatchState } from '../../db/schema/aiAgentFixWatches';
 import { createAccessToken } from '../../services/jwt';
@@ -148,13 +163,13 @@ async function seedWorld(): Promise<World> {
   return { orgId: org.id, partnerId: partner.id, siteId: site.id, deviceId: device.id, agentId: agent!.id, admin };
 }
 
-/** One agent run and one Wisp intent under it, inserted in system scope. */
-async function seedIntent(w: World, over: Partial<NewActionIntent> = {}): Promise<{ id: string; runId: string }> {
+/** One agent run (under `agentId`, the world's agent by default) and one Wisp intent under it, inserted in system scope. */
+async function seedIntent(w: World, over: Partial<NewActionIntent> = {}, agentId: string = w.agentId): Promise<{ id: string; runId: string }> {
   return withSystemDbAccessContext(async () => {
     const [run] = await db
       .insert(aiAgentRuns)
       .values({
-        agentId: w.agentId,
+        agentId,
         orgId: w.orgId,
         triggerKind: 'alert',
         dedupeKey: `wisp-trust-${randomUUID()}`,
@@ -172,7 +187,7 @@ async function seedIntent(w: World, over: Partial<NewActionIntent> = {}): Promis
         requestingAgentRunId: run!.id,
         source: 'ai_agent',
         originPrincipalKind: 'ai_agent',
-        originPrincipalId: w.agentId,
+        originPrincipalId: agentId,
         actionName: 'manage_services',
         actionVersion: 1,
         arguments: { action: 'restart', serviceName: 'Spooler' },
@@ -320,7 +335,9 @@ describe('GET /ai/agents/wisp-trust', () => {
     const res = await request(app, w.admin, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}&window=7`);
     expect(res.status).toBe(200);
     const { data } = await res.json();
-    expect(data).toMatchObject({ orgId: w.orgId, windowDays: 7, operations: [], unclassified: 0, legacyRowsOmitted: 0 });
+    expect(data).toMatchObject({ orgId: w.orgId, windowDays: 7, unclassified: 0, legacyRowsOmitted: 0 });
+    // Only the always-listed pilot operation.
+    expect(data.operations.map((o: { opKey: string }) => o.opKey)).toEqual([OP_KEY]);
     expect(data.totals.proposed).toBe(0);
     expect(Date.parse(data.generatedAt)).not.toBeNaN();
 
@@ -411,6 +428,8 @@ describe('GET /ai/agents/wisp-trust', () => {
     expect(data.operations.map((o: { opKey: string; counts: { proposed: number } }) => [o.opKey, o.counts.proposed])).toEqual([
       ['execute_command:flush_dns', 2],
       ['execute_command:clear_temp', 1],
+      // The pilot operation is always listed, with no rows in the window.
+      [OP_KEY, 0],
     ]);
   });
 
@@ -428,7 +447,8 @@ describe('GET /ai/agents/wisp-trust', () => {
     }
     const { data } = await (await request(app, w.admin, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}`)).json();
     expect(data.unclassified).toBe(2);
-    expect(data.operations).toEqual([]);
+    // Under no operation: only the always-listed pilot row, with nothing in it.
+    expect(data.operations.map((o: { opKey: string; counts: { proposed: number } }) => [o.opKey, o.counts.proposed])).toEqual([[OP_KEY, 0]]);
     expect(data.totals).toMatchObject({ proposed: 2, notSent: 2 });
   });
 
@@ -450,6 +470,317 @@ describe('GET /ai/agents/wisp-trust', () => {
   });
 });
 
+// --- W03a: the pilot row and its promotion (A20) -----------------------------
+
+const PROMOTE_THRESHOLD = 5;
+const SWEEP_PROMOTE_THRESHOLD = 6;
+/** Wisp's bar under the baseline's limits: the larger threshold. */
+const BAR = Math.max(PROMOTE_THRESHOLD, SWEEP_PROMOTE_THRESHOLD);
+/** Wisp's bar with no baseline to read limits from. */
+const DEFAULT_BAR = Math.max(AI_AGENT_LIMIT_DEFAULTS.promoteThreshold, AI_AGENT_LIMIT_DEFAULTS.sweepPromoteThreshold);
+const REQUESTER_NAME = 'Requesting operator';
+const APPROVER_NAME = 'Approving operator';
+
+interface PromotionWorld extends World {
+  /** The partner baseline triage agent (org_id NULL): what Wisp's evidence and promotions are keyed by. */
+  baselineId: string;
+  requesterId: string;
+  approverId: string;
+}
+
+async function seedPromotionWorld(): Promise<PromotionWorld> {
+  const w = await seedWorld();
+  const [baseline] = await withSystemDbAccessContext(() =>
+    db
+      .insert(aiAgents)
+      .values({
+        partnerId: w.partnerId,
+        orgId: null,
+        kind: 'triage',
+        name: 'Wisp trust baseline',
+        enabled: true,
+        mode: 'shadow',
+        limits: { promoteThreshold: PROMOTE_THRESHOLD, sweepPromoteThreshold: SWEEP_PROMOTE_THRESHOLD },
+        createdBy: w.admin.userId,
+      })
+      .returning({ id: aiAgents.id }),
+  );
+  // The org's own triage row carries the same thresholds: the bar is the
+  // MAX-merge of the baseline's and the org row's (graduationService).
+  await withSystemDbAccessContext(() => runSql(sql`
+    UPDATE ai_agents
+       SET limits = ${JSON.stringify({ promoteThreshold: PROMOTE_THRESHOLD, sweepPromoteThreshold: SWEEP_PROMOTE_THRESHOLD })}::jsonb
+     WHERE id = ${w.agentId}`));
+  const requester = await createUser({ partnerId: w.partnerId, orgId: w.orgId, name: REQUESTER_NAME, email: `wisp-trust-r-${randomUUID()}@example.com` });
+  const approver = await createUser({ partnerId: w.partnerId, orgId: w.orgId, name: APPROVER_NAME, email: `wisp-trust-a-${randomUUID()}@example.com` });
+  return { ...w, baselineId: baseline!.id, requesterId: requester.id, approverId: approver.id };
+}
+
+/** The promotion executor's write: system scope, unrevoked, stamped with the database's clock. */
+async function seedPromotion(w: PromotionWorld): Promise<string> {
+  const rows = (await withSystemDbAccessContext(() =>
+    db.execute(sql`
+      INSERT INTO wisp_operation_promotions
+        (org_id, agent_id, op_key, promoting_intent_id, requested_by_user_id, approved_by_user_id, promoted_at)
+      VALUES (${w.orgId}, ${w.baselineId}, ${OP_KEY}, ${randomUUID()}, ${w.requesterId}, ${w.approverId}, clock_timestamp())
+      RETURNING id`),
+  )) as unknown as Array<{ id: string }>;
+  return rows[0]!.id;
+}
+
+type Anchor = 'claim' | 'rec' | 'due';
+
+interface Fix { intentId: string; watchId: string; name: string }
+
+function anchorSql(f: Fix, anchor: Anchor): SQL {
+  switch (anchor) {
+    case 'claim': return sql`(SELECT execution_started_at FROM action_intents WHERE id = ${f.intentId})`;
+    case 'rec': return sql`(SELECT recovery_observed_at FROM ai_agent_fix_watches WHERE id = ${f.watchId})`;
+    case 'due': return sql`(SELECT due_at FROM ai_agent_fix_watches WHERE id = ${f.watchId})`;
+  }
+}
+
+/** One service check row, ingested `offsetSec` from an anchor (computed in SQL, the column's frame). */
+async function checkRow(w: World, f: Fix, status: 'running' | 'stopped', anchor: Anchor, offsetSec: number): Promise<void> {
+  await getTestDb().execute(sql`
+    INSERT INTO service_process_check_results
+      (org_id, device_id, watch_type, name, status, auto_restart_attempted, auto_restart_succeeded, "timestamp")
+    VALUES (
+      ${w.orgId}, ${w.deviceId}, 'service'::monitoring_watch_type, ${f.name}, ${status}::check_result_status,
+      false, NULL::boolean,
+      CAST((${anchorSql(f, anchor)}) + make_interval(secs => ${offsetSec}::double precision) AS timestamp)
+    )`);
+}
+
+/**
+ * A person-approved Wisp restart graded `held` by wave 2 under the baseline
+ * agent, with its clean hold window and its `verified` evidence, written the
+ * way the writers leave them (wispCredit.integration.test.ts does the same).
+ * `proof`: the proof read recorded its `get_service` command, which is what
+ * makes it credited (plan D5).
+ */
+async function seedHeldFix(w: PromotionWorld, proof: boolean): Promise<Fix> {
+  const name = `Svc-${randomUUID().slice(0, 8)}`;
+  const s = await seedIntent(w, {
+    status: 'executing',
+    decidedVia: 'web',
+    decidedByUserId: w.admin.userId,
+    arguments: { action: 'restart', serviceName: name },
+    executionStartedAt: sql`now() - interval '3 hours'` as unknown as Date,
+  }, w.baselineId);
+  await withSystemDbAccessContext(async () => {
+    expect(await runSql(sql`
+      UPDATE action_intents SET status = 'completed', executed_at = now(), wisp_dispatch = 'dispatched'
+       WHERE id = ${s.id}`)).toBe(1);
+  });
+  const [watch] = await withSystemDbAccessContext(() =>
+    db
+      .insert(aiAgentFixWatches)
+      .values({
+        orgId: w.orgId,
+        partnerId: w.partnerId,
+        agentId: w.baselineId,
+        runId: s.runId,
+        deviceId: w.deviceId,
+        state: 'held_qualified',
+        sourceKind: 'intent',
+        intentId: s.id,
+        opKeys: [OP_KEY],
+        recoveryObservedAt: sql`now() - interval '2 hours'` as unknown as Date,
+        dueAt: sql`now() - interval '1 hour'` as unknown as Date,
+      })
+      .returning({ id: aiAgentFixWatches.id }),
+  );
+  const f: Fix = { intentId: s.id, watchId: watch!.id, name };
+  // The hold window wave 2 graded `held`: the stop that admitted the release, recovery, a running endpoint.
+  await checkRow(w, f, 'stopped', 'claim', -300);
+  await checkRow(w, f, 'running', 'rec', 0);
+  await checkRow(w, f, 'running', 'due', -300);
+  await withSystemDbAccessContext(async () => {
+    expect(await runSql(sql`UPDATE action_intents SET wisp_verification = 'held' WHERE id = ${s.id}`)).toBe(1);
+    await db.insert(aiAgentOpEvidence).values({
+      orgId: w.orgId,
+      agentId: w.baselineId,
+      namespace: 'policy_key',
+      opKey: OP_KEY,
+      ruleId: null,
+      sourceKind: 'watch',
+      sourceId: `${f.watchId}:${OP_KEY}`,
+      metric: 'verified',
+      runId: s.runId,
+      occurredAt: sql`now()` as unknown as Date,
+    });
+  });
+  if (proof) {
+    // Three transactions, as the proof read runs them: reserve, send (the
+    // command row is created after the reservation), record.
+    expect(await withSystemDbAccessContext(() => runSql(sql`
+      UPDATE ai_agent_fix_watches
+         SET wisp_proof_reserved_at = clock_timestamp(),
+             wisp_proof_ownership_epoch = (SELECT ownership_epoch FROM devices WHERE id = ${w.deviceId})
+       WHERE id = ${f.watchId} AND wisp_proof_reserved_at IS NULL`))).toBe(1);
+    const [cmd] = await withSystemDbAccessContext(() =>
+      db
+        .insert(deviceCommands)
+        .values({ deviceId: w.deviceId, type: 'get_service', payload: { name }, status: 'completed' } as never)
+        .returning({ id: deviceCommands.id }),
+    );
+    expect(await withSystemDbAccessContext(() => runSql(sql`
+      UPDATE ai_agent_fix_watches SET wisp_proof_command_id = ${cmd!.id} WHERE id = ${f.watchId}`))).toBe(1);
+  }
+  return f;
+}
+
+/** The verdict time of a fix, as the report writes times (UTC, milliseconds). */
+async function verdictAt(f: Fix): Promise<string> {
+  const rows = (await getTestDb().execute(sql`
+    SELECT to_char(wisp_verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
+      FROM action_intents WHERE id = ${f.intentId}`)) as unknown as Array<{ at: string }>;
+  return rows[0]!.at;
+}
+
+interface PilotRow {
+  opKey: string;
+  counts: Record<string, number>;
+  graduation: { assessmentVerified: number; bar: number; blockedReason: string | null; promoted: boolean } | null;
+  adverseCount: number;
+  promotion: {
+    creditedHeld: number;
+    bar: number;
+    earliestCreditedAt: string | null;
+    blockedReason: string | null;
+    current: {
+      id: string; promotedAt: string; requestedBy: string; approvedBy: string; valid: boolean; invalidBy: string | null;
+    } | null;
+    actingAvailable: boolean;
+  } | null;
+}
+
+async function reportBody(w: World, person: Person = w.admin, windowDays = 30) {
+  const res = await request(app, person, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}&window=${windowDays}`);
+  expect(res.status).toBe(200);
+  return { status: res.status, body: await res.json() as { data: { operations: PilotRow[] } } };
+}
+
+function pilotRowOf(body: { data: { operations: PilotRow[] } }): PilotRow {
+  const rows = body.data.operations.filter((o) => o.opKey === OP_KEY);
+  expect(rows, 'the pilot operation is listed exactly once').toHaveLength(1);
+  return rows[0]!;
+}
+
+describe('GET /ai/agents/wisp-trust — the pilot row and its promotion (W03a, A20)', () => {
+  it('the pilot row is listed with zero counts for an org with no Wisp activity', async () => {
+    const w = await seedWorld();
+    const { body } = await reportBody(w, w.admin, 7);
+    expect(body.data.operations).toHaveLength(1);
+    const row = pilotRowOf(body);
+    expect(Object.values(row.counts).every((n) => n === 0)).toBe(true);
+    expect(row.adverseCount).toBe(0);
+    // No baseline agent, so nothing of Wisp's own: zero against the default bar.
+    expect(row.promotion).toEqual({
+      creditedHeld: 0,
+      bar: DEFAULT_BAR,
+      earliestCreditedAt: null,
+      blockedReason: 'below_assessment_threshold',
+      current: null,
+      actingAvailable: false,
+    });
+  });
+
+  it('a quiet promoted org still shows the row and its revoke', async () => {
+    const w = await seedPromotionWorld();
+    const promotionId = await seedPromotion(w);
+    // No intent of any kind in the window.
+    const { status, body } = await reportBody(w);
+    const row = pilotRowOf(body);
+    expect(Object.values(row.counts).every((n) => n === 0)).toBe(true);
+    expect(row.promotion).toMatchObject({
+      creditedHeld: 0,
+      bar: BAR,
+      earliestCreditedAt: null,
+      blockedReason: 'below_assessment_threshold',
+      current: {
+        id: promotionId,
+        requestedBy: REQUESTER_NAME,
+        approvedBy: APPROVER_NAME,
+        valid: true,
+        invalidBy: null,
+      },
+      actingAvailable: false,
+    });
+    expect(Number.isNaN(Date.parse(row.promotion!.current!.promotedAt))).toBe(false);
+    // Wisp's `promoted` is the Wisp promotion, not the ordinary grant (which this org does not hold).
+    expect(row.graduation?.promoted).toBe(true);
+    writeFixture('report-promoted', status, body);
+
+    // The revoke, by the id the row shows.
+    const revoke = await request(app, w.admin, '/api/v1/ai/agents/graduation/revoke', {
+      orgId: w.orgId, opKey: OP_KEY, lane: 'wisp', promotionId: row.promotion!.current!.id, reason: 'Pausing the pilot.',
+    });
+    expect(revoke.status).toBe(200);
+    expect(await revoke.json()).toEqual({ revoked: true, promotionId });
+
+    // Still listed, now saying why it no longer counts.
+    const after = pilotRowOf((await reportBody(w)).body);
+    expect(after.promotion?.current).toMatchObject({ id: promotionId, valid: false, invalidBy: 'revoked' });
+    expect(after.graduation?.promoted).toBe(false);
+  });
+
+  it('an invalidated promotion shows why: a failure after it (adverse_after)', async () => {
+    const w = await seedPromotionWorld();
+    const promotionId = await seedPromotion(w);
+    // A dispatched failure committed after the promotion: its adverse time is later.
+    await seedDispatchedFailure(w);
+    const { status, body } = await reportBody(w);
+    const row = pilotRowOf(body);
+    expect(row.promotion?.current).toMatchObject({
+      id: promotionId, requestedBy: REQUESTER_NAME, approvedBy: APPROVER_NAME, valid: false, invalidBy: 'adverse_after',
+    });
+    expect(row.promotion?.actingAvailable).toBe(false);
+    expect(row.graduation?.promoted).toBe(false);
+    expect(row.adverseCount).toBe(1);
+    expect(row.counts).toMatchObject({ proposed: 1, failed: 1 });
+    writeFixture('report-promotion-invalid', status, body);
+  });
+
+  it('credited count excludes uncredited holds; the earliest credited success is a credited one', async () => {
+    const w = await seedPromotionWorld();
+    // Held by wave 2 but never proven: the oldest held restart, and no credit.
+    const unproven = await seedHeldFix(w, false);
+    const first = await seedHeldFix(w, true);
+    await seedHeldFix(w, true);
+    const { body } = await reportBody(w);
+    const row = pilotRowOf(body);
+    // Wave 2's verdicts are unchanged: three held restarts.
+    expect(row.counts).toMatchObject({ done: 3, held: 3 });
+    expect(row.promotion).toMatchObject({
+      creditedHeld: 2,
+      bar: BAR,
+      earliestCreditedAt: await verdictAt(first),
+      blockedReason: 'below_assessment_threshold',
+      current: null,
+      actingAvailable: false,
+    });
+    expect(await verdictAt(unproven) < row.promotion!.earliestCreditedAt!).toBe(true);
+    // The graduation lane reads the same credit.
+    expect(row.graduation).toMatchObject({ assessmentVerified: 2, bar: BAR, promoted: false });
+  });
+
+  it('a site-restricted reader is still withheld, and another org\'s reader is refused, with a promotion present', async () => {
+    const w = await seedPromotionWorld();
+    const promotionId = await seedPromotion(w);
+    const restricted = await signIn(w.orgId, w.partnerId, [w.siteId]);
+    const res = await request(app, restricted, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { withheld: 'site_restricted' } });
+
+    const other = await seedWorld();
+    const cross = await request(app, other.admin, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}`);
+    expect(cross.status).toBe(403);
+    expect(await cross.text()).not.toContain(promotionId);
+  });
+});
+
 describe('GET /ai/agents/wisp-trust/suspensions', () => {
   it('pages past the top-50 operations: every suspended operation is listed, 50 at a time', async () => {
     const w = await seedWorld();
@@ -464,6 +795,8 @@ describe('GET /ai/agents/wisp-trust/suspensions', () => {
     expect(report.totals.failed).toBe(51);
     const listed = new Set(report.operations.map((o: { opKey: string }) => o.opKey));
     expect(listed.has('manage_services:svc50')).toBe(false);
+    // The pilot row keeps its slot under the cap, though it has no row here.
+    expect(listed.has(OP_KEY)).toBe(true);
 
     const first = await suspensions(app, w);
     expect(first.items).toHaveLength(50);

@@ -536,28 +536,33 @@ export function assessmentPromoteBar(t: { promoteThreshold: number; sweepPromote
 
 export interface AssessmentEligibilityInput {
   opKey: string;
-  window: AssessmentWindow;
+  /** Wisp's lane, with the database's answer to whether its earliest credited success is old enough. */
+  window: WispLaneWindow;
   /** The PARTNER baseline row's `actAssets.supervisedActionKeys` — the CEILING. */
   partnerCeilingKeys: string[];
-  /** The EFFECTIVE (C3-merged) `actAssets.supervisedActionKeys` — the GRANT. */
-  orgGrantedKeys: string[];
+  /**
+   * Whether the org holds a VALID Wisp promotion of this key (wave map C12),
+   * as the caller read it. This module never reads the promotion table (the
+   * readers are listed in `wispPromotionReaders.contract.test.ts`).
+   */
+  promoted: boolean;
   promoteThreshold: number;
   sweepPromoteThreshold: number;
-  now: Date;
 }
 
 /**
- * The ordinary ladder's checks, in its order, over Wisp's own counts:
- * `not_policy_decidable`, `needs_partner_baseline`, `has_failures` (a failure
- * or recurrence in ANY lane), `below_assessment_threshold` (Wisp-verified
- * fixes against `assessmentPromoteBar`), `too_recent` (the first Wisp-verified
- * fix younger than the minimum age). Ordinary and sweep successes never reach
- * these counts, so they cannot arm Wisp, and Wisp's never reach the ordinary
- * ladder (spec §8, decision 6).
+ * The ordinary ladder's checks, in its order, over Wisp's own counts, less
+ * the partner baseline (C10, W03a): `not_policy_decidable`, `has_failures` (a failure
+ * or recurrence in ANY lane), `below_assessment_threshold` (credited fixes
+ * against `assessmentPromoteBar`), `too_recent` (the earliest credited fix
+ * younger than the minimum age, as the DATABASE compared it:
+ * `window.earliestCreditedOldEnough`; this process's clock decides nothing).
+ * Ordinary and sweep successes never reach these counts, so they cannot arm
+ * Wisp, and Wisp's never reach the ordinary ladder (spec §8, decision 6).
  *
- * `promoted` is the grant, exactly as the ordinary ladder reads it: the org's
- * effective supervised keys hold the key. It is reported beside the blocked
- * reason, not derived from it; W03 combines the two.
+ * `promoted` is the caller's reading of the Wisp promotion (C12, W03a), never
+ * the ordinary grant (`supervisedActionKeys`): Wisp's promotion is its own
+ * record. It is reported beside the blocked reason, not derived from it.
  */
 export function evaluateAssessmentEligibility(input: AssessmentEligibilityInput): WispAssessmentGraduation {
   const bar = assessmentPromoteBar(input);
@@ -565,7 +570,7 @@ export function evaluateAssessmentEligibility(input: AssessmentEligibilityInput)
     assessmentVerified: input.window.assessmentVerified,
     bar,
     blockedReason: firstAssessmentBlockedReason(input, bar),
-    promoted: input.orgGrantedKeys.includes(input.opKey),
+    promoted: input.promoted,
   };
 }
 
@@ -573,14 +578,13 @@ function firstAssessmentBlockedReason(
   input: AssessmentEligibilityInput,
   bar: number,
 ): WispAssessmentBlockedReason | null {
-  const { opKey, window, partnerCeilingKeys, now } = input;
+  const { opKey, window } = input;
   if (!isPolicyDecidableKey(opKey)) return 'not_policy_decidable';
-  if (!partnerCeilingKeys.includes(opKey)) return 'needs_partner_baseline';
+  // No `needs_partner_baseline` from W03a (wave map C10): the partner's
+  // consent to act is a W03b term, not a condition of Wisp's own record.
   if (window.failed > 0 || window.recurred > 0) return 'has_failures';
   if (window.assessmentVerified < bar) return 'below_assessment_threshold';
-  if (window.assessmentFirstVerifiedAt === null) return 'too_recent';
-  const firstVerifiedMs = new Date(window.assessmentFirstVerifiedAt).getTime();
-  if (Number.isNaN(firstVerifiedMs) || now.getTime() - firstVerifiedMs < MIN_AGE_MS) return 'too_recent';
+  if (window.assessmentFirstVerifiedAt === null || !window.earliestCreditedOldEnough) return 'too_recent';
   return null;
 }
 
@@ -941,7 +945,13 @@ export async function loadGraduationRows(
  *
  * From W03a (plan D5/D6) each key's window is Wisp's own (trailing 30 days,
  * bounded below at the key's newest adverse Wisp attempt) and its verified
- * count is credited rows only (`loadWispLaneWindow`).
+ * count is credited rows only (`loadWispLaneWindow`), and `too_recent` is the
+ * database's comparison.
+ *
+ * `promoted` is true only for a key in `opts.validPromotionKeys`: the keys
+ * whose Wisp promotion (C12) the caller read as valid. This module does not
+ * read the promotion table, and the ordinary grant never reads as a Wisp
+ * promotion.
  *
  * Runs under a system context (the partner ceiling is invisible to an org
  * token). The CALLER must have authorized `orgId` first.
@@ -949,6 +959,7 @@ export async function loadGraduationRows(
 export async function loadWispAssessmentGraduations(
   orgId: string,
   opKeys: readonly string[],
+  opts: { validPromotionKeys?: ReadonlySet<string> } = {},
 ): Promise<Map<string, WispAssessmentGraduation> | null> {
   return inSystemDbContext(async () => {
     const resolved = await resolveEffectiveAgentSystem(orgId, 'triage');
@@ -959,7 +970,6 @@ export async function loadWispAssessmentGraduations(
     if (keys.length === 0) return result;
 
     const context = await loadPolicyContext(orgId, agentId);
-    const now = new Date();
     // One key at a time, in sequence on this transaction: each key has its
     // own cutoff (its newest adverse attempt) and its own credit re-reads.
     for (const opKey of keys) {
@@ -968,10 +978,9 @@ export async function loadWispAssessmentGraduations(
         opKey,
         window,
         partnerCeilingKeys: context.partnerCeilingKeys,
-        orgGrantedKeys: context.orgGrantedKeys,
+        promoted: opts.validPromotionKeys?.has(opKey) === true,
         promoteThreshold: context.promoteThreshold,
         sweepPromoteThreshold: context.sweepPromoteThreshold,
-        now,
       }));
     }
     return result;

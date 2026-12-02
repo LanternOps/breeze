@@ -40,12 +40,13 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   'services/tenantCascade.ts': 'registry: tenant erasure deletes the table by name',
   'services/orgMergeRegistry.ts': 'registry: the merge policy of the table',
   'services/tenantExportPolicyRegistry.ts': 'registry: the export classification of the table',
-  // W03a Task 7: the trust report shows the promotion through readWispPromotion.
-  'services/wisp/trustReport.ts': 'the trust report (W03a Task 7, through readWispPromotion)',
+  // The trust report SHOWS the promotion (through readWispPromotion) and
+  // hands the reading to nothing that decides an action.
+  'services/wisp/trustReport.ts': 'the trust report (display only, through readWispPromotion)',
 };
 
 /** Allowed, but not required to match yet (added by a later task of this wave). */
-const NOT_YET_PRESENT = new Set(['services/wisp/trustReport.ts']);
+const NOT_YET_PRESENT = new Set<string>();
 
 const READ = /\bwisp_operation_promotions\b|\bwispOperationPromotions\b|from\s+['"](?:[^'"]*\/wisp\/promotions|\.\/promotions)['"]/;
 
