@@ -84,6 +84,22 @@
     "headerLinks": {
       "fixMemoryReport": "Düzeltme belleği",
       "fleetDesignReport": "Filo tasarımı"
+    },
+    "stop": {
+      "action": "Durdur",
+      "ariaLabel": "{{agent}} çalıştırmasını durdur",
+      "confirmTitle": "Bu çalıştırma durdurulsun mu?",
+      "confirmBody": "Çalıştırma bir sonraki adımında durur ve bundan sonra hiçbir şey çalışmaz. Daha önce yaptıkları geri alınmaz.",
+      "confirmBodyAwaitingApproval": "Bekleyen onay adımları, bir onaylayanın karar vermesi veya süresinin dolması için bırakılır.",
+      "confirm": "Çalıştırmayı durdur",
+      "stopped": "Çalıştırma durduruldu. Bundan sonra hiçbir şey çalışmayacak.",
+      "failed": "Çalıştırma durdurulamadı.",
+      "alreadyStopped": "Bu çalıştırma zaten durdurulmuştu.",
+      "alreadyFinished": "Bu çalıştırma zaten tamamlanmıştı, bu yüzden durdurulacak bir şey yoktu.",
+      "reasons": {
+        "stoppedByUser": "Bir kişi tarafından durduruldu",
+        "agentDisabled": "Aracı kapatıldığı için durduruldu"
+      }
     }
   },
   "aiDataPolicy": {

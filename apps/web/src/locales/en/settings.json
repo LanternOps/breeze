@@ -84,6 +84,22 @@
     "headerLinks": {
       "fixMemoryReport": "Fix memory",
       "fleetDesignReport": "Fleet design"
+    },
+    "stop": {
+      "action": "Stop",
+      "ariaLabel": "Stop the {{agent}} run",
+      "confirmTitle": "Stop this run?",
+      "confirmBody": "The run stops at its next step and nothing further runs. Anything it has already done is not undone.",
+      "confirmBodyAwaitingApproval": "Its pending approval steps are left for an approver to decide or let expire.",
+      "confirm": "Stop run",
+      "stopped": "Run stopped. Nothing further will run.",
+      "failed": "Could not stop the run.",
+      "alreadyStopped": "This run was already stopped.",
+      "alreadyFinished": "This run had already finished, so there was nothing to stop.",
+      "reasons": {
+        "stoppedByUser": "Stopped by a person",
+        "agentDisabled": "Stopped because the agent was switched off"
+      }
     }
   },
   "aiDataPolicy": {

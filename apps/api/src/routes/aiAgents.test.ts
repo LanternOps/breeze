@@ -214,8 +214,19 @@ vi.mock('../middleware/auth', async (importOriginal) => {
     isPartnerServicePrincipal: actual.isPartnerServicePrincipal,
     isInteractiveUserSession: actual.isInteractiveUserSession,
     withAuthDbAccessContext: authDbCtx.withAuthDbAccessContextMock,
+    // #12951 — REAL: the stop route must refuse every principal but an
+    // interactive user session, whatever the MFA mock says.
+    requireInteractiveSession: actual.requireInteractiveSession,
   };
 });
+
+// #12951 — the stop itself (CAS, events) is covered against real Postgres in
+// aiAgentRunStop.integration.test.ts; here only routing, gates and audit.
+const stopAgentRunMock = vi.hoisted(() => vi.fn());
+vi.mock('../services/aiAgents/runStop', () => ({
+  stopAgentRun: stopAgentRunMock,
+  RUN_STOP_AUDIT_ACTION: 'ai_agent.run.stop',
+}));
 
 const { ActPrerequisitesNotMetError, InvalidSupervisedActionKeysError, SupervisedKeysGrantOnlyError } = vi.hoisted(() => ({
   ActPrerequisitesNotMetError: class ActPrerequisitesNotMetError extends Error {
@@ -6051,5 +6062,106 @@ describe('partner-owned AI agent run scope', () => {
     expect(createAgent).not.toHaveBeenCalled();
     expect(updateAgent).not.toHaveBeenCalled();
     expect(findPartnerOwnedGroupIds).toHaveBeenCalledWith([AGENT_ID]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12951 — POST /ai-agents/runs/:runId/cancel. Gated exactly like the manual
+// trigger (ai_agents:write + MFA, the run's org and site), and only a person
+// at an interactive session may stop a run.
+// ---------------------------------------------------------------------------
+describe('POST /ai-agents/runs/:runId/cancel (#12951)', () => {
+  const PERSON = { principal: { kind: 'user_session' } };
+
+  function stop(app: Hono, runId = RUN_ID) {
+    return app.request(`/ai-agents/runs/${runId}/cancel`, { method: 'POST' });
+  }
+
+  function visibleRun(overrides: Record<string, unknown> = {}) {
+    return { id: RUN_ID, orgId: ORG_ID, agentId: AGENT_ID, status: 'running', ...overrides };
+  }
+
+  it('stops a live run and audits the person, the run and the reason', async () => {
+    selectMock.mockReturnValueOnce(selectChain([visibleRun()]));
+    stopAgentRunMock.mockResolvedValueOnce({ kind: 'stopped', from: 'running', orgId: ORG_ID, agentId: AGENT_ID });
+
+    const res = await stop(buildApp(false, PERSON));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { runId: RUN_ID, status: 'cancelled', previousStatus: 'running' } });
+    expect(stopAgentRunMock).toHaveBeenCalledWith(RUN_ID, 'stopped_by_user');
+    expect(writeRouteAuditMock).toHaveBeenCalledTimes(1);
+    expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orgId: ORG_ID,
+      action: 'ai_agent.run.stop',
+      resourceType: 'ai_agent_run',
+      resourceId: RUN_ID,
+      result: 'success',
+      details: { reason: 'stopped_by_user', previousStatus: 'running', agentId: AGENT_ID },
+    }));
+  });
+
+  it('answers 409 run_not_live for a run that already ended, and audits nothing (stopping twice is harmless)', async () => {
+    selectMock.mockReturnValueOnce(selectChain([visibleRun({ status: 'cancelled' })]));
+    stopAgentRunMock.mockResolvedValueOnce({ kind: 'not_live', status: 'cancelled' });
+
+    const res = await stop(buildApp(false, PERSON));
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Run is not live', code: 'run_not_live', status: 'cancelled' });
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('applies the org and site ceiling to the run lookup and answers 404 for a run the caller cannot see', async () => {
+    let where: unknown;
+    selectMock.mockReturnValueOnce(selectChain([], (predicate) => { where = predicate; }));
+    const { orgCondition } = buildOrgAccessClosures([ORG_ID]);
+
+    const res = await stop(buildApp(false, { ...PERSON, allowedSiteIds: [SITE_ID], orgCondition }));
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Run not found' });
+    expect(sqlParams(where)).toEqual(expect.arrayContaining([SITE_ID, ORG_ID]));
+    expect(stopAgentRunMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('requires ai_agents:write, the manual trigger\'s permission', async () => {
+    hasPermMock.mockImplementation((resource: string, action: string) => resource !== 'ai_agents' || action !== 'write');
+
+    const res = await stop(buildApp(false, PERSON));
+
+    expect(res.status).toBe(403);
+    expect(hasPermMock).toHaveBeenCalledWith('ai_agents', 'write');
+    expect(stopAgentRunMock).not.toHaveBeenCalled();
+  });
+
+  it('requires MFA, as the manual trigger does', async () => {
+    mfaOkMock.mockReturnValue(false);
+
+    const res = await stop(buildApp(false, PERSON));
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'MFA required', code: 'MFA_REQUIRED' });
+    expect(stopAgentRunMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an AI agent', { kind: 'ai_agent', agentId: AGENT_ID, runId: RUN_ID }],
+    ['an API key', { kind: 'api_key', apiKeyId: 'k1' }],
+    ['an MCP OAuth grant', { kind: 'oauth_grant', grantId: 'g1' }],
+  ])('refuses %s: only a person at an interactive session can stop a run', async (_label, principal) => {
+    const res = await stop(buildApp(false, { principal }));
+
+    expect(res.status).toBe(403);
+    expect(selectMock).not.toHaveBeenCalled();
+    expect(stopAgentRunMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-uuid run id without touching the database', async () => {
+    const res = await stop(buildApp(false, PERSON), 'not-a-uuid');
+
+    expect(res.status).toBe(404);
+    expect(selectMock).not.toHaveBeenCalled();
   });
 });

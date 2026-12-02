@@ -624,6 +624,13 @@ export interface LoopResult {
    */
   failure?: { errorCode: string; message: string };
   /**
+   * #12951 — the run row left `running` while the loop ran (a person stopped
+   * it, or another path took the run). The loop aborted the SDK and settled
+   * its spend; `executeAgentRun` records that spend on the cancelled row and
+   * runs no finalizer, so nothing new is proposed or published after a stop.
+   */
+  stopped?: true;
+  /**
    * Phase 2 wave P2-4 (#4191), Task A8 — the SUBSET of `intentIds` that a
    * creation-time `ticket_autonomy` grant already decided (status
    * `approved`, no human fan-out ever happened — see `ticketAutonomy.ts`).

@@ -41,7 +41,7 @@ import {
   actionIntents, aiAgentGraduation, aiAgentRuns, aiAgents, aiToolExecutions, devices, organizations,
   reportRuns, reports, sites, ticketDrafts, users, wispGrants, type AiAgentRow,
 } from '../db/schema';
-import { authMiddleware, isInteractiveUserSession, isPartnerServicePrincipal, requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
+import { authMiddleware, isInteractiveUserSession, isPartnerServicePrincipal, requireInteractiveSession, requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import { policyDecideEnabled, wispEvidenceEnabled } from '../config/env';
 import { runSiteScopeCondition } from '../services/aiAgentRunSiteScope';
 import {
@@ -93,6 +93,7 @@ import { POLICY_DECIDABLE_TIER3 } from '../services/actionIntents/policyDecidabl
 import { ActionIntentError, createActionIntent } from '../services/actionIntents/intentService';
 import { computeExposureBudget } from '../services/actionIntents/exposureBudget';
 import { createAndEnqueueAgentRun } from '../services/aiAgents/runService';
+import { RUN_STOP_AUDIT_ACTION, stopAgentRun } from '../services/aiAgents/runStop';
 import { InvalidAgentRecipientsError } from '../services/aiAgents/recipients';
 import { SUPPORTED_AGENT_MODES } from '../services/aiAgents/constants';
 import { findingsToReviewSql, summaryExcerpt } from '../services/aiAgents/runFindings';
@@ -2236,6 +2237,62 @@ aiAgentsRoutes.get(
     // agentName comes from the already-loaded, RLS-visible `row` (this route
     // is scoped to one agent), not a join — every run here shares it.
     return c.json({ data: runs.map((r) => mapRunListItem({ ...r, agentName: row.name })) });
+  },
+);
+
+/**
+ * #12951 — a person stops a run that is queued, running or parked
+ * `awaiting_approval`.
+ *
+ * Gated like the manual trigger below (`ai_agents:write` and MFA; the run's
+ * org via `auth.orgCondition`, its device's site via `runSiteScopeCondition`,
+ * the same predicates `GET /runs/:runId` reads it through), and only by a
+ * person: `requireInteractiveSession` refuses an AI agent, an API key and an
+ * MCP OAuth grant before any lookup, whatever the MFA configuration.
+ *
+ * The stop is a compare-and-set on the run row (`stopAgentRun`); a running
+ * loop notices it on its next message, tool call or poll and aborts. An
+ * `awaiting_approval` run's pending steps are left to their own decision or
+ * expiry. A run that already ended answers 409 `run_not_live` with its status,
+ * and nothing is audited for it, so stopping twice is harmless.
+ */
+aiAgentsRoutes.post(
+  '/runs/:runId/cancel',
+  scopes,
+  requireInteractiveSession(),
+  requireAiWrite,
+  requireMfa(),
+  async (c) => {
+    const runId = uuidParam(c, 'runId');
+    if (!runId) return c.json({ error: 'Run not found' }, 404);
+    const auth = c.get('auth');
+
+    const [run] = await db
+      .select({ id: aiAgentRuns.id, orgId: aiAgentRuns.orgId, agentId: aiAgentRuns.agentId })
+      .from(aiAgentRuns)
+      .where(and(
+        eq(aiAgentRuns.id, runId),
+        auth.orgCondition(aiAgentRuns.orgId),
+        runSiteScopeCondition(auth),
+      ))
+      .limit(1);
+    if (!run) return c.json({ error: 'Run not found' }, 404);
+
+    const result = await stopAgentRun(run.id, 'stopped_by_user');
+    if (result.kind === 'not_found') return c.json({ error: 'Run not found' }, 404);
+    if (result.kind === 'not_live') {
+      return c.json({ error: 'Run is not live', code: 'run_not_live', status: result.status }, 409);
+    }
+
+    writeRouteAudit(c, {
+      orgId: run.orgId,
+      action: RUN_STOP_AUDIT_ACTION,
+      resourceType: 'ai_agent_run',
+      resourceId: run.id,
+      details: { reason: 'stopped_by_user', previousStatus: result.from, agentId: run.agentId },
+      result: 'success',
+    });
+    return c.json({ data: { runId: run.id, status: 'cancelled', previousStatus: result.from } });
   },
 );
 

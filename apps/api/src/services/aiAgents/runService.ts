@@ -1030,15 +1030,52 @@ export async function reapStalledAgentRuns(scope: {
   // 'stalled', finishedAt`); the write PATH changed AND the atomicity is
   // restored below by passing `stale` back in as the CAS's guard clause —
   // see that call for why the id+status CAS alone is not enough here.
-  const candidates = await inSystemDbContext(() => db
-    .select({ id: aiAgentRuns.id, sessionId: aiAgentRuns.sessionId })
+  //
+  // #12951 — the same read also finds a person's stop whose worker is gone. A
+  // stop of a RUNNING run leaves its compute reservation for the live loop to
+  // settle at the measured sandbox usage (`transitionRunStatus`'s
+  // `leaveComputeReservation`); a loop that died first never does, and this
+  // reaper never fails a `cancelled` row. Such a row still holding its
+  // reservation past the same cutoff is settled at the reservation (spec §9:
+  // "usage unavailable ⇒ settle at the reservation, never $0").
+  const rows = await inSystemDbContext(() => db
+    .select({
+      id: aiAgentRuns.id,
+      sessionId: aiAgentRuns.sessionId,
+      status: aiAgentRuns.status,
+      computeReservedCents: aiAgentRuns.computeReservedCents,
+      fundingSource: aiAgentRuns.fundingSource,
+    })
     .from(aiAgentRuns)
     .where(and(
       eq(aiAgentRuns.agentId, scope.agentId),
       eq(aiAgentRuns.orgId, scope.orgId),
-      inArray(aiAgentRuns.status, ['queued', 'running']),
-      stale,
+      or(
+        and(inArray(aiAgentRuns.status, ['queued', 'running']), stale),
+        and(
+          eq(aiAgentRuns.status, 'cancelled'),
+          isNotNull(aiAgentRuns.startedAt),
+          isNull(aiAgentRuns.computeSettledAt),
+          sql`${aiAgentRuns.computeReservedCents} > 0`,
+          lt(aiAgentRuns.finishedAt, cutoff),
+        ),
+      ),
     )));
+  const candidates = rows.filter((row) => row.status !== 'cancelled');
+  for (const row of rows) {
+    if (row.status !== 'cancelled') continue;
+    try {
+      await settleComputeCents(scope.orgId, row.id, row.computeReservedCents ?? 0, row.fundingSource ?? 'platform');
+      console.warn('[aiAgentRunService] settled a stopped run\'s compute at its reservation (its loop never settled it)', {
+        runId: row.id, orgId: scope.orgId, reservedCents: row.computeReservedCents,
+      });
+    } catch (error) {
+      console.error('[aiAgentRunService] could not settle a stopped run\'s compute reservation; continuing', {
+        runId: row.id, orgId: scope.orgId, error,
+      });
+      captureException(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
   if (candidates.length === 0) return [];
 
   const reapedIds: string[] = [];
@@ -2481,6 +2518,14 @@ export type AgentRunStatusPatch = Partial<Pick<typeof aiAgentRuns.$inferInsert,
  * runApprovalSettlement.ts) is not a new terminal outcome. The run already
  * woke its task and counted in the circuit when it parked, so neither fires
  * again; the compute release below stays, a no-op for a parked run.
+ *
+ * #12951: `options.leaveComputeReservation` skips the compute release, for a
+ * person stopping a RUNNING run from outside its loop. That loop is still
+ * alive and settles the MEASURED sandbox usage when it notices the stop
+ * (`recordStoppedRun` in runLoop.ts); releasing here first would bill the
+ * whole reservation and turn the loop's measured settle into a no-op. A stop
+ * whose worker is gone is settled at the reservation by the stalled-run
+ * reaper (`reapStalledAgentRuns`).
  */
 export async function transitionRunStatus(
   runId: string,
@@ -2488,6 +2533,7 @@ export async function transitionRunStatus(
   to: AiAgentRunStatus,
   patch: AgentRunStatusPatch = {},
   guard?: SQL,
+  options: { leaveComputeReservation?: boolean } = {},
 ): Promise<boolean> {
   const fromStatuses = Array.isArray(from) ? from : [from];
   const newTerminal = isTerminalRunStatus(to) && !fromStatuses.every(isTerminalRunStatus);
@@ -2597,7 +2643,7 @@ export async function transitionRunStatus(
   // queued) ran no sandbox, so it is settled at 0: billing it the worst case
   // would charge an org for compute that never existed.
   const outstandingReservation = moved.computeReservedCents ?? 0;
-  if (isTerminalRunStatus(to) && outstandingReservation > 0) {
+  if (isTerminalRunStatus(to) && outstandingReservation > 0 && !options.leaveComputeReservation) {
     try {
       await settleComputeCents(
         // NULL = admitted before W03: the previous fail-safe.

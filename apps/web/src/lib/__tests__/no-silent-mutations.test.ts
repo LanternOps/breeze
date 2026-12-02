@@ -678,6 +678,11 @@ const TARGET_GLOBS = [
   'src/components/ticketImport/MigrationWindows.tsx',
   'src/components/ticketImport/CreatedContactsPanel.tsx',
   'src/components/ticketImport/TicketImportPage.tsx',
+  // #12951: stopping an AI agent run (POST /ai/agents/runs/:runId/cancel) goes through runAction from birth;
+  // both run pages are listed so a mutation added there later cannot go silent.
+  'src/components/aiAgents/StopRunControl.tsx',
+  'src/components/aiAgents/RunDetailPage.tsx',
+  'src/components/aiAgents/RunsListPage.tsx',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.
