@@ -309,10 +309,12 @@ export async function createRemediationRun(
   req: RemediateRequest
 ): Promise<CreateRemediationRunResult> {
   // #12321: a command run's parameters become top-level payload keys of every
-  // command it dispatches, so a run carrying the server-only BitLocker-suspend
-  // key is refused here, before it is stored. A static check on the request,
-  // so it reveals nothing about the finding.
-  if (payloadCarriesRestartSuspendKey(req.parameters)) {
+  // command it dispatches, so a command run carrying the server-only
+  // BitLocker-suspend key is refused here, before it is stored. A script run
+  // nests its parameters under `payload.parameters`, which no restart handler
+  // reads, so it is not checked. A static check on the request, so it reveals
+  // nothing about the finding.
+  if (req.actionKind === 'command' && payloadCarriesRestartSuspendKey(req.parameters)) {
     throw new RemediationRequestError(RESTART_SUSPEND_NOT_ALLOWED_MESSAGE, 400);
   }
 

@@ -373,14 +373,24 @@ describe('createRemediationRun — request-shape validation', () => {
 // command it dispatches, so a run carrying the BitLocker-suspend key is refused
 // when it is created, before the finding is even read.
 describe('createRemediationRun — suspendBitLocker fence (#12321)', () => {
-  it.each([
-    ['command', { actionKind: 'command', commandType: 'reboot', parameters: { suspendBitLocker: true } }],
-    ['script', { actionKind: 'script', scriptId: SCRIPT_1, parameters: { suspendBitLocker: false } }],
-  ])('400s a %s run whose parameters carry suspendBitLocker and writes nothing', async (_kind, req) => {
-    getFleetFindingMock.mockResolvedValue(findingDetail());
-    await expectRemediationError(createRemediationRun(makeAuth(), FINDING_1, req as RemediateRequest), 400);
-    expect(getFleetFindingMock).not.toHaveBeenCalled();
-    expect(h.mockInsert).not.toHaveBeenCalled();
+  it.each(['reboot', 'restart_service'] as const)(
+    '400s a %s command run whose parameters carry suspendBitLocker and writes nothing',
+    async (commandType) => {
+      getFleetFindingMock.mockResolvedValue(findingDetail());
+      const req: RemediateRequest = { actionKind: 'command', commandType, parameters: { suspendBitLocker: false } };
+      await expectRemediationError(createRemediationRun(makeAuth(), FINDING_1, req), 400);
+      expect(getFleetFindingMock).not.toHaveBeenCalled();
+      expect(h.mockInsert).not.toHaveBeenCalled();
+    },
+  );
+
+  // A script run nests its parameters under `payload.parameters`, which no
+  // restart handler reads, so a script parameter may share the name.
+  it('lets a script run whose parameters carry suspendBitLocker past the fence', async () => {
+    getFleetFindingMock.mockResolvedValue(null); // stop at the next check: finding access
+    const req: RemediateRequest = { actionKind: 'script', scriptId: SCRIPT_1, parameters: { suspendBitLocker: true } };
+    await expectRemediationError(createRemediationRun(makeAuth(), FINDING_1, req), 403);
+    expect(getFleetFindingMock).toHaveBeenCalledTimes(1);
   });
 });
 

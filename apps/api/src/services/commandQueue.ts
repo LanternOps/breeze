@@ -770,6 +770,10 @@ export async function queueCommand(
     suppressAiCommandAudit?: boolean;
   } = {}
 ): Promise<QueuedCommand> {
+  // #12321: the BitLocker-suspend key is server-only. A pure key lookup, so it
+  // is checked first, with the binary-update refusal below.
+  assertNoRestartSuspendKey(payload);
+
   // #4093 — agent-binary updates must not be created here. This insert site
   // cannot set target_role (the row would default to 'agent', which has no
   // handler for these types) and has no device row to evaluate the
@@ -777,10 +781,6 @@ export async function queueCommand(
   // that does both; refuse loudly rather than let this become the ungated
   // back door. Checked FIRST: it is a pure Set lookup, so a refused type never
   // pays for the `resolveCommandCreatedBy` users probe below.
-  // #12321: the BitLocker-suspend key is server-only. A pure key lookup, so it
-  // is checked first with the binary-update refusal below.
-  assertNoRestartSuspendKey(payload);
-
   if (AGENT_BINARY_UPDATE_COMMAND_TYPES.has(type)) {
     throw new Error(
       `${type} cannot be queued through queueCommand — dispatch it via ` +
