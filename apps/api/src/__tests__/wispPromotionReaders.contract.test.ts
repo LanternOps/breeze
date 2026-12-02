@@ -54,6 +54,10 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   // starts after the newest late_failure revocation of (org, op). Reads
   // max(revoked_at) only, never validity, and allows nothing.
   'services/wisp/wispCredit.ts': 'the earning cutoff (newest late_failure revocation time only)',
+  // W03b (plan D7, B24): the reaper's late-failure pass selects attempts whose
+  // org still has an unrevoked promotion and no late_failure revocation since
+  // the attempt ended, then revokes through promotions.ts. Existence only.
+  'jobs/intentExpiryReaper.ts': 'the late-failure pass (an unrevoked promotion exists; revokes through promotions.ts)',
 };
 
 /** Allowed, but not required to match yet (added by a later task of this wave). */

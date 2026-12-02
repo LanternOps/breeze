@@ -56,6 +56,7 @@ import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext
 import { auditLogs } from '../../db/schema/audit';
 import { wispOperationPromotions, type WispOperationPromotion } from '../../db/schema/wispOperationPromotions';
 import { ANONYMOUS_ACTOR_ID } from '../auditEvents';
+import { markRequestAuditWritten } from '../auditRequestTracking';
 import { wispOperationLockKey } from './effectIdentity';
 import { WISP_TERMINAL_AT_SQL, WISP_UNCONFIRMED_SQL } from './operationSuspension';
 import { newestWispAdverseAtSql } from './wispCredit';
@@ -389,5 +390,8 @@ export async function revokeWispPromotionForLateFailure(
     result: 'success',
     initiatedBy: 'automation',
   });
+  // Runs in the reaper, outside any request; inside one, this direct insert is
+  // the request's own audit row and the generic fallback must not add another.
+  markRequestAuditWritten();
   return { revoked: true, promotionId };
 }

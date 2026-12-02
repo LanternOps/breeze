@@ -56,6 +56,7 @@ import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
 import { recordActionIntentMetric } from '../actionIntents/metrics';
 import { POLICY_DECIDABLE_TIER3_VERSION } from '../actionIntents/policyDecidable';
 import { computePolicySnapshotDigest, PolicyDecisionTransientError } from '../actionIntents/policyDecide';
+import { markRequestAuditWritten } from '../auditRequestTracking';
 import { captureException } from '../sentry';
 import { wispOperationLockKey } from './effectIdentity';
 import { buildWispDecisionAuditRow } from './unattendedAudit';
@@ -337,6 +338,9 @@ async function decideCandidate(committed: ActionIntent): Promise<WispUnattendedD
         decidedAt: times.decidedAt,
         releaseBy: times.releaseBy,
       }));
+      // Runs in the outbox consumer, outside any request; inside one, this
+      // direct insert is the request's own audit row (no generic fallback).
+      markRequestAuditWritten();
       return 'authorized';
     }));
   } catch (err) {
