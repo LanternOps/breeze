@@ -22,11 +22,13 @@ describe('timestamp column round trip', () => {
     }).returning();
     const at = new Date('2026-03-08T01:30:15.123Z');
     await getTestDb().insert(deviceEventLogs).values({
-      deviceId: device!.id, orgId: org.id, timestamp: at, level: 'info', category: 'system', source: 'rt', message: 'rt',
+      deviceId: device!.id, orgId: org.id, timestamp: at, createdAt: at, level: 'info', category: 'system', source: 'rt', message: 'rt',
     });
     const ctx = { scope: 'organization' as const, orgId: org.id, accessibleOrgIds: [org.id], accessiblePartnerIds: null, userId: null };
     const [row] = await withDbAccessContext(ctx, () =>
-      db.select({ timestamp: deviceEventLogs.timestamp }).from(deviceEventLogs).where(eq(deviceEventLogs.deviceId, device!.id)));
+      db.select({ timestamp: deviceEventLogs.timestamp, createdAt: deviceEventLogs.createdAt }).from(deviceEventLogs).where(eq(deviceEventLogs.deviceId, device!.id)));
     expect(row!.timestamp.toISOString()).toBe(at.toISOString());
+    // `created_at` is timestamp WITHOUT time zone: the case the docstring guards.
+    expect(row!.createdAt.toISOString()).toBe(at.toISOString());
   });
 });
