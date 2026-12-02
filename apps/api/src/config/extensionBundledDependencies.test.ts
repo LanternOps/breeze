@@ -83,6 +83,9 @@ function noExternalStrings(): Set<string> {
   return new Set(list.filter((entry): entry is string => typeof entry === 'string'));
 }
 
+// postgres is bundled by tsup (noExternal) for the ESM-only 4.x interop, not for ee/workspace.
+const ALWAYS_BUNDLED = ['dotenv', 'postgres'];
+
 describe('ee/workspace bundled-dependency contract (apps/api/tsup.config.ts)', () => {
   it('every ee/workspace third-party runtime dependency is either an apps/api dependency or explicitly noExternal', () => {
     const noExternal = noExternalStrings();
@@ -103,7 +106,7 @@ describe('ee/workspace bundled-dependency contract (apps/api/tsup.config.ts)', (
   });
 
   it('every explicitly-bundled third-party entry in noExternal is still a real ee/workspace dependency', () => {
-    const noExternal = [...noExternalStrings()].filter((name) => !['dotenv', 'postgres'].includes(name));
+    const noExternal = [...noExternalStrings()].filter((name) => !ALWAYS_BUNDLED.includes(name));
     const stale = noExternal.filter((name) => !workspaceThirdPartyDeps.includes(name));
 
     expect(
@@ -116,7 +119,7 @@ describe('ee/workspace bundled-dependency contract (apps/api/tsup.config.ts)', (
   });
 
   it('explicitly-bundled entries do not shadow an apps/api dependency of the same name', () => {
-    const noExternal = [...noExternalStrings()].filter((name) => !['dotenv', 'postgres'].includes(name));
+    const noExternal = [...noExternalStrings()].filter((name) => !ALWAYS_BUNDLED.includes(name));
     const redundant = noExternal.filter((name) => apiDeps.has(name));
 
     expect(
