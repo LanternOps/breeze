@@ -397,6 +397,18 @@ export function wispEnabled(): boolean {
 }
 
 /**
+ * Wisp autonomy ladder W03a (#12956): the evidence flag. Gates the one
+ * read-only proof read the fix-watch sweep sends after a held Wisp restart,
+ * and the Wisp promotion lane. Needs Wisp on (wispEnabled()) and
+ * BREEZE_WISP_EVIDENCE_ENABLED, read at CALL time. Default OFF: with it off
+ * nothing is reserved or sent and every behaviour is wave 2's. It never
+ * needs BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED, and arms no unattended action.
+ */
+export function wispEvidenceEnabled(): boolean {
+  return wispEnabled() && envFlag('BREEZE_WISP_EVIDENCE_ENABLED', false);
+}
+
+/**
  * EDR response actions (#8167 W03) — the SERVER-WIDE kill switch. Default ON:
  * the per-connection `edr_connections.actions_enabled` opt-in (default OFF,
  * partner admin + MFA) is the real gate, and an env default of OFF would make

@@ -14,6 +14,11 @@
  * no origin and counts toward no lane's successes. `failed` and `recurred`
  * count in every lane and block every lane.
  *
+ * From W03a (plan D5) Wisp's lane counts only CREDITED successes: a `held`
+ * verdict whose watch has a recorded proof read. The Wisp fixtures here are
+ * credited (`creditWispFixes`); `wispCredit.integration.test.ts` proves what
+ * removes a credit.
+ *
  * Fixtures are inserted directly in system scope (the evidence writers are
  * proved elsewhere: `aiAgentOpEvidence`, `aiAgentGraduation`,
  * `sweepIntentVerification`); what this suite proves is the READ side, which
@@ -25,9 +30,9 @@ import { getTestDb } from './setup';
 
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
-import { actionIntents, aiAgentFixWatches, aiAgentOpEvidence, aiAgentRuns, aiAgents } from '../../db/schema';
+import { actionIntents, aiAgentFixWatches, aiAgentOpEvidence, aiAgentRuns, aiAgents, deviceCommands } from '../../db/schema';
 import type { NewActionIntent } from '../../db/schema/actionIntents';
 import { deleteDeviceCascade, type DeviceDeletionTx } from '../../services/deviceDeletion';
 import {
@@ -134,6 +139,9 @@ async function seedIntents(w: World, lane: Lane, n: number, deviceId = w.deviceI
     if (lane === 'wisp') {
       return {
         ...base,
+        // Claimed three hours ago: a Wisp attempt the release worker ran.
+        status: 'executing',
+        executionStartedAt: sql`now() - interval '3 hours'` as unknown as Date,
         triggerKind: 'wisp_assessment',
         assessmentAutonomy: 'ask',
         assessmentAutonomyReason: 'grant_live:ask',
@@ -194,10 +202,55 @@ async function seedEvidence(
   );
 }
 
+async function runSql(statement: SQL): Promise<number> {
+  const res = (await db.execute(statement)) as unknown as { count?: number; rowCount?: number };
+  return res.count ?? res.rowCount ?? -1;
+}
+
+/**
+ * W03a (plan D5): makes each Wisp fix one Wisp's lane credits, the way the
+ * writers leave it: the attempt completed and dispatched, the watch's hold
+ * window set and graded `held`, the one proof read reserved and recorded (a
+ * later `get_service` command for the watch's device); then the verdict moves
+ * back to the evidence's age (test-only, triggers off). No check rows are
+ * seeded, so the credit rests on the proof (as after retention).
+ */
+async function creditWispFixes(w: World, intentIds: string[], watchIds: string[], deviceId: string, ageDays: number): Promise<void> {
+  for (const [i, intentId] of intentIds.entries()) {
+    const watchId = watchIds[i]!;
+    await withSystemDbAccessContext(async () => {
+      expect(await runSql(sql`UPDATE action_intents SET status = 'completed', executed_at = now(), wisp_dispatch = 'dispatched'
+                               WHERE id = ${intentId}`)).toBe(1);
+      expect(await runSql(sql`UPDATE ai_agent_fix_watches
+                                 SET recovery_observed_at = now() - interval '2 hours', due_at = now() - interval '1 hour'
+                               WHERE id = ${watchId}`)).toBe(1);
+      expect(await runSql(sql`UPDATE action_intents SET wisp_verification = 'held' WHERE id = ${intentId}`)).toBe(1);
+      expect(await runSql(sql`UPDATE ai_agent_fix_watches
+                                 SET wisp_proof_reserved_at = clock_timestamp(),
+                                     wisp_proof_ownership_epoch = (SELECT ownership_epoch FROM devices WHERE id = ${deviceId})
+                               WHERE id = ${watchId}`)).toBe(1);
+    });
+    const [cmd] = await withSystemDbAccessContext(() =>
+      db.insert(deviceCommands)
+        .values({ deviceId, type: 'get_service', payload: { name: 'Spooler' }, status: 'completed' } as never)
+        .returning({ id: deviceCommands.id }),
+    );
+    expect(await withSystemDbAccessContext(() =>
+      runSql(sql`UPDATE ai_agent_fix_watches SET wisp_proof_command_id = ${cmd!.id} WHERE id = ${watchId}`))).toBe(1);
+  }
+  await getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    for (const intentId of intentIds) {
+      await tx.execute(sql`UPDATE action_intents SET wisp_verified_at = wisp_verified_at - make_interval(days => ${ageDays}::int)
+                            WHERE id = ${intentId}`);
+    }
+  });
+}
+
 /**
  * `n` released-and-verified fixes of one lane, the way the writers record them:
  * the intent's own `executed` row and its watch's `verified` row
- * (`${watchId}:${opKey}`).
+ * (`${watchId}:${opKey}`). Wisp fixes are also credited (`creditWispFixes`).
  */
 async function seedVerifiedFixes(
   w: World,
@@ -211,6 +264,7 @@ async function seedVerifiedFixes(
     ...intentIds.map((id) => ({ sourceKind: 'intent' as const, sourceId: id, metric: 'executed' as const })),
     ...watchIds.map((id) => ({ sourceKind: 'watch' as const, sourceId: `${id}:${OP_KEY}`, metric: 'verified' as const })),
   ]);
+  if (lane === 'wisp') await creditWispFixes(w, intentIds, watchIds, opts.deviceId ?? w.deviceId, EVIDENCE_AGE_DAYS);
   return { intentIds, watchIds };
 }
 

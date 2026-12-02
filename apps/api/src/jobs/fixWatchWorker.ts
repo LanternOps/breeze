@@ -83,6 +83,7 @@ import {
   type OverdueWatchingCursor,
   type PendingWatchCursor,
 } from '../services/aiAgents/fixWatch';
+import { sweepWispProofs } from '../services/wisp/serviceProof';
 import { fixWatchQueueJobDataSchema, type FixWatchQueueJobData } from './queueSchemas';
 
 export const FIX_WATCH_QUEUE = 'fix-watch';
@@ -98,6 +99,15 @@ const PHASE2_DELAY_MS = FIX_HOLD_MINUTES * 60_000;
  * cadence, so a re-add is only ever a no-op or a genuine repair.
  */
 export const PENDING_RECOVERY_MS = 2 * 60 * 1000;
+
+/**
+ * Proof reads (#12956 W03a, `sweepWispProofs`) one `recover` tick may reserve
+ * and send. Reads run one at a time and each waits up to 30 s for the agent,
+ * so two keep a tick's worst case at a minute, half the 2-minute repeat; an
+ * answering agent takes about a second. A tick that does overlap the next is
+ * still safe: each read is reserved by a compare-and-set before it is sent.
+ */
+export const WISP_PROOF_SWEEP_BUDGET = 2;
 
 /** Stable, so re-registering the sweep on every boot replaces rather than
  *  duplicates it. '-' separator only (#1101). */
@@ -278,12 +288,16 @@ const STRANDED_WATCH_SWEEP_MAX_PAGES = 25;
 let recoveryCursor: PendingWatchCursor | null = null;
 
 /**
- * The `recover` phase. Two pages:
+ * The `recover` phase. Three steps:
  *  1. re-enqueues phase 1 for every watch stranded in `pending` — see the
  *     module header for the two ways that happens;
  *  2. evaluates every Wisp watch stranded in `watching` well past its
- *     `due_at` (#12956 W02, `evaluateOverdueWispWatches`).
- * Returns page 1's count: how many watches actually got a NEW job, which is a
+ *     `due_at` (#12956 W02, `evaluateOverdueWispWatches`);
+ *  3. sends the one read-only proof read for Wisp restarts graded `held`
+ *     (#12956 W03a, `sweepWispProofs`, gated inside by
+ *     BREEZE_WISP_EVIDENCE_ENABLED). It acts on nothing. A worker without
+ *     this step simply never reads.
+ * Returns step 1's count: how many watches actually got a NEW job, which is a
  * repair count, not a candidate count: healthy watches (the overwhelming
  * majority of any `pending` page) are skipped by `reviveStrandedPhase1`'s
  * Redis probe and never counted or logged.
@@ -294,9 +308,10 @@ let recoveryCursor: PendingWatchCursor | null = null;
  * batch identically.
  */
 export async function recoverStrandedFixWatches(): Promise<number> {
-  // Two independent pages: a Redis failure on the pending page must not keep
-  // an overdue Wisp verdict from being rendered, nor the reverse. The first
-  // failure is rethrown after both ran, so the job still fails loudly.
+  // Three independent steps: a Redis failure on the pending page must not keep
+  // an overdue Wisp verdict from being rendered or a proof read from being
+  // sent, nor the reverse. The first failure is rethrown after all three
+  // ran, so the job still fails loudly.
   let failure: unknown = null;
   let repaired = 0;
   try {
@@ -306,6 +321,11 @@ export async function recoverStrandedFixWatches(): Promise<number> {
   }
   try {
     await evaluateOverdueWispWatches();
+  } catch (error) {
+    failure ??= error;
+  }
+  try {
+    await sweepWispProofs(WISP_PROOF_SWEEP_BUDGET);
   } catch (error) {
     failure ??= error;
   }

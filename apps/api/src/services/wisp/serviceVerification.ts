@@ -469,7 +469,8 @@ export async function readWispPhase2Evidence(target: WispWatchTarget): Promise<W
  *  - `clean`: no row in `(recovery_observed_at, due_at]` is `stopped` or carries
  *    the agent monitor's auto-restart flags (attempted or succeeded). A row
  *    whose heartbeat transaction committed after the verdict is read here;
- *  - `zoneSteady`: as in phase 2.
+ *  - `zoneSteady`: no UTC offset change from the margin before the claim to
+ *    `due_at` (the span every row of the window was stamped in).
  * Null when the watch cannot be graded (no device or name, or no recovery or
  * deadline). Credit needs `intact && clean && zoneSteady` now, or, once
  * retention has removed the window, the same check passed when the proof was
@@ -486,7 +487,15 @@ export async function readWispHoldWindow(target: WispWatchTarget): Promise<WispH
   const [row] = await rowsOf<{ window_intact: boolean; dirty: boolean; zone_steady: boolean }>(sql`
     WITH RECURSIVE ${namesCte(target)},
     a AS MATERIALIZED (
-      SELECT ${zoneSteadySinceClaim()} AS zone_steady,
+      -- Steady from the margin before the claim to due_at, not to the read:
+      -- every row of the window was stamped in that span (a row committed
+      -- late keeps its transaction's start time), so an offset change after
+      -- due_at moves none of them, and credit must not vanish at the next
+      -- daylight-saving change.
+      SELECT ${wispZoneSteadySql(
+        sql`(i.execution_started_at - make_interval(secs => ${WISP_ZONE_SHIFT_MARGIN_SECONDS}::double precision))`,
+        sql`w.due_at`,
+      )} AS zone_steady,
              CAST(i.execution_started_at AS timestamp) AS claim_ts,
              CAST(w.recovery_observed_at AS timestamp) AS rec_ts,
              CAST(w.due_at AS timestamp) AS due_ts

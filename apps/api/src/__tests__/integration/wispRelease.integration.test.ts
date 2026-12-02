@@ -862,11 +862,13 @@ describe('Wisp release — the lane is credited only by the verdict (wave map C1
     expect(await verdictEvidence(watchId)).toEqual(evidence);
   }
 
-  runDb('held: release, watch, phase one, phase two → the verdict is stamped and the lane is credited once', async () => {
+  runDb('held: release, watch, phase one, phase two → the verdict is stamped; no lane credit without a proof', async () => {
     const { id, watchId } = await releasedAndRecovered();
     await observed(id, watchId, 'running', 'due', -300);
     await fixWatchJob('phase2', watchId);
-    expect((await lane()).assessmentVerified, 'credited by the held verdict').toBe(1);
+    // W03a (plan D5): a held verdict alone earns no lane credit; credit needs
+    // the proof read as well (wispCredit.integration.test.ts).
+    expect((await lane()).assessmentVerified, 'a held verdict without a proof earns no credit').toBe(0);
     await expectVerdict(id, watchId, 'held_qualified', 'held', ['verified']);
   }, 60_000);
 

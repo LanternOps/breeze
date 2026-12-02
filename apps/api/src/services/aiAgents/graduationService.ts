@@ -28,7 +28,7 @@
  * `inSystemDbContext` — the same join-or-open shape `resolveEffectiveAgentSystem`
  * and `agentCircuit` use.
  */
-import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import {
   AI_AGENT_GRADUATION_MIN_AGE_DAYS,
@@ -41,7 +41,9 @@ import {
   type AiAgentGraduationState,
   type AiAgentGraduationWindow,
   type WispAssessmentBlockedReason,
+  type WispPromotionBlockedReason,
   type WispTrustOperationRow,
+  WISP_PILOT_OP_KEY,
 } from '@breeze/shared';
 import {
   db,
@@ -69,6 +71,9 @@ import { organizations } from '../../db/schema/orgs';
 // socket-local dispatch — see `policyDecidableKeys.ts`'s header (P2-5, #4192,
 // Task A2-3).
 import { isPolicyDecidableKey } from '../actionIntents/policyDecidableKeys';
+// W03a (#12956, plan D5): the one definition of Wisp credit and of the Wisp
+// lane's cutoff. Reads only; reaches no command dispatch.
+import { readWispCreditedHeld, readWispLaneLowerBound } from '../wisp/wispCredit';
 import { mergeAgentPolicies, normalizeAgentPolicy, resolveEffectiveAgentSystem } from './effectivePolicy';
 
 /** The only evidence namespace a graduation row is ever computed from. */
@@ -335,10 +340,14 @@ const WINDOW_SELECT = {
 } as const;
 
 /**
- * Wisp's own lane of one key (#12956 W02, plan D9). `assessmentExecuted`,
- * `assessmentVerified` and `assessmentFirstVerifiedAt` count only evidence with
- * positive Wisp provenance; `failed` and `recurred` count every lane, as in the
- * ordinary window, so a failure anywhere blocks Wisp too.
+ * Wisp's own lane of one key (#12956 W02, plan D9; W03a, plan D5/D6).
+ * `assessmentExecuted` counts evidence with positive Wisp provenance.
+ * `assessmentVerified` and `assessmentFirstVerifiedAt` are CREDITED rows only
+ * (`wisp/wispCredit.ts`: held, proven, and the hold window still clean when
+ * counted), the time being the credited verdict's. `failed` and `recurred`
+ * count every lane, as in the ordinary window, so a failure anywhere blocks
+ * Wisp too. The window is Wisp's own: it starts after the newest adverse Wisp
+ * attempt of (org, op), never at the ordinary lane's `demoted_at`.
  */
 export interface AssessmentWindow {
   assessmentExecuted: number;
@@ -348,30 +357,50 @@ export interface AssessmentWindow {
   assessmentFirstVerifiedAt: string | null;
 }
 
-const ASSESSMENT_WINDOW_SELECT = {
-  assessmentExecuted: laneCount('executed', wispProvenance),
-  assessmentVerified: laneCount('verified', wispProvenance),
-  failed: metricCount('failed'),
-  recurred: metricCount('recurred'),
-  assessmentFirstVerifiedAt: laneFirstVerifiedAt(wispProvenance),
-} as const;
-
-interface RawAssessmentWindowRow {
-  opKey: string;
-  assessmentExecuted: number;
-  assessmentVerified: number;
-  failed: number;
-  recurred: number;
-  assessmentFirstVerifiedAt: unknown;
+/** The Wisp lane's window plus whether its earliest credited success is old enough (database time). */
+export interface WispLaneWindow extends AssessmentWindow {
+  earliestCreditedOldEnough: boolean;
 }
 
-function toAssessmentWindow(row: RawAssessmentWindowRow | undefined): AssessmentWindow {
+/** The lane's evidence counts that are plain aggregates; credit is read separately. */
+const WISP_LANE_AGGREGATES = {
+  assessmentExecuted: laneCount('executed', wispProvenance),
+  failed: metricCount('failed'),
+  recurred: metricCount('recurred'),
+} as const;
+
+interface RawWispLaneAggregates {
+  assessmentExecuted: number;
+  failed: number;
+  recurred: number;
+}
+
+/**
+ * Wisp's lane of `(org, agent, op)`, in the caller's system context. The
+ * window's lower bound is read once (`GREATEST(now() - window, <newest
+ * adverse Wisp attempt>)`), and every count below uses it.
+ */
+async function loadWispLaneWindow(orgId: string, agentId: string, opKey: string): Promise<WispLaneWindow> {
+  const lowerBound = await readWispLaneLowerBound(orgId, opKey);
+  const rows = await db
+    .select(WISP_LANE_AGGREGATES)
+    .from(aiAgentOpEvidence)
+    .where(and(
+      eq(aiAgentOpEvidence.orgId, orgId),
+      eq(aiAgentOpEvidence.agentId, agentId),
+      eq(aiAgentOpEvidence.namespace, GRADUATION_NAMESPACE),
+      eq(aiAgentOpEvidence.opKey, opKey),
+      sql`${aiAgentOpEvidence.occurredAt} > ${lowerBound}::timestamptz`,
+    ));
+  const aggregates = (rows as RawWispLaneAggregates[])[0];
+  const credit = await readWispCreditedHeld({ orgId, agentId, opKey, lowerBound });
   return {
-    assessmentExecuted: Number(row?.assessmentExecuted ?? 0),
-    assessmentVerified: Number(row?.assessmentVerified ?? 0),
-    failed: Number(row?.failed ?? 0),
-    recurred: Number(row?.recurred ?? 0),
-    assessmentFirstVerifiedAt: toIso(row?.assessmentFirstVerifiedAt),
+    assessmentExecuted: Number(aggregates?.assessmentExecuted ?? 0),
+    assessmentVerified: credit.creditedHeld,
+    failed: Number(aggregates?.failed ?? 0),
+    recurred: Number(aggregates?.recurred ?? 0),
+    assessmentFirstVerifiedAt: credit.earliestCreditedAt,
+    earliestCreditedOldEnough: credit.earliestCreditedOldEnough,
   };
 }
 
@@ -910,9 +939,9 @@ export async function loadGraduationRows(
  * there is no lane to report. Otherwise every requested key is in the map;
  * a key with no evidence reads as zero.
  *
- * One statement for all keys: the window is the ordinary one (trailing
- * 30 days, bounded below at the key's `demoted_at`), read with a LEFT JOIN to
- * that key's graduation row, as `loadGraduationRows` does.
+ * From W03a (plan D5/D6) each key's window is Wisp's own (trailing 30 days,
+ * bounded below at the key's newest adverse Wisp attempt) and its verified
+ * count is credited rows only (`loadWispLaneWindow`).
  *
  * Runs under a system context (the partner ceiling is invisible to an org
  * token). The CALLER must have authorized `orgId` first.
@@ -930,29 +959,14 @@ export async function loadWispAssessmentGraduations(
     if (keys.length === 0) return result;
 
     const context = await loadPolicyContext(orgId, agentId);
-    const rows = await db
-      .select({ opKey: aiAgentOpEvidence.opKey, ...ASSESSMENT_WINDOW_SELECT })
-      .from(aiAgentOpEvidence)
-      .leftJoin(aiAgentGraduation, and(
-        eq(aiAgentGraduation.orgId, aiAgentOpEvidence.orgId),
-        eq(aiAgentGraduation.agentId, aiAgentOpEvidence.agentId),
-        eq(aiAgentGraduation.opKey, aiAgentOpEvidence.opKey),
-      ))
-      .where(and(
-        eq(aiAgentOpEvidence.orgId, orgId),
-        eq(aiAgentOpEvidence.agentId, agentId),
-        eq(aiAgentOpEvidence.namespace, GRADUATION_NAMESPACE),
-        inArray(aiAgentOpEvidence.opKey, keys),
-        sql`${aiAgentOpEvidence.occurredAt} > ${windowLowerBound(sql`${aiAgentGraduation.demotedAt}`)}`,
-      ))
-      .groupBy(aiAgentOpEvidence.opKey);
-
-    const byKey = new Map((rows as RawAssessmentWindowRow[]).map((row) => [row.opKey, row]));
     const now = new Date();
+    // One key at a time, in sequence on this transaction: each key has its
+    // own cutoff (its newest adverse attempt) and its own credit re-reads.
     for (const opKey of keys) {
+      const window = await loadWispLaneWindow(orgId, agentId, opKey);
       result.set(opKey, evaluateAssessmentEligibility({
         opKey,
-        window: toAssessmentWindow(byKey.get(opKey)),
+        window,
         partnerCeilingKeys: context.partnerCeilingKeys,
         orgGrantedKeys: context.orgGrantedKeys,
         promoteThreshold: context.promoteThreshold,
@@ -971,6 +985,82 @@ export async function loadWispAssessmentGraduation(
 ): Promise<WispAssessmentGraduation | null> {
   const lanes = await loadWispAssessmentGraduations(orgId, [opKey]);
   return lanes?.get(opKey) ?? null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Wisp-lane promotion eligibility (#12956 W03a, plan D6)
+ * ------------------------------------------------------------------ */
+
+export interface WispPromotionEvaluation {
+  /** Credited (held, proven, still clean) restarts in Wisp's window. */
+  creditedHeld: number;
+  /** `max(promoteThreshold, sweepPromoteThreshold)`, MAX-merged as the ordinary lane reads them. */
+  bar: number;
+  /** ISO 8601 of the earliest credited verdict in the window, or null. */
+  earliestCreditedAt: string | null;
+  blockedReason: WispPromotionBlockedReason | null;
+}
+
+/**
+ * The first reason a Wisp-lane promotion of `opKey` cannot be requested, in
+ * this order: `not_pilot` (only `manage_services:restart` in W03a; it stands
+ * where the ordinary ladder has `needs_partner_baseline`, because the
+ * partner's consent to ACT is a W03b term), `has_failures` (a failed or
+ * recurred row of any lane in Wisp's window), `below_assessment_threshold`
+ * (credited < bar), `too_recent` (the earliest credited verdict is younger
+ * than the minimum age, decided by the database), `already_promoted` (a
+ * valid promotion exists, as the caller read it).
+ */
+export function firstWispPromotionBlockedReason(input: {
+  opKey: string;
+  window: WispLaneWindow;
+  bar: number;
+  promotionValid: boolean;
+}): WispPromotionBlockedReason | null {
+  const { opKey, window, bar, promotionValid } = input;
+  if (opKey !== WISP_PILOT_OP_KEY) return 'not_pilot';
+  if (window.failed > 0 || window.recurred > 0) return 'has_failures';
+  if (window.assessmentVerified < bar) return 'below_assessment_threshold';
+  if (window.assessmentFirstVerifiedAt === null || !window.earliestCreditedOldEnough) return 'too_recent';
+  if (promotionValid) return 'already_promoted';
+  return null;
+}
+
+/**
+ * Whether Wisp's own record of `(org, op)` earns a promotion (plan D6). Reads
+ * only: it writes no row, key, level or decision, and it does not read the
+ * promotion table (`opts.promotionValid` is the caller's reading of it).
+ *
+ * `agentId` is the partner baseline triage agent the evidence is keyed by;
+ * the bar is read from its policy merged with the org's, exactly as the
+ * ordinary lane reads it (an id that is not the org partner's baseline reads
+ * the default thresholds).
+ *
+ * Runs in the caller's system transaction when there is one (the promotion
+ * executor calls it under its advisory locks), else opens one.
+ */
+export async function evaluateWispPromotion(
+  orgId: string,
+  agentId: string,
+  opKey: string,
+  opts: { promotionValid?: boolean } = {},
+): Promise<WispPromotionEvaluation> {
+  return inSystemDbContext(async () => {
+    const context = await loadPolicyContext(orgId, agentId);
+    const bar = assessmentPromoteBar(context);
+    const window = await loadWispLaneWindow(orgId, agentId, opKey);
+    return {
+      creditedHeld: window.assessmentVerified,
+      bar,
+      earliestCreditedAt: window.assessmentFirstVerifiedAt,
+      blockedReason: firstWispPromotionBlockedReason({
+        opKey,
+        window,
+        bar,
+        promotionValid: opts.promotionValid === true,
+      }),
+    };
+  });
 }
 
 /**

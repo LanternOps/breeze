@@ -152,6 +152,13 @@ const KIND = sql`(CASE WHEN a.wisp_verification = 'did_not_hold' THEN 'did_not_h
  */
 const ADVERSE_AT = sql`(CASE WHEN a.wisp_verification = 'did_not_hold' THEN a.wisp_verified_at ELSE COALESCE(a.status_changed_at, a.created_at) END)`;
 
+/**
+ * The adverse predicate (acknowledged or not, legacy rule included) and the
+ * adverse time, over alias `a` = action_intents. Exported so W03a's credit
+ * cutoff (`wispCredit.ts`) reads the one rule rather than a copy.
+ */
+export { ADVERSE as WISP_ADVERSE_SQL, ADVERSE_AT as WISP_ADVERSE_AT_SQL };
+
 /** The adverse time as wire text: UTC, microseconds. */
 const ADVERSE_AT_TEXT = sql`to_char(${ADVERSE_AT} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
