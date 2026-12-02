@@ -390,7 +390,13 @@ export async function loadWispTrustReport(
   const operations: WispTrustOperationRow[] = [];
   for (const { opKey, counts } of summary.operations) {
     const adverse = await readWispOperationSuspension(orgId, opKey, executor);
-    operations.push({ opKey, counts, graduation: graduations?.get(opKey) ?? null, adverseCount: adverse.length });
+    operations.push({
+      opKey,
+      counts,
+      graduation: graduations?.get(opKey) ?? null,
+      adverseCount: adverse.length,
+      promotion: null, // W03a Task 7 fills this for the pilot operation
+    });
   }
 
   return {

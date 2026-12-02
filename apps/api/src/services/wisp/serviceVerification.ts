@@ -461,6 +461,59 @@ export async function readWispPhase2Evidence(target: WispWatchTarget): Promise<W
 }
 
 /**
+ * W03a (#12956, plan D4 Step 3 and D5): the hold window of a graded watch,
+ * re-read now. One statement, the same rows, names, frame and bounds as
+ * phase 2.
+ *  - `intact`: a row for the device and name ingested before the claim still
+ *    exists (the retention proof), so every row of the window is still there;
+ *  - `clean`: no row in `(recovery_observed_at, due_at]` is `stopped` or carries
+ *    the agent monitor's auto-restart flags (attempted or succeeded). A row
+ *    whose heartbeat transaction committed after the verdict is read here;
+ *  - `zoneSteady`: as in phase 2.
+ * Null when the watch cannot be graded (no device or name, or no recovery or
+ * deadline). Credit needs `intact && clean && zoneSteady` now, or, once
+ * retention has removed the window, the same check passed when the proof was
+ * recorded (the proof read records nothing otherwise).
+ */
+export interface WispHoldWindow {
+  intact: boolean;
+  clean: boolean;
+  zoneSteady: boolean;
+}
+
+export async function readWispHoldWindow(target: WispWatchTarget): Promise<WispHoldWindow | null> {
+  if (!gradeable(target)) return null;
+  const [row] = await rowsOf<{ window_intact: boolean; dirty: boolean; zone_steady: boolean }>(sql`
+    WITH RECURSIVE ${namesCte(target)},
+    a AS MATERIALIZED (
+      SELECT ${zoneSteadySinceClaim()} AS zone_steady,
+             CAST(i.execution_started_at AS timestamp) AS claim_ts,
+             CAST(w.recovery_observed_at AS timestamp) AS rec_ts,
+             CAST(w.due_at AS timestamp) AS due_ts
+        FROM ai_agent_fix_watches w
+        JOIN action_intents i ON i.id = w.intent_id AND i.org_id = w.org_id
+       WHERE w.id = ${target.watchId}
+         AND w.org_id = ${target.orgId}
+         AND w.recovery_observed_at IS NOT NULL
+         AND w.due_at IS NOT NULL
+         AND i.execution_started_at IS NOT NULL
+    )
+    SELECT
+      EXISTS (${firstRowPerName(target, ingested('<', sql`a.claim_ts`), 'oldest')}) AS window_intact,
+      EXISTS (${firstRowPerName(target, sql`(r.status = 'stopped' OR r.auto_restart_attempted IS TRUE OR r.auto_restart_succeeded IS TRUE)
+                 AND ${ingested('>', sql`a.rec_ts`)} AND ${ingested('<=', sql`a.due_ts`)}`, 'oldest')}) AS dirty,
+      a.zone_steady
+    FROM a
+  `);
+  if (!row) return null;
+  return {
+    intact: row.window_intact === true,
+    clean: row.dirty !== true,
+    zoneSteady: row.zone_steady === true,
+  };
+}
+
+/**
  * Phase 1, decided. Self-recovery, a touched window and an offset change
  * outrank a recovery row. An offset change ends the watch at once: the span
  * from the claim to any later read still crosses it, so waiting could only

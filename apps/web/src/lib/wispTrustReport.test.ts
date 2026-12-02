@@ -28,6 +28,7 @@ const row = (extra: Record<string, unknown> = {}) => ({
   counts: counts(),
   graduation: graduation(),
   adverseCount: 2,
+  promotion: null,
   ...extra,
 });
 const report = (extra: Record<string, unknown> = {}) => ({

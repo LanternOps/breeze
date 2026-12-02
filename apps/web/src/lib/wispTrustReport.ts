@@ -99,7 +99,7 @@ function parseRow(raw: unknown): WispTrustOperationRow | null {
   const { opKey, adverseCount } = raw;
   const counts = parseWispTrustCounts(raw.counts);
   if (!isOpKey(opKey) || !counts || !isCount(adverseCount)) return null;
-  return { opKey, counts, graduation: parseGraduation(raw.graduation), adverseCount };
+  return { opKey, counts, graduation: parseGraduation(raw.graduation), adverseCount, promotion: null };
 }
 
 export function parseWispTrustReport(raw: unknown): ParsedWispTrustReport | null {

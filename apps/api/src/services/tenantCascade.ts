@@ -1255,6 +1255,10 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'wisp_check_ins',
   'wisp_concern_recipients',
   'wisp_concerns',
+  // Wisp autonomy ladder W03a (#12956). Shape 1; its one FK is org_id ->
+  // organizations ON DELETE CASCADE. Its guard lets only system scope delete,
+  // which is how this pass runs.
+  'wisp_operation_promotions',
   'wisp_thread_attachments',
   // Wisp W08a (#9914). Partner-anchored / org-optional like wisp_concerns
   // (DUAL_AXIS_TENANT_TABLES): this pass deletes its org rows only; a

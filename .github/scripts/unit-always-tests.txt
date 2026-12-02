@@ -90,6 +90,7 @@ apps/api/src/__tests__/integration/edrProviderSync.integration.test.ts
 apps/api/src/__tests__/integration/endpointMessagingPermissionsMigration.integration.test.ts
 apps/api/src/__tests__/integration/filesystemMultiVolumeMigration.integration.test.ts
 apps/api/src/__tests__/integration/filesystemScanPathContraction.integration.test.ts
+apps/api/src/__tests__/integration/fixWatchWispProof.integration.test.ts
 apps/api/src/__tests__/integration/gmailWorkerE2e.integration.test.ts
 apps/api/src/__tests__/integration/invoicePresentationSnapshot.integration.test.ts
 apps/api/src/__tests__/integration/invoiceRefreshTimeLines.integration.test.ts

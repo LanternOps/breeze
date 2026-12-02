@@ -666,6 +666,51 @@ const fenceScriptProposals: CustomMergeExecutor = async (loser) => {
 const moveScriptProposals: CustomMergeExecutor = async () => ({ moved: 0, dropped: 0, notes: [] });
 
 // ---------------------------------------------------------------------------
+// wisp_operation_promotions — REVOKE the survivor's, leave the loser's
+// (#12956 W03a, plan D9).
+//
+// A promotion is earned on one org's own proven Wisp record. A merge changes
+// the survivor's record (the loser's devices, and their history of attempts,
+// arrive in it), so every unrevoked survivor promotion is revoked inside the
+// merge transaction; re-promotion needs new credited evidence after the merge.
+// The loser's rows are not touched: their org_id is trigger-immutable
+// (wisp_operation_promotions_guard), and they are erased with the loser shell.
+//
+// It runs in the RESOLVE phase so the revocation is in place before any table
+// moves. The guard admits this write only in system scope with
+// revoked_via = 'org_merge', which is how the merge's Phase B runs. The merge
+// event row is written after the walk, so the reason names the merged-away
+// org instead of the event id (org_merge_events.loser_org_id finds the event).
+// ---------------------------------------------------------------------------
+const revokeSurvivorWispPromotions: CustomMergeExecutor = async (loser, survivor) => {
+  const revoked = await run(sql`
+    UPDATE wisp_operation_promotions
+       SET revoked_at = clock_timestamp(),
+           revoked_via = 'org_merge',
+           revoked_reason = ${`Organization merge: organization ${loser} was merged into this organization.`}
+     WHERE org_id = ${uuid(survivor)}
+       AND revoked_at IS NULL`);
+
+  return {
+    moved: 0,
+    dropped: 0,
+    notes: revoked > 0
+      ? [
+        `wisp_operation_promotions: revoked ${revoked} Wisp promotion(s) of the surviving organization. `
+        + 'A promotion rests on one organization\'s own record, and the merge changes that record; '
+        + 'two people can promote again once Wisp has new proven results after the merge.',
+      ]
+      : [],
+  };
+};
+
+/**
+ * wisp_operation_promotions, MOVE half — a no-op. The resolve half revoked the
+ * survivor's promotions; the loser's stay put and are erased with the loser.
+ */
+const moveWispOperationPromotions: CustomMergeExecutor = async () => ({ moved: 0, dropped: 0, notes: [] });
+
+// ---------------------------------------------------------------------------
 // diagnostic_access_grants — FENCE, then leave for erasure.
 //
 // A grant is one source-org administrator's approval of read-only file access
@@ -2118,6 +2163,7 @@ export const CUSTOM_EXECUTORS: Readonly<Record<string, CustomMergeExecutor>> = {
   ai_run_artifacts: moveAiRunArtifacts,
   script_executions: moveScriptExecutionsDetachingAiOrigin,
   script_proposals: moveScriptProposals,
+  wisp_operation_promotions: moveWispOperationPromotions,
   diagnostic_access_grants: moveDiagnosticAccessGrants,
   elevation_requests: moveElevationRequests,
   m365_sync_state: moveM365SnapshotTable,
@@ -2159,6 +2205,8 @@ export const CUSTOM_RESOLVE_EXECUTORS: Readonly<Record<string, CustomMergeExecut
   // Must run in resolve, not move: `devices` repoints in the move phase and a
   // live proposal targeting one of them would still be consumable.
   script_proposals: fenceScriptProposals,
+  // Resolve, so the survivor's promotions are revoked before any table moves.
+  wisp_operation_promotions: revokeSurvivorWispPromotions,
   // Must run in resolve: `devices` repoints in the move phase and its trigger
   // restamps grants into the survivor org.
   diagnostic_access_grants: fenceDiagnosticAccessGrants,

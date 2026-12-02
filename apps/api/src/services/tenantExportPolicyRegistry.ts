@@ -91,7 +91,12 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // subject-anchored watch re-probes — a closed catalog value and a plain
   // subject name (a service name, a mount point). Both are scalars, neither
   // is an open container, so `included`.
-  "ai_agent_fix_watches": tablePolicy("org_id", {"included":["id","org_id","partner_id","agent_id","run_id","alert_id","rule_id","device_id","config_item_name","state","due_at","evaluated_at","recurrence_alert_id","notified_at","created_at","intent_id","source_kind","op_keys","subject_kind","subject_key"],"reviewedIncluded":["recovery_observed_at"],"excludedSensitive":[],"excludedOpen":[]}),
+  //
+  // wisp_proof_reserved_at / wisp_proof_ownership_epoch / wisp_proof_command_id
+  // (#12956 W03a): when the proof read of a held Wisp restart was reserved,
+  // the device's ownership epoch then, and the read's command id — a
+  // timestamp, a counter and an identifier, so `included`.
+  "ai_agent_fix_watches": tablePolicy("org_id", {"included":["id","org_id","partner_id","agent_id","run_id","alert_id","rule_id","device_id","config_item_name","state","due_at","evaluated_at","recurrence_alert_id","notified_at","created_at","intent_id","source_kind","op_keys","subject_kind","subject_key","wisp_proof_reserved_at","wisp_proof_ownership_epoch","wisp_proof_command_id"],"reviewedIncluded":["recovery_observed_at"],"excludedSensitive":[],"excludedOpen":[]}),
   // ai_agent_graduation (P2-5, #4192): plain identifiers, states, and
   // timestamps tracking one colon-key's promotion journey — no open
   // containers, no credential-shaped columns.
@@ -1216,6 +1221,9 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // Partner-level rows (org_id NULL) never enter an org export.
   "wisp_concern_recipients": tablePolicy("org_id", {"included":["id","concern_id","partner_id","org_id","grant_id","nudge_count","last_nudged_at","next_eligible_nudge_at","snoozed_until","dismissed_at","answered_at","feedback","feedback_at","created_at","updated_at"],"reviewedIncluded":["feedback_note"],"excludedSensitive":[],"excludedOpen":[]}),
   "wisp_concerns": tablePolicy("org_id", {"included":["id","partner_id","org_id","subject_kind","subject_id","summary","severity","status","signature","child_concern_ids","raised_by_grant_id","last_assessed_run_id","outcome","resolved_at","resolved_by_user_id","created_at","updated_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["evidence"]}),
+  // Wisp autonomy ladder W03a (#12956): an org's promotion record. Every
+  // column is a scalar identifier, key, timestamp or short reason; no json.
+  "wisp_operation_promotions": tablePolicy("org_id", {"included":["id","org_id","agent_id","op_key","promoting_intent_id","requested_by_user_id","approved_by_user_id","promoted_at","revoked_at","revoked_by_user_id","revoked_via","revoked_reason","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   // Wisp W04 (#9910). Plain identifiers + timestamps; `label` is a bounded
   // varchar (the attachment bytes live in ai_run_artifacts, exported above).
   "wisp_thread_attachments": tablePolicy("org_id", {"included":["id","thread_id","partner_id","org_id","artifact_id","added_by_user_id","label","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
