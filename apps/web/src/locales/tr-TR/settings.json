@@ -3779,6 +3779,7 @@
         "pending": "{{requestedBy}}, {{date}} tarihinde terfi istedi. İkinci bir kişinin onayını bekliyor.",
         "evidenceOff": "Kanıt toplama bu sunucuda kapalı. Yeni yeniden başlatmalar kanıtlanmaz, bu yüzden terfi istenemez.",
         "removeFirst": "Yeni bir terfi istemeden önce bu terfiyi kaldırın.",
+        "baselineOff": "Terfi, yalnızca iş ortağınızın triyaj ajanı açıkken ve bu kuruluş tarafından kullanılan ajan olduğunda istenebilir.",
         "noSecondPerson": "Burada terfiyi onaylayabilecek başka kimse yok, bu yüzden terfi isteyemezsiniz.",
         "requestFailed": "Terfi istenemedi.",
         "current": "{{requestedBy}} ve {{approvedBy}} tarafından {{date}} tarihinde terfi ettirildi. Gözetimsiz işlem kapalı.",

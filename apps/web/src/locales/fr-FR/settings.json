@@ -3779,6 +3779,7 @@
         "pending": "{{requestedBy}} a demandé une promotion le {{date}}. Elle attend l’approbation d’une seconde personne.",
         "evidenceOff": "La collecte de preuves est désactivée sur ce serveur. Les nouveaux redémarrages ne sont pas éprouvés, donc une promotion ne peut pas être demandée.",
         "removeFirst": "Retirez cette promotion avant d’en demander une nouvelle.",
+        "baselineOff": "Une promotion ne peut être demandée que lorsque l’agent de triage de votre partenaire est activé et que c’est celui qu’utilise cette organisation.",
         "noSecondPerson": "Personne d’autre ici ne peut approuver une promotion, vous ne pouvez donc pas en demander une.",
         "requestFailed": "Impossible de demander la promotion.",
         "current": "Promue par {{requestedBy}} et {{approvedBy}} le {{date}}. L’action sans surveillance est désactivée.",

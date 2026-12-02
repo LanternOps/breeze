@@ -3779,6 +3779,7 @@
         "pending": "{{requestedBy}} ha richiesto una promozione il {{date}}. È in attesa dell’approvazione di una seconda persona.",
         "evidenceOff": "La raccolta delle prove è disattivata su questo server. I nuovi riavvii non vengono comprovati, quindi non è possibile richiedere una promozione.",
         "removeFirst": "Rimuovi questa promozione prima di richiederne una nuova.",
+        "baselineOff": "Puoi richiedere una promozione solo mentre l’agente di triage del tuo partner è attivo ed è quello usato da questa organizzazione.",
         "noSecondPerson": "Qui nessun’altra persona può approvare una promozione, quindi non puoi richiederne una.",
         "requestFailed": "Impossibile richiedere la promozione.",
         "current": "Promossa da {{requestedBy}} e {{approvedBy}} il {{date}}. L’azione senza supervisione è disattivata.",

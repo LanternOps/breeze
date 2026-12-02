@@ -3779,6 +3779,7 @@
         "pending": "{{requestedBy}} solicitó una promoción el {{date}}. Está esperando la aprobación de una segunda persona.",
         "evidenceOff": "La recopilación de pruebas está desactivada en este servidor. Los reinicios nuevos no se comprueban, por lo que no se puede solicitar una promoción.",
         "removeFirst": "Elimina esta promoción antes de solicitar una nueva.",
+        "baselineOff": "Solo puedes solicitar una promoción mientras el agente de triaje de tu socio esté activado y sea el que usa esta organización.",
         "noSecondPerson": "Aquí nadie más puede aprobar una promoción, por lo que no puedes solicitar una.",
         "requestFailed": "No se pudo solicitar la promoción.",
         "current": "Promovida por {{requestedBy}} y {{approvedBy}} el {{date}}. La acción sin supervisión está desactivada.",
