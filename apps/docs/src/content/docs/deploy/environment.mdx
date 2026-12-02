@@ -256,7 +256,7 @@ See [Binary Distribution](/deploy/binaries/) for details on local vs GitHub mode
 
 ## Object Storage
 
-Breeze does not bundle object storage. Software package uploads (and other features that store files) need an S3-compatible store that you run or rent, such as MinIO, RustFS, Cloudflare R2, Wasabi, or AWS S3. Without one, a package upload fails when the API tries to store the file.
+The self-host stack does not bundle object storage. Software package uploads (and other features that store files) need an S3-compatible store that you run or rent, such as MinIO, RustFS, Cloudflare R2, Wasabi, or AWS S3. Without one, a package upload fails with a 502 when the API tries to store the file. In production, setting `S3_BUCKET` also requires `S3_ACCESS_KEY` and `S3_SECRET_KEY`; the API refuses to start without them.
 
 `S3_ENDPOINT` must be reachable by both the API and your managed devices. Deployments hand each agent a presigned download link built from this endpoint, so a value like `localhost:9000` only works when the API, the storage, and every device are the same machine.
 

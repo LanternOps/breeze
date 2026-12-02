@@ -8,10 +8,16 @@ import { resolve } from 'node:path';
 const REPO_ROOT = resolve(__dirname, '../../../..');
 
 describe.each(['.env.example', 'deploy/.env.example'])('%s object storage block', (file) => {
+  const text = readFileSync(resolve(REPO_ROOT, file), 'utf8');
+
   it('does not ship active S3_* assignments', () => {
-    const active = readFileSync(resolve(REPO_ROOT, file), 'utf8')
-      .split('\n')
-      .filter((l) => /^S3_[A-Z_]+=/.test(l));
+    const active = text
+      .split(/\r?\n/)
+      .filter((l) => /^\s*(?:export\s+)?(?:ARTIFACT_)?S3_[A-Z0-9_]*\s*[=:]/.test(l));
     expect(active).toEqual([]);
+  });
+
+  it('still documents the commented-out block', () => {
+    expect(text).toMatch(/^#\s*S3_BUCKET=/m);
   });
 });
