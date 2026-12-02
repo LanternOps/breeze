@@ -308,11 +308,18 @@ describe('an org merge and Wisp promotions (A18)', () => {
     // Until the merge waits behind the open grant, or finishes without waiting.
     let blockedIn: string | null = null;
     const deadline = Date.now() + 60_000;
-    while (!mergeSettled && blockedIn === null) {
-      if (Date.now() > deadline) throw new Error('the merge neither waited on the grant nor finished within 60 s');
-      const [waiting] = await queriesWaitingBehind(grant.pid);
-      if (waiting) blockedIn = waiting;
-      else await new Promise((r) => setTimeout(r, 25));
+    try {
+      while (!mergeSettled && blockedIn === null) {
+        if (Date.now() > deadline) throw new Error('the merge neither waited on the grant nor finished within 60 s');
+        const [waiting] = await queriesWaitingBehind(grant.pid);
+        if (waiting) blockedIn = waiting;
+        else await new Promise((r) => setTimeout(r, 25));
+      }
+    } catch (err) {
+      // Never leave the grant's transaction open: the next test's truncate would wait on it.
+      await grant.commit().catch(() => undefined);
+      await merge;
+      throw err;
     }
 
     // The grant writes its audit row and commits while Phase B is still open

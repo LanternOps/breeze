@@ -609,6 +609,7 @@ apps/api/src/services/oemUpdates/observe.test.ts
 apps/api/src/services/oemUpdates/toolManifest.test.ts
 apps/api/src/services/offlineAlertEffects.test.ts
 apps/api/src/services/orgMergeCustomExecutors.test.ts
+apps/api/src/services/orgMergeCustomExecutors.wispPromotions.test.ts
 apps/api/src/services/orgPortalSettingsService.test.ts
 apps/api/src/services/pamAuditExport.test.ts
 apps/api/src/services/partnerDocumentBrand.test.ts

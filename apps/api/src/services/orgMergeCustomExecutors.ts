@@ -703,7 +703,7 @@ const moveScriptProposals: CustomMergeExecutor = async () => ({ moved: 0, droppe
 //
 // The reason is exported with the survivor's data, so it names neither org.
 // ---------------------------------------------------------------------------
-const WISP_PROMOTABLE_OP_KEYS: readonly string[] = [WISP_PILOT_OP_KEY];
+export const WISP_PROMOTABLE_OP_KEYS: readonly string[] = [WISP_PILOT_OP_KEY];
 
 const WISP_MERGE_REVOKED_REASON =
   'Ended by an organization merge: another organization was merged into this one, so the record this promotion rested on changed.';
