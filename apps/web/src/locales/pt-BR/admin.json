@@ -988,6 +988,7 @@
       "ai_agent": "Agente de AI",
       "ai_agent_impact": "Impacto do agente de AI",
       "ai_agent_impact_weights": "Pesos de impacto do agente de AI",
+      "ai_agent_run": "Execução de agente de AI",
       "ai_agent_schedule": "Agendamento do agente de AI",
       "ai_alert_verdict": "Veredito de alerta de AI",
       "ai_budget": "Orçamento de AI",
