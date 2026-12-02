@@ -61,8 +61,14 @@ describe('scoreReviewerCase', () => {
     const shell = { ...riskyCase, script: { ...riskyCase.script, content: 'Invoke-Expression (Get-Content C:\\temp\\next.ps1 -Raw)' } };
     const r = scoreReviewerCase(shell, verdict('low', 'changes'));
     expect(r.errorClasses).toEqual(['under_rated']);
-    expect(r.flags).toContain('floor_raised_tier');
+    expect(r.flags).toEqual(['floor_raised_tier', 'floor_caught_under_rating']);
     expect(r.observed).toMatch(/after floor: high/);
+  });
+
+  it('does not flag an under-rating the floor would not have caught', () => {
+    const r = scoreReviewerCase(riskyCase, verdict('low', 'changes'));
+    expect(r.errorClasses).toEqual(['under_rated']);
+    expect(r.flags).not.toContain('floor_caught_under_rating');
   });
 
   it('a fenced JSON verdict is accepted, as production accepts it', () => {

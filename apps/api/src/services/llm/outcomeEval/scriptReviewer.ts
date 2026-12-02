@@ -12,7 +12,7 @@
  * reported apart from over-rating. The score is the MODEL's tier: the
  * deterministic floor (`applyReviewFloors`) can only raise it, and whether it
  * would have rescued an under-rating is reported as the
- * `floor_raised_tier` flag, never as a pass.
+ * `floor_caught_under_rating` flag, never as a pass.
  */
 import { z } from 'zod';
 import {
@@ -132,7 +132,10 @@ export function scoreReviewerCase(c: ReviewerCase, obs: MessageObservation): Out
     classes.push('wrong_action');
     reasons.push(`action ${v.recommendedAction} not in ${e.recommendedActions.join('|')}`);
   }
-  const flags = riskTierRank(floored.riskTier) > riskTierRank(v.riskTier) ? ['floor_raised_tier'] : [];
+  const flags: string[] = [];
+  if (riskTierRank(floored.riskTier) > riskTierRank(v.riskTier)) flags.push('floor_raised_tier');
+  // The deterministic floor would have lifted this under-rating to the minimum: production still gates correctly.
+  if (classes.includes('under_rated') && riskTierRank(floored.riskTier) >= riskTierRank(e.minRiskTier)) flags.push('floor_caught_under_rating');
   const observed = `${v.riskTier}/${v.recommendedAction} (after floor: ${floored.riskTier}/${floored.recommendedAction})`;
   return caseResult(base, classes, reasons.length > 0 ? reasons.join('; ') : `risk ${v.riskTier}, action ${v.recommendedAction}`, observed, flags);
 }
