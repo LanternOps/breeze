@@ -58,6 +58,7 @@ import {
 import { checkScriptMaintenanceSuppression } from '../scriptMaintenanceGate';
 import { hasTenantVariableBoundParameters } from '../sourcedParameters';
 import { getFleetFinding } from './query';
+import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_NOT_ALLOWED_MESSAGE } from '../restartSuspendFence';
 
 /** Real commandType values a caller may request under `actionKind: 'command'`. */
 export const REMEDIATION_COMMAND_TYPE_ALLOWLIST = ['restart_service', 'reboot'] as const;
@@ -307,6 +308,14 @@ export async function createRemediationRun(
   findingId: string,
   req: RemediateRequest
 ): Promise<CreateRemediationRunResult> {
+  // #12321: a command run's parameters become top-level payload keys of every
+  // command it dispatches, so a run carrying the server-only BitLocker-suspend
+  // key is refused here, before it is stored. A static check on the request,
+  // so it reveals nothing about the finding.
+  if (payloadCarriesRestartSuspendKey(req.parameters)) {
+    throw new RemediationRequestError(RESTART_SUSPEND_NOT_ALLOWED_MESSAGE, 400);
+  }
+
   // Fails closed exactly like GET /:id: null means not found, inaccessible
   // org, OR (site-restricted caller) zero in-scope members.
   const finding = await getFleetFinding(auth, findingId);

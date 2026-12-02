@@ -171,6 +171,8 @@ function refusalForEnqueueCode(code: Extract<DispatchDeviceCommandResult, { ok: 
     case 'trust_denied':
       return 'trust_denied';
     case 'backup_helper_update_required':
+    // #12321: an observe payload never carries the BitLocker-suspend key.
+    case 'bitlocker_suspend_not_allowed':
       return 'not_applicable';
   }
 }

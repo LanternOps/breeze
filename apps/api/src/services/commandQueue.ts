@@ -33,6 +33,11 @@ import {
 } from './agentEditionCompat';
 import { agentOsFloorRefusal } from './agentOsFloorCommands';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
+import {
+  assertNoRestartSuspendKey,
+  payloadCarriesRestartSuspendKey,
+  RESTART_SUSPEND_NOT_ALLOWED_MESSAGE,
+} from './restartSuspendFence';
 import { backupReadHelperRefusal } from './backupReadHelperGate';
 import { restoreIntegrityHelperRefusal } from './backupRestoreGate';
 import { backupWriteHelperRefusal } from './backupWriteHelperGate';
@@ -772,6 +777,10 @@ export async function queueCommand(
   // that does both; refuse loudly rather than let this become the ungated
   // back door. Checked FIRST: it is a pure Set lookup, so a refused type never
   // pays for the `resolveCommandCreatedBy` users probe below.
+  // #12321: the BitLocker-suspend key is server-only. A pure key lookup, so it
+  // is checked first with the binary-update refusal below.
+  assertNoRestartSuspendKey(payload);
+
   if (AGENT_BINARY_UPDATE_COMMAND_TYPES.has(type)) {
     throw new Error(
       `${type} cannot be queued through queueCommand — dispatch it via ` +
@@ -1437,6 +1446,12 @@ async function precheckCommandExecution(
   const { userId } = options;
   const targetRole = options.targetRole ?? 'agent';
   const dispatchViaWs = dispatchesViaWs(options);
+
+  // #12321: every executeCommand variant prechecks here, so this is the one
+  // place the second insert lane refuses the server-only BitLocker-suspend key.
+  if (payloadCarriesRestartSuspendKey(payload)) {
+    return { ok: false, result: { status: 'failed', error: RESTART_SUSPEND_NOT_ALLOWED_MESSAGE } };
+  }
 
   // 1. Verify device inside the caller's transaction (RLS-protected ONLY when
   // the caller holds a tenant-scoped context — see the header note on #5264

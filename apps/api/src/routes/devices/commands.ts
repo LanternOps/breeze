@@ -186,6 +186,8 @@ commandsRoutes.post(
       | 'INSERT_FAILED'
       // Created, then cancelled by the push's claim-time check before delivery.
       | 'CANCELLED'
+      // #12321: the payload carried the server-only BitLocker-suspend key.
+      | 'BITLOCKER_SUSPEND_NOT_ALLOWED'
       | TrustDenyCode;
     type BulkFailure = { deviceId: string; code: BulkFailureCode; message: string };
     const { prepared, skipped } = await withAuthDbAccessContext(auth, async () => {
@@ -290,6 +292,8 @@ commandsRoutes.post(
         if (!res.ok) {
           if (res.code === 'trust_denied' && res.trust) {
             failed.push({ deviceId, code: res.error as TrustDenyCode, message: res.trust.reason });
+          } else if (res.code === 'bitlocker_suspend_not_allowed') {
+            failed.push({ deviceId, code: 'BITLOCKER_SUSPEND_NOT_ALLOWED', message: res.error });
           } else {
             failed.push({
               deviceId,
@@ -647,6 +651,9 @@ commandsRoutes.post(
             capability: 'device_execute',
             reason: res.trust.reason,
           }, false), 403);
+        }
+        if (res.code === 'bitlocker_suspend_not_allowed') {
+          return c.json({ error: res.error, code: 'BITLOCKER_SUSPEND_NOT_ALLOWED' }, 400);
         }
         return c.json({ error: res.error }, 500);
       }

@@ -369,6 +369,21 @@ describe('createRemediationRun — request-shape validation', () => {
   });
 });
 
+// #12321 — a command run's parameters become top-level payload keys of every
+// command it dispatches, so a run carrying the BitLocker-suspend key is refused
+// when it is created, before the finding is even read.
+describe('createRemediationRun — suspendBitLocker fence (#12321)', () => {
+  it.each([
+    ['command', { actionKind: 'command', commandType: 'reboot', parameters: { suspendBitLocker: true } }],
+    ['script', { actionKind: 'script', scriptId: SCRIPT_1, parameters: { suspendBitLocker: false } }],
+  ])('400s a %s run whose parameters carry suspendBitLocker and writes nothing', async (_kind, req) => {
+    getFleetFindingMock.mockResolvedValue(findingDetail());
+    await expectRemediationError(createRemediationRun(makeAuth(), FINDING_1, req as RemediateRequest), 400);
+    expect(getFleetFindingMock).not.toHaveBeenCalled();
+    expect(h.mockInsert).not.toHaveBeenCalled();
+  });
+});
+
 describe('createRemediationRun — finding access', () => {
   it('403s when the finding is not found or inaccessible (getFleetFinding returns null)', async () => {
     getFleetFindingMock.mockResolvedValue(null);
