@@ -25,10 +25,13 @@ import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './
  *       burst + rate x window never refuses a call sequence the bucket admits
  *       in full — in particular a helper pacing to the advertised controlRate
  *       (#13060: a window of just 600 refused the paced calls that follow a
- *       600-call burst, and backups failed). This gate is coarser than the
- *       bucket: it admits up to twice the bucket's burst within one window,
- *       and the bucket, checked by the route handler after it, refuses the
- *       excess. It exists so a flood is refused before any database work, and
+ *       600-call burst, and backups failed). The guarantee covers calls the
+ *       bucket grants: this gate runs first, so it also counts calls the
+ *       bucket or the route later refuses, and a helper that keeps calling
+ *       through bucket 429s can run into it. This gate is coarser than the
+ *       bucket: it admits up to burst + one window of refill (twice the burst
+ *       with today's constants) at once, and the bucket, checked by the route
+ *       handler after it, refuses the excess. It exists so a flood is refused before any database work, and
  *       so a session id the caller invents cannot mint an unbounded supply of
  *       fresh buckets (see the device ceiling). Sustained, the bucket's rate is
  *       one call per multipart part: 10 parts/s is ~50 MiB/s even at the 5 MiB
@@ -44,9 +47,10 @@ import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './
  *       AGENT_STORAGE_ORG_RATE_LIMIT (20,000/min) — the platform ceiling of the
  *       general per-org agent bucket (DEFAULT_AGENT_ORG_RATE_LIMIT_MAX). It
  *       bounds the load one tenant can drive through this path, including the
- *       tenant-status lookups that run after this gate. A session's sustained
- *       rate is 600/min, so ~33 sessions across the org run at full rate
- *       concurrently, and ~16 can spend a full burst in the same minute.
+ *       tenant-status lookups that run after this gate. It is a backstop,
+ *       not a capacity plan: a session's sustained rate is 600/min, so ~33
+ *       sessions across the org run at full rate concurrently, and ~16 can
+ *       spend a full burst in the same minute.
  *
  * Refusals are free: a refused call is removed again from every window, so a
  * client that keeps retrying while throttled does not keep itself throttled,
