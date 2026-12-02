@@ -80,6 +80,7 @@ import { casIntentApprovedToCancelled, casIntentApprovedToExecuting } from '../.
 import { _resetAiKillStateCacheForTest, bumpAiKillState } from '../../services/aiKillState';
 import { processIntentReleaseJob, releaseApprovedIntent } from '../../jobs/intentReleaseWorker';
 import { decideWispUnattended } from '../../services/wisp/unattendedDecision';
+import { bindAttempt, deliverWispUnattended, withdrawWispAttempt } from '../../services/wisp/unattendedDelivery';
 import { armActing } from './wispUnattendedFixtures';
 import { reapExpiredIntents, reapStaleExecutingIntents } from '../../jobs/intentExpiryReaper';
 import { approvalRoutes } from '../../routes/approvals';
@@ -389,6 +390,14 @@ function expectClosedShape(snap: Snapshot, variant: Variant): void {
  * only thing that can stop the claim. Part of seeding: done before the
  * snapshot.
  */
+/** W03b: the unattended release lease (`release_by`) open, so only the status keeps the claim's writers out. */
+async function openReleaseLease(intentId: string): Promise<void> {
+  await getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx.execute(sql`UPDATE action_intents SET release_by = now() + interval '1 hour' WHERE id = ${intentId}`);
+  });
+}
+
 async function openReleaseDeadline(intentId: string): Promise<void> {
   await getTestDb().transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL session_replication_role = replica`);
@@ -630,6 +639,18 @@ const PATHS: PathCase[] = [
     call: async ({ intentId }) => {
       expect(await decideWispUnattended(intentId)).toBe('not_candidate');
       await expect(processIntentReleaseJob({ intentId, eventType: 'intent_created' })).resolves.toEqual({ released: false });
+    },
+  },
+  {
+    // #12956 W03b (C11): the claim's two intent writers (the withdrawal and the
+    // binding statement) and the delivery entry point, acting armed, the
+    // release lease open.
+    name: 'C1 row 4 (Wisp unattended claim, C11): withdrawWispAttempt, bindAttempt and deliverWispUnattended, acting armed',
+    prepare: async ({ fx, intentId }) => { armActing(fx.org.id); await openReleaseLease(intentId); return {}; },
+    call: async ({ fx, intentId }) => {
+      expect(await sys(() => withdrawWispAttempt({ id: intentId, orgId: fx.org.id }, 'other'))).toBe(false);
+      expect(await sys(() => bindAttempt(intentId, randomUUID()))).toBe(false);
+      await expect(deliverWispUnattended(intentId)).resolves.toEqual({ outcome: 'not_applicable' });
     },
   },
   {

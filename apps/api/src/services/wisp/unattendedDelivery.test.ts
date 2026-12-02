@@ -43,6 +43,26 @@ describe('wispWithdrawalReasonInWords', () => {
   });
 });
 
+describe('wispWithdrawalReasonInWords never says a restart ran (B-21)', () => {
+  it('the 24-hour device repeat says a restart was attempted, not that one happened', () => {
+    expect(wispWithdrawalReasonInWords('device:repeat_24h'))
+      .toBe('Wisp already attempted a restart on this device in the last day');
+  });
+
+  it('a blocked operation and an unresolved history name an earlier attempt, not an earlier restart', () => {
+    expect(wispWithdrawalReasonInWords('blocked')).toBe('an earlier restart attempt here still needs someone to review it');
+    for (const reason of ['history:pending', 'history:unresolved', 'history:too_recent', 'history:ownership_changed'] as const) {
+      expect(wispWithdrawalReasonInWords(reason), reason).toBe('an earlier restart attempt here still needs someone to review it');
+    }
+  });
+
+  it('no reason sentence asserts that a restart ran', () => {
+    for (const reason of WISP_WITHDRAWAL_REASONS) {
+      expect(wispWithdrawalReasonInWords(reason), reason).not.toMatch(/\brestarted\b|\bearlier restart (?!attempt)/);
+    }
+  });
+});
+
 describe('deliverWispUnattended', () => {
   it('refuses to run inside a held DB context (the claim must own its own transaction)', async () => {
     await expect(deliverWispUnattended('00000000-0000-4000-8000-000000000000')).rejects.toThrow(/no DB context held/);

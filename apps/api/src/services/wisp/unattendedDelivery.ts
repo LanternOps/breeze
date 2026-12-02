@@ -29,20 +29,29 @@
  *    exactly one row while the release lease (`release_by`) is still open.
  * 7. Any refusal withdraws the attempt (`approved -> cancelled`,
  *    `wisp_withdrawn:<reason>`; the reservation stays) and commits with no
- *    command row. A pass commits the binding: **this commit is the claim.**
- *    A fault (any other throw) rolls L back entirely: nothing is written, no
- *    command is left, and the job is retried; a retry after the release lease
- *    closed withdraws `lease_expired`.
- * 8. After the commit, one guarded send (`dispatchClaimedCommandOnce`):
- *    - `not_sent`: one system transaction under the operation lock cancels
- *      the unwritten command; when it was still unwritten the attempt ends
- *      `failed`, `not_dispatched`, `wisp_not_delivered`. When a result had
- *      already landed, that result is honoured instead;
+ *    command row. Anything else that throws inside the nested transaction
+ *    rolls it back the same way and withdraws `other` (B19, C11): the attempt
+ *    never stays `approved` for a retry to send. A pass commits the binding:
+ *    **this commit is the claim.** A throw outside the nested transaction (L
+ *    itself unusable, or its commit failing) rolls L back entirely: nothing
+ *    is written, no command is left, and the job is retried; a retry after
+ *    the release lease closed withdraws `lease_expired`.
+ * 8. After the commit, one guarded send (`dispatchClaimedCommandOnce`). Every
+ *    settlement below runs in one system transaction under the operation
+ *    lock with the bound command row locked `FOR UPDATE`, so a device result
+ *    is accepted either before the settlement reads the row (and is honoured)
+ *    or after it commits (a late result, D7):
+ *    - `not_sent`: an unwritten (`sent`) command is cancelled and the attempt
+ *      ends `failed`, `not_dispatched`, `wisp_not_delivered`. A command the
+ *      server already ended (a reinstall cancelled it, a timeout) ends the
+ *      attempt the same way: nothing was written. An accepted device result
+ *      already on the command is honoured instead;
  *    - `written` / `could_not_confirm`: wait for the device's answer, then the
  *      release's own terminal tail (`completeReleasedIntent`): an accepted
  *      `completed` is `dispatched` with the fix watch, an accepted `failed` is
  *      a dispatched failure, no answer is `indeterminate` (which blocks the
- *      operation until someone reviews it).
+ *      operation until someone reviews it). The attempt's result records
+ *      whether the relay reported a write (`relayReportedWrite`, D6).
  *
  * Redelivery after a committed claim finds the row `executing` and does
  * nothing. Database time decides every boundary.
@@ -81,6 +90,7 @@ import {
   type DeviceCommandReport,
 } from '../commandQueue';
 import { ParkedDeviceCommandRefusedError } from '../unassignedPool/deliveryEligibility';
+import { captureException } from '../sentry';
 import { wispOperationLockKey } from './effectIdentity';
 import { evaluateWispUnattended, WISP_UNATTENDED_OP_KEY, type WispUnattendedConsent } from './unattendedEligibility';
 
@@ -107,6 +117,8 @@ export type WispUnattendedDeliveryResult =
  * `__setWispDeliveryTestHooks` refuses outside the test runner.
  */
 export interface WispDeliveryTestHooks {
+  /** On L, after the last check passed, before the release checks. */
+  afterLastCheck?: (intentId: string) => Promise<void> | void;
   /** Inside the nested transaction, after the delivery claim, before the binding statement. */
   beforeBind?: (intentId: string) => Promise<void> | void;
   /** After the binding statement, before L commits (a throw here is a commit that fails). */
@@ -115,6 +127,8 @@ export interface WispDeliveryTestHooks {
   afterCommit?: (intentId: string) => Promise<void> | void;
   /** The wait for the device's answer, in ms. */
   resultWaitMs?: number;
+  /** After the wait for the device's answer returned, before the attempt is settled. */
+  afterResultWait?: (intentId: string) => Promise<void> | void;
 }
 
 let testHooks: WispDeliveryTestHooks = {};
@@ -175,7 +189,7 @@ export async function withdrawWispAttempt(intent: Pick<ActionIntent, 'id' | 'org
  * while the release lease is open by the statement's own clock. Exactly one
  * row, or the lease expired (or another writer moved the row).
  */
-async function bindAttempt(intentId: string, commandId: string): Promise<boolean> {
+export async function bindAttempt(intentId: string, commandId: string): Promise<boolean> {
   const bound = await rowsOf<{ id: string }>(sql`
     UPDATE action_intents
        SET status = 'executing',
@@ -281,6 +295,7 @@ async function claimOnL(intentId: string): Promise<ClaimResult> {
   });
   if (!evaluation.ok) return withdraw(evaluation.reason);
   const consent: WispUnattendedConsent = evaluation.consent;
+  await testHooks.afterLastCheck?.(intentId);
 
   // The existing release checks, on this transaction, with the consent.
   const release = await revalidateWispUnattendedRelease(intent, consent, killRow);
@@ -326,10 +341,16 @@ async function claimOnL(intentId: string): Promise<ClaimResult> {
       if (!(await bindAttempt(intentId, commandId))) throw new WispWithdrawal('lease_expired');
     });
   } catch (err) {
+    // The nested transaction has rolled back: no command row exists. L is
+    // still usable, so the attempt is withdrawn and committed with L whether
+    // this was a refusal or a fault (B19, C11); if L is not usable, the
+    // withdrawal throws and L rolls back whole for the retry.
     const reason = withdrawalReasonOf(err);
-    // A fault: rethrown, so L rolls back whole (no command, no write).
-    if (reason === null) throw err;
-    return withdraw(reason);
+    if (reason === null) {
+      console.error(`[wispUnattendedDelivery] the claim of intent ${intentId} failed inside its nested transaction; withdrawing it`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+    return withdraw(reason ?? 'other');
   }
   await testHooks.afterBind?.(intentId);
   return { kind: 'claimed', intent, opKey, binding, commandId, payload };
@@ -341,7 +362,7 @@ function reportOf(row: {
   status: string;
   result: unknown;
   provenance: 'agent_result' | 'server_outcome';
-}): { report: DeviceCommandReport; rawResult: string } {
+}, delivery?: OneShotDeliveryOutcome): { report: DeviceCommandReport; rawResult: string } {
   const agentStatus = row.provenance === 'agent_result' ? terminalCommandAgentStatus(row) : null;
   const report: DeviceCommandReport = {
     provenance: agentStatus ? 'agent_result' : 'server_outcome',
@@ -356,7 +377,34 @@ function reportOf(row: {
     if (result[key] !== undefined) body[key] = result[key];
   }
   body.commandId = row.id;
+  // D6: whether the bound instance reported writing the frame. An
+  // observation kept with the attempt; it never changes the disposition.
+  if (delivery?.kind === 'could_not_confirm') body.relayReportedWrite = delivery.relayReportedWrite;
   return { report, rawResult: JSON.stringify(body) };
+}
+
+type ObservedCommandRow = {
+  id: string;
+  status: string;
+  result: unknown;
+  provenance: 'agent_result' | 'server_outcome';
+};
+
+const ENDED_COMMAND_STATUSES: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled']);
+
+/**
+ * On the settlement transaction, after the operation lock: the bound command
+ * row, locked `FOR UPDATE` so device ingress (its terminal compare-and-set)
+ * waits until this transaction commits. `null` when the row is gone.
+ */
+async function lockBoundCommand(commandId: string): Promise<ObservedCommandRow | null> {
+  const [row] = await db
+    .select({ id: deviceCommands.id, status: deviceCommands.status, result: deviceCommands.result })
+    .from(deviceCommands)
+    .where(eq(deviceCommands.id, commandId))
+    .for('update');
+  if (!row) return null;
+  return { ...row, provenance: terminalCommandAgentStatus(row) ? 'agent_result' : 'server_outcome' };
 }
 
 /** The command row as it stands, with where its outcome came from (accepted agent result or not). */
@@ -404,12 +452,30 @@ export async function deliverWispUnattended(intentId: string): Promise<WispUnatt
 
   // 8. One guarded send, with no context held.
   const delivery = await dispatchClaimedCommandOnce(binding, { id: commandId, type: COMMAND_TYPE, payload });
+  const complete = (observed: ObservedCommandRow) => {
+    const { report, rawResult } = reportOf(observed, delivery);
+    return completeReleasedIntent(intent, { rawResult, deviceCommandReport: report });
+  };
 
   if (delivery.kind === 'not_sent') {
     const settled = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
       await opLock(intent.orgId, opKey);
-      const cancelled = await cancelUnwrittenCommand(commandId, { reason: delivery.reason });
-      if (cancelled !== 'cancelled') return 'result_present' as const;
+      const locked = await lockBoundCommand(commandId);
+      if (locked?.status === 'sent') {
+        // Locked and still `sent`: the cancel cannot miss.
+        if ((await cancelUnwrittenCommand(commandId, { reason: delivery.reason })) !== 'cancelled') {
+          throw new Error(`deliverWispUnattended: command ${commandId} left \`sent\` under its row lock`);
+        }
+      } else if (locked?.provenance === 'agent_result') {
+        // The device answered: honoured through the terminal tail after this commits.
+        return { kind: 'honour' as const, observed: locked };
+      } else if (locked && !ENDED_COMMAND_STATUSES.has(locked.status)) {
+        // Neither the claim's `sent` nor ended: nothing here proves it can no
+        // longer reach the device, so it is settled as a sent attempt.
+        return { kind: 'unsettled' as const };
+      }
+      // Proven unwritten here, and cancelled now or already ended by the
+      // server (no device answer): nothing was dispatched.
       // Joins this transaction (`terminalizeIntent` takes the same lock again, re-entrantly).
       const ended = await terminalizeIntent(intent, 'failed', {
         errorCode: WISP_NOT_DELIVERED_ERROR_CODE,
@@ -418,20 +484,37 @@ export async function deliverWispUnattended(intentId: string): Promise<WispUnatt
       if (!ended) {
         throw new Error(`deliverWispUnattended: intent ${intentId} left executing before its unsent command was settled`);
       }
-      return 'cancelled' as const;
+      return { kind: 'not_sent' as const };
     }));
-    if (settled === 'cancelled') return { outcome: 'not_sent' };
-    // A result landed before the cancel: honour it.
-    const observed = await readCommandAsObserved(commandId);
-    const { report, rawResult } = reportOf(observed);
-    await completeReleasedIntent(intent, { rawResult, deviceCommandReport: report });
-    return { outcome: 'settled', delivery: 'result_present' };
+    if (settled.kind === 'not_sent') return { outcome: 'not_sent' };
+    if (settled.kind === 'honour') {
+      await complete(settled.observed);
+      return { outcome: 'settled', delivery: 'result_present' };
+    }
   }
 
   // Written, or could not confirm: wait for the device's answer (none held).
-  const observed = await waitForCommandResult(commandId, testHooks.resultWaitMs ?? RESULT_WAIT_MS);
-  const { report, rawResult } = reportOf(observed);
-  await completeReleasedIntent(intent, { rawResult, deviceCommandReport: report });
+  const waited = await waitForCommandResult(commandId, testHooks.resultWaitMs ?? RESULT_WAIT_MS);
+  await testHooks.afterResultWait?.(intentId);
+  if (waited.provenance === 'agent_result') {
+    // An accepted device answer is final.
+    await complete(waited);
+    return { outcome: 'settled', delivery: delivery.kind };
+  }
+  // No answer seen by the wait. Settle from the command as it stands under its
+  // row lock: a result accepted since the wait ended is honoured; one arriving
+  // after this commits is a late result (D7).
+  const answered = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    await opLock(intent.orgId, opKey);
+    const locked = await lockBoundCommand(commandId);
+    if (locked?.provenance === 'agent_result') return locked;
+    // `completeReleasedIntent` joins this transaction for the terminal write
+    // (`indeterminate`); its audit runs on its own connection.
+    await complete(locked ?? { id: commandId, status: 'failed', result: null, provenance: 'server_outcome' });
+    return null;
+  }));
+  // Completed outside any transaction: a completed restart enqueues its fix watch.
+  if (answered) await complete(answered);
   return { outcome: 'settled', delivery: delivery.kind };
 }
 
@@ -468,7 +551,7 @@ export function wispWithdrawalReasonInWords(reason: WispWithdrawalReason): strin
     case 'device:gone':
       return 'the device is no longer managed here';
     case 'device:repeat_24h':
-      return 'Wisp already restarted a service on this device in the last day';
+      return 'Wisp already attempted a restart on this device in the last day';
     case 'lease_expired':
       return 'it could not be sent in time';
     case 'release:guardrail':
@@ -476,7 +559,7 @@ export function wispWithdrawalReasonInWords(reason: WispWithdrawalReason): strin
     case 'release:permission':
       return 'the person who delegated to Wisp no longer has permission to do this';
     case 'blocked':
-      return 'an earlier restart here still needs someone to review it';
+      return 'an earlier restart attempt here still needs someone to review it';
     default:
       break;
   }
@@ -504,7 +587,7 @@ export function wispWithdrawalReasonInWords(reason: WispWithdrawalReason): strin
     case 'standing':
       return 'a standing instruction says not to';
     case 'history':
-      return 'an earlier restart here still needs someone to review it';
+      return 'an earlier restart attempt here still needs someone to review it';
     case 'claim':
       return 'the device changed before the restart could be sent';
     case 'release':

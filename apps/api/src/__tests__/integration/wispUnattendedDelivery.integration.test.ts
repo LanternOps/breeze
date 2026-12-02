@@ -32,9 +32,29 @@ import { eq, sql } from 'drizzle-orm';
 const h = vi.hoisted(() => ({
   /** A tier `getToolTier` answers for `manage_services`; `null` → the real registry. */
   tier: null as null | number,
+  /** What the delivery claim answers for the inserted command; `null` → the real claim. */
+  claim: null as null | 'held' | 'cancelled' | 'not_claimable' | 'throw',
 }));
 
 vi.mock('../../jobs/workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
+// Only the single-command delivery claim is replaceable; the heartbeat claim
+// (`claimPendingCommandsForDevice`) stays the real one.
+vi.mock('../../services/commandDispatch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/commandDispatch')>();
+  return {
+    ...actual,
+    claimPendingCommandForDelivery: async (...args: Parameters<typeof actual.claimPendingCommandForDelivery>) => {
+      const [id] = args;
+      switch (h.claim) {
+        case null: return actual.claimPendingCommandForDelivery(...args);
+        case 'held': return { status: 'held', id, reason: 'claim_lock_conflict' } as const;
+        case 'cancelled': return { status: 'cancelled', id, reason: 'device_lifecycle' } as const;
+        case 'not_claimable': return { status: 'not_claimable', id } as const;
+        case 'throw': throw new Error('delivery claim fault');
+      }
+    },
+  };
+});
 vi.mock('../../services/aiTools', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/aiTools')>();
   return {
@@ -43,7 +63,7 @@ vi.mock('../../services/aiTools', async (importOriginal) => {
   };
 });
 
-import { db } from '../../db';
+import { db, withSystemDbAccessContext } from '../../db';
 import {
   actionIntents,
   configPolicyAssignments,
@@ -52,7 +72,15 @@ import {
   deviceCommands,
 } from '../../db/schema';
 import { processIntentReleaseJob } from '../../jobs/intentReleaseWorker';
+import { initializeAgentCommandRelayWorker, shutdownAgentCommandRelayWorker } from '../../jobs/agentCommandRelayWorker';
+import { registerConnection } from '../../routes/agentWs';
+import { setAgentPresence } from '../../services/agentPresence';
 import { reapStaleDeviceCommands } from '../../jobs/staleCommandReaper';
+import { classifyIntentAwaitingApproval } from '../../services/aiAgents/runLoop';
+import { transitionRunStatus } from '../../services/aiAgents/runService';
+import { stopAgentRun } from '../../services/aiAgents/runStop';
+import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
+import { runInstallIncarnationBoundary } from '../../services/deviceInstallBoundary';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { readAiKillState } from '../../services/aiKillState';
 import { checkRemoteAccess } from '../../services/remoteAccessPolicy';
@@ -80,6 +108,7 @@ type World = UnattendedBaseWorld & { agentWsId: string };
 
 beforeEach(async () => {
   h.tier = null;
+  h.claim = null;
   await setKill(false);
 });
 
@@ -171,6 +200,31 @@ async function expectWithdrawn(w: World, intentId: string, reason: string): Prom
   });
   expect(await commandsFor(w.deviceId)).toEqual([]);
   expect(await outbox(intentId)).toContain('intent_cancelled');
+}
+
+/** What the device's next heartbeat would be handed, through the real heartbeat claim. */
+async function heartbeatClaims(w: World): Promise<string[]> {
+  const [device] = await q<{ n: number }>(sql`SELECT install_incarnation AS n FROM devices WHERE id = ${w.deviceId}`);
+  const claimed = await withSystemDbAccessContext(() => claimPendingCommandsForDevice({
+    deviceId: w.deviceId, agentId: w.agentWsId, installIncarnation: Number(device!.n),
+  }));
+  return claimed.map((c) => c.id);
+}
+
+/** The real reinstall boundary for the device (a new install incarnation). */
+async function reinstall(w: World): Promise<void> {
+  const [row] = await q<{ n: number }>(sql`SELECT install_incarnation AS n FROM devices WHERE id = ${w.deviceId}`);
+  await withSystemDbAccessContext(() => runInstallIncarnationBoundary({
+    deviceId: w.deviceId, expectedIncarnation: Number(row!.n), actorUserId: null,
+  }));
+}
+
+/** The grantor's role loses `devices:execute` (the tool's permission on the target). */
+async function grantorLosesExecute(w: World): Promise<void> {
+  await getTestDb().execute(sql`
+    DELETE FROM role_permissions rp USING permissions p, partner_users pu
+     WHERE rp.permission_id = p.id AND p.resource = 'devices' AND p.action = 'execute'
+       AND pu.user_id = ${w.grantorId} AND rp.role_id = pu.role_id`);
 }
 
 describe('the claim delivers an eligible restart once, end to end', () => {
@@ -300,6 +354,17 @@ describe('B7: the release checks run at the claim', () => {
     expect(await commandsFor(w.deviceId)).toEqual([]);
   });
 
+  it('the grantor loses the tool\'s permission after the last check passed → withdrawn exactly release:permission', async () => {
+    const w = await world();
+    const frames = await installAgent(w);
+    const intentId = await authorized(w);
+    // The last check (eligibility) has read the permission; only the release check reads it again.
+    __setWispDeliveryTestHooks({ afterLastCheck: () => grantorLosesExecute(w), resultWaitMs: 500 });
+    await deliverEvent(intentId);
+    await expectWithdrawn(w, intentId, 'release:permission');
+    expect(frames).toEqual([]);
+  });
+
   it('the scope device tombstoned → withdrawn claim:scope_mismatch', async () => {
     const w = await world();
     await installAgent(w);
@@ -363,26 +428,53 @@ describe('B9: the claim compares identities, not validity', () => {
   });
 });
 
-describe('B18: run states at the claim', () => {
-  async function runStatus(w: World, status: string) {
-    await getTestDb().execute(sql`UPDATE ai_agent_runs SET status = ${status} WHERE id = ${w.runId}`);
+describe('B18: run states at the claim, written by the real finalizer and the real stop', () => {
+  /**
+   * The run finalizer's own move for a run whose proposal is still waiting on
+   * a person: its classifier, then its status writer (`finishRun` →
+   * `transitionRunStatus(running → awaiting_approval)`).
+   */
+  async function finalizeParked(w: World, intentId: string): Promise<void> {
+    expect(classifyIntentAwaitingApproval([intentId], []), 'a proposal on a card parks the run').toBe(true);
+    expect(await transitionRunStatus(w.runId, 'running', 'awaiting_approval', {
+      intentIds: [intentId], finishedAt: new Date(),
+    })).toBe(true);
+  }
+
+  async function runStatus(w: World): Promise<string> {
+    const [row] = await q<{ status: string }>(sql`SELECT status FROM ai_agent_runs WHERE id = ${w.runId}`);
+    return row!.status;
   }
 
   it('a parked run (awaiting approval) is admitted: the restart is sent', async () => {
     const w = await world();
     const frames = await installAgent(w);
     const intentId = await authorized(w);
-    await runStatus(w, 'awaiting_approval');
+    await finalizeParked(w, intentId);
+    expect(await runStatus(w)).toBe('awaiting_approval');
     __setWispDeliveryTestHooks({ resultWaitMs: 500 });
     await deliverEvent(intentId);
     expect(frames).toHaveLength(1);
+    expect((await readIntent(intentId)).wispCommandId).not.toBeNull();
   }, 30_000);
 
-  it('the run stopped after the decision → withdrawn run:stopped', async () => {
+  it('a parked run a person stopped after the decision → withdrawn run:stopped', async () => {
+    const w = await world();
+    const frames = await installAgent(w);
+    const intentId = await authorized(w);
+    await finalizeParked(w, intentId);
+    expect((await stopAgentRun(w.runId, 'stopped_by_user')).kind).toBe('stopped');
+    expect(await runStatus(w)).toBe('cancelled');
+    await deliverEvent(intentId);
+    await expectWithdrawn(w, intentId, 'run:stopped');
+    expect(frames).toEqual([]);
+  });
+
+  it('a running run a person stopped after the decision → withdrawn run:stopped', async () => {
     const w = await world();
     await installAgent(w);
     const intentId = await authorized(w);
-    await runStatus(w, 'cancelled');
+    expect(await stopAgentRun(w.runId, 'stopped_by_user')).toMatchObject({ kind: 'stopped', from: 'running' });
     await deliverEvent(intentId);
     await expectWithdrawn(w, intentId, 'run:stopped');
   });
@@ -406,6 +498,37 @@ describe('B19: a refusal or a fault leaves no command; the claim is the commit',
     const pending = await q<{ n: string }>(sql`
       SELECT count(*)::text AS n FROM device_commands WHERE device_id = ${w.deviceId} AND status IN ('pending', 'sent')`);
     expect(pending[0]!.n).toBe('0');
+  });
+
+  it.each(['held', 'cancelled', 'not_claimable'] as const)(
+    'the delivery claim answers %s → withdrawn claim:not_claimed; no command row; a heartbeat claims nothing',
+    async (answer) => {
+      const w = await world();
+      const frames = await installAgent(w);
+      const intentId = await authorized(w);
+      h.claim = answer;
+      __setWispDeliveryTestHooks({ resultWaitMs: 500 });
+      await deliverEvent(intentId);
+      h.claim = null;
+      await expectWithdrawn(w, intentId, 'claim:not_claimed');
+      expect(await heartbeatClaims(w)).toEqual([]);
+      expect(frames).toEqual([]);
+    },
+  );
+
+  it('an unexpected fault inside the nested transaction → withdrawn other, committed; no command; a heartbeat claims nothing; a retry sends nothing', async () => {
+    const w = await world();
+    const frames = await installAgent(w);
+    const intentId = await authorized(w);
+    h.claim = 'throw';
+    await expect(deliverWispUnattended(intentId)).resolves.toEqual({ outcome: 'withdrawn', reason: 'other' });
+    h.claim = null;
+    await expectWithdrawn(w, intentId, 'other');
+    expect(await heartbeatClaims(w)).toEqual([]);
+    // Inside the release lease, a retry finds the attempt ended.
+    await expect(deliverWispUnattended(intentId)).resolves.toEqual({ outcome: 'not_applicable' });
+    expect(frames).toEqual([]);
+    expect(await commandsFor(w.deviceId)).toEqual([]);
   });
 
   it('the outer commit fails after the binding statement → nothing: the intent still approved, no command', async () => {
@@ -475,31 +598,143 @@ describe('B20: what was sent, end to end', () => {
   }, 30_000);
 });
 
+describe('B20/D6: settling a refusal before the write', () => {
+  it('the server cancelled the bound command (a reinstall) before the refusal is settled → failed, not_dispatched, wisp_not_delivered', async () => {
+    const w = await world();
+    await installAgent(w, { socket: false });
+    const intentId = await authorized(w);
+    __setWispDeliveryTestHooks({ afterCommit: () => reinstall(w) });
+    await expect(deliverWispUnattended(intentId)).resolves.toEqual({ outcome: 'not_sent' });
+    const row = await readIntent(intentId);
+    expect({ status: row.status, dispatch: row.wispDispatch, errorCode: row.errorCode }).toEqual({
+      status: 'failed', dispatch: 'not_dispatched', errorCode: 'wisp_not_delivered',
+    });
+    const [cmd, ...more] = await commandsFor(w.deviceId);
+    expect(more).toEqual([]);
+    expect({ id: cmd!.id, status: cmd!.status, reason: (cmd!.result as { reason?: string } | null)?.reason }).toEqual({
+      id: row.wispCommandId, status: 'cancelled', reason: 'superseded_by_reattach',
+    });
+  });
+
+  it('the device\'s accepted result is already on the bound command → honoured through the terminal tail', async () => {
+    const w = await world();
+    await installAgent(w, { socket: false });
+    const intentId = await authorized(w);
+    __setWispDeliveryTestHooks({
+      afterCommit: async () => {
+        const bound = await readIntent(intentId);
+        await agentResult(w, bound.wispCommandId!, { status: 'completed', exitCode: 0, stdout: 'restarted' });
+      },
+    });
+    await expect(deliverWispUnattended(intentId)).resolves.toEqual({ outcome: 'settled', delivery: 'result_present' });
+    const row = await readIntent(intentId);
+    expect({ status: row.status, dispatch: row.wispDispatch }).toEqual({ status: 'completed', dispatch: 'dispatched' });
+    expect(await q<{ id: string }>(sql`SELECT id FROM ai_agent_fix_watches WHERE intent_id = ${intentId}`)).toHaveLength(1);
+  });
+});
+
+describe('B23/D7: the result wait ends, then the attempt is settled from the command as it stands', () => {
+  it('a device result accepted after the wait expired and before the attempt ended → completed, dispatched, no intent_failed', async () => {
+    const w = await world();
+    const frames = await installAgent(w);
+    const intentId = await authorized(w);
+    __setWispDeliveryTestHooks({
+      resultWaitMs: 500,
+      afterResultWait: async () => {
+        const bound = await readIntent(intentId);
+        // The wait has written its timeout marker; the device's answer replaces it.
+        const [cmd] = await commandsFor(w.deviceId);
+        expect((cmd!.result as { status?: string } | null)?.status).toBe('timeout');
+        await agentResult(w, bound.wispCommandId!, { status: 'completed', exitCode: 0, stdout: 'restarted' });
+      },
+    });
+    await deliverEvent(intentId);
+    expect(frames).toHaveLength(1);
+    const row = await readIntent(intentId);
+    expect({ status: row.status, dispatch: row.wispDispatch }).toEqual({ status: 'completed', dispatch: 'dispatched' });
+    expect(await q<{ id: string }>(sql`SELECT id FROM ai_agent_fix_watches WHERE intent_id = ${intentId}`)).toHaveLength(1);
+    expect(await outbox(intentId)).not.toContain('intent_failed');
+  }, 30_000);
+
+  it('no device answer by the time the attempt is settled → indeterminate', async () => {
+    const w = await world();
+    await installAgent(w);
+    const intentId = await authorized(w);
+    __setWispDeliveryTestHooks({ resultWaitMs: 500 });
+    await expect(deliverWispUnattended(intentId)).resolves.toEqual({ outcome: 'settled', delivery: 'written' });
+    const row = await readIntent(intentId);
+    expect({ status: row.status, dispatch: row.wispDispatch }).toEqual({ status: 'failed', dispatch: 'indeterminate' });
+  }, 30_000);
+});
+
+/**
+ * A relay hand-off between two API processes in one test process. The socket
+ * owner is THIS process (the module graph the test imported); the producer is
+ * a second process: a fresh module graph (`vi.resetModules`) with its own
+ * INSTANCE_ID, whose `deliverWispUnattended` claims, relays and settles
+ * entirely inside its own graph (one `db`, one context store, as in
+ * production).
+ */
+async function deliverFromAnotherProcess(
+  w: World,
+  o: { socket: boolean },
+): Promise<{ result: unknown; frames: string[]; intentId: string }> {
+  // The owner's modules are the file's static imports: this graph, whatever
+  // an earlier case reset.
+  const ownerWorker = { initializeAgentCommandRelayWorker, shutdownAgentCommandRelayWorker };
+  const intentId = await authorized(w);
+  const frames: string[] = [];
+  const token = `tok-${randomUUID()}`;
+  if (o.socket) {
+    registerConnection(w.agentWsId, { send: (data: string) => frames.push(data) }, {
+      partnerId: w.partnerId, trustState: 'trusted', connectionToken: token,
+    });
+  }
+  await setAgentPresence(w.agentWsId, { instanceId: INSTANCE_ID, connectionToken: token });
+  await ownerWorker.initializeAgentCommandRelayWorker();
+
+  // The producer's claim must be its own graph's (its own `db` context), not
+  // this file's replaceable one.
+  vi.doUnmock('../../services/commandDispatch');
+  vi.resetModules();
+  const identityP = await import('../../services/instanceIdentity');
+  const deliveryP = await import('../../services/wisp/unattendedDelivery');
+  const relayP = await import('../../services/agentCommandRelay');
+  const redisP = await import('../../services/redis');
+  expect(identityP.INSTANCE_ID).not.toBe(INSTANCE_ID);
+  try {
+    deliveryP.__setWispDeliveryTestHooks({ resultWaitMs: 1_000 });
+    const result = await deliveryP.deliverWispUnattended(intentId);
+    return { result, frames, intentId };
+  } finally {
+    deliveryP.__setWispDeliveryTestHooks({});
+    await relayP.shutdownAgentCommandRelayQueue();
+    await redisP.closeRedis();
+    await ownerWorker.shutdownAgentCommandRelayWorker();
+  }
+}
+
 describe('B20: a relay hand-off acked offline is could-not-confirm, never not-sent', () => {
   it('the lease names another live instance that has no socket for the agent → indeterminate', async () => {
-    // A second API process (its own INSTANCE_ID, socket map and relay consumer).
-    vi.resetModules();
-    const identityB = await import('../../services/instanceIdentity');
-    const workerB = await import('../../jobs/agentCommandRelayWorker');
-    const relayB = await import('../../services/agentCommandRelay');
-    const redisB = await import('../../services/redis');
-    expect(identityB.INSTANCE_ID).not.toBe(INSTANCE_ID);
-    await workerB.initializeAgentCommandRelayWorker();
-    try {
-      const w = await world();
-      await installAgent(w, { socket: false, instanceId: identityB.INSTANCE_ID });
-      const intentId = await authorized(w);
-      __setWispDeliveryTestHooks({ resultWaitMs: 1_000 });
-      const result = await deliverWispUnattended(intentId);
-      expect(result).toEqual({ outcome: 'settled', delivery: 'could_not_confirm' });
-      const row = await readIntent(intentId);
-      expect({ status: row.status, dispatch: row.wispDispatch }).toEqual({ status: 'failed', dispatch: 'indeterminate' });
-      const [cmd] = await commandsFor(w.deviceId);
-      expect(cmd!.status).not.toBe('cancelled');
-    } finally {
-      await workerB.shutdownAgentCommandRelayWorker();
-      await relayB.shutdownAgentCommandRelayQueue();
-      await redisB.closeRedis();
-    }
+    const w = await world();
+    const { result, intentId } = await deliverFromAnotherProcess(w, { socket: false });
+    expect(result).toEqual({ outcome: 'settled', delivery: 'could_not_confirm' });
+    const row = await readIntent(intentId);
+    expect({ status: row.status, dispatch: row.wispDispatch }).toEqual({ status: 'failed', dispatch: 'indeterminate' });
+    expect((row.result as Record<string, unknown> | null)?.relayReportedWrite).toBe(false);
+    const [cmd] = await commandsFor(w.deviceId);
+    expect(cmd!.status).not.toBe('cancelled');
+  }, 30_000);
+});
+
+describe('B20/D6: the relay\'s report of a write is kept with the attempt', () => {
+  it('the bound instance reports a write and the device never answers → indeterminate, the attempt records relayReportedWrite', async () => {
+    const w = await world();
+    const { result, frames, intentId } = await deliverFromAnotherProcess(w, { socket: true });
+    expect(result).toEqual({ outcome: 'settled', delivery: 'could_not_confirm' });
+    expect(frames).toHaveLength(1);
+    const row = await readIntent(intentId);
+    expect({ status: row.status, dispatch: row.wispDispatch }).toEqual({ status: 'failed', dispatch: 'indeterminate' });
+    expect((row.result as Record<string, unknown> | null)?.relayReportedWrite).toBe(true);
   }, 30_000);
 });
