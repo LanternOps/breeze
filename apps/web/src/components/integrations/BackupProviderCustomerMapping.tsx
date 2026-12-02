@@ -17,6 +17,8 @@ export type BackupProviderCustomer = {
   mappingSource: "manual" | "auto_name" | "auto_external_code" | "manual_unmapped" | null;
   deviceCount: number;
   unmappedDeviceCount: number;
+  /** `ready` is a real count (including 0); the others mean the count is not current. Optional so an older API reads as ready. */
+  countState?: "ready" | "pending_sync" | "last_sync_failed";
   lastSeenAt: string | null;
 };
 
@@ -109,7 +111,11 @@ export default function BackupProviderCustomerMapping({
                   </td>
                   <td className="py-3 pr-4 text-muted-foreground">{row.vendorLevel ?? "--"}</td>
                   <td data-testid={`backup-mapping-devices-${row.id}`} className="py-3 pr-4 text-muted-foreground">
-                    {row.deviceCount}
+                    {row.countState === "pending_sync"
+                      ? t("backupProviders.countWaitingSync")
+                      : row.countState === "last_sync_failed"
+                        ? t("backupProviders.countSyncFailed")
+                        : row.deviceCount}
                   </td>
                   <td className="py-3 pr-4">
                     <div className="flex items-center gap-2">

@@ -23,6 +23,28 @@ const customerIdParamSchema = z.object({ id: z.string().guid() });
  */
 const mappingSchema = z.object({ orgId: z.string().guid().nullable() });
 
+export type CustomerCountState = 'ready' | 'pending_sync' | 'last_sync_failed';
+
+/**
+ * Tells a real zero from a count that is not current yet, using only columns
+ * that already exist (#12934):
+ * - pending_sync: never synced, or touched after the last sync finished (a
+ *   remap resets the count to 0 and bumps updated_at until the next sync).
+ * - last_sync_failed: the last sync reported skipped customers and this row
+ *   was not refreshed by it. Every refreshed row shares one last_seen_at
+ *   (the sync's `now`), so an older one was skipped.
+ */
+export function deriveCountState(
+  customer: { lastSeenAt: Date | null; updatedAt: Date },
+  connection: { lastSyncAt: Date | null; lastSyncError: string | null },
+  newestSeenMs: number,
+): CustomerCountState {
+  if (!customer.lastSeenAt) return 'pending_sync';
+  if (connection.lastSyncAt && customer.updatedAt.getTime() > connection.lastSyncAt.getTime()) return 'pending_sync';
+  if (connection.lastSyncError && customer.lastSeenAt.getTime() < newestSeenMs) return 'last_sync_failed';
+  return 'ready';
+}
+
 // ---------------------------------------------------------------------------
 // GET /backup/providers/connections/:id/customers
 // ---------------------------------------------------------------------------
@@ -37,7 +59,11 @@ backupProviderCustomerRoutes.get(
     if (isGateFailure(gate)) return c.json({ error: gate.error }, gate.status);
 
     const [connection] = await db
-      .select({ id: backupProviderConnections.id })
+      .select({
+        id: backupProviderConnections.id,
+        lastSyncAt: backupProviderConnections.lastSyncAt,
+        lastSyncError: backupProviderConnections.lastSyncError,
+      })
       .from(backupProviderConnections)
       .where(and(
         eq(backupProviderConnections.id, id),
@@ -58,6 +84,7 @@ backupProviderCustomerRoutes.get(
         mappingSource: backupProviderCustomers.mappingSource,
         deviceCount: backupProviderCustomers.deviceCount,
         lastSeenAt: backupProviderCustomers.lastSeenAt,
+        updatedAt: backupProviderCustomers.updatedAt,
       })
       .from(backupProviderCustomers)
       .leftJoin(organizations, eq(backupProviderCustomers.orgId, organizations.id))
@@ -68,8 +95,17 @@ backupProviderCustomerRoutes.get(
     // unmapped customer are NOT stored (spec D8), so without this a
     // partner-wide view silently implies complete vendor coverage.
     const unmapped = rows.filter((row) => row.orgId === null);
+    const newestSeen = rows.reduce((max, row) => Math.max(max, row.lastSeenAt?.getTime() ?? 0), 0);
+    const data = rows.map(({ updatedAt, ...row }) => ({
+      ...row,
+      countState: deriveCountState(
+        { lastSeenAt: row.lastSeenAt, updatedAt },
+        { lastSyncAt: connection.lastSyncAt, lastSyncError: connection.lastSyncError },
+        newestSeen,
+      ),
+    }));
     return c.json({
-      data: rows,
+      data,
       summary: {
         customers: rows.length,
         unmappedCustomers: unmapped.length,

@@ -20,7 +20,7 @@ const res = (payload: unknown, ok = true): Response =>
 const customer = (o: Partial<BackupProviderCustomer> = {}): BackupProviderCustomer => ({
   id: "cust-1", vendorCustomerId: "9001", vendorCustomerName: "Acme North", vendorLevel: "EndCustomer",
   vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12, unmappedDeviceCount: 12,
-  lastSeenAt: "2026-09-15T11:50:00.000Z", ...o,
+  lastSeenAt: "2026-09-15T11:50:00.000Z", countState: "ready", ...o,
 });
 
 const onChanged = vi.fn();
@@ -116,7 +116,23 @@ describe("BackupProviderCustomerMapping", () => {
   });
 });
 
-it.each([["dropsuite", "Workloads", "workloads"], ["cove", "Devices", "devices"]])("uses %s inventory wording", (provider, heading, noun) => {
+it("shows a real zero as 0 when the count is current", () => {
+  render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ deviceCount: 0 })]} onChanged={onChanged} />);
+  expect(screen.getByTestId("backup-mapping-devices-cust-1").textContent).toBe("0");
+});
+
+it("says a remapped customer is waiting for the next sync instead of showing 0", () => {
+  render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ deviceCount: 0, countState: "pending_sync" })]} onChanged={onChanged} />);
+  expect(screen.getByTestId("backup-mapping-devices-cust-1")).toHaveTextContent("Waiting for next sync");
+  expect(screen.getByTestId("backup-mapping-devices-cust-1").textContent).not.toMatch(/^0/);
+});
+
+it("says a customer skipped by the last sync failed instead of showing a stale count", () => {
+  render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ deviceCount: 0, countState: "last_sync_failed" })]} onChanged={onChanged} />);
+  expect(screen.getByTestId("backup-mapping-devices-cust-1")).toHaveTextContent("Last sync failed");
+});
+
+it.each([["dropsuite", "Workload types", "workloads"], ["cove", "Devices", "devices"]])("uses %s inventory wording", (provider, heading, noun) => {
   render(<BackupProviderCustomerMapping connectionId="conn-1" provider={provider} customers={[customer()]} onChanged={onChanged} />);
   expect(screen.getByTestId("backup-mapping-count-heading")).toHaveTextContent(heading);
   expect(screen.getByTestId("backup-mapping-summary")).toHaveTextContent(noun);

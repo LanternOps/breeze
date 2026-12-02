@@ -163,6 +163,52 @@ describe('backup provider customer routes', () => {
       expect(body.summary).toEqual({ customers: 2, unmappedCustomers: 1, unmappedDeviceCount: 7 });
     });
 
+    describe('countState (#12934)', () => {
+      const SYNC = new Date('2026-12-01T10:00:00.000Z');
+      const SEEN = new Date('2026-12-01T09:59:58.000Z');
+      const OLD = new Date('2026-12-01T08:59:58.000Z');
+      const row = (id: string, o: Record<string, unknown> = {}) => ({
+        id, vendorCustomerId: id, vendorCustomerName: id, vendorLevel: null, vendorExternalCode: null,
+        orgId: ORG_ID, orgName: 'Acme', mappingSource: 'manual', deviceCount: 3,
+        lastSeenAt: SEEN, updatedAt: SEEN, ...o,
+      });
+      const states = async () => {
+        const res = await app.request(`/backup/providers/connections/${CONNECTION_ID}/customers`);
+        const body = await res.json();
+        return Object.fromEntries(body.data.map((r: any) => [r.id, r.countState]));
+      };
+
+      it('reports ready for a refreshed customer, including a real zero', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: SYNC, lastSyncError: null }];
+        dbState.customers = [row('a'), row('zero', { deviceCount: 0 })];
+        expect(await states()).toEqual({ a: 'ready', zero: 'ready' });
+      });
+
+      it('reports pending_sync for a customer remapped after the last sync', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: SYNC, lastSyncError: null }];
+        dbState.customers = [row('a'), row('remapped', { deviceCount: 0, updatedAt: new Date('2026-12-01T10:05:00.000Z') })];
+        expect(await states()).toEqual({ a: 'ready', remapped: 'pending_sync' });
+      });
+
+      it('reports last_sync_failed for a customer skipped by the last sync', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: SYNC, lastSyncError: '1 customer(s) skipped: access denied or unavailable' }];
+        dbState.customers = [row('a'), row('failed', { lastSeenAt: OLD, updatedAt: OLD })];
+        expect(await states()).toEqual({ a: 'ready', failed: 'last_sync_failed' });
+      });
+
+      it('does not flag stale customers when the last sync reported no skipped customers', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: SYNC, lastSyncError: null }];
+        dbState.customers = [row('a'), row('old', { lastSeenAt: OLD, updatedAt: OLD })];
+        expect(await states()).toEqual({ a: 'ready', old: 'ready' });
+      });
+
+      it('reports pending_sync for a customer never synced', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: null, lastSyncError: null }];
+        dbState.customers = [row('new', { lastSeenAt: null })];
+        expect(await states()).toEqual({ new: 'pending_sync' });
+      });
+    });
+
     it('404s for a connection outside the caller partner', async () => {
       dbState.connections = [];
       const res = await app.request(`/backup/providers/connections/${CONNECTION_ID}/customers`);
