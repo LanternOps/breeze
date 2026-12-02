@@ -41,7 +41,7 @@ import {
   actionIntents, aiAgentGraduation, aiAgentRuns, aiAgents, aiToolExecutions, devices, organizations,
   reportRuns, reports, sites, ticketDrafts, users, wispGrants, type AiAgentRow,
 } from '../db/schema';
-import { authMiddleware, isPartnerServicePrincipal, requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
+import { authMiddleware, isInteractiveUserSession, isPartnerServicePrincipal, requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
 import { policyDecideEnabled, wispEvidenceEnabled } from '../config/env';
 import { runSiteScopeCondition } from '../services/aiAgentRunSiteScope';
 import {
@@ -899,6 +899,14 @@ aiAgentsRoutes.get(
  * `lane` is the ordinary lane and its intent arguments are exactly what they
  * were before the lane existed.
  *
+ * This route is the ONLY way to file a Wisp promotion (review B-1). Its Wisp
+ * lane needs an interactive user session (a personal API key or an MCP/OAuth
+ * bearer gets 403 `Interactive user session required`, the acknowledgement
+ * route's rule), and it marks its own intent `wispPromotionRoute: true`;
+ * createActionIntent refuses a Wisp-lane `manage_ai_agents` call from every
+ * other carrier (`wisp_promotion_route_only`), and the tool does not advertise
+ * `lane` to models or MCP clients.
+ *
  * A key the org ALREADY holds is not rejected here: eligibility is
  * re-established at RELEASE time, not at request time, and a pre-check would
  * be TOCTOU comfort rather than a guarantee. A duplicate therefore surfaces
@@ -917,6 +925,12 @@ aiAgentsRoutes.post(
     const { orgId, kind, opKey, lane } = c.req.valid('json');
 
     if (lane === 'wisp') {
+      // A person requests a promotion, in a session (same rule and answer as
+      // `requireInteractiveSession`, applied to this lane only so the
+      // ordinary lane is unchanged).
+      if (!isInteractiveUserSession(auth)) {
+        return c.json({ error: 'Interactive user session required' }, 403);
+      }
       if (!wispEvidenceEnabled()) {
         return c.json({ error: 'wisp_evidence_disabled' }, 409);
       }
@@ -980,6 +994,9 @@ aiAgentsRoutes.post(
         source: 'mcp_api',
         orgId,
         requestingClientLabel: 'Breeze',
+        // The server-side mark that this Wisp-lane intent came from this
+        // route; createActionIntent refuses a Wisp lane without it.
+        ...(lane === 'wisp' ? { wispPromotionRoute: true as const } : {}),
       }));
       // A Wisp promotion needs a second person: the lane has no sole-operator
       // fallback, so an org where nobody else can approve gets an intent that

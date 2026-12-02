@@ -52,7 +52,7 @@ import {
 } from '../db/schema';
 import { CONFIG_FEATURE_TYPES } from './configFeatureTypes';
 import { CONTACT_ROLES } from './contacts/types';
-import { ACTOR_TYPES, AI_AGENT_ACTING_KINDS, INVOICE_STATUSES, monitorKindSchema, WISP_PROMOTION_LANES } from '@breeze/shared';
+import { ACTOR_TYPES, AI_AGENT_ACTING_KINDS, INVOICE_STATUSES, monitorKindSchema } from '@breeze/shared';
 import { scriptVerificationClaimSchema } from '@breeze/shared/validators';
 import { getToolTimeout, withToolTimeout } from './toolTimeouts';
 import { aiRunContextInputShape } from './scriptRunRequest';
@@ -5784,9 +5784,9 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         // authorized-key list (services/actionIntents/effectDigest.ts), not so
         // a caller can choose a target.
         orgId: uuid,
-        // #12956 W03a: omitted = the ordinary grant; 'wisp' records a Wisp
-        // promotion (two different people, no key list changes).
-        lane: z.enum(WISP_PROMOTION_LANES).optional(),
+        // #12956 W03a: no `lane`. A Wisp promotion is requested only through
+        // the promote route; the key is validated for that route's intent
+        // (aiToolSchemas.ts) and never offered to a model.
       },
       makeHandler('manage_ai_agents')
     ),

@@ -1057,7 +1057,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     // #12956 W03a (plan D7): the promotion lane, carried in the intent's
     // arguments. The release re-validates the stored arguments here, so a
     // Wisp-lane intent (`lane: 'wisp'`) must pass. Absent = the ordinary lane;
-    // the promote route adds it only for the Wisp lane.
+    // the promote route adds it only for the Wisp lane. Validated, never
+    // advertised (aiToolsAiAgentGovernance.ts, aiAgentSdkTools.ts): only the
+    // promote route may file a Wisp lane (createActionIntent refuses it from
+    // any tool call).
     lane: z.enum(WISP_PROMOTION_LANES).optional(),
   }),
 

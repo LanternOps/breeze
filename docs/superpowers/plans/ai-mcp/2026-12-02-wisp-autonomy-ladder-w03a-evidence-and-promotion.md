@@ -172,6 +172,7 @@ All three remain entry conditions of W03b.
 - The promotion request gains `lane: 'ordinary' | 'wisp'` (default `ordinary`), carried in the intent's arguments and so in its argument digest. `isSoleOperatorSelfApprovalForbidden` gains the intent's arguments and returns true for `manage_ai_agents` / `authorize_supervised_key` with `lane: 'wisp'`, at fan-out and at decision.
 - The executor refuses (`same_person`) unless the intent's `requested_by_user_id` and `decided_by_user_id` are both set and differ; the table's CHECK repeats it.
 - An org with one eligible operator cannot promote and stays on Ask.
+- Only `POST /ai/agents/graduation/promote` files a Wisp promotion: its Wisp lane needs an interactive session (403 `Interactive user session required` otherwise) and marks its own intent; createActionIntent refuses `lane: 'wisp'` from any tool call with `wisp_promotion_route_only`, and `lane` is validated but not advertised to models or MCP clients. The approval says in words what is approved, that nothing changes today, and what it will mean once unattended action is on (no operation key).
 
 ### D8. The flag
 

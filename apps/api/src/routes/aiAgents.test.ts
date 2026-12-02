@@ -212,6 +212,7 @@ vi.mock('../middleware/auth', async (importOriginal) => {
     ),
     buildOrgAccessClosures: actual.buildOrgAccessClosures,
     isPartnerServicePrincipal: actual.isPartnerServicePrincipal,
+    isInteractiveUserSession: actual.isInteractiveUserSession,
     withAuthDbAccessContext: authDbCtx.withAuthDbAccessContextMock,
   };
 });
@@ -4052,6 +4053,9 @@ describe('POST /ai-agents/graduation/promote', () => {
 // ---------------------------------------------------------------------------
 describe('POST /ai-agents/graduation/promote — Wisp lane', () => {
   const wispBody = { orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart', lane: 'wisp' };
+  /** authMiddleware's principal for a signed-in person (the only one the Wisp lane accepts). */
+  const sessionApp = (authOverrides: Record<string, unknown> = {}) =>
+    buildApp(false, { principal: { kind: 'user_session' }, ...authOverrides });
 
   function promote(app: Hono, payload: unknown = wispBody) {
     return app.request('/ai-agents/graduation/promote', {
@@ -4062,7 +4066,7 @@ describe('POST /ai-agents/graduation/promote — Wisp lane', () => {
   }
 
   it('409s while BREEZE_WISP_EVIDENCE_ENABLED is off, without raising anything (A1)', async () => {
-    const res = await promote(buildApp());
+    const res = await promote(sessionApp());
 
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'wisp_evidence_disabled' });
@@ -4073,7 +4077,7 @@ describe('POST /ai-agents/graduation/promote — Wisp lane', () => {
     envMock.wispEvidenceEnabled.mockReturnValue(true);
     envMock.policyDecideEnabled.mockReturnValue(false);
 
-    const res = await promote(buildApp());
+    const res = await promote(sessionApp());
 
     expect(res.status).toBe(201);
     expect(createActionIntentMock).toHaveBeenCalledWith(
@@ -4099,7 +4103,7 @@ describe('POST /ai-agents/graduation/promote — Wisp lane', () => {
   ])('refuses %s (only the pilot can be promoted)', async (_label, overrides) => {
     envMock.wispEvidenceEnabled.mockReturnValue(true);
 
-    const res = await promote(buildApp(), { ...wispBody, ...overrides });
+    const res = await promote(sessionApp(), { ...wispBody, ...overrides });
 
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'not_pilot' });
@@ -4112,7 +4116,7 @@ describe('POST /ai-agents/graduation/promote — Wisp lane', () => {
       envMock.wispEvidenceEnabled.mockReturnValue(true);
       createActionIntentMock.mockResolvedValueOnce({ id: INTENT_ID, status: 'cancelled', errorCode });
 
-      const res = await promote(buildApp());
+      const res = await promote(sessionApp());
 
       expect(res.status).toBe(409);
       expect(await res.json()).toEqual({ error: errorCode });
@@ -4123,7 +4127,7 @@ describe('POST /ai-agents/graduation/promote — Wisp lane', () => {
     envMock.wispEvidenceEnabled.mockReturnValue(true);
     createActionIntentMock.mockResolvedValueOnce({ id: INTENT_ID, status: 'cancelled', errorCode: 'no_eligible_approvers' });
 
-    const res = await promote(buildApp(), { orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart' });
+    const res = await promote(sessionApp(), { orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart' });
 
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ intentId: INTENT_ID });
@@ -4132,8 +4136,8 @@ describe('POST /ai-agents/graduation/promote — Wisp lane', () => {
   it('keeps the access and site-ceiling gates', async () => {
     envMock.wispEvidenceEnabled.mockReturnValue(true);
 
-    expect((await promote(buildApp(false, { canAccessOrg: () => false }))).status).toBe(403);
-    expect((await promote(buildApp(false, { allowedSiteIds: [SITE_ID] }))).status).toBe(403);
+    expect((await promote(sessionApp({ canAccessOrg: () => false }))).status).toBe(403);
+    expect((await promote(sessionApp({ allowedSiteIds: [SITE_ID] }))).status).toBe(403);
     expect(createActionIntentMock).not.toHaveBeenCalled();
   });
 
@@ -4141,16 +4145,50 @@ describe('POST /ai-agents/graduation/promote — Wisp lane', () => {
     envMock.wispEvidenceEnabled.mockReturnValue(true);
     const ordinary = { orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart' };
 
-    const res = await promote(buildApp(), ordinary);
+    const res = await promote(sessionApp(), ordinary);
     expect(res.status).toBe(201);
     expect(createActionIntentMock.mock.calls[0]![1].input).toEqual({
       action: 'authorize_supervised_key', kind: 'triage', opKey: 'manage_services:restart', orgId: ORG_ID,
     });
 
     envMock.policyDecideEnabled.mockReturnValue(false);
-    const refused = await promote(buildApp(), { ...ordinary, lane: 'ordinary' });
+    const refused = await promote(sessionApp(), { ...ordinary, lane: 'ordinary' });
     expect(refused.status).toBe(409);
     expect(await refused.json()).toEqual({ error: 'policy_decide_disabled' });
+  });
+  // #12956 W03a (review B-1): the Wisp lane is requested by a person, in a
+  // session, through this route only — the same rule the acknowledgement
+  // route applies (`requireInteractiveSession`).
+  it.each([
+    ['a personal API key', { kind: 'api_key', apiKeyId: USER_ID }],
+    ['a delegated OAuth grant', { kind: 'oauth_grant', grantId: USER_ID }],
+  ])('refuses %s on the Wisp lane before anything is raised', async (_label, principal) => {
+    envMock.wispEvidenceEnabled.mockReturnValue(true);
+
+    const res = await promote(sessionApp({ principal }));
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Interactive user session required' });
+    expect(createActionIntentMock).not.toHaveBeenCalled();
+  });
+
+  it('marks its own Wisp-lane intent as the route\'s, and never an ordinary one', async () => {
+    envMock.wispEvidenceEnabled.mockReturnValue(true);
+
+    expect((await promote(sessionApp())).status).toBe(201);
+    expect(createActionIntentMock.mock.calls[0]![1]).toMatchObject({ wispPromotionRoute: true });
+
+    expect((await promote(sessionApp(), { orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart' })).status).toBe(201);
+    expect(createActionIntentMock.mock.calls[1]![1]).not.toHaveProperty('wispPromotionRoute');
+  });
+
+  it('the ordinary lane is unchanged for a principal that is not a session', async () => {
+    const res = await promote(buildApp(false, { principal: { kind: 'api_key', apiKeyId: USER_ID } }), {
+      orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart',
+    });
+
+    expect(res.status).toBe(201);
+    expect(createActionIntentMock).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -29,7 +29,25 @@ const SOLE_OPERATOR_SELF_APPROVAL_FORBIDDEN_ACTIONS: ReadonlySet<string> = new S
   'request_elevation',
 ]);
 
-function isWispLanePromotion(actionName: string, args: unknown): boolean {
+/**
+ * #12956 W03a (review B-1): the sentence every carrier hands back when a tool
+ * call asks for a Wisp promotion (createActionIntent's
+ * `wisp_promotion_route_only`). It says where a promotion is requested. Kept
+ * here, in a module suites do not mock, because the MCP refusal table reads it
+ * at load.
+ */
+export const WISP_PROMOTION_ROUTE_ONLY_MESSAGE =
+  'A Wisp promotion can only be requested by a person, from the "What Wisp proposed" section of the Breeze AI '
+  + 'Impact page, and a second person approves it there. Nothing was filed.';
+
+/**
+ * A Wisp-lane promotion request: `manage_ai_agents` / `authorize_supervised_key`
+ * whose arguments carry `lane: 'wisp'`. Also read by createActionIntent (only
+ * the promote route may file one) and by the approval copy (aiGuardrails.ts,
+ * intentService.ts), so every place that treats the lane differently agrees on
+ * what it is.
+ */
+export function isWispLanePromotion(actionName: string, args: unknown): boolean {
   if (actionName !== 'manage_ai_agents') return false;
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return false;
   const record = args as Record<string, unknown>;
