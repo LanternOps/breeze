@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/parked"
@@ -228,10 +229,11 @@ func (h *Heartbeat) resumeAfterParked(now time.Time) {
 			h.mu.Unlock()
 		}
 	}
+	r := &parkedResumeRun{claimedAt: now}
 	tasks := []startupTask{
-		h.parkedResumeTask(now, "inventory", h.sendInventory, restore(&h.lastInventoryUpdate, prev.inventory)),
-		h.parkedResumeTask(now, "hardware inventory", h.sendHardwareInventory, restore(&h.lastHardwareUpdate, prev.hardware)),
-		h.parkedResumeTask(now, "patch inventory", h.sendPatchInventory, func() {
+		h.parkedResumeTask(r, "inventory", h.sendInventory, restore(&h.lastInventoryUpdate, prev.inventory)),
+		h.parkedResumeTask(r, "hardware inventory", h.sendHardwareInventory, restore(&h.lastHardwareUpdate, prev.hardware)),
+		h.parkedResumeTask(r, "patch inventory", h.sendPatchInventory, func() {
 			h.mu.Lock()
 			if h.lastPatchUpdate.Equal(now) {
 				h.lastPatchUpdate = prev.patch
@@ -241,36 +243,54 @@ func (h *Heartbeat) resumeAfterParked(now time.Time) {
 		}),
 	}
 	if postReliability {
-		tasks = append(tasks, h.parkedResumeTask(now, "reliability", func() { h.sendReliabilityMetrics(now) },
+		tasks = append(tasks, h.parkedResumeTask(r, "reliability", func() { h.sendReliabilityMetrics(now) },
 			restore(&h.lastReliabilityUpdate, prev.reliability)))
 	}
 	startParkedResume(h, tasks)
 }
 
-// parkedResumeTask wraps one resume send. The sends run up to the startup
-// stagger after the resume stamped their gates; if the device is parked
-// again by then (before the send, or by its refusal), the send did not
-// reach the server. The stamp is then put back and the hourly claim released,
-// so the next tick after assignment, or the next resume, sends it: otherwise
-// a device parked and reassigned within the hour would wait for the 24-hour
-// hardware gate, the delay parked mode removes.
-func (h *Heartbeat) parkedResumeTask(claimedAt time.Time, name string, run func(), restore func()) startupTask {
-	return startupTask{name: name, run: func() {
-		if !h.isParked() {
-			run()
-		}
-		if h.isParked() {
-			restore()
-			h.releaseParkedResume(claimedAt)
-			log.Debug("startup re-send refused: the device was parked again; it will be sent after the next assignment", "send", name)
-		}
-	}}
+// parkedResumeRun is what the tasks of one resume share: the slot they
+// claimed, and whether any of them already ran into a refusal.
+type parkedResumeRun struct {
+	claimedAt time.Time
+	refused   atomic.Bool
 }
 
-// releaseParkedResume gives back the hourly resume slot taken at claimedAt,
-// unless a later resume has taken it since.
-func (h *Heartbeat) releaseParkedResume(claimedAt time.Time) {
-	h.parkedResumeAt.CompareAndSwap(claimedAt.UnixNano(), 0)
+// parkedResumeTask wraps one resume send. The sends run up to the startup
+// stagger after the resume stamped their gates, each on its own goroutine.
+//
+//   - Parked before it runs: the send makes no request. Its stamp is put back
+//     and, unless another send of this resume already ran into a refusal, the
+//     hourly slot is released, so the next resume sends it: otherwise a device
+//     parked and reassigned within the hour would wait for the 24-hour
+//     hardware gate, the delay parked mode removes.
+//   - Parked after it ran (its own request was refused, or another route's was
+//     during the send): the scan already ran. Its stamp is put back, so the
+//     regular cadence owns the next attempt, but the slot stays spent, and the
+//     sends of this resume that run later no longer release it. A server whose
+//     beat says "not parked" while its routes refuse would otherwise get a
+//     full scan on every park/unpark cycle.
+//
+// A skipped send that released the slot before a sibling was refused needs no
+// undo: the device only leaves the parked state through a new resume, which
+// claims the slot again.
+func (h *Heartbeat) parkedResumeTask(r *parkedResumeRun, name string, run func(), restore func()) startupTask {
+	return startupTask{name: name, run: func() {
+		if h.isParked() {
+			restore()
+			if !r.refused.Load() {
+				h.parkedResumeAt.CompareAndSwap(r.claimedAt.UnixNano(), 0)
+			}
+			log.Debug("startup re-send skipped: the device was parked again; it will be sent after the next assignment", "send", name)
+			return
+		}
+		run()
+		if h.isParked() {
+			restore()
+			r.refused.Store(true)
+			log.Debug("startup re-send refused: the device was parked again; the regular cadence will send it after assignment", "send", name)
+		}
+	}}
 }
 
 // claimParkedResume reports whether a full resume may run at now, and if so

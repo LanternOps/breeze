@@ -525,3 +525,97 @@ func TestParkedResumeRefusedWhileReparkedIsNotSpent(t *testing.T) {
 		t.Fatalf("resumes after reassignment = %d (tasks %v), want 2", calls, tasks)
 	}
 }
+
+// runNamed runs the last resume's captured task called name, as the stagger
+// would. It reports whether there was one.
+func (rc *resumeCapture) runNamed(name string) bool {
+	rc.mu.Lock()
+	var run func()
+	for i, n := range rc.tasks {
+		if n == name {
+			run = rc.runs[i]
+		}
+	}
+	rc.mu.Unlock()
+	if run == nil {
+		return false
+	}
+	run()
+	return true
+}
+
+// A server whose beat says "not parked" while its routes refuse: the resume's
+// hardware send scans, its PUT is refused and parks the device, and the next
+// full beat leaves again. The hourly bound must hold across that cycle, or
+// every park/unpark would run a full hardware scan. The refused send still
+// puts its stamp back, so the regular cadence owns the next attempt.
+func TestParkedResumeRefusedByItsOwnSendKeepsTheHourlyBound(t *testing.T) {
+	rs := newRouteServer(t)
+	const beat = "/api/v1/agents/agent-1/heartbeat"
+	const hardware = "/api/v1/agents/agent-1/hardware"
+	rs.answer(beat, beatBody(true))
+	rs.answer(hardware, parkedRefusal)
+	h, st, rc := parkedTestHeartbeat(t, rs)
+	var scans atomic.Int32
+	h.hardwareCollectFn = func() (*collectors.HardwareInfo, error) {
+		scans.Add(1)
+		return &collectors.HardwareInfo{}, nil
+	}
+	h.memoryCollectFn = func() (*collectors.MemoryInfo, error) { return nil, errors.New("not collected in this test") }
+	h.mu.Lock()
+	hardwareBefore := h.lastHardwareUpdate
+	h.mu.Unlock()
+
+	if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
+		t.Fatal("parked beat failed")
+	}
+	rs.answer(beat, beatBody(false))
+
+	// Five cycles of: full beat (leaves parked, maybe resumes), then the
+	// resume's hardware send, whose refusal parks the device again.
+	for i := range 5 {
+		if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
+			t.Fatalf("full beat %d failed", i)
+		}
+		if st.Parked() {
+			t.Fatalf("still parked after full beat %d", i)
+		}
+		if calls, _ := rc.snapshot(); calls == i+1 {
+			if !rc.runNamed("hardware inventory") {
+				t.Fatalf("resume %d has no hardware task", i)
+			}
+			if !st.Parked() {
+				t.Fatalf("cycle %d: the refused hardware PUT did not park the device", i)
+			}
+		} else {
+			// No new resume: park by refusal, as the regular sends would.
+			if ev := st.NoteRefusal(); ev.Transition != parked.Entered {
+				t.Fatalf("cycle %d: refusal did not re-park: %v", i, ev.Transition)
+			}
+		}
+	}
+	if calls, _ := rc.snapshot(); calls != 1 {
+		t.Fatalf("resumes within the hour = %d, want 1", calls)
+	}
+	if n := scans.Load(); n != 1 {
+		t.Fatalf("hardware scans within the hour = %d, want 1", n)
+	}
+	if n := rs.count(hardware); n != 1 {
+		t.Fatalf("hardware PUTs within the hour = %d, want 1", n)
+	}
+	h.mu.Lock()
+	hardwareAfter := h.lastHardwareUpdate
+	h.mu.Unlock()
+	if !hardwareAfter.Equal(hardwareBefore) {
+		t.Fatalf("hardware gate = %v, want it put back to %v", hardwareAfter, hardwareBefore)
+	}
+
+	// The bound is per hour: once it has passed, the next exit resumes.
+	h.parkedResumeAt.Store(time.Now().Add(-parkedResumeMinInterval - time.Minute).UnixNano())
+	if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
+		t.Fatal("full beat after the interval failed")
+	}
+	if calls, _ := rc.snapshot(); calls != 2 {
+		t.Fatalf("resumes after the interval = %d, want 2", calls)
+	}
+}
