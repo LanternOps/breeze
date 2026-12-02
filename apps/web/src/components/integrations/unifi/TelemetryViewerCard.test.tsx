@@ -67,6 +67,28 @@ describe("joinRadios", () => {
 });
 
 describe("TelemetryViewerCard", () => {
+  // #7271: the controller reports PoE standard/type/enabled/state per port but
+  // no delivered power, so the cell counts ports delivering PoE and never shows
+  // a watt figure.
+  it("counts ports delivering PoE and shows no invented power", () => {
+    renderCard({
+      poePorts: [
+        { port_idx: 3, up: true, link_speed_mbps: 100, poe_standard: "802.3bt", poe_type: 4, poe_enabled: true, poe_state: "UP" },
+        { port_idx: 8, up: true, link_speed_mbps: 1000, poe_standard: "802.3bt", poe_type: 4, poe_enabled: false, poe_state: "DOWN" },
+      ],
+    });
+    const cell = screen.getByTestId("unifi-telemetry-poe");
+    expect(cell).toHaveTextContent("1/2 up");
+    expect(cell.textContent).not.toMatch(/W/);
+  });
+
+  it("renders — for PoE when none was observed", () => {
+    renderCard({ poePorts: null });
+    expect(screen.getByTestId("unifi-telemetry-poe")).toHaveTextContent("—");
+    renderCard({ poePorts: [] });
+    expect(screen.getAllByTestId("unifi-telemetry-poe")[1]).toHaveTextContent("—");
+  });
+
   it("renders — for absent values and never invents 0", () => {
     renderCard({ uptimeSeconds: null });
     expect(screen.getByTestId("unifi-telemetry-online")).toHaveTextContent("—");
