@@ -18,6 +18,9 @@
  * - A later page answered `withheld` (the caller's sites changed) switches the
  *   whole section to the withheld state, and an acknowledgement answered after
  *   the organization changed is not applied to the one now shown.
+ * - The pilot row (the one whose `promotion` is non-null, W03a) carries the
+ *   promotion block (`WispTrustPromotion`); an older API sends no promotion
+ *   and gets no block.
  *
  * A report, not a settings page (docs/agents/settings.md rule 2): nothing here
  * is a setting.
@@ -42,6 +45,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatRelativeTime } from '@/lib/utils';
 import { parseWispSuspensionPage, parseWispTrustReport, type ParsedWispTrustReport } from '@/lib/wispTrustReport';
 import WispTrustAcknowledgeDialog from './WispTrustAcknowledgeDialog';
+import WispTrustPromotion from './WispTrustPromotion';
 
 /** The pilot operation, the one kind of fix with its own name. */
 const RESTART_SERVICE_OP_KEY = 'manage_services:restart';
@@ -112,11 +116,15 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
       : jwt.claims.scope === 'system' ? 'systemScope'
         : permissions === undefined ? 'unknown'
           : can('ai_agents', 'write') ? null : 'noWrite';
+  /** Requesting or removing a promotion needs `ai_agents:write`; the server decides the rest. */
+  const canManagePromotion = permissions !== undefined && can('ai_agents', 'write');
   const [report, setReport] = useState<ReportState>({ status: 'loading' });
   const [paused, setPaused] = useState<PausedState>({ status: 'loading' });
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [acknowledging, setAcknowledging] = useState<Acknowledging | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  /** The organization whose promotion this viewer requested; the request waits for a second person. */
+  const [promotionRequestedFor, setPromotionRequestedFor] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   // Each load has a number; a response for an older one (org or window changed) is dropped.
   const loadSeq = useRef(0);
@@ -127,6 +135,7 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
   useEffect(() => {
     setAcknowledging(null);
     setNotice(null);
+    setPromotionRequestedFor(null);
   }, [orgId, windowDays]);
 
   useEffect(() => {
@@ -271,8 +280,10 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
     if (!g) return null;
     return (
       <p className="mt-2 text-xs text-muted-foreground" data-testid={`wisp-trust-bar-${index}`}>
-        {/* A promotion is people's; Wisp's own count against the bar and its blocker are shown either way. */}
-        {g.promoted && <>{t('aiAgentsPage.wispTrust.bar.promoted')} </>}
+        {/* A promotion is people's; Wisp's own count against the bar and its blocker are shown either way.
+            A row with a promotion block (W03a) says it there: the policy sentence would contradict
+            "unattended action is off". */}
+        {g.promoted && !row.promotion && <>{t('aiAgentsPage.wispTrust.bar.promoted')} </>}
         {t('aiAgentsPage.wispTrust.bar.progress', { verified: formatNumber(g.assessmentVerified), bar: formatNumber(g.bar) })}
         {g.blockedReason && (
           <> {t(/* i18n-dynamic */ `aiAgentsPage.wispTrust.bar.blocked.${g.blockedReason}`)}</>
@@ -354,6 +365,19 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
             </div>
             {renderCounts(row.counts, `wisp-trust-row-${index}`)}
             {renderGraduation(row, index)}
+            {row.promotion && (
+              <WispTrustPromotion
+                orgId={dto.orgId}
+                promotion={row.promotion}
+                canWrite={canManagePromotion}
+                requested={promotionRequestedFor === dto.orgId}
+                onRequested={() => {
+                  if (shownOrgId.current === orgId) setPromotionRequestedFor(dto.orgId);
+                  reload();
+                }}
+                onChanged={reload}
+              />
+            )}
           </div>
         ))}
         {renderNotes(dto)}

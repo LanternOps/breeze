@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { WISP_ASSESSMENT_BLOCKED_REASONS, WISP_TRUST_MAX_OPERATIONS, type WispTrustCounts } from '@breeze/shared';
+import {
+  WISP_ASSESSMENT_BLOCKED_REASONS,
+  WISP_PROMOTION_BLOCKED_REASONS,
+  WISP_PROMOTION_INVALID_BY,
+  WISP_TRUST_MAX_OPERATIONS,
+  type WispTrustCounts,
+} from '@breeze/shared';
 import {
   WISP_TRUST_COUNT_KEYS,
   parseWispAcknowledgeResponse,
@@ -14,6 +20,8 @@ import reportFixture from './__fixtures__/wispTrust/report.json';
 import pageOneFixture from './__fixtures__/wispTrust/suspensions-page-1.json';
 import pageTwoFixture from './__fixtures__/wispTrust/suspensions-page-2.json';
 import withheldFixture from './__fixtures__/wispTrust/withheld.json';
+import promotedFixture from './__fixtures__/wispTrust/report-promoted.json';
+import promotionInvalidFixture from './__fixtures__/wispTrust/report-promotion-invalid.json';
 import ackOkFixture from './__fixtures__/wispTrust/acknowledge-200.json';
 
 const ORG = '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01';
@@ -41,6 +49,31 @@ const report = (extra: Record<string, unknown> = {}) => ({
   legacyRowsOmitted: 4,
   ...extra,
 });
+const P1 = '3b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c04';
+const current = (extra: Record<string, unknown> = {}) => ({
+  id: P1,
+  promotedAt: '2026-11-20T08:00:00.000Z',
+  requestedBy: 'First operator',
+  approvedBy: 'Second operator',
+  valid: true,
+  invalidBy: null,
+  ...extra,
+});
+const promotion = (extra: Record<string, unknown> = {}) => ({
+  creditedHeld: 4,
+  bar: 6,
+  earliestCreditedAt: '2026-11-10T08:00:00.000Z',
+  blockedReason: 'below_assessment_threshold',
+  current: current(),
+  actingAvailable: false,
+  ...extra,
+});
+const promotionOf = (wirePromotion: unknown) => {
+  const out = parseWispTrustReport(report({ operations: [row({ promotion: wirePromotion })] }));
+  if (!out || 'withheld' in out) throw new Error('expected a report');
+  expect(out.operations).toHaveLength(1);
+  return out.operations[0]!.promotion;
+};
 const item = (extra: Record<string, unknown> = {}) => ({
   intentId: I1,
   opKey: 'manage_services:restart',
@@ -190,6 +223,70 @@ describe('parseWispTrustReport', () => {
   });
 });
 
+describe('parseWispTrustReport: the promotion (W03a)', () => {
+  it('keeps a full promotion, field by field', () => {
+    expect(promotionOf(promotion())).toEqual(promotion());
+  });
+  it('keeps a promotion with no current promotion and no proven restart yet', () => {
+    const p = promotion({ current: null, earliestCreditedAt: null, blockedReason: null });
+    expect(promotionOf(p)).toEqual(p);
+  });
+  it('drops unknown fields on the promotion and on the current promotion', () => {
+    expect(promotionOf({ ...promotion({ current: { ...current(), extra: 1, revokedBy: 'x' } }), extra: 1, acting: true })).toEqual(promotion());
+  });
+  it('an older API that sends no promotion reads as null and keeps the row', () => {
+    const r: Record<string, unknown> = row();
+    delete r.promotion;
+    const out = parseWispTrustReport(report({ operations: [r] }));
+    if (!out || 'withheld' in out) throw new Error('expected a report');
+    expect(out.droppedOperations).toBe(0);
+    expect(out.operations[0]!.promotion).toBeNull();
+  });
+  it('keeps every known blocked reason and every known reason a promotion ended', () => {
+    for (const blockedReason of WISP_PROMOTION_BLOCKED_REASONS) {
+      expect(promotionOf(promotion({ blockedReason }))?.blockedReason).toBe(blockedReason);
+    }
+    for (const invalidBy of WISP_PROMOTION_INVALID_BY) {
+      expect(promotionOf(promotion({ current: current({ valid: false, invalidBy }) }))?.current).toEqual(current({ valid: false, invalidBy }));
+    }
+  });
+  it('a blocked reason this build does not know drops the promotion: never offer a request the server blocks', () => {
+    expect(promotionOf(promotion({ blockedReason: 'nonsense' }))).toBeNull();
+    expect(promotionOf(promotion({ blockedReason: 5 }))).toBeNull();
+  });
+  it('a reason a promotion ended that this build does not know keeps it as not valid, without a reason', () => {
+    expect(promotionOf(promotion({ current: current({ valid: false, invalidBy: 'nonsense' }) }))?.current).toEqual(current({ valid: false, invalidBy: null }));
+  });
+  it('a promotion said to be valid but also ended is read as not valid', () => {
+    expect(promotionOf(promotion({ current: current({ valid: true, invalidBy: 'revoked' }) }))?.current).toEqual(current({ valid: false, invalidBy: 'revoked' }));
+    expect(promotionOf(promotion({ current: current({ valid: true, invalidBy: 'nonsense' }) }))?.current).toEqual(current({ valid: false, invalidBy: null }));
+  });
+  it('actingAvailable other than false drops the promotion', () => {
+    for (const actingAvailable of [true, undefined, null, 'false', 0]) {
+      expect(promotionOf(promotion({ actingAvailable }))).toBeNull();
+    }
+  });
+  it.each([
+    ['not an object', 'x'],
+    ['an array', []],
+    ['creditedHeld negative', promotion({ creditedHeld: -1 })],
+    ['creditedHeld missing', promotion({ creditedHeld: undefined })],
+    ['bar fractional', promotion({ bar: 1.5 })],
+    ['earliestCreditedAt not a date', promotion({ earliestCreditedAt: 'soon' })],
+    ['earliestCreditedAt missing', promotion({ earliestCreditedAt: undefined })],
+    ['blockedReason missing', promotion({ blockedReason: undefined })],
+    ['current missing', promotion({ current: undefined })],
+    ['current not an object', promotion({ current: 'x' })],
+    ['current id not a uuid', promotion({ current: current({ id: 'abc' }) })],
+    ['current promotedAt not a date', promotion({ current: current({ promotedAt: 'yesterday' }) })],
+    ['current requestedBy empty', promotion({ current: current({ requestedBy: '' }) })],
+    ['current approvedBy missing', promotion({ current: current({ approvedBy: undefined }) })],
+    ['current valid not a boolean', promotion({ current: current({ valid: 'yes' }) })],
+  ])('a malformed promotion (%s) reads as null and keeps the row', (_name, wire) => {
+    expect(promotionOf(wire)).toBeNull();
+  });
+});
+
 describe('parseWispSuspensionPage', () => {
   const page = (extra: Record<string, unknown> = {}) => ({ items: [item()], next: { adverseAt: '2026-12-01T10:00:00.123456Z', intentId: I2 }, ...extra });
   const items = (x: unknown) => {
@@ -285,6 +382,61 @@ describe('the parsers accept the routes\' real bodies', () => {
     expect(parsed.operations.map((o) => [o.opKey, o.adverseCount])).toEqual([['manage_services:restart', 51]]);
     // The route's approved-but-never-sent count is read, and kept out of "failed".
     expect(parsed.totals).toMatchObject({ notRunOther: 1, failed: 50 });
+  });
+
+  it('GET report: an organization with no promotion yet shows its progress and no current promotion', () => {
+    const parsed = parseWispTrustReport(reportFixture.body.data);
+    if (!parsed || 'withheld' in parsed) throw new Error('expected a report');
+    expect(parsed.operations[0]!.promotion).toEqual({
+      creditedHeld: 0,
+      bar: 20,
+      earliestCreditedAt: null,
+      blockedReason: 'below_assessment_threshold',
+      current: null,
+      actingAvailable: false,
+    });
+  });
+
+  it('GET report: a quiet organization with a valid promotion', () => {
+    const parsed = parseWispTrustReport(promotedFixture.body.data);
+    if (!parsed || 'withheld' in parsed) throw new Error('expected a report');
+    expect(parsed.droppedOperations).toBe(0);
+    expect(parsed.operations.map((o) => o.opKey)).toEqual(['manage_services:restart']);
+    expect(parsed.operations[0]!.promotion).toEqual({
+      creditedHeld: 0,
+      bar: 6,
+      earliestCreditedAt: null,
+      blockedReason: 'below_assessment_threshold',
+      current: {
+        id: '821887b1-f873-477d-92bb-ec272996fa3f',
+        promotedAt: '2026-12-02T03:43:05.996Z',
+        requestedBy: 'Requesting operator',
+        approvedBy: 'Approving operator',
+        valid: true,
+        invalidBy: null,
+      },
+      actingAvailable: false,
+    });
+  });
+
+  it('GET report: a promotion a later failure ended', () => {
+    const parsed = parseWispTrustReport(promotionInvalidFixture.body.data);
+    if (!parsed || 'withheld' in parsed) throw new Error('expected a report');
+    expect(parsed.operations[0]!.promotion).toEqual({
+      creditedHeld: 0,
+      bar: 6,
+      earliestCreditedAt: null,
+      blockedReason: 'below_assessment_threshold',
+      current: {
+        id: '1d2c6e80-f383-4748-8874-6a6d4c7c306c',
+        promotedAt: '2026-12-02T03:43:06.504Z',
+        requestedBy: 'Requesting operator',
+        approvedBy: 'Approving operator',
+        valid: false,
+        invalidBy: 'adverse_after',
+      },
+      actingAvailable: false,
+    });
   });
 
   it('GET suspensions: a full page with its cursor, then the last page', () => {

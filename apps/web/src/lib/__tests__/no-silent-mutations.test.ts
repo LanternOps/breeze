@@ -234,6 +234,9 @@ const TARGET_GLOBS = [
   // The section is listed too, so a mutation added there is caught.
   'src/components/aiAgents/WispTrustAcknowledgeDialog.tsx',
   'src/components/aiAgents/WispTrustSection.tsx',
+  // W03a (#12956): requesting and removing a Wisp promotion; a silent failure
+  // would leave a person believing a promotion was requested or removed.
+  'src/components/aiAgents/WispTrustPromotion.tsx',
   'src/components/devices/DeviceInfoTab.tsx',
   // Metric anomaly episodes W04: card actions (dismiss/resolve/promote/unsnooze)
   // are the only mutation surface for the rewritten panel.
