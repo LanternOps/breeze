@@ -69,6 +69,8 @@ var wallpaperStateDir = config.ProcessDataDir
 // GetWallpaperManager returns the package-level singleton WallpaperManager.
 // On first call, it checks for a leftover recovery file and restores the
 // wallpaper if this process (or an earlier run of it) crashed mid-session.
+// A process that cannot restore a wallpaper (the Windows service, #13043)
+// skips that and leaves every record for a process that can.
 func GetWallpaperManager() *WallpaperManager {
 	wallpaperMgrOnce.Do(func() {
 		wallpaperMgrInstance = newWallpaperManager(newWallpaperBackend())
@@ -77,11 +79,20 @@ func GetWallpaperManager() *WallpaperManager {
 }
 
 // newWallpaperManager builds a manager whose recovery record lives in the
-// resolved state dir and runs crash recovery from it.
+// resolved state dir, named for the record's owner, and runs crash recovery
+// from it. A process that cannot restore gets no record path at all: it
+// neither reads, counts, rewrites nor writes a record (#13043).
 func newWallpaperManager(backend wallpaperBackend) *WallpaperManager {
-	mgr := &WallpaperManager{
-		backend:      backend,
-		recoveryPath: filepath.Join(wallpaperStateDir(), wallpaperRecoveryFile),
+	mgr := &WallpaperManager{backend: backend}
+	owner, canRestore := wallpaperRecordOwner()
+	if !canRestore {
+		slog.Info("Wallpaper crash recovery skipped: this process has no user desktop; the user's session helper recovers it")
+		return mgr
+	}
+	dir := wallpaperStateDir()
+	mgr.recoveryPath = filepath.Join(dir, wallpaperRecordName(owner))
+	if owner != "" {
+		adoptLegacyWallpaperRecord(dir, mgr.recoveryPath)
 	}
 	mgr.recoverIfNeeded()
 	return mgr
@@ -182,7 +193,12 @@ func (m *WallpaperManager) Restore() error {
 // recoverIfNeeded checks for a leftover recovery file from a crash and
 // restores the wallpaper if found. A failed Restore keeps the record (the
 // next start retries) and remembers the original for the next Suppress.
+// A failure caused by this process having no interactive desktop is not an
+// attempt: the record is left exactly as it was (#13043).
 func (m *WallpaperManager) recoverIfNeeded() {
+	if m.recoveryPath == "" {
+		return
+	}
 	data, err := os.ReadFile(m.recoveryPath)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -206,6 +222,12 @@ func (m *WallpaperManager) recoverIfNeeded() {
 
 	slog.Info("Recovering wallpaper from previous crash", "path", state.WallpaperPath)
 	if err := m.backend.Restore(&state); err != nil {
+		if errors.Is(err, errWallpaperNoInteractiveDesktop) {
+			slog.Warn("Cannot recover wallpaper from this process; keeping the record, uncounted, for the user's session",
+				"path", m.recoveryPath, "attempts", state.RecoveryAttempts, "error", err.Error())
+			m.pendingRecovery = &state
+			return
+		}
 		state.RecoveryAttempts++
 		if state.RecoveryAttempts >= maxWallpaperRecoveryAttempts {
 			slog.Warn("Failed to recover wallpaper; giving up and removing the record",
@@ -228,12 +250,20 @@ func (m *WallpaperManager) recoverIfNeeded() {
 // removeRecoveryRecord deletes the record, warning when it cannot: a record
 // that will not go away is re-restored on every start.
 func (m *WallpaperManager) removeRecoveryRecord() {
+	if m.recoveryPath == "" {
+		return
+	}
 	if err := os.Remove(m.recoveryPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		slog.Warn("Failed to remove wallpaper recovery record", "path", m.recoveryPath, "error", err.Error())
 	}
 }
 
+// writeRecoveryFile is a no-op for a manager with no record path: a process
+// that cannot restore writes no record (#13043).
 func (m *WallpaperManager) writeRecoveryFile(state *WallpaperState) error {
+	if m.recoveryPath == "" {
+		return nil
+	}
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err
@@ -246,5 +276,8 @@ func (m *WallpaperManager) writeRecoveryFile(state *WallpaperState) error {
 }
 
 func (m *WallpaperManager) deleteRecoveryFile() error {
+	if m.recoveryPath == "" {
+		return nil
+	}
 	return os.Remove(m.recoveryPath)
 }

@@ -2394,6 +2394,13 @@ func runHelperProcessWith(name string, role ipc.HelperRole, context, binaryKind 
 
 	logProcessStartup(currentProcessStartup("user-helper", role, false))
 
+	// Put back a wallpaper a reboot or crash mid-session left black (#13043).
+	// Runs after logging is set up so the outcome reaches Agent Logs, and
+	// under the panic recovery above.
+	if helperRecoversWallpaper(runtime.GOOS, role, context) {
+		_ = desktop.GetWallpaperManager()
+	}
+
 	// Handle shutdown signals via a done channel so multiple selects
 	// can observe the shutdown without racing on a buffered sigChan.
 	sigChan := make(chan os.Signal, 1)
