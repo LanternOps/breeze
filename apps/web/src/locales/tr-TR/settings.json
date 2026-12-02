@@ -3714,7 +3714,8 @@
           "needs_partner_baseline": "Önce her organizasyon için bir temel çizgi belirlenmesi gerekir.",
           "has_failures": "Tutuldu: yakın zamanlı bir deneme başarısız oldu veya kalıcı olmadı.",
           "below_assessment_threshold": "Henüz yeterli doğrulanmış düzeltme yok.",
-          "too_recent": "İlk doğrulanmış düzeltme çok yeni."
+          "too_recent": "İlk doğrulanmış düzeltme çok yeni.",
+          "not_pilot": "Şimdilik yalnızca bir hizmetin yeniden başlatılması terfi ettirilebilir."
         }
       },
       "suspended": {

@@ -3714,7 +3714,8 @@
           "needs_partner_baseline": "Il faut d’abord définir une base de référence pour chaque organisation.",
           "has_failures": "Retenue : une tentative récente a échoué ou n’a pas tenu.",
           "below_assessment_threshold": "Pas encore assez de corrections vérifiées.",
-          "too_recent": "La première correction vérifiée est trop récente."
+          "too_recent": "La première correction vérifiée est trop récente.",
+          "not_pilot": "Pour l’instant, seul le redémarrage d’un service peut être promu."
         }
       },
       "suspended": {

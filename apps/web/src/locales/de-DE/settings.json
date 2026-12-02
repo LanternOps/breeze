@@ -3714,7 +3714,8 @@
           "needs_partner_baseline": "Zuerst muss für jede Organisation eine Baseline festgelegt werden.",
           "has_failures": "Zurückgehalten: Ein neuerer Versuch ist fehlgeschlagen oder hat nicht gewirkt.",
           "below_assessment_threshold": "Noch nicht genügend verifizierte Korrekturen.",
-          "too_recent": "Die erste verifizierte Korrektur liegt noch zu kurz zurück."
+          "too_recent": "Die erste verifizierte Korrektur liegt noch zu kurz zurück.",
+          "not_pilot": "Vorerst kann nur der Neustart eines Dienstes hochgestuft werden."
         }
       },
       "suspended": {

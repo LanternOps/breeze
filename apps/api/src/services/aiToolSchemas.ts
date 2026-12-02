@@ -1047,8 +1047,11 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   // Creation sets it from the authenticated org and rejects
   // `args.orgId !== intent.orgId`; the executor re-asserts the same equality
   // under the graduation lock before writing. See aiToolsAiAgentGovernance.ts.
-  // Keys mirror the tool's advertised input_schema exactly; a key Zod does not
-  // know is refused as an unknown argument (#11861; was stripped, #2814).
+  // Keys mirror the tool's advertised input_schema, plus the server-only
+  // `lane` (set by the promote route, re-validated at release, never
+  // advertised; a model that sends it is told where to request a Wisp
+  // promotion, aiSdkToolArgGuard.ts). A key Zod does not know is refused as
+  // an unknown argument (#11861; was stripped, #2814).
   manage_ai_agents: z.object({
     action: z.enum(['authorize_supervised_key']),
     kind: z.enum(AI_AGENT_ACTING_KINDS),

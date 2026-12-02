@@ -3714,7 +3714,8 @@
           "needs_partner_baseline": "Antes, é preciso definir uma linha de base para cada organização.",
           "has_failures": "Retida: uma tentativa recente falhou ou não funcionou.",
           "below_assessment_threshold": "Ainda não há correções verificadas suficientes.",
-          "too_recent": "A primeira correção verificada é recente demais."
+          "too_recent": "A primeira correção verificada é recente demais.",
+          "not_pilot": "Por enquanto, só a reinicialização de um serviço pode ser promovida."
         }
       },
       "suspended": {
