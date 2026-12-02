@@ -53,12 +53,12 @@ vi.mock('../../db', () => ({
 }));
 
 vi.mock('../../db/schema', () => ({
-  backupProviderConnections: { id: 'id', partnerId: 'partner_id', name: 'name' },
+  backupProviderConnections: { id: 'id', partnerId: 'partner_id', name: 'name', lastSyncAt: 'last_sync_at' },
   backupProviderCustomers: {
     id: 'id', connectionId: 'connection_id', partnerId: 'partner_id', orgId: 'org_id',
     vendorCustomerId: 'vendor_customer_id', vendorCustomerName: 'vendor_customer_name',
     vendorLevel: 'vendor_level', vendorExternalCode: 'vendor_external_code',
-    mappingSource: 'mapping_source', deviceCount: 'device_count', lastSeenAt: 'last_seen_at',
+    mappingSource: 'mapping_source', deviceCount: 'device_count', lastSeenAt: 'last_seen_at', updatedAt: 'updated_at',
   },
   organizations: { id: 'id', name: 'name', partnerId: 'partner_id' },
 }));
@@ -221,6 +221,80 @@ describe('backup provider customer routes', () => {
       // The unmapped summary is what stops a partner-wide view implying complete
       // vendor coverage (spec, Non-goals).
       expect(body.summary).toEqual({ customers: 2, unmappedCustomers: 1, unmappedDeviceCount: 7, suggestedCustomers: 0 });
+    });
+
+    describe('countState (#12934)', () => {
+      const SYNC = new Date('2026-12-01T10:00:00.000Z');
+      const SEEN = new Date('2026-12-01T09:59:58.000Z');
+      const OLD = new Date('2026-12-01T08:59:58.000Z');
+      const row = (id: string, o: Record<string, unknown> = {}) => ({
+        id, vendorCustomerId: id, vendorCustomerName: id, vendorLevel: null, vendorExternalCode: null,
+        orgId: ORG_ID, orgName: 'Acme', mappingSource: 'manual', deviceCount: 3,
+        lastSeenAt: SEEN, updatedAt: SEEN, ...o,
+      });
+      const states = async () => {
+        const res = await app.request(`/backup/providers/connections/${CONNECTION_ID}/customers`);
+        const body = await res.json();
+        return Object.fromEntries(body.data.map((r: any) => [r.id, r.countState]));
+      };
+
+      it('reports ready for a refreshed customer, including a real zero', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: SYNC }];
+        dbState.customers = [row('a'), row('zero', { deviceCount: 0 })];
+        expect(await states()).toEqual({ a: 'ready', zero: 'ready' });
+      });
+
+      it('reports pending_sync for a customer remapped after the last sync', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: SYNC }];
+        dbState.customers = [row('a'), row('remapped', { deviceCount: 0, updatedAt: new Date('2026-12-01T10:05:00.000Z') })];
+        expect(await states()).toEqual({ a: 'ready', remapped: 'pending_sync' });
+      });
+
+      it('reports last_sync_failed for a customer the last sync did not refresh', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: SYNC }];
+        dbState.customers = [row('a'), row('failed', { lastSeenAt: OLD, updatedAt: OLD })];
+        expect(await states()).toEqual({ a: 'ready', failed: 'last_sync_failed' });
+      });
+
+      it('flags failed customers even when every customer was skipped', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: SYNC }];
+        dbState.customers = [row('x', { lastSeenAt: OLD, updatedAt: OLD }), row('y', { lastSeenAt: OLD, updatedAt: OLD })];
+        expect(await states()).toEqual({ x: 'last_sync_failed', y: 'last_sync_failed' });
+      });
+
+      it('pending_sync wins over last_sync_failed for a remapped, previously skipped customer', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: SYNC }];
+        dbState.customers = [row('r', { lastSeenAt: OLD, updatedAt: new Date('2026-12-01T10:05:00.000Z') })];
+        expect(await states()).toEqual({ r: 'pending_sync' });
+      });
+
+      it('treats updated_at equal to last_sync_at as ready and one ms later as pending', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: SYNC }];
+        dbState.customers = [
+          row('eq', { updatedAt: SYNC }),
+          row('after', { updatedAt: new Date(SYNC.getTime() + 1) }),
+        ];
+        expect(await states()).toEqual({ eq: 'ready', after: 'pending_sync' });
+      });
+
+      it('does not return the internal updatedAt column', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: SYNC }];
+        dbState.customers = [row('a')];
+        const res = await app.request(`/backup/providers/connections/${CONNECTION_ID}/customers`);
+        expect((await res.json()).data[0]).not.toHaveProperty('updatedAt');
+      });
+
+      it('reports pending_sync when the connection has never completed a sync', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: null }];
+        dbState.customers = [row('a')];
+        expect(await states()).toEqual({ a: 'pending_sync' });
+      });
+
+      it('reports pending_sync for a customer never synced', async () => {
+        dbState.connections = [{ id: CONNECTION_ID, lastSyncAt: null }];
+        dbState.customers = [row('new', { lastSeenAt: null })];
+        expect(await states()).toEqual({ new: 'pending_sync' });
+      });
     });
 
     it('404s for a connection outside the caller partner', async () => {
