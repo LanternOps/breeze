@@ -74,7 +74,7 @@ func TestVCLibsDirPicksHighestNumericVersionOfMatchingArch(t *testing.T) {
 	if !ok || got != want {
 		t.Fatalf("VCLibsDir = %q,%v want %q,true", got, ok, want)
 	}
-	wantPattern := winAppsRoot + `\Microsoft.VCLibs.140.00.UWPDesktop_*__8wekyb3d8bbwe`
+	wantPattern := winAppsRoot + `\` + FoldGlob(`Microsoft.VCLibs.140.00.UWPDesktop_*__8wekyb3d8bbwe`)
 	if len(patterns) != 1 || patterns[0] != wantPattern {
 		t.Fatalf("glob patterns = %q, want [%q]", patterns, wantPattern)
 	}
@@ -265,5 +265,63 @@ func TestApplyKeepsCallerEnv(t *testing.T) {
 	sep := string(os.PathListSeparator)
 	if !reflect.DeepEqual(cmd.Env, []string{"FOO=bar", "PATH=" + dirs[0] + sep + "/opt/bin"}) {
 		t.Fatalf("Env = %q", cmd.Env)
+	}
+}
+
+func TestFoldGlobMatchesAnyCasingAndNothingElse(t *testing.T) {
+	pat := FoldGlob(`Microsoft.DesktopAppInstaller_*__8wekyb3d8bbwe`)
+	for _, name := range []string{
+		`Microsoft.DesktopAppInstaller_1.30.310.0_x64__8wekyb3d8bbwe`,
+		`microsoft.desktopappinstaller_1.30.310.0_x64__8wekyb3d8bbwe`,
+		`MICROSOFT.DESKTOPAPPINSTALLER_1.30.310.0_X64__8WEKYB3D8BBWE`,
+	} {
+		if ok, err := filepath.Match(pat, name); err != nil || !ok {
+			t.Errorf("Match(%q, %q) = %v, %v; want true", pat, name, ok, err)
+		}
+	}
+	for _, name := range []string{
+		`Microsoft.DesktopAppInstallerX1.30.310.0_x64__8wekyb3d8bbwe`,
+		`Microsoft.VCLibs.140.00.UWPDesktop_14.0.33728.0_x64__8wekyb3d8bbwe`,
+		`Microsoft.DesktopAppInstaller_1.30.310.0_x64__other`,
+	} {
+		if ok, _ := filepath.Match(pat, name); ok {
+			t.Errorf("Match(%q, %q) = true; want false", pat, name)
+		}
+	}
+}
+
+func TestParseAppInstallerDirAnyCasing(t *testing.T) {
+	ver, arch, ok := ParseAppInstallerDir(`microsoft.desktopappinstaller_1.30.310.0_x64__8wekyb3d8bbwe`)
+	if !ok || ver != "1.30.310.0" || arch != "x64" {
+		t.Fatalf("lowercase = %q,%q,%v want 1.30.310.0,x64,true", ver, arch, ok)
+	}
+	ver, arch, ok = ParseAppInstallerDir(`MICROSOFT.DESKTOPAPPINSTALLER_1.30.310.0_ARM64__8WEKYB3D8BBWE`)
+	if !ok || ver != "1.30.310.0" || arch != "arm64" {
+		t.Fatalf("uppercase = %q,%q,%v want 1.30.310.0,arm64,true", ver, arch, ok)
+	}
+	if _, _, ok := ParseAppInstallerDir(`microsoft.desktopappinstaller_1.30.310.0_neutral_split.language-en__8wekyb3d8bbwe`); ok {
+		t.Fatal("lowercase neutral/split package must still be rejected")
+	}
+}
+
+// #12856: the App Installer and VCLibs directories are lowercase on disk. A
+// real tree on a case-sensitive filesystem proves the glob itself folds case.
+func TestApplyFindsLowercaseFrameworkDirs(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "WindowsApps")
+	appDir := filepath.Join(root, "microsoft.desktopappinstaller_1.30.310.0_x64__8wekyb3d8bbwe")
+	vcDir := filepath.Join(root, "microsoft.vclibs.140.00.uwpdesktop_14.0.33728.0_x64__8wekyb3d8bbwe")
+	for _, d := range []string{appDir, vcDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wingetPath := filepath.Join(appDir, "winget.exe")
+	if err := os.WriteFile(wingetPath, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "/usr/bin")
+	got := envPath(Apply(exec.Command(wingetPath)).Env)
+	if want := vcDir + string(os.PathListSeparator) + "/usr/bin"; got != want {
+		t.Fatalf("child PATH = %q want %q", got, want)
 	}
 }

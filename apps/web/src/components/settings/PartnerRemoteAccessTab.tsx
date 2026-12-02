@@ -11,6 +11,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
+import { randomUuid } from '@/lib/randomUuid';
 
 const SCHEME_PREFIX = /^[a-zA-Z][a-zA-Z0-9+.\-]*:/;
 
@@ -41,10 +42,10 @@ type Props = {
 };
 
 function makeProviderId(): string {
-  // crypto.randomUUID is widely supported in the browsers Breeze targets and
-  // gives a 122-bit-entropy id; Math.random().toString(36).slice(2,10) gave
+  // randomUuid gives a 122-bit-entropy id on any origin, including plain HTTP
+  // (#12802); Math.random().toString(36).slice(2,10) gave
   // ~48 bits and is collidable on large provider lists (issue #714).
-  return `provider-${crypto.randomUUID()}`;
+  return `provider-${randomUuid()}`;
 }
 
 function emptyProvider(): RemoteAccessProvider {

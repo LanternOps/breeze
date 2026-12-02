@@ -82,6 +82,23 @@ describe('bulkIndexToEndpoint', () => {
     expect(result).toEqual({ indexed: 0, errors: 2 });
   });
 
+  it('reports a dropped oversize-reply batch to the error tracker, like the other terminal drops (#12823)', async () => {
+    const tooLarge = new ResponseTooLargeError(8 * 1024 * 1024);
+    safeFetchMock.mockRejectedValue(tooLarge);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await bulkIndexToEndpoint(baseConfig, [event], 'org-1');
+
+      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+      expect(captureExceptionMock).toHaveBeenCalledWith(tooLarge);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('dropping batch'));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('org=org-1'));
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it('POSTs idempotent NDJSON to the /_bulk endpoint via safeFetch', async () => {
     safeFetchMock.mockResolvedValue(okBulkResponse());
 

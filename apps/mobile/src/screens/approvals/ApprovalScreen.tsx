@@ -299,6 +299,7 @@ export function ApprovalScreen() {
   function messageForDecisionError(code: string, verb: 'Approve' | 'Deny', secondFactor = false): string {
     if (code === 'ALREADY_DECIDED') return 'Already decided elsewhere.';
     if (code === 'EXPIRED') return 'This request expired.';
+    if (code === 'TARGET_REMOVED') return 'The device, session or request this approval was for has been removed.';
     const reauthMessage = secondFactor ? secondFactorErrorMessage(code) : reauthErrorMessage(code);
     if (reauthMessage) return reauthMessage;
     return `${verb} failed. Try again.`;

@@ -50,7 +50,7 @@ export interface RenderPartnerEmailArgs {
   /** A notice variant (e.g. payment_failed 'confirm'): picks that variant's default
    * subject, heading, button and body. A partner's saved override still wins. */
   variant?: string;
-  /** Customer-facing ticket number (tickets.ticket_number, never internal_number) / subject used only to build default subject lines. */
+  /** Customer-facing ticket number (`customerTicketNumber`: the T-number, else ticket_number, #12865) / subject used only to build default subject lines. */
   ticketNumber?: string | null;
   ticketSubject?: string;
   /**

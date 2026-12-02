@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { wispGrantRevisions, wispGrants } from '../../db/schema';
@@ -130,7 +132,7 @@ const grantRow = (o: Record<string, unknown> = {}) => ({
   id: 'g1', partnerId: PARTNER, orgId: null, grantorUserId: USER, grantee: 'wisp', currentRevisionId: 'r1',
   status: 'active', pausedReason: null, pausedAt: null, revokedAt: null, revokedByUserId: null,
   expiresAt: new Date(Date.now() + 30 * 86_400_000), budgetCentsPerDay: 200, floorTickMinutes: 30,
-  createdAt: new Date(), updatedAt: new Date(), ...o,
+  assessmentAutonomy: 'ask', createdAt: new Date(), updatedAt: new Date(), ...o,
 });
 
 const callsOf = (op: string) => h.calls.filter((c) => c.op === op);
@@ -835,5 +837,185 @@ describe('unattended reads (#10973): default off, step-up to enable, grantor-onl
     h.results.push([]); // revision not flagged
     const [g] = await listGrants({ auth: auth(), view: 'mine' });
     expect(g).toMatchObject({ unattendedReads: false, unattendedReadsPinned: false });
+  });
+});
+
+describe('assessment autonomy (#12956 W01): the grantor sets the level in settings', () => {
+  it.each([
+    ['ask', 'record_only'],
+    ['record_only', 'ask'],
+  ] as const)('the grantor moves it %s → %s with no step-up, and the audit records from/to', async (from, to) => {
+    h.results.push([grantRow({ assessmentAutonomy: from })], [grantRow({ assessmentAutonomy: to })]);
+    const g = await updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { assessmentAutonomy: to } });
+    expect(g.assessmentAutonomy).toBe(to);
+    expect(setsApplied()[0]).toEqual({ assessmentAutonomy: to });
+    expect(h.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(h.createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'wisp.grant.settings_changed',
+      details: expect.objectContaining({
+        from: expect.objectContaining({ assessmentAutonomy: from }),
+        to: expect.objectContaining({ assessmentAutonomy: to }),
+      }),
+    }));
+  });
+
+  it.each(['record_only', 'ask'] as const)('a partner admin who is not the grantor may not set it to %s (pause and revoke are their brakes); nothing written', async (level) => {
+    h.results.push([grantRow({ grantorUserId: ADMIN, assessmentAutonomy: level === 'ask' ? 'record_only' : 'ask' })]);
+    await expect(updateGrantSettings({ auth: auth({ partnerOrgAccess: 'all' }), grantId: 'g1', patch: { assessmentAutonomy: level } }))
+      .rejects.toMatchObject({ code: 'forbidden' });
+    expect(callsOf('update')).toHaveLength(0);
+    expect(h.createAuditLogAsync).not.toHaveBeenCalled();
+  });
+
+  it.each(['act_within_policy', 'full_auto'])('a direct service call with %s (not selectable in this wave) is refused before any read or write', async (level) => {
+    await expect(updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { assessmentAutonomy: level as never } }))
+      .rejects.toMatchObject({ code: 'settings_out_of_bounds' });
+    expect(callsOf('select')).toHaveLength(0);
+    expect(callsOf('update')).toHaveLength(0);
+  });
+
+  it('a partner admin bundling the level with a budget change is refused whole: nothing written', async () => {
+    h.results.push([grantRow({ grantorUserId: ADMIN })]);
+    await expect(updateGrantSettings({ auth: auth({ partnerOrgAccess: 'all' }), grantId: 'g1', patch: { budgetCentsPerDay: 500, assessmentAutonomy: 'record_only' } }))
+      .rejects.toMatchObject({ code: 'forbidden' });
+    expect(callsOf('update')).toHaveLength(0);
+  });
+
+  it('a change that does not touch the level leaves it out of the audit from/to', async () => {
+    h.results.push([grantRow()], [grantRow({ floorTickMinutes: 60 })]);
+    await updateGrantSettings({ auth: auth(), grantId: 'g1', patch: { floorTickMinutes: 60 } });
+    const details = h.createAuditLogAsync.mock.calls[0]![0].details as { from: object; to: object };
+    expect(details.from).not.toHaveProperty('assessmentAutonomy');
+    expect(details.to).not.toHaveProperty('assessmentAutonomy');
+  });
+
+  it('a grant carries its live level; a value outside the four reads as the lowest', async () => {
+    h.results.push([
+      grantRow({ id: 'a', currentRevisionId: null, assessmentAutonomy: 'record_only' }),
+      grantRow({ id: 'b', currentRevisionId: null, assessmentAutonomy: 'ask' }),
+      grantRow({ id: 'c', currentRevisionId: null, assessmentAutonomy: 'bogus' }),
+    ]);
+    const grants = await listGrants({ auth: auth(), view: 'mine' });
+    expect(grants.map((g) => [g.id, g.assessmentAutonomy])).toEqual([['a', 'record_only'], ['b', 'ask'], ['c', 'record_only']]);
+  });
+});
+
+describe('assessment autonomy (#12956 W01): no revision writer pins a level', () => {
+  const scope = { partnerId: PARTNER, orgId: null };
+  const revisionSnapshots = () => valuesInserted()
+    .filter((v) => 'ceilingSnapshot' in v)
+    .map((v) => v.ceilingSnapshot as Record<string, unknown>);
+
+  it('createGrant and refreshGrant (with and without unattended reads) never pin a level', async () => {
+    const writes: Array<[string, () => Promise<unknown>]> = [
+      ['createGrant', () => {
+        h.results.push([grantRow({ currentRevisionId: null })], [{ id: 'r1' }], [grantRow()]);
+        return createGrant({ auth: auth(), scope, stepUpGrantId: 'step-1' });
+      }],
+      ['refreshGrant', () => {
+        h.results.push([grantRow()], [{ maxRevision: 1 }], [{ id: 'r2' }], [grantRow({ currentRevisionId: 'r2' })]);
+        return refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1' });
+      }],
+      ['refreshGrant + unattendedReads', () => {
+        h.results.push([grantRow()], [{ maxRevision: 1 }], [{ id: 'r2' }], [grantRow({ currentRevisionId: 'r2', unattendedReads: true })]);
+        return refreshGrant({ auth: auth(), grantId: 'g1', stepUpGrantId: 'step-1', unattendedReads: true });
+      }],
+    ];
+    for (const [label, write] of writes) {
+      h.results.length = 0;
+      h.calls.length = 0;
+      await write();
+      const snapshots = revisionSnapshots();
+      expect(snapshots, label).toHaveLength(1);
+      expect(snapshots[0], label).not.toHaveProperty('assessmentAutonomy');
+    }
+  });
+
+  it('the preview a step-up binds to never pins a level either', async () => {
+    for (const extra of [{}, { unattendedReads: true as const }]) {
+      const preview = await previewGrantCeiling({ auth: auth(), scope, ...extra });
+      expect(preview.ceilingSnapshot).not.toHaveProperty('assessmentAutonomy');
+    }
+  });
+
+  it('services/wisp/grants.ts holds the only two wisp_grant_revisions inserts (a third writer is a review decision)', () => {
+    const SRC = path.resolve(__dirname, '..', '..');
+    const EE = path.resolve(SRC, '..', '..', '..', 'ee');
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) {
+          if (name === '__tests__' || name === 'node_modules' || name === 'dist') continue;
+          walk(full, out);
+        } else if (name.endsWith('.ts') && !/\.(test|spec)\.ts$/.test(name) && !name.endsWith('.d.ts')) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+    const files = [...walk(SRC), ...(existsSync(EE) ? walk(EE) : [])];
+    expect(files.length).toBeGreaterThan(100);
+    const INSERT = /\binsert\(\s*(?:\w+\.)?wispGrantRevisions\s*\)|\bINSERT\s+INTO\s+(?:public\.)?wisp_grant_revisions\b/gi;
+    const counts: Record<string, number> = {};
+    for (const file of files) {
+      const n = readFileSync(file, 'utf8').match(INSERT)?.length ?? 0;
+      if (n > 0) counts[path.relative(SRC, file)] = n;
+    }
+    expect(counts).toEqual({ [path.join('services', 'wisp', 'grants.ts')]: 2 });
+  });
+
+  it("services/wisp/grants.ts updateGrantSettings is the only writer of a grant's assessment autonomy", () => {
+    const SRC = path.resolve(__dirname, '..', '..');
+    const EE = path.resolve(SRC, '..', '..', '..', 'ee');
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) {
+          if (name === '__tests__' || name === 'node_modules' || name === 'dist') continue;
+          walk(full, out);
+        } else if (name.endsWith('.ts') && !/\.(test|spec)\.ts$/.test(name) && !name.endsWith('.d.ts')) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+    /** The balanced-paren argument text starting at `open` (the index just after a `(`). */
+    const argAt = (src: string, open: number): string => {
+      let depth = 1;
+      let i = open;
+      while (i < src.length && depth > 0) {
+        if (src[i] === '(') depth += 1;
+        else if (src[i] === ')') depth -= 1;
+        i += 1;
+      }
+      return src.slice(open, i - 1);
+    };
+    const enclosingFunction = (src: string, at: number): string =>
+      [...src.slice(0, at).matchAll(/(?:async\s+)?function\s+(\w+)/g)].at(-1)?.[1] ?? '<module>';
+
+    const files = [...walk(SRC), ...(existsSync(EE) ? walk(EE) : [])];
+    expect(files.length).toBeGreaterThan(100);
+    const UPDATE = /\bupdate\(\s*(?:\w+\.)?wispGrants\s*\)\s*\.set\(/g;
+    const RAW = /\bUPDATE\s+(?:public\.)?wisp_grants\b[^;`]*?\bassessment_autonomy\b/gi;
+    const writers: string[] = [];
+    let updates = 0;
+    for (const file of files) {
+      const src = readFileSync(file, 'utf8');
+      const rel = path.relative(SRC, file);
+      for (const m of src.matchAll(UPDATE)) {
+        updates += 1;
+        const arg = argAt(src, m.index! + m[0].length).trim();
+        // An inline object names the column itself; an identifier is followed
+        // to its own assignments in the same file.
+        const writes = /^\w+$/.test(arg)
+          ? new RegExp(`\\b${arg}\\.assessmentAutonomy\\s*=|\\b${arg}\\b[^=;]*=\\s*\\{[^;]*\\bassessmentAutonomy\\b`).test(src)
+          : /\bassessmentAutonomy\b/.test(arg);
+        if (writes) writers.push(`${rel}:${enclosingFunction(src, m.index!)}`);
+      }
+      for (const m of src.matchAll(RAW)) writers.push(`${rel}:${enclosingFunction(src, m.index!)}`);
+    }
+    // Guard against a vacuous pass: the scan must see the grant updates.
+    expect(updates).toBeGreaterThanOrEqual(5);
+    expect(writers).toEqual([`${path.join('services', 'wisp', 'grants.ts')}:updateGrantSettings`]);
   });
 });

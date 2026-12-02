@@ -14,7 +14,7 @@
  */
 import './setup';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { getTestDb } from './setup';
@@ -470,7 +470,16 @@ describe('parked-device purge', () => {
 });
 
 describe('incident actions', () => {
-  it('the partner switch defaults off, persists, and only takes effect with the platform flag on', async () => {
+  const originalPlatformFlag = process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED;
+  beforeEach(() => {
+    process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'true';
+  });
+  afterEach(() => {
+    if (originalPlatformFlag === undefined) delete process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED;
+    else process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = originalPlatformFlag;
+  });
+
+  it('the partner switch defaults off, persists, only takes effect with the platform flag on, and only turns on with it', async () => {
     const original = process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED;
     try {
       process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'true';
@@ -479,7 +488,13 @@ describe('incident actions', () => {
       expect(await isDeployKeyEnrollmentEnabled(partnerId)).toBe(true);
       process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'false';
       expect(await isDeployKeyEnrollmentEnabled(partnerId)).toBe(false);
+      // With the platform flag off the switch can be turned off, never on.
+      expect(await setDeployKeyEnrollmentSwitch({ partnerId, enabled: false, stepUp: null })).toEqual({ previous: true, enabled: false });
+      expect(await setDeployKeyEnrollmentSwitch({ partnerId, enabled: true, stepUp: null })).toBe('PLATFORM_DISABLED');
+      const [row] = await getTestDb().select({ enabled: partners.deployKeyEnrollmentEnabled }).from(partners).where(eq(partners.id, partnerId));
+      expect(row!.enabled).toBe(false);
       process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'true';
+      expect(await setDeployKeyEnrollmentSwitch({ partnerId, enabled: true, stepUp: null })).toEqual({ previous: false, enabled: true });
       expect(await setDeployKeyEnrollmentSwitch({ partnerId, enabled: false, stepUp: null })).toEqual({ previous: true, enabled: false });
       expect(await isDeployKeyEnrollmentEnabled(partnerId)).toBe(false);
       expect(await setDeployKeyEnrollmentSwitch({ partnerId: randomUUID(), enabled: true, stepUp: null })).toBeNull();

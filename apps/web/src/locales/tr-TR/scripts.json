@@ -825,7 +825,9 @@
     "approval": {
       "title": "Onay Gerekli",
       "approve": "Onayla",
-      "reject": "Reddet"
+      "reject": "Reddet",
+      "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Onaylar sayfasında onaylayın.",
+      "openInApprovals": "Onaylar'da aç"
     },
     "empty": {
       "title": "Breeze AI",
@@ -979,7 +981,20 @@
         "script_org_mismatch": "Komut dosyası, cihazdan farklı bir kuruluşa ait",
         "os_incompatible": "Komut dosyası bu cihazın işletim sistemiyle uyumlu değil",
         "device_decommissioned": "Cihaz hizmet dışı bırakıldı",
-        "maintenance_suppressed": "Atlandı: cihaz bir bakım penceresinde"
+        "maintenance_suppressed": "Atlandı: cihaz bir bakım penceresinde",
+        "secret_delivery_unavailable": "Bu sunucuda gizli bilgi iletimi yapılandırılmamış (etkin gizli bilgi şifreleme anahtarı yok); komut dosyası çalıştırılmadı",
+        "secrets_unsupported_run_as": "Bu komut dosyası sistem bağlamında çalıştırma gerektiren gizli değişkenler kullanıyor; kullanıcı olarak çalışacak şekilde yapılandırılmış ve çalıştırılmadı",
+        "secret_gate_unavailable": "Sunucu bu cihazın gizli bilgi iletim yeteneğini doğrulayamadı ve bu komut dosyası gizli değişkenler kullanıyor; komut dosyası çalıştırılmadı",
+        "agent_upgrade_required": "Aracı yükseltmesi gerekiyor: bu komut dosyası gizli değişkenler kullanıyor ve cihaz aracısı güvenli gizli bilgi iletimini desteklemiyor; komut dosyası çalıştırılmadı",
+        "agent_upgrade_required_recorded": "Aracı yükseltmesi gerekiyor: bu komut dosyası gizli değişkenler kullanıyor ve cihaz aracısı güvenli gizli bilgi iletimini desteklemiyor; komut dosyası çalıştırılmadı",
+        "unresolved_variables": "Bu komut dosyası bu cihaz için tanımlı olmayan değişkenlere başvuruyor; komut dosyası çalıştırılmadı",
+        "unresolved_parameters": "Bu komut dosyasının doldurulamayan parametreleri var; komut dosyası çalıştırılmadı",
+        "unknown": "Sunucu bu komut dosyasını bu cihazda çalıştırmayı reddetti",
+        "device_offline": "Cihaz çevrimdışı; komut dosyası sıraya alınmadı",
+        "device_pending_assignment": "Cihaz bir kuruluşa atanmayı bekliyor; komut dosyası sıraya alınmadı",
+        "maintenance_check_failed": "Sunucu bu cihazın bakım pencerelerini denetleyemedi; komut dosyası sıraya alınmadı",
+        "insert_failed": "Sunucu bu komut dosyası çalıştırmasını kaydedemedi; komut dosyası sıraya alınmadı",
+        "delivery_cancelled_recorded": "Cihaz artık bu komut dosyasını almaya uygun değil; çalıştırma iptal edildi"
       }
     },
     "confirm": {

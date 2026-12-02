@@ -93,6 +93,7 @@ const TICKET = '00000000-0000-4000-8000-0000000000a9';
 
 function ceiling(o: Partial<GrantCeiling> = {}): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: GRANT, revisionId: REV, partnerId: PARTNER, grantorUserId: GRANTOR, scopeOrgId: null, partnerWide: true,
     orgIds: new Set([ORG]), siteIds: null, permissionKeys: new Set(['*:*']), toolAllowlist: null,
     deniedTools: new Set(), orgTerms: new Map(), status: 'active', ...o,

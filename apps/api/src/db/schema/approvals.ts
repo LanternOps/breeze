@@ -63,8 +63,9 @@ export const approvalRequests = pgTable(
      * `ai_tool_executions` row that the SDK is blocked on via
      * `waitForApproval(executionId, ...)`. Nullable because non-AI
      * sources (helper, MCP step-up, dev seed) still create
-     * approval_requests without an execution row. ON DELETE SET NULL —
-     * orphaned approval rows remain readable for audit.
+     * approval_requests without an execution row. ON DELETE SET NULL; the
+     * `approval_requests_close_on_target_removal` trigger then records the
+     * removal (`targetRemovedAt`, `removedTargetKind`).
      */
     executionId: uuid('execution_id'),
 
@@ -75,8 +76,8 @@ export const approvalRequests = pgTable(
      * the same elevation_request_id; the first approver to decide mirrors the
      * decision onto the elevation (first-wins CAS) and the siblings are
      * expired. Nullable — non-PAM approvals (AI agent, helper, dev seed) never
-     * set it. ON DELETE SET NULL so a purged elevation leaves the approval row
-     * readable for audit (mirrors execution_id).
+     * set it. ON DELETE SET NULL, and the removal is recorded on the row
+     * (mirrors execution_id).
      */
     elevationRequestId: uuid('elevation_request_id'),
 
@@ -98,7 +99,7 @@ export const approvalRequests = pgTable(
      * Diagnostic read grants (migration 2026-12-13-130000): links this
      * fanned-out approval row to the `diagnostic_access_grants` request it
      * decides. Same first-wins shape as elevation_request_id. ON DELETE SET
-     * NULL so a purged grant leaves the decision row readable for audit.
+     * NULL, and the removal is recorded on the row (mirrors execution_id).
      * Mutually exclusive with the other three links
      * (approval_requests_one_source_chk).
      */
@@ -106,6 +107,22 @@ export const approvalRequests = pgTable(
       () => diagnosticAccessGrants.id,
       { onDelete: 'set null' },
     ),
+
+    /**
+     * When the target behind execution_id, elevation_request_id or
+     * diagnostic_access_grant_id was deleted. Set only by the database
+     * (trigger `approval_requests_close_on_target_removal`, migration
+     * 2027-02-02-100000), in the same statement that clears the link; on a
+     * row that migration backfilled, it is the time the migration ran. A
+     * marked row is closed: if it was pending, its `expiresAt` was moved to
+     * the removal time, so the expiry path ends it. No read route returns a
+     * marked row, and no decide path acts on one.
+     * `approval_requests_removed_target_chk` keeps it set together with
+     * `removedTargetKind` and only on a row with no link.
+     */
+    targetRemovedAt: timestamp('target_removed_at', { withTimezone: true }),
+    /** Which kind of target was removed; set with `targetRemovedAt`. */
+    removedTargetKind: text('removed_target_kind').$type<ApprovalRemovedTargetKind>(),
 
     /**
      * What content this decision approved: SHA-256 hex digest bound at
@@ -179,6 +196,9 @@ export const approvalRequests = pgTable(
     // reference). db:check-drift tolerates the column+index match.
   })
 );
+
+/** The `removed_target_kind` values (`approval_requests_removed_target_chk`). */
+export type ApprovalRemovedTargetKind = 'ai_tool_execution' | 'elevation_request' | 'diagnostic_access_grant';
 
 export type ApprovalRequest = typeof approvalRequests.$inferSelect;
 export type NewApprovalRequest = typeof approvalRequests.$inferInsert;

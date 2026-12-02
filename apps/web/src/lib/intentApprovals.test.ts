@@ -382,6 +382,37 @@ describe('decideIntentApproval server rejections', () => {
     expect(toasted.message).not.toMatch(/failed to submit the decision/i);
     expect(toasted.message).toMatch(/partner-level approver/i);
   });
+
+  // #12894: after the expiry reaper closes the row the same decide answers
+  // 409 Already expired, still naming the reason.
+  it.each([
+    [410, 'Expired'],
+    [409, 'Already expired'],
+  ] as const)('toasts the removed-target sentence once for a %i naming target_removed', async (status, error) => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(
+        JSON.stringify({ error, finalStatus: 'expired', reason: 'target_removed' }),
+        { status },
+      ),
+    );
+    const rejection = await decideIntentApproval('ap-1', 'approve').catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(ActionError);
+    expect((rejection as ActionError).status).toBe(status);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toasted = showToast.mock.calls[0][0] as { message: string };
+    expect(toasted.message).toBe('The device, session or request this approval was for has been removed.');
+  });
+
+  it('does not show the removed-target sentence for an ordinary 410 expiry', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Expired', finalStatus: 'expired' }), { status: 410 }),
+    );
+    const rejection = await decideIntentApproval('ap-1', 'deny').catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(ActionError);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toasted = showToast.mock.calls[0][0] as { message: string };
+    expect(toasted.message).not.toMatch(/removed/i);
+  });
 });
 
 /**

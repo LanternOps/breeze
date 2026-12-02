@@ -137,14 +137,14 @@ describe('ticket.approval_requested', () => {
     expect(mails.map((m) => m.to).sort()).toEqual(['approver@customer.example', 'requester@customer.example']);
     const approver = mails.find((m) => m.to === 'approver@customer.example')!;
     const notify = mails.find((m) => m.to === 'requester@customer.example')!;
-    expect(approver.subject).toBe('[TKT-1] Your approval is needed: Server migration');
-    expect(notify.subject).toBe('[TKT-1] Approval requested: Server migration');
-    // #8965: the staff-only internal number never reaches a customer email.
+    expect(approver.subject).toBe('[T-1042] Your approval is needed: Server migration');
+    expect(notify.subject).toBe('[T-1042] Approval requested: Server migration');
     for (const m of mails) {
-      expect(m.subject).not.toContain('T-1042');
-      expect(m.html).not.toContain('T-1042');
+      // #12865: one number, the T-number; the 10-character code is not shown beside it.
+      expect(m.subject).not.toContain('TKT-1');
+      expect(m.html).not.toContain('TKT-1');
     }
-    expect(approver.html).toContain('TKT-1');
+    expect(approver.html).toContain('T-1042');
     expect(approver.html).toContain('Up to 2 h 30 m');
     expect(approver.html).toContain('$375.00');
     expect(approver.html).toContain('Budget 10 h, used 9 h 45 m');
@@ -172,16 +172,23 @@ describe('ticket.approval_requested', () => {
     expect(h.tablesRead).not.toContain('time_entries');
   });
 
+  it('#12865: a ticket without a T-number names itself by its 10-character code', async () => {
+    seed({ ticket: { internalNumber: null } });
+    await handleTicketEvent(requested());
+    const approver = sent().find((m) => m.to === 'approver@customer.example')!;
+    expect(approver.subject).toBe('[TKT-1] Your approval is needed: Server migration');
+  });
+
   it('a partner template override applies to the approver email', async () => {
     seed({ partnerSettings: { emailTemplates: { ticket_approval_requested_approver: {
       subject: 'Please sign off on {{ticket_number}}', heading: null, buttonLabel: 'Open the portal', html: null,
     } } } });
     await handleTicketEvent(requested());
     const approver = sent().find((m) => m.to === 'approver@customer.example')!;
-    expect(approver.subject).toBe('Please sign off on TKT-1');
+    expect(approver.subject).toBe('Please sign off on T-1042');
     expect(approver.html).toContain('Open the portal');
     // The notify template is not touched by the approver override.
-    expect(sent().find((m) => m.to === 'requester@customer.example')!.subject).toBe('[TKT-1] Approval requested: Server migration');
+    expect(sent().find((m) => m.to === 'requester@customer.example')!.subject).toBe('[T-1042] Approval requested: Server migration');
   });
 
   it('with no approver on file, staff get the in-app notice (once per request) and the requester is still told', async () => {
@@ -322,7 +329,7 @@ describe('ticket.approval_decided', () => {
     expect(notices[0]!.dedupeKey).toBe(`ticket-approval:${REQ}:decided:approved:${notices[0]!.userId}`);
     const mails = sent();
     expect(mails.map((m) => m.to).sort()).toEqual(['approver@customer.example', 'requester@customer.example']);
-    expect(mails[0]!.subject).toBe('[TKT-1] Work approval approved: Server migration');
+    expect(mails[0]!.subject).toBe('[T-1042] Work approval approved: Server migration');
   });
 
   it('does not notify the staff member who recorded the decision themselves', async () => {

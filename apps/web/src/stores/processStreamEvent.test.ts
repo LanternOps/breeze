@@ -413,6 +413,44 @@ describe('plan-mode step sequencing under approval-gated ordering', () => {
     expect(patch.activePlan?.currentStepIndex).toBe(0);
   });
 
+  it('a plan approved elsewhere (Approvals page, mobile) turns its review card into the progress bar on plan_step_start', () => {
+    const steps = makeActivePlan().steps;
+    let state: StreamableState = { ...makeState(), pendingPlan: { planId: 'plan-1', steps } };
+    const set: Parameters<typeof processStreamEvent>[1] = (fn) => { state = { ...state, ...fn(state) }; };
+
+    processStreamEvent(
+      { type: 'plan_step_start', planId: 'plan-1', stepIndex: 0, toolName: 'file_operations' },
+      set, () => state, null,
+    );
+
+    expect(state.pendingPlan).toBeNull();
+    expect(state.activePlan).toMatchObject({ planId: 'plan-1', currentStepIndex: 0, status: 'executing' });
+  });
+
+  it('plan_complete for a plan that never started removes its review card', () => {
+    const steps = makeActivePlan().steps;
+    let state: StreamableState = { ...makeState(), pendingPlan: { planId: 'plan-1', steps } };
+    const set: Parameters<typeof processStreamEvent>[1] = (fn) => { state = { ...state, ...fn(state) }; };
+
+    processStreamEvent({ type: 'plan_complete', planId: 'plan-1', status: 'aborted' }, set, () => state, null);
+
+    expect(state.pendingPlan).toBeNull();
+  });
+
+  it('plan_step_start for another plan leaves a pending review card alone', () => {
+    const steps = makeActivePlan().steps;
+    let state: StreamableState = { ...makeState(), pendingPlan: { planId: 'plan-2', steps } };
+    const set: Parameters<typeof processStreamEvent>[1] = (fn) => { state = { ...state, ...fn(state) }; };
+
+    processStreamEvent(
+      { type: 'plan_step_start', planId: 'plan-1', stepIndex: 0, toolName: 'file_operations' },
+      set, () => state, null,
+    );
+
+    expect(state.pendingPlan?.planId).toBe('plan-2');
+    expect(state.activePlan).toBeNull();
+  });
+
   it('plan_step_complete sets step status and advances currentStepIndex to stepIndex + 1', () => {
     const state = { ...makeState(), activePlan: makeActivePlan() };
     let patch: Partial<StreamableState> = {};

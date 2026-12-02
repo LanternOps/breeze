@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
@@ -348,6 +348,35 @@ describe('EnrollmentKeyManager — create form site selector', () => {
     expect(screen.getByLabelText('Expires At (optional)')).toHaveAccessibleDescription(
       expect.stringContaining('Leave blank'),
     );
+  });
+
+  // #12853: with no site select rendered (no sites, or the sites request
+  // failed) the Site <label> pointed its htmlFor at an id nothing carried.
+  it.each([
+    ['the organization has no sites', 'empty', 'This organization has no sites yet.'],
+    ['the sites request fails', 'error', "Couldn't load sites for this organization."],
+  ])('leaves no create-form label pointing at a missing control when %s', async (_case, mode, message) => {
+    seedOrgState({ currentOrgId: 'org-1', organizations: [makeOrg('org-1', 'Org One')] });
+    routeFetch([], []);
+    if (mode === 'error') {
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((rawUrl: unknown, opts?: unknown) =>
+        String(rawUrl ?? '').startsWith('/orgs/sites?')
+          ? Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'boom' }) })
+          : base(rawUrl, opts));
+    }
+    render(<EnrollmentKeyManager />);
+    await screen.findByText(EMPTY);
+
+    fireEvent.click(screen.getByText('Create Key'));
+    await screen.findByText(message);
+
+    expect(screen.queryByTestId('enrollment-key-site-select')).toBeNull();
+    const form = document.querySelector('form')!;
+    expect(within(form).getByText('Site')).toBeInTheDocument();
+    for (const label of Array.from(form.querySelectorAll('label[for]'))) {
+      expect(document.getElementById(label.getAttribute('for')!), `label "${label.textContent}"`).not.toBeNull();
+    }
   });
 
   it('rejects a past expiry inline, sets a min on the input, and does not submit', async () => {

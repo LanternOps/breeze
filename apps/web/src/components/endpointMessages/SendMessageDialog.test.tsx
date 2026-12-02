@@ -88,6 +88,25 @@ describe('SendMessageDialog', () => {
     await screen.findByTestId('send-message-result');
   });
 
+  it('still sends on a non-secure origin where crypto.randomUUID is undefined (#12802)', async () => {
+    const real = globalThis.crypto;
+    vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real), subtle: real.subtle });
+    try {
+      fetchMock.mockResolvedValue(json(okResponse()));
+      const ds = devices(1);
+      render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ds.map((d) => d.id) }} devices={ds} />);
+      await compose();
+      await userEvent.click(screen.getByTestId('send-message-submit'));
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0]![0]).toBe('/endpoint-messages');
+      expect(lastBody().messageId).toMatch(UUID);
+      await screen.findByTestId('send-message-result');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('preview shows exactly the submitted title and body', async () => {
     fetchMock.mockResolvedValue(json(okResponse()));
     const ds = devices(1);

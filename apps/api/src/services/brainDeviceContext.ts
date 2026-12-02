@@ -244,7 +244,7 @@ export async function readCardFreeNoteBudget(deviceId: string, auth: AuthContext
  * Card-free notes this chat session has already written, for the
  * per-conversation bound: its `set_device_context` ledger rows that ran with
  * no recorded approver. A row approved on a card carries `approved_by`
- * (aiAgent.ts handleApproval); a pending or refused one never ran. Counted
+ * (the chat decision, services/approvals/chatToolApproval.ts); a pending or refused one never ran. Counted
  * conservatively: a row with no recorded approver that ran by another route
  * (a mobile approval, an approved plan step) counts too, which only reaches
  * the bound early. Runs under the ambient context; the table's RLS follows

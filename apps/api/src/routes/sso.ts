@@ -346,6 +346,17 @@ function discoveryErrorMessage(error: unknown): string {
 }
 
 /**
+ * The reason after `OIDC discovery failed for issuer "…": ` on a provider
+ * create or update. Drops the "OIDC discovery failed: " that discoverOIDCConfig
+ * puts on an HTTP status or a transport failure, so the prefix is not said
+ * twice (#12853). Other reasons ("OIDC discovery blocked: …", "OIDC discovery
+ * returned an endpoint …", safeFetch's own bound texts) keep their wording.
+ */
+function discoveryFailureReason(error: unknown): string {
+  return discoveryErrorMessage(error).replace(/^OIDC discovery failed: /, '');
+}
+
+/**
  * The mailbox domain of an address, or null when it has none.
  *
  * `email.split('@')[1]` is UNSOUND for a multi-`@` address: for
@@ -1118,7 +1129,7 @@ ssoRoutes.post(
       console.warn('OIDC discovery failed or was rejected:', error);
       captureException(error instanceof Error ? error : new Error(String(error)));
       return c.json({
-        error: `OIDC discovery failed for issuer "${body.issuer}": ${discoveryErrorMessage(error)}`,
+        error: `OIDC discovery failed for issuer "${body.issuer}": ${discoveryFailureReason(error)}`,
         code: 'oidc_discovery_failed',
       }, 400);
     }
@@ -1344,7 +1355,7 @@ ssoRoutes.patch(
         }
       });
       return c.json({
-        error: `OIDC discovery failed for issuer "${body.issuer}": ${discoveryErrorMessage(error)}. `
+        error: `OIDC discovery failed for issuer "${body.issuer}": ${discoveryFailureReason(error)}. `
           + 'No changes were saved — the provider still uses its previous issuer and endpoints.',
         code: 'oidc_discovery_failed',
       }, 400);

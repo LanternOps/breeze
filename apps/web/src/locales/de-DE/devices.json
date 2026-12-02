@@ -557,7 +557,8 @@
       "automation": "Automatisierung",
       "ticket": "Supportanfrage",
       "anomaly": "Anomalie",
-      "api": "API-Aufruf"
+      "api": "API-Aufruf",
+      "wisp_assessment": "Wisp-Prüfung"
     }
   },
   "deviceAlertHistory": {

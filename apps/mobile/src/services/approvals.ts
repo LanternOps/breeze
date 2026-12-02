@@ -165,6 +165,30 @@ export interface ApproveStepUp {
 export type ReauthFactor = { kind: 'password' | 'totp'; value: string };
 
 /**
+ * The `reason` a decision's 410, or its 409 once the expiry reaper has closed
+ * the request, names when the request closed because what it was for (a
+ * device's elevation, a diagnostic grant, an AI session's action) was removed.
+ * Mirrors the API's APPROVAL_TARGET_REMOVED_REASON (declared here rather than
+ * imported: this app takes no `@breeze/shared` dependency).
+ */
+const TARGET_REMOVED_REASON = 'target_removed';
+
+async function namesTargetRemoved(res: Response): Promise<boolean> {
+  const data = (await res.json().catch(() => null)) as { reason?: unknown } | null;
+  return data?.reason === TARGET_REMOVED_REASON;
+}
+
+/** The error code for a decision answered 410: TARGET_REMOVED when the server names that reason, otherwise EXPIRED. */
+async function goneCode(res: Response): Promise<'TARGET_REMOVED' | 'EXPIRED'> {
+  return (await namesTargetRemoved(res)) ? 'TARGET_REMOVED' : 'EXPIRED';
+}
+
+/** The error code for a decision answered 409: TARGET_REMOVED when the server names that reason, otherwise ALREADY_DECIDED. */
+async function conflictCode(res: Response): Promise<'TARGET_REMOVED' | 'ALREADY_DECIDED'> {
+  return (await namesTargetRemoved(res)) ? 'TARGET_REMOVED' : 'ALREADY_DECIDED';
+}
+
+/**
  * The 401s the approve route answers for a rejected re-auth, told apart from
  * a failed hardware step-up so the screen can say what to fix.
  *   - `reauth_required` (`error`): critical approve with a trusted key but no
@@ -230,8 +254,8 @@ export async function approveRequest(
   // expired token, so it must not be refreshed and replayed — and a re-auth
   // password/code must never be sent twice.
   const res = await authedFetch(`${PREFIX}/${id}/approve`, { method: 'POST', body }, { retryOnAuthFailure: false });
-  if (res.status === 409) throw new Error('ALREADY_DECIDED');
-  if (res.status === 410) throw new Error('EXPIRED');
+  if (res.status === 409) throw new Error(await conflictCode(res));
+  if (res.status === 410) throw new Error(await goneCode(res));
   if (res.status === 401) throw new Error(await approveUnauthorizedCode(res, !!reauth));
   // The re-auth helpers rate-limit per user (5 per 5 min) and answer 429, and
   // answer 503 when their rate-limit store is down.
@@ -269,8 +293,8 @@ export async function denyRequest(id: string, reason?: string): Promise<Approval
     method: 'POST',
     body: JSON.stringify({ reason }),
   }, { retryOnAuthFailure: false });
-  if (res.status === 409) throw new Error('ALREADY_DECIDED');
-  if (res.status === 410) throw new Error('EXPIRED');
+  if (res.status === 409) throw new Error(await conflictCode(res));
+  if (res.status === 410) throw new Error(await goneCode(res));
   if (!res.ok) throw new Error(`Deny failed: ${res.status}`);
   const json = await res.json();
   return json.approval;

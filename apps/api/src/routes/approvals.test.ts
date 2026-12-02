@@ -1233,8 +1233,151 @@ describe('POST /approvals/:id/approve', () => {
 
     const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
     expect(res.status).toBe(410);
-    const body = await res.json();
-    expect(body.finalStatus).toBe('expired');
+    // An ordinary expiry names no reason.
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired' });
+  });
+
+  it.each([
+    ['window still open', 60_000],
+    ['window ended', -1000],
+  ])('returns 410 naming target_removed for a row whose target was removed (%s)', async (_label, expiresInMs) => {
+    const set = mockDecideFlow({
+      existing: {
+        id: 'a1',
+        userId: TEST_USER.id,
+        status: 'pending',
+        riskTier: 'low',
+        expiresAt: new Date(Date.now() + expiresInMs),
+        targetRemovedAt: new Date(),
+        removedTargetKind: 'ai_tool_execution',
+      },
+      updateReturns: [],
+    });
+
+    const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  // #12894: once the expiry reaper has set the row to 'expired', the pre-check
+  // answers 409 Already expired. A row closed by a target removal still names
+  // why; an ordinary expiry keeps its body.
+  it.each(['approve', 'deny'] as const)(
+    'returns 409 naming target_removed after the reaper expired a row whose target was removed (%s)',
+    async (action) => {
+      const set = mockDecideFlow({
+        existing: {
+          id: 'a1',
+          userId: TEST_USER.id,
+          status: 'expired',
+          riskTier: 'low',
+          expiresAt: new Date(Date.now() - 1000),
+          targetRemovedAt: new Date(),
+          removedTargetKind: 'ai_tool_execution',
+        },
+        updateReturns: [],
+      });
+
+      const res = await buildApp().request(`/approvals/a1/${action}`, { method: 'POST' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Already expired', finalStatus: 'expired', reason: 'target_removed' });
+      expect(set).not.toHaveBeenCalled();
+    },
+  );
+
+  // A row decided before its target was removed was decided, not closed by
+  // the removal: its 409 names no reason.
+  it.each([
+    ['approve', 'approved'],
+    ['deny', 'denied'],
+  ] as const)('returns 409 with no reason for a row %s-decided before its target was removed', async (action, status) => {
+    mockDecideFlow({
+      existing: {
+        id: 'a1',
+        userId: TEST_USER.id,
+        status,
+        riskTier: 'low',
+        expiresAt: new Date(Date.now() + 60_000),
+        targetRemovedAt: new Date(),
+        removedTargetKind: 'ai_tool_execution',
+      },
+      updateReturns: [],
+    });
+
+    const res = await buildApp().request(`/approvals/a1/${action}`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: `Already ${status}`, finalStatus: status });
+  });
+
+  it.each(['approve', 'deny'] as const)(
+    'returns 409 Already expired with no reason for an ordinary expiry the reaper closed (%s)',
+    async (action) => {
+      mockDecideFlow({
+        existing: {
+          id: 'a1',
+          userId: TEST_USER.id,
+          status: 'expired',
+          riskTier: 'low',
+          expiresAt: new Date(Date.now() - 1000),
+          targetRemovedAt: null,
+        },
+        updateReturns: [],
+      });
+
+      const res = await buildApp().request(`/approvals/a1/${action}`, { method: 'POST' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Already expired', finalStatus: 'expired' });
+    },
+  );
+
+  // The pre-fetch saw a live row; the CAS then matched nothing.
+  function mockCasLostRace(rowAfterCas: { status: string; targetRemovedAt: Date | null }) {
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue([
+          { id: 'a1', userId: TEST_USER.id, status: 'pending', riskTier: 'low', expiresAt: new Date(Date.now() + 60_000) },
+        ]),
+      }),
+    } as any);
+    const set = vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }),
+    });
+    const tx = {
+      update: vi.fn(() => ({ set })),
+      select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn().mockResolvedValue([rowAfterCas]) })) })),
+    };
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+  }
+
+  it('returns 410 naming target_removed when the target is removed between the pre-fetch and the CAS', async () => {
+    mockCasLostRace({ status: 'pending', targetRemovedAt: new Date() });
+
+    const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
+  });
+
+  it.each([
+    ['another decision', 'approved', null],
+    ['another decision, target since removed', 'approved', new Date()],
+    ['the expiry reaper, ordinary expiry', 'expired', null],
+  ] as const)('still returns 409 Already decided when the CAS loses to %s', async (_label, status, targetRemovedAt) => {
+    mockCasLostRace({ status, targetRemovedAt });
+
+    const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Already decided', finalStatus: 'expired' });
+  });
+
+  // #12894: the reaper expired the row after its target was removed, between
+  // the pre-fetch and the CAS. The 409 names why, as the pre-check would.
+  it('returns 409 naming target_removed when the CAS loses to the reaper closing a removed-target row', async () => {
+    mockCasLostRace({ status: 'expired', targetRemovedAt: new Date() });
+
+    const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Already decided', finalStatus: 'expired', reason: 'target_removed' });
   });
 
   it('returns 404 when the approval does not exist for this user', async () => {
@@ -1269,8 +1412,8 @@ describe('POST /approvals/:id/approve', () => {
     const { approvalSet } = mockDecideTxWithExecutionMirror({ linkedRow, aiReturning: [], executionOrg: null });
 
     const res = await buildApp().request('/approvals/a1/approve', { method: 'POST' });
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'execution_not_found' });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
     expect(approvalSet).not.toHaveBeenCalled();
     expect(assertApprovalAssurance).not.toHaveBeenCalled();
   });
@@ -2140,14 +2283,40 @@ describe('#1254 PAM mobile bridge: mirror decision back to elevation', () => {
     expect(siblingExpireSet).not.toHaveBeenCalled();
   });
 
-  it('locked elevation row missing -> 409 Already decided, own row expired', async () => {
+  it('elevation gone when its org is read (deleted after the pre-fetch) -> 410 naming target_removed, nothing written', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{
+            id: 'appr-1',
+            userId: TEST_USER.id,
+            status: 'pending',
+            riskTier: 'medium',
+            expiresAt: new Date(Date.now() + 60_000),
+            elevationRequestId: 'elev-1',
+            intentId: null,
+            targetRemovedAt: null,
+          }]),
+        }),
+      } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+      } as any);
+
+    const res = await buildApp().request('/approvals/appr-1/approve', { method: 'POST' });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('locked elevation row missing (deleted mid-decide) -> 410 Expired, nothing decided', async () => {
     const { casSet } = mockDecideWithElevation({ status: 'pending', riskTier: 'medium', elevationRequestId: 'elev-1' });
     const tx = mockElevationTx([]);
     lockedElevationRows = [];
 
     const res = await buildApp().request('/approvals/appr-1/approve', { method: 'POST' });
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: 'Already decided', finalStatus: 'expired' });
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ error: 'Expired', finalStatus: 'expired', reason: 'target_removed' });
     expect(casSet).toHaveBeenCalledWith(expect.objectContaining({ status: 'expired' }));
     expect(tx.elevationSet).not.toHaveBeenCalled();
     expect(tx.auditValues).not.toHaveBeenCalled();

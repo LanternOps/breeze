@@ -476,7 +476,9 @@ suite wisp sources apps/api/src/jobs/wisp*
 # import evidence: owned by another suite and imported by a test here
 suite wisp sources apps/api/src/services/aiAgentSdk.ts
 suite wisp sources apps/api/src/services/aiAgents/agentAuthContext.ts
+suite wisp sources apps/api/src/services/aiAgents/runFinalizers.ts
 suite wisp sources apps/api/src/services/aiAgents/runIntentsForCaller.ts
+suite wisp sources apps/api/src/services/aiAgents/runLoopTypes.ts
 suite wisp sources apps/api/src/services/aiAgents/runService.ts
 suite wisp sources apps/api/src/services/aiAgents/troubleshootProfile.ts
 suite wisp sources apps/api/src/services/aiGuardrails.ts

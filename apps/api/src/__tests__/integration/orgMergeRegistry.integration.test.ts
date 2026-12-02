@@ -358,6 +358,9 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   // status_changed_at = clock_timestamp() when status changes. It never reads
   // or reverts org_id, so a merge repoint of action_intents passes.
   'action_intents.action_intents_stamp_status_changed_at': 'stamps status_changed_at only when status changes; never reads or reverts org_id',
+  // #12956 W01 (2027-02-02-120200): RAISEs when a terminal row's status or
+  // error_code changes. It never reads or reverts org_id, so a repoint passes.
+  'action_intents.action_intents_terminal_status_final': 'RAISEs only when a terminal row changes status or error_code; never reads or reverts org_id',
   // Backup key root W01 (#8731, 2026-12-28-110000): BEFORE UPDATE OF key_layout, key_prefix.
   'backup_snapshots.backup_snapshots_key_root_immutable': 'guards key_layout/key_prefix immutability only; never reads or reverts org_id',
   'backup_snapshot_id_reservations.backup_snapshot_id_reservations_key_root_immutable': 'guards key_layout/key_prefix immutability only; never reads or reverts org_id',
@@ -404,7 +407,6 @@ const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
   // or reverts the org_id change itself; the merge fences these rows in its
   // resolve phase first, so the repoint finds them already dead.
   'diagnostic_access_grants.diagnostic_access_grants_fence_org_change': 'kills a live grant on org change; never reads-to-block or reverts org_id',
-  'diagnostic_access_grants.diagnostic_access_grants_expire_pending_approvals': 'BEFORE DELETE only: expires the grant\'s pending approval rows; never blocks or rewrites org_id',
   // AI Suggested Fixes W2 (2026-12-07-100000): BEFORE INSERT OR UPDATE guard
   // that compares only created_by / provisioned_by and RAISEs on a change
   // outside the system scope. It never reads org_id, and org merge runs in the
