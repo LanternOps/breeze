@@ -326,7 +326,7 @@ export async function autoMapCustomers(
   );
   const updated = await tx.execute(sql`
     UPDATE backup_provider_customers AS c
-    SET org_id = v.org_id, mapping_source = v.mapping_source, updated_at = ${new Date()}
+    SET org_id = v.org_id, mapping_source = v.mapping_source, updated_at = ${new Date().toISOString()}::timestamptz
     FROM (VALUES ${values}) AS v(customer_id, org_id, mapping_source)
     WHERE c.id = v.customer_id
       AND c.connection_id = ${connectionId}::uuid
