@@ -147,7 +147,7 @@ function opLock(orgId: string, opKey: string) {
  * terminal outbox row (`intent_cancelled`) commits with it. The reservation is
  * kept. Returns whether the row moved.
  */
-async function withdrawAttempt(intent: Pick<ActionIntent, 'id' | 'orgId'>, reason: WispWithdrawalReason): Promise<boolean> {
+export async function withdrawWispAttempt(intent: Pick<ActionIntent, 'id' | 'orgId'>, reason: WispWithdrawalReason): Promise<boolean> {
   const moved = await rowsOf<{ id: string; task_id: string | null; requesting_flow_run_id: string | null }>(sql`
     UPDATE action_intents
        SET status = 'cancelled',
@@ -267,7 +267,7 @@ async function claimOnL(intentId: string): Promise<ClaimResult> {
   }
 
   const withdraw = async (reason: WispWithdrawalReason): Promise<ClaimResult> =>
-    ((await withdrawAttempt(intent, reason)) ? { kind: 'withdrawn', reason } : { kind: 'none' });
+    ((await withdrawWispAttempt(intent, reason)) ? { kind: 'withdrawn', reason } : { kind: 'none' });
 
   if (!device || intent.scopeDeviceId === null || device.id !== intent.scopeDeviceId) return withdraw('claim:scope_mismatch');
   if (device.org_id !== intent.orgId || orgId !== intent.orgId) return withdraw('claim:org_mismatch');
@@ -387,7 +387,7 @@ export async function deliverWispUnattended(intentId: string): Promise<WispUnatt
   if (wispActingAvailability(head.org_id) === 'off') {
     const moved = await withSystemDbAccessContext(async () => {
       await opLock(head.org_id, head.wisp_op_key ?? WISP_UNATTENDED_OP_KEY);
-      return withdrawAttempt({ id: intentId, orgId: head.org_id }, 'availability:off');
+      return withdrawWispAttempt({ id: intentId, orgId: head.org_id }, 'availability:off');
     });
     return moved ? { outcome: 'withdrawn', reason: 'availability:off' } : { outcome: 'not_applicable' };
   }

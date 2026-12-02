@@ -101,7 +101,7 @@ const WRITERS: Record<string, Entry> = {
     c1: 'row 9 (Wisp unattended claim; requires the release lease by clock_timestamp())', from: ['approved'], sites: 1,
     writes: ['status', 'execution_started_at', 'wisp_command_id'],
   },
-  'apps/api/src/services/wisp/unattendedDelivery.ts::withdrawAttempt': {
+  'apps/api/src/services/wisp/unattendedDelivery.ts::withdrawWispAttempt': {
     c1: 'row 7 (Wisp unattended withdrawal; an unbound policy-authorised attempt only)', from: ['approved'], sites: 1,
     writes: ['status', 'error_code'],
   },
