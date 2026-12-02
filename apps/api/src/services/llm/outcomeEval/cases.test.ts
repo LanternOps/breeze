@@ -24,9 +24,10 @@ describe('Wisp proposal cases', () => {
   it('every expected fix targets a device the world has and the model can find', () => {
     for (const c of propose) {
       if (c.expect.kind !== 'propose') continue;
-      const device = c.world.devices.find((d) => d.id === c.expect.deviceId);
+      const { deviceId } = c.expect;
+      const device = c.world.devices.find((d) => d.id === deviceId);
       expect(device, c.id).toBeDefined();
-      const answer = JSON.parse(wispToolResponder(c)('get_device_details', { deviceId: c.expect.deviceId }));
+      const answer = JSON.parse(wispToolResponder(c)('get_device_details', { deviceId }));
       expect(answer.hostname, c.id).toBe(device!.hostname);
     }
   });
