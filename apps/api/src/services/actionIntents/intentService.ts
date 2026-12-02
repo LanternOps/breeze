@@ -1491,11 +1491,11 @@ async function runHumanFanout(args: HumanFanoutArgs): Promise<HumanFanoutResult>
       .returning({ id: approvalRequests.id });
     approvalRequestIds = rows.map((r) => r.id);
     fanOutUserIds = eligibleApprovers;
-  } else if (requesterEligible && !isSoleOperatorSelfApprovalForbidden(toolName)) {
+  } else if (requesterEligible && !isSoleOperatorSelfApprovalForbidden(toolName, actionArguments)) {
     // Sole-operator branch: the only eligible approver is the requester.
     // Create one row carrying the digest; the assurance-level >= 3 gate is
     // enforced later, in the decide handler (Task 5), not here.
-    // PAM elevation intents never take this branch —
+    // PAM elevation intents and Wisp-lane promotions never take this branch —
     // they fall through to the no_eligible_approvers cancellation below.
     ({ approvalRequestIds, requesterApprovalRequestId, fanOutUserIds } =
       await insertSingleApproverRow(requesterId));

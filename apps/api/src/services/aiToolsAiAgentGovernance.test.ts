@@ -72,7 +72,7 @@ describe('registerAiAgentGovernanceTools', () => {
       (toolInputSchemas[TOOL] as z.ZodObject<z.ZodRawShape>).shape,
     ).sort();
     expect(enforced).toEqual(advertised);
-    expect(enforced).toEqual(['action', 'kind', 'opKey', 'orgId']);
+    expect(enforced).toEqual(['action', 'kind', 'lane', 'opKey', 'orgId']);
   });
 
   it('carries an orgId argument that is a uuid — declared, never trusted', () => {
@@ -108,6 +108,15 @@ describe('input validation (aiToolSchemas)', () => {
   it('rejects a missing or too-short opKey', () => {
     expect(validateToolInput(TOOL, { action: ACTION, kind: 'triage' }).success).toBe(false);
     expect(validateToolInput(TOOL, { ...validInput, opKey: 'ab' }).success).toBe(false);
+  });
+
+  // #12956 W03a: the stored arguments of a Wisp-lane promotion intent are
+  // re-validated at release, so the lane must pass; anything else must not.
+  it('accepts an absent lane and the two known lanes, and nothing else', () => {
+    expect(validateToolInput(TOOL, { ...validInput, lane: 'wisp' })).toEqual({ success: true });
+    expect(validateToolInput(TOOL, { ...validInput, lane: 'ordinary' })).toEqual({ success: true });
+    expect(validateToolInput(TOOL, { ...validInput, lane: 'WISP' }).success).toBe(false);
+    expect(validateToolInput(TOOL, { ...validInput, lane: 'full_auto' }).success).toBe(false);
   });
 });
 
@@ -194,6 +203,13 @@ describe('human-only principal (checkAgentGuardrails)', () => {
 
   it('denies the ai_agent principal even when the tool is allowlisted', () => {
     const check = checkAgentGuardrails(TOOL, { ...validInput }, policy);
+    expect(check.allowed).toBe(false);
+    expect(check.disposition).toBe('deny');
+    expect(check.reason).toMatch(/human-only/i);
+  });
+
+  it('denies the ai_agent principal on the Wisp lane too (#12956 W03a)', () => {
+    const check = checkAgentGuardrails(TOOL, { ...validInput, lane: 'wisp' }, policy);
     expect(check.allowed).toBe(false);
     expect(check.disposition).toBe('deny');
     expect(check.reason).toMatch(/human-only/i);

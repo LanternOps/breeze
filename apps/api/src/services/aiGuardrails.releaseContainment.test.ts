@@ -51,7 +51,7 @@ describe('release_containment tier and approval class (W13 #10101)', () => {
     // A four-eyes intent whose only eligible approver is the requester gets one
     // requester-owned row, approved with a WebAuthn platform verification.
     // Only tools on the forbidden list (PAM elevation) lose that fallback.
-    expect(isSoleOperatorSelfApprovalForbidden('release_containment')).toBe(false);
+    expect(isSoleOperatorSelfApprovalForbidden('release_containment', {})).toBe(false);
   });
 
   it('pins its effect digest mandatorily (no NULL-means-nothing-to-check release)', () => {

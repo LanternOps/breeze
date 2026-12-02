@@ -16,6 +16,7 @@ import {
 } from '../softwareDependencyIdentity';
 import { aiOperatorPlanApprovalEffects } from '../../db/schema/aiOperatorPlanApprovals';
 import { yaraRuleSets } from '../../db/schema/yara';
+import { wispOperationPromotions } from '../../db/schema/wispOperationPromotions';
 import { canonicalizeArguments } from './canonicalize';
 import { canonicalizeEffectSet } from '@breeze/shared/canonicalize/effectSet';
 import { scriptProposals, type ScriptProposalRow } from '../../db/schema/scriptProposals';
@@ -691,6 +692,34 @@ const EFFECT_DIGEST_RESOLVERS: Record<
       : null;
     const opKey = typeof args.opKey === 'string' && args.opKey.length > 0 ? args.opKey : null;
     if (!orgId || !kind || !opKey) return MISSING_ARG;
+
+    // #12956 W03a (plan D7): the Wisp lane records a promotion in
+    // `wisp_operation_promotions` and never touches the ordinary key list, so
+    // its authority set is the org's CURRENT (unrevoked) promotion of this
+    // operation, or none. A promotion granted, revoked or replaced while the
+    // request waits changes this pin and the release fails `content_changed`.
+    // At most one unrevoked row exists per (org, op) (partial unique index).
+    // A read of the promotion id only: whether it is valid is decided by
+    // `wisp/promotions.ts` at its own points of use, never here. The ordinary
+    // lane (no `lane`, or any other value) is unchanged below.
+    if (args.lane === 'wisp') {
+      const [current] = await database
+        .select({ id: wispOperationPromotions.id })
+        .from(wispOperationPromotions)
+        .where(and(
+          eq(wispOperationPromotions.orgId, orgId),
+          eq(wispOperationPromotions.opKey, opKey),
+          isNull(wispOperationPromotions.revokedAt),
+        ))
+        .limit(1);
+      return material(JSON.stringify({
+        orgId,
+        kind,
+        opKey,
+        lane: 'wisp',
+        promotionId: current?.id ?? null,
+      }));
+    }
 
     const [orgAgent] = await database
       .select({ id: aiAgents.id, actAssets: aiAgents.actAssets })

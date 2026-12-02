@@ -41,7 +41,7 @@
  *    principal outright, so a model cannot reach this tool at all.
  */
 
-import { AI_AGENT_ACTING_KINDS, AI_AGENT_RUN_STATUSES, type AiAgentKind, type AiAgentRunStatus } from '@breeze/shared';
+import { AI_AGENT_ACTING_KINDS, AI_AGENT_RUN_STATUSES, WISP_PROMOTION_LANES, type AiAgentKind, type AiAgentRunStatus } from '@breeze/shared';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
@@ -360,6 +360,11 @@ export function registerAiAgentGovernanceTools(aiTools: Map<string, AiTool>): vo
             type: 'string',
             description: 'Current authenticated organization UUID; required. Other organizations are rejected.',
           },
+          lane: {
+            type: 'string',
+            enum: [...WISP_PROMOTION_LANES],
+            description: 'Omit for the ordinary grant. "wisp" records a Wisp promotion instead: it needs two different people and changes no key list.',
+          },
         },
         required: ['action', 'kind', 'opKey', 'orgId'],
       },
@@ -410,6 +415,15 @@ export function registerAiAgentGovernanceTools(aiTools: Map<string, AiTool>): vo
           intentId,
           actorUserId: auth.user.id,
         });
+        // #12956 W03a: the Wisp lane (carried in the approved intent's own
+        // arguments, read by the executor) records a promotion and changes no
+        // key list.
+        if ('promotionId' in result) {
+          return JSON.stringify({
+            success: true,
+            data: { lane: result.lane, promotionId: result.promotionId, agentId: result.agentId },
+          });
+        }
         return JSON.stringify({
           success: true,
           data: {

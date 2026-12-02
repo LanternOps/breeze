@@ -1,4 +1,4 @@
-import { AI_AGENT_RUN_STATUSES, utf8MaxBytes } from '@breeze/shared';
+import { AI_AGENT_RUN_STATUSES, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
 import { EXPORT_DATASETS } from './aiToolsExportDatasetNames';
 /**
  * AI Tool Input Schemas
@@ -1054,6 +1054,11 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     kind: z.enum(AI_AGENT_ACTING_KINDS),
     opKey: z.string().min(3).max(120),
     orgId: uuid,
+    // #12956 W03a (plan D7): the promotion lane, carried in the intent's
+    // arguments. The release re-validates the stored arguments here, so a
+    // Wisp-lane intent (`lane: 'wisp'`) must pass. Absent = the ordinary lane;
+    // the promote route adds it only for the Wisp lane.
+    lane: z.enum(WISP_PROMOTION_LANES).optional(),
   }),
 
   // operator_plan (Recipe Library spec 6.4): never model-callable; the schema

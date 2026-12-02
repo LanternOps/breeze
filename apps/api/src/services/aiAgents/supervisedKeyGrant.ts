@@ -61,7 +61,12 @@
  * against the intent's own immutable `org_id`.
  */
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import type { AiAgentKind, AiAgentPolicy } from '@breeze/shared';
+import {
+  WISP_PILOT_OP_KEY,
+  type AiAgentKind,
+  type AiAgentPolicy,
+  type WispPromotionBlockedReason,
+} from '@breeze/shared';
 import {
   db,
   getCurrentDbAccessContext,
@@ -76,12 +81,19 @@ import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentGraduation } from '../../db/schema/aiAgentGraduation';
 import { aiAgents, type AiAgentRow } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
-import { policyDecideEnabled } from '../../config/env';
+import { policyDecideEnabled, wispEvidenceEnabled } from '../../config/env';
 import { createAuditLog } from '../auditService';
+import { wispOperationLockKey } from '../wisp/effectIdentity';
+import {
+  grantWispPromotion,
+  readWispBaselineAgentId,
+  readWispPromotion,
+  WISP_BASELINE_AGENT_KIND,
+} from '../wisp/promotions';
 import { AgentAccessDeniedError } from './access';
 import { withAgentRowLocked } from './agentService';
 import { mergeAgentPolicies, normalizeAgentPolicy } from './effectivePolicy';
-import { evaluateGraduation, withGraduationLock } from './graduationService';
+import { evaluateGraduation, evaluateWispPromotion, withGraduationLock } from './graduationService';
 
 /**
  * Why a grant was refused. Every member terminalizes the release as
@@ -104,7 +116,21 @@ export type SupervisedKeyGrantCode =
   | 'already_granted'
   | 'non_human_origin'
   | 'org_mismatch'
-  | 'no_authorizing_intent';
+  | 'no_authorizing_intent'
+  // #12956 W03a — the Wisp lane's refusals (`authorizeWispPromotion`):
+  //   `wisp_evidence_disabled` BREEZE_WISP_EVIDENCE_ENABLED is off (read live);
+  //   `same_person`            the requester and the approver are not two
+  //                            different, recorded people;
+  //   `promotion_not_removed`  an earlier promotion of the operation no longer
+  //                            counts but has not been removed, so a new one
+  //                            cannot be recorded beside it;
+  //   and the eligibility reasons of `evaluateWispPromotion` (`not_pilot`,
+  //   `has_failures`, `below_assessment_threshold`, `too_recent`,
+  //   `already_promoted`), verbatim.
+  | 'wisp_evidence_disabled'
+  | 'same_person'
+  | 'promotion_not_removed'
+  | WispPromotionBlockedReason;
 
 export class SupervisedKeyGrantError extends Error {
   constructor(public readonly code: SupervisedKeyGrantCode, message: string) {
@@ -136,6 +162,31 @@ export interface AuthorizeSupervisedKeyResult {
   orgAgentId: string;
   /** The org row's supervised keys AFTER the append, sorted. */
   keys: string[];
+}
+
+/** The Wisp lane's result: a promotion record, nothing armed (#12956 W03a). */
+export interface AuthorizeWispPromotionResult {
+  lane: 'wisp';
+  /** The new `wisp_operation_promotions` row. */
+  promotionId: string;
+  /** The partner baseline triage agent the promotion is bound to. */
+  agentId: string;
+}
+
+/** The authorizing intent as both lanes read it. */
+interface AuthorizingIntent {
+  id: string;
+  orgId: string;
+  requestingAgentRunId: string | null;
+  arguments: unknown;
+  requestedByUserId: string | null;
+  decidedByUserId: string | null;
+}
+
+/** The promotion lane the approved intent carries: only an exact `lane: 'wisp'` is the Wisp lane. */
+function intentLane(args: unknown): 'wisp' | 'ordinary' {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return 'ordinary';
+  return (args as Record<string, unknown>).lane === 'wisp' ? 'wisp' : 'ordinary';
 }
 
 /** Join the ambient system context, or open one. Mirrors `graduationService.ts`. */
@@ -252,32 +303,42 @@ async function lockOrgRow(orgId: string, kind: AiAgentKind): Promise<AiAgentRow 
  */
 export async function authorizeSupervisedKey(
   input: AuthorizeSupervisedKeyInput,
-): Promise<AuthorizeSupervisedKeyResult> {
+): Promise<AuthorizeSupervisedKeyResult | AuthorizeWispPromotionResult> {
   const { orgId, kind, opKey, intentId, actorUserId } = input;
 
-  // Read LIVE, before anything else — the whole point is that the flag may
-  // have moved since the approval was raised. No I/O, so it costs nothing to
-  // be first.
-  if (!policyDecideEnabled()) {
-    throw new SupervisedKeyGrantError(
-      'policy_decide_disabled',
-      'Policy-decided releases are disabled; the supervised key was not granted',
-    );
-  }
-
   return inSystemDbContext(async () => {
-    // (1) The authorizing intent. `org_id` and `requesting_agent_run_id` are
-    // both immutable columns on `action_intents`, so this is the authoritative
-    // answer to "which org did a human approve this for, and was it a human".
+    // (1) The authorizing intent. `org_id`, `requesting_agent_run_id` and
+    // `arguments` are immutable columns on `action_intents`, so this is the
+    // authoritative answer to "which org did a human approve this for, was it
+    // a human, and which lane did they approve".
     const [intent] = await db
       .select({
         id: actionIntents.id,
         orgId: actionIntents.orgId,
         requestingAgentRunId: actionIntents.requestingAgentRunId,
+        arguments: actionIntents.arguments,
+        requestedByUserId: actionIntents.requestedByUserId,
+        decidedByUserId: actionIntents.decidedByUserId,
       })
       .from(actionIntents)
       .where(eq(actionIntents.id, intentId))
       .limit(1);
+
+    // The lane comes from the approved intent's own arguments, never from the
+    // tool input. An intent without `lane` is the ordinary lane, exactly as
+    // before the Wisp lane existed.
+    const lane = intentLane(intent?.arguments);
+
+    // ORDINARY lane: the flag is read LIVE, before every other check — it may
+    // have moved since the approval was raised. The Wisp lane never needs it
+    // (#12956 W03a plan D8: a Wisp promotion arms nothing).
+    if (lane === 'ordinary' && !policyDecideEnabled()) {
+      throw new SupervisedKeyGrantError(
+        'policy_decide_disabled',
+        'Policy-decided releases are disabled; the supervised key was not granted',
+      );
+    }
+
     if (!intent) {
       throw new SupervisedKeyGrantError(
         'no_authorizing_intent',
@@ -301,6 +362,8 @@ export async function authorizeSupervisedKey(
         'Supervised keys may only be granted by a human-originated intent',
       );
     }
+
+    if (lane === 'wisp') return authorizeWispPromotion(input, intent);
 
     // (2) Resolve the EFFECTIVE agent id — always the PARTNER baseline row,
     // which is what every evidence row and every graduation row is keyed by.
@@ -481,5 +544,126 @@ export async function authorizeSupervisedKey(
 
       return { agentId, orgAgentId, keys };
     });
+  });
+}
+
+/**
+ * #12956 W03a (plan D2, D3, D6, D7, D8; wave map C12) — the Wisp lane of the
+ * promotion executor. It records a promotion and arms nothing: it never reads
+ * or writes `supervisedActionKeys`, never writes `ai_agent_graduation`, and no
+ * reader of the record allows an action in W03a.
+ *
+ * Runs in the caller's system transaction (the intent re-load and the org and
+ * human-origin checks above are shared with the ordinary lane), in this order:
+ *   1. `BREEZE_WISP_EVIDENCE_ENABLED`, read live (not the global policy-decide
+ *      flag);
+ *   2. the pilot only: `manage_services:restart` on the triage agent;
+ *   3. two different people: the intent's requester and its approver are both
+ *      recorded and differ (the table's CHECK repeats it; this refusal comes
+ *      first, before any lock or write);
+ *   4. the org's current, enabled partner baseline triage agent (read only);
+ *   5. `wisp-operation:<org>:<op>`, BEFORE the graduation lock and before any
+ *      agent row is locked, the order every site that takes both keeps;
+ *   6. the graduation lock for (org, baseline agent, op);
+ *   7. under both: the baseline is re-read (a replaced baseline refuses), the
+ *      current promotion is read, Wisp-lane eligibility is recomputed, and the
+ *      row is inserted with `promoted_at = clock_timestamp()`.
+ * Every refusal is a `SupervisedKeyGrantError`, which the handler returns so
+ * the release terminalizes the intent `failed` with the code as its reason.
+ */
+async function authorizeWispPromotion(
+  input: AuthorizeSupervisedKeyInput,
+  intent: AuthorizingIntent,
+): Promise<AuthorizeWispPromotionResult> {
+  const { orgId, kind, opKey, intentId, actorUserId } = input;
+
+  if (!wispEvidenceEnabled()) {
+    throw new SupervisedKeyGrantError(
+      'wisp_evidence_disabled',
+      'Wisp evidence is turned off; the promotion was not recorded',
+    );
+  }
+  if (opKey !== WISP_PILOT_OP_KEY || kind !== WISP_BASELINE_AGENT_KIND) {
+    throw new SupervisedKeyGrantError(
+      'not_pilot',
+      'Only restarting a service through the triage agent can be promoted for Wisp',
+    );
+  }
+  const requestedBy = intent.requestedByUserId;
+  const approvedBy = intent.decidedByUserId;
+  if (!requestedBy || !approvedBy || requestedBy === approvedBy) {
+    throw new SupervisedKeyGrantError(
+      'same_person',
+      'A Wisp promotion needs two different people: the person who asked and a different person who approved',
+    );
+  }
+
+  const baselineId = await readWispBaselineAgentId(orgId);
+  if (!baselineId) {
+    throw new SupervisedKeyGrantError(
+      'agent_not_found',
+      'No enabled partner baseline triage agent exists for this organization',
+    );
+  }
+
+  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${wispOperationLockKey(orgId, opKey)}, 0))`);
+
+  return withGraduationLock(orgId, baselineId, opKey, async () => {
+    // Identity under the locks: a baseline replaced since the read above is a
+    // different agent, and the evidence this promotion rests on is the old one's.
+    if ((await readWispBaselineAgentId(orgId)) !== baselineId) {
+      throw new SupervisedKeyGrantError(
+        'agent_not_found',
+        'The partner baseline triage agent changed while the promotion was being recorded',
+      );
+    }
+
+    const current = await readWispPromotion(orgId, opKey);
+    const evaluation = await evaluateWispPromotion(orgId, baselineId, opKey, { promotionValid: current.valid });
+    if (evaluation.blockedReason !== null) {
+      throw new SupervisedKeyGrantError(
+        evaluation.blockedReason,
+        `"${opKey}" cannot be promoted for Wisp now (${evaluation.blockedReason})`,
+      );
+    }
+    if (current.row && current.row.revokedAt === null) {
+      throw new SupervisedKeyGrantError(
+        'promotion_not_removed',
+        'An earlier promotion of this operation no longer counts and must be removed before a new one is recorded',
+      );
+    }
+
+    const granted = await grantWispPromotion({
+      orgId,
+      agentId: baselineId,
+      opKey,
+      promotingIntentId: intentId,
+      requestedByUserId: requestedBy,
+      approvedByUserId: approvedBy,
+    });
+    if (!granted.inserted) {
+      throw new SupervisedKeyGrantError('already_granted', 'This approval has already recorded its promotion');
+    }
+
+    // Identifiers only, as for the ordinary grant.
+    await createAuditLog({
+      orgId,
+      actorType: 'user',
+      actorId: actorUserId,
+      action: 'ai.agent.wisp_promotion.authorized',
+      resourceType: 'wisp_operation_promotion',
+      resourceId: granted.id,
+      details: {
+        promotionId: granted.id,
+        agentId: baselineId,
+        opKey,
+        intentId,
+        requestedByUserId: requestedBy,
+        approvedByUserId: approvedBy,
+      },
+      result: 'success',
+    });
+
+    return { lane: 'wisp', promotionId: granted.id, agentId: baselineId };
   });
 }
