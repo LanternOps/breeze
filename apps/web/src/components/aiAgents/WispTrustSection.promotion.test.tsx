@@ -10,6 +10,7 @@ import { formatDate } from '@/lib/dateTimeFormat';
 import noPromotionFixture from '@/lib/__fixtures__/wispTrust/report.json';
 import promotedFixture from '@/lib/__fixtures__/wispTrust/report-promoted.json';
 import invalidFixture from '@/lib/__fixtures__/wispTrust/report-promotion-invalid.json';
+import pendingFixture from '@/lib/__fixtures__/wispTrust/report-promotion-pending.json';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const org = vi.hoisted(() => ({ currentOrgId: null as string | null }));
@@ -50,6 +51,10 @@ const withPromotion = (fixture: { body: Body }, patch: Record<string, unknown>):
   ops[0]!.promotion = { ...(ops[0]!.promotion as Record<string, unknown>), ...patch };
   return body;
 };
+/** The real no-promotion body as a server with proof collection on reads it: held back by the evidence. */
+const blockedBody = (patch: Record<string, unknown> = {}) => withPromotion(noPromotionFixture, { requestRefusal: 'blocked', ...patch });
+/** The real no-promotion body, eligible, with a second person to approve: a request can be made now. */
+const requestableBody = () => withPromotion(noPromotionFixture, { creditedHeld: 21, blockedReason: null, pendingRequest: null, requestRefusal: null });
 const json = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) }) as unknown as Response;
 
 let route: { report: () => Response; promote: () => Response; revoke: () => Response };
@@ -100,6 +105,7 @@ const expectPersonText = (el: HTMLElement) => {
 
 describe('WispTrustSection: the promotion block (W03a)', () => {
   it('an organization with no promotion: proven restarts against the bar, why it cannot be requested yet, and no request', async () => {
+    route.report = () => json(200, blockedBody());
     const block = await mountBlock();
     expect(screen.getByTestId('wisp-trust-promotion-progress')).toHaveTextContent('Proven restarts: 0 of 20.');
     expect(screen.getByTestId('wisp-trust-promotion-blocked')).toHaveTextContent('Not enough proven restarts yet to request a promotion.');
@@ -132,48 +138,155 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
     already_promoted: 'This fix is already promoted.',
   };
   it.each(WISP_PROMOTION_BLOCKED_REASONS)('the blocked reason %s reads as a sentence and offers no request', async (blockedReason) => {
-    route.report = () => json(200, withPromotion(noPromotionFixture, { blockedReason }));
+    route.report = () => json(200, blockedBody({ blockedReason }));
     const block = await mountBlock();
     expect(screen.getByTestId('wisp-trust-promotion-blocked')).toHaveTextContent(BLOCKED_SENTENCES[blockedReason]);
     expect(screen.queryByTestId('wisp-trust-promotion-request')).toBeNull();
     expectPersonText(block);
   });
 
-  it('eligible: Request promotion goes through runAction with the Wisp lane, then says a second person must approve and re-reads', async () => {
-    route.report = () => json(200, withPromotion(noPromotionFixture, { creditedHeld: 21, blockedReason: null }));
+  it('eligible: Request promotion goes through runAction with the Wisp lane, then re-reads and shows the waiting request the server holds', async () => {
+    route.report = () => json(200, requestableBody());
     const block = await mountBlock();
     expect(screen.queryByTestId('wisp-trust-promotion-blocked')).toBeNull();
+    expect(screen.queryByTestId('wisp-trust-promotion-pending')).toBeNull();
     expect(screen.getByTestId('wisp-trust-promotion-second-person')).toBeTruthy();
     expectPersonText(block);
+    route.report = () => json(200, pendingFixture.body);
     await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-request')); });
     expect(run.spy).toHaveBeenCalledTimes(1);
     expect(postsTo('/ai/agents/graduation/promote')).toEqual([
       { orgId: noPromotionFixture.body.data.orgId, kind: 'triage', opKey: RESTART, lane: 'wisp' },
     ]);
-    const notice = await screen.findByTestId('wisp-trust-promotion-requested');
-    expect(notice).toHaveTextContent('Promotion requested. It is waiting for a second person to approve it.');
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'success', message: 'Promotion requested. It is waiting for a second person to approve it.',
+    }));
     await waitFor(() => expect(reportGets()).toHaveLength(2));
-    // Still waiting: the request is not offered again.
+    // Waiting, as the server says: who asked and when; the request is not offered again.
+    const pending = pendingFixture.body.data.operations[0]!.promotion.pendingRequest;
+    expect(await screen.findByTestId('wisp-trust-promotion-pending')).toHaveTextContent(
+      `${pending.requestedBy} requested a promotion on ${formatDate(pending.requestedAt)}. It is waiting for a second person to approve it.`,
+    );
     expect(screen.queryByTestId('wisp-trust-promotion-request')).toBeNull();
     expectPersonText(screen.getByTestId('wisp-trust-promotion'));
   });
 
+  it('a waiting request never sits beside an approved promotion: the page shows only what the server holds', async () => {
+    route.report = () => json(200, requestableBody());
+    await mountBlock();
+    // The request is made and, by the next read, approved and granted.
+    route.report = () => json(200, promotedFixture.body);
+    await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-request')); });
+    await waitFor(() => expect(reportGets()).toHaveLength(2));
+    await screen.findByTestId('wisp-trust-promotion-current');
+    expect(screen.queryByTestId('wisp-trust-promotion-pending')).toBeNull();
+    expect(screen.getByTestId('wisp-trust-promotion')).not.toHaveTextContent('waiting for a second person');
+  });
+
+  it('a rejected or expired request: the next read offers Request again (nothing is remembered in the browser)', async () => {
+    route.report = () => json(200, requestableBody());
+    await mountBlock();
+    // Rejected or expired by the re-read: the server holds nothing waiting.
+    await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-request')); });
+    await waitFor(() => expect(reportGets()).toHaveLength(2));
+    expect(await screen.findByTestId('wisp-trust-promotion-request')).toBeTruthy();
+    expect(screen.queryByTestId('wisp-trust-promotion-pending')).toBeNull();
+  });
+
+  const REFUSAL_SENTENCES: Record<string, { testId: string; text: string }> = {
+    evidence_off: {
+      testId: 'wisp-trust-promotion-evidence-off',
+      text: 'Collecting proof is switched off on this server. New restarts are not proven, so a promotion cannot be requested.',
+    },
+    no_second_person: {
+      testId: 'wisp-trust-promotion-no-second-person',
+      text: 'Nobody else here can approve a promotion, so you cannot request one.',
+    },
+  };
+  it.each(Object.keys(REFUSAL_SENTENCES))('a request that cannot be made (%s) is not offered and the reason is said in words', async (requestRefusal) => {
+    route.report = () => json(200, withPromotion(noPromotionFixture, { creditedHeld: 21, blockedReason: null, requestRefusal }));
+    const block = await mountBlock();
+    expect(screen.getByTestId(REFUSAL_SENTENCES[requestRefusal]!.testId)).toHaveTextContent(REFUSAL_SENTENCES[requestRefusal]!.text);
+    expect(screen.queryByTestId('wisp-trust-promotion-request')).toBeNull();
+    expectPersonText(block);
+  });
+
+  it('with proof collection off (the real body), the row says so instead of asking for more proven restarts', async () => {
+    // The route's real body, read with proof collection off: zero proven restarts, below the bar.
+    expect(noPromotionFixture.body.data.operations[0]!.promotion.requestRefusal).toBe('evidence_off');
+    route.report = () => json(200, noPromotionFixture.body);
+    const block = await mountBlock();
+    expect(screen.getByTestId('wisp-trust-promotion-evidence-off')).toHaveTextContent('Collecting proof is switched off on this server.');
+    expect(screen.queryByTestId('wisp-trust-promotion-blocked')).toBeNull();
+    expect(block).not.toHaveTextContent('Not enough proven restarts');
+    expect(screen.queryByTestId('wisp-trust-promotion-request')).toBeNull();
+    expectPersonText(block);
+  });
+
+  it('a request waiting (the real body): who asked and when, no request offered, and no other reason said', async () => {
+    route.report = () => json(200, pendingFixture.body);
+    const block = await mountBlock();
+    const pending = pendingFixture.body.data.operations[0]!.promotion.pendingRequest;
+    expect(screen.getByTestId('wisp-trust-promotion-pending')).toHaveTextContent(
+      `${pending.requestedBy} requested a promotion on ${formatDate(pending.requestedAt)}. It is waiting for a second person to approve it.`,
+    );
+    expect(screen.queryByTestId('wisp-trust-promotion-request')).toBeNull();
+    expect(screen.queryByTestId('wisp-trust-promotion-blocked')).toBeNull();
+    expectPersonText(block);
+  });
+
+  it.each([
+    ['an unknown key', { error: 'Unrecognized key: "lane"', details: { formErrors: ['Unrecognized key: "lane"'], fieldErrors: {} } }],
+    ['a field error', { error: 'promotionId: Invalid uuid', details: { formErrors: [], fieldErrors: { promotionId: ['Invalid uuid'] } } }],
+  ])('an older server refusing the request body (%s) is said in a plain sentence, never by its field names', async (_name, body) => {
+    route.report = () => json(200, requestableBody());
+    route.promote = () => json(400, body);
+    await mountBlock();
+    await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-request')); });
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    const toast = showToast.mock.calls[0]![0] as { message: string; detail?: string; type: string };
+    expect(toast).toMatchObject({ type: 'error', message: 'The server did not accept this request. It may be running an older version of Breeze.' });
+    expect(JSON.stringify(toast)).not.toMatch(/lane|promotionId|Unrecognized|uuid/i);
+  });
+
+  it('an older server refusing the removal body is said in a plain sentence, never by its field names', async () => {
+    route.report = () => json(200, promotedFixture.body);
+    route.revoke = () => json(400, { error: 'Unrecognized keys: "lane", "promotionId"', details: { formErrors: ['Unrecognized keys: "lane", "promotionId"'], fieldErrors: {} } });
+    await mountBlock();
+    fireEvent.click(screen.getByTestId('wisp-trust-promotion-remove'));
+    await screen.findByTestId('wisp-trust-promotion-remove-dialog');
+    await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-remove-confirm')); });
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    const toast = showToast.mock.calls[0]![0] as { message: string };
+    expect(toast).toMatchObject({ type: 'error', message: 'The server did not accept this request. It may be running an older version of Breeze.' });
+    expect(JSON.stringify(toast)).not.toMatch(/lane|promotionId|Unrecognized/i);
+  });
+
+  it('any other refusal the page does not know is said with the plain fallback, never verbatim', async () => {
+    route.report = () => json(200, requestableBody());
+    route.promote = () => json(403, { error: 'Some server sentence with internal_token detail' });
+    await mountBlock();
+    await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-request')); });
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    expect(showToast.mock.calls[0]![0]).toMatchObject({ type: 'error', message: "Couldn't request the promotion." });
+  });
+
   it('a refused request is said in words, never by its code, and nothing is shown as requested', async () => {
-    route.report = () => json(200, withPromotion(noPromotionFixture, { creditedHeld: 21, blockedReason: null }));
+    route.report = () => json(200, requestableBody());
     route.promote = () => json(409, { error: 'wisp_evidence_disabled' });
     await mountBlock();
     await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-request')); });
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
     const toast = showToast.mock.calls[0]![0] as { message: string; type: string };
     expect(toast).toMatchObject({ type: 'error', message: 'Promotions are switched off on this server.' });
-    expect(screen.queryByTestId('wisp-trust-promotion-requested')).toBeNull();
+    expect(screen.queryByTestId('wisp-trust-promotion-pending')).toBeNull();
     expect(screen.getByTestId('wisp-trust-promotion-request')).toBeTruthy();
   });
 
   it.each(['no_eligible_approvers', 'no_eligible_approvers_site_ceiling'])(
     'a request nobody else can approve (%s) says so in words; nothing is shown as requested and Request stays',
     async (code) => {
-      route.report = () => json(200, withPromotion(noPromotionFixture, { creditedHeld: 21, blockedReason: null }));
+      route.report = () => json(200, requestableBody());
       route.promote = () => json(409, { error: code });
       await mountBlock();
       await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-request')); });
@@ -182,18 +295,18 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
         type: 'error',
         message: 'No second person can approve this promotion here, so it was not requested.',
       });
-      expect(screen.queryByTestId('wisp-trust-promotion-requested')).toBeNull();
+      expect(screen.queryByTestId('wisp-trust-promotion-pending')).toBeNull();
       expect(screen.getByTestId('wisp-trust-promotion-request')).toBeTruthy();
     },
   );
 
   it('an expired session (401) toasts nothing: the sign-in redirect handles it', async () => {
-    route.report = () => json(200, withPromotion(noPromotionFixture, { creditedHeld: 21, blockedReason: null }));
+    route.report = () => json(200, requestableBody());
     route.promote = () => json(401, { error: 'Unauthorized' });
     await mountBlock();
     await act(async () => { fireEvent.click(screen.getByTestId('wisp-trust-promotion-request')); });
     expect(showToast).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('wisp-trust-promotion-requested')).toBeNull();
+    expect(screen.queryByTestId('wisp-trust-promotion-pending')).toBeNull();
   });
 
   it('a valid promotion: who promoted it and when, that unattended action is off, and no request', async () => {
@@ -267,7 +380,8 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
   };
   it.each(WISP_PROMOTION_INVALID_BY)('a promotion ended by %s says why, and offers removal only while it was never removed', async (invalidBy) => {
     const current = { ...invalidFixture.body.data.operations[0]!.promotion.current, valid: false, invalidBy };
-    route.report = () => json(200, withPromotion(invalidFixture, { current }));
+    const requestRefusal = invalidBy === 'revoked' ? 'blocked' : 'promotion_not_removed';
+    route.report = () => json(200, withPromotion(invalidFixture, { current, requestRefusal }));
     const block = await mountBlock();
     const sentence = screen.getByTestId('wisp-trust-promotion-current');
     expect(sentence).toHaveTextContent(`Promoted by Requesting operator and Approving operator on ${formatDate(current.promotedAt)}. This promotion no longer counts.`);
@@ -275,8 +389,13 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
     expect(sentence).not.toHaveTextContent('Unattended action is off');
     // An ended promotion that was never removed blocks every new one until it
     // is removed, so its removal is offered; a removed one has nothing left to remove.
-    if (invalidBy === 'revoked') expect(screen.queryByTestId('wisp-trust-promotion-remove')).toBeNull();
-    else expect(screen.getByTestId('wisp-trust-promotion-remove')).toBeTruthy();
+    if (invalidBy === 'revoked') {
+      expect(screen.queryByTestId('wisp-trust-promotion-remove')).toBeNull();
+      expect(screen.queryByTestId('wisp-trust-promotion-remove-first')).toBeNull();
+    } else {
+      expect(screen.getByTestId('wisp-trust-promotion-remove')).toBeTruthy();
+      expect(screen.getByTestId('wisp-trust-promotion-remove-first')).toHaveTextContent('Remove this promotion before requesting a new one.');
+    }
     expectPersonText(block);
   });
 
@@ -284,7 +403,7 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
     'an ended promotion (%s) that was never removed: Remove names it, and Request is not offered',
     async (invalidBy) => {
       const current = { ...invalidFixture.body.data.operations[0]!.promotion.current, valid: false, invalidBy };
-      route.report = () => json(200, withPromotion(invalidFixture, { current, blockedReason: null, creditedHeld: 21 }));
+      route.report = () => json(200, withPromotion(invalidFixture, { current, blockedReason: null, creditedHeld: 21, requestRefusal: 'promotion_not_removed' }));
       await mountBlock();
       expect(screen.queryByTestId('wisp-trust-promotion-request')).toBeNull();
       fireEvent.click(screen.getByTestId('wisp-trust-promotion-remove'));
@@ -298,7 +417,7 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
 
   it('a removed promotion does not hold back a new request', async () => {
     const current = { ...invalidFixture.body.data.operations[0]!.promotion.current, valid: false, invalidBy: 'revoked' };
-    route.report = () => json(200, withPromotion(invalidFixture, { current, blockedReason: null, creditedHeld: 21 }));
+    route.report = () => json(200, withPromotion(invalidFixture, { current, blockedReason: null, creditedHeld: 21, requestRefusal: null }));
     await mountBlock();
     expect(screen.getByTestId('wisp-trust-promotion-request')).toBeTruthy();
     expect(screen.queryByTestId('wisp-trust-promotion-remove')).toBeNull();

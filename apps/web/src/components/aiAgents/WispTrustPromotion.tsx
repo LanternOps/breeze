@@ -4,10 +4,15 @@
  *
  * - Proven restarts against the bar, the first proven restart, and why a
  *   promotion cannot be requested yet, in words.
- * - **Request promotion** raises the four-eyes request for the Wisp lane. The
- *   server keeps a sole operator on Ask (a second, different person must
- *   approve); the report carries no per-reader signal, so the sentence saying
- *   so is shown to everyone.
+ * - **Request promotion** raises the four-eyes request for the Wisp lane. It is
+ *   offered only when the report says this person can make one now
+ *   (`requestRefusal` null); otherwise the reason is said in words: proof
+ *   collection switched off, a promotion to remove first, a request already
+ *   waiting (who asked and when, from `pendingRequest`), the evidence (the
+ *   blocked reason), or nobody else here who could approve it.
+ * - Nothing about a request is remembered in the browser: the block shows what
+ *   the report holds on each read, so a request approved, rejected, expired or
+ *   removed elsewhere reads as it is now.
  * - The current promotion: who promoted it and when, and that unattended action
  *   is off (W03a arms nothing); or why it no longer counts.
  * - **Remove promotion** names the shown promotion by its id, after a confirm
@@ -18,7 +23,9 @@
  * - Both writes go through `runAction`; afterwards the section re-reads the
  *   report and shows what the server holds.
  * - Text is for a person: the operation key, the promotion id or an error code
- *   never reaches it.
+ *   never reaches it. A refusal the page does not know is said with a plain
+ *   sentence, never the server's own text (an older server's validation
+ *   refusal would name request fields).
  */
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -49,14 +56,18 @@ export interface WispTrustPromotionProps {
   promotion: WispTrustPromotionDto;
   /** Whether this viewer may request or remove a promotion (`ai_agents:write`). */
   canWrite: boolean;
-  /** True after this viewer's request was accepted, until the organization or window changes. */
-  requested: boolean;
-  onRequested: () => void;
   /** The server changed (or may have): re-read the report. */
   onChanged: () => void;
 }
 
-export default function WispTrustPromotion({ orgId, promotion, canWrite, requested, onRequested, onChanged }: WispTrustPromotionProps) {
+/** A validation refusal (`lib/validation.ts`'s body): its text names request fields, never shown to a person. */
+function isValidationRefusal(body: unknown): boolean {
+  if (typeof body !== 'object' || body === null) return false;
+  const details = (body as { details?: unknown }).details;
+  return typeof details === 'object' && details !== null && ('fieldErrors' in details || 'formErrors' in details);
+}
+
+export default function WispTrustPromotion({ orgId, promotion, canWrite, onChanged }: WispTrustPromotionProps) {
   const { t } = useTranslation('settings');
   const [requesting, setRequesting] = useState(false);
   const [removing, setRemoving] = useState<WispPromotionCurrentDto | null>(null);
@@ -67,7 +78,9 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, request
   const valid = current?.valid === true;
   /** Not removed yet (valid, or ended some other way): the server refuses a new promotion until it is. */
   const unremoved = current !== null && current.invalidBy !== 'revoked';
-  const canRequest = canWrite && promotion.blockedReason === null && !unremoved && !requested;
+  /** The report's word, for this person, on this read: nothing is remembered between reads. */
+  const refusal = promotion.requestRefusal;
+  const canRequest = canWrite && refusal === null;
   const canRemove = canWrite && unremoved;
 
   const blockedSentence = (reasonKey: WispPromotionBlockedReason): string => {
@@ -88,8 +101,12 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, request
     }
   };
 
-  /** The routes answer `{ error: <code> }`: a known code in words, any other code as the fallback, never verbatim. */
-  const friendly = (fallback: string) => (code: string): string | undefined => {
+  /**
+   * The routes answer `{ error: <code> }`: a known code in words; a validation
+   * refusal (an older server that does not know a field this page sends) in
+   * one plain sentence; anything else as the fallback. Never the server's text.
+   */
+  const friendly = (fallback: string) => (code: string, _message: string, body?: unknown): string => {
     switch (code) {
       case 'wisp_evidence_disabled': return t('aiAgentsPage.wispTrust.promotion.errors.disabled');
       case 'not_pilot': return t('aiAgentsPage.wispTrust.promotion.blocked.not_pilot');
@@ -99,7 +116,7 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, request
       case 'no_eligible_approvers':
       case 'no_eligible_approvers_site_ceiling':
         return t('aiAgentsPage.wispTrust.promotion.errors.noSecondApprover');
-      default: return /^[A-Za-z0-9_.:-]+$/.test(code) ? fallback : undefined;
+      default: return isValidationRefusal(body) ? t('aiAgentsPage.wispTrust.promotion.errors.notAccepted') : fallback;
     }
   };
 
@@ -115,6 +132,7 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, request
             body: JSON.stringify({ orgId, kind: WISP_PROMOTION_AGENT_KIND, opKey: WISP_PILOT_OP_KEY, lane: 'wisp' }),
           }),
         errorFallback: fallback,
+        successMessage: t('aiAgentsPage.wispTrust.promotion.requested'),
         friendly: friendly(fallback),
       });
     } catch (err) {
@@ -124,7 +142,8 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, request
       return;
     }
     setRequesting(false);
-    onRequested();
+    // The waiting request is shown from the report, re-read now.
+    onChanged();
   };
 
   const remove = async () => {
@@ -167,8 +186,12 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, request
   };
 
   const who = current ? { requestedBy: current.requestedBy, approvedBy: current.approvedBy, date: formatDate(current.promotedAt) } : null;
-  // "Already promoted" next to the promotion it refers to says nothing new.
-  const showBlocked = promotion.blockedReason !== null && !(valid && promotion.blockedReason === 'already_promoted');
+  // "Already promoted" next to the promotion it refers to says nothing new;
+  // with proof collection off, the evidence is not why (C-7): that is said instead.
+  const showBlocked = promotion.blockedReason !== null
+    && refusal !== 'evidence_off'
+    && !(valid && promotion.blockedReason === 'already_promoted');
+  const pending = promotion.pendingRequest;
 
   return (
     <div className="mt-3 space-y-2 border-t pt-3" data-testid="wisp-trust-promotion">
@@ -195,8 +218,19 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, request
           )}
         </p>
       )}
-      {requested && (
-        <p role="status" className="text-sm" data-testid="wisp-trust-promotion-requested">{t('aiAgentsPage.wispTrust.promotion.requested')}</p>
+      {refusal === 'evidence_off' && (
+        <p className="text-sm text-muted-foreground" data-testid="wisp-trust-promotion-evidence-off">{t('aiAgentsPage.wispTrust.promotion.evidenceOff')}</p>
+      )}
+      {pending && (
+        <p role="status" className="text-sm" data-testid="wisp-trust-promotion-pending">
+          {t('aiAgentsPage.wispTrust.promotion.pending', { requestedBy: pending.requestedBy, date: formatDate(pending.requestedAt) })}
+        </p>
+      )}
+      {refusal === 'promotion_not_removed' && !valid && canWrite && (
+        <p className="text-sm text-muted-foreground" data-testid="wisp-trust-promotion-remove-first">{t('aiAgentsPage.wispTrust.promotion.removeFirst')}</p>
+      )}
+      {refusal === 'no_second_person' && canWrite && (
+        <p className="text-sm text-muted-foreground" data-testid="wisp-trust-promotion-no-second-person">{t('aiAgentsPage.wispTrust.promotion.noSecondPerson')}</p>
       )}
       <p className="text-xs text-muted-foreground" data-testid="wisp-trust-promotion-second-person">{t('aiAgentsPage.wispTrust.promotion.secondPerson')}</p>
       {!canWrite && (

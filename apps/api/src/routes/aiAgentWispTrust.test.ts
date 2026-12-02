@@ -171,16 +171,17 @@ beforeEach(() => {
 });
 
 describe('GET /ai/agents/wisp-trust', () => {
-  it('returns the report in a data envelope, for the requested window', async () => {
+  it('returns the report in a data envelope, for the requested window, read for the signed-in person', async () => {
     const res = await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}&window=7`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { orgId: ORG_ID, windowDays: 30 } });
-    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 7);
+    // Whether a promotion can be requested is said for the person reading.
+    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 7, undefined, { reader: { userId: USER_ID } });
   });
 
   it('defaults the window to 30 days and refuses any other window', async () => {
     await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}`);
-    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30);
+    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30, undefined, { reader: { userId: USER_ID } });
     expect((await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}&window=14`)).status).toBe(400);
   });
 
@@ -210,12 +211,12 @@ describe('GET /ai/agents/wisp-trust', () => {
       .request(`/ai/agents/wisp-trust?orgId=${HEX_ORG.toUpperCase()}`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { orgId: HEX_ORG, windowDays: 30 } });
-    expect(loadReportMock).toHaveBeenCalledWith(HEX_ORG, 30);
+    expect(loadReportMock).toHaveBeenCalledWith(HEX_ORG, 30, undefined, expect.anything());
   });
 
   it('an organization caller may omit orgId; a partner caller must name it', async () => {
     await buildApp().request('/ai/agents/wisp-trust');
-    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30);
+    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30, undefined, expect.anything());
     const res = await buildApp({ scope: 'partner' }).request('/ai/agents/wisp-trust');
     expect(res.status).toBe(400);
   });

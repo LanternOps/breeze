@@ -16,6 +16,9 @@
  *  - no adverse Wisp attempt for (org, op) — wave 2's predicate, legacy rows
  *    included, ACKNOWLEDGED OR NOT — has an adverse time later than
  *    `promoted_at`.
+ * The row and all three checks are read in ONE statement (one snapshot), so
+ * a revoke or a baseline change committed during the read cannot pair an old
+ * row with a new check.
  * Acknowledging a failure lifts a suspension; it never revives a promotion.
  * The demoter is not consulted: a demotion that fails or returns early cannot
  * keep a promotion valid. A read that throws is a fault; every caller treats a
@@ -129,8 +132,18 @@ export async function readWispPromotion(
 ): Promise<WispPromotionReading> {
   const inSystem = getCurrentDbAccessContext()?.scope === 'system';
   const read = async (database: Executor): Promise<WispPromotionReading> => {
-    const [row] = await database
-      .select()
+    // ONE statement, so the row, its revocation, the baseline and the adverse
+    // times all come from one snapshot. Two statements could pair a row read
+    // before a revoke with a baseline read after it re-enabled, and call a
+    // promotion valid that was valid at no moment. Both checks compare
+    // database values only (`promoted_at` and the adverse times are
+    // clock_timestamp() taken under the operation lock).
+    const [reading] = await database
+      .select({
+        row: wispOperationPromotions,
+        baselineCurrent: sql<boolean>`${isCurrentBaselineSql(orgId, sql`${wispOperationPromotions.agentId}`)}`,
+        adverseAfter: sql<boolean>`COALESCE(${newestWispAdverseAtSql(orgId, opKey)} > ${wispOperationPromotions.promotedAt}, false)`,
+      })
       .from(wispOperationPromotions)
       .where(and(eq(wispOperationPromotions.orgId, orgId), eq(wispOperationPromotions.opKey, opKey)))
       .orderBy(
@@ -139,20 +152,11 @@ export async function readWispPromotion(
         desc(wispOperationPromotions.id),
       )
       .limit(1);
-    if (!row) return { row: null, valid: false, invalidBy: null };
+    if (!reading) return { row: null, valid: false, invalidBy: null };
+    const { row } = reading;
     if (row.revokedAt !== null) return { row, valid: false, invalidBy: 'revoked' };
-
-    // Both checks compare database values only (`promoted_at` and the adverse
-    // times are clock_timestamp() taken under the operation lock).
-    const [checks] = await rowsOf<{ baseline_current: boolean; adverse_after: boolean }>(database, sql`
-      SELECT ${isCurrentBaselineSql(orgId, sql`p.agent_id`)} AS baseline_current,
-             COALESCE(${newestWispAdverseAtSql(orgId, opKey)} > p.promoted_at, false) AS adverse_after
-        FROM wisp_operation_promotions p
-       WHERE p.id = ${row.id}
-         AND p.org_id = ${orgId}`);
-    if (!checks) throw new Error('readWispPromotion: the promotion row vanished between two reads');
-    if (checks.baseline_current !== true) return { row, valid: false, invalidBy: 'baseline_replaced' };
-    if (checks.adverse_after !== false) return { row, valid: false, invalidBy: 'adverse_after' };
+    if (reading.baselineCurrent !== true) return { row, valid: false, invalidBy: 'baseline_replaced' };
+    if (reading.adverseAfter !== false) return { row, valid: false, invalidBy: 'adverse_after' };
     return { row, valid: true, invalidBy: null };
   };
   return inSystem ? read(executor) : inSystemDbContext(() => read(db));

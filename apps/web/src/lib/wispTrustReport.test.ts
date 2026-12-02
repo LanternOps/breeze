@@ -3,6 +3,7 @@ import {
   WISP_ASSESSMENT_BLOCKED_REASONS,
   WISP_PROMOTION_BLOCKED_REASONS,
   WISP_PROMOTION_INVALID_BY,
+  WISP_PROMOTION_REQUEST_REFUSALS,
   WISP_TRUST_MAX_OPERATIONS,
   type WispTrustCounts,
 } from '@breeze/shared';
@@ -22,6 +23,7 @@ import pageTwoFixture from './__fixtures__/wispTrust/suspensions-page-2.json';
 import withheldFixture from './__fixtures__/wispTrust/withheld.json';
 import promotedFixture from './__fixtures__/wispTrust/report-promoted.json';
 import promotionInvalidFixture from './__fixtures__/wispTrust/report-promotion-invalid.json';
+import promotionPendingFixture from './__fixtures__/wispTrust/report-promotion-pending.json';
 import ackOkFixture from './__fixtures__/wispTrust/acknowledge-200.json';
 
 const ORG = '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01';
@@ -65,7 +67,14 @@ const promotion = (extra: Record<string, unknown> = {}) => ({
   earliestCreditedAt: '2026-11-10T08:00:00.000Z',
   blockedReason: 'below_assessment_threshold',
   current: current(),
+  pendingRequest: null,
+  requestRefusal: 'promotion_not_removed',
   actingAvailable: false,
+  ...extra,
+});
+const pending = (extra: Record<string, unknown> = {}) => ({
+  requestedBy: 'First operator',
+  requestedAt: '2026-11-21T08:00:00.000Z',
   ...extra,
 });
 const promotionOf = (wirePromotion: unknown) => {
@@ -261,6 +270,22 @@ describe('parseWispTrustReport: the promotion (W03a)', () => {
     expect(promotionOf(promotion({ current: current({ valid: true, invalidBy: 'revoked' }) }))?.current).toEqual(current({ valid: false, invalidBy: 'revoked' }));
     expect(promotionOf(promotion({ current: current({ valid: true, invalidBy: 'nonsense' }) }))?.current).toEqual(current({ valid: false, invalidBy: null }));
   });
+  it('keeps a waiting request (who asked, when) and every reason a request cannot be made now', () => {
+    const p = promotion({ current: null, pendingRequest: pending(), requestRefusal: 'request_pending' });
+    expect(promotionOf(p)).toEqual(p);
+    for (const requestRefusal of WISP_PROMOTION_REQUEST_REFUSALS) {
+      expect(promotionOf(promotion({ requestRefusal }))?.requestRefusal).toBe(requestRefusal);
+    }
+    expect(promotionOf(promotion({ current: null, requestRefusal: null }))?.requestRefusal).toBeNull();
+  });
+  it('drops unknown fields on a waiting request (an id never reaches the page)', () => {
+    expect(promotionOf(promotion({ pendingRequest: { ...pending(), intentId: P1, requestedByUserId: P1 } }))?.pendingRequest).toEqual(pending());
+  });
+  it('a reason this build does not know, or none at all, drops the promotion: never offer a request the server would not', () => {
+    expect(promotionOf(promotion({ requestRefusal: 'nonsense' }))).toBeNull();
+    expect(promotionOf(promotion({ requestRefusal: undefined }))).toBeNull();
+    expect(promotionOf(promotion({ pendingRequest: undefined }))).toBeNull();
+  });
   it('actingAvailable other than false drops the promotion', () => {
     for (const actingAvailable of [true, undefined, null, 'false', 0]) {
       expect(promotionOf(promotion({ actingAvailable }))).toBeNull();
@@ -282,6 +307,11 @@ describe('parseWispTrustReport: the promotion (W03a)', () => {
     ['current requestedBy empty', promotion({ current: current({ requestedBy: '' }) })],
     ['current approvedBy missing', promotion({ current: current({ approvedBy: undefined }) })],
     ['current valid not a boolean', promotion({ current: current({ valid: 'yes' }) })],
+    ['pendingRequest not an object', promotion({ pendingRequest: 'x' })],
+    ['pendingRequest requestedBy empty', promotion({ pendingRequest: pending({ requestedBy: '' }) })],
+    ['pendingRequest requestedBy missing', promotion({ pendingRequest: pending({ requestedBy: undefined }) })],
+    ['pendingRequest requestedAt not a date', promotion({ pendingRequest: pending({ requestedAt: 'today' }) })],
+    ['requestRefusal not a string', promotion({ requestRefusal: 3 })],
   ])('a malformed promotion (%s) reads as null and keeps the row', (_name, wire) => {
     expect(promotionOf(wire)).toBeNull();
   });
@@ -393,6 +423,9 @@ describe('the parsers accept the routes\' real bodies', () => {
       earliestCreditedAt: null,
       blockedReason: 'below_assessment_threshold',
       current: null,
+      pendingRequest: null,
+      // The route's body was read with proof collection off.
+      requestRefusal: 'evidence_off',
       actingAvailable: false,
     });
   });
@@ -408,13 +441,15 @@ describe('the parsers accept the routes\' real bodies', () => {
       earliestCreditedAt: null,
       blockedReason: 'below_assessment_threshold',
       current: {
-        id: '821887b1-f873-477d-92bb-ec272996fa3f',
-        promotedAt: '2026-12-02T03:43:05.996Z',
+        id: promotedFixture.body.data.operations[0]!.promotion.current.id,
+        promotedAt: promotedFixture.body.data.operations[0]!.promotion.current.promotedAt,
         requestedBy: 'Requesting operator',
         approvedBy: 'Approving operator',
         valid: true,
         invalidBy: null,
       },
+      pendingRequest: null,
+      requestRefusal: 'promotion_not_removed',
       actingAvailable: false,
     });
   });
@@ -428,13 +463,32 @@ describe('the parsers accept the routes\' real bodies', () => {
       earliestCreditedAt: null,
       blockedReason: 'below_assessment_threshold',
       current: {
-        id: '1d2c6e80-f383-4748-8874-6a6d4c7c306c',
-        promotedAt: '2026-12-02T03:43:06.504Z',
+        id: promotionInvalidFixture.body.data.operations[0]!.promotion.current.id,
+        promotedAt: promotionInvalidFixture.body.data.operations[0]!.promotion.current.promotedAt,
         requestedBy: 'Requesting operator',
         approvedBy: 'Approving operator',
         valid: false,
         invalidBy: 'adverse_after',
       },
+      pendingRequest: null,
+      requestRefusal: 'promotion_not_removed',
+      actingAvailable: false,
+    });
+  });
+
+  it('GET report: a request waiting for its second person, who asked and when, and none offered again', () => {
+    const parsed = parseWispTrustReport(promotionPendingFixture.body.data);
+    if (!parsed || 'withheld' in parsed) throw new Error('expected a report');
+    expect(parsed.droppedOperations).toBe(0);
+    const wire = promotionPendingFixture.body.data.operations[0]!.promotion;
+    expect(parsed.operations[0]!.promotion).toEqual({
+      creditedHeld: wire.creditedHeld,
+      bar: wire.bar,
+      earliestCreditedAt: wire.earliestCreditedAt,
+      blockedReason: null,
+      current: null,
+      pendingRequest: { requestedBy: wire.pendingRequest.requestedBy, requestedAt: wire.pendingRequest.requestedAt },
+      requestRefusal: 'request_pending',
       actingAvailable: false,
     });
   });

@@ -8,15 +8,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  /** Rows the system-context reads (the promotion's user names) resolve to, in order. */
+  /** Rows the system-context reads (a waiting request, then the promotion's user names) resolve to, in order. */
   systemRows: [] as unknown[][],
+  /** `wispEvidenceEnabled()`. */
+  evidenceOn: true,
+  /** Who could approve a Wisp-lane request (`resolveIntentApprovers`). */
+  approvers: [] as string[],
 }));
 
 vi.mock('../../db', () => ({
   db: { execute: vi.fn(async () => h.systemRows.shift() ?? []) },
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
+  systemDbAccessContext: vi.fn((label?: string) => ({ scope: 'system', label })),
+  withDbAccessContext: vi.fn((_context: unknown, fn: () => unknown) => fn()),
   withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
 }));
+vi.mock('../../config/env', () => ({ wispEvidenceEnabled: () => h.evidenceOn }));
+vi.mock('../actionIntents/intentApprovers', () => ({ resolveIntentApprovers: vi.fn(async () => h.approvers) }));
+vi.mock('../actionIntents/partnerAxisApprover', () => ({ intentRequiresPartnerAxisApprover: vi.fn(async () => false) }));
 vi.mock('./operationSuspension', () => ({
   WISP_ADVERSE_AT_PATTERN: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/,
   pageWispSuspensions: vi.fn(),
@@ -33,6 +42,7 @@ vi.mock('../aiAgents/graduationService', async () => {
   };
 });
 vi.mock('./promotions', () => ({
+  WISP_BASELINE_AGENT_KIND: 'triage',
   readWispBaselineAgentId: vi.fn(async () => 'baseline-agent'),
   readWispPromotion: vi.fn(),
 }));
@@ -47,7 +57,9 @@ vi.mock('../actionIntents/canonicalPolicyKey', async () => {
 });
 
 import { WISP_PILOT_OP_KEY, WISP_TRUST_MAX_OPERATIONS, type WispTrustCounts } from '@breeze/shared';
-import type { Database } from '../../db';
+import { withDbAccessContext, type Database } from '../../db';
+import { resolveIntentApprovers } from '../actionIntents/intentApprovers';
+import { readWispOperationSuspension } from './operationSuspension';
 import { evaluateWispPromotion, loadWispAssessmentGraduations } from '../aiAgents/graduationService';
 import { readWispBaselineAgentId, readWispPromotion } from './promotions';
 import {
@@ -374,19 +386,26 @@ describe('loadWispTrustReport — the pilot promotion (W03a)', () => {
     return { execute: vi.fn(async () => queue.shift() ?? []) } as unknown as Database;
   }
 
-  const promotionRow = { id: PROMOTION, requestedByUserId: REQUESTER, approvedByUserId: APPROVER, promotedAt: PROMOTED_AT };
+  const promotionRow = { id: PROMOTION, requestedByUserId: REQUESTER, approvedByUserId: APPROVER, promotedAt: PROMOTED_AT, revokedAt: null };
+  const READER = '77777777-7777-4777-8777-777777777777';
 
   beforeEach(() => {
     h.systemRows.length = 0;
+    h.evidenceOn = true;
+    h.approvers = [];
+    vi.mocked(resolveIntentApprovers).mockClear();
+    vi.mocked(withDbAccessContext).mockClear();
+    vi.mocked(readWispOperationSuspension).mockReset().mockResolvedValue([]);
     vi.mocked(readWispPromotion).mockReset();
     vi.mocked(readWispBaselineAgentId).mockReset().mockResolvedValue('baseline-agent');
-    vi.mocked(evaluateWispPromotion).mockClear();
+    vi.mocked(evaluateWispPromotion).mockReset().mockResolvedValue({ creditedHeld: 2, bar: 6, earliestCreditedAt: '2026-11-01T00:00:00.000Z', blockedReason: 'below_assessment_threshold' } as never);
     vi.mocked(loadWispAssessmentGraduations).mockReset().mockResolvedValue(null);
   });
 
   it('a quiet org lists the pilot row with its promotion, the names of both people, and acting off', async () => {
     vi.mocked(readWispPromotion).mockResolvedValue({ row: promotionRow as never, valid: true, invalidBy: null });
-    h.systemRows.push([{ id: REQUESTER, name: 'Requesting operator' }, { id: APPROVER, name: 'Approving operator' }]);
+    // No waiting request; then the two names.
+    h.systemRows.push([], [{ id: REQUESTER, name: 'Requesting operator' }, { id: APPROVER, name: 'Approving operator' }]);
     const report = await loadWispTrustReport(ORG, 30, quietExecutor());
     expect(report.operations).toEqual([{
       opKey: WISP_PILOT_OP_KEY,
@@ -406,6 +425,8 @@ describe('loadWispTrustReport — the pilot promotion (W03a)', () => {
           valid: true,
           invalidBy: null,
         },
+        pendingRequest: null,
+        requestRefusal: 'promotion_not_removed',
         actingAvailable: false,
       },
     }]);
@@ -417,7 +438,7 @@ describe('loadWispTrustReport — the pilot promotion (W03a)', () => {
 
   it('a user who no longer exists, or has no name, reads as a neutral word, never an id', async () => {
     vi.mocked(readWispPromotion).mockResolvedValue({ row: promotionRow as never, valid: false, invalidBy: 'adverse_after' });
-    h.systemRows.push([{ id: APPROVER, name: null }]);
+    h.systemRows.push([], [{ id: APPROVER, name: null }]);
     const report = await loadWispTrustReport(ORG, 30, quietExecutor());
     const current = report.operations[0]!.promotion!.current!;
     expect(current).toMatchObject({ requestedBy: WISP_TRUST_UNKNOWN_USER, approvedBy: WISP_TRUST_UNKNOWN_USER, valid: false, invalidBy: 'adverse_after' });
@@ -447,5 +468,84 @@ describe('loadWispTrustReport — the pilot promotion (W03a)', () => {
     vi.mocked(readWispPromotion).mockResolvedValue({ row: promotionRow as never, valid: true, invalidBy: null });
     vi.mocked(evaluateWispPromotion).mockRejectedValueOnce(new Error('credit fault'));
     await expect(loadWispTrustReport(ORG, 30, quietExecutor())).rejects.toThrow('credit fault');
+  });
+
+  it('the promotion, its progress, the suspension and a waiting request are read in one repeatable-read snapshot', async () => {
+    vi.mocked(readWispPromotion).mockResolvedValue({ row: promotionRow as never, valid: false, invalidBy: 'adverse_after' });
+    vi.mocked(readWispOperationSuspension).mockResolvedValue([{ intentId: 'x' }, { intentId: 'y' }] as never);
+    h.systemRows.push([], []);
+    const report = await loadWispTrustReport(ORG, 30, quietExecutor());
+    expect(vi.mocked(withDbAccessContext).mock.calls[0]![0]).toMatchObject({ scope: 'system' });
+    expect(vi.mocked(withDbAccessContext).mock.calls[0]![2]).toEqual({ isolationLevel: 'repeatable read' });
+    // The pilot's suspension count is the one read beside its validity (once, inside that snapshot).
+    expect(report.operations[0]!.adverseCount).toBe(2);
+    expect(readWispOperationSuspension).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(readWispOperationSuspension).mock.calls[0]!.length).toBe(2);
+  });
+
+  describe('whether the reader can request a promotion now (first reason that applies)', () => {
+    const noPromotion = () => vi.mocked(readWispPromotion).mockResolvedValue({ row: null, valid: false, invalidBy: null });
+    const eligible = () => vi.mocked(evaluateWispPromotion).mockResolvedValue({
+      creditedHeld: 6, bar: 6, earliestCreditedAt: '2026-11-01T00:00:00.000Z', blockedReason: null,
+    } as never);
+    const promotionOf = async () => (await loadWispTrustReport(ORG, 30, quietExecutor(), { reader: { userId: READER } })).operations[0]!.promotion!;
+
+    it('proof collection off: evidence_off, whatever else holds, and nobody is looked up', async () => {
+      h.evidenceOn = false;
+      vi.mocked(readWispPromotion).mockResolvedValue({ row: promotionRow as never, valid: true, invalidBy: null });
+      h.systemRows.push([{ requested_at: '2026-11-21T08:00:00.000Z', name: 'First operator' }], []);
+      expect(await promotionOf()).toMatchObject({ requestRefusal: 'evidence_off' });
+      expect(resolveIntentApprovers).not.toHaveBeenCalled();
+    });
+
+    it('a promotion never removed, valid or ended: promotion_not_removed', async () => {
+      eligible();
+      for (const reading of [
+        { row: promotionRow, valid: true, invalidBy: null },
+        { row: promotionRow, valid: false, invalidBy: 'baseline_replaced' },
+      ]) {
+        vi.mocked(readWispPromotion).mockResolvedValue(reading as never);
+        h.systemRows.push([], []);
+        expect(await promotionOf()).toMatchObject({ requestRefusal: 'promotion_not_removed' });
+      }
+      // A removed one does not hold back a new request.
+      h.approvers = ['someone-else'];
+      vi.mocked(readWispPromotion).mockResolvedValue({ row: { ...promotionRow, revokedAt: new Date() } as never, valid: false, invalidBy: 'revoked' });
+      h.systemRows.push([], []);
+      expect(await promotionOf()).toMatchObject({ requestRefusal: null });
+    });
+
+    it('a request waiting: who asked (a name, never an id) and when, and request_pending', async () => {
+      eligible();
+      noPromotion();
+      h.systemRows.push([{ requested_at: '2026-11-21T08:00:00.000Z', name: 'First operator' }]);
+      const promotion = await promotionOf();
+      expect(promotion).toMatchObject({
+        pendingRequest: { requestedBy: 'First operator', requestedAt: '2026-11-21T08:00:00.000Z' },
+        requestRefusal: 'request_pending',
+      });
+      h.systemRows.push([{ requested_at: '2026-11-21T08:00:00.000Z', name: null }]);
+      expect((await promotionOf()).pendingRequest).toEqual({ requestedBy: WISP_TRUST_UNKNOWN_USER, requestedAt: '2026-11-21T08:00:00.000Z' });
+    });
+
+    it('the evidence holds it back: blocked (the blocked reason says why)', async () => {
+      noPromotion();
+      h.systemRows.push([]);
+      expect(await promotionOf()).toMatchObject({ blockedReason: 'below_assessment_threshold', requestRefusal: 'blocked' });
+      expect(resolveIntentApprovers).not.toHaveBeenCalled();
+    });
+
+    it('nobody but the reader could approve: no_second_person; someone else: null', async () => {
+      eligible();
+      noPromotion();
+      h.approvers = [READER];
+      h.systemRows.push([]);
+      expect(await promotionOf()).toMatchObject({ requestRefusal: 'no_second_person' });
+      // The same pool the promote route fans out to: org-wide governance applies to this request.
+      expect(vi.mocked(resolveIntentApprovers).mock.calls[0]).toEqual([ORG, { requireOrgWideGovernance: true }]);
+      h.approvers = [READER, 'someone-else'];
+      h.systemRows.push([]);
+      expect(await promotionOf()).toMatchObject({ requestRefusal: null, pendingRequest: null });
+    });
   });
 });

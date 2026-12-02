@@ -20,7 +20,9 @@
  *   the organization changed is not applied to the one now shown.
  * - The pilot row (the one whose `promotion` is non-null, W03a) carries the
  *   promotion block (`WispTrustPromotion`); an older API sends no promotion
- *   and gets no block.
+ *   and gets no block. Whether a request is waiting, and whether this viewer
+ *   can make one, come from the report on every read; this section keeps no
+ *   memory of a request of its own.
  *
  * A report, not a settings page (docs/agents/settings.md rule 2): nothing here
  * is a setting.
@@ -123,8 +125,6 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [acknowledging, setAcknowledging] = useState<Acknowledging | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-  /** The organization whose promotion this viewer requested; the request waits for a second person. */
-  const [promotionRequestedFor, setPromotionRequestedFor] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   // Each load has a number; a response for an older one (org or window changed) is dropped.
   const loadSeq = useRef(0);
@@ -135,7 +135,6 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
   useEffect(() => {
     setAcknowledging(null);
     setNotice(null);
-    setPromotionRequestedFor(null);
   }, [orgId, windowDays]);
 
   useEffect(() => {
@@ -371,11 +370,6 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
                 orgId={dto.orgId}
                 promotion={row.promotion}
                 canWrite={canManagePromotion}
-                requested={promotionRequestedFor === dto.orgId}
-                onRequested={() => {
-                  if (shownOrgId.current === orgId) setPromotionRequestedFor(dto.orgId);
-                  reload();
-                }}
                 onChanged={reload}
               />
             )}

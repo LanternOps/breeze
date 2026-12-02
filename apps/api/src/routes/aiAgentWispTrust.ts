@@ -3,7 +3,8 @@
  * `/ai/agents/wisp-trust`: Wisp's trust report, its suspended operations, and
  * a person's acknowledgement of the failures that suspend one.
  *
- *  - `GET /?orgId&window=7|30|90` → `{ data: WispTrustReportResponse }`
+ *  - `GET /?orgId&window=7|30|90` → `{ data: WispTrustReportResponse }`, read
+ *    for the signed-in person (the pilot promotion's `requestRefusal` is theirs)
  *  - `GET /suspensions?orgId&cursor=<adverseAt>|<intentId>` →
  *    `{ data: WispSuspensionPageDto | { withheld: 'site_restricted' } }`
  *  - `POST /acknowledge` (`WispAcknowledgeRequest`) →
@@ -157,7 +158,10 @@ aiAgentWispTrustRoutes.get(
     if ('response' in org) return org.response;
     // The site rule, before anything is read.
     if (isSiteRestricted(auth)) return c.json({ data: WITHHELD satisfies WispTrustReportResponse });
-    const data: WispTrustReportResponse = await loadWispTrustReport(org.orgId, query.window);
+    // Whether a promotion can be requested is said for this person (wave map C10).
+    const data: WispTrustReportResponse = await loadWispTrustReport(org.orgId, query.window, undefined, {
+      reader: { userId: auth.user.id },
+    });
     return c.json({ data });
   },
 );

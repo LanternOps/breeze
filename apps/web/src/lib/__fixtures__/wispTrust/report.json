@@ -2,9 +2,9 @@
   "status": 200,
   "body": {
     "data": {
-      "orgId": "2bd82655-128d-4299-8575-80a9bbdd7963",
+      "orgId": "190056ea-2f4a-47d1-be6d-117b6ab58535",
       "windowDays": 30,
-      "generatedAt": "2026-12-02T03:43:09.150Z",
+      "generatedAt": "2026-12-02T06:33:51.375Z",
       "totals": {
         "proposed": 57,
         "notSent": 1,
@@ -56,6 +56,8 @@
             "earliestCreditedAt": null,
             "blockedReason": "below_assessment_threshold",
             "current": null,
+            "pendingRequest": null,
+            "requestRefusal": "evidence_off",
             "actingAvailable": false
           }
         }

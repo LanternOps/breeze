@@ -10,6 +10,7 @@ import {
   WISP_PROMOTION_BLOCKED_REASONS,
   WISP_PILOT_OP_KEY,
   WISP_PROMOTION_INVALID_BY,
+  WISP_PROMOTION_REQUEST_REFUSALS,
   WISP_TRUST_MAX_OPERATIONS,
   type AiAgentImpactWindow,
   type WispAcknowledgeResponse,
@@ -18,6 +19,8 @@ import {
   type WispPromotionBlockedReason,
   type WispPromotionCurrentDto,
   type WispPromotionInvalidBy,
+  type WispPromotionPendingDto,
+  type WispPromotionRequestRefusal,
   type WispSuspensionPageDto,
   type WispTrustCounts,
   type WispTrustOperationRow,
@@ -54,6 +57,7 @@ const WINDOWS: ReadonlySet<unknown> = new Set(AI_AGENT_IMPACT_WINDOWS);
 const BLOCKED_REASONS: ReadonlySet<unknown> = new Set(WISP_ASSESSMENT_BLOCKED_REASONS);
 const PROMOTION_BLOCKED_REASONS: ReadonlySet<unknown> = new Set(WISP_PROMOTION_BLOCKED_REASONS);
 const PROMOTION_INVALID_BY: ReadonlySet<unknown> = new Set(WISP_PROMOTION_INVALID_BY);
+const PROMOTION_REQUEST_REFUSALS: ReadonlySet<unknown> = new Set(WISP_PROMOTION_REQUEST_REFUSALS);
 /** The server sends a canonical lowercase uuid. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_SUSPENSION_ITEMS = 50;
@@ -119,12 +123,23 @@ function parsePromotionCurrent(raw: unknown): WispPromotionCurrentDto | null | u
   return { id, promotedAt, requestedBy, approvedBy, valid: stillValid, invalidBy: stillValid ? null : reason };
 }
 
+/** `undefined` is malformed; `null` is "nothing is waiting". Only the name and the time are kept. */
+function parsePendingRequest(raw: unknown): WispPromotionPendingDto | null | undefined {
+  if (raw === null) return null;
+  if (!isRecord(raw)) return undefined;
+  const { requestedBy, requestedAt } = raw;
+  if (typeof requestedBy !== 'string' || requestedBy === '' || !isTimestamp(requestedAt)) return undefined;
+  return { requestedBy, requestedAt };
+}
+
 /**
  * The pilot operation's promotion standing (W03a). Missing (an older API) or
  * malformed reads as null, and the page then shows no promotion at all: a
  * half-read promotion could offer a request the server blocks or hide a
- * promotion's removal. A blocked reason this build does not know is malformed
- * for the same reason.
+ * promotion's removal. A blocked reason, or a reason a request cannot be
+ * made, that this build does not know is malformed for the same reason, and
+ * so is a promotion without `pendingRequest` and `requestRefusal`: the page
+ * offers a request only on the server's word, read on every load.
  */
 function parsePromotion(raw: unknown): WispTrustPromotionDto | null {
   if (!isRecord(raw)) return null;
@@ -133,14 +148,20 @@ function parsePromotion(raw: unknown): WispTrustPromotionDto | null {
   if (!isCount(creditedHeld) || !isCount(bar)) return null;
   if (earliestCreditedAt !== null && !isTimestamp(earliestCreditedAt)) return null;
   if (blockedReason !== null && !PROMOTION_BLOCKED_REASONS.has(blockedReason)) return null;
+  const { requestRefusal } = raw;
+  if (requestRefusal !== null && !PROMOTION_REQUEST_REFUSALS.has(requestRefusal)) return null;
   const current = parsePromotionCurrent(raw.current);
   if (current === undefined) return null;
+  const pendingRequest = parsePendingRequest(raw.pendingRequest);
+  if (pendingRequest === undefined) return null;
   return {
     creditedHeld,
     bar,
     earliestCreditedAt,
     blockedReason: blockedReason as WispPromotionBlockedReason | null,
     current,
+    pendingRequest,
+    requestRefusal: requestRefusal as WispPromotionRequestRefusal | null,
     actingAvailable: false,
   };
 }

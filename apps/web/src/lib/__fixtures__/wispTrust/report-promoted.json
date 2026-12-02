@@ -2,9 +2,9 @@
   "status": 200,
   "body": {
     "data": {
-      "orgId": "3867040c-f17b-4e11-8059-80616a80e016",
+      "orgId": "513fef84-67bb-4cfe-a16b-ca45f9db64c1",
       "windowDays": 30,
-      "generatedAt": "2026-12-02T03:43:06.006Z",
+      "generatedAt": "2026-12-02T06:33:40.348Z",
       "totals": {
         "proposed": 0,
         "notSent": 0,
@@ -61,13 +61,15 @@
             "earliestCreditedAt": null,
             "blockedReason": "below_assessment_threshold",
             "current": {
-              "id": "821887b1-f873-477d-92bb-ec272996fa3f",
-              "promotedAt": "2026-12-02T03:43:05.996Z",
+              "id": "2a3f0866-f57c-4702-b7d0-62535ea8ca11",
+              "promotedAt": "2026-12-02T06:33:40.297Z",
               "requestedBy": "Requesting operator",
               "approvedBy": "Approving operator",
               "valid": true,
               "invalidBy": null
             },
+            "pendingRequest": null,
+            "requestRefusal": "promotion_not_removed",
             "actingAvailable": false
           }
         }

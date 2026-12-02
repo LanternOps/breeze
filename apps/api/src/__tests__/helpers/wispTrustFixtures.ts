@@ -26,7 +26,7 @@ export const COMMITTED_WISP_TRUST_FIXTURE_DIR = resolve(
 );
 
 /** Fields whose string values are a closed set the web parsers switch on. */
-export const ENUM_FIELDS: ReadonlySet<string> = new Set(['state', 'verification', 'notRun', 'kind', 'code', 'withheld', 'invalidBy']);
+export const ENUM_FIELDS: ReadonlySet<string> = new Set(['state', 'verification', 'notRun', 'kind', 'code', 'withheld', 'invalidBy', 'requestRefusal']);
 
 export interface FixtureShape {
   /** Object path → its keys, sorted (array elements merged under `[]`). */

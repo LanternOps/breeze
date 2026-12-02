@@ -47,6 +47,37 @@ export type WispPromotionBlockedReason = (typeof WISP_PROMOTION_BLOCKED_REASONS)
 export const WISP_PROMOTION_INVALID_BY = ['revoked', 'baseline_replaced', 'adverse_after'] as const;
 export type WispPromotionInvalidBy = (typeof WISP_PROMOTION_INVALID_BY)[number];
 
+/**
+ * Why the person reading the report cannot request a Wisp-lane promotion of
+ * the pilot operation now. The report gives the first that applies, in this
+ * order:
+ *  - `evidence_off`: proof collection (`BREEZE_WISP_EVIDENCE_ENABLED`) is
+ *    switched off on this server, so no restart is proven and the lane is
+ *    refused;
+ *  - `promotion_not_removed`: a promotion that was never removed exists
+ *    (valid, or ended another way); it is removed before a new one;
+ *  - `request_pending`: a request is waiting for its second person
+ *    (`pendingRequest`);
+ *  - `blocked`: the evidence does not allow one yet (`blockedReason` says why);
+ *  - `no_second_person`: nobody but this reader could approve it here.
+ */
+export const WISP_PROMOTION_REQUEST_REFUSALS = [
+  'evidence_off',
+  'promotion_not_removed',
+  'request_pending',
+  'blocked',
+  'no_second_person',
+] as const;
+export type WispPromotionRequestRefusal = (typeof WISP_PROMOTION_REQUEST_REFUSALS)[number];
+
+/** A Wisp-lane promotion request still waiting for its second person, in words a person reads. */
+export interface WispPromotionPendingDto {
+  /** Display name of the person who asked. */
+  requestedBy: string;
+  /** ISO 8601. */
+  requestedAt: string;
+}
+
 /** The one operation a Wisp-lane promotion may name in this wave. */
 export const WISP_PILOT_OP_KEY = 'manage_services:restart' as const;
 
@@ -73,6 +104,10 @@ export interface WispTrustPromotionDto {
   earliestCreditedAt: string | null;
   blockedReason: WispPromotionBlockedReason | null;
   current: WispPromotionCurrentDto | null;
+  /** The newest request for this promotion still waiting for its second person, or null. */
+  pendingRequest: WispPromotionPendingDto | null;
+  /** Null when the person reading can request a promotion now; otherwise the first reason they cannot. */
+  requestRefusal: WispPromotionRequestRefusal | null;
   /** Always false: a promotion records trust but does not let Wisp act unattended. */
   actingAvailable: false;
 }
