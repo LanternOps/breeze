@@ -32,8 +32,9 @@ export interface TelemetryPayload {
   deviceId?: string;
   // Server-stamped by the ingest route (#7271): true when the poll read device
   // details in the agent's rotating window, so a device sent without `poePorts`
-  // was not visited this poll and its stored PoE ports are kept. False/absent
-  // (older agent, topology off): absent `poePorts` persists as NULL.
+  // was not read this poll (outside the window, or its detail failed) and its
+  // stored PoE ports and poe_observed_at are kept. False/absent (older agent,
+  // topology off): absent `poePorts` persists as NULL.
   poeDetailWindow?: boolean;
 }
 export interface ReconcileResult {
@@ -294,18 +295,19 @@ export async function reconcileTelemetry(
       ...(statsOwned ? {} : { uptimeSeconds, cpuPct, memPct }),
       ...(clientsOwned ? {} : { numClients }),
     };
-    const poePorts = d.poePorts ?? null;
+    // poe_observed_at dates the ports, so a value kept between visits reads as "as of".
+    const poe = { poePorts: d.poePorts ?? null, poeObservedAt: d.poePorts === undefined ? null : seenAt };
     const keepPoe = payload.poeDetailWindow === true && d.poePorts === undefined;
     await db.insert(unifiDeviceTelemetry).values({
       collectorId: collector.id, orgId, siteId, unifiDeviceId: d.unifiDeviceId, mac, name: d.name,
       ...metrics,
-      discoveredAssetId, poePorts, raw: rawOrEmpty(d.raw), isStale: false, lastSeenAt: seenAt,
+      discoveredAssetId, ...poe, raw: rawOrEmpty(d.raw), isStale: false, lastSeenAt: seenAt,
       lastSyncedAt: now, updatedAt: now,
     }).onConflictDoUpdate({
       target: [unifiDeviceTelemetry.collectorId, unifiDeviceTelemetry.unifiDeviceId],
       set: {
         orgId, siteId, mac, name: d.name, ...updateMetrics,
-        discoveredAssetId, ...(keepPoe ? {} : { poePorts }), raw: rawOrEmpty(d.raw),
+        discoveredAssetId, ...(keepPoe ? {} : poe), raw: rawOrEmpty(d.raw),
         isStale: false, lastSeenAt: seenAt, lastSyncedAt: now, updatedAt: now,
       },
     });

@@ -86,8 +86,8 @@ type Device struct {
 	NumClients    int     `json:"-"`
 	// PoePorts is filled from the device DETAIL endpoint, which is read in a
 	// bounded window that rotates across polls (collectDetailWindow). nil means
-	// the detail was not read this poll (not observed); a non-nil empty slice
-	// means it was read and the device has no PoE port.
+	// the detail was not read this poll (outside the window, 404 or failed); a
+	// non-nil empty slice means it was read and the device has no PoE port.
 	PoePorts []PoePort `json:"-"`
 
 	// Assigned by Poll after decoding, never read off the element itself.

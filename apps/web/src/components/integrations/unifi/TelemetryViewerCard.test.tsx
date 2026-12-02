@@ -80,6 +80,17 @@ describe("TelemetryViewerCard", () => {
     const cell = screen.getByTestId("unifi-telemetry-poe");
     expect(cell).toHaveTextContent("1/2 up");
     expect(cell.textContent).not.toMatch(/W/);
+    expect(screen.queryByTestId("unifi-telemetry-poe-as-of")).toBeNull();
+  });
+
+  // PoE is read in a window that rotates across polls and is kept between
+  // visits, so the card says when it was last read.
+  it("shows when the PoE ports were last read", () => {
+    renderCard({
+      poePorts: [{ port_idx: 3, poe_state: "UP" }],
+      poeObservedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+    });
+    expect(screen.getByTestId("unifi-telemetry-poe-as-of")).toHaveTextContent(/As of .+/);
   });
 
   it("renders — for PoE when none was observed", () => {

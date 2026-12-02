@@ -131,8 +131,8 @@ type uploadDevice struct {
 	TxBytes       int64   `json:"txBytes,omitempty"`
 	RxBytes       int64   `json:"rxBytes,omitempty"`
 	NumClients    int     `json:"numClients,omitempty"`
-	// PoePorts: absent = this poll did not read the device's detail (the detail
-	// window rotates across polls); [] = read, no PoE port. A pointer, because
+	// PoePorts: absent = this poll did not read the device's detail (outside the
+	// rotating window, 404 or failed); [] = read, no PoE port. A pointer, because
 	// omitempty would drop the meaningful empty list.
 	PoePorts *[]PoePort      `json:"poePorts,omitempty"`
 	Raw      json.RawMessage `json:"raw,omitempty"`
@@ -191,6 +191,21 @@ func toUploadDevices(in []Device) []uploadDevice {
 		}
 	}
 	return out
+}
+
+// dropPoeWithoutCompanion clears every device's PoE when the upload carries no
+// topology companion. The API learns that this poll read device details in a
+// rotating window only from the companion's presence; without it, an absent
+// poePorts means "no PoE" and is stored as NULL, so sending PoE for just the
+// visited devices would blank every other device's PoE. Reached when the
+// companion is omitted after collection (e.g. over its byte limit).
+func dropPoeWithoutCompanion(p *telemetryPayload) {
+	if p.TopologyV1 != nil || p.TopologyV2 != nil {
+		return
+	}
+	for i := range p.Devices {
+		p.Devices[i].PoePorts = nil
+	}
 }
 
 func toUploadClients(in []Client) []uploadClient {
@@ -257,6 +272,7 @@ func RunOnce(ctx context.Context, deps CollectorDeps, cfg CollectorConfig, contr
 			payload.TopologyV1 = topo.build(deps, cfg, snap, capturedAt)
 		}
 	}
+	dropPoeWithoutCompanion(&payload)
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return err

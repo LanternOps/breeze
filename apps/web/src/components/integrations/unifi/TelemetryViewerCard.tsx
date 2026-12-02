@@ -149,6 +149,14 @@ export default function TelemetryViewerCard({
                           d.poePorts.length > 0
                             ? `${d.poePorts.filter((p) => p.poe_state === "UP").length}/${d.poePorts.length} up`
                             : "—"}
+                          {Array.isArray(d.poePorts) && d.poePorts.length > 0 && d.poeObservedAt && (
+                            <span
+                              className="block text-xs text-muted-foreground"
+                              data-testid="unifi-telemetry-poe-as-of"
+                            >
+                              {t("unifiIntegration.asOf")} {formatLastSeen(d.poeObservedAt)}
+                            </span>
+                          )}
                         </td>
                       </tr>
                       <tr data-testid="unifi-telemetry-device-detail">

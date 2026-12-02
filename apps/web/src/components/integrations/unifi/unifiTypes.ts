@@ -128,6 +128,8 @@ export interface TelemetryDevice {
   wifiClientsObservedAt?: string | null;
   statisticsLastHeartbeatAt?: string | null;
   statisticsNextHeartbeatAt?: string | null;
+  // When poePorts was last read; kept between visits of the rotating detail window.
+  poeObservedAt?: string | null;
   // PoE-capable ports from the controller's device detail (#7271). Fields the
   // controller did not report are absent; it reports no delivered power.
   poePorts: Array<{

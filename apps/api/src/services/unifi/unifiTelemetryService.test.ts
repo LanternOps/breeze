@@ -416,29 +416,38 @@ describe('reconcileTelemetry', () => {
       return writes.inserts.find((w) => w.table === unifiDeviceTelemetry)!;
     };
 
-    it('writes the reported ports on insert and update', async () => {
+    const polledAt = new Date('2026-06-29T00:00:00Z');
+
+    it('writes the reported ports and stamps poeObservedAt with the poll time', async () => {
       const insert = await run({ poePorts: ports }, true);
       expect(insert.values.poePorts).toEqual(ports);
       expect(insert.conflict.set.poePorts).toEqual(ports);
+      expect(insert.values.poeObservedAt).toEqual(polledAt);
+      expect(insert.conflict.set.poeObservedAt).toEqual(polledAt);
     });
 
     it('writes an observed empty list (device read, no PoE port)', async () => {
       const insert = await run({ poePorts: [] }, true);
       expect(insert.values.poePorts).toEqual([]);
       expect(insert.conflict.set.poePorts).toEqual([]);
+      expect(insert.conflict.set.poeObservedAt).toEqual(polledAt);
     });
 
-    it('keeps the stored ports when the device was outside this poll\'s detail window', async () => {
+    it('keeps the stored ports and their poeObservedAt when the device was not read this poll', async () => {
       const insert = await run({}, true);
       expect(insert.values.poePorts).toBeNull();
+      expect(insert.values.poeObservedAt).toBeNull();
       expect(insert.conflict.set).not.toHaveProperty('poePorts');
+      expect(insert.conflict.set).not.toHaveProperty('poeObservedAt');
     });
 
-    it('nulls absent ports when the poll had no detail window', async () => {
+    it('nulls absent ports and poeObservedAt when the poll had no detail window', async () => {
       for (const flag of [false, undefined]) {
         const insert = await run({}, flag);
         expect(insert.values.poePorts).toBeNull();
         expect(insert.conflict.set.poePorts).toBeNull();
+        expect(insert.values.poeObservedAt).toBeNull();
+        expect(insert.conflict.set.poeObservedAt).toBeNull();
       }
     });
   });
