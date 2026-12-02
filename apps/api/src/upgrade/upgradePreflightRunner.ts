@@ -167,7 +167,7 @@ async function readStateWithinDeadline(
 
   let sql: postgres.Sql;
   try {
-    // postgres() throws synchronously on an unparseable URL (an operator typo).
+    // postgres 4.x rarely throws here ('not a url' becomes host "t a url" and fails at connect with ENOTFOUND); defensive.
     sql = openConnection(databaseUrl);
   } catch (err) {
     return unreadableState(currentVersion, `could not open a database connection: ${describeError(err)}`);
