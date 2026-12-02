@@ -497,3 +497,5 @@ suite wisp sources apps/api/src/services/aiAgents/fixWatch.ts
 suite wisp sources apps/api/src/routes/agents/heartbeat.ts
 # W02 (#12956): wispRelease.integration reads Wisp's graduation lane after the watch's verdict.
 suite wisp sources apps/api/src/services/aiAgents/graduationService.ts
+# #13033: wispFixWatchDeviceMove.integration moves a device with a fix watch through the real move transaction.
+suite wisp sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts

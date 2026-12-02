@@ -193,6 +193,14 @@ import { DEVICE_HARDWARE_READ_COLUMNS } from '../../services/deviceHardwareColum
  * story across two orgs; (b) the same (org_id, partner_id) composite FK
  * fragility applies the moment the two orgs sit under different partners.
  * It is listed in INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts.
+ * The database's generic restamp loop used to re-stamp it anyway, which made
+ * a move of a device with an intent-anchored watch fail with 23503 on
+ * ai_agent_fix_watches_intent_org_fk (#13033). It is now excluded from
+ * breeze_device_child_orgid_tables(), and the breeze_device_moved_fix_watches
+ * trigger on devices (2027-02-02-150000-fix-watch-device-move.sql) ends any
+ * watch still live as 'inconclusive' and clears alert pointers that followed
+ * the device. The trigger covers every path (this move, the org merge and a
+ * raw UPDATE), so the move has no statement of its own for it.
  *
  * fix_outcomes is deliberately ABSENT too (AI Suggested Fixes W1): it has
  * org_id and device_id but is cascade-deleted, not moved — identical
