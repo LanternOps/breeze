@@ -5140,6 +5140,11 @@
       "errors": {
         "mfaRequired": "Devre kesiciyi sıfırlamak için iki faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. İkinci faktörünüzle yeniden oturum açın."
       }
+    },
+    "spendToday": {
+      "split": "Bugün {{org}} içinde harcanan: {{total}} (uyarı kararları {{verdict}}, uyarı triyajı {{alertTriage}}, Wisp değerlendirmeleri {{assessment}}, diğer çalıştırmalar {{other}}).",
+      "total": "Bugün {{org}} içinde harcanan: {{total}}.",
+      "shareRule": "Uyarı kararları, uyarı triyajı ve Wisp değerlendirmeleri her biri günlük bütçenin en fazla %{{percent}} kadarını kullanabilir. Bütçenin geri kalanı diğer çalıştırmalar için boş kalır."
     }
   },
   "apiKeyForm": {

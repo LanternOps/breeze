@@ -5140,6 +5140,11 @@
       "errors": {
         "mfaRequired": "Resetting a circuit needs a session signed in with two-factor authentication. Sign in again with your second factor."
       }
+    },
+    "spendToday": {
+      "split": "Spent today in {{org}}: {{total}} (alert verdicts {{verdict}}, alert triage {{alertTriage}}, Wisp assessments {{assessment}}, other runs {{other}}).",
+      "total": "Spent today in {{org}}: {{total}}.",
+      "shareRule": "Alert verdicts, alert triage and Wisp assessments can each use up to {{percent}}% of the daily budget. The rest of the budget stays free for other runs."
     }
   },
   "apiKeyForm": {

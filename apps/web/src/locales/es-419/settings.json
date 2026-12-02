@@ -5140,6 +5140,11 @@
       "errors": {
         "mfaRequired": "Para restablecer un disyuntor se necesita una sesión iniciada con autenticación de dos factores. Vuelve a iniciar sesión con tu segundo factor."
       }
+    },
+    "spendToday": {
+      "split": "Gastado hoy en {{org}}: {{total}} (veredictos de alertas {{verdict}}, triaje de alertas {{alertTriage}}, evaluaciones de Wisp {{assessment}}, otras ejecuciones {{other}}).",
+      "total": "Gastado hoy en {{org}}: {{total}}.",
+      "shareRule": "Los veredictos de alertas, el triaje de alertas y las evaluaciones de Wisp pueden usar cada uno hasta el {{percent}} % del presupuesto diario. El resto del presupuesto queda libre para otras ejecuciones."
     }
   },
   "apiKeyForm": {

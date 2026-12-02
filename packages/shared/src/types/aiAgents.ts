@@ -421,6 +421,66 @@ export const AI_AGENT_LIMIT_DEFAULTS: Readonly<AiAgentLimits> = Object.freeze({
   researchDeepBudgetCentsPerRun: 25,
 });
 
+/**
+ * #12950 — the share of an agent's effective `maxBudgetCentsPerDay` that ONE
+ * high-volume run shape may spend in a UTC day (per agent, per org).
+ *
+ * Every profile already has its own concurrency and hourly rate caps, but the
+ * daily spend cap is one pot. At the shipped defaults a single burst of
+ * alert verdicts, of automation-started triage or of Wisp assessments could
+ * fill it alone, and every other run of the agent in that org was refused
+ * `agent_daily_budget_exceeded` until UTC midnight. Capping each of the three
+ * at 40% means two of them at their limit still leave 20% of the day for
+ * everything else. The total cap is unchanged and still refuses every run at
+ * 100%.
+ *
+ * A constant, deliberately NOT an `AiAgentLimits` field: no policy snapshot
+ * version, validator, merge rule or settings control. It follows the
+ * EFFECTIVE daily cap, so raising that cap raises every share with it.
+ */
+export const AI_AGENT_DAILY_BUDGET_SHARE_PERCENT = 40;
+
+export const AI_AGENT_DAILY_BUDGET_SHARE_BUCKETS = ['verdict', 'alert_triage', 'assessment'] as const;
+export type AiAgentDailyBudgetShareBucket = (typeof AI_AGENT_DAILY_BUDGET_SHARE_BUCKETS)[number];
+
+/**
+ * Which runs each share counts. `triggerKind: null` means every trigger kind.
+ * `alert_triage` is the default `full` profile started by an alert: the
+ * `ai_triage` automation action and AI Operator task runs whose task came
+ * from an alert. Manual and anomaly runs also use `full` and are NOT capped.
+ * Admission builds its SQL from this table and `dailyBudgetShareBucket`
+ * reads it, so the two cannot disagree.
+ */
+export const AI_AGENT_DAILY_BUDGET_SHARE_SCOPES: Readonly<Record<
+  AiAgentDailyBudgetShareBucket,
+  { profile: AiAgentRunProfile; triggerKind: AiAgentTriggerKind | null }
+>> = Object.freeze({
+  verdict: { profile: 'verdict', triggerKind: null },
+  alert_triage: { profile: 'full', triggerKind: 'alert' },
+  assessment: { profile: 'assessment', triggerKind: null },
+});
+
+/** The share a run counts against, or null when only the total cap applies. */
+export function dailyBudgetShareBucket(
+  profile: AiAgentRunProfile,
+  triggerKind: AiAgentTriggerKind,
+): AiAgentDailyBudgetShareBucket | null {
+  for (const bucket of AI_AGENT_DAILY_BUDGET_SHARE_BUCKETS) {
+    const scope = AI_AGENT_DAILY_BUDGET_SHARE_SCOPES[bucket];
+    if (scope.profile === profile && (scope.triggerKind === null || scope.triggerKind === triggerKind)) return bucket;
+  }
+  return null;
+}
+
+/**
+ * True when a share has spent at or above its percentage of the daily cap.
+ * Compared in integers (`spent * 100 >= cap * percent`), so a small cap is
+ * never rounded down to a share of zero.
+ */
+export function isAtDailyBudgetShare(spentCents: number, maxBudgetCentsPerDay: number): boolean {
+  return spentCents * 100 >= maxBudgetCentsPerDay * AI_AGENT_DAILY_BUDGET_SHARE_PERCENT;
+}
+
 export interface AiAgentTriggers {
   alertSeverities: Array<'critical' | 'high' | 'medium' | 'low' | 'info'>;
   alertRuleIds?: string[];
@@ -905,6 +965,20 @@ export interface AiAgentOpenCircuitDto {
 }
 
 /**
+ * #12950 — what one agent has spent in one org since UTC midnight, as the
+ * agents LIST route reports it: the total its `maxBudgetCentsPerDay` is
+ * checked against, split into the three capped shares
+ * (`AI_AGENT_DAILY_BUDGET_SHARE_SCOPES`) and `other` (every run only the
+ * total holds). Whole cents; the four parts sum to `totalCents`.
+ */
+export interface AiAgentSpendTodayDto {
+  orgId: string;
+  orgName: string;
+  totalCents: number;
+  byShare: Record<AiAgentDailyBudgetShareBucket | 'other', number>;
+}
+
+/**
  * The wire shape of one agent as returned by /api/v1/ai/agents.
  *
  * Declared here, and named as the API handler's return type, so the endpoint
@@ -1001,6 +1075,14 @@ export interface AiAgentDto {
    * reported" (another route, an older server), never "all closed".
    */
   openCircuits?: AiAgentOpenCircuitDto[];
+  /**
+   * #12950 — this agent's spend today (UTC) in each org this caller can see
+   * where it has spent anything, split by daily-budget share, so a refused
+   * run can be traced to the run shape that used the day's budget. Read-only;
+   * no setting. Optional because only the list route computes it: absent
+   * means "not reported", empty means "nothing spent today".
+   */
+  spendToday?: AiAgentSpendTodayDto[];
   /**
    * Whether `resolveEffectiveAgentInner` would treat this row as effective
    * (#4170) — always `true` for a partner-wide row (`allOrgs`), since it IS

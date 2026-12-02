@@ -5140,6 +5140,11 @@
       "errors": {
         "mfaRequired": "Para redefinir um disjuntor é preciso uma sessão com autenticação de dois fatores. Entre novamente com seu segundo fator."
       }
+    },
+    "spendToday": {
+      "split": "Gasto hoje em {{org}}: {{total}} (veredictos de alertas {{verdict}}, triagem de alertas {{alertTriage}}, avaliações do Wisp {{assessment}}, outras execuções {{other}}).",
+      "total": "Gasto hoje em {{org}}: {{total}}.",
+      "shareRule": "Veredictos de alertas, triagem de alertas e avaliações do Wisp podem usar, cada um, até {{percent}}% do orçamento diário. O restante do orçamento fica livre para outras execuções."
     }
   },
   "apiKeyForm": {

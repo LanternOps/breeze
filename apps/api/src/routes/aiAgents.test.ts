@@ -59,6 +59,7 @@ const {
   getCircuitStateMock,
   resetCircuitMock,
   listOpenCircuitsMock,
+  loadAgentSpendTodayMock,
   recordVerdictFeedbackMock,
   loadImpactSummaryMock,
   enqueueImpactRollupForOrgsMock,
@@ -97,6 +98,9 @@ const {
   // #12347 — the list route's batched open-circuit read. Defaults to "none
   // open" so every pre-existing GET / test keeps its old shape.
   listOpenCircuitsMock: vi.fn(async (..._args: unknown[]) => new Map<string, unknown[]>()),
+  // #12950 — the list route's batched spend-today read. Defaults to "nothing
+  // spent" so every pre-existing GET / test keeps its old shape.
+  loadAgentSpendTodayMock: vi.fn(async (..._args: unknown[]) => new Map<string, unknown[]>()),
   // Carry-in B (PR-A review, feedback-route hardening) — `recordVerdictFeedback`
   // now returns a discriminated result, not a bare boolean; see
   // `RecordVerdictFeedbackResult` in services/aiAgents/alertVerdicts.ts.
@@ -283,6 +287,10 @@ vi.mock('../services/aiAgents/agentCircuit', () => ({
   getCircuitState: getCircuitStateMock,
   resetCircuit: resetCircuitMock,
   listOpenCircuits: listOpenCircuitsMock,
+}));
+
+vi.mock('../services/aiAgents/dailyBudgetShare', () => ({
+  loadAgentSpendToday: loadAgentSpendTodayMock,
 }));
 
 // Phase 2 wave P2-1 (alert verdicts), Task 8: `recordVerdictFeedback` has its
@@ -4807,6 +4815,34 @@ describe('GET /ai-agents', () => {
   it('reports an empty openCircuits array — never omits it — when nothing is open', async () => {
     const body = await (await buildApp().request('/ai-agents')).json();
     expect(body.data[0].openCircuits).toEqual([]);
+  });
+
+  // #12950 — which run type used the day's budget, per org, from ONE batched
+  // read pinned to the caller's org condition.
+  it("reports each agent's spend today per org and share from one read pinned to the caller orgs", async () => {
+    const spent = {
+      orgId: ORG_ID, orgName: 'Org A', totalCents: 57,
+      byShare: { verdict: 15, alert_triage: 25, assessment: 7, other: 10 },
+    };
+    loadAgentSpendTodayMock.mockResolvedValueOnce(new Map([[AGENT_ID, [spent]]]));
+    const { orgCondition } = buildOrgAccessClosures([ORG_ID]);
+
+    const res = await buildApp(false, { orgCondition }).request('/ai-agents');
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0].spendToday).toEqual([spent]);
+    expect(loadAgentSpendTodayMock).toHaveBeenCalledTimes(1);
+    const [passedCondition, passedIds] = loadAgentSpendTodayMock.mock.calls[0]! as [
+      (column: unknown) => unknown, string[],
+    ];
+    expect(passedIds).toEqual([AGENT_ID]);
+    expect(sqlParams(passedCondition(aiAgentCircuitState.orgId))).toContain(ORG_ID);
+  });
+
+  it('reports an empty spendToday array — never omits it — when nothing was spent', async () => {
+    const body = await (await buildApp().request('/ai-agents')).json();
+    expect(body.data[0].spendToday).toEqual([]);
   });
 
   it('forwards includeDisabled to the service', async () => {

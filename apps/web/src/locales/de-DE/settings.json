@@ -5140,6 +5140,11 @@
       "errors": {
         "mfaRequired": "Zum Zurücksetzen ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an."
       }
+    },
+    "spendToday": {
+      "split": "Heute in {{org}} ausgegeben: {{total}} (Alarm-Einstufungen {{verdict}}, Alarm-Triage {{alertTriage}}, Wisp-Bewertungen {{assessment}}, andere Läufe {{other}}).",
+      "total": "Heute in {{org}} ausgegeben: {{total}}.",
+      "shareRule": "Alarm-Einstufungen, Alarm-Triage und Wisp-Bewertungen können jeweils bis zu {{percent}} % des Tagesbudgets nutzen. Der Rest des Budgets bleibt für andere Läufe frei."
     }
   },
   "apiKeyForm": {
