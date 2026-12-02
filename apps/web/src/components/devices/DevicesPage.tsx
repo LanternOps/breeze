@@ -1182,7 +1182,12 @@ export default function DevicesPage() {
         const reasons = admissionReasonsSummary(t, refused);
         showToast({
           type: 'warning',
-          message: `${admitted.length} of ${result.targets.length} script targets queued; ${refused.length} not admitted (${reasons})`,
+          message: t('deviceGroupsPage.bulkScriptPartiallyQueued', {
+            admitted: admitted.length,
+            total: result.targets.length,
+            refused: refused.length,
+            reasons,
+          }),
         });
       } else if (devices.length === 1) {
         // #11553: an offline device only picks the script up on reconnect; say so.
