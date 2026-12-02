@@ -1392,6 +1392,8 @@ func (c *Client) handlePamDialog(env *ipc.Envelope) {
 	// sends this only to the SYSTEM helper with the pam scope, and the helper
 	// holds to it locally too (#3177).
 	if c.role != ipc.HelperRoleSystem || !c.hasScope(ipc.ScopePam) {
+		log.Warn("pam: refusing pam_request_dialog on a helper without SYSTEM role and pam scope",
+			"id", env.ID, "role", string(c.role), "scopes", c.scopes)
 		if err := c.conn.SendError(env.ID, ipc.TypePamDialogResult, "pam_request_dialog requires SYSTEM helper with pam scope"); err != nil {
 			log.Warn("failed to send unauthorized PAM dialog response", "id", env.ID, "error", err)
 		}

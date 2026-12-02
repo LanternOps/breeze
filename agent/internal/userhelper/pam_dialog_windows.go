@@ -52,7 +52,8 @@ const (
 // MessageBox fallback cannot be closed from outside, so it is skipped once ctx
 // has ended. An error means nothing was shown (#3177).
 func showPamDialog(ctx context.Context, req ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
-	return showPamDialogOnInputDesktop(windowsPamDesktopOps{}, func(_ string) ipc.PamDialogResult {
+	var renderErr error
+	result, err := showPamDialogOnInputDesktop(windowsPamDesktopOps{}, func(_ string) ipc.PamDialogResult {
 		// The custom window is the primary rendering; the plain MessageBox
 		// stays as a fallback so a class-registration or window-creation
 		// failure can never swallow an elevation prompt.
@@ -63,8 +64,19 @@ func showPamDialog(ctx context.Context, req ipc.PamRequestDialog) (ipc.PamDialog
 			return ipc.PamDialogResult{Approved: false, DismissedByUser: true}
 		}
 		log.Warn("pam: custom elevation dialog unavailable; falling back to MessageBox")
-		return showPamMessageBox(req)
+		var res ipc.PamDialogResult
+		res, renderErr = showPamMessageBox(req)
+		return res
 	})
+	if err != nil {
+		return ipc.PamDialogResult{}, err
+	}
+	if renderErr != nil {
+		// Neither rendering reached the user: a failure, not a denial.
+		log.Error("pam: dialog not shown", "error", renderErr.Error())
+		return ipc.PamDialogResult{}, renderErr
+	}
+	return result, nil
 }
 
 // showSystemPromptOS draws elevation.request's first question for the
@@ -92,16 +104,22 @@ func showSystemPromptOS(ctx context.Context, m nativePromptModel, presented func
 	return out
 }
 
-func showPamMessageBox(req ipc.PamRequestDialog) ipc.PamDialogResult {
+// showPamMessageBox is the plain fallback rendering. A zero return means
+// MessageBoxW itself failed, so the user never saw it: that is an error, not
+// a denial.
+func showPamMessageBox(req ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
 	title := syscall.StringToUTF16Ptr(pamDialogTitle)
 	body := syscall.StringToUTF16Ptr(buildPamDialogBody(req))
 	flags := uintptr(mbYesNo | mbIconWarning | mbTopMost | mbSystemModal | mbSetForeground)
 
-	ret, _, _ := procMessageBoxW.Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
-	if ret == idYes {
-		return ipc.PamDialogResult{Approved: true}
+	ret, _, callErr := procMessageBoxW.Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
+	switch ret {
+	case 0:
+		return ipc.PamDialogResult{}, pamWin32Error("MessageBoxW", callErr)
+	case idYes:
+		return ipc.PamDialogResult{Approved: true}, nil
 	}
-	return ipc.PamDialogResult{Approved: false, DismissedByUser: true}
+	return ipc.PamDialogResult{Approved: false, DismissedByUser: true}, nil
 }
 
 type windowsPamDesktopOps struct{}

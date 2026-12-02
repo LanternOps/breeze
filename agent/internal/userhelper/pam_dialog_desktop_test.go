@@ -172,9 +172,11 @@ func TestPamWin32ErrorCarriesTheErrno(t *testing.T) {
 		t.Fatalf("err = %q, want the call name and the Win32 error number", err.Error())
 	}
 
-	// A zero errno (no last error recorded) still names the call.
-	if err := pamWin32Error("OpenInputDesktop", syscall.Errno(0)); !strings.Contains(err.Error(), "OpenInputDesktop") {
-		t.Fatalf("err = %q, want the call name", err.Error())
+	// A zero errno (the call set no last error) names the call and says so,
+	// instead of "The operation completed successfully."
+	err = pamWin32Error("OpenInputDesktop", syscall.Errno(0))
+	if err.Error() != "OpenInputDesktop: failed with no Win32 error recorded" {
+		t.Fatalf("err = %q, want the call name and no-error-recorded text", err.Error())
 	}
 }
 

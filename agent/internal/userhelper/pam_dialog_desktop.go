@@ -3,6 +3,7 @@ package userhelper
 import (
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"syscall"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
@@ -53,6 +54,10 @@ func runOnInputDesktop(ops pamDesktopOps, show func(inputDesktopName string)) er
 	threadErr := ops.RunOnFreshThread(func() {
 		defer func() {
 			if r := recover(); r != nil {
+				// Re-raised on the caller's goroutine below, which loses this
+				// stack; record it here.
+				log.Error("pam: dialog panicked on the input-desktop thread",
+					"panic", fmt.Sprintf("%v", r), "stack", string(debug.Stack()))
 				panicked, panicVal = true, r
 			}
 		}()
@@ -106,7 +111,7 @@ func attachShowRestore(ops pamDesktopOps, show func(inputDesktopName string)) er
 			// The thread exits when this function returns and is never reused,
 			// so a failed restore cannot leave other code on the secure
 			// desktop. CloseDesktop cannot close a handle still used by this
-			// thread, so the handle is left open until the helper exits.
+			// thread, so this rare path leaves the handle open (leaked).
 			log.Error("pam: failed to restore original thread desktop; leaving input handle open",
 				"desktop", inputDesktopName, "error", err.Error())
 			return
@@ -142,6 +147,11 @@ func pamDesktopError(err error) error {
 func pamWin32Error(op string, callErr error) error {
 	var errno syscall.Errno
 	if errors.As(callErr, &errno) {
+		if errno == 0 {
+			// Some calls fail without setting the last error; its text would
+			// read "The operation completed successfully."
+			return fmt.Errorf("%s: failed with no Win32 error recorded", op)
+		}
 		return fmt.Errorf("%s: %w (Win32 error %d)", op, callErr, uint32(errno))
 	}
 	return fmt.Errorf("%s: %w", op, pamDesktopError(callErr))
