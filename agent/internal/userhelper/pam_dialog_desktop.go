@@ -1,13 +1,24 @@
 package userhelper
 
-import "github.com/breeze-rmm/agent/internal/ipc"
+import (
+	"errors"
+	"fmt"
+	"syscall"
+
+	"github.com/breeze-rmm/agent/internal/ipc"
+)
 
 // pamDesktopOps isolates the per-thread desktop lifecycle from the Win32
-// syscalls so fallback, restore, and handle ownership can be tested on every
-// development platform.
+// syscalls so thread ownership, failure propagation, restore and handle
+// ownership can be tested on every development platform.
 type pamDesktopOps interface {
-	LockOSThread()
-	UnlockOSThread()
+	// RunOnFreshThread runs fn to completion on a newly created OS thread
+	// that has never run other code, and returns once fn has returned and
+	// the thread is done. SetThreadDesktop fails with ERROR_BUSY on a thread
+	// that owns windows or hooks, and a pooled Go thread may have hosted a
+	// window or MessageBox before (#3177), so the input-desktop attach must
+	// not run on one. fn must not panic; runOnInputDesktop recovers its own.
+	RunOnFreshThread(fn func()) error
 	CurrentThreadDesktop() (uintptr, error)
 	OpenInputDesktop() (uintptr, error)
 	DesktopName(handle uintptr) (string, error)
@@ -15,77 +26,88 @@ type pamDesktopOps interface {
 	CloseDesktop(handle uintptr) error
 }
 
-// showPamDialogOnInputDesktop temporarily attaches the calling OS thread to
-// the desktop currently receiving input, shows the dialog there, then restores
-// the original desktop. Discovery failures preserve the old behavior by
-// showing on the helper thread's current desktop.
-func showPamDialogOnInputDesktop(ops pamDesktopOps, show func(inputDesktopName string) ipc.PamDialogResult) ipc.PamDialogResult {
+// showPamDialogOnInputDesktop shows the PAM dialog on the desktop that has
+// input now (the secure desktop while a UAC prompt is up). A dialog that
+// cannot be put there is not shown anywhere else: the error is returned for
+// the caller to report (#3177). A dialog drawn on the helper's own desktop
+// would sit hidden behind the secure desktop until the UAC prompt closed.
+func showPamDialogOnInputDesktop(ops pamDesktopOps, show func(inputDesktopName string) ipc.PamDialogResult) (ipc.PamDialogResult, error) {
 	var result ipc.PamDialogResult
-	runOnInputDesktop(ops, false, func(name string) { result = show(name) })
-	return result
+	if err := runOnInputDesktop(ops, func(name string) { result = show(name) }); err != nil {
+		return ipc.PamDialogResult{}, err
+	}
+	return result, nil
 }
 
-// runOnInputDesktop runs show with the calling OS thread attached to the
-// desktop that has input now, and restores the thread's desktop after. When
-// the input desktop cannot be attached, a non-strict caller (today's PAM
-// dialog) runs show on the thread's current desktop; a strict caller (the
-// SYSTEM helper's prompt renderer, #10190 W07) runs nothing. It reports
-// whether show ran.
-func runOnInputDesktop(ops pamDesktopOps, strict bool, show func(inputDesktopName string)) bool {
-	ops.LockOSThread()
-	shouldUnlock := true
-	defer func() {
-		if shouldUnlock {
-			ops.UnlockOSThread()
-		}
-	}()
-	fallback := func() bool {
-		if strict {
-			return false
-		}
-		show("")
-		return true
+// runOnInputDesktop runs show on a fresh OS thread attached to the desktop
+// that has input now, restoring the thread's original desktop after. When
+// the input desktop cannot be attached, show does not run and the error is
+// returned; it is also logged with the Win32 error. A panic in show is
+// re-raised on the caller after the desktop has been restored.
+func runOnInputDesktop(ops pamDesktopOps, show func(inputDesktopName string)) error {
+	var (
+		attachErr error
+		panicked  bool
+		panicVal  any
+	)
+	threadErr := ops.RunOnFreshThread(func() {
+		defer func() {
+			if r := recover(); r != nil {
+				panicked, panicVal = true, r
+			}
+		}()
+		attachErr = attachShowRestore(ops, show)
+	})
+	if threadErr != nil {
+		err := fmt.Errorf("start a fresh thread for the input desktop: %w", threadErr)
+		log.Error("pam: dialog not shown", "error", err.Error())
+		return err
+	}
+	if panicked {
+		panic(panicVal)
+	}
+	return attachErr
+}
+
+// attachShowRestore is the body of runOnInputDesktop; it runs on the fresh
+// thread. It returns nil once show has run.
+func attachShowRestore(ops pamDesktopOps, show func(inputDesktopName string)) error {
+	fail := func(err error) error {
+		log.Error("pam: dialog not shown: could not attach to the active input desktop", "error", err.Error())
+		return err
 	}
 
 	originalDesktop, err := ops.CurrentThreadDesktop()
 	if err != nil || originalDesktop == 0 {
-		log.Warn("pam: current thread desktop unavailable", "strict", strict, "error", pamDesktopErrorString(err))
-		return fallback()
+		return fail(fmt.Errorf("current thread desktop unavailable: %w", pamDesktopError(err)))
 	}
 
 	inputDesktop, err := ops.OpenInputDesktop()
 	if err != nil || inputDesktop == 0 {
-		log.Warn("pam: active input desktop unavailable", "strict", strict, "error", pamDesktopErrorString(err))
-		return fallback()
+		return fail(fmt.Errorf("active input desktop unavailable: %w", pamDesktopError(err)))
 	}
 
 	inputDesktopName, err := ops.DesktopName(inputDesktop)
 	if err != nil || inputDesktopName == "" {
-		log.Warn("pam: active input desktop name unavailable", "strict", strict, "error", pamDesktopErrorString(err))
 		closePamDesktop(ops, inputDesktop)
-		return fallback()
+		return fail(fmt.Errorf("active input desktop name unavailable: %w", pamDesktopError(err)))
 	}
 
 	if err := ops.SetThreadDesktop(inputDesktop); err != nil {
-		log.Warn("pam: failed to attach dialog thread to active input desktop",
-			"desktop", inputDesktopName, "strict", strict, "error", err.Error())
 		closePamDesktop(ops, inputDesktop)
-		return fallback()
+		return fail(fmt.Errorf("attach dialog thread to input desktop %q: %w", inputDesktopName, err))
 	}
 
-	// Register restoration only after the switch succeeds. It runs before the
-	// unlock defer above, including if the dialog panics. The input handle is
-	// safe to close only after this thread is no longer attached to it.
+	// Register restoration only after the switch succeeds. It also runs if the
+	// dialog panics. The input handle is safe to close only after this thread
+	// is no longer attached to it.
 	defer func() {
 		if err := ops.SetThreadDesktop(originalDesktop); err != nil {
-			// Returning a Winlogon-bound thread to Go's scheduler could put an
-			// unrelated goroutine on the secure desktop. Leave the goroutine
-			// locked; safeGo's short-lived handler goroutine will exit and Go will
-			// retire its OS thread. CloseDesktop cannot close a handle still used
-			// by this thread, so this exceptional path intentionally leaves the
-			// process-owned handle open until the helper restarts or exits.
-			shouldUnlock = false
-			log.Error("pam: failed to restore original thread desktop; retiring locked OS thread and leaving input handle open",
+			// The thread exits when this function returns and is never reused,
+			// so a failed restore cannot leave other code on the secure
+			// desktop. CloseDesktop cannot close a handle still used by this
+			// thread, so the handle is left open until the helper exits.
+			log.Error("pam: failed to restore original thread desktop; leaving input handle open",
 				"desktop", inputDesktopName, "error", err.Error())
 			return
 		}
@@ -93,7 +115,7 @@ func runOnInputDesktop(ops pamDesktopOps, strict bool, show func(inputDesktopNam
 	}()
 
 	show(inputDesktopName)
-	return true
+	return nil
 }
 
 func closePamDesktop(ops pamDesktopOps, handle uintptr) {
@@ -102,9 +124,25 @@ func closePamDesktop(ops pamDesktopOps, handle uintptr) {
 	}
 }
 
-func pamDesktopErrorString(err error) string {
+var errPamDesktopUnknown = errors.New("unknown error")
+
+// pamDesktopError stands in for a missing error: a desktop call that
+// returned a zero handle or empty name without one.
+func pamDesktopError(err error) error {
 	if err == nil {
-		return "unknown error"
+		return errPamDesktopUnknown
 	}
-	return err.Error()
+	return err
+}
+
+// pamWin32Error names the failed Win32 call and, when callErr is an errno,
+// its number ("SetThreadDesktop: The requested resource is in use. (Win32
+// error 170)"), so a field log identifies the failure without translating a
+// localized message. The errno stays wrapped for errors.Is.
+func pamWin32Error(op string, callErr error) error {
+	var errno syscall.Errno
+	if errors.As(callErr, &errno) {
+		return fmt.Errorf("%s: %w (Win32 error %d)", op, callErr, uint32(errno))
+	}
+	return fmt.Errorf("%s: %w", op, pamDesktopError(callErr))
 }

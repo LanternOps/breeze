@@ -138,8 +138,7 @@ func TestSystemPromptOutcome(t *testing.T) {
 
 // Never re-show natively blindly: the prompt renderer draws only on the
 // desktop that has input now; if it cannot attach to it, nothing is drawn
-// (render_failed), unlike today's dialog, which falls back to its own
-// desktop.
+// (render_failed). Since #3177 the PAM dialog shares this rule.
 func TestStrictInputDesktopNeverFallsBack(t *testing.T) {
 	errDesktop := errors.New("desktop operation failed")
 	for _, tc := range []struct {
@@ -147,26 +146,26 @@ func TestStrictInputDesktopNeverFallsBack(t *testing.T) {
 		configure func(*fakePamDesktopOps)
 		wantCalls []string
 	}{
-		{"current desktop lookup failure", func(o *fakePamDesktopOps) { o.currentErr = errDesktop }, []string{"lock", "current", "unlock"}},
-		{"input desktop open failure", func(o *fakePamDesktopOps) { o.openErr = errDesktop }, []string{"lock", "current", "open", "unlock"}},
-		{"input desktop name failure", func(o *fakePamDesktopOps) { o.nameErr = errDesktop }, []string{"lock", "current", "open", "name:2", "close:2", "unlock"}},
-		{"switch failure", func(o *fakePamDesktopOps) { o.setErrors[2] = errDesktop }, []string{"lock", "current", "open", "name:2", "set:2", "close:2", "unlock"}},
+		{"current desktop lookup failure", func(o *fakePamDesktopOps) { o.currentErr = errDesktop }, []string{"thread", "current", "exit"}},
+		{"input desktop open failure", func(o *fakePamDesktopOps) { o.openErr = errDesktop }, []string{"thread", "current", "open", "exit"}},
+		{"input desktop name failure", func(o *fakePamDesktopOps) { o.nameErr = errDesktop }, []string{"thread", "current", "open", "name:2", "close:2", "exit"}},
+		{"switch failure", func(o *fakePamDesktopOps) { o.setErrors[2] = errDesktop }, []string{"thread", "current", "open", "name:2", "set:2", "close:2", "exit"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ops := newFakePamDesktopOps()
 			tc.configure(ops)
 			shown := false
-			if runOnInputDesktop(ops, true, func(string) { shown = true }) {
-				t.Fatal("reported drawn")
+			if err := runOnInputDesktop(ops, func(string) { shown = true }); !errors.Is(err, errDesktop) {
+				t.Fatalf("err = %v, want it to wrap %v", err, errDesktop)
 			}
-			if shown || !reflect.DeepEqual(ops.calls, tc.wantCalls) {
-				t.Fatalf("shown=%v calls=%v, want %v", shown, ops.calls, tc.wantCalls)
+			if calls := ops.snapshot(); shown || !reflect.DeepEqual(calls, tc.wantCalls) {
+				t.Fatalf("shown=%v calls=%v, want %v", shown, calls, tc.wantCalls)
 			}
 		})
 	}
 	ops := newFakePamDesktopOps()
 	var name string
-	if !runOnInputDesktop(ops, true, func(n string) { name = n }) || name != "Winlogon" {
-		t.Fatalf("success: name %q calls %v", name, ops.calls)
+	if err := runOnInputDesktop(ops, func(n string) { name = n }); err != nil || name != "Winlogon" {
+		t.Fatalf("success: err %v name %q calls %v", err, name, ops.snapshot())
 	}
 }

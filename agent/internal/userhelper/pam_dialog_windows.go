@@ -6,7 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -24,6 +25,8 @@ var (
 	procPamCloseDesktop              = pamDialogUser32.NewProc("CloseDesktop")
 	procPamGetUserObjectInformationW = pamDialogUser32.NewProc("GetUserObjectInformationW")
 	procPamGetCurrentThreadID        = pamDialogKernel32.NewProc("GetCurrentThreadId")
+	procPamCreateThread              = pamDialogKernel32.NewProc("CreateThread")
+	procPamCloseHandle               = pamDialogKernel32.NewProc("CloseHandle")
 )
 
 const (
@@ -44,10 +47,11 @@ const (
 	pamDialogTitle = "Breeze — Elevation Request"
 )
 
-// showPamDialog shows the elevation dialog. Ending ctx (pam_close_dialog,
-// #10370) closes the custom window; the MessageBox fallback cannot be closed
-// from outside, so it is skipped once ctx has ended.
-func showPamDialog(ctx context.Context, req ipc.PamRequestDialog) ipc.PamDialogResult {
+// showPamDialog shows the elevation dialog on the desktop that has input now.
+// Ending ctx (pam_close_dialog, #10370) closes the custom window; the
+// MessageBox fallback cannot be closed from outside, so it is skipped once ctx
+// has ended. An error means nothing was shown (#3177).
+func showPamDialog(ctx context.Context, req ipc.PamRequestDialog) (ipc.PamDialogResult, error) {
 	return showPamDialogOnInputDesktop(windowsPamDesktopOps{}, func(_ string) ipc.PamDialogResult {
 		// The custom window is the primary rendering; the plain MessageBox
 		// stays as a fallback so a class-registration or window-creation
@@ -74,7 +78,7 @@ func showSystemPromptOS(ctx context.Context, m nativePromptModel, presented func
 		return nativeOutcome{Err: err}
 	}
 	var out nativeOutcome
-	drawn := runOnInputDesktop(windowsPamDesktopOps{}, true, func(string) {
+	err = runOnInputDesktop(windowsPamDesktopOps{}, func(string) {
 		res, ok := showPamDialogWindowContent(ctx, c, "", presented)
 		if !ok {
 			out = nativeOutcome{Err: errors.New("the elevation window could not be created")}
@@ -82,8 +86,8 @@ func showSystemPromptOS(ctx context.Context, m nativePromptModel, presented func
 		}
 		out = systemPromptOutcome(c, res)
 	})
-	if !drawn {
-		return nativeOutcome{Err: errors.New("the input desktop is not available")}
+	if err != nil {
+		return nativeOutcome{Err: fmt.Errorf("the input desktop is not available: %w", err)}
 	}
 	return out
 }
@@ -102,14 +106,75 @@ func showPamMessageBox(req ipc.PamRequestDialog) ipc.PamDialogResult {
 
 type windowsPamDesktopOps struct{}
 
-func (windowsPamDesktopOps) LockOSThread()   { runtime.LockOSThread() }
-func (windowsPamDesktopOps) UnlockOSThread() { runtime.UnlockOSThread() }
+// pamFreshThreadJob is one RunOnFreshThread call. The native thread gets it
+// by id: a Go pointer must not travel through CreateThread's parameter.
+type pamFreshThreadJob struct {
+	fn       func()
+	done     chan struct{}
+	panicked bool
+	panicVal any
+}
+
+var (
+	pamFreshThreadJobs   sync.Map // uintptr id -> *pamFreshThreadJob
+	pamFreshThreadNextID atomic.Uintptr
+	pamFreshThreadOnce   sync.Once
+	pamFreshThreadProc   uintptr
+)
+
+// pamFreshThreadStart is the native thread's start routine. The Go runtime
+// runs a syscall.NewCallback callback that arrives on a thread it did not
+// create on that same thread, with the goroutine locked to it for the whole
+// call (Go issue #6751), so all of job.fn runs on the new thread. Returning
+// ends the thread; it is never reused. A panic must not unwind into the
+// native frame, so it is caught here and re-raised on the waiting caller.
+func pamFreshThreadStart(id uintptr) uintptr {
+	v, ok := pamFreshThreadJobs.LoadAndDelete(id)
+	if !ok {
+		return 1
+	}
+	job := v.(*pamFreshThreadJob)
+	defer close(job.done)
+	defer func() {
+		if r := recover(); r != nil {
+			job.panicked, job.panicVal = true, r
+		}
+	}()
+	job.fn()
+	return 0
+}
+
+// RunOnFreshThread runs fn on a thread created here with CreateThread, not on
+// one from Go's pool. A pooled thread may have hosted a window, MessageBox or
+// hook before (the banner, consent and notify prompts and earlier PAM dialogs
+// all run on pooled threads), and SetThreadDesktop then fails with
+// ERROR_BUSY (#3177). A thread that has run nothing else owns neither.
+func (windowsPamDesktopOps) RunOnFreshThread(fn func()) error {
+	pamFreshThreadOnce.Do(func() { pamFreshThreadProc = syscall.NewCallback(pamFreshThreadStart) })
+
+	job := &pamFreshThreadJob{fn: fn, done: make(chan struct{})}
+	id := pamFreshThreadNextID.Add(1)
+	pamFreshThreadJobs.Store(id, job)
+	handle, _, callErr := procPamCreateThread.Call(0, 0, pamFreshThreadProc, id, 0, 0)
+	if handle == 0 {
+		pamFreshThreadJobs.Delete(id)
+		return pamWin32Error("CreateThread", callErr)
+	}
+	<-job.done
+	if ret, _, closeErr := procPamCloseHandle.Call(handle); ret == 0 {
+		log.Warn("pam: failed to close dialog thread handle", "error", pamWin32Error("CloseHandle", closeErr).Error())
+	}
+	if job.panicked {
+		panic(job.panicVal)
+	}
+	return nil
+}
 
 func (windowsPamDesktopOps) CurrentThreadDesktop() (uintptr, error) {
 	threadID, _, _ := procPamGetCurrentThreadID.Call()
 	handle, _, callErr := procPamGetThreadDesktop.Call(threadID)
 	if handle == 0 {
-		return 0, fmt.Errorf("GetThreadDesktop: %w", callErr)
+		return 0, pamWin32Error("GetThreadDesktop", callErr)
 	}
 	return handle, nil
 }
@@ -117,7 +182,7 @@ func (windowsPamDesktopOps) CurrentThreadDesktop() (uintptr, error) {
 func (windowsPamDesktopOps) OpenInputDesktop() (uintptr, error) {
 	handle, _, callErr := procPamOpenInputDesktop.Call(0, 0, uintptr(pamDesktopGenericAll))
 	if handle == 0 {
-		return 0, fmt.Errorf("OpenInputDesktop: %w", callErr)
+		return 0, pamWin32Error("OpenInputDesktop", callErr)
 	}
 	return handle, nil
 }
@@ -133,7 +198,7 @@ func (windowsPamDesktopOps) DesktopName(handle uintptr) (string, error) {
 		uintptr(unsafe.Pointer(&needed)),
 	)
 	if ret == 0 {
-		return "", fmt.Errorf("GetUserObjectInformationW(UOI_NAME): %w", callErr)
+		return "", pamWin32Error("GetUserObjectInformationW(UOI_NAME)", callErr)
 	}
 
 	length := int(needed / 2)
@@ -156,7 +221,7 @@ func (windowsPamDesktopOps) DesktopName(handle uintptr) (string, error) {
 func (windowsPamDesktopOps) SetThreadDesktop(handle uintptr) error {
 	ret, _, callErr := procPamSetThreadDesktop.Call(handle)
 	if ret == 0 {
-		return fmt.Errorf("SetThreadDesktop: %w", callErr)
+		return pamWin32Error("SetThreadDesktop", callErr)
 	}
 	return nil
 }
@@ -164,7 +229,7 @@ func (windowsPamDesktopOps) SetThreadDesktop(handle uintptr) error {
 func (windowsPamDesktopOps) CloseDesktop(handle uintptr) error {
 	ret, _, callErr := procPamCloseDesktop.Call(handle)
 	if ret == 0 {
-		return fmt.Errorf("CloseDesktop: %w", callErr)
+		return pamWin32Error("CloseDesktop", callErr)
 	}
 	return nil
 }
