@@ -84,6 +84,22 @@
     "headerLinks": {
       "fixMemoryReport": "Fix-Gedächtnis",
       "fleetDesignReport": "Flottendesign"
+    },
+    "stop": {
+      "action": "Stoppen",
+      "ariaLabel": "Lauf von {{agent}} stoppen",
+      "confirmTitle": "Diesen Lauf stoppen?",
+      "confirmBody": "Der Lauf wird bei seinem nächsten Schritt angehalten, danach wird nichts mehr ausgeführt. Was bereits erledigt wurde, wird nicht rückgängig gemacht.",
+      "confirmBodyAwaitingApproval": "Seine ausstehenden Genehmigungsschritte bleiben offen, bis ein Genehmigender entscheidet oder sie ablaufen.",
+      "confirm": "Lauf stoppen",
+      "stopped": "Lauf gestoppt. Es wird nichts mehr ausgeführt.",
+      "failed": "Der Lauf konnte nicht gestoppt werden.",
+      "alreadyStopped": "Dieser Lauf wurde bereits gestoppt.",
+      "alreadyFinished": "Dieser Lauf war bereits beendet, es gab also nichts zu stoppen.",
+      "reasons": {
+        "stoppedByUser": "Von einer Person gestoppt",
+        "agentDisabled": "Gestoppt, weil der Agent ausgeschaltet wurde"
+      }
     }
   },
   "aiDataPolicy": {

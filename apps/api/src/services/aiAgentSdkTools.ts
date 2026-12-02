@@ -1385,8 +1385,12 @@ function makeToolHandler(
           }
         } catch (err) {
           console.error(`[AI-SDK] Failed to parse vision content blocks for ${toolName}:`, err);
+          const text = JSON.stringify({ error: 'Screenshot captured but response format was invalid. Please try again.' });
+          // Every call the pre-hook allowed is recorded, this one included: an
+          // unrecorded call stays "in flight" to its caller (#12951).
+          await safePostToolUse(postToolUse, toolName, args, text, true, Date.now() - startTime);
           return {
-            content: [{ type: 'text' as const, text: JSON.stringify({ error: 'Screenshot captured but response format was invalid. Please try again.' }) }],
+            content: [{ type: 'text' as const, text }],
             isError: true,
           };
         }

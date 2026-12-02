@@ -84,6 +84,22 @@
     "headerLinks": {
       "fixMemoryReport": "Mémoire des correctifs",
       "fleetDesignReport": "Conception de flotte"
+    },
+    "stop": {
+      "action": "Arrêter",
+      "ariaLabel": "Arrêter l'exécution de {{agent}}",
+      "confirmTitle": "Arrêter cette exécution?",
+      "confirmBody": "L'exécution s'arrête à sa prochaine étape et plus rien ne s'exécute ensuite. Ce qu'elle a déjà fait n'est pas annulé.",
+      "confirmBodyAwaitingApproval": "Ses étapes d'approbation en attente sont laissées à un approbateur, qui peut trancher ou les laisser expirer.",
+      "confirm": "Arrêter l'exécution",
+      "stopped": "Exécution arrêtée. Plus rien ne s'exécutera.",
+      "failed": "Impossible d'arrêter l'exécution.",
+      "alreadyStopped": "Cette exécution était déjà arrêtée.",
+      "alreadyFinished": "Cette exécution était déjà terminée, il n'y avait donc rien à arrêter.",
+      "reasons": {
+        "stoppedByUser": "Arrêtée par une personne",
+        "agentDisabled": "Arrêtée parce que l'agent a été désactivé"
+      }
     }
   },
   "aiDataPolicy": {

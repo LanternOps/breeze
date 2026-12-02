@@ -84,6 +84,22 @@
     "headerLinks": {
       "fixMemoryReport": "Memória de correções",
       "fleetDesignReport": "Design de frota"
+    },
+    "stop": {
+      "action": "Interromper",
+      "ariaLabel": "Interromper a execução de {{agent}}",
+      "confirmTitle": "Interromper esta execução?",
+      "confirmBody": "A execução é interrompida na próxima etapa e nada mais é executado. O que ela já fez não é desfeito.",
+      "confirmBodyAwaitingApproval": "Suas etapas de aprovação pendentes ficam para um aprovador decidir ou deixar expirar.",
+      "confirm": "Interromper execução",
+      "stopped": "Execução interrompida. Nada mais será executado.",
+      "failed": "Não foi possível interromper a execução.",
+      "alreadyStopped": "Esta execução já havia sido interrompida.",
+      "alreadyFinished": "Esta execução já havia terminado, então não havia nada a interromper.",
+      "reasons": {
+        "stoppedByUser": "Interrompida por uma pessoa",
+        "agentDisabled": "Interrompida porque o agente foi desativado"
+      }
     }
   },
   "aiDataPolicy": {

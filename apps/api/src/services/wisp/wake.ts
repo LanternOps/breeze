@@ -625,6 +625,12 @@ export async function handleWispWakeEvent(event: BreezeEvent): Promise<void> {
   if (event.type === 'ai.agent.run.completed' && (event.payload as Record<string, unknown> | undefined)?.settledAfterApproval === true) {
     return;
   }
+  // #12951: a run a person stopped (runStop.ts publishes `ai.agent.run.failed`
+  // with status `cancelled`, so its waiters settle) is not new work: starting
+  // another AI run because of it would act against that person's decision.
+  if (event.type === 'ai.agent.run.failed' && (event.payload as Record<string, unknown> | undefined)?.status === 'cancelled') {
+    return;
+  }
   if ((event.type === 'ai.agent.run.completed' || event.type === 'ai.agent.run.failed') && (await isAssessmentRun(event))) {
     return;
   }
