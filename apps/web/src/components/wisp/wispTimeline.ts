@@ -62,7 +62,7 @@ function parseItem(raw: unknown): WispTimelineItem | null {
     };
   }
   if (r.source === 'post') {
-    if (typeof r.kind !== 'string' || typeof r.title !== 'string') return null;
+    if (typeof r.kind !== 'string') return null;
     if (!KINDS.includes(r.kind)) {
       return {
         source: 'post',
@@ -78,6 +78,7 @@ function parseItem(raw: unknown): WispTimelineItem | null {
         createdAt: r.createdAt,
       };
     }
+    if (typeof r.title !== 'string') return null;
     return {
       source: 'post',
       id: r.id,

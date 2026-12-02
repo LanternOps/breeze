@@ -72,6 +72,14 @@ describe('RecentApprovals: rows Wisp handled under policy (W03b)', () => {
     expect(line).toBeInTheDocument();
   });
 
+  it('an expired row never reads as still in progress: it falls back to the ordinary status line', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ approvals: [row({ wispAttempt: { phase: 'sent', reason: null } }, 'expired')] }) });
+    render(<RecentApprovals />);
+    fireEvent.click(screen.getByTestId('approvals-recent-toggle'));
+    await waitFor(() => expect(screen.getByTestId('approvals-recent-status-appr-1')).toBeInTheDocument());
+    expect(screen.getByTestId('approvals-recent-row-appr-1').textContent).not.toMatch(/in progress/);
+  });
+
   it('a row without wispAttempt is rendered as before', async () => {
     fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ approvals: [row()] }) });
     render(<RecentApprovals />);

@@ -21,20 +21,20 @@ export function wispAttemptSentence(
   row: { state: WispAttemptRowState; verification?: string | null; target: string },
 ): string | null {
   const { target } = row;
-  if (attempt.phase === 'unconfirmed') return t('wispConcerns.proposal.attempt.unconfirmed', { target });
-  if (attempt.phase === 'not_sent') return t('wispConcerns.proposal.attempt.notSent', { target });
+  if (attempt.phase === 'unconfirmed') return t('ai:wispConcerns.proposal.attempt.unconfirmed', { target });
+  if (attempt.phase === 'not_sent') return t('ai:wispConcerns.proposal.attempt.notSent', { target });
   if (attempt.phase === 'withdrawn') {
-    return t('wispConcerns.proposal.attempt.withdrawn', {
+    return t('ai:wispConcerns.proposal.attempt.withdrawn', {
       target,
-      reason: t(/* i18n-dynamic */ `wispConcerns.proposal.attempt.why.${withdrawalCategory(attempt.reason)}`),
+      reason: t(/* i18n-dynamic */ `ai:wispConcerns.proposal.attempt.why.${withdrawalCategory(attempt.reason)}`),
     });
   }
-  if (row.state === 'in_progress') return t('wispConcerns.proposal.attempt.inProgress');
+  if (row.state === 'in_progress') return t('ai:wispConcerns.proposal.attempt.inProgress');
   if (attempt.phase === 'sent' && row.state === 'done') {
     return row.verification
-      ? t(/* i18n-dynamic */ `wispConcerns.proposal.attempt.restarted.${row.verification}`, { target })
-      : t('wispConcerns.proposal.attempt.done', { target });
+      ? t(/* i18n-dynamic */ `ai:wispConcerns.proposal.attempt.restarted.${row.verification}`, { target })
+      : t('ai:wispConcerns.proposal.attempt.done', { target });
   }
-  if (attempt.phase === 'sent' && row.state === 'failed') return t('wispConcerns.proposal.attempt.failed', { target });
+  if (attempt.phase === 'sent' && row.state === 'failed') return t('ai:wispConcerns.proposal.attempt.failed', { target });
   return null;
 }

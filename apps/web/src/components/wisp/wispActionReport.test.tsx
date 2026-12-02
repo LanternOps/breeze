@@ -45,6 +45,13 @@ describe('an older client on a post kind it does not know (W03b)', () => {
     expect(splitTimelinePage(page.items).posts).toHaveLength(2);
   });
 
+  it('an unknown kind with no title is still kept (nothing of it is shown anyway)', async () => {
+    const { title: _title, ...untitled } = wirePost('p-1', 'brand_new_kind');
+    fetchMock.mockResolvedValue(ok({ data: { items: [untitled], nextCursor: null } }));
+    const page = await fetchWispTimeline('th-1', {});
+    expect(page.items).toHaveLength(1);
+  });
+
   it('a mixed page keeps the known posts as they are', async () => {
     fetchMock.mockResolvedValue(ok({ data: { items: [wirePost('p-1', 'nudge'), wirePost('p-2', 'brand_new_kind')], nextCursor: null } }));
     const page = await fetchWispTimeline('th-1', {});

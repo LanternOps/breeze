@@ -163,6 +163,14 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
       if (live.current) onClose();
       return;
     }
+    // Raising the level: say so only when the server's own read shows it took (never on a 2xx alone).
+    if (raisingLevel && state.assessmentAutonomy !== 'act_within_policy') {
+      if (live.current) {
+        setCode('');
+        setError(t('wisp.modal.levelNotAvailable'));
+      }
+      return;
+    }
     showToast({ type: 'success', message: successMessage });
     if (live.current) onGranted(state);
   };
@@ -257,7 +265,17 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
       if (isStepUpRequired(err)) setError(t('wisp.modal.stepUpUnavailable'));
       else if (err instanceof StepUpMintError) {
         setError(err.code === 'invalid_factor' ? t('wisp.modal.invalidCode') : t('wisp.modal.stepUpUnavailable'));
-      } else if (err instanceof WispPreviewError) setError(err.message);
+      } else if (err instanceof WispPreviewError) {
+        // The preview refuses a raise in words too, never the server's text.
+        if (raisingLevel && (err.code === 'step_up_unavailable' || err.code === 'level_not_available' || err.code === 'grant_changed')) {
+          setCode('');
+          setError(
+            err.code === 'step_up_unavailable' ? t('wisp.modal.actingNeedsFactor')
+              : err.code === 'level_not_available' ? t('wisp.modal.levelNotAvailable')
+                : t('wisp.modal.grantChanged'),
+          );
+        } else setError(err.message);
+      }
       else if (err instanceof ActionError) {
         // runAction already toasted it (401 is the auth redirect's job); the modal stays open.
         // A refresh that lost a race has spent its proof, and a TOTP code is single-use.

@@ -223,6 +223,8 @@ export function WispConcernsPanel({
         target,
       });
       if (said) return said;
+      // An attempt not yet confirmed by a device result never reads as done, whatever the row says.
+      if (a.phase === 'authorized') return t('wispConcerns.proposal.attempt.inProgress');
     }
     if (p.state === 'done' && p.verification) {
       return t(/* i18n-dynamic */ `wispConcerns.proposal.verification.${p.verification}`, { target });
