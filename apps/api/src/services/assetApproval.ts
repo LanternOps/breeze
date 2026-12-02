@@ -21,6 +21,20 @@ export function normalizeMac(mac: string | null | undefined): string | null {
   return trimmed.toLowerCase();
 }
 
+/**
+ * Reduce a MAC address to a separator-free lowercase form so that
+ * `aabbccddeeff`, `aa:bb:cc:dd:ee:ff` and `aa-bb-cc-dd-ee-ff` compare equal.
+ * Values that are not 12 hex digits once separators are removed fall back to
+ * the plain lowercase/trim form from normalizeMac. Used only for comparison;
+ * stored values are not rewritten.
+ */
+function macComparisonKey(mac: string | null | undefined): string | null {
+  const normalized = normalizeMac(mac);
+  if (!normalized) return null;
+  const compact = normalized.replace(/[:\-.]/g, '');
+  return /^[0-9a-f]{12}$/.test(compact) ? compact : normalized;
+}
+
 // ── Types ───────────────────────────────────────────────────────────────────
 
 export interface ApprovalDecisionInput {
@@ -55,7 +69,7 @@ export interface ApprovalDecision {
 
 export function buildApprovalDecision(input: ApprovalDecisionInput): ApprovalDecision {
   const { existingAsset, isKnownGuest, alertSettings } = input;
-  const incomingMac = normalizeMac(input.incomingMac);
+  const incomingMac = macComparisonKey(input.incomingMac);
 
   // 1. Known guest -> auto-approve, never alert
   if (isKnownGuest) {
@@ -78,7 +92,7 @@ export function buildApprovalDecision(input: ApprovalDecisionInput): ApprovalDec
   }
 
   // 4. MAC changed on a known (approved / pending) device
-  const existingMac = normalizeMac(existingAsset.macAddress);
+  const existingMac = macComparisonKey(existingAsset.macAddress);
   if (incomingMac && existingMac && incomingMac !== existingMac) {
     const shouldAlert = alertSettings.enabled && alertSettings.alertOnChanged;
     return {
