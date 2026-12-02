@@ -277,8 +277,10 @@ suite org sources apps/api/src/services/quoteService.ts
 suite org sources apps/api/src/services/quoteTypes.ts
 suite org sources apps/api/src/services/ticketConfigService.ts
 suite org sources apps/api/src/services/ticketService.ts
-# W03a (#12956): orgMergeWispPromotions.integration reads the survivor's promotion after a merge.
+# W03a (#12956): orgMergeWispPromotions.integration reads the survivor's promotion after a merge, takes the operation lock and the graduation lock.
 suite org sources apps/api/src/services/wisp/promotions.ts
+suite org sources apps/api/src/services/aiAgents/graduationService.ts
+suite org sources apps/api/src/services/wisp/effectIdentity.ts
 
 # ── pam ──
 suite pam tests apps/api/src/__tests__/integration/pam[!a-z0-9]*
