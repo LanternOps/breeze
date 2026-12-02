@@ -3775,6 +3775,10 @@
         "request": "Demander la promotion",
         "requesting": "Demande en cours…",
         "requested": "Promotion demandée. Elle attend l’approbation d’une deuxième personne.",
+        "pending": "{{requestedBy}} a demandé une promotion le {{date}}. Elle attend l’approbation d’une deuxième personne.",
+        "evidenceOff": "La collecte de preuves est désactivée sur ce serveur. Les nouveaux redémarrages ne sont pas éprouvés; une promotion ne peut donc pas être demandée.",
+        "removeFirst": "Retirez cette promotion avant d’en demander une nouvelle.",
+        "noSecondPerson": "Personne d’autre ici ne peut approuver une promotion; vous ne pouvez donc pas en demander une.",
         "requestFailed": "Impossible de demander la promotion.",
         "current": "Promue par {{requestedBy}} et {{approvedBy}} le {{date}}. L’action sans surveillance est désactivée.",
         "ended": "Promue par {{requestedBy}} et {{approvedBy}} le {{date}}. Cette promotion ne compte plus.",
@@ -3798,6 +3802,7 @@
           "noPromotion": "Cette promotion n’existe plus. L’historique ci-dessous montre ce qui est en vigueur.",
           "alreadyRevoked": "Quelqu’un a déjà retiré cette promotion.",
           "personRequired": "Seule une personne connectée peut retirer une promotion.",
+          "notAccepted": "Le serveur n’a pas accepté cette demande. Il utilise peut-être une version plus ancienne de Breeze.",
           "noSecondApprover": "Aucune deuxième personne ne peut approuver cette promotion ici; elle n’a donc pas été demandée."
         }
       }

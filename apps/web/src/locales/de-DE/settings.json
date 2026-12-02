@@ -3775,6 +3775,10 @@
         "request": "Hochstufung beantragen",
         "requesting": "Wird beantragt…",
         "requested": "Hochstufung beantragt. Sie wartet auf die Genehmigung durch eine zweite Person.",
+        "pending": "{{requestedBy}} hat am {{date}} eine Hochstufung beantragt. Sie wartet auf die Genehmigung durch eine zweite Person.",
+        "evidenceOff": "Das Sammeln von Nachweisen ist auf diesem Server ausgeschaltet. Neue Neustarts werden nicht nachgewiesen, daher kann keine Hochstufung beantragt werden.",
+        "removeFirst": "Entfernen Sie diese Hochstufung, bevor Sie eine neue beantragen.",
+        "noSecondPerson": "Hier kann sonst niemand eine Hochstufung genehmigen, daher können Sie keine beantragen.",
         "requestFailed": "Die Hochstufung konnte nicht beantragt werden.",
         "current": "Hochgestuft von {{requestedBy}} und {{approvedBy}} am {{date}}. Unbeaufsichtigtes Handeln ist ausgeschaltet.",
         "ended": "Hochgestuft von {{requestedBy}} und {{approvedBy}} am {{date}}. Diese Hochstufung zählt nicht mehr.",
@@ -3798,6 +3802,7 @@
           "noPromotion": "Diese Hochstufung gibt es nicht mehr. Die Aufzeichnung unten zeigt den aktuellen Stand.",
           "alreadyRevoked": "Jemand hat diese Hochstufung bereits entfernt.",
           "personRequired": "Nur eine angemeldete Person kann eine Hochstufung entfernen.",
+          "notAccepted": "Der Server hat diese Anfrage nicht angenommen. Möglicherweise läuft dort eine ältere Version von Breeze.",
           "noSecondApprover": "Hier kann keine zweite Person diese Hochstufung genehmigen, daher wurde sie nicht beantragt."
         }
       }

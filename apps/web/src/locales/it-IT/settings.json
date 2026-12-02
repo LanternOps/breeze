@@ -3775,6 +3775,10 @@
         "request": "Richiedi promozione",
         "requesting": "Richiesta in corso…",
         "requested": "Promozione richiesta. È in attesa dell’approvazione di una seconda persona.",
+        "pending": "{{requestedBy}} ha richiesto una promozione il {{date}}. È in attesa dell’approvazione di una seconda persona.",
+        "evidenceOff": "La raccolta delle prove è disattivata su questo server. I nuovi riavvii non vengono comprovati, quindi non è possibile richiedere una promozione.",
+        "removeFirst": "Rimuovi questa promozione prima di richiederne una nuova.",
+        "noSecondPerson": "Qui nessun’altra persona può approvare una promozione, quindi non puoi richiederne una.",
         "requestFailed": "Impossibile richiedere la promozione.",
         "current": "Promossa da {{requestedBy}} e {{approvedBy}} il {{date}}. L’azione senza supervisione è disattivata.",
         "ended": "Promossa da {{requestedBy}} e {{approvedBy}} il {{date}}. Questa promozione non conta più.",
@@ -3798,6 +3802,7 @@
           "noPromotion": "Quella promozione non esiste più. Il registro qui sotto mostra lo stato attuale.",
           "alreadyRevoked": "Qualcuno ha già rimosso questa promozione.",
           "personRequired": "Solo una persona che ha effettuato l’accesso può rimuovere una promozione.",
+          "notAccepted": "Il server non ha accettato questa richiesta. Potrebbe usare una versione meno recente di Breeze.",
           "noSecondApprover": "Qui nessuna seconda persona può approvare questa promozione, quindi non è stata richiesta."
         }
       }

@@ -3775,6 +3775,10 @@
         "request": "Terfi iste",
         "requesting": "İsteniyor…",
         "requested": "Terfi istendi. İkinci bir kişinin onayını bekliyor.",
+        "pending": "{{requestedBy}}, {{date}} tarihinde terfi istedi. İkinci bir kişinin onayını bekliyor.",
+        "evidenceOff": "Kanıt toplama bu sunucuda kapalı. Yeni yeniden başlatmalar kanıtlanmaz, bu yüzden terfi istenemez.",
+        "removeFirst": "Yeni bir terfi istemeden önce bu terfiyi kaldırın.",
+        "noSecondPerson": "Burada terfiyi onaylayabilecek başka kimse yok, bu yüzden terfi isteyemezsiniz.",
         "requestFailed": "Terfi istenemedi.",
         "current": "{{requestedBy}} ve {{approvedBy}} tarafından {{date}} tarihinde terfi ettirildi. Gözetimsiz işlem kapalı.",
         "ended": "{{requestedBy}} ve {{approvedBy}} tarafından {{date}} tarihinde terfi ettirildi. Bu terfi artık sayılmıyor.",
@@ -3798,6 +3802,7 @@
           "noPromotion": "Bu terfi artık yok. Aşağıdaki kayıt güncel durumu gösterir.",
           "alreadyRevoked": "Bu terfiyi başka biri zaten kaldırdı.",
           "personRequired": "Bir terfiyi yalnızca oturum açmış bir kişi kaldırabilir.",
+          "notAccepted": "Sunucu bu isteği kabul etmedi. Breeze'in daha eski bir sürümünü çalıştırıyor olabilir.",
           "noSecondApprover": "Burada bu terfiyi onaylayabilecek ikinci bir kişi yok, bu yüzden terfi istenmedi."
         }
       }
