@@ -245,7 +245,7 @@ Each proposed plan is also one request on the **Approvals** page and in the mobi
 
 ### Dashboard sections
 
-The Risk Engine dashboard provides five views, each filterable by time range (24 h / 7 d / 30 d):
+The Risk Engine dashboard provides seven views. All but the Tier Overview Matrix and Rate Limit Status are filterable by time range (24 h / 7 d / 30 d):
 
 | Section | What it shows |
 |---|---|
@@ -254,6 +254,12 @@ The Risk Engine dashboard provides five views, each filterable by time range (24
 | **Approval History** | Pending, approved, and rejected Tier 3 requests |
 | **Rate Limit Status** | The per-tool limits in effect for the selected organisation, with the rate-limit multiplier applied |
 | **Rejection & Denial Log** | Failed, rejected, and security-denied operations |
+| **Script Proposals** | Script proposals per day, reviewer disagreements between the AI reviewer and humans, unattended runs, and the state of the unattended lane |
+| **Tool discovery** | How the model finds and uses tools: searches, searches with no match, and per-tool calls and invalid input (see below) |
+
+### Tool discovery
+
+The Tool discovery tab shows four figures for the selected time range: the number of turns, the number of tool searches, searches per turn (median and 90th percentile), and the share of searches that matched no tool. A per-tool table lists calls, invalid input count and rate, and how the tool reached the model: found by search that turn, always loaded, loaded earlier, or unattributed. Further lists show tools that were found but never called, the top searches that matched no tool, and search hint candidates. A collapsible list shows tools that search never returned (always-loaded tools are not listed, because they never need to be found). Only web chat and Wisp sessions record searches, so other sessions do not appear here. The top searches with no match are the users' own words as the model searched them (redacted and bounded to 1,024 bytes when recorded), so the tab needs the same permission as reading other users' AI sessions (`ai_sessions:read_all`). The time range buttons apply, and the longest is 30 days. An empty tab means no searches or tool calls were recorded in the window. The report covers one organisation: a partner user who has not chosen an organisation sees a prompt to choose one. The tab is read-only and loads only when you open it. Its address ends in `#discovery`.
 
 ### API reference
 
@@ -261,6 +267,7 @@ The Risk Engine dashboard provides five views, each filterable by time range (24
 |---|---|---|
 | GET | `/ai/admin/tool-executions` | Tool execution analytics (`?since=ISO&limit=1–200, default 100`) |
 | GET | `/ai/admin/security-events` | Guardrail audit trail (`?since=ISO&limit=1–100&action=filter`) |
+| GET | `/ai/admin/tool-discovery` | Tool-discovery report for one organisation (`?orgId=&since=ISO&until=ISO`, window at most 31 days, default the last 7 days; a partner or system caller without an organisation gets `400` with `code: "org_required"`; each read is limited to 5 seconds, and a report that runs past it gets `503` with `code: "report_timeout"`) |
 
 ---
 
