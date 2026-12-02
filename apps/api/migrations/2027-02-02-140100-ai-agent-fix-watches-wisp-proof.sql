@@ -32,7 +32,10 @@
 -- device_commands.created_at is `timestamp without time zone` from DEFAULT
 -- now(): the writing session's wall clock in the database's default TimeZone
 -- (wave map C7, "Verification evidence"). It is compared in that frame:
--- CAST(created_at AS timestamptz) against the timestamptz reservation.
+-- CAST(created_at AS timestamptz) against the timestamptz reservation, and
+-- only when the zone's UTC offset is the same at both instants (a stamp read
+-- across a daylight-saving change cannot be ordered; such a command is
+-- refused, which leaves "no proof").
 --
 -- The shape CHECK (time and epoch together; a command id only with a
 -- reservation) backs the trigger for any writer that bypasses it. The table
@@ -149,6 +152,11 @@ BEGIN
             AND dc.device_id = NEW.device_id
             AND dc.type = 'get_service'
             AND CAST(dc.created_at AS timestamptz) > NEW.wisp_proof_reserved_at
+            -- The same UTC offset at the stamp and at the reservation (wave
+            -- map C7, as wispZoneSteadySql): across an offset change a wall
+            -- clock cannot be ordered, so such a command is refused.
+            AND (CAST(NEW.wisp_proof_reserved_at AS timestamp) - dc.created_at)
+                = (NEW.wisp_proof_reserved_at - CAST(dc.created_at AS timestamptz))
        ) THEN
       RAISE EXCEPTION 'ai_agent_fix_watches: a wisp proof names a get_service command for the watch''s device created after its reservation'
         USING ERRCODE = 'integrity_constraint_violation';

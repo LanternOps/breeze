@@ -457,6 +457,36 @@ describe('the command id', () => {
     await expectRefused(() => asSystem(() => runSql(recordSql(watch.id, before))), MATCHING_COMMAND);
   });
 
+  it('a command whose stamp sits across a UTC offset change from the reservation is refused', async () => {
+    // `device_commands.created_at` is a wall clock with no offset, so a stamp
+    // read across a daylight-saving change cannot be ordered against the
+    // reservation (on a fall-back the same local hour occurs twice). In a
+    // zone with daylight saving, a stamp at a later instant whose offset
+    // differs from the reservation's must be refused even though its cast
+    // reads as after the reservation.
+    const w = await seedWorld();
+    const watch = await seedHeldWatch(w);
+    await reserve(w, watch);
+    const commandId = await seedCommand(w.deviceId);
+    await expectRefused(
+      () =>
+        asSystem(async () => {
+          await db.execute(sql`SET LOCAL TimeZone = 'America/New_York'`);
+          // A later wall-clock stamp whose UTC offset differs from the reservation's.
+          await db.execute(sql`
+            UPDATE device_commands
+               SET created_at = (
+                 SELECT CAST(g AS timestamp)
+                   FROM generate_series(now() + interval '1 day', now() + interval '366 days', interval '1 day') g
+                  WHERE extract(timezone FROM g) <> extract(timezone FROM now())
+                  LIMIT 1)
+             WHERE id = ${commandId}`);
+          return runSql(recordSql(watch.id, commandId));
+        }),
+      MATCHING_COMMAND,
+    );
+  });
+
   it('org scope cannot record a command id', async () => {
     const w = await seedWorld();
     const watch = await seedHeldWatch(w);
