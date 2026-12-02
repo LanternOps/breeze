@@ -9,6 +9,15 @@ const ROLE_LIST = ['user', 'assistant', 'tool_use', 'tool_result'] as const sati
 const ROLES: readonly string[] = ROLE_LIST;
 const KINDS: readonly string[] = WISP_TIMELINE_POST_KINDS;
 
+/**
+ * A post whose kind this build does not know (a newer server). It is kept, as
+ * a post with no content, so a page holding only such posts still renders (a
+ * neutral line) rather than failing as malformed. Nothing the server wrote for
+ * a kind this build cannot interpret is shown.
+ */
+export const UNKNOWN_POST_KIND = 'unknown';
+export const isKnownPostKind = (kind: string): boolean => KINDS.includes(kind);
+
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
 function isSection(v: unknown): v is BriefSection {
@@ -53,7 +62,22 @@ function parseItem(raw: unknown): WispTimelineItem | null {
     };
   }
   if (r.source === 'post') {
-    if (typeof r.kind !== 'string' || !KINDS.includes(r.kind) || typeof r.title !== 'string') return null;
+    if (typeof r.kind !== 'string' || typeof r.title !== 'string') return null;
+    if (!KINDS.includes(r.kind)) {
+      return {
+        source: 'post',
+        id: r.id,
+        kind: UNKNOWN_POST_KIND as WispTimelinePost['kind'],
+        title: '',
+        body: null,
+        link: null,
+        sections: null,
+        concernId: null,
+        orgId: null,
+        read: typeof r.read === 'boolean' ? r.read : null,
+        createdAt: r.createdAt,
+      };
+    }
     return {
       source: 'post',
       id: r.id,
