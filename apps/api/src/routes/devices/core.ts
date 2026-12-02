@@ -197,7 +197,7 @@ import { DEVICE_HARDWARE_READ_COLUMNS } from '../../services/deviceHardwareColum
  * The database's generic restamp loop re-stamped it anyway until #13033;
  * it is now excluded from breeze_device_child_orgid_tables(), and the
  * breeze_device_moved_fix_watches trigger on devices
- * (2027-02-02-150000-fix-watch-device-move.sql) ends any watch still live as
+ * (2027-02-02-135000-fix-watch-device-move.sql) ends any watch still live as
  * 'inconclusive' and clears alert pointers that followed the device. The
  * trigger covers every path (this move, the org merge and a raw UPDATE), so
  * the move has no statement of its own for it.

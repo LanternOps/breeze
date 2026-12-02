@@ -36,7 +36,7 @@ import { createOrganization, createPartner, createSite, createUser } from './db-
 
 const OP_KEY = 'manage_services:restart';
 const EFFECT_KEY = `sha256:${'c'.repeat(64)}`;
-const THIS_MIGRATION = '2027-02-02-150000-fix-watch-device-move.sql';
+const THIS_MIGRATION = '2027-02-02-135000-fix-watch-device-move.sql';
 
 interface World {
   partnerId: string;

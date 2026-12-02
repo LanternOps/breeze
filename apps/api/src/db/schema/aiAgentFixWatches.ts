@@ -45,7 +45,7 @@ export type AiAgentFixWatchSourceKind = (typeof AI_AGENT_FIX_WATCH_SOURCE_KINDS)
  * stays with the org that owns its intent, run and evidence, and a watch
  * still `pending`/`watching` ends `inconclusive` at the move, and
  * `alertId` / `recurrenceAlertId` are cleared when that alert followed the
- * device to its new org (#13033, `2027-02-02-150000-fix-watch-device-move.sql`).
+ * device to its new org (#13033, `2027-02-02-135000-fix-watch-device-move.sql`).
  * `ruleId` is a denormalized plain copy of the triggering alert's rule_id
  * (no FK) — it must survive the alert row being deleted so a later
  * recurrence check can still classify against it.
