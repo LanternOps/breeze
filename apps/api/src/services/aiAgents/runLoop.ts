@@ -71,6 +71,7 @@ import { captureException } from '../sentry';
 import { loadTaskFence, type TaskFence } from '../aiOperator/taskService';
 import { buildTaskOperationKey } from '../aiOperator/operationKey';
 import { TOOL_TIERS, chatToolDomain, createBreezeMcpServer, listChatSurfaceToolNames } from '../aiAgentSdkTools';
+import { MAX_TOOL_TIMEOUT_MS } from '../toolTimeouts';
 import { DEFAULT_TOOL_PROFILE_FACTS } from '../aiModels/toolProfileFacts';
 import { applyRunToolProfile } from './runToolProfile';
 import type { PostToolUseCallback, PreToolUseCallback } from '../aiAgentSdkTools';
@@ -908,6 +909,18 @@ const RUN_STOP_UNVERIFIED_DENIAL = 'Could not confirm this run is still allowed 
 let runStopPollMs = RUN_STOP_POLL_MS;
 export function __setRunStopPollMsForTests(ms: number | null): void {
   runStopPollMs = ms ?? RUN_STOP_POLL_MS;
+}
+
+/**
+ * How long a stop may wait on a tool call already running before the hop is
+ * aborted anyway: the longest a tool may run plus its post-hook. Overridable
+ * ONLY for tests.
+ */
+// The 30 s covers the post-hook's own 10 s bound (`POST_TOOL_USE_TIMEOUT_MS`) with margin.
+const STOP_DEFERRAL_BOUND_MS = MAX_TOOL_TIMEOUT_MS + 30_000;
+let stopDeferralBoundMs = STOP_DEFERRAL_BOUND_MS;
+export function __setStopDeferralBoundMsForTests(ms: number | null): void {
+  stopDeferralBoundMs = ms ?? STOP_DEFERRAL_BOUND_MS;
 }
 
 /**
@@ -2954,10 +2967,18 @@ async function driveSdkLoop(
   // The timer aborts whichever hop's controller is current (Codex review 7);
   // a hop transition re-checks the deadline before anything is reserved.
   let currentAbort = new AbortController();
+  let stopDeferralTimer: ReturnType<typeof setTimeout> | undefined;
   abortCurrentHop = () => {
     // Deferred while a tool call is in flight: `postToolUse` aborts once the
-    // last one is recorded (see there).
-    if (hasCallsInFlight(pairing)) return;
+    // last one is recorded (see there). Bounded: a call whose result is never
+    // recorded must not hold the stop open, so past the longest a tool may run
+    // (plus its post-hook) the hop is aborted regardless. The next SDK message
+    // also ends the hop (the message loop's own check), whichever is first.
+    if (hasCallsInFlight(pairing)) {
+      stopDeferralTimer ??= setTimeout(() => currentAbort.abort(), stopDeferralBoundMs);
+      stopDeferralTimer.unref?.();
+      return;
+    }
     currentAbort.abort();
   };
   let wallClockExceeded = false;
@@ -3416,6 +3437,7 @@ async function driveSdkLoop(
     }
   } finally {
     clearTimeout(wallClockTimer);
+    if (stopDeferralTimer) clearTimeout(stopDeferralTimer);
     stopSignal.dispose();
   }
 

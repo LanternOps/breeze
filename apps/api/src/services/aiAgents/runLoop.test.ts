@@ -477,6 +477,7 @@ import {
   computeRunVerdict, createAgentRunCallPairing, createAgentRunPostToolUse, createAgentRunPreToolUse, executeAgentRun,
   fullRunToolExposure, PROPOSAL_RECORDED_TEXT, __setResourceScopeRecheckClockForTests,
   __setRunStopPollMsForTests,
+  __setStopDeferralBoundMsForTests,
 } from './runLoop';
 import type { AgentRunOutcome } from './runLoop';
 import { FIXTURE_STD_RATES, makeResolvedModel } from '../aiModels/__fixtures__/resolvedModel';
@@ -4951,5 +4952,46 @@ describe('executeAgentRun — stop review fixes (#12951)', () => {
 
     expect(preVerdicts[0]).toMatchObject({ allowed: false });
     expect(startToolExecution).not.toHaveBeenCalled();
+  }, 5_000);
+});
+
+describe('executeAgentRun — a stop never waits forever on an unrecorded call (#12951)', () => {
+  afterEach(() => {
+    __setRunStopPollMsForTests(null);
+    __setStopDeferralBoundMsForTests(null);
+  });
+
+  it('aborts the hop once the deferral bound passes when an allowed call is never recorded', async () => {
+    seedRows();
+    __setRunStopPollMsForTests(10);
+    __setStopDeferralBoundMsForTests(80);
+    let abortedBeforeBound: boolean | null = null;
+    queryMock.mockImplementation((params: { prompt: unknown; options: Record<string, unknown> }) => {
+      lastQueryOptions = params.options;
+      const signal = (params.options.abortController as AbortController).signal;
+      const generator = (async function* () {
+        // Allowed, and its post-hook never runs (a handler path that skipped it).
+        preVerdicts.push(await hooks.pre!('query_devices', {}));
+        readRunStatusForStop.mockResolvedValue('cancelled');
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        abortedBeforeBound = signal.aborted;
+        // The model keeps thinking and sends nothing until aborted.
+        await new Promise((_resolve, reject) => {
+          if (signal.aborted) { reject(new Error('AbortError')); return; }
+          signal.addEventListener('abort', () => reject(new Error('AbortError')));
+        });
+        yield resultMessage();
+      })();
+      return Object.assign(generator, { close: closeMock, interrupt: vi.fn() });
+    });
+
+    const started = Date.now();
+    await executeAgentRun(RUN_ID);
+
+    expect(abortedBeforeBound).toBe(false);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect((lastQueryOptions!.abortController as AbortController).signal.aborted).toBe(true);
+    expect(transitionRunStatus.mock.calls.map((c) => c[2]).filter((to) => to !== 'running')).toEqual([]);
+    expect(recordStoppedRunSpend).toHaveBeenCalledTimes(1);
   }, 5_000);
 });

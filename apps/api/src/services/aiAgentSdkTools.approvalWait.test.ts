@@ -121,3 +121,24 @@ describe('registry handler: a screenshot that waited on an approval', () => {
     expect(JSON.stringify(result.content)).not.toContain('approvalWaitSeconds');
   });
 });
+
+describe('registry handler: a screenshot whose result cannot be parsed (#12951)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('still records the call through the post-hook, as an error', async () => {
+    h.execute.mockResolvedValue('not json at all');
+    const handler = __test__.makeToolHandler('take_screenshot', () => auth, undefined, async () => ({ allowed: true }), h.post);
+
+    const result = await handler(input);
+
+    expect(result.isError).toBe(true);
+    expect(h.post).toHaveBeenCalledTimes(1);
+    const [toolName, , output, isError] = h.post.mock.calls[0]!;
+    expect([toolName, isError]).toEqual(['take_screenshot', true]);
+    expect(output).toBe((result.content[0] as { text: string }).text);
+  });
+});
