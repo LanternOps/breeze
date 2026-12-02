@@ -63,13 +63,14 @@ import {
   withDbTransaction,
   withSystemDbAccessContext,
 } from '../../db';
-import { actionIntents, intentOutbox, type ActionIntent } from '../../db/schema/actionIntents';
+import { actionIntents, type ActionIntent } from '../../db/schema/actionIntents';
 import { deviceCommands } from '../../db/schema';
 import { revalidateWispUnattendedRelease } from '../actionIntents/revalidateRelease';
 import { aiInsertQueuedCommandInTransaction, RawNetworkIsolationCommandError } from '../aiDispatch';
 import { checkAiRemoteToolsPolicyUncached, RemoteToolsDisabledByPolicyError } from '../aiRemoteToolsPolicy';
 import { readAgentPresence } from '../agentPresence';
 import { dispatchClaimedCommandOnce } from '../agentCommandRelay';
+import { publishIntentTerminalOutbox } from '../aiOperator/taskOutbox';
 import type { OneShotBinding, OneShotDeliveryOutcome } from '../agentCommandOneShot';
 import { claimPendingCommandForDelivery } from '../commandDispatch';
 import {
@@ -147,7 +148,7 @@ function opLock(orgId: string, opKey: string) {
  * kept. Returns whether the row moved.
  */
 async function withdrawAttempt(intent: Pick<ActionIntent, 'id' | 'orgId'>, reason: WispWithdrawalReason): Promise<boolean> {
-  const moved = await rowsOf<{ id: string }>(sql`
+  const moved = await rowsOf<{ id: string; task_id: string | null; requesting_flow_run_id: string | null }>(sql`
     UPDATE action_intents
        SET status = 'cancelled',
            error_code = ${wispWithdrawnErrorCode(reason)}
@@ -155,13 +156,17 @@ async function withdrawAttempt(intent: Pick<ActionIntent, 'id' | 'orgId'>, reaso
        AND status = 'approved'
        AND wisp_command_id IS NULL
        AND decided_via = 'policy'
-    RETURNING id`);
-  if (moved.length === 0) return false;
-  await db.insert(intentOutbox).values({
-    intentId: intent.id,
-    eventType: 'intent_cancelled',
-    payload: { intentId: intent.id, orgId: intent.orgId },
-  });
+    RETURNING id, task_id, requesting_flow_run_id`);
+  const row = moved[0];
+  if (!row) return false;
+  // The shared terminal publisher every terminal writer uses (outbox row,
+  // flow-run wake and task outbox when the intent has them).
+  await publishIntentTerminalOutbox(db, {
+    id: intent.id,
+    orgId: intent.orgId,
+    taskId: row.task_id,
+    requestingFlowRunId: row.requesting_flow_run_id,
+  }, 'intent_cancelled');
   return true;
 }
 
