@@ -49,6 +49,9 @@ const { schema, dbState, dbMock, intentServiceMock, actorContextMock, tenantStat
     schema: { actionIntentsTbl, approvalRequestsTbl, aiAgentRunsTbl, aiAgentsTbl },
     dbState: {
       selectActionIntentsResults: [] as unknown[][],
+      /** #12956 W03b: the `intent_approved` route read ({ id, decidedVia, triggerKind }),
+       *  its own queue so the release's reads keep theirs. Empty → the generic release. */
+      selectApprovedRouteResults: [] as unknown[][],
       selectApprovalRequestsResults: [] as unknown[][],
       selectAgentRunsResults: [] as unknown[][],
       selectAgentsResults: [] as unknown[][],
@@ -236,10 +239,16 @@ const { schema, dbState, dbMock, intentServiceMock, actorContextMock, tenantStat
 });
 
 vi.mock('../db', () => {
-  const makeSelect = () => vi.fn(() => ({
+  const isApprovedRouteRead = (projection: unknown) =>
+    projection !== null && typeof projection === 'object'
+    && Object.keys(projection).sort().join(',') === 'decidedVia,id,triggerKind';
+  const makeSelect = () => vi.fn((projection?: unknown) => ({
     from: vi.fn((table: unknown) => ({
       where: vi.fn(() => ({
         limit: vi.fn(() => {
+          if (table === schema.actionIntentsTbl && isApprovedRouteRead(projection)) {
+            return Promise.resolve(dbState.selectApprovedRouteResults.shift() ?? []);
+          }
           if (table === schema.actionIntentsTbl) {
             if (dbState.selectActionIntentsNextError) {
               const err = dbState.selectActionIntentsNextError;
@@ -724,6 +733,7 @@ const FOUR_EYES_INTENT = {
 
 function resetDbState() {
   dbState.selectActionIntentsResults.length = 0;
+  dbState.selectApprovedRouteResults.length = 0;
   dbState.selectApprovalRequestsResults.length = 0;
   dbState.selectAgentRunsResults.length = 0;
   dbState.selectAgentsResults.length = 0;

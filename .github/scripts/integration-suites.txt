@@ -505,6 +505,8 @@ suite wisp sources apps/api/src/services/partnerTrust.commands.ts
 suite wisp sources apps/api/src/jobs/agentCommandRelayWorker.ts
 suite wisp sources apps/api/src/services/agentCommandOneShot.ts
 suite wisp sources apps/api/src/services/agentCommandRelayShard.ts
+# W03b (#12956): wispUnattendedDelivery.integration reads the kill row the claim locks.
+suite wisp sources apps/api/src/services/aiKillState.ts
 # W02 (#12956): wispFixWatch / wispMonitoringClock drive the fix watch and the heartbeat ingest route.
 suite wisp sources apps/api/src/services/aiAgents/fixWatch.ts
 suite wisp sources apps/api/src/routes/agents/heartbeat.ts

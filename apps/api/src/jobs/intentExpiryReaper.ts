@@ -361,18 +361,32 @@ export async function reapStaleExecutingWispIntents(): Promise<number> {
        ORDER BY COALESCE(${actionIntents.executionStartedAt}, ${actionIntents.decidedAt}) ASC
        LIMIT ${MAX_REAP_PER_RUN}
     `)));
-  if (candidates.length === 0) return 0;
-
-  // Loaded only when there is a Wisp row to reap: `canonicalPolicyKey` resolves
-  // sub-operations through aiGuardrails, whose import graph this reaper does
-  // not otherwise need.
-  const { canonicalPolicyKey } = await import('../services/actionIntents/canonicalPolicyKey');
-  const { wispOperationLockKey } = await import('../services/wisp/effectIdentity');
   const failures: WispStaleReapFailure[] = [];
   const fail = (failure: WispStaleReapFailure) => {
     failures.push(failure);
     reportWispReapFailure(failure);
   };
+  const reaped = candidates.length === 0 ? 0 : await reapWispCandidates(candidates, fail);
+  // #12956 W03b (plan D7): the late-failure pass, in the same tick. A failure
+  // of its read is reported like a group's and fails the pass at the end.
+  try {
+    await revokeLateWispFailures(fail);
+  } catch (error) {
+    fail({ lockKey: null, orgId: 'late-failure-pass', intentIds: [], error });
+  }
+  if (failures.length > 0) throw new WispStaleReapError(reaped, failures);
+  return reaped;
+}
+
+async function reapWispCandidates(
+  candidates: StaleWispCandidateRow[],
+  fail: (failure: WispStaleReapFailure) => void,
+): Promise<number> {
+  // Loaded only when there is a Wisp row to reap: `canonicalPolicyKey` resolves
+  // sub-operations through aiGuardrails, whose import graph this reaper does
+  // not otherwise need.
+  const { canonicalPolicyKey } = await import('../services/actionIntents/canonicalPolicyKey');
+  const { wispOperationLockKey } = await import('../services/wisp/effectIdentity');
   const groups = new Map<string, { orgId: string; ids: string[] }>();
   for (const row of candidates) {
     let key: string;
@@ -392,16 +406,32 @@ export async function reapStaleExecutingWispIntents(): Promise<number> {
 
   let reaped = 0;
   for (const [lockKey, { orgId, ids }] of [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    let settled: { reaped: number; accepted: string[] };
     try {
-      reaped += await reapWispGroup(lockKey, ids);
+      settled = await reapWispGroup(lockKey, ids);
     } catch (error) {
       fail({ lockKey, orgId, intentIds: ids, error });
+      continue;
+    }
+    reaped += settled.reaped;
+    // #12956 W03b (plan D7): a stale attempt whose bound command holds an
+    // accepted device result ends through the release's own terminal tail,
+    // after the group's transaction committed (the tail takes the operation
+    // lock itself). Idempotent: a second run finds the row no longer executing.
+    if (settled.accepted.length > 0) {
+      const { completeBoundWispAttempt } = await import('../services/wisp/unattendedDelivery');
+      for (const intentId of settled.accepted) {
+        try {
+          if (await completeBoundWispAttempt(intentId)) reaped += 1;
+        } catch (error) {
+          fail({ lockKey, orgId, intentIds: [intentId], error });
+        }
+      }
     }
   }
   if (candidates.length === MAX_REAP_PER_RUN) {
     console.warn(`[IntentExpiryReaper] Hit ${MAX_REAP_PER_RUN}-item cap on the Wisp stale-executing sweep — backlog may be growing`);
   }
-  if (failures.length > 0) throw new WispStaleReapError(reaped, failures);
   return reaped;
 }
 
@@ -409,14 +439,33 @@ export async function reapStaleExecutingWispIntents(): Promise<number> {
  * One operation's stale Wisp rows, in their own transaction: try the operation
  * lock, then the CAS and its side effects. Returns 0 when the lock is busy.
  */
-async function reapWispGroup(lockKey: string, ids: string[]): Promise<number> {
+async function reapWispGroup(lockKey: string, ids: string[]): Promise<{ reaped: number; accepted: string[] }> {
   return runDetached(() => runWithSystemDbAccess(async () => {
     const [lock] = extractRows<{ locked: boolean }>(await db.execute<{ locked: boolean }>(sql`
       SELECT pg_try_advisory_xact_lock(hashtextextended(${lockKey}, 0)) AS locked
     `));
-    if (!lock?.locked) return 0;
+    if (!lock?.locked) return { reaped: 0, accepted: [] };
 
-    const lockedIds = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+    // #12956 W03b (plan D7): the bound command FIRST. An attempt whose command
+    // holds an accepted device result (the one predicate,
+    // `terminalCommandAgentStatus`) is not lost: it is left out of the CAS
+    // below and ended from that result by the caller. Every other row, and
+    // every row with no bound command, is reaped exactly as before.
+    const allIds = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+    const bound = extractRows<{ id: string; status: string; result: unknown }>(await db.execute(sql`
+      SELECT a.id, dc.status, dc.result
+        FROM ${actionIntents} AS a
+        JOIN device_commands dc ON dc.id = a.wisp_command_id
+       WHERE a.id IN (${allIds})
+         AND a.wisp_command_id IS NOT NULL
+    `));
+    const { terminalCommandAgentStatus } = await import('../services/commandQueue');
+    const accepted = bound.filter((row) => terminalCommandAgentStatus(row) !== null).map((row) => row.id);
+    const acceptedSet = new Set(accepted);
+    const lost = ids.filter((id) => !acceptedSet.has(id));
+    if (lost.length === 0) return { reaped: 0, accepted };
+
+    const lockedIds = sql.join(lost.map((id) => sql`${id}::uuid`), sql`, `);
     const transitioned = await db.execute<StaleExecutingIntentRow>(sql`
       WITH due AS (
         SELECT id
@@ -450,10 +499,70 @@ async function reapWispGroup(lockKey: string, ids: string[]): Promise<number> {
     `);
 
     const rows = extractRows<StaleExecutingIntentRow>(transitioned);
-    if (rows.length === 0) return 0;
+    if (rows.length === 0) return { reaped: 0, accepted };
     await recordExecutionLost(rows);
-    return rows.length;
+    return { reaped: rows.length, accepted };
   }));
+}
+
+/**
+ * #12956 W03b (plan D7 "Late failure pass"): a policy-authorised attempt
+ * recorded `indeterminate` ("could not confirm") whose bound command now holds
+ * an accepted `failed` result ends the operation's promotion
+ * (`revokeWispPromotionForLateFailure`), whether or not someone acknowledged
+ * the attempt. One short system transaction per operation, which WAITS for
+ * the operation lock (the revoke must not be skipped because a release was in
+ * flight), then revokes. Only attempts whose operation still has an
+ * unrevoked promotion and no late-failure revocation at or after the attempt
+ * ended are read, so a revoked attempt is not re-read every tick.
+ */
+async function revokeLateWispFailures(fail: (failure: WispStaleReapFailure) => void): Promise<void> {
+  const { WISP_UNCONFIRMED_SQL, WISP_TERMINAL_AT_SQL } = await import('../services/wisp/operationSuspension');
+  const rows = await runWithSystemDbAccess(async () =>
+    extractRows<{ id: string; org_id: string; wisp_op_key: string; status: string; result: unknown }>(await db.execute(sql`
+      SELECT a.id, a.org_id, a.wisp_op_key, dc.status, dc.result
+        FROM ${actionIntents} AS a
+        JOIN device_commands dc ON dc.id = a.wisp_command_id
+       WHERE ${WISP_UNCONFIRMED_SQL}
+         AND a.status = 'failed'
+         AND a.wisp_op_key IS NOT NULL
+         AND a.wisp_command_id IS NOT NULL
+         AND dc.status = 'failed'
+         AND EXISTS (
+           SELECT 1 FROM wisp_operation_promotions p
+            WHERE p.org_id = a.org_id AND p.op_key = a.wisp_op_key AND p.revoked_at IS NULL)
+         AND NOT EXISTS (
+           SELECT 1 FROM wisp_operation_promotions r
+            WHERE r.org_id = a.org_id AND r.op_key = a.wisp_op_key
+              AND r.revoked_via = 'late_failure'
+              AND r.revoked_at >= ${WISP_TERMINAL_AT_SQL})
+       ORDER BY ${WISP_TERMINAL_AT_SQL} ASC
+       LIMIT ${MAX_REAP_PER_RUN}
+    `)));
+  if (rows.length === 0) return;
+  const { terminalCommandAgentStatus } = await import('../services/commandQueue');
+  const { wispOperationLockKey } = await import('../services/wisp/effectIdentity');
+  const { revokeWispPromotionForLateFailure } = await import('../services/wisp/promotions');
+  const groups = new Map<string, { orgId: string; opKey: string; ids: string[] }>();
+  for (const row of rows) {
+    if (terminalCommandAgentStatus(row) !== 'failed') continue;
+    const key = wispOperationLockKey(row.org_id, row.wisp_op_key);
+    const group = groups.get(key) ?? { orgId: row.org_id, opKey: row.wisp_op_key, ids: [] };
+    group.ids.push(row.id);
+    groups.set(key, group);
+  }
+  for (const [lockKey, { orgId, opKey, ids }] of [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    try {
+      await runDetached(() => runWithSystemDbAccess(async () => {
+        await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
+        for (const intentId of ids) {
+          await revokeWispPromotionForLateFailure({ orgId, opKey, intentId });
+        }
+      }));
+    } catch (error) {
+      fail({ lockKey, orgId, intentIds: ids, error });
+    }
+  }
 }
 
 /**

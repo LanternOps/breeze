@@ -475,3 +475,65 @@ export async function acknowledge(w: UnattendedWorld, intentId: string): Promise
      WHERE id = ${intentId}`));
   if (n !== 1) throw new Error(`acknowledge: ${n} rows`);
 }
+
+// --- W03b Task 6: delivery helpers (lazy imports keep the other suites' graphs unchanged) ---
+
+/**
+ * One assessment proposal through the REAL `createActionIntent` (the agent's
+ * auth, a `wispAssessment` input) and, unless `decide` is false, the REAL
+ * `intent_created` consumer (the unattended decision). Returns the intent id.
+ */
+export async function proposeAndDecide(
+  w: UnattendedBaseWorld,
+  o: { runId?: string; decide?: boolean; level?: 'ask' | 'act_within_policy' } = {},
+): Promise<string> {
+  const { buildAgentAuthContext } = await import('../../services/aiAgents/agentAuthContext');
+  const { createActionIntent } = await import('../../services/actionIntents/intentService');
+  const { processIntentReleaseJob } = await import('../../jobs/intentReleaseWorker');
+  const runId = o.runId ?? w.runId;
+  const level = o.level ?? 'act_within_policy';
+  const snap = await createActionIntent(
+    buildAgentAuthContext(
+      { id: w.agentId, orgId: null, partnerId: w.partnerId, name: 'Triage', kind: 'triage' },
+      { id: runId, orgId: w.orgId, deviceId: null, deviceSiteId: null },
+      { id: w.orgId, partnerId: w.partnerId },
+    ),
+    {
+      toolName: 'manage_services',
+      input: { deviceId: w.deviceId, action: 'restart', serviceName: w.serviceName },
+      source: 'ai_agent',
+      orgId: w.orgId,
+      scope: { deviceId: w.deviceId },
+      reason: 'Wisp unattended delivery fixture',
+      wispAssessment: { level, reason: `grant_live:${level}`, ordinal: 0, concernId: null },
+    },
+  );
+  if (o.decide !== false) await processIntentReleaseJob({ intentId: snap.id, eventType: 'intent_created' });
+  return snap.id;
+}
+
+/**
+ * The device's agent as the claiming process sees it, with no agent process:
+ * a fake socket in the socket map (resolved at call time: the newest module
+ * graph, the one the relay's lazy import resolves) and its presence lease in
+ * Redis. Returns the agent id and the frames written to the socket.
+ */
+export async function installFakeAgent(
+  w: Pick<UnattendedWorld, 'deviceId' | 'partnerId'>,
+  o: { socket?: boolean; instanceId?: string } = {},
+): Promise<{ agentId: string; frames: string[] }> {
+  const rows = (await getTestDb().execute(sql`SELECT agent_id FROM devices WHERE id = ${w.deviceId}`)) as unknown as Array<{ agent_id: string }>;
+  const agentId = rows[0]!.agent_id;
+  const frames: string[] = [];
+  const token = `tok-${randomUUID()}`;
+  if (o.socket !== false) {
+    const ws = await import('../../routes/agentWs');
+    ws.registerConnection(agentId, { send: (data: string) => frames.push(data) }, {
+      partnerId: w.partnerId, trustState: 'trusted', connectionToken: token,
+    });
+  }
+  const { setAgentPresence } = await import('../../services/agentPresence');
+  const { INSTANCE_ID } = await import('../../services/instanceIdentity');
+  await setAgentPresence(agentId, { instanceId: o.instanceId ?? INSTANCE_ID, connectionToken: token });
+  return { agentId, frames };
+}

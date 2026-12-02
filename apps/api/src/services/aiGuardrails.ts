@@ -3954,7 +3954,16 @@ export function checkAgentGuardrails(
    * switch, policy, enabled, mode) still applies; the agent path also
    * requires the allowlist (services/flows/agentFlowTools.ts).
    */
-  opts: { resolvedTier?: 1 } = {},
+  opts: {
+    resolvedTier?: 1;
+    /**
+     * #12956 W03b (plan B6): the kill row a caller read and locked on its own
+     * transaction (the unattended Wisp claim), used INSTEAD of the module
+     * cache. Absent everywhere else: every other caller keeps the cached
+     * snapshot exactly as before.
+     */
+    killState?: { killed: boolean; epoch: number | string | bigint };
+  } = {},
 ): AgentGuardrailCheck {
   // #7906: the chat-session opt-in is never honored for an agent run, even if
   // a caller hands it in — headless principals keep event_logs_query at Tier 3.
@@ -3981,7 +3990,7 @@ export function checkAgentGuardrails(
   // staleness bound and why its default is not-killed); this function stays
   // synchronous, unable to await a fresh DB read on every dispatch, exactly
   // like the env-flag check above it.
-  const killState = getCachedAiKillStateSnapshot();
+  const killState = opts.killState ?? getCachedAiKillStateSnapshot();
   if (killState.killed) {
     return deny(`Autonomous AI agents are kill-switched (epoch ${killState.epoch})`);
   }

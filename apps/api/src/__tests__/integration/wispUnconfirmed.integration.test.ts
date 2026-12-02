@@ -26,7 +26,7 @@ import './setup';
 import { getTestDb } from './setup';
 
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { actionIntents, aiAgentFixWatches, aiAgentOpEvidence, deviceCommands } from '../../db/schema';
@@ -53,17 +53,27 @@ import {
   revokeWispPromotionForLateFailure,
   WISP_LATE_FAILURE_REVOKE_REASON,
 } from '../../services/wisp/promotions';
+import { reapStaleExecutingWispIntents } from '../../jobs/intentExpiryReaper';
+import { __setWispDeliveryTestHooks, deliverWispUnattended } from '../../services/wisp/unattendedDelivery';
 import {
+  armActing,
   asPerson,
   asSystem,
+  authorize,
+  claim,
   endAttempt,
+  installFakeAgent,
+  proposeAndDecide,
   OP_KEY,
   runSql,
   seedIntent,
   seedPolicyAttempt,
   seedPromotion,
+  seedApprover,
+  seedBaseWorld,
   seedRun,
   seedWorld,
+  withTriggersOff,
   type UnattendedWorld,
 } from './wispUnattendedFixtures';
 
@@ -447,4 +457,147 @@ describe('B24: a failure learned late ends the promotion', () => {
     await expect(revokeUnderLock(w, dispatched)).rejects.toThrow(/could not confirm/);
     expect((await promotionRow(w.promotionId)).revoked_at, 'nothing was revoked').toBeNull();
   });
+});
+
+// ---------------------------------------------------------------------------
+// #12956 W03b Task 6: the stale reaper reads the bound command (B23), its
+// late-failure pass (B24), and B22 reached through the real delivery.
+// ---------------------------------------------------------------------------
+
+/** A policy-authorised attempt claimed with a bound command row in `status` holding `result`, aged past the stale cutoff. */
+async function staleBoundAttempt(
+  w: UnattendedWorld,
+  command: { status: string; result: Record<string, unknown> | null },
+): Promise<{ intentId: string; commandId: string }> {
+  const runId = await seedRun(w);
+  const intentId = await seedIntent({ ...w, runId }, w.serviceName);
+  await authorize(intentId);
+  const commandId = await claim(intentId);
+  await asSystem(() =>
+    db.insert(deviceCommands).values({
+      id: commandId, deviceId: w.deviceId, type: 'restart_service', payload: { name: w.serviceName },
+      status: command.status, result: command.result, executedAt: new Date(), completedAt: new Date(),
+    } as never),
+  );
+  await withTriggersOff([sql`
+    UPDATE action_intents SET execution_started_at = clock_timestamp() - interval '30 minutes' WHERE id = ${intentId}`]);
+  return { intentId, commandId };
+}
+
+async function intentOutboxEvents(intentId: string): Promise<string[]> {
+  const rows = (await getTestDb().execute(sql`SELECT event_type FROM intent_outbox WHERE intent_id = ${intentId}`)) as unknown as Array<{ event_type: string }>;
+  return rows.map((r) => r.event_type).sort();
+}
+
+async function intentState(intentId: string) {
+  const [row] = await getTestDb()
+    .select({ status: actionIntents.status, dispatch: actionIntents.wispDispatch, errorCode: actionIntents.errorCode })
+    .from(actionIntents)
+    .where(eq(actionIntents.id, intentId));
+  return row!;
+}
+
+describe('B23: the stale reaper reads the bound command first', () => {
+  it('a device `completed` on the bound command: the reaper completes the attempt like an ordinary success (watch, no intent_failed); twice → one watch', async () => {
+    const w = await seedWorld();
+    const { intentId } = await staleBoundAttempt(w, { status: 'completed', result: { status: 'completed', exitCode: 0, stdout: 'restarted' } });
+
+    await reapStaleExecutingWispIntents();
+    expect(await intentState(intentId)).toEqual({ status: 'completed', dispatch: 'dispatched', errorCode: null });
+    const watches = await getTestDb().select({ id: aiAgentFixWatches.id }).from(aiAgentFixWatches).where(eq(aiAgentFixWatches.intentId, intentId));
+    expect(watches).toHaveLength(1);
+    expect(await intentOutboxEvents(intentId)).toContain('intent_completed');
+    expect(await intentOutboxEvents(intentId)).not.toContain('intent_failed');
+
+    await reapStaleExecutingWispIntents();
+    expect(await getTestDb().select({ id: aiAgentFixWatches.id }).from(aiAgentFixWatches).where(eq(aiAgentFixWatches.intentId, intentId)))
+      .toHaveLength(1);
+    expect(await intentState(intentId)).toEqual({ status: 'completed', dispatch: 'dispatched', errorCode: null });
+  });
+
+  it('a device `failed` on the bound command: a dispatched failure, not execution_lost', async () => {
+    const w = await seedWorld();
+    const { intentId } = await staleBoundAttempt(w, { status: 'failed', result: { status: 'failed', exitCode: 1, stderr: 'Access is denied.' } });
+    await reapStaleExecutingWispIntents();
+    expect(await intentState(intentId)).toEqual({ status: 'failed', dispatch: 'dispatched', errorCode: 'tool_returned_error' });
+  });
+
+  it('a bound command with no accepted result (still sent): today\'s execution_lost, indeterminate', async () => {
+    const w = await seedWorld();
+    const { intentId } = await staleBoundAttempt(w, { status: 'sent', result: null });
+    await reapStaleExecutingWispIntents();
+    expect(await intentState(intentId)).toEqual({ status: 'failed', dispatch: 'indeterminate', errorCode: 'execution_lost' });
+  });
+});
+
+describe('B24: the reaper\'s late-failure pass', () => {
+  it('indeterminate, acknowledged, then an accepted late failure on the bound command: the next pass revokes; the command deleted afterwards → stays revoked', async () => {
+    const w = await seedWorld();
+    const attempt = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
+    const [bound] = await getTestDb().select({ commandId: actionIntents.wispCommandId }).from(actionIntents).where(eq(actionIntents.id, attempt));
+    const commandId = bound!.commandId!;
+    const shown = (await asPerson(w, () => pageWispSuspensions(w.orgId, null))).items.map(({ intentId, kind, adverseAt }) => ({ intentId, kind, adverseAt }));
+    expect(await acknowledgeUnderStepUp(w, shown)).toMatchObject({ acknowledged: [attempt] });
+
+    // No result yet: the pass revokes nothing.
+    await asSystem(() =>
+      db.insert(deviceCommands).values({
+        id: commandId, deviceId: w.deviceId, type: 'restart_service', payload: { name: w.serviceName }, status: 'sent',
+      } as never),
+    );
+    await reapStaleExecutingWispIntents();
+    expect((await promotionRow(w.promotionId)).revoked_at).toBeNull();
+
+    // The late failure, accepted.
+    await getTestDb().update(deviceCommands)
+      .set({ status: 'failed', result: { status: 'failed', exitCode: 1, stderr: 'service failed to start' } as never })
+      .where(eq(deviceCommands.id, commandId));
+    await reapStaleExecutingWispIntents();
+    expect(await promotionRow(w.promotionId)).toMatchObject({ revoked_via: 'late_failure', revoked_by_user_id: null, revoked_reason: D7_SENTENCE });
+    expect(await readWispPromotion(w.orgId, OP_KEY)).toMatchObject({ valid: false, invalidBy: 'revoked' });
+    const before = await promotionRow(w.promotionId);
+
+    await reapStaleExecutingWispIntents();
+    expect(await promotionRow(w.promotionId)).toEqual(before);
+    await getTestDb().delete(deviceCommands).where(eq(deviceCommands.id, commandId));
+    await reapStaleExecutingWispIntents();
+    expect(await promotionRow(w.promotionId)).toEqual(before);
+    expect(await readWispPromotion(w.orgId, OP_KEY)).toMatchObject({ valid: false, invalidBy: 'revoked' });
+  });
+
+  it('a server timeout on the bound command is not a late failure: nothing revoked', async () => {
+    const w = await seedWorld();
+    const attempt = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
+    const [bound] = await getTestDb().select({ commandId: actionIntents.wispCommandId }).from(actionIntents).where(eq(actionIntents.id, attempt));
+    await asSystem(() =>
+      db.insert(deviceCommands).values({
+        id: bound!.commandId!, deviceId: w.deviceId, type: 'restart_service', payload: { name: w.serviceName },
+        status: 'failed', result: { status: 'timeout', error: 'no response', timedOutBy: 'server' },
+      } as never),
+    );
+    await reapStaleExecutingWispIntents();
+    expect((await promotionRow(w.promotionId)).revoked_at).toBeNull();
+  });
+});
+
+describe('B22 through the real delivery: no answer → could not confirm, blocks, keeps the promotion', () => {
+  it('deliverWispUnattended with no device answer ends indeterminate; unattended work for (org, op) is blocked; the promotion stays valid', async () => {
+    const w = await seedBaseWorld();
+    armActing(w.orgId);
+    await seedApprover(w);
+    const { frames } = await installFakeAgent(w);
+    const snap = { id: await proposeAndDecide(w) };
+    __setWispDeliveryTestHooks({ resultWaitMs: 500 });
+    try {
+      await expect(deliverWispUnattended(snap.id)).resolves.toEqual({ outcome: 'settled', delivery: 'written' });
+    } finally {
+      __setWispDeliveryTestHooks({});
+      vi.unstubAllEnvs();
+    }
+    expect(frames).toHaveLength(1);
+    expect(await intentState(snap.id)).toMatchObject({ status: 'failed', dispatch: 'indeterminate' });
+    const blocked = await asSystem(() => readWispOperationBlocked(w.orgId, OP_KEY));
+    expect(JSON.stringify(blocked)).toContain(snap.id);
+    expect((await readWispPromotion(w.orgId, OP_KEY)).valid).toBe(true);
+  }, 30_000);
 });

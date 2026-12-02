@@ -675,13 +675,23 @@ describe('Wisp disposition — lock, legacy row, control', () => {
     return { release: async () => { release(); await holder; } };
   }
 
-  runDb('the terminal write waits for the operation lock before its CAS', async () => {
+  runDb('the claim and the terminal write each wait for the operation lock before their CAS', async () => {
     const id = await approvedWispIntent(s);
-    const lock = await holdOperationLock(s.orgId);
+    // #12956 W03b (B10): the claim takes the operation lock before its
+    // approved -> executing CAS, so while the lock is held nothing is claimed or sent.
+    const claimLock = await holdOperationLock(s.orgId);
     let release: Promise<void> | null = null;
     try {
       release = releaseApprovedIntent(id);
-      const cmd = await commandIn(s, 'sent');
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect((await readIntent(id)).status, 'the claim waits on the operation lock').toBe('approved');
+      expect(await commandsFor(s.deviceId)).toEqual([]);
+    } finally {
+      await claimLock.release();
+    }
+    const cmd = await commandIn(s, 'sent');
+    const lock = await holdOperationLock(s.orgId);
+    try {
       await agentResult(s, cmd.id, { status: 'completed', exitCode: 0, stdout: 'restarted' });
       // The command is answered and the tool has returned; the CAS waits on the lock.
       await waitFor(async () => (await commandsFor(s.deviceId))[0]?.status === 'completed', 'the command row completed');

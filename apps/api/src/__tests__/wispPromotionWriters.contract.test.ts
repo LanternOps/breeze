@@ -54,11 +54,8 @@ const CALLERS: Readonly<Record<string, readonly string[]>> = {
   revokeWispPromotionForLateFailure: ['jobs/intentExpiryReaper.ts'],
 };
 
-/**
- * Callers allowed but not required yet: the late-failure pass is built by a
- * later task of W03b. Remove the entry once the reaper calls the writer.
- */
-const CALLERS_NOT_YET_PRESENT = new Set<string>(['jobs/intentExpiryReaper.ts']);
+/** Callers allowed but not required yet (none: every listed caller must call its writer). */
+const CALLERS_NOT_YET_PRESENT = new Set<string>([]);
 
 const RAW_WRITE = /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+wisp_operation_promotions\b/i;
 const DRIZZLE_WRITE = /\.(insert|update|delete)\(\s*wispOperationPromotions\b/;

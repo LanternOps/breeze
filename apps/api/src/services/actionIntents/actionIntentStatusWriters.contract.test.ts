@@ -93,6 +93,18 @@ const WRITERS: Record<string, Entry> = {
       'wisp_unattended_reason', 'wisp_decision_promotion_id',
     ],
   },
+  // #12956 W03b Task 6 (wave map C11): the unattended delivery. The claim binds the
+  // command in the same transaction that inserted it, only while the release
+  // lease holds by the statement's own clock; the withdrawal cancels an
+  // authorised attempt that was never bound (a policy row only).
+  'apps/api/src/services/wisp/unattendedDelivery.ts::bindAttempt': {
+    c1: 'row 9 (Wisp unattended claim; requires the release lease by clock_timestamp())', from: ['approved'], sites: 1,
+    writes: ['status', 'execution_started_at', 'wisp_command_id'],
+  },
+  'apps/api/src/services/wisp/unattendedDelivery.ts::withdrawAttempt': {
+    c1: 'row 7 (Wisp unattended withdrawal; an unbound policy-authorised attempt only)', from: ['approved'], sites: 1,
+    writes: ['status', 'error_code'],
+  },
   'apps/api/src/services/actionIntents/intentService.ts::runDeferredHumanFanout': {
     c1: 'row 5 (policy degrade CAS; its winner runs row 6)', from: ['pending_approval'], sites: 1,
     writes: ['policyDecisionState'],
