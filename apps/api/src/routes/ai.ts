@@ -40,6 +40,7 @@ import { redactPersistedToolInput } from '../services/aiToolOutput';
 import { streamingSessionManager } from '../services/streamingSessionManager';
 import { exitPreStreamTiming, timePreStreamPhase, withPreStreamTiming } from '../services/aiPreStreamTiming';
 import { registerAiAttachRoute } from './aiAttach';
+import { registerAiToolDiscoveryRoute } from './aiToolDiscovery';
 import { drainPendingRunResults } from '../services/workspace/chatRunBridge';
 import {
   checkBudgetDetailed,
@@ -2108,6 +2109,9 @@ aiRoutes.get(
     });
   }
 );
+
+// GET /admin/tool-discovery - AI risk dashboard "Tool discovery" tab (#12421 W04)
+registerAiToolDiscoveryRoute(aiRoutes);
 
 // GET /admin/script-proposals-metrics - AI Risk Dashboard script-proposal panel (W05, #5612)
 aiRoutes.get(
