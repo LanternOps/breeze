@@ -508,6 +508,10 @@ suite wisp sources apps/api/src/services/agentCommandOneShotGuard.ts
 suite wisp sources apps/api/src/services/agentCommandRelayShard.ts
 # W03b (#12956): wispUnattendedDelivery.integration reads the kill row the claim locks.
 suite wisp sources apps/api/src/services/aiKillState.ts
+# W03b (#12956): the delivery suites read the presence lease and stop a run on refusal.
+suite wisp sources apps/api/src/services/agentPresence.ts
+suite wisp sources apps/api/src/services/aiAgents/runLoop.ts
+suite wisp sources apps/api/src/services/aiAgents/runStop.ts
 # W03b (#12956): wispUnattendedRaces.integration races the claim against the act lane, the policy merge and a device reinstall.
 suite wisp sources apps/api/src/services/aiAgents/actManifest.ts
 suite wisp sources apps/api/src/services/aiAgents/actRevalidation.ts
