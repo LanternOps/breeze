@@ -8,7 +8,7 @@ import {
 } from '@breeze/shared';
 
 const h = vi.hoisted(() => ({
-  grantRow: null as null | { status: string; expiresAt?: unknown; assessmentAutonomy: string },
+  grantRow: null as null | { status: string; unexpired: boolean | null; assessmentAutonomy: string },
   selectMock: vi.fn(),
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
