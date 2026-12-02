@@ -42,6 +42,7 @@ import type {
 import { TicketProposalCard } from './TicketProposalCard';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { readWispProvenance, wispGrantorLabel } from '../wisp/wispProvenance';
+import { isStoppableRunStatus, stopReasonLabel, useStopRun } from './StopRunControl';
 
 interface RunDetailPageProps {
   runId: string;
@@ -1495,6 +1496,13 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
     return () => clearInterval(interval);
   }, [run?.status, refreshSilently]);
 
+  // #12951 — Stop. Whatever the server answered (stopped, or already no
+  // longer live), re-read the run and show what it now says.
+  const handleStopSettled = useCallback(() => {
+    void refreshSilently();
+  }, [refreshSilently]);
+  const stopRun = useStopRun({ onSettled: handleStopSettled });
+
   /**
    * UI critique finding #7 — the browser tab title was a static "Run Detail"
    * (set in the Astro page shell) no matter which run was open, so a user
@@ -1628,6 +1636,8 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
     ? new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()
     : null;
   const runIsLive = isLiveRunStatus(run.status);
+  const showStop = stopRun.canStop && isStoppableRunStatus(run.status);
+  const stopReason = run.status === 'cancelled' ? stopReasonLabel(t, run.errorCode) : null;
 
   /**
    * UI critique finding #1c — everything this run left for a human to look
@@ -1690,6 +1700,7 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
 
   return (
     <div className="space-y-6" data-testid="run-detail-page">
+      {stopRun.dialog}
       <a href="/ai-agents/runs" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4" />
         {t('aiAgentsPage.runs.detail.back')}
@@ -1741,6 +1752,17 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
               {t('aiAgentsPage.runs.profile.triage')}
             </span>
           )}
+          {showStop && (
+            <button
+              type="button"
+              data-testid="run-stop-button"
+              onClick={() => stopRun.requestStop(run)}
+              disabled={stopRun.stoppingId !== null}
+              className="ml-auto rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {t('aiAgentsRuns.stop.action')}
+            </button>
+          )}
         </div>
 
         {/* The status row's supporting line: how long the run took, plus the
@@ -1761,6 +1783,9 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
               {t('aiAgentsRuns.detail.header.machineVerdict', { verdict: verdictLabel(t, run.runVerdict) })}
             </span>
           )}
+          {/* #12951 — why a stopped run stopped: a person, or its agent being
+              switched off. Any other cancellation reads as the badge alone. */}
+          {stopReason && <span data-testid="run-detail-stop-reason">{stopReason}</span>}
         </div>
 
         {/* UI critique finding #1 — the summary at `max-w-prose` inside the

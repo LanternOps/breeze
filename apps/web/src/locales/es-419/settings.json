@@ -84,6 +84,22 @@
     "headerLinks": {
       "fixMemoryReport": "Memoria de correcciones",
       "fleetDesignReport": "Diseño de flota"
+    },
+    "stop": {
+      "action": "Detener",
+      "ariaLabel": "Detener la ejecución de {{agent}}",
+      "confirmTitle": "¿Detener esta ejecución?",
+      "confirmBody": "La ejecución se detiene en su siguiente paso y no se ejecuta nada más. Lo que ya hizo no se deshace.",
+      "confirmBodyAwaitingApproval": "Sus pasos de aprobación pendientes quedan para que un aprobador los resuelva o los deje vencer.",
+      "confirm": "Detener ejecución",
+      "stopped": "Ejecución detenida. No se ejecutará nada más.",
+      "failed": "No se pudo detener la ejecución.",
+      "alreadyStopped": "Esta ejecución ya estaba detenida.",
+      "alreadyFinished": "Esta ejecución ya había finalizado, así que no había nada que detener.",
+      "reasons": {
+        "stoppedByUser": "Detenida por una persona",
+        "agentDisabled": "Detenida porque el agente se desactivó"
+      }
     }
   },
   "aiDataPolicy": {
