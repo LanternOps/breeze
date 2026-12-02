@@ -682,7 +682,13 @@ async function authorizeWispPromotion(
       db,
       { intentOrgId: intent.orgId },
     );
-    if (!hasPinnedDigest(intent) || pin.digest !== intent.effectDigest) {
+    if (!hasPinnedDigest(intent)) {
+      throw new SupervisedKeyGrantError(
+        'content_changed',
+        'This request carries no record of the promotion state it was approved against; request it again',
+      );
+    }
+    if (pin.digest !== intent.effectDigest) {
       throw new SupervisedKeyGrantError(
         'content_changed',
         'A promotion of this operation was recorded or removed after this request was approved; request it again',
