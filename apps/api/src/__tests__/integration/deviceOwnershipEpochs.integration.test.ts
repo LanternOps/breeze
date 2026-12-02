@@ -436,6 +436,7 @@ describe('device ownership epochs — advance on org change', () => {
                       AND NOT a.attisdropped AND a.atttypid = 'uuid'::regtype)`);
     const excluded = candidates.map((r) => r.t).filter((t) => !discovered.has(t)).sort();
     expect(excluded).toEqual([
+      'ai_agent_fix_watches',
       'ai_agent_runs',
       'ai_operator_task_targets',
       'ai_operator_tasks',
