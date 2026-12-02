@@ -1603,6 +1603,9 @@ const AI_TRIAGE_SKIP_IS_FAILURE: Readonly<Record<AgentRunSkipReason, boolean>> =
   max_runs_per_hour: false,
   org_budget_exceeded: false,
   agent_daily_budget_exceeded: false,
+  // #12950 — the alert-triage share of the daily budget is used up for
+  // today: a spend policy outcome like the total above, not a data bug.
+  agent_profile_daily_budget_exceeded: false,
   duplicate: false,
   ownership_mismatch: true,
   device_not_in_org: true,
