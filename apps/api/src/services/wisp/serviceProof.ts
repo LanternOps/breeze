@@ -406,6 +406,8 @@ async function consentAfterReservation(
   r: Reservation,
   o: { lockGrant: boolean },
 ): Promise<'moved' | 'consent_lapsed' | null> {
+  // The flag is read live at every step, not only when the call started.
+  if (!wispEvidenceEnabled()) return 'consent_lapsed';
   const [device] = await rowsOf<{ site_id: string | null }>(sql`
     SELECT site_id FROM devices
      WHERE id = ${r.deviceId}
@@ -482,8 +484,8 @@ async function record(r: Reservation, result: CommandResult): Promise<WispProofO
 
   // The device first: still in the watch's org at the reserved epoch, locked
   // to the end of this transaction, so a move out and back either waits for
-  // this record or is seen here (the move takes the device row before the
-  // watch row, and so does this step).
+  // this record or is seen here (a move locks the device row FOR UPDATE and
+  // touches no watch or grant row; this step takes the device first).
   const [owned] = await rowsOf<{ id: string }>(sql`
     SELECT id FROM devices
      WHERE id = ${r.deviceId}

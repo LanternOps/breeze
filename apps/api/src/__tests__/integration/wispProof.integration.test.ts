@@ -960,6 +960,7 @@ describe('consent holds at the reservation, at the send and at the record (A5)',
       },
     },
     { label: 'the two-hour limit passed', change: (a: Attempt) => verdictStampedAgo(a, WISP_PROOF_WINDOW_HOURS * 60 + 1) },
+    { label: 'proof collection switched off', change: async () => { vi.stubEnv('BREEZE_WISP_EVIDENCE_ENABLED', 'false'); } },
   ])('$label after the reservation → nothing sent, the one read spent', async ({ change }) => {
     const w = await seedWorld();
     const a = await heldAttempt(w);
@@ -985,6 +986,7 @@ describe('consent holds at the reservation, at the send and at the record (A5)',
     },
     { label: 'devices:execute taken from the grantor', change: (a: Attempt) => revokeGrantorPermission(a.w, 'devices:execute') },
     { label: 'the two-hour limit passed', change: (a: Attempt) => verdictStampedAgo(a, WISP_PROOF_WINDOW_HOURS * 60 + 1) },
+    { label: 'proof collection switched off', change: async () => { vi.stubEnv('BREEZE_WISP_EVIDENCE_ENABLED', 'false'); } },
   ])('$label while the read was out → its Running answer records nothing', async ({ change }) => {
     const w = await seedWorld();
     const a = await heldAttempt(w);
