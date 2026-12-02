@@ -51,6 +51,8 @@ export interface OutcomeCaseResult {
   reason: string;
   /** The model's outcome, summarised in one line for the report. */
   observed: string;
+  /** Informational tags counted in the report but never failing a case (e.g. `floor_raised_tier`). */
+  flags: string[];
 }
 
 export function caseResult(
@@ -58,8 +60,9 @@ export function caseResult(
   errorClasses: string[],
   reason: string,
   observed: string,
+  flags: string[] = [],
 ): OutcomeCaseResult {
-  return { ...base, pass: errorClasses.length === 0, errorClasses, reason, observed };
+  return { ...base, pass: errorClasses.length === 0, errorClasses, reason, observed, flags };
 }
 
 /** Strips the SDK's MCP server prefix (`mcp__breeze__propose_action` → `propose_action`). */
