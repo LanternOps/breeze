@@ -19,8 +19,6 @@ onlyBuiltDependencies:
 #   minimumReleaseAgeExclude:
 #     - 'some-package@1.2.3'   # CVE-XXXX-YYYY fix, remove after <date>
 minimumReleaseAge: 4320
-minimumReleaseAgeExclude:
-  - 'cross-spawn@7.1.2' # GHSA-ghv9-86vm-4v8m fix, remove after 2026-12-02
 # Only direct dependencies may come from git or tarball URLs; transitive
 # dependencies must resolve from the registry.
 blockExoticSubdeps: true
