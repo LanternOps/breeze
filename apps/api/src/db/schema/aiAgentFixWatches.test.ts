@@ -54,6 +54,8 @@ describe('ai_agent_fix_watches schema', () => {
         'intentId', 'sourceKind', 'opKeys',
         // #5751 W02 (#5753): subject-anchored (sweep-condition) fix watches.
         'subjectKind', 'subjectKey',
+        // #12956 W03a: the one proof read after a held Wisp restart (write-once).
+        'wispProofReservedAt', 'wispProofOwnershipEpoch', 'wispProofCommandId',
       ].sort(),
     );
   });
