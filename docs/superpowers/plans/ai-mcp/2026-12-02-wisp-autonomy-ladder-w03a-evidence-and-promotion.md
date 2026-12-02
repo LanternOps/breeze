@@ -4,7 +4,7 @@ wave_map: docs/superpowers/plans/ai-mcp/2026-11-30-wisp-autonomy-ladder-w00-wave
 tracking_issue: LanternOps/breeze#12956
 wave_issue: LanternOps/breeze#12971
 planned_against: 359b255a437b0c27c16186768ab9738aa543adba
-revised: 2026-12-02 (second version) — wave 3 split in two after an independent design review and five owner-side rulings; this is W03a (evidence and promotion; nothing acts unattended). W03b (acting) is outlined in 2026-12-02-wisp-autonomy-ladder-w03b-acting-outline.md
+revised: 2026-12-02 (second version) — wave 3 split in two after an independent design review and five owner-side rulings; this is W03a (evidence and promotion; nothing acts unattended). W03b (acting) is outlined in 2026-12-02-wisp-autonomy-ladder-w03b-acting.md
 ---
 
 # Wisp Autonomy Ladder W03a: Evidence and Promotion — Implementation Plan
