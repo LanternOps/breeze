@@ -200,6 +200,11 @@ const WRITERS: Record<string, Entry> = {
   'apps/api/src/services/wisp/unattendedDecision.ts::writeWispSample': {
     c1: 'non-status writer: wisp_unattended_reason', from: 'any', sites: 1, writes: ['wisp_unattended_reason'],
   },
+  // #12956 W03b (plan D12, C13): the report phase of a policy-authorised Wisp attempt,
+  // forward only (NULL → attempt → final); never a status.
+  'apps/api/src/services/wisp/actionReports.ts::reportOnTransaction': {
+    c1: 'non-status writer: wisp_reported', from: 'any', sites: 1, writes: ['wisp_reported'],
+  },
   'apps/api/src/jobs/aiToolOutputRetention.ts::nullIntentResultsBatch': {
     c1: 'non-status writer: result', from: 'any', sites: 1, writes: ['result'],
   },

@@ -253,6 +253,8 @@ const OUT_OF_SCOPE_SITES: Record<string, string> = {
   "services/aiOriginSummary.ts:} else if (kind === 'ai_agent' && row.aiAgentRunId) {": 'AiInitiatorKind, not the principal',
   "services/actionIntents/actorContext.ts:case 'ai_agent':": 'stored origin_principal_kind switch (its flow arm is Task A5)',
   "services/aiToolsFilesystem.ts:actorType: requestedBy ? 'user' as const : 'ai_agent' as const,": 'audit actorType value',
+  "services/wisp/actionReports.ts:const { actorType = 'ai_agent', partnerId: _partnerId, trigger: _trigger, ...row } = buildAuditLogParams(":
+    'audit actorType default of a W03b report-phase audit row, not a principal branch',
   "services/ticketService.ts:case 'ai_agent': return actor.runId ? { agentRunId: actor.runId } : {};": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent':": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent': return 'ai_agent';": 'TicketActor discriminant',
