@@ -91,8 +91,10 @@ func expectedThreatSignatures() []threatSignature {
 				Prefixes:   []string{"_readme"},
 				Contains: []string{
 					"how_to_decrypt", "help_decrypt", "decrypt_instructions",
+					"decryption_instructions",
 					"decrypt_files", "decrypt_my_files", "decrypt_your_files",
 					"recover_files", "recover_my_files", "recover_your_files",
+					"how_to_recover_data",
 				},
 			},
 		},

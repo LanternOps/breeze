@@ -44,6 +44,9 @@ func TestRansomNoteSignatureMatchesNoteNamesOnly(t *testing.T) {
 		{"recover files txt", filepath.Join(docs, "RECOVER-FILES.txt"), true},
 		{"how to recover files rtf", filepath.Join(docs, "HOW_TO_RECOVER_FILES.rtf"), true},
 		{"recover your files txt", filepath.Join(docs, "recover_your_files.txt"), true},
+		{"decryption instructions txt", filepath.Join(docs, "DECRYPTION_INSTRUCTIONS.txt"), true},
+		{"how to recover data html", filepath.Join(docs, "HOW_TO_RECOVER_DATA.html"), true},
+		{"decorated readme prefix", filepath.Join(docs, "!_README_!.txt"), true},
 		{"note dropped inside a recover folder", filepath.Join("C:", "recover", "HOW_TO_DECRYPT.txt"), true},
 
 		// False positives from the issue: a .lnk shortcut, a file under a
@@ -57,6 +60,9 @@ func TestRansomNoteSignatureMatchesNoteNamesOnly(t *testing.T) {
 		{"text document with decrypt in name", filepath.Join(docs, "decrypt_notes.txt"), false},
 		{"text document recovery codes", filepath.Join(docs, "github-recovery-codes.txt"), false},
 		{"ransom-note name with non-note extension", filepath.Join(docs, "how_to_decrypt.lnk"), false},
+		{"note name behind a second extension", filepath.Join(docs, "how_to_decrypt.txt.lnk"), false},
+		{"extension only", filepath.Join(docs, ".txt"), false},
+		{"separators only", filepath.Join(docs, "___.txt"), false},
 		{"ordinary readme", filepath.Join(docs, "readme.txt"), false},
 		{"project readme", filepath.Join(docs, "project_readme.txt"), false},
 	}
