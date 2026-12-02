@@ -101,13 +101,21 @@ func TestWallpaper_NoInteractiveDesktopFailureIsNotCounted(t *testing.T) {
 	useWallpaperStateDir(t, stateDir)
 	useWallpaperRecordOwner(t, "S-1-5-21-1-2-3-1001", true)
 	recordPath := filepath.Join(stateDir, wallpaperRecordName("S-1-5-21-1-2-3-1001"))
-	writeTestRecord(t, recordPath, WallpaperState{WallpaperPath: `C:\Pictures\beach.jpg`, Suppressed: true})
+	// Start below the cap but non-zero, so "unchanged" is told apart from
+	// "reset" and from "counted".
+	const priorAttempts = 2
+	writeTestRecord(t, recordPath, WallpaperState{WallpaperPath: `C:\Pictures\beach.jpg`, Suppressed: true, RecoveryAttempts: priorAttempts})
 
 	for i := 0; i < maxWallpaperRecoveryAttempts+2; i++ {
 		backend := &noDesktopBackend{}
-		_ = newWallpaperManager(backend)
+		mgr := newWallpaperManager(backend)
 		if backend.restoreCount != 1 {
 			t.Fatalf("start %d: Restore calls = %d, want 1", i, backend.restoreCount)
+		}
+		// The original is remembered, so a Suppress on this process would
+		// keep it rather than capture the black desktop.
+		if mgr.pendingRecovery == nil || mgr.pendingRecovery.WallpaperPath != `C:\Pictures\beach.jpg` {
+			t.Fatalf("start %d: pendingRecovery = %+v, want the original", i, mgr.pendingRecovery)
 		}
 	}
 	data, err := os.ReadFile(recordPath)
@@ -118,8 +126,8 @@ func TestWallpaper_NoInteractiveDesktopFailureIsNotCounted(t *testing.T) {
 	if err := json.Unmarshal(data, &state); err != nil {
 		t.Fatal(err)
 	}
-	if state.RecoveryAttempts != 0 {
-		t.Fatalf("RecoveryAttempts = %d, want 0", state.RecoveryAttempts)
+	if state.RecoveryAttempts != priorAttempts {
+		t.Fatalf("RecoveryAttempts = %d, want the prior %d", state.RecoveryAttempts, priorAttempts)
 	}
 
 	ok := &stubWallpaperBackend{}

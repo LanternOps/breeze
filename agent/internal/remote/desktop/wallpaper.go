@@ -24,8 +24,9 @@ type WallpaperState struct {
 	WallpaperPath string `json:"wallpaperPath"`
 	DesktopEnv    string `json:"desktopEnv,omitempty"` // Linux only
 	Suppressed    bool   `json:"suppressed"`
-	// RecoveryAttempts counts process starts whose recovery Restore failed;
-	// the record is dropped at maxWallpaperRecoveryAttempts.
+	// RecoveryAttempts counts process starts whose recovery Restore failed,
+	// other than for want of an interactive desktop (#13043); the record is
+	// dropped at maxWallpaperRecoveryAttempts.
 	RecoveryAttempts int `json:"recoveryAttempts,omitempty"`
 }
 
@@ -48,13 +49,15 @@ var (
 	wallpaperMgrInstance *WallpaperManager
 )
 
-// wallpaperRecoveryFile is the crash-recovery record's name inside the
-// process's state dir.
+// wallpaperRecoveryFile is the crash-recovery record's shared name inside the
+// process's state dir: the live name off Windows, and on Windows the name of
+// a record written before records were per user (see wallpaperRecordName).
 const wallpaperRecoveryFile = "wallpaper_state.json"
 
 // maxWallpaperRecoveryAttempts bounds how many process starts retry a
 // recovery whose Restore keeps failing (for example, the original image was
-// deleted) before the record is dropped.
+// deleted) before the record is dropped. A failure for want of an interactive
+// desktop is not counted (#13043).
 const maxWallpaperRecoveryAttempts = 5
 
 // wallpaperStateDir resolves where the recovery record lives. It is the
@@ -63,7 +66,9 @@ const maxWallpaperRecoveryAttempts = 5
 // the console user and cannot write the root-only data dir (#10870), so its
 // record lives under ~/Library/Application Support/Breeze. Every process
 // that writes the record also reads it back on its next start through this
-// same resolver. Swapped in tests.
+// same resolver. On Windows the record is named for the session's user, and
+// a process that cannot restore writes none (wallpaperRecordOwner, #13043).
+// Swapped in tests.
 var wallpaperStateDir = config.ProcessDataDir
 
 // GetWallpaperManager returns the package-level singleton WallpaperManager.
@@ -86,7 +91,7 @@ func newWallpaperManager(backend wallpaperBackend) *WallpaperManager {
 	mgr := &WallpaperManager{backend: backend}
 	owner, canRestore := wallpaperRecordOwner()
 	if !canRestore {
-		slog.Info("Wallpaper crash recovery skipped: this process has no user desktop; the user's session helper recovers it")
+		slog.Info("Wallpaper crash recovery skipped: this process has no signed-in user desktop to restore to (Windows service or logon screen); a helper in the user's session recovers it")
 		return mgr
 	}
 	dir := wallpaperStateDir()
@@ -128,7 +133,9 @@ func (m *WallpaperManager) Suppress() error {
 	state.Suppressed = true
 	m.savedState = state
 
-	if err := m.writeRecoveryFile(state); err != nil {
+	if m.recoveryPath == "" {
+		slog.Info("Suppressing wallpaper without a crash-recovery record: this process has no signed-in user to record it for")
+	} else if err := m.writeRecoveryFile(state); err != nil {
 		slog.Warn("Failed to write wallpaper recovery file", "error", err.Error())
 		// Continue — suppression still works, just no crash recovery
 	}
@@ -223,7 +230,7 @@ func (m *WallpaperManager) recoverIfNeeded() {
 	slog.Info("Recovering wallpaper from previous crash", "path", state.WallpaperPath)
 	if err := m.backend.Restore(&state); err != nil {
 		if errors.Is(err, errWallpaperNoInteractiveDesktop) {
-			slog.Warn("Cannot recover wallpaper from this process; keeping the record, uncounted, for the user's session",
+			slog.Warn("Cannot recover wallpaper: this process has no interactive desktop; keeping the record, uncounted, for a process that can",
 				"path", m.recoveryPath, "attempts", state.RecoveryAttempts, "error", err.Error())
 			m.pendingRecovery = &state
 			return

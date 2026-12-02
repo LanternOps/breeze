@@ -2,32 +2,44 @@
 
 package desktop
 
-import "golang.org/x/sys/windows"
+import (
+	"log/slog"
+
+	"golang.org/x/sys/windows"
+)
 
 // platformWallpaperRecordOwner resolves the user whose wallpaper this process
-// suppresses: the user signed in to its session (#13043).
-//
-// The service runs in session 0, which has no interactive window station:
-// SPI_SETDESKWALLPAPER fails there, so it owns no record and recovers none.
-// The desktop helper is SYSTEM in the user's session and reads the user from
-// the session's logon token (it holds SeTcbPrivilege). An agent run directly
-// by a user has no SeTcbPrivilege, so its own token names the user. A SYSTEM
-// process in a session with no user signed in (the logon screen) owns none.
+// suppresses, from what Windows reports about the process; the decision
+// itself is wallpaperOwnerFor. Lookup failures are logged: they decide
+// whether this process ever recovers a wallpaper.
 func platformWallpaperRecordOwner() (string, bool) {
 	var session uint32
-	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session); err != nil || session == 0 {
-		return "", false
+	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session); err != nil {
+		slog.Warn("Cannot read this process's Windows session; wallpaper crash recovery is off for it", "error", err.Error())
+		return wallpaperOwnerFor(windowsSessionFacts{sessionKnown: false})
+	}
+	facts := windowsSessionFacts{sessionKnown: true, session: session}
+	if session == 0 {
+		return wallpaperOwnerFor(facts)
 	}
 	var token windows.Token
-	if err := windows.WTSQueryUserToken(session, &token); err == nil {
-		defer func() { _ = token.Close() }()
+	if err := windows.WTSQueryUserToken(session, &token); err != nil {
+		// Expected at the logon screen (no user) and for an agent run by a
+		// user (no SeTcbPrivilege); the process token decides below.
+		slog.Info("No session user token for wallpaper crash recovery", "session", session, "error", err.Error())
+	} else {
 		if user, err := token.GetTokenUser(); err == nil {
-			return user.User.Sid.String(), true
+			facts.sessionUserSID = user.User.Sid.String()
+		} else {
+			slog.Warn("Cannot read the session user for wallpaper crash recovery", "session", session, "error", err.Error())
 		}
+		_ = token.Close()
 	}
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil || user.User.Sid.IsWellKnown(windows.WinLocalSystemSid) {
-		return "", false
+	if user, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil {
+		facts.processSID = user.User.Sid.String()
+		facts.processIsSystem = user.User.Sid.IsWellKnown(windows.WinLocalSystemSid)
+	} else {
+		slog.Warn("Cannot read this process's user for wallpaper crash recovery", "error", err.Error())
 	}
-	return user.User.Sid.String(), true
+	return wallpaperOwnerFor(facts)
 }

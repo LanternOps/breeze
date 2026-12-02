@@ -11,8 +11,11 @@ import "github.com/breeze-rmm/agent/internal/ipc"
 // mid-session leaves the record behind, the SYSTEM helper that starts at the
 // user's next sign-in is the one that restores it, for that session's user
 // (desktop.GetWallpaperManager names the record for that user). The
-// login-window context has no signed-in user, and the user-role helper never
-// suppresses.
+// user-role helper is excluded by role: it never suppresses, and the record
+// owner lookup alone would not tell it apart (it resolves its own user). The
+// login-window check is defensive: the Windows spawner passes no context
+// (user-helper --role system); a helper at the logon screen is turned away by
+// the owner lookup, which finds no signed-in user.
 //
 // macOS recovers in the standalone breeze-desktop-helper binary
 // (cmd/breeze-desktop-helper, #10870), and Linux in the agent itself.

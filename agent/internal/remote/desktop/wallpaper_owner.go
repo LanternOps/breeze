@@ -27,6 +27,39 @@ var errWallpaperNoInteractiveDesktop = errors.New("this process has no interacti
 // could act on a record it wrote. Swapped in tests.
 var wallpaperRecordOwner = platformWallpaperRecordOwner
 
+// windowsSessionFacts is what a Windows process knows about where it runs.
+type windowsSessionFacts struct {
+	sessionKnown    bool
+	session         uint32
+	sessionUserSID  string // from the session's logon token; "" when unavailable
+	processSID      string // the process token's user; "" when unavailable
+	processIsSystem bool
+}
+
+// wallpaperOwnerFor is the Windows owner decision (#13043), kept pure so it is
+// tested on every platform.
+//
+// The service runs in session 0, which has no interactive window station:
+// SPI_SETDESKWALLPAPER fails there, so it owns no record and recovers none
+// (nor does a process whose session cannot be read). The desktop helper is
+// SYSTEM in the user's session and reads the user from the session's logon
+// token (WTSQueryUserToken needs SeTcbPrivilege, which SYSTEM holds). An
+// agent run directly by a user cannot query the session token, so its own
+// token names the user. A SYSTEM process in a session with no user signed in
+// (the logon screen) owns none.
+func wallpaperOwnerFor(f windowsSessionFacts) (string, bool) {
+	if !f.sessionKnown || f.session == 0 {
+		return "", false
+	}
+	if f.sessionUserSID != "" {
+		return f.sessionUserSID, true
+	}
+	if f.processSID == "" || f.processIsSystem {
+		return "", false
+	}
+	return f.processSID, true
+}
+
 // wallpaperRecordName is the recovery record's file name for owner. The
 // ownerless name is the shared one every platform used before #13043.
 func wallpaperRecordName(owner string) string {
@@ -46,12 +79,16 @@ func adoptLegacyWallpaperRecord(dir, ownPath string) {
 	if legacy == ownPath {
 		return
 	}
-	if _, err := os.Lstat(ownPath); !errors.Is(err, fs.ErrNotExist) {
-		return // the user's own record (or an unreadable path) stays authoritative
+	if _, err := os.Lstat(ownPath); err == nil {
+		return // the user's own record stays authoritative
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("Cannot check the user's wallpaper recovery record; not adopting the shared one, will retry at the next start",
+			"path", ownPath, "error", err.Error())
+		return
 	}
 	if err := os.Rename(legacy, ownPath); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			slog.Warn("Failed to adopt the shared wallpaper recovery record; it will not be restored",
+			slog.Warn("Failed to adopt the shared wallpaper recovery record; it stays in place and is retried at the next start",
 				"path", legacy, "error", err.Error())
 		}
 		return
