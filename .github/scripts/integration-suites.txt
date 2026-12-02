@@ -281,6 +281,8 @@ suite org sources apps/api/src/services/ticketService.ts
 suite org sources apps/api/src/services/wisp/promotions.ts
 suite org sources apps/api/src/services/aiAgents/graduationService.ts
 suite org sources apps/api/src/services/wisp/effectIdentity.ts
+# #13033: orgMergeWispPromotions.integration opens a held fix watch on the losing org's device and merges it.
+suite org sources apps/api/src/services/aiAgents/fixWatch.ts
 
 # ── pam ──
 suite pam tests apps/api/src/__tests__/integration/pam[!a-z0-9]*
