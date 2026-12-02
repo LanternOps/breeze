@@ -357,6 +357,9 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   // Wisp W02 (#9908): an org-scoped delegation grant borrowed its grantor's
   // authority for one org; org_id is trigger-immutable (wisp_grants_update_guard).
   wisp_grants: { kind: 'leave-for-erasure', note: 'an org-scoped grant borrowed the grantor\'s authority for the LOSER org and its pinned revision names that org; it never follows a merge — the grantor turns Wisp on for the survivor again. Partner-wide grants have org_id NULL and are not merge participants.' },
+  // Wisp autonomy ladder W03a (#12956, plan D9): a promotion is earned on one
+  // org's own record, and the survivor's record changes with the merge.
+  wisp_operation_promotions: { kind: 'custom', note: 'resolve: take the survivor\'s wisp-operation lock for the pilot operation (a grant in flight commits first), then revoke every unrevoked promotion of the SURVIVOR (revoked_via org_merge, a reason that names neither org) inside the merge transaction, so re-promotion needs new evidence after the merge; preview: the loser\'s rows count as dropped and the survivor\'s as revoked; move: none — the loser\'s promotions stay with the loser (their org_id is trigger-immutable) and are erased with the loser shell. See orgMergeCustomExecutors.ts revokeSurvivorWispPromotions' },
   // ai_agent_fix_watches (Wave 6 PR 2, #3828): a fix-held watch is per-run
   // HISTORY tied to a specific ai_agent_runs row that itself never follows
   // an org merge (see ai_agent_runs above) — repointing the watch while its

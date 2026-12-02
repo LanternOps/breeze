@@ -733,6 +733,47 @@ describe('listConcernsForCeiling — verification and the not-run reason (W02)',
     expect(c!.proposal?.notRun).toBeNull();
   });
 
+  // W03a (A8, wave map C8 "W03a changes no card field"): a recorded proof is
+  // credit evidence only. The same intent, with and without the proof columns
+  // on its watch, reads as the same card, field for field.
+  it.each([
+    ['a held verdict', { wispVerification: 'held', watchState: 'held_qualified' }],
+    ['no verdict yet, a held watch', { wispVerification: null, watchState: 'held_qualified' }],
+    ['a verdict of unknown', { wispVerification: 'unknown', watchState: 'inconclusive' }],
+  ] as const)('proof changes no card field (%s)', async (_label, over) => {
+    const proof = {
+      wispProofReservedAt: new Date('2026-10-24T12:00:00Z'),
+      wispProofOwnershipEpoch: 3,
+      wispProofCommandId: '77777777-7777-4777-8777-000000000001',
+    };
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([done(over)]);
+    h.selectRows.push([label()]);
+    const [without] = await listConcernsForCeiling(ceiling());
+
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([done({ ...over, ...proof })]);
+    h.selectRows.push([label()]);
+    const [withProof] = await listConcernsForCeiling(ceiling());
+
+    expect(withProof!.proposal).not.toBeNull();
+    expect(withProof!.proposal).toEqual(without!.proposal);
+    expect(withProof!.proposal!.verification).toBe(without!.proposal!.verification);
+    expect(withProof).toEqual(without);
+  });
+
+  it('the card\'s intent read selects no proof column (A8)', async () => {
+    h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
+    h.selectRows.push([done({ wispVerification: 'held', watchState: 'held_qualified' })]);
+    h.selectRows.push([label()]);
+    const select = vi.mocked((await import('../../db')).db.select);
+    select.mockClear();
+    await listConcernsForCeiling(ceiling());
+    const selected = select.mock.calls.flatMap(([fields]) => Object.keys((fields ?? {}) as Record<string, unknown>));
+    expect(selected).toContain('watchState');
+    expect(selected.filter((name) => /proof/i.test(name))).toEqual([]);
+  });
+
   it('a verdict this build does not know reads as unknown, never held', async () => {
     h.selectRows.push([concernRow({ approvalIntentId: I1 })]);
     h.selectRows.push([done({ wispVerification: 'probably_held', watchState: 'held_qualified' })]);

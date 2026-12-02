@@ -449,6 +449,9 @@ x-api-env: &api-env
   BREEZE_AI_ARTIFACT_CAPTURE_ENABLED: ${BREEZE_AI_ARTIFACT_CAPTURE_ENABLED:-false}
   # Wisp (hosted only; wispEnabled() in config/env.ts). Default false.
   BREEZE_WISP_ENABLED: ${BREEZE_WISP_ENABLED:-false}
+  # Wisp evidence (#12956 W03a, wispEvidenceEnabled() in config/env.ts): the
+  # read-only proof read and the promotion record. Needs Wisp on. Default false.
+  BREEZE_WISP_EVIDENCE_ENABLED: ${BREEZE_WISP_EVIDENCE_ENABLED:-false}
   # Vendor updates (#11065). Dark by default; the manifest gates in code stay
   # closed until a lab wave opens them. DISABLED_LANES stops new runs with no deploy.
   BREEZE_OEM_UPDATES_ENABLED: ${BREEZE_OEM_UPDATES_ENABLED:-false}

@@ -90,6 +90,7 @@ apps/api/src/__tests__/integration/edrProviderSync.integration.test.ts
 apps/api/src/__tests__/integration/endpointMessagingPermissionsMigration.integration.test.ts
 apps/api/src/__tests__/integration/filesystemMultiVolumeMigration.integration.test.ts
 apps/api/src/__tests__/integration/filesystemScanPathContraction.integration.test.ts
+apps/api/src/__tests__/integration/fixWatchWispProof.integration.test.ts
 apps/api/src/__tests__/integration/gmailWorkerE2e.integration.test.ts
 apps/api/src/__tests__/integration/invoicePresentationSnapshot.integration.test.ts
 apps/api/src/__tests__/integration/invoiceRefreshTimeLines.integration.test.ts
@@ -197,6 +198,9 @@ apps/api/src/__tests__/tpmBaselineWriters.contract.test.ts
 apps/api/src/__tests__/unassignedPoolContracts.test.ts
 apps/api/src/__tests__/unassignedPoolVisibility.contract.test.ts
 apps/api/src/__tests__/wispAckWriters.contract.test.ts
+apps/api/src/__tests__/wispPromotionReaders.contract.test.ts
+apps/api/src/__tests__/wispPromotionWriters.contract.test.ts
+apps/api/src/__tests__/wispProofWriters.contract.test.ts
 apps/api/src/__tests__/zodUnitLength.contract.test.ts
 apps/api/src/config/agentInstallerOsFloor.test.ts
 apps/api/src/config/agentVersionServerVersionDecoupling.test.ts
@@ -607,6 +611,7 @@ apps/api/src/services/oemUpdates/observe.test.ts
 apps/api/src/services/oemUpdates/toolManifest.test.ts
 apps/api/src/services/offlineAlertEffects.test.ts
 apps/api/src/services/orgMergeCustomExecutors.test.ts
+apps/api/src/services/orgMergeCustomExecutors.wispPromotions.test.ts
 apps/api/src/services/orgPortalSettingsService.test.ts
 apps/api/src/services/pamAuditExport.test.ts
 apps/api/src/services/partnerDocumentBrand.test.ts

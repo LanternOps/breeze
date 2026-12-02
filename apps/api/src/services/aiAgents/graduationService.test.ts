@@ -1148,12 +1148,12 @@ describe('the Wisp assessment lane (#12956 W02)', () => {
       failed: 0,
       recurred: 0,
       assessmentFirstVerifiedAt: new Date(now.getTime() - AI_AGENT_GRADUATION_MIN_AGE_DAYS * DAY_MS).toISOString() as string | null,
+      earliestCreditedOldEnough: true,
     },
     partnerCeilingKeys: [OP_KEY],
-    orgGrantedKeys: [] as string[],
+    promoted: false,
     promoteThreshold: AI_AGENT_LIMIT_DEFAULTS.promoteThreshold,
     sweepPromoteThreshold: AI_AGENT_LIMIT_DEFAULTS.sweepPromoteThreshold,
-    now,
   };
 
   it('the bar is the larger of the two thresholds', () => {
@@ -1183,13 +1183,25 @@ describe('the Wisp assessment lane (#12956 W02)', () => {
       .toBe('has_failures');
   });
 
+  it('an operation outside the pilot is not_pilot, as the promotion block reads it (wave map C10)', () => {
+    for (const opKey of ['manage_services:start', 'manage_services:stop', UNREGISTERED_OP_KEY]) {
+      expect(evaluateAssessmentEligibility({ ...base, opKey }).blockedReason, opKey).toBe('not_pilot');
+      expect(evaluateAssessmentEligibility({ ...base, opKey, window: { ...base.window, failed: 1 } }).blockedReason, opKey)
+        .toBe('not_pilot');
+    }
+  });
+
   it('reports the reasons in the ladder’s order', () => {
     expect(evaluateAssessmentEligibility({
       ...base, opKey: UNREGISTERED_OP_KEY, partnerCeilingKeys: [], window: { ...base.window, failed: 1 },
-    }).blockedReason).toBe('not_policy_decidable');
+    }).blockedReason).toBe('not_pilot');
+    // W03a (wave map C10): the partner's baseline is not a term of Wisp's
+    // own lane (the partner's consent to act is W03b's), so a missing
+    // baseline never blocks it and never reads beside a Wisp promotion.
     expect(evaluateAssessmentEligibility({
       ...base, partnerCeilingKeys: [], window: { ...base.window, failed: 1 },
-    }).blockedReason).toBe('needs_partner_baseline');
+    }).blockedReason).toBe('has_failures');
+    expect(evaluateAssessmentEligibility({ ...base, partnerCeilingKeys: [] }).blockedReason).toBeNull();
     expect(evaluateAssessmentEligibility({
       ...base, window: { ...base.window, failed: 1, assessmentVerified: 0 },
     }).blockedReason).toBe('has_failures');
@@ -1198,22 +1210,33 @@ describe('the Wisp assessment lane (#12956 W02)', () => {
     }).blockedReason).toBe('below_assessment_threshold');
   });
 
-  it('too_recent when the first Wisp-verified fix is younger than the minimum age, or absent', () => {
+  it('too_recent when the database says the earliest credited fix is younger than the minimum age, or there is none', () => {
     expect(evaluateAssessmentEligibility({
-      ...base,
-      window: {
-        ...base.window,
-        assessmentFirstVerifiedAt: new Date(now.getTime() - AI_AGENT_GRADUATION_MIN_AGE_DAYS * DAY_MS + 60_000).toISOString(),
-      },
+      ...base, window: { ...base.window, earliestCreditedOldEnough: false },
     }).blockedReason).toBe('too_recent');
     expect(evaluateAssessmentEligibility({
       ...base, window: { ...base.window, assessmentFirstVerifiedAt: null },
     }).blockedReason).toBe('too_recent');
   });
 
-  it('promoted reflects the org grant, independent of the blocked reason', () => {
+  it('too_recent is the database\'s answer, never this process\'s clock (W03a)', () => {
+    // A first credited time this process's clock would call old enough: the
+    // database said it is not, so it is too recent.
     expect(evaluateAssessmentEligibility({
-      ...base, orgGrantedKeys: [OP_KEY], window: { ...base.window, failed: 1 },
+      ...base,
+      window: { ...base.window, assessmentFirstVerifiedAt: '2000-01-01T00:00:00.000Z', earliestCreditedOldEnough: false },
+    }).blockedReason).toBe('too_recent');
+    // And the reverse: a time this process's clock would call too recent, the database old enough.
+    expect(evaluateAssessmentEligibility({
+      ...base,
+      window: { ...base.window, assessmentFirstVerifiedAt: '2999-01-01T00:00:00.000Z', earliestCreditedOldEnough: true },
+    }).blockedReason).toBeNull();
+  });
+
+  it('promoted is the caller\'s reading of the Wisp promotion (C12), independent of the blocked reason', () => {
+    expect(evaluateAssessmentEligibility({
+      ...base, promoted: true, window: { ...base.window, failed: 1 },
     })).toMatchObject({ promoted: true, blockedReason: 'has_failures' });
+    expect(evaluateAssessmentEligibility(base)).toMatchObject({ promoted: false });
   });
 });

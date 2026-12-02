@@ -274,6 +274,7 @@ export const CONNECTION_REGISTRY: readonly ConnectionEntry[] = [
     label: 'Wisp (hosted)',
     vars: [
       { name: 'BREEZE_WISP_ENABLED', secret: false },
+      { name: 'BREEZE_WISP_EVIDENCE_ENABLED', secret: false },
     ],
     status: {
       kind: 'flags',

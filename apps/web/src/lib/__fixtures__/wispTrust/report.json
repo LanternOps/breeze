@@ -2,9 +2,9 @@
   "status": 200,
   "body": {
     "data": {
-      "orgId": "36537a9d-615e-447c-98a7-92e28a1988b9",
+      "orgId": "190056ea-2f4a-47d1-be6d-117b6ab58535",
       "windowDays": 30,
-      "generatedAt": "2026-12-01T22:32:12.198Z",
+      "generatedAt": "2026-12-02T06:33:51.375Z",
       "totals": {
         "proposed": 57,
         "notSent": 1,
@@ -49,7 +49,17 @@
             "notChecked": 0
           },
           "graduation": null,
-          "adverseCount": 51
+          "adverseCount": 51,
+          "promotion": {
+            "creditedHeld": 0,
+            "bar": 20,
+            "earliestCreditedAt": null,
+            "blockedReason": "below_assessment_threshold",
+            "current": null,
+            "pendingRequest": null,
+            "requestRefusal": "evidence_off",
+            "actingAvailable": false
+          }
         }
       ],
       "unclassified": 0,

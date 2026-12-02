@@ -461,6 +461,78 @@ export async function readWispPhase2Evidence(target: WispWatchTarget): Promise<W
 }
 
 /**
+ * W03a (#12956, plan D4 Step 3 and D5): the hold window of a graded watch,
+ * re-read now. One statement, the same rows, names, frame and bounds as
+ * phase 2.
+ *  - `intact`: a row for the device and name ingested before the claim still
+ *    exists (the retention proof), so every row of the window is still there;
+ *  - `clean`: no row in `(recovery_observed_at, due_at]` is `stopped` or carries
+ *    the agent monitor's auto-restart flags (attempted or succeeded). A row
+ *    whose heartbeat transaction committed after the verdict is read here;
+ *  - `zoneSteady`: no UTC offset change from the margin before the claim to
+ *    `due_at` (the span every row of the window was stamped in);
+ *  - `deviceInOrg`: the device is still in the watch's org. The window's rows
+ *    are read only for a device in that org, so for a device that has left it
+ *    `clean` describes no rows at all.
+ * Null when the watch cannot be graded (no device or name, or no recovery or
+ * deadline).
+ *
+ * How the readers use it: credit (`wispCredit.ts`, `holdWindowKeepsCredit`)
+ * needs `clean && zoneSteady && deviceInOrg` now, whatever `intact` says (a
+ * window retention has purged rests on the check the proof read made before
+ * it recorded the command); the proof read (`serviceProof.ts`) records its
+ * command only when all four hold.
+ */
+export interface WispHoldWindow {
+  intact: boolean;
+  clean: boolean;
+  zoneSteady: boolean;
+  deviceInOrg: boolean;
+}
+
+export async function readWispHoldWindow(target: WispWatchTarget): Promise<WispHoldWindow | null> {
+  if (!gradeable(target)) return null;
+  const [row] = await rowsOf<{ window_intact: boolean; dirty: boolean; zone_steady: boolean; device_in_org: boolean }>(sql`
+    WITH RECURSIVE ${namesCte(target)},
+    a AS MATERIALIZED (
+      -- Steady from the margin before the claim to due_at, not to the read:
+      -- every row of the window was stamped in that span (a row committed
+      -- late keeps its transaction's start time), so an offset change after
+      -- due_at moves none of them, and credit must not vanish at the next
+      -- daylight-saving change.
+      SELECT ${wispZoneSteadySql(
+        sql`(i.execution_started_at - make_interval(secs => ${WISP_ZONE_SHIFT_MARGIN_SECONDS}::double precision))`,
+        sql`w.due_at`,
+      )} AS zone_steady,
+             CAST(i.execution_started_at AS timestamp) AS claim_ts,
+             CAST(w.recovery_observed_at AS timestamp) AS rec_ts,
+             CAST(w.due_at AS timestamp) AS due_ts
+        FROM ai_agent_fix_watches w
+        JOIN action_intents i ON i.id = w.intent_id AND i.org_id = w.org_id
+       WHERE w.id = ${target.watchId}
+         AND w.org_id = ${target.orgId}
+         AND w.recovery_observed_at IS NOT NULL
+         AND w.due_at IS NOT NULL
+         AND i.execution_started_at IS NOT NULL
+    )
+    SELECT
+      EXISTS (${firstRowPerName(target, ingested('<', sql`a.claim_ts`), 'oldest')}) AS window_intact,
+      EXISTS (${firstRowPerName(target, sql`(r.status = 'stopped' OR r.auto_restart_attempted IS TRUE OR r.auto_restart_succeeded IS TRUE)
+                 AND ${ingested('>', sql`a.rec_ts`)} AND ${ingested('<=', sql`a.due_ts`)}`, 'oldest')}) AS dirty,
+      a.zone_steady,
+      EXISTS (SELECT 1 FROM devices d WHERE d.id = ${target.deviceId} AND d.org_id = ${target.orgId}) AS device_in_org
+    FROM a
+  `);
+  if (!row) return null;
+  return {
+    intact: row.window_intact === true,
+    clean: row.dirty !== true,
+    zoneSteady: row.zone_steady === true,
+    deviceInOrg: row.device_in_org === true,
+  };
+}
+
+/**
  * Phase 1, decided. Self-recovery, a touched window and an offset change
  * outrank a recovery row. An offset change ends the watch at once: the span
  * from the claim to any later read still crosses it, so waiting could only

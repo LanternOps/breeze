@@ -1,0 +1,77 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orgId": "376f7889-1aef-4b90-b7a1-c8abd9152734",
+      "windowDays": 30,
+      "generatedAt": "2026-12-02T06:33:35.620Z",
+      "totals": {
+        "proposed": 6,
+        "notSent": 0,
+        "awaitingApproval": 0,
+        "acceptedByPerson": 6,
+        "acceptedByPolicy": 0,
+        "declined": 0,
+        "expiredOrWithdrawn": 0,
+        "notRunRunning": 0,
+        "notRunUnconfirmed": 0,
+        "notRunOther": 0,
+        "done": 6,
+        "failed": 0,
+        "indeterminate": 0,
+        "held": 6,
+        "didNotHold": 0,
+        "unknown": 0,
+        "checking": 0,
+        "notChecked": 0
+      },
+      "operations": [
+        {
+          "opKey": "manage_services:restart",
+          "counts": {
+            "proposed": 6,
+            "notSent": 0,
+            "awaitingApproval": 0,
+            "acceptedByPerson": 6,
+            "acceptedByPolicy": 0,
+            "declined": 0,
+            "expiredOrWithdrawn": 0,
+            "notRunRunning": 0,
+            "notRunUnconfirmed": 0,
+            "notRunOther": 0,
+            "done": 6,
+            "failed": 0,
+            "indeterminate": 0,
+            "held": 6,
+            "didNotHold": 0,
+            "unknown": 0,
+            "checking": 0,
+            "notChecked": 0
+          },
+          "graduation": {
+            "assessmentVerified": 6,
+            "bar": 6,
+            "blockedReason": null,
+            "promoted": false
+          },
+          "adverseCount": 0,
+          "promotion": {
+            "creditedHeld": 6,
+            "bar": 6,
+            "earliestCreditedAt": "2026-11-12T06:33:34.022Z",
+            "blockedReason": null,
+            "current": null,
+            "pendingRequest": {
+              "requestedBy": "Test User",
+              "requestedAt": "2026-12-02T06:33:35.475Z"
+            },
+            "requestRefusal": "request_pending",
+            "actingAvailable": false
+          }
+        }
+      ],
+      "unclassified": 0,
+      "legacyRowsOmitted": 0
+    }
+  }
+}

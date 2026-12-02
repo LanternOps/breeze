@@ -19,7 +19,12 @@
  *  - the acknowledgement needs a step-up grant bound to exactly the attempts
  *    shown — an MFA session alone is refused — writes its audit row exactly
  *    once in the same transaction, and a failed audit insert leaves the
- *    attempts unacknowledged.
+ *    attempts unacknowledged;
+ *  - W03a (A20, wave map C10 "Trust row"): the pilot operation is always
+ *    listed for an authorized reader, with its credited count, bar, earliest
+ *    credited success, blocked reason, and its promotion (who requested, who
+ *    approved, when) or why it no longer counts, with acting off; a quiet
+ *    promoted org still shows the row, and its revoke works by the id shown.
  *
  * Fixtures are per-test (`./setup` truncates Postgres and flushes Redis before
  * each).
@@ -28,17 +33,30 @@ import './setup';
 import { getTestDb } from './setup';
 
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import postgres from 'postgres';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import { db, withSystemDbAccessContext } from '../../db';
-import { actionIntents, aiAgentFixWatches, aiAgentRuns, aiAgents, auditLogs, organizationUsers } from '../../db/schema';
+import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { AI_AGENT_LIMIT_DEFAULTS } from '@breeze/shared';
+import {
+  actionIntents,
+  aiAgentFixWatches,
+  aiAgentOpEvidence,
+  aiAgentRuns,
+  aiAgents,
+  auditLogs,
+  deviceCommands,
+  organizationUsers,
+} from '../../db/schema';
 import type { NewActionIntent } from '../../db/schema/actionIntents';
 import type { AiAgentFixWatchState } from '../../db/schema/aiAgentFixWatches';
 import { createAccessToken } from '../../services/jwt';
 import { mintStepUpGrant, wispAcknowledgeResourceDigest } from '../../services/mfaStepUpGrant';
 import { indexMounts, loadMountedRouter } from '../helpers/indexMounts';
 import { captureWispTrustFixture } from '../helpers/wispTrustFixtures';
+import { readWispPromotion } from '../../services/wisp/promotions';
+import { loadWispTrustReport } from '../../services/wisp/trustReport';
 import {
   assignUserToOrganization,
   createDevice,
@@ -148,13 +166,13 @@ async function seedWorld(): Promise<World> {
   return { orgId: org.id, partnerId: partner.id, siteId: site.id, deviceId: device.id, agentId: agent!.id, admin };
 }
 
-/** One agent run and one Wisp intent under it, inserted in system scope. */
-async function seedIntent(w: World, over: Partial<NewActionIntent> = {}): Promise<{ id: string; runId: string }> {
+/** One agent run (under `agentId`, the world's agent by default) and one Wisp intent under it, inserted in system scope. */
+async function seedIntent(w: World, over: Partial<NewActionIntent> = {}, agentId: string = w.agentId): Promise<{ id: string; runId: string }> {
   return withSystemDbAccessContext(async () => {
     const [run] = await db
       .insert(aiAgentRuns)
       .values({
-        agentId: w.agentId,
+        agentId,
         orgId: w.orgId,
         triggerKind: 'alert',
         dedupeKey: `wisp-trust-${randomUUID()}`,
@@ -172,7 +190,7 @@ async function seedIntent(w: World, over: Partial<NewActionIntent> = {}): Promis
         requestingAgentRunId: run!.id,
         source: 'ai_agent',
         originPrincipalKind: 'ai_agent',
-        originPrincipalId: w.agentId,
+        originPrincipalId: agentId,
         actionName: 'manage_services',
         actionVersion: 1,
         arguments: { action: 'restart', serviceName: 'Spooler' },
@@ -320,7 +338,9 @@ describe('GET /ai/agents/wisp-trust', () => {
     const res = await request(app, w.admin, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}&window=7`);
     expect(res.status).toBe(200);
     const { data } = await res.json();
-    expect(data).toMatchObject({ orgId: w.orgId, windowDays: 7, operations: [], unclassified: 0, legacyRowsOmitted: 0 });
+    expect(data).toMatchObject({ orgId: w.orgId, windowDays: 7, unclassified: 0, legacyRowsOmitted: 0 });
+    // Only the always-listed pilot operation.
+    expect(data.operations.map((o: { opKey: string }) => o.opKey)).toEqual([OP_KEY]);
     expect(data.totals.proposed).toBe(0);
     expect(Date.parse(data.generatedAt)).not.toBeNaN();
 
@@ -411,6 +431,8 @@ describe('GET /ai/agents/wisp-trust', () => {
     expect(data.operations.map((o: { opKey: string; counts: { proposed: number } }) => [o.opKey, o.counts.proposed])).toEqual([
       ['execute_command:flush_dns', 2],
       ['execute_command:clear_temp', 1],
+      // The pilot operation is always listed, with no rows in the window.
+      [OP_KEY, 0],
     ]);
   });
 
@@ -428,7 +450,8 @@ describe('GET /ai/agents/wisp-trust', () => {
     }
     const { data } = await (await request(app, w.admin, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}`)).json();
     expect(data.unclassified).toBe(2);
-    expect(data.operations).toEqual([]);
+    // Under no operation: only the always-listed pilot row, with nothing in it.
+    expect(data.operations.map((o: { opKey: string; counts: { proposed: number } }) => [o.opKey, o.counts.proposed])).toEqual([[OP_KEY, 0]]);
     expect(data.totals).toMatchObject({ proposed: 2, notSent: 2 });
   });
 
@@ -450,6 +473,432 @@ describe('GET /ai/agents/wisp-trust', () => {
   });
 });
 
+// --- W03a: the pilot row and its promotion (A20) -----------------------------
+
+const PROMOTE_THRESHOLD = 5;
+const SWEEP_PROMOTE_THRESHOLD = 6;
+/** Wisp's bar under the baseline's limits: the larger threshold. */
+const BAR = Math.max(PROMOTE_THRESHOLD, SWEEP_PROMOTE_THRESHOLD);
+/** Wisp's bar with no baseline to read limits from. */
+const DEFAULT_BAR = Math.max(AI_AGENT_LIMIT_DEFAULTS.promoteThreshold, AI_AGENT_LIMIT_DEFAULTS.sweepPromoteThreshold);
+const REQUESTER_NAME = 'Requesting operator';
+const APPROVER_NAME = 'Approving operator';
+
+interface PromotionWorld extends World {
+  /** The partner baseline triage agent (org_id NULL): what Wisp's evidence and promotions are keyed by. */
+  baselineId: string;
+  requesterId: string;
+  approverId: string;
+}
+
+async function seedPromotionWorld(): Promise<PromotionWorld> {
+  const w = await seedWorld();
+  const [baseline] = await withSystemDbAccessContext(() =>
+    db
+      .insert(aiAgents)
+      .values({
+        partnerId: w.partnerId,
+        orgId: null,
+        kind: 'triage',
+        name: 'Wisp trust baseline',
+        enabled: true,
+        mode: 'shadow',
+        limits: { promoteThreshold: PROMOTE_THRESHOLD, sweepPromoteThreshold: SWEEP_PROMOTE_THRESHOLD },
+        createdBy: w.admin.userId,
+      })
+      .returning({ id: aiAgents.id }),
+  );
+  // The org's own triage row carries the same thresholds: the bar is the
+  // MAX-merge of the baseline's and the org row's (graduationService).
+  await withSystemDbAccessContext(() => runSql(sql`
+    UPDATE ai_agents
+       SET limits = ${JSON.stringify({ promoteThreshold: PROMOTE_THRESHOLD, sweepPromoteThreshold: SWEEP_PROMOTE_THRESHOLD })}::jsonb
+     WHERE id = ${w.agentId}`));
+  const requester = await createUser({ partnerId: w.partnerId, orgId: w.orgId, name: REQUESTER_NAME, email: `wisp-trust-r-${randomUUID()}@example.com` });
+  const approver = await createUser({ partnerId: w.partnerId, orgId: w.orgId, name: APPROVER_NAME, email: `wisp-trust-a-${randomUUID()}@example.com` });
+  return { ...w, baselineId: baseline!.id, requesterId: requester.id, approverId: approver.id };
+}
+
+/** The promotion executor's write: system scope, unrevoked, stamped with the database's clock. */
+async function seedPromotion(w: PromotionWorld): Promise<string> {
+  const rows = (await withSystemDbAccessContext(() =>
+    db.execute(sql`
+      INSERT INTO wisp_operation_promotions
+        (org_id, agent_id, op_key, promoting_intent_id, requested_by_user_id, approved_by_user_id, promoted_at)
+      VALUES (${w.orgId}, ${w.baselineId}, ${OP_KEY}, ${randomUUID()}, ${w.requesterId}, ${w.approverId}, clock_timestamp())
+      RETURNING id`),
+  )) as unknown as Array<{ id: string }>;
+  return rows[0]!.id;
+}
+
+type Anchor = 'claim' | 'rec' | 'due';
+
+interface Fix { intentId: string; watchId: string; name: string }
+
+function anchorSql(f: Fix, anchor: Anchor): SQL {
+  switch (anchor) {
+    case 'claim': return sql`(SELECT execution_started_at FROM action_intents WHERE id = ${f.intentId})`;
+    case 'rec': return sql`(SELECT recovery_observed_at FROM ai_agent_fix_watches WHERE id = ${f.watchId})`;
+    case 'due': return sql`(SELECT due_at FROM ai_agent_fix_watches WHERE id = ${f.watchId})`;
+  }
+}
+
+/** One service check row, ingested `offsetSec` from an anchor (computed in SQL, the column's frame). */
+async function checkRow(w: World, f: Fix, status: 'running' | 'stopped', anchor: Anchor, offsetSec: number): Promise<void> {
+  await getTestDb().execute(sql`
+    INSERT INTO service_process_check_results
+      (org_id, device_id, watch_type, name, status, auto_restart_attempted, auto_restart_succeeded, "timestamp")
+    VALUES (
+      ${w.orgId}, ${w.deviceId}, 'service'::monitoring_watch_type, ${f.name}, ${status}::check_result_status,
+      false, NULL::boolean,
+      CAST((${anchorSql(f, anchor)}) + make_interval(secs => ${offsetSec}::double precision) AS timestamp)
+    )`);
+}
+
+/**
+ * A person-approved Wisp restart graded `held` by wave 2 under the baseline
+ * agent, with its clean hold window and its `verified` evidence, written the
+ * way the writers leave them (wispCredit.integration.test.ts does the same).
+ * `proof`: the proof read recorded its `get_service` command, which is what
+ * makes it credited (plan D5).
+ */
+async function seedHeldFix(w: PromotionWorld, proof: boolean): Promise<Fix> {
+  const name = `Svc-${randomUUID().slice(0, 8)}`;
+  const s = await seedIntent(w, {
+    status: 'executing',
+    decidedVia: 'web',
+    decidedByUserId: w.admin.userId,
+    arguments: { action: 'restart', serviceName: name },
+    executionStartedAt: sql`now() - interval '3 hours'` as unknown as Date,
+  }, w.baselineId);
+  await withSystemDbAccessContext(async () => {
+    expect(await runSql(sql`
+      UPDATE action_intents SET status = 'completed', executed_at = now(), wisp_dispatch = 'dispatched'
+       WHERE id = ${s.id}`)).toBe(1);
+  });
+  const [watch] = await withSystemDbAccessContext(() =>
+    db
+      .insert(aiAgentFixWatches)
+      .values({
+        orgId: w.orgId,
+        partnerId: w.partnerId,
+        agentId: w.baselineId,
+        runId: s.runId,
+        deviceId: w.deviceId,
+        state: 'held_qualified',
+        sourceKind: 'intent',
+        intentId: s.id,
+        opKeys: [OP_KEY],
+        recoveryObservedAt: sql`now() - interval '2 hours'` as unknown as Date,
+        dueAt: sql`now() - interval '1 hour'` as unknown as Date,
+      })
+      .returning({ id: aiAgentFixWatches.id }),
+  );
+  const f: Fix = { intentId: s.id, watchId: watch!.id, name };
+  // The hold window wave 2 graded `held`: the stop that admitted the release, recovery, a running endpoint.
+  await checkRow(w, f, 'stopped', 'claim', -300);
+  await checkRow(w, f, 'running', 'rec', 0);
+  await checkRow(w, f, 'running', 'due', -300);
+  await withSystemDbAccessContext(async () => {
+    expect(await runSql(sql`UPDATE action_intents SET wisp_verification = 'held' WHERE id = ${s.id}`)).toBe(1);
+    await db.insert(aiAgentOpEvidence).values({
+      orgId: w.orgId,
+      agentId: w.baselineId,
+      namespace: 'policy_key',
+      opKey: OP_KEY,
+      ruleId: null,
+      sourceKind: 'watch',
+      sourceId: `${f.watchId}:${OP_KEY}`,
+      metric: 'verified',
+      runId: s.runId,
+      occurredAt: sql`now()` as unknown as Date,
+    });
+  });
+  if (proof) {
+    // Three transactions, as the proof read runs them: reserve, send (the
+    // command row is created after the reservation), record.
+    expect(await withSystemDbAccessContext(() => runSql(sql`
+      UPDATE ai_agent_fix_watches
+         SET wisp_proof_reserved_at = clock_timestamp(),
+             wisp_proof_ownership_epoch = (SELECT ownership_epoch FROM devices WHERE id = ${w.deviceId})
+       WHERE id = ${f.watchId} AND wisp_proof_reserved_at IS NULL`))).toBe(1);
+    const [cmd] = await withSystemDbAccessContext(() =>
+      db
+        .insert(deviceCommands)
+        .values({ deviceId: w.deviceId, type: 'get_service', payload: { name }, status: 'completed' } as never)
+        .returning({ id: deviceCommands.id }),
+    );
+    expect(await withSystemDbAccessContext(() => runSql(sql`
+      UPDATE ai_agent_fix_watches SET wisp_proof_command_id = ${cmd!.id} WHERE id = ${f.watchId}`))).toBe(1);
+  }
+  return f;
+}
+
+/** The verdict time of a fix, as the report writes times (UTC, milliseconds). */
+async function verdictAt(f: Fix): Promise<string> {
+  const rows = (await getTestDb().execute(sql`
+    SELECT to_char(wisp_verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at
+      FROM action_intents WHERE id = ${f.intentId}`)) as unknown as Array<{ at: string }>;
+  return rows[0]!.at;
+}
+
+interface PilotRow {
+  opKey: string;
+  counts: Record<string, number>;
+  graduation: { assessmentVerified: number; bar: number; blockedReason: string | null; promoted: boolean } | null;
+  adverseCount: number;
+  promotion: {
+    creditedHeld: number;
+    bar: number;
+    earliestCreditedAt: string | null;
+    blockedReason: string | null;
+    current: {
+      id: string; promotedAt: string; requestedBy: string; approvedBy: string; valid: boolean; invalidBy: string | null;
+    } | null;
+    pendingRequest: { requestedBy: string; requestedAt: string } | null;
+    requestRefusal: string | null;
+    actingAvailable: boolean;
+  } | null;
+}
+
+async function reportBody(w: World, person: Person = w.admin, windowDays = 30) {
+  const res = await request(app, person, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}&window=${windowDays}`);
+  expect(res.status).toBe(200);
+  return { status: res.status, body: await res.json() as { data: { operations: PilotRow[] } } };
+}
+
+function pilotRowOf(body: { data: { operations: PilotRow[] } }): PilotRow {
+  const rows = body.data.operations.filter((o) => o.opKey === OP_KEY);
+  expect(rows, 'the pilot operation is listed exactly once').toHaveLength(1);
+  return rows[0]!;
+}
+
+/** Wisp on, and its proof collection (the promotion lane's flag). */
+function evidenceOn(): void {
+  vi.stubEnv('IS_HOSTED', 'true');
+  vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
+  vi.stubEnv('BREEZE_WISP_ENABLED', 'true');
+  vi.stubEnv('BREEZE_WISP_EVIDENCE_ENABLED', 'true');
+}
+
+/** Moves a credited fix's verdict and evidence back 20 days: past the minimum age, inside the window. */
+async function ageFix(f: Fix): Promise<void> {
+  await getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx.execute(sql`UPDATE action_intents SET wisp_verified_at = wisp_verified_at - interval '20 days' WHERE id = ${f.intentId}`);
+    await tx.execute(sql`UPDATE ai_agent_op_evidence SET occurred_at = occurred_at - interval '20 days'
+                          WHERE source_kind = 'watch' AND source_id = ${`${f.watchId}:${OP_KEY}`}`);
+  });
+}
+
+describe('GET /ai/agents/wisp-trust — the pilot row and its promotion (W03a, A20)', () => {
+  beforeEach(evidenceOn);
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('the pilot row is listed with zero counts for an org with no Wisp activity', async () => {
+    const w = await seedWorld();
+    const { body } = await reportBody(w, w.admin, 7);
+    expect(body.data.operations).toHaveLength(1);
+    const row = pilotRowOf(body);
+    expect(Object.values(row.counts).every((n) => n === 0)).toBe(true);
+    expect(row.adverseCount).toBe(0);
+    // No baseline agent, so nothing of Wisp's own: zero against the default bar.
+    expect(row.promotion).toEqual({
+      creditedHeld: 0,
+      bar: DEFAULT_BAR,
+      earliestCreditedAt: null,
+      blockedReason: 'below_assessment_threshold',
+      current: null,
+      pendingRequest: null,
+      requestRefusal: 'blocked',
+      actingAvailable: false,
+    });
+  });
+
+  it('with proof collection switched off, the row says a promotion cannot be requested for that reason', async () => {
+    vi.stubEnv('BREEZE_WISP_EVIDENCE_ENABLED', 'false');
+    const w = await seedPromotionWorld();
+    for (let i = 0; i < BAR; i += 1) await ageFix(await seedHeldFix(w, true));
+    const row = pilotRowOf((await reportBody(w)).body);
+    // The proven restarts recorded while it was on still show; the reason is the switch, not the count.
+    expect(row.promotion).toMatchObject({ creditedHeld: BAR, blockedReason: null, requestRefusal: 'evidence_off', pendingRequest: null });
+  });
+
+  it('who can request is said per reader: nobody else to approve, then a second person, then the request waiting with who asked and when', async () => {
+    const w = await seedPromotionWorld();
+    for (let i = 0; i < BAR; i += 1) await ageFix(await seedHeldFix(w, true));
+
+    // The admin is the only person here who can approve: the request would be
+    // cancelled at creation (no_eligible_approvers), so it is not offered.
+    let row = pilotRowOf((await reportBody(w)).body);
+    expect(row.promotion).toMatchObject({ creditedHeld: BAR, blockedReason: null, pendingRequest: null, requestRefusal: 'no_second_person' });
+    const refused = await request(app, w.admin, '/api/v1/ai/agents/graduation/promote', { orgId: w.orgId, kind: 'triage', opKey: OP_KEY, lane: 'wisp' });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'no_eligible_approvers' });
+
+    // A second person who can approve: either of them may now ask.
+    const second = await signIn(w.orgId, w.partnerId);
+    row = pilotRowOf((await reportBody(w)).body);
+    expect(row.promotion).toMatchObject({ pendingRequest: null, requestRefusal: null });
+    expect(pilotRowOf((await reportBody(w, second)).body).promotion).toMatchObject({ requestRefusal: null });
+
+    const raised = await request(app, w.admin, '/api/v1/ai/agents/graduation/promote', { orgId: w.orgId, kind: 'triage', opKey: OP_KEY, lane: 'wisp' });
+    expect(raised.status).toBe(201);
+    const { intentId } = await raised.json() as { intentId: string };
+    const [admin] = (await getTestDb().execute(sql`SELECT name FROM users WHERE id = ${w.admin.userId}`)) as unknown as Array<{ name: string }>;
+
+    // Every reader sees the waiting request, from the server, on every read.
+    for (const reader of [w.admin, second]) {
+      const { status, body } = await reportBody(w, reader);
+      row = pilotRowOf(body);
+      expect(row.promotion).toMatchObject({ requestRefusal: 'request_pending', pendingRequest: { requestedBy: admin!.name } });
+      expect(Number.isNaN(Date.parse(row.promotion!.pendingRequest!.requestedAt))).toBe(false);
+      expect(JSON.stringify(row.promotion)).not.toContain(w.admin.userId);
+      expect(JSON.stringify(row.promotion)).not.toContain(intentId);
+      if (reader === w.admin) writeFixture('report-promotion-pending', status, body);
+    }
+
+    // Its approval deadline passes: nothing is waiting any more, and it can be asked again.
+    expect(await withSystemDbAccessContext(() => runSql(sql`
+      UPDATE action_intents SET approval_expires_at = now() - interval '1 minute' WHERE id = ${intentId}`))).toBe(1);
+    row = pilotRowOf((await reportBody(w)).body);
+    expect(row.promotion).toMatchObject({ pendingRequest: null, requestRefusal: null });
+  });
+
+  it('with the partner baseline triage agent switched off, the record still shows and a request is not offered (the executor needs it on)', async () => {
+    const w = await seedPromotionWorld();
+    for (let i = 0; i < BAR; i += 1) await ageFix(await seedHeldFix(w, true));
+    const second = await signIn(w.orgId, w.partnerId);
+    expect(pilotRowOf((await reportBody(w)).body).promotion).toMatchObject({ requestRefusal: null });
+
+    expect(await withSystemDbAccessContext(() => runSql(sql`
+      UPDATE ai_agents SET enabled = false WHERE id = ${w.baselineId}`))).toBe(1);
+    for (const reader of [w.admin, second]) {
+      expect(pilotRowOf((await reportBody(w, reader)).body).promotion).toMatchObject({
+        creditedHeld: BAR, blockedReason: null, requestRefusal: 'baseline_off',
+      });
+    }
+    // The executor would refuse it at approval with no enabled baseline
+    // (supervisedKeyGrant.test "refuses with no enabled baseline"), so the page does not offer it.
+  });
+
+  it('a promotion never removed holds back a new request until it is removed', async () => {
+    const w = await seedPromotionWorld();
+    for (let i = 0; i < BAR; i += 1) await ageFix(await seedHeldFix(w, true));
+    await signIn(w.orgId, w.partnerId);
+    const promotionId = await seedPromotion(w);
+    // Valid, and then ended by a failure but never removed: both hold back a new one.
+    expect(pilotRowOf((await reportBody(w)).body).promotion).toMatchObject({
+      current: { id: promotionId, valid: true }, requestRefusal: 'promotion_not_removed',
+    });
+    await seedDispatchedFailure(w);
+    expect(pilotRowOf((await reportBody(w)).body).promotion).toMatchObject({
+      current: { id: promotionId, valid: false, invalidBy: 'adverse_after' }, requestRefusal: 'promotion_not_removed',
+    });
+    const revoke = await request(app, w.admin, '/api/v1/ai/agents/graduation/revoke', {
+      orgId: w.orgId, opKey: OP_KEY, lane: 'wisp', promotionId,
+    });
+    expect(revoke.status).toBe(200);
+    // Removed: what holds it back now is the evidence (the failure restarted the count).
+    expect(pilotRowOf((await reportBody(w)).body).promotion).toMatchObject({
+      current: { id: promotionId, invalidBy: 'revoked' }, blockedReason: 'below_assessment_threshold', requestRefusal: 'blocked',
+    });
+  });
+
+  it('a quiet promoted org still shows the row and its revoke', async () => {
+    const w = await seedPromotionWorld();
+    const promotionId = await seedPromotion(w);
+    // No intent of any kind in the window.
+    const { status, body } = await reportBody(w);
+    const row = pilotRowOf(body);
+    expect(Object.values(row.counts).every((n) => n === 0)).toBe(true);
+    expect(row.promotion).toMatchObject({
+      creditedHeld: 0,
+      bar: BAR,
+      earliestCreditedAt: null,
+      blockedReason: 'below_assessment_threshold',
+      current: {
+        id: promotionId,
+        requestedBy: REQUESTER_NAME,
+        approvedBy: APPROVER_NAME,
+        valid: true,
+        invalidBy: null,
+      },
+      actingAvailable: false,
+    });
+    expect(Number.isNaN(Date.parse(row.promotion!.current!.promotedAt))).toBe(false);
+    // Wisp's `promoted` is the Wisp promotion, not the ordinary grant (which this org does not hold).
+    expect(row.graduation?.promoted).toBe(true);
+    writeFixture('report-promoted', status, body);
+
+    // The revoke, by the id the row shows.
+    const revoke = await request(app, w.admin, '/api/v1/ai/agents/graduation/revoke', {
+      orgId: w.orgId, opKey: OP_KEY, lane: 'wisp', promotionId: row.promotion!.current!.id, reason: 'Pausing the pilot.',
+    });
+    expect(revoke.status).toBe(200);
+    expect(await revoke.json()).toEqual({ revoked: true, promotionId });
+
+    // Still listed, now saying why it no longer counts.
+    const after = pilotRowOf((await reportBody(w)).body);
+    expect(after.promotion?.current).toMatchObject({ id: promotionId, valid: false, invalidBy: 'revoked' });
+    expect(after.graduation?.promoted).toBe(false);
+  });
+
+  it('an invalidated promotion shows why: a failure after it (adverse_after)', async () => {
+    const w = await seedPromotionWorld();
+    const promotionId = await seedPromotion(w);
+    // A dispatched failure committed after the promotion: its adverse time is later.
+    await seedDispatchedFailure(w);
+    const { status, body } = await reportBody(w);
+    const row = pilotRowOf(body);
+    expect(row.promotion?.current).toMatchObject({
+      id: promotionId, requestedBy: REQUESTER_NAME, approvedBy: APPROVER_NAME, valid: false, invalidBy: 'adverse_after',
+    });
+    expect(row.promotion?.actingAvailable).toBe(false);
+    expect(row.graduation?.promoted).toBe(false);
+    expect(row.adverseCount).toBe(1);
+    expect(row.counts).toMatchObject({ proposed: 1, failed: 1 });
+    writeFixture('report-promotion-invalid', status, body);
+  });
+
+  it('credited count excludes uncredited holds; the earliest credited success is a credited one', async () => {
+    const w = await seedPromotionWorld();
+    // Held by wave 2 but never proven: the oldest held restart, and no credit.
+    const unproven = await seedHeldFix(w, false);
+    const first = await seedHeldFix(w, true);
+    await seedHeldFix(w, true);
+    const { body } = await reportBody(w);
+    const row = pilotRowOf(body);
+    // Wave 2's verdicts are unchanged: three held restarts.
+    expect(row.counts).toMatchObject({ done: 3, held: 3 });
+    expect(row.promotion).toMatchObject({
+      creditedHeld: 2,
+      bar: BAR,
+      earliestCreditedAt: await verdictAt(first),
+      blockedReason: 'below_assessment_threshold',
+      current: null,
+      actingAvailable: false,
+    });
+    expect(await verdictAt(unproven) < row.promotion!.earliestCreditedAt!).toBe(true);
+    // The graduation lane reads the same credit.
+    expect(row.graduation).toMatchObject({ assessmentVerified: 2, bar: BAR, promoted: false });
+  });
+
+  it('a site-restricted reader is still withheld, and another org\'s reader is refused, with a promotion present', async () => {
+    const w = await seedPromotionWorld();
+    const promotionId = await seedPromotion(w);
+    const restricted = await signIn(w.orgId, w.partnerId, [w.siteId]);
+    const res = await request(app, restricted, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { withheld: 'site_restricted' } });
+
+    const other = await seedWorld();
+    const cross = await request(app, other.admin, `/api/v1/ai/agents/wisp-trust?orgId=${w.orgId}`);
+    expect(cross.status).toBe(403);
+    expect(await cross.text()).not.toContain(promotionId);
+  });
+});
+
 describe('GET /ai/agents/wisp-trust/suspensions', () => {
   it('pages past the top-50 operations: every suspended operation is listed, 50 at a time', async () => {
     const w = await seedWorld();
@@ -464,6 +913,8 @@ describe('GET /ai/agents/wisp-trust/suspensions', () => {
     expect(report.totals.failed).toBe(51);
     const listed = new Set(report.operations.map((o: { opKey: string }) => o.opKey));
     expect(listed.has('manage_services:svc50')).toBe(false);
+    // The pilot row keeps its slot under the cap, though it has no row here.
+    expect(listed.has(OP_KEY)).toBe(true);
 
     const first = await suspensions(app, w);
     expect(first.items).toHaveLength(50);
@@ -693,5 +1144,160 @@ describe('POST /ai/agents/wisp-trust/acknowledge', () => {
     expect(await res.json()).toMatchObject({ code: 'not_as_shown' });
     await expectUnacknowledged([failed.id, pending.id]);
     expect(await ackAudits(w.orgId)).toHaveLength(0);
+  });
+});
+
+// --- Reads that agree with each other (one snapshot) ------------------------
+//
+// As wispPromotionRaces.integration: a THIRD connection (the superuser) holds a
+// lock a reader needs at a chosen point, and the catalog says where the reader
+// waits (`pg_blocking_pids`), so a reader caught anywhere else fails the
+// barrier instead of passing vacuously.
+
+interface Holder { pid: number; release: () => Promise<void> }
+
+/** One superuser connection runs `statements` in a transaction and keeps it open until `release()` (then commits). */
+async function hold(statements: string[]): Promise<Holder> {
+  const client = postgres(process.env.DATABASE_URL ?? '', { max: 1, onnotice: () => {} });
+  let unlock!: () => void;
+  const gate = new Promise<void>((r) => { unlock = r; });
+  let ready!: (pid: number) => void;
+  let failed!: (err: unknown) => void;
+  const isReady = new Promise<number>((resolve, reject) => { ready = resolve; failed = reject; });
+  const done = client.begin(async (tx) => {
+    const [me] = await tx`SELECT pg_backend_pid() AS pid`;
+    for (const statement of statements) await tx.unsafe(statement);
+    ready(Number(me!.pid));
+    await gate;
+  }).catch((err: unknown) => { failed(err); });
+  const pid = await isReady;
+  let released = false;
+  return {
+    pid,
+    release: async () => {
+      if (released) return;
+      released = true;
+      unlock();
+      await done;
+      await client.end({ timeout: 5 });
+    },
+  };
+}
+
+/** The reader's queries (as `breeze_app`) blocked behind `pid`. */
+async function queriesBlockedBy(pid: number): Promise<string[]> {
+  const rows = (await getTestDb().execute(sql`
+    SELECT query, pg_blocking_pids(pid) AS blockers
+      FROM pg_stat_activity
+     WHERE datname = current_database() AND usename = 'breeze_app' AND cardinality(pg_blocking_pids(pid)) > 0`,
+  )) as unknown as Array<{ query: string; blockers: number[] }>;
+  return rows.filter((r) => (r.blockers ?? []).map(Number).includes(pid)).map((r) => r.query);
+}
+
+/** Sessions blocked by `pid` while waiting for a lock on `relation`. */
+async function waitersOnRelationHeldBy(pid: number, relation: string): Promise<number> {
+  const rows = (await getTestDb().execute(sql`
+    SELECT count(*)::int AS n
+      FROM pg_locks l
+     WHERE NOT l.granted
+       AND l.relation = to_regclass(${relation})
+       AND ${pid}::int = ANY (pg_blocking_pids(l.pid))`,
+  )) as unknown as Array<{ n: number }>;
+  return rows[0]?.n ?? 0;
+}
+
+async function waitUntil(what: string, check: () => Promise<boolean>, ms = 15_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    if (await check()) return;
+    if (Date.now() > deadline) throw new Error(`barrier: ${what} did not happen within ${ms} ms`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+function settle<T>(p: Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> {
+  return p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
+}
+
+/** The org reader's own request context, as `authMiddleware` opens it. */
+function asOrgReader<T>(w: World, fn: () => Promise<T>): Promise<T> {
+  return withDbAccessContext(
+    {
+      scope: 'organization',
+      orgId: w.orgId,
+      accessibleOrgIds: [w.orgId],
+      accessiblePartnerIds: [],
+      userId: w.admin.userId,
+      currentPartnerId: w.partnerId,
+    },
+    fn,
+  );
+}
+
+describe('the promotion reads agree with each other (one snapshot)', () => {
+  let holder: Holder | null = null;
+  afterEach(async () => {
+    await holder?.release();
+    holder = null;
+  });
+
+  it('a promotion is never read valid from two moments: a revoke and a baseline re-enable committed mid-read', async () => {
+    const w = await seedPromotionWorld();
+    const promotionId = await seedPromotion(w);
+    // The baseline is switched off: the promotion does not count.
+    expect(await withSystemDbAccessContext(() => runSql(sql`UPDATE ai_agents SET enabled = false WHERE id = ${w.baselineId}`))).toBe(1);
+    expect(await readWispPromotion(w.orgId, OP_KEY)).toMatchObject({ valid: false, invalidBy: 'baseline_replaced' });
+
+    // One transaction, uncommitted while the read runs: an operator revokes
+    // the promotion and the baseline is switched back on. It holds
+    // `ai_agents`, which the baseline check reads.
+    holder = await hold([
+      'LOCK TABLE ai_agents IN ACCESS EXCLUSIVE MODE',
+      `SELECT set_config('breeze.scope', 'system', true)`,
+      `UPDATE wisp_operation_promotions
+          SET revoked_at = clock_timestamp(), revoked_by_user_id = '${w.admin.userId}',
+              revoked_via = 'operator', revoked_reason = 'Removed by an operator.'
+        WHERE id = '${promotionId}'`,
+      `UPDATE ai_agents SET enabled = true WHERE id = '${w.baselineId}'`,
+    ]);
+    const holderPid = holder.pid;
+    const reading = settle(readWispPromotion(w.orgId, OP_KEY));
+    await waitUntil('the read waits on the baseline check', async () =>
+      (await queriesBlockedBy(holderPid)).some((q) => /ai_agents/.test(q)));
+    await holder.release();
+    holder = null;
+
+    const result = await reading;
+    if (!result.ok) throw result.error;
+    // Before the commit it was not valid (baseline off); after it, it is
+    // revoked. No moment had it valid.
+    expect(result.value).toMatchObject({ valid: false });
+  });
+
+  it('the report never shows a promotion valid beside the failure that ended it', async () => {
+    const w = await seedPromotionWorld();
+    await seedPromotion(w);
+    // The credit evidence is read for the promotion's progress, after the
+    // promotion itself and before anything about suspensions.
+    holder = await hold(['LOCK TABLE ai_agent_op_evidence IN ACCESS EXCLUSIVE MODE']);
+    const holderPid = holder.pid;
+    const report = settle(asOrgReader(w, () => loadWispTrustReport(w.orgId, 30)));
+    // By the lock it waits on, not the statement's text: the credit statement
+    // is longer than pg_stat_activity keeps, so its table name may be cut off.
+    await waitUntil('the report waits on the credit evidence', async () =>
+      (await waitersOnRelationHeldBy(holderPid, 'ai_agent_op_evidence')) > 0);
+    // A dispatched failure commits while the report is part-way through.
+    await seedDispatchedFailure(w);
+    await holder.release();
+    holder = null;
+
+    const result = await report;
+    if (!result.ok) throw result.error;
+    const row = result.value.operations.find((o) => o.opKey === OP_KEY)!;
+    expect(row.promotion?.current).not.toBeNull();
+    // Either the failure is not seen at all (valid, nothing suspended) or it
+    // is seen everywhere (ended by it, suspended): never valid AND suspended.
+    const seen = { valid: row.promotion!.current!.valid, adverseCount: row.adverseCount };
+    expect([{ valid: true, adverseCount: 0 }, { valid: false, adverseCount: 1 }]).toContainEqual(seen);
   });
 });

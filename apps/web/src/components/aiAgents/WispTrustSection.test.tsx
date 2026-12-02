@@ -42,8 +42,8 @@ const report = (extra: Partial<WispTrustReportDto> = {}): WispTrustReportDto => 
   orgId: ORG, windowDays: 30, generatedAt: '2026-12-01T10:00:00.000Z',
   totals: counts(9),
   operations: [
-    { opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 3, bar: 25, blockedReason: 'below_assessment_threshold', promoted: false }, adverseCount: 2 },
-    { opKey: OTHER, counts: counts(2), graduation: null, adverseCount: 0 },
+    { opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 3, bar: 25, blockedReason: 'below_assessment_threshold', promoted: false }, adverseCount: 2, promotion: null },
+    { opKey: OTHER, counts: counts(2), graduation: null, adverseCount: 0, promotion: null },
   ],
   unclassified: 0, legacyRowsOmitted: 0, ...extra,
 });
@@ -148,7 +148,7 @@ describe('WispTrustSection: the report', () => {
     };
     route.report = () => json(200, { data: report({
       totals: older(9),
-      operations: [{ opKey: RESTART, counts: older(1), graduation: null, adverseCount: 0 }],
+      operations: [{ opKey: RESTART, counts: older(1), graduation: null, adverseCount: 0, promotion: null }],
     }) });
     await mount();
     const other = screen.getByTestId('wisp-trust-totals-count-notRunOther');
@@ -171,7 +171,7 @@ describe('WispTrustSection: the report', () => {
 
   it.each(WISP_ASSESSMENT_BLOCKED_REASONS)('the blocked reason %s reads as a sentence, never a key', async (blockedReason) => {
     route.report = () => json(200, { data: report({
-      operations: [{ opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 1, bar: 25, blockedReason, promoted: false }, adverseCount: 0 }],
+      operations: [{ opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 1, bar: 25, blockedReason, promoted: false }, adverseCount: 0, promotion: null }],
     }) });
     await mount();
     const bar = screen.getByTestId('wisp-trust-bar-0');
@@ -181,15 +181,24 @@ describe('WispTrustSection: the report', () => {
 
   it('a promoted kind of fix says people approved it for policy decisions', async () => {
     route.report = () => json(200, { data: report({
-      operations: [{ opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 30, bar: 25, blockedReason: null, promoted: true }, adverseCount: 0 }],
+      operations: [{ opKey: OTHER, counts: counts(1), graduation: { assessmentVerified: 30, bar: 25, blockedReason: null, promoted: true }, adverseCount: 0, promotion: null }],
     }) });
     await mount();
     expect(screen.getByTestId('wisp-trust-bar-0')).toHaveTextContent('People have approved this fix for decisions by policy.');
   });
 
+  it('the pilot restart never says it, even with no promotion block (that block owns its promotion)', async () => {
+    route.report = () => json(200, { data: report({
+      operations: [{ opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 30, bar: 25, blockedReason: null, promoted: true }, adverseCount: 0, promotion: null }],
+    }) });
+    await mount();
+    expect(screen.getByTestId('wisp-trust-bar-0')).toHaveTextContent('30 of 25 verified fixes');
+    expect(screen.getByTestId('wisp-trust-bar-0')).not.toHaveTextContent('decisions by policy');
+  });
+
   it('a promoted kind of fix still shows Wisp\'s own count against the bar and what holds it back', async () => {
     route.report = () => json(200, { data: report({
-      operations: [{ opKey: RESTART, counts: counts(1), graduation: { assessmentVerified: 0, bar: 25, blockedReason: 'has_failures', promoted: true }, adverseCount: 0 }],
+      operations: [{ opKey: OTHER, counts: counts(1), graduation: { assessmentVerified: 0, bar: 25, blockedReason: 'has_failures', promoted: true }, adverseCount: 0, promotion: null }],
     }) });
     await mount();
     const bar = screen.getByTestId('wisp-trust-bar-0');
@@ -330,7 +339,7 @@ describe('WispTrustSection: paused fixes', () => {
   });
 
   it('nothing paused says so', async () => {
-    route.report = () => json(200, { data: report({ operations: [{ opKey: RESTART, counts: counts(1), graduation: null, adverseCount: 0 }] }) });
+    route.report = () => json(200, { data: report({ operations: [{ opKey: RESTART, counts: counts(1), graduation: null, adverseCount: 0, promotion: null }] }) });
     route.pages = [() => json(200, { data: { items: [], next: null } })];
     await mount();
     expect(screen.getByTestId('wisp-trust-suspended-none')).toHaveTextContent('No fix is paused.');

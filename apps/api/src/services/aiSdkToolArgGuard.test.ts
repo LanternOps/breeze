@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { advertisedToolsOf, createArgCheckedSdkMcpServer, unknownToolArgsHooks, unknownToolArgsHooksForTools } from './aiSdkToolArgGuard';
 import { createBreezeMcpServer } from './aiAgentSdkTools';
 import { createScriptBuilderMcpServer } from './scriptBuilderTools';
+import { WISP_PROMOTION_ROUTE_ONLY_MESSAGE } from './actionIntents/selfApprovalPolicy';
 
 const noop = async () => ({ content: [{ type: 'text' as const, text: 'ok' }] });
 const findDevices = tool('find_devices', 'Find devices', { search: z.string().optional(), sub: z.object({ a: z.string() }).optional() }, noop);
@@ -122,6 +123,23 @@ describe('production SDK servers are recognized by the hook (#11861)', () => {
     expect(denied?.permissionDecision).toBe('deny');
     expect(denied?.permissionDecisionReason).toMatch(/^Invalid input: unknown argument "filter" \(accepted: .*search/);
     expect(await decide(h, pre('mcp__breeze__query_devices', { search: 'web' }))).toBeUndefined();
+  });
+
+  it('a chat or agent call asking for a Wisp promotion (manage_ai_agents with lane) is told where to request one, and is not invited to retry without it (#12956 B-1)', async () => {
+    const breeze = createBreezeMcpServer(fakeAuth);
+    const h = unknownToolArgsHooks({ breeze });
+    const args = { action: 'authorize_supervised_key', kind: 'triage', opKey: 'manage_services:restart', orgId: '00000000-0000-4000-8000-000000000001' };
+    const denied = await decide(h, pre('mcp__breeze__manage_ai_agents', { ...args, lane: 'wisp' }));
+    expect(denied).toEqual({ hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: WISP_PROMOTION_ROUTE_ONLY_MESSAGE });
+    expect(denied?.permissionDecisionReason).not.toMatch(/accepted:/);
+    // Any value of lane, and alongside other unknown keys: the same sentence.
+    expect((await decide(h, pre('mcp__breeze__manage_ai_agents', { ...args, lane: 'ordinary', extra: 1 })))?.permissionDecisionReason)
+      .toBe(WISP_PROMOTION_ROUTE_ONLY_MESSAGE);
+    // Without lane, the ordinary call is untouched.
+    expect(await decide(h, pre('mcp__breeze__manage_ai_agents', args))).toBeUndefined();
+    // lane on any other tool is an ordinary unknown argument.
+    expect((await decide(h, pre('mcp__breeze__query_devices', { lane: 'wisp' })))?.permissionDecisionReason)
+      .toMatch(/^Invalid input: unknown argument "lane"/);
   });
 
   it('script builder server (createScriptBuilderMcpServer): an unknown key on a delegated tool is denied', async () => {

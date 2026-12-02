@@ -3730,7 +3730,8 @@
           "needs_partner_baseline": "Önce her organizasyon için bir temel çizgi belirlenmesi gerekir.",
           "has_failures": "Tutuldu: yakın zamanlı bir deneme başarısız oldu veya kalıcı olmadı.",
           "below_assessment_threshold": "Henüz yeterli doğrulanmış düzeltme yok.",
-          "too_recent": "İlk doğrulanmış düzeltme çok yeni."
+          "too_recent": "İlk doğrulanmış düzeltme çok yeni.",
+          "not_pilot": "Şimdilik yalnızca bir hizmetin yeniden başlatılması terfi ettirilebilir."
         }
       },
       "suspended": {
@@ -3774,6 +3775,54 @@
         "reasonCount": "{{n}} / {{max}} karakter",
         "noWrite": "Bu hataları yalnızca yapay zekâ aracılarını yönetebilen kişiler işaretleyebilir.",
         "systemScope": "Hatalar bir sistem oturumundan değil, bir kuruluş veya iş ortağı oturumundan işaretlenir."
+      },
+      "promotion": {
+        "heading": "Terfi",
+        "intro": "Terfi, iki kişinin Wisp'in burada hizmetleri yeniden başlatmasına güvendiğini kaydeder. Wisp'in henüz kendi başına işlem yapmasına izin vermez.",
+        "progress": "Kanıtlanmış yeniden başlatma: {{bar}} içinde {{n}}.",
+        "earliest": "İlk kanıtlanmış yeniden başlatma: {{date}}.",
+        "blocked": {
+          "not_pilot": "Şimdilik yalnızca bir hizmetin yeniden başlatılması terfi ettirilebilir.",
+          "has_failures": "Şu anda terfi istenemez: bu dönemdeki bir düzeltme başarısız oldu veya kalıcı olmadı.",
+          "below_assessment_threshold": "Terfi istemek için henüz yeterli kanıtlanmış yeniden başlatma yok.",
+          "too_recent": "İlk kanıtlanmış yeniden başlatma {{days}} günden daha yeni olduğu için henüz terfi istenemez.",
+          "already_promoted": "Bu düzeltme zaten terfi ettirilmiş."
+        },
+        "secondPerson": "Terfiyi ikinci bir kişinin onaylaması gerekir. Tek bir kişi bu düzeltmeyi terfi ettiremez.",
+        "request": "Terfi iste",
+        "requesting": "İsteniyor…",
+        "requested": "Terfi istendi. İkinci bir kişinin onayını bekliyor.",
+        "pending": "{{requestedBy}}, {{date}} tarihinde terfi istedi. İkinci bir kişinin onayını bekliyor.",
+        "evidenceOff": "Kanıt toplama bu sunucuda kapalı. Yeni yeniden başlatmalar kanıtlanmaz, bu yüzden terfi istenemez.",
+        "removeFirst": "Yeni bir terfi istemeden önce bu terfiyi kaldırın.",
+        "baselineOff": "Terfi, yalnızca iş ortağınızın triyaj ajanı açıkken ve bu kuruluş tarafından kullanılan ajan olduğunda istenebilir.",
+        "noSecondPerson": "Burada terfiyi onaylayabilecek başka kimse yok, bu yüzden terfi isteyemezsiniz.",
+        "requestFailed": "Terfi istenemedi.",
+        "current": "{{requestedBy}} ve {{approvedBy}} tarafından {{date}} tarihinde terfi ettirildi. Gözetimsiz işlem kapalı.",
+        "ended": "{{requestedBy}} ve {{approvedBy}} tarafından {{date}} tarihinde terfi ettirildi. Bu terfi artık sayılmıyor.",
+        "endedBy": {
+          "revoked": "Kaldırıldı.",
+          "adverse_after": "Terfiden sonra oluşan bir hata onu sonlandırdı.",
+          "baseline_replaced": "Verildiği aracı değiştirildi."
+        },
+        "noWrite": "Terfi isteme veya kaldırma yetkisi yalnızca yapay zekâ aracılarını yönetebilen kişilerdedir.",
+        "remove": "Terfiyi kaldır",
+        "removeTitle": "Bu terfi kaldırılsın mı?",
+        "removeBody": "Wisp'in buradaki yeniden başlatmaları artık terfi etmiş sayılmaz. Yeni bir terfi için yeniden yeterli kanıtlanmış yeniden başlatma ve iki kişi gerekir. Hiçbir cihazda bir şey değişmez.",
+        "removeReasonLabel": "Neden (isteğe bağlı)",
+        "removeConfirm": "Kaldır",
+        "removing": "Kaldırılıyor…",
+        "removeCancel": "İptal",
+        "removed": "Terfi kaldırıldı.",
+        "removeFailed": "Terfi kaldırılamadı.",
+        "errors": {
+          "disabled": "Terfiler bu sunucuda kapalı.",
+          "noPromotion": "Bu terfi artık yok. Aşağıdaki kayıt güncel durumu gösterir.",
+          "alreadyRevoked": "Bu terfiyi başka biri zaten kaldırdı.",
+          "personRequired": "Bir terfiyi yalnızca oturum açmış bir kişi kaldırabilir.",
+          "notAccepted": "Sunucu bu isteği kabul etmedi. Breeze'in daha eski bir sürümünü çalıştırıyor olabilir.",
+          "noSecondApprover": "Burada bu terfiyi onaylayabilecek ikinci bir kişi yok, bu yüzden terfi istenmedi."
+        }
       }
     },
     "graduation": {

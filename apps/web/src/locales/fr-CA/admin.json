@@ -1254,6 +1254,7 @@
       "webhook": "Webhook",
       "wisp_concern": "Préoccupation Wisp",
       "wisp_grant": "Autorisation Wisp",
+      "wisp_operation_promotion": "Promotion Wisp",
       "wisp_thread": "Fil Wisp",
       "wisp_thread_attachment": "Pièce jointe de fil Wisp",
       "wisp_watch": "Surveillance Wisp",

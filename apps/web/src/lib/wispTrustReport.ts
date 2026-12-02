@@ -7,14 +7,24 @@
 import {
   AI_AGENT_IMPACT_WINDOWS,
   WISP_ASSESSMENT_BLOCKED_REASONS,
+  WISP_PROMOTION_BLOCKED_REASONS,
+  WISP_PILOT_OP_KEY,
+  WISP_PROMOTION_INVALID_BY,
+  WISP_PROMOTION_REQUEST_REFUSALS,
   WISP_TRUST_MAX_OPERATIONS,
   type AiAgentImpactWindow,
   type WispAcknowledgeResponse,
   type WispAdverseAttemptDto,
   type WispAssessmentBlockedReason,
+  type WispPromotionBlockedReason,
+  type WispPromotionCurrentDto,
+  type WispPromotionInvalidBy,
+  type WispPromotionPendingDto,
+  type WispPromotionRequestRefusal,
   type WispSuspensionPageDto,
   type WispTrustCounts,
   type WispTrustOperationRow,
+  type WispTrustPromotionDto,
   type WispTrustReportDto,
 } from '@breeze/shared';
 
@@ -45,6 +55,9 @@ void _countKeysComplete;
 
 const WINDOWS: ReadonlySet<unknown> = new Set(AI_AGENT_IMPACT_WINDOWS);
 const BLOCKED_REASONS: ReadonlySet<unknown> = new Set(WISP_ASSESSMENT_BLOCKED_REASONS);
+const PROMOTION_BLOCKED_REASONS: ReadonlySet<unknown> = new Set(WISP_PROMOTION_BLOCKED_REASONS);
+const PROMOTION_INVALID_BY: ReadonlySet<unknown> = new Set(WISP_PROMOTION_INVALID_BY);
+const PROMOTION_REQUEST_REFUSALS: ReadonlySet<unknown> = new Set(WISP_PROMOTION_REQUEST_REFUSALS);
 /** The server sends a canonical lowercase uuid. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_SUSPENSION_ITEMS = 50;
@@ -94,12 +107,77 @@ function parseGraduation(raw: unknown): WispTrustOperationRow['graduation'] {
   return { assessmentVerified, bar, blockedReason: reason, promoted };
 }
 
+/** `undefined` is malformed; `null` is "no promotion has been granted". */
+function parsePromotionCurrent(raw: unknown): WispPromotionCurrentDto | null | undefined {
+  if (raw === null) return null;
+  if (!isRecord(raw)) return undefined;
+  const { id, promotedAt, requestedBy, approvedBy, valid, invalidBy } = raw;
+  if (!isUuid(id) || !isTimestamp(promotedAt)) return undefined;
+  if (typeof requestedBy !== 'string' || requestedBy === '' || typeof approvedBy !== 'string' || approvedBy === '') return undefined;
+  if (typeof valid !== 'boolean') return undefined;
+  // A reason this build does not know still ends the promotion, without a
+  // reason; a promotion that names any reason it ended is not valid, whatever
+  // `valid` says.
+  const reason = PROMOTION_INVALID_BY.has(invalidBy) ? (invalidBy as WispPromotionInvalidBy) : null;
+  const stillValid = valid && (invalidBy === null || invalidBy === undefined);
+  return { id, promotedAt, requestedBy, approvedBy, valid: stillValid, invalidBy: stillValid ? null : reason };
+}
+
+/** `undefined` is malformed; `null` is "nothing is waiting". Only the name and the time are kept. */
+function parsePendingRequest(raw: unknown): WispPromotionPendingDto | null | undefined {
+  if (raw === null) return null;
+  if (!isRecord(raw)) return undefined;
+  const { requestedBy, requestedAt } = raw;
+  if (typeof requestedBy !== 'string' || requestedBy === '' || !isTimestamp(requestedAt)) return undefined;
+  return { requestedBy, requestedAt };
+}
+
+/**
+ * The pilot operation's promotion standing (W03a). Missing (an older API) or
+ * malformed reads as null, and the page then shows no promotion at all: a
+ * half-read promotion could offer a request the server blocks or hide a
+ * promotion's removal. A blocked reason, or a reason a request cannot be
+ * made, that this build does not know is malformed for the same reason, and
+ * so is a promotion without `pendingRequest` and `requestRefusal`: the page
+ * offers a request only on the server's word, read on every load.
+ */
+function parsePromotion(raw: unknown): WispTrustPromotionDto | null {
+  if (!isRecord(raw)) return null;
+  const { creditedHeld, bar, earliestCreditedAt, blockedReason, actingAvailable } = raw;
+  if (actingAvailable !== false) return null;
+  if (!isCount(creditedHeld) || !isCount(bar)) return null;
+  if (earliestCreditedAt !== null && !isTimestamp(earliestCreditedAt)) return null;
+  if (blockedReason !== null && !PROMOTION_BLOCKED_REASONS.has(blockedReason)) return null;
+  const { requestRefusal } = raw;
+  if (requestRefusal !== null && !PROMOTION_REQUEST_REFUSALS.has(requestRefusal)) return null;
+  const current = parsePromotionCurrent(raw.current);
+  if (current === undefined) return null;
+  const pendingRequest = parsePendingRequest(raw.pendingRequest);
+  if (pendingRequest === undefined) return null;
+  return {
+    creditedHeld,
+    bar,
+    earliestCreditedAt,
+    blockedReason: blockedReason as WispPromotionBlockedReason | null,
+    current,
+    pendingRequest,
+    requestRefusal: requestRefusal as WispPromotionRequestRefusal | null,
+    actingAvailable: false,
+  };
+}
+
 function parseRow(raw: unknown): WispTrustOperationRow | null {
   if (!isRecord(raw)) return null;
   const { opKey, adverseCount } = raw;
   const counts = parseWispTrustCounts(raw.counts);
   if (!isOpKey(opKey) || !counts || !isCount(adverseCount)) return null;
-  return { opKey, counts, graduation: parseGraduation(raw.graduation), adverseCount };
+  const promotion = parsePromotion(raw.promotion);
+  // An older API sends no promotion; one this build cannot read is shown as
+  // none, so the page says nothing about it. Said once per report read.
+  if (promotion === null && opKey === WISP_PILOT_OP_KEY && raw.promotion !== undefined && raw.promotion !== null) {
+    console.warn('[wisp-trust] the pilot operation\'s promotion could not be read; it is not shown');
+  }
+  return { opKey, counts, graduation: parseGraduation(raw.graduation), adverseCount, promotion };
 }
 
 export function parseWispTrustReport(raw: unknown): ParsedWispTrustReport | null {

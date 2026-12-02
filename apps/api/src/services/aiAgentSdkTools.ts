@@ -5788,6 +5788,9 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         // authorized-key list (services/actionIntents/effectDigest.ts), not so
         // a caller can choose a target.
         orgId: uuid,
+        // #12956 W03a: no `lane`. A Wisp promotion is requested only through
+        // the promote route; the key is validated for that route's intent
+        // (aiToolSchemas.ts) and never offered to a model.
       },
       makeHandler('manage_ai_agents')
     ),

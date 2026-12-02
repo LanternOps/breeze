@@ -6765,6 +6765,14 @@ describe('intentCreationRefusal — device-group run_script refusals', () => {
     expect(intentCreationRefusal('manage_ai_agent_schedules', {}, refusal('effect_digest_unresolvable', 'x'))).toBe('Failed to create approval record');
   });
 
+  // #12956 W03a (review B-1): a Wisp promotion is requested only on the Impact
+  // page; the person is told where, not that something failed.
+  it('a Wisp promotion filed from chat says where it is requested', () => {
+    const message = 'A Wisp promotion is requested by a person on the Breeze AI Impact page.';
+    expect(intentCreationRefusal('manage_ai_agents', { lane: 'wisp' }, refusal('wisp_promotion_route_only', message)))
+      .toBe(`wisp_promotion_route_only: ${message}`);
+  });
+
   it('keeps the generic message for any other code or tool', () => {
     expect(intentCreationRefusal('run_script', {}, refusal('org_resolution_failed', 'x'))).toBe('Failed to create approval record');
     expect(intentCreationRefusal('execute_command', {}, refusal('group_target_too_large', 'x'))).toBe('Failed to create approval record');

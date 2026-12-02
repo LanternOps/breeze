@@ -3730,7 +3730,8 @@
           "needs_partner_baseline": "It needs a baseline set for every organization first.",
           "has_failures": "Held back: a recent attempt failed or did not hold.",
           "below_assessment_threshold": "Not enough verified fixes yet.",
-          "too_recent": "The first verified fix is too recent."
+          "too_recent": "The first verified fix is too recent.",
+          "not_pilot": "Only restarting a service can be promoted for now."
         }
       },
       "suspended": {
@@ -3774,6 +3775,54 @@
         "reasonCount": "{{n}} of {{max}} characters",
         "noWrite": "Only people who can manage AI agents can acknowledge these failures.",
         "systemScope": "Failures are acknowledged from an organization or partner session, not a system session."
+      },
+      "promotion": {
+        "heading": "Promotion",
+        "intro": "A promotion records that two people trust Wisp to restart services here. It does not let Wisp act on its own yet.",
+        "progress": "Proven restarts: {{n}} of {{bar}}.",
+        "earliest": "First proven restart: {{date}}.",
+        "blocked": {
+          "not_pilot": "Only restarting a service can be promoted for now.",
+          "has_failures": "A promotion cannot be requested now: a fix in this period failed or did not hold.",
+          "below_assessment_threshold": "Not enough proven restarts yet to request a promotion.",
+          "too_recent": "The first proven restart is less than {{days}} days old, so a promotion cannot be requested yet.",
+          "already_promoted": "This fix is already promoted."
+        },
+        "secondPerson": "A second person must approve a promotion. One person alone cannot promote this fix.",
+        "request": "Request promotion",
+        "requesting": "Requesting…",
+        "requested": "Promotion requested. It is waiting for a second person to approve it.",
+        "pending": "{{requestedBy}} requested a promotion on {{date}}. It is waiting for a second person to approve it.",
+        "evidenceOff": "Collecting proof is switched off on this server. New restarts are not proven, so a promotion cannot be requested.",
+        "removeFirst": "Remove this promotion before requesting a new one.",
+        "baselineOff": "A promotion can be requested only while your partner's triage agent is switched on and is the one this organization uses.",
+        "noSecondPerson": "Nobody else here can approve a promotion, so you cannot request one.",
+        "requestFailed": "Couldn't request the promotion.",
+        "current": "Promoted by {{requestedBy}} and {{approvedBy}} on {{date}}. Unattended action is off.",
+        "ended": "Promoted by {{requestedBy}} and {{approvedBy}} on {{date}}. This promotion no longer counts.",
+        "endedBy": {
+          "revoked": "It was removed.",
+          "adverse_after": "A failure after the promotion ended it.",
+          "baseline_replaced": "The agent it was granted to has been replaced."
+        },
+        "noWrite": "Only people who can manage AI agents can request or remove a promotion.",
+        "remove": "Remove promotion",
+        "removeTitle": "Remove this promotion?",
+        "removeBody": "Wisp's restarts here will no longer count as promoted. A new promotion needs enough proven restarts and two people again. Nothing changes on any device.",
+        "removeReasonLabel": "Why (optional)",
+        "removeConfirm": "Remove",
+        "removing": "Removing…",
+        "removeCancel": "Cancel",
+        "removed": "Promotion removed.",
+        "removeFailed": "Couldn't remove the promotion.",
+        "errors": {
+          "disabled": "Promotions are switched off on this server.",
+          "noPromotion": "That promotion no longer exists. The record below shows what is current.",
+          "alreadyRevoked": "Someone already removed this promotion.",
+          "personRequired": "Only a signed-in person can remove a promotion.",
+          "notAccepted": "The server did not accept this request. It may be running an older version of Breeze.",
+          "noSecondApprover": "No second person can approve this promotion here, so it was not requested."
+        }
       }
     },
     "graduation": {

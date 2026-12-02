@@ -277,6 +277,12 @@ const ORG_ID_BLOCKING_TRIGGERS: Readonly<Record<string, string>> = {
   // Recipe Library E4 (#6169): both plan-approval tables are leave-for-erasure.
   'ai_operator_plan_approval_effects.ai_operator_plan_approval_effects_no_update': 'unconditional RAISE: approved effect rows are immutable evidence',
   'ai_operator_plan_approvals.ai_operator_plan_approvals_immutable_trg': 'RAISEs on any org_id/content change (only lifecycle columns may move)',
+  // Wisp autonomy ladder W03a (#12956, 2027-02-02-140000): RAISEs on any
+  // change but a once-only revoke, org_id included. The table's `custom`
+  // executor only revokes the survivor's rows; see
+  // CUSTOM_EXECUTORS_THAT_NEVER_WRITE_ORG_ID below.
+  'wisp_operation_promotions.wisp_operation_promotions_guard':
+    'RAISEs on any change but a once-only revoke of the four revoke columns, org_id included',
 };
 
 /**
@@ -303,6 +309,13 @@ const CUSTOM_EXECUTORS_THAT_NEVER_WRITE_ORG_ID: Readonly<Record<string, string>>
   // no-op (rows stay with the loser). Neither writes org_id, so the Wisp W02
   // ai_operator_tasks_grant_tenant_guard (UPDATE OF grant_id, org_id) never fires.
   ai_operator_tasks: 'fence (state/lease/target detach only) + no-op move — orgMergeCustomExecutors.ts',
+
+  // revokeSurvivorWispPromotions writes only the revoke columns of the
+  // SURVIVOR's rows in the resolve phase; moveWispOperationPromotions is a
+  // documented no-op. Proven by wispOperationPromotions.integration.test.ts
+  // ("revokes the survivor's unrevoked promotion in the merge; the loser's
+  // stays with the loser": the loser row keeps its org_id and is unrevoked).
+  wisp_operation_promotions: 'survivor revoke (revoke columns only) + no-op move — orgMergeCustomExecutors.ts',
 };
 
 /**
@@ -321,6 +334,10 @@ const ORG_ID_COLUMN_UPDATE_REPOINT_TABLES: Readonly<Record<string, string>> = {
 
 /** BENIGN = fires on the repoint but does not obstruct it. Reason per entry. */
 const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
+  // Wisp W03a (#12956, 2027-02-02-140100-ai-agent-fix-watches-wisp-proof.sql):
+  // guards only the three wisp_proof_* columns and returns at once when none
+  // of them changes, so an org_id write passes (the table is leave-for-erasure).
+  'ai_agent_fix_watches.ai_agent_fix_watches_wisp_proof_guard': 'guards only the wisp_proof_* columns; an update that leaves them unchanged passes',
   // Portal registration W4 (#11381, 2027-01-22-233500-portal-entra-tenant-proof.sql):
   // clears the Entra tenant proof only when entra_tenant_id changes; an org_id
   // repoint (keep-survivor adoption, plan D8) keeps the proof.

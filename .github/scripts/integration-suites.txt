@@ -277,6 +277,12 @@ suite org sources apps/api/src/services/quoteService.ts
 suite org sources apps/api/src/services/quoteTypes.ts
 suite org sources apps/api/src/services/ticketConfigService.ts
 suite org sources apps/api/src/services/ticketService.ts
+# W03a (#12956): orgMergeWispPromotions.integration reads the survivor's promotion after a merge, takes the operation lock and the graduation lock.
+suite org sources apps/api/src/services/wisp/promotions.ts
+suite org sources apps/api/src/services/aiAgents/graduationService.ts
+suite org sources apps/api/src/services/wisp/effectIdentity.ts
+# #13033: orgMergeWispPromotions.integration opens a held fix watch on the losing org's device and merges it.
+suite org sources apps/api/src/services/aiAgents/fixWatch.ts
 
 # ── pam ──
 suite pam tests apps/api/src/__tests__/integration/pam[!a-z0-9]*
@@ -470,6 +476,7 @@ suite topology sources apps/api/src/services/partnerTrust.commands.ts
 suite topology sources apps/api/src/services/reportGenerationService.ts
 
 # ── wisp ──
+suite wisp tests apps/api/src/__tests__/integration/fixWatchWispProof.integration.test.ts
 suite wisp tests apps/api/src/__tests__/integration/wisp[!a-z0-9]*
 suite wisp sources apps/api/src/services/wisp*
 suite wisp sources apps/api/src/routes/wisp*
@@ -498,4 +505,10 @@ suite wisp sources apps/api/src/routes/agents/heartbeat.ts
 # W02 (#12956): wispRelease.integration reads Wisp's graduation lane after the watch's verdict.
 suite wisp sources apps/api/src/services/aiAgents/graduationService.ts
 # #13033: wispFixWatchDeviceMove.integration moves a device with a fix watch through the real move transaction.
+# W03a (#12956): wispProof.integration sends its read through the AI door and moves the device between send and record.
+suite wisp sources apps/api/src/services/aiDispatch.ts
 suite wisp sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
+# W03a (#12956): wispPromotion.integration drives the promote/revoke routes, the promotion executor and the demoter.
+suite wisp sources apps/api/src/routes/aiAgents.ts
+suite wisp sources apps/api/src/services/aiAgents/supervisedKeyDemote.ts
+suite wisp sources apps/api/src/services/aiAgents/supervisedKeyGrant.ts

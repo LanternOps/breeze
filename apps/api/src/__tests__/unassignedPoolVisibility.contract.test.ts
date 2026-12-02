@@ -161,6 +161,7 @@ const EPHEMERAL_ONLY: Record<string, string> = {
   'services/aiAgents/sweepSubjectProbe.ts': 're-probes one device already named by a sweep finding',
   'services/wisp/serviceChecks.ts': 'reads the newest service check of the one device an already-approved Wisp restart names, org-pinned; it can only refuse a release',
   'services/wisp/serviceVerification.ts': 'grades the service checks of the one device a released Wisp restart named, org-pinned; it never selects a target',
+  'services/wisp/wispCredit.ts': 'the same hold-window re-check as serviceVerification.ts, in SQL, for the one device each credited Wisp restart named, org-pinned; it counts credit for a promotion record and never selects a target',
   'services/aiAgents/designEvidence.ts': 'pinned to the run\'s org, chosen by the sweep scheduler that leaves the holding org out',
   'services/aiAgents/narrativeContext.ts': 'pinned to the run\'s org, chosen by the sweep scheduler that leaves the holding org out',
   'services/aiAgents/patchEvidence.ts': 'pinned to the run\'s org, chosen by the sweep scheduler that leaves the holding org out',
@@ -215,8 +216,11 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * services/wisp/serviceVerification.ts, the Wisp restart's release check and
  * its verification, each over the one device the intent already names
  * (EPHEMERAL_ONLY).
+ * 89 → 90 (#12956 W03a): services/wisp/wispCredit.ts, the same hold-window
+ * re-check in SQL for the devices credited restarts already named
+ * (EPHEMERAL_ONLY).
  */
-const EPHEMERAL_DISCOVERED_FILES = 89;
+const EPHEMERAL_DISCOVERED_FILES = 90;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

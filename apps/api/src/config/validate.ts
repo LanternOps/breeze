@@ -910,6 +910,9 @@ const envObjectSchema = z
     // read at runtime by wispEnabled() in env.ts. Boolean format + the
     // production IS_HOSTED coupling are checked in the superRefines below.
     BREEZE_WISP_ENABLED: z.string().optional(),
+    // Wisp evidence (#12956 W03a), read at runtime by wispEvidenceEnabled() in
+    // env.ts, which also needs wispEnabled(). Boolean format checked below.
+    BREEZE_WISP_EVIDENCE_ENABLED: z.string().optional(),
     // Vendor updates (#11065): all dark by default. Read at runtime by
     // services/oemUpdates/flags.ts; checked in the superRefine below.
     BREEZE_OEM_UPDATES_ENABLED: z.string().optional(),
@@ -2709,6 +2712,14 @@ const envSchema = envObjectSchema
         code: z.ZodIssueCode.custom,
         path: ['BREEZE_WISP_ENABLED'],
         message: 'BREEZE_WISP_ENABLED must be a boolean (true/false, 1/0, yes/no, on/off) when set. Defaults to false (Wisp is dark).',
+      });
+    }
+    const wispEvidenceRaw = (data.BREEZE_WISP_EVIDENCE_ENABLED ?? '').trim().toLowerCase();
+    if (wispEvidenceRaw && !boolValues.has(wispEvidenceRaw)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_WISP_EVIDENCE_ENABLED'],
+        message: 'BREEZE_WISP_EVIDENCE_ENABLED must be a boolean (true/false, 1/0, yes/no, on/off) when set. Defaults to false.',
       });
     }
     const blobBackendRaw = (data.ARTIFACT_BLOB_BACKEND ?? '').trim().toLowerCase();

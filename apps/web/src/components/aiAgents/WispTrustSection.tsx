@@ -18,6 +18,11 @@
  * - A later page answered `withheld` (the caller's sites changed) switches the
  *   whole section to the withheld state, and an acknowledgement answered after
  *   the organization changed is not applied to the one now shown.
+ * - The pilot row (the one whose `promotion` is non-null, W03a) carries the
+ *   promotion block (`WispTrustPromotion`); an older API sends no promotion
+ *   and gets no block. Whether a request is waiting, and whether this viewer
+ *   can make one, come from the report on every read; this section keeps no
+ *   memory of a request of its own.
  *
  * A report, not a settings page (docs/agents/settings.md rule 2): nothing here
  * is a setting.
@@ -25,7 +30,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { WISP_ACKNOWLEDGE_MAX_ATTEMPTS } from '@breeze/shared';
+import { WISP_ACKNOWLEDGE_MAX_ATTEMPTS, WISP_PILOT_OP_KEY } from '@breeze/shared';
 import type {
   AiAgentImpactWindow,
   WispAcknowledgeResponse,
@@ -42,6 +47,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatRelativeTime } from '@/lib/utils';
 import { parseWispSuspensionPage, parseWispTrustReport, type ParsedWispTrustReport } from '@/lib/wispTrustReport';
 import WispTrustAcknowledgeDialog from './WispTrustAcknowledgeDialog';
+import WispTrustPromotion from './WispTrustPromotion';
 
 /** The pilot operation, the one kind of fix with its own name. */
 const RESTART_SERVICE_OP_KEY = 'manage_services:restart';
@@ -112,6 +118,8 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
       : jwt.claims.scope === 'system' ? 'systemScope'
         : permissions === undefined ? 'unknown'
           : can('ai_agents', 'write') ? null : 'noWrite';
+  /** Requesting or removing a promotion needs `ai_agents:write`; the server decides the rest. */
+  const canManagePromotion = permissions !== undefined && can('ai_agents', 'write');
   const [report, setReport] = useState<ReportState>({ status: 'loading' });
   const [paused, setPaused] = useState<PausedState>({ status: 'loading' });
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -271,8 +279,11 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
     if (!g) return null;
     return (
       <p className="mt-2 text-xs text-muted-foreground" data-testid={`wisp-trust-bar-${index}`}>
-        {/* A promotion is people's; Wisp's own count against the bar and its blocker are shown either way. */}
-        {g.promoted && <>{t('aiAgentsPage.wispTrust.bar.promoted')} </>}
+        {/* A promotion is people's; Wisp's own count against the bar and its blocker are shown either way.
+            The pilot row's promotion is said in its promotion block (W03a), and never by the policy
+            sentence, which would contradict "unattended action is off" — not even when the block
+            could not be read. */}
+        {g.promoted && !row.promotion && row.opKey !== WISP_PILOT_OP_KEY && <>{t('aiAgentsPage.wispTrust.bar.promoted')} </>}
         {t('aiAgentsPage.wispTrust.bar.progress', { verified: formatNumber(g.assessmentVerified), bar: formatNumber(g.bar) })}
         {g.blockedReason && (
           <> {t(/* i18n-dynamic */ `aiAgentsPage.wispTrust.bar.blocked.${g.blockedReason}`)}</>
@@ -354,6 +365,14 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
             </div>
             {renderCounts(row.counts, `wisp-trust-row-${index}`)}
             {renderGraduation(row, index)}
+            {row.promotion && (
+              <WispTrustPromotion
+                orgId={dto.orgId}
+                promotion={row.promotion}
+                canWrite={canManagePromotion}
+                onChanged={reload}
+              />
+            )}
           </div>
         ))}
         {renderNotes(dto)}

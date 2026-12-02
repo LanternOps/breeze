@@ -3730,7 +3730,8 @@
           "needs_partner_baseline": "Zuerst muss für jede Organisation eine Baseline festgelegt werden.",
           "has_failures": "Zurückgehalten: Ein neuerer Versuch ist fehlgeschlagen oder hat nicht gewirkt.",
           "below_assessment_threshold": "Noch nicht genügend verifizierte Korrekturen.",
-          "too_recent": "Die erste verifizierte Korrektur liegt noch zu kurz zurück."
+          "too_recent": "Die erste verifizierte Korrektur liegt noch zu kurz zurück.",
+          "not_pilot": "Vorerst kann nur der Neustart eines Dienstes hochgestuft werden."
         }
       },
       "suspended": {
@@ -3774,6 +3775,54 @@
         "reasonCount": "{{n}} von {{max}} Zeichen",
         "noWrite": "Nur Personen, die KI-Agenten verwalten dürfen, können diese Fehler bestätigen.",
         "systemScope": "Fehler werden in einer Organisations- oder Partnersitzung bestätigt, nicht in einer Systemsitzung."
+      },
+      "promotion": {
+        "heading": "Hochstufung",
+        "intro": "Eine Hochstufung hält fest, dass zwei Personen Wisp zutrauen, hier Dienste neu zu starten. Wisp darf damit noch nicht eigenständig handeln.",
+        "progress": "Nachgewiesene Neustarts: {{n}} von {{bar}}.",
+        "earliest": "Erster nachgewiesener Neustart: {{date}}.",
+        "blocked": {
+          "not_pilot": "Vorerst kann nur der Neustart eines Dienstes hochgestuft werden.",
+          "has_failures": "Eine Hochstufung kann jetzt nicht beantragt werden: Eine Korrektur in diesem Zeitraum ist fehlgeschlagen oder hat nicht gewirkt.",
+          "below_assessment_threshold": "Noch nicht genügend nachgewiesene Neustarts, um eine Hochstufung zu beantragen.",
+          "too_recent": "Der erste nachgewiesene Neustart liegt weniger als {{days}} Tage zurück, daher kann noch keine Hochstufung beantragt werden.",
+          "already_promoted": "Diese Korrektur ist bereits hochgestuft."
+        },
+        "secondPerson": "Eine Hochstufung muss von einer zweiten Person genehmigt werden. Eine Person allein kann diese Korrektur nicht hochstufen.",
+        "request": "Hochstufung beantragen",
+        "requesting": "Wird beantragt…",
+        "requested": "Hochstufung beantragt. Sie wartet auf die Genehmigung durch eine zweite Person.",
+        "pending": "{{requestedBy}} hat am {{date}} eine Hochstufung beantragt. Sie wartet auf die Genehmigung durch eine zweite Person.",
+        "evidenceOff": "Das Sammeln von Nachweisen ist auf diesem Server ausgeschaltet. Neue Neustarts werden nicht nachgewiesen, daher kann keine Hochstufung beantragt werden.",
+        "removeFirst": "Entfernen Sie diese Hochstufung, bevor Sie eine neue beantragen.",
+        "baselineOff": "Eine Hochstufung kann nur beantragt werden, solange der Triage-Agent Ihres Partners eingeschaltet ist und Ihre Organisation ihn verwendet.",
+        "noSecondPerson": "Hier kann sonst niemand eine Hochstufung genehmigen, daher können Sie keine beantragen.",
+        "requestFailed": "Die Hochstufung konnte nicht beantragt werden.",
+        "current": "Hochgestuft von {{requestedBy}} und {{approvedBy}} am {{date}}. Unbeaufsichtigtes Handeln ist ausgeschaltet.",
+        "ended": "Hochgestuft von {{requestedBy}} und {{approvedBy}} am {{date}}. Diese Hochstufung zählt nicht mehr.",
+        "endedBy": {
+          "revoked": "Sie wurde entfernt.",
+          "adverse_after": "Ein Fehler nach der Hochstufung hat sie beendet.",
+          "baseline_replaced": "Der Agent, dem sie erteilt wurde, wurde ersetzt."
+        },
+        "noWrite": "Nur Personen, die KI-Agenten verwalten dürfen, können eine Hochstufung beantragen oder entfernen.",
+        "remove": "Hochstufung entfernen",
+        "removeTitle": "Diese Hochstufung entfernen?",
+        "removeBody": "Die Neustarts von Wisp gelten hier nicht mehr als hochgestuft. Für eine neue Hochstufung sind wieder genügend nachgewiesene Neustarts und zwei Personen nötig. Auf keinem Gerät ändert sich etwas.",
+        "removeReasonLabel": "Warum (optional)",
+        "removeConfirm": "Entfernen",
+        "removing": "Wird entfernt…",
+        "removeCancel": "Abbrechen",
+        "removed": "Hochstufung entfernt.",
+        "removeFailed": "Die Hochstufung konnte nicht entfernt werden.",
+        "errors": {
+          "disabled": "Hochstufungen sind auf diesem Server ausgeschaltet.",
+          "noPromotion": "Diese Hochstufung gibt es nicht mehr. Die Aufzeichnung unten zeigt den aktuellen Stand.",
+          "alreadyRevoked": "Jemand hat diese Hochstufung bereits entfernt.",
+          "personRequired": "Nur eine angemeldete Person kann eine Hochstufung entfernen.",
+          "notAccepted": "Der Server hat diese Anfrage nicht angenommen. Möglicherweise läuft dort eine ältere Version von Breeze.",
+          "noSecondApprover": "Hier kann keine zweite Person diese Hochstufung genehmigen, daher wurde sie nicht beantragt."
+        }
       }
     },
     "graduation": {

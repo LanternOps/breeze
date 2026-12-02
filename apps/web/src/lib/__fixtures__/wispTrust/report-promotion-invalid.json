@@ -1,0 +1,81 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orgId": "e134338a-7cd5-4016-989f-e6a3351efd41",
+      "windowDays": 30,
+      "generatedAt": "2026-12-02T06:33:41.560Z",
+      "totals": {
+        "proposed": 1,
+        "notSent": 0,
+        "awaitingApproval": 0,
+        "acceptedByPerson": 1,
+        "acceptedByPolicy": 0,
+        "declined": 0,
+        "expiredOrWithdrawn": 0,
+        "notRunRunning": 0,
+        "notRunUnconfirmed": 0,
+        "notRunOther": 0,
+        "done": 0,
+        "failed": 1,
+        "indeterminate": 0,
+        "held": 0,
+        "didNotHold": 0,
+        "unknown": 0,
+        "checking": 0,
+        "notChecked": 0
+      },
+      "operations": [
+        {
+          "opKey": "manage_services:restart",
+          "counts": {
+            "proposed": 1,
+            "notSent": 0,
+            "awaitingApproval": 0,
+            "acceptedByPerson": 1,
+            "acceptedByPolicy": 0,
+            "declined": 0,
+            "expiredOrWithdrawn": 0,
+            "notRunRunning": 0,
+            "notRunUnconfirmed": 0,
+            "notRunOther": 0,
+            "done": 0,
+            "failed": 1,
+            "indeterminate": 0,
+            "held": 0,
+            "didNotHold": 0,
+            "unknown": 0,
+            "checking": 0,
+            "notChecked": 0
+          },
+          "graduation": {
+            "assessmentVerified": 0,
+            "bar": 6,
+            "blockedReason": "below_assessment_threshold",
+            "promoted": false
+          },
+          "adverseCount": 1,
+          "promotion": {
+            "creditedHeld": 0,
+            "bar": 6,
+            "earliestCreditedAt": null,
+            "blockedReason": "below_assessment_threshold",
+            "current": {
+              "id": "51676de8-8cd3-441e-9c98-16942d729357",
+              "promotedAt": "2026-12-02T06:33:41.510Z",
+              "requestedBy": "Requesting operator",
+              "approvedBy": "Approving operator",
+              "valid": false,
+              "invalidBy": "adverse_after"
+            },
+            "pendingRequest": null,
+            "requestRefusal": "promotion_not_removed",
+            "actingAvailable": false
+          }
+        }
+      ],
+      "unclassified": 0,
+      "legacyRowsOmitted": 0
+    }
+  }
+}

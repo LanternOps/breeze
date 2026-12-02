@@ -15,15 +15,112 @@
 
 import type { AiAgentImpactWindow } from './aiAgentImpact';
 
-/** Why Wisp's own lane of an operation has not graduated. */
+/**
+ * Why Wisp's own lane of an operation has not graduated. From W03a the API
+ * gives `not_pilot` for any operation but {@link WISP_PILOT_OP_KEY} (the
+ * reason the promotion block gives) and no longer gives
+ * `needs_partner_baseline`, which stays listed for an older API.
+ */
 export const WISP_ASSESSMENT_BLOCKED_REASONS = [
   'not_policy_decidable',
   'needs_partner_baseline',
   'has_failures',
   'below_assessment_threshold',
   'too_recent',
+  'not_pilot',
 ] as const;
 export type WispAssessmentBlockedReason = (typeof WISP_ASSESSMENT_BLOCKED_REASONS)[number];
+
+/** Which kind of promotion a request names: the existing four-eyes key grant, or a Wisp-lane promotion. */
+export const WISP_PROMOTION_LANES = ['ordinary', 'wisp'] as const;
+export type WispPromotionLane = (typeof WISP_PROMOTION_LANES)[number];
+
+/** How a promotion was ended: by an operator, or by an organization merge. */
+export const WISP_PROMOTION_REVOKE_VIAS = ['operator', 'org_merge'] as const;
+export type WispPromotionRevokeVia = (typeof WISP_PROMOTION_REVOKE_VIAS)[number];
+
+/** Why a promotion cannot be requested for an operation right now. */
+export const WISP_PROMOTION_BLOCKED_REASONS = [
+  'not_pilot',
+  'has_failures',
+  'below_assessment_threshold',
+  'too_recent',
+  'already_promoted',
+] as const;
+export type WispPromotionBlockedReason = (typeof WISP_PROMOTION_BLOCKED_REASONS)[number];
+
+/** Why an existing promotion no longer counts. */
+export const WISP_PROMOTION_INVALID_BY = ['revoked', 'baseline_replaced', 'adverse_after'] as const;
+export type WispPromotionInvalidBy = (typeof WISP_PROMOTION_INVALID_BY)[number];
+
+/**
+ * Why the person reading the report cannot request a Wisp-lane promotion of
+ * the pilot operation now. The report gives the first that applies, in this
+ * order:
+ *  - `evidence_off`: proof collection (`BREEZE_WISP_EVIDENCE_ENABLED`) is
+ *    switched off on this server, so no restart is proven and the lane is
+ *    refused;
+ *  - `promotion_not_removed`: a promotion that was never removed exists
+ *    (valid, or ended another way); it is removed before a new one;
+ *  - `request_pending`: a request is waiting for its second person
+ *    (`pendingRequest`);
+ *  - `blocked`: the evidence does not allow one yet (`blockedReason` says why);
+ *  - `baseline_off`: the partner baseline triage agent is switched off, or is
+ *    not the agent this org's evidence is keyed by, so the executor would
+ *    refuse;
+ *  - `no_second_person`: nobody but this reader could approve it here.
+ */
+export const WISP_PROMOTION_REQUEST_REFUSALS = [
+  'evidence_off',
+  'promotion_not_removed',
+  'request_pending',
+  'blocked',
+  'baseline_off',
+  'no_second_person',
+] as const;
+export type WispPromotionRequestRefusal = (typeof WISP_PROMOTION_REQUEST_REFUSALS)[number];
+
+/** A Wisp-lane promotion request still waiting for its second person, in words a person reads. */
+export interface WispPromotionPendingDto {
+  /** Display name of the person who asked. */
+  requestedBy: string;
+  /** ISO 8601. */
+  requestedAt: string;
+}
+
+/** The one operation a Wisp-lane promotion may name in this wave. */
+export const WISP_PILOT_OP_KEY = 'manage_services:restart' as const;
+
+/** The promotion currently held for an operation, in words a person reads. */
+export interface WispPromotionCurrentDto {
+  id: string;
+  /** ISO 8601. */
+  promotedAt: string;
+  /** Display name of the person who requested the promotion. */
+  requestedBy: string;
+  /** Display name of the person who approved it. */
+  approvedBy: string;
+  /** False once the promotion no longer counts; `invalidBy` says why. */
+  valid: boolean;
+  invalidBy: WispPromotionInvalidBy | null;
+}
+
+/** Promotion standing of the pilot operation: proven restarts against the bar, and the current promotion. */
+export interface WispTrustPromotionDto {
+  /** Proven (credited, held) restarts. */
+  creditedHeld: number;
+  bar: number;
+  /** ISO 8601 of the earliest credited restart, or null when there is none. */
+  earliestCreditedAt: string | null;
+  blockedReason: WispPromotionBlockedReason | null;
+  current: WispPromotionCurrentDto | null;
+  /** The newest request for this promotion still waiting for its second person, or null. */
+  pendingRequest: WispPromotionPendingDto | null;
+  /** Null when the person reading can request a promotion now; otherwise the first reason they cannot. */
+  requestRefusal: WispPromotionRequestRefusal | null;
+  /** Always false: a promotion records trust but does not let Wisp act unattended. */
+  actingAvailable: false;
+}
 
 /** At most this many operations in one report, by `proposed` descending. */
 export const WISP_TRUST_MAX_OPERATIONS = 50;
@@ -95,6 +192,11 @@ export interface WispTrustOperationRow {
   } | null;
   /** Count of unacknowledged adverse attempts; > 0 = suspended. The attempts come from the suspensions endpoint. */
   adverseCount: number;
+  /**
+   * Non-null for the pilot operation only (`WISP_PILOT_OP_KEY`). W03a never
+   * acts, so `actingAvailable` is always false.
+   */
+  promotion: WispTrustPromotionDto | null;
 }
 
 export type WispTrustReportResponse = WispTrustReportDto | { withheld: 'site_restricted' };

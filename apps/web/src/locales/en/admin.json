@@ -1254,6 +1254,7 @@
       "webhook": "Webhook",
       "wisp_concern": "Wisp concern",
       "wisp_grant": "Wisp grant",
+      "wisp_operation_promotion": "Wisp promotion",
       "wisp_thread": "Wisp thread",
       "wisp_thread_attachment": "Wisp thread attachment",
       "wisp_watch": "Wisp watch",

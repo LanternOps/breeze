@@ -56,6 +56,7 @@ import {
   checkAgentGuardrails,
   checkGuardrails,
   needsRegistryTier3Approval,
+  wispPromotionApprovalCopy,
   type AgentGuardrailPolicy,
   type GuardrailCheck,
   type GuardrailContext,
@@ -87,7 +88,7 @@ import {
   type ResolveIntentApproversDiagnostics,
 } from './intentApprovers';
 import { mayHavePartnerWideEffect, PARTNER_LEVEL_APPROVER_NOTE } from './partnerWideEffect';
-import { isSoleOperatorSelfApprovalForbidden } from './selfApprovalPolicy';
+import { WISP_PROMOTION_ROUTE_ONLY_MESSAGE, isSoleOperatorSelfApprovalForbidden, isWispLanePromotion } from './selfApprovalPolicy';
 import { computeEffectDigestOutcome, EffectDigestUnresolvableError, type EffectDigestOutcome } from './effectDigest';
 import { DIAGNOSE_CONNECTIVITY_TOOL_NAME, requiresPinnedEffectDigest } from './pinnedEffectPolicy';
 import { fleetApprovalScope } from '../flows/builtins/fleetApprovalScope';
@@ -298,6 +299,18 @@ export interface CreateActionIntentInput {
    * the agent-guardrail carve-out those carriers get.
    */
   coordinatorCarrier?: true;
+  /**
+   * #12956 W03a (plan D7; review B-1) — TRUSTED INTERNAL INPUT, set ONLY by
+   * `POST /ai/agents/graduation/promote` (`routes/aiAgents.ts`) for its Wisp
+   * lane, after its own interactive-session gate. A Wisp-lane promotion
+   * (`isWispLanePromotion`: `manage_ai_agents` / `authorize_supervised_key`
+   * with `lane: 'wisp'`) is refused without it, whatever carried the call
+   * (chat, a personal MCP credential, a delegated OAuth grant, an agent run,
+   * a flow): a person requests a promotion on the Impact page and a different
+   * person approves it. Never derived from the tool arguments; set with any
+   * other intent it is refused too (`wisp_promotion_route_only`).
+   */
+  wispPromotionRoute?: true;
   /**
    * B-W04 (#6158): the MCP request's server-minted request id, stored as the
    * intent's `correlation_id` so the creation audit row and the intent link.
@@ -741,6 +754,11 @@ function describeTicketFieldUpdate(fieldsValue: unknown): string | null {
  * fallback below.
  */
 const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
+  // #12956 W03a (review B-3): a Wisp-lane promotion records a two-person trust
+  // decision and arms nothing; the approver reads what it changes today
+  // (nothing) and later. The ordinary grant keeps the generic line (it is in
+  // the frozen IMPACT_SUMMARY_BASELINE of impactSummaryCoverage.contract).
+  manage_ai_agents: (input) => (isWispLanePromotion('manage_ai_agents', input) ? wispPromotionApprovalCopy(input).impact : null),
   // Topology M4 Task 4: the materialized proposal names its pinned origin,
   // context, family and expiry; nothing on the device changes.
   diagnose_connectivity: (input) => {
@@ -1491,11 +1509,11 @@ async function runHumanFanout(args: HumanFanoutArgs): Promise<HumanFanoutResult>
       .returning({ id: approvalRequests.id });
     approvalRequestIds = rows.map((r) => r.id);
     fanOutUserIds = eligibleApprovers;
-  } else if (requesterEligible && !isSoleOperatorSelfApprovalForbidden(toolName)) {
+  } else if (requesterEligible && !isSoleOperatorSelfApprovalForbidden(toolName, actionArguments)) {
     // Sole-operator branch: the only eligible approver is the requester.
     // Create one row carrying the digest; the assurance-level >= 3 gate is
     // enforced later, in the decide handler (Task 5), not here.
-    // PAM elevation intents never take this branch —
+    // PAM elevation intents and Wisp-lane promotions never take this branch —
     // they fall through to the no_eligible_approvers cancellation below.
     ({ approvalRequestIds, requesterApprovalRequestId, fanOutUserIds } =
       await insertSingleApproverRow(requesterId));
@@ -1794,7 +1812,15 @@ export async function createActionIntent(
   auth: AuthContext,
   input: CreateActionIntentInput,
 ): Promise<ActionIntentSnapshot> {
-  // #12956 W01: first, so the reserved key and the Wisp input are refused
+  // #12956 W03a (plan D7; review B-1): first, before anything reads the
+  // arguments or charges a carrier's churn guard. A Wisp-lane promotion is
+  // filed only by the promote route, which marks its own intent; the marker
+  // is meaningless on anything else. The guard keys on the arguments, so a
+  // call is refused whichever carrier brought it.
+  if (isWispLanePromotion(input.toolName, input.input) !== (input.wispPromotionRoute === true)) {
+    throw new ActionIntentError(WISP_PROMOTION_ROUTE_ONLY_MESSAGE, 'wisp_promotion_route_only');
+  }
+  // #12956 W01: next after the promotion-route guard, so the reserved key and the Wisp input are refused
   // before anything else reads them, and so the derived trigger below is the
   // one every later check and the insert see.
   const wispAssessment = validateWispAssessmentInput(auth, input);

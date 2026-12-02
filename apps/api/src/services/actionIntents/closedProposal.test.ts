@@ -450,6 +450,8 @@ describe('classifyCreateError (wave map C1b)', () => {
     ['wisp_service_name_unsupported', 'create_refused'],
     // W02 review A2/B5: a device scope on a tool outside the complete-target set.
     ['wisp_target_indirect', 'target_indirect'],
+    // W03a review B-1: a Wisp promotion asked for by a tool call, not the promote route.
+    ['wisp_promotion_route_only', 'tool_blocked'],
   ])('%s is a refusal → %s', (code, out) =>
     expect(classifyCreateError(new ActionIntentError('x', code))).toEqual({ kind: 'refusal', code: out }));
 

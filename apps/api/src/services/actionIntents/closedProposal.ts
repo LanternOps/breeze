@@ -106,6 +106,9 @@ const REFUSAL_BY_ERROR_CODE: Readonly<Record<string, WispProposalRefusalCode>> =
   agent_policy_denied: 'agent_policy_denied',
   tool_blocked: 'tool_blocked',
   coordinator_carrier_only: 'tool_blocked',
+  // #12956 W03a (review B-1): a Wisp promotion is filed only by the promote
+  // route, never by a tool call (an agent run included). Deterministic.
+  wisp_promotion_route_only: 'tool_blocked',
   tool_not_tier3: 'not_tier3',
   site_ceiling: 'outside_ceiling',
   scope_device_invalid: 'target_not_in_org',

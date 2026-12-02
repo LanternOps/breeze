@@ -3730,7 +3730,8 @@
           "needs_partner_baseline": "Antes, é preciso definir uma linha de base para cada organização.",
           "has_failures": "Retida: uma tentativa recente falhou ou não funcionou.",
           "below_assessment_threshold": "Ainda não há correções verificadas suficientes.",
-          "too_recent": "A primeira correção verificada é recente demais."
+          "too_recent": "A primeira correção verificada é recente demais.",
+          "not_pilot": "Por enquanto, só a reinicialização de um serviço pode ser promovida."
         }
       },
       "suspended": {
@@ -3774,6 +3775,54 @@
         "reasonCount": "{{n}} de {{max}} caracteres",
         "noWrite": "Somente pessoas que podem gerenciar agentes de IA podem reconhecer essas falhas.",
         "systemScope": "As falhas são reconhecidas em uma sessão de organização ou de parceiro, não em uma sessão de sistema."
+      },
+      "promotion": {
+        "heading": "Promoção",
+        "intro": "Uma promoção registra que duas pessoas confiam que o Wisp reinicie serviços aqui. Ela ainda não permite que o Wisp aja por conta própria.",
+        "progress": "Reinicializações comprovadas: {{n}} de {{bar}}.",
+        "earliest": "Primeira reinicialização comprovada: {{date}}.",
+        "blocked": {
+          "not_pilot": "Por enquanto, só a reinicialização de um serviço pode ser promovida.",
+          "has_failures": "Não é possível solicitar uma promoção agora: uma correção deste período falhou ou não funcionou.",
+          "below_assessment_threshold": "Ainda não há reinicializações comprovadas suficientes para solicitar uma promoção.",
+          "too_recent": "A primeira reinicialização comprovada tem menos de {{days}} dias, então ainda não é possível solicitar uma promoção.",
+          "already_promoted": "Esta correção já está promovida."
+        },
+        "secondPerson": "Uma segunda pessoa precisa aprovar a promoção. Uma pessoa sozinha não pode promover esta correção.",
+        "request": "Solicitar promoção",
+        "requesting": "Solicitando…",
+        "requested": "Promoção solicitada. Ela está aguardando a aprovação de uma segunda pessoa.",
+        "pending": "{{requestedBy}} solicitou uma promoção em {{date}}. Ela está aguardando a aprovação de uma segunda pessoa.",
+        "evidenceOff": "A coleta de provas está desativada neste servidor. Os novos reinícios não são comprovados, então não é possível solicitar uma promoção.",
+        "removeFirst": "Remova esta promoção antes de solicitar uma nova.",
+        "baselineOff": "Só é possível solicitar uma promoção enquanto o agente de triagem do seu parceiro estiver ativado e for o que esta organização usa.",
+        "noSecondPerson": "Ninguém mais aqui pode aprovar uma promoção, então você não pode solicitar uma.",
+        "requestFailed": "Não foi possível solicitar a promoção.",
+        "current": "Promovida por {{requestedBy}} e {{approvedBy}} em {{date}}. A ação sem supervisão está desativada.",
+        "ended": "Promovida por {{requestedBy}} e {{approvedBy}} em {{date}}. Esta promoção não conta mais.",
+        "endedBy": {
+          "revoked": "Ela foi removida.",
+          "adverse_after": "Uma falha após a promoção a encerrou.",
+          "baseline_replaced": "O agente para o qual ela foi concedida foi substituído."
+        },
+        "noWrite": "Somente pessoas que podem gerenciar agentes de IA podem solicitar ou remover uma promoção.",
+        "remove": "Remover promoção",
+        "removeTitle": "Remover esta promoção?",
+        "removeBody": "As reinicializações do Wisp aqui deixarão de contar como promovidas. Uma nova promoção exigirá novamente reinicializações comprovadas suficientes e duas pessoas. Nada muda em nenhum dispositivo.",
+        "removeReasonLabel": "Motivo (opcional)",
+        "removeConfirm": "Remover",
+        "removing": "Removendo…",
+        "removeCancel": "Cancelar",
+        "removed": "Promoção removida.",
+        "removeFailed": "Não foi possível remover a promoção.",
+        "errors": {
+          "disabled": "As promoções estão desativadas neste servidor.",
+          "noPromotion": "Essa promoção não existe mais. O registro abaixo mostra o que está vigente.",
+          "alreadyRevoked": "Outra pessoa já removeu esta promoção.",
+          "personRequired": "Somente uma pessoa conectada pode remover uma promoção.",
+          "notAccepted": "O servidor não aceitou esta solicitação. Ele pode estar executando uma versão mais antiga do Breeze.",
+          "noSecondApprover": "Nenhuma segunda pessoa pode aprovar esta promoção aqui, por isso ela não foi solicitada."
+        }
       }
     },
     "graduation": {

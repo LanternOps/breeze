@@ -21,6 +21,7 @@ export { listEffectiveToolRateLimits, type EffectiveToolRateLimit } from './aiTo
 import { getRedis } from './redis';
 import { describePax8Action, describePax8Submit, humanizeToolAction, patchInstallHeadline } from './actionIntents/actionLabel';
 import { isSecretBearingTool } from './actionIntents/secretBearingTools';
+import { isWispLanePromotion } from './actionIntents/selfApprovalPolicy';
 import { TICKET_REQUESTER_FIELD_KEYS, TOOL_ACTION_INPUT_KEYS, resolveActionForTool } from './aiToolActionKey';
 import { WORKSPACE_TOOL_NAMES } from './workspace/workspaceToolNames';
 import { isFlowToolName } from './flows/toolNames';
@@ -4658,6 +4659,31 @@ function describeRunScriptHeadline(input: Record<string, unknown>, context: Guar
     : `${script} on ${input.deviceIds.length} device(s)`;
 }
 
+/**
+ * #12956 W03a (plan D7; review B-3): what the second person reads on a Wisp
+ * promotion's approval. The headline is the action label (capped at 140
+ * characters by buildActionLabel); the impact is the risk summary under it.
+ * Together they say what is approved, that nothing changes today, and what it
+ * will mean once unattended action is switched on (W03b). In words only: the
+ * operation is named by WISP_PROMOTION_OPERATION_WORDS, never by its key, and
+ * an operation with no words there gets a neutral phrase (only the pilot can
+ * be requested; `routes/aiAgents.ts` refuses the rest with `not_pilot`).
+ */
+const WISP_PROMOTION_OPERATION_WORDS: Readonly<Record<string, string>> = {
+  'manage_services:restart': 'restart services',
+};
+
+export function wispPromotionApprovalCopy(input: Record<string, unknown>): { headline: string; impact: string } {
+  const words = (typeof input.opKey === 'string' ? WISP_PROMOTION_OPERATION_WORDS[input.opKey] : undefined)
+    ?? 'take this kind of action';
+  return {
+    headline: `Promote Wisp: it has earned the right to ${words} without asking in this organization`,
+    impact: 'Nothing changes today: unattended action is off, so every action Wisp takes still needs a person to approve it. '
+      + `Once unattended action is switched on, Wisp may ${words} in this organization without asking first, `
+      + 'for as long as this promotion stays valid.',
+  };
+}
+
 export function buildApprovalDescription(
   toolName: string,
   action: string | undefined,
@@ -4801,7 +4827,12 @@ export function buildApprovalDescription(
     // already has a row is a race against the release — stating the
     // conditional truth is honest at both moments.
     case 'manage_ai_agents':
-      if (action === 'authorize_supervised_key') {
+      // #12956 W03a (plan D7): a Wisp-lane request records a promotion and
+      // arms nothing, so it gets its own words (wispPromotionApprovalCopy),
+      // never the ordinary grant's sentence or its op key.
+      if (isWispLanePromotion(toolName, input)) {
+        parts.push(wispPromotionApprovalCopy(input).headline);
+      } else if (action === 'authorize_supervised_key') {
         parts.push(
           `Authorize the AI agent to run "${String(input.opKey ?? 'unknown')}" without an approval ` +
           'for this organization in future runs',

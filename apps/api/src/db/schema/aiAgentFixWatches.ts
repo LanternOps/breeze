@@ -1,6 +1,6 @@
 // apps/api/src/db/schema/aiAgentFixWatches.ts
 import { sql } from 'drizzle-orm';
-import { foreignKey, index, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
+import { foreignKey, index, integer, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from 'drizzle-orm/pg-core';
 import type { AiSweepKind } from '@breeze/shared';
 import { actionIntents } from './actionIntents';
 import { aiAgents, aiAgentRuns } from './aiAgents';
@@ -112,6 +112,21 @@ export const aiAgentFixWatches = pgTable('ai_agent_fix_watches', {
    */
   subjectKind: text('subject_kind').$type<AiSweepKind>(),
   subjectKey: varchar('subject_key', { length: 200 }),
+  /**
+   * #12956 W03a (`2027-02-02-140100-ai-agent-fix-watches-wisp-proof.sql`):
+   * the proof of a Wisp restart wave 2 graded `held`. The reservation (time,
+   * from the database's clock, and the device's `ownership_epoch` at that
+   * moment) is written together, once, before the one `get_service` read is
+   * sent; the read's `device_commands` id is written once, only when the
+   * agent's answer proved the service running. Reserved without a command id
+   * is "no proof". The write-once rules (system scope only, a held Wisp watch,
+   * a `get_service` command for this device created after the reservation)
+   * and the shape CHECK live in the migration only, same convention as the
+   * subject CHECKs above.
+   */
+  wispProofReservedAt: timestamp('wisp_proof_reserved_at', { withTimezone: true }),
+  wispProofOwnershipEpoch: integer('wisp_proof_ownership_epoch'),
+  wispProofCommandId: uuid('wisp_proof_command_id'),
 }, (t) => [
   foreignKey({
     columns: [t.intentId, t.orgId],
@@ -128,6 +143,10 @@ export const aiAgentFixWatches = pgTable('ai_agent_fix_watches', {
   // above covers evaluated_at.
   index('ai_agent_fix_watches_org_evaluated_idx').on(t.orgId, t.evaluatedAt)
     .where(sql`${t.evaluatedAt} IS NOT NULL`),
+  // #12956 W03a: the proof sweep's page of held watches with no reservation.
+  // Built CONCURRENTLY in 2027-02-02-140200; declared here for db:check-drift.
+  index('ai_agent_fix_watches_wisp_proof_due_idx').on(t.evaluatedAt)
+    .where(sql`${t.state} = 'held_qualified' AND ${t.wispProofReservedAt} IS NULL`),
 ]);
 
 export type AiAgentFixWatch = typeof aiAgentFixWatches.$inferSelect;
