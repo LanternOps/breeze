@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/parked"
@@ -34,8 +33,8 @@ import (
 //
 // On assignment (the first successful beat without `parked: true`) every
 // loop resumes at once, the WebSocket redials, and the startup sends run
-// again once: inventory, hardware, patches, and reliability when due; at most
-// once per parkedResumeMinInterval.
+// again once: inventory, hardware, patches, and reliability when due; each at
+// most once per parkedResumeMinInterval.
 //
 // The state lives in internal/parked; this file owns its transitions' side
 // effects and the one INFO line on each.
@@ -48,14 +47,14 @@ import (
 // error line a minute. An expired certificate is still recovered every tick.
 const parkedSelfRenewInterval = time.Hour
 
-// parkedResumeMinInterval is the least time between two full resumes
-// (resumeAfterParked). Each one runs the inventory, hardware and patch scans;
-// once a beat in this process has said `parked: true`, every later refusal
-// re-parks and the next full beat would resume again, with nothing to bound
-// how often. Today only a server that really sees the device as parked sends
-// the refusal, so this is a bound, not a fix. A resume skipped inside the
-// window loses nothing: the previous one stamped the cadence gates, so the
-// regular inventory, hardware and patch cadences carry on from it.
+// parkedResumeMinInterval is the least time between two runs of the same
+// resume send (resumeAfterParked). The sends run the inventory, hardware and
+// patch scans; once a beat in this process has said `parked: true`, every
+// later refusal re-parks and the next full beat resumes again, with nothing
+// else to bound how often. The bound is per send and counted from when the
+// send ran: a send skipped because the device was parked again costs nothing
+// and is due at the next resume, and one that ran, refused or not, is not
+// repeated by a resume within the interval whatever the other sends did.
 const parkedResumeMinInterval = time.Hour
 
 // parkedAllowedRoutes mirrors the server's allow-list
@@ -198,113 +197,123 @@ func LogParkedTransition(ev parked.Event) {
 // send them a second time. Every other cadence (security, sessions, posture,
 // event logs) is already due, because the tick scheduled nothing while
 // parked, and fires on the next tick.
+//
+// A send still pending from an earlier resume is left to that task (the
+// stagger is longer than a beat, so tasks of one resume can outlive the next
+// transition), and one that ran within parkedResumeMinInterval is left to its
+// regular cadence.
 func (h *Heartbeat) resumeAfterParked(now time.Time) {
-	if !h.claimParkedResume(now) {
-		log.Debug("skipping the startup re-send after leaving the holding area: the last one ran less than parkedResumeMinInterval ago",
-			"minInterval", parkedResumeMinInterval)
-		return
+	sends := []parkedResumeSend{
+		{name: "inventory", run: h.sendInventory, gate: &h.lastInventoryUpdate},
+		{name: "hardware inventory", run: h.sendHardwareInventory, gate: &h.lastHardwareUpdate},
+		{name: "patch inventory", run: h.sendPatchInventory, gate: &h.lastPatchUpdate, retryAt: &h.nextPatchRetryAt},
 	}
-	postReliability := h.reliabilityCol != nil && reliabilityPostDue(h.loadLastReliabilityUpdate(), now)
+	if h.reliabilityCol != nil && reliabilityPostDue(h.loadLastReliabilityUpdate(), now) {
+		sends = append(sends, parkedResumeSend{name: "reliability", run: func() { h.sendReliabilityMetrics(now) }, gate: &h.lastReliabilityUpdate})
+	}
+
+	var tasks []startupTask
 	h.mu.Lock()
-	prev := struct{ inventory, hardware, patch, patchRetry, reliability time.Time }{
-		h.lastInventoryUpdate, h.lastHardwareUpdate, h.lastPatchUpdate, h.nextPatchRetryAt, h.lastReliabilityUpdate,
-	}
-	h.lastInventoryUpdate = now
-	h.lastHardwareUpdate = now
-	h.lastPatchUpdate = now
-	h.nextPatchRetryAt = time.Time{}
-	if postReliability {
-		h.lastReliabilityUpdate = now
+	for _, s := range sends {
+		if h.parkedResumePending[s.name] || !parkedIntervalElapsed(now, h.parkedResumeRanAt[s.name], parkedResumeMinInterval) {
+			continue
+		}
+		tasks = append(tasks, h.scheduleParkedResumeSendLocked(s, now))
 	}
 	h.mu.Unlock()
-
-	// Each gate is put back only if it still holds this resume's stamp, so a
-	// later send's own stamp is never undone.
-	restore := func(gate *time.Time, before time.Time) func() {
-		return func() {
-			h.mu.Lock()
-			if gate.Equal(now) {
-				*gate = before
-			}
-			h.mu.Unlock()
-		}
-	}
-	r := &parkedResumeRun{claimedAt: now}
-	tasks := []startupTask{
-		h.parkedResumeTask(r, "inventory", h.sendInventory, restore(&h.lastInventoryUpdate, prev.inventory)),
-		h.parkedResumeTask(r, "hardware inventory", h.sendHardwareInventory, restore(&h.lastHardwareUpdate, prev.hardware)),
-		h.parkedResumeTask(r, "patch inventory", h.sendPatchInventory, func() {
-			h.mu.Lock()
-			if h.lastPatchUpdate.Equal(now) {
-				h.lastPatchUpdate = prev.patch
-				h.nextPatchRetryAt = prev.patchRetry
-			}
-			h.mu.Unlock()
-		}),
-	}
-	if postReliability {
-		tasks = append(tasks, h.parkedResumeTask(r, "reliability", func() { h.sendReliabilityMetrics(now) },
-			restore(&h.lastReliabilityUpdate, prev.reliability)))
+	if len(tasks) == 0 {
+		log.Debug("no startup re-send after leaving the holding area: each is pending or ran less than parkedResumeMinInterval ago",
+			"minInterval", parkedResumeMinInterval)
+		return
 	}
 	startParkedResume(h, tasks)
 }
 
-// parkedResumeRun is what the tasks of one resume share: the slot they
-// claimed, and whether any of them already ran into a refusal.
-type parkedResumeRun struct {
-	claimedAt time.Time
-	refused   atomic.Bool
+// parkedResumeSend is one send of a resume and the cadence gate it stamps.
+// retryAt is set for patches only: their armed retry, cleared with the stamp.
+type parkedResumeSend struct {
+	name    string
+	run     func()
+	gate    *time.Time
+	retryAt *time.Time
 }
 
-// parkedResumeTask wraps one resume send. The sends run up to the startup
-// stagger after the resume stamped their gates, each on its own goroutine.
+// scheduleParkedResumeSendLocked marks s pending, stamps its gate and returns
+// the task that runs it, up to the startup stagger later on its own goroutine.
 //
-//   - Parked before it runs: the send makes no request. Its stamp is put back
-//     and, unless another send of this resume already ran into a refusal, the
-//     hourly slot is released, so the next resume sends it: otherwise a device
+//   - Parked when the task fires: nothing is scanned or requested. The stamp
+//     is put back and the send is due at the next resume: otherwise a device
 //     parked and reassigned within the hour would wait for the 24-hour
 //     hardware gate, the delay parked mode removes.
-//   - Parked after it ran (its own request was refused, or another route's was
-//     during the send): the scan already ran. Its stamp is put back, so the
-//     regular cadence owns the next attempt, but the slot stays spent, and the
-//     sends of this resume that run later no longer release it. A server whose
+//   - Parked while it ran (its own request was refused, or another route's
+//     was): the stamp is put back, so the regular cadence owns the next
+//     attempt, but the run counts for parkedResumeMinInterval. A server whose
 //     beat says "not parked" while its routes refuse would otherwise get a
 //     full scan on every park/unpark cycle.
 //
-// A skipped send that released the slot before a sibling was refused needs no
-// undo: the device only leaves the parked state through a new resume, which
-// claims the slot again.
-func (h *Heartbeat) parkedResumeTask(r *parkedResumeRun, name string, run func(), restore func()) startupTask {
-	return startupTask{name: name, run: func() {
-		if h.isParked() {
-			restore()
-			if !r.refused.Load() {
-				h.parkedResumeAt.CompareAndSwap(r.claimedAt.UnixNano(), 0)
-			}
-			log.Debug("startup re-send skipped: the device was parked again; it will be sent after the next assignment", "send", name)
+// At most one task per send is pending, so the gate value saved here is never
+// another resume's stamp. Caller must hold h.mu.
+func (h *Heartbeat) scheduleParkedResumeSendLocked(s parkedResumeSend, now time.Time) startupTask {
+	if h.parkedResumePending == nil {
+		h.parkedResumePending = map[string]bool{}
+		h.parkedResumeRanAt = map[string]time.Time{}
+	}
+	h.parkedResumePending[s.name] = true
+	before := *s.gate
+	*s.gate = now
+	var retryBefore time.Time
+	if s.retryAt != nil {
+		retryBefore = *s.retryAt
+		*s.retryAt = time.Time{}
+	}
+	// The gate is put back only if it still holds this resume's stamp, so a
+	// later send's own stamp is never undone.
+	restoreLocked := func() {
+		if !s.gate.Equal(now) {
 			return
 		}
-		run()
+		*s.gate = before
+		if s.retryAt != nil {
+			*s.retryAt = retryBefore
+		}
+	}
+	return startupTask{name: s.name, run: func() {
+		changed := h.parkedState.Changed() // before isParked: a change in between is not missed
+		h.mu.Lock()
+		h.parkedResumePending[s.name] = false
 		if h.isParked() {
-			restore()
-			r.refused.Store(true)
-			log.Debug("startup re-send refused: the device was parked again; the regular cadence will send it after assignment", "send", name)
+			restoreLocked()
+			h.mu.Unlock()
+			log.Debug("startup re-send skipped: the device was parked again; it will be sent after the next assignment", "send", s.name)
+			return
+		}
+		h.parkedResumeRanAt[s.name] = time.Now()
+		h.mu.Unlock()
+
+		s.run()
+
+		// A device parked during the send may have been released again by
+		// now, so compare with the state before it, not only the one after.
+		select {
+		case <-changed:
+			h.mu.Lock()
+			restoreLocked()
+			h.mu.Unlock()
+			log.Debug("startup re-send interrupted: the device was parked again; the regular cadence will send it after assignment", "send", s.name)
+		default:
 		}
 	}}
 }
 
-// claimParkedResume reports whether a full resume may run at now, and if so
-// records it: at most one per parkedResumeMinInterval.
-func (h *Heartbeat) claimParkedResume(now time.Time) bool {
-	for {
-		last := h.parkedResumeAt.Load()
-		if last != 0 && now.Sub(time.Unix(0, last)) < parkedResumeMinInterval {
-			return false
-		}
-		if h.parkedResumeAt.CompareAndSwap(last, now.UnixNano()) {
-			return true
-		}
+// parkedIntervalElapsed reports whether interval has passed since last. A
+// zero last is always elapsed, and so is one in the future: the clock was set
+// back, and waiting for it to catch up could block for as long as it ran ahead.
+func parkedIntervalElapsed(now, last time.Time, interval time.Duration) bool {
+	if last.IsZero() {
+		return true
 	}
+	elapsed := now.Sub(last)
+	return elapsed < 0 || elapsed >= interval
 }
 
 // startParkedResume runs the resume tasks; a seam so tests can capture them.
@@ -352,7 +361,7 @@ func (h *Heartbeat) parkedSelfRenewAllowed(now time.Time) bool {
 		return true
 	}
 	last := h.parkedSelfRenewAt.Load()
-	if last != 0 && now.Sub(time.Unix(0, last)) < parkedSelfRenewInterval {
+	if last != 0 && !parkedIntervalElapsed(now, time.Unix(0, last), parkedSelfRenewInterval) {
 		return false
 	}
 	return h.parkedSelfRenewAt.CompareAndSwap(last, now.UnixNano())

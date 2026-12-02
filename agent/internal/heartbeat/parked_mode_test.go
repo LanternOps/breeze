@@ -413,6 +413,9 @@ func TestParkedResumeRunsAtMostOncePerInterval(t *testing.T) {
 		t.Fatalf("resumes after the first assignment = %d, want 1", calls)
 	}
 
+	// The sends ran: these tests do not run the real scans.
+	markResumeSendsRan(h, time.Now())
+
 	// Re-parked by refusals and released by full beats, again and again.
 	for i := range 3 {
 		if ev := st.NoteRefusal(); ev.Transition != parked.Entered {
@@ -430,13 +433,23 @@ func TestParkedResumeRunsAtMostOncePerInterval(t *testing.T) {
 	}
 
 	// Once the interval has passed, the next exit resumes again.
-	h.parkedResumeAt.Store(time.Now().Add(-parkedResumeMinInterval - time.Minute).UnixNano())
+	markResumeSendsRan(h, time.Now().Add(-parkedResumeMinInterval-time.Minute))
 	st.NoteRefusal()
 	if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
 		t.Fatal("full beat after the interval failed")
 	}
 	if calls, tasks := rc.snapshot(); calls != 2 || len(tasks) == 0 {
 		t.Fatalf("resumes after the interval = %d (tasks %v), want 2", calls, tasks)
+	}
+}
+
+// markResumeSendsRan records every resume send as run at at, none pending.
+func markResumeSendsRan(h *Heartbeat, at time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, name := range []string{"inventory", "hardware inventory", "patch inventory", "reliability"} {
+		h.parkedResumePending[name] = false
+		h.parkedResumeRanAt[name] = at
 	}
 }
 
@@ -478,7 +491,7 @@ func TestDeferredErrNamesTheParkedState(t *testing.T) {
 
 // The resume sends run up to the startup stagger after the resume stamped
 // their gates. A device parked again in that window has every send refused;
-// the stamps and the hourly claim must not survive that, or a reassignment
+// the stamps and the hourly bound must not survive that, or a reassignment
 // within the hour would skip the resume and hardware inventory would wait for
 // its 24-hour gate.
 func TestParkedResumeRefusedWhileReparkedIsNotSpent(t *testing.T) {
@@ -611,11 +624,222 @@ func TestParkedResumeRefusedByItsOwnSendKeepsTheHourlyBound(t *testing.T) {
 	}
 
 	// The bound is per hour: once it has passed, the next exit resumes.
-	h.parkedResumeAt.Store(time.Now().Add(-parkedResumeMinInterval - time.Minute).UnixNano())
+	markResumeSendsRan(h, time.Now().Add(-parkedResumeMinInterval-time.Minute))
 	if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
 		t.Fatal("full beat after the interval failed")
 	}
 	if calls, _ := rc.snapshot(); calls != 2 {
 		t.Fatalf("resumes after the interval = %d, want 2", calls)
+	}
+}
+
+// named returns the last resume's captured task called name, or nil.
+func (rc *resumeCapture) named(name string) func() {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	for i, n := range rc.tasks {
+		if n == name {
+			return rc.runs[i]
+		}
+	}
+	return nil
+}
+
+// refusedHardwareHeartbeat is a parked heartbeat whose server's beat now says
+// "not parked" while the hardware route refuses. scans counts hardware scans;
+// onScan, when set, runs inside each one.
+func refusedHardwareHeartbeat(t *testing.T) (h *Heartbeat, st *parked.State, rc *resumeCapture, rs *routeServer, scans *atomic.Int32, onScan *func()) {
+	t.Helper()
+	rs = newRouteServer(t)
+	const beat = "/api/v1/agents/agent-1/heartbeat"
+	rs.answer(beat, beatBody(true))
+	rs.answer("/api/v1/agents/agent-1/hardware", parkedRefusal)
+	h, st, rc = parkedTestHeartbeat(t, rs)
+	scans, onScan = new(atomic.Int32), new(func())
+	h.hardwareCollectFn = func() (*collectors.HardwareInfo, error) {
+		scans.Add(1)
+		if *onScan != nil {
+			(*onScan)()
+		}
+		return &collectors.HardwareInfo{}, nil
+	}
+	h.memoryCollectFn = func() (*collectors.MemoryInfo, error) { return nil, errors.New("not collected in this test") }
+	fullBeat(t, h)
+	rs.answer(beat, beatBody(false))
+	return h, st, rc, rs, scans, onScan
+}
+
+func fullBeat(t *testing.T, h *Heartbeat) {
+	t.Helper()
+	if !h.postHeartbeat(h.serverURL(), &HeartbeatPayload{Status: "ok"}) {
+		t.Fatal("beat failed")
+	}
+}
+
+// A resume's tasks can outlive the next park/unpark: a leftover hardware task
+// of an earlier resume runs after a later one started, and its refusal parks
+// the device again before the later one's tasks fire. Repeated, that must
+// still be one hardware scan an hour.
+func TestParkedResumeLeftoverTaskKeepsTheHourlyBound(t *testing.T) {
+	h, st, rc, rs, scans, _ := refusedHardwareHeartbeat(t)
+	fullBeat(t, h) // resume A
+	for i := range 5 {
+		leftover := rc.named("hardware inventory")
+		skipped := rc.named("patch inventory")
+		// Another route is refused before the tasks fire; one fires parked.
+		st.NoteRefusal()
+		if skipped == nil {
+			t.Fatalf("cycle %d: the skipped patch send is not due again", i)
+		}
+		skipped()
+		fullBeat(t, h) // the next resume starts
+		// Then the earlier resume's hardware task fires, not parked.
+		if leftover != nil {
+			leftover()
+			if !st.Parked() {
+				t.Fatalf("cycle %d: the refused hardware PUT did not park the device", i)
+			}
+		} else {
+			st.NoteRefusal()
+		}
+		if skipped = rc.named("patch inventory"); skipped != nil {
+			skipped()
+		}
+		fullBeat(t, h)
+	}
+	if n := scans.Load(); n != 1 {
+		t.Fatalf("hardware scans within the hour = %d, want 1", n)
+	}
+	if n := rs.count("/api/v1/agents/agent-1/hardware"); n != 1 {
+		t.Fatalf("hardware PUTs within the hour = %d, want 1", n)
+	}
+}
+
+// The same with the hardware scan already under way when a sibling is skipped
+// and the next resume starts.
+func TestParkedResumeInFlightSendKeepsTheHourlyBound(t *testing.T) {
+	h, st, rc, _, scans, onScan := refusedHardwareHeartbeat(t)
+	h.mu.Lock()
+	before := h.lastHardwareUpdate
+	h.mu.Unlock()
+	fullBeat(t, h)
+	*onScan = func() {
+		skipped := rc.named("patch inventory")
+		st.NoteRefusal()
+		if skipped != nil {
+			skipped()
+		}
+		fullBeat(t, h) // the next resume starts while this scan runs
+	}
+	for range 5 {
+		if hardware := rc.named("hardware inventory"); hardware != nil {
+			hardware()
+		}
+		if !st.Parked() {
+			st.NoteRefusal()
+		}
+		if skipped := rc.named("patch inventory"); skipped != nil {
+			skipped()
+		}
+		fullBeat(t, h)
+	}
+	if n := scans.Load(); n != 1 {
+		t.Fatalf("hardware scans within the hour = %d, want 1", n)
+	}
+	h.mu.Lock()
+	after := h.lastHardwareUpdate
+	h.mu.Unlock()
+	if !after.Equal(before) {
+		t.Fatalf("hardware gate = %v, want it put back to %v", after, before)
+	}
+}
+
+// A send refused while parked whose device is released before it returns
+// still puts its stamp back: the state after the send is "not parked", but
+// nothing was delivered and no resume repeats it within the hour.
+func TestParkedResumeSendReleasedBeforeItReturnsPutsItsStampBack(t *testing.T) {
+	h, st, rc, _, _, _ := refusedHardwareHeartbeat(t)
+	h.mu.Lock()
+	before := h.lastHardwareUpdate
+	h.mu.Unlock()
+	fullBeat(t, h)
+	// Parked and released again during the send, which then ends without a
+	// request, so that the device is not parked when it returns.
+	h.hardwareCollectFn = func() (*collectors.HardwareInfo, error) {
+		st.NoteRefusal()
+		fullBeat(t, h)
+		return nil, errors.New("no hardware in this test")
+	}
+	rc.named("hardware inventory")()
+	if st.Parked() {
+		t.Fatal("parked after the send; the test wants it released")
+	}
+	h.mu.Lock()
+	after := h.lastHardwareUpdate
+	h.mu.Unlock()
+	if !after.Equal(before) {
+		t.Fatalf("hardware gate = %v, want it put back to %v", after, before)
+	}
+}
+
+// Two overlapping resumes, every send skipped: the gates end where they were
+// before the first one, not on the first one's stamp, which nothing sent.
+func TestParkedResumeOverlapRestoresTheOriginalGates(t *testing.T) {
+	h, st, rc, _, _, _ := refusedHardwareHeartbeat(t)
+	type gates struct{ hardware, patch, retry time.Time }
+	read := func() gates {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return gates{h.lastHardwareUpdate, h.lastPatchUpdate, h.nextPatchRetryAt}
+	}
+	stale := time.Now().Add(-48 * time.Hour)
+	h.mu.Lock()
+	h.lastHardwareUpdate, h.lastPatchUpdate, h.nextPatchRetryAt = stale, stale, stale.Add(time.Hour)
+	h.mu.Unlock()
+	before := read()
+
+	fullBeat(t, h) // resume A
+	hardwareA, patchA := rc.named("hardware inventory"), rc.named("patch inventory")
+	st.NoteRefusal()
+	patchA()
+	fullBeat(t, h) // resume B, with A's hardware task still pending
+	hardwareB, patchB := rc.named("hardware inventory"), rc.named("patch inventory")
+	if patchB == nil {
+		t.Fatal("the skipped patch send is not due at the next resume")
+	}
+	if hardwareB != nil {
+		t.Error("resume B scheduled the hardware send A still has pending")
+	}
+	st.NoteRefusal()
+	hardwareA()
+	patchB()
+	if hardwareB != nil {
+		hardwareB()
+	}
+	if after := read(); after != before {
+		t.Fatalf("gates after two skipped resumes = %+v, want %+v", after, before)
+	}
+}
+
+// A clock set back must not hold a bound until it catches up.
+func TestParkedIntervalsSurviveAClockSetBack(t *testing.T) {
+	now := time.Now().Round(0) // wall clock only
+	for name, tc := range map[string]struct {
+		last time.Time
+		want bool
+	}{
+		"never":         {time.Time{}, true},
+		"within":        {now.Add(-59 * time.Minute), false},
+		"elapsed":       {now.Add(-time.Hour), true},
+		"in the future": {now.Add(48 * time.Hour), true},
+	} {
+		if got := parkedIntervalElapsed(now, tc.last, time.Hour); got != tc.want {
+			t.Errorf("%s: elapsed = %v, want %v", name, got, tc.want)
+		}
+	}
+	h := &Heartbeat{parkedState: parked.New()}
+	h.parkedState.ObserveBeat(true)
+	if !h.parkedSelfRenewAllowed(now.Add(48*time.Hour)) || !h.parkedSelfRenewAllowed(now) {
+		t.Fatal("parked renewal refused after the clock was set back")
 	}
 }

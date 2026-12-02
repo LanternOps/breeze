@@ -1360,9 +1360,11 @@ type Heartbeat struct {
 	// parkedSelfRenewAt is the UnixNano of the last self-initiated renewal
 	// started while parked (parkedSelfRenewAllowed).
 	parkedSelfRenewAt atomic.Int64
-	// parkedResumeAt is the UnixNano of the last full resume after leaving
-	// the parked state (resumeAfterParked, parkedResumeMinInterval).
-	parkedResumeAt atomic.Int64
+	// parkedResumePending and parkedResumeRanAt are, per resume send, whether
+	// a task for it is waiting out the stagger and when one last ran
+	// (resumeAfterParked, parkedResumeMinInterval). Guarded by h.mu.
+	parkedResumePending map[string]bool
+	parkedResumeRanAt   map[string]time.Time
 }
 
 type rollbackController interface {
