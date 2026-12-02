@@ -46,6 +46,7 @@ import { readWispPromotion } from '../../services/wisp/promotions';
 import { loadWispPilotPromotion } from '../../services/wisp/trustReport';
 import { loadWispWatchTarget, readWispHoldWindow } from '../../services/wisp/serviceVerification';
 import { holdWindowKeepsCredit, newestWispAdverseAt, readWispLane } from '../../services/wisp/wispCredit';
+import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 
 const OP_KEY = 'manage_services:restart';
@@ -125,6 +126,19 @@ async function runSql(statement: SQL): Promise<number> {
 }
 
 /** Superuser, triggers off, one transaction: a test-only move of stored times. */
+/**
+ * One real org move of the device (the route's transaction body), every
+ * constraint and trigger enforced: the held watch stays in its org with the
+ * same device id (#13033).
+ */
+async function moveDeviceAway(w: { orgId: string; userId: string; deviceId: string }, orgId: string, siteId: string): Promise<void> {
+  await withSystemDbAccessContext(() => db.transaction((tx) => moveDeviceOrgInTransaction(tx, {
+    deviceId: w.deviceId, sourceOrgId: w.orgId, targetOrgId: orgId, targetSiteId: siteId,
+    targetOrgName: 'Target', deviceLinkGroupId: null, acceptCurrencyMismatch: false,
+    actor: { userId: w.userId, allowedSiteIds: undefined }, stepUp: null, via: 'generic_move',
+  })));
+}
+
 async function withTriggersOff(statements: SQL[]): Promise<void> {
   await getTestDb().transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL session_replication_role = replica`);
@@ -472,13 +486,9 @@ describe('a purged window and a dirty one (A10)', () => {
     await checkRow(w, f, 'stopped', 'rec', 1200);
     const away = await createOrganization({ partnerId: w.partnerId });
     const awaySite = await createSite({ orgId: away.id });
-    // Written with triggers off: the move route cannot leave this state today
-    // (the device-org cascade re-stamps the watch while its intent stays, and
-    // the intent FK refuses the move at commit), so the state is written
-    // directly. Credit must fail closed on it whichever path produces it.
-    await withTriggersOff([
-      sql`UPDATE devices SET org_id = ${away.id}, site_id = ${awaySite.id} WHERE id = ${w.deviceId}`,
-    ]);
+    // A real move, every constraint and trigger enforced (#13033): the held
+    // watch stays in its org with the same device id.
+    await moveDeviceAway(w, away.id, awaySite.id);
     expect(await credited(w)).toBe(0);
   });
 
@@ -1033,9 +1043,7 @@ describe('the one statement and the hold-window reader agree on every candidate 
     const f = await seedHeldFix(w);
     const away = await createOrganization({ partnerId: w.partnerId });
     const awaySite = await createSite({ orgId: away.id });
-    await withTriggersOff([
-      sql`UPDATE devices SET org_id = ${away.id}, site_id = ${awaySite.id} WHERE id = ${w.deviceId}`,
-    ]);
+    await moveDeviceAway(w, away.id, awaySite.id);
     const { sql: fromSql, ts: fromTs } = await bothReaders(w, [f]);
     expect(fromSql).toEqual({ [f.watchId]: false });
     expect(fromTs).toEqual(fromSql);

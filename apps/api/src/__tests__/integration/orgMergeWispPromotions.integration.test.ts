@@ -27,14 +27,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
-import { aiAgents } from '../../db/schema';
+import { actionIntents, aiAgentRuns, aiAgents } from '../../db/schema';
+import type { NewActionIntent } from '../../db/schema/actionIntents';
+import { createSweepFixWatchRow } from '../../services/aiAgents/fixWatch';
 import { executeOrgMerge, previewOrgMerge } from '../../services/orgMerge';
 import { cascadeDeleteOrg } from '../../services/tenantCascade';
 import { createAuditLog } from '../../services/auditService';
 import { withGraduationLock } from '../../services/aiAgents/graduationService';
 import { wispOperationLockKey } from '../../services/wisp/effectIdentity';
 import { grantWispPromotion, readWispPromotion, revokeWispPromotionByOperator } from '../../services/wisp/promotions';
-import { createOrganization, createPartner, createUser } from './db-utils';
+import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 
 const OP_KEY = 'manage_services:restart';
 
@@ -186,7 +188,126 @@ afterEach(() => {
   else process.env.ORG_MERGE_FENCE_DRAIN_MS = priorDrain;
 });
 
+/**
+ * A held, intent-linked Wisp restart on a new device of `orgId`: a completed,
+ * dispatched Wisp intent, the watch the release worker opens for it
+ * (`createSweepFixWatchRow`), graded `held_qualified` with the intent's
+ * verdict `held` (the fix-watch worker's order).
+ */
+async function seedHeldWatch(w: World, orgId: string): Promise<{ deviceId: string; watchId: string; intentId: string }> {
+  const site = await createSite({ orgId });
+  const [device] = (await getTestDb().execute(sql`
+    INSERT INTO devices (org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version)
+    VALUES (${orgId}, ${site.id}, ${`agent-${randomUUID()}`}, ${`merge-held-${randomUUID().slice(0, 8)}`}, 'windows', '1', 'amd64', '2.0.0')
+    RETURNING id`)) as unknown as Array<{ id: string }>;
+  const deviceId = device!.id;
+  const name = `Svc-${randomUUID().slice(0, 8)}`;
+  const { intentId, runId } = await withSystemDbAccessContext(async () => {
+    const [run] = await db
+      .insert(aiAgentRuns)
+      .values({
+        agentId: w.agentId,
+        orgId,
+        triggerKind: 'alert',
+        dedupeKey: `merge-held-${randomUUID()}`,
+        modeAtStart: 'shadow',
+        policySnapshot: { schemaVersion: 1, effective: { recipients: { userIds: [], roleIds: [] } } } as never,
+      })
+      .returning({ id: aiAgentRuns.id });
+    const values: NewActionIntent = {
+      orgId,
+      partnerId: w.partnerId,
+      requestedByUserId: null,
+      requestingApiKeyId: null,
+      requestingAgentRunId: run!.id,
+      source: 'ai_agent',
+      originPrincipalKind: 'ai_agent',
+      originPrincipalId: w.agentId,
+      actionName: 'manage_services',
+      actionVersion: 1,
+      arguments: { deviceId, action: 'restart', serviceName: name },
+      argumentDigest: 'c'.repeat(64),
+      targetSummary: 'Restart a service',
+      impactSummary: 'The service restarts',
+      reason: 'Merge with a held watch fixture',
+      riskTier: 3,
+      idempotencyKey: `wisp-proposal:${run!.id}:0`,
+      correlationId: randomUUID(),
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      scopeKind: 'device',
+      scopeDeviceId: deviceId,
+      decidedByUserId: w.approverId,
+      status: 'executing',
+      executionStartedAt: sql`now() - interval '2 minutes'` as unknown as Date,
+      triggerKind: 'wisp_assessment',
+      assessmentAutonomy: 'ask',
+      assessmentAutonomyReason: 'grant_live:ask',
+      wispOpKey: OP_KEY,
+      wispEffectKey: `sha256:${'c'.repeat(64)}`,
+    };
+    const [row] = await db.insert(actionIntents).values(values).returning({ id: actionIntents.id });
+    await db.execute(sql`UPDATE action_intents
+                            SET status = 'completed', executed_at = now(), wisp_dispatch = 'dispatched'
+                          WHERE id = ${row!.id}`);
+    return { intentId: row!.id, runId: run!.id };
+  });
+  const watchId = await withSystemDbAccessContext(() =>
+    createSweepFixWatchRow({
+      intentId, orgId, runId, agentId: w.agentId, deviceId,
+      subjectKind: 'service_down', subjectKey: name, opKey: OP_KEY,
+    }),
+  );
+  expect(watchId).toBeTruthy();
+  await withSystemDbAccessContext(async () => {
+    await db.execute(sql`UPDATE ai_agent_fix_watches
+                            SET state = 'held_qualified', recovery_observed_at = now() - interval '2 hours',
+                                due_at = now() - interval '1 hour', evaluated_at = now()
+                          WHERE id = ${watchId}`);
+    await db.execute(sql`UPDATE action_intents SET wisp_verification = 'held' WHERE id = ${intentId}`);
+  });
+  return { deviceId, watchId: watchId!, intentId };
+}
+
 describe('an org merge and Wisp promotions (A18)', () => {
+  it('a merge whose losing org has a device with a held, intent-linked watch commits, and the survivor\'s promotion revocation persists (#13033)', async () => {
+    const w = await seedWorld();
+    const survivorPromotion = await seedPromotion(w, w.survivorId);
+    const held = await seedHeldWatch(w, w.loserId);
+
+    // Every constraint and trigger enforced: no deferral, nothing switched off.
+    await executeOrgMerge({
+      loserOrgId: w.loserId,
+      survivorOrgId: w.survivorId,
+      partnerId: w.partnerId,
+      performedBy: w.actor.id,
+      performedByEmail: w.actor.email,
+    });
+
+    const [merged] = (await getTestDb().execute(sql`
+      SELECT count(*)::int AS n FROM org_merge_events
+       WHERE loser_org_id = ${w.loserId} AND survivor_org_id = ${w.survivorId}`)) as unknown as Array<{ n: number }>;
+    expect(merged!.n, 'the merge committed').toBe(1);
+    // The device moved to the survivor; the held watch stayed with the loser.
+    const [device] = (await getTestDb().execute(sql`SELECT org_id FROM devices WHERE id = ${held.deviceId}`)) as unknown as Array<{ org_id: string }>;
+    expect(device!.org_id).toBe(w.survivorId);
+    const [watch] = (await getTestDb().execute(sql`
+      SELECT org_id, state, device_id FROM ai_agent_fix_watches WHERE id = ${held.watchId}`)) as unknown as Array<{ org_id: string; state: string; device_id: string }>;
+    expect(watch).toEqual({ org_id: w.loserId, state: 'held_qualified', device_id: held.deviceId });
+
+    // The revocation written in the merge transaction persisted with it.
+    const revoked = await rowById(survivorPromotion);
+    expect(revoked).toMatchObject({ org_id: w.survivorId, revoked_via: 'org_merge' });
+    expect(revoked!.revoked_at).not.toBeNull();
+    expect(await readWispPromotion(w.survivorId, OP_KEY)).toMatchObject({ valid: false, invalidBy: 'revoked' });
+
+    // Erasing the loser removes its watch; the survivor's revocation stays.
+    await cascadeDeleteOrg(w.loserId, w.actor.id, w.actor.email);
+    const [left] = (await getTestDb().execute(sql`
+      SELECT count(*)::int AS n FROM ai_agent_fix_watches WHERE id = ${held.watchId}`)) as unknown as Array<{ n: number }>;
+    expect(left!.n).toBe(0);
+    expect(await rowById(survivorPromotion)).toMatchObject({ revoked_via: 'org_merge' });
+  });
+
   it('real merge, then erasure: the survivor\'s promotion reads invalid and revoked by org_merge; the merge is not blocked', async () => {
     const w = await seedWorld();
     const survivorPromotion = await seedPromotion(w, w.survivorId);

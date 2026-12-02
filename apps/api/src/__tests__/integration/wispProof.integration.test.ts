@@ -448,14 +448,8 @@ async function otherDevice(w: World): Promise<{ deviceId: string; agentWsId: str
 /**
  * Two real org moves of the device (the route's transaction body), out to
  * `away` and back, in one transaction: the device ends in its own org under an
- * ownership epoch two higher.
- *
- * One transaction, with the watch's intent FK deferred, because the device-org
- * cascade re-stamps `ai_agent_fix_watches.org_id` while the watch's intent
- * stays in the source org, so a single move of a device with an intent-anchored
- * watch fails at its own statement (`ai_agent_fix_watches_intent_org_fk`).
- * After both moves every row is in its own org again and the deferred check
- * passes at commit.
+ * ownership epoch two higher. Every constraint and trigger is enforced: a
+ * move never re-stamps the watch (#13033), so the held watch stays in its org.
  */
 async function moveDeviceAwayAndBack(
   w: World,
@@ -468,10 +462,18 @@ async function moveDeviceAwayAndBack(
       actor: { userId: w.grantorId, allowedSiteIds: undefined }, stepUp: null, via: 'generic_move',
     });
   await withSystemDbAccessContext(() => db.transaction(async (tx) => {
-    await tx.execute(sql`SET CONSTRAINTS ai_agent_fix_watches_intent_org_fk DEFERRED`);
     await move(tx, w.orgId, away.orgId, away.siteId);
     await move(tx, away.orgId, w.orgId, w.siteId);
   }));
+}
+
+/** One real org move of the device (the route's transaction body), in its own transaction. */
+async function moveDeviceAway(w: World, away: { orgId: string; siteId: string }): Promise<void> {
+  await withSystemDbAccessContext(() => db.transaction((tx) => moveDeviceOrgInTransaction(tx, {
+    deviceId: w.deviceId, sourceOrgId: w.orgId, targetOrgId: away.orgId, targetSiteId: away.siteId,
+    targetOrgName: 'Target', deviceLinkGroupId: null, acceptCurrencyMismatch: false,
+    actor: { userId: w.grantorId, allowedSiteIds: undefined }, stepUp: null, via: 'generic_move',
+  })));
 }
 
 /** Takes one permission from the grantor's role (the grantor's live authority shrinks). */
@@ -1091,6 +1093,26 @@ describe('ownership and the hold window at record time (A7, D5)', () => {
     expect(moved).toBe(true);
     expect(await epochOf(w.deviceId)).toBe(epochAtReserve + 2);
     expect(await proofOf(a)).toEqual({ reserved: true, epoch: epochAtReserve, commandId: null });
+  }, 60_000);
+
+  it('a device moved to another org after the held verdict and before the read: nothing reserved, nothing sent, no proof (#13033)', async () => {
+    const w = await seedWorld();
+    const a = await heldAttempt(w);
+    h.agent = answersWith(w, 'Running');
+    const away = await createOrganization({ partnerId: w.partnerId });
+    const awaySite = await createSite({ orgId: away.id });
+    // A real move, every constraint and trigger enforced: the held watch stays
+    // in its org with the same device id; the device is now elsewhere.
+    await moveDeviceAway(w, { orgId: away.id, siteId: awaySite.id });
+    const [watch] = (await getTestDb().execute(sql`
+      SELECT org_id, device_id, state FROM ai_agent_fix_watches WHERE id = ${a.watchId}`)) as unknown as Array<{ org_id: string; device_id: string; state: string }>;
+    expect(watch).toMatchObject({ org_id: w.orgId, device_id: w.deviceId });
+
+    await expect(proveWispHeld(a.watchId)).resolves.toEqual({ kind: 'no_proof', reason: 'consent_lapsed' });
+    await expect(sweepWispProofs(10)).resolves.toBe(0);
+    expect(h.frames).toEqual([]);
+    expect(await getServiceRows(w.deviceId)).toEqual([]);
+    expect(await proofOf(a)).toMatchObject({ reserved: false, commandId: null });
   }, 60_000);
 
   it('a device move committed during the record step cannot leave a proof behind it', async () => {
