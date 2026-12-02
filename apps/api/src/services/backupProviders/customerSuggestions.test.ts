@@ -17,6 +17,7 @@ const orgs = [
 
 const row = (o: Partial<BackupCustomerRowForMatch> & { id: string }): BackupCustomerRowForMatch => ({
   vendorCustomerName: 'Acme',
+  vendorExternalCode: null,
   orgId: null,
   mappingSource: null,
   ...o,
@@ -46,6 +47,14 @@ describe('buildBackupCustomerSuggestions', () => {
       row({ id: 'c2', vendorCustomerName: 'Acme Inc' }),
     ], orgs);
     expect(out.has('c1')).toBe(false);
+    expect(out.has('c2')).toBe(false);
+  });
+
+  it('never suggests an org another undecided customer’s external code will claim on the next sync', () => {
+    const out = buildBackupCustomerSuggestions([
+      row({ id: 'c1', vendorCustomerName: 'Something Else', vendorExternalCode: ORG_A }),
+      row({ id: 'c2', vendorCustomerName: 'Acme Inc' }),
+    ], orgs);
     expect(out.has('c2')).toBe(false);
   });
 

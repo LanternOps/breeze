@@ -43,8 +43,10 @@ export type BackupProviderCustomer = {
  */
 const UNMAPPED = "__unmapped__";
 
-/** 409 codes from the accept route that mean "this list is out of date". */
-const STALE_CODES = new Set(["NOT_SUGGESTED", "ALREADY_MAPPED"]);
+/** Refusals from the accept route that mean "this list is out of date". */
+const isStaleRefusal = (status: number, code: string | undefined) =>
+  (status === 409 && (code === "NOT_SUGGESTED" || code === "ALREADY_MAPPED")) ||
+  (status === 404 && code === "NOT_FOUND");
 
 export default function BackupProviderCustomerMapping({
   connectionId,
@@ -113,6 +115,8 @@ export default function BackupProviderCustomerMapping({
         const s = customers.find((c) => c.id === customerId)?.suggestion;
         return s && s.status === "match" ? [{ customerId, orgId: s.orgId }] : [];
       });
+      // Unreachable from the UI: the chip unmounts with its suggestion and the
+      // modal disables Confirm at zero rows, both recomputed from `customers`.
       if (items.length === 0) return;
       setSaving((prev) => ({ ...prev, ...Object.fromEntries(items.map((i) => [i.customerId, true])) }));
       try {
@@ -126,12 +130,12 @@ export default function BackupProviderCustomerMapping({
           errorFallback: t("backupProviders.errorMap"),
           successMessage: t("backupProviders.mappedToast"),
           // A stale list gets its own warning below; avoid a second toast.
-          suppressErrorToast: (status, code) => status === 409 && STALE_CODES.has(code ?? ""),
+          suppressErrorToast: (status, code) => isStaleRefusal(status, code),
         });
         setReviewOpen(false);
         onChanged();
       } catch (err) {
-        if (err instanceof ActionError && err.status === 409 && STALE_CODES.has(err.code ?? "")) {
+        if (err instanceof ActionError && isStaleRefusal(err.status, err.code)) {
           showToast({ type: "warning", message: t("externalMatch.staleReview") });
           onChanged();
           return;

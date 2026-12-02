@@ -8,15 +8,20 @@
  * (`resolveCustomerAutoMappings`), because renaming an org to match an unmapped
  * vendor customer must not capture that customer's backup inventory.
  */
-import { buildOrgSuggestions, type AutoMapOrgRow, type OrgSuggestion } from '../externalTenantMapping';
-
-export type BackupCustomerMappingSource = 'manual' | 'auto_name' | 'auto_external_code' | 'manual_unmapped';
+import type { BackupProviderCustomerMappingSource } from '../../db/schema/backupProviders';
+import {
+  buildOrgSuggestions,
+  resolveAutoMappings,
+  type AutoMapOrgRow,
+  type OrgSuggestion,
+} from '../externalTenantMapping';
 
 export interface BackupCustomerRowForMatch {
   id: string;
   vendorCustomerName: string;
+  vendorExternalCode: string | null;
   orgId: string | null;
-  mappingSource: BackupCustomerMappingSource | null;
+  mappingSource: BackupProviderCustomerMappingSource | null;
 }
 
 export type BackupCustomerSuggestion = OrgSuggestion<{ customerId: string; vendorCustomerName: string }>;
@@ -35,15 +40,29 @@ export function isSuggestibleCustomer(row: BackupCustomerRowForMatch): boolean {
  * connection's customers (mapped ones too), so an org already held by a mapped
  * customer is never suggested to another. `orgs` is the connection partner's
  * `loadMappableOrgs` result.
+ *
+ * An org that an undecided customer's external code will claim on the next
+ * sync (`resolveAutoMappings`, the same rule `autoMapCustomers` applies) is
+ * claimed too, the way EDR's `listNameSuggestions` does it, so accepting a
+ * name match can never set up two customers on one org.
  */
 export function buildBackupCustomerSuggestions(
   rows: readonly BackupCustomerRowForMatch[],
   orgs: readonly AutoMapOrgRow[],
 ): Map<string, BackupCustomerSuggestion> {
   const nameById = new Map(rows.map((r) => [r.id, r.vendorCustomerName]));
+  const claimedOrgIds = new Set(rows.flatMap((r) => (r.orgId ? [r.orgId] : [])));
+  const pendingCodeClaims = resolveAutoMappings(
+    rows
+      .filter((r) => r.orgId === null && r.mappingSource === null)
+      .map((r) => ({ id: r.id, vendorName: r.vendorCustomerName, vendorExternalCode: r.vendorExternalCode })),
+    orgs.filter((o) => !claimedOrgIds.has(o.id)),
+  );
+  for (const claim of pendingCodeClaims) claimedOrgIds.add(claim.orgId);
+
   return buildOrgSuggestions({
     records: rows.filter(isSuggestibleCustomer).map((r) => ({ id: r.id, name: r.vendorCustomerName })),
-    claimedOrgIds: new Set(rows.flatMap((r) => (r.orgId ? [r.orgId] : []))),
+    claimedOrgIds,
     orgs,
     describeRecord: (customerId) => ({ customerId, vendorCustomerName: nameById.get(customerId) ?? '' }),
   });

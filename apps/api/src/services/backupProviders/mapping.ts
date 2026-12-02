@@ -302,6 +302,7 @@ export async function acceptCustomerSuggestions(input: {
       .select({
         id: backupProviderCustomers.id,
         vendorCustomerName: backupProviderCustomers.vendorCustomerName,
+        vendorExternalCode: backupProviderCustomers.vendorExternalCode,
         orgId: backupProviderCustomers.orgId,
         mappingSource: backupProviderCustomers.mappingSource,
       })
@@ -351,8 +352,11 @@ export async function acceptCustomerSuggestions(input: {
     return results;
   });
 
-  // After the write, outside every DB context, as in `remapCustomer`: a failed
-  // enqueue is not a failed accept, and the scheduled sync still fills devices.
+  // Outside every DB context, as in `remapCustomer`. When called from a route
+  // this runs after the savepoint but BEFORE the request transaction commits,
+  // so a fast worker may still see the customers unmapped and store nothing;
+  // the scheduled sync then fills the devices. A failed enqueue is likewise
+  // not a failed accept.
   let syncJobId: string | null = null;
   try {
     syncJobId = await runOutsideDbContext(() => enqueueBackupProviderSync(connectionId));

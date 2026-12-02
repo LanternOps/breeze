@@ -185,15 +185,28 @@ describe("BackupProviderCustomerMapping name-match suggestions (#12933)", () => 
     });
   });
 
+  it("cannot submit an empty batch when the list reloads under an open review", () => {
+    const { rerender } = render(
+      <BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ suggestion: match })]} onChanged={onChanged} />,
+    );
+    fireEvent.click(screen.getByTestId("backup-mapping-review-suggestions"));
+    rerender(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ suggestion: null })]} onChanged={onChanged} />);
+    expect(screen.getByTestId("backup-mapping-review-confirm")).toBeDisabled();
+  });
+
   it("hides the review button when nothing is suggested", () => {
     render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ suggestion: ambiguous })]} onChanged={onChanged} />);
     expect(screen.queryByTestId("backup-mapping-review-suggestions")).toBeNull();
   });
 
-  it("reloads with a warning, not an error, when a suggestion changed under the user", async () => {
+  it.each([
+    [409, "NOT_SUGGESTED"],
+    [409, "ALREADY_MAPPED"],
+    [404, "NOT_FOUND"],
+  ])("reloads with a warning, not an error, on %s %s", async (status, code) => {
     fetchMock.mockResolvedValue({
-      ok: false, status: 409, statusText: "Conflict",
-      json: vi.fn().mockResolvedValue({ error: "changed", code: "NOT_SUGGESTED", customerIds: ["cust-1"] }),
+      ok: false, status, statusText: "Conflict",
+      json: vi.fn().mockResolvedValue({ error: "changed", code, customerIds: ["cust-1"] }),
     } as unknown as Response);
     render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ suggestion: match })]} onChanged={onChanged} />);
     fireEvent.click(screen.getByTestId("backup-mapping-suggestion-cust-1-accept"));

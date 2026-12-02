@@ -86,6 +86,7 @@ async function suggestionsFor(f: Fixture) {
       .select({
         id: backupProviderCustomers.id,
         vendorCustomerName: backupProviderCustomers.vendorCustomerName,
+        vendorExternalCode: backupProviderCustomers.vendorExternalCode,
         orgId: backupProviderCustomers.orgId,
         mappingSource: backupProviderCustomers.mappingSource,
       })
@@ -161,6 +162,31 @@ describe('backup provider customer suggestions (#12933)', () => {
 
     // A replay, or a second tab, can never move a mapped customer.
     expect(await refusal(f, [{ customerId: f.customers.acme, orgId: f.acme.id }])).toBe('ALREADY_MAPPED');
+  });
+
+  runDb('refuses both customers when two of them reach one org (contested)', async () => {
+    const f = await seed();
+    const [second] = await withSystemDbAccessContext(() => db.insert(backupProviderCustomers).values({
+      connectionId: f.connectionId,
+      partnerId: f.partnerA.id,
+      vendorCustomerId: `vc-${randomUUID().slice(0, 8)}`,
+      vendorCustomerName: 'Acme Inc.',
+    }).returning({ id: backupProviderCustomers.id }));
+    const suggestions = await suggestionsFor(f);
+    expect(suggestions.get(f.customers.acme)?.status).toBe('contested');
+    expect(suggestions.get(second!.id)?.status).toBe('contested');
+    expect(await refusal(f, [{ customerId: f.customers.acme, orgId: f.acme.id }])).toBe('NOT_SUGGESTED');
+    expect(await refusal(f, [{ customerId: second!.id, orgId: f.acme.id }])).toBe('NOT_SUGGESTED');
+  });
+
+  runDb('refuses a customer someone chose to keep unmapped', async () => {
+    const f = await seed();
+    await withSystemDbAccessContext(() => db.update(backupProviderCustomers)
+      .set({ mappingSource: 'manual_unmapped' })
+      .where(eq(backupProviderCustomers.id, f.customers.acme)));
+    expect((await suggestionsFor(f)).has(f.customers.acme)).toBe(false);
+    expect(await refusal(f, [{ customerId: f.customers.acme, orgId: f.acme.id }])).toBe('NOT_SUGGESTED');
+    expect(await customerRow(f.customers.acme)).toEqual({ orgId: null, mappingSource: 'manual_unmapped' });
   });
 
   runDb('refuses the whole batch when one item is not a current suggestion', async () => {
