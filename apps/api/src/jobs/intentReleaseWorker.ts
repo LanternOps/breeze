@@ -1,6 +1,11 @@
 import { Job, Worker } from 'bullmq';
-import { parseSweepTriggerKey, type AiAgentRecipients } from '@breeze/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import {
+  isWispWatchableOpKey,
+  parseSweepTriggerKey,
+  type AiAgentRecipients,
+  type WispDispatchDisposition,
+} from '@breeze/shared';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { actionIntents, type ActionIntent, type ActionIntentStatus } from '../db/schema/actionIntents';
 import { aiAgentRuns, aiAgents } from '../db/schema/aiAgents';
@@ -35,6 +40,11 @@ import {
   type OperatorReleaseOutcome,
 } from '../services/aiOperator/operatorReleaseLedger';
 import { canonicalPolicyKey } from '../services/actionIntents/canonicalPolicyKey';
+import { classifyWispDisposition, type WispDispositionEvidence } from '../services/actionIntents/wispDisposition';
+import { wispOperationLockKey } from '../services/wisp/effectIdentity';
+import { decideWispRestartRelease, readNewestServiceSample } from '../services/wisp/serviceChecks';
+import type { DeviceCommandReport } from '../services/commandQueue';
+import { mergeDeviceCommandReports } from '../services/deviceCommandReports';
 import { insertOpEvidence, intentEvidenceSourceId } from '../services/aiAgents/opEvidence';
 import { createIntentFixWatchRow, createSweepFixWatchRow } from '../services/aiAgents/fixWatch';
 import { isActEligibleSweepKind } from '../services/aiAgents/sweepSubjectProbe';
@@ -277,9 +287,16 @@ async function pauseIntentForRecoverableDenial(
   // puts the operation back to `reserved`, in the SAME transaction. Leaving it
   // `dispatched` would tell the reconciler an effect is in flight when the
   // claim was explicitly undone and the intent is claimable again.
+  //
+  // #12956 W02 (wave map C7 "Guard"): the reversal also clears the claim time
+  // the claim stamped. Nothing was sent, and the next claim stamps its own; a
+  // row that is later expired or cancelled from `approved` then reads as never
+  // claimed, so it does not hold its effect against the next proposal. The
+  // lifecycle trigger allows this only in system scope on a non-terminal row,
+  // which is what this CAS is.
   const won = isTaskLinkedIntent(intent)
     ? await revertTaskLinkedDispatchClaim(intent.id, code)
-    : await transitionIntent(intent.id, 'executing', 'approved');
+    : await transitionIntent(intent.id, 'executing', 'approved', { executionStartedAt: null });
   if (!won) return;
   const message = code === 'kill_switch_engaged'
     ? `[IntentReleaseWorker] intent ${intent.id} release paused — kill switch engaged`
@@ -391,7 +408,37 @@ export function isSessionRequiredForRelease(toolName: string): boolean {
 // dispatch — the writer contract test's whole point is the outbox
 // publication, not re-proving release/dispatch, which dispatchClaim's own
 // integration suite already covers.
-export type TerminalPatch = Pick<ActionIntentTransitionPatch, 'executedAt' | 'errorCode' | 'result'>;
+export type TerminalPatch = Pick<ActionIntentTransitionPatch, 'executedAt' | 'errorCode' | 'result'> & {
+  /**
+   * #12956 W02 (plan D4, wave map C7): whether a Wisp attempt's command was
+   * sent, written in the SAME statement as the status change (the lifecycle
+   * trigger refuses it anywhere else). Ignored — never written — for a row that
+   * is not a Wisp attempt. A Wisp terminal write without one records
+   * `indeterminate`: `not_dispatched` is only ever written from affirmative
+   * evidence.
+   */
+  wispDispatch?: WispDispatchDisposition;
+};
+
+/** A Wisp assessment attempt: the rows `wisp_dispatch` and the operation lock apply to. */
+function isWispAttempt(intent: Pick<ActionIntent, 'triggerKind'>): boolean {
+  return intent.triggerKind === 'wisp_assessment';
+}
+
+/**
+ * The op key a Wisp attempt's per-operation lock is taken on: the stored
+ * `wisp_op_key`, or, on a row written before W02 stored it, the same
+ * `canonicalPolicyKey` computed from the row's immutable arguments.
+ */
+function wispOpKeyFor(intent: Pick<ActionIntent, 'wispOpKey' | 'actionName' | 'arguments'>): string {
+  return intent.wispOpKey
+    ?? canonicalPolicyKey(intent.actionName, (intent.arguments ?? {}) as Record<string, unknown>);
+}
+
+/** The disposition a release-worker stop records, from the classifier. */
+function wispDispatchFor(evidence: WispDispositionEvidence): WispDispatchDisposition {
+  return classifyWispDisposition(evidence).disposition;
+}
 
 /**
  * True iff this terminal write represents an ATTEMPTED operation — the one
@@ -402,13 +449,28 @@ export type TerminalPatch = Pick<ActionIntentTransitionPatch, 'executedAt' | 'er
  * happened. `failIntent`'s `executed: true` option marks `execution_error`
  * and `secret_seal_invariant_violated` — "both of which mean a real attempt
  * was made … the earlier revalidation stops never touched execution" — and
- * the `tool_returned_error` and success CASes stamp it directly. There is
+ * the success CAS stamps it directly, and the `tool_returned_error` CAS does
+ * unless the command never left the server (`returnedErrorExecutedAt`). There is
  * deliberately no second, hand-maintained list of "which branches count":
  * a new terminal exit is classified by whether it stamps `executedAt`, so
  * the two can never drift apart.
  */
 function isAttemptedTerminal(patch: TerminalPatch): boolean {
   return patch.executedAt != null;
+}
+
+/**
+ * #12956 W02 review: the `executedAt` of the returned-error terminal write.
+ * A tool that returned ran, so it is stamped — except for a Wisp attempt the
+ * classifier found `not_dispatched` (its device-command report says
+ * `refused_before_send` / `no_row`): that command never left the server, so,
+ * like the claim-time refusal in `claimWispServiceRestart`, it is no attempt.
+ * No `executedAt` means no `failed` evidence and no `attempted_failure`
+ * demotion (`isAttemptedTerminal`). Every other disposition, and every row
+ * that is not a Wisp attempt (`wispDispatch` undefined), keeps the stamp.
+ */
+function returnedErrorExecutedAt(wispDispatch: WispDispatchDisposition | undefined): Date | null {
+  return wispDispatch === 'not_dispatched' ? null : new Date();
 }
 
 /**
@@ -592,6 +654,67 @@ async function recordIntentTerminalEvidence(
 }
 
 /**
+ * #12956 W02 Task 7 (plan D6/D7, wave map C7) — the fix watch of a released
+ * Wisp attempt, opened inside the terminal transaction (`tx`, the watch arm's
+ * own savepoint).
+ *
+ * Every condition is read from the CLAIMED row in this transaction, never from
+ * the object the worker loaded while the row was still `approved`: that object
+ * has no `execution_started_at` (the claim stamped it) and no `wisp_dispatch`
+ * (the terminal CAS just wrote it). The watch is opened only when:
+ *  - the row is `completed` with `wisp_dispatch = 'dispatched'` (an accepted
+ *    agent result; a failed or indeterminate attempt has no fix to verify);
+ *  - the claim time is on the row (verification reads `execution_started_at`
+ *    as the start of its window);
+ *  - the operation is watchable (`WISP_WATCHABLE_OP_KEYS`);
+ *  - the row still targets a device (`scope_device_id` tombstones to NULL);
+ *  - `arguments.serviceName` is a non-empty string.
+ *
+ * `subject_key` is `varchar(200)` and is for display and the existing CHECK
+ * only: it holds the first 200 characters of the name. Verification grades the
+ * name from the intent's immutable `arguments` and identifies a Wisp watch by
+ * its intent's `trigger_kind` (plan D2, R6).
+ */
+async function openWispFixWatch(
+  intent: ActionIntent,
+  anchor: IntentEvidenceAnchor,
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+): Promise<string | null> {
+  if (!isWispWatchableOpKey(anchor.opKey)) return null;
+  const [claimed] = await tx
+    .select({
+      status: actionIntents.status,
+      wispDispatch: actionIntents.wispDispatch,
+      executionStartedAt: actionIntents.executionStartedAt,
+      scopeDeviceId: actionIntents.scopeDeviceId,
+      arguments: actionIntents.arguments,
+    })
+    .from(actionIntents)
+    .where(and(eq(actionIntents.id, intent.id), eq(actionIntents.orgId, intent.orgId)))
+    .limit(1);
+  if (!claimed) return null;
+  if (claimed.status !== 'completed' || claimed.wispDispatch !== 'dispatched') return null;
+  if (claimed.executionStartedAt == null || !claimed.scopeDeviceId) return null;
+  const serviceName = (claimed.arguments as Record<string, unknown> | null)?.serviceName;
+  if (typeof serviceName !== 'string' || serviceName.length === 0) return null;
+
+  return createSweepFixWatchRow(
+    {
+      intentId: intent.id,
+      orgId: intent.orgId,
+      runId: anchor.runId,
+      agentId: anchor.agentId,
+      deviceId: claimed.scopeDeviceId,
+      subjectKind: 'service_down',
+      // Code points, as `varchar(200)` counts them (never a split surrogate pair).
+      subjectKey: Array.from(serviceName).slice(0, 200).join(''),
+      opKey: anchor.opKey,
+    },
+    tx,
+  );
+}
+
+/**
  * Opens the VERIFICATION episode for a successfully released intent (P2-5
  * Task 5, #4192 — closes #4206), in its OWN SAVEPOINT nested inside the
  * terminal CAS's transaction. Returns the watch id whose phase-1 job the
@@ -681,15 +804,15 @@ async function watchReleasedIntent(
 
       // #12956 W01 — the Wisp arm (wave map C1c), BETWEEN the sweep arm and
       // the unconditional credit. A released Wisp-origin intent earns no
-      // unverified evidence (spec §4.5): with no watch to grade it, it credits
-      // NOTHING and returns null, as the sweep arm does when its watch cannot
-      // be created. The fallback below is closed for `wisp_assessment` only;
-      // every other origin keeps it (closing it everywhere is a separate
-      // change, spec §8 decision 7). The `executed` row written by
-      // `recordIntentTerminalEvidence` is unaffected. W02 puts the fix-watch
-      // inside this arm.
+      // unverified evidence (spec §4.5): it credits NOTHING here, ever. The
+      // fallback below is closed for `wisp_assessment` only; every other
+      // origin keeps it (closing it everywhere is a separate change, spec §8
+      // decision 7). The `executed` row written by `recordIntentTerminalEvidence`
+      // is unaffected. W02 (#12956 Task 7) opens the fix watch that will grade
+      // it, for a watchable operation that was dispatched; otherwise, and when
+      // creation fails, it returns null as the sweep arm does.
       if (anchor.triggerKind === 'wisp_assessment') {
-        return null;
+        return openWispFixWatch(intent, anchor, tx);
       }
 
       await insertOpEvidence(
@@ -762,8 +885,23 @@ export async function terminalizeIntent(
   // binding's narrowed type.
   const pending: { demotion: NotifyDemotionInput | null } = { demotion: null };
 
+  // #12956 W02 (plan D4/D8, wave map C7): a Wisp attempt's terminal write
+  // takes the per-operation lock BEFORE its CAS, in this same system-context
+  // transaction (`transitionIntent` joins it), so suspension, the verdict and
+  // the acknowledgement see the attempt either before or after, never half.
+  // The disposition rides in the CAS's own UPDATE. Every other row is
+  // unchanged: no lock, and `wispDispatch` is never written for it.
+  const wisp = isWispAttempt(intent);
+  const { wispDispatch, ...statusPatch } = patch;
+  const casPatch: TerminalPatch = wisp ? { ...statusPatch, wispDispatch: wispDispatch ?? 'indeterminate' } : statusPatch;
+
   const won = await withSystemDbAccessContext(async () => {
-    const casWon = await transitionIntent(intent.id, 'executing', to, patch);
+    if (wisp) {
+      await db.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${wispOperationLockKey(intent.orgId, wispOpKeyFor(intent))}, 0))`,
+      );
+    }
+    const casWon = await transitionIntent(intent.id, 'executing', to, casPatch);
     if (!casWon) return false;
     // #5205 W05 (#5210), spec §6.3: the durable "this effect finished" wake —
     // the ONLY writer that publishes nothing today. `transitionIntent` opens
@@ -1028,10 +1166,18 @@ async function failIntent(
   const callerPayload = errorCode === CALLER_VERIFICATION_REQUIRED_CODE
     ? (options.details?.requiresCallerVerification as CallerRefusalPayload | undefined)
     : undefined;
+  // #12956 W02: `executed` is also the Wisp disposition's evidence. Not
+  // executed = a stop before the tool ran → `not_dispatched`; executed (a
+  // thrown tool, the secret guard after the tool ran) → `indeterminate`.
   const won = await terminalizeIntent(intent, 'failed', {
     errorCode,
     ...(options.executed ? { executedAt: new Date() } : {}),
     ...(callerPayload ? { result: callerRefusalFromPayload(callerPayload) } : {}),
+    wispDispatch: wispDispatchFor({
+      kind: !options.executed
+        ? 'not_run'
+        : errorCode === SECRET_SEAL_INVARIANT_VIOLATED_ERROR_CODE ? 'secret_guard_failed' : 'tool_threw',
+    }),
   });
   if (!won) {
     // Lost the race — e.g. the stale-executing reaper (jobs/intentExpiryReaper.ts)
@@ -1094,6 +1240,109 @@ export class FlowRunLeasedError extends Error {
     super(`flow run ${runId} is leased by a runner slice; release of intent ${intentId} will be retried`);
     this.name = 'FlowRunLeasedError';
   }
+}
+
+/** The op key whose Wisp release is decided by monitoring in its claim transaction. */
+const WISP_SERVICE_RESTART_OP_KEY = 'manage_services:restart';
+
+/** A Wisp `manage_services:restart` attempt (stored op key, or computed for a legacy row). */
+function isWispServiceRestart(intent: ActionIntent): boolean {
+  return isWispAttempt(intent) && wispOpKeyFor(intent) === WISP_SERVICE_RESTART_OP_KEY;
+}
+
+/** The database's clock (`clock_timestamp()`), to the millisecond. */
+async function databaseClockNow(): Promise<Date> {
+  const rows = (await db.execute(
+    sql`SELECT (extract(epoch FROM clock_timestamp()) * 1000)::float8 AS ms`,
+  )) as unknown as Array<{ ms: number | string }>;
+  const ms = Number(rows[0]?.ms);
+  if (!Number.isFinite(ms)) throw new Error('the database clock could not be read');
+  return new Date(ms);
+}
+
+type WispRestartClaim =
+  | { outcome: 'lost' }
+  | { outcome: 'admitted' }
+  | { outcome: 'refused'; errorCode: string };
+
+/**
+ * #12956 W02 Task 7 (plan D6, wave map C7 "Stale approval"; R1, R4, R10) —
+ * the claim of a Wisp service restart, and the check that decides whether it
+ * may be sent, in ONE system transaction.
+ *
+ * An approval can be hours old. The restart is sent only when monitoring shows
+ * the service stopped NOW: only a fresh `stopped` row admits it
+ * (`decideWispRestartRelease`). Otherwise the attempt ends here, before
+ * anything is sent: `failed` with `wisp_service_running` (a fresh `running`
+ * row) or `wisp_service_unconfirmed` (no fresh row, `error`, `not_found`, no
+ * device or no service name), `wisp_dispatch = 'not_dispatched'`.
+ *
+ * 1. The claim (`approved -> executing`, the release deadline folded in).
+ *    A LOST claim returns at once, INSIDE the transaction, before any read or
+ *    write (R1): another worker owns the attempt, and a loser that went on to
+ *    read monitoring could refuse — and terminalize — an attempt the winner is
+ *    in the middle of sending.
+ * 2. The bounded read (`readNewestServiceSample`, 2 s `statement_timeout`).
+ *    A timeout or any other fault is NOT caught: it rolls back the whole
+ *    transaction, the claim included, so the intent stays `approved` and the
+ *    job's retry claims it again (R10). Nothing is half-done: the claim and a
+ *    refusal commit together or not at all.
+ * 3. A refusal is written by `terminalizeIntent` (the operation lock before
+ *    the CAS, the disposition in the CAS's own statement, the terminal outbox
+ *    event), which JOINS this transaction. It writes no `executedAt`, so it
+ *    earns no evidence and demotes nothing, and its post-commit notification
+ *    step has nothing to send.
+ *
+ * Admitted: the claim commits and the release proceeds. A crash after this
+ * point leaves `executing`, which the stale-executing reaper ends
+ * `indeterminate` (Task 6). The claim time is `execution_started_at`, stamped
+ * from the database clock (`clock_timestamp()`) in the claim transaction; the
+ * stopped row that admitted the release is what verification later reads as
+ * proof that retention has not touched its window (plan D7).
+ */
+async function claimWispServiceRestart(intent: ActionIntent): Promise<WispRestartClaim> {
+  return withSystemDbAccessContext(async (): Promise<WispRestartClaim> => {
+    // #12956 W02 review: verification bounds its window by the claim time and
+    // compares it with check rows the DATABASE stamped, so the claim time is
+    // the database's clock too, never this worker's (which may drift). Read
+    // here (the clock, no row) and written by the claim itself, so the claim
+    // stays this function's one write to the row. Millisecond precision is
+    // enough: nothing is sent until the claim has committed.
+    const won = await transitionIntent(
+      intent.id,
+      'approved',
+      'executing',
+      { executedAt: null, executionStartedAt: await databaseClockNow() },
+      { requireNotExpired: 'release' },
+    );
+    // R1: nothing below runs for a worker that lost the claim.
+    if (!won) return { outcome: 'lost' };
+
+    const args = (intent.arguments ?? {}) as Record<string, unknown>;
+    const serviceName = typeof args.serviceName === 'string' && args.serviceName.length > 0 ? args.serviceName : null;
+    // `scope_device_id` is immutable except for its tombstone to NULL; a NULL
+    // (device gone) or a missing name has no check to read → unconfirmed.
+    const sample = intent.scopeDeviceId && serviceName
+      ? await readNewestServiceSample({ orgId: intent.orgId, deviceId: intent.scopeDeviceId, serviceName })
+      : null;
+    const decision = decideWispRestartRelease(sample);
+    if (decision.admit) return { outcome: 'admitted' };
+
+    const refused = await terminalizeIntent(intent, 'failed', {
+      errorCode: decision.errorCode,
+      wispDispatch: wispDispatchFor({ kind: 'not_run' }),
+    });
+    // This transaction holds the row it just claimed, so the CAS cannot lose.
+    // If it ever did, returning would COMMIT an `approved -> executing` claim
+    // with nothing sent and nothing ended (#12956 W02 review): throw instead,
+    // so the claim rolls back loudly and the job's retry claims it again.
+    if (!refused) {
+      throw new Error(
+        `Wisp restart claim of intent ${intent.id}: the refusal write (${decision.errorCode}) lost its CAS; the claim is rolled back`,
+      );
+    }
+    return { outcome: 'refused', errorCode: decision.errorCode };
+  });
 }
 
 /**
@@ -1276,6 +1525,16 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
         console.warn(message);
       }
     }
+  } else if (isWispServiceRestart(intent)) {
+    // #12956 W02 Task 7 (plan D6): the claim and the stale-approval check, one
+    // transaction. A refusal is already committed with its claim; report it
+    // the way `failIntent` reports a stop before the tool ran, and stop.
+    const claim = await claimWispServiceRestart(intent);
+    if (claim.outcome === 'refused') {
+      auditReleaseFailure(intent, claim.errorCode, { actionName: intent.actionName });
+      return;
+    }
+    claimed = claim.outcome === 'admitted';
   } else {
     claimed = await transitionIntent(
       intentId,
@@ -1575,6 +1834,19 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
     await operatorLedger?.finish(outcome);
   };
 
+  // #12956 W02 (R2): a Wisp attempt hands the handler a report callback. The
+  // handler and the shared command path (deviceCommandReports.ts) call it
+  // before the handler returns, so the report is held HERE before
+  // `executeTool` runs artifact capture, and before the truncation and
+  // `isReturnedToolError` below. `last` stands for every report the call made
+  // (`mergeDeviceCommandReports`: a later report of the same command replaces
+  // the earlier one; across commands the worst outcome stands). Every other
+  // intent passes nothing and its handler sees exactly today's context.
+  const deviceCommandReport: { last: DeviceCommandReport | null } = { last: null };
+  const reportDeviceCommand = isWispAttempt(intent)
+    ? (report: DeviceCommandReport): void => { deviceCommandReport.last = mergeDeviceCommandReports(deviceCommandReport.last, report); }
+    : undefined;
+
   let carrier: SecretToolResult | null = null;
   let rawResult: string;
   // Tool catalog W01 PR B (#5216): the AUTHORITATIVE failure signal for an
@@ -1686,6 +1958,7 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
               ...(mcpRelease && isTopologyAiToolName(intent.actionName)
                 ? { topologyBinding: { kind: 'mcp_site_key' as const } }
                 : {}),
+              ...(reportDeviceCommand ? { reportDeviceCommand } : {}),
               context: {
                 ...verifiedContext,
                 actionIntentId: intent.id,
@@ -1757,6 +2030,33 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
       return;
     }
     console.error(`[IntentReleaseWorker] tool execution threw for intent ${intent.id}:`, err);
+    // #12956 W02 (wave map C7 "Disposition"): a device-command report that
+    // arrived before the throw decides how a Wisp attempt ended. The handler
+    // reports before artifact capture, so this worker's own tool timeout
+    // firing during capture must not turn an agent's explicit failure into
+    // `indeterminate`. A report that reads as completed keeps the path below.
+    const reported = isWispAttempt(intent) && deviceCommandReport.last
+      ? classifyWispDisposition({
+        kind: 'tool_returned',
+        toolName: intent.actionName,
+        report: deviceCommandReport.last,
+        returnedError: false,
+      })
+      : null;
+    if (reported && 'status' in reported && reported.status === 'failed') {
+      const failed = await terminalizeIntent(intent, 'failed', {
+        executedAt: returnedErrorExecutedAt(reported.disposition),
+        errorCode: 'tool_returned_error',
+        wispDispatch: reported.disposition,
+      });
+      if (failed) {
+        auditReleaseFailure(intent, 'tool_returned_error', {
+          returnedError: true,
+          thrownAfterReport: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
     await failIntent(intent, 'execution_error', {
       details: { error: err instanceof Error ? err.message : String(err) },
       executed: true,
@@ -1795,7 +2095,24 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
   // `externalIsError` (when set) OVERRIDES both the heuristic and the
   // truncation guard — see its declaration. A truncated external error body is
   // still a failed release; it just stores `{truncated:true}` as its evidence.
-  const returnedToolError = externalIsError ?? (!truncated && isReturnedToolError(rawResult));
+  let returnedToolError = externalIsError ?? (!truncated && isReturnedToolError(rawResult));
+  // #12956 W02 (R2, R3; plan D4): a Wisp attempt is classified from typed
+  // evidence. For a tool that reports its device command (`manage_services`)
+  // the report alone decides both the disposition and completed vs failed —
+  // `returnedToolError` (the string heuristic, skipped past 64 KiB, blind to a
+  // failure carrying only `stderr`, and reading a captured artifact rather than
+  // the result) is passed only for any other tool, which has no report.
+  let wispDispatch: WispDispatchDisposition | undefined;
+  if (isWispAttempt(intent)) {
+    const decision = classifyWispDisposition({
+      kind: 'tool_returned',
+      toolName: intent.actionName,
+      report: deviceCommandReport.last,
+      returnedError: returnedToolError,
+    });
+    wispDispatch = decision.disposition;
+    returnedToolError = 'status' in decision && decision.status === 'failed';
+  }
   // B-W04: close the MCP-origin lifecycle (and #10129's Operator ledger) with
   // the release's own classification. A secret-bearing result is never
   // recorded on the ledger or the audit.
@@ -1815,9 +2132,10 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
     // is attempted, so a lost race cannot discard it (baseline §4).
     await persistTaskOperationOutcome(intent, storedResult, true);
     const failed = await terminalizeIntent(intent, 'failed', {
-      executedAt: new Date(),
+      executedAt: returnedErrorExecutedAt(wispDispatch),
       errorCode: 'tool_returned_error',
       result: storedResult,
+      wispDispatch,
     });
     if (failed) {
       auditReleaseFailure(intent, 'tool_returned_error', { returnedError: true });
@@ -1862,7 +2180,7 @@ export async function releaseApprovedIntent(intentId: string): Promise<void> {
   const completed = await terminalizeIntent(
     intent,
     'completed',
-    { executedAt: new Date(), result: finalResult },
+    { executedAt: new Date(), result: finalResult, wispDispatch },
     async (anchor) => {
       fixWatchId = await watchReleasedIntent(intent, anchor);
     },

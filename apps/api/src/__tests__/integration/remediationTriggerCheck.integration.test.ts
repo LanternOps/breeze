@@ -219,9 +219,9 @@ describe('remediation trigger CHECK constraints (live DB)', () => {
       return { ...fx, agentId: agent.id, runId: run.id };
     }
 
-    function insertIntent(fx: AgentFixture, overrides: Partial<NewActionIntent>) {
+    function insertIntent(fx: AgentFixture, overrides: Partial<NewActionIntent>, db: Pick<ReturnType<typeof getTestDb>, 'insert'> = getTestDb()) {
       const sfx = randomUUID().slice(0, 8);
-      return getTestDb().insert(actionIntents).values({
+      return db.insert(actionIntents).values({
         orgId: fx.orgId,
         partnerId: fx.partnerId,
         requestedByUserId: null,
@@ -324,7 +324,14 @@ describe('remediation trigger CHECK constraints (live DB)', () => {
       // predicate.
       for (const [ordinal, status] of ALL_STATUSES.entries()) {
         const key = `wisp-proposal:${fx.runId}:${ordinal + 1}`;
-        await insertIntent(fx, { ...row, idempotencyKey: key, status });
+        // A Wisp row that has already run (executing, completed, failed) is
+        // written only by system scope (action_intents_wisp_lifecycle_guard),
+        // so the first row of each status is inserted the way the release
+        // worker writes it.
+        await getTestDb().transaction(async (tx) => {
+          await tx.execute(sql`SELECT set_config('breeze.scope', 'system', true)`);
+          await insertIntent(fx, { ...row, idempotencyKey: key, status }, tx);
+        });
         await expectViolation(
           insertIntent(fx, { ...row, idempotencyKey: key, status: 'cancelled' }),
           '23505', 'action_intents_wisp_proposal_uq',

@@ -1143,6 +1143,11 @@
       "accepted": "Approuvé, en cours d’exécution : {{target}}",
       "done": "Wisp a fait : {{target}}",
       "failed": "Échec : {{target}}",
+      "not_run": {
+        "service_running": "Non exécuté : {{target}}. Le service était en cours d’exécution au moment de l’approbation.",
+        "unconfirmed": "Non exécuté : {{target}}. La supervision n’a pas pu confirmer que le service était arrêté juste avant l’exécution.",
+        "other": "Non exécuté : {{target}}. Breeze l’a arrêté avant l’exécution, donc rien n’a été envoyé."
+      },
       "declined": "Refusé : {{target}}",
       "expired": "Non décidé à temps : {{target}}",
       "withdrawn": "Retiré : {{target}}",
@@ -1166,6 +1171,13 @@
         "effect_unpinnable": "Ce que cela modifierait n’a pas pu être déterminé.",
         "script_not_runnable": "Le script proposé ne peut pas être exécuté.",
         "create_refused": "Breeze a refusé de créer l’approbation."
+      },
+      "verification": {
+        "checking": "Wisp a fait ceci : {{target}}. Vérification en cours pour savoir si cela a tenu.",
+        "held": "Wisp a fait ceci : {{target}}. Cela a tenu.",
+        "did_not_hold": "Wisp a fait ceci : {{target}}. Cela n’a pas tenu : le problème est revenu.",
+        "unknown": "Wisp a fait ceci : {{target}}. Breeze n’a pas pu déterminer si cela a tenu.",
+        "not_checked": "Wisp a fait ceci : {{target}}. Breeze ne peut pas vérifier ce type de correction."
       }
     },
     "review": {

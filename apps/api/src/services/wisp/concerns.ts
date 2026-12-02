@@ -21,7 +21,10 @@ import {
   CONCERN_PATTERN_EVIDENCE_KEY,
   LIVE_CONCERN_STATUSES,
   deriveConcernProposalState,
+  deriveProposalVerification,
+  isWispWatchableOpKey,
   parseWispClosedErrorCode,
+  wispNotRunReason,
   type Concern,
   type ConcernProposal,
   type ConcernRecipientState,
@@ -32,10 +35,12 @@ import {
 import { isPgUniqueViolation, pgErrorConstraint } from '@breeze/shared/pgErrors';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction } from '../../db';
 import { actionIntents } from '../../db/schema/actionIntents';
+import { aiAgentFixWatches } from '../../db/schema/aiAgentFixWatches';
 import { approvalRequests } from '../../db/schema/approvals';
 import { wispConcernRecipients, wispConcerns, type WispConcernRecipientRow, type WispConcernRow } from '../../db/schema/wispConcerns';
 import { wispGrants } from '../../db/schema/wisp';
 import { buildActionLabel } from '../actionIntents/actionLabel';
+import { resolveActionForTool } from '../aiToolActionKey';
 import { captureException } from '../sentry';
 import {
   CeilingViolationError,
@@ -609,6 +614,21 @@ type ProposalIntentRow = {
   targetSummary: string;
   statusChangedAt: Date | null;
   createdAt: Date;
+  /** W02: the written verdict (`held` / `did_not_hold` / `unknown`), or null. */
+  wispVerification: string | null;
+  /** W02: `canonicalPolicyKey` stamped at insert; null on a row written before the keys. */
+  wispOpKey: string | null;
+};
+
+/**
+ * W02 (wave map C8): what a shown intent's card needs beyond the intent row:
+ * its label, and, for a `done` intent only, its fix watch's state and whether
+ * its operation is one Wisp watches.
+ */
+type ProposalExtras = {
+  actionLabel: string;
+  watchState: string | null;
+  watchable: boolean;
 };
 
 /** The raw `evidence.approvalIntentId` when it is a well-formed uuid; anything else links nothing. */
@@ -646,14 +666,36 @@ function decidedByOf(intent: Pick<ProposalIntentRow, 'decidedVia' | 'decidedByUs
  * alone; the stored `target_summary` ("Target not resolved" or a device name)
  * is never used.
  */
-function storedIntentActionLabel(actionName: string, args: unknown): string {
-  const input = typeof args === 'object' && args !== null && !Array.isArray(args) ? args as Record<string, unknown> : {};
-  return buildActionLabel({ toolName: actionName, input });
+function storedArguments(args: unknown): Record<string, unknown> {
+  return typeof args === 'object' && args !== null && !Array.isArray(args) ? args as Record<string, unknown> : {};
 }
 
-function toProposal(intent: ProposalIntentRow, actionLabel: string): ConcernProposal {
-  const state = deriveConcernProposalState({ status: intent.status, errorCode: intent.errorCode });
+function storedIntentActionLabel(actionName: string, args: unknown): string {
+  return buildActionLabel({ toolName: actionName, input: storedArguments(args) });
+}
+
+/**
+ * The operation key of a stored intent written before `wisp_op_key`: exactly
+ * `canonicalPolicyKey` (actionIntents/canonicalPolicyKey.ts), the function the
+ * writers stamp the key with, over the same leaf resolver. Not imported from
+ * there: that module reads the resolver through aiGuardrails, whose import
+ * graph reaches this module again through the concern tools. concerns.test.ts
+ * pins the two equal.
+ */
+export function storedIntentOpKey(actionName: string, args: unknown): string {
+  const action = resolveActionForTool(actionName, storedArguments(args));
+  return action ? `${actionName}:${action}` : actionName;
+}
+
+/** The card state of a read intent. */
+function proposalStateOf(intent: Pick<ProposalIntentRow, 'status' | 'errorCode'>): ConcernProposal['state'] {
+  return deriveConcernProposalState({ status: intent.status, errorCode: intent.errorCode });
+}
+
+function toProposal(intent: ProposalIntentRow, extras: ProposalExtras): ConcernProposal {
+  const state = proposalStateOf(intent);
   const closed = state === 'refused' ? parseWispClosedErrorCode(intent.errorCode) : null;
+  const { actionLabel } = extras;
   return {
     intentId: intent.id,
     state,
@@ -663,6 +705,14 @@ function toProposal(intent: ProposalIntentRow, actionLabel: string): ConcernProp
     decidedBy: decidedByOf(intent),
     refusal: closed?.kind === 'refused' ? closed.code : null,
     at: (intent.statusChangedAt ?? intent.createdAt).toISOString(),
+    // W02: null unless done (deriveProposalVerification gates on the state).
+    verification: deriveProposalVerification({
+      state,
+      verdict: intent.wispVerification,
+      watchState: extras.watchState,
+      watchable: extras.watchable,
+    }),
+    notRun: state === 'not_run' ? wispNotRunReason(intent.errorCode) : null,
   };
 }
 
@@ -674,10 +724,10 @@ function toProposal(intent: ProposalIntentRow, actionLabel: string): ConcernProp
 function toConcern(
   c: WispConcernRow,
   r: WispConcernRecipientRow | null,
-  shown?: { intent: ProposalIntentRow; actionLabel: string },
+  shown?: { intent: ProposalIntentRow; extras: ProposalExtras },
 ): Concern {
   const evidence = (c.evidence ?? {}) as Record<string, unknown>;
-  const proposal = shown ? toProposal(shown.intent, shown.actionLabel) : null;
+  const proposal = shown ? toProposal(shown.intent, shown.extras) : null;
   return {
     id: c.id,
     partnerId: c.partnerId,
@@ -745,7 +795,7 @@ function shownIntent(c: WispConcernRow, byId: ReadonlyMap<string, ProposalIntent
 }
 
 async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: number): Promise<Concern[]> {
-  const { rows, byId, labels } = await inSystemContext(async () => {
+  const { rows, byId, labels, watchStates, watchable } = await inSystemContext(async () => {
     const rows = await db
       .select({ c: wispConcerns, r: wispConcernRecipients })
       .from(wispConcerns)
@@ -756,9 +806,15 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
       .where(where)
       .orderBy(severityRank, desc(wispConcerns.updatedAt))
       .limit(limit);
-    // One read for every linked proposal (wave map C8), in the same system context.
+    // One read for every linked proposal (wave map C8), in the same system
+    // context, with each proposal's fix watch (at most one per intent: the
+    // partial unique index on intent_id) joined in the same statement. The
+    // verdict and the watch's terminal state commit together, so one snapshot
+    // never shows a terminal watch without its verdict. The join pins the
+    // watch to the intent's org: the composite FK already ties them, so it
+    // only refuses what should not exist.
     const ids = [...new Set(rows.map((row) => linkedIntentId(row.c)).filter((id): id is string => id !== null))];
-    const intents: ProposalIntentRow[] = ids.length === 0 ? [] : await db
+    const intentRows = ids.length === 0 ? [] : await db
       .select({
         id: actionIntents.id,
         orgId: actionIntents.orgId,
@@ -770,10 +826,22 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
         targetSummary: actionIntents.targetSummary,
         statusChangedAt: actionIntents.statusChangedAt,
         createdAt: actionIntents.createdAt,
+        wispVerification: actionIntents.wispVerification,
+        wispOpKey: actionIntents.wispOpKey,
+        watchState: aiAgentFixWatches.state,
       })
       .from(actionIntents)
+      .leftJoin(aiAgentFixWatches, and(
+        eq(aiAgentFixWatches.intentId, actionIntents.id),
+        eq(aiAgentFixWatches.orgId, actionIntents.orgId),
+      ))
       .where(inArray(actionIntents.id, ids));
-    const byId = new Map(intents.map((i) => [i.id, i]));
+    const byId = new Map<string, ProposalIntentRow>();
+    const watchStateById = new Map<string, string>();
+    for (const { watchState, ...intent } of intentRows) {
+      byId.set(intent.id, intent);
+      if (watchState !== null) watchStateById.set(intent.id, watchState);
+    }
     // #12978: each SHOWN intent's action label (wave map C8), only for intents
     // org-checked above; an intent of another org is never part of either
     // read. An intent that reached a person has approval requests, and their
@@ -789,17 +857,43 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
     const labels = new Map<string, string>();
     for (const l of labelRows) if (l.intentId && l.actionLabel) labels.set(l.intentId, l.actionLabel);
     const unlabelled = shownIds.filter((id) => !labels.has(id));
-    const argumentRows = unlabelled.length === 0 ? [] : await db
+    // W02 (wave map C8): only a done card shows verification. A done intent
+    // written before the keys (no wisp_op_key) has its operation read from its
+    // stored arguments (storedIntentOpKey), so its arguments are read too,
+    // still only for a shown intent.
+    const doneIds = shownIds.filter((id) => proposalStateOf(byId.get(id)!) === 'done');
+    const keyless = doneIds.filter((id) => byId.get(id)!.wispOpKey === null && labels.has(id));
+    const argumentIds = [...unlabelled, ...keyless];
+    const argumentRows = argumentIds.length === 0 ? [] : await db
       .select({ id: actionIntents.id, arguments: actionIntents.arguments })
       .from(actionIntents)
-      .where(inArray(actionIntents.id, unlabelled));
+      .where(inArray(actionIntents.id, argumentIds));
     const argumentsById = new Map(argumentRows.map((a) => [a.id, a.arguments]));
     for (const id of unlabelled) labels.set(id, storedIntentActionLabel(byId.get(id)!.actionName, argumentsById.get(id)));
-    return { rows, byId, labels };
+    const watchable = new Map<string, boolean>();
+    for (const id of doneIds) {
+      const intent = byId.get(id)!;
+      const opKey = intent.wispOpKey ?? storedIntentOpKey(intent.actionName, argumentsById.get(id));
+      watchable.set(id, isWispWatchableOpKey(opKey));
+    }
+    // Only a done intent's watch is shown (read with the intent above).
+    const watchStates = new Map<string, string>();
+    for (const id of doneIds) {
+      const state = watchStateById.get(id);
+      if (state !== undefined) watchStates.set(id, state);
+    }
+    return { rows, byId, labels, watchStates, watchable };
   });
   return rows.map((row) => {
     const intent = shownIntent(row.c, byId);
-    return toConcern(row.c, row.r, intent ? { intent, actionLabel: labels.get(intent.id)! } : undefined);
+    return toConcern(row.c, row.r, intent ? {
+      intent,
+      extras: {
+        actionLabel: labels.get(intent.id)!,
+        watchState: watchStates.get(intent.id) ?? null,
+        watchable: watchable.get(intent.id) ?? false,
+      },
+    } : undefined);
   });
 }
 

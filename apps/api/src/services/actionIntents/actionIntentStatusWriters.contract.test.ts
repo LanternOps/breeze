@@ -104,6 +104,10 @@ const WRITERS: Record<string, Entry> = {
   'apps/api/src/jobs/intentReleaseWorker.ts::terminalizeIntent': {
     c1: 'row 8 caller (executing -> completed/failed)', from: ['executing'], sites: 1, writes: ['status'],
   },
+  // #12956 W02 (D6): the Wisp restart claim, one transaction with the stale-approval read.
+  'apps/api/src/jobs/intentReleaseWorker.ts::claimWispServiceRestart': {
+    c1: 'row 8 caller (approved -> executing; Wisp restart claim, W02 D6)', from: ['approved'], sites: 1, writes: ['status'],
+  },
   'apps/api/src/jobs/intentReleaseWorker.ts::releaseApprovedIntent': {
     c1: 'row 8 caller (approved -> executing)', from: ['approved'], sites: 1, writes: ['status'],
   },
@@ -146,11 +150,25 @@ const WRITERS: Record<string, Entry> = {
   'apps/api/src/jobs/intentExpiryReaper.ts::reapStaleExecutingIntents': {
     c1: 'row 15 (stale-executing reaper)', from: ['executing'], sites: 1, writes: ['status', 'error_code'],
   },
+  // #12956 W02: the same reap for Wisp attempts, one operation group per transaction
+  // (reapStaleExecutingWispIntents → reapWispGroup), under the per-operation lock, recording the disposition.
+  'apps/api/src/jobs/intentExpiryReaper.ts::reapWispGroup': {
+    c1: 'row 15 (stale-executing reaper, Wisp attempts)', from: ['executing'], sites: 1,
+    writes: ['status', 'error_code', 'wisp_dispatch'],
+  },
   'apps/api/src/services/actionIntents/intentExpiry.ts::closeOutUndecidedIntent': {
     c1: 'row 16 (closeOutUndecidedIntent)', from: ['pending_approval'], sites: 1, writes: ['status'],
   },
 
   // ---- writers that change no status (wave map C1, "without changing its status") ----
+  // #12956 W02 (D7): the fix watch's verdict on a completed Wisp attempt; the lifecycle trigger stamps wisp_verified_at.
+  'apps/api/src/services/wisp/serviceVerification.ts::stampWispVerdict': {
+    c1: 'non-status writer: wisp_verification', from: 'any', sites: 1, writes: ['wisp_verification'],
+  },
+  // #12956 W02: a person's acknowledgement of adverse Wisp attempts (wave map C7); the lifecycle trigger stamps wisp_ack_at.
+  'apps/api/src/services/wisp/operationSuspension.ts::acknowledgeWispAttempts': {
+    c1: 'non-status writer: wisp_ack_by_user_id, wisp_ack_reason', from: 'any', sites: 1, writes: ['wisp_ack_by_user_id', 'wisp_ack_reason'],
+  },
   'apps/api/src/jobs/aiToolOutputRetention.ts::nullIntentResultsBatch': {
     c1: 'non-status writer: result', from: 'any', sites: 1, writes: ['result'],
   },

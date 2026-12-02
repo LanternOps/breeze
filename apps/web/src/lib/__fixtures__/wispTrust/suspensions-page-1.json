@@ -1,0 +1,363 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "items": [
+        {
+          "intentId": "4af19f1a-e2e7-41cf-95ee-0bc1e9878fd3",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.018100Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "6eb05717-e806-4176-8262-3ff6a0f4e94e",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.021514Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "8cbffd82-698b-4385-a475-4a3d246c84ec",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.026473Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "bfc67714-04b8-4fc1-a73d-c10a042b3e7f",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.029776Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "e7f7b81f-79db-4e09-b405-b77397317628",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.032853Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "30ac1bcc-9037-42f9-9349-0defedb26022",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.036228Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "3336d961-15df-44e0-a158-54c5f6fb7bc2",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.039198Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "09cf7936-2c16-4f4d-b901-1ab1d92838bc",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.042458Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "7cd8c4b7-4a1d-4ab2-87e9-242bea7998ef",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.045834Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "81c1952c-3949-4e70-8b37-b7fe826d39ea",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.048999Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "b36551f2-5690-4e30-bb67-36a8d0e3c2ae",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.052193Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "0950cebd-95aa-4a01-8773-d3aa79d6aed0",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.055092Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "0ccdd687-b5f0-4854-b383-3e6a9fbcb23f",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.058134Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "880b06e3-6980-49a1-8869-efa2c6f9b08c",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.061136Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "9dbca31e-e0de-4216-869d-966928b2f01d",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.064652Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "ccb5f5bc-806e-4699-bb37-faa20ff29ecc",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.068004Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "8ed6e300-46e0-4d3d-9723-0d52cd36e763",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.071929Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "5236e283-bbdc-4174-a9c1-ec638dbf7544",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.075317Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "a4c673ec-d144-464e-9db1-69f2b9c17510",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.078290Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "35e29a7e-a2a2-4e2b-8cb2-45c2e2f54f35",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.081263Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "8cd7374b-45eb-4a6f-9bcf-8e990e80c6a7",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.084077Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "8a486cee-2f8a-4384-ae74-ba0897d172b4",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.088793Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "421306f9-a085-42b8-b32e-d92fcdc967d5",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.091786Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "00e627d2-b381-4e96-83aa-68c239748070",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.094662Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "0258c3ce-c8ed-44dd-859e-efea96192f41",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.097688Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "7fa4d26c-26ae-4246-9f0f-e1ebd0ffa3b9",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.100610Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "089f8408-2bf5-41ee-9158-bf42b1c0d657",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.103643Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "89e29e6d-9efa-4559-ab4b-730e57503bc4",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.106576Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "2ea8c485-1311-4c62-97cd-c2f7b406d5b7",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.109819Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "05f99e0f-6c6c-4285-9658-6073fcf85791",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.113087Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "7727e772-cd21-434f-bfbf-52735afbf836",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.116187Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "60c022ae-71ad-4600-aeb8-87b3adbb1cdf",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.119325Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "6632489d-2737-4a8a-a973-57c039c5db02",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.122261Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "63d8b780-9137-4d46-9030-aa9efff4de17",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.125312Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "4b5b4c89-0d9b-4fc8-85da-d7d81c0f6d9c",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.128182Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "eafbf240-3e92-4204-8395-256761e260a2",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.130975Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "f2b240c7-e9b9-4a55-8c88-78661424b7a8",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.134167Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "212a69e3-1866-4ed3-8024-7399e8bbc3a7",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.137139Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "7cad51f1-84b5-4a0f-aa17-5f522c385c13",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.140055Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "cd0ea19c-6abc-468f-94ac-ed19f56a4250",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.143995Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "e06a0079-6f76-4759-a6e3-fb9368ca5a5c",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.148660Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "457f7af0-756b-489c-9ebb-090a6090c2b0",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.151826Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "6c355bf1-0552-4c9f-80cc-a1f2f6b4a970",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.157104Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "c5ab3848-ba15-4fed-b7ee-eff2cd16b5bc",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.159942Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "df8fbb75-72dd-4b6e-86ac-a0d764ade3d4",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.162814Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "a7a84091-7d36-4ef2-b163-30a804b35b77",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.165743Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "891200d6-0505-4bce-b966-7afb4fb46dfd",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.168593Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "1b4fc3ca-4d49-4a1d-b48e-f1e041a5d6d1",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.171439Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "43d0cdf6-db2c-4ab9-915e-0aaf83436b62",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.174399Z",
+          "deviceName": "Front desk PC"
+        },
+        {
+          "intentId": "f75bf5ba-2b63-49a8-ac2d-3a1ca324c770",
+          "opKey": "manage_services:restart",
+          "kind": "failed",
+          "adverseAt": "2026-12-01T22:32:12.177436Z",
+          "deviceName": "Front desk PC"
+        }
+      ],
+      "next": {
+        "adverseAt": "2026-12-01T22:32:12.177436Z",
+        "intentId": "f75bf5ba-2b63-49a8-ac2d-3a1ca324c770"
+      }
+    }
+  }
+}

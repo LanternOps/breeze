@@ -3663,6 +3663,103 @@
         }
       }
     },
+    "wispTrust": {
+      "title": "Lo que Wisp propuso",
+      "intro": "Lo que Wisp propuso en esta organización, quién lo aceptó y si las correcciones funcionaron. Lea esto antes de dejar que Wisp haga más por su cuenta.",
+      "noOrg": "Elija una organización para ver lo que Wisp propuso allí.",
+      "withheld": "El registro de Wisp solo se muestra a quienes pueden ver toda la organización.",
+      "loading": "Cargando el registro de Wisp…",
+      "error": "No se pudo cargar el registro de Wisp.",
+      "retry": "Reintentar",
+      "empty": "Wisp no propuso nada en esta organización en este periodo.",
+      "totals": "Todos los tipos de corrección",
+      "pausedBadge": "En pausa",
+      "unclassified": "Propuestas anteriores que no se pudieron clasificar por tipo de corrección: {{n}}.",
+      "legacyOmitted": "Propuestas anteriores que no se cuentan aquí: {{n}}.",
+      "droppedOperations": "Tipos de corrección que no se pudieron mostrar: {{n}}. Los totales los siguen contando.",
+      "groups": {
+        "proposals": "Propuestas",
+        "outcomes": "Qué pasó",
+        "held": "Si las correcciones funcionaron"
+      },
+      "columns": {
+        "proposed": "Propuestas",
+        "notSent": "No enviadas (solo registro o retenidas)",
+        "awaitingApproval": "Esperando aprobación",
+        "acceptedByPerson": "Aprobadas por una persona",
+        "acceptedByPolicy": "Aprobadas por política",
+        "declined": "Rechazadas",
+        "expiredOrWithdrawn": "Vencidas o retiradas",
+        "done": "Hechas",
+        "failed": "Fallaron después de enviarse",
+        "indeterminate": "Pudo ejecutarse; no volvió ningún resultado",
+        "notRunRunning": "No se ejecutó: el servicio estaba en ejecución",
+        "notRunUnconfirmed": "No se ejecutó: no se pudo confirmar que el servicio estuviera caído",
+        "notRunOther": "Aprobado, no se ejecutó por otro motivo",
+        "held": "Funcionaron",
+        "didNotHold": "No funcionaron",
+        "unknown": "No se pudo determinar",
+        "checking": "Aún en comprobación",
+        "notChecked": "No se pueden comprobar"
+      },
+      "operation": {
+        "restartService": "Reiniciar un servicio",
+        "other": "Otra corrección {{n}}"
+      },
+      "bar": {
+        "progress": "{{verified}} de {{bar}} correcciones verificadas a partir de las evaluaciones propias de Wisp, en los últimos 30 días.",
+        "promoted": "Las personas aprobaron esta corrección para que se decida por política.",
+        "blocked": {
+          "not_policy_decidable": "La política nunca decide este tipo de corrección.",
+          "needs_partner_baseline": "Primero necesita una línea base definida para cada organización.",
+          "has_failures": "Retenida: un intento reciente falló o no funcionó.",
+          "below_assessment_threshold": "Todavía no hay suficientes correcciones verificadas.",
+          "too_recent": "La primera corrección verificada es demasiado reciente."
+        }
+      },
+      "suspended": {
+        "heading": "Correcciones en pausa",
+        "label": "En pausa: una corrección que Wisp ejecutó aquí falló o no funcionó. Wisp no la aplicará por su cuenta hasta que alguien revise las fallas.",
+        "failed": "Falló después de enviarse, en {{device}}, {{when}}",
+        "didNotHold": "No funcionó, en {{device}}, {{when}}",
+        "unknownDevice": "un dispositivo que ya no aparece en la lista",
+        "none": "Ninguna corrección está en pausa.",
+        "error": "No se pudieron cargar las correcciones en pausa.",
+        "incomplete": "Algunas correcciones en pausa no se pudieron mostrar. Vuelve a intentarlo antes de decidir.",
+        "more": "Mostrar más",
+        "moreError": "No se pudo cargar más. Inténtelo de nuevo."
+      },
+      "ack": {
+        "button": "Reconocer {{n}} seleccionadas",
+        "max": "Solo puede reconocer {{max}} a la vez.",
+        "title": "Reconocer fallas",
+        "body": "Al reconocer estas fallas, la política de Wisp podrá volver a considerar esta corrección. No se aplica nada ahora. Indique qué revisó.",
+        "listHeading": "Está reconociendo:",
+        "reasonLabel": "Qué revisó",
+        "code": "Código de su aplicación de autenticación",
+        "passkey": "Breeze le pedirá su passkey al confirmar.",
+        "noFactor": "Reconocer fallas requiere un segundo factor. Configure uno primero.",
+        "profileLink": "Abrir su perfil",
+        "confirm": "Reconocer",
+        "confirming": "Reconociendo…",
+        "cancel": "Cancelar",
+        "success": "Fallas reconocidas.",
+        "failed": "No se pudieron reconocer estas fallas.",
+        "stepUp": "Breeze necesita que confirme otra vez que es usted. Inténtelo de nuevo.",
+        "changed": "Algo cambió desde que abrió esta lista. Vuelva a cargarla y revísela de nuevo.",
+        "reload": "Volver a cargar la lista",
+        "invalidCode": "Ese código no funcionó. Ingrese uno nuevo.",
+        "stepUpUnavailable": "Breeze no pudo confirmar que es usted. Inténtelo de nuevo.",
+        "done": "Reconocidas: {{n}}.",
+        "sentUnread": "Enviado. La lista de abajo es lo que Breeze tiene ahora.",
+        "alreadyAcknowledged": "Otra persona ya había reconocido {{n}} de ellas.",
+        "stillSuspended": "Esta corrección sigue en pausa: aún hay otras fallas por revisar.",
+        "twoFactorOff": "Reconocer fallas requiere la autenticación de dos factores, que no está disponible en este servidor.",
+        "reasonCount": "{{n}} de {{max}} caracteres",
+        "noWrite": "Solo las personas que pueden administrar agentes de IA pueden reconocer estas fallas.",
+        "systemScope": "Las fallas se reconocen desde una sesión de organización o de partner, no desde una sesión de sistema."
+      }
+    },
     "graduation": {
       "title": "Graduación",
       "description": "Lo que este agente demostró en los últimos 30 días, operación por operación, y si esa evidencia alcanza para pedir ejecución preautorizada.",

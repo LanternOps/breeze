@@ -1,0 +1,17 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "items": [
+        {
+          "intentId": "c4f425e5-1a55-4739-acc9-e0a634b63cd8",
+          "opKey": "manage_services:restart",
+          "kind": "did_not_hold",
+          "adverseAt": "2026-12-01T22:32:12.182488Z",
+          "deviceName": "Front desk PC"
+        }
+      ],
+      "next": null
+    }
+  }
+}

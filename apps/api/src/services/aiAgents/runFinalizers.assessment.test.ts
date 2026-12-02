@@ -747,6 +747,86 @@ describe('finalizeAssessment (Wisp W05b)', () => {
     });
   });
 
+  // #12956 W02 Task 5 (wave map C7 "Guard", plan D5): a writer that finds a
+  // same-effect holder stores nothing and returns the holder. The finalizer
+  // records `effect_guarded`, links the concern to the holder, and never
+  // counts the holder as a card this run minted (it is another run's row).
+  describe('a guarded proposal links its concern to the holder (W02, wave map C7)', () => {
+    const DEV = '00000000-0000-4000-8000-0000000000d2';
+    const HOLDER = '00000000-0000-4000-8000-0000000000e1';
+    const restart = (concernId?: string): ProposeActionInput => ({
+      toolName: 'manage_services', input: { deviceId: DEV, action: 'restart', serviceName: 'Spooler' }, reason: 'restart the spooler',
+      ...(concernId ? { concernId } : {}),
+    });
+    let result: LoopResult;
+    const finalize = async (o: Partial<AssessmentOutcome>) => {
+      result = makeResult(calls(o));
+      return finalizeAssessment(makeCtx(), result);
+    };
+    /** createActionIntent's guarded result: the holder's snapshot, nothing stored. */
+    const guardedBy = (status: string) => ({
+      id: HOLDER, status, replayed: true, approvalRequestIds: [], fanOutUserIds: [],
+      effectGuardedBy: { intentId: HOLDER, status },
+    });
+
+    beforeEach(() => {
+      resolveProposalDeviceTarget.mockResolvedValue({ kind: 'device', deviceId: DEV, displayName: 'K' });
+    });
+
+    it('a guarded card is recorded effect_guarded, linked to the holder, and not counted as a card', async () => {
+      // The holder is another run's pending card: the status alone would read as a new card.
+      createActionIntent.mockResolvedValue(guardedBy('pending_approval'));
+      expect(await finalize({ proposedActions: [restart(C1)] })).toBeNull();
+      expect(result.intentIds).toEqual([]);
+      expect(result.outcome.assessmentSkipped).toEqual(['effect_guarded']);
+      expect(concerns.updateConcern).toHaveBeenCalledWith(C1, { evidence: { ticketNumber: 'T-1', approvalIntentId: HOLDER } });
+      expect(recordRefusedProposal).not.toHaveBeenCalled();
+    });
+
+    it.each(['approved', 'executing', 'completed', 'cancelled'])('a guarded proposal whose holder is %s is linked, never counted', async (status) => {
+      createActionIntent.mockResolvedValue(guardedBy(status));
+      await finalize({ proposedActions: [restart(C1)] });
+      expect(result.intentIds).toEqual([]);
+      expect(result.outcome.assessmentSkipped).toEqual(['effect_guarded']);
+      expect(concerns.updateConcern).toHaveBeenCalledWith(C1, { evidence: expect.objectContaining({ approvalIntentId: HOLDER }) });
+    });
+
+    it('a guarded refusal (target resolved) is recorded effect_guarded and linked to the holder', async () => {
+      createActionIntent.mockRejectedValue(new ActionIntentError('scope', 'scope_argument_mismatch'));
+      recordRefusedProposal.mockResolvedValue({ id: HOLDER, replayed: true, effectGuardedBy: { intentId: HOLDER, status: 'executing' } });
+      expect(await finalize({ proposedActions: [restart(C1)] })).toBeNull();
+      expect(recordRefusedProposal).toHaveBeenCalledWith(expect.objectContaining({ refusal: 'scope_argument_mismatch', target: { deviceId: DEV, displayName: 'K' } }));
+      expect(result.intentIds).toEqual([]);
+      expect(result.outcome.assessmentSkipped).toEqual(['effect_guarded']);
+      expect(concerns.updateConcern).toHaveBeenCalledWith(C1, { evidence: { ticketNumber: 'T-1', approvalIntentId: HOLDER } });
+    });
+
+    it('a guarded proposal with no concern links nothing and is still recorded', async () => {
+      createActionIntent.mockResolvedValue(guardedBy('pending_approval'));
+      await finalize({ proposedActions: [restart()] });
+      expect(concerns.updateConcern).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ evidence: expect.anything() }));
+      expect(result.intentIds).toEqual([]);
+      expect(result.outcome.assessmentSkipped).toEqual(['effect_guarded']);
+    });
+
+    it('the holder is not a card this run minted: a nudge naming it is trusted only as the concern\'s own card', async () => {
+      createActionIntent.mockResolvedValue(guardedBy('pending_approval'));
+      await finalize({
+        proposedActions: [restart(C1)],
+        nudges: [{ concernId: C1, nextStep: 'x', approvalIntentId: HOLDER }],
+      });
+      // The (mocked) concern's wire link is null, so only "minted by this run" could admit the holder.
+      expect(notifyUser).toHaveBeenCalledWith(expect.objectContaining({ approvalIntentId: null }));
+    });
+
+    it('the run\'s own (run, ordinal) replay is not effect_guarded: its pending card still counts', async () => {
+      createActionIntent.mockResolvedValue({ id: 'intent-1', status: 'pending_approval', replayed: true });
+      await finalize({ proposedActions: [restart(C1)] });
+      expect(result.intentIds).toEqual(['intent-1']);
+      expect(result.outcome.assessmentSkipped).toBeUndefined();
+    });
+  });
+
   it('request_specialist entries are left in the outcome untouched', async () => {
     const req = { kind: 'sweep' as const, params: { a: 1 }, reason: 'needs a backup specialist' };
     const result = makeResult(calls({ specialistRequests: [req] }));

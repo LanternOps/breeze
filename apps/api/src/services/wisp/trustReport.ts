@@ -1,0 +1,467 @@
+/**
+ * Wisp autonomy ladder W02 (#12956, R9; plan D10; wave map C10) — the trust
+ * report: what Wisp proposed in one org over a window, what became of each
+ * proposal, and which operations are suspended.
+ *
+ * Read on the CALLER's request context (`withDbAccessContext`, RLS for the
+ * caller) with every query filtered by `orgId` as well. The route checks org
+ * access and the site rule (a site-restricted caller gets
+ * `{ withheld: 'site_restricted' }`, before anything here runs) — nothing in
+ * this file reads a device name for a caller who has not passed it.
+ *
+ * **The counts** (`WispTrustCounts`), over every Wisp row
+ * (`trigger_kind = 'wisp_assessment'`) created inside the window, by
+ * operation key. Each row counts once in `proposed` and once in exactly one of
+ * the outcome counts, read with the card's own derivation
+ * (`deriveConcernProposalState`, `@breeze/shared`):
+ *  - `notSent`: never sent to a person — Record only (`wisp_record_only`) or
+ *    refused (`wisp_refused:*`). Ruling 1 (wave map "Open rulings") changes
+ *    only this count.
+ *  - `awaitingApproval`: `pending_approval`.
+ *  - `acceptedByPolicy` / `acceptedByPerson`: every row a decision let through
+ *    (`approved`, `executing`, `completed`, `failed`, and `not_run`). By policy
+ *    only when `decided_via` is one of Breeze's automated channels (the set
+ *    concerns.ts reads `decidedBy: 'policy'` from); any other accepted row —
+ *    including one with no recorded channel — is a person's, so policy is
+ *    never credited with an acceptance it did not make.
+ *  - `declined`: `rejected`.
+ *  - `expiredOrWithdrawn`: `expired`, a `cancelled` row that is not a closed
+ *    proposal, and any status this build does not know.
+ * Then, for accepted rows only, what happened after the acceptance:
+ *  - `notRunRunning` / `notRunUnconfirmed`: refused at release because
+ *    monitoring did not show the service stopped (`wisp_service_running` /
+ *    `wisp_service_unconfirmed`); nothing was sent.
+ *  - `done`: `completed`.
+ *  - A `failed` attempt is counted by its dispatch disposition
+ *    (`failureDisposition`: the written `wisp_dispatch`, else C7's reading of
+ *    a row with none): `indeterminate` (may have acted, no proof either way)
+ *    in `indeterminate` only; `dispatched` in `failed` (failed after it was
+ *    sent); `not_dispatched` — a command refused before send, no command row,
+ *    a stop before the tool ran, or a legacy row never claimed — in
+ *    `notRunOther` (approved, never sent for another reason).
+ *  - A `done` attempt whose disposition is `indeterminate` is also counted in
+ *    `indeterminate`, beside `done`.
+ *  - `held` / `didNotHold` / `unknown` / `checking` / `notChecked`: for a
+ *    `done` row only, `deriveProposalVerification` over the written verdict
+ *    (`wisp_verification`), the attempt's fix watch (`ai_agent_fix_watches`
+ *    joined on `intent_id` within the org) and whether Wisp watches the
+ *    operation (`isWispWatchableOpKey`). They partition `done`.
+ *
+ * **Legacy rows** (written before W02, no `wisp_op_key`) are keyed from their
+ * stored `action_name` + `arguments` with `canonicalPolicyKey`, at most
+ * {@link WISP_TRUST_LEGACY_ROW_LIMIT} of them (newest first); the rest are
+ * reported in `legacyRowsOmitted` and in no count. A refused row stores only
+ * `{ action }`, so a legacy refusal of a multiplexer whose sub-operation key is
+ * not `action` (`TOOL_ACTION_INPUT_KEYS`, e.g. `execute_command`'s
+ * `commandType`) cannot be keyed: it is counted in `unclassified` and in the
+ * totals, never under a guessed operation.
+ *
+ * **Operations** are ordered by `proposed` descending (then key), at most
+ * `WISP_TRUST_MAX_OPERATIONS`; `totals` cover every operation. Each listed
+ * operation carries Wisp's graduation lane (`loadWispAssessmentGraduations`;
+ * `null` when the org has no triage agent) and `adverseCount`, the number of
+ * its unacknowledged adverse attempts (`readWispOperationSuspension`, any age:
+ * a suspension does not expire with the window).
+ */
+import { sql, type SQL } from 'drizzle-orm';
+import {
+  deriveConcernProposalState,
+  deriveProposalVerification,
+  isWispWatchableOpKey,
+  parseWispClosedErrorCode,
+  wispNotRunReason,
+  WISP_TRUST_MAX_OPERATIONS,
+  type AiAgentImpactWindow,
+  type WispAdverseAttemptDto,
+  type WispSuspensionPageDto,
+  type WispTrustCounts,
+  type WispTrustOperationRow,
+  type WispTrustReportDto,
+} from '@breeze/shared';
+import { db as ambientDb, type Database } from '../../db';
+import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
+import { loadWispAssessmentGraduations } from '../aiAgents/graduationService';
+import { TOOL_ACTION_INPUT_KEYS } from '../aiToolActionKey';
+import {
+  pageWispSuspensions,
+  readWispOperationSuspension,
+  WISP_ADVERSE_AT_PATTERN,
+  type WispSuspensionCursor,
+} from './operationSuspension';
+
+/** At most this many legacy (unkeyed) rows are keyed per report. */
+export const WISP_TRUST_LEGACY_ROW_LIMIT = 10_000;
+
+/**
+ * `decided_via` values written by Breeze's automation, never by a person.
+ * The same set `services/wisp/concerns.ts` reads `decidedBy: 'policy'` from.
+ */
+const AUTOMATED_DECIDED_VIA: ReadonlySet<string> = new Set(['policy', 'ticket_autonomy', 'script_reviewer']);
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** One stored attempt (or `n` identical ones) as the counts read it. */
+export interface WispTrustTallyRow {
+  status: string;
+  errorCode: string | null;
+  decidedVia: string | null;
+  wispDispatch: string | null;
+  wispVerification: string | null;
+  /** The attempt's fix watch state, or null with no watch. */
+  watchState: string | null;
+  /** `isWispWatchableOpKey(opKey)`. */
+  watchable: boolean;
+  /** `execution_started_at` is set (the attempt was claimed for release). Read only when there is no disposition. */
+  claimed?: boolean;
+  /** `executed_at` is set. Read only when there is no disposition. */
+  executed?: boolean;
+  n: number;
+}
+
+/** A keyed group: rows with a stored `wisp_op_key`. `watchable` is derived from the key. */
+export type WispTrustKeyedRow = Omit<WispTrustTallyRow, 'watchable'> & { opKey: string; watchable?: boolean };
+
+/** A legacy row: no stored key; keyed from `actionName` + `args`. `watchable` is derived from that key. */
+export type WispTrustLegacyRow = Omit<WispTrustTallyRow, 'watchable'> & { actionName: string; args: unknown; watchable?: boolean };
+
+export function emptyWispTrustCounts(): WispTrustCounts {
+  return {
+    proposed: 0,
+    notSent: 0,
+    awaitingApproval: 0,
+    acceptedByPerson: 0,
+    acceptedByPolicy: 0,
+    declined: 0,
+    expiredOrWithdrawn: 0,
+    notRunRunning: 0,
+    notRunUnconfirmed: 0,
+    notRunOther: 0,
+    done: 0,
+    failed: 0,
+    indeterminate: 0,
+    held: 0,
+    didNotHold: 0,
+    unknown: 0,
+    checking: 0,
+    notChecked: 0,
+  };
+}
+
+/**
+ * The disposition of a `failed` attempt: the written one, else C7's reading of
+ * a row with none — the suspension's adverse rule (`executed_at` set and not
+ * `execution_lost`) is a sent failure; any other claimed or reaped row may
+ * have run and reads as `indeterminate`; a row never claimed ran nothing and
+ * reads as `not_dispatched`.
+ */
+function failureDisposition(row: WispTrustTallyRow): string {
+  if (row.wispDispatch !== null) return row.wispDispatch;
+  if (row.errorCode === 'execution_lost') return 'indeterminate';
+  if (row.executed) return 'dispatched';
+  return row.claimed ? 'indeterminate' : 'not_dispatched';
+}
+
+/** Adds one row (`n` attempts) to `counts`, as the header defines each count. */
+export function addWispTrustRow(counts: WispTrustCounts, row: WispTrustTallyRow): void {
+  const { n } = row;
+  counts.proposed += n;
+  const state = deriveConcernProposalState({ status: row.status, errorCode: row.errorCode });
+  switch (state) {
+    case 'would_do':
+    case 'refused':
+      counts.notSent += n;
+      return;
+    case 'awaiting_approval':
+      counts.awaitingApproval += n;
+      return;
+    case 'declined':
+      counts.declined += n;
+      return;
+    case 'expired':
+    case 'withdrawn':
+      counts.expiredOrWithdrawn += n;
+      return;
+    case 'accepted':
+    case 'done':
+    case 'failed':
+    case 'not_run':
+      break;
+  }
+
+  if (row.decidedVia !== null && AUTOMATED_DECIDED_VIA.has(row.decidedVia)) counts.acceptedByPolicy += n;
+  else counts.acceptedByPerson += n;
+
+  if (state === 'not_run') {
+    if (wispNotRunReason(row.errorCode) === 'service_running') counts.notRunRunning += n;
+    else counts.notRunUnconfirmed += n;
+    return;
+  }
+  if (state === 'failed') {
+    switch (failureDisposition(row)) {
+      case 'indeterminate': counts.indeterminate += n; break;
+      case 'not_dispatched': counts.notRunOther += n; break;
+      // `dispatched`, and any value this build does not know: never read as "not sent".
+      default: counts.failed += n; break;
+    }
+    return;
+  }
+  if (state !== 'done') return;
+
+  if (row.wispDispatch === 'indeterminate') counts.indeterminate += n;
+  counts.done += n;
+  const verification = deriveProposalVerification({
+    state,
+    verdict: row.wispVerification,
+    watchState: row.watchState,
+    watchable: row.watchable,
+  });
+  switch (verification) {
+    case 'held': counts.held += n; break;
+    case 'did_not_hold': counts.didNotHold += n; break;
+    case 'checking': counts.checking += n; break;
+    case 'not_checked': counts.notChecked += n; break;
+    default: counts.unknown += n; break;
+  }
+}
+
+/**
+ * True for a legacy refusal whose operation cannot be recovered: a refused
+ * row keeps only `{ action }`, so a multiplexer keyed on anything else lost
+ * its sub-operation.
+ */
+function isUnclassifiedLegacyRow(row: Pick<WispTrustLegacyRow, 'status' | 'errorCode' | 'actionName'>): boolean {
+  return row.status === 'cancelled'
+    && parseWispClosedErrorCode(row.errorCode)?.kind === 'refused'
+    && Object.prototype.hasOwnProperty.call(TOOL_ACTION_INPUT_KEYS, row.actionName);
+}
+
+function storedArguments(args: unknown): Record<string, unknown> {
+  return args !== null && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+}
+
+export interface WispTrustSummary {
+  totals: WispTrustCounts;
+  /** Sorted and capped; without graduation or adverse counts yet. */
+  operations: Array<{ opKey: string; counts: WispTrustCounts }>;
+  unclassified: number;
+  legacyRowsOmitted: number;
+}
+
+/** The counts of one report from its grouped keyed rows and its legacy rows. */
+export function summarizeWispTrust(input: {
+  keyed: readonly WispTrustKeyedRow[];
+  legacy: readonly WispTrustLegacyRow[];
+  /** Every legacy row in the window, including those past the scan. */
+  legacyTotal: number;
+}): WispTrustSummary {
+  const totals = emptyWispTrustCounts();
+  const byKey = new Map<string, WispTrustCounts>();
+  const add = (opKey: string, row: Omit<WispTrustTallyRow, 'watchable'>) => {
+    const tallied: WispTrustTallyRow = { ...row, watchable: isWispWatchableOpKey(opKey) };
+    let counts = byKey.get(opKey);
+    if (!counts) {
+      counts = emptyWispTrustCounts();
+      byKey.set(opKey, counts);
+    }
+    addWispTrustRow(counts, tallied);
+    addWispTrustRow(totals, tallied);
+  };
+
+  for (const row of input.keyed) add(row.opKey, row);
+
+  let unclassified = 0;
+  for (const row of input.legacy) {
+    if (isUnclassifiedLegacyRow(row)) {
+      unclassified += row.n;
+      // Still the org's proposal: counted in the totals, under no operation.
+      addWispTrustRow(totals, { ...row, watchable: false });
+      continue;
+    }
+    add(canonicalPolicyKey(row.actionName, storedArguments(row.args)), row);
+  }
+
+  const operations = [...byKey.entries()]
+    .map(([opKey, counts]) => ({ opKey, counts }))
+    .sort((a, b) => b.counts.proposed - a.counts.proposed || (a.opKey < b.opKey ? -1 : a.opKey > b.opKey ? 1 : 0))
+    .slice(0, WISP_TRUST_MAX_OPERATIONS);
+
+  return {
+    totals,
+    operations,
+    unclassified,
+    legacyRowsOmitted: Math.max(0, input.legacyTotal - input.legacy.length),
+  };
+}
+
+// --- Reads --------------------------------------------------------------------
+
+async function rowsOf<T>(executor: Database, statement: SQL): Promise<T[]> {
+  return Array.from((await executor.execute(statement)) as unknown as Iterable<T>);
+}
+
+/** Wisp rows of the org created inside the window (database time). */
+function inWindow(orgId: string, windowDays: AiAgentImpactWindow): SQL {
+  return sql`a.org_id = ${orgId}
+    AND a.trigger_kind = 'wisp_assessment'
+    AND a.created_at >= now() - make_interval(days => ${windowDays})`;
+}
+
+/** The attempt's fix watch, pinned to its org (at most one per intent: the partial unique index on intent_id). */
+const WATCH_JOIN = sql`LEFT JOIN ai_agent_fix_watches w ON w.intent_id = a.id AND w.org_id = a.org_id`;
+
+interface TallyColumns {
+  status: string;
+  claimed: boolean;
+  executed: boolean;
+  error_code: string | null;
+  decided_via: string | null;
+  wisp_dispatch: string | null;
+  wisp_verification: string | null;
+  watch_state: string | null;
+}
+
+function tallyOf(row: TallyColumns): Omit<WispTrustTallyRow, 'watchable' | 'n'> {
+  return {
+    status: row.status,
+    errorCode: row.error_code,
+    decidedVia: row.decided_via,
+    wispDispatch: row.wisp_dispatch,
+    wispVerification: row.wisp_verification,
+    watchState: row.watch_state,
+    claimed: row.claimed,
+    executed: row.executed,
+  };
+}
+
+/**
+ * The trust report of one org. The caller has checked org access and the
+ * site rule. Reads run on `executor` (the request context by default), one
+ * after another; graduation runs in its own system context.
+ */
+export async function loadWispTrustReport(
+  orgId: string,
+  windowDays: AiAgentImpactWindow,
+  executor: Database = ambientDb,
+): Promise<WispTrustReportDto> {
+  const [clock] = await rowsOf<{ generated_at: string }>(executor, sql`
+    SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS generated_at`);
+
+  const keyed = await rowsOf<TallyColumns & { op_key: string; n: number }>(executor, sql`
+    SELECT a.wisp_op_key AS op_key, a.status, a.error_code, a.decided_via,
+           a.wisp_dispatch, a.wisp_verification, w.state AS watch_state,
+           (a.execution_started_at IS NOT NULL) AS claimed,
+           (a.executed_at IS NOT NULL) AS executed,
+           count(*)::int AS n
+      FROM action_intents a
+      ${WATCH_JOIN}
+     WHERE ${inWindow(orgId, windowDays)}
+       AND a.wisp_op_key IS NOT NULL
+     GROUP BY a.wisp_op_key, a.status, a.error_code, a.decided_via,
+              a.wisp_dispatch, a.wisp_verification, w.state,
+              (a.execution_started_at IS NOT NULL), (a.executed_at IS NOT NULL)`);
+
+  // `total` is computed over the whole window before LIMIT applies.
+  const legacy = await rowsOf<TallyColumns & { action_name: string; args: unknown; total: number }>(executor, sql`
+    SELECT a.action_name, a.arguments AS args, a.status, a.error_code, a.decided_via,
+           a.wisp_dispatch, a.wisp_verification, w.state AS watch_state,
+           (a.execution_started_at IS NOT NULL) AS claimed,
+           (a.executed_at IS NOT NULL) AS executed,
+           count(*) OVER ()::int AS total
+      FROM action_intents a
+      ${WATCH_JOIN}
+     WHERE ${inWindow(orgId, windowDays)}
+       AND a.wisp_op_key IS NULL
+     ORDER BY a.created_at DESC, a.id
+     LIMIT ${WISP_TRUST_LEGACY_ROW_LIMIT}`);
+
+  const summary = summarizeWispTrust({
+    keyed: keyed.map((row) => ({ ...tallyOf(row), opKey: row.op_key, n: Number(row.n) })),
+    legacy: legacy.map((row) => ({ ...tallyOf(row), actionName: row.action_name, args: row.args, n: 1 })),
+    legacyTotal: legacy.length > 0 ? Number(legacy[0]!.total) : 0,
+  });
+
+  const opKeys = summary.operations.map((o) => o.opKey);
+  const graduations = opKeys.length > 0 ? await loadWispAssessmentGraduations(orgId, opKeys) : null;
+
+  // One suspension read per listed operation, in sequence on the request
+  // context (never beside each other in a Promise.all). A read that throws
+  // (too many legacy rows to key) fails the report: it never shows "not
+  // suspended" from a partial scan.
+  const operations: WispTrustOperationRow[] = [];
+  for (const { opKey, counts } of summary.operations) {
+    const adverse = await readWispOperationSuspension(orgId, opKey, executor);
+    operations.push({ opKey, counts, graduation: graduations?.get(opKey) ?? null, adverseCount: adverse.length });
+  }
+
+  return {
+    orgId,
+    windowDays,
+    generatedAt: clock!.generated_at,
+    totals: summary.totals,
+    operations,
+    unclassified: summary.unclassified,
+    legacyRowsOmitted: summary.legacyRowsOmitted,
+  };
+}
+
+/** True when the `YYYY-MM-DDTHH:MM:SS` part of a wire time names a real instant (UTC). */
+function isRealUtcInstant(adverseAt: string): boolean {
+  const [year, month, day, hour, minute, second] = [
+    adverseAt.slice(0, 4), adverseAt.slice(5, 7), adverseAt.slice(8, 10),
+    adverseAt.slice(11, 13), adverseAt.slice(14, 16), adverseAt.slice(17, 19),
+  ].map(Number) as [number, number, number, number, number, number];
+  const instant = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  return instant.getUTCFullYear() === year
+    && instant.getUTCMonth() === month - 1
+    && instant.getUTCDate() === day
+    && instant.getUTCHours() === hour
+    && instant.getUTCMinutes() === minute
+    && instant.getUTCSeconds() === second;
+}
+
+/**
+ * The suspensions cursor on the wire: `<adverseAt>|<intentId>` (the page's
+ * `next` joined with `|`), split on the LAST `|`. Null when malformed,
+ * including a time of the right shape that names no instant (month 99,
+ * 30 February, hour 24), which the database would refuse to cast.
+ */
+export function parseWispSuspensionCursor(raw: string): WispSuspensionCursor | null {
+  const at = raw.lastIndexOf('|');
+  if (at <= 0) return null;
+  const adverseAt = raw.slice(0, at);
+  const intentId = raw.slice(at + 1).toLowerCase();
+  if (!WISP_ADVERSE_AT_PATTERN.test(adverseAt) || !UUID_PATTERN.test(intentId)) return null;
+  if (!isRealUtcInstant(adverseAt)) return null;
+  return { adverseAt, intentId };
+}
+
+/**
+ * One page of the org's unacknowledged adverse attempts with each device's
+ * name (display name, else hostname), read only from the org's own devices.
+ * The caller has checked org access and the site rule.
+ */
+export async function loadWispSuspensionPage(
+  orgId: string,
+  cursor: WispSuspensionCursor | null,
+  executor: Database = ambientDb,
+): Promise<WispSuspensionPageDto> {
+  const page = await pageWispSuspensions(orgId, cursor, executor);
+  const deviceIds = [...new Set(page.items.map((item) => item.deviceId).filter((id): id is string => id !== null))];
+  const names = new Map<string, string>();
+  if (deviceIds.length > 0) {
+    const rows = await rowsOf<{ id: string; name: string }>(executor, sql`
+      SELECT d.id, COALESCE(NULLIF(d.display_name, ''), d.hostname) AS name
+        FROM devices d
+       WHERE d.org_id = ${orgId}
+         AND d.id IN (${sql.join(deviceIds.map((id) => sql`${id}::uuid`), sql`, `)})`);
+    for (const row of rows) names.set(row.id, row.name);
+  }
+  const items: WispAdverseAttemptDto[] = page.items.map((item) => ({
+    intentId: item.intentId,
+    opKey: item.opKey,
+    kind: item.kind,
+    adverseAt: item.adverseAt,
+    deviceName: item.deviceId !== null ? names.get(item.deviceId) ?? null : null,
+  }));
+  return { items, next: page.next };
+}

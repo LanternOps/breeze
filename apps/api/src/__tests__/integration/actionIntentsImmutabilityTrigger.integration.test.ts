@@ -271,6 +271,13 @@ describe('action_intents immutability trigger (live DB)', () => {
     // would accept.
     assessment_autonomy: { assessmentAutonomy: 'ask' },
     assessment_autonomy_reason: { assessmentAutonomyReason: 'grant_live:ask' },
+    // 2027-02-02-130000 (Wisp autonomy ladder W02, #12956): a Wisp proposal's
+    // identity. The seeded intent starts with both NULL, so setting either is
+    // the blocked direction; the BEFORE UPDATE trigger raises before
+    // action_intents_wisp_columns_origin_chk gets to complain. The dedicated
+    // wisp_assessment case below changes keys every CHECK would accept.
+    wisp_op_key: { wispOpKey: 'manage_services:restart' },
+    wisp_effect_key: { wispEffectKey: `sha256:${'d'.repeat(64)}` },
     script_reviewer_evidence: {
       scriptReviewerEvidence: {
         proposalId: randomUUID(), reviewId: randomUUID(), contentDigest: 'a'.repeat(64), scannerVersion: '2026-09-11.1',
@@ -389,6 +396,47 @@ describe('action_intents immutability trigger (live DB)', () => {
     const topMessage = caught instanceof Error ? caught.message : String(caught);
     expect(causeMessage ?? topMessage).toMatch(/action_intents content is immutable/);
   });
+
+  // #12956 W02 (2027-02-02-130000): on a wisp_assessment row, re-keying the
+  // proposal to another valid op key and effect key satisfies every CHECK on
+  // the table (and the lifecycle guard, which governs other columns), so only
+  // the immutability trigger can refuse it. Each key is tried on its own.
+  it.each([
+    ['wisp_op_key', { wispOpKey: 'manage_services:stop' }],
+    ['wisp_effect_key', { wispEffectKey: `sha256:${'e'.repeat(64)}` }],
+  ] as Array<[string, Partial<NewActionIntent>]>)(
+    'blocks re-keying a wisp_assessment row\'s %s even to a valid value',
+    async (_column, patch) => {
+      const wispId = await withSystemDbAccessContext(async () => {
+        const [row] = await db.select().from(actionIntents).where(eq(actionIntents.id, intentId)).limit(1);
+        const { id: _id, createdAt: _c, ...rest } = row!;
+        const [inserted] = await db.insert(actionIntents).values({
+          ...(rest as NewActionIntent),
+          idempotencyKey: `wisp-proposal:${row!.requestingAgentRunId}:0`,
+          correlationId: randomUUID(),
+          triggerKind: 'wisp_assessment',
+          assessmentAutonomy: 'ask',
+          assessmentAutonomyReason: 'grant_live:ask',
+          wispOpKey: 'manage_services:restart',
+          wispEffectKey: `sha256:${'d'.repeat(64)}`,
+        }).returning({ id: actionIntents.id });
+        return inserted!.id;
+      });
+      let caught: unknown;
+      try {
+        await withSystemDbAccessContext(() =>
+          db.update(actionIntents).set(patch).where(eq(actionIntents.id, wispId)),
+        );
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught, 'expected the immutability trigger to reject the UPDATE').toBeDefined();
+      const cause = (caught as { cause?: unknown })?.cause;
+      const causeMessage = cause instanceof Error ? cause.message : undefined;
+      const topMessage = caught instanceof Error ? caught.message : String(caught);
+      expect(causeMessage ?? topMessage).toMatch(/action_intents content is immutable/);
+    },
+  );
 
   it('allows an UPDATE to a lifecycle column (status) to succeed', async () => {
     await withSystemDbAccessContext(() =>

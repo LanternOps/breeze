@@ -3741,6 +3741,17 @@ function registryKeyIsProtected(candidate: string, protectedKey: string): boolea
  * Stays a pure function with no DB or registry import
  * (`aiGuardrails.imports.contract.test.ts`).
  */
+/**
+ * The form a service name is compared in: trimmed, lower-cased, without one
+ * trailing `.service`. `manage_services` sends the trimmed name, and on Linux
+ * without that suffix (#12956 W02), so every spelling that reaches the same
+ * service on any platform matches its protected entry. Wider than any one
+ * platform's rule on purpose: an extra match refuses, it never permits.
+ */
+function protectedServiceForm(name: string): string {
+  return name.trim().toLowerCase().replace(/\.service$/, '');
+}
+
 export function touchesProtectedNames(
   names: {
     services?: readonly string[];
@@ -3751,8 +3762,9 @@ export function touchesProtectedNames(
   protectedResources: AiAgentProtectedResources,
 ): string | null {
   for (const serviceName of names.services ?? []) {
+    const candidate = protectedServiceForm(serviceName);
     if (protectedResources.services.some(
-      (protectedService) => protectedService.toLowerCase() === serviceName.toLowerCase(),
+      (protectedService) => protectedServiceForm(protectedService) === candidate,
     )) {
       return `service "${serviceName}" is protected`;
     }

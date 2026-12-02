@@ -210,6 +210,7 @@ import { aiModelsRoutes } from './routes/aiModels';
 import { aiAgentsRoutes } from './routes/aiAgents';
 import { aiArtifactRoutes } from './routes/aiArtifacts';
 import { aiAgentSchedulesRoutes } from './routes/aiAgentSchedules';
+import { aiAgentWispTrustRoutes } from './routes/aiAgentWispTrust';
 import { fleetDesignRoutes } from './routes/fleetDesign';
 import { patchPlanRoutes } from './routes/patchPlan';
 import { aiOperatorTasksRoutes } from './routes/aiOperatorTasks';
@@ -1160,6 +1161,9 @@ api.route('/ai/models', aiModelsRoutes);
 // BEFORE /ai/agents: aiAgentsRoutes owns /:id, which would otherwise capture
 // '/schedules' as an agent id (#4189).
 api.route('/ai/agents/schedules', aiAgentSchedulesRoutes);
+// Wisp trust report (#12956 W02): BEFORE /ai/agents for the same reason —
+// aiAgentsRoutes' /:id would otherwise take 'wisp-trust' as an agent id.
+api.route('/ai/agents/wisp-trust', aiAgentWispTrustRoutes);
 api.route('/ai/agents', aiAgentsRoutes);
 // Fleet Designer (W01, #5651) — trigger/list/detail for `designer`-kind runs.
 // Distinct path prefix from '/ai/agents', so registration order relative to
