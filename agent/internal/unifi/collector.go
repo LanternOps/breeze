@@ -125,14 +125,17 @@ type uploadDevice struct {
 	// WHEN the statistics/latest fetch is implemented: omitempty can no longer
 	// carry this meaning, because a genuine zero would be dropped too. Switch
 	// these to pointers (nil = not collected, &0 = measured zero) at that point.
-	UptimeSeconds int64           `json:"uptimeSeconds,omitempty"`
-	CPUPct        float64         `json:"cpuPct,omitempty"`
-	MemPct        float64         `json:"memPct,omitempty"`
-	TxBytes       int64           `json:"txBytes,omitempty"`
-	RxBytes       int64           `json:"rxBytes,omitempty"`
-	NumClients    int             `json:"numClients,omitempty"`
-	PoePorts      []PoePort       `json:"poePorts,omitempty"`
-	Raw           json.RawMessage `json:"raw,omitempty"`
+	UptimeSeconds int64   `json:"uptimeSeconds,omitempty"`
+	CPUPct        float64 `json:"cpuPct,omitempty"`
+	MemPct        float64 `json:"memPct,omitempty"`
+	TxBytes       int64   `json:"txBytes,omitempty"`
+	RxBytes       int64   `json:"rxBytes,omitempty"`
+	NumClients    int     `json:"numClients,omitempty"`
+	// PoePorts: absent = this poll did not read the device's detail (the detail
+	// window rotates across polls); [] = read, no PoE port. A pointer, because
+	// omitempty would drop the meaningful empty list.
+	PoePorts *[]PoePort      `json:"poePorts,omitempty"`
+	Raw      json.RawMessage `json:"raw,omitempty"`
 }
 
 type uploadClient struct {
@@ -180,7 +183,11 @@ func toUploadDevices(in []Device) []uploadDevice {
 			UnifiDeviceID: d.ID, UnifiSiteID: d.SiteID, Mac: d.Mac, Name: d.Name,
 			UptimeSeconds: d.UptimeSeconds, CPUPct: d.CPUPct, MemPct: d.MemPct,
 			TxBytes: d.TxBytes, RxBytes: d.RxBytes, NumClients: d.NumClients,
-			PoePorts: d.PoePorts, Raw: d.Raw,
+			Raw: d.Raw,
+		}
+		if d.PoePorts != nil {
+			ports := d.PoePorts
+			out[i].PoePorts = &ports
 		}
 	}
 	return out
