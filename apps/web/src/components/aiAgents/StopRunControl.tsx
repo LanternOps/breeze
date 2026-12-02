@@ -86,6 +86,9 @@ export function useStopRun({ onSettled }: UseStopRunOptions) {
     if (!target) return;
     const runId = target.id;
     setStoppingId(runId);
+    // Called after the request settles, outside the try: a throw from the
+    // caller's re-read must never be reported as a failed stop.
+    let settled: { status: AiAgentRunStatus | null } | null = null;
     try {
       await runAction({
         request: () =>
@@ -97,7 +100,7 @@ export function useStopRun({ onSettled }: UseStopRunOptions) {
         onUnauthorized: UNAUTHORIZED,
       });
       setTarget(null);
-      onSettled(runId, 'cancelled');
+      settled = { status: 'cancelled' };
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       if (err instanceof ActionError && err.status === 409 && err.code === 'run_not_live') {
@@ -108,7 +111,7 @@ export function useStopRun({ onSettled }: UseStopRunOptions) {
           showToast({ type: 'warning', message: t('aiAgentsRuns.stop.alreadyFinished') });
         }
         setTarget(null);
-        onSettled(runId, current);
+        settled = { status: current };
         return;
       }
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('aiAgentsRuns.stop.failed') });
@@ -116,6 +119,7 @@ export function useStopRun({ onSettled }: UseStopRunOptions) {
       // stays open so the person can retry or cancel.
     } finally {
       setStoppingId(null);
+      if (settled) onSettled(runId, settled.status);
     }
   }, [target, onSettled, t]);
 

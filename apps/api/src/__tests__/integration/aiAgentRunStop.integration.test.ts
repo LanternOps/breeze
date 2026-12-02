@@ -12,7 +12,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../services/eventBus', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/eventBus')>();
@@ -26,12 +26,12 @@ import { getCircuitState } from '../../services/aiAgents/agentCircuit';
 import { loadAgentSpendToday } from '../../services/aiAgents/dailyBudgetShare';
 import { executeAgentRun } from '../../services/aiAgents/runLoop';
 import { reapStalledAgentRuns, transitionRunStatus } from '../../services/aiAgents/runService';
-import { stopAgentRun } from '../../services/aiAgents/runStop';
+import { recordStoppedRunSpend, stopAgentRun, stopRunsOfSwitchedOffAgent } from '../../services/aiAgents/runStop';
 import { publishEvent } from '../../services/eventBus';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import { clearPermissionCache } from '../../services/permissions';
 import { insertAgentIntent } from './agentRunLineageFixtures';
-import { createIntegrationTestClient, createSite, type TestEnvironment } from './db-utils';
+import { createIntegrationTestClient, createOrganization, createSite, type TestEnvironment } from './db-utils';
 import { usePlatformAiKeyPlaceholder } from './helpers/platformAiKey';
 import { getTestDb } from './setup';
 
@@ -399,5 +399,140 @@ describe('switching an agent off stops its live runs (real PostgreSQL)', () => {
     expect(intent?.status).toBe('pending_approval');
     expect((await readRun(otherRunning.id)).status).toBe('running');
     expect(await stopAudits(otherRunning.id)).toHaveLength(0);
+  });
+});
+
+describe('a stopped run\'s spend and compute (real PostgreSQL)', () => {
+  runDb('the loop\'s spend lands on the cancelled row and counts toward the daily budget; a finished row is never touched', async () => {
+    const app = makeApp();
+    const { env } = await createIntegrationTestClient(app, { scope: 'organization' });
+    const agent = await seedAgent(env);
+    const run = await seedRun(agent.id, env.organization.id, 'running');
+    const finished = await seedRun(agent.id, env.organization.id, 'completed', { costCents: 4, finishedAt: new Date() });
+    expect((await stopAgentRun(run.id, 'stopped_by_user')).kind).toBe('stopped');
+
+    await expect(recordStoppedRunSpend(run.id, { costCents: 21, turnCount: 3, summary: 'stopped' })).resolves.toBe(true);
+    await expect(recordStoppedRunSpend(finished.id, { costCents: 999, turnCount: 99 })).resolves.toBe(false);
+
+    const row = await readRun(run.id);
+    expect(row.status).toBe('cancelled');
+    expect(row.errorCode).toBe('stopped_by_user');
+    expect(row.costCents).toBe(21);
+    expect(row.turnCount).toBe(3);
+    expect((await readRun(finished.id)).costCents).toBe(4);
+    const spend = await withSystemDbAccessContext(() => loadAgentSpendToday(
+      (column) => eq(column, env.organization.id),
+      [agent.id],
+    ));
+    expect(spend.get(agent.id)?.[0]?.totalCents).toBe(25);
+  });
+
+  runDb('stopping a running run leaves its compute reservation for the loop to settle at the measured usage', async () => {
+    const app = makeApp();
+    const { env } = await createIntegrationTestClient(app, { scope: 'organization' });
+    const agent = await seedAgent(env);
+    const running = await seedRun(agent.id, env.organization.id, 'running', { computeReservedCents: 50, fundingSource: 'partner_key' });
+    const queued = await seedRun(agent.id, env.organization.id, 'queued', { computeReservedCents: 50, fundingSource: 'partner_key' });
+
+    expect((await stopAgentRun(running.id, 'stopped_by_user')).kind).toBe('stopped');
+    expect((await stopAgentRun(queued.id, 'stopped_by_user')).kind).toBe('stopped');
+
+    const live = await readRun(running.id);
+    expect(live.computeReservedCents).toBe(50);
+    expect(live.computeSettledAt).toBeNull();
+    // A queued run never ran a sandbox: released at 0, as before.
+    const neverStarted = await readRun(queued.id);
+    expect(neverStarted.computeSettledAt).not.toBeNull();
+    expect(neverStarted.computeCents).toBe(0);
+  });
+
+  runDb('the stalled-run reaper settles, at the reservation, a stopped run whose loop never settled its compute', async () => {
+    const app = makeApp();
+    const { env } = await createIntegrationTestClient(app, { scope: 'organization' });
+    const agent = await seedAgent(env);
+    const longAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const abandoned = await seedRun(agent.id, env.organization.id, 'running', {
+      computeReservedCents: 50, fundingSource: 'partner_key', startedAt: longAgo, queuedAt: longAgo,
+    });
+    const recent = await seedRun(agent.id, env.organization.id, 'running', { computeReservedCents: 50, fundingSource: 'partner_key' });
+    expect((await stopAgentRun(abandoned.id, 'stopped_by_user')).kind).toBe('stopped');
+    expect((await stopAgentRun(recent.id, 'stopped_by_user')).kind).toBe('stopped');
+    // The worker died long ago: the stop is past the reaper's cutoff.
+    await getTestDb().update(aiAgentRuns).set({ finishedAt: longAgo }).where(eq(aiAgentRuns.id, abandoned.id));
+
+    await reapStalledAgentRuns({ agentId: agent.id, orgId: env.organization.id });
+
+    const settled = await readRun(abandoned.id);
+    expect(settled.status).toBe('cancelled');
+    expect(settled.computeSettledAt).not.toBeNull();
+    expect(settled.computeCents).toBe(50);
+    expect(settled.computeReservedCents).toBeNull();
+    // A stop inside the cutoff still belongs to its live loop.
+    expect((await readRun(recent.id)).computeSettledAt).toBeNull();
+  });
+});
+
+describe('the switch-off sweep stops only what the start gate now refuses (real PostgreSQL)', () => {
+  // The resolver (like the start gate) reads every agent as switched off while
+  // the feature flag is off.
+  beforeEach(() => { vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true'); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  async function partnerWithTwoOrgs() {
+    const app = makeApp();
+    const { env } = await createIntegrationTestClient(app, { scope: 'partner' });
+    const orgB = await createOrganization({ partnerId: env.partner.id });
+    const [baseline] = await getTestDb().insert(aiAgents).values({
+      orgId: null, partnerId: env.partner.id, kind: 'triage', name: 'Baseline triage',
+      enabled: true, mode: 'shadow', createdBy: env.user.id,
+    }).returning();
+    const [overrideA] = await getTestDb().insert(aiAgents).values({
+      orgId: env.organization.id, partnerId: null, kind: 'triage', name: 'Org A triage',
+      enabled: true, mode: 'shadow', createdBy: env.user.id,
+    }).returning();
+    // Runs record the partner baseline's id, in every org.
+    const runA = await seedRun(baseline!.id, env.organization.id, 'running');
+    const runB = await seedRun(baseline!.id, orgB.id, 'running');
+    return { env, orgB, baseline: baseline!, overrideA: overrideA!, runA, runB };
+  }
+  const actor = (env: TestEnvironment) => ({ userId: env.user.id, email: env.user.email });
+
+  runDb('archiving an org\'s override hands the org back to the live baseline and stops nothing', async () => {
+    const t = await partnerWithTwoOrgs();
+    await getTestDb().update(aiAgents).set({ enabled: false, disabledAt: new Date() }).where(eq(aiAgents.id, t.overrideA.id));
+
+    const result = await stopRunsOfSwitchedOffAgent(
+      { id: t.overrideA.id, orgId: t.env.organization.id, partnerId: null, kind: 'triage' }, actor(t.env),
+    );
+
+    expect(result.stopped).toEqual([]);
+    expect((await readRun(t.runA.id)).status).toBe('running');
+    expect((await readRun(t.runB.id)).status).toBe('running');
+  });
+
+  runDb('switching an org\'s override off stops that org\'s runs only, never a sibling org\'s', async () => {
+    const t = await partnerWithTwoOrgs();
+    await getTestDb().update(aiAgents).set({ enabled: false }).where(eq(aiAgents.id, t.overrideA.id));
+
+    const result = await stopRunsOfSwitchedOffAgent(
+      { id: t.overrideA.id, orgId: t.env.organization.id, partnerId: null, kind: 'triage' }, actor(t.env),
+    );
+
+    expect(result.stopped).toEqual([t.runA.id]);
+    expect((await readRun(t.runA.id)).status).toBe('cancelled');
+    expect((await readRun(t.runB.id)).status).toBe('running');
+  });
+
+  runDb('switching the partner baseline off stops its runs in every org', async () => {
+    const t = await partnerWithTwoOrgs();
+    await getTestDb().update(aiAgents).set({ mode: 'off' }).where(eq(aiAgents.id, t.baseline.id));
+
+    const result = await stopRunsOfSwitchedOffAgent(
+      { id: t.baseline.id, orgId: null, partnerId: t.env.partner.id, kind: 'triage' }, actor(t.env),
+    );
+
+    expect(result.stopped.sort()).toEqual([t.runA.id, t.runB.id].sort());
+    expect((await readRun(t.runA.id)).errorCode).toBe('agent_disabled');
+    expect((await readRun(t.runB.id)).errorCode).toBe('agent_disabled');
   });
 });

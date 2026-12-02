@@ -32,7 +32,7 @@
  * written so another caller can.
  */
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import type { AiAgentRunStatus } from '@breeze/shared';
+import type { AiAgentKind, AiAgentRunStatus } from '@breeze/shared';
 import {
   db,
   getCurrentDbAccessContext,
@@ -42,10 +42,11 @@ import {
 } from '../../db';
 import { aiAgentRuns, aiAgents } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
-import { createAuditLog } from '../auditService';
+import { createAuditLogAsync } from '../auditService';
 import { publishEvent } from '../eventBus';
 import { captureException } from '../sentry';
 import { isAgentLive } from './agentSwitchOff';
+import { resolveEffectiveAgentSystem } from './effectivePolicy';
 import { transitionRunStatus, type AgentRunStatusPatch } from './runService';
 
 export const STOPPABLE_RUN_STATUSES = ['queued', 'running', 'awaiting_approval'] as const;
@@ -134,10 +135,13 @@ export async function stopAgentRun(runId: string, reason: RunStopReason): Promis
     if (!target) return { kind: 'not_found' };
     if (!isStoppableRunStatus(target.status)) return { kind: 'not_live', status: target.status };
     const from = target.status;
+    // A RUNNING run's loop is alive and settles its compute at the measured
+    // sandbox usage when it notices (runLoop.ts `recordStoppedRun`); a queued
+    // run never started (settled at 0) and a parked one already settled.
     const moved = await transitionRunStatus(runId, from, 'cancelled', {
       errorCode: reason,
       finishedAt: new Date(),
-    });
+    }, undefined, { leaveComputeReservation: from === 'running' });
     if (moved) {
       await announceStop(runId, target, reason);
       return { kind: 'stopped', from, orgId: target.orgId, agentId: target.agentId };
@@ -170,6 +174,9 @@ async function announceStop(runId: string, target: StopTarget, reason: RunStopRe
     }, 'ai-agent-runner'));
   } catch (error) {
     console.error('[aiAgentRunStop] failed to publish the stop event', { runId, orgId: target.orgId, error });
+    captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
+      op: 'aiAgents.announceStop', runId,
+    });
   }
 }
 
@@ -180,8 +187,13 @@ export type StoppedRunSpend = Pick<AgentRunStatusPatch, 'summary' | 'outcome' | 
  * spent and did, onto the row the stop already made `cancelled`. Status,
  * `error_code` and `finished_at` stay as the stop wrote them. Guarded on
  * `status = 'cancelled'`, so it can never touch a row another path finished.
- * The run's cost then counts toward the agent's daily budget and its profile's
- * share like any other run's (both sum `cost_cents` regardless of status).
+ * The cost written here counts toward the agent's daily budget and its
+ * profile's share like any other run's (both sum `cost_cents` regardless of
+ * status). That cost is what was BILLED: model usage arrives only with a
+ * request's final `result` message, so the request a stop aborts mid-stream
+ * has no usage to bill. Its reservation is held as indeterminate against the
+ * org's AI budget (the same as a wall-clock abort), not settled at $0, and it
+ * is not on this row.
  */
 export async function recordStoppedRunSpend(runId: string, spend: StoppedRunSpend): Promise<boolean> {
   const rows = await inSystemDbContext(() => db
@@ -202,8 +214,13 @@ export type RunStopCheck = 'live' | 'stopped' | 'unknown';
 export interface RunStopSignal {
   /** True once a check has seen the row leave `running`. Sticky. */
   readonly stopped: boolean;
-  /** Read the row's status now (concurrent callers share one read). Never throws. */
-  check(): Promise<RunStopCheck>;
+  /**
+   * Read the row's status now. Concurrent callers share one read, unless
+   * `fresh`: a read already under way may have started before the stop
+   * committed, so a gate that must not let anything start after a stop (the
+   * pre-tool hook) reads on its own. Never throws.
+   */
+  check(options?: { fresh?: boolean }): Promise<RunStopCheck>;
   /** Check every `intervalMs` until `dispose`. The timer never holds the process open. */
   startPolling(intervalMs?: number): void;
   dispose(): void;
@@ -230,6 +247,7 @@ export function createRunStopSignal(
   let stopped = false;
   let inFlight: Promise<RunStopCheck> | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let failedReads = 0;
 
   const markStopped = (): void => {
     if (stopped) return;
@@ -248,15 +266,26 @@ export function createRunStopSignal(
       markStopped();
       return 'stopped';
     } catch (error) {
-      console.error('[aiAgentRunStop] could not read the run status for the stop check', { runId, error });
+      // Reported once per run and logged on the 1st and every 10th failure:
+      // the poll retries every 2 s, so an outage would otherwise flood both.
+      failedReads += 1;
+      if (failedReads === 1) {
+        captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
+          op: 'aiAgents.runStopCheck', runId,
+        });
+      }
+      if (failedReads === 1 || failedReads % 10 === 0) {
+        console.error('[aiAgentRunStop] could not read the run status for the stop check', { runId, failedReads, error });
+      }
       return 'unknown';
     }
   };
 
   const signal: RunStopSignal = {
     get stopped() { return stopped; },
-    check() {
+    check(options) {
       if (stopped) return Promise.resolve('stopped');
+      if (options?.fresh) return read();
       inFlight ??= read().finally(() => { inFlight = null; });
       return inFlight;
     },
@@ -342,13 +371,13 @@ export async function stopRunsOfSwitchedOffAgent(
     const live = inArray(aiAgentRuns.status, ['queued', 'running']);
     if (agent.orgId === null) {
       return db
-        .select({ id: aiAgentRuns.id })
+        .select({ id: aiAgentRuns.id, orgId: aiAgentRuns.orgId, agentId: aiAgentRuns.agentId })
         .from(aiAgentRuns)
         .where(and(eq(aiAgentRuns.agentId, agent.id), live))
         .limit(AGENT_SWITCH_OFF_STOP_LIMIT);
     }
     return db
-      .select({ id: aiAgentRuns.id })
+      .select({ id: aiAgentRuns.id, orgId: aiAgentRuns.orgId, agentId: aiAgentRuns.agentId })
       .from(aiAgentRuns)
       .innerJoin(organizations, eq(organizations.id, aiAgentRuns.orgId))
       .innerJoin(aiAgents, eq(aiAgents.id, aiAgentRuns.agentId))
@@ -363,34 +392,68 @@ export async function stopRunsOfSwitchedOffAgent(
       .limit(AGENT_SWITCH_OFF_STOP_LIMIT);
   });
 
+  if (candidates.length === AGENT_SWITCH_OFF_STOP_LIMIT) {
+    console.warn('[aiAgentRunStop] switch-off sweep hit its limit; the rest are refused at their next tool call and start gate', {
+      agentId: agent.id, limit: AGENT_SWITCH_OFF_STOP_LIMIT,
+    });
+  }
+
   const stopped: string[] = [];
-  for (const { id } of candidates) {
+  const stillAllowed = new Map<string, Promise<boolean>>();
+  for (const { id, orgId, agentId } of candidates) {
+    // Only runs the start gate would now refuse: archiving an org's override
+    // hands the org back to a live partner baseline, which keeps its runs.
+    const key = `${orgId}:${agentId}`;
+    if (!stillAllowed.has(key)) stillAllowed.set(key, effectiveAgentStillAllows(orgId, agent.kind, agentId));
+    if (await stillAllowed.get(key)!) continue;
+    let result: StopAgentRunResult;
     try {
-      const result = await stopAgentRun(id, 'agent_disabled');
-      if (result.kind !== 'stopped') continue;
-      stopped.push(id);
-      await createAuditLog({
-        orgId: result.orgId,
-        actorType: 'user',
-        actorId: actor.userId,
-        ...(actor.email ? { actorEmail: actor.email } : {}),
-        action: RUN_STOP_AUDIT_ACTION,
-        resourceType: 'ai_agent_run',
-        resourceId: id,
-        details: {
-          reason: 'agent_disabled',
-          previousStatus: result.from,
-          agentId: result.agentId,
-          switchedOffAgentId: agent.id,
-        },
-        result: 'success',
-      });
+      result = await stopAgentRun(id, 'agent_disabled');
     } catch (error) {
       console.error('[aiAgentRunStop] could not stop a run of a switched-off agent', { runId: id, agentId: agent.id, error });
       captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
         op: 'aiAgents.stopRunsOfSwitchedOffAgent.run', runId: id,
       });
+      continue;
     }
+    if (result.kind !== 'stopped') continue;
+    stopped.push(id);
+    // The retrying writer, like a route's audit: a failed write is retried and
+    // reported, and never reads as a failed stop.
+    await createAuditLogAsync({
+      orgId: result.orgId,
+      actorType: 'user',
+      actorId: actor.userId,
+      ...(actor.email ? { actorEmail: actor.email } : {}),
+      action: RUN_STOP_AUDIT_ACTION,
+      resourceType: 'ai_agent_run',
+      resourceId: id,
+      details: {
+        reason: 'agent_disabled',
+        previousStatus: result.from,
+        agentId: result.agentId,
+        switchedOffAgentId: agent.id,
+      },
+      result: 'success',
+    });
   }
   return { stopped };
+}
+
+/**
+ * The start gate's own rule (runLoop.ts `isStoppedBeforeStart`), for one org:
+ * would a run of `agentId` still be allowed to start there now? A resolution
+ * that fails answers no, like the gate.
+ */
+async function effectiveAgentStillAllows(orgId: string, kind: string, agentId: string): Promise<boolean> {
+  try {
+    const current = await resolveEffectiveAgentSystem(orgId, kind as AiAgentKind);
+    return !!current
+      && current.agentId === agentId
+      && current.effective.enabled
+      && current.effective.mode !== 'off';
+  } catch (error) {
+    console.error('[aiAgentRunStop] could not re-resolve the effective agent for a switch-off; stopping its runs', { orgId, kind, error });
+    return false;
+  }
 }

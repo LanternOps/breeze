@@ -4858,3 +4858,98 @@ describe('executeAgentRun — stopped by a person (#12951)', () => {
     expect(recordStoppedRunSpend).not.toHaveBeenCalled();
   });
 });
+
+describe('executeAgentRun — stop review fixes (#12951)', () => {
+  afterEach(() => {
+    __setRunStopPollMsForTests(null);
+  });
+
+  function terminalTransitionsWrittenByTheLoop(): string[] {
+    return transitionRunStatus.mock.calls.map((c) => c[2]).filter((to) => to !== 'running');
+  }
+
+  it('a stop the poll sees while a tool runs lets that call finish and be recorded, then aborts before the model gets its result', async () => {
+    seedRows();
+    __setRunStopPollMsForTests(10);
+    let abortedWhileToolRan: boolean | null = null;
+    let abortedAfterRecorded: boolean | null = null;
+    queryMock.mockImplementation((params: { prompt: unknown; options: Record<string, unknown> }) => {
+      lastQueryOptions = params.options;
+      const signal = (params.options.abortController as AbortController).signal;
+      const generator = (async function* () {
+        preVerdicts.push(await hooks.pre!('query_devices', {}));
+        // The person stops the run while the tool is still running, and the poll reads it.
+        readRunStatusForStop.mockResolvedValue('cancelled');
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        abortedWhileToolRan = signal.aborted;
+        await hooks.post!('query_devices', {}, '{"ok":true}', false, 5);
+        abortedAfterRecorded = signal.aborted;
+        yield { type: 'user', message: { content: [{ type: 'tool_result', content: '{"ok":true}' }] } };
+        yield resultMessage();
+      })();
+      return Object.assign(generator, { close: closeMock, interrupt: vi.fn() });
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(preVerdicts[0]).toMatchObject({ allowed: true });
+    expect(abortedWhileToolRan).toBe(false);
+    expect(abortedAfterRecorded).toBe(true);
+    // The call that really ran is recorded, not abandoned to the ledger reconcile.
+    expect(completeToolExecution).toHaveBeenCalledTimes(1);
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+    const spend = recordStoppedRunSpend.mock.calls[0]![1] as { outcome: AgentRunOutcome };
+    expect(spend.outcome.toolExecutionCount).toBe(1);
+  }, 5_000);
+
+  it('a stop that commits while the final result is billed runs no finalizer and writes no terminal status', async () => {
+    seedRows();
+    scriptQuery({ assistantText: 'all done' });
+    // The stop lands after the loop's last message check, while its result is settled.
+    settleInvocation.mockImplementationOnce(async () => {
+      readRunStatusForStop.mockResolvedValue('cancelled');
+      return { costCents: 12, unrecorded: false } as never;
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+    expect(recordStoppedRunSpend).toHaveBeenCalledTimes(1);
+    expect(recordStoppedRunSpend).toHaveBeenCalledWith(RUN_ID, expect.objectContaining({ costCents: 12 }));
+  });
+
+  it('the pre-tool hook reads the status itself instead of joining a poll read that began before the stop', async () => {
+    seedRows();
+    __setRunStopPollMsForTests(5);
+    let status: 'running' | 'cancelled' = 'running';
+    let holdNextRead = false;
+    let releaseHeldRead!: () => void;
+    const heldRead = new Promise<void>((resolve) => { releaseHeldRead = resolve; });
+    readRunStatusForStop.mockImplementation(async () => {
+      if (holdNextRead) {
+        holdNextRead = false;
+        // A poll read that started before the stop committed and answers late.
+        await heldRead;
+        return 'running';
+      }
+      return status;
+    });
+    queryMock.mockImplementation((params: { prompt: unknown; options: Record<string, unknown> }) => {
+      lastQueryOptions = params.options;
+      const generator = (async function* () {
+        holdNextRead = true;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        status = 'cancelled';
+        setTimeout(releaseHeldRead, 100);
+        preVerdicts.push(await hooks.pre!('query_devices', {}));
+        yield resultMessage();
+      })();
+      return Object.assign(generator, { close: closeMock, interrupt: vi.fn() });
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(preVerdicts[0]).toMatchObject({ allowed: false });
+    expect(startToolExecution).not.toHaveBeenCalled();
+  }, 5_000);
+});

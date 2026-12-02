@@ -7,19 +7,34 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiAgentRunStatus } from '@breeze/shared';
 
+// `readStopTarget` reads through db.select(...).from().where().limit(); each
+// test queues the rows that read returns.
+const selectRows = vi.hoisted(() => [] as Array<Array<Record<string, unknown>>>);
 vi.mock('../../db', () => ({
-  db: {},
+  db: {
+    select: () => {
+      const chain = {
+        from: () => chain,
+        where: () => chain,
+        limit: async () => selectRows.shift() ?? [],
+      };
+      return chain;
+    },
+  },
   getCurrentDbAccessContext: vi.fn(() => undefined),
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
   runAfterDbContextCommit: vi.fn(),
 }));
 vi.mock('./runService', () => ({ transitionRunStatus: vi.fn() }));
+vi.mock('./effectivePolicy', () => ({ resolveEffectiveAgentSystem: vi.fn() }));
 vi.mock('../eventBus', () => ({ publishEvent: vi.fn() }));
 vi.mock('../auditService', () => ({ createAuditLog: vi.fn() }));
 
 import { agentWasSwitchedOff } from './agentSwitchOff';
-import { createRunStopSignal } from './runStop';
+import { createRunStopSignal, stopAgentRun } from './runStop';
+import { transitionRunStatus } from './runService';
+import { publishEvent } from '../eventBus';
 
 const RUN_ID = '00000000-0000-4000-8000-00000000a001';
 
@@ -84,6 +99,26 @@ describe('createRunStopSignal', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it('a fresh check does its own read instead of joining one that began before the stop committed', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let status: AiAgentRunStatus = 'running';
+    let calls = 0;
+    const read = vi.fn(async (): Promise<AiAgentRunStatus> => {
+      calls += 1;
+      if (calls === 1) { await gate; return 'running'; }
+      return status;
+    });
+    const signal = createRunStopSignal(RUN_ID, vi.fn(), read);
+    const shared = signal.check();
+    status = 'cancelled';
+
+    await expect(signal.check({ fresh: true })).resolves.toBe('stopped');
+    release();
+    await shared;
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it('polls on an interval so a stop is noticed while the model is still thinking, and stops polling on dispose', async () => {
     vi.useFakeTimers();
     const onStop = vi.fn();
@@ -121,5 +156,40 @@ describe('agentWasSwitchedOff', () => {
     ['switching an agent on', { ...live, enabled: false }, live],
   ])('is false for %s', (_label, before, after) => {
     expect(agentWasSwitchedOff(before, after)).toBe(false);
+  });
+});
+
+describe('stopAgentRun', () => {
+  const ORG = '00000000-0000-4000-8000-00000000b001';
+  const AGENT = '00000000-0000-4000-8000-00000000c001';
+  const row = (status: AiAgentRunStatus) => [{ status, orgId: ORG, agentId: AGENT, deviceId: null }];
+
+  afterEach(() => {
+    selectRows.length = 0;
+    vi.mocked(transitionRunStatus).mockReset();
+    vi.mocked(publishEvent).mockReset();
+  });
+
+  it('re-reads and stops from the new status when a worker takes the queued run mid-stop', async () => {
+    selectRows.push(row('queued'), row('running'));
+    vi.mocked(transitionRunStatus).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+    await expect(stopAgentRun(RUN_ID, 'stopped_by_user')).resolves.toEqual({
+      kind: 'stopped', from: 'running', orgId: ORG, agentId: AGENT,
+    });
+    const calls = vi.mocked(transitionRunStatus).mock.calls;
+    expect(calls.map((c) => c[1])).toEqual(['queued', 'running']);
+    // A running run's loop settles its compute at the measured usage; a queued one has none.
+    expect(calls[0]![5]).toEqual({ leaveComputeReservation: false });
+    expect(calls[1]![5]).toEqual({ leaveComputeReservation: true });
+    expect(vi.mocked(publishEvent)).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers not_live, publishing nothing, when the run finished during the stop', async () => {
+    selectRows.push(row('running'), row('completed'));
+    vi.mocked(transitionRunStatus).mockResolvedValueOnce(false);
+
+    await expect(stopAgentRun(RUN_ID, 'stopped_by_user')).resolves.toEqual({ kind: 'not_live', status: 'completed' });
+    expect(vi.mocked(publishEvent)).not.toHaveBeenCalled();
   });
 });
