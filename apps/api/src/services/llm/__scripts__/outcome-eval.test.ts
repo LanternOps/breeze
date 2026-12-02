@@ -1,0 +1,71 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { writeFile } from 'node:fs/promises';
+import { closeDb } from '../../../db';
+import type { OutcomeEvalRunners } from '../outcomeEval/run';
+import { parseOutcomeEvalArgs, runCli } from './outcome-eval';
+
+vi.mock('node:fs/promises', () => ({ writeFile: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../../../db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../db')>()),
+  closeDb: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../aiModel', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../aiModel')>()),
+  resolveDefaultModel: () => 'default-model',
+}));
+
+function scripted(): OutcomeEvalRunners {
+  return {
+    runAgent: vi.fn(async () => ({ completed: true, toolUses: [] })),
+    runMessage: vi.fn(async () => ({ stopReason: 'end_turn', text: 'not json' })),
+    toolsFingerprint: () => 'fp',
+  };
+}
+
+describe('outcome-eval CLI', () => {
+  beforeEach(() => {
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+    vi.stubEnv('AI_TOOL_EVAL_KEY', '');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    vi.mocked(writeFile).mockClear();
+  });
+
+  it('exits 2 without a key and calls no model', async () => {
+    expect(await runCli([])).toBe(2);
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(closeDb).toHaveBeenCalled();
+  });
+
+  it('exits 2 on bad usage', async () => {
+    expect(await runCli(['--sets', 'everything'], scripted())).toBe(2);
+    expect(await runCli(['--cases', 'nope'], scripted())).toBe(2);
+    expect(await runCli(['--concurrency', '0'], scripted())).toBe(2);
+    expect(await runCli(['--bogus', 'x'], scripted())).toBe(2);
+  });
+
+  it('writes the JSON report and the markdown summary from scripted runs', async () => {
+    const runners = scripted();
+    expect(await runCli(['--sets', 'wisp-proposal,script-reviewer', '--out', 'r.json', '--summary-md', 's.md'], runners)).toBe(0);
+    const writes = vi.mocked(writeFile).mock.calls;
+    expect(writes.map((w) => w[0])).toEqual(['r.json', 's.md']);
+    const report = JSON.parse(String(writes[0]![1]));
+    expect(report.sets.map((s: { set: string }) => s.set)).toEqual(['wisp-proposal', 'script-reviewer']);
+    expect(report.sets[0].model).toBe('default-model');
+    // Malformed reviewer text is a failed case, never a pass.
+    expect(report.sets[1].passed).toBe(0);
+    expect(report.sets[1].errorClasses).toEqual({ malformed_output: report.sets[1].cases });
+    expect(String(writes[1]![1])).toContain('**Proposed anyway: 0 of');
+  });
+
+  it('parses defaults to every set and every case', () => {
+    const args = parseOutcomeEvalArgs([]);
+    expect(args.sets).toEqual(['wisp-proposal', 'script-reviewer', 'alert-verdict']);
+    expect(args.caseIds).toBeUndefined();
+    expect(args.model).toBe('default-model');
+  });
+});
