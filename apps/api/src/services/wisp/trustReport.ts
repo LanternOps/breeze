@@ -116,7 +116,7 @@ import {
   WISP_ADVERSE_AT_PATTERN,
   type WispSuspensionCursor,
 } from './operationSuspension';
-import { readWispPromotion, WISP_BASELINE_AGENT_KIND } from './promotions';
+import { readWispBaselineAgentId, readWispPromotion, WISP_BASELINE_AGENT_KIND } from './promotions';
 
 /** At most this many legacy (unkeyed) rows are keyed per report. */
 export const WISP_TRUST_LEGACY_ROW_LIMIT = 10_000;
@@ -479,7 +479,9 @@ async function someoneElseCanApprove(orgId: string, readerUserId: string | null)
  *  - `requestRefusal`: null when `reader` can request a promotion now, else
  *    the first of `WISP_PROMOTION_REQUEST_REFUSALS` that applies:
  *    `evidence_off` (the lane's flag, read now), `promotion_not_removed`,
- *    `request_pending`, `blocked` (`blockedReason`), and last
+ *    `request_pending`, `blocked` (`blockedReason`), `baseline_off` (the
+ *    partner baseline triage agent is switched off, or is not the agent this
+ *    org's evidence is keyed by, so the executor would refuse), and last
  *    `no_second_person` ({@link someoneElseCanApprove}, read after the
  *    transaction and only when nothing earlier applies). The server decides
  *    again when a request is made; this is what the page offers.
@@ -501,6 +503,9 @@ export async function loadWispPilotPromotion(orgId: string, reader: WispTrustRea
       : noEvidenceEvaluation(opKey, reading.valid);
     const adverse = await readWispOperationSuspension(orgId, opKey);
     const pendingRequest = await readPendingWispPromotionRequest(orgId);
+    // The agent the executor records a promotion for: the partner baseline,
+    // switched on, and the one this org's Wisp evidence is keyed by.
+    const executorAgentId = await readWispBaselineAgentId(orgId);
 
     let current: WispPromotionCurrentDto | null = null;
     if (reading.row !== null) {
@@ -526,7 +531,8 @@ export async function loadWispPilotPromotion(orgId: string, reader: WispTrustRea
         : reading.row !== null && reading.row.revokedAt === null ? 'promotion_not_removed'
           : pendingRequest !== null ? 'request_pending'
             : evaluation.blockedReason !== null ? 'blocked'
-              : null;
+              : executorAgentId === null || executorAgentId !== laneAgentId ? 'baseline_off'
+                : null;
     return { reading, evaluation, adverseCount: adverse.length, pendingRequest, current, refusal };
   }, { isolationLevel: 'repeatable read' }));
 

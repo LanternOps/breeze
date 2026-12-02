@@ -284,6 +284,15 @@ interface CandidateJson {
 }
 
 /**
+ * How far behind the database a worker's clock may run and its ledger rows
+ * still be read: `occurred_at` is written with the worker's clock, so each
+ * evidence read first bounds it by the window's lower bound less this margin
+ * (which the window index serves), then places each row at its database time.
+ * A row written by a worker more than this far behind is not read.
+ */
+export const WISP_LEDGER_CLOCK_MARGIN_HOURS = 24;
+
+/**
  * Wisp's lane of `(org, agent, op)` in ONE statement (see the header): the
  * window's lower bound, the caller's `counts` (a select list over the
  * unaliased `ai_agent_op_evidence`, applied to the lane's rows placed after
@@ -317,6 +326,9 @@ export async function readWispLane(input: {
          AND ${ev.agentId} = ${agentId}
          AND ${ev.namespace} = 'policy_key'
          AND ${ev.opKey} = ${opKey}
+         -- The window index's bound (occurred_at is the writing worker's
+         -- clock); the placement below is the real test.
+         AND ${ev.occurredAt} > b.lower_bound - make_interval(hours => ${WISP_LEDGER_CLOCK_MARGIN_HOURS}::int)
          AND ${wispEvidencePlacedAtSql()} > b.lower_bound
     ),
     credit_names AS MATERIALIZED (
@@ -365,6 +377,7 @@ export async function readWispLane(input: {
          AND e.namespace = 'policy_key'
          AND e.op_key = ${opKey}
          AND e.metric = 'verified'
+         AND e.occurred_at > b.lower_bound - make_interval(hours => ${WISP_LEDGER_CLOCK_MARGIN_HOURS}::int)
          AND e.source_kind = 'watch'
          AND e.source_id = w.id::text || ':' || e.op_key
          AND wi.trigger_kind = 'wisp_assessment'

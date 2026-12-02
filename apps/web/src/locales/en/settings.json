@@ -3779,6 +3779,7 @@
         "pending": "{{requestedBy}} requested a promotion on {{date}}. It is waiting for a second person to approve it.",
         "evidenceOff": "Collecting proof is switched off on this server. New restarts are not proven, so a promotion cannot be requested.",
         "removeFirst": "Remove this promotion before requesting a new one.",
+        "baselineOff": "A promotion can be requested only while your partner's triage agent is switched on and is the one this organization uses.",
         "noSecondPerson": "Nobody else here can approve a promotion, so you cannot request one.",
         "requestFailed": "Couldn't request the promotion.",
         "current": "Promoted by {{requestedBy}} and {{approvedBy}} on {{date}}. Unattended action is off.",

@@ -198,6 +198,10 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
       testId: 'wisp-trust-promotion-evidence-off',
       text: 'Collecting proof is switched off on this server. New restarts are not proven, so a promotion cannot be requested.',
     },
+    baseline_off: {
+      testId: 'wisp-trust-promotion-baseline-off',
+      text: 'A promotion can be requested only while your partner\'s triage agent is switched on and is the one this organization uses.',
+    },
     no_second_person: {
       testId: 'wisp-trust-promotion-no-second-person',
       text: 'Nobody else here can approve a promotion, so you cannot request one.',

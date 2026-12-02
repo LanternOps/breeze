@@ -72,6 +72,7 @@ export const WISP_PROMOTION_REQUEST_REFUSALS = [
   'promotion_not_removed',
   'request_pending',
   'blocked',
+  'baseline_off',
   'no_second_person',
 ] as const;
 export type WispPromotionRequestRefusal = (typeof WISP_PROMOTION_REQUEST_REFUSALS)[number];

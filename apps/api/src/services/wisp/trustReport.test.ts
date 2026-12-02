@@ -44,6 +44,7 @@ vi.mock('../aiAgents/graduationService', async () => {
 });
 vi.mock('./promotions', () => ({
   WISP_BASELINE_AGENT_KIND: 'triage',
+  readWispBaselineAgentId: vi.fn(async () => 'baseline-agent'),
   readWispPromotion: vi.fn(),
 }));
 vi.mock('../actionIntents/canonicalPolicyKey', async () => {
@@ -61,7 +62,7 @@ import { withDbAccessContext, type Database } from '../../db';
 import { resolveIntentApprovers } from '../actionIntents/intentApprovers';
 import { readWispOperationSuspension } from './operationSuspension';
 import { evaluateWispPromotion, loadWispAssessmentGraduations, readWispLaneAgentId } from '../aiAgents/graduationService';
-import { readWispPromotion } from './promotions';
+import { readWispBaselineAgentId, readWispPromotion } from './promotions';
 import {
   addWispTrustRow,
   emptyWispTrustCounts,
@@ -398,6 +399,7 @@ describe('loadWispTrustReport — the pilot promotion (W03a)', () => {
     vi.mocked(readWispOperationSuspension).mockReset().mockResolvedValue([]);
     vi.mocked(readWispPromotion).mockReset();
     vi.mocked(readWispLaneAgentId).mockReset().mockResolvedValue('baseline-agent');
+    vi.mocked(readWispBaselineAgentId).mockReset().mockResolvedValue('baseline-agent');
     vi.mocked(evaluateWispPromotion).mockReset().mockResolvedValue({ creditedHeld: 2, bar: 6, earliestCreditedAt: '2026-11-01T00:00:00.000Z', blockedReason: 'below_assessment_threshold' } as never);
     vi.mocked(loadWispAssessmentGraduations).mockReset().mockResolvedValue(null);
   });
@@ -532,6 +534,17 @@ describe('loadWispTrustReport — the pilot promotion (W03a)', () => {
       noPromotion();
       h.systemRows.push([]);
       expect(await promotionOf()).toMatchObject({ blockedReason: 'below_assessment_threshold', requestRefusal: 'blocked' });
+      expect(resolveIntentApprovers).not.toHaveBeenCalled();
+    });
+
+    it('the executor\'s agent switched off, or not the one the evidence is keyed by: baseline_off, and nobody is looked up', async () => {
+      eligible();
+      for (const executorAgent of [null, 'another-agent']) {
+        noPromotion();
+        vi.mocked(readWispBaselineAgentId).mockResolvedValue(executorAgent);
+        h.systemRows.push([]);
+        expect(await promotionOf()).toMatchObject({ blockedReason: null, requestRefusal: 'baseline_off' });
+      }
       expect(resolveIntentApprovers).not.toHaveBeenCalled();
     });
 

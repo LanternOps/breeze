@@ -59,7 +59,7 @@ describe('Wisp promotion vocabulary (#12956 W03a)', () => {
 
   it('names why a promotion cannot be requested now, in the order the report applies them', () => {
     expect([...WISP_PROMOTION_REQUEST_REFUSALS]).toEqual([
-      'evidence_off', 'promotion_not_removed', 'request_pending', 'blocked', 'no_second_person',
+      'evidence_off', 'promotion_not_removed', 'request_pending', 'blocked', 'baseline_off', 'no_second_person',
     ]);
     const waiting: WispTrustPromotionDto = {
       creditedHeld: 6, bar: 6, earliestCreditedAt: '2027-01-01T00:00:00.000Z', blockedReason: null, current: null,

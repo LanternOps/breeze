@@ -765,6 +765,23 @@ describe('GET /ai/agents/wisp-trust — the pilot row and its promotion (W03a, A
     expect(row.promotion).toMatchObject({ pendingRequest: null, requestRefusal: null });
   });
 
+  it('with the partner baseline triage agent switched off, the record still shows and a request is not offered (the executor needs it on)', async () => {
+    const w = await seedPromotionWorld();
+    for (let i = 0; i < BAR; i += 1) await ageFix(await seedHeldFix(w, true));
+    const second = await signIn(w.orgId, w.partnerId);
+    expect(pilotRowOf((await reportBody(w)).body).promotion).toMatchObject({ requestRefusal: null });
+
+    expect(await withSystemDbAccessContext(() => runSql(sql`
+      UPDATE ai_agents SET enabled = false WHERE id = ${w.baselineId}`))).toBe(1);
+    for (const reader of [w.admin, second]) {
+      expect(pilotRowOf((await reportBody(w, reader)).body).promotion).toMatchObject({
+        creditedHeld: BAR, blockedReason: null, requestRefusal: 'baseline_off',
+      });
+    }
+    // The executor would refuse it at approval with no enabled baseline
+    // (supervisedKeyGrant.test "refuses with no enabled baseline"), so the page does not offer it.
+  });
+
   it('a promotion never removed holds back a new request until it is removed', async () => {
     const w = await seedPromotionWorld();
     for (let i = 0; i < BAR; i += 1) await ageFix(await seedHeldFix(w, true));

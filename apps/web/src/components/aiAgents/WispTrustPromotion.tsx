@@ -229,6 +229,9 @@ export default function WispTrustPromotion({ orgId, promotion, canWrite, onChang
       {refusal === 'promotion_not_removed' && !valid && canWrite && (
         <p className="text-sm text-muted-foreground" data-testid="wisp-trust-promotion-remove-first">{t('aiAgentsPage.wispTrust.promotion.removeFirst')}</p>
       )}
+      {refusal === 'baseline_off' && canWrite && (
+        <p className="text-sm text-muted-foreground" data-testid="wisp-trust-promotion-baseline-off">{t('aiAgentsPage.wispTrust.promotion.baselineOff')}</p>
+      )}
       {refusal === 'no_second_person' && canWrite && (
         <p className="text-sm text-muted-foreground" data-testid="wisp-trust-promotion-no-second-person">{t('aiAgentsPage.wispTrust.promotion.noSecondPerson')}</p>
       )}
