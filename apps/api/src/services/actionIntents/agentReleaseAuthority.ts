@@ -588,7 +588,8 @@ export async function checkWispUnattendedReleaseAuthority(
   const grantDetails = { grantId: consent.grantId, grantRevisionId: consent.grantRevisionId };
   let ceiling: GrantCeiling;
   try {
-    ceiling = await resolveGrantCeiling(consent.grantId, consent.grantRevisionId);
+    // Expiry by the database clock, as the eligibility function judged it (C11).
+    ceiling = await resolveGrantCeiling(consent.grantId, consent.grantRevisionId, { databaseTime: true });
   } catch (error) {
     if (error instanceof GrantInactiveError) return other(error.kind === 'ended' ? 'grant_ended' : 'grant_inactive', grantDetails);
     throw error;

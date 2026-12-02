@@ -250,6 +250,8 @@ export const WISP_UNATTENDED_REFUSAL_REASONS = [
   'level:recorded',
 ] as const;
 export type WispUnattendedRefusalReason = (typeof WISP_UNATTENDED_REFUSAL_REASONS)[number];
+/** The plan's name (W03b Task 1) for {@link WISP_UNATTENDED_REFUSAL_REASONS}: the same array. */
+export const WISP_UNATTENDED_REASONS = WISP_UNATTENDED_REFUSAL_REASONS;
 
 /** W03b: reasons only the claim (the last check before sending) gives. */
 export const WISP_CLAIM_REFUSAL_REASONS = [
@@ -447,14 +449,19 @@ export const WISP_SYSTEMD_NON_SERVICE_UNIT_SUFFIXES = [
   '.socket', '.timer', '.mount', '.target', '.path', '.slice', '.scope', '.device', '.swap', '.automount',
 ] as const;
 
-// eslint-disable-next-line no-control-regex
-const SERVICE_NAME_FORBIDDEN = /[\u0000-\u001F\u007F/\\*?[\]]/;
+/**
+ * Path separators, wildcards, and every Unicode control (`Cc`: C0, DEL, C1)
+ * or format (`Cf`: zero-width, bidirectional and other invisible) character.
+ * Format characters are refused with the controls: a person reading the list
+ * cannot see them, so `Spooler` and `Spooler` + U+200B would read alike.
+ */
+const SERVICE_NAME_FORBIDDEN = /[\p{Cc}\p{Cf}/\\*?[\]]/u;
 const OWN_NAME_SET: ReadonlySet<string> = new Set(WISP_AGENT_OWN_SERVICE_NAMES);
 
 /**
  * W03b (D3a): whether `name` is a literal service name Wisp may be told to
  * restart: 1 to 256 characters, no leading or trailing whitespace, no path
- * separators, control characters or wildcards, never the agent's own service,
+ * separators, Unicode control or format characters or wildcards, never the agent's own service,
  * and (unless `systemd` is false) no systemd unit suffix other than `.service`.
  * The list entries' platform is unknown, so the systemd rule defaults on.
  */

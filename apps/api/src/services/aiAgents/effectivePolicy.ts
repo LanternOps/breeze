@@ -30,6 +30,8 @@ import {
 import { aiAgents, type AiAgentRow } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
 import type { AuthContext } from '../../middleware/auth';
+import { wispServiceNamesMatch } from '../wisp/serviceNameMatch';
+import type { WispNameRule } from '../wisp/serviceNames';
 import { intersectToolRefs } from './toolAllowlist';
 
 type PolicyRowFields = Pick<
@@ -92,30 +94,47 @@ type ActAssets = AiAgentPolicy['actAssets'];
  *   in; this is NOT the org-row-only rule of `anomalyEnabled` /
  *   `ticketAutonomousWrites`, and a partner value alone never enables an org.
  * - `wispRestartServiceNames`: the PARTNER's entries that match some org
- *   entry case-insensitively after trim, kept in the partner's spelling;
- *   empty when either list is absent. Case-insensitive here so a Windows-case
- *   difference is not lost; this list is not the authority on a match. The
- *   eligibility function (unattendedEligibility, C11 term 6) reads the partner
- *   and org lists itself and applies the device's rule (`wispServiceNamesMatch`)
- *   against BOTH, so a name that is distinct on a case-sensitive platform is
- *   still refused there.
+ *   entry under a service-name rule (`wispServiceNamesMatch`, once per side),
+ *   kept in the partner's spelling; empty when either list is absent. The
+ *   rule is the TARGET DEVICE's when the caller knows it (C6:
+ *   `wispServiceNameRule(os_type)`): Windows case-insensitive, Linux one
+ *   `.service` removed then exact, macOS exact. Because each rule is an
+ *   equivalence on names, a service matches an entry of this list exactly
+ *   when it matches an entry of the partner list AND an entry of the org list
+ *   under that rule, so the eligibility function (C11 term 6) asks this list
+ *   and nothing else. With no device (a display or a stored snapshot) the
+ *   rule is `exact`: the names both layers spell the same after trim, which
+ *   every device rule also lists; a device's own rule may add aliases (case on
+ *   Windows, `nginx` / `nginx.service` on Linux).
  *
  * Both are independent of `mode` and `supervisedActionKeys`. With no org row
  * (`org === null`) nothing was opted into: false and []. Absent on both
  * sides stays absent (a row written before W03b), which every reader treats
  * as off / empty, so a partner-only agent's actAssets stays a passthrough.
  */
-function mergeWispActFields(partner: ActAssets, org: ActAssets | null): Pick<ActAssets, 'wispActAllowed' | 'wispRestartServiceNames'> {
+function mergeWispActFields(
+  partner: ActAssets,
+  org: ActAssets | null,
+  rule: WispNameRule,
+): Pick<ActAssets, 'wispActAllowed' | 'wispRestartServiceNames'> {
   const out: Pick<ActAssets, 'wispActAllowed' | 'wispRestartServiceNames'> = {};
   if (partner.wispActAllowed !== undefined || org?.wispActAllowed !== undefined) {
     out.wispActAllowed = partner.wispActAllowed === true && org?.wispActAllowed === true;
   }
   if (partner.wispRestartServiceNames !== undefined || org?.wispRestartServiceNames !== undefined) {
-    const orgNames = new Set((org?.wispRestartServiceNames ?? []).map((name) => name.trim().toLowerCase()));
+    const orgNames = org?.wispRestartServiceNames ?? [];
     out.wispRestartServiceNames = (partner.wispRestartServiceNames ?? [])
-      .filter((name) => orgNames.has(name.trim().toLowerCase()));
+      .filter((name) => orgNames.some((orgName) => wispServiceNamesMatch(name, orgName, rule)));
   }
   return out;
+}
+
+export interface MergeAgentPoliciesOptions {
+  /**
+   * W03b (C6): the target device's service-name rule, for the effective
+   * `wispRestartServiceNames`. Absent: `exact` (see mergeWispActFields).
+   */
+  wispServiceNameRule?: WispNameRule;
 }
 
 function mergeLimits(partnerLimits: AiAgentLimits, orgLimits: AiAgentLimits): AiAgentLimits {
@@ -181,8 +200,10 @@ function partnerProvenance(): AiAgentPolicyProvenance {
 export function mergeAgentPolicies(
   partner: AiAgentPolicy,
   org: AiAgentPolicy | null,
+  opts: MergeAgentPoliciesOptions = {},
 ): { effective: AiAgentPolicy; provenance: AiAgentPolicyProvenance } {
   const provenance = partnerProvenance();
+  const wispRule: WispNameRule = opts.wispServiceNameRule ?? 'exact';
   if (!org) {
     return {
       // Wave 6 PR 4 follow-up (#3828) — `anomalyEnabled` is the one field on
@@ -238,7 +259,7 @@ export function mergeAgentPolicies(
           ? {
               ...partner.actAssets,
               ...(partner.actAssets.supervisedActionKeys !== undefined ? { supervisedActionKeys: [] } : {}),
-              ...mergeWispActFields(partner.actAssets, null),
+              ...mergeWispActFields(partner.actAssets, null, wispRule),
             }
           : partner.actAssets,
       },
@@ -358,7 +379,7 @@ export function mergeAgentPolicies(
         org.actAssets.supervisedActionKeys ?? [],
       ),
       // W03b (#12956, C6): partner AND org; see mergeWispActFields.
-      ...mergeWispActFields(partner.actAssets, org.actAssets),
+      ...mergeWispActFields(partner.actAssets, org.actAssets, wispRule),
     }, 'merged'),
     instructions: pick(
       'instructions',

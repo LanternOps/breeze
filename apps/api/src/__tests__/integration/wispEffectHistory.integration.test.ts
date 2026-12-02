@@ -28,8 +28,10 @@ import {
   armActing,
   asSystem,
   authorize,
+  backdateCurrentEpoch,
   claim,
   endAttempt,
+  moveOutAndBack,
   reasonOf,
   runSql,
   seedIntent,
@@ -62,6 +64,7 @@ function history(w: UnattendedWorld): Promise<string> {
       orgId: w.orgId,
       deviceId: w.deviceId,
       effectKey: keys.effectKey,
+      serviceName: w.serviceName,
       rule: wispServiceNameRule(w.os),
       excludeIntentId: w.intentId,
     });
@@ -69,8 +72,8 @@ function history(w: UnattendedWorld): Promise<string> {
   });
 }
 
-/** An earlier attempt of the effect, claimed three hours ago (`executing`); person-approved unless `policy`. */
-async function seedClaimed(w: UnattendedWorld, opts: { policy?: boolean; legacy?: boolean } = {}): Promise<Attempt> {
+/** An earlier attempt of the effect, claimed `claimedAgo` ago (default three hours; `executing`); person-approved unless `policy`. */
+async function seedClaimed(w: UnattendedWorld, opts: { policy?: boolean; legacy?: boolean; claimedAgo?: string; serviceName?: string } = {}): Promise<Attempt> {
   const runId = await seedRun(w);
   if (opts.policy) {
     const intentId = await seedIntent({ ...w, runId }, w.serviceName);
@@ -78,12 +81,12 @@ async function seedClaimed(w: UnattendedWorld, opts: { policy?: boolean; legacy?
     await claim(intentId);
     return { intentId, runId, watchId: null };
   }
-  const intentId = await seedIntent({ ...w, runId }, w.serviceName, {
+  const intentId = await seedIntent({ ...w, runId }, opts.serviceName ?? w.serviceName, {
     status: 'executing',
     decidedByUserId: w.userId,
     assessmentAutonomy: 'ask',
     assessmentAutonomyReason: 'grant_live:ask',
-    executionStartedAt: sql`now() - interval '3 hours'` as unknown as Date,
+    executionStartedAt: sql`now() - CAST(${opts.claimedAgo ?? '3 hours'} AS interval)` as unknown as Date,
     ...(opts.legacy ? { wispOpKey: null, wispEffectKey: null } : {}),
   });
   return { intentId, runId, watchId: null };
@@ -97,14 +100,19 @@ async function terminalize(a: Attempt, to: 'completed' | 'failed', dispatch: 'di
      WHERE id = ${a.intentId}`))).toBe(1);
 }
 
-/** The watch the release opened, graded to `state`: recovery two hours ago, due one hour ago. */
-async function seedGradedWatch(w: UnattendedWorld, a: Attempt, state: AiAgentFixWatchState): Promise<void> {
+/** The watch the release opened, graded to `state`: recovery two hours ago, due one hour ago (or the given times). */
+async function seedGradedWatch(
+  w: UnattendedWorld,
+  a: Attempt,
+  state: AiAgentFixWatchState,
+  at: { recoveryAgo?: string; dueAgo?: string } = {},
+): Promise<void> {
   const [watch] = await asSystem(() =>
     db.insert(aiAgentFixWatches).values({
       orgId: w.orgId, partnerId: w.partnerId, agentId: w.agentId, runId: a.runId, deviceId: w.deviceId,
       state, sourceKind: 'intent', intentId: a.intentId, opKeys: ['manage_services:restart'],
-      recoveryObservedAt: sql`now() - interval '2 hours'` as unknown as Date,
-      dueAt: sql`now() - interval '1 hour'` as unknown as Date,
+      recoveryObservedAt: sql`now() - CAST(${at.recoveryAgo ?? '2 hours'} AS interval)` as unknown as Date,
+      dueAt: sql`now() - CAST(${at.dueAgo ?? '1 hour'} AS interval)` as unknown as Date,
     }).returning({ id: aiAgentFixWatches.id }));
   a.watchId = watch!.id;
 }
@@ -293,6 +301,9 @@ describe('B15: after a change of owner', () => {
     await move(w.orgId, away.id, awaySite!.id);
     await move(away.id, w.orgId, w.siteId);
     await getTestDb().execute(sql`UPDATE devices SET status = 'online' WHERE id = ${w.deviceId}`);
+    // The move back took place four hours ago, so the restarts seeded below
+    // (claimed three hours ago) were claimed in the new epoch.
+    await backdateCurrentEpoch(w.deviceId, '4 hours');
     const [moved] = (await getTestDb().execute(sql`SELECT ownership_epoch FROM devices WHERE id = ${w.deviceId}`)) as unknown as Array<{ ownership_epoch: number }>;
     expect(moved?.ownership_epoch).toBeGreaterThan(1);
     await repromote(w);
@@ -308,6 +319,85 @@ describe('B15: after a change of owner', () => {
 
     // A credited restart at the new epoch approved by a PERSON does.
     await seedHeld(w);
+    expect(await history(w)).toBe('ok');
+  });
+});
+
+describe('B15: the person-approved attempt itself must be in the current epoch', () => {
+  it('a person-approved restart claimed before the move, proved after it, does not reopen acting', async () => {
+    const w = await world();
+    const a = await seedClaimed(w);
+    await terminalize(a, 'completed', 'dispatched');
+    await seedGradedWatch(w, a, 'held_qualified');
+    await windowRow(w, a, 'stopped', 'claim', -300);
+    await windowRow(w, a, 'running', 'rec', 0);
+    await windowRow(w, a, 'running', 'due', -300);
+    await stampVerdict(a, 'held');
+    // The device leaves the org and comes back; the held watch survives, and its proof is read afterwards.
+    expect(await moveOutAndBack(w)).toBeGreaterThan(1);
+    await prove(w, a);
+    await verdictAged(a, '25 hours');
+    const [proof] = (await getTestDb().execute(sql`
+      SELECT w.wisp_proof_ownership_epoch = d.ownership_epoch AS current
+        FROM ai_agent_fix_watches w JOIN devices d ON d.id = ${w.deviceId}
+       WHERE w.id = ${a.watchId}`)) as unknown as Array<{ current: boolean }>;
+    expect(proof?.current).toBe(true);
+    expect(await history(w)).toBe('history:ownership_changed');
+  });
+});
+
+describe('D8: history judges every match, never a cut of candidates', () => {
+  it('1,001 legacy attempts of OTHER services on the device: the first restart of this service is judged (no fault)', async () => {
+    const w = await world();
+    const template = await seedClaimed(w, { legacy: true, serviceName: 'W32Time' });
+    await terminalize(template, 'completed', 'dispatched');
+    await withTriggersOff([sql`
+      INSERT INTO action_intents
+      SELECT (jsonb_populate_record(a, jsonb_build_object(
+                'id', gen_random_uuid(),
+                'idempotency_key', 'legacy-copy-' || g::text || '-' || a.id::text,
+                'correlation_id', gen_random_uuid()))).*
+        FROM action_intents a CROSS JOIN generate_series(1, 1000) g
+       WHERE a.id = ${template.intentId}`]);
+    const [count] = (await getTestDb().execute(sql`
+      SELECT count(*)::int AS n FROM action_intents
+       WHERE scope_device_id = ${w.deviceId} AND wisp_effect_key IS NULL AND trigger_kind = 'wisp_assessment'`)) as unknown as Array<{ n: number }>;
+    expect(count?.n).toBe(1001);
+    expect(await history(w)).toBe('ok');
+    expect(await reasonOf(w.intentId)).toBe('ok');
+  });
+
+  it('after a change of owner, a credited person-approved proof older than 50 uncredited ones is found', async () => {
+    const w = await world();
+    expect(await moveOutAndBack(w)).toBeGreaterThan(1);
+    // Every attempt below was claimed in the current epoch.
+    await backdateCurrentEpoch(w.deviceId, '48 hours');
+
+    // The qualifying attempt: claimed 3 h ago, clean hold window, verdict 25 h old (the newest attempt).
+    const q = await seedClaimed(w);
+    await terminalize(q, 'completed', 'dispatched');
+    await seedGradedWatch(w, q, 'held_qualified');
+    await windowRow(w, q, 'stopped', 'claim', -300);
+    await windowRow(w, q, 'running', 'rec', 0);
+    await windowRow(w, q, 'running', 'due', -300);
+    await stampVerdict(q, 'held');
+    await prove(w, q);
+    await verdictAged(q, '25 hours');
+
+    // 50 older attempts, each held and proven in this epoch, whose verdicts are newer but whose
+    // shared hold window has a stopped reading in it: none of them is credited.
+    for (let i = 0; i < 50; i += 1) {
+      const n = await seedClaimed(w, { claimedAgo: '30 hours' });
+      await terminalize(n, 'completed', 'dispatched');
+      await seedGradedWatch(w, n, 'held_qualified', { recoveryAgo: '29 hours', dueAgo: '28 hours' });
+      await stampVerdict(n, 'held');
+      await prove(w, n);
+      await verdictAged(n, '24 hours 30 minutes');
+      if (i === 0) {
+        await windowRow(w, n, 'running', 'rec', 0);
+        await windowRow(w, n, 'stopped', 'rec', 1800);
+      }
+    }
     expect(await history(w)).toBe('ok');
   });
 });

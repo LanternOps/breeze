@@ -17,7 +17,7 @@
  * (wave map C11), each with its own reason, never collapsed into a level here.
  * W05 adds its full-auto flag to `AssessmentAutonomyTerms` and the tie order.
  */
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
   ASSESSMENT_AUTONOMY_BUILT_LEVELS,
   ASSESSMENT_AUTONOMY_RANK,
@@ -121,14 +121,15 @@ export function termsFromCeiling(
 /**
  * One-row read of the grant's live level under system context. A missing,
  * non-active or expired grant, or a value outside the four levels, reads as
- * 'record_only'.
+ * 'record_only'. Expiry is judged by the database clock (`clock_timestamp()`,
+ * in the read), never this process's clock.
  */
 export async function readLiveAssessmentAutonomy(grantId: string): Promise<AssessmentAutonomyLevel> {
   const [grant] = await inSystemContext(() =>
     db
       .select({
         status: wispGrants.status,
-        expiresAt: wispGrants.expiresAt,
+        unexpired: sql<boolean>`(${wispGrants.expiresAt} > clock_timestamp())`,
         assessmentAutonomy: wispGrants.assessmentAutonomy,
       })
       .from(wispGrants)
@@ -136,6 +137,6 @@ export async function readLiveAssessmentAutonomy(grantId: string): Promise<Asses
       .limit(1),
   );
   if (!grant || grant.status !== 'active') return 'record_only';
-  if (!(grant.expiresAt instanceof Date) || grant.expiresAt.getTime() <= Date.now()) return 'record_only';
+  if (grant.unexpired !== true) return 'record_only';
   return asLevel(grant.assessmentAutonomy);
 }

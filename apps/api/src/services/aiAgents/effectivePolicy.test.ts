@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_AGENT_LIMIT_DEFAULTS, type AiAgentPolicy } from '@breeze/shared';
+import { wispServiceNamesMatch } from '../wisp/serviceNameMatch';
 
 const dbMockState = vi.hoisted(() => ({
   organizationRows: [] as unknown[],
@@ -625,11 +626,46 @@ describe('mergeAgentPolicies — Wisp acting fields (W03b, C6)', () => {
     expect(effective.actAssets.wispRestartServiceNames).toEqual([]);
   });
 
-  it('the list is the partner entries an org entry matches (case-insensitive after trim), in the partner\'s spelling', () => {
+  it('with no device rule, the list is the partner entries an org entry names exactly (after trim): the names listed under every rule', () => {
+    const partner = policy(acts({ wispRestartServiceNames: ['Spooler', 'nginx', 'W32Time', 'sshd.service'] }));
+    const org = policy(acts({ wispRestartServiceNames: ['spooler', 'W32Time', 'postgresql', 'SSHD.service', 'nginx.service'] }));
+    expect(mergeAgentPolicies(partner, org).effective.actAssets.wispRestartServiceNames).toEqual(['W32Time']);
+  });
+
+  it('Windows rule: case-insensitive, in the partner\'s spelling', () => {
     const partner = policy(acts({ wispRestartServiceNames: ['Spooler', 'nginx', 'W32Time', 'sshd.service'] }));
     const org = policy(acts({ wispRestartServiceNames: ['spooler', 'W32Time', 'postgresql', 'SSHD.service'] }));
-    expect(mergeAgentPolicies(partner, org).effective.actAssets.wispRestartServiceNames)
+    expect(mergeAgentPolicies(partner, org, { wispServiceNameRule: 'case_insensitive' }).effective.actAssets.wispRestartServiceNames)
       .toEqual(['Spooler', 'W32Time', 'sshd.service']);
+  });
+
+  it('Linux rule: one `.service` removed on each side, then exact and case-sensitive', () => {
+    const partner = policy(acts({ wispRestartServiceNames: ['nginx.service', 'Nginx', 'foo.service.service', 'sshd'] }));
+    const org = policy(acts({ wispRestartServiceNames: ['nginx', 'foo.service', 'sshd.service'] }));
+    expect(mergeAgentPolicies(partner, org, { wispServiceNameRule: 'systemd_unit' }).effective.actAssets.wispRestartServiceNames)
+      .toEqual(['nginx.service', 'sshd']);
+  });
+
+  it('the effective list under a device rule names a service exactly when both raw lists do (the decision\'s question)', () => {
+    const lists = [
+      [['nginx.service'], ['nginx']],
+      [['Nginx'], ['nginx']],
+      [['foo.service.service'], ['foo.service']],
+      [['Spooler'], ['SPOOLER']],
+      [['W32Time', 'Spooler'], ['spooler']],
+    ] as const;
+    const services = ['nginx', 'nginx.service', 'Nginx', 'foo.service', 'foo.service.service', 'foo', 'spooler', 'Spooler', 'W32Time'];
+    for (const rule of ['case_insensitive', 'systemd_unit', 'exact'] as const) {
+      for (const [p, o] of lists) {
+        const partner = policy(acts({ wispActAllowed: true, wispRestartServiceNames: [...p] }));
+        const org = policy(acts({ wispActAllowed: true, wispRestartServiceNames: [...o] }));
+        const merged = mergeAgentPolicies(partner, org, { wispServiceNameRule: rule }).effective.actAssets.wispRestartServiceNames ?? [];
+        for (const service of services) {
+          const both = p.some((n) => wispServiceNamesMatch(n, service, rule)) && o.some((n) => wispServiceNamesMatch(n, service, rule));
+          expect(merged.some((n) => wispServiceNamesMatch(n, service, rule)), `${rule} ${p} ${o} ${service}`).toBe(both);
+        }
+      }
+    }
   });
 
   it('a partner-only list resolves to [] and an org-only list resolves to []', () => {

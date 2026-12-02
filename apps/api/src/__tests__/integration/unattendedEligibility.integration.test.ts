@@ -16,6 +16,8 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { db } from '../../db';
+import { readLiveAssessmentAutonomy } from '../../services/wisp/assessmentAutonomy';
+import { __setWispEligibilityTestHooks, readWispDeviceRepeat } from '../../services/wisp/unattendedEligibility';
 import { createDevice } from './db-utils';
 import {
   acknowledge,
@@ -23,6 +25,9 @@ import {
   asSystem,
   claim,
   authorize,
+  authorizeReserved,
+  moveOutAndBack,
+  seedStandingInstruction,
   endAttempt,
   evaluate,
   killEpoch,
@@ -42,6 +47,8 @@ import {
 
 afterEach(async () => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  __setWispEligibilityTestHooks({});
   await setKill(false);
 });
 
@@ -418,6 +425,91 @@ describe('faults', () => {
     const w = await world();
     await setDevice(w.deviceId, { status: 'offline' });
     expect(await reasonOf(w.intentId)).toBe('device:offline');
+  });
+});
+
+describe('B13 / C11 term 6: one snapshot of both policy layers', () => {
+  it('the partner withdraws and the org opts in while the evaluation runs: refused (the two never allowed together)', async () => {
+    const w = await world();
+    // Before: the partner allows, the org does not.
+    await setAgentPolicy(w.orgAgentId, { actAssets: { wispActAllowed: false, wispRestartServiceNames: ['Spooler'] } });
+    let ran = false;
+    __setWispEligibilityTestHooks({
+      afterPolicyRead: async () => {
+        ran = true;
+        // Committed on another connection: the partner withdraws, then the org opts in.
+        await setAgentPolicy(w.agentId, { actAssets: { wispActAllowed: false, wispRestartServiceNames: ['Spooler'] } });
+        await setAgentPolicy(w.orgAgentId, { actAssets: { wispActAllowed: true, wispRestartServiceNames: ['Spooler'] } });
+      },
+    });
+    expect(await reasonOf(w.intentId)).toBe('policy:not_allowed');
+    expect(ran).toBe(true);
+  });
+});
+
+describe('C11 term 8: standing instructions on the device', () => {
+  it('an unconfirmed instruction → standing:warn (the card stays with the person)', async () => {
+    const w = await world();
+    await seedStandingInstruction(w, 'unconfirmed');
+    expect(await reasonOf(w.intentId)).toBe('standing:warn');
+  });
+
+  it('a confirmed instruction → standing:refuse', async () => {
+    const w = await world();
+    await seedStandingInstruction(w, 'confirmed');
+    expect(await reasonOf(w.intentId)).toBe('standing:refuse');
+  });
+});
+
+describe('B17 across a device move: the attempt keeps its device through its reservation', () => {
+  it('a policy attempt claimed before a move that tombstoned its scope still counts once it ends', async () => {
+    const w = await world();
+    const runId = await seedRun(w);
+    const id = await proposal(w, 'W32Time', {}, undefined, runId);
+    const reservationId = await reserve(w, { runId, deviceId: w.deviceId, intentId: id });
+    await authorizeReserved(id, reservationId);
+    await claim(id);
+    expect(await moveOutAndBack(w)).toBeGreaterThan(1);
+    const [moved] = (await getTestDb().execute(sql`SELECT scope_device_id FROM action_intents WHERE id = ${id}`)) as unknown as Array<{ scope_device_id: string | null }>;
+    expect(moved?.scope_device_id).toBeNull();
+    await endAttempt(id, 'dispatched', 'completed');
+    expect(await asSystem(() => readWispDeviceRepeat({ deviceId: w.deviceId, excludeIntentId: w.intentId }))).toBe(true);
+  });
+
+  it('the same attempt definitely not sent does not count', async () => {
+    const w = await world();
+    const runId = await seedRun(w);
+    const id = await proposal(w, 'W32Time', {}, undefined, runId);
+    const reservationId = await reserve(w, { runId, deviceId: w.deviceId, intentId: id });
+    await authorizeReserved(id, reservationId);
+    await claim(id);
+    await moveOutAndBack(w);
+    await endAttempt(id, 'not_dispatched', 'failed');
+    expect(await asSystem(() => readWispDeviceRepeat({ deviceId: w.deviceId, excludeIntentId: w.intentId }))).toBe(false);
+  });
+});
+
+describe('grant expiry is judged by the database clock (B3, C11)', () => {
+  /** This process's clock moved `ms` from the real one (the database's is untouched). */
+  function skewAppClock(ms: number): void {
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + ms);
+  }
+
+  it('app clock 60 s ahead, a grant with 30 s left by database time: eligible, and the live level is still the grant\'s', async () => {
+    const w = await world();
+    await withTriggersOffUpdate(sql`UPDATE wisp_grants SET expires_at = clock_timestamp() + interval '30 seconds' WHERE id = ${w.grantId}`);
+    skewAppClock(60_000);
+    expect(await reasonOf(w.intentId)).toBe('ok');
+    expect(await readLiveAssessmentAutonomy(w.grantId)).toBe('act_within_policy');
+  });
+
+  it('app clock 60 s behind, a grant expired 30 s ago by database time: grant:ended, and the live level reads record_only', async () => {
+    const w = await world();
+    await withTriggersOffUpdate(sql`UPDATE wisp_grants SET expires_at = clock_timestamp() - interval '30 seconds' WHERE id = ${w.grantId}`);
+    skewAppClock(-60_000);
+    expect(await reasonOf(w.intentId)).toBe('grant:ended');
+    expect(await readLiveAssessmentAutonomy(w.grantId)).toBe('record_only');
   });
 });
 

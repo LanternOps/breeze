@@ -33,6 +33,7 @@ import {
   WISP_UNATTENDED_SAMPLE_PREFIX,
   WISP_UNATTENDED_REASON_MAX,
   WISP_UNATTENDED_REFUSAL_REASONS,
+  WISP_UNATTENDED_REASONS,
   WISP_CLAIM_REFUSAL_REASONS,
   WISP_WITHDRAWAL_REASONS,
   WISP_WITHDRAWN_ERROR_PREFIX,
@@ -323,6 +324,8 @@ describe('W03b vocabulary (#12956)', () => {
     expect(WISP_UNATTENDED_REFUSAL_REASONS[0]).toBe('availability:off');
     expect(WISP_UNATTENDED_REFUSAL_REASONS[WISP_UNATTENDED_REFUSAL_REASONS.length - 1]).toBe('level:recorded');
     expect(new Set(WISP_UNATTENDED_REFUSAL_REASONS).size).toBe(WISP_UNATTENDED_REFUSAL_REASONS.length);
+    // The plan's name for the same list (Task 1): one array, two names.
+    expect(WISP_UNATTENDED_REASONS).toBe(WISP_UNATTENDED_REFUSAL_REASONS);
     expect([...WISP_CLAIM_REFUSAL_REASONS]).toEqual([
       'claim:scope_mismatch', 'claim:org_mismatch', 'claim:not_claimed', 'lease_expired',
       'release:digest', 'release:tier', 'release:registry', 'release:guardrail', 'release:permission', 'release:other',
@@ -400,6 +403,9 @@ describe('isWispLiteralServiceName (D3a)', () => {
     ['empty', ''], ['star', 'ng*'], ['question', 'ng?'], ['open bracket', 'a['], ['close bracket', 'a]'],
     ['slash', 'a/b'], ['backslash', 'a\\b'], ['leading space', ' x'], ['trailing space', 'x '],
     ['tab', 'a\tb'], ['DEL', 'a\u007fb'], ['NUL', 'a\u0000b'], ['257 chars', 'a'.repeat(257)],
+    ['C1 control (NEL)', 'a\u0085b'], ['C1 control (CSI)', 'a\u009bb'],
+    ['zero-width space (format)', 'Spooler\u200b'], ['right-to-left override (format)', 'a\u202eb'],
+    ['byte order mark (format)', '\ufeffnginx'],
     ['timer unit', 'backup.timer'], ['socket unit', 'x.socket'], ['upper timer unit', 'x.TIMER'],
     ['own name', 'BreezeAgent'], ['own name 2', 'breeze-agent'], ['own name 3', 'com.breeze.agent'],
     ['own name .service', 'breeze-agent.service'], ['own name padded', 'BREEZEAGENT.SERVICE'],

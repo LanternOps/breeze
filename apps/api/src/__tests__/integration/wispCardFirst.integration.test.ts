@@ -72,8 +72,10 @@ import { publishOutboxRows } from '../../jobs/intentOutboxPublisher';
 import { processIntentReleaseJob } from '../../jobs/intentReleaseWorker';
 import { approvalRoutes } from '../../routes/approvals';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
+import { POLICY_DECIDABLE_TIER3_VERSION } from '../../services/actionIntents/policyDecidable';
 import {
   __setWispDecisionTestHooks,
+  authorizeWispIntent,
   decideWispUnattended,
 } from '../../services/wisp/unattendedDecision';
 import { wispUnattendedAuditId } from '../../services/wisp/unattendedAudit';
@@ -82,9 +84,11 @@ import {
   asSystem,
   checkRow,
   reserve,
+  runSql,
   seedApprover,
   seedBaseWorld,
   seedRun,
+  seedStandingInstruction,
   withTriggersOff,
   type UnattendedBaseWorld,
   type WorldOptions,
@@ -661,5 +665,93 @@ describe('mixed fleet (B28)', () => {
   it('test hooks cannot be armed outside the test runner', () => {
     vi.stubEnv('VITEST', '');
     expect(() => __setWispDecisionTestHooks({})).toThrow();
+  });
+});
+
+describe('the authorising statement itself matches only an undecided, unrecorded row (B2)', () => {
+  /** The production compare-and-set, run alone in system scope against `intentId`. */
+  async function authorizeDirectly(w: World, intentId: string) {
+    const reservationId = await reserve(w, { runId: w.runId, deviceId: w.deviceId, intentId });
+    return asSystem(() => authorizeWispIntent({
+      intentId,
+      key: 'manage_services:restart',
+      digest: 'd'.repeat(64),
+      version: POLICY_DECIDABLE_TIER3_VERSION,
+      reservationId,
+      killEpoch: '0',
+      promotionId: w.promotionId,
+    }));
+  }
+
+  it('a row a person already approved (status approved, no unattended record, inside the window): 0 rows', async () => {
+    const w = await world();
+    const snap = await propose(w);
+    expect((await personDecides(w, snap.id, 'approve')).status).toBe(200);
+    const before = await readIntent(snap.id);
+    expect(before).toMatchObject({ status: 'approved', wispUnattendedReason: null });
+    expect(await authorizeDirectly(w, snap.id)).toBeNull();
+    const after = await readIntent(snap.id);
+    expect(after).toMatchObject({ status: 'approved', decidedByUserId: w.approverId, wispUnattendedReason: null, policyReservationId: null });
+    expect(after.decidedVia).not.toBe('policy');
+  });
+
+  it('a pending row already recorded for the person (person:…): 0 rows', async () => {
+    const w = await world();
+    const snap = await propose(w);
+    expect(await asSystem(() => runSql(sql`
+      UPDATE action_intents SET wisp_unattended_reason = 'person:history:pending'
+       WHERE id = ${snap.id} AND status = 'pending_approval' AND wisp_unattended_reason IS NULL`))).toBe(1);
+    expect(await authorizeDirectly(w, snap.id)).toBeNull();
+    const after = await readIntent(snap.id);
+    expect(after).toMatchObject({ status: 'pending_approval', wispUnattendedReason: 'person:history:pending', decidedVia: null, policyReservationId: null });
+  });
+
+  it('a pending, unrecorded row inside the window: the statement authorises it (the cases above are not vacuous)', async () => {
+    const w = await world();
+    const snap = await propose(w);
+    expect(await authorizeDirectly(w, snap.id)).not.toBeNull();
+    expect(await readIntent(snap.id)).toMatchObject({ status: 'approved', decidedVia: 'policy', wispUnattendedReason: 'authorized' });
+  });
+});
+
+describe('a standing instruction keeps the card the person\'s (C11 term 8)', () => {
+  it('an unconfirmed instruction on the device: recorded person:standing:warn, nothing authorised or reserved', async () => {
+    const w = await world();
+    await seedStandingInstruction(w, 'unconfirmed');
+    const snap = await propose(w);
+    await deliver(snap.id);
+    const row = await readIntent(snap.id);
+    expect(row.status).toBe('pending_approval');
+    expect(row.wispUnattendedReason).toBe('person:standing:warn');
+    expect(row.decidedVia).toBeNull();
+    expect(await ledger(snap.id)).toEqual([]);
+    expect(await policyAudit(snap.id)).toEqual([]);
+  });
+});
+
+describe('the reservation is dated when it is made (B16, D9)', () => {
+  it('a decision that holds its locks for a while reserves at the insert, not at its transaction start', async () => {
+    const w = await world();
+    const snap = await propose(w);
+    await publishCreated(snap.id);
+    let txStart = '';
+    let afterWait = '';
+    __setWispDecisionTestHooks({
+      afterLocks: async () => {
+        const [t] = (await db.execute(sql`SELECT now()::text AS tx`)) as unknown as Array<{ tx: string }>;
+        txStart = t!.tx;
+        await new Promise((r) => setTimeout(r, 1_500));
+        const [c] = (await db.execute(sql`SELECT clock_timestamp()::text AS at`)) as unknown as Array<{ at: string }>;
+        afterWait = c!.at;
+      },
+    });
+    expect(await decideWispUnattended(snap.id)).toBe('authorized');
+    const [res] = await ledger(snap.id);
+    const [cmp] = await q<{ after_wait: boolean; waited: string }>(sql`
+      SELECT e.reserved_at >= CAST(${afterWait} AS timestamptz) AS after_wait,
+             extract(epoch FROM (e.reserved_at - CAST(${txStart} AS timestamptz)))::text AS waited
+        FROM ai_unattended_exposure e WHERE e.id = ${res!.id}`);
+    expect(cmp!.after_wait).toBe(true);
+    expect(Number(cmp!.waited)).toBeGreaterThanOrEqual(1.4);
   });
 });

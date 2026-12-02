@@ -29,8 +29,6 @@ import {
 } from './assessmentAutonomy';
 
 const G = '00000000-0000-4000-8000-0000000000aa';
-const FUTURE = () => new Date(Date.now() + 86_400_000);
-const PAST = () => new Date(Date.now() - 1_000);
 
 // actingAvailable defaults to false: the safe default, as every deployment ships.
 const t = (o: Partial<AssessmentAutonomyTerms> = {}): AssessmentAutonomyTerms =>
@@ -195,33 +193,33 @@ describe('readLiveAssessmentAutonomy', () => {
   it('reads a missing or inactive grant as record_only', async () => {
     h.grantRow = null;
     expect(await readLiveAssessmentAutonomy(G)).toBe('record_only');
-    h.grantRow = { status: 'paused', expiresAt: FUTURE(), assessmentAutonomy: 'ask' };
+    h.grantRow = { status: 'paused', unexpired: true, assessmentAutonomy: 'ask' };
     expect(await readLiveAssessmentAutonomy(G)).toBe('record_only');
-    h.grantRow = { status: 'revoked', expiresAt: FUTURE(), assessmentAutonomy: 'ask' };
+    h.grantRow = { status: 'revoked', unexpired: true, assessmentAutonomy: 'ask' };
     expect(await readLiveAssessmentAutonomy(G)).toBe('record_only');
-    h.grantRow = { status: 'active', expiresAt: FUTURE(), assessmentAutonomy: 'ask' };
+    h.grantRow = { status: 'active', unexpired: true, assessmentAutonomy: 'ask' };
     expect(await readLiveAssessmentAutonomy(G)).toBe('ask');
   });
 
-  it('reads an expired active grant as record_only', async () => {
-    h.grantRow = { status: 'active', expiresAt: PAST(), assessmentAutonomy: 'ask' };
+  it('reads a grant the database clock says has expired as record_only', async () => {
+    h.grantRow = { status: 'active', unexpired: false, assessmentAutonomy: 'ask' };
     expect(await readLiveAssessmentAutonomy(G)).toBe('record_only');
-    h.grantRow = { status: 'active', expiresAt: null, assessmentAutonomy: 'ask' };
+    h.grantRow = { status: 'active', unexpired: null, assessmentAutonomy: 'ask' };
     expect(await readLiveAssessmentAutonomy(G)).toBe('record_only');
   });
 
   it('reads a value that is not one of the four levels as record_only', async () => {
-    h.grantRow = { status: 'active', expiresAt: FUTURE(), assessmentAutonomy: 'everything' };
+    h.grantRow = { status: 'active', unexpired: true, assessmentAutonomy: 'everything' };
     expect(await readLiveAssessmentAutonomy(G)).toBe('record_only');
   });
 
   it('returns the stored level of an active grant as is', async () => {
-    h.grantRow = { status: 'active', expiresAt: FUTURE(), assessmentAutonomy: 'record_only' };
+    h.grantRow = { status: 'active', unexpired: true, assessmentAutonomy: 'record_only' };
     expect(await readLiveAssessmentAutonomy(G)).toBe('record_only');
   });
 
   it('reads under system context, outside any request context', async () => {
-    h.grantRow = { status: 'active', expiresAt: FUTURE(), assessmentAutonomy: 'ask' };
+    h.grantRow = { status: 'active', unexpired: true, assessmentAutonomy: 'ask' };
     await readLiveAssessmentAutonomy(G);
     expect(h.runOutsideDbContext).toHaveBeenCalledTimes(1);
     expect(h.withSystemDbAccessContext).toHaveBeenCalledTimes(1);

@@ -713,10 +713,18 @@ describe('agent policy model string is retired (W08, #7606)', () => {
 });
 
 describe('actAssets Wisp restart fields (W03b, C6)', () => {
-  it('accepts a literal service list and an empty list', () => {
+  it('accepts a literal service list of 1 to 20 entries; a supplied list may not be empty (C6)', () => {
     expect(aiAgentActAssetsPatchSchema.parse({ wispActAllowed: true, wispRestartServiceNames: ['nginx', 'Spooler'] }))
       .toEqual({ wispActAllowed: true, wispRestartServiceNames: ['nginx', 'Spooler'] });
-    expect(aiAgentActAssetsPatchSchema.parse({ wispRestartServiceNames: [] }).wispRestartServiceNames).toEqual([]);
+    expect(aiAgentActAssetsPatchSchema.parse({ wispRestartServiceNames: ['nginx'] }).wispRestartServiceNames).toEqual(['nginx']);
+    expect(aiAgentActAssetsPatchSchema.safeParse({ wispRestartServiceNames: [] }).success).toBe(false);
+  });
+
+  it('rejects an entry carrying a Unicode control or format character', () => {
+    for (const name of ['nginx\u0085', 'a\u009bb', 'Spooler\u200b', 'a\u202eb', '\ufeffnginx']) {
+      expect(wispLiteralServiceNameSchema.safeParse(name).success).toBe(false);
+      expect(aiAgentActAssetsPatchSchema.safeParse({ wispRestartServiceNames: [name] }).success).toBe(false);
+    }
   });
 
   it('rejects wildcards, 21 entries and the agent own name', () => {

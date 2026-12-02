@@ -40,7 +40,7 @@ const DEVICE = '22222222-2222-4222-8222-222222222222';
 const SELF = '33333333-3333-4333-8333-333333333333';
 const keys = wispEffectIdentity('manage_services', { action: 'restart', serviceName: 'Spooler' }, 'case_insensitive');
 if (!keys.ok) throw new Error('unkeyable');
-const input = { orgId: ORG, deviceId: DEVICE, effectKey: keys.effectKey, rule: 'case_insensitive' as const, excludeIntentId: SELF };
+const input = { orgId: ORG, deviceId: DEVICE, effectKey: keys.effectKey, serviceName: 'Spooler', rule: 'case_insensitive' as const, excludeIntentId: SELF };
 
 const text = (i: number) => dialect.sqlToQuery(state.texts[i] as unknown as SQL).sql.replace(/\s+/g, ' ');
 const newest = (over: Record<string, unknown> = {}) => ({ id: 'n1', status: 'completed', verification: 'held', too_recent: false, ...over });
@@ -108,6 +108,14 @@ describe('readWispEffectHistory: legacy rows', () => {
     expect(q.params).not.toContain('55555555-5555-4555-8555-555555555555');
   });
 
+  it('legacy rows are narrowed to the proposal\'s service in SQL, before the bound', async () => {
+    state.answers = [[], [], [{ ownership_epoch: 1 }]];
+    await readWispEffectHistory(input);
+    const legacy = dialect.sqlToQuery(state.texts[0] as unknown as SQL);
+    expect(legacy.sql.replace(/\s+/g, ' ')).toContain("strpos(lower(a.arguments ->> 'serviceName'), $");
+    expect(legacy.params).toContain('spooler');
+  });
+
   it('past the scan bound → throws (a fault, never a partial answer)', async () => {
     state.answers = [Array.from({ length: WISP_HISTORY_LEGACY_SCAN_LIMIT + 1 }, (_, i) => ({ id: `l${i}`, action_name: 'manage_services', args: {} }))];
     await expect(readWispEffectHistory(input)).rejects.toThrow(/legacy/);
@@ -127,6 +135,8 @@ describe('readWispEffectHistory: after a change of owner', () => {
     expect(ownership).toContain('a.decided_by_user_id IS NOT NULL');
     expect(ownership).toContain("a.decided_via IS DISTINCT FROM 'policy'");
     expect(ownership).toContain('w.wisp_proof_ownership_epoch = $');
+    // The attempt itself was claimed in the current epoch, not only its proof.
+    expect(ownership).toContain('a.execution_started_at >= ( SELECT e.started_at FROM device_ownership_epochs e');
 
     state.texts = [];
     state.answers = [[], [], [{ ownership_epoch: 3 }], [{ id: 'p1' }], [{ id: 'w1' }]];
@@ -137,5 +147,15 @@ describe('readWispEffectHistory: after a change of owner', () => {
     state.credited = false;
     state.answers = [[], [], [{ ownership_epoch: 2 }], [{ id: 'p1' }], [{ id: 'w1' }]];
     expect(await readWispEffectHistory(input)).toEqual({ ok: false, reason: 'history:ownership_changed' });
+  });
+});
+
+describe('readWispEffectHistory: every ownership candidate is judged', () => {
+  it('a full page of uncredited candidates: the next page is read, and its credited candidate reopens', async () => {
+    const page1 = Array.from({ length: 50 }, (_, i) => ({ id: `p${i}`, key: `2026-12-0${1 + (i % 2)} 00:00:00+00` }));
+    state.answers = [[], [], [{ ownership_epoch: 3 }], page1, ...page1.map(() => []), [{ id: 'p50', key: '2026-11-01 00:00:00+00' }], [{ id: 'w50' }]];
+    expect(await readWispEffectHistory(input)).toEqual({ ok: true });
+    const second = text(3 + 1 + 50);
+    expect(second).toContain('< (CAST($');
   });
 });

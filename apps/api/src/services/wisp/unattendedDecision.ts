@@ -171,7 +171,7 @@ async function writeWispRefusal(intentId: string, reason: string): Promise<numbe
   return rows.length;
 }
 
-interface AuthorizeInput {
+export interface AuthorizeInput {
   intentId: string;
   key: string;
   digest: string;
@@ -184,9 +184,10 @@ interface AuthorizeInput {
 /**
  * THE authorising compare-and-set (plan B2). One clock read for the whole
  * statement, so `decided_at`, `release_by` and the window agree. Returns the
- * stored times, or null when nothing matched.
+ * stored times, or null when nothing matched. Runs on the ambient (system)
+ * transaction; exported so its predicates are tested on their own.
  */
-async function authorizeWispIntent(input: AuthorizeInput): Promise<{ decidedAt: string; releaseBy: string } | null> {
+export async function authorizeWispIntent(input: AuthorizeInput): Promise<{ decidedAt: string; releaseBy: string } | null> {
   const rows = await rowsOf<{ decided_at: string | Date; release_by: string | Date }>(sql`
     WITH clock AS MATERIALIZED (SELECT clock_timestamp() AS t)
     UPDATE action_intents a
@@ -222,9 +223,12 @@ async function reserveRunSlot(intent: ActionIntent, consent: WispUnattendedConse
      ORDER BY e.reserved_at, e.id
      LIMIT 1`);
   if (existing) return existing.id;
+  // Dated when it is made (`clock_timestamp()`), not at the transaction's
+  // start (the column default `now()`): a decision that waited on its locks
+  // must not leave the rolling 24 h window early (D9).
   const [inserted] = await rowsOf<{ id: string }>(sql`
-    INSERT INTO ai_unattended_exposure (org_id, partner_id, agent_id, run_id, device_id, intent_id, source)
-    VALUES (${intent.orgId}, ${partnerId}, ${consent.agentId}, ${consent.runId}, ${consent.deviceId}, ${intent.id}, 'policy_intent')
+    INSERT INTO ai_unattended_exposure (org_id, partner_id, agent_id, run_id, device_id, intent_id, source, reserved_at)
+    VALUES (${intent.orgId}, ${partnerId}, ${consent.agentId}, ${consent.runId}, ${consent.deviceId}, ${intent.id}, 'policy_intent', clock_timestamp())
     RETURNING id`);
   if (!inserted) throw new Error('ai_unattended_exposure insert returned no row');
   return inserted.id;

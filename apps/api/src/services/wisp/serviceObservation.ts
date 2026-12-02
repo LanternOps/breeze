@@ -26,18 +26,20 @@
  * `timestamp without time zone` in the session's wall clock, so the age is
  * taken in that frame: `CAST(clock_timestamp() AS timestamp) - "timestamp"`.
  * `clock_timestamp()`, not `now()`: inside a long claim transaction `now()` is
- * the transaction's start. The age is counted in whole seconds (floor), so the
- * bounds are inclusive on the whole second: a row 600.4 s old is 600.
+ * the transaction's start. The window is judged on the EXACT interval in the
+ * statement ({@link wispObservationWindowSql}): inclusive at exactly −60 s and
+ * 600 s, so a row 600.000001 s old is stale. Only the age returned for display
+ * is rounded down to whole seconds.
  */
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { db as ambientDb, type Database } from '../../db';
 import { tightenStatementTimeout } from '../../db/lockTimeout';
 import { wispServiceNameRule } from './serviceNames';
 import { wispMatchedNamesCte, wispZoneSteadySql, WISP_SERVICE_CHECK_TIMEOUT_MS, WISP_ZONE_SHIFT_MARGIN_SECONDS } from './serviceChecks';
 
-/** A reading older than this many whole seconds is stale. */
+/** A reading older than this many seconds (exactly) is stale. */
 export const WISP_OBSERVATION_MAX_AGE_SECONDS = 600;
-/** A reading more than this many whole seconds ahead of the database clock is from the future. */
+/** A reading more than this many seconds (exactly) ahead of the database clock is from the future. */
 export const WISP_OBSERVATION_MAX_FUTURE_SECONDS = 60;
 
 export type WispObservationRefusal =
@@ -54,7 +56,7 @@ export type WispServiceObservation =
       /** The newest reading's stored time (wall clock, no zone), as Postgres text. */
       checkedAt: string;
       status: 'stopped';
-      /** Whole seconds between the reading and the database clock (negative: ahead). */
+      /** Whole seconds between the reading and the database clock, rounded down, for display (negative: ahead). */
       ageSeconds: number;
     }
   | { ok: false; reason: WispObservationRefusal };
@@ -65,6 +67,8 @@ interface ObservationRow {
   first_at: string | null;
   first_flag: boolean | null;
   first_age: number | string | null;
+  /** The statement's window judgment on the exact interval ({@link wispObservationWindowSql}). */
+  first_window: 'ok' | 'stale' | 'future' | null;
   second_status: string | null;
   second_at: string | null;
   second_flag: boolean | null;
@@ -74,6 +78,19 @@ function rowsOf<T>(result: unknown): T[] {
   if (Array.isArray(result)) return result as T[];
   const rows = (result as { rows?: unknown } | null)?.rows;
   return Array.isArray(rows) ? (rows as T[]) : [];
+}
+
+/**
+ * The window judgment on a reading's exact age (the database clock minus the
+ * reading's time, an interval in the column's frame): `'stale'` when older
+ * than 600 s, `'future'` when more than 60 s ahead, else `'ok'`. Both bounds
+ * are inclusive and exact. Exported for the boundary test.
+ */
+export function wispObservationWindowSql(age: SQL): SQL {
+  return sql`(CASE
+    WHEN ${age} > make_interval(secs => ${WISP_OBSERVATION_MAX_AGE_SECONDS}::double precision) THEN 'stale'
+    WHEN ${age} < make_interval(secs => ${-WISP_OBSERVATION_MAX_FUTURE_SECONDS}::double precision) THEN 'future'
+    ELSE 'ok' END)`;
 }
 
 /** The pure judgment over the statement's answer (exported for the unit test). */
@@ -90,10 +107,10 @@ export function judgeWispObservation(row: ObservationRow | undefined): WispServi
   }
   if (row.first_status !== 'stopped') return { ok: false, reason: 'observation:not_stopped' };
   if (row.first_flag === true) return { ok: false, reason: 'observation:auto_restart' };
+  if (row.first_window === 'future') return { ok: false, reason: 'observation:future' };
+  if (row.first_window === 'stale') return { ok: false, reason: 'observation:stale' };
   const age = Number(row.first_age);
-  if (!Number.isFinite(age)) return { ok: false, reason: 'observation:none' };
-  if (age < -WISP_OBSERVATION_MAX_FUTURE_SECONDS) return { ok: false, reason: 'observation:future' };
-  if (age > WISP_OBSERVATION_MAX_AGE_SECONDS) return { ok: false, reason: 'observation:stale' };
+  if (row.first_window !== 'ok' || !Number.isFinite(age)) return { ok: false, reason: 'observation:none' };
   return { ok: true, checkedAt: row.first_at, status: 'stopped', ageSeconds: age };
 }
 
@@ -156,6 +173,7 @@ export async function readWispServiceObservation(
     SELECT w.steady,
            f.status AS first_status, f.at::text AS first_at, f.flag AS first_flag,
            floor(extract(epoch FROM (w.at - f.at)))::bigint AS first_age,
+           ${wispObservationWindowSql(sql`(w.at - f.at)`)} AS first_window,
            s.status AS second_status, s.at::text AS second_at, s.flag AS second_flag
       FROM wisp_now w
       LEFT JOIN ranked f ON f.rn = 1

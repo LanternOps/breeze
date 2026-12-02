@@ -278,7 +278,9 @@ const actAssetsFields = z.object({
   // W03b (C6): deliberately absent from the create defaults below: absent
   // must stay absent (off / empty), never be written as a value.
   wispActAllowed: z.boolean(),
-  wispRestartServiceNames: z.array(wispLiteralServiceNameSchema).max(WISP_RESTART_SERVICE_NAMES_MAX),
+  // C6: 1–20 literal names when supplied. Absent stays absent (off); an
+  // empty list is not a value an operator writes.
+  wispRestartServiceNames: z.array(wispLiteralServiceNameSchema).min(1).max(WISP_RESTART_SERVICE_NAMES_MAX),
 });
 export const aiAgentActAssetsPatchSchema = actAssetsFields.partial();
 export const aiAgentActAssetsSchema = aiAgentActAssetsPatchSchema.transform((v) => ({

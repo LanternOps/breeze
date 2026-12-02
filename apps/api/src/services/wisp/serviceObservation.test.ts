@@ -14,6 +14,7 @@ const row = (over: Partial<Parameters<typeof judgeWispObservation>[0] & object> 
   first_at: AT,
   first_flag: false,
   first_age: 30,
+  first_window: 'ok' as 'ok' | 'stale' | 'future' | null,
   second_status: null,
   second_at: null,
   second_flag: null,
@@ -31,13 +32,16 @@ describe('judgeWispObservation', () => {
     expect(judgeWispObservation(row({ steady: false }))).toEqual({ ok: false, reason: 'observation:none' });
   });
 
-  it('bounds are inclusive on the whole second', () => {
-    expect(judgeWispObservation(row({ first_age: WISP_OBSERVATION_MAX_AGE_SECONDS })).ok).toBe(true);
-    expect(judgeWispObservation(row({ first_age: WISP_OBSERVATION_MAX_AGE_SECONDS + 1 }))).toEqual({ ok: false, reason: 'observation:stale' });
-    expect(judgeWispObservation(row({ first_age: -WISP_OBSERVATION_MAX_FUTURE_SECONDS })).ok).toBe(true);
-    expect(judgeWispObservation(row({ first_age: -WISP_OBSERVATION_MAX_FUTURE_SECONDS - 1 }))).toEqual({ ok: false, reason: 'observation:future' });
+  it('the window is the statement\'s judgment on the exact interval; the whole-second age is only displayed', () => {
+    expect(WISP_OBSERVATION_MAX_AGE_SECONDS).toBe(600);
+    expect(WISP_OBSERVATION_MAX_FUTURE_SECONDS).toBe(60);
+    // A reading 600.9 s old displays as 600 but the exact interval is stale.
+    expect(judgeWispObservation(row({ first_age: 600, first_window: 'stale' }))).toEqual({ ok: false, reason: 'observation:stale' });
+    expect(judgeWispObservation(row({ first_age: -61, first_window: 'future' }))).toEqual({ ok: false, reason: 'observation:future' });
     // bigint arrives as text from the driver
-    expect(judgeWispObservation(row({ first_age: '600' })).ok).toBe(true);
+    expect(judgeWispObservation(row({ first_age: '600', first_window: 'ok' }))).toMatchObject({ ok: true, ageSeconds: 600 });
+    // No judgment from the statement: nothing is admitted.
+    expect(judgeWispObservation(row({ first_window: null }))).toEqual({ ok: false, reason: 'observation:none' });
   });
 
   it('newest not stopped → not_stopped; newest flagged → auto_restart', () => {

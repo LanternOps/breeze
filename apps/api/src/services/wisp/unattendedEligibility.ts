@@ -38,26 +38,33 @@
  *      transaction (missing = engaged); at the last check, the row the caller
  *      locked (`ctx.killRow`) and the decision's epoch;
  *   5. partner and agent: the partner's Wisp switch from its own row (absent =
- *      on), never through the grants' pause state; the effective agent policy
- *      enabled and the run's agent row live; the agent unchanged (see
- *      {@link agentChanged});
+ *      on), never through the grants' pause state; the run's agent row and the
+ *      org's row of its kind read in ONE statement (one snapshot of both
+ *      policy layers); the effective agent policy enabled and the run's agent
+ *      row live; the agent unchanged (see {@link agentChanged});
  *   6. policy: effective `wispActAllowed` (partner AND org); the name in the
- *      partner's raw list AND the org's raw list under the device's rule;
- *   7. grant: active, unexpired by `clock_timestamp()`, the run's pinned
- *      revision current, the live level `act_within_policy` (not at a sample),
- *      the ceiling and the grantor's live permissions on the target;
+ *      effective `wispRestartServiceNames` merged under the DEVICE's name rule
+ *      (`mergeAgentPolicies(..., { wispServiceNameRule })`: a partner entry
+ *      AND an org entry match it, C6) — the same list the effective policy
+ *      reports for that device;
+ *   7. grant: active, unexpired by `clock_timestamp()` (the ceiling's expiry
+ *      too: `resolveGrantCeiling(..., { databaseTime: true })`), the run's
+ *      pinned revision current, the live level `act_within_policy` (not at a
+ *      sample), the ceiling and the grantor's live permissions on the target;
  *   8. standing instructions `none`;
  *   9. promotion valid (a `late_failure` revocation is a revocation); at the
  *      last check the same promotion the decision saw;
  *  10. not blocked (`readWispOperationBlocked`);
  *  11. history (`readWispEffectHistory`, D8);
- *  12. one policy attempt per device per 24 h (B17);
+ *  12. one policy attempt per device per 24 h (B17), the attempt's device
+ *      taken from its exposure reservation when a move cleared its scope;
  *  13. exposure (D9, {@link readWispExposure});
  *  14. the device in the org and online;
  *  15. the observation (`readWispServiceObservation`, B12);
  *  16. the level recorded on the proposal.
  */
 import { and, eq, isNull, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import {
   isWispLiteralServiceName,
   WISP_AGENT_OWN_SERVICE_NAMES,
@@ -101,6 +108,25 @@ const OWN_SERVICE_NAMES: ReadonlySet<string> = new Set(WISP_AGENT_OWN_SERVICE_NA
 const WINDOW = sql`clock_timestamp() - interval '24 hours'`;
 
 export type WispUnattendedPhase = 'decision' | 'last_check' | 'sample';
+
+/**
+ * TEST-ONLY pause points inside the evaluation. Production never sets them:
+ * `__setWispEligibilityTestHooks` refuses outside the test runner, and every
+ * hook defaults to absent.
+ */
+export interface WispEligibilityTestHooks {
+  /** After the agent policy rows (partner and org) are read, before they are judged. */
+  afterPolicyRead?: (intentId: string) => Promise<void> | void;
+}
+
+let testHooks: WispEligibilityTestHooks = {};
+
+export function __setWispEligibilityTestHooks(hooks: WispEligibilityTestHooks): void {
+  if (process.env.VITEST !== 'true') {
+    throw new Error('__setWispEligibilityTestHooks is for the test runner only');
+  }
+  testHooks = hooks;
+}
 
 /** The proposal as stored (the caller's locked row). */
 export type WispUnattendedIntent = Pick<
@@ -243,6 +269,33 @@ export async function readWispExposure(input: {
   };
 }
 
+/**
+ * B17: whether a prior policy-authorised Wisp attempt on the device was
+ * claimed inside 24 h and is not definitely unsent (a NULL disposition —
+ * still running — counts). Across orgs: a device moved in does not reset the
+ * limit. The attempt's device is its live scope OR the immutable device of
+ * its own exposure reservation (`ai_unattended_exposure.device_id` by
+ * `policy_reservation_id`; the decision writes that row with the intent's id):
+ * a move clears the scope of an attempt still executing, never its
+ * reservation.
+ */
+export async function readWispDeviceRepeat(input: { deviceId: string; excludeIntentId: string }): Promise<boolean> {
+  const counted = sql`a.trigger_kind = 'wisp_assessment'
+         AND a.decided_via = 'policy'
+         AND a.id <> ${input.excludeIntentId}
+         AND a.execution_started_at > ${WINDOW}
+         AND a.wisp_dispatch IS DISTINCT FROM 'not_dispatched'`;
+  const [repeat] = await rowsOf<{ repeated: boolean }>(sql`
+    SELECT EXISTS (
+             SELECT 1 FROM action_intents a
+              WHERE a.scope_device_id = ${input.deviceId} AND ${counted})
+        OR EXISTS (
+             SELECT 1 FROM ai_unattended_exposure e
+               JOIN action_intents a ON a.id = e.intent_id AND a.policy_reservation_id = e.id
+              WHERE e.device_id = ${input.deviceId} AND e.source = 'policy_intent' AND ${counted}) AS repeated`);
+  return repeat?.repeated === true;
+}
+
 export async function evaluateWispUnattended(
   intent: WispUnattendedIntent,
   phase: WispUnattendedPhase,
@@ -343,24 +396,28 @@ export async function evaluateWispUnattended(
   const [partnerSwitch] = await rowsOf<{ enabled: boolean }>(sql`
     SELECT s.enabled FROM wisp_partner_nudge_settings s WHERE s.partner_id = ${org.partner_id}`);
   if (partnerSwitch && partnerSwitch.enabled !== true) return refuse('partner:wisp_off');
-  const [agent] = await db.select().from(aiAgents).where(eq(aiAgents.id, run.agent_id)).limit(1);
-  if (!agent) return refuse('agent:changed');
-  const [orgAgent] = await db
-    .select()
+  // Both policy layers in ONE statement: under Read Committed two reads could
+  // pair a partner value and an org value that never held together.
+  const orgAgents = alias(aiAgents, 'org_agent');
+  const [layers] = await db
+    .select({ agent: aiAgents, orgAgent: orgAgents })
     .from(aiAgents)
-    .where(and(eq(aiAgents.orgId, orgId), eq(aiAgents.kind, agent.kind), isNull(aiAgents.disabledAt)))
+    .leftJoin(orgAgents, and(eq(orgAgents.orgId, orgId), eq(orgAgents.kind, aiAgents.kind), isNull(orgAgents.disabledAt)))
+    .where(eq(aiAgents.id, run.agent_id))
     .limit(1);
+  await testHooks.afterPolicyRead?.(intent.id);
+  if (!layers) return refuse('agent:changed');
+  const { agent, orgAgent } = layers;
   const partnerPolicy = normalizeAgentPolicy(agent);
   const orgPolicy = orgAgent ? normalizeAgentPolicy(orgAgent) : null;
-  const { effective } = mergeAgentPolicies(partnerPolicy, orgPolicy);
+  const { effective } = mergeAgentPolicies(partnerPolicy, orgPolicy, { wispServiceNameRule: rule });
   if (agent.disabledAt !== null || effective.enabled !== true) return refuse('agent:disabled');
   if (agentChanged(agent, org.partner_id, intent)) return refuse('agent:changed');
 
-  // 6. Policy: both layers allow, and both raw lists name the service under the device's rule.
+  // 6. Policy: both layers allow, and the effective list under the device's
+  // rule names the service (a partner entry and an org entry both match it).
   if (effective.actAssets.wispActAllowed !== true) return refuse('policy:not_allowed');
-  const listed = (names: readonly string[] | undefined): boolean =>
-    (names ?? []).some((name) => wispServiceNamesMatch(name, serviceName, rule));
-  if (!listed(partnerPolicy.actAssets.wispRestartServiceNames) || !listed(orgPolicy?.actAssets.wispRestartServiceNames)) {
+  if (!(effective.actAssets.wispRestartServiceNames ?? []).some((name) => wispServiceNamesMatch(name, serviceName, rule))) {
     return refuse('policy:service_not_listed');
   }
 
@@ -383,7 +440,7 @@ export async function evaluateWispUnattended(
   if (phase !== 'sample' && grant.assessment_autonomy !== 'act_within_policy') return refuse('grant:level');
   let ceiling: GrantCeiling;
   try {
-    ceiling = await resolveGrantCeiling(run.grant_id, run.grant_revision_id);
+    ceiling = await resolveGrantCeiling(run.grant_id, run.grant_revision_id, { databaseTime: true });
     assertToolCallWithinCeiling(
       ceiling,
       { toolName: TOOL, orgId, siteId: device?.site_id ?? null },
@@ -428,22 +485,20 @@ export async function evaluateWispUnattended(
   // 11. History and ownership, keyed under the device's rule as every Wisp writer keys it.
   const identity = wispEffectIdentity(TOOL, args, rule);
   if (!identity.ok) throw new Error(`evaluateWispUnattended: the proposal cannot be keyed (${identity.reason})`);
-  const history = await readWispEffectHistory({ orgId, deviceId, effectKey: identity.effectKey, rule, excludeIntentId: intent.id });
+  const history = await readWispEffectHistory({
+    orgId,
+    deviceId,
+    effectKey: identity.effectKey,
+    serviceName,
+    rule,
+    excludeIntentId: intent.id,
+  });
   if (!history.ok) return refuse(history.reason);
 
   // 12. One policy attempt per device per 24 h (B17): claimed inside the
   // window and not definitely unsent (a NULL disposition — still running —
   // counts). Across orgs: a device moved in does not reset the limit.
-  const [repeat] = await rowsOf<{ repeated: boolean }>(sql`
-    SELECT EXISTS (
-      SELECT 1 FROM action_intents a
-       WHERE a.scope_device_id = ${deviceId}
-         AND a.trigger_kind = 'wisp_assessment'
-         AND a.decided_via = 'policy'
-         AND a.id <> ${intent.id}
-         AND a.execution_started_at > ${WINDOW}
-         AND a.wisp_dispatch IS DISTINCT FROM 'not_dispatched') AS repeated`);
-  if (repeat?.repeated === true) return refuse('device:repeat_24h');
+  if (await readWispDeviceRepeat({ deviceId, excludeIntentId: intent.id })) return refuse('device:repeat_24h');
 
   // 13. Exposure.
   const exposure = await readWispExposure({

@@ -537,3 +537,83 @@ export async function installFakeAgent(
   await setAgentPresence(agentId, { instanceId: o.instanceId ?? INSTANCE_ID, connectionToken: token });
   return { agentId, frames };
 }
+
+// --- W03b eligibility and decision: moves, reservations, standing instructions ---
+
+/** D4's authorising statement carrying the attempt's exposure reservation (`policy_reservation_id`), in system scope. */
+export async function authorizeReserved(intentId: string, reservationId: string): Promise<void> {
+  const n = await asSystem(() => runSql(sql`
+    UPDATE action_intents
+       SET status = 'approved', policy_decision_state = 'authorized', decided_via = 'policy',
+           decided_at = clock_timestamp(), release_by = clock_timestamp() + interval '120 seconds',
+           policy_reservation_id = ${reservationId},
+           wisp_unattended_reason = 'authorized', wisp_decision_promotion_id = ${randomUUID()}
+     WHERE id = ${intentId} AND status = 'pending_approval' AND wisp_unattended_reason IS NULL`));
+  if (n !== 1) throw new Error(`authorizeReserved: ${n} rows`);
+}
+
+/** A REAL org move of the world's device (`moveDeviceOrgInTransaction`), in system scope. */
+export async function moveDevice(
+  w: Pick<UnattendedWorld, 'deviceId' | 'userId'>,
+  sourceOrgId: string,
+  targetOrgId: string,
+  targetSiteId: string,
+): Promise<void> {
+  const { moveDeviceOrgInTransaction } = await import('../../services/deviceOrgMove/moveDeviceOrgInTransaction');
+  await asSystem(() => db.transaction((tx) => moveDeviceOrgInTransaction(tx, {
+    deviceId: w.deviceId, sourceOrgId, targetOrgId, targetSiteId,
+    targetOrgName: 'Target', deviceLinkGroupId: null, acceptCurrencyMismatch: false,
+    actor: { userId: w.userId, allowedSiteIds: undefined }, stepUp: null, via: 'generic_move',
+  })));
+}
+
+/** The world's device moved to another org of the partner and back (real moves), online again; returns its new epoch. */
+export async function moveOutAndBack(
+  w: Pick<UnattendedWorld, 'deviceId' | 'userId' | 'partnerId' | 'orgId' | 'siteId'>,
+): Promise<number> {
+  const away = await createOrganization({ partnerId: w.partnerId });
+  const awaySite = await createSite({ orgId: away.id });
+  await moveDevice(w, w.orgId, away.id, awaySite!.id);
+  await moveDevice(w, away.id, w.orgId, w.siteId);
+  await setDevice(w.deviceId, { status: 'online' });
+  const rows = (await getTestDb().execute(sql`SELECT ownership_epoch FROM devices WHERE id = ${w.deviceId}`)) as unknown as Array<{ ownership_epoch: number }>;
+  return Number(rows[0]!.ownership_epoch);
+}
+
+/**
+ * Test-only: the device's CURRENT ownership epoch began `ago` before the
+ * database clock (triggers off), as if the last move had happened then.
+ */
+export async function backdateCurrentEpoch(deviceId: string, ago: string): Promise<void> {
+  await withTriggersOff([sql`
+    UPDATE device_ownership_epochs e
+       SET started_at = clock_timestamp() - CAST(${ago} AS interval)
+      FROM devices d
+     WHERE d.id = ${deviceId} AND e.device_id = d.id AND e.epoch = d.ownership_epoch`]);
+}
+
+/**
+ * A standing instruction on the world's device, owned by its org: "change
+ * nothing on this device". `confirmed` refuses a Wisp change; `unconfirmed`
+ * warns (the person sees the card).
+ */
+export async function seedStandingInstruction(
+  w: Pick<UnattendedWorld, 'partnerId' | 'orgId' | 'deviceId'>,
+  status: 'confirmed' | 'unconfirmed',
+): Promise<void> {
+  const { aiMemoryBlocks } = await import('../../db/schema');
+  await asSystem(() => db.insert(aiMemoryBlocks).values({
+    tenantPartnerId: w.partnerId,
+    ownerKind: 'org',
+    ownerUserId: null,
+    ownerOrgId: w.orgId,
+    blockType: 'standing_instruction',
+    subjectKey: `device:${w.deviceId}:any_change:${randomUUID().slice(0, 16)}`,
+    status,
+    content: {
+      instructionId: randomUUID(), effect: 'deny', verb: 'any_change', deviceId: w.deviceId,
+      condition: null, until: null, text: 'leave this server alone', targetLabels: ['SRV-01'],
+      sourceMessageId: null, captureId: null,
+    },
+  } as never));
+}
