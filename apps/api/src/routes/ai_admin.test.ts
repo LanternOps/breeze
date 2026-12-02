@@ -18,6 +18,7 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     select: vi.fn(),
     insert: vi.fn(),
@@ -181,6 +182,7 @@ vi.mock('../services/aiBudgetAlerts', async (importOriginal) => {
 });
 
 import { aiRoutes } from './ai';
+import { TOOL_DISCOVERY_READ_TIMEOUT_MS } from './aiToolDiscovery';
 import { db } from '../db';
 import { aiScriptAuthoringEnabled } from '../config/env';
 import {
@@ -198,7 +200,7 @@ import { resolveToolRateLimitMultiplier } from '../services/aiToolRateLimits';
 import { streamingSessionManager } from '../services/streamingSessionManager';
 import { runPreFlightChecks, abortActivePlan } from '../services/aiAgentSdk';
 import { readDiscoveryRows, loadDiscoveryRegistry } from '../services/aiToolDiscoveryInputs';
-import { withSystemDbAccessContext } from '../db';
+import { withDbTransaction, withSystemDbAccessContext } from '../db';
 
 const ORG_ID = 'org-111';
 const SESSION_ID = '11111111-1111-1111-1111-111111111111';
@@ -1085,6 +1087,8 @@ describe('GET /ai/admin/tool-discovery', () => {
     app = new Hono();
     app.route('/ai', aiRoutes);
     vi.mocked(readDiscoveryRows).mockResolvedValue(fixtureRows() as never);
+    // The prior statement_timeout the bounded read restores (pg_settings, ms).
+    vi.mocked(db.execute).mockResolvedValue([{ prior_ms: 0 }] as never);
     vi.mocked(loadDiscoveryRegistry).mockResolvedValue({
       registry: {
         allToolNames: ['query_devices', 'manage_services', 'never_seen'],
@@ -1225,6 +1229,35 @@ describe('GET /ai/admin/tool-discovery', () => {
     // The fixture's only turn carries fp-1, so filtering on another fingerprint empties the aggregates.
     expect(body.turns).toBe(0);
     expect(body.perTool).toEqual([]);
+  });
+
+  it('runs the reads in a savepoint under a SET LOCAL time limit, then puts the prior limit back', async () => {
+    await authAsOrg(ORG_A);
+    const res = await get('/ai/admin/tool-discovery');
+
+    expect(res.status).toBe(200);
+    expect(withDbTransaction).toHaveBeenCalledTimes(1);
+    const statements = vi.mocked(db.execute).mock.calls.map(([q]) => JSON.stringify(q));
+    expect(statements.some((q) => q.includes(`SET LOCAL statement_timeout = ${TOOL_DISCOVERY_READ_TIMEOUT_MS}`))).toBe(true);
+    expect(statements.some((q) => q.includes('SET LOCAL statement_timeout = 0'))).toBe(true);
+    expect(statements.some((q) => /SET statement_timeout/.test(q))).toBe(false);
+  });
+
+  it('503 report_timeout when a read is cancelled (57014), with nothing else in the body', async () => {
+    vi.mocked(readDiscoveryRows).mockRejectedValueOnce(Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }));
+    await authAsOrg(ORG_A);
+    const res = await get('/ai/admin/tool-discovery');
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'The tool-discovery report took too long to build', code: 'report_timeout' });
+  });
+
+  it('any other read failure is not reported as a timeout (control)', async () => {
+    vi.mocked(readDiscoveryRows).mockRejectedValueOnce(Object.assign(new Error('relation does not exist'), { code: '42P01' }));
+    await authAsOrg(ORG_A);
+    const res = await get('/ai/admin/tool-discovery');
+
+    expect(res.status).toBe(500);
   });
 
   it('a partner/system caller with no org gets 400 org_required, not an empty report, and no read', async () => {

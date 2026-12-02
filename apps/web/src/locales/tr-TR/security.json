@@ -78,6 +78,7 @@
     "empty": "Bu zaman aralığında araç araması veya araç çağrısı yok.",
     "chooseOrg": "Araç keşfi raporunu görmek için bir kuruluş seçin.",
     "error": "Araç keşfi verileri yüklenemedi.",
+    "timeout": "Araç keşfi raporunun oluşturulması çok uzun sürdü. Yeniden deneyin veya daha kısa bir zaman aralığı seçin.",
     "retry": "Yeniden dene"
   },
   "aiRiskApprovalHistoryFeed": {

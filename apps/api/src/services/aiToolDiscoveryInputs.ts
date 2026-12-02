@@ -31,11 +31,20 @@ export type DiscoverySessionScope = { orgId: string; condition?: SQL } | 'all';
 
 const SESSION_CHUNK = 500;
 
+/**
+ * Test-only seam: when set, runs first inside `readDiscoveryRows`, on the
+ * caller's connection, so an integration test can make the reads slow (for
+ * example with `pg_sleep`) and prove the request path's time bound. Never set
+ * outside tests.
+ */
+export const discoveryReadTestSeam: { beforeReads: (() => Promise<unknown>) | null } = { beforeReads: null };
+
 export async function readDiscoveryRows(opts: {
   sessions: DiscoverySessionScope;
   since: Date;
   until: Date;
 }): Promise<DiscoveryRows> {
+  if (discoveryReadTestSeam.beforeReads) await discoveryReadTestSeam.beforeReads();
   const { since, until } = opts;
   const scopedSessions = opts.sessions === 'all'
     ? null

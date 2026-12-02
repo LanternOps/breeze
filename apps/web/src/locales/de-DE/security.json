@@ -78,6 +78,7 @@
     "empty": "In diesem Zeitraum gibt es keine Tool-Suchen oder Tool-Aufrufe.",
     "chooseOrg": "Wählen Sie eine Organisation aus, um ihren Bericht zur Tool-Erkennung zu sehen.",
     "error": "Die Daten zur Tool-Erkennung konnten nicht geladen werden.",
+    "timeout": "Das Erstellen des Berichts zur Tool-Erkennung hat zu lange gedauert. Versuchen Sie es erneut oder wählen Sie einen kürzeren Zeitraum.",
     "retry": "Erneut versuchen"
   },
   "aiRiskApprovalHistoryFeed": {

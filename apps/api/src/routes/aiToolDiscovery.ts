@@ -1,8 +1,12 @@
 import type { Hono } from 'hono';
+import { sql } from 'drizzle-orm';
+import { db, withDbTransaction } from '../db';
+import { readPriorMs } from '../db/lockTimeout';
 import { requirePermission, requireScope } from '../middleware/auth';
 import { PERMISSIONS } from '../services/permissions';
+import { pgErrorCode } from '../utils/pgErrors';
 import { buildDiscoveryReport, type DiscoveryReport } from '../services/aiToolDiscoveryReport';
-import { loadDiscoveryRegistry, readDiscoveryRows } from '../services/aiToolDiscoveryInputs';
+import { loadDiscoveryRegistry, readDiscoveryRows, type DiscoveryRows } from '../services/aiToolDiscoveryInputs';
 import { resolveTopologySessionVisibility, topologySessionCondition } from '../services/topology/aiSessionAccess';
 
 /**
@@ -27,6 +31,14 @@ import { resolveTopologySessionVisibility, topologySessionCondition } from '../s
 
 /** The longest window the endpoint answers. The dashboard's longest range is 30 days. */
 export const TOOL_DISCOVERY_MAX_WINDOW_DAYS = 31;
+
+/**
+ * Time budget for each of the report's reads on the request path, applied with
+ * SET LOCAL statement_timeout. Hosted databases are I/O-bound and the reads
+ * have no row limit, so a request must not be able to run a long scan. The
+ * CLI's system-scope path (discovery-report.loader.ts) is not bounded.
+ */
+export const TOOL_DISCOVERY_READ_TIMEOUT_MS = 5_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_WINDOW_MS = 7 * DAY_MS;
 
@@ -65,6 +77,28 @@ function toResponse(report: DiscoveryReport): ToolDiscoveryResponse {
 function isStorableDate(d: Date): boolean {
   const year = d.getUTCFullYear();
   return !isNaN(d.getTime()) && year >= 1970 && year <= 9999;
+}
+
+/**
+ * `readDiscoveryRows` in a savepoint of the request transaction, with each
+ * statement limited to TOOL_DISCOVERY_READ_TIMEOUT_MS. SET LOCAL only, so the
+ * limit ends with the transaction and never reaches the pooled connection. A
+ * cancelled read throws 57014 out of here: catch it OUTSIDE this call. On
+ * success the prior limit is put back, so the rest of the request runs
+ * unbounded as before; on a throw the savepoint rollback reverts it.
+ */
+async function readDiscoveryRowsBounded(args: Parameters<typeof readDiscoveryRows>[0]): Promise<DiscoveryRows> {
+  return withDbTransaction(async () => {
+    const priorMs = readPriorMs(await db.execute(
+      sql`select setting::bigint as prior_ms from pg_catalog.pg_settings where name = 'statement_timeout'`,
+    ));
+    if (priorMs === null) throw new Error('tool-discovery: could not read statement_timeout to restore');
+    // Integer constants only, so the literals cannot carry anything else.
+    await db.execute(sql.raw(`SET LOCAL statement_timeout = ${TOOL_DISCOVERY_READ_TIMEOUT_MS}`));
+    const rows = await readDiscoveryRows(args);
+    await db.execute(sql.raw(`SET LOCAL statement_timeout = ${priorMs}`));
+    return rows;
+  });
 }
 
 const requireAiSessionsReadAll = requirePermission(
@@ -118,7 +152,18 @@ export function registerAiToolDiscoveryRoute(routes: Hono): void {
       }
 
       const condition = topologySessionCondition(await resolveTopologySessionVisibility(auth));
-      const rows = await readDiscoveryRows({ sessions: { orgId, condition }, since, until });
+      let rows: DiscoveryRows;
+      try {
+        rows = await readDiscoveryRowsBounded({ sessions: { orgId, condition }, since, until });
+      } catch (err) {
+        // Outside the savepoint, so the failed read stays there and the request
+        // transaction can still commit (docs/agents/tenancy-rls.md). 57014 is
+        // query_canceled: our statement_timeout, or an operator's cancel.
+        if (pgErrorCode(err) === '57014') {
+          return c.json({ error: 'The tool-discovery report took too long to build', code: 'report_timeout' }, 503);
+        }
+        throw err;
+      }
       const { registry, isEscalatedCall, actionInputKey } = await loadDiscoveryRegistry();
       const report = buildDiscoveryReport({
         ...rows,

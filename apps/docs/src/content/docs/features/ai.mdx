@@ -267,7 +267,7 @@ The Tool discovery tab shows four figures for the selected time range: the numbe
 |---|---|---|
 | GET | `/ai/admin/tool-executions` | Tool execution analytics (`?since=ISO&limit=1–200, default 100`) |
 | GET | `/ai/admin/security-events` | Guardrail audit trail (`?since=ISO&limit=1–100&action=filter`) |
-| GET | `/ai/admin/tool-discovery` | Tool-discovery report for one organisation (`?orgId=&since=ISO&until=ISO`, window at most 31 days, default the last 7 days; a partner or system caller without an organisation gets `400` with `code: "org_required"`) |
+| GET | `/ai/admin/tool-discovery` | Tool-discovery report for one organisation (`?orgId=&since=ISO&until=ISO`, window at most 31 days, default the last 7 days; a partner or system caller without an organisation gets `400` with `code: "org_required"`; each read is limited to 5 seconds, and a report that runs past it gets `503` with `code: "report_timeout"`) |
 
 ---
 

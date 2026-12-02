@@ -78,6 +78,7 @@
     "empty": "Aucune recherche d’outils ni aucun appel d’outils sur cette période.",
     "chooseOrg": "Choisissez une organisation pour voir son rapport de découverte des outils.",
     "error": "Les données de découverte des outils n’ont pas pu être chargées.",
+    "timeout": "Le rapport de découverte des outils a mis trop de temps à se générer. Réessayez ou choisissez une période plus courte.",
     "retry": "Réessayer"
   },
   "aiRiskApprovalHistoryFeed": {

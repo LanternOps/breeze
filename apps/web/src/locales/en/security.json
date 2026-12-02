@@ -78,6 +78,7 @@
     "empty": "No tool searches or tool calls in this time period.",
     "chooseOrg": "Choose an organization to see its tool discovery report.",
     "error": "Tool discovery data could not be loaded.",
+    "timeout": "The tool discovery report took too long to build. Try again, or choose a shorter time range.",
     "retry": "Try again"
   },
   "aiRiskApprovalHistoryFeed": {

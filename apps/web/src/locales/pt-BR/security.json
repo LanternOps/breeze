@@ -78,6 +78,7 @@
     "empty": "Não há buscas nem chamadas de ferramentas neste período.",
     "chooseOrg": "Escolha uma organização para ver o relatório de descoberta de ferramentas dela.",
     "error": "Não foi possível carregar os dados de descoberta de ferramentas.",
+    "timeout": "O relatório de descoberta de ferramentas demorou demais para ser gerado. Tente novamente ou escolha um período mais curto.",
     "retry": "Tentar novamente"
   },
   "aiRiskApprovalHistoryFeed": {

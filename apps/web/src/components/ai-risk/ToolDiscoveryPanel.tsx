@@ -20,7 +20,7 @@ import { parseToolDiscoveryReport, type ToolDiscoveryReport } from "./toolDiscov
 
 type State =
   | { kind: "loading" }
-  | { kind: "error" }
+  | { kind: "error"; timedOut: boolean }
   | { kind: "denied" }
   | { kind: "noOrg" }
   | { kind: "ready"; report: ToolDiscoveryReport };
@@ -50,13 +50,20 @@ export function ToolDiscoveryPanel({ since }: Props) {
           return;
         }
         // The API answers 400 org_required to a partner/system caller with no
-        // organization selected; an all-zero report there would read as "no
-        // AI activity" for an org nobody chose.
-        if (res.status === 400) {
+        // organization selected (an all-zero report there would read as "no
+        // AI activity" for an org nobody chose), and 503 report_timeout when
+        // its reads ran past their time limit.
+        if (res.status === 400 || res.status === 503) {
           const body: unknown = await res.json().catch(() => null);
           if (!active) return;
-          if (typeof body === "object" && body !== null && (body as { code?: unknown }).code === "org_required") {
+          const code = typeof body === "object" && body !== null ? (body as { code?: unknown }).code : undefined;
+          if (res.status === 400 && code === "org_required") {
             setState({ kind: "noOrg" });
+            return;
+          }
+          if (res.status === 503 && code === "report_timeout") {
+            console.error("[ai-risk] tool discovery report timed out");
+            setState({ kind: "error", timedOut: true });
             return;
           }
         }
@@ -64,14 +71,14 @@ export function ToolDiscoveryPanel({ since }: Props) {
         if (!active) return;
         if (!report) {
           console.error("[ai-risk] tool discovery read failed", res.status);
-          setState({ kind: "error" });
+          setState({ kind: "error", timedOut: false });
           return;
         }
         setState({ kind: "ready", report });
       } catch (err) {
         if (!active) return;
         console.error("[ai-risk] tool discovery read failed", err);
-        setState({ kind: "error" });
+        setState({ kind: "error", timedOut: false });
       }
     })();
     return () => {
@@ -126,7 +133,7 @@ export function ToolDiscoveryPanel({ since }: Props) {
           data-testid="ai-risk-discovery-error"
           className="flex items-center justify-between gap-4 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-700"
         >
-          <span>{t("aiRiskToolDiscovery.error")}</span>
+          <span>{state.timedOut ? t("aiRiskToolDiscovery.timeout") : t("aiRiskToolDiscovery.error")}</span>
           <button
             type="button"
             data-testid="ai-risk-discovery-retry"

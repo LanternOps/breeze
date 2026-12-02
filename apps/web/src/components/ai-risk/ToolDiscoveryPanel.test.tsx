@@ -125,6 +125,30 @@ describe('ToolDiscoveryPanel', () => {
     expect(screen.queryByTestId('ai-risk-discovery-error')).not.toBeInTheDocument();
   });
 
+  it('says the report took too long on a 503 report_timeout, in the error state with a retry', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchWithAuthMock
+      .mockResolvedValueOnce(res(503, { error: 'The tool-discovery report took too long to build', code: 'report_timeout' }))
+      .mockResolvedValueOnce(res(200, report()));
+    render(<ToolDiscoveryPanel since={SINCE} />);
+
+    const box = await screen.findByTestId('ai-risk-discovery-error');
+    expect(box).toHaveTextContent(/took too long/i);
+    fireEvent.click(screen.getByTestId('ai-risk-discovery-retry'));
+    expect(await screen.findByTestId('ai-risk-discovery-per-tool')).toBeInTheDocument();
+    err.mockRestore();
+  });
+
+  it('keeps the generic load error for a 503 without that code (control)', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchWithAuthMock.mockResolvedValue(res(503, { error: 'Service Unavailable' }));
+    render(<ToolDiscoveryPanel since={SINCE} />);
+
+    const box = await screen.findByTestId('ai-risk-discovery-error');
+    expect(box).not.toHaveTextContent(/took too long/i);
+    err.mockRestore();
+  });
+
   it('treats any other 400 as a load error (control)', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     fetchWithAuthMock.mockResolvedValue(res(400, { error: 'The window may span at most 31 days' }));

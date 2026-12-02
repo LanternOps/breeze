@@ -1,16 +1,19 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
-import { describe, expect, it, vi } from 'vitest';
+import { and, eq, sql } from 'drizzle-orm';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 // The SDK transport must never run here: a real model call is a test bug.
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: () => { throw new Error('SDK transport must not run in this suite'); }, tool: () => ({}), createSdkMcpServer: () => ({}) }));
 
 import { aiRoutes } from '../../routes/ai';
-import { withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { TOOL_DISCOVERY_READ_TIMEOUT_MS } from '../../routes/aiToolDiscovery';
+import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import { getDbPoolMax } from '../../db/poolSize';
 import { aiMessages, aiSessions, aiToolExecutions, aiToolSearchEvents, organizationUsers } from '../../db/schema';
-import { readDiscoveryRows, type DiscoveryRows } from '../../services/aiToolDiscoveryInputs';
+import { discoveryReadTestSeam, readDiscoveryRows, type DiscoveryRows } from '../../services/aiToolDiscoveryInputs';
+import { loadDiscoveryInput } from '../../services/llm/__scripts__/discovery-report.loader';
 import { clearPermissionCache } from '../../services/permissions';
 import { createAccessToken } from '../../services/jwt';
 import { createOrganization, createPartner, createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
@@ -252,4 +255,56 @@ describe('readDiscoveryRows runs under the caller context (real DB)', () => {
     expect(sizes(lifted)).toEqual(ONE_QUESTION);
     expect(lifted.searchEvents.some((e) => e.query === 'bravo foreign')).toBe(true);
   });
+});
+
+describe('the report reads are time-bounded on the request path only (real DB)', () => {
+  // Hosted databases are I/O-bound: a request must not be able to run a long
+  // scan. The route runs the reads under SET LOCAL statement_timeout; the CLI's
+  // system-scope path has no such bound.
+  const OVER_LIMIT_S = (TOOL_DISCOVERY_READ_TIMEOUT_MS + 2_000) / 1_000;
+  const sleepPastLimit = () => db.execute(sql`select pg_sleep(${OVER_LIMIT_S})`);
+  // One pooled connection's limit against its own session default (reset_val),
+  // so a limit leaked by any earlier request in this file shows up too.
+  const connectionKeepsItsDefault = () => withSystemDbAccessContext(async () => {
+    const rows = await db.execute(sql`
+      select setting = reset_val as clean, pg_sleep(0.3)
+      from pg_catalog.pg_settings where name = 'statement_timeout'`) as unknown as Array<{ clean: boolean }>;
+    return rows[0]!.clean;
+  });
+
+  afterEach(() => {
+    discoveryReadTestSeam.beforeReads = null;
+  });
+
+  it('a read past the limit answers 503 report_timeout; the next request and every pooled connection are unaffected', async () => {
+    const env = await setupTestEnvironment({ rolePermissions: PERMS });
+    await seedQuestion(env.organization.id, { query: 'foxtrot wifi drops hourly', tool: 'query_devices', droppedTool: 'manage_processes' });
+    const token = await mfaToken(env, 'organization');
+
+    discoveryReadTestSeam.beforeReads = sleepPastLimit;
+    const started = Date.now();
+    const slow = await request(token, '/ai/admin/tool-discovery');
+    const elapsed = Date.now() - started;
+    expect(slow.status).toBe(503);
+    expect(await slow.json()).toEqual({ error: 'The tool-discovery report took too long to build', code: 'report_timeout' });
+    // Cut at the limit, not after the full sleep.
+    expect(elapsed).toBeLessThan(OVER_LIMIT_S * 1_000);
+
+    discoveryReadTestSeam.beforeReads = null;
+    expect(queriesOf(await getBody(token, '/ai/admin/tool-discovery'))).toEqual(['foxtrot wifi drops hourly']);
+
+    // SET LOCAL only: hold as many transactions as the pool has connections, so
+    // every pooled connection reports its limit, and none kept the report's.
+    const seen = await Promise.all(Array.from({ length: getDbPoolMax() }, () => connectionKeepsItsDefault()));
+    expect(seen.every(Boolean)).toBe(true);
+  }, 60_000);
+
+  it('the CLI path (system scope) has no time bound', async () => {
+    const env = await setupTestEnvironment({ rolePermissions: PERMS });
+    await seedQuestion(env.organization.id, { query: 'golf slow logon', tool: 'query_devices', droppedTool: 'manage_processes' });
+
+    discoveryReadTestSeam.beforeReads = sleepPastLimit;
+    const loaded = await loadDiscoveryInput({ orgId: env.organization.id, since: new Date(Date.now() - DAY_MS), until: new Date() });
+    expect(loaded.searchEvents.some((e) => e.query === 'golf slow logon')).toBe(true);
+  }, 60_000);
 });
