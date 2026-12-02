@@ -46,7 +46,14 @@
 -- New, empty table: its indexes are built here, not concurrently. Idempotent
 -- (IF NOT EXISTS, CREATE OR REPLACE, DROP ... IF EXISTS then CREATE). Writes no
 -- rows; elects system scope first anyway, per the migrations README.
+--
+-- Lock cost: the inline foreign key takes SHARE ROW EXCLUSIVE on the existing
+-- `organizations` table, which waits for any open org write and makes every
+-- later org write wait behind it. lock_timeout bounds that wait: if a long
+-- transaction holds `organizations`, this file fails after 5 s instead of
+-- queueing org writes behind it, rolls back, and re-runs on the next start.
 SELECT set_config('breeze.scope', 'system', true);
+SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS wisp_operation_promotions (
   id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),

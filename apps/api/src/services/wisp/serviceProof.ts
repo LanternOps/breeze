@@ -5,32 +5,52 @@
  * After wave 2 graded a person-approved Wisp restart `held`, the fix-watch
  * worker's `recover` sweep sends ONE read-only `get_service` read to the
  * device. Only a successful agent answer to exactly that command, for the
- * watch's device and the restart's service under the device's name rule,
- * reporting the raw status `Running`, on a device still in the org at the
- * ownership epoch of the reservation, with a hold window still clean, is a
- * proof: `ai_agent_fix_watches.wisp_proof_command_id`. Anything else leaves no
- * proof. Nothing here acts: the proof changes no verdict, card, policy
- * decision or level (wave map C8: a proof never shows on the card).
+ * watch's device, naming exactly the service name that was sent (the agent
+ * answers with the name it is sent; case-insensitively under the Windows
+ * rule, otherwise byte for byte), reporting the raw status `Running`, on a
+ * device still in the org at the ownership epoch of the reservation, with a
+ * hold window still clean and consent still held, is a proof:
+ * `ai_agent_fix_watches.wisp_proof_command_id`. Anything else leaves no proof.
+ * Nothing here acts: the proof changes no verdict, card, policy decision or
+ * level (wave map C8: a proof never shows on the card).
+ *
+ * Consent (`grantConsents` and the two-hour limit) is: Wisp on; the run's
+ * grant `active` and unexpired by the DATABASE clock; its live ceiling
+ * (`resolveGrantCeiling`, the grantor's authority now) reaching the device's
+ * org and site and holding `devices:execute`, the permission a live service
+ * read needs (the `/system-tools` routes' gate); the device in the watch's
+ * org; the verdict stamped within `WISP_PROOF_WINDOW_HOURS`. It is read three
+ * times: at the reservation, again immediately before the send, and again in
+ * the record step before the proof is written. A lapse after the reservation
+ * spends the watch's one read and leaves no proof.
  *
  * Three steps, each with no transaction held across the next:
  *   1. reserve (one short system transaction): re-read the candidate, apply
- *      the exclusions, read consent (Wisp on; the run's grant active,
- *      unexpired, its live ceiling reaching the device's org and site; the
- *      device in the watch's org), then the compare-and-set that writes the
+ *      the exclusions, read consent, then the compare-and-set that writes the
  *      reservation time (database clock) and the device's ownership epoch.
  *      Committed BEFORE anything is sent, so a second sweep, a second worker
  *      or a recreated job never sends another read. The database guard
  *      (`ai_agent_fix_watches_wisp_proof_guard`, migration
  *      2027-02-02-140100) refuses a second reservation on its own.
- *   2. send, through the AI door (`aiExecuteCommandWithSystemPrecheck`): the
- *      AI remote-tools policy applies, the precheck is bound to the watch's
- *      org, the command carries the run as its AI origin. No transaction is
- *      held during the wait.
- *   3. record (one short system transaction): the stored answer of the
- *      command this worker sent, read by its id, then name, status,
- *      ownership and the hold window (`readWispHoldWindow`); only then the
- *      command id is written. Otherwise nothing is written: reserved without
- *      a command id IS "no proof".
+ *   2. send: consent read again (its own short transaction; a lapse sends
+ *      nothing), then the read through the AI door
+ *      (`aiExecuteCommandWithSystemPrecheck`): the AI remote-tools policy
+ *      applies, the precheck is bound to the watch's org, the command carries
+ *      the run as its AI origin. No transaction is held during the wait. The
+ *      command queue has no per-call way to refuse a later pickup: a push it
+ *      could not deliver stays claimable by the device's heartbeat only until
+ *      the wait's own timeout marks it failed. An answer that arrives after
+ *      the wait returned is never read here.
+ *   3. record (one short system transaction): the device row first, locked
+ *      `FOR SHARE` at the reserved epoch (a move waits for this transaction,
+ *      or this transaction sees the move), then the stored answer of the
+ *      command this worker sent, read by its id, its name and status, the
+ *      hold window (`readWispHoldWindow`) and consent (the grant row locked
+ *      `FOR SHARE`); only then the command id is written. Otherwise nothing is
+ *      written: reserved without a command id IS "no proof". This is the one
+ *      writer of `wisp_proof_command_id` (`wispProofWriters.contract.test`):
+ *      the database cannot check the hold window, and credit rests on this
+ *      check once retention has removed the window's rows.
  *
  * One read per watch, ever: once reserved, a fault is reported and leaves no
  * proof; nothing retries it.
@@ -39,21 +59,23 @@
  * every platform, compared case-insensitively; a macOS device; a restart
  * whose stored result says `delayed` (the agent answers that way only for its
  * own service, so the name exclusion already covers every `delayed` source,
- * including a result stored truncated, which cannot be read).
+ * including a result stored truncated, which cannot be read). The candidate
+ * query leaves all three out (`notExcluded`), so excluded watches never fill
+ * a sweep's pages ahead of an eligible one; the reservation checks them again.
  *
  * Every time boundary is the database's (`now()`, `clock_timestamp()`); no
  * JavaScript clock decides a window or an order. The flag
  * (`wispEvidenceEnabled()`) is read at call time, before anything else.
  */
 import { sql, type SQL } from 'drizzle-orm';
-import type { AiOriginRef } from '@breeze/shared';
+import { PERMISSION_GRANTS, type AiOriginRef } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { wispEvidenceEnabled } from '../../config/env';
 import { aiExecuteCommandWithSystemPrecheck } from '../aiDispatch';
 import { CommandTypes } from '../commandTypes';
 import { terminalCommandAgentStatus, terminalCommandProvenance, type CommandResult } from '../commandQueue';
 import { captureException, captureMessage } from '../sentry';
-import { wispServiceDispatchName, wispServiceNamesMatch, type WispNameRule } from './effectIdentity';
+import { wispServiceDispatchName, type WispNameRule } from './effectIdentity';
 import {
   assertWithinCeiling,
   CeilingViolationError,
@@ -77,6 +99,9 @@ export type WispProofOutcome =
      * sweep or an earlier call took it), so it sent nothing.
      * `reservation_changed`: this call reserved and sent its read, and by the
      * record step the reservation was no longer the one it took.
+     * `consent_lapsed` and `moved` can come before the reservation (nothing
+     * spent) or after it (before the send: nothing sent; at the record: the
+     * answer is not recorded); either way the watch has no proof.
      */
     reason:
       | 'excluded'
@@ -103,6 +128,13 @@ const PROOF_TOOL_LABEL = 'manage_services';
  * before anything restarts, so it can never be proven.
  */
 const AGENT_OWN_SERVICE_NAMES: ReadonlySet<string> = new Set(['breezeagent', 'breeze-agent', 'com.breeze.agent']);
+
+/**
+ * The permission a live service read needs: the `/system-tools` routes' gate
+ * (`routes/systemTools/index.ts`) and the `manage_services` tool's mapping.
+ * The grantor must still hold it, through the grant's live ceiling.
+ */
+const LIVE_SERVICE_READ_PERMISSION = `${PERMISSION_GRANTS.DEVICES_EXECUTE.resource}:${PERMISSION_GRANTS.DEVICES_EXECUTE.action}`;
 
 /** Candidate pages one sweep tick reads, and their size. */
 const SWEEP_PAGE = 50;
@@ -149,12 +181,39 @@ function heldWithinWindow(): SQL {
     AND i.wisp_verified_at > now() - make_interval(hours => ${WISP_PROOF_WINDOW_HOURS})`;
 }
 
+/**
+ * The exclusions, in SQL, over `w`, its intent `i` and its device `d` (LEFT
+ * JOIN, the watch's org): a macOS device; the agent's own service name, raw
+ * and as sent (one trailing `.service` removed on Linux); a stored restart
+ * stdout that is a JSON object with `delayed: true`. Each is a narrower form
+ * of the reservation's check (trimming spaces only; a stdout Postgres cannot
+ * read as JSON stays in), so the query never leaves out a watch the
+ * reservation would read; it only keeps the excluded ones from filling a
+ * sweep's pages.
+ */
+function notExcluded(): SQL {
+  const ownNames = sql`ARRAY[${sql.join([...AGENT_OWN_SERVICE_NAMES].map((n) => sql`${n}`), sql`, `)}]::text[]`;
+  return sql`
+        d.os_type IS DISTINCT FROM 'macos'
+    AND jsonb_typeof(i.arguments -> 'serviceName') = 'string'
+    AND lower(btrim(i.arguments ->> 'serviceName')) <> ALL (${ownNames})
+    AND lower(CASE WHEN d.os_type = 'linux'
+                   THEN regexp_replace(btrim(i.arguments ->> 'serviceName'), '\\.service$', '')
+                   ELSE btrim(i.arguments ->> 'serviceName') END) <> ALL (${ownNames})
+    AND NOT COALESCE(
+          CASE WHEN jsonb_typeof(i.result -> 'stdout') = 'string'
+                    AND pg_input_is_valid(i.result ->> 'stdout', 'jsonb')
+               THEN jsonb_typeof((i.result ->> 'stdout')::jsonb) = 'object'
+                    AND ((i.result ->> 'stdout')::jsonb -> 'delayed') = 'true'::jsonb
+          END, false)`;
+}
+
 interface CandidateCursor {
   evaluatedAt: string;
   id: string;
 }
 
-/** One page of unreserved candidates, oldest verdict first; `evaluated_at` as text so the cursor is exact. */
+/** One page of unreserved, not excluded candidates, oldest verdict first; `evaluated_at` as text so the cursor is exact. */
 async function listCandidates(cursor: CandidateCursor | null): Promise<CandidateCursor[]> {
   const after = cursor
     ? sql`AND (w.evaluated_at, w.id) > (${cursor.evaluatedAt}::timestamptz, ${cursor.id}::uuid)`
@@ -163,8 +222,10 @@ async function listCandidates(cursor: CandidateCursor | null): Promise<Candidate
     SELECT w.id, w.evaluated_at::text AS evaluated_at
       FROM ai_agent_fix_watches w
       JOIN action_intents i ON i.id = w.intent_id AND i.org_id = w.org_id
+      LEFT JOIN devices d ON d.id = w.device_id AND d.org_id = w.org_id
      WHERE w.wisp_proof_reserved_at IS NULL
        AND ${heldWithinWindow()}
+       AND ${notExcluded()}
        ${after}
      ORDER BY w.evaluated_at, w.id
      LIMIT ${SWEEP_PAGE}
@@ -188,12 +249,46 @@ function isAgentOwnService(rawName: string, dispatchName: string): boolean {
     || AGENT_OWN_SERVICE_NAMES.has(dispatchName.toLowerCase());
 }
 
+/**
+ * Whether the run's grant still consents to the read on a device of `orgId`
+ * at `siteId`: the grant `active` and unexpired by the DATABASE clock (the
+ * resolver below compares the expiry with this process's clock, which may run
+ * behind), then its live ceiling reaching the org and site and holding
+ * {@link LIVE_SERVICE_READ_PERMISSION}. `lockGrant` holds the grant row
+ * `FOR SHARE` to the end of the caller's transaction, so a revoke waits for
+ * it. Only the two typed refusals mean "no consent"; both are raised by code,
+ * never by a failed statement, so the transaction stays usable.
+ */
+async function grantConsents(
+  grant: { grantId: string; revisionId: string },
+  device: { orgId: string; siteId: string | null },
+  o: { lockGrant: boolean },
+): Promise<boolean> {
+  const [g] = await rowsOf<{ live: boolean | null }>(sql`
+    SELECT (status = 'active' AND expires_at > now()) AS live
+      FROM wisp_grants
+     WHERE id = ${grant.grantId}
+     ${o.lockGrant ? sql`FOR SHARE` : sql``}
+  `);
+  if (g?.live !== true) return false;
+  try {
+    const ceiling = await resolveGrantCeiling(grant.grantId, grant.revisionId);
+    assertWithinCeiling(ceiling, { orgId: device.orgId, siteId: device.siteId, permission: LIVE_SERVICE_READ_PERMISSION });
+    return true;
+  } catch (error) {
+    if (error instanceof GrantInactiveError || error instanceof CeilingViolationError) return false;
+    throw error;
+  }
+}
+
 /** What step 1 hands the send and the record. */
 interface Reservation {
   watchId: string;
   orgId: string;
   deviceId: string;
   runId: string;
+  grantId: string;
+  revisionId: string;
   epoch: number;
   /** The name the agent is sent (the restart's dispatch name). */
   name: string;
@@ -259,19 +354,14 @@ async function reserve(watchId: string): Promise<ReserveResult> {
   if (isAgentOwnService(target.serviceName, dispatch.name)) return stop('excluded');
   if (restartWasDelayed(w.restart_stdout)) return stop('excluded');
 
-  // Consent, read in this transaction.
+  // Consent, read in this transaction (the two-hour limit is the candidate
+  // predicate above). A refusal here reserves nothing, so a later sweep inside
+  // the window reads consent again.
   if (w.run_id === null || w.grant_id === null || w.grant_revision_id === null) return stop('consent_lapsed');
   if (w.device_os === null) return stop('consent_lapsed'); // the device is not in the watch's org
-  try {
-    // The gated check: an active ceiling (resolveGrantCeiling refuses any
-    // other) that reaches the device's org and site.
-    const ceiling = await resolveGrantCeiling(w.grant_id, w.grant_revision_id);
-    assertWithinCeiling(ceiling, { orgId: w.org_id, siteId: w.device_site_id });
-  } catch (error) {
-    // Only the two typed refusals mean "no consent"; both are raised by code,
-    // never by a failed statement, so this transaction is still usable.
-    if (error instanceof GrantInactiveError || error instanceof CeilingViolationError) return stop('consent_lapsed');
-    throw error;
+  const grant = { grantId: w.grant_id, revisionId: w.grant_revision_id };
+  if (!(await grantConsents(grant, { orgId: w.org_id, siteId: w.device_site_id }, { lockGrant: false }))) {
+    return stop('consent_lapsed');
   }
 
   // The reservation: time from the database, epoch from the device row, one
@@ -297,12 +387,41 @@ async function reserve(watchId: string): Promise<ReserveResult> {
       orgId: w.org_id,
       deviceId: w.device_id,
       runId: w.run_id,
+      ...grant,
       epoch: Number(held.epoch),
       name: dispatch.name,
       rule: target.rule,
       target,
     },
   };
+}
+
+/**
+ * Consent after the reservation, read in the caller's transaction: the device
+ * still in the watch's org at the reserved epoch, the verdict still inside
+ * the two-hour limit by the database's clock, and {@link grantConsents}.
+ * `moved`, `consent_lapsed`, or null when it holds.
+ */
+async function consentAfterReservation(
+  r: Reservation,
+  o: { lockGrant: boolean },
+): Promise<'moved' | 'consent_lapsed' | null> {
+  const [device] = await rowsOf<{ site_id: string | null }>(sql`
+    SELECT site_id FROM devices
+     WHERE id = ${r.deviceId}
+       AND org_id = ${r.orgId}
+       AND ownership_epoch = ${r.epoch}
+  `);
+  if (!device) return 'moved';
+  const [verdict] = await rowsOf<{ in_window: boolean | null }>(sql`
+    SELECT i.wisp_verified_at > now() - make_interval(hours => ${WISP_PROOF_WINDOW_HOURS}) AS in_window
+      FROM ai_agent_fix_watches w
+      JOIN action_intents i ON i.id = w.intent_id AND i.org_id = w.org_id
+     WHERE w.id = ${r.watchId}
+  `);
+  if (verdict?.in_window !== true) return 'consent_lapsed';
+  const consents = await grantConsents(r, { orgId: r.orgId, siteId: device.site_id }, { lockGrant: o.lockGrant });
+  return consents ? null : 'consent_lapsed';
 }
 
 /** Step 2: the one read, through the AI door, with no transaction held. */
@@ -334,6 +453,17 @@ function parseServiceAnswer(stdout: unknown): { name: string; status: string } |
 }
 
 /**
+ * Whether the agent's answer names the service it was sent. The agent answers
+ * `GetService` with the name it was sent (`agent/internal/remote/tools`
+ * `getServiceOS`, every platform), so the answer is compared with exactly
+ * that name, never canonicalised again: case-insensitively under the Windows
+ * rule, byte for byte otherwise.
+ */
+function answerNamesSentService(answer: string, sent: string, rule: WispNameRule): boolean {
+  return rule === 'case_insensitive' ? answer.toLowerCase() === sent.toLowerCase() : answer === sent;
+}
+
+/**
  * Step 3, inside one system transaction. Writes the command id only when
  * every check passes; otherwise writes nothing.
  */
@@ -349,6 +479,19 @@ async function record(r: Reservation, result: CommandResult): Promise<WispProofO
     return noProof('not_matching');
   }
   const commandId = result.commandId;
+
+  // The device first: still in the watch's org at the reserved epoch, locked
+  // to the end of this transaction, so a move out and back either waits for
+  // this record or is seen here (the move takes the device row before the
+  // watch row, and so does this step).
+  const [owned] = await rowsOf<{ id: string }>(sql`
+    SELECT id FROM devices
+     WHERE id = ${r.deviceId}
+       AND org_id = ${r.orgId}
+       AND ownership_epoch = ${r.epoch}
+     FOR SHARE
+  `);
+  if (!owned) return noProof('moved');
 
   // Still this worker's reservation, still without a command.
   const [watch] = await rowsOf<{ reserved_at: string }>(sql`
@@ -385,25 +528,20 @@ async function record(r: Reservation, result: CommandResult): Promise<WispProofO
   const stored = command.result as Record<string, unknown>;
   const answer = parseServiceAnswer(stored.stdout);
   if (!answer) return noProof('not_matching');
-  // The device's name rule: case-insensitive on Windows; on Linux exact, after
-  // removing the one trailing `.service` a unit name may carry.
-  if (!wispServiceNamesMatch(answer.name, r.name, r.rule)) return noProof('not_matching');
+  if (!answerNamesSentService(answer.name, r.name, r.rule)) return noProof('not_matching');
   // The agent's raw state, never a display mapping of it.
   if (answer.status !== 'Running') return noProof('not_running');
-
-  // The device is still in the watch's org, under the epoch of the reservation.
-  const [owned] = await rowsOf<{ id: string }>(sql`
-    SELECT id FROM devices
-     WHERE id = ${r.deviceId}
-       AND org_id = ${r.orgId}
-       AND ownership_epoch = ${r.epoch}
-  `);
-  if (!owned) return noProof('moved');
 
   // The hold window is clean now (plan D5): credit rests on this check once
   // retention has removed the window's rows.
   const window = await readWispHoldWindow(r.target);
   if (!window || !(window.intact && window.clean && window.zoneSteady && window.deviceInOrg)) return noProof('window_dirty');
+
+  // Consent still held now, by the database's clock: an answer that arrives
+  // after a revoke, a lost permission or the two-hour limit records nothing.
+  // The device row is already locked above; the grant row is locked here.
+  const lapsed = await consentAfterReservation(r, { lockGrant: true });
+  if (lapsed) return noProof(lapsed);
 
   const [written] = await rowsOf<{ id: string }>(sql`
     UPDATE ai_agent_fix_watches
@@ -467,22 +605,39 @@ function noteNoProof(
  * once, before reading anything.
  */
 export async function proveWispHeld(watchId: string): Promise<WispProofOutcome> {
-  if (!wispEvidenceEnabled()) return noProof('consent_lapsed');
+  return (await proveOne(watchId)).outcome;
+}
+
+/**
+ * {@link proveWispHeld}, and whether this call took the watch's reservation
+ * (its one read is spent, sent or not): what the sweep's budget counts.
+ */
+async function proveOne(watchId: string): Promise<{ outcome: WispProofOutcome; reserved: boolean }> {
+  if (!wispEvidenceEnabled()) return { outcome: noProof('consent_lapsed'), reserved: false };
 
   const reserved = await inSystemTransaction('wispProof.reserve', () => reserve(watchId));
-  if (reserved.kind === 'stop') return reserved.outcome;
+  if (reserved.kind === 'stop') return { outcome: reserved.outcome, reserved: false };
   const r = reserved.reservation;
 
   let result: CommandResult | null = null;
   let outcome: WispProofOutcome;
   let faultReported = false;
+  let lapsed: 'moved' | 'consent_lapsed' | null = null;
   try {
-    result = await send(r);
+    // Consent again, immediately before the send: the reservation committed,
+    // and time, the grant, the grantor or the device may have moved since.
+    lapsed = await inSystemTransaction(
+      'wispProof.consent',
+      () => consentAfterReservation(r, { lockGrant: false }),
+    );
+    if (lapsed === null) result = await send(r);
   } catch (error) {
     report(error, watchId, 'send');
     faultReported = true;
   }
-  if (result === null) {
+  if (lapsed !== null) {
+    outcome = noProof(lapsed);
+  } else if (result === null) {
     outcome = noProof('not_sent');
   } else {
     const sent = result;
@@ -495,16 +650,17 @@ export async function proveWispHeld(watchId: string): Promise<WispProofOutcome> 
     }
   }
   if (outcome.kind === 'no_proof') noteNoProof(watchId, outcome.reason, result, faultReported);
-  return outcome;
+  return { outcome, reserved: true };
 }
 
 /**
- * The `recover` sweep's proof step: walks the unreserved candidates, oldest
- * verdict first, and proves each until `budget` reads have been reserved this
- * tick. Exclusions, consent refusals and a reservation another caller already
- * holds cost no read; anything after this call's own reservation costs one.
- * Reads run one at a time. A fault on one watch is reported and the walk goes on.
- * Returns how many proofs were recorded.
+ * The `recover` sweep's proof step: walks the unreserved, not excluded
+ * candidates, oldest verdict first, and proves each until `budget` reads have
+ * been reserved this tick. Exclusions, consent refusals before the
+ * reservation and a reservation another caller already holds cost no read;
+ * anything after this call's own reservation costs one, whether or not the
+ * read was then sent. Reads run one at a time. A fault on one watch is
+ * reported and the walk goes on. Returns how many proofs were recorded.
  */
 export async function sweepWispProofs(budget: number): Promise<number> {
   if (!wispEvidenceEnabled() || budget <= 0) return 0;
@@ -517,9 +673,9 @@ export async function sweepWispProofs(budget: number): Promise<number> {
     for (const candidate of page) {
       if (reads >= budget) break;
       try {
-        const outcome = await proveWispHeld(candidate.id);
+        const { outcome, reserved } = await proveOne(candidate.id);
         if (outcome.kind === 'proven') proven += 1;
-        if (outcome.kind === 'proven' || !NO_READ_REASONS.has(outcome.reason)) reads += 1;
+        if (reserved) reads += 1;
       } catch (error) {
         console.error('[wispProof] a proof candidate failed before its reservation — tried again on a later tick', {
           watchId: candidate.id, error,
@@ -532,12 +688,3 @@ export async function sweepWispProofs(budget: number): Promise<number> {
   }
   return proven;
 }
-
-/**
- * Outcomes reached before this call held a reservation, so before any read
- * was sent. Every other outcome comes after the reservation (a read was sent,
- * or the one read for the watch was spent trying), and counts against the
- * budget; a reservation that changed after the send is `reservation_changed`,
- * not `lost_reservation`, for exactly that reason.
- */
-const NO_READ_REASONS: ReadonlySet<NoProofReason> = new Set(['excluded', 'consent_lapsed', 'lost_reservation']);

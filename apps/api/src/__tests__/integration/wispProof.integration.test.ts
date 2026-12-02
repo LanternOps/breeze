@@ -52,6 +52,8 @@ const h = vi.hoisted(() => ({
   captured: [] as unknown[],
   /** `captureMessage` calls: the event code each was reported under. */
   messages: [] as Array<{ message: string; eventCode: string }>,
+  /** Run once when the record step reads the hold window: the last read before the proof is written. */
+  beforeHoldWindow: null as null | (() => Promise<void>),
 }));
 
 vi.mock('../../services/agentCommandRelay', async (importOriginal) => {
@@ -81,6 +83,18 @@ vi.mock('../../services/aiDispatch', async (importOriginal) => {
       h.dispatchCalls += 1;
       if (h.dispatchFault) throw h.dispatchFault;
       return actual.aiExecuteCommandWithSystemPrecheck(...args);
+    },
+  };
+});
+vi.mock('../../services/wisp/serviceVerification', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/wisp/serviceVerification')>();
+  return {
+    ...actual,
+    readWispHoldWindow: async (...args: Parameters<typeof actual.readWispHoldWindow>) => {
+      const hook = h.beforeHoldWindow;
+      h.beforeHoldWindow = null;
+      if (hook) await hook();
+      return actual.readWispHoldWindow(...args);
     },
   };
 });
@@ -143,6 +157,7 @@ interface World {
   aiAgentId: string;
   grant: { id: string; revisionId: string };
   grantorId: string;
+  grantorRoleId: string;
 }
 
 interface Attempt {
@@ -217,6 +232,7 @@ async function seedWorld(os: Os = 'windows', o: { everySite?: boolean } = {}): P
     aiAgentId: seeded.aiAgentId,
     grant: seeded.grant,
     grantorId: grantor.id,
+    grantorRoleId: role.id,
   };
 }
 
@@ -458,6 +474,42 @@ async function moveDeviceAwayAndBack(
   }));
 }
 
+/** Takes one permission from the grantor's role (the grantor's live authority shrinks). */
+async function revokeGrantorPermission(w: World, key: string): Promise<void> {
+  const { resource, action } = perm(key);
+  await getTestDb().execute(sql`
+    DELETE FROM role_permissions
+     WHERE role_id = ${w.grantorRoleId}
+       AND permission_id IN (SELECT id FROM permissions WHERE resource = ${resource} AND action = ${action})`);
+}
+
+/** Moves the verdict `mins` minutes into the past, triggers off (time passing, not a writer). */
+async function verdictStampedAgo(a: Attempt, mins: number): Promise<void> {
+  await getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx.execute(sql`
+      UPDATE action_intents SET wisp_verified_at = now() - make_interval(mins => ${mins}) WHERE id = ${a.intentId}`);
+  });
+}
+
+/**
+ * Runs `fn` right after the proof's reservation transaction has committed,
+ * before anything else the read does: the gap between the reservation and the send.
+ */
+function afterReservation(fn: () => Promise<void>): { fired: () => boolean } {
+  let fired = false;
+  const original = dbContext.withSystemDbAccessContext;
+  vi.spyOn(dbContext, 'withSystemDbAccessContext').mockImplementation((async (body: () => Promise<unknown>, label?: string) => {
+    const out = await original(body, label);
+    if (label === 'wispProof.reserve' && !fired) {
+      fired = true;
+      await fn();
+    }
+    return out;
+  }) as never);
+  return { fired: () => fired };
+}
+
 /** Contexts this module's sweep opened, by label. */
 function spyContexts(): { labels: string[]; restore: () => void } {
   const labels: string[] = [];
@@ -477,6 +529,7 @@ beforeEach(() => {
   h.dispatchCalls = 0;
   h.captured = [];
   h.messages = [];
+  h.beforeHoldWindow = null;
   vi.stubEnv('IS_HOSTED', 'true');
   vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
   vi.stubEnv('BREEZE_WISP_ENABLED', 'true');
@@ -624,16 +677,30 @@ describe('a proof is the agent\'s answer to exactly this read (A3)', () => {
     expect(h.dispatchCalls).toBe(1);
   }, 60_000);
 
-  it('a Linux device answering with the unit name (name.service) → proven', async () => {
+  it('a Linux unit named with .service is sent without it, and the answer naming what was sent → proven', async () => {
     const w = await seedWorld('linux');
-    const a = await heldAttempt(w, { name: 'nginx' });
-    h.agent = answersWith(w, 'Running', (sent) => `${sent}.service`);
+    const a = await heldAttempt(w, { name: 'nginx.service' });
+    // The Linux agent answers with the name it was sent (services_linux.go `getServiceOS`).
+    h.agent = answersWith(w, 'Running');
 
     const outcome = await proveWispHeld(a.watchId);
 
     expect(h.frames[0]!.frame.payload).toEqual({ name: 'nginx' });
     expect(outcome.kind).toBe('proven');
     expect((await proofOf(a)).commandId).not.toBeNull();
+  }, 60_000);
+
+  it('a Linux answer is compared with the exact name sent: metrics.service.service is sent as metrics.service, and an answer naming metrics is no proof', async () => {
+    const w = await seedWorld('linux');
+    const a = await heldAttempt(w, { name: 'metrics.service.service' });
+    h.agent = answersWith(w, 'Running', () => 'metrics');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const outcome = await proveWispHeld(a.watchId);
+
+    expect(h.frames[0]!.frame.payload).toEqual({ name: 'metrics.service' });
+    expect(outcome).toEqual({ kind: 'no_proof', reason: 'not_matching' });
+    expect((await proofOf(a)).commandId).toBeNull();
   }, 60_000);
 
   it('a Windows device answering in another case → proven', async () => {
@@ -688,6 +755,10 @@ describe('a proof is the agent\'s answer to exactly this read (A3)', () => {
     {
       label: 'Linux name in another case', os: 'linux', name: 'nginx', reason: 'not_matching',
       agent: (w, frame) => agentSays(w, frame.id, serviceAnswer('NGINX', 'Running')),
+    },
+    {
+      label: 'Linux answer with a .service the name sent does not have', os: 'linux', name: 'nginx', reason: 'not_matching',
+      agent: (w, frame) => agentSays(w, frame.id, serviceAnswer(`${String(frame.payload.name)}.service`, 'Running')),
     },
     { label: 'a server outcome (no agent answer)', reason: 'not_matching', agent: (_w, frame) => serverTimesOut(frame.id) },
     {
@@ -830,6 +901,122 @@ describe('consent at the reservation, and the remote-tools policy at the send (A
   }, 60_000);
 });
 
+describe('consent holds at the reservation, at the send and at the record (A5)', () => {
+  async function expectNothingSent(a: Attempt): Promise<void> {
+    expect(await getServiceRows(a.w.deviceId)).toEqual([]);
+    expect(h.frames).toEqual([]);
+    expect(h.dispatchCalls).toBe(0);
+    expect((await proofOf(a)).commandId).toBeNull();
+  }
+
+  it('the grantor no longer holds devices:execute → nothing reserved, nothing sent', async () => {
+    const w = await seedWorld();
+    const a = await heldAttempt(w);
+    h.agent = answersWith(w, 'Running');
+    // After the approved restart, only the permission a live service read needs is taken away.
+    await revokeGrantorPermission(w, 'devices:execute');
+
+    await expect(proveWispHeld(a.watchId)).resolves.toEqual({ kind: 'no_proof', reason: 'consent_lapsed' });
+    await expect(sweepWispProofs(10)).resolves.toBe(0);
+    await expectNothingSent(a);
+    // A refusal before the reservation spends nothing: with the permission given
+    // back inside the window, the next sweep reads.
+    expect((await proofOf(a)).reserved).toBe(false);
+    await grantRolePermissions(w.grantorRoleId, [perm('devices:execute')]);
+    await expect(sweepWispProofs(10)).resolves.toBe(1);
+    expect(h.frames).toHaveLength(1);
+  }, 60_000);
+
+  it('a grant expired by the database clock is refused though the worker\'s clock is behind', async () => {
+    const w = await seedWorld();
+    const a = await heldAttempt(w);
+    h.agent = answersWith(w, 'Running');
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`UPDATE wisp_grants SET expires_at = now() - interval '1 minute' WHERE id = ${w.grant.id}`);
+    });
+    // The worker's clock runs ten minutes behind the database's.
+    const realNow = Date.now.bind(Date);
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() - 10 * 60_000);
+
+    await expect(proveWispHeld(a.watchId)).resolves.toEqual({ kind: 'no_proof', reason: 'consent_lapsed' });
+    await expectNothingSent(a);
+    expect((await proofOf(a)).reserved).toBe(false);
+  }, 60_000);
+
+  it.each([
+    {
+      label: 'the grant revoked',
+      change: async (a: Attempt) => {
+        await getTestDb().update(wispGrants).set({ status: 'revoked', revokedAt: new Date() }).where(eq(wispGrants.id, a.w.grant.id));
+      },
+    },
+    { label: 'devices:execute taken from the grantor', change: (a: Attempt) => revokeGrantorPermission(a.w, 'devices:execute') },
+    {
+      label: 'the device moved to a site the grant does not reach',
+      change: async (a: Attempt) => {
+        const elsewhere = await createSite({ orgId: a.w.orgId });
+        await getTestDb().update(devices).set({ siteId: elsewhere.id }).where(eq(devices.id, a.w.deviceId));
+      },
+    },
+    { label: 'the two-hour limit passed', change: (a: Attempt) => verdictStampedAgo(a, WISP_PROOF_WINDOW_HOURS * 60 + 1) },
+  ])('$label after the reservation → nothing sent, the one read spent', async ({ change }) => {
+    const w = await seedWorld();
+    const a = await heldAttempt(w);
+    h.agent = answersWith(w, 'Running');
+    const hook = afterReservation(() => change(a));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(proveWispHeld(a.watchId)).resolves.toEqual({ kind: 'no_proof', reason: 'consent_lapsed' });
+
+    expect(hook.fired()).toBe(true);
+    await expectNothingSent(a);
+    expect((await proofOf(a)).reserved).toBe(true);
+    await expect(sweepWispProofs(10)).resolves.toBe(0);
+    await expectNothingSent(a);
+  }, 60_000);
+
+  it.each([
+    {
+      label: 'the grant revoked',
+      change: async (a: Attempt) => {
+        await getTestDb().update(wispGrants).set({ status: 'revoked', revokedAt: new Date() }).where(eq(wispGrants.id, a.w.grant.id));
+      },
+    },
+    { label: 'devices:execute taken from the grantor', change: (a: Attempt) => revokeGrantorPermission(a.w, 'devices:execute') },
+    { label: 'the two-hour limit passed', change: (a: Attempt) => verdictStampedAgo(a, WISP_PROOF_WINDOW_HOURS * 60 + 1) },
+  ])('$label while the read was out → its Running answer records nothing', async ({ change }) => {
+    const w = await seedWorld();
+    const a = await heldAttempt(w);
+    h.agent = async (frame) => {
+      await answersWith(w, 'Running')(frame);
+      await change(a);
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(proveWispHeld(a.watchId)).resolves.toEqual({ kind: 'no_proof', reason: 'consent_lapsed' });
+
+    expect(h.frames).toHaveLength(1);
+    expect(await getServiceRows(w.deviceId)).toEqual([{ id: expect.any(String), status: 'completed' }]);
+    expect((await proofOf(a)).commandId).toBeNull();
+  }, 60_000);
+
+  it('a lapse after the reservation spends the tick budget', async () => {
+    const w = await seedWorld();
+    const first = await heldAttempt(w, { name: 'Spooler' });
+    const second = await heldAttempt(w, { name: 'W32Time' });
+    h.agent = answersWith(w, 'Running');
+    afterReservation(() => verdictStampedAgo(first, WISP_PROOF_WINDOW_HOURS * 60 + 1));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(sweepWispProofs(1)).resolves.toBe(0);
+
+    expect(h.frames).toEqual([]);
+    expect((await proofOf(first)).reserved).toBe(true);
+    expect((await proofOf(second)).reserved).toBe(false);
+  }, 60_000);
+});
+
 describe('exclusions: no reservation, no read (A6)', () => {
   it.each([
     { os: 'windows' as const, name: 'BreezeAgent' },
@@ -904,6 +1091,51 @@ describe('ownership and the hold window at record time (A7, D5)', () => {
     expect(await proofOf(a)).toEqual({ reserved: true, epoch: epochAtReserve, commandId: null });
   }, 60_000);
 
+  it('a device move committed during the record step cannot leave a proof behind it', async () => {
+    const w = await seedWorld();
+    const a = await heldAttempt(w);
+    const away = await createOrganization({ partnerId: w.partnerId });
+    const awaySite = await createSite({ orgId: away.id });
+    const epochAtReserve = await epochOf(w.deviceId);
+    h.agent = answersWith(w, 'Running');
+    let move: Promise<void> | null = null;
+    let movedBeforeWrite: boolean | null = null;
+    // The barrier: after the record step read the device's epoch, just before
+    // the proof is written. A real move out and back starts in its own
+    // transaction on another connection (outside the record's context, which
+    // it would otherwise join); the barrier waits until it has committed or is
+    // waiting on a lock.
+    h.beforeHoldWindow = async () => {
+      let done = false;
+      move = dbContext.runOutsideDbContext(() => moveDeviceAwayAndBack(w, { orgId: away.id, siteId: awaySite.id }))
+        .then(() => { done = true; });
+      for (let i = 0; i < 100 && !done; i++) {
+        const [waiting] = (await getTestDb().execute(sql`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`,
+        )) as unknown as Array<{ n: number }>;
+        if (waiting!.n > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      movedBeforeWrite = done;
+    };
+
+    const outcome = await proveWispHeld(a.watchId);
+    await move;
+
+    // Never a proof behind a move that committed before it was written: either
+    // the move waited for the record (the proof was taken in the org, at the
+    // reserved epoch), or the record saw the move.
+    if (movedBeforeWrite) {
+      expect({ outcome, movedBeforeWrite }).toEqual({ outcome: { kind: 'no_proof', reason: 'moved' }, movedBeforeWrite: true });
+      expect((await proofOf(a)).commandId).toBeNull();
+    } else {
+      expect(outcome.kind).toBe('proven');
+      expect(await proofOf(a)).toEqual({ reserved: true, epoch: epochAtReserve, commandId: expect.any(String) });
+    }
+    expect(await epochOf(w.deviceId)).toBe(epochAtReserve + 2);
+  }, 60_000);
+
   it('a dirty hold window at record time → no proof', async () => {
     const w = await seedWorld();
     const a = await heldAttempt(w);
@@ -974,6 +1206,73 @@ describe('ownership and the hold window at record time (A7, D5)', () => {
     expect(await proofOf(a)).toEqual({ reserved: false, epoch: null, commandId: null });
     expect(await getServiceRows(w.deviceId)).toEqual([]);
   }, 60_000);
+});
+
+describe('excluded watches leave the candidate set', () => {
+  it('200 excluded watches ahead of one eligible: the eligible one is read on the first sweep', async () => {
+    const w = await seedWorld();
+    const eligible = await heldAttempt(w, { name: 'Spooler' });
+    const [mac] = await getTestDb().insert(devices).values({
+      orgId: w.orgId, siteId: w.siteId, agentId: `wisp-proof-mac-${randomUUID().slice(0, 8)}`, hostname: `wisp-proof-mac-${randomUUID().slice(0, 8)}`,
+      osType: 'macos', osVersion: '15', architecture: 'arm64', agentVersion: '0.0.0-test', status: 'online', enrolledAt: new Date(),
+    }).returning({ id: devices.id });
+    // 200 copies of the eligible attempt, each excluded one way (a macOS device,
+    // the agent's own service, a delayed restart), every verdict older than the
+    // eligible one's, so all of them sort ahead of it.
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`
+        CREATE TEMP TABLE excluded_copies ON COMMIT DROP AS
+        SELECT g, gen_random_uuid() AS intent_id, gen_random_uuid() AS watch_id FROM generate_series(1, 200) g`);
+      await tx.execute(sql`
+        INSERT INTO action_intents
+        SELECT (jsonb_populate_record(NULL::action_intents, to_jsonb(i) || jsonb_build_object(
+                  'id', c.intent_id,
+                  'idempotency_key', 'wisp-proposal:' || i.requesting_agent_run_id || ':' || c.g,
+                  'correlation_id', gen_random_uuid(),
+                  'scope_device_id', CASE WHEN c.g % 3 = 0 THEN ${mac!.id}::uuid ELSE i.scope_device_id END,
+                  'arguments', CASE
+                    WHEN c.g % 3 = 0 THEN jsonb_set(i.arguments, '{deviceId}', to_jsonb(${mac!.id}::text))
+                    WHEN c.g % 3 = 1 THEN jsonb_set(i.arguments, '{serviceName}', '"BreezeAgent"')
+                    ELSE i.arguments END,
+                  'result', CASE WHEN c.g % 3 = 2
+                    THEN jsonb_set(i.result, '{stdout}', to_jsonb('{"name":"Spooler","action":"restart","delayed":true}'::text))
+                    ELSE i.result END))).*
+          FROM action_intents i, excluded_copies c
+         WHERE i.id = ${eligible.intentId}`);
+      await tx.execute(sql`
+        INSERT INTO ai_agent_fix_watches
+        SELECT (jsonb_populate_record(NULL::ai_agent_fix_watches, to_jsonb(fw) || jsonb_build_object(
+                  'id', c.watch_id,
+                  'intent_id', c.intent_id,
+                  'device_id', CASE WHEN c.g % 3 = 0 THEN ${mac!.id}::uuid ELSE fw.device_id END,
+                  'evaluated_at', fw.evaluated_at - make_interval(secs => 300 - c.g)))).*
+          FROM ai_agent_fix_watches fw, excluded_copies c
+         WHERE fw.id = ${eligible.watchId}`);
+    });
+    h.agent = answersWith(w, 'Running');
+
+    await expect(sweepWispProofs(10)).resolves.toBe(1);
+
+    expect(h.frames).toHaveLength(1);
+    expect(h.frames[0]!.frame.payload).toEqual({ name: 'Spooler' });
+    expect((await proofOf(eligible)).commandId).not.toBeNull();
+    const [copies] = (await getTestDb().execute(sql`
+      SELECT count(*)::int AS n, count(*) FILTER (WHERE wisp_proof_reserved_at IS NOT NULL)::int AS reserved
+        FROM ai_agent_fix_watches WHERE org_id = ${w.orgId} AND id <> ${eligible.watchId}`,
+    )) as unknown as Array<{ n: number; reserved: number }>;
+    expect(copies).toEqual({ n: 200, reserved: 0 });
+    // The query only narrows: the reservation's own checks exclude each kind too.
+    const oneOfEach = (await getTestDb().execute(sql`
+      SELECT id FROM ai_agent_fix_watches
+       WHERE org_id = ${w.orgId} AND id <> ${eligible.watchId}
+       ORDER BY evaluated_at DESC LIMIT 3`,
+    )) as unknown as Array<{ id: string }>;
+    expect(oneOfEach).toHaveLength(3);
+    for (const { id } of oneOfEach) {
+      await expect(proveWispHeld(id)).resolves.toEqual({ kind: 'no_proof', reason: 'excluded' });
+    }
+  }, 120_000);
 });
 
 describe('the card is unchanged (A8)', () => {
