@@ -29,9 +29,12 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../../db';
-import { actionIntents, aiAgentFixWatches, aiAgentOpEvidence, deviceCommands } from '../../db/schema';
+import { actionIntents, aiAgentFixWatches, aiAgentOpEvidence, aiAgents, deviceCommands } from '../../db/schema';
 import type { NewActionIntent } from '../../db/schema/actionIntents';
 import { evaluateWispPromotion } from '../../services/aiAgents/graduationService';
+import { demoteSupervisedKey } from '../../services/aiAgents/supervisedKeyDemote';
+import { terminalCommandAgentStatus } from '../../services/commandQueue';
+import { WISP_ACCEPTED_DEVICE_FAILURE_SQL } from '../../services/wisp/wispCredit';
 import {
   consumeStepUpGrant,
   mintStepUpGrant,
@@ -53,7 +56,7 @@ import {
   revokeWispPromotionForLateFailure,
   WISP_LATE_FAILURE_REVOKE_REASON,
 } from '../../services/wisp/promotions';
-import { reapStaleExecutingWispIntents } from '../../jobs/intentExpiryReaper';
+import { __setIntentExpiryReaperTestHooks, reapStaleExecutingWispIntents } from '../../jobs/intentExpiryReaper';
 import { __setWispDeliveryTestHooks, deliverWispUnattended } from '../../services/wisp/unattendedDelivery';
 import {
   armActing,
@@ -141,6 +144,64 @@ function revokeUnderLock(w: UnattendedWorld, intentId: string) {
     await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${wispOperationLockKey(w.orgId, OP_KEY)}, 0))`);
     return revokeWispPromotionForLateFailure({ orgId: w.orgId, opKey: OP_KEY, intentId });
   });
+}
+
+/** The command a claimed attempt is bound to, as the claim inserts it: `sent`, no result. Returns its id. */
+async function bindSentCommand(w: UnattendedWorld, intentId: string): Promise<string> {
+  const [bound] = await getTestDb()
+    .select({ commandId: actionIntents.wispCommandId })
+    .from(actionIntents)
+    .where(eq(actionIntents.id, intentId));
+  const commandId = bound!.commandId!;
+  await asSystem(() =>
+    db.insert(deviceCommands).values({
+      id: commandId, deviceId: w.deviceId, type: 'restart_service', payload: { name: w.serviceName }, status: 'sent',
+    } as never),
+  );
+  return commandId;
+}
+
+/**
+ * The device's answer through the real agent WebSocket handler (the real
+ * result acceptance, which stamps the time it accepted the result).
+ */
+async function agentResult(w: UnattendedWorld, commandId: string, body: Record<string, unknown>): Promise<void> {
+  const rows = (await getTestDb().execute(sql`SELECT agent_id FROM devices WHERE id = ${w.deviceId}`)) as unknown as Array<{ agent_id: string }>;
+  const agentWsId = rows[0]!.agent_id;
+  const { createAgentWsHandlers } = await import('../../routes/agentWs');
+  const fakeWs = { send: () => {} } as unknown as Parameters<ReturnType<typeof createAgentWsHandlers>['onMessage']>[1];
+  const handlers = createAgentWsHandlers(agentWsId, {
+    agentId: agentWsId, siteId: w.siteId, installIncarnation: 1, deviceId: w.deviceId, orgId: w.orgId, partnerId: w.partnerId,
+  });
+  await handlers.onOpen({}, fakeWs);
+  await handlers.onMessage({ data: JSON.stringify({ type: 'command_result', commandId, ...body }) } as MessageEvent, fakeWs);
+  await handlers.onClose({}, fakeWs);
+}
+
+const DEVICE_FAILURE = { status: 'failed', exitCode: 1, stderr: 'service failed to start' } as const;
+
+/** A policy-authorised attempt that ended `indeterminate`, whose bound command then receives the device's `failed` answer. */
+async function unconfirmedThenFailed(w: UnattendedWorld): Promise<{ intentId: string; commandId: string }> {
+  const intentId = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
+  const commandId = await bindSentCommand(w, intentId);
+  await agentResult(w, commandId, DEVICE_FAILURE);
+  const [cmd] = await getTestDb().select({ status: deviceCommands.status }).from(deviceCommands).where(eq(deviceCommands.id, commandId));
+  expect(cmd!.status, 'the device failure was accepted').toBe('failed');
+  return { intentId, commandId };
+}
+
+/**
+ * Moves the time an accepted failure was accepted (and its attempt's own end)
+ * `days` into the past, as if it had happened then. A promotion cannot be
+ * earned again sooner than the lane's minimum age after an accepted failure,
+ * so a test of "a promotion granted after it" places the failure that far
+ * back first.
+ */
+async function ageAcceptedFailure(attempt: { intentId: string; commandId: string }, days: number): Promise<void> {
+  await withTriggersOff([
+    sql`UPDATE device_commands SET completed_at = completed_at - make_interval(days => ${days}::int) WHERE id = ${attempt.commandId}`,
+    sql`UPDATE action_intents SET status_changed_at = status_changed_at - make_interval(days => ${days}::int) WHERE id = ${attempt.intentId}`,
+  ]);
 }
 
 async function promotionRow(id: string) {
@@ -358,21 +419,17 @@ describe('B24: a failure learned late ends the promotion', () => {
   it('indeterminate, acknowledged, then the late failure: revoked late_failure under the lock; a second pass is a no-op', async () => {
     const w = await seedWorld();
     const attempt = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
-    // The bound command row, as the claim leaves it (the late result lands on it).
-    const [bound] = await getTestDb()
-      .select({ commandId: actionIntents.wispCommandId })
-      .from(actionIntents)
-      .where(eq(actionIntents.id, attempt));
-    const commandId = bound!.commandId!;
-    await asSystem(() =>
-      db.insert(deviceCommands)
-        .values({ id: commandId, deviceId: w.deviceId, type: 'manage_services', payload: { action: 'restart' }, status: 'failed' } as never),
-    );
+    const commandId = await bindSentCommand(w, attempt);
 
     const shown = (await asPerson(w, () => pageWispSuspensions(w.orgId, null))).items.map(({ intentId, kind, adverseAt }) => ({ intentId, kind, adverseAt }));
     expect(await acknowledgeUnderStepUp(w, shown)).toMatchObject({ acknowledged: [attempt] });
     expect((await readWispPromotion(w.orgId, OP_KEY)).valid, 'acknowledged, still valid').toBe(true);
 
+    // No device answer yet: nothing to revoke for.
+    expect(await revokeUnderLock(w, attempt)).toEqual({ revoked: false, promotionId: null });
+    expect((await promotionRow(w.promotionId)).revoked_at).toBeNull();
+
+    await agentResult(w, commandId, DEVICE_FAILURE);
     expect(await revokeUnderLock(w, attempt)).toEqual({ revoked: true, promotionId: w.promotionId });
     const row = await promotionRow(w.promotionId);
     expect(row).toMatchObject({ revoked_via: 'late_failure', revoked_by_user_id: null, revoked_reason: D7_SENTENCE });
@@ -413,34 +470,82 @@ describe('B24: a failure learned late ends the promotion', () => {
     expect(await readWispPromotion(w.orgId, OP_KEY)).toMatchObject({ valid: false, invalidBy: 'revoked' });
   });
 
-  it('earning again counts only credit after the revocation', async () => {
+  it('earning again counts only credit after the late failure, and the cutoff outlives the command row', async () => {
     const w = await seedWorld();
     const attempt = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
+    const commandId = await bindSentCommand(w, attempt);
     await seedCreditedFix(w);
     expect(await credited(w), 'credited before the late failure').toBe(1);
 
+    await agentResult(w, commandId, DEVICE_FAILURE);
     expect((await revokeUnderLock(w, attempt)).revoked).toBe(true);
-    expect(await credited(w), 'credit earned at or before the revocation no longer counts').toBe(0);
+    expect(await credited(w), 'credit earned at or before the late failure no longer counts').toBe(0);
 
     await seedCreditedFix(w);
-    expect(await credited(w), 'only the credit after the revocation counts').toBe(1);
+    expect(await credited(w), 'only the credit after it counts').toBe(1);
+    await getTestDb().delete(deviceCommands).where(eq(deviceCommands.id, commandId));
+    expect(await credited(w), 'the revocation keeps the cutoff once the command is gone').toBe(1);
   });
 
-  it('a pass for an attempt already covered does not revoke a promotion granted after the revocation', async () => {
+  it('a late failure accepted while no promotion exists still starts the window for earning one', async () => {
     const w = await seedWorld();
-    const first = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
-    const second = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
-    expect(await revokeUnderLock(w, first)).toEqual({ revoked: true, promotionId: w.promotionId });
+    // The operation has no promotion: an operator revoked it.
+    await asSystem(() => runSql(sql`
+      UPDATE wisp_operation_promotions
+         SET revoked_at = clock_timestamp(), revoked_via = 'operator', revoked_by_user_id = ${w.userId}, revoked_reason = 'Operator review.'
+       WHERE id = ${w.promotionId}`));
+    const attempt = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
+    const commandId = await bindSentCommand(w, attempt);
+    await seedCreditedFix(w);
+    expect(await credited(w)).toBe(1);
 
-    // Two people promote again, on new evidence.
+    await agentResult(w, commandId, DEVICE_FAILURE);
+    await reapStaleExecutingWispIntents();
+    expect(await credited(w), 'credit earned before the accepted failure does not count').toBe(0);
+    await seedCreditedFix(w);
+    expect(await credited(w)).toBe(1);
+  });
+
+  // Plan D7 / wave map C12: each accepted late failure ends the promotion that
+  // was in force when it was accepted, once. A promotion granted after it was
+  // earned on credit after it (it starts the earning window), so the same
+  // failure seen again never ends that one; a different attempt's failure
+  // accepted after that grant does.
+  it('each accepted failure is processed once: its duplicate keeps a later promotion, another attempt\'s later failure ends it', async () => {
+    const w = await seedWorld();
+    const first = await unconfirmedThenFailed(w);
+    const second = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
+    const secondCommand = await bindSentCommand(w, second);
+    expect(await revokeUnderLock(w, first.intentId)).toEqual({ revoked: true, promotionId: w.promotionId });
+
+    // The lane's minimum age later, two people promote again on new credit.
+    await ageAcceptedFailure(first, 15);
     const again = await seedPromotion(w);
-    expect(await revokeUnderLock(w, first)).toEqual({ revoked: false, promotionId: null });
-    expect(await revokeUnderLock(w, second), 'its failure ended before the revocation: already covered').toEqual({ revoked: false, promotionId: null });
+    expect(await revokeUnderLock(w, first.intentId), 'the same failure again').toEqual({ revoked: false, promotionId: null });
+    await reapStaleExecutingWispIntents();
     expect(await readWispPromotion(w.orgId, OP_KEY)).toMatchObject({ valid: true, row: { id: again } });
 
-    // A later attempt that could not be confirmed and later failed ends the new one.
-    const third = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
-    expect(await revokeUnderLock(w, third)).toEqual({ revoked: true, promotionId: again });
+    // The second attempt's first failure, accepted after the new promotion: it ends it.
+    await agentResult(w, secondCommand, DEVICE_FAILURE);
+    await reapStaleExecutingWispIntents();
+    expect(await promotionRow(again)).toMatchObject({ revoked_via: 'late_failure', revoked_reason: D7_SENTENCE });
+    expect(await readWispPromotion(w.orgId, OP_KEY)).toMatchObject({ valid: false, invalidBy: 'revoked' });
+    expect(await revokeUnderLock(w, second), 'and once').toEqual({ revoked: false, promotionId: null });
+  });
+
+  it('a failure accepted before the current promotion was granted does not end it', async () => {
+    const w = await seedWorld();
+    const first = await unconfirmedThenFailed(w);
+    const second = await unconfirmedThenFailed(w);
+    expect(await revokeUnderLock(w, first.intentId)).toEqual({ revoked: true, promotionId: w.promotionId });
+    expect(await revokeUnderLock(w, second.intentId), 'nothing left in force to end').toEqual({ revoked: false, promotionId: null });
+
+    await ageAcceptedFailure(first, 15);
+    await ageAcceptedFailure(second, 15);
+    const again = await seedPromotion(w);
+    expect(await revokeUnderLock(w, second.intentId), 'accepted before the new promotion: already covered')
+      .toEqual({ revoked: false, promotionId: null });
+    expect(await readWispPromotion(w.orgId, OP_KEY)).toMatchObject({ valid: true, row: { id: again } });
   });
 
   it('refuses without the operation lock, outside system scope, and for an attempt that is not policy-authorised and unconfirmed', async () => {
@@ -528,6 +633,32 @@ describe('B23: the stale reaper reads the bound command first', () => {
     await reapStaleExecutingWispIntents();
     expect(await intentState(intentId)).toEqual({ status: 'failed', dispatch: 'indeterminate', errorCode: 'execution_lost' });
   });
+
+  it('the device\'s `completed` accepted after the reaper read the command and before it wrote: the attempt completes (watch, no intent_failed)', async () => {
+    const w = await seedWorld();
+    const { intentId, commandId } = await staleBoundAttempt(w, { status: 'sent', result: null });
+    let delivered = false;
+    __setIntentExpiryReaperTestHooks({
+      afterBoundRead: async () => {
+        if (delivered) return;
+        delivered = true;
+        // The real result acceptance commits here, between the reaper's read and its write.
+        await agentResult(w, commandId, { status: 'completed', exitCode: 0, stdout: 'restarted' });
+      },
+    });
+    try {
+      await reapStaleExecutingWispIntents();
+    } finally {
+      __setIntentExpiryReaperTestHooks({});
+    }
+    expect(delivered, 'the barrier ran').toBe(true);
+    const [cmd] = await getTestDb().select({ status: deviceCommands.status }).from(deviceCommands).where(eq(deviceCommands.id, commandId));
+    expect(cmd!.status, 'the device answer was accepted').toBe('completed');
+    expect(await intentState(intentId)).toEqual({ status: 'completed', dispatch: 'dispatched', errorCode: null });
+    const watches = await getTestDb().select({ id: aiAgentFixWatches.id }).from(aiAgentFixWatches).where(eq(aiAgentFixWatches.intentId, intentId));
+    expect(watches).toHaveLength(1);
+    expect(await intentOutboxEvents(intentId)).not.toContain('intent_failed');
+  });
 });
 
 describe('B24: the reaper\'s late-failure pass', () => {
@@ -578,6 +709,60 @@ describe('B24: the reaper\'s late-failure pass', () => {
     await reapStaleExecutingWispIntents();
     expect((await promotionRow(w.promotionId)).revoked_at).toBeNull();
   });
+
+  it('server timeouts filling the pass\'s page do not hide a newer accepted failure', async () => {
+    const w = await seedWorld();
+    for (let i = 0; i < 3; i += 1) {
+      const attempt = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
+      const [bound] = await getTestDb().select({ commandId: actionIntents.wispCommandId }).from(actionIntents).where(eq(actionIntents.id, attempt));
+      await asSystem(() =>
+        db.insert(deviceCommands).values({
+          id: bound!.commandId!, deviceId: w.deviceId, type: 'restart_service', payload: { name: w.serviceName },
+          status: 'failed', result: { status: 'timeout', error: 'no response', timedOutBy: 'server' },
+        } as never),
+      );
+    }
+    await unconfirmedThenFailed(w);
+
+    __setIntentExpiryReaperTestHooks({ lateFailurePageSize: 2 });
+    try {
+      await reapStaleExecutingWispIntents();
+    } finally {
+      __setIntentExpiryReaperTestHooks({});
+    }
+    expect(await promotionRow(w.promotionId)).toMatchObject({ revoked_via: 'late_failure', revoked_reason: D7_SENTENCE });
+  });
+
+  it('the pass\'s accepted-failure predicate agrees with terminalCommandAgentStatus', async () => {
+    const parked = { processingFailedAt: '2026-12-01T00:00:00.000Z', processingError: 'persist failed' };
+    const rows: Array<{ status: string; result: unknown }> = [
+      { status: 'failed', result: { status: 'failed', exitCode: 1, stderr: 'x' } },
+      { status: 'failed', result: { status: 'failed', errorCode: 'E', error: 'x', durationMs: 4, stdout: '', restorePoint: null } },
+      { status: 'completed', result: { status: 'completed', exitCode: 0 } },
+      { status: 'failed', result: { status: 'timeout', error: 'no response', timedOutBy: 'server' } },
+      { status: 'failed', result: { status: 'failed', timedOutBy: 'server' } },
+      { status: 'failed', result: { status: 'cancelled', reason: 'not sent' } },
+      { status: 'failed', result: { status: 'completed', exitCode: 0 } },
+      { status: 'completed', result: { status: 'failed', exitCode: 1 } },
+      { status: 'failed', result: null },
+      { status: 'failed', result: ['failed'] },
+      { status: 'failed', result: 'failed' },
+      { status: 'sent', result: null },
+      { status: 'cancelled', result: { status: 'failed' } },
+      { status: 'failed', result: { status: 'result_processing_failed', agentStatus: 'failed', exitCode: 1, ...parked } },
+      { status: 'failed', result: { status: 'result_processing_failed', agentStatus: 'completed', ...parked } },
+      { status: 'failed', result: { status: 'result_processing_failed', agentStatus: 'failed', processingFailedAt: 7 } },
+      { status: 'failed', result: { status: 'result_processing_failed', agentStatus: 'failed', ...parked, extra: 1 } },
+      { status: 'completed', result: { status: 'result_processing_failed', agentStatus: 'failed', ...parked } },
+    ];
+    const values = sql.join(rows.map((r, i) => sql`(${i}::int, ${r.status}::text, ${r.result === null ? null : JSON.stringify(r.result)}::jsonb)`), sql`, `);
+    const got = (await getTestDb().execute(sql`
+      SELECT i, ${WISP_ACCEPTED_DEVICE_FAILURE_SQL} AS accepted
+        FROM (VALUES ${values}) AS dc(i, status, result)
+       ORDER BY i`)) as unknown as Array<{ i: number; accepted: boolean }>;
+    expect(got.map((g) => g.accepted)).toEqual(rows.map((r) => terminalCommandAgentStatus(r) === 'failed'));
+    expect(got.filter((g) => g.accepted)).toHaveLength(3);
+  });
 });
 
 describe('B22 through the real delivery: no answer → could not confirm, blocks, keeps the promotion', () => {
@@ -600,4 +785,70 @@ describe('B22 through the real delivery: no answer → could not confirm, blocks
     expect(JSON.stringify(blocked)).toContain(snap.id);
     expect((await readWispPromotion(w.orgId, OP_KEY)).valid).toBe(true);
   }, 30_000);
+});
+
+// ---------------------------------------------------------------------------
+// Wave map C12: the ordinary lane (`supervisedActionKeys`,
+// `ai_agent_graduation`) is never written by an attempt the Wisp lane
+// authorised. Its `failed` evidence is still recorded (it counts in every lane).
+// ---------------------------------------------------------------------------
+
+describe('C12: an unattended Wisp attempt never changes the ordinary supervised key', () => {
+  async function holdOrdinaryKey(w: { orgAgentId: string }): Promise<void> {
+    await asSystem(() => runSql(sql`
+      UPDATE ai_agents
+         SET act_assets = act_assets || jsonb_build_object('supervisedActionKeys', jsonb_build_array(${OP_KEY}::text))
+       WHERE id = ${w.orgAgentId}`));
+  }
+
+  async function ordinaryLane(w: { orgId: string; orgAgentId: string }) {
+    const [agent] = await getTestDb().select({ actAssets: aiAgents.actAssets }).from(aiAgents).where(eq(aiAgents.id, w.orgAgentId));
+    const graduation = (await getTestDb().execute(sql`SELECT count(*)::int AS n FROM ai_agent_graduation WHERE org_id = ${w.orgId}`)) as unknown as Array<{ n: number }>;
+    return { keys: (agent!.actAssets as { supervisedActionKeys?: string[] }).supervisedActionKeys, graduationRows: graduation[0]!.n };
+  }
+
+  it('a dispatched failure the reaper settles from the device\'s answer: key and graduation rows unchanged, the failed evidence recorded', async () => {
+    const w = await seedWorld();
+    await holdOrdinaryKey(w);
+    const { intentId } = await staleBoundAttempt(w, { status: 'failed', result: { status: 'failed', exitCode: 1, stderr: 'Access is denied.' } });
+    await reapStaleExecutingWispIntents();
+    expect(await intentState(intentId)).toEqual({ status: 'failed', dispatch: 'dispatched', errorCode: 'tool_returned_error' });
+    expect(await ordinaryLane(w)).toEqual({ keys: [OP_KEY], graduationRows: 0 });
+    const evidence = await getTestDb().select({ metric: aiAgentOpEvidence.metric }).from(aiAgentOpEvidence)
+      .where(eq(aiAgentOpEvidence.orgId, w.orgId));
+    expect(evidence.map((e) => e.metric)).toContain('failed');
+  });
+
+  it('no device answer through the real delivery (could not confirm): key and graduation rows unchanged', async () => {
+    const w = await seedBaseWorld();
+    await holdOrdinaryKey(w);
+    armActing(w.orgId);
+    await seedApprover(w);
+    await installFakeAgent(w);
+    const id = await proposeAndDecide(w);
+    __setWispDeliveryTestHooks({ resultWaitMs: 500 });
+    try {
+      await expect(deliverWispUnattended(id)).resolves.toEqual({ outcome: 'settled', delivery: 'written' });
+    } finally {
+      __setWispDeliveryTestHooks({});
+      vi.unstubAllEnvs();
+    }
+    expect(await intentState(id)).toMatchObject({ status: 'failed', dispatch: 'indeterminate' });
+    expect(await ordinaryLane(w)).toEqual({ keys: [OP_KEY], graduationRows: 0 });
+  }, 30_000);
+
+  it('the demoter refuses an unattended attempt\'s recurrence too; a person-approved Wisp attempt is demoted as before', async () => {
+    const w = await seedWorld();
+    await holdOrdinaryKey(w);
+    const policyAttempt = await seedPolicyAttempt(w, w.serviceName, 'dispatched', 'completed');
+    const demote = (intentId: string) => asSystem(() => db.transaction((tx) => demoteSupervisedKey({
+      orgId: w.orgId, agentId: w.agentId, opKey: OP_KEY, reason: 'recurrence', runId: null, watchId: null, intentId,
+    }, tx)));
+    expect(await demote(policyAttempt)).toEqual({ revoked: false, orgAgentId: null });
+    expect(await ordinaryLane(w)).toEqual({ keys: [OP_KEY], graduationRows: 0 });
+
+    const personApproved = await seedPersonApprovedIndeterminate(w);
+    expect(await demote(personApproved)).toMatchObject({ revoked: true });
+    expect((await ordinaryLane(w)).keys).toEqual([]);
+  });
 });

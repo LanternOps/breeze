@@ -7,12 +7,13 @@ import {
   type AiAgentRecipients,
   type WispDispatchDisposition,
 } from '@breeze/shared';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { actionIntents, type ActionIntent, type ActionIntentStatus } from '../db/schema/actionIntents';
 import { aiAgentRuns, aiAgents } from '../db/schema/aiAgents';
 import { approvalRequests } from '../db/schema/approvals';
 import { devices } from '../db/schema/devices';
+import { organizationUsers } from '../db/schema/users';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import {
@@ -2518,37 +2519,77 @@ function wispUnattendedOutcomeCopy(
     return { title: 'Wisp restart failed', message: `Wisp's restart of ${target} failed.`, priority: 'high' };
   }
   if (intent.status === 'approved' || intent.status === 'executing') {
-    return { title: 'Wisp is restarting a service', message: `Wisp is restarting ${target}.`, priority: 'normal' };
+    return { title: 'Wisp is handling a restart', message: 'Handled by Wisp under your policy, in progress.', priority: 'normal' };
   }
   return { title: 'Wisp did not restart a service', message: `Wisp did not restart ${target}.`, priority: 'normal' };
 }
 
-/** The D11 copy for one policy-decided Wisp row: the service as proposed and the device's name, read here. */
-async function wispUnattendedCopyFor(intent: {
-  status: string;
-  errorCode: string | null;
-  wispDispatch: string | null;
-  arguments: unknown;
-  scopeDeviceId: string | null;
-}): Promise<{ title: string; message: string; priority: 'normal' | 'high' }> {
+type WispOutcomeCopy = { title: string; message: string; priority: 'normal' | 'high' };
+
+/**
+ * The D11 copy for one policy-decided Wisp row: the service as proposed and
+ * the device's name, read here, for each recipient.
+ *
+ * The device is named only while it still belongs to the intent's
+ * organization (wave map C8): a device moved since is another
+ * organization's, and its name there is never sent to this one's
+ * recipients. And it is named only to a recipient who can currently see the
+ * device's site: an organization member whose membership lists sites
+ * (`organization_users.site_ids`) that exclude it gets the same sentence
+ * with "the device". A partner user reaches every site of an organization
+ * their access covers, as everywhere else.
+ */
+async function wispUnattendedCopiesFor(
+  intent: {
+    orgId: string;
+    status: string;
+    errorCode: string | null;
+    wispDispatch: string | null;
+    arguments: unknown;
+    scopeDeviceId: string | null;
+  },
+  userIds: readonly string[],
+): Promise<(userId: string) => WispOutcomeCopy> {
   const args = (intent.arguments ?? {}) as Record<string, unknown>;
   const service = typeof args.serviceName === 'string' && args.serviceName.length > 0 ? args.serviceName : 'a service';
-  let device = 'the device';
-  if (intent.scopeDeviceId) {
-    const deviceId = intent.scopeDeviceId;
-    const [row] = await runOutsideDbContext(() => withSystemDbAccessContext(() =>
-      db.select({ hostname: devices.hostname, displayName: devices.displayName })
-        .from(devices)
-        .where(eq(devices.id, deviceId))
-        .limit(1)));
-    device = row?.displayName || row?.hostname || device;
-  }
   const { wispWithdrawalReasonInWords } = await import('../services/wisp/unattendedDelivery');
-  return wispUnattendedOutcomeCopy(intent, service, device, (errorCode) => {
+  const copyNaming = (device: string) => wispUnattendedOutcomeCopy(intent, service, device, (errorCode) => {
     const reason = parseWispWithdrawnErrorCode(errorCode);
     return reason ? wispWithdrawalReasonInWords(reason) : null;
   });
+  const generic = copyNaming('the device');
+  if (!intent.scopeDeviceId || userIds.length === 0) return () => generic;
+
+  const deviceId = intent.scopeDeviceId;
+  const { row, restricted } = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+    const [device] = await db.select({ hostname: devices.hostname, displayName: devices.displayName, siteId: devices.siteId })
+      .from(devices)
+      .where(and(eq(devices.id, deviceId), eq(devices.orgId, intent.orgId)))
+      .limit(1);
+    if (!device) return { row: undefined, restricted: new Set<string>() };
+    const memberships = await db.select({ userId: organizationUsers.userId, siteIds: organizationUsers.siteIds })
+      .from(organizationUsers)
+      .where(and(eq(organizationUsers.orgId, intent.orgId), inArray(organizationUsers.userId, [...userIds])));
+    const blocked = new Set<string>();
+    for (const membership of memberships) {
+      const allowed = membership.siteIds;
+      if (allowed && !allowed.includes(device.siteId)) blocked.add(membership.userId);
+    }
+    return { row: device, restricted: blocked };
+  }));
+  const name = row?.displayName || row?.hostname;
+  if (!name) return () => generic;
+  const named = copyNaming(name);
+  return (userId) => (restricted.has(userId) ? generic : named);
 }
+
+/** A row Wisp's policy decided (no person approved it): its own claim, copy and notification rules (W03b). */
+function isWispPolicyDecided(row: { decidedVia: string | null; triggerKind: string | null } | null | undefined): boolean {
+  return row?.decidedVia === 'policy' && row.triggerKind === 'wisp_assessment';
+}
+
+/** The statuses of a policy-decided Wisp row that are its final outcome (D11). */
+const WISP_FINAL_STATUSES: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled', 'expired', 'rejected']);
 
 /**
  * The approver's free-text deny reason for an intent, or null when none.
@@ -2592,7 +2633,7 @@ async function loadDenyReason(intentId: string): Promise<string | null> {
  */
 async function notifyRequesterOfOutcome(
   intentId: string,
-  eventType: 'intent_approved' | 'intent_rejected' | 'intent_expired' | 'intent_cancelled',
+  eventType: 'intent_approved' | 'intent_rejected' | 'intent_expired' | 'intent_cancelled' | 'intent_completed' | 'intent_failed',
 ): Promise<void> {
   const [intent] = await withSystemDbAccessContext(() =>
     db
@@ -2659,10 +2700,21 @@ async function notifyRequesterOfOutcome(
       { orgId: agent.orgId, partnerId: agent.partnerId, recipients: run.recipients },
       intent.orgId,
     );
-    const { title, message, priority } = intent.decidedVia === 'policy' && intent.triggerKind === 'wisp_assessment'
-      ? await wispUnattendedCopyFor(intent)
-      : agentOutcomeCopy(intent);
+    const wispUnattended = isWispPolicyDecided(intent);
+    const copyFor = wispUnattended
+      ? await wispUnattendedCopiesFor(intent, userIds)
+      : (() => { const copy = agentOutcomeCopy(intent); return () => copy; })();
+    // #12956 W03b (plan D11, B25): a restart Wisp's policy decided gets at
+    // most one in-progress bell (D11's sentence, its own key) and exactly one
+    // final bell keyed by its outcome class. The final bell comes from the
+    // durable terminal event (processIntentReleaseJob), so a worker that dies
+    // after ending the attempt, or an attempt the reaper settles, is still
+    // told, and an in-progress bell never suppresses it.
+    const dedupeClass = wispUnattended && !WISP_FINAL_STATUSES.has(intent.status)
+      ? 'wisp_in_progress'
+      : outcomeNotificationClass(intent.status);
     for (const userId of userIds) {
+      const { title, message, priority } = copyFor(userId);
       // runOutsideDbContext first — a bare system wrapper inside an ambient
       // request context is a passthrough, and this is a cross-user insert.
       await runOutsideDbContext(() =>
@@ -2681,7 +2733,7 @@ async function notifyRequesterOfOutcome(
             // suppressed by the earlier notification's dedupe row, while a
             // mere status advance between two deliveries of the SAME outcome
             // must be. Truth table: outcomeNotificationClass.
-            dedupeKey: `agent-intent-outcome:${intent.id}:${outcomeNotificationClass(intent.status)}`,
+            dedupeKey: `agent-intent-outcome:${intent.id}:${dedupeClass}`,
           })));
     }
     return;
@@ -2907,6 +2959,17 @@ export async function processIntentReleaseJob(data: IntentReleaseJobData): Promi
     return { released: false };
   }
 
+  // #12956 W03b (plan D11, B25): the final bell of an attempt Wisp's policy
+  // decided comes from its durable terminal event, whichever writer ended it
+  // (the release, the not-sent settlement, the stale reaper). Every other
+  // intent is told from its release, as before. A routing-read fault throws,
+  // so the job is retried (the bell's dedupe key makes the retry safe).
+  if (data.eventType === 'intent_completed' || data.eventType === 'intent_failed') {
+    const terminalRoute = await loadApprovedRoute(data.intentId);
+    if (isWispPolicyDecided(terminalRoute)) await notifyRequesterOfOutcome(data.intentId, data.eventType);
+    return { released: false };
+  }
+
   if (data.eventType !== 'intent_approved') {
     return { released: false };
   }
@@ -2918,7 +2981,7 @@ export async function processIntentReleaseJob(data: IntentReleaseJobData): Promi
   // retried) rather than guessing: a guess of "not Wisp" would hand the row
   // to the generic release, which would refuse it for good.
   const approvedRoute = await loadApprovedRoute(data.intentId);
-  if (approvedRoute?.decidedVia === 'policy' && approvedRoute.triggerKind === 'wisp_assessment') {
+  if (isWispPolicyDecided(approvedRoute)) {
     return releaseAndNotify(data.intentId, async (intentId) => {
       const { deliverWispUnattended } = await import('../services/wisp/unattendedDelivery');
       await deliverWispUnattended(intentId);

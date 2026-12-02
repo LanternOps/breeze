@@ -5354,7 +5354,7 @@ describe('processIntentReleaseJob', () => {
     async (eventType) => {
       dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'rejected' }]);
       await processIntentReleaseJob({ intentId: 'intent-1', eventType });
-      // completed / failed read no intent row: drop it so it cannot leak into the next test.
+      // Drop any unread row so it cannot leak into the next test.
       dbState.selectActionIntentsResults.length = 0;
       expect(settlementMock.settleApprovalParkedRunForIntent).toHaveBeenCalledWith('intent-1');
     },

@@ -58,8 +58,12 @@ import { wispOperationPromotions, type WispOperationPromotion } from '../../db/s
 import { ANONYMOUS_ACTOR_ID } from '../auditEvents';
 import { markRequestAuditWritten } from '../auditRequestTracking';
 import { wispOperationLockKey } from './effectIdentity';
-import { WISP_TERMINAL_AT_SQL, WISP_UNCONFIRMED_SQL } from './operationSuspension';
-import { newestWispAdverseAtSql } from './wispCredit';
+import { WISP_UNCONFIRMED_SQL } from './operationSuspension';
+import {
+  newestWispAdverseAtSql,
+  WISP_ACCEPTED_DEVICE_FAILURE_SQL,
+  wispPromotionPredatesLateFailureSql,
+} from './wispCredit';
 
 /** The agent kind Wisp's assessment runs as, and so the baseline its evidence is keyed by. */
 export const WISP_BASELINE_AGENT_KIND = 'triage' as const;
@@ -303,12 +307,15 @@ type LateFailureExecutor = Pick<typeof db, 'execute' | 'insert'>;
  * transaction holds the lock and throws when it does not, rather than take it
  * itself after other locks.
  *
- * Idempotent, and an attempt is covered once: nothing is revoked when there
- * is no unrevoked promotion, or when a `late_failure` revocation of
- * `(org, op)` already happened at or after this attempt ended (its terminal
- * time). So a later pass over the same attempt never revokes a promotion two
- * people granted after that revocation, on credit earned after it (the
- * earning cutoff in `wispCredit.ts`).
+ * Each accepted failure is processed once, keyed by the time the device's
+ * failure was accepted (`WISP_LATE_FAILURE_ACCEPTED_AT_SQL`): it revokes the
+ * unrevoked promotion only when that promotion was in force when the failure
+ * was accepted (`wispPromotionPredatesLateFailureSql`). A promotion two
+ * people granted after it was earned on credit after it (the failure starts
+ * the earning window in `wispCredit.ts`), so the same failure seen again on a
+ * later pass never ends it, while a different attempt's failure accepted
+ * after that grant does. Nothing is revoked when there is no unrevoked
+ * promotion, or while the bound command holds no accepted `failed` result.
  *
  * Throws (a fault, nothing written) outside system scope, without the lock, or
  * for an attempt that is not a policy-authorised attempt of this org and
@@ -357,23 +364,23 @@ export async function revokeWispPromotionForLateFailure(
   }
 
   const revoked = await rowsOf<{ id: string }>(executor, sql`
-    UPDATE wisp_operation_promotions
+    UPDATE wisp_operation_promotions AS p
        SET revoked_at = clock_timestamp(),
            revoked_via = 'late_failure',
            revoked_by_user_id = NULL,
            revoked_reason = ${WISP_LATE_FAILURE_REVOKE_REASON}
-     WHERE org_id = ${orgId}
-       AND op_key = ${opKey}
-       AND revoked_at IS NULL
-       AND NOT EXISTS (
+     WHERE p.org_id = ${orgId}
+       AND p.op_key = ${opKey}
+       AND p.revoked_at IS NULL
+       AND EXISTS (
          SELECT 1
-           FROM wisp_operation_promotions r
-          WHERE r.org_id = ${orgId}
-            AND r.op_key = ${opKey}
-            AND r.revoked_via = 'late_failure'
-            AND r.revoked_at >= (
-              SELECT ${WISP_TERMINAL_AT_SQL} FROM action_intents a WHERE a.id = ${intentId} AND a.org_id = ${orgId}))
-    RETURNING id`);
+           FROM action_intents a
+           JOIN device_commands dc ON dc.id = a.wisp_command_id
+          WHERE a.id = ${intentId}
+            AND a.org_id = ${orgId}
+            AND ${WISP_ACCEPTED_DEVICE_FAILURE_SQL}
+            AND ${wispPromotionPredatesLateFailureSql()})
+    RETURNING p.id`);
   const promotionId = revoked[0]?.id ?? null;
   if (promotionId === null) return { revoked: false, promotionId: null };
 

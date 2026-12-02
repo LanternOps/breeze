@@ -120,6 +120,21 @@ const runDetached = async <T>(fn: () => Promise<T>): Promise<T> => {
   return outside(fn);
 };
 
+/** TEST-ONLY seams of the Wisp passes. */
+export interface IntentExpiryReaperTestHooks {
+  /** Runs after a Wisp stale group read its bound commands and before it writes anything. */
+  afterBoundRead?: (intentIds: string[]) => Promise<void> | void;
+  /** The late-failure pass's page size (default MAX_REAP_PER_RUN). */
+  lateFailurePageSize?: number;
+}
+
+let testHooks: IntentExpiryReaperTestHooks = {};
+
+/** TEST-ONLY. Replaces the hooks; `{}` clears them. */
+export function __setIntentExpiryReaperTestHooks(hooks: IntentExpiryReaperTestHooks): void {
+  testHooks = hooks;
+}
+
 let reaperQueue: Queue<ReaperJobData> | null = null;
 let reaperWorker: Worker<ReaperJobData> | null = null;
 
@@ -155,6 +170,9 @@ type StaleExecutingIntentRow = {
  * lock the table for too long. Returns the number of intents transitioned.
  */
 export async function reapExpiredIntents(): Promise<number> {
+  // #12956 W03b (plan B8, B19): an `approved` authorisation Wisp's policy
+  // decided is not expired here: `withdrawOverdueWispAuthorizations` withdraws
+  // it (`wisp_withdrawn:lease_expired`) under its operation lock.
   const transitioned = await db.execute<ExpiredIntentRow>(sql`
     WITH due AS (
       SELECT id
@@ -165,6 +183,8 @@ export async function reapExpiredIntents(): Promise<number> {
       ) OR (
         ${actionIntents.status} = 'approved'
         AND COALESCE(${actionIntents.releaseBy}, ${actionIntents.expiresAt}) < now()
+        AND NOT (${actionIntents.triggerKind} IS NOT DISTINCT FROM 'wisp_assessment'
+                 AND ${actionIntents.decidedVia} IS NOT DISTINCT FROM 'policy')
       )
       ORDER BY CASE
         WHEN ${actionIntents.status} = 'pending_approval' THEN COALESCE(${actionIntents.approvalExpiresAt}, ${actionIntents.expiresAt})
@@ -461,8 +481,32 @@ async function reapWispGroup(lockKey: string, ids: string[]): Promise<{ reaped: 
     `));
     const { terminalCommandAgentStatus } = await import('../services/commandQueue');
     const accepted = bound.filter((row) => terminalCommandAgentStatus(row) !== null).map((row) => row.id);
+    await testHooks.afterBoundRead?.(ids);
     const acceptedSet = new Set(accepted);
-    const lost = ids.filter((id) => !acceptedSet.has(id));
+    let lost = ids.filter((id) => !acceptedSet.has(id));
+    if (lost.length === 0) return { reaped: 0, accepted };
+
+    // Plan D7, B23: the commands of the rows about to be recorded lost are
+    // read again under FOR SHARE, the lock the result ingest's terminal UPDATE
+    // waits on, and held until this transaction ends. A device answer accepted
+    // since the read above is seen here and the row is ended from it instead;
+    // one accepted after this point lands after the write below.
+    const recheckIds = sql.join(lost.map((id) => sql`${id}::uuid`), sql`, `);
+    const rechecked = extractRows<{ id: string; status: string; result: unknown }>(await db.execute(sql`
+      SELECT a.id, dc.status, dc.result
+        FROM ${actionIntents} AS a
+        JOIN device_commands dc ON dc.id = a.wisp_command_id
+       WHERE a.id IN (${recheckIds})
+         AND a.wisp_command_id IS NOT NULL
+       FOR SHARE OF dc
+    `));
+    for (const row of rechecked) {
+      if (terminalCommandAgentStatus(row) !== null && !acceptedSet.has(row.id)) {
+        acceptedSet.add(row.id);
+        accepted.push(row.id);
+      }
+    }
+    lost = lost.filter((id) => !acceptedSet.has(id));
     if (lost.length === 0) return { reaped: 0, accepted };
 
     const lockedIds = sql.join(lost.map((id) => sql`${id}::uuid`), sql`, `);
@@ -512,40 +556,44 @@ async function reapWispGroup(lockKey: string, ids: string[]): Promise<{ reaped: 
  * (`revokeWispPromotionForLateFailure`), whether or not someone acknowledged
  * the attempt. One short system transaction per operation, which WAITS for
  * the operation lock (the revoke must not be skipped because a release was in
- * flight), then revokes. Only attempts whose operation still has an
- * unrevoked promotion and no late-failure revocation at or after the attempt
- * ended are read, so a revoked attempt is not re-read every tick.
+ * flight), then revokes.
+ *
+ * The statement selects only what the revoke would act on: an accepted device
+ * failure (`WISP_ACCEPTED_DEVICE_FAILURE_SQL`, so server outcomes never fill
+ * the page) of an operation whose unrevoked promotion was in force when that
+ * failure was accepted (`wispPromotionPredatesLateFailureSql`). A failure
+ * already processed, or accepted before the current promotion was granted, is
+ * not read again.
  */
 async function revokeLateWispFailures(fail: (failure: WispStaleReapFailure) => void): Promise<void> {
-  const { WISP_UNCONFIRMED_SQL, WISP_TERMINAL_AT_SQL } = await import('../services/wisp/operationSuspension');
+  const { WISP_UNCONFIRMED_SQL } = await import('../services/wisp/operationSuspension');
+  const {
+    WISP_ACCEPTED_DEVICE_FAILURE_SQL,
+    WISP_LATE_FAILURE_ACCEPTED_AT_SQL,
+    wispPromotionPredatesLateFailureSql,
+  } = await import('../services/wisp/wispCredit');
   const rows = await runWithSystemDbAccess(async () =>
-    extractRows<{ id: string; org_id: string; wisp_op_key: string; status: string; result: unknown }>(await db.execute(sql`
-      SELECT a.id, a.org_id, a.wisp_op_key, dc.status, dc.result
+    extractRows<{ id: string; org_id: string; wisp_op_key: string }>(await db.execute(sql`
+      SELECT a.id, a.org_id, a.wisp_op_key
         FROM ${actionIntents} AS a
         JOIN device_commands dc ON dc.id = a.wisp_command_id
        WHERE ${WISP_UNCONFIRMED_SQL}
          AND a.status = 'failed'
          AND a.wisp_op_key IS NOT NULL
          AND a.wisp_command_id IS NOT NULL
-         AND dc.status = 'failed'
+         AND ${WISP_ACCEPTED_DEVICE_FAILURE_SQL}
          AND EXISTS (
            SELECT 1 FROM wisp_operation_promotions p
-            WHERE p.org_id = a.org_id AND p.op_key = a.wisp_op_key AND p.revoked_at IS NULL)
-         AND NOT EXISTS (
-           SELECT 1 FROM wisp_operation_promotions r
-            WHERE r.org_id = a.org_id AND r.op_key = a.wisp_op_key
-              AND r.revoked_via = 'late_failure'
-              AND r.revoked_at >= ${WISP_TERMINAL_AT_SQL})
-       ORDER BY ${WISP_TERMINAL_AT_SQL} ASC
-       LIMIT ${MAX_REAP_PER_RUN}
+            WHERE p.org_id = a.org_id AND p.op_key = a.wisp_op_key AND p.revoked_at IS NULL
+              AND ${wispPromotionPredatesLateFailureSql()})
+       ORDER BY ${WISP_LATE_FAILURE_ACCEPTED_AT_SQL} ASC, a.id ASC
+       LIMIT ${testHooks.lateFailurePageSize ?? MAX_REAP_PER_RUN}
     `)));
   if (rows.length === 0) return;
-  const { terminalCommandAgentStatus } = await import('../services/commandQueue');
   const { wispOperationLockKey } = await import('../services/wisp/effectIdentity');
   const { revokeWispPromotionForLateFailure } = await import('../services/wisp/promotions');
   const groups = new Map<string, { orgId: string; opKey: string; ids: string[] }>();
   for (const row of rows) {
-    if (terminalCommandAgentStatus(row) !== 'failed') continue;
     const key = wispOperationLockKey(row.org_id, row.wisp_op_key);
     const group = groups.get(key) ?? { orgId: row.org_id, opKey: row.wisp_op_key, ids: [] };
     group.ids.push(row.id);
@@ -563,6 +611,90 @@ async function revokeLateWispFailures(fail: (failure: WispStaleReapFailure) => v
       fail({ lockKey, orgId, intentIds: ids, error });
     }
   }
+}
+
+type OverdueWispAuthorizationRow = StaleWispCandidateRow;
+
+/**
+ * #12956 W03b (plan B8, B19; D6): an authorisation Wisp's policy decided
+ * (`decided_via = 'policy'` on a `wisp_assessment` row) that is still
+ * `approved` and unbound when its release lease (`release_by`, the database's
+ * clock) has passed is WITHDRAWN, `wisp_withdrawn:lease_expired`, exactly as
+ * the claim withdraws it (`withdrawWispAttempt`, which also writes the
+ * terminal outbox row), never expired by the generic sweep, which skips these
+ * rows. Grouped by operation, one transaction per operation: the operation
+ * lock first (tried, like the stale pass; a busy operation is left for the
+ * next pass, and a claim holding it withdraws the row itself), then the row,
+ * re-checked under its own lock. A release job delivered later finds nothing
+ * approved and sends nothing. Opens its own transactions.
+ */
+export async function withdrawOverdueWispAuthorizations(): Promise<number> {
+  const candidates = await runWithSystemDbAccess(async () =>
+    extractRows<OverdueWispAuthorizationRow>(await db.execute<OverdueWispAuthorizationRow>(sql`
+      SELECT id, org_id, wisp_op_key, action_name, arguments
+        FROM ${actionIntents}
+       WHERE ${actionIntents.status} = 'approved'
+         AND ${actionIntents.triggerKind} = 'wisp_assessment'
+         AND ${actionIntents.decidedVia} = 'policy'
+         AND ${actionIntents.wispCommandId} IS NULL
+         AND ${actionIntents.releaseBy} <= clock_timestamp()
+       ORDER BY ${actionIntents.releaseBy} ASC
+       LIMIT ${MAX_REAP_PER_RUN}
+    `)));
+  if (candidates.length === 0) return 0;
+
+  const { canonicalPolicyKey } = await import('../services/actionIntents/canonicalPolicyKey');
+  const { wispOperationLockKey } = await import('../services/wisp/effectIdentity');
+  const { withdrawWispAttempt } = await import('../services/wisp/unattendedDelivery');
+  const failures: WispStaleReapFailure[] = [];
+  const fail = (failure: WispStaleReapFailure) => {
+    failures.push(failure);
+    reportWispReapFailure(failure);
+  };
+  const groups = new Map<string, { orgId: string; ids: string[] }>();
+  for (const row of candidates) {
+    let key: string;
+    try {
+      key = wispOperationLockKey(row.org_id, row.wisp_op_key ?? canonicalPolicyKey(row.action_name, row.arguments ?? {}));
+    } catch (error) {
+      fail({ lockKey: null, orgId: row.org_id, intentIds: [row.id], error });
+      continue;
+    }
+    const group = groups.get(key) ?? { orgId: row.org_id, ids: [] };
+    group.ids.push(row.id);
+    groups.set(key, group);
+  }
+
+  let withdrawn = 0;
+  for (const [lockKey, { orgId, ids }] of [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    try {
+      withdrawn += await runDetached(() => runWithSystemDbAccess(async () => {
+        const [lock] = extractRows<{ locked: boolean }>(await db.execute<{ locked: boolean }>(sql`
+          SELECT pg_try_advisory_xact_lock(hashtextextended(${lockKey}, 0)) AS locked
+        `));
+        if (!lock?.locked) return 0;
+        let moved = 0;
+        for (const id of ids) {
+          const [due] = extractRows<{ id: string }>(await db.execute<{ id: string }>(sql`
+            SELECT id FROM ${actionIntents}
+             WHERE ${actionIntents.id} = ${id}
+               AND ${actionIntents.status} = 'approved'
+               AND ${actionIntents.decidedVia} = 'policy'
+               AND ${actionIntents.wispCommandId} IS NULL
+               AND ${actionIntents.releaseBy} <= clock_timestamp()
+             FOR UPDATE
+          `));
+          if (!due) continue;
+          if (await withdrawWispAttempt({ id, orgId }, 'lease_expired')) moved += 1;
+        }
+        return moved;
+      }));
+    } catch (error) {
+      fail({ lockKey, orgId, intentIds: ids, error });
+    }
+  }
+  if (failures.length > 0) throw new WispStaleReapError(withdrawn, failures);
+  return withdrawn;
 }
 
 /**
@@ -730,16 +862,24 @@ export async function runIntentExpiryReaperPass(): Promise<{ expired: number; st
     // Wisp attempts in their own pass, one transaction per operation: it
     // tries each operation's lock before any row lock (#12956 W02).
     let wispFailure: { error: unknown } | null = null;
+    let wispWithdrawn = 0;
+    try {
+      wispWithdrawn = await withdrawOverdueWispAuthorizations();
+    } catch (error) {
+      if (error instanceof WispStaleReapError) wispWithdrawn = error.reaped;
+      wispFailure = { error };
+    }
     try {
       staleFailed += await reapStaleExecutingWispIntents();
     } catch (error) {
       if (error instanceof WispStaleReapError) staleFailed += error.reaped;
-      wispFailure = { error };
+      wispFailure ??= { error };
     }
     const secretsRedacted = await runWithSystemDbAccess(redactExpiredUnrevealedSecrets);
-    if (expired > 0 || staleFailed > 0) {
+    if (expired > 0 || staleFailed > 0 || wispWithdrawn > 0) {
       console.log(
-        `[IntentExpiryReaper] Expired ${expired} intent(s), failed ${staleFailed} stale-executing intent(s)`,
+        `[IntentExpiryReaper] Expired ${expired} intent(s), withdrew ${wispWithdrawn} overdue Wisp authorisation(s), `
+        + `failed ${staleFailed} stale-executing intent(s)`,
       );
     }
     if (wispFailure) throw wispFailure.error;

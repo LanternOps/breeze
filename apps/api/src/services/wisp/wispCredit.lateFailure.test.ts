@@ -29,7 +29,14 @@ vi.mock('../../db', () => ({
   withSystemDbAccessContext: vi.fn(),
 }));
 
-import { readWispLane, newestWispLateFailureRevokedAtSql } from './wispCredit';
+import { AI_AGENT_GRADUATION_MIN_AGE_DAYS } from '@breeze/shared';
+import {
+  newestWispLateFailureAcceptedAtSql,
+  newestWispLateFailureRevokedAtSql,
+  readWispLane,
+  WISP_LEDGER_CLOCK_MARGIN_HOURS,
+  wispPromotionPredatesLateFailureSql,
+} from './wispCredit';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const AGENT = '22222222-2222-4222-8222-222222222222';
@@ -52,5 +59,27 @@ describe('the Wisp lane window starts after the newest late-failure revocation',
     expect(bound).toContain('GREATEST(');
     expect(bound).toContain("p.revoked_via = 'late_failure'");
     expect(bound).toContain('max(p.revoked_at)');
+    expect(bound, 'and the newest accepted late failure').toContain("dc.completed_at AT TIME ZONE 'UTC'");
+  });
+
+  it('the accepted-failure cutoff reads unconfirmed policy attempts of exactly (org, op) with an accepted device failure', () => {
+    const query = new PgDialect().sqlToQuery(newestWispLateFailureAcceptedAtSql(ORG, OP));
+    const text = query.sql.replace(/\s+/g, ' ');
+    expect(text).toContain('JOIN device_commands dc ON dc.id = a.wisp_command_id');
+    expect(text).toContain("a.wisp_dispatch = 'indeterminate'");
+    expect(text).toContain("a.decided_via = 'policy'");
+    expect(text).toContain("dc.result->>'status' = 'failed'");
+    expect(query.params).toEqual([ORG, OP]);
+  });
+
+  // A promotion granted after an accepted failure needs its earliest credited
+  // success, inside the window that failure starts, to be the minimum age old.
+  // The clock margin a promotion is allowed before the failure must stay far
+  // below that, or the same failure seen again could end a later promotion.
+  it('the clock margin of "granted before the failure" stays below the lane\'s minimum age', () => {
+    expect(WISP_LEDGER_CLOCK_MARGIN_HOURS).toBeLessThan(AI_AGENT_GRADUATION_MIN_AGE_DAYS * 24);
+    const text = new PgDialect().sqlToQuery(wispPromotionPredatesLateFailureSql()).sql;
+    expect(text).toContain('p.promoted_at <');
+    expect(text).toContain('make_interval(hours =>');
   });
 });

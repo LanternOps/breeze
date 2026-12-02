@@ -65,14 +65,17 @@ describe('revokeWispPromotionForLateFailure', () => {
 
     const update = statements[2]!;
     expect(update.text).toContain('UPDATE wisp_operation_promotions');
-    // The SET clause itself (the coverage subquery below also names late_failure).
+    // The SET clause itself.
     expect(update.text).toContain(
       "SET revoked_at = clock_timestamp(), revoked_via = 'late_failure', revoked_by_user_id = NULL, revoked_reason = $",
     );
     expect(update.text).toContain('revoked_at IS NULL');
     expect(update.params).toEqual(expect.arrayContaining([ORG, OP, WISP_LATE_FAILURE_REVOKE_REASON, INTENT]));
-    // Already covered: a late_failure revocation at or after the attempt ended.
-    expect(update.text).toContain("r.revoked_via = 'late_failure'");
+    // Only the attempt's accepted device failure, and only a promotion that was
+    // in force when that failure was accepted (each failure is processed once).
+    expect(update.text).toContain('JOIN device_commands dc ON dc.id = a.wisp_command_id');
+    expect(update.text).toContain("dc.result->>'status' = 'failed'");
+    expect(update.text).toContain("p.promoted_at < GREATEST( dc.completed_at AT TIME ZONE 'UTC'");
 
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({
