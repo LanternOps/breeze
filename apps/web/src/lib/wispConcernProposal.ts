@@ -11,10 +11,11 @@ import {
   type ProposalVerification,
   type WispNotRunReason,
 } from '@breeze/shared';
+import { parseWispAttempt } from './wispAttempt';
 
 const STATES: ReadonlySet<unknown> = new Set(CONCERN_PROPOSAL_STATES);
 const VERIFICATIONS: ReadonlySet<unknown> = new Set(PROPOSAL_VERIFICATION_STATES);
-const NOT_RUN_REASONS: ReadonlySet<unknown> = new Set<WispNotRunReason>(['service_running', 'unconfirmed']);
+const NOT_RUN_REASONS: ReadonlySet<unknown> = new Set<WispNotRunReason>(['service_running', 'unconfirmed', 'withdrawn', 'not_sent']);
 /** The server sends a canonical lowercase uuid; anything else never reaches a link. */
 const INTENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -32,7 +33,7 @@ function refusalOf(raw: unknown): ConcernProposal['refusal'] {
 
 export function parseConcernProposal(raw: unknown): ConcernProposal | null {
   if (!isRecord(raw)) return null;
-  const { intentId, state, actionName, targetSummary, actionLabel, decidedBy, refusal, at, verification, notRun } = raw;
+  const { intentId, state, actionName, targetSummary, actionLabel, decidedBy, refusal, at, verification, notRun, attempt } = raw;
   if (!STATES.has(state)) return null;
   if (typeof intentId !== 'string' || !INTENT_ID.test(intentId)) return null;
   if (typeof actionName !== 'string' || typeof targetSummary !== 'string' || typeof at !== 'string') return null;
@@ -51,5 +52,7 @@ export function parseConcernProposal(raw: unknown): ConcernProposal | null {
     // build does not know reads as null.
     verification: state === 'done' && VERIFICATIONS.has(verification) ? verification as ProposalVerification : null,
     notRun: state === 'not_run' && NOT_RUN_REASONS.has(notRun) ? notRun as WispNotRunReason : null,
+    // W03b: absent from an older API, or a phase this build does not know: none.
+    attempt: parseWispAttempt(attempt),
   };
 }

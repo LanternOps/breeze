@@ -18,6 +18,7 @@ const wire = (extra: Record<string, unknown> = {}) => ({
   at: '2026-12-01T08:00:00.000Z',
   verification: null,
   notRun: null,
+  attempt: null,
   ...extra,
 });
 
@@ -111,7 +112,7 @@ describe('parseConcernProposal (#12956 wave map C8)', () => {
     expect(parsed?.verification).toBeNull();
   });
 
-  it.each(['service_running', 'unconfirmed'] as const)('keeps the not-run reason %s on a not_run proposal', (notRun) => {
+  it.each(['service_running', 'unconfirmed', 'withdrawn', 'not_sent'] as const)('keeps the not-run reason %s on a not_run proposal', (notRun) => {
     expect(parseConcernProposal(wire({ state: 'not_run', notRun }))?.notRun).toBe(notRun);
   });
 
@@ -131,6 +132,19 @@ describe('parseConcernProposal (#12956 wave map C8)', () => {
     expect(parsed?.notRun).toBeNull();
   });
 
+  it('keeps a policy-decided attempt (W03b) and its withdrawal reason', () => {
+    expect(parseConcernProposal(wire({ state: 'accepted', decidedBy: 'policy', attempt: { phase: 'authorized', reason: null } }))?.attempt)
+      .toEqual({ phase: 'authorized', reason: null });
+    expect(parseConcernProposal(wire({ state: 'not_run', notRun: 'withdrawn', attempt: { phase: 'withdrawn', reason: 'kill:engaged' } }))?.attempt)
+      .toEqual({ phase: 'withdrawn', reason: 'kill:engaged' });
+  });
+
+  it('an older API sends no attempt, and a phase this build does not know reads as none', () => {
+    const { attempt: _omit, ...older } = wire();
+    expect(parseConcernProposal(older)?.attempt).toBeNull();
+    expect(parseConcernProposal(wire({ attempt: { phase: 'teleported', reason: null } }))?.attempt).toBeNull();
+  });
+
   it('drops fields the contract does not name', () => {
     expect(parseConcernProposal(wire({ arguments: { script: 'rm -rf' } }))).not.toHaveProperty('arguments');
   });
@@ -138,7 +152,9 @@ describe('parseConcernProposal (#12956 wave map C8)', () => {
 
 describe('parseConcernProposal accepts the route\'s real proposals', () => {
   it.each(Object.entries(concernProposals))('%s', (_name, wireProposal) => {
-    expect(parseConcernProposal(wireProposal)).toEqual(wireProposal);
+    // The captured bodies predate W03b until the API's integration test
+    // regenerates them: an absent `attempt` reads as null, nothing else moves.
+    expect(parseConcernProposal(wireProposal)).toEqual({ attempt: null, ...wireProposal });
   });
 
   it('carries the verification and the not-run reason', () => {
