@@ -178,6 +178,13 @@ import {
 } from './executionLedger';
 import { deliverRunFinishedNotifications } from './runFinishedNotify';
 import { transitionRunStatus } from './runService';
+import {
+  createRunStopSignal,
+  readRunStatusForStop,
+  recordStoppedRunSpend,
+  RUN_STOP_POLL_MS,
+  type RunStopSignal,
+} from './runStop';
 // jobs/, not services/ — the durable retry lane for a notify failure (Task 6,
 // #3826). BullMQ-touching but harmless to import here: `enqueueAgentNotifyRetry`
 // itself lazily constructs its Queue only when actually called (services/redis.ts
@@ -885,6 +892,16 @@ function takeAllowedCall(
  */
 const GRANT_INACTIVE_DENIAL = 'delegation grant is no longer active';
 
+/** #12951 — the tool result the model sees after a person stopped the run. */
+const RUN_STOPPED_DENIAL = 'This run was stopped by a person. Do not call any more tools; stop now.';
+const RUN_STOP_UNVERIFIED_DENIAL = 'Could not confirm this run is still allowed to continue. Do not retry this call.';
+
+/** How often a running loop re-reads its status (`RUN_STOP_POLL_MS`); overridable ONLY for tests. */
+let runStopPollMs = RUN_STOP_POLL_MS;
+export function __setRunStopPollMsForTests(ms: number | null): void {
+  runStopPollMs = ms ?? RUN_STOP_POLL_MS;
+}
+
 /**
  * #11084 Review Focus 2 — a device_troubleshooting run whose grant was paused
  * or revoked mid-run was stopped, not finished: `failed` with `grant_inactive`,
@@ -959,11 +976,18 @@ export function createAgentRunPreToolUse(args: {
    *  (`staged_inputs.exportGrants`); undefined for a pre-W02 or non-analysis
    *  run. See `ToolExecutionContext.exportGrants`. */
   exportGrants?: AiRunExportGrants;
+  /**
+   * #12951 — the run's stop signal (`runStop.ts`). Checked FIRST on every
+   * tool call, with a fresh read of the run's status, so no tool starts after
+   * a person's stop has committed. Optional only so the hook stays drivable on
+   * its own in the contract suites; `driveSdkLoop` always passes it.
+   */
+  stopSignal?: Pick<RunStopSignal, 'check'>;
 }): PreToolUseCallback {
   const {
     run, agentName, agentAuth, agentKind, guardrailPolicy, outcome, intentIds,
     sessionId, pairing, actReservation, deadlineMs, design, patch, research,
-    runTargets, stagedBytesRemaining, exportGrants,
+    runTargets, stagedBytesRemaining, exportGrants, stopSignal,
   } = args;
 
   /** Per-invocation run CONSTRAINTS handed to every ALLOWED tool call (W03).
@@ -1226,6 +1250,16 @@ export function createAgentRunPreToolUse(args: {
   }
 
   return async (toolName, input, _mcpToolName, toolUseId) => {
+    // #12951 — a person's stop, ahead of everything: once the run row has left
+    // `running`, no tool call starts. A failed status read refuses this one
+    // call (fail closed, like the task fence below) without stopping the run;
+    // the next message or the poll reads again. Not a policy denial, so it is
+    // not recorded in `deniedActions`.
+    if (stopSignal) {
+      const stop = await stopSignal.check();
+      if (stop === 'stopped') return { allowed: false, error: RUN_STOPPED_DENIAL };
+      if (stop === 'unknown') return { allowed: false, error: RUN_STOP_UNVERIFIED_DENIAL };
+    }
     // No `.catch` — `isRunResourceScopeCurrent` already fails closed on a throw.
     if (args.revalidateResourceScope && (await args.revalidateResourceScope(toolName)) !== true) {
       const reason = 'This run\'s device is no longer within the agent\'s resource scope, '
@@ -2775,7 +2809,15 @@ async function driveSdkLoop(
   const designRefs = designOutcomeRefs(ctx);
   const patchRefs = patchOutcomeRefs(ctx);
   const researchRefs = researchOutcomeRefs(ctx);
+  // #12951 — the run's own status row is the stop signal (runStop.ts). Read
+  // on every SDK message, in the pre-tool hook, at the top of every hop, and
+  // on a short poll while the model thinks or a tool runs. The first read that
+  // sees the row leave `running` aborts the CURRENT hop's controller (assigned
+  // below, once it exists).
+  let abortCurrentHop: () => void = () => {};
+  const stopSignal = createRunStopSignal(run.id, () => abortCurrentHop());
   const preToolUse = createAgentRunPreToolUse({
+    stopSignal,
     run, agentName: ctx.agent.name, agentAuth, agentKind: ctx.agent.kind, guardrailPolicy, outcome,
     intentIds, sessionId: ctx.sessionId, pairing,
     actReservation, deadlineMs, design: designRefs, patch: patchRefs, research: researchRefs,
@@ -2892,6 +2934,7 @@ async function driveSdkLoop(
   // The timer aborts whichever hop's controller is current (Codex review 7);
   // a hop transition re-checks the deadline before anything is reserved.
   let currentAbort = new AbortController();
+  abortCurrentHop = () => currentAbort.abort();
   let wallClockExceeded = false;
   let budgetExceeded = false;
   const wallClockTimer = setTimeout(() => {
@@ -2932,8 +2975,12 @@ async function driveSdkLoop(
   let priorHopsCostCents = 0;
   let hopTurnsAtStart = 0;
 
+  stopSignal.startPolling(runStopPollMs);
   try {
     for (;;) {
+      // #12951 — never reserve or dispatch a hop for a run a person stopped
+      // (before the first hop, or while a failed hop was being settled).
+      if ((await stopSignal.check()) === 'stopped') break;
       // Per-hop state. `turnCount` accumulates across hops; everything billed is this hop's.
       // A fresh array per hop: a settled hop's usage is never mutated afterwards.
       billed = [];
@@ -3093,6 +3140,10 @@ async function driveSdkLoop(
 
           try {
             for await (const message of sdkQuery) {
+              // #12951 — every model message re-reads the run's status. A
+              // result is billed first (below): it is the last message of
+              // the query, and its usage is real spend.
+              if (message.type !== 'result' && (await stopSignal.check()) === 'stopped') break;
               observeSdkMessage(observation, message);
               terminalProviderCause = nextTerminalProviderCause(terminalProviderCause, message);
               // W09: a NON-result message may fail over once the CLI's own
@@ -3185,10 +3236,10 @@ async function driveSdkLoop(
         // An abort we asked for is a controlled stop, not a crash — including the
         // abort issued for an SDK error result, whose `failure` is already set and
         // must not be overwritten by the AbortError it provokes, and a failover abort.
-        if (wallClockExceeded || budgetExceeded || maxTurnsExceeded || failure || failoverCause) {
+        if (wallClockExceeded || budgetExceeded || maxTurnsExceeded || failure || failoverCause || stopSignal.stopped) {
           console.warn('[aiAgentRunLoop] SDK loop aborted', {
             runId: run.id, wallClockExceeded, budgetExceeded, maxTurnsExceeded,
-            errorCode: failure?.errorCode ?? null, failoverCause,
+            errorCode: failure?.errorCode ?? null, failoverCause, stopped: stopSignal.stopped,
           });
         } else {
           console.error('[aiAgentRunLoop] SDK loop failed', { runId: run.id, error });
@@ -3217,7 +3268,7 @@ async function driveSdkLoop(
         && await backupAvailable(terminalProviderCause)) {
         failoverCause = terminalProviderCause;
       }
-      if (!failoverCause || wallClockExceeded || budgetExceeded || maxTurnsExceeded) break;
+      if (!failoverCause || wallClockExceeded || budgetExceeded || maxTurnsExceeded || stopSignal.stopped) break;
 
       // Cool the failed offering, then (Codex review 5) resolve, admit and
       // RECORD the next hop BEFORE settling this one: a crash in between
@@ -3337,6 +3388,7 @@ async function driveSdkLoop(
     }
   } finally {
     clearTimeout(wallClockTimer);
+    stopSignal.dispose();
   }
 
   if (wallClockExceeded) outcome.wallClockExceeded = true;
@@ -3412,7 +3464,7 @@ async function driveSdkLoop(
   // refused too). Not an agent fault — the run ends `blocked` with the
   // category in its outcome, after its spend was settled above.
   const finalOutcome = turnOutcome as TurnOutcome | null;
-  if (finalOutcome?.refused && !failure) {
+  if (finalOutcome?.refused && !failure && !stopSignal.stopped) {
     const message = refusalHeadline(finalOutcome.refusalCategory);
     throw new AgentRunBlockedError(
       'model_refused',
@@ -3435,6 +3487,7 @@ async function driveSdkLoop(
     intentIds,
     agentAuth,
     ...(failure ? { failure } : {}),
+    ...(stopSignal.stopped ? { stopped: true } : {}),
   };
 }
 
@@ -3592,6 +3645,17 @@ export async function executeAgentRun(runId: string): Promise<void> {
     // normal finish) carries the same rollup — `finishRun` serializes
     // `result.outcome` verbatim into the DB row.
     outcome.runVerdict = computeRunVerdict(outcome);
+
+    // #12951 — stopped while the loop ran, or between the loop's last message
+    // and here: tear the workspace down and record what the run spent on the
+    // cancelled row. No finalizer runs, so a stopped run proposes, persists
+    // and announces nothing new. A failed read here is not a stop: `finishRun`
+    // below re-checks if its own compare-and-set loses.
+    if (result.stopped || (await readRunStatusForStop(runId).catch(() => null)) === 'cancelled') {
+      await finalizeWorkspaceForRun(ctx, outcome);
+      await recordStoppedRun(ctx, result);
+      return;
+    }
 
     // Execution plane W04 — teardown + settlement BEFORE `finishRun`, so the
     // compute numbers are on the outcome the run row serializes (and the
@@ -4016,6 +4080,37 @@ async function recordActExecutionEvidence(
   }
 }
 
+/**
+ * #12951 — the loop's last word on a run a person stopped. The stop already
+ * wrote `cancelled`, the reason and `finished_at`; this adds what the run spent
+ * and did (`recordStoppedRunSpend` is guarded on `cancelled`), so the cost
+ * counts toward the agent's daily budget and its profile's share. Actions that
+ * really executed before the stop still earn their act evidence; the stop
+ * itself is not evidence and not a circuit failure (`cancelled` is neutral).
+ * No notification, fix-watch, finalizer or completion event. Never throws.
+ */
+async function recordStoppedRun(ctx: RunContext, result: LoopResult): Promise<void> {
+  let recorded = false;
+  try {
+    recorded = await recordStoppedRunSpend(ctx.run.id, {
+      summary: result.summary || null,
+      outcome: result.outcome as unknown as Record<string, unknown>,
+      intentIds: result.intentIds,
+      turnCount: result.turnCount,
+      costCents: result.costCents,
+    });
+  } catch (error) {
+    console.error('[aiAgentRunLoop] could not record a stopped run\'s spend', { runId: ctx.run.id, error });
+    captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
+      op: 'aiAgents.recordStoppedRun', runId: ctx.run.id,
+    });
+  }
+  console.info('[aiAgentRunLoop] run stopped before it finished', {
+    runId: ctx.run.id, orgId: ctx.run.orgId, costCents: result.costCents, turnCount: result.turnCount, recorded,
+  });
+  if (recorded) await recordActExecutionEvidence(ctx.run, result.outcome.executedActions, null);
+}
+
 /** W07: `trigger_ref.wisp.reason.kind === 'check_in'` (a run check-in's assessment). */
 function isCheckInRunRef(triggerRef: unknown): boolean {
   const wisp = (triggerRef as { wisp?: { reason?: { kind?: unknown } } } | null | undefined)?.wisp;
@@ -4038,10 +4133,16 @@ async function finishRun(
     finishedAt: new Date(),
   });
   if (!moved) {
-    // Someone cancelled the run (or a second executor got there first) while
-    // the loop was running. Do not keep writing to it.
+    // A person stopped the run (#12951) after the loop's last check, or a
+    // second executor / the stalled-run reaper got there first. A stopped
+    // run still records what it spent; otherwise do not keep writing to it.
+    const now = await readRunStatusForStop(ctx.run.id).catch(() => null);
+    if (now === 'cancelled') {
+      await recordStoppedRun(ctx, result);
+      return;
+    }
     console.warn('[aiAgentRunLoop] run left `running` before it could be finished', {
-      runId: ctx.run.id, status,
+      runId: ctx.run.id, status, now,
     });
     return;
   }

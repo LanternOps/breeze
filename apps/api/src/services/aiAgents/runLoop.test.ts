@@ -148,6 +148,25 @@ const transitionRunStatus = vi.hoisted(() =>
   ) => Promise<boolean>>());
 vi.mock('./runService', () => ({ transitionRunStatus }));
 
+// #12951 — the run's own status row is the stop signal. The loop reads it
+// through `readRunStatusForStop`; default `running` (no stop) keeps every
+// other test in this file unaffected. `createRunStopSignal` stays REAL, so the
+// stop tests below exercise the loop's actual wiring, not a stand-in.
+const readRunStatusForStop = vi.hoisted(() =>
+  vi.fn<(runId: string) => Promise<string | null>>(async () => 'running'));
+const recordStoppedRunSpend = vi.hoisted(() =>
+  vi.fn<(runId: string, spend: Record<string, unknown>) => Promise<boolean>>(async () => true));
+vi.mock('./runStop', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./runStop')>();
+  return {
+    ...actual,
+    readRunStatusForStop,
+    recordStoppedRunSpend,
+    createRunStopSignal: (runId: string, onStop: () => void) =>
+      actual.createRunStopSignal(runId, onStop, readRunStatusForStop as (id: string) => Promise<never>),
+  };
+});
+
 const createAgentRunSession = vi.hoisted(() =>
   vi.fn<(args: Record<string, unknown>) => Promise<string>>());
 const startToolExecution = vi.hoisted(() =>
@@ -456,6 +475,7 @@ vi.mock('../aiBudgetReservations', () => ({
 import {
   computeRunVerdict, createAgentRunCallPairing, createAgentRunPostToolUse, createAgentRunPreToolUse, executeAgentRun,
   fullRunToolExposure, PROPOSAL_RECORDED_TEXT, __setResourceScopeRecheckClockForTests,
+  __setRunStopPollMsForTests,
 } from './runLoop';
 import type { AgentRunOutcome } from './runLoop';
 import { FIXTURE_STD_RATES, makeResolvedModel } from '../aiModels/__fixtures__/resolvedModel';
@@ -799,6 +819,8 @@ beforeEach(() => {
   verifyActExecution.mockReset().mockResolvedValue({ execution: 'succeeded', verification: 'passed' });
   recordActVerifyFailureAlert.mockReset().mockResolvedValue(undefined);
   executeBuiltInPlaybookForRun.mockReset();
+  readRunStatusForStop.mockReset().mockResolvedValue('running');
+  recordStoppedRunSpend.mockReset().mockResolvedValue(true);
   createBreezeMcpServer.mockImplementation((getAuth: () => unknown, pre: Hooks['pre'], post: Hooks['post']) => {
     hooks.getAuth = getAuth;
     hooks.pre = pre;
@@ -4665,5 +4687,173 @@ describe('#11971 the run\'s session carries its usage and transcript', () => {
 
     expect(finalTransition()!.to).toBe('completed');
     expect(settleInvocation).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session-1' }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12951 — a person stops a run. The REAL loop runs against a scripted SDK;
+// the stop is committed at a barrier inside the script (the run row's status
+// flips to `cancelled`, as `stopAgentRun`'s compare-and-set leaves it).
+// ---------------------------------------------------------------------------
+describe('executeAgentRun — stopped by a person (#12951)', () => {
+  afterEach(() => {
+    __setRunStopPollMsForTests(null);
+  });
+
+  function stopCommitted(): void {
+    readRunStatusForStop.mockResolvedValue('cancelled');
+  }
+
+  function terminalTransitionsWrittenByTheLoop(): string[] {
+    return transitionRunStatus.mock.calls.map((c) => c[2]).filter((to) => to !== 'running');
+  }
+
+  it('a stop committed while a tool runs: no further model request, no transition, the spend is recorded on the cancelled row', async () => {
+    seedRows();
+    let secondModelRequest = false;
+    queryMock.mockImplementation((params: { prompt: unknown; options: Record<string, unknown> }) => {
+      lastQueryOptions = params.options;
+      const generator = (async function* () {
+        yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__breeze__query_devices', input: {} }] } };
+        preVerdicts.push(await hooks.pre!('query_devices', {}));
+        // Barrier: the person's stop commits while the tool is running.
+        stopCommitted();
+        await hooks.post!('query_devices', {}, '{"ok":true}', false, 5);
+        // The SDK hands the tool result back to the model.
+        yield { type: 'user', message: { content: [{ type: 'tool_result', content: '{"ok":true}' }] } };
+        // Anything past here is a NEW model request the stop must prevent.
+        secondModelRequest = true;
+        preVerdicts.push(await hooks.pre!('query_devices', {}));
+        yield { type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } };
+        yield resultMessage();
+      })();
+      return Object.assign(generator, { close: closeMock, interrupt: vi.fn() });
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(queryMock).toHaveBeenCalledTimes(1);
+    expect(secondModelRequest).toBe(false);
+    expect(preVerdicts).toHaveLength(1);
+    expect(startToolExecution).toHaveBeenCalledTimes(1);
+    expect((lastQueryOptions!.abortController as AbortController).signal.aborted).toBe(true);
+    // The loop never writes a terminal status over the stop.
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+    expect(recordStoppedRunSpend).toHaveBeenCalledTimes(1);
+    expect(recordStoppedRunSpend.mock.calls[0]![0]).toBe(RUN_ID);
+    // No result arrived for the aborted turn: its reservation is held, never settled at $0.
+    expect(settleInvocation).not.toHaveBeenCalled();
+    expect(markAiBudgetReservationIndeterminate).toHaveBeenCalledTimes(1);
+    // A stop is not graduation evidence (nothing executed, nothing failed).
+    expect(insertOpEvidence).not.toHaveBeenCalled();
+    // Session closed; no finished notification, no completion event.
+    expect(closeAgentRunSession).toHaveBeenCalledWith('session-1', 'failed');
+    expect(publishEvent.mock.calls.map((c) => c[0])).not.toContain('ai.agent.run.completed');
+    expect(publishEvent.mock.calls.map((c) => c[0])).not.toContain('ai.agent.run.failed');
+  });
+
+  it('a stop committed between two tool calls of one turn refuses the second call in the pre-tool hook', async () => {
+    seedRows();
+    queryMock.mockImplementation((params: { prompt: unknown; options: Record<string, unknown> }) => {
+      lastQueryOptions = params.options;
+      const generator = (async function* () {
+        // Two parallel tool calls in one model turn: no message between them.
+        preVerdicts.push(await hooks.pre!('query_devices', { limit: 1 }));
+        stopCommitted();
+        preVerdicts.push(await hooks.pre!('query_devices', { limit: 2 }));
+        yield resultMessage();
+      })();
+      return Object.assign(generator, { close: closeMock, interrupt: vi.fn() });
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(preVerdicts[0]).toMatchObject({ allowed: true });
+    expect(preVerdicts[1]).toMatchObject({ allowed: false });
+    expect(preVerdicts[1]!.error).toMatch(/stopped/i);
+    expect(startToolExecution).toHaveBeenCalledTimes(1);
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+  });
+
+  it('a stop while the model is still thinking is noticed by the poll and aborts the SDK', async () => {
+    seedRows();
+    __setRunStopPollMsForTests(20);
+    scriptQuery({ hangUntilAbort: true, assistantText: 'never reached' });
+    const scripted = queryMock.getMockImplementation()!;
+    queryMock.mockImplementation((params) => {
+      // The stop commits once the model request is in flight; no message ever arrives.
+      setTimeout(stopCommitted, 30);
+      return scripted(params);
+    });
+
+    const started = Date.now();
+    await executeAgentRun(RUN_ID);
+
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+    expect(recordStoppedRunSpend).toHaveBeenCalledTimes(1);
+    const spend = recordStoppedRunSpend.mock.calls[0]![1] as { outcome: AgentRunOutcome };
+    // A stop is not the wall-clock ceiling.
+    expect(spend.outcome.wallClockExceeded).toBeUndefined();
+  }, 5_000);
+
+  it('a run stopped before its first model request reserves nothing and never calls the model', async () => {
+    seedRows();
+    // Committed after the loop took the run (queued → running) and before its first hop.
+    createAgentRunSession.mockImplementation(async () => { stopCommitted(); return 'session-1'; });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(reserveAiBudget).not.toHaveBeenCalled();
+    expect(terminalTransitionsWrittenByTheLoop()).toEqual([]);
+    expect(recordStoppedRunSpend).toHaveBeenCalledWith(RUN_ID, expect.objectContaining({ costCents: 0, turnCount: 0 }));
+  });
+
+  it('a natural completion that loses the race to a stop records its billed spend on the cancelled row, once', async () => {
+    seedRows();
+    let status = 'running';
+    readRunStatusForStop.mockImplementation(async () => status);
+    transitionRunStatus.mockImplementation(async (_id, _from, to) => {
+      if (to === 'running') return true;
+      // The stop's compare-and-set committed first: the loop's own CAS loses.
+      status = 'cancelled';
+      return false;
+    });
+    scriptQuery({ assistantText: 'All good.' });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(settleInvocation).toHaveBeenCalledTimes(1);
+    const billed = await settleInvocation.mock.results[0]!.value as { costCents: number };
+    expect(billed.costCents).toBeGreaterThan(0);
+    expect(recordStoppedRunSpend).toHaveBeenCalledTimes(1);
+    expect(recordStoppedRunSpend.mock.calls[0]![1]).toMatchObject({ costCents: Math.round(billed.costCents), turnCount: 3 });
+    expect(publishEvent.mock.calls.map((c) => c[0])).not.toContain('ai.agent.run.completed');
+  });
+
+  it('a natural completion that wins the race finishes normally and records nothing as stopped', async () => {
+    seedRows();
+    scriptQuery({ assistantText: 'All good.' });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(finalTransition()!.to).toBe('completed');
+    expect(recordStoppedRunSpend).not.toHaveBeenCalled();
+  });
+
+  it('a status read that fails in the pre-tool hook refuses that one call (fail closed) without stopping the run', async () => {
+    seedRows();
+    readRunStatusForStop
+      .mockResolvedValueOnce('running') // the hop's own check
+      .mockRejectedValueOnce(new Error('connection reset')); // the pre-tool hook's check
+    scriptQuery({ toolCalls: [{ tool: 'query_devices', input: {} }], assistantText: 'All good.' });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(preVerdicts[0]).toMatchObject({ allowed: false });
+    expect(startToolExecution).not.toHaveBeenCalled();
+    expect(finalTransition()!.to).toBe('completed');
+    expect(recordStoppedRunSpend).not.toHaveBeenCalled();
   });
 });
