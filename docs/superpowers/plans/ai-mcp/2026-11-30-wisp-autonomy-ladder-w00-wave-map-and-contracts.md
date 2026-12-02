@@ -67,6 +67,7 @@ PR #12957 (digest "Open" goes to the waiting concerns) is open. W01's digest tas
 - Only the grantor changes a grant's level. A partner admin's brakes are pause and revoke.
 - Ticket proposals stay refused, visibly (`wisp_refused:agent_policy_denied`), until a ticket scope exists.
 - W02 defaults (the owner may change; the W02 plan names the task each changes): a new card for an effect is allowed as soon as the previous attempt has a verdict; Record-only repeats of an effect are suppressed for 24 hours; one person (interactive session, MFA, a reason) acknowledges failures.
+- W03 defaults (the owner may change before switch-on; the W03 plan's "Needs the owner" names each): unattended needs a stopped sample ingested within 10 minutes; one unattended Wisp attempt per device per 24 hours; a standing-instruction `warn` sends a level-3 proposal to a person; a merge makes older Wisp promotions stop counting; an agent-reported timeout stays a dispatched failure; the effective state per org is shown in the trust report.
 
 ## Global constraints (every wave)
 
@@ -273,10 +274,14 @@ export interface AssessmentAutonomyTerms {
   admitted: AssessmentAutonomyLevel | null;
   /** canonicalPolicyKey of the proposal; null at admission. */
   opKey: string | null;
-  // W03 adds: policy: { wispActAllowed: boolean; fullAutoAllowed: boolean };
-  //           flags: { assessmentAct: boolean; fullAuto: boolean };
-  //           operation: { promoted: boolean; suspended: boolean };
-  // W05 adds: operation.qualifiedAtConsentedVersion: boolean
+  // W03 adds (plan 2026-12-02-…-w03-act-within-policy.md, Task 3):
+  //   policy: { wispActAllowed: boolean };                      // the effective value (C6), at admission too
+  //   flags: { assessmentAct: boolean; policyDecide: boolean };
+  //   operation: { eligible: boolean; reason: string | null } | null; // null at admission; eligible = pilot op,
+  //                                                                   // Wisp-promoted (C6 wispPromotedOps), not merged since
+  //                                                                   // promotion, not suspended (C7)
+  //   Each false term limits the level to at most 'ask'. The clamp reads ASSESSMENT_AUTONOMY_BUILT_LEVELS (C3).
+  // W05 adds: policy.fullAutoAllowed, flags.fullAuto, operation.qualifiedAtConsentedVersion
 }
 
 export interface AssessmentAutonomyResolution {
@@ -311,12 +316,12 @@ Callers:
 |---|---|---|---|---|---|
 | Admission, `createAndEnqueueAgentRun`, assessment profile only (`apps/api/src/services/aiAgents/runService.ts`, after the grant ceiling at `:1407-1439`) | W01 | `null` | from the ceiling | `null` | `policy_snapshot.wispAssessmentAutonomy = { level, limitedBy, reason }`. This is an optional key on `AiAgentPolicySnapshot`; absent reads as `'ask'`; no version bump (precedent: `supervisedActionKeys`, `packages/shared/src/types/aiAgents.ts:625-631`) |
 | Finalizer, **per proposal** (`assessmentFinalizer.ts` `applyProposals`) | W01 | snapshot value | `readLiveAssessmentAutonomy(grantId)` re-read immediately before each proposal; the finalizer's single ceiling read (`:519`) is not reused for the level | proposal key | `action_intents.assessment_autonomy` and `assessment_autonomy_reason`; `record_only` → closed row |
-| `attemptPolicyDecision` (`policyDecide.ts:473`) for `trigger_kind = 'wisp_assessment'` | W03 | snapshot value | live | intent key | a level below `act_within_policy` degrades to a person (card) |
-| Release, `checkAgentReleaseAuthority` (`agentReleaseAuthority.ts`) | W03 | snapshot value | live | intent key | A level below the one the decision used is a non-pausable revalidation stop. As today (`apps/api/src/jobs/intentReleaseWorker.ts:1286-1299`), the intent is terminalized as `failed` with that error code and nothing runs. It does not go back to a person; the fix comes back as a card at the next assessment. |
+| `attemptPolicyDecision` (`policyDecide.ts:473`) for `trigger_kind = 'wisp_assessment'`, through `checkWispUnattended` (C11) under the operation lock | W03 | snapshot value | live | intent key | a level below `act_within_policy`, or any other C11 refusal or a read fault, degrades to a person (card) |
+| Final dispatch authorization: the Wisp restart claim (`claimWispServiceRestart`, `intentReleaseWorker.ts:1303-1346`) for a policy-decided row, through `checkWispUnattended` (C11) under the operation lock | W03 | snapshot value | live | intent key | Any C11 refusal ends the attempt `failed`, `wisp_dispatch = 'not_dispatched'`, `error_code = 'wisp_unattended_withdrawn'`, in the claim's own transaction; nothing runs. It does not go back to a person; the fix comes back at the next assessment. `checkAgentReleaseAuthority` then skips the mode and key checks for that row (the claim ran the Wisp rule) and keeps the ceiling, guardrail and kill epoch. |
 
 ### C3. Grant field (W01)
 
-- Shared (`packages/shared/src/types/wispAutonomy.ts`): `ASSESSMENT_AUTONOMY_LEVELS = ['record_only', 'ask', 'act_within_policy', 'full_auto'] as const`; `AssessmentAutonomyLevel`; `ASSESSMENT_AUTONOMY_RANK: Record<AssessmentAutonomyLevel, 0 | 1 | 2 | 3>`; `ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS` (W01: `['record_only', 'ask']`) and its type `SelectableAssessmentAutonomyLevel`.
+- Shared (`packages/shared/src/types/wispAutonomy.ts`): `ASSESSMENT_AUTONOMY_LEVELS = ['record_only', 'ask', 'act_within_policy', 'full_auto'] as const`; `AssessmentAutonomyLevel`; `ASSESSMENT_AUTONOMY_RANK: Record<AssessmentAutonomyLevel, 0 | 1 | 2 | 3>`; `ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS` (W01: `['record_only', 'ask']`) and its type `SelectableAssessmentAutonomyLevel`. W03 adds `ASSESSMENT_AUTONOMY_BUILT_LEVELS = ['record_only', 'ask', 'act_within_policy']` (`BuiltAssessmentAutonomyLevel`): the type and check of `wispAssessment.level`, `recordRefusedProposal`'s level, the finalizer fallback and the resolver clamp read the built list; the selectable list keeps `['record_only', 'ask']` and means "selectable with no step-up and no flag". Whether `act_within_policy` is offered is decided by the server per request (`WispGrantDto.assessmentAutonomySelectable`, on only with `BREEZE_WISP_ASSESSMENT_ACT_ENABLED`), and raising to it goes through `POST /wisp/grants/:id/refresh` with a `wisp_grant` step-up that pins the revision and sets the live level together (W03 plan D7).
 - Shared helpers in the same file:
   - `isSelectableAssessmentAutonomyLevel(value)`;
   - `toAssessmentAutonomyLevel(value)`: a value outside the four levels reads as `'record_only'`, never higher;
@@ -386,9 +391,10 @@ Stored in the existing `ai_agents.act_assets` jsonb (`AiAgentActAssets`, `packag
 |---|---|---|---|
 | `wispActAllowed` | `boolean` | W03 | `partner.wispActAllowed === true && org.wispActAllowed === true` |
 | `wispRestartServiceNames` | `string[]` | W03 | `intersect(partner, org)`; empty when either is absent |
+| `wispPromotedOps` | `Array<{ opKey: string; promotedAt: string }>` | W03 | the **org** row's list only; a partner row's value is refused by the validator. Added only by the four-eyes promotion with `lane: 'wisp'` (Wisp-lane eligibility over causal verdicts, C10); removed by the demoter on a Wisp adverse attempt or `did_not_hold`, by an operator revoke, or by an org PATCH (which can never add). Separate from `supervisedActionKeys`, so a triage promotion never arms Wisp and a Wisp promotion never arms triage (§8 decisions 6, 8) |
 | `wispFullAutoAllowed` | `boolean` | W05 | `partner.wispFullAutoAllowed === true && org.wispFullAutoAllowed === true` |
 
-`mergeAgentPolicies` (`apps/api/src/services/aiAgents/effectivePolicy.ts:146`) applies this in both branches. In the no-org-row fast path (`:151-200`) all three resolve to `false` or `[]`, because no org opted in. This must **not** copy the org-row-only rule of `ticketAutonomousWrites` and `anomalyEnabled` (`effectivePolicy.ts:280-286`), which never consults the partner. The fields are separate from `mode` and `supervisedActionKeys`, so allowing Wisp to act does not arm alert triage (§8 decision 8).
+`mergeAgentPolicies` (`apps/api/src/services/aiAgents/effectivePolicy.ts:146`) applies this in both branches. In the no-org-row fast path (`:151-200`) every field resolves to `false` or `[]`, because no org opted in. This must **not** copy the org-row-only rule of `ticketAutonomousWrites` and `anomalyEnabled` (`effectivePolicy.ts:280-286`), which never consults the partner. The fields are separate from `mode` and `supervisedActionKeys`, so allowing Wisp to act does not arm alert triage (§8 decision 8).
 
 ### C7. Effect guard and suspension (W02)
 
@@ -417,7 +423,7 @@ A row known to have ended without dispatch never holds; a row with a verdict sto
 
 **Stale approval.** For `manage_services:restart`, one short transaction: claim (a lost CAS returns at once, inside the transaction, with no read or write); `SET LOCAL statement_timeout = '2s'` and read the newest service-only row (in the column's frame, see Verification evidence, against `statement_timestamp()`; a timeout rolls everything back and the job retries); only a fresh `stopped` row admits the restart. A row stamped more than 60 s after the read's clock is not fresh. A fresh `running` row → `failed`/`wisp_service_running`; no fresh row, `error`, `not_found`, or a `stopped` row with `auto_restart_succeeded` (the agent's monitor already restarted the service) → `failed`/`wisp_service_unconfirmed`; both `not_dispatched`, card state `not_run`.
 
-**Verification evidence.** Check rows are `timestamp without time zone`, ingestion time from `DEFAULT now()`, so they hold the writing session's wall clock in the database's default `TimeZone` (the API never sets it per session); every read compares in that frame (`CAST(<timestamptz> AS timestamp)` for a bound, `CAST(column AS timestamptz)` for a row's time), never as UTC; a window across which the database zone's UTC offset changes (checked from 3 h before the window to the read) is not graded: `unknown` for a verdict, `wisp_service_unconfirmed` at release. Only `stopped` and `running` are evidence. Recovery is the second `running` row ingested after the command's completion, more than 30 s after the first (the agent sends a run before starting the next; a re-sent batch lands within 15 s); a `running` row between claim and completion, or a `stopped` row there with `auto_restart_succeeded`, → `unknown`. A `stopped` row with `auto_restart_succeeded` inside the hold window is still a recurrence. `did_not_hold` = a `stopped` row in `(recovery, due_at]`; `held` needs a fresh `running` endpoint at `due_at`; rows after `due_at` are never read. A verdict is read only while a row older than the window start still exists (retention deletes by age), else `unknown`.
+**Verification evidence.** Check rows are `timestamp without time zone`, ingestion time from `DEFAULT now()`, so they hold the writing session's wall clock in the database's default `TimeZone` (the API never sets it per session); every read compares in that frame (`CAST(<timestamptz> AS timestamp)` for a bound, `CAST(column AS timestamptz)` for a row's time), never as UTC; a window across which the database zone's UTC offset changes (checked from 3 h before the window to the read) is not graded: `unknown` for a verdict, `wisp_service_unconfirmed` at release. Only `stopped` and `running` are evidence. Recovery is the second `running` row ingested after the command's completion, more than 30 s after the first (the agent sends a run before starting the next; a re-sent batch lands within 15 s); a `running` row between claim and completion, or a `stopped` row there with `auto_restart_succeeded`, → `unknown`. A `stopped` row with `auto_restart_succeeded` inside the hold window is still a recurrence. `did_not_hold` = a `stopped` row in `(recovery, due_at]`; `held` needs a fresh `running` endpoint at `due_at`; rows after `due_at` are never read. A verdict is read only while a row older than the window start still exists (retention deletes by age), else `unknown`. **From W03** (plan D3), recovery is no longer read from rows: phase one sends `get_service` for the canonical name after C (`executeCommandWithSystemPrecheck`, at most 12 times per watch), and only a `Running` answer records recovery, with `recovery_observed_at = clock_timestamp()` after the answer and the probe's command id in `ai_agent_fix_watches.recovery_probe_command_id` (write-once, system scope). A `held` verdict without that id (a W02 rows-only recovery) counts for neither Wisp-lane graduation nor W03's retry rule.
 
 **Suspension (derived).** Adverse attempt: `status = 'failed'` with `wisp_dispatch = 'dispatched'` (a row with no disposition: `executed_at` set and not `execution_lost`), or `wisp_verification = 'did_not_hold'`. `(org, op key)` is suspended while it has an unacknowledged adverse attempt. The per-operation lock `hashtextextended('wisp-operation:<org>:<op key>', 0)` is taken by a Wisp attempt's terminal transition (before its CAS), the verdict transaction, the acknowledgement, and **W03's decision and final dispatch authorization**. An acknowledgement carries the attempts the person was shown (id, kind, adverse time), at most 50, and a reason, under an operation-bound step-up grant `wisp_acknowledge_failures` bound to exactly those (not `requireMfa()`, which admits password-only sessions). Under the lock it stamps those still unacknowledged and still adverse with the same kind and time, skips those someone else acknowledged, and refuses everything if any differs; an attempt that became adverse after the page rendered cannot be acknowledged unseen. It needs an interactive session (not a personal API key), AI-agent write, the grant, and the audit row in the same transaction. It is the one transaction allowed to update several intents (in id order). `unknown` and `indeterminate` never suspend.
 
@@ -481,6 +487,8 @@ Web: `apps/web/src/lib/wispConcernsApi.ts:15-28` casts the body; the panel valid
 - New state `not_run`: `failed` with `error_code` `wisp_service_running` or `wisp_service_unconfirmed`. Wire field `proposal.notRun: 'service_running' | 'unconfirmed' | null` (non-null only on `not_run`). Cards: "Not run: <action>. The service was running when it was approved." / "Not run: <action>. Monitoring could not confirm the service was down at release."
 - The web parser (`apps/web/src/lib/wispConcernProposal.ts`) keeps a known `verification` on a `done` proposal only. Card text uses `actionLabel ?? targetSummary`, as #12978 does.
 
+**Unattended (W03).** `not_run` also covers `failed` with `error_code = 'wisp_unattended_withdrawn'` (C11): `notRun: 'withdrawn'`, card "Not run: <action>. Wisp's permission to act changed before it ran." A proposal with `decidedBy: 'policy'` adds "Done by Wisp without asking, under Act within policy." No new wire field.
+
 ### C9. Migration names (W01)
 
 | File | Contents |
@@ -533,7 +541,36 @@ export interface WispTrustReportDto {
 }
 ```
 
-Graduation (W02): each lane's `executed`, `verified` and `firstVerifiedAt` count only evidence with **positive** provenance for that lane (an evidence row whose watch was deleted with its device counts for no lane); `failed` and `recurred` count every lane and block both.
+Graduation (W02): each lane's `executed`, `verified` and `firstVerifiedAt` count only evidence with **positive** provenance for that lane (an evidence row whose watch was deleted with its device counts for no lane); `failed` and `recurred` count every lane and block both. **From W03** the Wisp lane's `verified` counts only evidence whose watch has `recovery_probe_command_id` (C7), and the trust row's `graduation.promoted` reads `actAssets.wispPromotedOps` (C6), not `supervisedActionKeys`.
+
+Trust row (W03): `WispTrustOperationRow.unattended: { available: boolean; blockedBy: WispUnattendedRefusal | null; promotedAt: string | null; serviceNames: string[] } | null`, non-null for `manage_services:restart` only. `blockedBy` is the first org-level C11 refusal (flag, policy, not promoted, merged since promotion, suspended); a web reader treats a missing field (an older API) as no row.
+
+### C11. Unattended eligibility, refusals and migrations (W03)
+
+Plan: `2026-12-02-wisp-autonomy-ladder-w03-act-within-policy.md` (D5, D9).
+
+```ts
+// apps/api/src/services/wisp/unattendedEligibility.ts (new)
+export async function checkWispUnattended(input: {
+  intent: ActionIntent;
+  phase: 'decide' | 'dispatch';
+  sample: WispServiceSample | null; // readNewestServiceSample, same transaction
+}): Promise<{ ok: true; reason: string } | { ok: false; refusal: WispUnattendedRefusal }>;
+```
+
+- Called only inside the caller's transaction **with `wisp-operation:<org>:<op key>` held**: by `runAuthorizeTransaction` for a Wisp row (before the `ai-exposure:<org>` lock; that order everywhere) and by `claimWispServiceRestart` for a policy-decided Wisp row. One function, so the decision and the final dispatch authorization cannot drift.
+- `WISP_UNATTENDED_REFUSALS` (shared, `wispAutonomy.ts`): `flag_off`, `not_pilot`, `level_below`, `grant_inactive`, `policy_not_allowed`, `service_not_listed`, `not_promoted`, `merged_since_promotion`, `suspended`, `effect_unresolved`, `effect_repeat_24h`, `service_not_observed_down`, `standing_instruction`, `run_stopped`, `killed`, and `device_daily_cap` (checked in `runAuthorizeTransaction` under the exposure lock: any `ai_unattended_exposure` row for the device in 24 hours).
+- `effect_unresolved` / `effect_repeat_24h`: the newest earlier possibly-dispatched Wisp attempt of the same `wisp_effect_key` on the same device, **in any org** (by `scope_device_id`), must be `held` with `recovery_probe_command_id` and must have ended at least 24 hours ago; no such attempt is also eligible.
+- `merged_since_promotion`: an `org_merge_events` row with `survivor_org_id` = the org newer than the `wispPromotedOps` entry. Read-only; no merge step changes and no merge is blocked.
+- `service_not_observed_down`: the newest sample must be `stopped`, not auto-restarted, and ingested within `WISP_UNATTENDED_FRESHNESS_SECONDS = 600`.
+- Outcomes: at decision any refusal **or read fault** degrades to a person (`degradeToHumanRequired`, reason `wisp_unattended:<refusal>` or `wisp_unattended:fault`); at dispatch a refusal ends the attempt `failed` / `not_dispatched` / `wisp_unattended_withdrawn` (`WISP_UNATTENDED_WITHDRAWN_ERROR_CODE`) in the claim transaction, and a fault rolls the claim back.
+- `createActionIntent`: `wispAssessment.level` is a `BuiltAssessmentAutonomyLevel`; `wispAssessment.unattended?: { subject: { kind: 'service_down'; key: string; observedAt: string | null }; argumentsMatchSubject: boolean }` only with `act_within_policy` (`wisp_input_invalid` otherwise). A Wisp row is `unattempted` only with both flags on, tier ≥ 3, `supervised`, level `act_within_policy`, `unattended.argumentsMatchSubject` and op key `manage_services:restart`; every other Wisp row keeps `human_required`.
+- Assessment runs stay forced `shadow` (no admission lift); the Wisp branch never reads `modeAtStart`, the triage agent's mode or `supervisedActionKeys`.
+
+| Migration | Contents |
+|---|---|
+| `2027-02-02-140000-ai-agent-fix-watches-recovery-probe.sql` | `ai_agent_fix_watches.recovery_probe_command_id uuid` (nullable, no FK, export `included`); a BEFORE INSERT OR UPDATE guard: NULL at insert, set once, system scope only, only with the move `pending → watching` |
+| `2027-02-02-140100-wisp-thread-posts-action-report.sql` | `wisp_thread_posts_kind_chk` widened with `'action_report'` (drop-then-add, as `2027-01-22-230500-…`) |
 
 ## Per wave
 
@@ -591,14 +628,16 @@ Graduation (W02): each lane's `executed`, `verified` and `firstVerifiedAt` count
 
 ### W03. Act within policy (pilot)
 
-**Scope.** Spec §6 W3 and §4.3 level 3:
-- C6's `wispActAllowed` and `wispRestartServiceNames`, with their editor beside the existing agent policy;
-- `act_within_policy` becomes selectable: the revision key is written under step-up through `refreshGrant`, and `wispAssessment.level` widens (see the list below);
-- the admission lift for assessments when the resolver's admission terms allow acting (`runService.ts:1547-1565`); the ticket, anomaly and troubleshooting arms are untouched;
+**Scope.** Spec §6 W3 and §4.3 level 3. Plan: `2026-12-02-wisp-autonomy-ladder-w03-act-within-policy.md`; contract C11.
+- C6's `wispActAllowed` and `wispRestartServiceNames`, with their editor beside the existing agent policy, and `wispPromotedOps` (a Wisp promotion separate from `supervisedActionKeys`);
+- `act_within_policy` becomes selectable when `BREEZE_WISP_ASSESSMENT_ACT_ENABLED` is on: the revision key and the live level are written together under a `wisp_grant` step-up through `refreshGrant`, and `wispAssessment.level` widens to the built list (C3);
+- ~~the admission lift for assessments~~ **no admission lift** (W03 plan D1, 2026-12-02): assessments stay forced `shadow`; the Wisp allowance never reads the run's mode, the triage agent's mode or `supervisedActionKeys`, so every pre-W03 decide and release path refuses a policy-decided Wisp row;
 - a second allowance keyed on `trigger_kind = 'wisp_assessment'` in both scoped gates: `resolvePolicyDecisionState` (`intentService.ts:1264-1275`) and `scopedAttemptAllowed` before the attempt is triggered (`:3531-3539`);
 - that allowance needs a trusted subject assembled by the finalizer, checked with `subjectMatchesArguments` (`intentTargetScope.ts:279`);
 - freshness and a live re-probe at decision and again before release;
-- the resolver re-checked at decision and immediately before dispatch, with the kill epoch (C2's release row);
+- the resolver re-checked at decision and immediately before dispatch, with the kill epoch (C2's decision and final-dispatch rows, through C11);
+- causal recovery for the pilot's fix watch (C7 "From W03"), so `held` rests on evidence whose order is provable;
+- a standing-instruction `warn` sends a level-3 proposal to a person (spec §3.8 applies to every level where no person decides; previously listed under W05 only);
 - the durable stop from #12951;
 - exposure through `ai_unattended_exposure`; overflow becomes a card;
 - an after-action post and a brief section.
@@ -610,25 +649,26 @@ All of it sits behind `BREEZE_WISP_ASSESSMENT_ACT_ENABLED` (default off), first 
 - Remove the `!wispAssessment` exclusion before `triggerPolicyDecisionAttempt` in `createActionIntent`, so the new `scopedAttemptAllowed` allowance can reach a Wisp row.
 - Carry the trusted subject on a new Wisp-specific input. `createActionIntent` refuses `sweepAct`, `autonomy`, `task`, `planApproval` and `coordinatorCarrier` alongside `wispAssessment` (`wisp_input_invalid`), so the sweep lane's input cannot be reused.
 - Separate the levels before any level above `ask` becomes selectable. Today one list, `ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS`, decides all of these: the `PATCH /wisp/grants/:id/settings` enum, the `wispAssessment.level` type and check in `createActionIntent`, the `level` type and check in `recordRefusedProposal`, the finalizer's fallback to `record_only` for a level outside the list, and the resolver's clamp to the highest built level. Requirements:
-  - the settings route requires step-up for any level above `ask`;
+  - the settings route requires step-up for any level above `ask` (as built: the settings route stays lowering-only, and raising goes through the refresh route's `wisp_grant` step-up, C3);
   - the level type used by creation, `recordRefusedProposal`, the finalizer fallback and the resolver clamp is a separate list of built levels, distinct from the list of levels a person may select on the settings route.
 
 **Required by W02's derived guard and suspension** (C7):
 - At decision **and** at final dispatch authorization, the newest prior possibly-dispatched attempt of the same effect must have verdict `held`; otherwise a person decides. Indeterminate dispatch, no watch, a pending or overdue watch and `unknown` all require a person, and a later refusal does not clear that requirement.
 - An unattended repeat of the same effect on the same device within 24 hours of a dispatched attempt goes to a person.
 - The decision and the final dispatch authorization take the per-operation lock (`wisp-operation:<org>:<op key>`) and re-read suspension under it.
-- Before unattended action relies on `held`, the agent must make observation order provable (a run sequence number, or the command id echoed in the check batch): a monitoring config change starts a new pass while the previous pass may still be sending (`agent/internal/monitoring/monitor.go` `ApplyConfig`), so two passes that both observed before the command can both be ingested after it, more than 30 s apart.
-- An org merge carries the losing org's outstanding retry restrictions for the moved devices to the survivor (unacknowledged adverse attempts of an operation, and effects whose newest possibly-dispatched attempt has no `held` verdict), so the survivor's decisions see them. A merge is never blocked by them: a non-pilot action never gets a verdict, and a permanent block would strand the losing org. W03 designs the carrier.
+- Before unattended action relies on `held`, observation order must be provable: a monitoring config change starts a new pass while the previous pass may still be sending (`agent/internal/monitoring/monitor.go` `ApplyConfig`), so two passes that both observed before the command can both be ingested after it, more than 30 s apart. **As designed (W03 plan D3):** no agent change; recovery comes from a `get_service` read the server sends after the attempt ended (C7 "From W03"), and only such verdicts count (C10, C11).
+- An org merge carries the losing org's outstanding retry restrictions for the moved devices to the survivor (unacknowledged adverse attempts of an operation, and effects whose newest possibly-dispatched attempt has no `held` verdict), so the survivor's decisions see them. A merge is never blocked by them: a non-pilot action never gets a verdict, and a permanent block would strand the losing org. W03 designs the carrier. **As designed (W03 plan D5, C11):** no carrier is stored, because the loser's history is erased right after the merge. Device history is read across orgs by `scope_device_id` (a moved device's unresolved attempts count while their org's rows exist), and every Wisp promotion older than a merge into the org stops counting until two people promote again.
 
-**Migrations and RLS.** None for the policy fields (jsonb). If the after-action post needs a new `wisp_thread_posts.kind`, that is a CHECK migration on an existing table (`apps/api/src/db/schema/wispThreadPosts.ts:49`), with no export change.
+**Migrations and RLS.** None for the policy fields (jsonb). C11's two files: the causal-proof column on `ai_agent_fix_watches`, and the `action_report` post kind (a CHECK on an existing table, no export change). No new table; RLS unchanged.
 
-**Registrations.** None expected. Re-check if a column or table is added.
+**Registrations.** `CORE_TENANT_EXPORT_POLICY`: `ai_agent_fix_watches.recovery_probe_command_id` → `included`. Nothing else (no table added).
 
 **Suites.**
 - `policyDecide.sweepFlagOff.test.ts`, plus a Wisp mirror with the new flag off;
 - `redTeam.contract.test.ts`;
 - integration tests for a target swapped between proposal and release, revocation racing a decision, and a grant lowered while work is queued;
-- the #12952 assessment outcome eval.
+- the new eligibility, decide, release, probe, promotion, audit, action-report and race suites (plan R1–R18);
+- the #12952 assessment outcome eval (an entry condition; its report gates switch-on, plan D12).
 
 **Acceptance.**
 - With both flags on, a `manage_services:restart` for a re-probed `service_down` subject is decided by policy, released, verified and reported. It must be promoted, allowed by the partner, opted in by the org, and raised by the grant.
@@ -652,8 +692,10 @@ All of it sits behind `BREEZE_WISP_ASSESSMENT_ACT_ENABLED` (default off), first 
 - `full_auto` becomes selectable with re-authentication, on a screen that shows what it covers and what it never covers;
 - `wispFullAutoAllowed` (C6);
 - one device per action;
-- a standing-instruction `warn` sends the proposal to a person;
+- a standing-instruction `warn` sends the proposal to a person (already true at level 3 from W03, C11);
 - scripts run only through the automatic reviewer.
+
+W05 reuses C11's `checkWispUnattended`, with the operation term "qualified at the consented version" in place of "Wisp-promoted".
 
 All of it sits behind `BREEZE_WISP_FULL_AUTO_ENABLED` (default off), first on our own tenant.
 
@@ -676,6 +718,6 @@ All of it sits behind `BREEZE_WISP_FULL_AUTO_ENABLED` (default off), first on ou
 |---|---|
 | W01 | `2026-11-30-wisp-autonomy-ladder-w01-proposal-history-record-only-ask.md` |
 | W02 | `2026-12-01-wisp-autonomy-ladder-w02-verification-effect-guard-suspension.md` |
-| W03 | written when W03 starts |
+| W03 | `2026-12-02-wisp-autonomy-ladder-w03-act-within-policy.md` |
 | W04 | written when W04 starts |
 | W05 | written when W05 starts |

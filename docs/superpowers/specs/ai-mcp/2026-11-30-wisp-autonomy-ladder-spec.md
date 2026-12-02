@@ -15,6 +15,8 @@ related: "#12958, #12951, #12952, #12950, #12955, #12945, #12942, #11990 (PR #11
 
 # Wisp autonomy ladder
 
+> **2026-12-02, wave 3 plan** (`docs/superpowers/plans/ai-mcp/2026-12-02-wisp-autonomy-ladder-w03-act-within-policy.md`): assessments are not lifted out of forced shadow; a Wisp-specific allowance decides instead (D1). Level 3 needs a Wisp promotion that is separate from the triage agent's supervised keys, so neither lane arms the other (D2). The effective state per operation is shown per org in the trust report (D8).
+>
 > **2026-12-01, wave 2 plan:** the effect guard (§4.6) now promises one live proposal per effect, not one per outage, and suspension (§4.5) lasts until a person acknowledges the failures. Identifying an outage meant rebuilding it from monitoring samples that expire; the simpler rule fails closed (`docs/superpowers/plans/ai-mcp/2026-12-01-wisp-autonomy-ladder-w02-verification-effect-guard-suspension.md`, D3).
 
 Wisp proposes a fix. The level decides who may accept it: nobody, a person, or Breeze's policy on the person's behalf. There are four levels, and the top one, Full auto, is for customers who choose to give Wisp complete control.
@@ -159,7 +161,7 @@ One resolver (proposed `resolveAssessmentAutonomy` in `services/wisp/`) returns 
 2. **The grant revision's authorized maximum**, `ceiling_snapshot.assessmentAutonomy` (proposed key).
 3. **The grant's live limit**, `wisp_grants.assessment_autonomy` (proposed column).
 4. **The operation.**
-   - Level 3 needs graduation state `promoted` for `(org, agent, op_key)`. Graduation is per key, so a level-3 grant still asks for every other operation.
+   - Level 3 needs a Wisp promotion of the operation in this org (`actAssets.wispPromotedOps`, earned on Wisp's own verified fixes and granted by two people; not the triage agent's supervised keys). Promotion is per key, so a level-3 grant still asks for every other operation.
    - Level 4 needs the operation on the qualified list at a version the grant consented to (§4.4), and not suspended for this org (§4.5).
 5. **The rollout flags** (proposed `BREEZE_WISP_ASSESSMENT_ACT_ENABLED` and `BREEZE_WISP_FULL_AUTO_ENABLED`, both default off).
 
@@ -187,7 +189,7 @@ This keeps "never acts outside the authority of the human it works for". The del
 - A ticket proposal stays unsupported until it carries a ticket scope. Today it is refused, and the refusal is now visible.
 
 **Level 3, Act within policy.**
-- The assessment's forced-shadow arm at `runService.ts:1561-1565` is lifted only when the resolver's admission terms (1, 2, 3 and 5) allow acting. The ticket, anomaly and troubleshooting guards are untouched.
+- The assessment's forced-shadow arm stays (`runService.ts:1567-1584`). A Wisp-specific allowance decides instead, and it never reads the run's mode, the triage agent's mode or its supervised keys (wave 3 plan, D1). The ticket, anomaly and troubleshooting guards are untouched.
 - Each scoped gate (`intentService.ts:1264`, `:3531`) gains a second allowance keyed on `trigger_kind = 'wisp_assessment'`, never on "has a scope". The allowance needs:
   - the operation at level 3 or 4 for this org;
   - a trusted subject: an observation assembled by the finalizer from system state, not from the model. Its arguments must match the subject (`subjectMatchesArguments`).
@@ -263,7 +265,7 @@ The audit never presents a policy decision as a human approval.
 - **Digest.** "Open" lands on a review of the proposals behind that digest. Until then it lands on the concern list (PR #12957).
 - **Thread and morning brief.** An after-action report for every action Wisp took.
 - **Trust report.** One view over the proposal history for an org: how many proposals, how many a person accepted or declined, how many policy accepted, and how many held. This is what a partner reads before moving up a level.
-- **Grant settings.** One control in the grant settings panel (`apps/web/src/components/ai/WispGrantSettingsPanel.tsx`), next to unattended reads. It shows the effective level per operation and which term (§4.2) limits it. A level that is not built or not allowed is shown and cannot be chosen. Choosing Full auto needs re-authentication and shows what it covers and what it never covers. The "include new operations" switch sits under it.
+- **Grant settings.** One control in the grant settings panel (`apps/web/src/components/ai/WispGrantSettingsPanel.tsx`), next to unattended reads. The effective level per operation and the term (§4.2) that limits it depend on the org, so the trust report shows them per org, and the control links there (wave 3 plan, D8). A level that is not built or not allowed is shown and cannot be chosen. Choosing Full auto needs re-authentication and shows what it covers and what it never covers. The "include new operations" switch sits under it.
 - **AI-agent policy.** The two new fields (§4.2) sit with the existing agent policy.
 
 ## 5. Tenancy and data model impact
