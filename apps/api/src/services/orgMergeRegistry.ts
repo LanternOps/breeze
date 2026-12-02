@@ -362,7 +362,10 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   // an org merge (see ai_agent_runs above) — repointing the watch while its
   // run stays under the loser shell would split one remediation's story
   // across two orgs. Same composite (org_id, partner_id) FK fragility as
-  // llm_egress_events/ai_unattended_exposure applies too.
+  // llm_egress_events/ai_unattended_exposure applies too. Its intent stays
+  // with the loser as well (action_intents above). Moving the loser's devices
+  // fires breeze_device_moved_fix_watches (#13033), which ends a watch that is
+  // still live as 'inconclusive' and never re-stamps it.
   ai_agent_fix_watches: { kind: 'leave-for-erasure', note: 'watch history is tied to a run that itself stays with the source org (ai_agent_runs disposition); composite (org_id, partner_id) FK also makes a bare org_id repoint fragile — rows die with the loser shell' },
   // ai_agent_graduation (P2-5, #4192): derived history — a colon-key's
   // promotion journey is computed from ai_agent_op_evidence rows that are
