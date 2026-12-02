@@ -34,7 +34,15 @@ import { hasDbAccessContext } from '../db';
 import { createInstrumentedQueue } from './bullmqQueue';
 import { probeAgentPresence, readAgentPresence } from './agentPresence';
 import { captureException } from './sentry';
+import { INSTANCE_ID } from './instanceIdentity';
 import type { AgentCommand, AgentWsDisconnectResult } from '../routes/agentWs';
+import {
+  RELAY_SEND_ONCE_JOB_NAME,
+  type OneShotBinding,
+  type OneShotDeliveryOutcome,
+  type OneShotWriteOutcome,
+  type RelayOnceJobData,
+} from './agentCommandOneShot';
 import type { AgentEvictCloseCode, RelayEvictJobData } from './agentCommandRelayEvict';
 
 // Socket-local dispatch, loaded LAZILY (#4141). The static value-import of
@@ -48,6 +56,7 @@ import type { AgentEvictCloseCode, RelayEvictJobData } from './agentCommandRelay
 async function socketLocal(): Promise<{
   isAgentConnected: (agentId: string) => boolean;
   sendCommandToAgent: (agentId: string, command: AgentCommand) => boolean;
+  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand) => OneShotWriteOutcome;
   disconnectAgent: (agentId: string, code?: number, reason?: string) => AgentWsDisconnectResult;
 }> {
   return import('../routes/agentWs');
@@ -149,14 +158,24 @@ export function __resetRelayRedisFailureLogForTests(): void {
  * sweep never removes a shard on doubt.
  */
 export async function isRelayShardLive(instanceId: string): Promise<boolean> {
-  const redis = getRedis();
-  if (!redis) return true;
   try {
-    return (await redis.exists(relayShardOwnerKey(instanceId))) === 1;
+    return (await readRelayShardOwnerKey(instanceId)) ?? true;
   } catch (err) {
     logRelayRedisFailure('relay shard liveness read', err);
     return true;
   }
+}
+
+/**
+ * The shard liveness read itself: whether the owner key of `instanceId`
+ * exists. `null` without Redis; rejects when the read fails. Shared by
+ * {@link isRelayShardLive} (which counts both as live) and the one-shot
+ * producer (which counts both as "not sent": nothing has left the process).
+ */
+async function readRelayShardOwnerKey(instanceId: string): Promise<boolean | null> {
+  const redis = getRedis();
+  if (!redis) return null;
+  return (await redis.exists(relayShardOwnerKey(instanceId))) === 1;
 }
 
 /** The relay queue consumed only by the instance `instanceId`. */
@@ -329,6 +348,25 @@ export async function claimRelaySend(
   return 'in-flight';
 }
 
+/**
+ * The send claim of a `relay-send-once` job (#12956 W03b, B20). Same key
+ * family and script as {@link claimRelaySend} (`agent-relay-claim:<agent>:<command>`),
+ * so a `relay-send` and a `relay-send-once` of one command id can never both
+ * write. Its `claimed` state lives as long as a `sent` marker, outliving the
+ * job's deadline and any stalled-job redelivery window: the one-shot consumer
+ * never releases it, so a second processing of the same job always finds it.
+ */
+export async function claimRelaySendOnce(
+  agentId: string, commandId: string,
+): Promise<'claimed' | 'already-sent' | 'in-flight'> {
+  const redis = getRedis();
+  if (!redis) throw new Error('[AgentRelay] Redis unavailable — cannot take one-shot send claim');
+  const res = await redis.eval(CLAIM_LUA, 1, claimKey(agentId, commandId), String(SENT_MARKER_TTL_MS));
+  if (res === 2) return 'already-sent';
+  if (res === 1) return 'claimed';
+  return 'in-flight';
+}
+
 export async function markRelaySendComplete(agentId: string, commandId: string): Promise<void> {
   const redis = getRedis();
   if (!redis) return;
@@ -419,8 +457,8 @@ export async function awaitRelayAck(relayId: string, deadlineMs: number): Promis
 // rejected add cannot prove nothing was stored (#4142).
 const MAX_CACHED_RELAY_QUEUES = 32;
 
-/** Every job a relay shard carries: a command send, or a fenced eviction (#4142). */
-export type RelayQueueJobData = RelayJobData | RelayEvictJobData;
+/** Every job a relay shard carries: a command send, a fenced eviction (#4142), or a one-shot send (#12956). */
+export type RelayQueueJobData = RelayJobData | RelayEvictJobData | RelayOnceJobData;
 
 const relayQueues = new Map<string, Queue<RelayQueueJobData>>();
 
@@ -662,3 +700,189 @@ async function dispatchUnguarded(
   }
   return outcome;
 }
+
+// ---------------------------------------------------------------------------
+// One-shot delivery (#12956 W03b, D6, B20)
+// ---------------------------------------------------------------------------
+
+export { RELAY_SEND_ONCE_JOB_NAME };
+
+/**
+ * How long after the binding's deadline the producer still waits for the
+ * enqueue to settle and for the consumer's ack. The consumer writes nothing
+ * at or after the deadline (by its own clock), so this only lets an ack for a
+ * write just before the deadline land. Any answer is "could not confirm"
+ * either way; the grace only decides whether `relayReportedWrite` is seen.
+ */
+export const RELAY_ONCE_ACK_GRACE_MS = 1_000;
+
+/**
+ * Deliver a claimed command at most once, to the connection the claim bound
+ * (#12956 W03b, D6, B20). Only services/wisp/unattendedDelivery.ts calls it
+ * (oneShotDelivery.contract.test.ts); every other command uses
+ * {@link dispatchCommandToAgent}.
+ *
+ * It never reads presence and never replaces the binding. It refuses inside a
+ * held DB context on BOTH paths (dispatchCommandToAgent refuses only the
+ * relay): the claim must have committed before any byte can leave, so a write
+ * can never precede a claim that then rolls back.
+ *
+ *   - Bound to this instance (and this process may own sockets): the guarded
+ *     write `sendCommandToAgentOnce` (routes/agentWs.ts). Its refusals are
+ *     `not_sent`; a throw from `ws.send` is `could_not_confirm`.
+ *   - Bound to another instance (or this is the worker role, which holds no
+ *     sockets): `not_sent` when the deadline has passed, the bound shard has
+ *     no consumer, its liveness cannot be read (a failed or hung read: unlike
+ *     {@link isRelayShardLive}, which counts it as live, nothing has left this
+ *     process yet), or the envelope cannot be sealed. Then a
+ *     `relay-send-once` job is added to the bound shard. From the moment
+ *     `queue.add` is called, every answer is `could_not_confirm`, whatever
+ *     the ack says or if none comes; a `sent` ack only sets
+ *     `relayReportedWrite`. Non-delivery is never inferred from an ack.
+ *
+ * Never rejects: an unexpected throw is `not_sent` only if no write began and
+ * no enqueue was issued, else `could_not_confirm`.
+ *
+ * Clocks: the deadline is compared with this process's `Date.now()` before
+ * the enqueue (a `not_sent` that only saves a doomed enqueue; the consumer
+ * re-checks at the write) and bounds the waits. The consumer compares it with
+ * its own process clock at the write; cross-instance skew can shift that
+ * moment by the skew, never turn a write into "not sent" here.
+ */
+export async function dispatchClaimedCommandOnce(
+  binding: OneShotBinding,
+  command: AgentCommand,
+): Promise<OneShotDeliveryOutcome> {
+  const progress = { left: false };
+  try {
+    return await dispatchOnceUnguarded(binding, command, progress);
+  } catch (err) {
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    logRelayDispatchIssue('one-shot dispatch threw unexpectedly', err);
+    if (progress.left) return { kind: 'could_not_confirm', reason: 'dispatch_threw', relayReportedWrite: false };
+    return { kind: 'not_sent', reason: 'dispatch_threw_before_send' };
+  }
+}
+
+async function dispatchOnceUnguarded(
+  binding: OneShotBinding,
+  command: AgentCommand,
+  /** `left`: a local write began, or `queue.add` was called. */
+  progress: { left: boolean },
+): Promise<OneShotDeliveryOutcome> {
+  const notSent = (reason: string): OneShotDeliveryOutcome => ({ kind: 'not_sent', reason });
+  const unconfirmed = (reason: string, relayReportedWrite = false): OneShotDeliveryOutcome =>
+    ({ kind: 'could_not_confirm', reason, relayReportedWrite });
+
+  if (hasDbAccessContext()) {
+    logRelayDispatchIssue('one-shot dispatch refused inside a held DB context; nothing was sent', `command type ${command.type}`);
+    return notSent('held_db_context');
+  }
+  if (!(Date.now() < binding.deadlineAt)) return notSent('deadline_passed');
+
+  if (breezeRole() !== 'worker' && binding.instanceId === INSTANCE_ID) {
+    const local = await socketLocal();
+    progress.left = true;
+    const written = local.sendCommandToAgentOnce(binding, command);
+    switch (written.outcome) {
+      case 'written':
+        return { kind: 'written', via: 'local' };
+      case 'not_sent':
+        return notSent(written.reason);
+      case 'could_not_confirm':
+        return unconfirmed(written.reason);
+      default:
+        written satisfies never;
+        return unconfirmed('unknown_write_outcome');
+    }
+  }
+
+  try {
+    agentCommandRelayQueueName(binding.instanceId);
+  } catch {
+    return notSent('invalid_instance');
+  }
+
+  let live: boolean | null | typeof TRANSPORT_DEADLINE;
+  try {
+    live = await beforeTransportDeadline(
+      readRelayShardOwnerKey(binding.instanceId),
+      Math.min(binding.deadlineAt, Date.now() + RELAY_TRANSPORT_DEADLINE_MS),
+    );
+  } catch (err) {
+    logRelayRedisFailure('one-shot relay shard liveness read', err);
+    return notSent('shard_liveness_unavailable');
+  }
+  if (live === TRANSPORT_DEADLINE) return notSent('shard_liveness_timeout');
+  if (live === null) return notSent('shard_liveness_unavailable');
+  if (!live) return notSent('shard_not_live');
+
+  if (!(Date.now() < binding.deadlineAt)) return notSent('deadline_passed');
+
+  const relayId = randomUUID();
+  let sealedCommand: string;
+  try {
+    sealedCommand = sealRelayCommand(command, {
+      agentId: binding.agentId,
+      commandId: command.id,
+      targetInstanceId: binding.instanceId,
+      expiresAt: binding.deadlineAt,
+    });
+  } catch (err) {
+    logRelayDispatchIssue('one-shot relay envelope seal failed; nothing was sent', err);
+    return notSent('seal_failed');
+  }
+  const data: RelayOnceJobData = {
+    relayId,
+    agentId: binding.agentId,
+    commandId: command.id,
+    targetInstanceId: binding.instanceId,
+    connectionToken: binding.connectionToken,
+    deadlineAt: binding.deadlineAt,
+    sealedCommand,
+  };
+  const queue = getAgentCommandRelayQueue(binding.instanceId);
+
+  // From here on the job may exist whatever `add` reports.
+  progress.left = true;
+  const waitUntil = binding.deadlineAt + RELAY_ONCE_ACK_GRACE_MS;
+  let added: Promise<unknown>;
+  try {
+    added = queue.add(RELAY_SEND_ONCE_JOB_NAME, data, {
+      // Deterministic: a second enqueue for the same command is a no-op while
+      // the first job is kept (one hour), on top of the never-released claim.
+      jobId: `relay-once-${command.id}`,
+      attempts: 1, // never retried by BullMQ: a retry could write twice
+      priority: 10,
+      removeOnComplete: { age: 3_600 },
+      removeOnFail: { age: 3_600 },
+    });
+  } catch (err) {
+    logRelayDispatchIssue('one-shot relay enqueue threw after it was called; could not confirm', err);
+    return unconfirmed('relay_enqueue_rejected');
+  }
+  let enqueued: unknown;
+  try {
+    enqueued = await beforeTransportDeadline(added, waitUntil);
+  } catch (err) {
+    logRelayDispatchIssue('one-shot relay enqueue rejected after it was called; could not confirm', err);
+    return unconfirmed('relay_enqueue_rejected');
+  }
+  if (enqueued === TRANSPORT_DEADLINE) return unconfirmed('relay_enqueue_unsettled');
+
+  const ack = await beforeTransportDeadline(
+    pollRelayAck(relayId, Math.max(0, waitUntil - Date.now())),
+    waitUntil,
+  );
+  if (ack === TRANSPORT_DEADLINE || ack === undefined) return unconfirmed('relay_no_ack');
+  const status = typeof ack === 'object' && ack !== null ? (ack as { status?: unknown }).status : undefined;
+  if (status === 'sent') return unconfirmed('relay_reported_write', true);
+  return unconfirmed(typeof status === 'string' && RELAY_ONCE_ACK_STATUSES.has(status)
+    ? `relay_ack_${status}`
+    : 'relay_ack_unknown');
+}
+
+/** Every ack status a relay consumer of any build may write for a send. */
+const RELAY_ONCE_ACK_STATUSES: ReadonlySet<string> = new Set([
+  ...KNOWN_OUTCOME_STATUSES, 'not_sent', 'could_not_confirm',
+]);

@@ -182,6 +182,7 @@ apps/api/src/__tests__/jsonbBuildObjectErrorCast.contract.test.ts
 apps/api/src/__tests__/mcp-coverage.test.ts
 apps/api/src/__tests__/mfaAuditActions.contract.test.ts
 apps/api/src/__tests__/oemUpdateExposure.contract.test.ts
+apps/api/src/__tests__/oneShotDelivery.contract.test.ts
 apps/api/src/__tests__/orgMergeGucContract.test.ts
 apps/api/src/__tests__/orgSettingsWriters.contract.test.ts
 apps/api/src/__tests__/pamReadPathScoping.test.ts

@@ -634,12 +634,16 @@ function relaySendJob(
 
 const CONSUMER_ROWS: ConsumerRow[] = [
   {
-    row: 'unknown job name (relay-send-once, a newer producer\'s) → infrastructure_error ack, nothing sent',
+    // Recorded on main (bc7781021a) with the name `relay-send-once`: a consumer
+    // older than W03b refuses W03b's one-shot job without sending. This build
+    // knows that name, so the row now pins the same refusal for a name no
+    // build knows.
+    row: 'unknown job name (a newer producer\'s) → infrastructure_error ack, nothing sent',
     arrange: () => {
       const r = relaySendJob('unknown-name');
-      return { ...r, job: { ...r.job, name: 'relay-send-once' } };
+      return { ...r, job: { ...r.job, name: 'relay-send-future' } };
     },
-    ack: { status: 'infrastructure_error', message: 'unknown relay job name relay-send-once: nothing was sent' },
+    ack: { status: 'infrastructure_error', message: 'unknown relay job name relay-send-future: nothing was sent' },
     write: false, claimAfter: undefined, claimTaken: false,
   },
   {

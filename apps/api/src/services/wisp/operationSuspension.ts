@@ -235,6 +235,53 @@ export async function readWispOperationSuspension(
 }
 
 /**
+ * W03b (plan D7 "Two predicates"; wave map C7 "Suspension", C11): what blocks
+ * UNATTENDED work for `(org, op key)`. A superset of the suspension above:
+ *  - every unacknowledged adverse attempt ({@link readWispOperationSuspension},
+ *    legacy rows included, same bound and fault); and
+ *  - every unacknowledged POLICY-AUTHORISED attempt (`decided_via = 'policy'`
+ *    and `wisp_unattended_reason = 'authorized'`) recorded `indeterminate`
+ *    ("could not confirm"). Such an attempt does not suspend person-approved
+ *    work and does not end a promotion; it holds unattended work until a person
+ *    acknowledges it (kind `unconfirmed`), which stamps `wisp_ack_at`.
+ * Policy-authorised attempts exist only from W03b, so every one is keyed
+ * (`wisp_op_key` set); no legacy scan is needed for the second set.
+ *
+ * Reads only, on the ambient context by default (the caller's transaction:
+ * the unattended decision and the last check). Throws on a read fault, which
+ * callers treat as a fault (nothing authorised), never as "not blocked".
+ */
+export interface WispOperationBlock {
+  blocked: boolean;
+  adverse: AdverseAttempt[];
+  unconfirmed: Array<{ intentId: string; deviceId: string | null }>;
+}
+
+export async function readWispOperationBlocked(
+  orgId: string,
+  opKey: string,
+  executor: Database = ambientDb,
+): Promise<WispOperationBlock> {
+  const adverse = await readWispOperationSuspension(orgId, opKey, executor);
+  const unconfirmed = await rowsOf<{ id: string; scope_device_id: string | null }>(executor, sql`
+    SELECT a.id, a.scope_device_id
+      FROM action_intents a
+     WHERE a.org_id = ${orgId}
+       AND a.wisp_op_key = ${opKey}
+       AND a.trigger_kind = 'wisp_assessment'
+       AND a.decided_via = 'policy'
+       AND a.wisp_unattended_reason = 'authorized'
+       AND a.wisp_dispatch = 'indeterminate'
+       AND a.wisp_ack_at IS NULL
+     ORDER BY a.id`);
+  return {
+    blocked: adverse.length > 0 || unconfirmed.length > 0,
+    adverse,
+    unconfirmed: unconfirmed.map((row) => ({ intentId: row.id, deviceId: row.scope_device_id })),
+  };
+}
+
+/**
  * One page (at most {@link WISP_SUSPENSION_PAGE_SIZE}) of the org's
  * unacknowledged adverse attempts across every operation, ordered by
  * `(adverseAt, intentId)`, after `cursor`. Independent of any operations

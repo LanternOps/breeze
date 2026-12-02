@@ -477,6 +477,8 @@ suite topology sources apps/api/src/services/reportGenerationService.ts
 
 # ── wisp ──
 suite wisp tests apps/api/src/__tests__/integration/fixWatchWispProof.integration.test.ts
+# W03b (#12956): the unattended eligibility function (its two sibling suites match the wisp glob below).
+suite wisp tests apps/api/src/__tests__/integration/unattendedEligibility.integration.test.ts
 suite wisp tests apps/api/src/__tests__/integration/wisp[!a-z0-9]*
 suite wisp sources apps/api/src/services/wisp*
 suite wisp sources apps/api/src/routes/wisp*
@@ -499,6 +501,10 @@ suite wisp sources apps/api/src/routes/agentWs.ts
 suite wisp sources apps/api/src/services/agentCommandRelay.ts
 suite wisp sources apps/api/src/services/aiRemoteToolsPolicy.ts
 suite wisp sources apps/api/src/services/partnerTrust.commands.ts
+# W03b (#12956): wispOneShotDelivery.integration drives the one-shot relay consumer on a second instance's shard.
+suite wisp sources apps/api/src/jobs/agentCommandRelayWorker.ts
+suite wisp sources apps/api/src/services/agentCommandOneShot.ts
+suite wisp sources apps/api/src/services/agentCommandRelayShard.ts
 # W02 (#12956): wispFixWatch / wispMonitoringClock drive the fix watch and the heartbeat ingest route.
 suite wisp sources apps/api/src/services/aiAgents/fixWatch.ts
 suite wisp sources apps/api/src/routes/agents/heartbeat.ts
