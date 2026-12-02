@@ -11,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { formatRelativeTime } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import WispHandledLine, { approvalWispAttempt } from './WispHandledLine';
 
 /**
  * The "Recent" section of `/approvals` — terminal action intents (#6022).
@@ -45,6 +46,8 @@ export interface RecentApprovalRow {
   refusalReason?: string | null;
   /** The approver's own free-text deny reason (#9658). Absent/null when none. */
   decisionReason?: string | null;
+  /** W03b: set when Wisp's own policy decided this request; `{ phase, reason }`. Absent from older APIs. */
+  wispAttempt?: unknown;
   intentOutcome: {
     status: string;
     errorCode: string | null;
@@ -164,6 +167,27 @@ export default function RecentApprovals() {
                 // approved it: label it refused so it never reads as the
                 // approver's own denial.
                 const status = row.refusalReason ? 'refused' : (row.intentOutcome?.status ?? 'unknown');
+                const wisp = approvalWispAttempt(row);
+                if (wisp) {
+                  // Wisp's own policy decided this one: said in words, and never a green
+                  // check while it is still in progress (an approved row is not a finished one).
+                  const rowState = status === 'completed' ? 'done' : status === 'failed' ? 'failed' : status === 'approved' ? 'in_progress' : 'other';
+                  return (
+                    <li key={row.id} className="py-2" data-testid={`approvals-recent-row-${row.id}`}>
+                      <div className="flex items-start gap-2" data-outcome="wisp">
+                        <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">{row.actionLabel}</p>
+                          <WispHandledLine attempt={wisp} state={rowState} target={row.actionLabel} testId={`approvals-recent-wisp-${row.id}`} />
+                          <p className="text-xs text-muted-foreground">
+                            {row.orgName ?? ''}
+                            {row.decidedAt ? `${row.orgName ? ' · ' : ''}${formatRelativeTime(new Date(row.decidedAt))}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                }
                 return (
                   <li key={row.id} className="py-2" data-testid={`approvals-recent-row-${row.id}`}>
                     <div className="flex items-start gap-2" data-outcome={kind}>

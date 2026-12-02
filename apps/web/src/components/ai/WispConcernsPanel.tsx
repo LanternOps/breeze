@@ -15,7 +15,7 @@ import { showToast } from '@/components/shared/Toast';
 import { useAiStore } from '@/stores/aiStore';
 import { formatRelativeTime } from '@/lib/utils';
 import { parseConcernProposal } from '@/lib/wispConcernProposal';
-import { withdrawalCategory } from '@/lib/wispAttempt';
+import { wispAttemptSentence } from '@/lib/wispAttemptSentence';
 import { NEEDS_YOU_HASH, concernIdFromHash } from '../wisp/wispThreadHash';
 import { needsYouOrder } from '../wisp/wispHome';
 import { safeActivityHref } from '../wisp/wispActivity';
@@ -215,26 +215,14 @@ export function WispConcernsPanel({
   const proposalSentence = (p: ConcernProposal): string => {
     const target = p.actionLabel ?? p.targetSummary;
     const a = p.attempt;
-    // W03b (plan D11): a proposal Wisp's policy decided says what became of the
-    // attempt. "Did this" is said only for an attempt a device result confirms
-    // (phase `sent` on a finished row); a could-not-confirm attempt never says
-    // it, whatever else the row holds.
+    // W03b (plan D11): a proposal Wisp's policy decided says what became of the attempt.
     if (a) {
-      if (a.phase === 'unconfirmed') return t('wispConcerns.proposal.attempt.unconfirmed', { target });
-      if (a.phase === 'not_sent') return t('wispConcerns.proposal.attempt.notSent', { target });
-      if (a.phase === 'withdrawn') {
-        return t('wispConcerns.proposal.attempt.withdrawn', {
-          target,
-          reason: t(/* i18n-dynamic */ `wispConcerns.proposal.attempt.why.${withdrawalCategory(a.reason)}`),
-        });
-      }
-      if (p.state === 'accepted') return t('wispConcerns.proposal.attempt.inProgress');
-      if (a.phase === 'sent' && p.state === 'done') {
-        return p.verification
-          ? t(/* i18n-dynamic */ `wispConcerns.proposal.attempt.restarted.${p.verification}`, { target })
-          : t('wispConcerns.proposal.attempt.done', { target });
-      }
-      if (a.phase === 'sent' && p.state === 'failed') return t('wispConcerns.proposal.attempt.failed', { target });
+      const said = wispAttemptSentence(t, a, {
+        state: p.state === 'accepted' ? 'in_progress' : p.state === 'done' ? 'done' : p.state === 'failed' ? 'failed' : 'other',
+        verification: p.verification,
+        target,
+      });
+      if (said) return said;
     }
     if (p.state === 'done' && p.verification) {
       return t(/* i18n-dynamic */ `wispConcerns.proposal.verification.${p.verification}`, { target });
