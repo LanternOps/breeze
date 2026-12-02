@@ -5863,12 +5863,13 @@ describe('POST /ai-agents/runs/:runId/cancel (#12951)', () => {
   it('applies the org and site ceiling to the run lookup and answers 404 for a run the caller cannot see', async () => {
     let where: unknown;
     selectMock.mockReturnValueOnce(selectChain([], (predicate) => { where = predicate; }));
+    const { orgCondition } = buildOrgAccessClosures([ORG_ID]);
 
-    const res = await stop(buildApp(false, { ...PERSON, allowedSiteIds: [SITE_ID] }));
+    const res = await stop(buildApp(false, { ...PERSON, allowedSiteIds: [SITE_ID], orgCondition }));
 
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'Run not found' });
-    expect(sqlParams(where)).toContain(SITE_ID);
+    expect(sqlParams(where)).toEqual(expect.arrayContaining([SITE_ID, ORG_ID]));
     expect(stopAgentRunMock).not.toHaveBeenCalled();
     expect(writeRouteAuditMock).not.toHaveBeenCalled();
   });

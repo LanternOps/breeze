@@ -20,7 +20,7 @@ vi.mock('../../services/eventBus', async (importOriginal) => {
 });
 
 import { withSystemDbAccessContext } from '../../db';
-import { actionIntents, aiAgentRuns, aiAgents, auditLogs, devices, organizationUsers } from '../../db/schema';
+import { actionIntents, aiAgentCircuitState, aiAgentRuns, aiAgents, auditLogs, devices, organizationUsers } from '../../db/schema';
 import { aiAgentsRoutes } from '../../routes/aiAgents';
 import { getCircuitState } from '../../services/aiAgents/agentCircuit';
 import { loadAgentSpendToday } from '../../services/aiAgents/dailyBudgetShare';
@@ -287,6 +287,12 @@ describe('POST /ai/agents/runs/:runId/cancel (real PostgreSQL as breeze_app)', (
     const { env } = await createIntegrationTestClient(app, { scope: 'organization' });
     const agent = await seedAgent(env);
     const run = await seedRun(agent.id, env.organization.id, 'running', { costCents: 37 });
+    // A failure streak in progress: a stop must neither extend it (a failure)
+    // nor clear it (a success) — it is not evidence about the agent either way.
+    await getTestDb().insert(aiAgentCircuitState).values({
+      orgId: env.organization.id, agentId: agent.id, partnerId: env.partner.id,
+      consecutiveFailures: 2, state: 'closed',
+    });
 
     expect((await (await sessionFor(app, env)).stop(run.id)).status).toBe(200);
 
@@ -298,7 +304,7 @@ describe('POST /ai/agents/runs/:runId/cancel (real PostgreSQL as breeze_app)', (
 
     const circuit = await getCircuitState(env.organization.id, agent.id);
     expect(circuit.state).toBe('closed');
-    expect(circuit.consecutiveFailures).toBe(0);
+    expect(circuit.consecutiveFailures).toBe(2);
   });
 });
 
