@@ -18,7 +18,8 @@ vi.mock('./runService', () => ({ transitionRunStatus: vi.fn() }));
 vi.mock('../eventBus', () => ({ publishEvent: vi.fn() }));
 vi.mock('../auditService', () => ({ createAuditLog: vi.fn() }));
 
-import { agentWasSwitchedOff, createRunStopSignal } from './runStop';
+import { agentWasSwitchedOff } from './agentSwitchOff';
+import { createRunStopSignal } from './runStop';
 
 const RUN_ID = '00000000-0000-4000-8000-00000000a001';
 

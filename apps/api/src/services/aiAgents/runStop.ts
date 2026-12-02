@@ -45,6 +45,7 @@ import { organizations } from '../../db/schema/orgs';
 import { createAuditLog } from '../auditService';
 import { publishEvent } from '../eventBus';
 import { captureException } from '../sentry';
+import { isAgentLive } from './agentSwitchOff';
 import { transitionRunStatus, type AgentRunStatusPatch } from './runService';
 
 export const STOPPABLE_RUN_STATUSES = ['queued', 'running', 'awaiting_approval'] as const;
@@ -279,26 +280,6 @@ export function createRunStopSignal(
 // Switching an agent off
 // ---------------------------------------------------------------------------
 
-export interface SwitchableAgent {
-  enabled: boolean;
-  mode: string;
-  disabledAt: Date | null;
-}
-
-function isLive(agent: SwitchableAgent): boolean {
-  return agent.disabledAt === null && agent.enabled && agent.mode !== 'off';
-}
-
-/**
- * True when a write takes an agent row from live to not live: `enabled` set
- * false, `mode` set to `off`, or the row archived (`DELETE /ai/agents/:id`).
- * The run loop's start gate treats each of the three as stopped
- * (`isStoppedBeforeStart`), so a running run stops the same way.
- */
-export function agentWasSwitchedOff(before: SwitchableAgent, after: SwitchableAgent): boolean {
-  return isLive(before) && !isLive(after);
-}
-
 export interface SwitchedOffAgent {
   id: string;
   orgId: string | null;
@@ -356,7 +337,7 @@ export async function stopRunsOfSwitchedOffAgent(
       .from(aiAgents)
       .where(eq(aiAgents.id, agent.id))
       .limit(1);
-    if (current && isLive(current)) return [];
+    if (current && isAgentLive(current)) return [];
 
     const live = inArray(aiAgentRuns.status, ['queued', 'running']);
     if (agent.orgId === null) {

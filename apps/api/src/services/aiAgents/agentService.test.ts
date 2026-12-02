@@ -137,6 +137,11 @@ vi.mock('./managedAutomation', () => ({
 }));
 
 vi.mock('../auditService', () => ({ createAuditLog: state.audit }));
+// #12951 — switching an agent off stops its live runs once the write commits.
+// `agentWasSwitchedOff` (agentSwitchOff.ts) stays REAL — it is the rule under test here; the
+// post-commit sweep itself is covered in aiAgentRunStop.integration.test.ts.
+const scheduleStopRunsOfSwitchedOffAgent = vi.hoisted(() => vi.fn());
+vi.mock('./runStop', () => ({ scheduleStopRunsOfSwitchedOffAgent }));
 vi.mock('./scheduleService', () => ({ ensureDefaultPatchSchedule: state.ensureDefaultPatchSchedule }));
 vi.mock('../eventBus', () => ({ getEventBus: () => ({ publish: state.publish }) }));
 // W05 (#7603) / W08 (#7606): a policy binds by offering id, judged for the
@@ -989,6 +994,44 @@ describe('agent mutations', () => {
       'ai-agents',
     );
     expect(state.setManagedAutomationEnabled).toHaveBeenCalledWith('a1', false);
+  });
+
+  it('#12951: disabling an agent schedules the stop of its live runs, naming the person', async () => {
+    state.currentRow = storedRow;
+    state.returnedRow = { ...storedRow, enabled: false, disabledAt: new Date() };
+
+    await disableAgent(auth(), 'a1');
+
+    expect(scheduleStopRunsOfSwitchedOffAgent).toHaveBeenCalledTimes(1);
+    expect(scheduleStopRunsOfSwitchedOffAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'a1', orgId: 'o1', partnerId: null, kind: storedRow.kind }),
+      { userId: 'u1', email: 'u@x' },
+    );
+  });
+
+  it.each([
+    ['enabled → false', { enabled: false }],
+    ["mode → 'off'", { mode: 'off' }],
+  ])('#12951: switching an agent off by PATCH (%s) schedules the stop of its live runs', async (_label, patch) => {
+    state.currentRow = { ...storedRow, kind: 'triage' };
+    state.returnedRow = { ...storedRow, kind: 'triage', ...patch };
+
+    await updateAgent(auth(), 'a1', patch as never);
+
+    expect(scheduleStopRunsOfSwitchedOffAgent).toHaveBeenCalledTimes(1);
+    expect(scheduleStopRunsOfSwitchedOffAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'a1', kind: 'triage' }),
+      { userId: 'u1', email: 'u@x' },
+    );
+  });
+
+  it('#12951: an edit that leaves the agent live stops nothing', async () => {
+    state.currentRow = { ...storedRow, kind: 'triage' };
+    state.returnedRow = { ...storedRow, kind: 'triage', name: 'Renamed' };
+
+    await updateAgent(auth(), 'a1', { name: 'Renamed' });
+
+    expect(scheduleStopRunsOfSwitchedOffAgent).not.toHaveBeenCalled();
   });
 
   it('syncs a renamed agent to its managed automation', async () => {
