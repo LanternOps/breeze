@@ -62,6 +62,7 @@ import {
   type RaiseConcernInput,
   type UpdateConcernInput,
 } from '@breeze/shared';
+import { wispActingAvailable } from '../../config/env';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
 import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
@@ -349,6 +350,8 @@ async function applyProposal(
     admitted,
     live,
     opKey: canonicalPolicyKey(proposal.toolName, proposal.input),
+    // W03b (#12956, D13): read per proposal, keyed on the run's org.
+    actingAvailable: wispActingAvailable(run.orgId),
   }));
 
   let concern: Concern | null = null;

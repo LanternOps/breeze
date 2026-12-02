@@ -589,6 +589,81 @@ describe('mergeAgentPolicies — ticketAutonomousWrites conservative opt-in (P2-
   });
 });
 
+// Wisp autonomy ladder W03b (#12956, wave map C6): partner AND org for the
+// switch; partner entries matched by an org entry for the list. Unlike
+// anomalyEnabled/ticketAutonomousWrites (org-row-only), BOTH layers must opt in.
+describe('mergeAgentPolicies — Wisp acting fields (W03b, C6)', () => {
+  const acts = (o: Partial<AiAgentPolicy['actAssets']>): Partial<AiAgentPolicy> =>
+    ({ actAssets: { scriptIds: [], ...o } });
+
+  it.each([
+    [true, true, true],
+    [true, false, false],
+    [false, true, false],
+    [true, undefined, false],
+    [undefined, true, false],
+    [undefined, undefined, false],
+  ] as const)('wispActAllowed partner=%s org=%s → %s', (p, o, expected) => {
+    const partner = policy(acts(p === undefined ? {} : { wispActAllowed: p }));
+    const org = policy(acts(o === undefined ? {} : { wispActAllowed: o }));
+    expect(mergeAgentPolicies(partner, org).effective.actAssets.wispActAllowed === true).toBe(expected);
+  });
+
+  it('a partner value never blanket-enables an org: no org row → false and [], whatever the partner says', () => {
+    const partner = policy(acts({ wispActAllowed: true, wispRestartServiceNames: ['Spooler', 'nginx'] }));
+    const { effective } = mergeAgentPolicies(partner, null);
+    expect(effective.actAssets.wispActAllowed).toBe(false);
+    expect(effective.actAssets.wispRestartServiceNames).toEqual([]);
+    // The partner object itself is untouched.
+    expect(partner.actAssets.wispActAllowed).toBe(true);
+  });
+
+  it('an org row that says nothing does not inherit the partner\'s switch or list', () => {
+    const partner = policy(acts({ wispActAllowed: true, wispRestartServiceNames: ['Spooler'] }));
+    const { effective } = mergeAgentPolicies(partner, policy());
+    expect(effective.actAssets.wispActAllowed).toBe(false);
+    expect(effective.actAssets.wispRestartServiceNames).toEqual([]);
+  });
+
+  it('the list is the partner entries an org entry matches (case-insensitive after trim), in the partner\'s spelling', () => {
+    const partner = policy(acts({ wispRestartServiceNames: ['Spooler', 'nginx', 'W32Time', 'sshd.service'] }));
+    const org = policy(acts({ wispRestartServiceNames: ['spooler', 'W32Time', 'postgresql', 'SSHD.service'] }));
+    expect(mergeAgentPolicies(partner, org).effective.actAssets.wispRestartServiceNames)
+      .toEqual(['Spooler', 'W32Time', 'sshd.service']);
+  });
+
+  it('a partner-only list resolves to [] and an org-only list resolves to []', () => {
+    const listed = acts({ wispRestartServiceNames: ['Spooler'] });
+    expect(mergeAgentPolicies(policy(listed), policy()).effective.actAssets.wispRestartServiceNames).toEqual([]);
+    expect(mergeAgentPolicies(policy(), policy(listed)).effective.actAssets.wispRestartServiceNames).toEqual([]);
+    expect(mergeAgentPolicies(policy(acts({ wispRestartServiceNames: [] })), policy(listed))
+      .effective.actAssets.wispRestartServiceNames).toEqual([]);
+  });
+
+  it('is independent of mode and supervisedActionKeys: mode off and no keys leave both fields as merged', () => {
+    const partner = policy({ mode: 'off', ...acts({ wispActAllowed: true, wispRestartServiceNames: ['Spooler'], supervisedActionKeys: [] }) });
+    const org = policy({ mode: 'off', ...acts({ wispActAllowed: true, wispRestartServiceNames: ['Spooler'], supervisedActionKeys: [] }) });
+    const { effective } = mergeAgentPolicies(partner, org);
+    expect(effective.mode).toBe('off');
+    expect(effective.actAssets.supervisedActionKeys).toEqual([]);
+    expect(effective.actAssets.wispActAllowed).toBe(true);
+    expect(effective.actAssets.wispRestartServiceNames).toEqual(['Spooler']);
+  });
+
+  it('allowing Wisp to act does not arm supervised keys or widen the mode', () => {
+    const partner = policy({ mode: 'shadow', ...acts({ wispActAllowed: true, supervisedActionKeys: [KEY_A] }) });
+    const org = policy({ mode: 'act', ...acts({ wispActAllowed: true }) });
+    const { effective } = mergeAgentPolicies(partner, org);
+    expect(effective.mode).toBe('shadow');
+    expect(effective.actAssets.supervisedActionKeys).toEqual([]);
+  });
+
+  it('absent on both rows stays absent (a pre-W03b row reads as off / empty)', () => {
+    expect(mergeAgentPolicies(policy(), policy()).effective.actAssets).toEqual({ scriptIds: [], supervisedActionKeys: [] });
+    expect(mergeAgentPolicies(policy(), null).effective.actAssets).toEqual({ scriptIds: [] });
+  });
+});
+
 describe('resolveEffectiveAgentSystem', () => {
   it('returns the same merged snapshot as the authorized resolver', async () => {
     seedResolverRows();

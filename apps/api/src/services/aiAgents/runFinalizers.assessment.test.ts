@@ -74,6 +74,13 @@ vi.mock('../wisp/assessmentAutonomy', async (importOriginal) => ({
   readLiveAssessmentAutonomy,
 }));
 
+// W03b (#12956, D13): the availability predicate, keyed on the run's org.
+const wispActingAvailable = vi.hoisted(() => vi.fn((_orgId: string) => false));
+vi.mock('../../config/env', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../config/env')>()),
+  wispActingAvailable,
+}));
+
 const rollupPartnerPicture = vi.hoisted(() => vi.fn());
 vi.mock('../wisp/assessment', () => ({ rollupPartnerPicture }));
 
@@ -186,6 +193,7 @@ beforeEach(() => {
   state.runStatus = 'running';
   state.admitted = null;
   readLiveAssessmentAutonomy.mockResolvedValue('ask');
+  wispActingAvailable.mockReset().mockReturnValue(false);
   resolveProposalDeviceTarget.mockResolvedValue({ kind: 'none' });
   recordRefusedProposal.mockImplementation(async (input: { ordinal: number }) => ({ id: `refused-${input.ordinal}`, replayed: false }));
   resolveGrantCeiling.mockResolvedValue(ceiling());
@@ -620,6 +628,18 @@ describe('finalizeAssessment (Wisp W05b)', () => {
       live('record_only');
       await finalize({ proposedActions: [restart()] });
       expect(createActionIntent.mock.calls[0]![1].wispAssessment.level).toBe('record_only');
+    });
+
+    it('W03b: acting not available for the run\'s org holds an act_within_policy grant at ask (rollout_flag), per proposal', async () => {
+      resolveGrantCeiling.mockResolvedValue(ceiling({ assessmentAutonomy: { pinned: 'act_within_policy', live: 'act_within_policy' } }));
+      admitted('act_within_policy'); live('act_within_policy');
+      // Available everywhere except the run's own org: the key is the run's org.
+      wispActingAvailable.mockImplementation((orgId: string) => orgId !== ORG_ID);
+      await finalize({ proposedActions: [restart(), restart()] });
+      expect(wispActingAvailable).toHaveBeenCalledTimes(2);
+      expect(wispActingAvailable.mock.calls.every(([orgId]) => orgId === ORG_ID)).toBe(true);
+      expect(createActionIntent.mock.calls.map((c) => c[1].wispAssessment))
+        .toEqual([0, 1].map((ordinal) => ({ level: 'ask', reason: 'rollout_flag:ask', ordinal, concernId: null })));
     });
 
     it('a grant raised mid-run stays at the admitted level', async () => {

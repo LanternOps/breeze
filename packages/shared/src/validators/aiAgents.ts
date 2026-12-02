@@ -11,6 +11,7 @@ import {
   type AlertVerdictOutcome,
   type AnalysisOutcome,
 } from '../types/aiAgents';
+import { WISP_RESTART_SERVICE_NAMES_MAX, isWispLiteralServiceName } from '../types/wispAutonomy';
 
 const TOOL_REF = /^[a-z0-9_]+(:[a-z0-9_]+)?$/;
 
@@ -264,11 +265,20 @@ export const aiAgentProtectedResourcesSchema = aiAgentProtectedResourcesPatchSch
 // modules this package cannot import. That check lives in agentService.ts
 // (validateAuthorizationKeys, apps/api/src/services/actionIntents/
 // policyDecidable.ts) and runs at write time, rejecting with a structured 422.
+/** A literal service name Wisp may restart (no wildcards, paths, control characters, systemd non-service units or the agent's own service). */
+export const wispLiteralServiceNameSchema = z.string().refine((s) => isWispLiteralServiceName(s), {
+  message: 'Must be a literal service name: no wildcards, path separators, control characters, systemd non-service units or the agent\'s own service',
+});
+
 const actAssetsFields = z.object({
   // Deduped on parse (#5089 review): one script is one authorization, and a
   // repeated id would otherwise inflate every count built on this list.
   scriptIds: z.array(z.string().guid()).max(50).transform((ids) => [...new Set(ids)]),
   supervisedActionKeys: z.array(z.string().regex(TOOL_REF)).max(50),
+  // W03b (C6): deliberately absent from the create defaults below: absent
+  // must stay absent (off / empty), never be written as a value.
+  wispActAllowed: z.boolean(),
+  wispRestartServiceNames: z.array(wispLiteralServiceNameSchema).max(WISP_RESTART_SERVICE_NAMES_MAX),
 });
 export const aiAgentActAssetsPatchSchema = actAssetsFields.partial();
 export const aiAgentActAssetsSchema = aiAgentActAssetsPatchSchema.transform((v) => ({

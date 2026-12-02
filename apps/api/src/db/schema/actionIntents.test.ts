@@ -375,6 +375,8 @@ describe('action_intents schema', () => {
         // #12956 W02 (2027-02-02-130000-action-intents-wisp-lifecycle.sql).
         'wispOpKey', 'wispEffectKey', 'wispDispatch', 'wispVerification',
         'wispVerifiedAt', 'wispAckAt', 'wispAckByUserId', 'wispAckReason',
+        // #12956 W03b (2027-02-02-150000-action-intents-wisp-unattended.sql).
+        'wispUnattendedReason', 'wispDecisionPromotionId', 'wispCommandId', 'wispReported',
       ].sort(),
     );
   });

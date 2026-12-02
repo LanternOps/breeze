@@ -83,6 +83,41 @@ const intersectOptional = (a?: string[], b?: string[]): string[] | undefined =>
 // many machines a sweep may touch unattended, a real safety inversion.
 const MAX_MERGED_LIMIT_KEYS: ReadonlySet<keyof AiAgentLimits> = new Set(['promoteThreshold', 'sweepPromoteThreshold']);
 
+type ActAssets = AiAgentPolicy['actAssets'];
+
+/**
+ * Wisp autonomy ladder W03b (#12956, wave map C6): the two Wisp acting fields.
+ *
+ * - `wispActAllowed`: partner AND org, each `=== true`. Both layers must opt
+ *   in; this is NOT the org-row-only rule of `anomalyEnabled` /
+ *   `ticketAutonomousWrites`, and a partner value alone never enables an org.
+ * - `wispRestartServiceNames`: the PARTNER's entries that match some org
+ *   entry case-insensitively after trim, kept in the partner's spelling;
+ *   empty when either list is absent. Case-insensitive here so a Windows-case
+ *   difference is not lost; this list is not the authority on a match. The
+ *   eligibility function (unattendedEligibility, C11 term 6) reads the partner
+ *   and org lists itself and applies the device's rule (`wispServiceNamesMatch`)
+ *   against BOTH, so a name that is distinct on a case-sensitive platform is
+ *   still refused there.
+ *
+ * Both are independent of `mode` and `supervisedActionKeys`. With no org row
+ * (`org === null`) nothing was opted into: false and []. Absent on both
+ * sides stays absent (a row written before W03b), which every reader treats
+ * as off / empty, so a partner-only agent's actAssets stays a passthrough.
+ */
+function mergeWispActFields(partner: ActAssets, org: ActAssets | null): Pick<ActAssets, 'wispActAllowed' | 'wispRestartServiceNames'> {
+  const out: Pick<ActAssets, 'wispActAllowed' | 'wispRestartServiceNames'> = {};
+  if (partner.wispActAllowed !== undefined || org?.wispActAllowed !== undefined) {
+    out.wispActAllowed = partner.wispActAllowed === true && org?.wispActAllowed === true;
+  }
+  if (partner.wispRestartServiceNames !== undefined || org?.wispRestartServiceNames !== undefined) {
+    const orgNames = new Set((org?.wispRestartServiceNames ?? []).map((name) => name.trim().toLowerCase()));
+    out.wispRestartServiceNames = (partner.wispRestartServiceNames ?? [])
+      .filter((name) => orgNames.has(name.trim().toLowerCase()));
+  }
+  return out;
+}
+
 function mergeLimits(partnerLimits: AiAgentLimits, orgLimits: AiAgentLimits): AiAgentLimits {
   const partner = partnerLimits as unknown as Record<keyof AiAgentLimits, number | boolean>;
   const org = orgLimits as unknown as Record<keyof AiAgentLimits, number | boolean>;
@@ -189,11 +224,22 @@ export function mergeAgentPolicies(
       // (policyDecide.ts), so `undefined` and `[]` are equivalent at every
       // consumer. Leaving it untouched here keeps this fast path a true
       // passthrough for every other partner-only agent, unchanged by C3.
+      //
+      // W03b (#12956, C6) — `wispActAllowed` and `wispRestartServiceNames`
+      // join the list on the same terms: with no org row nothing was opted
+      // into, so a partner `true` / list resolves to `false` / `[]`, never
+      // inherited (mergeWispActFields). Absent on the partner stays absent.
       effective: {
         ...partner,
         triggers: { ...partner.triggers, anomalyEnabled: undefined, ticketAutonomousWrites: undefined },
         actAssets: partner.actAssets.supervisedActionKeys !== undefined
-          ? { ...partner.actAssets, supervisedActionKeys: [] }
+          || partner.actAssets.wispActAllowed !== undefined
+          || partner.actAssets.wispRestartServiceNames !== undefined
+          ? {
+              ...partner.actAssets,
+              ...(partner.actAssets.supervisedActionKeys !== undefined ? { supervisedActionKeys: [] } : {}),
+              ...mergeWispActFields(partner.actAssets, null),
+            }
           : partner.actAssets,
       },
       provenance,
@@ -311,6 +357,8 @@ export function mergeAgentPolicies(
         partner.actAssets.supervisedActionKeys ?? [],
         org.actAssets.supervisedActionKeys ?? [],
       ),
+      // W03b (#12956, C6): partner AND org; see mergeWispActFields.
+      ...mergeWispActFields(partner.actAssets, org.actAssets),
     }, 'merged'),
     instructions: pick(
       'instructions',

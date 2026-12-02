@@ -713,6 +713,9 @@ function toProposal(intent: ProposalIntentRow, extras: ProposalExtras): ConcernP
       watchable: extras.watchable,
     }),
     notRun: state === 'not_run' ? wispNotRunReason(intent.errorCode) : null,
+    // W03b (C8): the unattended attempt's phase. Filled from the intent's policy
+    // decision columns by deriveConcernAttempt in the concerns task; null until then.
+    attempt: null,
   };
 }
 

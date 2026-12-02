@@ -174,6 +174,7 @@ apps/api/src/__tests__/integration/webhookRetryBudget.integration.test.ts
 apps/api/src/__tests__/integration/wispConcernsReadinessSubjectMigration.integration.test.ts
 apps/api/src/__tests__/integration/wispLifecycleColumns.integration.test.ts
 apps/api/src/__tests__/integration/wispThreadsRls.integration.test.ts
+apps/api/src/__tests__/integration/wispUnattendedColumns.integration.test.ts
 apps/api/src/__tests__/integration/workspaceEnrichmentByok.integration.test.ts
 apps/api/src/__tests__/integration/yaraBuiltinPack.integration.test.ts
 apps/api/src/__tests__/integrationOrgTargetHoldingOrg.contract.test.ts
@@ -337,6 +338,7 @@ apps/api/src/index.pam-actuation-worker.test.ts
 apps/api/src/index.time-entry-audit.test.ts
 apps/api/src/index.topology-authorities.test.ts
 apps/api/src/index.tunnelHostOrder.test.ts
+apps/api/src/index.wispActingInputs.test.ts
 apps/api/src/index.ws-ticket-audit.test.ts
 apps/api/src/jobs/agentDispatchBoundary.contract.test.ts
 apps/api/src/jobs/alertWorker.test.ts

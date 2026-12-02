@@ -14,7 +14,7 @@ import type {
   AiAgentTriggerKind,
   AiAgentTriggers,
 } from '@breeze/shared';
-import { envFlag, isHosted } from '../../config/env';
+import { envFlag, isHosted, wispActingAvailable } from '../../config/env';
 import { agentRunModelRole } from './agentModelRole';
 import { ASSESSMENT_MAX_CONCURRENT_RUNS, ASSESSMENT_MAX_RUNS_PER_HOUR } from './assessmentProfile';
 import { TROUBLESHOOT_MAX_CONCURRENT_RUNS, TROUBLESHOOT_MAX_RUNS_PER_HOUR } from './troubleshootProfile';
@@ -1531,7 +1531,9 @@ export async function createAndEnqueueAgentRun(
         ...((input.profile ?? 'full') === 'assessment'
           ? {
               wispAssessmentAutonomy: resolveAssessmentAutonomy(
-                termsFromCeiling(grantCeiling, { admitted: null, opKey: null }),
+                // W03b (#12956, D13): availability keyed on the run's org,
+                // which assertWithinCeiling above proved the grant reaches.
+                termsFromCeiling(grantCeiling, { admitted: null, opKey: null, actingAvailable: wispActingAvailable(orgId) }),
               ),
             }
           : {}),

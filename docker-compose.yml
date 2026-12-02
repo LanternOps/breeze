@@ -432,6 +432,12 @@ x-api-env: &api-env
   # Wisp evidence (#12956 W03a, wispEvidenceEnabled() in config/env.ts): the
   # read-only proof read and the promotion record. Needs Wisp on. Default false.
   BREEZE_WISP_EVIDENCE_ENABLED: ${BREEZE_WISP_EVIDENCE_ENABLED:-false}
+  # Wisp acting (#12956 W03b, wispAssessmentActEnabled() / wispActOrgIds() in
+  # config/env.ts): restart one named stopped service unattended, only for the
+  # organizations listed, and only with the evidence flag and
+  # BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED also on. Default false, empty list.
+  BREEZE_WISP_ASSESSMENT_ACT_ENABLED: ${BREEZE_WISP_ASSESSMENT_ACT_ENABLED:-false}
+  BREEZE_WISP_ACT_ORG_IDS: ${BREEZE_WISP_ACT_ORG_IDS:-}
   # Vendor updates (#11065). Dark by default; the manifest gates in code stay
   # closed until a lab wave opens them. DISABLED_LANES stops new runs with no deploy.
   BREEZE_OEM_UPDATES_ENABLED: ${BREEZE_OEM_UPDATES_ENABLED:-false}

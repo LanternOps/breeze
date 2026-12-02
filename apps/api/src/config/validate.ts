@@ -913,6 +913,10 @@ const envObjectSchema = z
     // Wisp evidence (#12956 W03a), read at runtime by wispEvidenceEnabled() in
     // env.ts, which also needs wispEnabled(). Boolean format checked below.
     BREEZE_WISP_EVIDENCE_ENABLED: z.string().optional(),
+    // Wisp acting (#12956 W03b), read at runtime by wispAssessmentActEnabled()
+    // and wispActOrgIds() in env.ts. Boolean / UUID-list format checked below.
+    BREEZE_WISP_ASSESSMENT_ACT_ENABLED: z.string().optional(),
+    BREEZE_WISP_ACT_ORG_IDS: z.string().optional(),
     // Vendor updates (#11065): all dark by default. Read at runtime by
     // services/oemUpdates/flags.ts; checked in the superRefine below.
     BREEZE_OEM_UPDATES_ENABLED: z.string().optional(),
@@ -2721,6 +2725,25 @@ const envSchema = envObjectSchema
         path: ['BREEZE_WISP_EVIDENCE_ENABLED'],
         message: 'BREEZE_WISP_EVIDENCE_ENABLED must be a boolean (true/false, 1/0, yes/no, on/off) when set. Defaults to false.',
       });
+    }
+    const wispActRaw = (data.BREEZE_WISP_ASSESSMENT_ACT_ENABLED ?? '').trim().toLowerCase();
+    if (wispActRaw && !boolValues.has(wispActRaw)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_WISP_ASSESSMENT_ACT_ENABLED'],
+        message: 'BREEZE_WISP_ASSESSMENT_ACT_ENABLED must be a boolean (true/false, 1/0, yes/no, on/off) when set. Defaults to false.',
+      });
+    }
+    const wispActOrgsRaw = (data.BREEZE_WISP_ACT_ORG_IDS ?? '').trim();
+    if (wispActOrgsRaw) {
+      const entries = wispActOrgsRaw.split(',').map((id) => id.trim()).filter(Boolean);
+      if (entries.length === 0 || entries.some((id) => !CANONICAL_UUID.test(id))) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['BREEZE_WISP_ACT_ORG_IDS'],
+          message: 'BREEZE_WISP_ACT_ORG_IDS must be a comma-separated list of organization UUIDs. Leave it empty to keep Wisp acting off for every organization.',
+        });
+      }
     }
     const blobBackendRaw = (data.ARTIFACT_BLOB_BACKEND ?? '').trim().toLowerCase();
     if (blobBackendRaw && blobBackendRaw !== 's3') {

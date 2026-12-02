@@ -165,6 +165,8 @@ export function emptyWispTrustCounts(): WispTrustCounts {
     notRunRunning: 0,
     notRunUnconfirmed: 0,
     notRunOther: 0,
+    notRunWithdrawn: 0,
+    notRunNotDelivered: 0,
     done: 0,
     failed: 0,
     indeterminate: 0,
@@ -550,7 +552,9 @@ export async function loadWispPilotPromotion(orgId: string, reader: WispTrustRea
       current: standing.current,
       pendingRequest: standing.pendingRequest,
       requestRefusal,
+      // W03b: the acting line is filled by the trust report task; until then nothing here acts.
       actingAvailable: false,
+      acting: null,
     },
   };
 }

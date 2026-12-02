@@ -14,6 +14,7 @@
  */
 
 import type { AiAgentImpactWindow } from './aiAgentImpact';
+import type { AssessmentAutonomyLevel, AssessmentAutonomyTermName, WispUnattendedRefusalReason, WispWithdrawalReason } from './wispAutonomy';
 
 /**
  * Why Wisp's own lane of an operation has not graduated. From W03a the API
@@ -35,8 +36,8 @@ export type WispAssessmentBlockedReason = (typeof WISP_ASSESSMENT_BLOCKED_REASON
 export const WISP_PROMOTION_LANES = ['ordinary', 'wisp'] as const;
 export type WispPromotionLane = (typeof WISP_PROMOTION_LANES)[number];
 
-/** How a promotion was ended: by an operator, or by an organization merge. */
-export const WISP_PROMOTION_REVOKE_VIAS = ['operator', 'org_merge'] as const;
+/** How a promotion was ended: by an operator, by an organization merge, or by a late failure (W03b). */
+export const WISP_PROMOTION_REVOKE_VIAS = ['operator', 'org_merge', 'late_failure'] as const;
 export type WispPromotionRevokeVia = (typeof WISP_PROMOTION_REVOKE_VIAS)[number];
 
 /** Why a promotion cannot be requested for an operation right now. */
@@ -118,8 +119,21 @@ export interface WispTrustPromotionDto {
   pendingRequest: WispPromotionPendingDto | null;
   /** Null when the person reading can request a promotion now; otherwise the first reason they cannot. */
   requestRefusal: WispPromotionRequestRefusal | null;
-  /** Always false: a promotion records trust but does not let Wisp act unattended. */
-  actingAvailable: false;
+  /** Whether acting unattended is available for this operation in this org (W03b). */
+  actingAvailable: boolean;
+  /** The acting line of the pilot operation (W03b); `null` from an older API or when not applicable. */
+  acting: WispActingLineDto | null;
+}
+
+/** W03b: why acting is or is not on for the pilot operation in an org, in one line. */
+export interface WispActingLineDto {
+  available: boolean;
+  policyOptIn: boolean;
+  promotionValid: boolean;
+  blocked: boolean;
+  grantId: string | null;
+  grantLevel: AssessmentAutonomyLevel | null;
+  limitedBy: AssessmentAutonomyTermName | null;
 }
 
 /** At most this many operations in one report, by `proposed` descending. */
@@ -148,6 +162,10 @@ export interface WispTrustCounts {
    * An older API omits it; readers treat a missing value as 0.
    */
   notRunOther: number;
+  /** W03b: an authorised attempt withdrawn before sending. A reader of an older API treats missing as 0. */
+  notRunWithdrawn: number;
+  /** W03b: an authorised attempt that could not be delivered (`wisp_not_delivered`). A reader of an older API treats missing as 0. */
+  notRunNotDelivered: number;
   done: number;
   /** Failed after it was sent (`wisp_dispatch = 'dispatched'`, or C7's legacy reading of one). */
   failed: number;
@@ -161,6 +179,15 @@ export interface WispTrustCounts {
 }
 
 /**
+ * What an acknowledgement names: `failed` (dispatched failure), `did_not_hold`,
+ * or `unconfirmed` (W03b): a policy-authorised attempt that ended "could not
+ * confirm" (`indeterminate`). It blocks unattended work until acknowledged but
+ * is not adverse.
+ */
+export const WISP_ACKNOWLEDGE_KINDS = ['failed', 'did_not_hold', 'unconfirmed'] as const;
+export type WispAcknowledgeKind = (typeof WISP_ACKNOWLEDGE_KINDS)[number];
+
+/**
  * One unacknowledged adverse attempt: a dispatched failure (`failed`, adverse
  * at `status_changed_at`) or a fix that did not hold (`did_not_hold`, adverse
  * at `wisp_verified_at`).
@@ -168,7 +195,7 @@ export interface WispTrustCounts {
 export interface WispAdverseAttemptDto {
   intentId: string;
   opKey: string;
-  kind: 'failed' | 'did_not_hold';
+  kind: WispAcknowledgeKind;
   /** ISO 8601. */
   adverseAt: string;
   deviceName: string | null;
@@ -194,7 +221,7 @@ export interface WispTrustOperationRow {
   adverseCount: number;
   /**
    * Non-null for the pilot operation only (`WISP_PILOT_OP_KEY`). W03a never
-   * acts, so `actingAvailable` is always false.
+   * acts (`actingAvailable` false); W03b may.
    */
   promotion: WispTrustPromotionDto | null;
 }
@@ -221,7 +248,7 @@ export interface WispTrustReportDto {
  */
 export interface WispAcknowledgeAttempt {
   intentId: string;
-  kind: 'failed' | 'did_not_hold';
+  kind: WispAcknowledgeKind;
   /** ISO 8601, as shown. */
   adverseAt: string;
 }
@@ -247,3 +274,110 @@ export interface WispAcknowledgeResponse {
   /** True while the operation still has an unacknowledged adverse attempt. */
   stillSuspended: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// W03b: the canary report (the numbers that decide whether acting stays on).
+// Numbered 1 to 13 as in the W03b plan's "What the canary measures" table.
+// ---------------------------------------------------------------------------
+
+/** Largest window, in days, the canary report accepts. */
+export const WISP_CANARY_MAX_DAYS = 90;
+
+/** Why a canary number cannot be measured. */
+export const WISP_CANARY_UNAVAILABLE_REASONS = ['not_persisted', 'stored_as_failed', 'external'] as const;
+export type WispCanaryUnavailableReason = (typeof WISP_CANARY_UNAVAILABLE_REASONS)[number];
+
+/** Caveats a canary number carries. */
+export const WISP_CANARY_LABELS = [
+  'different_population',
+  'point_in_time',
+  'external',
+  'first_gate_only',
+  'individually_eligible_when_sampled',
+  'claim_not_write',
+] as const;
+export type WispCanaryLabel = (typeof WISP_CANARY_LABELS)[number];
+
+/**
+ * One canary number. `value` is null only with `unavailable` set: a number that
+ * cannot be measured is never reported as 0.
+ */
+export interface WispCanaryNumber {
+  value: number | null;
+  denominator: number | null;
+  /** Rows that could not be counted (for example, a missing record). */
+  missing: number;
+  unavailable: WispCanaryUnavailableReason | null;
+  label: WispCanaryLabel | null;
+}
+
+/** One suspension (an unacknowledged adverse or unconfirmed attempt) in the canary window. */
+export interface WispCanarySuspensionItem {
+  intentId: string;
+  kind: WispAcknowledgeKind;
+  /** ISO 8601. */
+  adverseAt: string;
+  /** ISO 8601, or null while open. */
+  acknowledgedAt: string | null;
+  hoursToAcknowledge: number | null;
+  breached: boolean;
+  /** Opened before the window start (`from`). */
+  openBeforeFrom: boolean;
+}
+
+/** `GET` canary report for one org, operation and grant over `[from, to]`. */
+export interface WispCanaryReportDto {
+  orgId: string;
+  opKey: string;
+  grantId: string;
+  /** ISO 8601. */
+  from: string;
+  to: string;
+  asOf: string;
+  /** Attempts the grant authorised in the window (the cohort the numbers describe). */
+  cohort: number;
+  /** (1) Proven holds against the bar. */
+  provenHolds: WispCanaryNumber & { bar: number };
+  /** (2) Attempts Breeze's policy authorised. */
+  authorized: WispCanaryNumber;
+  /** (3) Authorised attempts that were claimed for sending. */
+  claimed: WispCanaryNumber;
+  /** (4) Claimed attempts the device reported a result for. */
+  deviceResult: WispCanaryNumber;
+  /** (5) Sent attempts whose fix held (a proven hold). */
+  provenHold: WispCanaryNumber;
+  /** (6) Attempts the socket accepted. */
+  socketAccepted: WispCanaryNumber;
+  /** (7) Authorised attempts never sent. */
+  notSent: WispCanaryNumber;
+  /** (7a) Attempts that ended "could not confirm". */
+  couldNotConfirm: WispCanaryNumber;
+  /** (8) Authorised attempts withdrawn before sending. */
+  withdrawn: WispCanaryNumber;
+  withdrawnByReason: Partial<Record<WispWithdrawalReason, number>>;
+  /** (9) Device timeouts. */
+  deviceTimeouts: WispCanaryNumber;
+  /** (10) The ask sample: eligible attempts handed to a person to compare. */
+  askSample: {
+    sampled: WispCanaryNumber;
+    approved: number;
+    declined: number;
+    expired: number;
+    pending: number;
+    noApprover: number;
+    notSampled: number;
+  };
+  /** (11) Proposals handed to a person instead of acted on. */
+  handedToPerson: WispCanaryNumber;
+  handedToPersonByReason: Partial<Record<WispUnattendedRefusalReason, number>>;
+  /** (12) Suspensions and acknowledgement times. */
+  suspensions: { items: WispCanarySuspensionItem[]; breaches: number };
+  /** (12a) Promotions ended by a late failure. */
+  lateFailureRevocations: WispCanaryNumber;
+  /** (13) Proposals Wisp made anyway, and exposure and audit completeness. */
+  proposedAnyway: WispCanaryNumber;
+  exposureUsed: WispCanaryNumber;
+  auditComplete: WispCanaryNumber;
+}
+
+export type WispCanaryReportResponse = WispCanaryReportDto | { withheld: 'site_restricted' };

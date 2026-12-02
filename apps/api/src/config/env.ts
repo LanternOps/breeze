@@ -409,6 +409,76 @@ export function wispEvidenceEnabled(): boolean {
 }
 
 /**
+ * Wisp autonomy ladder W03b (#12956, plan D13): the acting flag. One of the
+ * three switches `wispActingAvailable` needs; on its own it arms nothing.
+ * Default OFF, read at CALL time.
+ */
+export function wispAssessmentActEnabled(): boolean {
+  return envFlag('BREEZE_WISP_ASSESSMENT_ACT_ENABLED', false);
+}
+
+const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * W03b (#12956, plan D13): the organizations Wisp may act in, from
+ * BREEZE_WISP_ACT_ORG_IDS (comma-separated UUIDs). Trimmed and lower-cased;
+ * an entry that is not a canonical UUID is ignored here (config/validate.ts
+ * refuses it at boot). Empty or absent → empty set. Read at CALL time.
+ */
+export function wispActOrgIds(): ReadonlySet<string> {
+  const raw = process.env.BREEZE_WISP_ACT_ORG_IDS;
+  const ids = new Set<string>();
+  if (!raw) return ids;
+  for (const entry of raw.split(',')) {
+    const id = entry.trim().toLowerCase();
+    if (CANONICAL_UUID.test(id)) ids.add(id);
+  }
+  return ids;
+}
+
+export type WispActingAvailability = 'available' | 'off' | 'org_not_listed';
+
+/**
+ * W03b (#12956, plan D13): why Wisp may or may not act in `orgId`. 'off'
+ * unless the evidence flag (which needs Wisp on), the acting flag and the
+ * global policy-decide flag are all on; then 'org_not_listed' unless the org
+ * is in BREEZE_WISP_ACT_ORG_IDS. Every input is read at CALL time (B28).
+ */
+export function wispActingAvailability(orgId: string): WispActingAvailability {
+  if (!(wispEvidenceEnabled() && wispAssessmentActEnabled() && policyDecideEnabled())) return 'off';
+  if (!wispActOrgIds().has(orgId.trim().toLowerCase())) return 'org_not_listed';
+  return 'available';
+}
+
+/**
+ * W03b (#12956, plan D13, B11): THE one availability predicate for Wisp
+ * acting. Grant selection (both grant serialisers), preview, refresh, the
+ * decision and the last check all ask this, keyed on the TARGET org (the org
+ * the grant reaches / the run's org) — never a copy of the rule. Read at CALL
+ * time, so a changed setting is seen by the next call in a running process.
+ * Self-hosted is unaffected: every input defaults off, and the evidence flag
+ * needs a hosted deployment.
+ */
+export function wispActingAvailable(orgId: string): boolean {
+  return wispActingAvailability(orgId) === 'available';
+}
+
+/** The four acting inputs, for the one start-up log line of every API and worker process (plan D13, S1). */
+export function wispActingInputsSummary(): {
+  evidence: boolean;
+  act: boolean;
+  policyDecide: boolean;
+  actOrgIds: string[];
+} {
+  return {
+    evidence: wispEvidenceEnabled(),
+    act: wispAssessmentActEnabled(),
+    policyDecide: policyDecideEnabled(),
+    actOrgIds: [...wispActOrgIds()],
+  };
+}
+
+/**
  * EDR response actions (#8167 W03) — the SERVER-WIDE kill switch. Default ON:
  * the per-connection `edr_connections.actions_enabled` opt-in (default OFF,
  * partner admin + MFA) is the real gate, and an env default of OFF would make

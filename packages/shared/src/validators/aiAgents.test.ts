@@ -10,6 +10,8 @@ import {
   createAiAgentSchema,
   previewAiAgentSchema,
   updateAiAgentSchema,
+  aiAgentActAssetsPatchSchema,
+  wispLiteralServiceNameSchema,
 } from './aiAgents';
 import { retiredAiModelFieldMessage } from './retiredAiModelFields';
 import {
@@ -707,5 +709,33 @@ describe('agent policy model string is retired (W08, #7606)', () => {
   it('create / update without model still parse and have no model key', () => {
     expect(createAiAgentSchema.parse({ kind: 'triage', name: 'T' })).not.toHaveProperty('model');
     expect(updateAiAgentSchema.parse({ name: 'x' })).not.toHaveProperty('model');
+  });
+});
+
+describe('actAssets Wisp restart fields (W03b, C6)', () => {
+  it('accepts a literal service list and an empty list', () => {
+    expect(aiAgentActAssetsPatchSchema.parse({ wispActAllowed: true, wispRestartServiceNames: ['nginx', 'Spooler'] }))
+      .toEqual({ wispActAllowed: true, wispRestartServiceNames: ['nginx', 'Spooler'] });
+    expect(aiAgentActAssetsPatchSchema.parse({ wispRestartServiceNames: [] }).wispRestartServiceNames).toEqual([]);
+  });
+
+  it('rejects wildcards, 21 entries and the agent own name', () => {
+    expect(aiAgentActAssetsPatchSchema.safeParse({ wispRestartServiceNames: ['*'] }).success).toBe(false);
+    expect(aiAgentActAssetsPatchSchema.safeParse({
+      wispRestartServiceNames: Array.from({ length: 21 }, (_, i) => `svc${i}`),
+    }).success).toBe(false);
+    expect(aiAgentActAssetsPatchSchema.safeParse({
+      wispRestartServiceNames: Array.from({ length: 20 }, (_, i) => `svc${i}`),
+    }).success).toBe(true);
+    expect(aiAgentActAssetsPatchSchema.safeParse({ wispRestartServiceNames: ['BreezeAgent'] }).success).toBe(false);
+    expect(wispLiteralServiceNameSchema.safeParse('breeze-agent.service').success).toBe(false);
+  });
+
+  it('a partial patch with only wispActAllowed is accepted and nothing is defaulted in', () => {
+    expect(aiAgentActAssetsPatchSchema.parse({ wispActAllowed: false })).toEqual({ wispActAllowed: false });
+    const full = aiAgentActAssetsSchema.parse({});
+    expect(full).toEqual({ scriptIds: [], supervisedActionKeys: [] });
+    expect('wispActAllowed' in full).toBe(false);
+    expect('wispRestartServiceNames' in full).toBe(false);
   });
 });
