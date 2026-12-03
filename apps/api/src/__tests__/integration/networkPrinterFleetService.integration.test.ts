@@ -1,0 +1,233 @@
+/**
+ * Printer supplies W02 (#13018, spec §6 and §7): the fleet and usage read model on real Postgres. Fixtures are written
+ * through the admin connection; every read runs on the breeze_app pool inside an org access context, so RLS is live
+ * underneath the explicit org predicates the service carries.
+ */
+import './setup';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { inArray } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
+import type { PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared';
+import { withDbAccessContext } from '../../db';
+import {
+  discoveredAssets,
+  networkPrinterDailyReadings,
+  networkPrinters,
+  networkPrinterSupplies,
+  networkPrinterSupplyDailyReadings,
+  snmpDevices,
+} from '../../db/schema';
+import { loadPrinterFleet, loadPrinterUsage, type PrinterReadScope } from '../../services/networkPrinterFleet';
+import { createOrganization, createPartner, createSite } from './db-utils';
+import { getTestDb } from './setup';
+import { orgContext } from './topology-fixtures';
+
+const DAY_MS = 86_400_000;
+const today = new Date().toISOString().slice(0, 10);
+const day = (offset: number) => new Date(Date.parse(`${today}T00:00:00Z`) + offset * DAY_MS).toISOString().slice(0, 10);
+const ago = (days: number) => new Date(Date.now() - days * DAY_MS);
+
+const USAGE_FROM = day(-29);
+const USAGE_TO = day(-3);
+
+function scopeFor(orgIds: string[]): PrinterReadScope {
+  return { orgCondition: (column: PgColumn) => inArray(column, orgIds), orgId: null, siteId: null, allowedSiteIds: undefined };
+}
+
+let ipSeq = 10;
+async function asset(orgId: string, siteId: string, label: string, opts: { type?: 'printer' | 'unknown'; dismissed?: boolean } = {}) {
+  const [row] = await getTestDb().insert(discoveredAssets).values({
+    orgId, siteId, label, ipAddress: `10.20.0.${ipSeq++}`,
+    assetType: opts.type ?? 'printer',
+    approvalStatus: opts.dismissed ? 'dismissed' : 'pending',
+  }).returning({ id: discoveredAssets.id });
+  return row!.id;
+}
+
+async function enroll(orgId: string, assetId: string, opts: { active?: boolean; polledAt?: Date; createdAt?: Date } = {}) {
+  const [row] = await getTestDb().insert(snmpDevices).values({
+    orgId, assetId, name: 'printer', ipAddress: '10.20.0.1', snmpVersion: 'v2c',
+    isActive: opts.active ?? true, lastStatus: 'online', lastPolled: opts.polledAt ?? new Date(),
+    createdAt: opts.createdAt ?? new Date(),
+  }).returning({ id: snmpDevices.id });
+  return row!.id;
+}
+
+async function printer(orgId: string, snmpDeviceId: string, opts: { serial?: string | null; lifeCount?: number | null; observedAt?: Date } = {}) {
+  const observedAt = opts.observedAt ?? new Date();
+  await getTestDb().insert(networkPrinters).values({
+    snmpDeviceId, orgId, serialNumber: opts.serial ?? null, lifeCount: opts.lifeCount ?? null,
+    firstReadingAt: ago(60), observedAt,
+  });
+}
+
+async function supply(orgId: string, snmpDeviceId: string, instance: string, s: {
+  description?: string; colorant?: string; level: number; max?: number; observedAt?: Date;
+}) {
+  await getTestDb().insert(networkPrinterSupplies).values({
+    snmpDeviceId, orgId, supplyInstance: instance, supplyType: 3, description: s.description ?? null,
+    colorant: s.colorant ?? null, level: s.level, maxCapacity: s.max ?? 100,
+    firstSeenAt: ago(60), observedAt: s.observedAt ?? new Date(),
+  });
+}
+
+async function counts(orgId: string, snmpDeviceId: string, serial: string | null, points: Array<[number, number]>) {
+  await getTestDb().insert(networkPrinterDailyReadings).values(points.map(([offset, lifeCount]) => ({
+    snmpDeviceId, orgId, readingDate: day(offset), lifeCount, serialNumber: serial,
+  })));
+}
+
+async function levels(orgId: string, snmpDeviceId: string, instance: string, points: Array<[number, number]>) {
+  await getTestDb().insert(networkPrinterSupplyDailyReadings).values(points.map(([offset, level]) => ({
+    snmpDeviceId, orgId, supplyInstance: instance, readingDate: day(offset), level, maxCapacity: 100,
+  })));
+}
+
+let orgId: string;
+let fleet: PrinterFleetResponse;
+let usage: PrinterUsageResponse;
+
+async function seed() {
+  const partner = await createPartner();
+  const org = await createOrganization({ partnerId: partner.id, name: 'Acme' });
+  const site = await createSite({ orgId: org.id, name: 'HQ' });
+  orgId = org.id;
+  const s = site.id;
+
+  await asset(orgId, s, 'Epson');
+  await asset(orgId, s, 'Dismissed', { dismissed: true });
+
+  const paused = await enroll(orgId, await asset(orgId, s, 'Paused HP'), { active: false, polledAt: ago(3) });
+  await printer(orgId, paused, { serial: 'P1', lifeCount: 600, observedAt: ago(3) });
+  await supply(orgId, paused, '1.1', { description: 'Black Toner', colorant: 'black', level: 50, observedAt: ago(3) });
+  await counts(orgId, paused, 'P1', [[-30, 500], [-10, 600]]);
+
+  const canon = await enroll(orgId, await asset(orgId, s, 'Canon MFP', { type: 'unknown' }));
+  await printer(orgId, canon, { serial: 'C1', lifeCount: 42 });
+  await supply(orgId, canon, '1.1', { description: 'Black Toner', colorant: 'black', level: 80 });
+
+  const hp = await enroll(orgId, await asset(orgId, s, 'HP M479'));
+  await printer(orgId, hp, { serial: 'HPM479', lifeCount: 1300 });
+  await supply(orgId, hp, '1.1', { description: 'Black Toner', colorant: 'black', level: 80 });
+  await supply(orgId, hp, '1.2', { description: 'Cyan Toner', colorant: 'cyan', level: 12 });
+  await supply(orgId, hp, '1.3', { description: 'Magenta Toner', colorant: 'magenta', level: 70 });
+  await supply(orgId, hp, '1.4', { description: 'Yellow Toner', colorant: 'yellow', level: 75 });
+  await supply(orgId, hp, '1.9', { description: 'Old Slot', level: 40, observedAt: ago(2) });
+  await levels(orgId, hp, '1.1', [[-21, 80], [0, 80]]);
+  // Replaced on day -21 (5 % -> 34 %), then 34 % -> 23 % -> 12 % over 21 days ending today.
+  await levels(orgId, hp, '1.2', [[-22, 5], [-21, 34], [-11, 23], [0, 12]]);
+  await counts(orgId, hp, 'HPM479', [[-30, 1000], [-10, 1150], [0, 1300]]);
+
+  const noCounter = await enroll(orgId, await asset(orgId, s, 'No Counter'));
+  await printer(orgId, noCounter, { serial: 'NC1', lifeCount: null });
+  await supply(orgId, noCounter, '1.1', { description: 'Black Toner', level: 60 });
+
+  const mergedAsset = await asset(orgId, s, 'Merged HP');
+  for (const createdAt of [ago(40), ago(20)]) {
+    const e = await enroll(orgId, mergedAsset, { createdAt });
+    await printer(orgId, e, { serial: 'M1', lifeCount: 1300 });
+    await supply(orgId, e, '1.1', { description: 'Black Toner', level: 90 });
+    await counts(orgId, e, 'M1', [[-30, 1000], [-5, 1300]]);
+  }
+
+  const twoSerials = await asset(orgId, s, 'Two Serials');
+  const [ea, eb] = [await enroll(orgId, twoSerials, { createdAt: ago(40) }), await enroll(orgId, twoSerials, { createdAt: ago(20) })];
+  await printer(orgId, ea, { serial: 'A', lifeCount: 200 });
+  await printer(orgId, eb, { serial: 'B', lifeCount: 5100 });
+  await counts(orgId, ea, 'A', [[-30, 100], [-5, 200]]);
+  await counts(orgId, eb, 'B', [[-30, 5000], [-5, 5100]]);
+
+  const brandNew = await enroll(orgId, await asset(orgId, s, 'Brand New'));
+  await printer(orgId, brandNew, { serial: 'BN1', lifeCount: 30 });
+  await supply(orgId, brandNew, '1.1', { description: 'Black Toner', level: 90 });
+  await counts(orgId, brandNew, 'BN1', [[-2, 10], [-1, 20], [0, 30]]);
+
+  // Another partner's not-monitored printer: it would add one to notMonitored if the scope leaked.
+  const foreignPartner = await createPartner();
+  const foreignOrg = await createOrganization({ partnerId: foreignPartner.id });
+  const foreignSite = await createSite({ orgId: foreignOrg.id });
+  await asset(foreignOrg.id, foreignSite.id, 'Foreign Epson');
+}
+
+const asAcme = <T>(work: () => Promise<T>) => withDbAccessContext(orgContext(orgId), work);
+const row = (name: string) => {
+  const found = fleet.printers.find((p) => p.name === name);
+  if (!found) throw new Error(`no fleet row named ${name}`);
+  return found;
+};
+const names = () => fleet.printers.map((p) => p.name);
+const usageRows = (name: string) => usage.orgs.flatMap((o) => o.printers).filter((r) => r.name === name);
+const usageRow = (name: string) => {
+  const rows = usageRows(name);
+  if (rows.length === 0) throw new Error(`no usage row named ${name}`);
+  return rows[0]!;
+};
+const usageNames = () => usage.orgs.flatMap((o) => o.printers).map((r) => r.name);
+
+describe('networkPrinterFleet service', () => {
+  beforeEach(async () => {
+    await seed();
+    const scope = scopeFor([orgId]);
+    fleet = await asAcme(() => loadPrinterFleet(scope));
+    usage = await asAcme(() => loadPrinterUsage(scope, { from: USAGE_FROM, to: USAGE_TO }));
+  });
+
+  it('lists a discovered printer with no enrollment as not_monitored', async () => {
+    expect(row('Epson')).toMatchObject({ state: 'not_monitored', supplies: [], pages30d: null });
+  });
+
+  it('shows a paused enrollment with data as not_reporting with its last supplies', async () => {
+    expect(row('Paused HP')).toMatchObject({ state: 'not_reporting', stateReason: 'paused' });
+    expect(row('Paused HP').supplies).toHaveLength(1);
+  });
+
+  it('includes a device typed unknown once it has printer data, and omits a dismissed printer', async () => {
+    expect(names()).toContain('Canon MFP');
+    expect(names()).not.toContain('Dismissed');
+  });
+
+  it('does not multiply pages by the number of supplies', async () => {
+    // 4 supplies, counts 1000 on today-30 and 1300 today
+    expect(row('HP M479')).toMatchObject({ pages30d: 300, pages30dPartial: false });
+  });
+
+  it('reports no pages for a printer with no counter', async () => {
+    expect(row('No Counter').pages30d).toBeNull();
+  });
+
+  it('hides a supply not seen for a day while the printer still reports', async () => {
+    expect(row('HP M479').supplies.map((s) => s.instance)).not.toContain('1.9');
+  });
+
+  it('computes low state, estimate and summary', async () => {
+    // cyan 34 % -> 23 % -> 12 % over 21 days ending today
+    expect(row('HP M479').state).toBe('low');
+    expect(row('HP M479').supplies.find((s) => s.colorant === 'cyan'))
+      .toMatchObject({ percent: 12, levelState: 'numeric', runsOutInDays: 11, estimateBasis: { fromPercent: 34, toPercent: 12, spanDays: 21 } });
+    expect(fleet.summary).toMatchObject({ low: 1, runsOutSoon: 1, notMonitored: 1 });
+  });
+
+  it('sets truncated at the cap', async () => {
+    const scope = scopeFor([orgId]);
+    expect((await asAcme(() => loadPrinterFleet(scope, { maxRows: 2 }))).truncated).toBe(true);
+  });
+
+  it('usage counts a printer polled by two enrollments once', async () => {
+    // two enrollments on one asset, same serial, same daily counts 1000 -> 1300
+    expect(usageRow('Merged HP')).toMatchObject({ pages: 300 });
+    expect(usageRows('Merged HP')).toHaveLength(1);
+  });
+
+  it('usage keeps two serials on one asset apart', async () => {
+    expect(usageRows('Two Serials').map((r) => r.serialNumber).sort()).toEqual(['A', 'B']);
+  });
+
+  it('usage includes a paused printer and omits one whose readings start after the window', async () => {
+    expect(usageNames()).toContain('Paused HP');
+    expect(usageNames()).not.toContain('Brand New');
+  });
+
+  it('usage reports a replacement inside the window with its label', async () => {
+    expect(usageRow('HP M479').replaced).toEqual([{ label: 'Cyan Toner', on: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }]);
+  });
+});
