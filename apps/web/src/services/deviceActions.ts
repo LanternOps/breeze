@@ -544,9 +544,9 @@ export type LiveSession = {
   idleMinutes: number | null;
   /**
    * The Windows console at the sign-in screen: nobody is signed in and
-   * `username` is ''. A desktop target (connecting shows the sign-in screen),
-   * never a script target. Absent from agents older than #13072, which never
-   * list that session.
+   * `username` is ''. A desktop target (connecting shows the sign-in screen);
+   * script pickers leave it out via `scriptTargetSessions`. Absent from agents
+   * older than #13072, which never list that session.
    */
   signInScreen?: boolean;
 };

@@ -18,9 +18,10 @@ import (
 // working over RDP wants that administrator's desktop (#8434, reporter test
 // 3). An explicitly targeted session never reaches this. To reach the console
 // at the sign-in screen instead, the technician picks it in the viewer's
-// session switcher or the web session picker: list_sessions lists it, marked
-// signInScreen (sessionbroker.BuildSessionInfoItems; before #13072 it was
-// dropped with the user-less RDP sessions and could not be picked).
+// session switcher or the web session picker; list_sessions lists it, marked
+// signInScreen. The console-at-sign-in test below is the same rule as
+// sessionbroker.isSignInConsole, which picks that list entry; keep the two in
+// step.
 //
 // It applies only when exactly one active, signed-in RDP session exists, and
 // that session has a capture-capable helper. An active RDP session whose

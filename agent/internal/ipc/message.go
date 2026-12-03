@@ -770,10 +770,12 @@ type SessionInfoItem struct {
 	// SignInScreen marks the physical console session while nobody is signed
 	// in to it (the Windows sign-in screen); Username is then "". It is the
 	// only user-less session listed: pre-allocated RDP sessions with no user
-	// are dropped. A desktop connect to it captures the sign-in screen; it is
-	// not a script target (no user to run as). Omitted when false, so older
-	// servers and web clients see an unchanged shape for every other item
-	// (#13072).
+	// are dropped. A desktop connect to it captures the sign-in screen. With
+	// no user to run as it is no use as a script target; the web script
+	// pickers leave it out (nothing on the agent or API enforces that).
+	// Omitted when false, so every other item keeps its old shape. An older
+	// server passes the item itself through without the flag, as a session
+	// with an empty username (#13072).
 	SignInScreen bool `json:"signInScreen,omitempty"`
 }
 

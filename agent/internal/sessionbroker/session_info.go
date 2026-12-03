@@ -20,9 +20,12 @@ const maxSessionIdleMinutes = 10080
 // screen, marked SignInScreen, so a technician can connect to a host nobody
 // has signed in to since a reboot (#13072). consoleSessionID is the
 // WTSGetActiveConsoleSessionId result (SignInConsoleSessionID); "" or "0"
-// means unknown and keeps the old behavior. The session id is the only
-// reliable tell: a session with no client attached reports protocol 0 and so
-// Type "console", whether it is the console or a pre-allocated RDP session.
+// means unknown and keeps the old behavior. Type is no tell: the detector
+// types every session whose WTSClientProtocolType is not RDP as "console",
+// and a disconnected RDP session reverts to protocol 0 (see
+// retainDisconnectedSystemHelper). A pre-allocated RDP session with no client
+// attached presumably reports 0 as well. The console session id is reliable
+// either way.
 func BuildSessionInfoItems(detected []DetectedSession, helperByWinSession map[string]bool, consoleSessionID string) []ipc.SessionInfoItem {
 	items := make([]ipc.SessionInfoItem, 0, len(detected))
 	for _, ds := range detected {
@@ -65,7 +68,8 @@ func BuildSessionInfoItems(detected []DetectedSession, helperByWinSession map[st
 
 // isSignInConsole reports whether a session with an empty username is the
 // physical console showing the sign-in screen. It mirrors the console test in
-// heartbeat.activeRemoteSessionOverSignInConsole: a username that could not
+// heartbeat.activeRemoteSessionOverSignInConsole (keep the two in step): a
+// username that could not
 // be read is not "nobody signed in", and a disconnected console is not
 // showing the sign-in screen.
 func isSignInConsole(ds DetectedSession, consoleSessionID string) bool {

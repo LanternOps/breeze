@@ -42,9 +42,10 @@ func TestBuildSessionInfoItemsNilHelperMap(t *testing.T) {
 // rdsHostAfterReboot is what the Windows detector reports on an RD Session
 // Host that nobody has signed in to since a reboot: the services session, the
 // console (session 1) at the sign-in screen, and pre-allocated RDP sessions
-// with no user. A session with no client attached reports
-// WTSClientProtocolType 0, which the detector types "console" (#2911 found the
-// same for disconnected RDP sessions), so only the console session id tells
+// with no user. Session 2 is typed "console": a session whose
+// WTSClientProtocolType is 0 is, and disconnected RDP sessions revert to 0
+// (helper_key.go retainDisconnectedSystemHelper); a pre-allocated one with no
+// client attached is assumed to as well. Only the console session id tells
 // the real console apart (#13072).
 func rdsHostAfterReboot() []DetectedSession {
 	return []DetectedSession{
