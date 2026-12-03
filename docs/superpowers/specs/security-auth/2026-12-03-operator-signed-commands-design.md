@@ -335,7 +335,8 @@ keeps running (Goals 3 and 4).
 1. **Audit-only agent core:** canonical format freeze with golden vectors (Go + TS), tier table,
    pin, gate in `audit`, high-water time, identity pin, updater floor and watchdog check in
    report-only form; wired for `script` first. Until wave 8, a bundle whose mode is `enforce` is
-   pinned but run as `audit`, and the agent says so in its audit report (§6 step 6).
+   pinned but run as `audit`, and the agent says so in its audit report (§6 step 6). Until wave 3
+   stores audit reports on the server, they go to the agent's local log only.
 2. **Mobile app:** separate signing key, render-then-sign, QR key-add, fingerprint view
    (critical path: app-store review).
 3. **API:** tables, attachment on queue **and** direct-push paths, audit reports stored on the
