@@ -13,7 +13,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 Wisp is a triage companion that works on behalf of one person. Once that person turns it on, Wisp keeps an eye on the estate they are allowed to see, notices things that need a human (a cluster of alerts, a stalled ticket, a failing patch ring), and tells them about it. It remembers preferences and decisions so it nags less over time, and it can hand focused jobs to specialists.
 
-Wisp never has more authority than the person it works for. It acts inside a **grant** that snapshots that person's reach, and it cannot widen it. **A person sets how far Wisp may go. Wisp cannot raise its own level.** By default, anything that changes something in the world goes through the same approval cards you already use on web and mobile. Two things let Wisp go further without a card, and a person turns on each one: [Unattended reads](#unattended-reads), and a higher level under [How far Wisp may go](#how-far-wisp-may-go). No higher level is available to customers yet. Wisp's own bookkeeping (notes, concerns, check-ins) runs without a card.
+Wisp never has more authority than the person it works for. It acts inside a **grant** that snapshots that person's reach, and it cannot widen it. By default, anything that changes something in the world goes through the same approval cards you already use on web and mobile. Two things let Wisp go further without a card, and a person turns on each one: [Unattended reads](#unattended-reads), and a higher level under [How far Wisp may go](#how-far-wisp-may-go). No higher level is available to customers yet. Wisp's own bookkeeping (notes, concerns, check-ins) runs without a card.
 
 Wisp threads open at `/ai/wisp/thread/<id>`. Under an active grant the docked Breeze AI side panel speaks as Wisp (there is no toggle; see [Where you talk to Wisp](#where-you-talk-to-wisp)), and the **Wisp** entry in the AI section of the navigation opens the [Wisp home](#the-wisp-home).
 
@@ -150,7 +150,7 @@ A grant can be **paused** rather than ended. You can pause and resume it yoursel
 |---|---|---|
 | Reads anything you may see. Drafts ticket replies. Nudges you. Opens a ticket from an alert that an existing rule already turns into a ticket. Re-runs a check. Runs an enabled sweep, or an on-demand assessment you ask for in chat. Stages work in a sandbox. | Sends anything to a client contact. Closes or reassigns tickets. Applies or edits a configuration policy. Runs a script on a device. Changes alert thresholds. Anything billing. Anything that grants access. | Acts outside the authority of the person it works for. Lets a sub-agent exceed that authority. |
 
-"Asks first" means an approval card in the Approvals inbox, on web and mobile. At the default level, Ask first, approving is a decision by a person and Wisp cannot approve for itself. A person can set a higher level for one narrow kind of fix; see [How far Wisp may go](#how-far-wisp-may-go).
+"Asks first" means an approval card in the Approvals inbox, on web and mobile. At the default level, Ask first, approving is a decision by a person and Wisp cannot approve for itself. A higher level, not yet available to customers, covers one narrow kind of fix; see [How far Wisp may go](#how-far-wisp-may-go).
 
 ### Unattended reads
 
@@ -174,7 +174,7 @@ When one of Wisp's background checks finds a problem, it can propose a fix. Wisp
 | Level | What happens to a proposed fix | Who can set it |
 |---|---|---|
 | **Record only** | Wisp records what it would do and sends nothing. The concern shows "Wisp would do this (not sent)". | You, on your own grant. No verification. |
-| **Ask first** | Every fix becomes an approval card for a person. This is the default. | You, on your own grant. No verification. |
+| **Ask first** | Every fix becomes an approval card for a person. If nobody in the organization can approve it, it is recorded and not sent. This is the default. | You, on your own grant. No verification. |
 | **Act within policy** | For one kind of fix that has earned trust in the organization, Breeze's policy may accept it without a person. Every other fix still becomes a card. | You, on your own grant, after you verify again with a second factor. The AI agent policy must also allow it. |
 | **Full auto** | Not selectable. The level list shows it as "Not available yet". | Nobody. |
 
@@ -196,29 +196,29 @@ Breeze's policy accepts a restart without a person only when all of these hold:
 - Your grant is at Act within policy, and the grant is active.
 - The AI agent policy allows Wisp to act in that organization, and the service is on the policy's list.
 - Two different people have promoted restarting a service in that organization. A promotion needs a run of Wisp's own proposed restarts that were seen to hold. Only people who can manage AI agents can request or remove one.
-- Monitoring saw the service stopped shortly before. The restart is for one named service on one device, on Windows or Linux.
+- Monitoring saw the service stopped within the last ten minutes. The restart is for one named service on one device, on Windows or Linux.
 - If Wisp restarted the same service on that device before, that restart was seen to hold, and the result is at least 24 hours old.
 - No standing instruction says not to do it.
 
-If policy has not accepted the card within two minutes of its creation, only a person can. A restart is sent about four minutes after it was proposed at the latest.
+If policy has not accepted the card within two minutes of its creation, only a person can. A restart that policy accepts is sent within about four minutes of the proposal, or not at all. A person can still approve the card.
 
 ### Brakes that stay on
 
 These apply at every level that can act:
 
-- **Emergency stop.** Breeze has a platform-wide AI kill switch. While it is on, no restart is sent on its own, including one that policy already accepted and that is waiting to go. A restart that has already left Breeze for the device cannot be recalled.
-- **Pause or lower the grant.** Pausing or revoking the grant, or lowering the level, stops a restart that has not been sent yet. So does a partner administrator turning Wisp off for the company.
-- **Limits.** Wisp makes at most one restart per check, and at most one per device in 24 hours. Fleet-wide and daily limits from the AI agent policy also apply. Past a limit, the fix goes to a person.
+- **Emergency stop.** Breeze operators have a platform-wide AI kill switch. While it is on, no restart is sent on its own, including one that policy already accepted and that is waiting to go. A restart that has already left Breeze for the device cannot be recalled.
+- **Pause or lower the grant.** Pausing or revoking the grant, or lowering the level, stops a restart that has not been sent yet. A partner administrator turning Wisp off for the company stops it too, unless the change lands in the last moments before the send.
+- **Limits.** Wisp makes at most one restart per check, and at most one per device in 24 hours. Fleet-wide and daily limits from the AI agent policy also apply. Past a limit when policy decides, the fix goes to a person. If a limit is reached after policy accepted it, the restart is withdrawn and not sent, and the concern says why.
 - **Two-person promotion.** One person cannot promote a fix alone. A promotion ends when a later Wisp restart fails or does not hold. Two people have to promote it again on new evidence.
-- **A last check before sending.** Just before the restart is sent, Breeze checks again: the kill switch, the grant and its level, the AI agent policy, the promotion, standing instructions, the limits, whether the device is online and whether the service is still stopped. If any check fails, nothing is sent and the concern says why in words.
+- **A last check before sending.** Just before the restart is sent, Breeze checks again: the kill switch, the grant and its level, the AI agent policy, the promotion, standing instructions, the limits, whether the device is online and whether the service is still stopped. If any check fails, nothing is sent and the concern says why in words. The kill switch and your grant are enforced right up to the send. A change to the other items in the last moments before the send may not be seen.
 - **Suspension.** If a restart fails after it was sent, does not hold because the problem came back, or Breeze cannot confirm whether it ran, Wisp stops acting on its own on that kind of fix in that organization. It stays stopped until a person who can manage AI agents acknowledges the failure with a second factor. A restart Breeze could not confirm, which the device later reports as failed, also ends the promotion.
 - **What is never eligible.** Anything other than restarting a listed service always goes to a person. That includes sending to a client contact, closing or reassigning tickets, configuration policy, scripts, alert thresholds, billing and anything that grants access. So does a fix that names more than one device.
 
 ### What you see
 
-- **Concern card.** The card reads from the one proposal record: "Wisp would do this (not sent)", "Wisp proposes", "Wisp did this on its own under your policy", with "It held", "It did not hold: the problem came back" or "Breeze could not tell whether it held". A restart that was not sent says so, for example "Wisp did not do this" with the reason, or "Wisp could not confirm whether this ran".
+- **Concern card.** The card reads from the one proposal record: "Wisp would do this (not sent)", "Wisp proposes", "Wisp did this on its own under your policy", with "It held", "It did not hold: the problem came back" or "Breeze could not tell whether it held". A restart that was not sent says so, for example "Wisp did not restart" the service with the reason, or "Wisp could not confirm whether this restart ran".
 - **Approvals.** A card can reach the Approvals inbox and then be handled by policy. It then shows as a read-only entry: "Handled by Wisp under your policy, in progress."
-- **After-action post.** Each action Wisp takes on its own is posted to the Wisp thread. The post says the action was initiated by policy, and names the grant, the level and the outcome. A policy decision is never shown as a person's approval. The morning brief says how many times Wisp acted without asking.
+- **After-action post.** Each action Wisp takes on its own is recorded in the audit log, and posted to the Wisp thread while your grant is active. The post says the action was initiated by policy, and names the grant, the level and the outcome. A policy decision is never shown as a person's approval. The morning brief says how many times Wisp acted without asking.
 - **Trust report.** The **What Wisp proposed** section of the AI impact page counts, per organization, how many fixes were proposed, not sent, approved by a person, approved by policy, denied, done, failed, held and did not hold. It also lists **Paused fixes**, where you acknowledge failures, and shows promotion progress. Read it before you let Wisp do more.
 
 ## Turning Wisp off for your company
