@@ -1665,6 +1665,128 @@ describe('sendTicketDraft (P2-4, #4191, Task A10)', () => {
   });
 });
 
+describe('sendTicketDraft \u2014 draft outcome (W01, #12384)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    valuesMock.mockClear();
+    setMock.mockClear();
+  });
+
+  function queueTicketAndDraft(content: string) {
+    dbMocks.selectResult
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'open', firstResponseAt: new Date() }])
+      .mockResolvedValueOnce([{ id: 'draft-1', ticketId: 't-1', kind: 'reply', state: 'active', content }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1' }]);
+    dbMocks.updateReturning.mockResolvedValue([{ id: 'draft-1' }]);
+  }
+
+  it('an untouched draft re-posted with CRLF and trailing space records sent_unedited and the source draft', async () => {
+    queueTicketAndDraft('Hi,\nwhich printer?');
+    await sendTicketDraft('t-1', 'draft-1', 'Hi,\r\nwhich printer? ', actor);
+    expect(valuesMock.mock.calls[0]![0]).toMatchObject({ sourceDraftId: 'draft-1' });
+    const set = setMock.mock.calls[0]![0];
+    expect(set).toMatchObject({ state: 'consumed', outcome: 'sent_unedited', outcomeBy: 'u-1', editSimilarity: null });
+    expect(set.outcomeAt).toBeInstanceOf(Date);
+    expect(set.outcomeAt).toBe(set.consumedAt);
+  });
+
+  it('an edited send records sent_edited with a similarity in 0..1', async () => {
+    queueTicketAndDraft('Draft body');
+    await sendTicketDraft('t-1', 'draft-1', 'Edited body', actor);
+    const set = setMock.mock.calls[0]![0];
+    expect(set.outcome).toBe('sent_edited');
+    expect(set.editSimilarity).toBeGreaterThanOrEqual(0);
+    expect(set.editSimilarity).toBeLessThan(1);
+  });
+
+  it('a send with no content override is sent_unedited', async () => {
+    queueTicketAndDraft('Draft body');
+    await sendTicketDraft('t-1', 'draft-1', undefined, actor);
+    expect(setMock.mock.calls[0]![0]).toMatchObject({ outcome: 'sent_unedited', editSimilarity: null });
+  });
+});
+
+describe('discardTicketDraft \u2014 draft outcome (W01, #12384)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setMock.mockClear();
+  });
+
+  it('records discarded with the user and time', async () => {
+    dbMocks.selectResult.mockResolvedValueOnce([{ id: 'draft-1', state: 'active' }]);
+    dbMocks.updateReturning.mockResolvedValueOnce([{ id: 'draft-1' }]);
+    await discardTicketDraft('t-1', 'draft-1', actor);
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
+      state: 'discarded', outcome: 'discarded', outcomeBy: 'u-1', outcomeAt: expect.any(Date),
+    }));
+  });
+
+  it('a non-user actor discards with outcomeBy null, not a refusal', async () => {
+    dbMocks.selectResult.mockResolvedValueOnce([{ id: 'draft-1', state: 'active' }]);
+    dbMocks.updateReturning.mockResolvedValueOnce([{ id: 'draft-1' }]);
+    await discardTicketDraft('t-1', 'draft-1', { kind: 'service_principal', principalId: 'sp-1', keyId: 'k-1', name: 'PSA sync' } as never);
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'discarded', outcomeBy: null }));
+  });
+});
+
+describe('changeTicketStatus \u2014 applied resolution note outcome (W01, #12384)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    valuesMock.mockClear();
+    setMock.mockClear();
+  });
+
+  function queueFullResolve() {
+    dbMocks.selectResult
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'open', resolvedAt: null }])
+      .mockResolvedValueOnce([{ id: 'draft-1', ticketId: 't-1', kind: 'resolution_note', state: 'active', content: 'AI-drafted note' }]);
+    dbMocks.updateReturning
+      .mockResolvedValueOnce([{ id: 't-1', status: 'resolved' }])
+      .mockResolvedValueOnce([{ id: 'draft-1' }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1' }]);
+  }
+
+  it('applying the AI resolution note unchanged records sent_unedited', async () => {
+    queueFullResolve();
+    await changeTicketStatus('t-1', { status: 'resolved' }, { aiDraftId: 'draft-1' }, actor);
+    const set = setMock.mock.calls[1]![0];
+    expect(set).toMatchObject({ state: 'consumed', outcome: 'sent_unedited', outcomeBy: 'u-1', editSimilarity: null });
+    expect(set.outcomeAt).toBeInstanceOf(Date);
+  });
+
+  it('an edited resolution note records sent_edited on the full transition', async () => {
+    queueFullResolve();
+    await changeTicketStatus('t-1', { status: 'resolved' }, { resolutionNote: 'Technician-edited note', aiDraftId: 'draft-1' }, actor);
+    const set = setMock.mock.calls[1]![0];
+    expect(set.outcome).toBe('sent_edited');
+    expect(set.editSimilarity).toBeGreaterThanOrEqual(0);
+    expect(set.editSimilarity).toBeLessThan(1);
+  });
+
+  // Preflight correction 1: the same-status resolve relabel path is the third
+  // consumeResolutionDraft call site.
+  it('the same-status resolve relabel path records the outcome too (edited and unedited)', async () => {
+    for (const [note, expected] of [[undefined, 'sent_unedited'], ['Technician relabel note', 'sent_edited']] as const) {
+      vi.clearAllMocks();
+      setMock.mockClear();
+      const ticket = { id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'resolved', statusId: 'old-status-id', resolvedAt: new Date('2026-08-01') };
+      dbMocks.selectResult
+        .mockResolvedValueOnce([ticket])
+        .mockResolvedValueOnce([{ id: 'draft-1', ticketId: 't-1', kind: 'resolution_note', state: 'active', content: 'AI relabel note' }]);
+      configMocks.getTicketStatusById.mockResolvedValueOnce({
+        id: 'new-status-id', partnerId: 'p-1', coreStatus: 'resolved', name: 'Resolved - Verified', isActive: true,
+      });
+      dbMocks.updateReturning
+        .mockResolvedValueOnce([{ ...ticket, statusId: 'new-status-id' }])
+        .mockResolvedValueOnce([{ id: 'draft-1' }]);
+      dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1' }]);
+
+      await changeTicketStatus('t-1', { statusId: 'new-status-id' }, { aiDraftId: 'draft-1', ...(note ? { resolutionNote: note } : {}) }, actor);
+      expect(setMock.mock.calls[1]![0]).toMatchObject({ state: 'consumed', outcome: expected, outcomeBy: 'u-1' });
+    }
+  });
+});
+
 describe('discardTicketDraft (P2-4, #4191, Task A10)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1676,7 +1798,7 @@ describe('discardTicketDraft (P2-4, #4191, Task A10)', () => {
     dbMocks.selectResult.mockResolvedValueOnce([{ id: 'draft-1', state: 'active' }]);
     dbMocks.updateReturning.mockResolvedValueOnce([{ id: 'draft-1' }]);
 
-    const result = await discardTicketDraft('t-1', 'draft-1');
+    const result = await discardTicketDraft('t-1', 'draft-1', actor);
     expect(result).toEqual({ id: 'draft-1' });
     expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ state: 'discarded' }));
   });
@@ -1684,7 +1806,7 @@ describe('discardTicketDraft (P2-4, #4191, Task A10)', () => {
   it('404s when the draft does not exist', async () => {
     dbMocks.selectResult.mockResolvedValueOnce([]);
 
-    const err = await discardTicketDraft('t-1', 'draft-1').catch(e => e);
+    const err = await discardTicketDraft('t-1', 'draft-1', actor).catch(e => e);
     expect(err).toBeInstanceOf(TicketServiceError);
     expect(err.status).toBe(404);
   });
@@ -1692,7 +1814,7 @@ describe('discardTicketDraft (P2-4, #4191, Task A10)', () => {
   it('409s when the draft is already consumed', async () => {
     dbMocks.selectResult.mockResolvedValueOnce([{ id: 'draft-1', state: 'consumed' }]);
 
-    const err = await discardTicketDraft('t-1', 'draft-1').catch(e => e);
+    const err = await discardTicketDraft('t-1', 'draft-1', actor).catch(e => e);
     expect(err).toBeInstanceOf(TicketServiceError);
     expect(err.status).toBe(409);
   });
