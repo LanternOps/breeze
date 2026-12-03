@@ -50,6 +50,7 @@ import { actionIntents, type ActionIntent } from '../../db/schema/actionIntents'
 import { auditLogs } from '../../db/schema/audit';
 import { wispConcerns } from '../../db/schema/wispConcerns';
 import { buildAuditLogParams, requestLikeFromSnapshot } from '../auditEvents';
+import { markRequestAuditWritten } from '../auditRequestTracking';
 import { captureException } from '../sentry';
 import {
   isPolicyAuthorizedWispAttempt,
@@ -432,6 +433,7 @@ async function writeReport(intent: ActionIntent, write: WispReportWrite, lateFai
     orgId: intent.orgId,
     partnerId: null,
   }).onConflictDoNothing({ target: auditLogs.id });
+  markRequestAuditWritten();
 
   return { outcome: 'reported', phase: write, auditId, postId, suppressed };
 }
