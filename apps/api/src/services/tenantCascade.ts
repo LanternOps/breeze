@@ -854,6 +854,12 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // localeCompare AND is its FK child, so child-before-parent holds.
   'network_monitor_results',
   'network_monitors',
+  // #13018 printer supplies: children of snmp_devices through the composite
+  // (snmp_device_id, org_id) FK (ON DELETE CASCADE), so they sort before it.
+  'network_printer_daily_readings',
+  'network_printer_supplies',
+  'network_printer_supply_daily_readings',
+  'network_printers',
   'network_topology',
   'notification_channels',
   'notification_routing_rules',
