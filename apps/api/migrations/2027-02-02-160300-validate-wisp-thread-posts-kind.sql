@@ -1,5 +1,5 @@
 -- #12956 / Wisp autonomy ladder W03b: validates the widened kind CHECK that
--- 2027-02-02-150200-wisp-thread-posts-action-report.sql added NOT VALID, in
+-- 2027-02-02-160200-wisp-thread-posts-action-report.sql added NOT VALID, in
 -- this file's own transaction under VALIDATE's SHARE UPDATE EXCLUSIVE lock,
 -- which lets reads and writes to wisp_thread_posts continue during the scan.
 -- Every existing row carries a previously admitted kind, so none can fail.

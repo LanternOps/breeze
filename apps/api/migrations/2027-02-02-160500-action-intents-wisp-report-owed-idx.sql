@@ -1,6 +1,6 @@
 -- @no-transaction
 -- action_intents: the unattended-report reconciler's page (#12956 W03b, plan
--- D12; columns from 2027-02-02-150000-action-intents-wisp-unattended.sql).
+-- D12; columns from 2027-02-02-160000-action-intents-wisp-unattended.sql).
 --
 --   * action_intents_wisp_report_owed_idx (COALESCE(status_changed_at,
 --     created_at), id) WHERE the row is a Wisp attempt authorised by policy:

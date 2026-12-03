@@ -1,5 +1,5 @@
 -- #12956 / Wisp autonomy ladder W03b: validates the five CHECKs that
--- 2027-02-02-150000-action-intents-wisp-unattended.sql added NOT VALID. A
+-- 2027-02-02-160000-action-intents-wisp-unattended.sql added NOT VALID. A
 -- separate file, so the scan runs in this file's own transaction under
 -- VALIDATE's SHARE UPDATE EXCLUSIVE lock, which lets reads and writes to
 -- action_intents continue while the existing rows are checked.

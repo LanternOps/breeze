@@ -2,7 +2,7 @@
  * #12956 W03b Task 2 (D7, D12, D14; wave map C7, C12, C13): the unattended
  * columns on `action_intents`, the `action_report` thread post kind and the
  * `late_failure` promotion revoke, on a live database (migrations
- * 2027-02-02-150000 … -150400).
+ * 2027-02-02-160000 … -160400).
  *
  * `action_intents_wisp_lifecycle_guard()` lets each unattended column be
  * written only by system scope, only at the moment that defines it:
@@ -45,11 +45,11 @@ import type { NewActionIntent } from '../../db/schema/actionIntents';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { replayMigration } from './replayMigration';
 
-const UNATTENDED = '2027-02-02-150000-action-intents-wisp-unattended.sql';
-const UNATTENDED_VALIDATE = '2027-02-02-150100-validate-action-intents-wisp-unattended-checks.sql';
-const POST_KIND = '2027-02-02-150200-wisp-thread-posts-action-report.sql';
-const POST_KIND_VALIDATE = '2027-02-02-150300-validate-wisp-thread-posts-kind.sql';
-const LATE_FAILURE = '2027-02-02-150400-wisp-operation-promotions-late-failure.sql';
+const UNATTENDED = '2027-02-02-160000-action-intents-wisp-unattended.sql';
+const UNATTENDED_VALIDATE = '2027-02-02-160100-validate-action-intents-wisp-unattended-checks.sql';
+const POST_KIND = '2027-02-02-160200-wisp-thread-posts-action-report.sql';
+const POST_KIND_VALIDATE = '2027-02-02-160300-validate-wisp-thread-posts-kind.sql';
+const LATE_FAILURE = '2027-02-02-160400-wisp-operation-promotions-late-failure.sql';
 
 const UNATTENDED_CHECKS = [
   'action_intents_wisp_unattended_command_chk',

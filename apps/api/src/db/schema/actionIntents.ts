@@ -281,7 +281,7 @@ export const actionIntents = pgTable(
     wispAckReason: text('wisp_ack_reason'),
     /**
      * Wisp autonomy ladder W03b (#12956, wave map C13,
-     * migrations/2027-02-02-150000-action-intents-wisp-unattended.sql): the
+     * migrations/2027-02-02-160000-action-intents-wisp-unattended.sql): the
      * unattended decision, claim and report. NULL on every non-Wisp row
      * (action_intents_wisp_unattended_origin_chk) and at insert; written only
      * by system scope, enforced by action_intents_wisp_lifecycle_guard():
@@ -630,7 +630,7 @@ export const actionIntents = pgTable(
       .on(table.orgId, table.wispOpKey)
       .where(sql`${table.triggerKind} = 'wisp_assessment' AND ${table.wispAckAt} IS NULL AND (${table.status} = 'failed' OR ${table.wispVerification} = 'did_not_hold')`),
     // #12956 W03b (plan D12): built CONCURRENTLY by
-    // migrations/2027-02-02-150500-action-intents-wisp-report-owed-idx.sql.
+    // migrations/2027-02-02-160500-action-intents-wisp-report-owed-idx.sql.
     // The unattended-report reconciler's keyset page over policy-authorised
     // Wisp attempts, keyed on its own ORDER BY expression.
     wispReportOwedIdx: index('action_intents_wisp_report_owed_idx')

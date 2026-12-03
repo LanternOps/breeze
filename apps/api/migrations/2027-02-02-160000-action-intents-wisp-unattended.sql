@@ -51,7 +51,7 @@
 -- never turns a validated constraint back into an unvalidated one (precedent:
 -- 2026-11-14-100400-ai-model-registry-session-agent-columns.sql). The scan
 -- that proves existing rows runs in
--- 2027-02-02-150100-validate-action-intents-wisp-unattended-checks.sql under
+-- 2027-02-02-160100-validate-action-intents-wisp-unattended-checks.sql under
 -- VALIDATE's SHARE UPDATE EXCLUSIVE lock. The columns are nullable with no
 -- default (catalog only). lock_timeout bounds each lock wait: if a long
 -- transaction holds action_intents, this file fails after 5 s, rolls back and

@@ -33,7 +33,7 @@
  *
  * The rule above is the same one the lifecycle trigger applies to the
  * acknowledgement and to deletion
- * (newest definition: migrations/2027-02-02-150000-action-intents-wisp-unattended.sql); keep the
+ * (newest definition: migrations/2027-02-02-160000-action-intents-wisp-unattended.sql); keep the
  * three in step.
  *
  * **Adverse time on the wire.** `adverseAt` is the database value rendered as
@@ -168,7 +168,7 @@ const KIND = sql`(CASE WHEN a.wisp_verification = 'did_not_hold' THEN 'did_not_h
 /**
  * W03b (plan D7): a policy-authorised attempt that could not be confirmed,
  * acknowledged or not. The lifecycle trigger's acknowledgement rule
- * (migrations/2027-02-02-150000-action-intents-wisp-unattended.sql) admits
+ * (migrations/2027-02-02-160000-action-intents-wisp-unattended.sql) admits
  * exactly these besides the adverse ones; keep the two in step.
  */
 const UNCONFIRMED = sql`(

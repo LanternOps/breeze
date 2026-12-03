@@ -10,7 +10,7 @@
 --
 -- Only when the live CHECK lacks `action_report`: drop it and add the widened
 -- one NOT VALID, so the swap holds its ACCESS EXCLUSIVE lock without scanning
--- the table. 2027-02-02-150300-validate-wisp-thread-posts-kind.sql validates
+-- the table. 2027-02-02-160300-validate-wisp-thread-posts-kind.sql validates
 -- it. A re-run with the widened CHECK present does nothing, so it never turns
 -- the validated constraint back into an unvalidated one. lock_timeout bounds
 -- the lock wait: behind a long transaction this file fails after 5 s, rolls

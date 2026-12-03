@@ -19,7 +19,7 @@ import { organizations } from './orgs';
  *  - a revoke writes the four `revoked*` columns once, from NULL: outside
  *    system scope only as `operator` naming the signed-in person, in system
  *    scope as `operator` with a person, as `org_merge`, or (W03b,
- *    `2027-02-02-150400-wisp-operation-promotions-late-failure.sql`) as
+ *    `2027-02-02-160400-wisp-operation-promotions-late-failure.sql`) as
  *    `late_failure` with no person;
  *  - only system scope (tenant erasure) deletes.
  *

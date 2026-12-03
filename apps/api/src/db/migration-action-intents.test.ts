@@ -187,7 +187,7 @@ describe('Action intents migration', () => {
     'wisp_ack_at',
     'wisp_ack_by_user_id',
     'wisp_ack_reason',
-    // 2027-02-02-150000 (W03b): the unattended decision, the bound command and
+    // 2027-02-02-160000 (W03b): the unattended decision, the bound command and
     // the report phase, each written after creation by system scope.
     'wisp_unattended_reason',
     'wisp_decision_promotion_id',
