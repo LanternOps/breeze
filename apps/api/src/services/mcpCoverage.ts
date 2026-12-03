@@ -607,6 +607,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'monitorDefinitions.ts': { tools: ['list_monitors', 'get_monitor', 'get_monitor_activity', 'reset_monitor_escalation', 'manage_monitor_definitions'] },
   'monitoring.ts': { tools: ['query_monitors', 'get_service_monitoring_status'] },
   'monitoringAssetMetrics.ts': { tools: ['get_snmp_metrics'] }, // W09 (#6779): bucketed history (action history)
+  'monitoringPrinters.ts': { exempt: 'tool_in_later_wave', note: 'Printer supplies fleet and usage reads (#13018); no AI tool in this step (spec §3).' },
   'monitors.ts': { tools: ['query_monitors', 'manage_monitors'] },
   'networkBaselines.ts': { tools: ['configure_network_baseline'] },
   'networkChanges.ts': { tools: ['get_network_changes', 'acknowledge_network_device'] },
