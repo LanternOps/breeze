@@ -1069,3 +1069,6 @@ export * from './configPolicyAppliesTo';
 
 // Disk space over time: volume history and forecast (#13090 W09)
 export * from './volumeHistory';
+
+// Network printer fleet and usage responses (#13085 W02)
+export * from './networkPrinters';

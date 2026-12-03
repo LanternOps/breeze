@@ -82,3 +82,4 @@ export * from './oemUpdates';
 export * from './alertLifecycle';
 export * from './orgNameMatch';
 export * from './printerMib';
+export * from './printerDerivations';
