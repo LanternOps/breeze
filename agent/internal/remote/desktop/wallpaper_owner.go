@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -69,12 +70,21 @@ func wallpaperRecordName(owner string) string {
 	return "wallpaper_state_" + owner + ".json"
 }
 
-// adoptLegacyWallpaperRecord renames a record written before #13043, which
-// has the shared name and no owner, to this process's per-user name, so it is
-// recovered for the first user whose helper starts. On a workstation that is
-// the user it was suppressed for. A record the user already has wins, and the
-// rename is atomic, so two helpers starting together adopt it at most once.
-func adoptLegacyWallpaperRecord(dir, ownPath string) {
+// adoptLegacyWallpaperRecord takes over a record written before #13043, which
+// has the shared name and no owner, for owner, the user whose helper is
+// starting, but only when the wallpaper it names is that user's: inside the
+// user's own profile or a shared system location (legacyWallpaperPathAdoptable).
+// The shared record was written by whichever session suppressed last, so on a
+// PC with several users it may name another user's file; such a record, and
+// one whose path cannot be established as this user's, is removed without
+// being restored. On a single-user PC it names that user's wallpaper and is
+// restored: the only way back from a wallpaper the old version left black.
+//
+// A record the user already has wins and the legacy one stays put. The rename
+// claims the legacy record atomically, so of two helpers starting together
+// only one vets it. An adopted record is rewritten carrying owner's SID,
+// which recoverIfNeeded requires of every per-user record.
+func adoptLegacyWallpaperRecord(dir, ownPath, owner string) {
 	legacy := filepath.Join(dir, wallpaperRecoveryFile)
 	if legacy == ownPath {
 		return
@@ -93,5 +103,37 @@ func adoptLegacyWallpaperRecord(dir, ownPath string) {
 		}
 		return
 	}
+	if reason, ok := claimLegacyWallpaperRecord(ownPath, owner); !ok {
+		slog.Info("Removed a wallpaper recovery record written before records were per user without restoring it",
+			"path", legacy, "reason", reason)
+		if err := os.Remove(ownPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("Failed to remove the shared wallpaper recovery record; it will not be restored",
+				"path", ownPath, "error", err.Error())
+		}
+		return
+	}
 	slog.Info("Adopted a wallpaper recovery record written before records were per user", "path", ownPath)
+}
+
+// claimLegacyWallpaperRecord vets the legacy record just renamed to path and,
+// when its wallpaper is owner's, rewrites it carrying owner's SID. When the
+// record is not adopted it reports why.
+func claimLegacyWallpaperRecord(path, owner string) (string, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "the record cannot be read: " + err.Error(), false
+	}
+	var state WallpaperState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return "the record is not valid: " + err.Error(), false
+	}
+	ok, why := legacyWallpaperPathAdoptable(state.WallpaperPath, wallpaperLegacyScope(owner))
+	if !ok {
+		return why, false
+	}
+	state.OwnerSID = owner
+	if err := writeWallpaperRecord(path, &state); err != nil {
+		return "the record's owner cannot be written into it: " + err.Error(), false
+	}
+	return why, true
 }

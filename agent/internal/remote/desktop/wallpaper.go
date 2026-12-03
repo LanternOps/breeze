@@ -28,6 +28,10 @@ type WallpaperState struct {
 	// other than for want of an interactive desktop (#13043); the record is
 	// dropped at maxWallpaperRecoveryAttempts.
 	RecoveryAttempts int `json:"recoveryAttempts,omitempty"`
+	// OwnerSID is, on Windows, the SID of the user whose wallpaper this is
+	// (#13043). A record is restored only for that user; off Windows records
+	// have no owner and it is empty.
+	OwnerSID string `json:"ownerSid,omitempty"`
 }
 
 // WallpaperManager provides refcounted wallpaper suppression with crash recovery.
@@ -37,6 +41,9 @@ type WallpaperManager struct {
 	savedState   *WallpaperState
 	backend      wallpaperBackend
 	recoveryPath string
+	// owner is the SID the record belongs to on Windows (wallpaperRecordOwner);
+	// "" off Windows.
+	owner string
 	// pendingRecovery is a crash-recovery record whose startup Restore
 	// failed (on macOS, no main screen yet at login). The record file is
 	// kept so the next start retries, and the next Suppress saves this
@@ -95,9 +102,10 @@ func newWallpaperManager(backend wallpaperBackend) *WallpaperManager {
 		return mgr
 	}
 	dir := wallpaperStateDir()
+	mgr.owner = owner
 	mgr.recoveryPath = filepath.Join(dir, wallpaperRecordName(owner))
 	if owner != "" {
-		adoptLegacyWallpaperRecord(dir, mgr.recoveryPath)
+		adoptLegacyWallpaperRecord(dir, mgr.recoveryPath, owner)
 	}
 	mgr.recoverIfNeeded()
 	return mgr
@@ -222,6 +230,13 @@ func (m *WallpaperManager) recoverIfNeeded() {
 		return
 	}
 
+	if state.OwnerSID != m.owner {
+		slog.Warn("Wallpaper recovery record belongs to another user; removing it without restoring",
+			"path", m.recoveryPath, "recordOwner", state.OwnerSID, "owner", m.owner)
+		m.removeRecoveryRecord()
+		return
+	}
+
 	if !state.Suppressed {
 		m.removeRecoveryRecord()
 		return
@@ -266,20 +281,27 @@ func (m *WallpaperManager) removeRecoveryRecord() {
 }
 
 // writeRecoveryFile is a no-op for a manager with no record path: a process
-// that cannot restore writes no record (#13043).
+// that cannot restore writes no record (#13043). The record carries the
+// manager's owner.
 func (m *WallpaperManager) writeRecoveryFile(state *WallpaperState) error {
 	if m.recoveryPath == "" {
 		return nil
 	}
+	rec := *state
+	rec.OwnerSID = m.owner
+	return writeWallpaperRecord(m.recoveryPath, &rec)
+}
+
+// writeWallpaperRecord writes state to path, creating its directory.
+func writeWallpaperRecord(path string, state *WallpaperState) error {
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(m.recoveryPath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	return os.WriteFile(m.recoveryPath, data, 0600)
+	return os.WriteFile(path, data, 0600)
 }
 
 func (m *WallpaperManager) deleteRecoveryFile() error {

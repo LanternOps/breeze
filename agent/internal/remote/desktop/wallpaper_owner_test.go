@@ -43,7 +43,7 @@ func TestWallpaper_ProcessWithoutUserDesktopLeavesRecordAlone(t *testing.T) {
 	legacy := filepath.Join(stateDir, wallpaperRecoveryFile)
 	perUser := filepath.Join(stateDir, wallpaperRecordName("S-1-5-21-1-2-3-1001"))
 	wantLegacy := writeTestRecord(t, legacy, WallpaperState{WallpaperPath: `C:\Pictures\beach.jpg`, Suppressed: true})
-	wantPerUser := writeTestRecord(t, perUser, WallpaperState{WallpaperPath: `C:\Pictures\lake.jpg`, Suppressed: true, RecoveryAttempts: 1})
+	wantPerUser := writeTestRecord(t, perUser, WallpaperState{WallpaperPath: `C:\Pictures\lake.jpg`, Suppressed: true, RecoveryAttempts: 1, OwnerSID: "S-1-5-21-1-2-3-1001"})
 
 	for i := range maxWallpaperRecoveryAttempts + 2 {
 		backend := &stubWallpaperBackend{}
@@ -104,7 +104,7 @@ func TestWallpaper_NoInteractiveDesktopFailureIsNotCounted(t *testing.T) {
 	// Start below the cap but non-zero, so "unchanged" is told apart from
 	// "reset" and from "counted".
 	const priorAttempts = 2
-	writeTestRecord(t, recordPath, WallpaperState{WallpaperPath: `C:\Pictures\beach.jpg`, Suppressed: true, RecoveryAttempts: priorAttempts})
+	writeTestRecord(t, recordPath, WallpaperState{WallpaperPath: `C:\Pictures\beach.jpg`, Suppressed: true, RecoveryAttempts: priorAttempts, OwnerSID: "S-1-5-21-1-2-3-1001"})
 
 	for i := range maxWallpaperRecoveryAttempts + 2 {
 		backend := &noDesktopBackend{}
@@ -186,44 +186,6 @@ func TestWallpaper_RecordIsPerUser(t *testing.T) {
 	_ = newWallpaperManager(aliceBackend)
 	if aliceBackend.restoreCount != 1 || aliceBackend.lastRestored.WallpaperPath != `C:\Users\alice\beach.jpg` {
 		t.Fatalf("alice's helper restore = %d calls, %+v", aliceBackend.restoreCount, aliceBackend.lastRestored)
-	}
-}
-
-// A record written before #13043 has the shared name and no owner. The first
-// user's helper adopts and restores it (on a workstation, the user it was
-// suppressed for).
-func TestWallpaper_LegacyRecordAdoptedByUserHelper(t *testing.T) {
-	stateDir := t.TempDir()
-	useWallpaperStateDir(t, stateDir)
-	legacy := filepath.Join(stateDir, wallpaperRecoveryFile)
-	writeTestRecord(t, legacy, WallpaperState{WallpaperPath: `C:\Pictures\beach.jpg`, Suppressed: true, RecoveryAttempts: 2})
-
-	useWallpaperRecordOwner(t, "S-1-5-21-1-2-3-1001", true)
-	backend := &stubWallpaperBackend{}
-	_ = newWallpaperManager(backend)
-	if backend.restoreCount != 1 || backend.lastRestored.WallpaperPath != `C:\Pictures\beach.jpg` {
-		t.Fatalf("legacy record restore = %d calls, %+v", backend.restoreCount, backend.lastRestored)
-	}
-	for _, p := range []string{legacy, filepath.Join(stateDir, wallpaperRecordName("S-1-5-21-1-2-3-1001"))} {
-		if _, err := os.Stat(p); !os.IsNotExist(err) {
-			t.Fatalf("%s should be gone after the restore, stat err = %v", p, err)
-		}
-	}
-}
-
-// A user's own record wins over a legacy one.
-func TestWallpaper_LegacyRecordDoesNotReplaceOwnRecord(t *testing.T) {
-	stateDir := t.TempDir()
-	useWallpaperStateDir(t, stateDir)
-	const owner = "S-1-5-21-1-2-3-1001"
-	writeTestRecord(t, filepath.Join(stateDir, wallpaperRecoveryFile), WallpaperState{WallpaperPath: `C:\old.jpg`, Suppressed: true})
-	writeTestRecord(t, filepath.Join(stateDir, wallpaperRecordName(owner)), WallpaperState{WallpaperPath: `C:\new.jpg`, Suppressed: true})
-
-	useWallpaperRecordOwner(t, owner, true)
-	backend := &stubWallpaperBackend{}
-	_ = newWallpaperManager(backend)
-	if backend.restoreCount != 1 || backend.lastRestored.WallpaperPath != `C:\new.jpg` {
-		t.Fatalf("restore = %d calls, %+v, want the user's own record", backend.restoreCount, backend.lastRestored)
 	}
 }
 

@@ -3,9 +3,14 @@
 package desktop
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
+	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // platformWallpaperRecordOwner resolves the user whose wallpaper this process
@@ -42,4 +47,53 @@ func platformWallpaperRecordOwner() (string, bool) {
 		slog.Warn("Cannot read this process's user for wallpaper crash recovery", "error", err.Error())
 	}
 	return wallpaperOwnerFor(facts)
+}
+
+// platformWallpaperLegacyScope reports where a legacy record's wallpaper may
+// be for owner to adopt it (#13043): owner's profile directory, as Windows
+// records it for that SID, and the Windows directory. Paths are compared
+// after following links. A lookup that fails leaves that location out, so
+// less is adopted, never more.
+func platformWallpaperLegacyScope(owner string) legacyWallpaperScope {
+	scope := legacyWallpaperScope{resolve: filepath.EvalSymlinks}
+	if dir, err := userProfileDir(owner); err != nil {
+		slog.Warn("Cannot find the user's profile directory; a wallpaper recovery record from before the upgrade that names a file in it will not be restored",
+			"sid", owner, "error", err.Error())
+	} else {
+		scope.profileDir = dir
+	}
+	if dir, err := windows.GetSystemWindowsDirectory(); err != nil || dir == "" {
+		slog.Warn("Cannot find the Windows directory for wallpaper crash recovery", "error", fmt.Sprint(err))
+	} else {
+		scope.sharedDirs = []string{dir}
+	}
+	return scope
+}
+
+// userProfileDir is the profile directory Windows records for sid, under
+// HKLM\...\ProfileList: the same answer whether this process holds the
+// user's token (the SYSTEM helper) or is the user (an agent run by them).
+func userProfileDir(sid string) (string, error) {
+	if !strings.HasPrefix(sid, "S-") || strings.ContainsAny(sid, `\/`) {
+		return "", fmt.Errorf("not a SID: %q", sid)
+	}
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE,
+		`SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\`+sid, registry.QUERY_VALUE)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = k.Close() }()
+	dir, valType, err := k.GetStringValue("ProfileImagePath")
+	if err != nil {
+		return "", err
+	}
+	if valType == registry.EXPAND_SZ {
+		if dir, err = registry.ExpandString(dir); err != nil {
+			return "", err
+		}
+	}
+	if dir == "" {
+		return "", errors.New("ProfileImagePath is empty")
+	}
+	return dir, nil
 }
