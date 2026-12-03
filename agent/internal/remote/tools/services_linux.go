@@ -145,8 +145,13 @@ func restartServiceOS(name string) error {
 
 // These units control system state, which gets past the isAgentService guard:
 // stopping sysinit.target or system.slice stops the agent through its
-// dependencies, and starting reboot.target reboots the device.
+// dependencies, and starting reboot.target reboots the device. systemctl expands
+// glob patterns to every matching loaded unit, so `*.service` would reach the
+// agent too; unit names never contain these characters.
 func refuseSystemStateUnit(name string) error {
+	if strings.ContainsAny(name, "*?[") {
+		return fmt.Errorf("service name must not contain wildcard characters")
+	}
 	switch ext := path.Ext(name); ext {
 	case ".target", ".slice", ".scope", ".mount", ".automount", ".swap", ".device":
 		return fmt.Errorf("%s units cannot be started, stopped or restarted here", ext[1:])

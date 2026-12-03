@@ -100,6 +100,16 @@ func TestServiceActionsRefuseSystemStateUnits(t *testing.T) {
 		}
 	}
 
+	// systemctl expands these to every matching loaded unit, the agent included.
+	for _, name := range []string{"*", "*.service", "*.socket", "breeze-agen?.service", "ngin[x]"} {
+		for _, a := range actions {
+			result := a.run(map[string]any{"name": name})
+			if result.Status != "failed" || !strings.Contains(result.Error, "wildcard") {
+				t.Errorf("%s %q = status %q error %q, want the wildcard refusal", a.name, name, result.Status, result.Error)
+			}
+		}
+	}
+
 	var want strings.Builder
 	managed := []struct{ name, unit string }{
 		{"backup.timer", "backup.timer"},
