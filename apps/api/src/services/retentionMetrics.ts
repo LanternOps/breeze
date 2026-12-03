@@ -64,6 +64,8 @@ export const RETENTION_JOB_NAMES = [
   'monitor_episode_retention',
   'network_change_event_retention',
   'network_monitor_result_retention',
+  'network_printer_daily_reading_retention',
+  'network_printer_supply_daily_reading_retention',
   'pam_evidence_retention',
   'patch_job_result_retention',
   'peripheral_policy_delivery_event_retention',

@@ -356,6 +356,10 @@ export const JOB_SCHEDULES = {
   'filesystem-snapshot-retention': '18 11 * * *',
   'network-monitor-result-retention': '33 11 * * *',
   'device-session-retention': '48 11 * * *',
+  // #13018 W01b — network printer daily readings retention (800-day window),
+  // report-only until PRINTER_READINGS_RETENTION_ENFORCE=true. Daily tier lane
+  // (≡ 3 mod 5); :53 in hour 11 is free.
+  'network-printer-readings-retention': '53 11 * * *',
 } as const;
 
 export type JobScheduleKey = keyof typeof JOB_SCHEDULES;

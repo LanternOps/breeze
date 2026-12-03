@@ -2212,6 +2212,19 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
       return { init: m.initializeObservationRetention, shutdown: m.shutdownObservationRetention };
     },
   },
+  // #13018 W01b — daily report-first retention for the two network printer
+  // daily-readings tables. `global`: its closure is db + the retention runner.
+  {
+    name: 'networkPrinterReadingsRetention',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/networkPrinterReadingsRetention');
+      return {
+        init: m.initializeNetworkPrinterReadingsRetention,
+        shutdown: m.shutdownNetworkPrinterReadingsRetention,
+      };
+    },
+  },
   {
     // #4342 W1 — report-only retention sweep (deviceCommandRetention).
     name: 'deviceCommandRetention',
