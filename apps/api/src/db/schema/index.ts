@@ -61,6 +61,7 @@ export * from './recoveryAuthorizationSubject';
 export * from './storageEncryption';
 export * from './backupVerification';
 export * from './snmp';
+export * from './networkPrinters';
 export * from './notifications';
 export * from './ticketPushPreferences';
 export * from './wispNudgePreferences';
