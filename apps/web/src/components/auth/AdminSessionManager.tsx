@@ -37,13 +37,21 @@ const COUNTDOWN_TICK_MS = 1000;
 // constantly, and a clock measured in minutes needs at most one write a second.
 const SHARED_ACTIVITY_KEY = 'breeze.session.lastActivityAt';
 const SHARED_ACTIVITY_WRITE_INTERVAL_MS = 1000;
+const SHARED_ACTIVITY_MAX_AHEAD_MS = 5000;
 
-// NaN or Infinity would stop idle logout for good. A value ahead of this tab's
-// clock is not rejected: browsers that fuzz timer precision (Firefox) can make
-// another tab's fresh write read a few ms in the future.
+// NaN or Infinity would stop idle logout for good, and a value written while
+// the system clock ran fast would stop it in every tab until real time caught
+// up. A few seconds ahead is allowed: browsers that fuzz timer precision
+// (Firefox) can make another tab's fresh write read a few ms in the future.
 function parseSharedActivityAt(raw: string | null): number {
   const at = Number(raw);
-  return Number.isFinite(at) ? at : 0;
+  return Number.isFinite(at) && at <= Date.now() + SHARED_ACTIVITY_MAX_AHEAD_MS ? at : 0;
+}
+
+// Never warn for more than half the budget: a 2-minute org policy would
+// otherwise raise the modal the moment the session starts.
+function idleWarningLeadMs(idleTimeoutMs: number): number {
+  return Math.min(IDLE_WARNING_LEAD_MS, idleTimeoutMs / 2);
 }
 
 function lastActivityAcrossTabs(localAt: number): number {
@@ -94,6 +102,11 @@ export default function AdminSessionManager() {
   // registered once per authenticated session and would otherwise close over a
   // stale value.
   const warningVisibleRef = useRef(false);
+  // Same reason as warningVisibleRef: the passive-input handler needs the budget.
+  const idleTimeoutMsRef = useRef(idleTimeoutMs);
+  useEffect(() => {
+    idleTimeoutMsRef.current = idleTimeoutMs;
+  }, [idleTimeoutMs]);
 
   /** Keepalive refresh. Shared by the heartbeat and the "Stay signed in" path. */
   const refreshAccessToken = useCallback(async () => {
@@ -175,8 +188,13 @@ export default function AdminSessionManager() {
       return;
     }
 
+    // Checks the warning window, not just this tab's dialog: heartbeats in
+    // different tabs run up to 30s apart, so another tab may already be warning,
+    // and a write here would dismiss its warning.
     const handlePassiveActivity = () => {
-      if (warningVisibleRef.current) return;
+      const budgetMs = idleTimeoutMsRef.current;
+      const idleMs = Date.now() - lastActivityAcrossTabs(lastActivityAtRef.current);
+      if (warningVisibleRef.current || idleMs >= budgetMs - idleWarningLeadMs(budgetMs)) return;
       markActivity();
     };
 
@@ -354,10 +372,7 @@ export default function AdminSessionManager() {
         return;
       }
 
-      // Never warn for more than half the budget: a 2-minute org policy would
-      // otherwise raise the modal the moment the session starts.
-      const leadMs = Math.min(IDLE_WARNING_LEAD_MS, idleTimeoutMs / 2);
-      if (idleMs >= idleTimeoutMs - leadMs) {
+      if (idleMs >= idleTimeoutMs - idleWarningLeadMs(idleTimeoutMs)) {
         warningVisibleRef.current = true;
         setWarningVisible(true);
         setWarningRemainingMs(idleTimeoutMs - idleMs);

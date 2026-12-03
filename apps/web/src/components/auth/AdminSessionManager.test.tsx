@@ -947,17 +947,62 @@ describe('AdminSessionManager idle warning modal (Task 4)', () => {
     });
 
     it.each([
-      ['a non-numeric', 'not-a-number'],
-      ['an infinite', 'Infinity']
-    ])('ignores %s shared value: the warning stays and the logout lands on time', async (_kind, value) => {
+      ['a non-numeric', () => 'not-a-number'],
+      ['an infinite', () => 'Infinity'],
+      // Written while the system clock ran a day fast, then corrected.
+      ['a future-dated', () => String(Date.now() + 24 * 60 * 60_000)]
+    ])('ignores %s shared value: the warning stays and the logout lands on time', async (_kind, makeValue) => {
       await renderSettled();
       await advance(8 * 60_000);
 
-      writeFromOtherTab(value);
+      writeFromOtherTab(makeValue());
       expect(screen.getByTestId('idle-warning-dialog')).toBeInTheDocument();
 
       await advance(2 * 60_000);
       expect(apiLogoutMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("accepts another tab's time a moment ahead of this tab's clock (timer fuzz)", async () => {
+      await renderSettled();
+      await advance(8 * 60_000);
+
+      writeFromOtherTab(String(Date.now() + 50));
+      expect(screen.queryByTestId('idle-warning-dialog')).toBeNull();
+    });
+
+    it('passive input inside the warning window does not answer it, even before this tab has warned', async () => {
+      await renderSettled();
+      // Activity at 0:10, off the 30s heartbeat grid: the warning window opens
+      // at 8:10, but this tab's heartbeat only raises the dialog at 8:30.
+      await advance(10_000);
+      act(() => {
+        fireEvent.keyDown(window, { key: 'a' });
+      });
+      const sharedBefore = localStorage.getItem(SHARED_ACTIVITY_KEY);
+
+      await advance(8 * 60_000 + 10_000);
+      expect(screen.queryByTestId('idle-warning-dialog')).toBeNull();
+      act(() => {
+        fireEvent.mouseMove(window);
+        fireEvent.scroll(window);
+      });
+      expect(localStorage.getItem(SHARED_ACTIVITY_KEY)).toBe(sharedBefore);
+
+      await advance(10_000);
+      expect(screen.getByTestId('idle-warning-dialog')).toBeInTheDocument();
+    });
+
+    it("passive input counts when only this tab's own clock is in the warning window", async () => {
+      await renderSettled();
+      await advance(5 * 60_000);
+      writeFromOtherTab();
+
+      // 8:30: this tab is untouched since 0:00, but the session was in use at 5:00.
+      await advance(3 * 60_000 + 30_000);
+      act(() => {
+        fireEvent.mouseMove(window);
+      });
+      expect(localStorage.getItem(SHARED_ACTIVITY_KEY)).toBe(String(Date.now()));
     });
 
     it("falls back to this tab's own clock when storage is blocked", async () => {
