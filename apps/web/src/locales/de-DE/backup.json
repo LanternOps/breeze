@@ -42,6 +42,9 @@
     "filesProgress": "{{done}} / {{total}} Dateien",
     "speedValue": "{{value}}/s",
     "etaValue": "noch etwa {{value}}",
+    "writerWaitLabel": "Wartet auf die Freigabe der unterbrochenen Sicherung",
+    "writerWaitRemaining": "startet in etwa {{value}}",
+    "writerWaitExplain": "Eine frühere Ausführung dieser Sicherung wurde unterbrochen. Die nächste Ausführung wartet, bis die frühere nicht mehr in denselben Snapshot schreiben kann, damit sich keine Daten vermischen. Es ist nichts defekt; die Sicherung startet von selbst.",
     "created": "Erstellt",
     "updated": "Aktualisiert",
     "files": "Dateien",
@@ -228,6 +231,7 @@
     "activePhase": {
       "waiting_for_device": "An das Gerät gesendet, wartet auf den Start",
       "queued_on_device": "Wartet, bis eine andere Sicherung auf diesem Gerät abgeschlossen ist",
+      "waiting_for_previous_run": "Wartet auf die Freigabe einer unterbrochenen Sicherung",
       "resuming": "Unterbrochene Sicherung wird fortgesetzt",
       "scanning": "Dateien werden durchsucht",
       "backing_up": "Wird gesichert"
@@ -266,28 +270,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Verschlüsselungsschlüssel werden geladen...",
     "encryptionKeys": "Verschlüsselungsschlüssel",
-    "createKey": "Schlüssel erstellen",
-    "keyName": "Schlüsselname",
-    "eGProductionBackupKey": "z.B. Produktionssicherungsschlüssel",
-    "keyType": "Schlüsseltyp",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Erstellen",
-    "cancel": "Abbrechen",
-    "keyCreatedSuccessfully": "Schlüssel erfolgreich erstellt",
-    "saveThisKeyHashSecurelyItWillNot": "Speichern Sie diesen Schlüssel-Hash sicher. Es wird nicht erneut angezeigt.",
     "noEncryptionKeysConfigured": "Keine Verschlüsselungsschlüssel konfiguriert.",
     "name": "Name",
     "type": "Typ",
     "status": "Status",
     "created": "Erstellt",
     "expires": "Läuft ab",
-    "actions": "Aktionen",
-    "rotate": "Rotieren",
-    "deactivate": "Deaktivieren",
-    "rotateEncryptionKey": "Verschlüsselungsschlüssel rotieren",
-    "thisWillGenerateANewKeyAndMark": "Dadurch wird ein neuer Schlüssel generiert und der aktuelle Schlüssel als rotiert markiert. Vorhandene Backups, die mit dem alten Schlüssel verschlüsselt wurden, bleiben weiterhin zugänglich.",
-    "confirmRotate": "Rotation bestätigen"
+    "unavailableNotice": "Clientseitige Verschlüsselungsschlüssel sind noch nicht verfügbar. Hier aufgeführte Schlüssel werden nicht zum Verschlüsseln von Backups verwendet.",
+    "providerEncryptionNote": "Backups werden derzeit vom Speicheranbieter im Ruhezustand verschlüsselt, sofern das Speicherziel dies unterstützt (serverseitige Amazon-S3-Verschlüsselung).",
+    "statusActive": "Aktiv",
+    "statusInactive": "Inaktiv"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Laden von Hyper-V-VMs...",
@@ -488,6 +480,8 @@
     "failedToLoadToken": "Das Laden des Tokens ist fehlgeschlagen",
     "failedToRefreshToken": "Das Token konnte nicht aktualisiert werden",
     "failedToPreviewBootstrap": "Bootstrap-Vorschau fehlgeschlagen",
+    "previewUnavailableSessionActive": "Vorschau nicht verfügbar: Für dieses Token besteht bereits eine Wiederherstellungssitzung. Eine Vorschau meldet sich mit dem Token an und kann keine Sitzung lesen, die das Wiederherstellungsprogramm hält. Verfolgen Sie die Wiederherstellung mit Aktualisieren.",
+    "previewUnavailableNeedsRecoveryHelper": "Vorschau nicht verfügbar: Dieser Snapshot verweist auf Dateien aus früheren Snapshots, die nur das Wiederherstellungsprogramm lesen kann. Führen Sie den Wiederherstellungsbefehl auf dem Zielcomputer aus.",
     "failedToRevokeToken": "Token konnte nicht widerrufen werden",
     "failedToCopyToClipboard": "Kopieren in die Zwischenablage fehlgeschlagen.",
     "failedToCreateRecoveryBundle": "Wiederherstellungspaket konnte nicht erstellt werden",
@@ -536,10 +530,14 @@
     "destination": "Ziel",
     "restoreToAStagingFolderOrProvideAn": "Stellen Sie in einen Staging-Ordner auf dem Gerät oder in einen Pfad Ihrer Wahl wieder her.",
     "stagingFolder": "Staging-Ordner auf dem Gerät",
-    "stagingFolderHint": "Dateien werden im temporären Verzeichnis des Geräts (breeze-restore) abgelegt; Originale werden nie überschrieben.",
+    "stagingFolderHint": "Dateien werden in einem Staging-Ordner im Datenverzeichnis des Breeze-Agenten abgelegt; Originale werden nie überschrieben.",
     "alternatePath": "Alternativer Pfad",
     "alternatePathPlaceholder": "z. B. D:\\Restored oder /var/restore",
     "alternatePathRequired": "Geben Sie einen Zielpfad ein, um fortzufahren.",
+    "alternatePathLayoutHint": "Jede Datei behält ihren vollständigen ursprünglichen Pfad unter diesem Ordner. Beispiel: C:\\Users\\a\\report.docx, wiederhergestellt nach D:\\Restored, landet unter D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} ist das Stammverzeichnis eines Laufwerks oder einer Freigabe. Jede Datei behält ihren vollständigen Pfad unter dem Ziel. Stammen die Dateien von diesem Laufwerk, überschreibt eine Wiederherstellung hierhin daher jede Originaldatei. Um die Originale zu behalten, wählen Sie stattdessen einen neuen, leeren Ordner.",
+    "rootTargetConfirm": "Originaldateien überschreiben",
+    "reviewOverwritesOriginals": "Überschreibt die Originaldateien an ihren ursprünglichen Pfaden.",
     "restoreToANewFolder": "In einem neuen Ordner wiederherstellen.",
     "reviewConfirm": "Überprüfen und bestätigen",
     "confirmTheRestoreSummaryBeforeStarting": "Bestätigen Sie die Wiederherstellungszusammenfassung, bevor Sie beginnen.",
@@ -559,6 +557,7 @@
     "commandTarget": "Befehl / Ziel",
     "command": "Befehl:",
     "targetPath": "Zielpfad:",
+    "restoredTo": "Dateien geschrieben nach:",
     "completed": "Abgeschlossen:",
     "noRestoreHistoryYetStartARestoreTo": "Noch kein Wiederherstellungsverlauf. Starten Sie hier eine Wiederherstellung, um Live-Ergebnisdetails zu laden.",
     "recentRestoreHistory": "Aktueller Wiederherstellungsverlauf",
@@ -693,7 +692,8 @@
     "confirmLargeFolderSelection": "Diese Auswahl umfasst etwa {{count}} Dateien und die Wiederherstellung kann einige Zeit dauern. Fortfahren?",
     "name": "Name",
     "size2": "Größe",
-    "modified": "Geändert"
+    "modified": "Geändert",
+    "noSnapshotsYetFilesAppearHere": "Noch keine Snapshots vorhanden. Dateien erscheinen hier, sobald die erste Sicherung abgeschlossen ist."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Überprüfen und bestätigen",
@@ -1091,6 +1091,7 @@
     "status": {
       "no_backups": "Keine Sicherungen",
       "completed": "Abgeschlossen",
+      "overdue": "Keine aktuelle Sicherung",
       "completed_with_errors": "Mit Fehlern abgeschlossen",
       "in_progress": "In Bearbeitung",
       "unsuccessful": "Nicht erfolgreich",
@@ -1162,6 +1163,7 @@
       "other": "Sonstige"
     },
     "noObservation": "Keine Beobachtung",
+    "overdueLast": "Zuletzt: {{date}}",
     "openDevice": "Gerät öffnen",
     "empty": "Kein Gerät passt zu diesen Filtern.",
     "loadMore": "Mehr laden",
@@ -1261,6 +1263,42 @@
       "hint": "Breeze erkennt diesen Fehler noch nicht. Die vollständige Meldung wird unten angezeigt."
     },
     "troubleshootingLink": "Leitfaden zur Fehlerbehebung"
+  },
+  "failureCause": {
+    "storage_access_denied": {
+      "hint": "Das Sicherungsziel hat die Anfrage abgelehnt. Prüfen Sie, ob der Zugriffsschlüssel gültig ist und Schreibrechte hat, außerdem die Bucket-Richtlinie und den Status des Speicherkontos, und führen Sie dann „Verbindung testen“ aus."
+    },
+    "storage_cap_exceeded": {
+      "hint": "Der Speicheranbieter hat die Anfrage abgelehnt, weil ein Limit oder Kontingent des Kontos erreicht wurde. Erhöhen Sie das Limit beim Anbieter oder geben Sie dort Speicherplatz frei. Tageslimits werden automatisch zurückgesetzt."
+    },
+    "storage_not_found": {
+      "hint": "Das Sicherungsziel meldet, dass der Bucket oder seine Objekte fehlen. Prüfen Sie, ob der Bucket noch existiert und keine Lifecycle-Regel Sicherungsdaten löscht."
+    },
+    "storage_clock_skew": {
+      "hint": "Das Sicherungsziel hat die Uhrzeit der Anfrage abgelehnt, was häufig auf eine stark abweichende Uhr hinweist. Prüfen Sie Datum und Uhrzeit des Geräts."
+    },
+    "storage_operation_failed": {
+      "hint": "Breeze konnte einen Speichervorgang mit dem Ziel nicht abschließen. Das ist meist vorübergehend oder eine Inkompatibilität des Anbieters. Wenn es weiterhin auftritt, wenden Sie sich an den Support."
+    },
+    "storage_session_expired": {
+      "hint": "Die Upload-Sitzung wurde vor dem Ende des Laufs beendet. Der nächste Lauf setzt dort fort, wo dieser aufgehört hat."
+    },
+    "helper_stopped": {
+      "hint": "Der Sicherungsprozess auf dem Gerät wurde mitten im Lauf beendet, häufig weil das Gerät in den Ruhezustand ging, neu gestartet oder heruntergefahren wurde. Lassen Sie es während des Sicherungsfensters eingeschaltet und aktiv."
+    },
+    "run_cancelled_on_device": {
+      "hint": "Der Lauf wurde auf dem Gerät unterbrochen, häufig durch einen Neustart oder ein Herunterfahren."
+    },
+    "never_started": {
+      "hint": "Das Gerät hat diesen Lauf nie gestartet, meist weil noch eine andere Sicherung lief oder der Agent gerade neu gestartet wurde."
+    },
+    "no_agent_signal": {
+      "hint": "Breeze hat während des Laufs nichts mehr vom Gerät gehört."
+    },
+    "destination": {
+      "title": "{{name}}: Die letzte Sicherung ist auf {{failing}} von {{total}} Geräten fehlgeschlagen",
+      "link": "Sicherungsprofile öffnen, um die Verbindung zu testen"
+    }
   },
   "fullRunReason": {
     "no_prior_snapshot": "Erste Sicherung für dieses Gerät und Ziel",

@@ -23,6 +23,12 @@ const mocks = vi.hoisted(() => ({
   ledgerBegin: vi.fn(),
   ledgerComplete: vi.fn(),
   writeAuditEvent: vi.fn(),
+  loadProposalContextInReach: vi.fn(),
+}));
+
+vi.mock('../services/scriptProposals', () => ({
+  loadProposalGuardrailContextForCaller: (...args: any[]) => mocks.loadProposalContextInReach(...args),
+  mcpUnattendedProposalDecision: vi.fn(async () => ({ refusal: 'mcp_ceiling', ceiling: 'none' })),
 }));
 
 vi.mock('../services/mcpToolExecutionLedger', () => ({
@@ -212,6 +218,7 @@ beforeEach(() => {
   mocks.ledgerBegin.mockReset().mockResolvedValue({ id: 'ledger-1' });
   mocks.ledgerComplete.mockReset().mockResolvedValue(undefined);
   mocks.writeAuditEvent.mockReset();
+  mocks.loadProposalContextInReach.mockReset().mockResolvedValue({ context: undefined, proposalOrgId: null });
 });
 
 afterEach(() => {
@@ -428,6 +435,43 @@ describe('MCP tools/call effective-tier gating (FIX 1)', () => {
     expect(payload.code).toBe('MCP_APPROVAL_REQUIRED');
   });
 
+  // run_script { proposalId } is tiered from the proposal's reviewed risk. The
+  // route used to call checkGuardrails without that context, so every such
+  // call was refused as proposal_context_missing before reaching the approval
+  // gate, even for a reviewed proposal the caller can reach.
+  it('run_script { proposalId } loads the proposal context in the caller reach and reaches the approval gate', async () => {
+    mocks.loadProposalContextInReach.mockResolvedValue({
+      context: { proposal: { riskTier: 'low', strictHits: [] } },
+      proposalOrgId: 'org-1',
+    });
+    const res = await callTool(['ai:read', 'ai:execute'], 'run_script', { proposalId: 'p-1', deviceIds: ['dev-1'] });
+    const payload = JSON.parse((await res.json()).result.content[0].text);
+    expect(payload.code).toBe('MCP_APPROVAL_REQUIRED');
+    expect(mocks.loadProposalContextInReach).toHaveBeenCalledTimes(1);
+    const [input, callerAuth] = mocks.loadProposalContextInReach.mock.calls[0] as [Record<string, unknown>, { canAccessOrg: (orgId: string) => boolean }];
+    expect(input).toMatchObject({ proposalId: 'p-1' });
+    // The caller's own auth: its org reach (and site/device axes) bound the lookup.
+    expect(callerAuth.canAccessOrg('org-1')).toBe(true);
+    expect(callerAuth.canAccessOrg('org-elsewhere')).toBe(false);
+    expect(mocks.executeTool).not.toHaveBeenCalled();
+  });
+
+  it('run_script { proposalId } outside the caller reach is still refused before the approval gate', async () => {
+    mocks.loadProposalContextInReach.mockResolvedValue({
+      context: { proposalDenyReason: 'proposal_not_found' },
+      proposalOrgId: null,
+    });
+    const res = await callTool(['ai:read', 'ai:execute'], 'run_script', { proposalId: 'p-2', deviceIds: ['dev-1'] });
+    const payload = JSON.parse((await res.json()).result.content[0].text);
+    expect(payload.error).toMatch(/^proposal_not_found/);
+    expect(mocks.executeTool).not.toHaveBeenCalled();
+  });
+
+  it('run_script { scriptId } does not load a proposal context', async () => {
+    await callTool(['ai:read', 'ai:execute'], 'run_script', { scriptId: 's1' });
+    expect(mocks.loadProposalContextInReach).not.toHaveBeenCalled();
+  });
+
   // Reversed 2026-08-02: a flat Tier 3 tool no longer executes over MCP at
   // all, regardless of scope — ai:execute used to be sufficient; now every
   // Tier 3 call requires the interactive web app's approval workflow, which
@@ -465,6 +509,24 @@ describe('MCP tools/call effective-tier gating (FIX 1)', () => {
   // stand in for "a benign action on a tier-1 tool".
   it('benign read action on a tier-1 tool does NOT create a ledger', async () => {
     await callTool(['ai:read', 'ai:execute'], 'manage_patches', { action: 'list' });
+    expect(mocks.ledgerBegin).not.toHaveBeenCalled();
+  });
+
+  // #11989: a tool registered at base Tier 4 is refused by the REAL
+  // checkGuardrails with its own reason — not routed to the Tier-3 approval
+  // gate (MCP_APPROVAL_REQUIRED) as an approvable call. The guardrail and
+  // agent-gate halves live in aiGuardrails.tier4Registration.contract.test.ts.
+  it('a base-Tier-4 registration is refused with the guardrail reason, even for a full-scope key', async () => {
+    mocks.getToolTier.mockImplementation((name: string) => (name === 'demo_ext_tier4_tool' ? 4 : undefined));
+
+    const res = await callTool(['ai:read', 'ai:write', 'ai:execute'], 'demo_ext_tier4_tool', {});
+
+    const body = await res.json();
+    expect(body.result.isError).toBe(true);
+    expect(JSON.parse(body.result.content[0].text)).toEqual({
+      error: 'Tool "demo_ext_tier4_tool" is registered at Tier 4 and is not available',
+    });
+    expect(mocks.executeTool).not.toHaveBeenCalled();
     expect(mocks.ledgerBegin).not.toHaveBeenCalled();
   });
 });

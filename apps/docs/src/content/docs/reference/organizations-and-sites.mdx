@@ -475,11 +475,13 @@ On `PATCH`, an explicit `null` clears a field and an omitted key leaves it alone
   - `organizations.billingContact` projects the organisation's **billing contact**: the organisation-level contact with the `billing` role. It is **not** the primary contact. When several organisation-level contacts hold the role, the primary one wins, then the one invoices already go to, then the oldest. When none does, `billingContact` is `null`. Quotes and invoices are emailed to this address by default.
 
   Writing `billingContact` edits that billing contact (or creates one with the `billing` role when none exists) and never touches any other contact. Writing an empty value — or, on `PATCH /orgs/:orgId/billing-settings`, `billingContactEmail: null` — removes the `billing` role from the current billing contact; the contact itself is kept.
+
+  Changing the billing contact needs more than editing invoices. On `PATCH /orgs/:orgId/billing-settings`, a request that carries `billingContactEmail` or `billingContactName` needs `billing:manage` as well as `invoices:write`; the tax, terms, address and currency fields need only `invoices:write`, and `billingProfileId` also needs `billing_profiles:write`. The AI assistant's billing-settings tool (`manage_billing_settings`, action `update_org`) applies the same rule. The organisation and contact routes need `organizations:write`.
 </Aside>
 
 ### Responsible contacts
 
-A site's **Details** tab and a device's **Overview** tab show a read-only **Responsible contacts** card: for each contact role (Billing, Technical, Escalation, Administration, Local contact, After hours, Portal), who to call about this site or device. Each role shows its contacts with title, email and phone, a **Primary** marker, and the level the answer came from -- **Device group**, **This site**, or **Entire organization**.
+A site's **Details** tab and a device's **Details** tab (in its **Asset record** section) show a read-only **Responsible contacts** card: for each contact role (Billing, Technical, Escalation, Administration, Local contact, After hours, Portal), who to call about this site or device. Each role shows its contacts with title, email and phone, a **Primary** marker, and the level the answer came from -- **Device group**, **This site**, or **Entire organization**.
 
 The most specific assignment wins: a device group the device belongs to, then the device's site, then the organization. Roles with no one assigned at any level are left out, and the card says so when no role has anyone. Contacts and their roles are still managed on the organization's contacts; the card does not edit them.
 

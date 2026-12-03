@@ -4,10 +4,10 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { getTestDb } from './setup';
-import { createHash } from 'node:crypto';
+import { getTestDb, getTestRedis } from './setup';
+import { createHash, randomUUID } from 'node:crypto';
 import { attestSnapshotForTest } from './restoreIntegrityFixture';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import {
@@ -51,7 +51,28 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 const tempDirs: string[] = [];
 
+// The API reads a local destination only from
+// <BACKUP_LOCAL_ROOT>/<org id>/<config id>; each fixture plans its config id
+// and uses that directory as its storage root.
+let operatorRoot: string | null = null;
+
+async function operatorDestinationDir(orgId: string, configId: string): Promise<string> {
+  if (!operatorRoot) {
+    operatorRoot = await mkdtemp(join(tmpdir(), 'bmr-recover-operator-'));
+    tempDirs.push(operatorRoot);
+  }
+  vi.stubEnv('BACKUP_LOCAL_ROOT', operatorRoot);
+  const dir = join(operatorRoot, orgId, configId);
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
+
+beforeEach(() => {
+  if (operatorRoot) vi.stubEnv('BACKUP_LOCAL_ROOT', operatorRoot);
+});
+
 afterAll(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(tempDirs.map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
@@ -90,12 +111,13 @@ async function seedOrgWithLocalSnapshot(label: string) {
     .returning({ id: devices.id });
   if (!device) throw new Error('device fixture insert failed');
 
-  const storageRoot = await mkdtemp(join(tmpdir(), 'bmr-recover-rls-'));
-  tempDirs.push(storageRoot);
+  const plannedConfigId = randomUUID();
+  const storageRoot = await operatorDestinationDir(org.id, plannedConfigId);
 
   const [config] = await testDb
     .insert(backupConfigs)
     .values({
+      id: plannedConfigId,
       orgId: org.id,
       name: `${label} config ${suffix}`,
       type: 'file',
@@ -191,12 +213,12 @@ async function seedThreeGenerationChain() {
   }).returning({ id: devices.id });
   if (!device) throw new Error('device fixture insert failed');
 
-  const storageRoot = await mkdtemp(join(tmpdir(), 'bmr-w09-chain-'));
-  tempDirs.push(storageRoot);
+  const plannedConfigId = randomUUID();
+  const storageRoot = await operatorDestinationDir(org.id, plannedConfigId);
   const storageIdentity = `local::${storageRoot}`;
 
   const [config] = await testDb.insert(backupConfigs).values({
-    orgId: org.id, name: `w09 chain config ${suffix}`, type: 'file', provider: 'local', providerConfig: { path: storageRoot },
+    id: plannedConfigId, orgId: org.id, name: `w09 chain config ${suffix}`, type: 'file', provider: 'local', providerConfig: { path: storageRoot },
   }).returning({ id: backupConfigs.id });
   if (!config) throw new Error('config fixture insert failed');
   if (!device) throw new Error('device fixture missing');
@@ -472,3 +494,74 @@ runDb('R19: a 100,000-entry manifest with an empty agent-reported index hydrates
   const [{ count }] = await testDb.execute(sql`SELECT COUNT(*)::int AS count FROM backup_snapshot_files WHERE snapshot_db_id = ${g4!.id}`) as any;
   expect(Number(count)).toBe(100_000);
 }, 90_000);
+
+// #12566: a browser Preview with the same token must not use up the allowance
+// the recovery helper needs to renew its download session. Real Redis, real
+// rate limiter, real negotiation: one helper sign-in, two refused Previews,
+// then the renewals the helper makes during a long restore.
+runDb('#12566: refused Previews do not starve the helper, renewals have their own allowance, unknown tokens stay limited', async () => {
+  const fixture = await seedThreeGenerationChain();
+  await hydrateSnapshotFileIndex(fixture.g3.snapshotDbId, { deps: { openManifest: (args) => openBackupObjectStream({ ...args, maxBytes: MANIFEST_STREAM_MAX_BYTES }) } });
+
+  const token = generateRecoveryToken();
+  await getTestDb().insert(recoveryTokens).values({
+    orgId: fixture.orgId, deviceId: fixture.deviceId, snapshotId: fixture.g3.snapshotDbId,
+    tokenHash: hashRecoveryToken(token), restoreType: 'full', status: 'active', expiresAt: new Date(Date.now() + 3_600_000),
+  });
+  const app = makeApp();
+  const authenticate = (body: Record<string, unknown>, asToken = token) => app.request('/bmr/recover/authenticate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: asToken, integrityProtocolVersion: 2, ...body }),
+  });
+  const HELPER = { capabilities: ['snapshot-file-membership-v1'] };
+
+  // 1. The helper signs in and receives its renewal credential.
+  const signIn = await authenticate(HELPER);
+  expect(signIn.status).toBe(200);
+  const sessionRenewal = (await signIn.json()).bootstrap.sessionRenewal as string;
+  expect(sessionRenewal).toMatch(/^brz_rsr_/);
+
+  // 2. Two browser Previews: no capabilities, refused after the token is proven valid.
+  for (let i = 0; i < 2; i += 1) {
+    const preview = await authenticate({});
+    expect(preview.status).toBe(409);
+    expect((await preview.json()).error).toBe('capability_downgrade');
+  }
+
+  // 3. A helper that predates the credential renews on the first-sign-in
+  //    bucket; the refused Previews no longer count there.
+  expect((await authenticate(HELPER)).status).toBe(200);
+
+  // 4. Use up the first-sign-in bucket (sign-ins 1 and 3 above, plus one more).
+  expect((await authenticate(HELPER)).status).toBe(200);
+  expect((await authenticate(HELPER)).status).toBe(429);
+
+  // 5. The credential-holding helper still renews, on its own allowance.
+  const renewal = await authenticate({ ...HELPER, sessionRenewal });
+  expect(renewal.status).toBe(200);
+  expect((await renewal.json()).bootstrap.download.expiresAt).toBeTruthy();
+
+  // 5b. Renewals are bounded too: three per hour, and a refused renewal is
+  //     not charged (the bucket stays exactly full, it does not grow).
+  expect((await authenticate({ ...HELPER, sessionRenewal })).status).toBe(200);
+  expect((await authenticate({ ...HELPER, sessionRenewal })).status).toBe(200);
+  for (let i = 0; i < 2; i += 1) {
+    const limited = await authenticate({ ...HELPER, sessionRenewal });
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
+  }
+  const renewalEntries = await getTestRedis().zcard(`bmr:authenticate-renewal:token:${hashRecoveryToken(token)}`);
+  expect(renewalEntries).toBe(3);
+
+  // 6. A wrong credential is just another first sign-in: still limited.
+  expect((await authenticate({ ...HELPER, sessionRenewal: `brz_rsr_${'A'.repeat(43)}` })).status).toBe(429);
+
+  // 7. Guessing: an unknown, well-formed token is limited per token exactly
+  //    as before, even when it presents a real token's credential.
+  const guess = generateRecoveryToken();
+  const guessStatuses: number[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    guessStatuses.push((await authenticate({ sessionRenewal }, guess)).status);
+  }
+  expect(guessStatuses).toEqual([401, 401, 401, 429]);
+});

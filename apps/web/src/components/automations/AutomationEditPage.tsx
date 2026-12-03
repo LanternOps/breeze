@@ -17,7 +17,6 @@ import Breadcrumbs from '../layout/Breadcrumbs';
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
-import { useFlowsGate } from '../../stores/featuresStore';
 import { conversionErrorMessage } from './conversion/conversionApi';
 
 type Site = { id: string; name: string };
@@ -183,8 +182,6 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   // #5221 W06: a Job switched to a flow is frozen (the API 409s
   // `automation_converted`); show where it lives now instead of the editor.
   const [movedToFlowId, setMovedToFlowId] = useState<string | null>(null);
-  // R1 (Decision 8): with Flows on, new Jobs are made in Flows (POST is 410).
-  const { enabled: flowsOn, loaded: flowsLoaded } = useFlowsGate();
   // #8599: the stored owner org (null/undefined for a partner-wide automation).
   // Scopes the group picker and decides which target modes are offered.
   const [storedOwnerOrgId, setStoredOwnerOrgId] = useState<string>();
@@ -198,6 +195,14 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   // partner-scope creators may own an automation partner-wide.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
+  // JWT claims exist only in the browser, so the server always renders the
+  // claims-less (org-scope) markup. Reveal the partner-only owner selector after
+  // mount so the first client render matches it and hydration stays clean (#12601).
+  // The ownerScope default also feeds markup (partner-wide narrows the target
+  // modes), so it is held at the server value until mount and the form is
+  // remounted (key) with the real default; nothing is typed yet at that point.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   const fetchAutomation = useCallback(async () => {
     if (!automationId || isNew) return;
@@ -487,18 +492,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       )}
 
-      {isNew && flowsLoaded && flowsOn ? (
-        <div className="rounded-lg border border-primary/30 bg-primary/5 p-6" data-testid="automation-new-opens-flows">
-          <div className="flex items-center gap-2">
-            <ArrowRightLeft className="h-5 w-5 text-primary" />
-            <h2 className="text-sm font-semibold">{t('flows:jobs.migration.banner.r1')}</h2>
-          </div>
-          <p className="mt-2 text-sm text-muted-foreground">{t('flows:conversion.errors.automations_moved_to_flows')}</p>
-          <a href="/flows" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
-            {t('flows:jobs.migration.newJobOpensFlows')}
-          </a>
-        </div>
-      ) : movedToFlowId ? (
+      {movedToFlowId ? (
         <div className="rounded-lg border border-primary/30 bg-primary/5 p-6" data-testid="automation-moved-notice">
           <div className="flex items-center gap-2">
             <ArrowRightLeft className="h-5 w-5 text-primary" />
@@ -550,11 +544,12 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       ) : (
         <AutomationForm
+          key={isNew && mounted ? 'mounted' : 'ssr'}
           onSubmit={handleSubmit}
           onCancel={handleCancel}
-          defaultValues={isNew ? { ownerScope: defaultOwnerScope, ...defaultValues } : defaultValues}
+          defaultValues={isNew ? { ownerScope: mounted ? defaultOwnerScope : 'organization', ...defaultValues } : defaultValues}
           webhookUrl={webhookUrl}
-          showOwnerScope={isNew && isPartnerScope}
+          showOwnerScope={isNew && isPartnerScope && mounted}
           ownerOrgId={isNew ? currentOrgId ?? undefined : storedOwnerOrgId}
           submitLabel={isNew ? t('automationEditPage.actions.create') : t('automationEditPage.actions.saveChanges')}
           loading={saving}

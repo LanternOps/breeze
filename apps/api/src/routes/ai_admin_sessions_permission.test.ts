@@ -20,6 +20,7 @@ vi.mock('../services/topology/aiSessionAccess', () => ({
   resolveTopologySessionVisibility: vi.fn(async () => ({ kind: 'all' })),
   topologySessionAccessCondition: vi.fn(async () => undefined),
   topologySessionCondition: vi.fn(() => undefined),
+  topologyAuditSessionCondition: vi.fn(() => undefined),
 }));
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
@@ -61,7 +62,6 @@ vi.mock('../services/aiAgent', () => ({
   listSessions: vi.fn(),
   closeSession: vi.fn(),
   getSessionMessages: vi.fn(),
-  handleApproval: vi.fn(),
   searchSessions: vi.fn(),
   listM365Connections: vi.fn(),
   resolveDefaultModel: vi.fn(() => 'model'),
@@ -130,6 +130,9 @@ describe('GET /ai/admin/sessions permission gate (SR5-09)', () => {
   it.each([
     '/ai/admin/security-events',
     '/ai/admin/tool-executions',
+    // #12421 W04: the tool-discovery report reads the same ledgers plus the
+    // users' search queries, so it carries the same gate.
+    '/ai/admin/tool-discovery',
   ])('denies organizations:read before database access on %s', async (path) => {
     currentAuth = authWith([{ resource: 'organizations', action: 'read' }]);
 

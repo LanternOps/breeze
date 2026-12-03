@@ -87,9 +87,9 @@ vi.mock('../services', () => {
   mfaLimiter: { limit: 5, windowSeconds: 300 },
   // Task 10: per-account lockout helpers. Default mocks mirror the
   // "no failures, not locked" happy path so existing tests keep working.
-  recordAccountFailure: vi.fn().mockResolvedValue({ count: 1, locked: false, newlyLocked: false }),
+  reserveAccountAttempt: vi.fn().mockResolvedValue({ allowed: true, count: 1, reachesLimit: false }),
+  releaseAccountAttempt: vi.fn().mockResolvedValue(undefined),
   clearAccountFailures: vi.fn().mockResolvedValue(undefined),
-  isAccountLocked: vi.fn().mockResolvedValue(false),
   ACCOUNT_LOCKOUT_MAX: 5,
   ACCOUNT_LOCKOUT_WINDOW_SECONDS: 15 * 60,
   getAccountLockoutMax: vi.fn(() => 5),
@@ -255,22 +255,30 @@ vi.mock('../services/mfaStepUpGrant', () => ({
   // would produce the wrong constant and fail the assertion below.
   moveOrgResourceDigest: vi.fn(() => 'sha256:m0ve0r9b0undd19e5700000000000000000000000000000000000000000000'),
   forceRebootResourceDigest: vi.fn(() => 'sha256:f0rcer3b00700000000000000000000000000000000000000000000000000000'),
+  // #8318: reinstall reattach, another distinct constant.
+  deviceReattachResourceDigest: vi.fn(() => 'sha256:7ea77ac4000000000000000000000000000000000000000000000000000000a1'),
   // Unattested restore step-up: another distinct constant, same reason.
   unattestedRestoreResourceDigest: vi.fn(() => 'sha256:b0c7a5c0e5700000000000000000000000000000000000000000000000000004'),
   // Parked-device assignment: two more distinct constants, same reason.
   parkedAssignResourceDigest: vi.fn(() => 'sha256:9a7ked0a551900000000000000000000000000000000000000000000000000001'),
   parkedBulkAssignResourceDigest: vi.fn(() => 'sha256:9a7ked0b01k000000000000000000000000000000000000000000000000000002'),
   preAssignmentEnableResourceDigest: vi.fn(() => 'sha256:9reass19ne00000000000000000000000000000000000000000000000000000003'),
+  // Deploy keys (#8318 wave D-1): two more distinct constants, same reason.
+  deployKeyMintResourceDigest: vi.fn(() => 'sha256:de9101e7000000000000000000000000000000000000000000000000000000d1'),
+  deployKeyRotateResourceDigest: vi.fn(() => 'sha256:de9107a7000000000000000000000000000000000000000000000000000000d2'),
   // Script lane / partner ceiling (#8112): two more distinct constants, so a
   // mint dispatch that swapped the two digest functions fails below.
   scriptLanePolicyResourceDigest: vi.fn(() => 'sha256:5c719710a9e000000000000000000000000000000000000000000000000000004'),
   partnerScriptCeilingResourceDigest: vi.fn(() => 'sha256:9a7c3111n9000000000000000000000000000000000000000000000000000005'),
+  partnerMcpProposalCeilingResourceDigest: vi.fn(() => 'sha256:3c9c1111n9000000000000000000000000000000000000000000000000000006'),
   // Autopay charge now / partner payment settings / redirected authorization
   // request: three more distinct constants, same reason.
   autopayChargeNowResourceDigest: vi.fn(() => 'sha256:c4a79e0000000000000000000000000000000000000000000000000000000006'),
   partnerPaymentSettingsResourceDigest: vi.fn(() => 'sha256:9a75e77000000000000000000000000000000000000000000000000000000007'),
   autopayRequestRecipientResourceDigest: vi.fn(() => 'sha256:7ec191e000000000000000000000000000000000000000000000000000000008'),
   orgPaymentSettingsResourceDigest: vi.fn(() => 'sha256:0a95e77000000000000000000000000000000000000000000000000000000009'),
+  // #12956 W02: Wisp failure acknowledgement, another distinct constant.
+  wispAcknowledgeResourceDigest: vi.fn(() => 'sha256:a1c4000000000000000000000000000000000000000000000000000000000012'),
   // NB: the MAINTENANCE_MAX_* maxima are deliberately NOT restated here. They
   // live in services/maintenanceStepUpLimits.ts, which nothing mocks, so the
   // schemas under test bind the REAL 168/500 rather than a copy in this
@@ -323,7 +331,8 @@ vi.mock('../db', () => ({
     transaction: vi.fn()
   },
   withSystemDbAccessContext: vi.fn(async <T>(fn: () => Promise<T>) => fn()),
-  runOutsideDbContext: vi.fn((fn: () => any) => fn())
+  runOutsideDbContext: vi.fn((fn: () => any) => fn()),
+  getCurrentDbAccessContext: vi.fn(() => undefined)
 }));
 
 // advanceUserEpochs/revokeAllRefreshFamilies stay REAL (they just issue
@@ -461,9 +470,9 @@ import {
   rateLimiter,
   getRedis,
   getUserEpochs,
-  recordAccountFailure,
+  reserveAccountAttempt,
+  releaseAccountAttempt,
   clearAccountFailures,
-  isAccountLocked,
   consumeRecoveryCode,
   RecoveryCodeInvalidError,
   finishAuthIssuance,
@@ -494,7 +503,7 @@ import { hashRecoveryCode, encryptMfaSecret } from './auth/helpers';
 import { finalizeSsoPendingLink } from './auth/ssoLinkCompletion';
 import * as mfaPolicyModule from '../services/mfaPolicy';
 import { enforceIpAllowlist } from '../services/ipAllowlist';
-import { mintStepUpGrant, validateStepUpGrant, consumeStepUpGrant, maintenanceResourceDigest, moveOrgResourceDigest, forceRebootResourceDigest, parkedAssignResourceDigest, parkedBulkAssignResourceDigest, preAssignmentEnableResourceDigest, scriptLanePolicyResourceDigest, partnerScriptCeilingResourceDigest, unattestedRestoreResourceDigest, autopayChargeNowResourceDigest, partnerPaymentSettingsResourceDigest, autopayRequestRecipientResourceDigest, orgPaymentSettingsResourceDigest } from '../services/mfaStepUpGrant';
+import { mintStepUpGrant, validateStepUpGrant, consumeStepUpGrant, maintenanceResourceDigest, moveOrgResourceDigest, forceRebootResourceDigest, deviceReattachResourceDigest, parkedAssignResourceDigest, parkedBulkAssignResourceDigest, preAssignmentEnableResourceDigest, deployKeyMintResourceDigest, deployKeyRotateResourceDigest, scriptLanePolicyResourceDigest, partnerScriptCeilingResourceDigest, partnerMcpProposalCeilingResourceDigest, unattestedRestoreResourceDigest, autopayChargeNowResourceDigest, partnerPaymentSettingsResourceDigest, autopayRequestRecipientResourceDigest, orgPaymentSettingsResourceDigest } from '../services/mfaStepUpGrant';
 import { checkPasskeyRemovalEligibility, verifyStepUpPasskeyAssertion } from './auth/passkeys';
 import { getTwilioService } from '../services/twilio';
 import { authMiddleware } from '../middleware/auth';
@@ -588,8 +597,8 @@ describe('auth routes', () => {
     vi.mocked(enforceIpAllowlist).mockResolvedValue({ decision: 'allow' });
     // Task 10: reset lockout-helper mocks to the "not locked" happy path so
     // each test starts from a clean baseline.
-    vi.mocked(isAccountLocked).mockResolvedValue(false);
-    vi.mocked(recordAccountFailure).mockResolvedValue({ count: 1, locked: false, newlyLocked: false });
+    vi.mocked(reserveAccountAttempt).mockResolvedValue({ allowed: true, count: 1, reachesLimit: false });
+    vi.mocked(releaseAccountAttempt).mockResolvedValue(undefined);
     vi.mocked(clearAccountFailures).mockResolvedValue(undefined);
     sendAccountLockedMock.mockClear();
     vi.mocked(db.transaction).mockReset();
@@ -1151,7 +1160,7 @@ describe('auth routes', () => {
     // locked account still mints nothing); only the externally visible response
     // is now the same generic 401 every other denial returns.
     it('Task 10 + SR2-23: denies a locked account with the generic 401 (even on correct password) — no lockout oracle', async () => {
-      vi.mocked(isAccountLocked).mockResolvedValue(true);
+      vi.mocked(reserveAccountAttempt).mockResolvedValue({ allowed: false, count: 6, reachesLimit: false });
       vi.mocked(verifyPassword).mockResolvedValue(true);
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
@@ -1191,7 +1200,7 @@ describe('auth routes', () => {
       expect(createTokenPair).not.toHaveBeenCalled();
     });
 
-    it('Task 10: bad password bumps the per-account failure counter and triggers a lockout email exactly once on newlyLocked', async () => {
+    it('Task 10: a bad password on the attempt that reaches the limit triggers the lockout email', async () => {
       vi.mocked(verifyPassword).mockResolvedValue(false);
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
@@ -1209,7 +1218,7 @@ describe('auth routes', () => {
       } as any);
 
       // Simulate the threshold-crossing attempt.
-      vi.mocked(recordAccountFailure).mockResolvedValueOnce({ count: 5, locked: true, newlyLocked: true });
+      vi.mocked(reserveAccountAttempt).mockResolvedValueOnce({ allowed: true, count: 5, reachesLimit: true });
 
       const res = await app.request('/auth/login', {
         method: 'POST',
@@ -1224,7 +1233,7 @@ describe('auth routes', () => {
       // Wait for the fire-and-forget helper to settle.
       await new Promise((resolve) => setImmediate(resolve));
 
-      expect(recordAccountFailure).toHaveBeenCalledWith(expect.anything(), 'victim@x.com');
+      expect(reserveAccountAttempt).toHaveBeenCalledWith(expect.anything(), 'victim@x.com');
       expect(sendAccountLockedMock).toHaveBeenCalledTimes(1);
       expect(sendAccountLockedMock).toHaveBeenCalledWith(expect.objectContaining({
         to: 'victim@x.com',
@@ -1250,10 +1259,9 @@ describe('auth routes', () => {
         })
       } as any);
 
-      // Already-locked attempts (count above threshold, newlyLocked=false).
-      // In a real flow these would hit the early lockout check first, but
-      // the contract for the helper is "no email on already-locked".
-      vi.mocked(recordAccountFailure).mockResolvedValue({ count: 7, locked: true, newlyLocked: false });
+      // Attempts after the one that reached the limit are refused and send
+      // no further email.
+      vi.mocked(reserveAccountAttempt).mockResolvedValue({ allowed: false, count: 7, reachesLimit: false });
 
       await app.request('/auth/login', {
         method: 'POST',
@@ -1318,7 +1326,7 @@ describe('auth routes', () => {
 
       expect(res.status).toBe(401);
       await new Promise((resolve) => setImmediate(resolve));
-      expect(recordAccountFailure).not.toHaveBeenCalled();
+      expect(reserveAccountAttempt).not.toHaveBeenCalled();
       expect(sendAccountLockedMock).not.toHaveBeenCalled();
     });
 
@@ -1637,7 +1645,26 @@ describe('auth routes', () => {
       expect(consumeMFAToken).not.toHaveBeenCalled();
     });
 
-    it('honors an explicitly authorized TOTP switch from an SMS primary', async () => {
+    // #10650: the switch a passkey-primary user makes when the passkey is not
+    // available — the backup authenticator app completes the login.
+    it('honors an explicitly authorized TOTP switch from a passkey primary holding the backup authenticator', async () => {
+      liveUserRow = { ...baseLiveUserRow, mfaMethod: 'passkey' };
+      getMock.mockResolvedValue(pendingRecord({ mfaMethod: 'passkey', passkeyAvailable: true }));
+
+      const res = await postMfaVerify({
+        tempToken: 'temp-token',
+        code: '123456',
+        method: 'totp',
+      });
+
+      expect(res.status).toBe(200);
+      expect(consumeMFAToken).toHaveBeenCalledWith('PLAINSECRET123', '123456', 'user-1');
+    });
+
+    // #10650: SMS enable clears the secret, so a secret beside an SMS primary
+    // is stale and is not a factor (the shared predicate). Refused with the
+    // uniform body, non-terminally, and no code is consumed.
+    it('refuses a stale TOTP secret beside an SMS primary without consuming a code or the challenge', async () => {
       const checkVerificationCode = vi.fn();
       vi.mocked(getTwilioService).mockReturnValue({
         sendVerificationCode: vi.fn(),
@@ -1656,9 +1683,11 @@ describe('auth routes', () => {
         method: 'totp',
       });
 
-      expect(res.status).toBe(200);
-      expect(consumeMFAToken).toHaveBeenCalledWith('PLAINSECRET123', '123456', 'user-1');
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'mfa_code_invalid' });
+      expect(consumeMFAToken).not.toHaveBeenCalled();
       expect(checkVerificationCode).not.toHaveBeenCalled();
+      expect(delMock).not.toHaveBeenCalled();
     });
 
     it('rejects recovery when the pending challenge did not authorize it without consuming the challenge or a code', async () => {
@@ -1975,6 +2004,34 @@ describe('auth routes', () => {
   // the code with the CONSUMING verifier so the accepted time step is
   // recorded and cannot be replayed at login within its validity window.
   describe('POST /auth/mfa/verify — setup confirmation consumes the TOTP step (SR2-24)', () => {
+    it.each([403, 503])('returns the request admission response (%s) without confirming setup', async (status) => {
+      const mockRedis = { get: vi.fn(), del: vi.fn(), setex: vi.fn() };
+      vi.mocked(getRedis).mockReturnValue(mockRedis as any);
+      // The real middleware resolves the caller before a later admission
+      // check (network allowlist, budget) returns its own response.
+      vi.mocked(authMiddleware).mockImplementationOnce(async (c: any) => {
+        c.set('auth', {
+          user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+          token: { sid: 'family-123', sub: 'user-123', type: 'access', aep: 1, mep: 1 },
+          orgId: null,
+        });
+        return c.json({ error: 'Admission refused' }, status);
+      });
+
+      const res = await app.request('/auth/mfa/verify', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: '123456' }),
+      });
+
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ error: 'Admission refused' });
+      expect(mockRedis.get).not.toHaveBeenCalled();
+      expect(mockRedis.del).not.toHaveBeenCalled();
+      expect(consumeMFAToken).not.toHaveBeenCalled();
+      expect(completeInitialMfaEnrollment).not.toHaveBeenCalled();
+    });
+
     it('rejects policy drift before consuming a code or enrollment authority', async () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
@@ -1983,11 +2040,21 @@ describe('auth routes', () => {
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });
       const mockRedis = {
-        get: vi.fn().mockResolvedValue(JSON.stringify({ secret: 'SETUPSECRET123', authEpoch: 1, mfaEpoch: 1 })),
+        get: vi.fn().mockResolvedValue(JSON.stringify({ secret: 'SETUPSECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial' })),
         del: vi.fn(),
         setex: vi.fn(),
       };
       vi.mocked(getRedis).mockReturnValue(mockRedis as any);
+      // An ordinary password account with no factor yet: the enrollment-proof
+      // gate (#10650 moved it ahead of the policy check) passes, so the policy
+      // is what refuses.
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash' }])
+          })
+        })
+      } as any);
 
       const res = await app.request('/auth/mfa/verify', {
         method: 'POST',
@@ -2005,7 +2072,7 @@ describe('auth routes', () => {
     it('confirms setup via the consuming consumeMFAToken verifier', async () => {
       const mockRedis = {
         get: vi.fn().mockResolvedValue(JSON.stringify({
-          secret: 'SETUPSECRET123', authEpoch: 1, mfaEpoch: 1,
+          secret: 'SETUPSECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial',
           recoveryCodes: ['CODE-0001', 'CODE-0002']
         })),
         del: vi.fn().mockResolvedValue(1),
@@ -2057,7 +2124,7 @@ describe('auth routes', () => {
     function mockPasswordlessPendingSetup(row: Record<string, unknown> = {}) {
       const mockRedis = {
         get: vi.fn().mockResolvedValue(JSON.stringify({
-          secret: 'SETUPSECRET123', authEpoch: 1, mfaEpoch: 1,
+          secret: 'SETUPSECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial',
           recoveryCodes: ['CODE-0001', 'CODE-0002']
         })),
         del: vi.fn().mockResolvedValue(1),
@@ -2197,7 +2264,7 @@ describe('auth routes', () => {
     function mockPendingSetup() {
       const mockRedis = {
         get: vi.fn().mockResolvedValue(JSON.stringify({
-          secret: 'SETUPSECRET123', authEpoch: 1, mfaEpoch: 1,
+          secret: 'SETUPSECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial',
           recoveryCodes: ['CODE-0001', 'CODE-0002']
         })),
         del: vi.fn().mockResolvedValue(1),
@@ -2218,7 +2285,7 @@ describe('auth routes', () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash', mfaEnabled: true, passkeyCount: 0 }])
+            limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash', mfaEnabled: false, passkeyCount: 1 }])
           })
         })
       } as any);
@@ -2240,7 +2307,7 @@ describe('auth routes', () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash', mfaEnabled: true, passkeyCount: 0 }])
+            limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash', mfaEnabled: false, passkeyCount: 1 }])
           })
         })
       } as any);
@@ -2266,7 +2333,7 @@ describe('auth routes', () => {
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash', mfaEnabled: true, passkeyCount: 0 }])
+            limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash', mfaEnabled: false, passkeyCount: 1 }])
           })
         })
       } as any);
@@ -2490,7 +2557,7 @@ describe('auth routes', () => {
       vi.mocked(verifyToken).mockResolvedValue({
         sub: 'user-123', email: 'test@example.com', roleId: null, orgId: null,
         partnerId: null, scope: 'system', type: 'refresh', mfa: false,
-        iat: 123456, jti: 'refresh-jti-orphan'
+        iat: 123456, jti: 'refresh-jti-orphan', fam: 'family-id-mock'
       });
       vi.mocked(db.select)
         .mockReturnValueOnce({
@@ -2519,6 +2586,70 @@ describe('auth routes', () => {
       });
 
       expect(res.status).toBe(401);
+      // Reached the resolver (the token carries a family), and ended the session.
+      expect(revokeFamily).toHaveBeenCalledWith('family-id-mock', 'tenant-axis-lost');
+      expect(createTokenPair).not.toHaveBeenCalled();
+    });
+
+    it('refuses a system session refresh once the platform admin holds a tenant membership', async () => {
+      vi.mocked(verifyToken).mockResolvedValue({
+        sub: 'user-123', email: 'test@example.com', roleId: null, orgId: null,
+        partnerId: null, scope: 'system', type: 'refresh', mfa: false,
+        iat: 123456, jti: 'refresh-jti-admin', fam: 'family-id-mock'
+      });
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'user-123', email: 'test@example.com', status: 'active', isPlatformAdmin: true }]) }) })
+        } as any)
+        // The user-wide lookup now finds a partner membership.
+        .mockReturnValue({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ partnerId: 'partner-new', roleId: 'role-new', isPlatformAdmin: true }]) }) })
+        } as any);
+
+      const res = await app.request('/auth/refresh', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-breeze-csrf': 'test-csrf-token',
+          Cookie: 'breeze_refresh_token=admin-refresh-token; breeze_csrf_token=test-csrf-token'
+        }
+      });
+
+      expect(res.status).toBe(401);
+      expect(revokeFamily).toHaveBeenCalledWith('family-id-mock', 'tenant-axis-lost');
+      expect(createTokenPair).not.toHaveBeenCalled();
+    });
+
+    it('refuses (and revokes) a system session whose admin gained a membership on an inactive tenant', async () => {
+      vi.mocked(verifyToken).mockResolvedValue({
+        sub: 'user-123', email: 'test@example.com', roleId: null, orgId: null,
+        partnerId: null, scope: 'system', type: 'refresh', mfa: false,
+        iat: 123456, jti: 'refresh-jti-admin-inactive', fam: 'family-id-mock'
+      });
+      vi.mocked(assertActiveTenantContext).mockRejectedValue(new TenantInactiveError('Partner is not active'));
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: 'user-123', email: 'test@example.com', status: 'active', isPlatformAdmin: true }]) }) })
+        } as any)
+        .mockReturnValue({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ partnerId: 'partner-suspended', roleId: 'role-new' }]) }) })
+        } as any);
+
+      const res = await app.request('/auth/refresh', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-breeze-csrf': 'test-csrf-token',
+          Cookie: 'breeze_refresh_token=admin-inactive-refresh-token; breeze_csrf_token=test-csrf-token'
+        }
+      });
+
+      expect(res.status).toBe(401);
+      expect(revokeFamily).toHaveBeenCalledWith('family-id-mock', 'tenant-axis-lost');
       expect(createTokenPair).not.toHaveBeenCalled();
     });
 
@@ -2725,12 +2856,12 @@ describe('auth routes', () => {
           })
         })
       } as any);
-      // security review #2: membership lookups + users.isPlatformAdmin resolve a
-      // platform admin so this membership-less token re-derives to system scope.
+      // The session's own org membership (roleId) and the org's owning
+      // partner (partnerId) both resolve, so the refresh re-issues org-1.
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ isPlatformAdmin: true }])
+            limit: vi.fn().mockResolvedValue([{ roleId: 'role-1', partnerId: 'partner-1' }])
           })
         })
       } as any);
@@ -2755,19 +2886,23 @@ describe('auth routes', () => {
       expect(markOrder).toBeLessThan(revokeOrder);
     });
 
-    it('should re-derive token claims from current memberships', async () => {
+    it('keeps the session\'s own tenant scope and re-reads the live role on that membership', async () => {
       vi.mocked(verifyToken).mockResolvedValue({
         sub: 'user-123',
         email: 'test@example.com',
         roleId: 'stale-role',
-        orgId: null,
-        partnerId: 'stale-partner',
-        scope: 'partner',
+        orgId: 'org-live',
+        // A stale partner claim is ignored: the org's owner is re-read.
+        partnerId: 'partner-stale',
+        scope: 'organization',
         type: 'refresh',
         mfa: false,
         iat: 123456,
         jti: 'refresh-jti-3',
         fam: 'family-id-mock'
+      });
+      const membershipWhere = vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue([{ roleId: 'role-live' }])
       });
       vi.mocked(db.select)
         .mockReturnValueOnce({
@@ -2782,21 +2917,7 @@ describe('auth routes', () => {
           })
         } as any)
         .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([])
-            })
-          })
-        } as any)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{
-                orgId: 'org-live',
-                roleId: 'role-live'
-              }])
-            })
-          })
+          from: vi.fn().mockReturnValue({ where: membershipWhere })
         } as any)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
@@ -2816,6 +2937,12 @@ describe('auth routes', () => {
       });
 
       expect(res.status).toBe(200);
+      expect(membershipWhere).toHaveBeenCalledTimes(1);
+      expect(assertActiveTenantContext).toHaveBeenCalledWith({
+        scope: 'organization',
+        partnerId: 'partner-live',
+        orgId: 'org-live'
+      });
       expect(createTokenPair).toHaveBeenCalledWith(
         expect.objectContaining({
           sub: 'user-123',
@@ -2828,6 +2955,70 @@ describe('auth routes', () => {
         expect.any(Object)
       );
       expect(revokeRefreshTokenJti).toHaveBeenCalledWith('refresh-jti-3');
+    });
+
+    it('refuses refresh and revokes the family when the session\'s own membership is gone, without trying another axis', async () => {
+      vi.mocked(verifyToken).mockResolvedValue({
+        sub: 'user-123',
+        email: 'test@example.com',
+        roleId: 'role-old',
+        orgId: null,
+        partnerId: 'partner-old',
+        scope: 'partner',
+        type: 'refresh',
+        mfa: false,
+        iat: 123456,
+        jti: 'refresh-jti-lost',
+        fam: 'family-id-mock'
+      });
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{
+                id: 'user-123',
+                email: 'test@example.com',
+                status: 'active'
+              }])
+            })
+          })
+        } as any)
+        // No partner_users row for partner-old any more.
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([])
+            })
+          })
+        } as any)
+        // An org membership that a user-wide lookup would have fallen back to.
+        .mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{ orgId: 'org-other', roleId: 'role-other', partnerId: 'partner-other' }])
+            })
+          })
+        } as any);
+
+      const res = await app.request('/auth/refresh', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-breeze-csrf': 'test-csrf-token',
+          Cookie: 'breeze_refresh_token=refresh-token-lost-membership; breeze_csrf_token=test-csrf-token'
+        }
+      });
+
+      expect(res.status).toBe(401);
+      expect(revokeFamily).toHaveBeenCalledWith('family-id-mock', 'tenant-axis-lost');
+      expect(createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'auth.refresh.tenant_axis_lost',
+        resourceId: 'family-id-mock',
+        result: 'denied',
+        details: expect.objectContaining({ mintedScope: 'partner' }),
+      }));
+      expect(createTokenPair).not.toHaveBeenCalled();
+      expect(revokeRefreshTokenJti).not.toHaveBeenCalled();
     });
 
     it('rejects refresh when current tenant context is inactive or deleted', async () => {
@@ -2875,7 +3066,14 @@ describe('auth routes', () => {
       });
 
       expect(res.status).toBe(401);
+      expect(assertActiveTenantContext).toHaveBeenCalledWith({
+        scope: 'partner',
+        partnerId: 'partner-old',
+        orgId: null
+      });
       expect(createTokenPair).not.toHaveBeenCalled();
+      // An inactive tenant is not a lost membership: the family is left alone.
+      expect(revokeFamily).not.toHaveBeenCalled();
     });
   });
 
@@ -3255,7 +3453,7 @@ describe('auth routes', () => {
       const setupRecoveryCodes = ['CODE-0001', 'CODE-0002'];
       const mockRedis = {
         get: vi.fn().mockResolvedValue(JSON.stringify({
-          secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1,
+          secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial',
           recoveryCodes: setupRecoveryCodes
         })),
         setex: vi.fn(),
@@ -3331,7 +3529,7 @@ describe('auth routes', () => {
       });
       vi.mocked(verifyPassword).mockResolvedValue(true);
       vi.mocked(getRedis).mockReturnValue({
-        get: vi.fn().mockResolvedValue(JSON.stringify({ secret: 'SETUPSECRET123', authEpoch: 1, mfaEpoch: 1 })),
+        get: vi.fn().mockResolvedValue(JSON.stringify({ secret: 'SETUPSECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial' })),
         del: vi.fn(),
         setex: vi.fn(),
       } as any);
@@ -3373,7 +3571,7 @@ describe('auth routes', () => {
         .mockReturnValue({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash', mfaEnabled: true, passkeyCount: 0 }])
+              limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash', mfaEnabled: false, passkeyCount: 1 }])
             })
           })
         } as any);
@@ -3395,7 +3593,7 @@ describe('auth routes', () => {
       const setupRecoveryCodes = ['CODE-0001', 'CODE-0002'];
       const mockRedis = {
         get: vi.fn().mockResolvedValue(JSON.stringify({
-          secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1,
+          secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial',
           recoveryCodes: setupRecoveryCodes
         })),
         setex: vi.fn(),
@@ -3408,38 +3606,16 @@ describe('auth routes', () => {
       // the terminal factor write.
       vi.mocked(validateStepUpGrant).mockResolvedValueOnce(true);
       vi.mocked(consumeStepUpGrant).mockResolvedValueOnce(true);
-      vi.mocked(db.select)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash' }])
-            })
+      // One re-servable row for every read on this path (password reprompt,
+      // userIsMfaProtected at validate and at consume, and the live-row role
+      // check): a password account protected by a passkey, MFA flag off.
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash', mfaEnabled: false, passkeyCount: 1 }])
           })
-        } as any)
-        // userIsMfaProtected runs TWICE now (non-consuming validate at the
-        // gate, then the single-use consume at the terminal factor write), so
-        // the ordered queue carries two protected rows before falling back.
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash', mfaEnabled: true, passkeyCount: 0 }])
-            })
-          })
-        } as any)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash', mfaEnabled: true, passkeyCount: 0 }])
-            })
-          })
-        } as any)
-        .mockReturnValue({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{ passwordHash: '$argon2id$hash' }])
-            })
-          })
-        } as any);
+        })
+      } as any);
       vi.mocked(db.update).mockReturnValue({
         set: vi.fn().mockReturnValue({
           where: vi.fn(() => Object.assign(Promise.resolve(undefined), {
@@ -3469,7 +3645,7 @@ describe('auth routes', () => {
     function mockProtectedUserWithPendingSetup() {
       const mockRedis = {
         get: vi.fn().mockResolvedValue(JSON.stringify({
-          secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1,
+          secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial',
           recoveryCodes: ['CODE-0001', 'CODE-0002']
         })),
         setex: vi.fn(),
@@ -3481,7 +3657,7 @@ describe('auth routes', () => {
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             limit: vi.fn().mockResolvedValue([
-              { passwordHash: '$argon2id$hash', mfaEnabled: true, passkeyCount: 0 }
+              { passwordHash: '$argon2id$hash', mfaEnabled: false, passkeyCount: 1 }
             ])
           })
         })
@@ -3738,7 +3914,7 @@ describe('auth routes', () => {
         expect(mockRedis.setex).toHaveBeenCalledWith(
           'mfa:setup:user-123',
           600,
-          JSON.stringify({ secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1 }),
+          JSON.stringify({ secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial' }),
         );
         expect(verifyPassword).not.toHaveBeenCalled();
         expect(validateStepUpGrant).toHaveBeenCalledWith(
@@ -3791,7 +3967,7 @@ describe('auth routes', () => {
         const setupRecoveryCodes = ['CODE-0001', 'CODE-0002'];
         const mockRedis = {
           get: vi.fn().mockResolvedValue(JSON.stringify({
-            secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1,
+            secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial',
             recoveryCodes: setupRecoveryCodes
           })),
           setex: vi.fn(),
@@ -3842,7 +4018,7 @@ describe('auth routes', () => {
       it('POST /auth/mfa/enable returns the distinct expired-grant 400 for a passwordless account with an invalid/expired grant (no factor written)', async () => {
         const mockRedis = {
           get: vi.fn().mockResolvedValue(JSON.stringify({
-            secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1,
+            secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial',
             recoveryCodes: ['CODE-0001', 'CODE-0002']
           })),
           setex: vi.fn(),
@@ -3926,7 +4102,7 @@ describe('auth routes', () => {
 
       function mockPendingSetup() {
         const mockRedis = {
-          get: vi.fn().mockResolvedValue(JSON.stringify({ secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1 })),
+          get: vi.fn().mockResolvedValue(JSON.stringify({ secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial' })),
           setex: vi.fn(),
           del: vi.fn().mockResolvedValue(1),
         };
@@ -5148,6 +5324,50 @@ describe('auth routes', () => {
 			}));
 		});
 
+		// #12956 W02 (R9): the grant is bound to the exact attempts shown.
+		it('mints a wisp_acknowledge_failures grant bound to its own digest of the attempts shown', async () => {
+			const { wispAcknowledgeResourceDigest } = await import('../services/mfaStepUpGrant');
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-wisp-ack');
+			const resource = {
+				orgId: '00000000-0000-4000-8000-000000000004',
+				opKey: 'manage_services:restart',
+				attempts: [{ intentId: '00000000-0000-4000-8000-000000000005', kind: 'failed', adverseAt: '2026-12-01T10:00:00.123456Z' }],
+				reason: 'Restarted it by hand',
+			};
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'wisp_acknowledge_failures', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(wispAcknowledgeResourceDigest).toHaveBeenCalledWith(resource);
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'wisp_acknowledge_failures',
+				resourceDigest: 'sha256:a1c4000000000000000000000000000000000000000000000000000000000012',
+			}));
+		});
+
+		it('rejects wisp_acknowledge_failures before factor verification when the resource is missing or not as shown', async () => {
+			const attempt = { intentId: '00000000-0000-4000-8000-000000000005', kind: 'failed', adverseAt: '2026-12-01T10:00:00.123456Z' };
+			for (const resource of [
+				undefined,
+				{ orgId: '00000000-0000-4000-8000-000000000004', opKey: 'manage_services:restart', attempts: [], reason: 'x' },
+				// A millisecond time is not the microsecond text the page was given.
+				{ orgId: '00000000-0000-4000-8000-000000000004', opKey: 'manage_services:restart', attempts: [{ ...attempt, adverseAt: '2026-12-01T10:00:00.123Z' }], reason: 'x' },
+				{ orgId: '00000000-0000-4000-8000-000000000004', opKey: 'manage_services:restart', attempts: [attempt], reason: '   ' },
+			]) {
+				const res = await app.request('/auth/mfa/step-up', {
+					method: 'POST',
+					headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+					body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'wisp_acknowledge_failures', resource }),
+				});
+				expect(res.status).toBe(400);
+			}
+			expect(verifyStepUpPasskeyAssertion).not.toHaveBeenCalled();
+			expect(mintStepUpGrant).not.toHaveBeenCalled();
+		});
+
 		it('rejects caller_verification_administrative_disable before factor verification when the resource is missing or short', async () => {
 			for (const resource of [undefined, { orgId: '00000000-0000-4000-8000-000000000004', entraTenantId: 't', entraOid: 'o', reason: 'short' }]) {
 				const res = await app.request('/auth/mfa/step-up', {
@@ -5272,6 +5492,45 @@ describe('auth routes', () => {
 				method: 'POST',
 				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
 				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'device_force_reboot', resource }),
+			});
+			expect(res.status).toBe(400);
+			expect(verifyStepUpPasskeyAssertion).not.toHaveBeenCalled();
+			expect(mintStepUpGrant).not.toHaveBeenCalled();
+		});
+
+		// #8318 §8: the reattach grant is bound to the pair, the target's install,
+		// the evidence level and the restore choice.
+		it('mints a device_reattach grant bound to the reattach digest', async () => {
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-reattach');
+			const resource = {
+				sourceDeviceId: '00000000-0000-4000-8000-000000000010',
+				targetDeviceId: '00000000-0000-4000-8000-000000000011',
+				targetVersion: 'v'.repeat(43),
+				evidenceLevel: 'hint',
+				restoreDecommissioned: false,
+			};
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'device_reattach', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(deviceReattachResourceDigest).toHaveBeenCalledWith(resource);
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'device_reattach',
+				resourceDigest: 'sha256:7ea77ac4000000000000000000000000000000000000000000000000000000a1',
+			}));
+		});
+
+		it.each([
+			['no resource', undefined],
+			['a force-reboot-shaped resource', { deviceId: '00000000-0000-4000-8000-000000000010' }],
+		])('refuses a device_reattach step-up with %s, before verifying a factor', async (_label, resource) => {
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'device_reattach', resource }),
 			});
 			expect(res.status).toBe(400);
 			expect(verifyStepUpPasskeyAssertion).not.toHaveBeenCalled();
@@ -5452,6 +5711,95 @@ describe('auth routes', () => {
 			const digestFn = operation === 'ai_partner_script_ceiling_grant' ? partnerScriptCeilingResourceDigest : scriptLanePolicyResourceDigest;
 			expect(digestFn).toHaveBeenCalledWith(expect.objectContaining({ ...base, widening }));
 			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({ operation, resourceDigest: digest }));
+		});
+
+		it('mints an ai_partner_mcp_proposal_ceiling grant bound to the partner and the exact ceiling', async () => {
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-mcp-ceiling');
+			const resource = { partnerId: '00000000-0000-4000-8000-000000000040', mcpUnattendedProposalMaxRisk: 'medium' };
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'ai_partner_mcp_proposal_ceiling', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(partnerMcpProposalCeilingResourceDigest).toHaveBeenCalledWith(resource);
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'ai_partner_mcp_proposal_ceiling',
+				resourceDigest: 'sha256:3c9c1111n9000000000000000000000000000000000000000000000000000006',
+			}));
+		});
+
+		it.each([
+			[{ partnerId: '00000000-0000-4000-8000-000000000040', mcpUnattendedProposalMaxRisk: 'extreme' }],
+			[{ partnerId: '00000000-0000-4000-8000-000000000040' }],
+			[{ partnerId: '00000000-0000-4000-8000-000000000040', mcpUnattendedProposalMaxRisk: 'low', unattendedAllowed: true }],
+		])('refuses a malformed ai_partner_mcp_proposal_ceiling resource %j before factor verification', async (resource) => {
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'ai_partner_mcp_proposal_ceiling', resource }),
+			});
+			expect(res.status).toBe(400);
+			expect(mintStepUpGrant).not.toHaveBeenCalled();
+		});
+
+		const mintLimits = { expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: [' 10.0.0.0/8 '] };
+
+		it('mints a deploy_key_mint grant bound to the partner, the trimmed image label and the key limits', async () => {
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-mint');
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'deploy_key_mint', resource: { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: '  Win11 Q4 ', ...mintLimits } }),
+			});
+			expect(res.status).toBe(200);
+			expect(deployKeyMintResourceDigest).toHaveBeenCalledWith({
+				partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11 Q4',
+				expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: ['10.0.0.0/8'],
+			});
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'deploy_key_mint',
+				resourceDigest: 'sha256:de9101e7000000000000000000000000000000000000000000000000000000d1',
+			}));
+		});
+
+		it('mints a deploy_key_rotate grant bound to the partner and the key', async () => {
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-rotate');
+			const resource = { partnerId: '00000000-0000-4000-8000-000000000040', deployKeyId: '00000000-0000-4000-8000-000000000041', expiresInDays: 90, sourceCidrs: null };
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'deploy_key_rotate', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(deployKeyRotateResourceDigest).toHaveBeenCalledWith(resource);
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'deploy_key_rotate',
+				resourceDigest: 'sha256:de9107a7000000000000000000000000000000000000000000000000000000d2',
+			}));
+		});
+
+		it.each([
+			['deploy_key_mint without an image label', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', ...mintLimits }],
+			['deploy_key_mint with a blank image label', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: '   ', ...mintLimits }],
+			['deploy_key_mint without its limits', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11' }],
+			['deploy_key_mint over a ceiling', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11', ...mintLimits, maxUsage: 1001 }],
+			['deploy_key_mint with a rotate-shaped resource', 'deploy_key_mint', { partnerId: '00000000-0000-4000-8000-000000000040', deployKeyId: '00000000-0000-4000-8000-000000000041', ...mintLimits }],
+			['deploy_key_rotate with a mint-shaped resource', 'deploy_key_rotate', { partnerId: '00000000-0000-4000-8000-000000000040', imageLabel: 'Win11', expiresInDays: 30 }],
+			['deploy_key_rotate without a lifetime', 'deploy_key_rotate', { partnerId: '00000000-0000-4000-8000-000000000040', deployKeyId: '00000000-0000-4000-8000-000000000041' }],
+			['deploy_key_rotate without a resource', 'deploy_key_rotate', undefined],
+		])('rejects %s, before factor verification', async (_label, operation, resource) => {
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation, ...(resource ? { resource } : {}) }),
+			});
+			expect(res.status).toBe(400);
+			expect(verifyStepUpPasskeyAssertion).not.toHaveBeenCalled();
+			expect(mintStepUpGrant).not.toHaveBeenCalled();
 		});
 
 		it('refuses a pre_assignment_enable grant for enabled=false (disabling needs no step-up)', async () => {
@@ -5712,6 +6060,35 @@ describe('auth routes', () => {
 			expect(mintStepUpGrant).not.toHaveBeenCalled();
 		});
 
+		// #10650: a user who lost their passkey signs in with the backup
+		// authenticator and must be able to prove it here to delete the lost
+		// passkey, add a new one, or rotate recovery codes.
+		it('mints a grant for a valid code from the backup authenticator beside a primary passkey', async () => {
+			vi.mocked(consumeMFAToken).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-backup-totp');
+			vi.mocked(db.select).mockReturnValue({
+				from: vi.fn().mockReturnValue({
+					where: vi.fn().mockReturnValue({
+						limit: vi.fn().mockResolvedValue([{
+							mfaEnabled: true,
+							mfaMethod: 'passkey',
+							mfaSecret: encryptMfaSecret('BACKUPSECRET'),
+						}]),
+					}),
+				}),
+			} as any);
+
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'totp', code: '123456', operation: 'add_factor' }),
+			});
+
+			expect(res.status).toBe(200);
+			expect(await res.json()).toEqual({ stepUpGrantId: 'grant-backup-totp' });
+			expect(consumeMFAToken).toHaveBeenCalledWith('BACKUPSECRET', '123456', 'user-123');
+		});
+
 		it('rejects a lingering TOTP secret when TOTP is not the active factor', async () => {
 			vi.mocked(consumeMFAToken).mockResolvedValue(true);
 			vi.mocked(mintStepUpGrant).mockResolvedValue('grant-stale-totp');
@@ -5861,7 +6238,7 @@ describe('auth routes', () => {
   describe('#4470: a rejected MFA proof answers 400 + a stable code, never 401', () => {
     function pendingSetupUser(overrides: Record<string, unknown> = {}) {
       const mockRedis = {
-        get: vi.fn().mockResolvedValue(JSON.stringify({ secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1 })),
+        get: vi.fn().mockResolvedValue(JSON.stringify({ secret: 'MFASECRET123', authEpoch: 1, mfaEpoch: 1, sid: 'family-123', role: 'initial' })),
         setex: vi.fn(),
         del: vi.fn().mockResolvedValue(1),
       };

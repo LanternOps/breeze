@@ -1,10 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  COVE_MAX_RESPONSE_BYTES,
   COVE_PAGE_SIZE,
   CoveJsonRpcClient,
   type CoveFetchImpl,
 } from './client';
 import { ProviderRequestError } from '../types';
+import { SsrfBlockedError } from '../../urlSafety';
 import loginSuccess from './__fixtures__/login-success.json';
 import loginRejected from './__fixtures__/login-rejected.json';
 import visaExpired from './__fixtures__/visa-expired.json';
@@ -13,7 +15,7 @@ import statisticsAll from './__fixtures__/statistics-page-all-statuses.json';
 import statisticsM365 from './__fixtures__/statistics-page-m365.json';
 import statisticsMissing from './__fixtures__/statistics-page-missing-status.json';
 
-const CREDS = { partnerName: 'OliveTech', username: 'api@olivetech.example', password: 'sup3r-s3cret' };
+const CREDS = { partnerName: 'Fabrikam MSP', username: 'api@fabrikam.example', password: 'sup3r-s3cret' };
 const BASE_URL = 'https://api.backup.management/jsonapi';
 
 /** A fetch stub that replays the given bodies in order and records every request. */
@@ -65,7 +67,7 @@ describe('CoveJsonRpcClient.login', () => {
     const { client, calls } = makeClient([loginSuccess]);
     const result = await client.login(CREDS);
 
-    expect(result).toEqual({ visa: 'visa-after-login', partnerId: '1000', partnerName: 'OliveTech' });
+    expect(result).toEqual({ visa: 'visa-after-login', partnerId: '1000', partnerName: 'Fabrikam MSP' });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(BASE_URL);
     expect(calls[0]!.body).toMatchObject({
@@ -106,7 +108,7 @@ describe('CoveJsonRpcClient.login', () => {
 
   it('falls back to the supplied partner name when the vendor omits PartnerName', async () => {
     const { client } = makeClient([{ visa: 'v', result: { result: { PartnerId: 1000 } } }]);
-    await expect(client.login(CREDS)).resolves.toEqual({ visa: 'v', partnerId: '1000', partnerName: 'OliveTech' });
+    await expect(client.login(CREDS)).resolves.toEqual({ visa: 'v', partnerId: '1000', partnerName: 'Fabrikam MSP' });
   });
 
   it('raises malformed_response when the envelope carries neither result nor error', async () => {
@@ -244,6 +246,26 @@ describe('CoveJsonRpcClient.call — transport failures', () => {
     });
   });
 
+  it('names a refused connection by kind only, without the address or port', async () => {
+    const refused = () => Object.assign(new Error('connect ECONNREFUSED 203.0.113.9:443'), { code: 'ECONNREFUSED' });
+    const { client } = makeClient([loginSuccess, refused(), refused(), refused(), refused()]);
+    await client.login(CREDS);
+    const error = (await client.call('EnumeratePartners', {}).catch((e: unknown) => e)) as Error & { code?: string };
+    expect(error).toMatchObject({ code: 'network', reauth: false });
+    expect(error.message).toContain('the connection was refused');
+    expect(error.message).not.toContain('203.0.113.9');
+  });
+
+  it('keeps the reason of an address-policy refusal', async () => {
+    const blocked = () => new SsrfBlockedError('all resolved IPs for api.backup.management are private/loopback/link-local');
+    const { client } = makeClient([loginSuccess, blocked(), blocked(), blocked(), blocked()]);
+    await client.login(CREDS);
+    const error = (await client.call('EnumeratePartners', {}).catch((e: unknown) => e)) as Error;
+    expect(error.message).toBe(
+      'Cove EnumeratePartners request failed: all resolved IPs for api.backup.management are private/loopback/link-local'
+    );
+  });
+
   it('raises malformed_response, not a JSON parse error, on a non-JSON body', async () => {
     const { impl } = stubFetch([loginSuccess]);
     const fetchImpl: CoveFetchImpl = vi.fn(async (url, init) => {
@@ -253,6 +275,25 @@ describe('CoveJsonRpcClient.call — transport failures', () => {
     const client = new CoveJsonRpcClient({ baseUrl: BASE_URL, fetchImpl, delayMs: 0 });
     await client.login(CREDS);
     await expect(client.call('EnumeratePartners', {})).rejects.toMatchObject({ code: 'malformed_response' });
+  });
+
+  it('bounds the reply it reads from the tenant-supplied base URL', async () => {
+    const { client, impl } = makeClient([loginSuccess]);
+    await client.login(CREDS);
+    expect(COVE_MAX_RESPONSE_BYTES).toBe(32 * 1024 * 1024);
+    expect(vi.mocked(impl).mock.calls[0]![1].maxBytes).toBe(32 * 1024 * 1024);
+  });
+
+  it('treats an oversize reply as malformed_response and does NOT retry it', async () => {
+    const tooLarge = new Error('response body exceeded maxBytes (33554432)');
+    tooLarge.name = 'ResponseTooLargeError';
+    const { client, calls } = makeClient([loginSuccess, tooLarge, tooLarge, tooLarge, tooLarge]);
+    await client.login(CREDS);
+    await expect(client.call('EnumeratePartners', {})).rejects.toMatchObject({
+      code: 'malformed_response',
+      reauth: false,
+    });
+    expect(calls).toHaveLength(2); // login + one attempt, no retries
   });
 
   it('passes an abort signal and the timeout to the fetch impl', async () => {

@@ -28,7 +28,17 @@ import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestati
 import { indexMatchesAttestation } from './backupRestoreIntegrity';
 import { physicalKeyFor, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from './backupKeyLayout';
 import { recordSnapshotFileIndex } from './backupMetrics';
+import { refreshCheckpointEntriesStatistics, refreshSnapshotFileIndexStatistics } from './backupSnapshotFileIndexStatistics';
+import { resolveDeltaPublishMode } from './backupIndexDeltaFlag';
+import {
+  createIncomingIndexTable,
+  lineageKeyOf,
+  loadIncomingBatch,
+  publishDeltaIndex,
+  type IndexRowJson,
+} from './backupSnapshotIndexPublish';
 import { captureException } from './sentry';
+import { contentlessEntryKind } from './backupSnapshotEntryKind';
 import {
   HYDRATING_STALE_MS,
   hydrationFailureFromError,
@@ -46,18 +56,31 @@ export {
 } from './backupSnapshotIndexView';
 
 export type HydrationOutcome =
-  | { status: 'complete'; manifestSha256: string; entryCount: number; externalCount: number; originSnapshotIds: string[] }
+  | {
+      status: 'complete';
+      manifestSha256: string;
+      /** Entries in the snapshot's tree: the manifest's eligible entries, whatever the format. */
+      entryCount: number;
+      /** Rows written to backup_snapshot_files: the tree for 'rows', the adds and tombstones for 'delta' (#11736). */
+      rowsWritten: number;
+      /** Entries written to a new checkpoint by this publish; 0 when none was written. */
+      checkpointEntriesWritten: number;
+      externalCount: number;
+      originSnapshotIds: string[];
+    }
   | { status: 'failed'; failure: HydrationFailure; reason: string; retryable: boolean }
   | { status: 'skipped'; reason: 'not_referenced' | 'already_complete' | 'in_progress' | 'superseded' };
 
 export type HydrationDeps = {
   /** The manifest's bytes. W03 passes a device upload through this same seam. */
-  openManifest: (args: { provider: string; providerConfig: Record<string, unknown>; key: string }) => Promise<NodeJS.ReadableStream>;
+  openManifest: (args: { orgId?: string; configId?: string; provider: string; providerConfig: Record<string, unknown>; key: string }) => Promise<NodeJS.ReadableStream>;
   now?: () => Date;
   /** Test seams for the spool: where it goes, its cap, and a failing disk. */
   spoolBaseDir?: string;
   spoolMaxBytes?: number;
   openSpoolWriter?: (path: string) => Writable;
+  /** Test seam: rows a publish must write before it analyzes the table (#11209). */
+  statisticsRefreshMinRows?: number;
 };
 
 /**
@@ -240,6 +263,53 @@ function claimPredicate(claim: HydrationClaim) {
   );
 }
 
+const MAX_STORED_REASON_LENGTH = 200;
+
+/**
+ * How much of a failure reason the redaction patterns read, so their work is
+ * bounded whatever a manifest holds. Only the first MAX_STORED_REASON_LENGTH
+ * characters are stored, so ten times that is ample.
+ */
+export const MAX_REDACTED_REASON_INPUT_LENGTH = MAX_STORED_REASON_LENGTH * 10;
+
+/** How much of an unparseable manifest key a failure reason quotes. */
+const MAX_REPORTED_KEY_LENGTH = 256;
+
+/** The reason cut to MAX_REDACTED_REASON_INPUT_LENGTH. A cut drops the token it
+ *  lands in (which could be part of a host the patterns would no longer
+ *  recognise) and marks the cut with an ellipsis. */
+function boundReasonInput(reason: string): string {
+  if (reason.length <= MAX_REDACTED_REASON_INPUT_LENGTH) return reason;
+  const head = reason.slice(0, MAX_REDACTED_REASON_INPUT_LENGTH);
+  const lastBreak = head.search(/\s\S*$/);
+  return `${lastBreak === -1 ? '' : head.slice(0, lastBreak + 1)}…`;
+}
+
+/** Last labels that mean a file name, not a host, in a dotted token. */
+const FILE_EXTENSIONS = new Set([
+  'json', 'txt', 'gz', 'tgz', 'zip', 'log', 'js', 'ts', 'yaml', 'yml', 'xml', 'csv', 'db', 'bin', 'dat', 'tmp', 'bak', 'sql', 'pem', 'crt', 'key', 'enc', 'zst', 'xz', 'tar',
+]);
+
+/**
+ * Provider and network errors name the host they could not reach
+ * (`connect ECONNREFUSED 127.0.0.1:9`). The stored text keeps the error code
+ * and wording but not URLs, IP addresses, host:port tokens, or the host after a
+ * network error code (#11280). Dotted hostnames are redacted unless the last label is a file extension.
+ */
+export function redactIndexFailureReason(reason: string): string {
+  return boundReasonInput(reason)
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[redacted]')
+    .replace(/\[[0-9a-f:]*:[0-9a-f:]*\](?::\d+)?/gi, '[redacted]')
+    .replace(/(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4})?|::1\b/gi, '[redacted]')
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, '[redacted]')
+    .replace(/\b[a-z0-9][a-z0-9.-]*:\d{2,5}\b/gi, '[redacted]')
+    .replace(/\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,})\b/gi, (match, last: string) =>
+      FILE_EXTENSIONS.has(last.toLowerCase()) ? match : '[redacted]')
+    // The token after a network error code is the host it names.
+    .replace(/\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)\s+\S+/g, '$1 [redacted]')
+    .slice(0, MAX_STORED_REASON_LENGTH);
+}
+
 async function fail(
   claim: HydrationClaim,
   failure: HydrationFailure,
@@ -247,7 +317,7 @@ async function fail(
 ): Promise<HydrationOutcome> {
   const [written] = await db
     .update(backupSnapshots)
-    .set({ fileIndexStatus: 'failed', fileIndexError: `${failure}: ${reason}` })
+    .set({ fileIndexStatus: 'failed', fileIndexError: `${failure}: ${redactIndexFailureReason(reason)}` })
     .where(claimPredicate(claim))
     .returning({ id: backupSnapshots.id });
   if (!written) return SUPERSEDED;
@@ -275,7 +345,7 @@ type LoadedSnapshot = NonNullable<Awaited<ReturnType<typeof loadSnapshotForHydra
 // null check and its use live in different functions, so a plain narrowed
 // re-read of `snapshot.storageIdentity` at the return site doesn't survive the
 // function boundary; this type carries the guarantee across it instead.
-type ClaimedSnapshot = Omit<LoadedSnapshot, 'storageIdentity'> & HydrationClaim & { storageIdentity: string; keyRoot: SnapshotKeyRoot };
+type ClaimedSnapshot = Omit<LoadedSnapshot, 'storageIdentity'> & HydrationClaim & { storageIdentity: string; keyRoot: SnapshotKeyRoot; localConfigId?: string };
 
 /**
  * Phase 1 (short transaction): load the snapshot, apply the skip checks,
@@ -415,7 +485,8 @@ async function claimSnapshotForHydration(
           // Rebuilt (not the bare narrowed variable) so the object literal's own
           // storageIdentity field carries the non-null type this scope just
           // proved, across the function boundary into ClaimedSnapshot.
-          snapshot: { ...claimedRow, storageIdentity: claimedRow.storageIdentity, keyRoot },
+          snapshot: { ...claimedRow, storageIdentity: claimedRow.storageIdentity, keyRoot,
+            localConfigId: resolved?.config?.orgId === claimedRow.orgId ? resolved.localConfigId : undefined },
           providerType,
           providerConfig,
         };
@@ -437,13 +508,16 @@ async function claimSnapshotForHydration(
   );
 }
 
-type FileRowJson = { source_path: string; backup_path: string; size: number | null; modified_at: string | null };
+type FileRowJson = IndexRowJson;
 
 /** What pass 1 learned about a spooled manifest. The rows stay on disk until pass 2. */
 type ParsedManifest = {
   manifestSha256: string;
   spool: ManifestSpool;
-  /** Entries that become rows: everything but content-less dirs and symlinks. */
+  /**
+   * Entries that become rows: every entry, content-less dirs and symlinks
+   * included (#11235), so the index lists the tree the manifest records.
+   */
   eligibleEntries: number;
   originCounts: Map<string, number>;
 };
@@ -463,6 +537,8 @@ async function spoolManifestForHydration(
   try {
     const source = await deps.openManifest({
       provider: providerType,
+      orgId: snapshot.orgId,
+      configId: snapshot.localConfigId,
       providerConfig,
       key: physicalKeyFor(snapshot.keyRoot, backupSnapshotManifestKey(snapshot.snapshotId)),
     });
@@ -520,9 +596,13 @@ async function validateSpooledManifest(
           return;
         }
         const { backupPath } = result.data;
-        // Content-less entries (dir/symlink) upload nothing — the schema above
-        // guarantees an empty backupPath only ever appears on one.
-        if (!backupPath) return;
+        // A content-less entry (dir/symlink) uploads nothing: the schema above
+        // guarantees an empty backupPath only ever appears on one. It is still
+        // a row (#11235), with no key to check and no origin.
+        if (!backupPath) {
+          eligibleEntries += 1;
+          return;
+        }
         const parsedKey = parseBackupObjectKey(backupPath);
         if (!parsedKey) {
           invalidKey ??= backupPath;
@@ -567,7 +647,12 @@ async function validateSpooledManifest(
     return { outcome: await failOutsideContext(snapshot, 'manifest_invalid', 'manifest has no files key') };
   }
   if (invalidKey !== null) {
-    return { outcome: await failOutsideContext(snapshot, 'manifest_key_invalid', `unparseable backupPath: ${invalidKey}`) };
+    // The key is shown only to identify the entry, so a long one is shortened
+    // before it reaches the stored reason, the worker log and error reporting.
+    // (Assigned inside the scan callback, so TypeScript cannot see it is a string here.)
+    const key: string = invalidKey as string;
+    const shown = key.length > MAX_REPORTED_KEY_LENGTH ? `${key.slice(0, MAX_REPORTED_KEY_LENGTH)}…` : key;
+    return { outcome: await failOutsideContext(snapshot, 'manifest_key_invalid', `unparseable backupPath: ${shown}`) };
   }
   if (tooManyOrigins) {
     return { outcome: await failOutsideContext(snapshot, 'manifest_invalid', `manifest references more than ${MAX_MANIFEST_ORIGINS} other snapshots`) };
@@ -619,6 +704,13 @@ async function verifyOriginsAndWrite(
           deviceId: backupSnapshots.deviceId,
           metadata: backupSnapshots.metadata,
           integrityStatus: backupSnapshots.integrityStatus,
+          // The lineage a delta publish shares a checkpoint within (#11736 R5),
+          // read under the lock it is published under.
+          configId: backupSnapshots.configId,
+          storageIdentity: backupSnapshots.storageIdentity,
+          backupType: backupSnapshots.backupType,
+          keyLayout: backupSnapshots.keyLayout,
+          keyPrefix: backupSnapshots.keyPrefix,
         })
         .from(backupSnapshots)
         .where(eq(backupSnapshots.id, snapshotDbId))
@@ -719,27 +811,49 @@ async function verifyOriginsAndWrite(
         // the reader gate keeps them from being listed.
         await tx
           .update(backupSnapshots)
-          .set({ fileIndexStatus: 'failed', fileIndexError: `${refusal.failure}: ${refusal.reason}` })
+          .set({ fileIndexStatus: 'failed', fileIndexError: `${refusal.failure}: ${redactIndexFailureReason(refusal.reason)}` })
           .where(claimPredicate(snapshot));
         return { status: 'failed', failure: refusal.failure, reason: refusal.reason, retryable: false };
       }
 
+      // #11736 step 2: which format this publish writes. A delta needs every
+      // lineage part (R5); the storage identity must still be the one this run
+      // verified, or the snapshot keeps the full 'rows' format. With the flag
+      // off (the default) this is always 'rows'.
+      const lineage = lineageKeyOf({
+        orgId: current.orgId,
+        deviceId: current.deviceId,
+        configId: current.configId,
+        storageIdentity: current.storageIdentity === snapshot.storageIdentity ? current.storageIdentity : null,
+        backupType: current.backupType,
+        keyLayout: current.keyLayout,
+        keyPrefix: current.keyPrefix,
+      });
+      const format = lineage ? resolveDeltaPublishMode(current.orgId) : 'rows';
+
       // Pass 2. Batched only to bound each statement's size and what is held
-      // in memory: all of them commit together with the publish below.
+      // in memory: all of them commit together with the publish below. A
+      // 'delta' publish streams into a temp table the publisher diffs in SQL.
       await tx.delete(backupSnapshotFiles).where(eq(backupSnapshotFiles.snapshotDbId, snapshotDbId));
+      if (format === 'delta') await createIncomingIndexTable(tx);
       let inserted = 0;
       let batch: FileRowJson[] = [];
       const writeBatch = async () => {
         if (batch.length === 0) return;
+        if (format === 'delta') {
+          inserted += await loadIncomingBatch(tx, batch);
+          batch = [];
+          return;
+        }
         // One JSON parameter, not the query builder's multi-row VALUES: its
         // objects for 5,000 values a statement were two thirds of everything
         // that outlived a minor GC at 1.1M entries, and what grew the heap.
         // The ::text keeps the driver from serializing the string as JSON again.
         const written = await tx.execute(sql`
-          INSERT INTO ${backupSnapshotFiles} (snapshot_db_id, source_path, backup_path, size, modified_at)
-          SELECT ${snapshotDbId}::uuid, r.source_path, r.backup_path, r.size, r.modified_at
+          INSERT INTO ${backupSnapshotFiles} (snapshot_db_id, source_path, backup_path, size, modified_at, kind)
+          SELECT ${snapshotDbId}::uuid, r.source_path, r.backup_path, r.size, r.modified_at, r.kind
           FROM json_to_recordset(${JSON.stringify(batch)}::text::json)
-            AS r(source_path text, backup_path text, size bigint, modified_at timestamp)
+            AS r(source_path text, backup_path text, size bigint, modified_at timestamp, kind text)
         `);
         // The database's own count of rows written.
         inserted += extractRowCount(written);
@@ -750,7 +864,6 @@ async function verifyOriginsAndWrite(
           // Pass 1 validated these same bytes, and verifiedSpoolBytes holds
           // them to it.
           const file = entry as HydrationEntry;
-          if (!file.backupPath) return;
           batch.push({
             source_path: file.originalPath ?? file.sourcePath,
             backup_path: file.backupPath,
@@ -758,6 +871,7 @@ async function verifyOriginsAndWrite(
             // As the column's own mapping sends it: a UTC ISO string, stored
             // in a timestamp without time zone.
             modified_at: file.modTime ? new Date(file.modTime).toISOString() : null,
+            kind: contentlessEntryKind(file),
           });
           if (batch.length >= FILE_ROW_BATCH_SIZE) await writeBatch();
         },
@@ -767,6 +881,15 @@ async function verifyOriginsAndWrite(
         // Rolls back with the transaction: the previous rows stay.
         throw new Error(`snapshot ${snapshot.snapshotId}: expected to write ${eligibleEntries} file rows but wrote ${inserted}`);
       }
+
+      // The publisher throws when its result would not reproduce the
+      // manifest (D9), which rolls back the whole publish: the previous rows
+      // and format stay. It publishes 'rows' instead of a delta when the
+      // lineage is at its bound of unreferenced checkpoints.
+      const publishedIndex = format === 'delta'
+        ? await publishDeltaIndex(tx, { snapshotDbId, lineage: lineage!, manifestSha256, eligibleEntries })
+        : null;
+      const published = publishedIndex?.format === 'delta' ? publishedIndex : null;
 
       const externalCount = [...originCounts.values()].reduce((a, b) => a + b, 0);
       await tx.delete(backupSnapshotOrigins).where(eq(backupSnapshotOrigins.snapshotDbId, snapshotDbId));
@@ -781,7 +904,15 @@ async function verifyOriginsAndWrite(
           fileIndexHydratedAt: new Date(),
           fileIndexExternalCount: externalCount,
           fileIndexError: null,
-          metadata: { ...asRecord(current.metadata), hasIndexedFiles: true, fileIndexVersion: 2 },
+          // In the publishing update, so the rows above are never read under
+          // another format: a re-hydrated delta snapshot becomes 'rows' here,
+          // and the pointer is set exactly when the format is 'delta'
+          // (backup_snapshots_file_index_checkpoint_chk).
+          fileIndexFormat: published ? 'delta' : 'rows',
+          fileIndexCheckpointId: published ? published.checkpointId : null,
+          // 3: content-less entries are rows (#11235). An index of version 2
+          // is still correct for every file; it only omits those entries.
+          metadata: { ...asRecord(current.metadata), hasIndexedFiles: true, fileIndexVersion: 3 },
         })
         .where(claimPredicate(snapshot));
 
@@ -789,6 +920,8 @@ async function verifyOriginsAndWrite(
         status: 'complete',
         manifestSha256,
         entryCount: inserted,
+        rowsWritten: published ? published.adds + published.tombstones : inserted,
+        checkpointEntriesWritten: published?.checkpointWritten ? published.checkpointEntries : 0,
         externalCount,
         originSnapshotIds: [...originCounts.keys()],
       };
@@ -853,12 +986,13 @@ async function runHydration(
     return spooled.outcome;
   }
 
+  let outcome: HydrationOutcome;
   try {
     const validated = await validateSpooledManifest(snapshot, spooled.spool);
     if ('outcome' in validated) {
       return validated.outcome;
     }
-    return await verifyOriginsAndWrite(snapshotDbId, snapshot, validated.manifest);
+    outcome = await verifyOriginsAndWrite(snapshotDbId, snapshot, validated.manifest);
   } catch (err) {
     try {
       await failOutsideContext(snapshot, 'provider_error', err instanceof Error ? err.message : String(err));
@@ -871,6 +1005,18 @@ async function runHydration(
   } finally {
     await spooled.spool.remove();
   }
+
+  // After the publish has committed, and outside the catch above: the index is
+  // already complete and correct, so a failed refresh must not fail the run
+  // (it never throws). It is here, not left to autovacuum, because the person
+  // who waited for this index reads it straight away (#11209).
+  if (outcome.status === 'complete') {
+    await refreshSnapshotFileIndexStatistics(outcome.rowsWritten, { minRows: deps.statisticsRefreshMinRows });
+    if (outcome.checkpointEntriesWritten > 0) {
+      await refreshCheckpointEntriesStatistics(outcome.checkpointEntriesWritten, { minRows: deps.statisticsRefreshMinRows });
+    }
+  }
+  return outcome;
 }
 
 /**

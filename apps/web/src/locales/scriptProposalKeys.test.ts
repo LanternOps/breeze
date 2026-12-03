@@ -11,7 +11,7 @@ const AI_KEYS = [
   'title','goal','expectedEffect','verificationClaim','rollback','findings','blastRadius','touches','devices',
   'showCode','hideCode','acknowledgeTitle','acknowledgeRequirement','acknowledgeIncomplete','expiresIn',
   'requestChanges','notePlaceholder','noteRequired','sendBack','severityInfo','severityWarning','severityBlocking',
-  'saveToLibrary','verificationPending','verified','verificationFailed','verificationUnknown',
+  'saveToLibrary','savedToLibrary','verificationPending','verified','verificationFailed','verificationUnknown',
   'notRunAwaitingReview','notRunReviewed','notRunApproved','notRun',
   'reviewVerdictApprove','reviewVerdictChanges','reviewVerdictReject',
   'promoteDescription','ownerScopeOrganization','ownerScopePartner','nameRequired',
@@ -21,6 +21,8 @@ const AI_KEYS = [
   'overrideSave','overrideSaveNotice',
   'overrideErrorExpired','overrideErrorState','overrideErrorNotSoleApprover','overrideErrorStepUp',
   'overrideErrorNoDevice','overrideErrorPolicy','overrideErrorStrict',
+  // #12557: load failures shown instead of the raw API code.
+  'unavailable','loadFailed',
 ];
 const SCRIPT_KEYS = [
   'origin','originHuman','originAiProposal','originImported','originSystem','reviewed','editedSinceReview',

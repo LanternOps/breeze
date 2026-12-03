@@ -55,7 +55,24 @@ export const SETTINGS_SECRET_JSON_PATHS: readonly (readonly string[])[] = [
   ['notifications', 'pushoverDefaultUser'],
 ];
 
+/**
+ * UniFi Site Manager API keys (#11808). The W1 migration copied each key's
+ * ciphertext byte for byte out of `unifi_integrations.api_key_encrypted`, so the
+ * AAD tag stays that column's identity (the #6379 moved-column precedent).
+ * Column-bound, not row-bound, exactly as the value was sealed before the move.
+ * Seal and open it only via `columnAad(UNIFI_KEY_COLUMN_SPEC)`; never call
+ * `decryptForColumn('unifi_integration_keys', ...)`. Never rename the tag.
+ */
+export const UNIFI_KEY_COLUMN_SPEC = {
+  table: 'unifi_integration_keys',
+  column: 'api_key_encrypted',
+  kind: 'text',
+  aadTag: 'unifi_integrations.api_key_encrypted',
+  description: 'UniFi Site Manager API key (#11808): moved verbatim from unifi_integrations.api_key_encrypted, keeps its column-bound AAD tag',
+} satisfies EncryptedColumnSpec;
+
 export const encryptedColumnRegistry: EncryptedColumnSpec[] = [
+  UNIFI_KEY_COLUMN_SPEC,
   { table: 'billing_link_tokens', column: 'token_ct', kind: 'text', aadBinding: 'row', description: 'Autopay bearer link token, encrypted and bound to its row id' },
   { table: 'caller_verifications', column: 'sealed_link_token', kind: 'text', aadBinding: 'row', description: 'Caller verification SMS/email link token (#6354 W03), sealed for post-commit (re)delivery and bound to its row id' },
 
@@ -119,6 +136,7 @@ export const encryptedColumnRegistry: EncryptedColumnSpec[] = [
   { table: 'edr_connections', column: 'webhook_secret_encrypted', kind: 'text', aadBinding: 'row', description: 'EDR push/webhook shared secret Breeze generates (#8164 W03) — AAD bound to the row id' },
   { table: 'edr_tenants', column: 'installer_secret_encrypted', kind: 'text', aadBinding: 'row', description: 'per-vendor-tenant installer token / link (#8164 W06) — AAD bound to the row id' },
   { table: 'ticket_import_sources', column: 'credentials_encrypted', kind: 'text', aadBinding: 'row', description: 'ticket import source credential JSON (#8313 W4, spec 2026-10-19 §5.6) — AAD bound to the row id, so a blob pasted into another partner\'s source does not decrypt' },
+  { table: 'support_sessions', column: 'code_encrypted', kind: 'text', aadBinding: 'row', description: 'Quick Support one-time code (#11836), readable to the technician only while the session is pending and cleared on every transition out of it — AAD bound to the session id (when an active key id is set)' },
   { table: 'trust_signing_keys', column: 'private_key_enc', kind: 'text', description: 'Trust attestation ES256 private JWK (W3b)' },
   // Sealed/opened by the column type itself (db/schema/backup.ts); listed here
   // so key rotation re-seals it.

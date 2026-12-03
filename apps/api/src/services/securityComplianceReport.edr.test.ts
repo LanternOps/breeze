@@ -4,6 +4,26 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// #12726: every integration behind these fixtures' agent rows is connected.
+// The disconnected case runs on real Postgres in
+// edrCoverageDisconnectedIntegration.integration.test.ts.
+vi.mock('./securityIntegrationDisconnect', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./securityIntegrationDisconnect')>()),
+  activeIntegrationIds: vi.fn(async (_vendor: string, ids: readonly string[]) => new Set(ids)),
+  activeIntegrationIdsByVendor: vi.fn(async (ids: { sentinelone?: readonly string[]; huntress?: readonly string[] }) => ({
+    sentinelone: new Set(ids.sentinelone ?? []),
+    huntress: new Set(ids.huntress ?? []),
+  })),
+  activeIntegrationIdsOfReadableAgents: vi.fn(async () => ({
+    sentinelone: ['connected-integration'],
+    huntress: ['connected-integration'],
+  })),
+  activeAgentIntegrationIdsForOrg: vi.fn(async () => ({
+    sentinelone: ['connected-integration'],
+    huntress: ['connected-integration'],
+  })),
+}));
+
 vi.mock('../db', () => ({ db: { select: vi.fn() } }));
 vi.mock('./securityComplianceReportVulnerabilities', () => ({
   loadOpenVulnerabilityCounts: vi.fn(async () => new Map()),
@@ -84,7 +104,8 @@ describe('posture report: EDR coverage', () => {
   it('asks for EDR coverage of exactly the in-scope devices', async () => {
     queue();
     await run();
-    expect(edrMocks.loadEdrDeviceCoverage).toHaveBeenCalledWith(ORG, ['dev-1', 'dev-2']);
+    // #12825: with the report's as-of time, the reference point of the freshness bound.
+    expect(edrMocks.loadEdrDeviceCoverage).toHaveBeenCalledWith(ORG, ['dev-1', 'dev-2'], expect.any(Date));
   });
 
   it('a device with only EDR coverage is managed and not reported as unprotected', async () => {
@@ -95,7 +116,9 @@ describe('posture report: EDR coverage', () => {
     expect(rows['pc-1']).toMatchObject({ protectionManaged: true, protection: 'Managed endpoint protection' });
     expect(rows['pc-2']).toMatchObject({ protectionManaged: false, protection: 'No data' });
     const summary = result.summary as any;
-    expect(summary.controls.unprotectedCount).toBe(1);
+    // pc-2 ("No data") is not assessed, never unprotected (#12044).
+    expect(summary.controls.unprotectedCount).toBe(0);
+    expect(summary.controls.anyAvUnknownCount).toBe(1);
     // Over assessed devices (spec §19.7): pc-2 has no evidence at all → 1 of 1.
     expect(summary.controls.edrCoveragePct).toBe(100);
     expect(summary.controls.anyAvCoveragePct).toBe(100);
@@ -125,7 +148,9 @@ describe('posture report: EDR coverage', () => {
     // Neither device has any evidence → nothing assessed → N/A, not 0% (spec §19.7).
     expect(summary.controls.edrCoveragePct).toBeNull();
     expect(summary.controls.edrUnknownCount).toBe(2);
-    expect(summary.controls.unprotectedCount).toBe(2);
+    // Two devices without data are two not assessed, not two unprotected (#12044).
+    expect(summary.controls.unprotectedCount).toBe(0);
+    expect(summary.controls.anyAvUnknownCount).toBe(2);
     expect(JSON.stringify(result)).not.toContain('Managed endpoint protection');
   });
 

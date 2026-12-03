@@ -14,7 +14,10 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
 import StorageKeyRevocationCard from "./StorageKeyRevocationCard";
+import { useFeatureReadOnly } from "./featureEditing";
 import BackupDestinationSection, {
   emptyConfigForm,
   capabilitySummary,
@@ -50,16 +53,27 @@ type BackupScheduleSettings = {
   // #11013: API-only for now. Not editable here, but it has to survive a save:
   // the schedule is rebuilt from these fields, which would turn it back on.
   runMissedBackupsOnConnect?: boolean;
+  // The card shown as selected. On load it is derived from the stored numbers,
+  // so a retention that matches no preset reads as Custom (#11278).
   retentionPreset: RetentionPreset;
-  retentionDays: number;
-  retentionVersions: number;
+  // The `preset` label written on save; null leaves it out. Retention
+  // enforcement ignores the label (only the numbers count), so an untouched
+  // retention keeps its stored label, or the lack of one (#11278).
+  retentionPresetLabel: RetentionPreset | null;
+  // For the retention numbers below, null means the field is absent from the
+  // stored retention. In the API, an absent field (or 0) means no constraint:
+  // no retentionDays floor, no maxVersions cap, no GFS tier
+  // (apps/api/src/jobs/backupRetention.ts). It shows as "Not set" and is left
+  // out on save, never replaced with a preset default (#11278).
+  retentionDays: number | null;
+  retentionVersions: number | null;
   paths: string[];
   excludePatterns: string[];
-  gfsDailyRetention: number;
-  gfsWeeklyRetention: number;
-  gfsMonthlyRetention: number;
-  gfsYearlyRetention: number;
-  gfsWeeklyDayOfWeek: number;
+  gfsDailyRetention: number | null;
+  gfsWeeklyRetention: number | null;
+  gfsMonthlyRetention: number | null;
+  gfsYearlyRetention: number | null;
+  gfsWeeklyDayOfWeek: number | null;
   legalHoldEnabled: boolean;
   legalHoldReason: string;
   immutabilityMode: ImmutabilityMode;
@@ -79,14 +93,14 @@ type BackupInlineSettingsPayload = {
     windowEnd?: string;
   };
   retention: {
-    preset: RetentionPreset;
-    retentionDays: number;
-    maxVersions: number;
-    keepDaily: number;
-    keepWeekly: number;
-    keepMonthly: number;
-    keepYearly: number;
-    weeklyDay: number;
+    preset?: RetentionPreset;
+    retentionDays?: number;
+    maxVersions?: number;
+    keepDaily?: number;
+    keepWeekly?: number;
+    keepMonthly?: number;
+    keepYearly?: number;
+    weeklyDay?: number;
     legalHold?: boolean;
     legalHoldReason?: string;
     immutabilityMode?: ImmutabilityMode;
@@ -116,6 +130,7 @@ const scheduleDefaults: BackupScheduleSettings = {
   scheduleDayOfWeek: 0,
   scheduleDayOfMonth: 1,
   retentionPreset: "standard",
+  retentionPresetLabel: "standard",
   retentionDays: 30,
   retentionVersions: 5,
   paths: [],
@@ -155,6 +170,15 @@ const createScheduleOptions = (): {
   },
 ];
 
+const RETENTION_PRESET_LIMITS: Record<
+  Exclude<RetentionPreset, "custom">,
+  { days: number; versions: number }
+> = {
+  standard: { days: 30, versions: 5 },
+  extended: { days: 90, versions: 10 },
+  compliance: { days: 365, versions: 20 },
+};
+
 const createRetentionPresets = (): {
   value: RetentionPreset;
   label: string;
@@ -166,24 +190,21 @@ const createRetentionPresets = (): {
     label: i18n.t(
       "policies:configurationPolicies.featureTabs.backupTab.standard",
     ),
-    days: 30,
-    versions: 5,
+    ...RETENTION_PRESET_LIMITS.standard,
   },
   {
     value: "extended",
     label: i18n.t(
       "policies:configurationPolicies.featureTabs.backupTab.extended",
     ),
-    days: 90,
-    versions: 10,
+    ...RETENTION_PRESET_LIMITS.extended,
   },
   {
     value: "compliance",
     label: i18n.t(
       "policies:configurationPolicies.featureTabs.backupTab.compliance",
     ),
-    days: 365,
-    versions: 20,
+    ...RETENTION_PRESET_LIMITS.compliance,
   },
   {
     value: "custom",
@@ -325,6 +346,55 @@ function scheduleDescription(s: BackupScheduleSettings): string {
   }
 }
 
+const storedNumber = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const isRetentionPreset = (value: unknown): value is RetentionPreset =>
+  value === "standard" ||
+  value === "extended" ||
+  value === "compliance" ||
+  value === "custom";
+
+// Reads an existing link's retention as stored, gaps included (#11278). The
+// card shown is the labelled preset only while the stored numbers still match
+// it. Anything else, an unlabelled retention included, shows as Custom with
+// the stored values.
+function inflateRetention(
+  retention: Record<string, unknown>,
+): Pick<
+  BackupScheduleSettings,
+  | "retentionPreset"
+  | "retentionPresetLabel"
+  | "retentionDays"
+  | "retentionVersions"
+  | "gfsDailyRetention"
+  | "gfsWeeklyRetention"
+  | "gfsMonthlyRetention"
+  | "gfsYearlyRetention"
+  | "gfsWeeklyDayOfWeek"
+> {
+  const label = isRetentionPreset(retention.preset) ? retention.preset : null;
+  const retentionDays = storedNumber(retention.retentionDays);
+  const retentionVersions = storedNumber(retention.maxVersions);
+  const limits =
+    label && label !== "custom" ? RETENTION_PRESET_LIMITS[label] : null;
+  const matchesLabel =
+    limits !== null &&
+    retentionDays === limits.days &&
+    retentionVersions === limits.versions;
+  return {
+    retentionPreset: matchesLabel && label ? label : "custom",
+    retentionPresetLabel: label,
+    retentionDays,
+    retentionVersions,
+    gfsDailyRetention: storedNumber(retention.keepDaily),
+    gfsWeeklyRetention: storedNumber(retention.keepWeekly),
+    gfsMonthlyRetention: storedNumber(retention.keepMonthly),
+    gfsYearlyRetention: storedNumber(retention.keepYearly),
+    gfsWeeklyDayOfWeek: storedNumber(retention.weeklyDay),
+  };
+}
+
 export function inflateSettings(
   stored?: Record<string, unknown> | null,
 ): BackupScheduleSettings {
@@ -353,24 +423,12 @@ export function inflateSettings(
     ...(typeof schedule.runMissedBackupsOnConnect === "boolean"
       ? { runMissedBackupsOnConnect: schedule.runMissedBackupsOnConnect }
       : {}),
-    retentionPreset:
-      (retention.preset as RetentionPreset) ?? scheduleDefaults.retentionPreset,
-    retentionDays:
-      (retention.retentionDays as number) ?? scheduleDefaults.retentionDays,
-    retentionVersions:
-      (retention.maxVersions as number) ?? scheduleDefaults.retentionVersions,
+    // No inline settings means a link not yet saved from this form, which
+    // starts on the Standard preset (scheduleDefaults). An existing link's
+    // retention is read as stored; the API returns `{}` when it holds none.
+    ...(stored ? inflateRetention(retention) : {}),
     paths: persistedPaths.length > 0 ? persistedPaths : targetPaths,
     excludePatterns: excludes,
-    gfsDailyRetention:
-      (retention.keepDaily as number) ?? scheduleDefaults.gfsDailyRetention,
-    gfsWeeklyRetention:
-      (retention.keepWeekly as number) ?? scheduleDefaults.gfsWeeklyRetention,
-    gfsMonthlyRetention:
-      (retention.keepMonthly as number) ?? scheduleDefaults.gfsMonthlyRetention,
-    gfsYearlyRetention:
-      (retention.keepYearly as number) ?? scheduleDefaults.gfsYearlyRetention,
-    gfsWeeklyDayOfWeek:
-      (retention.weeklyDay as number) ?? scheduleDefaults.gfsWeeklyDayOfWeek,
     legalHoldEnabled: retention.legalHold === true,
     legalHoldReason:
       (retention.legalHoldReason as string) ?? scheduleDefaults.legalHoldReason,
@@ -388,6 +446,8 @@ export function inflateSettings(
 
 // True when settings deviate from defaults in the advanced (GFS / window)
 // controls — used to auto-open the disclosure so saved values are never hidden.
+// An unset GFS tier (null) counts: it differs from what a new link gets and
+// the operator should see it as "Not set" (#11278).
 function hasAdvancedValues(s: BackupScheduleSettings): boolean {
   return (
     s.gfsDailyRetention !== scheduleDefaults.gfsDailyRetention ||
@@ -398,6 +458,17 @@ function hasAdvancedValues(s: BackupScheduleSettings): boolean {
     s.backupWindowStart !== "" ||
     s.backupWindowEnd !== ""
   );
+}
+
+function presentNumbers<K extends string>(
+  values: Record<K, number | null>,
+): Partial<Record<K, number>> {
+  const out: Partial<Record<K, number>> = {};
+  for (const key of Object.keys(values) as K[]) {
+    const value = values[key];
+    if (value !== null) out[key] = value;
+  }
+  return out;
 }
 
 export function buildInlineSettings(
@@ -433,14 +504,20 @@ export function buildInlineSettings(
         : {}),
     },
     retention: {
-      preset: settings.retentionPreset,
-      retentionDays: settings.retentionDays,
-      maxVersions: settings.retentionVersions,
-      keepDaily: settings.gfsDailyRetention,
-      keepWeekly: settings.gfsWeeklyRetention,
-      keepMonthly: settings.gfsMonthlyRetention,
-      keepYearly: settings.gfsYearlyRetention,
-      weeklyDay: settings.gfsWeeklyDayOfWeek,
+      ...(settings.retentionPresetLabel
+        ? { preset: settings.retentionPresetLabel }
+        : {}),
+      // A null number was absent from the stored retention: leave it absent
+      // rather than adding a limit nobody set (#11278).
+      ...presentNumbers({
+        retentionDays: settings.retentionDays,
+        maxVersions: settings.retentionVersions,
+        keepDaily: settings.gfsDailyRetention,
+        keepWeekly: settings.gfsWeeklyRetention,
+        keepMonthly: settings.gfsMonthlyRetention,
+        keepYearly: settings.gfsYearlyRetention,
+        weeklyDay: settings.gfsWeeklyDayOfWeek,
+      }),
       ...(settings.legalHoldEnabled
         ? {
             legalHold: true,
@@ -505,7 +582,6 @@ export default function BackupTab({
   policyId,
   existingLink,
   onLinkChanged,
-  linkedPolicyId,
   parentLink,
   orgId,
 }: FeatureTabProps) {
@@ -517,7 +593,9 @@ export default function BackupTab({
   const osPresets = createOsPresets();
   const exclusionGroups = createExclusionGroups();
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
+  const readOnly = useFeatureReadOnly();
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const meta = FEATURE_META.backup;
   // Partner-wide ("all organizations") policy: destinations are per-org, so
@@ -747,13 +825,30 @@ export default function BackupTab({
   };
 
   const handleRetentionPreset = (preset: RetentionPreset) => {
-    update("retentionPreset", preset);
-    const p = retentionPresets.find((r) => r.value === preset);
-    if (p && preset !== "custom") {
-      update("retentionDays", p.days);
-      update("retentionVersions", p.versions);
-    }
+    setSettings((prev) => ({
+      ...prev,
+      retentionPreset: preset,
+      retentionPresetLabel: preset,
+      ...(preset !== "custom"
+        ? {
+            retentionDays: RETENTION_PRESET_LIMITS[preset].days,
+            retentionVersions: RETENTION_PRESET_LIMITS[preset].versions,
+          }
+        : {}),
+    }));
   };
+
+  // These inputs only render on the Custom card, so any edit saves
+  // preset: "custom".
+  const updateCustomRetention = (
+    key: "retentionDays" | "retentionVersions",
+    value: number,
+  ) =>
+    setSettings((prev) => ({
+      ...prev,
+      [key]: value,
+      retentionPresetLabel: "custom",
+    }));
 
   const applyOsPreset = (preset: BackupOsPreset) => {
     clearFieldError("paths");
@@ -818,13 +913,23 @@ export default function BackupTab({
         );
       }
       const capability = data?.providerCapabilities?.objectLock;
+      // The server reports a destination it does not test (for example a
+      // local destination without API-side storage) as "unsupported": show
+      // its explanation, not a failure.
+      const notTested = response.ok && data.status === "unsupported";
       setTestMessage(
-        capability?.supported === true
-          ? "Connection succeeded and object lock support was verified."
-          : capability?.error || data?.error || "Connection test completed.",
+        notTested
+          ? data?.error || "This destination is not tested from the server."
+          : capability?.supported === true
+            ? "Connection succeeded and object lock support was verified."
+            : capability?.error || data?.error || "Connection test completed.",
       );
       setTestStatus(
-        response.ok && data.status === "success" ? "success" : "failed",
+        notTested
+          ? "unsupported"
+          : response.ok && data.status === "success"
+            ? "success"
+            : "failed",
       );
     } catch (err) {
       // Bind and log: this catch also swallows network faults, JSON parse
@@ -1212,30 +1317,6 @@ export default function BackupTab({
     if (ok) onLinkChanged(null, "backup");
   };
 
-  const handleOverride = async () => {
-    clearError();
-    const full = buildInlineSettings(settings, backupMode, targets);
-    const explicitDestination =
-      selectedConfigId && selectedConfigId !== ORG_DEFAULT_DESTINATION
-        ? selectedConfigId
-        : null;
-    const result = await save(null, {
-      featureType: "backup",
-      featurePolicyId: sourceMode === "profile" ? selectedProfileId : null,
-      inlineSettings:
-        sourceMode === "profile"
-          ? {
-              schedule: full.schedule,
-              retention: full.retention,
-              ...(explicitDestination ? { destinationConfigId: explicitDestination } : {}),
-            }
-          : {
-              ...full,
-              ...(explicitDestination ? { destinationConfigId: explicitDestination } : {}),
-            },
-    });
-    if (result) onLinkChanged(result, "backup");
-  };
 
   const handleRevert = async () => {
     if (!existingLink) return;
@@ -1268,8 +1349,15 @@ export default function BackupTab({
     settings.retentionPreset === "custom"
       ? settings.retentionDays
       : (retentionInfo?.days ?? settings.retentionDays);
+  // An unset retentionDays has no floor, and an unset keepDaily has no daily
+  // tier to fall below it.
   const gfsDailyBelowRetentionFloor =
+    settings.gfsDailyRetention !== null &&
+    effectiveRetentionDays !== null &&
     settings.gfsDailyRetention < effectiveRetentionDays;
+  const retentionNotSet = i18n.t(
+    "policies:configurationPolicies.featureTabs.backupTab.retentionNotSet",
+  );
   const selectedConfigSupportsProvider =
     supportsProviderImmutability(selectedConfig);
   const invalidSavedProviderMode =
@@ -1323,14 +1411,9 @@ export default function BackupTab({
       saveDisabled={destinationPrefixInvalid}
       error={combinedError}
       onSave={handleSave}
-      onRemove={existingLink && !linkedPolicyId ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleOverride : undefined}
-      onRevert={
-        !isInherited && !!linkedPolicyId && !!existingLink
-          ? handleRevert
-          : undefined
-      }
+      {...change.shellProps}
     >
       <div className="space-y-6">
         {/* ════════════════════════════════════════════════════════════════════
@@ -1952,6 +2035,7 @@ export default function BackupTab({
               <button
                 type="button"
                 onClick={() => void fetchConfigs()}
+                data-feature-dirty-ignore
                 className="mt-2 text-xs text-primary hover:underline"
               >
                 {i18n.t(
@@ -2148,9 +2232,13 @@ export default function BackupTab({
                     type="number"
                     min={1}
                     max={3650}
-                    value={settings.retentionDays}
+                    value={settings.retentionDays ?? ""}
+                    placeholder={retentionNotSet}
                     onChange={(e) =>
-                      update("retentionDays", Number(e.target.value) || 30)
+                      updateCustomRetention(
+                        "retentionDays",
+                        Number(e.target.value) || 30,
+                      )
                     }
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
@@ -2165,9 +2253,13 @@ export default function BackupTab({
                     type="number"
                     min={1}
                     max={100}
-                    value={settings.retentionVersions}
+                    value={settings.retentionVersions ?? ""}
+                    placeholder={retentionNotSet}
                     onChange={(e) =>
-                      update("retentionVersions", Number(e.target.value) || 5)
+                      updateCustomRetention(
+                        "retentionVersions",
+                        Number(e.target.value) || 5,
+                      )
                     }
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
@@ -2212,7 +2304,8 @@ export default function BackupTab({
                 aria-hidden
               />
             </button>
-            {advancedOpen && (
+            {/* A read-only viewer's toggle is disabled (fieldset), so show it open (#12469). */}
+            {(advancedOpen || readOnly) && (
               <div className="space-y-5 border-t px-4 py-4">
                 <div>
                   <h4 className="text-xs font-medium">
@@ -2236,7 +2329,8 @@ export default function BackupTab({
                         type="number"
                         min={1}
                         max={365}
-                        value={settings.gfsDailyRetention}
+                        value={settings.gfsDailyRetention ?? ""}
+                        placeholder={retentionNotSet}
                         onChange={(e) =>
                           update(
                             "gfsDailyRetention",
@@ -2256,7 +2350,8 @@ export default function BackupTab({
                         type="number"
                         min={1}
                         max={260}
-                        value={settings.gfsWeeklyRetention}
+                        value={settings.gfsWeeklyRetention ?? ""}
+                        placeholder={retentionNotSet}
                         onChange={(e) =>
                           update(
                             "gfsWeeklyRetention",
@@ -2276,7 +2371,8 @@ export default function BackupTab({
                         type="number"
                         min={1}
                         max={120}
-                        value={settings.gfsMonthlyRetention}
+                        value={settings.gfsMonthlyRetention ?? ""}
+                        placeholder={retentionNotSet}
                         onChange={(e) =>
                           update(
                             "gfsMonthlyRetention",
@@ -2296,7 +2392,8 @@ export default function BackupTab({
                         type="number"
                         min={1}
                         max={25}
-                        value={settings.gfsYearlyRetention}
+                        value={settings.gfsYearlyRetention ?? ""}
+                        placeholder={retentionNotSet}
                         onChange={(e) =>
                           update(
                             "gfsYearlyRetention",
@@ -2313,7 +2410,10 @@ export default function BackupTab({
                         )}
                       </label>
                       <select
-                        value={settings.gfsWeeklyDayOfWeek}
+                        // Unset shows Sunday, which is what computeGfsTags in
+                        // apps/api/src/jobs/backupRetention.ts uses. The
+                        // display is all: it stays unset on save until changed.
+                        value={settings.gfsWeeklyDayOfWeek ?? 0}
                         onChange={(e) =>
                           update("gfsWeeklyDayOfWeek", Number(e.target.value))
                         }
@@ -2410,10 +2510,12 @@ export default function BackupTab({
               <p className="mt-1 text-xs text-amber-900/80">
                 {capabilitySummary(selectedConfig)}
               </p>
+              {!readOnly && (
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={handleTestConnection}
+                  data-feature-dirty-ignore
                   disabled={!selectedConfigId || testStatus === "testing"}
                   className="rounded-md border border-amber-600/40 bg-background px-3 py-1.5 text-xs font-medium text-amber-900 disabled:opacity-50"
                 >
@@ -2434,6 +2536,7 @@ export default function BackupTab({
                   )}
                 </button>
               </div>
+              )}
             </div>
           )}
 

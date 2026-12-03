@@ -97,6 +97,7 @@ import { trustPageDeclarationRoutes } from './routes/trustPageDeclarations';
 import { trustPageContentRoutes } from './routes/trustPageContent';
 import { trustPageAccessRoutes } from './routes/trustPageAccess';
 import { trustAccessPublicRoutes } from './routes/trustAccessPublic';
+import { portalScimRoutes } from './routes/portalScim';
 import { trustPageTemplateRoutes } from './routes/trustPageTemplate';
 import { orgKeyDateRoutes } from './routes/orgKeyDates';
 import { oauthRoutes } from './routes/oauth';
@@ -173,6 +174,7 @@ import { auditBaselineRoutes } from './routes/auditBaselines';
 import { softwareRoutes } from './routes/software';
 import { softwareBuiltinPackagesRoutes } from './routes/softwareBuiltinPackages';
 import { softwarePoliciesRoutes } from './routes/softwarePolicies';
+import { softwarePolicyRolloutRoutes } from './routes/softwarePolicies.rollout';
 import { vulnerabilityRoutes, vulnerabilitySyncRoutes } from './routes/vulnerabilities';
 import { systemRoutes } from './routes/system';
 import { systemToolsRoutes } from './routes/systemTools';
@@ -183,6 +185,7 @@ import { integrationRoutes } from './routes/integrations';
 import { partnerRoutes } from './routes/partner';
 import { partnerTrustRoutes } from './routes/partnerTrust';
 import { partnerSendingDomainsRoutes } from './routes/partnerSendingDomains';
+import { partnerDeviceCapacityRoutes } from './routes/partnerDeviceCapacity';
 import { networkKnownGuestsRoutes } from './routes/networkKnownGuests';
 import { tagRoutes } from './routes/tags';
 import { customFieldRoutes } from './routes/customFields';
@@ -208,6 +211,7 @@ import { aiModelsRoutes } from './routes/aiModels';
 import { aiAgentsRoutes } from './routes/aiAgents';
 import { aiArtifactRoutes } from './routes/aiArtifacts';
 import { aiAgentSchedulesRoutes } from './routes/aiAgentSchedules';
+import { aiAgentWispTrustRoutes } from './routes/aiAgentWispTrust';
 import { fleetDesignRoutes } from './routes/fleetDesign';
 import { patchPlanRoutes } from './routes/patchPlan';
 import { aiOperatorTasksRoutes } from './routes/aiOperatorTasks';
@@ -290,6 +294,11 @@ import {
   stopDbPoolHealthMonitor,
 } from './db/dbPoolHealthMonitor';
 import { getWedgedBackendMinAgeMs } from './db/wedgedBackends';
+import {
+  startReadOnlySessionRecovery,
+  stopReadOnlySessionRecovery,
+} from './db/readOnlySessionRecovery';
+import { stopDeferredWrites } from './db/deferUntilWritable';
 import { startRedisMemoryMonitor, stopRedisMemoryMonitor } from './services/redisMemoryMonitor';
 import { isBenignRejection, isRecoverablePostgresConnectionTeardown } from './services/rejectionSuppressions';
 import { partnerGuardWithExemptions } from './middleware/partnerGuard';
@@ -327,6 +336,7 @@ import { reconcileDecommissionedDynamicMemberships } from './jobs/decommissioned
 import { registerAllEventSubscribers } from './services/eventSubscribers';
 import { registerTopologyPhysicalAuthorities } from './services/topology/physicalAuthorities';
 import { initializeDeviceEventHandlers } from './events/deviceEvents';
+import { warmBreezeToolSurface } from './services/aiAgentSdkTools';
 import { buildWebhookFanoutDeps } from './services/webhookFanoutDeps';
 import { closeRedis, getRedis, isRedisAvailable } from './services/redis';
 import { getClusterCacheBus } from './services/clusterCacheBus';
@@ -335,11 +345,14 @@ import { shutdownChatRunBridge } from './services/workspace/chatRunBridge';
 import { initializeEventDispatchWorker, shutdownEventDispatchWorker } from './jobs/eventDispatchWorker';
 import { shutdownEventDispatchQueue } from './services/eventDispatchQueue';
 import {
+  claimAgentCommandRelayShard,
   initializeAgentCommandRelayWorker,
+  releaseAgentCommandRelayClaim,
   shutdownAgentCommandRelayWorker,
 } from './jobs/agentCommandRelayWorker';
+import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
 import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
-import { wispEnabled } from './config/env';
+import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
 import { startPlatformModelSnapshotRefresher, warnOnUnsupportedPlatformInferenceGeo } from './services/aiModels/platformModels';
@@ -356,6 +369,8 @@ import { CORS_MIDDLEWARE_OPTIONS } from './services/corsPolicy';
 import { validateConfig } from './config/validate';
 import { startTurnPreflight } from './services/system/connections/turnPreflight';
 import { initializeDatabaseForStartup } from './db/databaseStartup';
+import { observeReadOnlyProbeResult, TRANSACTION_READ_ONLY_PROBE_SQL } from './db/readOnlyDatabase';
+import { installReadOnlyLogThrottle } from './db/readOnlyLogThrottle';
 import { clearPermissionCache } from './services/permissions';
 import { loadBuiltinExtensions } from './extensions/builtinExtensions';
 import { extensionContributionRegistry } from './extensions/contributionRegistry';
@@ -366,7 +381,13 @@ import {
   attributeExtensionError,
   extensionRootsSnapshot,
 } from './extensions/faultAttribution';
-import { syncBinaries } from './services/binarySync';
+import {
+  isBinarySyncDeferred,
+  scheduleGithubSyncRetry,
+  stopDeferredBinarySyncRetry,
+  stopGithubSyncRetry,
+  syncBinaries
+} from './services/binarySync';
 import { syncBuiltinYaraPack } from './services/yaraBuiltinPack';
 import { startRegularMsiCacheWarmer } from './services/installerBuilder';
 import * as dbModule from './db';
@@ -453,6 +474,8 @@ let warnedWorkersNeverStarted = false;
 
 const readiness = createReadinessEvaluator({
   checkDb: () => checkDatabaseConnectivity(),
+  checkDbReadOnly: () => checkDatabaseReadOnly(),
+  binarySyncPending: () => isBinarySyncDeferred(),
   checkRedis: () => checkRedisConnectivity(),
   workerRegistry: workerReadinessRegistry,
   workersInitialized: () => {
@@ -823,6 +846,10 @@ api.route('/trust/attestation', trustPageAttestationRoutes);
 // Gated-document access flow (Trust Center W2, no auth): before /trust so its paths are never read as slugs.
 api.route('/trust/access', trustAccessPublicRoutes);
 api.route('/trust', trustPagePublicRoutes);
+// Portal Entra SCIM provisioning (W9 #11386): public, authenticated by an org's
+// SCIM bearer token inside the router (uniform 401). partnerGuard skips the path;
+// the global limiter meters it in its own 'scim' bucket.
+api.route('/scim/portal/v2', portalScimRoutes);
 // Public, token-gated agreement signing (#9075 W2b, no auth). Mounted with the
 // other public surfaces, before every root-mounted router and before the
 // auth-gated /contracts router, so no `.use('*')` auth middleware can run ahead
@@ -1092,6 +1119,7 @@ api.route('/audit-baselines', auditBaselineRoutes);
 // #6958 D2: deeper mount first so `/software` never shadows it.
 api.route('/software/builtin-packages', softwareBuiltinPackagesRoutes);
 api.route('/software', softwareRoutes);
+api.route('/software-policies/additive-rollout', softwarePolicyRolloutRoutes);
 api.route('/software-policies', softwarePoliciesRoutes);
 // Deeper mount first: isolates the platform-admin sync router from the main
 // router's org-scoped `.use('*')` middleware (same-prefix double-mount leaks).
@@ -1111,6 +1139,8 @@ api.route('/partner/ai/data-policy', partnerAiDataPolicyRoutes);
 // mount below, the same ordering `/partner/trust` relies on — Hono matches in
 // registration order, so a later specific mount is never reached.
 api.route('/partner/sending-domains', partnerSendingDomainsRoutes);
+// Read-only device admission status for Settings → Plan. Also above `/partner`.
+api.route('/partner/device-capacity', partnerDeviceCapacityRoutes);
 api.route('/partner', partnerRoutes);
 api.route('/internal/synthetic', internalSyntheticRoutes);
 api.route('/partner/known-guests', networkKnownGuestsRoutes);
@@ -1133,6 +1163,9 @@ api.route('/ai/models', aiModelsRoutes);
 // BEFORE /ai/agents: aiAgentsRoutes owns /:id, which would otherwise capture
 // '/schedules' as an agent id (#4189).
 api.route('/ai/agents/schedules', aiAgentSchedulesRoutes);
+// Wisp trust report (#12956 W02): BEFORE /ai/agents for the same reason —
+// aiAgentsRoutes' /:id would otherwise take 'wisp-trust' as an agent id.
+api.route('/ai/agents/wisp-trust', aiAgentWispTrustRoutes);
 api.route('/ai/agents', aiAgentsRoutes);
 // Fleet Designer (W01, #5651) — trigger/list/detail for `designer`-kind runs.
 // Distinct path prefix from '/ai/agents', so registration order relative to
@@ -1323,6 +1356,9 @@ async function initializeWorkers(): Promise<void> {
         captureException(error instanceof Error ? error : new Error(String(error)));
       },
     });
+    // #4134: no relay consumer starts, so give up the shard claimed before
+    // serving; producers then answer `offline` instead of enqueuing unread.
+    await releaseAgentCommandRelayClaim();
     return;
   }
 
@@ -1426,6 +1462,20 @@ async function checkDatabaseConnectivity(): Promise<boolean> {
   }
 }
 
+/**
+ * #11731: reachable but read-only (a provider's `default_transaction_read_only
+ * = on`, or a standby). `select 1` still succeeds there, so readiness needs
+ * this to report `db-read-only` instead of claiming a healthy database.
+ * Throws on failure; the readiness evaluator reports it and treats the
+ * answer as unknown. A read-only answer also sets the pool flag that gates
+ * the read-only log throttle (#11741).
+ */
+async function checkDatabaseReadOnly(): Promise<boolean> {
+  return runWithSystemDbAccess(async () =>
+    observeReadOnlyProbeResult(await db.execute(sql.raw(TRANSACTION_READ_ONLY_PROBE_SQL))),
+  );
+}
+
 async function checkRedisConnectivity(): Promise<boolean> {
   try {
     const redis = getRedis();
@@ -1482,7 +1532,15 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   // shutting down.
   stopDbPoolHealthMonitor();
   stopWedgedBackendMonitor();
+  stopReadOnlySessionRecovery();
+  // #11741: deferred startup writes (CIS catalog seed, patch-settings repair)
+  // must not retry against a pool that is draining.
+  stopDeferredWrites();
   stopRedisMemoryMonitor();
+  // #11731: a deferred binary registration must not start against a pool
+  // that is draining. Nor must a network retry of the boot sync (#11641).
+  stopDeferredBinarySyncRetry();
+  stopGithubSyncRetry();
   if (auditRetryInterval) {
     clearInterval(auditRetryInterval);
     auditRetryInterval = null;
@@ -1577,6 +1635,8 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         shutdownEventDispatchWorker,
         shutdownEventDispatchQueue,
         shutdownAgentCommandRelayWorker,
+        // #4134: per-instance producer handles (shared connection; hygiene).
+        shutdownAgentCommandRelayQueue,
       ],
     },
     // 3b. W05: the cluster cache subscriber owns its own duplicate connection.
@@ -1690,6 +1750,11 @@ async function bootstrap(): Promise<void> {
     console.error('[boot] BREEZE_ROLE=worker cannot run the API entrypoint (dist/index.cjs) — use dist/worker.cjs');
     process.exit(78); // EX_CONFIG
   }
+
+  // #11741: one line per source per minute for read-only database errors
+  // (SQLSTATE 25006) instead of a stack per failed write. First, so every
+  // later path that can log one goes through it.
+  installReadOnlyLogThrottle();
 
   console.log(`Breeze API starting on port ${port}...`);
   // #7024: BREEZE_VERSION edited without new image digests — say so at boot.
@@ -1807,6 +1872,11 @@ async function bootstrap(): Promise<void> {
     // record the running version after. Report-only; never blocks boot.
     upgradeChecks: true,
   });
+
+  // #11741: pooled sessions opened while the database was read-only keep that
+  // default after it becomes writable; recycle them instead of waiting out
+  // max_lifetime. One pooled `select` per interval while all is well.
+  startReadOnlySessionRecovery();
   // Migrations may have changed role_permissions (W02 seeded agreements:* and
   // back-filled it onto every role holding the equivalent contracts grant), and
   // the permission resolver caches UserPermissions for CACHE_TTL = 5 minutes
@@ -1820,6 +1890,9 @@ async function bootstrap(): Promise<void> {
   // authority changes (pause on lost access, lift its own pauses on recovery).
   if (wispEnabled()) installWispGrantHooks();
   console.log(`[config] Validated: NODE_ENV=${config.NODE_ENV}, port=${config.API_PORT}`);
+  // Wisp autonomy ladder W03b (#12956, plan D13 / S1): the four inputs of
+  // wispActingAvailable, so each API instance's effective acting settings are on record.
+  console.log('[wisp] acting inputs', JSON.stringify(wispActingInputsSummary()));
   if ((process.env.AGENT_BACKUP_SERVER_URL ?? '').trim()) {
     console.log(`[config] AGENT_BACKUP_SERVER_URL active: ${process.env.AGENT_BACKUP_SERVER_URL!.trim()}`);
   }
@@ -1975,6 +2048,10 @@ async function bootstrap(): Promise<void> {
       throw err;
     }
     console.error('[startup] Binary sync failed (non-fatal in github mode):', err);
+    // #11641: a network failure is retried in the background with backoff
+    // (logged per attempt, explicit error when the retries run out). Not
+    // inline: the server only starts listening after this returns.
+    scheduleGithubSyncRetry(err);
   }
 
   // #6263 W03b: upsert the built-in YARA pack from this release's signed
@@ -2052,6 +2129,11 @@ async function bootstrap(): Promise<void> {
   const clusterCacheOutcome = startupChecks.redisOk ? await getClusterCacheBus().start() : 'unavailable';
   if (clusterCacheOutcome === 'subscribed') console.log('[clusterCache] subscriber subscribed');
   else console.warn(`[clusterCache] subscriber ${clusterCacheOutcome}: hot-path caches on this instance are TTL-only until it subscribes`);
+
+  // #4134: take this instance's relay shard before any agent socket can name
+  // it in a presence lease (producers answer `offline` for a shard without an
+  // owner). The consumer itself starts in initializeWorkers(). Never throws.
+  if (breezeRole() !== 'worker' && startupChecks.redisOk) await claimAgentCommandRelayShard();
 
   // W08: start sampling only after migrations and boot work, so their stalls
   // never enter the controller's history. Admission never affects /ready.
@@ -2265,6 +2347,21 @@ async function bootstrap(): Promise<void> {
   initializeDeviceEventHandlers();
 
   await initializeWorkers();
+
+  // #11004: build the static AI tool surface (~340 Zod tool declarations, their
+  // registry metadata and one throwaway SDK MCP server) now, so the first AI
+  // chat message after a restart does not pay for it on the request path. CPU
+  // only, no I/O.
+  try {
+    const warmed = warmBreezeToolSurface();
+    console.log(`[startup] AI tool surface warmed: ${warmed.tools} chat tools in ${warmed.ms}ms`);
+  } catch (error) {
+    // The template is not cached on failure, so every AI session retries the
+    // same build — and a deterministic failure (e.g. a tool with no registry
+    // description) fails each one until it is fixed.
+    console.error('[startup] AI tool surface warm-up failed; AI chat sessions will retry the build and fail the same way until this is fixed:', error);
+    captureException(error instanceof Error ? error : new Error(String(error)));
+  }
 
   // Periodically retry failed audit writes. The in-process queue is bounded
   // (10k entries) and per-entry attempts are capped (3) with exponential

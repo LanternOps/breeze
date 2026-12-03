@@ -50,6 +50,10 @@ export const ERROR_CODES = {
   PARTNER_GROUP_TARGET_UNSUPPORTED: 'PARTNER_GROUP_TARGET_UNSUPPORTED',
   PARTNER_GROUP_READ_ONLY: 'PARTNER_GROUP_READ_ONLY',
   PARTNER_GROUP_FILTER_UNSUPPORTED: 'PARTNER_GROUP_FILTER_UNSUPPORTED',
+  // Deployment drafts store `targetConfig.deviceIds` verbatim; ids the
+  // organization does not own are rejected at create/update time instead of
+  // being silently dropped when the deployment is initialized.
+  FOREIGN_TARGET_DEVICE_IDS: 'FOREIGN_TARGET_DEVICE_IDS',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

@@ -82,6 +82,9 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'POST /api/v1/agents/:id/elevation-requests': 'device credential: agentAuthMiddleware (agent bearer token), device-scoped',
   // routes/agents/messageEvents.ts
   'POST /api/v1/agents/:id/message-events': 'device credential: agentAuthMiddleware (agent bearer token), device-scoped',
+  // routes/agents/attestation.ts (#8318 T1): main agent only, keyed off the token's device, never :id
+  'POST /api/v1/agents/:id/attestation/challenge': 'device credential: agentAuthMiddleware (agent bearer token), device-scoped',
+  'POST /api/v1/agents/:id/attestation/complete': 'device credential: agentAuthMiddleware (agent bearer token), device-scoped',
   // routes/agents/enrollment.ts
   'POST /api/v1/agents/enroll': 'device credential: Agent enrollment; one-time enrollment secret checked in handler, IP rate limited',
   // routes/agents/eventlogs.ts
@@ -140,6 +143,8 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'POST /api/v1/agents/:id/storage-sessions/:sessionId/:op': 'device credential: agentAuthMiddleware (agent bearer token), device-scoped',
   // routes/agents/timeStatus.ts
   'PUT /api/v1/agents/:id/time-status': 'device credential: agentAuthMiddleware (agent bearer token), device-scoped',
+  // routes/agents/wakeStatus.ts
+  'PUT /api/v1/agents/:id/wake-status': 'device credential: agentAuthMiddleware (agent bearer token), device-scoped',
   // routes/agents/token.ts
   'POST /api/v1/agents/:id/rotate-token': 'device credential: agentAuthMiddleware (agent bearer token), device-scoped',
   'POST /api/v1/agents/:id/rotate-token/confirm': 'device credential: agentAuthMiddleware (agent bearer token), device-scoped',
@@ -190,6 +195,7 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'POST /api/v1/auth/mfa/setup': 'own account: Caller\'s own TOTP enrollment, re-verified by password or SSO grant',
   'POST /api/v1/auth/mfa/verify': 'public: Login MFA completion via temp token; setup confirm authenticates inline',
   'POST /api/v1/auth/mfa/disable': 'own account: Caller\'s own MFA factor, password re-verified',
+  'POST /api/v1/auth/mfa/totp/remove': 'own account: Removes caller\'s own authenticator app; password/SSO re-verified plus existing-factor grant',
   'POST /api/v1/auth/mfa/enable': 'own account: Caller\'s own MFA factor enrollment with step-up',
   'POST /api/v1/auth/mfa/step-up': 'own account: Mints caller\'s own step-up grant; target routes authorize separately',
   'POST /api/v1/auth/mfa/recovery-codes': 'own account: Rotates caller\'s own recovery codes',
@@ -261,6 +267,7 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'POST /api/v1/desktop-ws/connect/exchange': 'device credential: one-time connect code exchange, live access re-authorized',
   'POST /api/v1/desktop-ws/:id/viewer/ws-ticket': 'device credential: viewer access token + session access validation',
   'POST /api/v1/desktop-ws/:id/viewer/offer': 'device credential: viewer access token + session access validation',
+  'POST /api/v1/desktop-ws/:id/viewer/end': 'device credential: viewer access token + session access validation (live remote:access re-check)',
   'POST /api/v1/desktop-ws/:id/viewer/ice': 'device credential: viewer access token + session access validation',
   'POST /api/v1/desktop-ws/:id/viewer/lease/renew': 'device credential: viewer access token bound to session owner',
   // routes/devPush.ts
@@ -292,6 +299,7 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   // routes/lifecycle.ts
   'POST /api/v1/me/mobile-devices/:id/block': 'own account: own mobile device / OAuth grant revoke',
   'POST /api/v1/me/oauth-clients/:clientId/revoke': 'own account: own mobile device / OAuth grant revoke',
+  'PATCH /api/v1/me/oauth-clients/:clientId/mcp-tool-list-mode': 'own account: own OAuth connections only (user id in the UPDATE), interactive session required',
   // routes/mcpServer.ts
   'POST /api/v1/mcp/message': 'equivalent check: API-key ai:read preflight + per-tool ai:write/execute scope gates',
   'POST /api/v1/mcp/sse': 'equivalent check: API-key ai:read preflight + per-tool ai:write/execute scope gates',
@@ -324,6 +332,16 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'POST /api/v1/portal/auth/reset-password': 'public: pre-login portal auth endpoint',
   'POST /api/v1/portal/auth/accept-invite': 'public: pre-login portal auth endpoint',
   'POST /api/v1/portal/auth/logout': 'portal session: portal session auth (portalAuthMiddleware)',
+  // routes/portal/oidc.ts (portal registration W4, #11381)
+  'POST /api/v1/portal/auth/oidc/entra/start': 'public: pre-login portal auth endpoint',
+  'POST /api/v1/portal/auth/invite/methods': 'public: pre-login portal auth endpoint',
+  'POST /api/v1/portal/auth/oidc/entra/link/start': 'portal session: portal session auth (portalAuthMiddleware)',
+  // routes/portal/oidcGoogle.ts (portal registration W7, #11384)
+  'POST /api/v1/portal/auth/oidc/google/start': 'public: pre-login portal auth endpoint',
+  'POST /api/v1/portal/auth/oidc/google/link/start': 'portal session: portal session auth (portalAuthMiddleware)',
+  // routes/portal/selfRegistration.ts (portal registration W6, #11383)
+  'POST /api/v1/portal/auth/self-register': 'public: pre-login portal self-registration (uniform 200, rate limited, worker decides)',
+  'POST /api/v1/portal/auth/self-register/verify': 'public: pre-login portal self-registration (single-use mailbox-proof token)',
   // routes/portal/invoices.ts
   'POST /api/v1/portal/invoices/:id/autopay-confirmation': 'portal session: portal session auth (portalAuthMiddleware)',
   'POST /api/v1/portal/invoices/:id/pay': 'portal session: portal session auth (portalAuthMiddleware)',
@@ -410,6 +428,14 @@ const WRITE_ROUTES_WITHOUT_PERMISSION_GATE: Record<string, string> = {
   'POST /api/v1/webhooks/flows/:flowId': 'webhook: signature/token authenticated (services/flows/webhook/verify.ts), no user permission',
   // routes/webhooks/edr.ts
   'POST /api/v1/webhooks/edr/:connectionId': 'webhook: EDR push hint; connection lookup + adapter secret verification in handler',
+  // routes/portalScim.ts (portal registration W9 #11386, plan D9): Entra SCIM provisioning.
+  // The org's SCIM bearer token is the credential (hashed, constant-time, bound to the
+  // org's proven tenant, re-checked under the row locks); every write is scoped to that
+  // org and tenant and audited; uniform 401; per-IP failure and per-org limits.
+  'POST /api/v1/scim/portal/v2/Users': 'webhook: SCIM bearer token of one org (portal provisioning); org + tenant scoped, audited',
+  'PUT /api/v1/scim/portal/v2/Users/:id': 'webhook: SCIM bearer token of one org (portal provisioning); org + tenant scoped, audited',
+  'PATCH /api/v1/scim/portal/v2/Users/:id': 'webhook: SCIM bearer token of one org (portal provisioning); org + tenant scoped, audited',
+  'DELETE /api/v1/scim/portal/v2/Users/:id': 'webhook: SCIM bearer token of one org (portal provisioning); org + tenant scoped, audited',
   // routes/webhooks/emailProvider.ts
   'POST /api/v1/webhooks/email-provider/resend': 'webhook: Svix signature verified with configured webhook secret',
   // routes/webhooks/quickbooks.ts

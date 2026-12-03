@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../db', () => ({ db: {} }));
+vi.mock('../db', () => ({
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ additiveEnabled: true }] }) }) }) },
+}));
 vi.mock('./featureConfigResolver', () => ({ resolveSoftwarePolicyCoverage: vi.fn() }));
 
 import { checkDefaultListPlacement, getSoftwarePolicyCoverage } from './softwarePolicyCoverage';

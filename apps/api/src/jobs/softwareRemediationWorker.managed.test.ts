@@ -22,7 +22,7 @@ vi.mock('bullmq', () => ({
   Job: class {},
 }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
-vi.mock('../services/softwarePolicyConflicts', () => ({ getSoftwareBlocklistRulesForDevice: vi.fn(async () => []) }));
+vi.mock('../services/softwarePolicyConflicts', () => ({ getSoftwarePolicyEvaluationRulesForDevice: vi.fn(async () => undefined) }));
 vi.mock('../routes/metrics', () => ({ recordSoftwareRemediationDecision: vi.fn() }));
 vi.mock('../services/commandQueue', () => ({ queueCommand: vi.fn(), CommandTypes: { SOFTWARE_UNINSTALL: 'software_uninstall' } }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));

@@ -31,7 +31,9 @@ type SourceSkipper interface {
 
 // StaleUploadSweeper is optionally implemented by providers that write a
 // temporary file beside an object during an upload (the local provider), so
-// ones left by an interrupted helper can be removed later.
+// ones left by an interrupted helper can be removed later. The prefix must
+// name a tree in which every object's leaf ends in ".gz" (a snapshot's
+// files/ tree): elsewhere an object can carry a temporary file's name.
 type StaleUploadSweeper interface {
 	SweepStaleUploads(prefix string, olderThan time.Duration) (int, error)
 }
@@ -169,4 +171,27 @@ type SessionWindow interface {
 // object is reported with an error wrapping ErrObjectNotFound.
 type StoredObjectDigester interface {
 	StoredObjectDigest(ctx context.Context, remotePath string) (UploadDigest, error)
+}
+
+// ErrDestinationRefused reports that the backup destination's object store
+// refused request after request, for different objects, with nothing
+// succeeding in between: the run cannot store anything, so it ends rather
+// than skipping file after file. The error wrapping it names the store's
+// last answer, e.g. "storage answered status 403 (AccessDenied)".
+var ErrDestinationRefused = errors.New("backup destination refused every request")
+
+// ErrStorageSessionUnavailable reports that a brokered storage session ended
+// (rejected, revoked, expired, past its deadline, closed): no later request
+// through it can succeed. storagesession.ErrSessionUnavailable is this value.
+var ErrStorageSessionUnavailable = errors.New("storage session: session is no longer usable")
+
+// StoreErrorCode returns the error code the object store answered a refused
+// request with (an S3 <Code> such as AccessDenied or NoSuchBucket), or "" when
+// err carries none.
+func StoreErrorCode(err error) string {
+	var coded interface{ StoreErrorCode() string }
+	if errors.As(err, &coded) {
+		return coded.StoreErrorCode()
+	}
+	return ""
 }

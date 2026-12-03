@@ -44,6 +44,11 @@ vi.mock('./builtins/index', async (importOriginal) => {
   return { ...actual, executeFlowBuiltin: vi.fn(actual.executeFlowBuiltin) };
 });
 vi.mock('./builtins/runCounters', () => ({ countRunBuiltinCalls: vi.fn() }));
+vi.mock('./builtins/fleetTargets', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./builtins/fleetTargets')>()),
+  resolveFleetFilterOnce: vi.fn(),
+  resolveDeviceIdsInRunOrg: vi.fn(),
+}));
 vi.mock('../actionIntents/runScriptSnapshot', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../actionIntents/runScriptSnapshot')>()),
   buildRunScriptSnapshot: vi.fn(),
@@ -61,8 +66,10 @@ import type { FlowRunRow, FlowVersionRow } from '../../db/schema/flowRuns';
 import { buildFlowAuthContext } from './flowAuthContext';
 import { currentFlowExecutionFrame } from './flowExecutionContext';
 import { preApprovalMaterialFromSnapshot, type ActAssetPreApprovalBinding } from './preApproval';
+import { resolveDeviceIdsInRunOrg, resolveFleetFilterOnce } from './builtins/fleetTargets';
 import { executeFlowBuiltin } from './builtins/index';
 import { countRunBuiltinCalls } from './builtins/runCounters';
+import { UNATTENDED_NOTE_ACTIVE_LIMIT_MESSAGE, UNATTENDED_NOTE_UNAVAILABLE_MESSAGE } from '../deviceNoteBounds';
 import { classifyToolResult, executeFlowStep, isErrorResult, isTransientFlowToolError, type StepExecutionInput } from './stepExecutor';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -560,6 +567,57 @@ describe('executeFlowStep — tier 3', () => {
   });
 });
 
+// #12418 W02: a parked fleet step tells its approver what one approval covers.
+describe('executeFlowStep — a parked run_script_on_targets step', () => {
+  const FLEET_PIN: FlowStepPin = { stepId: 'fleet', tool: 'run_script_on_targets', source: 'builtin', tier: 3, approvalScope: 'supervised' };
+  const ids = [DEVICE, DEVICE_2, '99999999-9999-4999-8999-999999999999'].sort();
+  const fleetStep = () => input({
+    run: run({ triggerKind: 'tool', triggeredVia: 'mcp', preApprovalsHonored: false }),
+    step: step('fleet', 'run_script_on_targets', { scriptId: SCRIPT, whenOffline: 'queue', fleetFilter: { osType: 'windows' } }),
+    pin: FLEET_PIN,
+  });
+  beforeEach(() => {
+    vi.mocked(resolveFleetFilterOnce).mockReset().mockResolvedValue({ count: 3, deviceIds: ids, problems: [] });
+    vi.mocked(resolveDeviceIdsInRunOrg).mockReset().mockResolvedValue(ids.map((id, n) => ({ id, hostname: `host-${n}`, name: 'n' })));
+  });
+
+  it('a parked fleet step passes the target note as reason and approverNote', async () => {
+    const out = await executeFlowStep(fleetStep(), noSleep);
+    expect(out).toMatchObject({ kind: 'park_approval', intentId: INTENT });
+    const note = expect.stringMatching(/resolved 3 devices via fleetFilter \(ids sha256 [0-9a-f]{12}\)/);
+    expect(createActionIntent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ source: 'flow', toolName: 'run_script_on_targets', reason: note, approverNote: note }));
+    const sent = vi.mocked(createActionIntent).mock.calls[0]![1];
+    expect(sent.reason).toBe(sent.approverNote);
+    expect(sent.reason).toContain('Sample: "host-0", "host-1", "host-2".');
+    // The intent still names exactly the frozen devices and no selector.
+    expect(sent.input).toEqual({ scriptId: SCRIPT, whenOffline: 'queue', deviceIds: ids });
+    expect(vi.mocked(resolveFleetFilterOnce)).toHaveBeenCalledExactlyOnceWith({ orgId: ORG, partnerId: PARTNER }, { osType: 'windows' }, 10);
+  });
+
+  it('over the AI ceiling no intent is created and the step records the refusal', async () => {
+    vi.mocked(resolveFleetFilterOnce).mockResolvedValue({ count: 11, deviceIds: [], problems: [] });
+    expect(await executeFlowStep(fleetStep(), noSleep)).toMatchObject({
+      kind: 'failed', code: 'targets_over_cap', policy: true, output: { resolvedCount: 11, ceiling: 10, selectorKind: 'fleetFilter' },
+    });
+    expect(createActionIntent).not.toHaveBeenCalled();
+  });
+
+  it('a fleetFilter group the run org does not hold is refused before the selector is resolved', async () => {
+    const i = fleetStep();
+    i.step = step('fleet', 'run_script_on_targets', { scriptId: SCRIPT, whenOffline: 'queue', fleetFilter: { groupId: '88888888-8888-4888-8888-888888888888' } });
+    expect(await executeFlowStep(i, noSleep)).toMatchObject({ kind: 'failed', code: 'reference_not_owned', policy: true });
+    expect(resolveFleetFilterOnce).not.toHaveBeenCalled();
+    expect(createActionIntent).not.toHaveBeenCalled();
+  });
+
+  it('every other parked step sends neither reason nor approverNote', async () => {
+    await executeFlowStep(input({ run: run({ preApprovalsHonored: false }) }), noSleep);
+    const sent = vi.mocked(createActionIntent).mock.calls[0]![1];
+    expect(sent).not.toHaveProperty('reason');
+    expect(sent).not.toHaveProperty('approverNote');
+  });
+});
+
 // #10288: a Tier-3 external (tool-source) step parks on a `source: 'flow'`
 // intent BOUND to the pinned tool row + revision. Without the binding
 // createActionIntent classifies the qualified `<slug>__<name>` with the CORE
@@ -654,6 +712,49 @@ describe('executeFlowStep — tier 1/2 and tenant', () => {
     await executeFlowStep(input());
     expect(executeTool).toHaveBeenCalledTimes(2);
     expect(dbContexts).toEqual([]);
+  });
+
+  // #12161: a flow's Tier-2 step runs with no person approving it (only Tier 3
+  // parks), so a note it writes is held to the unattended-note bounds
+  // (deviceNoteBounds.ts) through the same server-set flag MCP sets.
+  it('a set_device_context step is dispatched as an unattended note write', async () => {
+    vi.mocked(executeTool).mockResolvedValue('Context recorded successfully (ID: x).');
+    const notePin: FlowStepPin = { stepId: 'note', tool: 'set_device_context', source: 'core', tier: 2, approvalScope: null };
+    const out = await executeFlowStep(input({
+      step: step('note', 'set_device_context', { deviceId: '{{trigger.device.id}}', contextType: 'issue', summary: 'disk full' }),
+      pin: notePin,
+    }));
+    expect(out).toMatchObject({ kind: 'completed' });
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(executeTool).mock.calls[0]).toEqual([
+      'set_device_context',
+      { deviceId: DEVICE, contextType: 'issue', summary: 'disk full' },
+      expect.anything(),
+      { context: { unattendedNoteWrite: true } },
+    ]);
+  });
+
+  it.each([
+    ['the active-note limit', UNATTENDED_NOTE_ACTIVE_LIMIT_MESSAGE],
+    ['a wiring fault', UNATTENDED_NOTE_UNAVAILABLE_MESSAGE],
+  ])('a note refused for %s fails the step once, with no retry', async (_why, message) => {
+    vi.mocked(executeTool).mockResolvedValue(JSON.stringify({ error: message }));
+    const notePin: FlowStepPin = { stepId: 'note', tool: 'set_device_context', source: 'core', tier: 2, approvalScope: null };
+    const out = await executeFlowStep(input({
+      step: step('note', 'set_device_context', { deviceId: DEVICE, contextType: 'issue', summary: 'disk full' }),
+      pin: notePin,
+    }), noSleep);
+    expect(out).toMatchObject({ kind: 'failed', code: 'step_failed', policy: false });
+    expect(JSON.stringify(out)).toContain(message);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(noSleep.sleep).not.toHaveBeenCalled();
+  });
+
+  it('any other core tool step keeps the three-argument dispatch', async () => {
+    await executeFlowStep(input({
+      step: step('look', 'get_device_details', { deviceId: DEVICE }), pin: LOOKUP_PIN,
+    }));
+    expect(vi.mocked(executeTool).mock.calls[0]).toHaveLength(3);
   });
 
   it('a non-JSON result is stored as { text }', async () => {

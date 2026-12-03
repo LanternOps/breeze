@@ -213,6 +213,39 @@ describe('DeviceScriptHistory highlighted execution (#4886)', () => {
     expect(await screen.findByText('Execution Details')).toBeInTheDocument();
   });
 
+  it('closing the auto-opened modal drops the execution hash so it does not reopen on return', async () => {
+    window.location.hash = '#scripts/exec-1';
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} highlightExecutionId="exec-1" />);
+    await screen.findByText('Execution Details');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    expect(screen.queryByText('Execution Details')).toBeNull();
+    expect(window.location.hash).toBe('#scripts/view=all');
+  });
+
+  it('Run again from the auto-opened modal also drops the execution hash', async () => {
+    window.location.hash = '#scripts/exec-1';
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} highlightExecutionId="exec-1" />);
+    await screen.findByText('Execution Details');
+
+    fireEvent.click(screen.getByRole('button', { name: /Run again/i }));
+
+    expect(window.location.hash).toBe('#scripts/view=all');
+  });
+
+  it('closing a row opened by hand keeps a pending highlight hash', async () => {
+    window.location.hash = '#scripts/exec-pending';
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} highlightExecutionId="exec-pending" />);
+    fireEvent.click(await screen.findByText('Collect Inventory'));
+    await screen.findByText('Execution Details');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    expect(screen.queryByText('Execution Details')).toBeNull();
+    expect(window.location.hash).toBe('#scripts/exec-pending');
+  });
+
   it('does not auto-open anything when the highlighted id matches no execution', async () => {
     render(<DeviceScriptHistory deviceId={DEVICE_ID} highlightExecutionId="exec-does-not-exist" />);
 
@@ -318,6 +351,42 @@ describe('DeviceScriptHistory run context (#4888)', () => {
     // rendered as a plausible-but-invented "System", since the column is
     // nullable specifically because pre-#4888 rows genuinely don't know.
     expect(chip).not.toHaveTextContent('System');
+  });
+});
+
+describe('DeviceScriptHistory purged output (#4342 W2)', () => {
+  function mockHistory(execution: Record<string, unknown>) {
+    fetchWithAuthMock.mockImplementation(async (input: string) => {
+      const url = String(input);
+      if (url === `/devices/${DEVICE_ID}/scripts`) {
+        return jsonResponse({ data: [execution] });
+      }
+      return jsonResponse({}, 404);
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows the retention note instead of "No output" when outputPurgedAt is set', async () => {
+    mockHistory({ ...executionRow, stdout: null, stderr: null, outputPurgedAt: '2026-01-01T00:00:00Z' });
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} />);
+
+    fireEvent.click(await screen.findByText('Collect Inventory'));
+
+    expect((await screen.findAllByText(/Output removed after the retention window \([^{}]*\d[^{}]*\)/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText('No output')).toBeNull();
+  });
+
+  it('keeps the existing "No output" copy when outputPurgedAt is null', async () => {
+    mockHistory({ ...executionRow, stdout: '', stderr: '', outputPurgedAt: null });
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} />);
+
+    fireEvent.click(await screen.findByText('Collect Inventory'));
+
+    expect((await screen.findAllByText('No output')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Output removed after the retention window/)).toBeNull();
   });
 });
 

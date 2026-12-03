@@ -8,7 +8,9 @@
  *   memory      ai_memory_blocks     authored_by_grant_id = G
  *   nudge/brief user_notifications   user_id = grantor AND metadata->>'grantId' = G
  *   specialist  ai_agent_runs        grant_id = G, trigger_ref->>'source' = 'wisp_specialist'
- *                 (#11084; read in the same query as assessments)
+ *                 (#11084; read in the same query as assessments), plus a
+ *                 count of pending_approval action_intents for each one that
+ *                 is awaiting_approval (pendingApprovalsByRun)
  *
  * Every read runs in system context (the caller may be a request, a worker or
  * the brief), pinned to the ceiling's grant / partner / grantor. Isolation is
@@ -24,7 +26,16 @@
  * `limit + 1` past the cursor; the union is merged, sorted and sliced.
  */
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
-import { WISP_ACTIVITY_KINDS, type ActivityItem, type CurrentActivity, type WispActivityKind } from '@breeze/shared';
+import {
+  WISP_ACTIVITY_KINDS,
+  deriveConcernProposalState,
+  parseWispClosedErrorCode,
+  memoryBlockSubjectText,
+  type ActivityItem,
+  type ConcernProposalState,
+  type CurrentActivity,
+  type WispActivityKind,
+} from '@breeze/shared';
 import { db } from '../../db';
 import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
@@ -34,6 +45,18 @@ import { userNotifications } from '../../db/schema/notifications';
 import { organizations } from '../../db/schema/orgs';
 import { wispConcernRecipients, wispConcerns } from '../../db/schema/wispConcerns';
 import { assertReadWithinCeiling, CeilingViolationError, inSystemContext, type GrantCeiling } from './grantAuthority';
+import {
+  WISP_EXPIRED_SENTENCE,
+  WISP_NO_APPROVER_SENTENCE,
+  isNoEligibleApproverCode,
+  isPolicyAuthorizedWispAttempt,
+  wispAttemptOutcome,
+  wispAttemptSentence,
+  wispRestartLabel,
+  wispRestartNames,
+  type WispAttemptCopyRow,
+} from './actionReportCopy';
+import { effectiveIntentStatusSql, intentReviewOpenSql } from './approvalReview';
 import { webDeepLink } from './nudgeLinks';
 import { SPECIALIST_KIND_LABELS, type SpecialistKind } from './specialistPolicy';
 
@@ -162,6 +185,9 @@ function row(kind: WispActivityKind, id: string, at: Date, fields: Omit<Activity
     item: {
       id, at: at.toISOString(), kind, orgId: fields.orgId, title: fields.title, detail: fields.detail, href: fields.href, costCents: fields.costCents,
       ...(fields.runStatus ? { runStatus: fields.runStatus } : {}),
+      ...(fields.pendingApprovals !== undefined
+        ? { pendingApprovals: fields.pendingApprovals, pendingIntentId: fields.pendingIntentId ?? null }
+        : {}),
     },
   };
 }
@@ -175,11 +201,14 @@ const PROFILE_SPECIALIST_KIND: Readonly<Record<string, SpecialistKind>> = Object
   sweep: 'sweep',
 });
 
-/** "Device troubleshooting · FRONT-DESK-01" — the label without its article, then the device or the org. */
-function specialistTitle(profile: string, deviceHostname: string | null, orgName: string): string {
+/**
+ * "Device troubleshooting · FRONT-DESK-01" — the label without its article,
+ * then the device (its display name, else its hostname: #11673) or the org.
+ */
+function specialistTitle(profile: string, device: { displayName: string | null; hostname: string | null }, orgName: string): string {
   const kind = Object.hasOwn(PROFILE_SPECIALIST_KIND, profile) ? PROFILE_SPECIALIST_KIND[profile] : undefined;
   const label = kind ? SPECIALIST_KIND_LABELS[kind].replace(/^(a|an) /, '') : 'specialist';
-  const target = deviceHostname && deviceHostname.trim() ? deviceHostname : orgName;
+  const target = [device.displayName, device.hostname].find((name) => name && name.trim())?.trim() ?? orgName;
   return truncate(`${label.charAt(0).toUpperCase()}${label.slice(1)} · ${target}`, 140);
 }
 
@@ -217,6 +246,7 @@ async function runRows({ ceiling, readable, cursor, take }: SourceArgs): Promise
       id: aiAgentRuns.id, orgId: aiAgentRuns.orgId, orgName: organizations.name, status: aiAgentRuns.status,
       summary: aiAgentRuns.summary, costCents: aiAgentRuns.costCents, queuedAt: aiAgentRuns.queuedAt, finishedAt: aiAgentRuns.finishedAt,
       profile: aiAgentRuns.profile, triggerSource, deviceHostname: devices.hostname,
+      deviceDisplayName: devices.displayName,
     })
     .from(aiAgentRuns)
     .innerJoin(organizations, and(eq(organizations.id, aiAgentRuns.orgId), eq(organizations.partnerId, ceiling.partnerId)))
@@ -229,18 +259,25 @@ async function runRows({ ceiling, readable, cursor, take }: SourceArgs): Promise
     ))
     .orderBy(desc(at), sql`${kind} COLLATE "C" DESC`, desc(aiAgentRuns.id))
     .limit(take);
+  const isSpecialist = (r: (typeof rows)[number]) => r.triggerSource === SPECIALIST_SOURCE && r.profile !== ASSESSMENT_PROFILE;
+  const pending = await pendingApprovalsByRun(
+    rows.filter((r) => isSpecialist(r) && r.status === 'awaiting_approval').map((r) => r.id),
+    readable,
+  );
   return rows.map((r) => {
     const at = r.finishedAt ?? r.queuedAt;
     // Belt: a row is a specialist only when BOTH the source says so and it is
     // not an assessment (the SQL CASE above, re-derived from the row).
-    if (r.triggerSource === SPECIALIST_SOURCE && r.profile !== ASSESSMENT_PROFILE) {
+    if (isSpecialist(r)) {
+      const parked = pending.get(r.id);
       return row('specialist', r.id, at, {
         orgId: r.orgId,
-        title: specialistTitle(r.profile, r.deviceHostname ?? null, r.orgName),
+        title: specialistTitle(r.profile, { displayName: r.deviceDisplayName ?? null, hostname: r.deviceHostname ?? null }, r.orgName),
         detail: optionalText(r.summary, 200),
         href: `/ai-agents/runs/${r.id}`,
         costCents: r.costCents,
         runStatus: r.status,
+        ...(parked ? { pendingApprovals: parked.count, pendingIntentId: parked.oldestIntentId } : {}),
       });
     }
     return row('assessment', r.id, at, {
@@ -251,6 +288,38 @@ async function runRows({ ceiling, readable, cursor, take }: SourceArgs): Promise
       costCents: r.costCents,
     });
   });
+}
+
+/**
+ * Steps still waiting on a person, per approval-parked run. A run never leaves
+ * `awaiting_approval` (no transitionRunStatus call site starts there; #11965),
+ * so the status alone cannot say whether anyone is still being waited on. Every run id
+ * passed in gets an entry (count 0 when nothing is pending). Runs come from the
+ * ceiling-filtered run query; the org term is repeated here as a belt.
+ */
+async function pendingApprovalsByRun(
+  runIds: string[],
+  readable: string[],
+): Promise<Map<string, { count: number; oldestIntentId: string | null }>> {
+  const byRun = new Map<string, { count: number; oldestIntentId: string | null }>();
+  if (runIds.length === 0) return byRun;
+  for (const id of runIds) byRun.set(id, { count: 0, oldestIntentId: null });
+  const rows = await db
+    .select({ id: actionIntents.id, runId: actionIntents.requestingAgentRunId, status: actionIntents.status })
+    .from(actionIntents)
+    .where(and(
+      inArray(actionIntents.requestingAgentRunId, runIds),
+      eq(actionIntents.status, 'pending_approval'),
+      inArray(actionIntents.orgId, readable),
+    ))
+    .orderBy(asc(actionIntents.createdAt), asc(actionIntents.id));
+  for (const r of rows) {
+    const entry = r.runId ? byRun.get(r.runId) : undefined;
+    if (!entry || r.status !== 'pending_approval') continue;
+    entry.count += 1;
+    entry.oldestIntentId ??= r.id;
+  }
+  return byRun;
 }
 
 async function concernRows({ ceiling, readable, cursor, take, threadId }: SourceArgs): Promise<Row[]> {
@@ -285,14 +354,76 @@ async function concernRows({ ceiling, readable, cursor, take, threadId }: Source
   }));
 }
 
-async function approvalRows({ ceiling, readable, cursor, take }: SourceArgs): Promise<Row[]> {
+/** `wispAssessmentTriggerKey(concernId)` read back; only a canonical uuid is accepted. */
+const WISP_CONCERN_TRIGGER_KEY_RE = /^wisp_assessment:concern:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+function concernIdFromTriggerKey(key: string | null | undefined): string | null {
+  return key ? (WISP_CONCERN_TRIGGER_KEY_RE.exec(key)?.[1] ?? null) : null;
+}
+
+/** #12945 (wave map C8): an intent row is titled by its proposal state, server-built English. */
+function approvalTitle(state: ConcernProposalState, target: string): string {
+  switch (state) {
+    case 'would_do': return `Wisp would do: ${target}`;
+    case 'refused': return `Not sent: ${target}`;
+    case 'awaiting_approval': return `Approval requested: ${target}`;
+    default: return `Wisp proposal ${humanize(state)}: ${target}`;
+  }
+}
+
+/**
+ * Only a row a person can still review links to the approvals inbox (W03b,
+ * D11: a pending intent inside its deadline with a live request; database
+ * time, `intentReviewOpenSql`). Any other row links to its concern when its
+ * trigger key names one and the caller gave a thread, and has no link
+ * otherwise.
+ */
+function approvalHref(r: { id: string; reviewOpen: boolean; triggerKey: string | null | undefined }, threadId: string | null): string | null {
+  if (r.reviewOpen) return `/approvals#intent-${r.id}`;
+  const concernId = concernIdFromTriggerKey(r.triggerKey);
+  return concernId && threadId ? webDeepLink(threadId, concernId) : null;
+}
+
+/**
+ * An intent row's detail. A closed Wisp proposal says why it was not sent,
+ * never "cancelled": Record only, a refusal, nobody able to approve it, or
+ * nobody deciding it in time (W03b, D11). A row a person or a policy decided
+ * keeps its humanized status here; a policy-authorised Wisp attempt is
+ * described by `wispAttemptSentence` instead (see `approvalRows`).
+ */
+function approvalDetail(status: string, errorCode: string | null, decidedVia: string | null): string {
+  if (status === 'pending_approval') return 'Waiting for approval';
+  const closed = status === 'cancelled' ? parseWispClosedErrorCode(errorCode) : null;
+  if (closed?.kind === 'record_only') return 'Not sent for approval (Record only)';
+  if (closed?.kind === 'refused') return `Not sent: ${humanize(closed.code)}`;
+  if (status === 'cancelled' && isNoEligibleApproverCode(errorCode)) return WISP_NO_APPROVER_SENTENCE;
+  if (status === 'expired' && decidedVia === null) return WISP_EXPIRED_SENTENCE;
+  return humanize(status);
+}
+
+/** The Wisp operation whose proposals are named in words (service and device), not by the audit signature. */
+const WISP_RESTART_OP_KEY = 'manage_services:restart';
+
+async function approvalRows({ ceiling, readable, cursor, take, threadId }: SourceArgs): Promise<Row[]> {
   // action_intents.org_id is NOT NULL: there is no partner-level branch.
   if (readable.length === 0) return [];
   const at = ms(actionIntents.createdAt);
   const rows = await db
-    .select({ id: actionIntents.id, orgId: actionIntents.orgId, status: actionIntents.status, targetSummary: actionIntents.targetSummary, createdAt: actionIntents.createdAt })
+    .select({
+      // W03b (D11): past its decide-by deadline a pending row reads as the expiry the reaper will write.
+      id: actionIntents.id, orgId: actionIntents.orgId, status: effectiveIntentStatusSql, errorCode: actionIntents.errorCode,
+      reviewOpen: intentReviewOpenSql,
+      triggerKey: actionIntents.triggerKey, targetSummary: actionIntents.targetSummary, createdAt: actionIntents.createdAt,
+      // W03b (D11): what names a Wisp restart in words and says how an unattended attempt went.
+      decidedVia: actionIntents.decidedVia, triggerKind: actionIntents.triggerKind, wispOpKey: actionIntents.wispOpKey,
+      wispUnattendedReason: actionIntents.wispUnattendedReason, wispDispatch: actionIntents.wispDispatch,
+      wispCommandId: actionIntents.wispCommandId, wispVerification: actionIntents.wispVerification,
+      serviceName: sql<string | null>`${actionIntents.arguments} ->> 'serviceName'`,
+      deviceDisplayName: devices.displayName, deviceHostname: devices.hostname,
+    })
     .from(actionIntents)
     .innerJoin(aiAgentRuns, and(eq(aiAgentRuns.id, actionIntents.requestingAgentRunId), eq(aiAgentRuns.orgId, actionIntents.orgId)))
+    .leftJoin(devices, and(eq(devices.id, actionIntents.scopeDeviceId), eq(devices.orgId, actionIntents.orgId)))
     .where(and(
       eq(aiAgentRuns.grantId, ceiling.grantId),
       inArray(actionIntents.orgId, readable),
@@ -300,17 +431,49 @@ async function approvalRows({ ceiling, readable, cursor, take }: SourceArgs): Pr
     ))
     .orderBy(desc(at), desc(actionIntents.id))
     .limit(take);
-  return rows.map((r) => row('approval', r.id, r.createdAt, {
-    orgId: r.orgId,
-    title: `Approval requested: ${truncate(r.targetSummary, 120)}`,
-    detail: r.status === 'pending_approval' ? 'Waiting for approval' : humanize(r.status),
-    href: `/approvals#intent-${r.id}`,
-    costCents: null,
-  }));
+  const attemptOf = (r: (typeof rows)[number]): WispAttemptCopyRow => ({
+    status: r.status,
+    errorCode: r.errorCode ?? null,
+    decidedVia: r.decidedVia ?? null,
+    triggerKind: r.triggerKind ?? null,
+    wispUnattendedReason: r.wispUnattendedReason ?? null,
+    wispDispatch: r.wispDispatch ?? null,
+    wispCommandId: r.wispCommandId ?? null,
+    wispVerification: r.wispVerification ?? null,
+  });
+  // Session A's reason-in-words, loaded only when a withdrawn attempt needs it
+  // (its module pulls in the delivery graph).
+  const needsReason = rows.some((r) => {
+    const a = attemptOf(r);
+    return isPolicyAuthorizedWispAttempt(a) && wispAttemptOutcome(a) === 'withdrawn';
+  });
+  const reasonInWords = needsReason ? (await import('./unattendedDelivery')).wispWithdrawalReasonInWords : null;
+  return rows.map((r) => {
+    const a = attemptOf(r);
+    const names = wispRestartNames({ serviceName: r.serviceName }, { displayName: r.deviceDisplayName, hostname: r.deviceHostname });
+    const isRestart = a.triggerKind === 'wisp_assessment' && r.wispOpKey === WISP_RESTART_OP_KEY;
+    const target = truncate(isRestart ? wispRestartLabel(names) : r.targetSummary, 120);
+    const policy = isPolicyAuthorizedWispAttempt(a);
+    return row('approval', r.id, r.createdAt, {
+      orgId: r.orgId,
+      title: policy
+        ? `Handled by Wisp: ${target}`
+        : r.status === 'cancelled' && isNoEligibleApproverCode(r.errorCode ?? null)
+          ? `Not sent: ${target}`
+          : approvalTitle(deriveConcernProposalState({ status: r.status, errorCode: r.errorCode ?? null }), target),
+      // `reasonInWords` is loaded whenever a withdrawn attempt is on the page; the fallback is never read.
+      detail: policy
+        ? wispAttemptSentence(a, names, reasonInWords ?? (() => 'a check before sending did not pass'))
+        : approvalDetail(r.status, r.errorCode ?? null, a.decidedVia),
+      href: approvalHref(r, threadId),
+      costCents: null,
+    });
+  });
 }
 
 async function memoryRows({ ceiling, readable, cursor, take }: SourceArgs): Promise<Row[]> {
-  // Content may be private: only the block type, subject key and status leave.
+  // Content may be private: only the block type, status and the readable subject leave (the subject
+  // key, or a standing instruction's own text; the rest of `content` stays server-side).
   const owners: SQL[] = [
     and(eq(aiMemoryBlocks.ownerKind, 'user'), eq(aiMemoryBlocks.ownerUserId, ceiling.grantorUserId))!,
     eq(aiMemoryBlocks.ownerKind, 'partner'),
@@ -320,7 +483,8 @@ async function memoryRows({ ceiling, readable, cursor, take }: SourceArgs): Prom
   const rows = await db
     .select({
       id: aiMemoryBlocks.id, ownerKind: aiMemoryBlocks.ownerKind, ownerOrgId: aiMemoryBlocks.ownerOrgId, blockType: aiMemoryBlocks.blockType,
-      subjectKey: aiMemoryBlocks.subjectKey, status: aiMemoryBlocks.status, createdAt: aiMemoryBlocks.createdAt,
+      subjectKey: aiMemoryBlocks.subjectKey, content: aiMemoryBlocks.content, status: aiMemoryBlocks.status,
+      createdAt: aiMemoryBlocks.createdAt,
     })
     .from(aiMemoryBlocks)
     .where(and(
@@ -331,13 +495,18 @@ async function memoryRows({ ceiling, readable, cursor, take }: SourceArgs): Prom
     ))
     .orderBy(desc(at), desc(aiMemoryBlocks.id))
     .limit(take);
-  return rows.map((r) => row('memory', r.id, r.createdAt, {
-    orgId: r.ownerKind === 'org' ? r.ownerOrgId : null,
-    title: `Remembered ${humanize(r.blockType)}: ${truncate(r.subjectKey, 100)}`,
-    detail: humanize(r.status),
-    href: null,
-    costCents: null,
-  }));
+  return rows.map((r) => {
+    // #11612: a standing instruction's key is an internal clause id; its own text is the readable subject.
+    const subject = memoryBlockSubjectText(r);
+    const label = `Remembered ${humanize(r.blockType)}`;
+    return row('memory', r.id, r.createdAt, {
+      orgId: r.ownerKind === 'org' ? r.ownerOrgId : null,
+      title: subject === null ? label : `${label}: ${truncate(subject, 100)}`,
+      detail: humanize(r.status),
+      href: null,
+      costCents: null,
+    });
+  });
 }
 
 async function notificationRows({ ceiling, readable, cursor, take }: SourceArgs): Promise<Row[]> {

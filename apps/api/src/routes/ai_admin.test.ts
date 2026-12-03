@@ -12,11 +12,13 @@ vi.mock('../services/topology/aiSessionAccess', () => ({
   resolveTopologySessionVisibility: vi.fn(async () => ({ kind: 'all' })),
   topologySessionAccessCondition: vi.fn(async () => undefined),
   topologySessionCondition: vi.fn(() => undefined),
+  topologyAuditSessionCondition: vi.fn(() => undefined),
 }));
 vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: {
     select: vi.fn(),
     insert: vi.fn(),
@@ -116,7 +118,6 @@ vi.mock('../services/aiAgent', () => ({
   listSessions: vi.fn(),
   closeSession: vi.fn(),
   getSessionMessages: vi.fn(),
-  handleApproval: vi.fn(),
   searchSessions: vi.fn(),
 }));
 
@@ -166,12 +167,22 @@ vi.mock('../services/aiToolRateLimits', async (importOriginal) => ({
   resolveToolRateLimitMultiplier: vi.fn(),
 }));
 
+// #12421 W04: the tool-discovery report's row reads and registry view. Mocked
+// so the route's own logic (gate, org check, window, response shape) is what
+// is measured here; the reads are proven on real Postgres in
+// aiToolDiscoveryAdminReport.integration.test.ts.
+vi.mock('../services/aiToolDiscoveryInputs', () => ({
+  readDiscoveryRows: vi.fn(),
+  loadDiscoveryRegistry: vi.fn(),
+}));
+
 vi.mock('../services/aiBudgetAlerts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/aiBudgetAlerts')>();
   return { ...actual, evaluateAiBudgetThresholds: vi.fn().mockResolvedValue([]) };
 });
 
 import { aiRoutes } from './ai';
+import { TOOL_DISCOVERY_READ_TIMEOUT_MS } from './aiToolDiscovery';
 import { db } from '../db';
 import { aiScriptAuthoringEnabled } from '../config/env';
 import {
@@ -180,7 +191,6 @@ import {
   listSessions,
   closeSession,
   getSessionMessages,
-  handleApproval,
   searchSessions,
 } from '../services/aiAgent';
 import { getUsageSummary, getAggregateUsageSummary, updateBudget, getSessionHistory } from '../services/aiCostTracker';
@@ -189,6 +199,8 @@ import { assertNotLocked } from '../services/effectiveSettings';
 import { resolveToolRateLimitMultiplier } from '../services/aiToolRateLimits';
 import { streamingSessionManager } from '../services/streamingSessionManager';
 import { runPreFlightChecks, abortActivePlan } from '../services/aiAgentSdk';
+import { readDiscoveryRows, loadDiscoveryRegistry } from '../services/aiToolDiscoveryInputs';
+import { withDbTransaction, withSystemDbAccessContext } from '../db';
 
 const ORG_ID = 'org-111';
 const SESSION_ID = '11111111-1111-1111-1111-111111111111';
@@ -805,6 +817,22 @@ describe('AI routes', () => {
         expect(JSON.stringify(chain.where.mock.calls[0])).toContain('site-filter');
       }
     });
+
+    it('security-events applies the fail-closed audit-row condition for the caller visibility, before LIMIT', async () => {
+      const { resolveTopologySessionVisibility, topologyAuditSessionCondition } = await import('../services/topology/aiSessionAccess');
+      const visibility = { kind: 'none' as const };
+      vi.mocked(resolveTopologySessionVisibility).mockResolvedValueOnce(visibility);
+      const AUDIT_FILTER = { sentinel: 'audit-session-filter' };
+      vi.mocked(topologyAuditSessionCondition).mockReturnValueOnce(AUDIT_FILTER as never);
+      const chain = makeChainMock([]);
+      vi.mocked(db.select).mockReturnValueOnce(chain);
+
+      const res = await app.request(`/ai/admin/security-events?orgId=${ORG_ID}`, { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      expect(topologyAuditSessionCondition).toHaveBeenCalledWith(visibility);
+      expect(JSON.stringify(chain.where.mock.calls[0])).toContain('audit-session-filter');
+    });
   });
 
   describe('GET /ai/admin/script-proposals-metrics', () => {
@@ -998,5 +1026,258 @@ describe('GET /ai/tool-rate-limits (#6476)', () => {
 
     expect(res.status).toBe(403);
     expect(resolveToolRateLimitMultiplier).not.toHaveBeenCalled();
+  });
+});
+
+// ============================================
+// GET /admin/tool-discovery (#12421 W04)
+// ============================================
+describe('GET /ai/admin/tool-discovery', () => {
+  const ORG_A = '00000000-0000-4000-8000-00000000000a';
+  const ORG_B = '00000000-0000-4000-8000-00000000000b';
+  const SESSION_A = '00000000-0000-4000-8000-000000000001';
+  const MESSAGE_A = '00000000-0000-4000-8000-000000000002';
+  const ADMIN_REPORT_KEYS = [
+    'searchesPerTurn', 'emptySearchRate', 'turns', 'searches', 'topEmptyQueries', 'neverDiscovered',
+    'discoveredNotCalled', 'perTool', 'searchHintCandidates', 'e1', 'e2',
+  ];
+  let app: Hono;
+
+  async function authAsOrg(orgId: string, canAccess: string[] = [orgId]) {
+    const { authMiddleware } = await import('../middleware/auth');
+    vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+      c.set('auth', {
+        user: { id: 'user-1', email: 'test@example.com', name: 'Test User' },
+        scope: 'organization',
+        partnerId: null,
+        orgId,
+        accessibleOrgIds: canAccess,
+        orgCondition: () => undefined,
+        canAccessOrg: (id: string) => canAccess.includes(id),
+      });
+      return next();
+    });
+  }
+
+  function fixtureRows() {
+    const at = new Date(Date.now() - 60_000);
+    const base = {
+      sessionId: SESSION_A, turnMessageId: MESSAGE_A, toolUseId: null, roundTripId: null, surface: 'chat',
+      surfaceFingerprint: 'fp-1', query: null, maxResults: null, selectMode: null, resultToolNames: [] as string[],
+      calledToolNames: [] as string[], totalDeferred: null, empty: null, searches: null, searchOnlyRoundTrips: null,
+      workRoundTrips: null, firstCallAfterSearches: null, aborted: null, createdAt: at,
+    };
+    const search = { ...base, id: 's-1', kind: 'search' as const, query: 'restart the print spooler', empty: true, maxResults: 5, selectMode: false };
+    const turn = { ...base, id: 't-1', kind: 'turn' as const, searches: 1, searchOnlyRoundTrips: 1, workRoundTrips: 1, firstCallAfterSearches: 1, aborted: false };
+    return {
+      searchEvents: [search, turn],
+      turnRows: [turn],
+      executions: [{
+        id: 'e-1', sessionId: SESSION_A, toolName: 'query_devices', status: 'completed', errorMessage: null,
+        discovery: 'always_loaded', toolUseId: 'toolu_1', toolInput: { status: 'online' }, createdAt: at,
+      }],
+      droppedResults: [],
+      userTurns: [{ sessionId: SESSION_A, messageId: MESSAGE_A, createdAt: new Date(at.getTime() - 1000) }],
+      sessions: [{ id: SESSION_A, orgId: ORG_A }],
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    app = new Hono();
+    app.route('/ai', aiRoutes);
+    vi.mocked(readDiscoveryRows).mockResolvedValue(fixtureRows() as never);
+    // The prior statement_timeout the bounded read restores (pg_settings, ms).
+    vi.mocked(db.execute).mockResolvedValue([{ prior_ms: 0 }] as never);
+    vi.mocked(loadDiscoveryRegistry).mockResolvedValue({
+      registry: {
+        allToolNames: ['query_devices', 'manage_services', 'never_seen'],
+        searchHints: new Map([['manage_services', 'windows services restart']]),
+        alwaysLoad: new Set(['query_devices']),
+      },
+      isEscalatedCall: () => false,
+      actionInputKey: () => 'action',
+    });
+  });
+
+  const get = (path: string) => app.request(path, { headers: { Authorization: 'Bearer token' } });
+
+  it('200: the body has exactly the report keys the plan lists, never the raw candidates', async () => {
+    await authAsOrg(ORG_A);
+    const res = await get(`/ai/admin/tool-discovery?orgId=${ORG_A}`);
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(Object.keys(body).sort()).toEqual([...ADMIN_REPORT_KEYS].sort());
+    expect(body).not.toHaveProperty('candidates');
+    expect(body.turns).toBe(1);
+    expect(body.searches).toBe(1);
+    expect(body.emptySearchRate).toBe(1);
+    // Per-org mode: the caller holds ai_sessions:read_all for this org, so the
+    // empty queries are returned (spec §3.5).
+    expect(body.topEmptyQueries).toEqual([{ query: 'restart the print spooler', count: 1 }]);
+    expect(body.perTool.map((t: { tool: string }) => t.tool)).toEqual(['query_devices']);
+    expect(body.neverDiscovered).toEqual(['manage_services', 'never_seen']);
+  });
+
+  it('reads the rows for the requested org and window, with the caller site condition, under the request context', async () => {
+    const { resolveTopologySessionVisibility, topologySessionCondition } = await import('../services/topology/aiSessionAccess');
+    const visibility = { kind: 'sites' as const, siteIds: ['site-b'] };
+    vi.mocked(resolveTopologySessionVisibility).mockResolvedValueOnce(visibility);
+    const SITE_FILTER = { sentinel: 'site-filter' };
+    vi.mocked(topologySessionCondition).mockReturnValueOnce(SITE_FILTER as never);
+    await authAsOrg(ORG_A);
+    const since = '2026-11-01T00:00:00.000Z';
+    const until = '2026-11-08T00:00:00.000Z';
+
+    const res = await get(`/ai/admin/tool-discovery?orgId=${ORG_A}&since=${since}&until=${until}`);
+
+    expect(res.status).toBe(200);
+    expect(topologySessionCondition).toHaveBeenCalledWith(visibility);
+    expect(readDiscoveryRows).toHaveBeenCalledTimes(1);
+    expect(readDiscoveryRows).toHaveBeenCalledWith({
+      sessions: { orgId: ORG_A, condition: SITE_FILTER },
+      since: new Date(since),
+      until: new Date(until),
+    });
+    // The W01 CLI loader reads in system scope; the route must not: RLS
+    // applies as the caller.
+    expect(withSystemDbAccessContext).not.toHaveBeenCalled();
+  });
+
+  it('defaults to the caller org and the last 7 days', async () => {
+    await authAsOrg(ORG_A);
+    const before = Date.now();
+    const res = await get('/ai/admin/tool-discovery');
+
+    expect(res.status).toBe(200);
+    const arg = vi.mocked(readDiscoveryRows).mock.calls[0]![0];
+    expect(arg.sessions).toEqual({ orgId: ORG_A, condition: undefined });
+    const span = arg.until.getTime() - arg.since.getTime();
+    expect(span).toBe(7 * 24 * 3600 * 1000);
+    expect(arg.until.getTime()).toBeGreaterThanOrEqual(before);
+  });
+
+  it('403 for an org the caller cannot access, before any read', async () => {
+    await authAsOrg(ORG_A);
+    const res = await get(`/ai/admin/tool-discovery?orgId=${ORG_B}`);
+
+    expect(res.status).toBe(403);
+    expect(readDiscoveryRows).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['since=notadate', "Invalid 'since'"],
+    ['until=notadate', "Invalid 'until'"],
+    ['since=2026-11-08T00:00:00Z&until=2026-11-01T00:00:00Z', "'since' must not be after 'until'"],
+    // The longest dashboard range is 30 days; a wider window is refused, so an
+    // unbounded scan cannot be asked for from a query parameter.
+    ['since=2026-01-01T00:00:00Z&until=2026-11-01T00:00:00Z', 'at most 31 days'],
+    ['since=2026-10-01T00:00:00Z&until=2026-11-01T00:00:01Z', 'at most 31 days'],
+    // A year JS accepts but Postgres cannot store must be a 400, not a 500 from the read.
+    ['since=-010000-01-01T00:00:00Z&until=-010000-01-02T00:00:00Z', "Invalid 'until'"],
+    ['orgId=not-a-uuid', "Invalid 'orgId'"],
+    [`fingerprint=${'x'.repeat(65)}`, "Invalid 'fingerprint'"],
+  ])('400 for %s, before any read', async (query, message) => {
+    await authAsOrg(ORG_A);
+    const res = await get(`/ai/admin/tool-discovery?${query}`);
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain(message);
+    expect(readDiscoveryRows).not.toHaveBeenCalled();
+  });
+
+  it('caps the word list and the E2 shapes so the body stays bounded', async () => {
+    const rows = fixtureRows();
+    const at = rows.searchEvents[0]!.createdAt;
+    // 40 distinct empty queries, each with a distinct hint-candidate word.
+    const words = Array.from({ length: 40 }, (_, i) => `word${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}x`);
+    rows.searchEvents.push(...words.map((w, i) => ({ ...rows.searchEvents[0]!, id: `s-extra-${i}`, query: w, createdAt: at })) as typeof rows.searchEvents);
+    // 30 fleet-shaped questions (>= 10 calls each), each with its own query_devices filter field: 30 distinct E2 shapes.
+    const base = at.getTime() - 10 * 60_000;
+    for (let q = 0; q < 30; q++) {
+      const messageId = `00000000-0000-4000-8000-0000000001${String(q).padStart(2, '0')}`;
+      rows.userTurns.push({ sessionId: SESSION_A, messageId, createdAt: new Date(base + q * 10_000) });
+      for (let c = 0; c < 10; c++) {
+        rows.executions.push({
+          ...rows.executions[0]!, id: `e-${q}-${c}`, toolName: 'query_devices', toolUseId: `toolu_${q}_${c}`,
+          toolInput: { [`field${q}`]: 'x' } as never, createdAt: new Date(base + q * 10_000 + c + 1),
+        });
+      }
+    }
+    vi.mocked(readDiscoveryRows).mockResolvedValueOnce(rows as never);
+    await authAsOrg(ORG_A);
+
+    const body = await (await get('/ai/admin/tool-discovery')).json();
+    expect(body.searchHintCandidates).toHaveLength(25);
+    expect(body.e2.fleetShapedQuestions).toBe(30);
+    expect(body.e2.shapes).toHaveLength(20);
+  });
+
+  it('accepts a window of exactly 31 days', async () => {
+    await authAsOrg(ORG_A);
+    const res = await get('/ai/admin/tool-discovery?since=2026-10-01T00:00:00Z&until=2026-11-01T00:00:00Z');
+    expect(res.status).toBe(200);
+  });
+
+  it('forwards a fingerprint filter to the aggregation', async () => {
+    await authAsOrg(ORG_A);
+    const res = await get('/ai/admin/tool-discovery?fingerprint=other-fp');
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    // The fixture's only turn carries fp-1, so filtering on another fingerprint empties the aggregates.
+    expect(body.turns).toBe(0);
+    expect(body.perTool).toEqual([]);
+  });
+
+  it('runs the reads in a savepoint under a SET LOCAL time limit, then puts the prior limit back', async () => {
+    await authAsOrg(ORG_A);
+    const res = await get('/ai/admin/tool-discovery');
+
+    expect(res.status).toBe(200);
+    expect(withDbTransaction).toHaveBeenCalledTimes(1);
+    const statements = vi.mocked(db.execute).mock.calls.map(([q]) => JSON.stringify(q));
+    expect(statements.some((q) => q.includes(`SET LOCAL statement_timeout = ${TOOL_DISCOVERY_READ_TIMEOUT_MS}`))).toBe(true);
+    expect(statements.some((q) => q.includes('SET LOCAL statement_timeout = 0'))).toBe(true);
+    expect(statements.some((q) => /SET statement_timeout/.test(q))).toBe(false);
+  });
+
+  it('503 report_timeout when a read is cancelled (57014), with nothing else in the body', async () => {
+    vi.mocked(readDiscoveryRows).mockRejectedValueOnce(Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }));
+    await authAsOrg(ORG_A);
+    const res = await get('/ai/admin/tool-discovery');
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'The tool-discovery report took too long to build', code: 'report_timeout' });
+  });
+
+  it('any other read failure is not reported as a timeout (control)', async () => {
+    vi.mocked(readDiscoveryRows).mockRejectedValueOnce(Object.assign(new Error('relation does not exist'), { code: '42P01' }));
+    await authAsOrg(ORG_A);
+    const res = await get('/ai/admin/tool-discovery');
+
+    expect(res.status).toBe(500);
+  });
+
+  it('a partner/system caller with no org gets 400 org_required, not an empty report, and no read', async () => {
+    const { authMiddleware } = await import('../middleware/auth');
+    vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+      c.set('auth', {
+        user: { id: 'admin-1', email: 'admin@example.com' },
+        scope: 'system', orgId: null, accessibleOrgIds: null, canAccessOrg: () => true,
+      });
+      return next();
+    });
+
+    const res = await get('/ai/admin/tool-discovery');
+
+    // An all-zero report here would read as "no AI activity" for an org nobody chose.
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.code).toBe('org_required');
+    expect(body).not.toHaveProperty('turns');
+    expect(readDiscoveryRows).not.toHaveBeenCalled();
+    expect(loadDiscoveryRegistry).not.toHaveBeenCalled();
   });
 });

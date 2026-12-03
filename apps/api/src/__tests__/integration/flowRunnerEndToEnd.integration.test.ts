@@ -8,7 +8,9 @@
  *
  * Mocked, and only these: the BullMQ producer of the flow-runs queue (each
  * slice is driven by calling `processFlowRunJob` with a fake job), the agent
- * socket send (`sendCommandToAgent` ⇒ delivered) and the device result wait
+ * socket (`isAgentConnected` ⇒ a local socket, `sendCommandToAgent` ⇒
+ * delivered; command dispatch goes local-first through the relay facade,
+ * #4142) and the device result wait
  * (`waitForCommandResult` ⇒ a completed result). Everything that writes a
  * row — the device_commands / script_executions dispatch included — is real.
  *
@@ -33,7 +35,7 @@ vi.mock('../../jobs/flowRunQueue', async (importOriginal) => {
 });
 vi.mock('../../routes/agentWs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../routes/agentWs')>();
-  return { ...actual, sendCommandToAgent: h.sendCommandToAgent };
+  return { ...actual, isAgentConnected: vi.fn(() => true), sendCommandToAgent: h.sendCommandToAgent };
 });
 vi.mock('../../services/commandQueue', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/commandQueue')>();
@@ -498,7 +500,8 @@ describe('cancelling a run and disabling a flow (real Postgres)', () => {
 async function approveViaRoute(f: Fixture, approvalId: string): Promise<Response> {
   const token = await createAccessToken({
     sub: f.admin.id, email: f.admin.email, roleId: f.roleId, orgId: f.orgId, partnerId: f.partnerId,
-    scope: 'organization', mfa: false, aep: 1, mep: 1, sid: randomUUID(),
+    // approving a high-risk intent needs the session MFA claim
+    scope: 'organization', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
   });
   const app = new Hono();
   app.route('/approvals', approvalRoutes);

@@ -14,6 +14,7 @@ import type { AiAgentRunListItemDto, AiAgentRunStatus } from '@breeze/shared';
 import { AI_AGENT_RUN_STATUSES } from '@breeze/shared';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { isStoppableRunStatus, useStopRun } from './StopRunControl';
 
 // SSR-safe: reading `window` inside an effect (not a `useState` initializer)
 // avoids the hydration-mismatch class useHashState.ts documents — this page
@@ -344,16 +345,53 @@ function VerdictSecondary({ run, t, idPrefix }: { run: AiAgentRunListItemDto; t:
  * tree) at a given viewport, via `hidden`/`md:hidden`, but both exist in
  * the jsdom tree.
  */
+/** #12951 — the row/card Stop button. Stops the click from reaching the row's
+ *  click-anywhere navigation; the confirm dialog is owned by the page. */
+function StopButton({
+  testId,
+  agent,
+  t,
+  onStop,
+  disabled,
+  className = '',
+}: {
+  testId: string;
+  agent: string;
+  t: TFn;
+  onStop: () => void;
+  disabled: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-label={t('aiAgentsRuns.stop.ariaLabel', { agent })}
+      onClick={(event) => {
+        event.stopPropagation();
+        onStop();
+      }}
+      disabled={disabled}
+      className={`rounded-md border border-destructive/40 px-2 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+    >
+      {t('aiAgentsRuns.stop.action')}
+    </button>
+  );
+}
+
 function RunCard({
   run,
   t,
   showCost,
   onNavigate,
+  stop,
 }: {
   run: AiAgentRunListItemDto;
   t: TFn;
   showCost: boolean;
   onNavigate: (runId: string) => void;
+  /** #12951 — the Stop control, when this viewer may stop this run. */
+  stop: { onStop: () => void; disabled: boolean } | null;
 }) {
   const live = isLiveRunStatus(run.status);
   return (
@@ -388,6 +426,16 @@ function RunCard({
         )}
         <VerdictBadge run={run} t={t} idPrefix="runs-list-card" />
         <ProfileBadges run={run} t={t} idPrefix="runs-list-card" />
+        {stop && (
+          <StopButton
+            testId={`runs-list-card-stop-${run.id}`}
+            agent={run.agentName ?? t('aiAgentsPage.runs.noAgent')}
+            t={t}
+            onStop={stop.onStop}
+            disabled={stop.disabled}
+            className="ml-auto"
+          />
+        )}
       </div>
       <VerdictSecondary run={run} t={t} idPrefix="runs-list-card" />
 
@@ -704,6 +752,23 @@ export default function RunsListPage() {
     }
   }, [agentFilter, statusFilter]);
 
+  // #12951 — Stop. Take the status the server reported for that row at once
+  // (a row past page 1 is not refreshed by the poll), then re-read page 1.
+  const handleStopSettled = useCallback(
+    (runId: string, status: AiAgentRunStatus | null) => {
+      if (status) {
+        setRuns((prev) => prev.map((run) => (run.id === runId ? { ...run, status } : run)));
+      }
+      void pollListSilently();
+    },
+    [pollListSilently],
+  );
+  const stopRun = useStopRun({ onSettled: handleStopSettled });
+  const stopFor = (run: AiAgentRunListItemDto) =>
+    stopRun.canStop && isStoppableRunStatus(run.status)
+      ? { onStop: () => stopRun.requestStop(run), disabled: stopRun.stoppingId !== null }
+      : null;
+
   const hasLiveRun = runs.some((run) => isLiveRunStatus(run.status));
 
   useEffect(() => {
@@ -732,6 +797,7 @@ export default function RunsListPage() {
 
   return (
     <div className="space-y-6" data-testid="runs-list-page">
+      {stopRun.dialog}
       <PageHeader
         testId="runs-list-header"
         icon={<History className="h-5 w-5" />}
@@ -912,6 +978,7 @@ export default function RunsListPage() {
                 <tbody className="divide-y">
                   {runs.map((run) => {
                     const live = isLiveRunStatus(run.status);
+                    const stop = stopFor(run);
                     return (
                       <tr
                         key={run.id}
@@ -949,6 +1016,16 @@ export default function RunsListPage() {
                             {statusLabel(t, run.status)}
                           </span>
                           {live && <LiveIndicator label={t('aiAgentsRuns.live.label')} />}
+                          {stop && (
+                            <StopButton
+                              testId={`runs-list-row-stop-${run.id}`}
+                              agent={run.agentName ?? t('aiAgentsPage.runs.noAgent')}
+                              t={t}
+                              onStop={stop.onStop}
+                              disabled={stop.disabled}
+                              className="ml-2"
+                            />
+                          )}
                         </td>
                         <td className="px-4 py-3 text-muted-foreground">{triggerLabel(t, run.triggerKind)}</td>
                         <td className="px-4 py-3">
@@ -981,7 +1058,14 @@ export default function RunsListPage() {
 
           <ul className="space-y-3 md:hidden" data-testid="runs-list-cards">
             {runs.map((run) => (
-              <RunCard key={run.id} run={run} t={t} showCost={showCost} onNavigate={handleRowNavigate} />
+              <RunCard
+                key={run.id}
+                run={run}
+                t={t}
+                showCost={showCost}
+                onNavigate={handleRowNavigate}
+                stop={stopFor(run)}
+              />
             ))}
           </ul>
         </>

@@ -38,6 +38,7 @@ import {
 } from '../db/schema';
 import { normalizeStorageIdentity } from './backupStorageIdentity';
 import { effectiveHelperProtocol } from './backupHelperProtocols';
+import { STORAGE_DELETE_SETTLE_MS, STORAGE_WRITE_TRANSFER_MARGIN_MS } from './backupWriterWait';
 import { loadOriginKeyRootRows } from './backupOriginKeyRoots';
 import {
   keyRootForNewSnapshot,
@@ -129,7 +130,7 @@ export { MIN_BACKUP_WRITE_PROTOCOL_VERSION };
  * and sealing at publication (migration 2026-11-08-160000, as
  * `interval '15 minutes'`) — waits out URL expiry PLUS this margin.
  */
-export const STORAGE_WRITE_TRANSFER_MARGIN_MS = 15 * 60 * 1000;
+export { STORAGE_WRITE_TRANSFER_MARGIN_MS };
 
 const MAX_KEY_LENGTH = 1024;
 const LIVE_JOB_STATUSES = ['pending', 'running'];
@@ -1065,10 +1066,37 @@ async function lockWritableReservation(session: StorageSessionRow): Promise<Snap
   return reservation;
 }
 
-function logStorageFailure(what: string, sessionId: string, err: unknown): void {
+const LOGGED_RESPONSE_HEADER_NAMES_MAX = 40;
+const LOGGED_RESPONSE_HEADER_NAME_LENGTH_MAX = 64;
+
+/**
+ * What the store answered, as far as it is safe to log: the HTTP status and
+ * the response header NAMES. The SDK attaches the raw response to its errors
+ * as `$response` (deserialization failures included, where the message alone
+ * says nothing about what the store sent). Header values can carry request
+ * ids, tokens or signatures and are never read. Names come from a
+ * tenant-chosen endpoint, so their count and length are bounded.
+ */
+function storageResponseFacts(err: unknown): { statusCode?: number; responseHeaderNames?: string[] } {
+  const response = err && typeof err === 'object' ? (err as { $response?: unknown }).$response : undefined;
+  if (!response || typeof response !== 'object') return {};
+  const { statusCode, headers } = response as { statusCode?: unknown; headers?: unknown };
+  const facts: { statusCode?: number; responseHeaderNames?: string[] } = {};
+  if (typeof statusCode === 'number') facts.statusCode = statusCode;
+  if (headers && typeof headers === 'object') {
+    facts.responseHeaderNames = Object.keys(headers)
+      .map((name) => name.slice(0, LOGGED_RESPONSE_HEADER_NAME_LENGTH_MAX))
+      .sort()
+      .slice(0, LOGGED_RESPONSE_HEADER_NAMES_MAX);
+  }
+  return facts;
+}
+
+export function logStorageFailure(what: string, sessionId: string, err: unknown): void {
   console.warn(`[backupStorageWriteSessions] ${what}`, {
     sessionId,
     error: err instanceof Error ? err.message : String(err),
+    ...storageResponseFacts(err),
   });
 }
 
@@ -1294,7 +1322,7 @@ export async function listWriteSessionPrefix(
 }
 
 /** A delete marker older than this was left by a call that never finished. */
-export const STORAGE_DELETE_SETTLE_MS = 5 * 60 * 1000;
+export { STORAGE_DELETE_SETTLE_MS };
 
 /**
  * Deletes keys under the reserved prefix, in three steps: a short phase

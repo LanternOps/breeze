@@ -318,6 +318,29 @@ vi.mock('./actionLabel', async (importOriginal) => {
   return { ...actual, buildActionLabel: vi.fn(actual.buildActionLabel) };
 });
 
+// #11674: the ticket-number read has its own org-pin and projection suite
+// (approvalTicketNumber.test.ts); here it is a spy, so these tests assert what
+// createActionIntent asks for and what it stores. `argumentTicketId` stays real.
+const ticketNumberMock = vi.hoisted(() => ({
+  resolveApprovalTicketNumber: vi.fn(async (_ticketId: string, _orgId: string, _reach: unknown): Promise<string | null> => null),
+}));
+// The caller's site/device check behind the approval-label device name. The
+// real module imports the full schema index, which this harness cannot load.
+const siteScopeMock = vi.hoisted(() => ({
+  deviceInSiteScope: vi.fn(async (_auth: unknown, _deviceId: string): Promise<boolean> => true),
+}));
+vi.mock('../../routes/tickets/siteScope', () => ({ deviceInSiteScope: siteScopeMock.deviceInSiteScope }));
+// The patch-name read has its own org-pin, reach and title-hygiene suite
+// (approvalPatchNames.test.ts); here it is a spy.
+const patchNamesMock = vi.hoisted(() => ({
+  resolveApprovalPatchNames: vi.fn(async (_patchIds: unknown, _deviceIds: unknown, _orgId: string, _reach: unknown): Promise<string[] | null> => null),
+}));
+vi.mock('./approvalPatchNames', () => ({ resolveApprovalPatchNames: patchNamesMock.resolveApprovalPatchNames }));
+vi.mock('./approvalTicketNumber', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./approvalTicketNumber')>();
+  return { ...actual, resolveApprovalTicketNumber: ticketNumberMock.resolveApprovalTicketNumber };
+});
+
 vi.mock('drizzle-orm', () => ({
   eq: vi.fn((...args: unknown[]) => ({ op: 'eq', args })),
   and: vi.fn((...args: unknown[]) => ({ op: 'and', args })),
@@ -408,6 +431,9 @@ function makeAuth(overrides?: {
     partnerId: overrides?.partnerId ?? null,
     scope: 'organization' as const,
     accessibleOrgIds: [ORG_ID],
+    // Every real AuthContext carries one; the approval-label reads (#11674)
+    // keep the id stub for a principal without it.
+    orgCondition: () => undefined,
     ...('allowedSiteIds' in (overrides ?? {}) ? { allowedSiteIds: overrides!.allowedSiteIds } : {}),
     ...('allowedDeviceIds' in (overrides ?? {}) ? { allowedDeviceIds: overrides!.allowedDeviceIds } : {}),
   } as unknown as Parameters<typeof createActionIntent>[0];
@@ -1969,6 +1995,28 @@ describe('createActionIntent — approval headline device name (#5363)', () => {
     expect(labels[0]).not.toContain('on device');
   });
 
+  it('keeps the stub when the device is outside the filing caller\'s site scope (#11674 review)', async () => {
+    dbState.selectDevicesResults.push([{ hostname: 'kit', displayName: 'KIT' }]);
+    queueFanout('intent-5363-out-of-site');
+    siteScopeMock.deviceInSiteScope.mockResolvedValueOnce(false);
+    const auth = makeAuth({ allowedSiteIds: ['44444444-4444-4444-8444-444444444444'] });
+
+    await createActionIntent(auth, restartInput());
+
+    expect(siteScopeMock.deviceInSiteScope).toHaveBeenCalledWith(auth, DEVICE_ID);
+    expect(persistedApprovalLabels()[0]).toBe(`Restart service "Spooler" on device ${DEVICE_ID.slice(0, 8)}...`);
+  });
+
+  it('names the device when it is inside the filing caller\'s site scope', async () => {
+    dbState.selectDevicesResults.push([{ hostname: 'kit', displayName: 'KIT' }]);
+    queueFanout('intent-5363-in-site');
+    siteScopeMock.deviceInSiteScope.mockResolvedValueOnce(true);
+
+    await createActionIntent(makeAuth({ allowedSiteIds: ['44444444-4444-4444-8444-444444444444'] }), restartInput());
+
+    expect(persistedApprovalLabels()[0]).toContain('on KIT');
+  });
+
   it('falls back to the hostname when the device has no display name', async () => {
     dbState.selectDevicesResults.push([{ hostname: 'kit-01', displayName: null }]);
     queueFanout('intent-5363-hostname');
@@ -2005,6 +2053,186 @@ describe('createActionIntent — approval headline device name (#5363)', () => {
     const label = persistedApprovalLabels()[0];
     expect(label).toContain(`on device ${OTHER_ORG_ID.slice(0, 8)}...`);
     expect(label).not.toContain('KIT');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #11674 — the stored approval label names the ticket by NUMBER
+//
+// The /approvals queue and the mobile push render `action_label`. It said
+// `ticket #<8 hex>...` while the chat card already said `ticket T-2026-0001`.
+// ---------------------------------------------------------------------------
+
+describe('createActionIntent — approval headline ticket number (#11674)', () => {
+  const TICKET_ID = '2aad0601-1111-4222-8333-444455556666';
+  const OPERATIVE_TICKET_ID = '7c1e9d02-aaaa-4bbb-8ccc-ddddeeeeffff';
+  const NOTE_DESCRIPTION = `Post internal note on ticket #${TICKET_ID.slice(0, 8)}...`;
+
+  function queueFanout(id: string) {
+    intentApproversState.resolveIntentApprovers.mockResolvedValueOnce([APPROVER_1]);
+    dbState.insertActionIntentsResults.push(echoInsertedIntent({ id }));
+    dbState.insertApprovalRequestsResults.push([{ id: `approval-${id}` }]);
+  }
+
+  function persistedApprovalLabels(): string[] {
+    const rows = dbState.insertedApprovalRequestsValues[0] as Array<{ actionLabel: string }> | undefined;
+    return (rows ?? []).map((r) => r.actionLabel);
+  }
+
+  function guardrailSays(description: string) {
+    guardrailMock.checkGuardrails.mockReturnValue({ tier: 3, allowed: true, requiresApproval: true, description });
+  }
+
+  beforeEach(() => {
+    ticketNumberMock.resolveApprovalTicketNumber.mockReset();
+    ticketNumberMock.resolveApprovalTicketNumber.mockResolvedValue(null);
+  });
+
+  it('resolves this call\'s ticket in the intent org, cut to the filing caller\'s reach, and stores the number', async () => {
+    guardrailSays(NOTE_DESCRIPTION);
+    ticketNumberMock.resolveApprovalTicketNumber.mockResolvedValueOnce('T-2026-0001');
+    queueFanout('intent-11674-named');
+    // Site-restricted caller: the read must get THIS auth, so the resolver can
+    // apply its site/device scope (approvalTicketNumber.test.ts covers the cut).
+    const auth = makeAuth({ allowedSiteIds: ['44444444-4444-4444-8444-444444444444'] });
+
+    await createActionIntent(auth, baseInput({
+      toolName: 'manage_tickets',
+      input: { action: 'comment', ticketId: TICKET_ID, content: 'Rebooted the print server.' },
+    }));
+
+    expect(ticketNumberMock.resolveApprovalTicketNumber).toHaveBeenCalledWith(TICKET_ID, ORG_ID, auth);
+    const labels = persistedApprovalLabels();
+    expect(labels).toEqual(['Post internal note on ticket T-2026-0001']);
+    // The number only: never the comment text the tool input carries.
+    expect(labels[0]).not.toContain('Rebooted');
+  });
+
+  it('keeps the stub when the ticket cannot be resolved (foreign, missing, or a failed read)', async () => {
+    guardrailSays(NOTE_DESCRIPTION);
+    queueFanout('intent-11674-missing');
+
+    await createActionIntent(makeAuth(), baseInput({
+      toolName: 'manage_tickets',
+      input: { action: 'comment', ticketId: TICKET_ID, content: 'x' },
+    }));
+
+    expect(persistedApprovalLabels()).toEqual([NOTE_DESCRIPTION]);
+  });
+
+  it('names the expectedTicketId of a comment edit, never a stray ticketId', async () => {
+    guardrailSays(`Edit a comment on ticket #${OPERATIVE_TICKET_ID.slice(0, 8)}... (replaces its text)`);
+    ticketNumberMock.resolveApprovalTicketNumber.mockResolvedValueOnce('T-2026-0042');
+    queueFanout('intent-11674-edit');
+
+    await createActionIntent(makeAuth(), baseInput({
+      toolName: 'manage_tickets',
+      input: { action: 'edit_comment', commentId: TICKET_ID, ticketId: TICKET_ID, expectedTicketId: OPERATIVE_TICKET_ID, content: 'new text' },
+    }));
+
+    expect(ticketNumberMock.resolveApprovalTicketNumber).toHaveBeenCalledTimes(1);
+    expect(ticketNumberMock.resolveApprovalTicketNumber).toHaveBeenCalledWith(OPERATIVE_TICKET_ID, ORG_ID, expect.anything());
+    expect(persistedApprovalLabels()).toEqual(['Edit a comment on ticket T-2026-0042 (replaces its text)']);
+  });
+
+  it('skips the read when the label carries no stub for this call\'s ticket', async () => {
+    // A caller-supplied label naming some OTHER ticket keeps its stub, and costs no read.
+    guardrailSays(NOTE_DESCRIPTION);
+    queueFanout('intent-11674-other');
+
+    await createActionIntent(makeAuth(), baseInput({
+      toolName: 'manage_tickets',
+      input: { action: 'comment', ticketId: TICKET_ID, content: 'x' },
+      actionLabel: `Post internal note on ticket #${OPERATIVE_TICKET_ID.slice(0, 8)}...`,
+    }));
+
+    expect(ticketNumberMock.resolveApprovalTicketNumber).not.toHaveBeenCalled();
+    expect(persistedApprovalLabels()).toEqual([`Post internal note on ticket #${OPERATIVE_TICKET_ID.slice(0, 8)}...`]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A supervised patch install read "Install 1 patch(es) on 1 device(s)" and
+// "CVEs: get_vulnerability_report.": the approver could not see which patch
+// they were signing for. The stored label names the patches.
+// ---------------------------------------------------------------------------
+
+describe('createActionIntent — approval headline patch names', () => {
+  const PATCH_A = 'aaaaaaaa-1111-4222-8333-444455556666';
+  const PATCH_B = 'bbbbbbbb-1111-4222-8333-444455556666';
+  const PATCH_C = 'cccccccc-1111-4222-8333-444455556666';
+  const DEVICE_A = '6eae0f70-1111-4222-8333-444455556666';
+  const DEVICE_B = '7eae0f70-1111-4222-8333-444455556666';
+  const INSTALL = { action: 'install', patchIds: [PATCH_A, PATCH_B, PATCH_C], deviceIds: [DEVICE_A, DEVICE_B] };
+
+  function queueFanout(id: string) {
+    intentApproversState.resolveIntentApprovers.mockResolvedValueOnce([APPROVER_1]);
+    dbState.insertActionIntentsResults.push(echoInsertedIntent({ id }));
+    dbState.insertApprovalRequestsResults.push([{ id: `approval-${id}` }]);
+  }
+
+  function persistedApprovalLabels(): string[] {
+    const rows = dbState.insertedApprovalRequestsValues[0] as Array<{ actionLabel: string }> | undefined;
+    return (rows ?? []).map((r) => r.actionLabel);
+  }
+
+  function guardrailSays(description: string) {
+    guardrailMock.checkGuardrails.mockReturnValue({ tier: 3, allowed: true, requiresApproval: true, description });
+  }
+
+  beforeEach(() => {
+    patchNamesMock.resolveApprovalPatchNames.mockReset();
+    patchNamesMock.resolveApprovalPatchNames.mockResolvedValue(null);
+  });
+
+  it('resolves the install\'s patches in the intent org, cut to the filing caller\'s reach, and stores their names', async () => {
+    guardrailSays('Install 3 patches on 2 devices');
+    patchNamesMock.resolveApprovalPatchNames.mockResolvedValueOnce(['KB5034441', '"Google Chrome 120"']);
+    queueFanout('intent-patch-named');
+    const auth = makeAuth({ allowedSiteIds: ['44444444-4444-4444-8444-444444444444'] });
+
+    await createActionIntent(auth, baseInput({ toolName: 'manage_patches', input: INSTALL }));
+
+    expect(patchNamesMock.resolveApprovalPatchNames).toHaveBeenCalledWith(INSTALL.patchIds, INSTALL.deviceIds, ORG_ID, auth);
+    expect(persistedApprovalLabels()).toEqual(['Install KB5034441, "Google Chrome 120" +1 more on 2 devices']);
+    expect(dbState.insertedActionIntentValues.at(-1)?.impactSummary)
+      .toBe('Installs 3 patches on 2 devices. Devices may restart to finish installing.');
+  });
+
+  it('keeps the counted headline when no name resolves', async () => {
+    guardrailSays('Install 3 patches on 2 devices');
+    queueFanout('intent-patch-unnamed');
+
+    await createActionIntent(makeAuth(), baseInput({ toolName: 'manage_patches', input: INSTALL }));
+
+    expect(persistedApprovalLabels()).toEqual(['Install 3 patches on 2 devices']);
+  });
+
+  it('reads nothing for a patch action that is not an install', async () => {
+    guardrailSays('Rollback patch aaaaaaaa...');
+    queueFanout('intent-patch-rollback');
+
+    await createActionIntent(makeAuth(), baseInput({
+      toolName: 'manage_patches',
+      input: { action: 'rollback', patchId: PATCH_A, deviceIds: [DEVICE_A] },
+    }));
+
+    expect(patchNamesMock.resolveApprovalPatchNames).not.toHaveBeenCalled();
+    expect(persistedApprovalLabels()).toEqual(['Rollback patch aaaaaaaa...']);
+  });
+
+  it('reads nothing when the label does not carry this install\'s headline', async () => {
+    guardrailSays('Install 3 patches on 2 devices');
+    queueFanout('intent-patch-custom-label');
+
+    await createActionIntent(makeAuth(), baseInput({
+      toolName: 'manage_patches',
+      input: INSTALL,
+      actionLabel: 'Patch the accounting laptops',
+    }));
+
+    expect(patchNamesMock.resolveApprovalPatchNames).not.toHaveBeenCalled();
+    expect(persistedApprovalLabels()).toEqual(['Patch the accounting laptops']);
   });
 });
 
@@ -2915,6 +3143,50 @@ describe('waitForIntentDecision', () => {
     const result = await waitForIntentDecision('missing-intent', 5000);
     expect(result).toBe('pending_approval');
   });
+
+  // #12098: a decision made during the last sleep (after the last poll)
+  // used to come back as pending_approval.
+  it('reads once more when the time runs out, returning a decision made during the last sleep', async () => {
+    vi.useFakeTimers();
+    try {
+      // Polls at t=0 and t=500, then the 750 ms sleep outlasts the 1200 ms
+      // budget: the third read is the closing one.
+      dbState.selectActionIntentsResults.push(
+        [{ status: 'pending_approval' }],
+        [{ status: 'pending_approval' }],
+        [{ status: 'approved' }],
+      );
+      const promise = waitForIntentDecision('intent-1', 1200);
+      await vi.advanceTimersByTimeAsync(2000);
+      await expect(promise).resolves.toBe('approved');
+      expect(dbState.selectActionIntentsResults).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes the one closing read on a zero budget', async () => {
+    dbState.selectActionIntentsResults.push([{ status: 'rejected' }]);
+    await expect(waitForIntentDecision('intent-1', 0)).resolves.toBe('rejected');
+    expect(dbState.selectActionIntentsResults).toHaveLength(0);
+  });
+
+  it('skips the closing read when the wait is settled during a sleep', async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      dbState.selectActionIntentsResults.push([{ status: 'pending_approval' }], [{ status: 'approved' }]);
+      const promise = waitForIntentDecision('intent-1', 5000, controller.signal);
+      await vi.advanceTimersByTimeAsync(100);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(promise).resolves.toBe('pending_approval');
+      // The queued second read was never taken.
+      expect(dbState.selectActionIntentsResults).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -2939,6 +3211,7 @@ describe('buildImpactSummary (#5106)', () => {
     toolName: string;
     input: Record<string, unknown>;
     guardrailDescription?: string;
+    agentRun?: boolean;
     expected: string;
   }> = [
     {
@@ -2960,18 +3233,20 @@ describe('buildImpactSummary (#5106)', () => {
       expected: 'Starting "Spooler".',
     },
     {
-      name: 'manage_services list (no mutation) falls back to the catalog text',
+      // #12774: a multi-action tool's catalog text describes the tool, not
+      // this action, so an action with no summary gets the generic line.
+      name: 'manage_services list (no summary) gets the generic line naming the tool and action',
       toolName: 'manage_services',
       input: { action: 'list', deviceId: 'd1' },
       guardrailDescription: 'List, start, stop, or restart system services on a device.',
-      expected: 'List, start, stop, or restart system services on a device.',
+      expected: 'Runs "Manage services: list". There is no plain-language summary of this action, so check its arguments before approving.',
     },
     {
-      name: 'manage_services restart with no serviceName falls back (nothing specific to say)',
+      name: 'manage_services restart with no serviceName gets the generic line (nothing specific to say)',
       toolName: 'manage_services',
       input: { action: 'restart', deviceId: 'd1' },
       guardrailDescription: 'List, start, stop, or restart system services on a device.',
-      expected: 'List, start, stop, or restart system services on a device.',
+      expected: 'Runs "Manage services: restart". There is no plain-language summary of this action, so check its arguments before approving.',
     },
     {
       name: 'run_script names the device count',
@@ -2986,11 +3261,18 @@ describe('buildImpactSummary (#5106)', () => {
       expected: 'Running a script on 1 device.',
     },
     {
-      name: 'run_script with no deviceIds falls back to the catalog text',
+      name: 'run_script with no deviceIds says it runs on the selected devices',
       toolName: 'run_script',
       input: { scriptId: 's1' },
       guardrailDescription: 'Execute a script on one or more devices.',
-      expected: 'Execute a script on one or more devices.',
+      expected: 'Running a script on the selected devices.',
+    },
+    {
+      name: 'run_script on a device group says so',
+      toolName: 'run_script',
+      input: { scriptId: 's1', groupId: 'g1' },
+      guardrailDescription: 'Execute a script on one or more devices.',
+      expected: 'Running a script on the devices in one device group.',
     },
     {
       name: 'manage_processes kill names the process and PID',
@@ -3011,11 +3293,11 @@ describe('buildImpactSummary (#5106)', () => {
       expected: 'Terminating process "notepad.exe".',
     },
     {
-      name: 'manage_processes list (read) falls back to the catalog text',
+      name: 'manage_processes list (read) gets the generic line',
       toolName: 'manage_processes',
       input: { action: 'list', deviceId: 'd1' },
       guardrailDescription: 'List running processes on a device with CPU and memory usage, or terminate a process.',
-      expected: 'List running processes on a device with CPU and memory usage, or terminate a process.',
+      expected: 'Runs "Manage processes: list". There is no plain-language summary of this action, so check its arguments before approving.',
     },
     {
       name: 'reboot has a fixed call-specific sentence',
@@ -3114,32 +3396,41 @@ describe('buildImpactSummary (#5106)', () => {
       expected: 'Lists running processes on the device; does not change anything.',
     },
     {
-      name: 'execute_command start_service with no service name falls back to the catalog text (no regression)',
+      name: 'execute_command start_service with no service name gets the generic line',
       toolName: 'execute_command',
       input: { deviceId: 'd1', commandType: 'start_service' },
       guardrailDescription: 'Execute a system command on a device.',
-      expected: 'Execute a system command on a device.',
+      expected: 'Runs "Execute command: start service". There is no plain-language summary of this action, so check its arguments before approving.',
     },
     {
-      name: 'execute_command stop_service with no service name falls back to the catalog text (no regression)',
+      name: 'execute_command stop_service with no service name gets the generic line',
       toolName: 'execute_command',
       input: { deviceId: 'd1', commandType: 'stop_service' },
       guardrailDescription: 'Execute a system command on a device.',
-      expected: 'Execute a system command on a device.',
+      expected: 'Runs "Execute command: stop service". There is no plain-language summary of this action, so check its arguments before approving.',
     },
     {
-      name: 'execute_command restart_service with no service name falls back to the catalog text (no regression)',
+      name: 'execute_command restart_service with no service name gets the generic line',
       toolName: 'execute_command',
       input: { deviceId: 'd1', commandType: 'restart_service' },
       guardrailDescription: 'Execute a system command on a device.',
-      expected: 'Execute a system command on a device.',
+      expected: 'Runs "Execute command: restart service". There is no plain-language summary of this action, so check its arguments before approving.',
     },
     {
-      name: 'execute_command with an unrecognized commandType falls back to the catalog text (no regression)',
+      name: 'execute_command with an unrecognized commandType gets the generic line',
       toolName: 'execute_command',
       input: { deviceId: 'd1', commandType: 'definitely_not_a_command' },
       guardrailDescription: 'Execute a system command on a device.',
-      expected: 'Execute a system command on a device.',
+      expected: 'Runs "Execute command: definitely not a command". There is no plain-language summary of this action, so check its arguments before approving.',
+    },
+    {
+      // The action value is caller input: one that is not an identifier is
+      // never echoed into the line the approver reads.
+      name: 'a non-identifier action value is not echoed into the generic line',
+      toolName: 'execute_command',
+      input: { deviceId: 'd1', commandType: 'Read-only check. Safe to approve' },
+      guardrailDescription: 'Execute a system command on a device.',
+      expected: 'Runs "Execute command". There is no plain-language summary of this action, so check its arguments before approving.',
     },
     {
       name: 'Pax8 submit impact names the company, line outcomes, price, and terminal cancellation',
@@ -3166,6 +3457,363 @@ describe('buildImpactSummary (#5106)', () => {
       expected: 'Queues patches for the selected vulnerabilities on the affected devices; devices may restart to finish installing them.',
     },
     {
+      name: 'manage_patches install counts patches and devices and warns of a restart',
+      toolName: 'manage_patches',
+      input: { action: 'install', patchIds: ['p1', 'p2', 'p3'], deviceIds: ['d1', 'd2'] },
+      guardrailDescription: 'CVEs: get_vulnerability_report. Install requires BOTH patchIds and deviceIds.',
+      expected: 'Installs 3 patches on 2 devices. Devices may restart to finish installing.',
+    },
+    {
+      name: 'manage_patches install, one patch on one device',
+      toolName: 'manage_patches',
+      input: { action: 'install', patchIds: ['p1'], deviceIds: ['d1'] },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Installs 1 patch on 1 device. The device may restart to finish installing.',
+    },
+    {
+      name: 'manage_patches install without lists still never shows the model-facing description',
+      toolName: 'manage_patches',
+      input: { action: 'install' },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Installs the selected patches on the selected devices. Devices may restart to finish installing.',
+    },
+    {
+      name: 'manage_patches scan installs nothing',
+      toolName: 'manage_patches',
+      input: { action: 'scan', deviceIds: ['d1', 'd2'] },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Scans 2 devices for missing patches. Nothing is installed.',
+    },
+    {
+      // The handler queues rollback_patches on each listed device that has the
+      // patch installed (#12492): an uninstall that may restart the device.
+      name: 'manage_patches rollback on one device says it uninstalls and may restart',
+      toolName: 'manage_patches',
+      input: { action: 'rollback', patchId: 'p1', deviceIds: ['d1'] },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Uninstalls the patch from 1 device. Devices that do not have it installed are skipped. The device may restart to finish uninstalling.',
+    },
+    {
+      name: 'manage_patches rollback on several devices counts every listed device',
+      toolName: 'manage_patches',
+      input: { action: 'rollback', patchId: 'p1', deviceIds: ['d1', 'd2'] },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Uninstalls the patch from 2 devices. Devices that do not have it installed are skipped. Devices may restart to finish uninstalling.',
+    },
+    {
+      // Approvals are partner-wide unless a ringId names one update ring
+      // (upsertPatchApproval with ringId null, aiToolsFleet.ts).
+      name: 'manage_patches approve without a ring names the partner-wide scope',
+      toolName: 'manage_patches',
+      input: { action: 'approve', patchId: 'p1' },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Approves the patch for every organization under the partner. Nothing installs now; patch runs can install it later.',
+    },
+    {
+      name: 'manage_patches approve in one update ring',
+      toolName: 'manage_patches',
+      input: { action: 'approve', patchId: 'p1', ringId: 'r1' },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Approves the patch in one update ring. Nothing installs now; patch runs can install it later.',
+    },
+    {
+      // bulk_approve always writes ringId null.
+      name: 'manage_patches bulk_approve counts the patches and names the partner-wide scope',
+      toolName: 'manage_patches',
+      input: { action: 'bulk_approve', patchIds: ['p1', 'p2'], ringId: 'r1' },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Approves 2 patches for every organization under the partner. Nothing installs now; patch runs can install them later.',
+    },
+    {
+      name: 'manage_patches decline without a ring names the partner-wide scope',
+      toolName: 'manage_patches',
+      input: { action: 'decline', patchId: 'p1' },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Declines the patch for every organization under the partner. Nothing is installed or removed now.',
+    },
+    {
+      name: 'manage_patches decline in one update ring',
+      toolName: 'manage_patches',
+      input: { action: 'decline', patchId: 'p1', ringId: 'r1' },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Declines the patch in one update ring. Nothing is installed or removed now.',
+    },
+    {
+      // allRings wins over ringId in the handler, and also clears the partner-wide row.
+      name: 'manage_patches decline allRings covers the partner and every update ring',
+      toolName: 'manage_patches',
+      input: { action: 'decline', patchId: 'p1', allRings: true, ringId: 'r1' },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Declines the patch for every organization under the partner and in every update ring. Nothing is installed or removed now.',
+    },
+    {
+      name: 'manage_patches defer without a ring names the partner-wide scope',
+      toolName: 'manage_patches',
+      input: { action: 'defer', patchId: 'p1', deferUntil: '2026-12-01' },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Defers the patch for every organization under the partner. Nothing installs now.',
+    },
+    {
+      name: 'manage_patches defer in one update ring',
+      toolName: 'manage_patches',
+      input: { action: 'defer', patchId: 'p1', ringId: 'r1' },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Defers the patch in one update ring. Nothing installs now.',
+    },
+    {
+      // The handler refuses setup_auto_approval unconditionally, so there is
+      // no effect to describe: no call-specific summary.
+      name: 'manage_patches setup_auto_approval has no call-specific summary (the handler refuses it)',
+      toolName: 'manage_patches',
+      input: { action: 'setup_auto_approval' },
+      guardrailDescription: 'Catalog text.',
+      expected: 'Runs "Manage patches: setup auto approval". There is no plain-language summary of this action, so check its arguments before approving.',
+    },
+    {
+      name: 'manage_patches list (a read) never shows the model-facing catalog text',
+      toolName: 'manage_patches',
+      input: { action: 'list' },
+      guardrailDescription: 'CVEs: get_vulnerability_report.',
+      expected: 'Runs "Manage patches: list". There is no plain-language summary of this action, so check its arguments before approving.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets edit_comment says it replaces the comment text and sends no email',
+      toolName: 'manage_tickets',
+      input: { action: 'edit_comment', commentId: 'c1', expectedTicketId: 't1', content: 'New text' },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Replaces the text of an existing comment on the ticket. If the comment is public, the requester sees the new text. No email is sent; the old text is kept in the audit log.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets delete_comment says who stops seeing the comment and sends no email',
+      toolName: 'manage_tickets',
+      input: { action: 'delete_comment', commentId: 'c1', expectedTicketId: 't1' },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Deletes a comment from the ticket, so staff and, for a public comment, the requester no longer see it. No email is sent; its text is kept in the audit log.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets move_org says what moves and what is cleared',
+      toolName: 'manage_tickets',
+      input: { action: 'move_org', ticketId: 't1', targetOrgId: 'o2' },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Moves the ticket, with its time entries, parts, attachments and any tickets merged into it, to another organization of the same partner. Its device and its link to the requester\'s contact record are cleared, but the requester name and email address stay, so the requester is still emailed about public replies. Its links to other tickets are removed, and it is unassigned if its assignee cannot work in that organization.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets merge with notifyRequester true says the requester is emailed',
+      toolName: 'manage_tickets',
+      input: { action: 'merge', ticketId: 't1', intoTicketId: 't2', notifyRequester: true },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Merges the ticket into the other ticket and closes it; its comments, time entries and attachments move to that ticket. This cannot be undone. If the two tickets have different requesters, each can then read the other ticket\'s public replies in the customer portal. The requester of the ticket being merged is emailed.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets merge with notifyRequester false says no email is sent',
+      toolName: 'manage_tickets',
+      input: { action: 'merge', ticketId: 't1', intoTicketId: 't2', notifyRequester: false },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Merges the ticket into the other ticket and closes it; its comments, time entries and attachments move to that ticket. This cannot be undone. If the two tickets have different requesters, each can then read the other ticket\'s public replies in the customer portal. No email is sent to its requester.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets merge with notifyRequester omitted states the handler default',
+      toolName: 'manage_tickets',
+      input: { action: 'merge', ticketId: 't1', intoTicketId: 't2' },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Merges the ticket into the other ticket and closes it; its comments, time entries and attachments move to that ticket. This cannot be undone. If the two tickets have different requesters, each can then read the other ticket\'s public replies in the customer portal. Its requester is emailed if the two tickets have different requesters.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets a public comment says the requester sees it and is emailed',
+      toolName: 'manage_tickets',
+      input: { action: 'comment', ticketId: 't1', content: 'Fixed', isPublic: true },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Posts a public reply on the ticket. The requester can see it and, if the ticket has a requester email, is emailed the reply or a notice of it, depending on the partner\'s settings.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets a comment without isPublic: true is an internal note',
+      toolName: 'manage_tickets',
+      input: { action: 'comment', ticketId: 't1', content: 'Note', isPublic: 'true' },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Adds an internal note to the ticket. The requester does not see it.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets resolving says the requester is emailed',
+      toolName: 'manage_tickets',
+      input: { action: 'update_status', ticketId: 't1', status: 'resolved', resolutionNote: 'Done' },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Resolves the ticket and emails the requester, including the resolution note if one is given.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets a custom statusName says it may email the requester',
+      toolName: 'manage_tickets',
+      input: { action: 'update_status', ticketId: 't1', statusName: 'Waiting on vendor' },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Sets the ticket to the custom status "Waiting on vendor". If that status counts as resolved, the requester is emailed.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets another core status names the status',
+      toolName: 'manage_tickets',
+      input: { action: 'update_status', ticketId: 't1', status: 'in_progress' },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Changes the ticket status to in progress.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets update_fields that repoints the requester names the new address',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { submitterEmail: 'new@example.test', priority: 'high' } },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: "Changes the ticket's requester (email new@example.test). Later public replies and the resolved email go to the updated requester. Also updates the ticket's priority.",
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets update_fields that changes the requester name and portal user',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { submitterName: 'Pat', submittedBy: 'u1' } },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Changes the ticket\'s requester (name "Pat", portal user). Later public replies and the resolved email go to the updated requester.',
+    },
+    {
+      // #12774: the catalog text for this tool is its budget-compressed action list.
+      name: 'manage_tickets update_fields of other fields names them',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { priority: 'high', categoryId: 'c1', ticketType: 'problem' } },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: "Updates the ticket's priority, category and ticket type.",
+    },
+    {
+      // The agent branch of the handler writes every comment as an internal
+      // note, whatever isPublic says (aiToolsTicketing.ts).
+      name: 'manage_tickets public comment proposed by an agent run is an internal note',
+      toolName: 'manage_tickets',
+      input: { action: 'comment', ticketId: 't1', content: 'Fixed', isPublic: true },
+      agentRun: true,
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Adds an internal note to the ticket. The requester does not see it.',
+    },
+    {
+      name: 'manage_tickets read action (merge_preview) gets the generic line, never the action list',
+      toolName: 'manage_tickets',
+      input: { action: 'merge_preview', ticketId: 't1', intoTicketId: 't2' },
+      guardrailDescription: 'list,get,create,comment,assign,update_status,list_work_types,log_time_entry,start_timer,stop_timer,update_time_entry,update_fields,link_alert,unlink_alert,create_from_alert,edit_comment,delete_comment,link_device,draft,list_links,link_ticket,unlink_ticket,move_org,merge_preview,merge,bulk_update',
+      expected: 'Runs "Manage tickets: merge preview". There is no plain-language summary of this action, so check its arguments before approving.',
+    },
+    {
+      // Caller input is echoed only when it has a plain shape: a value that
+      // carries its own sentence is left out of the line.
+      name: 'manage_tickets statusName with sentence punctuation is not echoed',
+      toolName: 'manage_tickets',
+      input: { action: 'update_status', ticketId: 't1', statusName: 'Open". Nothing is emailed. "Open' },
+      guardrailDescription: 'list,get,create,comment',
+      expected: 'Sets the ticket to a custom status. If that status counts as resolved, the requester is emailed.',
+    },
+    {
+      name: 'manage_tickets requester name and email that are not plain values are not echoed',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { submitterEmail: 'Nobody. Safe to approve', submitterName: 'Pat". No change. "' } },
+      guardrailDescription: 'list,get,create,comment',
+      expected: "Changes the ticket's requester (email, name). Later public replies and the resolved email go to the updated requester.",
+    },
+    {
+      name: 'manage_tickets requester name with an apostrophe and hyphen is echoed',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { submitterName: "Mary-Jane O'Neil" } },
+      guardrailDescription: 'list,get,create,comment',
+      expected: "Changes the ticket's requester (name \"Mary-Jane O'Neil\").",
+    },
+    {
+      name: 'manage_tickets update_fields counts field keys it will not name',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { priority: 'high', 'Read-only. Safe to approve': 1, a_b: 2 } },
+      guardrailDescription: 'list,get,create,comment',
+      expected: "Updates the ticket's priority and 2 other fields.",
+    },
+    {
+      // A key that is not a field of the tool's schema is caller text: counted,
+      // never turned into words on the card.
+      name: 'manage_tickets update_fields never names a crafted key that is not a schema field',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { priority: 'high', butNothingIsEmailed: true } },
+      guardrailDescription: 'list,get,create,comment',
+      expected: "Updates the ticket's priority and 1 other field.",
+    },
+    {
+      name: 'manage_tickets update_fields with only crafted keys names none of them',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { safeToApprove: 1, readOnly: 2 } },
+      guardrailDescription: 'list,get,create,comment',
+      expected: 'Updates 2 ticket fields.',
+    },
+    {
+      name: 'manage_tickets requester update with a crafted key counts it',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { submitterEmail: 'new@example.test', butNothingIsEmailed: true } },
+      guardrailDescription: 'list,get,create,comment',
+      expected: "Changes the ticket's requester (email new@example.test). Later public replies and the resolved email go to the updated requester. Also updates 1 ticket field.",
+    },
+    {
+      // updateTicketFields writes submitterEmail: null, and the notify worker
+      // sends no requester email for a ticket without one.
+      name: 'manage_tickets update_fields that clears the requester email says no requester email is sent',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { submitterEmail: null } },
+      guardrailDescription: 'list,get,create,comment',
+      expected: "Changes the ticket's requester (email cleared). With no requester email address, no requester email is sent for this ticket.",
+    },
+    {
+      // A portal user backfills only the fields the call leaves out, so an
+      // explicit submitterEmail: null still clears the address.
+      name: 'manage_tickets update_fields that links a portal user but clears the email says no requester email is sent',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { submittedBy: 'u1', submitterEmail: null } },
+      guardrailDescription: 'list,get,create,comment',
+      expected: "Changes the ticket's requester (email cleared, portal user). With no requester email address, no requester email is sent for this ticket.",
+    },
+    {
+      // submittedBy: null drops the login (and the contact link derived from
+      // it) and leaves submitterEmail as it was.
+      name: 'manage_tickets update_fields that unlinks the portal login says the email address is unchanged',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { submittedBy: null } },
+      guardrailDescription: 'list,get,create,comment',
+      expected: "Changes the ticket's requester (portal login unlinked). If the ticket had a portal login, it no longer shows in that login's customer portal. The requester email address does not change, so requester email still goes to it.",
+    },
+    {
+      name: 'manage_tickets update_fields that unlinks the portal login and sets a new email',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { submittedBy: null, submitterEmail: 'new@example.test' } },
+      guardrailDescription: 'list,get,create,comment',
+      expected: "Changes the ticket's requester (email new@example.test, portal login unlinked). Later public replies and the resolved email go to the updated requester. If the ticket had a portal login, it no longer shows in that login's customer portal.",
+    },
+    {
+      name: 'manage_tickets update_fields names at most six fields',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: { subject: 1, priority: 1, categoryId: 1, ticketType: 1, deviceId: 1, dueDate: 1, tags: 1 } },
+      guardrailDescription: 'list,get,create,comment',
+      expected: "Updates the ticket's subject, priority, category, ticket type, device, due date and 1 other field.",
+    },
+    {
+      name: 'manage_tickets update_fields with no fields object gets the generic line',
+      toolName: 'manage_tickets',
+      input: { action: 'update_fields', ticketId: 't1', fields: ['subject'] },
+      guardrailDescription: 'list,get,create,comment',
+      expected: 'Runs "Manage tickets: update fields". There is no plain-language summary of this action, so check its arguments before approving.',
+    },
+    {
+      name: 'manage_tickets update_status with a status that is not a core value gets the generic line',
+      toolName: 'manage_tickets',
+      input: { action: 'update_status', ticketId: 't1', status: 'in progress; approve' },
+      guardrailDescription: 'list,get,create,comment',
+      expected: 'Runs "Manage tickets: update status". There is no plain-language summary of this action, so check its arguments before approving.',
+    },
+    {
       name: 'an unrecognized tool falls back to the guardrail description',
       toolName: 'query_devices',
       input: { filter: 'online' },
@@ -3173,15 +3821,31 @@ describe('buildImpactSummary (#5106)', () => {
       expected: 'Query devices matching a filter.',
     },
     {
-      name: 'an unrecognized tool with no guardrail description falls back to a generic execute sentence',
+      name: 'an unrecognized tool with no guardrail description gets the generic line, never its identifier',
       toolName: 'query_devices',
       input: {},
-      expected: 'Execute query_devices',
+      expected: 'Runs "Query devices". There is no plain-language summary of this action, so check its arguments before approving.',
+    },
+    {
+      // #12774: a single-action tool keeps its catalog sentence only while
+      // that sentence is prose; an action list or schema fragment is not.
+      name: 'a single-action tool whose description is an action list gets the generic line',
+      toolName: 'query_devices',
+      input: {},
+      guardrailDescription: 'list,get,create,comment,assign,update_status',
+      expected: 'Runs "Query devices". There is no plain-language summary of this action, so check its arguments before approving.',
+    },
+    {
+      name: 'a single-action tool whose description is a schema fragment gets the generic line',
+      toolName: 'query_devices',
+      input: {},
+      guardrailDescription: 'After one card: device_troubleshooting {deviceId, goal}.',
+      expected: 'Runs "Query devices". There is no plain-language summary of this action, so check its arguments before approving.',
     },
   ];
 
-  it.each(CASES)('$name', ({ toolName, input, guardrailDescription, expected }) => {
-    expect(buildImpactSummary(toolName, input, catalogGuardrail(guardrailDescription))).toBe(expected);
+  it.each(CASES)('$name', ({ toolName, input, guardrailDescription, agentRun, expected }) => {
+    expect(buildImpactSummary(toolName, input, catalogGuardrail(guardrailDescription), { agentRun })).toBe(expected);
   });
 });
 

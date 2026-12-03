@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
+import type { WispAcknowledgeKind } from '@breeze/shared';
 import { getRedis } from './redis';
 
 /**
@@ -8,11 +9,14 @@ import { getRedis } from './redis';
  *
  * Minted by FOUR sources: (1) `POST /auth/mfa/step-up`, after the caller
  * proves an existing factor (TOTP/SMS/passkey); (2)
- * `POST /authenticator/register-grant`, the password-proof fallback for
- * accounts with no stronger factor; (3) `mintLoginRegisterGrant`
+ * `POST /authenticator/register-grant`, the fallback for accounts with no
+ * stronger factor, on a password proof or (#9007) on a single-use exchange of
+ * an SSO re-auth grant from (4); (3) `mintLoginRegisterGrant`
  * (`routes/auth/helpers.ts`), a best-effort login-time mint for mobile
  * clients only; (4) the SSO re-auth callback (`GET /sso/callback`, reauth
- * mode), the passwordless equivalent of (2) — see #4018.
+ * mode), the passwordless equivalent of the password proof — see #4018. Its
+ * `enroll_first_factor` / `sso_reauth_manage_factor` grant is spent either on
+ * factor enrollment/management or on that one exchange at (2), never both.
  *
  * Grants from (1) are presented back to a factor-addition endpoint
  * (`/mfa/enable`, setup-confirm, `/mfa/sms/enable`, `/passkeys/register/*`) or
@@ -35,6 +39,10 @@ export type StepUpOperation =
   | 'add_factor'
   | 'rotate_recovery_codes'
   | 'delete_passkey'
+  // #10650: removing the authenticator app on its own (POST
+  // /auth/mfa/totp/remove) without switching MFA off. Proven by a passkey or
+  // the authenticator itself; /mfa/step-up refuses SMS for it.
+  | 'remove_totp'
   | 'register_approver_device'
   | 'agent_rollback'
   | 'enroll_first_factor'
@@ -76,6 +84,12 @@ export type StepUpOperation =
   // only accepts enabled=true. Turning it OFF is a kill switch and needs no
   // step-up.
   | 'pre_assignment_enable'
+  // Minting or rotating a holding-area deploy key (#8318 wave D-1): each opens
+  // a new way for devices to enroll into the partner's holding area. Mint is
+  // bound to { partnerId, imageLabel }; rotate to { partnerId, deployKeyId }
+  // (the key being rotated). Revoking only closes, so it needs no step-up.
+  | 'deploy_key_mint'
+  | 'deploy_key_rotate'
   // AI script authoring W04 (#5612): enabling the unattended lane on an org
   // is the same class of action as enabling agent act mode — a fresh MFA
   // proof, bound to the org AND to the value being set, so a grant minted to
@@ -87,6 +101,9 @@ export type StepUpOperation =
   // out to every org under the partner that has opted in, so it gets the
   // same fresh-MFA-plus-resource-binding treatment as the org-scope grant.
   | 'ai_partner_script_ceiling_grant'
+  // Raising the partner's MCP unattended proposal ceiling lets designated MCP
+  // principals run reviewed AI scripts up to that risk with no human approval.
+  | 'ai_partner_mcp_proposal_ceiling'
   // #5601: a "recent ceremony" credential for consecutive approval decides.
   // THE ONLY MULTI-USE OPERATION IN THIS MODULE — redeemed with the
   // non-consuming `readStepUpGrant`/`validateStepUpGrant` (GET), never
@@ -153,7 +170,34 @@ export type StepUpOperation =
   // server-computed ceiling hash the user was shown (GET /wisp/grants/preview),
   // so a grant can never be spent on a different scope or a wider ceiling.
   // TTL 600 s (OPERATION_TTL_SECONDS below).
-  | 'wisp_grant';
+  | 'wisp_grant'
+  // Reinstall reattach (#8318 spec §8): reattaching a reinstalled machine to
+  // an existing device record retires the source row and hands the target's
+  // identity, history and configuration to the new install. Bound by
+  // resourceDigest to { sourceDeviceId, targetDeviceId, targetVersion,
+  // evidenceLevel, restoreDecommissioned }: the exact pair and, through the
+  // opaque targetVersion (an HMAC over the target's agent_id and install
+  // incarnation, services/deviceReattach/targetVersion.ts), the exact install
+  // of the target the technician was shown, so a grant
+  // can never be spent on another pair, on a target that re-enrolled since, or
+  // to restore a removed record nobody agreed to restore. Consumed inside the
+  // intent's creating transaction, after every refusal
+  // (services/deviceReattach/requestIntent.ts), so a refusal never burns it.
+  | 'device_reattach'
+  // Accepting a held TPM key change as a device's new baseline (#8318 wave
+  // T2): the key a reattach compares against. Bound by resourceDigest to
+  // { deviceId, baselineVersion }, the opaque version of the exact baseline
+  // and held key the operator reviewed (services/tpmBaseline), so a grant can
+  // never accept a different key. Consumed after every refusal.
+  | 'device_tpm_baseline_accept'
+  // Wisp autonomy ladder W02 (#12956, R9): acknowledging the adverse attempts
+  // that suspend a Wisp operation for the whole org. `requireMfa()` alone
+  // follows the tenant's MFA setting, so this proven-factor grant is what
+  // makes the acknowledgement a second-factor action. Bound by resourceDigest
+  // to the exact { orgId, opKey, attempts (id, kind, adverse time), reason }
+  // the person was shown (wispAcknowledgeResourceDigest), so a grant can never
+  // acknowledge an attempt the page did not show. Single-use, default TTL.
+  | 'wisp_acknowledge_failures';
 
 export interface StepUpGrant {
   id: string;
@@ -301,6 +345,50 @@ export function forceRebootResourceDigest(input: { deviceId: string }): `sha256:
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
+export interface DeviceReattachResource {
+  sourceDeviceId: string;
+  targetDeviceId: string;
+  /** The opaque version of the target's install (services/deviceReattach/targetVersion.ts); hashed as given. */
+  targetVersion: string;
+  evidenceLevel: 'hint' | 'tpm_continuity';
+  restoreDecommissioned: boolean;
+}
+
+export interface DeviceTpmBaselineAcceptResource {
+  deviceId: string;
+  /** The opaque version of the baseline and the held key (services/tpmBaseline); hashed as given. */
+  baselineVersion: string;
+}
+
+/** Canonical digest for a `device_tpm_baseline_accept` grant (#8318 wave T2). */
+export function deviceTpmBaselineAcceptResourceDigest(input: DeviceTpmBaselineAcceptResource): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'device_tpm_baseline_accept',
+    deviceId: canonicalId(input.deviceId),
+    baselineVersion: input.baselineVersion,
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Canonical digest for a `device_reattach` grant (#8318 spec §8). The two
+ * device ids are uuid-typed at their source and folded (#10119); the target
+ * version is an opaque MAC and hashed exactly as given. Keys in fixed order,
+ * the boolean normalised, so the mint and the route
+ * hash byte-identical input for the same intent.
+ */
+export function deviceReattachResourceDigest(input: DeviceReattachResource): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'device_reattach',
+    sourceDeviceId: canonicalId(input.sourceDeviceId),
+    targetDeviceId: canonicalId(input.targetDeviceId),
+    targetVersion: input.targetVersion,
+    evidenceLevel: input.evidenceLevel,
+    restoreDecommissioned: input.restoreDecommissioned === true,
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
 /**
  * Canonical digest for a device move-org grant (spec 2026-09-18 D2).
  *
@@ -360,6 +448,69 @@ export function parkedBulkAssignResourceDigest(items: readonly ParkedAssignResou
 /** Binding for turning ON deploy-key enrollment for one partner. */
 export function preAssignmentEnableResourceDigest(input: { partnerId: string }): `sha256:${string}` {
   const canonical = JSON.stringify({ kind: 'pre_assignment_enable', partnerId: canonicalId(input.partnerId), enabled: true });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Source networks as bound into a deploy-key digest: trimmed, deduplicated
+ * and sorted, so the order an admin typed them in never changes the digest.
+ * Null means "any source" (mint) or "clear the list" (rotate); undefined (rotate
+ * only) means "inherit", kept distinct as the string 'inherit'.
+ */
+function canonicalSourceCidrs(cidrs: readonly string[] | null | undefined): string[] | null | 'inherit' {
+  if (cidrs === undefined) return 'inherit';
+  if (cidrs === null) return null;
+  return [...new Set(cidrs.map((c) => c.trim()))].sort();
+}
+
+/**
+ * Binding for minting a deploy key: the partner, the image label and every
+ * limit the key will carry, so a grant shown for one set of limits cannot
+ * save a wider one. The label is hashed exactly as the route accepts it
+ * (trimmed, case kept); an omitted allow-list is the same as null (any source).
+ */
+export function deployKeyMintResourceDigest(input: {
+  partnerId: string;
+  imageLabel: string;
+  expiresInDays: number;
+  maxUsage: number;
+  maxParked: number;
+  sourceCidrs?: readonly string[] | null;
+}): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'deploy_key_mint',
+    partnerId: canonicalId(input.partnerId),
+    imageLabel: input.imageLabel,
+    expiresInDays: input.expiresInDays,
+    maxUsage: input.maxUsage,
+    maxParked: input.maxParked,
+    sourceCidrs: canonicalSourceCidrs(input.sourceCidrs ?? null),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Binding for rotating one deploy key of one partner, with the successor's
+ * limits. An omitted maxUsage / maxParked / sourceCidrs is inherited from the
+ * old key and bound as such ('inherit'); a null sourceCidrs clears the list.
+ */
+export function deployKeyRotateResourceDigest(input: {
+  partnerId: string;
+  deployKeyId: string;
+  expiresInDays: number;
+  maxUsage?: number;
+  maxParked?: number;
+  sourceCidrs?: readonly string[] | null;
+}): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    kind: 'deploy_key_rotate',
+    partnerId: canonicalId(input.partnerId),
+    deployKeyId: canonicalId(input.deployKeyId),
+    expiresInDays: input.expiresInDays,
+    maxUsage: input.maxUsage ?? 'inherit',
+    maxParked: input.maxParked ?? 'inherit',
+    sourceCidrs: canonicalSourceCidrs(input.sourceCidrs),
+  });
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
@@ -436,6 +587,21 @@ export function partnerScriptCeilingResourceDigest(input: {
     partnerId: canonicalId(input.partnerId),
     unattendedAllowed: input.unattendedAllowed,
     widening: canonicalWidening(input.widening),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * Binds an `ai_partner_mcp_proposal_ceiling` grant to one partner and the exact
+ * ceiling being saved.
+ */
+export function partnerMcpProposalCeilingResourceDigest(input: {
+  partnerId: string;
+  mcpUnattendedProposalMaxRisk: string;
+}): `sha256:${string}` {
+  const canonical = JSON.stringify({
+    partnerId: canonicalId(input.partnerId),
+    mcpUnattendedProposalMaxRisk: input.mcpUnattendedProposalMaxRisk,
   });
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
@@ -594,6 +760,56 @@ export function wispGrantResourceDigest(input: {
   // id, so it is left exactly as given (#10119).
   const canonical = `${canonicalId(input.grantorUserId)}:${canonicalId(input.partnerId)}:${input.orgId === null ? '*' : canonicalId(input.orgId)}:${input.requestedCeilingHash}`;
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/**
+ * One Wisp attempt exactly as the acknowledgement page showed it: adverse
+ * (`failed`, `did_not_hold`) or, from W03b, `unconfirmed` (a policy-authorised
+ * attempt that could not be confirmed).
+ */
+export interface WispAcknowledgeResourceAttempt {
+  intentId: string;
+  kind: WispAcknowledgeKind;
+  /** The wire text of the adverse time (UTC, microseconds), hashed as given. */
+  adverseAt: string;
+}
+
+/**
+ * `wisp_acknowledge_failures` binding (#12956 W02, R9): the org, the
+ * operation, every attempt shown (id, kind, adverse time) and the reason.
+ *
+ *  - Attempts are put in canonical order (by lower-cased intent id, then kind,
+ *    then adverse time), so the digest does not depend on the order the page
+ *    listed them in. They are not deduplicated: the resource schema refuses a
+ *    repeated id, and a list with one is a different list.
+ *  - `orgId` and each `intentId` are uuid-typed at the source and folded with
+ *    `canonicalId`. `opKey`, `kind` and `adverseAt` are hashed exactly as
+ *    given: an op key is case-significant, and an adverse time a microsecond
+ *    apart is a different attempt.
+ *  - `reason` is trimmed, as it is stored.
+ */
+export function wispAcknowledgeResourceDigest(input: {
+  orgId: string;
+  opKey: string;
+  attempts: readonly WispAcknowledgeResourceAttempt[];
+  reason: string;
+}): `sha256:${string}` {
+  const attempts = input.attempts
+    .map((attempt) => ({ adverseAt: attempt.adverseAt, intentId: canonicalId(attempt.intentId), kind: attempt.kind }))
+    .sort((x, y) => compareText(x.intentId, y.intentId) || compareText(x.kind, y.kind) || compareText(x.adverseAt, y.adverseAt));
+  const canonical = JSON.stringify({
+    kind: 'wisp_acknowledge_failures',
+    orgId: canonicalId(input.orgId),
+    opKey: input.opKey,
+    attempts,
+    reason: input.reason.trim(),
+  });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/** Code-unit order, independent of locale. */
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export function passkeyRemovalResourceDigest(passkeyId: string): `sha256:${string}` {

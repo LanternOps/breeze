@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { isPolicyPath } from './ci-policy.mjs';
-import { createIO, policyDigest, workflowJobs } from './queue-selection.mjs';
+import { CLASSIFIER_KEYS, SHADOW_FIELDS, createIO, nonGatingJobs, policyDigest, shadowCore, workflowJobs } from './queue-selection.mjs';
+import { SELECTION_FILE, THINNABLE, bindingOf, choose, fullSelection, readsThinSkip, selectionArtifact, selectionFailure, thinSkipValue } from './ci-gate-thin.mjs';
 
 const CLASSIFIER = '.github/scripts/classify-pr-paths.sh';
 const CLASSIFIER_SIDECARS = ['qemu-gate-paths.txt', 'integration-floor-paths.txt', 'path-reader-map.txt'];
@@ -43,37 +44,53 @@ export function createGateIO(options = {}) {
   const io = createIO(options);
   const cwd = options.cwd ?? process.cwd();
   const env = options.env ?? process.env;
+  io.repository = env.GITHUB_REPOSITORY;
+  // A deadline for what follows, so the shadow selection cannot outlast the job
+  // and turn a decided verdict into a timeout. Infinity leaves every timeout as written.
+  let endsAt = Infinity;
+  io.limitTime = at => { endsAt = at; };
+  const within = ceiling => {
+    const left = endsAt - Date.now();
+    if (left <= 0) throw new GateError('selection_time_limit');
+    return Math.min(ceiling, left);
+  };
   // git and gh reach the network here (lazy blobs, paginated jobs), so they get
   // more than createIO's 30 s. io.git and io.gh both go through io.exec.
   io.exec = (command, args, input, childEnv = {}) => execFileSync(command, args, {
     cwd, env: { ...env, ...childEnv }, input, encoding: 'utf8',
-    timeout: 180_000, maxBuffer: 64 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+    timeout: within(180_000), maxBuffer: 64 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
   // Real path: on macOS tmpdir() is a symlink, and a script's own main-module
   // check compares argv[1] with its resolved URL.
   io.temp = () => realpathSync(mkdtempSync(join(tmpdir(), 'ci-gate-')));
-  io.sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  io.sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, Math.min(ms, endsAt - Date.now())));
   // Base-revision code runs with exactly this environment. The token never reaches it.
   io.runIsolated = (command, args, { input, childEnv = {}, dir } = {}) => execFileSync(command, args, {
     cwd: dir ?? cwd, env: { PATH: env.PATH, ...childEnv }, input, encoding: 'utf8',
-    timeout: 60_000, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+    timeout: within(60_000), maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
   return io;
 }
 
 const showAt = (io, revision, path) => io.git(['show', `${revision}:${path}`]);
 
+// A temp copy of the base's classifier and sidecars, run with no token in its environment.
+function runBaseClassifier(io, dir, baseSha, input, args) {
+  io.write(join(dir, 'classify-pr-paths.sh'), showAt(io, baseSha, CLASSIFIER));
+  for (const name of CLASSIFIER_SIDECARS) {
+    // An absent sidecar is the classifier's own fail-closed case.
+    try { io.write(join(dir, name), showAt(io, baseSha, `.github/scripts/${name}`)); } catch { /* absent at this base */ }
+  }
+  return io.runIsolated('bash', [join(dir, 'classify-pr-paths.sh'), ...args], { input, dir });
+}
+
+const parseFlags = stdout => Object.fromEntries(nonEmptyLines(stdout).map(line => {
+  const at = line.indexOf('=');
+  return [line.slice(0, at), line.slice(at + 1)];
+}));
+
 function classifyAtBase(io, baseSha, changed) {
   const dir = io.temp();
   try {
-    io.write(join(dir, 'classify-pr-paths.sh'), showAt(io, baseSha, CLASSIFIER));
-    for (const name of CLASSIFIER_SIDECARS) {
-      // An absent sidecar is the classifier's own fail-closed case.
-      try { io.write(join(dir, name), showAt(io, baseSha, `.github/scripts/${name}`)); } catch { /* absent at this base */ }
-    }
-    const stdout = io.runIsolated('bash', [join(dir, 'classify-pr-paths.sh')], { input: `${changed.join('\n')}\n`, dir });
-    const flags = Object.fromEntries(nonEmptyLines(stdout).map(line => {
-      const at = line.indexOf('=');
-      return [line.slice(0, at), line.slice(at + 1)];
-    }));
+    const flags = parseFlags(runBaseClassifier(io, dir, baseSha, `${changed.join('\n')}\n`, []));
     return 'code' in flags ? flags : { ...FULL_SUITE_FLAGS };
   } catch {
     // Same as the `changes` job: an unusable classifier runs the full suite.
@@ -342,6 +359,8 @@ export function prepare(io, { baseSha, headSha, event }) {
 }
 
 // The base script's own answer; the blame list only explains a red one.
+// ctx.thinSkip is the list the gate published for this entry (W05): the base
+// script reads it as THIN_SKIP, and a base that does not read it ignores it.
 export function judge(io, ctx, apiJobs) {
   let results;
   try {
@@ -350,7 +369,8 @@ export function judge(io, ctx, apiJobs) {
     if (!(error instanceof GateError)) throw error;
     return { verdict: 'fail', reason: error.code, detail: error.message, results: {}, stdout: '' };
   }
-  const run = values => runAggregator(io, ctx.aggregator, { results: values, flags: ctx.flags,
+  const thinSkip = ctx.thinSkip ?? [];
+  const run = values => runAggregator(io, ctx.aggregator, { results: values, flags: { ...ctx.flags, thin_skip: thinSkipValue(thinSkip) },
     outputs: { 'mobile-native-changes.mobile': ctx.mobile }, isPr: ctx.event === 'pull_request' });
   const first = run(results);
   if (first.passed) return { verdict: 'pass', reason: 'required_jobs_passed', results, stdout: first.stdout };
@@ -363,11 +383,15 @@ export function judge(io, ctx, apiJobs) {
       if (run({ ...repaired, [job]: repaired[job] === 'success' ? 'skipped' : 'success' }).passed) blamed.add(job);
     }
   }
-  return { verdict: 'fail', reason: blamed.size ? `required_jobs_failed:${[...blamed].join(',')}` : 'required_jobs_failed',
-    results, stdout: first.stdout };
+  if (!blamed.size) return { verdict: 'fail', reason: 'required_jobs_failed', results, stdout: first.stdout };
+  // Only skipped thinnable jobs the list did not cover: a selection fault (a skip
+  // nothing authorized), not a test failure.
+  const jobs = [...blamed];
+  const unjustified = jobs.every(job => results[job] === 'skipped' && THINNABLE.includes(job) && !thinSkip.includes(job));
+  return { verdict: 'fail', reason: `${unjustified ? 'thin_skip_unjustified' : 'required_jobs_failed'}:${jobs.join(',')}`, results, stdout: first.stdout };
 }
 
-export function verdict(io, { baseSha, headSha, apiJobs, event }) {
+export function verdict(io, { baseSha, headSha, apiJobs, event, thinSkip = [] }) {
   let ctx;
   try {
     ctx = prepare(io, { baseSha, headSha, event });
@@ -375,7 +399,7 @@ export function verdict(io, { baseSha, headSha, apiJobs, event }) {
     if (!(error instanceof GateError)) throw error;
     return { verdict: 'fail', reason: error.code, detail: error.message, flags: null, policyPaths: [], results: {}, stdout: '' };
   }
-  return { ...judge(io, ctx, apiJobs), flags: ctx.flags, policyPaths: ctx.policyPaths, mobile: ctx.mobile };
+  return { ...judge(io, { ...ctx, thinSkip }, apiJobs), flags: ctx.flags, policyPaths: ctx.policyPaths, mobile: ctx.mobile };
 }
 
 // ── Replay controls ──────────────────────────────────────────────────────
@@ -450,16 +474,39 @@ export function compareOracle(oracle, results, mobile) {
   return diffs;
 }
 
-function readOracle(io, repository, run) {
-  const name = `ci-needs-oracle-attempt-${run.run_attempt}`;
-  const pages = ghJson(io, ['api', `repos/${repository}/actions/runs/${run.id}/artifacts?name=${name}&per_page=100`, '--paginate', '--slurp']);
+// One JSON file from a run's artifact, or null when no unexpired artifact has that name.
+function readArtifactJson(io, repository, runId, name, file) {
+  const pages = ghJson(io, ['api', `repos/${repository}/actions/runs/${runId}/artifacts?name=${name}&per_page=100`, '--paginate', '--slurp']);
   if (!pages.flatMap(page => page.artifacts ?? []).some(artifact => artifact.name === name && !artifact.expired)) return null;
   const dir = io.temp();
   try {
-    io.gh(['run', 'download', String(run.id), '--repo', repository, '--name', name, '--dir', dir]);
-    return JSON.parse(io.read(join(dir, 'ci-needs-oracle.json')));
+    io.gh(['run', 'download', String(runId), '--repo', repository, '--name', name, '--dir', dir]);
+    return JSON.parse(io.read(join(dir, file)));
   } finally { io.remove(dir); }
 }
+
+const readOracle = (io, repository, run) => readArtifactJson(io, repository, run.id, `ci-needs-oracle-attempt-${run.run_attempt}`, 'ci-needs-oracle.json');
+
+// The list a past queue entry was judged with: its pinned gate run's attempt-1
+// selection, which every later attempt re-publishes. The run is found the way
+// W05b's consumer finds it (repository-wide, at the gate's path, under a workflow
+// id the repository does not list) and the file must bind to that run and entry.
+// Returns null when that cannot be known. Read only for a base whose ci-success
+// reads THIN_SKIP; any other base never saw a list.
+export function historicalThinSkip(io, repository, { headSha, baseSha }, workflows) {
+  if (!workflows.some(workflow => workflow.path === GATE_WORKFLOW)) return null;
+  const list = ghJson(io, ['api', `repos/${repository}/actions/runs?event=merge_group&head_sha=${headSha}&per_page=100`]);
+  if (!Array.isArray(list?.workflow_runs)) throw new GateError('api_error', 'workflow runs: no list in the response');
+  const run = list.workflow_runs.filter(candidate => candidate.path === GATE_WORKFLOW && candidate.event === 'merge_group' &&
+    candidate.head_sha === headSha && Number.isSafeInteger(candidate.workflow_id) &&
+    !workflows.some(workflow => workflow.id === candidate.workflow_id)).sort((a, b) => b.id - a.id)[0];
+  if (!run) return null;
+  const value = readArtifactJson(io, repository, run.id, selectionArtifact(1), SELECTION_FILE);
+  if (value === null || selectionFailure(value, { repository, head_sha: headSha, base_sha: baseSha, gate_run: run.id, gate_attempt: 1 })) return null;
+  return value.mode === 'thin' ? value.thin_skip : [];
+}
+
+const listedWorkflows = (io, repository) => listAll(io, `repos/${repository}/actions/workflows?per_page=100`, 'workflows').flatMap(page => page.workflows);
 
 // ── Replay against real merge-queue runs ─────────────────────────────────
 
@@ -503,8 +550,25 @@ function queueSample(io, repository, run) {
 export function replay(io, { repository, limit = 50, minEvaluated = 15, widenTo = 200, prepare: prep = prepare }) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository ?? '')) throw new GateError('invalid_repository', String(repository));
   const out = { evaluated: 0, red: 0, unfetchable: 0, excluded: 0, apiErrors: 0, oracleCompared: 0, oracleUnreadable: 0,
-    controlsRun: 0, controlKinds: {},
+    thinUnknown: 0, thinUnreadable: 0, controlsRun: 0, controlKinds: {},
     considered: 0, disagreements: [], controlFailures: [], problems: [] };
+  let workflows = null;
+  // The list a W05 base judged this entry with. undefined: excluded, never judged with an empty list.
+  // No gate selection to find is thinUnknown; one found that cannot be read, or a bug, is thinUnreadable.
+  const thinSkipFor = (s, ctx) => {
+    if (!readsThinSkip(ctx.aggregator)) return [];
+    try {
+      workflows ??= listedWorkflows(io, repository);
+      const list = historicalThinSkip(io, repository, s, workflows);
+      if (list) return list;
+      out.thinUnknown++;
+      io.stderr(`ci-gate-replay: head ${s.headSha}: no gate selection bound to this entry; excluded`);
+    } catch (error) {
+      if (error?.code === 'api_error') out.apiErrors++; else out.thinUnreadable++;
+      io.stderr(`ci-gate-replay: head ${s.headSha}: gate selection unreadable: ${String(error.message ?? error).split('\n')[0]}`);
+    }
+    return undefined;
+  };
   const evaluate = run => {
     let s;
     try { s = queueSample(io, repository, run); } catch (error) {
@@ -516,6 +580,9 @@ export function replay(io, { repository, limit = 50, minEvaluated = 15, widenTo 
     let ctx = null, result;
     try {
       ctx = prep(io, { baseSha: s.baseSha, headSha: s.headSha, event: 'merge_group' });
+      const thinSkip = thinSkipFor(s, ctx);
+      if (thinSkip === undefined) return;
+      ctx = { ...ctx, thinSkip };
       result = judge(io, ctx, s.jobs);
     } catch (error) {
       if (!(error instanceof GateError)) throw error;
@@ -526,7 +593,7 @@ export function replay(io, { repository, limit = 50, minEvaluated = 15, widenTo 
     // A red sample agrees only when the verdict blames jobs; a gate error that
     // happens to be red would otherwise satisfy the "found a red" bar.
     const agrees = s.recorded === 'success' ? result.verdict === 'pass'
-      : result.verdict === 'fail' && result.reason.startsWith('required_jobs_failed');
+      : result.verdict === 'fail' && /^(?:required_jobs_failed|thin_skip_unjustified:)/.test(result.reason);
     if (!agrees) out.disagreements.push({ kind: 'verdict', run: run.id, pr: s.pr, recorded: s.recorded, verdict: result.verdict, reason: result.reason });
     let controls = '';
     if (agrees && s.recorded === 'success' && ctx) {
@@ -569,6 +636,9 @@ export function replay(io, { repository, limit = 50, minEvaluated = 15, widenTo 
   if (out.controlFailures.length) out.problems.push(`${out.controlFailures.length} control(s) stayed green`);
   if (!out.controlKinds.three_branch) out.problems.push('three_branch control never ran');
   if (out.oracleUnreadable) out.problems.push(`${out.oracleUnreadable} oracle artifact(s) unreadable`);
+  // A W05 entry's selection is uploaded by the gate and kept 7 days; missing on many is a fault, not noise.
+  if (out.thinUnreadable) out.problems.push(`${out.thinUnreadable} gate selection(s) unreadable`);
+  if (out.thinUnknown * 10 > out.considered) out.problems.push(`no gate selection for ${out.thinUnknown} of ${out.considered} runs`);
   // Unfetchable heads are expected (ejected groups); API errors are not, past a few.
   if (out.apiErrors * 10 > out.considered) out.problems.push(`API errors on ${out.apiErrors} of ${out.considered} runs`);
   return { ...out, ok: out.problems.length === 0 };
@@ -596,18 +666,21 @@ export function trimWorkflow(ciYml) {
   return `${out.join('\n')}\n`;
 }
 
-export function recordFixture(io, { repository, runId }) {
+export function recordFixture(io, { repository, runId, prepare: prep = prepare }) {
   const run = ghJson(io, ['api', `repos/${repository}/actions/runs/${runId}`]);
   const s = queueSample(io, repository, run);
   if (s.skip) throw new GateError('not_recordable', `${runId}: ${s.skip}`);
-  const ctx = prepare(io, { baseSha: s.baseSha, headSha: s.headSha, event: 'merge_group' });
+  const ctx = prep(io, { baseSha: s.baseSha, headSha: s.headSha, event: 'merge_group' });
+  // The list it was judged with (W05). Unknown is not recordable: [] would be a guess.
+  const thinSkip = readsThinSkip(ctx.aggregator) ? historicalThinSkip(io, repository, s, listedWorkflows(io, repository)) : [];
+  if (!thinSkip) throw new GateError('not_recordable', `${runId}: no readable gate selection for a base that reads THIN_SKIP`);
   const snapshots = {};
   const snap = revision => {
     const name = `ci-${io.git(['rev-parse', `${revision}:${CI_YML}`]).trim().slice(0, 12)}.yml`;
     snapshots[name] = trimWorkflow(showAt(io, revision, CI_YML));
     return name;
   };
-  const fixture = { source: { run_id: run.id, pr: s.pr }, changed: ctx.changed, flags: ctx.flags, mobile: ctx.mobile,
+  const fixture = { source: { run_id: run.id, pr: s.pr }, changed: ctx.changed, flags: ctx.flags, mobile: ctx.mobile, thin_skip: thinSkip,
     jobs: s.jobs.filter(job => job.name !== 'CI Success').map(({ name, conclusion }) => ({ name, conclusion })),
     ci_success: s.recorded, base_ci: snap(s.baseSha), head_ci: snap(s.headSha),
     expect: { verdict: s.recorded === 'success' ? 'pass' : 'fail' } };
@@ -663,9 +736,9 @@ const logValue = value => JSON.stringify(value).replaceAll('##[', '#\\u0023[');
 const commandData = text => text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 const logSha = value => isSha(value) ? value : 'none';
 
-function gateLine({ verdict: outcome, reason, event, base, head, ciRun = 'none', attempt = 'none', policyPaths = [], flags = null, oracle = 'none' }) {
+function gateLine({ verdict: outcome, reason, event, base, head, ciRun = 'none', attempt = 'none', policyPaths = [], flags = null, oracle = 'none', thin = 'none' }) {
   return `ci-gate: verdict=${outcome} reason=${reason} event=${/^\w+$/.test(event ?? '') ? event : 'none'} base=${logSha(base)} head=${logSha(head)} ` +
-    `ci_run=${ciRun} attempt=${attempt} policy_paths=${logValue(policyPaths)} flags=${logValue(flags)} oracle=${oracle}`;
+    `ci_run=${ciRun} attempt=${attempt} policy_paths=${logValue(policyPaths)} flags=${logValue(flags)} oracle=${oracle} thin=${thin}`;
 }
 
 // What E2 records. Verbatim, and never compared to anything: the shape of the
@@ -673,6 +746,332 @@ function gateLine({ verdict: outcome, reason, event, base, head, ciRun = 'none',
 function logIdentity(io, env) {
   io.stdout(`ci-gate-identity: workflow_ref=${env.GITHUB_WORKFLOW_REF ?? ''} workflow_sha=${logSha(env.GITHUB_WORKFLOW_SHA)} ` +
     `gate_run=${env.GITHUB_RUN_ID ?? 'none'} gate_attempt=${env.GITHUB_RUN_ATTEMPT ?? 'none'}`);
+}
+
+// ── Trusted PR evidence for W05, in shadow (W02d) ────────────────────────
+//
+// What thin selection will need from a PR, read only from sources the candidate
+// cannot write: anchors from pinned gate runs, and CI job results from the
+// Actions API judged by the base revision. Nothing here reaches a verdict.
+
+export const GATE_WORKFLOW = '.github/workflows/ci-gate.yml';
+const ANCHOR_ARTIFACT = /^ci-gate-anchor-attempt-([1-9]\d*)$/;
+// A PR event starts its CI and gate runs within moments of each other.
+const SAME_EVENT_SKEW_MS = 10 * MINUTE;
+
+// The trust decision, in one place. Returns why a run is not the pinned gate, or
+// null when it is.
+//
+// `workflow_id` is what the candidate cannot choose. A run started by the org
+// ruleset carries an id GitHub does not list for this repository (seen at E2). A
+// copy of the file a PR enabled for itself should be an ordinary run under a listed
+// id; negative leg N1 proves that, and until then it is inferred. If it is wrong,
+// this is shadow data and W05 must not rely on it. The identity line is
+// corroboration, not proof: once the id shows main's gate wrote the log, the line
+// says which ref the ruleset ran. A candidate copy could print anything, so it is
+// never enough without the id.
+export function pinnedRunFailure(run, { repository, head, attempt, workflows, identity, workflowOnMain }) {
+  if (run.path !== GATE_WORKFLOW) return `path ${run.path}`;
+  if (run.event !== 'pull_request') return `event ${run.event}`;
+  if (run.head_sha !== head) return `head ${run.head_sha}`;
+  if (!Number.isSafeInteger(run.workflow_id)) return 'no workflow_id';
+  // With no listed entry to tell it from, an unlisted id proves nothing.
+  if (!workflows.some(workflow => workflow.path === GATE_WORKFLOW)) return `no listed workflow at ${GATE_WORKFLOW}`;
+  if (workflows.some(workflow => workflow.id === run.workflow_id)) return `workflow_id ${run.workflow_id} is listed for this repository`;
+  if (!identity) return 'no identity line';
+  if (identity.workflow_ref !== `${repository}/${GATE_WORKFLOW}@refs/heads/main`) return `workflow_ref ${identity.workflow_ref}`;
+  if (identity.gate_run !== run.id) return `gate_run ${identity.gate_run}`;
+  if (identity.gate_attempt !== attempt) return `gate_attempt ${identity.gate_attempt}`;
+  if (!workflowOnMain) return `workflow_sha ${identity.workflow_sha} is not on main`;
+  return null;
+}
+
+// The line logIdentity writes, as the job log endpoint returns it: one timestamp, then the line.
+export function parseIdentity(log) {
+  const lines = [...log.matchAll(/^\S+ ci-gate-identity: workflow_ref=(\S+) workflow_sha=([a-f\d]{40}) gate_run=(\d+) gate_attempt=(\d+)$/gm)];
+  if (lines.length !== 1) return null;
+  const [, workflow_ref, workflow_sha, gateRun, gateAttempt] = lines[0];
+  return { workflow_ref, workflow_sha, gate_run: Number(gateRun), gate_attempt: Number(gateAttempt) };
+}
+
+function listAll(io, endpoint, key) {
+  const pages = ghJson(io, ['api', endpoint, '--paginate', '--slurp']);
+  if (!Array.isArray(pages) || !pages.every(page => Array.isArray(page?.[key]))) throw new GateError('api_error', `${endpoint}: no ${key} list`);
+  return pages;
+}
+
+// gh 2.103 refuses to print a log's colour codes without this flag, and an older
+// gh does not know it. The text is only ever parsed, never echoed.
+function jobLog(io, repository, jobId) {
+  const endpoint = `repos/${repository}/actions/jobs/${jobId}/logs`;
+  try { return io.gh(['api', '--allow-escape-sequences', endpoint]); } catch { /* an older gh, or the real failure below */ }
+  try { return io.gh(['api', endpoint]); } catch (error) { throw new GateError('api_error', `${endpoint}: ${failureText(error)}`); }
+}
+
+function runIdentity(io, repository, run, attempt) {
+  const pages = listAll(io, `repos/${repository}/actions/runs/${run.id}/attempts/${attempt}/jobs?per_page=100`, 'jobs');
+  const job = pages.flatMap(page => page.jobs).find(({ name }) => name === 'CI Gate');
+  return job ? parseIdentity(jobLog(io, repository, job.id)) : null;
+}
+
+// Main by its full name. The checkout fetches tags too, and git resolves a short
+// name to a tag before a remote-tracking branch.
+const MAIN = 'refs/remotes/origin/main';
+
+function isOnMain(io, sha) {
+  try { io.git(['merge-base', '--is-ancestor', sha, MAIN]); return true; } catch (error) {
+    // Exit 1 is the answer "no". Anything else says nothing about the run.
+    if (error?.status === 1) return false;
+    throw new GateError('selection_ancestry', `ancestry check for ${sha} failed: ${failureText(error)}`);
+  }
+}
+
+// The commits main itself has pointed at: its first-parent line. A commit that a
+// merge brought in through another parent is in main's history, but was a branch's.
+function mainLine(io) {
+  try { return new Set(nonEmptyLines(io.git(['rev-list', '--first-parent', MAIN]))); }
+  catch (error) { throw new GateError('selection_ancestry', `listing main failed: ${failureText(error)}`); }
+}
+
+// A base-revision script runs as this user, in a clone it can write to. select
+// lists main before the first one runs and trustedRecord reads that listing, so
+// nothing a script does to the clone afterwards can say what main is.
+const MAIN_LINES = new WeakMap();
+const rememberMainLine = io => { MAIN_LINES.set(io, mainLine(io)); };
+
+// Unlike classifyAtBase, a classifier that fails here is not read as "everything
+// changed": judging the PR's run under flags it never ran with would blame the PR.
+function prFlagsAtBase(io, baseSha, files) {
+  const dir = io.temp();
+  try {
+    const flags = parseFlags(runBaseClassifier(io, dir, baseSha, `${files.join('\n')}\n`, ['--pull-request']));
+    return 'code' in flags ? { flags } : { why: 'classifier printed no flags' };
+  } catch (error) { return { why: `classifier failed: ${failureText(error)}` }; }
+  finally { io.remove(dir); }
+}
+
+function anchorFailure(value, { head, pr, run, attempt }) {
+  if (value === null || typeof value !== 'object') return 'not an object';
+  if (value.schema !== 1) return 'schema';
+  if (value.head_sha !== head) return 'head_sha';
+  if (value.pr_number !== pr) return 'pr_number';
+  if (value.run_id !== run.id) return 'run_id';
+  if (value.run_attempt !== attempt) return 'run_attempt';
+  if (!isSha(value.base_sha)) return 'base_sha';
+  if (!isSha(value.merge_sha)) return 'merge_sha';
+  if (value.files_source !== 'merge-commit') return 'files_source';
+  if (!Array.isArray(value.files) || !value.files.every(file => typeof file === 'string')) return 'files';
+  if (typeof value.policy_in_files !== 'boolean') return 'policy_in_files';
+  if (!value.policy_in_files && typeof value.policy_digest !== 'string') return 'policy_digest';
+  return null;
+}
+
+function readAnchor(io, repository, run, name) {
+  const dir = io.temp();
+  try {
+    io.gh(['run', 'download', String(run.id), '--repo', repository, '--name', name, '--dir', dir]);
+    return JSON.parse(io.read(join(dir, ANCHOR_FILE)));
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  } finally { io.remove(dir); }
+}
+
+// Pinned anchors for this head, oldest first. No anchor means run everything.
+// Losing the oldest (expired, rejected) raises the base, so verifiedPrRun refuses
+// a base newer than the run it verifies.
+function pinnedAnchors(io, repository, { head, pr, runs, stats }) {
+  const workflows = listAll(io, `repos/${repository}/actions/workflows?per_page=100`, 'workflows').flatMap(page => page.workflows);
+  const anchors = [];
+  for (const run of runs.filter(({ path }) => path === GATE_WORKFLOW)) {
+    const artifacts = listAll(io, `repos/${repository}/actions/runs/${run.id}/artifacts?per_page=100`, 'artifacts').flatMap(page => page.artifacts);
+    for (const artifact of artifacts) {
+      const attempt = Number(artifact.name?.match(ANCHOR_ARTIFACT)?.[1]);
+      if (!attempt || artifact.expired) continue;
+      const identity = runIdentity(io, repository, run, attempt);
+      const why = pinnedRunFailure(run, { repository, head, attempt, workflows, identity, workflowOnMain: !!identity && hasCommit(io, identity.workflow_sha) && isOnMain(io, identity.workflow_sha) });
+      if (why) { stats.not_pinned.push({ run: run.id, attempt, why }); continue; }
+      const value = readAnchor(io, repository, run, artifact.name);
+      const bad = value === null ? 'not json' : anchorFailure(value, { head, pr, run, attempt });
+      if (bad) { stats.rejected.push({ run: run.id, attempt, why: bad }); continue; }
+      anchors.push({ ...value, run_created_at: run.created_at });
+    }
+  }
+  return anchors.sort((a, b) => a.run_id - b.run_id || a.run_attempt - b.run_attempt);
+}
+
+// The newest pull_request CI run for this head, judged the way the PR event was:
+// the base's script, IS_PR=true, the base's classifier with --pull-request.
+// Returns { ci, flags } when it counts, or { why } when it does not.
+function verifiedPrRun(io, repository, { head, pr, runs, oldest, newest, files }) {
+  const ci = runs.filter(run => run.path === CI_YML && run.event === 'pull_request' && run.head_sha === head &&
+    (!run.pull_requests?.length || run.pull_requests.some(({ number }) => number === pr))).sort((a, b) => b.id - a.id)[0];
+  if (!ci) return { why: 'no pull_request CI run for this head' };
+  if (ci.status !== 'completed') return { why: `CI run ${ci.id} is ${ci.status}` };
+  // "The oldest base errs old" only holds if some anchor is as old as what this run
+  // tested. Written so that a time that will not parse fails too.
+  if (!(Date.parse(oldest.run_created_at) <= Date.parse(ci.created_at) + SAME_EVENT_SKEW_MS)) return { why: `oldest anchor is newer than CI run ${ci.id}, or a time is unreadable` };
+  for (const sha of new Set([oldest.base_sha, oldest.merge_sha, newest.merge_sha])) {
+    const cause = fetchFailure(io, sha);
+    if (cause) return { why: `cannot fetch ${sha}: ${cause}` };
+  }
+  let aggregator, headCi;
+  try {
+    aggregator = extractAggregator(showAt(io, oldest.base_sha, CI_YML));
+    // A pull_request run uses the merge commit's workflow, so that names its jobs.
+    headCi = showAt(io, newest.merge_sha, CI_YML);
+  } catch (error) { return { why: failureText(error) }; }
+  const { flags, why } = prFlagsAtBase(io, oldest.base_sha, files);
+  if (why) return { why };
+  const out = judge(io, { flags, aggregator, headCi, event: 'pull_request',
+    mobile: deriveMobileRequired(io, oldest.base_sha, oldest.merge_sha, files) }, runJobs(io, repository, ci.id));
+  return out.verdict === 'pass' ? { ci, flags } : { why: `CI run ${ci.id}: ${out.reason}` };
+}
+
+// A record in W4's schema, or { reason } when the evidence does not hold. Never
+// reads a candidate artifact: provenance.json has no way in.
+export function trustedRecord(io, { head, pr }, stats = {}) {
+  const repository = io.repository;
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repository ?? '')) throw new GateError('invalid_repository', String(repository));
+  if (!isSha(head) || !Number.isSafeInteger(pr) || pr <= 0) throw new GateError('invalid_repository', 'invalid head or PR');
+  Object.assign(stats, { not_pinned: [], rejected: [] });
+  const pages = listAll(io, `repos/${repository}/actions/runs?event=pull_request&head_sha=${head}&per_page=100`, 'workflow_runs');
+  // The API lists at most 1,000; a shorter list could be missing the newest run.
+  if (pages.some(page => page.total_count > 1000)) throw new GateError('api_error', 'workflow run search truncated');
+  const runs = pages.flatMap(page => page.workflow_runs).filter(run => run.head_sha === head);
+
+  const anchors = pinnedAnchors(io, repository, { head, pr, runs, stats });
+  stats.anchors = anchors.length;
+  if (!anchors.length) return { reason: stats.not_pinned.length ? 'anchor_not_pinned' : 'no_anchor' };
+  if (anchors.some(({ policy_in_files }) => policy_in_files)) return { reason: 'anchor_policy_in_p' };
+  // Base-revision policy is read, and its scripts run, only from a commit main has
+  // pointed at. A stacked pull request's merge commit sits on its parent branch,
+  // so its anchor's base is not one: the entry runs everything. Every anchor is
+  // asked, and before anything of a base is opened.
+  const main = MAIN_LINES.get(io) ?? mainLine(io);
+  if (anchors.some(({ base_sha }) => !main.has(base_sha))) return { reason: 'anchor_base_not_on_main' };
+
+  // More than one anchor comes from a close and reopen, or a re-run of the gate.
+  // The oldest base and every file over-approximate Δ and P.
+  const oldest = anchors[0], newest = anchors.at(-1);
+  const files = [...new Set(anchors.flatMap(anchor => anchor.files))];
+  const verified = verifiedPrRun(io, repository, { head, pr, runs, oldest, newest, files });
+  if (verified.why) { stats.verification = verified.why; return { reason: 'no_verified_pr_run' }; }
+  stats.ci_run = verified.ci.id;
+  return { schema: 1, head_sha: head, merge_sha: oldest.merge_sha, base_sha: oldest.base_sha, pr_number: pr,
+    run_id: verified.ci.id, run_attempt: verified.ci.run_attempt, created_at: oldest.created_at, files, files_source: 'merge-commit',
+    policy_digest: oldest.policy_digest, policy_in_files: false,
+    selection: Object.fromEntries(CLASSIFIER_KEYS.map(key => [key, verified.flags[key]])),
+    non_gating_jobs: nonGatingJobs(showAt(io, oldest.base_sha, CI_YML)), suites_passed: true };
+}
+
+// shadowCore reads policy through this, so everything it reads is the entry's
+// base revision, whatever is checked out. So policyAtBase is true by construction
+// and its check does no work here; the digest comparison still does. Only the
+// base's classifier can be executed, with no token.
+export function baseRevisionIO(io, baseSha) {
+  return { ...io,
+    read: path => showAt(io, baseSha, path),
+    exists: path => io.git(['ls-tree', baseSha, '--', path]).trim() !== '',
+    blob: path => io.git(['rev-parse', `${baseSha}:${path}`]).trim(),
+    exec(command, args, input) {
+      if (command !== 'bash' || args[0] !== CLASSIFIER) throw new GateError('base_io_refused', `base-revision io refuses to run ${command} ${args[0] ?? ''}`);
+      const dir = io.temp();
+      try { return runBaseClassifier(io, dir, baseSha, input, args.slice(1)); } finally { io.remove(dir); }
+    },
+    // A ref, because `contents: read` covers it. This workflow's token has no
+    // `pull-requests` scope, and whether the pulls API works without one is not checked.
+    prHead(pr) {
+      if (!Number.isSafeInteger(pr) || pr <= 0) throw new GateError('invalid_repository', 'invalid PR');
+      // ls-remote matches its pattern against the tail of every ref name, so a branch
+      // named x/refs/pull/7/head is listed too, and first. Only the exact name counts.
+      const ref = `refs/pull/${pr}/head`;
+      const sha = nonEmptyLines(io.git(['ls-remote', 'origin', ref])).map(line => line.split('\t')).find(([, name]) => name === ref)?.[0];
+      return isSha(sha) ? sha : '';
+    },
+    recordSource(head, pr) {
+      const stats = {};
+      const out = trustedRecord(io, { head, pr }, stats);
+      return out.reason ? { records: [], stats, reason: out.reason } : { records: [out], stats };
+    },
+  };
+}
+
+export function queueSelection(io, env, flags) {
+  return shadowCore(baseRevisionIO(io, env.BASE_SHA), { event: env.GITHUB_EVENT_NAME, headRef: env.HEAD_REF, headSha: env.HEAD_SHA, baseSha: env.BASE_SHA, full: flags });
+}
+
+// ── select: publish the entry's queue selection (W05, #10749) ────────────
+//
+// Runs before CI fans out; the next step uploads the file and `verify` judges
+// against it. Always exits 0 and leaves exactly one ci-gate-selection line and a
+// file: anything that goes wrong is mode=full, which skips nothing. Its children
+// and sleeps get three minutes, so it cannot eat the wait verify needs.
+
+const SELECTION_MS = 3 * MINUTE;
+
+// The gate's own checks, which the decision in ci-gate-thin.mjs is given.
+const flagsAt = (io, baseSha, headSha) => {
+  // The first base-revision script runs in here. Main is listed first.
+  rememberMainLine(io);
+  try { return baseFlags(io, baseSha, headSha).flags; } catch (error) { if (error instanceof GateError) return null; throw error; }
+};
+// Unreadable or unparseable at the base: no W05 block there. Anything else is a bug, so reason=error.
+const aggregatorAt = (io, baseSha) => {
+  let text;
+  try { text = showAt(io, baseSha, CI_YML); } catch { return null; }
+  try { return extractAggregator(text); } catch (error) { if (error instanceof GateError) return null; throw error; }
+};
+const SELECT_STEPS = { pinFailure, fetchFailure, flagsAt, queueSelection, aggregatorAt, readArtifact: readArtifactJson };
+
+const selectionLine = ({ published: p, shadow, wouldReason, wouldThinSkip }) => `ci-gate-selection: mode=${p.mode} reason=${p.reason} ` +
+  `thin_queue=${logValue(p.thin_queue)} thin_skip=${logValue(p.thin_skip)} source_attempt=${logValue(p.source_attempt)} ` +
+  `would_reason=${logValue(wouldReason)} would_thin_skip=${logValue(wouldThinSkip)} ` +
+  `${SHADOW_FIELDS.map(key => `${key}=${logValue(shadow[key] ?? null)}`).join(' ')}`;
+
+const quietly = write => { try { write(); } catch { /* the selection is already decided */ } };
+
+export function select(io, env, deps = {}) {
+  let out;
+  try {
+    io.remove(SELECTION_FILE); // A re-run must never upload a previous attempt's file.
+    io.limitTime?.(io.now() + SELECTION_MS);
+    out = choose(io, env, { ...SELECT_STEPS, ...deps });
+  } catch (error) {
+    out = fullSelection(env, 'error', { shadow: { error: failureText(error) } });
+  } finally { quietly(() => io.limitTime?.(Infinity)); }
+  const errored = error => fullSelection(env, 'error', { shadow: { error: failureText(error) } });
+  let text, body;
+  try {
+    text = selectionLine(out);
+    body = `${JSON.stringify(out.published, null, 2)}\n`;
+  } catch (error) {
+    out = errored(error);
+    text = selectionLine(out);
+    body = `${JSON.stringify(out.published, null, 2)}\n`;
+  }
+  if (out.detail) quietly(() => io.stderr(`ci-gate-detail: ${logValue(out.detail)}`));
+  try { io.write(SELECTION_FILE, body); } catch (error) {
+    // No file means verify and CI both run everything; the line must not claim otherwise.
+    quietly(() => io.stderr(`ci-gate-detail: selection not written: ${logValue(failureText(error))}`));
+    text = selectionLine(errored(Error(`selection not written: ${failureText(error)}`)));
+  }
+  quietly(() => io.stdout(text));
+  return 0;
+}
+
+// The list `verify` judges with: the one `select` published in this job, when it
+// is this entry's, this run's and this attempt's, and says thin. Anything else
+// judges the entry as full, as before W05.
+function publishedThinSkip(io, env) {
+  let value, why;
+  try { value = JSON.parse(io.read(SELECTION_FILE)); } catch (error) { why = `${SELECTION_FILE}: ${failureText(error)}`; }
+  why ??= selectionFailure(value, bindingOf(env));
+  if (why) {
+    io.stderr(`ci-gate-detail: selection unusable: ${logValue(why)}`);
+    return [];
+  }
+  return value.mode === 'thin' ? value.thin_skip : [];
 }
 
 // ── verify: the verdict for one queue entry ──────────────────────────────
@@ -694,9 +1093,9 @@ function pinFailure(io, workflowSha) {
   // The checkout normally wrote this ref; fetching it here means the answer does
   // not depend on that. A failed fetch leaves what is local, and no ref is not pinned.
   let fetchNote = '';
-  try { io.git(['fetch', '--no-tags', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main']); }
+  try { io.git(['fetch', '--no-tags', '--quiet', 'origin', `+refs/heads/main:${MAIN}`]); }
   catch (error) { fetchNote = ` (fetching main failed: ${failureText(error)})`; }
-  try { io.git(['merge-base', '--is-ancestor', workflowSha, 'origin/main']); return null; } catch (error) {
+  try { io.git(['merge-base', '--is-ancestor', workflowSha, MAIN]); return null; } catch (error) {
     // Exit 1 is the answer "no". Anything else means the check could not run.
     const why = error?.status === 1 ? 'not an ancestor of origin/main' : `ancestry check failed: ${failureText(error)}`;
     return `${workflowSha}: ${why}${fetchNote}`;
@@ -733,6 +1132,8 @@ function judgeEntry(io, env, { waitForCi: wait, verdict: decide }, line) {
   if (env.GITHUB_EVENT_NAME !== 'merge_group') return { reason: 'wrong_event' };
   const repository = env.GITHUB_REPOSITORY;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository ?? '')) return { reason: 'invalid_repository' };
+  const thinSkip = publishedThinSkip(io, env);
+  line.thin = thinSkip.length;
   const unpinned = pinFailure(io, env.GITHUB_WORKFLOW_SHA);
   if (unpinned) return { reason: 'not_pinned', detail: unpinned };
   if (!isSha(env.BASE_SHA) || !isSha(env.HEAD_SHA)) return { reason: 'base_unreadable', detail: 'invalid revision' };
@@ -746,7 +1147,7 @@ function judgeEntry(io, env, { waitForCi: wait, verdict: decide }, line) {
   if (waited.run) Object.assign(line, { ciRun: waited.run.id, attempt: waited.run.run_attempt });
   if (waited.reason) return waited;
 
-  const out = decide(io, { baseSha: env.BASE_SHA, headSha: env.HEAD_SHA, apiJobs: waited.jobs, event: 'merge_group' });
+  const out = decide(io, { baseSha: env.BASE_SHA, headSha: env.HEAD_SHA, apiJobs: waited.jobs, event: 'merge_group', thinSkip });
   Object.assign(line, { policyPaths: out.policyPaths ?? [], flags: out.flags ?? null, oracle: checkOracle(io, repository, waited.run, out) });
   if (Object.keys(out.results ?? {}).length) io.stdout(`ci-gate-results: ${logValue(out.results)}`);
   if (out.verdict !== 'pass') for (const text of nonEmptyLines(out.stdout ?? '')) io.stdout(`ci-gate-script: ${text}`);
@@ -756,7 +1157,7 @@ function judgeEntry(io, env, { waitForCi: wait, verdict: decide }, line) {
 // Exit 0 only on verdict=pass. Everything else, a thrown exception included, is
 // a fail with exactly one ci-gate line. The token reaches git and gh only.
 export function verify(io, env, deps = {}) {
-  const line = { verdict: 'fail', reason: 'error', event: env.GITHUB_EVENT_NAME, base: env.BASE_SHA, head: env.HEAD_SHA };
+  const line = { verdict: 'fail', reason: 'error', event: env.GITHUB_EVENT_NAME, base: env.BASE_SHA, head: env.HEAD_SHA, thin: 0 };
   try {
     logIdentity(io, env);
     const out = judgeEntry(io, env, { waitForCi, verdict, ...deps }, line);
@@ -826,6 +1227,7 @@ export function anchor(io, env) {
 
 export function runCLI(io, args, env) {
   const repository = env.GITHUB_REPOSITORY;
+  if (args[0] === 'select') return select(io, env);
   if (args[0] === 'verify') return verify(io, env);
   if (args[0] === 'anchor') return anchor(io, env);
   if (args[0] === 'replay') {
@@ -833,7 +1235,7 @@ export function runCLI(io, args, env) {
     io.stdout(`ci-gate-replay: evaluated=${out.evaluated} red=${out.red} disagreements=${out.disagreements.length} ` +
       `controlFailures=${out.controlFailures.length} oracleCompared=${out.oracleCompared} unfetchable=${out.unfetchable} ` +
       `excluded=${out.excluded} apiErrors=${out.apiErrors} oracleUnreadable=${out.oracleUnreadable} considered=${out.considered} ` +
-      `controlsRun=${out.controlsRun} controlKinds=${JSON.stringify(out.controlKinds)}`);
+      `thinUnknown=${out.thinUnknown} thinUnreadable=${out.thinUnreadable} controlsRun=${out.controlsRun} controlKinds=${JSON.stringify(out.controlKinds)}`);
     for (const d of out.disagreements) io.stderr(`::error title=ci-gate replay disagreement::${JSON.stringify(d)}`);
     for (const c of out.controlFailures) io.stderr(`::error title=ci-gate replay control stayed green::${JSON.stringify(c)}`);
     for (const p of out.problems) io.stderr(`ci-gate-replay: FAIL ${p}`);
@@ -847,10 +1249,17 @@ export function runCLI(io, args, env) {
     io.write(join(dir, `${name}.json`), `${JSON.stringify({ name, ...fixture }, null, 2)}\n`);
     return 0;
   }
-  throw new GateError('usage', 'ci-gate.mjs verify | anchor | replay | record-fixture <run-id> <dir> <name>');
+  throw new GateError('usage', 'ci-gate.mjs verify | anchor | select | replay | record-fixture <run-id> <dir> <name>');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  try { process.exitCode = runCLI(createGateIO(), process.argv.slice(2), process.env); }
-  catch (error) { process.stderr.write(`ci-gate: ${String(error.message ?? error)}\n`); process.exitCode = 1; }
+  const args = process.argv.slice(2);
+  try { process.exitCode = runCLI(createGateIO(), args, process.env); }
+  catch (error) {
+    process.stderr.write(`ci-gate: ${String(error.message ?? error)}\n`);
+    // select never fails its step: a failed step would skip verify, and the gate with it.
+    // With no file written, verify and CI both run everything.
+    if (args[0] === 'select') process.stdout.write('ci-gate-selection: mode=full reason=error\n');
+    process.exitCode = args[0] === 'select' ? 0 : 1;
+  }
 }

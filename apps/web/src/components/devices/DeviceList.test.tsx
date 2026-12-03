@@ -1343,6 +1343,18 @@ describe('DeviceList — row-menu action gating (#2426)', () => {
     expect(onAction).toHaveBeenCalledWith('run-script', baseDevice);
   });
 
+  // The item that opened the retired Device Settings modal now emits
+  // "edit-details"; DevicesPage is tested by firing that string from a stub.
+  it('emits edit-details with the device from the row menu', () => {
+    const onAction = vi.fn();
+    render(<DeviceList devices={[baseDevice]} onAction={onAction} />);
+    openRowMenu();
+
+    fireEvent.click(screen.getByRole('button', { name: /^edit details$/i }));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith('edit-details', baseDevice);
+  });
+
   // Remote Terminal really IS a live session (terminalWs rejects anything but
   // online), so its `!== "online"` gate is correct and applies to every
   // non-online status.
@@ -2004,3 +2016,28 @@ vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
   hasPermission: () => true,
 }));
+
+// #10838 W02 — the row menu honours the server's `wakeAvailability.show`.
+describe('DeviceList — row menu wake availability (#10838)', () => {
+  const wakeItem = () => screen.queryByRole('button', { name: /^wake$/i });
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'Device actions' }));
+  const off = (extra: Partial<Device>): Device => ({ ...baseDevice, status: 'offline', ...extra });
+
+  it('hides Wake when show is false', () => {
+    render(<DeviceList devices={[off({ wakeAvailability: { show: false, mode: 'verified', state: 'not_configured', testWakeAllowed: false, flaggedTimeouts: false } })]} onAction={vi.fn()} />);
+    open();
+    expect(wakeItem()).toBeNull();
+  });
+
+  it('shows Wake for an offline device with no policy (show true)', () => {
+    render(<DeviceList devices={[off({ wakeAvailability: { show: true, mode: 'none', state: 'no_data', testWakeAllowed: false, flaggedTimeouts: false } })]} onAction={vi.fn()} />);
+    open();
+    expect(wakeItem()).not.toBeNull();
+  });
+
+  it('shows Wake when the API predates wakeAvailability', () => {
+    render(<DeviceList devices={[off({})]} onAction={vi.fn()} />);
+    open();
+    expect(wakeItem()).not.toBeNull();
+  });
+});

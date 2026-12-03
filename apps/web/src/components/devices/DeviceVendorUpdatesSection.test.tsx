@@ -94,6 +94,17 @@ describe('DeviceVendorUpdatesSection', () => {
     expect(row).toHaveTextContent('A Tech');
   });
 
+  it('names failing / not_supported / not_managed as the Patches tab does', async () => {
+    const expected: Record<string, string> = { failing: 'Failing', not_supported: 'Not supported', not_managed: 'Not managed' };
+    for (const [displayState, label] of Object.entries(expected)) {
+      answer(statusBody({ displayState }));
+      const { unmount } = render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+      const state = within(await section()).getByTestId('vendor-updates-state');
+      expect(state).toHaveTextContent(label);
+      unmount();
+    }
+  });
+
   it('each display state has its own copy', async () => {
     const seen = new Map<string, string>();
     for (const displayState of ['up_to_date', 'overdue', 'failing', 'not_supported', 'not_managed', 'waiting_for_reboot', 'reboot_overdue']) {
@@ -131,6 +142,49 @@ describe('DeviceVendorUpdatesSection', () => {
     answer(statusBody({ displayState: 'failing', status: lastRun({ lastOutcome }) }));
     render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
     expect(within(await section()).getByTestId('vendor-updates-outcome-help')).toHaveTextContent(help);
+  });
+
+  // #12267: the agent refused because the vendor tool is not in manual-updates mode. The
+  // generic tool_unavailable copy would send the tech after a missing tool instead.
+  it.each([
+    ['vendor_schedule_not_manual', /not in manual-updates mode/i, /dcu-cli \/configure -scheduleManual/],
+    ['vendor_schedule_policy_not_manual', /set by policy/i, /policy/i],
+    ['vendor_schedule_unreadable', /schedule unreadable/i, /could not read/i],
+    ['vendor_schedule_policy_unknown', /unrecognised policy/i, /cannot interpret/i],
+    ['vendor_tool_not_installed', /tool not installed/i, /is not installed on this device/i],
+  ])('%s names the cause and the fix, on the last run and in history', async (code, label, help) => {
+    answer(
+      statusBody({
+        displayState: 'failing',
+        status: lastRun({ lastOutcome: 'tool_unavailable', lastErrorCode: code, rebootRequired: false, rebootPendingSince: null }),
+      }),
+      { runs: [run('run-1', { outcome: 'tool_unavailable', errorCode: code, items: [] })], total: 1 },
+    );
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const root = await section();
+    const lastRunBlock = within(root).getByTestId('vendor-updates-last-run');
+    expect(lastRunBlock).toHaveTextContent(label);
+    expect(lastRunBlock).not.toHaveTextContent(/Tool unavailable/);
+    const helpText = within(root).getByTestId('vendor-updates-outcome-help');
+    expect(helpText).toHaveTextContent(help);
+    expect(helpText).not.toHaveTextContent(/could not be fetched/);
+    expect(await within(root).findByTestId('vendor-updates-run-run-1')).toHaveTextContent(label);
+  });
+
+  it('a tool-config code on another outcome keeps that outcome\'s copy', async () => {
+    answer(statusBody({ displayState: 'failing', status: lastRun({ lastOutcome: 'failed', lastErrorCode: 'vendor_schedule_not_manual' }) }));
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const root = await section();
+    expect(within(root).getByTestId('vendor-updates-last-run')).not.toHaveTextContent(/manual-updates mode/);
+    expect(within(root).getByTestId('vendor-updates-outcome-help')).toHaveTextContent(/did not finish/);
+  });
+
+  it('another tool_unavailable code keeps the generic copy', async () => {
+    answer(statusBody({ displayState: 'failing', status: lastRun({ lastOutcome: 'tool_unavailable', lastErrorCode: 'tool_absent' }) }));
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const root = await section();
+    expect(within(root).getByTestId('vendor-updates-last-run')).toHaveTextContent(/Tool unavailable/);
+    expect(within(root).getByTestId('vendor-updates-outcome-help')).toHaveTextContent(/could not be fetched/);
   });
 
   it('a clean outcome adds no help text', async () => {
@@ -353,5 +407,61 @@ describe('DeviceVendorUpdatesSection', () => {
     await userEvent.click(within(root).getByTestId('vendor-updates-refresh'));
     await waitFor(() =>
       expect(within(root).getByTestId('vendor-updates-state').getAttribute('data-state')).toBe('reboot_overdue'));
+  });
+});
+
+// Observe-first (#11065): a vendor canary partner's read-only observations share
+// the history list as `Observed` rows, even before any run has written a status.
+describe('DeviceVendorUpdatesSection: observations', () => {
+  const observed = (id: string, observation: Record<string, unknown> | null, over: Record<string, unknown> = {}) => run(id, {
+    kind: 'observe',
+    observation,
+    outcome: null,
+    toolVersion: null,
+    items: [],
+    ...over,
+  });
+
+  it('loads history for an observe lane with no run on record, and shows an Observed row', async () => {
+    answer(
+      statusBody({ displayState: 'not_managed', lane: 'lenovo', observe: true, status: null }),
+      { runs: [observed('obs-1', { lane: 'lenovo', verdict: 'observed', tools: ['lenovo_client_update', 'lenovo_system_update'], conflicts: [] })], total: 1 },
+    );
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const root = await section();
+    const row = await within(root).findByTestId('vendor-updates-run-obs-1');
+    expect(row).toHaveAttribute('data-kind', 'observe');
+    expect(row).toHaveTextContent('Observed');
+    expect(within(row).getByTestId('vendor-updates-observation-verdict')).toHaveTextContent('Lenovo: read-only check finished');
+    expect(within(row).getByTestId('vendor-updates-observation-tools')).toHaveTextContent('Lenovo.Client.Update, Lenovo System Update');
+  });
+
+  it('a consumer HP reads as unsupported, and no tools found says so', async () => {
+    answer(
+      statusBody({ displayState: 'not_managed', lane: 'hp', observe: true, status: null }),
+      { runs: [observed('obs-2', { lane: 'hp', verdict: 'platform_unsupported', tools: [], conflicts: ['hp_support_assistant'] })], total: 1 },
+    );
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const row = await within(await section()).findByTestId('vendor-updates-run-obs-2');
+    expect(within(row).getByTestId('vendor-updates-observation-verdict')).toHaveTextContent(/HP: this model is not supported/);
+    expect(within(row).getByTestId('vendor-updates-observation-tools')).toHaveTextContent('No vendor tools found');
+  });
+
+  it('a pending observation shows the row with no verdict yet', async () => {
+    answer(
+      statusBody({ displayState: 'not_managed', lane: 'lenovo', observe: true, status: null }),
+      { runs: [observed('obs-3', null, { status: 'pending', completedAt: null })], total: 1 },
+    );
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const row = await within(await section()).findByTestId('vendor-updates-run-obs-3');
+    expect(row).toHaveTextContent('Observed');
+    expect(within(row).queryByTestId('vendor-updates-observation-verdict')).toBeNull();
+  });
+
+  it('without observe and without a run on record, history is not asked for', async () => {
+    answer(statusBody({ displayState: 'not_managed', lane: 'dell', status: null }));
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    await section();
+    expect(fetchMock.mock.calls.some(([path]) => String(path).includes('/history'))).toBe(false);
   });
 });

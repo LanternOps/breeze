@@ -1,50 +1,17 @@
 {
   "configurationPolicies": {
     "assignmentsTab": {
-      "deviceGroup": "Cihaz Grubu",
       "windows": "Windows",
       "macOS": "macOS",
       "linux": "Linux",
-      "failedToFetchAssignments": "Ödevler getirilemedi",
-      "thisPolicyHasNoOrganizationSoAssignment": "Bu politikanın organizasyonu yoktur, dolayısıyla atama hedefleri listelenemez.",
-      "failedToAddAssignment": "Ödev eklenemedi",
-      "failedToRemoveAssignment": "Ödev kaldırılamadı",
-      "assignmentAdded": "Ödev eklendi",
-      "assignmentRemoved": "Ödev kaldırıldı",
       "roleFilter": "Rol Filtresi",
       "optional": "(isteğe bağlı)",
       "noRestrictionAppliesToAllDeviceRoles": "Kısıtlama yok - tüm cihaz rolleri için geçerlidir",
       "oSFilter": "İşletim Sistemi Filtresi",
       "optional2": "(isteğe bağlı)",
       "noRestrictionAppliesToAllOperatingSystems": "Kısıtlama yok - tüm işletim sistemleri için geçerlidir",
-      "priority": "Öncelik",
-      "currentAssignments": "Güncel Ödevler",
-      "noAssignmentsYetAssignThisPolicyTo": "Henüz ödev yok. Bu politikayı yukarıdaki hedeflere atayın.",
-      "level": "Seviye",
-      "target": "Hedef",
-      "priority2": "Öncelik",
-      "filters": "Filtreler",
-      "allOrganizations": "Tüm Organizasyonlar",
       "allDevices": "Tüm cihazlar",
-      "addAssignment": "Ödev Ekle",
-      "level2": "Seviye",
-      "target2": "Hedef",
-      "target3": "Hedef",
-      "search": "Ara...",
-      "loading": "Yükleniyor...",
-      "restrictThisAssignmentToDevicesWithSpecific": "Bu atamayı belirli rollere sahip cihazlarla sınırlandırın. Tüm rollere başvurmak için boş bırakın.",
-      "lowerValuesOverrideHigherOnesWhenMultiple": "Birden fazla politika aynı cihazı aynı düzeyde hedeflediğinde daha düşük değerler daha yüksek değerleri geçersiz kılar. Yazılım politikaları birlikte uygulanır: atama önceliği, geçerli olan diğer yazılım politikalarını kaldırmaz.",
-      "partner": "ortak",
-      "scopeOfTheAssignmentMoreSpecificLevels": "Görevin kapsamı. Daha spesifik düzeyler (cihaz), daha geniş düzeylere (organizasyon) göre önceliklidir.",
-      "organization": "organizasyon",
-      "anOrganizationPolicyAlwaysTargetsItsOwn": "Bir kuruluş politikası her zaman kendi kuruluşunu hedefler. Kapsamı daha da genişletmek için daha dar bir düzey (site, cihaz grubu, cihaz) seçin.",
-      "thisOrganization": "Bu kuruluş",
-      "selectATarget": "Bir hedef seçin...",
-      "noTargetsAvailable": "Hedef yok",
-      "noMatchesFound": "Eşleşme bulunamadı",
-      "assigning": "Atanıyor...",
-      "assign": "Ata",
-      "failedToLoadTargetsHttp": "Hedefler yüklenemedi (HTTP {{status}})"
+      "restrictThisAssignmentToDevicesWithSpecific": "Bu atamayı belirli rollere sahip cihazlarla sınırlandırın. Tüm rollere başvurmak için boş bırakın."
     },
     "breezeDefaultsPage": {
       "receivedAnInvalidResponseFromTheServer": "Sunucudan geçersiz bir yanıt alındı.",
@@ -68,76 +35,42 @@
       "check": "Kontrol et",
       "lastChecked": "Son Kontrol Edildi",
       "noComplianceResultsYetAssignThisPolicy": "Henüz uyumluluk sonucu yok. Bu politikayı cihazlara atayın ve uyumluluk kuralları ekleyin; durum bir sonraki değerlendirmeden sonra görünür.",
-      "summary": "{{total}} sonuçlarının ilk {{shown}}'si gösteriliyor — aşağıdaki özet yalnızca bu sayfayı yansıtmaktadır."
-    },
-    "configPolicyCreatePage": {
-      "selectAnOrganizationForThisPolicy": "Bu politika için bir kuruluş seçin.",
-      "failedToCreatePolicy": "Politika oluşturulamadı",
-      "configurationPolicies": "Yapılandırma Politikaları",
-      "newPolicy": "Yeni Politika",
-      "newConfigurationPolicy": "Yeni Yapılandırma Politikası",
-      "howWouldYouLikeToConfigureThis": "Bu politikayı nasıl yapılandırmak istersiniz?",
-      "configureNew": "Yeni Yapılandır",
-      "startFreshWithCustomSettingsForEach": "Her özellik için özel ayarlarla yeni bir başlangıç yapın",
-      "linkToExisting": "Mevcut Bağlantı",
-      "useAnotherPolicyAsTheMasterBaseline": "Ana temel olarak başka bir politika kullanın",
-      "newConfigurationPolicy2": "Yeni Yapılandırma Politikası",
-      "masterPolicy": "Ana Politika",
-      "selectTheConfigurationPolicyToUseAs": "Temel olarak kullanılacak yapılandırma ilkesini seçin. Özellik başına ayrı ayarları geçersiz kılabilirsiniz.",
-      "policyDetails": "Politika Ayrıntıları",
-      "eGStandardWorkstationPolicy": "ör. Standart İş İstasyonu Politikası",
-      "optionalDescriptionOfWhatThisPolicyConfigures": "Bu politikanın neyi yapılandırdığına ilişkin isteğe bağlı açıklama",
-      "scope": "Kapsam",
-      "partnerLibrary": "İş ortağı kitaplığı",
-      "assignToOrganizationsAfterCreating": "(oluşturduktan sonra kuruluşlara atayın)",
-      "aSpecificOrganization": "Belirli bir kuruluş",
-      "selectAnOrganization": "Bir kuruluş seçin",
-      "createAReusablePolicyOwnedByYour": "Partnerinize ait yeniden kullanılabilir bir politika oluşturun. Politikanın Kuruluşlar sekmesinde atanana kadar hiçbir kuruluş için geçerli değildir. Yedekleme ayarları iş ortağına ait politikalarda kullanılamaz.",
-      "new": "yeni",
-      "linked": "bağlantılı",
-      "createAPolicyLinkedToAnExisting": "Mevcut bir ana öğeye bağlı bir ilke oluşturun.",
-      "createANewConfigurationPolicyToBundle": "Özellik ayarlarını bir araya getirmek için yeni bir yapılandırma ilkesi oluşturun.",
-      "name": "isim",
-      "description": "açıklama",
-      "status": "durumu",
-      "partner": "ortak",
-      "organization": "organizasyon",
-      "policyOwnerOrgSelect": "politika sahibi-kuruluş-seçimi",
-      "creating": "Oluşturuluyor...",
-      "createPolicy": "Politika Oluştur",
-      "policyCreated": "Politika oluşturuldu"
+      "summary": "{{total}} sonuçlarının ilk {{shown}}'si gösteriliyor — aşağıdaki özet yalnızca bu sayfayı yansıtmaktadır.",
+      "notCollectedProbeLimit": "Toplanmadı (yoklama sınırı)",
+      "notCollectedProbeLimitHint": "Bu kuruluşun uyumluluk yoklama listesi dolu, bu nedenle buradaki en az bir denetim toplanmıyor. Listede yer açılana kadar değerlendirilmez, uyarı oluşturmaz ve düzeltilmez."
     },
     "configPolicyDetailPage": {
       "archived": "Arşivlendi",
       "failedToFetchPolicy": "Politika getirilemedi",
       "failedToFetchFeatures": "Özellikler getirilemedi",
       "failedToUpdatePolicy": "Politika güncellenemedi",
-      "overview": "Genel Bakış",
       "complianceStatus": "Uyumluluk Durumu",
-      "assignments": "Ödevler",
       "loadingPolicy": "Politika yükleniyor...",
       "backToList": "Listeye dön",
       "configurationPolicies": "Yapılandırma Politikaları",
       "policyDetails": "Politika Ayrıntıları",
-      "archived2": "Arşivlendi",
-      "inheritingFrom": "Şuradan devralınıyor:",
-      "overrideIndividualTabsToCustomizeSettings": "— Ayarları özelleştirmek için ayrı ayrı sekmeleri geçersiz kılın",
-      "isnTAvailableOnPartnerWidePolicies": ", iş ortağı çapındaki politikalarda kullanılamaz",
-      "configureThisFeatureOnAnOrganizationScoped": "Bu özelliği kuruluş kapsamlı bir ilkede yapılandırın.",
+      "inheritingFrom": "Dayandığı politika:",
       "thisPolicyStillCarriesAnExisting": "Bu politika hâlâ mevcut bir politikayı taşımaktadır",
       "configurationThatWillNeverBeApplied": "hiçbir zaman uygulanmayacak yapılandırma.",
       "policy": "Politika",
-      "overview2": "genel bakış",
       "saving": "Kaydediliyor...",
       "saveChanges": "Değişiklikleri Kaydet",
-      "parentPolicy": "ebeveyn politikası",
       "removing": "Kaldırılıyor...",
       "removeConfiguration": "Yapılandırmayı kaldır",
-      "complianceStatus2": "compliance_status",
-      "assignments2": "ödevler",
       "managedByYourMsp": "MSP'niz tarafından yönetiliyor",
-      "inheritedByPolicies_one": "{{count}} politika bundan devralıyor",
-      "inheritedByPolicies_other": "{{count}} politika bundan devralıyor"
+      "inheritedByPolicies_one": "{{count}} politikanın üst politikası",
+      "inheritedByPolicies_other": "{{count}} politikanın üst politikası",
+      "appliesToDrawerTitle": "Uygulandığı yer",
+      "detailsSaved": "Politika ayrıntıları kaydedildi",
+      "refreshAppliesToFailed": "Bu politikanın uygulandığı yer yenilenemedi. Görmek için sayfayı yeniden yükleyin.",
+      "appliesToCloseBlocked": "Önce değişikliklerinizi uygulayın veya atın.",
+      "gatedFeatureUnavailable": "{{feature}} bu politikada kullanılamaz",
+      "gatedFeatureReason": "{{feature}} bir kuruluşun kendi hesapları ve hizmetleriyle çalışır, bu yüzden yalnızca o kuruluşun yönettiği bir politika bunu ayarlayabilir. Bu politika MSP'niz tarafından yönetiliyor.",
+      "unsavedLeaveConfirm": "Bu politikada kaydedilmemiş değişiklikleriniz var. Çıkıp bunları atmak istiyor musunuz?",
+      "discardChangesTitle": "Kaydedilmemiş değişiklikler atılsın mı?",
+      "discardChangesMessage": "{{feature}} üzerindeki değişiklikleriniz kaydedilmedi. Bunları atın ya da kalıp önce kaydedin.",
+      "discardChanges": "At",
+      "stayOnFeature": "Kal"
     },
     "configPolicyList": {
       "archived": "Arşivlendi",
@@ -149,22 +82,26 @@
       "archived2": "Arşivlendi",
       "features": "Özellikler",
       "noPoliciesFoundTryAdjustingYourSearch": "Politika bulunamadı. Aramanızı ayarlamayı deneyin.",
-      "noPoliciesYet": "Henüz yapılandırma politikası yok. Bir tane oluşturun, ardından kuruluşlara, sitelere veya cihazlara atayın.",
-      "partnerWidePolicyAppliesToEveryOrganization": "İş ortağı çapında politika — her kuruluş için geçerlidir",
-      "allOrgs": "İş ortağı çapında",
+      "noPoliciesYet": "Henüz yapılandırma politikası yok. Bir tane oluşturun, ardından nereye uygulanacağını seçin.",
       "page": "Sayfa",
       "of2": "arasında",
       "itsOwningOrganization": "kendi sahibi kuruluş",
-      "organizationPolicyTitle": "Organizasyon politikası — yalnızca {{organization}} için geçerlidir",
-      "summary": "{{filtered}} / {{total}} politikaları",
+      "rangeSummary": "{{from}}-{{to}} / {{total}} politika",
+      "organizationFilterLabel": "Kuruluş",
+      "allOrganizations": "Tüm kuruluşlar",
+      "notAppliedFilterLabel": "Uygulanmıyor",
       "inheritsBadge": "Devralıyor",
       "statusFilterLabel": "Durum",
-      "partnerPolicy": "İş ortağı",
-      "partnerPolicyAppliesOnlyWhereAssigned": "İş ortağı politikası — yalnızca atandığı yerde geçerlidir. İş ortağı çapında olması için tüm kuruluşlara atayın."
+      "appliesToHeader": "Uygulandığı yer",
+      "managedByOrganization": "Yöneten: {{organization}}",
+      "notAppliedChip": "Uygulanmıyor",
+      "inUseChip_one": "{{count}} politika aracılığıyla kullanımda",
+      "inUseChip_other": "{{count}} politika aracılığıyla kullanımda"
     },
     "configurationPoliciesPage": {
       "failedToFetchConfigurationPolicies": "Yapılandırma politikaları getirilemedi",
       "failedToDeletePolicy": "Politika silinemedi",
+      "orgFilterForbidden": "Bu kuruluşu filtre olarak kullanamazsınız. Başka bir kuruluş seçin.",
       "loadingConfigurationPolicies": "Yapılandırma politikaları yükleniyor...",
       "tryAgain": "Tekrar deneyin",
       "configurationPolicies": "Yapılandırma Politikaları",
@@ -178,31 +115,6 @@
       "delete": "sil",
       "deleting": "Siliniyor...",
       "deleteBlockedByChildren": "Önce bundan devralan politikaları silin:"
-    },
-    "organizationScopePanel": {
-      "failedToLoadAssignments": "Ödevler yüklenemedi",
-      "failedToLoadOrganizations": "Kuruluşlar yüklenemedi",
-      "failedToRemove": "Kaldırılamadı",
-      "failedToRemove2": "Kaldırılamadı",
-      "failedToAssignAllOrgs": "Tüm kuruluşlar atanamadı",
-      "failedToRemove3": "Kaldırılamadı",
-      "failedToNarrow": "daraltılamadı",
-      "failedToAssignOrg": "Kuruluş atanamadı",
-      "organizations": "Kuruluşlar",
-      "thisPartnerLibraryPolicyAppliesOnlyTo": "Bu ortak kütüphane politikası yalnızca seçtiğiniz kuruluşlar için geçerlidir.",
-      "filtersApplyOnAssign": "Bu filtreler aşağıda atama yaptığınızda geçerli olur. Boş, her rol ve her işletim sistemi anlamına gelir. Bir atamanın filtrelerini değiştirmek için kapatıp yeniden açın.",
-      "allOrganizationsPartnerWide": "Tüm kuruluşlar (iş ortağı çapında)",
-      "allOrganizationsPartnerWide2": "Tüm kuruluşlar (iş ortağı çapında)",
-      "assigned": "Atandı",
-      "searchOrganizations": "Arama kuruluşları...",
-      "searching": "Aranıyor…",
-      "noOrganizationsMatchYourSearch": "Aramanızla eşleşen kuruluş yok.",
-      "appliedToAllOrganizationsUncheckAllOrganizations": "Tüm kuruluşlara uygulanır. Bir alt küme seçmek için \"Tüm kuruluşlar\" seçeneğinin işaretini kaldırın.",
-      "polite": "kibar",
-      "loading": "Yükleniyor…",
-      "loadMoreOrganizations": "Daha fazla kuruluş yükle",
-      "appliedToAllOrgs": "Politika artık tüm kuruluşlara uygulanıyor",
-      "removedFromAllOrgs": "Politika artık tüm kuruluşlara uygulanmıyor"
     },
     "featureTabs": {
       "automationTab": {
@@ -228,6 +140,7 @@
         "weeklySunday": "Haftalık (Pazar)",
         "deviceOffline": "Cihaz Çevrimdışı",
         "deviceOnline": "Cihaz Çevrimiçi",
+        "deviceEnrolled": "Cihaz kaydedildi",
         "alertTriggered": "Uyarı Tetiklendi",
         "alertResolved": "Uyarı Çözümlendi",
         "complianceFailed": "Uyumluluk Başarısız",
@@ -300,8 +213,8 @@
         "sat": "Cumartesi",
         "amazonS3S3Compatible": "Amazon S3 / S3 Uyumlu",
         "aWSS3MinIOWasabiBackblazeB2": "AWS S3, MinIO, Wasabi, Backblaze B2",
-        "localNetworkPath": "Yerel / Ağ Yolu",
-        "localDiskNASOrUNCShare": "Yerel disk, NAS veya UNC paylaşımı",
+        "localDiskDestination": "Yerel disk",
+        "localDiskOnDeviceDescription": "Cihaza bağlı bir diskte ayrılmış dizin",
         "tempFiles": "Geçici dosyalar",
         "logFiles": "Günlük dosyaları",
         "nodeModules": "Düğüm modülleri",
@@ -368,8 +281,8 @@
         "httpsS3UsWest002Backblazeb2Com": "https://s3.us-west-002.backblazeb2.com",
         "forMinIOWasabiBackblazeB2Etc": "MinIO, Wasabi, Backblaze B2 vb. için.",
         "backupPath": "Yedekleme Yolu",
-        "varBackupsBreezeOrNasBackups": "/var/backups/breeze veya \\\\\\\\nas\\\\backups",
-        "localDiskPathMountedNASOrUNC": "Yerel disk yolu, takılı NAS veya UNC ağ paylaşımı. Yol, aracı tarafından erişilebilir olmalıdır.",
+        "localPathExample": "/var/backups/breeze veya D:\\BreezeBackups",
+        "localPathAttachedDiskHelp": "Cihaza bağlı bir diskte, yalnızca aracı hizmet hesabının erişebildiği ayrılmış bir dizin. Ağ paylaşımları (eşlenmiş ağ sürücüleri dahil SMB veya NAS paylaşımları) desteklenmez; cihaz dışı kopyalar için bir S3 hedefi kullanın.",
         "backupPaths": "Yedekleme Yolları",
         "directoriesAndFilesToIncludeInBackups": "Yedeklemelere eklenecek dizinler ve dosyalar. Aracılar bu yolları atanan her cihazda yedekler.",
         "cUsersOrHomeOrEtc": "C:\\Users veya /home veya /etc",
@@ -384,6 +297,7 @@
         "retentionPolicy": "Saklama Politikası",
         "retentionDays": "Saklama Günleri",
         "maxVersions": "Maksimum Sürümler",
+        "retentionNotSet": "Ayarlanmadı",
         "gFSRetention": "GFS'nin Saklanması",
         "keepLongerRunningRestorePointsForGrandfather": "Büyükbaba-baba-oğul saklama için daha uzun süre çalışan geri yükleme noktalarını koruyun.",
         "dailyRetentionBelowFloor": "Günlük saklama süresi {{gfsDays}} gün olarak ayarlandı, bu {{effectiveDays}} günlük saklama tabanından daha kısa. Bu anlık görüntünün son kullanma tarihi {{gfsDays}} değil {{effectiveDays}} gün olarak ayarlanır -- son kullanma tarihi hiçbir zaman tabanın altına inmez. Ayrı bir maksimum sürüm sınırı yine de eski anlık görüntüleri daha erken kaldırabilir.",
@@ -436,6 +350,7 @@
         "testing2": "Test ediliyor...",
         "connected": "Bağlandı",
         "failed2": "Başarısız",
+        "notTestedHere": "Burada test edilmedi",
         "test": "Testi",
         "off": "kapalı",
         "s3Prefix": "s3Öneki",
@@ -688,13 +603,25 @@
         "providerLimit": "{{max}} ek sağlayıcıdan {{total}} tanesi"
       },
       "featureTabShell": {
-        "override": "Geçersiz kıl",
-        "revertToParent": "Ebeveyne Geri Dön",
+        "unlockAction": "Bu politika için değiştir",
+        "unlockedHint": "Bu politika için değiştiriliyor. Kaydet'e basana kadar hiçbir şey kaydedilmez.",
+        "revertToParent": "Üst politikaya sıfırla",
         "saving": "Kaydediliyor...",
-        "revertConfirmTitle": "Üst ilkeye geri dönülsün mü?",
-        "revertConfirmMessage": "Bu işlem bu ilkedeki {{feature}} geçersiz kılmasını siler. Ayarları kaybolur ve bu ilkeyi kullanan tüm cihazlarda üst ilkenin ayarları geçerli olur. Bu işlem geri alınamaz.",
+        "notSaved": "Kaydedilmedi: {{reason}}",
+        "saveBlocked": "Kaydedilmedi. Vurgulanan sorunu düzeltip tekrar deneyin.",
+        "revertConfirmTitle": "Üst politikaya sıfırlansın mı?",
+        "revertConfirmMessage": "Bu işlem, bu politikanın kendi {{feature}} ayarlarını siler ve bunun yerine üst politikanın ayarları geçerli olur. Bu işlem geri alınamaz.",
         "removeConfirmTitle": "Bu yapılandırma kaldırılsın mı?",
-        "removeConfirmMessage": "Bu işlem {{feature}} yapılandırmasını bu ilkeden siler. Ayarları kaybolur ve özellik bu ilkeyi kullanan tüm cihazlara uygulanmayı bırakır. Bu işlem geri alınamaz."
+        "removeConfirmMessage": "Bu işlem, {{feature}} ayarlarını bu politikadan siler ve özellik Ayarlanmadı durumuna döner. Bu işlem geri alınamaz.",
+        "badgeSavedNotDeployed": "Kaydedildi (dağıtılmadı)",
+        "saveWithReach": "Kaydet · {{reach}}",
+        "removeImpactReaches": "Bu politikanın kapsamı: {{devices}}. Bu cihazlarda {{feature}} artık bu politika tarafından ayarlanmıyor.",
+        "removeImpactInUse": "Bu politikaya dayanan politikalar, kendi ayarlarını yapmadıkça {{feature}} ayarını bundan devralmayı bırakır: {{policies}}, {{devices}}.",
+        "resetImpactReaches": "Bu politikanın kapsamı: {{devices}}. Bu cihazlar bunun yerine üst politikanın {{feature}} ayarlarını alır.",
+        "resetImpactInUse": "Bu politikaya dayanan politikalar, kendi ayarlarını yapmadıkça bunun yerine üst politikanın {{feature}} ayarlarını bu politika üzerinden alır: {{policies}}, {{devices}}.",
+        "impactNoDeviceNow": "Şu an hiçbir cihaz değişmiyor: bu politika etkin değil ve hiçbir politika buna dayanmıyor.",
+        "fromParentPolicy": "{{policy}} politikasından",
+        "openParent": "Aç"
       },
       "helperTab": {
         "deployBreezeAssistToDevices": "Cihazlara Breeze Assist'i dağıtın",
@@ -724,7 +651,24 @@
         "endpointMessaging": "Uç nokta mesajları",
         "endpointMessagingHelp": "Teknisyenlerin cihazdaki kişiye mesaj göndermesini sağlar.",
         "allowUserReply": "Kullanıcının yanıtlarına izin ver",
-        "allowUserReplyHelp": "Cihazdaki kişinin, teknisyenin başlattığı bir sohbette yanıt vermesine izin verir. Kapalıyken sohbetler tek yönlüdür."
+        "allowUserReplyHelp": "Cihazdaki kişinin, teknisyenin başlattığı bir sohbette yanıt vermesine izin verir. Kapalıyken sohbetler tek yönlüdür.",
+        "brandingTitle": "Helper markalaması",
+        "brandingHelp": "Helper'da gösterilen metinler ve renkler. Devralmak için alanı boş bırakın. Logolar, bağlantılar ve özel stiller desteklenmez.",
+        "brandingDisplayName": "Görünen ad",
+        "brandingCompanyName": "Şirket adı",
+        "brandingWelcomeTitle": "Karşılama başlığı",
+        "brandingWelcomeMessage": "Karşılama mesajı",
+        "brandingSupportLabel": "Destek etiketi",
+        "brandingPortalLabel": "Portal etiketi",
+        "brandingPrimaryColor": "Ana renk",
+        "brandingAccentColor": "Vurgu rengi",
+        "brandingInheritedFromParent": "Üst ilkeden devralındı: {{value}}",
+        "brandingBlankUsesDefault": "Boş bırakılırsa Breeze varsayılanı kullanılır.",
+        "brandingCharCount": "{{used}} / {{max}}",
+        "brandingErrorTooLong": "En fazla {{max}} karakter kullanın.",
+        "brandingErrorControl": "Kontrol veya görünmez biçimlendirme karakterlerini kaldırın.",
+        "brandingErrorColor": "#RRGGBB biçiminde bir renk kullanın, örneğin #1A3C8F.",
+        "brandingErrorContrast": "Bu renk Helper arka planında zor okunuyor. Daha koyu veya daha açık bir renk seçin."
       },
       "inlineEntityPicker": {
         "search": "Ara...",
@@ -775,8 +719,10 @@
         "notifyOnEnd": "Sonunda bildir",
         "sendNotificationWhenWindowCloses": "Pencere kapatıldığında bildirim gönder.",
         "notifyOnEnd2": "notifyOnEnd",
-        "weeklyOpensEverySunday": "Haftalık pencereler, seçilen saat diliminde her pazar başlangıç saatinde açılır.",
-        "monthlyOpensOnTheFirst": "Aylık pencereler, seçilen saat diliminde her ayın 1'inde başlangıç saatinde açılır."
+        "dayOfWeek": "Haftanın günü",
+        "dayOfWeekHint": "Her haftalık pencerenin açıldığı gün, seçilen saat diliminde.",
+        "dayOfMonth": "Ayın günü",
+        "dayOfMonthHint": "Her aylık pencerenin açıldığı gün, seçilen saat diliminde. O günü olmayan bir ayda pencere ayın son gününde açılır."
       },
       "monitorsTab": {
         "agentCollectionTitle": "Aracı toplama",
@@ -793,6 +739,7 @@
         "overridesLabel": "Geçersiz kılmalar:",
         "failedToLoadMonitors": "İzleyiciler yüklenemedi",
         "createMonitor": "Monitör oluştur",
+        "helpText": "Monitör tanımları Uyarılar > Monitörler altında bulunur. Bu sekme, bu ilkeye hangi monitörlerin uygulanacağını seçer ve bir monitörün değerini geçersiz kılabilir.",
         "notAttachable": "Bu monitör bu ilkeye eklenemez. İş ortağına ait ilkeler yalnızca iş ortağı genelindeki monitörleri kullanabilir.",
         "monitorDeleted": "Monitör silindi",
         "recommended": {
@@ -839,7 +786,6 @@
         "failedToLoadUpdateRings": "Güncelleme halkaları yüklenemedi",
         "patchSettingsSaved": "Yama ayarları kaydedildi",
         "patchSettingsRemoved": "Yama ayarları kaldırıldı",
-        "patchSettingsOverridden": "Yama ayarları geçersiz kılındı",
         "revertedToInheritedPatchSettings": "Devralınan yama ayarlarına geri dönüldü",
         "approvalRing": "Onay Yüzüğü",
         "selectWhichUpdateRingGovernsPatchApprovals": "Bu politika için yama onaylarını hangi güncelleme halkasının yöneteceğini seçin. Yalnızca manuel onaylar için boş bırakın.",
@@ -1154,7 +1100,7 @@
         "and": "...ve",
         "more": "daha fazla",
         "addSoftwarePolicy": "Yazılım politikası ekle",
-        "policiesApplyTogether": "Bağlı tüm yazılım politikaları, daha geniş kapsamlı atamalardan devralınanlar da dahil olmak üzere birlikte uygulanır. Bir politika eklemek başka bir yazılım politikasının yerini almaz."
+        "policiesApplyTogether": "Birleşik yazılım politikalarını etkinleştiren kuruluşlarda, daha geniş kapsamlı atamalardan devralınanlar da dahil olmak üzere bağlı politikalar birlikte uygulanır."
       },
       "vulnerabilityTab": {
         "enableVulnerabilityScanning": "Güvenlik açığı taramasını etkinleştir",
@@ -1179,9 +1125,112 @@
         "aboutTitle": "Sistem Geri Yükleme hakkında",
         "aboutBody": "Yalnızca Windows cihazlar için geçerlidir. Sistem Geri Yükleme sistem dosyalarını, kayıt defterini, yüklü programları ve ayarları kapsar. Bir yedekleme değildir ve kişisel dosyaları kapsamaz. Windows varsayılan olarak 24 saatte en fazla bir geri yükleme noktası oluşturulmasına izin verir; oluşturulan bir nokta daha sonra Windows tarafından kaldırılabilir veya kullanılamaz hale gelebilir."
       },
+      "wakeOnLanTab": {
+        "title": "Wake-on-LAN",
+        "description": "Çevrimdışı bir cihaz için Uyandır düğmesinin ne zaman gösterileceğini seçin.",
+        "platformDefaultNote": "Atanmış bir ilke yok. Platform varsayılanı: Uyandır düğmesi çevrimdışı her cihazda görünür.",
+        "modeTitle": "Uyandır düğmesi ne zaman görünür",
+        "mode": {
+          "always": "Her zaman",
+          "alwaysHelp": "Çevrimdışı her cihazda Uyandır düğmesini göster. Art arda zaman aşımına uğrayan cihazlar aşağıda işaretlenir ancak asla gizlenmez.",
+          "verified": "Yalnızca hazır olduğu doğrulandığında",
+          "verifiedHelp": "Uyandır düğmesini yalnızca hazır bildiren veya önceki bir uyandırmayla çevrimiçi olduğu kanıtlanan cihazlar için göster. Diğer cihazlara bir kez test uyandırması gönderilebilir."
+        },
+        "verifiedWarning": "Bu modda Uyandır düğmesi, bir cihazda uyandırma kanıtlanana (önceki bir uyandırmanın çevrimiçi olmasıyla) veya cihaz hazır bildirene kadar gizli kalır. Başlangıçta düğme çoğu cihazda gizli olur.",
+        "aboutTitle": "Bu ayar hakkında",
+        "aboutBody": "Bu ilke yalnızca Uyandır düğmesinin ne zaman görüneceğine karar verir. Breeze her cihazın Wake-on-LAN hazırlığını okur ancak BIOS, ağ bağdaştırıcısı veya Windows ayarlarını değiştirmez.",
+        "panel": {
+          "title": "Cihaz durumu",
+          "description": "Bu ilkenin yönettiği cihazların hazırlığı.",
+          "advisory": "Dizüstü bilgisayarlar yalnızca elektrik şebekesine bağlıyken uyanır ve Modern Standby desteği modele göre değişir; hazır görünen bir dizüstü yine de çevrimiçi olmayabilir.",
+          "cappedNote": "Bu ilkenin eriştiği ilk {{scanned}} cihaz gösteriliyor. Sayılar yalnızca bu cihazları kapsar.",
+          "chipAll": "Tümü ({{count}})",
+          "loading": "Cihaz durumu yükleniyor...",
+          "loadFailed": "Cihaz durumu yüklenemedi.",
+          "empty": "Bu ilkeye bağlı eşleşen cihaz yok.",
+          "noAttempts": "Uyandırma denemesi yok",
+          "flagged": "İşaretlendi: art arda {{count}} zaman aşımı",
+          "testWake": "Test uyandırması gönder",
+          "allowAgain": "Yeniden uyandırmaya izin ver",
+          "testWakeSent": "{{host}} cihazına test uyandırması gönderildi.",
+          "allowedAgain": "{{host}} yeniden uyandırılabilir.",
+          "actionFailed": "İşlem başarısız oldu. Yeniden deneyin.",
+          "previous": "Önceki",
+          "next": "Sonraki",
+          "pageOf": "Sayfa {{page}} / {{pages}}",
+          "columns": {
+            "device": "Cihaz",
+            "state": "Durum",
+            "reasons": "Nedenler",
+            "hardware": "Donanım",
+            "lastAttempt": "Son deneme",
+            "actions": "İşlemler"
+          },
+          "states": {
+            "ready": "Hazır",
+            "needs_reboot": "Yeniden başlatma gerekli",
+            "not_configured": "Yapılandırılmamış",
+            "apply_failed": "Uygulama başarısız",
+            "firmware_protected": "Üretici yazılımı korumalı",
+            "unproven": "Kanıtlanmamış",
+            "no_wired_adapter": "Kablolu bağdaştırıcı yok",
+            "unsupported_vm": "Sanal makine",
+            "unsupported_os": "Desteklenmeyen işletim sistemi",
+            "agent_update_required": "Aracı güncellemesi gerekli",
+            "no_data": "Henüz veri yok"
+          },
+          "reasons": {
+            "virtual_machine": "Sanal makine",
+            "no_wired_adapter": "Kablolu ağ bağdaştırıcısı yok",
+            "fast_startup_enabled": "Hızlı Başlatma açık",
+            "fast_startup_unknown": "Hızlı Başlatma durumu bilinmiyor",
+            "nic_magic_packet_disabled": "Bağdaştırıcının magic packet ile uyandırması kapalı",
+            "nic_magic_packet_unknown": "Magic packet ile uyandırma durumu bilinmiyor",
+            "nic_unreadable": "Kablolu bir bağdaştırıcı var ancak okunamadı",
+            "nic_cmdlets_unavailable": "Bu cihazda ağ bağdaştırıcısı ayarları okunamıyor",
+            "nic_eee_enabled": "Energy-Efficient Ethernet açık",
+            "firmware_adapter_unavailable": "Üretici yazılımı ayarları henüz okunamıyor",
+            "nic_eee_unknown": "Energy-Efficient Ethernet durumu bilinmiyor",
+            "firmware_wake_on_lan_not_lan_only": "BIOS Wake on LAN yalnızca LAN olarak ayarlı değil",
+            "firmware_deep_sleep_enabled": "BIOS Derin Uyku Denetimi açık",
+            "firmware_setting_unrecognised": "Breeze'in denetlediği bir BIOS ayarı bu modelde tanınmadı",
+            "firmware_value_not_allowed": "Bu model Breeze'in gerektirdiği BIOS değerine izin vermiyor",
+            "firmware_value_unrecognised": "Breeze'in denetlediği bir BIOS değeri tanınmadı",
+            "firmware_unreadable": "BIOS ayarları okunamadı",
+            "firmware_interface_unavailable": "Bu model BIOS ayarlarını Windows'a sunmuyor",
+            "vendor_observe_only": "Üretici yazılımı gözlemleniyor (salt okunur)"
+          },
+          "attempts": {
+            "pending": "Beklemede",
+            "sent": "Gönderildi",
+            "send_failed": "Gönderim başarısız",
+            "came_online": "Çevrimiçi oldu",
+            "timed_out": "Zaman aşımı",
+            "unknown": "Bilinmiyor",
+            "refused": "Reddedildi"
+          },
+          "observing": "Gözlemleniyor {{vendor}}: {{interface}}",
+          "observingWithCode": "Gözlemleniyor {{vendor}}: {{interface}} ({{code}})",
+          "observeInterfaces": {
+            "present": "arayüz mevcut",
+            "absent": "arayüz mevcut değil",
+            "access_denied": "erişim reddedildi",
+            "error": "okuma hatası"
+          }
+        }
+      },
       "containmentTab": {
         "title": "Sınırlama",
         "description": "Yalıtılmış bir cihazın hâlâ erişebileceği ek hedefler. Breeze kontrol düzlemine her zaman izin verilir.",
+        "deadManLabel": "Dead-man ile serbest bırakma",
+        "deadManOff": "Kapalı",
+        "deadMan15": "15 dakika",
+        "deadMan30": "30 dakika",
+        "deadMan60": "1 saat",
+        "deadMan240": "4 saat",
+        "deadMan1440": "24 saat",
+        "deadManCustom": "{{minutes}} dakika",
+        "deadManHelp": "Ayarlandığında, Breeze'e bu süre boyunca ulaşamayan yalıtılmış bir cihaz kendini serbest bırakır ve bir öz-serbest bırakma bildirir; cihaz yeniden yalıtılmadan önce bunun onaylanması gerekir. Bunu yalnızca erişilebilirlik, kısıtlamadan daha önemliyse kullanın: cihazı bu süre boyunca Breeze'den koparan her şey, Breeze tarafındaki bir kesinti dahil, cihazı serbest bırakır ve aynı anda bağlantısını kaybeden tüm yalıtılmış cihazlar birlikte serbest kalır. Yalnızca bunu destekleyen aracılar için geçerlidir; diğerleri bu olmadan yalıtır.",
         "empty": "Ek hedef yok. Yalıtılmış bir cihaz yalnızca Breeze kontrol düzlemine erişir.",
         "addRow": "Hedef ekle",
         "removeRow": "{{index}}. hedefi kaldır",
@@ -1261,6 +1310,8 @@
         "blockedLabel": "Engellenen güncellemeler",
         "blockedPlaceholder": "Güncelleme kimlikleri, virgülle ayrılmış",
         "blockedHelp": "Breeze burada listelenen bir güncellemeyi asla yüklemez.",
+        "blockedUnsupported": "{{vendor}}, güncellemelerin tek tek engellenmesini desteklemez. Güncellemelerini durdurmak için kategoriyi veya üreticiyi kapatın.",
+        "blockedStoredUnsupported": "Bu ilke {{vendor}} güncellemelerini ({{ids}}) engelliyor. {{vendor}} bunu desteklemediği için bu ilkeyle hiçbir {{vendor}} güncellemesi çalışmaz. Kaydetmek engellenen güncellemeleri kaldırır.",
         "executeRequired": "Üretici güncellemelerini açmak, kategori eklemek, gece yeniden başlatmalarını açmak veya bir güncellemenin engelini kaldırmak için devices.execute izni ve MFA gerekir. Bu izne sahip birinden bu değişikliği kaydetmesini isteyin.",
         "gateClosedRefusal": "Seçilen güncelleme kategorilerinden biri henüz kullanılamıyor, bu nedenle ilke kaydedilmedi. Kategoriyi kaldırıp yeniden kaydedin.",
         "invalid": "Zamanlamayı kontrol edin: pencere 1 ile 8 tam saat arasında, telafi 0 ile 14 gece arasında olmalı ve başlangıç saati HH:MM biçiminde olmalıdır.",
@@ -1287,7 +1338,7 @@
         "binaryMissing": "Yerleşik paketin dağıtılabilir bir yükleyicisi olana kadar şu sağlayıcı açılamaz: {{vendors}}. En son sürüm, yükleme bağımsız değişkenleri SITE_TOKEN={s1_site_token} içeren bir Windows MSI olmalıdır. Bunu paketin Sürümler sekmesinde düzeltin, ardından tekrar kaydedin.",
         "binaryMissingLink": "Sürümler sekmesini aç",
         "platformMacosUnsupported": "macOS: desteklenmiyor.",
-        "sentinelOneMsiNote": "Önce SentinelOne MSI dosyasını, yükleme bağımsız değişkenleri SITE_TOKEN={s1_site_token} içerecek şekilde yerleşik SentinelOne paketinin Sürümler sekmesine ekleyin. Breeze yükleyiciyi sağlamaz ve dosya eklenene kadar SentinelOne açılamaz.",
+        "sentinelOneMsiNote": "Önce yerleşik SentinelOne paketinin Sürümler sekmesinden SentinelOne MSI dosyasını yükleyin. SITE_TOKEN={s1_site_token} /q /NORESTART değerini kullanmak için kurulum bağımsız değişkenlerini boş bırakın. Breeze yükleyiciyi sağlamaz ve SentinelOne, yükleyici gelene kadar etkinleştirilemez.",
         "catalogMissingBuiltin": "{{vendors}} henüz bu iş ortağının yazılım kataloğunda değil. Yazılım → Katalog → Yerleşik paketler bölümünden ekleyin, ardından yeniden kaydedin.",
         "catalogMissingBuiltinLink": "Yerleşik paketleri aç",
         "dnsBuiltinNote": "Önce {{vendor}} istemcisini Yazılım → Katalog → Yerleşik paketler bölümünden bu iş ortağının yazılım kataloğuna ekleyin; orada olmadan etkinleştirilemez.",
@@ -1323,22 +1374,380 @@
         "body": "Bu koşullar hem bağlı bir monitör hem de eski bir kural veya izleme olarak mevcut: {{names}}"
       }
     },
-    "partnerGroupAssignment": {
-      "title": "Cihaz grupları (tüm kuruluşlar)",
-      "description": "İş ortağı genelindeki bir cihaz grubunu hedefleyin. Grup ataması cihaz grubu düzeyinde uygulanır; bu nedenle diğer ilkelerin kuruluş ve site düzeyindeki atamalarından önceliklidir.",
-      "selectGroup": "Bir cihaz grubu seçin",
-      "assign": "Ata",
-      "remove": "Kaldır",
-      "assigned": "Cihaz grubu atandı",
-      "removed": "Cihaz grubu ataması kaldırıldı",
-      "failedToLoad": "Cihaz grupları yüklenemedi",
-      "failedToAssign": "Cihaz grubu atanamadı",
-      "failedToRemove": "Cihaz grubu ataması kaldırılamadı",
-      "empty": "Henüz iş ortağı genelinde cihaz grubu yok. Cihaz Grupları → Tüm kuruluşlar altında bir tane oluşturun.",
-      "loading": "Cihaz grupları yükleniyor…"
+    "featureNames": {
+      "patch": {
+        "label": "Yamalar"
+      },
+      "monitors": {
+        "label": "İzleyiciler"
+      },
+      "backup": {
+        "label": "Yedekleme"
+      },
+      "security": {
+        "label": "Güvenlik"
+      },
+      "maintenance": {
+        "label": "Bakım"
+      },
+      "compliance": {
+        "label": "Uyumluluk"
+      },
+      "automation": {
+        "label": "Otomasyonlar"
+      },
+      "event_log": {
+        "label": "Olay Günlükleri"
+      },
+      "software_policy": {
+        "label": "Yazılım Politikası"
+      },
+      "sensitive_data": {
+        "label": "Veri Keşfi"
+      },
+      "peripheral_control": {
+        "label": "Çevre Birimi Denetimi"
+      },
+      "warranty": {
+        "label": "Garanti"
+      },
+      "helper": {
+        "label": "Breeze Assist"
+      },
+      "remote_access": {
+        "label": "Uzaktan Erişim"
+      },
+      "pam": {
+        "label": "Ayrıcalıklı Erişim"
+      },
+      "vulnerability": {
+        "label": "Güvenlik Açığı Taraması"
+      },
+      "onedrive_helper": {
+        "label": "OneDrive Helper"
+      },
+      "device_lifecycle": {
+        "label": "Cihaz Yaşam Döngüsü"
+      },
+      "hardware_monitoring": {
+        "label": "Donanım İzleme"
+      }
+    },
+    "levelNames": {
+      "partner": {
+        "label": "Tüm kuruluşlar"
+      },
+      "organization": {
+        "label": "Kuruluş"
+      },
+      "site": {
+        "label": "Site"
+      },
+      "device_group": {
+        "label": "Cihaz grubu"
+      },
+      "device": {
+        "label": "Cihaz"
+      },
+      "default": {
+        "label": "Breeze Defaults"
+      }
+    },
+    "appliesToStrip": {
+      "heading": "Uygulandığı yer",
+      "unknownState": "Bilinmiyor",
+      "notAppliedWarning": "Hiçbir cihaza uygulanmıyor. Nereye uygulanacağını seçene kadar bu politika hiçbir yere uygulanmaz.",
+      "notAppliedNeutral": "Henüz uygulanmıyor",
+      "inUseCount_one": "{{count}} politika aracılığıyla kullanımda",
+      "inUseCount_other": "{{count}} politika aracılığıyla kullanımda",
+      "moreTargets_one": "{{count}} hedef daha",
+      "moreTargets_other": "{{count}} hedef daha",
+      "assignButton": "Ata"
+    },
+    "appliesToPanel": {
+      "loadFailed": "Bu politikanın nereye uygulandığı yüklenemedi",
+      "applyFailed": "Değişiklikler uygulanamadı",
+      "applied": "Değişiklikler uygulandı",
+      "loading": "Bu politikanın nereye uygulandığı yükleniyor",
+      "retry": "Yeniden dene",
+      "unnamedTarget": "Hedef {{id}}",
+      "rowStateAdded": "Yeni",
+      "rowStateChanged": "Değişti",
+      "rowStateRemoved": "Kaldırılacak",
+      "undoRemove": "Geri al",
+      "removeTarget": "{{name}} öğesini kaldır",
+      "advanced": "Gelişmiş",
+      "priorityLabel": "Öncelik",
+      "priorityHint": "Aynı düzeyde küçük sayı kazanır.",
+      "entryRefused": "Bu değişiklik reddedildi.",
+      "conflictFallback": "Bu politikanın uygulandığı yer, siz açtıktan sonra değişti. Hiçbir şey uygulanmadı.",
+      "lockedOrganization": "{{organization}} tarafından yönetiliyor. Yalnızca o kuruluş içinde uygulanır.",
+      "scopeLegend": "Uygulandığı yer",
+      "scopeAllOrganizations": "Tüm kuruluşlar",
+      "scopeAllOrganizationsHint": "MSP’nizin yönettiği her kuruluş, sonradan eklenenler dahil.",
+      "scopeSpecificTargets": "Belirli hedefler",
+      "scopeSpecificTargetsHint": "Yalnızca aşağıda listelenen kuruluşlar, siteler, cihaz grupları ve cihazlar.",
+      "targetsHeading": "Hedefler",
+      "noTargets": "Henüz hedef yok. Aşağıdan bir tane ekleyin.",
+      "hiddenRows_one": "Erişiminiz olmayan {{count}} hedef daha uygulanıyor. Uygula bunu olduğu gibi bırakır.",
+      "hiddenRows_other": "Erişiminiz olmayan {{count}} hedef daha uygulanıyor. Uygula bunları olduğu gibi bırakır.",
+      "addTargetHeading": "Hedef ekle",
+      "precedenceLegend": "Özellik başına en belirgin olan kazanır: Cihaz › Cihaz grubu › Site › Kuruluş › Tüm kuruluşlar. Daha yakın bir politika özelliğin tamamının yerini alır; birleştirilmez.",
+      "reload": "Yeniden yükle",
+      "zeroMatching": "Eşleşen cihaz yok (0). Bu değişiklikten sonra politika, görebildiğiniz hiçbir cihaza ulaşmaz.",
+      "counting": "Cihazlar sayılıyor…",
+      "countUnavailable": "Bu değişikliğin etkilediği cihazlar sayılamadı.",
+      "estimateNote": "Tahmin: tam sayım için çok fazla hedef var.",
+      "discard": "Değişiklikleri at",
+      "discardConfirmQuestion": "Hazırlanan değişiklikler atılsın mı?",
+      "discardConfirm": "At",
+      "keepEditing": "Düzenlemeye devam et",
+      "applying": "Uygulanıyor…",
+      "applyButton": "Uygula",
+      "applyWithDelta_one": "Uygula · {{added}} cihaz ekler, {{removed}} cihaz kaldırır",
+      "applyWithDelta_other": "Uygula · {{added}} cihaz ekler, {{removed}} cihaz kaldırır",
+      "applyWithEstimate_one": "Uygula · yaklaşık {{added}} cihaz ekler, yaklaşık {{removed}} cihaz kaldırır",
+      "applyWithEstimate_other": "Uygula · yaklaşık {{added}} cihaz ekler, yaklaşık {{removed}} cihaz kaldırır"
+    },
+    "targetPicker": {
+      "levelGroupLabel": "Hedef düzeyi",
+      "searchPlaceholder": "Ara",
+      "loading": "Yükleniyor…",
+      "loadFailed": "Hedefler yüklenemedi",
+      "noResults": "Eşleşme yok",
+      "alreadyListed": "Zaten listede",
+      "changeOrganization": "Kuruluşu değiştir",
+      "chooseOrganizationFirst": "Önce kuruluşu seçin.",
+      "lockedOrganizationHint": "Kuruluş tarafından yönetilen bir politika yalnızca kendi kuruluşu içinde uygulanır.",
+      "mspGroupsHeading": "Kuruluşlar genelindeki cihaz grupları"
+    },
+    "reachCount": {
+      "devices_one": "{{count}} cihaz",
+      "devices_other": "{{count}} cihaz",
+      "atLeastDevices_one": "En az {{count}} cihaz",
+      "atLeastDevices_other": "En az {{count}} cihaz",
+      "noneVisible": "Görebileceğiniz cihaz yok"
+    },
+    "featureStates": {
+      "set_here": {
+        "label": "Burada ayarlandı"
+      },
+      "from_parent": {
+        "label": "Üst politikadan"
+      },
+      "changed_from_parent": {
+        "label": "Burada değiştirildi"
+      },
+      "not_set": {
+        "label": "Ayarlanmadı"
+      },
+      "unavailable": {
+        "label": "Bu politikada kullanılamaz"
+      }
+    },
+    "featureRail": {
+      "navLabel": "Politika özellikleri",
+      "selectLabel": "Politika özelliği",
+      "groups": {
+        "updates_software": {
+          "label": "Güncellemeler ve yazılım"
+        },
+        "monitoring": {
+          "label": "İzleme"
+        },
+        "security": {
+          "label": "Güvenlik"
+        },
+        "backup": {
+          "label": "Yedekleme"
+        },
+        "access_end_user": {
+          "label": "Erişim ve son kullanıcı"
+        },
+        "lifecycle": {
+          "label": "Yaşam döngüsü"
+        },
+        "results": {
+          "label": "Sonuçlar"
+        }
+      },
+      "statusOutranked_one": "{{state}} · {{count}} cihazda geçersiz kılındı",
+      "statusOutranked_other": "{{state}} · {{count}} cihazda geçersiz kılındı"
+    },
+    "policyHeader": {
+      "editDetails": "Ayrıntıları düzenle",
+      "managedByOrganization": "Yöneten: {{organization}}",
+      "readOnly": {
+        "msp_managed_org_user": {
+          "message": "Yalnızca görüntüleme. Bu politikayı MSP'niz yönetiyor, bu yüzden yalnızca MSP'niz değiştirebilir."
+        },
+        "msp_managed_limited_access": {
+          "message": "Yalnızca görüntüleme. Bu politikayı MSP'niz yönetiyor ve erişiminiz yalnızca bazı kuruluşları kapsıyor."
+        },
+        "site_restricted": {
+          "message": "Yalnızca görüntüleme. Erişiminiz bazı sitelerle sınırlı ve bu politika bunların ötesine uzanıyor."
+        },
+        "no_write_permission": {
+          "message": "Yalnızca görüntüleme. Rolünüz yapılandırma politikalarını görüntüleyebilir ancak değiştiremez."
+        },
+        "not_editable": {
+          "message": "Yalnızca görüntüleme. Bu politikayı görüntüleyebilir ancak değiştiremezsiniz."
+        },
+        "unexplained": {
+          "message": "Yalnızca görüntüleme."
+        }
+      }
+    },
+    "reachLine": {
+      "deviceCount_one": "{{count}} cihaz",
+      "deviceCount_other": "{{count}} cihaz",
+      "atLeastDeviceCount_one": "en az {{count}} cihaz",
+      "atLeastDeviceCount_other": "en az {{count}} cihaz",
+      "noVisibleDevices": "görebileceğiniz cihaz yok",
+      "policyCount_one": "{{count}} politika",
+      "policyCount_other": "{{count}} politika",
+      "reaches": "kapsam: {{devices}}",
+      "inUseThrough": "{{policies}} aracılığıyla kullanımda · {{devices}}"
+    },
+    "policyStateActions": {
+      "activateAction": "Etkinleştir",
+      "activateWithReach": "Etkinleştir · {{reach}}",
+      "deactivateAction": "Devre dışı bırak",
+      "archiveAction": "Arşivle",
+      "restoreAction": "Geri yükle",
+      "restoreHint": "Politikayı Etkin değil olarak geri yükler.",
+      "deactivateConfirmTitle": "Bu politika devre dışı bırakılsın mı?",
+      "deactivateConfirmMessage": "Doğrudan hedeflediği cihazlara ayarlarını uygulamayı durdurur. Daha sonra yeniden etkinleştirebilirsiniz.",
+      "deactivateImpactDirect": "Doğrudan hedefi: {{devices}}. Bu cihazlar artık ayarlarını almaz.",
+      "deactivateImpactNoneVisible": "Doğrudan görebileceğiniz hiçbir cihazı hedeflemiyor.",
+      "deactivateImpactChildren": "Buna dayanan politikalar ayarlarını korur: {{policies}}, {{devices}}.",
+      "activateExecuteRequired": "Bu politikayı etkinleştirmek, uygulandığı cihazlarda üretici güncellemelerini açar. Bunun için devices.execute izni ve MFA gerekir. Bu izne sahip birinden politikayı etkinleştirmesini isteyin.",
+      "changeFailed": "Politika durumu değiştirilmedi.",
+      "activatedToast": "Politika etkinleştirildi",
+      "deactivatedToast": "Politika devre dışı bırakıldı",
+      "archivedToast": "Politika arşivlendi",
+      "restoredToast": "Politika Etkin değil olarak geri yüklendi"
+    },
+    "policyCreate": {
+      "title": "Yeni yapılandırma politikası",
+      "startsInactive": "Yeni bir politika etkin değil olarak başlar ve siz etkinleştirene kadar hiçbir cihaza ulaşmaz. Hiçbir şey kaydedilmeden önce tüm özellikleri ayarlayabilirsiniz.",
+      "namePlaceholder": "örn. Standart iş istasyonları",
+      "descriptionPlaceholder": "İsteğe bağlı: bu politikanın ne için olduğu",
+      "nameRequired": "Kaydetmeden önce politikaya bir ad verin.",
+      "organizationRequired": "Bu politikayı yöneten kuruluşu seçin.",
+      "createFailed": "Politika oluşturulamadı.",
+      "invalidParent": "Bu politika, bu politikanın üst politikası olamaz.",
+      "managedByLabel": "Yöneten",
+      "managedByMspOption": "MSP'niz (kuruluşlarınızın herhangi birine uygulanabilir)",
+      "chooseOrganizationOption": "Bir kuruluş seçin",
+      "managedByOrganization": "Yöneten: {{organization}}",
+      "managedByOwnOrgFallback": "Yöneten: kuruluşunuz",
+      "mspTrade": "MSP tarafından yönetilen bir politika, bir müşterinin kendi yazılım, güvenlik veya yedekleme öğelerini ya da belirli bir yedekleme hedefini bağlayamaz ve OneDrive Helper içeremez.",
+      "mspTradePicker": "Bu politika MSP tarafından yönetilir: yalnızca kuruluşlarınız arasında paylaşılan öğeleri bağlayabilir, bir müşterinin kendi öğelerini bağlayamaz.",
+      "orgManagedHint": "Tek bir kuruluş tarafından yönetilir: yalnızca o kuruluşun cihazlarına uygulanır ve o kuruluşun kendi öğelerini bağlayabilir.",
+      "startFromLegend": "Başlangıç noktası",
+      "startFromBlank": "Boş",
+      "startFromParent": "Bir üst politikaya dayalı",
+      "parentNeedsOrganization": "Önce kuruluşu seçin. Kullanabileceği üst politikalar onun için listelenir.",
+      "parentHint": "Bu politikanın ayarlamadığı özellikler üst politikadan gelir.",
+      "parentReadFailed": "Üst politikanın özellikleri okunamadı; bu nedenle özellik listesi neleri ayarladığını göstermiyor. Kaydettiğinizde bu politika yine de ona dayanır.",
+      "fixedAtFirstSave": "Yöneten ve Dayandığı politika, politika ilk kez kaydedilirken sabitlenir.",
+      "fixedNote": "Yöneten ve Dayandığı politika, bu politika ilk kez kaydedilirken sabitlendi.",
+      "firstSaveFailed": "Politika Etkin değil olarak kaydedildi ve hiçbir cihaza uygulanmıyor, ancak {{feature}} kaydedilmedi. Aşağıdaki sorunu düzeltip yeniden kaydedin.",
+      "savedInactiveToast": "Etkin değil olarak kaydedildi. Henüz hiçbir cihaza uygulanmıyor."
+    },
+    "activation": {
+      "drawerTitle": "Bu politikayı etkinleştir",
+      "activateWithReach": "Etkinleştir · {{reach}}",
+      "needsDecision": "Etkinleştirmek için en az bir hedef gerekir. Hedef seçmek istemiyorsanız «Henüz uygulama» seçeneğini kullanın; politika etkin değil kalır.",
+      "dontApplyYet": "Henüz uygulama",
+      "dontApplyHint": "Politikayı etkin değil tutar ve hiçbir yere uygulamaz.",
+      "applyFailedStaysInactive": "Hedefler uygulanmadı, bu yüzden hiçbir şey etkinleştirilmedi. Politika etkin değil kalır.",
+      "activateFailedAfterApply": "Hedefler uygulandı, ancak politika hâlâ etkin değil: {{reason}}"
+    },
+    "outranked": {
+      "line_one": "{{count}} cihazda geçersiz kılındı",
+      "line_other": "{{count}} cihazda geçersiz kılındı",
+      "detail": "Orada bu özellik için daha özel veya daha yüksek öncelikli bir politika geçerli olur. Görebildiğiniz cihazlardan bu politika {{reached}} cihaza ulaşıyor.",
+      "capped": "Bu özellik için başka bir politikanın geçerli olduğu cihazları saymak için çok fazla cihaz var.",
+      "openDevice": "Hangi politikanın geçerli olduğunu görmek için bir cihazın Yapılandırma sekmesini açın."
+    },
+    "copyPolicy": {
+      "action": "Kopyala",
+      "title": "Politikayı kopyala",
+      "defaultName": "{{name}} (kopya)",
+      "startsInactive": "Kopya etkin değil olarak başlar ve siz uygulayıp etkinleştirene kadar hiçbir cihaza uygulanmaz. Bağladığı öğeler, örneğin güncelleme halkaları ve monitörler, orijinalle paylaşılır, çoğaltılmaz.",
+      "checking": "Nelerin kopyalanabileceği denetleniyor…",
+      "carriedHeading": "Kopyalandı",
+      "carriedNone": "Bu politika kendine ait hiçbir özellik ayarlamıyor.",
+      "droppedHeading": "Kopyalanmadı",
+      "reasons": {
+        "org_only_feature": "bu özelliği yalnızca tek bir kuruluşun yönettiği bir politika ayarlayabilir.",
+        "linked_item_unavailable": "yeni sahibin kullanamayacağı bir öğe kullanıyor.",
+        "settings_not_valid": "kayıtlı ayarları artık güncel denetimlerden geçmiyor."
+      },
+      "noticesHeading": "Bir değişiklikle kopyalandı",
+      "notices": {
+        "consent_required": "“HP garantisini cihazdan topla” kapalı olarak kopyalanır: bir kopya HP lisansını hiç kimse adına kabul etmez. Lisansı yeniden kabul etmek için kopyada bunu işaretleyin."
+      },
+      "confirm": "Politikayı kopyala",
+      "copying": "Kopyalanıyor…",
+      "copiedToast": "Politika kopyalandı. Siz etkinleştirene kadar etkin değildir.",
+      "failed": "Politika kopyalanamadı.",
+      "previewFailed": "Nelerin kopyalanabileceği denetlenemedi. Tekrar deneyin.",
+      "invalidParent": "Bu üst politika, seçtiğiniz sahip için kullanılamaz. Başka bir üst politika seçin ya da hiçbirini seçmeyin.",
+      "executeRequired": "Bu politika, cihazlara yazılım yükleyen veya dosya taşıyan özellikleri açtığı için kopyalamak devices:execute iznini gerektirir.",
+      "mfaRequired": "Bu politikayı kopyalamak için kimliğinizi MFA ile doğrulayın.",
+      "copyToOrganization": "Tek bir kuruluşa kopyala",
+      "changeWithCopy": "Farklı bir sahip veya üst politika ile kopyala",
+      "droppedSincePreview": "Kopyalandı, ancak denetimden bu yana bir şey değiştiği için şu özellikler kopyalanmadı: {{features}}."
     }
   },
   "software": {
+    "additiveRollout": {
+      "reviewImpact": "Birleşik yazılım politikalarını incele",
+      "title": "Birleşik yazılım politikalarının etkisi",
+      "organization": "Kuruluş: {{name}}",
+      "loading": "Yazılım politikaları, düzeltmeler ve PAM kararları denetleniyor…",
+      "previewError": "Etki önizlemesi yüklenemedi.",
+      "enableError": "Birleşik yazılım politikaları etkinleştirilemedi.",
+      "enabled": "Birleşik yazılım politikaları etkin.",
+      "stalePreview": "Önizlemenin süresi doldu veya verileri değişti. Etkinleştirmeden önce yeni bir önizlemeyi inceleyin.",
+      "devicesEvaluated": "Değerlendirilen cihazlar",
+      "devicesWithNewPolicies": "Ek yazılım politikalarının uygulanacağı cihazlar",
+      "devicesWithPotentialPamOverlap": "PAM kuralları çakışabilecek cihazlar",
+      "devicesWithPamVerdictChanges": "PAM kararları değişen cihazlar",
+      "devicesWithRemediationChanges": "Otomatik düzeltme koşulları değişen cihazlar",
+      "showingDevices": "Etkilenen cihazlar: {{first}}–{{last}} / {{total}}",
+      "previousPage": "Önceki",
+      "nextPage": "Sonraki",
+      "previewScope": "Toplamlar bu kuruluşun tamamını kapsar. Her bölümde cihaz başına en fazla {{detailLimitPerDevice}} kayıt gösterilir. PAM karşılaştırması, cihaz başına gözlemlenen son {{pamHistoryLimitPerDevice}} yürütülebilir dosya isteğini kullanır. Çakışmalar ilerideki istekleri de etkileyebilir. Düzeltmeler envantere, politika ayarlarına ve yürütme denetimlerine bağlıdır.",
+      "none": "Yok",
+      "currentPolicy": "Geçerli politika: {{name}}",
+      "additionalPolicies": "Ek politikalar: {{names}}",
+      "pamOverlap": "Bu cihazda yürütülebilir dosya kuralları çakışabilir.",
+      "pamChange": "{{path}}: {{before}} → {{after}}",
+      "verdictAllow": "Otomatik onayla",
+      "verdictDeny": "Otomatik reddet",
+      "verdictAudit": "Denetim kaydı oluştur",
+      "verdictNone": "Yazılım politikası kararı yok",
+      "remediationChange": "{{name}}: otomatik {{action}} işlemi {{change}}",
+      "install": "yükleme",
+      "uninstall": "kaldırma",
+      "added": "eklendi",
+      "removed": "çıkarıldı",
+      "close": "Kapat",
+      "reload": "Önizlemeyi yeniden yükle",
+      "enable": "Birleşik yazılım politikalarını etkinleştir",
+      "enabling": "Etkinleştiriliyor…"
+    },
+    "uploadFailure": {
+      "stepCreate": "Yükleme başlatılıyor",
+      "stepChunk": "Dosya yükleniyor",
+      "stepComplete": "Yükleme tamamlanıyor",
+      "failedHttp": "{{step}} başarısız oldu (HTTP {{status}})",
+      "failedReason": "{{step}} başarısız oldu: {{reason}}"
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Paket oluşturulamadı",
       "missingPackageId": "Paket kimliği eksik",
@@ -1419,6 +1828,8 @@
       "searchPlaceholder": "Ada veya paket kimliğine göre ara",
       "searchFailed": "Paket araması başarısız oldu — yeniden deneyin veya bir paket kimliğini elle girin.",
       "searchDegraded": "Paket araması şu anda kullanılamıyor — aşağıya bir paket kimliğini elle girin.",
+      "indexLastUpdated": "Dizin son güncelleme: {{when}}",
+      "indexStale": "— winget dizini güncel değil, daha yeni paketler eksik olabilir.",
       "noPackagesMatched": "Eşleşen paket yok",
       "breezeTested": "Breeze tarafından test edildi v{{version}}",
       "selectedPackages": "Seçilen paketler",
@@ -1449,8 +1860,6 @@
       "allOrganizations": "Tüm organizasyonlar",
       "sharedAcrossAllYourOrganizations": "— tüm organizasyonlarınız arasında paylaşılır",
       "thisOrganizationOnly": "Yalnızca bu organizasyon",
-      "partnerWideUrlOnly": "İş ortağı genelindeki paketler bir indirme URL’si kullanır — bunlar için dosya yükleme henüz kullanılamıyor.",
-      "selectedFileRemoved": "Seçilen dosya kaldırıldı — iş ortağı genelindeki paketler bir indirme URL’si kullanır.",
       "scopeLockedAfterCreate": "Paket zaten bu kapsamla oluşturuldu — oluşturulduktan sonra sahiplik değiştirilemez.",
       "installScripts": "Yükleme betikleri",
       "installScriptsHelp": "zip paketleri için zorunlu, diğerlerinde isteğe bağlıdır. Betikler Windows'ta SYSTEM, macOS ve Linux'ta root olarak çalışır, 10 dakika sonra zaman aşımına uğrar, devices.execute iznini ve tam olarak bir hedef işletim sistemini gerektirir.",
@@ -1466,7 +1875,6 @@
       "issueArgsUnsupportedForFileType": "Sessiz yükleme argümanları bu yükleyici türü için desteklenmez."
     },
     "builtinPackageDetail": {
-      "managedBuiltIn": "Yönetilen yerleşik",
       "website": "web sitesi",
       "checkingSetup": "Kurulum kontrol ediliyor…",
       "couldnTVerifySetupDeployWillConfirm": "Kurulum doğrulanamadı — dağıtım sunucuda onaylanacak.",
@@ -1810,7 +2218,7 @@
       "auditOnly": "Yalnızca Denetim",
       "describeThePurposeOfThisPolicy": "Bu politikanın amacını açıklayın...",
       "softwareRules": "Yazılım Kuralları",
-      "name": "İsim *",
+      "name": "Yazılım adı *",
       "vendor": "Satıcı",
       "minVer": "Min ver",
       "maxVer": "Maksimum sürüm",
@@ -1862,6 +2270,7 @@
       "loadingSoftwareCatalog": "Yazılım kataloğu yükleniyor...",
       "softwareLibrary": "Yazılım Kitaplığı",
       "browseAndDeployApprovedSoftwarePackages": "Onaylanmış yazılım paketlerine göz atın ve dağıtın.",
+      "libraryScopeNote": "Bu kitaplık, cihazlara isteğe bağlı olarak dağıtabileceğiniz paketleri listeler. Breeze'in güncel tuttuğu yazılımların listesi değildir. Yüklü uygulamaların güncellemeleri, bir yapılandırma ilkesinin yama kaynaklarından, bir güncelleme halkasından ve winget, Chocolatey veya Homebrew'un her cihazda bildirdiklerinden gelir.",
       "addPackage": "Paket Ekle",
       "bulkDeploy": "Toplu Dağıtım",
       "dismiss": "Kapat",
@@ -1898,6 +2307,11 @@
       "summaryCompleted7d": "Tamamlandı (7 gün)",
       "summaryFailed7d": "Başarısız (7 gün)",
       "categoryFilterLabel": "Kategori",
+      "sourceFilterLabel": "Kaynak",
+      "allSources": "Tüm kaynaklar",
+      "sourceWinget": "winget",
+      "sourceBrew": "Homebrew",
+      "sourceInstaller": "Yükleyici dosyası / URL",
       "requiredVariables": "Gerekli değişkenler",
       "uninstallCommand": "Kaldırma komutu",
       "managedByBreezeHint": "Breeze tarafından yönetilir. Bu paket burada düzenlenemez, silinemez veya yeni sürüm eklenemez."
@@ -2049,7 +2463,11 @@
       "replaceFileAddNewVersion": "Yükleyici dosyasını değiştirmek için bunun yerine yeni bir sürüm ekleyin.",
       "inactiveStoredScripts": "Kayıtlı yükleme betikleri etkin değil; etkinleştirmek için sürümü yeniden oluşturun.",
       "builtinVersionsReadOnly": "Breeze tarafından yönetilir. Dahili paketlerin sürümleri burada eklenemez veya değiştirilemez.",
-      "installScriptsReadOnlyOnEdit": "Mevcut bir sürümün yükleme betikleri değiştirilemez ve hedef işletim sistemini sabitler. Değiştirmek için yeni bir sürüm ekleyin: yeni sürüm bu betiklerle başlar."
+      "installScriptsReadOnlyOnEdit": "Mevcut bir sürümün yükleme betikleri değiştirilemez ve hedef işletim sistemini sabitler. Değiştirmek için yeni bir sürüm ekleyin: yeni sürüm bu betiklerle başlar.",
+      "partnerWideRequiresFullAccess": "İş ortağı genelindeki paketler yalnızca tam erişimli bir iş ortağı yöneticisi tarafından değiştirilebilir.",
+      "builtinArgsDefault": "Paketin varsayılan bağımsız değişkenlerini (kuruluş başına anahtarı dahil) kullanmak için boş bırakın.",
+      "versionRequired": "Sürüm gereklidir",
+      "downloadUrlInvalid": "Geçerli bir http(s) URL'si girin, örneğin https://example.com/package.msi"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Dağıtım zamanı değişkeni ekleyin",
@@ -2086,27 +2504,21 @@
     },
     "builtinPackagesPanel": {
       "title": "Dahili paketler",
-      "description": "Breeze tarafından sabitlenen ve doğrulanan DNS filtreleme istemcileri. Birini kataloğunuza ekleyin, her kuruluş için değişkenini ayarlayın, ardından diğer paketler gibi dağıtın.",
-      "colPackage": "Paket",
-      "colPlatform": "Platform",
-      "colPinnedVersion": "Sabitlenen sürüm",
-      "colRequiredVariables": "Gerekli değişkenler",
-      "colUninstallCommand": "Kaldırma komutu",
-      "colStatus": "Durum",
+      "description": "Breeze’in sizin için yönettiği paketler. Birini kataloğunuza ekleyin veya entegrasyonunu bağlayın, ardından diğer paketler gibi dağıtın.",
       "addToCatalog": "Kataloğa ekle",
       "adding": "Ekleniyor…",
-      "inCatalog": "Katalogda",
       "archived": "Arşivlendi",
       "restoreToCatalog": "Geri yükle",
       "addedToCatalog": "{{name}} kataloğa eklendi",
       "couldNotAddToCatalog": "{{name}} kataloğa eklenemedi",
       "couldNotLoadBuiltinPackages": "Dahili paketler yüklenemedi",
-      "loadingBuiltinPackages": "Dahili paketler yükleniyor…",
       "setVariablesPerOrganization": "Kuruluş başına Ayarlar → Değişkenler bölümünden ayarlanır",
       "copyUninstallCommand": "Kaldırma komutunu kopyala",
       "uninstallCommandCopied": "Kaldırma komutu kopyalandı",
       "breezeDoesNotUninstall": "Breeze bu istemcileri kaldırmaz. Birini kaldırmak için komutu cihazda çalıştırın.",
-      "copyFailed": "Kopyalama başarısız oldu. Komutu seçip elle kopyalayın."
+      "copyFailed": "Kopyalama başarısız oldu. Komutu seçip elle kopyalayın.",
+      "addedWhenConnected": "{{provider}} bağlandığında kataloğunuza eklenir.",
+      "connectInIntegrations": "Entegrasyonlar’da bağla"
     },
     "policyCoverage": {
       "appliesTo_one": "{{count}} cihaza uygulanır",

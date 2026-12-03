@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -18,9 +18,11 @@ import { useOrgScope } from "@/hooks/useOrgScope";
 import { OrgLoadFailedState } from "../shared/OrgLoadFailedState";
 import { getJwtClaims } from "../../lib/authScope";
 import { extractApiError } from "@/lib/apiError";
+import { ActionError, runAction } from "@/lib/runAction";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import { randomUuid } from '@/lib/randomUuid';
 
 type WebhookEndpoint = {
   id: string;
@@ -65,7 +67,7 @@ type MonitoringSettings = {
 
 type ProviderKey = Exclude<keyof MonitoringSettings, "metrics">;
 
-const createWebhookId = () => crypto.randomUUID();
+const createWebhookId = () => randomUuid();
 
 type TestResult = {
   state: "idle" | "testing" | "success" | "error";
@@ -254,6 +256,8 @@ export default function MonitoringIntegration() {
   const [hasChanges, setHasChanges] = useState(false);
   const [newWebhookName, setNewWebhookName] = useState("");
   const [newWebhookUrl, setNewWebhookUrl] = useState("");
+  // Ties each field label to its input (#12853).
+  const fieldId = useId();
 
   // Two-layer context model: whether this page is accessible is a TOKEN
   // capability, never a header-context question. Monitoring settings are
@@ -512,29 +516,31 @@ export default function MonitoringIntegration() {
         endpointId,
       };
 
-      const response = await fetchWithAuth("/integrations/monitoring/test", {
-        method: "POST",
-        body: JSON.stringify(payload),
+      // A failed test is reported beside the button; only a throttled test
+      // (#12102) is also toasted, since it is not a result of the test.
+      const data = await runAction<{ message?: unknown }>({
+        request: () =>
+          fetchWithAuth("/integrations/monitoring/test", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          }),
+        errorFallback: t("monitoringIntegration.connectionTestFailed"),
+        suppressErrorToast: (status) => status !== 429,
       });
-      const data = (await response.json().catch(() => ({}))) as {
-        message?: string;
-      };
-
-      if (!response.ok) {
-        throw new Error(
-          extractApiError(
-            data,
-            t("monitoringIntegration.connectionTestFailed"),
-          ),
-        );
-      }
 
       updateTestResult(testKey, {
         state: "success",
         message:
-          data.message || t("monitoringIntegration.connectionSuccessful"),
+          typeof data?.message === "string" && data.message
+            ? data.message
+            : t("monitoringIntegration.connectionSuccessful"),
       });
     } catch (err) {
+      if (err instanceof ActionError && err.status === 401) {
+        // The auth redirect handles an expired session.
+        updateTestResult(testKey, { state: "idle" });
+        return;
+      }
       updateTestResult(testKey, {
         state: "error",
         message:
@@ -681,10 +687,11 @@ export default function MonitoringIntegration() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-prometheus-endpoint-url`} className="text-sm font-medium">
                 {t("monitoringIntegration.endpointURL")}
               </label>
               <input
+                id={`${fieldId}-prometheus-endpoint-url`}
                 type="url"
                 value={settings.prometheus.endpointUrl}
                 onChange={(event) =>
@@ -696,10 +703,11 @@ export default function MonitoringIntegration() {
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-prometheus-metrics-path`} className="text-sm font-medium">
                 {t("monitoringIntegration.metricsPath")}
               </label>
               <input
+                id={`${fieldId}-prometheus-metrics-path`}
                 type="text"
                 value={settings.prometheus.metricsPath}
                 onChange={(event) =>
@@ -711,10 +719,11 @@ export default function MonitoringIntegration() {
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-prometheus-scrape-interval`} className="text-sm font-medium">
                 {t("monitoringIntegration.scrapeInterval")}
               </label>
               <input
+                id={`${fieldId}-prometheus-scrape-interval`}
                 type="text"
                 value={settings.prometheus.scrapeInterval}
                 onChange={(event) =>
@@ -726,10 +735,11 @@ export default function MonitoringIntegration() {
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-prometheus-scrape-timeout`} className="text-sm font-medium">
                 {t("monitoringIntegration.scrapeTimeout")}
               </label>
               <input
+                id={`${fieldId}-prometheus-scrape-timeout`}
                 type="text"
                 value={settings.prometheus.scrapeTimeout}
                 onChange={(event) =>
@@ -795,10 +805,11 @@ export default function MonitoringIntegration() {
 
           <div className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-grafana-url`} className="text-sm font-medium">
                 {t("monitoringIntegration.dashboardURL")}
               </label>
               <input
+                id={`${fieldId}-grafana-url`}
                 type="url"
                 value={settings.grafana.url}
                 onChange={(event) =>
@@ -809,10 +820,11 @@ export default function MonitoringIntegration() {
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <label className="text-sm font-medium">
+                <label htmlFor={`${fieldId}-grafana-api-key`} className="text-sm font-medium">
                   {t("monitoringIntegration.apiKey")}
                 </label>
                 <input
+                  id={`${fieldId}-grafana-api-key`}
                   type="password"
                   value={settings.grafana.apiKey}
                   onChange={(event) =>
@@ -822,10 +834,11 @@ export default function MonitoringIntegration() {
                 />
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">
+                <label htmlFor={`${fieldId}-grafana-org-id`} className="text-sm font-medium">
                   {t("monitoringIntegration.organizationID")}
                 </label>
                 <input
+                  id={`${fieldId}-grafana-org-id`}
                   type="text"
                   value={settings.grafana.orgId}
                   onChange={(event) =>
@@ -892,10 +905,11 @@ export default function MonitoringIntegration() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-pagerduty-integration-key`} className="text-sm font-medium">
                 {t("monitoringIntegration.integrationKey")}
               </label>
               <input
+                id={`${fieldId}-pagerduty-integration-key`}
                 type="password"
                 value={settings.pagerDuty.integrationKey}
                 onChange={(event) =>
@@ -907,10 +921,11 @@ export default function MonitoringIntegration() {
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-pagerduty-service-id`} className="text-sm font-medium">
                 {t("monitoringIntegration.serviceID")}
               </label>
               <input
+                id={`${fieldId}-pagerduty-service-id`}
                 type="text"
                 value={settings.pagerDuty.serviceId}
                 onChange={(event) =>
@@ -974,10 +989,11 @@ export default function MonitoringIntegration() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-opsgenie-api-key`} className="text-sm font-medium">
                 {t("monitoringIntegration.apiKey")}
               </label>
               <input
+                id={`${fieldId}-opsgenie-api-key`}
                 type="password"
                 value={settings.opsGenie.apiKey}
                 onChange={(event) =>
@@ -987,10 +1003,11 @@ export default function MonitoringIntegration() {
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-opsgenie-team`} className="text-sm font-medium">
                 {t("monitoringIntegration.team")}
               </label>
               <input
+                id={`${fieldId}-opsgenie-team`}
                 type="text"
                 value={settings.opsGenie.team}
                 onChange={(event) =>
@@ -1067,10 +1084,11 @@ export default function MonitoringIntegration() {
                   className="grid gap-3 rounded-lg border bg-background p-4 md:grid-cols-[1fr_1.4fr_auto]"
                 >
                   <div className="space-y-2">
-                    <label className="text-xs font-medium uppercase text-muted-foreground">
+                    <label htmlFor={`${fieldId}-webhook-${endpoint.id}-name`} className="text-xs font-medium uppercase text-muted-foreground">
                       {t("common:labels.name")}
                     </label>
                     <input
+                      id={`${fieldId}-webhook-${endpoint.id}-name`}
                       type="text"
                       value={endpoint.name}
                       onChange={(event) =>
@@ -1080,10 +1098,11 @@ export default function MonitoringIntegration() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-xs font-medium uppercase text-muted-foreground">
+                    <label htmlFor={`${fieldId}-webhook-${endpoint.id}-url`} className="text-xs font-medium uppercase text-muted-foreground">
                       {t("monitoringIntegration.endpointURL")}
                     </label>
                     <input
+                      id={`${fieldId}-webhook-${endpoint.id}-url`}
                       type="url"
                       value={endpoint.url}
                       onChange={(event) =>
@@ -1139,10 +1158,11 @@ export default function MonitoringIntegration() {
 
           <div className="grid gap-3 rounded-lg border bg-muted/40 p-4 md:grid-cols-[1fr_1.4fr_auto]">
             <div className="space-y-2">
-              <label className="text-xs font-medium uppercase text-muted-foreground">
+              <label htmlFor={`${fieldId}-new-webhook-name`} className="text-xs font-medium uppercase text-muted-foreground">
                 {t("monitoringIntegration.newName")}
               </label>
               <input
+                id={`${fieldId}-new-webhook-name`}
                 type="text"
                 value={newWebhookName}
                 onChange={(event) => setNewWebhookName(event.target.value)}
@@ -1151,10 +1171,11 @@ export default function MonitoringIntegration() {
               />
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-medium uppercase text-muted-foreground">
+              <label htmlFor={`${fieldId}-new-webhook-url`} className="text-xs font-medium uppercase text-muted-foreground">
                 {t("monitoringIntegration.newEndpointURL")}
               </label>
               <input
+                id={`${fieldId}-new-webhook-url`}
                 type="url"
                 value={newWebhookUrl}
                 onChange={(event) => setNewWebhookUrl(event.target.value)}

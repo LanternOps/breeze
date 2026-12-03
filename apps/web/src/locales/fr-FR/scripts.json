@@ -85,6 +85,7 @@
     "eventTypes": {
       "deviceOnline": "Appareil en ligne",
       "deviceOffline": "Appareil hors ligne",
+      "deviceEnrolled": "Appareil enrôlé",
       "alertTriggered": "Alerte déclenchée",
       "alertResolved": "Alerte résolue",
       "scriptCompleted": "Script terminé",
@@ -680,6 +681,7 @@
     "output": {
       "emptyMarker": "(vide)",
       "noOutput": "Aucune sortie",
+      "purged": "Sortie supprimée après la période de conservation ({{date}})",
       "title": "Sortie",
       "stdout": "Sortie standard (stdout)",
       "stderr": "Erreur standard (stderr)"
@@ -823,7 +825,9 @@
     "approval": {
       "title": "Approbation requise",
       "approve": "Approuver",
-      "reject": "Refuser"
+      "reject": "Refuser",
+      "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver cette action. Elle est toujours en attente : approuvez-la sur la page Approbations.",
+      "openInApprovals": "Ouvrir dans Approbations"
     },
     "empty": {
       "title": "Breeze AI",
@@ -977,7 +981,20 @@
         "script_org_mismatch": "Le script appartient à une autre organisation que l'appareil",
         "os_incompatible": "Le script n'est pas compatible avec le système d'exploitation de cet appareil",
         "device_decommissioned": "L'appareil a été mis hors service",
-        "maintenance_suppressed": "Ignoré : l'appareil est dans une fenêtre de maintenance"
+        "maintenance_suppressed": "Ignoré : l'appareil est dans une fenêtre de maintenance",
+        "secret_delivery_unavailable": "La livraison des secrets n'est pas configurée sur ce serveur (aucune clé de chiffrement des secrets active) ; script non exécuté",
+        "secrets_unsupported_run_as": "Ce script utilise des variables secrètes, qui exigent une exécution en contexte système ; il est configuré pour s'exécuter en tant qu'utilisateur et n'a pas été exécuté",
+        "secret_gate_unavailable": "Le serveur n'a pas pu vérifier la capacité de livraison des secrets de cet appareil, et ce script utilise des variables secrètes ; script non exécuté",
+        "agent_upgrade_required": "Mise à niveau de l'agent requise : ce script utilise des variables secrètes et l'agent de l'appareil ne prend pas en charge la livraison sécurisée des secrets ; script non exécuté",
+        "agent_upgrade_required_recorded": "Mise à niveau de l'agent requise : ce script utilise des variables secrètes et l'agent de l'appareil ne prend pas en charge la livraison sécurisée des secrets ; script non exécuté",
+        "unresolved_variables": "Ce script fait référence à des variables non définies pour cet appareil ; script non exécuté",
+        "unresolved_parameters": "Ce script comporte des paramètres qui n'ont pas pu être renseignés ; script non exécuté",
+        "unknown": "Le serveur a refusé d'exécuter ce script sur cet appareil",
+        "device_offline": "L'appareil est hors ligne ; script non mis en file d'attente",
+        "device_pending_assignment": "L'appareil attend d'être affecté à une organisation ; script non mis en file d'attente",
+        "maintenance_check_failed": "Le serveur n'a pas pu vérifier les fenêtres de maintenance de cet appareil ; script non mis en file d'attente",
+        "insert_failed": "Le serveur n'a pas pu enregistrer cette exécution du script ; script non mis en file d'attente",
+        "delivery_cancelled_recorded": "L'appareil n'est plus éligible pour recevoir ce script ; exécution annulée"
       }
     },
     "confirm": {
@@ -1222,6 +1239,7 @@
       "notSecret": "« {{key}} » n’est pas un secret. Choisissez une variable secrète ou changez la source pour « À partir d’une variable ».",
       "notSecretRow": "Pas un secret — utilisez « À partir d’une variable »",
       "secretHint": "Transmise uniquement comme variable d’environnement {{env}} — jamais écrite dans le script. Nécessite une exécution dans le contexte système et un agent prenant en charge la transmission sécurisée des secrets.",
+      "secretRequiredHelp": "Décoché : si ce secret n’est pas défini pour l’organisation de l’appareil, le script s’exécute quand même et {{env}} n’est pas définie. Un secret qui existe mais qui ne peut pas être lu fait toujours échouer l’exécution.",
       "hint": "Résolu pour chaque appareil ciblé au moment de l’exécution — personne n’a à le saisir."
     },
     "securityReview": {
@@ -1552,6 +1570,22 @@
     "riskLow": "Faible",
     "riskMedium": "Moyen",
     "riskHigh": "Élevé",
-    "riskCritical": "Critique"
+    "riskCritical": "Critique",
+    "reviewInApprovals": "Examiner dans Approbations",
+    "status": {
+      "proposed": "En attente de revue",
+      "scan_rejected": "Rejeté par l’analyse de sécurité",
+      "review_failed": "Échec de la revue par l’IA",
+      "reviewed": "Revu",
+      "approved": "Approuvé",
+      "rejected": "Rejeté",
+      "changes_requested": "Modifications demandées",
+      "expired": "Expiré",
+      "superseded": "Remplacé",
+      "executed": "Exécuté",
+      "verified": "Vérifié",
+      "verification_failed": "Échec de la vérification",
+      "promoted": "Enregistré dans la bibliothèque"
+    }
   }
 }

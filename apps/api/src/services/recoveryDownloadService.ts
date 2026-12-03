@@ -1,19 +1,18 @@
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
-import { resolve as resolvePath } from 'node:path';
 import { pipeline } from 'node:stream';
 import { createGunzip } from 'node:zlib';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { createGuardedS3Client } from './guardedS3Client';
+import { openApiLocalBackupObject } from './apiLocalBackupStorage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { coerceS3EndpointUrl, deriveS3RegionFromEndpoint } from '@breeze/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { db } from '../db';
-import { backupSnapshotFiles, backupSnapshotOrigins, backupSnapshots, recoveryTokens } from '../db/schema';
+import { backupSnapshotOrigins, backupSnapshots, recoveryTokens } from '../db/schema';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { resolveSnapshotPhysicalKey, snapshotKeyRootOf } from './backupKeyLayout';
 import { loadOriginKeyRoots } from './backupOriginKeyRoots';
 import { boundIndexCondition, indexMatchesAttestation } from './backupRestoreIntegrity';
+import { disableJitForIndexReads, snapshotIndexEntries } from './backupSnapshotIndexEntries';
 import { classifyBackupObjectKey, hasMembershipCapability } from './backupObjectKey';
 import {
   asRecord,
@@ -28,6 +27,36 @@ type RecoveryDownloadRow = Pick<
   typeof recoveryTokens.$inferSelect,
   'id' | 'orgId' | 'deviceId' | 'snapshotId' | 'status' | 'authenticatedAt' | 'expiresAt' | 'negotiatedCapabilities'
 >;
+
+/**
+ * Whether `key` is an object of the snapshot's file index, for a recovery
+ * download (authorizeExternalReference). Membership is read in one statement
+ * with the index state it was approved on: entries of an index being rebuilt,
+ * or rebuilt from other bytes since the caller checked it, never count.
+ * Exported, unexecuted, so a test can EXPLAIN this exact statement
+ * (backupSnapshotIndexPlans.integration.test.ts).
+ */
+export function referenceMembershipQuery(
+  snapshotDbId: string,
+  key: string,
+  boundDigest: string | null,
+  executor: Pick<typeof db, 'select'> = db,
+) {
+  const entries = snapshotIndexEntries(snapshotDbId);
+  return executor
+    .select({ backupPath: entries.backupPath })
+    .from(entries)
+    .innerJoin(backupSnapshots, eq(backupSnapshots.id, entries.snapshotDbId))
+    .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
+    .where(and(
+      eq(entries.backupPath, key),
+      // A content-less row (directory or symlink entry, #11235) names no
+      // object: its empty backup_path is never a key.
+      ne(entries.backupPath, ''),
+      boundIndexCondition(boundDigest),
+    ))
+    .limit(1);
+}
 
 /**
  * W09 (#6464) Task 6 — the download-time half of the exact-membership
@@ -90,20 +119,8 @@ export async function authorizeExternalReference(
     return refuse('file index does not match the snapshot attestation');
   }
 
-  // Membership is read in one statement with the index state it was approved
-  // on: rows of an index being rebuilt, or rebuilt from other bytes since the
-  // check above, never count.
-  const [membership] = await dbHandle
-    .select({ id: backupSnapshotFiles.id })
-    .from(backupSnapshotFiles)
-    .innerJoin(backupSnapshots, eq(backupSnapshots.id, backupSnapshotFiles.snapshotDbId))
-    .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
-    .where(and(
-      eq(backupSnapshotFiles.snapshotDbId, args.snapshotDbId),
-      eq(backupSnapshotFiles.backupPath, args.key),
-      boundIndexCondition(boundDigest),
-    ))
-    .limit(1);
+  await disableJitForIndexReads(dbHandle);
+  const [membership] = await referenceMembershipQuery(args.snapshotDbId, args.key, boundDigest, dbHandle);
   if (!membership) {
     return refuse('key is not a member of the snapshot file index');
   }
@@ -134,15 +151,6 @@ export async function authorizeExternalReference(
 
 function isDownloadEligibleStatus(status: string, authenticatedAt: Date | null): boolean {
   return status === 'authenticated' || (status === 'active' && authenticatedAt !== null);
-}
-
-function ensureContainedLocalPath(rootPath: string, relativePath: string): string {
-  const base = resolvePath(rootPath);
-  const resolved = resolvePath(base, relativePath);
-  if (resolved !== base && !resolved.startsWith(`${base}/`)) {
-    throw new Error('path traversal detected');
-  }
-  return resolved;
 }
 
 function buildS3Client(config: {
@@ -452,11 +460,12 @@ export async function getAuthenticatedRecoveryDownloadTarget(
       return { unavailable: true, reason: 'Snapshot storage is misconfigured.' } as const;
     }
 
-    const filePath = ensureContainedLocalPath(
-      rootPath,
-      origin ? keyUnderRecordedRoot(normalizedRemotePath, origin.storagePrefix, origin.snapshotId) : normalizedRemotePath
+    // Opened once; the response streams from this handle.
+    const object = await openApiLocalBackupObject(
+      origin ? keyUnderRecordedRoot(normalizedRemotePath, origin.storagePrefix, origin.snapshotId) : normalizedRemotePath,
+      tokenRow.orgId,
+      resolved.config?.orgId === tokenRow.orgId ? resolved.localConfigId : undefined
     );
-    const fileInfo = await stat(filePath);
     const fileName = normalizedRemotePath.split('/').pop() || 'recovery-object';
     const contentType = normalizedRemotePath.endsWith('.json') ? 'application/json' : 'application/octet-stream';
 
@@ -474,12 +483,12 @@ export async function getAuthenticatedRecoveryDownloadTarget(
     // streams instead (see the route handler in routes/backup/bmr.ts, which
     // only sets the header when contentLength is non-null).
     if (normalizedRemotePath.endsWith('.gz')) {
-      const rawStream = createReadStream(filePath);
+      const rawStream = object.handle.createReadStream({ autoClose: true });
       const gunzip = createGunzip();
       // `pipeline` (not a bare `.pipe()`) so a failure on EITHER side closes
       // the other: a corrupt/truncated gzip payload destroys `gunzip` but
       // `.pipe()` alone never destroys its *source* in response, which would
-      // otherwise leak the open file descriptor from `createReadStream`
+      // otherwise leak the open file descriptor behind the read stream
       // until GC finalization — the exact case the "corrupt gzip" test
       // below exercises. The callback below only needs to swallow the
       // already-consumer-visible error (surfaced via `gunzip`'s own 'error'
@@ -500,9 +509,9 @@ export async function getAuthenticatedRecoveryDownloadTarget(
       unavailable: false,
       type: 'stream' as const,
       fileName,
-      contentLength: fileInfo.size,
+      contentLength: object.size,
       contentType,
-      stream: createReadStream(filePath),
+      stream: object.handle.createReadStream({ autoClose: true }),
     };
   }
 

@@ -10,13 +10,20 @@ import {
 } from "lucide-react";
 import { cn, widthPercentClass } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
-import { CeremonyError, decideIntentApproval, FRESH_APPROVER_FACTOR_TOOLS } from "@/lib/intentApprovals";
+import {
+  CeremonyError,
+  decideIntentApproval,
+  FRESH_APPROVER_FACTOR_TOOLS,
+  isTargetRemovedRefusal,
+} from "@/lib/intentApprovals";
 import { ActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
 import { useRunContextLabel } from "../common/RunContext";
 import ScriptProposalApprovalCard from "./ScriptProposalApprovalCard";
-import type { AiApprovalOutcome, AiApprovalScope, AiScriptRunContext } from "@breeze/shared";
+import ApprovalContentPreview from "./ApprovalContentPreview";
+import type { AiApprovalOutcome, AiApprovalScope, AiApprovalTicketContext, AiScriptRunContext, AiStandingInstructionConflict } from "@breeze/shared";
 import { useStableT } from '@/lib/i18n/useStableT';
+import { approvalsPageHref, type ChatApprovalPolicyRefusal } from '@/lib/chatToolApproval';
 
 // Fallback only: the product default (also `AI_APPROVAL_TIMEOUT_DEFAULT_MINUTES`
 // in @breeze/shared) for an approval card whose server didn't send
@@ -47,6 +54,12 @@ interface AiApprovalDialogProps {
   description: string;
   input: Record<string, unknown>;
   deviceContext?: DeviceContext;
+  /**
+   * #11674: the ticket a manage_tickets call acts on, resolved server-side.
+   * With the call's own input it lets the card show the ticket number and
+   * subject, who a public reply emails, and the reply itself.
+   */
+  ticketContext?: AiApprovalTicketContext;
   onApprove: () => void;
   onReject: () => void;
   /**
@@ -110,6 +123,8 @@ interface AiApprovalDialogProps {
    * choice and a machine-level run. Absent for every non-script tool.
    */
   scriptRunContext?: AiScriptRunContext | null;
+  /** W06: the call conflicts with a remembered standing instruction; shown as a red banner above the description. */
+  standingInstructionConflict?: AiStandingInstructionConflict;
   /** Called after a successful inline decide so the parent clears pendingApproval. */
   onIntentDecided?: () => void;
   /**
@@ -119,6 +134,12 @@ interface AiApprovalDialogProps {
    * and offers nothing to click.
    */
   resolution?: AiApprovalOutcome;
+  /**
+   * The approval-security policy refused an approve from this card. The
+   * request is still pending; the card says so and links to it on the
+   * Approvals page, where the verification the policy asks for is available.
+   */
+  policyRefusal?: ChatApprovalPolicyRefusal;
   /**
    * Prefix for the decision controls' `data-testid`s
    * (`<prefix>-approve` / `-deny` / `-error`). Defaults to `ai-approval`; the
@@ -278,6 +299,7 @@ export default function AiApprovalDialog({
   description,
   input,
   deviceContext,
+  ticketContext,
   onApprove,
   onReject,
   intentBacked,
@@ -287,8 +309,10 @@ export default function AiApprovalDialog({
   approvalWindowMs,
   approvalExpiresAt,
   scriptRunContext,
+  standingInstructionConflict,
   onIntentDecided,
   resolution,
+  policyRefusal,
   testIdPrefix = "ai-approval",
 }: AiApprovalDialogProps) {
   const { t } = useTranslation("ai");
@@ -422,7 +446,11 @@ export default function AiApprovalDialog({
       // as the benign "already decided" would hide a security-relevant refusal.
       if (err instanceof ActionError && (err.status === 409 || err.status === 410)) {
         const token = (err.body as { error?: unknown } | null | undefined)?.error;
-        if (err.status === 410) setIntentError(t("aiApprovalDialog.expired"));
+        // Checked first: the 409 a row the expiry reaper closed answers names
+        // the same reason as the 410 before it.
+        if (isTargetRemovedRefusal(err.body))
+          setIntentError(t("approvals:errors.targetRemoved"));
+        else if (err.status === 410) setIntentError(t("aiApprovalDialog.expired"));
         else if (token === "digest_mismatch")
           setIntentError(t("aiApprovalDialog.contentChanged"));
         else setIntentError(t("aiApprovalDialog.alreadyDecided"));
@@ -586,6 +614,16 @@ export default function AiApprovalDialog({
         </div>
       )}
 
+      {standingInstructionConflict && (
+        <div
+          role="alert"
+          data-testid="approval-standing-instruction-banner"
+          className="mt-2 rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive"
+        >
+          {t("wisp.instruction.conflictBanner", { text: standingInstructionConflict.text })}
+        </div>
+      )}
+
       <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
         {description}
       </p>
@@ -596,8 +634,10 @@ export default function AiApprovalDialog({
         </p>
       )}
 
-      {/* #9431: the wait ended — decided here or anywhere else, timed out, or
-          settled. Said in words; the buttons below are disabled or hidden. */}
+      {/* #9431: the wait ended — decided here or anywhere else, expired
+          (#12079), or settled. Said in words; the buttons below are disabled
+          or hidden. Only "approved" gets the check: any other value, including
+          one this build does not know, reads as not approved. */}
       {resolution && (
         <p
           role="status"
@@ -613,13 +653,37 @@ export default function AiApprovalDialog({
             ? t("aiApprovalDialog.resolvedApproved")
             : resolution === "not_approved"
               ? t("aiApprovalDialog.resolvedNotApproved")
-              : t("aiApprovalDialog.resolvedEnded")}
+              : resolution === "expired"
+                ? t("aiApprovalDialog.expired")
+                : t("aiApprovalDialog.resolvedEnded")}
         </p>
+      )}
+
+      {policyRefusal && !resolution && (
+        <div
+          role="alert"
+          data-testid={`${testIdPrefix}-policy-refused`}
+          className="mt-2 rounded-md border border-amber-500/50 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          <p>{t("aiApprovalDialog.policyRefused")}</p>
+          <a
+            href={approvalsPageHref(policyRefusal.approvalRequestId)}
+            data-testid={`${testIdPrefix}-open-approvals`}
+            className="mt-1 inline-block font-medium underline underline-offset-2 hover:no-underline"
+          >
+            {t("aiApprovalDialog.openInApprovals")}
+          </a>
+        </div>
       )}
 
       {scriptRunContext && <RunContextRow ctx={scriptRunContext} />}
 
       {deviceContext && <DeviceBadge ctx={deviceContext} />}
+
+      {/* #11674: what is being approved — a ticket reply's text and recipient,
+          or the memory Wisp will store — always visible, never only in the
+          collapsed parameters below. */}
+      <ApprovalContentPreview toolName={toolName} input={input} ticketContext={ticketContext} />
 
       {proposalId ? (
         <ScriptProposalApprovalCard

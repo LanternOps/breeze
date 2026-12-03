@@ -59,15 +59,39 @@ export function resolveMcpExecutionOrgId(
  * unambiguously and safely: devices span more than one org, an explicit
  * `toolInput.orgId` disagrees with the devices' real org, a targeted device
  * fails the org/site access gate, or an org-pinned caller reaches a device
- * outside its org. The MCP dispatch maps this to a generic JSON-RPC
- * `invalid_params` error — the mixed/ambiguous case must fail closed BEFORE any
- * ledger, audit, or handler mutation.
+ * outside its org. The MCP dispatch maps this to a JSON-RPC `invalid_params`
+ * error ({@link mcpExecutionOrgRpcError}) — the mixed/ambiguous case must fail
+ * closed BEFORE any ledger, audit, or handler mutation.
+ *
+ * `reason: 'split_by_org'` marks the one refusal the caller can fix by itself:
+ * every device passed the access gate but they belong to more than one org.
  */
 export class McpExecutionOrgError extends Error {
-  constructor(message = 'Ambiguous or unauthorized MCP execution organization') {
+  constructor(
+    message = 'Ambiguous or unauthorized MCP execution organization',
+    readonly reason?: 'split_by_org',
+  ) {
     super(message);
     this.name = 'McpExecutionOrgError';
   }
+}
+
+/**
+ * The JSON-RPC error for a {@link McpExecutionOrgError}. Every refusal stays the
+ * generic `Invalid params` (it must not say which device failed the access
+ * gate), except a mixed-org device set: the chat path answers that with
+ * `split_by_org` (#11255), which an MCP client never sees because this gate
+ * refuses first, so the refusal tells it to split the call (#11287). It names
+ * no org or device: every device in the set already passed the access gate.
+ */
+export function mcpExecutionOrgRpcError(err: McpExecutionOrgError): { message: string; data?: { reason: 'split_by_org' } } {
+  if (err.reason === 'split_by_org') {
+    return {
+      message: 'Invalid params: the devices belong to more than one organization. Call the tool once per organization.',
+      data: { reason: 'split_by_org' },
+    };
+  }
+  return { message: 'Invalid params' };
 }
 
 type MaybePromise<T> = T | Promise<T>;
@@ -80,6 +104,14 @@ export interface ResolveMcpExecutionContextArgs {
   apiKey: McpExecutionPrincipal | null | undefined;
   toolName: string;
   toolInput: Record<string, unknown>;
+  /**
+   * The org of the reviewed proposal a `run_script { proposalId }` call names,
+   * already checked against the caller's reach. The proposal runs only in its
+   * own org, so a call that targets no device id (a groupId) is attributed to
+   * it rather than to the caller's first accessible org, and a device target
+   * in another org is refused here.
+   */
+  proposalOrgId?: string | null;
   /**
    * Seams — default to the live tool registry + `verifyDeviceAccess` gate, but
    * injectable so the resolver stays a pure unit under test (no DB), matching
@@ -170,7 +202,19 @@ export async function resolveMcpExecutionContext(
 
   // Non-device tool, or a device tool with no device id supplied: attribution
   // only — behavior is unchanged from the pre-MCP-OAUTH-05 resolver.
+  const proposalOrgId = args.proposalOrgId ?? null;
   if (deviceIds.length === 0) {
+    if (proposalOrgId) {
+      const inputOrgId = typeof toolInput.orgId === 'string' ? toolInput.orgId : null;
+      const pinnedOrgId = apiKey?.orgId ?? auth.orgId ?? null;
+      if (inputOrgId && inputOrgId !== proposalOrgId) {
+        throw new McpExecutionOrgError('Supplied orgId does not match the proposal organization');
+      }
+      if (pinnedOrgId && pinnedOrgId !== proposalOrgId) {
+        throw new McpExecutionOrgError('Proposal is outside the pinned organization');
+      }
+      return { orgId: proposalOrgId };
+    }
     return { orgId: resolveMcpExecutionOrgId(apiKey ?? undefined, auth, toolInput) };
   }
 
@@ -187,9 +231,10 @@ export async function resolveMcpExecutionContext(
 
   // Exactly one distinct org — a mixed-org device array is rejected here, BEFORE
   // ledger creation / handler execution.
-  if (deviceOrgIds.size !== 1) {
-    throw new McpExecutionOrgError('Devices span more than one organization');
+  if (deviceOrgIds.size > 1) {
+    throw new McpExecutionOrgError('Devices span more than one organization', 'split_by_org');
   }
+  if (deviceOrgIds.size !== 1) throw new McpExecutionOrgError('No target device resolved to an organization');
   const deviceOrgId = deviceOrgIds.values().next().value as string;
 
   // An explicit orgId must agree with the devices' real org.
@@ -203,6 +248,9 @@ export async function resolveMcpExecutionContext(
   const pinnedOrgId = apiKey?.orgId ?? auth.orgId ?? null;
   if (pinnedOrgId && pinnedOrgId !== deviceOrgId) {
     throw new McpExecutionOrgError('Target device is outside the pinned organization');
+  }
+  if (proposalOrgId && proposalOrgId !== deviceOrgId) {
+    throw new McpExecutionOrgError('Target device is outside the proposal organization');
   }
 
   return { orgId: deviceOrgId };

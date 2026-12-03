@@ -39,7 +39,7 @@ function orgContext(orgId: string, partnerId: string): DbAccessContext {
   };
 }
 
-async function seed(): Promise<Fixture> {
+async function seed(additiveSoftwarePoliciesEnabled = true): Promise<Fixture> {
   return withSystemDbAccessContext(async () => {
     const sfx = Math.random().toString(36).slice(2, 10);
     const [partner] = await db
@@ -49,7 +49,7 @@ async function seed(): Promise<Fixture> {
     const partnerId = partner!.id;
     const [org] = await db
       .insert(organizations)
-      .values({ currencyCode: 'USD', partnerId, name: `TieOrg ${sfx}`, slug: `tieorg-${sfx}` })
+      .values({ currencyCode: 'USD', additiveSoftwarePoliciesEnabled, partnerId, name: `TieOrg ${sfx}`, slug: `tieorg-${sfx}` })
       .returning({ id: organizations.id });
     const orgId = org!.id;
     const [site] = await db.insert(sites).values({ orgId, name: `TieSite-${sfx}` }).returning({ id: sites.id });
@@ -165,6 +165,19 @@ describe('additive software policies — live Postgres', () => {
     for (const id of ids) await expectCoverage(ctx, id);
   });
 
+  it('preserves the prior winner and Inventory guard until the organization opts in', async () => {
+    const f = await seed(false);
+    const ctx = orgContext(f.orgId, f.partnerId);
+    const allow = await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Default Allowlist', mode: 'allowlist', level: 'organization', targetId: f.orgId, priority: 0 });
+    const block = await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Default Blocklist', mode: 'blocklist', level: 'organization', targetId: f.orgId, priority: 5 });
+    const resolve = () => withDbAccessContext(ctx, () => resolveSoftwarePoliciesForDevice(f.deviceIds[0]!));
+    expect(await resolve()).toEqual([allow.softwarePolicyId]);
+    const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'TeamViewer')));
+    expect(denied.status).toBe(409);
+    await withSystemDbAccessContext(() => db.update(organizations).set({ additiveSoftwarePoliciesEnabled: true }).where(eq(organizations.id, f.orgId)));
+    expect(new Set(await resolve())).toEqual(new Set([allow.softwarePolicyId, block.softwarePolicyId]));
+  });
+
   it('existing same-level allowlist and blocklist links both apply without any migration of their assignments', async () => {
     const f = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
@@ -231,7 +244,7 @@ describe('additive software policies — live Postgres', () => {
     for (const id of resolved) await expectCoverage(ctx, id);
   });
 
-  it('explicit targetIds combine with linked policies while another partner remains invisible', async () => {
+  it('legacy targets remain inert and another partner remains invisible', async () => {
     const f = await seed();
     const other = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
@@ -242,8 +255,8 @@ describe('additive software policies — live Postgres', () => {
       return row!.id;
     });
     const resolved = await withDbAccessContext(ctx, () => resolveSoftwarePoliciesForDevice(f.deviceIds[0]!));
-    expect(new Set(resolved)).toEqual(new Set([partnerWide.softwarePolicyId, directId]));
-    await expectCoverage(ctx, directId);
+    expect(resolved).toEqual([partnerWide.softwarePolicyId]);
+    await expectCoverage(ctx, directId, 0);
     await expectCoverage(ctx, foreign.softwarePolicyId, 0);
     const foreignDevice = await withDbAccessContext(ctx, () => resolveSoftwarePoliciesForDevice(other.deviceIds[0]!));
     expect(foreignDevice).toEqual([]);

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BellRing } from 'lucide-react';
 import type { Concern } from '@breeze/shared';
 import { WispConcernsPanel } from '../ai/WispConcernsPanel';
+import { parseReviewHash } from './wispThreadHash';
 
 const live = (c: Pick<Concern, 'status'>) => c.status === 'open' || c.status === 'snoozed';
 
@@ -27,6 +28,16 @@ export default function WispNeedsYou({
 }) {
   const { t } = useTranslation('ai');
   const [concerns, setConcerns] = useState<Concern[]>(initial);
+  // #12956: a digest's Open lands here as `#review=<ids>`; the panel lists
+  // those concerns first. Read after mount (the fragment never reaches the
+  // server, #2421) and on every hash change; any other hash ends the review.
+  const [reviewConcernIds, setReviewConcernIds] = useState<string[] | null>(null);
+  useEffect(() => {
+    const onHash = () => setReviewConcernIds(parseReviewHash(window.location.hash));
+    onHash();
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   const waiting = concerns.filter(live);
   const approvals = waiting.filter((c) => c.approvalIntentId != null).length;
 
@@ -50,7 +61,7 @@ export default function WispNeedsYou({
           )}
         </div>
       </div>
-      <WispConcernsPanel key={grantId} grantId={grantId} threadId={threadId} crossOrg title="" onLoaded={setConcerns} refreshKey={refreshKey} />
+      <WispConcernsPanel key={grantId} grantId={grantId} threadId={threadId} crossOrg title="" onLoaded={setConcerns} refreshKey={refreshKey} reviewConcernIds={reviewConcernIds} />
     </section>
   );
 }

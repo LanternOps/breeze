@@ -37,6 +37,11 @@ vi.mock("../../lib/authScope", () => ({
   getJwtClaims: () => mockClaims,
 }));
 
+const showToastMock = vi.hoisted(() => vi.fn());
+vi.mock("../shared/Toast", () => ({
+  showToast: (...args: unknown[]) => showToastMock(...args),
+}));
+
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
 const monitoringResponse = (): Response =>
@@ -210,5 +215,126 @@ describe("MonitoringIntegration — org-scope users are never gated by header co
     expect(
       screen.queryByText(/configured per organization/i),
     ).not.toBeInTheDocument();
+  });
+});
+
+// #12102: test actions are throttled per user and per org on the API.
+describe("MonitoringIntegration — connection test outcome", () => {
+  const testResponse = (payload: unknown, status: number): Response =>
+    ({
+      ok: status < 300,
+      status,
+      json: async () => payload,
+    }) as unknown as Response;
+
+  async function clickPrometheusTest(response: Response) {
+    fetchWithAuthMock.mockImplementation(async (url) =>
+      url === "/integrations/monitoring/test" ? response : monitoringResponse(),
+    );
+    render(<MonitoringIntegration />);
+    const buttons = await screen.findAllByRole("button", { name: /Test connection/ });
+    fireEvent.click(buttons[0]!);
+    await waitFor(() =>
+      expect(fetchWithAuthMock).toHaveBeenCalledWith(
+        "/integrations/monitoring/test",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+  }
+
+  it("toasts and shows the rate-limit message when the test is throttled", async () => {
+    await clickPrometheusTest(
+      testResponse(
+        { success: false, code: "RATE_LIMITED", error: "Too many test requests. Try again in 42 seconds." },
+        429,
+      ),
+    );
+
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledTimes(1));
+    const toast = showToastMock.mock.calls[0]![0] as { type: string; message: string };
+    expect(toast.type).toBe("error");
+    expect(toast.message).toMatch(/too many requests/i);
+    expect(await screen.findByText(toast.message)).toBeInTheDocument();
+  });
+
+  it("shows a failed test beside the button without a toast", async () => {
+    await clickPrometheusTest(
+      testResponse({ success: false, error: "Prometheus rejected the request (HTTP 401)" }, 502),
+    );
+
+    expect(
+      await screen.findByText("Prometheus rejected the request (HTTP 401)"),
+    ).toBeInTheDocument();
+    expect(showToastMock).not.toHaveBeenCalled();
+  });
+
+  it("returns to idle without a message when the session expired", async () => {
+    await clickPrometheusTest(testResponse({ error: "Unauthorized" }, 401));
+
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /Test connection/ })[0]).toBeEnabled(),
+    );
+    expect(screen.queryByText("Unauthorized")).not.toBeInTheDocument();
+    expect(showToastMock).not.toHaveBeenCalled();
+  });
+});
+
+// #12853: the text fields had a <label> beside the input with no htmlFor/id,
+// so a screen reader announced an unnamed field and clicking a label did
+// nothing.
+describe("MonitoringIntegration — field labels", () => {
+  it("ties every label to its control", async () => {
+    fetchWithAuthMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          webhooks: {
+            enabled: true,
+            endpoints: [
+              { id: "wh-1", name: "Existing", url: "https://hooks.example.test/a", enabled: true },
+              { id: "wh-2", name: "Second", url: "https://hooks.example.test/b", enabled: true },
+            ],
+          },
+        },
+      }),
+    } as Response);
+    const { container } = render(<MonitoringIntegration />);
+    await screen.findByDisplayValue("Existing");
+
+    // getByLabelText resolves through htmlFor/id or nesting, so it fails for a
+    // bare sibling <label>.
+    // Prometheus plus one per webhook row, each row naming its own input.
+    const endpointUrls = screen.getAllByLabelText("Endpoint URL");
+    expect(endpointUrls).toHaveLength(3);
+    expect(endpointUrls.map((input) => (input as HTMLInputElement).value)).toEqual([
+      expect.any(String),
+      "https://hooks.example.test/a",
+      "https://hooks.example.test/b",
+    ]);
+    expect(screen.getByLabelText("Metrics path")).toHaveAttribute("type", "text");
+    expect(screen.getByLabelText("Scrape interval")).toBeInTheDocument();
+    expect(screen.getByLabelText("Scrape timeout")).toBeInTheDocument();
+    expect(screen.getByLabelText("Dashboard URL")).toHaveAttribute("type", "url");
+    expect(screen.getAllByLabelText("API key")).toHaveLength(2);
+    expect(screen.getByLabelText("Organization ID")).toBeInTheDocument();
+    expect(screen.getByLabelText("Integration key")).toBeInTheDocument();
+    expect(screen.getByLabelText("Service ID")).toBeInTheDocument();
+    expect(screen.getByLabelText("Team")).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Name").map((input) => (input as HTMLInputElement).value))
+      .toEqual(["Existing", "Second"]);
+    expect(screen.getByLabelText("New name")).toBeInTheDocument();
+    expect(screen.getByLabelText("New endpoint URL")).toHaveAttribute("type", "url");
+
+    const ids = Array.from(container.querySelectorAll("[id]")).map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    for (const label of Array.from(container.querySelectorAll("label"))) {
+      const forId = label.getAttribute("for");
+      const control = forId
+        ? document.getElementById(forId)
+        : label.querySelector("input, select, textarea");
+      expect(control, `label "${label.textContent}"`).not.toBeNull();
+    }
   });
 });

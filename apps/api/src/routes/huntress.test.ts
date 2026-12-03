@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import { rateLimiter } from '../services/rate-limit';
 
 const { redisState } = vi.hoisted(() => {
   // A minimal SET NX EX / DEL store standing in for Redis in the webhook replay guard.
@@ -31,6 +32,8 @@ const { permissionGate, mfaGate, permsState, authState } = vi.hoisted(() => ({
     accessibleOrgIds: ['11111111-1111-1111-1111-111111111111'] as string[],
   },
 }));
+
+vi.mock('../services/rate-limit', () => ({ rateLimiter: vi.fn().mockResolvedValue({ allowed: true }) }));
 
 vi.mock('../db', () => ({
   db: {
@@ -151,6 +154,14 @@ vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn()
 }));
 
+vi.mock('../services/securityIntegrationDisconnect', () => ({
+  // Default: every integration a listed row came from is still connected.
+  activeIntegrationIds: vi.fn(async (_vendor: string, ids: string[]) => new Set(ids)),
+  disconnectHuntressIntegration: vi.fn(),
+  findReconnectableHuntressIntegration: vi.fn(async () => null),
+  writeOrActiveIndexConflict: vi.fn(async (_constraint: string, fn: () => Promise<unknown>) => fn()),
+}));
+
 vi.mock('../services/permissions', () => ({
   PERMISSIONS: {
     ORGS_WRITE: { resource: 'organizations', action: 'write' },
@@ -166,6 +177,14 @@ import { findHuntressIntegrationByAccount, ingestHuntressWebhookPayload } from '
 import { decryptForColumn } from '../services/secretCrypto';
 import { buildHuntressWebhookSignature } from '../services/huntressClient';
 import { huntressRoutes } from './huntress';
+import { writeRouteAudit } from '../services/auditEvents';
+import { PARTNER_WIDE_WRITE_DENIED_MESSAGE, PartnerWideWriteDeniedError } from '../services/partnerWideAccess';
+import {
+  activeIntegrationIds,
+  disconnectHuntressIntegration,
+  findReconnectableHuntressIntegration,
+  writeOrActiveIndexConflict,
+} from '../services/securityIntegrationDisconnect';
 
 const WEBHOOK_INTEGRATION_ID = '33333333-3333-4333-8333-333333333333';
 const SW_KEY = Buffer.from('huntress-standard-webhooks-key-32');
@@ -206,13 +225,29 @@ function standardWebhookHeaders(body: string, key: Buffer = SW_KEY): {
   };
 }
 
+// POST /integration reads twice: the unlocked "seen" probe (`.limit(1)`), then,
+// only when it found a row, the locked re-read (`.for('no key update')`).
+function mockSeenSelect(rows: unknown[]) {
+  vi.mocked(db.select).mockReturnValueOnce({
+    from: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(async () => rows) })) })),
+  } as any);
+}
+function mockLockedSelect(rows: unknown[]) {
+  vi.mocked(db.select).mockReturnValueOnce({
+    from: vi.fn(() => ({ where: vi.fn(() => ({ for: vi.fn(async () => rows) })) })),
+  } as any);
+}
+
 describe('huntress routes', () => {
   let app: Hono;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(writeOrActiveIndexConflict).mockReset();
+    vi.mocked(writeOrActiveIndexConflict).mockImplementation(async (_c: string, fn: () => Promise<unknown>) => fn() as any);
     redisState.store.clear();
     redisState.available = true;
+    vi.mocked(rateLimiter).mockResolvedValue({ allowed: true } as any);
     permissionGate.deny = false;
     mfaGate.deny = false;
     permsState.permissions = undefined;
@@ -271,6 +306,160 @@ describe('huntress routes', () => {
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe('ORG_PROTECTED');
     expect(db.update).not.toHaveBeenCalled();
+  });
+
+  // ───────────────────── DELETE /integration (#12691) ─────────────────────
+  describe('DELETE /integration', () => {
+    const PARTNER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const INTEGRATION = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+    beforeEach(() => {
+      authState.scope = 'partner';
+      authState.orgId = null;
+      authState.partnerId = PARTNER;
+      authState.partnerOrgAccess = 'all';
+    });
+
+    it('rejects an organization-scope caller', async () => {
+      authState.scope = 'organization';
+      authState.orgId = '11111111-1111-1111-1111-111111111111';
+      const res = await app.request('/huntress/integration', { method: 'DELETE' });
+      expect(res.status).toBe(403);
+      expect(disconnectHuntressIntegration).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['MFA', () => { mfaGate.deny = true; }],
+      ['organizations.write', () => { permissionGate.deny = true; }],
+      ['full partner org access', () => { authState.partnerOrgAccess = 'selected'; }],
+    ])('requires %s, like connecting', async (_label, deny) => {
+      deny();
+      const res = await app.request('/huntress/integration', { method: 'DELETE' });
+      expect(res.status).toBe(403);
+      expect(disconnectHuntressIntegration).not.toHaveBeenCalled();
+    });
+
+    it('disconnects the caller partner integration and audits it', async () => {
+      vi.mocked(disconnectHuntressIntegration).mockResolvedValueOnce({ id: INTEGRATION, partnerId: PARTNER, name: 'Huntress' });
+      const res = await app.request('/huntress/integration', { method: 'DELETE' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true, data: { id: INTEGRATION, isActive: false } });
+      expect(disconnectHuntressIntegration).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'partner', partnerOrgAccess: 'all' }),
+        PARTNER,
+      );
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'huntress.integration.disconnect',
+        resourceId: INTEGRATION,
+      }));
+    });
+
+    it("answers the service's own write-gate refusal as 403 and audits nothing", async () => {
+      vi.mocked(disconnectHuntressIntegration).mockRejectedValueOnce(new PartnerWideWriteDeniedError());
+      const res = await app.request('/huntress/integration', { method: 'DELETE' });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 when nothing is connected', async () => {
+      vi.mocked(disconnectHuntressIntegration).mockResolvedValueOnce(null);
+      const res = await app.request('/huntress/integration', { method: 'DELETE' });
+      expect(res.status).toBe(404);
+    });
+
+    it('POST refuses isActive: false, which would deactivate without clearing the secrets', async () => {
+      const res = await app.request('/huntress/integration', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Huntress', isActive: false }),
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toContain('DELETE /huntress/integration');
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('POST reconnect reactivates the disconnected row and carries no stored secret over', async () => {
+      mockSeenSelect([]);
+      vi.mocked(findReconnectableHuntressIntegration).mockResolvedValueOnce({ id: INTEGRATION });
+      const set = vi.fn();
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: set.mockReturnValue({
+          where: vi.fn(() => ({
+            returning: vi.fn(async () => [{
+              id: INTEGRATION, partnerId: PARTNER, name: 'Huntress', accountId: null,
+              apiBaseUrl: 'https://api.huntress.io/v1', isActive: true, lastSyncAt: null,
+              lastSyncStatus: null, lastSyncError: null, createdAt: new Date(), updatedAt: new Date(),
+            }]),
+          })),
+        }),
+      } as any);
+
+      const res = await app.request('/huntress/integration', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Huntress', apiKey: 'new-key' }),
+      });
+
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body).toMatchObject({ id: INTEGRATION, hasWebhookSecret: false, hasAccountKey: false });
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({
+        isActive: true,
+        apiKeyEncrypted: 'enc:new-key',
+        accountKeyEncrypted: null,
+        webhookSecretEncrypted: null,
+      }));
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'huntress.integration.reconnect' }));
+    });
+
+    const DISCONNECTED_MSG = 'Huntress was disconnected while this change was being saved. Connect it again to make changes.';
+    const CONNECTED_MSG = 'Huntress was connected by another request at the same time. Reload to see the saved integration.';
+    const postSave = () => app.request('/huntress/integration', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Huntress', apiKey: 'new-key' }),
+    });
+
+    it('POST edit answers 409 when the integration is disconnected between the probe and the locked read', async () => {
+      mockSeenSelect([{ id: INTEGRATION }]);
+      mockLockedSelect([]);
+
+      const res = await postSave();
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe(DISCONNECTED_MSG);
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('POST answers 409 when a concurrent connect wins the active-partner index', async () => {
+      mockSeenSelect([]);
+      vi.mocked(writeOrActiveIndexConflict).mockResolvedValueOnce('conflict' as any);
+
+      const res = await postSave();
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe(CONNECTED_MSG);
+      expect(writeOrActiveIndexConflict).toHaveBeenCalledWith('huntress_integrations_partner_active_idx', expect.any(Function));
+    });
+
+    it('POST reconnect answers 409 when the reconnect update matches no row', async () => {
+      mockSeenSelect([]);
+      vi.mocked(findReconnectableHuntressIntegration).mockResolvedValueOnce({ id: INTEGRATION });
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn(() => ({ returning: vi.fn(async () => []) })),
+        }),
+      } as any);
+
+      const res = await postSave();
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe(CONNECTED_MSG);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
   });
 
   describe('GET /status partner-wide authority', () => {
@@ -349,7 +538,7 @@ describe('huntress routes', () => {
 
     expect(res.status).toBe(401);
     const body = await res.json();
-    expect(String(body.error)).toContain('signature');
+    expect(body.error).toBe('Webhook authentication failed');
   });
 
   it('treats a non-UUID integration header as absent and returns the no-integration response', async () => {
@@ -363,9 +552,9 @@ describe('huntress routes', () => {
       body: JSON.stringify({}),
     });
 
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(401);
     expect(await res.json()).toEqual({
-      error: 'No active Huntress integration found for webhook payload',
+      error: 'Webhook authentication failed',
     });
     expect(db.select).not.toHaveBeenCalled();
     expect(findHuntressIntegrationByAccount).toHaveBeenCalledWith('acct-123');
@@ -397,7 +586,38 @@ describe('huntress routes', () => {
 
     expect(res.status).toBe(401);
     const body = await res.json();
-    expect(String(body.error)).toContain('timestamp');
+    expect(body.error).toBe('Webhook authentication failed');
+  });
+
+  it('refuses a malformed account id with the generic 401, before any lookup, and logs why', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await app.request('/huntress/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-huntress-account-id': 'not a valid id' },
+        body: JSON.stringify({}),
+      });
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'Webhook authentication failed' });
+      expect(findHuntressIntegrationByAccount).not.toHaveBeenCalled();
+      expect(db.select).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith('[huntress] Webhook authentication refused', expect.objectContaining({ reason: 'invalid_account_id' }));
+    } finally { warn.mockRestore(); }
+  });
+
+  it('logs which integration lookup failed behind the generic 401', async () => {
+    vi.mocked(findHuntressIntegrationByAccount).mockResolvedValueOnce({ status: 'ambiguous' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await app.request('/huntress/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-huntress-account-id': 'acct-123' },
+        body: JSON.stringify({}),
+      });
+      expect(res.status).toBe(401);
+      expect(warn).toHaveBeenCalledWith('[huntress] Webhook authentication refused',
+        { reason: 'integration_unavailable', detail: 'ambiguous' });
+    } finally { warn.mockRestore(); }
   });
 
   it('rejects webhook accountId routing when multiple integrations match', async () => {
@@ -412,9 +632,9 @@ describe('huntress routes', () => {
       body: JSON.stringify({}),
     });
 
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(401);
     const body = await res.json();
-    expect(String(body.error)).toContain('integrationId');
+    expect(body.error).toBe('Webhook authentication failed');
   });
 
   it('rejects explicit integrationId when the payload accountId belongs to another Huntress account', async () => {
@@ -441,9 +661,38 @@ describe('huntress routes', () => {
       body: JSON.stringify({ accountId: 'acct-other' }),
     });
 
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(401);
     const body = await res.json();
-    expect(String(body.error)).toContain('account');
+    expect(body.error).toBe('Webhook authentication failed');
+  });
+
+  it('meters delivery before body parsing and integration lookup', async () => {
+    vi.mocked(rateLimiter).mockResolvedValueOnce({ allowed: false } as any);
+    const read = vi.spyOn(Request.prototype, 'text');
+    try {
+      const res = await app.request('/huntress/webhook', { method: 'POST', body: '{}' });
+      expect(res.status).toBe(429);
+      expect(res.headers.get('Retry-After')).toBe('60');
+      expect(read).not.toHaveBeenCalled();
+      expect(db.select).not.toHaveBeenCalled();
+      expect(findHuntressIntegrationByAccount).not.toHaveBeenCalled();
+    } finally { read.mockRestore(); }
+  });
+
+  it('accepts a signed delivery', async () => {
+    vi.mocked(findHuntressIntegrationByAccount).mockResolvedValueOnce({ status: 'single', integration: {
+      id: '33333333-3333-4333-8333-333333333333', partnerId: 'partner-1', accountId: 'acct-123',
+      webhookSecretEncrypted: 'enc:webhook',
+    } } as any);
+    const body = JSON.stringify({ accountId: 'acct-123' });
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const res = await app.request('/huntress/webhook', { method: 'POST', body, headers: {
+      'Content-Type': 'application/json',
+      'x-huntress-timestamp': timestamp,
+      'x-huntress-signature': buildHuntressWebhookSignature('webhook-secret', body, timestamp),
+    } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).accepted).toBe(true);
   });
 
   describe('POST /webhook Standard Webhooks deliveries (#10335)', () => {
@@ -502,7 +751,7 @@ describe('huntress routes', () => {
         });
 
         expect(res.status).toBe(401);
-        expect(await res.json()).toEqual({ error: 'Invalid Huntress webhook signature' });
+        expect(await res.json()).toEqual({ error: 'Webhook authentication failed' });
         expect(ingestHuntressWebhookPayload).not.toHaveBeenCalled();
 
         const rejected = warn.mock.calls.map((args) => args.map(String).join(' '))
@@ -542,7 +791,7 @@ describe('huntress routes', () => {
       }
     });
 
-    it('answers a test.event with 403 when the integration has no webhook secret', async () => {
+    it('answers a test.event with the generic 401 refusal when the integration has no webhook secret', async () => {
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn(() => ({
           where: vi.fn(() => ({
@@ -563,7 +812,8 @@ describe('huntress routes', () => {
         body: TEST_EVENT_BODY,
       });
 
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'Webhook authentication failed' });
       expect(ingestHuntressWebhookPayload).not.toHaveBeenCalled();
     });
 
@@ -810,6 +1060,36 @@ describe('huntress routes', () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ accepted: true, integrationId: WEBHOOK_INTEGRATION_ID });
       expect(ingestHuntressWebhookPayload).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('GET /incidents disconnected source label (#12691)', () => {
+    it('labels incidents whose integration is no longer active', async () => {
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({
+          leftJoin: vi.fn(() => ({
+            where: vi.fn(() => ({
+              orderBy: vi.fn(() => ({ limit: vi.fn(() => ({ offset: vi.fn(async () => [
+                { id: 'inc-live', integrationId: 'live-int', title: 'a' },
+                { id: 'inc-old', integrationId: 'old-int', title: 'b' },
+              ]) })) })),
+            })),
+          })),
+        })),
+      } as any);
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn(() => ({ where: vi.fn(async () => [{ count: 2 }]) })),
+      } as any);
+      vi.mocked(activeIntegrationIds).mockResolvedValueOnce(new Set(['live-int']));
+
+      const res = await app.request('/huntress/incidents');
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data.map((row: any) => [row.id, row.integrationDisconnected])).toEqual([
+        ['inc-live', false],
+        ['inc-old', true],
+      ]);
     });
   });
 

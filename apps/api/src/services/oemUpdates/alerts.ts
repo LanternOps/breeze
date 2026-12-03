@@ -10,7 +10,12 @@
  * Who raises the overdue rules, and when, is in `overdueSweep.ts`.
  */
 import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
-import { PATCH_ALERT_CATEGORY } from '@breeze/shared';
+import {
+  isOemToolConfigErrorCode,
+  PATCH_ALERT_CATEGORY,
+  type OemOutcome,
+  type OemToolConfigErrorCode,
+} from '@breeze/shared';
 import * as dbModule from '../../db';
 import { alertRules, alertTemplates, alerts, devices } from '../../db/schema';
 import { createAlert, resolveAlert, RESOLVABLE_ALERT_STATUSES } from '../alertService';
@@ -27,6 +32,7 @@ export const OEM_NOT_RETURNED_RULE_NAME = NOT_RETURNED_RULE_NAME;
 export const OEM_OVERDUE_RULE_NAME = 'Vendor update: device overdue';
 export const OEM_REBOOT_OVERDUE_RULE_NAME = 'Vendor update: restart overdue';
 export const OEM_SCHEDULE_NOT_HANDED_BACK_RULE_NAME = 'Vendor update: schedule not handed back';
+export const OEM_RUN_FAILING_RULE_NAME = 'Vendor update: run failing';
 
 type TemplateConfig = {
   name: string;
@@ -78,6 +84,15 @@ const SCHEDULE_NOT_HANDED_BACK_TEMPLATE: TemplateConfig = {
   titleTemplate: "Breeze could not hand the vendor tool's schedule back on {{hostname}}",
   messageTemplate:
     "No policy runs vendor updates on {{hostname}} any more, and handing the vendor tool's own schedule back failed 3 times, so Breeze stopped trying. Check the tool's settings on the device.",
+};
+
+const RUN_FAILING_TEMPLATE: TemplateConfig = {
+  name: OEM_RUN_FAILING_RULE_NAME,
+  severity: 'medium',
+  cooldownMinutes: 1440,
+  titleTemplate: '{{hostname}} is still failing vendor updates',
+  messageTemplate:
+    "The last scheduled vendor update run on {{hostname}} failed, and this month's schedule has no nights left to retry. Check its run history, then use Run vendor updates to run it now.",
 };
 
 /**
@@ -245,12 +260,64 @@ export function emitScheduleNotHandedBackAlert(input: {
   }));
 }
 
-export type OpenOemAlert = { alertId: string; deviceId: string; orgId: string; createdAt: Date };
+/** The outcomes that read Failing, in the alert's words. Any other reads "failed". */
+const RUN_FAILING_WORDS: Partial<Record<OemOutcome, string>> = {
+  partial: 'finished only in part',
+  tool_unavailable: 'could not get its tool',
+  interrupted: 'was interrupted',
+  blocked_no_recovery_key: 'had no recovery key',
+};
+
+/**
+ * The agent's refusals for a vendor tool that is not configured as the lane requires (#12267),
+ * in the alert's words. They come with `tool_unavailable`, whose own words would send the tech
+ * after a missing tool.
+ */
+const TOOL_CONFIG_WORDS: Record<OemToolConfigErrorCode, string> = {
+  vendor_schedule_not_manual: 'did not start because the vendor tool\'s own update schedule is not set to manual updates',
+  vendor_schedule_policy_not_manual:
+    'did not start because a policy sets the vendor tool\'s own update schedule to something other than manual updates',
+  vendor_schedule_unreadable: 'did not start because the vendor tool\'s update schedule could not be read',
+  vendor_schedule_policy_unknown:
+    'did not start because a policy manages the vendor tool in a layout Breeze cannot interpret',
+  vendor_tool_not_installed: 'did not start because the vendor tool is not installed',
+};
+
+export function emitRunFailingAlert(input: {
+  deviceId: string;
+  orgId: string;
+  occurrenceKey: string;
+  lastOutcome: OemOutcome | null;
+  /** Absent or null from a caller that does not read it: the outcome's words stand. */
+  lastErrorCode?: string | null;
+  commandId: string | null;
+}): Promise<string | null> {
+  const { occurrenceKey, lastOutcome, commandId } = input;
+  const lastErrorCode = input.lastErrorCode ?? null;
+  const configCode = lastOutcome === 'tool_unavailable' && isOemToolConfigErrorCode(lastErrorCode) ? lastErrorCode : null;
+  const words = (configCode ? TOOL_CONFIG_WORDS[configCode] : null)
+    ?? (lastOutcome && RUN_FAILING_WORDS[lastOutcome]) ?? 'failed';
+  return raiseDeviceAlert(RUN_FAILING_TEMPLATE, input, (label) => ({
+    title: `${label} is still failing vendor updates`,
+    message:
+      `The last scheduled vendor update run on ${label} for the ${occurrenceKey} schedule ${words}, `
+      + 'and that schedule has no nights left to retry. Check its run history, then use Run vendor updates to run it now.',
+    context: { occurrenceKey, dedupeKey: occurrenceKey, lastOutcome, ...(lastErrorCode ? { lastErrorCode } : {}), commandId },
+  }));
+}
+
+export type OpenOemAlert = { alertId: string; deviceId: string; orgId: string; dedupeKey: string | null; createdAt: Date };
 
 /** Open alerts of one rule, by id. Same status rule as a resolve: "Forever" stays. */
 export function listOpenOemAlerts(ruleName: string, afterId: string | null, limit: number): Promise<OpenOemAlert[]> {
   return runWithSystemDbAccess(() => db
-    .select({ alertId: alerts.id, deviceId: alerts.deviceId, orgId: alerts.orgId, createdAt: alerts.createdAt })
+    .select({
+      alertId: alerts.id,
+      deviceId: alerts.deviceId,
+      orgId: alerts.orgId,
+      dedupeKey: sql<string | null>`${alerts.context}->>'dedupeKey'`,
+      createdAt: alerts.createdAt,
+    })
     .from(alerts)
     .innerJoin(alertRules, eq(alertRules.id, alerts.ruleId))
     .where(and(

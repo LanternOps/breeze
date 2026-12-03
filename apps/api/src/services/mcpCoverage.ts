@@ -225,7 +225,15 @@ export type McpExemptReason =
    * wave lands. First use: tickets/links.ts (#8592 W02 routes), flipped to
    * manage_tickets list_links/link_ticket/unlink_ticket by W04 (#8596).
    */
-  | 'tool_in_later_wave';
+  | 'tool_in_later_wave'
+  /**
+   * A staff-facing rendering of data the AI already reaches through the
+   * per-domain read tools: the "Customer view" preview of what the portal
+   * shows (#9350). It aggregates every portal read model into one payload for a
+   * human to look at; an AI tool would only re-emit that data in bulk, past the
+   * tool-output limits, without adding a capability. Decided in #11129.
+   */
+  | 'staff_ui_render';
 
 export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'accessReviews.ts': { tools: ['manage_access_reviews'] }, // W11 (#6781): list/get/create/decide items; completing a review (revokes members) stays human-only
@@ -251,10 +259,12 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'admin/sendingDomains.ts': { exempt: 'platform_admin' },
   'admin/systemConnectionHealth.ts': { exempt: 'platform_admin' },
   'admin/systemConnections.ts': { exempt: 'platform_admin' },
+  'admin/systemHealth.ts': { exempt: 'platform_admin' },
   'admin/tenantErasure.ts': { exempt: 'platform_admin' },
   'admin/tenantExport.ts': { exempt: 'platform_admin' },
   'admin/trust.ts': { exempt: 'platform_admin' },
   'admin/trustAct.ts': { exempt: 'platform_admin' },
+  'admin/trustFraudFlags.ts': { exempt: 'platform_admin' },
   'admin/wisp.ts': { exempt: 'platform_admin' },
   'agentRollback.ts': { exempt: 'human_only_agent_rollback', note: 'Spec standing exclusion (docs/superpowers/specs/ai-mcp/2026-09-23-ai-full-control-design.md).' },
   'agentVersions.ts': { tools: ['query_agent_versions', 'trigger_agent_upgrade'] },
@@ -270,6 +280,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'agents/eventlogs.ts': { exempt: 'agent_transport' },
   'agents/hardwareHealth.ts': { exempt: 'agent_transport' },
   'agents/timeStatus.ts': { exempt: 'agent_transport' },
+  'agents/wakeStatus.ts': { exempt: 'agent_transport' },
   'agents/heartbeat.ts': { exempt: 'agent_transport' },
   'agents/inventory.ts': { exempt: 'agent_transport' },
   'agents/logs.ts': { exempt: 'agent_transport' },
@@ -295,6 +306,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'agents/topologyAdjacency.ts': { exempt: 'agent_transport' },
   'agents/unifiTelemetry.ts': { exempt: 'agent_transport' },
   'agents/uninstallIntent.ts': { exempt: 'agent_transport' },
+  'agents/attestation.ts': { exempt: 'agent_transport' },
   'agents/wingetBootstrap.ts': { exempt: 'agent_transport' },
   'agents/workloads.ts': { exempt: 'agent_transport' },
   // #9075 W2b: the client's unauthenticated signing link (token-bearer, like quotesPublic.ts).
@@ -305,6 +317,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'ai/scriptProposals.ts': { tools: ['propose_script', 'get_script_proposal'] },
   'aiAttach.ts': { exempt: 'ai_transport', note: 'Chat session transport (#9427): a read-only SSE attach to the caller\'s own running chat turn; a browser surface, not an agent action.' },
   'aiAgentSchedules.ts': { tools: ['list_ai_agent_schedules', 'manage_ai_agent_schedules'] }, // W10 (#6780) read; W16 PR B (#6786): create, update, four-eyes delete. Left human (Decision 3): arming act mode (actMode: true) stays on the AI Agents page
+  'aiAgentWispTrust.ts': { exempt: 'human_only_ai_governance', note: 'Wisp trust report, canary report (#12956 W03b: the numbers that decide whether Wisp keeps acting unattended) and suspension acknowledgement (#12956 W02): a person reads Wisp\'s record and, on a fresh step-up proof, acknowledges the failures that suspend an operation -- the AI must never judge its own canary or clear its own suspension.' },
   'aiAgents.ts': { tools: ['list_ai_agents', 'list_ai_agent_runs', 'get_ai_agent_run', 'manage_ai_agents'] },
   'aiArtifacts.ts': { tools: ['read_artifact'] },
   'aiModels/assignments.ts': { exempt: 'human_only_ai_governance', note: 'Per-feature model defaults and permitted sets -- the AI must not choose its own model policy.' },
@@ -317,6 +330,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'aiModels/shared.ts': { exempt: 'internal_plumbing', note: 'Authorization/helper or router composition module; the textual scanner matches context access, not a standalone endpoint.' },
   'aiModels/usage.ts': { exempt: 'human_only_ai_governance', note: 'AI spend and refusal reporting by model / feature / tech -- admin showback, not an agent workflow.' },
   'aiOperatorTasks.ts': { tools: ['list_operator_tasks', 'get_operator_task', 'create_operator_task'] }, // W10 (#6780) reads; W16 PR A (#6786): create_operator_task for service_recovery only. Left human (Decision 4): the identity_offboarding / identity_onboarding admissions, the task drafts, the workflow Library read and the account-reservation release
+  'aiToolDiscovery.ts': { exempt: 'human_only_ai_governance', note: 'AI risk dashboard Tool discovery report (#12421 W04): how the AI finds and calls its own tools, with users\' search queries -- admin review of the AI\'s own behaviour, like the ai.ts admin sub-routes; not an agent workflow.' },
   'alertTemplates/correlations.ts': { tools: ['get_alert_correlations'] }, // W07 (#6777): links (list) and analyze; the legacy /groups twin is superseded by alerts/correlations.ts groups
   'alertTemplates/rules.ts': { tools: ['manage_alert_rules'] },
   'alertTemplates/templates.ts': { tools: ['manage_alert_rules'] },
@@ -351,6 +365,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'auth/register.ts': { exempt: 'identity' },
   'auth/ssoDiscovery.ts': { exempt: 'identity' },
   'auth/testApproval.ts': { exempt: 'identity' },
+  'auth/totpFactor.ts': { exempt: 'identity' },
   'auth/verifyEmail.ts': { exempt: 'identity' },
   'authenticator.ts': { exempt: 'identity' },
   'automations.ts': { tools: ['manage_automations'] },
@@ -432,10 +447,14 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'clientAi/templates.ts': { exempt: 'addin_surface' },
   'config.ts': { exempt: 'internal_plumbing' },
   'configurationPolicies/assignments.ts': { tools: ['apply_configuration_policy', 'remove_configuration_policy_assignment'] },
+  'configurationPolicies/assignmentsApply.ts': { tools: ['apply_configuration_policy', 'remove_configuration_policy_assignment'] },
   'configurationPolicies/crud.ts': { tools: ['manage_configuration_policy', 'list_configuration_policies', 'get_configuration_policy'] },
   'configurationPolicies/featureLinks.ts': { tools: ['manage_policy_feature_link', 'manage_service_monitors'] },
   'configurationPolicies/patchJobs.ts': { tools: ['manage_patches'] },
+  'configurationPolicies/precedence.ts': { exempt: 'tool_in_later_wave', note: "outranked counts per feature for the policy page (#12472); an AI read follows the spec's AI follow-up, tracked on feature #12462" },
+  'configurationPolicies/reach.ts': { exempt: 'tool_in_later_wave', note: "reach counts for the policy page and list (#12465); an AI read follows the spec's AI follow-up, tracked on feature #12462" },
   'configurationPolicies/resolution.ts': { tools: ['get_effective_configuration', 'preview_configuration_change', 'configuration_policy_compliance'] },
+  'configurationPolicies/wakeStatus.ts': { exempt: 'tool_in_later_wave', note: 'Wake-on-LAN status panel feed and the audited "allow wake again" reset (#10838 W02); no MCP tool planned until the feature activates in W06.' },
   'connectedApps.ts': { exempt: 'identity' },
   'connectionHealth.ts': { exempt: 'tool_in_later_wave', note: 'Connection health incidents: read-only panel feed (W2 UI); no MCP tool planned yet (#8844).' },
   'connectionHealthSettings.ts': { exempt: 'tool_in_later_wave', note: 'Customer-notice setting (partner default / org override, W5); no MCP tool planned yet (#8844).' },
@@ -513,6 +532,8 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/posture.ts': { tools: ['get_management_posture'] }, // W13 (#6783)
   'devices/processSamples.ts': { tools: ['get_process_samples'] }, // W13 (#6783): the at-or-before sample; range markers are chart data
   'devices/provision.ts': { exempt: 'identity' },
+  'devices/reattach.ts': { exempt: 'human_only_tenant_restructure', note: 'Reinstall reattach (#8318 §8): retires one device record and hands another\'s identity to a new install, across orgs of a partner; interactive session, MFA and a device_reattach step-up. The candidates read serves only the reattach dialog.' },
+  'devices/tpmBaseline.ts': { exempt: 'human_only_tenant_restructure', note: 'TPM key baseline review (#8318 wave T2): accepting a held key change moves the anchor every later reattach compares against; interactive session, MFA, the reattach access rule and a device_tpm_baseline_accept step-up. The GET serves the device detail panel.' },
   'devices/removalConfig.ts': { exempt: 'internal_plumbing' },
   'devices/restorePoints.ts': { tools: ['list_device_restore_point_attempts'] },
   'devices/siteAssignmentConfirmation.ts': { exempt: 'internal_plumbing', note: 'Wrong-site suggestion dismissal ("Keep at <site>", site location W3, #7887). Deliberately not an AI/MCP surface: spec S§14 keeps AI/MCP out of presence, and a suggestion is accepted or dismissed only by a technician in the topology UI.' },
@@ -521,6 +542,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/software.ts': { tools: ['get_device_software'] }, // W12 (#6782)
   'devices/softwareActions.ts': { tools: ['manage_device_software'] }, // W12 (#6782): update / uninstall
   'devices/stats.ts': { tools: ['get_fleet_device_stats'] },
+  'devices/tpmCoverage.ts': { exempt: 'internal_plumbing', note: 'Fleet share with a recorded TPM EK baseline (#8318 T1), a number for the reattach readiness UI; no device data the model needs.' },
   'devices/attentionCounts.ts': { exempt: 'internal_plumbing', note: 'Per-page alert/ticket count batch for the devices list UI (#9038); the same counts reach the model through manage_alerts and the ticket tools.' },
   'devices/tabCounts.ts': { exempt: 'internal_plumbing' },
   'devices/warranty.ts': { tools: ['manage_device_warranty'] }, // W13 (#6783)
@@ -609,7 +631,14 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'orgDocuments.ts': { tools: ['list_org_documents', 'manage_org_documents'] },
   'orgKeyDates.ts': { tools: ['manage_key_dates'] },
   'orgMerge.ts': { exempt: 'human_only_tenant_restructure', note: 'Org merge preview/merge/run status -- rewrites which tenant owns the data.' },
-  'orgPortalPreview.ts': { exempt: 'tool_in_later_wave', note: 'Staff read-only Customer view of the portal read models (#9350). No AI tool yet; tracked in #11129 (org portal preview tool gap) (the frozen-gap list takes no new entries).' },
+  'orgPortalAccessPolicy.ts': { exempt: 'identity', note: 'Portal sign-in policy, partner default and org override (#11380 W3): which sign-in methods an org\'s portal accepts is authentication configuration and stays human. The W3 plan gives it no AI tool, and manage_org_portal_settings does not gain it.' },
+  'orgCustomerDomains.ts': { exempt: 'identity', note: 'Customer domain verification (#11382 W5): proving a customer owns an email domain feeds portal self-registration and Google sign-in trust, so it stays a human decision; the W5 plan gives it no AI tool. Domain CRUD stays reachable through manage_ticket_config.' },
+  'orgPortalScim.ts': { exempt: 'identity', note: 'Portal Entra SCIM provisioning (#11386 W9): minting or revoking an org\'s SCIM bearer credential is an identity decision that stays human (MFA; the secret is shown once). The portal-users list (list_portal_users) shows what SCIM provisioned.' },
+  'portalScim.ts': { exempt: 'inbound_integration', note: 'Public SCIM 2.0 Users endpoint (#11386 W9) called by the customer\'s Microsoft Entra provisioning service with an org SCIM token; not an operator surface.' },
+  'orgPortalDirectory.ts': { exempt: 'identity', note: 'Portal directory deprovisioning (#11385 W8): applying or dismissing a held batch of customer sign-in disables, and restoring or removing a disabled sign-in method, are identity decisions that stay human; the W8 plan gives them no AI tool. The portal-users list (list_portal_users) shows each sign-in method\'s disabled state.' },
+  'orgPortalEntraTenant.ts': { exempt: 'identity', note: 'Portal Microsoft tenant proof (#11381 W4): proving, linking or removing the Entra tenant that Microsoft sign-in trusts is an identity decision that stays human; the W4 plan gives it no AI tool.' },
+  'orgPortalAccessRequests.ts': { exempt: 'identity', note: 'Portal access-request queue (#11380 W3): approve/deny creates portal accounts or grants browser access, an identity decision that stays human like portal-user invites (orgPortalUsers.ts).' },
+  'orgPortalPreview.ts': { exempt: 'staff_ui_render', note: 'Staff read-only Customer view of the portal read models (#9350). Permanently no AI action (#11129): it is a human-facing render that adds no capability over the per-domain read tools (it shows the customer-flag-filtered view of the same data); manage_org_portal_settings stays get/update/set_sensitive_access. Revisit if an agent workflow needs the customer-as-seen view.' },
   'orgPortalSettings.ts': { tools: ['manage_org_portal_settings'] }, // W18 PR B (#6789): get, update, four-eyes set_sensitive_access; customCss stays human
   'orgPortalUsers.ts': { tools: ['list_portal_users'] }, // W18 (#6789): invite / disable / delete stay identity, no tool action (W18-1)
   'orgSummary.ts': { tools: ['get_org_summary'] }, // W18 (#6789)
@@ -622,6 +651,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'partner.ts': { exempt: 'internal_plumbing', note: "/me + dashboard reads; get_executive_summary already overlaps most of the value. From #6801." },
   'partnerAiDataPolicy.ts': { exempt: 'human_only_ai_governance', note: 'Partner default/ceiling of the AI data policy (device file read level, tool-output retention) -- the AI must not set its own data-handling policy.' },
   'partnerAiScriptPolicy.ts': { exempt: 'human_only_ai_governance', note: 'Partner-wide ceiling on the unattended AI lane -- the AI must not widen its own authority.' },
+  'partnerDeviceCapacity.ts': { exempt: 'breeze_account', note: 'Read-only device admission status (limit, active count, enrollment paused) for Settings > Plan -- the partner\'s plan with Breeze; plan changes happen in the billing app.' },
   'partnerSettingsInheritance.ts': { tools: ['get_partner_settings_inheritance'] }, // #9763: tab counts + org drill-down, same full-partner gate
   'partnerApi/alerts.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerApi/tickets.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API tickets feed for service principals; in-product ticket reads already have tools (manage_tickets).' },
@@ -634,6 +664,8 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'partnerApi/devices.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerApi/inventory.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'migrationWindows.ts': { exempt: 'human_only_tenant_restructure', note: 'Ticket migration windows (#8313): opening one widens a keyless partner service principal into import mode and needs the owner, an interactive session and a step-up grant; closing is a full-partner-admin action. No AI tool.' },
+  'ticketImports/createdContacts.ts': { exempt: 'human_only_migration', note: 'Contacts a ticket import created (#8313 W4b): listed from their links and removed as a set by a partner-wide admin from the import wizard, MFA-gated. Spec 2026-10-19 §5.13 gives them no AI tool.' },
+  'ticketImports/sourceUsers.ts': { exempt: 'human_only_migration', note: 'Names for the source people a ticket import report lists by key (#8313 W6), read live from the source for the import wizard; nothing stored. Spec 2026-10-19 §5.10 gives the import no AI tool.' },
   'ticketImports/runs.ts': { exempt: 'human_only_migration', note: 'Ticket import runs (#8313 W4): a dry run or an import into a migration window that only the principal owner can open, started and read by a partner-wide admin from the import wizard. Spec 2026-10-19 §5.7 gives the import no AI tool.' },
   'ticketImports/sources.ts': { exempt: 'human_only_migration', note: 'Ticket import sources (#8313 W4): connecting a foreign helpdesk with a stored credential, mapping its orgs and groups, and the preflight. Owner-only and MFA-gated partner-admin actions with no AI tool (spec 2026-10-19 §5.7).' },
   'partnerApi/organizations.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
@@ -641,6 +673,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'partnerApi/relationships.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerLoginBranding.ts': { exempt: 'internal_plumbing', note: "Cosmetic, one-time partner login branding setup. From #6802." },
   'preAssignment.ts': { exempt: 'human_only_tenant_restructure', note: 'Parked-device assignment and holding-area incident actions (enrollment switch, expire by deploy key) -- full-partner-admin surface that decides which customer org a pre-assignment device joins; no AI tool in v1.' },
+  'preAssignmentDeployKeys.ts': { exempt: 'human_only_tenant_restructure', note: 'Holding-area deploy keys (#8318 wave D-1): minting, rotating and revoking the image credential that parks devices in the partner holding area -- full-partner-admin surface, MFA and step-up gated, plaintext shown once; no AI tool.' },
   'partnerSendingDomains.ts': { exempt: 'human_only_trust_material', note: "DNS verification is completed by a human at the registrar; test-send leaves the tenant. From #6803." },
   'partnerServicePrincipals.ts': { exempt: 'identity' },
   'partnerTrust.ts': { exempt: 'breeze_account', note: 'Trust review request to Breeze -- the partner-Breeze relationship itself.' },
@@ -665,6 +698,10 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'portal/auth.ts': { exempt: 'portal' },
   'portal/backups.ts': { exempt: 'portal' },
   'portal/branding.ts': { exempt: 'portal' },
+  'portal/oidc.ts': { exempt: 'portal' },
+  'portal/oidcGoogle.ts': { exempt: 'portal' },
+  'portal/oidcShared.ts': { exempt: 'portal' },
+  'portal/selfRegistration.ts': { exempt: 'portal' },
   'portal/dashboard.ts': { exempt: 'portal' },
   'portal/devices.ts': { exempt: 'portal' },
   'portal/documents.ts': { exempt: 'portal' },
@@ -827,7 +864,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'topology/templateApplications.ts': { tools: ['apply_topology_template'] }, // W08 (#6778): preview, apply (supervised), status
   // The topology template library and version publishing have no registered AI tool.
   'topology/templates.ts': { tools: ['manage_topology_templates'] }, // W08 (#6778): templates, versions, publish (supervised), site options
-  'flows.ts': { tools: ['list_flows', 'get_flow', 'run_flow', 'list_flow_runs', 'get_flow_run', 'cancel_flow_run'] }, // Tool Catalog W03/W04 (#5218/#5219): list/detail + run/runs/cancel; drafts via draft_flow, enable/disable are UI-only.
+  'flows.ts': { tools: ['list_flows', 'get_flow', 'draft_flow', 'validate_flow', 'run_flow', 'list_flow_runs', 'get_flow_run', 'cancel_flow_run'] }, // Tool Catalog W03/W04 (#5218/#5219) + Flows completion W01b (#12435): list/detail, draft create/update (draft_flow), validate (validate_flow), run/runs/cancel. Draft delete, enable and disable are UI-only.
   'flowLimits.ts': { exempt: 'tool_in_later_wave', note: 'Flow limits settings (partner default / org lower-only override, Tool Catalog W05 #5220); no MCP tool planned yet — caps are read through get_flow usage.' },
   'flowConversions.ts': { exempt: 'tool_in_later_wave', note: 'Legacy Job → flow conversions (preview, create, bulk, list/get; Tool Catalog W06 #5221). Converting is an interactive-session action; manage_automations list/get/history report each Job\'s conversion.' },
   'flowWebhooks.ts': { exempt: 'inbound_integration', note: 'Public flow webhook ingress (Tool Catalog W05); HMAC/token authenticated, not an operator surface.' },
@@ -876,6 +913,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'wispWatches.ts': { tools: ['create_watch'] },
   'wispNudgePreferences.ts': { exempt: 'human_only_ai_governance', note: 'Wisp nudge preferences (W06): how and when Wisp may reach the person (channels, quiet-hour override, brief time, proactivity) and the partner urgent-capable severities that break quiet hours; the AI must never set its own reach.' },
   'wispHome.ts': { exempt: 'human_only_ai_governance', note: 'Wisp home (W08): the human\'s first-paint aggregate of their own grant (brief, concerns, activity, links); the model already reads each part through list_concerns, list_links and its session seed.' },
+  'wispCheckIns.ts': { tools: ['list_check_ins', 'cancel_check_in'] },
   'wispThreadLinks.ts': { tools: ['link_entity', 'list_links'] },
   'wispPartnerSettings.ts': { exempt: 'human_only_ai_governance', note: 'Wisp partner enable switch (W08, w00 A35): a partner administrator turns Wisp on or off for the whole partner (governance, spec §17.2); the AI must never switch itself on.' },
   'wispThreads.ts': { exempt: 'human_only_ai_governance', note: 'Wisp thread surface (W04): the human reads their grant\'s thread, picks its customer focus and attaches context; focus and attachments decide what Wisp sees, so the AI never sets them. The model reads attachments through read_artifact.' },

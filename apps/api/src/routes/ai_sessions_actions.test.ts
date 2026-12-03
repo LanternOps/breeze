@@ -129,10 +129,13 @@ vi.mock('../services/aiAgent', () => ({
   listSessions: vi.fn(),
   closeSession: vi.fn(),
   getSessionMessages: vi.fn(),
-  handleApproval: vi.fn(),
   isIntentBackedExecution: vi.fn(),
   getDecidedExecutionOutcome: vi.fn(),
   searchSessions: vi.fn(),
+}));
+
+vi.mock('../services/approvals/chatToolApproval', () => ({
+  decideChatToolExecution: vi.fn(),
 }));
 
 vi.mock('../services/aiCostTracker', () => ({
@@ -192,11 +195,11 @@ import {
   listSessions,
   closeSession,
   getSessionMessages,
-  handleApproval,
   isIntentBackedExecution,
   getDecidedExecutionOutcome,
   searchSessions,
 } from '../services/aiAgent';
+import { decideChatToolExecution } from '../services/approvals/chatToolApproval';
 import { getUsageSummary, updateBudget, getSessionHistory } from '../services/aiCostTracker';
 import { streamingSessionManager } from '../services/streamingSessionManager';
 import { runPreFlightChecks, abortActivePlan, settleBlockedTurnForNewMessage } from '../services/aiAgentSdk';
@@ -698,7 +701,7 @@ describe('AI routes', () => {
 
     it('approves a tool execution', async () => {
       vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      vi.mocked(handleApproval).mockResolvedValueOnce(true);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'decided' });
 
       const res = await app.request(`/ai/sessions/${SESSION_ID}/approve/${EXEC_ID}`, {
         method: 'POST',
@@ -709,12 +712,12 @@ describe('AI routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.approved).toBe(true);
-      expect(handleApproval).toHaveBeenCalledWith(EXEC_ID, true, expect.any(Object), SESSION_ID);
+      expect(decideChatToolExecution).toHaveBeenCalledWith({ executionId: EXEC_ID, approved: true, auth: expect.any(Object), sessionId: SESSION_ID });
     });
 
     it('rejects a tool execution', async () => {
       vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      vi.mocked(handleApproval).mockResolvedValueOnce(true);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'decided' });
 
       const res = await app.request(`/ai/sessions/${SESSION_ID}/approve/${EXEC_ID}`, {
         method: 'POST',
@@ -725,7 +728,7 @@ describe('AI routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.approved).toBe(false);
-      expect(handleApproval).toHaveBeenCalledWith(EXEC_ID, false, expect.any(Object), SESSION_ID);
+      expect(decideChatToolExecution).toHaveBeenCalledWith({ executionId: EXEC_ID, approved: false, auth: expect.any(Object), sessionId: SESSION_ID });
     });
 
     it('returns 404 when session not found', async () => {
@@ -740,9 +743,31 @@ describe('AI routes', () => {
       expect(res.status).toBe(404);
     });
 
+    // An approve refused by the approval-security policy returns the decide
+    // core's own status and body (what POST /approvals/:id/approve answers),
+    // with the approval request id the card links to. No success, no audit.
+    it('returns the decide core refusal unchanged when the approval policy refuses the approve', async () => {
+      vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({
+        outcome: 'refused',
+        httpStatus: 403,
+        body: { error: 'step_up_required', requiredLevel: 2, approvalRequestId: 'req-1' },
+      });
+
+      const res = await app.request(`/ai/sessions/${SESSION_ID}/approve/${EXEC_ID}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ approved: true }),
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'step_up_required', requiredLevel: 2, approvalRequestId: 'req-1' });
+      expect(isIntentBackedExecution).not.toHaveBeenCalled();
+    });
+
     it('returns 404 when execution not found', async () => {
       vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      vi.mocked(handleApproval).mockResolvedValueOnce(false);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'not_decidable' });
       vi.mocked(isIntentBackedExecution).mockResolvedValueOnce(false);
 
       const res = await app.request(`/ai/sessions/${SESSION_ID}/approve/${EXEC_ID}`, {
@@ -755,13 +780,13 @@ describe('AI routes', () => {
     });
 
     // CRITICAL-3 (whole-branch review): the web chat "Approve" button must
-    // never report success for a Tier-3 intent-backed execution — handleApproval
-    // refuses to flip it (four-eyes model), and the route must turn that
+    // never report success for a Tier-3 intent-backed execution — the chat
+    // decision refuses to flip it (four-eyes model), and the route must turn that
     // refusal into an honest "pending" response, not silently claim success
     // nor collapse it into the generic "not found" 404.
     it('never reports success for an intent-backed execution — returns an honest pending response', async () => {
       vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-      vi.mocked(handleApproval).mockResolvedValueOnce(false);
+      vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'not_decidable' });
       vi.mocked(isIntentBackedExecution).mockResolvedValueOnce(true);
 
       const res = await app.request(`/ai/sessions/${SESSION_ID}/approve/${EXEC_ID}`, {
@@ -781,11 +806,11 @@ describe('AI routes', () => {
     // #9431: a stale card (decided in another window, in Approvals, on mobile,
     // or timed out) gets a clear "already decided" answer — never a second
     // decision and never the generic "not found".
-    it.each(['approved', 'not_approved'] as const)(
+    it.each(['approved', 'not_approved', 'expired'] as const)(
       'returns 409 approval_already_decided with outcome %s for an execution of this session that is no longer pending',
       async (outcome) => {
         vi.mocked(getSession).mockResolvedValueOnce({ id: SESSION_ID, orgId: ORG_ID } as any);
-        vi.mocked(handleApproval).mockResolvedValueOnce(false);
+        vi.mocked(decideChatToolExecution).mockResolvedValueOnce({ outcome: 'not_decidable' });
         vi.mocked(isIntentBackedExecution).mockResolvedValueOnce(false);
         vi.mocked(getDecidedExecutionOutcome).mockResolvedValueOnce(outcome);
 

@@ -12,6 +12,9 @@ import { devices, organizations, deviceMtlsCertificates } from '../../db/schema'
 import { updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
 import { authMiddleware, requireMfa, requirePermission, type AuthContext } from '../../middleware/auth';
 import { matchAgentTokenHash } from '../../middleware/agentAuth';
+import { PARKED_DEVICE_REFUSAL } from '../../middleware/agentAuthParked';
+import { isUnassignedPoolOrgType } from '../../services/unassignedPool/orgType';
+import { isCertRenewalRequested } from './heartbeatCredentialMaintenance';
 import { writeAuditEvent } from '../../services/auditEvents';
 import {
   CloudflareMtlsError,
@@ -268,6 +271,8 @@ interface AuthenticatedMtlsDevice {
   status: string;
   mtlsCertExpiresAt: Date | null;
   mtlsCertCfId: string | null;
+  mtlsCertSerialNumber: string | null;
+  mtlsRenewalRequestedSerial: string | null;
 }
 
 declare module 'hono' {
@@ -313,8 +318,12 @@ async function authenticateAgentBearer(
         agentTokenSuspendedAt: devices.agentTokenSuspendedAt,
         mtlsCertExpiresAt: devices.mtlsCertExpiresAt,
         mtlsCertCfId: devices.mtlsCertCfId,
+        mtlsCertSerialNumber: devices.mtlsCertSerialNumber,
+        mtlsRenewalRequestedSerial: devices.mtlsRenewalRequestedSerial,
+        organizationType: organizations.type,
       })
       .from(devices)
+      .leftJoin(organizations, eq(organizations.id, devices.orgId))
       .where(or(eq(devices.agentTokenHash, tokenHash), eq(devices.previousTokenHash, tokenHash)))
       .limit(1);
     return row ?? null;
@@ -379,6 +388,16 @@ async function authenticateAgentBearer(
 
   if (device.status === 'quarantined') {
     return { response: c.json({ error: 'Device quarantined', quarantined: true }, 403) };
+  }
+
+  // #8318 spec §10.4 / §13 decision 9: a device parked in its partner's
+  // holding org renews nothing. Its certificate was issued for the parking
+  // window only; assignment asks for the real one, and reattach stages the
+  // target's. Covers /renew-cert, /renew-cert/challenge and
+  // /renew-cert/confirm, before any rate limiter or provider call, with the
+  // body every other parked refusal returns (middleware/agentAuthParked.ts).
+  if (isUnassignedPoolOrgType(device.organizationType)) {
+    return { response: c.json(PARKED_DEVICE_REFUSAL, 403) };
   }
 
   return { device };
@@ -834,7 +853,16 @@ mtlsRoutes.post('/renew-cert', agentBearerAuthMiddleware, async (c) => {
 
   const certExpired = device.mtlsCertExpiresAt && device.mtlsCertExpiresAt.getTime() < Date.now();
 
-  if (certExpired && mtlsSettings.expiredCertPolicy === 'quarantine') {
+  // #8318 spec §10.4: a certificate the server itself asked to replace is not
+  // a lapse to contain. Parked-device assignment records the serial of the
+  // certificate bounded to the parking window (requestCertificateRenewalAfterAssignment);
+  // that certificate can end before the window does, or while the agent is
+  // offline, so the device may reach here with it expired. It recovers on its
+  // own: the quarantine policy is skipped for exactly that serial, and the
+  // request ends once the renewal changes the current serial. The binding
+  // gate below still runs.
+  const replacingParkedCertificate = Boolean(certExpired) && isCertRenewalRequested(device);
+  if (certExpired && mtlsSettings.expiredCertPolicy === 'quarantine' && !replacingParkedCertificate) {
     // FINDING #1: the quarantine write must run in a system DB context and
     // actually affect a row. A contextless / 0-row write under FORCE RLS would
     // "succeed" while leaving the device un-quarantined. Require exactly 1 row;
@@ -1096,7 +1124,11 @@ mtlsRoutes.post('/renew-cert', agentBearerAuthMiddleware, async (c) => {
       action: 'agent.mtls.renew.pending',
       resourceType: 'device',
       resourceId: device.id,
-      details: { protocolVersion: 2, supersededPendingCount: supersededPendingIds.length },
+      details: {
+        protocolVersion: 2,
+        supersededPendingCount: supersededPendingIds.length,
+        ...(replacingParkedCertificate ? { replacedExpiredRequestedCertificate: true } : {}),
+      },
     });
 
     if (redis) {
@@ -1175,7 +1207,10 @@ mtlsRoutes.post('/renew-cert', agentBearerAuthMiddleware, async (c) => {
     action: 'agent.mtls.renewed',
     resourceType: 'device',
     resourceId: device.id,
-    details: { serialNumber: cert.serialNumber },
+    details: {
+      serialNumber: cert.serialNumber,
+      ...(replacingParkedCertificate ? { replacedExpiredRequestedCertificate: true } : {}),
+    },
   });
 
   // E4: record successful renewal in the long-term cooldown window.

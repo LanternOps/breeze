@@ -350,6 +350,8 @@ ticketsRoutes.get(
     }
     // #8972: merged tombstones are hidden (list, search, closed filter) unless asked for.
     if (!q.showMerged) conditions.push(isNull(tickets.mergedIntoTicketId));
+    // #8313: the ticket list's "Imported" filter (`#imported=1` in the web hash).
+    if (q.imported) conditions.push(isNotNull(tickets.migrationWindowId));
     if (q.status) conditions.push(eq(tickets.status, q.status));
     else if (q.statusGroup === 'open') conditions.push(inArray(tickets.status, [...OPEN_STATUSES]));
     else if (q.statusGroup === 'closed') conditions.push(inArray(tickets.status, [...CLOSED_STATUSES]));
@@ -363,19 +365,22 @@ ticketsRoutes.get(
     else if (q.slaState === 'at_risk') conditions.push(SLA_AT_RISK);
     else if (q.slaState === 'breaching') conditions.push(sql`(${SLA_BREACHED} OR ${SLA_AT_RISK})`);
     else if (q.slaState === 'ok') conditions.push(sql`(NOT ${SLA_BREACHED} AND NOT ${SLA_AT_RISK})`);
-    if (q.search) {
+    // A blank (whitespace-only) box is no filter, like an empty one.
+    const search = q.search?.trim();
+    if (search) {
       // Subject / Breeze number substrings (ILIKE-escaped by the helper), or
       // the whole source number of an imported ticket (#8313).
       const visibleOrgIds = auth.scope === 'organization'
         ? [auth.orgId as string]
         : auth.scope === 'partner' ? (auth.accessibleOrgIds ?? []) : null;
-      conditions.push(ticketSearchCondition(q.search, visibleOrgIds));
+      conditions.push(ticketSearchCondition(search, visibleOrgIds));
     }
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
     const orderBy =
       q.sort === 'newest' ? [desc(tickets.createdAt), desc(tickets.id)]
       : q.sort === 'oldest' ? [asc(tickets.createdAt), asc(tickets.id)]
+      : q.sort === 'updated' ? [desc(tickets.updatedAt), desc(tickets.id)]
       : q.sort === 'due' ? [asc(tickets.dueDate), asc(tickets.id)]
       : [desc(SLA_BREACHED), desc(SLA_AT_RISK), PRIORITY_ORDER, asc(tickets.createdAt), asc(tickets.id)]; // triage: breaches surface first
 
@@ -394,6 +399,8 @@ ticketsRoutes.get(
         deviceHostname: devices.hostname,
         assignedTo: tickets.assignedTo,
         assigneeName: users.name,
+        // Triage rows show the requester beside org and device.
+        submitterName: tickets.submitterName,
         categoryId: tickets.categoryId,
         dueDate: tickets.dueDate,
         slaBreachedAt: tickets.slaBreachedAt,

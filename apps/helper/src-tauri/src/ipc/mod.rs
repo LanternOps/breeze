@@ -6,11 +6,13 @@
 pub mod caller_verify;
 pub mod chat;
 pub mod client;
+pub mod connection_loss;
 pub mod consent;
 pub mod desktop;
 pub mod envelope;
 pub mod message;
 pub mod notifications;
 pub mod prompt;
+pub mod server_identity_unix;
 pub mod token;
 pub mod transport;

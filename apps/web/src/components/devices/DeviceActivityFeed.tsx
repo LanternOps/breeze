@@ -17,6 +17,8 @@ import {
   Loader2,
   Sparkles,
   ShieldCheck,
+  KeyRound,
+  RefreshCcw,
   type LucideIcon,
 } from "lucide-react";
 import { formatDateTime } from "@/lib/dateTimeFormat";
@@ -71,6 +73,19 @@ const ACTION_RULES: { prefix: string; icon: LucideIcon }[] = [
   { prefix: "device.permanent_delete", icon: Trash2 },
   { prefix: "device.restore", icon: RotateCcw },
   { prefix: "device.reliability", icon: ShieldCheck }, // baseline set / cleared (#5876)
+  // #8318: device.reinstall_suspected and device.reinstall.* on the target
+  // record. The feed's server-side actor filter (actor_type <> 'agent',
+  // services/deviceEventFeed.ts) drops the rows the agent's own calls write
+  // (device.reinstall.staged, and the cancelled/expired rows its phase-1 or
+  // confirm call writes), so what shows here is `requested` and `reattached`
+  // (both written as the requesting user) plus system rows
+  // (reinstall_suspected, the expiry sweep).
+  { prefix: "device.reinstall", icon: RefreshCcw },
+  // A held TPM key change accepted or dismissed by an operator (#8318 wave
+  // T2). The `recorded` and `mismatch` rows are written since wave T1 by the
+  // agent's attestation (services/tpmAttestation completeAttestation) with
+  // actor_type 'agent', which the server's deliberate feed leaves out.
+  { prefix: "device.tpm_baseline", icon: KeyRound },
   // Automated agent-dispatched commands (scheduled patches, automations). Listed
   // here ONLY so ruleFor() can pick an icon — they are deliberately excluded
   // from ACTION_PREFIXES below. The server surfaces these solely via the

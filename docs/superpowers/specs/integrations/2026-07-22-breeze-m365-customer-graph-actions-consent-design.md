@@ -198,6 +198,59 @@ Reconciliation is **exact** — a granted role beyond the two required is report
 a missing role blocks `active`. Health is surfaced on the management view and drives the
 connection lifecycle state (§10), reusing the profile-agnostic `deriveGrantHealth`.
 
+**Amendment (2026-11-18, #12085): hybrid verification.** The inventory read
+(`/servicePrincipals/{id}/appRoleAssignments`, then each resource service principal's
+`appRoles`) needs `Application.Read.All`, which the actions manifest deliberately does not
+carry, so in practice Graph denies it and every connection stayed `degraded` with
+`grant_reconciliation_unavailable`. Retest now runs in one of two modes, reported on the wire
+(`grantReconciliationMode`), stored on the row (`m365_connections.grant_reconciliation_mode`)
+and shown on the card:
+
+- **`exact`** — the inventory read succeeds (the tenant granted `Application.Read.All`).
+  Reconciliation is unchanged: `(resourceApplicationId, appRoleId)` keys across every
+  resource, extra grants are drift.
+- **`graph_token_only`** — the inventory read is answered with a plain **403** (an
+  authorization denial; not the license 403). The executor then reads the `roles` claim of the
+  app-only token it acquired itself moments earlier (tenant-specific endpoint, certificate
+  assertion, TLS) and reconciles those Graph role values against the manifest by value.
+  Required roles carry the manifest's Graph appRoleIds; any other Graph role is drift with
+  `appRoleId: null` and its value (resolving it would need the Graph service principal read,
+  which needs the same missing permission). The payload is decoded without a signature check,
+  and only after `aud` is Graph, `tid` is the tenant, `appid`/`azp` is our client, `exp` is in
+  the future, `idtyp` (if present) is `app` and no `scp` is present.
+- **Fail closed.** A 401, 404, 429, 5xx, timeout, oversized or malformed inventory response,
+  a denied resource lookup, or any token decode/claim failure stays
+  `grant_reconciliation_unavailable` and keeps writes blocked. A transient error is never
+  read as "denied".
+
+**Limit of `graph_token_only`.** A Graph token lists only Microsoft Graph app roles. An app
+role granted to the actions app on another resource (Exchange Online, SharePoint, …) is not
+detected, so a connection can be `active` while holding such drift. The card says so ("Graph
+permissions verified. Permissions on other Microsoft resources could not be checked."). It
+does not suggest granting `Application.Read.All`: that permission is outside the manifest, so
+the exact check would report it as unexpected drift and the connection would stay `degraded`.
+
+**Amendment (2026-11-23, #12085): denied resource lookup.** Some tenants answer the
+appRoleAssignments read but deny the second step, the resource service principal's
+`appRoles` read. That step now has its own resolution, still reported as **`exact`** because
+the whole inventory was read; only the role names come from elsewhere:
+
+- It runs only on a plain **403** for the *first* resource lookup. Any other failure, or a
+  denial after an earlier lookup succeeded, stays `grant_reconciliation_unavailable`.
+- The inventory must name exactly **one** resource, every assigned `appRoleId` must be one of
+  the manifest's Microsoft Graph app-role ids (fixed by Microsoft, the same in every tenant),
+  and the names those ids map to must **equal** the token's `roles` claim (same claim checks as
+  `graph_token_only`). A Graph-audience token lists exactly the roles held on the Graph service
+  principal, and every one of those is in the inventory, so the single resource is Microsoft
+  Graph. The appRoleAssignments payload carries no resource appId, and the display name is
+  never used as proof.
+- Two or more resources, an unknown `appRoleId` (including a real Graph role the manifest does
+  not hold), or any disagreement with the token, in either direction or with an absent or
+  empty `roles` claim, stays `grant_reconciliation_unavailable`. The executor log names the
+  reason (`stage: 'resource_crosscheck'`, code `grant_resource_unresolved`,
+  `grant_role_unknown`, `graph_token_roles_mismatch` or `graph_token_claims_invalid`). The wire
+  contract is unchanged.
+
 ## 10. Lifecycle, config, and boot validation
 
 - Connection lifecycle reuses the read state machine (pending → verifying → active →

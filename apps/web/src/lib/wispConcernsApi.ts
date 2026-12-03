@@ -5,6 +5,7 @@ import type { Concern, ConcernRecipientState, ConcernStatus } from '@breeze/shar
 import { fetchWithAuth } from '../stores/auth';
 import { runAction } from './runAction';
 import { i18n } from './i18n';
+import { parseConcernProposal } from './wispConcernProposal';
 
 /**
  * `crossOrg`: list the whole grant. Without it the org switcher's ambient
@@ -24,7 +25,18 @@ export async function listWispConcerns(
   const body = (await res.json()) as { concerns?: unknown } | null;
   // A malformed body is a contract break, not "no concerns": surface it.
   if (!Array.isArray(body?.concerns)) throw new Error('wisp concerns list: response has no concerns array');
-  return body.concerns as Concern[];
+  // #12956: the proposal decides what a card offers, so it is read, not cast.
+  // An unreadable one shows as none (no state, no approval link); say so in
+  // the console, so a web/API version skew is visible rather than silent.
+  return body.concerns.map((c) => {
+    if (typeof c !== 'object' || c === null) return c;
+    const raw = (c as { proposal?: unknown }).proposal;
+    const proposal = parseConcernProposal(raw);
+    if (proposal === null && raw != null) {
+      console.warn('[wispConcernsApi] unreadable concern proposal; showing none', { concernId: (c as { id?: unknown }).id });
+    }
+    return { ...(c as Concern), proposal };
+  }) as Concern[];
 }
 
 async function postConcernAction(

@@ -4,6 +4,8 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useFeatureReadOnly } from "./featureEditing";
+import { featureEditProps } from "./featureEditAction";
 import PolicyLinkSelector from "./PolicyLinkSelector";
 import SoftwarePolicyCoverageBadge from "../../software/SoftwarePolicyCoverageBadge";
 import { useTranslation } from "react-i18next";
@@ -99,7 +101,7 @@ function SoftwarePolicyLinkEditor({
       saving={saving}
       error={error}
       onSave={handleSave}
-      onRemove={existingLink ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove })}
       isInherited={isInherited}
     >
       <div className="space-y-4">
@@ -185,13 +187,14 @@ function SoftwarePolicyLinkEditor({
 /** Software links accumulate; editing/removing one must never replace its siblings. */
 export default function SoftwarePolicyTab(props: FeatureTabProps) {
   const [adding, setAdding] = useState(false);
+  const readOnly = useFeatureReadOnly();
   const ownLinks = props.siblingLinks?.filter((link) => link.featureType === "software_policy")
     ?? (props.existingLink ? [props.existingLink] : []);
   const ownIds = new Set(ownLinks.map((link) => link.id));
   const inheritedLinks = props.allLinks?.filter((link) => link.featureType === "software_policy" && !ownIds.has(link.id))
     ?? (props.parentLink && !props.existingLink ? [props.parentLink] : []);
   return <div className="space-y-4">
-    <p className="text-sm text-muted-foreground">{i18n.t("policies:configurationPolicies.featureTabs.softwarePolicyTab.policiesApplyTogether", { defaultValue: "All linked software policies apply together, including policies inherited from broader assignments. Adding a policy does not replace another software policy." })}</p>
+    <p className="text-sm text-muted-foreground">{i18n.t("policies:configurationPolicies.featureTabs.softwarePolicyTab.policiesApplyTogether", { defaultValue: "In organizations that enable additive software policies, linked policies apply together, including policies inherited from broader assignments." })}</p>
     {ownLinks.map((link) => <SoftwarePolicyLinkEditor key={link.id} {...props} existingLink={link} parentLink={undefined} />)}
     {inheritedLinks.map((link) => <SoftwarePolicyLinkEditor key={link.id} {...props} existingLink={undefined} parentLink={link} />)}
     {(adding || ownLinks.length + inheritedLinks.length === 0) && <SoftwarePolicyLinkEditor
@@ -204,6 +207,6 @@ export default function SoftwarePolicyTab(props: FeatureTabProps) {
         if (link) setAdding(false);
       }}
     />}
-    {!adding && ownLinks.length + inheritedLinks.length > 0 && <button type="button" className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted" onClick={() => setAdding(true)}>{i18n.t("policies:configurationPolicies.featureTabs.softwarePolicyTab.addSoftwarePolicy", { defaultValue: "Add software policy" })}</button>}
+    {!readOnly && !adding && ownLinks.length + inheritedLinks.length > 0 && <button type="button" className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted" onClick={() => setAdding(true)}>{i18n.t("policies:configurationPolicies.featureTabs.softwarePolicyTab.addSoftwarePolicy", { defaultValue: "Add software policy" })}</button>}
   </div>;
 }

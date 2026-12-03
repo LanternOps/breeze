@@ -13,7 +13,7 @@ import type { AuthContext } from '../middleware/auth';
 import type { UserPermissions } from './permissions';
 import { escapeLike } from '../utils/sql';
 import { matchesSoftwareRule, normalizeSoftwarePolicyRules } from './softwarePolicyService';
-import { resolveSoftwarePoliciesForDevice, resolveSecurityAgentsLinkForDevice } from './featureConfigResolver';
+import { resolveSoftwarePoliciesForDevices, resolveSecurityAgentsLinksForDevices } from './featureConfigResolver';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 
 // Bound the distinct-name search like the filter engine does: the picker fires
@@ -70,27 +70,27 @@ export async function getPolicyStatusMap(
   const applicableByDevice = new Map<string, Set<string>>();
   if (policies.length > 0) {
     const deviceIds = [...new Set(inventoryRows.flatMap((row) => row.version_data?.map((entry) => entry.device_id) ?? []))];
-    // Bound concurrent hierarchy reads for large inventory pages.
-    for (let i = 0; i < deviceIds.length; i += 20) {
-      await Promise.all(deviceIds.slice(i, i + 20).map(async (id) => {
-        const applicable = new Set(await resolveSoftwarePoliciesForDevice(id));
-        if (policies.some((policy) => policy.managedByLinkId)) {
-          const security = await resolveSecurityAgentsLinkForDevice(id);
-          for (const policy of policies) {
-            if (security && policy.managedByLinkId === security.linkId) applicable.add(policy.id);
-          }
-        }
-        applicableByDevice.set(id, applicable);
-      }));
+    const effective = await resolveSoftwarePoliciesForDevices(deviceIds);
+    const managedByLink = new Map(policies.flatMap((policy) =>
+      policy.managedByLinkId ? [[policy.managedByLinkId, policy.id] as const] : [],
+    ));
+    const links = managedByLink.size ? await resolveSecurityAgentsLinksForDevices(deviceIds) : new Map<string, string | null>();
+    for (const id of deviceIds) {
+      const applicable = new Set(effective.get(id) ?? []);
+      const linkId = links.get(id);
+      const managedId = linkId ? managedByLink.get(linkId) : undefined;
+      if (managedId) applicable.add(managedId);
+      applicableByDevice.set(id, applicable);
     }
   }
+  const normalizedById = new Map(policies.map((policy) => [policy.id, normalizeSoftwarePolicyRules(policy.rules)]));
   const rank: Record<PolicyStatus, number> = { no_policy: 0, audit: 1, allowed: 2, blocked: 3 };
   const statusMap = new Map<string, PolicyStatus>();
   for (const row of inventoryRows) {
     const key = `${row.name.toLowerCase()}|${(row.vendor ?? '').toLowerCase()}`;
     let status: PolicyStatus = 'no_policy';
     for (const policy of policies) {
-      const rules = normalizeSoftwarePolicyRules(policy.rules);
+      const rules = normalizedById.get(policy.id)!;
       const matches = (row.version_data ?? []).some((entry) =>
         applicableByDevice.get(entry.device_id)?.has(policy.id)
         && rules.software.some((rule) => matchesSoftwareRule({

@@ -1,9 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
   update, select, runOutside, withSystem, classify, tryAutoPromote,
-  restrictOnHardDeny, partnerForDevice, ipClassifyProvider,
+  restrictOnHardDeny, partnerForDevice, ipClassifyProvider, runIpClassifyBackfill, offlineDataRefreshedAt,
+  runBillingFraudFlagSweep, createSuspendedAbuseSetCache, getSuspendedSet,
 } = vi.hoisted(() => ({
+  createSuspendedAbuseSetCache: vi.fn(),
+  getSuspendedSet: vi.fn(),
+  offlineDataRefreshedAt: vi.fn(),
+  runIpClassifyBackfill: vi.fn(),
   update: vi.fn(),
   select: vi.fn(),
   runOutside: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -13,6 +18,7 @@ const {
   restrictOnHardDeny: vi.fn(),
   partnerForDevice: vi.fn(),
   ipClassifyProvider: vi.fn(),
+  runBillingFraudFlagSweep: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
@@ -27,24 +33,35 @@ vi.mock('../db/schema', () => ({
     signupIp: 'partners.signupIp',
     signupIpClass: 'partners.signupIpClass',
     signupIpClassifiedAt: 'partners.signupIpClassifiedAt',
+    signupIpClassSource: 'partners.signupIpClassSource',
   },
   devices: { id: 'devices.id' },
 }));
 vi.mock('../services/ipClassify', () => ({ classifyIp: classify }));
+vi.mock('../services/ipClassifyOffline', () => ({ offlineDataRefreshedAt }));
 vi.mock('../config/env', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../config/env')>()),
   ipClassifyProvider,
 }));
-vi.mock('../services/partnerTrustPromotion', () => ({ tryAutoPromote, restrictOnHardDeny }));
-vi.mock('../services/partnerTrust.repo', () => ({ partnerForDevice }));
+vi.mock('../services/partnerTrustPromotion', () => ({ tryAutoPromote, restrictOnHardDeny, createSuspendedAbuseSetCache }));
 
-import { processPartnerTrustJob } from './partnerTrustJobs';
+const SHARED_SET = { loadedAt: new Date(0), cardsJson: '[]', recentJson: '[]', ipsJson: '[]' };
+vi.mock('../services/partnerTrust.repo', () => ({ partnerForDevice }));
+vi.mock('../services/partnerTrustFraudFlags', () => ({ runBillingFraudFlagSweep }));
+vi.mock('./ipClassifyBackfill', () => ({
+  IP_CLASSIFY_BACKFILL_JOB: 'ip-classify-backfill',
+  runIpClassifyBackfill,
+  scheduleIpClassifyBackfill: vi.fn(),
+}));
+
+import { PARTNER_TRUST_FRAUD_FLAGS_JOB, processPartnerTrustJob, schedulePartnerTrustJobs } from './partnerTrustJobs';
 
 type ProbationRow = {
   id: string;
   signupIp: string | null;
   signupIpClass: string;
   signupIpClassifiedAt: Date | null;
+  signupIpClassSource: string | null;
 };
 
 const probationRow = (overrides: Partial<ProbationRow> = {}): ProbationRow => ({
@@ -52,6 +69,7 @@ const probationRow = (overrides: Partial<ProbationRow> = {}): ProbationRow => ({
   signupIp: '198.51.100.7',
   signupIpClass: 'unknown',
   signupIpClassifiedAt: null,
+  signupIpClassSource: null,
   ...overrides,
 });
 
@@ -78,8 +96,11 @@ describe('processPartnerTrustJob', () => {
     restrictOnHardDeny.mockResolvedValue(false);
     partnerForDevice.mockResolvedValue('partner-for-device');
     ipClassifyProvider.mockReturnValue('none');
+    offlineDataRefreshedAt.mockReturnValue(null);
     set.mockReturnValue({ where });
     update.mockReturnValue({ set });
+    getSuspendedSet.mockResolvedValue(SHARED_SET);
+    createSuspendedAbuseSetCache.mockReturnValue({ get: getSuspendedSet });
   });
 
   it('iterates probation partners in batches and attempts promotion for each', async () => {
@@ -92,8 +113,35 @@ describe('processPartnerTrustJob', () => {
       .resolves.toEqual({ processed: 201, promoted: 1 });
 
     expect(tryAutoPromote).toHaveBeenCalledTimes(201);
-    expect(tryAutoPromote).toHaveBeenLastCalledWith('partner-200');
+    expect(tryAutoPromote).toHaveBeenLastCalledWith('partner-200', { suspendedSet: SHARED_SET });
     expect(limit).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one suspended-set cache across the whole run (#11560)', async () => {
+    withBatch(Array.from({ length: 200 }, (_, i) => probationRow({ id: `p-${i}` })), [probationRow({ id: 'p-200' })]);
+
+    await processPartnerTrustJob({ name: 'partner-trust-promote', data: {} });
+
+    expect(createSuspendedAbuseSetCache).toHaveBeenCalledTimes(1);
+    expect(getSuspendedSet).toHaveBeenCalledTimes(201);
+    for (const [, options] of tryAutoPromote.mock.calls) {
+      expect(options).toEqual({ suspendedSet: SHARED_SET });
+    }
+  });
+
+  it('skips (never promotes) a partner when the suspended set cannot be built, and keeps going', async () => {
+    withBatch([probationRow({ id: 'partner-1' }), probationRow({ id: 'partner-2' })]);
+    getSuspendedSet.mockRejectedValueOnce(new Error('db exploded'));
+    tryAutoPromote.mockResolvedValue(true);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await expect(processPartnerTrustJob({ name: 'partner-trust-promote', data: {} }))
+      .resolves.toEqual({ processed: 2, promoted: 1 });
+
+    expect(tryAutoPromote).toHaveBeenCalledTimes(1);
+    expect(tryAutoPromote).toHaveBeenCalledWith('partner-2', { suspendedSet: SHARED_SET });
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('partner-1'), expect.any(Error));
+    warnSpy.mockRestore();
   });
 
   it('skips a partner whose promotion evaluation throws, without stopping the batch', async () => {
@@ -141,6 +189,7 @@ describe('processPartnerTrustJob', () => {
         signupIpClass: 'residential',
         signupIpAsn: 64500,
         signupIpClassifiedAt: expect.any(Date),
+        signupIpClassSource: 'ipinfo',
       });
       expect(order).toEqual(['classify', 'promote']);
     });
@@ -156,17 +205,74 @@ describe('processPartnerTrustJob', () => {
         signupIpClass: 'unknown',
         signupIpAsn: null,
         signupIpClassifiedAt: expect.any(Date),
+        signupIpClassSource: 'ipinfo',
       });
     });
 
-    it('does not classify when no provider is configured', async () => {
-      ipClassifyProvider.mockReturnValue('none');
-      withBatch([probationRow()]);
+    describe('with the offline baseline (no provider configured)', () => {
+      beforeEach(() => ipClassifyProvider.mockReturnValue('none'));
+
+      it('classifies a signup IP that was never checked by the baseline', async () => {
+        // A row classified before the source column existed (source NULL):
+        // the old offline path wrote `unknown` without checking anything.
+        withBatch([probationRow({ signupIpClassifiedAt: new Date(Date.now() - 2 * 60 * 60 * 1_000) })]);
+        classify.mockResolvedValue({ ipClass: 'unknown', asn: 64501, provider: 'offline' });
+
+        await processPartnerTrustJob({ name: 'partner-trust-promote', data: {} });
+
+        expect(classify).toHaveBeenCalledWith('198.51.100.7');
+        expect(set).toHaveBeenCalledWith({
+          signupIpClass: 'unknown', signupIpAsn: 64501, signupIpClassifiedAt: expect.any(Date), signupIpClassSource: 'offline',
+        });
+      });
+
+      it('does not re-check an address the full baseline already cleared', async () => {
+        withBatch([probationRow({ signupIpClassSource: 'offline', signupIpClassifiedAt: new Date(Date.now() - 2 * 60 * 60 * 1_000) })]);
+
+        await processPartnerTrustJob({ name: 'partner-trust-promote', data: {} });
+
+        expect(classify).not.toHaveBeenCalled();
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      it('re-checks a clear made before the offline data was last refreshed', async () => {
+        const classifiedAt = new Date(Date.now() - 2 * 60 * 60 * 1_000);
+        offlineDataRefreshedAt.mockReturnValue(new Date(classifiedAt.getTime() + 60_000));
+        withBatch([probationRow({ signupIpClassSource: 'offline', signupIpClassifiedAt: classifiedAt })]);
+        classify.mockResolvedValue({ ipClass: 'tor', asn: 64501, provider: 'offline' });
+
+        await processPartnerTrustJob({ name: 'partner-trust-promote', data: {} });
+
+        expect(set).toHaveBeenCalledWith(expect.objectContaining({ signupIpClass: 'tor', signupIpClassSource: 'offline' }));
+      });
+
+      it('re-checks a clear older than its maximum age', async () => {
+        withBatch([probationRow({ signupIpClassSource: 'offline', signupIpClassifiedAt: new Date(Date.now() - 49 * 60 * 60 * 1_000) })]);
+        classify.mockResolvedValue({ ipClass: 'unknown', asn: 64501, provider: 'offline' });
+
+        await processPartnerTrustJob({ name: 'partner-trust-promote', data: {} });
+
+        expect(classify).toHaveBeenCalledWith('198.51.100.7');
+      });
+
+      it('retries a partial (Tor-only) result once the retry window has passed', async () => {
+        withBatch([probationRow({ signupIpClassSource: 'offline-partial', signupIpClassifiedAt: new Date(Date.now() - 2 * 60 * 60 * 1_000) })]);
+        classify.mockResolvedValue({ ipClass: 'hosting', asn: 64500, provider: 'offline' });
+
+        await processPartnerTrustJob({ name: 'partner-trust-promote', data: {} });
+
+        expect(set).toHaveBeenCalledWith(expect.objectContaining({ signupIpClass: 'hosting', signupIpClassSource: 'offline' }));
+      });
+    });
+
+    it('re-classifies an offline-cleared row once a keyed provider is configured', async () => {
+      ipClassifyProvider.mockReturnValue('ipinfo');
+      withBatch([probationRow({ signupIpClassSource: 'offline', signupIpClassifiedAt: new Date(Date.now() - 2 * 60 * 60 * 1_000) })]);
+      classify.mockResolvedValue({ ipClass: 'residential', asn: 64501, provider: 'ipinfo' });
 
       await processPartnerTrustJob({ name: 'partner-trust-promote', data: {} });
 
-      expect(classify).not.toHaveBeenCalled();
-      expect(update).not.toHaveBeenCalled();
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ signupIpClass: 'residential', signupIpClassSource: 'ipinfo' }));
     });
 
     it('does not classify a partner with no signup IP recorded', async () => {
@@ -176,7 +282,7 @@ describe('processPartnerTrustJob', () => {
       await processPartnerTrustJob({ name: 'partner-trust-promote', data: {} });
 
       expect(classify).not.toHaveBeenCalled();
-      expect(tryAutoPromote).toHaveBeenCalledWith('partner-1');
+      expect(tryAutoPromote).toHaveBeenCalledWith('partner-1', { suspendedSet: SHARED_SET });
     });
 
     it('does not re-classify a partner that already has a class', async () => {
@@ -215,7 +321,7 @@ describe('processPartnerTrustJob', () => {
       await expect(processPartnerTrustJob({ name: 'partner-trust-promote', data: {} }))
         .resolves.toEqual({ processed: 1, promoted: 0 });
 
-      expect(tryAutoPromote).toHaveBeenCalledWith('partner-1');
+      expect(tryAutoPromote).toHaveBeenCalledWith('partner-1', { suspendedSet: SHARED_SET });
       warnSpy.mockRestore();
     });
   });
@@ -226,7 +332,7 @@ describe('processPartnerTrustJob', () => {
       data: { kind: 'partner', partnerId: 'partner-1', ip: '198.51.100.1' },
     });
     expect(set).toHaveBeenCalledWith(expect.objectContaining({
-      signupIpClass: 'hosting', signupIpAsn: 64500, signupIpClassifiedAt: expect.any(Date),
+      signupIpClass: 'hosting', signupIpAsn: 64500, signupIpClassifiedAt: expect.any(Date), signupIpClassSource: 'ipinfo',
     }));
     expect(runOutside).toHaveBeenCalledTimes(1);
     expect(withSystem).toHaveBeenCalledTimes(1);
@@ -258,6 +364,13 @@ describe('processPartnerTrustJob', () => {
     warnSpy.mockRestore();
   });
 
+  it('runs the one-off IP-classification backfill job', async () => {
+    runIpClassifyBackfill.mockResolvedValue({ partners: 2, devices: 3, complete: true });
+
+    await expect(processPartnerTrustJob({ name: 'ip-classify-backfill', data: {} }))
+      .resolves.toEqual({ partners: 2, devices: 3, complete: true });
+  });
+
   it('does nothing when partner trust is off', async () => {
     process.env.PARTNER_TRUST_MODE = 'off';
     await processPartnerTrustJob({
@@ -266,5 +379,61 @@ describe('processPartnerTrustJob', () => {
     });
     expect(classify).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('billing fraud flag job', () => {
+  const savedMode = process.env.PARTNER_TRUST_MODE;
+  const savedFlag = process.env.PARTNER_TRUST_FRAUD_FLAGS_ENABLED;
+
+  beforeEach(() => {
+    process.env.PARTNER_TRUST_MODE = 'enforce';
+    runBillingFraudFlagSweep.mockReset();
+  });
+
+  afterEach(() => {
+    if (savedMode === undefined) delete process.env.PARTNER_TRUST_MODE;
+    else process.env.PARTNER_TRUST_MODE = savedMode;
+    if (savedFlag === undefined) delete process.env.PARTNER_TRUST_FRAUD_FLAGS_ENABLED;
+    else process.env.PARTNER_TRUST_FRAUD_FLAGS_ENABLED = savedFlag;
+  });
+
+  function fakeQueue(existing: Array<{ name: string; key: string }> = []) {
+    return {
+      getRepeatableJobs: vi.fn().mockResolvedValue(existing),
+      removeRepeatableByKey: vi.fn().mockResolvedValue(true),
+      add: vi.fn().mockResolvedValue(undefined),
+    };
+  }
+
+  it('runs the sweep and returns its result', async () => {
+    runBillingFraudFlagSweep.mockResolvedValue({ restricted: 1, consumed: 1, leftPending: 0, malformed: 0 });
+
+    await expect(processPartnerTrustJob({ name: PARTNER_TRUST_FRAUD_FLAGS_JOB, data: {} }))
+      .resolves.toEqual({ restricted: 1, consumed: 1, leftPending: 0, malformed: 0 });
+  });
+
+  it('schedules the repeatable only when the flag is on, replacing any earlier one', async () => {
+    process.env.PARTNER_TRUST_FRAUD_FLAGS_ENABLED = 'true';
+    const queue = fakeQueue([{ name: PARTNER_TRUST_FRAUD_FLAGS_JOB, key: 'old-key' }]);
+
+    await schedulePartnerTrustJobs(queue as never);
+
+    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith('old-key');
+    expect(queue.add).toHaveBeenCalledWith(
+      PARTNER_TRUST_FRAUD_FLAGS_JOB,
+      {},
+      expect.objectContaining({ repeat: { every: 120_000 } }),
+    );
+  });
+
+  it('removes a leftover repeatable and schedules nothing when the flag is off', async () => {
+    delete process.env.PARTNER_TRUST_FRAUD_FLAGS_ENABLED;
+    const queue = fakeQueue([{ name: PARTNER_TRUST_FRAUD_FLAGS_JOB, key: 'old-key' }]);
+
+    await schedulePartnerTrustJobs(queue as never);
+
+    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith('old-key');
+    expect(queue.add).not.toHaveBeenCalledWith(PARTNER_TRUST_FRAUD_FLAGS_JOB, expect.anything(), expect.anything());
   });
 });

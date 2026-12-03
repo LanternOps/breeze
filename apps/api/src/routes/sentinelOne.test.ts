@@ -140,6 +140,16 @@ vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn()
 }));
 
+vi.mock('../services/securityIntegrationDisconnect', () => ({
+  // Default: every integration a listed row came from is still connected.
+  activeIntegrationIds: vi.fn(async (_vendor: string, ids: string[]) => new Set(ids)),
+  activeIntegrationIdsOfReadableAgents: vi.fn(async () => ({ sentinelone: [] as string[] })),
+  disconnectS1Integration: vi.fn(),
+  findReconnectableS1Integration: vi.fn(async () => null),
+  clearS1SiteRegistrationTokens: vi.fn(),
+  writeOrActiveIndexConflict: vi.fn(async (_constraint: string, fn: () => Promise<unknown>) => fn()),
+}));
+
 vi.mock('../services/secretCrypto', () => ({
   encryptSecret: vi.fn((value: string | undefined) => `enc:${value ?? ''}`)
 }));
@@ -165,6 +175,16 @@ import {
   getActiveS1IntegrationForOrg
 } from '../services/sentinelOne/actions';
 import { encryptSecret } from '../services/secretCrypto';
+import { writeRouteAudit } from '../services/auditEvents';
+import { PARTNER_WIDE_WRITE_DENIED_MESSAGE, PartnerWideWriteDeniedError } from '../services/partnerWideAccess';
+import {
+  activeIntegrationIds,
+  activeIntegrationIdsOfReadableAgents,
+  disconnectS1Integration,
+  findReconnectableS1Integration,
+  clearS1SiteRegistrationTokens,
+  writeOrActiveIndexConflict,
+} from '../services/securityIntegrationDisconnect';
 
 const PARTNER_ID = 'a0000000-0000-4000-8000-000000000001';
 const OTHER_PARTNER_ID = 'a0000000-0000-4000-8000-000000000002';
@@ -192,6 +212,23 @@ function collectSqlValues(node: unknown, seen = new Set<unknown>(), values: unkn
   return values;
 }
 
+// POST /integration reads twice: the unlocked "seen" probe (`.limit(1)`), then,
+// only when it found a row, the locked re-read (`.for('no key update')`).
+function mockSeenSelect(rows: unknown[]) {
+  vi.mocked(db.select).mockReturnValueOnce({
+    from: vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) })
+    })
+  } as any);
+}
+function mockLockedSelect(rows: unknown[]) {
+  vi.mocked(db.select).mockReturnValueOnce({
+    from: vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue(rows) })
+    })
+  } as any);
+}
+
 describe('sentinel one routes', () => {
   let app: Hono;
 
@@ -213,6 +250,11 @@ describe('sentinel one routes', () => {
     // `mockReturnValueOnce` values or a `mockImplementation`, so a test whose
     // query count differs from what it queued would leak into the next one.
     vi.mocked(db.select).mockReset();
+    vi.mocked(writeOrActiveIndexConflict).mockReset();
+    vi.mocked(writeOrActiveIndexConflict).mockImplementation(async (_c: string, fn: () => Promise<unknown>) => fn() as any);
+    vi.mocked(clearS1SiteRegistrationTokens).mockReset();
+    vi.mocked(findReconnectableS1Integration).mockReset();
+    vi.mocked(findReconnectableS1Integration).mockResolvedValue(null);
 
     app = new Hono();
     app.route('/s1', sentinelOneRoutes);
@@ -335,14 +377,8 @@ describe('sentinel one routes', () => {
       authState.scope = 'partner';
       authState.partnerId = PARTNER_ID;
 
-      // First select: check existing (returns nothing)
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([])
-          })
-        })
-      } as any);
+      // Seen probe: nothing active, so no locked read follows
+      mockSeenSelect([]);
       // insert returning
       vi.mocked(db.insert).mockReturnValueOnce({
         values: vi.fn().mockReturnValue({
@@ -383,18 +419,14 @@ describe('sentinel one routes', () => {
       authState.scope = 'partner';
       authState.partnerId = PARTNER_ID;
 
-      // First select: returns existing integration
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{
-              id: INTEGRATION_ID,
-              managementUrl: 'https://example.sentinelone.net',
-              apiTokenEncrypted: 'enc:stored-token'
-            }])
-          })
-        })
-      } as any);
+      // Seen probe, then the locked re-read of that row
+      mockSeenSelect([{ id: INTEGRATION_ID }]);
+      mockLockedSelect([{
+        id: INTEGRATION_ID,
+        managementUrl: 'https://example.sentinelone.net',
+        apiTokenEncrypted: 'enc:stored-token',
+        isActive: true,
+      }]);
       // update returning
       vi.mocked(db.update).mockReturnValueOnce({
         set: vi.fn().mockReturnValue({
@@ -514,17 +546,13 @@ describe('sentinel one routes', () => {
       authState.scope = 'partner';
       authState.partnerId = PARTNER_ID;
 
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn(() => ({
-          where: vi.fn(() => ({
-            limit: vi.fn(async () => [{
-              id: 'integration-1',
-              managementUrl: 'https://old.sentinelone.net',
-              apiTokenEncrypted: 'enc:stored-token'
-            }])
-          }))
-        }))
-      } as any);
+      mockSeenSelect([{ id: 'integration-1' }]);
+      mockLockedSelect([{
+        id: 'integration-1',
+        managementUrl: 'https://old.sentinelone.net',
+        apiTokenEncrypted: 'enc:stored-token',
+        isActive: true,
+      }]);
 
       const res = await app.request('/s1/integration', {
         method: 'POST',
@@ -540,9 +568,261 @@ describe('sentinel one routes', () => {
       expect(String(body.error)).toContain('re-entered');
       expect(db.insert).not.toHaveBeenCalled();
     });
+
+    const saveBody = JSON.stringify({
+      name: 'SentinelOne Prod',
+      managementUrl: 'https://example.sentinelone.net',
+      apiToken: 'new-token'
+    });
+    const postSave = () => app.request('/s1/integration', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: saveBody
+    });
+
+    it('answers 409 when the integration is disconnected between the probe and the locked read', async () => {
+      authState.scope = 'partner';
+      authState.partnerId = PARTNER_ID;
+      mockSeenSelect([{ id: INTEGRATION_ID }]);
+      mockLockedSelect([]);
+
+      const res = await postSave();
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe(
+        'SentinelOne was disconnected while this change was being saved. Connect it again to make changes.'
+      );
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 when a concurrent connect wins the active-partner index', async () => {
+      authState.scope = 'partner';
+      authState.partnerId = PARTNER_ID;
+      mockSeenSelect([]);
+      vi.mocked(writeOrActiveIndexConflict).mockResolvedValueOnce('conflict' as any);
+
+      const res = await postSave();
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe(
+        'SentinelOne was connected by another request at the same time. Reload to see the saved integration.'
+      );
+      expect(writeOrActiveIndexConflict).toHaveBeenCalledWith('s1_integrations_partner_active_idx', expect.any(Function));
+    });
+
+    it('does not clear site registration tokens on the edit path', async () => {
+      authState.scope = 'partner';
+      authState.partnerId = PARTNER_ID;
+      mockSeenSelect([{ id: INTEGRATION_ID }]);
+      mockLockedSelect([{
+        id: INTEGRATION_ID,
+        managementUrl: 'https://example.sentinelone.net',
+        apiTokenEncrypted: 'enc:stored-token',
+        isActive: true,
+      }]);
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{
+              id: INTEGRATION_ID, partnerId: PARTNER_ID, name: 'SentinelOne Prod',
+              managementUrl: 'https://example.sentinelone.net', isActive: true,
+              lastSyncAt: null, lastSyncStatus: null, lastSyncError: null,
+              createdAt: new Date(), updatedAt: new Date(),
+            }])
+          })
+        })
+      } as any);
+
+      const res = await postSave();
+
+      expect(res.status).toBe(200);
+      expect(db.update).toHaveBeenCalled();
+      expect(clearS1SiteRegistrationTokens).not.toHaveBeenCalled();
+    });
   });
 
   // ───────────────────── B2: GET /integration ─────────────────────
+  // ───────────────────── DELETE /integration (#12691) ─────────────────────
+  describe('DELETE /integration', () => {
+    beforeEach(() => {
+      authState.scope = 'partner';
+      authState.orgId = undefined;
+      authState.partnerId = PARTNER_ID;
+      authState.partnerOrgAccess = 'all';
+    });
+
+    it('rejects an organization-scope caller without touching the integration', async () => {
+      authState.scope = 'organization';
+      authState.orgId = ORG_ID;
+      const res = await app.request('/s1/integration', { method: 'DELETE' });
+      expect(res.status).toBe(403);
+      expect(disconnectS1Integration).not.toHaveBeenCalled();
+    });
+
+    it('requires MFA, like connecting', async () => {
+      mfaGate.deny = true;
+      const res = await app.request('/s1/integration', { method: 'DELETE' });
+      expect(res.status).toBe(403);
+      expect(disconnectS1Integration).not.toHaveBeenCalled();
+    });
+
+    it('requires organizations.write, like connecting', async () => {
+      permissionGate.deny = true;
+      const res = await app.request('/s1/integration', { method: 'DELETE' });
+      expect(res.status).toBe(403);
+      expect(disconnectS1Integration).not.toHaveBeenCalled();
+    });
+
+    it('requires full partner org access', async () => {
+      authState.partnerOrgAccess = 'selected';
+      const res = await app.request('/s1/integration', { method: 'DELETE' });
+      expect(res.status).toBe(403);
+      expect(disconnectS1Integration).not.toHaveBeenCalled();
+    });
+
+    it('refuses a partner caller naming another partner', async () => {
+      const res = await app.request(`/s1/integration?partnerId=${OTHER_PARTNER_ID}`, { method: 'DELETE' });
+      expect(res.status).toBe(403);
+      expect(disconnectS1Integration).not.toHaveBeenCalled();
+    });
+
+    it('disconnects the caller partner integration and audits it', async () => {
+      vi.mocked(disconnectS1Integration).mockResolvedValueOnce({ id: INTEGRATION_ID, partnerId: PARTNER_ID, name: 'S1' });
+      const res = await app.request('/s1/integration', { method: 'DELETE' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true, data: { id: INTEGRATION_ID, isActive: false } });
+      expect(disconnectS1Integration).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'partner', partnerOrgAccess: 'all' }),
+        PARTNER_ID,
+      );
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 's1.integration.disconnect',
+        resourceId: INTEGRATION_ID,
+      }));
+    });
+
+    it("answers the service's own write-gate refusal as 403 and audits nothing", async () => {
+      vi.mocked(disconnectS1Integration).mockRejectedValueOnce(new PartnerWideWriteDeniedError());
+      const res = await app.request('/s1/integration', { method: 'DELETE' });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 when nothing is connected', async () => {
+      vi.mocked(disconnectS1Integration).mockResolvedValueOnce(null);
+      const res = await app.request('/s1/integration', { method: 'DELETE' });
+      expect(res.status).toBe(404);
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /integration — disconnect and reconnect (#12691)', () => {
+    beforeEach(() => {
+      authState.scope = 'partner';
+      authState.orgId = undefined;
+      authState.partnerId = PARTNER_ID;
+      authState.partnerOrgAccess = 'all';
+    });
+
+    it('refuses isActive: false, which would deactivate without clearing the token', async () => {
+      const res = await app.request('/s1/integration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'S1', managementUrl: 'https://example.sentinelone.net', isActive: false }),
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toContain('DELETE /s1/integration');
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('reactivates the disconnected row instead of inserting a new one', async () => {
+      mockSeenSelect([]);
+      vi.mocked(findReconnectableS1Integration).mockResolvedValueOnce({ id: INTEGRATION_ID });
+      const set = vi.fn();
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: set.mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{
+              id: INTEGRATION_ID, partnerId: PARTNER_ID, name: 'S1', managementUrl: 'https://example.sentinelone.net',
+              isActive: true, lastSyncAt: null, lastSyncStatus: null, lastSyncError: null,
+              createdAt: new Date(), updatedAt: new Date(),
+            }]),
+          }),
+        }),
+      } as any);
+
+      const res = await app.request('/s1/integration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'S1', managementUrl: 'https://example.sentinelone.net', apiToken: 'new-token' }),
+      });
+
+      expect(res.status).toBe(201);
+      expect((await res.json()).data.id).toBe(INTEGRATION_ID);
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ isActive: true, apiTokenEncrypted: 'enc:new-token' }));
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 's1.integration.reconnect' }));
+      expect(clearS1SiteRegistrationTokens).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'partner', partnerOrgAccess: 'all' }),
+        INTEGRATION_ID,
+        PARTNER_ID,
+      );
+    });
+
+    it("answers the token clear's own write-gate refusal as 403 and audits nothing", async () => {
+      mockSeenSelect([]);
+      vi.mocked(findReconnectableS1Integration).mockResolvedValueOnce({ id: INTEGRATION_ID });
+      vi.mocked(clearS1SiteRegistrationTokens).mockRejectedValueOnce(new PartnerWideWriteDeniedError());
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            returning: vi.fn().mockResolvedValue([{
+              id: INTEGRATION_ID, partnerId: PARTNER_ID, name: 'S1', managementUrl: 'https://example.sentinelone.net',
+              isActive: true, lastSyncAt: null, lastSyncStatus: null, lastSyncError: null,
+              createdAt: new Date(), updatedAt: new Date(),
+            }]),
+          }),
+        }),
+      } as any);
+
+      const res = await app.request('/s1/integration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'S1', managementUrl: 'https://example.sentinelone.net', apiToken: 'new-token' }),
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 when the reconnect update matches no row', async () => {
+      mockSeenSelect([]);
+      vi.mocked(findReconnectableS1Integration).mockResolvedValueOnce({ id: INTEGRATION_ID });
+      vi.mocked(db.update).mockReturnValueOnce({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }),
+        }),
+      } as any);
+
+      const res = await app.request('/s1/integration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'S1', managementUrl: 'https://example.sentinelone.net', apiToken: 'new-token' }),
+      });
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe(
+        'SentinelOne was connected by another request at the same time. Reload to see the saved integration.'
+      );
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(clearS1SiteRegistrationTokens).not.toHaveBeenCalled();
+    });
+  });
+
   describe('GET /integration', () => {
     const INTEGRATION_ROW = {
       id: INTEGRATION_ID,
@@ -1140,6 +1420,56 @@ describe('sentinel one routes', () => {
   });
 
   // ───────────────────── B4: /isolate ─────────────────────
+  describe('GET /device-status (#12789: legacy isolate buttons only for an active SentinelOne device)', () => {
+    const DEVICE_ID = '33333333-3333-4333-8333-333333333333';
+    const activeIntegration = {
+      id: INTEGRATION_ID, orgId: ORG_ID, name: 'S1', lastSyncAt: null, lastSyncStatus: null, lastSyncError: null,
+    } as any;
+
+    it('an org with no active SentinelOne integration → active:false, no agent read', async () => {
+      vi.mocked(getActiveS1IntegrationForOrg).mockResolvedValueOnce(null);
+      const res = await app.request(`/s1/device-status?deviceId=${DEVICE_ID}`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: { deviceId: DEVICE_ID, active: false } });
+      expect(activeIntegrationIdsOfReadableAgents).not.toHaveBeenCalled();
+    });
+
+    it("a device with an agent row of the org's active integration → active:true", async () => {
+      vi.mocked(getActiveS1IntegrationForOrg).mockResolvedValueOnce(activeIntegration);
+      vi.mocked(activeIntegrationIdsOfReadableAgents).mockResolvedValueOnce({ sentinelone: [INTEGRATION_ID] } as any);
+      const res = await app.request(`/s1/device-status?deviceId=${DEVICE_ID}`);
+      expect(await res.json()).toEqual({ data: { deviceId: DEVICE_ID, active: true } });
+      expect(getActiveS1IntegrationForOrg).toHaveBeenCalledWith(ORG_ID);
+      // The agent read is scoped to this org AND device, in the caller's context.
+      const where = vi.mocked(activeIntegrationIdsOfReadableAgents).mock.calls[0]![0] as Record<string, unknown>;
+      expect(Object.keys(where)).toEqual(['sentinelone']);
+      expect(collectSqlValues(where.sentinelone)).toEqual(expect.arrayContaining([ORG_ID, DEVICE_ID]));
+    });
+
+    it('a device covered only by another vendor (no S1 agent row) → active:false', async () => {
+      vi.mocked(getActiveS1IntegrationForOrg).mockResolvedValueOnce(activeIntegration);
+      vi.mocked(activeIntegrationIdsOfReadableAgents).mockResolvedValueOnce({ sentinelone: [] } as any);
+      const res = await app.request(`/s1/device-status?deviceId=${DEVICE_ID}`);
+      expect(await res.json()).toEqual({ data: { deviceId: DEVICE_ID, active: false } });
+    });
+
+    it("an agent row from a different active integration than the org's → active:false", async () => {
+      vi.mocked(getActiveS1IntegrationForOrg).mockResolvedValueOnce(activeIntegration);
+      vi.mocked(activeIntegrationIdsOfReadableAgents).mockResolvedValueOnce({ sentinelone: [INTEGRATION_ID_B] } as any);
+      const res = await app.request(`/s1/device-status?deviceId=${DEVICE_ID}`);
+      expect(await res.json()).toEqual({ data: { deviceId: DEVICE_ID, active: false } });
+    });
+
+    it('needs devices.read; another org is refused; a deviceId is required', async () => {
+      permissionGate.deny = true;
+      expect((await app.request(`/s1/device-status?deviceId=${DEVICE_ID}`)).status).toBe(403);
+      permissionGate.deny = false;
+      expect((await app.request(`/s1/device-status?deviceId=${DEVICE_ID}&orgId=${ORG_ID_B}`)).status).toBe(403);
+      expect((await app.request('/s1/device-status')).status).toBe(400);
+      expect(getActiveS1IntegrationForOrg).not.toHaveBeenCalled();
+    });
+  });
+
   describe('POST /isolate', () => {
     it('rejects isolate action when MFA check fails', async () => {
       mfaGate.deny = true;
@@ -1500,6 +1830,34 @@ describe('sentinel one routes', () => {
       const body = await res.json();
       expect(body.data.map((t: any) => t.orgId).sort()).toEqual([ORG_ID, ORG_ID_B].sort());
       expect(body.pagination.total).toBe(2);
+    });
+
+    it('keeps threats from a disconnected integration and labels them (#12691)', async () => {
+      authState.scope = 'partner';
+      authState.orgId = undefined;
+      authState.partnerId = PARTNER_ID;
+      authState.accessibleOrgIds = [ORG_ID];
+      authState.canAccessOrg = (orgId: string) => orgId === ORG_ID;
+      authState.orgCondition = () => undefined as any;
+
+      mockActiveIntegrations([{ id: INTEGRATION_ID }, { id: INTEGRATION_ID_B }]);
+      mockThreatsQueries(
+        [
+          { id: 'threat-a', orgId: ORG_ID, integrationId: INTEGRATION_ID },
+          { id: 'threat-b', orgId: ORG_ID, integrationId: INTEGRATION_ID_B }
+        ],
+        2
+      );
+      vi.mocked(activeIntegrationIds).mockResolvedValueOnce(new Set([INTEGRATION_ID]));
+
+      const res = await app.request('/s1/threats');
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data.map((t: any) => [t.id, t.integrationDisconnected])).toEqual([
+        ['threat-a', false],
+        ['threat-b', true],
+      ]);
+      expect(activeIntegrationIds).toHaveBeenCalledWith('sentinelone', [INTEGRATION_ID, INTEGRATION_ID_B]);
     });
   });
 

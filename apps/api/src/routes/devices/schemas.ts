@@ -61,6 +61,8 @@ export const listDevicesSchema = z.object({
   includeTotal: boolStr,
   /** Opt in to the warranty projection/join for the list column. */
   includeWarranty: boolStr,
+  /** Opt in to per-volume disk usage for the list column. */
+  includeDisks: boolStr,
 
   // Single-value filters (compat).
   orgId: z.string().guid().optional(),
@@ -249,6 +251,14 @@ export const decommissionDeviceSchema = z.object({
 // than a delete the client did not quite ask for.
 export const permanentDeleteDeviceSchema = z.object({
   force: z.boolean().optional().default(false),
+}).strict();
+
+// POST /devices/:id/remote-access-launch (#10922). `providerId` picks one of
+// the tenant's configured tools; omitted means "the default". Strict, so a
+// misspelled field is a 400 rather than a silent launch of the default tool.
+// The 100-char cap matches the partner-settings provider id limit (orgs.ts).
+export const remoteAccessLaunchSchema = z.object({
+  providerId: z.string().min(1).max(100).optional(),
 }).strict();
 
 export const provisionDeviceSchema = z.object({

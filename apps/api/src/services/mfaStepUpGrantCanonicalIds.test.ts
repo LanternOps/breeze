@@ -60,6 +60,15 @@ const FIXTURES = {
     [{ deviceId: up(LOWER.device), targetOrgId: up(LOWER.org), targetSiteId: up(LOWER.site) }],
   ],
   preAssignmentEnableResourceDigest: [{ partnerId: LOWER.partner }, { partnerId: up(LOWER.partner) }],
+  // #8318 wave D-1: the image label is free text, hashed as given.
+  deployKeyMintResourceDigest: [
+    { partnerId: LOWER.partner, imageLabel: 'Win11 Q4', expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: null },
+    { partnerId: up(LOWER.partner), imageLabel: 'Win11 Q4', expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: null },
+  ],
+  deployKeyRotateResourceDigest: [
+    { partnerId: LOWER.partner, deployKeyId: LOWER.device, expiresInDays: 30 },
+    { partnerId: up(LOWER.partner), deployKeyId: up(LOWER.device), expiresInDays: 30 },
+  ],
   scriptLanePolicyResourceDigest: [
     { orgId: LOWER.org, unattendedEnabled: true },
     { orgId: up(LOWER.org), unattendedEnabled: true },
@@ -67,6 +76,10 @@ const FIXTURES = {
   partnerScriptCeilingResourceDigest: [
     { partnerId: LOWER.partner, unattendedAllowed: true },
     { partnerId: up(LOWER.partner), unattendedAllowed: true },
+  ],
+  partnerMcpProposalCeilingResourceDigest: [
+    { partnerId: LOWER.partner, mcpUnattendedProposalMaxRisk: 'critical' },
+    { partnerId: up(LOWER.partner), mcpUnattendedProposalMaxRisk: 'critical' },
   ],
   topologyArmResourceDigest: [
     { siteId: LOWER.site, action: 'arm_policy', subjectId: LOWER.device },
@@ -102,6 +115,20 @@ const FIXTURES = {
     { grantorUserId: up(LOWER.user), partnerId: up(LOWER.partner), orgId: up(LOWER.org), requestedCeilingHash: 'a'.repeat(64) },
   ],
   passkeyRemovalResourceDigest: [LOWER.passkey, up(LOWER.passkey)],
+  // #12956 W02: the op key, attempt kinds, adverse times and reason are hashed as given.
+  wispAcknowledgeResourceDigest: [
+    { orgId: LOWER.org, opKey: 'manage_services:restart', attempts: [{ intentId: LOWER.device, kind: 'failed', adverseAt: '2026-12-01T10:00:00.123456Z' }], reason: 'Seen It' },
+    { orgId: up(LOWER.org), opKey: 'manage_services:restart', attempts: [{ intentId: up(LOWER.device), kind: 'failed', adverseAt: '2026-12-01T10:00:00.123456Z' }], reason: 'Seen It' },
+  ],
+  // #8318: the target version is an opaque MAC and is hashed as given.
+  deviceReattachResourceDigest: [
+    { sourceDeviceId: LOWER.device, targetDeviceId: LOWER.device2, targetVersion: 'Version-AbC_0123456789012345678901234567890', evidenceLevel: 'hint', restoreDecommissioned: false },
+    { sourceDeviceId: up(LOWER.device), targetDeviceId: up(LOWER.device2), targetVersion: 'Version-AbC_0123456789012345678901234567890', evidenceLevel: 'hint', restoreDecommissioned: false },
+  ],
+  deviceTpmBaselineAcceptResourceDigest: [
+    { deviceId: LOWER.device, baselineVersion: 'Version-AbC_0123456789012345678901234567890' },
+    { deviceId: up(LOWER.device), baselineVersion: 'Version-AbC_0123456789012345678901234567890' },
+  ],
 } as Record<string, Fixture>;
 
 type DigestFn = (arg: unknown) => string;
@@ -197,6 +224,12 @@ describe('step-up resource digests fold uuid ids (#10119)', () => {
   it('wispGrantResourceDigest keeps requestedCeilingHash byte-exact', () => {
     const base = { grantorUserId: LOWER.user, partnerId: LOWER.partner, orgId: LOWER.org, requestedCeilingHash: 'a'.repeat(64) };
     expect(stepUp.wispGrantResourceDigest({ ...base, requestedCeilingHash: 'A'.repeat(64) })).not.toBe(stepUp.wispGrantResourceDigest(base));
+  });
+
+  it('wispAcknowledgeResourceDigest keeps the op key and the reason case-significant', () => {
+    const base = { orgId: LOWER.org, opKey: 'manage_services:restart', attempts: [{ intentId: LOWER.device, kind: 'failed' as const, adverseAt: '2026-12-01T10:00:00.123456Z' }], reason: 'Seen It' };
+    expect(stepUp.wispAcknowledgeResourceDigest({ ...base, opKey: 'MANAGE_SERVICES:RESTART' })).not.toBe(stepUp.wispAcknowledgeResourceDigest(base));
+    expect(stepUp.wispAcknowledgeResourceDigest({ ...base, reason: 'seen it' })).not.toBe(stepUp.wispAcknowledgeResourceDigest(base));
   });
 
   it('canonicalId trims and lowercases; canonicalIds dedups and sorts', () => {

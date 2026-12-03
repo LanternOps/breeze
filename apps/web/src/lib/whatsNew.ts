@@ -18,6 +18,58 @@ export interface WhatsNewEntry {
  */
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
+    version: '0.131.0',
+    date: '2026-11-28',
+    title: 'Configuration policy redesign, endpoint chat, a flow editor and a new device header',
+    highlights: [
+      'Configuration policies show where they apply and where a more specific policy outranks each feature. Change targets with one Apply that counts the devices added and removed, and copy a policy to another organization or your MSP. New policies start inactive until you Activate them and choose where they apply.',
+      'Send a message to the person signed in at a Windows computer’s console, or open a live chat from the device’s new Chat tab. Turn on Endpoint messaging in the Breeze Assist policy first; needs agent and Breeze Assist 0.128.0 or later.',
+      'Build flows by hand in the new flow editor; Flows is still a preview. Flows and Jobs now share one Automations entry in the sidebar, and New job works again while Flows is on.',
+      'The device page header shows model, serial, LAN IP, contact, warranty and rack placement at a glance. Edit a device’s name, tags and purchase date on its Details tab.',
+      'Disconnect a SentinelOne or Huntress integration from its panel, mark a secret script parameter as optional, and type a folder path straight into the remote file browser.',
+    ],
+    learnMoreUrl: 'https://breezermm.com/release-notes',
+  },
+  {
+    version: '0.130.0',
+    date: '2026-11-20',
+    title: 'Ticket import, reinstall reattach, portal SCIM and remote desktop fixes',
+    highlights: [
+      'Move tickets in from Zammad with a guided import wizard: connect, check a dry run, then cut over. Imported tickets carry an Imported chip and filter.',
+      'Reattach a reinstalled computer to its existing device record from the Unassigned Devices dialog or the possible-replacement banner.',
+      'Create and remove customer portal accounts from Microsoft Entra with SCIM, under Portal → Sign-in & registration.',
+      'Remote desktop follows a resolution change mid-session, the clipboard pastes whichever side changed last, and session history says why each session ended. Needs this release’s agent and Breeze Viewer.',
+      'AI chat offers Try again on a failed reply, and can notify you in the browser when a reply is ready or needs your approval.',
+    ],
+    learnMoreUrl: 'https://breezermm.com/release-notes',
+  },
+  {
+    version: '0.129.0',
+    date: '2026-11-14',
+    title: 'Ticket triage board, backup destination alerts and security hardening',
+    highlights: [
+      'Work tickets on a triage board and open one in a focus view without leaving the workspace.',
+      'Get notified when a backup destination keeps failing.',
+      'See background work at a glance on the new System Health tab.',
+      'Set a tool profile and context window for each AI model.',
+      'Security hardening across sign-in, backup and remote access. Local backup destinations must now be private to the agent, and network shares are no longer supported as local destinations: read the upgrade notes before updating agents.',
+    ],
+    learnMoreUrl: 'https://breezermm.com/release-notes',
+  },
+  {
+    version: '0.128.0',
+    date: '2026-11-10',
+    title: 'Customer portal sign-up options, Wisp check-ins and standing instructions',
+    highlights: [
+      'Give contacts portal access from the Contacts list, one at a time or in bulk, and review access requests in one queue.',
+      'Verify customer domains and choose how each organization signs in to the portal. Sign in with Microsoft is available where configured.',
+      'Wisp can schedule check-ins, wait for an event, and follow standing instructions you give it in chat.',
+      'Upload an installer once to a partner-wide software package and use it across every organization.',
+      'Add an authenticator app as a backup next to your passkey.',
+    ],
+    learnMoreUrl: 'https://breezermm.com/release-notes',
+  },
+  {
     version: '0.127.0',
     date: '2026-11-07',
     title: 'Backup browsing at any size, SLA reports, smarter alerts and AI approvals',

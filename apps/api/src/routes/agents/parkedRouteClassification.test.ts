@@ -50,6 +50,9 @@ const EXPECTED: Record<string, Classification> = {
 
   // --- agent-authenticated, refused for a parked device -------------------
   'GET /:id/config': 'deny',
+  // #8318 T1: TPM EK collection. Wave T2 opens both to a parked device (§11).
+  'POST /:id/attestation/challenge': 'allow',
+  'POST /:id/attestation/complete': 'allow',
   // #4618: a parked device cannot start or verify an isolation episode.
   'POST /:id/isolation/:isolationId/verify': 'deny',
   'PUT /:id/monitoring-results': 'deny',
@@ -79,6 +82,7 @@ const EXPECTED: Record<string, Classification> = {
   'PUT /:id/eventlogs': 'deny',
   'PUT /:id/hardware-health': 'deny',
   'PUT /:id/time-status': 'deny',
+  'PUT /:id/wake-status': 'deny',
   // #11065: a parked device is never sent a vendor update run.
   'PUT /:id/oem-updates/verification': 'deny',
   'PUT /:id/workloads': 'deny',
@@ -111,8 +115,8 @@ const EXPECTED: Record<string, Classification> = {
   // Identity issuance: enrollment runs on an enrollment key, before any
   // device exists.
   'POST /enroll': 'outside_agent_auth',
-  // Certificate rotation (ruled in for a parked device): own bearer auth in
-  // mtls.ts, issues nothing but a certificate.
+  // Certificate renewal: own bearer auth in mtls.ts, which refuses a parked
+  // device itself (403 device_pending_assignment, #8318 spec §10.4).
   'POST /renew-cert/challenge': 'outside_agent_auth',
   'POST /renew-cert': 'outside_agent_auth',
   'POST /renew-cert/confirm': 'outside_agent_auth',
@@ -138,6 +142,7 @@ const EXPECTED: Record<string, Classification> = {
   'GET /download/recovery-iso/:os/:arch': 'outside_agent_auth',
   'GET /download/user-helper/:os/:arch': 'outside_agent_auth',
   'GET /install.sh': 'outside_agent_auth',
+  'GET /install.ps1': 'outside_agent_auth',
   'GET /uninstall.sh': 'outside_agent_auth',
 };
 
@@ -199,9 +204,11 @@ describe('parked-device route classification', () => {
     expect(shouldSkipAgentAuth(path, idSegment)).toBe(true);
   });
 
-  it('exactly seven endpoints are open to a parked device', () => {
+  it('exactly nine endpoints are open to a parked device', () => {
     expect(Object.entries(EXPECTED).filter(([, cls]) => cls === 'allow').map(([key]) => key).sort()).toEqual([
       'GET /:id/commands',
+      'POST /:id/attestation/challenge',
+      'POST /:id/attestation/complete',
       'POST /:id/commands/:commandId/result',
       'POST /:id/heartbeat',
       'POST /:id/rebind',

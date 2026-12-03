@@ -2,10 +2,19 @@ import { safeFetch } from '../urlSafety';
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 const DEFAULT_MAX_RETRIES = 3;
+/**
+ * Default cap on a provider reply. The paged APIs return at most 1000 rows a
+ * page (Cloudflare `PAGE_LIMIT`, Umbrella activity, Pi-hole v6), about 1 MB.
+ * Several providers take a tenant-supplied endpoint, so the read is bounded
+ * rather than trusting the peer to stop.
+ */
+export const DNS_PROVIDER_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 interface RequestJsonInit extends RequestInit {
   timeoutMs?: number;
   maxRetries?: number;
+  /** Cap on the reply body; defaults to `DNS_PROVIDER_MAX_RESPONSE_BYTES`. */
+  maxBytes?: number;
   /**
    * Opt-in for on-prem appliance providers (Pi-hole / AdGuard Home on
    * self-hosted deployments). Allows RFC1918/ULA targets while still blocking
@@ -30,6 +39,11 @@ interface RequestJsonInit extends RequestInit {
  * or `dns_policies.syncError`): for self-hosted Pi-hole/AdGuard providers the
  * tenant supplies the endpoint host, so reflecting an upstream body back to them
  * is a partial-read oracle / confused-deputy for arbitrary public hosts.
+ *
+ * One provider overrides `.message` with text taken from the body: DNSFilter
+ * (#12699) adds its own `{ "error": "..." }` text, sanitized and capped, and
+ * only when the request went to a `*.dnsfilter.com` host (the create route pins
+ * its apiEndpoint there). Any other provider's message stays the status line.
  */
 export class DnsProviderHttpError extends Error {
   public readonly status: number;
@@ -40,7 +54,7 @@ export class DnsProviderHttpError extends Error {
     status: number,
     statusText: string,
     responseBody: string,
-    /** Optional body-free message override; defaults to the status line. */
+    /** Optional message override; defaults to the status line. Body-free except DNSFilter's vetted text (above). */
     message?: string
   ) {
     super(message ?? `HTTP ${status} ${statusText}`);
@@ -58,6 +72,7 @@ export async function requestJson<T>(
   const {
     timeoutMs = DEFAULT_TIMEOUT_MS,
     maxRetries = DEFAULT_MAX_RETRIES,
+    maxBytes = DNS_PROVIDER_MAX_RESPONSE_BYTES,
     allowPrivateNetwork,
     allowCarrierNat,
     ...fetchInit
@@ -100,6 +115,7 @@ export async function requestJson<T>(
       const response = await safeFetch(String(input), {
         ...fetchInit,
         timeoutMs,
+        maxBytes,
         allowPrivateNetwork,
         allowCarrierNat,
         signal: controller.signal,

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 // getUserPermissions resolves a user's role per-axis on a cache miss, escalating to a
 // fresh SYSTEM RLS context only for the axis the ambient context can't see: it
@@ -51,6 +51,26 @@ vi.mock('../db/schema', () => ({
     siteIds: 'organizationUsers.siteIds'
   }
 }));
+
+// #9600: the role-lineage walk lives in ./roleInheritance (own unit tests +
+// roleInheritance.integration.test.ts). Here every role is lineage-free by
+// default and the grant read goes through the same mocked db.select chain the
+// tests below already queue (select → from → innerJoin → where).
+const mockGrantReadRoleIds = vi.fn<(roleIds: string[]) => void>();
+const mockResolveRoleLineage = vi.fn(async (roleId: string) => [{ id: roleId, name: 'role' }]);
+vi.mock('./roleInheritance', async () => {
+  const { db: mockedDb } = await import('../db');
+  return {
+    resolveRoleLineage: (roleId: string) => mockResolveRoleLineage(roleId),
+    // Mirrors the real fallback: no visible lineage reads the role's own rows.
+    getRolePermissionGrants: async (roleId: string) => {
+      const lineage = await mockResolveRoleLineage(roleId);
+      mockGrantReadRoleIds(lineage.length > 0 ? lineage.map((entry) => entry.id) : [roleId]);
+      const rows = await (mockedDb.select({} as never) as any).from({}).innerJoin({}, {}).where({});
+      return (rows as Array<{ resource: string; action: string }>).map((p) => ({ resource: p.resource, action: p.action }));
+    },
+  };
+});
 
 vi.mock('./redis', () => ({
   getRedis: vi.fn(() => null)
@@ -474,6 +494,113 @@ describe('permissions service', () => {
 
       await clearPermissionCache('user-123');
       expect(redis.incr).toHaveBeenCalledWith('permission-cache:user-version:user-123');
+    });
+  });
+
+  describe('getUserPermissions role inheritance (#9600)', () => {
+    it('reads the grants of the whole role lineage, not only the member\'s own role', async () => {
+      mockResolveRoleLineage.mockResolvedValueOnce([
+        { id: 'role-child', name: 'Child' },
+        { id: 'role-parent', name: 'Parent' },
+      ]);
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{ roleId: 'role-child', siteIds: null }])
+            })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockResolvedValue([{ resource: 'devices', action: 'read' }])
+            })
+          })
+        } as any);
+
+      const perms = await getUserPermissions('user-inherit', { orgId: 'org-123' }, { bypassCache: true });
+
+      expect(mockResolveRoleLineage).toHaveBeenCalledWith('role-child');
+      expect(mockGrantReadRoleIds).toHaveBeenCalledWith(['role-child', 'role-parent']);
+      expect(perms?.roleId).toBe('role-child');
+      expect(perms?.permissions).toEqual([{ resource: 'devices', action: 'read' }]);
+    });
+
+    it('falls back to the member\'s own role when its row is not visible to the lineage walk', async () => {
+      mockResolveRoleLineage.mockResolvedValueOnce([]);
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{ roleId: 'role-hidden', siteIds: null }])
+            })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockResolvedValue([])
+            })
+          })
+        } as any);
+
+      await getUserPermissions('user-hidden-role', { orgId: 'org-123' }, { bypassCache: true });
+
+      expect(mockGrantReadRoleIds).toHaveBeenCalledWith(['role-hidden']);
+    });
+  });
+
+  describe('getUserPermissions bypassCache reads no cache metadata (#12956 W03b, B6)', () => {
+    afterEach(() => {
+      // Reads a case did not consume must not leak into the next case.
+      vi.mocked(db.select).mockReset();
+      vi.mocked(getRedis).mockReset();
+      vi.mocked(getRedis).mockReturnValue(null);
+    });
+
+    function mockOrgMemberReads() {
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{ roleId: 'role-reader', siteIds: null }])
+            })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockResolvedValue([{ resource: 'devices', action: 'execute' }])
+            })
+          })
+        } as any);
+    }
+
+    it('a Redis version read that never answers does not delay the uncached answer from the database', async () => {
+      const redis = { mget: vi.fn(() => new Promise<never>(() => {})), incr: vi.fn() };
+      vi.mocked(getRedis).mockReturnValue(redis as any);
+      mockOrgMemberReads();
+
+      const answer = await Promise.race([
+        getUserPermissions('user-bypass', { orgId: 'org-123' }, { bypassCache: true }),
+        new Promise<'still waiting'>((resolve) => setTimeout(() => resolve('still waiting'), 200)),
+      ]);
+
+      expect(answer).not.toBe('still waiting');
+      expect((answer as UserPermissions).permissions).toEqual([{ resource: 'devices', action: 'execute' }]);
+      expect(redis.mget).not.toHaveBeenCalled();
+    });
+
+    it('a Redis client that throws is never reached on the uncached path', async () => {
+      vi.mocked(getRedis).mockClear();
+      vi.mocked(getRedis).mockImplementation(() => { throw new Error('redis unavailable'); });
+      mockOrgMemberReads();
+
+      const perms = await getUserPermissions('user-bypass-throw', { orgId: 'org-123' }, { bypassCache: true });
+
+      expect(perms?.permissions).toEqual([{ resource: 'devices', action: 'execute' }]);
+      expect(getRedis).not.toHaveBeenCalled();
     });
   });
 

@@ -31,6 +31,7 @@ import {
   executionStatusEnum,
 } from '../db/schema';
 import { eq, and, desc, gte, sql, ilike, inArray, isNull, or, SQL } from 'drizzle-orm';
+import { riskWithinMcpUnattendedCeiling, type ScriptApprovalMethod } from '@breeze/shared';
 import type { AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import { escapeLike } from '../utils/sql';
@@ -40,7 +41,7 @@ import type { CancelOutcome } from './scriptCancellation';
 import type { ToolExecutionContext, VerifiedRunScript } from './toolExecutionContext';
 import { aiDispatchScriptToDevice, aiExecuteCommand } from './aiDispatch';
 import { deliverDeferredDispatch } from './scriptDeferredDelivery';
-import { approvalMethodForRelease, assertProposalRunnable, proposalDispatchSnapshot, transitionProposal } from './scriptProposals';
+import { approvalMethodForRelease, assertProposalRunnable, consumeProposalForUnattendedMcpRun, lockMcpUnattendedLane, lockMcpUnattendedProposalCeiling, mcpUnattendedProposalRefusal, type McpUnattendedRefusal, proposalDispatchSnapshot, transitionProposal } from './scriptProposals';
 import { aiScriptAuthoringEnabled } from '../config/env';
 import { executeScriptSchema, AI_RUN_CONTEXT_JSON_SCHEMA_PROPERTIES } from './scriptRunRequest';
 import { loadTenantVariableScope } from './tenantVariableResolution';
@@ -55,6 +56,7 @@ import { inToolDbPhase } from './aiToolDbContext';
 import { aiPathRefusal, PATH_BLOCKED_MESSAGE } from './aiPathRestriction';
 import { findProfilePathInScript } from './aiScriptProfilePathScan';
 import { resolveDevicePolicyForGate } from './aiDevicePathPolicy';
+import { executeCommandDispatchPayload, wispServiceDispatchName, wispServiceNameRule } from './wisp/serviceNames';
 
 // Fix 4b: headroom under MAX_TOOL_RESULT_CHARS (8000) for the rest of the
 // get_script_execution envelope once stdout/stderr are counted at their
@@ -314,6 +316,17 @@ async function loadFrozenGroupTargetArguments(
  * The run_script handler, at module scope so the proposal branch is directly
  * testable through `__testOnly.runScriptHandler`. Registered below.
  */
+/** The run_script error for a refused unattended MCP proposal run. */
+const mcpUnattendedRefusalError = (refusal: McpUnattendedRefusal): string =>
+  `proposal_not_runnable: ${refusal === 'mcp_ceiling' ? 'mcp_unattended_ceiling' : `mcp_unattended_${refusal}`}`;
+
+/** Carries a refused dispatch out of its transaction so the unattended claim rolls back. */
+class UnattendedClaimRollback extends Error {
+  constructor(readonly result: unknown) {
+    super('unattended claim rolled back: dispatch created no command');
+  }
+}
+
 const runScriptHandler: AiTool['handler'] = async (input, auth, context) => {
   // ---- #8600: device-group target — execute the approved, frozen list -------
   if (input.groupId !== undefined && input.groupId !== null) {
@@ -330,7 +343,8 @@ const runScriptHandler: AiTool['handler'] = async (input, auth, context) => {
       return JSON.stringify({ error: 'feature_disabled: AI script authoring is not enabled on this deployment' });
     }
     const proposalId = input.proposalId;
-    const proposalDeviceIds = input.deviceIds as string[];
+    // One dispatch per device: a repeated id never runs the proposal twice.
+    const proposalDeviceIds = [...new Set(input.deviceIds as string[])];
     // #7918 — run_script is self-managed (no per-call transaction), so every
     // read below opens its own short caller-scoped context and the device wait
     // holds none. See `inToolDbPhase`.
@@ -390,7 +404,30 @@ const runScriptHandler: AiTool['handler'] = async (input, auth, context) => {
     // has nothing to attribute the run to, so the row records null rather
     // than a guess (the W06 "unattended runs" metric and the audit row read
     // this column).
-    const approvalMethod = context?.releaseDecision ? approvalMethodForRelease(context.releaseDecision) : null;
+    let approvalMethod: ScriptApprovalMethod | null = context?.releaseDecision
+      ? approvalMethodForRelease(context.releaseDecision)
+      : null;
+    // An unattended MCP run (routes/mcpServer.ts) has no intent to consume the
+    // proposal, so it claims it, once, with its execution-ledger id. A lost
+    // claim is the same `consumed` refusal an intent release gets.
+    // The route admitted this run against the partner's ceiling; an operator
+    // may have lowered it since. It is re-read here for an early refusal, then
+    // again under a share lock inside each device's command-creating
+    // transaction. The claim is taken in that same transaction with the first
+    // command, so a lowered ceiling neither creates a command nor burns the
+    // proposal. The guarantee is about CREATION: a command created before the
+    // lowering committed is still delivered (after its transaction commits,
+    // #7103), exactly as an already-approved intent's command would be.
+    const unattendedRun = approvalMethod === null ? context?.unattendedMcpProposalRun : undefined;
+    const proposalRisk = runnable.proposal.riskTier;
+    let unattendedClaimed = false;
+    if (unattendedRun) {
+      const refusal = await mcpUnattendedProposalRefusal(proposalId, runnable.proposal.orgId, proposalDeviceIds);
+      if (refusal) {
+        return JSON.stringify({ error: mcpUnattendedRefusalError(refusal), proposalId: input.proposalId });
+      }
+      approvalMethod = 'unattended_mcp_principal';
+    }
     if (approvalMethod === null) {
       // Unreachable while run_script stays Tier 3 (every proposal run IS an
       // intent release, and both release paths attach the record). Reaching
@@ -414,8 +451,39 @@ const runScriptHandler: AiTool['handler'] = async (input, auth, context) => {
         // lose the results of devices this call already dispatched.
         const access = await inToolDbPhase(auth, () => verifyDeviceAccess(deviceId, auth, true));
         if ('error' in access) { proposalResults[deviceId] = { error: access.error }; continue; }
-        const created = await runOutsideDbContext(() => withSystemDbAccessContext(() =>
-          aiDispatchScriptToDevice(auth, 'run_script', {
+        // A proposal runs only in its own org: a target device that has moved
+        // to another org since the review is refused, never sent the content.
+        if (access.device.orgId !== runnable.proposal.orgId) {
+          proposalResults[deviceId] = { error: 'Device not found or access denied' };
+          continue;
+        }
+        // `claimedHere` reports a claim taken in THIS transaction; the flag that
+        // skips later claims is set only once the transaction has committed.
+        let claimedHere = false;
+        let created: 'ceiling' | 'consumed' | { lane: McpUnattendedRefusal } | Awaited<ReturnType<typeof aiDispatchScriptToDevice>>;
+        try {
+          created = await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
+          if (unattendedRun) {
+            if (!(proposalRisk && riskWithinMcpUnattendedCeiling(
+              proposalRisk, await lockMcpUnattendedProposalCeiling(runnable.proposal.orgId),
+            ))) {
+              return 'ceiling' as const;
+            }
+            // The whole gate again (lane policy, proposal, review, ceiling,
+            // circuit, hourly cap) under the lane's advisory lock, in the
+            // transaction that claims the proposal: a tightening committed since
+            // the early check refuses here, and concurrent unattended runs and
+            // lane admissions for the org serialize on the lock.
+            const laneRefusal = await lockMcpUnattendedLane(proposalId, runnable.proposal.orgId, proposalDeviceIds);
+            if (laneRefusal) return { lane: laneRefusal } as const;
+            if (!unattendedClaimed) {
+              if (!(await consumeProposalForUnattendedMcpRun(db, proposalId, unattendedRun.claimId))) {
+                return 'consumed' as const;
+              }
+              claimedHere = true;
+            }
+          }
+          const result = await aiDispatchScriptToDevice(auth, 'run_script', {
             device: access.device,
             source: { kind: 'proposal', proposal: runnable.proposal, snapshot },
             triggerType: 'manual',
@@ -431,7 +499,30 @@ const runScriptHandler: AiTool['handler'] = async (input, auth, context) => {
             },
             // #7103 — the send waits for the system context above to commit.
             deferDelivery: true,
-          })));
+          });
+          // A refusal that created no command must not consume the proposal:
+          // roll the claim back with the rest of this transaction.
+          if (claimedHere && !result.ok) throw new UnattendedClaimRollback(result);
+          return result;
+          }));
+        } catch (err) {
+          if (!(err instanceof UnattendedClaimRollback)) throw err;
+          claimedHere = false;
+          created = err.result as Awaited<ReturnType<typeof aiDispatchScriptToDevice>>;
+        }
+        if (claimedHere) unattendedClaimed = true;
+        if (created === 'ceiling') {
+          proposalResults[deviceId] = { error: mcpUnattendedRefusalError('mcp_ceiling') };
+          continue;
+        }
+        if (typeof created === 'object' && 'lane' in created) {
+          proposalResults[deviceId] = { error: mcpUnattendedRefusalError(created.lane) };
+          continue;
+        }
+        if (created === 'consumed') {
+          // Another run claimed the proposal first: nothing more may run.
+          return JSON.stringify({ error: 'proposal_not_runnable: consumed', proposalId: input.proposalId });
+        }
         const dispatch = await deliverDeferredDispatch(created, { deviceId, tool: 'run_script' });
         if (!dispatch.ok) { proposalResults[deviceId] = { error: dispatch.error }; continue; }
         if (!markedExecuted) {
@@ -821,26 +912,19 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
       if ('error' in access) return JSON.stringify({ error: access.error });
       const { device } = access;
 
-      const payload: Record<string, unknown> = pinned
-        ? { ...pinned.payload }
-        : { ...((input.payload as Record<string, unknown>) ?? {}) };
-
       // The tool description tells the model to send { serviceName } for the
       // three service commands — the same key manage_services' own input
-      // schema takes — but unlike manage_services (which normalizes it to
-      // `name` at ~L668 before calling executeCommand), this handler used to
-      // forward the payload verbatim. The agent only reads payload["name"]
+      // schema takes — but the agent only reads payload["name"]
       // (agent/internal/remote/tools/services.go), so a model-issued
       // serviceName call silently no-oped on the device while the approval
       // headline still confidently named the service. Accept either key;
-      // `name` wins if a caller somehow sends both.
-      if (
-        (commandType === 'start_service' || commandType === 'stop_service' || commandType === 'restart_service') &&
-        payload.serviceName !== undefined
-      ) {
-        if (payload.name === undefined) payload.name = payload.serviceName;
-        delete payload.serviceName;
-      }
+      // `name` wins if a caller somehow sends both. One function folds it here
+      // and in the Wisp effect identity (#12956), so the two spellings of a
+      // call are one effect.
+      const payload: Record<string, unknown> = executeCommandDispatchPayload(
+        commandType,
+        pinned ? { ...pinned.payload } : { ...((input.payload as Record<string, unknown>) ?? {}) },
+      );
 
       // file_list / file_read through execute_command used to skip BOTH the
       // default AI path restriction (file_operations applies it in its schema)
@@ -1035,12 +1119,21 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         required: ['deviceId', 'action']
       }
     },
-    handler: async (input, auth) => {
+    // #12956 W02 (R2): EVERY path reports its device command through
+    // `context.reportDeviceCommand` (supplied by the intent release worker for
+    // a Wisp attempt) before it returns. The worker decides whether the
+    // command was sent from this typed report, never from the string below,
+    // which artifact capture and truncation may replace.
+    handler: async (input, auth, context) => {
+      const report = context?.reportDeviceCommand;
       const deviceId = input.deviceId as string;
       const action = input.action as string;
 
       const access = await verifyDeviceAccess(deviceId, auth, true);
-      if ('error' in access) return JSON.stringify({ error: access.error });
+      if ('error' in access) {
+        report?.({ provenance: 'refused_before_send', status: 'failed' });
+        return JSON.stringify({ error: access.error });
+      }
 
       const commandTypeMap: Record<string, string> = {
         list: 'list_services',
@@ -1050,12 +1143,34 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
       };
 
       const commandType = commandTypeMap[action];
-      if (!commandType) return JSON.stringify({ error: `Unknown action: ${action}` });
+      if (!commandType) {
+        report?.({ provenance: 'refused_before_send', status: 'failed' });
+        return JSON.stringify({ error: `Unknown action: ${action}` });
+      }
 
+      // #12956 W02: the name sent is the one name the Wisp effect identity
+      // keys and the release check reads — trimmed, and on Linux without one
+      // trailing `.service` (the agent's systemd control appends it). A name
+      // that cannot be sent as the service it names (another systemd unit
+      // suffix) is never proposed by Wisp; any other caller sends it trimmed.
+      const rawName = input.serviceName;
+      let name: unknown = rawName;
+      if (typeof rawName === 'string') {
+        const dispatch = wispServiceDispatchName(rawName, wispServiceNameRule(access.device.osType));
+        name = dispatch.ok ? dispatch.name : rawName.trim();
+      }
       const result = await aiExecuteCommand(auth, 'manage_services', deviceId, commandType, {
-        name: input.serviceName
+        name
       }, { userId: auth.user.id, timeoutMs: 30000 });
 
+      // A result without provenance cannot prove anything was or was not sent.
+      report?.({
+        provenance: result.provenance ?? 'server_outcome',
+        // The agent's own answer when there is one (a parked row's stored
+        // status is the server's marker, not the agent's).
+        status: result.agentStatus ?? result.status,
+        ...(result.commandId ? { commandId: result.commandId } : {}),
+      });
       return JSON.stringify(result);
     }
   });
@@ -1478,7 +1593,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
           exitCode: scriptExecutions.exitCode,
           stdout: sql<string | null>`left(${scriptExecutions.stdout}, 16385)`,
           stderr: sql<string | null>`left(${scriptExecutions.stderr}, 8193)`,
-          errorMessage: scriptExecutions.errorMessage,
+          errorMessage: scriptExecutions.errorMessage, outputPurgedAt: scriptExecutions.outputPurgedAt, // #4342 W2: set = output removed by retention, not "no output"
           createdAt: scriptExecutions.createdAt,
           startedAt: scriptExecutions.startedAt,
           completedAt: scriptExecutions.completedAt,
@@ -1572,7 +1687,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
           stdoutChars: sql<number>`length(coalesce(${scriptExecutions.stdout}, ''))`,
           stderr: sql<string>`left(coalesce(${scriptExecutions.stderr}, ''), ${stderrMax})`,
           stderrChars: sql<number>`length(coalesce(${scriptExecutions.stderr}, ''))`,
-          errorMessage: scriptExecutions.errorMessage,
+          errorMessage: scriptExecutions.errorMessage, outputPurgedAt: scriptExecutions.outputPurgedAt, // #4342 W2: set = output removed by retention, not "no output"
           startedAt: scriptExecutions.startedAt,
           completedAt: scriptExecutions.completedAt,
           createdAt: scriptExecutions.createdAt,

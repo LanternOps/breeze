@@ -100,7 +100,13 @@ export async function getRequestDatabaseRole(): Promise<RequestDatabaseRole> {
     rows = await client`
       SELECT current_user AS "currentUser",
              rolsuper AS "isSuperuser",
-             rolbypassrls AS "bypassesRls"
+             rolbypassrls AS "bypassesRls",
+             -- 'SET' on 16+: a membership granted WITH SET FALSE is still
+             -- 'MEMBER' but cannot SET ROLE (#11929).
+             (SELECT CASE WHEN current_setting('server_version_num')::int >= 160000
+                          THEN pg_has_role(current_user, a.oid, 'SET')
+                          ELSE pg_has_role(current_user, a.oid, 'MEMBER') END
+                FROM pg_roles a WHERE a.rolname = 'breeze_audit_admin') AS "auditAdminMember"
       FROM pg_roles
       WHERE rolname = current_user
     `;
@@ -1032,6 +1038,56 @@ export async function withResolvedDbAccessContext<T, R>(
   });
 }
 
+/**
+ * One named read with system visibility, inside a READ ONLY transaction that a
+ * caller's own context opened, on that SAME transaction (so the same
+ * snapshot), then the opener's context again.
+ *
+ * For a report that reads in the caller's context and has a few numbers the
+ * caller's row policy cannot give right (for example approval decisions made
+ * by other people), without a second pooled connection or a second snapshot.
+ * Each use states, at its call site, why the caller's context would give a
+ * wrong answer, and pins its statements to the org the route already checked.
+ *
+ * - Refused unless the transaction is READ ONLY (`transaction_read_only`):
+ *   no write can ever happen under the raised scope.
+ * - Inside it, `getCurrentDbAccessContext()` reads system, so readers that
+ *   join an ambient system context join this one instead of opening their own.
+ * - Statements of the transaction must not run beside `fn` (no Promise.all
+ *   across the boundary): while it runs, every statement on the transaction
+ *   has system visibility.
+ * - The opener's GUCs are written back after `fn`, also when `fn` throws. If
+ *   that write fails the transaction is aborted, so nothing more can run on it.
+ * - Already in system scope: runs `fn` as it is.
+ */
+export async function withSystemReadInReadOnlyTransaction<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  const context = dbContextMetaStorage.getStore();
+  const tx = dbContextStorage.getStore();
+  if (!context || !tx) {
+    throw new Error(`withSystemReadInReadOnlyTransaction(${label}): runs inside a caller's transaction`);
+  }
+  if (context.scope === 'system') return fn();
+  const executor = tx as unknown as GucExecutor;
+  const [row] = Array.from(
+    (await executor.execute(sql`select current_setting('transaction_read_only') as read_only`)) as unknown as Iterable<{ read_only: string }>,
+  );
+  if (row?.read_only !== 'on') {
+    throw new Error(`withSystemReadInReadOnlyTransaction(${label}): the transaction is not READ ONLY`);
+  }
+  const system = systemDbAccessContext(label);
+  await applyAccessContextGucs(executor, system);
+  let result: T;
+  try {
+    result = await dbContextMetaStorage.run(system, fn);
+  } catch (err) {
+    // A failed write-back leaves the transaction aborted: nothing can run on it.
+    await applyAccessContextGucs(executor, context).catch(() => undefined);
+    throw err;
+  }
+  await applyAccessContextGucs(executor, context);
+  return result;
+}
+
 // `PG_UUID_REGEX` is the same shape `breeze_accessible_org_ids()` pre-validates
 // the GUC payload against (migrations/2026-05-18-a) — deliberately the
 // version/variant-agnostic pattern, not the RFC-4122-strict one, so a real org
@@ -1239,6 +1295,52 @@ export function getCurrentDbAccessContext(): DbAccessContext | undefined {
   return dbContextMetaStorage.getStore();
 }
 
+// Keyed by the outermost context's deferral list: one list per outermost
+// context, shared by joined inner contexts and savepoints, and new for every
+// top-level transaction. The WeakMap lets a settled context's memos go.
+const dbContextMemos = new WeakMap<AfterContextExitTask[], Map<symbol, Map<string, unknown>>>();
+
+/**
+ * A map that belongs to the OUTERMOST DB context in this async
+ * scope: one request transaction, or one job's system context. Joined inner
+ * contexts and savepoints see the same map; any other top-level context (the
+ * next request, or a nested escalation opened through runOutsideDbContext)
+ * gets a new one; outside any context this returns undefined. Use it to
+ * memoise a lookup within one request, never as a cache across requests.
+ *
+ * `namespace` keeps unrelated callers apart. A caller that changes the state
+ * its memo describes, inside the same context, must clear its own map.
+ *
+ * WHAT MAY BE STORED: only values that are the same for every caller scope.
+ * The scope can change inside one outermost context (withResolvedDbAccessContext
+ * starts in system scope and narrows to the tenant on the same context), and
+ * both phases share this map. So a memoised value must never depend on the
+ * caller's org, partner, site or user, and must never be rows read under RLS:
+ * that would hand one scope's answer to another. Put anything scope-dependent
+ * in the key, or do not memoise it here. Use a module-private `Symbol()` as the
+ * namespace, never `Symbol.for`, so two features cannot collide.
+ *
+ * The map is released when the settled context is garbage collected, not at the
+ * moment the context exits: a continuation that outlives the request can still
+ * read it, but it is that same request's map.
+ */
+export function getDbContextMemo<V>(namespace: symbol): Map<string, V> | undefined {
+  if (!dbContextStorage.getStore()) return undefined;
+  const owner = afterContextExitStorage.getStore();
+  if (!owner) return undefined;
+  let byNamespace = dbContextMemos.get(owner);
+  if (!byNamespace) {
+    byNamespace = new Map();
+    dbContextMemos.set(owner, byNamespace);
+  }
+  let memo = byNamespace.get(namespace);
+  if (!memo) {
+    memo = new Map();
+    byNamespace.set(namespace, memo);
+  }
+  return memo as Map<string, V>;
+}
+
 export type RunOutsideDbContextFn = <T>(fn: () => T) => T;
 
 /**
@@ -1438,14 +1540,44 @@ export function shouldReportHeldContextSite(key: string): boolean {
   return true;
 }
 
-export function assertOutsideHeldDbContext(operation: string): void {
-  if (!hasDbAccessContext()) {
+/**
+ * True while this async scope's OUTERMOST context still holds its pooled
+ * connection, even inside `runOutsideDbContext`. That helper only re-routes
+ * new queries to the pool; the transaction that opened the context, and its
+ * connection, stay open until the context's callback returns. The permit store
+ * is the one runOutsideDbContext deliberately leaves in place, and a permit is
+ * released when its transaction settles, so work that outlives the context
+ * (deferred tasks, fire-and-forget promises) reads false here.
+ */
+export function isPooledConnectionHeld(): boolean {
+  if (hasDbAccessContext()) return true;
+  const slot = poolSlotStorage.getStore();
+  return slot !== undefined && !slot.released;
+}
+
+export interface AssertOutsideHeldDbContextOptions {
+  /**
+   * Also report when the caller sits inside `runOutsideDbContext` while an
+   * outer context still holds its connection. Use it for waits on another
+   * host, where runOutsideDbContext moves the queries but not the held
+   * connection.
+   */
+  includeOuterTransaction?: boolean;
+}
+
+export function assertOutsideHeldDbContext(operation: string, options: AssertOutsideHeldDbContextOptions = {}): void {
+  const inContext = hasDbAccessContext();
+  if (!inContext && !(options.includeOuterTransaction && isPooledConnectionHeld())) {
     return;
   }
-  const message =
-    `${operation} ran inside a held withDbAccessContext transaction — it pins a pooled `
-    + `connection idle-in-transaction across slow work (#1105). Move it after the context `
-    + `closes or wrap it in runOutsideDbContext().`;
+  const message = inContext
+    ? `${operation} ran inside a held withDbAccessContext transaction — it pins a pooled `
+      + `connection idle-in-transaction across slow work (#1105). Move it after the context `
+      + `closes or wrap it in runOutsideDbContext().`
+    : `${operation} ran inside runOutsideDbContext while an outer withDbAccessContext `
+      + `transaction still holds its pooled connection (#1105). runOutsideDbContext does not `
+      + `release that connection: run the work after the outer context closes, or let the `
+      + `route own its DB context (SELF_MANAGED_DB_CONTEXT_ROUTES).`;
   if (STRICT_TRIPWIRE_VALUES.has((process.env.DB_CONTEXT_TRIPWIRE_STRICT ?? '').trim().toLowerCase())) {
     throw new Error(message);
   }

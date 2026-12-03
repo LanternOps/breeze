@@ -56,6 +56,41 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // (#1105). The handler reads the device in a short caller-scoped context.
   { method: 'POST', pattern: /^\/api\/v1\/devices\/[0-9a-f-]{36}\/oem-updates\/run\/?$/i },
   { method: 'POST', pattern: /^\/api\/v1\/security\/scans\/[0-9a-f-]{36}\/cancel\/?$/i },
+  // Connection tests and probes against a provider or a caller-supplied URL:
+  // the handler reads in a short caller-scoped context and makes the outbound
+  // call with no transaction held, so waiting on the other host holds no
+  // pooled database connection.
+  { method: 'POST', pattern: /^\/api\/v1\/google\/connection\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/unifi\/(?:connect|test)\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/unifi\/hosts\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pax8\/integration\/test\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/integrations\/monitoring\/test\/?$/ },
+  // Catalog image import downloads a caller-supplied URL between a short
+  // ownership read and a short image write.
+  { method: 'POST', pattern: /^\/api\/v1\/catalog\/[0-9a-f-]{36}\/image\/from-url\/?$/i },
+  // Quote image upload or copy-from-URL: same shape (short read, download with
+  // nothing held, short write).
+  { method: 'POST', pattern: /^\/api\/v1\/quotes\/[0-9a-f-]{36}\/images\/?$/i },
+  // Quick Support end waits on the agent relay twice (the self-destruct
+  // command, then the socket close). The handler reads the session in a short
+  // caller-scoped context; endSupportSession opens its own short contexts.
+  { method: 'POST', pattern: /^\/api\/v1\/remote\/support-sessions\/[0-9a-f-]{36}\/end\/?$/i },
+  // Customer domain ownership check: a DNS (or HTTPS) lookup of the domain
+  // between short reads; the verification service owns its own contexts.
+  { method: 'POST', pattern: /^\/api\/v1\/orgs\/organizations\/[^/]+\/customer-domains\/[^/]+\/verification\/check\/?$/ },
+  // Trust Center publish and unpublish (#9087, spec trust-center §7 "live when
+  // the toast says so"): the publish must COMMIT before the serving set is
+  // reconciled against the DB, and the response waits for that reconcile.
+  // Under the request transaction the reconcile would read the pre-publish
+  // rows. The handler runs its DB work in one caller-scoped context, then
+  // reconciles with no context held.
+  { method: 'POST', pattern: /^\/api\/v1\/orgs\/[^/]+\/trust-page\/publish\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/orgs\/[^/]+\/trust-page\/unpublish\/?$/ },
+  // Billing portal session and support message: forwarded to the billing
+  // service. The support handler reads the sender in a short caller-scoped
+  // context; the portal handler does no DB work of its own.
+  { method: 'POST', pattern: /^\/api\/v1\/billing\/portal\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/support\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/invoices\/[^/]+\/autopay\/charge-now\/?$/ },
   // Autopay routes own short authorized contexts; no outer request transaction.
   { method: 'GET', pattern: /^\/api\/v1\/billing\/autopay\/?$/ },
@@ -159,6 +194,12 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // #5861 PR 2: the per-asset list opens the same org-scoped context as the
   // overview, so it must opt out of the portal request transaction too.
   { method: 'GET', pattern: /^\/api\/v1\/portal\/network\/assets\/?$/ },
+  // CPEV-W2: the site filter options and the per-site health summary open the
+  // same org-scoped context (with currentPartnerId) as the overview, so they
+  // opt out too; otherwise the portal auth context (currentPartnerId null)
+  // wins and the handler's own context never takes effect.
+  { method: 'GET', pattern: /^\/api\/v1\/portal\/network\/sites\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/portal\/network\/sites\/health\/?$/ },
   // #8973 W4 Gate B1: portal ticket create. portalTicketsEnabledMiddleware
   // opens one org-scoped context with currentPartnerId (the validated owning
   // partner) BEFORE its enable_tickets read, so createTicket's business-calendar
@@ -270,6 +311,9 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // Same reasoning for a single wake. The other command types run in one
   // explicit withAuthDbAccessContext, as they did under the request transaction.
   { method: 'POST', pattern: /^\/api\/v1\/devices\/[^/]+\/commands\/?$/ },
+  // Auto-update persists in a short caller-scoped context and awaits the
+  // deferred delivery after commit, like the manual command route.
+  { method: 'POST', pattern: /^\/api\/v1\/devices\/[^/]+\/auto-update\/?$/ },
   // #9796 bulk site move — same connection-hold reason as bulk restore. `runBulkIsolated` moves
   // each device (row lock + guarded UPDATE + denormalized rewrite) in its own short RLS
   // transaction, up to BULK_SITE_MOVE_CAP. Under the ambient request transaction every row lock
@@ -290,11 +334,33 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // transactions each open their own system context.
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/switch\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/expire-devices\/?$/ },
+  // Deploy keys (#8318 wave D-1). Mint and rotate create the holding org in
+  // its own system context and then run one system transaction (holding-area
+  // lock, step-up consumption); revoke commits the revocation and then runs
+  // the per-device expiry transactions; the list is a partner-scoped system
+  // read. Under the ambient request transaction each would pin a second
+  // pooled connection while the request's sat idle (#1105).
+  { method: 'GET', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/rotate\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/revoke\/?$/ },
+  // Reinstall reattach (#8318 wave 2-2). The request reads Redis (target
+  // liveness) before any lock, then runs one system transaction that holds the
+  // holding-area lock and both device rows while it consumes the step-up grant
+  // (Redis GETDEL); the candidates read is a partner-wide system read. Under
+  // the ambient request transaction each would pin a second pooled connection
+  // while the request's sat idle (#1105).
+  { method: 'POST', pattern: /^\/api\/v1\/devices\/[^/]+\/reattach\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/devices\/[^/]+\/reinstall-candidates\/?$/ },
+  // #8318 wave T2: accepting or dismissing a held TPM key change runs one
+  // system transaction that holds the device row while it consumes the
+  // step-up grant (Redis GETDEL), as the reattach request does.
+  { method: 'POST', pattern: /^\/api\/v1\/devices\/[^/]+\/tpm-baseline\/mismatch\/?$/ },
   // PR3 (SSO/OIDC) — the three provider routes that run OIDC discovery
-  // (`discoverOIDCConfig` → `safeFetch`, up to OIDC_FETCH_TIMEOUT_MS = 10s
+  // (`discoverOIDCConfig` → `safeFetch`, up to OIDC_FETCH_DEADLINE_MS = 30s
   // against a TENANT-CONTROLLED issuer host). Held inside the request
   // transaction, a tenant admin pointing `issuer` at a blackholed host pins a
-  // pooled connection idle-in-transaction for 10s per call, on unrate-limited
+  // pooled connection idle-in-transaction for up to 30s per call, on unrate-limited
   // routes, against a 25-connection prod pool — tenant-triggerable pool
   // starvation for every tenant (#1105 class). The handlers wrap each DB op in
   // its own short `withDbAccessContext(dbAccessContextFromAuth(auth), …)` block
@@ -436,6 +502,14 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'PATCH', pattern: /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/preflight\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/runs\/?$/ },
+  // Removing a source's created contacts (#8313 W4b, spec §5.13): one short
+  // transaction per contact, each under its own locks, so a batch of 500
+  // holds no lock (source, org, contacts) across the whole batch.
+  { method: 'POST', pattern: /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/created-contacts\/remove\/?$/ },
+  // Naming the report's source people (#8313 W6, spec §5.10) calls the
+  // module against the tenant-controlled base URL through safeFetch, which
+  // refuses to run inside a held DB context.
+  { method: 'POST', pattern: /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/source-users\/resolve\/?$/ },
   // PSA company import (#3246), both halves.
   //
   // PREVIEW walks the PSA's own pagination — up to PSA_COMPANY_LIST_CAP/100
@@ -692,6 +766,20 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // which opens its own short context; the handler itself is read-only and
   // touches no table, so it needs no ambient request transaction.
   { method: 'GET', pattern: /^\/api\/v1\/backup\/bmr\/boot-media\/?$/ },
+  // Wisp autonomy ladder W03b (#12956): the trust report and the canary report
+  // each read in ONE repeatable-read, READ ONLY transaction they open
+  // themselves in the reader's own access context (the grant check, the
+  // counts, the promotion and the graduation from one snapshot; the few reads
+  // that need system visibility are raised on that same transaction, see
+  // `withSystemReadInReadOnlyTransaction`). Under the ambient request
+  // transaction that would hold a second pooled connection (#1105 / #2417).
+  // The handlers check org access and the site rule from the auth context
+  // before the report opens. HEAD runs the GET handler (Hono), so it opts out
+  // too. `/suspensions` and `/acknowledge` keep the ambient tx.
+  { method: 'GET', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/canary\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/canary\/?$/ },
 ];
 
 /**

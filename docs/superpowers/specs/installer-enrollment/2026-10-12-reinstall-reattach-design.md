@@ -128,7 +128,7 @@ Paths are under `apps/api/src/` unless they start with `agent/` or `apps/web/`; 
 | F11 | Peripheral policy reconciliation skips a device whose stored digest is unchanged. The agent reports a digest only in a policy command's result, never its current state on heartbeat, so a new install behind an unchanged stored digest would never receive the policy (fail-open). | `services/peripheralPolicyState.ts:130-136,385`; `agent/internal/peripheral/types.go:86`; `jobs/peripheralJobs.ts:516` |
 | F12 | Parked devices are confined to an allow-list (heartbeat, commands, rotate-token, uninstall-intent), command claims are narrowed to `self_uninstall`, and enqueue is refused. A classification test reads the real route table. The parked heartbeat reads only `agentVersion`, `role` and `watchdogState`, so it records no capabilities. | `middleware/agentAuthParked.ts:33-68`; `services/drainClaimAllowlist.ts:17`; `middleware/agentAuth.ts:1086`; `routes/agents/parkedRouteClassification.test.ts:13-17`; `routes/agents/heartbeatParked.ts:12-16` |
 | F13 | Leaving the pool is one-way through `assignParkedDevice` (`via:'pool_assignment'`), with `possessionConfirmed`, step-up and full partner access. The move guard refuses moving any row **into** the pool. The ledger `device_pool_assignment_events` CHECKs `event_type IN ('enrolled','assigned','expired','purged')` plus a per-type shape CHECK, blocks UPDATE by trigger (DELETE stays granted for partner erasure) and refuses non-system reads and writes with a RESTRICTIVE policy. Every holding-area change takes a per-partner advisory lock first, then the device row, then the `partners` row. | `services/unassignedPool/assignParkedDevice.ts:5-19,292`; `migrations/2026-11-08-190100-unassigned-pool-org-guards.sql:81-112`; `migrations/2026-11-08-190200-device-pool-assignment-events.sql:36-50,77-91`; `migrations/2026-11-08-190300-device-pool-assignment-events-system-only.sql:39`; `services/unassignedPool/holdingAreaLock.ts:9-18` |
-| F14 | **Deploy keys do not exist yet.** There is no table, hash or mint route. What exists around them: snapshot columns on the ledger, the partner switch `partners.deploy_key_enrollment_enabled`, the platform env flag, the incident route `POST /pre-assignment/deploy-keys/:id/expire-devices`, and fixed limits (14 days, 50 uses, parked cap 50, `DEPLOY_KEY_RATE` 10/600 s per key and 25/600 s per partner). Pool enrollment is dark: `enrollment.ts` passes `{ preAssignment: false }`. | `services/unassignedPool/limits.ts:7-31`; `services/unassignedPool/enrollmentRateBuckets.ts:1-58`; `db/schema/orgs.ts:63`; `config/env.ts:172`; `routes/preAssignment.ts:357`; `routes/agents/enrollment.ts:1207` |
+| F14 | **Deploy keys did not exist yet** (wave D-1 added them, §10 "Decided in wave D-1"). There was no table, hash or mint route. What exists around them: snapshot columns on the ledger, the partner switch `partners.deploy_key_enrollment_enabled`, the platform env flag, the incident route `POST /pre-assignment/deploy-keys/:id/expire-devices`, and fixed limits (a 14-day parked TTL, parked cap 50 per partner, `DEPLOY_KEY_RATE` 10/600 s per key and 25/600 s per partner; wave D-1 added the per-key ceilings: 365 days, 1000 uses, 20 parked). Pool enrollment is dark: `enrollment.ts` passes `{ preAssignment: false }`. | `services/unassignedPool/limits.ts:7-31`; `services/unassignedPool/enrollmentRateBuckets.ts:1-58`; `db/schema/orgs.ts:63`; `config/env.ts:172`; `routes/preAssignment.ts:357`; `routes/agents/enrollment.ts:1207` |
 | F15 | Org enrollment keys already allow a 365-day TTL (`MAX_TTL_MINUTES = 525_600`) and up to 100 000 uses (or unlimited, `maxUsage: null`); keys are stored peppered-hashed. | `routes/enrollmentKeys.ts:750,764-777`; `services/enrollmentKeySecurity.ts:51-56` |
 | F16 | The agent collects serial, manufacturer and model, but **no system UUID** on any OS; Linux `product_serial`/`sys_vendor` are not run through the placeholder cleaner. | `agent/internal/collectors/hardware.go:15-30,156-199`; `hardware_linux.go:35-41` |
 | F17 | `possible_replacement_of_device_id` is set only on the #2764 collision path (hostname + org + site) and cleared by the offline detector. The banner offers "View old device" and "Decommission old device"; no adopt or reattach. | `routes/agents/enrollment.ts:461-488,900`; `jobs/offlineDetector.ts:721-732`; `apps/web/src/components/devices/PossibleReplacementBanner.tsx:170-187` |
@@ -933,6 +933,60 @@ enroll and in the hardware report.
 - **Conventions:** every mutation goes through `runAction`, and every element the E2E tests touch
   has a `data-testid`.
 
+### Decided in wave 2-2
+
+Choices the sections above leave open, made when the API half of the action shipped:
+
+- **The server decides the evidence level.** The body has no `evidenceLevel`; every request is
+  `hint` until wave T2, so `confirmTargetName` is always required. It is compared trimmed and
+  case-insensitively with the locked target row (400 `confirm_target_name_required` /
+  `confirm_target_name_mismatch`), after the access rule, so it is no hostname oracle.
+- **OS change.** `os_changed` (409) when the two rows' `os_type` differ and
+  `acknowledgeOsChange` is not set.
+- **Reachability before any lock.** Before its transaction the request reads the requester and
+  where both devices are. A device that does not exist, is in another partner, or is outside the
+  requester's reach answers one 404 `device_not_found`, the same body either way, and its row is
+  never locked. Reach is: any org of the partner for a full partner admin; the live reachable orgs
+  for a technician limited to selected orgs, except that a parked source still ends as 403
+  `full_admin_required`. The check runs again under the row locks, where it is authoritative.
+  `partner_mismatch` remains only for a device that moved partner during the request.
+- **The target's install travels as an opaque version.** The candidates read never returns the
+  target's `agent_id` or `install_incarnation`. It returns `targetVersion`, an HMAC-SHA256 over
+  `targetDeviceId:agentId:installIncarnation` keyed by a key derived from the deployment's
+  secret-encryption keyring (`getSecretDerivedKeyMaterials`, as the topology cursors are). The
+  request carries it back and the service recomputes it from the locked target row, compared in
+  constant time under every retained key, so key rotation does not strand an open dialog. A
+  target that re-enrolled or was reattached since answers 409 `target_changed`.
+- **The step-up binding.** `device_reattach` is bound to `{ sourceDeviceId, targetDeviceId,
+  targetVersion, evidenceLevel, restoreDecommissioned }`, so through `targetVersion` it still
+  covers the target's agent id and incarnation. After the refusals and the version check, the
+  service locks the actor's assurance and live session, validates the grant, and only then
+  consumes it (GETDEL). A grant bound to another pair or install answers 403 `STEP_UP_REQUIRED`
+  and stays unspent; a missing grant answers the same, after every other refusal.
+  - **Fail closed.** The step-up argument is required and explicit: `grant`, or `not_required`,
+    which the route passes only when the deployment has two-factor authentication off (as the
+    pre-assignment routes do). Anything else is refused. The only `step_up_grant_ref` ever
+    recorded is a verified, consumed grant id.
+  - **Lock order.** The `users` row (`lockActorAssurance`, FOR SHARE) and the session's refresh
+    family come after the holding-area lock and both device rows, not first as
+    `stepUpActorAssurance.ts` suggests. This is `assignParkedDevice`'s order. The grant can only be
+    judged once the locked rows have passed every refusal, and every path that writes an intent
+    takes the holding-area lock and device rows first (§6.4). Factor resets lock `users` alone and
+    never a device row, so there is no cycle.
+- **The answer is 202** with the `requested` intent; the rebind finishes asynchronously.
+- **The candidates read** is `GET /devices/:id/reinstall-candidates`. It returns the detection's
+  own ranking, every qualifying candidate instead of the best, with the comparison fields and the
+  opaque `targetVersion`. Candidates are listed only to partner users, in orgs and sites they
+  reach. An organization user, or a technician lacking a candidate's org, gets
+  `reviewPending: true` and nothing else; `reviewPending` is true only when visibility hid a
+  candidate. The source's open intent is shown only when its target is in an org the viewer
+  reaches. A parked source is a 404 to anyone but a full partner admin until wave H.
+- **The badge** reads `devices.last_reattached_at`, now a public device field. The audit actions
+  `device.reinstall_suspected` and `device.reinstall.*` have activity-feed labels; the web feed's
+  allow-list is wave 2-3.
+- **Restoring a removed record** is not admitted against capacity at request; confirm does it
+  (`device_limit_reached`, §6.4).
+
 ## 9. Holding-area triage by technicians limited to selected orgs
 
 Today the holding area is a full-partner-admin surface: listing, assigning, the deploy-key switch
@@ -1065,8 +1119,9 @@ edge refuses agent traffic without one only after the WAF phase is enabled
 every agent route still needs a bearer token. It is a perimeter filter that keeps unauthenticated
 traffic from reaching the API.
 
-Where it is configured, every enroll issues one (`routes/agents/enrollment.ts:1066`), and a parked
-device can renew it (`/renew-cert` skips agent auth, `middleware/agentAuthParked.ts:20-27`). The
+Where it is configured, every enroll issues one (`issueMtlsCertForDevice` in
+`routes/agents/enrollment.ts`), and before wave D-1 a parked device could renew it (`/renew-cert`
+skips agent auth, `middleware/agentAuthParked.ts`). The
 image is effectively public, so the edge filter would be open to anyone holding the image.
 
 Proposed:
@@ -1110,6 +1165,87 @@ routes on certificates. §13 decision 9 confirmed the bounded certificate.
 Collision lookup stays scoped to the key's own org and site, so a pool enrollment can never see a
 customer row. Install: `breeze-agent enroll <deploy-key>` for images and scripts.
 
+### Decided in wave D-1
+
+Where §10 was open or the code differed, wave D-1 (the API) settled it as follows. The web, the
+key-management UI and the alerts of §10.5 are wave D-2.
+
+- **No enrollment secret for a deploy key** (owner decision, 2026-11-27, in the review of wave
+  D-1). The production
+  secret gate of org-key enrollment (a per-key secret or `AGENT_ENROLLMENT_SECRET`) does not apply.
+  The key is embedded in an image and treated as public (§10.5), so the global secret would ship
+  inside every image and stop protecting org keys, and a per-key secret would sit next to the key
+  and add nothing. The controls are the ones after parking: the allow-list, the caps, the rate
+  buckets and a human assignment.
+- **Key format.** `bdk_` followed by 64 hex characters (32 random bytes), stored as the peppered
+  hash of the whole string (as org keys, F15); the plaintext is returned once, by mint and rotate.
+  The prefix routes enrollment to the deploy-key branch before any org-key lookup, so the agent
+  command and body stay as they are (`enrollmentKey`).
+- **The table** `partner_deploy_keys` is partner-axis (shape 3) with the §10.1 columns
+  (`source_cidrs cidr[]`), CHECKs for the §10.2 ceilings (365 days, 1000 uses, 20 parked), and the
+  ledger's RLS pair: the permissive partner-axis policy plus a RESTRICTIVE system-only policy. RLS
+  cannot tell a full partner admin from a technician limited to selected orgs, so every read and
+  write runs in a system context scoped to the partner the route resolved. The ledger's
+  `deploy_key_id` keeps no FK: it is a snapshot.
+- **Routes** `GET|POST /pre-assignment/deploy-keys`, `POST .../:deployKeyId/rotate` and
+  `POST .../:deployKeyId/revoke`, with the gates of the other pre-assignment routes (full partner
+  admin, interactive MFA-assured session). Mint and rotate open a way to enroll and need step-up
+  (`deploy_key_mint` bound to `{ partnerId, imageLabel }`, `deploy_key_rotate` bound to
+  `{ partnerId, deployKeyId }`, both also bound to the key's limits: lifetime, `maxUsage`,
+  `maxParked` and `sourceCidrs`, sorted, with an omitted rotate limit bound as inherited); revoke only closes one and needs none. "Active" for the two-keys
+  rule is `status = 'active' AND expires_at > now()`, image labels compare case-insensitively, and
+  the rule is checked under the holding-area lock. The label is free text, so a partner also holds
+  at most 50 active keys across all its labels (`DEPLOY_KEY_MAX_ACTIVE_PER_PARTNER`, 409
+  `PARTNER_ACTIVE_KEY_LIMIT_REACHED`, same lock). The list returns at most 500 rows, active keys
+  first, so every key that still works is always listed. Rotate keeps the old key active (images in the
+  field still carry it) until it is revoked. Revoke marks the key, then runs the §10.3 expiry for
+  everything it parked; repeating it re-runs the expiry.
+- **Eligibility** is checked at mint, at rotate and on every enrollment, and starts with the
+  platform flag (owner decision, 2026-11-27): with `PRE_ASSIGNMENT_ENROLLMENT_ENABLED` off, mint
+  and rotate are refused (`DEPLOY_KEY_NOT_ELIGIBLE`, reason `platform_disabled`) and the partner
+  switch can be turned off but not on (409 `PRE_ASSIGNMENT_PLATFORM_DISABLED`), so no key or
+  switch can be staged while the platform is dark and go live when the flag flips.
+- **Order of the enrollment branch** (`routes/agents/enrollmentDeployKey.ts`), which differs from
+  §10.6 in one place: enrollment never creates the holding org. Mint creates it (with
+  `getOrCreateUnassignedPoolOrg`, before the key exists), and enrollment only reads it
+  (`findUnassignedPoolOrg`, before the device transaction), refusing with
+  `deploy_key_enrollment_unavailable` when it is missing, so a deploy key creates no org and no
+  site. The order is: the per-IP limit, the platform flag, the key in a short system context, the partner
+  switch, the key's state, the source CIDRs, the rate buckets outside any context, eligibility, the
+  holding org, the tenant gate, then
+  one transaction: the holding-area lock (with the partner cap), the key row `FOR UPDATE` and its
+  state again, eligibility again, the per-key `max_parked` (live devices whose latest `enrolled`
+  row names the key), the device write, the use claim (which stamps `last_used_at` and
+  `last_used_ip`) and the `enrolled` row. Both switches come before the key's state, so while
+  either is off every key, live or revoked, expired or exhausted, gets the same answer, no rate
+  bucket is spent and no audit row is written. Refusals do not say which switch or clause failed:
+  the agent gets `deploy_key_enrollment_unavailable` and, for eligibility, the audit row has the
+  detail.
+- **Scope of an enrollment.** The collision lookup is the holding org and site, without
+  decommissioned rows, so an expired parked device cannot come back through its old token. An
+  in-place re-enroll onto a parked row writes another `enrolled` row with the new key, so revoking
+  either key expires the device. Not run for a deploy key: Quick Support, the deployment-invite
+  match, the probation gate (eligibility already requires `trusted`), the licensed-device cap,
+  reinstall detection, warranty sync and the `device.enrolled` event, whose partner-wide
+  subscribers would see the parked device before assignment.
+- **Certificates** (§10.4, decision 9). A pool enrollment's certificate lives
+  `min(org policy, whole days left in the parked TTL)`, at least one day, so it can end up to a
+  day before the parked TTL does. All three renewal routes
+  refuse a holding-org device with `device_pending_assignment`, and the parked beat no longer
+  signals `renewCert`. Expiry (and so key revocation) moves the device's certificates to
+  `pending_revocation` and revokes them after commit; purge waits until they are revoked. Assignment
+  cannot hand certificate material to the agent, so it requests a renewal instead
+  (`devices.mtls_renewal_requested_serial`), which the next full beat signals. A certificate the
+  server asked to replace is renewed even when it has already expired (it ended inside the window,
+  or while the agent was offline) and the org's `expiredCertPolicy` is `quarantine`: the device
+  recovers with no manual approve; only that serial is exempt. Where the edge WAF
+  requires mTLS, a parked device that reaches its expiry cannot reach the API to collect
+  `self_uninstall`, which follows from decision 9.
+- **The agent.** A real agent enrolled with a deploy key keeps a 60-second parked beat, survives
+  the refusals of the routes outside the allow-list and resumes without a restart when assigned.
+  Its parked mode (pausing the loops that cannot succeed and re-sending the refused startup
+  inventory on assignment) is wave D-1a, an agent change.
+
 ## 11. Waves (reordered per #8318)
 
 | Wave | Contents | Depends on |
@@ -1122,6 +1258,7 @@ customer row. Install: `breeze-agent enroll <deploy-key>` for images and scripts
 | **D — deploy keys** (independent) | §10 table, routes, UI, enrollment branch, limits, parked certificates, controls | — |
 | **T1 — TPM EK collection** (independent, early) | §12.1–§12.2: possession-proven EK baselines recorded before anyone reformats | — |
 | **T2 — TPM evidence** | `tpm_continuity` evidence level in candidates and the dialog; the attestation routes join the parked allow-list, so a parked source can prove continuity; independent review of `MakeCredential` before merge | T1, 2 |
+| **T3 — EK certificate validation** | Validate the EK certificate chain against TPM vendor roots, so a baseline can say "a TPM from a known vendor" and not only "the same key"; the wording of `tpm_continuity` and the coverage metric change only then (§12.2) | T2 |
 
 Manual reattach (wave 2) does not depend on D or T: a source enrolled with an ordinary org key and
 flagged by the #2764 collision path can be reattached from the banner.
@@ -1141,6 +1278,37 @@ flagged by the #2764 collision path can be reattached from the banner.
   moves on.
 - **Separate from #7433:** this does not deliver non-exportable agent keys.
 
+**Decided in wave T1 (the agent part), where this section was open:**
+- **Package and pin.** `agent/internal/tpmattest`, `github.com/google/go-tpm` v0.9.8. The
+  agent builds with `CGO_ENABLED=0` for Windows, Linux and macOS (amd64 and arm64).
+  `go-tpm-tools` enters `go.mod` only for the simulator tests.
+- **Both keys are transient primaries in the endorsement hierarchy**: the EK from
+  `tpm2.RSAEKTemplate`, and the AK as a restricted RSA-2048 signing key (RSASSA-SHA256, noDA).
+  They are flushed after each attempt, so nothing persists in the TPM. On Linux the agent uses
+  `/dev/tpmrm0` only, never the exclusive `/dev/tpm0`.
+- **Off by default, switched by the server** (added in review of #11957). The API pushes
+  `configUpdate.tpm_attestation_enabled` on every heartbeat (`TPM_ATTESTATION_ENABLED`, default
+  `false`); an older API sends nothing and the switch stays off. While off, the agent touches no
+  TPM: no probe, no keys, and `tpmAvailable` is omitted. Turning it on starts an attempt right
+  away instead of waiting for the next hardware send.
+- **When.** Attestation rides on the hardware send (startup, every 24 h, manual refresh). It runs
+  once per process and again after 7 days, in the background with a 3-minute bound. A failure is
+  retried at the next hardware send, never within the attempt: the two POSTs are sent once (a
+  retried challenge spends the hourly budget, a retried completion finds its challenge consumed).
+  The agent keeps no local state: the server refreshes the
+  time for the same EK, and a reinstall attests on its first start. The route's loop deferral
+  (a server `Retry-After`) is checked before any key is created.
+- **Every TPM call runs under a deadline** (the probe 15 s, an attempt 3 minutes), in its own
+  goroutine, because go-tpm's commands take no context. A TPM that hangs is abandoned: the
+  hardware send goes on without `tpmAvailable`, and the one stuck call holds the TPM so no further
+  TPM work starts, and no goroutines pile up, until it returns.
+- **`tpmAvailable`** is sent with the hardware report: false for no TPM 2.0 (none, TPM 1.2, TBS
+  not found, disabled or not running, or `Tbs.dll` missing). It is omitted when the probe cannot
+  tell (a permission error, a hung TPM), so the server keeps what it had. On Windows `Tbs.dll` is
+  loaded from System32 before go-tpm asks for it by name.
+- **Tests.** The flow is tested against the TCG reference simulator (`-tags tpmsim`, cgo). A
+  `-tags tpmreal` test runs it on the machine's own TPM.
+
 ### 12.2 API (collection)
 
 - **Challenge:** `POST /agents/:id/attestation/challenge` validates the AK attributes (restricted,
@@ -1155,6 +1323,123 @@ flagged by the #2764 collision path can be reattached from the banner.
 
 **Review gate.** `MakeCredential` (KDFa, RSA-OAEP with label `IDENTITY`, AES-CFB, HMAC) gets
 Go-generated test vectors and an **independent review before merge** (#8318).
+
+**Decided in wave T1 (the API part), where this section was open:**
+- **The wire.** The challenge takes the EK's and the AK's `TPMT_PUBLIC` (base64) and answers
+  `credentialBlob` and `encryptedSecret`: the buffers of `TPM2B_ID_OBJECT` and
+  `TPM2B_ENCRYPTED_SECRET` without their size, as `TPM2_ActivateCredential` takes them. The secret
+  is 32 random bytes; the seed is 32, the EK's OAEP digest size (Part 1 rev 1.83 B.10.3, as
+  tpm2-tools and go-tpm's `tpm2.CreateCredential`), and derives the EK's AES-128 key (changed in
+  review of #11956 from go-tpm's legacy 16-byte seed, which TPMs also accept).
+- **The EK is checked against the RSA-2048 default template**: attributes `0x000300b2`, the
+  `PolicySecret(TPM_RH_ENDORSEMENT)` policy, AES-128-CFB, a null scheme. The AK must be SHA-256
+  named, restricted, sign, fixedTPM, fixedParent and sensitiveDataOrigin, and not decrypt, with no
+  symmetric algorithm and an RSASSA or RSAPSS scheme over SHA-256. The EK certificate is not sent:
+  TOFU needs none.
+- **The baseline is the SHA-256 of the EK's DER SubjectPublicKeyInfo**, hex. It names the key, not
+  its TPM encoding.
+- **The challenge** lives in Redis, single use (`GETDEL`, consumed by a wrong answer too), bound to
+  the device and agent that asked, with the secret kept as its SHA-256 and compared in constant
+  time. A device may ask for 6 an hour. Both routes are main-agent only and closed to a parked
+  device until T2. They self-manage their DB context (no Redis round-trip inside a held
+  transaction): the completion opens one org-scoped transaction after the `GETDEL`. A wrong answer
+  to the agent's own live challenge is audited as `device.tpm_attestation.failed`, a tampering
+  signal; an unknown or expired challenge is not.
+- **The first baseline is kept** (changed in review of #11956). T1 checks no EK certificate, so a
+  completed activation shows possession of a key shaped like the default EK, not that it lives in
+  a TPM. A different proven EK on the same row (a board swap, an fTPM reset, or a stolen agent
+  token presenting a software key) therefore never replaces the baseline: it is held in
+  `tpm_ek_mismatch_sha256` / `tpm_ek_mismatch_at` and audited (`device.tpm_baseline.mismatch`) for
+  an operator's review. T2 adds the path that accepts a mismatch as the new baseline (a human
+  action, audited), and a reattach compares against the baseline only. A first baseline is
+  audited (`device.tpm_baseline.recorded`); a refresh of the baseline EK is not, and leaves a held
+  mismatch in place. Both audit rows are written in the baseline's transaction, and that
+  transaction locks the device row `FOR NO KEY UPDATE` first, so two concurrent first completions
+  with different EKs serialize: one records the baseline, the other a mismatch.
+- **A baseline is not proof of genuine hardware** (maintainer condition on this rule, #11956).
+  Without an EK certificate check it proves only that the device holds that key. T2's reattach
+  evidence and the `/devices/tpm-coverage` wording must not present it as a genuine TPM unless T2
+  validates the EK certificate.
+- **A server-side switch** gates the whole feature: `TPM_ATTESTATION_ENABLED` (API env, default
+  `false`), pushed to agents on every heartbeat as `configUpdate.tpm_attestation_enabled`. While
+  off, agents touch no TPM and both routes answer 403 `TPM_ATTESTATION_DISABLED`. It stays off
+  until T2 needs baselines.
+- **`tpm_available`** is a third column, reported by the hardware report (a non-boolean is dropped,
+  never a 400). It tells "no TPM" from "not attested yet" for the metric.
+- **Generic reads** never return either EK hash (`DEVICE_HARDWARE_READ_COLUMNS`): device detail,
+  the hardware route and the AI device tool read every other column.
+- **The coverage metric** is `GET /devices/tpm-coverage[?orgId=]`: `{ devices, attested, noTpm,
+  notAttested, ekMismatch }` over the caller's device-list scope, decommissioned and parked
+  devices left out. `ekMismatch` counts attested devices holding a mismatch for review.
+
+**Decided in wave T2 (the API part), where this section was open:**
+- **The evidence rule** (services/deviceReattach/evidence.ts, one function for every reader:
+  detection, the candidates read, the request, phase 1 and confirm). `tpm_continuity` for a
+  (source, target) pair only when the source has a baseline it proved at or after its CURRENT
+  install started, neither device holds
+  a key change for review, both baselines are the same key, and no other device of the partner
+  carries that key, as its baseline or as a key change held for review (retired reattach sources
+  not counted; ephemeral and removed rows counted). A key on a third record is a cloned VM
+  template, not one machine; a held change is still a key proven there, so it counts before anyone
+  reviews it (T2 review; index `device_hardware_tpm_ek_mismatch_sha256_idx`, 2027-01-29-170200). Anything short is `hint`, with a gap
+  code (`source_no_key`, `source_key_changed`, `source_key_not_proven_by_install`,
+  `target_no_key`, `target_key_changed`, `keys_differ`, `key_shared`) the candidates read returns,
+  never a key.
+- **When an install started.** `enrolled_at` is a row's first enrollment and never moves, but an
+  in-place re-enroll (the agent presented the row's own token) puts a new install on the row and
+  keeps its hardware row, baseline included. A new column `devices.install_enrolled_at`
+  (2027-01-29-170100: nullable, default `now()` for new rows, set by the re-enroll UPDATE; NULL on
+  older rows, read as `enrolled_at`) records it. The install's start is the latest of
+  `enrolled_at`, `install_enrolled_at` and `incarnation_started_at` (a reattach confirm), and only
+  a key proof made after it counts (found in the independent review of T2: without it, a stolen
+  agent token re-enrolled from another machine inherited the previous install's proof).
+- **The holder count is serialized** with every writer that sets a baseline or holds a key change
+  by a per-key advisory
+  lock (`lockTpmKey`), taken after the device row locks: a third device becoming a holder of the
+  key waits for a request or confirm that is counting, and is counted by the next one.
+- **What it says.** "The new install proved the same endorsement key this record proved": key
+  continuity, not a genuine TPM (the #11956 condition). It replaces the typed hostname, nothing
+  else: possession, the OS acknowledgement, the restore choice, the access rule and the step-up
+  stay.
+- **Detection.** A new evidence kind `tpm_ek`, ranked above the system UUID, records reason `tpm`.
+  It is searched partner-wide and only when the key names exactly one other device; that holder is
+  then judged by the §7.3 target rules like any match. A first baseline (`recorded`) runs the
+  search (trigger `tpm_baseline`) only when another device of the partner already carries the key,
+  so turning `TPM_ATTESTATION_ENABLED` on does not run a fleet-wide search; an accepted key change
+  runs it too. Index `device_hardware_tpm_ek_pub_sha256_idx` (2027-01-29-170000, CONCURRENTLY).
+- **The request** carries `expectedEvidenceLevel` (default `hint`, so older clients keep
+  working), the level the candidates read showed and the step-up is bound to. The server computes
+  the level under both row locks and records the weaker: shown `hint`, now `tpm_continuity` →
+  proceeds as `hint`, with the typed name; shown `tpm_continuity`, now `hint` → 409
+  `evidence_changed`, judged after the access rule and the target version (no oracle), before the
+  grant (not spent).
+- **Re-check.** `revalidateLockedIntent` re-reads the evidence of a `tpm_continuity` intent at
+  phase 1 and at confirm and cancels with `evidence_changed`. Confirm's check is the authoritative
+  one: confirm holds both device rows `FOR UPDATE`; phase 1 holds `FOR KEY SHARE`, which the tpm
+  writers' `FOR NO KEY UPDATE` does not wait for. The invariant: every writer of the tpm_* columns
+  locks the device row first, so device_hardware is read without a lock of its own. Confirm leaves
+  device_hardware as it is: a `hint` reattach onto new hardware leaves the target with its old
+  baseline, and the new install's first proof is held as a key change to review.
+- **Parked sources.** `attestation/challenge` and `attestation/complete` join the parked allow-list
+  (exact two-segment match), and the main agent's parked beat carries
+  `configUpdate.tpm_attestation_enabled` only. No agent change was needed. The added exposure of a
+  leaked deploy key (§9.3): its parked devices may also record a baseline. A planted software key
+  matches no existing record's baseline, so it gains no continuity; it can at most make a real
+  key look shared, which lowers evidence to `hint`.
+- **Reviewing a held key change.** `GET /devices/:id/tpm-baseline` (devices:read, the device's org
+  and site) returns `{ tpmAvailable, attested, attestedAt, mismatch: { heldAt, version } | null }`,
+  never a hash; `version` is an HMAC over the device, the baseline and the held key.
+  `POST /devices/:id/tpm-baseline/mismatch { action: accept | dismiss, version, stepUpGrant? }` has
+  the §8 gates and the reattach access rule on that device (a parked device needs a full partner
+  admin), decided by the user on 2026-11-21. Reach and site are judged unlocked first, as the
+  reattach request does (§9.3 reachability): an out-of-reach id is a 404 and its row is never
+  locked; they are judged again under the row lock. `accept` makes the held key the baseline
+  (`tpm_attested_at` := when it was proven) and needs step-up `device_tpm_baseline_accept` bound to
+  `{ deviceId, baselineVersion }`; `dismiss` keeps the baseline and needs none. Both refuse 409
+  `mismatch_changed` for another hold and `reattach_in_progress` while the device is in an open
+  intent (read in system scope), and are audited in their transaction
+  (`device.tpm_baseline.mismatch_accepted` / `mismatch_dismissed`, no hash).
+- **No EK certificate validation** in T2 (decided by the user on 2026-11-21): it is wave T3.
 
 ## 13. Decisions confirmed in review
 

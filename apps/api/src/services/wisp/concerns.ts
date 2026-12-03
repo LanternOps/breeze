@@ -14,21 +14,35 @@
  *
  * `reapConcerns` (retention) is W05b Task 10's, not this file's yet.
  */
-import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import {
   CONCERN_FEEDBACK_NOTE_MAX,
+  CONCERN_PATTERN_EVIDENCE_KEY,
   LIVE_CONCERN_STATUSES,
+  deriveConcernAttempt,
+  deriveConcernProposalState,
+  deriveProposalVerification,
+  isWispWatchableOpKey,
+  parseWispClosedErrorCode,
+  wispNotRunReason,
   type Concern,
+  type ConcernProposal,
   type ConcernRecipientState,
   type ConcernSeverity,
   type ConcernStatus,
   type ConcernSubject,
 } from '@breeze/shared';
 import { isPgUniqueViolation, pgErrorConstraint } from '@breeze/shared/pgErrors';
-import { db, getCurrentDbAccessContext, withDbTransaction } from '../../db';
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction } from '../../db';
+import { actionIntents } from '../../db/schema/actionIntents';
+import { aiAgentFixWatches } from '../../db/schema/aiAgentFixWatches';
+import { approvalRequests } from '../../db/schema/approvals';
+import { effectiveIntentStatusSql, liveApprovalRequestSql } from './approvalReview';
 import { wispConcernRecipients, wispConcerns, type WispConcernRecipientRow, type WispConcernRow } from '../../db/schema/wispConcerns';
 import { wispGrants } from '../../db/schema/wisp';
+import { buildActionLabel } from '../actionIntents/actionLabel';
+import { resolveActionForTool } from '../aiToolActionKey';
 import { captureException } from '../sentry';
 import {
   CeilingViolationError,
@@ -110,6 +124,13 @@ type UpsertConcernInput = {
   lastAssessedRunId?: string | null;
   signature?: string | null;
   childConcernIds?: string[];
+  /**
+   * #11426: the normalised pattern key (`normalizeConcernPattern`) the
+   * same-org rollup groups by. Stored as `evidence.pattern`, NOT as the
+   * signature: the live-signature index is one live row per (partner,
+   * signature), so N devices sharing a signature would collapse into one.
+   */
+  pattern?: string | null;
 };
 
 async function findLiveBySignature(partnerId: string, signature: string): Promise<string | null> {
@@ -157,7 +178,7 @@ export async function upsertConcern(input: UpsertConcernInput): Promise<{ id: st
     subjectId: input.subject.id,
     summary: input.summary.trim(),
     severity: input.severity,
-    evidence: input.evidence,
+    evidence: input.pattern ? { ...input.evidence, [CONCERN_PATTERN_EVIDENCE_KEY]: input.pattern } : input.evidence,
     signature,
     childConcernIds: input.childConcernIds ?? [],
     raisedByGrantId: input.raisedByGrantId ?? null,
@@ -209,6 +230,24 @@ export async function upsertConcern(input: UpsertConcernInput): Promise<{ id: st
 }
 
 /**
+ * #11426: stamp `evidence.pattern` on a LIVE concern a re-raise found already
+ * open (upsertConcern hands it back untouched). Only that key changes:
+ * status, snooze and `updated_at` stay as they were. No-op when the key is
+ * already this pattern, and on a concern closed meanwhile.
+ */
+export async function setConcernPattern(id: string, pattern: string): Promise<void> {
+  await inSystemContext(async () => {
+    await db.update(wispConcerns)
+      .set({ evidence: sql`${wispConcerns.evidence} || jsonb_build_object(${CONCERN_PATTERN_EVIDENCE_KEY}::text, ${pattern}::text)` })
+      .where(and(
+        eq(wispConcerns.id, id),
+        inArray(wispConcerns.status, [...LIVE_CONCERN_STATUSES]),
+        sql`${wispConcerns.evidence} ->> ${CONCERN_PATTERN_EVIDENCE_KEY}::text IS DISTINCT FROM ${pattern}::text`,
+      ));
+  });
+}
+
+/**
  * Resolve the live concern holding `signature` for the partner, if any (system
  * automation closing its own readiness concern; no memory block is written).
  * Idempotent: nothing live → `{ resolved: false }`.
@@ -249,7 +288,8 @@ export async function updateConcern(
 /**
  * Resolve a live concern (idempotent: a resolved/dismissed one is left alone).
  * With `by.grantId`, the outcome is remembered as a `concern_outcome` block
- * AFTER the resolution is written; the memory write never undoes it.
+ * AFTER the resolution is written; the memory write never undoes it. A real
+ * transition then sends the resolved-nudge follow-up (#11427), best-effort.
  */
 export async function resolveConcern(
   id: string,
@@ -278,9 +318,21 @@ export async function resolveConcern(
   });
   if (!resolved) return { resolved: false, remembered: false };
   incWispConcern('resolved');
-  if (!by.grantId) return { resolved: true, remembered: false };
+  const remembered = by.grantId ? await rememberOutcome(id, by.grantId, resolved, outcome) : false;
+  await followUpResolvedNudge(id);
+  return { resolved: true, remembered };
+}
 
-  const grantId = by.grantId;
+type ResolvedConcernRow = {
+  id: string; orgId: string | null; subjectKind: string; subjectId: string; summary: string; severity: ConcernSeverity;
+};
+
+/**
+ * Remember a grant's resolution as a `concern_outcome` block, AFTER the
+ * resolution is written; the memory write never undoes it. false = not
+ * remembered (the grant cannot author memory right now, or the write failed).
+ */
+async function rememberOutcome(id: string, grantId: string, resolved: ResolvedConcernRow, outcome: string): Promise<boolean> {
   const remember = async () => {
     const [grant] = await inSystemContext(() =>
       db.select({ currentRevisionId: wispGrants.currentRevisionId }).from(wispGrants).where(eq(wispGrants.id, grantId)).limit(1));
@@ -299,10 +351,9 @@ export async function resolveConcern(
   try {
     // Inside a caller's system transaction, isolate the memory write in a
     // savepoint so a failure there cannot poison the caller's commit.
-    const remembered = getCurrentDbAccessContext()?.scope === 'system'
+    return getCurrentDbAccessContext()?.scope === 'system'
       ? await withDbTransaction(remember)
       : await remember();
-    return { resolved: true, remembered };
   } catch (err) {
     // The grant cannot author memory right now (paused / revoked / grantor
     // lost standing, or the owner fell outside its ceiling). The resolution
@@ -310,8 +361,79 @@ export async function resolveConcern(
     if (!(err instanceof GrantInactiveError || err instanceof CeilingViolationError)) {
       captureException(err, undefined, { concernId: id, grantId, op: 'wisp.concerns.resolve.remember' });
     }
-    return { resolved: true, remembered: false };
+    return false;
   }
+}
+
+/**
+ * #11427: a concern Wisp nudged someone about just closed — tell each nudged
+ * thread that no action is needed (`nudgeResolved.ts`; a no-op for a concern
+ * nobody was nudged about). Every resolve path calls this, but only a COMMITTED
+ * resolution is followed up: inside a caller's system transaction (admission's
+ * readiness close) the resolution is not committed yet, a reader on another
+ * connection would still see the concern live, and a failed read on the
+ * caller's connection would abort its transaction and roll the resolution back
+ * — so that case is skipped, with a trace. Otherwise the follow-up runs outside
+ * every DB context. Best-effort: logged, never thrown, so the resolution always
+ * stands. Lazy import: nudgeResolved → notifyUser → concerns would otherwise be
+ * an import cycle.
+ */
+async function followUpResolvedNudge(id: string): Promise<void> {
+  if (getCurrentDbAccessContext()?.scope === 'system') {
+    console.warn('[wisp.concerns] resolved inside a caller transaction; no resolved-nudge follow-up', { concernId: id });
+    return;
+  }
+  try {
+    const { notifyNudgeResolved } = await import('./nudgeResolved');
+    await runOutsideDbContext(() => notifyNudgeResolved(id));
+  } catch (err) {
+    console.error('[wisp.concerns] resolved-nudge follow-up failed; the resolution stands', { concernId: id, err });
+    captureException(err, undefined, { concernId: id, op: 'wisp.concerns.resolve.nudgeResolved' });
+  }
+}
+
+/** The outcome recorded on a concern closed because its linked alert resolved. */
+export const ALERT_RESOLVED_OUTCOME = 'alert_resolved';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Live concerns closed per resolved alert; any beyond it stay open for the model (or a repeat event) to close. */
+const ALERT_RESOLVE_LIMIT = 50;
+
+/**
+ * #11427: the alert a concern was raised about resolved — close the concern
+ * deterministically (no model call), so the next assessment reads it closed.
+ * Matches live concerns IN THE ALERT'S ORG whose evidence names the alert as
+ * `alertId` or `rebootAlertId` (model-written evidence keys, as seen on prod
+ * concerns; nothing validates them). The org pin is the isolation: a concern
+ * of another org is never read, whatever its evidence says. Outcome
+ * `alert_resolved`, no grant (nothing is remembered as Wisp-authored memory).
+ * Idempotent: a concern already closed is not resolved twice or counted. One
+ * concern that fails to resolve is reported and never stops the rest. Returns
+ * how many it resolved.
+ */
+export async function resolveConcernsForAlert(alertId: string, orgId: string): Promise<{ resolved: number }> {
+  if (!UUID_RE.test(alertId) || !UUID_RE.test(orgId)) return { resolved: 0 };
+  const rows = await inSystemContext(() => db.select({ id: wispConcerns.id }).from(wispConcerns)
+    .where(and(
+      eq(wispConcerns.orgId, orgId),
+      inArray(wispConcerns.status, [...LIVE_CONCERN_STATUSES]),
+      or(
+        sql`${wispConcerns.evidence}->>'alertId' = ${alertId}`,
+        sql`${wispConcerns.evidence}->>'rebootAlertId' = ${alertId}`,
+      ),
+    ))
+    .limit(ALERT_RESOLVE_LIMIT));
+  let resolved = 0;
+  for (const { id } of rows) {
+    try {
+      if ((await resolveConcern(id, {}, ALERT_RESOLVED_OUTCOME)).resolved) resolved += 1;
+    } catch (err) {
+      console.error('[wisp.concerns] closing a concern of a resolved alert failed', { concernId: id, alertId, err });
+      captureException(err, undefined, { concernId: id, alertId, op: 'wisp.concerns.resolveForAlert' });
+    }
+  }
+  return { resolved };
 }
 
 // ---------------------------------------------------------------------------
@@ -476,9 +598,160 @@ function toRecipientState(r: Pick<WispConcernRecipientRow,
   };
 }
 
-function toConcern(c: WispConcernRow, r: WispConcernRecipientRow | null): Concern {
+/**
+ * Lowercase only: Postgres renders uuids lowercase, the evidence link is copied
+ * from one, and the match against the read intent's id is by string.
+ */
+const CANONICAL_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The intent columns a concern's proposal is read from (wave map C8). */
+type ProposalIntentRow = {
+  id: string;
+  orgId: string;
+  status: string;
+  errorCode: string | null;
+  decidedVia: string | null;
+  decidedByUserId: string | null;
+  actionName: string;
+  targetSummary: string;
+  statusChangedAt: Date | null;
+  createdAt: Date;
+  /** W02: the written verdict (`held` / `did_not_hold` / `unknown`), or null. */
+  wispVerification: string | null;
+  /** W02: `canonicalPolicyKey` stamped at insert; null on a row written before the keys. */
+  wispOpKey: string | null;
+  /** W03b (C8): what `deriveConcernAttempt` reads of an unattended attempt. */
+  triggerKind: string | null;
+  wispDispatch: string | null;
+  wispCommandId: string | null;
+  wispUnattendedReason: string | null;
+  /**
+   * W03b (D11): a person can still review it now: `status` (read through
+   * `effectiveIntentStatusSql`, so past its decide-by deadline it reads
+   * `expired`) is pending and some person's request is live by database time
+   * (`liveApprovalRequestSql`, read with the labels, after the intent).
+   */
+  reviewOpen: boolean;
+};
+
+/**
+ * W02 (wave map C8): what a shown intent's card needs beyond the intent row:
+ * its label, and, for a `done` intent only, its fix watch's state and whether
+ * its operation is one Wisp watches.
+ */
+type ProposalExtras = {
+  actionLabel: string;
+  watchState: string | null;
+  watchable: boolean;
+};
+
+/** The raw `evidence.approvalIntentId` when it is a well-formed uuid; anything else links nothing. */
+function linkedIntentId(c: WispConcernRow): string | null {
+  const raw = ((c.evidence ?? {}) as Record<string, unknown>).approvalIntentId;
+  return typeof raw === 'string' && CANONICAL_UUID_RE.test(raw) ? raw : null;
+}
+
+/**
+ * `decided_via` values written by Breeze's automation, never by a person
+ * (`decided_by_user_id` is always null for them).
+ */
+const AUTOMATED_DECIDED_VIA: ReadonlySet<string> = new Set(['policy', 'ticket_autonomy', 'script_reviewer']);
+
+/**
+ * Who decided the intent. Any other `decided_via` is a person's decision
+ * channel, and still reads as a person after that user is deleted
+ * (`decided_by_user_id` is ON DELETE SET NULL).
+ */
+function decidedByOf(intent: Pick<ProposalIntentRow, 'decidedVia' | 'decidedByUserId'>): ConcernProposal['decidedBy'] {
+  if (intent.decidedVia !== null && AUTOMATED_DECIDED_VIA.has(intent.decidedVia)) return 'policy';
+  if (intent.decidedByUserId !== null || intent.decidedVia !== null) return 'person';
+  return null;
+}
+
+/**
+ * #12978: the proposal in a person's words, for an intent with no approval
+ * request (Record only, a refusal, an intent that never fanned out). It is
+ * `buildActionLabel` over the stored action name and arguments, the call the
+ * deferred fan-out makes to label an approval request from a stored intent
+ * (intentService.ts). Without a guardrail description that call is the
+ * fallback label: the tool in words plus its action and a recognisable name
+ * (or the call-specific Pax8 or Google-destination copy), never the raw
+ * arguments. A refused row keeps only `{ action }`, so it reads as the action
+ * alone; the stored `target_summary` ("Target not resolved" or a device name)
+ * is never used.
+ */
+function storedArguments(args: unknown): Record<string, unknown> {
+  return typeof args === 'object' && args !== null && !Array.isArray(args) ? args as Record<string, unknown> : {};
+}
+
+function storedIntentActionLabel(actionName: string, args: unknown): string {
+  return buildActionLabel({ toolName: actionName, input: storedArguments(args) });
+}
+
+/**
+ * The operation key of a stored intent written before `wisp_op_key`: exactly
+ * `canonicalPolicyKey` (actionIntents/canonicalPolicyKey.ts), the function the
+ * writers stamp the key with, over the same leaf resolver. Not imported from
+ * there: that module reads the resolver through aiGuardrails, whose import
+ * graph reaches this module again through the concern tools. concerns.test.ts
+ * pins the two equal.
+ */
+export function storedIntentOpKey(actionName: string, args: unknown): string {
+  const action = resolveActionForTool(actionName, storedArguments(args));
+  return action ? `${actionName}:${action}` : actionName;
+}
+
+/** The card state of a read intent. */
+function proposalStateOf(intent: Pick<ProposalIntentRow, 'status' | 'errorCode'>): ConcernProposal['state'] {
+  return deriveConcernProposalState({ status: intent.status, errorCode: intent.errorCode });
+}
+
+function toProposal(intent: ProposalIntentRow, extras: ProposalExtras): ConcernProposal {
+  const state = proposalStateOf(intent);
+  const closed = state === 'refused' ? parseWispClosedErrorCode(intent.errorCode) : null;
+  const { actionLabel } = extras;
+  return {
+    intentId: intent.id,
+    state,
+    actionName: intent.actionName,
+    targetSummary: intent.targetSummary,
+    actionLabel,
+    decidedBy: decidedByOf(intent),
+    refusal: closed?.kind === 'refused' ? closed.code : null,
+    at: (intent.statusChangedAt ?? intent.createdAt).toISOString(),
+    // W02: null unless done (deriveProposalVerification gates on the state).
+    verification: deriveProposalVerification({
+      state,
+      verdict: intent.wispVerification,
+      watchState: extras.watchState,
+      watchable: extras.watchable,
+    }),
+    notRun: state === 'not_run' ? wispNotRunReason(intent.errorCode) : null,
+    // W03b (C8): where a policy-decided Wisp attempt stands; null for any other row.
+    attempt: deriveConcernAttempt({
+      status: intent.status,
+      decidedVia: intent.decidedVia,
+      triggerKind: intent.triggerKind,
+      errorCode: intent.errorCode,
+      wispDispatch: intent.wispDispatch,
+      wispCommandId: intent.wispCommandId,
+      wispUnattendedReason: intent.wispUnattendedReason,
+    }),
+  };
+}
+
+/**
+ * `intent` is the row named by `evidence.approvalIntentId`, already checked to
+ * be in the concern's org (undefined otherwise). `approvalIntentId` is set only
+ * while that proposal waits for a person (#12945); `evidence` keeps the raw link.
+ */
+function toConcern(
+  c: WispConcernRow,
+  r: WispConcernRecipientRow | null,
+  shown?: { intent: ProposalIntentRow; extras: ProposalExtras },
+): Concern {
   const evidence = (c.evidence ?? {}) as Record<string, unknown>;
-  const intent = evidence.approvalIntentId;
+  const proposal = shown ? toProposal(shown.intent, shown.extras) : null;
   return {
     id: c.id,
     partnerId: c.partnerId,
@@ -491,7 +764,9 @@ function toConcern(c: WispConcernRow, r: WispConcernRecipientRow | null): Concer
     outcome: c.outcome,
     signature: c.signature,
     childConcernIds: c.childConcernIds ?? [],
-    approvalIntentId: typeof intent === 'string' ? intent : null,
+    // W03b (D11): review is offered only while a person can still decide it.
+    approvalIntentId: proposal?.state === 'awaiting_approval' && shown?.intent.reviewOpen === true ? proposal.intentId : null,
+    proposal,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
     resolvedAt: iso(c.resolvedAt),
@@ -533,18 +808,135 @@ function visibilityWhere(ceiling: GrantCeiling, orgId?: string): SQL | null {
 
 const severityRank = sql`CASE ${wispConcerns.severity} WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END`;
 
+/**
+ * The intent a concern row shows, or undefined. Only an intent in the
+ * concern's own org is ever shown: a partner-level concern (org NULL) or a
+ * link into another org reads as no proposal.
+ */
+function shownIntent(c: WispConcernRow, byId: ReadonlyMap<string, ProposalIntentRow>): ProposalIntentRow | undefined {
+  const id = linkedIntentId(c);
+  const intent = id ? byId.get(id) : undefined;
+  return intent && c.orgId !== null && intent.orgId === c.orgId ? intent : undefined;
+}
+
 async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: number): Promise<Concern[]> {
-  const rows = await inSystemContext(() => db
-    .select({ c: wispConcerns, r: wispConcernRecipients })
-    .from(wispConcerns)
-    .leftJoin(wispConcernRecipients, and(
-      eq(wispConcernRecipients.concernId, wispConcerns.id),
-      eq(wispConcernRecipients.grantId, ceiling.grantId),
-    ))
-    .where(where)
-    .orderBy(severityRank, desc(wispConcerns.updatedAt))
-    .limit(limit));
-  return rows.map((row) => toConcern(row.c, row.r));
+  const { rows, byId, labels, watchStates, watchable } = await inSystemContext(async () => {
+    const rows = await db
+      .select({ c: wispConcerns, r: wispConcernRecipients })
+      .from(wispConcerns)
+      .leftJoin(wispConcernRecipients, and(
+        eq(wispConcernRecipients.concernId, wispConcerns.id),
+        eq(wispConcernRecipients.grantId, ceiling.grantId),
+      ))
+      .where(where)
+      .orderBy(severityRank, desc(wispConcerns.updatedAt))
+      .limit(limit);
+    // One read for every linked proposal (wave map C8), in the same system
+    // context, with each proposal's fix watch (at most one per intent: the
+    // partial unique index on intent_id) joined in the same statement. The
+    // verdict and the watch's terminal state commit together, so one snapshot
+    // never shows a terminal watch without its verdict. The join pins the
+    // watch to the intent's org: the composite FK already ties them, so it
+    // only refuses what should not exist.
+    const ids = [...new Set(rows.map((row) => linkedIntentId(row.c)).filter((id): id is string => id !== null))];
+    const intentRows = ids.length === 0 ? [] : await db
+      .select({
+        id: actionIntents.id,
+        orgId: actionIntents.orgId,
+        status: effectiveIntentStatusSql,
+        errorCode: actionIntents.errorCode,
+        decidedVia: actionIntents.decidedVia,
+        decidedByUserId: actionIntents.decidedByUserId,
+        actionName: actionIntents.actionName,
+        targetSummary: actionIntents.targetSummary,
+        statusChangedAt: actionIntents.statusChangedAt,
+        createdAt: actionIntents.createdAt,
+        wispVerification: actionIntents.wispVerification,
+        wispOpKey: actionIntents.wispOpKey,
+        triggerKind: actionIntents.triggerKind,
+        wispDispatch: actionIntents.wispDispatch,
+        wispCommandId: actionIntents.wispCommandId,
+        wispUnattendedReason: actionIntents.wispUnattendedReason,
+        watchState: aiAgentFixWatches.state,
+      })
+      .from(actionIntents)
+      .leftJoin(aiAgentFixWatches, and(
+        eq(aiAgentFixWatches.intentId, actionIntents.id),
+        eq(aiAgentFixWatches.orgId, actionIntents.orgId),
+      ))
+      .where(inArray(actionIntents.id, ids));
+    const byId = new Map<string, ProposalIntentRow>();
+    const watchStateById = new Map<string, string>();
+    for (const { watchState, ...intent } of intentRows) {
+      // `reviewOpen` is settled by the label read below.
+      byId.set(intent.id, { ...intent, reviewOpen: false });
+      if (watchState !== null) watchStateById.set(intent.id, watchState);
+    }
+    // #12978: each SHOWN intent's action label (wave map C8), only for intents
+    // org-checked above; an intent of another org is never part of either
+    // read. An intent that reached a person has approval requests, and their
+    // label (the same on every approver's row) is exactly what the approvals
+    // page shows, so the card can never disagree with it. Only an intent with
+    // none has its arguments read, to build the label from the stored intent.
+    const shownIds = [...new Set(rows.map((row) => shownIntent(row.c, byId)?.id).filter((id): id is string => id !== undefined))];
+    // W03b (D11): the same read says whether any person's request for the
+    // intent is still pending and unexpired by database time
+    // (`liveApprovalRequestSql`); review is offered only then, and only while
+    // the intent itself still reads pending (inside its decide-by deadline).
+    const labelRows = shownIds.length === 0 ? [] : await db
+      .selectDistinctOn([approvalRequests.intentId], {
+        intentId: approvalRequests.intentId,
+        actionLabel: approvalRequests.actionLabel,
+        live: sql<boolean>`bool_or(${liveApprovalRequestSql}) OVER (PARTITION BY ${approvalRequests.intentId})`,
+      })
+      .from(approvalRequests)
+      .where(inArray(approvalRequests.intentId, shownIds))
+      .orderBy(approvalRequests.intentId, asc(approvalRequests.createdAt));
+    const labels = new Map<string, string>();
+    for (const l of labelRows) {
+      if (l.intentId && l.actionLabel) labels.set(l.intentId, l.actionLabel);
+      const intent = l.intentId ? byId.get(l.intentId) : undefined;
+      if (intent && l.live === true && intent.status === 'pending_approval') intent.reviewOpen = true;
+    }
+    const unlabelled = shownIds.filter((id) => !labels.has(id));
+    // W02 (wave map C8): only a done card shows verification. A done intent
+    // written before the keys (no wisp_op_key) has its operation read from its
+    // stored arguments (storedIntentOpKey), so its arguments are read too,
+    // still only for a shown intent.
+    const doneIds = shownIds.filter((id) => proposalStateOf(byId.get(id)!) === 'done');
+    const keyless = doneIds.filter((id) => byId.get(id)!.wispOpKey === null && labels.has(id));
+    const argumentIds = [...unlabelled, ...keyless];
+    const argumentRows = argumentIds.length === 0 ? [] : await db
+      .select({ id: actionIntents.id, arguments: actionIntents.arguments })
+      .from(actionIntents)
+      .where(inArray(actionIntents.id, argumentIds));
+    const argumentsById = new Map(argumentRows.map((a) => [a.id, a.arguments]));
+    for (const id of unlabelled) labels.set(id, storedIntentActionLabel(byId.get(id)!.actionName, argumentsById.get(id)));
+    const watchable = new Map<string, boolean>();
+    for (const id of doneIds) {
+      const intent = byId.get(id)!;
+      const opKey = intent.wispOpKey ?? storedIntentOpKey(intent.actionName, argumentsById.get(id));
+      watchable.set(id, isWispWatchableOpKey(opKey));
+    }
+    // Only a done intent's watch is shown (read with the intent above).
+    const watchStates = new Map<string, string>();
+    for (const id of doneIds) {
+      const state = watchStateById.get(id);
+      if (state !== undefined) watchStates.set(id, state);
+    }
+    return { rows, byId, labels, watchStates, watchable };
+  });
+  return rows.map((row) => {
+    const intent = shownIntent(row.c, byId);
+    return toConcern(row.c, row.r, intent ? {
+      intent,
+      extras: {
+        actionLabel: labels.get(intent.id)!,
+        watchState: watchStates.get(intent.id) ?? null,
+        watchable: watchable.get(intent.id) ?? false,
+      },
+    } : undefined);
+  });
 }
 
 export async function listConcernsForCeiling(ceiling: GrantCeiling, f: { status?: ConcernStatus[]; orgId?: string } = {}): Promise<Concern[]> {
@@ -553,6 +945,49 @@ export async function listConcernsForCeiling(ceiling: GrantCeiling, f: { status?
   const statuses = f.status ?? [...LIVE_CONCERN_STATUSES];
   if (statuses.length === 0) return [];
   return selectWithRecipient(ceiling, and(visible, inArray(wispConcerns.status, statuses))!, LIST_LIMIT);
+}
+
+/** A concern a person resolved, or this grant's grantor dismissed, inside the window. */
+export type UserConcernActionRow = {
+  summary: string;
+  outcome: string | null;
+  resolvedAt: Date | null;
+  /** Set only by a person's resolve (the concern route); Wisp's and Breeze's resolves leave it null. */
+  resolvedByUserId: string | null;
+  /** This grant's own dismissal: only the concern route writes it. */
+  dismissedAt: Date | null;
+};
+
+/**
+ * #11611: concerns visible to the ceiling that a person resolved, or that this
+ * grant's grantor dismissed, at or after `since`, newest action first. For the
+ * standing state, so Wisp can state what the user did instead of guessing. A
+ * snooze is not here: Wisp's `snooze_concern` writes the same recipient row,
+ * so the row cannot say who snoozed.
+ */
+export async function listUserConcernActionsSince(ceiling: GrantCeiling, since: Date, limit: number): Promise<UserConcernActionRow[]> {
+  const visible = visibilityWhere(ceiling);
+  if (!visible) return [];
+  const dismissedAt = wispConcernRecipients.dismissedAt;
+  const resolvedByPerson = and(isNotNull(wispConcerns.resolvedByUserId), gte(wispConcerns.resolvedAt, since))!;
+  return inSystemContext(() => db
+    .select({
+      summary: wispConcerns.summary,
+      outcome: wispConcerns.outcome,
+      resolvedAt: wispConcerns.resolvedAt,
+      resolvedByUserId: wispConcerns.resolvedByUserId,
+      dismissedAt,
+    })
+    .from(wispConcerns)
+    .leftJoin(wispConcernRecipients, and(
+      eq(wispConcernRecipients.concernId, wispConcerns.id),
+      eq(wispConcernRecipients.grantId, ceiling.grantId),
+    ))
+    .where(and(visible, or(resolvedByPerson, gte(dismissedAt, since))))
+    // By the newest PERSON action: a later Wisp / Breeze resolve must not lift
+    // an old dismissal over a newer user action and push it past the limit.
+    .orderBy(sql`GREATEST(CASE WHEN ${wispConcerns.resolvedByUserId} IS NOT NULL THEN ${wispConcerns.resolvedAt} END, ${dismissedAt}) DESC NULLS LAST`)
+    .limit(limit));
 }
 
 /** One concern under the ceiling, or null when it does not exist OR is not visible (existence-neutral). */

@@ -9,7 +9,9 @@
  *                               streaming ids and persisted ids differ)
  *   post     wisp_thread_posts  the thread's own posts (brief / nudge / digest),
  *                               org NULL or a readable org; `read` from the
- *                               linked notification, null when unlinked
+ *                               linked notification, null when unlinked; an
+ *                               after-action post (`action_report`) carries
+ *                               `provenance` from its audit row (#12956 W03b)
  *
  * Every read runs in ONE system context (like listActivity), pinned to the
  * ceiling's partner and to the caller-owned thread (one thread per grant);
@@ -43,15 +45,26 @@ import {
   WISP_TIMELINE_MAX_LIMIT,
   type WispTimelineItem,
   type WispTimelineMessage,
+  type WispActionReportProvenance,
   type WispTimelinePost,
 } from '@breeze/shared';
 import { db } from '../../db';
 import { aiMessages } from '../../db/schema/ai';
+import { auditLogs } from '../../db/schema/audit';
 import { userNotifications } from '../../db/schema/notifications';
 import { wispThreadPosts } from '../../db/schema/wispThreadPosts';
 import { wispThreadSessions } from '../../db/schema/wispThreads';
 import { inSystemContext, type GrantCeiling } from './grantAuthority';
-import { couldntLookDedupeKey } from './threadPosts';
+import {
+  couldntLookDedupeKey,
+  isSpecialistReportPost,
+  parseWispActionReportDedupeKey,
+  wispActionReportAuditId,
+} from './threadPosts';
+
+/** A post as this module returns it (an after-action post carries `provenance`). */
+export type TimelinePost = WispTimelinePost;
+export type TimelineItem = WispTimelineMessage | TimelinePost;
 
 export type TimelineSource = WispTimelineItem['source'];
 export type TimelineCursor = { at: Date; source: TimelineSource; id: string };
@@ -95,7 +108,7 @@ export function decodeTimelineCursor(cursor: string): TimelineCursor {
 
 type Keyed = { ms: number; source: TimelineSource; id: string };
 /** `visible: false` = failed the in-process belt; kept for pagination, never returned. */
-type Row = { key: Keyed; item: WispTimelineItem; visible: boolean };
+type Row = { key: Keyed; item: TimelineItem; visible: boolean };
 
 /** Negative when `a` comes first (newer) in (at DESC, source DESC, id DESC). */
 function compareKeys(a: Keyed, b: Keyed): number {
@@ -234,13 +247,15 @@ async function postRows({ ceiling, threadId, cursor, take }: SourceArgs): Promis
 
   const readableSet = new Set(readable);
   const couldntLookKey = couldntLookDedupeKey(ceiling.grantId);
+  const provenance = await actionReportProvenance(rows);
   return rows.map((r) => {
     const visible = r.orgId === null || readableSet.has(r.orgId);
-    const item: WispTimelinePost = {
+    const item: TimelinePost = {
       source: 'post',
       id: r.id,
       kind: r.kind,
       ...(r.dedupeKey === couldntLookKey ? { variant: 'couldnt_look' as const } : {}),
+      ...(isSpecialistReportPost(r.kind, r.dedupeKey) ? { bodyFormat: 'markdown' as const } : {}),
       title: r.title,
       body: r.body ?? null,
       link: r.link ?? null,
@@ -249,9 +264,51 @@ async function postRows({ ceiling, threadId, cursor, take }: SourceArgs): Promis
       orgId: r.orgId,
       read: r.notificationId === null ? null : (r.read ?? null),
       createdAt: r.createdAt.toISOString(),
+      ...(r.kind === 'action_report' ? { provenance: provenance.get(r.id) ?? null } : {}),
     };
     return { key: { ms: r.createdAt.getTime(), source: 'post' as const, id: r.id }, item, visible };
   });
+}
+
+const nullableText = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+
+/**
+ * The provenance of each after-action post on the page, by post id: one read
+ * of the audit rows the posts name, each pinned to the post's org and intent
+ * (a row of another org or another intent is not this post's). Runs in the
+ * caller's system context.
+ */
+async function actionReportProvenance(
+  rows: ReadonlyArray<{ id: string; kind: string; orgId: string | null; dedupeKey: string }>,
+): Promise<Map<string, WispActionReportProvenance>> {
+  const wanted = rows.flatMap((r) => {
+    const key = r.kind === 'action_report' && r.orgId !== null ? parseWispActionReportDedupeKey(r.dedupeKey) : null;
+    return key ? [{ postId: r.id, orgId: r.orgId!, intentId: key.intentId, auditId: wispActionReportAuditId(key.intentId, key.part) }] : [];
+  });
+  const out = new Map<string, WispActionReportProvenance>();
+  if (wanted.length === 0) return out;
+  const audits = await db
+    .select({ id: auditLogs.id, orgId: auditLogs.orgId, resourceId: auditLogs.resourceId, details: auditLogs.details })
+    .from(auditLogs)
+    .where(and(inArray(auditLogs.id, wanted.map((w) => w.auditId)), eq(auditLogs.resourceType, 'action_intent')));
+  const byId = new Map(audits.map((a) => [a.id, a]));
+  for (const w of wanted) {
+    const audit = byId.get(w.auditId);
+    const d = (audit?.details ?? null) as Record<string, unknown> | null;
+    if (!audit || !d || audit.orgId !== w.orgId || audit.resourceId !== w.intentId || d.initiatedBy !== 'policy') continue;
+    out.set(w.postId, {
+      auditId: audit.id,
+      initiatedBy: 'policy',
+      agentId: nullableText(d.agentId),
+      grantId: nullableText(d.grantId),
+      grantRevisionId: nullableText(d.grantRevisionId),
+      runId: nullableText(d.runId),
+      promotionId: nullableText(d.promotionId),
+      reservationId: nullableText(d.reservationId),
+      policySnapshotDigest: nullableText(d.policySnapshotDigest),
+    });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -272,7 +329,7 @@ export async function listThreadTimeline(
   ceiling: GrantCeiling,
   threadId: string,
   opts: { cursor?: string; limit?: number; excludeSessionId?: string } = {},
-): Promise<{ items: WispTimelineItem[]; nextCursor: string | null }> {
+): Promise<{ items: TimelineItem[]; nextCursor: string | null }> {
   const cursor = opts.cursor ? decodeTimelineCursor(opts.cursor) : null;
   const limit = clampLimit(opts.limit);
   const args: SourceArgs = { ceiling, threadId, cursor, take: limit + 1, excludeSessionId: opts.excludeSessionId ?? null };

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Pax8ApiError, Pax8Client } from './pax8Client';
+import { Pax8ApiError, Pax8Client, PAX8_MAX_RESPONSE_BYTES } from './pax8Client';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -236,6 +236,38 @@ describe('Pax8Client.listProducts', () => {
       { pax8ProductId: 'p2', name: 'Acronis Backup', vendorName: 'Acronis', vendorSku: 'ACR-1', shortDescription: null, raw: expect.any(Object) },
     ]);
   });
+
+  it('keeps paging when the page counters sit in a nested `page` object (#12322)', async () => {
+    const requested: string[] = [];
+    const client = clientWithFetch((url) => {
+      requested.push(url);
+      if (url.includes('page=0')) {
+        return jsonResponse({ content: [{ id: 'p1', name: 'One' }], page: { size: 200, totalElements: 2, totalPages: 2, number: 0 } });
+      }
+      if (url.includes('page=1')) {
+        return jsonResponse({ content: [{ id: 'p2', name: 'Two' }], page: { size: 200, totalElements: 2, totalPages: 2, number: 1 } });
+      }
+      throw new Error(`should not fetch beyond the last page: ${url}`);
+    });
+    const rows = await client.listProducts();
+    expect(rows.map((r) => r.pax8ProductId)).toEqual(['p1', 'p2']);
+    expect(requested).toHaveLength(2);
+  });
+
+  it('uses the plain sku, not the JSON-string vendorSku Pax8 returns (#12322)', async () => {
+    const client = clientWithFetch(() => jsonResponse({
+      content: [{
+        id: 'p1',
+        name: 'Microsoft 365 Business Premium',
+        sku: 'MST-PRP-YOM-C100',
+        vendorSku: '{"productId":"CFQ7TTC0LCHC","skuId":"0001","segment":"Commercial"}',
+      }],
+      last: true,
+      page: 0,
+    }));
+    const [row] = await client.listProducts();
+    expect(row!.vendorSku).toBe('MST-PRP-YOM-C100');
+  });
 });
 
 describe('Pax8Client.getProductPricing', () => {
@@ -439,5 +471,22 @@ describe('Pax8Client.getProductDependencies', () => {
       allowForEarlyCancellation: false,
       cancellationFeeApplied: true,
     }]);
+  });
+});
+
+describe('Pax8Client response size cap', () => {
+  it('passes the cap on the token call and on API calls', async () => {
+    const doFetch = vi.fn(async (url: string, _init?: RequestInit & { maxBytes?: number }) =>
+      url.endsWith('/token')
+        ? jsonResponse({ access_token: 'token-1', expires_in: 3600 })
+        : jsonResponse({ content: [], page: 0, totalPages: 1 }),
+    );
+    await makeClient(doFetch).listCompanies();
+
+    expect(PAX8_MAX_RESPONSE_BYTES).toBe(16 * 1024 * 1024);
+    const tokenCall = doFetch.mock.calls.find(([u]) => u.endsWith('/token'))!;
+    const apiCall = doFetch.mock.calls.find(([u]) => u.includes('/companies'))!;
+    expect(tokenCall[1]?.maxBytes).toBe(16 * 1024 * 1024);
+    expect(apiCall[1]?.maxBytes).toBe(16 * 1024 * 1024);
   });
 });

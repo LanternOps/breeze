@@ -33,7 +33,7 @@ const BLOCKER_CODES = [
   'partner_wide_webhook', 'text_template_unsupported',
 ] as const;
 const REVIEW_CODES = [
-  'event_filter_string_coercion', 'approval_each_run', 'command_becomes_script', 'partner_wide_org_set_differs',
+  'event_filter_string_coercion', 'approval_each_run', 'approval_not_preapprovable', 'command_becomes_script', 'partner_wide_org_set_differs',
   'failure_notice_cap', 'owner_cap_pressure', 'site_ceiling_removed', 'webhook_body_shape',
   'legacy_secret_header_possible', 'name_truncated',
 ] as const;

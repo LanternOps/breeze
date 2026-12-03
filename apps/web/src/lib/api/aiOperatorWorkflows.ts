@@ -24,6 +24,7 @@ import type {
   OperatorTaskDraftInput,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
+import { randomUuid } from '@/lib/randomUuid';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
@@ -159,7 +160,7 @@ export function parseStartedOperatorTask(data: unknown): { taskId: string; repla
 
 /** `createOperatorTaskSchema.clientIdempotencyKey` is 8–200 chars. */
 export function newClientIdempotencyKey(prefix: 'offboard' | 'onboard' = 'offboard'): string {
-  return `${prefix}-${crypto.randomUUID()}`;
+  return `${prefix}-${randomUuid()}`;
 }
 
 function syntheticJson(payload: unknown, status: number): Response {

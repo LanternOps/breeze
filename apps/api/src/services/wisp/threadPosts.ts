@@ -2,12 +2,15 @@
  * Wisp companion W02a (#10212) — durable proactive posts on a Wisp thread
  * (`wisp_thread_posts`; spec 2026-10-25-wisp-home-companion §6, quorum B).
  *
- * The ONLY writer is `notifyUser` (services/wisp/notifyUser.ts), through
+ * Two writers. `notifyUser` (services/wisp/notifyUser.ts), through
  * `deliverInApp` when the in-app channel is on (one system-context callback,
  * so the notification and the post commit together, before any push) or
  * directly under its own system context when it is off. Budget, watch and
  * assessment notices also go through `deliverInApp` but pass no post, so they
- * never become posts.
+ * never become posts. And (#12956 W03b) `reportWispUnattendedAttempt`
+ * (services/wisp/actionReports.ts), which writes the `action_report` of an
+ * unattended attempt on the same transaction as its audit row and its
+ * `wisp_reported` claim, with no notification (it is a record, not a nudge).
  *
  * `recordThreadPost` opens no context of its own: it runs on the caller's
  * connection (always a system context). A retried delivery with the same
@@ -19,6 +22,7 @@ import { db } from '../../db';
 import { wispConcerns } from '../../db/schema/wispConcerns';
 import { wispThreadPosts, type WispThreadPostKind } from '../../db/schema/wispThreadPosts';
 import { inSystemContext } from './grantAuthority';
+import { wispUnattendedAuditId } from './unattendedAudit';
 
 export type ThreadPostKind = WispThreadPostKind;
 
@@ -64,6 +68,51 @@ const COULDNT_LOOK_KEY_PREFIX = 'wisp.first_look_failed:';
  */
 export function couldntLookDedupeKey(grantId: string): string {
   return `${COULDNT_LOOK_KEY_PREFIX}${grantId}`;
+}
+
+const SPECIALIST_RESULT_KEY_PREFIX = 'wisp.specialist_result:';
+
+/** A settled specialist run's report post: one per (run, status). */
+export function specialistResultDedupeKey(runId: string, status: string): string {
+  return `${SPECIALIST_RESULT_KEY_PREFIX}${runId}:${status}`;
+}
+
+/**
+ * Whether a post is a specialist run's report (#11673): its body is the run's
+ * own summary, which the model writes in markdown, so the timeline marks it
+ * for the web's safe markdown subset. A step outcome (device output) and every
+ * other post stay literal text.
+ */
+export function isSpecialistReportPost(kind: string, dedupeKey: string | null): boolean {
+  return kind === 'specialist_result' && dedupeKey !== null && dedupeKey.startsWith(SPECIALIST_RESULT_KEY_PREFIX);
+}
+
+/**
+ * #12956 W03b (plan D12): the after-action posts of one unattended attempt:
+ * the `final` report, and at most one `follow_up` when a later fact (the fix
+ * watch's verdict, or a failure learned late) must reach the person. Each is
+ * written with exactly one audit row, whose id derives from the intent and
+ * the part, so a reader can go from the post to the authorisation that
+ * produced it (the timeline's `provenance`).
+ */
+export type WispActionReportPart = 'final' | 'follow_up';
+
+const ACTION_REPORT_KEY_PREFIX = 'wisp.action_report:';
+const ACTION_REPORT_KEY_RE = /^wisp\.action_report:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(final|follow_up)$/;
+
+export function wispActionReportDedupeKey(intentId: string, part: WispActionReportPart): string {
+  return `${ACTION_REPORT_KEY_PREFIX}${intentId}:${part}`;
+}
+
+/** The audit row an after-action post was written with (UUID v5 of the intent, the part and `reported`). */
+export function wispActionReportAuditId(intentId: string, part: WispActionReportPart): string {
+  return wispUnattendedAuditId(intentId, part, 'reported');
+}
+
+/** The intent and part an after-action post's dedupe key names; null for any other key. */
+export function parseWispActionReportDedupeKey(key: string): { intentId: string; part: WispActionReportPart } | null {
+  const m = ACTION_REPORT_KEY_RE.exec(key);
+  return m ? { intentId: m[1]!, part: m[2] as WispActionReportPart } : null;
 }
 
 export type FirstLookPostTimes = { firstLookAt: string | null; couldntLookAt: string | null };

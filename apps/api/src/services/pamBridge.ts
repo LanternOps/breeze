@@ -5,7 +5,7 @@
  * Pure lookup function consulted by the future PAM elevation-request handler.
  * Given a UAC-intercept candidate (an executable the agent saw a user try to
  * launch elevated), return whether any of the device's applying software policies
- * (resolved through assignments and explicit targets) match the executable
+ * (resolved through configuration-policy assignments) match the executable
  * on hash / signer / publisher / path, and whether the policy mode says we
  * should silently auto-elevate (allowlist) or auto-deny (blocklist).
  *
@@ -43,8 +43,8 @@
  *
  * Mode tie-breaker (when allowlist AND blocklist policies both match)
  * -------------------------------------------------------------------
- * All applying policies are evaluated together. Blocklist beats allowlist;
- * audit is reported through `auditMatches` only. The policy priority breaks
+ * All applying policies are evaluated together. Blocklist beats allowlist.
+ * Audit matches are reported through `auditMatches`. Policy priority breaks
  * ties within a mode after executable field strength.
  *
  * OS scoping
@@ -170,8 +170,8 @@ export async function evaluatePamBridgeWithContext(
  * Pure matcher: given a candidate and a fully-loaded policy list, compute
  * the verdict. Exported so tests can drive it without a DB.
  *
- * Production passes every applying active software policy, including explicit
- * targets and policies attached through configuration-policy assignments.
+ * Production passes the active policies applicable under the organization’s
+ * software policy evaluation mode.
  */
 export function matchPoliciesAgainst(
   input: PamBridgeInput,
@@ -389,7 +389,7 @@ export type LoadedPolicy = {
 };
 
 /**
- * Load every applying active software policy through the additive resolver.
+ * Load active software policies under the organization’s evaluation mode.
  *
  * Caller is expected to have already established a `withDbAccessContext`
  * scope. RLS enforces visibility on the policy row fetch.
@@ -406,7 +406,6 @@ export async function loadActivePoliciesForDevice(
       mode: softwarePolicies.mode,
       priority: softwarePolicies.priority,
       rules: softwarePolicies.rules,
-      isActive: softwarePolicies.isActive,
     })
     .from(softwarePolicies)
     .where(and(inArray(softwarePolicies.id, policyIds), eq(softwarePolicies.isActive, true)));

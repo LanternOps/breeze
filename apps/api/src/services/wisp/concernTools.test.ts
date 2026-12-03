@@ -87,6 +87,7 @@ const WATCH = '00000000-0000-4000-8000-000000000f02';
 const FIVE = ['create_watch', 'list_concerns', 'raise_concern', 'resolve_concern', 'snooze_concern'];
 
 const ceiling: GrantCeiling = {
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: GRANT,
   revisionId: REVISION,
   partnerId: PARTNER,
@@ -116,6 +117,7 @@ function concern(over: Partial<Concern> = {}): Concern {
     signature: null,
     childConcernIds: [],
     approvalIntentId: null,
+    proposal: null,
     createdAt: new Date(0).toISOString(),
     updatedAt: new Date(0).toISOString(),
     resolvedAt: null,
@@ -176,6 +178,13 @@ describe('wisp concern tools — registry', () => {
     }
     expect(TOOL_RATE_LIMITS.raise_concern).toEqual({ limit: 20, windowSeconds: 300 });
     expect(TOOL_RATE_LIMITS.create_watch).toEqual({ limit: 10, windowSeconds: 3600 });
+  });
+
+  it('create_watch sends a single awaited event to schedule_check_in (#11685)', () => {
+    const d = tools.get('create_watch')!.definition.description ?? '';
+    // A device coming online, a script finishing or a run settling is one event, not a condition to poll.
+    expect(d).toMatch(/not for waiting on one event \(a device coming online, a script finishing, a run settling\): use schedule_check_in/i);
+    expect(d.length).toBeLessThanOrEqual(300);
   });
 
   it('the W05b assessment outcome tool names are not TOOL_TIERS keys (createBreezeMcpServer throws on a collision)', () => {
@@ -270,6 +279,19 @@ describe('wisp concern tools — handlers', () => {
       `Already on Wisp's radar (ID: ${CONCERN}) — use resolve_concern or snooze_concern.`,
     );
     expect(concerns.upsertConcern.mock.calls[1]![0].evidence).toEqual({});
+
+    // #11426: the rollup pattern is server-owned; a chat raise cannot set it through evidence.
+    concerns.upsertConcern.mockResolvedValueOnce({ id: CONCERN, created: true });
+    await run('raise_concern', raise({ evidence: { ticketNumber: 'T-2', pattern: 'forged_pattern' } }));
+    expect(concerns.upsertConcern.mock.calls[2]![0].evidence).toEqual({ ticketNumber: 'T-2' });
+  });
+
+  it('raise_concern strips a model-sent approvalIntentId: only the assessment finalizer links a proposal', async () => {
+    concerns.upsertConcern.mockResolvedValueOnce({ id: CONCERN, created: true });
+    await run('raise_concern', raise({
+      evidence: { ticketNumber: 'T-3', approvalIntentId: '00000000-0000-4000-8000-0000000000ee', pattern: 'p' },
+    }));
+    expect(concerns.upsertConcern.mock.calls[0]![0].evidence).toEqual({ ticketNumber: 'T-3' });
   });
 
   it('raise_concern accepts device/quote/invoice/contract subjects and rejects alert/integration/run/task/incident/site at the schema', async () => {

@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import { getM365PermissionProfile } from '@breeze/shared/m365';
 import type { OpaqueAccessToken } from './tokenClient';
 import {
   GraphClientError,
   createMicrosoftGraphClient,
 } from './graphClient';
+import { reconcileCustomerGraphActions } from './reconcile';
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111';
 const APPLICATION_ID = '22222222-2222-4222-8222-222222222222';
@@ -174,9 +176,55 @@ describe('MicrosoftGraphClient', () => {
       applicationId: APPLICATION_ID,
       organizationDisplayName: 'Contoso Ltd',
       observedGrants: null,
+      // #12085: which step failed and how, never the provider body. The 403
+      // sends it to the token fallback, which cannot read this opaque token.
+      grantReconciliationFailure: { stage: 'token_claims', code: 'graph_token_claims_invalid' },
     });
     expect(fetch).toHaveBeenCalledTimes(3);
     assertComplete();
+  });
+
+  it('names the cross-check when the resource service principal read is denied and the token is unreadable', async () => {
+    // #12085: a denied resource lookup goes to the manifest-id/token
+    // cross-check; an opaque (non-JWT) token cannot be cross-checked, so
+    // reconciliation stays unavailable. No provider text reaches the result.
+    const expected = routes();
+    expected[3] = {
+      ...expected[3]!,
+      response: new Response(JSON.stringify({ error: { code: 'Authorization_RequestDenied', message: 'secret detail' } }), { status: 403 }),
+    };
+    const { graph, assertComplete } = client(expected);
+
+    const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken: ACCESS_TOKEN });
+
+    expect(result.observedGrants).toBeNull();
+    expect(result.grantReconciliationFailure).toEqual({
+      stage: 'resource_crosscheck',
+      code: 'graph_token_claims_invalid',
+    });
+    expect(JSON.stringify(result)).not.toContain('secret detail');
+    assertComplete();
+  });
+
+  it('reports a bounded-response failure as its own code', async () => {
+    const expected = routes({ resource: {
+      appId: GRAPH_APPLICATION_ID,
+      appRoles: [
+        { id: ROLE_ID, value: 'Application.Read.All' },
+        { id: UNKNOWN_ROLE_ID, value: 'Unexpected.Read.All' },
+      ],
+    } });
+    const { graph } = client(expected, { maxItemCount: 4 });
+
+    const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken: ACCESS_TOKEN });
+
+    expect(result.grantReconciliationFailure).toEqual({ stage: 'resource', code: 'graph_response_too_large' });
+  });
+
+  it('omits the failure field when reconciliation completes', async () => {
+    const { graph } = client();
+    const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken: ACCESS_TOKEN });
+    expect(result).not.toHaveProperty('grantReconciliationFailure');
   });
 
   it('follows every valid assignment page and returns sorted unique grants', async () => {
@@ -377,10 +425,12 @@ describe('MicrosoftGraphClient', () => {
   });
 
   it.each([
-    ['assignment query denied', new Response('provider-secret', { status: 403 })],
-    ['assignment object malformed', json({ value: [{ appRoleId: 42, resourceId: RESOURCE_SP_ID }] })],
-    ['assignment body malformed', json({ value: 'not-an-array' })],
-  ])('returns complete proof but no partial grants when %s', async (_label, response) => {
+    // A 403 now tries the token fallback (#12085); this opaque test token
+    // cannot be decoded, so it stays unavailable at the token_claims stage.
+    ['assignment query denied', new Response('provider-secret', { status: 403 }), 'token_claims', 'graph_token_claims_invalid'],
+    ['assignment object malformed', json({ value: [{ appRoleId: 42, resourceId: RESOURCE_SP_ID }] }), 'assignments', 'graph_response_invalid'],
+    ['assignment body malformed', json({ value: 'not-an-array' }), 'assignments', 'graph_response_invalid'],
+  ])('returns complete proof but no partial grants when %s', async (_label, response, stage, code) => {
     const expected = routes();
     expected[2] = {
       path: `/v1.0/servicePrincipals/${APPLICATION_SP_ID}/appRoleAssignments`,
@@ -394,6 +444,7 @@ describe('MicrosoftGraphClient', () => {
       applicationId: APPLICATION_ID,
       organizationDisplayName: 'Contoso Ltd',
       observedGrants: null,
+      grantReconciliationFailure: { stage, code },
     });
   });
 
@@ -453,6 +504,372 @@ describe('MicrosoftGraphClient', () => {
       message: 'graph_request_invalid',
     });
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+// #12085: the Admin actions permission set has no Application.Read.All, so
+// Graph denies the appRoleAssignments read. The executor then falls back to the
+// roles claim of the app-only token it acquired itself (graph_token_only).
+describe('grant reconciliation fallback to the Graph token roles claim', () => {
+  const NOW = new Date('2026-11-18T12:00:00.000Z');
+  const NOW_SECONDS = Math.floor(NOW.getTime() / 1000);
+  const VALID_CLAIMS = {
+    aud: 'https://graph.microsoft.com',
+    tid: TENANT_ID,
+    appid: APPLICATION_ID,
+    idtyp: 'app',
+    exp: NOW_SECONDS + 3600,
+    roles: ['User.ReadWrite.All', 'Organization.Read.All'],
+  };
+
+  function jwt(claims: Record<string, unknown>): OpaqueAccessToken {
+    const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    return `${part({ alg: 'RS256', typ: 'JWT' })}.${part(claims)}.c2lnbmF0dXJl` as OpaqueAccessToken;
+  }
+
+  function deniedRoutes(assignmentsResponse: Response): Route[] {
+    return [
+      ...routes().slice(0, 2),
+      {
+        path: `/v1.0/servicePrincipals/${APPLICATION_SP_ID}/appRoleAssignments`,
+        response: assignmentsResponse,
+      },
+    ];
+  }
+
+  function tokenClient(expectedRoutes: Route[], accessToken: OpaqueAccessToken) {
+    const remaining = [...expectedRoutes];
+    const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      const expected = remaining.shift();
+      expect(expected, `unexpected Graph request ${url.href}`).toBeDefined();
+      expect(url.pathname).toBe(expected!.path);
+      expect(init).toMatchObject({ headers: { authorization: `Bearer ${accessToken}` } });
+      return typeof expected!.response === 'function' ? await expected!.response() : expected!.response;
+    });
+    const graph = createMicrosoftGraphClient(
+      { applicationId: APPLICATION_ID },
+      { fetch: fetch as typeof globalThis.fetch, now: () => NOW },
+    );
+    return { graph, fetch, assertComplete: () => expect(remaining).toEqual([]) };
+  }
+
+  const denied = () => new Response(
+    JSON.stringify({ error: { code: 'Authorization_RequestDenied', message: 'Insufficient privileges' } }),
+    { status: 403 },
+  );
+
+  it('falls back to the token roles claim when appRoleAssignments is denied (403)', async () => {
+    const accessToken = jwt(VALID_CLAIMS);
+    const { graph, fetch, assertComplete } = tokenClient(deniedRoutes(denied()), accessToken);
+
+    await expect(graph.probeTenant({ tenantId: TENANT_ID, accessToken })).resolves.toEqual({
+      tenantId: TENANT_ID,
+      applicationId: APPLICATION_ID,
+      organizationDisplayName: 'Contoso Ltd',
+      observedGrants: null,
+      graphTokenRoles: ['Organization.Read.All', 'User.ReadWrite.All'],
+    });
+    // No resource lookup: the Graph service principal read needs the same
+    // Application.Read.All grant whose absence put us here.
+    expect(fetch).toHaveBeenCalledTimes(3);
+    assertComplete();
+  });
+
+  it('falls back on a bare 403 with no Graph error body', async () => {
+    const accessToken = jwt(VALID_CLAIMS);
+    const { graph } = tokenClient(deniedRoutes(new Response('', { status: 403 })), accessToken);
+    const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+    expect(result.graphTokenRoles).toEqual(['Organization.Read.All', 'User.ReadWrite.All']);
+  });
+
+  it.each([
+    ['a 500', () => new Response('', { status: 500 }), 'graph_provider_rejected'],
+    ['a 503', () => new Response('', { status: 503 }), 'graph_provider_rejected'],
+    ['a 429', () => new Response('', { status: 429, headers: { 'retry-after': '5' } }), 'graph_throttled'],
+    ['a 401', () => new Response('', { status: 401 }), 'graph_provider_rejected'],
+    ['a 404', () => new Response('', { status: 404 }), 'graph_not_found'],
+    ['a license 403', () => new Response(
+      JSON.stringify({ error: { code: 'Authentication_RequestFromNonPremiumTenantOrB2CTenant' } }),
+      { status: 403 },
+    ), 'graph_license_required'],
+  ])('never falls back on %s: reconciliation stays unavailable', async (_label, response, code) => {
+    const accessToken = jwt(VALID_CLAIMS);
+    const { graph } = tokenClient(deniedRoutes(response()), accessToken);
+    const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+    expect(result.observedGrants).toBeNull();
+    expect(result).not.toHaveProperty('graphTokenRoles');
+    expect(result.grantReconciliationFailure).toEqual({ stage: 'assignments', code });
+  });
+
+  it('never falls back when a later assignment page is denied after the first was readable', async () => {
+    const accessToken = jwt(VALID_CLAIMS);
+    const assignmentPath = `/v1.0/servicePrincipals/${APPLICATION_SP_ID}/appRoleAssignments`;
+    const expected: Route[] = [
+      ...routes().slice(0, 2),
+      {
+        path: assignmentPath,
+        response: json({
+          value: [{ appRoleId: ROLE_ID, resourceId: RESOURCE_SP_ID }],
+          '@odata.nextLink': `https://graph.microsoft.com${assignmentPath}?$skiptoken=next`,
+        }),
+      },
+      { path: assignmentPath, response: denied() },
+    ];
+    const { graph, assertComplete } = tokenClient(expected, accessToken);
+    const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+    expect(result.observedGrants).toBeNull();
+    expect(result).not.toHaveProperty('graphTokenRoles');
+    expect(result.grantReconciliationFailure).toEqual({ stage: 'assignments', code: 'graph_permission_missing' });
+    assertComplete();
+  });
+
+  // #12085 (0.130.0 follow-up): the assignments read succeeded, Graph refused
+  // the Microsoft Graph service principal's role-list read. The executor
+  // resolves the role ids from the manifest's fixed Graph app-role ids and
+  // requires the token's roles claim to agree exactly. Anything it cannot
+  // match stays unavailable.
+  describe('resource lookup denied: manifest role ids cross-checked against the token', () => {
+    const USER_READWRITE_ID = '741f803b-c850-494e-b5df-cde7c675a1ca';
+    const ORGANIZATION_READ_ID = '498476ce-e0fe-48b0-b801-37ba7e2685c6';
+
+    function resourceDeniedRoutes(
+      assignments: Array<{ appRoleId: string; resourceId: string }>,
+      resourceResponse: Response = denied(),
+    ): Route[] {
+      const expected = routes({ assignments: { value: assignments } });
+      expected[3] = { ...expected[3]!, response: resourceResponse };
+      return expected;
+    }
+
+    const manifestAssignments = [
+      { appRoleId: USER_READWRITE_ID, resourceId: RESOURCE_SP_ID },
+      { appRoleId: ORGANIZATION_READ_ID, resourceId: RESOURCE_SP_ID },
+    ];
+
+    it('returns the inventory with manifest role names when ids and token roles agree', async () => {
+      const accessToken = jwt(VALID_CLAIMS);
+      const { graph, fetch, assertComplete } = tokenClient(resourceDeniedRoutes(manifestAssignments), accessToken);
+
+      await expect(graph.probeTenant({ tenantId: TENANT_ID, accessToken })).resolves.toEqual({
+        tenantId: TENANT_ID,
+        applicationId: APPLICATION_ID,
+        organizationDisplayName: 'Contoso Ltd',
+        observedGrants: [
+          { resourceApplicationId: GRAPH_APPLICATION_ID, appRoleId: ORGANIZATION_READ_ID, value: 'Organization.Read.All' },
+          { resourceApplicationId: GRAPH_APPLICATION_ID, appRoleId: USER_READWRITE_ID, value: 'User.ReadWrite.All' },
+        ],
+        resourceRolesFromManifest: true,
+      });
+      expect(fetch).toHaveBeenCalledTimes(4);
+      assertComplete();
+    });
+
+    it('reconciles the full manifest to active in exact mode', async () => {
+      const required = getM365PermissionProfile('customer-graph-actions').applicationPermissionAssignments!;
+      const accessToken = jwt({ ...VALID_CLAIMS, roles: required.map((grant) => grant.value) });
+      const { graph } = tokenClient(
+        resourceDeniedRoutes(required.map((grant) => ({ appRoleId: grant.appRoleId, resourceId: RESOURCE_SP_ID }))),
+        accessToken,
+      );
+      const reconciled = reconcileCustomerGraphActions(await graph.probeTenant({ tenantId: TENANT_ID, accessToken }));
+      expect(reconciled).toMatchObject({
+        outcome: 'active',
+        grantReconciliation: 'complete',
+        grantReconciliationMode: 'exact',
+        missingGrants: [],
+        unexpectedGrants: [],
+      });
+    });
+
+    it('reconciles a manifest subset that the token confirms to missing, not active', async () => {
+      const accessToken = jwt(VALID_CLAIMS);
+      const { graph } = tokenClient(resourceDeniedRoutes(manifestAssignments), accessToken);
+      const reconciled = reconcileCustomerGraphActions(await graph.probeTenant({ tenantId: TENANT_ID, accessToken }));
+      expect(reconciled).toMatchObject({ outcome: 'missing', grantReconciliationMode: 'exact' });
+    });
+
+    it('is unavailable when an assigned role id is not one of the manifest Graph role ids', async () => {
+      // ROLE_ID is Application.Read.All: a real Graph role, but not in the
+      // Admin actions manifest, so its name cannot be resolved without the
+      // refused read — even though the token names it.
+      const accessToken = jwt({ ...VALID_CLAIMS, roles: [...VALID_CLAIMS.roles, 'Application.Read.All'] });
+      const { graph } = tokenClient(
+        resourceDeniedRoutes([...manifestAssignments, { appRoleId: ROLE_ID, resourceId: RESOURCE_SP_ID }]),
+        accessToken,
+      );
+      const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+      expect(result.observedGrants).toBeNull();
+      expect(result).not.toHaveProperty('graphTokenRoles');
+      expect(result).not.toHaveProperty('resourceRolesFromManifest');
+      expect(result.grantReconciliationFailure).toEqual({ stage: 'resource_crosscheck', code: 'grant_role_unknown' });
+    });
+
+    it.each([
+      ['carries an extra Graph role', ['User.ReadWrite.All', 'Organization.Read.All', 'User.Read.All']],
+      ['lacks an assigned role', ['User.ReadWrite.All']],
+      ['names a different role', ['User.ReadWrite.All', 'MailboxSettings.ReadWrite']],
+      ['carries an empty roles claim', []],
+    ])('is unavailable when the token %s', async (_label, roles) => {
+      const accessToken = jwt({ ...VALID_CLAIMS, roles });
+      const { graph } = tokenClient(resourceDeniedRoutes(manifestAssignments), accessToken);
+      const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+      expect(result.observedGrants).toBeNull();
+      expect(result).not.toHaveProperty('resourceRolesFromManifest');
+      expect(result.grantReconciliationFailure).toEqual({
+        stage: 'resource_crosscheck',
+        code: 'graph_token_roles_mismatch',
+      });
+    });
+
+    it('is unavailable when the token has no roles claim at all', async () => {
+      const { roles: _roles, ...withoutRoles } = VALID_CLAIMS;
+      const accessToken = jwt(withoutRoles);
+      const { graph } = tokenClient(resourceDeniedRoutes(manifestAssignments), accessToken);
+      const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+      expect(result.observedGrants).toBeNull();
+      expect(result.grantReconciliationFailure).toEqual({
+        stage: 'resource_crosscheck',
+        code: 'graph_token_roles_mismatch',
+      });
+    });
+
+    it.each([
+      ['audience', { aud: 'https://outlook.office365.com' }],
+      ['tenant', { tid: '66666666-6666-4666-8666-666666666666' }],
+      ['client', { appid: '88888888-8888-4888-8888-888888888888' }],
+      ['expiry', { exp: NOW_SECONDS - 1 }],
+      ['delegated scope', { scp: 'User.Read' }],
+    ])('is unavailable when the token %s claim does not match', async (_label, override) => {
+      const accessToken = jwt({ ...VALID_CLAIMS, ...override });
+      const { graph } = tokenClient(resourceDeniedRoutes(manifestAssignments), accessToken);
+      const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+      expect(result.observedGrants).toBeNull();
+      expect(result.grantReconciliationFailure).toEqual({
+        stage: 'resource_crosscheck',
+        code: 'graph_token_claims_invalid',
+      });
+    });
+
+    it('is unavailable, without reading the second resource, when grants span two resources', async () => {
+      // A second resource is an assignment the exact check would flag. Without
+      // the role-list read it cannot be named, so it is never matched.
+      const accessToken = jwt(VALID_CLAIMS);
+      const expected = resourceDeniedRoutes([
+        ...manifestAssignments,
+        { appRoleId: SECOND_ROLE_ID, resourceId: SECOND_RESOURCE_SP_ID },
+      ]);
+      const { graph, fetch, assertComplete } = tokenClient(expected, accessToken);
+      const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+      expect(result.observedGrants).toBeNull();
+      expect(result.grantReconciliationFailure).toEqual({
+        stage: 'resource_crosscheck',
+        code: 'grant_resource_unresolved',
+      });
+      expect(fetch).toHaveBeenCalledTimes(4);
+      assertComplete();
+    });
+
+    it('stays unavailable when a later resource read is denied after an earlier one was readable', async () => {
+      const accessToken = jwt(VALID_CLAIMS);
+      const expected: Route[] = [
+        ...routes({
+          assignments: {
+            value: [
+              { appRoleId: ROLE_ID, resourceId: RESOURCE_SP_ID },
+              { appRoleId: SECOND_ROLE_ID, resourceId: SECOND_RESOURCE_SP_ID },
+            ],
+          },
+        }),
+        { path: `/v1.0/servicePrincipals/${SECOND_RESOURCE_SP_ID}`, response: denied() },
+      ];
+      const { graph, assertComplete } = tokenClient(expected, accessToken);
+      const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+      expect(result.observedGrants).toBeNull();
+      expect(result.grantReconciliationFailure).toEqual({ stage: 'resource', code: 'graph_permission_missing' });
+      assertComplete();
+    });
+
+    it.each([
+      ['a 500', () => new Response('', { status: 500 }), 'graph_provider_rejected'],
+      ['a 429', () => new Response('', { status: 429, headers: { 'retry-after': '5' } }), 'graph_throttled'],
+      ['a 401', () => new Response('', { status: 401 }), 'graph_provider_rejected'],
+      ['a 404', () => new Response('', { status: 404 }), 'graph_not_found'],
+      ['a license 403', () => new Response(
+        JSON.stringify({ error: { code: 'Authentication_RequestFromNonPremiumTenantOrB2CTenant' } }),
+        { status: 403 },
+      ), 'graph_license_required'],
+    ])('never cross-checks on %s from the resource read: reconciliation stays unavailable', async (_label, response, code) => {
+      const accessToken = jwt(VALID_CLAIMS);
+      const { graph } = tokenClient(resourceDeniedRoutes(manifestAssignments, response()), accessToken);
+      const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+      expect(result.observedGrants).toBeNull();
+      expect(result).not.toHaveProperty('resourceRolesFromManifest');
+      expect(result.grantReconciliationFailure).toEqual({ stage: 'resource', code });
+    });
+
+    it('still reports a hand-granted Application.Read.All as drift (the resource read then succeeds)', async () => {
+      const required = getM365PermissionProfile('customer-graph-actions').applicationPermissionAssignments!;
+      const accessToken = jwt(VALID_CLAIMS);
+      const assignments = [...required.map((grant) => grant.appRoleId), ROLE_ID]
+        .map((appRoleId) => ({ appRoleId, resourceId: RESOURCE_SP_ID }));
+      const { graph } = tokenClient(routes({
+        assignments: { value: assignments },
+        resource: {
+          appId: GRAPH_APPLICATION_ID,
+          appRoles: [
+            ...required.map((grant) => ({ id: grant.appRoleId, value: grant.value })),
+            { id: ROLE_ID, value: 'Application.Read.All' },
+          ],
+        },
+      }), accessToken);
+      const observation = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+      expect(observation).not.toHaveProperty('resourceRolesFromManifest');
+      expect(reconcileCustomerGraphActions(observation)).toMatchObject({
+        outcome: 'unexpected',
+        grantReconciliationMode: 'exact',
+        missingGrants: [],
+        unexpectedGrants: [{
+          resourceApplicationId: GRAPH_APPLICATION_ID,
+          appRoleId: ROLE_ID,
+          value: 'Application.Read.All',
+        }],
+      });
+    });
+  });
+
+  it.each([
+    ['audience', { aud: 'https://outlook.office365.com' }],
+    ['tenant', { tid: '66666666-6666-4666-8666-666666666666' }],
+    ['client', { appid: '88888888-8888-4888-8888-888888888888' }],
+    ['expiry', { exp: NOW_SECONDS - 1 }],
+  ])('is unavailable, not active, when the token %s claim does not match', async (_label, override) => {
+    const accessToken = jwt({ ...VALID_CLAIMS, ...override });
+    const { graph } = tokenClient(deniedRoutes(denied()), accessToken);
+    const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+    expect(result.observedGrants).toBeNull();
+    expect(result).not.toHaveProperty('graphTokenRoles');
+    expect(result.grantReconciliationFailure).toEqual({ stage: 'token_claims', code: 'graph_token_claims_invalid' });
+  });
+
+  it('is unavailable when the token cannot be decoded at all', async () => {
+    const accessToken = 'not-a-jwt' as OpaqueAccessToken;
+    const { graph } = tokenClient(deniedRoutes(denied()), accessToken);
+    const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+    expect(result.observedGrants).toBeNull();
+    expect(result.grantReconciliationFailure).toEqual({ stage: 'token_claims', code: 'graph_token_claims_invalid' });
+  });
+
+  it('keeps the exact inventory when it is readable, even if the token would also decode', async () => {
+    const accessToken = jwt({ ...VALID_CLAIMS, roles: ['Something.Else.All'] });
+    const { graph } = tokenClient(routes(), accessToken);
+    const result = await graph.probeTenant({ tenantId: TENANT_ID, accessToken });
+    expect(result).not.toHaveProperty('graphTokenRoles');
+    expect(result.observedGrants).toEqual([{
+      resourceApplicationId: GRAPH_APPLICATION_ID,
+      appRoleId: ROLE_ID,
+      value: 'Application.Read.All',
+    }]);
   });
 });
 

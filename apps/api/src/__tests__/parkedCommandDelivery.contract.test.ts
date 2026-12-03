@@ -240,6 +240,13 @@ const CLASSIFICATION: Record<string, Classification> = {
   'routes/tunnels.ts': { kind: 'remote_gated', reason: REMOTE_REASON },
   'routes/tunnelHttpCore.ts': { kind: 'remote_gated', reason: REMOTE_REASON },
   'routes/remote/sessions.ts': { kind: 'remote_gated', reason: REMOTE_REASON },
+  // #11931: the operator End shared by POST /remote/sessions/:id/end and the
+  // viewer-token POST /desktop-ws/:id/viewer/end. The remote-access gate lives
+  // in those two callers; this file only pushes the rowless stop_desktop.
+  'services/remoteSessionOperatorEnd.ts': {
+    kind: 'socket_only',
+    reason: 'Rowless stop_desktop push (agent socket or relay) for a session its remote-access-gated caller already ended',
+  },
 
   // --- socket_only: rowless probes over the live socket ---------------------
   'jobs/discoveryWorker.ts': { kind: 'socket_only', reason: SOCKET_ONLY_REASON },
@@ -402,8 +409,21 @@ const GUARDS: Array<{ name: string; file: string; anchor: string; markers: strin
   {
     name: 'the socket send primitive refuses non-removal commands for a parked connection',
     file: 'routes/agentWs.ts',
-    anchor: 'export function sendCommandToAgent(',
+    anchor: 'function commandSendRefusal(',
     markers: ['conn.parked', 'isParkedDeliverableCommandType('],
+  },
+  {
+    name: 'the ordinary socket send consults the shared send refusal',
+    file: 'routes/agentWs.ts',
+    anchor: 'export function sendCommandToAgent(',
+    markers: ['commandSendRefusal(conn, command)'],
+  },
+  {
+    // W03b (#12956): the one-shot send of an unattended Wisp attempt.
+    name: 'the one-shot socket send consults the shared send refusal',
+    file: 'routes/agentWs.ts',
+    anchor: 'export function sendCommandToAgentOnce(',
+    markers: ['commandSendRefusal(conn, command)'],
   },
   {
     name: 'the single-row push claim hands the device org type to the shared claim-time eligibility (which cancels non-removal rows for a parked device)',

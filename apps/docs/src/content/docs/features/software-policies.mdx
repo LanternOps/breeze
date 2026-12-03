@@ -203,13 +203,19 @@ This flag is only meaningful for allowlist policies. Blocklist policies implicit
 
 ## Multiple policies on one device
 
-Software-policy links are additive. A configuration policy can link several software policies, and a device evaluates the union of links from every matching partner, organization, site, group, and device assignment, including inherited links, plus policies that explicitly target it. Duplicate references are evaluated once. Assignment role and OS filters still apply. Partner-owned and organization-owned policies can apply together; compliance and audit records remain per policy and belong to the device's organization.
+Configuration-policy assignments determine which software policies reach a device. By default, the most specific matching configuration-policy assignment supplies its software policy. Existing assignments keep that behavior when you upgrade.
 
-For example, link a required-app allowlist with `allowUnknown: true`, enforcement and auto-install enabled, alongside a blocklist with enforcement and auto-uninstall enabled. Missing catalog apps are installed, prohibited apps are removed, and other installed software is left alone. Inventory **Approve**, **Deny**, and **Clear** continue to maintain the organization's separate Default Allowlist and Default Blocklist; another configuration policy does not suppress either list.
+An organization can opt in to additive software policies. Devices then evaluate the software-policy links from every matching partner, organization, site, group, and device assignment, including inherited links. Assignment role and OS filters still apply, and Breeze evaluates duplicate references once. Compliance and audit records remain per policy and belong to the device's organization.
 
-**Blocklist wins app conflicts**, regardless of assignment specificity or either software policy's priority. When a required rule overlaps a blocklist rule in app identity and version range, the entire overlapping requirement is conservatively excluded from allowlist missing-app compliance and automatic installation, so the two remediation loops do not repeatedly install and uninstall it. Installed prohibited software remains a blocklist violation. Audit policies do not override allowlists or blocklists. Enforcement, grace periods, cooldowns, and the existing MFA and `devices.execute` permission requirements for arming auto-install remain unchanged.
+For example, link a required-app allowlist with `allowUnknown: true`, enforcement and auto-install enabled, alongside a blocklist with enforcement and auto-uninstall enabled. Missing catalog apps can be installed and prohibited apps can be removed. Inventory **Approve**, **Deny**, and **Clear** maintain the organization's separate Default Allowlist and Default Blocklist, both of which can apply to the same devices after activation.
 
-The Software Policy tab lists all linked policies. Effective Configuration names each applying software policy. Other feature types continue to use closest-wins resolution.
+An explicit block wins when rules conflict. A matching blocklist rule excludes an overlapping requirement from missing-app compliance and automatic installation. Installed prohibited software still counts as a blocklist violation. Strict allowlists check unknown apps against the union of applicable allow rules, so an app allowed by one policy cannot be removed as unknown by another. For executable rules, PAM also gives explicit blocks precedence.
+
+### Review and enable additive software policies
+
+1. Select the organization and open **Software → Policies → Review additive software policies**. This option requires organization write, device read and execute, and PAM policy management permissions across the organization. Activation requires MFA.
+2. Review the counts and affected devices. The preview shows additional policies, changes to automatic install and uninstall eligibility, and changes to PAM decisions for observed executable requests. It also flags potentially overlapping executable rules, which can affect future requests.
+3. Choose **Enable additive software policies** to apply the new rules to this organization. If the preview expires or its inputs change, reload it before enabling. The device's **Configuration** tab lists the software policies that apply.
 
 ## Violation Detection
 
@@ -218,11 +224,11 @@ The Software Policy tab lists all linked policies. Effective Configuration names
 <Steps>
 1. **Policy evaluation is scheduled** -- either automatically (every 15 minutes via BullMQ repeatable job) or on-demand via `POST /software-policies/:id/check`.
 
-2. **Target devices are resolved** -- The worker determines which devices are subject to the policy. Devices can be targeted explicitly via `targetIds` or resolved through configuration policy assignments.
+2. **Target devices are resolved** -- The worker determines which devices are subject to the policy. Targets are resolved through configuration-policy assignments.
 
 3. **Software inventory is loaded** -- For each target device, the worker retrieves the current software inventory from the `software_inventory` database table.
 
-4. **Rules are evaluated** -- Each installed software item is compared against the policy's rules. For blocklist policies, any match is a violation. For allowlist policies, any item not covered by a rule is a violation (unless `allowUnknown` is true).
+4. **Rules are evaluated** -- Each installed software item is compared against the policy's rules. For blocklist policies, any match is a violation. A strict allowlist flags items outside the applicable allow rules. With additive evaluation enabled, the unknown-app check uses the union of applicable allow rules.
 
 5. **Compliance status is upserted** -- Results are written to the `software_compliance_status` table. Each device gets a per-policy record with status `compliant` or `violation`, the list of violations, and timestamps.
 

@@ -16,11 +16,15 @@ import (
 	"github.com/breeze-rmm/agent/internal/authstate"
 	"github.com/breeze-rmm/agent/internal/httputil"
 	"github.com/breeze-rmm/agent/internal/secmem"
+	"github.com/breeze-rmm/agent/pkg/httpguard"
 )
 
 const (
-	// DefaultEndpointBase is the default server path for agent workspace-index
-	// operations. ClientConfig.EndpointBase can override it.
+	// DefaultEndpointBase is the server path prefix for agent workspace-index
+	// operations. The default base is this prefix plus the path-escaped agent
+	// ID (/api/v1/workspace/agent/{agentId}): the extension gateway reads the
+	// segment after it as the agent ID to authenticate (#12690).
+	// ClientConfig.EndpointBase overrides the whole base, ID included.
 	DefaultEndpointBase = "/api/v1/workspace/agent"
 
 	maxErrorBodyBytes = 64 * 1024
@@ -37,9 +41,25 @@ var (
 	ErrRunConflict     = errors.New("workspace index run conflict")
 	ErrBatchTooLarge   = errors.New("workspace index batch too large")
 	ErrAuthUnavailable = errors.New("workspace index request skipped while authentication is unavailable")
+	// ErrUnavailable marks a crawl-config answer unlikely to change within a
+	// minute: any 503 (typically the module is loaded but disabled, or a
+	// proxy is shedding load) or any 403 (typically the device is parked,
+	// quarantined or draining). The loop backs off instead of asking again
+	// each minute (#12713). The first refusal leaves running crawls and
+	// watchers alone; a later consecutive refusal stops them once the run of
+	// refusals is at least 30 minutes old (#12727, unavailableStopGrace).
+	// Either way, a device whose state is cleared may wait up to that
+	// back-off before indexing resumes. A 401 is not in this set; it
+	// stays an auth failure on the shared monitor.
+	ErrUnavailable = errors.New("workspace index unavailable")
 	// ErrNoServerURL names a wiring bug — the ServerURL provider is unset or
 	// returned empty — so it can't masquerade as a transport failure.
 	ErrNoServerURL = errors.New("workspace index client has no server URL (ServerURL provider unset or empty)")
+	// ErrNoAgentID names a wiring bug — no AgentID and no explicit
+	// EndpointBase — instead of sending requests to a base without the agent
+	// ID, which the server rejects as 401 and counts on the shared auth
+	// monitor (#12690).
+	ErrNoAgentID = errors.New("workspace index client has no agent ID and no endpoint base")
 )
 
 // HTTPError describes a non-successful server response. Body is capped at 64
@@ -47,6 +67,11 @@ var (
 type HTTPError struct {
 	StatusCode int
 	Body       string
+	// RetryAfter is the Retry-After (seconds or HTTP-date) of any non-2xx
+	// answer, capped at unavailableRetryAfterCeiling. Zero means no hint:
+	// absent, malformed, negative or past. "Retry-After: 0" reads as unavailableRetryAfterFloor
+	// (see parseConfigPollRetryAfter). Only the ErrUnavailable back-off reads it.
+	RetryAfter time.Duration
 }
 
 func (e *HTTPError) Error() string {
@@ -63,7 +88,13 @@ type ClientConfig struct {
 	// promotion after failover (#2323) is visible to every request. A copied
 	// cfg.ServerURL kept uploading to a dead primary for the process lifetime
 	// (#2423).
-	ServerURL    func() string
+	ServerURL func() string
+	// AgentID builds the default endpoint base. A copied string, read once at
+	// startup like the UniFi collector, log shipper and WebSocket client do.
+	AgentID string
+	// EndpointBase, when set, is used as the whole base (it must already
+	// carry the agent ID). Empty means DefaultEndpointBase + "/" + AgentID;
+	// empty with no AgentID makes every call fail with ErrNoAgentID.
 	EndpointBase string
 	AuthToken    *secmem.SecureString
 	HTTPClient   *http.Client
@@ -81,11 +112,13 @@ type Client struct {
 
 // NewClient creates a workspace-index API client.
 func NewClient(cfg ClientConfig) *Client {
+	// An empty base with no agent ID stays empty; do() then fails every
+	// request with ErrNoAgentID rather than calling the ID-less path.
 	endpointBase := strings.TrimRight(cfg.EndpointBase, "/")
-	if endpointBase == "" {
-		endpointBase = DefaultEndpointBase
+	if endpointBase == "" && cfg.AgentID != "" {
+		endpointBase = DefaultEndpointBase + "/" + url.PathEscape(cfg.AgentID)
 	}
-	if !strings.HasPrefix(endpointBase, "/") {
+	if endpointBase != "" && !strings.HasPrefix(endpointBase, "/") {
 		endpointBase = "/" + endpointBase
 	}
 
@@ -95,7 +128,7 @@ func NewClient(cfg ClientConfig) *Client {
 	}
 	clientCopy := *httpClient
 	clientCopy.Timeout = requestTimeout
-	clientCopy.CheckRedirect = refuseUntrustedRedirect
+	clientCopy.CheckRedirect = httpguard.RefuseUntrustedRedirect
 
 	// A nil provider is a wiring bug. Keep the client constructible (callers
 	// don't handle an error here) but never let it degrade into a scheme-less
@@ -122,7 +155,11 @@ func (c *Client) FetchConfig(ctx context.Context) (*CrawlConfig, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if err := c.checkResponse(resp, ErrModuleAbsent, http.StatusNotFound); err != nil {
+	sentinel, sentinelStatus := ErrModuleAbsent, http.StatusNotFound
+	if isUnavailableStatus(resp.StatusCode) {
+		sentinel, sentinelStatus = ErrUnavailable, resp.StatusCode
+	}
+	if err := c.checkResponse(resp, sentinel, sentinelStatus); err != nil {
 		return nil, err
 	}
 
@@ -240,6 +277,9 @@ func (c *Client) PostEvents(ctx context.Context, sourceID string, upserts []Entr
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body []byte, retryBatch bool) (*http.Response, error) {
+	if c.endpointBase == "" {
+		return nil, ErrNoAgentID
+	}
 	if c.authMonitor != nil && c.authMonitor.ShouldSkip() {
 		return nil, ErrAuthUnavailable
 	}
@@ -330,7 +370,11 @@ func (c *Client) checkResponse(resp *http.Response, sentinel error, sentinelStat
 	if token != "" {
 		body = strings.ReplaceAll(body, token, "[REDACTED]")
 	}
-	httpErr := &HTTPError{StatusCode: resp.StatusCode, Body: body}
+	httpErr := &HTTPError{
+		StatusCode: resp.StatusCode,
+		Body:       body,
+		RetryAfter: parseConfigPollRetryAfter(resp.Header, time.Now()),
+	}
 	if readErr != nil {
 		httpErr.Body = "unable to read error response"
 	}
@@ -346,18 +390,4 @@ func isRetryableStatus(status int) bool {
 		status == http.StatusBadGateway ||
 		status == http.StatusServiceUnavailable ||
 		status == http.StatusGatewayTimeout
-}
-
-func refuseUntrustedRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) == 0 {
-		return nil
-	}
-	previous := via[len(via)-1]
-	if !strings.EqualFold(req.URL.Hostname(), previous.URL.Hostname()) {
-		return fmt.Errorf("refusing redirect from host %s to untrusted host %s during credentialed request", previous.URL.Hostname(), req.URL.Hostname())
-	}
-	if previous.URL.Scheme == "https" && req.URL.Scheme != "https" {
-		return fmt.Errorf("refusing https-to-%s downgrade redirect to %s during credentialed request", req.URL.Scheme, req.URL.Hostname())
-	}
-	return nil
 }

@@ -2,7 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Loader2, RefreshCw } from 'lucide-react';
-import { OEM_CATEGORIES, type OemCategory, type OemLane, type OemOutcome } from '@breeze/shared';
+import {
+  isOemToolConfigErrorCode,
+  OEM_CATEGORIES,
+  type OemCategory,
+  type OemLane,
+  type OemOutcome,
+  type OemToolConfigErrorCode,
+} from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import {
@@ -13,6 +20,8 @@ import {
   type OemRunItem,
   type OemRunView,
   type OemStatusView,
+  OEM_OBSERVE_TOOL_NAMES,
+  type OemObservationView,
 } from './vendorUpdatesApi';
 import '../../lib/i18n';
 
@@ -99,8 +108,51 @@ function outcomeLabel(outcome: OemOutcome, t: DevicesT): string {
   }
 }
 
+/**
+ * The agent refused because the vendor tool is not configured as the lane requires (#12267:
+ * not in manual-updates mode). It arrives as `tool_unavailable`, whose own copy would send the
+ * tech after a missing tool, so these codes get their own.
+ */
+function toolConfigLabel(code: OemToolConfigErrorCode, t: DevicesT): string {
+  switch (code) {
+    case 'vendor_schedule_not_manual':
+      return t('vendorUpdates.toolConfigOutcome.notManual');
+    case 'vendor_schedule_policy_not_manual':
+      return t('vendorUpdates.toolConfigOutcome.policyNotManual');
+    case 'vendor_schedule_unreadable':
+      return t('vendorUpdates.toolConfigOutcome.unreadable');
+    case 'vendor_schedule_policy_unknown':
+      return t('vendorUpdates.toolConfigOutcome.policyUnknown');
+    case 'vendor_tool_not_installed':
+      return t('vendorUpdates.toolConfigOutcome.toolNotInstalled');
+  }
+}
+
+function toolConfigHelp(code: OemToolConfigErrorCode, t: DevicesT): string {
+  switch (code) {
+    case 'vendor_schedule_not_manual':
+      return t('vendorUpdates.toolConfigHelp.notManual');
+    case 'vendor_schedule_policy_not_manual':
+      return t('vendorUpdates.toolConfigHelp.policyNotManual');
+    case 'vendor_schedule_unreadable':
+      return t('vendorUpdates.toolConfigHelp.unreadable');
+    case 'vendor_schedule_policy_unknown':
+      return t('vendorUpdates.toolConfigHelp.policyUnknown');
+    case 'vendor_tool_not_installed':
+      return t('vendorUpdates.toolConfigHelp.toolNotInstalled');
+  }
+}
+
+/** A run's outcome, named by its tool-config refusal when it has one. */
+function runOutcomeLabel(outcome: OemOutcome, errorCode: string | null, t: DevicesT): string {
+  return outcome === 'tool_unavailable' && isOemToolConfigErrorCode(errorCode)
+    ? toolConfigLabel(errorCode, t)
+    : outcomeLabel(outcome, t);
+}
+
 /** What to do next. Nothing for an outcome that needs nothing. */
-function outcomeHelp(outcome: OemOutcome, t: DevicesT): string | null {
+function outcomeHelp(outcome: OemOutcome, errorCode: string | null, t: DevicesT): string | null {
+  if (outcome === 'tool_unavailable' && isOemToolConfigErrorCode(errorCode)) return toolConfigHelp(errorCode, t);
   switch (outcome) {
     case 'partial':
       return t('vendorUpdates.outcomeHelp.partial');
@@ -151,15 +203,56 @@ function itemResultLabel(result: OemRunItem['result'], t: DevicesT): string {
   }
 }
 
+function observationVerdict(observation: OemObservationView, t: DevicesT): string {
+  const vendor = OEM_VENDOR_NAMES[observation.lane as OemLane] ?? observation.lane;
+  switch (observation.verdict) {
+    case 'observed':
+      return t('vendorUpdates.history.observedVerdict.observed', { vendor });
+    case 'observed_with_errors':
+      return t('vendorUpdates.history.observedVerdict.observedWithErrors', { vendor });
+    case 'platform_unsupported':
+      return t('vendorUpdates.history.observedVerdict.platformUnsupported', { vendor });
+    case 'invalid':
+      return t('vendorUpdates.history.observedVerdict.invalid', { vendor });
+  }
+}
+
+/** A read-only observation (vendor canary): what was found, never an install. */
+function ObservationRow({ run, who, t }: { run: OemRunView; who: string; t: DevicesT }) {
+  const observation = run.observation ?? null;
+  const tools = observation?.tools.map((name) => OEM_OBSERVE_TOOL_NAMES[name] ?? name) ?? [];
+  return (
+    <li data-testid={`vendor-updates-run-${run.commandId}`} data-kind="observe" className="px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <span className="font-medium">{t('vendorUpdates.history.observed')}</span>
+        <span className="text-xs text-muted-foreground">
+          {formatDateTime(run.createdAt)} · {who}
+        </span>
+      </div>
+      {observation && (
+        <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+          <li data-testid="vendor-updates-observation-verdict">{observationVerdict(observation, t)}</li>
+          <li data-testid="vendor-updates-observation-tools">
+            {tools.length > 0
+              ? t('vendorUpdates.history.observedTools', { tools: tools.join(', ') })
+              : t('vendorUpdates.history.observedNoTools')}
+          </li>
+        </ul>
+      )}
+    </li>
+  );
+}
+
 function RunRow({ run, t }: { run: OemRunView; t: DevicesT }) {
   const who = run.trigger === 'scheduled'
     ? t('vendorUpdates.history.bySchedule')
     : run.actor?.name || run.actor?.email || t('vendorUpdates.history.byUnknown');
+  if (run.kind === 'observe') return <ObservationRow run={run} who={who} t={t} />;
   return (
     <li data-testid={`vendor-updates-run-${run.commandId}`} className="px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <span className="font-medium">
-          {run.outcome ? outcomeLabel(run.outcome, t) : t('vendorUpdates.history.noResult')}
+          {run.outcome ? runOutcomeLabel(run.outcome, run.errorCode, t) : t('vendorUpdates.history.noResult')}
         </span>
         <span className="text-xs text-muted-foreground">
           {formatDateTime(run.createdAt)} · {who}
@@ -235,8 +328,9 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
     }
     setView(result.view);
     setPhase('ready');
-    // No run on record means no history to ask for.
-    if (result.view.status) {
+    // No run on record means no history to ask for, unless Run Now observes here:
+    // observations write no status row.
+    if (result.view.status || result.view.observe) {
       await loadHistory();
     } else {
       historyRead.current += 1;
@@ -300,10 +394,11 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
   }
 
   const { displayState, lane, status, gates } = view;
+  const hasHistory = Boolean(status) || view.observe === true;
   if (!lane && !status) return null;
 
   const vendor = (lane ?? status?.lane) ? OEM_VENDOR_NAMES[(lane ?? status?.lane) as OemLane] : '';
-  const help = status?.lastOutcome ? outcomeHelp(status.lastOutcome, t) : null;
+  const help = status?.lastOutcome ? outcomeHelp(status.lastOutcome, status.lastErrorCode, t) : null;
   const pageEnd = Math.min(offset + runs.length, total);
 
   return (
@@ -336,7 +431,7 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
           <h4 className="text-sm font-semibold">{t('vendorUpdates.lastRunHeading')}</h4>
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted-foreground">{t('vendorUpdates.outcomeLabel')}</dt>
-            <dd>{status.lastOutcome ? outcomeLabel(status.lastOutcome, t) : t('vendorUpdates.noOutcomeYet')}</dd>
+            <dd>{status.lastOutcome ? runOutcomeLabel(status.lastOutcome, status.lastErrorCode, t) : t('vendorUpdates.noOutcomeYet')}</dd>
             {status.lastErrorCode && (
               <>
                 <dt className="text-muted-foreground">{t('vendorUpdates.errorCodeLabel')}</dt>
@@ -399,7 +494,7 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
         </p>
       )}
 
-      {status && runs.length > 0 && (
+      {hasHistory && runs.length > 0 && (
         <div data-testid="vendor-updates-history" className="mt-4">
           <h4 className="text-sm font-semibold">{t('vendorUpdates.history.heading')}</h4>
           <ul className="mt-2 divide-y rounded-md border">

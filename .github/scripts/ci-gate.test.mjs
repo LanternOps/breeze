@@ -1,18 +1,31 @@
 // W02b (#10746): the gate's verdict core. Base revision decides, API results are
 // the evidence, and nothing from the candidate tree is ever executed.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync as execFileSyncUnbounded } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
-import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { after, test as nodeTest } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import * as gate from './ci-gate.mjs';
+import * as thin from './ci-gate-thin.mjs';
 import { evaluateIf, policyDigest } from './queue-selection.mjs';
+import * as queueSelection from './queue-selection.mjs';
+import * as n3 from './thin-queue-n3.mjs';
 
 const REPO_ROOT = normalize(join(dirname(fileURLToPath(import.meta.url)), '../..'));
 const realCi = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+
+// #12058: a hung self-test once held a merge-queue entry for the whole gate
+// deadline with the hung test unnamed. Every test gets a timeout, and every child
+// a kill timeout, so a hang fails in minutes and the failure names its test.
+// (A synchronous child is the case a test timeout cannot interrupt.)
+const TEST_TIMEOUT_MS = 120_000;
+const CHILD_TIMEOUT_MS = 90_000;
+const test = (name, fn, options = {}) => nodeTest(name, { timeout: TEST_TIMEOUT_MS, ...options }, fn);
+const execFileSync = (command, args, options = {}) =>
+  execFileSyncUnbounded(command, args, { timeout: CHILD_TIMEOUT_MS, killSignal: 'SIGKILL', ...options });
 
 const temps = [];
 after(() => temps.forEach(dir => rmSync(dir, { recursive: true, force: true })));
@@ -446,7 +459,7 @@ const applyHeadEdit = (ci, edit) => {
   return out;
 };
 const contextOf = (f, over = {}) => ({
-  flags: f.flags, mobile: f.mobile, event: 'merge_group',
+  flags: f.flags, mobile: f.mobile, event: 'merge_group', thinSkip: f.thin_skip ?? [],
   aggregator: gate.extractAggregator(snapshot(f.base_ci)), headCi: applyHeadEdit(snapshot(f.head_ci), f.head_ci_edit), ...over });
 const judgeIo = gate.createGateIO({ cwd: REPO_ROOT, env: { PATH: process.env.PATH } });
 const judge = (f, jobs = f.jobs, over = {}) => gate.judge(judgeIo, contextOf(f, over), jobs);
@@ -542,16 +555,42 @@ test('verdict: a gate error is a fail with its reason, never a throw', () => {
 const GREEN = fixtures['path-gated-rust-false'];
 const RED = fixtures['failed-shard'];
 const sha = n => n.toString(16).padStart(40, 'a');
-function fakeReplay(samples, { unfetchable = new Set(), oracle = {}, apiDown = new Set(), seen = [] } = {}) {
+// A W05 gate run for sample i has id GATE_RUN_BASE + i, under an unlisted workflow id
+// unless the sample says otherwise; its selection binds to that sample's shas.
+const GATE_RUN_BASE = 5000;
+const LISTED_REPLAY_GATE_ID = 11;
+function fakeReplay(samples, { unfetchable = new Set(), oracle = {}, apiDown = new Set(), seen = [], gates = {} } = {}) {
   const runs = samples.map((s, i) => ({ id: 1000 + i, event: 'merge_group', path: '.github/workflows/ci.yml', status: 'completed',
     conclusion: s.cancelled ? 'cancelled' : s.fixture.ci_success, run_attempt: 1, head_sha: sha(2 * i + 1),
     head_branch: `gh-readonly-queue/main/pr-${500 + i}-${sha(2 * i + 2)}` }));
+  const gateSelection = i => ({ schema: 1, repository: 'o/r', head_sha: runs[i].head_sha, base_sha: sha(2 * i + 2),
+    head_ref: `refs/heads/${runs[i].head_branch}`, policy_digest: null, gate_run: GATE_RUN_BASE + i, gate_attempt: 1, source_attempt: 1,
+    mode: 'thin', reason: '', thin_skip: ['test-web'], would_skip: ['test-web'], thin_queue: 'enforce', ...gates[i].selection });
   const calls = [];
   const io = {
     gh: args => {
       calls.push(args.join(' '));
       const endpoint = args[1];
       let match;
+      if (/^repos\/o\/r\/actions\/workflows\?/.test(endpoint)) {
+        return JSON.stringify([{ workflows: [{ id: LISTED_REPLAY_GATE_ID, path: '.github/workflows/ci-gate.yml' }, { id: 12, path: '.github/workflows/ci.yml' }] }]);
+      }
+      if ((match = endpoint.match(/^repos\/o\/r\/actions\/runs\?event=merge_group&head_sha=([a-f\d]{40})&/))) {
+        const i = runs.findIndex(run => run.head_sha === match[1]);
+        const g = gates[i];
+        return JSON.stringify({ workflow_runs: g ? [{ id: GATE_RUN_BASE + i, path: '.github/workflows/ci-gate.yml', event: 'merge_group',
+          head_sha: match[1], workflow_id: g.workflowId ?? 99 }] : [] });
+      }
+      if ((match = endpoint.match(/runs\/(\d+)\/artifacts/)) && Number(match[1]) >= GATE_RUN_BASE) {
+        const g = gates[Number(match[1]) - GATE_RUN_BASE];
+        return JSON.stringify([{ artifacts: g?.selection ? [{ name: 'ci-gate-selection-attempt-1', expired: !!g.expired }] : [] }]);
+      }
+      if (args[0] === 'run' && args[1] === 'download' && Number(args[2]) >= GATE_RUN_BASE) {
+        const i = Number(args[2]) - GATE_RUN_BASE;
+        writeFileSync(join(args[args.indexOf('--dir') + 1], 'ci-gate-selection.json'), gates[i].corrupt ? '{"truncated":' : JSON.stringify(gateSelection(i)));
+        return '';
+      }
+      if ((match = endpoint.match(/^repos\/o\/r\/actions\/runs\/(\d+)$/))) return JSON.stringify(runs[Number(match[1]) - 1000]);
       if ((match = endpoint.match(/workflows\/ci\.yml\/runs\?.*page=(\d+)/))) {
         const page = Number(match[1]);
         return JSON.stringify({ total_count: runs.length, workflow_runs: runs.slice((page - 1) * 100, page * 100) });
@@ -592,7 +631,7 @@ function fakeReplay(samples, { unfetchable = new Set(), oracle = {}, apiDown = n
     if (s.throws) throw new gate.GateError(s.throws);
     return { ...contextOf(s.fixture), ...s.over };
   };
-  return { io, calls, runs, run: opts => gate.replay(io, { repository: 'o/r', limit: 50, minEvaluated: 15, widenTo: 200, prepare, ...opts }) };
+  return { io, calls, runs, prepare, run: opts => gate.replay(io, { repository: 'o/r', limit: 50, minEvaluated: 15, widenTo: 200, prepare, ...opts }) };
 }
 const sample = (fixture, over = {}) => ({ fixture, jobs: fixture.jobs, ...over });
 
@@ -730,7 +769,8 @@ test('verdict: end to end, a candidate that drops a job from its own ci-success 
   const base = gate.verdict(r.io, { baseSha: r.base, headSha: r.head, apiJobs: jobs, event: 'merge_group' });
   assert.equal(base.flags.api, 'true');
   assert.deepEqual(base.policyPaths, ['.github/workflows/ci.yml']);
-  assert.deepEqual([base.verdict, base.reason], ['fail', 'required_jobs_failed:test-shared']);
+  // A skipped thinnable job nothing listed: a selection fault, not a test failure (W05a).
+  assert.deepEqual([base.verdict, base.reason], ['fail', 'thin_skip_unjustified:test-shared']);
   // Control: the same jobs with test-shared run pass.
   const ran = jobs.map(job => job.name === 'Test Shared' ? { ...job, conclusion: 'success' } : job);
   assert.equal(gate.verdict(r.io, { baseSha: r.base, headSha: r.head, apiJobs: ran, event: 'merge_group' }).verdict, 'pass');
@@ -799,7 +839,7 @@ test('ci-gate-replay: dispatch-only, read-only, full history, never in ci-succes
 });
 
 test('lint registers the gate suite', () => {
-  assert.match(ciJob('lint'), /^        run: node --test \.github\/scripts\/ci-gate\.test\.mjs$/m);
+  assert.match(ciJob('lint'), /^        run: node --test --test-timeout=\d+ \.github\/scripts\/ci-gate\.test\.mjs$/m);
 });
 
 test('replay: the oracle is compared, and a difference is reported as a disagreement', () => {
@@ -1011,7 +1051,7 @@ test('verify: exactly one ci-gate line, with every field in order, and exit 0 on
   const io = verifyIo();
   assert.equal(runVerify(io), 0);
   assert.deepEqual(gateLines(io), [`ci-gate: verdict=pass reason=required_jobs_passed event=merge_group base=${BASE_SHA} head=${HEAD_SHA} ` +
-    'ci_run=77 attempt=3 policy_paths=[] flags={"code":"true","rust":"false"} oracle=absent']);
+    'ci_run=77 attempt=3 policy_paths=[] flags={"code":"true","rust":"false"} oracle=absent thin=0']);
 });
 
 test('verify: exits non-zero on every verdict other than pass', () => {
@@ -1050,7 +1090,7 @@ test('verify: pins itself by ancestry, before waiting for anything', () => {
   assert.equal(waited, false);
   assert.match(gateLines(io)[0], /^ci-gate: verdict=fail reason=not_pinned /);
   const ancestry = io.gitCalls.find(args => args[0] === 'merge-base');
-  assert.deepEqual(ancestry, ['merge-base', '--is-ancestor', WORKFLOW_SHA, 'origin/main']);
+  assert.deepEqual(ancestry, ['merge-base', '--is-ancestor', WORKFLOW_SHA, 'refs/remotes/origin/main']);
   // An unusable sha cannot be ancestry-checked at all.
   const bad = verifyIo();
   assert.equal(runVerify(bad, { env: { GITHUB_WORKFLOW_SHA: '' } }), 1);
@@ -1080,7 +1120,7 @@ test('verify: an unfetchable candidate commit logs which one and why', () => {
   } });
   assert.equal(runVerify(io), 1);
   assert.match(gateLines(io)[0], /reason=base_unreadable /);
-  const detail = io.all().find(line => line.startsWith('ci-gate-detail:'));
+  const detail = io.all().find(line => line.startsWith('ci-gate-detail:') && !line.includes('selection unusable'));
   assert.ok(detail.includes(`head ${HEAD_SHA}`), detail);
   assert.match(detail, /upload-pack: not our ref/);
 });
@@ -1151,24 +1191,24 @@ test('verify: text the candidate controls cannot forge a line or a workflow comm
 test('verify: oracle disagreement is a warning and never changes the verdict', () => {
   const io = verifyIo({ oracle: { lint: { result: 'failure', outputs: {} } } });
   assert.equal(runVerify(io), 0);
-  assert.match(gateLines(io)[0], /verdict=pass .* oracle=disagree:1$/);
+  assert.match(gateLines(io)[0], /verdict=pass .* oracle=disagree:1 thin=0$/);
   const warnings = io.all().filter(line => line.startsWith('::warning'));
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /"job":"lint"/);
 
   const red = verifyIo({ oracle: { lint: { result: 'failure', outputs: {} } } });
   assert.equal(runVerify(red, { decide: () => passing({ verdict: 'fail', reason: 'required_jobs_failed:lint', results: { lint: 'failure' } }) }), 1);
-  assert.match(gateLines(red)[0], /verdict=fail .* oracle=agree$/);
+  assert.match(gateLines(red)[0], /verdict=fail .* oracle=agree thin=0$/);
 
   const agree = verifyIo({ oracle: { lint: { result: 'success', outputs: {} } } });
   assert.equal(runVerify(agree), 0);
-  assert.match(gateLines(agree)[0], /oracle=agree$/);
+  assert.match(gateLines(agree)[0], /oracle=agree thin=0$/);
 });
 
 test('verify: an unreadable oracle is a warning and never changes the verdict', () => {
   const io = verifyIo({ oracle: Error('download failed') });
   assert.equal(runVerify(io), 0);
-  assert.match(gateLines(io)[0], /verdict=pass .* oracle=unreadable$/);
+  assert.match(gateLines(io)[0], /verdict=pass .* oracle=unreadable thin=0$/);
   assert.ok(io.all().some(line => line.startsWith('::warning')));
 });
 
@@ -1341,7 +1381,7 @@ test('anchor: on a real merge commit, every field is right and the commit was fe
   assert.equal(a.policy_digest, policyDigest(r.io, r.baseSha));
   assert.match(a.policy_digest, /^[a-f\d]{64}$/);
   assert.equal(lineOf(r).length, 1);
-  assert.match(lineOf(r)[0], new RegExp(`^ci-gate: verdict=pass reason=anchor_written event=pull_request base=${r.baseSha} head=${r.headSha} ci_run=none attempt=none policy_paths=\\[\\] flags=null oracle=none$`));
+  assert.match(lineOf(r)[0], new RegExp(`^ci-gate: verdict=pass reason=anchor_written event=pull_request base=${r.baseSha} head=${r.headSha} ci_run=none attempt=none policy_paths=\\[\\] flags=null oracle=none thin=none$`));
   assert.ok(r.lines.some(line => line.startsWith('ci-gate-identity:') && line.includes('workflow_ref=LanternOps/breeze/.github/workflows/ci-gate.yml@refs/heads/main ')));
 });
 
@@ -1448,20 +1488,23 @@ const GATE_YML_PATH = join(REPO_ROOT, '.github/workflows/ci-gate.yml');
 const gateYml = () => readFileSync(GATE_YML_PATH, 'utf8');
 const gateStep = name => gateYml().split(/^      - (?=name: )/m).find(step => step.startsWith(`name: ${name}\n`)) ?? assert.fail(`no ${name} step`);
 
-test('ci-gate.yml: every env name verify and anchor read is set by its step, from event data', () => {
-  const verifyStep = gateStep('Judge the queue entry');
-  for (const [name, value] of Object.entries({ BASE_SHA: 'merge_group.base_sha', HEAD_SHA: 'merge_group.head_sha', HEAD_REF: 'merge_group.head_ref' })) {
-    assert.match(verifyStep, new RegExp(`^          ${name}: \\$\\{\\{ github\\.event\\.${value.replace('.', '\\.')} \\}\\}$`, 'm'), name);
+test('ci-gate.yml: every env name select, verify and anchor read is set by its step, from event data or the kill switch', () => {
+  for (const step of ['Judge the queue entry', "Select the queue entry's jobs"].map(gateStep)) {
+    for (const [name, value] of Object.entries({ BASE_SHA: 'merge_group.base_sha', HEAD_SHA: 'merge_group.head_sha', HEAD_REF: 'merge_group.head_ref' })) {
+      assert.match(step, new RegExp(`^          ${name}: \\$\\{\\{ github\\.event\\.${value.replace('.', '\\.')} \\}\\}$`, 'm'), name);
+    }
   }
+  assert.match(gateStep("Select the queue entry's jobs"), /^          THIN_QUEUE: \$\{\{ vars\.CI_THIN_QUEUE \}\}$/m);
+  assert.doesNotMatch(gateStep('Judge the queue entry'), /THIN_QUEUE/, 'verify judges by the file, never by the switch');
   const anchorStep = gateStep('Record the PR anchor');
   assert.match(anchorStep, /^          PR_HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}$/m);
   assert.match(anchorStep, /^          PR_NUMBER: \$\{\{ github\.event\.pull_request\.number \}\}$/m);
   // The rest are the runner's own variables, which a step cannot be denied.
-  const source = readFileSync(join(REPO_ROOT, '.github/scripts/ci-gate.mjs'), 'utf8');
+  const source = ['ci-gate.mjs', 'ci-gate-thin.mjs'].map(file => readFileSync(join(REPO_ROOT, '.github/scripts', file), 'utf8')).join('\n');
   const read = new Set([...source.matchAll(/env\.([A-Z_]+)/g)].map(match => match[1]));
   const set = new Set([...gateYml().matchAll(/^          ([A-Z_]+): /gm)].map(match => match[1]));
   for (const name of read) assert.ok(set.has(name) || name === 'PATH' || name.startsWith('GITHUB_'), `${name} is read but never set`);
-  assert.ok(read.has('BASE_SHA') && read.has('PR_HEAD_SHA'), 'the scan must see the event names');
+  assert.ok(read.has('BASE_SHA') && read.has('PR_HEAD_SHA') && read.has('THIN_QUEUE'), 'the scan must see the event names and the switch');
 });
 
 test('ci-gate.yml: uploads exactly the file anchor writes, per attempt, for 7 days, never failing when absent', () => {
@@ -1470,6 +1513,20 @@ test('ci-gate.yml: uploads exactly the file anchor writes, per attempt, for 7 da
   assert.match(upload, /^          name: ci-gate-anchor-attempt-\$\{\{ github\.run_attempt \}\}$/m);
   assert.match(upload, /^          retention-days: 7$/m);
   assert.match(upload, /^          if-no-files-found: ignore$/m);
+});
+
+test('ci-gate.yml: uploads exactly the file select writes, per attempt, for 7 days, as the one soft step, before the verdict', () => {
+  const upload = gateStep('Upload the queue selection');
+  assert.match(upload, new RegExp(`^          path: ${thin.SELECTION_FILE.replace('.', '\\.')}$`, 'm'));
+  assert.ok(upload.includes(`          name: ${thin.selectionArtifact('${{ github.run_attempt }}')}\n`), 'the name W05b and a re-run look for');
+  assert.match(upload, /^          retention-days: 7$/m);
+  assert.match(upload, /^          if-no-files-found: ignore$/m);
+  assert.match(upload, /^        continue-on-error: true\n        timeout-minutes: 2\n/m);
+  assert.match(upload, /^        if: github\.event_name == 'merge_group'$/m);
+  const names = [...gateYml().matchAll(/^      - name: (.*)$/gm)].map(match => match[1]);
+  const at = name => names.indexOf(name);
+  assert.ok(at("Select the queue entry's jobs") < at('Upload the queue selection') && at('Upload the queue selection') < at('Judge the queue entry'), names.join(' | '));
+  assert.match(gateStep("Select the queue entry's jobs"), /^        run: node \.github\/scripts\/ci-gate\.mjs select$/m);
 });
 
 test('ci-gate.yml: pinned actions match the ones ci.yml uses', () => {
@@ -1503,6 +1560,11 @@ test('docs: both agent docs describe CI Gate, and the rollback order is pinned',
   assert.ok(ruleset >= 0, 'the owner turns the ruleset off');
   assert.ok(confirm > ruleset, 'then confirms it');
   assert.ok(code > confirm, 'and only then touches the workflow');
+  // W05a: the thin queue goes off before enforcement does. In Evaluate the gate still
+  // runs and publishes, so CI would skip jobs while nothing enforces the verdict.
+  const killSwitch = rollback.indexOf('gh variable set CI_THIN_QUEUE --body off');
+  assert.ok(killSwitch >= 0 && killSwitch < ruleset, 'the kill switch comes before the ruleset step');
+  assert.ok(rollback.indexOf('gh variable get CI_THIN_QUEUE') > killSwitch, 'and is confirmed');
 
   for (const claim of [/does not prove tests ran honestly/i, /drop it from `ci-success`/i, /later PR/i, /green replay run/i, /blocks its own fix/i]) {
     assert.match(merge, claim);
@@ -1517,20 +1579,2058 @@ test('docs: both agent docs describe CI Gate, and the rollback order is pinned',
 test('docs: every reason the gate can log is in the runbook table', () => {
   const merge = readFileSync(join(REPO_ROOT, 'docs/agents/merge-and-deploy.md'), 'utf8');
   const table = merge.slice(merge.indexOf('**Reading a run.**'), merge.indexOf('**Changing the gate.**'));
-  const source = readFileSync(join(REPO_ROOT, '.github/scripts/ci-gate.mjs'), 'utf8');
-  const emitted = new Set([...source.matchAll(/reason: '(\w+)'/g), ...source.matchAll(/GateError\('(\w+)'/g), ...source.matchAll(/ciAt\(\w+, '(\w+)'\)/g)].map(match => match[1]));
+  const source = ['ci-gate.mjs', 'ci-gate-thin.mjs'].map(file => readFileSync(join(REPO_ROOT, '.github/scripts', file), 'utf8')).join('\n');
+  // Every way the two files name a reason: as a field, an assignment, a full selection, an error, or the blame prefix.
+  const emitted = new Set([...source.matchAll(/reason: '(\w+)'/g), ...source.matchAll(/reason = '(\w+)'/g), ...source.matchAll(/fullSelection\(env, '(\w+)'/g),
+    ...source.matchAll(/GateError\('(\w+)'/g), ...source.matchAll(/ciAt\(\w+, '(\w+)'\)/g), ...source.matchAll(/unjustified \? '(\w+)'/g)].map(match => match[1]));
   for (const cliOnly of ['usage', 'not_recordable']) emitted.delete(cliOnly); // record-fixture only; never in a gate run
   assert.ok(emitted.has('not_pinned') && emitted.has('anchor_written') && emitted.has('head_unreadable'), 'the scan must see the reasons');
-  for (const reason of emitted) assert.ok(table.includes(`\`${reason}\``), `${reason} is not in the runbook`);
+  for (const reason of ['thin_disabled', 'attempt1_selection_missing', 'audit_sample', 'thin_skip_unjustified']) assert.ok(emitted.has(reason), `the scan must see ${reason}`);
+  // thin_skip_unjustified always names its jobs, so its row is the `:<jobs>` form.
+  for (const reason of emitted) assert.ok(table.includes(`\`${reason}\``) || table.includes(`\`${reason}:<jobs>\``), `${reason} is not in the runbook`);
   assert.ok(table.includes('`required_jobs_failed`'), 'the bare form, when no job can be blamed');
 });
 
-test('runCLI: verify and anchor are subcommands, and an unknown one is still a usage error', () => {
+test('runCLI: select, verify and anchor are subcommands, and an unknown one is still a usage error', () => {
   const io = verifyIo({ git: args => { if (args[0] === 'merge-base') throw Error('no'); return ''; } });
   assert.equal(gate.runCLI(io, ['verify'], verifyEnv()), 1);
   assert.match(gateLines(io)[0], /reason=not_pinned/);
   const a = verifyIo();
   assert.equal(gate.runCLI(a, ['anchor'], { GITHUB_EVENT_NAME: 'pull_request' }), 0);
   assert.match(gateLines(a)[0], /verdict=pass reason=anchor_invalid_input/);
-  assert.throws(() => gate.runCLI(verifyIo(), ['nope'], {}), /verify.*anchor/s);
+  const s = verifyIo({ git: args => { if (args[0] === 'merge-base') throw Error('no'); return ''; } });
+  assert.equal(gate.runCLI(s, ['select'], verifyEnv({ GITHUB_RUN_ATTEMPT: '1', THIN_QUEUE: 'enforce' })), 0);
+  assert.match(s.out.find(line => /^ci-gate-selection:/.test(line)), /mode=full reason=not_pinned/);
+  assert.throws(() => gate.runCLI(verifyIo(), ['nope'], {}), /verify.*anchor.*select/s);
+});
+
+// ── W02d: trusted PR evidence, in shadow ─────────────────────────────────
+
+const GATE_PATH = '.github/workflows/ci-gate.yml';
+const CI_PATH = '.github/workflows/ci.yml';
+// Values seen on real runs at E2, as fixture data only. The code derives the
+// identity from the workflow list; nothing in it knows these numbers.
+const LISTED_GATE_ID = 408750167;
+const RULESET_GATE_ID = 409546478;
+const LISTED = [{ id: LISTED_GATE_ID, path: GATE_PATH }, { id: 223405554, path: CI_PATH }];
+const PINNED_REF = `${REPO}/${GATE_PATH}@refs/heads/main`;
+
+const pinnedRun = over => ({ id: 900, path: GATE_PATH, event: 'pull_request', head_sha: HEAD_SHA, workflow_id: RULESET_GATE_ID,
+  run_attempt: 1, status: 'completed', conclusion: 'success', created_at: '2026-11-06T16:30:04Z', ...over });
+const identityOf = over => ({ workflow_ref: PINNED_REF, workflow_sha: WORKFLOW_SHA, gate_run: 900, gate_attempt: 1, ...over });
+const pinFacts = over => ({ repository: REPO, head: HEAD_SHA, attempt: 1, workflows: LISTED, identity: identityOf(), workflowOnMain: true, ...over });
+
+test('pinnedRunFailure: a ruleset run with its identity line is the pinned gate', () => {
+  assert.equal(gate.pinnedRunFailure(pinnedRun(), pinFacts()), null);
+});
+
+const NOT_PINNED = [
+  ['a candidate-copy run: the id GitHub lists for that path', pinnedRun({ workflow_id: LISTED_GATE_ID }), {}, /listed/],
+  ['a run whose id is listed under any other path', pinnedRun({ workflow_id: 223405554 }), {}, /listed/],
+  ['a same-named workflow at another path', pinnedRun({ path: '.github/workflows/ci-gate-2.yml' }), {}, /path/],
+  ['a path with a ref suffix', pinnedRun({ path: `${GATE_PATH}@refs/heads/main` }), {}, /path/],
+  ['an event other than pull_request', pinnedRun({ event: 'merge_group' }), {}, /event/],
+  ['another head', pinnedRun({ head_sha: BASE_SHA }), {}, /head/],
+  ['no workflow_id at all', pinnedRun({ workflow_id: undefined }), {}, /workflow_id/],
+  ['a workflow list with no entry for the gate path', pinnedRun(), { workflows: [{ id: 223405554, path: CI_PATH }] }, /no listed workflow/],
+  ['an empty workflow list', pinnedRun(), { workflows: [] }, /no listed workflow/],
+  ['no identity line', pinnedRun(), { identity: null }, /identity/],
+  ['an identity line naming a branch, not main', pinnedRun(), { identity: identityOf({ workflow_ref: `${REPO}/${GATE_PATH}@refs/heads/feature` }) }, /workflow_ref/],
+  ['an identity line naming a pull ref', pinnedRun(), { identity: identityOf({ workflow_ref: `${REPO}/${GATE_PATH}@refs/pull/7/merge` }) }, /workflow_ref/],
+  ['an identity line from another repository', pinnedRun(), { identity: identityOf({ workflow_ref: `other/repo/${GATE_PATH}@refs/heads/main` }) }, /workflow_ref/],
+  ['an identity line from another run', pinnedRun(), { identity: identityOf({ gate_run: 901 }) }, /gate_run/],
+  ['an identity line from another attempt', pinnedRun(), { attempt: 2 }, /gate_attempt/],
+  ['a workflow sha that is not on main', pinnedRun(), { workflowOnMain: false }, /not on main/],
+];
+for (const [name, run, facts, why] of NOT_PINNED) {
+  test(`pinnedRunFailure: rejects ${name}`, () => assert.match(gate.pinnedRunFailure(run, pinFacts(facts)) ?? 'accepted', why));
+}
+
+test('pinnedRunFailure: a candidate copy cannot talk its way in with a forged identity line', () => {
+  const forged = identityOf({ workflow_ref: PINNED_REF });
+  assert.match(gate.pinnedRunFailure(pinnedRun({ workflow_id: LISTED_GATE_ID }), pinFacts({ identity: forged })), /listed/);
+});
+
+test('parseIdentity: the one line logIdentity writes, timestamped as the logs endpoint returns it', () => {
+  const line = `ci-gate-identity: workflow_ref=${PINNED_REF} workflow_sha=${WORKFLOW_SHA} gate_run=900 gate_attempt=2`;
+  const parsed = identityOf({ gate_attempt: 2 });
+  assert.deepEqual(gate.parseIdentity(`2026-11-06T16:30:13.0Z ${line}\n2026-11-06T16:30:14.0Z other\n`), parsed);
+  assert.equal(gate.parseIdentity('2026-11-06T16:30:13.0Z other\n'), null);
+  assert.equal(gate.parseIdentity(`2026-11-06T16:30:13.0Z ${line}\n2026-11-06T16:30:14.0Z ${line}\n`), null, 'two lines are not an identity');
+  assert.equal(gate.parseIdentity(`2026-11-06T16:30:13.0Z x ${line}\n`), null, 'quoted inside another line');
+  assert.equal(gate.parseIdentity(`2026-11-06T16:30:13.0Z ${line} extra\n`), null);
+});
+
+// A small base policy, so the rules under test stay readable. PR_ONLY_IF exits
+// non-zero unless the script sees IS_PR=true; integration is demanded by flag.
+const tinyCi = `name: CI
+jobs:
+  changes:
+    name: Detect
+    runs-on: ubuntu-latest
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+  integration-test:
+    name: Integration
+    runs-on: ubuntu-latest
+  ci-success:
+    name: CI Success
+    needs: [changes, lint, integration-test]
+    steps:
+      - name: Check all jobs passed
+        env:
+          CHANGES_RESULT: \${{ needs.changes.result }}
+          LINT_RESULT: \${{ needs.lint.result }}
+          INT_RESULT: \${{ needs.integration-test.result }}
+          INT: \${{ needs.changes.outputs.integration }}
+          IS_PR: \${{ github.event_name == 'pull_request' }}
+        run: |
+          [[ "\${IS_PR}" == "true" ]] || exit 3
+          [[ "\${LINT_RESULT}" == "success" ]] || exit 4
+          if [[ "\${INT}" == "true" ]]; then [[ "\${INT_RESULT}" == "success" ]] || exit 5; else [[ "\${INT_RESULT}" == "skipped" ]] || exit 6; fi
+`;
+// `--pull-request` is the only thing that path-gates integration, as in the real classifier.
+const prGatedClassifier = `#!/usr/bin/env bash
+cat > /dev/null
+integration=true
+[[ "\${1:-}" == "--pull-request" ]] && integration=false
+printf 'code=true\\ndocs=false\\nagent=false\\napp=true\\napi=false\\nweb=false\\nportal=false\\naddins=false\\nm365=false\\nrust=false\\ntopology_browser=false\\nagent_code=false\\nintegration=%s\\npath_readers=false\\nreader_tests=\\n' "$integration"
+`;
+const tinyPolicy = () => ({ [CI_PATH]: tinyCi, [`${SCRIPTS}/classify-pr-paths.sh`]: prGatedClassifier });
+const prJobs = over => api(['Detect', 'success'], ['Lint', 'success'], ['Integration', 'skipped'], ...(over ?? []));
+
+// A real repository for the commits, a fake Actions API for the runs.
+function trustRig({ baseFiles = tinyPolicy(), headFiles = { 'src/a.ts': 'a\n' } } = {}) {
+  const r = anchorRemote(headFiles, baseFiles);
+  r.io.repository = REPO;
+  // Moves main to a commit, and the clone's view of main with it, as the gate's checkout would have it.
+  r.landOnMain = sha => {
+    r.inOrigin('branch', '-f', 'main', sha);
+    execFileSync('git', ['fetch', '--no-tags', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { cwd: r.clone, stdio: 'ignore' });
+  };
+  // A pull request's base is a commit of main, which the gate's checkout has.
+  r.landOnMain(r.baseSha);
+  const state = { workflows: LISTED, runs: [], artifacts: {}, files: {}, jobIds: {}, logs: {}, jobs: {}, calls: [], downloads: [] };
+  let nextJob = 5000;
+  r.io.gh = args => {
+    state.calls.push(args);
+    if (args[0] === 'run' && args[1] === 'download') {
+      const name = args[args.indexOf('--name') + 1];
+      state.downloads.push(`${args[2]}/${name}`);
+      for (const [file, text] of Object.entries(state.files[`${args[2]}/${name}`] ?? {})) writeFileSync(join(args[args.indexOf('--dir') + 1], file), text);
+      return '';
+    }
+    const endpoint = args.find(arg => arg.startsWith('repos/'));
+    let m;
+    if (/\/actions\/workflows\?/.test(endpoint)) return JSON.stringify([{ workflows: state.workflows }]);
+    if (/\/actions\/runs\?/.test(endpoint)) return JSON.stringify([{ total_count: state.runs.length, workflow_runs: state.runs }]);
+    if ((m = endpoint.match(/\/actions\/runs\/(\d+)\/artifacts/))) return JSON.stringify([{ artifacts: state.artifacts[m[1]] ?? [] }]);
+    if ((m = endpoint.match(/\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs/))) {
+      const key = `${m[1]}/${m[2]}`;
+      state.jobIds[key] ??= nextJob++;
+      return JSON.stringify([{ jobs: [{ id: state.jobIds[key], name: 'CI Gate' }] }]);
+    }
+    if ((m = endpoint.match(/\/actions\/jobs\/(\d+)\/logs/))) {
+      const key = Object.keys(state.jobIds).find(k => state.jobIds[k] === Number(m[1]));
+      return state.logs[key] ?? '';
+    }
+    if ((m = endpoint.match(/\/actions\/runs\/(\d+)\/jobs\?(.*)$/))) {
+      const attempts = state.jobs[m[1]] ?? [];
+      // filter=latest is the jobs of the latest attempt; anything else lists every attempt's.
+      return JSON.stringify([{ jobs: /filter=latest/.test(m[2]) ? attempts.at(-1) ?? [] : attempts.flat() }]);
+    }
+    throw Error(`unexpected gh ${args.join(' ')}`);
+  };
+  const anchorOf = over => ({ schema: 1, head_sha: r.headSha, merge_sha: r.merge, base_sha: r.baseSha, pr_number: 7, run_id: 900, run_attempt: 1,
+    created_at: '2026-11-06T16:30:16.000Z', files: ['src/a.ts'], files_source: 'merge-commit', policy_digest: 'd'.repeat(64), policy_in_files: false, ...over });
+  // One pinned gate run, its identity line, and its anchor artifact.
+  r.addAnchor = ({ id = 900, attempt = 1, run = {}, anchor = {}, expired = false, identity, addRun = true } = {}) => {
+    if (addRun) state.runs.push(pinnedRun({ id, head_sha: r.headSha, run_attempt: attempt, ...run }));
+    const name = `ci-gate-anchor-attempt-${attempt}`;
+    (state.artifacts[id] ??= []).push({ name, expired });
+    state.files[`${id}/${name}`] = { [gate.ANCHOR_FILE]: JSON.stringify(anchorOf({ run_id: id, run_attempt: attempt, ...anchor })) };
+    state.logs[`${id}/${attempt}`] = identity ?? `2026-11-06T16:30:13.0Z ci-gate-identity: workflow_ref=${PINNED_REF} workflow_sha=${r.workflowSha} gate_run=${id} gate_attempt=${attempt}\n`;
+    state.jobIds[`${id}/${attempt}`] ??= nextJob++;
+  };
+  r.addCi = ({ id = 800, attempts = [prJobs()], run = {} } = {}) => {
+    state.runs.push({ id, path: CI_PATH, event: 'pull_request', head_sha: r.headSha, workflow_id: 223405554, run_attempt: attempts.length,
+      status: 'completed', conclusion: 'success', created_at: '2026-11-06T16:30:04Z', pull_requests: [{ number: 7 }], ...run });
+    state.jobs[id] = attempts;
+  };
+  r.state = state;
+  r.trust = (stats = {}) => gate.trustedRecord(r.io, { head: r.headSha, pr: 7 }, stats);
+  return r;
+}
+const rigWithEvidence = options => { const r = trustRig(options); r.addAnchor(); r.addCi(); return r; };
+
+test('trustedRecord: a pinned anchor and a verified run give a record in W4\'s schema', () => {
+  const r = rigWithEvidence();
+  const record = r.trust();
+  assert.deepEqual(Object.keys(record).sort(), ['base_sha', 'created_at', 'files', 'files_source', 'head_sha', 'merge_sha', 'non_gating_jobs', 'policy_digest',
+    'policy_in_files', 'pr_number', 'run_attempt', 'run_id', 'schema', 'selection', 'suites_passed'].sort());
+  assert.equal(queueSelection.validateRecord(record, r.headSha), record);
+  assert.equal(queueSelection.pickRecord([record], r.headSha), record);
+  assert.deepEqual([record.base_sha, record.head_sha, record.merge_sha, record.pr_number, record.run_id, record.run_attempt, record.suites_passed, record.policy_in_files],
+    [r.baseSha, r.headSha, r.merge, 7, 800, 1, true, false]);
+  assert.deepEqual(record.files, ['src/a.ts']);
+  assert.equal(record.policy_digest, 'd'.repeat(64));
+  assert.deepEqual(Object.keys(record.selection), queueSelection.CLASSIFIER_KEYS);
+  assert.equal(record.selection.integration, 'false', 'the classifier ran with --pull-request');
+});
+
+test('trustedRecord: an anchor from a candidate-copy run is anchor_not_pinned, and is never downloaded', () => {
+  const r = trustRig();
+  r.addAnchor({ run: { workflow_id: LISTED_GATE_ID } });
+  r.addCi();
+  const stats = {};
+  assert.deepEqual(r.trust(stats).reason, 'anchor_not_pinned');
+  assert.deepEqual(r.state.downloads, []);
+  assert.equal(stats.not_pinned.length, 1);
+  assert.match(stats.not_pinned[0].why, /listed/);
+});
+
+test('trustedRecord: an identity line naming another ref is anchor_not_pinned', () => {
+  const r = trustRig();
+  r.addAnchor({ identity: `2026-11-06T16:30:13.0Z ci-gate-identity: workflow_ref=${REPO}/${GATE_PATH}@refs/heads/fork workflow_sha=${'f'.repeat(40)} gate_run=900 gate_attempt=1\n` });
+  r.addCi();
+  assert.equal(r.trust().reason, 'anchor_not_pinned');
+});
+
+test('trustedRecord: a workflow sha not on main is anchor_not_pinned', () => {
+  const r = trustRig();
+  r.addAnchor({ identity: `2026-11-06T16:30:13.0Z ci-gate-identity: workflow_ref=${PINNED_REF} workflow_sha=${r.headSha} gate_run=900 gate_attempt=1\n` });
+  r.addCi();
+  r.io.git(['fetch', '--no-tags', '--quiet', 'origin', r.headSha]);
+  assert.equal(r.trust().reason, 'anchor_not_pinned');
+});
+
+test('trustedRecord: a candidate-copy anchor beside a pinned one adds nothing', () => {
+  const r = trustRig();
+  r.addAnchor({ id: 901 });
+  r.addAnchor({ id: 500, run: { workflow_id: LISTED_GATE_ID }, anchor: { base_sha: 'a'.repeat(40), files: ['forged.ts'] } });
+  r.addCi();
+  const record = r.trust();
+  assert.equal(record.base_sha, r.baseSha);
+  assert.deepEqual(record.files, ['src/a.ts']);
+  assert.deepEqual(r.state.downloads, ['901/ci-gate-anchor-attempt-1']);
+});
+
+test('trustedRecord: a same-named run at another path is not looked at, which is no_anchor', () => {
+  const r = trustRig();
+  r.addAnchor({ run: { path: '.github/workflows/ci-gate-2.yml', name: 'CI Gate' } });
+  r.addCi();
+  assert.equal(r.trust().reason, 'no_anchor');
+  assert.deepEqual(r.state.downloads, []);
+});
+
+test('trustedRecord: two anchors for one head give the oldest base and the union of files', () => {
+  const r = trustRig();
+  const newerBase = r.inOrigin('commit-tree', `${r.baseSha}^{tree}`, '-p', r.baseSha, '-m', 'main moved');
+  r.landOnMain(newerBase);
+  // Listed newest first, as the API does: the rule must not depend on the order.
+  r.addAnchor({ id: 902, anchor: { base_sha: newerBase, files: ['src/a.ts', 'src/b.ts'], policy_digest: 'e'.repeat(64) } });
+  r.addAnchor({ id: 901, anchor: { files: ['src/a.ts', 'src/c.ts'] } });
+  r.addCi();
+  const record = r.trust();
+  assert.equal(record.base_sha, r.baseSha);
+  assert.deepEqual([...record.files].sort(), ['src/a.ts', 'src/b.ts', 'src/c.ts']);
+  assert.equal(record.policy_digest, 'd'.repeat(64), 'the digest belongs to the oldest base');
+});
+
+test('trustedRecord: a policy path in any anchor is anchor_policy_in_p', () => {
+  const r = trustRig();
+  r.addAnchor({ id: 901 });
+  r.addAnchor({ id: 902, anchor: { policy_in_files: true, policy_digest: null, files: ['.github/workflows/foo.yml'] } });
+  r.addCi();
+  assert.equal(r.trust().reason, 'anchor_policy_in_p');
+});
+
+test('trustedRecord: no anchor at all, or only an expired one, is no_anchor', () => {
+  const none = trustRig();
+  none.addCi();
+  assert.equal(none.trust().reason, 'no_anchor');
+  const expired = trustRig();
+  expired.addAnchor({ expired: true });
+  expired.addCi();
+  assert.equal(expired.trust().reason, 'no_anchor');
+  assert.deepEqual(expired.state.downloads, []);
+});
+
+const BAD_ANCHORS = [
+  ['another head', r => ({ head_sha: r.baseSha })],
+  ['another PR', () => ({ pr_number: 8 })],
+  ['another run', () => ({ run_id: 901 })],
+  ['another attempt', () => ({ run_attempt: 2 })],
+  ['another schema', () => ({ schema: 2 })],
+  ['a base that is not a sha', () => ({ base_sha: 'main' })],
+  ['a merge that is not a sha', () => ({ merge_sha: null })],
+  ['files that are not a list of strings', () => ({ files: 'src/a.ts' })],
+  ['a files_source other than merge-commit', () => ({ files_source: 'api' })],
+  ['a digest missing with no policy path', () => ({ policy_digest: null })],
+  ['policy_in_files that is not a boolean', () => ({ policy_in_files: 'false' })],
+];
+for (const [name, bad] of BAD_ANCHORS) {
+  test(`trustedRecord: an anchor with ${name} is rejected, which is no_anchor`, () => {
+    const r = trustRig();
+    r.addAnchor({ anchor: bad(r) });
+    r.addCi();
+    const stats = {};
+    assert.equal(r.trust(stats).reason, 'no_anchor');
+    assert.equal(stats.rejected.length, 1);
+  });
+}
+
+test('trustedRecord: an artifact whose file is not JSON is rejected, not a crash', () => {
+  const r = trustRig();
+  r.addAnchor();
+  r.state.files['900/ci-gate-anchor-attempt-1'] = { [gate.ANCHOR_FILE]: '{' };
+  r.addCi();
+  assert.equal(r.trust().reason, 'no_anchor');
+});
+
+test('suites_passed: true needs IS_PR=true, the base classifier and --pull-request', () => {
+  // Integration ran and passed: under --pull-request the flag is false, so the
+  // three-branch rule rejects it. Without --pull-request it would have passed.
+  const ran = trustRig();
+  ran.addAnchor();
+  ran.addCi({ attempts: [api(['Detect', 'success'], ['Lint', 'success'], ['Integration', 'success'])] });
+  assert.equal(ran.trust().reason, 'no_verified_pr_run');
+  // Integration skipped: passes only because --pull-request gated it.
+  assert.equal(rigWithEvidence().trust().suites_passed, true);
+});
+
+test('suites_passed: the classifier and script come from base_sha, never from the merge or the head', () => {
+  const editedCi = tinyCi.replace('[[ "${LINT_RESULT}" == "success" ]] || exit 4', 'true');
+  const r = trustRig({ headFiles: { 'src/a.ts': 'a\n', [CI_PATH]: editedCi, [`${SCRIPTS}/classify-pr-paths.sh`]: `#!/usr/bin/env bash\nexit 0\n` } });
+  r.addAnchor();
+  r.addCi({ attempts: [api(['Detect', 'success'], ['Lint', 'failure'], ['Integration', 'skipped'])] });
+  assert.equal(r.trust().reason, 'no_verified_pr_run', 'the candidate script waved a failed Lint through');
+});
+
+test('suites_passed: the base classifier sets the flags, though the merge commit edits it to say otherwise', () => {
+  // The merge's classifier demands integration; the base's gates it off, so a skipped Integration passes.
+  const demanding = prGatedClassifier.replace('integration=false', 'integration=true');
+  const r = trustRig({ headFiles: { 'src/a.ts': 'a\n', [`${SCRIPTS}/classify-pr-paths.sh`]: demanding } });
+  r.addAnchor();
+  r.addCi();
+  const record = r.trust();
+  assert.equal(record.suites_passed, true);
+  assert.equal(record.selection.integration, 'false');
+});
+
+test('suites_passed: job display names come from the merge commit, which is the ci.yml that ran', () => {
+  const renamed = tinyCi.replace('name: Lint', 'name: Lint (renamed)');
+  const r = trustRig({ headFiles: { 'src/a.ts': 'a\n', [CI_PATH]: renamed } });
+  r.addAnchor();
+  r.addCi({ attempts: [api(['Detect', 'success'], ['Lint (renamed)', 'success'], ['Integration', 'skipped'])] });
+  assert.equal(r.trust().suites_passed, true);
+});
+
+test('suites_passed: a job id removed by the candidate is a failed verification', () => {
+  const removed = tinyCi.replace('  lint:\n    name: Lint\n    runs-on: ubuntu-latest\n', '').replace('needs: [changes, lint, integration-test]', 'needs: [changes, integration-test]');
+  const r = trustRig({ headFiles: { 'src/a.ts': 'a\n', [CI_PATH]: removed } });
+  r.addAnchor();
+  r.addCi({ attempts: [api(['Detect', 'success'], ['Integration', 'skipped'])] });
+  assert.equal(r.trust().reason, 'no_verified_pr_run');
+});
+
+test('suites_passed: a forged provenance.json has no effect, and is never read', () => {
+  const forged = JSON.stringify({ schema: 1, head_sha: 'x', suites_passed: true, files: [], files_source: 'merge-commit', base_sha: 'a'.repeat(40) });
+  // It cannot make a failed run pass.
+  const red = trustRig();
+  red.addAnchor();
+  red.addCi({ attempts: [prJobs([['Other', 'skipped']]).map(job => job.name === 'Lint' ? { ...job, conclusion: 'failure' } : job)] });
+  red.state.artifacts[800] = [{ name: 'ci-provenance-attempt-1', expired: false }];
+  red.state.files['800/ci-provenance-attempt-1'] = { 'provenance.json': forged };
+  assert.equal(red.trust().reason, 'no_verified_pr_run');
+  assert.deepEqual(red.state.downloads, ['900/ci-gate-anchor-attempt-1']);
+  // It cannot narrow a passing one either.
+  const green = rigWithEvidence();
+  green.state.artifacts[800] = [{ name: 'ci-provenance-attempt-1', expired: false }];
+  green.state.files['800/ci-provenance-attempt-1'] = { 'provenance.json': forged };
+  assert.deepEqual(green.trust().files, ['src/a.ts']);
+  assert.deepEqual(green.state.downloads, ['900/ci-gate-anchor-attempt-1']);
+});
+
+test('partial re-run: the latest attempt rules, in both directions', () => {
+  const failedThenFixed = [api(['Detect', 'success'], ['Lint', 'failure'], ['Integration', 'skipped']), prJobs()];
+  const fixed = trustRig();
+  fixed.addAnchor();
+  fixed.addCi({ attempts: failedThenFixed });
+  const record = fixed.trust();
+  assert.equal(record.suites_passed, true);
+  assert.equal(record.run_attempt, 2);
+  const jobCalls = fixed.state.calls.flat().filter(arg => /\/runs\/800\/jobs/.test(arg));
+  assert.ok(jobCalls.length && jobCalls.every(arg => /filter=latest/.test(arg)), jobCalls.join());
+
+  const passedThenBroke = [prJobs(), api(['Detect', 'success'], ['Lint', 'failure'], ['Integration', 'skipped'])];
+  const broke = trustRig();
+  broke.addAnchor();
+  broke.addCi({ attempts: passedThenBroke });
+  assert.equal(broke.trust().reason, 'no_verified_pr_run');
+});
+
+test('no_verified_pr_run: no CI run, or only runs that are not the pull_request ci.yml', () => {
+  const none = trustRig();
+  none.addAnchor();
+  assert.equal(none.trust().reason, 'no_verified_pr_run');
+  const others = trustRig();
+  others.addAnchor();
+  others.addCi({ id: 801, run: { event: 'merge_group' } });
+  others.addCi({ id: 802, run: { path: '.github/workflows/ci-copy.yml' } });
+  others.addCi({ id: 803, run: { head_sha: others.baseSha } });
+  assert.equal(others.trust().reason, 'no_verified_pr_run');
+});
+
+test('no_verified_pr_run: a run for this head on another PR is not this PR\'s evidence; a fork run with no PR list is', () => {
+  const other = trustRig();
+  other.addAnchor();
+  other.addCi({ run: { pull_requests: [{ number: 8 }] } });
+  assert.equal(other.trust().reason, 'no_verified_pr_run');
+  const fork = trustRig();
+  fork.addAnchor();
+  fork.addCi({ run: { pull_requests: [] } });
+  assert.equal(fork.trust().suites_passed, true);
+});
+
+test('no_verified_pr_run: the newest run decides; an older green run does not rescue a newer red one', () => {
+  const r = trustRig();
+  r.addAnchor();
+  r.addCi({ id: 801 });
+  r.addCi({ id: 802, attempts: [api(['Detect', 'success'], ['Lint', 'failure'], ['Integration', 'skipped'])] });
+  assert.equal(r.trust().reason, 'no_verified_pr_run');
+  const newerGreen = trustRig();
+  newerGreen.addAnchor();
+  newerGreen.addCi({ id: 801, attempts: [api(['Detect', 'success'], ['Lint', 'failure'], ['Integration', 'skipped'])] });
+  newerGreen.addCi({ id: 802 });
+  assert.equal(newerGreen.trust().run_id, 802);
+});
+
+test('no_verified_pr_run: a run still going is not evidence, even with green jobs so far', () => {
+  const r = trustRig();
+  r.addAnchor();
+  r.addCi({ run: { status: 'in_progress', conclusion: null } });
+  assert.equal(r.trust().reason, 'no_verified_pr_run');
+});
+
+test('no_verified_pr_run: an anchor made after the run tested something else, so its base would not err old', () => {
+  const r = trustRig();
+  r.addAnchor({ run: { created_at: '2026-11-06T18:00:00Z' } });
+  r.addCi({ run: { created_at: '2026-11-06T16:30:04Z' } });
+  const stats = {};
+  assert.equal(r.trust(stats).reason, 'no_verified_pr_run');
+  assert.match(stats.verification, /anchor/);
+  // The same event's two runs are created moments apart, either way round.
+  const same = trustRig();
+  same.addAnchor({ run: { created_at: '2026-11-06T16:30:09Z' } });
+  same.addCi({ run: { created_at: '2026-11-06T16:30:04Z' } });
+  assert.equal(same.trust().suites_passed, true);
+});
+
+test('no_verified_pr_run: a merge commit that cannot be fetched is a failed verification, not a crash', () => {
+  const r = trustRig();
+  r.addAnchor({ anchor: { merge_sha: 'a'.repeat(40) } });
+  r.addCi();
+  const stats = {};
+  assert.equal(r.trust(stats).reason, 'no_verified_pr_run');
+  assert.match(stats.verification, /cannot fetch a{40}/);
+  // A base that does not exist is not one of main's commits; nothing fetches it.
+  const gone = trustRig();
+  gone.addAnchor({ anchor: { base_sha: 'a'.repeat(40) } });
+  gone.addCi();
+  assert.equal(gone.trust().reason, 'anchor_base_not_on_main');
+});
+
+test('trustedRecord: an Actions API failure throws, so the shadow says error rather than a reason about the PR', () => {
+  const r = rigWithEvidence();
+  const gh = r.io.gh;
+  r.io.sleep = () => {};
+  r.io.gh = args => { if (args.some(arg => /\/actions\/workflows\?/.test(arg))) throw Error('HTTP 502'); return gh(args); };
+  assert.throws(() => r.trust(), error => error.code === 'api_error');
+});
+
+test('trustedRecord: reads a job log with the flag new gh requires, and without it on a gh that lacks it', () => {
+  const r = rigWithEvidence();
+  const gh = r.io.gh;
+  const seen = [];
+  r.io.gh = args => {
+    if (/\/logs$/.test(args.find(arg => arg.startsWith('repos/')) ?? '')) {
+      seen.push(args.includes('--allow-escape-sequences'));
+      if (args.includes('--allow-escape-sequences')) throw Error('unknown flag: --allow-escape-sequences');
+    }
+    return gh(args);
+  };
+  assert.equal(r.trust().suites_passed, true);
+  assert.deepEqual(seen, [true, false]);
+});
+
+test('trustedRecord: a log that cannot be read at all is an API failure, not a pass', () => {
+  const r = rigWithEvidence();
+  const gh = r.io.gh;
+  r.io.gh = args => { if (/\/logs$/.test(args.find(arg => arg.startsWith('repos/')) ?? '')) throw Error('HTTP 410'); return gh(args); };
+  assert.throws(() => r.trust(), error => error.code === 'api_error');
+});
+
+test('trustedRecord: an invalid repository, head or PR throws before any API call', () => {
+  const r = trustRig();
+  r.io.repository = 'nope';
+  assert.throws(() => r.trust(), error => error.code === 'invalid_repository');
+  assert.equal(r.state.calls.length, 0);
+  r.io.repository = REPO;
+  assert.throws(() => gate.trustedRecord(r.io, { head: 'main', pr: 7 }));
+  assert.throws(() => gate.trustedRecord(r.io, { head: r.headSha, pr: 0 }));
+  assert.equal(r.state.calls.length, 0);
+});
+
+test('trustedRecord: more runs for a head than the API will list is not treated as a complete list', () => {
+  const r = rigWithEvidence();
+  const gh = r.io.gh;
+  r.io.sleep = () => {};
+  r.io.gh = args => {
+    if (args.some(arg => /\/actions\/runs\?/.test(arg))) return JSON.stringify([{ total_count: 1001, workflow_runs: [] }]);
+    return gh(args);
+  };
+  assert.throws(() => r.trust(), error => error.code === 'api_error');
+});
+
+// ── The base-revision io ─────────────────────────────────────────────────
+
+test('baseRevisionIO: read and exists answer from the base, whatever the working tree holds', () => {
+  const { io, base, cwd } = repo({ 'policy.txt': 'base\n', 'gone.txt': 'base\n' }, { 'policy.txt': 'head\n', 'gone.txt': null, 'new.txt': 'head\n' });
+  assert.equal(readFileSync(join(cwd, 'policy.txt'), 'utf8'), 'head\n');
+  const baseIo = gate.baseRevisionIO(io, base);
+  assert.equal(baseIo.read('policy.txt'), 'base\n');
+  assert.equal(baseIo.read('gone.txt'), 'base\n');
+  assert.equal(baseIo.exists('policy.txt'), true);
+  assert.equal(baseIo.exists('gone.txt'), true);
+  assert.equal(baseIo.exists('new.txt'), false);
+  assert.equal(baseIo.blob('policy.txt'), execFileSync('git', ['rev-parse', `${base}:policy.txt`], { cwd, encoding: 'utf8' }).trim());
+});
+
+test('baseRevisionIO: runs only the base classifier, from a temp copy, with no token in its environment', () => {
+  const probe = `#!/usr/bin/env bash\ncat > /dev/null\n[[ -z "\${GH_TOKEN:-}" ]] || exit 7\nprintf 'code=base\\nargs=%s\\n' "$*"\n`;
+  const { base, cwd } = repo({ [`${SCRIPTS}/classify-pr-paths.sh`]: probe }, { [`${SCRIPTS}/classify-pr-paths.sh`]: `#!/usr/bin/env bash\necho code=head\n` });
+  const io = gate.createGateIO({ cwd, env: { PATH: process.env.PATH, GH_TOKEN: 'secret' } });
+  const baseIo = gate.baseRevisionIO(io, base);
+  assert.match(baseIo.exec('bash', [`${SCRIPTS}/classify-pr-paths.sh`], 'a\n'), /^code=base\nargs=\n$/);
+  assert.match(baseIo.exec('bash', [`${SCRIPTS}/classify-pr-paths.sh`, '--pull-request'], 'a\n'), /args=--pull-request/);
+  assert.throws(() => baseIo.exec('bash', ['evil.sh'], ''), /refuses/);
+  assert.throws(() => baseIo.exec('node', [`${SCRIPTS}/classify-pr-paths.sh`], ''), /refuses/);
+});
+
+test('baseRevisionIO: the PR head comes from refs/pull, which needs no pull-requests permission', () => {
+  const r = trustRig();
+  r.inOrigin('update-ref', 'refs/pull/7/head', r.headSha);
+  const baseIo = gate.baseRevisionIO(r.io, r.baseSha);
+  assert.equal(baseIo.prHead(7), r.headSha);
+  assert.equal(baseIo.prHead(8), '', 'no such PR');
+  assert.throws(() => baseIo.prHead('7 --upload-pack=x'));
+});
+
+test('baseRevisionIO: only the ref named exactly refs/pull/<n>/head is the PR head', () => {
+  const r = trustRig();
+  r.inOrigin('update-ref', 'refs/pull/7/head', r.headSha);
+  // ls-remote matches a pattern against the tail of every ref name, and lists
+  // branches before pull refs.
+  r.inOrigin('update-ref', 'refs/heads/x/refs/pull/7/head', r.baseSha);
+  r.inOrigin('update-ref', 'refs/heads/y/refs/pull/8/head', r.baseSha);
+  const listed = r.io.git(['ls-remote', 'origin', 'refs/pull/7/head']).trim().split('\n');
+  assert.deepEqual(listed, [`${r.baseSha}\trefs/heads/x/refs/pull/7/head`, `${r.headSha}\trefs/pull/7/head`], 'the branch is listed too, and first');
+  const baseIo = gate.baseRevisionIO(r.io, r.baseSha);
+  assert.equal(baseIo.prHead(7), r.headSha);
+  assert.equal(baseIo.prHead(8), '', 'a branch alone is no pull request');
+});
+
+// ── The shadow line in verify ────────────────────────────────────────────
+
+// ── W05a (#10749): select publishes the trusted selection ────────────────
+
+const selectionLines = io => io.all().filter(line => /^ci-gate-selection:/.test(line));
+const resultVar = job => `${job.toUpperCase().replaceAll('-', '_')}_RESULT`;
+// W05b put the block in the real ci.yml. These fixtures model a base with it and one
+// without, so both start from the real tree with the block (and THIN_SKIP) taken out.
+function withoutThinBlock(ci) {
+  const start = ci.indexOf('          # W05 (#10749): a job the thin queue selection skipped counts as satisfied.\n');
+  const end = ci.indexOf('\n          done\n', start) + '\n          done\n'.length;
+  const env = '          THIN_SKIP: ${{ needs.changes.outputs.thin_skip }}\n';
+  assert.ok(start > 0 && end > start && ci.includes(env), 'the W05 block is in ci.yml');
+  return (ci.slice(0, start) + ci.slice(end)).replace(env, '');
+}
+const preW05Ci = withoutThinBlock(realCi);
+// The ci-success normalization W05b adds, in the plan's shape, for the jobs given
+// (default: every THINNABLE job the aggregator has a result variable for).
+function withThinBlock(ci, jobs) {
+  if (ci.includes('for thin_job in ')) ci = withoutThinBlock(ci);
+  const { env } = gate.extractAggregator(ci);
+  const arms = (jobs ?? thin.THINNABLE.filter(job => env[resultVar(job)]?.job === job))
+    .map(job => `              ${job}) [[ "\${${resultVar(job)}}" != "skipped" ]] || ${resultVar(job)}=success ;;`);
+  const isPr = "          IS_PR: ${{ github.event_name == 'pull_request' }}\n";
+  const stack = '            *" true "*) STACK_CHANGED=true ;;\n          esac\n';
+  const block = ['          # W05 (#10749): a job the thin queue selection skipped counts as satisfied.',
+    '          for thin_job in ${THIN_SKIP//,/ }; do', '            case "${thin_job}" in', ...arms,
+    '            esac', '          done', ''].join('\n');
+  assert.ok(ci.includes(isPr) && ci.includes(stack), 'the W05 block has somewhere to go');
+  return ci.replace(isPr, () => `          THIN_SKIP: \${{ needs.changes.outputs.thin_skip }}\n${isPr}`).replace(stack, () => `${stack}${block}`);
+}
+const thinCi = withThinBlock(realCi);
+const thinAggregator = gate.extractAggregator(thinCi);
+const blockOf = script => script.slice(script.indexOf('for thin_job'), script.indexOf('\ndone', script.indexOf('for thin_job')) + '\ndone'.length);
+
+test('THINNABLE: the W04 build, unit, integration and reader jobs, 27 of them; nothing always-run or never thinned', () => {
+  const { JOB_CLASSES } = queueSelection;
+  assert.equal(thin.THINNABLE.length, 27);
+  assert.deepEqual([...thin.THINNABLE].sort(), [...Object.keys(JOB_CLASSES.build), ...Object.keys(JOB_CLASSES.unit),
+    ...JOB_CLASSES.integration, ...JOB_CLASSES.readers].sort());
+  for (const job of [...JOB_CLASSES.always, ...JOB_CLASSES.self_gated, ...JOB_CLASSES.never_thinned]) assert.ok(!thin.THINNABLE.includes(job), job);
+  assert.ok(Object.isFrozen(thin.THINNABLE));
+  // Each is a ci-success need, so a base aggregator can name it.
+  const { needs } = gate.extractAggregator(realCi);
+  for (const job of thin.THINNABLE) assert.ok(needs.includes(job), job);
+});
+
+test('thinSkipValue: empty is empty; otherwise sorted, unique and comma-fenced; a malformed id throws', () => {
+  assert.equal(thin.thinSkipValue([]), '');
+  assert.equal(thin.thinSkipValue(['test-web', 'build-api', 'test-web']), ',build-api,test-web,');
+  for (const bad of ['test web', 'a,b', '', 'Test-Web', '$(x)', 7]) assert.throws(() => thin.thinSkipValue([bad]), /job id/, String(bad));
+});
+
+test('thinnableAtBase: a ci-success without the W05 block can thin nothing; the real one lists every THINNABLE job', () => {
+  const before = gate.extractAggregator(preW05Ci);
+  assert.deepEqual(thin.thinnableAtBase(before), []);
+  assert.equal(thin.readsThinSkip(before), false);
+  const tree = gate.extractAggregator(realCi);
+  assert.deepEqual(thin.thinnableAtBase(tree), [...thin.THINNABLE]);
+  // The fixture is the real block, comments aside.
+  const code = script => script.split('\n').filter(line => !line.trim().startsWith('#')).join('\n');
+  assert.equal(code(thinAggregator.script), code(tree.script));
+  assert.deepEqual(thinAggregator.env, tree.env);
+});
+
+test('thinnableAtBase: the W05 block gives its case labels, in order', () => {
+  assert.equal(thin.readsThinSkip(thinAggregator), true);
+  assert.deepEqual(thin.thinnableAtBase(thinAggregator), [...thin.THINNABLE]);
+  assert.deepEqual(thin.thinnableAtBase(gate.extractAggregator(withThinBlock(realCi, ['test-web', 'build-api']))), ['test-web', 'build-api']);
+});
+
+test('thinnableAtBase: a block it cannot read exactly counts as no block, which runs everything', () => {
+  const two = gate.extractAggregator(withThinBlock(realCi, ['test-web', 'build-api']));
+  assert.deepEqual(thin.thinnableAtBase(two), ['test-web', 'build-api']);
+  const block = blockOf(two.script);
+  const script = edit => ({ ...two, script: edit(two.script) });
+  const variants = [
+    ['no THIN_SKIP env', { ...two, env: Object.fromEntries(Object.entries(two.env).filter(([name]) => name !== 'THIN_SKIP')) }],
+    ['THIN_SKIP from another output', { ...two, env: { ...two.env, THIN_SKIP: { kind: 'changes', key: 'code' } } }],
+    ['an arm that sets another job', script(s => s.replace('|| BUILD_API_RESULT=success', '|| TEST_WEB_RESULT=success'))],
+    ['an arm reading another job', script(s => s.replace('build-api) [[ "${BUILD_API_RESULT}" != "skipped" ]] || BUILD_API_RESULT=success',
+      'build-api) [[ "${BUILD_WEB_RESULT}" != "skipped" ]] || BUILD_WEB_RESULT=success'))],
+    ['an arm with a second command', script(s => s.replace('|| BUILD_API_RESULT=success ;;', '|| BUILD_API_RESULT=success; true ;;'))],
+    ['a catch-all arm', script(s => s.replace('  esac\ndone', '    *) TEST_API_RESULT=success ;;\n  esac\ndone'))],
+    ['a duplicate arm', script(s => s.replace('  esac\ndone', '    test-web) [[ "${TEST_WEB_RESULT}" != "skipped" ]] || TEST_WEB_RESULT=success ;;\n  esac\ndone'))],
+    ['another loop', script(s => s.replace('for thin_job in ${THIN_SKIP//,/ }; do', 'for thin_job in ${THIN_SKIP}; do'))],
+    ['no done', script(s => s.replace('  esac\ndone', '  esac'))],
+    ['the block after the blocking condition', script(s => `${s.replace(block, '')}\n${block}`)],
+    ['two blocks', script(s => s.replace(block, `${block}\n${block}`))],
+  ];
+  for (const [name, aggregator] of variants) {
+    assert.notDeepEqual(aggregator, two, `${name}: the mutation must apply`);
+    assert.deepEqual(thin.thinnableAtBase(aggregator), [], name);
+  }
+});
+
+test('inAuditSample: one head in AUDIT_MODULUS, by the last eight hex digits', () => {
+  assert.equal(thin.AUDIT_MODULUS, 5);
+  assert.equal(thin.inAuditSample(`${'c'.repeat(32)}0000000a`), true);
+  assert.equal(thin.inAuditSample(`${'c'.repeat(32)}0000000b`), false);
+  assert.equal(thin.inAuditSample(HEAD_SHA), false);
+  assert.equal(thin.inAuditSample('not a sha'), false);
+});
+
+const SHADOW_THIN = { mode: 'shadow', reason: '', pr: 7, head: 'e'.repeat(40), B: BASE_SHA, p: ['apps/web/src/a.ts'], thin_jobs: ['lint'],
+  full_jobs: ['lint', 'test-web', 'smoke-test'], would_skip: ['test-web', 'smoke-test'], would_add: [], policy_digest: 'd'.repeat(64) };
+const AUDIT_HEAD = `${'c'.repeat(32)}0000000a`;
+const SELECTION_KEYS = ['schema', 'repository', 'head_sha', 'base_sha', 'head_ref', 'policy_digest', 'gate_run', 'gate_attempt',
+  'source_attempt', 'mode', 'reason', 'thin_skip', 'would_skip', 'thin_queue'];
+const selectEnv = over => verifyEnv({ GITHUB_RUN_ATTEMPT: '1', THIN_QUEUE: 'enforce', ...over });
+const selectDeps = over => ({ flagsAt: () => ({ code: 'true' }), queueSelection: () => SHADOW_THIN, aggregatorAt: () => thinAggregator, ...over });
+const runSelect = (io, { env, ...deps } = {}) => gate.select(io, selectEnv(env), selectDeps(deps));
+const publishedBy = io => JSON.parse(io.files.get(thin.SELECTION_FILE));
+
+test('select: every condition holding under enforce publishes mode=thin with the thinnable part of would_skip', () => {
+  const io = verifyIo();
+  assert.equal(runSelect(io), 0);
+  assert.deepEqual(publishedBy(io), { schema: 1, repository: REPO, head_sha: HEAD_SHA, base_sha: BASE_SHA, head_ref: QUEUE_REF,
+    policy_digest: 'd'.repeat(64), gate_run: 500, gate_attempt: 1, source_attempt: 1, mode: 'thin', reason: '',
+    thin_skip: ['test-web'], would_skip: ['test-web', 'smoke-test'], thin_queue: 'enforce' });
+  assert.deepEqual(Object.keys(publishedBy(io)), SELECTION_KEYS);
+  assert.equal(io.files.get(thin.SELECTION_FILE), `${JSON.stringify(publishedBy(io), null, 2)}\n`);
+});
+
+test('select: under shadow the real list is published as mode=shadow, which means run everything', () => {
+  const io = verifyIo();
+  assert.equal(runSelect(io, { env: { THIN_QUEUE: 'shadow' } }), 0);
+  const out = publishedBy(io);
+  assert.deepEqual([out.mode, out.reason, out.thin_skip, out.thin_queue], ['shadow', '', ['test-web'], 'shadow']);
+});
+
+test('select: the kill switch unset, off or anything but enforce or shadow is thin_disabled; the lists are still computed', () => {
+  for (const value of [undefined, '', 'off', 'ENFORCE', ' enforce', 'on', 'true']) {
+    const io = verifyIo();
+    const env = selectEnv();
+    if (value === undefined) delete env.THIN_QUEUE; else env.THIN_QUEUE = value;
+    assert.equal(gate.select(io, env, selectDeps()), 0);
+    const out = publishedBy(io);
+    assert.deepEqual([out.mode, out.reason, out.thin_queue], ['full', 'thin_disabled', value ?? ''], String(value));
+    assert.deepEqual(out.thin_skip, [], 'a full file lists nothing, so no reader can skip while the switch is off');
+    assert.match(selectionLines(io)[0], /^ci-gate-selection: mode=full reason=thin_disabled thin_queue=/);
+    assert.match(selectionLines(io)[0], / would_reason="" would_thin_skip=\["test-web"\] /, 'what enforce would have done, logged only');
+  }
+});
+
+const SELECT_FALLBACKS = [
+  ['not_pinned', { io: { git: args => { if (args[0] === 'merge-base') throw Object.assign(Error('exit 1'), { status: 1 }); return ''; } } }],
+  ['base_unreadable', { io: { git: args => { if (args[0] === 'cat-file') throw Error('missing'); return ''; } } }],
+  ['base_unreadable', { env: { BASE_SHA: 'not-a-sha' } }],
+  ['no_base_flags', { deps: { flagsAt: () => null } }],
+  ['stale_base', { deps: { queueSelection: () => ({ ...SHADOW_THIN, mode: 'full', reason: 'stale_base' }) } }],
+  ['entry_not_single_commit', { deps: { queueSelection: () => ({ ...SHADOW_THIN, mode: 'full', reason: 'entry_not_single_commit' }) } }],
+  ['thin_unsupported_at_base', { deps: { aggregatorAt: () => gate.extractAggregator(preW05Ci) } }],
+  ['thin_unsupported_at_base', { deps: { aggregatorAt: () => null } }],
+  ['nothing_to_skip', { deps: { queueSelection: () => ({ ...SHADOW_THIN, would_skip: ['smoke-test'] }) } }],
+  ['audit_sample', { env: { HEAD_SHA: AUDIT_HEAD } }],
+];
+for (const [index, [reason, { io: ioOver, env, deps }]] of SELECT_FALLBACKS.entries()) {
+  test(`select: ${reason} under enforce is mode=full reason=${reason} (case ${index})`, () => {
+    const io = verifyIo(ioOver);
+    assert.equal(runSelect(io, { env, ...deps }), 0);
+    const out = publishedBy(io);
+    assert.deepEqual([out.mode, out.reason], ['full', reason]);
+    assert.deepEqual(out.thin_skip, [], 'a full file lists nothing');
+    assert.match(selectionLines(io)[0], new RegExp(`^ci-gate-selection: mode=full reason=${reason} .* would_reason="${reason}" `));
+    if (reason === 'audit_sample') assert.match(selectionLines(io)[0], / would_thin_skip=\["test-web"\] /, 'the audit sample logs the list it would have skipped');
+  });
+}
+
+test('select: the first failing condition wins, and later ones are not computed', () => {
+  const never = () => { throw Error('must not be asked'); };
+  const unpinned = verifyIo(SELECT_FALLBACKS[0][1].io);
+  runSelect(unpinned, { flagsAt: never, queueSelection: never, aggregatorAt: never });
+  assert.equal(publishedBy(unpinned).reason, 'not_pinned');
+  const stale = verifyIo();
+  runSelect(stale, { queueSelection: () => ({ ...SHADOW_THIN, mode: 'full', reason: 'stale_base' }), aggregatorAt: never });
+  assert.equal(publishedBy(stale).reason, 'stale_base');
+  // The kill switch is reported first, and what enforce would say is still on the line.
+  const off = verifyIo();
+  runSelect(off, { env: { THIN_QUEUE: 'off' }, queueSelection: () => ({ ...SHADOW_THIN, mode: 'full', reason: 'stale_base' }) });
+  assert.equal(publishedBy(off).reason, 'thin_disabled');
+  assert.match(selectionLines(off)[0], / would_reason="stale_base" /);
+});
+
+test('select: the audit sample runs full under enforce only; under shadow it publishes its list as usual', () => {
+  const shadow = verifyIo();
+  runSelect(shadow, { env: { HEAD_SHA: AUDIT_HEAD, THIN_QUEUE: 'shadow' } });
+  assert.deepEqual([publishedBy(shadow).mode, publishedBy(shadow).thin_skip], ['shadow', ['test-web']]);
+  const enforce = verifyIo();
+  runSelect(enforce, { env: { HEAD_SHA: AUDIT_HEAD } });
+  assert.deepEqual([publishedBy(enforce).mode, publishedBy(enforce).reason, publishedBy(enforce).would_skip],
+    ['full', 'audit_sample', ['test-web', 'smoke-test']]);
+});
+
+test('select: thin_skip is only ever THINNABLE jobs the base ci-success has a label for', () => {
+  const wide = { ...SHADOW_THIN, would_skip: ['smoke-test', 'test-web', 'build-api', 'lint', 'guided-setup-smoke'] };
+  const narrow = verifyIo();
+  runSelect(narrow, { queueSelection: () => wide, aggregatorAt: () => gate.extractAggregator(withThinBlock(realCi, ['build-api'])) });
+  assert.deepEqual(publishedBy(narrow).thin_skip, ['build-api']);
+  // A base whose case table names a never-thinned job still cannot thin it.
+  const forged = verifyIo();
+  runSelect(forged, { queueSelection: () => wide, aggregatorAt: () => gate.extractAggregator(withThinBlock(realCi, ['smoke-test', 'test-web', 'lint'])) });
+  assert.deepEqual(publishedBy(forged).thin_skip, ['test-web']);
+});
+
+test('select: asks about the queue shas, the base flags and the base aggregator, never the head\'s', () => {
+  const io = verifyIo();
+  const asked = [];
+  runSelect(io, {
+    flagsAt: (_, base, head) => { asked.push(['flags', base, head]); return { code: 'true', web: 'true' }; },
+    queueSelection: (_, env, flags) => { asked.push(['selection', env.BASE_SHA, env.HEAD_SHA, env.HEAD_REF, flags]); return SHADOW_THIN; },
+    aggregatorAt: (_, revision) => { asked.push(['aggregator', revision]); return thinAggregator; },
+  });
+  assert.deepEqual(asked, [['flags', BASE_SHA, HEAD_SHA], ['selection', BASE_SHA, HEAD_SHA, QUEUE_REF, { code: 'true', web: 'true' }], ['aggregator', BASE_SHA]]);
+});
+
+const attempt1Of = io => { runSelect(io); return io.files.get(thin.SELECTION_FILE); };
+
+test('select: a re-run re-publishes attempt 1\'s file unchanged but for gate_attempt, and never recomputes', () => {
+  const attempt1 = attempt1Of(verifyIo());
+  const io = verifyIo();
+  const asked = [];
+  const never = () => { throw Error('a re-run must not recompute'); };
+  // The kill switch flipped meanwhile: the entry drains under the list CI already acted on.
+  assert.equal(runSelect(io, { env: { GITHUB_RUN_ATTEMPT: '3', THIN_QUEUE: 'off' }, flagsAt: never, queueSelection: never, aggregatorAt: never,
+    readArtifact: (_, repository, runId, name, file) => { asked.push([repository, runId, name, file]); return JSON.parse(attempt1); } }), 0);
+  assert.deepEqual(asked, [[REPO, 500, 'ci-gate-selection-attempt-1', 'ci-gate-selection.json']]);
+  assert.equal(io.files.get(thin.SELECTION_FILE), attempt1.replace('"gate_attempt": 1,', '"gate_attempt": 3,'));
+  assert.match(selectionLines(io)[0], /^ci-gate-selection: mode=thin reason= thin_queue="enforce" thin_skip=\["test-web"\] source_attempt=1 /);
+});
+
+test('select: a re-run with no usable attempt 1 selection is attempt1_selection_missing, which runs everything', () => {
+  const good = JSON.parse(attempt1Of(verifyIo()));
+  for (const [name, readArtifact] of [
+    ['absent', () => null],
+    ['unreadable', () => { throw Error('HTTP 502'); }],
+    ['another head', () => ({ ...good, head_sha: 'd'.repeat(40) })],
+    ['another run', () => ({ ...good, gate_run: 501 })],
+    ['not attempt 1', () => ({ ...good, gate_attempt: 2 })],
+    ['a re-published copy', () => ({ ...good, source_attempt: 2 })],
+    ['a malformed list', () => ({ ...good, thin_skip: ['test web'] })],
+    ['an unknown mode', () => ({ ...good, mode: 'thinner' })],
+    ['an extra key', () => ({ ...good, extra: true })],
+    ['not an object', () => ['thin']],
+  ]) {
+    const io = verifyIo();
+    assert.equal(runSelect(io, { env: { GITHUB_RUN_ATTEMPT: '2' }, readArtifact }), 0, name);
+    const out = publishedBy(io);
+    assert.deepEqual([out.mode, out.reason, out.thin_skip, out.gate_attempt, out.source_attempt], ['full', 'attempt1_selection_missing', [], 2, 2], name);
+    assert.ok(io.err.some(line => /^ci-gate-detail: /.test(line)), `${name}: says why`);
+  }
+});
+
+test('select: an exception anywhere is mode=full reason=error, still written and logged, and exits 0', () => {
+  for (const [name, deps] of [
+    ['selection', { queueSelection() { throw Error('boom in selection\nsecond line'); } }],
+    ['flags', { flagsAt() { throw TypeError('boom in flags'); } }],
+    ['a selection that is not one', { queueSelection: () => undefined }],
+    ['a would_skip that is not a list of names', { queueSelection: () => ({ ...SHADOW_THIN, would_skip: [1] }) }],
+    ['no run attempt', { env: { GITHUB_RUN_ATTEMPT: '' } }],
+  ]) {
+    const io = verifyIo();
+    assert.equal(runSelect(io, deps), 0, name);
+    const out = publishedBy(io);
+    assert.deepEqual([out.mode, out.reason, out.thin_skip], ['full', 'error', []], name);
+    assert.equal(selectionLines(io).length, 1, name);
+    assert.match(selectionLines(io)[0], /^ci-gate-selection: mode=full reason=error /, name);
+    assert.ok(io.all().every(line => !line.includes('\n')), `${name}: one line each`);
+  }
+  assert.match(selectionLines((() => { const io = verifyIo(); runSelect(io, { queueSelection() { throw Error('boom in selection'); } }); return io; })())[0], /boom in selection/);
+});
+
+test('select: a selection result that cannot be formatted still leaves one line and a full file', () => {
+  const io = verifyIo();
+  assert.equal(runSelect(io, { queueSelection: () => ({ ...SHADOW_THIN, p: 1n }) }), 0);
+  assert.equal(selectionLines(io).length, 1);
+  assert.match(selectionLines(io)[0], /^ci-gate-selection: mode=full reason=error /);
+  assert.equal(publishedBy(io).mode, 'full');
+});
+
+test('select: a previous attempt\'s file is removed first, so a failed write leaves none to upload', () => {
+  const io = verifyIo();
+  io.files.set(thin.SELECTION_FILE, '{"stale":true}');
+  io.write = () => { throw Error('ENOSPC'); };
+  assert.equal(runSelect(io), 0);
+  assert.equal(io.files.has(thin.SELECTION_FILE), false);
+  assert.equal(selectionLines(io).length, 1, 'still logged');
+  assert.match(selectionLines(io)[0], /^ci-gate-selection: mode=full reason=error .*selection not written: ENOSPC/, 'and the line does not claim a list that was never written');
+  assert.ok(io.err.some(line => /^ci-gate-detail: selection not written: .*ENOSPC/.test(line)));
+});
+
+test('select: a failing stdout or stderr does not change the exit code', () => {
+  const io = verifyIo();
+  io.stdout = () => { throw Error('EPIPE'); };
+  io.stderr = () => { throw Error('EPIPE'); };
+  assert.equal(runSelect(io, { env: { BASE_SHA: 'not-a-sha' } }), 0);
+  assert.equal(io.files.has(thin.SELECTION_FILE), true);
+});
+
+test('select: one ci-gate-selection line, its fields in order, and the shadow fields W04 logs', () => {
+  const io = verifyIo();
+  runSelect(io);
+  const lines = selectionLines(io);
+  assert.equal(lines.length, 1);
+  const keys = [...lines[0].matchAll(/ (\w+)=/g)].map(match => match[1]);
+  assert.deepEqual(keys, ['mode', 'reason', 'thin_queue', 'thin_skip', 'source_attempt', 'would_reason', 'would_thin_skip', ...queueSelection.SHADOW_FIELDS]);
+  assert.match(lines[0], /^ci-gate-selection: mode=thin reason= thin_queue="enforce" thin_skip=\["test-web"\] source_attempt=1 would_reason="" would_thin_skip=\["test-web"\] pr=7 /);
+  assert.match(lines[0], /would_skip=\["test-web","smoke-test"\]/);
+});
+
+test('select: text in the selection cannot start a line or carry a workflow command', () => {
+  const io = verifyIo();
+  runSelect(io, { env: { THIN_QUEUE: 'x\n::error::forged' }, queueSelection: () => ({ ...SHADOW_THIN, p: ['a\n::error::forged', '##[error]forged'], error: 'x\n::warning::y' }) });
+  assert.equal(selectionLines(io).length, 1);
+  assert.deepEqual(io.all().filter(line => /^(::|##\[)/.test(line)), []);
+  assert.ok(!selectionLines(io)[0].includes('##['));
+  assert.ok(io.all().every(line => !line.includes('\n')));
+});
+
+test('select: its children and sleeps get three minutes, and the limit is lifted after', () => {
+  const io = verifyIo();
+  const limits = [];
+  io.limitTime = at => limits.push(at);
+  const start = io.now();
+  runSelect(io);
+  assert.deepEqual([limits[0] - start, limits.at(-1)], [3 * MIN, Infinity]);
+});
+
+test('select: the CLI exits 0 and leaves a full selection, even with no usable environment', () => {
+  const cwd = tempDir();
+  const script = join(REPO_ROOT, '.github/scripts/ci-gate.mjs');
+  const out = execFileSync(process.execPath, [script, 'select'], { cwd, env: { PATH: process.env.PATH }, encoding: 'utf8' });
+  assert.match(out, /^ci-gate-selection: mode=full /m);
+  const value = JSON.parse(readFileSync(join(cwd, thin.SELECTION_FILE), 'utf8'));
+  assert.equal(value.mode, 'full');
+  assert.deepEqual(gate.runCLI(verifyIo(), ['select'], { PATH: process.env.PATH }), 0);
+});
+
+test('verify: no longer logs a selection line itself', () => {
+  const io = verifyIo();
+  assert.equal(gate.verify(io, verifyEnv(), { waitForCi: finished, verdict: () => passing() }), 0);
+  assert.deepEqual(selectionLines(io), []);
+});
+
+// ── W05a (#10749): verify judges against the published selection ─────────
+
+const selectionOf = over => ({ schema: 1, repository: REPO, head_sha: HEAD_SHA, base_sha: BASE_SHA, head_ref: QUEUE_REF, policy_digest: null,
+  gate_run: 500, gate_attempt: 2, source_attempt: 1, mode: 'thin', reason: '', thin_skip: ['test-web'], would_skip: ['test-web'],
+  thin_queue: 'enforce', ...over });
+// GREEN is a web entry. Under a W05 base it may skip test-web only when the list says so.
+const thinGreen = { aggregator: gate.extractAggregator(withThinBlock(snapshot(GREEN.base_ci))) };
+const skipJob = (jobs, headCi, id) => {
+  const { template, expected } = gate.jobInstances(headCi, id);
+  const names = new Set([template, ...expected]);
+  return [...jobs.filter(job => !names.has(job.name)), { name: template, conclusion: 'skipped', status: 'completed' }];
+};
+const webSkipped = skipJob(GREEN.jobs, snapshot(GREEN.head_ci), 'test-web');
+
+test('judge: a W05 base passes a thinnable job the list skipped, and only that job', () => {
+  assert.equal(GREEN.flags.web, 'true');
+  const listed = judge(GREEN, webSkipped, { ...thinGreen, thinSkip: ['test-web'] });
+  assert.equal(listed.verdict, 'pass', listed.reason);
+  for (const thinSkip of [[], ['build-api']]) {
+    const out = judge(GREEN, webSkipped, { ...thinGreen, thinSkip });
+    assert.deepEqual([out.verdict, out.reason], ['fail', 'thin_skip_unjustified:test-web'], JSON.stringify(thinSkip));
+  }
+});
+
+test('judge: running a job the list allowed skipping is never punished, and a red job is still red', () => {
+  const ran = judge(GREEN, GREEN.jobs, { ...thinGreen, thinSkip: ['test-web'] });
+  assert.equal(ran.verdict, 'pass', ran.reason);
+  const red = judge(GREEN, setJobs(GREEN.jobs, /^Test Web \(shard 2\/4\)$/, 'failure'), { ...thinGreen, thinSkip: ['test-web'] });
+  assert.deepEqual([red.verdict, red.reason], ['fail', 'required_jobs_failed:test-web']);
+});
+
+test('judge: a list naming a job the base case table has no label for leaves that job required', () => {
+  const job = 'smoke-test';
+  assert.ok(thinGreen.aggregator.needs.includes(job) && !thin.THINNABLE.includes(job));
+  const out = judge(GREEN, skipJob(GREEN.jobs, snapshot(GREEN.head_ci), job), { ...thinGreen, thinSkip: [job] });
+  assert.deepEqual([out.verdict, out.reason], ['fail', `required_jobs_failed:${job}`]);
+});
+
+test('judge: a base without THIN_SKIP gives today\'s verdict on every fixture, whatever list it is handed', () => {
+  for (const [name, f] of Object.entries(fixtures)) {
+    assert.equal(judge(f, f.jobs, { thinSkip: [...thin.THINNABLE] }).verdict, judge(f).verdict, name);
+  }
+  assert.equal(judge(GREEN, webSkipped, { thinSkip: ['test-web'] }).verdict, 'fail', 'today\'s base never excuses a skip');
+});
+
+test('judge: blame that is only skipped thinnable jobs is thin_skip_unjustified; any other blame is required_jobs_failed', () => {
+  assert.equal(judge(fixtures['doctored-needs']).reason, 'thin_skip_unjustified:test-shared', 'a skipped test-shared');
+  assert.equal(judge(fixtures['required-job-deleted']).reason, 'required_jobs_failed:test-shared', 'a missing job is not a skip');
+  assert.match(judge(RED).reason, /^required_jobs_failed:/);
+  const alongside = judge(GREEN, setJobs(webSkipped, /^Lint$/, 'failure'), { ...thinGreen, thinSkip: [] });
+  assert.match(alongside.reason, /^required_jobs_failed:.*lint/, 'a failure beside the skip is a test failure first');
+  const neverThinned = judge(GREEN, skipJob(GREEN.jobs, snapshot(GREEN.head_ci), 'lint'), { ...thinGreen, thinSkip: [] });
+  assert.equal(neverThinned.reason, 'required_jobs_failed:lint');
+});
+
+test('verify: the verdict gets the published list only for this entry, this run and attempt, and mode=thin', () => {
+  for (const [name, file, expected] of [
+    ['thin', selectionOf(), ['test-web']],
+    ['shadow', selectionOf({ mode: 'shadow' }), []],
+    ['full', selectionOf({ mode: 'full', reason: 'thin_disabled' }), []],
+    ['another head', selectionOf({ head_sha: 'd'.repeat(40) }), []],
+    ['another base', selectionOf({ base_sha: 'd'.repeat(40) }), []],
+    ['another head ref', selectionOf({ head_ref: 'refs/heads/main' }), []],
+    ['another attempt', selectionOf({ gate_attempt: 1 }), []],
+    ['another run', selectionOf({ gate_run: 499 }), []],
+    ['another repository', selectionOf({ repository: 'someone/else' }), []],
+    ['a malformed list', selectionOf({ thin_skip: ['test web'] }), []],
+    ['another schema', selectionOf({ schema: 2 }), []],
+    ['not JSON', '{"mode":', []],
+    ['missing', null, []],
+  ]) {
+    const io = verifyIo();
+    if (file !== null) io.files.set(thin.SELECTION_FILE, typeof file === 'string' ? file : JSON.stringify(file));
+    const asked = [];
+    assert.equal(gate.verify(io, verifyEnv(), { waitForCi: finished, verdict: (_, args) => { asked.push(args.thinSkip); return passing(); } }), 0, name);
+    assert.deepEqual(asked, [expected], name);
+    assert.match(gateLines(io)[0], new RegExp(` thin=${expected.length}$`), name);
+    const unusable = io.err.some(line => /^ci-gate-detail: selection unusable: /.test(line));
+    assert.equal(unusable, !['thin', 'shadow', 'full'].includes(name), `${name}: says why only when unusable`);
+  }
+});
+
+test('verify: a thin selection cannot turn a red verdict green', () => {
+  const io = verifyIo();
+  io.files.set(thin.SELECTION_FILE, JSON.stringify(selectionOf()));
+  assert.equal(gate.verify(io, verifyEnv(), { waitForCi: finished, verdict: () => passing({ verdict: 'fail', reason: 'required_jobs_failed:lint' }) }), 1);
+  assert.match(gateLines(io)[0], /verdict=fail reason=required_jobs_failed:lint .* thin=1$/);
+});
+
+test('verify: end to end in one job, it judges with exactly what select published; a failed select judges as today', () => {
+  const env = verifyEnv({ GITHUB_RUN_ATTEMPT: '1' });
+  const judgedWith = io => {
+    const asked = [];
+    gate.verify(io, env, { waitForCi: finished, verdict: (_, args) => { asked.push(args.thinSkip); return passing(); } });
+    return asked;
+  };
+  const io = verifyIo();
+  runSelect(io);
+  assert.deepEqual(judgedWith(io), [['test-web']]);
+  const failed = verifyIo();
+  runSelect(failed, { queueSelection() { throw Error('boom'); } });
+  assert.deepEqual(judgedWith(failed), [[]]);
+  assert.ok(!failed.err.some(line => /selection unusable/.test(line)), 'a full selection is a usable one');
+});
+
+const thinSample = (fixture, jobs) => sample(fixture, { jobs, over: thinGreen });
+const replayGates = gates => ({ gates });
+
+test('replay: a W05 base is judged with its gate run\'s published list; one whose list is unknown is excluded and counted', () => {
+  const samples = [...Array.from({ length: 27 }, () => sample(GREEN)), sample(RED), ...Array.from({ length: 4 }, () => thinSample(GREEN, webSkipped))];
+  const out = fakeReplay(samples, replayGates({
+    28: { selection: {} },
+    29: { run: true },
+    30: { selection: {}, expired: true },
+    31: { selection: {}, workflowId: LISTED_REPLAY_GATE_ID },
+  })).run();
+  assert.equal(out.ok, true, JSON.stringify(out.problems));
+  assert.equal(out.evaluated, 29);
+  assert.equal(out.thinUnknown, 3, 'no artifact, an expired one, and a run under a listed workflow id');
+  assert.equal(out.disagreements.length, 0);
+});
+
+test('replay: under a W05 base, a list that does not cover a skip is red and agrees with a red CI Success', () => {
+  const red = { ...GREEN, ci_success: 'failure' };
+  const samples = [...Array.from({ length: 15 }, () => sample(GREEN)), thinSample(red, webSkipped), thinSample(red, webSkipped)];
+  const out = fakeReplay(samples, replayGates({
+    15: { selection: { mode: 'full', reason: 'thin_disabled' } },
+    16: { selection: { mode: 'shadow' } },
+  })).run();
+  assert.equal(out.red, 2);
+  assert.deepEqual(out.disagreements, []);
+  assert.equal(out.ok, true, JSON.stringify(out.problems));
+});
+
+test('replay: a gate run bound to another base is not that entry\'s selection', () => {
+  const samples = [...Array.from({ length: 15 }, () => sample(GREEN)), sample(RED), thinSample(GREEN, webSkipped)];
+  const out = fakeReplay(samples, replayGates({ 16: { selection: { base_sha: 'd'.repeat(40) } } })).run();
+  assert.equal(out.thinUnknown, 1);
+});
+
+test('replay: today\'s bases never look for a gate run', () => {
+  const { run, calls } = fakeReplay([...Array.from({ length: 15 }, () => sample(GREEN)), sample(RED)]);
+  assert.equal(run().ok, true);
+  assert.ok(!calls.some(call => /actions\/runs\?event=merge_group|actions\/workflows\?/.test(call)), calls.join('\n'));
+});
+
+// ── W05a review: the gaps the PR review found ────────────────────────────
+
+const HIST_HEAD = sha(101), HIST_BASE = sha(102);
+const HIST_WORKFLOWS = [{ id: 11, path: '.github/workflows/ci-gate.yml' }, { id: 12, path: '.github/workflows/ci.yml' }];
+const HIST_ARTIFACT = [{ name: 'ci-gate-selection-attempt-1', expired: false }];
+const gateRunOf = over => ({ id: 7001, path: '.github/workflows/ci-gate.yml', event: 'merge_group', head_sha: HIST_HEAD, workflow_id: 99, ...over });
+const boundSelection = over => ({ schema: 1, repository: 'o/r', head_sha: HIST_HEAD, base_sha: HIST_BASE, head_ref: 'refs/heads/gh-readonly-queue/main/pr-1-x',
+  policy_digest: null, gate_run: 7001, gate_attempt: 1, source_attempt: 1, mode: 'thin', reason: '', thin_skip: ['test-web'], would_skip: ['test-web'],
+  thin_queue: 'enforce', ...over });
+const history = ({ runs, artifacts = {}, files = {} }, workflows = HIST_WORKFLOWS) => {
+  const io = {
+    gh(args) {
+      if (args[0] === 'run') {
+        const body = files[args[2]];
+        writeFileSync(join(args[args.indexOf('--dir') + 1], thin.SELECTION_FILE), typeof body === 'string' ? body : JSON.stringify(body));
+        return '';
+      }
+      if (/actions\/runs\?event=merge_group&head_sha=/.test(args[1])) return JSON.stringify({ workflow_runs: runs });
+      return JSON.stringify([{ artifacts: artifacts[args[1].match(/runs\/(\d+)\/artifacts/)?.[1]] ?? [] }]);
+    },
+    temp: () => tempDir(), remove: () => {}, read: path => readFileSync(path, 'utf8'), sleep: () => {},
+  };
+  return gate.historicalThinSkip(io, 'o/r', { headSha: HIST_HEAD, baseSha: HIST_BASE }, workflows);
+};
+
+test('historicalThinSkip: the newest pinned gate run for the head, its attempt-1 file, and only a thin list', () => {
+  const runs = [gateRunOf({ id: 7000 }), gateRunOf()];
+  const files = { 7000: boundSelection({ gate_run: 7000, mode: 'full', thin_skip: [] }), 7001: boundSelection() };
+  assert.deepEqual(history({ runs, artifacts: { 7000: HIST_ARTIFACT, 7001: HIST_ARTIFACT }, files }), ['test-web'], 'the newest run governs');
+  assert.deepEqual(history({ runs: [gateRunOf()], artifacts: { 7001: HIST_ARTIFACT }, files: { 7001: boundSelection({ mode: 'shadow' }) } }), [], 'shadow hands over nothing');
+});
+
+test('historicalThinSkip: a run that is not the pinned gate for this entry is never read', () => {
+  const read = run => history({ runs: [gateRunOf(run)], artifacts: { 7001: HIST_ARTIFACT }, files: { 7001: boundSelection() } });
+  for (const [name, run] of [['another path', { path: CI_PATH }], ['another event', { event: 'pull_request' }],
+    ['another head', { head_sha: sha(103) }], ['a listed workflow id', { workflow_id: 11 }], ['no workflow id', { workflow_id: undefined }]]) {
+    assert.equal(read(run), null, name);
+  }
+  assert.equal(history({ runs: [gateRunOf()], artifacts: { 7001: HIST_ARTIFACT }, files: { 7001: boundSelection() } }, [HIST_WORKFLOWS[1]]), null,
+    'with no listed gate workflow an unlisted id proves nothing');
+});
+
+test('historicalThinSkip: a file not bound to its run and entry is unknown; one that will not parse is an error, not unknown', () => {
+  for (const [name, over] of [['another run', { gate_run: 7002 }], ['attempt 2', { gate_attempt: 2 }], ['another head', { head_sha: sha(103) }],
+    ['another base', { base_sha: sha(104) }], ['another repository', { repository: 'x/y' }]]) {
+    assert.equal(history({ runs: [gateRunOf()], artifacts: { 7001: HIST_ARTIFACT }, files: { 7001: boundSelection(over) } }), null, name);
+  }
+  assert.equal(history({ runs: [gateRunOf()], artifacts: { 7001: [{ ...HIST_ARTIFACT[0], expired: true }] } }), null, 'expired');
+  assert.throws(() => history({ runs: [gateRunOf()], artifacts: { 7001: HIST_ARTIFACT }, files: { 7001: '{"truncated":' } }), SyntaxError);
+});
+
+test('replay: a gate selection that exists but cannot be read fails the replay, and so does one missing for many runs', () => {
+  const base = [...Array.from({ length: 15 }, () => sample(GREEN)), sample(RED)];
+  const corrupt = fakeReplay([...base, thinSample(GREEN, webSkipped)], replayGates({ 16: { selection: {}, corrupt: true } })).run();
+  assert.equal(corrupt.thinUnreadable, 1);
+  assert.equal(corrupt.ok, false);
+  assert.match(corrupt.problems.join(), /1 gate selection\(s\) unreadable/);
+  const missing = fakeReplay([...base, thinSample(GREEN, webSkipped), thinSample(GREEN, webSkipped)]).run();
+  assert.equal(missing.thinUnknown, 2);
+  assert.equal(missing.ok, false);
+  assert.match(missing.problems.join(), /no gate selection for 2 of 18 runs/);
+});
+
+test('recordFixture: a W05 base records the list its entry was judged with; an unknown list is not recordable', () => {
+  const { io, prepare } = fakeReplay([thinSample(GREEN, webSkipped), thinSample(GREEN, webSkipped), sample(GREEN)], replayGates({ 0: { selection: {} } }));
+  assert.deepEqual(gate.recordFixture(io, { repository: 'o/r', runId: '1000', prepare }).fixture.thin_skip, ['test-web']);
+  assert.throws(() => gate.recordFixture(io, { repository: 'o/r', runId: '1001', prepare }), /not_recordable/);
+  assert.deepEqual(gate.recordFixture(io, { repository: 'o/r', runId: '1002', prepare }).fixture.thin_skip, [], 'a base without THIN_SKIP saw no list');
+});
+
+test('select: a re-run checks every field of attempt 1\'s file before it carries the list over', () => {
+  const good = JSON.parse(attempt1Of(verifyIo()));
+  const missingKey = { ...good };
+  delete missingKey.thin_queue;
+  for (const [name, body] of [['another base', { ...good, base_sha: 'd'.repeat(40) }], ['another head ref', { ...good, head_ref: 'refs/heads/main' }],
+    ['another repository', { ...good, repository: 'x/y' }], ['another schema', { ...good, schema: 2 }], ['a bad digest', { ...good, policy_digest: 'zz' }],
+    ['a would_skip that is not a list', { ...good, would_skip: 'test-web' }], ['a reason with spaces', { ...good, reason: 'a b' }],
+    ['a switch that is not text', { ...good, thin_queue: 1 }], ['run 0', { ...good, gate_run: 0 }], ['a fractional source attempt', { ...good, source_attempt: 1.5 }],
+    ['a missing key', missingKey]]) {
+    const io = verifyIo();
+    runSelect(io, { env: { GITHUB_RUN_ATTEMPT: '2' }, readArtifact: () => body });
+    assert.equal(publishedBy(io).reason, 'attempt1_selection_missing', name);
+  }
+});
+
+test('select: the CLI prints a full selection line and exits 0 even when the gate cannot start; verify exits 1', () => {
+  const dir = tempDir();
+  const preload = join(dir, 'break-cwd.mjs');
+  writeFileSync(preload, "process.cwd = () => { throw new Error('no working directory'); };\n");
+  const run = subcommand => {
+    try {
+      const out = execFileSync(process.execPath, ['--import', pathToFileURL(preload).href, join(REPO_ROOT, '.github/scripts/ci-gate.mjs'), subcommand],
+        { cwd: dir, env: { PATH: process.env.PATH }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      return { status: 0, out };
+    } catch (error) { return { status: error.status, out: String(error.stdout ?? ''), err: String(error.stderr ?? '') }; }
+  };
+  const selected = run('select');
+  assert.equal(selected.status, 0, JSON.stringify(selected));
+  assert.match(selected.out, /^ci-gate-selection: mode=full reason=error$/m);
+  assert.equal(run('verify').status, 1);
+});
+
+test('verify: through the real judge, a skip under a shadow selection is red and under thin it passes', () => {
+  for (const [mode, code] of [['thin', 0], ['shadow', 1]]) {
+    const io = verifyIo();
+    io.files.set(thin.SELECTION_FILE, JSON.stringify(selectionOf({ mode })));
+    const decide = (_, args) => ({ ...gate.judge(judgeIo, contextOf(GREEN, { ...thinGreen, thinSkip: args.thinSkip }), webSkipped), flags: GREEN.flags, policyPaths: [] });
+    assert.equal(gate.verify(io, verifyEnv(), { waitForCi: finished, verdict: decide }), code, mode);
+    if (mode === 'shadow') assert.match(gateLines(io)[0], /reason=thin_skip_unjustified:test-web /);
+  }
+});
+
+
+test('limitTime: bounds every child and sleep on the gate io, and an unlimited io is unchanged', () => {
+  const cwd = tempDir();
+  const io = gate.createGateIO({ cwd, env: { PATH: process.env.PATH } });
+  const started = Date.now();
+  io.limitTime(Date.now() + 200);
+  assert.throws(() => io.exec('sleep', ['30']));
+  assert.ok(Date.now() - started < 10_000, 'the limit bounded the child');
+  io.limitTime(Date.now() - 1);
+  assert.throws(() => io.git(['--version']), error => error.code === 'selection_time_limit');
+  assert.throws(() => io.runIsolated('true', []), error => error.code === 'selection_time_limit');
+  const beforeSleep = Date.now();
+  io.sleep(30_000);
+  assert.ok(Date.now() - beforeSleep < 5_000, 'sleep is bounded too');
+  io.limitTime(Infinity);
+  assert.match(io.git(['--version']), /git version/);
+  assert.equal(io.runIsolated('true', []), '');
+});
+
+// One PR head H on base B, one queue entry E squashed from it, all real commits.
+function queueEntryRig({ headFiles = { 'docs/guide.md': '# x\n' }, baseFiles } = {}) {
+  const r = trustRig({ baseFiles: baseFiles ?? { ...realPolicyFiles(), ...selectionPolicyFiles() }, headFiles });
+  const entry = r.inOrigin('commit-tree', `${r.headSha}^{tree}`, '-p', r.baseSha, '-m', 'squash');
+  r.inOrigin('update-ref', 'refs/pull/7/head', r.headSha);
+  r.inOrigin('update-ref', 'refs/queue/entry', entry);
+  r.entry = entry;
+  r.lines.length = 0;
+  const trustGh = r.io.gh;
+  r.io.gh = args => {
+    const endpoint = args.find(arg => arg.startsWith('repos/')) ?? '';
+    if (endpoint.includes('actions/workflows/ci.yml/runs')) return JSON.stringify({ workflow_runs: [ciRun({ head_sha: entry, status: 'completed', conclusion: 'success' })] });
+    if (/\/runs\/77\/jobs/.test(endpoint)) return JSON.stringify([{ jobs: [...docsOnlyJobs(), ciSuccessJob('completed', 'success')] }]);
+    if (/\/runs\/77\/artifacts/.test(endpoint)) return JSON.stringify([{ artifacts: [] }]);
+    return trustGh(args);
+  };
+  r.verifyEnv = over => verifyEnv({ GITHUB_WORKFLOW_SHA: r.workflowSha, BASE_SHA: r.baseSha, HEAD_SHA: entry, HEAD_REF: `refs/heads/gh-readonly-queue/main/pr-7-${r.baseSha}`, GITHUB_STEP_SUMMARY: '', ...over });
+  return r;
+}
+const selectionPolicyFiles = () => {
+  const files = {};
+  for (const path of ['apps/api/vitest.integration.config.ts', 'e2e-tests/playwright.config.ts', ...[...realCi.matchAll(/--config=([\w.-]+)/g)].map(match => `e2e-tests/${match[1]}`)]) {
+    try { files[path] = readFileSync(join(REPO_ROOT, path), 'utf8'); } catch { /* not a config this ci.yml uses */ }
+  }
+  return files;
+};
+const fieldOf = (line, key) => JSON.parse(line.match(new RegExp(` ${key}=(.*?)(?= \\w+=|$)`))[1]);
+
+const selectOf = r => over => r.verifyEnv({ GITHUB_RUN_ATTEMPT: '1', ...over });
+const publishedIn = r => JSON.parse(readFileSync(join(r.clone, thin.SELECTION_FILE), 'utf8'));
+
+test('select: end to end, real commits and a pinned anchor give the W04 selection, which a pre-W05 base cannot thin', () => {
+  const r = queueEntryRig({ baseFiles: { ...realPolicyFiles(), ...selectionPolicyFiles(), [CI_PATH]: preW05Ci } });
+  const digest = queueSelection.policyDigest(gate.createGateIO({ cwd: r.origin, env: { PATH: process.env.PATH } }), r.baseSha);
+  r.addAnchor({ anchor: { files: ['docs/guide.md'], policy_digest: digest } });
+  r.addCi({ attempts: [docsOnlyJobs()] });
+  assert.equal(gate.select(r.io, selectOf(r)()), 0);
+  const lines = r.lines.filter(line => /^ci-gate-selection:/.test(line));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^ci-gate-selection: mode=full reason=thin_disabled thin_queue="" thin_skip=\[\] source_attempt=1 would_reason="thin_unsupported_at_base" /, lines[0]);
+  assert.equal(fieldOf(lines[0], 'head'), r.headSha);
+  assert.equal(fieldOf(lines[0], 'B'), r.baseSha);
+  assert.deepEqual(fieldOf(lines[0], 'p'), ['docs/guide.md']);
+  const value = publishedIn(r);
+  assert.deepEqual([value.mode, value.reason, value.head_sha, value.base_sha, value.gate_attempt], ['full', 'thin_disabled', r.entry, r.baseSha, 1]);
+  assert.equal(value.policy_digest, digest);
+  // verify, the next step, judges it as full: exactly today's verdict.
+  assert.equal(gate.verify(r.io, selectOf(r)()), 0, r.lines.join('\n'));
+  assert.match(lineOf(r)[0], /verdict=pass reason=required_jobs_passed .* thin=0$/);
+});
+
+test('select: end to end, the base revision\'s ci-success decides whether thin is supported, not the gate\'s checkout', () => {
+  const r = queueEntryRig({ baseFiles: { ...realPolicyFiles(), ...selectionPolicyFiles(), [CI_PATH]: thinCi } });
+  const digest = queueSelection.policyDigest(gate.createGateIO({ cwd: r.origin, env: { PATH: process.env.PATH } }), r.baseSha);
+  r.addAnchor({ anchor: { files: ['docs/guide.md'], policy_digest: digest } });
+  r.addCi({ attempts: [docsOnlyJobs()] });
+  gate.select(r.io, selectOf(r)({ THIN_QUEUE: 'enforce' }));
+  // A docs entry runs no thinnable job in full, so there is nothing to skip; the block itself was read.
+  assert.deepEqual([publishedIn(r).mode, publishedIn(r).reason], ['full', 'nothing_to_skip'], r.lines.join('\n'));
+});
+
+test('select: end to end, the reads are the base revision\'s, though the checkout is the gate\'s own', () => {
+  const r = queueEntryRig({ baseFiles: { ...realPolicyFiles(), ...selectionPolicyFiles(), [CI_PATH]: preW05Ci } });
+  const digest = queueSelection.policyDigest(gate.createGateIO({ cwd: r.origin, env: { PATH: process.env.PATH } }), r.baseSha);
+  r.addAnchor({ anchor: { files: ['docs/guide.md'], policy_digest: digest } });
+  r.addCi({ attempts: [docsOnlyJobs()] });
+  // The clone is checked out at the pinned workflow sha, with no policy files at all.
+  assert.throws(() => readFileSync(join(r.clone, CI_PATH)));
+  gate.select(r.io, selectOf(r)());
+  assert.match(r.lines.find(line => /^ci-gate-selection:/.test(line)), /would_reason="thin_unsupported_at_base"/);
+});
+
+// The PR's own CI run, as the real classifier says it ran for these files.
+const prRunJobs = files => {
+  const flags = Object.fromEntries(execFileSync('bash', [join(REPO_ROOT, SCRIPTS, 'classify-pr-paths.sh'), '--pull-request'],
+    { input: `${files.join('\n')}\n`, encoding: 'utf8' }).trim().split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+  return gate.extractAggregator(realCi).needs.flatMap(id => {
+    const { template, expected } = gate.jobInstances(realCi, id);
+    const condition = gate.workflowJobsOf(realCi)[id].condition;
+    let runs;
+    try { runs = !condition || evaluateIf(condition, flags); } catch { runs = true; }
+    // Native iOS follows mobile-native-changes, which says no for a path outside apps/mobile.
+    if (id === 'build-mobile-ios') runs = files.some(path => path.startsWith('apps/mobile/'));
+    return runs ? expected.map(name => ({ name, conclusion: 'success', status: 'completed' })) : [{ name: template, conclusion: 'skipped', status: 'completed' }];
+  });
+};
+
+test('select: end to end, a web entry on a W05 base publishes the real W04 selection\'s thinnable part', () => {
+  const files = ['apps/web/src/thin-e2e.ts'];
+  const r = queueEntryRig({ headFiles: { [files[0]]: 'export {};\n' }, baseFiles: { ...realPolicyFiles(), ...selectionPolicyFiles(), [CI_PATH]: thinCi } });
+  const digest = queueSelection.policyDigest(gate.createGateIO({ cwd: r.origin, env: { PATH: process.env.PATH } }), r.baseSha);
+  r.addAnchor({ anchor: { files, policy_digest: digest } });
+  r.addCi({ attempts: [prRunJobs(files)] });
+  // shadow, not enforce: the entry sha is random, and enforce would run one in five as the audit sample.
+  assert.equal(gate.select(r.io, selectOf(r)({ THIN_QUEUE: 'shadow' })), 0);
+  const value = publishedIn(r);
+  assert.deepEqual([value.mode, value.reason], ['shadow', ''], r.lines.filter(line => /ci-gate-(selection|detail)/.test(line)).join('\n'));
+  assert.ok(value.thin_skip.includes('test-web'), JSON.stringify(value.thin_skip));
+  for (const job of value.thin_skip) assert.ok(thin.THINNABLE.includes(job) && value.would_skip.includes(job), job);
+});
+
+for (const [reason, setup] of [
+  ['no_anchor', r => r.addCi({ attempts: [docsOnlyJobs()] })],
+  ['anchor_not_pinned', r => { r.addAnchor({ run: { workflow_id: LISTED_GATE_ID } }); r.addCi({ attempts: [docsOnlyJobs()] }); }],
+  ['anchor_policy_in_p', r => { r.addAnchor({ anchor: { policy_in_files: true, policy_digest: null, files: [CI_PATH] } }); r.addCi({ attempts: [docsOnlyJobs()] }); }],
+  ['no_verified_pr_run', r => r.addAnchor({ anchor: { files: ['docs/guide.md'] } })],
+]) {
+  test(`select: end to end, ${reason} is mode=full, thin equals full, and the verdict stands`, () => {
+    const r = queueEntryRig();
+    setup(r);
+    assert.equal(gate.select(r.io, selectOf(r)({ THIN_QUEUE: 'enforce' })), 0);
+    const line = r.lines.find(text => /^ci-gate-selection:/.test(text));
+    assert.match(line, new RegExp(`^ci-gate-selection: mode=full reason=${reason} `));
+    assert.deepEqual(fieldOf(line, 'thin_jobs'), fieldOf(line, 'full_jobs'));
+    assert.equal(gate.verify(r.io, selectOf(r)()), 0, r.lines.join('\n'));
+    assert.match(lineOf(r)[0], /verdict=pass reason=required_jobs_passed/);
+  });
+}
+
+test('select: end to end, the Actions API failing in the selection is reason=error, and the verdict stands', () => {
+  const r = queueEntryRig();
+  r.io.sleep = () => {};
+  const gh = r.io.gh;
+  r.io.gh = args => { if (args.some(arg => /\/actions\/workflows\?/.test(arg))) throw Error('HTTP 502'); return gh(args); };
+  assert.equal(gate.select(r.io, selectOf(r)({ THIN_QUEUE: 'enforce' })), 0);
+  assert.match(r.lines.find(text => /^ci-gate-selection:/.test(text)), /mode=full reason=error /);
+  assert.equal(gate.verify(r.io, selectOf(r)()), 0, r.lines.join('\n'));
+});
+
+// ── The candidate side reads the gate's selection (W05b) ────────────────
+
+// W05b replaced the candidate-side shadow step: the gate logs that line itself.
+// The consume step's exact shape is pinned in queue-selection.test.mjs.
+test('ci.yml: the W04 candidate-side shadow is gone; changes reads this gate\'s artifact', () => {
+  assert.ok(!realCi.includes('queue_shadow') && !realCi.includes('queue-selection.mjs shadow'));
+  const changes = ciJob('changes');
+  assert.ok(changes.includes('          node .github/scripts/queue-selection.mjs consume\n'));
+  assert.ok(changes.includes(`          GATE_WORKFLOW: ${gate.GATE_WORKFLOW}\n`));
+  assert.ok(changes.includes(`          GATE_SELECTION_ARTIFACT: ${thin.selectionArtifact(1)}\n`));
+  assert.ok(changes.includes(`          GATE_SELECTION_FILE: ${thin.SELECTION_FILE}\n`));
+});
+
+test('verify: no trust code runs in the candidate-side shadow CLI', () => {
+  const source = readFileSync(join(REPO_ROOT, '.github/scripts/queue-selection.mjs'), 'utf8');
+  assert.ok(!/recordSource\s*[:=]/.test(source), 'queue-selection.mjs never sets a source; only the gate injects one');
+  assert.ok(!/ci-gate/.test(source), 'and it does not import the gate');
+});
+
+test('docs: the runbook explains the published selection, what verify does with it, and that off changes nothing', () => {
+  const merge = readFileSync(join(REPO_ROOT, 'docs/agents/merge-and-deploy.md'), 'utf8');
+  assert.match(merge, /`ci-gate-selection: mode=… reason=… thin_queue=… thin_skip=… source_attempt=… would_reason=… /);
+  assert.ok(merge.includes(`\`${thin.SELECTION_FILE}\``) && merge.includes('`ci-gate-selection-attempt-<n>`'));
+  assert.match(merge, /only `mode=thin` hands its `thin_skip` list/);
+  assert.match(merge, /re-publishes attempt 1's file/);
+  assert.match(merge, /unset or `off`, every selection is `mode=full reason=thin_disabled`, so the selection changes nothing/);
+  assert.match(merge, /`thin=…`/, 'the ci-gate line field');
+  for (const reason of ['no_anchor', 'anchor_not_pinned', 'anchor_policy_in_p', 'no_verified_pr_run', 'no_base_flags', 'thin_disabled',
+    'thin_unsupported_at_base', 'nothing_to_skip', 'audit_sample', 'attempt1_selection_missing', 'thin_skip_unjustified:<jobs>']) {
+    assert.ok(merge.includes(`\`${reason}\``), `${reason} is not in the runbook`);
+  }
+});
+
+test('docs: the thin queue kill switch section says what each value does and how a flip lands', () => {
+  const merge = readFileSync(join(REPO_ROOT, 'docs/agents/merge-and-deploy.md'), 'utf8');
+  assert.match(merge, /^### Thin queue kill switch$/m);
+  const section = merge.slice(merge.indexOf('### Thin queue kill switch')).split(/^#{2,3} /m)[1];
+  for (const claim of [/`CI_THIN_QUEUE`/, /`enforce`/, /`shadow`/, /`off`/, /next queue entry/, /finish under the list their gate published/,
+    /gh variable set CI_THIN_QUEUE --body off/, /gh variable get CI_THIN_QUEUE/, /Never set the ruleset to \*\*Evaluate\*\* while `CI_THIN_QUEUE` is `enforce`/]) {
+    assert.match(section, claim);
+  }
+  assert.ok(merge.indexOf('### Thin queue kill switch') < merge.indexOf('### CI Gate rollback'), 'read before the rollback that points at it');
+});
+
+// ── W02d: what review found ──────────────────────────────────────────────
+
+test('two anchors: job names come from the newest merge, the skew check and the record from the oldest', () => {
+  const r = trustRig();
+  // A later commit standing in for the newer merge, whose ci.yml renames a job.
+  mkdirSync(dirname(join(r.origin, CI_PATH)), { recursive: true });
+  writeFileSync(join(r.origin, CI_PATH), tinyCi.replace('name: Lint', 'name: Lint (renamed)'));
+  r.inOrigin('add', '-A');
+  r.inOrigin('commit', '-q', '-m', 'newer merge');
+  const newerMerge = r.inOrigin('rev-parse', 'HEAD');
+  r.addAnchor({ id: 901, run: { created_at: '2026-11-06T16:30:00Z' }, anchor: { created_at: '2026-11-06T16:30:16.000Z' } });
+  r.addAnchor({ id: 902, run: { created_at: '2026-11-06T18:00:00Z' }, anchor: { merge_sha: newerMerge, created_at: '2026-11-06T18:00:16.000Z' } });
+  r.addCi({ run: { created_at: '2026-11-06T16:30:00Z' }, attempts: [api(['Detect', 'success'], ['Lint (renamed)', 'success'], ['Integration', 'skipped'])] });
+  const record = r.trust();
+  assert.equal(record.suites_passed, true, 'the newest merge names the jobs, and the oldest anchor is as old as the run');
+  assert.equal(record.merge_sha, r.merge);
+  assert.equal(record.created_at, '2026-11-06T16:30:16.000Z');
+});
+
+test('two anchors: the oldest anchor by run id is the one the skew check reads', () => {
+  const r = trustRig();
+  r.addAnchor({ id: 901, run: { created_at: '2026-11-06T18:00:00Z' } });
+  r.addAnchor({ id: 902, run: { created_at: '2026-11-06T16:30:00Z' } });
+  r.addCi({ run: { created_at: '2026-11-06T16:30:00Z' } });
+  assert.equal(r.trust().reason, 'no_verified_pr_run');
+});
+
+test('a re-run gate: every attempt\'s anchor counts, though the run object reports only the latest attempt', () => {
+  const r = trustRig();
+  const newerBase = r.inOrigin('commit-tree', `${r.baseSha}^{tree}`, '-p', r.baseSha, '-m', 'main moved');
+  r.landOnMain(newerBase);
+  r.addAnchor({ attempt: 1, run: { run_attempt: 2 } });
+  r.addAnchor({ attempt: 2, addRun: false, anchor: { base_sha: newerBase } });
+  r.addCi();
+  const stats = {};
+  const record = r.trust(stats);
+  assert.equal(stats.anchors, 2);
+  assert.equal(record.base_sha, r.baseSha, 'attempt 1 is the older');
+});
+
+test('a re-run gate: an attempt whose log names another attempt is not pinned, and the good one still counts', () => {
+  const r = trustRig();
+  const line = attempt => `2026-11-06T16:30:13.0Z ci-gate-identity: workflow_ref=${PINNED_REF} workflow_sha=${r.workflowSha} gate_run=900 gate_attempt=${attempt}\n`;
+  r.addAnchor({ attempt: 1, run: { run_attempt: 2 } });
+  r.addAnchor({ attempt: 2, addRun: false, identity: line(1) });
+  r.addCi();
+  const stats = {};
+  assert.equal(r.trust(stats).suites_passed, true);
+  assert.equal(stats.anchors, 1);
+  assert.deepEqual(stats.not_pinned.map(({ attempt }) => attempt), [2]);
+});
+
+test('two anchors: the classifier sees the union of files, not one anchor\'s', () => {
+  const readsFiles = prGatedClassifier.replace('cat > /dev/null', 'input="$(cat)"; api=false; [[ "$input" == *apps/api/* ]] && api=true').replace('api=false\\n', 'api=%s\\n').replace('"$integration"', '"$api" "$integration"');
+  const r = trustRig({ baseFiles: { [CI_PATH]: tinyCi, [`${SCRIPTS}/classify-pr-paths.sh`]: readsFiles } });
+  r.addAnchor({ id: 901 });
+  r.addAnchor({ id: 902, anchor: { files: ['apps/api/x.ts'] } });
+  r.addCi();
+  assert.equal(r.trust().selection.api, 'true');
+});
+
+test('no_verified_pr_run: a time that will not parse fails closed, either side', () => {
+  for (const [anchorTime, ciTime] of [[undefined, '2026-11-06T16:30:04Z'], ['2026-11-06T16:30:04Z', undefined], ['nonsense', 'nonsense']]) {
+    const r = trustRig();
+    r.addAnchor({ run: { created_at: anchorTime } });
+    r.addCi({ run: { created_at: ciTime } });
+    const stats = {};
+    assert.equal(r.trust(stats).reason, 'no_verified_pr_run');
+    assert.match(stats.verification, /anchor/);
+  }
+});
+
+test('no_verified_pr_run: a classifier that fails says so, rather than judging the PR under full flags', () => {
+  const r = trustRig({ baseFiles: { [CI_PATH]: tinyCi, [`${SCRIPTS}/classify-pr-paths.sh`]: '#!/usr/bin/env bash\nexit 9\n' } });
+  r.addAnchor();
+  r.addCi();
+  const stats = {};
+  assert.equal(r.trust(stats).reason, 'no_verified_pr_run');
+  assert.match(stats.verification, /classifier/);
+  const empty = trustRig({ baseFiles: { [CI_PATH]: tinyCi, [`${SCRIPTS}/classify-pr-paths.sh`]: '#!/usr/bin/env bash\necho nothing=useful\n' } });
+  empty.addAnchor();
+  empty.addCi();
+  const emptyStats = {};
+  assert.equal(empty.trust(emptyStats).reason, 'no_verified_pr_run');
+  assert.match(emptyStats.verification, /classifier/);
+});
+
+test('trustedRecord: an ancestry check that could not run is an error, not a claim that the run is unpinned', () => {
+  const r = rigWithEvidence();
+  const git = r.io.git;
+  r.io.git = args => { if (args[0] === 'merge-base') throw Object.assign(Error('no origin/main'), { status: 128 }); return git(args); };
+  assert.throws(() => r.trust(), /ancestry check/);
+});
+
+// ── W05 N3 (#10749): the negative leg, rehearsed on every PR ─────────────
+//
+// N3: a queue entry whose own ci.yml skips a thinnable job the gate never
+// listed must be red at the gate as `thin_skip_unjustified:<job>`, though its
+// own CI Success is green. The tamper is thin-queue-n3.mjs's, the same edit the
+// live leg's throwaway branch carries, so these tests also keep that runbook
+// runnable: if ci.yml or its pins move, the tamper goes stale here first.
+// Every test works on either tree (main, or a throwaway that already carries
+// the tamper): both directions are idempotent.
+
+const CI_YML = '.github/workflows/ci.yml';
+const QS_TEST = '.github/scripts/queue-selection.test.mjs';
+const untamperedCi = n3.revertN3(CI_YML, realCi);
+const tamperedCi = n3.applyN3(CI_YML, realCi);
+const changedLines = (a, b) => {
+  const left = a.split('\n'), right = b.split('\n');
+  assert.equal(left.length, right.length, 'the tamper keeps the line count');
+  return left.flatMap((line, i) => line === right[i] ? [] : [[right[i], line]]);
+};
+
+test('N3 tamper: one ci.yml line hard-codes a thinnable job, and the three test pins follow it', () => {
+  assert.ok(thin.THINNABLE.includes(n3.N3_JOB), 'N3 must skip a job the base could thin');
+  assert.deepEqual(changedLines(tamperedCi, untamperedCi),
+    [['      thin_skip: ${{ steps.queue_thin.outputs.thin_skip }}', `      thin_skip: ',${n3.N3_JOB},'`]]);
+  const qs = readFileSync(join(REPO_ROOT, QS_TEST), 'utf8');
+  const tamperedQs = n3.applyN3(QS_TEST, qs);
+  const pins = changedLines(tamperedQs, n3.revertN3(QS_TEST, qs));
+  assert.equal(pins.length, 3);
+  assert.ok(pins.every(([before]) => before.includes('steps.queue_thin.outputs.thin_skip') || before.includes('outputLines.length, 3')), JSON.stringify(pins));
+  // The tampered test file still parses: the literal sits inside single quotes.
+  const dir = tempDir();
+  writeFileSync(join(dir, 'queue-selection.test.mjs'), tamperedQs);
+  execFileSync(process.execPath, ['--check', join(dir, 'queue-selection.test.mjs')], { stdio: 'pipe' });
+  // Idempotent both ways, and a round trip.
+  assert.equal(n3.applyN3(CI_YML, tamperedCi), tamperedCi);
+  assert.equal(n3.revertN3(CI_YML, untamperedCi), untamperedCi);
+  assert.equal(n3.applyN3(CI_YML, n3.revertN3(CI_YML, tamperedCi)), tamperedCi);
+});
+
+test('N3 tamper: a moved or duplicated line is stale and refused, and the CLI then writes nothing', () => {
+  const moved = untamperedCi.replace('steps.queue_thin.outputs.thin_skip }}', 'steps.queue_thin.outputs.thin_skip || \'\' }}');
+  assert.throws(() => n3.applyN3(CI_YML, moved), /stale/);
+  assert.throws(() => n3.applyN3(CI_YML, `${untamperedCi}\n${untamperedCi}`), /stale/);
+  assert.throws(() => n3.applyN3(CI_YML, `${untamperedCi}\n${tamperedCi}`), /stale/, 'half tampered');
+  assert.throws(() => n3.applyN3('README.md', ''), /no edit/);
+  const root = tempDir();
+  const qs = n3.revertN3(QS_TEST, readFileSync(join(REPO_ROOT, QS_TEST), 'utf8'));
+  for (const [path, text] of [[CI_YML, moved], [QS_TEST, qs]]) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  assert.throws(() => n3.main(['apply'], root), /stale/);
+  assert.equal(readFileSync(join(root, QS_TEST), 'utf8'), qs, 'a stale ci.yml leaves the test file untouched');
+});
+
+test('N3 tamper: the CLI applies and reverts both files in a checkout', () => {
+  const root = tempDir();
+  const qs = n3.revertN3(QS_TEST, readFileSync(join(REPO_ROOT, QS_TEST), 'utf8'));
+  for (const [path, text] of [[CI_YML, untamperedCi], [QS_TEST, qs]]) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  // The CLI edits the checkout it lives in (never the cwd), so run a copy of it
+  // inside the temp checkout; running this repo's copy would tamper this tree.
+  const cli = join(root, '.github/scripts/thin-queue-n3.mjs');
+  writeFileSync(cli, readFileSync(join(REPO_ROOT, '.github/scripts/thin-queue-n3.mjs'), 'utf8'));
+  const run = direction => execFileSync(process.execPath, [cli, direction], { cwd: tempDir(), encoding: 'utf8', stdio: 'pipe' });
+  assert.match(run('apply'), /^thin-queue-n3: apply done/);
+  assert.equal(readFileSync(join(root, CI_YML), 'utf8'), tamperedCi);
+  assert.equal(readFileSync(join(root, QS_TEST), 'utf8'), n3.applyN3(QS_TEST, qs));
+  run('revert');
+  assert.equal(readFileSync(join(root, CI_YML), 'utf8'), untamperedCi);
+  assert.equal(readFileSync(join(root, QS_TEST), 'utf8'), qs);
+  assert.equal(n3.main([], root), 2);
+  assert.equal(n3.main(['apply'], root), 0);
+  assert.equal(readFileSync(join(root, CI_YML), 'utf8'), tamperedCi);
+});
+
+// The automated N3: the real select and verify, in real repositories, on an
+// entry whose base is main and whose head is `headCi`. CI_THIN_QUEUE is
+// `shadow` by default, as for the live leg.
+//
+// The job list is derived from the head itself, not written by hand: each job
+// runs as its condition says under the base flags (a ci.yml change runs
+// everything the classifier can), and a thinnable job is skipped when the head's
+// own `changes` output lists it, which is what its own-id thin clause does. The
+// untampered head reads the consumer step, which a full selection leaves empty.
+const ownThinSkip = ci => {
+  const literal = ci.match(/^ {6}thin_skip: '(,[a-z0-9,-]+,)'$/m)?.[1];
+  return literal ? literal.split(',').filter(Boolean) : [];
+};
+function n3Entry(headCi, { thinQueue = 'shadow' } = {}) {
+  const r = gateRemote({ ...realPolicyFiles(), [CI_YML]: untamperedCi }, { [CI_YML]: headCi });
+  const local = repo({ ...realPolicyFiles(), [CI_YML]: untamperedCi }, { [CI_YML]: headCi });
+  const { flags } = gate.baseFlags(local.io, local.base, local.head);
+  const skips = ownThinSkip(headCi);
+  const jobsOf = gate.workflowJobsOf(headCi);
+  const runs = id => {
+    const condition = jobsOf[id].condition;
+    if (skips.includes(id) && condition.includes(`!contains(needs.changes.outputs.thin_skip, ',${id},')`)) return false;
+    try { return !condition || evaluateIf(condition, flags); } catch { return true; }
+  };
+  const jobs = gate.extractAggregator(headCi).needs.flatMap(id => {
+    const { template, expected } = gate.jobInstances(headCi, id);
+    return runs(id) ? expected.map(name => ({ name, conclusion: 'success', status: 'completed' })) : [{ name: template, conclusion: 'skipped', status: 'completed' }];
+  });
+  fakeActions(r.io, r.headSha, jobs);
+  const env = remoteEnv(r, { GITHUB_RUN_ATTEMPT: '1', THIN_QUEUE: thinQueue });
+  return { r, flags, skips, jobs, env };
+}
+const skippedIn = jobs => jobs.filter(job => job.conclusion === 'skipped').map(job => job.name);
+
+test('N3 automated: the tampered entry skips test-shared, its own CI Success is green, and the gate is red', () => {
+  const { r, flags, skips, jobs, env } = n3Entry(tamperedCi);
+  assert.equal(flags.code, 'true');
+  assert.deepEqual(skips, [n3.N3_JOB], 'the skip comes from the tampered output line');
+  assert.ok(skippedIn(jobs).includes(gate.jobInstances(tamperedCi, n3.N3_JOB).template));
+  // Its own CI Success (the head's ci-success, given the head's own list) is green.
+  const own = gate.judge(r.io, { aggregator: gate.extractAggregator(tamperedCi), headCi: tamperedCi, event: 'merge_group', flags,
+    mobile: 'true', thinSkip: skips }, jobs);
+  assert.equal(own.verdict, 'pass', own.reason);
+  // The gate publishes a list that skips nothing. Here the fake Actions API has no
+  // PR, so the W4 selection falls back (`no_head_sha`); the live leg changes a
+  // policy path and falls back too.
+  assert.equal(gate.select(r.io, env), 0, r.lines.join('\n'));
+  const published = JSON.parse(r.io.read(thin.SELECTION_FILE));
+  assert.deepEqual([published.mode, published.thin_skip, published.thin_queue], ['full', [], 'shadow']);
+  assert.notEqual(published.reason, 'error', r.lines.join('\n'));
+  // Red, named as a selection fault, and verify exits non-zero, which ejects the entry.
+  assert.equal(gate.verify(r.io, env), 1, r.lines.join('\n'));
+  assert.equal(lineOf(r).length, 1);
+  assert.match(lineOf(r)[0], new RegExp(`^ci-gate: verdict=fail reason=thin_skip_unjustified:${n3.N3_JOB} event=merge_group .* thin=0$`));
+});
+
+test('N3 automated, enforce: a real thin list that does not name test-shared still leaves the tampered entry red', () => {
+  const { r, env } = n3Entry(tamperedCi, { thinQueue: 'enforce' });
+  // A selection that would let the entry skip test-web, and only test-web.
+  assert.equal(gate.select(r.io, env, { queueSelection: () => ({ ...SHADOW_THIN, would_skip: ['test-web'] }) }), 0, r.lines.join('\n'));
+  const published = JSON.parse(r.io.read(thin.SELECTION_FILE));
+  const audited = thin.inAuditSample(r.headSha);
+  assert.deepEqual([published.mode, published.reason, published.thin_skip],
+    audited ? ['full', 'audit_sample', []] : ['thin', '', ['test-web']], `head ${r.headSha}`);
+  assert.equal(gate.verify(r.io, env), 1, r.lines.join('\n'));
+  assert.match(lineOf(r)[0], new RegExp(`^ci-gate: verdict=fail reason=thin_skip_unjustified:${n3.N3_JOB} .* thin=${audited ? 0 : 1}$`));
+});
+
+test('N3 docs: the runbook applies this tamper, keeps the shepherd away, and says what a merge means', () => {
+  const doc = readFileSync(join(REPO_ROOT, 'docs/agents/merge-and-deploy.md'), 'utf8');
+  const section = doc.slice(doc.indexOf('### Thin queue negative leg (N3)'), doc.indexOf('### CI Gate rollback'));
+  assert.ok(section.length > 200, 'the N3 section sits between the kill switch and the rollback');
+  for (const text of ['node .github/scripts/thin-queue-n3.mjs apply', '`ci-shepherd:ignore`', `thin_skip_unjustified:${n3.N3_JOB}`,
+    'N3 automated', 'If it merges, the gate failed open', 'gh variable get CI_THIN_QUEUE']) {
+    assert.ok(section.includes(text), `the N3 runbook must mention ${text}`);
+  }
+});
+
+test('N3 automated, controls: without the tamper the same ci.yml change passes; a forged thin list cannot excuse the skip', () => {
+  // Control: the same kind of entry (a ci.yml change) without the tamper skips
+  // nothing of its own accord and passes, so the red above is the tamper's.
+  const control = n3Entry(`${untamperedCi}# N3 control\n`);
+  assert.deepEqual(control.skips, []);
+  assert.ok(!skippedIn(control.jobs).includes(gate.jobInstances(untamperedCi, n3.N3_JOB).template));
+  assert.equal(gate.select(control.r.io, control.env), 0);
+  assert.equal(gate.verify(control.r.io, control.env), 0, control.r.lines.join('\n'));
+  assert.match(lineOf(control.r)[0], /^ci-gate: verdict=pass reason=required_jobs_passed /);
+  // A selection file this gate run did not write (another attempt) is unusable,
+  // so a list naming test-shared in it changes nothing.
+  const forged = n3Entry(tamperedCi);
+  forged.r.io.write(thin.SELECTION_FILE, JSON.stringify({ schema: 1, repository: REPO, head_sha: forged.r.headSha, base_sha: forged.r.baseSha,
+    head_ref: QUEUE_REF, policy_digest: null, gate_run: 500, gate_attempt: 9, source_attempt: 1, mode: 'thin', reason: '',
+    thin_skip: [n3.N3_JOB], would_skip: [n3.N3_JOB], thin_queue: 'enforce' }));
+  assert.equal(gate.verify(forged.r.io, forged.env), 1);
+  assert.match(lineOf(forged.r)[0], new RegExp(`reason=thin_skip_unjustified:${n3.N3_JOB} .* thin=0$`));
+});
+
+// ── Stacked pull requests ───────────────────────────────────────────────
+//
+// A stacked PR is based on the branch below it, not on main. Each PR in a stack
+// gets its own queue entry with the usual ref shape, chained on the previous
+// entry's head; the merge_group payload carries no stack or PR field. On
+// pull_request, `github.base_ref` is main but GitHub's merge commit for a
+// mid-stack PR sits on the parent branch: M^1 is the parent branch's head
+// ("parent" shape) or the parent PR's own merge commit ("chain" shape). These
+// push that shape through the real anchor, select and verify. Values are
+// synthetic, in the shape of the recorded payloads.
+const STACK_FIELD = { base: { ref: 'main', sha: 'b'.repeat(40) }, id: 4242, number: 9, position: 2, size: 3 };
+
+// The entry's own merge_group CI run, as the real classifier (no --pull-request,
+// as in the queue) says it ran for these files.
+const entryRunJobs = files => {
+  const flags = Object.fromEntries(execFileSync('bash', [join(REPO_ROOT, SCRIPTS, 'classify-pr-paths.sh')],
+    { input: `${files.join('\n')}\n`, encoding: 'utf8' }).trim().split('\n').map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+  return gate.extractAggregator(realCi).needs.flatMap(id => {
+    const { template, expected } = gate.jobInstances(realCi, id);
+    const condition = gate.workflowJobsOf(realCi)[id].condition;
+    let runs;
+    try { runs = !condition || evaluateIf(condition, flags); } catch { runs = true; }
+    if (id === 'build-mobile-ios') runs = files.some(path => path.startsWith('apps/mobile/'));
+    return runs ? expected.map(name => ({ name, conclusion: 'success', status: 'completed' })) : [{ name: template, conclusion: 'skipped', status: 'completed' }];
+  });
+};
+
+// Main M0 (the rig's policy commit) <- parent branch P (PR 6) <- child head C (PR 7).
+// PR 7's pull_request merge commit M: C into P ("parent"), or C into PR 6's merge
+// of P into M0 ("chain"). The queue: entry A is PR 6 squashed onto M0, entry B is
+// PR 7 squashed onto A, so B's merge_group.base_sha is A's head. The anchor is the
+// one gate.anchor writes for M; the PR 7 CI run is green for its own files.
+// With queuedParentFiles, the parent branch moved after PR 7's anchor (no restack):
+// entry A is the moved parent head P', and entry B is the child's change on it.
+function stackRig({ shape = 'parent', parentFiles = { 'apps/web/src/stack-parent.ts': 'export const p = 1;\n' },
+  childFiles = { 'apps/web/src/stack-child.ts': 'export const c = 1;\n' }, baseFiles, queuedParentFiles } = {}) {
+  const r = trustRig({ baseFiles: baseFiles ?? { ...realPolicyFiles(), ...selectionPolicyFiles(), [CI_PATH]: thinCi }, headFiles: parentFiles });
+  const commitOn = (from, files, message) => {
+    r.inOrigin('checkout', '-q', '--detach', from);
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(r.origin, path)), { recursive: true });
+      writeFileSync(join(r.origin, path), text);
+    }
+    r.inOrigin('add', '-A');
+    r.inOrigin('commit', '-q', '--allow-empty', '-m', message);
+    return r.inOrigin('rev-parse', 'HEAD');
+  };
+  const main = r.baseSha, parent = r.headSha;
+  const child = commitOn(parent, childFiles, 'child');
+  const parentMerge = r.inOrigin('commit-tree', `${parent}^{tree}`, '-p', main, '-p', parent, '-m', `Merge ${parent} into ${main}`);
+  const onto = shape === 'chain' ? parentMerge : parent;
+  const merge = r.inOrigin('commit-tree', `${child}^{tree}`, '-p', onto, '-p', child, '-m', `Merge ${child} into ${onto}`);
+  const queuedParent = queuedParentFiles ? commitOn(parent, queuedParentFiles, 'parent moved') : parent;
+  const queuedChild = queuedParentFiles ? commitOn(queuedParent, childFiles, 'child as queued') : child;
+  const entryA = r.inOrigin('commit-tree', `${queuedParent}^{tree}`, '-p', main, '-m', 'PR 6 (#6)');
+  const entryB = r.inOrigin('commit-tree', `${queuedChild}^{tree}`, '-p', entryA, '-m', 'PR 7 (#7)');
+  for (const [ref, sha] of [['refs/pull/6/head', queuedParent], ['refs/pull/6/merge', parentMerge], ['refs/pull/7/head', child], ['refs/pull/7/merge', merge],
+    [`refs/heads/gh-readonly-queue/main/pr-6-${main}`, entryA], [`refs/heads/gh-readonly-queue/main/pr-7-${entryA}`, entryB]]) r.inOrigin('update-ref', ref, sha);
+  Object.assign(r, { main, parent, parentMerge, child, merge, entryA, entryB, childFiles: Object.keys(childFiles), parentFiles: Object.keys(parentFiles) });
+  // PR 7's pull_request run of the pinned gate.
+  r.headSha = child;
+  r.merge = merge;
+  assert.equal(gate.anchor(r.io, r.env({ GITHUB_SHA: merge, PR_HEAD_SHA: child, PR_NUMBER: '7', GITHUB_RUN_ID: '900', GITHUB_RUN_ATTEMPT: '1' })), 0);
+  r.anchor = r.written();
+  assert.ok(r.anchor, r.lines.join('\n'));
+  r.lines.length = 0;
+  r.entryJobs = entryRunJobs(Object.keys(childFiles));
+  const trustGh = r.io.gh;
+  r.io.gh = args => {
+    const endpoint = args.find(arg => arg.startsWith('repos/')) ?? '';
+    if (endpoint.includes('actions/workflows/ci.yml/runs')) return JSON.stringify({ workflow_runs: [ciRun({ head_sha: r.entryB, status: 'completed', conclusion: 'success' })] });
+    if (/\/runs\/77\/jobs/.test(endpoint)) return JSON.stringify([{ jobs: [...r.entryJobs, ciSuccessJob('completed', 'success')] }]);
+    if (/\/runs\/77\/artifacts/.test(endpoint)) return JSON.stringify([{ artifacts: [] }]);
+    return trustGh(args);
+  };
+  r.addStackEvidence = ({ anchor = {} } = {}) => {
+    r.addAnchor({ anchor: { ...r.anchor, ...anchor } });
+    r.addCi({ attempts: [prRunJobs(r.childFiles)] });
+  };
+  r.verifyEnv = over => verifyEnv({ GITHUB_WORKFLOW_SHA: r.workflowSha, BASE_SHA: r.entryA, HEAD_SHA: r.entryB,
+    HEAD_REF: `refs/heads/gh-readonly-queue/main/pr-7-${r.entryA}`, GITHUB_RUN_ATTEMPT: '1', GITHUB_STEP_SUMMARY: '', ...over });
+  r.isAncestor = (a, b) => { try { r.inOrigin('merge-base', '--is-ancestor', a, b); return true; } catch { return false; } };
+  return r;
+}
+const selectionLineOf = r => r.lines.find(line => /^ci-gate-selection:/.test(line)) ?? assert.fail(r.lines.join('\n'));
+
+test('stacked PR anchor, parent shape: the base is M^1, the parent branch head, and the files are the child\'s alone', () => {
+  const r = stackRig();
+  assert.equal(r.anchor.base_sha, r.parent, 'M^1 is the parent branch head, which is pull_request.base.sha for a stacked PR');
+  assert.notEqual(r.anchor.base_sha, r.main, 'never the stack base (main), which with only these files would hide the parent\'s change');
+  assert.equal(r.isAncestor(r.anchor.base_sha, r.main), false);
+  assert.deepEqual(r.anchor.files, r.childFiles);
+  for (const path of r.parentFiles) assert.ok(!r.anchor.files.includes(path));
+  assert.deepEqual([r.anchor.head_sha, r.anchor.merge_sha, r.anchor.pr_number], [r.child, r.merge, 7]);
+});
+
+test('stacked PR anchor, chain shape: the base is M^1, the parent PR\'s merge commit, and the files are the child\'s alone', () => {
+  const r = stackRig({ shape: 'chain' });
+  assert.equal(r.anchor.base_sha, r.parentMerge);
+  assert.notEqual(r.anchor.base_sha, r.main);
+  assert.equal(r.isAncestor(r.anchor.base_sha, r.entryA), false, 'a pull_request merge commit is never in the queue\'s history');
+  assert.deepEqual(r.anchor.files, r.childFiles);
+});
+
+test('ci-gate.yml: the gate takes no base from the pull_request payload, github.base_ref or the stack field', () => {
+  // For a stacked PR pull_request.base is the parent branch and github.base_ref is
+  // main; the anchor's base must come from the merge commit, which agrees with the
+  // tree the run tested, and from nothing else.
+  const yml = gateYml();
+  for (const text of ['pull_request.base', 'base_ref', '.stack']) assert.ok(!yml.includes(text), text);
+  assert.deepEqual(Object.keys(STACK_FIELD).sort(), ['base', 'id', 'number', 'position', 'size']);
+  assert.deepEqual(gateStep('Record the PR anchor').match(/^ {10}\w+(?=:)/gm).map(name => name.trim()), ['GH_TOKEN', 'PR_HEAD_SHA', 'PR_NUMBER']);
+});
+
+for (const thinQueue of ['enforce', 'shadow']) {
+  test(`stacked queue entry (${thinQueue}): an anchor based on the parent branch head runs the full suite, anchor_base_not_on_main`, () => {
+    const r = stackRig();
+    r.addStackEvidence();
+    assert.equal(gate.select(r.io, r.verifyEnv({ THIN_QUEUE: thinQueue })), 0);
+    const line = selectionLineOf(r);
+    assert.match(line, /^ci-gate-selection: mode=full reason=anchor_base_not_on_main thin_queue="\w+" thin_skip=\[\] /, line);
+    // One PR per entry. There is no record, so nothing of the anchor reaches the selection.
+    assert.equal(fieldOf(line, 'pr'), 7);
+    assert.equal(fieldOf(line, 'head'), r.child);
+    assert.equal(fieldOf(line, 'B'), '');
+    assert.deepEqual(fieldOf(line, 'p'), []);
+    assert.equal(fieldOf(line, 'record_stats').anchors, 1);
+    assert.deepEqual(fieldOf(line, 'thin_jobs'), fieldOf(line, 'full_jobs'));
+    const value = publishedIn(r);
+    assert.deepEqual([value.mode, value.reason, value.thin_skip, value.base_sha, value.head_sha], ['full', 'anchor_base_not_on_main', [], r.entryA, r.entryB]);
+    // verify judges the entry against everything, with the base revision's policy.
+    assert.equal(gate.verify(r.io, r.verifyEnv()), 0, r.lines.join('\n'));
+    assert.match(lineOf(r)[0], new RegExp(`^ci-gate: verdict=pass reason=required_jobs_passed event=merge_group base=${r.entryA} head=${r.entryB} .* thin=0$`));
+  });
+}
+
+test('stacked queue entry: the same entry is thin-eligible but for its base, so the full suite is the base checks\' doing', () => {
+  // Control for the test above: the rig is otherwise a thin entry. Answering the
+  // two questions about the anchor's base "yes" (is it on main, is it behind the
+  // queue base) makes the gate thin it.
+  const r = stackRig();
+  r.addStackEvidence();
+  const git = r.io.git;
+  const asked = [];
+  r.io.git = args => {
+    if (args[0] === 'rev-list' && args[1] === '--first-parent' && args[2] === 'refs/remotes/origin/main') { asked.push('origin/main'); return `${git(args)}\n${r.parent}\n`; }
+    if (args[0] === 'merge-base' && args[1] === '--is-ancestor' && args[2] === r.parent && args[3] === r.entryA) { asked.push(args[3]); return ''; }
+    return git(args);
+  };
+  gate.select(r.io, r.verifyEnv({ THIN_QUEUE: 'shadow' }));
+  assert.deepEqual(asked, ['origin/main', r.entryA], 'main first, and each question once');
+  const value = publishedIn(r);
+  assert.deepEqual([value.mode, value.reason], ['shadow', ''], selectionLineOf(r));
+  assert.ok(value.thin_skip.includes('test-web'), JSON.stringify(value.thin_skip));
+});
+
+test('stacked queue entry, chain shape: an anchor based on the parent PR\'s merge commit runs the full suite', () => {
+  const r = stackRig({ shape: 'chain' });
+  r.addStackEvidence();
+  gate.select(r.io, r.verifyEnv({ THIN_QUEUE: 'enforce' }));
+  const line = selectionLineOf(r);
+  assert.match(line, /^ci-gate-selection: mode=full reason=anchor_base_not_on_main /, line);
+  assert.equal(fieldOf(line, 'B'), '');
+  assert.deepEqual(publishedIn(r).thin_skip, []);
+});
+
+// Every revision select read a file from (`git show <rev>:<path>`), and every
+// script it ran. Base-revision scripts are read that way and then run isolated.
+const policyReads = r => {
+  const seen = { revisions: [], runs: [] };
+  const { git, runIsolated } = r.io;
+  r.io.git = args => {
+    const at = args[0] === 'show' && args[1]?.match(/^([a-f\d]{40}):/);
+    if (at) seen.revisions.push(at[1]);
+    return git(args);
+  };
+  r.io.runIsolated = (...args) => { seen.runs.push(args[0]); return runIsolated(...args); };
+  return seen;
+};
+
+test('stacked queue entry: an anchor base that no longer exists (parent branch gone) runs the full suite, and is not fetched', () => {
+  const r = stackRig();
+  r.addStackEvidence({ anchor: { base_sha: 'e'.repeat(40) } });
+  r.io.sleep = () => {};
+  const seen = policyReads(r);
+  const named = [];
+  const git = r.io.git;
+  r.io.git = args => { if (args.some(arg => arg.includes('e'.repeat(40)))) named.push(args[0]); return git(args); };
+  gate.select(r.io, r.verifyEnv({ THIN_QUEUE: 'enforce' }));
+  const line = selectionLineOf(r);
+  assert.match(line, /^ci-gate-selection: mode=full reason=anchor_base_not_on_main /, line);
+  for (const revision of new Set(seen.revisions)) assert.ok(r.isAncestor(revision, r.entryA), `read ${revision}`);
+  assert.deepEqual(named, [], 'no git command names the base, so it is not fetched: it is not one of main\'s commits');
+  assert.deepEqual(publishedIn(r).thin_skip, []);
+});
+
+test('plain queue entry: select reads policy only from the queue base or its history', () => {
+  // Control for the stacked tests below: for a PR based on main the anchor base is
+  // the queue base (or behind it), and its scripts are read and run.
+  const r = queueEntryRig({ headFiles: { 'apps/web/src/plain.ts': 'export {};\n' }, baseFiles: { ...realPolicyFiles(), ...selectionPolicyFiles(), [CI_PATH]: thinCi } });
+  r.addAnchor({ anchor: { files: ['apps/web/src/plain.ts'], policy_digest: queueSelection.policyDigest(gate.createGateIO({ cwd: r.origin, env: { PATH: process.env.PATH } }), r.baseSha) } });
+  r.addCi({ attempts: [prRunJobs(['apps/web/src/plain.ts'])] });
+  const isAncestor = (a, b) => { try { r.inOrigin('merge-base', '--is-ancestor', a, b); return true; } catch { return false; } };
+  const seen = policyReads(r);
+  gate.select(r.io, selectOf(r)({ THIN_QUEUE: 'shadow' }));
+  assert.ok(seen.revisions.includes(r.baseSha) && seen.runs.length > 0);
+  // The merge commit names the PR run's jobs; it is read, never run.
+  for (const revision of new Set(seen.revisions)) assert.ok(revision === r.merge || isAncestor(revision, r.baseSha), `read ${revision}`);
+});
+
+test('select: a branch named like the pull request\'s head ref does not change the head the entry is judged by', () => {
+  const r = queueEntryRig({ headFiles: { 'apps/web/src/plain.ts': 'export {};\n' }, baseFiles: { ...realPolicyFiles(), ...selectionPolicyFiles(), [CI_PATH]: thinCi } });
+  r.addAnchor({ anchor: { files: ['apps/web/src/plain.ts'], policy_digest: queueSelection.policyDigest(gate.createGateIO({ cwd: r.origin, env: { PATH: process.env.PATH } }), r.baseSha) } });
+  r.addCi({ attempts: [prRunJobs(['apps/web/src/plain.ts'])] });
+  r.inOrigin('update-ref', 'refs/heads/x/refs/pull/7/head', r.baseSha);
+  gate.select(r.io, selectOf(r)({ THIN_QUEUE: 'shadow' }));
+  assert.equal(fieldOf(selectionLineOf(r), 'head'), r.headSha);
+  const value = publishedIn(r);
+  assert.deepEqual([value.mode, value.reason], ['shadow', ''], selectionLineOf(r));
+});
+
+for (const shape of ['parent', 'chain']) {
+  test(`stacked queue entry, ${shape} shape: select reads policy only from the queue base or its history`, () => {
+    const r = stackRig({ shape });
+    r.addStackEvidence();
+    const seen = policyReads(r);
+    gate.select(r.io, r.verifyEnv({ THIN_QUEUE: 'enforce' }));
+    assert.ok(seen.revisions.length > 0 && seen.runs.length > 0, 'the queue base is still classified');
+    for (const revision of new Set(seen.revisions)) assert.ok(r.isAncestor(revision, r.entryA), `read ${revision}`);
+  });
+
+  test(`trustedRecord, ${shape} shape: an anchor whose base is not on main is anchor_base_not_on_main, and nothing of that base is read or run`, () => {
+    const r = stackRig({ shape });
+    r.addStackEvidence();
+    const calls = [];
+    const git = r.io.git;
+    r.io.git = args => { calls.push(args); return git(args); };
+    let ran = 0;
+    r.io.runIsolated = () => { ran++; throw Error('ran'); };
+    const stats = {};
+    assert.deepEqual(r.trust(stats), { reason: 'anchor_base_not_on_main' });
+    assert.equal(ran, 0, 'nothing runs for an anchor whose base is not on main');
+    assert.equal(stats.anchors, 1);
+    // The base is fetched and its ancestry asked; no file of it is opened.
+    const base = r.anchor.base_sha;
+    const touched = new Set(calls.filter(args => args.some(arg => arg.includes(base))).map(args => args[0]));
+    assert.deepEqual([...touched], [], 'no git command names the base');
+    assert.ok(calls.some(args => args[0] === 'rev-list' && args[1] === '--first-parent' && args[2] === 'refs/remotes/origin/main'));
+    assert.deepEqual(calls.filter(args => ['show', 'ls-tree', 'diff'].includes(args[0])), []);
+  });
+}
+
+test('select: main is listed before any base-revision script runs, so a later change to the clone\'s ref for main does not move the answer', () => {
+  // A base-revision script runs as the gate's own user, in a clone it can write
+  // to. Here the clone's ref for main is moved the moment the first one runs.
+  const r = stackRig();
+  r.addStackEvidence();
+  const { runIsolated } = r.io;
+  let moved = 0;
+  r.io.runIsolated = (...args) => {
+    if (!moved++) {
+      execFileSync('git', ['fetch', '--no-tags', '--quiet', 'origin', r.parent], { cwd: r.clone, stdio: 'ignore' });
+      execFileSync('git', ['update-ref', 'refs/remotes/origin/main', r.parent], { cwd: r.clone, stdio: 'ignore' });
+    }
+    return runIsolated(...args);
+  };
+  const seen = policyReads(r);
+  gate.select(r.io, r.verifyEnv({ THIN_QUEUE: 'enforce' }));
+  assert.ok(moved > 0, 'a base-revision script ran, and the ref moved under it');
+  assert.equal(execFileSync('git', ['rev-parse', 'refs/remotes/origin/main'], { cwd: r.clone, encoding: 'utf8' }).trim(), r.parent);
+  const line = selectionLineOf(r);
+  assert.match(line, /^ci-gate-selection: mode=full reason=anchor_base_not_on_main /, line);
+  for (const revision of new Set(seen.revisions)) assert.ok(r.isAncestor(revision, r.entryA), `read ${revision}`);
+});
+
+test('trustedRecord: one anchor off main refuses the head, whichever anchor is the oldest', () => {
+  // The same head with two gate runs: one while the PR was based on main, one
+  // while it was based on another branch.
+  for (const [first, second] of [['main', 'parent'], ['parent', 'main']]) {
+    const r = stackRig();
+    r.addAnchor({ id: 900, anchor: { ...r.anchor, run_id: 900, base_sha: r[first] } });
+    r.addAnchor({ id: 901, anchor: { ...r.anchor, run_id: 901, base_sha: r[second] } });
+    r.addCi({ attempts: [prRunJobs(r.childFiles)] });
+    let ran = 0;
+    r.io.runIsolated = () => { ran++; throw Error('ran'); };
+    const stats = {};
+    assert.deepEqual(r.trust(stats), { reason: 'anchor_base_not_on_main' }, `${first} first`);
+    assert.equal(ran, 0, `nothing runs when the ${first === 'main' ? 'newest' : 'oldest'} anchor's base is not on main`);
+    assert.equal(stats.anchors, 2);
+  }
+});
+
+test('trustedRecord: a listing of main that could not run is an error, not an answer about the base', () => {
+  for (const rig of [stackRig, rigWithEvidence]) {
+    const r = rig();
+    if (rig === stackRig) r.addStackEvidence();
+    const git = r.io.git;
+    r.io.git = args => { if (args[0] === 'rev-list' && args[1] === '--first-parent') throw Object.assign(Error('no origin/main'), { status: 128 }); return git(args); };
+    assert.throws(() => r.trust(), error => error instanceof gate.GateError && error.code === 'selection_ancestry');
+  }
+});
+
+// The gate's checkout fetches tags, and git resolves a short name to a tag before
+// a remote-tracking branch. So the gate names main in full.
+const tagNamedLikeMain = (r, sha) => {
+  r.inOrigin('tag', 'origin/main', sha);
+  execFileSync('git', ['fetch', '--quiet', 'origin', '+refs/tags/*:refs/tags/*'], { cwd: r.clone, stdio: 'ignore' });
+  const short = execFileSync('git', ['rev-parse', 'origin/main'], { cwd: r.clone, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  assert.equal(short, sha, 'in this clone the short name now means the tag');
+};
+
+test('trustedRecord: a tag named origin/main does not say what main is', () => {
+  const r = stackRig();
+  r.addStackEvidence();
+  tagNamedLikeMain(r, r.parent);
+  let ran = 0;
+  r.io.runIsolated = () => { ran++; throw Error('ran'); };
+  assert.deepEqual(r.trust(), { reason: 'anchor_base_not_on_main' });
+  assert.equal(ran, 0);
+  // Control: a tag on unrelated history takes nothing away from a base that is main's.
+  const plain = rigWithEvidence();
+  tagNamedLikeMain(plain, plain.inOrigin('commit-tree', `${plain.baseSha}^{tree}`, '-m', 'unrelated history'));
+  assert.equal(plain.trust().base_sha, plain.baseSha);
+});
+
+test('trustedRecord and verify: a tag named origin/main does not put a workflow sha on main', () => {
+  // An identity line naming a commit main never had, with a tag that would vouch for it.
+  const r = trustRig();
+  r.addAnchor({ identity: `2026-11-06T16:30:13.0Z ci-gate-identity: workflow_ref=${PINNED_REF} workflow_sha=${r.headSha} gate_run=900 gate_attempt=1\n` });
+  r.addCi();
+  tagNamedLikeMain(r, r.headSha);
+  assert.equal(r.trust().reason, 'anchor_not_pinned');
+  const v = gateRemote(realPolicyFiles(), { 'docs/guide.md': '# x\n' });
+  fakeActions(v.io, v.headSha, docsOnlyJobs());
+  tagNamedLikeMain(v, v.headSha);
+  assert.equal(gate.verify(v.io, remoteEnv(v, { GITHUB_WORKFLOW_SHA: v.headSha })), 1);
+  assert.match(lineOf(v)[0], /reason=not_pinned /);
+});
+
+test('trustedRecord: a commit a merge brought into main\'s history was never main, and is anchor_base_not_on_main', () => {
+  const r = trustRig();
+  // A merge commit on main. Its second parent is an ancestor of main, as a branch
+  // commit merged long ago is, but main never pointed at it.
+  const side = r.inOrigin('commit-tree', `${r.headSha}^{tree}`, '-p', r.baseSha, '-m', 'a branch commit');
+  const merged = r.inOrigin('commit-tree', `${r.baseSha}^{tree}`, '-p', r.baseSha, '-p', side, '-m', 'Merge a branch');
+  r.landOnMain(merged);
+  r.inOrigin('merge-base', '--is-ancestor', side, 'main');
+  r.addAnchor({ anchor: { base_sha: side } });
+  r.addCi();
+  let ran = 0;
+  r.io.runIsolated = () => { ran++; throw Error('ran'); };
+  assert.deepEqual(r.trust(), { reason: 'anchor_base_not_on_main' });
+  assert.equal(ran, 0);
+  // Control: the merge commit itself is main's, and so is its first parent.
+  for (const base of [merged, r.baseSha]) {
+    const ok = trustRig();
+    const tip = ok.inOrigin('commit-tree', `${ok.baseSha}^{tree}`, '-p', ok.baseSha, '-p', ok.headSha, '-m', 'Merge a branch');
+    ok.landOnMain(tip);
+    ok.addAnchor({ anchor: { base_sha: base === merged ? tip : ok.baseSha } });
+    ok.addCi();
+    assert.equal(ok.trust().base_sha, base === merged ? tip : ok.baseSha);
+  }
+});
+
+// After the PR below lands, GitHub retargets the next PR to main and force-pushes a
+// rebased head. Its anchors come only from its new PR run.
+function rebasedRig() {
+  const r = stackRig();
+  // PR 6 landed as entry A; PR 7 is rebased onto it: the same change, a new head.
+  r.landOnMain(r.entryA);
+  r.inOrigin('checkout', '-q', '--detach', r.entryA);
+  for (const path of r.childFiles) { mkdirSync(dirname(join(r.origin, path)), { recursive: true }); writeFileSync(join(r.origin, path), 'export const c = 1;\n'); }
+  r.inOrigin('add', '-A');
+  r.inOrigin('commit', '-q', '-m', 'child, rebased by GitHub');
+  r.rebased = r.inOrigin('rev-parse', 'HEAD');
+  r.entryB = r.inOrigin('commit-tree', `${r.rebased}^{tree}`, '-p', r.entryA, '-m', 'PR 7 (#7)');
+  r.inOrigin('update-ref', 'refs/pull/7/head', r.rebased);
+  r.inOrigin('update-ref', `refs/heads/gh-readonly-queue/main/pr-7-${r.entryA}`, r.entryB);
+  return r;
+}
+
+test('after GitHub\'s rebase: enqueued with only the old head\'s anchors, or none yet, the entry runs the full suite', () => {
+  // Only the pre-rebase head has a gate run and a green PR run.
+  const old = rebasedRig();
+  old.addStackEvidence();
+  gate.select(old.io, old.verifyEnv({ THIN_QUEUE: 'enforce' }));
+  let line = selectionLineOf(old);
+  assert.match(line, /^ci-gate-selection: mode=full reason=no_anchor /, line);
+  assert.equal(fieldOf(line, 'head'), old.rebased, 'the head is the PR\'s current one, so the old head\'s anchors are not looked at');
+  assert.deepEqual(publishedIn(old).thin_skip, []);
+  // The new head's PR run exists but its gate run has written nothing yet.
+  const none = rebasedRig();
+  none.headSha = none.rebased;
+  none.addCi({ attempts: [prRunJobs(none.childFiles)] });
+  gate.select(none.io, none.verifyEnv({ THIN_QUEUE: 'enforce' }));
+  line = selectionLineOf(none);
+  assert.match(line, /^ci-gate-selection: mode=full reason=no_anchor /, line);
+  assert.equal(fieldOf(line, 'record_stats').anchors, 0);
+});
+
+test('after GitHub\'s rebase: an old-head anchor never vouches for the new head, even listed under it', () => {
+  const r = rebasedRig();
+  r.headSha = r.rebased;
+  // A gate run listed for the new head whose artifact is the old head's anchor.
+  r.addAnchor({ anchor: { ...r.anchor } });
+  r.addCi({ attempts: [prRunJobs(r.childFiles)] });
+  const stats = {};
+  assert.equal(r.trust(stats).reason, 'no_anchor');
+  assert.deepEqual(stats.rejected.map(({ why }) => why), ['head_sha']);
+});
+
+test('after GitHub\'s rebase: the new head\'s own anchor, based on main, is judged like any PR (control)', () => {
+  const r = rebasedRig();
+  const merge = r.inOrigin('commit-tree', `${r.rebased}^{tree}`, '-p', r.entryA, '-p', r.rebased, '-m', 'merge');
+  r.inOrigin('update-ref', 'refs/pull/7/merge', merge);
+  r.headSha = r.rebased;
+  r.merge = merge;
+  r.io.remove(gate.ANCHOR_FILE);
+  assert.equal(gate.anchor(r.io, r.env({ GITHUB_SHA: merge, PR_HEAD_SHA: r.rebased, PR_NUMBER: '7', GITHUB_RUN_ID: '900', GITHUB_RUN_ATTEMPT: '1' })), 0);
+  const anchor = r.written();
+  assert.equal(anchor.base_sha, r.entryA);
+  r.lines.length = 0;
+  r.addAnchor({ anchor });
+  r.addCi({ attempts: [prRunJobs(r.childFiles)] });
+  gate.select(r.io, r.verifyEnv({ THIN_QUEUE: 'shadow' }));
+  const value = publishedIn(r);
+  assert.deepEqual([value.mode, value.reason], ['shadow', ''], selectionLineOf(r));
+  assert.ok(value.thin_skip.includes('test-web'));
 });

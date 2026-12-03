@@ -1,5 +1,6 @@
 import { createHash, generateKeyPairSync, sign, verify } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DECLARED_MACOS_FLOOR } from "./agentOsFloor";
 
 const dbMocks = vi.hoisted(() => {
   const updateWhere = vi.fn().mockResolvedValue(undefined);
@@ -556,6 +557,415 @@ describe("binarySync", () => {
 
       await expect(syncFromGitHub()).rejects.toThrow(/encryptSecret returned null/);
       expect(dbMocks.insertValues).not.toHaveBeenCalled();
+    });
+
+    // #11028: the backup loop used to bypass applyDeploymentSigning, so on an
+    // overridden repo the backup row stored the self-hoster's raw release
+    // manifest + signature stamped with the OFFICIAL key ID. The API accepts
+    // that (its "official" set is the configured trust root, i.e. the
+    // self-hoster's key), but agents bind that ID to the embedded official
+    // key and reject it: "update manifest signature verification failed for
+    // signing key id release-artifact-manifest-ed25519". Agent upgrades went
+    // through re-signed; breeze-backup never followed.
+    describe("backup rows (#11028)", () => {
+      const agentAsset = {
+        name: "breeze-agent-linux-amd64",
+        buffer: Buffer.from("self-hoster signed agent bytes"),
+      };
+      const backupAsset = {
+        name: "breeze-backup-linux-amd64",
+        buffer: Buffer.from("self-hoster signed backup bytes"),
+      };
+      const assetUrl = (release: string, name: string) =>
+        `https://github.com/${repo}/releases/download/${release}/${name}`;
+
+      function releaseJson(
+        signed: ReturnType<typeof makeSignedReleaseManifestMulti>,
+        assets: { name: string; buffer: Buffer }[],
+      ) {
+        return JSON.stringify({
+          tag_name: signed.release,
+          body: "release notes",
+          assets: [
+            ...assets.map((a) => ({
+              name: a.name,
+              browser_download_url: assetUrl(signed.release, a.name),
+              size: a.buffer.length,
+            })),
+            {
+              name: "release-artifact-manifest.json",
+              browser_download_url: assetUrl(signed.release, "release-artifact-manifest.json"),
+              size: signed.manifest.length,
+            },
+            {
+              name: "release-artifact-manifest.json.ed25519",
+              browser_download_url: assetUrl(signed.release, "release-artifact-manifest.json.ed25519"),
+              size: signed.signature.length,
+            },
+          ],
+        });
+      }
+
+      function manifestResponses(
+        url: string,
+        signed: ReturnType<typeof makeSignedReleaseManifestMulti>,
+      ): Response {
+        if (url.endsWith("/release-artifact-manifest.json"))
+          return new Response(signed.manifest);
+        if (url.endsWith("/release-artifact-manifest.json.ed25519"))
+          return new Response(signed.signature);
+        return new Response("not found", { status: 404 });
+      }
+
+      function useRealDeploymentKey() {
+        const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+        manifestSigningMocks.signManifest.mockImplementation(
+          async (json: string) =>
+            sign(null, Buffer.from(json, "utf8"), privateKey).toString("base64"),
+        );
+        return publicKey;
+      }
+
+      afterEach(() => {
+        manifestSigningMocks.signManifest.mockImplementation(
+          async () => "test-signature-base64",
+        );
+      });
+
+      function backupInsert(): Record<string, unknown> {
+        const call = (dbMocks.insertValues.mock.calls as any[][]).find(
+          (c) => (c[0] as { component: string }).component === "backup",
+        );
+        expect(call).toBeDefined();
+        return call![0] as Record<string, unknown>;
+      }
+
+      function expectDeploySignedBackupRow(
+        row: Record<string, unknown>,
+        version: string,
+        release: string,
+        checksum: string,
+        deployPub: ReturnType<typeof useRealDeploymentKey>,
+      ) {
+        expect(row.signingKeyId).toBe("deploy-test-aaaaaaaa");
+        expect(JSON.parse(row.releaseManifest as string)).toEqual({
+          version,
+          component: "backup",
+          platform: "linux",
+          arch: "amd64",
+          url: assetUrl(release, backupAsset.name),
+          checksum,
+          size: backupAsset.buffer.length,
+        });
+        expect(
+          verify(
+            null,
+            Buffer.from(row.releaseManifest as string, "utf8"),
+            deployPub,
+            Buffer.from(row.manifestSignature as string, "base64"),
+          ),
+        ).toBe(true);
+      }
+
+      it("syncFromGitHub re-signs the backup row with the deployment key, like every other component", async () => {
+        process.env.BINARY_GITHUB_REPOSITORY = repo;
+        const signed = makeSignedReleaseManifestMulti(
+          [agentAsset, backupAsset],
+          "v1.2.3",
+          repo,
+        );
+        process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
+        const deployPub = useRealDeploymentKey();
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (url: string) =>
+            url.includes("/releases/latest")
+              ? new Response(releaseJson(signed, [agentAsset, backupAsset]))
+              : manifestResponses(url, signed),
+          ),
+        );
+
+        const result = await syncFromGitHub();
+        expect(result.synced).toEqual(
+          expect.arrayContaining(["agent:linux/amd64", "backup:linux/amd64"]),
+        );
+
+        const row = backupInsert();
+        expectDeploySignedBackupRow(
+          row,
+          "1.2.3",
+          "v1.2.3",
+          signed.checksums.get(backupAsset.name)!,
+          deployPub,
+        );
+
+        // The conflict-update path (an existing row for this version) carries
+        // the same re-signed fields, so a re-sync heals a row stored raw.
+        const backupSet = (dbMocks.onConflictDoUpdate.mock.calls as any[][])
+          .map((c) => c[0].set as Record<string, unknown>)
+          .find((s) => s.releaseManifest === row.releaseManifest);
+        expect(backupSet).toBeDefined();
+        expect(backupSet!.signingKeyId).toBe("deploy-test-aaaaaaaa");
+        expect(backupSet!.manifestSignature).toBe(row.manifestSignature);
+      });
+
+      it("aborts before any write when re-signing the backup row fails", async () => {
+        process.env.BINARY_GITHUB_REPOSITORY = repo;
+        const signed = makeSignedReleaseManifestMulti(
+          [agentAsset, backupAsset],
+          "v1.2.3",
+          repo,
+        );
+        process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (url: string) =>
+            url.includes("/releases/latest")
+              ? new Response(releaseJson(signed, [agentAsset, backupAsset]))
+              : manifestResponses(url, signed),
+          ),
+        );
+        manifestSigningMocks.signManifest.mockImplementation(async (json: string) => {
+          if ((JSON.parse(json) as { component: string }).component === "backup") {
+            throw new Error("decryptSecret returned null for active signing key");
+          }
+          return "test-signature-base64";
+        });
+
+        await expect(syncFromGitHub()).rejects.toThrow(/decryptSecret returned null/);
+        // Same rule as every other component: a deployment-wide signing fault
+        // must not leave the agent row promoted ahead of its backup companion.
+        expect(dbMocks.insertValues).not.toHaveBeenCalled();
+      });
+
+      it("the boot backup-only backfill re-signs the backup row with the deployment key", async () => {
+        process.env.BINARY_GITHUB_REPOSITORY = repo;
+        process.env.BINARY_SOURCE = "github";
+        process.env.APP_VERSION = "0.65.9";
+        // Agent row registered for this version, backup row missing: the
+        // branch that runs backfillBackupRowsForVersion.
+        dbMocks.select.mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([
+              {
+                component: "agent",
+                platform: "linux",
+                architecture: "amd64",
+                isLatest: true,
+                edition: "self-host",
+              },
+            ]),
+          }),
+        });
+        const signed = makeSignedReleaseManifestMulti([backupAsset], "v0.65.9", repo);
+        process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
+        const deployPub = useRealDeploymentKey();
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (url: string) => {
+            // The unconditional initial sync sees no component assets, so it
+            // upserts nothing and the backfill is the only writer.
+            if (url.includes("/releases/latest"))
+              return new Response(releaseJson(signed, []));
+            if (url.includes("/releases/tags/v0.65.9"))
+              return new Response(releaseJson(signed, [backupAsset]));
+            return manifestResponses(url, signed);
+          }),
+        );
+
+        await syncBinaries();
+
+        const insertCalls = dbMocks.insertValues.mock.calls.map(
+          (c: any[]) => c[0] as Record<string, unknown>,
+        );
+        expect(insertCalls).toHaveLength(1);
+        expect(insertCalls[0]).toMatchObject({ component: "backup", isLatest: true });
+        expectDeploySignedBackupRow(
+          insertCalls[0]!,
+          "0.65.9",
+          "v0.65.9",
+          signed.checksums.get(backupAsset.name)!,
+          deployPub,
+        );
+        const set = (dbMocks.onConflictDoUpdate.mock.calls[0]![0] as any).set;
+        expect(set.signingKeyId).toBe("deploy-test-aaaaaaaa");
+        expect(set.releaseManifest).toBe(insertCalls[0]!.releaseManifest);
+      });
+
+      // Signing sits OUTSIDE the backfill's per-target catch: a deployment-wide
+      // signing fault must reach ensureCurrentVersionRegistered's catch (one
+      // "Failed to auto-sync" line) rather than be logged as one target's
+      // upsert failure, and must never fall back to writing the raw row.
+      it("a signing failure in the boot backfill writes nothing and is logged as a sync failure", async () => {
+        process.env.BINARY_GITHUB_REPOSITORY = repo;
+        process.env.BINARY_SOURCE = "github";
+        process.env.APP_VERSION = "0.65.9";
+        dbMocks.select.mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([
+              {
+                component: "agent",
+                platform: "linux",
+                architecture: "amd64",
+                isLatest: true,
+                edition: "self-host",
+              },
+            ]),
+          }),
+        });
+        const signed = makeSignedReleaseManifestMulti([backupAsset], "v0.65.9", repo);
+        process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (url: string) => {
+            if (url.includes("/releases/latest"))
+              return new Response(releaseJson(signed, []));
+            if (url.includes("/releases/tags/v0.65.9"))
+              return new Response(releaseJson(signed, [backupAsset]));
+            return manifestResponses(url, signed);
+          }),
+        );
+        manifestSigningMocks.signManifest.mockRejectedValue(
+          new Error("decryptSecret returned null for active signing key"),
+        );
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+        try {
+          await syncBinaries();
+          expect(dbMocks.insertValues).not.toHaveBeenCalled();
+          const messages = errorSpy.mock.calls.map((args) => args.map(String).join(" "));
+          expect(
+            messages.some(
+              (m) =>
+                m.includes("Failed to auto-sync version 0.65.9") &&
+                m.includes("decryptSecret returned null"),
+            ),
+          ).toBe(true);
+          expect(messages.some((m) => m.includes("Failed to backfill backup version"))).toBe(false);
+        } finally {
+          errorSpy.mockRestore();
+        }
+      });
+
+      // The backfill verifies the manifest against the tag the release API
+      // returned, but signs a manifest that says `version: currentVersion`. A
+      // response for a different (older) tag would otherwise get an older
+      // backup's checksum deployment-signed as the current version, and the
+      // agent only checks the signed manifest's version: a downgrade.
+      it("the boot backfill refuses a release whose tag is not the current version's, signing and writing nothing", async () => {
+        process.env.BINARY_GITHUB_REPOSITORY = repo;
+        process.env.BINARY_SOURCE = "github";
+        process.env.APP_VERSION = "0.65.9";
+        dbMocks.select.mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([
+              {
+                component: "agent",
+                platform: "linux",
+                architecture: "amd64",
+                isLatest: true,
+                edition: "self-host",
+              },
+            ]),
+          }),
+        });
+        // A genuine, correctly signed OLDER release: its manifest verifies
+        // against its own tag, so only a tag check can refuse it.
+        const older = makeSignedReleaseManifestMulti([backupAsset], "v0.60.0", repo);
+        process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = older.publicKey;
+        useRealDeploymentKey();
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (url: string) => {
+            if (url.includes("/releases/latest"))
+              return new Response(releaseJson(older, []));
+            if (url.includes("/releases/tags/v0.65.9"))
+              return new Response(releaseJson(older, [backupAsset]));
+            return manifestResponses(url, older);
+          }),
+        );
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+        try {
+          await syncBinaries();
+          expect(manifestSigningMocks.signManifest).not.toHaveBeenCalled();
+          expect(dbMocks.insertValues).not.toHaveBeenCalled();
+          const messages = errorSpy.mock.calls.map((args) => args.map(String).join(" "));
+          expect(
+            messages.some(
+              (m) =>
+                m.includes("Failed to auto-sync version 0.65.9") &&
+                m.includes("v0.60.0"),
+            ),
+          ).toBe(true);
+        } finally {
+          errorSpy.mockRestore();
+        }
+      });
+
+      // Same rule in the main sync: when it asked for a specific tag (the
+      // pinned boot release, the current-version safety net, or the admin
+      // route's ?version=), a response for any other tag must not be
+      // registered and, under AGENT_AUTO_PROMOTE, promoted.
+      it("syncFromGitHub refuses a release whose tag is not the one it asked for, writing nothing", async () => {
+        process.env.BINARY_GITHUB_REPOSITORY = repo;
+        const older = makeSignedReleaseManifestMulti(
+          [agentAsset, backupAsset],
+          "v1.2.3",
+          repo,
+        );
+        process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = older.publicKey;
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (url: string) =>
+            url.includes("/releases/tags/v1.2.4")
+              ? new Response(releaseJson(older, [agentAsset, backupAsset]))
+              : manifestResponses(url, older),
+          ),
+        );
+
+        await expect(syncFromGitHub("v1.2.4")).rejects.toThrow(/v1\.2\.4.*v1\.2\.3/);
+        expect(manifestSigningMocks.signManifest).not.toHaveBeenCalled();
+        expect(dbMocks.insertValues).not.toHaveBeenCalled();
+      });
+
+      // Backup verification now runs before any write (all-or-nothing, like
+      // watchdog and user-helper). A release that simply ships no backup
+      // asset for a platform is not a fault: that target is skipped and the
+      // rest of the sync, backup included, goes through.
+      it("a release missing the backup asset for one platform skips that target and does not abort", async () => {
+        process.env.BINARY_GITHUB_REPOSITORY = repo;
+        const windowsAgent = {
+          name: "breeze-agent-windows-amd64.exe",
+          buffer: Buffer.from("self-hoster signed windows agent bytes"),
+        };
+        const signed = makeSignedReleaseManifestMulti(
+          [agentAsset, windowsAgent, backupAsset],
+          "v1.2.3",
+          repo,
+        );
+        process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (url: string) =>
+            url.includes("/releases/latest")
+              ? new Response(releaseJson(signed, [agentAsset, windowsAgent, backupAsset]))
+              : manifestResponses(url, signed),
+          ),
+        );
+
+        const result = await syncFromGitHub();
+
+        expect(result.failed).toEqual([]);
+        expect(result.synced).toEqual(
+          expect.arrayContaining([
+            "agent:linux/amd64",
+            "agent:windows/amd64",
+            "backup:linux/amd64",
+          ]),
+        );
+        expect(result.synced).not.toContain("backup:windows/amd64");
+      });
     });
   });
 
@@ -1654,7 +2064,13 @@ describe("binarySync", () => {
         // Mirrors the sibling agent row's isLatest instead of running
         // through upsertVersion's auto-promote demote/insert logic.
         isLatest: true,
+        // Official repository: the raw release manifest under the official
+        // key ID, never a deployment re-sign (#11028 must not change this).
+        signingKeyId: "release-artifact-manifest-ed25519",
+        releaseManifest: signed.manifest.toString("utf8"),
       });
+      expect(manifestSigningMocks.ensureActiveSigningKey).not.toHaveBeenCalled();
+      expect(manifestSigningMocks.signManifest).not.toHaveBeenCalled();
 
       // No demote UPDATE ran — the backfill never touches another row's
       // isLatest.
@@ -1968,6 +2384,58 @@ describe("binarySync", () => {
       errorSpy.mockRestore();
     });
 
+    it("watchdog log reports what was registered: warns with the excluded count when every watchdog binary is refused (#12866)", async () => {
+      setLocalScanEnv();
+      fsMocks.readdir.mockResolvedValue(["breeze-agent-linux-amd64", "breeze-watchdog-linux-amd64"] as any);
+      const official = makeOfficialLocalManifest([
+        { name: "breeze-watchdog-linux-amd64", sha256: "b".repeat(64), size: 18 },
+      ]);
+      process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = official.publicKey;
+      mockReadFileWithOfficialManifest("0.65.9", official.manifest, official.signature);
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      await syncBinaries();
+
+      const logs = logSpy.mock.calls.map((a) => String(a[0] ?? ""));
+      expect(logs.some((l) => /Registered \d+ watchdog binaries/.test(l))).toBe(false);
+      const warning = warnSpy.mock.calls
+        .map((a) => String(a[0] ?? ""))
+        .find((l) => l.includes("watchdog"));
+      expect(warning).toBeDefined();
+      expect(warning).toContain("No watchdog binaries registered");
+      expect(warning).toContain("1 excluded");
+      // Fail closed: the excluded watchdog is not re-signed either.
+      const inserted = dbMocks.insertValues.mock.calls.map((c: any[]) => c[0] as Record<string, unknown>);
+      expect(inserted.some((v) => v.component === "watchdog")).toBe(false);
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+      logSpy.mockRestore();
+    });
+
+    it("watchdog log reports the manifest-covered count when the manifest covers the binary (#12866)", async () => {
+      setLocalScanEnv();
+      fsMocks.readdir.mockResolvedValue(["breeze-agent-linux-amd64", "breeze-watchdog-linux-amd64"] as any);
+      const official = makeOfficialLocalManifest([
+        { name: "breeze-watchdog-linux-amd64", sha256: localAssetChecksum(), size: 18 },
+      ]);
+      process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = official.publicKey;
+      mockReadFileWithOfficialManifest("0.65.9", official.manifest, official.signature);
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      await syncBinaries();
+
+      const logs = logSpy.mock.calls.map((a) => String(a[0] ?? ""));
+      expect(
+        logs.some((l) => l.includes("Registered 1 watchdog binaries from the official release manifest")),
+      ).toBe(true);
+      expect(warnSpy.mock.calls.some((a) => String(a[0] ?? "").includes("No watchdog binaries registered"))).toBe(false);
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+    });
+
     it("self-host: falls back to re-signing and logs an error when the manifest fails signature verification", async () => {
       setLocalScanEnv();
       const official = makeOfficialLocalManifest([
@@ -2020,6 +2488,184 @@ describe("binarySync", () => {
       expect(dbMocks.insertValues).toHaveBeenCalledWith(
         expect.objectContaining({ signingKeyId: "deploy-test-aaaaaaaa" }),
       );
+    });
+
+    // #11870: falling back to the per-deployment key used to be silent, so an
+    // operator who expected the official manifest to be used had no signal
+    // that the pair was missing from the binaries volume.
+    it("says which manifest file is missing, and where the docs are, when it falls back to per-deployment signing", async () => {
+      setLocalScanEnv();
+      mockReadFileVersionOnly("0.65.9");
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      await syncBinaries();
+
+      const warning = warnSpy.mock.calls
+        .map((args) => String(args[0] ?? ""))
+        .find((line) => line.includes("per-deployment"));
+      expect(warning).toBeDefined();
+      expect(warning).toContain("/data/binaries/release-artifact-manifest.json");
+      expect(warning).toContain("https://docs.breezermm.com/deploy/binaries/#release-manifest-pair");
+      warnSpy.mockRestore();
+    });
+
+    it("names the missing signature when only the manifest is staged", async () => {
+      setLocalScanEnv();
+      fsMocks.readFile.mockImplementation((path: unknown) => {
+        if (typeof path === "string" && path.endsWith("release-artifact-manifest.json.ed25519")) {
+          return Promise.reject(Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
+        }
+        if (typeof path === "string" && path.endsWith("release-artifact-manifest.json")) {
+          return Promise.resolve(Buffer.from("{}"));
+        }
+        return Promise.resolve("0.65.9");
+      });
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      await syncBinaries();
+
+      expect(dbMocks.insertValues).toHaveBeenCalledWith(
+        expect.objectContaining({ signingKeyId: "deploy-test-aaaaaaaa" }),
+      );
+      const warning = warnSpy.mock.calls
+        .map((args) => String(args[0] ?? ""))
+        .find((line) => line.includes("per-deployment"));
+      expect(warning).toContain("/data/binaries/release-artifact-manifest.json.ed25519");
+      expect(warning).not.toMatch(/\/data\/binaries\/release-artifact-manifest\.json(?!\.ed25519)/);
+      warnSpy.mockRestore();
+    });
+
+    // #11297: backup used to be re-signed with the per-deployment key even
+    // when the staged official manifest covered it, so an agent that trusts
+    // only the official key refused the backup artifact — and because the
+    // agent requires a matching backup artifact before it upgrades, the whole
+    // agent upgrade stalled. Backup now takes the same two tiers as the
+    // agent/user-helper/watchdog/helper loops.
+    describe("backup component (#11297)", () => {
+      function backupRows() {
+        return dbMocks.insertValues.mock.calls
+          .map((c: any[]) => c[0] as Record<string, unknown>)
+          .filter((v) => v.component === "backup");
+      }
+
+      function scanAgentAndBackup() {
+        fsMocks.readdir.mockResolvedValue([
+          "breeze-agent-linux-amd64",
+          "breeze-backup-linux-amd64",
+        ] as any);
+      }
+
+      it("registers a manifest-covered backup binary against the official key, not the per-deployment re-sign", async () => {
+        setLocalScanEnv();
+        scanAgentAndBackup();
+        const checksum = localAssetChecksum();
+        const official = makeOfficialLocalManifest([
+          { name: "breeze-agent-linux-amd64", sha256: checksum, size: 18, edition: "self-host" },
+          { name: "breeze-backup-linux-amd64", sha256: checksum, size: 18, edition: "self-host" },
+        ]);
+        process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = official.publicKey;
+        mockReadFileWithOfficialManifest("0.65.9", official.manifest, official.signature);
+
+        await syncBinaries();
+
+        const rows = backupRows();
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          component: "backup",
+          platform: "linux",
+          architecture: "amd64",
+          signingKeyId: "release-artifact-manifest-ed25519",
+          releaseManifest: official.manifest.toString("utf8"),
+          checksum,
+        });
+        expect(rows[0]!.downloadUrl).toContain("/agents/download/backup/linux/amd64");
+        // Both assets were covered — the per-deployment key signed nothing.
+        expect(manifestSigningMocks.signManifest).not.toHaveBeenCalled();
+      });
+
+      it("falls back to per-deployment re-signing for a backup binary the manifest does not cover", async () => {
+        setLocalScanEnv();
+        scanAgentAndBackup();
+        const checksum = localAssetChecksum();
+        const official = makeOfficialLocalManifest([
+          { name: "breeze-agent-linux-amd64", sha256: checksum, size: 18, edition: "self-host" },
+        ]);
+        process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = official.publicKey;
+        mockReadFileWithOfficialManifest("0.65.9", official.manifest, official.signature);
+
+        await syncBinaries();
+
+        const rows = backupRows();
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ signingKeyId: "deploy-test-aaaaaaaa" });
+        expect(manifestSigningMocks.signManifest).toHaveBeenCalledTimes(1);
+      });
+
+      it("splits a mixed backup set: the covered arch registers officially, the uncovered arch is re-signed, each exactly once", async () => {
+        setLocalScanEnv();
+        fsMocks.readdir.mockResolvedValue([
+          "breeze-agent-linux-amd64",
+          "breeze-backup-linux-amd64",
+          "breeze-backup-linux-arm64",
+        ] as any);
+        const checksum = localAssetChecksum();
+        const official = makeOfficialLocalManifest([
+          { name: "breeze-agent-linux-amd64", sha256: checksum, size: 18, edition: "self-host" },
+          { name: "breeze-backup-linux-amd64", sha256: checksum, size: 18, edition: "self-host" },
+        ]);
+        process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = official.publicKey;
+        mockReadFileWithOfficialManifest("0.65.9", official.manifest, official.signature);
+
+        await syncBinaries();
+
+        const rows = backupRows();
+        expect(rows).toHaveLength(2);
+        expect(rows.find((r) => r.architecture === "amd64")).toMatchObject({
+          signingKeyId: "release-artifact-manifest-ed25519",
+        });
+        expect(rows.find((r) => r.architecture === "arm64")).toMatchObject({
+          signingKeyId: "deploy-test-aaaaaaaa",
+        });
+        expect(manifestSigningMocks.signManifest).toHaveBeenCalledTimes(1);
+      });
+
+      it("excludes a backup binary the manifest refused from BOTH tiers (fail closed, D4 #3836)", async () => {
+        setLocalScanEnv();
+        scanAgentAndBackup();
+        const checksum = localAssetChecksum();
+        const official = makeOfficialLocalManifest([
+          { name: "breeze-agent-linux-amd64", sha256: checksum, size: 18, edition: "self-host" },
+          // Checksum disagrees with the local file → present but refused.
+          { name: "breeze-backup-linux-amd64", sha256: "b".repeat(64), size: 18, edition: "self-host" },
+        ]);
+        process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = official.publicKey;
+        mockReadFileWithOfficialManifest("0.65.9", official.manifest, official.signature);
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+        try {
+          await syncBinaries();
+
+          expect(backupRows()).toHaveLength(0);
+          // The operator is told backup auto-update is unavailable, not that
+          // the scanned binary "registered".
+          expect(
+            warnSpy.mock.calls.some((args) =>
+              String(args[0] ?? "").includes("Every local backup binary was refused"),
+            ),
+          ).toBe(true);
+          expect(manifestSigningMocks.signManifest).not.toHaveBeenCalled();
+          expect(
+            errorSpy.mock.calls.some((args) =>
+              String(args[0] ?? "").includes("Checksum mismatch") &&
+              String(args[0] ?? "").includes("breeze-backup-linux-amd64"),
+            ),
+          ).toBe(true);
+        } finally {
+          errorSpy.mockRestore();
+          warnSpy.mockRestore();
+        }
+      });
     });
   });
 
@@ -2554,6 +3200,18 @@ describe("binarySync", () => {
         checksum: signed.checksums.get(backupAsset.name),
         downloadUrl: `https://github.com/LanternOps/breeze/releases/download/v1.2.3/${backupAsset.name}`,
       });
+
+      // Official repository (#11028): backup now shares the signing phase,
+      // which must stay a pass-through here. The row carries the release's
+      // own manifest, signature and key ID, which agents verify against the
+      // embedded official key, and the deployment key is never touched.
+      expect(backupInsert![0]).toMatchObject({
+        signingKeyId: "release-artifact-manifest-ed25519",
+        releaseManifest: signed.manifest.toString("utf8"),
+        manifestSignature: signed.signature.toString("utf8"),
+      });
+      expect(manifestSigningMocks.ensureActiveSigningKey).not.toHaveBeenCalled();
+      expect(manifestSigningMocks.signManifest).not.toHaveBeenCalled();
     });
 
     it("succeeds without a backup row when the asset is missing (backward-compat)", async () => {
@@ -2577,6 +3235,56 @@ describe("binarySync", () => {
         (call: any[]) => (call[0] as { component: string }).component === "backup",
       );
       expect(backupInserts).toHaveLength(0);
+    });
+
+    // Backup shares the commit phase with every other component (#11028): a
+    // failed backup upsert is isolated from the agent row AND reported in
+    // `failed`, where the old standalone loop only logged it.
+    it("reports a failed backup upsert in `failed` without blocking the agent row", async () => {
+      const agentAsset = {
+        name: "breeze-agent-linux-amd64",
+        buffer: Buffer.from("trusted linux agent bytes"),
+      };
+      const backupAsset = {
+        name: "breeze-backup-linux-amd64",
+        buffer: Buffer.from("trusted linux backup bytes"),
+      };
+      const signed = makeSignedReleaseManifestMulti([agentAsset, backupAsset]);
+      process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
+      stubGitHubReleaseFetch(
+        signed,
+        new Map([
+          [agentAsset.name, agentAsset.buffer],
+          [backupAsset.name, backupAsset.buffer],
+        ]),
+      );
+
+      const defaultTxImpl = async (fn: (tx: any) => Promise<void>) => fn(dbMocks.tx);
+      dbMocks.transaction.mockImplementation(async (fn: (tx: any) => Promise<void>) => {
+        const insertWrap = vi.fn((row: Record<string, unknown>) => {
+          if (row.component === "backup") {
+            throw new Error("simulated backup upsert failure");
+          }
+          return (dbMocks.insertValues as any)(row);
+        });
+        return fn({
+          update: dbMocks.tx.update,
+          insert: vi.fn(() => ({ values: insertWrap })),
+        });
+      });
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      try {
+        const result = await syncFromGitHub();
+        expect(result.synced).toEqual(["agent:linux/amd64"]);
+        expect(result.failed).toHaveLength(1);
+        expect(result.failed[0]).toMatch(
+          /^backup:linux\/amd64 \(simulated backup upsert failure\)$/,
+        );
+      } finally {
+        errorSpy.mockRestore();
+        dbMocks.transaction.mockImplementation(defaultTxImpl);
+      }
     });
   });
 
@@ -2920,6 +3628,241 @@ describe("binarySync", () => {
         /must never be fetched from a public GitHub release/,
       );
       expect(dbMocks.insertValues).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("minimum OS (#12169)", () => {
+    const bytes = (name: string) => Buffer.from(`${name} bytes`);
+
+    // The per-deployment fallback (no staged official manifest) has no signed
+    // floor to read. A locally built darwin binary is built from this source,
+    // so it is stamped with the floor this source declares; otherwise a
+    // post-threshold local build would be registered ungated.
+    describe("local per-deployment fallback", () => {
+      function setLocal(version: string) {
+        process.env.BINARY_SOURCE = "local";
+        process.env.AGENT_BINARY_DIR = "/fake/agent/bin";
+        process.env.BINARY_VERSION_FILE = "/fake/version";
+        delete process.env.BREEZE_VERSION;
+        fsMocks.stat.mockResolvedValue({ isFile: () => true, size: 4096 } as any);
+        mockReadFileVersionOnly(version);
+        fsMocks.readdir.mockResolvedValue([
+          "breeze-agent-darwin-arm64",
+          "breeze-agent-linux-amd64",
+          "breeze-watchdog-darwin-arm64",
+        ] as any);
+      }
+      const inserts = () =>
+        dbMocks.insertValues.mock.calls.map((call: any[]) => call[0] as Record<string, unknown>);
+
+      it("stamps the declared floor on post-threshold darwin rows only", async () => {
+        setLocal("0.131.0");
+
+        await syncBinaries();
+
+        const rows = inserts();
+        const darwinAgent = rows.find((v) => v.component === "agent" && v.platform === "macos");
+        const darwinWatchdog = rows.find((v) => v.component === "watchdog" && v.platform === "macos");
+        const linuxAgent = rows.find((v) => v.component === "agent" && v.platform === "linux");
+        expect(darwinAgent).toMatchObject({ minOsVersion: DECLARED_MACOS_FLOOR });
+        expect(darwinWatchdog).toMatchObject({ minOsVersion: DECLARED_MACOS_FLOOR });
+        expect(linuxAgent?.minOsVersion ?? null).toBeNull();
+      });
+
+      it("leaves pre-threshold darwin rows without a floor", async () => {
+        setLocal("0.129.0");
+
+        await syncBinaries();
+
+        const darwinAgent = inserts().find((v) => v.component === "agent" && v.platform === "macos");
+        expect(darwinAgent).toBeDefined();
+        expect(darwinAgent!.minOsVersion ?? null).toBeNull();
+      });
+    });
+
+    function stubGithubRelease(tag: string, assets: { name: string; minOs?: string }[]) {
+      const signed = makeSignedReleaseManifestMultiFrom({
+        schemaVersion: 1,
+        repository: "LanternOps/breeze",
+        release: tag,
+        assets: assets.map((a) => ({
+          name: a.name,
+          sha256: createHash("sha256").update(bytes(a.name)).digest("hex"),
+          size: bytes(a.name).length,
+          platformTrust: fixturePlatformTrust(a.name),
+          edition: "self-host",
+          ...(a.minOs !== undefined ? { minOs: a.minOs } : {}),
+        })),
+      });
+      process.env.BINARY_SOURCE = "github";
+      process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = signed.publicKey;
+      const releaseJson = {
+        tag_name: tag,
+        body: "",
+        assets: [
+          ...assets.map((a) => ({
+            name: a.name,
+            browser_download_url: `https://example.com/${a.name}`,
+            size: bytes(a.name).length,
+          })),
+          {
+            name: "release-artifact-manifest.json",
+            browser_download_url: "https://example.com/release-artifact-manifest.json",
+            size: signed.manifest.length,
+          },
+          {
+            name: "release-artifact-manifest.json.ed25519",
+            browser_download_url: "https://example.com/release-artifact-manifest.json.ed25519",
+            size: signed.signature.length,
+          },
+        ],
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          if (url.includes("/releases/")) return new Response(JSON.stringify(releaseJson));
+          if (url.endsWith("release-artifact-manifest.json")) return new Response(signed.manifest);
+          if (url.endsWith("release-artifact-manifest.json.ed25519")) return new Response(signed.signature);
+          const hit = assets.find((a) => url.endsWith(a.name));
+          if (hit) return new Response(bytes(hit.name));
+          return new Response("not found", { status: 404 });
+        }),
+      );
+    }
+
+    function insertedRow(platform: string, component = "agent") {
+      return (dbMocks.insertValues.mock.calls as unknown[][])
+        .map((c) => c[0] as Record<string, unknown>)
+        .find((row) => row.platform === platform && row.component === component);
+    }
+
+    function sqlText(value: unknown): string {
+      const chunks = (value as { queryChunks?: unknown[] })?.queryChunks ?? [];
+      return chunks
+        .map((chunk) => {
+          const v = (chunk as { value?: unknown }).value;
+          return Array.isArray(v) ? v.join("") : typeof v === "string" ? v : "";
+        })
+        .join("");
+    }
+
+    it("upsertVersion writes min_os_version from the verified darwin asset", async () => {
+      stubGithubRelease("v0.131.0", [
+        { name: "breeze-agent-darwin-arm64", minOs: "12.0" },
+        { name: "breeze-agent-linux-amd64" },
+      ]);
+
+      await syncFromGitHub();
+
+      expect(insertedRow("macos")).toMatchObject({ minOsVersion: "12.0" });
+      expect(insertedRow("linux")).toMatchObject({ minOsVersion: null });
+    });
+
+    it("re-registration updates min_os_version but never erases a known floor (COALESCE)", async () => {
+      stubGithubRelease("v0.131.0", [{ name: "breeze-agent-darwin-arm64", minOs: "13.0" }]);
+
+      await syncFromGitHub();
+
+      const set = (dbMocks.onConflictDoUpdate.mock.calls[0]![0] as { set: Record<string, unknown> }).set;
+      expect(typeof set.minOsVersion).not.toBe("string");
+      expect(sqlText(set.minOsVersion)).toMatch(/^COALESCE\(excluded\.min_os_version, /);
+    });
+
+    it("pre-threshold re-registration of a darwin asset without minOs registers it with a null floor", async () => {
+      stubGithubRelease("v0.130.0", [{ name: "breeze-agent-darwin-arm64" }]);
+
+      await syncFromGitHub();
+
+      expect(insertedRow("macos")).toMatchObject({ minOsVersion: null });
+    });
+
+    it("skips a post-threshold darwin asset missing minOs without stranding the other platforms", async () => {
+      const { captureException } = await import("./sentry");
+      stubGithubRelease("v0.131.0", [
+        { name: "breeze-agent-darwin-arm64" },
+        { name: "breeze-agent-linux-amd64" },
+      ]);
+
+      await syncFromGitHub();
+
+      expect(insertedRow("macos")).toBeUndefined();
+      expect(insertedRow("linux")).toBeDefined();
+      expect(captureException).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "ReleaseManifestMinOsMissingError" }),
+        undefined,
+        expect.objectContaining({ release_asset_name: "breeze-agent-darwin-arm64" }),
+      );
+    });
+
+    it("the backup loop carries minOs too", async () => {
+      stubGithubRelease("v0.131.0", [
+        { name: "breeze-agent-darwin-arm64", minOs: "12.0" },
+        { name: "breeze-backup-darwin-arm64", minOs: "12.0" },
+      ]);
+
+      await syncFromGitHub();
+
+      expect(insertedRow("macos", "backup")).toMatchObject({ minOsVersion: "12.0" });
+    });
+
+    it("registerFromOfficialManifest records minOs and excludes a post-threshold darwin asset missing it", async () => {
+      const { captureException } = await import("./sentry");
+      process.env.BINARY_SOURCE = "local";
+      process.env.AGENT_BINARY_DIR = "/data/binaries/agent";
+      process.env.BINARY_VERSION_FILE = "/fake/version";
+      delete process.env.BREEZE_VERSION;
+      fsMocks.readdir.mockResolvedValue(["breeze-agent-darwin-arm64", "breeze-agent-darwin-amd64"] as any);
+      fsMocks.stat.mockResolvedValue({ isFile: () => true, size: 18 } as any);
+      const localChecksum = createHash("sha256").update("local agent bytes").digest("hex");
+      const official = makeSignedReleaseManifestMultiFrom({
+        schemaVersion: 1,
+        repository: "LanternOps/breeze",
+        release: "v0.131.0",
+        assets: [
+          {
+            name: "breeze-agent-darwin-arm64",
+            sha256: localChecksum,
+            size: 18,
+            platformTrust: fixturePlatformTrust("breeze-agent-darwin-arm64"),
+            edition: "self-host",
+            minOs: "12.0",
+          },
+          {
+            name: "breeze-agent-darwin-amd64",
+            sha256: localChecksum,
+            size: 18,
+            platformTrust: fixturePlatformTrust("breeze-agent-darwin-amd64"),
+            edition: "self-host",
+          },
+        ],
+      });
+      process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = official.publicKey;
+      fsMocks.readFile.mockImplementation((path: unknown) => {
+        if (typeof path === "string" && path.endsWith("release-artifact-manifest.json.ed25519")) {
+          return Promise.resolve(official.signature);
+        }
+        if (typeof path === "string" && path.endsWith("release-artifact-manifest.json")) {
+          return Promise.resolve(official.manifest);
+        }
+        return Promise.resolve("0.131.0");
+      });
+
+      await syncBinaries();
+
+      const rows = (dbMocks.insertValues.mock.calls as unknown[][]).map((c) => c[0] as Record<string, unknown>);
+      expect(rows.find((r) => r.architecture === "arm64" && r.component === "agent")).toMatchObject({
+        minOsVersion: "12.0",
+      });
+      // Refused, and NOT re-registered through the per-deployment fallback.
+      expect(rows.find((r) => r.architecture === "amd64" && r.component === "agent")).toBeUndefined();
+      expect(captureException).toHaveBeenCalledWith(
+        expect.any(Error),
+        undefined,
+        expect.objectContaining({
+          release_asset_name: "breeze-agent-darwin-amd64",
+          manifest_refusal_reason: "not-distributable",
+        }),
+      );
     });
   });
 });

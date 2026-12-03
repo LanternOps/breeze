@@ -33,6 +33,26 @@ import {
 // the edge type-only means it is erased at build time and no import cycle can
 // form.
 import type { ToolExecutionContext } from './toolExecutionContext';
+import type { DeviceCommandReport } from './commandQueue';
+import { withDeviceCommandReports } from './deviceCommandReports';
+
+/**
+ * #12956 W02 (R2): how a tool handler tells the intent release worker what
+ * became of the device command it ran. Called synchronously by the handler,
+ * on every path, BEFORE it returns — so the worker holds the report before
+ * artifact capture, the 64 KiB truncation and the returned-error heuristic
+ * ever see the tool's string. Supplied only by the release worker, for a Wisp
+ * attempt (`ExecuteToolOptions.reportDeviceCommand`); absent everywhere else.
+ */
+export type ReportDeviceCommand = (report: DeviceCommandReport) => void;
+
+/**
+ * The third argument a CORE handler receives: the verified release material
+ * (`ToolExecutionContext`), plus the device-command report callback when the
+ * caller supplied one. Kept beside, not inside, `ToolExecutionContext`, which
+ * documents itself as verified-release material only.
+ */
+export type ToolHandlerContext = ToolExecutionContext & { reportDeviceCommand?: ReportDeviceCommand };
 
 // Pre-existing domain modules
 import { registerAgentLogTools } from './aiToolsAgentLogs';
@@ -183,11 +203,15 @@ import { m365ToolSearchHints, m365ToolTiers, registerM365Tools } from './aiTools
 import { googleToolSearchHints, googleToolTiers } from './aiToolsGoogle';
 import { authorizeTopologyAiToolCall, isTopologyAiToolName, topologyAiAliasScope, type TopologyToolBinding } from './topology/aiToolGate';
 import { applyHelperDeviceScope } from './helperToolFilter';
+import { COMPACT_TOOL_DESCRIPTIONS } from './aiToolCompactDescriptions';
 // ============================================
 // Shared Types
 // ============================================
 
 export type AiToolTier = 1 | 2 | 3 | 4;
+
+/** What `AiTool.validateBeforeFiling` returns: the call may be filed, or the handler's own refusal. */
+export type PreFilingVerdict = { ok: true } | { ok: false; error: string };
 
 export interface AiTool {
   definition: Anthropic.Tool;
@@ -222,8 +246,24 @@ export interface AiTool {
   handler: (
     input: Record<string, unknown>,
     auth: AuthContext,
-    context?: ToolExecutionContext,
+    context?: ToolHandlerContext,
   ) => Promise<string>;
+  /**
+   * #11432: the refusal this tool's handler would return for `input` under
+   * `auth`, judged BEFORE an approval card or action intent is filed, so a
+   * person is never asked to approve a call that can only fail (an approved
+   * create that then ended "orgId is required"). The chat pre-tool gate
+   * (`createGatedSessionPreToolUse`, after RBAC and the rate limit) calls it
+   * under the auth the handler will run with: the session's tool auth, cut to
+   * the Wisp ceiling under a grant.
+   *
+   * Pure and synchronous: input and auth only, no I/O. Return `{ ok: true }`
+   * for anything it cannot judge from those alone (a row named by id, an input
+   * the schema refuses) and leave that to the handler. The handler keeps its
+   * own check as the backstop, so share one helper between them rather than
+   * restating the rule.
+   */
+  validateBeforeFiling?: (input: Record<string, unknown>, auth: AuthContext) => PreFilingVerdict;
   /**
    * Names of the tool's input properties that carry a device id (each a string
    * or string[]). When set, the central dispatch gates every supplied id
@@ -387,7 +427,7 @@ export { resolveWritableToolOrgId } from './aiToolWriteOrg';
 // file's header for why. Re-exported below for the many domain/consumer
 // modules that still import `aiTools/hasCoreAiToolName` from here.
 export { aiTools, hasCoreAiToolName } from './aiToolNames';
-import { aiTools, hasCoreAiToolName, registerReservedAiToolNamePredicate } from './aiToolNames';
+import { aiTools, hasCoreAiToolName, isAlwaysLoadedToolName, registerReservedAiToolNamePredicate } from './aiToolNames';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 
 // Register all domain modules
@@ -677,11 +717,36 @@ export function getToolSearchHint(toolName: string): string | undefined {
     ?? googleToolSearchHints[toolName];
 }
 
+/** #11395: the curated compact description a constrained tool profile advertises, if the tool has one. */
+export function getToolCompactDescription(toolName: string): string | undefined {
+  return Object.hasOwn(COMPACT_TOOL_DESCRIPTIONS, toolName) ? COMPACT_TOOL_DESCRIPTIONS[toolName] : undefined;
+}
+
+const COMPACT_DESCRIPTION_MAX = 200;
+
+/**
+ * #11395: what a constrained profile advertises for a registry tool: its
+ * curated compact description, else `shortenToolDescription` of the full one
+ * (a `custom` pick has no curated entry).
+ */
+export function compactDescriptionFor(toolName: string, fullDescription: string): string {
+  return getToolCompactDescription(toolName) ?? shortenToolDescription(fullDescription);
+}
+
+/**
+ * #11395: a description that already fits in 200 chars is kept whole (so no
+ * approval or consent note is cut from it); a longer one becomes its first
+ * sentence, capped at 200. Used directly by servers whose tools are not the
+ * registry's (the script builder), which must never borrow a chat entry.
+ */
+export function shortenToolDescription(fullDescription: string): string {
+  if (fullDescription.length <= COMPACT_DESCRIPTION_MAX) return fullDescription;
+  const first = fullDescription.match(/^.*?[.!?](?=\s|$)/s)?.[0] ?? fullDescription;
+  return first.length <= COMPACT_DESCRIPTION_MAX ? first : `${first.slice(0, COMPACT_DESCRIPTION_MAX - 1).trimEnd()}…`;
+}
+
 export function getToolAlwaysLoad(toolName: string): boolean {
-  // Approval-mode prompts instruct the model to call this chat-only tool by
-  // name, so it is never deferred behind tool search (A-W04).
-  if (toolName === 'propose_action_plan') return true;
-  return aiTools.get(toolName)?.alwaysLoad === true;
+  return isAlwaysLoadedToolName(toolName);
 }
 
 /**
@@ -748,6 +813,16 @@ export type ExecuteToolOptions = {
    * site; topology tools refuse when this is absent. Ignored by every other tool.
    */
   topologyBinding?: TopologyToolBinding;
+  /**
+   * #12956 W02 (R2): the intent release worker's device-command report
+   * callback, for a Wisp attempt. Handed to a CORE handler on its context
+   * (`ToolHandlerContext.reportDeviceCommand`). When this function returns a
+   * refusal BEFORE the handler runs (unknown helper scope, input validation,
+   * the device gate, the topology gate), it reports `refused_before_send`
+   * itself: the handler, the only thing that can send, never ran. Absent for
+   * every other caller, which then sees exactly today's behaviour.
+   */
+  reportDeviceCommand?: ReportDeviceCommand;
 };
 
 export async function executeTool(
@@ -783,10 +858,16 @@ export async function executeTool(
 
   // Helper device-scope gate (finding A): force the tool onto the Helper's own
   // device, or deny org-wide tools, before anything else runs.
+  // A refusal returned before the handler ran: nothing was sent.
+  const refusedBeforeHandler = (body: Record<string, unknown>): string => {
+    opts?.reportDeviceCommand?.({ provenance: 'refused_before_send', status: 'failed' });
+    return JSON.stringify(body);
+  };
+
   let effectiveInput = input;
   if (auth.helperDeviceId) {
     const scoped = applyHelperDeviceScope(toolName, input, auth.helperDeviceId);
-    if ('error' in scoped) return JSON.stringify({ error: scoped.error });
+    if ('error' in scoped) return refusedBeforeHandler({ error: scoped.error });
     effectiveInput = scoped.input;
   }
 
@@ -796,7 +877,7 @@ export async function executeTool(
     ? extensionTool.validateInput(effectiveInput)
     : validateToolInput(toolName, effectiveInput);
   if (!validation.success) {
-    return JSON.stringify({ error: validation.error });
+    return refusedBeforeHandler({ error: validation.error });
   }
 
   // A self-managed tool (#7128) may arrive with no DB context at all — the SDK
@@ -831,7 +912,7 @@ export async function executeTool(
   });
   if (!gate.ok) {
     const { ok: _ok, ...denial } = gate; // { error } or { error, condition, policy }
-    return JSON.stringify(denial);
+    return refusedBeforeHandler(denial);
   }
 
   // A-W05 (D13a/Q4): `read_artifact` must read with the SAME anchor capture
@@ -849,13 +930,21 @@ export async function executeTool(
   // Wisp W04 (w00 A24): a chat session attached to a thread also reads that
   // thread's attachments — the key is added ONLY when the capture scope
   // carries one, so every other anchor keeps its exact shape.
+  //
+  // #11845: a Wisp chat session's grant pin rides on the `read_artifact`
+  // anchor only (never `run_flow`'s); the handler turns it into the
+  // analysis-output read scope against the live ceiling.
   const writeAnchor = toolName === 'read_artifact' || toolName === 'run_flow' ? captureContextFrom(auth, opts, toolName) : null;
   const wispThreadId = opts?.capture?.wispThreadId;
-  const captureAnchor = writeAnchor && wispThreadId ? { ...writeAnchor, wispThreadId } : writeAnchor;
+  const wispGrant = toolName === 'read_artifact' ? opts?.capture?.wispGrant : undefined;
+  const captureAnchor = writeAnchor
+    ? { ...writeAnchor, ...(wispThreadId ? { wispThreadId } : {}), ...(wispGrant ? { wispGrant } : {}) }
+    : null;
   let handlerContext = captureAnchor ? { ...opts?.context, captureAnchor } : opts?.context;
-  // `run_flow` trusts the anchor's session id, so a caller-supplied anchor is
-  // dropped when the server computed none (no chat session => run_flow refuses).
-  if (toolName === 'run_flow' && !captureAnchor && handlerContext?.captureAnchor) {
+  // `run_flow` and `read_artifact` trust the anchor's session id, so a
+  // caller-supplied anchor is dropped when the server computed none (no chat
+  // session => both refuse).
+  if ((toolName === 'run_flow' || toolName === 'read_artifact') && !captureAnchor && handlerContext?.captureAnchor) {
     const { captureAnchor: _dropped, ...rest } = handlerContext;
     handlerContext = rest;
   }
@@ -868,17 +957,29 @@ export async function executeTool(
   // its reference identity.
   if (coreTool && isTopologyAiToolName(toolName)) {
     const gate = await authorizeTopologyAiToolCall(effectiveInput, auth, opts?.topologyBinding);
-    if (!gate.ok) return JSON.stringify({ error: gate.error, code: gate.code });
+    if (!gate.ok) return refusedBeforeHandler({ error: gate.error, code: gate.code });
     handlerContext = { ...handlerContext, topologyRequest: gate.ctx, topologyAliasScope: topologyAiAliasScope(gate.sessionId) };
   }
+
+  // #12956 W02: the release worker's report callback rides on the handler
+  // context only when supplied, so every other call keeps its context's
+  // reference identity (aiTools.executeToolGate.test.ts).
+  const coreHandlerContext: ToolHandlerContext | undefined = opts?.reportDeviceCommand
+    ? { ...handlerContext, reportDeviceCommand: opts.reportDeviceCommand }
+    : handlerContext;
 
   // Only CORE handlers receive the execution context. Extension handlers are
   // third-party code and are called with exactly two arguments — not merely
   // typed without a third one, since a handler written `(input, auth, ...rest)`
   // or reading `arguments` would otherwise capture pre-verified release
   // material the host never intended to hand out.
+  //
+  // #12956 W02: a core handler runs inside the release worker's device-command
+  // report scope, so every command it sends through the shared command path
+  // (`aiExecuteCommand`, `waitForCommandResult`) is reported without a call of
+  // its own (deviceCommandReports.ts). No callback → no scope.
   const rawResult = coreTool
-    ? await coreTool.handler(effectiveInput, auth, handlerContext)
+    ? await withDeviceCommandReports(opts?.reportDeviceCommand, () => coreTool.handler(effectiveInput, auth, coreHandlerContext))
     : await (tool as RegistryAiTool).handler(effectiveInput, auth);
 
   // Large-result capture (execution-plane spec §5.2). HERE, after the handler

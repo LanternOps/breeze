@@ -1,5 +1,6 @@
 import { and, eq, ne, or, not, gt, gte, lt, lte, like, ilike, inArray, isNull, isNotNull, sql, SQL } from 'drizzle-orm';
 import { db } from '../db';
+import { readPriorMs } from '../db/lockTimeout';
 import { sqlTextArray, sqlValue } from '../db/sqlValues';
 import { pgErrorCode } from '../utils/pgErrors';
 import { PG_UUID_REGEX } from '../utils/uuid';
@@ -867,7 +868,7 @@ function getIntervalSQL(amount: number, unit: string): SQL<unknown> {
   }
 }
 
-function buildGroupSQL(group: FilterConditionGroup): SQL<unknown> {
+export function buildGroupSQL(group: FilterConditionGroup): SQL<unknown> {
   if (group.conditions.length === 0) {
     return sql`TRUE`;
   }
@@ -959,9 +960,9 @@ function decommissionedScopeCondition(excludeDecommissioned: boolean | undefined
 // characters and still pathological — so a crafted short pattern could otherwise
 // pin a worker (ReDoS). This caps the *execution time* of any filter query with a
 // transaction-local statement_timeout, which the length cap cannot do on its own.
-const FILTER_QUERY_TIMEOUT_MS = 500;
+export const FILTER_QUERY_TIMEOUT_MS = 500;
 
-type FilterQueryTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type FilterQueryTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
  * The bounded `statement_timeout` above cancelled the filter query (SQLSTATE
@@ -994,30 +995,70 @@ export class FilterQueryTimeoutError extends Error {
  * posture are identical to running the query directly — this only adds the bound.
  * Queries MUST run on the passed `tx` (not the `db` proxy) so they execute inside
  * the transaction where the timeout is set.
+ *
+ * Exported for every caller that renders filter-engine SQL (`buildGroupSQL`)
+ * outside this module, e.g. the `get_fleet_device_stats` AI tool (#12655): the
+ * bound is the caller's to apply, so run the statements here. Catch
+ * {@link FilterQueryTimeoutError} OUTSIDE this call, and do not start it beside
+ * sibling statements in a `Promise.all` (it opens savepoints when a request
+ * context is held; docs/agents/tenancy-rls.md). `timeoutMs` exists for tests
+ * only; production callers take the default.
+ *
+ * `run` may lower the limit further. The limit in force before the call is
+ * back when it returns or throws.
  */
-async function withFilterStatementTimeout<T>(
-  run: (tx: FilterQueryTx) => Promise<T>
+export async function withFilterStatementTimeout<T>(
+  run: (tx: FilterQueryTx) => Promise<T>,
+  options: { timeoutMs?: number } = {},
 ): Promise<T> {
+  const timeoutMs = options.timeoutMs ?? FILTER_QUERY_TIMEOUT_MS;
+  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
+    throw new Error('withFilterStatementTimeout: timeoutMs must be a positive integer');
+  }
   return db.transaction(async (tx) => {
+    // Whole milliseconds (`pg_settings` reports this setting in its base unit),
+    // so the restore below can carry it as an integer literal.
     const previousResult = await tx.execute(
-      sql`select current_setting('statement_timeout', true) as value`
+      sql`select setting::bigint as prior_ms from pg_catalog.pg_settings where name = 'statement_timeout'`
     );
-    const previousRow = (Array.isArray(previousResult)
-      ? previousResult[0]
-      : (previousResult as unknown as { rows: Array<{ value: string | null }> }).rows[0]
-    ) as { value: string | null } | undefined;
-    // `statement_timeout` is a built-in setting, so PostgreSQL normally returns
-    // `0` when no timeout is configured. Keep the fallback for pool/session
-    // configurations that surface an empty value.
-    const previousTimeout = previousRow?.value || '0';
+    const previousMs = readPriorMs(previousResult);
+    // Nothing to put back means no way to keep the promise below: refuse
+    // before any read rather than leave the bound, or no bound, in force.
+    if (previousMs === null) {
+      const rows = Array.isArray(previousResult) ? previousResult : (previousResult as { rows?: unknown[] }).rows;
+      const got = (rows?.[0] as { prior_ms?: unknown } | undefined)?.prior_ms;
+      throw new Error(
+        `withFilterStatementTimeout: could not read the statement_timeout to restore (got ${rows ? `${typeof got} ${String(got)}` : 'no rows'})`
+      );
+    }
     await tx.execute(
-      sql`select set_config('statement_timeout', ${`${FILTER_QUERY_TIMEOUT_MS}ms`}, true)`
+      sql`select set_config('statement_timeout', ${`${timeoutMs}ms`}, true)`
     );
     try {
-      // Isolate a timed-out filter statement in its own savepoint. PostgreSQL
-      // rejects all commands after a statement error until that savepoint is
-      // rolled back, including the restoration in `finally` below.
-      return await tx.transaction((queryTx) => run(queryTx));
+      // A savepoint of its own, so a statement `run` fails AND swallows (the
+      // driver rethrows it when its scope ends) is still classified below.
+      const result = await tx.transaction((queryTx) => run(queryTx));
+      // Every read has finished. The restore runs under whatever limit `run`
+      // left, as low as GROUP_CHECK_MIN_STATEMENT_MS (#12715), so it is one
+      // `SET LOCAL` with nothing to bind and no function to call:
+      //   - no parameters: postgres.js sends a statement with parameters that
+      //     is not prepared on the connection (drizzle's `execute` does not
+      //     prepare) as Parse/Describe/Flush, waits for the reply, then sends
+      //     Bind/Execute, and the server's statement timer runs across that
+      //     wait, so an event-loop stall here cancelled it. Without parameters
+      //     it is one simple-protocol Query message, which the server parses
+      //     and executes with no client round trip in between.
+      //   - no function: `set_config` resolves through the search_path `run`
+      //     may have changed; `SET` does not.
+      // `previousMs` is an integer that readPriorMs range-checked, so the literal
+      // cannot carry anything else.
+      //
+      // It stays inside this try: should even this be cancelled, that is still
+      // a timeout and the check is refused, never passed (#12656). Only on
+      // success: every throw rolls `tx` back, which reverts the limit, and a
+      // statement sent on the way out could replace the error being reported.
+      await tx.execute(sql.raw(`SET LOCAL statement_timeout = ${previousMs}`));
+      return result;
     } catch (error) {
       // Anything that is not a cancellation — a bad column, a lock error, a
       // dropped connection — is a real fault and keeps its existing 500 path.
@@ -1036,10 +1077,6 @@ async function withFilterStatementTimeout<T>(
       // it does not — every other SQLSTATE still propagates untouched.
       if (pgErrorCode(error) === '57014') throw new FilterQueryTimeoutError({ cause: error });
       throw error;
-    } finally {
-      await tx.execute(
-        sql`select set_config('statement_timeout', ${previousTimeout}, true)`
-      );
     }
   });
 }
@@ -1079,6 +1116,39 @@ export async function evaluateFilter(
       .where(and(eq(devices.orgId, orgId), eq(devices.isEphemeral, false), siteScope, deviceScope, statusScope, filterSQL))
   );
 
+  return {
+    deviceIds: results.map(r => r.id),
+    totalCount: results.length,
+    evaluatedAt: new Date()
+  };
+}
+
+/**
+ * {@link evaluateFilter} over several orgs in ONE statement (#12324): the
+ * Alerts list applies the device filter on every page fetch, and a partner's
+ * All-organizations view would otherwise run one query per accessible org each
+ * time. Same scoping as evaluateFilter — `isEphemeral = false`, the site,
+ * device and decommissioned axes — with the org axis widened to `orgIds`. The
+ * caller must pass only orgs it has already authorized; RLS still applies. An
+ * empty list matches nothing and issues no query.
+ */
+export async function evaluateFilterInOrgs(
+  filter: FilterConditionGroup,
+  options: Omit<EvaluateFilterOptions, 'orgId' | 'limit' | 'offset'> & { orgIds: readonly string[] }
+): Promise<FilterEvaluationResult> {
+  if (options.orgIds.length === 0) {
+    return { deviceIds: [], totalCount: 0, evaluatedAt: new Date() };
+  }
+  const siteScope = siteScopeCondition(options.allowedSiteIds);
+  const deviceScope = deviceIdScopeCondition(options.allowedDeviceIds);
+  const statusScope = decommissionedScopeCondition(options.excludeDecommissioned);
+  const filterSQL = buildGroupSQL(filter);
+  const results = await withFilterStatementTimeout(async (tx) =>
+    tx
+      .select({ id: devices.id })
+      .from(devices)
+      .where(and(inArray(devices.orgId, [...options.orgIds]), eq(devices.isEphemeral, false), siteScope, deviceScope, statusScope, filterSQL))
+  );
   return {
     deviceIds: results.map(r => r.id),
     totalCount: results.length,

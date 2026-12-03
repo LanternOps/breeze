@@ -95,7 +95,7 @@ vi.mock('../services/softwarePolicyService', async (original) => ({
   ...await original<typeof import('../services/softwarePolicyService')>(),
   recordSoftwarePolicyAudit: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock('../services/featureConfigResolver', () => ({ resolveSoftwarePoliciesForDevice: vi.fn(async () => ['allow-1', 'block-1']), resolveSecurityAgentsLinkForDevice: vi.fn(async () => ({ linkId: 'security-winner' })) }));
+vi.mock('../services/featureConfigResolver', () => ({ resolveSoftwarePoliciesForDevices: vi.fn(async (ids: string[]) => new Map(ids.map((id) => [id, ['allow-1', 'block-1']]))), resolveSecurityAgentsLinksForDevices: vi.fn(async (ids: string[]) => new Map(ids.map((id) => [id, 'security-winner']))) }));
 
 import { softwareInventoryRoutes } from './softwareInventory';
 import { db } from '../db';

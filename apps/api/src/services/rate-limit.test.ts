@@ -1,12 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   rateLimiter,
+  refundRateLimitEntries,
   loginLimiter,
   forgotPasswordLimiter,
   mfaLimiter,
-  recordAccountFailure,
   clearAccountFailures,
-  isAccountLocked,
   ACCOUNT_LOCKOUT_MAX,
   ACCOUNT_LOCKOUT_WINDOW_SECONDS,
   getRefreshRateLimit,
@@ -183,6 +182,55 @@ describe('rate-limit service', () => {
       expect(mockMulti.expire).toHaveBeenCalledWith('test-key', 60);
     });
 
+    // #12566: a caller that learns only AFTER the check that a request should
+    // not have used the bucket (a refusal on a proven-valid credential) needs
+    // the exact members this call added, to give back that request's slot.
+    describe('entries + refundRateLimitEntries', () => {
+      function mockAllowedExec() {
+        const now = Date.now();
+        mockMulti.exec.mockResolvedValue([
+          [null, 0],
+          [null, 1],
+          [null, 1],
+          [null, [now.toString(), now.toString()]],
+          [null, 1]
+        ]);
+      }
+
+      it('returns exactly the members an allowed call added', async () => {
+        mockAllowedExec();
+
+        const result = await rateLimiter(mockRedis as Redis, 'test-key', 5, 60);
+
+        const zaddCallArgs = mockMulti.zadd.mock.calls[0] as unknown[];
+        const added = zaddCallArgs.slice(1).filter((_, i) => i % 2 === 1);
+        expect(added).toHaveLength(1);
+        expect(result.entries).toEqual(added);
+      });
+
+      it('removes exactly the given members from the bucket', async () => {
+        const ok = await refundRateLimitEntries(mockRedis as Redis, 'test-key', ['m-1', 'm-2']);
+
+        expect(ok).toBe(true);
+        expect(mockRedis.zrem).toHaveBeenCalledWith('test-key', 'm-1', 'm-2');
+      });
+
+      it('reports failure, without throwing, when Redis is missing or errors', async () => {
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        mockRedis.zrem = vi.fn().mockRejectedValue(new Error('redis down'));
+
+        expect(await refundRateLimitEntries(mockRedis as Redis, 'test-key', ['m-1'])).toBe(false);
+        expect(await refundRateLimitEntries(null, 'test-key', ['m-1'])).toBe(false);
+
+        consoleErrorSpy.mockRestore();
+      });
+
+      it('does nothing for an empty member list', async () => {
+        expect(await refundRateLimitEntries(mockRedis as Redis, 'test-key', [])).toBe(false);
+        expect(mockRedis.zrem).not.toHaveBeenCalled();
+      });
+    });
+
     // #3696: refundOnReject — rejected attempts must not consume window
     // capacity, so a client honouring the advertised Retry-After isn't
     // rejected again by its own queued-up rejections.
@@ -339,72 +387,6 @@ describe('rate-limit service', () => {
       expect(ACCOUNT_LOCKOUT_WINDOW_SECONDS).toBe(15 * 60);
     });
 
-    it('recordAccountFailure increments counter and sets TTL on first failure', async () => {
-      accountRedis.get.mockResolvedValue(null);
-      accountRedis.incr.mockResolvedValue(1);
-      accountRedis.expire.mockResolvedValue(1);
-
-      const result = await recordAccountFailure(accountRedis as unknown as Redis, 'victim@example.com');
-
-      expect(result).toEqual({ count: 1, locked: false, newlyLocked: false });
-      expect(accountRedis.incr).toHaveBeenCalledWith('login:account-fail:victim@example.com');
-      expect(accountRedis.expire).toHaveBeenCalledWith(
-        'login:account-fail:victim@example.com',
-        ACCOUNT_LOCKOUT_WINDOW_SECONDS
-      );
-    });
-
-    it('recordAccountFailure does NOT refresh TTL on subsequent failures', async () => {
-      accountRedis.incr.mockResolvedValue(4);
-
-      const result = await recordAccountFailure(accountRedis as unknown as Redis, 'victim@example.com');
-
-      expect(result).toEqual({ count: 4, locked: false, newlyLocked: false });
-      expect(accountRedis.expire).not.toHaveBeenCalled();
-    });
-
-    it('recordAccountFailure marks newlyLocked only when INCR returns exactly MAX', async () => {
-      accountRedis.incr.mockResolvedValue(5);
-
-      const result = await recordAccountFailure(accountRedis as unknown as Redis, 'victim@example.com');
-
-      expect(result).toEqual({ count: 5, locked: true, newlyLocked: true });
-    });
-
-    it('recordAccountFailure does NOT re-fire newlyLocked once already locked', async () => {
-      accountRedis.incr.mockResolvedValue(6);
-
-      const result = await recordAccountFailure(accountRedis as unknown as Redis, 'victim@example.com');
-
-      expect(result.locked).toBe(true);
-      expect(result.newlyLocked).toBe(false);
-    });
-
-    it('recordAccountFailure normalizes email to lowercase', async () => {
-      accountRedis.incr.mockResolvedValue(1);
-      accountRedis.expire.mockResolvedValue(1);
-
-      await recordAccountFailure(accountRedis as unknown as Redis, 'Victim@Example.com');
-
-      expect(accountRedis.incr).toHaveBeenCalledWith('login:account-fail:victim@example.com');
-    });
-
-    it('recordAccountFailure fails closed when redis is null', async () => {
-      const result = await recordAccountFailure(null, 'victim@example.com');
-
-      expect(result.locked).toBe(true);
-      expect(result.newlyLocked).toBe(false);
-    });
-
-    it('recordAccountFailure fails closed on redis error', async () => {
-      accountRedis.incr.mockRejectedValue(new Error('redis down'));
-
-      const result = await recordAccountFailure(accountRedis as unknown as Redis, 'victim@example.com');
-
-      expect(result.locked).toBe(true);
-      expect(result.newlyLocked).toBe(false);
-    });
-
     it('clearAccountFailures deletes the counter', async () => {
       accountRedis.del.mockResolvedValue(1);
 
@@ -425,43 +407,6 @@ describe('rate-limit service', () => {
       await expect(clearAccountFailures(null, 'victim@example.com')).resolves.toBeUndefined();
     });
 
-    it('isAccountLocked returns false when counter is unset', async () => {
-      accountRedis.get.mockResolvedValue(null);
-
-      const locked = await isAccountLocked(accountRedis as unknown as Redis, 'victim@example.com');
-
-      expect(locked).toBe(false);
-    });
-
-    it('isAccountLocked returns false below the threshold', async () => {
-      accountRedis.get.mockResolvedValue('4');
-
-      const locked = await isAccountLocked(accountRedis as unknown as Redis, 'victim@example.com');
-
-      expect(locked).toBe(false);
-    });
-
-    it('isAccountLocked returns true at the threshold', async () => {
-      accountRedis.get.mockResolvedValue('5');
-
-      const locked = await isAccountLocked(accountRedis as unknown as Redis, 'victim@example.com');
-
-      expect(locked).toBe(true);
-    });
-
-    it('isAccountLocked fails closed when redis is null', async () => {
-      const locked = await isAccountLocked(null, 'victim@example.com');
-
-      expect(locked).toBe(true);
-    });
-
-    it('isAccountLocked fails closed on redis error', async () => {
-      accountRedis.get.mockRejectedValue(new Error('redis down'));
-
-      const locked = await isAccountLocked(accountRedis as unknown as Redis, 'victim@example.com');
-
-      expect(locked).toBe(true);
-    });
   });
 });
 
@@ -518,45 +463,6 @@ describe('rate-limit env overrides', () => {
     expect(mod.ACCOUNT_LOCKOUT_WINDOW_SECONDS).toBe(15 * 60);
   });
 
-  it('disables recordAccountFailure when LOGIN_ACCOUNT_LOCKOUT_MAX=0 (no Redis call)', async () => {
-    process.env.LOGIN_ACCOUNT_LOCKOUT_MAX = '0';
-    const mod = await import('./rate-limit');
-
-    const redis = {
-      get: vi.fn(),
-      incr: vi.fn(),
-      expire: vi.fn()
-    } as unknown as Redis;
-
-    const result = await mod.recordAccountFailure(redis, 'victim@example.com');
-
-    expect(result).toEqual({ count: 0, locked: false, newlyLocked: false });
-    expect((redis as any).get).not.toHaveBeenCalled();
-    expect((redis as any).incr).not.toHaveBeenCalled();
-  });
-
-  it('disables isAccountLocked when LOGIN_ACCOUNT_LOCKOUT_MAX=0 (no Redis call)', async () => {
-    process.env.LOGIN_ACCOUNT_LOCKOUT_MAX = '0';
-    const mod = await import('./rate-limit');
-
-    const redis = { get: vi.fn() } as unknown as Redis;
-
-    const locked = await mod.isAccountLocked(redis, 'victim@example.com');
-
-    expect(locked).toBe(false);
-    expect((redis as any).get).not.toHaveBeenCalled();
-  });
-
-  it('returns disabled result on null redis when LOGIN_ACCOUNT_LOCKOUT_MAX=0 (no fail-closed)', async () => {
-    process.env.LOGIN_ACCOUNT_LOCKOUT_MAX = '0';
-    const mod = await import('./rate-limit');
-
-    const failure = await mod.recordAccountFailure(null, 'victim@example.com');
-    expect(failure.locked).toBe(false);
-
-    const locked = await mod.isAccountLocked(null, 'victim@example.com');
-    expect(locked).toBe(false);
-  });
 });
 
 // #3696: per-refresh-family rate limit getters. Unlike ACCOUNT_LOCKOUT_MAX

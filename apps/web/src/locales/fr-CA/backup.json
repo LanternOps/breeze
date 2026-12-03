@@ -42,6 +42,9 @@
     "filesProgress": "{{done}} / {{total}} fichiers",
     "speedValue": "{{value}}/s",
     "etaValue": "encore environ {{value}}",
+    "writerWaitLabel": "En attente de la libération de l’exécution interrompue",
+    "writerWaitRemaining": "démarre dans environ {{value}}",
+    "writerWaitExplain": "Une exécution précédente de cette sauvegarde a été interrompue. La suivante attend que la première ne puisse plus écrire dans le même instantané, afin que les données ne se mélangent jamais. Rien n’est défectueux; la sauvegarde démarre d’elle-même.",
     "created": "Création",
     "updated": "Mise à jour",
     "files": "Dossiers",
@@ -228,6 +231,7 @@
     "activePhase": {
       "waiting_for_device": "Envoyée à l'appareil, en attente de démarrage",
       "queued_on_device": "En attente de la fin d'une autre sauvegarde sur cet appareil",
+      "waiting_for_previous_run": "En attente de la libération d’une exécution interrompue",
       "resuming": "Reprise d’une sauvegarde interrompue",
       "scanning": "Analyse des fichiers",
       "backing_up": "Sauvegarde en cours"
@@ -266,28 +270,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Chargement des clés de chiffrement...",
     "encryptionKeys": "Clés de chiffrement",
-    "createKey": "Créer une clé",
-    "keyName": "Nom clé",
-    "eGProductionBackupKey": "par exemple : Clé de sauvegarde de production",
-    "keyType": "Type de clé",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Créer",
-    "cancel": "Annuler",
-    "keyCreatedSuccessfully": "Clé créée avec succès",
-    "saveThisKeyHashSecurelyItWillNot": "enregistrez ce hachage de clé de manière sécurisée. Il ne sera plus diffusé.",
     "noEncryptionKeysConfigured": "Aucune clé de chiffrement configurée.",
     "name": "Nom",
     "type": "Type",
     "status": "Statut",
     "created": "Création",
     "expires": "Expiration",
-    "actions": "Actions",
-    "rotate": "Effectuer une rotation",
-    "deactivate": "Désactiver",
-    "rotateEncryptionKey": "Effectuer une rotation de la clé de chiffrement",
-    "thisWillGenerateANewKeyAndMark": "Cela générera une nouvelle clé et marquera la clé actuelle comme tournée. Les sauvegardes existantes chiffrées avec l’ancienne clé resteront accessibles.",
-    "confirmRotate": "Confirmer la rotation"
+    "unavailableNotice": "Les clés de chiffrement côté client ne sont pas encore offertes. Les clés listées ici ne servent à chiffrer aucune sauvegarde.",
+    "providerEncryptionNote": "Aujourd'hui, les sauvegardes sont chiffrées au repos par le fournisseur de stockage, lorsque la destination le prend en charge (chiffrement côté serveur d'Amazon S3).",
+    "statusActive": "Active",
+    "statusInactive": "Inactive"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Chargement des Hyper-V VMs...",
@@ -488,6 +480,8 @@
     "failedToLoadToken": "Impossible de charger le jeton",
     "failedToRefreshToken": "Impossible de rafraîchir le jeton",
     "failedToPreviewBootstrap": "Impossible de prévisualiser le bootstrap",
+    "previewUnavailableSessionActive": "L'aperçu n'est pas disponible : ce jeton a déjà une session de récupération. Un aperçu se connecte avec le jeton et ne peut pas lire une session détenue par l'assistant de récupération. Utilisez Actualiser pour suivre la restauration.",
+    "previewUnavailableNeedsRecoveryHelper": "L'aperçu n'est pas disponible : cet instantané fait référence à des fichiers stockés avec des instantanés antérieurs, que seul l'assistant de récupération peut lire. Exécutez la commande de récupération sur l'ordinateur cible.",
     "failedToRevokeToken": "Impossible de révoquer le jeton",
     "failedToCopyToClipboard": "Impossible de copier dans le presse-papiers.",
     "failedToCreateRecoveryBundle": "Impossible de créer un kit de récupération",
@@ -536,10 +530,14 @@
     "destination": "Destination",
     "restoreToAStagingFolderOrProvideAn": "Restaurez dans un dossier de préparation sur l’appareil ou dans un chemin de votre choix.",
     "stagingFolder": "Dossier de préparation sur l’appareil",
-    "stagingFolderHint": "Les fichiers sont placés dans le répertoire temporaire de l’appareil (breeze-restore); les originaux ne sont jamais écrasés.",
+    "stagingFolderHint": "Les fichiers sont placés dans un dossier intermédiaire du répertoire de données de l’agent Breeze; les originaux ne sont jamais écrasés.",
     "alternatePath": "Chemin alternatif",
     "alternatePathPlaceholder": "p. ex. D:\\Restored ou /var/restore",
     "alternatePathRequired": "Saisissez un chemin de destination pour continuer.",
+    "alternatePathLayoutHint": "Chaque fichier conserve son chemin d'origine complet sous ce dossier. Par exemple, C:\\Users\\a\\report.docx, restauré vers D:\\Restored, se retrouve sous D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} est la racine d'un lecteur ou d'un partage. Chaque fichier conserve son chemin complet sous la destination : si les fichiers proviennent de ce lecteur, une restauration ici écrase chaque original. Pour conserver les originaux, choisissez plutôt un nouveau dossier vide.",
+    "rootTargetConfirm": "Écraser les fichiers d'origine",
+    "reviewOverwritesOriginals": "Écrase les fichiers d'origine à leur emplacement d'origine.",
     "restoreToANewFolder": "Restaurez les fichiers dans un nouveau dossier.",
     "reviewConfirm": "Vérifiez et confirmez",
     "confirmTheRestoreSummaryBeforeStarting": "Confirmez le résumé de la restauration avant de commencer.",
@@ -559,6 +557,7 @@
     "commandTarget": "Commandement / cible",
     "command": "Commandement :",
     "targetPath": "Chemin de la cible :",
+    "restoredTo": "Fichiers écrits dans :",
     "completed": "Terminé :",
     "noRestoreHistoryYetStartARestoreTo": "Aucun historique de restauration pour l’instant. Commencez une restauration pour charger les détails des résultats en direct ici.",
     "recentRestoreHistory": "Historique récent de la restauration",
@@ -693,7 +692,8 @@
     "confirmLargeFolderSelection": "Cette sélection couvre environ {{count}} fichiers et la restauration peut prendre du temps. Continuer?",
     "name": "Nom",
     "size2": "Taille",
-    "modified": "Modifié"
+    "modified": "Modifié",
+    "noSnapshotsYetFilesAppearHere": "Aucun instantané pour le moment. Les fichiers apparaîtront ici une fois la première sauvegarde terminée."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Vérifiez et confirmez",
@@ -1091,6 +1091,7 @@
     "status": {
       "no_backups": "Aucune sauvegarde",
       "completed": "Terminée",
+      "overdue": "Aucune sauvegarde récente",
       "completed_with_errors": "Terminée avec des erreurs",
       "in_progress": "En cours",
       "unsuccessful": "Sans succès",
@@ -1162,6 +1163,7 @@
       "other": "Autre"
     },
     "noObservation": "Aucune observation",
+    "overdueLast": "Dernière : {{date}}",
     "openDevice": "Ouvrir l'appareil",
     "empty": "Aucun appareil ne correspond à ces filtres.",
     "loadMore": "Charger plus",
@@ -1261,6 +1263,42 @@
       "hint": "Breeze ne reconnaît pas encore cette erreur. Le message complet est affiché ci-dessous."
     },
     "troubleshootingLink": "Guide de dépannage"
+  },
+  "failureCause": {
+    "storage_access_denied": {
+      "hint": "La destination de sauvegarde a refusé la requête. Vérifiez que la clé d’accès est valide et permet l’écriture, la politique du compartiment et l’état du compte de stockage, puis lancez « Tester la connexion »."
+    },
+    "storage_cap_exceeded": {
+      "hint": "Le fournisseur de stockage a refusé la requête parce qu’un plafond ou un quota du compte a été atteint. Augmentez le plafond ou libérez de l’espace chez le fournisseur. Les plafonds quotidiens se réinitialisent automatiquement."
+    },
+    "storage_not_found": {
+      "hint": "La destination de sauvegarde indique que le compartiment ou ses objets sont introuvables. Vérifiez que le compartiment existe toujours et qu’aucune règle de cycle de vie ne supprime les données de sauvegarde."
+    },
+    "storage_clock_skew": {
+      "hint": "La destination de sauvegarde a rejeté l’heure de la requête, ce qui indique couramment une horloge très décalée. Vérifiez la date et l’heure de l’appareil."
+    },
+    "storage_operation_failed": {
+      "hint": "Breeze n’a pas pu terminer une opération de stockage avec la destination. C’est habituellement temporaire ou lié à une incompatibilité du fournisseur. Si le problème persiste, communiquez avec le soutien."
+    },
+    "storage_session_expired": {
+      "hint": "La session de téléversement a pris fin avant la fin de l’exécution. La prochaine exécution reprend là où celle-ci s’est arrêtée."
+    },
+    "helper_stopped": {
+      "hint": "Le processus de sauvegarde sur l’appareil a été arrêté en cours d’exécution, couramment parce que l’appareil est passé en veille, a redémarré ou s’est éteint. Gardez-le allumé et actif pendant la fenêtre de sauvegarde."
+    },
+    "run_cancelled_on_device": {
+      "hint": "L’exécution a été interrompue sur l’appareil, couramment par un redémarrage ou un arrêt."
+    },
+    "never_started": {
+      "hint": "L’appareil n’a jamais démarré cette exécution, habituellement parce qu’une autre sauvegarde était encore en cours ou que l’agent redémarrait."
+    },
+    "no_agent_signal": {
+      "hint": "Breeze n’a plus eu de nouvelles de l’appareil pendant l’exécution."
+    },
+    "destination": {
+      "title": "{{name}} : la dernière sauvegarde a échoué sur {{failing}} appareils sur {{total}}",
+      "link": "Ouvrir les profils de sauvegarde pour tester la connexion"
+    }
   },
   "fullRunReason": {
     "no_prior_snapshot": "Première sauvegarde pour cet appareil et cette destination",

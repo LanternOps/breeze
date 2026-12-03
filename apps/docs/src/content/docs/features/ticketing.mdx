@@ -9,7 +9,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 Breeze includes a built-in ticketing system designed for MSP technician workflows. Tickets arrive from the customer portal, from alerts, from technicians creating them by hand, and through the API -- and they all land in one queue. Open **Tickets** from the left sidebar to start working.
 
-Every ticket gets a number in the form `T-YYYY-NNNN` (for example `T-2026-0042`), which appears throughout the dashboard and is the easiest way to reference a ticket with your team or a customer.
+Every ticket gets a number in the form `T-YYYY-NNNN` (for example `T-2026-0042`), which appears throughout the dashboard and is the easiest way to reference a ticket with your team or a customer. Customers see the same number in the portal and in every email Breeze sends them. A ticket without a T-number shows its 10-character code instead.
 
 ## The Queue
 
@@ -26,7 +26,7 @@ Across the top, view tabs slice the queue:
 | **Closed** | Resolved and closed tickets, newest first |
 | **Archived** | Deleted tickets, with a **Restore** action -- only visible to Partner Admins and Org Admins (see [Deleting and Restoring Tickets](#deleting-and-restoring-tickets)) |
 
-Below the tabs, a filter bar narrows any view by **organization**, **priority**, **category**, and **assignee**, and a search box matches against ticket subjects. Each row shows the ticket number, subject, status, priority, and an SLA chip when the clock is running low.
+Below the tabs, a filter bar narrows any view by **organization**, **priority**, **category**, and **assignee**, and a search box matches against ticket subjects and numbers (a leading `#` is ignored, and a ticket's old 10-character code still finds it). Each row shows the ticket number, subject, status, priority, and an SLA chip when the clock is running low.
 
 ### Ticket types
 
@@ -104,7 +104,7 @@ If the two organizations bill in different currencies and the ticket still has *
 When the same issue arrives twice (a customer emails and also calls, or two people report one outage), merge the duplicate into the ticket you want to keep.
 
 1. Open the duplicate and choose **Merge into…** in the ticket header.
-2. Pick the ticket to keep. The list shows the organization's open tickets, oldest first, and you can search it. Resolved and closed tickets cannot receive a merge.
+2. Pick the ticket to keep. The list shows the organization's open tickets, oldest first, and you can search it. Tick **Include resolved and closed tickets** to list those too. A resolved ticket can receive a merge. A closed ticket cannot: picking one offers to reopen it first, and you merge once it is open.
 3. Read the preview. It lists what moves to the kept ticket (comments, attachments, time entries, parts, checklist items, linked alerts and emails, tags), the links that are dropped, and whether the kept ticket keeps its own device or takes the duplicate's. When the ticket you picked is not the older one, the preview suggests the older one, which is usually the one to keep.
 4. Decide whether to email the duplicate's requester. **Notify the requester** is ticked by default when the two tickets have different requesters.
 5. Click **Merge** and confirm with MFA.
@@ -241,6 +241,10 @@ Tickets enter the queue from four directions:
   [Service Management mode](/reference/partner-management/#service-management-mode).
 </Aside>
 
+### Importing tickets from another help desk
+
+Partner administrators with access to all organizations can bring the ticket history of another help desk into Breeze from **Tickets → Import tickets**. Imported tickets carry an **Imported** chip, and **Imported only** above the list shows just them. See [Importing Tickets from Another Help Desk](/features/ticket-import/).
+
 ## Routing rules
 
 Routing rules set who a new ticket goes to, and how it starts, the moment it is created. Manage them in **Settings → Ticketing → Routing**.
@@ -289,14 +293,14 @@ The address's local part (the bit before the `@`) is editable on the Inbound ema
 ### How emails become tickets
 
 - **New tickets.** An email from a recognized customer creates a new ticket, with the subject as the ticket subject and the body as the first message.
-- **Threading.** Replies are matched back to their original ticket using the email's reply headers or the ticket number in the subject (for example `T-2026-0042`), so an ongoing conversation stays on one ticket. A reply to a resolved ticket reopens it.
+- **Threading.** Replies are matched back to their original ticket using the email's reply headers or the ticket number in the subject (for example `T-2026-0042`), so an ongoing conversation stays on one ticket. Replies to emails sent before customers saw T-numbers, which carry the old 10-character code in square brackets, still thread onto the ticket. A reply to a resolved ticket reopens it.
 - **Public replies thread back.** When a technician sends a public reply, the requester gets a laid-out email notice (the reply text is not in that mail), and their response threads back into the same ticket.
 
 ### Autoresponder
 
 An optional **autoresponder** sends customers a one-time acknowledgement when their email is received, so they know the ticket was created. It's rate-limited to avoid mail loops and is toggled per partner on the Inbound email card.
 
-Edit the acknowledgement under **Settings → Partner → Email templates** (Ticket received acknowledgement) -- subject, heading, and HTML body. Merge variables: `{{ticket_number}}`, `{{ticket_subject}}`, `{{requester_name}}`, `{{requester_email}}`, `{{org_name}}`, and `{{partner_name}}`. Leave it on the default to keep the built-in wording. This mail has no portal button; the customer replies to the email. Plain-text subject and body previously saved on the Inbound email card still apply until you save a template here.
+Edit the acknowledgement under **Settings → Partner → Email templates** (Ticket received acknowledgement) -- subject, heading, and HTML body. Merge variables: `{{ticket_number}}` (the T-number), `{{ticket_subject}}`, `{{requester_name}}`, `{{requester_email}}`, `{{org_name}}`, and `{{partner_name}}`. Leave it on the default to keep the built-in wording. This mail has no portal button; the customer replies to the email. Plain-text subject and body previously saved on the Inbound email card still apply until you save a template here.
 
 ### Review queue
 
@@ -311,7 +315,7 @@ Emails that Breeze can't automatically turn into a ticket land in a **review que
 
 ### Unknown sender handling
 
-A sender is "unknown" when it isn't a portal user, a mapped customer domain, or a reply to an existing ticket. Choose what happens to that mail under **Settings → Ticketing → Inbound email**, in the **Unknown senders** section:
+A sender is "unknown" when it isn't a portal user, a mapped customer domain, or a reply to an existing ticket. Customer domains are managed under **Settings → Organizations → [organization] → Domains**; **Settings → Ticketing → Inbound email** shows a read-only summary of them (see [Customer domain verification](/features/portal-domain-verification/)). Choose what happens to that mail under **Settings → Ticketing → Inbound email**, in the **Unknown senders** section:
 
 | Option | Behavior |
 |---|---|
@@ -324,6 +328,8 @@ Pick the **Default triage organization** from the dropdown above the Unknown sen
 #### Dropping mail that fails sender authentication
 
 A separate checkbox on the same card, **Drop mail that fails sender authentication (SPF/DKIM/DMARC)**, controls mail that fails those checks -- independently of the Unknown senders setting above. When it's off (the default), unverified mail is quarantined for review. When it's on, unverified mail is dropped silently instead -- no ticket, no review-queue entry, no autoresponse. This applies to **all** unverified senders, including a message from an otherwise-recognized customer that individually fails the check, and takes priority over whatever you've chosen for unknown senders.
+
+Breeze identifies the sender by the message's **From** address, the address its DMARC check covers, and only that address is matched to a portal user, a customer domain or an existing ticket. The SMTP envelope sender (bounce or return-path address) is never used as the sender. A passing verdict counts only when it is for the From address's own domain: mail with more than one From header, an `@` anywhere in the From header that is not followed by the sender's domain (including in the display name, such as `"help@example.com" <jane@customer.com>`), or a passing verdict that names a different domain is handled as unverified, and the review queue shows `unverified sender (SPF/DKIM/DMARC): verdict is not for the From domain`. (On a Microsoft 365 mailbox, mail Exchange marks as sent from inside your own tenant is still verified for the From address it carries; see below.) A message whose envelope sender (return-path) contains `(`, `)`, `"`, `;` or `\` is also handled as unverified, because mail servers copy that address into the authentication results in a way that cannot be read reliably; the review queue shows `unverified sender (SPF/DKIM/DMARC): envelope sender cannot be read unambiguously`. The same applies when Mailgun or Gmail delivers a message with no envelope sender at all, and, with the reason `signature identity cannot be read unambiguously`, when a DKIM signature's identity (`i=`) contains any of those characters or a space.
 
 #### Filing staff forwards under the original sender's customer
 

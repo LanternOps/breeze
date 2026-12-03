@@ -159,7 +159,8 @@
       "missing": "Eksik izinler",
       "unexpectedAlert": "Beklenmeyen izinler algılandı",
       "unknownPermission": "Bilinmeyen izin (rol {{appRoleId}})",
-      "grantsVerifiedAt": "İzinler doğrulandı"
+      "grantsVerifiedAt": "İzinler doğrulandı",
+      "graphTokenOnly": "Graph izinleri doğrulandı. Diğer Microsoft kaynaklarındaki izinler denetlenemedi. Bunu düzeltmek için ek izin vermeyin: gerekli kümenin dışındaki her izin beklenmeyen olarak bildirilir."
     },
     "actions": {
       "connect": "Bağlan",
@@ -170,6 +171,7 @@
       "consentFailed": "Onay başlatılamadı.",
       "retestFailed": "Bağlantı yeniden test edilemedi.",
       "retestSucceeded": "Bağlantının yeniden testi tamamlandı.",
+      "retestNeedsAttention": "Yeniden test tamamlandı, ancak bağlantı hâlâ dikkat gerektiriyor.",
       "disconnectWarning": "Bağlantının kesilmesi Breeze'nin bu bağlantıyı kullanmasını durdurur. Microsoft kiracı çapında izin, bir müşteri yöneticisi bunu Microsoft Entra'da kaldırıncaya kadar kalır.",
       "disconnectFailed": "Bağlantı kesilemedi.",
       "disconnectSucceeded": "Breeze bağlantısı kesildi.",
@@ -192,6 +194,7 @@
       "grant_unexpected": "Microsoft, onaylanmış bildirimin dışındaki izinleri rapor ediyor.",
       "manifest_stale": "Verilen izinler daha eski bir bildirimi kullanıyor. Tekrar onay verin.",
       "organization_probe_failed": "Microsoft organizasyon kontrolü başarısız oldu. Bağlantıyı yeniden test edin.",
+      "grant_reconciliation_unavailable": "Microsoft bağlantıyı kabul etti, ancak Breeze bu kiracının yönetici eylemleri uygulamasına hangi izinleri verdiğini okuyamıyor, bu nedenle izinler doğrulanamıyor. Yönetici eylemleri doğrulanana kadar duraklatılmış kalır.",
       "executor_unavailable": "Doğrulama hizmeti kullanılamıyor. Daha sonra tekrar test edin.",
       "executor_unavailablePending": "Bağlantı tamamlanamadı. Bağlan'ı yeniden deneyin; sorun devam ederse destekle iletişime geçin.",
       "unknown": "Doğrulamaya dikkat edilmesi gerekiyor. Bağlantıyı yeniden test edin veya onayı yeniden başlatın."
@@ -289,11 +292,9 @@
     "unableToSendTestNotification": "Test bildirimi gönderilemiyor.",
     "failedToLoadCommunicationSettings": "İletişim ayarları yüklenemedi",
     "slackSettingsSaved": "Slack ayarlar kaydedildi.",
-    "slackTestNotificationQueued": "Slack test bildirimi sıraya alındı.",
     "teamsSettingsSaved": "Teams ayarları kaydedildi.",
-    "teamsTestNotificationQueued": "Teams test bildirimi sıraya alındı.",
     "discordSettingsSaved": "Discord ayarlar kaydedildi.",
-    "discordTestNotificationQueued": "Discord test bildirimi sıraya alındı.",
+    "discordTestNotificationSent": "Discord test bildirimi gönderildi.",
     "loadingCommunicationIntegrations": "İletişim entegrasyonları yükleniyor...",
     "communicationIntegrations": "İletişim entegrasyonları",
     "connectChatToolsRouteAlertsBySeverityAnd": "Sohbet araçlarını bağlayın, uyarıları önem derecesine göre yönlendirin ve mesajlaşma şablonlarını özelleştirin. ",
@@ -374,6 +375,9 @@
       "delivery_failed": "Teslimatlar başarısız",
       "sync_stale": "Eşitleme durdu",
       "verification_failed": "Doğrulama başarısız",
+      "destination_access_denied": "Hedef erişimi reddetti",
+      "destination_not_found": "Hedef bulunamadı",
+      "destination_failing": "Hedef başarısız oluyor",
       "unknown": "İlgilenilmesi gerekiyor"
     }
   },
@@ -448,6 +452,12 @@
     "saveAndVerify": "Kaydet ve doğrula"
   },
   "huntressIntegration": {
+    "disconnect": "Bağlantıyı kes",
+    "disconnectTitle": "Huntress bağlantısı kesilsin mi?",
+    "disconnectMessage": "Eşitleme durur, Huntress webhook teslimatları reddedilir; saklanan API anahtarı, hesap anahtarı ve webhook imza gizli anahtarı silinir. Daha önce eşitlenmiş aracılar, olaylar ve organizasyon eşlemeleri korunur. Huntress'i yeniden bağlarsanız bunlar yeniden eşleşir ve anahtarları tekrar girersiniz.",
+    "disconnectConfirm": "Bağlantıyı kes",
+    "integrationDisconnected": "Huntress bağlantısı kesildi",
+    "failedToDisconnect": "Huntress bağlantısı kesilemedi",
     "notConfigured": "Yapılandırılmadı ",
     "syncing": "Senkronizasyon ",
     "error": "Hata ",
@@ -662,7 +672,9 @@
     "baseUrlHelp": "NinjaOne SaaS Backup iş ortağı portalınızda Ayarlar → API Ayarları altında API adresi olarak gösterilir",
     "dropsuiteCredentialsHelp": "Salt okunur bayi erişimi yeterlidir. Belirteçler şifrelenerek saklanır.",
     "dropsuiteReentryHelp": "Kayıtlı kimlik bilgilerini korumak için her iki belirteç alanını da boş bırakın veya değiştirmek için ikisini de girin.",
-    "workloads": "İş yükleri",
+    "workloads": "İş yükü türleri",
+    "countWaitingSync": "Sonraki eşitleme bekleniyor",
+    "countSyncFailed": "Son eşitleme başarısız oldu",
     "unmappedWorkloads": "Eşlenmemiş iş yükleri",
     "unmappedWorkloadsSummary": "{{customers}} eşlenmemiş müşteri, {{devices}} iş yükü",
     "workloadMappingHelp": "Her sağlayıcı müşterisini bir Breeze kuruluşuyla eşleyin. Eşlenmemiş müşterilerin iş yükleri sayılır ancak saklanmaz.",
@@ -958,6 +970,8 @@
     "integrationUpdated": "Pax8 entegrasyonu güncellendi",
     "integrationConnected": "Pax8 entegrasyonu bağlandı",
     "companyMapped": "Pax8 şirketinin haritası çıkarıldı",
+    "companiesRefreshFailed": "Şirket listesi yenilenemedi ve güncel olmayabilir. En son hâlini görmek için sayfayı yeniden yükleyin.",
+    "syncStillRunning": "Eşitleme hâlâ sürüyor veya durumu alınamıyor. Birkaç dakika sonra tekrar kontrol edin.",
     "companyUnmapped": "Pax8 şirketinin haritası kaldırıldı",
     "observationsPaused": "Pax8 miktar gözlemleri duraklatıldı",
     "observationsResumed": "Pax8 miktar gözlemlerine devam edildi",
@@ -986,6 +1000,12 @@
     "noProviderConfigured": "Bu örnekte yapılandırılmış bir muhasebe sağlayıcısı yok."
   },
   "securityIntegration": {
+    "disconnect": "Bağlantıyı kes",
+    "disconnectTitle": "SentinelOne bağlantısı kesilsin mi?",
+    "disconnectMessage": "Eşitleme durur; saklanan API belirteci ve site kayıt belirteçleri silinir. Daha önce eşitlenmiş aracılar, tehditler ve site-organizasyon eşlemeleri korunur. SentinelOne'u yeniden bağlarsanız bunlar yeniden eşleşir ve yeni bir API belirteci girersiniz.",
+    "disconnectConfirm": "Bağlantıyı kes",
+    "integrationDisconnected": "SentinelOne bağlantısı kesildi",
+    "failedToDisconnect": "SentinelOne bağlantısı kesilemedi",
     "notConfigured": "Yapılandırılmadı ",
     "syncing": "Senkronizasyon ",
     "error": "Hata ",
@@ -1072,7 +1092,7 @@
   "unifiIntegration": {
     "failedToSaveSiteMappings": "Site eşlemeleri kaydedilemedi.",
     "siteMappingsSaved": "Site eşlemeleri kaydedildi",
-    "pickTheSiteThisControllerServesACollector": "Bu denetleyicinin hizmet verdiği siteyi (bir toplayıcı aracı) seçin ve denetleyici URL'sini ve yerel API anahtarını girin.",
+    "pickTheSiteThisControllerServesACollector": "Toplayıcı aracının konumunu ve bir toplayıcı aracı seçin, ardından denetleyici URL'sini ve yerel API anahtarını girin.",
     "failedToRegisterTheController": "Denetleyici kaydedilemedi.",
     "controllerRegistered": "Denetleyici kayıtlı",
     "pickABreezeSiteACollectorAgentAnd": "Bir Breeze sitesi, bir toplayıcı aracı seçin ve denetleyici URL'sini ve yerel API anahtarını girin.",
@@ -1115,7 +1135,8 @@
     "controllers": "Kontrolörler",
     "registerEachSelfHostedUniFiNetworkControllerA": "Şirket içinde barındırılan her UniFi Ağ denetleyicisini kaydedin. Denetleyicinin ağındaki bir Breeze aracısı, yerel Entegrasyonunu API (ürün yazılımı ≥ 9.3) doğrudan yoklar, dolayısıyla UniFi bulut hesabına gerek yoktur. Breeze yerel API anahtarını şifrelenmiş olarak saklar ve bunu seçtiğiniz aracıya iletir.",
     "controllerURL": "Denetleyici URL'si",
-    "siteThisControllerServes": "Bu denetleyicinin hizmet verdiği site",
+    "collectorAgentLocation": "Toplayıcı aracının konumu",
+    "collectorAgentLocationHelp": "Bu denetleyiciyi sorgulayan aracının bulunduğu yer; çoğunlukla kendi iç kuruluşunuz. Denetleyiciyi kaydettikten sonra sitelerini müşterilerle eşleştirirsiniz.",
     "selectSite": "— Siteyi seçin —",
     "collectorAgent": "Koleksiyoncu temsilcisi",
     "localAPIKey": "Yerel API anahtarı",
@@ -1154,6 +1175,7 @@
     "started": "Başlatıldı",
     "trigger": "Tetikleyici",
     "hostsSeen": "Toplantı sahipleri görüldü",
+    "sitesUnmapped": "Eşlenmemiş siteler",
     "hosts": "Toplantı Sahipleri",
     "devicesCreated": "Cihazlar bu senkronizasyonu ekledi",
     "new": "Eklendi",
@@ -1478,7 +1500,8 @@
     "status": {
       "connected": "Bağlı",
       "error": "Hata",
-      "reauth_required": "Yeniden kimlik doğrulama gerekli"
+      "reauth_required": "Yeniden kimlik doğrulama gerekli",
+      "inactive": "Etkin değil"
     },
     "syncStatus": {
       "running": "Çalışıyor",
@@ -1542,6 +1565,9 @@
     "hostname": "Ana bilgisayar adı",
     "os": "İşletim sistemi",
     "lastSeen": "Son görülme",
+    "lastSeenUnknown": "Bilinmiyor",
+    "healthStale": "Yakın zamanda doğrulanmadı",
+    "stateAsOf": "okunma: {{time}}",
     "health": "Sağlık",
     "device": "Cihaz",
     "selectDevice": "Cihaz seçin",
@@ -1580,5 +1606,28 @@
     "pushTestNote": "Test olayının ulaşması birkaç dakika sürebilir.",
     "pushLast": "Son push olayı: {{relative}}",
     "pushNone": "Henüz push olayı alınmadı"
+  },
+  "externalMatch": {
+    "suggested": "Önerilen: {{target}}",
+    "matchedOn": "“{{key}}” üzerinden eşleşti",
+    "accept": "Kabul et",
+    "possibleMatches_one": "{{count}} olası eşleşme",
+    "possibleMatches_other": "{{count}} olası eşleşme",
+    "alsoMatches": "Ayrıca {{names}} ile eşleşiyor",
+    "pickSite": "{{org}} içinde bir site seçin",
+    "reviewButton_one": "{{count}} önerilen eşleşmeyi gözden geçir",
+    "reviewButton_other": "{{count}} önerilen eşleşmeyi gözden geçir",
+    "reviewTitle": "Önerilen eşleşmeleri gözden geçir",
+    "confirm_one": "Seçilen {{count}} öğeyi eşle",
+    "confirm_other": "Seçilen {{count}} öğeyi eşle",
+    "resolveInTable": "Bunları tabloda çözün",
+    "tierExact": "Aynı ad",
+    "tierNormalized": "Aynı ad, ekler yok sayılarak",
+    "summary": "{{unmapped}} eşlenmemiş · {{suggested}} önerilen",
+    "staleReview": "Bu incelemeyi açtığınızdan beri bazı satırlar değişti. Liste yeniden yüklendi.",
+    "newSinceSync_one": "Son eşitlemeden bu yana {{count}} yeni",
+    "newSinceSync_other": "Son eşitlemeden bu yana {{count}} yeni",
+    "bulkMapped_one": "{{count}} şirket eşlendi",
+    "bulkMapped_other": "{{count}} şirket eşlendi"
   }
 }

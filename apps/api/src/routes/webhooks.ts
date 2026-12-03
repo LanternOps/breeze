@@ -27,6 +27,7 @@ import { organizations } from '../db/schema/orgs';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { partnerFanoutOrgCondition } from '../services/partnerFanoutOrgs';
 import { EVENT_TYPES } from '../services/eventBus';
+import { storedOutboundFailureText } from '../services/outboundFailureMessage';
 
 import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
 import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
@@ -237,10 +238,18 @@ function mapDelivery(
   };
 }
 
-// Delivery history rows carry status/timing only. The event payload and the
-// receiver's response body stay out of the list: the web UI renders neither
-// (WebhookDeliveryHistory.normalizeDelivery reads id, createdAt, event,
-// status, responseStatus, attempt), and they are not fetched from the db.
+// Delivery history rows carry status, timing and the failure reason. The
+// event payload and the receiver's response body stay out of the list: the
+// web UI renders neither (WebhookDeliveryHistory.normalizeDelivery reads id,
+// createdAt, event, status, responseStatus, attempt, errorMessage), and they
+// are not fetched from the db.
+//
+// `errorMessage` is the short operator-facing reason the delivery worker
+// stores: an HTTP status with a trimmed, credential-masked body summary, a
+// transport failure named by its kind ("the connection was refused", no
+// address or port, #12851), an address-policy refusal, or fixed recovery text.
+// A row written before #12851 can hold the raw socket text, with addresses;
+// `storedOutboundFailureText` reduces that to its kind on the way out.
 const deliverySummaryColumns = {
   id: webhookDeliveries.id,
   webhookId: webhookDeliveries.webhookId,
@@ -250,6 +259,7 @@ const deliverySummaryColumns = {
   eventId: webhookDeliveries.eventId,
   responseStatus: webhookDeliveries.responseStatus,
   attempts: webhookDeliveries.attempts,
+  errorMessage: webhookDeliveries.errorMessage,
   nextRetryAt: webhookDeliveries.nextRetryAt,
   createdAt: webhookDeliveries.createdAt,
   deliveredAt: webhookDeliveries.deliveredAt
@@ -270,6 +280,7 @@ function mapDeliverySummary(delivery: WebhookDeliverySummaryRow) {
     eventId: delivery.eventId,
     responseStatus: delivery.responseStatus,
     attempt: delivery.attempts,
+    errorMessage: storedOutboundFailureText(delivery.errorMessage),
     nextAttemptAt: delivery.nextRetryAt,
     createdAt: delivery.createdAt,
     deliveredAt: delivery.deliveredAt

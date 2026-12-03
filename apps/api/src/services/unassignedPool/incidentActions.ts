@@ -4,7 +4,8 @@
  *   - expire every device a given deploy key parked that is still parked.
  * Both run in fresh system contexts bound to ONE partner id the route
  * resolved (the ledger and the holding org are invisible to a request
- * context). Deploy-key revocation itself arrives with deploy keys.
+ * context). Deploy-key revocation (services/deployKeys/manage.ts) runs the
+ * expiry below after it commits.
  */
 import { and, eq } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -15,6 +16,7 @@ import { lockActorAssurance } from '../stepUpActorAssurance';
 import { consumeStepUpGrant, type StepUpGrantBinding } from '../mfaStepUpGrant';
 import type { AuthContext } from '../../middleware/auth';
 import { lockLiveUserSession } from './assignParkedDeviceSteps';
+import { preAssignmentPlatformEnabled } from './switches';
 
 const inSystemContext = <T>(fn: () => Promise<T>): Promise<T> =>
   runOutsideDbContext(() => withSystemDbAccessContext(fn));
@@ -25,13 +27,17 @@ const inSystemContext = <T>(fn: () => Promise<T>): Promise<T> =>
  * authentication enabled) the actor's assurance and live session are locked
  * and the single-use grant is consumed inside this transaction, after the
  * partner row lock — 'STEP_UP_REQUIRED' when any of that fails, and nothing
- * is written.
+ * is written. Turning it ON while the platform flag
+ * PRE_ASSIGNMENT_ENROLLMENT_ENABLED is off is refused ('PLATFORM_DISABLED',
+ * before anything is read), so the switch cannot be staged in advance and go
+ * live when the flag flips; turning it OFF is always allowed.
  */
 export async function setDeployKeyEnrollmentSwitch(input: {
   partnerId: string;
   enabled: boolean;
   stepUp: { grantId: string; binding: StepUpGrantBinding; auth: AuthContext } | null;
-}): Promise<{ previous: boolean; enabled: boolean } | 'STEP_UP_REQUIRED' | null> {
+}): Promise<{ previous: boolean; enabled: boolean } | 'STEP_UP_REQUIRED' | 'PLATFORM_DISABLED' | null> {
+  if (input.enabled && !preAssignmentPlatformEnabled()) return 'PLATFORM_DISABLED';
   return inSystemContext(() => db.transaction(async (tx) => {
     const [current] = await tx
       .select({ enabled: partners.deployKeyEnrollmentEnabled })

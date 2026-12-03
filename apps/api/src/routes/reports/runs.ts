@@ -7,6 +7,7 @@ import { organizations, reports, reportRuns, reportSeries } from '../../db/schem
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { auditSensitiveRead } from '../../services/sensitiveReadAudit';
+import { loadReportBrandingForOrg } from '../../services/reportBranding';
 import { PERMISSIONS } from '../../services/permissions';
 import { canManagePartnerWidePolicies } from '../../services/partnerWideAccess';
 import {
@@ -27,7 +28,16 @@ import {
   REPORT_TYPE_PERMISSION_DENIED,
 } from '../../services/reportTypePermissions';
 import type { UserPermissions } from '../../services/permissions';
-import { rowsToCsv, rowsToXlsx, XLSX_MIME_TYPE, XlsxLimitError } from '@breeze/shared';
+import {
+  isTicketSlaPerformanceSummary,
+  reportRunRowsToCsv,
+  rowsToXlsx,
+  sheetsToXlsx,
+  ticketSlaPerformanceSheets,
+  XLSX_MIME_TYPE,
+  XlsxLimitError,
+  type XlsxSheet,
+} from '@breeze/shared';
 import {
   getPagination, getReportWithOrgCheck, getReportRunWithOrgCheck, isPortalSelfServiceLocked,
   isSystemManagedReportDefinition, PARTNER_OWNED_REPORT, partnerOwnedReportVisibility,
@@ -255,6 +265,8 @@ runsRoutes.post(
           scope,
           config,
           executionAuthority,
+          // "Generate now" on a saved definition: see ReportRunOrigin (#12048).
+          { origin: 'on_demand' },
         );
         const previous = await previousBaselineFor(
           report.id,
@@ -537,7 +549,19 @@ runsRoutes.get(
       if (!result || !hasMeaningfulReportContent(result)) {
         return c.json({ error: 'Report run has no result data to download' }, 409);
       }
-      const payload = { type: row?.reportType, format, data: result };
+      // #12048: a browser export by org-scoped staff cannot read
+      // GET /orgs/partners/me (partner scope), so its PDF came out A4 with no
+      // logo. For an org-owned report, ship the branding the server-rendered
+      // PDFs already use. `row.orgId` comes from the access-checked join above,
+      // never from the request, and the loader hops through the caller's own
+      // RLS before its partner read. PDF only: JSON is a raw snapshot export.
+      const branding = format === 'pdf' && row.orgId
+        ? await loadReportBrandingForOrg(row.orgId).catch((err) => {
+          console.warn('[reports] branding for browser PDF export failed; exporting unbranded', { runId, err });
+          return null;
+        })
+        : null;
+      const payload = { type: row?.reportType, format, data: result, ...(branding?.name ? { branding } : {}) };
       const body = JSON.stringify(payload);
       c.header('Content-Type', 'application/json; charset=UTF-8');
       auditSensitiveRead(c, {
@@ -560,9 +584,26 @@ runsRoutes.get(
     if (format === 'excel') {
       // #9956: a real .xlsx workbook (was TSV text saved as .xls, which Excel
       // opened only after a format-mismatch warning).
+      // #11277: the SLA performance workbook carries the breaches and notes
+      // sheets too; a priorities-only sheet would read as complete while every
+      // breach is missing, so refuse rather than fall back to it.
+      let sheets: XlsxSheet[] | null = null;
+      if (row.reportType === 'ticket_sla_performance') {
+        const summary = result?.summary;
+        if (!isTicketSlaPerformanceSummary(summary)) {
+          // A completed run whose stored summary fails the shape guard is a
+          // data anomaly (shape drift or a corrupt row); leave a trace of it.
+          console.warn('[reports] SLA performance run has an unreadable summary; Excel download refused', {
+            runId,
+            reportId: row.reportId,
+          });
+          return c.json({ error: 'This SLA performance run has no readable summary, so its breaches cannot be exported' }, 409);
+        }
+        sheets = ticketSlaPerformanceSheets(rows, summary);
+      }
       let body: Uint8Array<ArrayBuffer>;
       try {
-        body = rowsToXlsx(rows);
+        body = sheets ? sheetsToXlsx(sheets) : rowsToXlsx(rows);
       } catch (err) {
         // Only the worksheet row/column limits are expected; anything else is a bug.
         if (!(err instanceof XlsxLimitError)) throw err;
@@ -583,7 +624,7 @@ runsRoutes.get(
       return c.body(body);
     }
 
-    const body = rowsToCsv(rows);
+    const body = reportRunRowsToCsv(row.reportType, rows);
     c.header('Content-Type', 'text/csv;charset=utf-8;');
     c.header('Content-Disposition', `attachment; filename="${baseName}.csv"`);
     auditSensitiveRead(c, {

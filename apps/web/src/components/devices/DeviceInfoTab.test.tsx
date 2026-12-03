@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceInfoTab from './DeviceInfoTab';
@@ -16,6 +16,16 @@ vi.mock('../shared/Toast', () => ({
 }));
 
 vi.mock('./time/DeviceTimeSection', () => ({ default: () => null }));
+// The warranty section fetches on its own and is tested in DeviceWarrantyCard.test.tsx.
+// Stubbed so its fetch cannot consume a mockImplementationOnce meant for a save here.
+vi.mock('./DeviceWarrantyCard', () => ({
+  default: ({ purchase, onChanged }: { purchase?: import('react').ReactNode; onChanged?: () => void }) => (
+    <section data-testid="device-warranty">
+      <dl>{purchase}</dl>
+      <button type="button" data-testid="warranty-changed" onClick={() => onChanged?.()}>Changed</button>
+    </section>
+  ),
+}));
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 const showToastMock = vi.mocked(showToast);
 
@@ -55,6 +65,16 @@ function mockInitialLoad(displayName: string | null) {
     return makeJsonResponse({}, false, 404);
   });
 }
+
+describe('DeviceInfoTab — warranty section', () => {
+  it('tells the page when a warranty lookup produced a new result, so the header chip follows', async () => {
+    mockInitialLoad(null);
+    const onWarrantyChanged = vi.fn();
+    render(<DeviceInfoTab deviceId={deviceId} onWarrantyChanged={onWarrantyChanged} />);
+    fireEvent.click(await screen.findByTestId('warranty-changed'));
+    expect(onWarrantyChanged).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('DeviceInfoTab — headings and role copy (#9030)', () => {
   beforeEach(() => {
@@ -210,6 +230,39 @@ describe('DeviceInfoTab — update offers withheld (#6449)', () => {
     });
     render(<DeviceInfoTab deviceId={deviceId} />);
     expect(await screen.findByTestId('update-offer-withheld')).toBeInTheDocument();
+  });
+
+  it('os_below_minimum renders the OS copy, not the edition copy', async () => {
+    load({
+      updateOfferWithheldReason: 'os_below_minimum',
+      updateOfferWithheldSince: '2026-10-01T00:00:00.000Z',
+    });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    const el = await screen.findByTestId('update-offer-withheld');
+    expect(el.textContent).toContain('macOS version is below the minimum');
+    expect(el.textContent).not.toContain('edition');
+  });
+
+  it('os_version_unknown renders the unknown-OS copy', async () => {
+    load({
+      updateOfferWithheldReason: 'os_version_unknown',
+      updateOfferWithheldSince: '2026-10-01T00:00:00.000Z',
+    });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    const el = await screen.findByTestId('update-offer-withheld');
+    expect(el.textContent).toContain('macOS version could not be determined');
+    expect(el.textContent).not.toContain('edition');
+  });
+
+  it('edition_unconfirmed keeps the edition copy', async () => {
+    load({
+      updateOfferWithheldReason: 'edition_unconfirmed',
+      updateOfferWithheldSince: '2026-10-01T00:00:00.000Z',
+    });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    const el = await screen.findByTestId('update-offer-withheld');
+    expect(el.textContent).toContain('edition');
+    expect(el.textContent).not.toContain('macOS');
   });
 
   it('shows no notice for a healthy device', async () => {
@@ -487,7 +540,9 @@ describe('DeviceInfoTab — display name inline edit', () => {
       expect(body).toEqual({ displayName: null });
     });
 
-    await waitFor(() => expect(screen.getByText('Not set')).toBeInTheDocument());
+    // Scoped to the display-name row: the purchase-date row also says "Not set".
+    const row = screen.getByTitle('Edit display name').closest('div') as HTMLElement;
+    await waitFor(() => expect(within(row).getByText('Not set')).toBeInTheDocument());
   });
 
   it('whitespace-only input is treated as clearing (trimmed → null)', async () => {
@@ -1055,5 +1110,204 @@ describe('DeviceInfoTab — logs not arriving after a level raise (#8612)', () =
     expect(line.textContent).toMatch(/No logs received since the log level was raised/);
     expect(line.textContent).not.toMatch(/fail|error|broken/i);
     expect(line.textContent).toContain('2026');
+  });
+});
+
+// #8868 — control-plane block notice. The API sends a derived
+// `controlPlaneBlock` view; locationHost / certIssuer come from whatever
+// answered on the device's network, so they render as escaped plain text only.
+describe('DeviceInfoTab — control-plane block notice (#8868)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function load(controlPlaneBlock: Record<string, unknown> | null) {
+    fetchWithAuthMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url === `/devices/${deviceId}` && method === 'GET') {
+        return makeJsonResponse({ ...baseDeviceInfoPayload, controlPlaneBlock });
+      }
+      if (url === '/custom-fields') return makeJsonResponse({ data: [] });
+      return makeJsonResponse({}, false, 404);
+    });
+  }
+
+  const ACTIVE = {
+    state: 'active',
+    kind: 'web_filter',
+    host: 'cp.example',
+    firstSeenAt: '2026-10-18T09:00:00.000Z',
+    lastSeenAt: '2026-10-18T09:03:00.000Z',
+    httpStatus: 302,
+    locationHost: 'warn.filter-a.example',
+    reachableViaEch: false,
+  };
+
+  async function notice() {
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    return screen.findByTestId('control-plane-block-notice');
+  }
+
+  function expectHowToFix(el: HTMLElement) {
+    const link = el.querySelector('a');
+    expect(link?.textContent).toBe('How to fix');
+    expect(link?.getAttribute('href')).toBe(
+      'https://docs.breezermm.com/agents/advanced-install/#blocked-by-a-network-filter',
+    );
+  }
+
+  it('web_filter: title, the filter host as text, and the how-to-fix link', async () => {
+    load(ACTIVE);
+    const el = await notice();
+    expect(el.textContent).toContain('Blocked by a network filter');
+    expect(el.textContent).toContain('answering in place of the Breeze server (warn.filter-a.example)');
+    expect(el.textContent).not.toContain('deviceInfoTab.');
+    expectHowToFix(el);
+    // The filter host is never a link.
+    expect(el.querySelectorAll('a')).toHaveLength(1);
+  });
+
+  it('web_filter without a Location host interpolates "no detail"', async () => {
+    load({ ...ACTIVE, locationHost: undefined });
+    const el = await notice();
+    expect(el.textContent).toContain('(no detail)');
+  });
+
+  it('captive_portal renders its own copy under the filter title', async () => {
+    load({ ...ACTIVE, kind: 'captive_portal', httpStatus: 511, locationHost: undefined });
+    const el = await notice();
+    expect(el.textContent).toContain('sign-in (captive portal) page');
+    expect(el.textContent).toContain('Blocked by a network filter');
+    expectHowToFix(el);
+  });
+
+  it('plaintext_unknown renders its own copy', async () => {
+    load({ ...ACTIVE, kind: 'plaintext_unknown', httpStatus: undefined, locationHost: undefined });
+    const el = await notice();
+    expect(el.textContent).toContain('answered the Breeze connection with plain HTTP instead of TLS');
+  });
+
+  it('untrusted_certificate uses its own title and names the issuer as text', async () => {
+    load({ ...ACTIVE, kind: 'untrusted_certificate', httpStatus: undefined, locationHost: undefined, certIssuer: 'Example Inspect CA' });
+    const el = await notice();
+    expect(el.textContent).toContain('Server certificate not trusted');
+    expect(el.textContent).not.toContain('Blocked by a network filter');
+    expect(el.textContent).toContain('(issued by Example Inspect CA)');
+    expect(el.textContent).toContain('Breeze will not bypass it.');
+    expectHowToFix(el);
+  });
+
+  it('renders markup in the filter host as literal text', async () => {
+    const payload = '<img src=x onerror=alert(1)>';
+    load({ ...ACTIVE, locationHost: payload });
+    const el = await notice();
+    expect(el.textContent).toContain(payload);
+    expect(el.querySelector('img')).toBeNull();
+  });
+
+  it('renders markup in the certificate issuer as literal text', async () => {
+    load({ ...ACTIVE, kind: 'untrusted_certificate', locationHost: undefined, certIssuer: '<b>Evil</b> CA' });
+    const cert = await notice();
+    expect(cert.textContent).toContain('<b>Evil</b> CA');
+    expect(cert.querySelector('b')).toBeNull();
+  });
+
+  it('active and reachable via ECH says so', async () => {
+    load({ ...ACTIVE, reachableViaEch: true });
+    const el = await notice();
+    expect(el.textContent).toContain('Currently reachable via Encrypted Client Hello.');
+  });
+
+  it('active without ECH does not claim ECH', async () => {
+    load(ACTIVE);
+    const el = await notice();
+    expect(el.textContent).not.toContain('Encrypted Client Hello');
+  });
+
+  it('cleared shows the blocked window and not the ECH line', async () => {
+    load({ ...ACTIVE, state: 'cleared', clearedAt: '2026-10-18T11:00:00.000Z', reachableViaEch: true });
+    const el = await notice();
+    expect(el.textContent).toMatch(/Was blocked from .+ to .+\./);
+    expect(el.textContent).not.toContain('Encrypted Client Hello');
+    expect(el.textContent).not.toContain('answering in place of');
+  });
+
+  it('last_known (device stopped reporting) says when it was last reported, muted, without the ECH line', async () => {
+    load({ ...ACTIVE, state: 'last_known', lastReportedAt: '2026-10-18T09:05:00.000Z', reachableViaEch: true });
+    const el = await notice();
+    expect(el.getAttribute('data-state')).toBe('last_known');
+    expect(el.textContent).toContain('Blocked by a network filter');
+    expect(el.textContent).toContain('answering in place of the Breeze server (warn.filter-a.example)');
+    expect(el.textContent).toMatch(/Last reported .+\. The device has not reported since, so this may no longer apply\./);
+    expect(el.textContent).not.toContain('Encrypted Client Hello');
+    expect(el.textContent).not.toContain('deviceInfoTab.');
+    expect(el.className).toContain('text-muted-foreground');
+    expectHowToFix(el);
+  });
+
+  it('active carries data-state="active"', async () => {
+    load(ACTIVE);
+    const el = await notice();
+    expect(el.getAttribute('data-state')).toBe('active');
+    expect(el.textContent).not.toContain('has not reported since');
+  });
+
+  it('null renders nothing', async () => {
+    load(null);
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    await screen.findByText('Operating System');
+    expect(screen.queryByTestId('control-plane-block-notice')).toBeNull();
+  });
+
+  it('an unknown kind from a newer API renders nothing', async () => {
+    load({ ...ACTIVE, kind: 'brand_new_kind' });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    await screen.findByText('Operating System');
+    expect(screen.queryByTestId('control-plane-block-notice')).toBeNull();
+  });
+});
+
+// #12729 — plaintext server connection notice. The API sends
+// `plaintextServerConnection: { observedAt } | null`.
+describe('DeviceInfoTab — plaintext server connection notice (#12729)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function load(extra: Record<string, unknown>) {
+    fetchWithAuthMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url === `/devices/${deviceId}` && method === 'GET') {
+        return makeJsonResponse({ ...baseDeviceInfoPayload, ...extra });
+      }
+      if (url === '/custom-fields') return makeJsonResponse({ data: [] });
+      return makeJsonResponse({}, false, 404);
+    });
+  }
+
+  it('renders the warning with title and a docs link when the field is set', async () => {
+    load({ plaintextServerConnection: { observedAt: '2026-11-20T10:00:00Z' } });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    const el = await screen.findByTestId('plaintext-server-connection-notice');
+    expect(el.getAttribute('role')).toBe('status');
+    expect(el.textContent).toContain('Agent connection is not encrypted');
+    const link = el.querySelector('a');
+    expect(link?.getAttribute('href')).toMatch(/\/agents\/installation\/#configuration-file$/);
+  });
+
+  it('renders nothing when the field is null', async () => {
+    load({ plaintextServerConnection: null });
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    await screen.findByText('Operating System');
+    expect(screen.queryByTestId('plaintext-server-connection-notice')).toBeNull();
+  });
+
+  it('renders nothing when the field is absent', async () => {
+    load({});
+    render(<DeviceInfoTab deviceId={deviceId} />);
+    await screen.findByText('Operating System');
+    expect(screen.queryByTestId('plaintext-server-connection-notice')).toBeNull();
   });
 });

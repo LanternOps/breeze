@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -66,10 +67,25 @@ type Conn struct {
 	// keep those bytes so the next Recv resumes the same frame instead of
 	// parsing body bytes as a length header (issue #10541).
 	rhdr   [4]byte
-	rhdrN  int        // header bytes read so far
-	rbody  []byte     // non-nil once the header is complete and valid
-	rbodyN int        // body bytes read so far
-	mu     sync.Mutex // serializes writes
+	rhdrN  int    // header bytes read so far
+	rbody  []byte // non-nil once the header is complete and valid
+	rbodyN int    // body bytes read so far
+	// recvErr makes a framing failure sticky: once the stream has lost sync
+	// (oversize length, frame deadline) every later Recv returns it.
+	recvErr error
+	// frameDeadlineAt is the absolute time by which the frame in progress
+	// must complete; zero when no frame deadline is armed. Reader-owned.
+	frameDeadlineAt time.Time
+	// lastFrameLen is the body length of the most recent frame Recv
+	// returned. Reader-owned; see LastRecvFrameSize.
+	lastFrameLen int
+	// maxRecv caps the body length Recv accepts, checked against the header
+	// before any allocation; 0 means MaxMessageSize (see SetMaxRecvSize).
+	maxRecv atomic.Uint32
+	// frameDeadlineNanos, when > 0, bounds how long one frame may take from
+	// its first header byte to its last body byte (see SetFrameDeadline).
+	frameDeadlineNanos atomic.Int64
+	mu                 sync.Mutex // serializes writes
 	// writeTimeoutNanos, when > 0, overrides the package-level writeTimeout for
 	// this Conn's Send() calls (see SetWriteTimeout). 0 means "use the default".
 	writeTimeoutNanos atomic.Int64
@@ -226,17 +242,22 @@ func (c *Conn) Send(env *Envelope) error {
 	// stale deadline onto any later write.
 	defer func() { _ = c.conn.SetWriteDeadline(time.Time{}) }()
 
-	header := make([]byte, 4)
-	binary.BigEndian.PutUint32(header, uint32(len(data)))
+	// Header and body go out as ONE write (#12808). Two writes put the header
+	// on a named pipe on its own, and a peer that reads it apart from the
+	// body is exposed to any reader bug that drops a half-read frame — Assist
+	// lost the header that way when a timer cancelled it between its header
+	// read and its body read. c.mu already keeps frames from interleaving; this keeps each one
+	// whole in a single delivery wherever the transport allows. The copy is
+	// bounded by MaxMessageSize, like the marshal above.
+	frame := make([]byte, 4+len(data))
+	binary.BigEndian.PutUint32(frame, uint32(len(data)))
+	copy(frame[4:], data)
 
 	// A Write that errors (deadline exceeded, reset) may have already put a
 	// partial frame on the wire, so poison the Conn — subsequent Sends fail
 	// fast rather than piling more frames onto a desynced stream.
-	if _, err := c.conn.Write(header); err != nil {
-		return c.poison(fmt.Errorf("ipc: write header: %w", err))
-	}
-	if _, err := c.conn.Write(data); err != nil {
-		return c.poison(fmt.Errorf("ipc: write payload: %w", err))
+	if _, err := c.conn.Write(frame); err != nil {
+		return c.poison(fmt.Errorf("ipc: write frame: %w", err))
 	}
 	return nil
 }
@@ -299,21 +320,33 @@ func (c *Conn) effectiveWriteTimeout() time.Duration {
 // cannot recover, so every later Recv reports the same error rather than
 // guessing at a frame boundary. Callers already treat it as fatal.
 func (c *Conn) Recv() (*Envelope, error) {
+	if c.recvErr != nil {
+		return nil, c.recvErr
+	}
 	if c.rbody == nil {
+		if c.rhdrN == 0 {
+			if err := c.beginFrame(); err != nil {
+				return nil, err
+			}
+		}
 		n, err := io.ReadFull(c.conn, c.rhdr[c.rhdrN:])
 		c.rhdrN += n
 		if err != nil {
-			return nil, fmt.Errorf("ipc: read header: %w", err)
+			return nil, c.frameReadError("header", err)
 		}
 
 		length := binary.BigEndian.Uint32(c.rhdr[:])
-		if length > uint32(MaxMessageSize) {
-			// The raw header bytes make a desync diagnosable from the shipped
-			// log line: ASCII here means the reader is inside a JSON body.
-			return nil, fmt.Errorf("ipc: message too large: %d > %d (header %x)", length, MaxMessageSize, c.rhdr[:])
+		if limit := c.maxRecvSize(); length > uint32(limit) {
+			// Checked before make(): a peer cannot make the reader allocate
+			// more than the cap by announcing it. The raw header bytes make
+			// a desync diagnosable from the shipped log line: ASCII here
+			// means the reader is inside a JSON body.
+			c.recvErr = fmt.Errorf("ipc: message too large: %d > %d (header %x)", length, limit, c.rhdr[:])
+			return nil, c.recvErr
 		}
 		if length == 0 {
-			return nil, fmt.Errorf("ipc: zero-length message")
+			c.recvErr = fmt.Errorf("ipc: zero-length message")
+			return nil, c.recvErr
 		}
 		c.rbody = make([]byte, length)
 		c.rbodyN = 0
@@ -322,13 +355,20 @@ func (c *Conn) Recv() (*Envelope, error) {
 	n, err := io.ReadFull(c.conn, c.rbody[c.rbodyN:])
 	c.rbodyN += n
 	if err != nil {
-		return nil, fmt.Errorf("ipc: read payload: %w", err)
+		return nil, c.frameReadError("payload", err)
 	}
 
 	// Frame complete: reset for the next one before validating, so a frame
 	// that fails HMAC or sequence checks is not re-read.
 	data := c.rbody
 	c.rhdrN, c.rbody, c.rbodyN = 0, nil, 0
+	c.lastFrameLen = len(data)
+	if !c.frameDeadlineAt.IsZero() {
+		c.frameDeadlineAt = time.Time{}
+		// Waiting for the next frame to begin is unbounded again (the
+		// keepalive owns idleness). A failed clear surfaces on the next read.
+		_ = c.conn.SetReadDeadline(time.Time{})
+	}
 
 	var env Envelope
 	if err := json.Unmarshal(data, &env); err != nil {
@@ -352,6 +392,92 @@ func (c *Conn) Recv() (*Envelope, error) {
 	c.recvSeq.Store(env.Seq)
 
 	return &env, nil
+}
+
+// PreAuthMaxMessageSize is the largest frame the broker accepts from a peer
+// it has not admitted yet. An auth request is a few KiB at most.
+const PreAuthMaxMessageSize = 64 << 10
+
+// SetMaxRecvSize caps the body length Recv will accept on this Conn. The cap
+// is compared with the 4-byte length header before the body buffer is
+// allocated, so an unauthenticated or hostile peer cannot make the reader
+// allocate more than n by announcing a large frame. 0 (or anything above
+// MaxMessageSize) means MaxMessageSize. Safe to call between Recvs.
+func (c *Conn) SetMaxRecvSize(n uint32) {
+	if n > MaxMessageSize {
+		n = 0
+	}
+	c.maxRecv.Store(n)
+}
+
+func (c *Conn) maxRecvSize() int {
+	if n := c.maxRecv.Load(); n > 0 {
+		return int(n)
+	}
+	return MaxMessageSize
+}
+
+// SetFrameDeadline bounds how long one frame may take, measured from its
+// first header byte to its last body byte; 0 turns it off. Waiting for a
+// frame to begin stays unbounded. A frame that misses the deadline fails Recv
+// permanently (the peer is trickling, and the stream cannot be trusted to
+// resynchronise). While it is on, Recv owns the connection's read deadline:
+// callers must not arm their own with SetReadDeadline.
+func (c *Conn) SetFrameDeadline(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	c.frameDeadlineNanos.Store(int64(d))
+}
+
+// LastRecvFrameSize is the body length, in bytes, of the frame behind the
+// envelope Recv most recently returned. Like Recv it belongs to the single
+// reader.
+func (c *Conn) LastRecvFrameSize() int {
+	return c.lastFrameLen
+}
+
+// beginFrame runs before the first header byte of a frame is read. With a
+// frame deadline armed it waits (unbounded) for that first byte, then sets
+// the absolute deadline the rest of the frame must meet.
+func (c *Conn) beginFrame() error {
+	d := time.Duration(c.frameDeadlineNanos.Load())
+	if d <= 0 {
+		return nil
+	}
+	n, err := io.ReadFull(c.conn, c.rhdr[:1])
+	c.rhdrN += n
+	if err != nil {
+		return fmt.Errorf("ipc: read header: %w", err)
+	}
+	c.frameDeadlineAt = time.Now().Add(d)
+	if err := c.conn.SetReadDeadline(c.frameDeadlineAt); err != nil {
+		c.recvErr = fmt.Errorf("ipc: arm frame deadline: %w", err)
+		return c.recvErr
+	}
+	return nil
+}
+
+// PartialFrame reports whether Recv holds part of a frame: some header or
+// body bytes read, the rest not yet. After a Recv error it tells a peer that
+// hung up between frames from one cut inside a frame, which the error alone
+// cannot when the cut falls in a later, resumed Recv (io.ReadFull then sees
+// zero bytes and returns io.EOF). Call it only from the goroutine that calls
+// Recv.
+func (c *Conn) PartialFrame() bool {
+	return c.rhdrN > 0 || c.rbody != nil
+}
+
+// frameReadError wraps a read failure. A timeout while a frame deadline is
+// armed means the peer did not finish its frame in time: sticky.
+func (c *Conn) frameReadError(part string, err error) error {
+	var netErr net.Error
+	if !c.frameDeadlineAt.IsZero() && errors.As(err, &netErr) && netErr.Timeout() {
+		c.recvErr = fmt.Errorf("ipc: frame deadline exceeded reading %s (%d header, %d body bytes received): %w",
+			part, c.rhdrN, c.rbodyN, err)
+		return c.recvErr
+	}
+	return fmt.Errorf("ipc: read %s: %w", part, err)
 }
 
 // SendTyped is a convenience that wraps a typed payload into an Envelope and sends it.

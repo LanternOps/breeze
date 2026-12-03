@@ -6,9 +6,11 @@ import type { TenantVariableScope } from './tenantVariableResolution';
 import type { TopologyRequestContext } from './topology/access';
 import type { VerifiedTopologyDiagnostic } from './topology/aiDiagnosticEffect';
 import type { ApprovalBinding } from './networkIsolation/service';
-import type { PinnedEventLogsQuery } from './aiChatEventLogsReadOnly';
+import type { VerifiedDrPlan } from './drPlanDefinition';
+import type { PinnedDeviceEventLogRead, PinnedEventLogsQuery } from './aiChatEventLogsReadOnly';
 import type { WispUnattendedRead } from './wisp/unattendedReads';
 import type { FlowToolCallInput, FlowToolDescriptor } from './flows/flowTools';
+import type { AiRunExportGrants } from '../db/schema/aiAgents';
 
 /**
  * One `run_script` release, resolved once and verified against the approval's
@@ -78,6 +80,15 @@ export type VerifiedRunScript = {
 export type ToolExecutionContext = {
   verifiedRunScript?: VerifiedRunScript;
   /**
+   * An `execute_dr_plan` release's plan definition, as the release path's
+   * effect-digest recompute read it, with that digest. Set ONLY from that
+   * recompute on a MATCH, never from model arguments, and travels with
+   * `actionIntentId`. The handler refuses without both; execution creation
+   * re-reads the definition under the plan row lock and refuses when it no
+   * longer has this digest.
+   */
+  verifiedDrPlan?: VerifiedDrPlan;
+  /**
    * The `action_intents` row whose approved release is executing this call —
    * set by BOTH release paths (jobs/intentReleaseWorker.ts, and the inline
    * chat release in services/aiAgentSdk.ts, whose preToolUse gate already
@@ -112,6 +123,14 @@ export type ToolExecutionContext = {
    * principal (`auth.principal.runId`, `auth.orgId`) — see reconciliation R4.
    */
   runTargets?: readonly string[];
+  /**
+   * Wisp analysis sessions W02 — the datasets and sensitive gates an analysis
+   * run may export, frozen at admission from the live grant ceiling
+   * (`staged_inputs.exportGrants`). `export_dataset` refuses any dataset
+   * outside it. ABSENT means legacy (`LEGACY_EXPORT_GRANTS`: the original
+   * seven datasets, no sensitive gate), never "everything".
+   */
+  exportGrants?: AiRunExportGrants;
   /** Bytes this run may still stage into artifacts. */
   stagedBytesRemaining?: number;
   /**
@@ -127,6 +146,15 @@ export type ToolExecutionContext = {
    * it, and a tool-name gate would have to be edited by the next consumer.
    */
   releaseDecision?: ReleaseDecision;
+  /**
+   * Set ONLY by the MCP route (routes/mcpServer.ts) for a `run_script
+   * { proposalId }` call it let through without approval: the caller is on
+   * MCP_UNATTENDED_TIER3_PRINCIPALS and the proposal's reviewed risk is within
+   * its partner's MCP unattended proposal ceiling. There is no intent, so the
+   * handler claims the proposal with `claimId` (the MCP tool-execution ledger
+   * id) and records approval_method `unattended_mcp_principal`.
+   */
+  unattendedMcpProposalRun?: { claimId: string; principalRef: string };
   /**
    * The released intent's `source` (`chat` | `mcp_api` | `ai_agent`) — set by
    * the SAME two release paths that set `actionIntentId`, from the intent row
@@ -177,8 +205,19 @@ export type ToolExecutionContext = {
    * `wispThreadId` (Wisp W04, w00 A24) is present only when the chat session
    * is attached to a Wisp thread; it lets the read also match that thread's
    * attachments (see `ArtifactCallerAnchor.wispThreadId`).
+   *
+   * `wispGrant` (#11845) is present only on a `read_artifact` anchor of a
+   * Wisp chat session: the session's grant pin, which the handler resolves
+   * against the live ceiling into `ArtifactCallerAnchor.analysisOutputs` and
+   * never forwards itself.
    */
-  captureAnchor?: { orgId: string; runId?: string | null; sessionId?: string | null; wispThreadId?: string | null };
+  captureAnchor?: {
+    orgId: string;
+    runId?: string | null;
+    sessionId?: string | null;
+    wispThreadId?: string | null;
+    wispGrant?: { grantId: string; revisionId: string } | null;
+  };
   /**
    * Topology M4-D1 (#6000): the site context the topology gate
    * (`topology/aiToolGate.ts`) issued for THIS call — the pinned site of a
@@ -237,6 +276,16 @@ export type ToolExecutionContext = {
    */
   pinnedEventLogsQuery?: PinnedEventLogsQuery;
   /**
+   * #12453: the strictly-parsed `browse_device_event_log` query / get_event the
+   * chat gate classified as Tier-2 read-only (System / Setup, canonical name).
+   * Set ONLY by `createSessionPreToolUse` from `checkGuardrails`' own parse —
+   * never from model arguments. The handler dispatches exactly these values and
+   * refuses a pin whose action differs from the call's, so the read that runs
+   * is the read that was classified. Device scope is still the call's own
+   * `deviceId` through `verifyDeviceAccess`.
+   */
+  pinnedDeviceEventLogRead?: PinnedDeviceEventLogRead;
+  /**
    * #10973: the call a gate classified as one of the four unattended reads. Set
    * ONLY by `createSessionPreToolUse` and the troubleshooting run's pre-tool hook.
    * The SDK handler dispatches `pinned` in place of the model's arguments
@@ -244,6 +293,13 @@ export type ToolExecutionContext = {
    * was classified.
    */
   pinnedWispUnattendedRead?: WispUnattendedRead;
+  /**
+   * The chat gate let this `set_device_context` call run without an approval
+   * card (aiNoteWrites.ts). Set ONLY by `createSessionPreToolUse`, never from
+   * model arguments. The handler then caps the note's expiry and recounts the
+   * device's notes under a per-device lock before it writes.
+   */
+  noteWriteCardFree?: true;
   /**
    * W5 PR C (#5220): the flow tool the chat gate resolved LIVE and gated at
    * its invocation tier, with the validated call. Set ONLY by
@@ -262,6 +318,16 @@ export type ToolExecutionContext = {
    * (`flow_tool_changed`).
    */
   runFlowGate?: { flowId: string; publicationSeq: number };
+  /**
+   * #12140 / #12161: set ONLY by a server dispatcher that runs
+   * `set_device_context` at Tier 2 with no person approving it, through
+   * `unattendedNoteWriteContext` (deviceNoteBounds.ts): the MCP server's tool
+   * dispatch (routes/mcpServer.ts) and a flow's core tool step
+   * (flows/stepExecutor.ts). The handler then applies the unattended-note
+   * bounds of deviceNoteBounds.ts (as it does for a `device_context`
+   * unattended-read pin). Never set from tool input.
+   */
+  unattendedNoteWrite?: true;
 };
 
 /** See `ToolExecutionContext.flowToolGate`. */

@@ -85,6 +85,7 @@
     "eventTypes": {
       "deviceOnline": "Device Online",
       "deviceOffline": "Device Offline",
+      "deviceEnrolled": "Device enrolled",
       "alertTriggered": "Alert Triggered",
       "alertResolved": "Alert Resolved",
       "scriptCompleted": "Script Completed",
@@ -184,7 +185,7 @@
       "value": "Value",
       "selectScript": "Select a script...",
       "selectChannel": "Select a channel...",
-      "alertMessage": "Alert Message",
+      "alertMessage": "Alert message...",
       "selectSoftware": "Select software..."
     },
     "sections": {
@@ -680,6 +681,7 @@
     "output": {
       "emptyMarker": "(empty)",
       "noOutput": "No output",
+      "purged": "Output removed after the retention window ({{date}})",
       "title": "Output",
       "stdout": "Standard Output (stdout)",
       "stderr": "Standard Error (stderr)"
@@ -823,7 +825,9 @@
     "approval": {
       "title": "Approval Required",
       "approve": "Approve",
-      "reject": "Deny"
+      "reject": "Deny",
+      "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
+      "openInApprovals": "Open in Approvals"
     },
     "empty": {
       "title": "Breeze AI",
@@ -980,7 +984,20 @@
         "script_org_mismatch": "This script belongs to a different organization than the device",
         "os_incompatible": "Script is not compatible with this device's operating system",
         "device_decommissioned": "Device has been decommissioned",
-        "maintenance_suppressed": "Skipped: device is in a maintenance window"
+        "maintenance_suppressed": "Skipped: device is in a maintenance window",
+        "secret_delivery_unavailable": "Secret delivery is not configured on this server (no active secret-encryption key); script not executed",
+        "secrets_unsupported_run_as": "This script uses secret variables, which require system-context execution; it is configured to run as a user and was not executed",
+        "secret_gate_unavailable": "The server could not verify this device's secret-delivery capability, and this script uses secret variables; script not executed",
+        "agent_upgrade_required": "Agent upgrade required: this script uses secret variables and the device agent does not support secure secret delivery; script not executed",
+        "agent_upgrade_required_recorded": "Agent upgrade required: this script uses secret variables and the device agent does not support secure secret delivery; script not executed",
+        "unresolved_variables": "This script references variables that are not defined for this device; script not executed",
+        "unresolved_parameters": "This script has parameters that could not be filled in; script not executed",
+        "unknown": "The server refused to run this script on this device",
+        "device_offline": "Device is offline; script not queued",
+        "device_pending_assignment": "Device is waiting to be assigned to an organization; script not queued",
+        "maintenance_check_failed": "The server could not check this device's maintenance windows; script not queued",
+        "insert_failed": "The server could not record this script run; script not queued",
+        "delivery_cancelled_recorded": "The device is no longer eligible to receive this script; run cancelled"
       }
     },
     "confirm": {
@@ -1222,6 +1239,7 @@
       "notSecret": "\"{{key}}\" is not a secret. Choose a secret variable, or switch the source to \"From a variable\".",
       "notSecretRow": "Not a secret — use \"From a variable\"",
       "secretHint": "Delivered only as the environment variable {{env}} — never written into the script. Requires system-context execution and an agent that supports secure secret delivery.",
+      "secretRequiredHelp": "Unchecked: when this secret is not defined for the device's organization, the script still runs and {{env}} is not set. A secret that exists but cannot be read still fails the run.",
       "hint": "Resolved for every target device when the script runs — nobody is asked for it."
     },
     "securityReview": {
@@ -1552,6 +1570,22 @@
     "riskLow": "Low",
     "riskMedium": "Medium",
     "riskHigh": "High",
-    "riskCritical": "Critical"
+    "riskCritical": "Critical",
+    "reviewInApprovals": "Review in Approvals",
+    "status": {
+      "proposed": "Awaiting review",
+      "scan_rejected": "Rejected by the security scan",
+      "review_failed": "AI review failed",
+      "reviewed": "Reviewed",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "changes_requested": "Changes requested",
+      "expired": "Expired",
+      "superseded": "Superseded",
+      "executed": "Executed",
+      "verified": "Verified",
+      "verification_failed": "Verification failed",
+      "promoted": "Saved to library"
+    }
   }
 }

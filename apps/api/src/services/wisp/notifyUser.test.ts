@@ -185,6 +185,14 @@ describe('nudgeDedupeKey check_in', () => {
   });
 });
 
+describe('nudgeDedupeKey nudge_resolved (#11427)', () => {
+  it('is one key per concern, independent of grant, thread, time and backoff', () => {
+    const k = { kind: 'nudge_resolved' as const, concernId: 'c1', grantId: 'g1', threadId: 't1', nextEligibleNudgeAt: new Date(), now: new Date(), digestCadenceMinutes: 60 };
+    expect(nudgeDedupeKey(k)).toBe('wisp.nudge_resolved:c1');
+    expect(nudgeDedupeKey({ ...k, grantId: 'g2', threadId: 't2', nextEligibleNudgeAt: null, now: new Date(0) })).toBe('wisp.nudge_resolved:c1');
+  });
+});
+
 describe('nudgeDedupeKey first_look (#10402)', () => {
   it("#11145: the couldn't-look variant has its own key, so it cannot block the real first look", () => {
     const key = nudgeDedupeKey({ kind: 'first_look', firstLookVariant: 'couldnt_look', concernId: null, grantId: 'g1', threadId: 't1', nextEligibleNudgeAt: null, now, digestCadenceMinutes: 240 });
@@ -529,6 +537,69 @@ describe('notifyUser', () => {
     });
   });
 
+  describe('nudge_resolved (#11427)', () => {
+    const resolvedRow = { ...concernRow, status: 'resolved' };
+    const followUp: NudgePayload = {
+      ...payload, kind: 'nudge_resolved', approvalIntentId: null,
+      title: 'Resolved: Ticket 4021 stale', body: 'Ticket 4021 stale — the customer replied; no action needed.',
+    };
+
+    it('writes the in-app row + a nudge_resolved post on the concern, keyed per concern; counts and pushes nothing', async () => {
+      queue([threadRow], [resolvedRow], deviceRows);
+      await expect(notifyUser(followUp)).resolves.toEqual({ inApp: true, pushed: 0, suppressed: null });
+      expect(h.deliverInApp).toHaveBeenCalledWith(expect.objectContaining({
+        orgId: 'o1', dedupeKey: 'wisp.nudge_resolved:c1', concernId: 'c1', approvalIntentId: null, priority: 'normal',
+        post: {
+          threadId: 't1', partnerId: 'p1', grantId: 'g1', orgId: 'o1', kind: 'nudge_resolved',
+          title: followUp.title, body: followUp.body, link: '/ai/wisp/thread/t1#concern=c1', sections: null, concernId: 'c1',
+        },
+      }));
+      // Not a nudge: no backoff read, no count, no push.
+      expect(h.recipientState).not.toHaveBeenCalled();
+      expect(h.recordNudge).not.toHaveBeenCalled();
+      expect(h.dispatchPushToTokens).not.toHaveBeenCalled();
+      expect(h.checkNotificationThrottle).not.toHaveBeenCalled();
+    });
+
+    it('a concern that is not (yet) resolved — e.g. an uncommitted or rolled-back resolve — writes nothing', async () => {
+      for (const status of ['open', 'snoozed', 'dismissed']) {
+        queue([threadRow], [{ ...concernRow, status }]);
+        await expect(notifyUser(followUp)).resolves.toEqual({ inApp: false, pushed: 0, suppressed: 'backoff' });
+      }
+      expect(h.deliverInApp).not.toHaveBeenCalled();
+      expect(h.recordThreadPost).not.toHaveBeenCalled();
+    });
+
+    it('a concern under another partner than the thread throws and writes nothing', async () => {
+      queue([threadRow], [{ ...resolvedRow, partnerId: 'p2' }]);
+      await expect(notifyUser(followUp)).rejects.toThrow(/not found under the thread's partner/);
+      expect(h.deliverInApp).not.toHaveBeenCalled();
+    });
+
+    it('shape: a nudge_resolved needs a concernId', async () => {
+      await expect(notifyUser({ ...followUp, concernId: null })).rejects.toThrow(/needs a concernId/);
+    });
+
+    it('a repeat (dedupe hit) writes nothing new and counts nothing', async () => {
+      queue([threadRow], [resolvedRow], deviceRows);
+      h.deliverInApp.mockResolvedValue({ created: false });
+      await expect(notifyUser(followUp)).resolves.toEqual({ inApp: false, pushed: 0, suppressed: 'backoff' });
+      expect(h.recordNudge).not.toHaveBeenCalled();
+      expect(h.recipientState).not.toHaveBeenCalled();
+    });
+
+    it('with the in-app channel off the post is still written, under the same key', async () => {
+      queue([threadRow], [resolvedRow], deviceRows);
+      h.loadNudgePrefs.mockResolvedValue(P({ channels: { inApp: false, push: true } }));
+      h.recordThreadPost.mockResolvedValue({ created: true, id: 'post1' });
+      await notifyUser(followUp);
+      expect(h.recordThreadPost).toHaveBeenCalledWith(expect.objectContaining({
+        kind: 'nudge_resolved', orgId: 'o1', concernId: 'c1', dedupeKey: 'wisp.nudge_resolved:c1', notificationId: null,
+      }));
+      expect(h.dispatchPushToTokens).not.toHaveBeenCalled();
+    });
+  });
+
   describe('specialist_result (W2 #11085)', () => {
     const ceiling = (o: { orgIds?: string[]; siteIds?: string[] | null; orgTerms?: Map<string, { siteIds: Set<string> | null }> } = {}) => ({
       grantorUserId: 'u1',
@@ -629,6 +700,45 @@ describe('notifyUser', () => {
     expect(h.recipientState).not.toHaveBeenCalled();
     expect(h.recordNudge).not.toHaveBeenCalled();
     expect(h.deliverInApp).toHaveBeenCalledWith(expect.objectContaining({ orgId: null, priority: 'normal', link: '/ai/wisp/thread/t1', dedupeKey: expect.stringMatching(/^wisp\.digest:t1:/) }));
+  });
+
+  describe('digest link override (#12956)', () => {
+    const digest: NudgePayload = { ...payload, kind: 'digest', concernId: null, approvalIntentId: null, deepLink: 'breeze://wisp/thread/t1' };
+    const review = '/ai/wisp/thread/t1#review=c2,c1';
+
+    it('a relative link override is the in-app row link and the post link; the mobile deepLink is untouched', async () => {
+      queue([threadRow], deviceRows);
+      await notifyUser({ ...digest, link: review });
+      expect(h.deliverInApp).toHaveBeenCalledWith(expect.objectContaining({
+        link: review,
+        deepLink: 'breeze://wisp/thread/t1',
+        post: expect.objectContaining({ kind: 'digest', link: review }),
+      }));
+    });
+
+    it('with the in-app channel off the post still carries the override', async () => {
+      queue([threadRow], deviceRows);
+      h.loadNudgePrefs.mockResolvedValue(P({ channels: { inApp: false, push: false } }));
+      h.recordThreadPost.mockResolvedValue({ created: true, id: 'post1' });
+      await notifyUser({ ...digest, link: review });
+      expect(h.recordThreadPost).toHaveBeenCalledWith(expect.objectContaining({ kind: 'digest', link: review }));
+    });
+
+    it.each(['https://evil.example/x', '//evil.example', 'javascript:alert(1)', '/ai/wisp/thread/t1 x', '', `/${'a'.repeat(500)}`])(
+      'an absolute, protocol-relative or malformed override %j is refused before anything is written',
+      async (bad) => {
+        queue([threadRow], deviceRows);
+        await expect(notifyUser({ ...digest, link: bad })).rejects.toThrow(/link/);
+        expect(h.deliverInApp).not.toHaveBeenCalled();
+        expect(h.recordThreadPost).not.toHaveBeenCalled();
+        expect(h.dispatchPushToTokens).not.toHaveBeenCalled();
+      },
+    );
+
+    it('a link override on any kind other than digest is refused', async () => {
+      await expect(notifyUser({ ...payload, link: review })).rejects.toThrow(/carries no link/);
+      expect(h.deliverInApp).not.toHaveBeenCalled();
+    });
   });
 
   it('brief payload carries its sections into the in-app row and keys on the local date', async () => {

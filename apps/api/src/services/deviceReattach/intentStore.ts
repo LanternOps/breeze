@@ -35,12 +35,19 @@ export interface LockedReattachDevice {
   orgId: string;
   siteId: string;
   hostname: string;
+  osType: string;
   status: string;
   isEphemeral: boolean;
   agentTokenSuspendedAt: Date | null;
   installIncarnation: number;
   rebindProtocolVersion: number;
   createdAt: Date;
+  /** devices.enrolled_at: the row's first enrollment (null on rows older than the column). */
+  enrolledAt: Date | null;
+  /** When the current install enrolled onto this row (wave T2; null on older rows). */
+  installEnrolledAt: Date | null;
+  /** When a reattach confirm handed the row to its current install (null at incarnation 1). */
+  incarnationStartedAt: Date | null;
   decommissionedAt: Date | null;
   lastSeenAt: Date | null;
   watchdogLastSeen: Date | null;
@@ -65,12 +72,16 @@ const lockedDeviceColumns = {
   orgId: devices.orgId,
   siteId: devices.siteId,
   hostname: devices.hostname,
+  osType: devices.osType,
   status: devices.status,
   isEphemeral: devices.isEphemeral,
   agentTokenSuspendedAt: devices.agentTokenSuspendedAt,
   installIncarnation: devices.installIncarnation,
   rebindProtocolVersion: devices.rebindProtocolVersion,
   createdAt: devices.createdAt,
+  enrolledAt: devices.enrolledAt,
+  installEnrolledAt: devices.installEnrolledAt,
+  incarnationStartedAt: devices.incarnationStartedAt,
   decommissionedAt: devices.decommissionedAt,
   lastSeenAt: devices.lastSeenAt,
   watchdogLastSeen: devices.watchdogLastSeen,

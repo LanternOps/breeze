@@ -15,7 +15,7 @@ const concern = (id: string, severity: Concern['severity'], approvalIntentId: st
 const homePayload = (over: Partial<WispHomePayload> = {}): WispHomePayload => ({
   thread: { id: 'th-1', grantId: 'g-1', summary: 'Watching Acme', summaryUpdatedAt: null, lastSessionId: null, focusOrgId: null, createdAt: '2026-10-24T08:00:00Z', updatedAt: '2026-10-24T08:00:00Z' },
   focusOrgName: null,
-  grant: { id: 'g-1', status: 'active', orgId: null, expiresAt: '2026-11-24T08:00:00Z', currentRevisionId: 'r-1', budgetCentsPerDay: 200, floorTickMinutes: 30, spentTodayCents: 12, budgetResetsAt: '2026-10-25T00:00:00Z', pausedReason: null, unattendedReads: false, unattendedReadsPinned: false, summaryRefine: false },
+  grant: { id: 'g-1', status: 'active', orgId: null, expiresAt: '2026-11-24T08:00:00Z', currentRevisionId: 'r-1', budgetCentsPerDay: 200, floorTickMinutes: 30, spentTodayCents: 12, backgroundCents: 12, chatCents: 0, budgetResetsAt: '2026-10-25T00:00:00Z', pausedReason: null, unattendedReads: false, unattendedReadsPinned: false, summaryRefine: false },
   wideningAvailable: false,
   brief: null,
   needsYou: [],
@@ -64,6 +64,10 @@ describe('wispHome helpers (W08 Task 9)', () => {
     expect(homeSectionFromHash('#links')).toBe('links');
     expect(homeSectionFromHash('#thread')).toBe('thread');
     expect(homeSectionFromHash('#concern=abc')).toBe('needs-you');
+    // #12956: a digest's review lands on the concern list; a malformed one is no section.
+    expect(homeSectionFromHash('#review=c-1,c-2')).toBe('needs-you');
+    expect(homeSectionFromHash('#review=')).toBeNull();
+    expect(homeSectionFromHash('#review=%3Cx%3E')).toBeNull();
     expect(homeSectionFromHash('')).toBeNull();
     expect(homeSectionFromHash('#session=abc')).toBeNull();
   });

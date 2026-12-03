@@ -1,50 +1,17 @@
 {
   "configurationPolicies": {
     "assignmentsTab": {
-      "deviceGroup": "Grupo de Dispositivos",
       "windows": "Windows",
       "macOS": "macOS",
       "linux": "Linux",
-      "failedToFetchAssignments": "Falha ao buscar as atribuições",
-      "thisPolicyHasNoOrganizationSoAssignment": "Esta política não tem uma organização, portanto os destinos da atribuição não podem ser listados.",
-      "failedToAddAssignment": "Falha ao adicionar a atribuição",
-      "failedToRemoveAssignment": "Falha ao remover a atribuição",
-      "assignmentAdded": "Atribuição adicionada",
-      "assignmentRemoved": "Atribuição removida",
       "roleFilter": "Filtro de função",
       "optional": "(opcional)",
       "noRestrictionAppliesToAllDeviceRoles": "Sem restrição - aplica-se a todas as funções de dispositivo",
       "oSFilter": "Filtro de SO",
       "optional2": "(opcional)",
       "noRestrictionAppliesToAllOperatingSystems": "Sem restrição - aplica-se a todos os sistemas operacionais",
-      "priority": "Prioridade",
-      "currentAssignments": "Atribuições atuais",
-      "noAssignmentsYetAssignThisPolicyTo": "Nenhuma atribuição ainda. Atribua esta política aos destinos acima.",
-      "level": "Nível",
-      "target": "Destino",
-      "priority2": "Prioridade",
-      "filters": "Filtros",
-      "allOrganizations": "Todas as organizações",
       "allDevices": "Todos os dispositivos",
-      "addAssignment": "Adicionar atribuição",
-      "level2": "Nível",
-      "target2": "Destino",
-      "target3": "Destino",
-      "search": "Pesquisar...",
-      "loading": "Carregando...",
-      "restrictThisAssignmentToDevicesWithSpecific": "Restrinja esta atribuição a dispositivos com funções específicas. Deixe em branco para aplicar a todas as funções.",
-      "lowerValuesOverrideHigherOnesWhenMultiple": "Valores menores substituem valores maiores quando várias políticas têm como destino o mesmo dispositivo no mesmo nível. As políticas de software são cumulativas: a prioridade de atribuição não remove outras políticas de software aplicáveis.",
-      "partner": "partner",
-      "scopeOfTheAssignmentMoreSpecificLevels": "Escopo da atribuição. Níveis mais específicos (dispositivo) têm precedência sobre níveis mais amplos (organização).",
-      "organization": "organization",
-      "anOrganizationPolicyAlwaysTargetsItsOwn": "Uma política de organização sempre tem como destino sua própria organização. Escolha um nível mais específico (site, grupo de dispositivos ou dispositivo) para restringir ainda mais o escopo.",
-      "thisOrganization": "Esta organização",
-      "selectATarget": "Selecione um destino...",
-      "noTargetsAvailable": "Nenhum destino disponível",
-      "noMatchesFound": "Nenhuma correspondência encontrada",
-      "assigning": "Atribuindo...",
-      "assign": "Atribuir",
-      "failedToLoadTargetsHttp": "Falha ao carregar os destinos (HTTP {{status}})"
+      "restrictThisAssignmentToDevicesWithSpecific": "Restrinja esta atribuição a dispositivos com funções específicas. Deixe em branco para aplicar a todas as funções."
     },
     "breezeDefaultsPage": {
       "receivedAnInvalidResponseFromTheServer": "Foi recebida uma resposta inválida do servidor.",
@@ -68,76 +35,42 @@
       "check": "Verificação",
       "lastChecked": "Última verificação",
       "noComplianceResultsYetAssignThisPolicy": "Ainda não há resultados de conformidade. Atribua esta política a dispositivos e adicione regras de conformidade; o status aparecerá após a próxima avaliação.",
-      "summary": "Mostrando os primeiros {{shown}} de {{total}} resultados — o resumo abaixo reflete apenas esta página."
-    },
-    "configPolicyCreatePage": {
-      "selectAnOrganizationForThisPolicy": "Selecione uma organização para esta política.",
-      "failedToCreatePolicy": "Falha ao criar a política",
-      "configurationPolicies": "Políticas de configuração",
-      "newPolicy": "Nova política",
-      "newConfigurationPolicy": "Nova política de configuração",
-      "howWouldYouLikeToConfigureThis": "Como você gostaria de configurar esta política?",
-      "configureNew": "Configurar nova",
-      "startFreshWithCustomSettingsForEach": "Comece do zero com configurações personalizadas para cada recurso",
-      "linkToExisting": "Vincular a uma existente",
-      "useAnotherPolicyAsTheMasterBaseline": "Use outra política como linha de base mestre",
-      "newConfigurationPolicy2": "Nova política de configuração",
-      "masterPolicy": "Política mestre",
-      "selectTheConfigurationPolicyToUseAs": "Selecione a política de configuração que será usada como linha de base. Você pode substituir configurações individuais por recurso.",
-      "policyDetails": "Detalhes da política",
-      "eGStandardWorkstationPolicy": "ex.: Política padrão para estações de trabalho",
-      "optionalDescriptionOfWhatThisPolicyConfigures": "Descrição opcional do que esta política configura",
-      "scope": "Escopo",
-      "partnerLibrary": "Biblioteca do parceiro",
-      "assignToOrganizationsAfterCreating": "(atribua a organizações após a criação)",
-      "aSpecificOrganization": "Uma organização específica",
-      "selectAnOrganization": "Selecione uma organização",
-      "createAReusablePolicyOwnedByYour": "Crie uma política reutilizável pertencente ao seu parceiro. Ela não se aplica a nenhuma organização até ser atribuída na guia Organizações da política. As configurações de backup não estão disponíveis em políticas pertencentes ao parceiro.",
-      "new": "new",
-      "linked": "linked",
-      "createAPolicyLinkedToAnExisting": "Crie uma política vinculada a uma mestre existente.",
-      "createANewConfigurationPolicyToBundle": "Crie uma nova política de configuração para agrupar configurações de recursos.",
-      "name": "name",
-      "description": "description",
-      "status": "status",
-      "partner": "partner",
-      "organization": "organization",
-      "policyOwnerOrgSelect": "policy-owner-org-select",
-      "creating": "Criando...",
-      "createPolicy": "Criar política",
-      "policyCreated": "Política criada"
+      "summary": "Mostrando os primeiros {{shown}} de {{total}} resultados — o resumo abaixo reflete apenas esta página.",
+      "notCollectedProbeLimit": "Não coletado (limite de sondagens)",
+      "notCollectedProbeLimitHint": "A lista de sondagens de conformidade desta organização está cheia, então pelo menos uma verificação aqui não é coletada. Ela não é avaliada, alertada nem corrigida até que a lista tenha espaço."
     },
     "configPolicyDetailPage": {
       "archived": "Arquivada",
       "failedToFetchPolicy": "Falha ao buscar a política",
       "failedToFetchFeatures": "Falha ao buscar os recursos",
       "failedToUpdatePolicy": "Falha ao atualizar a política",
-      "overview": "Visão geral",
       "complianceStatus": "Status de conformidade",
-      "assignments": "Atribuições",
       "loadingPolicy": "Carregando política...",
       "backToList": "Voltar para a lista",
       "configurationPolicies": "Políticas de configuração",
       "policyDetails": "Detalhes da política",
-      "archived2": "Arquivada",
-      "inheritingFrom": "Herdando de",
-      "overrideIndividualTabsToCustomizeSettings": "— Substitua guias individuais para personalizar as configurações",
-      "isnTAvailableOnPartnerWidePolicies": "não está disponível em políticas de todo o parceiro",
-      "configureThisFeatureOnAnOrganizationScoped": "Configure este recurso em uma política com escopo de organização.",
+      "inheritingFrom": "Baseada em",
       "thisPolicyStillCarriesAnExisting": "Esta política ainda contém uma configuração existente de",
       "configurationThatWillNeverBeApplied": " que nunca será aplicada.",
       "policy": "Política",
-      "overview2": "overview",
       "saving": "Salvando...",
       "saveChanges": "Salvar alterações",
-      "parentPolicy": "política principal",
       "removing": "Removendo...",
       "removeConfiguration": "Remover configuração",
-      "complianceStatus2": "compliance_status",
-      "assignments2": "assignments",
       "managedByYourMsp": "Gerenciado pelo seu MSP",
-      "inheritedByPolicies_one": "Herdado por {{count}} política",
-      "inheritedByPolicies_other": "Herdado por {{count}} políticas"
+      "inheritedByPolicies_one": "Pai de {{count}} política",
+      "inheritedByPolicies_other": "Pai de {{count}} políticas",
+      "appliesToDrawerTitle": "Aplica-se a",
+      "detailsSaved": "Detalhes da política salvos",
+      "refreshAppliesToFailed": "Não foi possível atualizar onde esta política se aplica. Recarregue a página para ver.",
+      "appliesToCloseBlocked": "Aplique ou descarte primeiro as suas alterações.",
+      "gatedFeatureUnavailable": "{{feature}} está indisponível nesta política",
+      "gatedFeatureReason": "{{feature}} funciona com as contas e os serviços próprios de uma organização, então só uma política gerenciada por essa organização pode defini-lo. Esta política é gerenciada pelo seu MSP.",
+      "unsavedLeaveConfirm": "Você tem alterações não salvas nesta política. Sair e descartá-las?",
+      "discardChangesTitle": "Descartar alterações não salvas?",
+      "discardChangesMessage": "Suas alterações em {{feature}} não foram salvas. Descarte-as ou fique e salve-as primeiro.",
+      "discardChanges": "Descartar",
+      "stayOnFeature": "Ficar"
     },
     "configPolicyList": {
       "archived": "Arquivada",
@@ -149,22 +82,26 @@
       "archived2": "Arquivada",
       "features": "Recursos",
       "noPoliciesFoundTryAdjustingYourSearch": "Nenhuma política encontrada. Tente ajustar sua pesquisa.",
-      "noPoliciesYet": "Ainda não há políticas de configuração. Crie uma e depois atribua-a a organizações, locais ou dispositivos.",
-      "partnerWidePolicyAppliesToEveryOrganization": "Política de todo o parceiro — aplica-se a todas as organizações",
-      "allOrgs": "Todo o parceiro",
+      "noPoliciesYet": "Nenhuma política de configuração ainda. Crie uma e depois escolha onde ela se aplica.",
       "page": "Página",
       "of2": "de",
       "itsOwningOrganization": "sua organização proprietária",
-      "organizationPolicyTitle": "Política da organização — aplica-se somente a {{organization}}",
-      "summary": "{{filtered}} de {{total}} políticas",
+      "rangeSummary": "{{from}}-{{to}} de {{total}} políticas",
+      "organizationFilterLabel": "Organização",
+      "allOrganizations": "Todas as organizações",
+      "notAppliedFilterLabel": "Não aplicada",
       "inheritsBadge": "Herda",
       "statusFilterLabel": "Status",
-      "partnerPolicy": "Parceiro",
-      "partnerPolicyAppliesOnlyWhereAssigned": "Política do parceiro — aplica-se somente onde está atribuída. Atribua-a a todas as organizações para torná-la de todo o parceiro."
+      "appliesToHeader": "Aplica-se a",
+      "managedByOrganization": "Gerenciada por {{organization}}",
+      "notAppliedChip": "Não aplicada",
+      "inUseChip_one": "Em uso por meio de {{count}} política",
+      "inUseChip_other": "Em uso por meio de {{count}} políticas"
     },
     "configurationPoliciesPage": {
       "failedToFetchConfigurationPolicies": "Falha ao buscar as políticas de configuração",
       "failedToDeletePolicy": "Falha ao excluir a política",
+      "orgFilterForbidden": "Você não pode usar esta organização como filtro. Escolha outra organização.",
       "loadingConfigurationPolicies": "Carregando as políticas de configuração...",
       "tryAgain": "Tentar novamente",
       "configurationPolicies": "Políticas de configuração",
@@ -178,31 +115,6 @@
       "delete": "excluir",
       "deleting": "Excluindo...",
       "deleteBlockedByChildren": "Exclua primeiro as políticas que herdam desta:"
-    },
-    "organizationScopePanel": {
-      "failedToLoadAssignments": "Falha ao carregar as atribuições",
-      "failedToLoadOrganizations": "Falha ao carregar as organizações",
-      "failedToRemove": "Falha ao remover",
-      "failedToRemove2": "Falha ao remover",
-      "failedToAssignAllOrgs": "Falha ao atribuir a todas as organizações",
-      "failedToRemove3": "Falha ao remover",
-      "failedToNarrow": "Falha ao restringir",
-      "failedToAssignOrg": "Falha ao atribuir a organização",
-      "organizations": "Organizações",
-      "thisPartnerLibraryPolicyAppliesOnlyTo": "Esta política da biblioteca do parceiro aplica-se somente às organizações selecionadas.",
-      "filtersApplyOnAssign": "Estes filtros valem na atribuição abaixo. Vazio significa todas as funções e todos os sistemas operacionais. Para alterar os filtros de uma atribuição, desmarque e marque de novo.",
-      "allOrganizationsPartnerWide": "Todas as organizações (todo o parceiro)",
-      "allOrganizationsPartnerWide2": "Todas as organizações (todo o parceiro)",
-      "assigned": "Atribuído",
-      "searchOrganizations": "Pesquisar organizações...",
-      "searching": "Pesquisando…",
-      "noOrganizationsMatchYourSearch": "Nenhuma organização corresponde à sua pesquisa.",
-      "appliedToAllOrganizationsUncheckAllOrganizations": "Aplicada a todas as organizações. Desmarque “Todas as organizações” para escolher um subconjunto.",
-      "polite": "polite",
-      "loading": "Carregando…",
-      "loadMoreOrganizations": "Carregar mais organizações",
-      "appliedToAllOrgs": "A política agora se aplica a todas as organizações",
-      "removedFromAllOrgs": "A política não se aplica mais a todas as organizações"
     },
     "featureTabs": {
       "automationTab": {
@@ -228,6 +140,7 @@
         "weeklySunday": "Semanalmente (domingo)",
         "deviceOffline": "Dispositivo offline",
         "deviceOnline": "Dispositivo online",
+        "deviceEnrolled": "Dispositivo registrado",
         "alertTriggered": "Alerta disparado",
         "alertResolved": "Alerta resolvido",
         "complianceFailed": "Conformidade Falhou",
@@ -300,8 +213,8 @@
         "sat": "Sáb",
         "amazonS3S3Compatible": "Amazon S3 / Compatível com S3",
         "aWSS3MinIOWasabiBackblazeB2": "AWS S3, MinIO, Wasabi, Backblaze B2",
-        "localNetworkPath": "Caminho local/de rede",
-        "localDiskNASOrUNCShare": "Disco local, NAS ou compartilhamento UNC",
+        "localDiskDestination": "Disco local",
+        "localDiskOnDeviceDescription": "Diretório dedicado em um disco conectado ao dispositivo",
         "tempFiles": "Arquivos temporários",
         "logFiles": "Arquivos de log",
         "nodeModules": "Módulos do Node",
@@ -368,8 +281,8 @@
         "httpsS3UsWest002Backblazeb2Com": "https://s3.us-west-002.backblazeb2.com",
         "forMinIOWasabiBackblazeB2Etc": "Para MinIO, Wasabi, Backblaze B2 etc.",
         "backupPath": "Caminho do backup",
-        "varBackupsBreezeOrNasBackups": "/var/backups/breeze ou \\\\\\\\nas\\\\backups",
-        "localDiskPathMountedNASOrUNC": "Caminho do disco local, NAS montado ou compartilhamento de rede UNC. O caminho deve ser acessível pelo agente.",
+        "localPathExample": "/var/backups/breeze ou D:\\BreezeBackups",
+        "localPathAttachedDiskHelp": "Um diretório dedicado em um disco conectado ao dispositivo, acessível apenas à conta de serviço do agente. Compartilhamentos de rede (SMB ou NAS, incluindo unidades de rede mapeadas) não são suportados; use um destino S3 para cópias fora do dispositivo.",
         "backupPaths": "Caminhos de backup",
         "directoriesAndFilesToIncludeInBackups": "Diretórios e arquivos a serem incluídos nos backups. Os agentes fazem backup desses caminhos em cada dispositivo atribuído.",
         "cUsersOrHomeOrEtc": "C:\\Users ou /home ou /etc",
@@ -384,6 +297,7 @@
         "retentionPolicy": "Política de retenção",
         "retentionDays": "Dias de retenção",
         "maxVersions": "Máximo de versões",
+        "retentionNotSet": "Não definido",
         "gFSRetention": "Retenção GFS",
         "keepLongerRunningRestorePointsForGrandfather": "Mantenha pontos de restauração de longo prazo para a retenção avô-pai-filho.",
         "dailyRetentionBelowFloor": "A retenção diária está definida em {{gfsDays}} dias, menor que o piso de retenção de {{effectiveDays}} dias. O vencimento deste snapshot é definido em {{effectiveDays}} dias, não {{gfsDays}} -- o vencimento nunca fica abaixo do piso. Um limite separado de número máximo de versões ainda pode remover snapshots antigos antes disso.",
@@ -436,6 +350,7 @@
         "testing2": "Testando...",
         "connected": "Conectado",
         "failed2": "Falhou",
+        "notTestedHere": "Não testado aqui",
         "test": "Testar",
         "off": "off",
         "s3Prefix": "s3Prefix",
@@ -688,13 +603,25 @@
         "providerLimit": "{{total}} de {{max}} provedores adicionais"
       },
       "featureTabShell": {
-        "override": "Substituir",
-        "revertToParent": "Reverter para o pai",
+        "unlockAction": "Alterar para esta política",
+        "unlockedHint": "Alterando para esta política. Nada é salvo até você clicar em Salvar.",
+        "revertToParent": "Redefinir para a política principal",
         "saving": "Salvando...",
-        "revertConfirmTitle": "Reverter para a política pai?",
-        "revertConfirmMessage": "Isso exclui a substituição de {{feature}} nesta política. As configurações são perdidas e as configurações da política pai passam a valer para todos os dispositivos que usam esta política. Não é possível desfazer.",
+        "notSaved": "Não salvo: {{reason}}",
+        "saveBlocked": "Não salvo. Corrija o problema destacado e tente novamente.",
+        "revertConfirmTitle": "Redefinir para a política principal?",
+        "revertConfirmMessage": "Isso exclui as configurações próprias de {{feature}} desta política, e passam a valer as da política principal. Esta ação não pode ser desfeita.",
         "removeConfirmTitle": "Remover esta configuração?",
-        "removeConfirmMessage": "Isso exclui a configuração de {{feature}} desta política. As configurações são perdidas e o recurso deixa de ser aplicado a todos os dispositivos que usam esta política. Não é possível desfazer."
+        "removeConfirmMessage": "Isso exclui as configurações de {{feature}} desta política, e o recurso volta para Não definido. Esta ação não pode ser desfeita.",
+        "badgeSavedNotDeployed": "Salvo (não implantado)",
+        "saveWithReach": "Salvar · {{reach}}",
+        "removeImpactReaches": "Esta política alcança {{devices}}: {{feature}} deixa de ser definido neles por esta política.",
+        "removeImpactInUse": "As políticas baseadas nesta deixam de herdar {{feature}} dela, a menos que definam o próprio: {{policies}}, {{devices}}.",
+        "resetImpactReaches": "Esta política alcança {{devices}}: eles passam a receber as configurações de {{feature}} da política principal.",
+        "resetImpactInUse": "As políticas baseadas nesta passam a receber, por meio dela, as configurações de {{feature}} da política principal, a menos que definam as próprias: {{policies}}, {{devices}}.",
+        "impactNoDeviceNow": "Nenhum dispositivo muda agora: esta política não está ativa e nenhuma política se baseia nela.",
+        "fromParentPolicy": "De {{policy}}",
+        "openParent": "Abrir"
       },
       "helperTab": {
         "deployBreezeAssistToDevices": "Implantar o Breeze Assist nos dispositivos",
@@ -724,7 +651,24 @@
         "endpointMessaging": "Mensagens para dispositivos",
         "endpointMessagingHelp": "Permite que técnicos enviem mensagens para a pessoa que usa o dispositivo.",
         "allowUserReply": "Permitir respostas do usuário",
-        "allowUserReplyHelp": "Permite que a pessoa no dispositivo responda em um chat iniciado por um técnico. Desativado, os chats são unidirecionais."
+        "allowUserReplyHelp": "Permite que a pessoa no dispositivo responda em um chat iniciado por um técnico. Desativado, os chats são unidirecionais.",
+        "brandingTitle": "Marca do Helper",
+        "brandingHelp": "Textos e cores exibidos no Helper. Deixe um campo em branco para herdar. Logotipos, links e estilos personalizados não são compatíveis.",
+        "brandingDisplayName": "Nome de exibição",
+        "brandingCompanyName": "Nome da empresa",
+        "brandingWelcomeTitle": "Título de boas-vindas",
+        "brandingWelcomeMessage": "Mensagem de boas-vindas",
+        "brandingSupportLabel": "Rótulo de suporte",
+        "brandingPortalLabel": "Rótulo do portal",
+        "brandingPrimaryColor": "Cor primária",
+        "brandingAccentColor": "Cor de destaque",
+        "brandingInheritedFromParent": "Herdado da política pai: {{value}}",
+        "brandingBlankUsesDefault": "Em branco usa o padrão do Breeze.",
+        "brandingCharCount": "{{used}} / {{max}}",
+        "brandingErrorTooLong": "Use no máximo {{max}} caracteres.",
+        "brandingErrorControl": "Remova caracteres de controle ou de formatação invisíveis.",
+        "brandingErrorColor": "Use uma cor no formato #RRGGBB, por exemplo #1A3C8F.",
+        "brandingErrorContrast": "Esta cor é difícil de ler no fundo do Helper. Escolha uma cor mais escura ou mais clara."
       },
       "inlineEntityPicker": {
         "search": "Pesquisar...",
@@ -775,8 +719,10 @@
         "notifyOnEnd": "Notificar no término",
         "sendNotificationWhenWindowCloses": "Enviar uma notificação quando a janela for encerrada.",
         "notifyOnEnd2": "notifyOnEnd",
-        "weeklyOpensEverySunday": "Janelas semanais abrem todo domingo no horário de início, no fuso horário selecionado.",
-        "monthlyOpensOnTheFirst": "Janelas mensais abrem no dia 1º de cada mês no horário de início, no fuso horário selecionado."
+        "dayOfWeek": "Dia da semana",
+        "dayOfWeekHint": "O dia em que cada janela semanal abre, no fuso horário selecionado.",
+        "dayOfMonth": "Dia do mês",
+        "dayOfMonthHint": "O dia em que cada janela mensal abre, no fuso horário selecionado. Em um mês sem esse dia, a janela abre no último dia do mês."
       },
       "monitorsTab": {
         "agentCollectionTitle": "Coleta do agente",
@@ -793,6 +739,7 @@
         "overridesLabel": "Substituições:",
         "failedToLoadMonitors": "Falha ao carregar os monitores",
         "createMonitor": "Criar monitor",
+        "helpText": "As definições de monitores ficam em Alertas > Monitores. Esta aba escolhe quais monitores se aplicam a esta política e permite substituir o valor de um monitor.",
         "notAttachable": "Este monitor não pode ser anexado a esta política. Políticas do parceiro só podem usar monitores de todo o parceiro.",
         "monitorDeleted": "Monitor excluído",
         "recommended": {
@@ -839,7 +786,6 @@
         "failedToLoadUpdateRings": "Falha ao carregar os anéis de atualização",
         "patchSettingsSaved": "Configurações de patch salvas",
         "patchSettingsRemoved": "Configurações de patch removidas",
-        "patchSettingsOverridden": "Configurações de patch substituídas",
         "revertedToInheritedPatchSettings": "Revertido para as configurações de patch herdadas",
         "approvalRing": "Anel de aprovação",
         "selectWhichUpdateRingGovernsPatchApprovals": "Selecione qual anel de atualização controla as aprovações de patches desta política. Deixe em branco para usar somente aprovações manuais.",
@@ -1154,7 +1100,7 @@
         "and": "...e",
         "more": "mais",
         "addSoftwarePolicy": "Adicionar política de software",
-        "policiesApplyTogether": "Todas as políticas de software vinculadas são aplicadas em conjunto, incluindo as herdadas de atribuições de escopo mais amplo. Adicionar uma política não substitui outra política de software."
+        "policiesApplyTogether": "Nas organizações que ativam políticas de software aditivas, as políticas vinculadas são aplicadas em conjunto, incluindo as herdadas de atribuições de escopo mais amplo."
       },
       "vulnerabilityTab": {
         "enableVulnerabilityScanning": "Ativar verificação de vulnerabilidades",
@@ -1179,9 +1125,112 @@
         "aboutTitle": "Sobre a Restauração do Sistema",
         "aboutBody": "Aplica-se apenas a dispositivos Windows. A Restauração do Sistema abrange arquivos do sistema, o registro, programas instalados e configurações. Não é um backup e não abrange arquivos pessoais. Por padrão, o Windows limita a criação de pontos de restauração a um a cada 24 horas, e um ponto criado pode ser removido depois pelo Windows ou se tornar inutilizável."
       },
+      "wakeOnLanTab": {
+        "title": "Wake-on-LAN",
+        "description": "Escolha quando o botão Ativar aparece para um dispositivo offline.",
+        "platformDefaultNote": "Nenhuma política atribuída. Padrão da plataforma: o botão Ativar aparece em todo dispositivo offline.",
+        "modeTitle": "Quando o botão Ativar aparece",
+        "mode": {
+          "always": "Sempre",
+          "alwaysHelp": "Mostrar Ativar em todo dispositivo offline. Dispositivos que estouram o tempo repetidamente são sinalizados abaixo, mas nunca ocultados.",
+          "verified": "Somente quando verificado como pronto",
+          "verifiedHelp": "Mostrar Ativar apenas para dispositivos que informam estar prontos ou comprovados por uma ativação anterior que ficou online. Os demais podem receber uma ativação de teste."
+        },
+        "verifiedWarning": "Neste modo, Ativar fica oculto em um dispositivo até que uma ativação seja comprovada nele (uma ativação anterior que ficou online) ou o dispositivo informe estar pronto. No início, o botão ficará oculto na maioria dos dispositivos.",
+        "aboutTitle": "Sobre esta configuração",
+        "aboutBody": "Esta política apenas decide quando o botão Ativar aparece. O Breeze lê a prontidão de Wake-on-LAN de cada dispositivo, mas não altera BIOS, adaptador de rede nem configurações do Windows.",
+        "panel": {
+          "title": "Status dos dispositivos",
+          "description": "Prontidão dos dispositivos regidos por esta política.",
+          "advisory": "Notebooks só ativam ligados na tomada, e o suporte a Modern Standby varia conforme o modelo, então um notebook que informa estar pronto ainda pode não ficar online.",
+          "cappedNote": "Mostrando os primeiros {{scanned}} dispositivos alcançados por esta política. As contagens cobrem apenas esses dispositivos.",
+          "chipAll": "Todos ({{count}})",
+          "loading": "Carregando o status dos dispositivos...",
+          "loadFailed": "Não foi possível carregar o status dos dispositivos.",
+          "empty": "Nenhum dispositivo desta política corresponde.",
+          "noAttempts": "Nenhuma tentativa de ativação",
+          "flagged": "Sinalizado: {{count}} tempos esgotados seguidos",
+          "testWake": "Enviar ativação de teste",
+          "allowAgain": "Permitir ativar novamente",
+          "testWakeSent": "Ativação de teste enviada para {{host}}.",
+          "allowedAgain": "{{host}} pode ser ativado novamente.",
+          "actionFailed": "A ação falhou. Tente novamente.",
+          "previous": "Anterior",
+          "next": "Próxima",
+          "pageOf": "Página {{page}} de {{pages}}",
+          "columns": {
+            "device": "Dispositivo",
+            "state": "Estado",
+            "reasons": "Motivos",
+            "hardware": "Hardware",
+            "lastAttempt": "Última tentativa",
+            "actions": "Ações"
+          },
+          "states": {
+            "ready": "Pronto",
+            "needs_reboot": "Requer reinicialização",
+            "not_configured": "Não configurado",
+            "apply_failed": "Falha ao aplicar",
+            "firmware_protected": "Protegido pelo firmware",
+            "unproven": "Não comprovado",
+            "no_wired_adapter": "Sem adaptador com fio",
+            "unsupported_vm": "Máquina virtual",
+            "unsupported_os": "SO não compatível",
+            "agent_update_required": "Atualização do agente necessária",
+            "no_data": "Ainda sem dados"
+          },
+          "reasons": {
+            "virtual_machine": "Máquina virtual",
+            "no_wired_adapter": "Sem adaptador de rede com fio",
+            "fast_startup_enabled": "Inicialização rápida ativada",
+            "fast_startup_unknown": "Estado da Inicialização rápida desconhecido",
+            "nic_magic_packet_disabled": "Ativação por magic packet do adaptador desativada",
+            "nic_magic_packet_unknown": "Estado da ativação por magic packet desconhecido",
+            "nic_unreadable": "Há um adaptador com fio, mas não foi possível lê-lo",
+            "nic_cmdlets_unavailable": "As configurações do adaptador de rede não podem ser lidas neste dispositivo",
+            "nic_eee_enabled": "Energy-Efficient Ethernet ativado",
+            "firmware_adapter_unavailable": "As configurações do firmware ainda não podem ser lidas",
+            "nic_eee_unknown": "Estado do Energy-Efficient Ethernet desconhecido",
+            "firmware_wake_on_lan_not_lan_only": "O Wake on LAN do BIOS não está definido como somente LAN",
+            "firmware_deep_sleep_enabled": "O controle de suspensão profunda do BIOS está ativado",
+            "firmware_setting_unrecognised": "Uma configuração do BIOS verificada pelo Breeze não foi reconhecida neste modelo",
+            "firmware_value_not_allowed": "Este modelo não permite o valor do BIOS de que o Breeze precisa",
+            "firmware_value_unrecognised": "Um valor do BIOS verificado pelo Breeze não foi reconhecido",
+            "firmware_unreadable": "Não foi possível ler as configurações do BIOS",
+            "firmware_interface_unavailable": "Este modelo não expõe as configurações do BIOS ao Windows",
+            "vendor_observe_only": "Observando o firmware do fabricante (somente leitura)"
+          },
+          "attempts": {
+            "pending": "Pendente",
+            "sent": "Enviado",
+            "send_failed": "Falha no envio",
+            "came_online": "Ficou online",
+            "timed_out": "Tempo esgotado",
+            "unknown": "Desconhecido",
+            "refused": "Recusado"
+          },
+          "observing": "Observando {{vendor}}: {{interface}}",
+          "observingWithCode": "Observando {{vendor}}: {{interface}} ({{code}})",
+          "observeInterfaces": {
+            "present": "interface presente",
+            "absent": "interface ausente",
+            "access_denied": "acesso negado",
+            "error": "erro de leitura"
+          }
+        }
+      },
       "containmentTab": {
         "title": "Contenção",
         "description": "Destinos adicionais que um dispositivo isolado ainda pode acessar. O plano de controle do Breeze é sempre permitido.",
+        "deadManLabel": "Liberação dead-man",
+        "deadManOff": "Desativada",
+        "deadMan15": "15 minutos",
+        "deadMan30": "30 minutos",
+        "deadMan60": "1 hora",
+        "deadMan240": "4 horas",
+        "deadMan1440": "24 horas",
+        "deadManCustom": "{{minutes}} minutos",
+        "deadManHelp": "Quando definida, um dispositivo isolado que não consegue alcançar o Breeze por esse tempo se libera sozinho e informa uma autoliberação, que precisa ser reconhecida antes de o dispositivo poder ser isolado novamente. Use apenas quando a disponibilidade importar mais do que a contenção: qualquer coisa que isole o dispositivo do Breeze por esse tempo, incluindo uma indisponibilidade do lado do Breeze, o libera, e todos os dispositivos isolados que perdem o contato ao mesmo tempo são liberados juntos. Aplica-se apenas a agentes que a suportam; os demais isolam sem ela.",
         "empty": "Nenhum destino adicional. Um dispositivo isolado acessa apenas o plano de controle do Breeze.",
         "addRow": "Adicionar destino",
         "removeRow": "Remover destino {{index}}",
@@ -1261,6 +1310,8 @@
         "blockedLabel": "Atualizações bloqueadas",
         "blockedPlaceholder": "IDs de atualização, separados por vírgulas",
         "blockedHelp": "O Breeze nunca instala uma atualização listada aqui.",
+        "blockedUnsupported": "A {{vendor}} não oferece suporte ao bloqueio de atualizações individuais. Para interromper as atualizações, desative a categoria ou o fabricante.",
+        "blockedStoredUnsupported": "Esta política bloqueia as atualizações {{ids}} da {{vendor}}, o que a {{vendor}} não suporta, por isso nenhuma atualização da {{vendor}} é executada com ela. Ao salvar, as atualizações bloqueadas são removidas.",
         "executeRequired": "Ativar atualizações de fabricantes, adicionar uma categoria, ativar reinicializações noturnas ou desbloquear uma atualização exige a permissão devices.execute e MFA. Peça a alguém que a tenha para salvar esta alteração.",
         "gateClosedRefusal": "Uma das categorias de atualização selecionadas ainda não está disponível, então a política não foi salva. Remova-a e salve novamente.",
         "invalid": "Verifique a programação: a janela é de 1 a 8 horas inteiras, a recuperação é de 0 a 14 noites e o horário de início está no formato HH:MM.",
@@ -1287,7 +1338,7 @@
         "binaryMissing": "{{vendors}} não pode ser ativado até que o pacote integrado tenha um instalador implantável: um MSI do Windows como versão mais recente, com argumentos de instalação que incluam SITE_TOKEN={s1_site_token}. Corrija isso na aba Versões do pacote e salve novamente.",
         "binaryMissingLink": "Abrir a aba Versões",
         "platformMacosUnsupported": "macOS: não suportado.",
-        "sentinelOneMsiNote": "Adicione primeiro o MSI do SentinelOne na aba Versões do pacote integrado do SentinelOne, com argumentos de instalação que incluam SITE_TOKEN={s1_site_token}. O Breeze não fornece o instalador, e o SentinelOne não pode ser ativado até que ele esteja lá.",
+        "sentinelOneMsiNote": "Primeiro envie o MSI do SentinelOne na guia Versões do pacote SentinelOne integrado. Deixe os argumentos de instalação em branco para usar SITE_TOKEN={s1_site_token} /q /NORESTART. O Breeze não fornece o instalador, e o SentinelOne não pode ser ativado até que ele exista.",
         "catalogMissingBuiltin": "{{vendors}} ainda não está no catálogo de software deste parceiro. Adicione-o em Software → Catálogo → Pacotes integrados e salve novamente.",
         "catalogMissingBuiltinLink": "Abrir Pacotes integrados",
         "dnsBuiltinNote": "Primeiro adicione {{vendor}} ao catálogo de software deste parceiro em Software → Catálogo → Pacotes integrados; ele não pode ser ativado antes disso.",
@@ -1323,22 +1374,380 @@
         "body": "Estas condições existem como monitor anexado e também como regra ou vigilância legada: {{names}}"
       }
     },
-    "partnerGroupAssignment": {
-      "title": "Grupos de dispositivos (todas as org.)",
-      "description": "Selecione como destino um grupo de dispositivos de todo o parceiro. Uma atribuição de grupo se aplica no nível do grupo de dispositivos e, portanto, tem precedência sobre atribuições de outras políticas nos níveis de organização e site.",
-      "selectGroup": "Selecione um grupo de dispositivos",
-      "assign": "Atribuir",
-      "remove": "Remover",
-      "assigned": "Grupo de dispositivos atribuído",
-      "removed": "Atribuição do grupo de dispositivos removida",
-      "failedToLoad": "Não foi possível carregar os grupos de dispositivos",
-      "failedToAssign": "Não foi possível atribuir o grupo de dispositivos",
-      "failedToRemove": "Não foi possível remover a atribuição do grupo de dispositivos",
-      "empty": "Ainda não há grupos de dispositivos de todo o parceiro. Crie um em Grupos de dispositivos → Todas as org.",
-      "loading": "Carregando grupos de dispositivos…"
+    "featureNames": {
+      "patch": {
+        "label": "Correções"
+      },
+      "monitors": {
+        "label": "Monitores"
+      },
+      "backup": {
+        "label": "Backup"
+      },
+      "security": {
+        "label": "Segurança"
+      },
+      "maintenance": {
+        "label": "Manutenção"
+      },
+      "compliance": {
+        "label": "Conformidade"
+      },
+      "automation": {
+        "label": "Automações"
+      },
+      "event_log": {
+        "label": "Logs de eventos"
+      },
+      "software_policy": {
+        "label": "Política de software"
+      },
+      "sensitive_data": {
+        "label": "Descoberta de dados"
+      },
+      "peripheral_control": {
+        "label": "Controle de periféricos"
+      },
+      "warranty": {
+        "label": "Garantia"
+      },
+      "helper": {
+        "label": "Breeze Assist"
+      },
+      "remote_access": {
+        "label": "Acesso remoto"
+      },
+      "pam": {
+        "label": "Acesso privilegiado"
+      },
+      "vulnerability": {
+        "label": "Verificação de vulnerabilidades"
+      },
+      "onedrive_helper": {
+        "label": "OneDrive Helper"
+      },
+      "device_lifecycle": {
+        "label": "Ciclo de vida do dispositivo"
+      },
+      "hardware_monitoring": {
+        "label": "Monitoramento de hardware"
+      }
+    },
+    "levelNames": {
+      "partner": {
+        "label": "Todas as organizações"
+      },
+      "organization": {
+        "label": "Organização"
+      },
+      "site": {
+        "label": "Local"
+      },
+      "device_group": {
+        "label": "Grupo de dispositivos"
+      },
+      "device": {
+        "label": "Dispositivo"
+      },
+      "default": {
+        "label": "Breeze Defaults"
+      }
+    },
+    "appliesToStrip": {
+      "heading": "Aplica-se a",
+      "unknownState": "Desconhecido",
+      "notAppliedWarning": "Não aplicada a nenhum dispositivo. Esta política não se aplica a nada até você escolher onde ela se aplica.",
+      "notAppliedNeutral": "Ainda não aplicada",
+      "inUseCount_one": "Em uso por meio de {{count}} política",
+      "inUseCount_other": "Em uso por meio de {{count}} políticas",
+      "moreTargets_one": "mais {{count}} destino",
+      "moreTargets_other": "mais {{count}} destinos",
+      "assignButton": "Atribuir"
+    },
+    "appliesToPanel": {
+      "loadFailed": "Não foi possível carregar onde esta política se aplica",
+      "applyFailed": "Não foi possível aplicar as alterações",
+      "applied": "Alterações aplicadas",
+      "loading": "Carregando onde esta política se aplica",
+      "retry": "Tentar novamente",
+      "unnamedTarget": "Destino {{id}}",
+      "rowStateAdded": "Novo",
+      "rowStateChanged": "Alterado",
+      "rowStateRemoved": "Será removido",
+      "undoRemove": "Desfazer",
+      "removeTarget": "Remover {{name}}",
+      "advanced": "Avançado",
+      "priorityLabel": "Prioridade",
+      "priorityHint": "No mesmo nível, vence o número menor.",
+      "entryRefused": "Esta alteração foi recusada.",
+      "conflictFallback": "Onde esta política se aplica mudou desde que você a abriu. Nada foi aplicado.",
+      "lockedOrganization": "Gerenciada por {{organization}}. Aplica-se somente dentro dessa organização.",
+      "scopeLegend": "Aplica-se a",
+      "scopeAllOrganizations": "Todas as organizações",
+      "scopeAllOrganizationsHint": "Todas as organizações que o seu MSP gerencia, inclusive as adicionadas depois.",
+      "scopeSpecificTargets": "Destinos específicos",
+      "scopeSpecificTargetsHint": "Somente as organizações, os locais, os grupos de dispositivos e os dispositivos listados abaixo.",
+      "targetsHeading": "Destinos",
+      "noTargets": "Ainda não há destinos. Adicione um abaixo.",
+      "hiddenRows_one": "Mais {{count}} destino se aplica, ao qual você não tem acesso. Aplicar o mantém como está.",
+      "hiddenRows_other": "Mais {{count}} destinos se aplicam, aos quais você não tem acesso. Aplicar os mantém como estão.",
+      "addTargetHeading": "Adicionar destino",
+      "precedenceLegend": "O mais específico vence, por recurso: Dispositivo › Grupo de dispositivos › Local › Organização › Todas as organizações. Uma política mais próxima substitui o recurso inteiro; elas não são mescladas.",
+      "reload": "Recarregar",
+      "zeroMatching": "0 dispositivos correspondentes. Depois desta alteração, a política não alcança nenhum dispositivo que você possa ver.",
+      "counting": "Contando dispositivos…",
+      "countUnavailable": "Não foi possível contar os dispositivos afetados por esta alteração.",
+      "estimateNote": "Estimativa: há destinos demais para uma contagem exata.",
+      "discard": "Descartar alterações",
+      "discardConfirmQuestion": "Descartar as alterações preparadas?",
+      "discardConfirm": "Descartar",
+      "keepEditing": "Continuar editando",
+      "applying": "Aplicando…",
+      "applyButton": "Aplicar",
+      "applyWithDelta_one": "Aplicar · adiciona {{added}} dispositivo, remove {{removed}}",
+      "applyWithDelta_other": "Aplicar · adiciona {{added}} dispositivos, remove {{removed}}",
+      "applyWithEstimate_one": "Aplicar · adiciona cerca de {{added}} dispositivo, remove cerca de {{removed}}",
+      "applyWithEstimate_other": "Aplicar · adiciona cerca de {{added}} dispositivos, remove cerca de {{removed}}"
+    },
+    "targetPicker": {
+      "levelGroupLabel": "Nível do destino",
+      "searchPlaceholder": "Pesquisar",
+      "loading": "Carregando…",
+      "loadFailed": "Não foi possível carregar os destinos",
+      "noResults": "Nenhuma correspondência",
+      "alreadyListed": "Já está na lista",
+      "changeOrganization": "Alterar organização",
+      "chooseOrganizationFirst": "Escolha primeiro a organização.",
+      "lockedOrganizationHint": "Uma política gerenciada pela organização se aplica somente dentro da própria organização.",
+      "mspGroupsHeading": "Grupos de dispositivos de todas as organizações"
+    },
+    "reachCount": {
+      "devices_one": "{{count}} dispositivo",
+      "devices_other": "{{count}} dispositivos",
+      "atLeastDevices_one": "Pelo menos {{count}} dispositivo",
+      "atLeastDevices_other": "Pelo menos {{count}} dispositivos",
+      "noneVisible": "Nenhum dispositivo que você possa ver"
+    },
+    "featureStates": {
+      "set_here": {
+        "label": "Definido aqui"
+      },
+      "from_parent": {
+        "label": "Da política principal"
+      },
+      "changed_from_parent": {
+        "label": "Alterado aqui"
+      },
+      "not_set": {
+        "label": "Não definido"
+      },
+      "unavailable": {
+        "label": "Indisponível nesta política"
+      }
+    },
+    "featureRail": {
+      "navLabel": "Recursos da política",
+      "selectLabel": "Recurso da política",
+      "groups": {
+        "updates_software": {
+          "label": "Atualizações e software"
+        },
+        "monitoring": {
+          "label": "Monitoramento"
+        },
+        "security": {
+          "label": "Segurança"
+        },
+        "backup": {
+          "label": "Backup"
+        },
+        "access_end_user": {
+          "label": "Acesso e usuário final"
+        },
+        "lifecycle": {
+          "label": "Ciclo de vida"
+        },
+        "results": {
+          "label": "Resultados"
+        }
+      },
+      "statusOutranked_one": "{{state}} · Superada em {{count}} dispositivo",
+      "statusOutranked_other": "{{state}} · Superada em {{count}} dispositivos"
+    },
+    "policyHeader": {
+      "editDetails": "Editar detalhes",
+      "managedByOrganization": "Gerenciada por {{organization}}",
+      "readOnly": {
+        "msp_managed_org_user": {
+          "message": "Somente visualização. Seu MSP gerencia esta política, então só o seu MSP pode alterá-la."
+        },
+        "msp_managed_limited_access": {
+          "message": "Somente visualização. Seu MSP gerencia esta política e seu acesso abrange apenas algumas organizações."
+        },
+        "site_restricted": {
+          "message": "Somente visualização. Seu acesso é limitado a alguns sites e esta política vai além deles."
+        },
+        "no_write_permission": {
+          "message": "Somente visualização. Sua função pode ver as políticas de configuração, mas não alterá-las."
+        },
+        "not_editable": {
+          "message": "Somente visualização. Você pode ver esta política, mas não alterá-la."
+        },
+        "unexplained": {
+          "message": "Somente visualização."
+        }
+      }
+    },
+    "reachLine": {
+      "deviceCount_one": "{{count}} dispositivo",
+      "deviceCount_other": "{{count}} dispositivos",
+      "atLeastDeviceCount_one": "pelo menos {{count}} dispositivo",
+      "atLeastDeviceCount_other": "pelo menos {{count}} dispositivos",
+      "noVisibleDevices": "nenhum dispositivo que você possa ver",
+      "policyCount_one": "{{count}} política",
+      "policyCount_other": "{{count}} políticas",
+      "reaches": "alcança {{devices}}",
+      "inUseThrough": "em uso por meio de {{policies}} · {{devices}}"
+    },
+    "policyStateActions": {
+      "activateAction": "Ativar",
+      "activateWithReach": "Ativar · {{reach}}",
+      "deactivateAction": "Desativar",
+      "archiveAction": "Arquivar",
+      "restoreAction": "Restaurar",
+      "restoreHint": "Restaura a política como Inativa.",
+      "deactivateConfirmTitle": "Desativar esta política?",
+      "deactivateConfirmMessage": "Ela deixa de aplicar suas configurações aos dispositivos que ela tem como alvo direto. Você pode ativá-la novamente depois.",
+      "deactivateImpactDirect": "Ela tem {{devices}} como alvo direto: eles deixam de receber suas configurações.",
+      "deactivateImpactNoneVisible": "Ela não se aplica diretamente a nenhum dispositivo que você possa ver.",
+      "deactivateImpactChildren": "As políticas baseadas nela mantêm suas configurações: {{policies}}, {{devices}}.",
+      "activateExecuteRequired": "Ativar esta política liga as atualizações de fornecedores nos dispositivos aos quais ela se aplica. Isso exige a permissão devices.execute e MFA. Peça a alguém que tenha essa permissão para ativar esta política.",
+      "changeFailed": "O estado da política não foi alterado.",
+      "activatedToast": "Política ativada",
+      "deactivatedToast": "Política desativada",
+      "archivedToast": "Política arquivada",
+      "restoredToast": "Política restaurada como Inativa"
+    },
+    "policyCreate": {
+      "title": "Nova política de configuração",
+      "startsInactive": "Uma nova política começa inativa e não alcança nenhum dispositivo até que você a ative. Você pode definir todos os recursos antes de salvar qualquer coisa.",
+      "namePlaceholder": "ex.: Estações de trabalho padrão",
+      "descriptionPlaceholder": "Opcional: para que serve esta política",
+      "nameRequired": "Dê um nome à política antes de salvar.",
+      "organizationRequired": "Escolha a organização que gerencia esta política.",
+      "createFailed": "Não foi possível criar a política.",
+      "invalidParent": "Essa política não pode ser a política pai desta.",
+      "managedByLabel": "Gerenciada por",
+      "managedByMspOption": "Seu MSP (pode se aplicar a qualquer uma das suas organizações)",
+      "chooseOrganizationOption": "Escolha uma organização",
+      "managedByOrganization": "Gerenciada por {{organization}}",
+      "managedByOwnOrgFallback": "Gerenciada pela sua organização",
+      "mspTrade": "Uma política gerenciada pelo MSP não pode vincular itens próprios de um cliente (software, segurança ou backup) nem um destino de backup específico, e não pode incluir o OneDrive Helper.",
+      "mspTradePicker": "Esta política é gerenciada pelo MSP: ela só pode vincular itens compartilhados entre suas organizações, não os de um cliente específico.",
+      "orgManagedHint": "Gerenciada por uma organização: aplica-se apenas aos dispositivos dessa organização e pode vincular os itens próprios dela.",
+      "startFromLegend": "Começar de",
+      "startFromBlank": "Em branco",
+      "startFromParent": "Baseada em uma política pai",
+      "parentNeedsOrganization": "Escolha primeiro a organização. As políticas pai que ela pode usar são listadas para ela.",
+      "parentHint": "Os recursos que esta política não define vêm da política pai.",
+      "parentReadFailed": "Não foi possível ler os recursos da política pai, então a lista de recursos não mostra o que ela define. Ao salvar, esta política ainda será baseada nela.",
+      "fixedAtFirstSave": "«Gerenciada por» e «Baseada em» são definidos quando a política é salva pela primeira vez.",
+      "fixedNote": "«Gerenciada por» e «Baseada em» foram definidos quando esta política foi salva pela primeira vez.",
+      "firstSaveFailed": "A política foi salva como Inativa e não se aplica a nenhum dispositivo, mas {{feature}} não foi salvo. Corrija o problema abaixo e salve novamente.",
+      "savedInactiveToast": "Salva como Inativa. Ainda não se aplica a nenhum dispositivo."
+    },
+    "activation": {
+      "drawerTitle": "Ativar esta política",
+      "activateWithReach": "Ativar · {{reach}}",
+      "needsDecision": "Ativar exige pelo menos um alvo. Ou escolha Não aplicar ainda, e a política continua inativa.",
+      "dontApplyYet": "Não aplicar ainda",
+      "dontApplyHint": "Mantém a política inativa e sem aplicação em lugar nenhum.",
+      "applyFailedStaysInactive": "Os alvos não foram aplicados, então nada foi ativado. A política continua inativa.",
+      "activateFailedAfterApply": "Os alvos foram aplicados, mas a política ainda está inativa: {{reason}}"
+    },
+    "outranked": {
+      "line_one": "Superada em {{count}} dispositivo",
+      "line_other": "Superada em {{count}} dispositivos",
+      "detail": "Lá, uma política mais específica ou de maior prioridade prevalece para este recurso. Dos dispositivos que você pode ver, esta política alcança {{reached}}.",
+      "capped": "Dispositivos demais para contar onde outra política prevalece para este recurso.",
+      "openDevice": "Abra a aba Configuração de um dispositivo para ver qual política se aplica a ele."
+    },
+    "copyPolicy": {
+      "action": "Copiar",
+      "title": "Copiar política",
+      "defaultName": "{{name}} (cópia)",
+      "startsInactive": "A cópia começa inativa e não se aplica a nenhum dispositivo até que você a aplique e a ative. Os itens que ela vincula, como anéis de atualização e monitores, são compartilhados com a original, não duplicados.",
+      "checking": "Verificando o que pode ser copiado…",
+      "carriedHeading": "Copiado",
+      "carriedNone": "Esta política não define nenhum recurso próprio.",
+      "droppedHeading": "Não copiado",
+      "reasons": {
+        "org_only_feature": "somente uma política gerenciada por uma organização pode definir este recurso.",
+        "linked_item_unavailable": "ela usa um item que o novo proprietário não pode usar.",
+        "settings_not_valid": "as configurações salvas não passam mais nas verificações atuais."
+      },
+      "noticesHeading": "Copiado com uma alteração",
+      "notices": {
+        "consent_required": "“Coletar a garantia HP do dispositivo” é copiado desativado: uma cópia nunca aceita a licença da HP em nome de ninguém. Marque-o na cópia para aceitar a licença novamente."
+      },
+      "confirm": "Copiar política",
+      "copying": "Copiando…",
+      "copiedToast": "Política copiada. Ela fica inativa até que você a ative.",
+      "failed": "Não foi possível copiar a política.",
+      "previewFailed": "Não foi possível verificar o que pode ser copiado. Tente novamente.",
+      "invalidParent": "Essa política pai não pode ser usada com o proprietário escolhido. Escolha outra política pai, ou nenhuma.",
+      "executeRequired": "Esta política ativa recursos que instalam software ou movem arquivos nos dispositivos, então copiá-la exige a permissão devices:execute.",
+      "mfaRequired": "Confirme sua identidade com MFA para copiar esta política.",
+      "copyToOrganization": "Copiar para uma organização",
+      "changeWithCopy": "Copiar com outro proprietário ou política pai",
+      "droppedSincePreview": "Copiado, mas estes recursos não foram copiados porque algo mudou desde a verificação: {{features}}."
     }
   },
   "software": {
+    "additiveRollout": {
+      "reviewImpact": "Revisar políticas de software cumulativas",
+      "title": "Impacto das políticas de software cumulativas",
+      "organization": "Organização: {{name}}",
+      "loading": "Verificando políticas de software, correções e decisões de PAM…",
+      "previewError": "Não foi possível carregar a prévia do impacto.",
+      "enableError": "Não foi possível ativar as políticas de software cumulativas.",
+      "enabled": "As políticas de software cumulativas estão ativadas.",
+      "stalePreview": "A prévia expirou ou seus dados mudaram. Revise uma nova prévia antes de ativar.",
+      "devicesEvaluated": "Dispositivos avaliados",
+      "devicesWithNewPolicies": "Dispositivos que receberão políticas de software adicionais",
+      "devicesWithPotentialPamOverlap": "Dispositivos com regras de PAM que podem se sobrepor",
+      "devicesWithPamVerdictChanges": "Dispositivos com alterações nas decisões de PAM",
+      "devicesWithRemediationChanges": "Dispositivos com mudanças nos critérios de correção automática",
+      "showingDevices": "Dispositivos afetados de {{first}} a {{last}} de {{total}}",
+      "previousPage": "Anterior",
+      "nextPage": "Próximo",
+      "previewScope": "Os totais abrangem esta organização. Cada dispositivo mostra até {{detailLimitPerDevice}} entradas por seção. A comparação de PAM usa as últimas {{pamHistoryLimitPerDevice}} solicitações observadas para arquivos executáveis por dispositivo. Sobreposições também podem afetar solicitações futuras. As correções dependem do inventário, das configurações de política e das verificações de execução.",
+      "none": "Nenhuma",
+      "currentPolicy": "Política atual: {{name}}",
+      "additionalPolicies": "Políticas adicionais: {{names}}",
+      "pamOverlap": "As regras para arquivos executáveis podem se sobrepor neste dispositivo.",
+      "pamChange": "{{path}}: {{before}} → {{after}}",
+      "verdictAllow": "Aprovar automaticamente",
+      "verdictDeny": "Negar automaticamente",
+      "verdictAudit": "Auditar",
+      "verdictNone": "Sem decisão da política de software",
+      "remediationChange": "{{name}}: ação automática de {{action}} {{change}}",
+      "install": "instalação",
+      "uninstall": "desinstalação",
+      "added": "adicionada",
+      "removed": "removida",
+      "close": "Fechar",
+      "reload": "Recarregar prévia",
+      "enable": "Ativar políticas de software cumulativas",
+      "enabling": "Ativando…"
+    },
+    "uploadFailure": {
+      "stepCreate": "Iniciando o envio",
+      "stepChunk": "Enviando o arquivo",
+      "stepComplete": "Finalizando o envio",
+      "failedHttp": "{{step}} falhou (HTTP {{status}})",
+      "failedReason": "{{step}} falhou: {{reason}}"
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Falha ao criar pacote",
       "missingPackageId": "ID do pacote ausente",
@@ -1419,6 +1828,8 @@
       "searchPlaceholder": "Pesquisar por nome ou ID de pacote",
       "searchFailed": "Falha na pesquisa de pacotes — tente novamente ou informe um ID de pacote manualmente.",
       "searchDegraded": "A pesquisa de pacotes está indisponível no momento — informe um ID de pacote manualmente abaixo.",
+      "indexLastUpdated": "Índice atualizado pela última vez {{when}}",
+      "indexStale": "— o índice do winget está desatualizado, então pacotes mais novos podem estar ausentes.",
       "noPackagesMatched": "Nenhum pacote encontrado",
       "breezeTested": "Testado pelo Breeze v{{version}}",
       "selectedPackages": "Pacotes selecionados",
@@ -1449,8 +1860,6 @@
       "allOrganizations": "Todas as organizações",
       "sharedAcrossAllYourOrganizations": "— compartilhado entre todas as suas organizações",
       "thisOrganizationOnly": "Apenas esta organização",
-      "partnerWideUrlOnly": "Pacotes de nível de parceiro usam uma URL de download — o upload de arquivos ainda não está disponível para eles.",
-      "selectedFileRemoved": "O arquivo selecionado foi removido — pacotes de nível de parceiro usam uma URL de download.",
       "scopeLockedAfterCreate": "O pacote já foi criado com este escopo — a propriedade não pode mudar após a criação.",
       "installScripts": "Scripts de instalação",
       "installScriptsHelp": "Obrigatórios para pacotes zip, opcionais nos demais casos. Os scripts são executados como SYSTEM no Windows ou root no macOS e no Linux, expiram após 10 minutos, exigem a permissão devices.execute e exatamente um sistema operacional de destino.",
@@ -1466,7 +1875,6 @@
       "issueArgsUnsupportedForFileType": "Os argumentos de instalação silenciosa não são compatíveis com este tipo de instalador."
     },
     "builtinPackageDetail": {
-      "managedBuiltIn": "Integrado gerenciado",
       "website": "site",
       "checkingSetup": "Verificando a configuração…",
       "couldnTVerifySetupDeployWillConfirm": "Não foi possível verificar a configuração — a implantação confirmará no servidor.",
@@ -1810,7 +2218,7 @@
       "auditOnly": "Somente auditoria",
       "describeThePurposeOfThisPolicy": "Descreva a finalidade desta política...",
       "softwareRules": "Regras de software",
-      "name": "Nome *",
+      "name": "Nome do software *",
       "vendor": "Fornecedor",
       "minVer": "Versão mín.",
       "maxVer": "Versão máx.",
@@ -1862,6 +2270,7 @@
       "loadingSoftwareCatalog": "Carregando catálogo de software...",
       "softwareLibrary": "Biblioteca de software",
       "browseAndDeployApprovedSoftwarePackages": "Navegue e implante pacotes de software aprovados.",
+      "libraryScopeNote": "Esta biblioteca lista pacotes que você pode implantar nos dispositivos sob demanda. Ela não é uma lista do software que o Breeze mantém atualizado. As atualizações dos aplicativos instalados vêm das fontes de patches de uma política de configuração, de um anel de atualização e do que winget, Chocolatey ou Homebrew informam em cada dispositivo.",
       "addPackage": "Adicionar pacote",
       "bulkDeploy": "Implantação em massa",
       "dismiss": "Dispensar",
@@ -1898,6 +2307,11 @@
       "summaryCompleted7d": "Concluídas (7 dias)",
       "summaryFailed7d": "Com falha (7 dias)",
       "categoryFilterLabel": "Categoria",
+      "sourceFilterLabel": "Origem",
+      "allSources": "Todas as origens",
+      "sourceWinget": "winget",
+      "sourceBrew": "Homebrew",
+      "sourceInstaller": "Arquivo instalador / URL",
       "requiredVariables": "Variáveis obrigatórias",
       "uninstallCommand": "Comando de desinstalação",
       "managedByBreezeHint": "Gerenciado pelo Breeze. Este pacote não pode ser editado nem excluído, e novas versões não podem ser adicionadas aqui."
@@ -2049,7 +2463,11 @@
       "replaceFileAddNewVersion": "Para substituir o arquivo do instalador, adicione uma nova versão.",
       "inactiveStoredScripts": "Os scripts de instalação armazenados não estão ativos; recrie a versão para ativá-los.",
       "builtinVersionsReadOnly": "Gerenciado pelo Breeze. As versões dos pacotes integrados não podem ser adicionadas nem alteradas aqui.",
-      "installScriptsReadOnlyOnEdit": "Os scripts de instalação de uma versão existente não podem ser alterados e fixam o sistema operacional de destino. Para alterá-los, adicione uma nova versão: ela começa com esses scripts."
+      "installScriptsReadOnlyOnEdit": "Os scripts de instalação de uma versão existente não podem ser alterados e fixam o sistema operacional de destino. Para alterá-los, adicione uma nova versão: ela começa com esses scripts.",
+      "partnerWideRequiresFullAccess": "Pacotes de todo o parceiro só podem ser alterados por um administrador de parceiro com acesso total.",
+      "builtinArgsDefault": "Deixe em branco para usar os argumentos padrão do pacote, incluindo a chave por organização.",
+      "versionRequired": "A versão é obrigatória",
+      "downloadUrlInvalid": "Informe uma URL http(s) válida, por exemplo https://example.com/package.msi"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserir uma variável de tempo de implantação",
@@ -2086,27 +2504,21 @@
     },
     "builtinPackagesPanel": {
       "title": "Pacotes integrados",
-      "description": "Clientes de filtragem de DNS fixados e verificados pelo Breeze. Adicione um ao seu catálogo, defina a variável dele para cada organização e depois implante-o como qualquer outro pacote.",
-      "colPackage": "Pacote",
-      "colPlatform": "Plataforma",
-      "colPinnedVersion": "Versão fixada",
-      "colRequiredVariables": "Variáveis obrigatórias",
-      "colUninstallCommand": "Comando de desinstalação",
-      "colStatus": "Status",
+      "description": "Pacotes que o Breeze mantém para você. Adicione um ao seu catálogo ou conecte a integração dele e depois implante-o como qualquer outro pacote.",
       "addToCatalog": "Adicionar ao catálogo",
       "adding": "Adicionando…",
-      "inCatalog": "No catálogo",
       "archived": "Arquivado",
       "restoreToCatalog": "Restaurar",
       "addedToCatalog": "{{name}} adicionado ao catálogo",
       "couldNotAddToCatalog": "Não foi possível adicionar {{name}} ao catálogo",
       "couldNotLoadBuiltinPackages": "Não foi possível carregar os pacotes integrados",
-      "loadingBuiltinPackages": "Carregando pacotes integrados…",
       "setVariablesPerOrganization": "Defina por organização em Configurações → Variáveis",
       "copyUninstallCommand": "Copiar comando de desinstalação",
       "uninstallCommandCopied": "Comando de desinstalação copiado",
       "breezeDoesNotUninstall": "O Breeze não desinstala esses clientes. Execute o comando no dispositivo para remover um.",
-      "copyFailed": "Falha ao copiar. Selecione o comando e copie-o manualmente."
+      "copyFailed": "Falha ao copiar. Selecione o comando e copie-o manualmente.",
+      "addedWhenConnected": "Adicionado ao seu catálogo quando você conecta {{provider}}.",
+      "connectInIntegrations": "Conectar em Integrações"
     },
     "policyCoverage": {
       "appliesTo_one": "Aplica-se a {{count}} dispositivo",

@@ -4,7 +4,7 @@ import { Hono, type Context, type Next } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { zodValidationErrorBody } from '../../lib/zodIssues';
 import type { AuthContext } from '../../middleware/auth';
-import { hasSatisfiedMfa, requireMfa, requirePermission, requireScope } from '../../middleware/auth';
+import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import {
   backupInlineSettingsSchema,
   backupProfileLinkedInlineSettingsSchema,
@@ -22,6 +22,7 @@ import {
   workloadInventoryInlineSettingsSchema,
   systemProtectionInlineSettingsSchema,
   containmentInlineSettingsSchema,
+  wakeOnLanInlineSettingsSchema,
   warrantyHpCmslRequested,
   warrantyInlineSettingsSchema,
 } from '@breeze/shared/validators';
@@ -29,7 +30,7 @@ import { ORG_SCOPED_ONLY_FEATURE_TYPES, isRetiredConfigFeatureType } from '@bree
 import { writeRouteAudit } from '../../services/auditEvents';
 import { invalidateRemoteAccessCache } from '../../services/remoteAccessPolicy';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
-import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
+import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import {
   checkSecurityAgentsLinkWrite,
   SecurityAgentsLinkWriteError,
@@ -81,12 +82,19 @@ import { AutomationReferenceAuthorizationError } from '../../services/automation
 import { checkHpCmslWriteAllowed, warrantyLinkEnablesCollection } from './hpCmslGate';
 import { checkSecurityQuarantineWrite } from './securityQuarantineGate';
 import { checkSecurityRuleSetsWrite } from './securityRuleSetGate';
+import { mayArmSecurityAgents } from './securityAgentsGate';
+import {
+  uncollectableComplianceRegistryPathMessage,
+  uncollectableComplianceRegistryPaths,
+} from '../agents/policyProbeSafety';
 import { withoutFeatureLinkAuthority } from '../../services/securityScanQuarantineAuthority';
 import type { SensitiveDataAuthorityValues } from '../../services/sensitiveDataPolicyAuthority';
+import { vendorStage } from '../../services/vendorCanary';
 
 /**
- * 400 body when two compliance rule sets in the link share a name, or a name
- * is longer than 200 characters, else null.
+ * 400 body when two compliance rule sets in the link share a name, a name
+ * is longer than 200 characters, or a registry_check names a path the agent
+ * never collects (#11976), else null.
  * A rule set is identified by (feature link, name) across saves: the
  * evaluator's persisted state, the due check and the compliance alert all key
  * on it, so two with one name would share a state row and an alert. The rest
@@ -114,6 +122,16 @@ function complianceNamesRefusal(settings: unknown) {
       error: overlongComplianceItemNameMessage(overlong[0]!),
       code: 'COMPLIANCE_RULE_SET_NAME_TOO_LONG' as const,
       names: overlong,
+    };
+  }
+  // The probe builder drops these paths, so the rule would report "Registry
+  // value not found" on every evaluation.
+  const uncollectable = uncollectableComplianceRegistryPaths(settings);
+  if (uncollectable.length > 0) {
+    return {
+      error: uncollectableComplianceRegistryPathMessage(uncollectable[0]!),
+      code: 'COMPLIANCE_REGISTRY_PATH_NOT_COLLECTED' as const,
+      paths: uncollectable,
     };
   }
   return null;
@@ -159,10 +177,15 @@ featureLinkRoutes.get(
   requireScope('organization', 'partner', 'system'),
   requireConfigPolicyRead,
   (c) => {
+    const auth = c.get('auth') as AuthContext;
     const data: OemUpdatesGateSnapshot = {
       lanes: OEM_LANES.map((lane) => ({
         lane,
         shipped: SHIPPED_OEM_LANES.includes(lane),
+        // A vendor canary partner (#11065 observe-first) may switch on a lane
+        // that has not shipped, for its read-only observation. Its categories
+        // stay closed. Only a partner-scoped caller carries a partner here.
+        observable: vendorStage('oem_updates', lane, auth?.partnerId ?? null) !== 'off',
         categories: Object.fromEntries(
           OEM_CATEGORIES.map((category) => [category, isCategoryOpen(lane, category)]),
         ) as Record<OemCategory, boolean>,
@@ -181,7 +204,9 @@ featureLinkRoutes.get(
     const auth = c.get('auth') as AuthContext;
     const { id } = c.req.valid('param');
 
-    const policy = await getConfigPolicy(id, auth);
+    // A read (W03a): the read predicate, so an org admin sees the features of
+    // an MSP-managed policy that applies to its organization.
+    const policy = await getConfigPolicy(id, auth, { access: 'read' });
     if (!policy) return c.json({ error: 'Configuration policy not found' }, 404);
 
     const links = await listFeatureLinks(id);
@@ -211,14 +236,6 @@ const rejectRetiredFeatureType = async (c: Context, next: Next) => {
   await next();
 };
 
-// #6960: enabling a security agent arms installs, so the link write needs the
-// software-deployment grant (devices.execute + MFA), mirroring the HP CMSL gate.
-// Fail closed when permissions were not resolved.
-function mayArmSecurityAgents(auth: AuthContext, perms: UserPermissions | undefined): boolean {
-  return !!perms
-    && hasPermission(perms, PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action)
-    && hasSatisfiedMfa(auth);
-}
 
 // A remote_access link write changes what resolveRemoteAccessForDevice returns;
 // its cache (served to the heartbeat for up to HEARTBEAT_REMOTE_ACCESS_MAX_AGE_MS,
@@ -314,6 +331,10 @@ featureLinkRoutes.post(
 
     if (data.featureType === 'containment' && data.featurePolicyId) {
       return c.json({ error: 'containment is inline-only; featurePolicyId must not be set' }, 400);
+    }
+
+    if (data.featureType === 'wake_on_lan' && data.featurePolicyId) {
+      return c.json({ error: 'wake_on_lan is inline-only; featurePolicyId must not be set' }, 400);
     }
 
     // #11070: arming (against the link in effect: the parent's, for a new
@@ -528,6 +549,14 @@ featureLinkRoutes.post(
       data.inlineSettings = parsed.data;
     }
 
+    if (data.featureType === 'wake_on_lan') {
+      const parsed = wakeOnLanInlineSettingsSchema.safeParse(data.inlineSettings);
+      if (!parsed.success) {
+        return c.json(zodValidationErrorBody('Invalid wake on LAN settings', parsed.error), 400);
+      }
+      data.inlineSettings = parsed.data;
+    }
+
     if (data.featureType === 'system_protection' && data.inlineSettings) {
       const parsed = systemProtectionInlineSettingsSchema.safeParse(data.inlineSettings);
       if (!parsed.success) {
@@ -738,6 +767,19 @@ featureLinkRoutes.patch(
         const parsed = containmentInlineSettingsSchema.safeParse(data.inlineSettings);
         if (!parsed.success) {
           return c.json(zodValidationErrorBody('Invalid containment settings', parsed.error), 400);
+        }
+        data.inlineSettings = parsed.data;
+      }
+    }
+
+    if (existingLink.featureType === 'wake_on_lan') {
+      if (data.featurePolicyId) {
+        return c.json({ error: 'wake_on_lan is inline-only; featurePolicyId must not be set' }, 400);
+      }
+      if (data.inlineSettings !== undefined) {
+        const parsed = wakeOnLanInlineSettingsSchema.safeParse(data.inlineSettings);
+        if (!parsed.success) {
+          return c.json(zodValidationErrorBody('Invalid wake on LAN settings', parsed.error), 400);
         }
         data.inlineSettings = parsed.data;
       }

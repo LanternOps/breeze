@@ -56,6 +56,8 @@ const {
   validateAssignmentTargetMock,
   authorizeAssignmentTargetMock,
   policyAccessConditionMock,
+  policyReadConditionMock,
+  filterLegibleMock,
   canManagePartnerWidePoliciesMock,
   createConfigPolicyMock,
   unassignPolicyMock,
@@ -66,6 +68,8 @@ const {
   // unaffected; site-scope tests override to assert denial.
   authorizeAssignmentTargetMock: vi.fn(async (): Promise<{ valid: boolean; error?: string }> => ({ valid: true })),
   policyAccessConditionMock: vi.fn(),
+  policyReadConditionMock: vi.fn(),
+  filterLegibleMock: vi.fn(async (_a: unknown, _p: unknown, rows: unknown[]) => [...rows]),
   canManagePartnerWidePoliciesMock: vi.fn(() => true),
   createConfigPolicyMock: vi.fn(),
   unassignPolicyMock: vi.fn(),
@@ -110,7 +114,10 @@ vi.mock('../routes/policyManagement/helpers', () => ({
   getConfigPolicyComplianceRuleInfo: vi.fn(),
   getConfigPolicyComplianceStats: vi.fn(),
   buildComplianceSummary: vi.fn(),
+  complianceSiteCondition: vi.fn(() => undefined),
 }));
+
+vi.mock('./configPolicyLegibleAssignments', () => ({ filterLegibleAssignments: filterLegibleMock }));
 
 vi.mock('./configurationPolicy', () => ({
   resolveEffectiveConfig: vi.fn(),
@@ -124,12 +131,16 @@ vi.mock('./configurationPolicy', () => ({
   addFeatureLink: vi.fn(),
   updateFeatureLink: vi.fn(),
   removeFeatureLink: vi.fn(),
-  listFeatureLinks: vi.fn(),
-  listAssignments: vi.fn(),
+  // #12594: apply_configuration_policy reads the policy's own links for the
+  // Helper branding check; default to none so every other case keeps its meaning.
+  listFeatureLinks: vi.fn(async () => []),
+  listAssignments: vi.fn(async () => []),
   validateAssignmentTarget: validateAssignmentTargetMock,
   authorizeAssignmentTarget: authorizeAssignmentTargetMock,
   canManagePartnerWidePolicies: canManagePartnerWidePoliciesMock,
   policyAccessCondition: policyAccessConditionMock,
+  policyReadCondition: policyReadConditionMock,
+  PolicyNotReadableError: class PolicyNotReadableError extends Error {},
   PARTNER_WIDE_WRITE_DENIED_MESSAGE: 'partner-wide write denied',
   // The real class shape — the handler branches on `instanceof`, so the mock has
   // to export a constructor or that check throws on `undefined`.
@@ -149,6 +160,9 @@ import {
 import {
   addFeatureLink,
   getConfigPolicy,
+  listAssignments,
+  previewEffectiveConfig,
+  PolicyNotReadableError,
   listFeatureLinks,
   removeFeatureLink,
   updateConfigPolicy,
@@ -158,6 +172,7 @@ import { onedriveHelperInlineSettingsSchema } from '@breeze/shared/validators';
 import { GENERIC_TOOL_ERROR_MESSAGE } from './aiToolErrors';
 import { AI_AUTO_INSTALL_REFUSAL_MESSAGE } from './aiToolsSoftwarePolicyAudit';
 import { MFA_GATED_TOOL_ACTIONS, isMfaGatedToolAction, isToolWhollyMfaGated, mfaGatedActionsForTool } from './aiToolMfaGate';
+import { WRITE_OWNER_AMBIGUOUS_ERROR } from './aiToolWriteOrg';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const POLICY_ID = '22222222-2222-2222-2222-222222222222';
@@ -399,6 +414,7 @@ describe('configuration policy AI tools', () => {
     enable2faState.value = true;
     canManagePartnerWidePoliciesMock.mockReturnValue(true);
     policyAccessConditionMock.mockReturnValue(undefined);
+    policyReadConditionMock.mockReturnValue(undefined);
     authorizeAssignmentTargetMock.mockResolvedValue({ valid: true });
   });
 
@@ -806,7 +822,9 @@ describe('configuration policy AI tools', () => {
     const output = await tools.get('list_configuration_policies')!.handler({}, partnerAuth);
     const parsed = JSON.parse(output);
 
-    expect(policyAccessConditionMock).toHaveBeenCalledWith(partnerAuth);
+    // The read predicate (W03a), not the write-side reader.
+    expect(policyReadConditionMock).toHaveBeenCalledWith(partnerAuth);
+    expect(policyAccessConditionMock).not.toHaveBeenCalled();
     expect(parsed.showing).toBe(1);
     expect(parsed.policies[0]).toMatchObject({ id: POLICY_ID, orgId: null, partnerId: PARTNER_ID });
     expect(parsed).toMatchObject({ limit: 20, offset: 0, hasMore: false, nextCursor: null });
@@ -828,9 +846,48 @@ describe('configuration policy AI tools', () => {
     const output = await tools.get('configuration_policy_compliance')!.handler({ action: 'summary' }, partnerAuth);
     const parsed = JSON.parse(output);
 
-    expect(policyAccessConditionMock).toHaveBeenCalledWith(partnerAuth);
+    expect(policyReadConditionMock).toHaveBeenCalledWith(partnerAuth);
+    expect(policyAccessConditionMock).not.toHaveBeenCalled();
     expect(parsed.summary).toHaveLength(1);
     expect(parsed.summary[0]).toMatchObject({ policyId: POLICY_ID, policyName: 'All-Orgs Baseline' });
+  });
+
+  it('the AI read tools use the read predicate', async () => {
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+    const auth = makeAuth();
+    const policy = { id: POLICY_ID, orgId: null, partnerId: PARTNER_ID, name: 'Baseline' };
+
+    // get_configuration_policy: read access, and only legible assignment rows.
+    vi.mocked(getConfigPolicy).mockResolvedValue(policy as never);
+    vi.mocked(listFeatureLinks).mockResolvedValue([] as never);
+    vi.mocked(listAssignments).mockResolvedValue([
+      { id: 'mine', level: 'organization', targetId: ORG_ID },
+      { id: 'theirs', level: 'organization', targetId: '55555555-5555-4555-8555-555555555555' },
+    ] as never);
+    filterLegibleMock.mockImplementationOnce(async (_a: unknown, _p: unknown, rows: any[]) => rows.filter((r) => r.id === 'mine'));
+    const got = JSON.parse(await tools.get('get_configuration_policy')!.handler({ policyId: POLICY_ID }, auth));
+    expect(getConfigPolicy).toHaveBeenLastCalledWith(POLICY_ID, auth, { access: 'read' });
+    expect(got.assignments.map((a: { id: string }) => a.id)).toEqual(['mine']);
+    // The count stays the honest total (plan D2).
+    expect(got.assignmentCount).toBe(2);
+
+    // configuration_policy_compliance status: read access.
+    vi.mocked(getConfigPolicy).mockResolvedValue(policy as never);
+    vi.mocked(listFeatureLinks).mockResolvedValue([] as never);
+    await tools.get('configuration_policy_compliance')!.handler({ action: 'status', policyId: POLICY_ID }, auth);
+    expect(getConfigPolicy).toHaveBeenLastCalledWith(POLICY_ID, auth, { access: 'read' });
+  });
+
+  it('preview_configuration_change answers not-found for an added policy the caller may not read', async () => {
+    vi.mocked(previewEffectiveConfig).mockRejectedValue(new PolicyNotReadableError());
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+    const out = JSON.parse(await tools.get('preview_configuration_change')!.handler({
+      deviceId: DEVICE_ID,
+      add: [{ configPolicyId: POLICY_ID, level: 'device', targetId: DEVICE_ID }],
+    }, makeAuth()));
+    expect(out).toEqual({ error: 'Configuration policy not found or access denied' });
   });
 
   it('apply_configuration_policy denies a partner-level assignment without partner-wide capability', async () => {
@@ -1580,6 +1637,38 @@ describe('manage_policy_feature_link maintenance inlineSettings validation (#631
     expect(addFeatureLink).not.toHaveBeenCalled();
   });
 
+  it.each(['add', 'update'])('wake_on_lan %s rejects configureSettings true and unknown keys before mutation (#10838)', async action => {
+    const tools = toolsWithPolicy();
+    if (action === 'update') mockSelectRows([{ featureType: 'wake_on_lan' }]);
+    vi.mocked(addFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'wake_on_lan' } as any);
+    vi.mocked(updateFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'wake_on_lan' } as any);
+    for (const inlineSettings of [
+      { configureSettings: true, buttonMode: 'always' },
+      { configureSettings: false, buttonMode: 'always', extra: 1 },
+    ]) {
+      if (action === 'update') mockSelectRows([{ featureType: 'wake_on_lan' }]);
+      const output = await tools.get('manage_policy_feature_link')!.handler({
+        action, configPolicyId: POLICY_ID, featureLinkId: 'link-1', featureType: 'wake_on_lan', inlineSettings,
+      }, makeAuth());
+      expect(JSON.parse(output).error).toMatch(/wake_on_lan/);
+    }
+    expect(addFeatureLink).not.toHaveBeenCalled();
+    expect(updateFeatureLink).not.toHaveBeenCalled();
+  });
+
+  it('wake_on_lan add accepts both button modes (#10838)', async () => {
+    const tools = toolsWithPolicy();
+    vi.mocked(addFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'wake_on_lan' } as any);
+    for (const buttonMode of ['verified', 'always']) {
+      const output = await tools.get('manage_policy_feature_link')!.handler({
+        action: 'add', configPolicyId: POLICY_ID, featureType: 'wake_on_lan',
+        inlineSettings: { configureSettings: false, buttonMode },
+      }, makeAuth());
+      expect(JSON.parse(output).error).toBeUndefined();
+    }
+    expect(addFeatureLink).toHaveBeenCalledTimes(2);
+  });
+
   it('system_protection (#4754): returns a field-level error for an unknown key, not the generic tool error', async () => {
     vi.mocked(addFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'system_protection' } as any);
 
@@ -1811,6 +1900,28 @@ describe('manage_policy_feature_link compliance validation + rejection hints (#6
     expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
   });
 
+  it('rejects a registry_check rule on a path the agent never collects, with a readable reason (#11976)', async () => {
+    const out = await add('compliance', {
+      items: [{ name: 'Accounts', rules: [{ type: 'registry_check', registryPath: 'HKLM\\SAM\\SAM\\Domains\\Account', registryValueName: 'F' }] }],
+    });
+    expect(out.error).toContain('HKLM\\SAM\\SAM\\Domains\\Account');
+    expect(out.error).toContain('never collected');
+    expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+  });
+
+  it('rejects an uncollectable registry_check path on the UPDATE action too (#11976)', async () => {
+    vi.mocked(updateFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'compliance' } as any);
+    mockSelectRows([{ featureType: 'compliance' }]);
+    const output = await toolsWithPolicy().get('manage_policy_feature_link')!.handler({
+      action: 'update',
+      configPolicyId: POLICY_ID,
+      featureLinkId: 'link-1',
+      inlineSettings: { items: [{ name: 'Accounts', rules: [{ type: 'registry_check', registryPath: 'HKLM\\SECURITY', registryValueName: 'F' }] }] },
+    }, makeAuth());
+    expect(JSON.parse(output).error).toContain('never collected');
+    expect(vi.mocked(updateFeatureLink)).not.toHaveBeenCalled();
+  });
+
   it('saves a well-formed compliance payload unnormalized (UI-only keys such as remediation survive)', async () => {
     const raw = {
       items: [{
@@ -1882,7 +1993,8 @@ describe('manage_configuration_policy owner-org authority (#6667, #6668)', () =>
   it('refuses an org-scoped create with no orgId when the caller can reach several orgs', async () => {
     const output = await tool().handler({ action: 'create', name: 'Stray' }, makeMultiOrgPartnerAuth());
 
-    expect(JSON.parse(output).error).toBe('orgId is required: you have access to multiple organizations');
+    // #11432: still refused (#6667), and the refusal now names both owners.
+    expect(JSON.parse(output).error).toBe(WRITE_OWNER_AMBIGUOUS_ERROR);
     expect(createConfigPolicyMock).not.toHaveBeenCalled();
     expect(db.select).not.toHaveBeenCalled();
   });
@@ -1891,7 +2003,8 @@ describe('manage_configuration_policy owner-org authority (#6667, #6668)', () =>
     const auth = { ...makeMultiOrgPartnerAuth(), accessibleOrgIds: null, canAccessOrg: () => true } as any;
     const output = await tool().handler({ action: 'create', name: 'Stray' }, auth);
 
-    expect(JSON.parse(output).error).toBe('orgId is required: you have access to multiple organizations');
+    // #11432: still refused (#6667), and the refusal now names both owners.
+    expect(JSON.parse(output).error).toBe(WRITE_OWNER_AMBIGUOUS_ERROR);
     expect(createConfigPolicyMock).not.toHaveBeenCalled();
   });
 
@@ -2233,5 +2346,260 @@ describe('AI tools cannot arm vendor updates (#11070)', () => {
     const { POLICY_FEATURE_INLINE_SETTINGS_REFERENCE } = await import('./aiToolsConfigPolicy');
     expect(POLICY_FEATURE_INLINE_SETTINGS_REFERENCE.oem_updates).toMatch(/cannot turn vendor updates on/);
     expect(POLICY_FEATURE_INLINE_SETTINGS_REFERENCE.oem_updates).toContain('windowHours: 1..8');
+  });
+
+  // #12265: Dell cannot honour a blocklist; the assistant must not be able to store one.
+  it('a Dell blocklist is refused on add and update, naming the field; the reference says so', async () => {
+    const dellBlocked = settings({ enabled: false }, { blockedUpdateIds: ['ABC12'] });
+    const added = await link(tools(), { action: 'add', featureType: 'oem_updates', inlineSettings: dellBlocked });
+    expect(added.code).toBe('oem_updates_invalid_settings');
+    expect(added.error).toContain('vendors.dell.blockedUpdateIds');
+    expect(added.error).toContain('Dell does not support blocking individual updates');
+    const map = tools();
+    mockSelectRows([{ featureType: 'oem_updates', inlineSettings: OFF }]);
+    const updated = await link(map, { action: 'update', featureLinkId: 'link-1', inlineSettings: dellBlocked });
+    expect(updated.code).toBe('oem_updates_invalid_settings');
+    expect(vi.mocked(addFeatureLink)).not.toHaveBeenCalled();
+    expect(vi.mocked(updateFeatureLink)).not.toHaveBeenCalled();
+
+    const { POLICY_FEATURE_INLINE_SETTINGS_REFERENCE, OEM_UPDATES_AI_REFUSAL_MESSAGE } = await import('./aiToolsConfigPolicy');
+    expect(POLICY_FEATURE_INLINE_SETTINGS_REFERENCE.oem_updates).toMatch(/Dell does not support blockedUpdateIds/);
+    expect(OEM_UPDATES_AI_REFUSAL_MESSAGE).toMatch(/block an update \(not on Dell\)/);
+  });
+
+  it('the inline-settings validator for oem_updates is the write schema', async () => {
+    const { VALIDATED_INLINE_SETTINGS } = await import('./aiToolsConfigPolicy');
+    const result = VALIDATED_INLINE_SETTINGS.oem_updates!.schema.safeParse(settings({ enabled: false }, { blockedUpdateIds: ['ABC12'] }));
+    expect(result.success).toBe(false);
+  });
+});
+
+// #11432: a partner-wide Wisp chat filed a create with no orgId, a person
+// approved it with step-up, and only then did the handler refuse it as
+// ambiguous. The tool now says, before any card is filed, which owner the call
+// must name, and the handler keeps the same refusal as its backstop.
+describe('manage_configuration_policy create owner, checked before filing (#11432)', () => {
+  const ORG_2 = '55555555-5555-4555-8555-555555555555';
+  const bothOrgs = [ORG_ID, ORG_2];
+  function partnerWideAuth(patch: Record<string, unknown> = {}) {
+    return {
+      ...makePartnerAuth(),
+      partnerOrgAccess: 'all',
+      accessibleOrgIds: bothOrgs,
+      canAccessOrg: (orgId: string) => bothOrgs.includes(orgId),
+      ...patch,
+    } as any;
+  }
+  function policyTool() {
+    const tools = new Map<string, any>();
+    registerConfigPolicyTools(tools);
+    return tools.get('manage_configuration_policy')!;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    enable2faState.value = true;
+    canManagePartnerWidePoliciesMock.mockReturnValue(true);
+  });
+
+  it('refuses a create with no orgId from a caller that reaches several orgs, naming both owners', () => {
+    expect(policyTool().validateBeforeFiling({ action: 'create', name: 'Baseline Monitoring' }, partnerWideAuth()))
+      .toEqual({ ok: false, error: WRITE_OWNER_AMBIGUOUS_ERROR });
+  });
+
+  it('the handler answers the same refusal and writes nothing', async () => {
+    const output = await policyTool().handler({ action: 'create', name: 'Baseline Monitoring' }, partnerWideAuth());
+    expect(JSON.parse(output)).toEqual({ error: WRITE_OWNER_AMBIGUOUS_ERROR });
+    expect(db.select).not.toHaveBeenCalled();
+    expect(createConfigPolicyMock).not.toHaveBeenCalled();
+  });
+
+  it('passes every create the handler would accept', () => {
+    const tool = policyTool();
+    expect(tool.validateBeforeFiling({ action: 'create', name: 'x', orgId: ORG_2 }, partnerWideAuth())).toEqual({ ok: true });
+    expect(tool.validateBeforeFiling({ action: 'create', name: 'x' }, makePartnerAuth())).toEqual({ ok: true });
+    expect(tool.validateBeforeFiling({ action: 'create', name: 'x' }, partnerWideAuth({ aiWriteDefaultOrgId: ORG_2 }))).toEqual({ ok: true });
+    expect(tool.validateBeforeFiling({ action: 'create', name: 'x', ownerScope: 'partner' }, partnerWideAuth())).toEqual({ ok: true });
+  });
+
+  it('refuses an orgId the caller cannot reach (the partner id is not an organization)', () => {
+    expect(policyTool().validateBeforeFiling({ action: 'create', name: 'x', orgId: PARTNER_ID }, partnerWideAuth()))
+      .toEqual({ ok: false, error: 'Access denied to this organization' });
+  });
+
+  it('refuses a partner-owned create without full partner org access, in the handler\'s own words', async () => {
+    canManagePartnerWidePoliciesMock.mockReturnValue(false);
+    const tool = policyTool();
+    const input = { action: 'create', name: 'x', ownerScope: 'partner' };
+    const verdict = tool.validateBeforeFiling(input, partnerWideAuth());
+    expect(verdict).toEqual({ ok: false, error: expect.stringContaining('full partner org access') });
+    expect(JSON.parse(await tool.handler(input, partnerWideAuth())).error).toBe(verdict.error);
+  });
+
+  it('refuses a partner-owned create from a caller with no partner', () => {
+    expect(policyTool().validateBeforeFiling({ action: 'create', name: 'x', ownerScope: 'partner' }, makeAuth()))
+      .toEqual({ ok: false, error: 'Partner-wide policies require partner scope' });
+  });
+
+  it('refuses a site-restricted caller before filing, as the handler does first', async () => {
+    // A site ceiling is an org-scope principal's (siteCeilingAccess.ts hasSiteCeiling).
+    const restricted = { ...makeAuth(), allowedSiteIds: [] } as any;
+    const input = { action: 'create', name: 'x' };
+    const verdict = policyTool().validateBeforeFiling(input, restricted);
+    expect(verdict).toEqual({ ok: false, error: expect.stringContaining('Site-restricted users') });
+    expect(JSON.parse(await policyTool().handler(input, restricted)).error).toBe(verdict.error);
+  });
+
+  it('judges only create: every other action is left to its handler', () => {
+    const tool = policyTool();
+    for (const action of ['update', 'activate', 'deactivate', 'delete']) {
+      expect(tool.validateBeforeFiling({ action, policyId: POLICY_ID }, partnerWideAuth())).toEqual({ ok: true });
+    }
+  });
+
+  it('describes orgId and ownerScope for the model, naming the partner-wide case', () => {
+    const properties = policyTool().definition.input_schema.properties;
+    expect(properties.ownerScope.description).toMatch(/partner-wide/i);
+    expect(properties.orgId.description).toMatch(/never the partner id/i);
+  });
+});
+
+// #12594: the AI tools run the same Helper branding write checks as the web API
+// (checkAddLevel on assignment, brandingWriteError on helper feature-link writes).
+describe('Helper branding write checks (#12594)', () => {
+  const ASSIGNMENT_REFUSAL =
+    'Helper branding is partner- and organization-scoped; this policy cannot take a site, device group or device assignment';
+  const LINK_REFUSAL =
+    'Helper branding is partner- and organization-scoped; remove site, device group and device assignments first';
+  const BRANDED_HELPER = { featureType: 'helper', inlineSettings: { enabled: true, branding: { displayName: 'Acme IT' } } };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(getConfigPolicy).mockReset();
+    vi.mocked(addFeatureLink).mockReset();
+    vi.mocked(updateFeatureLink).mockReset();
+    vi.mocked(listFeatureLinks).mockReset().mockResolvedValue([]);
+    vi.mocked(listAssignments).mockReset().mockResolvedValue([]);
+    assignPolicyMock.mockReset();
+    enable2faState.value = true;
+    canManagePartnerWidePoliciesMock.mockReset().mockReturnValue(true);
+    policyAccessConditionMock.mockReset().mockReturnValue(undefined);
+    validateAssignmentTargetMock.mockReset().mockResolvedValue({ valid: true });
+    authorizeAssignmentTargetMock.mockReset().mockResolvedValue({ valid: true });
+    policyEffectivelyEnablesHpCmslCollectionMock.mockReset().mockResolvedValue(false);
+    policyEffectivelyArmsOemUpdatesMock.mockReset().mockResolvedValue(false);
+  });
+
+  function tools() {
+    const map = new Map<string, any>();
+    registerConfigPolicyTools(map);
+    return map;
+  }
+
+  describe('apply_configuration_policy', () => {
+    async function apply(level: string, ownLinks: unknown[]) {
+      mockSelectRows([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Branded' }]);
+      vi.mocked(listFeatureLinks).mockResolvedValue(ownLinks as any);
+      assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+      const targetId = level === 'organization' ? ORG_ID : DEVICE_ID;
+      return JSON.parse(await tools().get('apply_configuration_policy')!.handler(
+        { configPolicyId: POLICY_ID, level, targetId },
+        makeAuth(),
+      ));
+    }
+
+    it.each(['site', 'device_group', 'device'])('refuses a %s assignment on a policy whose own helper link carries branding', async (level) => {
+      const out = await apply(level, [BRANDED_HELPER]);
+      expect(out).toEqual({ error: ASSIGNMENT_REFUSAL });
+      expect(assignPolicyMock).not.toHaveBeenCalled();
+      expect(listFeatureLinks).toHaveBeenCalledWith(POLICY_ID);
+    });
+
+    it('allows an organization assignment on a branded policy', async () => {
+      const out = await apply('organization', [BRANDED_HELPER]);
+      expect(out.success).toBe(true);
+      expect(assignPolicyMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('allows a device assignment on a policy whose helper link has no branding', async () => {
+      const out = await apply('device', [
+        { featureType: 'helper', inlineSettings: { enabled: true, branding: {} } },
+        { featureType: 'patch', inlineSettings: { branding: { displayName: 'not a helper link' } } },
+      ]);
+      expect(out.success).toBe(true);
+      expect(assignPolicyMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('checks only the policy own links: branding inherited from the parent does not refuse a device assignment', async () => {
+      const PARENT_ID = '55555555-5555-5555-5555-555555555555';
+      mockSelectRows([{ id: POLICY_ID, orgId: ORG_ID, partnerId: null, parentPolicyId: PARENT_ID, name: 'Child' }]);
+      vi.mocked(listFeatureLinks).mockImplementation((async (id: string) => (id === PARENT_ID ? [BRANDED_HELPER] : [])) as any);
+      assignPolicyMock.mockResolvedValue({ id: 'assignment-1' });
+
+      const out = JSON.parse(await tools().get('apply_configuration_policy')!.handler(
+        { configPolicyId: POLICY_ID, level: 'device', targetId: DEVICE_ID },
+        makeAuth(),
+      ));
+
+      expect(out.success).toBe(true);
+      expect(listFeatureLinks).toHaveBeenCalledWith(POLICY_ID);
+      expect(listFeatureLinks).not.toHaveBeenCalledWith(PARENT_ID);
+      expect(assignPolicyMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('manage_policy_feature_link', () => {
+    function toolWithPolicy(assignmentLevels: string[]) {
+      vi.mocked(getConfigPolicy).mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Org policy', featureLinks: [] } as any);
+      vi.mocked(listAssignments).mockResolvedValue(assignmentLevels.map((level, i) => ({ id: `a-${i}`, level })) as any);
+      vi.mocked(addFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'helper' } as any);
+      vi.mocked(updateFeatureLink).mockResolvedValue({ id: 'link-1', featureType: 'helper' } as any);
+      return tools().get('manage_policy_feature_link')!;
+    }
+
+    async function write(action: 'add' | 'update', inlineSettings: unknown, assignmentLevels: string[] = []) {
+      const tool = toolWithPolicy(assignmentLevels);
+      if (action === 'update') mockSelectRows([{ featureType: 'helper', inlineSettings: { enabled: true } }]);
+      const args = action === 'add'
+        ? { action, configPolicyId: POLICY_ID, featureType: 'helper', inlineSettings }
+        : { action, configPolicyId: POLICY_ID, featureLinkId: 'link-1', inlineSettings };
+      return JSON.parse(await tool.handler(args, makeAuth()));
+    }
+
+    const writer = (action: 'add' | 'update') => (action === 'add' ? addFeatureLink : updateFeatureLink);
+
+    describe.each(['add', 'update'] as const)('%s', (action) => {
+      it('refuses invalid branding values with the validation details', async () => {
+        const out = await write(action, { enabled: true, branding: { displayName: '', tagline: 'x' } });
+        expect(out).toEqual({ error: 'Invalid Helper branding', details: ['empty:displayName', 'unknown:tagline'] });
+        expect(writer(action)).not.toHaveBeenCalled();
+      });
+
+      it('refuses branding that is not an object', async () => {
+        const out = await write(action, { enabled: true, branding: 'Acme IT' });
+        expect(out).toEqual({ error: 'Invalid Helper branding', details: ['not-an-object'] });
+        expect(writer(action)).not.toHaveBeenCalled();
+      });
+
+      it.each(['site', 'device_group', 'device'])('refuses valid branding on a policy with a %s assignment', async (level) => {
+        const out = await write(action, BRANDED_HELPER.inlineSettings, ['organization', level]);
+        expect(out).toEqual({ error: LINK_REFUSAL });
+        expect(listAssignments).toHaveBeenCalledWith(POLICY_ID);
+        expect(writer(action)).not.toHaveBeenCalled();
+      });
+
+      it('allows valid branding on a policy with only partner and organization assignments', async () => {
+        const out = await write(action, BRANDED_HELPER.inlineSettings, ['partner', 'organization']);
+        expect(out.success).toBe(true);
+        expect(writer(action)).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([null, {}])('allows clearing branding (%j) on a policy with a device assignment', async (branding) => {
+        const out = await write(action, { enabled: true, branding }, ['device']);
+        expect(out.success).toBe(true);
+        expect(writer(action)).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });

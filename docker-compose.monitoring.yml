@@ -3,10 +3,16 @@
 #
 # Includes: Prometheus, Grafana, Alertmanager, Loki, Promtail, and DB exporters.
 # Requires the base docker-compose.yml to be running.
+#
+# Every image is digest-pinned and overridable via <SERVICE>_IMAGE_REF
+# (PROMETHEUS_, GRAFANA_, ALERTMANAGER_, LOKI_, PROMTAIL_, REDIS_EXPORTER_,
+# POSTGRES_EXPORTER_). Refresh pins deliberately: `docker buildx imagetools
+# inspect <image:tag>` for the digest, then rerun the promtool/amtool/Loki
+# config checks listed in the PR that introduced them (#7812).
 
 services:
   prometheus:
-    image: prom/prometheus:v2.52.0
+    image: ${PROMETHEUS_IMAGE_REF:-prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06}
     container_name: breeze-prometheus
     restart: unless-stopped
     command:
@@ -35,7 +41,7 @@ services:
       - breeze
 
   grafana:
-    image: grafana/grafana:10.4.5
+    image: ${GRAFANA_IMAGE_REF:-grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101}
     container_name: breeze-grafana
     restart: unless-stopped
     environment:
@@ -64,7 +70,7 @@ services:
       - breeze
 
   alertmanager:
-    image: prom/alertmanager:v0.27.0
+    image: ${ALERTMANAGER_IMAGE_REF:-prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36}
     container_name: breeze-alertmanager
     restart: unless-stopped
     command:
@@ -85,7 +91,7 @@ services:
       - breeze
 
   loki:
-    image: grafana/loki:2.9.8
+    image: ${LOKI_IMAGE_REF:-grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e}
     container_name: breeze-loki
     restart: unless-stopped
     command: -config.file=/etc/loki/config.yml
@@ -104,7 +110,7 @@ services:
       - breeze
 
   promtail:
-    image: grafana/promtail:2.9.8
+    image: ${PROMTAIL_IMAGE_REF:-grafana/promtail:3.6.11@sha256:a761cb834cfaeee29745440d4884d6748f0a08d8f68928db1d707018c1dcfbe9}
     container_name: breeze-promtail
     restart: unless-stopped
     command: -config.file=/etc/promtail/config.yml
@@ -119,7 +125,7 @@ services:
       - breeze
 
   redis-exporter:
-    image: oliver006/redis_exporter:v1.61.0
+    image: ${REDIS_EXPORTER_IMAGE_REF:-oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad}
     container_name: breeze-redis-exporter
     restart: unless-stopped
     command: >
@@ -136,7 +142,7 @@ services:
       - breeze
 
   postgres-exporter:
-    image: prometheuscommunity/postgres-exporter:v0.15.0
+    image: ${POSTGRES_EXPORTER_IMAGE_REF:-prometheuscommunity/postgres-exporter:v0.21.1@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7}
     container_name: breeze-postgres-exporter
     restart: unless-stopped
     # No hard `depends_on: postgres` here on purpose: this overlay must compose

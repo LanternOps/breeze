@@ -12,11 +12,18 @@ import {
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
+import { useFeatureReadOnly } from "./featureEditing";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
 import InlineEntityPicker from "./InlineEntityPicker";
 import TimezoneSelect from "@/components/shared/TimezoneSelect";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import {
+  POLICY_AUTOMATION_EVENT_TYPES,
+  type PolicyAutomationEventType,
+} from "@breeze/shared";
 type TriggerType = "schedule" | "event" | "manual";
 type ActionType =
   | "run_script"
@@ -147,32 +154,24 @@ const cronPresets = [
     value: "0 0 * * 0",
   },
 ];
-const eventTypes = [
-  {
-    value: "device.offline",
-    labelKey: "configurationPolicies.featureTabs.automationTab.deviceOffline",
-  },
-  {
-    value: "device.online",
-    labelKey: "configurationPolicies.featureTabs.automationTab.deviceOnline",
-  },
-  {
-    value: "alert.triggered",
-    labelKey: "configurationPolicies.featureTabs.automationTab.alertTriggered",
-  },
-  {
-    value: "alert.resolved",
-    labelKey: "configurationPolicies.featureTabs.automationTab.alertResolved",
-  },
-  {
-    value: "compliance.failed",
-    labelKey: "configurationPolicies.featureTabs.automationTab.complianceFailed",
-  },
-  {
-    value: "patch.available",
-    labelKey: "configurationPolicies.featureTabs.automationTab.patchAvailable",
-  },
-];
+// Offered event types come from the shared published-only list (#12710); the
+// Record type makes a new entry there fail to compile until it has a label.
+const eventTypeLabelKeys: Record<PolicyAutomationEventType, string> = {
+  "device.offline":
+    "configurationPolicies.featureTabs.automationTab.deviceOffline",
+  "device.online":
+    "configurationPolicies.featureTabs.automationTab.deviceOnline",
+  "device.enrolled":
+    "configurationPolicies.featureTabs.automationTab.deviceEnrolled",
+  "alert.triggered":
+    "configurationPolicies.featureTabs.automationTab.alertTriggered",
+  "alert.resolved":
+    "configurationPolicies.featureTabs.automationTab.alertResolved",
+};
+const eventTypes = POLICY_AUTOMATION_EVENT_TYPES.map((value) => ({
+  value,
+  labelKey: eventTypeLabelKeys[value],
+}));
 function normalizeItem(item: AutomationItem): AutomationItem {
   if (!Array.isArray(item.actions))
     return { ...item, actions: [...defaultItem.actions] };
@@ -209,17 +208,20 @@ export default function AutomationTab({
   policyId,
   existingLink,
   onLinkChanged,
-  linkedPolicyId,
   parentLink,
 }: FeatureTabProps) {
   const { t } = useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const [items, setItems] = useState<AutomationItem[]>(() =>
     loadItems(effectiveLink),
   );
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
+  // A read-only viewer's body sits in a disabled fieldset, so the expand toggle
+  // cannot be pressed: show every automation's details unconditionally (#12469).
+  const readOnly = useFeatureReadOnly();
   const nameInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     setItems(loadItems(existingLink ?? parentLink));
@@ -318,15 +320,6 @@ export default function AutomationTab({
     const ok = await remove(existingLink.id);
     if (ok) onLinkChanged(null, "automation");
   };
-  const handleOverride = async () => {
-    clearError();
-    const result = await save(null, {
-      featureType: "automation",
-      featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
-      inlineSettings: { items },
-    });
-    if (result) onLinkChanged(result, "automation");
-  };
   const handleRevert = async () => {
     if (!existingLink) return;
     const ok = await remove(existingLink.id);
@@ -342,14 +335,9 @@ export default function AutomationTab({
       saving={saving}
       error={error}
       onSave={handleSave}
-      onRemove={existingLink && !linkedPolicyId ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleOverride : undefined}
-      onRevert={
-        !isInherited && !!linkedPolicyId && !!existingLink
-          ? handleRevert
-          : undefined
-      }
+      {...change.shellProps}
     >
       {/* Header */}
       <div className="flex items-center justify-between">
@@ -402,7 +390,7 @@ export default function AutomationTab({
       {/* Item cards */}
       <div className="mt-3 space-y-2">
         {items.map((item, index) => {
-          const isExpanded = expandedIndex === index;
+          const isExpanded = readOnly || expandedIndex === index;
           return (
             <div key={index} className="rounded-md border bg-muted/10">
               {/* Collapsed header.
@@ -624,6 +612,12 @@ export default function AutomationTab({
                             "policies:configurationPolicies.featureTabs.automationTab.selectEvent",
                           )}
                         </option>
+                        {item.eventType &&
+                          !eventTypes.some((e) => e.value === item.eventType) && (
+                            <option value={item.eventType}>
+                              {item.eventType}
+                            </option>
+                          )}
                         {eventTypes.map((e) => (
                           <option key={e.value} value={e.value}>
                             {t(/* i18n-dynamic */ e.labelKey)}

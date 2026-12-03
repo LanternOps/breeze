@@ -20,7 +20,25 @@ describe('listWispConcerns', () => {
   it('requests grantId and status and returns concerns', async () => {
     const out = await listWispConcerns('g1', ['open', 'snoozed']);
     expect(fetchWithAuth).toHaveBeenCalledWith('/wisp/concerns?grantId=g1&status=open,snoozed');
-    expect(out).toEqual([{ id: 'c1' }]);
+    expect(out).toEqual([{ id: 'c1', proposal: null }]);
+  });
+  it('#12956: reads each concern proposal through its parser; a malformed one is none, a good one keeps every field', async () => {
+    const proposal = {
+      intentId: '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01', state: 'refused', actionName: 'manage_services',
+      targetSummary: 'Target not resolved', actionLabel: 'Manage services: restart', decidedBy: null, refusal: 'target_not_in_org', at: '2026-12-01T08:00:00.000Z',
+      verification: null, notRun: null, attempt: { phase: 'withdrawn', reason: 'grant:paused' },
+    };
+    fetchWithAuth.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ concerns: [{ id: 'c1', proposal }, { id: 'c2', proposal: { state: 'teleported' } }, { id: 'c3' }] }),
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const out = await listWispConcerns('g1');
+    expect(out.map((c) => c.proposal)).toEqual([proposal, null, null]);
+    // Only the unreadable one is reported; an absent proposal is ordinary.
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('unreadable concern proposal'), { concernId: 'c2' });
+    warn.mockRestore();
   });
   it('crossOrg skips the switcher orgId injection (the thread page lists the whole grant)', async () => {
     await listWispConcerns('g1', ['open'], { crossOrg: true });

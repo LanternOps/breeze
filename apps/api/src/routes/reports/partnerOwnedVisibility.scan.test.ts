@@ -266,6 +266,7 @@ const SITE_ALLOWLIST: SiteAllowlist = new Map<string, Map<string, AllowEntry>>([
     ['claimDelivery', pinned(1, 'system-context delivery CAS by delivery id for the narrative delivery pass / reconciler; no caller-supplied visibility', AUD_SYSTEM)],
     ['settleDelivery', pinned(1, 'system-context delivery settle by delivery id for the narrative delivery pass / reconciler; no caller-supplied visibility', AUD_SYSTEM)],
     ['recordTransientGateFailure', pinned(1, 'system-context delivery update by delivery id for the narrative delivery pass; no caller-supplied visibility', AUD_SYSTEM)],
+    ['releaseHeldDelivery', pinned(1, 'system-context held-send release (claimed -> pending) by delivery id for the narrative delivery pass (#12249); no caller-supplied visibility', AUD_SYSTEM)],
     ['listPendingDeliveriesForRun', pinned(1, 'system-context read for the narrative delivery pass over ONE run it is delivering; nothing is shown to a caller', AUD_SYSTEM)],
     ['listUnsettledDeliveries', pinned(1, 'system-context reconciler scan; the reconciler settles partner-owned runs as failed and shows nothing to a caller', AUD_SYSTEM)],
     ['query', pinned(1, 'summarizeDeliveries\' count query: keyed on a run id its caller already authorized (aiAgents run detail pins the run to the agent run\'s org; the delivery pass runs in system context)', AUD_SYSTEM)],
@@ -314,6 +315,10 @@ const SITE_ALLOWLIST: SiteAllowlist = new Map<string, Map<string, AllowEntry>>([
     ['rehomeReportChildrenThenDelete', pinned(12, 'org merge (platform admin, system context): every statement keys on t.org_id = <loser> and s.org_id = <survivor>; a partner-owned definition has org_id NULL and is never re-homed, deduplicated or deleted', AUD_SYSTEM)],
     ['archiveCollidingSeriesChildren', pinned(8, 'org merge (platform admin, system context): every statement keys on t.org_id = <loser> and s.org_id = <survivor> with series_id IS NOT NULL; series children are org-owned (reports_series_child_shape_chk), so a partner-owned definition is never archived or joined', AUD_SYSTEM)],
     ['reports', pinned(1, 'org merge preview counter: SELECT count(*) FROM reports t WHERE t.org_id = <loser> — a NULL-org partner-owned row never matches, and only a count is returned to the admin', AUD_SYSTEM)],
+  ])],
+  // Report-run retention (#4342 W5): system-context nightly sweep, never a caller read.
+  ['src/jobs/historyRetention/runHistory.ts', new Map([
+    ['where', pinned(1, 'REPORT_RUN_RETENTION_TARGET predicate, run by retentionBatch in system context (report-only until REPORT_RUN_RETENTION_ENFORCE): the one raw site is the keep-newest probe FROM report_runs n WHERE n.report_id = report_runs.report_id, so it only compares runs of the SAME definition and never crosses owners; it reads no org_id or partner_id, so partner-owned (NULL-org) and org-owned runs age out under one window, and only a count / the expired rows leave the job', AUD_SYSTEM)],
   ])],
 ]);
 
@@ -877,7 +882,11 @@ describe('partner-owned report visibility is mechanical (#3198 W01, per-site sin
 
   it('finds raw-SQL sites in template text (guards against a vacuous raw arm)', () => {
     const raw = files.flatMap((f) => querySiteMatches(code(f)).filter((h) => h.text.startsWith('sql`')).map(() => rel(f)));
-    expect(new Set(raw)).toEqual(new Set(['src/services/orgMergeCustomExecutors.ts', 'src/services/reportSeries/reconcile.ts']));
+    expect(new Set(raw)).toEqual(new Set([
+      'src/jobs/historyRetention/runHistory.ts',
+      'src/services/orgMergeCustomExecutors.ts',
+      'src/services/reportSeries/reconcile.ts',
+    ]));
   });
 
   it('every guard entrypoint reaches the helper', () => {

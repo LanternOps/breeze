@@ -1,3 +1,5 @@
+import type { AssessmentAutonomyLevel, AssessmentAutonomyTermName } from './wispAutonomy';
+
 export const AI_AGENT_KINDS = ['triage', 'patch', 'helpdesk', 'designer', 'research', 'troubleshoot'] as const;
 export type AiAgentKind = (typeof AI_AGENT_KINDS)[number];
 
@@ -231,6 +233,32 @@ export interface AiAgentLimits {
   analysisMaxStepTimeoutSeconds: number;
   analysisMaxStepsPerRun: number;
   /**
+   * W02 analysis sessions: the device cap on a `site`/`org` frame expanded at
+   * admission. A `devices` scope stays under `analysisMaxInputDevicesPerRun`;
+   * only a frame (a whole site or org the run reasons over) may be this wide.
+   * Merged with `min` (an org may tighten, never loosen, a partner cap).
+   * Snapshot v17.
+   */
+  analysisMaxFrameDevices: number;
+  /**
+   * W03 analysis sessions: the longest continuation chain, counted in links
+   * from the root run (a root is depth 0). Enforced at analysis admission
+   * under the org-wide analysis-compute lock. Merged with `min` (the default
+   * in `effectivePolicy.ts mergeLimits`): an org may tighten, never loosen,
+   * a partner ceiling. Snapshot v18.
+   */
+  analysisMaxChainDepth: number;
+  /**
+   * W03: the most runs one chain may hold in total (root plus continuations).
+   * Same enforcement point and `min` merge as `analysisMaxChainDepth`. v18.
+   */
+  analysisMaxChainRuns: number;
+  /**
+   * W03: the most a whole chain may spend, in cents, summed over its runs.
+   * Same enforcement point and `min` merge as `analysisMaxChainDepth`. v18.
+   */
+  analysisMaxChainBudgetCents: number;
+  /**
    * #4442 W05 — hard per-OCCURRENCE cap on how many distinct devices one
    * sweep may touch unattended. Merged with `min` (the default), so an org
    * may tighten it and never widen it. Default 3: a genuine canary, not a
@@ -365,6 +393,10 @@ export const AI_AGENT_LIMIT_DEFAULTS: Readonly<AiAgentLimits> = Object.freeze({
   analysisMaxConcurrentRuns: 2,
   analysisMaxStepTimeoutSeconds: 300,
   analysisMaxStepsPerRun: 40,
+  analysisMaxFrameDevices: 1000,
+  analysisMaxChainDepth: 8,
+  analysisMaxChainRuns: 12,
+  analysisMaxChainBudgetCents: 600,
   // Sweep act-mode caps (#4442 W05) — see
   // AiAgentLimits.maxUnattendedDevicesPerSweep's docstring.
   // maxUnattendedDevicesPerSweep merges with min (the default);
@@ -388,6 +420,69 @@ export const AI_AGENT_LIMIT_DEFAULTS: Readonly<AiAgentLimits> = Object.freeze({
   researchQuickBudgetCentsPerRun: 5,
   researchDeepBudgetCentsPerRun: 25,
 });
+
+/**
+ * #12950 — the share of an agent's effective `maxBudgetCentsPerDay` that ONE
+ * high-volume run shape may spend in a UTC day (per agent, per org).
+ *
+ * Every profile already has its own concurrency and rate caps, but the daily
+ * spend cap is one pot. At the shipped defaults a single burst of alert
+ * verdicts, of alert-started full triage or of Wisp assessments could fill it
+ * alone, and every other run of the agent in that org was refused
+ * `agent_daily_budget_exceeded` until UTC midnight. Capping each of the three
+ * at 40% means two of them at their limit still leave 20% of the day for
+ * everything else (the third capped type included). The shares reserve
+ * nothing: the three together can still reach the total, which is unchanged
+ * and still refuses every run at 100%. Admission checks the share before a
+ * run, and a run's cost lands when it settles, so runs already in flight can
+ * carry a type a little past its share (the total behaves the same way).
+ *
+ * A constant, deliberately NOT an `AiAgentLimits` field: no policy snapshot
+ * version, validator, merge rule or settings control. It follows the
+ * EFFECTIVE daily cap, so raising that cap raises every share with it.
+ */
+export const AI_AGENT_DAILY_BUDGET_SHARE_PERCENT = 40;
+
+export const AI_AGENT_DAILY_BUDGET_SHARE_BUCKETS = ['verdict', 'alert_triage', 'assessment'] as const;
+export type AiAgentDailyBudgetShareBucket = (typeof AI_AGENT_DAILY_BUDGET_SHARE_BUCKETS)[number];
+
+/**
+ * Which runs each share counts. `triggerKind: null` means every trigger kind.
+ * `alert_triage` is the default `full` profile started by an alert: the
+ * `ai_triage` automation action and AI Operator task runs whose task came
+ * from an alert. Manual and anomaly runs also use `full` and are NOT capped.
+ * Admission builds its SQL from this table and `dailyBudgetShareBucket`
+ * reads it, so the two cannot disagree.
+ */
+export const AI_AGENT_DAILY_BUDGET_SHARE_SCOPES: Readonly<Record<
+  AiAgentDailyBudgetShareBucket,
+  { profile: AiAgentRunProfile; triggerKind: AiAgentTriggerKind | null }
+>> = Object.freeze({
+  verdict: { profile: 'verdict', triggerKind: null },
+  alert_triage: { profile: 'full', triggerKind: 'alert' },
+  assessment: { profile: 'assessment', triggerKind: null },
+});
+
+/** The share a run counts against, or null when only the total cap applies. */
+export function dailyBudgetShareBucket(
+  profile: AiAgentRunProfile,
+  triggerKind: AiAgentTriggerKind,
+): AiAgentDailyBudgetShareBucket | null {
+  for (const bucket of AI_AGENT_DAILY_BUDGET_SHARE_BUCKETS) {
+    const scope = AI_AGENT_DAILY_BUDGET_SHARE_SCOPES[bucket];
+    if (scope.profile === profile && (scope.triggerKind === null || scope.triggerKind === triggerKind)) return bucket;
+  }
+  return null;
+}
+
+/**
+ * True when a share has spent at or above its percentage of the daily cap.
+ * Compared in integers (`spent * 100 >= cap * percent`), so a small cap is
+ * never rounded down to a share of zero.
+ */
+export function isAtDailyBudgetShare(spentCents: number, maxBudgetCentsPerDay: number): boolean {
+  return spentCents * 100 >= maxBudgetCentsPerDay * AI_AGENT_DAILY_BUDGET_SHARE_PERCENT;
+}
 
 export interface AiAgentTriggers {
   alertSeverities: Array<'critical' | 'high' | 'medium' | 'low' | 'info'>;
@@ -601,6 +696,18 @@ export interface AiAgentActAssets {
    * "authorizes nothing" (`?? []`), never throw on its absence.
    */
   supervisedActionKeys?: string[];
+  /**
+   * W03b (C6): whether Wisp may restart services unattended for orgs under
+   * this policy. Effective value = partner AND org; absent = off. Separate
+   * from `mode` and `supervisedActionKeys`: it never widens either.
+   */
+  wispActAllowed?: boolean;
+  /**
+   * W03b (C6): the literal service names Wisp may restart unattended.
+   * Effective value = the intersection of the partner and org lists; absent =
+   * empty (nothing). Separate from `mode` and `supervisedActionKeys`.
+   */
+  wispRestartServiceNames?: string[];
 }
 
 /** The policy fields that the resolver merges (everything on ai_agents that governs a run). */
@@ -746,17 +853,55 @@ export type AiAgentPolicyProvenance = Record<keyof AiAgentPolicy, 'partner' | 'o
  * v16 (AI Suggested Fixes W2): the seven research-profile limits. Same rule as
  * every prior bump: a v1-v15 in-flight run's snapshot lacks them and MUST still
  * execute; read sites fall back to `AI_AGENT_LIMIT_DEFAULTS`.
+ *
+ * v17 (W02 analysis sessions): `analysisMaxFrameDevices` - see
+ * `AiAgentLimits.analysisMaxFrameDevices`'s docstring. Same rule as every
+ * prior bump: a v1-v16 in-flight run's snapshot lacks it and MUST still
+ * execute; read sites fall back to `AI_AGENT_LIMIT_DEFAULTS`.
+ *
+ * v18 (W03 analysis sessions): `analysisMaxChainDepth`, `analysisMaxChainRuns`,
+ * `analysisMaxChainBudgetCents` - see the `AiAgentLimits` docstrings. Same rule
+ * as every prior bump: a v1-v17 in-flight run's snapshot lacks them and MUST
+ * still execute; read sites fall back to `AI_AGENT_LIMIT_DEFAULTS`.
  */
-export const AI_AGENT_POLICY_SNAPSHOT_VERSION = 16 as const;
+export const AI_AGENT_POLICY_SNAPSHOT_VERSION = 18 as const;
 
 export interface AiAgentPolicySnapshot {
-  /** 1 (pre-maxActionsPerRun), 2 (pre-maxPolicyDecisionsPerDay), 3 (pre-maxConsecutiveFailures), 4 (pre-verdict-limits), 5 (pre-sweep-limits), 6 (pre-narrative-limits), 7 (pre-triage-limits), 8 (pre-promoteThreshold), 9 (pre-design-limits), 10 (pre-patch-limits), 11 (pre-analysis-limits), 12 (pre-sweep-act-limits), 13 (pre-design-wall-clock), 14 (pre-task-limits), 15 (pre-research-limits), or 16 (current). Read sites must tolerate all sixteen. */
-  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
+  /** 1 (pre-maxActionsPerRun), 2 (pre-maxPolicyDecisionsPerDay), 3 (pre-maxConsecutiveFailures), 4 (pre-verdict-limits), 5 (pre-sweep-limits), 6 (pre-narrative-limits), 7 (pre-triage-limits), 8 (pre-promoteThreshold), 9 (pre-design-limits), 10 (pre-patch-limits), 11 (pre-analysis-limits), 12 (pre-sweep-act-limits), 13 (pre-design-wall-clock), 14 (pre-task-limits), 15 (pre-research-limits), 16 (pre-frame-limit), 17 (pre-chain-limits), or 18 (current). Read sites must tolerate all eighteen. */
+  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18;
   agentId: string;
   kind: AiAgentKind;
   effective: AiAgentPolicy;
   provenance: AiAgentPolicyProvenance;
   resolvedAt: string;
+  /**
+   * Wisp autonomy ladder (#12956) — the assessment autonomy level this run
+   * was admitted at, resolved once at admission from the grant ceiling
+   * (`resolveAssessmentAutonomy` in apps/api/src/services/wisp/
+   * assessmentAutonomy.ts). Stamped on `profile = 'assessment'` runs only;
+   * no other profile carries the key.
+   *
+   * Optional, and `AI_AGENT_POLICY_SNAPSHOT_VERSION` is NOT bumped for it —
+   * same precedent as `AiAgentActAssets.supervisedActionKeys`: an assessment
+   * enqueued before this deploy has no such key, and every read site must
+   * treat its absence as `'ask'`, never throw on it.
+   */
+  wispAssessmentAutonomy?: AiAgentSnapshotAssessmentAutonomy;
+}
+
+/**
+ * The stored shape of `AiAgentPolicySnapshot.wispAssessmentAutonomy`. It
+ * mirrors the API's `AssessmentAutonomyResolution` structurally (that type
+ * lives with its resolver in the API, which shared cannot import). Both take
+ * their terms from `ASSESSMENT_AUTONOMY_TERMS`, and the API assigns a
+ * resolution straight into this field.
+ */
+export interface AiAgentSnapshotAssessmentAutonomy {
+  level: AssessmentAutonomyLevel;
+  /** The resolver term that held `level` below the grant's live level; null when none did. */
+  limitedBy: AssessmentAutonomyTermName | null;
+  /** Stable machine code, at most `ASSESSMENT_AUTONOMY_REASON_MAX` chars, e.g. 'grant_live:ask'. */
+  reason: string;
 }
 
 /**
@@ -818,6 +963,34 @@ export interface AiAgentRunSkipSummaryDto {
   total: number;
   /** Highest count first. */
   reasons: AiAgentRunSkipReasonSummaryDto[];
+}
+
+/**
+ * #12347 — one open (org, agent) circuit, as the agents LIST route reports it.
+ * `openedReason` is server-built from machine tokens only (the threshold and
+ * the triggering run's allowlisted error code), never from run output.
+ */
+export interface AiAgentOpenCircuitDto {
+  orgId: string;
+  orgName: string;
+  /** ISO-8601; null only for a row opened by something that set no time. */
+  openedAt: string | null;
+  openedReason: string | null;
+  consecutiveFailures: number;
+}
+
+/**
+ * #12950 — what one agent has spent in one org since UTC midnight, as the
+ * agents LIST route reports it: the total its `maxBudgetCentsPerDay` is
+ * checked against, split into the three capped shares
+ * (`AI_AGENT_DAILY_BUDGET_SHARE_SCOPES`) and `other` (every run only the
+ * total holds). Whole cents; the four parts sum to `totalCents`.
+ */
+export interface AiAgentSpendTodayDto {
+  orgId: string;
+  orgName: string;
+  totalCents: number;
+  byShare: Record<AiAgentDailyBudgetShareBucket | 'other', number>;
 }
 
 /**
@@ -909,6 +1082,24 @@ export interface AiAgentDto {
    * (only the list route computes it). Additive — no DTO version bump.
    */
   nextOccurrenceAt?: string | null;
+  /**
+   * #12347 — every org in which this agent's circuit breaker is currently
+   * OPEN (admission refuses its runs there with `circuit_open` until a human
+   * resets it), limited to orgs this caller can see. Empty when none is open.
+   * Optional because only the list route computes it: absent means "not
+   * reported" (another route, an older server), never "all closed".
+   */
+  openCircuits?: AiAgentOpenCircuitDto[];
+  /**
+   * #12950 — this agent's spend today (UTC) in each org this caller can see
+   * where it has spent anything, split by daily-budget share, so a refused
+   * run can be traced to the run shape that used the day's budget. Read-only;
+   * no setting. Optional because only the list route computes it, and it is
+   * not reported to a site-restricted caller (the org-wide sum includes runs
+   * they may not see): absent means "not reported", empty means "nothing
+   * spent today".
+   */
+  spendToday?: AiAgentSpendTodayDto[];
   /**
    * Whether `resolveEffectiveAgentInner` would treat this row as effective
    * (#4170) — always `true` for a partner-wide row (`allOrgs`), since it IS

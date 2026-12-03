@@ -1,13 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 
 let stored: Record<string, unknown> | null = null;
+// Returns only the columns the query selects, as Postgres would, so a column
+// dropped from the select (e.g. `goal`, #11979) fails the toEqual below.
+const project = (row: Record<string, unknown>, columns: Record<string, unknown>) =>
+  Object.fromEntries(Object.keys(columns).filter((k) => k in row).map((k) => [k, row[k]]));
 vi.mock('../../db', () => ({
-  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => (stored ? [stored] : []) }) }) }) },
+  db: {
+    select: (columns: Record<string, unknown>) => ({
+      from: () => ({ where: () => ({ limit: async () => (stored ? [project(stored, columns)] : []) }) }),
+    }),
+  },
   withSystemDbAccessContext: <T,>(fn: () => Promise<T>) => fn(),
   runOutsideDbContext: <T,>(fn: () => T) => fn(),
 }));
+const scopeMock = vi.hoisted(() => vi.fn(async (_auth: unknown, _orgId: string, _ids: unknown): Promise<string[] | null> => null));
+vi.mock('../aiToolsSiteScope', () => ({ scopeDeviceIdsToCaller: scopeMock }));
+vi.mock('../aiToolDbContext', () => ({ inToolDbPhase: (_auth: unknown, fn: () => unknown) => fn() }));
 import {
-  loadProposalGuardrailContext, loadProposalGuardrailContextInReach, resolveProposalOrgInReach,
+  loadProposalGuardrailContext, loadProposalGuardrailContextForCaller, loadProposalGuardrailContextInReach, resolveProposalOrgInReach,
 } from './guardrailContext';
 
 describe('loadProposalGuardrailContext', () => {
@@ -16,9 +27,13 @@ describe('loadProposalGuardrailContext', () => {
   });
 
   it('returns the persisted risk tier and strict hits for a same-org proposal', async () => {
-    stored = { id: 'p1', orgId: 'org-1', status: 'reviewed', riskTier: 'medium', strictHits: ['PowerShell HKLM modification'] };
+    stored = {
+      id: 'p1', orgId: 'org-1', status: 'reviewed', riskTier: 'medium', strictHits: ['PowerShell HKLM modification'],
+      goal: 'Clear the print spooler queue',
+    };
+    // #11979: the goal is what names the script on the approval headline.
     await expect(loadProposalGuardrailContext({ proposalId: 'p1' }, 'org-1')).resolves.toEqual({
-      proposal: { riskTier: 'medium', strictHits: ['PowerShell HKLM modification'] },
+      proposal: { riskTier: 'medium', strictHits: ['PowerShell HKLM modification'], goal: 'Clear the print spooler queue' },
     });
   });
 
@@ -124,5 +139,47 @@ describe('resolveProposalOrgInReach', () => {
   it('returns null for a missing proposal', async () => {
     stored = null;
     await expect(resolveProposalOrgInReach('p1', reach('org-1'))).resolves.toBeNull();
+  });
+});
+
+describe('loadProposalGuardrailContextForCaller (MCP: org reach plus site and device axes)', () => {
+  const auth = (orgs: string[]) => ({ canAccessOrg: (id: string) => orgs.includes(id) }) as never;
+  const reviewed = { id: 'p1', orgId: 'org-1', status: 'reviewed', riskTier: 'low', strictHits: [], targetDeviceIds: ['d-b'] };
+
+  it('returns the context and org for an unrestricted caller in reach', async () => {
+    stored = reviewed;
+    scopeMock.mockResolvedValueOnce(null);
+    await expect(loadProposalGuardrailContextForCaller({ proposalId: 'p1' }, auth(['org-1']))).resolves.toEqual({
+      context: { proposal: { riskTier: 'low', strictHits: [] } }, proposalOrgId: 'org-1',
+    });
+  });
+
+  it.each([
+    ['reviewed', reviewed],
+    ['pending', { ...reviewed, status: 'proposed', riskTier: null }],
+    ['failed', { ...reviewed, status: 'scan_rejected', riskTier: null }],
+  ])('collapses a %s proposal targeting none of a restricted caller\'s devices into proposal_not_found', async (_label, row) => {
+    stored = row as Record<string, unknown>;
+    scopeMock.mockResolvedValueOnce([]);
+    await expect(loadProposalGuardrailContextForCaller({ proposalId: 'p1' }, auth(['org-1']))).resolves.toEqual({
+      context: { proposalDenyReason: 'proposal_not_found' }, proposalOrgId: null,
+    });
+    expect(scopeMock).toHaveBeenLastCalledWith(expect.anything(), 'org-1', ['d-b']);
+  });
+
+  it('keeps the context when the restricted caller can see a target device', async () => {
+    stored = reviewed;
+    scopeMock.mockResolvedValueOnce(['d-b']);
+    const out = await loadProposalGuardrailContextForCaller({ proposalId: 'p1' }, auth(['org-1']));
+    expect(out.proposalOrgId).toBe('org-1');
+  });
+
+  it('never consults the site axis for a proposal outside org reach', async () => {
+    stored = { ...reviewed, orgId: 'org-2' };
+    scopeMock.mockClear();
+    await expect(loadProposalGuardrailContextForCaller({ proposalId: 'p1' }, auth(['org-1']))).resolves.toEqual({
+      context: { proposalDenyReason: 'proposal_not_found' }, proposalOrgId: null,
+    });
+    expect(scopeMock).not.toHaveBeenCalled();
   });
 });

@@ -29,14 +29,24 @@ on:
   # `ci-success` is the only reporter.
   pull_request:
     branches: [main]
+  # The thin merge queue's backstop (W05, #10749): the full suite on main once a
+  # day. A scheduled run has no diff, so `changes` takes the full-suite path, and
+  # it reads no queue selection, so nothing is thinned whatever CI_THIN_QUEUE
+  # says. A red nightly opens the `ci-red` issue through main-red-alert. GitHub
+  # can delay or drop a scheduled run, so "a completed scheduled run on main in
+  # the last 30 h" is checked separately (docs/agents/testing.md).
+  schedule:
+    - cron: '17 6 * * *'
 
+# The nightly gets its own group, so it and a manual dispatch on main never
+# cancel each other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
   cancel-in-progress: true
 
 env:
   PNPM_VERSION: '10.34.5'
-  GO_VERSION: '1.26.10'
+  GO_VERSION: '1.26.11'
 
 # SR-007: least-privilege default. CI runs on every PR (including forks) and
 # only needs to read the repo. Any job needing more must opt in per-job.
@@ -89,8 +99,16 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
-      selection_mode: ${{ steps.queue_shadow.outputs.selection_mode || (github.event_name == 'pull_request' && 'pr' || 'full') }}
-      selection_reason: ${{ steps.queue_shadow.outputs.selection_reason || (steps.queue_shadow.outcome == 'failure' && 'shadow_step_failed') || '' }}
+      selection_mode: ${{ steps.queue_thin.outputs.selection_mode || (github.event_name == 'pull_request' && 'pr' || 'full') }}
+      selection_reason: ${{ steps.queue_thin.outputs.selection_reason || (steps.queue_thin.outcome == 'failure' && 'thin_step_failed') || '' }}
+      # W05 (#10749): the jobs the pinned CI Gate's selection lets this queue entry
+      # skip, as ",a,b,", or '' (skip nothing). Only the 27 thinnable jobs read it, each
+      # for its own id, and CI Success counts a listed job that was skipped as
+      # satisfied. Empty on every PR, on a failed or skipped step, when the
+      # CI_THIN_QUEUE repository variable is unset or `off`, and whenever the gate's
+      # published selection is not `mode=thin` (the gate publishes that only under
+      # `enforce`; an entry already running when the variable flips keeps its list).
+      thin_skip: ${{ steps.queue_thin.outputs.thin_skip }}
       code: ${{ steps.classify.outputs.code }}
       docs: ${{ steps.classify.outputs.docs }}
       agent: ${{ steps.classify.outputs.agent }}
@@ -115,6 +133,10 @@ jobs:
       # any code change, so the queue always runs the full integration suite.
       # Fail-safe like the rest: anything unresolvable turns it on.
       integration: ${{ steps.classify.outputs.integration }}
+      # Named integration suites the PR's change selects (W07b2, #10751): `all`
+      # or a comma list. Shadow: integration-test logs it, every file still runs.
+      # `all` for every other event, and whenever the step fails.
+      integration_suites: ${{ steps.suites.outputs.integration_suites || 'all' }}
       # Docs-only PRs can break tests reading docs by path; the map declares them.
       # path_readers=true with an empty reader_tests list runs every mapped test.
       path_readers: ${{ steps.classify.outputs.path_readers }}
@@ -187,20 +209,66 @@ jobs:
           fi
           printf '%s\n' "${classified}" | tee -a "${GITHUB_OUTPUT}"
 
-      - name: Queue selection shadow
-        id: queue_shadow
+      - name: Integration suite selection (shadow)
+        # W07b2 (#10751): the named integration suites this PR selects, from
+        # the same PR files list the classifier gates `integration` on (the PR
+        # checkout is shallow, so no git diff). Shadow only: integration-test
+        # logs what it would run and still runs every file. Fails open: any
+        # error is `all`, and continue-on-error keeps this job's result to the
+        # classifier. Layout is load-bearing: the classifier tests extract the
+        # text up to the job's second `run: |` (so `run` precedes `env` here),
+        # and queue-selection.test pins the CI Gate's selection read as the job's
+        # last step.
+        id: suites
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          set -uo pipefail
+          suites=all
+          if ! files=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)'); then
+            echo "::warning title=Integration suites::Cannot list the PR's files, so every suite is selected."
+          elif (( $(printf '%s\n' "${files}" | wc -l) >= 3000 )); then
+            # The PR files API stops at 3000 files without saying so; a
+            # truncated list could select a subset.
+            echo "::warning title=Integration suites::The PR lists 3000 or more paths, the files API's cap, so every suite is selected."
+          elif ! suites=$(printf '%s\n' "${files}" | node .github/scripts/integration-suites.mjs select); then
+            echo "::warning title=Integration suites::The selector failed, so every suite is selected."
+            suites=all
+          fi
+          # Only a well-formed value reaches GITHUB_OUTPUT.
+          if [[ ! "${suites}" =~ ^(all|[a-z][a-z0-9-]*(,[a-z][a-z0-9-]*)*)$ ]]; then
+            echo "::warning title=Integration suites::The selector printed an invalid value, so every suite is selected."
+            suites=all
+          fi
+          echo "integration_suites=${suites}" | tee -a "${GITHUB_OUTPUT}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+
+      - name: Read the CI Gate's queue selection (W05)
+        # W05 (#10749): the pinned CI Gate decides which jobs this entry may skip and
+        # publishes it as an artifact; this reads it into `thin_skip`. Advice only: the
+        # gate judges the entry against its own copy, so a wrong read can only skip a
+        # job the gate still requires, which ejects the entry. Any doubt (kill switch
+        # off, no pinned gate run in 60 s, no selection in 180 s, a selection for
+        # another entry) is '' and runs everything. Replaces W04's candidate-side
+        # shadow, whose line the gate now logs (`ci-gate-selection:`).
+        id: queue_thin
         if: github.event_name == 'merge_group'
         continue-on-error: true
         timeout-minutes: 5
         run: |
-          node .github/scripts/queue-selection.mjs shadow
+          node .github/scripts/queue-selection.mjs consume
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          HEAD_REF: ${{ github.event.merge_group.head_ref }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-          FULL_SELECTION: ${{ toJSON(steps.classify.outputs) }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          THIN_QUEUE: ${{ vars.CI_THIN_QUEUE }}
+          GATE_WORKFLOW: .github/workflows/ci-gate.yml
+          GATE_SELECTION_ARTIFACT: ci-gate-selection-attempt-1
+          GATE_SELECTION_FILE: ci-gate-selection.json
 
   # ─── Docs check ─────────────────────────────────────────────────────
   # Was `docs-ci.yml`, whose job was ALSO named `CI Success` — the third
@@ -220,7 +288,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -303,8 +371,11 @@ jobs:
       - name: Guard .env.example version pin is published
         run: bash scripts/security/check-env-example-version-pin.sh
 
+      - name: Self-test .env.example version pin guard
+        run: node --test --test-timeout=300000 scripts/security/check-env-example-version-pin.test.mjs
+
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -331,58 +402,109 @@ jobs:
       # each app's Cargo.lock with pnpm-lock.yaml; needs no install.
       - name: Guard Tauri crate/npm version parity
         run: |
-          node --test scripts/check-tauri-versions.test.mjs
+          node --test --test-timeout=300000 scripts/check-tauri-versions.test.mjs
           node scripts/check-tauri-versions.mjs
+        timeout-minutes: 10
+
+      # The deploy runbook runs this checker against each hosted region's live
+      # Caddyfile (#11647); keep it able to parse the current repo file.
+      - name: Test Caddy route parity checker
+        run: node --test --test-timeout=300000 scripts/prod/caddy-route-parity.test.mjs
+        timeout-minutes: 10
 
       - name: Test mobile native CI contract
-        run: node --test .github/scripts/mobile-native-ci.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/mobile-native-ci.test.mjs
+        timeout-minutes: 10
 
       - name: Test mobile lockfile closure gate
-        run: node --test .github/scripts/mobile-lockfile-closure.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/mobile-lockfile-closure.test.mjs
+        timeout-minutes: 10
 
       - name: Test docs-only CI contract
-        run: node --test .github/scripts/classify-pr-paths.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/classify-pr-paths.test.mjs
+        timeout-minutes: 10
 
       - name: Test CI build reuse contract
-        run: node --test .github/scripts/ci-build-reuse.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/ci-build-reuse.test.mjs
+        timeout-minutes: 10
 
       - name: Test per-area job gating contract
-        run: node --test .github/scripts/ci-area-gating.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/ci-area-gating.test.mjs
+        timeout-minutes: 10
 
       - name: Test reader-test runner
-        run: node --test .github/scripts/run-reader-tests.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/run-reader-tests.test.mjs
+        timeout-minutes: 10
 
       - name: Test PR selection contract (W3)
-        run: node --test .github/scripts/ci-pr-selection.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/ci-pr-selection.test.mjs
+        timeout-minutes: 10
 
       - name: Test queue selection contract (W4)
-        run: node --test .github/scripts/queue-selection.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/queue-selection.test.mjs
+        timeout-minutes: 10
 
       - name: Test CI policy manifest (W02)
-        run: node --test .github/scripts/ci-policy.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/ci-policy.test.mjs
+        timeout-minutes: 10
 
       - name: Test CI gate verdict core (W02)
-        run: node --test .github/scripts/ci-gate.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/ci-gate.test.mjs
+        timeout-minutes: 10
 
       - name: CI cache policy contract
-        run: node --test .github/scripts/ci-cache-policy.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/ci-cache-policy.test.mjs
+        timeout-minutes: 10
 
       - name: Test shard retry wrapper
-        run: node --test .github/scripts/retry-shard.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/retry-shard.test.mjs
+        timeout-minutes: 10
+
+      # Timing-based integration sharding: the refresh script (W07a, #10751).
+      # The partition suite runs after `pnpm install` (it drives vitest).
+      - name: Test integration timing refresh
+        run: node --test --test-timeout=300000 .github/scripts/test-timings.test.mjs
+        timeout-minutes: 10
+
+      # Named integration suite map and its import evidence (W07b1, #10751).
+      - name: Test integration suite map
+        run: node --test --test-timeout=300000 .github/scripts/integration-suites.test.mjs
+        timeout-minutes: 10
+
+      # Related-test narrowing of queue unit suites, shadow: the always list
+      # and the related set (W07c, #10751).
+      - name: Test related-test selection
+        run: node --test --test-timeout=300000 .github/scripts/related-tests.test.mjs
+        timeout-minutes: 10
+
+      # postgres-versions.json ↔ ci.yml's Postgres 18 smoke ↔ the scheduled
+      # postgres-compat.yml (parity with integration-test) (#11417).
+      - name: Test Postgres compatibility contract
+        run: node --test --test-timeout=300000 .github/scripts/postgres-compat.test.mjs
+        timeout-minutes: 10
 
       # Also validates the committed .github/flaky-tests.json (W1, #10744).
       - name: Test flaky-test ledger
-        run: node --test .github/scripts/flaky-ledger.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/flaky-ledger.test.mjs
+        timeout-minutes: 10
+
+      # The merge-queue shepherd (W06, #10750). One glob: a suite under
+      # scripts/ci-shepherd/ runs only through this step.
+      - name: Test CI shepherd
+        run: node --test --test-timeout=300000 scripts/ci-shepherd/*.test.mjs
+        timeout-minutes: 10
 
       # security-audit's base/head advisory comparison (W1, #10744).
       - name: Test dependency audit comparison
-        run: node --test .github/scripts/new-findings.test.mjs .github/scripts/security-audit-compare.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/new-findings.test.mjs .github/scripts/security-audit-compare.test.mjs
+        timeout-minutes: 10
 
       # The Windows viewer update bundle must be a STORED zip — the updater
       # cannot decompress Deflate, so a compressed one never installs (#7681).
       # release.yml only runs for releases, so this is the PR-time check.
       - name: Test viewer Windows updater packaging
-        run: node --test scripts/release/package-viewer-windows-updater.test.mjs
+        run: node --test --test-timeout=300000 scripts/release/package-viewer-windows-updater.test.mjs
+        timeout-minutes: 10
 
       # The classifier fast-tracks changes to OTHER workflow files (app=false), and
       # security.yml — which also runs this suite — does not report `CI Success`, so
@@ -392,16 +514,25 @@ jobs:
         run: pnpm test:workflow-security
 
       - name: Verify temporary CI apt source isolation
-        run: node --test .github/scripts/prepare-ci-apt-sources.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/prepare-ci-apt-sources.test.mjs
+        timeout-minutes: 10
 
       - name: Test Tauri apt closure script
-        run: node --test .github/scripts/tauri-apt.test.mjs
+        run: node --test --test-timeout=300000 .github/scripts/tauri-apt.test.mjs
+        timeout-minutes: 10
 
       - name: Guard retired AI documentation automation
         run: pnpm test:docs-automation
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # Timing-based integration sharding and its committed table (W07a,
+      # #10751). After the install: one case drives the real TimingSequencer
+      # through apps/api's vitest, offline.
+      - name: Test integration shard partition
+        run: node --test --test-timeout=300000 .github/scripts/shard-partition.test.mjs
+        timeout-minutes: 10
 
       - name: Run ESLint
         run: pnpm lint
@@ -434,7 +565,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -471,7 +602,7 @@ jobs:
     name: Test API (shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.api == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.api == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-api,')
     # ~2470 vitest files, import-time dominated, 26-34 min unsharded. Only the
     # main `test:run` invocation below is split across shards (mirrors
     # integration-test's sharding); every other named step here is a
@@ -516,7 +647,7 @@ jobs:
           echo "::warning title=Quarantine disabled::Could not fetch base ${CI_BASE_SHA}; no flaky-ledger test is quarantined in this job."
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -550,6 +681,15 @@ jobs:
       - name: Type-check workspace (ee)
         if: matrix.shard == 1
         run: pnpm --filter @breeze/ext-workspace typecheck
+
+      # W07c (#10751), shadow: how many API unit tests a related run of this
+      # queue entry's own diff would select. A log line only; it changes nothing
+      # this job runs, and it cannot fail the job.
+      - name: Related-test shadow (W07c)
+        if: github.event_name == 'merge_group' && matrix.shard == 1
+        continue-on-error: true
+        timeout-minutes: 3
+        run: node .github/scripts/related-tests.mjs shadow --job test-api --base "${CI_BASE_SHA}" --head HEAD
 
       - name: Run API tests
         # Vitest resolves workspace packages from source; build-api owns the
@@ -651,11 +791,26 @@ jobs:
         if: matrix.shard == 1
         run: pnpm --filter=@breeze/api test:rls
 
+      # S3-compatibility smoke test (#8350): Breeze's real storage services
+      # (put/get/range, presign, multipart, batch delete, conditional writes)
+      # against the RustFS that docker-compose.dev.yml ships. Same tag AND
+      # digest as that file; bump both together. The endpoint is the
+      # container's bridge IP because the backup SSRF guard refuses loopback.
+      - name: Run S3-compatibility smoke test (RustFS)
+        if: matrix.shard == 1
+        run: |
+          docker run -d --name rustfs -e RUSTFS_ACCESS_KEY=rustfsadmin -e RUSTFS_SECRET_KEY=rustfsadmin \
+            rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rustfs)
+          for _ in $(seq 1 30); do curl -fsS "http://${ip}:9000/health" >/dev/null && break; sleep 2; done
+          S3_ENDPOINT="http://${ip}:9000" S3_ACCESS_KEY=rustfsadmin S3_SECRET_KEY=rustfsadmin \
+            pnpm --filter=@breeze/api test:storage || { docker logs rustfs | tail -50; exit 1; }
+
   test-m365-graph-read-executor:
     name: Test M365 Graph Read Executor
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-m365-graph-read-executor,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -663,7 +818,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -685,7 +840,7 @@ jobs:
     name: Test M365 Graph Actions Executor
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-m365-graph-actions-executor,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -693,7 +848,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -715,7 +870,7 @@ jobs:
     name: Test M365 Communications Executor
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-m365-communications-executor,')
     services:
       postgres:
         image: postgres:16-alpine
@@ -737,7 +892,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -781,6 +936,24 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      # Postgres 18 smoke (#11417): the newest supported major, on :5434. Its
+      # tag must equal `prSmoke` in .github/scripts/postgres-versions.json, and
+      # every step that talks to it is suffixed "(Postgres 18)" and re-points
+      # every :5432 URL (postgres-compat.test.mjs). The stock 16 service above
+      # stays exactly as it is until the default moves (#11416 W3).
+      postgres-newest:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: breeze
+          POSTGRES_PASSWORD: breeze
+          POSTGRES_DB: breeze
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U breeze"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       DATABASE_URL: postgresql://breeze:breeze@localhost:5432/breeze
       POSTGRES_PASSWORD: breeze
@@ -799,7 +972,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -855,6 +1028,38 @@ jobs:
       - name: Check for schema drift
         run: pnpm --filter @breeze/api run db:check-drift
 
+      # ── Postgres 18 smoke (#11417) ──────────────────────────────────────
+      # The same replay (multi-tenant fixture included) and drift check on an
+      # empty Postgres 18, so a migration that breaks the newest supported
+      # major is blocked here rather than found by the scheduled
+      # postgres-compat.yml run the next morning. The assertion comes first so
+      # a moved image tag can never silently test 16.
+      - name: Assert the server major (Postgres 18)
+        env:
+          DATABASE_URL: postgresql://breeze:breeze@localhost:5434/breeze
+        run: pnpm --filter @breeze/api exec tsx scripts/assert-postgres-major.ts 18
+
+      - name: Apply migrations against empty Postgres (Postgres 18)
+        env:
+          DATABASE_URL: postgresql://breeze:breeze@localhost:5434/breeze
+        run: pnpm --filter @breeze/api run check:migrations
+
+      - name: Check for schema drift (Postgres 18)
+        env:
+          DATABASE_URL: postgresql://breeze:breeze@localhost:5434/breeze
+        run: pnpm --filter @breeze/api run db:check-drift
+
+      # The pg_catalog RLS contract on the database just migrated (~3 s of
+      # tests). On 16 it runs in integration shard 1. breeze_app was created by
+      # the replay with POSTGRES_PASSWORD (ensureAppRole), hence its password.
+      - name: Run RLS coverage contract test (Postgres 18)
+        env:
+          DATABASE_URL: postgresql://breeze:breeze@localhost:5434/breeze
+          DATABASE_URL_APP: postgresql://breeze_app:breeze@localhost:5434/breeze
+          NODE_ENV: test
+          DB_CONTEXTLESS_WRITE_STRICT: 'true'
+        run: pnpm --filter=@breeze/api test:rls-coverage
+
   # Real-Postgres apply of every migration as a NON-SUPERUSER role that mirrors
   # a managed-Postgres admin (DigitalOcean doadmin / AWS RDS). The class-complete
   # guard against superuser-only DDL: `check-migrations` above (and every
@@ -877,6 +1082,22 @@ jobs:
           POSTGRES_DB: postgres
         ports:
           - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      # Postgres 18 smoke (#11417), its own cluster on :5434: roles are
+      # cluster-wide, and a breeze_app left by the 16 run would be one the
+      # migrator holds no ADMIN option on. See check-migrations above.
+      postgres-newest:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5434:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -908,7 +1129,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -926,11 +1147,25 @@ jobs:
       - name: Apply migrations as a non-superuser role
         run: pnpm --filter @breeze/api run check:migrations:nonsuperuser
 
+      # Postgres 18 smoke (#11417). The assertion connects as the superuser:
+      # the migrator role does not exist until the next step creates it.
+      - name: Assert the server major (Postgres 18)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5434/postgres
+        run: pnpm --filter @breeze/api exec tsx scripts/assert-postgres-major.ts 18
+
+      - name: Apply migrations as a non-superuser role (Postgres 18)
+        env:
+          SUPERUSER_DATABASE_URL: postgresql://postgres:postgres@localhost:5434/postgres
+          DATABASE_URL: postgresql://breeze_migrator:migrator@localhost:5434/breeze
+          DATABASE_URL_APP: postgresql://breeze_app:breeze_app_ci@localhost:5434/breeze
+        run: pnpm --filter @breeze/api run check:migrations:nonsuperuser
+
   test-web:
     name: Test Web (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.web == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-web,')
     # ~1030 jsdom vitest files, 17 min unsharded — the longest job on an
     # api-only queue entry once the iOS build is gated. Split like test-api;
     # vitest partitions by file so `clearMocks`/`restoreMocks` in
@@ -974,7 +1209,7 @@ jobs:
           echo "::warning title=Quarantine disabled::Could not fetch base ${CI_BASE_SHA}; no flaky-ledger test is quarantined in this job."
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -988,6 +1223,15 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # W07c (#10751), shadow: how many web unit tests a related run of this
+      # queue entry's own diff would select. A log line only; it changes nothing
+      # this job runs, and it cannot fail the job.
+      - name: Related-test shadow (W07c)
+        if: github.event_name == 'merge_group' && matrix.shard == 1
+        continue-on-error: true
+        timeout-minutes: 3
+        run: node .github/scripts/related-tests.mjs shadow --job test-web --base "${CI_BASE_SHA}" --head HEAD
 
       - name: Run Web tests
         # Source aliases in vitest.config.ts avoid a production Astro build.
@@ -1013,7 +1257,7 @@ jobs:
     name: Test Mobile
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-mobile,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1021,7 +1265,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1072,8 +1316,17 @@ jobs:
       # default branch: `base` is ignored outright for `pull_request`, and a
       # `workflow_dispatch` on main has no base sha and still falls through to
       # `mobile: true` via the job output.
+      #
+      # The nightly `schedule` (W05, #10749) compiles iOS too, but not through the
+      # job output: the pinned CI Gate parses that line byte-for-byte
+      # (ci-gate.mjs MOBILE_OUTPUT), and any other text would make a gate pinned
+      # before the change require the iOS build for every queue entry. A schedule
+      # has no diff (and paths-filter throws without a base), so these two steps
+      # are skipped and the closure step below, with no base sha, reports
+      # `changed=true`. Pinned by mobile-native-ci.test.mjs.
       - name: Resolve the diff base
         id: base
+        if: github.event_name != 'schedule'
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -1094,6 +1347,7 @@ jobs:
 
       - name: Detect mobile build inputs
         id: changes
+        if: github.event_name != 'schedule'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           base: ${{ steps.base.outputs.ref }}
@@ -1122,10 +1376,11 @@ jobs:
       # simulator build (30 queue entries on 2026-09-18, the critical path of
       # each). Now they only count when the `apps/mobile` importer's resolved
       # dependency closure actually differs between base and head. The script
-      # fails CLOSED (missing base, parse error → changed=true).
+      # fails CLOSED (missing base, parse error → changed=true). The nightly
+      # schedule always runs it, with no base, so the nightly compiles iOS.
       - name: Compare the mobile dependency closure
         id: lockfile
-        if: steps.changes.outputs.lockfile == 'true'
+        if: steps.changes.outputs.lockfile == 'true' || github.event_name == 'schedule'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
@@ -1159,7 +1414,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1229,7 +1484,7 @@ jobs:
     name: Test Portal
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.portal == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.portal == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-portal,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1237,7 +1492,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1266,7 +1521,7 @@ jobs:
     name: Test Viewer
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-viewer,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1274,7 +1529,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1305,7 +1560,7 @@ jobs:
     name: Test Shared
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-shared,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1313,7 +1568,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1335,7 +1590,7 @@ jobs:
     name: Test Office Add-in Core
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-office-addin-core,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1343,7 +1598,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1371,7 +1626,7 @@ jobs:
     name: Test Document UI
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-document-ui,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1379,7 +1634,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1404,7 +1659,7 @@ jobs:
     name: Test Excel Add-in
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-excel-addin,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1412,7 +1667,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1434,7 +1689,7 @@ jobs:
     name: Test Word Add-in
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-word-addin,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1442,7 +1697,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1467,7 +1722,7 @@ jobs:
     name: Test PowerPoint Add-in
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-powerpoint-addin,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1475,7 +1730,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1509,7 +1764,7 @@ jobs:
     name: Test Outlook Add-in
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-outlook-addin,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1517,7 +1772,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1615,7 +1870,7 @@ jobs:
           echo "::warning title=Audit comparison disabled::Could not fetch base ${CI_BASE_SHA}; every blocking advisory blocks this run."
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1644,7 +1899,20 @@ jobs:
       # HIGH advisory blocks PRs until patched or until a reviewed, expiring
       # entry is added to scripts/security/npm-audit-exceptions.json (the bar
       # and the enforced rules are in that file's header).
+      #
+      # The installer is tested before it runs, because it decides which binary
+      # the audit trusts. A cached copy restored here is re-checked against the
+      # pinned SHA-256 and used before any download is tried. A miss retries
+      # two GitHub sources with backoff, and the step still fails closed when no
+      # verified binary can be had (#11367).
+      - name: Test osv-scanner installer (digest pin, retry, cache fallback)
+        run: pnpm test:osv-scanner-install
+
+      - name: Restore osv-scanner binary
+        uses: ./.github/actions/restore-osv-scanner
+
       - name: Install osv-scanner
+        timeout-minutes: 25
         run: bash scripts/security/install-osv-scanner.sh
 
       # The exceptions logic is tested first, deliberately: a regression in it
@@ -1694,8 +1962,8 @@ jobs:
           set -euo pipefail
           git fetch --quiet --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
           base="$RUNNER_TEMP/base-pack.lock"
-          if git cat-file -e origin/main:scripts/security/yara-pack/pack.lock 2>/dev/null; then
-            git show origin/main:scripts/security/yara-pack/pack.lock > "$base"
+          if git cat-file -e refs/remotes/origin/main:scripts/security/yara-pack/pack.lock 2>/dev/null; then
+            git show refs/remotes/origin/main:scripts/security/yara-pack/pack.lock > "$base"
             bash scripts/security/yara-pack/build-pack.sh --check-lock --base-lock "$base"
           else
             echo "::notice::main has no scripts/security/yara-pack/pack.lock yet; checking the lock against its inputs only"
@@ -1752,7 +2020,7 @@ jobs:
     name: Build API
     runs-on: ubuntu-latest
     needs: [lint, typecheck, changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.api == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.api == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-api,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1760,7 +2028,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1800,7 +2068,7 @@ jobs:
     name: Build M365 Graph Read Executor
     runs-on: ubuntu-latest
     needs: [lint, typecheck, changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-m365-graph-read-executor,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1808,7 +2076,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1836,7 +2104,7 @@ jobs:
     name: Build M365 Graph Actions Executor
     runs-on: ubuntu-latest
     needs: [lint, typecheck, changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-m365-graph-actions-executor,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1844,7 +2112,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1874,7 +2142,7 @@ jobs:
     name: Build M365 Communications Executor
     runs-on: ubuntu-latest
     needs: [lint, typecheck, changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-m365-communications-executor,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1882,7 +2150,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1912,7 +2180,7 @@ jobs:
     name: Build Web
     runs-on: ubuntu-latest
     needs: [lint, typecheck, changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.web == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-web,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1920,7 +2188,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1957,7 +2225,7 @@ jobs:
     name: Build Portal
     runs-on: ubuntu-latest
     needs: [lint, typecheck, changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.portal == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.portal == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-portal,')
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1965,7 +2233,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -1998,7 +2266,7 @@ jobs:
     name: Build Agent (${{ matrix.goos }}/${{ matrix.goarch }})
     runs-on: ${{ matrix.runner }}
     needs: [lint, changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-agent,')
     strategy:
       fail-fast: false
       matrix:
@@ -2184,7 +2452,7 @@ jobs:
     name: Test Agent
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-agent,')
     # Room for a package retry (W1, #10744): "Run Go tests" measured 5.8 min
     # median / 5.9 max, setup + loopback/edition steps ≤ 1.5 min, across six
     # CI runs 2026-10-29..30. Explicit so retry-shard's --budget-minutes (this
@@ -2274,6 +2542,33 @@ jobs:
             exit 1
           fi
 
+      # The offline system-state apply enables units with the host's
+      # `systemctl --root=<tree>`. These tests run the real systemctl against
+      # synthetic trees: one whose unit directory or unit file is a link (nothing
+      # outside the tree changes), one whose SysV helper programs leave a marker
+      # when run (no program from the tree runs). They need systemctl (present
+      # on the Ubuntu runner) and opt in with BREEZE_TEST_SYSTEMCTL=1; a skip
+      # must not read as a pass.
+      - name: Offline service enable boundary test (real systemctl)
+        if: runner.os == 'Linux'
+        run: |
+          set -o pipefail
+          command -v systemctl
+          cd agent
+          # Build as the runner user; only the test binary runs as root.
+          go test -c -o /tmp/bmr-offline.test ./internal/backup/bmr/
+          cd internal/backup/bmr
+          sudo env BREEZE_TEST_SYSTEMCTL=1 /tmp/bmr-offline.test -test.count=1 -test.run '^(TestOfflineServiceManagerRootBoundary|TestOfflineServiceEnableRunsNothingFromTheTree)$' -test.v 2>&1 | tee /tmp/offline-systemctl.log
+          if grep -q -- '--- SKIP' /tmp/offline-systemctl.log; then
+            echo "::error::The offline systemctl test was SKIPPED, not proven - see the skip reason logged above."
+            exit 1
+          fi
+          passes=$(grep -cE -- '^--- PASS: (TestOfflineServiceManagerRootBoundary|TestOfflineServiceEnableRunsNothingFromTheTree) ' /tmp/offline-systemctl.log || true)
+          if [ "$passes" -ne 2 ]; then
+            echo "::error::expected exactly 2 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this step"
+            exit 1
+          fi
+
       - name: Test build-edition.sh (edition fail-closed matrix + real build)
         run: agent/scripts/build-edition_test.sh
 
@@ -2288,7 +2583,7 @@ jobs:
     name: Test Agent (Windows)
     runs-on: windows-latest
     needs: [lint, changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-agent-windows,')
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -2465,11 +2760,17 @@ jobs:
       # registry key, and its tests run the real flash guard. It pulls
       # remote/desktop in through privilege -> remote/tools, and its test binary
       # still builds with CGO_ENABLED=0.
+      # ./internal/hpwarrantyobserve (#5511) runs its real read-only WMI script
+      # under Windows PowerShell 5.1 on the (non-HP) runner: the script must
+      # parse and the missing root/HP namespace must map to `absent`.
+      # ./internal/wingetenv (#12835) puts the VC++ framework on SYSTEM winget's
+      # child PATH; its Windows branch (case-insensitive `Path`, `;`, backslash
+      # globbing, the real os.Environ) only executes here.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./cmd/breeze-watchdog
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
@@ -2494,6 +2795,59 @@ jobs:
           $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the absent-account tests SKIPPED - the runner could not reach the never-provisioned state they assert against, so the #4587 netapi32 fix has no live coverage here" }
           if ($passes -ne 2) { throw "expected exactly 2 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # #12827: a restart the agent had scheduled survives an agent restart.
+      # ./internal/patching is not in the package list above (much of it is
+      # Windows-tagged code tested elsewhere), so this step runs only the
+      # restore tests: the restore rules, the record's write and clear paths,
+      # and the Windows trust check on the record file, run for real on a temp
+      # directory (only the agent-start ACL verification of the real ProgramData
+      # folder is injected; its fail-closed default is exercised too). The -run
+      # filter selects exactly the tests in reboot_manager_restore*_test.go and
+      # reboot_pending_windows_test.go. Every OS restart in them is a fake, and
+      # the clock and timers are injected. The tests that need unix permission
+      # bits or unix links skip by design; any other skip, or a missing Windows
+      # trust test, fails the step.
+      - name: Run Windows pending-restart restore tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/patching -run 'Restor|Record|TrustedRead|Reannounc' -count=1 -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $unixOnly = @('TestAnUnreadableRecordIsLeftAlone', 'TestARecordReachedThroughALinkIsRefusedAndNotRewritten', 'TestARecordInADirectoryOthersCanWriteIsRefused', 'TestARecordInAGroupWritableDirectoryIsRefused', 'TestTheTrustedReadNeverFollowsALink', 'TestTheTrustedReadRefusesADirectoryReachedThroughALink', 'TestRestoreRefusesARecordOthersCouldWrite', 'TestPendingRecordIsWrittenOwnerOnly')
+          $skipped = @($out | Select-String -Pattern '^\s*--- SKIP: (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+          $unexpected = @($skipped | Where-Object { $unixOnly -notcontains $_ })
+          if ($unexpected.Count -ne 0) { throw "restore tests SKIPPED on Windows: $($unexpected -join ', ')" }
+          $windows = @($out | Select-String -Pattern '^--- PASS: TestWindowsTrustedRead').Count
+          if ($windows -ne 6) { throw "expected 6 passing Windows trust tests, got $windows" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -lt 40) { throw "expected at least 40 passing restore tests, got $passes - the -run filter no longer selects them" }
+
+      # The local backup store resolves every key through one root handle and
+      # requires a private root. Its Windows behaviour (protected DACLs on the
+      # root and on directories it creates, refusal of junctions inside the
+      # store and of a junction as the root, and of symbolic links, which need a
+      # runner allowed to create them) is exercised only here. Assert that no
+      # test or subtest skipped and that the junction tests passed, rather than
+      # trusting the exit code.
+      - name: Run Windows local backup store tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/backup/providers -run '^TestLocalStore' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: TestLocalStore').Count
+          if ($skips -ne 0) { throw "$skips local store tests or subtests SKIPPED - the link and junction cases have no Windows coverage" }
+          $junction = @($out | Select-String -Pattern '^--- PASS: TestLocalStoreRefusesJunction(InsideStore|Root) ').Count
+          if ($junction -ne 2) { throw "expected 2 passing junction tests, got $junction" }
 
       # #9253: the YARA-X engine never started under a Windows service because
       # yaraxwasm hands os.Stderr (an invalid handle without a console) to the
@@ -2664,7 +3018,7 @@ jobs:
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the reclaim tests SKIPPED - the runner token is not elevated" }
-          if ($passes -ne 19) { throw "expected exactly 19 top-level PASS lines, got $passes - a reclaim test was renamed, removed, or added without updating this count" }
+          if ($passes -ne 20) { throw "expected exactly 20 top-level PASS lines, got $passes - a reclaim test was renamed, removed, or added without updating this count" }
 
       # The helper-scoped token must never sit in a file a standard Windows user
       # can read: it reaches the console-session Breeze Assist over IPC only,
@@ -2710,6 +3064,29 @@ jobs:
           if ($skips -ne 0) { throw "$skips of the secure-staging boundary tests SKIPPED - the Windows reparse-point/DACL boundary has no live coverage here" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -ne 16) { throw "expected exactly 16 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # Bare-metal rebuild phases after the restore work inside the restored
+      # volume. These plant a junction (securefs.InstallJunction) in the
+      # restored tree and check that the hive path check, the hive fallback,
+      # the identity phase and the post-restore actions writer refuse it and
+      # leave the junction's target unchanged; one more holds a loaded hive's
+      # files without sharing and checks the next hive's path check still
+      # passes. Junction creation fails the test rather than skipping it;
+      # assert PASS counts and zero skips.
+      - name: Run Windows rebuild junction boundary tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/backup/bmr ./internal/backup/rebuild -run '^Test(TreeHivePathRefusesJunctionsOnWindows|TreeHivePathWithHeldSiblingOnWindows|SelectOfflineHivesRefusesJunctionOnWindows|WinIdentityRefusesJunctionOnWindows|WinEncryptionRefusesJunctionOnWindows)$' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the rebuild junction boundary tests SKIPPED" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 5) { throw "expected exactly 5 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # Grant-mode diagnostic reads (diag_file_list / diag_file_read) refuse any
       # path whose final, handle-resolved location differs from the requested
@@ -2791,20 +3168,23 @@ jobs:
       # restrictive ACL a restore applies to an entry whose descriptor names
       # unknown principals or cannot be read, and refuse stream and alias
       # names in a restore.
+      # The RestoreTargetVectors tests (#12671) read the restore-target cases
+      # shared with the server-side check (packages/shared/src/fixtures/
+      # restore-target-root-vectors.json) with the real Windows filepath.
       - name: Run Windows security-descriptor capture/apply tests (must not skip)
         working-directory: agent
         env:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          $out = go test ./internal/backup -run '^Test(FileSecurityReturnsSelfRelativeSD|FileSecurityRoundTrip|ApplySecurityRefusesMalformedDescriptor|SDPrivilegeScopesRelease|Restore_AppliesSecurityDescriptor|Restore_AppliesDirectorySecurityDescriptor|Restore_InvalidSecurityDescriptorIsQuarantined|SecurityDescriptorPrincipalsFromRealDescriptor|SecurityDescriptorLocalKnownDomains|SecurityDescriptorQuarantineOnRealRestore|SecurityDescriptorSACLOnlyUnknownDropsTheSACL|RestoreFromSnapshot_RefusesInvalidWindowsNames|AcquireHivePrivileges_ScopesRelease|AcquirePrivileges_PartialFailureReleasesEarlier)$' -v 2>&1
+          $out = go test ./internal/backup -run '^Test(FileSecurityReturnsSelfRelativeSD|FileSecurityRoundTrip|ApplySecurityRefusesMalformedDescriptor|SDPrivilegeScopesRelease|Restore_AppliesSecurityDescriptor|Restore_AppliesDirectorySecurityDescriptor|Restore_InvalidSecurityDescriptorIsQuarantined|SecurityDescriptorPrincipalsFromRealDescriptor|SecurityDescriptorLocalKnownDomains|SecurityDescriptorQuarantineOnRealRestore|SecurityDescriptorSACLOnlyUnknownDropsTheSACL|RestoreFromSnapshot_RefusesInvalidWindowsNames|RestoreFromSnapshot_AlternateRootTargetKeepsOriginals|RestoreFromSnapshot_SubfolderTargetRestores|RestoreFromSnapshot_RefusalWritesNothing|RestoreFromSnapshot_UnselectedOriginalIsProtected|RestoreFromSnapshot_RerunIntoSameFolderRestores|OriginalsGuard_RecordedFormsAtVolumeRoot|OriginalsGuard_DestinationFollowsPlacement|OriginalsGuard_UnreadablePathFailsClosed|OriginalsGuard_OrdinaryRestoresAllowedOnWindows|OriginalsGuard_EntryPlacementSkipsIsExempt|OriginalsGuard_PlacementParity|OriginalsGuard_DestinationsStayUnderTarget|OriginalsGuard_TargetSpellingParity|OriginalsGuard_DestinationOutsideTargetFailsClosed|RestoreTargetVectors_GuardReading|RestoreTargetVectors_Placement|RestoreDestinationKey_VolumeRootTargets|OverwritesOriginals_DestinationIsAnotherOriginalOnWindows|RefuseRestoreOverOriginals_VSSOriginalPath|RefuseRestoreOverOriginals_CheckFailure|AcquireHivePrivileges_ScopesRelease|AcquirePrivileges_PartialFailureReleasesEarlier)$' -v 2>&1
           $exit = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the security-descriptor / hive-privilege tests SKIPPED - the HiveNightmare-class fix or the hive privilege scope has no live coverage here" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-          if ($passes -ne 14) { throw "expected exactly 14 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 34) { throw "expected exactly 34 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # Whole-machine Windows capture path. internal/backup and
       # internal/backup/systemstate are both excluded from the bare package
@@ -3047,6 +3427,28 @@ jobs:
           if ($skips -ne 0) { throw "$skips of the junction tests SKIPPED - junction capture/restore has no live coverage here" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -ne 3) { throw "expected exactly 3 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # WOF-compressed files and cloud placeholders (#7326). These compress a
+      # real file with `compact /exe`, register a throwaway Cloud Files sync
+      # root with no provider connected, and back both up: a WOF file and a
+      # hydrated cloud file must round-trip, an online-only placeholder must be
+      # skipped and stay unhydrated. The policy itself is covered portably in
+      # test-agent; TestLive_WOFAndCloudFilesUnderVSS is the opt-in (BREEZE_VSS_LIVE=1)
+      # lab check for shadow copies. Assert all five PASSED, not just exit 0.
+      - name: Run Windows WOF and cloud placeholder backup tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/backup -run '^Test(ExposePlaceholdersForWalk_SetsThreadModeOnWindows|WOFCompressedFile_BackupRestoreRoundTripOnWindows|CloudPlaceholder_NotHydratedByBackupOnWindows|CloudPlaceholder_DetectedFromDisguisedThreadOnWindows|HydratedCloudFile_BackupRestoreRoundTripOnWindows)$' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the placeholder tests SKIPPED - WOF and cloud placeholder handling has no live coverage here" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 5) { throw "expected exactly 5 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # -race requires cgo, which remote/desktop cannot satisfy on Windows, so
       # this covers only packages that do not import it (heartbeat, agentapp and
@@ -3292,7 +3694,7 @@ jobs:
         working-directory: agent
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
-        run: golangci-lint run --new-from-rev="origin/${BASE_REF}" ./...
+        run: golangci-lint run --new-from-rev="refs/remotes/origin/${BASE_REF}" ./...
 
   # ─── Go agent race tests (broad) ──────────────────────────────────────
   # test-agent runs the suite CGO-off (no race detector). This job races the
@@ -3551,7 +3953,7 @@ jobs:
     # the cache key carries ImageOS, so the two must land on one distro release.
     runs-on: ubuntu-26.04
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.rust == 'true' && !contains(needs.changes.outputs.thin_skip, ',rust-check,')
     timeout-minutes: 35
 
     steps:
@@ -3713,7 +4115,7 @@ jobs:
     # web/portal/viewer/agent-only PR sets `api` (test-api reads those files)
     # but cannot affect this suite. PR-only — the merge queue reports
     # integration=true for every code entry, so the queue always runs it.
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.integration == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.integration == 'true' && !contains(needs.changes.outputs.thin_skip, ',integration-test,')
     strategy:
       # Report every shard's result — a red shard must not cancel the others
       # (same rationale as the no-bail rule inside the suite: masking stacked
@@ -3739,6 +4141,14 @@ jobs:
     # nothing quarantined.
     env:
       CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      # Named-suite selection (W07b2, #10751), read by the timing sequencer in
+      # apps/api/vitest.integration.config.ts. Every shard logs
+      # `integration-suites: mode=… suites=… would_run=n/total`. MODE=enforce
+      # only asks: the sequencer enforces when ENFORCE_PR_SUITES in
+      # .github/scripts/integration-suites.mjs is also true. It is false, so
+      # every run is shadow and runs every file. The queue never asks.
+      BREEZE_INTEGRATION_SUITES: ${{ needs.changes.outputs.integration_suites || 'all' }}
+      BREEZE_INTEGRATION_SUITES_MODE: ${{ github.event_name == 'pull_request' && 'enforce' || 'shadow' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -3764,7 +4174,7 @@ jobs:
           echo "::warning title=Quarantine disabled::Could not fetch base ${CI_BASE_SHA}; no flaky-ledger test is quarantined in this job."
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -3832,7 +4242,11 @@ jobs:
         # Whole-shard retry once on visible test failures (W1, #10744). A re-run
         # starts from the same DB state: globalSetup runs once per `vitest run`
         # and setup.ts TRUNCATEs around every test.
-        run: node .github/scripts/retry-shard.mjs --runner vitest --label integration-${{ matrix.shard }} --budget-minutes 50 -- pnpm --filter=@breeze/api test:integration --shard=${{ matrix.shard }}/16
+        # --stall-minutes (#12113): 10 min with no output kills the run, names
+        # the last test file seen and does not retry. The longest silence in a
+        # healthy shard is under a minute; the slowest file runs ~3.5 min. It
+        # also prints a memory/load heartbeat, so a lost runner leaves a trail.
+        run: node .github/scripts/retry-shard.mjs --runner vitest --label integration-${{ matrix.shard }} --budget-minutes 50 --stall-minutes 10 -- pnpm --filter=@breeze/api test:integration --shard=${{ matrix.shard }}/16
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
@@ -3844,6 +4258,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
           # A "re-run failed jobs" attempt uploads under the same name.
+          overwrite: true
+
+      # The timing sequencer's plan for this shard (W07a, #10751): its files and
+      # the digest of the whole 16-shard plan, which must match across shards.
+      # Absent when the table was unusable and vitest's own sharding ran.
+      - name: Upload shard plan
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: shard-plan-integration-${{ matrix.shard }}
+          path: apps/api/shard-plan-*.json
+          if-no-files-found: ignore
+          retention-days: 14
           overwrite: true
 
       # ee/workspace's integration suite expects its own tables
@@ -4546,7 +4973,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -4633,7 +5060,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -4682,7 +5109,7 @@ jobs:
     name: Path-read contracts
     runs-on: ubuntu-latest
     needs: [changes]
-    if: needs.changes.outputs.path_readers == 'true'
+    if: needs.changes.outputs.path_readers == 'true' && !contains(needs.changes.outputs.thin_skip, ',path-read-contracts,')
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -4691,7 +5118,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -4746,7 +5173,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
@@ -4848,20 +5275,19 @@ jobs:
           EOF
 
       # e2e-tests is deliberately OUTSIDE the pnpm workspace
-      # (pnpm-workspace.yaml covers apps/*, packages/* and ee/* only), so it
-      # installs standalone. It ships no pnpm-lock.yaml — only the
-      # package-lock.json the auth-browser-transition job's `npm ci` uses — and
-      # pnpm's CI frozen-lockfile default is a no-op when no pnpm lockfile
-      # exists, so this resolves fresh rather than failing.
+      # (pnpm-workspace.yaml covers apps/*, packages/* and ee/* only) and ships
+      # no pnpm lockfile, only package-lock.json. `npm ci` installs exactly that
+      # lockfile (and fails on drift) so a half-published upstream release
+      # cannot reach this job (#11197). Guarded by
+      # scripts/security/check-e2e-install-pinned.sh.
       - name: Install e2e-tests dependencies
         working-directory: e2e-tests
-        run: pnpm install --ignore-workspace
+        run: npm ci
 
       # apt 403 guard lives in the composite action (see its description).
       - name: Install Chromium
         uses: ./.github/actions/install-chromium
         with:
-          run-prefix: pnpm exec
           working-directory: e2e-tests
 
       # `pnpm wt-stack up` without a workspace install: the CLI imports nothing
@@ -5119,6 +5545,7 @@ jobs:
           INTEGRATION_CHANGED: ${{ needs.changes.outputs.integration }}
           PATH_READERS_CHANGED: ${{ needs.changes.outputs.path_readers }}
           PATH_READ_CONTRACTS_RESULT: ${{ needs.path-read-contracts.result }}
+          THIN_SKIP: ${{ needs.changes.outputs.thin_skip }}
           IS_PR: ${{ github.event_name == 'pull_request' }}
         run: |
           # Fail closed: only a successful path check may skip native compilation. The
@@ -5140,6 +5567,42 @@ jobs:
           case " ${API_CHANGED} ${WEB_CHANGED} ${PORTAL_CHANGED} " in
             *" true "*) STACK_CHANGED=true ;;
           esac
+          # W05 (#10749): a job the thin queue selection skipped counts as satisfied.
+          # Only jobs with a label below can be thinned; a skipped job the gate did not
+          # list stays `skipped` and fails its own leg. Running it anyway keeps its result.
+          # The pinned CI Gate runs this script from the base revision with its own list,
+          # so a candidate's edit here changes only its own CI Success, never the gate's.
+          for thin_job in ${THIN_SKIP//,/ }; do
+            case "${thin_job}" in
+              build-api) [[ "${BUILD_API_RESULT}" != "skipped" ]] || BUILD_API_RESULT=success ;;
+              build-web) [[ "${BUILD_WEB_RESULT}" != "skipped" ]] || BUILD_WEB_RESULT=success ;;
+              build-portal) [[ "${BUILD_PORTAL_RESULT}" != "skipped" ]] || BUILD_PORTAL_RESULT=success ;;
+              build-agent) [[ "${BUILD_AGENT_RESULT}" != "skipped" ]] || BUILD_AGENT_RESULT=success ;;
+              build-m365-graph-read-executor) [[ "${BUILD_M365_GRAPH_READ_EXECUTOR_RESULT}" != "skipped" ]] || BUILD_M365_GRAPH_READ_EXECUTOR_RESULT=success ;;
+              build-m365-graph-actions-executor) [[ "${BUILD_M365_GRAPH_ACTIONS_EXECUTOR_RESULT}" != "skipped" ]] || BUILD_M365_GRAPH_ACTIONS_EXECUTOR_RESULT=success ;;
+              build-m365-communications-executor) [[ "${BUILD_M365_COMMUNICATIONS_EXECUTOR_RESULT}" != "skipped" ]] || BUILD_M365_COMMUNICATIONS_EXECUTOR_RESULT=success ;;
+              rust-check) [[ "${RUST_CHECK_RESULT}" != "skipped" ]] || RUST_CHECK_RESULT=success ;;
+              test-api) [[ "${TEST_API_RESULT}" != "skipped" ]] || TEST_API_RESULT=success ;;
+              test-web) [[ "${TEST_WEB_RESULT}" != "skipped" ]] || TEST_WEB_RESULT=success ;;
+              test-portal) [[ "${TEST_PORTAL_RESULT}" != "skipped" ]] || TEST_PORTAL_RESULT=success ;;
+              test-mobile) [[ "${TEST_MOBILE_RESULT}" != "skipped" ]] || TEST_MOBILE_RESULT=success ;;
+              test-viewer) [[ "${TEST_VIEWER_RESULT}" != "skipped" ]] || TEST_VIEWER_RESULT=success ;;
+              test-shared) [[ "${TEST_SHARED_RESULT}" != "skipped" ]] || TEST_SHARED_RESULT=success ;;
+              test-document-ui) [[ "${TEST_DOCUMENT_UI_RESULT}" != "skipped" ]] || TEST_DOCUMENT_UI_RESULT=success ;;
+              test-office-addin-core) [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "skipped" ]] || TEST_OFFICE_ADDIN_CORE_RESULT=success ;;
+              test-excel-addin) [[ "${TEST_EXCEL_ADDIN_RESULT}" != "skipped" ]] || TEST_EXCEL_ADDIN_RESULT=success ;;
+              test-word-addin) [[ "${TEST_WORD_ADDIN_RESULT}" != "skipped" ]] || TEST_WORD_ADDIN_RESULT=success ;;
+              test-powerpoint-addin) [[ "${TEST_POWERPOINT_ADDIN_RESULT}" != "skipped" ]] || TEST_POWERPOINT_ADDIN_RESULT=success ;;
+              test-outlook-addin) [[ "${TEST_OUTLOOK_ADDIN_RESULT}" != "skipped" ]] || TEST_OUTLOOK_ADDIN_RESULT=success ;;
+              test-m365-graph-read-executor) [[ "${TEST_M365_GRAPH_READ_EXECUTOR_RESULT}" != "skipped" ]] || TEST_M365_GRAPH_READ_EXECUTOR_RESULT=success ;;
+              test-m365-graph-actions-executor) [[ "${TEST_M365_GRAPH_ACTIONS_EXECUTOR_RESULT}" != "skipped" ]] || TEST_M365_GRAPH_ACTIONS_EXECUTOR_RESULT=success ;;
+              test-m365-communications-executor) [[ "${TEST_M365_COMMUNICATIONS_EXECUTOR_RESULT}" != "skipped" ]] || TEST_M365_COMMUNICATIONS_EXECUTOR_RESULT=success ;;
+              test-agent) [[ "${TEST_AGENT_RESULT}" != "skipped" ]] || TEST_AGENT_RESULT=success ;;
+              test-agent-windows) [[ "${TEST_AGENT_WINDOWS_RESULT}" != "skipped" ]] || TEST_AGENT_WINDOWS_RESULT=success ;;
+              integration-test) [[ "${INTEGRATION_TEST_RESULT}" != "skipped" ]] || INTEGRATION_TEST_RESULT=success ;;
+              path-read-contracts) [[ "${PATH_READ_CONTRACTS_RESULT}" != "skipped" ]] || PATH_READ_CONTRACTS_RESULT=success ;;
+            esac
+          done
           if [[ "${CHANGES_RESULT}" != "success" ]] || \
              { [[ "${DOCS_CHANGED}" != "false" ]] && [[ "${DOCS_CHECK_RESULT}" != "success" ]]; } || \
              { [[ "${PATH_READERS_CHANGED}" == "true" ]] && [[ "${PATH_READ_CONTRACTS_RESULT}" != "success" ]]; } || \
@@ -5294,6 +5757,9 @@ jobs:
             echo "One or more required jobs failed"
             exit 1
           fi
+          if [[ -n "${THIN_SKIP}" ]]; then
+            echo "Thin queue run: skipped as the CI Gate's selection allowed, counted as satisfied:${THIN_SKIP//,/ }"
+          fi
           if [[ "${CODE_CHANGED}" == "false" ]]; then
             echo "Docs-only PR: code jobs skipped, docs-check passed; the merge queue runs the full suite before merge."
             exit 0
@@ -5339,9 +5805,10 @@ jobs:
     name: Main Red Alert
     runs-on: ubuntu-latest
     needs: [ci-success]
-    # Fires on the emergency lane only (manual dispatch on main after an admin
-    # bypass merge). Queue landings were evaluated before they merged.
-    if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # Fires on the emergency lane (manual dispatch on main after an admin bypass
+    # merge) and on the nightly full run, the thin queue's backstop (W05,
+    # #10749). Queue landings were evaluated before they merged.
+    if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
     permissions:
       issues: write
     steps:
@@ -5440,7 +5907,7 @@ jobs:
                     } >> "$GITHUB_STEP_SUMMARY"
                   }
               else
-                body=$(printf "CI failed on a main push at \`%s\`.\n\nRun: %s\n\nThis issue is managed by the main-red-alert job: it stays open while main is red and closes automatically on the next green main run." "$short_sha" "$RUN_URL")
+                body=$(printf "CI failed on main (%s run) at \`%s\`.\n\nRun: %s\n\nThis issue is managed by the main-red-alert job: it stays open while main is red and closes automatically on the next green main run." "$GITHUB_EVENT_NAME" "$short_sha" "$RUN_URL")
                 gh issue create --repo "$GITHUB_REPOSITORY" --label ci-red \
                   --title "CI is red on main" \
                   --body "$body" \

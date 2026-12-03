@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,8 +26,22 @@ type absenceReport struct {
 	// caller's excuse attributed to something other than a publication gap
 	// (see watchForAbsenceExcusing). Each one reappeared within
 	// absenceCeiling of its first miss.
-	excused []string
+	excused []excusedAbsence
 }
+
+// excusedAbsence is one absence the caller's excuse accepted, with what the
+// watch observed of it, so a control can tell WHICH absence was excused rather
+// than only how many were (#12559).
+type excusedAbsence struct {
+	reason   string
+	evidence absenceEvidence
+	// healed is when the probe that found the destination again was issued.
+	// The watch looked for no new absence before it, so the excuse covered
+	// everything from evidence.firstMiss to healed.
+	healed time.Time
+}
+
+func (e excusedAbsence) String() string { return fmt.Sprintf("%s (%s)", e.reason, e.evidence) }
 
 // absenceExcuse is asked about an absence that outlasted the recheck window.
 // firstMiss and lastMiss are when the first and last not-exist probes of that
@@ -102,8 +117,8 @@ func watchForAbsenceExcusing(probe func() error, stop <-chan struct{}, recheck t
 		}
 		if excuse != nil {
 			if reason, ok := excuse(evidence.firstMiss, evidence.lastMiss); ok {
-				if awaitPresence(probe, clock, issued.Add(absenceCeiling)) {
-					report.excused = append(report.excused, fmt.Sprintf("%s (%s)", reason, evidence))
+				if healed, ok := awaitPresence(probe, clock, issued.Add(absenceCeiling)); ok {
+					report.excused = append(report.excused, excusedAbsence{reason: reason, evidence: evidence, healed: healed})
 					continue
 				}
 				report.persistent = fmt.Errorf("%w (%s; %s, but it did not reappear within %v of the first miss)",
@@ -119,15 +134,18 @@ func watchForAbsenceExcusing(probe func() error, stop <-chan struct{}, recheck t
 }
 
 // awaitPresence re-probes every few milliseconds until the destination exists
-// or deadline passes.
-func awaitPresence(probe func() error, clock absenceClock, deadline time.Time) bool {
-	for clock.now().Before(deadline) {
+// or deadline passes. It returns when the probe that found it was issued.
+func awaitPresence(probe func() error, clock absenceClock, deadline time.Time) (time.Time, bool) {
+	for {
+		issued := clock.now()
+		if !issued.Before(deadline) {
+			return time.Time{}, false
+		}
 		if !errors.Is(probe(), fs.ErrNotExist) {
-			return true
+			return issued, true
 		}
 		clock.sleep(5 * time.Millisecond)
 	}
-	return false
 }
 
 // absenceEvidence is what one recheck observed before giving up.
@@ -190,6 +208,42 @@ func recheckAbsence(probe func() error, window time.Duration, clock absenceClock
 type publishRecord struct {
 	start, end time.Time
 	err        error
+}
+
+// orderedClock stamps events recorded from several goroutines (rename
+// syscalls, the reader's probes) so that comparing two stamps gives the order
+// in which the stamping calls actually ran, however coarse base is.
+//
+// #6176: Go's wall clock on the hosted Windows runners advances in ~0.5ms
+// steps, so a rename entered a few hundred microseconds before the reader's
+// first miss was stamped EQUAL to it, and the strict "entered before the first
+// miss" test in renamesSpanning refused to excuse exactly the absence it was
+// written for. Each stamp is base's reading, or 1ns past the previous stamp
+// when base has not moved on; the compare-and-swap makes the stamps a single
+// strictly increasing sequence, so a stamp handed out before another call
+// starts is always the smaller. Durations still come from base: the nudges add
+// at most 1ns per stamp taken within one tick.
+type orderedClock struct {
+	base   func() time.Time
+	origin time.Time
+	last   atomic.Int64 // nanoseconds after origin of the latest stamp
+}
+
+func newOrderedClock(base func() time.Time) *orderedClock {
+	return &orderedClock{base: base, origin: base()}
+}
+
+func (c *orderedClock) now() time.Time {
+	for {
+		last := c.last.Load()
+		next := int64(c.base().Sub(c.origin))
+		if next <= last {
+			next = last + 1
+		}
+		if c.last.CompareAndSwap(last, next) {
+			return c.origin.Add(time.Duration(next))
+		}
+	}
 }
 
 // renameCall is one rename syscall (NtSetInformationFile with a rename

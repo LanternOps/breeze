@@ -519,7 +519,7 @@
     "sendAWakeOnLanPacket": "Wake-on-LAN-Paket über einen online verfügbaren Peer-Agent im LAN des Geräts senden",
     "power": "Energie",
     "shutdown": "Herunterfahren",
-    "deviceSettings": "Geräteeinstellungen",
+    "editDetails": "Details bearbeiten",
     "installHomebrew": "Homebrew installieren",
     "restartAgent": "Agent neu starten",
     "runVendorUpdates": "Herstellerupdates ausführen",
@@ -557,7 +557,8 @@
       "automation": "Automatisierung",
       "ticket": "Supportanfrage",
       "anomaly": "Anomalie",
-      "api": "API-Aufruf"
+      "api": "API-Aufruf",
+      "wisp_assessment": "Wisp-Prüfung"
     }
   },
   "deviceAlertHistory": {
@@ -719,7 +720,7 @@
     "remoteTerminal": "Remote-Terminal",
     "runScript": "Skript ausführen",
     "reboot": "Neustart",
-    "settings": "Einstellungen",
+    "editDetails": "Details bearbeiten",
     "restore": "Wiederherstellen",
     "decommission": "Entfernen",
     "permanentlyDelete": "Endgültig löschen",
@@ -880,11 +881,14 @@
     "noComplianceResultsReportedAssignA": "Es wurden keine Compliance-Ergebnisse gemeldet. Weisen Sie diesem Gerät eine Konfigurationsrichtlinie mit Compliance-Regeln zu oder warten Sie auf die nächste Auswertung.",
     "text": "—",
     "s": "s",
-    "assignPolicy": "Konfigurationsrichtlinie zuweisen"
+    "assignPolicy": "Konfigurationsrichtlinie zuweisen",
+    "notCollectedProbeLimit": "Nicht erfasst (Abfragelimit)",
+    "notCollectedProbeLimitHint": "Die Compliance-Abfrageliste dieser Organisation ist voll, daher wird mindestens eine Prüfung hier nicht erfasst. Sie wird erst ausgewertet, gemeldet oder behoben, wenn die Liste wieder Platz hat."
   },
   "deviceDetailPage": {
     "movedToOrg": "{{hostname}} wurde nach {{orgName}} verschoben",
     "failedToFetchDevice": "Gerät konnte nicht abgerufen werden",
+    "refreshAfterEditFailed": "Gespeichert, aber die Seite konnte nicht aktualisiert werden. Laden Sie sie neu, um die Änderung überall zu sehen.",
     "online": "online",
     "offline": "offline",
     "rebootToSafeMode": "Im abgesicherten Modus neu starten",
@@ -1008,6 +1012,7 @@
     "endpointProtectionEdr": "Endpunktschutz (EDR)",
     "isolateDevice": "Gerät isolieren",
     "removeIsolation": "Isolation entfernen",
+    "s1StatusUnknown": "SentinelOne-Isolierung für dieses Gerät konnte nicht geprüft werden",
     "sentineloneThreats": "SentinelOne-Bedrohungen",
     "loading": "Laden…",
     "noSentineloneThreatsForThisDevice": "Keine SentinelOne-Bedrohungen für dieses Gerät.",
@@ -1025,7 +1030,9 @@
     "cancel": "Abbrechen",
     "isolate": "Isolieren",
     "managedSecurityAgents": "Verwaltete Sicherheits-Agents",
-    "since": "Seit {{date}}"
+    "since": "Seit {{date}}",
+    "isolationRequested": "Isolierung angefordert",
+    "isolationRemovalRequested": "Aufhebung der Isolierung angefordert"
   },
   "deviceEffectiveConfigTab": {
     "loadingEffectiveConfiguration": "Effektive Konfiguration wird geladen...",
@@ -1046,13 +1053,12 @@
     "linkedPolicy": "Verlinkte Richtlinie:",
     "notEnforced": "Nicht durchgesetzt",
     "usingBreezeDefaults": "– Verwendung der Breeze-Standardeinstellungen",
-    "inheritanceChain": "Vererbungskette",
-    "policiesAreResolvedUsingClosestWins": "Richtlinien werden anhand der Priorität der nächsten Gewinne gelöst. Spezifischere Zuweisungen (Geräteebene) haben Vorrang vor umfassenderen Zuweisungen (Organisationsebene).",
+    "inheritanceChain": "Vorrang",
     "priority": "Priorität",
     "level": "Ebene",
     "policy2": "Richtlinie",
     "features": "Funktionen",
-    "inheritedFrom": "Geerbt von {{name}}",
+    "inheritedFrom": "Basiert auf {{name}}",
     "patchApproval": {
       "label": "Genehmigung",
       "byRing": "durch den verknüpften Update-Ring festgelegt",
@@ -1062,8 +1068,16 @@
       "extraDestinations": "Zusätzliche Ziele während der Isolierung",
       "invalid": "Die Eindämmungseinstellungen dieser Richtlinie sind ungültig. Bei der Isolierung gelten daher die festen Standardwerte ohne zusätzliche Ziele."
     },
-    "chainResolutionRule": "Zuerst entscheidet die Ebene: Gerät vor Gerätegruppe, dann Standort, Organisation und Partner. Die Priorität (niedrigere Zahl gewinnt) entscheidet nur zwischen Richtlinien auf derselben Ebene. Durchgestrichene Funktionen wurden von einer näheren Richtlinie überschrieben.",
-    "featureOverriddenBy": "Überschrieben von {{policy}}"
+    "featureOverriddenBy": "Überschrieben von {{policy}}",
+    "viaLevel": "über {{level}}",
+    "managedByYourMsp": "Verwaltet von Ihrem MSP",
+    "precedenceLegend": "Das Spezifischste gewinnt, pro Funktion: Gerät › Gerätegruppe › Standort › Organisation › Alle Organisationen. Eine näher liegende Richtlinie ersetzt die gesamte Funktion; es wird nicht zusammengeführt.",
+    "lostClause": "Für {{features}} ersetzt durch {{winner}}: {{reason}}.",
+    "lostReasons": {
+      "more_specific_level": "sie ist auf einer spezifischeren Ebene festgelegt",
+      "lower_priority_number": "gleiche Ebene, niedrigere Prioritätszahl",
+      "assigned_earlier": "gleiche Ebene und Priorität, früher zugewiesen"
+    }
   },
   "deviceEventLogViewer": {
     "failedToFetchActivities": "Aktivitäten konnten nicht abgerufen werden",
@@ -1379,7 +1393,8 @@
     "noGroupsMatchFilter": "Keine Gruppen entsprechen diesem Filter.",
     "managedByPartner": "Von Ihrem Dienstleister verwaltet. Mitgliedschaftsregeln werden nicht angezeigt; Sie sehen die Geräte Ihrer Organisation.",
     "partnerDynamicType": "Dynamisch · Alle Org.",
-    "partnerDeleteWarning": "Dadurch wird die Gruppe aus allen Organisationen entfernt und ihre Richtlinienzuweisungen werden gelöscht."
+    "partnerDeleteWarning": "Dadurch wird die Gruppe aus allen Organisationen entfernt und ihre Richtlinienzuweisungen werden gelöscht.",
+    "policyRefusedForGroup": "Es wurde nichts angewendet. {{group}}: {{reason}}"
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Das Abrufen des Hardwareinventars ist fehlgeschlagen",
@@ -1427,6 +1442,8 @@
   "deviceInfoTab": {
     "updateStuck": "Das Agent-Update auf {{target}} scheint festzuhängen: {{attempts}} Versuche seit {{since}}, und das Gerät ist noch auf seiner alten Version. Der Updater versucht es bei jedem Heartbeat erneut; prüfen Sie die Agent-Protokolle oder das Gerät selbst, falls es keine sendet.",
     "updateOfferWithheld": "Update-Angebote werden für dieses Gerät zurückgehalten (seit {{since}}): Es lässt sich nicht bestätigen, dass der Agent-Build die von diesem Server bereitgestellte Edition akzeptiert, daher bleibt er auf seiner aktuellen Version. Stellen Sie ihn mit einem Installer der bereitgestellten Edition oder einem Agent-Release wieder her, das seine Edition meldet.",
+    "updateOfferWithheldOs": "Agent-Updates für dieses Gerät sind angehalten (seit {{since}}): Die macOS-Version liegt unter dem Minimum, das die aktuelle Agent-Version erfordert, daher bleibt es auf der installierten Agent-Version. Aktualisieren Sie macOS, um die Agent-Updates fortzusetzen.",
+    "updateOfferWithheldOsUnknown": "Agent-Updates für dieses Gerät sind angehalten (seit {{since}}): Die macOS-Version konnte nicht ermittelt werden, und die aktuelle Agent-Version erfordert eine macOS-Mindestversion. Das Gerät bleibt daher auf der installierten Agent-Version, bis es seine macOS-Version meldet.",
     "helperInstallIssue": {
       "awaitingServerOffer": "Breeze Assist ist aktiviert, aber nicht installiert (seit {{since}}): Der Server hat diesem Gerät keine Breeze-Assist-Version zur Installation angeboten, daher bleibt es ohne Installation. Prüfen Sie, ob für die Plattform dieses Geräts ein Breeze-Assist-Build veröffentlicht ist.",
       "installAbandoned": "Breeze Assist ist aktiviert, aber nicht installiert (seit {{since}}): Die Installation der angebotenen Version ist wiederholt fehlgeschlagen, daher hat der Agent weitere Versuche pausiert. Er versucht es nach einigen Stunden oder bei einer neueren Version erneut; der Installationsfehler steht im Agent-Log.",
@@ -1464,6 +1481,24 @@
         "locked": "eine andere Installation lief bereits",
         "unknown": "ein unbekannter Fehler ist aufgetreten"
       }
+    },
+    "controlPlaneBlock": {
+      "title": "Von einem Netzwerkfilter blockiert",
+      "titleUntrustedCertificate": "Serverzertifikat nicht vertrauenswürdig",
+      "webFilter": "Ein Netzwerk-Sicherheitsfilter im Netzwerk dieses Geräts antwortet anstelle des Breeze-Servers ({{locationHost}}). Meist ist das eine Sicherheitsfunktion des Routers des Internetanbieters, ein Webfilter der Firewall oder eine Anmeldeseite des Netzwerks.",
+      "captivePortal": "Das Netzwerk dieses Geräts hält Verbindungen auf einer Anmeldeseite (Captive Portal) fest.",
+      "plaintextUnknown": "Etwas im Netzwerk dieses Geräts hat die Breeze-Verbindung mit unverschlüsseltem HTTP statt TLS beantwortet.",
+      "untrustedCertificate": "Die Verbindung zum Breeze-Server hat ein Zertifikat vorgelegt, dem dieses Gerät nicht vertraut (ausgestellt von {{certIssuer}}). Meist ist das eine TLS-Prüfung durch eine Firewall oder einen Proxy, ein Zertifikatsproblem auf einem selbst gehosteten Server oder ein veralteter Speicher vertrauenswürdiger Stammzertifikate auf diesem Gerät. Breeze umgeht dies nicht.",
+      "viaEch": "Derzeit über Encrypted Client Hello erreichbar.",
+      "cleared": "War von {{from}} bis {{to}} blockiert.",
+      "lastKnown": "Zuletzt gemeldet: {{time}}. Das Gerät hat sich seitdem nicht gemeldet, daher trifft dies möglicherweise nicht mehr zu.",
+      "howToFix": "So beheben Sie das Problem",
+      "noDetail": "keine Angabe"
+    },
+    "plaintextServerConnection": {
+      "title": "Die Verbindung des Agents ist nicht verschlüsselt",
+      "message": "Dieser Agent verbindet sich über einfaches http:// (einen unverschlüsselten WebSocket) mit dem Server. Jeder auf dem Netzwerkpfad zwischen Gerät und Server kann den Datenverkehr einschließlich der Zugangsdaten des Agents mitlesen und verändern. Ändern Sie die server_url des Agents auf die https://-Adresse des Servers.",
+      "howToFix": "So beheben Sie das Problem"
     },
     "logShipping": {
       "label": "Log-Übertragung",
@@ -1594,7 +1629,21 @@
     "customFields": "Benutzerdefinierte Felder",
     "text2": "*",
     "edit": "Bearbeiten",
-    "roleNotAssessed": "Rolle noch nicht bewertet"
+    "roleNotAssessed": "Rolle noch nicht bewertet",
+    "noTags": "Keine Tags",
+    "editTags": "Tags bearbeiten",
+    "addTag": "Tag hinzufügen",
+    "removeTag": "Tag {{tag}} entfernen",
+    "tagsSaved": "Tags gespeichert",
+    "tagsSaveFailed": "Tags konnten nicht gespeichert werden",
+    "purchaseDate": "Kaufdatum",
+    "editPurchaseDate": "Kaufdatum bearbeiten",
+    "purchaseDateNotSet": "Nicht festgelegt",
+    "purchaseDateFromVendor": "Vom Hersteller",
+    "purchaseDateSaved": "Kaufdatum gespeichert",
+    "purchaseDateSaveFailed": "Kaufdatum konnte nicht gespeichert werden",
+    "purchaseDateHelp": "Wird im Bericht zum Hardware-Lebenszyklus für die Austauschplanung verwendet.",
+    "purchaseDateVendorHint": "Aus dem Versanddatum des Herstellers übernommen. Geben Sie ein Datum ein, um es zu überschreiben."
   },
   "deviceIpHistoryTab": {
     "true": "wahr",
@@ -1661,6 +1710,12 @@
     }
   },
   "deviceList": {
+    "diskUsage": "Festplattenbelegung",
+    "diskUsageScope": "Angezeigte Datenträger",
+    "allDisks": "Alle Datenträger",
+    "osDiskOnly": "Nur OS-Disk",
+    "sortByDiskUsage": "Nach Festplattenbelegung sortieren (höchste angezeigte Belegung)",
+    "osDiskUsageUnavailable": "Der Agent hat das Systemlaufwerk noch nicht erkannt.",
     "selectedComposition": "{{agent}} Agent, {{network}} Netzwerk",
     "agentOnlyBulkAction": "Gilt nur für Agent-Geräte",
     "eligibleOfSelected": "{{count}} von {{total}}",
@@ -1682,6 +1737,7 @@
       "lastSeen": "Zuletzt gesehen",
       "serial": "Seriennummer",
       "productSku": "Produktnummer",
+      "hardwareModel": "Modell",
       "assetTag": "Asset-Tag",
       "location": "Standort",
       "source": "Quelle"
@@ -1700,6 +1756,7 @@
       "lastSeen": "Sortieren nach der zuletzt gesehenen Zeit",
       "serial": "Nach Seriennummer sortieren",
       "productSku": "Nach Produktnummer sortieren",
+      "hardwareModel": "Nach Modell sortieren",
       "assetTag": "Nach Asset-Tag sortieren",
       "location": "Nach Standort sortieren",
       "source": "Nach Quelle sortieren"
@@ -1812,7 +1869,7 @@
     "reboot": "Neustart",
     "sendAWakeOnLanPacket": "Wake-on-LAN-Paket über einen online verfügbaren Peer-Agenten im LAN des Geräts senden",
     "wake": "Aufwecken",
-    "settings": "Einstellungen",
+    "editDetails": "Details bearbeiten",
     "enterMaintenance": "Wartungsmodus aktivieren",
     "exitMaintenance": "Wartungsmodus beenden",
     "restore": "Wiederherstellen",
@@ -1847,6 +1904,8 @@
     "updateStuck": "Update hängt",
     "updateStuckTooltip": "Dieses Gerät versucht seit über einer Stunde erfolglos, sein Agent-Update auf {{target}} abzuschließen.",
     "updateWithheldTooltip": "Der Server bietet diesem Gerät keine Updates an, weil sich nicht bestätigen lässt, dass sein Agent-Build die bereitgestellte Edition akzeptiert. Er bleibt bis zur Wiederherstellung auf seiner aktuellen Version.",
+    "updateWithheldTooltipOs": "Updates sind angehalten, weil die macOS-Version dieses Geräts unter dem Minimum liegt, das die aktuelle Agent-Version erfordert.",
+    "updateWithheldTooltipOsUnknown": "Updates sind angehalten, weil die macOS-Version dieses Geräts nicht ermittelt werden konnte und die aktuelle Agent-Version eine macOS-Mindestversion erfordert.",
     "helperNotInstalled": "Nicht installiert",
     "helperUnavailable": "Assist nicht verfügbar",
     "helperInstallIssueTooltip": {
@@ -1857,6 +1916,9 @@
       "unmanagedInstall": "Breeze Assist wurde nicht von Breeze installiert und die Bereitstellung ist aus, daher lässt der Agent es unverändert.",
       "unknown": "Breeze Assist ist aktiviert, aber nicht installiert."
     },
+    "controlPlaneBlockBadge": "Netzwerkfilter",
+    "controlPlaneBlockBadgeCertificate": "Zertifikat nicht vertrauenswürdig",
+    "controlPlaneBlockLastKnownTooltip": "Zuletzt gemeldet: {{time}}; das Gerät hat sich seitdem nicht gemeldet.",
     "agentVersionRelation": {
       "equalTooltip": "Entspricht der effektiven Version {{version}}",
       "aheadTooltip": "Vor dem Pin {{version}}",
@@ -2115,6 +2177,7 @@
     "perUserBadge": "Pro Benutzer",
     "perUserBadgeTitle": "Im Profil des angemeldeten Benutzers installiert; kann derzeit nicht aus dem Systemkontext gepatcht werden",
     "perUserNotScanned": "Benutzerbezogene Apps wurden nicht gescannt (keine interaktive Benutzersitzung) – benutzerbezogene Updates fehlen möglicherweise.",
+    "thirdPartyScanFailed": "Drittanbieter-Scan fehlgeschlagen: {{reason}}",
     "rebootRequired": "Neustart erforderlich",
     "table": {
       "approval": "Zustimmung",
@@ -2462,31 +2525,6 @@
     "scanAlreadyRunning": "Der Scan läuft bereits auf dem Gerät und kann nicht abgebrochen werden.",
     "scanAlreadyQueued": "Für dieses Gerät ist bereits ein Scan in der Warteschlange."
   },
-  "deviceSettingsModal": {
-    "addTagPlaceholder": "Tag hinzufügen...",
-    "dangerZone": "Gefahrenzone",
-    "decommissionDevice": "Gerät entfernen",
-    "decommissionWarning": "Beim Entfernen wird dieses Gerät aus Ihrer aktiven Flotte genommen. Der Verlauf bleibt erhalten, und Sie können es später wiederherstellen.",
-    "decommissionedDescription": "Dieses Gerät wurde entfernt. Sie können es wiederherstellen oder dauerhaft löschen.",
-    "decommissionedTitle": "Entferntes Gerät",
-    "displayName": "Anzeigename",
-    "errors": {
-      "loadSites": "Die Standorte konnten nicht geladen werden",
-      "saveSettings": "Einstellungen konnten nicht gespeichert werden",
-      "siteChanged": "Dieses Gerät wurde von jemand anderem verschoben – laden Sie die Seite neu, um den aktuellen Standort zu sehen"
-    },
-    "hostname": "Hostname: {{hostname}}",
-    "saved": "Geräteeinstellungen gespeichert",
-    "permanentlyDelete": "Endgültig löschen",
-    "restoreDevice": "Gerät wiederherstellen",
-    "saveChanges": "Änderungen speichern",
-    "site": "Standort",
-    "tags": "Schlagworte",
-    "title": "Geräteeinstellungen",
-    "purchaseDate": "Kaufdatum",
-    "purchaseDateHelp": "Wird vom Hardware-Lebenszyklusbericht zur Austauschplanung verwendet.",
-    "purchaseDateVendorHint": "Aus dem Versanddatum des Herstellers übernommen. Geben Sie ein Datum ein, um es zu überschreiben."
-  },
   "deviceSoftwareInventory": {
     "actions": {
       "uninstall": "Deinstallieren",
@@ -2531,9 +2569,9 @@
       "couldNotQueue": "{{action}} konnte nicht in die Warteschlange gestellt werden",
       "updateVersionQueued": "Update auf {{version}} steht in der Warteschlange für „{{name}}“"
     },
-    "uninstallTitle": "Titel deinstallieren",
+    "uninstallTitle": "Dieses Paket deinstallieren",
     "unknownSoftware": "Unbekannte Software",
-    "updateTitle": "Titel aktualisieren",
+    "updateTitle": "Update für dieses Paket in die Warteschlange stellen",
     "updatesAvailable": "{{count}} Updates verfügbar",
     "updatesAvailable_one": "{{count}} Update verfügbar",
     "updatesAvailable_other": "{{count}} Updates verfügbar"
@@ -2565,7 +2603,7 @@
       "load": "Laden",
       "mitigate": "Abmildern",
       "reopen": "Wieder öffnen",
-      "scheduleRemediation": "Planen Sie die Behebung"
+      "scheduleRemediation": "Behebung konnte nicht geplant werden"
     },
     "groupSummary": "{{cves}} CVEs · {{findings}} Befunde · {{patchReady}} Patch-bereit",
     "hideFindings": "Befunde ausblenden",
@@ -2621,7 +2659,6 @@
     "compactTitle": "Garantie",
     "endDate": "Enddatum",
     "error": "Fehler: {{error}}",
-    "expires": "Läuft ab",
     "lastChecked": "Zuletzt geprüft: {{time}}",
     "loadFailed": "Garantie konnte nicht geladen werden.",
     "lookupUnavailable": "Für diesen Hersteller ist keine Garantiesuche verfügbar",
@@ -2662,7 +2699,11 @@
       "import": "Importiert",
       "importVendorEarlier": "Importiert (Hersteller meldet früheres Enddatum)",
       "provider": "Hersteller-API"
-    }
+    },
+    "sectionTitle": "Garantie & Kauf",
+    "coverage": "Abdeckung",
+    "coverageStarts": "Abdeckung ab",
+    "coverageEnds": "Abdeckung bis"
   },
   "devicesPage": {
     "accessDenied": "Sie haben keine Berechtigung zum Anzeigen von Geräten.",
@@ -2707,8 +2748,8 @@
       "advancedFilterFailed": "Erweiterter Filter konnte nicht geladen werden – es werden keine Geräte angezeigt. Bearbeiten oder löschen Sie den Filter, um es erneut zu versuchen.",
       "agentOnlyAction": "Diese Aktion gilt nur für Agent-Geräte. Netzwerkgeräte haben keinen Agenten und wurden übersprungen.",
       "agentOnlyActionManual": "Diese Aktion gilt nur für Agent-Geräte. Manuelle Assets haben keinen Agenten.",
-      "alreadyPendingTail": "Tail ist bereits ausstehend",
-      "bulkActionFailed": "Massenaktion fehlgeschlagen",
+      "alreadyPendingTail": ", {{count}} bereits ausstehend",
+      "bulkActionFailed": "Massenaktion {{action}} fehlgeschlagen",
       "bulkMaintenanceSuccess": "Wartungsmodus für {{count}} Geräte {{verb}}",
       "bulkMaintenanceSuccess_one": "Wartungsmodus für {{count}} Gerät {{verb}}",
       "bulkMaintenanceSuccess_other": "Wartungsmodus für {{count}} Geräte {{verb}}",
@@ -2729,14 +2770,14 @@
       "decommissionFailed": "Entfernen fehlgeschlagen",
       "decommissioned": "Entfernt",
       "decommissioning": "Wird entfernt",
-      "deleteFailed": "Löschen fehlgeschlagen",
+      "deleteFailed": "{{hostname}} konnte nicht gelöscht werden",
       "deviceError": "Gerätefehler",
-      "deviceOnline": "Gerät online",
-      "inventoryRefreshRequested": "Bestandsaktualisierung angefordert",
+      "deviceOnline": "{{hostname}} ist jetzt online.",
+      "inventoryRefreshRequested": "Inventaraktualisierung für {{hostname}} angefordert. Aktuelle Daten in 1–2 Minuten.",
       "listTruncated": "Liste abgeschnitten",
       "maintenanceOff": "Wartung aus",
       "maintenanceOn": "Wartung eingeschaltet",
-      "multibootLinked": "Multiboot-verknüpft",
+      "multibootLinked": "{{count}} Geräte als Multi-Boot-Profile verknüpft.",
       "networkSkipped_one": "1 Netzwerkgerät übersprungen — diese Aktion gilt nur für Agent-Geräte.",
       "networkSkipped_other": "{{count}} Netzwerkgeräte übersprungen — diese Aktion gilt nur für Agent-Geräte.",
       "networkSkipped": "{{count}} Netzwerkgeräte übersprungen — diese Aktion gilt nur für Agent-Geräte.",
@@ -2745,15 +2786,15 @@
       "permanentlyDeleted": "{{hostname}} endgültig gelöscht",
       "refreshFailed": "Geräte konnten nicht aktualisiert werden. Die angezeigte Liste ist möglicherweise veraltet.",
       "restored": "Wiederhergestellt",
-      "scriptQueueFailed": "Skriptwarteschlange fehlgeschlagen",
-      "scriptQueuedMany": "Skriptausführungen in die Warteschlange gestellt",
-      "scriptQueuedOne": "Skriptausführung in die Warteschlange gestellt",
-      "selectDeviceForScript": "Wählen Sie Gerät für Skript aus",
-      "selectTwoForMultiboot": "Zwei Geräte für Multiboot auswählen",
-      "unknownAction": "Unbekannte Aktion",
-      "unknownBulkAction": "Unbekannte Massenaktion",
-      "wakeSentWatching": "Aufweckbefehl gesendet; Status wird überwacht",
-      "wakeTimeout": "Zeitüberschreitung beim Aufwecken",
+      "scriptQueueFailed": "Skript konnte nicht in die Warteschlange gestellt werden",
+      "scriptQueuedMany": "Skript \"{{script}}\" für {{count}} Geräte in die Warteschlange gestellt",
+      "scriptQueuedOne": "Skript \"{{script}}\" für {{hostname}} in die Warteschlange gestellt",
+      "selectDeviceForScript": "Wählen Sie mindestens ein Gerät aus, um ein Skript auszuführen",
+      "selectTwoForMultiboot": "Wählen Sie mindestens zwei Geräte aus, um sie als Multi-Boot-Profile zu verknüpfen.",
+      "unknownAction": "Unbekannte Aktion: {{action}}",
+      "unknownBulkAction": "Unbekannte Massenaktion: {{action}}",
+      "wakeSentWatching": "Wake-on-LAN an {{hostname}} über {{relay}} gesendet ({{broadcast}}). Warte darauf, dass das Gerät online geht …",
+      "wakeTimeout": "{{hostname}} ist innerhalb von 4 Minuten nicht online gegangen. Prüfen Sie Ethernet + BIOS WoL.",
       "queuedOfflineTail": ", {{count}} für Offline-Geräte in die Warteschlange gestellt",
       "runsWhenOnline": "Wird ausgeführt, sobald das Gerät online ist — läuft ab am {{date}}",
       "runsWhenOnlineNoExpiry": "Wird ausgeführt, sobald das Gerät online ist",
@@ -2806,7 +2847,12 @@
       "bulkMoveSiteNotMovedNotFound": "{{devices}} (nicht mehr gefunden; das Gerät wurde möglicherweise gelöscht)",
       "bulkMoveSiteNotMovedError": "{{devices}} (ein unerwarteter Fehler ist aufgetreten; bitte erneut versuchen)",
       "deviceMovedToSite": "{{hostname}} an einen neuen Standort verschoben",
-      "bulkWakeResult": "An {{sent}} gesendet, {{skipped}} übersprungen"
+      "bulkWakeResult": "An {{sent}} gesendet, {{skipped}} übersprungen",
+      "bulkWakePolicySkipped": "{{count}} wegen der Wake-on-LAN-Richtlinie übersprungen",
+      "bulkWakeAllBlockedByPolicy": "Kein Wake gesendet: {{count}} durch die Wake-on-LAN-Richtlinie blockiert",
+      "bulkWakeLookupFailedSkipped": "{{count}} konnten nicht geprüft werden, bitte erneut versuchen",
+      "bulkWakeAllLookupFailed": "Kein Wake gesendet: {{count}} konnten nicht geprüft werden, bitte erneut versuchen",
+      "scriptQueuedOneOffline": "Skript „{{script}}“ für {{hostname}} eingereiht – wird ausgeführt, sobald das Gerät wieder verbunden ist"
     },
     "tryAgain": "Versuchen Sie es erneut",
     "unknownDevice": "Unbekannt",
@@ -2859,7 +2905,9 @@
       "relayDisconnected": "Relay-Verbindung beim Senden getrennt — erneut versuchen",
       "missingTarget": "nicht gefunden oder Zugriff verweigert",
       "removed": "entfernt",
-      "invalidRelay": "mit ungültiger Relay-Auswahl"
+      "invalidRelay": "mit ungültiger Relay-Auswahl",
+      "policyNotReady": "durch ihre Wake-on-LAN-Richtlinie blockiert (nicht bereit)",
+      "policyLookupFailed": "deren Wake-on-LAN-Richtlinie nicht geprüft werden konnte — erneut versuchen"
     }
   },
   "filterAddDropdown": {
@@ -2941,6 +2989,13 @@
       "logShippingFailing": "Log-Übertragung fehlerhaft",
       "networkIsolation": {
         "active": "Isoliert"
+      },
+      "helperVersion": "Helper-Version",
+      "deviceFunction": "Gerätefunktion",
+      "hostsWorkloads": "Hostet Workloads",
+      "workloadRuntimes": "Workload-Laufzeiten",
+      "warranty": {
+        "status": "Garantiestatus"
       }
     }
   },
@@ -3205,7 +3260,7 @@
   },
   "moveDeviceOrgDialog": {
     "title": "In eine andere Organisation verschieben",
-    "description": "Verschiebt {{hostname}} aus {{orgName}}. Verlauf, Tickets und Richtlinien wandern mit, und der Agent verbindet sich unter der neuen Organisation neu.",
+    "description": "Verschiebt {{hostname}} aus {{orgName}}. Verlauf und Tickets wandern mit, und der Agent verbindet sich unter der neuen Organisation neu.",
     "targetOrgLabel": "Zielorganisation",
     "targetOrgPlaceholder": "Organisation auswählen",
     "targetSiteLabel": "Zielstandort",
@@ -3217,6 +3272,8 @@
     "currencyMismatchDetail": "{{sourceCurrency}} → {{targetCurrency}}: {{timeEntries}} nicht abgerechnete Zeiteinträge und {{parts}} nicht abgerechnete Teile behalten nach dem Verschieben ihre ursprüngliche Währung.",
     "currencyMismatchAccept": "Verstanden – Gerät verschieben und diese Einträge in ihrer ursprünglichen Währung belassen",
     "currencyMismatchNoPermission": "Dafür ist die Berechtigung zum Schreiben von Rechnungen nötig. Bitten Sie einen Abrechnungsadministrator, die offene Arbeit zuerst abzurechnen oder zu bereinigen.",
+    "policyAssignmentsHeading": "Konfigurationsrichtlinien, die von diesem Gerät entfernt werden",
+    "policyAssignmentsDetail": "Diese Richtlinien sind diesem Gerät direkt zugewiesen und können in der neuen Organisation nicht gelten. Beim Verschieben werden die Zuweisungen entfernt. Die Richtlinien selbst bleiben unverändert.",
     "stepUpHeading": "Bestätigen Sie Ihre Identität",
     "stepUpIntro": "Das Verschieben eines Geräts zwischen Organisationen erfordert einen zweiten Faktor.",
     "stepUpCodeLabel": "Authenticator-Code",
@@ -3729,9 +3786,9 @@
       "noneRecorded": "Für dieses Gerät wurden noch keine Prozessproben erfasst. Der Agent sammelt sie regelmäßig – schauen Sie noch einmal nach, sobald er sie gemeldet hat."
     },
     "errors": {
-      "liveProcesses": "Live-Prozesse",
-      "loadProcesses": "Prozesse laden",
-      "processSample": "Prozessprobe"
+      "liveProcesses": "Live-Prozesse konnten nicht abgerufen werden",
+      "loadProcesses": "Prozesse konnten nicht geladen werden",
+      "processSample": "Prozessprobe konnte nicht abgerufen werden"
     },
     "live": "Lebe",
     "subtitle": {
@@ -3772,6 +3829,7 @@
     "deleteTitle": "„{{name}}“ löschen",
     "empty": "Noch keine gespeicherten Ansichten. Erstellen Sie einen Filter und speichern Sie ihn dann als Ansicht.",
     "manageAll": "Alle Ansichten verwalten",
+    "ownerOrgHint": "Ansichten gehören zu genau einer Organisation. Wählen Sie, welcher Organisation diese Ansicht gehört.",
     "saveCurrent": "Aktuelle Ansicht speichern…",
     "saveCurrentTitle": "Speichern Sie den aktuellen Filter als Ansicht",
     "setDefaultTitle": "Als Standardansicht festlegen",
@@ -3830,7 +3888,11 @@
     "oldDeviceUnavailable": "Der alte Geräteeintrag ist nicht mehr verfügbar.",
     "title": "Mögliche doppelte Registrierung",
     "unknownDevice": "das vorherige Gerät",
-    "viewOldDevice": "Altes Gerät anzeigen"
+    "viewOldDevice": "Altes Gerät anzeigen",
+    "reattach": "Neu verknüpfen",
+    "reattachPending": "Eine Neuverknüpfung mit dem alten Eintrag steht aus: Die neue Installation schließt sie ab, sobald sich ihr Agent meldet. Die Anfrage läuft am {{expiresAt}} ab.",
+    "reviewPending": "Eine mögliche Neuinstallation wartet auf die Prüfung durch den Partner.",
+    "reattachPendingOther": "Eine Neuverknüpfung dieses Geräts steht aus. Die Anfrage läuft am {{expiresAt}} ab."
   },
   "fleetPosture": {
     "securityUnavailable": "Sicherheitsbefunde zum Fernzugriff konnten für diese Ansicht nicht geladen werden.",
@@ -4263,7 +4325,12 @@
       "PARTNER_DEVICE_LIMIT_REACHED": "Gerätelimit erreicht",
       "STEP_UP_REQUIRED": "Bestätigung erforderlich",
       "ASSIGNMENT_FAILED": "Fehlgeschlagen"
-    }
+    },
+    "modeLegend": "Was mit diesem Gerät geschehen soll",
+    "modeAssign": "Als neues Gerät zuweisen",
+    "modeReattach": "Mit {{hostname}} neu verknüpfen (Neuinstallation eines vorhandenen Eintrags)",
+    "reattachPending": "Eine Neuverknüpfung dieses Geräts steht aus: Die neue Installation schließt sie ab, sobald sich ihr Agent meldet. Die Anfrage läuft am {{expiresAt}} ab.",
+    "cancelReattachConfirm": "Wenn dieses Gerät als neues Gerät zugewiesen wird, wird seine ausstehende Neuverknüpfung abgebrochen. Ich habe verstanden."
   },
   "timeFleet": {
     "title": "Zeitsynchronisierung",
@@ -4420,6 +4487,9 @@
       "agentVersion": "Agent-Version",
       "lastSeen": "Zuletzt gesehen"
     },
+    "lastSeenUnknown": "Unbekannt",
+    "healthStale": "Nicht kürzlich überprüft",
+    "stateAsOf": "Stand: {{time}}",
     "health": {
       "healthy": "Gesund",
       "degraded": "Eingeschränkt",
@@ -4488,6 +4558,23 @@
         "submitted": "In Bearbeitung",
         "succeeded": "Erfolgreich",
         "failed": "Fehlgeschlagen"
+      },
+      "awaitingConfirmation": "Angenommen, Bestätigung durch das Gerät steht aus",
+      "unknownRequester": "Unbekannter Benutzer",
+      "failure": {
+        "vendor_rejected": "Vom Anbieter abgelehnt",
+        "licence": "Die Anbieterlizenz des Unternehmens umfasst diese Aktion nicht",
+        "api_not_enabled": "Dem API-Schlüssel des Anbieters fehlt die API, die diese Aktion benötigt",
+        "rate_limited": "Das Anfragelimit des Anbieters wurde erreicht; es wurde nichts gesendet",
+        "vendor_auth": "Der Anbieter hat den API-Schlüssel abgelehnt",
+        "audit_unavailable": "Nicht gesendet: Das Audit-Protokoll war nicht verfügbar",
+        "outcome_unknown_reissue_manually": "Das Ergebnis wurde nie bestätigt; prüfen Sie die Anbieterkonsole, bevor Sie es erneut versuchen",
+        "not_sent_or_rejected": "Laut Anbieter wurde die Aktion nicht angewendet",
+        "detached_unsettled": "Die Unternehmenszuordnung hat sich vor dem Abschluss geändert",
+        "vendor_status_timeout": "Der Anbieter hat innerhalb von 24 Stunden nicht bestätigt, dass die Aufgabe abgeschlossen ist; prüfen Sie die Konsole des Anbieters",
+        "vendor_task_failed": "Der Anbieter hat gemeldet, dass die Aufgabe fehlgeschlagen ist",
+        "isolation_unconfirmed": "Angenommen, aber das Gerät hat es nicht innerhalb von 24 Stunden bestätigt. Die Aufgabe des Anbieters kann noch greifen, wenn sich das Gerät wieder verbindet; prüfen Sie die Anbieterkonsole",
+        "unknown": "Die Aktion wurde nicht abgeschlossen"
       }
     }
   },
@@ -4852,6 +4939,7 @@
     "startDescription": "Netzwerkverkehr außer der Breeze-Verwaltung blockieren.",
     "releaseDescription": "Entfernung der Breeze-Isolierungsregeln anfordern. Ein Offline-Gerät erhält die Freigabe beim erneuten Verbinden.",
     "serverWarning": "Dies ist ein Serverbetriebssystem. Die Isolierung kann Dienste für andere Geräte unterbrechen.",
+    "deadManUnsupported": "Die Eindämmungsrichtlinie dieses Geräts legt eine Dead-Man-Freigabe fest, aber die Agent-Version des Geräts unterstützt sie nicht. Das Gerät wird ohne Dead-Man-Freigabe isoliert.",
     "reason": "Begründung",
     "ttlHours": "Dauer (Stunden)",
     "incidentId": "Bestehende Vorfall-ID (optional)",
@@ -4875,6 +4963,20 @@
     "codeNext": "Code für die nächste Stunde",
     "codeValidUntil": "Aktueller Code gültig bis {{date}}",
     "codeError": "Notfallcodes konnten nicht geladen werden. Versuchen Sie es erneut.",
+    "tabCode": "Notfallcode",
+    "tabToken": "Freigabe-Token",
+    "issueToken": "Freigabe-Token ausstellen",
+    "hideToken": "Token ausblenden",
+    "tokenLabel": "Freigabe-Token",
+    "copyToken": "Token kopieren",
+    "tokenCopied": "Kopiert",
+    "tokenCopyError": "Das Token konnte nicht kopiert werden. Markieren und manuell kopieren.",
+    "tokenQrAlt": "QR-Code mit dem Freigabe-Token",
+    "tokenValidUntil": "Token gültig bis {{date}}",
+    "tokenCommandHint": "Führen Sie auf dem isolierten Gerät diesen Befehl als Administrator oder root aus und ersetzen Sie <token> durch das Token:",
+    "tokenError": "Es konnte kein Freigabe-Token ausgestellt werden. Versuchen Sie es erneut.",
+    "tokenUnavailable": "Für diese Isolierung ist kein Freigabe-Token verfügbar.",
+    "codesDisabledNote": "Notfallcodes sind für dieses Gerät deaktiviert. Verwenden Sie stattdessen ein signiertes Freigabe-Token.",
     "incidentHeading": "Netzwerkisolierung",
     "retry": "Isolierungsstatus erneut laden",
     "filterLabel": "Isoliert",
@@ -4908,6 +5010,11 @@
       "isolation_not_found": "Diese Isolierung wurde nicht gefunden.",
       "relay_unavailable": "Kein Remotedesktop-Relay verfügbar. Deaktivieren Sie die Relay-Option oder konfigurieren Sie TURN.",
       "invalid_allowlist": "Die Isolierungsfreigabeliste des Servers ist ungültig. Wenden Sie sich an Ihre Administration.",
+      "invalid_allowlist_server_url_missing": "Dieses Gerät hat keine Agent-Server-URL und AGENT_SERVER_URL ist auf dem Server nicht gesetzt. Setzen Sie AGENT_SERVER_URL und versuchen Sie es erneut.",
+      "invalid_allowlist_server_url_invalid": "Die Agent-Server-URL dieses Geräts ist keine gültige http(s)-URL. Prüfen Sie die Server-URL des Geräts oder AGENT_SERVER_URL.",
+      "invalid_allowlist_backup_url_invalid": "AGENT_BACKUP_SERVER_URL ist keine gültige http(s)-URL. Korrigieren Sie sie und versuchen Sie es erneut.",
+      "invalid_allowlist_relay_config_invalid": "Die TURN-Relay-Einstellungen (TURN_HOST, TURN_TLS_HOST, TURN_PORT, TURN_TLS_PORT) sind ungültig. Korrigieren Sie sie oder deaktivieren Sie die Relay-Option.",
+      "invalid_allowlist_policy_invalid": "Die gespeicherte Eindämmungsrichtlinie enthält einen ungültigen oder zu großen Allowlist-Eintrag. Prüfen Sie die erlaubten Ziele der Richtlinie.",
       "isolation_conflict": "Die Isolierung hat sich geändert. Aktualisieren Sie den Status und versuchen Sie es erneut.",
       "isolation_secret_unavailable": "Wiederherstellungscodes sind vorübergehend nicht verfügbar. Wenden Sie sich an Ihre Administration.",
       "approval_mismatch": "Die Genehmigung passt nicht zu dieser Isolierungsanfrage.",
@@ -4946,7 +5053,8 @@
       "noOpenCategories": "Mit dieser Auswahl kann nichts ausgeführt werden. Hier sind nur BIOS und Firmware verfügbar: Wählen Sie „Nach Abschluss neu starten“.",
       "decommissioned": "Dieses Gerät ist außer Betrieb genommen, daher kann nichts an es gesendet werden.",
       "cancelledAtClaim": "Der Lauf wurde abgebrochen, bevor er das Gerät erreichte. Versuchen Sie es erneut."
-    }
+    },
+    "observeQueued": "Prüfung ohne Änderungen auf {{hostname}} gestartet. Es wird nichts installiert."
   },
   "vendorUpdates": {
     "title": "Herstellerupdates",
@@ -4957,9 +5065,9 @@
     "state": {
       "upToDate": "Auf dem neuesten Stand",
       "overdue": "Überfällig",
-      "failing": "Erfordert Aufmerksamkeit",
-      "notSupported": "Modell nicht unterstützt",
-      "notManaged": "Kein Zeitplan",
+      "failing": "Fehlgeschlagen",
+      "notSupported": "Nicht unterstützt",
+      "notManaged": "Nicht verwaltet",
       "waitingForReboot": "Wartet auf Neustart",
       "rebootOverdue": "Neustart überfällig"
     },
@@ -5009,6 +5117,20 @@
       "retryLater": "Das Tool des Herstellers hat darum gebeten, es später erneut zu versuchen. Breeze hat nichts auf dem Gerät geändert.",
       "interrupted": "Der Lauf wurde vor dem Abschluss gestoppt, meist weil das Gerät neu gestartet wurde oder der Agent angehalten wurde. Führen Sie die Herstellerupdates erneut aus."
     },
+    "toolConfigOutcome": {
+      "notManual": "Hersteller-Tool nicht im Modus für manuelle Updates",
+      "policyNotManual": "Zeitplan des Hersteller-Tools per Richtlinie festgelegt",
+      "unreadable": "Zeitplan des Hersteller-Tools nicht lesbar",
+      "policyUnknown": "Hersteller-Tool von nicht erkannter Richtlinie verwaltet",
+      "toolNotInstalled": "Hersteller-Tool nicht installiert"
+    },
+    "toolConfigHelp": {
+      "notManual": "Breeze hat das Tool des Herstellers nicht gestartet, weil dessen eigener Update-Zeitplan nicht auf manuelle Updates eingestellt ist. Zwei Zeitpläne dürfen auf einem Gerät keine Firmware aktualisieren. Führen Sie auf dem Gerät als Administrator dcu-cli /configure -scheduleManual aus und führen Sie die Herstellerupdates dann erneut aus.",
+      "policyNotManual": "Breeze hat das Tool des Herstellers nicht gestartet, weil eine Richtlinie dessen Update-Zeitplan auf etwas anderes als manuelle Updates festlegt. Stellen Sie die Richtlinie auf manuelle Updates um und führen Sie die Herstellerupdates dann erneut aus.",
+      "unreadable": "Breeze konnte den Update-Zeitplan des Hersteller-Tools nicht aus der Registrierung lesen und hat das Tool daher nicht gestartet. Prüfen Sie das Agent-Protokoll auf dem Gerät und führen Sie die Herstellerupdates dann erneut aus.",
+      "policyUnknown": "Breeze hat das Tool des Herstellers nicht gestartet, weil eine Richtlinie Dell Command | Update auf eine Weise verwaltet, die Breeze nicht interpretieren kann. Breeze kann daher nicht feststellen, ob das Tool eigene Updates plant. Stellen Sie den Update-Zeitplan der Richtlinie auf manuelle Updates um oder entfernen Sie die Richtlinie und führen Sie die Herstellerupdates dann erneut aus. Melden Sie Breeze bitte auch den Aufbau der Richtlinie, damit er unterstützt werden kann.",
+      "toolNotInstalled": "Dell Command | Update ist auf diesem Gerät nicht installiert. Breeze installiert es nicht, weil eine neue Installation ihre Updates automatisch selbst plant. Installieren Sie Dell Command | Update auf dem Gerät, stellen Sie es auf manuelle Updates um, indem Sie als Administrator dcu-cli /configure -scheduleManual ausführen, und führen Sie die Herstellerupdates dann erneut aus."
+    },
     "categoriesHeading": "Was auf diesem Gerät ausgeführt werden kann",
     "category": {
       "bios": "BIOS",
@@ -5031,7 +5153,160 @@
       "byUnknown": "Unbekannt",
       "range": "{{from}}-{{to}} von {{total}}",
       "previousPage": "Zurück",
-      "nextPage": "Weiter"
+      "nextPage": "Weiter",
+      "observed": "Beobachtet",
+      "observedTools": "Gefundene Tools: {{tools}}",
+      "observedNoTools": "Keine Hersteller-Tools gefunden",
+      "observedVerdict": {
+        "observed": "{{vendor}}: Prüfung ohne Änderungen abgeschlossen",
+        "observedWithErrors": "{{vendor}}: Prüfung ohne Änderungen abgeschlossen, einige Abfragen sind fehlgeschlagen",
+        "platformUnsupported": "{{vendor}}: Dieses Modell wird von den Business-Tools des Herstellers nicht unterstützt",
+        "invalid": "{{vendor}}: Das Prüfergebnis konnte nicht gelesen werden"
+      }
     }
+  },
+  "reinstalledBadge": {
+    "label": "Neu installiert am {{date}}",
+    "title": "Dieser Eintrag hat am {{at}} eine neu installierte Maschine übernommen. Die neue Installation hat das Inventar neu aufgebaut."
+  },
+  "reattachDialog": {
+    "title": "Mit {{target}} neu verknüpfen",
+    "description": "Den vorhandenen Eintrag {{target}} für die neue Installation {{source}} verwenden und dabei Verlauf, Richtlinien und Konfiguration behalten.",
+    "newInstall": "Neue Installation",
+    "existingRecord": "Vorhandener Eintrag",
+    "holdingArea": "Wartebereich",
+    "fields": {
+      "hostname": "Rechnername",
+      "os": "Betriebssystem",
+      "model": "Hersteller und Modell",
+      "serial": "Seriennummer",
+      "systemUuid": "System-UUID",
+      "agentVersion": "Agent-Version",
+      "place": "Organisation / Standort",
+      "enrolledAt": "Registriert",
+      "lastSeenAt": "Zuletzt gesehen"
+    },
+    "matchedOn": "Übereinstimmung bei: {{evidence}}",
+    "evidence": {
+      "systemUuid": "System-UUID",
+      "serial": "Seriennummer und Hersteller",
+      "hostname": "nur Rechnername",
+      "other": "gemeldete Kennungen",
+      "tpmEk": "TPM-Endorsement-Key"
+    },
+    "evidenceNoticeHint": "Vom Gerät gemeldete Hardwarekennungen. Nicht überprüft.",
+    "evidenceNoticeTpm": "Derselbe TPM-Endorsement-Key, dessen Besitz die alte Installation nachgewiesen hat. Das belegt die Kontinuität des Schlüssels, nicht dasselbe physische TPM; geklonte virtuelle TPMs teilen Schlüssel.",
+    "consequences": "Die neue Installation baut das Inventar von {{target}} neu auf. Ausstehende Aufgaben, Berechtigungen und Sitzungen der alten Installation werden abgebrochen, und der Eintrag {{source}} wird stillgelegt.",
+    "possession": "Ich habe außerhalb von Breeze bestätigt, dass die neue Installation auf der von {{target}} beschriebenen Maschine läuft.",
+    "acknowledgeOsChange": "Die neue Installation meldet {{sourceOs}}, der vorhandene Eintrag {{targetOs}}. Ich bestätige, dass sich das Betriebssystem geändert hat.",
+    "restoreDecommissioned": "{{target}} wurde entfernt. Im Rahmen dieser Neuverknüpfung wiederherstellen.",
+    "confirmNameLabel": "Zur Bestätigung {{hostname}} eingeben",
+    "stepUpHeading": "Bestätigen Sie Ihre Identität",
+    "stepUpIntro": "Eine Neuverknüpfung legt einen Geräteeintrag still. Bestätigen Sie mit Ihrem zweiten Faktor, um fortzufahren.",
+    "stepUpPasskeyNote": "Ihr Browser fragt nach Ihrem Passkey, wenn Sie fortfahren.",
+    "stepUpCodeLabel": "Authenticator-Code",
+    "stepUpRetry": "Diese Bestätigung ist abgelaufen oder passt nicht mehr. Geben Sie einen neuen Code ein.",
+    "noStepUpFactor": "Für eine Neuverknüpfung brauchen Sie einen Passkey oder eine Authenticator-App. Richten Sie eines davon in Ihrem Profil ein und versuchen Sie es erneut.",
+    "genericError": "Die Neuverknüpfung konnte nicht angefordert werden. Versuchen Sie es erneut.",
+    "cancel": "Abbrechen",
+    "close": "Schließen",
+    "submit": "Mit {{hostname}} neu verknüpfen",
+    "submitting": "Wird angefordert…",
+    "submitStepUp": "Bestätigen und neu verknüpfen",
+    "requestedToast": "Neuverknüpfung mit {{hostname}} angefordert",
+    "pendingTitle": "Neuverknüpfung angefordert",
+    "pendingMessage": "{{source}} übernimmt {{target}}, sobald sich ihr Agent das nächste Mal meldet; hier ist nichts weiter zu tun. Die Anfrage läuft am {{expiresAt}} ab.",
+    "refusals": {
+      "device_not_found": "Eines der Geräte existiert nicht mehr oder liegt außerhalb Ihres Zugriffs.",
+      "not_partner_user": "Nur Partnerbenutzer können Geräte neu verknüpfen.",
+      "user_inactive": "Ihr Konto ist nicht aktiv.",
+      "permission_denied": "Sie benötigen die Berechtigung, Geräte in den Organisationen beider Geräte zu bearbeiten und zu entfernen.",
+      "org_access_denied": "Sie haben keinen Zugriff auf die Organisationen beider Geräte.",
+      "full_admin_required": "Die Neuverknüpfung eines Geräts aus dem Wartebereich anhand gemeldeter Kennungen erfordert einen vollständigen Partneradministrator.",
+      "partner_mismatch": "Die Geräte gehören nicht mehr zu Ihrem Partner.",
+      "MFA_REQUIRED": "Für eine Neuverknüpfung ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
+      "target_alive": "{{hostname}} wird noch verwendet: Die Installation hat sich kürzlich authentifiziert. Eine Neuverknüpfung setzt voraus, dass die alte Installation inaktiv ist.",
+      "liveness_unknown": "Ob {{hostname}} noch verwendet wird, konnte nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
+      "os_changed": "Die Betriebssysteme unterscheiden sich. Bestätigen Sie den Betriebssystemwechsel und versuchen Sie es erneut.",
+      "target_changed": "{{hostname}} hat sich seit der Anzeige geändert (neu registriert oder neu verknüpft). Öffnen Sie die Neuverknüpfung erneut, um den aktuellen Stand zu sehen.",
+      "rebind_unsupported": "Der Agent der neuen Installation ist zu alt für eine Neuverknüpfung. Aktualisieren Sie zuerst den Agent.",
+      "source_decommissioned": "Der Eintrag der neuen Installation wurde entfernt.",
+      "source_ineligible": "Dieses Gerät kann nicht neu verknüpft werden: Quick-Support-Geräte sind ausgeschlossen.",
+      "target_ephemeral": "{{hostname}} ist ein temporäres Gerät und kann nicht Ziel einer Neuverknüpfung sein.",
+      "target_decommissioned": "{{hostname}} wurde entfernt. Wählen Sie die Wiederherstellung, um damit neu zu verknüpfen.",
+      "target_ineligible": "{{hostname}} ist kein verwalteter Eintrag.",
+      "target_retired": "{{hostname}} wurde bereits durch eine frühere Neuverknüpfung stillgelegt.",
+      "device_quarantined": "Eines der Geräte ist in Quarantäne.",
+      "device_suspended": "Bei einem der Geräte sind die Agent-Anmeldedaten gesperrt.",
+      "org_draining": "Die Organisation eines der Geräte ist nicht aktiv.",
+      "device_in_open_intent": "Eines der Geräte ist bereits Teil einer ausstehenden Neuverknüpfung.",
+      "confirm_target_name_required": "Geben Sie zur Bestätigung den Namen des vorhandenen Geräts ein.",
+      "confirm_target_name_mismatch": "Der eingegebene Name stimmt nicht mit {{hostname}} überein.",
+      "same_device": "Ein Gerät kann nicht mit sich selbst neu verknüpft werden.",
+      "invalid_target_version": "Die Version des vorhandenen Eintrags fehlt. Öffnen Sie die Neuverknüpfung erneut.",
+      "evidence_changed": "Der TPM-Schlüsselnachweis für {{hostname}} hat sich seit der Anzeige geändert. Die Liste wurde neu geladen: Bestätigen Sie den Namen, um fortzufahren."
+    },
+    "stepUpHeld": "Ihre Bestätigung gilt weiterhin für diese Neuverknüpfung.",
+    "evidenceGap": {
+      "sourceKeyChanged": "Der TPM-Schlüssel zählt nicht: Für die neue Installation wartet ein Schlüsselwechsel auf Prüfung.",
+      "sourceKeyNotProvenByInstall": "Der TPM-Schlüssel zählt nicht: Er wurde vor Beginn dieser Installation nachgewiesen.",
+      "targetKeyChanged": "Der TPM-Schlüssel zählt nicht: Für den alten Eintrag wartet ein Schlüsselwechsel auf Prüfung.",
+      "keysDiffer": "Die beiden Einträge haben unterschiedliche TPM-Schlüssel.",
+      "keyShared": "Der TPM-Schlüssel zählt nicht: Ein anderes Gerät Ihres Partners hat denselben Schlüssel (zum Beispiel eine geklonte virtuelle Maschine)."
+    }
+  },
+  "deviceHeaderFacts": {
+    "ariaLabel": "Gerätedaten",
+    "serial": "Seriennummer",
+    "serialShort": "S/N",
+    "lanIp": "LAN-IP",
+    "warranty": {
+      "active": "Garantie bis {{date}}",
+      "expiring": "Garantie endet am {{date}}",
+      "expired": "Garantie abgelaufen am {{date}}"
+    },
+    "warrantyStatus": "Garantie: {{status}}",
+    "warrantyDetails": "Garantiedetails",
+    "manageContacts": "Kontakte verwalten",
+    "more": "{{count}} weitere",
+    "showLess": "Weniger anzeigen",
+    "call": "{{name}} anrufen",
+    "loadFailed": "Einige Details konnten nicht geladen werden"
+  },
+  "deviceAssetRecord": {
+    "title": "Asset-Datensatz",
+    "description": "Ansprechpartner, Standort und wer dafür bezahlt."
+  },
+  "tpmKeyPanel": {
+    "title": "TPM-Schlüssel",
+    "loading": "Status des TPM-Schlüssels wird geladen…",
+    "loadError": "Der Status des TPM-Schlüssels konnte nicht geladen werden.",
+    "attested": "Referenzschlüssel gespeichert. Zuletzt nachgewiesen: {{time}}.",
+    "noTpm": "Das Gerät meldet kein TPM.",
+    "notAttested": "Noch kein TPM-Referenzschlüssel gespeichert.",
+    "explainer": "Der erste TPM-Endorsement-Key, den das Gerät nachweist, wird seine Referenz. Eine Neuinstallation, die denselben Schlüssel nachweist, kann ohne Eingabe des Namens neu zugeordnet werden. Das zeigt die Kontinuität des Schlüssels, kein echtes TPM.",
+    "mismatch": "Das Gerät hat am {{time}} einen anderen TPM-Schlüssel nachgewiesen. Er wartet auf Prüfung.",
+    "mismatchHelp": "Bis Sie entscheiden, zählt der TPM-Schlüssel dieses Geräts nicht als Nachweis für eine Neuzuordnung. Akzeptieren Sie ihn, wenn das TPM absichtlich ersetzt oder zurückgesetzt wurde; andernfalls behalten Sie den aktuellen Schlüssel.",
+    "accept": "Neuen Schlüssel akzeptieren",
+    "acceptStepUp": "Bestätigen und akzeptieren",
+    "dismiss": "Aktuellen Schlüssel behalten",
+    "working": "Wird verarbeitet…",
+    "stepUpCodeLabel": "Authenticator-Code",
+    "stepUpPasskeyNote": "Bestätigen Sie mit Ihrem Passkey, um den neuen Schlüssel zu akzeptieren.",
+    "noStepUpFactor": "Zum Akzeptieren braucht Ihr Konto einen Passkey oder eine Authenticator-App.",
+    "stepUpRetry": "Diese Bestätigung ist abgelaufen oder passt nicht mehr. Versuchen Sie es erneut.",
+    "genericError": "Der TPM-Schlüsselwechsel konnte nicht geprüft werden. Versuchen Sie es erneut.",
+    "acceptedToast": "Neuer TPM-Schlüssel akzeptiert",
+    "dismissedToast": "TPM-Schlüsselwechsel verworfen",
+    "refusals": {
+      "mismatch_changed": "Der Status des TPM-Schlüssels hat sich seit der Anzeige geändert. Er wurde neu geladen.",
+      "reattach_in_progress": "Für dieses Gerät läuft eine Neuzuordnung. Schließen Sie sie zuerst ab oder brechen Sie sie ab.",
+      "org_draining": "Die Organisation des Geräts ist nicht aktiv.",
+      "permission_denied": "Zum Prüfen eines TPM-Schlüsselwechsels brauchen Sie die Berechtigung, Geräte zu bearbeiten und zu löschen.",
+      "org_access_denied": "Sie haben keinen Zugriff auf die Organisation dieses Geräts.",
+      "MFA_REQUIRED": "Aktivieren Sie die Zwei-Faktor-Authentifizierung für Ihr Konto, um einen TPM-Schlüsselwechsel zu prüfen.",
+      "device_not_found": "Das Gerät wurde nicht gefunden, oder Sie können seinen TPM-Schlüssel nicht prüfen."
+    },
+    "reviewNeedsAccess": "Ein Partnerbenutzer, der Geräte bearbeiten und löschen darf, kann ihn prüfen."
   }
 }

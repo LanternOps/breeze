@@ -4,8 +4,8 @@ import { useTranslation } from "react-i18next";
 import { fetchWithAuth } from "../../stores/auth";
 import { competitorList, type SoftwarePolicyCoverage } from "./softwarePolicyCompetitors";
 
-/** Counts all devices reached by this software policy's additive assignments.
- * Legacy overriddenBy responses remain renderable during rolling upgrades.
+/** Shows how many devices a software policy governs, including overrides in
+ * organizations that use single-policy precedence.
  */
 export default function SoftwarePolicyCoverageBadge({ policyId }: { policyId: string }) {
   const { t } = useTranslation("policies");

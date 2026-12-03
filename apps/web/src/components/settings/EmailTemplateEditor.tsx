@@ -30,6 +30,8 @@ export type EmailTemplateOverride = {
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
 const SAMPLE_VARS: Record<string, string> = {
+  // Customer emails render the T-number (customerTicketNumber, #12865), so the
+  // preview matches what customers receive.
   ticket_number: 'T-2026-0001',
   ticket_subject: 'Email not syncing',
   requester_name: 'Sample Requester',

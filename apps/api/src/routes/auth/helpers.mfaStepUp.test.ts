@@ -158,6 +158,7 @@ describe('requireFreshMfaStepUp', () => {
       __body: {
         error: 'This MFA method is not permitted',
         message: 'This MFA method is not permitted',
+        code: 'mfa_method_not_permitted',
       },
       __status: 403,
     });
@@ -199,8 +200,10 @@ describe('requireFreshMfaStepUp', () => {
     expect(consumeMFAToken).not.toHaveBeenCalled();
   });
 
-  it('returns 401 when the MFA method is passkey', async () => {
-    mockUserRow({ mfaEnabled: true, mfaSecret: 'enc-secret', mfaMethod: 'passkey' });
+  // #10650: a passkey primary WITH a secret is the authenticator-app backup and
+  // is accepted (helpers.totpFactor.test.ts). Without one there is no TOTP.
+  it('returns 401 when the MFA method is passkey and no authenticator app is enrolled', async () => {
+    mockUserRow({ mfaEnabled: true, mfaSecret: null, mfaMethod: 'passkey' });
     const c = makeContext();
     await requireFreshMfaStepUp(c, USER_ID, '123456');
     expect(c.json).toHaveBeenCalledWith(
@@ -261,7 +264,7 @@ describe('requireFreshMfaStepUp', () => {
     // #4746: `message` mirrors `error` on both non-rejection bodies, because
     // the web profile form reads `data.message` only.
     expect(c.json).toHaveBeenCalledWith(
-      { error: 'Service temporarily unavailable', message: 'Service temporarily unavailable' },
+      { error: 'Service temporarily unavailable', message: 'Service temporarily unavailable', code: 'mfa_check_unavailable' },
       503,
     );
     expect(rateLimiter).not.toHaveBeenCalled();

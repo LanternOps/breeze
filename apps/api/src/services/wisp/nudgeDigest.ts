@@ -21,7 +21,7 @@ import { wispThreads } from '../../db/schema/wispThreads';
 import { captureException } from '../sentry';
 import { listConcernsForCeiling } from './concerns';
 import { GrantInactiveError, inSystemContext, resolveGrantCeiling } from './grantAuthority';
-import { mobileDeepLink } from './nudgeLinks';
+import { mobileDeepLink, webReviewLink } from './nudgeLinks';
 import { loadNudgeBookkeeping, markDigestSent } from './nudgePreferences';
 import { notifyUser } from './notifyUser';
 
@@ -50,10 +50,14 @@ function clip(text: string): string {
   return cps.length <= SUMMARY_MAX ? text : `${cps.slice(0, SUMMARY_MAX - 1).join('')}…`;
 }
 
+/** The digest's order: highest severity first, ties in selection order (a stable sort). */
+function bySeverity(concerns: DigestCandidate['concerns']): DigestCandidate['concerns'] {
+  return [...concerns].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
+}
+
 export function buildDigestText(concerns: DigestCandidate['concerns']): { title: string; body: string } {
   const n = concerns.length;
-  const body = [...concerns]
-    .sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])
+  const body = bySeverity(concerns)
     .slice(0, BODY_ENTRIES)
     .map((c) => clip(c.summary))
     .join(' · ');
@@ -162,6 +166,9 @@ export async function runNudgeDigest(now: Date = new Date()): Promise<{ candidat
         concernId: null,
         threadId: cand.threadId,
         grantId: cand.grantId,
+        // #12956: web "Open" lands on the concerns behind this digest, in its
+        // order; the mobile link is still the bare thread (a W01 known limit).
+        link: webReviewLink(cand.threadId, bySeverity(kept).map((c) => c.id)),
         deepLink: mobileDeepLink(cand.threadId, null),
         ...buildDigestText(kept),
       });

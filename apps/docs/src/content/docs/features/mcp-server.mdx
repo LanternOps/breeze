@@ -174,6 +174,22 @@ Registered redirect URIs must be **HTTPS**, with one exception: native/CLI clien
 
 OAuth sessions use the `mcp:read`, `mcp:write`, and `mcp:execute` scopes (plus `openid` and `offline_access`), which map to the same Tier 1 / 2 / 3 model as the `ai:*` API-key scopes. Access tokens are short-lived (30 minutes) and signed with EdDSA; refresh tokens last 14 days and **rotate on every use**. Revoking a grant invalidates all of its sibling access and refresh tokens immediately.
 
+#### Refresh-token rotation
+
+Each refresh returns a new refresh token, and the one the client sent stops working. Presenting a refresh token that has already been used is treated as theft: Breeze revokes the whole grant, every access and refresh token issued under it, and the user has to reconnect the AI client.
+
+Clients that run in two processes sharing one credential store, or that retry a refresh request, can present the old token moments after it was rotated. To keep those clients connected, Breeze applies a short **grace window** (10 seconds by default, `OAUTH_REFRESH_ROTATION_GRACE_MS`):
+
+- If the **same client** presents a refresh token that was rotated within the window, Breeze returns the refresh token that rotation issued, together with a new access token, and revokes nothing. Two refreshes sent at the same moment both succeed and end with one valid refresh token.
+- If the token was rotated longer ago than the window, or a **different client** presents it, it is still treated as reuse and the grant is revoked.
+- A refresh token that was revoked for any other reason (signed out, revoked by an administrator, expired) is not affected by the window.
+
+The trade-off: AI clients that register themselves are public clients with no secret, so inside the window Breeze cannot tell the client apart from someone else who holds the same refresh token and client ID. Such a caller receives the same new refresh token as the client. The second of them to refresh then presents a token that has already been rotated, which is reuse and revokes the grant. Set `OAUTH_REFRESH_ROTATION_GRACE_MS=0` to turn the window off.
+
+To let a retry receive the same token, Breeze stores the new refresh token on the old one, encrypted with a key that needs both the old token itself (which Breeze never stores) and the server's `OAUTH_COOKIE_SECRET`. Each refresh by a client clears that client's stored copies older than 30 seconds; the copy from a client's last refresh stays until the expired token rows are cleaned up.
+
+Grace-window hits are logged once per client per 10 minutes as `OAUTH_REFRESH_GRACE_HIT` with the client ID and the delay in milliseconds (`reuse_ms`). While the window is on, the Prometheus counter `oauth_refresh_rotation_grace_total{outcome}` counts presentations of an already-rotated token to the token endpoint: `hit` (a retry) and `concurrent_hit` (a simultaneous refresh) were allowed, and `outside_window`, `client_mismatch`, `successor_inactive` and `unsealable` were treated as reuse. The histogram `oauth_refresh_rotation_reuse_seconds{outcome}` records how long after the rotation each one arrived.
+
 When OAuth is enabled, the MCP endpoints accept an `Authorization: Bearer <access_token>` header and return a `WWW-Authenticate` challenge pointing OAuth-capable clients at the protected-resource metadata.
 
 <Aside>
@@ -210,10 +226,13 @@ Fetching is hardened: requests are DNS-pinned and SSRF-guarded (private, loopbac
 
 | Budget | Limit |
 |---|---|
-| Document fetches per host | 10 per minute |
+| Document fetches for client ids Breeze has not admitted yet, per host | 10 per minute |
 | Document fetches for client ids Breeze has not admitted yet, all hosts | 120 per minute |
-| Refetches for already-admitted clients, all hosts | 1200 per minute (separate, so a flood of new ids cannot starve connected clients) |
+| Refetches for already-admitted clients, per host | 60 per minute |
+| Refetches for already-admitted clients, all hosts | 1200 per minute |
 | New CIMD clients | 200 per hour |
+
+The already-admitted budgets are separate from the new-id budgets, so a flood of new client ids, on one host or across many, cannot stop connected clients from signing in again or refreshing their tokens. A host with at least one admitted client can therefore see up to 60 document refetches a minute from Breeze when the cache is cold.
 
 Fetch budgets are charged only when a document is not in the cache. They fail closed: in production a missing Redis, and anywhere a Redis error, refuses the fetch.
 
@@ -345,6 +364,8 @@ Tools are the primary way AI clients interact with Breeze. Each tool maps to one
 
 List tools return `hasMore` and `nextCursor` in their result; when `hasMore` is `true`, call the same tool again with `cursor` set to the previous `nextCursor` and the same filters to get the next page. A result whose payload was too large to return in full is stored as an artifact and comes back with an `artifact.handle` instead -- `read_artifact` pages through that stored copy by byte offset. `read_artifact` only reads an artifact captured by your own chat session or agent run, and capture itself only happens on hosted deployments with the AI workspace enabled or, since v0.117.0, on a self-hosted deployment that opts in with `BREEZE_AI_ARTIFACT_CAPTURE_ENABLED` (see [Environment → AI](/deploy/environment/#ai)); otherwise an oversized result is truncated; an MCP `tools/call` has no session to anchor a capture to, so `read_artifact` over MCP usually returns `no_capture_anchor` today. It is listed for forward compatibility while MCP-side capture anchoring is designed.
 
+By default `tools/list` returns every tool the connection can call. A client with no tool search of its own can be given a much shorter list instead: see [Tool list modes](#tool-list-modes).
+
 ### Device tools
 
 | Tool | Tier | Description |
@@ -398,7 +419,24 @@ To make sure `run_script` executes exactly the content you reviewed, take `conte
 
   **One operator-controlled exception:** principals named in `MCP_UNATTENDED_TIER3_PRINCIPALS` (`api_key:<id>`, `oauth_client_user:<client_id>/<user id>` or `partner_sp:<partner service principal id>`) are exempt from this deny for core-registry Tier 3 tools, so the tools are listed and callable for them without the approval step. Everything else still applies to them: `ai:execute`, `ai:execute_admin` in production, the production allowlist, RBAC, rate limits, the Tier 3 execution ledger and the audit log. Tier 4, tenant (BYO MCP) and onboarding bootstrap tools stay approval-only for everyone. Every call that skipped approval this way is marked in its audit row (`approvalBypass: "unattended_principal"` plus the matched `approvalBypassPrincipal`), and the API logs the configured principals at startup. See [Environment variables](/deploy/environment/).
 
+  **AI-proposed scripts (`run_script` with a `proposalId`) need more than the allowlist.** For a listed principal such a call skips approval only when all of these hold; otherwise it gets `MCP_APPROVAL_REQUIRED` like any other caller (or, with `MCP_TIER3_INTENTS_ENABLED`, is filed for a human; the unattended script lane never approves an MCP-filed proposal run):
+  - the partner's MCP unattended proposal ceiling (Settings > Script Authoring; `none`, `low` or `medium`, default `none`) is at or above the proposal's reviewed risk;
+  - the proposal passes the unattended script lane's rules for its org: the org has opted in and the partner allows it; the proposal is reviewed, unexpired and unused, with no scanner hits; the latest model review is at or below the lane's risk ceiling, matches the goal, is reversible, judges the verification adequate and recommends approve; its touch classes are allowed and not hard-denied; it touches no protected service, path, registry key or device tag; its timeout is within the unattended cap; it has no `registry`, `services` or `files_system` class (those need a System Restore point first, which this route does not take);
+  - the call names exactly one device, the proposal's single target, and no `groupId`;
+  - the lane's circuit is closed and the org's hourly cap is not reached (lane runs and these runs share it).
+
+  The run claims the proposal once, records `approval_method` `unattended_mcp_principal`, and its audit row also carries `proposalRiskTier` and `mcpUnattendedCeiling`.
+
   **Configuration policy changes also need MFA.** Applying or removing a configuration policy assignment, every `manage_configuration_policy` action, and `manage_policy_feature_link` `add`/`update`/`remove` require a signed-in session that has completed multi-factor authentication, matching the web app's step-up. API keys and OAuth MCP connections never carry that claim, so while `ENABLE_2FA` is on (the default) `tools/list` omits the wholly gated tools and notes the gated actions on the rest — `(Actions "add", "update" require a multi-factor-authenticated session and are not available over MCP …)` — and a call to one returns `{"error": "MFA required: …", "code": "MFA_REQUIRED"}` with `isError: true`. `MCP_UNATTENDED_TIER3_PRINCIPALS` does not lift this gate. The read actions (`list_configuration_policies`, `get_configuration_policy`, `manage_policy_feature_link` `list`/`describe`) stay available.
+
+  The same MFA rule covers every auto-executing tool action whose web-app route needs MFA. For an API-key or OAuth MCP caller (while `ENABLE_2FA` is on), these are refused with `"code": "MFA_REQUIRED"`:
+
+  - **Dropped from `tools/list` entirely** (every action is gated): `apply_configuration_policy`, `remove_configuration_policy_assignment`, `manage_configuration_policy`, `manage_compliance_policies`, `manage_device_software`, `bootstrap_homebrew`, `manage_fleet_findings`, `manage_custom_fields`, `browse_device_event_log`, `get_vss_status`, `run_patch_plan`, `create_operator_task`, `manage_ai_agent_schedules`, `configure_backup_sla`, `revoke_elevation`, `sync_huntress_data`, `assign_security_training`, `reset_monitor_escalation`, `cancel_flow_run`.
+  - **Listed, with these actions refused**: `manage_patches` `scan`/`approve`/`decline`/`defer`/`bulk_approve`; `manage_backup_configs` `create`/`update`; `manage_backup_profiles` `create`; `manage_dr_plan` `create_plan`/`update_plan`/`add_group`/`update_group`; `manage_automations` `enable`/`disable`; `manage_deployments` `pause`/`resume`; `manage_tags` `add`/`remove`; `manage_saved_filters` `create`/`delete`; `manage_policy_feature_link` `add`/`update`/`remove`; `manage_access_reviews` `create`/`decide_item`; `manage_software_catalog` writes; `manage_software_deployments` `create`/`cancel`/`retry`; `manage_software_inventory` `approve`/`deny`/`clear`; `manage_device_function` `set`; `manage_device_links` `create`/`update`/`dissolve`; `manage_manual_assets` writes; `manage_device_warranty` `refresh`; `manage_tenant_variables` `create`/`update`/`delete`; `manage_support_sessions` `end`; `manage_billing_profiles` writes; `manage_billing_settings` `update_partner`/`update_org`; `manage_accounting_sync` writes; `manage_pax8_subscriptions` `sync`/`link`/`unlink`; `manage_pax8_orders` writes; `manage_backup_verification` `run`; `manage_c2c_configs` `create`/`update`/`delete`; `manage_org_portal_settings` `update`/`set_sensitive_access`; `manage_report_recipients` `add`/`convert`; `manage_fleet_designs` `run`/`preview`/`apply`/`rollback`; `manage_pam_rules` writes.
+
+  `manage_snmp_templates` `create`/`update`/`delete`, `manage_known_guests` `add`/`delete`, `trigger_unifi_sync` and `probe_network_asset` check MFA in their own handler and return a similar `MFA_REQUIRED` refusal. Reads stay available. Actions that need approval (Tier 3), such as `trigger_backup`, `restore_snapshot`, `execute_dr_plan`, `configure_vault`, `trigger_vault_sync`, `trigger_c2c_sync`, `manage_backup_profiles` `update`/`delete` and `manage_dr_plan` `delete_group`, are not on this list: over MCP they follow the approval rule above.
+
+  None of this changes anything for web-app AI assistant users: the chat route already requires a multi-factor-authenticated session.
 </Aside>
 
 ### Security tools
@@ -608,6 +646,75 @@ These write tools follow the same per-action tiers as in-product chat. Every Tie
 </Aside>
 
 ---
+
+## Tool list modes
+
+`tools/list` has two modes. The mode decides which tools are **listed** and which server instructions are sent. It never changes what a call may do: the same scopes, roles, tool areas, approvals, limits and audit apply in both.
+
+| Mode | What `tools/list` returns |
+|---|---|
+| `full` | Every tool this connection can call. The default. |
+| `progressive` | A small core of tools plus three meta-tools, `search_tools`, `get_tool_details` and `call_tool`. The other tools are found and run through them. |
+
+Use `progressive` for a client that loads every listed tool into its context up front. A client that already defers tool definitions or searches them itself, as Claude Code does, gains little from it and may prefer `full`.
+
+### How the mode is chosen
+
+For each request, the first of these that is set wins:
+
+1. **The request.** The `Mcp-Tool-List` header, on every transport, or `params._meta["app.breeze/toolList"]`, for 2026-07-28 clients only (`_meta` is ignored for older protocol versions). It applies only to the request that carries it, so send it on `initialize` or `server/discover` as well to get matching instructions. If both are present and differ, the request is refused with `-32602` and `reason: "tool_list_mode_conflict"`. Any value other than `full` or `progressive`, exactly, is refused with `reason: "tool_list_mode_invalid"`.
+2. **The credential.** The mode stored on the API key or the OAuth connection (next section).
+3. **The deployment default**, `MCP_TOOL_LIST_DEFAULT` (`full` unless the operator changes it).
+
+Partner service principal keys store no mode. They use `full` unless the request itself asks for `progressive`.
+
+`whoami` reports the mode of the request and where it came from.
+
+### Setting it on a credential
+
+The mode is set per credential. Organizations cannot override it. Leave it on **Inherit** to follow the deployment default; the field always shows the mode in effect and where it comes from.
+
+| Credential | Where |
+|---|---|
+| API key | **Settings > API Keys**: the **MCP tool list** field when you create a key with an `ai:*` scope, and in the key's details afterwards. Over the API it is `mcpToolListMode`, see [API keys](/reference/api-keys/#mcp-tool-list-mcptoollistmode). Rotating a key keeps it. |
+| OAuth connection | On the consent screen when you connect, then under **Account > Connected apps**. Changing it there applies to all of your active connections to that app, across all partners, and takes effect on the next request. |
+
+An OAuth connection's mode belongs to that authorization. When you reconnect an app while a connection is still active, the consent screen starts from the mode of your latest active one for the selected partner; once it has expired or been revoked, the screen starts on **Inherit**. If your connections to one app store different values, the page shows **Multiple values** until you choose one. Partner administrators see each app's mode, read-only, under **Settings > Connected Apps**.
+
+API keys and OAuth connections that existed before this setting did are stored as `full`, so a later change to the deployment default does not change what they list for as long as they last. Ones created since start on **Inherit**, including a reconnection after the old one ended.
+
+### The three meta-tools
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `search_tools` | `query`, optional `domain` and `limit` (default 8, at most 20) | The best matching tools, from the tools this connection can list in `full` |
+| `get_tool_details` | `names` (at most 10) | Each tool's full definition, including its input schema |
+| `call_tool` | `name`, `arguments` | The result of calling that tool |
+
+```json
+{ "method": "tools/call", "params": { "name": "search_tools", "arguments": { "query": "low disk space" } } }
+```
+
+```json
+{ "method": "tools/call", "params": { "name": "get_tool_details", "arguments": { "names": ["analyze_disk_usage"] } } }
+```
+
+```json
+{
+  "method": "tools/call",
+  "params": {
+    "name": "call_tool",
+    "arguments": { "name": "analyze_disk_usage", "arguments": { "deviceId": "DEVICE_UUID" } }
+  }
+}
+```
+
+- `call_tool` runs the inner tool with the same checks, approvals, limits and audit as a direct call. A tool can also be called directly by name in `progressive`, without `call_tool`.
+- `call_tool` cannot target the three meta-tools, and it refuses unknown keys beside `name` and `arguments`.
+- The audit log carries the real tool name. The request's audit row also records `metaTool: call_tool`.
+- An approval retry works through `call_tool` too, but it must come back the way the call went out: wrapped, or direct.
+- `call_tool` is annotated as destructive and not read-only, because it can run any tool. A client that decides from annotations, or that keeps its own tool allowlist, sees one tool instead of the real ones. Use `full`, or direct calls, for those clients.
+- A name this connection cannot list is answered as an unknown tool.
 
 ## Available resources
 
@@ -905,6 +1012,7 @@ To change the areas later, call `PATCH /api/v1/api-keys/:id` with `{ "mcpDomains
 - the effective `ai:*` scopes and the resulting capability (`read`, `write` or `execute`)
 - `domains.granted`, the areas the connection can use, and `domains.available`, the areas you can ask for
 - `notes`, short plain-language hints, such as which actions need the Breeze web app
+- `toolListMode`, this request's tool list mode (`full` or `progressive`) and where it came from (`request`, `credential` or `deployment_default`)
 
 `domains.available` lists areas that exist, not permissions you hold. `whoami` never returns secrets: no key, token or hash.
 
@@ -966,6 +1074,8 @@ Each tool has its own sliding-window rate limit, enforced per user:
 | `resolve_device_context` | 20 | 5 min |
 
 Tools without an entry in this table (e.g., `query_devices`, `get_device_details`) have no per-tool rate limit.
+
+`set_device_context` runs over MCP with no approval step, so a note written this way has limits of its own. `details` can be at most 200 characters as 2-space JSON, `expiresInDays` can be at most 30 (a note that sets none expires in 30 days), and a device with 8 active notes takes no more until one is resolved or expires. A call past a limit saves nothing and returns an error that names the limit.
 
 These are the defaults. An organisation can raise all of them together with the **Per-tool rate limit multiplier** AI budget setting (a whole number from 1 to 10). Each limit becomes `ceil(limit × multiplier)`, and the multiplier can never lower or remove a limit. Over MCP, the API key's organisation selects the multiplier. A partner-scoped caller with no organisation uses the partner's value. The counter stays per user and per tool. See [AI → Raising the per-tool limits](/features/ai/#raising-the-per-tool-limits).
 

@@ -4,8 +4,17 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { useChangeForPolicy } from "./useChangeForPolicy";
+import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import HelperBrandingFields, {
+  cleanBranding,
+  readBranding,
+  validateBranding,
+  type BrandingField,
+  type BrandingValues,
+} from "./HelperBrandingFields";
 type HelperSettings = {
   enabled: boolean;
   showOpenPortal: boolean;
@@ -17,6 +26,8 @@ type HelperSettings = {
   // `allowUserReply` (#8743) lets the user answer a technician-started chat;
   // absent means on.
   endpointMessaging: { enabled: boolean; allowUserReply: boolean };
+  // Runtime Helper branding (#7567): text and colours only; absent field = inherit.
+  branding?: BrandingValues;
 };
 const defaults: HelperSettings = {
   endpointMessaging: { enabled: false, allowUserReply: true },
@@ -40,18 +51,19 @@ function storedSettings(raw: unknown): Partial<HelperSettings> {
       allowUserReply: rest.endpointMessaging?.allowUserReply !== false,
     };
   }
+  if (rest.branding !== undefined) rest.branding = readBranding(rest.branding);
   return rest;
 }
 export default function HelperTab({
   policyId,
   existingLink,
   onLinkChanged,
-  linkedPolicyId,
   parentLink,
 }: FeatureTabProps) {
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
+  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   // OD-11 (#10190): a helper policy being created deploys Breeze Assist by
   // default (the API applies the same default on create). A stored link that
@@ -77,11 +89,27 @@ export default function HelperTab({
     key: K,
     value: HelperSettings[K],
   ) => setSettings((prev) => ({ ...prev, [key]: value }));
-  const handleSave = async () => {
-    clearError();
+  const brandingErrors = validateBranding(settings.branding ?? {});
+  const brandingInvalid = Object.keys(brandingErrors).length > 0;
+  // Only an own override inherits from the parent policy; an inherited view
+  // already shows the parent's values as the values.
+  const inheritedBranding = existingLink ? readBranding(parentLink?.inlineSettings?.branding) : {};
+  const updateBranding = (field: BrandingField, value: string) =>
+    setSettings((prev) => ({ ...prev, branding: { ...prev.branding, [field]: value } }));
+  const buildPayload = (): HelperSettings | null => {
+    if (brandingInvalid) return null; // errors are already shown inline
     const payload: HelperSettings = { ...settings };
     if (!payload.portalUrl) delete payload.portalUrl;
     if (payload.lifecycleMode === "auto") delete payload.lifecycleMode;
+    const branding = cleanBranding(settings.branding ?? {});
+    if (Object.keys(branding).length > 0) payload.branding = branding;
+    else delete payload.branding;
+    return payload;
+  };
+  const handleSave = async () => {
+    clearError();
+    const payload = buildPayload();
+    if (!payload) return;
     const result = await save(existingLink?.id ?? null, {
       featureType: "helper",
       featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
@@ -93,18 +121,6 @@ export default function HelperTab({
     if (!existingLink) return;
     const ok = await remove(existingLink.id);
     if (ok) onLinkChanged(null, "helper");
-  };
-  const handleOverride = async () => {
-    clearError();
-    const payload: HelperSettings = { ...settings };
-    if (!payload.portalUrl) delete payload.portalUrl;
-    if (payload.lifecycleMode === "auto") delete payload.lifecycleMode;
-    const result = await save(null, {
-      featureType: "helper",
-      featurePolicyId: null, // #5080: inline settings — never stamp the parent CONFIG policy's own id here
-      inlineSettings: payload,
-    });
-    if (result) onLinkChanged(result, "helper");
   };
   const handleRevert = async () => {
     if (!existingLink) return;
@@ -122,14 +138,9 @@ export default function HelperTab({
       saving={saving}
       error={error}
       onSave={handleSave}
-      onRemove={existingLink && !linkedPolicyId ? handleRemove : undefined}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
-      onOverride={isInherited ? handleOverride : undefined}
-      onRevert={
-        !isInherited && !!linkedPolicyId && !!existingLink
-          ? handleRevert
-          : undefined
-      }
+      {...change.shellProps}
     >
       <div className="space-y-6">
         {/* Deploy toggle */}
@@ -389,6 +400,14 @@ export default function HelperTab({
             </div>
           </div>
         </div>
+
+        <HelperBrandingFields
+          values={settings.branding ?? {}}
+          inherited={inheritedBranding}
+          errors={brandingErrors}
+          disabled={!settings.enabled}
+          onChange={updateBranding}
+        />
       </div>
     </FeatureTabShell>
   );

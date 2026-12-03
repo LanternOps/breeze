@@ -39,6 +39,7 @@ vi.mock('../db', () => ({
   },
   withSystemDbAccessContext: (fn: () => unknown) => fn(),
   runOutsideDbContext: (fn: () => unknown) => fn(),
+  runAfterDbContextExit: vi.fn(),
 }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})), getRedis: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
@@ -101,6 +102,10 @@ vi.mock('../services/deviceLifecycle', () => ({
 }));
 vi.mock('../services/unassignedPool/holdingAreaLock', () => ({ lockPartnerHoldingArea: vi.fn() }));
 vi.mock('../services/unassignedPool/assignParkedDeviceSteps', () => ({ lockDeviceForAssignment: h.lockDevice }));
+vi.mock('../services/unassignedPool/parkedCertificates', () => ({
+  demoteParkedDeviceCertificates: vi.fn(async () => []),
+  hasUnrevokedLiveCertificate: vi.fn(async () => false),
+}));
 vi.mock('../services/deviceReattach/intentStore', () => ({
   lockOpenReattachIntentsOfDevice: vi.fn(async () => []),
   endIntentInTransaction: vi.fn(),
@@ -110,7 +115,7 @@ vi.mock('../services/deviceReattach/audit', () => ({ writeReattachAudit: vi.fn()
 vi.mock('../services/deviceReattach/sourceMarker', () => ({ clearReattachSourceMarker: vi.fn() }));
 vi.mock('../services/auditService', () => ({ createAuditLog: vi.fn() }));
 vi.mock('../services/agentOrgRateLimit', () => ({ invalidateOrgDeviceCount: vi.fn(async () => undefined) }));
-vi.mock('../routes/agentWs', () => ({ disconnectAgent: vi.fn() }));
+vi.mock('../services/agentCommandRelayEvict', () => ({ evictAgentSockets: vi.fn(async () => new Map()) }));
 
 import { NetworkIsolationUnresolvedError } from '../services/networkIsolation/lifecycle';
 

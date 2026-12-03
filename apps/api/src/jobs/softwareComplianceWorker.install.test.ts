@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getSoftwareBlocklistRulesForDevice } from '../services/softwarePolicyConflicts';
+import { getSoftwarePolicyEvaluationRulesForDevices } from '../services/softwarePolicyConflicts';
 
 const {
   addMock,
@@ -59,7 +59,7 @@ vi.mock('bullmq', () => ({
   Job: class {},
 }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
-vi.mock('../services/softwarePolicyConflicts', () => ({ getSoftwareBlocklistRulesForDevice: vi.fn(async () => []) }));
+vi.mock('../services/softwarePolicyConflicts', () => ({ getSoftwarePolicyEvaluationRulesForDevices: vi.fn(async () => new Map()) }));
 vi.mock('../db', () => ({
   db: { select: dbSelectMock, update: () => ({ set: dbUpdateSetMock }) },
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
@@ -351,17 +351,18 @@ describe('processCheckPolicy — install remediation wiring', () => {
     delete process.env.SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS;
   });
 
-  function primePass(deviceIds: string[], existingRows: Record<string, unknown>[]) {
+  function primePass(
+    deviceIds: string[],
+    existingRows: Record<string, unknown>[],
+    inventory = new Map<string, unknown[]>(deviceIds.map((id) => [id, []])),
+  ) {
     resolveDeviceIdsMock.mockResolvedValueOnce(deviceIds);
     primeSelects([
       [FULLY_ARMED_POLICY],
       deviceIds.map((id) => ({ id, orgId: 'org-1' })),
       existingRows,
     ]);
-    // Inventory is EMPTY for every device, so the allowlist rule
-    // { name: 'Google Chrome', catalogId: 'catalog-abc' } produces exactly one
-    // `missing` violation per device.
-    inventoryMock.mockResolvedValueOnce(new Map(deviceIds.map((id) => [id, []])));
+    inventoryMock.mockResolvedValueOnce(inventory);
   }
 
   function upsertedRows(): Array<Record<string, unknown>> {
@@ -372,11 +373,35 @@ describe('processCheckPolicy — install remediation wiring', () => {
 
   it('does not queue a required install that an applying blocklist prohibits', async () => {
     primePass(['device-1'], []);
-    vi.mocked(getSoftwareBlocklistRulesForDevice).mockResolvedValueOnce([{ name: 'Google Chrome', catalogId: 'catalog-abc' }]);
+    vi.mocked(getSoftwarePolicyEvaluationRulesForDevices).mockResolvedValueOnce(new Map([
+      ['device-1', { activePolicyIds: [POLICY_ID], blockedRules: [{ name: 'Google Chrome', catalogId: 'catalog-abc' }] }],
+    ]));
     const result = await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
     expect(result.installRemediationQueued).toBe(0);
     expect(scheduleInstallMock).not.toHaveBeenCalled();
     expect(upsertedRows()[0]).toMatchObject({ status: 'compliant', violations: [] });
+  });
+
+  it('keeps peer-required software installed while enforcing this policy’s missing rule', async () => {
+    primePass(['device-1'], [], new Map([
+      ['device-1', [{ name: 'Firefox', version: '140', vendor: 'Mozilla', catalogId: 'firefox' }]],
+    ]));
+    vi.mocked(getSoftwarePolicyEvaluationRulesForDevices).mockResolvedValueOnce(new Map([
+      ['device-1', { activePolicyIds: [POLICY_ID], peerAllowRules: [{ name: 'Firefox', catalogId: 'firefox' }] }],
+    ]));
+    scheduleInstallMock.mockResolvedValueOnce(['device-1']);
+
+    await processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID });
+
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+    expect(scheduleInstallMock).toHaveBeenCalledWith(
+      POLICY_ID,
+      [{ deviceId: 'device-1', catalogIds: ['catalog-abc'], attempt: 1 }],
+      1,
+    );
+    expect(upsertedRows()[0]).toMatchObject({
+      violations: [expect.objectContaining({ type: 'missing', rule: expect.objectContaining({ name: 'Google Chrome' }) })],
+    });
   });
 
   it('queues an install for a device whose allowlist rule is missing', async () => {

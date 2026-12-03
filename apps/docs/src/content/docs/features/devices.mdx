@@ -5,7 +5,7 @@ description: Work with the device list and device Info tab — customizable colu
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-The **Devices** page is the home view for every managed endpoint — servers, workstations, laptops, discovered network devices, and hand-entered manual assets across all the organizations you can access. This page covers the device list itself (columns and filters) and the device detail **Info** tab, including VPN presence and battery status.
+The **Devices** page is the home view for every managed endpoint — servers, workstations, laptops, discovered network devices, and hand-entered manual assets across all the organizations you can access. This page covers the device list itself (columns and filters) and the device **Details** tab, including VPN presence and battery status.
 
 ---
 
@@ -26,6 +26,7 @@ The list shows a compact set of columns by default — hostname, class, organiza
 - **Desktop access** and **reliability score**
 - **Warranty Ends** (v0.126.0, in the chooser's Inventory group) — the warranty end date with the same status badge as the device's Warranty card. It sorts by end date, with devices that have no warranty record last (shown as a dash).
 - **Serial, asset tag, location** — inventory fields for manual assets (asset tag and location) and, where reported, serial number (manual assets and agent devices); see [Manual Assets](#manual-assets).
+- **Product Number** (v0.127.0, in the chooser's Inventory group) — the manufacturer's product or machine code reported by Windows and Linux agents 0.127.0 and later, such as an HP product number or a Lenovo or Dell machine type. macOS has no equivalent, so the cell stays empty. Like other columns, it is included in the CSV export when visible.
 
 Your column selection and order are remembered per browser, so each technician can tailor the list to their workflow. Most columns are sortable by clicking the header.
 
@@ -144,6 +145,8 @@ Once a device is removed, its detail page shows a badge next to the **Removed** 
 | Agent uninstall failed / cancelled | The command errored, or was cancelled (for example, by a Restore). |
 | Agent was left installed | The device was removed with "Leave the agent installed" selected. |
 
+On Windows, from the release after v0.127.0, the agent reports the uninstall only after the teardown has finished. It runs the Windows Installer uninstall, which also removes the **Programs and Features** entry. Installs that did not come from the MSI are removed by hand. The agent then checks that its services and processes are gone, and that Windows Installer no longer lists it, before it reports **Agent uninstalled**. A leftover scheduled task, a file queued for removal at the next reboot, a config folder it could not fully delete, or a Windows Installer that could not be queried does not fail the uninstall; the command's recorded result lists them as warnings. If a step fails, the badge shows **Agent uninstall failed** and the command's recorded error names the step (the badge itself does not show it). A failure before the agent's services are removed starts the agent service again; a failure after that leaves the agent partly removed, to finish by hand. Older agents, and macOS and Linux agents, report the uninstall as soon as the teardown starts.
+
 ### Restoring and permanently deleting
 
 A removed device's **Actions** menu offers two choices in place of Remove:
@@ -202,9 +205,64 @@ Moving is refused while durable PAM lifecycle evidence exists for the device, an
 
 ---
 
+## Reattaching a Reinstalled Machine
+
+When a machine is reformatted or reimaged and the agent is installed again, the new install enrolls as a new device. Breeze compares what the new install reports (its TPM endorsement key, system UUID, serial number and manufacturer, hostname) with the partner's existing records. The TPM key is compared only when TPM key collection is turned on for your Breeze server (`TPM_ATTESTATION_ENABLED`) and the device has a TPM. When an older record matches and has gone silent, the new device is flagged as a possible reinstall of it. **Reattach** lets the new install take over the existing record, so the machine keeps its history, policies, custom fields and tickets instead of starting over as a new device.
+
+### Where to start a reattach
+
+- **The device page.** A flagged device shows the possible-replacement banner. When the old record is in the same organization, the banner offers **Reattach** beside **Remove old device**.
+- **Unassigned Devices.** When a device waiting in the holding area matches an existing record, its **Assign** dialog offers **Reattach to *name*** beside **Assign as a new device**.
+
+The action is offered only to partner users with `devices:write` and `devices:delete`. Others still see the banner and its **Remove old device** action, without **Reattach**. A user who cannot see the matching record at all, such as an organization user or a technician without access to that record's organization or site, is told only that a possible reinstall awaits partner review. While a reattach is pending, the banner says so instead of offering another, and assigning the device as new from Unassigned Devices asks you to confirm that it cancels the pending reattach.
+
+### The reattach dialog
+
+The dialog shows the new install and the existing record side by side, with what matched. The identifiers come from the device itself and are not verified, and the dialog says so.
+
+**TPM key match.** When the new install proved the same TPM endorsement key the existing record proved, the dialog says so and the hostname does not need to be typed. This shows key continuity, not a genuine TPM: the key's certificate is not checked, and cloned virtual machines share their TPM keys. The key does not count when another record of the partner carries it too (a cloned template, for example), when either device holds a key change waiting for review, or when the key was proven before the new install started. The dialog then says why and asks for the hostname.
+
+To request the reattach you:
+
+<Steps>
+1. **Confirm possession.** Tick the box to confirm, outside Breeze, that the new install runs on the machine the existing record describes.
+
+2. **Type the existing record's hostname**, unless the TPM key matched. Other matching identifiers are only a hint, so the name must be typed (case does not matter).
+
+3. **Acknowledge an operating system change**, when the new install reports a different operating system than the record.
+
+4. **Choose to restore a removed record**, when the existing record was removed.
+
+5. **Verify with your second factor**, when two-factor authentication is enabled. The verification is bound to this device pair and to the existing record's current install, so it cannot be reused for another reattach.
+</Steps>
+
+Only partner users with `devices:write` and `devices:delete` reattach devices, from an interactive session. A technician limited to selected organizations needs both devices' organizations. Reattaching a device from the holding area on matching identifiers alone needs a full partner administrator.
+
+### After the request
+
+The request is pending until the new install's agent picks it up the next time it checks in and completes it. Nothing else is needed in the console. When it completes:
+
+- the new install rebuilds the existing record's inventory;
+- queued work, grants and sessions of the old install are cancelled;
+- the new device record is retired;
+- the existing record shows a **Reinstalled on *date*** badge, and the reattach appears in its activity feed.
+
+A request expires if the agent does not complete it in time. Breeze refuses a reattach with an explanation when the existing record is still in use (its install authenticated recently), when either device is already in a pending reattach, when the new install's agent is too old to reattach, when the existing record changed since the dialog was opened, or when the TPM key match no longer holds. In that last case the dialog reloads and asks for the hostname.
+
+### Reviewing a TPM key change
+
+The first TPM endorsement key a device proves becomes its baseline, shown under **TPM key** on the device's **Security** tab. When the device later proves a different key, Breeze keeps the baseline and holds the new key for review; until then, the device's TPM key does not count as reattach evidence.
+
+- **Accept the new key** when the TPM was replaced or reset on purpose. It becomes the baseline. When two-factor authentication is enabled, you verify with a passkey or an authenticator app (text-message codes cannot be used here); the verification is bound to that device and that held key.
+- **Keep the current key** to discard the held key. If the TPM really changed, the device holds the new key again the next time it proves it.
+
+Reviewing needs the same access as a reattach: a partner user with `devices:write` and `devices:delete` and access to the device's organization; a device in the holding area needs a full partner administrator. A device in a pending reattach cannot be reviewed until the reattach finishes or is cancelled. Both decisions appear in the device's activity feed.
+
+---
+
 ## Billing Coverage
 
-The device **Overview** tab carries a **Billing** card answering "which contract line bills this device?". It needs **Contracts read** access and a partner-scoped login, so techs without billing access do not see it at all. It shows one of four things:
+The device **Details** tab carries a **Billing** card, in its **Asset record** section, answering "which contract line bills this device?". It needs **Contracts read** access and a partner-scoped login, so techs without billing access do not see it at all. It shows one of four things:
 
 - **Covered** -- one row per active contract line that bills the device, with the contract name, the line description, and *why* it matches: **Org-wide**, **This site**, **Role: Server**, or **Group: VIP Laptops**. Two contracts can both bill the same device; both rows show.
 - **Not billed by any line** -- no active contract line reaches this device.
@@ -277,7 +335,7 @@ Hovering a VPN badge shows the full detail — interface, addresses, and DNS nam
 
 ### On the device Info tab
 
-When a device has reported at least one VPN, its **Info** tab shows a **VPN** section with a card per VPN — connected tunnels first, then any disconnected clients:
+When a device has reported at least one VPN, its **Details** tab shows a **VPN** section with a card per VPN — connected tunnels first, then any disconnected clients:
 
 | Field | Description |
 |-------|-------------|
@@ -338,15 +396,19 @@ The same data is available outside the UI:
 
 ---
 
-## The Device Info Tab
+## The Device Details Tab
 
 The device page header (v0.124.0) shows the display name once, with the hostname in the sub-line, and an **Offline · last seen …** pill when the device is not checking in; CPU and RAM read **—** while the device is offline or its last sample is stale. When the device belongs to an organization other than your working organization, the header says **Viewing a *Org* device** with a **Switch to *Org*** action that changes your working organization and keeps you on the record.
 
-Opening a device and selecting **Info** shows the device's identity and inventory at a glance:
+Below the name, a facts row (v0.131.0) shows what a technician looks up first, when the device has it: the model, the serial number and LAN IP (each with a copy button), the responsible contact, the warranty status, the rack placement and any linked network asset. The warranty and contact facts open a short panel: the warranty panel shows the dates and **Warranty details**, which opens the warranty section on the **Details** tab, and the contact panel offers **Manage contacts**. A linked network asset links to its page. The row stays on one line; facts that do not fit fold behind **N more**. If a fact fails to load, the row shows **Some details didn't load** with **Retry**.
+
+The device's display name, tags and purchase date are edited on the **Details** tab, which replaces the earlier Device Settings dialog. **Edit details** in the device menu, the device list and the device card opens that tab. Warranty and purchase date share the **Warranty & purchase** section.
+
+Opening a device and selecting **Details** shows the device's identity and inventory at a glance:
 
 | Section | Contents |
 |---------|----------|
-| **System** | Hostname, display name (editable), serial number, manufacturer, model. |
+| **System** | Hostname, display name (editable), serial number, product number (v0.127.0, when the agent reports one), manufacturer, model. |
 | **Device Role** | The device's assigned role and how it was determined. |
 | **Function** | What the device is *for* (domain controller, kiosk, finance workstation, …), assessed by the AI Fleet designer or set by hand — see [Device function](#device-function) below. |
 | **Operating System** | OS type, version, build, and architecture. |
@@ -355,11 +417,11 @@ Opening a device and selecting **Info** shows the device's identity and inventor
 | **VPN** | Active VPN/overlay clients (only when at least one is active — see above). |
 | **Agent** | Agent, watchdog and helper (Breeze Assist) versions, status, last seen, enrollment date, system uptime, logged-in user. A warning appears here when agent updates are withheld from the device. A **Breeze Assist** row (v0.125.0+) reads **Installed**, **Not deployed**, or **Unavailable** with the reason; see [Breeze Assist availability](/agents/helper/#enabling--disabling-helper-chat). |
 | **Desktop Access** | macOS remote-desktop readiness (macOS devices only). |
-| **Tags** and **Custom Fields** | Organizational metadata, when present. |
+| **Tags** and **Custom Fields** | Organizational metadata. Tags always show (**No tags** when empty) and are edited with the **Edit tags** pencil button. |
 
-The device's **Overview** tab also has a **Responsible contacts** card: who to contact about this device for each role (billing, technical, escalation and so on), resolved from its device group, site or organization. See [Responsible contacts](/reference/organizations-and-sites/#responsible-contacts).
+The device's **Details** tab also has a **Responsible contacts** card, in its **Asset record** section: who to contact about this device for each role (billing, technical, escalation and so on), resolved from its device group, site or organization. See [Responsible contacts](/reference/organizations-and-sites/#responsible-contacts).
 
-The device **Overview** tab also has a **Physical placement** card (v0.125.0+) for the room, rack, rack unit and height (rack unit and height are whole numbers from 1 to 100). **Add** or **Edit** needs `devices:write` and an MFA check; clearing every field removes the placement. Discovered network assets have the same card on their detail page; an asset that is linked to a managed device shows the device's placement read-only, with a link to the device. The API is `GET`/`PUT`/`DELETE /devices/:id/placement` and `/discovery/assets/:id/placement`.
+The device **Details** tab also has a **Physical placement** card (v0.125.0+), in its **Asset record** section, for the room, rack, rack unit and height (rack unit and height are whole numbers from 1 to 100). **Add** or **Edit** needs `devices:write` and an MFA check; clearing every field removes the placement. Discovered network assets have the same card on their detail page; an asset that is linked to a managed device shows the device's placement read-only, with a link to the device. The API is `GET`/`PUT`/`DELETE /devices/:id/placement` and `/discovery/assets/:id/placement`.
 
 ### System Restore tab
 

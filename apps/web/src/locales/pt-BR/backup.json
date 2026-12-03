@@ -42,6 +42,9 @@
     "filesProgress": "{{done}} / {{total}} arquivos",
     "speedValue": "{{value}}/s",
     "etaValue": "faltam cerca de {{value}}",
+    "writerWaitLabel": "Aguardando a liberação da execução interrompida",
+    "writerWaitRemaining": "começa em cerca de {{value}}",
+    "writerWaitExplain": "Uma execução anterior deste backup foi interrompida. A próxima aguarda até que a anterior não possa mais gravar no mesmo snapshot, para que os dados nunca se misturem. Não há nada errado; o backup começa sozinho.",
     "created": "Criado",
     "updated": "Atualizado",
     "files": "Arquivos",
@@ -228,6 +231,7 @@
     "activePhase": {
       "waiting_for_device": "Enviado ao dispositivo, aguardando o início",
       "queued_on_device": "Aguardando outro backup neste dispositivo terminar",
+      "waiting_for_previous_run": "Aguardando a liberação de uma execução interrompida",
       "resuming": "Retomando um backup interrompido",
       "scanning": "Verificando arquivos",
       "backing_up": "Fazendo backup"
@@ -266,28 +270,16 @@
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Carregando chaves de criptografia...",
     "encryptionKeys": "Chaves de criptografia",
-    "createKey": "Criar chave",
-    "keyName": "Nome da chave",
-    "eGProductionBackupKey": "ex.: Chave de backup de produção",
-    "keyType": "Tipo de chave",
-    "aes256": "AES-256",
-    "rsa2048": "RSA-2048",
-    "create": "Criar",
-    "cancel": "Cancelar",
-    "keyCreatedSuccessfully": "Chave criada com sucesso",
-    "saveThisKeyHashSecurelyItWillNot": "Salve este hash da chave com segurança. Ele não será exibido novamente.",
     "noEncryptionKeysConfigured": "Nenhuma chave de criptografia configurada.",
     "name": "Nome",
     "type": "Tipo",
     "status": "Status",
     "created": "Criado",
     "expires": "Expira",
-    "actions": "Ações",
-    "rotate": "Rotacionar",
-    "deactivate": "Desativar",
-    "rotateEncryptionKey": "Rotacionar chave de criptografia",
-    "thisWillGenerateANewKeyAndMark": "Isso gerará uma nova chave e marcará a chave atual como rotacionada. Backups existentes criptografados com a chave antiga continuarão acessíveis.",
-    "confirmRotate": "Confirmar rotação"
+    "unavailableNotice": "As chaves de criptografia do lado do cliente ainda não estão disponíveis. As chaves listadas aqui não são usadas para criptografar nenhum backup.",
+    "providerEncryptionNote": "Hoje, os backups são criptografados em repouso pelo provedor de armazenamento, quando o destino oferece suporte (criptografia no lado do servidor do Amazon S3).",
+    "statusActive": "Ativa",
+    "statusInactive": "Inativa"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Carregando VMs Hyper-V...",
@@ -488,6 +480,8 @@
     "failedToLoadToken": "Falha ao carregar token",
     "failedToRefreshToken": "Falha ao atualizar token",
     "failedToPreviewBootstrap": "Falha ao pré-visualizar o bootstrap",
+    "previewUnavailableSessionActive": "A pré-visualização não está disponível: este token já tem uma sessão de recuperação. Uma pré-visualização entra com o token e não pode ler uma sessão mantida pelo assistente de recuperação. Use Atualizar para acompanhar a restauração.",
+    "previewUnavailableNeedsRecoveryHelper": "A pré-visualização não está disponível: este snapshot faz referência a arquivos armazenados com snapshots anteriores, que apenas o assistente de recuperação pode ler. Execute o comando de recuperação na máquina de destino.",
     "failedToRevokeToken": "Falha ao revogar token",
     "failedToCopyToClipboard": "Falha ao copiar para a área de transferência.",
     "failedToCreateRecoveryBundle": "Falha ao criar pacote de recuperação",
@@ -536,10 +530,14 @@
     "destination": "Destino",
     "restoreToAStagingFolderOrProvideAn": "Restaure em uma pasta de preparação no dispositivo ou em um caminho de sua escolha.",
     "stagingFolder": "Pasta de preparação no dispositivo",
-    "stagingFolderHint": "Os arquivos vão para o diretório temporário do dispositivo (breeze-restore); os originais nunca são sobrescritos.",
+    "stagingFolderHint": "Os arquivos vão para uma pasta de preparação no diretório de dados do agente Breeze; os originais nunca são sobrescritos.",
     "alternatePath": "Caminho alternativo",
     "alternatePathPlaceholder": "ex.: D:\\Restored ou /var/restore",
     "alternatePathRequired": "Informe um caminho de destino para continuar.",
+    "alternatePathLayoutHint": "Cada arquivo mantém o caminho original completo nesta pasta. Por exemplo, C:\\Users\\a\\report.docx, restaurado em D:\\Restored, fica em D:\\Restored\\Users\\a\\report.docx.",
+    "rootTargetWarning": "{{path}} é a raiz de uma unidade ou compartilhamento. Cada arquivo mantém o caminho completo sob o destino, então, se os arquivos vieram desta unidade, restaurar aqui sobrescreve cada original. Para manter os originais, escolha uma pasta nova e vazia.",
+    "rootTargetConfirm": "Sobrescrever os arquivos originais",
+    "reviewOverwritesOriginals": "Sobrescreve os arquivos originais nos caminhos originais.",
     "restoreToANewFolder": "Restaurar para uma nova pasta.",
     "reviewConfirm": "Revisar e confirmar",
     "confirmTheRestoreSummaryBeforeStarting": "Confirme o resumo da restauração antes de iniciar.",
@@ -559,6 +557,7 @@
     "commandTarget": "Comando / destino",
     "command": "Comando:",
     "targetPath": "Caminho de destino:",
+    "restoredTo": "Arquivos gravados em:",
     "completed": "Concluído:",
     "noRestoreHistoryYetStartARestoreTo": "Ainda não há histórico de restauração. Inicie uma restauração para carregar os detalhes do resultado em tempo real aqui.",
     "recentRestoreHistory": "Histórico de restauração recente",
@@ -693,7 +692,8 @@
     "confirmLargeFolderSelection": "Esta seleção abrange cerca de {{count}} arquivos e a restauração pode demorar. Continuar?",
     "name": "Nome",
     "size2": "Tamanho",
-    "modified": "Modificado"
+    "modified": "Modificado",
+    "noSnapshotsYetFilesAppearHere": "Ainda não há snapshots. Os arquivos aparecem aqui depois que o primeiro backup for concluído."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Revisar e confirmar",
@@ -1091,6 +1091,7 @@
     "status": {
       "no_backups": "Sem backups",
       "completed": "Concluído",
+      "overdue": "Nenhum backup recente",
       "completed_with_errors": "Concluído com erros",
       "in_progress": "Em andamento",
       "unsuccessful": "Sem sucesso",
@@ -1162,6 +1163,7 @@
       "other": "Outros"
     },
     "noObservation": "Sem observação",
+    "overdueLast": "Último: {{date}}",
     "openDevice": "Abrir dispositivo",
     "empty": "Nenhum dispositivo corresponde a esses filtros.",
     "loadMore": "Carregar mais",
@@ -1261,6 +1263,42 @@
       "hint": "O Breeze ainda não reconhece este erro. A mensagem completa é exibida abaixo."
     },
     "troubleshootingLink": "Guia de solução de problemas"
+  },
+  "failureCause": {
+    "storage_access_denied": {
+      "hint": "O destino do backup recusou a solicitação. Verifique se a chave de acesso é válida e tem permissão de gravação, a política do bucket e a situação da conta de armazenamento, e então execute Testar conexão."
+    },
+    "storage_cap_exceeded": {
+      "hint": "O provedor de armazenamento recusou a solicitação porque um limite ou uma cota da conta foi atingido. Aumente o limite ou libere espaço no provedor. Os limites diários são redefinidos automaticamente."
+    },
+    "storage_not_found": {
+      "hint": "O destino do backup informa que o bucket ou seus objetos não existem. Verifique se o bucket ainda existe e se nenhuma regra de ciclo de vida exclui os dados do backup."
+    },
+    "storage_clock_skew": {
+      "hint": "O destino do backup rejeitou o horário da solicitação, o que geralmente indica um relógio muito desajustado. Verifique a data e a hora do dispositivo."
+    },
+    "storage_operation_failed": {
+      "hint": "O Breeze não conseguiu concluir uma operação de armazenamento com o destino. Isso geralmente é temporário ou uma incompatibilidade do provedor. Se continuar acontecendo, entre em contato com o suporte."
+    },
+    "storage_session_expired": {
+      "hint": "A sessão de envio terminou antes de a execução ser concluída. A próxima execução continua de onde esta parou."
+    },
+    "helper_stopped": {
+      "hint": "O processo de backup no dispositivo foi interrompido durante a execução, geralmente porque o dispositivo entrou em suspensão, reiniciou ou foi desligado. Mantenha-o ativo e ligado durante a janela de backup."
+    },
+    "run_cancelled_on_device": {
+      "hint": "A execução foi interrompida no dispositivo, geralmente por uma reinicialização ou desligamento."
+    },
+    "never_started": {
+      "hint": "O dispositivo nunca iniciou esta execução, geralmente porque outro backup ainda estava em andamento ou o agente estava reiniciando."
+    },
+    "no_agent_signal": {
+      "hint": "O Breeze deixou de receber sinais do dispositivo durante a execução."
+    },
+    "destination": {
+      "title": "{{name}}: o último backup falhou em {{failing}} de {{total}} dispositivos",
+      "link": "Abrir perfis de backup para testar a conexão"
+    }
   },
   "fullRunReason": {
     "no_prior_snapshot": "Primeiro backup para este dispositivo e destino",

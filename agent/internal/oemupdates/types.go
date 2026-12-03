@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -70,7 +71,9 @@ const (
 	SkipPower           = "power"
 )
 
-// Takeover values. W02 never takes over a vendor schedule (W06 adds it).
+// Takeover values, mirroring the wire enum. No lane takes a vendor schedule over
+// (#12267), so the agent reports only not_attempted; ok and policy_locked stay
+// valid for results from older agents.
 const (
 	TakeoverOK           = "ok"
 	TakeoverPolicyLocked = "policy_locked"
@@ -112,11 +115,13 @@ var (
 	takeovers    = []string{TakeoverOK, TakeoverPolicyLocked, TakeoverNotAttempted}
 	bitlockerOut = []string{BitLockerOn, BitLockerSuspended, BitLockerOff, BitLockerUnknown}
 
-	sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	sha256Pattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[0-9a-f]{64}$`) })
 	// uuidPattern is zod 4's .uuid(): RFC 9562 version 1-8 and variant 10xx,
 	// plus the nil and max UUIDs.
-	uuidPattern      = regexp.MustCompile(`^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$`)
-	errorCodePattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`)
+	uuidPattern = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$`)
+	})
+	errorCodePattern = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`) })
 )
 
 // IsLane reports whether s is one of the four lanes.
@@ -317,7 +322,7 @@ func ParseRunRequest(raw []byte) (RunRequest, error) {
 // built. Run calls it with requireCommandID, because the command id becomes
 // the marker's, the flash section's and the verification's key.
 func (r RunRequest) validate(requireCommandID bool) error {
-	if requireCommandID && !uuidPattern.MatchString(r.CommandID) {
+	if requireCommandID && !uuidPattern().MatchString(r.CommandID) {
 		return errors.New("command id is not a uuid")
 	}
 	if !IsLane(r.Lane) {
@@ -357,7 +362,7 @@ func (r RunRequest) validate(requireCommandID bool) error {
 		return fmt.Errorf("more than %d escrowed protector ids", maxProtectorIDs)
 	}
 	for _, id := range r.EscrowedProtectorIDs {
-		if !uuidPattern.MatchString(id) {
+		if !uuidPattern().MatchString(id) {
 			return errors.New("an escrowed protector id is not a uuid")
 		}
 	}
@@ -381,7 +386,7 @@ func (t *ToolSpec) validate() error {
 	if err := validHTTPSURL(t.URL); err != nil {
 		return fmt.Errorf("url: %w", err)
 	}
-	if !sha256Pattern.MatchString(t.SHA256) {
+	if !sha256Pattern().MatchString(t.SHA256) {
 		return errors.New("sha256 must be 64 lowercase hex characters")
 	}
 	if t.Prerequisites == nil {
@@ -400,7 +405,7 @@ func (t *ToolSpec) validate() error {
 		if err := validHTTPSURL(p.URL); err != nil {
 			return fmt.Errorf("prerequisite url: %w", err)
 		}
-		if !sha256Pattern.MatchString(p.SHA256) {
+		if !sha256Pattern().MatchString(p.SHA256) {
 			return errors.New("prerequisite sha256 must be 64 lowercase hex characters")
 		}
 	}
@@ -493,7 +498,7 @@ func (r RunResult) Validate() error {
 		return errors.New("rawExitCode is out of range")
 	}
 	if r.ErrorCode != nil {
-		if n := len(*r.ErrorCode); n < 1 || n > maxErrorCodeLen || !errorCodePattern.MatchString(*r.ErrorCode) {
+		if n := len(*r.ErrorCode); n < 1 || n > maxErrorCodeLen || !errorCodePattern().MatchString(*r.ErrorCode) {
 			return errors.New("errorCode must be an identifier of 1 to 64 characters")
 		}
 	}
@@ -546,7 +551,7 @@ type Verification struct {
 
 // Validate applies the verification schema's rules.
 func (v Verification) Validate() error {
-	if !uuidPattern.MatchString(v.CommandID) {
+	if !uuidPattern().MatchString(v.CommandID) {
 		return errors.New("commandId is not a uuid")
 	}
 	if !contains(bitlockerOut, v.BitlockerAfter) {
@@ -637,6 +642,11 @@ type ExecSpec struct {
 // ExecResult is how a process ended.
 type ExecResult struct {
 	ExitCode int64
+	// Stdout is the process's stdout, bounded (production: 4 MiB). It is
+	// untrusted vendor text for the lane to parse; it is never uploaded.
+	Stdout []byte
+	// StdoutTruncated is set when output beyond the bound was dropped.
+	StdoutTruncated bool
 }
 
 // Exec runs vendor processes. It must start Path itself (no shell, no PATH
@@ -702,6 +712,17 @@ type ToolFreeLane interface {
 type HardwareCheckedLane interface {
 	Lane
 	CheckHardware() (Outcome, error)
+}
+
+// ToolConfigCheckedLane is a lane whose vendor tool must be present and
+// configured a set way before Breeze installs, replaces or runs it (Dell:
+// installed already, and in manual-updates mode, #12267).
+// EnsureTool asks before it fetches or installs anything, and the runner asks
+// again before the flash guard and Apply, so an install or a change in between is
+// caught. It can only refuse. It must not spawn a process or write anything.
+type ToolConfigCheckedLane interface {
+	Lane
+	CheckToolConfig() (Outcome, error)
 }
 
 // Lane is one vendor's update path.

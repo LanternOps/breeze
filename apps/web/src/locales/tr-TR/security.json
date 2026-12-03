@@ -20,6 +20,7 @@
     "analytics": "Analitik",
     "approvals": "Onaylar",
     "denials": "Reddediliyor",
+    "discovery": "Araç keşfi",
     "proposals": "Komut Dosyası Önerileri",
     "failedToLoadData": "Veri yüklenemedi",
     "failedToLoadToolExecutions": "Araç uygulamaları yüklenemedi",
@@ -46,6 +47,39 @@
     "laneClosed": "Kapalı",
     "laneNotConfigured": "Bu kuruluş için yapılandırılmadı",
     "noData": "Bu dönemde komut dosyası önerisi yok"
+  },
+  "aiRiskToolDiscovery": {
+    "title": "Araç keşfi",
+    "description": "Breeze AI’ın araç aramasıyla araçları nasıl bulduğu ve araç çağrılarının nasıl sonuçlandığı.",
+    "turns": "Tur",
+    "searches": "Araç aramaları",
+    "searchesPerTurn": "Tur başına arama",
+    "searchesPerTurnValue": "p50 {{p50}} · p90 {{p90}}",
+    "emptySearchRate": "Eşleşmesi olmayan aramalar",
+    "perTool": "Araca göre çağrılar",
+    "colTool": "Araç",
+    "colCalls": "Çağrı",
+    "colSchemaInvalid": "Geçersiz girdi",
+    "colSearched": "Arama ile bulundu",
+    "colAlwaysLoaded": "Her zaman yüklü",
+    "colLoadedEarlier": "Daha önce yüklendi",
+    "colUnattributed": "Atanmamış",
+    "schemaInvalidValue": "{{invalid}} ({{rate}})",
+    "discoveredNotCalled": "Bulunan ama hiç çağrılmayan",
+    "discoveredNotCalledHint": "Aramanın döndürdüğü ama Breeze AI’ın hiç çağırmadığı araçlar. Açıklama, aracın yapmadığı bir şeyi vaat ediyor olabilir.",
+    "colTimesFound": "Bulunma sayısı",
+    "topEmptyQueries": "Eşleşmesi olmayan en sık aramalar",
+    "colQuery": "Arama sorgusu",
+    "colCount": "Sayı",
+    "hintCandidates": "Arama ipucu adayları",
+    "hintCandidatesHint": "Eşleşmesi olmayan aramalardaki ve hiçbir aracın arama ipucunda yer almayan sözcükler.",
+    "colWord": "Sözcük",
+    "neverDiscovered": "Aramayla hiç bulunmayanlar ({{total}})",
+    "empty": "Bu zaman aralığında araç araması veya araç çağrısı yok.",
+    "chooseOrg": "Araç keşfi raporunu görmek için bir kuruluş seçin.",
+    "error": "Araç keşfi verileri yüklenemedi.",
+    "timeout": "Araç keşfi raporunun oluşturulması çok uzun sürdü. Yeniden deneyin veya daha kısa bir zaman aralığı seçin.",
+    "retry": "Yeniden dene"
   },
   "aiRiskApprovalHistoryFeed": {
     "all2": "Hepsi",
@@ -389,6 +423,8 @@
     "unknown": "Bilinmiyor"
   },
   "securityHuntressIncidentList": {
+    "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
+    "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
     "actions": "Eylemler",
     "all": "hepsi",
     "allSeverities": "Tüm önem dereceleri",
@@ -524,6 +560,8 @@
     "thisAccessHasBeenRecordedInThe": "Bu erişim denetim takibine kaydedildi."
   },
   "securityS1ThreatList": {
+    "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
+    "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
     "actions": "Eylemler",
     "active": "Aktif",
     "all": "hepsi",
@@ -1647,16 +1685,19 @@
         "accountIdPlaceholder": "Cloudflare kontrol panelinden 32 karakterlik hex"
       },
       "dnsfilter": {
-        "label": "DNSFilter\n__BREEZE_TOKEN_1__ hesap ayarlarınızdan ",
-        "helpText": "DNSFilter hesap ayarlarınızdan API anahtarı; hesap kimliği yalnızca çok kiracılı kapsamlar için gereklidir.",
+        "label": "DNSFilter",
+        "helpText": "DNSFilter hesap ayarlarınızdan API anahtarı. Kuruluş Kimliği isteğe bağlıdır: anahtarın kendi kuruluşunu kullanmak için boş bırakın. İlke Kimliği, Breeze'in engellenen ve izin verilen alan adlarını eklediği DNSFilter ilkesidir; DNS ilkeleri için gereklidir.",
         "apiKeyPlaceholder": "dnsfilter-api-anahtarı",
-        "accountIdPlaceholder": "tek kiracılı için boş bırakın"
+        "organizationIdPlaceholder": "anahtarın kendi kuruluşu için boş bırakın",
+        "policyIdPlaceholder": "engelleme ve izin listeleri için gerekli"
       },
       "pihole": {
         "label": "Pi-hole",
         "helpText": "Pi-hole API bitiş noktası + API anahtarı. LAN tarafından yönlendirilebilen ana bilgisayar adını kullanın.\n/admin'den ",
         "apiKeyPlaceholder": "pihole API anahtarı",
-        "apiEndpointPlaceholder": "http://pihole.local"
+        "apiEndpointPlaceholder": "http://pihole.local",
+        "versionHelp": "Pi-hole’unuzun ana sürümünü seçin. v6, uygulama parolasıyla oturum açar.",
+        "appPasswordPlaceholder": "Ayarlar → Web arayüzü / API altındaki uygulama parolası"
       },
       "adguardHome": {
         "label": "AdGuard Home",
@@ -1674,11 +1715,14 @@
       "apiSecret": "API gizli",
       "apiToken": "API belirteci",
       "organizationId": "Kuruluş Kimliği",
+      "organizationIdOptional": "Kuruluş Kimliği (isteğe bağlı)",
+      "policyIdOptional": "İlke Kimliği (isteğe bağlı)",
       "accountId": "Hesap Kimliği",
-      "accountIdOptional": "Hesap Kimliği (isteğe bağlı)",
       "apiEndpoint": "API uç nokta",
       "httpBasicUsername": "HTTP Temel kullanıcı adı",
-      "httpBasicPassword": "HTTP Temel şifresi"
+      "httpBasicPassword": "HTTP Temel şifresi",
+      "piholeVersion": "Pi-hole sürümü",
+      "appPassword": "Uygulama parolası"
     },
     "placeholders": {
       "displayName": "ör. Acme Genel Merkez Ağ Geçidi",
@@ -1693,6 +1737,10 @@
       "createFailed": "Entegrasyon oluşturulamadı",
       "createSuccess": "{{provider}} entegrasyonu \"{{name}}\" eklendi",
       "networkError": "Ağ hatası"
+    },
+    "piholeVersions": {
+      "v5": "Pi-hole v5 (eski yönetici API’si)",
+      "v6": "Pi-hole v6 (oturum API’si)"
     }
   },
   "dnsSecurityAddDnsPolicyModal": {
@@ -1825,6 +1873,19 @@
       "label": "İzin verilen trafiği depola",
       "helpOff": "Yalnızca engellenen ve yönlendirilen sorgular depolanır. İzin verilen sorgular genellikle trafiğin neredeyse tamamıdır ve DNS sağlayıcınız bunları kendi raporlarında tutar.",
       "helpOn": "İzin verilen sorgular da depolanır; bu genellikle yaklaşık 100 kat daha fazla satır demektir. Daha sonra kapatmak, zaten depolanmış izin verilen sorguları silmez; saklama süresi bunları kaldırır."
+    },
+    "piholeVersion": {
+      "label": "Pi-hole sürümü",
+      "v5": "Pi-hole v5 (eski yönetici API’si)",
+      "v6": "Pi-hole v6 (oturum API’si)",
+      "help": "Breeze’in bu Pi-hole ile nasıl konuştuğunu değiştirir. v6 için, kayıtlı anahtar bir v5 belirteciyse entegrasyonu uygulama parolasıyla yeniden oluşturun."
+    },
+    "dnsfilter": {
+      "organizationIdLabel": "DNSFilter kuruluş kimliği",
+      "organizationIdHelp": "Tam sayı. API anahtarının kendi kuruluşunu kullanmak için boş bırakın.",
+      "policyIdLabel": "DNSFilter ilke kimliği",
+      "policyIdHelp": "Breeze'in engelleme ve izin listelerini düzenlediği DNSFilter ilkesi. Bu entegrasyondaki DNS ilkeleri için gereklidir.",
+      "invalidId": "Tam sayı girin veya boş bırakın."
     }
   },
   "dnsSecurityDnsSecurityPoliciesTab": {
@@ -2429,7 +2490,7 @@
       "awaitingVendorReport": "Sağlayıcı raporu bekleniyor",
       "awaitingEvaluation": "Değerlendirme bekleniyor",
       "vendorOrgMismatch": "Sağlayıcı farklı bir kuruluş bildiriyor",
-      "tenantAmbiguous": "Kuruluş, birden fazla Bitdefender GravityZone şirketiyle eşleşiyor",
+      "tenantAmbiguous": "Kuruluş, birden fazla {{vendor}} şirketiyle eşleşiyor",
       "installerLinkMissing": "Bitdefender GravityZone yükleyici bağlantısı henüz kullanılabilir değil — Entegrasyonlar'da Eşitle işlemini çalıştırın"
     },
     "setupLink": {

@@ -113,8 +113,14 @@ import { resolveImportPartnerId } from './importScope';
 import { registerOrgContactsRoutes } from './orgContacts';
 import { registerOrgContactResponsibilitiesRoutes } from './orgContactResponsibilities';
 import { registerOrgPortalSettingsRoutes } from './orgPortalSettings';
+import { registerPortalAccessPolicyRoutes } from './orgPortalAccessPolicy';
+import { registerPortalEntraTenantRoutes } from './orgPortalEntraTenant';
+import { registerOrgPortalDirectoryRoutes } from './orgPortalDirectory';
+import { registerOrgPortalScimRoutes } from './orgPortalScim';
+import { registerOrgCustomerDomainRoutes } from './orgCustomerDomains';
 import { registerOrgPortalPreviewRoutes } from './orgPortalPreview';
 import { registerOrgPortalUsersRoutes } from './orgPortalUsers';
+import { registerOrgPortalAccessRequestRoutes } from './orgPortalAccessRequests';
 import { registerOrgTicketSettingsRoutes } from './orgTicketSettings';
 import { registerOrgBillingProfileRoutes } from './orgBillingProfile';
 import { registerOrgAuditRetentionSettingsRoutes } from './orgAuditRetentionSettings';
@@ -126,6 +132,7 @@ import { PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
 import { notHiddenOrgType, notInHiddenOrgCondition } from '../services/unassignedPool/visibility';
 import { partnerVisibleOrgConditions } from '../services/partnerVisibleOrgs';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { partnerPageSizeWire } from '../services/documentThemes';
 /**
  * Fold the legacy `security.allowedMfaMethods` input alias into the canonical
  * `security.allowedMethods` and drop the alias key so it is never persisted.
@@ -430,7 +437,9 @@ const listSitesSchema = z.object({
   // Opt-in: resolve and attach the org's enrollment defaults (#2776). Costs an
   // extra org⋈partner settings read that runs in an escaped system context, so
   // it is OFF by default — see the call site for the pool-exhaustion reason.
-  includeEnrollmentDefaults: z.enum(['1', 'true']).optional()
+  includeEnrollmentDefaults: z.enum(['1', 'true']).optional(),
+  // Case-insensitive substring match on the site name (#12465).
+  search: z.string().max(100).optional()
 });
 
 // IANA timezone validation lives in @breeze/shared (`isValidIanaTimezone`) so
@@ -575,6 +584,15 @@ orgRoutes.get('/', requireScope('organization', 'partner', 'system'), requireOrg
 // never dereferences `partners.*` at load time. Test files that
 // `vi.mock('../db/schema')` with a partial mock would otherwise fail to import
 // orgs.ts at all ("No 'partners' export is defined on the mock").
+// #12097: `documentPageSize` on the wire is the size the partner's documents
+// print on (its choice, else its region default) — never the raw nullable
+// column. `documentPageSizeChoice` carries the stored choice for the Billing →
+// Documents form. Every partner-row response goes through this beside
+// withMaskedSettings.
+function withPartnerPageSize<T extends { documentPageSize: string | null; billingAddressCountry: string | null; settings: unknown }>(row: T) {
+  return { ...row, ...partnerPageSizeWire(row) };
+}
+
 const partnerPublicColumns = () => ({
   id: partners.id,
   name: partners.name,
@@ -647,7 +665,7 @@ orgRoutes.get('/partners', requireScope('system'), requireOrgRead, zValidator('q
     .orderBy(partners.createdAt, partners.id);
 
   return c.json({
-    data: data.map(withMaskedSettings),
+    data: data.map((row) => withMaskedSettings(withPartnerPageSize(row))),
     pagination: { page, limit, total: Number(count) }
   });
 });
@@ -735,7 +753,7 @@ orgRoutes.post('/partners', requireScope('system'), requireOrgWrite, requireMfa(
     }
   });
 
-  return c.json(withMaskedSettings(partner), 201);
+  return c.json(withMaskedSettings(partner ? withPartnerPageSize(partner) : partner), 201);
 });
 
 // --- Partner Self-Service (partner-scoped users) ---
@@ -1100,7 +1118,7 @@ orgRoutes.get('/partners/me', requireScope('partner'), requirePartner, requireOr
   // wispEnabled (Wisp W03): computed per request, not a column — the web nav gate
   // for the Wisp memory page, sat beside the platform-granted aiForOfficeEnabled.
   return c.json(withMaskedSettings({
-    ...partner,
+    ...withPartnerPageSize(partner),
     settings: clampSessionTimeoutInSettings(partner.settings),
     wispEnabled: wispEnabled(),
   }));
@@ -1478,9 +1496,9 @@ orgRoutes.patch(
   });
 
   if (emailTemplateWarnings.length > 0) {
-    return c.json({ ...withMaskedSettings(partner), warnings: emailTemplateWarnings });
+    return c.json({ ...withMaskedSettings(withPartnerPageSize(partner)), warnings: emailTemplateWarnings });
   }
-  return c.json(withMaskedSettings(partner));
+  return c.json(withMaskedSettings(withPartnerPageSize(partner)));
 });
 
 // --- Individual partner management (system-scoped) ---
@@ -1498,7 +1516,7 @@ orgRoutes.get('/partners/:id', requireScope('system'), requireOrgRead, async (c)
     return c.json({ error: 'Partner not found', code: ERROR_CODES.NOT_FOUND }, 404);
   }
 
-  return c.json(withMaskedSettings(partner));
+  return c.json(withMaskedSettings(withPartnerPageSize(partner)));
 });
 
 orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requireMfa(), zValidator('json', updatePartnerSchema), async (c) => {
@@ -1683,7 +1701,7 @@ orgRoutes.patch('/partners/:id', requireScope('system'), requireOrgWrite, requir
     }
   });
 
-  return c.json(withMaskedSettings(partner));
+  return c.json(withMaskedSettings(withPartnerPageSize(partner)));
 });
 
 orgRoutes.delete('/partners/:id', requireScope('system'), requireOrgWrite, requireMfa(), async (c) => {
@@ -3050,10 +3068,22 @@ orgRoutes.put('/organizations/:id', ...updateOrgHandler);
 
 // Customer-portal settings (portal_branding) — see routes/orgPortalSettings.ts
 registerOrgPortalSettingsRoutes(orgRoutes);
+// Customer-portal sign-in & registration policy (portal_access_policies) — see routes/orgPortalAccessPolicy.ts
+registerPortalAccessPolicyRoutes(orgRoutes);
+// Customer-portal Entra tenant proof + proof-run links (client_ai_tenant_mappings) — see routes/orgPortalEntraTenant.ts
+registerPortalEntraTenantRoutes(orgRoutes);
+// Customer-portal directory deprovisioning: status, apply/dismiss held runs, restore/remove a disabled sign-in — see routes/orgPortalDirectory.ts
+registerOrgPortalDirectoryRoutes(orgRoutes);
+// Customer-portal Entra SCIM provisioning tokens (portal_scim_tokens) — see routes/orgPortalScim.ts
+registerOrgPortalScimRoutes(orgRoutes);
+// Customer sender domains + ownership verification (customer_email_domains) — see routes/orgCustomerDomains.ts
+registerOrgCustomerDomainRoutes(orgRoutes);
 // Staff read-only "Customer view" of the portal read models (#9350)
 registerOrgPortalPreviewRoutes(orgRoutes);
 // Customer-portal users (portal_users invite/manage) — see routes/orgPortalUsers.ts
 registerOrgPortalUsersRoutes(orgRoutes);
+// Customer-portal access-request queue (portal_access_requests) — see routes/orgPortalAccessRequests.ts
+registerOrgPortalAccessRequestRoutes(orgRoutes);
 // Org ticketing overrides (org_ticket_settings) — see routes/orgTicketSettings.ts
 registerOrgTicketSettingsRoutes(orgRoutes);
 registerOrgBillingProfileRoutes(orgRoutes);
@@ -3168,7 +3198,7 @@ async function getDeviceCountsBySite(siteIds: string[]): Promise<{
 
 orgRoutes.get('/sites',requireScope('organization', 'partner', 'system'), requireSiteRead, zValidator('query', listSitesSchema), async (c) => {
   const auth = c.get('auth') as AuthContext;
-  const { orgId, organizationId, includeEnrollmentDefaults, ...pagination } = c.req.valid('query');
+  const { orgId, organizationId, includeEnrollmentDefaults, search, ...pagination } = c.req.valid('query');
 
   // Precedence: the explicit `organizationId` (the resource the page is
   // managing) MUST win over `orgId`. `orgId` may be an *ambient* value the web
@@ -3229,9 +3259,15 @@ orgRoutes.get('/sites',requireScope('organization', 'partner', 'system'), requir
   // deliberately: the builder form issues a second `db.select()` chain, which
   // the route tests' queue-based db mock would consume as if it were a real query.
   const notQuickSupportSite = notInHiddenOrgCondition(sites.orgId);
+  // Server-side name search (#12465): the applies-to target picker searches
+  // sites without paging the whole list client-side. LIKE metacharacters are
+  // escaped, as listConfigPolicies does.
+  const nameSearch = search
+    ? sql`${sites.name} ILIKE ${'%' + search.replace(/[%_\\]/g, '\\$&') + '%'}`
+    : undefined;
   const whereCondition = allowedSiteIds
-    ? and(baseCondition, notQuickSupportSite, inArray(sites.id, allowedSiteIds))
-    : and(baseCondition, notQuickSupportSite);
+    ? and(baseCondition, notQuickSupportSite, inArray(sites.id, allowedSiteIds), nameSearch)
+    : and(baseCondition, notQuickSupportSite, nameSearch);
 
   const countResult = await db
     .select({ count: sql<number>`count(*)` })
@@ -3387,6 +3423,15 @@ orgRoutes.get('/sites/:id', requireScope('organization', 'partner', 'system'), r
   const auth = c.get('auth');
   const id = c.req.param('id')!;
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   const [site] = await db
     .select()
     .from(sites)
@@ -3423,6 +3468,15 @@ orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'),
   const id = c.req.param('id')!;
   const data = c.req.valid('json');
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   if (Object.keys(data).length === 0) {
     return c.json({ error: 'No updates provided', code: ERROR_CODES.NO_UPDATES_PROVIDED }, 400);
   }
@@ -3509,6 +3563,15 @@ orgRoutes.delete('/sites/:id', requireScope('organization', 'partner', 'system')
   const auth = c.get('auth');
   const id = c.req.param('id')!;
 
+  // Shape-check BEFORE anything touches the database, mirroring the
+  // /organizations/:id detail route: `id` is a raw path segment and every
+  // lookup below feeds it to a `uuid` column, where a non-UUID raises
+  // Postgres 22P02 — an uncaught 500 (and a Sentry event) that URLs like
+  // `/sites/undefined` can pump. A malformed id cannot name a real site,
+  // so it is a 404, same as a valid id for a site that doesn't exist.
+  if (!PG_UUID_REGEX.test(id)) {
+    return c.json({ error: 'Site not found', code: ERROR_CODES.NOT_FOUND }, 404);
+  }
   const [site] = await db
     .select()
     .from(sites)

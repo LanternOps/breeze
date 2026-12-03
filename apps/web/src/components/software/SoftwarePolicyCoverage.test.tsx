@@ -1,5 +1,5 @@
-/** Coverage reflects additive software policies. Legacy closest-wins responses
- * and refusals remain displayable during rolling upgrades.
+/** Coverage shows co-applying policies in opted-in organizations and overrides
+ * in organizations that use single-policy precedence.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";

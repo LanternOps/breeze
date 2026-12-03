@@ -1,6 +1,8 @@
 package patching
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -78,5 +80,32 @@ func TestLocateNotFound(t *testing.T) {
 	l := &wingetLocator{root: `x`, glob: func(string) ([]string, error) { return nil, nil }}
 	if _, _, err := l.Locate(); err != errWingetNotFound {
 		t.Fatalf("want errWingetNotFound, got %v", err)
+	}
+}
+
+// #12856: WindowsApps held microsoft.desktopappinstaller_..._x64__8wekyb3d8bbwe
+// (all lowercase). Use the real filepath.Glob on a real tree so the pattern
+// itself is exercised, and keep the version and architecture checks.
+func TestLocateLowercaseAppInstallerDir(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{
+		"microsoft.desktopappinstaller_1.30.310.0_x64__8wekyb3d8bbwe",
+		"Microsoft.DesktopAppInstaller_1.22.10661.0_x64__8wekyb3d8bbwe",
+		"microsoft.desktopappinstaller_1.40.0.0_neutral_split.language-en__8wekyb3d8bbwe",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, d, "winget.exe"), []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := &wingetLocator{root: root, glob: filepath.Glob}
+	path, ver, err := l.Locate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ver != "1.30.310.0" || !strings.Contains(path, "microsoft.desktopappinstaller_1.30.310.0_x64") {
+		t.Fatalf("got %q %q; want the lowercase 1.30.310.0 x64 package", path, ver)
 	}
 }

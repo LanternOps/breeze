@@ -5,6 +5,8 @@ import node from '@astrojs/node';
 import sentry from '@sentry/astro';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { zodJitlessAlias } from '../../packages/shared/zodJitlessAlias.mjs';
+import { decimalJsLightAlias } from './src/lib/decimalJsLightAlias.mjs';
 
 // monaco-editor >=0.56's package.json `exports` map only publishes
 // `"./*.js"` / `"./*"` -> `esm/vs/*.js` — it no longer exposes the AMD
@@ -45,6 +47,9 @@ const sentryIntegration = sentryDsn
 // in ./src/lib/csp.ts for the full rationale).
 // This config is plain ESM evaluated before the TS pipeline, so we can't reuse
 // resolveFrameSrcDirective from ./src/lib/csp.ts — keep the semantics in sync.
+// The Network Proxy tunnel origin (TUNNEL_ORIGIN_TEMPLATE) is deliberately NOT
+// here: the image is built once for every region, so src/middleware.ts adds it
+// to this directive at runtime (widenCspFrameSrc, #11300).
 const frameSrcDirective = (() => {
   const sources = new Set(["'self'", 'blob:', 'https://docs.breezermm.com']);
   try {
@@ -119,9 +124,14 @@ export default defineConfig({
     plugins: [tailwindcss()],
     resolve: {
       dedupe: ['react', 'react-dom'],
-      alias: {
-        'monaco-editor/min/vs/editor/editor.main.css': monacoEditorMainCss
-      }
+      alias: [
+        { find: 'monaco-editor/min/vs/editor/editor.main.css', replacement: monacoEditorMainCss },
+        // Bare `zod` -> jitless shim so no browser entry probes `new Function` (#9972).
+        zodJitlessAlias,
+        // recharts' decimal.js-light -> ESM build, so Monaco's global AMD
+        // `define` can't hijack its UMD export (see src/lib/decimalJsLightAlias.mjs).
+        decimalJsLightAlias
+      ]
     },
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'zustand', 'zustand/middleware']

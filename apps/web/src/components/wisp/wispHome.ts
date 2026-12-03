@@ -6,7 +6,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import type { WispState } from '@/stores/aiStore';
 import { runAction } from '@/lib/runAction';
 import { wispStateFromThread } from '@/lib/wispGrant';
-import { concernIdFromHash } from './wispThreadHash';
+import { concernIdFromHash, parseReviewHash } from './wispThreadHash';
 
 export type HomeLoad =
   | { kind: 'ready'; payload: WispHomePayload; wisp: NonNullable<WispState> }
@@ -65,9 +65,12 @@ export { getWispPartnerEnabled as fetchWispPartnerEnabled } from '@/lib/wispPart
 export const HOME_SECTIONS = ['brief', 'needs-you', 'activity', 'thread', 'links'] as const;
 export type HomeSection = (typeof HOME_SECTIONS)[number];
 
-/** `#needs-you` → `'needs-you'`; a `#concern=<id>` deep link belongs to needs-you; anything else → null. */
+/**
+ * `#needs-you` → `'needs-you'`; a `#concern=<id>` deep link and a digest's
+ * `#review=<ids>` (#12956) belong to needs-you; anything else → null.
+ */
 export function homeSectionFromHash(hash: string): HomeSection | null {
-  if (concernIdFromHash(hash)) return 'needs-you';
+  if (concernIdFromHash(hash) || parseReviewHash(hash)) return 'needs-you';
   const id = hash.replace(/^#/, '');
   return (HOME_SECTIONS as readonly string[]).includes(id) ? (id as HomeSection) : null;
 }

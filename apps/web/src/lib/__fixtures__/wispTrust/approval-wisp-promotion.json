@@ -1,0 +1,43 @@
+{
+  "status": 200,
+  "body": {
+    "approvals": [
+      {
+        "id": "17edabe6-e63f-4b44-ae70-895b6737abf4",
+        "origin": "human",
+        "agentName": null,
+        "requestingClientLabel": "Breeze",
+        "requestingMachineLabel": null,
+        "actionLabel": "Promote Wisp: it has earned the right to restart services without asking in this organization",
+        "actionToolName": "manage_ai_agents",
+        "actionArguments": {
+          "kind": "triage",
+          "lane": "wisp",
+          "opKey": "manage_services:restart",
+          "orgId": "b378a742-b032-4c05-99a5-8d280c524150",
+          "action": "authorize_supervised_key"
+        },
+        "action": "authorize_supervised_key",
+        "orgId": "b378a742-b032-4c05-99a5-8d280c524150",
+        "orgName": "Test Organization 1796249645832-pymsb3",
+        "targetDevice": null,
+        "riskTier": "high",
+        "riskSummary": "Nothing changes today: unattended action is off, so every action Wisp takes still needs a person to approve it. Once unattended action is switched on, Wisp may restart services in this organization without asking first, for as long as this promotion stays valid.",
+        "customerTenant": null,
+        "status": "pending",
+        "expiresAt": "2026-12-03T22:14:05.920Z",
+        "decidedAt": null,
+        "decisionReason": null,
+        "refusalReason": null,
+        "executionId": null,
+        "intentId": "2514a6db-3802-460f-abe7-f5f1cbe1fbb6",
+        "approvalScope": "four_eyes",
+        "isRecursive": false,
+        "createdAt": "2026-12-02T22:14:05.928Z",
+        "intentOutcome": null,
+        "wispHandled": null
+      }
+    ],
+    "nextCursor": null
+  }
+}

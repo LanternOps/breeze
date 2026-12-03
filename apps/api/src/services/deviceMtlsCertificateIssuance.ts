@@ -152,11 +152,25 @@ class DeviceNotIssuableError extends Error {
   }
 }
 
+/**
+ * The device row exists but was decommissioned between its own transaction
+ * and this one (a deploy key revoked, or a parked device expired, while the
+ * provider was issuing). The row is still there, so the certificate gets the
+ * durable marker-row revocation rather than the inline best effort.
+ */
+class DeviceDecommissionedError extends Error {
+  constructor() {
+    super('device_decommissioned');
+    this.name = 'DeviceDecommissionedError';
+  }
+}
+
 // Bounded failure reasons this module raises itself — safe to log and tag.
 // Anything else (a postgres error, say) is reported by error NAME only, since
 // a raw driver message can carry column values.
 const KNOWN_FAILURE_REASONS = new Set([
   'device_not_issuable',
+  'device_decommissioned',
   'mtls_history_insert_failed',
   'mtls_history_activation_failed',
   'legacy_device_update_failed',
@@ -286,8 +300,8 @@ async function certificateRowCommitted(certificateId: string): Promise<boolean> 
  * (enrollment's system transaction, or the admin request's own context for
  * provisioning and quarantine approve — RLS applies to both).
  *
- * The device row is locked and must belong to `orgId` in that context;
- * otherwise nothing is recorded. Returns `true` when the certificate is now
+ * The device row is locked and must belong to `orgId` in that context, and
+ * must not be decommissioned; otherwise nothing is recorded. Returns `true` when the certificate is now
  * the device's identity. On `false` the certificate was never recorded, it is
  * revoked at the provider, and the caller must not hand it to the agent —
  * the agent would hold a certificate the binding check does not know.
@@ -314,13 +328,19 @@ export async function recordIssuedCertificateForDevice(input: {
     result = await withSystemDbAccessContext(() =>
       db.transaction(async (tx) => {
         const [device] = await tx
-          .select({ id: devices.id, agentId: devices.agentId })
+          .select({ id: devices.id, agentId: devices.agentId, status: devices.status })
           .from(devices)
           .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId)))
           .limit(1)
           .for('update');
         if (!device) {
           throw new DeviceNotIssuableError();
+        }
+        // Read under the row lock, so a decommission that committed after the
+        // caller's own transaction (and before this one) is seen: no active
+        // certificate is ever recorded on a decommissioned device.
+        if (device.status === 'decommissioned') {
+          throw new DeviceDecommissionedError();
         }
         // The identity read under this row lock is the one the legacy column
         // write is bound to (#8318 §6.4).

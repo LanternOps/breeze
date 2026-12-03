@@ -37,7 +37,7 @@ import {
   hashRecoveryCode as hashRecoveryCodeWithKdf,
   hashRecoveryCodes as hashRecoveryCodesWithKdf,
 } from '../../services/recoveryCodeAuth';
-import { assertActiveTenantContext } from '../../services/tenantStatus';
+import { assertActiveTenantContext, TenantInactiveError } from '../../services/tenantStatus';
 import { getEffectiveMfaPolicy } from '../../services/mfaPolicy';
 import type { PublicTokenPayload, UserTokenContext } from './schemas';
 import {
@@ -50,6 +50,16 @@ import {
   ANONYMOUS_ACTOR_ID,
   ENABLE_2FA
 } from './schemas';
+import { hasActiveTotpFactor, type TotpFactorRow } from './mfaFactorPredicates';
+
+// #10650: the authenticator-app factor predicate lives in its own module; it
+// is re-exported here so route code keeps one import site for auth helpers.
+export {
+  activeTotpFactorSql,
+  canAddBackupTotp,
+  hasActiveTotpFactor,
+  type TotpFactorRow,
+} from './mfaFactorPredicates';
 
 const { db } = dbModule;
 
@@ -287,6 +297,11 @@ export function rejectProof(
  */
 const STEP_UP_THROTTLED_MESSAGE = 'Too many attempts. Please try again later.';
 const STEP_UP_UNAVAILABLE_MESSAGE = 'Service temporarily unavailable';
+// Machine codes on the authenticator-code check's own refusals, so a client
+// can tell them apart from any other 403/429/503 the same request may answer.
+export const MFA_CHECK_UNAVAILABLE_CODE = 'mfa_check_unavailable';
+export const MFA_CHECK_THROTTLED_CODE = 'mfa_check_throttled';
+export const MFA_METHOD_NOT_PERMITTED_CODE = 'mfa_method_not_permitted';
 
 export async function requireCurrentPasswordStepUp(
   c: Context,
@@ -297,7 +312,8 @@ export async function requireCurrentPasswordStepUp(
    * #4470: MFA factor-management routes pass 400 so a mistyped password is not
    * mistaken for bearer expiry by the web client's generic 401 handler.
    * Defaults to 401 for every pre-existing caller whose client contract keys
-   * on it (approvals/PAM step-up, users email-change, authenticator).
+   * on it (approvals/PAM step-up, users email-change). The authenticator
+   * register-grant route moved to 400 with #9007.
    */
   opts: {
     rejectionStatus?: ProofRejectionStatus;
@@ -378,7 +394,7 @@ export async function requireFreshMfaStepUp(
   const rejectionStatus: ProofRejectionStatus = 401;
   const redis = getRedis();
   if (!redis) {
-    return c.json({ error: STEP_UP_UNAVAILABLE_MESSAGE, message: STEP_UP_UNAVAILABLE_MESSAGE }, 503);
+    return c.json({ error: STEP_UP_UNAVAILABLE_MESSAGE, message: STEP_UP_UNAVAILABLE_MESSAGE, code: MFA_CHECK_UNAVAILABLE_CODE }, 503);
   }
 
   const rateCheck = await rateLimiter(redis, `${keyPrefix}:${userId}`, 5, 5 * 60);
@@ -386,6 +402,7 @@ export async function requireFreshMfaStepUp(
     return c.json({
       error: STEP_UP_THROTTLED_MESSAGE,
       message: STEP_UP_THROTTLED_MESSAGE,
+      code: MFA_CHECK_THROTTLED_CODE,
       retryAfter: Math.ceil((rateCheck.resetAt.getTime() - Date.now()) / 1000)
     }, 429);
   }
@@ -402,7 +419,7 @@ export async function requireFreshMfaStepUp(
   }, { failClosedMethods: true });
   if (!policy.allowedMethods.totp) {
     const message = 'This MFA method is not permitted';
-    return c.json({ error: message, message }, 403);
+    return c.json({ error: message, message, code: MFA_METHOD_NOT_PERMITTED_CODE }, 403);
   }
 
   const [user] = await db
@@ -412,9 +429,11 @@ export async function requireFreshMfaStepUp(
     .limit(1);
 
   // Only TOTP step-up is supported here; SMS/passkey L4 re-auth is out of scope.
-  // Allowlist on the method (not a denylist) so any non-TOTP/unset method is
-  // rejected even if a stale secret lingers — defense-in-depth for the auth path.
-  if (!user?.mfaEnabled || user.mfaMethod !== 'totp' || !user.mfaSecret) {
+  // The shared predicate is an allowlist on the method (not a denylist): a
+  // TOTP primary, a backup beside a passkey primary (#10650), or a legacy
+  // enabled row whose mfa_method was never written qualifies, and
+  // a stale secret beside an SMS primary or on an MFA-off row never does.
+  if (!user || !hasActiveTotpFactor(user) || !user.mfaSecret) {
     return rejectProof(c, 'Invalid credentials', INVALID_CREDENTIALS_CODE, rejectionStatus);
   }
 
@@ -507,7 +526,7 @@ export async function enforceExistingFactorStepUp(
   grantId: string | undefined,
   opts: {
     consume: boolean;
-    operation?: 'add_factor' | 'rotate_recovery_codes' | 'delete_passkey';
+    operation?: 'add_factor' | 'rotate_recovery_codes' | 'delete_passkey' | 'remove_totp';
     resourceDigest?: string;
   },
 ): Promise<Response | null> {
@@ -561,10 +580,11 @@ export async function enforceExistingFactorStepUp(
  * the purpose it mints, and the one SR2-20 uses — so the three can never
  * drift apart:
  *   - no factor yet: only `enroll_first_factor`. That grant installs a FIRST
- *     factor and nothing else; an account that already holds one can never
- *     spend it (bindsMatch compares the operation, and the factor write bumped
- *     `mfa_epoch` anyway), so it cannot be used to side-step
- *     {@link enforceExistingFactorStepUp} (SR2-20).
+ *     factor or (#9007) is exchanged once at `POST /authenticator/register-grant`
+ *     for a `register_approver_device` grant, and nothing else; an account
+ *     that already holds a factor can never spend it (bindsMatch compares the
+ *     operation, and the factor write bumped `mfa_epoch` anyway), so it cannot
+ *     be used to side-step {@link enforceExistingFactorStepUp} (SR2-20).
  *   - already protected: only `sso_reauth_manage_factor` (#4045), and ONLY as
  *     the stand-in for the PASSWORD leg — exactly the role the password plays
  *     for a password account adding a second factor. The existing-factor leg
@@ -574,6 +594,19 @@ export async function enforceExistingFactorStepUp(
  *     Before #7369 this road refused a protected passwordless account outright,
  *     and with no password to take the other road it could never add a second
  *     factor at all — SR2-20 was never reached.
+ *
+ * #9007: `POST /authenticator/register-grant` is the one caller that is not a
+ * factor write. It spends whichever SSO grant this road accepts (one GETDEL,
+ * so still one spend in total) on a single exchange for a
+ * `register_approver_device` grant, standing in for the password proof that
+ * route takes from password accounts. That route runs its stronger-factor gate
+ * ({@link userHasStrongerReauthFactor}) first, so a protected account reaches
+ * this road from there only when that gate reports no TOTP/passkey: SMS-only,
+ * `ENABLE_2FA=false`, or a factor shape the gate does not count (it checks
+ * `mfaMethod === 'totp'` and live passkeys only). The
+ * approver-registration routes themselves still accept ONLY a
+ * `register_approver_device` grant; an SSO grant presented to them directly
+ * fails bindsMatch on the operation.
  *
  * Every rejection is the same opaque `Invalid credentials` response the
  * password path already returns — SAME status, same body, whichever road was
@@ -1618,7 +1651,7 @@ export type PendingMfaMethodVerdict =
 export function evaluatePendingMfaMethod(
   pending: PendingMfaRecord,
   method: PendingMfaVerificationMethod,
-  liveUser: { mfaSecret: string | null; mfaMethod: string | null; phoneNumber: string | null },
+  liveUser: TotpFactorRow & { phoneNumber: string | null },
   liveAllowedMethods: PendingMfaRecord['allowedMethods'],
 ): PendingMfaMethodVerdict {
   if (method === 'recovery') {
@@ -1632,7 +1665,7 @@ export function evaluatePendingMfaMethod(
   }
 
   const enrolled = method === 'totp'
-    ? Boolean(liveUser.mfaSecret)
+    ? hasActiveTotpFactor(liveUser)
     : liveUser.mfaMethod === 'sms' && Boolean(liveUser.phoneNumber);
   if (!enrolled) {
     return { ok: false, reason: 'factor_not_enrolled', terminal: false };
@@ -1823,6 +1856,139 @@ export async function resolveCurrentUserTokenContext(userId: string): Promise<Us
   });
 }
 
+/**
+ * Thrown by resolveSessionTokenContextForRefresh when the user no longer holds
+ * a membership on the exact tenant axis the session was minted with (or the
+ * presented claims do not name one). The session must end; it never moves to
+ * another axis.
+ */
+export class SessionTenantAxisError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SessionTenantAxisError';
+  }
+}
+
+/** The tenant axis recorded in a signed refresh token at mint time. */
+export type MintedSessionAxis = Readonly<{
+  scope: unknown;
+  orgId: unknown;
+  partnerId: unknown;
+}>;
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * Membership reads for a refresh run under system scope even when a caller is
+ * already inside a narrower request context: there, the nested system wrapper
+ * would reuse the ambient context, RLS could hide the membership row, and an
+ * empty read would be taken as a lost membership (revoking a valid family).
+ * Same pattern as services/tenantStatus.ts readAsSystem.
+ */
+function readSessionMembershipAsSystem<T>(fn: () => Promise<T>): Promise<T> {
+  const ambient = dbModule.getCurrentDbAccessContext();
+  if (ambient && ambient.scope !== 'system') {
+    return dbModule.runOutsideDbContext(() => runWithSystemDbAccess(fn));
+  }
+  return runWithSystemDbAccess(fn);
+}
+
+/**
+ * Token context for a refresh: the same scope and tenant the session was
+ * minted with, re-validated against live state.
+ *
+ * resolveCurrentUserTokenContext picks an axis for a NEW sign-in (partner
+ * membership first, then any org membership). A refresh must not re-pick: an
+ * organization session minted by that org's SSO provider stays on that org
+ * even when the user also holds a partner membership or another org's
+ * membership. The axis comes from the signed refresh token (the family row
+ * does not record it); the role and the org's owning partner are re-read, so
+ * role changes still take effect on refresh.
+ *
+ * Throws SessionTenantAxisError when the membership on that exact axis is
+ * gone (or a system session's user now holds any membership),
+ * TenantInactiveError when a partner/organization tenant is no longer active,
+ * and NoTenantMembershipError for a system session whose user is no longer a
+ * platform admin.
+ */
+export async function resolveSessionTokenContextForRefresh(
+  userId: string,
+  minted: MintedSessionAxis,
+): Promise<UserTokenContext> {
+  if (minted.scope === 'system') {
+    // A system session exists only for a platform admin with no tenant
+    // membership. Re-derive and require the same answer: a platform admin who
+    // has since gained a membership signs in again rather than keeping
+    // system scope that a fresh sign-in would not grant.
+    let context: UserTokenContext;
+    try {
+      context = await resolveCurrentUserTokenContext(userId);
+    } catch (err) {
+      // The resolver only checks tenant status after finding a membership, so
+      // an inactive tenant here means the admin now holds one: the system
+      // session can never be re-issued, inactive tenant or not.
+      if (err instanceof TenantInactiveError) {
+        throw new SessionTenantAxisError('System session user now holds a tenant membership');
+      }
+      throw err;
+    }
+    if (context.scope !== 'system') {
+      throw new SessionTenantAxisError('System session user now holds a tenant membership');
+    }
+    return context;
+  }
+
+  if (minted.scope === 'partner') {
+    if (!nonEmptyString(minted.partnerId)) {
+      throw new SessionTenantAxisError('Partner session names no partner');
+    }
+    const partnerId = minted.partnerId;
+    return readSessionMembershipAsSystem(async () => {
+      const [membership] = await db
+        .select({ roleId: partnerUsers.roleId })
+        .from(partnerUsers)
+        .where(and(eq(partnerUsers.userId, userId), eq(partnerUsers.partnerId, partnerId)))
+        .limit(1);
+      if (!membership?.roleId) {
+        throw new SessionTenantAxisError('Partner membership for this session is gone');
+      }
+      await assertActiveTenantContext({ scope: 'partner', partnerId, orgId: null });
+      return { roleId: membership.roleId, partnerId, orgId: null, scope: 'partner' as const };
+    });
+  }
+
+  if (minted.scope === 'organization') {
+    if (!nonEmptyString(minted.orgId)) {
+      throw new SessionTenantAxisError('Organization session names no organization');
+    }
+    const orgId = minted.orgId;
+    return readSessionMembershipAsSystem(async () => {
+      const [membership] = await db
+        .select({ roleId: organizationUsers.roleId })
+        .from(organizationUsers)
+        .where(and(eq(organizationUsers.userId, userId), eq(organizationUsers.orgId, orgId)))
+        .limit(1);
+      if (!membership?.roleId) {
+        throw new SessionTenantAxisError('Organization membership for this session is gone');
+      }
+      // The owning partner is re-read, never taken from the token: older
+      // organization tokens carry no partnerId, and the issuer pins it anyway.
+      const [org] = await db
+        .select({ partnerId: organizations.partnerId })
+        .from(organizations)
+        .where(eq(organizations.id, orgId))
+        .limit(1);
+      const partnerId = org?.partnerId ?? null;
+      await assertActiveTenantContext({ scope: 'organization', partnerId, orgId });
+      return { roleId: membership.roleId, partnerId, orgId, scope: 'organization' as const };
+    });
+  }
+
+  throw new SessionTenantAxisError('Session names an unknown scope');
+}
+
 export async function resolveUserAuditOrgId(userId: string): Promise<string | null> {
   return runWithSystemDbAccess(async () => {
     try {
@@ -1831,11 +1997,13 @@ export async function resolveUserAuditOrgId(userId: string): Promise<string | nu
         return null;
       }
 
-      const [orgAssoc] = await db
+      // Savepoint: the catch is inside the context, so without one the failure
+      // rethrows when the context's transaction ends (#11225).
+      const [orgAssoc] = await dbModule.withDbTransaction(() => db
         .select({ orgId: organizationUsers.orgId })
         .from(organizationUsers)
         .where(eq(organizationUsers.userId, userId))
-        .limit(1);
+        .limit(1));
 
       return orgAssoc?.orgId ?? null;
     } catch (err) {

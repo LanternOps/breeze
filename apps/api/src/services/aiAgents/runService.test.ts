@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import {
+  AI_AGENT_DAILY_BUDGET_SHARE_PERCENT,
   AI_AGENT_LIMIT_DEFAULTS,
   type AiAgentPolicy,
   type AiAgentPolicySnapshot,
@@ -286,6 +287,12 @@ function seedAdmissionReads(options: {
   concurrent?: number;
   perHour?: number;
   dailyCents?: number | null;
+  /**
+   * #12950 — the step-7a share sum, read only for a capped run shape (alert
+   * verdict, alert-started full triage, Wisp assessment). Omitted = this
+   * admission makes no share read, so nothing is queued for it.
+   */
+  shareCents?: number | null;
   agentOrgId?: string | null;
   agentPartnerId?: string | null;
   /** Fleet Designer (W01): the `ai_agents.kind` the ownership select returns. */
@@ -308,6 +315,7 @@ function seedAdmissionReads(options: {
     concurrent = 0,
     perHour = 0,
     dailyCents = 0,
+    shareCents,
     agentOrgId = null,
     agentPartnerId = PARTNER_ID,
     agentKind = 'triage',
@@ -323,6 +331,7 @@ function seedAdmissionReads(options: {
     [{ value: concurrent }],
     [{ value: perHour }],
     [{ totalCostCents: dailyCents }],
+    ...(shareCents === undefined ? [] : [[{ totalCostCents: shareCents }]]),
   ];
   dbMockState.rowQueues.organizations = [
     orgPartnerId === null ? [] : [{ id: ORG_ID, partnerId: orgPartnerId }],
@@ -447,6 +456,22 @@ describe('evaluateAgentTriggerFilters', () => {
       triggers(),
       { ...ctx, source: 'network_baseline' },
       true,
+    ],
+    // #11328 — an AI agent's own output alerts (a failed act verification, a
+    // fix that did not hold) publish alert.triggered so a human is paged, but
+    // must never wake an agent: act → verify fails → alert → act again is a
+    // feedback loop bounded only by rate and budget caps.
+    [
+      'ai_agent_act_verify (agent output) is excluded even though severity matches',
+      triggers(),
+      { ...ctx, source: 'ai_agent_act_verify' },
+      false,
+    ],
+    [
+      'ai_agent_fix_watch (agent output) is excluded even though severity matches',
+      triggers(),
+      { ...ctx, source: 'ai_agent_fix_watch' },
+      false,
     ],
   ];
 
@@ -1122,7 +1147,7 @@ describe('createAndEnqueueAgentRun skip reasons', () => {
 
 describe('createAndEnqueueAgentRun admission success', () => {
   it('inserts a queued run, publishes ai.agent.run.queued and enqueues the job', async () => {
-    seedAdmissionReads();
+    seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7a share read (#12950)
     const result = await createAndEnqueueAgentRun(
       input({
         triggerKind: 'alert',
@@ -1809,7 +1834,7 @@ describe('createAndEnqueueAgentRun — anomaly-triggered admission (#3828 wave-6
 
     it('does not gate a non-anomaly trigger kind (alert admission unaffected by anomalyEnabled being unset)', async () => {
       resolveEffectiveAgentSystem.mockResolvedValue(snapshot({ triggers: triggers() }));
-      seedAdmissionReads();
+      seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7a share read (#12950)
       const result = await createAndEnqueueAgentRun(
         input({ triggerKind: 'alert', alertId: ALERT_ID, dedupeKey: `alert:${ALERT_ID}` }),
       );
@@ -1867,7 +1892,7 @@ describe('createAndEnqueueAgentRun — cross-kind enqueue_failed reclaim guard (
   });
 
   it('an alert admission colliding with an anomaly-kind enqueue_failed row at the same key reports duplicate, not a reclaim', async () => {
-    seedAdmissionReads();
+    seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7a share read (#12950)
     const dedupeKey = `alert:${ALERT_ID}`;
     // The incumbent row at this key is the anomaly-triggered run whose
     // cross-dedupe collapsed onto the alert's key.
@@ -1890,7 +1915,7 @@ describe('createAndEnqueueAgentRun — cross-kind enqueue_failed reclaim guard (
   });
 
   it('a SAME-kind enqueue_failed reclaim still succeeds (regression: the trigger_kind predicate must not block legitimate same-kind retries)', async () => {
-    seedAdmissionReads();
+    seedAdmissionReads({ shareCents: 0 }); // alert-started full run: rule 7a share read (#12950)
     dbMockState.insertRows = [];
     dbMockState.updateRows = [{ id: RUN_ID, orgId: ORG_ID, status: 'queued', deviceId: DEVICE_ID }];
 
@@ -2051,6 +2076,24 @@ describe('transitionRunStatus', () => {
         null,
         null,
       );
+    });
+
+    // #11965: a parked run settling (awaiting_approval → completed) already
+    // counted in the circuit and woke its task when it parked.
+    it('a terminal → terminal move neither counts in the circuit nor writes a task outbox row', async () => {
+      const row = { id: RUN_ID, orgId: ORG_ID, agentId: AGENT_ID, errorCode: null, outcome: { runVerdict: 'needs_attention' }, profile: 'device_troubleshooting', taskId: 'task-1' };
+      // Control: the same row leaving `running` does both, so the harness sees them.
+      dbMockState.updateRows = [row];
+      await transitionRunStatus(RUN_ID, 'running', 'completed', {});
+      expect(recordRunTerminal).toHaveBeenCalledTimes(1);
+      expect(dbMockState.insertValues).toHaveLength(1);
+
+      vi.mocked(recordRunTerminal).mockClear();
+      dbMockState.insertValues = [];
+      dbMockState.updateRows = [row];
+      expect(await transitionRunStatus(RUN_ID, 'awaiting_approval', 'completed', {})).toBe(true);
+      expect(recordRunTerminal).not.toHaveBeenCalled();
+      expect(dbMockState.insertValues).toHaveLength(0);
     });
 
     it('does not call recordRunTerminal when the CAS is lost', async () => {
@@ -2286,16 +2329,49 @@ describe('createAndEnqueueAgentRun verdict-profile admission (P2-1)', () => {
     concurrent?: number;
     perHour?: number;
     dailyCents?: number | null;
+    shareCents?: number | null;
   } = {}): void {
-    const { concurrent = 0, perHour = 0, dailyCents = 0 } = options;
+    const { concurrent = 0, perHour = 0, dailyCents = 0, shareCents = 0 } = options;
     seedAdmissionReads({ concurrent, perHour, dailyCents });
     dbMockState.rowQueues.ai_agent_runs = [
       [], // 4c reap candidates
       [{ value: concurrent }], // 6b concurrency
       [{ value: perHour }], // 6b per-hour
       [{ totalCostCents: dailyCents }], // 7 daily spend
+      [{ totalCostCents: shareCents }], // 7a verdict share spend (#12950)
     ];
   }
+
+  // #12950 — rule 7a, the verdict share of the daily budget.
+  it('agent_profile_daily_budget_exceeded when verdicts spent their share of the daily cap', async () => {
+    const share = (AI_AGENT_LIMIT_DEFAULTS.maxBudgetCentsPerDay * AI_AGENT_DAILY_BUDGET_SHARE_PERCENT) / 100;
+    seedVerdictAdmissionReads({ dailyCents: share, shareCents: share });
+    expect(await createAndEnqueueAgentRun(input({ profile: 'verdict', dedupeKey: 'alert-verdict:a1' })))
+      .toEqual({ created: false, skipped: 'agent_profile_daily_budget_exceeded' });
+    expect(dbMockState.insertValues).toHaveLength(0);
+    // A spend event like the total: published, so a refusal is never silent.
+    expect(publishEvent).toHaveBeenCalledWith(
+      'ai.agent.run.skipped',
+      ORG_ID,
+      expect.objectContaining({ reason: 'agent_profile_daily_budget_exceeded', agentId: AGENT_ID }),
+      'ai-agent-runner',
+    );
+  });
+
+  it('admits a verdict one cent under its share', async () => {
+    const share = (AI_AGENT_LIMIT_DEFAULTS.maxBudgetCentsPerDay * AI_AGENT_DAILY_BUDGET_SHARE_PERCENT) / 100;
+    seedVerdictAdmissionReads({ dailyCents: share - 1, shareCents: share - 1 });
+    expect(await createAndEnqueueAgentRun(input({ profile: 'verdict', dedupeKey: 'alert-verdict:a1' })))
+      .toMatchObject({ created: true });
+  });
+
+  it('the total is checked first: at 100% a verdict gets agent_daily_budget_exceeded and no share read happens', async () => {
+    seedVerdictAdmissionReads({ dailyCents: AI_AGENT_LIMIT_DEFAULTS.maxBudgetCentsPerDay, shareCents: 0 });
+    expect(await createAndEnqueueAgentRun(input({ profile: 'verdict', dedupeKey: 'alert-verdict:a1' })))
+      .toEqual({ created: false, skipped: 'agent_daily_budget_exceeded' });
+    // The share row is still queued: admission stopped at the total.
+    expect(dbMockState.rowQueues.ai_agent_runs).toEqual([[{ totalCostCents: 0 }]]);
+  });
 
   it('max_concurrent_verdict_runs when queued+running verdict runs reach the verdict-only cap', async () => {
     seedVerdictAdmissionReads({ concurrent: AI_AGENT_LIMIT_DEFAULTS.maxConcurrentVerdictRuns });

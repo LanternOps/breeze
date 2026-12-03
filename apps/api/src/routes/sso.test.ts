@@ -1,10 +1,23 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import http from 'http';
+import https from 'https';
 
 // The holding-org refusal reads the org; the db mocks below do not model it.
 vi.mock('../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
 import { createHmac, createHash } from 'crypto';
 import { Hono } from 'hono';
 import { ssoRoutes } from './sso';
+import {
+  dialLocally,
+  expectSettlesAt,
+  resolveTo,
+  slowPeer,
+  track,
+  until,
+  useFakeClock,
+  type SlowPeer,
+} from '../__tests__/helpers/slowHttpPeer';
+import { __setLookupForTests } from '../services/urlSafety';
 
 // Mirrors the route's signed binding-cookie derivation
 // (HMAC-SHA256 of `sso-login-state:<state>` keyed by the cookie secret).
@@ -16,7 +29,7 @@ function ssoStateCookieHeader(state: string): string {
   return `breeze_sso_state=${encodeURIComponent(value)}`;
 }
 
-const { permissionGate, mfaGate, recordedPermissionGuards, pendingLinkRedis, issueUserSessionMock } = vi.hoisted(() => ({
+const { permissionGate, mfaGate, recordedPermissionGuards, pendingLinkRedis, issueUserSessionMock, resolveOrgSessionPartnerMock } = vi.hoisted(() => ({
   permissionGate: { deny: false },
   mfaGate: { deny: false },
   recordedPermissionGuards: [] as Array<[string, string]>,
@@ -30,6 +43,8 @@ const { permissionGate, mfaGate, recordedPermissionGuards, pendingLinkRedis, iss
     del: vi.fn(),
   },
   issueUserSessionMock: vi.fn(),
+  // #12246: the org-axis callback resolves the provider org's owning partner.
+  resolveOrgSessionPartnerMock: vi.fn(),
 }));
 
 vi.mock('../services/redis', () => ({
@@ -84,6 +99,7 @@ const ssoTransitionMocks = vi.hoisted(() => ({
 vi.mock('../services/authBrowserTransition', () => authTransitionMocks);
 vi.mock('../services/userSession', () => ({
   issueUserSession: issueUserSessionMock,
+  resolveOrganizationSessionPartnerId: resolveOrgSessionPartnerMock,
   bindIssuedUserSession: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../services/ssoBrowserTransition', () => ({
@@ -162,6 +178,7 @@ vi.mock('../services/sso', async () => ({
 vi.mock('../services', () => ({
   createTokenPair: issueUserSessionMock,
   issueUserSession: issueUserSessionMock,
+  resolveOrganizationSessionPartnerId: resolveOrgSessionPartnerMock,
   bindIssuedUserSession: vi.fn().mockResolvedValue(undefined),
   createSession: vi.fn(),
   // Task 7 follow-up: SSO callback now mints a refresh-token family for
@@ -188,15 +205,15 @@ vi.mock('../services', () => ({
   // individual tests override.
   verifyPassword: vi.fn().mockResolvedValue(false),
   hashPassword: vi.fn().mockResolvedValue('$argon2id$dummy-hash'),
-  isAccountLocked: vi.fn().mockResolvedValue(false),
-  recordAccountFailure: vi.fn().mockResolvedValue({ newlyLocked: false, count: 1 }),
+  reserveAccountAttempt: vi.fn().mockResolvedValue({ allowed: true, count: 1, reachesLimit: false }),
+  releaseAccountAttempt: vi.fn().mockResolvedValue(undefined),
   clearAccountFailures: vi.fn().mockResolvedValue(undefined)
 }));
 
 // #4067: the confirm endpoint reuses login's full lockout-notify helper.
 vi.mock('./auth/login', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./auth/login')>()),
-  recordAccountFailureAndMaybeNotify: vi.fn(),
+  notifyAccountLocked: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
@@ -240,7 +257,10 @@ vi.mock('../db', () => ({
   // stands in for "the wrap really ran" — default it to 'system' so every
   // existing test (which relies on the wrap being effective) stays green. The
   // dedicated Fix 2 test below overrides this to prove the guard bites.
-  getCurrentDbAccessContext: vi.fn(() => ({ scope: 'system' as const }))
+  getCurrentDbAccessContext: vi.fn(() => ({ scope: 'system' as const })),
+  // urlSafety's held-context tripwire: the provider-deadline tests run the real
+  // safeFetch, outside any request transaction.
+  assertOutsideHeldDbContext: vi.fn()
 }));
 
 vi.mock('../db/schema', () => ({
@@ -399,16 +419,35 @@ vi.mock('../services/ssoDomainVerification', () => ({
 // under OUR policy: an unenrolled user whose policy REQUIRES MFA must not get
 // mfa:true no matter what `amr` says. Default: policy does not require MFA, so
 // the historical trustsIdpMfa×amr matrix below is unaffected.
-const mfaPolicyState = vi.hoisted(() => ({ required: false }));
+//
+// `settingsReadFails` simulates the effective-settings read throwing inside
+// getEffectiveMfaPolicy: the verdict then comes from the real
+// combineMfaPolicyFacts with `settingsUnavailable`, so it honours whatever
+// failClosed option the mint site passed.
+const mfaPolicyState = vi.hoisted(() => ({ required: false, settingsReadFails: false }));
 
-vi.mock('../services/mfaPolicy', () => ({
-  getEffectiveMfaPolicy: vi.fn(async () => ({
-    required: mfaPolicyState.required,
-    allowedMethods: { totp: true, sms: true, passkey: true },
-    pendingEnrollment: null,
-    source: { roleForceMfa: mfaPolicyState.required, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
-  })),
-}));
+vi.mock('../services/mfaPolicy', async () => {
+  const { combineMfaPolicyFacts } = await vi.importActual<typeof import('../services/mfaPolicy')>('../services/mfaPolicy');
+  return {
+    getEffectiveMfaPolicy: vi.fn(async (_input: unknown, opts?: { failClosed?: boolean; failClosedMethods?: boolean }) => {
+      if (mfaPolicyState.settingsReadFails) {
+        return combineMfaPolicyFacts({
+          roleForceMfa: false,
+          security: undefined,
+          settingsUnavailable: true,
+          failClosed: opts?.failClosed === true,
+          failClosedMethods: opts?.failClosedMethods === true,
+        });
+      }
+      return {
+        required: mfaPolicyState.required,
+        allowedMethods: { totp: true, sms: true, passkey: true },
+        pendingEnrollment: null,
+        source: { roleForceMfa: mfaPolicyState.required, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
+      };
+    }),
+  };
+});
 
 const ipAllowlistState = vi.hoisted(() => ({
   decision: { decision: 'allow' as 'allow' | 'deny', reason: 'matched' },
@@ -499,10 +538,11 @@ import {
   getUserEpochs,
   getRefreshFamily,
   verifyPassword,
-  isAccountLocked,
+  reserveAccountAttempt,
+  releaseAccountAttempt,
   clearAccountFailures,
 } from '../services';
-import { recordAccountFailureAndMaybeNotify } from './auth/login';
+import { notifyAccountLocked } from './auth/login';
 import { users as usersTable, organizationUsers as organizationUsersTable } from '../db/schema';
 import { authMiddleware } from '../middleware/auth';
 import {
@@ -517,12 +557,15 @@ import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess
 import { getUserPermissions } from '../services/permissions';
 import { derivePartnerAttribution, writeRouteAudit } from '../services/auditEvents';
 import { auditLogin } from './auth/helpers';
+import { getEffectiveMfaPolicy } from '../services/mfaPolicy';
 
 const PROVIDER_UUID = '00000000-0000-4000-8000-000000000001';
 const ORG_UUID = '00000000-0000-4000-8000-000000000010';
 const ORG_UUID_OTHER = '00000000-0000-4000-8000-000000000099';
 const USER_UUID = '00000000-0000-4000-8000-000000000020';
 const PARTNER_UUID = '00000000-0000-4000-8000-000000000030';
+// Owning partner of the org-axis provider's org (#12246).
+const ORG_SESSION_PARTNER_ID = PARTNER_UUID;
 
 describe('sso routes', () => {
   let app: Hono;
@@ -556,6 +599,8 @@ describe('sso routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mfaPolicyState.required = false;
+    mfaPolicyState.settingsReadFails = false;
     ipAllowlistState.decision = { decision: 'allow', reason: 'matched' };
     ipAllowlistState.error = null;
     ipAllowlistState.calls = [];
@@ -568,7 +613,7 @@ describe('sso routes', () => {
     // #4067 confirm-ceremony defaults (clearAllMocks does NOT restore factory
     // implementations set via mockResolvedValue in earlier tests).
     vi.mocked(verifyPassword).mockResolvedValue(false);
-    vi.mocked(isAccountLocked).mockResolvedValue(false);
+    vi.mocked(reserveAccountAttempt).mockResolvedValue({ allowed: true, count: 1, reachesLimit: false });
     vi.mocked(getUserEpochs).mockResolvedValue({ authEpoch: 1, mfaEpoch: 1 } as any);
     const capability = {
       transitionId: '00000000-0000-4000-8000-0000000000b1',
@@ -583,6 +628,7 @@ describe('sso routes', () => {
     });
     authTransitionMocks.cancelAuthIssuance.mockResolvedValue(undefined);
     authTransitionMocks.finishAuthIssuance.mockImplementation(async (_capability, callback) => callback(db));
+    resolveOrgSessionPartnerMock.mockReset().mockResolvedValue(ORG_SESSION_PARTNER_ID);
     issueUserSessionMock.mockReset().mockResolvedValue({
       accessToken: 'access-token',
       refreshToken: 'refresh-token',
@@ -1157,6 +1203,35 @@ describe('sso routes', () => {
       } as any);
     };
 
+    // #12853: the route used to prefix a message that providerFetch had
+    // already prefixed ("OIDC discovery failed for issuer "…": OIDC discovery
+    // failed: the connection was refused").
+    it('POST → 400 names the issuer once, without repeating the discovery prefix', async () => {
+      vi.mocked(discoverOIDCConfig).mockRejectedValue(
+        new Error('OIDC discovery failed: the connection was refused')
+      );
+
+      const res = await app.request('/sso/providers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Okta',
+          type: 'oidc',
+          issuer: 'https://idp.example.com',
+          clientId: 'client-id',
+          clientSecret: 'client-secret'
+        })
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.code).toBe('oidc_discovery_failed');
+      expect(body.error).toBe(
+        'OIDC discovery failed for issuer "https://idp.example.com": the connection was refused'
+      );
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
     it('POST → 400 and creates NOTHING when discovery is rejected', async () => {
       vi.mocked(discoverOIDCConfig).mockRejectedValue(
         new Error('OIDC discovery blocked: no DNS records for typo.example.com')
@@ -1183,6 +1258,52 @@ describe('sso routes', () => {
       // unrepairable — discovery is the only writer of those four columns).
       expect(db.insert).not.toHaveBeenCalled();
     });
+
+    it('POST → 400 and creates NOTHING when discovery outlasts the 30 s deadline', async () => {
+      // Real discovery against an issuer that sends headers and then trickles
+      // the body: it ends at 30 s, and the route refuses the write as for any
+      // other failed discovery.
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      resolveTo('10.0.0.5');
+      const peer = await slowPeer();
+      try {
+        const real = await vi.importActual<typeof import('../services/sso')>('../services/sso');
+        vi.mocked(discoverOIDCConfig).mockImplementationOnce(() =>
+          real.discoverOIDCConfig(`http://idp.internal.test:${peer.port}`, { allowPrivateNetwork: true }));
+        const client = dialLocally();
+        const { clockTo } = useFakeClock();
+
+        const t = track(Promise.resolve(app.request('/sso/providers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'Okta',
+            type: 'oidc',
+            issuer: 'https://slow.example.com',
+            clientId: 'client-id',
+            clientSecret: 'client-secret'
+          })
+        })));
+        await until(() => client.headers() === 1, 'the discovery response headers');
+        await expectSettlesAt(clockTo, t, 30_000);
+
+        const res = t.value!;
+        expect(res.status).toBe(400);
+        const body = await res.json();
+        expect(body.code).toBe('oidc_discovery_failed');
+        expect(body.error).toBe(
+          'OIDC discovery failed for issuer "https://slow.example.com": request did not complete within 30000ms'
+        );
+        expect(db.insert).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+        __setLookupForTests(null);
+        vi.mocked(http.request).mockRestore?.();
+        vi.mocked(https.request).mockRestore?.();
+        warn.mockRestore();
+        peer.close();
+      }
+    }, 30_000);
 
     it('PATCH → re-discovers and re-writes all four endpoints when the issuer changes', async () => {
       selectExisting();
@@ -1327,8 +1448,10 @@ describe('sso routes', () => {
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.code).toBe('oidc_discovery_failed');
-      expect(body.error).toContain('OIDC discovery failed: 404');
-      expect(body.error).toContain('No changes were saved');
+      expect(body.error).toBe(
+        'OIDC discovery failed for issuer "https://login.microsoftonline.com/tenant/v2": 404. '
+          + 'No changes were saved — the provider still uses its previous issuer and endpoints.'
+      );
       // No endpoint NULLing, no issuer repoint, and — critically — no
       // configVersion bump, which would have killed every in-flight session.
       expect(db.update).not.toHaveBeenCalled();
@@ -2516,9 +2639,11 @@ describe('sso routes', () => {
       amr?: string[];
       policyRequiresMfa?: boolean;
       userMfaEnabled?: boolean;
+      policySettingsReadFails?: boolean;
     }) => {
       primeCallback();
       mfaPolicyState.required = opts.policyRequiresMfa === true;
+      mfaPolicyState.settingsReadFails = opts.policySettingsReadFails === true;
       vi.mocked(verifyIdTokenSignature).mockResolvedValue({ sub: 'external-user-1', nonce: 'nonce', amr: opts.amr } as any);
       vi.mocked(db.select)
         .mockReturnValueOnce(sel([{ ...PROVIDER_ROW[0], trustsIdpMfa: opts.trustsIdpMfa }]))
@@ -2549,14 +2674,14 @@ describe('sso routes', () => {
     });
 
     it('mints mfa:false for amr phr when the provider does NOT trust IdP MFA (#6137)', async () => {
-      wireLinkedLogin({ trustsIdpMfa: false, amr: ['phr'] });
+      wireLinkedLogin({ trustsIdpMfa: false, amr: ['phr'], userMfaEnabled: true });
       const res = await doCallback();
       expect(res.status).toBe(302);
       expect(createTokenPair).toHaveBeenCalledWith(expect.objectContaining({ mfa: false }), expect.any(Object));
     });
 
     it('mints mfa:false for a trusted provider asserting only a single-factor hardware key (#6137)', async () => {
-      wireLinkedLogin({ trustsIdpMfa: true, amr: ['hwk'] });
+      wireLinkedLogin({ trustsIdpMfa: true, amr: ['hwk'], userMfaEnabled: true });
       const res = await doCallback();
       expect(res.status).toBe(302);
       expect(createTokenPair).toHaveBeenCalledWith(expect.objectContaining({ mfa: false }), expect.any(Object));
@@ -2582,7 +2707,7 @@ describe('sso routes', () => {
     });
 
     it('mints mfa:false when the provider trusts IdP MFA but amr does NOT attest it', async () => {
-      wireLinkedLogin({ trustsIdpMfa: true, amr: ['pwd'] });
+      wireLinkedLogin({ trustsIdpMfa: true, amr: ['pwd'], userMfaEnabled: true });
       const res = await doCallback();
       expect(res.status).toBe(302);
       expect(createTokenPair).toHaveBeenCalledWith(expect.objectContaining({ mfa: false }), expect.any(Object));
@@ -2591,10 +2716,97 @@ describe('sso routes', () => {
     });
 
     it('mints mfa:false when the provider does NOT trust IdP MFA even if amr attests it', async () => {
-      wireLinkedLogin({ trustsIdpMfa: false, amr: ['mfa'] });
+      wireLinkedLogin({ trustsIdpMfa: false, amr: ['mfa'], userMfaEnabled: true });
       const res = await doCallback();
       expect(res.status).toBe(302);
       expect(createTokenPair).toHaveBeenCalledWith(expect.objectContaining({ mfa: false }), expect.any(Object));
+    });
+
+    // #11889: an SSO session is held to the same contract as a password
+    // session (middleware/auth.ts requireMfa): a user with NO Breeze factor
+    // whose effective policy does NOT require MFA is policy-admitted. Before
+    // the fix the IdP assertion was a precondition of any mfa:true, so a
+    // tenant with MFA off got 403 MFA_REQUIRED on every MFA-gated route after
+    // an SSO sign-in.
+    it('mints a policy-admitted session for an UNENROLLED user when policy does not require MFA and the provider does not trust IdP MFA (#11889)', async () => {
+      wireLinkedLogin({ trustsIdpMfa: false });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      expect(createTokenPair).toHaveBeenCalledWith(expect.objectContaining({ mfa: true, mfaSrc: 'policy' }), expect.any(Object));
+    });
+
+    it('mints a policy-admitted session when a trusted provider sends no MFA amr and policy does not require MFA (#11889)', async () => {
+      wireLinkedLogin({ trustsIdpMfa: true, amr: ['pwd'] });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      expect(createTokenPair).toHaveBeenCalledWith(expect.objectContaining({ mfa: true, mfaSrc: 'policy' }), expect.any(Object));
+    });
+
+    it('keeps mfa:false for an UNENROLLED user under a required policy without an IdP assertion (#11889)', async () => {
+      wireLinkedLogin({ trustsIdpMfa: false, policyRequiresMfa: true, userMfaEnabled: false });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      const identity = vi.mocked(createTokenPair).mock.calls.at(-1)?.[0] as { mfa?: boolean; mfaSrc?: string };
+      expect(identity.mfa).toBe(false);
+      expect(identity.mfaSrc).toBeUndefined();
+    });
+
+    // The policy arm admits a no-factor user only on a policy it could READ.
+    // A failed settings read must not resolve to "not required" here: the
+    // mint resolves the policy fail-closed (as accept-invite does), so the
+    // session is minted unassured and the user is held to enrollment.
+    it('mints mfa:false for an UNENROLLED user when the MFA policy settings cannot be read', async () => {
+      wireLinkedLogin({ trustsIdpMfa: false, userMfaEnabled: false, policySettingsReadFails: true });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      const identity = vi.mocked(createTokenPair).mock.calls.at(-1)?.[0] as { mfa?: boolean; mfaSrc?: string };
+      expect(identity.mfa).toBe(false);
+      expect(identity.mfaSrc).toBeUndefined();
+      expect(vi.mocked(getEffectiveMfaPolicy)).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'organization', userId: USER_UUID }),
+        { failClosed: true },
+      );
+    });
+
+    // #12246: an org session carries its org's owning partner, like password
+    // login, so partner-wide config is readable through its RLS SELECT branch.
+    it('mints the org session with the provider org\'s owning partner', async () => {
+      wireLinkedLogin({ trustsIdpMfa: false, userMfaEnabled: false });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      expect(resolveOrgSessionPartnerMock).toHaveBeenCalledWith(expect.anything(), ORG_UUID);
+      const identity = vi.mocked(createTokenPair).mock.calls.at(-1)?.[0] as { scope?: string; orgId?: string; partnerId?: string | null };
+      expect(identity).toMatchObject({ scope: 'organization', orgId: ORG_UUID, partnerId: ORG_SESSION_PARTNER_ID });
+    });
+
+    it('fails closed with no_org_access and mints nothing when the provider org has no owning partner row', async () => {
+      wireLinkedLogin({ trustsIdpMfa: false, userMfaEnabled: false });
+      resolveOrgSessionPartnerMock.mockResolvedValueOnce(null);
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toContain('error=no_org_access');
+      expect(issueUserSessionMock).not.toHaveBeenCalled();
+    });
+
+    // An enrolled user's trusted IdP assertion does not depend on the policy
+    // read, so a read failure leaves that arm intact.
+    it('still assures an ENROLLED user from a trusted IdP assertion when the MFA policy settings cannot be read', async () => {
+      wireLinkedLogin({ trustsIdpMfa: true, amr: ['pwd', 'mfa'], userMfaEnabled: true, policySettingsReadFails: true });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      expect(createTokenPair).toHaveBeenCalledWith(expect.objectContaining({ mfa: true, mfaSrc: 'idp' }), expect.any(Object));
+    });
+
+    // A user who HOLDS a Breeze factor proved none of it in an SSO callback
+    // (there is no Breeze challenge there), so policy never admits them —
+    // the same as the password path, which challenges an enrolled account.
+    it('keeps mfa:false for an ENROLLED user without a trusted IdP assertion, even when policy does not require MFA (#11889)', async () => {
+      wireLinkedLogin({ trustsIdpMfa: false, policyRequiresMfa: false, userMfaEnabled: true });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      const identity = vi.mocked(createTokenPair).mock.calls.at(-1)?.[0] as { mfa?: boolean; mfaSrc?: string };
+      expect(identity.mfa).toBe(false);
+      expect(identity.mfaSrc).toBeUndefined();
     });
 
     // Adjudicated rule (same one the CF-Access mint sites follow): trusting an
@@ -2660,6 +2872,101 @@ describe('sso routes', () => {
       // but the gate block is inside `if (!user)` which is false here — so
       // the callback must NOT have redirected to sso_domain_unverified.
       expect(res.headers.get('location') ?? '').not.toContain('sso_domain_unverified');
+    });
+
+    // The token and userinfo calls run for real against a provider that sends
+    // headers and then trickles the body: each ends at the 30 s total deadline,
+    // and the callback answers with its normal failed-sign-in redirect.
+    describe('provider calls end at the 30 s deadline', () => {
+      let peer: SlowPeer | undefined;
+      const actualSso = () => vi.importActual<typeof import('../services/sso')>('../services/sso');
+      const atPeer = (config: import('../services/sso').OIDCConfig, port: number) => {
+        const base = `http://idp.internal.test:${port}`;
+        return { ...config, tokenUrl: `${base}/token`, userInfoUrl: `${base}/userinfo`, allowPrivateNetwork: true };
+      };
+      const FAILED_SIGN_IN = `/login?error=sso_error&message=${encodeURIComponent('request did not complete within 30000ms')}`;
+
+      let consoleError: ReturnType<typeof vi.spyOn> | undefined;
+
+      beforeEach(() => {
+        consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        resolveTo('10.0.0.5');
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+        __setLookupForTests(null);
+        vi.mocked(http.request).mockRestore?.();
+        vi.mocked(https.request).mockRestore?.();
+        consoleError?.mockRestore();
+        peer?.close();
+        peer = undefined;
+      });
+
+      async function callbackEndsAt30s(client: { headers: () => number }): Promise<Response> {
+        const { clockTo } = useFakeClock();
+        const t = track(Promise.resolve(app.request('/sso/callback?code=oidc-code&state=state', {
+          method: 'GET',
+          headers: { cookie: ssoStateCookieHeader('state') }
+        })));
+        await until(() => client.headers() === 1, 'the provider response headers');
+        await expectSettlesAt(clockTo, t, 30_000);
+        expect(t.error).toBeUndefined();
+        return t.value!;
+      }
+
+      it('token exchange: a trickling body ends at 30 s and the callback redirects to the sign-in error', async () => {
+        wireHappyPathDb();
+        peer = await slowPeer();
+        const port = peer.port;
+        const real = await actualSso();
+        vi.mocked(exchangeCodeForTokens).mockImplementationOnce((params) =>
+          real.exchangeCodeForTokens({ ...params, config: atPeer(params.config, port) }));
+        const client = dialLocally();
+
+        const res = await callbackEndsAt30s(client);
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe(FAILED_SIGN_IN);
+        expect(getUserInfo).not.toHaveBeenCalled();
+        expect(createTokenPair).not.toHaveBeenCalled();
+      }, 30_000);
+
+      it('userinfo: a trickling body ends at 30 s and the callback redirects to the sign-in error', async () => {
+        wireHappyPathDb();
+        peer = await slowPeer();
+        const port = peer.port;
+        const real = await actualSso();
+        vi.mocked(getUserInfo).mockImplementationOnce((config, accessToken) =>
+          real.getUserInfo(atPeer(config, port), accessToken));
+        const client = dialLocally();
+
+        const res = await callbackEndsAt30s(client);
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe(FAILED_SIGN_IN);
+        expect(exchangeCodeForTokens).toHaveBeenCalledTimes(1);
+        expect(createTokenPair).not.toHaveBeenCalled();
+      }, 30_000);
+
+      it('a provider that answers normally still signs the user in', async () => {
+        wireHappyPathDb();
+        peer = await slowPeer({ body: { sub: 'external-user-1', email: 'test@example.com', name: 'Test User' } });
+        const port = peer.port;
+        const real = await actualSso();
+        vi.mocked(getUserInfo).mockImplementationOnce((config, accessToken) =>
+          real.getUserInfo(atPeer(config, port), accessToken));
+        dialLocally();
+
+        const res = await app.request('/sso/callback?code=oidc-code&state=state', {
+          method: 'GET',
+          headers: { cookie: ssoStateCookieHeader('state') }
+        });
+
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location') ?? '').toMatch(/ssoCode=/);
+        expect(peer.requests()).toBe(1);
+      }, 30_000);
     });
   });
 
@@ -3976,9 +4283,11 @@ describe('sso routes', () => {
       amr?: string[];
       policyRequiresMfa?: boolean;
       userMfaEnabled?: boolean;
+      policySettingsReadFails?: boolean;
     }) => {
       prime();
       mfaPolicyState.required = opts.policyRequiresMfa === true;
+      mfaPolicyState.settingsReadFails = opts.policySettingsReadFails === true;
       vi.mocked(verifyIdTokenSignature).mockResolvedValue({ sub: 'external-user-1', nonce: 'nonce', amr: opts.amr } as any);
       vi.mocked(db.select)
         .mockReturnValueOnce(sel([{ ...PARTNER_PROVIDER, trustsIdpMfa: opts.trustsIdpMfa }]))
@@ -3993,13 +4302,24 @@ describe('sso routes', () => {
       const res = await doCallback();
       expect(res.status).toBe(302);
       expect(createTokenPair).toHaveBeenCalledWith(
-        expect.objectContaining({ scope: 'partner', mfa: true }),
+        expect.objectContaining({ scope: 'partner', mfa: true, mfaSrc: 'idp' }),
+        expect.any(Object)
+      );
+    });
+
+    // Enrolled tech: only the trusted assertion can assure them (#11889).
+    it('assures an ENROLLED tech from a trusted amr:mfa assertion with mfaSrc idp', async () => {
+      wireMfa({ trustsIdpMfa: true, amr: ['pwd', 'mfa'], userMfaEnabled: true });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      expect(createTokenPair).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'partner', mfa: true, mfaSrc: 'idp' }),
         expect.any(Object)
       );
     });
 
     it('sets mfa false when trustsIdpMfa is set but amr does not attest mfa', async () => {
-      wireMfa({ trustsIdpMfa: true, amr: ['pwd'] });
+      wireMfa({ trustsIdpMfa: true, amr: ['pwd'], userMfaEnabled: true });
       const res = await doCallback();
       expect(res.status).toBe(302);
       expect(createTokenPair).toHaveBeenCalledWith(
@@ -4012,6 +4332,59 @@ describe('sso routes', () => {
     // for a factor the user does not have when policy REQUIRES one.
     it('sets mfa false for an UNENROLLED tech under a required policy despite a trusted amr:mfa assertion', async () => {
       wireMfa({ trustsIdpMfa: true, amr: ['pwd', 'mfa'], policyRequiresMfa: true, userMfaEnabled: false });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      expect(createTokenPair).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'partner', mfa: false }),
+        expect.any(Object)
+      );
+    });
+
+    // #11889, partner axis: a tech with no factor under a not-required policy
+    // is policy-admitted, exactly like a password login; the audit row does
+    // not record that as MFA (no factor or IdP assertion was presented).
+    it('mints mfa:false for an UNENROLLED tech when the MFA policy settings cannot be read', async () => {
+      wireMfa({ trustsIdpMfa: true, amr: ['pwd', 'mfa'], userMfaEnabled: false, policySettingsReadFails: true });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      expect(createTokenPair).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'partner', mfa: false }),
+        expect.any(Object)
+      );
+      const identity = vi.mocked(createTokenPair).mock.calls.at(-1)?.[0] as { mfaSrc?: string };
+      expect(identity.mfaSrc).toBeUndefined();
+      expect(vi.mocked(getEffectiveMfaPolicy)).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'partner', userId: USER_UUID }),
+        { failClosed: true },
+      );
+    });
+
+    it('policy-admits an UNENROLLED tech when policy does not require MFA and the provider does not trust IdP MFA (#11889)', async () => {
+      wireMfa({ trustsIdpMfa: false });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      expect(createTokenPair).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'partner', mfa: true, mfaSrc: 'policy' }),
+        expect.any(Object)
+      );
+      expect(vi.mocked(auditLogin)).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ method: 'sso-partner', mfa: false }),
+      );
+    });
+
+    it('records mfa:true in the partner login audit when a trusted IdP assertion satisfied an enrolled tech (#11889)', async () => {
+      wireMfa({ trustsIdpMfa: true, amr: ['pwd', 'mfa'], userMfaEnabled: true });
+      const res = await doCallback();
+      expect(res.status).toBe(302);
+      expect(vi.mocked(auditLogin)).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ method: 'sso-partner', mfa: true }),
+      );
+    });
+
+    it('keeps mfa false for an ENROLLED tech without a trusted IdP assertion (#11889)', async () => {
+      wireMfa({ trustsIdpMfa: false, userMfaEnabled: true });
       const res = await doCallback();
       expect(res.status).toBe(302);
       expect(createTokenPair).toHaveBeenCalledWith(
@@ -5112,6 +5485,13 @@ describe('sso routes', () => {
         expect.objectContaining({ userId: NEW_USER_UUID }),
         expect.any(Object),
       );
+      // A just-provisioned user's membership is not committed, so its policy
+      // cannot be resolved yet: the first session stays conservative mfa:false
+      // even though no policy requires MFA here (#11889 keeps this arm).
+      expect(issueUserSessionMock).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: NEW_USER_UUID, mfa: false }),
+        expect.any(Object),
+      );
       expect(ssoTransitionMocks.createDurableSsoExchangeGrant).toHaveBeenCalledTimes(1);
       // The configurer's permissions were resolved on BOTH axes.
       expect(getUserPermissions).toHaveBeenCalledWith(CONFIGURER_UUID, {
@@ -5846,29 +6226,63 @@ describe('sso routes', () => {
         expect(createTokenPair).not.toHaveBeenCalled();
       });
 
-      it('rejects a wrong password with the generic 401, bumps the lockout counter, and keeps the record for a retry', async () => {
+      it('rejects a wrong password with the generic 401, counts it on the account first, and keeps the record for a retry', async () => {
         wireRecord();
-        vi.mocked(verifyPassword).mockResolvedValue(false);
+        const order: string[] = [];
+        vi.mocked(reserveAccountAttempt).mockImplementationOnce(async () => {
+          order.push('reserve');
+          return { allowed: true, count: 2, reachesLimit: false };
+        });
+        vi.mocked(verifyPassword).mockImplementation(async () => {
+          order.push('verify');
+          return false;
+        });
         vi.mocked(db.select).mockReturnValueOnce(sel([USER_ROW]));
 
         const res = await confirm({ password: 'wrong' });
         expect(res.status).toBe(401);
-        expect(recordAccountFailureAndMaybeNotify).toHaveBeenCalled();
+        expect(order).toEqual(['reserve', 'verify']);
+        expect(reserveAccountAttempt).toHaveBeenCalledWith(expect.anything(), 'pw@example.com');
+        expect(notifyAccountLocked).not.toHaveBeenCalled();
+        expect(releaseAccountAttempt).not.toHaveBeenCalled();
         expect(pendingLinkRedis.getdel).not.toHaveBeenCalled();
         expect(pendingLinkRedis.del).not.toHaveBeenCalled();
         expect(createTokenPair).not.toHaveBeenCalled();
       });
 
-      it('denies a locked account even with the correct password, without bumping the counter', async () => {
+      it('denies a locked account even with the correct password, after running the password check', async () => {
         wireRecord();
         vi.mocked(verifyPassword).mockResolvedValue(true);
-        vi.mocked(isAccountLocked).mockResolvedValue(true);
+        vi.mocked(reserveAccountAttempt).mockResolvedValueOnce({ allowed: false, count: 6, reachesLimit: false });
         vi.mocked(db.select).mockReturnValueOnce(sel([USER_ROW]));
 
         const res = await confirm();
         expect(res.status).toBe(401);
-        expect(recordAccountFailureAndMaybeNotify).not.toHaveBeenCalled();
+        expect(verifyPassword).toHaveBeenCalled();
+        expect(notifyAccountLocked).not.toHaveBeenCalled();
+        expect(releaseAccountAttempt).not.toHaveBeenCalled();
         expect(createTokenPair).not.toHaveBeenCalled();
+      });
+
+      it('sends the lockout notice when a wrong password is the attempt that reaches the limit', async () => {
+        wireRecord();
+        vi.mocked(verifyPassword).mockResolvedValue(false);
+        vi.mocked(reserveAccountAttempt).mockResolvedValueOnce({ allowed: true, count: 5, reachesLimit: true });
+        vi.mocked(db.select).mockReturnValueOnce(sel([USER_ROW]));
+
+        const res = await confirm({ password: 'wrong' });
+        expect(res.status).toBe(401);
+        expect(notifyAccountLocked).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ email: 'pw@example.com' }), 5);
+      });
+
+      it('gives the reserved attempt back after a correct password', async () => {
+        wireRecord();
+        ipAllowlistState.decision = { decision: 'deny', reason: 'not_in_list' };
+        vi.mocked(verifyPassword).mockResolvedValue(true);
+        vi.mocked(db.select).mockReturnValueOnce(sel([USER_ROW]));
+
+        await confirm();
+        expect(releaseAccountAttempt).toHaveBeenCalledWith(expect.anything(), 'pw@example.com');
       });
 
       it('401s without a ceremony cookie', async () => {

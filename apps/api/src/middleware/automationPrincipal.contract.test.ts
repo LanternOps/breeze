@@ -140,6 +140,12 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   "services/actionIntents/intentService.ts:if (auth.principal.kind === 'ai_agent') {": 'agent_only',
   "services/actionIntents/intentService.ts:auth.principal?.kind !== 'ai_agent'": 'agent_only',
   "services/actionIntents/intentService.ts:const agentTier2 = auth.principal.kind === 'ai_agent' && guardrail.tier === 2;": 'agent_only',
+  // #12956 W01: the wispAssessment input belongs to the assessment run's own
+  // ai_agent principal; every other principal (a flow included) is refused.
+  "services/actionIntents/intentService.ts:if (auth.principal.kind !== 'ai_agent') {": 'agent_only',
+  // #12956 W01: a refused assessment proposal is recorded only by the
+  // ai_agent principal of its own run (its run id and agent id).
+  "services/actionIntents/closedProposal.ts:if (principal.kind !== 'ai_agent' || principal.runId !== input.run.id || principal.agentId !== input.run.agentId) {": 'agent_only',
 };
 
 /**
@@ -195,6 +201,12 @@ const AGENT_ONLY_FLOW_HANDLING: Record<string, { reachableVia: readonly string[]
     reachableVia: ['restore_c2c_items'],
     flowGuard: "case 'flow':",
   },
+  "services/actionIntents/closedProposal.ts:if (principal.kind !== 'ai_agent' || principal.runId !== input.run.id || principal.agentId !== input.run.agentId) {": {
+    // Only the Wisp assessment finalizer calls recordRefusedProposal, for a
+    // proposed tool such as manage_services; a flow principal is refused.
+    reachableVia: ['manage_services'],
+    flowGuard: "if (principal.kind === 'flow') invalid('A flow run cannot record a Wisp assessment proposal');",
+  },
   ...Object.fromEntries(
     [
       "services/actionIntents/intentService.ts:const isAgentIntent = auth.principal.kind === 'ai_agent';",
@@ -203,6 +215,7 @@ const AGENT_ONLY_FLOW_HANDLING: Record<string, { reachableVia: readonly string[]
       "services/actionIntents/intentService.ts:if (auth.principal.kind === 'ai_agent') {",
       "services/actionIntents/intentService.ts:auth.principal?.kind !== 'ai_agent'",
       "services/actionIntents/intentService.ts:const agentTier2 = auth.principal.kind === 'ai_agent' && guardrail.tier === 2;",
+      "services/actionIntents/intentService.ts:if (auth.principal.kind !== 'ai_agent') {",
     ].map((key) => [
       key,
       {
@@ -224,6 +237,7 @@ const AUTOMATION_KIND_SETS: Record<string, string> = {
 
 /** Lines that are not a principal branch at all. Explicit, reviewed. */
 const OUT_OF_SCOPE_SITES: Record<string, string> = {
+  "services/wisp/unattendedAudit.ts:const { actorType = 'ai_agent', partnerId: _partnerId, trigger: _trigger, ...row } = buildAuditLogParams(": 'W03b: the audit actor type of the decision audit row (a destructure default), not a principal branch',
   "services/flows/toolRuns.ts:agent_tier1: 'ai_agent',": 'W5 PR C: triggerer kind → flow_runs.triggered_via value, not a principal branch',
   "services/flows/agentFlowTools.ts:return startToolRun(gated, args, 'ai_agent', { kind: 'agent_tier1', agentRunId: run.id, orgId: run.orgId }, { parentAgentRunId: run.id });":
     'W5 PR C: the flow_runs.triggered_via lane value of an agent-started run, not a principal branch',
@@ -240,6 +254,8 @@ const OUT_OF_SCOPE_SITES: Record<string, string> = {
   "services/aiOriginSummary.ts:} else if (kind === 'ai_agent' && row.aiAgentRunId) {": 'AiInitiatorKind, not the principal',
   "services/actionIntents/actorContext.ts:case 'ai_agent':": 'stored origin_principal_kind switch (its flow arm is Task A5)',
   "services/aiToolsFilesystem.ts:actorType: requestedBy ? 'user' as const : 'ai_agent' as const,": 'audit actorType value',
+  "services/wisp/actionReports.ts:const { actorType = 'ai_agent', partnerId: _partnerId, trigger: _trigger, ...row } = buildAuditLogParams(":
+    'audit actorType default of a W03b report-phase audit row, not a principal branch',
   "services/ticketService.ts:case 'ai_agent': return actor.runId ? { agentRunId: actor.runId } : {};": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent':": 'TicketActor discriminant',
   "services/ticketService.ts:case 'ai_agent': return 'ai_agent';": 'TicketActor discriminant',

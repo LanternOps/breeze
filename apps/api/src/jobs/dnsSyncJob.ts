@@ -17,6 +17,7 @@ import {
   type DnsPolicyDomain,
   type DnsThreatCategory
 } from '../db/schema';
+import { syncIntervalMinutesFromConfig } from '../services/dnsFilterSyncInterval';
 import {
   createDnsProvider,
   DnsProviderHttpError,
@@ -44,9 +45,10 @@ const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
 };
 
 const DNS_SYNC_QUEUE = 'dns-sync';
-const DEFAULT_SYNC_INTERVAL_MINUTES = 15;
-const MIN_SYNC_INTERVAL_MINUTES = 5;
-const MAX_SYNC_INTERVAL_MINUTES = 1440;
+// Literal on purpose: scheduleRegistry.contract.test.ts must read the repeat
+// interval statically. dnsFilterSyncInterval.test.ts pins it to
+// DNS_SYNC_INTERVAL_MINUTES.DEFAULT so the two cannot drift.
+export const DEFAULT_SYNC_INTERVAL_MINUTES = 15;
 
 const VALID_ACTIONS = new Set(dnsActionEnum.enumValues);
 const VALID_CATEGORIES = new Set(dnsThreatCategoryEnum.enumValues);
@@ -109,8 +111,9 @@ const SYNC_ERROR_MAX_LENGTH = 2000;
  * Build the message to persist in a tenant-visible sync-error column
  * (`dns_filter_integrations.lastSyncError` / `dns_policies.syncError`).
  *
- * SECURITY: For a {@link DnsProviderHttpError} we store ONLY the body-free
- * `.message` (the `HTTP <status> <statusText>` status line). The upstream
+ * SECURITY: For a {@link DnsProviderHttpError} we store ONLY its `.message`
+ * (the `HTTP <status> <statusText>` status line; the DNSFilter provider adds
+ * DNSFilter's own vetted error text, see DnsProviderHttpError). The raw upstream
  * response body lives on `.responseBody` and is logged server-side by the
  * caller — never returned to the tenant, because for self-hosted Pi-hole/AdGuard
  * the tenant controls the endpoint host and an echoed body would be a
@@ -125,7 +128,7 @@ export function tenantVisibleSyncError(error: unknown): string {
   if (error instanceof SsrfBlockedError) return SSRF_BLOCKED_SYNC_ERROR;
   const message =
     error instanceof DnsProviderHttpError
-      ? error.message // "HTTP <status> <statusText>", body-free by construction
+      ? error.message // "HTTP <status> <statusText>"; DNSFilter adds its own vetted error text (see DnsProviderHttpError)
       : error instanceof Error
         ? error.message
         : String(error);
@@ -338,12 +341,6 @@ export async function runSequentialDomainMutations(
   for (const domain of domains) {
     await operation(domain);
   }
-}
-
-function syncIntervalMinutesFromConfig(config: DnsIntegrationConfig): number {
-  const configured = Number(config.syncInterval);
-  if (!Number.isFinite(configured)) return DEFAULT_SYNC_INTERVAL_MINUTES;
-  return Math.min(MAX_SYNC_INTERVAL_MINUTES, Math.max(MIN_SYNC_INTERVAL_MINUTES, Math.round(configured)));
 }
 
 async function addUniqueJob(

@@ -46,6 +46,7 @@ vi.mock('./assignParkedDeviceSteps', () => ({
   siteBelongsToOrg: vi.fn(),
   findIdentityCollisions: vi.fn(),
   lockLiveUserSession: vi.fn(),
+  requestCertificateRenewalAfterAssignment: vi.fn(),
 }));
 
 vi.mock('../deviceOrgMove/moveDeviceOrgInTransaction', async (importOriginal) => {
@@ -182,6 +183,7 @@ beforeEach(() => {
   vi.mocked(steps.lockTargetOrg).mockImplementation(async () => { calls.push('targetOrgLock'); return targetOrg(); });
   vi.mocked(steps.siteBelongsToOrg).mockImplementation(async () => { calls.push('siteCheck'); return true; });
   vi.mocked(steps.findIdentityCollisions).mockImplementation(async () => { calls.push('collisions'); return []; });
+  vi.mocked(steps.requestCertificateRenewalAfterAssignment).mockImplementation(async () => { calls.push('certRenewalRequest'); });
   vi.mocked(previewPartnerDeviceCapacity).mockImplementation(async () => {
     calls.push('capacityPreview');
     return { allowed: true, partnerId: PARTNER, maxDevices: null, activeCount: null };
@@ -203,6 +205,7 @@ beforeEach(() => {
       customFieldRehome: { rehomed: 0, dropped: 0 },
       removedTicketLinks: [],
       expiredElevationRequests: 0,
+      removedConfigPolicyAssignments: [],
     };
   });
 });
@@ -224,8 +227,10 @@ describe('assignParkedDevice', () => {
     expect(result).toEqual({ ok: true, deviceId: DEVICE, targetOrgId: TARGET_ORG, targetSiteId: TARGET_SITE, ledgerEventId: 'ledger-1' });
     expect(calls).toEqual([
       'partnerLock', `deviceLock:${DEVICE}`, 'targetOrgLock', 'siteCheck', 'collisions',
-      'capacityPreview', 'actorLock', 'sessionLock', 'consume', 'engine', 'capacity', 'ledger',
+      'capacityPreview', 'actorLock', 'sessionLock', 'consume', 'engine', 'certRenewalRequest', 'capacity', 'ledger',
     ]);
+    // #8318 spec §10.4: in the same transaction, after the move.
+    expect(steps.requestCertificateRenewalAfterAssignment).toHaveBeenCalledWith(fakeTx, DEVICE);
     expect(steps.lockLiveUserSession).toHaveBeenCalledWith(fakeTx, { userId: 'user-1', sid: 'sid-1' });
     expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(steps.lockPartnerHoldingArea).toHaveBeenCalledWith(fakeTx, PARTNER);
@@ -282,9 +287,32 @@ describe('assignParkedDevice', () => {
       updated: { id: DEVICE, agentId: 'agent-1' } as any,
       linkGroupDissolved: false, currencyGuard: null, alertChildRewrite: null,
       customFieldRehome: { rehomed: 0, dropped: 0 }, removedTicketLinks: removed, expiredElevationRequests: 0,
+      removedConfigPolicyAssignments: [],
     }));
     await single();
     expect(scheduleTicketLinkRemovalNotes).toHaveBeenCalledWith(removed);
+  });
+
+  it('after commit: counts the removed config policy assignments on the target-org audit row without naming them (#12491)', async () => {
+    const removedAssignments = [{ assignmentId: 'a1', policyId: 'p1', policyName: 'Holding policy' }];
+    vi.mocked(moveDeviceOrgInTransaction).mockImplementationOnce(async () => ({
+      updated: { id: DEVICE, agentId: 'agent-1' } as any,
+      linkGroupDissolved: false, currencyGuard: null, alertChildRewrite: null,
+      customFieldRehome: { rehomed: 0, dropped: 0 }, removedTicketLinks: [], expiredElevationRequests: 0,
+      removedConfigPolicyAssignments: removedAssignments,
+    }));
+    await single();
+    expect(writeAuditEvent).toHaveBeenCalledWith(request, expect.objectContaining({
+      orgId: TARGET_ORG,
+      details: expect.objectContaining({ removedConfigPolicyAssignmentCount: 1 }),
+    }));
+    expect(vi.mocked(writeAuditEvent).mock.calls[0]![1].details).not.toHaveProperty('removedConfigPolicyAssignments');
+  });
+
+  it('after commit: leaves the removed-assignments field off the audit when the move removed none (#12491)', async () => {
+    await single();
+    expect(vi.mocked(writeAuditEvent).mock.calls[0]![1].details).not.toHaveProperty('removedConfigPolicyAssignments');
+    expect(vi.mocked(writeAuditEvent).mock.calls[0]![1].details).not.toHaveProperty('removedConfigPolicyAssignmentCount');
   });
 
   it('refuses a device that is not parked, without consuming the grant', async () => {

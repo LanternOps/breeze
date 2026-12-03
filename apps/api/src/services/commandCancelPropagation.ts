@@ -4,6 +4,8 @@ import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securit
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { captureException } from './sentry';
+// Type-only: this module stays a leaf at runtime (see the header comment).
+import type { ClaimCancelReason } from './commandClaimEligibility';
 import { batchIdFromPayload, finalizeScriptExecutionTerminal } from './scriptExecutionTerminal';
 
 /**
@@ -35,6 +37,8 @@ export type DeviceCommandCancelSubject = {
   id: string;
   type: string;
   payload: Record<string, unknown> | null;
+  /** Reason for the owning `patch_job_results` rows; default `cancelled` (#12493). */
+  patchCancelReason?: ClaimCancelReason;
 };
 
 /**
@@ -55,6 +59,7 @@ export async function propagateCancelledDeviceCommands(
       payload: row.payload,
       completedAt,
       executor,
+      ...(row.patchCancelReason ? { patchCancelReason: row.patchCancelReason } : {}),
     });
   }
 }
@@ -337,6 +342,15 @@ export async function propagateCancelledDeviceCommand(params: {
       .update(securityScans)
       .set({ status: 'cancelled', completedAt })
       .where(and(eq(securityScans.commandId, commandId), inArray(securityScans.status, ['queued', 'running'])));
+  }
+
+  // #11905 — a cancelled vault_sync leaves its vault `pending` forever
+  // otherwise: the Sync route marked it pending, and no result will come.
+  // DYNAMIC import to keep this module a leaf; in the caller's transaction and
+  // not try/caught, like every branch above.
+  if (type === 'vault_sync') {
+    const { failVaultSyncWithoutResult } = await import('./vaultSyncPersistence');
+    await failVaultSyncWithoutResult({ commandId, payload, reason: errorMessage, completedAt, executor });
   }
 
   await executor

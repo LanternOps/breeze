@@ -85,6 +85,7 @@
     "eventTypes": {
       "deviceOnline": "Gerät online",
       "deviceOffline": "Gerät offline",
+      "deviceEnrolled": "Gerät registriert",
       "alertTriggered": "Alarm ausgelöst",
       "alertResolved": "Warnung behoben",
       "scriptCompleted": "Skript abgeschlossen",
@@ -680,6 +681,7 @@
     "output": {
       "emptyMarker": "(leer)",
       "noOutput": "Keine Ausgabe",
+      "purged": "Ausgabe nach Ablauf der Aufbewahrungsfrist entfernt ({{date}})",
       "title": "Ausgabe",
       "stdout": "Standardausgabe (stdout)",
       "stderr": "Standardfehler (stderr)"
@@ -823,7 +825,9 @@
     "approval": {
       "title": "Genehmigung erforderlich",
       "approve": "Genehmigen",
-      "reject": "Ablehnen"
+      "reject": "Ablehnen",
+      "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Genehmigungen“.",
+      "openInApprovals": "In Genehmigungen öffnen"
     },
     "empty": {
       "title": "Breeze AI",
@@ -977,7 +981,20 @@
         "script_org_mismatch": "Das Skript gehört zu einer anderen Organisation als das Gerät",
         "os_incompatible": "Das Skript ist mit dem Betriebssystem dieses Geräts nicht kompatibel",
         "device_decommissioned": "Das Gerät wurde außer Betrieb genommen",
-        "maintenance_suppressed": "Übersprungen: Das Gerät befindet sich in einem Wartungsfenster"
+        "maintenance_suppressed": "Übersprungen: Das Gerät befindet sich in einem Wartungsfenster",
+        "secret_delivery_unavailable": "Die Übermittlung von Geheimnissen ist auf diesem Server nicht konfiguriert (kein aktiver Verschlüsselungsschlüssel); Skript nicht ausgeführt",
+        "secrets_unsupported_run_as": "Dieses Skript verwendet geheime Variablen, die eine Ausführung im Systemkontext erfordern; es ist für die Ausführung als Benutzer konfiguriert und wurde nicht ausgeführt",
+        "secret_gate_unavailable": "Der Server konnte die Fähigkeit dieses Geräts zur Übermittlung von Geheimnissen nicht prüfen, und dieses Skript verwendet geheime Variablen; Skript nicht ausgeführt",
+        "agent_upgrade_required": "Agent-Upgrade erforderlich: Dieses Skript verwendet geheime Variablen und der Geräte-Agent unterstützt keine sichere Übermittlung von Geheimnissen; Skript nicht ausgeführt",
+        "agent_upgrade_required_recorded": "Agent-Upgrade erforderlich: Dieses Skript verwendet geheime Variablen und der Geräte-Agent unterstützt keine sichere Übermittlung von Geheimnissen; Skript nicht ausgeführt",
+        "unresolved_variables": "Dieses Skript verweist auf Variablen, die für dieses Gerät nicht definiert sind; Skript nicht ausgeführt",
+        "unresolved_parameters": "Dieses Skript hat Parameter, die nicht befüllt werden konnten; Skript nicht ausgeführt",
+        "unknown": "Der Server hat die Ausführung dieses Skripts auf diesem Gerät abgelehnt",
+        "device_offline": "Gerät ist offline; Skript nicht in die Warteschlange gestellt",
+        "device_pending_assignment": "Das Gerät wartet auf die Zuordnung zu einer Organisation; Skript nicht in die Warteschlange gestellt",
+        "maintenance_check_failed": "Der Server konnte die Wartungsfenster dieses Geräts nicht prüfen; Skript nicht in die Warteschlange gestellt",
+        "insert_failed": "Der Server konnte diese Skriptausführung nicht aufzeichnen; Skript nicht in die Warteschlange gestellt",
+        "delivery_cancelled_recorded": "Das Gerät darf dieses Skript nicht mehr erhalten; Ausführung abgebrochen"
       }
     },
     "confirm": {
@@ -1222,6 +1239,7 @@
       "notSecret": "„{{key}}“ ist nicht geheim. Wählen Sie eine geheime Variable oder stellen Sie die Quelle auf „Aus einer Variablen“ um.",
       "notSecretRow": "Nicht geheim – „Aus einer Variablen“ verwenden",
       "secretHint": "Wird ausschließlich als Umgebungsvariable {{env}} übergeben – niemals in das Skript geschrieben. Erfordert die Ausführung im Systemkontext und einen Agenten, der die sichere Übergabe von Geheimnissen unterstützt.",
+      "secretRequiredHelp": "Nicht aktiviert: Ist diese geheime Variable für die Organisation des Geräts nicht definiert, wird das Skript trotzdem ausgeführt und {{env}} ist nicht gesetzt. Eine vorhandene, aber nicht lesbare geheime Variable lässt die Ausführung weiterhin fehlschlagen.",
       "hint": "Wird bei der Ausführung für jedes Zielgerät aufgelöst – niemand wird danach gefragt."
     },
     "securityReview": {
@@ -1552,6 +1570,22 @@
     "riskLow": "Niedrig",
     "riskMedium": "Mittel",
     "riskHigh": "Hoch",
-    "riskCritical": "Kritisch"
+    "riskCritical": "Kritisch",
+    "reviewInApprovals": "In Genehmigungen prüfen",
+    "status": {
+      "proposed": "Wartet auf Prüfung",
+      "scan_rejected": "Vom Sicherheitsscan abgelehnt",
+      "review_failed": "KI-Prüfung fehlgeschlagen",
+      "reviewed": "Geprüft",
+      "approved": "Genehmigt",
+      "rejected": "Abgelehnt",
+      "changes_requested": "Änderungen angefordert",
+      "expired": "Abgelaufen",
+      "superseded": "Ersetzt",
+      "executed": "Ausgeführt",
+      "verified": "Verifiziert",
+      "verification_failed": "Verifizierung fehlgeschlagen",
+      "promoted": "In der Bibliothek gespeichert"
+    }
   }
 }

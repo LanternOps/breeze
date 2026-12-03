@@ -21,7 +21,10 @@ const { insertValuesMock, selectMock, updateSetMock, sendEmailMock, getEmailServ
   };
 });
 
-vi.mock('bullmq', () => ({ Queue: vi.fn(() => ({ add: vi.fn() })), Worker: vi.fn() }));
+vi.mock('bullmq', () => ({
+  Queue: vi.fn(() => ({ add: vi.fn() })), Worker: vi.fn(),
+  DelayedError: class DelayedError extends Error { constructor() { super('delayed'); this.name = 'DelayedError'; } },
+}));
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
 vi.mock('../services/email', () => ({ getEmailService: getEmailServiceMock }));
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
@@ -136,7 +139,7 @@ vi.mock('../services/expoPush', async (orig) => {
 });
 
 import { resolveCommentNotificationPortalHref } from '../services/inboundEmail/commentNotificationPortalHref';
-import { handleTicketEvent } from './ticketNotifyWorker';
+import { handleTicketEvent, processTicketEventJob, ticketPayloadKey, TICKET_HELD_MAX_AGE_MS } from './ticketNotifyWorker';
 
 describe('handleTicketEvent', () => {
   beforeEach(() => {
@@ -216,7 +219,7 @@ describe('handleTicketEvent', () => {
     // stream.
     expect(sendEmailMock).toHaveBeenCalledWith(expect.objectContaining({
       to: 'enduser@acme.example',
-      subject: expect.stringContaining('KQ04YOHZ-N'),
+      subject: expect.stringContaining('T-2026-0042'),
       purpose: 'ticket.customer_notification'
     }));
     // W04 is the wave where a null partnerId would actually cost something: it
@@ -224,8 +227,11 @@ describe('handleTicketEvent', () => {
     // null would silently switch the `support` stream off for every ticket.
     // Folded into this case rather than a trailing one because the file's
     // beforeEach clears sendEmailMock between cases.
-    const arg = sendEmailMock.mock.calls[0]![0] as { partnerId?: string | null; headers?: Record<string, string> };
+    const arg = sendEmailMock.mock.calls[0]![0] as { partnerId?: string | null; trigger?: string; headers?: Record<string, string> };
     expect(arg.partnerId).toBe('p-1');
+    // #12249: same purpose as the autoresponse, but a technician caused it, so
+    // the partner's own (internal) bucket. Classified by call site, not purpose.
+    expect(arg.trigger).toBe('internal');
     // Spec §8.5: threading is decided by TICKETS_INBOUND_DOMAIN and nothing
     // else. If a From change could ever move the Message-ID, an inbound reply
     // would stop matching its ticket — the failure mode that loses a customer's
@@ -321,7 +327,7 @@ describe('handleTicketEvent', () => {
     });
 
     const arg = sendEmailMock.mock.calls[0]![0] as { html: string };
-    expect(arg.html).toContain('Hi KQ-9');
+    expect(arg.html).toContain('Hi T-9');
     expect(arg.html).toContain('<!doctype html>');
     expect(arg.html).not.toContain('SECRET');
   });
@@ -400,7 +406,7 @@ describe('handleTicketEvent', () => {
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     const arg = sendEmailMock.mock.calls[0]![0] as { to: string; subject: string; replyTo?: string; headers?: Record<string, string> };
     expect(arg.to).toBe('jane@x.com');
-    expect(arg.subject).toBe('[KQ04YOHZ-N] New reply: printer down');
+    expect(arg.subject).toBe('[T-2026-0001] New reply: printer down');
     expect(arg.replyTo).toBe('acme@tickets.example.com');
     expect(arg.headers!['Message-ID']).toBe('<ticket-t-1-c-9@tickets.example.com>');
     expect(arg.headers!['In-Reply-To']).toBe('<ticket-t-1@tickets.example.com>');
@@ -446,6 +452,18 @@ describe('handleTicketEvent', () => {
     expect(arg.headers!['In-Reply-To']).toBe('<ticket-t-1@tickets.example.com>');
   });
 
+  it.each([
+    ['comment', { type: 'ticket.commented', payload: { commentId: 'c-9', isPublic: true } }, '[KQ04YOHZ-N] New reply: printer down'],
+    ['resolved', { type: 'ticket.status_changed', payload: { from: 'open', to: 'resolved', resolutionNote: null } }, '[KQ04YOHZ-N] Resolved: printer down'],
+  ])('#12865: a ticket without a T-number gets its %s email under the 10-character code', async (_label, event, subject) => {
+    selectMock
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: null, ticketNumber: 'KQ04YOHZ-N', subject: 'printer down', submitterEmail: 'jane@x.com', emailThreadKey: null, status: 'resolved' }])
+      .mockResolvedValueOnce([{ slug: 'acme', settings: {} }]);
+    await handleTicketEvent({ ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1', actorUserId: 'u-1', eventId: `evt-legacy-${_label}`, ...event } as never);
+    const arg = sendEmailMock.mock.calls[0]![0] as { subject: string };
+    expect(arg.subject).toBe(subject);
+  });
+
   it('does NOT thread the Resolved status-changed email (no headers / no Reply-To / no anchor collision)', async () => {
     // Only ONE select (ticket) — no partner lookup happens because commentId is absent.
     selectMock.mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-2026-0001', ticketNumber: 'KQ04YOHZ-N', subject: 'printer down', submitterEmail: 'jane@x.com', emailThreadKey: null, status: 'resolved' }]);
@@ -459,7 +477,7 @@ describe('handleTicketEvent', () => {
 
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     const arg = sendEmailMock.mock.calls[0]![0] as { subject: string; headers?: Record<string, string>; replyTo?: string };
-    expect(arg.subject).toBe('[KQ04YOHZ-N] Resolved: printer down');
+    expect(arg.subject).toBe('[T-2026-0001] Resolved: printer down');
     expect(arg.headers).toBeUndefined();   // no Message-ID → no collision with the autoresponse anchor
     expect(arg.replyTo).toBeUndefined();
     // And no anchor was stamped on the Resolved path.
@@ -484,10 +502,13 @@ describe('handleTicketEvent', () => {
     const arg = sendEmailMock.mock.calls[0]![0] as { to: string; subject: string; replyTo?: string; headers?: Record<string, string>; partnerName?: string | null };
     expect(arg.to).toBe('jane@x.com');
     expect(arg.partnerName).toBe('Acme MSP');
-    expect(arg.subject).toBe('[KQ04YOHZ-N] We received your request: printer down');
+    expect(arg.subject).toBe('[T-2026-0001] We received your request: printer down');
     expect(arg.replyTo).toBe('acme@tickets.example.com');
     expect(arg.headers!['Auto-Submitted']).toBe('auto-replied');
     expect(arg.headers!['Message-ID']).toBe('<ticket-t-1@tickets.example.com>');
+    // #12249: anyone who emails the inbound address causes this mail, so it
+    // counts against the EXTERNAL bucket and can never stop the partner's mail.
+    expect((arg as { trigger?: string }).trigger).toBe('external');
   });
 
   it('renders the partner custom auto-reply with ticket/org/partner merge variables', async () => {
@@ -508,9 +529,27 @@ describe('handleTicketEvent', () => {
     } as never);
 
     const arg = sendEmailMock.mock.calls[0]![0] as { subject: string; html: string };
-    expect(arg.subject).toBe('Re: printer down [KQ04YOHZ-N]');
+    expect(arg.subject).toBe('Re: printer down [T-2026-0001]');
     // Every variable resolves from its real source: submitterName, org row, partner.name, payload.to.
     expect(arg.html).toContain('Hi Jane Doe at Jane Co — Acme MSP got it (jane@x.com).');
+  });
+
+  it('#12865: a ticket without a T-number acknowledges with its 10-character code', async () => {
+    selectMock
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: null, ticketNumber: 'KQ04YOHZ-N', subject: 'printer down', submitterEmail: 'jane@x.com', emailThreadKey: null }])
+      .mockResolvedValueOnce([{ slug: 'acme', name: 'Acme MSP', settings: {} }])
+      .mockResolvedValueOnce([{ name: 'Jane Co' }]);
+
+    await handleTicketEvent({
+      type: 'ticket.autoresponse',
+      ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
+      actorUserId: null, eventId: 'evt-12-legacy',
+      payload: { to: 'jane@x.com', internalNumber: null, subject: 'printer down' }
+    } as never);
+
+    const arg = sendEmailMock.mock.calls[0]![0] as { subject: string; html: string };
+    expect(arg.subject).toBe('[KQ04YOHZ-N] We received your request: printer down');
+    expect(arg.html).toContain('KQ04YOHZ-N');
   });
 
   it('autoresponse honors the partner self-hosted inbound override as Reply-To', async () => {
@@ -686,7 +725,7 @@ describe('handleTicketEvent', () => {
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     const call = sendEmailMock.mock.calls[0]![0] as { to: string; subject: string; html: string };
     expect(call.to).toBe('user@acme.example');
-    expect(call.subject).toContain('KQ04YOHZ-N');
+    expect(call.subject).toContain('T-2026-0099');
     // HTML-escaped entities must appear; raw tag must NOT
     expect(call.html).toContain('&lt;script&gt;');
     expect(call.html).not.toContain('<script>');
@@ -920,6 +959,19 @@ describe('ticket.merged (#8972 W1, spec §3.7)', () => {
     expect(customer[0]!.subject).toContain('T-2026-0002');
     expect(customer[0]!.html).toContain('T-2026-0002');
     expect((customer[0]!.headers as Record<string, string>)['In-Reply-To']).toBe('<ticket-t-dst@tickets.example.com>');
+  });
+
+  it('#12865: the merge notice names each ticket by its customer number (T-number, else the code)', async () => {
+    selectMock.mockResolvedValue([]);
+    selectMock
+      .mockResolvedValueOnce([{ ...SURVIVOR, internalNumber: null }])
+      .mockResolvedValueOnce([SOURCE]);
+    await merged();
+    const customer = sendEmailMock.mock.calls.map((c) => c[0] as { purpose: string; subject: string; html: string })
+      .filter((e) => e.purpose === 'ticket.customer_notification');
+    expect(customer[0]!.subject).toBe('[T-2026-0009] Merged into KQ-2: Printer still broken');
+    expect(customer[0]!.html).toContain('KQ-2');
+    expect(customer[0]!.html).not.toContain('KQ-9');
   });
 
   it('notifyRequester: false sends no requester email', async () => {
@@ -1463,5 +1515,108 @@ describe('ticket-assignment Pushover to the assignee\'s own key', () => {
     await handleTicketEvent(event as never);
 
     expect(pushoverMock.send).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #12249: a held customer mail is not retried three times in six seconds and
+ * then lost. The job is moved to the held error's retryAt, without spending an
+ * attempt, while it is younger than TICKET_HELD_MAX_AGE_MS; past that it is
+ * dropped with a logged reason. Payloads already delivered are recorded on the
+ * job so a re-run does not send them twice.
+ */
+describe('held customer mail (#12249)', () => {
+  const NOW = Date.UTC(2026, 10, 19, 15, 0, 0);
+  const MIDNIGHT = new Date(Date.UTC(2026, 10, 20, 0, 0, 0));
+  const heldError = (retryAt: Date) => Object.assign(new Error('held'), {
+    name: 'EmailSendHeldError', reason: 'over_cap', partnerId: 'p-1', purpose: 'ticket.customer_notification', retryAt,
+  });
+  const commented = {
+    type: 'ticket.commented', ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
+    actorUserId: 'u-1', eventId: 'evt-held', payload: { commentId: 'c-1', isPublic: true },
+  } as const;
+  const primeRequesterReads = () => selectMock
+    .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-2026-0042', ticketNumber: 'KQ04YOHZ-N', subject: 'Printer', submitterEmail: 'enduser@acme.example' }])
+    .mockResolvedValueOnce([{ slug: 'acme', settings: null }]);
+  function fakeJob(over: { timestamp?: number; data?: Record<string, unknown> } = {}) {
+    const job = {
+      id: 'job-1',
+      timestamp: over.timestamp ?? NOW - 60_000,
+      data: { ...commented, ...(over.data ?? {}) } as Record<string, unknown>,
+      updateData: vi.fn(async (d: Record<string, unknown>) => { job.data = d; }),
+      moveToDelayed: vi.fn(async (_at: number, _token?: string) => undefined),
+    };
+    return job;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectMock.mockReset();
+    withSystemDbAccessContextMock.mockImplementation(async (fn: () => unknown) => fn());
+    getEmailServiceMock.mockReturnValue({ sendEmail: sendEmailMock });
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    sendEmailMock.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('moves the job to retryAt without spending an attempt while inside the maximum age', async () => {
+    primeRequesterReads();
+    sendEmailMock.mockRejectedValueOnce(heldError(MIDNIGHT));
+    const job = fakeJob();
+    await expect(processTicketEventJob(job as never, 'lock-token')).rejects.toMatchObject({ name: 'DelayedError' });
+    expect(job.moveToDelayed).toHaveBeenCalledTimes(1);
+    const [at, token] = job.moveToDelayed.mock.calls[0]!;
+    expect(token).toBe('lock-token');
+    expect(at).toBeGreaterThanOrEqual(MIDNIGHT.getTime());
+    expect(at).toBeLessThanOrEqual(MIDNIGHT.getTime() + 15 * 60 * 1000);
+    // Nothing was delivered before the hold, so nothing is skipped on the re-run.
+    expect(job.updateData).toHaveBeenCalledWith(expect.objectContaining({ heldDeliveredKeys: [] }));
+  });
+
+  it('drops the job with a logged reason once retryAt is past the maximum age', async () => {
+    primeRequesterReads();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    sendEmailMock.mockRejectedValueOnce(heldError(MIDNIGHT));
+    // First attempted long enough ago that midnight is past its deadline.
+    const job = fakeJob({ timestamp: MIDNIGHT.getTime() - TICKET_HELD_MAX_AGE_MS - 1 });
+    await expect(processTicketEventJob(job as never, 'lock-token')).resolves.toBeUndefined();
+    expect(job.moveToDelayed).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith('[email] held send dropped', expect.objectContaining({
+      site: 'ticketNotifyWorker', reason: 'over_cap', partnerId: 'p-1', jobId: 'job-1',
+    }));
+    // Identifiers only: the recipient never reaches the log.
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('enduser@acme.example');
+  });
+
+  it('a payload already delivered before the hold is not sent again on the re-run', async () => {
+    primeRequesterReads();
+    await handleTicketEvent(commented as never);
+    const sent = sendEmailMock.mock.calls[0]![0] as { purpose: string; to: string; subject: string };
+    const key = ticketPayloadKey(sent);
+    // Hashed: no recipient or subject in the job's Redis data.
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+
+    primeRequesterReads();
+    sendEmailMock.mockClear();
+    await processTicketEventJob(fakeJob({ data: { heldDeliveredKeys: [key] } }) as never, 'lock-token');
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it('without the lock token the held error is thrown for the normal retry', async () => {
+    primeRequesterReads();
+    sendEmailMock.mockRejectedValueOnce(heldError(MIDNIGHT));
+    const job = fakeJob();
+    await expect(processTicketEventJob(job as never, undefined)).rejects.toMatchObject({ name: 'EmailSendHeldError' });
+    expect(job.moveToDelayed).not.toHaveBeenCalled();
+  });
+
+  it('a non-held send failure still throws for the normal BullMQ retry', async () => {
+    primeRequesterReads();
+    sendEmailMock.mockRejectedValueOnce(new Error('smtp down'));
+    const job = fakeJob();
+    await expect(processTicketEventJob(job as never, 'lock-token')).rejects.toThrow('smtp down');
+    expect(job.moveToDelayed).not.toHaveBeenCalled();
   });
 });

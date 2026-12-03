@@ -113,6 +113,13 @@ export function policyDecideEnabled(): boolean {
   return envFlag('BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED', false);
 }
 
+// Browser remote desktop rollout flag (#9557). Default OFF. Temporary: removed
+// once the lab leg passes (W7 of the browser remote desktop plan). Read at CALL
+// time so a test can flip it per-case without vi.resetModules().
+export function browserDesktopEnabled(): boolean {
+  return envFlag('BREEZE_BROWSER_DESKTOP_ENABLED', false);
+}
+
 // Remote desktop start fence (#5537). Every remote-desktop start dispatch site
 // refuses an agent that has not declared desktopFenceProtocolVersion=1 (the
 // durable start/terminal generation fence) with 503 agent_upgrade_required —
@@ -174,6 +181,11 @@ export function approverAssuranceDefaultEnforceFrom(): Date {
 // Read at CALL time so it can be flipped without a module reload.
 export function preAssignmentEnrollmentEnabled(): boolean {
   return envFlag('PRE_ASSIGNMENT_ENROLLMENT_ENABLED', false);
+}
+
+// Learned-network heartbeat ingest kill switch, default on; off stops learning and confirmations and gated sites then fail closed.
+export function learnedNetworksIngestEnabled(): boolean {
+  return envFlag('LEARNED_NETWORKS_INGEST_ENABLED', true);
 }
 
 // Caller verification (anti-vishing, #6354). Default ON as of W05: enforcement
@@ -249,6 +261,13 @@ export function toolSourcesAllowPrivateEgress(): boolean {
 
 export function sweepActEnabled(): boolean {
   return envFlag('BREEZE_AI_AGENTS_SWEEP_ACT_ENABLED', false);
+}
+
+// billing#51: the partner-trust-fraud-flags job restricts a partner on a
+// billing fraud flag pulled from this region's BREEZE_BILLING_URL. Default
+// OFF; set per region. It also needs PARTNER_TRUST_MODE=enforce.
+export function billingFraudFlagsEnabled(): boolean {
+  return envFlag('PARTNER_TRUST_FRAUD_FLAGS_ENABLED', false);
 }
 
 export type BreezeRegion = 'eu' | 'us';
@@ -375,6 +394,88 @@ export function wispEnabled(): boolean {
     && envFlag('BREEZE_AI_AGENTS_ENABLED', false)
     && envFlag('BREEZE_WISP_ENABLED', false)
   );
+}
+
+/**
+ * Wisp autonomy ladder W03a (#12956): the evidence flag. Gates the one
+ * read-only proof read the fix-watch sweep sends after a held Wisp restart,
+ * and the Wisp promotion lane. Needs Wisp on (wispEnabled()) and
+ * BREEZE_WISP_EVIDENCE_ENABLED, read at CALL time. Default OFF: with it off
+ * nothing is reserved or sent and every behaviour is wave 2's. It never
+ * needs BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED, and arms no unattended action.
+ */
+export function wispEvidenceEnabled(): boolean {
+  return wispEnabled() && envFlag('BREEZE_WISP_EVIDENCE_ENABLED', false);
+}
+
+/**
+ * Wisp autonomy ladder W03b (#12956, plan D13): the acting flag. One of the
+ * three switches `wispActingAvailable` needs; on its own it arms nothing.
+ * Default OFF, read at CALL time.
+ */
+export function wispAssessmentActEnabled(): boolean {
+  return envFlag('BREEZE_WISP_ASSESSMENT_ACT_ENABLED', false);
+}
+
+const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * W03b (#12956, plan D13): the organizations Wisp may act in, from
+ * BREEZE_WISP_ACT_ORG_IDS (comma-separated UUIDs). Trimmed and lower-cased;
+ * an entry that is not a canonical UUID is ignored here (config/validate.ts
+ * refuses it at boot). Empty or absent → empty set. Read at CALL time.
+ */
+export function wispActOrgIds(): ReadonlySet<string> {
+  const raw = process.env.BREEZE_WISP_ACT_ORG_IDS;
+  const ids = new Set<string>();
+  if (!raw) return ids;
+  for (const entry of raw.split(',')) {
+    const id = entry.trim().toLowerCase();
+    if (CANONICAL_UUID.test(id)) ids.add(id);
+  }
+  return ids;
+}
+
+export type WispActingAvailability = 'available' | 'off' | 'org_not_listed';
+
+/**
+ * W03b (#12956, plan D13): why Wisp may or may not act in `orgId`. 'off'
+ * unless the evidence flag (which needs Wisp on), the acting flag and the
+ * global policy-decide flag are all on; then 'org_not_listed' unless the org
+ * is in BREEZE_WISP_ACT_ORG_IDS. Every input is read at CALL time (B28).
+ */
+export function wispActingAvailability(orgId: string): WispActingAvailability {
+  if (!(wispEvidenceEnabled() && wispAssessmentActEnabled() && policyDecideEnabled())) return 'off';
+  if (!wispActOrgIds().has(orgId.trim().toLowerCase())) return 'org_not_listed';
+  return 'available';
+}
+
+/**
+ * W03b (#12956, plan D13, B11): THE one availability predicate for Wisp
+ * acting. Grant selection (both grant serialisers), preview, refresh, the
+ * decision and the last check all ask this, keyed on the TARGET org (the org
+ * the grant reaches / the run's org) — never a copy of the rule. Read at CALL
+ * time, so a changed setting is seen by the next call in a running process.
+ * Self-hosted is unaffected: every input defaults off, and the evidence flag
+ * needs a hosted deployment.
+ */
+export function wispActingAvailable(orgId: string): boolean {
+  return wispActingAvailability(orgId) === 'available';
+}
+
+/** The four acting inputs, for the one start-up log line of every API and worker process (plan D13, S1). */
+export function wispActingInputsSummary(): {
+  evidence: boolean;
+  act: boolean;
+  policyDecide: boolean;
+  actOrgIds: string[];
+} {
+  return {
+    evidence: wispEvidenceEnabled(),
+    act: wispAssessmentActEnabled(),
+    policyDecide: policyDecideEnabled(),
+    actOrgIds: [...wispActOrgIds()],
+  };
 }
 
 /**
@@ -613,6 +714,63 @@ export function ipClassifyProvider(
 
 export function ipClassifyApiKey(source: NodeJS.ProcessEnv = process.env): string {
   return (source.IP_CLASSIFY_API_KEY ?? '').trim();
+}
+
+/**
+ * The classifier in effect: a keyed provider, or the offline baseline
+ * (Tor exit list + hosting ASNs, #11698) when none is configured.
+ */
+export function activeIpClassifier(source: NodeJS.ProcessEnv = process.env): 'offline' | 'ipinfo' | 'ipdata' {
+  const provider = ipClassifyProvider(source);
+  return provider === 'none' ? 'offline' : provider;
+}
+
+export const IP_CLASSIFY_TOR_LIST_DEFAULT_URL = 'https://check.torproject.org/torbulkexitlist';
+/**
+ * Pinned to a commit, not a branch: the hosting list feeds a security gate, so
+ * a change upstream reaches deployments only through a reviewed bump of this
+ * pin. Bump it together with services/ipClassifyData/hostingAsnSnapshot.ts.
+ */
+export const IP_CLASSIFY_HOSTING_ASN_DEFAULT_URL =
+  'https://raw.githubusercontent.com/brianhama/bad-asn-list/b825d2e0e09684842599b75881fc76cb42f0e8c6/bad-asn-list.csv';
+export const IP_CLASSIFY_ASN_DB_DEFAULT_URL = 'https://iptoasn.com/data/ip2asn-combined.tsv.gz';
+
+const warnedIpClassifySourceVars = new Set<string>();
+
+/**
+ * Unset or empty → the default URL; `none`/`off`/`false` → null (download
+ * disabled, the bundled snapshot or nothing is used); any other value must be
+ * an https URL. An invalid value (including plain http) warns once and
+ * disables the download rather than silently using the default the operator
+ * tried to replace.
+ */
+function resolveIpClassifySourceUrl(name: string, raw: string | undefined, fallback: string): string | null {
+  const value = (raw ?? '').trim();
+  if (value === '') return fallback;
+  if (['none', 'off', 'false', '0'].includes(value.toLowerCase())) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:') return url.toString();
+  } catch {
+    // fall through to the warning
+  }
+  if (!warnedIpClassifySourceVars.has(name)) {
+    warnedIpClassifySourceVars.add(name);
+    console.warn(`[IPClassify] ${name} is not an https URL; that offline source will not be downloaded`);
+  }
+  return null;
+}
+
+export function ipClassifyTorListUrl(source: NodeJS.ProcessEnv = process.env): string | null {
+  return resolveIpClassifySourceUrl('IP_CLASSIFY_TOR_LIST_URL', source.IP_CLASSIFY_TOR_LIST_URL, IP_CLASSIFY_TOR_LIST_DEFAULT_URL);
+}
+
+export function ipClassifyHostingAsnUrl(source: NodeJS.ProcessEnv = process.env): string | null {
+  return resolveIpClassifySourceUrl('IP_CLASSIFY_HOSTING_ASN_URL', source.IP_CLASSIFY_HOSTING_ASN_URL, IP_CLASSIFY_HOSTING_ASN_DEFAULT_URL);
+}
+
+export function ipClassifyAsnDbUrl(source: NodeJS.ProcessEnv = process.env): string | null {
+  return resolveIpClassifySourceUrl('IP_CLASSIFY_ASN_DB_URL', source.IP_CLASSIFY_ASN_DB_URL, IP_CLASSIFY_ASN_DB_DEFAULT_URL);
 }
 
 // Signup-abuse detection (services/abuseSignals) is a HOSTED-operator concern:

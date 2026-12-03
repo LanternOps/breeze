@@ -1,13 +1,22 @@
 // Wisp companion W02b (#10213): the thread timeline client. Types are W02a's
 // shared DTOs (`packages/shared/src/types/wispTimeline.ts`), never re-typed.
 import { WISP_TIMELINE_DEFAULT_LIMIT, WISP_TIMELINE_POST_KINDS } from '@breeze/shared';
-import type { BriefSection, WispTimelineItem, WispTimelineMessage, WispTimelinePost } from '@breeze/shared';
+import type { BriefSection, WispActionReportProvenance, WispTimelineItem, WispTimelineMessage, WispTimelinePost } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
 import { mapMessagesFromApi, type AiMessage } from '@/stores/processStreamEvent';
 
 const ROLE_LIST = ['user', 'assistant', 'tool_use', 'tool_result'] as const satisfies readonly WispTimelineMessage['role'][];
 const ROLES: readonly string[] = ROLE_LIST;
 const KINDS: readonly string[] = WISP_TIMELINE_POST_KINDS;
+
+/**
+ * A post whose kind this build does not know (a newer server). It is kept, as
+ * a post with no content, so a page holding only such posts still renders (a
+ * neutral line) rather than failing as malformed. Nothing the server wrote for
+ * a kind this build cannot interpret is shown.
+ */
+export const UNKNOWN_POST_KIND = 'unknown';
+export const isKnownPostKind = (kind: string): boolean => KINDS.includes(kind);
 
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
@@ -32,6 +41,16 @@ function rowShape(raw: unknown): Record<string, unknown> {
   return { source, kind, role };
 }
 
+/** The audit provenance of an action_report post: parsed, kept, never shown. */
+function parseProvenance(v: unknown): WispActionReportProvenance | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? ({ ...(v as object) } as WispActionReportProvenance) : null;
+}
+
+/** The provenance an action_report post was parsed with, or null. Not for display. */
+export function postProvenance(post: WispTimelinePost): WispActionReportProvenance | null {
+  return post.provenance ?? null;
+}
+
 function parseItem(raw: unknown): WispTimelineItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -53,7 +72,23 @@ function parseItem(raw: unknown): WispTimelineItem | null {
     };
   }
   if (r.source === 'post') {
-    if (typeof r.kind !== 'string' || !KINDS.includes(r.kind) || typeof r.title !== 'string') return null;
+    if (typeof r.kind !== 'string') return null;
+    if (!KINDS.includes(r.kind)) {
+      return {
+        source: 'post',
+        id: r.id,
+        kind: UNKNOWN_POST_KIND as WispTimelinePost['kind'],
+        title: '',
+        body: null,
+        link: null,
+        sections: null,
+        concernId: null,
+        orgId: null,
+        read: typeof r.read === 'boolean' ? r.read : null,
+        createdAt: r.createdAt,
+      };
+    }
+    if (typeof r.title !== 'string') return null;
     return {
       source: 'post',
       id: r.id,
@@ -61,12 +96,15 @@ function parseItem(raw: unknown): WispTimelineItem | null {
       ...(r.variant === 'couldnt_look' ? { variant: 'couldnt_look' as const } : {}),
       title: r.title,
       body: str(r.body),
+      // #11673: only a value this client knows; anything else renders as literal text.
+      ...(r.bodyFormat === 'markdown' ? { bodyFormat: 'markdown' as const } : {}),
       link: str(r.link),
       sections: parseSections(r.sections),
       concernId: str(r.concernId),
       orgId: str(r.orgId),
       read: typeof r.read === 'boolean' ? r.read : null,
       createdAt: r.createdAt,
+      ...(r.kind === 'action_report' ? { provenance: parseProvenance(r.provenance) } : {}),
     };
   }
   return null;

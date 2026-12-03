@@ -13,6 +13,8 @@ import {
   inet,
   index,
   uniqueIndex,
+  unique,
+  foreignKey,
   check,
 } from 'drizzle-orm/pg-core';
 import { organizations, partners, sites } from './orgs';
@@ -39,6 +41,53 @@ export const unifiIntegrations = pgTable('unifi_integrations', {
   partnerActiveIdx: uniqueIndex('unifi_integrations_partner_active_idx')
     .on(table.partnerId)
     .where(sql`${table.isActive}`),
+  // Target of unifi_integration_keys' composite FK (#11808).
+  idPartnerUnique: unique('unifi_integrations_id_partner_unique').on(table.id, table.partnerId),
+}));
+
+// One encrypted UniFi Site Manager API key per row (#11808). Partner axis:
+// partner_id is pinned to the integration's by the composite FK. The ciphertext
+// keeps the legacy column-bound AAD tag: seal and open it ONLY through
+// columnAad(UNIFI_KEY_COLUMN_SPEC) (services/unifi/unifiKeyService.ts), never
+// decryptForColumn('unifi_integration_keys', ...).
+export const unifiIntegrationKeys = pgTable('unifi_integration_keys', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  integrationId: uuid('integration_id').notNull(),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  label: text('label').notNull(),
+  apiKeyEncrypted: text('api_key_encrypted').notNull(),
+  keyLast4: varchar('key_last4', { length: 4 }),
+  isEnabled: boolean('is_enabled').notNull().default(true),
+  status: varchar('status', { length: 20 }).notNull().default('pending'),
+  lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+  lastSyncStatus: varchar('last_sync_status', { length: 16 }),
+  lastSyncError: text('last_sync_error'),
+  lastOkAt: timestamp('last_ok_at', { withTimezone: true }),
+  hostsSeen: integer('hosts_seen'),
+  sitesSeen: integer('sites_seen'),
+  lastSeenHostIds: text('last_seen_host_ids').array(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  integrationFk: foreignKey({
+    columns: [table.integrationId, table.partnerId],
+    foreignColumns: [unifiIntegrations.id, unifiIntegrations.partnerId],
+    name: 'unifi_integration_keys_integration_fk',
+  }).onDelete('cascade'),
+  labelIdx: uniqueIndex('unifi_integration_keys_label_idx')
+    .on(table.integrationId, sql`lower(btrim(${table.label}))`),
+  integrationIdx: index('unifi_integration_keys_integration_idx')
+    .on(table.integrationId, table.createdAt, table.id),
+  labelCheck: check('unifi_integration_keys_label_chk', sql`char_length(btrim(${table.label})) BETWEEN 1 AND 100`),
+  statusCheck: check(
+    'unifi_integration_keys_status_chk',
+    sql`${table.status} IN ('pending', 'connected', 'reauth_required', 'error')`,
+  ),
+  lastSyncStatusCheck: check(
+    'unifi_integration_keys_last_sync_status_chk',
+    sql`${table.lastSyncStatus} IS NULL OR ${table.lastSyncStatus} IN ('success', 'failed', 'skipped')`,
+  ),
 }));
 
 export const unifiSiteMappings = pgTable('unifi_site_mappings', {
@@ -104,7 +153,12 @@ export const unifiSyncRuns = pgTable('unifi_sync_runs', {
   devicesUpdated: integer('devices_updated').notNull().default(0),
   devicesUnchanged: integer('devices_unchanged').notNull().default(0),
   devicesRemoved: integer('devices_removed').notNull().default(0),
+  // Listed sites with no mapping row. NULL = not recorded (older, failed, no-mapping or incomplete-list runs).
+  sitesUnmapped: integer('sites_unmapped'),
   error: text('error'),
+  // One entry per API key the run read (#11808): { keyId, label, status, hostsSeen, sitesSeen, error }.
+  // Never a key or its ciphertext. NULL on runs before W2.
+  keyResults: jsonb('key_results'),
 }, (table) => ({
   integrationStartedIdx: index('unifi_sync_runs_integration_started_idx')
     .on(table.integrationId, table.startedAt.desc()),
@@ -157,6 +211,9 @@ export const unifiDeviceTelemetry = pgTable('unifi_device_telemetry', {
   numClients: integer('num_clients'),
   discoveredAssetId: uuid('discovered_asset_id').references(() => discoveredAssets.id),
   poePorts: jsonb('poe_ports'),
+  // When poe_ports was last read from the controller (#7271). The collector reads it
+  // in a rotating device-detail window and the ingest keeps it between visits.
+  poeObservedAt: timestamp('poe_observed_at'),
   raw: jsonb('raw').notNull(),
   // Wi-Fi current state (topology v2 materializer, spec section 8.3). Written only by the
   // materializer; each family is gated by its own *_observed_at (non-null = that family's row was present).
@@ -188,6 +245,13 @@ export const unifiClients = pgTable('unifi_clients', {
   collectorId: uuid('collector_id').notNull().references(() => unifiCollectors.id, { onDelete: 'cascade' }),
   orgId: uuid('org_id').notNull().references(() => organizations.id),
   siteId: uuid('site_id').notNull().references(() => sites.id),
+  // Controller site the client was reported on (W04, #11504). '' means
+  // "controller site not recorded": every legacy row, plus a row a cloud
+  // collector wrote when the agent sent no site id (a self-hosted collector
+  // skips such records). It is never a real controller site id. Part of the
+  // unique identity below, so the same MAC at two sites of one controller is two
+  // rows, each filed under its own mapped site (possibly in different orgs).
+  localSiteId: text('local_site_id').notNull().default(''),
   mac: text('mac').notNull(),
   hostname: text('hostname'),
   ipAddress: inet('ip_address'),
@@ -208,7 +272,7 @@ export const unifiClients = pgTable('unifi_clients', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => ({
-  collectorMacIdx: uniqueIndex('unifi_clients_collector_mac_idx').on(table.collectorId, table.mac),
+  collectorSiteMacIdx: uniqueIndex('unifi_clients_collector_site_mac_idx').on(table.collectorId, table.localSiteId, table.mac),
   orgMacIdx: index('unifi_clients_org_mac_idx').on(table.orgId, table.mac),
 }));
 

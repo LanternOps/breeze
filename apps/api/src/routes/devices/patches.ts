@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { eq, desc, inArray, and, sql, gte } from 'drizzle-orm';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { db } from '../../db';
+import { db, withDbTransaction } from '../../db';
 import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
 import { patches, devicePatches, deviceCommands, users } from '../../db/schema';
 import { resolveLatestManualDecisions, selectManualDecisionRows } from '../../services/patchManualDecisions';
@@ -98,6 +98,9 @@ function awaitingRestart(
   }
   return { installedAt: attempt.at.toISOString() };
 }
+
+/** Backstop cap on the agent-reported third-party scan failure reason (#12835). */
+const MAX_THIRD_PARTY_SCAN_FAILURE_LENGTH = 200;
 
 function safeParsePatchResult(result: unknown): unknown {
   if (!result || typeof result !== 'object') return result;
@@ -410,6 +413,7 @@ patchesRoutes.get(
     // "tried and could not", which is what the UI notes.
     let lastPatchScanUserScopeScanned: boolean | null = null;
     let lastPatchScanUserScopeSkipReason: string | null = null;
+    let lastPatchScanThirdPartyFailure: string | null = null;
     const lastPatchScanResult = asRecord(safeParsePatchResult(lastPatchScan?.result));
     if (lastPatchScanResult) {
       const scanPayload = asRecord(lastPatchScanResult.stdout) ?? lastPatchScanResult;
@@ -418,6 +422,13 @@ patchesRoutes.get(
       }
       if (typeof scanPayload.userScopeSkipReason === 'string') {
         lastPatchScanUserScopeSkipReason = scanPayload.userScopeSkipReason;
+      }
+      // #12835 — the SYSTEM machine-scope winget pass failed, so the third-party
+      // list is "not looked at", not "clean". The agent sends a short sanitized
+      // reason on completed and failed scans alike; capped here as a backstop.
+      if (typeof scanPayload.thirdPartyScanFailure === 'string') {
+        const reason = scanPayload.thirdPartyScanFailure.trim().slice(0, MAX_THIRD_PARTY_SCAN_FAILURE_LENGTH);
+        if (reason) lastPatchScanThirdPartyFailure = reason;
       }
     }
     const patchIds = [...new Set(devicePatchList.map((patch) => patch.patchId))];
@@ -449,11 +460,13 @@ patchesRoutes.get(
     if (approvalViewParam !== '0' && devicePatchList.some((p) => p.status === 'pending')) {
       try {
         const evaluate = () => loadDevicePatchApprovalView(deviceId, device.orgId);
-        approvalView = partnerId
-          ? await readOwnPartnerAxisRows(partnerId, evaluate)
+        // Savepoint: the catch below survives a failed read, and the install
+        // state read after it runs on this same transaction (#11225).
+        approvalView = await withDbTransaction(() => (partnerId
+          ? readOwnPartnerAxisRows(partnerId, evaluate)
           // Partner-less org: the evaluator reads no partner-axis rows (it
           // stops at the org's missing partner), so the request context suffices.
-          : await evaluate();
+          : evaluate()));
         approvalEvaluation = approvalView.evaluation;
         // A pending row the evaluator did not classify (status changed between
         // the two reads, or an org with no partner) keeps the manual-only
@@ -576,6 +589,7 @@ patchesRoutes.get(
         lastPatchScanStatus: lastPatchScan?.status ?? null,
         lastPatchScanUserScopeScanned,
         lastPatchScanUserScopeSkipReason,
+        lastPatchScanThirdPartyFailure,
         approvalEvaluation,
         pending,
         missing,

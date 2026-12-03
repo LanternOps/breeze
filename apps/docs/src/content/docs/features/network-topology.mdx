@@ -145,7 +145,7 @@ From UniFi controllers:
 - The device and client lists, each client's uplink device, and whether the client is wired, wireless or connected over VPN/Teleport.
 - Per-port link state and negotiated speed. This data feeds link health when **Interface health** is on.
 
-UniFi doesn't provide PoE state or per-port traffic rates, and Breeze doesn't show them. For port traffic, turn on [port measurement](#port-measurement) over SNMP.
+UniFi doesn't provide per-port traffic rates, and Breeze doesn't show them. For port traffic, turn on [port measurement](#port-measurement) over SNMP. Per-port PoE state from UniFi appears in the UniFi integration's **Deep telemetry** card, not in the topology view.
 
 ### How connections are classified
 
@@ -285,7 +285,7 @@ Only one measurement is active per device address. Turning on a new one replaces
 
 ## WAN and circuits on an asset
 
-A device's **Overview** tab and a discovered network asset's detail page have a **WAN and circuit** card. For each circuit recorded against the asset that you can see, it shows the provider, circuit ID, bandwidth, service type, administrative status (Active, Planned, Suspended or Disconnected), the sites the circuit serves, and the termination site. A circuit whose termination is on an interface that has since been retired shows **Termination needs reassociation**. If no circuit is recorded, or none is visible to you, the card says so.
+A device's **Hardware** tab (below the network adapters) and a discovered network asset's detail page have a **WAN and circuit** card. For each circuit recorded against the asset that you can see, it shows the provider, circuit ID, bandwidth, service type, administrative status (Active, Planned, Suspended or Disconnected), the sites the circuit serves, and the termination site. A circuit whose termination is on an interface that has since been retired shows **Termination needs reassociation**. If no circuit is recorded, or none is visible to you, the card says so.
 
 With `topology:read` on the asset's site, the card also lists the asset's interfaces, with a **WAN** badge on those marked as WAN. To change the WAN role:
 
@@ -498,7 +498,7 @@ These tools only work with an API key restricted to **exactly one site**. Organi
 - **UniFi uplinks are attachments, never cables.** Controllers report the uplink device's port but not the local port, so Breeze can't prove both ends. Wired clients are attachments on the reported uplink port. Wireless clients are direct associations, and VPN/Teleport clients are remote-access associations.
 - **UniFi-to-inventory matching is only as fresh as the last UniFi poll.** Controller devices are matched to Breeze devices by the agent-reported network adapter MAC addresses at the same site.
 - **Unbound endpoint nodes persist.** Neighbour devices Breeze couldn't match to inventory stay in the data after their connections are withdrawn. They're hidden with their connections, not deleted.
-- **No PoE state or per-port rates from UniFi.** For port traffic, use SNMP port measurement.
+- **No per-port rates from UniFi, and no UniFi PoE state in the topology view.** For port traffic, use SNMP port measurement. UniFi PoE state is in the UniFi **Deep telemetry** card.
 - **An interrupted collection is retried whole.** If a device's report fails to upload, nothing from that attempt is kept, and the gap appears in the coverage panel.
 - **No editors yet for manual cables, monitoring policies or templates.** Use the API or configuration templates.
 - **Observed location is only as good as the declared networks.** A site that declares nothing gets no visitors or suggestions. A site needs at least one correctly assigned device reporting each of its declared networks before that network can identify it. Proxy ARP, virtual router MACs (VRRP/HSRP), cloned router configurations and spoofing can produce misleading matches, so Breeze never calls a match verified.

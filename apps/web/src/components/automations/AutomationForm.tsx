@@ -28,6 +28,7 @@ import ActionsEditor, {
   type SoftwareCatalogItem,
 } from './ActionsEditor';
 import { readWorkflowSelection, writeWorkflowSelection } from './alertWorkflowFilter';
+import { useChannelTypeLabel } from './channelTypeLabel';
 
 const ALERT_WORKFLOW_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 
@@ -184,9 +185,11 @@ const getTriggerTypeOptions = (t: ScriptsT): { value: TriggerType; label: string
   }
 ];
 
-const getEventTypeOptions = (t: ScriptsT) => [
+/** The event types a Job (and a hand-built flow, flows completion W01e) can trigger on. */
+export const getEventTypeOptions = (t: ScriptsT) => [
   { value: 'device.online', label: t('automationForm.eventTypes.deviceOnline') },
   { value: 'device.offline', label: t('automationForm.eventTypes.deviceOffline') },
+  { value: 'device.enrolled', label: t('automationForm.eventTypes.deviceEnrolled') },
   { value: 'alert.triggered', label: t('automationForm.eventTypes.alertTriggered') },
   { value: 'alert.resolved', label: t('automationForm.eventTypes.alertResolved') },
   { value: 'script.completed', label: t('automationForm.eventTypes.scriptCompleted') },
@@ -236,6 +239,7 @@ export default function AutomationForm({
   ownerOrgId
 }: AutomationFormProps) {
   const { t } = useTranslation('scripts');
+  const channelTypeLabel = useChannelTypeLabel();
   const [conditionsExpanded, setConditionsExpanded] = useState(true);
   const [conditionMode, setConditionMode] = useState<'simple' | 'advanced'>(
     defaultValues?.targetConfig ? 'advanced' : 'simple'
@@ -294,6 +298,7 @@ export default function AutomationForm({
     && conditionMode === 'advanced'
     && (automationTargetConfig.type === 'groups' || automationTargetConfig.type === 'devices');
   const watchTriggerType = watch('triggerType');
+  const watchEventType = watch('eventType');
   const watchCronExpression = watch('cronExpression');
   const watchOnFailure = watch('onFailure');
 
@@ -484,6 +489,10 @@ export default function AutomationForm({
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register('eventType')}
               >
+                {/* A stored event type the list does not offer stays selectable, so opening and saving cannot drop it. */}
+                {watchEventType && !eventTypeOptions.some(opt => opt.value === watchEventType) && (
+                  <option value={watchEventType}>{watchEventType}</option>
+                )}
                 {eventTypeOptions.map(opt => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
@@ -774,7 +783,7 @@ export default function AutomationForm({
               <option value="">{t('automationForm.placeholders.selectChannel')}</option>
               {notificationChannels.map(channel => (
                 <option key={channel.id} value={channel.id}>
-                  {channel.name} ({channel.type})
+                  {channel.name} ({channelTypeLabel(channel.type)})
                 </option>
               ))}
             </select>

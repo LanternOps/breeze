@@ -32,6 +32,9 @@
     "networkMonitor": "Netzwerk",
     "jobs": "Aufträge",
     "flows": "Abläufe",
+    "previewTag": "Vorschau",
+    "automations": "Automatisierungen",
+    "automationsSections": "Abschnitte der Automatisierungen",
     "monitoring": "Überwachung",
     "networkDiscovery": "Netzwerkerkennung",
     "edr": "EDR",
@@ -803,6 +806,7 @@
         "devices": "Geräte",
         "scripts": "Skripte",
         "alerts": "Warnmeldungen",
+        "pages": "Seiten",
         "users": "Benutzer",
         "settings": "Einstellungen",
         "recent-devices": "Zuletzt geöffnete Geräte",
@@ -822,7 +826,9 @@
         "wispHome": "Wisp öffnen",
         "wispHomeDescription": "Zu Ihrer Wisp-Startseite wechseln"
       },
-      "numberHint": "{{mod}}1–9 zum Öffnen"
+      "numberHint": "{{mod}}1–9 zum Öffnen",
+      "thisCustomerOnly": "Nur dieser Kunde",
+      "partnerWide": "Partnerweit"
     },
     "notifications": {
       "title": "Benachrichtigungen",
@@ -834,6 +840,8 @@
       "unread_other": "{{count}} ungelesen",
       "markAllRead": "Alle als gelesen markieren",
       "markAllUnread": "Alle als ungelesen markieren",
+      "muteSound": "Genehmigungston stummschalten",
+      "unmuteSound": "Genehmigungston einschalten",
       "confirmClear": "Leeren bestätigen",
       "clearAll": "Alle löschen",
       "loading": "Benachrichtigungen werden geladen…",
@@ -903,7 +911,20 @@
       },
       "charKeysOn": "Einzeltasten-Kürzel sind aktiviert.",
       "charKeysOff": "Einzeltasten-Kürzel sind deaktiviert. Nur Strg/Cmd-Kürzel funktionieren.",
-      "charKeysManage": "In den Profileinstellungen ändern"
+      "charKeysManage": "In den Profileinstellungen ändern",
+      "queueTitle": "Ticketwarteschlange",
+      "queueHint": "Auf der Ticketseite, außerhalb eines Textfelds.",
+      "queue": {
+        "next": "Nächstes Ticket",
+        "previous": "Vorheriges Ticket",
+        "open": "Ticket öffnen (nach dem Lösen: das angebotene nächste)",
+        "toggleBulk": "Zur Mehrfachauswahl hinzufügen oder daraus entfernen",
+        "assignMe": "Mir zuweisen",
+        "reply": "Antwort schreiben",
+        "internal": "Internen Hinweis schreiben",
+        "resolve": "Mit Notiz lösen",
+        "back": "Zurück zur Liste"
+      }
     }
   },
   "migrationBanner": {
@@ -1330,7 +1351,7 @@
           "successTitle": "Verbindung erfolgreich",
           "testing": "{{name}} wird getestet",
           "title": "Ergebnis des Verbindungstests",
-          "verifyHelp": "Prüfen Sie die Zugangsdaten und API-Berechtigungen für diese Verbindung."
+          "verifyHelp": "Prüfen Sie die Serveradresse, die Zugangsdaten und die API-Berechtigungen dieser Verbindung."
         },
         "title": "PSA-Integrationen"
       },
@@ -1448,6 +1469,10 @@
           "deviceOnline": {
             "description": "Wird ausgelöst, wenn ein Gerät eine Verbindung herstellt.",
             "label": "Gerät online"
+          },
+          "deviceReinstallSuspected": {
+            "description": "Wird ausgelöst, wenn ein neu registriertes Gerät wie eine Neuinstallation eines bestehenden, inaktiven Gerätedatensatzes aussieht.",
+            "label": "Mögliche Neuinstallation"
           },
           "deviceReinstalled": {
             "description": "Wird ausgelöst, wenn ein neu installierter Rechner wieder mit seinem bestehenden Gerätedatensatz verknüpft wird.",
@@ -2395,6 +2420,8 @@
           "closed": "geschlossen"
         },
         "viewInSource": "Ansicht in {{source}}",
+        "disconnectedIntegration": "Getrennte Integration",
+        "disconnectedIntegrationTooltip": "Von einer Integration synchronisiert, die nicht mehr verbunden ist",
         "promoteFromEdr": "Aus EDR-Ansicht übernehmen",
         "pagination": "Seite {{page}} von {{totalPages}} ({{total}} insgesamt)",
         "previous": "Zurück",
@@ -2453,6 +2480,7 @@
           "invalidTimeRange": "Die Startzeit muss vor der Endzeit liegen.",
           "searchFailed": "Protokolle konnten nicht durchsucht werden",
           "saveFailed": "Abfrage konnte nicht gespeichert werden",
+          "savedQueriesFailed": "Gespeicherte Abfragen konnten nicht geladen werden.",
           "noRowsExport": "Keine Zeilen zum Exportieren."
         },
         "savePrompt": "Benennen Sie diese gespeicherte Abfrage:",
@@ -2472,10 +2500,14 @@
         },
         "searchFleetLogs": "Flottenprotokolle durchsuchen",
         "saveQuery": "Abfrage speichern",
+        "usingSavedFilters": "Diese Suche verwendet die gespeicherten Filter.",
+        "customSearch": "Benutzerdefinierte Suche",
+        "savedQueries": "Gespeicherte Abfragen",
         "exportCsv": "CSV exportieren",
         "resultsTitle": "Suchergebnisse",
         "loading": "Laden...",
         "resultsCount": "{{shown}} angezeigt von {{total}} insgesamt",
+        "resultsCountWithoutTotal": "{{shown}} angezeigt",
         "table": {
           "timestamp": "Zeitstempel",
           "level": "Ebene",
@@ -2485,6 +2517,7 @@
         "unknownSite": "Unbekannte Seite",
         "empty": "Keine Protokolle stimmten mit den aktuellen Filtern überein.",
         "pageCount": "Seite {{page}} von {{totalPages}}",
+        "currentPage": "Seite {{page}}",
         "previous": "Zurück"
       }
     },
@@ -2832,6 +2865,27 @@
         "admin": "Verwaltung",
         "ai": "KI-Agenten"
       }
+    },
+    "mcpToolListMode": {
+      "label": "MCP-Werkzeugliste",
+      "inherit": "Übernehmen (Standard der Bereitstellung: {{mode}})",
+      "full": "Vollständig",
+      "progressive": "Progressiv",
+      "mixed": "Mehrere Werte",
+      "effective": "Aktuell angezeigt: {{mode}} — {{source}}",
+      "effectiveUnsaved": "Wird angezeigt: {{mode}} — {{source}}",
+      "sourceKey": "für diesen Schlüssel festgelegt",
+      "sourceConnection": "für diese Verbindung festgelegt",
+      "sourceDeploymentDefault": "Standard der Bereitstellung",
+      "hint": "„Vollständig“ listet jedes Werkzeug auf. „Progressiv“ listet einen kleinen Kern plus die Werkzeugsuche auf, für Clients ohne eigene Werkzeugsuche. Das ändert, was aufgelistet wird, nie, was erlaubt ist.",
+      "perKey": "Wird pro Schlüssel festgelegt. Organisationen können es nicht überschreiben.",
+      "perConnection": "Wird pro Verbindung festgelegt. Organisationen können es nicht überschreiben.",
+      "allConnections": "Gilt für alle Ihre aktiven Verbindungen zu dieser App, über alle Partner hinweg.",
+      "mixedHelp": "Ihre Verbindungen zu dieser App haben unterschiedliche Werte. Wählen Sie einen Wert, der für alle gelten soll.",
+      "save": "Werkzeugliste speichern",
+      "saving": "Wird gespeichert …",
+      "saved": "MCP-Werkzeugliste gespeichert",
+      "saveFailed": "Die MCP-Werkzeugliste konnte nicht gespeichert werden"
     }
   },
   "whatsNew": {
@@ -2935,5 +2989,8 @@
   "featureLock": {
     "lockedLabel": "Gesperrt",
     "upgrade": "Tarife ansehen"
+  },
+  "inheritChoice": {
+    "inherit": "Erben — {{value}} ({{source}})"
   }
 }

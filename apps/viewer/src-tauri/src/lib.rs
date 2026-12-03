@@ -9,8 +9,12 @@ use url::Url;
 
 mod dev_build;
 #[cfg(any(target_os = "linux", test))]
+mod linux_desktop_entry;
+#[cfg(any(target_os = "linux", test))]
 mod linux_webkit_env;
+mod linux_webrtc;
 mod screenshot;
+mod session_end;
 mod session_menu;
 mod update_diagnostics;
 use update_diagnostics::{classify_update_error, UpdateFailStage, UpdateStep, UPDATER_LOG_FILE};
@@ -75,9 +79,8 @@ const QUIT_PROMPT_ACK_TIMEOUT: std::time::Duration = std::time::Duration::from_m
 #[cfg(any(target_os = "linux", test))]
 const LINUX_DESKTOP_ENTRY_NAME: &str = "breeze-viewer.desktop";
 
-/// The MIME type that carries the `breeze://` scheme association.
 #[cfg(target_os = "linux")]
-const BREEZE_SCHEME_MIME: &str = "x-scheme-handler/breeze";
+use linux_desktop_entry::BREEZE_SCHEME_MIME;
 
 /// Resolve the launcher path to record in the Linux desktop entry.
 ///
@@ -85,8 +88,12 @@ const BREEZE_SCHEME_MIME: &str = "x-scheme-handler/breeze";
 /// (`/tmp/.mount_XXXXXX/usr/bin/breeze-viewer`), which disappears the moment the
 /// process exits — a desktop entry pointing there is dead on arrival. The
 /// AppImage runtime sets `$APPIMAGE` to the real, persistent path of the
-/// `.AppImage` file, so that always wins when present. A plain (non-AppImage)
-/// build falls back to `current_exe()`.
+/// `.AppImage` file, so that always wins when present.
+///
+/// Without `$APPIMAGE` but running from an AppDir (an extracted AppImage), the
+/// AppDir's `AppRun` is recorded instead of the binary (#12550): it sets the
+/// working directory and library paths the bundled WebKitGTK needs to find its
+/// helper processes. Anything else falls back to `current_exe()`.
 ///
 /// Relative paths are rejected: `Exec=` is resolved against an unspecified
 /// working directory, so anything non-absolute is a handler that fails later
@@ -95,10 +102,14 @@ const BREEZE_SCHEME_MIME: &str = "x-scheme-handler/breeze";
 fn resolve_launcher_path(
     appimage_env: Option<&str>,
     current_exe: Option<&Path>,
+    is_file: &dyn Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
     let candidate = match appimage_env.map(str::trim).filter(|s| !s.is_empty()) {
         Some(appimage) => PathBuf::from(appimage),
-        None => current_exe?.to_path_buf(),
+        None => {
+            let exe = current_exe?;
+            linux_desktop_entry::appdir_launcher(exe, is_file).unwrap_or_else(|| exe.to_path_buf())
+        }
     };
     candidate.is_absolute().then_some(candidate)
 }
@@ -194,8 +205,9 @@ fn linux_registration_plan(
     current_exe: Option<&Path>,
     xdg_data_home: Option<&str>,
     home: Option<&str>,
+    is_file: &dyn Fn(&Path) -> bool,
 ) -> Result<LinuxRegistration, String> {
-    let launcher = resolve_launcher_path(appimage_env, current_exe)
+    let launcher = resolve_launcher_path(appimage_env, current_exe, is_file)
         .ok_or_else(|| "no absolute launcher path".to_string())?;
     let exec_quoted = escape_desktop_exec(&launcher.to_string_lossy()).ok_or_else(|| {
         format!(
@@ -223,7 +235,9 @@ fn linux_registration_plan(
 /// with the viewer already downloaded and running (issue #2614).
 ///
 /// Runs on every launch so the handler follows the AppImage if the user moves
-/// it.
+/// it. The entry is rewritten only when `linux_desktop_entry::entry_action`
+/// says so: never when it already matches, and never over a user's edit that
+/// still works (#12550).
 #[cfg(target_os = "linux")]
 fn register_url_scheme() -> Result<(), String> {
     let plan = linux_registration_plan(
@@ -231,15 +245,46 @@ fn register_url_scheme() -> Result<(), String> {
         std::env::current_exe().ok().as_deref(),
         std::env::var("XDG_DATA_HOME").ok().as_deref(),
         std::env::var("HOME").ok().as_deref(),
+        &is_executable_file,
     )?;
 
-    // Write only when the entry is missing or stale. Unreadable, truncated and
-    // corrupt all compare unequal and get rewritten, so a bad file self-heals.
-    if std::fs::read_to_string(&plan.entry_path).ok().as_deref() != Some(plan.contents.as_str()) {
-        std::fs::create_dir_all(&plan.dir)
-            .map_err(|e| format!("could not create {}: {}", plan.dir.display(), e))?;
-        std::fs::write(&plan.entry_path, &plan.contents)
-            .map_err(|e| format!("could not write {}: {}", plan.entry_path.display(), e))?;
+    let existing = linux_desktop_entry::existing_entry_text(
+        std::fs::read(&plan.entry_path),
+        &plan.entry_path,
+    )?;
+    let action = linux_desktop_entry::entry_action(
+        existing.as_deref(),
+        &plan.contents,
+        &|launcher: &str| escape_desktop_exec(launcher).map(|q| desktop_entry_contents(&q)),
+        &is_executable_file,
+    );
+    match action {
+        linux_desktop_entry::EntryAction::Write(reason) => {
+            let why = reason.describe();
+            std::fs::create_dir_all(&plan.dir)
+                .map_err(|e| format!("could not create {}: {}", plan.dir.display(), e))?;
+            std::fs::write(&plan.entry_path, &plan.contents).map_err(|e| {
+                format!(
+                    "could not write {} (rewriting it because {why}): {e}",
+                    plan.entry_path.display()
+                )
+            })?;
+            let previous = existing
+                .as_deref()
+                .and_then(linux_desktop_entry::exec_program)
+                .map(|p| format!(" (Exec was {p})"))
+                .unwrap_or_default();
+            eprintln!(
+                "wrote {} because {why}{previous}",
+                plan.entry_path.display()
+            );
+        }
+        linux_desktop_entry::EntryAction::UpToDate => {}
+        linux_desktop_entry::EntryAction::KeepUserEdited { program } => eprintln!(
+            "keeping the edited {} (Exec runs {program}); delete it to let the viewer \
+             write its own",
+            plan.entry_path.display()
+        ),
     }
 
     // Re-assert the association on every launch unless it already points at us.
@@ -262,6 +307,13 @@ fn register_url_scheme() -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// A regular file with an execute bit, following symlinks.
+#[cfg(target_os = "linux")]
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 /// True only when xdg already resolves the scheme to our entry.
@@ -567,6 +619,44 @@ fn extract_device_id(url: &str) -> Option<String> {
     None
 }
 
+/// Non-empty value of `key` in a deep link's query string. Quiet on a miss,
+/// unlike [`extract_session_id`]: callers here probe links that legitimately
+/// lack the key (VNC links carry no `session=`).
+fn query_param<'a>(url: &'a str, key: &str) -> Option<&'a str> {
+    let (_, query) = url.split_once('?')?;
+    query
+        .split('&')
+        .find_map(|pair| {
+            pair.split_once('=')
+                .filter(|(k, _)| *k == key)
+                .map(|(_, v)| v)
+        })
+        .filter(|v| !v.is_empty())
+}
+
+/// Label of a session window that was created for the same target as `url`
+/// but has not loaded far enough to register in `DeviceMap` / `SessionMap`.
+///
+/// A window is "pending" from `create_session_window` until its frontend
+/// applies the link (`clear_pending_deep_link`). Without this check two links
+/// for one device routed back to back both find empty maps and each build a
+/// window (#11753). Matches the same URL, the same device, or the same
+/// session — the same targets the registered-window dedupe uses.
+fn pending_window_for(url: &str, pending: &HashMap<String, String>) -> Option<String> {
+    let same = |key: &str, other: &str| match (query_param(url, key), query_param(other, key)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    };
+    pending
+        .iter()
+        .filter(|(_, other)| {
+            other.as_str() == url || same("device", other) || same("session", other)
+        })
+        .map(|(label, _)| label.clone())
+        // HashMap order is arbitrary; pick deterministically.
+        .min()
+}
+
 /// Called by the frontend to poll for a pending deep link URL.
 /// Returns the URL for the calling window without consuming it (retries safe).
 #[tauri::command]
@@ -614,6 +704,109 @@ fn unregister_session(
     session_map.retain(|_, entry| entry.window_label != window.label());
     let mut device_map = lock_or_recover(&devices.0, "device_map");
     device_map.retain(|_, label| label != window.label());
+}
+
+/// #12129: the session window is showing this desktop session. Closing the
+/// window sends End for it natively (`session_end`), so the hang-up is
+/// recorded even when the page is hung. Called again on a transport switch
+/// that mints a new session, which replaces the old one.
+#[tauri::command]
+fn arm_session_end(
+    window: tauri::WebviewWindow,
+    api_url: String,
+    access_token: String,
+    session_id: String,
+    state: tauri::State<'_, session_end::SessionEndState>,
+) -> Result<(), String> {
+    let label = window.label();
+    let checked = if !label.starts_with("session-") {
+        Err("only a session window has a session to end".to_string())
+    } else if access_token.is_empty() {
+        Err("empty access token".to_string())
+    } else {
+        session_end::end_url(&api_url, &session_id).map(|_| ())
+    };
+    if let Err(err) = checked {
+        // Never the token. Closing this window will end the session as a
+        // dropped connection.
+        eprintln!("Not arming the native session end for {label}: {err}");
+        return Err(err);
+    }
+    let armed = state.arm(
+        label,
+        session_end::EndTarget {
+            api_url,
+            access_token,
+            session_id,
+        },
+    );
+    if !armed {
+        eprintln!("Not arming the native session end for {label}: the window is closing");
+    }
+    Ok(())
+}
+
+/// #12129: the page has sent End for `session_id` itself, or no longer shows
+/// it. A newer session armed in the same window is left alone.
+#[tauri::command]
+fn disarm_session_end(
+    window: tauri::WebviewWindow,
+    session_id: String,
+    state: tauri::State<'_, session_end::SessionEndState>,
+) {
+    state.disarm(window.label(), &session_id);
+}
+
+/// #12129: a close request for a session window showing a live session is held
+/// until End has been sent (bounded by `session_end::END_TIMEOUT`), then the
+/// window is destroyed whatever the outcome.
+fn hold_close_to_end_session(app: &tauri::AppHandle, label: &str, api: &tauri::CloseRequestApi) {
+    let Some(state) = app.try_state::<session_end::SessionEndState>() else {
+        return;
+    };
+    match state.on_close_requested(label) {
+        session_end::CloseDecision::Proceed => {}
+        session_end::CloseDecision::AlreadyClosing => api.prevent_close(),
+        session_end::CloseDecision::EndFirst(target) => {
+            api.prevent_close();
+            // Lets a responsive page stop reconnecting while End is in flight.
+            // Best effort: a hung page simply never handles it.
+            let _ = app.emit_to(label, "session-window-closing", ());
+            let app = app.clone();
+            let label = label.to_string();
+            tauri::async_runtime::spawn(async move {
+                // Destroys the window when dropped, so even a panic while
+                // sending End cannot leave the close held forever.
+                let _destroy = DestroyWindowOnDrop { app, label };
+                session_end::send_end(&target).await;
+            });
+        }
+    }
+}
+
+/// #12129: finishes a held close by destroying the window. If that fails, the
+/// next close request goes ahead instead of being held again.
+struct DestroyWindowOnDrop {
+    app: tauri::AppHandle,
+    label: String,
+}
+
+impl Drop for DestroyWindowOnDrop {
+    fn drop(&mut self) {
+        let destroyed = match self.app.get_webview_window(&self.label) {
+            Some(window) => window.destroy().map_err(|e| e.to_string()),
+            None => Ok(()),
+        };
+        if let Err(err) = destroyed {
+            eprintln!(
+                "Failed to close session window {} after ending its session: {err}",
+                self.label
+            );
+            if let Some(state) = self.app.try_state::<session_end::SessionEndState>() {
+                state.close_failed(&self.label);
+            }
+        }
+    }
 }
 
 /// Called by DesktopViewer when the device id is known.
@@ -791,6 +984,22 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
         }
     }
 
+    // A window created for this device/session moments ago has not registered
+    // yet, so the maps above miss it. Focus it rather than build a second
+    // window for one connect (#11753).
+    let pending_label = app.try_state::<DeepLinkState>().and_then(|state| {
+        let links = lock_or_recover(&state.0, "deep_link_state");
+        pending_window_for(&url, &links)
+    }); // lock released here
+    if let Some(label) = pending_label {
+        if let Some(window) = app.get_webview_window(&label) {
+            if let Err(err) = window.set_focus() {
+                eprintln!("Failed to focus pending session window {}: {}", label, err);
+            }
+            return;
+        }
+    }
+
     // Fallback: dedup by session id (covers older web builds and edge cases).
     if let Some(session_id) = extract_session_id(&url) {
         let existing_label = {
@@ -897,7 +1106,12 @@ fn create_session_window(app: &tauri::AppHandle, url: String) -> bool {
         .inner_size(1280.0, 800.0)
         .build()
     {
-        Ok(_) => {
+        Ok(_window) => {
+            // WebKitGTK ships with WebRTC switched off, and a service-mode
+            // agent accepts nothing else (#9557).
+            #[cfg(target_os = "linux")]
+            linux_webrtc::enable(&_window);
+
             // A real session took over — retire the anchor window. Hidden, not
             // closed: it is still the process anchor. Failure is cosmetic (the
             // idle card lingers beside the session) and cannot strand the exit
@@ -1374,6 +1588,8 @@ pub fn run() {
             clear_pending_deep_link,
             register_session,
             unregister_session,
+            arm_session_end,
+            disarm_session_end,
             register_device,
             update_session_hostname,
             apply_pending_update,
@@ -1418,6 +1634,11 @@ pub fn run() {
     // down its cross-thread (async-queued) path, deferring build() to a clean tick.
     // This mirrors the macOS on_open_url handler (search `on_open_url`, in the
     // .setup() closure below), which already does this.
+    //
+    // This callback is the ONLY route for a link reaching a running viewer on
+    // Windows/Linux. The plugin is built without its `deep-link` feature, which
+    // would also forward the argv to on_open_url and route each link twice —
+    // two windows per click (#11753; see Cargo.toml).
     #[cfg(desktop)]
     {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -1458,6 +1679,7 @@ pub fn run() {
             app.manage(DeepLinkState(Mutex::new(HashMap::new())));
             app.manage(SessionMap(Mutex::new(HashMap::new())));
             app.manage(DeviceMap(Mutex::new(HashMap::new())));
+            app.manage(session_end::SessionEndState::default());
             app.manage(WindowCounter(Mutex::new(0)));
             app.manage(PendingUpdate(Mutex::new(None)));
 
@@ -1507,6 +1729,9 @@ pub fn run() {
 
             let app_handle = app.handle().clone();
             // Listen for deep link events when the app is already running.
+            // macOS only in practice: LaunchServices hands a running app the
+            // URL as an Apple event. On Windows/Linux a link arrives as a second
+            // launch, handled by the single-instance callback above (#11753).
             // IMPORTANT: on macOS, on_open_url fires on the main thread.
             // run_on_main_thread may execute synchronously when already on
             // the main thread, which means route_deep_link → build() would
@@ -1544,7 +1769,13 @@ pub fn run() {
     app.run(|app_handle, event| {
         match event {
             tauri::RunEvent::WindowEvent { label, event, .. } => {
+                if let WindowEvent::CloseRequested { api, .. } = &event {
+                    hold_close_to_end_session(app_handle, &label, api);
+                }
                 if let WindowEvent::Destroyed = event {
+                    if let Some(state) = app_handle.try_state::<session_end::SessionEndState>() {
+                        state.forget(&label);
+                    }
                     if let Some(sessions) = app_handle.try_state::<SessionMap>() {
                         let mut map = lock_or_recover(&sessions.0, "session_map");
                         map.retain(|_, entry| entry.window_label != label);
@@ -1595,6 +1826,116 @@ pub fn run() {
 mod tests {
     use super::*;
 
+    fn no_files(_: &Path) -> bool {
+        false
+    }
+
+    /// #12550: an extracted AppImage (no `$APPIMAGE`) must register its
+    /// `AppRun`, not the raw `usr/bin` binary. Launched directly, the binary
+    /// runs from whatever directory the desktop picks and WebKit cannot find
+    /// its helper processes.
+    #[test]
+    fn resolve_launcher_path_uses_apprun_for_an_extracted_appimage() {
+        let exe = PathBuf::from("/home/u/squashfs-root/usr/bin/breeze-viewer");
+        let has_apprun = |p: &Path| p == Path::new("/home/u/squashfs-root/AppRun");
+        assert_eq!(
+            resolve_launcher_path(None, Some(&exe), &has_apprun),
+            Some(PathBuf::from("/home/u/squashfs-root/AppRun"))
+        );
+        // A mounted AppImage has an AppRun too, but that mount is ephemeral:
+        // `$APPIMAGE` still wins.
+        let mounted = PathBuf::from("/tmp/.mount_abc/usr/bin/breeze-viewer");
+        let mount_apprun = |p: &Path| p == Path::new("/tmp/.mount_abc/AppRun");
+        assert_eq!(
+            resolve_launcher_path(Some("/home/u/b.AppImage"), Some(&mounted), &mount_apprun),
+            Some(PathBuf::from("/home/u/b.AppImage"))
+        );
+        // Not an AppDir: the executable itself, as before.
+        assert_eq!(
+            resolve_launcher_path(None, Some(&exe), &no_files),
+            Some(exe.clone())
+        );
+    }
+
+    /// The shipped entry, byte for byte. `entry_action` recognises its own
+    /// entries by regenerating them, so any change to this template makes every
+    /// entry already on a user's disk look hand-edited: they would then be kept
+    /// instead of repointed. Change it only together with a way to recognise
+    /// the old text.
+    #[test]
+    fn desktop_entry_template_is_pinned() {
+        assert_eq!(
+            desktop_entry_contents("\"/x\""),
+            "[Desktop Entry]\nType=Application\nName=Breeze Viewer\n\
+             Comment=Breeze remote desktop viewer\nExec=\"/x\" %u\nTerminal=false\n\
+             NoDisplay=true\nStartupNotify=true\nStartupWMClass=breeze-viewer\n\
+             Categories=Network;RemoteAccess;\nMimeType=x-scheme-handler/breeze;\n"
+        );
+    }
+
+    /// The real generator and the real decision, together: the entry 0.130.0
+    /// wrote for an extracted AppImage is repointed at AppRun, and the entry
+    /// this install writes is then left alone.
+    #[test]
+    fn real_entries_heal_then_settle() {
+        let regenerate =
+            |launcher: &str| escape_desktop_exec(launcher).map(|q| desktop_entry_contents(&q));
+        let exe = Path::new("/home/u/My Apps/squashfs-root/usr/bin/breeze-viewer");
+        let apprun = Path::new("/home/u/My Apps/squashfs-root/AppRun");
+        let executable = |p: &Path| p == exe || p == apprun;
+        let plan = linux_registration_plan(None, Some(exe), None, Some("/home/u"), &executable)
+            .expect("plan");
+        let old = regenerate(&exe.to_string_lossy()).unwrap();
+        assert_eq!(
+            linux_desktop_entry::entry_action(Some(&old), &plan.contents, &regenerate, &executable),
+            linux_desktop_entry::EntryAction::Write(
+                linux_desktop_entry::WriteReason::OursForAnotherLauncher
+            )
+        );
+        assert_eq!(
+            linux_desktop_entry::entry_action(
+                Some(&plan.contents),
+                &plan.contents,
+                &regenerate,
+                &executable
+            ),
+            linux_desktop_entry::EntryAction::UpToDate
+        );
+        // The plan forwards the probe: Exec= is the AppRun, not the binary.
+        assert!(
+            plan.contents
+                .contains("Exec=\"/home/u/My Apps/squashfs-root/AppRun\" %u\n"),
+            "{}",
+            plan.contents
+        );
+    }
+
+    /// The ownership rule in `linux_desktop_entry::entry_action` regenerates an
+    /// entry from the program its `Exec=` names and compares. That only works
+    /// if parsing undoes `escape_desktop_exec` exactly, for every path shape the
+    /// generator accepts.
+    #[test]
+    fn generated_entries_round_trip_through_exec_program() {
+        for path in [
+            "/home/u/squashfs-root/usr/bin/breeze-viewer",
+            "/home/u/My Apps/breeze.AppImage",
+            "/home/u/Téléchargements/breeze.AppImage",
+            "/home/u/a$b`c\"d",
+            "/home/u/breeze%20viewer.AppImage",
+        ] {
+            let contents = desktop_entry_contents(&escape_desktop_exec(path).unwrap());
+            assert_eq!(
+                linux_desktop_entry::exec_program(&contents).as_deref(),
+                Some(path),
+                "{contents}"
+            );
+            assert!(
+                linux_desktop_entry::claims_breeze_scheme(&contents),
+                "{contents}"
+            );
+        }
+    }
+
     /// `$APPIMAGE` must win over `current_exe()`. Inside an AppImage the latter
     /// is the ephemeral squashfs mount, so registering it produces a handler
     /// that breaks the moment the process exits.
@@ -1602,7 +1943,11 @@ mod tests {
     fn resolve_launcher_path_prefers_appimage_over_current_exe() {
         let exe = PathBuf::from("/tmp/.mount_abc123/usr/bin/breeze-viewer");
         assert_eq!(
-            resolve_launcher_path(Some("/home/u/breeze-viewer-linux.AppImage"), Some(&exe)),
+            resolve_launcher_path(
+                Some("/home/u/breeze-viewer-linux.AppImage"),
+                Some(&exe),
+                &no_files
+            ),
             Some(PathBuf::from("/home/u/breeze-viewer-linux.AppImage"))
         );
     }
@@ -1613,24 +1958,24 @@ mod tests {
         // Unset, empty, and whitespace-only $APPIMAGE all fall back to the exe.
         for env in [None, Some(""), Some("   ")] {
             assert_eq!(
-                resolve_launcher_path(env, Some(&exe)),
+                resolve_launcher_path(env, Some(&exe), &no_files),
                 Some(exe.clone()),
                 "APPIMAGE={env:?}"
             );
         }
         // Relative paths are useless in Exec= — reject rather than half-register.
         assert_eq!(
-            resolve_launcher_path(Some("./breeze.AppImage"), Some(&exe)),
+            resolve_launcher_path(Some("./breeze.AppImage"), Some(&exe), &no_files),
             None
         );
         assert_eq!(
-            resolve_launcher_path(None, Some(Path::new("breeze-viewer"))),
+            resolve_launcher_path(None, Some(Path::new("breeze-viewer")), &no_files),
             None
         );
-        assert_eq!(resolve_launcher_path(None, None), None);
+        assert_eq!(resolve_launcher_path(None, None, &no_files), None);
         // A valid $APPIMAGE stands alone — current_exe() is never consulted.
         assert_eq!(
-            resolve_launcher_path(Some("/opt/breeze.AppImage"), None),
+            resolve_launcher_path(Some("/opt/breeze.AppImage"), None, &no_files),
             Some(PathBuf::from("/opt/breeze.AppImage"))
         );
     }
@@ -1703,6 +2048,7 @@ mod tests {
             Some(&exe),
             None,
             Some("/home/u"),
+            &no_files,
         )
         .expect("plan");
 
@@ -1725,9 +2071,14 @@ mod tests {
             plan.entry_name
         );
         // XDG_DATA_HOME takes precedence when set.
-        let via_xdg =
-            linux_registration_plan(Some("/opt/b.AppImage"), None, Some("/xdg"), Some("/home/u"))
-                .expect("plan");
+        let via_xdg = linux_registration_plan(
+            Some("/opt/b.AppImage"),
+            None,
+            Some("/xdg"),
+            Some("/home/u"),
+            &no_files,
+        )
+        .expect("plan");
         assert_eq!(via_xdg.dir, PathBuf::from("/xdg/applications"));
     }
 
@@ -1735,18 +2086,26 @@ mod tests {
     fn linux_registration_plan_reports_why_it_gave_up() {
         // Relative launcher, unrepresentable launcher, and no home directory —
         // each aborts with a reason the idle card can show the user.
+        assert!(linux_registration_plan(
+            Some("./rel.AppImage"),
+            None,
+            None,
+            Some("/home/u"),
+            &no_files
+        )
+        .unwrap_err()
+        .contains("launcher path"));
+        assert!(linux_registration_plan(
+            Some("/home/u/a\nb"),
+            None,
+            None,
+            Some("/home/u"),
+            &no_files
+        )
+        .unwrap_err()
+        .contains("desktop entry"));
         assert!(
-            linux_registration_plan(Some("./rel.AppImage"), None, None, Some("/home/u"))
-                .unwrap_err()
-                .contains("launcher path")
-        );
-        assert!(
-            linux_registration_plan(Some("/home/u/a\nb"), None, None, Some("/home/u"))
-                .unwrap_err()
-                .contains("desktop entry")
-        );
-        assert!(
-            linux_registration_plan(Some("/opt/b.AppImage"), None, None, None)
+            linux_registration_plan(Some("/opt/b.AppImage"), None, None, None, &no_files)
                 .unwrap_err()
                 .contains("XDG")
         );
@@ -1993,5 +2352,75 @@ mod tests {
             "breeze://connect?session=s&code={huge_code}&api=https%3A%2F%2Fapi.example.com"
         );
         assert!(validate_deep_link(&url).is_err());
+    }
+
+    /// #11753: with single-instance's `deep-link` feature on, a second launch's
+    /// argv is forwarded to the deep-link plugin (→ `on_open_url` →
+    /// `route_deep_link`) on Windows/Linux *and* passed to our callback, which
+    /// routes it again — one click, two windows. The callback is the one path
+    /// for a running instance, so the feature must stay off.
+    #[test]
+    fn single_instance_does_not_forward_to_deep_link_plugin() {
+        let manifest = include_str!("../Cargo.toml");
+        let dep = manifest
+            .lines()
+            .find(|l| l.trim_start().starts_with("tauri-plugin-single-instance"))
+            .expect("tauri-plugin-single-instance dependency line");
+        assert!(
+            !dep.contains("deep-link"),
+            "single-instance must not enable `deep-link` (routes every link twice): {dep}"
+        );
+    }
+
+    fn pending(entries: &[(&str, &str)]) -> HashMap<String, String> {
+        entries
+            .iter()
+            .map(|(label, url)| (label.to_string(), url.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn pending_window_for_matches_a_window_still_loading_the_same_target() {
+        let map = pending(&[
+            ("session-1", "breeze://connect?session=s1&code=c1&device=d1"),
+            ("session-2", "breeze://vnc?tunnel=t2&device=d2&code=c2"),
+        ]);
+        // The same link delivered twice (the #11753 double route).
+        assert_eq!(
+            pending_window_for("breeze://connect?session=s1&code=c1&device=d1", &map).as_deref(),
+            Some("session-1")
+        );
+        // A second session minted for the same device (a double click).
+        assert_eq!(
+            pending_window_for("breeze://connect?session=s9&code=c9&device=d1", &map).as_deref(),
+            Some("session-1")
+        );
+        // Same session, no device param (older web builds).
+        assert_eq!(
+            pending_window_for("breeze://connect?session=s1&code=other", &map).as_deref(),
+            Some("session-1")
+        );
+        // Same device via the VNC path.
+        assert_eq!(
+            pending_window_for("breeze://vnc?tunnel=t3&device=d2&code=c3", &map).as_deref(),
+            Some("session-2")
+        );
+    }
+
+    #[test]
+    fn pending_window_for_ignores_other_targets() {
+        let map = pending(&[("session-1", "breeze://connect?session=s1&code=c1&device=d1")]);
+        assert_eq!(
+            pending_window_for("breeze://connect?session=s2&code=c2&device=d2", &map),
+            None
+        );
+        assert_eq!(
+            pending_window_for("breeze://connect?session=s2&code=c2", &map),
+            None
+        );
+        assert_eq!(
+            pending_window_for("breeze://connect?session=s1&code=c1", &pending(&[])),
+            None
+        );
     }
 }

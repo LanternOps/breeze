@@ -25,6 +25,8 @@ import {
   reserveHuntressWebhookMessage,
 } from '../services/huntressWebhookReplay';
 import { getRedis } from '../services/redis';
+import { getTrustedClientIp, rateLimitIpKey } from '../services/clientIp';
+import { rateLimiter } from '../services/rate-limit';
 import { ensureBuiltinPackage } from '../services/builtinDeploymentPackages';
 import { decryptForColumn, encryptSecret } from '../services/secretCrypto';
 import { writeRouteAudit } from '../services/auditEvents';
@@ -32,8 +34,23 @@ import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/pe
 import { captureException } from '../services/sentry';
 import { escapeLike } from '../utils/sql';
 import { offlineStatusSqlList, resolvedStatusSqlList } from '../services/huntressConstants';
-import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
+import {
+  canManagePartnerWidePolicies,
+  PARTNER_WIDE_WRITE_DENIED_MESSAGE,
+  PartnerWideWriteDeniedError,
+} from '../services/partnerWideAccess';
 import { UUID_REGEX } from '../utils/uuid';
+import {
+  activeIntegrationIds,
+  disconnectHuntressIntegration,
+  findReconnectableHuntressIntegration,
+  writeOrActiveIndexConflict,
+} from '../services/securityIntegrationDisconnect';
+
+const HUNTRESS_DISCONNECTED_DURING_SAVE =
+  'Huntress was disconnected while this change was being saved. Connect it again to make changes.';
+const HUNTRESS_CONNECTED_CONCURRENTLY =
+  'Huntress was connected by another request at the same time. Reload to see the saved integration.';
 
 import { isUnassignedPoolOrgType, PROTECTED_ORG_ERROR } from '../services/unassignedPool/orgType';
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -178,7 +195,7 @@ async function resolveWebhookIntegration(params: {
     webhookSecretEncrypted: string | null;
     isActive: boolean;
   }
-  | { error: string; status: 404 | 409 }
+  | { error: string; status: 404 | 409; reason: 'not_found' | 'account_mismatch' | 'ambiguous' }
 > {
   if (params.integrationId) {
     const row = await runWithSystemDbAccess(async () => {
@@ -196,25 +213,26 @@ async function resolveWebhookIntegration(params: {
       return row ?? null;
     });
     if (!row || !row.isActive) {
-      return { error: 'No active Huntress integration found for webhook payload', status: 404 };
+      return { error: 'No active Huntress integration found for webhook payload', status: 404, reason: 'not_found' };
     }
     if (row.accountId && params.accountId && row.accountId !== params.accountId) {
-      return { error: 'Webhook account does not match the selected Huntress integration', status: 409 };
+      return { error: 'Webhook account does not match the selected Huntress integration', status: 409, reason: 'account_mismatch' };
     }
     return row;
   }
 
   if (!params.accountId) {
-    return { error: 'No active Huntress integration found for webhook payload', status: 404 };
+    return { error: 'No active Huntress integration found for webhook payload', status: 404, reason: 'not_found' };
   }
   const lookup = await findHuntressIntegrationByAccount(params.accountId);
   if (lookup.status === 'none') {
-    return { error: 'No active Huntress integration found for webhook payload', status: 404 };
+    return { error: 'No active Huntress integration found for webhook payload', status: 404, reason: 'not_found' };
   }
   if (lookup.status === 'ambiguous') {
     return {
       error: 'Multiple active Huntress integrations match this account. Provide integrationId in the query string or x-huntress-integration-id header.',
-      status: 409
+      status: 409,
+      reason: 'ambiguous',
     };
   }
   return { ...lookup.integration, isActive: true };
@@ -235,7 +253,20 @@ function isHuntressTestDelivery(payload: unknown): boolean {
 }
 
 // Public webhook receiver (no user auth). Signature verification applied when webhook secret is configured.
+// Every delivery is metered per source address before the body is read or an
+// integration is looked up, and every failure before the signature verifies
+// gets the same 401; the reason is logged for the operator.
 huntressRoutes.post('/webhook', async (c) => {
+  const ip = getTrustedClientIp(c, 'unknown');
+  const rate = await rateLimiter(getRedis(), `huntress-webhook:${rateLimitIpKey(ip)}`, 600, 60);
+  if (!rate.allowed) {
+    c.header('Retry-After', '60');
+    return c.body(null, 429);
+  }
+  const refuse = (reason: string, detail?: string) => {
+    console.warn('[huntress] Webhook authentication refused', detail ? { reason, detail } : { reason });
+    return c.json({ error: 'Webhook authentication failed' }, 401);
+  };
   const rawBody = await c.req.text();
   let payload: unknown = {};
   try {
@@ -251,6 +282,9 @@ huntressRoutes.post('/webhook', async (c) => {
       ? String((payload as Record<string, unknown>).integrationId)
       : null);
   const accountId = c.req.header('x-huntress-account-id') ?? extractHuntressWebhookAccountId(payload);
+  if (accountId !== null && accountId !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(accountId)) {
+    return refuse('invalid_account_id');
+  }
 
   const integration = await resolveWebhookIntegration({
     integrationId: integrationId && integrationId !== 'undefined' && UUID_REGEX.test(integrationId)
@@ -259,17 +293,17 @@ huntressRoutes.post('/webhook', async (c) => {
     accountId,
   });
   if ('error' in integration) {
-    return c.json({ error: integration.error }, integration.status);
+    return refuse('integration_unavailable', integration.reason);
   }
 
   // Webhook signature verification is mandatory. Reject if no secret is configured.
   if (!integration.webhookSecretEncrypted) {
-    return c.json({ error: 'Webhook secret not configured for this integration. Configure a webhook secret to enable webhook ingestion.' }, 403);
+    return refuse('secret_absent');
   }
 
   const webhookSecret = decryptForColumn('huntress_integrations', 'webhook_secret_encrypted', integration.webhookSecretEncrypted);
   if (!webhookSecret) {
-    return c.json({ error: 'Webhook secret is not configured correctly' }, 401);
+    return refuse('secret_unreadable');
   }
 
   // Standard Webhooks (what Huntress sends, via Svix) or the legacy
@@ -280,15 +314,16 @@ huntressRoutes.post('/webhook', async (c) => {
     header: (name) => c.req.header(name),
   });
   if (!signatureCheck.ok) {
-    // The 401 body is all Huntress's delivery log shows; this line is the
-    // self-hoster's side. Never log the secret or the signature itself.
+    // The 401 body is the same generic refusal as every other pre-verification
+    // failure; this line is the self-hoster's diagnostic. Never log the secret
+    // or the signature itself.
     const secretFormat = webhookSecret.trim().startsWith('whsec_')
       ? 'whsec_-prefixed'
       : 'no whsec_ prefix (used as raw bytes)';
     console.warn(
       `[huntress] Webhook signature rejected integration=${integration.id} scheme=${signatureCheck.scheme} secret=${secretFormat}: ${signatureCheck.error}`
     );
-    return c.json({ error: signatureCheck.error }, 401);
+    return refuse('signature_invalid');
   }
 
   // Huntress's "Send Test" (body `{"event_type":"test.event",...}`) proves
@@ -422,18 +457,46 @@ huntressRoutes.post(
     const partnerResult = requirePartnerManager(auth, body.partnerId ?? requestedPartnerId(c));
     if ('error' in partnerResult) return c.json({ error: partnerResult.error }, partnerResult.status);
 
-    const [existing] = await db
-      .select()
+    // Turning the integration off goes through DELETE /integration, which also
+    // clears the stored secrets. An inactive row that kept them would be a
+    // disconnected integration that still holds usable secrets (#12691).
+    if (body.isActive === false) {
+      return c.json({ error: 'To disconnect Huntress, use DELETE /huntress/integration' }, 400);
+    }
+
+    // An edit keeps the stored secrets it is not given, so it must not act on a
+    // row a disconnect cleared after this request read it. Lock the active row
+    // for the rest of the request (a disconnect waits for it, or has already
+    // committed and the row is no longer active). An edit that saw the row active and then
+    // lost it answers 409 instead of writing the old secrets back (#12691).
+    const [seen] = await db
+      .select({ id: huntressIntegrations.id })
       .from(huntressIntegrations)
       .where(and(
         eq(huntressIntegrations.partnerId, partnerResult.partnerId),
         eq(huntressIntegrations.isActive, true)
       ))
       .limit(1);
+    const [existing] = seen
+      ? await db
+        .select()
+        .from(huntressIntegrations)
+        .where(and(eq(huntressIntegrations.id, seen.id), eq(huntressIntegrations.isActive, true)))
+        .for('no key update')
+      : [];
+    if (seen && !existing) {
+      return c.json({ error: HUNTRESS_DISCONNECTED_DURING_SAVE }, 409);
+    }
 
     if (!existing && !body.apiKey) {
       return c.json({ error: 'apiKey is required when creating a Huntress integration' }, 400);
     }
+
+    // Reconnect: with no active integration, reactivate the partner's most
+    // recently disconnected row so its history and org mappings stay attached
+    // (#12691). `existing` stays undefined, so the payload below is built like a
+    // first connect and no secret stored on the old row is carried over.
+    const reconnectTarget = existing ? null : await findReconnectableHuntressIntegration(partnerResult.partnerId);
 
     const apiKeyEncrypted = body.apiKey
       ? encryptSecret(body.apiKey)
@@ -462,50 +525,59 @@ huntressRoutes.post(
       accountKeyEncrypted,
       apiBaseUrl: body.apiBaseUrl ?? existing?.apiBaseUrl ?? 'https://api.huntress.io/v1',
       webhookSecretEncrypted,
-      isActive: body.isActive ?? existing?.isActive ?? true,
+      isActive: true,
       updatedAt: new Date(),
     };
 
-    const [integration] = existing
-      ? await db
+    const returningColumns = {
+      id: huntressIntegrations.id,
+      partnerId: huntressIntegrations.partnerId,
+      name: huntressIntegrations.name,
+      accountId: huntressIntegrations.accountId,
+      apiBaseUrl: huntressIntegrations.apiBaseUrl,
+      isActive: huntressIntegrations.isActive,
+      lastSyncAt: huntressIntegrations.lastSyncAt,
+      lastSyncStatus: huntressIntegrations.lastSyncStatus,
+      lastSyncError: huntressIntegrations.lastSyncError,
+      createdAt: huntressIntegrations.createdAt,
+      updatedAt: huntressIntegrations.updatedAt,
+    };
+
+    const saved = await writeOrActiveIndexConflict('huntress_integrations_partner_active_idx', () => existing
+      ? db
         .update(huntressIntegrations)
         .set(payload)
-        .where(eq(huntressIntegrations.id, existing.id))
-        .returning({
-          id: huntressIntegrations.id,
-          partnerId: huntressIntegrations.partnerId,
-          name: huntressIntegrations.name,
-          accountId: huntressIntegrations.accountId,
-          apiBaseUrl: huntressIntegrations.apiBaseUrl,
-          isActive: huntressIntegrations.isActive,
-          lastSyncAt: huntressIntegrations.lastSyncAt,
-          lastSyncStatus: huntressIntegrations.lastSyncStatus,
-          lastSyncError: huntressIntegrations.lastSyncError,
-          createdAt: huntressIntegrations.createdAt,
-          updatedAt: huntressIntegrations.updatedAt,
-        })
-      : await db
+        .where(and(eq(huntressIntegrations.id, existing.id), eq(huntressIntegrations.isActive, true)))
+        .returning(returningColumns)
+      : reconnectTarget
+      ? db
+        .update(huntressIntegrations)
+        .set({ ...payload, lastSyncStatus: null, lastSyncError: null })
+        .where(and(
+          eq(huntressIntegrations.id, reconnectTarget.id),
+          eq(huntressIntegrations.partnerId, partnerResult.partnerId),
+          eq(huntressIntegrations.isActive, false)
+        ))
+        .returning(returningColumns)
+      : db
         .insert(huntressIntegrations)
         .values({
           ...payload,
           createdBy: auth.user.id,
           createdAt: new Date(),
         })
-        .returning({
-          id: huntressIntegrations.id,
-          partnerId: huntressIntegrations.partnerId,
-          name: huntressIntegrations.name,
-          accountId: huntressIntegrations.accountId,
-          apiBaseUrl: huntressIntegrations.apiBaseUrl,
-          isActive: huntressIntegrations.isActive,
-          lastSyncAt: huntressIntegrations.lastSyncAt,
-          lastSyncStatus: huntressIntegrations.lastSyncStatus,
-          lastSyncError: huntressIntegrations.lastSyncError,
-          createdAt: huntressIntegrations.createdAt,
-          updatedAt: huntressIntegrations.updatedAt,
-        });
+        .returning(returningColumns));
+    if (saved === 'conflict') {
+      return c.json({ error: HUNTRESS_CONNECTED_CONCURRENTLY }, 409);
+    }
 
+    const [integration] = saved;
     if (!integration) {
+      // An edit holds the row lock, so it cannot lose the row here; the check
+      // stays as a guard. A reconnect finds no row when a concurrent reconnect
+      // reactivated it first.
+      if (existing) return c.json({ error: HUNTRESS_DISCONNECTED_DURING_SAVE }, 409);
+      if (reconnectTarget) return c.json({ error: HUNTRESS_CONNECTED_CONCURRENTLY }, 409);
       return c.json({ error: 'Failed to persist Huntress integration' }, 500);
     }
 
@@ -532,7 +604,7 @@ huntressRoutes.post(
 
     writeRouteAudit(c, {
       orgId: null,
-      action: existing ? 'huntress.integration.update' : 'huntress.integration.create',
+      action: existing ? 'huntress.integration.update' : reconnectTarget ? 'huntress.integration.reconnect' : 'huntress.integration.create',
       resourceType: 'huntress_integration',
       resourceId: integration.id,
       resourceName: integration.name,
@@ -551,6 +623,53 @@ huntressRoutes.post(
       syncJobId,
       ...(syncWarning ? { syncWarning } : {}),
     }, existing ? 200 : 201);
+  }
+);
+
+// DELETE /integration — disconnect (#12691). Same gate as connecting: partner
+// scope (or system with partnerId), organizations.write, MFA, full partner org
+// access. Soft: the row and its synced history stay; it goes inactive and its
+// API key, account key and webhook secret are cleared, so the webhook receiver
+// refuses its deliveries.
+const integrationDisconnectQuerySchema = z.object({
+  partnerId: z.string().guid().optional(),
+});
+
+huntressRoutes.delete(
+  '/integration',
+  requireScope('partner', 'system'),
+  requirePermission(PERMISSIONS.ORGS_WRITE.resource, PERMISSIONS.ORGS_WRITE.action),
+  requireMfa(),
+  zValidator('query', integrationDisconnectQuerySchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const query = c.req.valid('query');
+    const partnerResult = requirePartnerManager(auth, query.partnerId);
+    if ('error' in partnerResult) return c.json({ error: partnerResult.error }, partnerResult.status);
+
+    // The service checks the same capability before it writes; its refusal
+    // is thrown before any statement runs, so it is answered here as 403.
+    let integration: Awaited<ReturnType<typeof disconnectHuntressIntegration>>;
+    try {
+      integration = await disconnectHuntressIntegration(auth, partnerResult.partnerId);
+    } catch (error) {
+      if (error instanceof PartnerWideWriteDeniedError) return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
+      throw error;
+    }
+    if (!integration) {
+      return c.json({ error: 'No connected Huntress integration' }, 404);
+    }
+
+    writeRouteAudit(c, {
+      orgId: null,
+      action: 'huntress.integration.disconnect',
+      resourceType: 'huntress_integration',
+      resourceId: integration.id,
+      resourceName: integration.name,
+      details: { partnerId: integration.partnerId },
+    });
+
+    return c.json({ success: true, data: { id: integration.id, isActive: false } });
   }
 );
 
@@ -963,10 +1082,8 @@ huntressRoutes.get(
       const integrations = await db
         .select({ id: huntressIntegrations.id })
         .from(huntressIntegrations)
-        .where(and(
-          eq(huntressIntegrations.partnerId, partnerResult.partnerId),
-          eq(huntressIntegrations.isActive, true)
-        ));
+        // Disconnected integrations included: their incidents stay readable (#12691).
+        .where(eq(huntressIntegrations.partnerId, partnerResult.partnerId));
       const integrationIds = integrations.map((integration) => integration.id);
       if (integrationIds.length === 0) {
         return c.json({ data: [], total: 0, limit, offset });
@@ -1051,8 +1168,9 @@ huntressRoutes.get(
           .where(where),
       ]);
 
+      const activeIds = await activeIntegrationIds('huntress', rows.map((row) => row.integrationId));
       return c.json({
-        data: rows,
+        data: rows.map((row) => ({ ...row, integrationDisconnected: !activeIds.has(row.integrationId) })),
         total: Number(countRow?.count ?? 0),
         limit,
         offset,

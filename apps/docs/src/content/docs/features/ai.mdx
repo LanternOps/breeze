@@ -74,7 +74,7 @@ The assistant and background agents can author a script mid-conversation, have i
 `manage_monitors` supports `get` only. Its retired `create`, `update`, and `delete` actions return guidance without approval or write permission. Author network checks with `manage_monitor_definitions` using kind `network_check`; retire unconverted checks through the conversion ledger to preserve history.
 
 <Aside>
-  Tier classification is action-level, not tool-level. For example, `disk_cleanup` is Tier 1 when previewing and Tier 3 when executing. `system_cleanup` follows the same split — reading a run's status is Tier 1, listing the OS-native cleaners a device offers asks the device live and is Tier 2, running them or cancelling a running run is Tier 3; `analyze_disk_usage` and `analyze_boot_performance` read stored data at Tier 1, and only a fresh scan (`refresh`) or collection (`triggerCollection`) from the device is Tier 2; `manage_alerts` is Tier 1 for list/get and Tier 2 for acknowledge/resolve. `execute_command` resolves per `commandType`: `list_processes`, `file_list`, and `event_logs_list` are Tier 2; `list_services` and `event_logs_query` stay Tier 3 despite being reads, because they can return unredacted credential- or PII-bearing content (service binary paths, raw event-log messages); mutating types and `file_read` are Tier 3 too. `collect_evidence` is Tier 2 when it collects logs, processes or connections, and Tier 3 as soon as the request includes a screenshot (it is listed under Tier 3 because the unqualified call is checked at the stricter level). The AI resolves the tier for each specific action at runtime. Within Tier 2, strictly read-only entries — the `execute_command` types above, `file_operations` (list), `manage_services` (list), `manage_processes` (list), `manage_scheduled_tasks` (list), `system_cleanup` (list), a fresh `analyze_disk_usage` or `analyze_boot_performance` read, and the single-purpose get/list/search catalog, contract, invoice, and quote tools — auto-execute (with the audit-trail entry) under **every** approval mode, including the default per-step mode. Tier-2 *mutations* still take a lightweight inline confirmation under per-step approval, and a paused session always confirms everything Tier 2 and above.
+  Tier classification is action-level, not tool-level. For example, `disk_cleanup` is Tier 1 when previewing and Tier 3 when executing. `system_cleanup` follows the same split — reading a run's status is Tier 1, listing the OS-native cleaners a device offers asks the device live and is Tier 2, running them or cancelling a running run is Tier 3; `analyze_disk_usage` and `analyze_boot_performance` read stored data at Tier 1, and only a fresh scan (`refresh`) or collection (`triggerCollection`) from the device is Tier 2; `manage_alerts` is Tier 1 for list/get and Tier 2 for acknowledge/resolve. `execute_command` resolves per `commandType`: `list_processes`, `file_list`, and `event_logs_list` are Tier 2; `list_services` and `event_logs_query` stay Tier 3 despite being reads, because they can return unredacted credential- or PII-bearing content (service binary paths, raw event-log messages); mutating types and `file_read` are Tier 3 too. `collect_evidence` is Tier 2 when it collects logs, processes or connections, and Tier 3 as soon as the request includes a screenshot (it is listed under Tier 3 because the unqualified call is checked at the stricter level). The AI resolves the tier for each specific action at runtime. Within Tier 2, strictly read-only entries — the `execute_command` types above, `file_operations` (list), `manage_services` (list), `manage_processes` (list), `manage_scheduled_tasks` (list), `system_cleanup` (list), a fresh `analyze_disk_usage` or `analyze_boot_performance` read, and the single-purpose get/list/search catalog, contract, invoice, and quote tools — auto-execute (with the audit-trail entry) under **every** approval mode, including the default per-step mode. Tier-2 *mutations* still take a lightweight inline confirmation under per-step approval, except saving a device note (`set_device_context`), which runs without one unless the session is paused, a plan is running, or a limit is reached: 10 notes per conversation; a device that already has 8 active notes, or 5 notes saved in the last 24 hours; details larger than 200 characters; or an expiry longer than 30 days. A note saved this way expires after 30 days, or sooner if it says so. Past a limit the note asks for confirmation as usual, and a confirmed note has none of these limits. A paused session always confirms everything Tier 2 and above.
 </Aside>
 
 <Aside type="note">
@@ -93,6 +93,8 @@ When the AI proposes a Tier 3 action, it enters a **pending** state and waits fo
 Routine device work is supervised: running commands and scripts, file and registry operations, starting/stopping services, killing processes, installing patches, disk cleanup, agent upgrades, triggering backups, and policy, deployment, monitor, group, and automation changes.
 
 The chat approval card offers a plain **Approve** / **Deny**. Approving is gated on your **own** permissions for the underlying action — if your role lets you do the operation by hand, you can approve the AI doing it; no second person is involved. The request is still stored durably and the execution is written to the audit trail, marked as a self-approval. A supervised request raised in chat waits for your decision for the [approval timeout](#approval-timeout) — 5 minutes unless your partner or organization has changed it.
+
+Each card says what approving does (v0.131.0). A patch install card names the patches and the device. A ticket action card says whether the requester sees the change or is emailed. An action that has no plain-language summary of its own shows a generic line naming the tool and action, and asks you to check its arguments before approving. Cards filed before v0.131.0 keep the text they were filed with.
 
 <Aside type="note">
   If your partner enforces an authentication-assurance floor, approving a supervised action prompts the corresponding step-up verification (for example Touch ID / Windows Hello) instead of accepting a plain click.
@@ -128,12 +130,28 @@ Approved actions execute immediately. Rejected actions are logged and the AI is 
 
 If what the request refers to changes while it waits — the script is edited, the quote or invoice is revised, the organization's state moves on — the approved action does **not** run against the drifted content. It fails with a content-changed error instead, and the AI has to raise a fresh request.
 
+**An approval goes to the organization the action changes** (v0.127.0). When a partner technician asks the assistant to change a customer organization other than the one their session is open on, the approval request is filed in that organization and goes to its approvers. A request that names an organization or record the technician cannot access is refused, not filed elsewhere.
+
+#### Approval mode
+
+The **approval mode** decides how a chat asks before running gated actions. It applies whether or not any AI spending cap is set.
+
+| Mode | Behavior |
+|---|---|
+| **Per step** (default) | Each gated action waits for its own approval. |
+| **Action plan** | The AI proposes a multi-step plan and you approve the whole plan once. |
+| **Auto approve** | Tier 2 actions run without a prompt and are audit-logged; Tier 3 still asks. The chat shows a **Pause AI** button that drops back to per-step. |
+| **Hybrid plan** | Like action plan, plus live screenshots between steps and a persistent **Stop** button. |
+
+- **Partner default:** **Settings → Partner → AI Approvals**.
+- **Organization:** **Settings → Organization → AI**, in the **AI approval mode** card. A partner-set mode overrides the organization's and locks the field.
+
 #### Approval timeout
 
 A chat turn that is waiting on an approval is held open, so the wait is bounded. The **approval timeout** is how long the chat waits for someone to approve a gated action before it gives up:
 
 - **Default:** 5 minutes. **Range:** 5 to 60 minutes.
-- **Partner default:** **Settings → Partner → AI Approval Timeout**. Applies to every organization that has not set its own value.
+- **Partner default:** **Settings → Partner → AI Approvals**. Applies to every organization that has not set its own value.
 - **Organization override:** **Settings → Organization → AI**. Choose a value to override the partner default, or **Inherit** to follow it. The organization's value always wins. The selector shows the inherited value and where it comes from.
 - A change applies from the next chat message. It does not change a wait that is already in progress.
 
@@ -208,7 +226,7 @@ A self-hosted or smaller model usually retries and re-plans more than Claude doe
 Every per-tool limit becomes `ceil(limit × multiplier)`. At a multiplier of 3, for example, `run_script` allows 15 requests per 5 minutes instead of 5. The window stays the same. The multiplier applies to the built-in assistant and to the [MCP Server](/features/mcp-server/#per-tool-rate-limits).
 
 - The multiplier can only raise a limit. It never lowers or removes one. The API rejects a value outside 1–10, and a stored value that is out of range is treated as 1.
-- You set it in the same two places as the other budget fields (see [Configuring thresholds](#configuring-thresholds)): **Org settings → AI** for one organisation, or the **AI Budgets** tab of Partner Settings for every organisation under the partner. A partner value overrides the organisation value and locks the field.
+- You set it in the same two places as the other budget fields (see [Configuring thresholds](#configuring-thresholds)): **Org settings → AI** for one organisation, or the **AI Budgets & Limits** tab of Partner Settings for every organisation under the partner. A partner value overrides the organisation value and locks the field.
 - The organisation of the current call selects the multiplier: the chat session's organisation, or the MCP API key's organisation. A partner-scoped MCP caller that has no organisation uses the partner's value. Because the counter is shared across organisations, a user who works in two organisations with different multipliers is checked against the limit of the organisation they are working in now.
 - **AI Risk → Rate Limits** shows the limits that are in effect for the selected organisation, with the multiplier applied, and shows the default next to each limit that was raised.
 
@@ -223,9 +241,11 @@ The AI can propose multi-step action plans for complex operations that require h
 
 Action plans are subject to the same approval workflow as Tier 3 tools — the plan must be approved before any steps execute.
 
+Each proposed plan is also one request on the **Approvals** page and in the mobile app's approvals list, and it can be approved there instead of in the chat. No push notification is sent for it. The request is rated at the plan's highest-risk step among the steps the plan's approval covers, and your [Approval Security](/features/approval-security/) policy applies to it as it does to a single action. If the policy asks for a stronger verification than a tap in the chat, the plan card says so and links to the request; approving it on the Approvals page starts the plan. A step at Tier 3 or above still asks for its own approval when the plan reaches it.
+
 ### Dashboard sections
 
-The Risk Engine dashboard provides five views, each filterable by time range (24 h / 7 d / 30 d):
+The Risk Engine dashboard provides seven views. All but the Tier Overview Matrix and Rate Limit Status are filterable by time range (24 h / 7 d / 30 d):
 
 | Section | What it shows |
 |---|---|
@@ -234,6 +254,12 @@ The Risk Engine dashboard provides five views, each filterable by time range (24
 | **Approval History** | Pending, approved, and rejected Tier 3 requests |
 | **Rate Limit Status** | The per-tool limits in effect for the selected organisation, with the rate-limit multiplier applied |
 | **Rejection & Denial Log** | Failed, rejected, and security-denied operations |
+| **Script Proposals** | Script proposals per day, reviewer disagreements between the AI reviewer and humans, unattended runs, and the state of the unattended lane |
+| **Tool discovery** | How the model finds and uses tools: searches, searches with no match, and per-tool calls and invalid input (see below) |
+
+### Tool discovery
+
+The Tool discovery tab shows four figures for the selected time range: the number of turns, the number of tool searches, searches per turn (median and 90th percentile), and the share of searches that matched no tool. A per-tool table lists calls, invalid input count and rate, and how the tool reached the model: found by search that turn, always loaded, loaded earlier, or unattributed. Further lists show tools that were found but never called, the top searches that matched no tool, and search hint candidates. A collapsible list shows tools that search never returned (always-loaded tools are not listed, because they never need to be found). Only web chat and Wisp sessions record searches, so other sessions do not appear here. The top searches with no match are the users' own words as the model searched them (redacted and bounded to 1,024 bytes when recorded), so the tab needs the same permission as reading other users' AI sessions (`ai_sessions:read_all`). The time range buttons apply, and the longest is 30 days. An empty tab means no searches or tool calls were recorded in the window. The report covers one organisation: a partner user who has not chosen an organisation sees a prompt to choose one. The tab is read-only and loads only when you open it. Its address ends in `#discovery`.
 
 ### API reference
 
@@ -241,6 +267,7 @@ The Risk Engine dashboard provides five views, each filterable by time range (24
 |---|---|---|
 | GET | `/ai/admin/tool-executions` | Tool execution analytics (`?since=ISO&limit=1–200, default 100`) |
 | GET | `/ai/admin/security-events` | Guardrail audit trail (`?since=ISO&limit=1–100&action=filter`) |
+| GET | `/ai/admin/tool-discovery` | Tool-discovery report for one organisation (`?orgId=&since=ISO&until=ISO`, window at most 31 days, default the last 7 days; a partner or system caller without an organisation gets `400` with `code: "org_required"`; each read is limited to 5 seconds, and a report that runs past it gets `503` with `code: "report_timeout"`) |
 
 ---
 
@@ -378,7 +405,7 @@ When billing is not configured, AI usage is unlimited — cost tracking still re
 
 ### Turning AI on or off for every organisation
 
-The AI on/off switch lives on each organisation's **Org settings → AI** tab. The **AI Budgets** tab of Partner Settings has a matching **AI for all organizations** control with three choices:
+The AI on/off switch lives on each organisation's **Org settings → AI** tab. The **AI Budgets & Limits** tab of Partner Settings has a matching **AI for all organizations** control with three choices:
 
 - **Not set, each organization decides** (the default): each organisation keeps its own switch.
 - **On for every organization**: AI is on everywhere, and organisations can't turn it off.
@@ -404,9 +431,9 @@ Alerts are delivered to active users with the `billing:manage` permission, wheth
 The threshold ladder is configured in two places:
 
 - **Organisation**: **Org settings → AI** (v0.114.0+; previously on the AI Usage page). The **AI Usage** page itself is now usage-only, and shows a read-only **Effective budget** panel with each field's value and where it came from (Set by partner, Set by organization, or Default).
-- **Partner**: the **AI Budgets** tab of Partner Settings, which can set a value that applies across every organisation under the partner.
+- **Partner**: the **AI Budgets & Limits** tab of Partner Settings, which can set a value that applies across every organisation under the partner.
 
-A partner-set value locks the corresponding field in **Org settings → AI**: the field is grayed out and shows a **Managed by partner** note, so the org can see the value but can't edit or submit it. If every field is locked, the org's Save button is disabled entirely. A partner-scoped user with permission to manage partner-wide policies also sees a **View partner-wide budgets** link from the locked field straight to the Partner Settings AI Budgets tab.
+A partner-set value locks the corresponding field in **Org settings → AI**: the field is grayed out and shows a **Managed by partner** note, so the org can see the value but can't edit or submit it. If every field is locked, the org's Save button is disabled entirely. A partner-scoped user with permission to manage partner-wide policies also sees a **View partner-wide budgets** link from the locked field straight to the Partner Settings AI Budgets & Limits tab.
 
 Either field takes two kinds of input: leave it empty to inherit (the org inherits the partner value, or the 50/80/95 default when the partner sets nothing), or type an explicit ladder of up to five whole percentages, such as `60, 90`. Turning pre-cap warnings off entirely requires storing an empty list, which the UI cannot produce; do that through `PUT /ai/budget` with `"alertThresholdPercents": []`. The 100% cap-reached alert still fires regardless.
 
@@ -446,6 +473,20 @@ Tool outputs — the text a tool returned to the model — are kept for **30 day
 
 <Aside type="caution" title="First nightly run after upgrading to v0.124.0">
   The setting ships together with the retention job, so a partner that has never saved an AI data policy gets the 30-day default at the first nightly run, which expires older outputs in existing chats. To keep history, set **Keep AI tool outputs for (days)** to **Keep forever** before that run. Self-hosters can also move the run time — see [Environment Variables](/deploy/environment/).
+</Aside>
+
+### Conversation retention (preview)
+
+Technician AI conversations get their own window, separate from tool outputs: **365 days** by default after the conversation's last activity. It lives in the same AI data policy and follows the same rules: a partner can set a number of days or keep forever, and an organization can shorten the partner's window but not lengthen it. Client AI conversations (AI for Office) follow the client AI policy's **Retention** instead; see [AI for Office](/features/ai-for-office/).
+
+When a conversation passes its window, a nightly job removes its content (messages, action plans, the title, the system prompt and context, each tool call's input and output, which become a removal marker, and its error text) and keeps a stub: who, when, which model, turn, token and cost totals, flag state, and the list of tool calls with their status and approver. Screenshots taken in the conversation expire and are deleted by their own cleanup. A conversation that is **flagged** for review is held while it is flagged. A conversation left **active** by a process that stopped is treated as ended once it is a day past its window and has been quiet for three hours.
+
+The stub is deleted once it is older than the organization's audit-log retention window, at the earliest by the nightly run after the one that made it. An organization with no audit retention policy keeps its stubs, as it keeps its audit log.
+
+Audit-log entries about a technician conversation, including tool inputs, follow the audit retention window, not this one.
+
+<Aside type="note" title="Report-only in this release">
+  The job only counts what it would remove (the `REPORT-ONLY` log line and the `breeze_retention_rows_eligible{job_name="ai_transcript_retention"}` metric) and changes nothing until `AI_TRANSCRIPT_RETENTION_ENFORCE=true` is set. A later release turns it on by default. See [Report-only retention jobs](/deploy/environment/#report-only-retention-jobs).
 </Aside>
 
 ### Device-originated text is untrusted
@@ -498,7 +539,7 @@ The AI assistant can query, manage, and operate backups, disaster recovery plans
 | `verify_mssql_backup` | 3 | Verify a SQL Server backup on the device that took it (`RESTORE VERIFYONLY`) |
 | `trigger_vault_sync` | 3 | Copy a snapshot to a device's local vault |
 | `trigger_c2c_sync` | 3 | Start a cloud-to-cloud backup sync for a configuration |
-| `configure_vault (create/update)` | 3 | Create or repoint a device's local vault (path, local/SMB/USB type, retention). The device is reconfigured, and the approval names the path |
+| `configure_vault (create/update)` | 3 | Create or repoint a device's local vault (path, local disk or USB type, retention; SMB share vaults and UNC paths are refused). The device is reconfigured, and the approval names the path |
 | `manage_hyperv_vm (start/stop/force_stop/pause/resume/save)` | 3 | Change a Hyper-V VM's power state |
 | `manage_hyperv_checkpoints (create/delete/apply)` | 3 | Create a checkpoint. Deleting or applying one needs a second approver |
 | `restore_snapshot` | 3 | Restore files from a snapshot to a device. Needs a second approver |
@@ -507,7 +548,7 @@ The AI assistant can query, manage, and operate backups, disaster recovery plans
 | `restore_hyperv_vm` | 3 | Restore a Hyper-V VM from backup. Needs a second approver |
 | `restore_mssql_database` | 3 | Restore a SQL Server database. Needs a second approver |
 | `restore_c2c_items` | 3 | Restore cloud-to-cloud backup items by id. Needs a second approver |
-| `execute_dr_plan` | 3 | Run a DR rehearsal, failover or failback. Every `executionType` needs a second approver, because a rehearsal of a non-bare-metal group runs the same restore as a failover |
+| `execute_dr_plan` | 3 | Run a DR rehearsal, failover or failback. Every `executionType` needs a second approver, because a rehearsal of a non-bare-metal group runs the same restore as a failover. The approval covers every recovery group of the plan; if the plan changes after approval, the run is refused |
 
 Tier 3 actions in this table are approved by the requesting user unless the row says they need a second approver. A headless AI agent can call any of these tools, but every Tier 3 call becomes a proposal that a person approves. None of these actions can be pre-authorized for an in-product AI agent.
 
@@ -681,7 +722,7 @@ These tools read a device's activity timeline, agent health and recorded process
 | `manage_device_warranty` (get/expiring) | 1 | One device's warranty, or devices whose warranty ends within a number of days |
 | `manage_device_warranty` (refresh) | 3 | Re-check one device's warranty with its manufacturer now. The device's serial number is sent to the manufacturer, so the refresh is approved. Devices whose warranty the agent collects (HP) are refused |
 | `browse_device_event_log` (list_logs) | 2 | List a Windows device's event logs, read live from its agent (runs without a prompt, with an audit row) |
-| `browse_device_event_log` (query/get_event) | 3 | Read event text from a device's live event logs. Security and Application logs can hold credentials and personal data, so every read is approved. `search_logs` reads the ingested copy without reaching the device |
+| `browse_device_event_log` (query/get_event) | 3 | Read event text from a device's live event logs. Security and Application logs can hold credentials and personal data, so a read is approved. In AI chat, a read of the System or Setup log runs without a prompt, with an audit row; every other log, and every read over MCP, by an AI agent or in a Helper session, is approved. `search_logs` reads the ingested copy without reaching the device |
 | `manage_tenant_variables` (list) | 1 | Tenant variables that scripts receive as `{{var.key}}`. Secret values are never shown |
 | `manage_tenant_variables` (create/update/delete) | 3 | Change a value that every script on the organization's devices receives. Secret variables and partner-wide variables are changed in the web app; a partner-wide variable can be created here |
 | `manage_support_sessions` (list/get) | 1 | Quick Support sessions and whether their temporary client is online |

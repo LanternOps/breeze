@@ -14,7 +14,7 @@ import { resolveScopedOrgId } from './helpers';
 import { attachDeviceNames, restoreModeFromTargetConfig } from './deviceNames';
 import { restoreListSchema, restoreSchema } from './schemas';
 import { selectedSnapshotPathError } from '../../services/backupSelectedPaths';
-import { resolveSelectedSnapshotPathsInDb } from '../../services/backupSnapshotBrowse';
+import { IndexQueryTimeoutError, resolveSelectedSnapshotPathsInDb } from '../../services/backupSnapshotBrowse';
 import { readSnapshotIndexView } from '../../services/backupSnapshotIndexView';
 import { requestFileIndexHydrationAfterContext } from './fileIndexHydrationRequest';
 import {
@@ -26,6 +26,7 @@ import { isBackupHelperUpdateRequiredError } from '../../services/backupReadHelp
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
 import { randomUUID } from 'node:crypto';
 import { checkRestoreIntegrityRequest, recordRequestAuthorization, restoreIntegrityResponse } from './restoreIntegrityGate';
+import { isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
 
 export const restoreRoutes = new Hono();
 
@@ -63,10 +64,10 @@ async function markRestoreJobFailed(orgId: string, restoreJobId: string, error: 
         completedAt: now,
         updatedAt: now,
         targetConfig: sql`coalesce(${restoreJobs.targetConfig}, '{}'::jsonb) || jsonb_build_object(
-          'error', ${error},
+          'error', ${error}::text,
           'result', jsonb_build_object(
             'status', 'failed',
-            'error', ${error}
+            'error', ${error}::text
           )
         )`,
       })
@@ -219,6 +220,20 @@ restoreRoutes.post(
 
     const payload = c.req.valid('json');
 
+    // #12638: a volume-root target writes every file from that volume back
+    // over its original (the helper keeps each file's full path beneath the
+    // target). This server cannot tell which volume the files came from, so
+    // any root is refused here, before anything is created, unless the
+    // request confirms it: helpers that predate allowOverwriteOriginals
+    // would overwrite without asking.
+    if (payload.targetPath && isVolumeRootRestoreTarget(payload.targetPath) && !payload.allowOverwriteOriginals) {
+      return c.json({
+        error: `${payload.targetPath.trim()} is the root of a drive or share. If the files came from it, restoring there writes each one back over its original. `
+          + 'Choose a new, empty folder instead, or set allowOverwriteOriginals to confirm overwriting the originals.',
+        code: RESTORE_WOULD_OVERWRITE_ORIGINALS,
+      }, 400);
+    }
+
     const authorization = await authorizeRouteResilienceResources(c, orgId, [
       { kind: 'snapshot', id: payload.snapshotId, role: 'source' },
       payload.deviceId
@@ -248,7 +263,20 @@ restoreRoutes.post(
       // The browse tree shows forward-slash paths; map each selection back to
       // the stored original the agent indexed (and matches against), and each
       // folder to its stored-form prefix. The index is read in pages (#11026).
-      const resolution = await resolveSelectedSnapshotPathsInDb(snapshot.id, payload.selectedPaths ?? []);
+      let resolution: Awaited<ReturnType<typeof resolveSelectedSnapshotPathsInDb>>;
+      try {
+        resolution = await resolveSelectedSnapshotPathsInDb(snapshot.id, payload.selectedPaths ?? []);
+      } catch (err) {
+        // The walk is bounded (SELECTION_WALK_DEADLINE_MS); past it the honest
+        // answer is "try again", and nothing has been created yet.
+        if (err instanceof IndexQueryTimeoutError) {
+          return c.json({
+            error: 'Resolving the selected files took too long. Try again in a moment, or select fewer folders.',
+            code: 'index_query_timeout',
+          }, 503);
+        }
+        throw err;
+      }
 
       if (!resolution.ok && resolution.reason === 'no_readable_index') {
         // #11026: a snapshot that has files but no index yet builds one, so
@@ -363,6 +391,9 @@ restoreRoutes.post(
             snapshotId: snapshot.snapshotId,
             targetPath: row.targetPath ?? '',
             selectedPaths,
+            // Sent only when set: an absent flag is what every older server
+            // sends, and the helper then refuses to overwrite originals.
+            ...(payload.allowOverwriteOriginals ? { allowOverwriteOriginals: true } : {}),
             // A reference only: the destination is resolved when the command
             // is delivered, so it is never written to the command row.
             ...backupReadCredentialPayload(snapshot.configId!, orgId, backupProviderConfig.provider),
@@ -430,7 +461,8 @@ restoreRoutes.post(
         responseRow = updatedRestoreJob;
       }
     } catch (err) {
-      const error = err instanceof Error ? err.message : 'Failed to dispatch restore command to agent';
+      // A fixed message: target_config is tenant-readable, the raw error goes to the log.
+      const error = 'Failed to dispatch restore command to agent';
       console.error('[BackupRestore] Failed to dispatch restore:', err);
       recordBackupDispatchFailure('manual_restore', 'enqueue_failed');
       await markRestoreJobFailed(orgId, row.id, error);
@@ -459,6 +491,7 @@ restoreRoutes.post(
         snapshotId: snapshot.id,
         deviceId: row.deviceId,
         restoreType: row.restoreType,
+        ...(payload.allowOverwriteOriginals ? { allowOverwriteOriginals: true } : {}),
       },
     });
 
@@ -536,10 +569,10 @@ restoreRoutes.post(
           completedAt: now,
           updatedAt: now,
           targetConfig: sql`coalesce(${restoreJobs.targetConfig}, '{}'::jsonb) || jsonb_build_object(
-            'error', ${reason},
+            'error', ${reason}::text,
             'result', jsonb_build_object(
               'status', 'cancelled',
-              'error', ${reason}
+              'error', ${reason}::text
             )
           )`,
         })
@@ -683,6 +716,13 @@ function toRestoreResponse(row: typeof restoreJobs.$inferSelect) {
     selectedPaths: row.selectedPaths ?? [],
     status: row.status,
     targetPath: row.targetPath ?? null,
+    // #12736: the folder the device wrote the files under, each keeping its
+    // full original path beneath it — with no targetPath, the backup
+    // helper's staging folder, never the original locations. Null until the
+    // device reports it, and from a helper that predates the field.
+    restoredTo: typeof resultDetails?.restoredTo === 'string' && resultDetails.restoredTo.trim()
+      ? resultDetails.restoredTo
+      : null,
     createdAt: row.createdAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,

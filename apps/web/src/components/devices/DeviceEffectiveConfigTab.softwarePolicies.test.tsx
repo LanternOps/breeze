@@ -10,7 +10,12 @@ const { response } = vi.hoisted(() => {
     sourcePolicyName: 'Install Standard Software', sourcePriority: 0,
   };
   return { response: {
-    deviceId: 'device-1', features: { software_policy: allowlist }, inheritanceChain: [],
+    deviceId: 'device-1',
+    features: { software_policy: allowlist },
+    inheritanceChain: [
+      { level: 'partner', targetId: 'partner-1', policyId: 'config-allow', policyName: 'Install Standard Software', priority: 0, featureTypes: ['software_policy'] },
+      { level: 'organization', targetId: 'org-1', policyId: 'config-block', policyName: 'Default Blocklist', priority: 0, featureTypes: ['software_policy'] },
+    ],
     softwarePolicies: [allowlist, {
       ...allowlist, featurePolicyId: 'software-block', featurePolicyName: 'Prohibited applications',
       sourceLevel: 'organization', sourceTargetId: 'org-1', sourcePolicyId: 'config-block',
@@ -20,6 +25,7 @@ const { response } = vi.hoisted(() => {
 });
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(async () => ({ ok: true, json: async () => response })),
+  useAuthStore: () => null,
 }));
 
 describe('DeviceEffectiveConfigTab additive software policies', () => {
@@ -27,7 +33,9 @@ describe('DeviceEffectiveConfigTab additive software policies', () => {
     render(<DeviceEffectiveConfigTab deviceId="device-1" />);
     expect(await screen.findByRole('heading', { name: 'Required applications' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Prohibited applications' })).toBeInTheDocument();
-    expect(screen.getByText('Install Standard Software')).toBeInTheDocument();
-    expect(screen.getByText('Default Blocklist')).toBeInTheDocument();
+    expect(screen.getAllByText('Install Standard Software')).toHaveLength(2);
+    expect(screen.getAllByText('Default Blocklist')).toHaveLength(2);
+    expect(screen.getAllByTestId('chain-feature-contributed')).toHaveLength(2);
+    expect(screen.queryByTestId('chain-row-lost-reason')).not.toBeInTheDocument();
   });
 });

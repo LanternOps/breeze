@@ -37,7 +37,32 @@ type CompactConfig = {
    * cut structured listings mid-JSON at ~2KB with no way to recover (#3093).
    */
   maxStdoutChars: number;
+  /**
+   * #11673: string leaves under these keys get the stdout budget, never less
+   * than LONG_TEXT_MIN_CHARS — set per tool from LONG_TEXT_KEYS_BY_TOOL,
+   * never on a tier itself.
+   */
+  longTextKeys?: ReadonlySet<string>;
 };
+
+/**
+ * #11673: per tool, the keys whose text the model reads to answer and that
+ * end with the conclusion, so the generic 1,500-char leaf cap cuts the part
+ * it needs. `get_ai_agent_run`'s `summary` is a run's report (up to 2,000
+ * chars, runLoop's RUN_SUMMARY_MAX_CHARS) with its next step last.
+ */
+const LONG_TEXT_KEYS_BY_TOOL: Readonly<Record<string, ReadonlySet<string>>> = {
+  // #11966: `resultSummary` is a step's result, already compacted and bounded
+  // (STEP_RESULT_MAX_CHARS, mcpActionStatus.ts) under the step's own tool. A
+  // second cut here would drop the part the chat was asked about.
+  get_ai_agent_run: new Set(['summary', 'resultSummary']),
+};
+/**
+ * A long-text key never drops below this, even in the tighter tiers (where
+ * stdout falls to 2,000 / 1,000): a whole run report is the point of reading
+ * the run, so the tiers shrink the trace around it instead.
+ */
+const LONG_TEXT_MIN_CHARS = 2_000;
 
 const DEFAULT_CONFIG: CompactConfig = {
   maxStringChars: 1_500,
@@ -103,6 +128,16 @@ const REDACTED = '[REDACTED]';
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
+
+// Walkers that rebuild an object from a parsed tool result collect
+// `[key, value]` pairs and return `Object.fromEntries(pairs)`, never
+// `out[key] = value`. A JSON `"__proto__"` key is an own data property after
+// `JSON.parse`; assigning it hits the inherited setter instead, which drops the
+// key from the output and re-points the object's prototype at the value.
+// `Object.fromEntries` creates own data properties in order (a repeated key
+// keeps its first position and takes the last value, as assignment did), so
+// the key is walked, fenced and serialized like any other.
+type Entry = [string, unknown];
 
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
@@ -295,8 +330,13 @@ function compactValue(
 
   if (typeof value === 'string') {
     // stdout carries the command output the model asked for — give it the
-    // dedicated (larger) budget instead of the generic leaf cap (#3093).
-    const maxChars = keyHint === 'stdout' ? config.maxStdoutChars : config.maxStringChars;
+    // dedicated (larger) budget instead of the generic leaf cap (#3093), and
+    // so does a tool's registered long-text key (#11673).
+    const maxChars = keyHint === 'stdout'
+      ? config.maxStdoutChars
+      : config.longTextKeys?.has(keyHint) === true
+        ? Math.max(config.maxStdoutChars, LONG_TEXT_MIN_CHARS)
+        : config.maxStringChars;
     return truncateText(value, maxChars, stats);
   }
 
@@ -363,17 +403,17 @@ function compactValue(
       stats.objectKeysDropped += entries.length - config.maxObjectKeys;
     }
 
-    const output: Record<string, unknown> = {};
+    const output: Entry[] = [];
     for (const [key, itemValue] of entries.slice(0, config.maxObjectKeys)) {
       // Q3: a character window the tool sized deliberately — pass through
       // untouched rather than re-truncating it against the generic string cap.
       if (typeof itemValue === 'string' && isCharacterWindowField(key, value)) {
-        output[key] = itemValue;
+        output.push([key, itemValue]);
         continue;
       }
-      output[key] = compactValue(itemValue, stats, config, depth + 1, key);
+      output.push([key, compactValue(itemValue, stats, config, depth + 1, key)]);
     }
-    return output;
+    return Object.fromEntries(output);
   }
 
   return String(value);
@@ -636,16 +676,20 @@ function compactCommandStylePayload(
     });
   }
 
+  // `output` holds only the fixed keys set above; the payload's other keys
+  // follow them in order (one that repeats a fixed key overwrites its value in
+  // place, as assignment did).
+  const passthrough: Entry[] = Object.entries(output);
   for (const [key, value] of Object.entries(payload)) {
     if (COMMAND_STYLE_HANDLED_KEYS.has(key)) continue;
     if (typeof value === 'string' && isCharacterWindowField(key, payload)) {
-      output[key] = redactAiToolOutputText(value);
+      passthrough.push([key, redactAiToolOutputText(value)]);
       continue;
     }
-    output[key] = compactValue(value, stats, config, 0, key);
+    passthrough.push([key, compactValue(value, stats, config, 0, key)]);
   }
 
-  return output;
+  return Object.fromEntries(passthrough);
 }
 
 function emptyStats(): CompactStats {
@@ -719,11 +763,10 @@ function sanitizeToolPayloadValue(
 
   if (!isRecord(value)) return value;
 
-  const output: Record<string, unknown> = {};
+  const output: Entry[] = [];
   for (const [key, entry] of Object.entries(value)) {
     if (shouldOmitScriptText(toolName, key, entry)) {
-      output[`${key}Omitted`] = true;
-      output[`${key}Chars`] = entry.length;
+      output.push([`${key}Omitted`, true], [`${key}Chars`, entry.length]);
       stats.sensitiveFieldsOmitted += 1;
       continue;
     }
@@ -731,12 +774,12 @@ function sanitizeToolPayloadValue(
     // truncate it in this pre-pass (compactCommandStylePayload / compactValue
     // apply the same rule for the shaping pass that follows).
     if (typeof entry === 'string' && isCharacterWindowField(key, value)) {
-      output[key] = redactAiToolOutputText(entry);
+      output.push([key, redactAiToolOutputText(entry)]);
       continue;
     }
-    output[key] = sanitizeToolPayloadValue(toolName, entry, stats, depth + 1, key);
+    output.push([key, sanitizeToolPayloadValue(toolName, entry, stats, depth + 1, key)]);
   }
-  return output;
+  return Object.fromEntries(output);
 }
 
 const MAX_SYSTEM_CLEANUP_ACTIONS = 40;
@@ -803,14 +846,15 @@ const DEVICE_CORE_KEYS = [
 function hoistDeviceCoreFields(parsed: Record<string, unknown>): Record<string, unknown> {
   const device = parsed.device;
   if (!isRecord(device)) return parsed;
-  const reordered: Record<string, unknown> = {};
-  for (const k of DEVICE_CORE_KEYS) {
-    if (k in device) reordered[k] = device[k];
-  }
+  // Own-key checks and a Set, not `in`: `in` also sees Object.prototype
+  // members, so a device key named `__proto__` or `toString` would be dropped
+  // as "already set".
+  const reordered: Entry[] = DEVICE_CORE_KEYS.filter((k) => Object.hasOwn(device, k)).map((k): Entry => [k, device[k]]);
+  const hoisted = new Set(reordered.map(([k]) => k));
   for (const [k, v] of Object.entries(device)) {
-    if (!(k in reordered)) reordered[k] = v;
+    if (!hoisted.has(k)) reordered.push([k, v]);
   }
-  return { ...parsed, device: reordered };
+  return { ...parsed, device: Object.fromEntries(reordered) };
 }
 
 function applyToolSpecificCompaction(
@@ -1130,6 +1174,38 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   get_fleet_health: new Set(['label', 'detail']),
   // Anomaly rows carry metric names and free-form baseline/evidence JSON from the agent's collectors.
   manage_device_anomalies: new Set(['metricName', 'evidence', 'baselineSummary']),
+  // Watched service/process names (and change-log service names) and the check's details blob are agent-reported.
+  get_service_monitoring_status: new Set(['name', 'details']),
+  // A network check's last error and each result's error/details blob are written by the reporting
+  // agent (recordMonitorCheckResult), not by Breeze.
+  // tlsIssuer and tlsObservedHost come from the certificate the checked host presented.
+  manage_monitors: new Set(['lastError', 'error', 'details', 'tlsIssuer', 'tlsObservedHost']),
+  // USB descriptor strings (vendor, product, serial), the peripheral type, event id and details blob are
+  // agent-reported (routes/agents/peripherals.ts).
+  get_peripheral_activity: new Set(['vendor', 'product', 'serialNumber', 'peripheralType', 'sourceEventId', 'details']),
+  // The user's own name and email; risk-event descriptions and details can quote text another user typed
+  // (a training-assignment reason) or a signal's source data.
+  get_user_risk_detail: new Set(['name', 'email', 'description', 'details']),
+  // Each ranked user's own name and email.
+  get_user_risk_scores: new Set(['userName', 'userEmail']),
+  // Microsoft 365 Graph reads (projection: M365_READ_ACTION_FIELDS, @breeze/shared/m365). Display names, UPNs, mail,
+  // job titles, group descriptions and membership rules, domains and site names are set by people in the customer's
+  // tenant; Intune device strings by the device or its user; a sign-in's app name by the app's publisher, and its
+  // deviceDetail (device name, browser user agent) by the signing-in client.
+  m365_query_users: new Set(['displayName', 'userPrincipalName', 'mail', 'jobTitle', 'department']),
+  m365_query_signins: new Set(['userPrincipalName', 'appDisplayName', 'clientAppUsed', 'status', 'location', 'deviceDetail']),
+  m365_query_intune_devices: new Set(['deviceName', 'userPrincipalName', 'operatingSystem', 'osVersion', 'model', 'manufacturer', 'serialNumber']),
+  m365_query_groups: new Set(['displayName', 'mail', 'membershipRule', 'description', 'userPrincipalName']),
+  m365_query_org: new Set(['displayName', 'verifiedDomains']),
+  m365_query_sites: new Set(['name', 'displayName', 'webUrl']),
+  // Microsoft 365 helpdesk tools (aiToolsM365.ts, session-aware): an error result's `message` quotes a Graph or broker
+  // error message, which can echo strings chosen in the customer's tenant. The handler fences it before adding its own
+  // prefix; this entry is the chat-path backstop. A success result is prose (or `message` in the toolCallId envelope).
+  m365_lookup_user: new Set(['message']),
+  m365_recent_signins: new Set(['message']),
+  m365_list_group_memberships: new Set(['message']),
+  m365_disable_user: new Set(['message']),
+  m365_reset_password: new Set(['message']),
   // Full-control W17 (#6788): a verification reason and a VSS writer's name, state and error come from the machine;
   // an unparseable agent reply is shown raw, and `error` can carry a hostname or a failed command's text. All are
   // fenced as data, never instructions.
@@ -1137,6 +1213,9 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   get_vss_status: new Set(['name', 'state', 'lastError', 'raw', 'error']),
   // A C2C config's name and target addresses are typed by a person or filled from a mailbox directory.
   manage_c2c_configs: new Set(['name', 'targetUsers']),
+  // A backed-up mailbox/drive item: subject, folder path, ids and metadata come from the cloud tenant (an email
+  // subject is whatever its sender typed); the config name is fenced as in manage_c2c_configs.
+  search_c2c_items: new Set(['subjectOrName', 'parentPath', 'userEmail', 'externalId', 'storagePath', 'metadata', 'configName']),
   // A recovery console reports these, and the columns accept any JSON (`bmrProgressSchema`).
   list_bmr_recoveries: new Set(['failureReason', 'warnings', 'error']),
   // Device, computer and customer names, and a provider's label, come from agents and vendors.
@@ -1167,6 +1246,14 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
     'expectedCriterion', 'detail', 'rendering', 'resolvedModel',
   ]),
   get_fleet_design: new Set(['markdown', 'agentName', 'siteName', 'unavailable']),
+  // A run's ledger errorMessage echoes tool output; its report, trace details and the profile projections
+  // (ticketProposal … analysis) are model text written from device data; resultSummary is a step's compacted result,
+  // fenced only if the step's own tool is registered; the agent name is typed by staff, the hostname by the device.
+  get_ai_agent_run: new Set([
+    'errorMessage', 'summary', 'resultSummary', 'deviceHostname', 'agentName',
+    'verifyDetail', 'actTargetName', 'reason', 'intentError', 'downgradeReason',
+    'ticketProposal', 'alertVerdict', 'sweep', 'narrative', 'fleetDesign', 'patch', 'analysis', 'analysisGoal',
+  ]),
   // Full-control W11 (#6781, quorum QW10): every free-text field the security policy tools return, nested included.
   // Device-reported (hostnames, local admin usernames, password-policy rule text, encryption volume labels, audit
   // deviations), staff-authored (policy, review, rule and signer-group names, descriptions, notes, exclusions,
@@ -1283,7 +1370,9 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   get_script_execution_history: new Set(['stdout', 'stderr', 'errorMessage']),
   // A captured large result is read back window by window: without this the
   // artifact handle would be an unfenced route to the same device bytes.
-  read_artifact: new Set(['text']),
+  // #11845: `name` too, since an analysis run's output file is named by the
+  // model in the sandbox.
+  read_artifact: new Set(['text', 'name']),
   // ── Other device-reported text (#8852 W04) ─────────────────────────────
   // Every remaining tool in a command-dispatching aiTools*.ts file that
   // returns endpoint-authored strings (paths, names, OS error text, raw OS
@@ -1299,6 +1388,15 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   analyze_boot_performance: new Set(['name', 'itemId', 'path']),
   manage_startup_items: new Set(['name', 'itemId', 'path', 'error']),
   get_active_users: new Set(['username']),
+  // Endpoint messaging history (#8742): a receipt's session name is whatever
+  // the agent posted (up to 256 characters, any shape), the hostname is
+  // device-reported, and a message's title/body were written by whichever user
+  // sent it, not necessarily this session's operator. Status, surface and
+  // error codes are server-side enums.
+  send_endpoint_message: new Set(['sessionUsername', 'hostname', 'title', 'body']),
+  // SentinelOne threat rows carry the vendor- and endpoint-chosen artifact
+  // names list_edr_detections fences, plus the device-reported hostname.
+  get_s1_threats: new Set(['threatName', 'processName', 'filePath', 'deviceName']),
   get_user_experience_metrics: new Set(['username']),
   capture_agent_pprof: new Set(['error']),
   set_agent_log_level: new Set(['error', 'warning']),
@@ -1320,6 +1418,9 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   browse_snapshots: new Set(['label', 'metadata']),
   restore_snapshot: new Set(['selectedPaths']),
   trigger_backup: new Set(['errorLog']),
+  // #11768: the terminal line of a failed job's errorLog, written by the agent.
+  query_backups: new Set(['failureSummary']),
+  get_backup_status: new Set(['failureSummary']),
   list_network_assets: new Set(['hostname', 'label', 'manufacturer', 'model']),
   get_network_asset: new Set(['hostname', 'label', 'manufacturer', 'model']),
   get_ip_history: new Set(['hostname', 'interfaceName']),
@@ -1367,17 +1468,17 @@ function fenceRawTextFields(value: unknown, fieldNames: ReadonlySet<string>, fla
     return value.map((entry) => fenceRawTextFields(entry, fieldNames, flags));
   }
   if (isRecord(value)) {
-    const out: Record<string, unknown> = {};
+    const out: Entry[] = [];
     for (const [key, v] of Object.entries(value)) {
       if (key === 'stdout' && typeof v === 'string') {
-        out[key] = fenceEncodedStdout(v, fieldNames, flags);
+        out.push([key, fenceEncodedStdout(v, fieldNames, flags)]);
       } else if (fieldNames.has(key)) {
-        out[key] = sanitizeUntrustedToolValue(v, flags);
+        out.push([key, sanitizeUntrustedToolValue(v, flags)]);
       } else {
-        out[key] = fenceRawTextFields(v, fieldNames, flags);
+        out.push([key, fenceRawTextFields(v, fieldNames, flags)]);
       }
     }
-    return out;
+    return Object.fromEntries(out);
   }
   return value;
 }
@@ -1421,7 +1522,8 @@ function logFenceFlags(toolName: string, flags: readonly string[]): void {
   console.warn('[AI] Untrusted tool-output fence flags:', flags.join(','), 'tool:', toolName);
 }
 
-function fenceRegisteredRawTextFields(toolName: string, value: unknown): unknown {
+/** Exported for tests; production callers go through `compactToolResultForChat`. */
+export function fenceRegisteredRawTextFields(toolName: string, value: unknown): unknown {
   const fieldNames = RAW_TEXT_FIELDS_BY_TOOL[toolName];
   if (!fieldNames) return value;
   const flags: string[] = [];
@@ -1514,8 +1616,10 @@ export function compactToolResultForChat(
   // gone) and leave `stdoutTruncation` stale. Recomputing from the sanitized
   // payload keeps the marker and counters accurate for whichever tier ships.
   const baseStats: CompactStats = { ...stats };
+  const longTextKeys = Object.hasOwn(LONG_TEXT_KEYS_BY_TOOL, toolName) ? LONG_TEXT_KEYS_BY_TOOL[toolName] : undefined;
   let serialized = '';
-  for (const tier of COMPACTION_TIERS) {
+  for (const baseTier of COMPACTION_TIERS) {
+    const tier: CompactConfig = longTextKeys ? { ...baseTier, longTextKeys } : baseTier;
     const tierStats: CompactStats = { ...baseStats };
     const toolSpecific = applyToolSpecificCompaction(toolName, sanitized, tierStats, tier);
     const compacted = compactValue(toolSpecific, tierStats, tier);

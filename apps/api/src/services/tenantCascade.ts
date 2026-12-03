@@ -29,7 +29,10 @@
  *   - `audit_logs` is in the cascade list (it has an `org_id` column).
  *   - `breeze_app` cannot DELETE from `audit_logs` (Task 29 trigger);
  *     the cascade runs `SET LOCAL ROLE breeze_audit_admin` +
- *     `SET LOCAL breeze.allow_audit_retention = '1'` for that one table.
+ *     `SET LOCAL breeze.allow_audit_retention = '1'` for that one table
+ *     (and the other AUDIT_ADMIN_REQUIRED_TABLES), or, when
+ *     AUDIT_ADMIN_DATABASE_URL is set, runs those steps on the dedicated
+ *     breeze_audit_admin connection instead (#11929).
  *   - The `tenant.erasure` audit event itself is written with
  *     `org_id = NULL` BEFORE the cascade so it survives the cascade.
  *
@@ -39,6 +42,7 @@
 import { sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { extractRowCount } from '../db/rowCount';
+import { hasDedicatedAuditAdminPool, withAuditAdminTransaction } from '../db/auditAdminPool';
 import { withExtensionOrgCascade } from '../extensions/tenancyRegistry';
 import { createAuditLog } from './auditService';
 import { assertNoUnresolvedIsolation, findUnresolvedIsolations, NetworkIsolationUnresolvedError } from './networkIsolation/lifecycle';
@@ -494,6 +498,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // every FK (command, both devices, snapshot, config) is ON DELETE CASCADE,
   // so position is determinism, not correctness.
   'backup_storage_sessions',
+  'backup_tree_checkpoints',
   'backup_verifications',
   'bare_metal_recoveries',
   'billing_link_tokens',
@@ -631,6 +636,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // slot already precedes all three parents. Erasure while an episode is
   // unresolved is refused upstream (W1c, spec §3.6 item 6).
   'device_network_isolations',
+  // Vendor update policy side (#11242): composite FK onto devices, leaf table.
+  'device_oem_policy_side',
   // Vendor update status (#11068): composite FK onto devices, leaf table.
   'device_oem_update_status',
   // PAM ownership-epoch lineage (#8203). Closures FK -> epochs
@@ -662,6 +669,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'diagnostic_access_grants',
   'discovered_assets',
   'discovery_jobs',
+  // Learned networks (#12369 W01a): grants cascade from the profile and the fingerprint.
+  'discovery_profile_snmp_grants',
   'discovery_profiles',
   'dns_event_aggregations',
   'dns_filter_integrations',
@@ -766,6 +775,12 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'invoice_payments',
   'invoice_stripe_payments',
   'invoices',
+  // Learned networks (#12369 W01a): children cascade from learned_networks; discovery_profiles' NO ACTION
+  // network_id FK is satisfied because discovery_profiles is deleted first (topological order).
+  'learned_network_devices',
+  'learned_network_gateways',
+  'learned_network_wan_addresses',
+  'learned_networks',
   // #4628 W04b: snapshot of the dropped labour-pricing columns (org rows carry org_id).
   'legacy_labour_pricing_archive',
   'llm_egress_daily_rollups',
@@ -889,7 +904,6 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // every org_id-columned public table be enumerated for auditability).
   'partner_enrollment_key_idempotency',
   'patch_compliance_reports',
-  'patch_compliance_snapshots',
   'patch_jobs',
   'pax8_company_mappings',
   'pax8_contract_line_links',
@@ -905,7 +919,29 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'plugin_installations',
   'plugin_instances',
   'plugins',
+  // portal_access_requests (W3 #11380): shape 1; its (portal_user_id, org_id) FK
+  // to portal_users is ON DELETE CASCADE, so it goes before its parent
+  // 'portal_users' (child before parent). localeCompare: 'portal_access_policies'
+  // < 'portal_access_requests' < 'portal_branding'.
+  // portal_access_policies (W3 #11380): dual-axis sign-in policy (org XOR
+  // partner). Only org-override rows carry org_id; partner-default rows are
+  // swept by cascadeDeletePartner's partner_id pass. Cascade leaf.
+  'portal_access_policies',
+  'portal_access_requests',
   'portal_branding',
+  // portal_directory_actions / portal_directory_runs (W8 #11385): shape 1.
+  // Actions carry composite (x, org_id) FKs to runs, portal_user_identities and
+  // portal_users (all ON DELETE CASCADE), so they go before every parent; runs
+  // go before nothing they reference. localeCompare: 'portal_branding' <
+  // 'portal_directory_actions' < 'portal_directory_runs' < 'portal_user_identities'.
+  'portal_directory_actions',
+  'portal_directory_runs',
+  // portal_scim_tokens (W9 #11386): shape 1, a cascade leaf (references only
+  // organizations and users). localeCompare: 'portal_directory_runs' <
+  // 'portal_scim_tokens' < 'portal_user_identities'.
+  'portal_scim_tokens',
+  // Child of portal_users (composite FK, ON DELETE CASCADE) — before its parent.
+  'portal_user_identities',
   'portal_users',
   'provision_credential_handles',
   'psa_connections',
@@ -1219,6 +1255,10 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'wisp_check_ins',
   'wisp_concern_recipients',
   'wisp_concerns',
+  // Wisp autonomy ladder W03a (#12956). Shape 1; its one FK is org_id ->
+  // organizations ON DELETE CASCADE. Its guard lets only system scope delete,
+  // which is how this pass runs.
+  'wisp_operation_promotions',
   'wisp_thread_attachments',
   // Wisp W08a (#9914). Partner-anchored / org-optional like wisp_concerns
   // (DUAL_AXIS_TENANT_TABLES): this pass deletes its org rows only; a
@@ -1328,6 +1368,10 @@ const ASSOCIATED_SYSTEM_SCOPED_TABLES: ReadonlyArray<{
       WHERE role_id IN (SELECT id FROM roles WHERE org_id = ${orgId})
     `,
   },
+  // config_policy_assignments is deliberately NOT a step-1b pre-clear: the
+  // rows are the input of the configuration-policy legal-hold check, so they
+  // must outlive the walk's backup_snapshots step. They are cleared per
+  // target inside the walk instead (CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS).
   // psa_ticket_mappings has NO org_id/partner_id column, so neither the org
   // cascade list nor the partner-axis sweep reaches it — yet it holds THREE
   // FKs into the cascade set, every one of them declared without an explicit
@@ -1918,7 +1962,10 @@ export async function deleteBackupSnapshotsCascadeStep(orgId: string): Promise<n
     // could carry one. Both policy kinds are still present at this point: the
     // walk deletes backup_snapshots before backup_jobs/backup_policies (FK
     // order) and before the configuration_policies family (pinned by
-    // backupErasureFence.integration.test.ts).
+    // backupErasureFence.integration.test.ts). So are the
+    // config_policy_assignments the configuration-policy hold resolves
+    // through: they go only with their target rows, in walk steps that run
+    // after this one (CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS, #12538).
     if (await findPolicyBackupLegalHoldInContext(orgId, { lockForShare: true })) {
       throw new TenantCascadeRefusalError('LEGAL_HOLD_ACTIVE', LEGAL_HOLD_ACTIVE_MESSAGE);
     }
@@ -2238,6 +2285,7 @@ async function cascadeDeleteOrgInternal(
   // Compute the FK-safe order from the actual catalog. If a cycle is
   // detected we throw and abort BEFORE deleting anything.
   const order = await topologicalCascadeOrder();
+  assertAssignmentClearsFollowSnapshots(order);
 
   // 0. Fence the org's backup storage BEFORE the first destructive step.
   //    Erasure deletes backup rows but never backup OBJECTS — deleting backup
@@ -2500,6 +2548,8 @@ async function cascadeDeleteOrgInternal(
   for (const table of order) {
     // Held shell: the evidence the hold retains, and the shell's own row.
     if (retainedTables.has(table)) continue;
+    const assignmentClear = CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS[table];
+    let assignmentsCleared = 0;
     try {
       const count = table === 'software_catalog'
         ? await deleteSoftwareCatalogsAndObjects({ orgId }).then((deleted) => {
@@ -2514,6 +2564,15 @@ async function cascadeDeleteOrgInternal(
         ? await deleteAiScreenshotsCascadeStep(orgId)
         : table === 'patch_compliance_reports'
         ? await deletePatchComplianceReportsCascadeStep(orgId)
+        : AUDIT_ADMIN_REQUIRED_TABLES.has(table) && hasDedicatedAuditAdminPool()
+        // AUDIT_ADMIN_DATABASE_URL set: run this table's step on the dedicated
+        // breeze_audit_admin login, which keeps working after breeze_app's
+        // membership is revoked (#915, #11929). Same one-transaction-per-table
+        // shape and the same erasure marker as the branch below.
+        ? await withAuditAdminTransaction(async (adminTx) => {
+            await adminTx.execute(sql`SELECT set_config('breeze.backup_erasure_org', ${orgId}, true)`);
+            return extractRowCount(await adminTx.execute(orgRowsDeleteSql(table, orgId)));
+          })
         : await dbModule.withSystemDbAccessContext(async () => {
             // Every walk transaction is marked as this org's erasure, so the
             // on-delete fence trigger records any backup source row deleted in
@@ -2529,6 +2588,13 @@ async function cascadeDeleteOrgInternal(
               await dbModule.db.execute(sql`SET LOCAL breeze.allow_audit_retention = '1'`);
             }
 
+            // Same transaction as the target DELETE below, so the two commit
+            // or roll back together (CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS);
+            // an isolation refusal just below rolls this back too. Kept ahead
+            // of the isolation fence so its locks stay adjacent to the DELETE.
+            if (assignmentClear) {
+              assignmentsCleared = extractRowCount(await dbModule.db.execute(assignmentClear(orgId)));
+            }
             if (table === 'device_network_isolations' || table === 'devices' || table === 'organizations') {
               await assertIsolationErasureSafe(orgId);
             }
@@ -2537,6 +2603,11 @@ async function cascadeDeleteOrgInternal(
           });
       stats.tablesDeleted[table] = (stats.tablesDeleted[table] ?? 0) + count;
       stats.totalRowsDeleted += count;
+      if (assignmentsCleared > 0) {
+        stats.tablesDeleted.config_policy_assignments =
+          (stats.tablesDeleted.config_policy_assignments ?? 0) + assignmentsCleared;
+        stats.totalRowsDeleted += assignmentsCleared;
+      }
       await __tenantCascadeTestHooks.afterTableStep?.(table, orgId);
     } catch (err) {
       // A precondition refusal (the `backup_snapshots` re-check above found a
@@ -2704,18 +2775,90 @@ async function writeErasureFailedAudit(
   }
 }
 
+/**
+ * config_policy_assignments rows that name one of the org's own target rows,
+ * keyed by the walk table whose DELETE removes that target (#12538).
+ *
+ * The table has no org_id (a polymorphic level/target_id pair, no FK). An
+ * ORG-owned policy's assignments go with the policy at the
+ * `configuration_policies` step (config_policy_id is ON DELETE CASCADE), but
+ * a PARTNER-owned policy outlives the org, and so do its assignments here.
+ * The owner-delete statement triggers on these four tables
+ * (ab_config_policy_assignment_*_owner_delete) re-validate every assignment
+ * of the matching level that still names a deleted row and raise 23503
+ * config_policy_assignments_target_owner_fk, so each must be removed first.
+ *
+ * Each level is cleared in the SAME walk transaction as its target's DELETE,
+ * never earlier:
+ * - The assignments are the input of the configuration-policy legal-hold
+ *   check (erasureBackupLegalHold.ts → resolveBackupProtectionForDevice),
+ *   which runs at entry and again inside the backup_snapshots step. Every one
+ *   of these steps runs after backup_snapshots; cascadeDeleteOrg refuses to
+ *   walk an order where that is not so.
+ * - If the target's DELETE fails, its assignments roll back with it, so an
+ *   aborted run never leaves a surviving site, group, device or org with its
+ *   policies silently unassigned.
+ *
+ * Scoped to targets inside this org: a partner-owned group (org_id NULL), a
+ * partner-level assignment and other orgs' rows stay. The partner purge
+ * clears its own groups' assignments in partnerAssociatedPreClears. A held
+ * shell keeps its `organizations` row (retainedTables), so that step and its
+ * clear are skipped and the shell's org-level assignments stay with it.
+ */
+const CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS: Readonly<Record<string, (orgId: string) => ReturnType<typeof sql>>> =
+  Object.freeze({
+    device_groups: (orgId: string) => sql`
+      DELETE FROM config_policy_assignments
+       WHERE level = 'device_group'
+         AND target_id IN (SELECT id FROM device_groups WHERE org_id = ${orgId}::uuid)
+    `,
+    devices: (orgId: string) => sql`
+      DELETE FROM config_policy_assignments
+       WHERE level = 'device'
+         AND target_id IN (SELECT id FROM devices WHERE org_id = ${orgId}::uuid)
+    `,
+    sites: (orgId: string) => sql`
+      DELETE FROM config_policy_assignments
+       WHERE level = 'site'
+         AND target_id IN (SELECT id FROM sites WHERE org_id = ${orgId}::uuid)
+    `,
+    organizations: (orgId: string) => sql`
+      DELETE FROM config_policy_assignments
+       WHERE level = 'organization' AND target_id = ${orgId}::uuid
+    `,
+  });
+
+/**
+ * Fail closed if the computed walk order would delete an assignment target
+ * (and so its assignments) before `backup_snapshots`, where the legal-hold
+ * re-check runs. Checked before anything is deleted.
+ */
+function assertAssignmentClearsFollowSnapshots(order: ReadonlyArray<string>): void {
+  const snapshotsAt = order.indexOf('backup_snapshots');
+  const early = Object.keys(CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS)
+    .filter((table) => order.includes(table) && (snapshotsAt < 0 || order.indexOf(table) < snapshotsAt));
+  if (early.length > 0) {
+    throw new Error(
+      `[tenantCascade] cascade order deletes ${early.join(', ')} before backup_snapshots; `
+      + 'their config_policy_assignments feed the legal-hold re-check, refusing to erase',
+    );
+  }
+}
+
+function orgRowsDeleteSql(table: string, orgId: string) {
+  // `organizations` is id-keyed (its own primary key IS the org id);
+  // every other table in the list has an `org_id` column.
+  if (table === 'organizations') {
+    return sql`DELETE FROM organizations WHERE id = ${orgId}`;
+  }
+  return sql`DELETE FROM ${sql.raw(quoteIdent(table))} WHERE org_id = ${orgId}`;
+}
+
 function deleteOrgRows(
   table: string,
   orgId: string,
 ): ReturnType<typeof dbModule.db.execute> {
-  // `organizations` is id-keyed (its own primary key IS the org id);
-  // every other table in the list has an `org_id` column.
-  if (table === 'organizations') {
-    return dbModule.db.execute(sql`DELETE FROM organizations WHERE id = ${orgId}`);
-  }
-  return dbModule.db.execute(
-    sql`DELETE FROM ${sql.raw(quoteIdent(table))} WHERE org_id = ${orgId}`,
-  );
+  return dbModule.db.execute(orgRowsDeleteSql(table, orgId));
 }
 
 function isUndefinedTable(err: unknown): boolean {

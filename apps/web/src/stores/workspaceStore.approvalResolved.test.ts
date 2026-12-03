@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../components/shared/Toast', () => ({ showToast: vi.fn() }));
 
+import { showToast } from '../components/shared/Toast';
 import { fetchWithAuth } from './auth';
 import { useWorkspaceStore, type TabState } from './workspaceStore';
 import { abortAllAttaches } from './aiSessionAttach';
@@ -32,7 +33,7 @@ function tab(over: Partial<TabState> = {}): TabState {
     messages: [], chatRuns: {}, isStreaming: false, isLoading: false, error: null, pendingApproval: null,
     pendingPlan: null, activePlan: null, approvalMode: 'per_step', isPaused: false, isInterrupting: false,
     isFlagged: false, unreadCount: 0, hasApprovalPending: false, orgId: null, deviceId: null, deviceLabel: null,
-    m365ConnectionId: null, composerDraft: '', joinedMidResponse: false, errorAction: null,
+    m365ConnectionId: null, composerDraft: '', joinedMidResponse: false, errorAction: null, errorCode: null, errorDetail: null, retryTarget: null,
     ...over,
   };
 }
@@ -62,13 +63,27 @@ describe('workspaceStore approvals decided elsewhere (#9431)', () => {
     expect(tabOf('a')).toMatchObject({ error: null, hasApprovalPending: false, pendingApproval: { executionId: 'exec-1', resolution: 'not_approved' } });
   });
 
-  it('any other refusal still surfaces as an error', async () => {
+  it('any other refusal is toasted once and leaves the card actionable', async () => {
     fetchMock.mockResolvedValueOnce(json({ error: 'Execution not found or already processed' }, 404));
 
     await useWorkspaceStore.getState().approveExecution('a', 'exec-1', true);
 
-    expect(tabOf('a')?.error).toBe('Execution not found or already processed');
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(tabOf('a')?.error).toBeNull();
     expect(tabOf('a')?.pendingApproval?.resolution).toBeUndefined();
+  });
+
+  it('an approve the approval policy refuses keeps the card pending and links it to Approvals, with no toast', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'step_up_required', requiredLevel: 2, approvalRequestId: '11111111-2222-4333-8444-555555555555' }, 403));
+
+    await useWorkspaceStore.getState().approveExecution('a', 'exec-1', true);
+
+    expect(tabOf('a')).toMatchObject({
+      error: null,
+      hasApprovalPending: true,
+      pendingApproval: { executionId: 'exec-1', policyRefusal: { approvalRequestId: '11111111-2222-4333-8444-555555555555', code: 'step_up_required' } },
+    });
+    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('re-attaches a tab with an undecided card and no live stream when the window comes back', async () => {

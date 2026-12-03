@@ -329,9 +329,8 @@ func runBackupHelper() {
 	}
 
 	// Initialize vault if configured
-	vaultMgr := initVaultManager(cfg, mgr)
-	vaultState := &vaultManagerRef{}
-	vaultState.Set(vaultMgr)
+	vaultState := initVaultState(cfg, mgr)
+	vaultMgr := vaultState.Get()
 
 	// Report capabilities
 	caps := detectCapabilities()
@@ -501,6 +500,9 @@ func initBackupManager(cfg *config.Config) *backup.BackupManager {
 type vaultManagerRef struct {
 	mu  sync.RWMutex
 	mgr *backup.VaultManager
+	// initErr is why a configured vault could not start; nil when the vault
+	// is running or not configured.
+	initErr error
 }
 
 func (r *vaultManagerRef) Get() *backup.VaultManager {
@@ -512,7 +514,31 @@ func (r *vaultManagerRef) Get() *backup.VaultManager {
 func (r *vaultManagerRef) Set(mgr *backup.VaultManager) {
 	r.mu.Lock()
 	r.mgr = mgr
+	r.initErr = nil
 	r.mu.Unlock()
+}
+
+// SetStartupError records that the configured vault could not start.
+func (r *vaultManagerRef) SetStartupError(err error) {
+	r.mu.Lock()
+	r.mgr = nil
+	r.initErr = err
+	r.mu.Unlock()
+}
+
+// StartupError returns why the configured vault could not start, if it could not.
+func (r *vaultManagerRef) StartupError() error {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.initErr
+}
+
+// unavailableMessage is the command error for a missing vault manager.
+func (r *vaultManagerRef) unavailableMessage() string {
+	if err := r.StartupError(); err != nil {
+		return "vault is configured but could not start: " + err.Error()
+	}
+	return "vault is not configured on this device"
 }
 
 func buildVaultManager(cfg *config.Config, mgr *backup.BackupManager) (*backup.VaultManager, error) {
@@ -551,18 +577,22 @@ func buildVaultManager(cfg *config.Config, mgr *backup.BackupManager) (*backup.V
 	}, primary)
 }
 
-func initVaultManager(cfg *config.Config, mgr *backup.BackupManager) *backup.VaultManager {
+// initVaultState builds the vault manager. A configured vault that cannot
+// start keeps its error, so vault commands report why instead of saying no
+// vault is configured.
+func initVaultState(cfg *config.Config, mgr *backup.BackupManager) *vaultManagerRef {
+	state := &vaultManagerRef{}
 	vm, err := buildVaultManager(cfg, mgr)
 	if err != nil {
 		slog.Warn("failed to init vault manager", "error", err.Error())
-		return nil
+		state.SetStartupError(err)
+		return state
 	}
-	if vm == nil {
-		return nil
+	state.Set(vm)
+	if vm != nil {
+		slog.Info("vault manager initialized", "path", cfg.VaultPath, "retention", cfg.VaultRetentionCount)
 	}
-
-	slog.Info("vault manager initialized", "path", cfg.VaultPath, "retention", cfg.VaultRetentionCount)
-	return vm
+	return state
 }
 
 func detectCapabilities() backupipc.BackupCapabilities {
@@ -703,6 +733,12 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 		if req.QueueAsync {
 			sendBackupRunProgress(conn, req.CommandID, backupipc.BackupProgress{CommandID: req.CommandID, Phase: "starting"})
 		}
+		if isBackupWorkload(req.CommandType) {
+			// Held from here, once the workload has left the queue, until it
+			// returns (#12193).
+			release := holdSystemAwakeForBackup(req.CommandID, req.CommandType)
+			defer release()
+		}
 		if req.QueueAsync && (req.CommandType == "mssql_backup" || req.CommandType == "hyperv_backup") {
 			// Native exports have no progress callback while their subprocess is
 			// running. Keep their liveness/expectation alive until actual return.
@@ -741,7 +777,7 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 		// backup stuck `running` until the stale-backup reaper failed it
 		// (#3001). Send failures are logged inside sendBackupResult under
 		// component=backup so they ship server-side.
-		_ = sendUnsolicitedResult(conn, result)
+		_ = sendUnsolicitedResult(conn, req.CommandType, result)
 		return
 	}
 
@@ -753,11 +789,11 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 	} else if req.CommandType == "backup_verify" {
 		ctx, cleanup := commandCanceller.track(req.CommandID)
 		defer cleanup()
-		result = execBackupVerifyContext(ctx, req.CommandID, req.Payload, mgr, vaultState, conn)
+		result = execBackupVerifyContext(ctx, req.CommandID, req.Payload, mgr, vaultState, conn, verifyRunBudgetFor(req.TimeoutMs))
 	} else if req.CommandType == "backup_test_restore" {
 		ctx, cleanup := commandCanceller.track(req.CommandID)
 		defer cleanup()
-		result = execBackupTestRestoreContext(ctx, req.CommandID, req.Payload, mgr, vaultState, conn)
+		result = execBackupTestRestoreContext(ctx, req.CommandID, req.Payload, mgr, vaultState, conn, verifyRunBudgetFor(req.TimeoutMs))
 	} else {
 		result = run()
 	}
@@ -767,7 +803,7 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 	// Same oversize guard as the async path above: the synchronous reply is
 	// what resolves the agent's pending request, so dropping it strands the
 	// command until its forward wait times out (#3001).
-	_ = sendBackupResult(conn, env.ID, result)
+	_ = sendBackupResult(conn, env.ID, req.CommandType, result)
 }
 
 // sendUnsolicitedResult sends a terminal backup_result envelope that is not
@@ -781,9 +817,9 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 //
 // It goes through sendBackupResult so the payload is bounded to the IPC frame
 // first — see result_bounds.go and #3001.
-func sendUnsolicitedResult(conn *ipc.Conn, result backupipc.BackupCommandResult) error {
+func sendUnsolicitedResult(conn *ipc.Conn, commandType string, result backupipc.BackupCommandResult) error {
 	id := fmt.Sprintf("%s-final-%d", result.CommandID, time.Now().UnixNano())
-	return sendBackupResult(conn, id, result)
+	return sendBackupResult(conn, id, commandType, result)
 }
 
 func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManager, vaultState *vaultManagerRef, conn *ipc.Conn, commandCanceller *activeCommandCanceller) backupipc.BackupCommandResult {
@@ -873,9 +909,9 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 			// payload's providerConfig (restoreProviderForCommand), so they work
 			// even with no agent.yaml manager. Route them here instead of falling
 			// through to "backup not configured".
-			return execBackupVerify(req.Payload, mgr, vaultState)
+			return execBackupVerify(req.Payload, mgr, vaultState, verifyRunBudgetFor(req.TimeoutMs))
 		case "backup_test_restore":
-			return execBackupTestRestore(req.Payload, mgr, vaultState)
+			return execBackupTestRestore(req.Payload, mgr, vaultState, verifyRunBudgetFor(req.TimeoutMs))
 		case "backup_stop":
 			// Server-dispatched backup_runs build ephemeral payload managers
 			// tracked only by the canceller — a device with no agent.yaml
@@ -980,9 +1016,9 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 	case "backup_restore":
 		return execBackupRestore(req.Payload, mgr, vaultState)
 	case "backup_verify":
-		return execBackupVerify(req.Payload, mgr, vaultState)
+		return execBackupVerify(req.Payload, mgr, vaultState, verifyRunBudgetFor(req.TimeoutMs))
 	case "backup_test_restore":
-		return execBackupTestRestore(req.Payload, mgr, vaultState)
+		return execBackupTestRestore(req.Payload, mgr, vaultState, verifyRunBudgetFor(req.TimeoutMs))
 	case "backup_cleanup":
 		return execBackupCleanup(req.Payload)
 

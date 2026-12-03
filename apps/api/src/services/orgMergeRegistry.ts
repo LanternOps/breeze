@@ -357,12 +357,18 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   // Wisp W02 (#9908): an org-scoped delegation grant borrowed its grantor's
   // authority for one org; org_id is trigger-immutable (wisp_grants_update_guard).
   wisp_grants: { kind: 'leave-for-erasure', note: 'an org-scoped grant borrowed the grantor\'s authority for the LOSER org and its pinned revision names that org; it never follows a merge — the grantor turns Wisp on for the survivor again. Partner-wide grants have org_id NULL and are not merge participants.' },
+  // Wisp autonomy ladder W03a (#12956, plan D9): a promotion is earned on one
+  // org's own record, and the survivor's record changes with the merge.
+  wisp_operation_promotions: { kind: 'custom', note: 'resolve: take the survivor\'s wisp-operation lock for the pilot operation (a grant in flight commits first), then revoke every unrevoked promotion of the SURVIVOR (revoked_via org_merge, a reason that names neither org) inside the merge transaction, so re-promotion needs new evidence after the merge; preview: the loser\'s rows count as dropped and the survivor\'s as revoked; move: none — the loser\'s promotions stay with the loser (their org_id is trigger-immutable) and are erased with the loser shell. See orgMergeCustomExecutors.ts revokeSurvivorWispPromotions' },
   // ai_agent_fix_watches (Wave 6 PR 2, #3828): a fix-held watch is per-run
   // HISTORY tied to a specific ai_agent_runs row that itself never follows
   // an org merge (see ai_agent_runs above) — repointing the watch while its
   // run stays under the loser shell would split one remediation's story
   // across two orgs. Same composite (org_id, partner_id) FK fragility as
-  // llm_egress_events/ai_unattended_exposure applies too.
+  // llm_egress_events/ai_unattended_exposure applies too. Its intent stays
+  // with the loser as well (action_intents above). Moving the loser's devices
+  // fires breeze_device_moved_fix_watches (#13033), which ends a watch that is
+  // still live as 'inconclusive' and never re-stamps it.
   ai_agent_fix_watches: { kind: 'leave-for-erasure', note: 'watch history is tied to a run that itself stays with the source org (ai_agent_runs disposition); composite (org_id, partner_id) FK also makes a bare org_id repoint fragile — rows die with the loser shell' },
   // ai_agent_graduation (P2-5, #4192): derived history — a colon-key's
   // promotion journey is computed from ai_agent_op_evidence rows that are
@@ -549,6 +555,14 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   // Singleton config rows (UNIQUE(org_id)) — survivor's config wins:
   audit_retention_policies: { kind: 'keep-survivor' }, // verified: audit_retention_policies.org_id UNIQUE (audit.ts) — every org now gets one seeded by breeze_seed_org_audit_retention (#4824), so both sides of a merge always collide on a plain repoint
   ai_budgets: { kind: 'keep-survivor' }, // verified: ai_budgets.org_id UNIQUE (ai.ts)
+  portal_access_policies: { kind: 'keep-survivor' }, // verified: portal_access_policies_org_uq partial UNIQUE (org_id); spec §5.3 survivor wins
+  // W9 (#11386, plan D1): a SCIM bearer credential bound to the LOSER org and its
+  // proven tenant. Never re-pointed: the merge fences the loser (status 'merging'
+  // → shell), so its tokens stop authenticating, and the MSP creates a token on
+  // the survivor. The identities those tokens managed repoint with
+  // portal_user_identities and stay reserved by (issuer, subject).
+  portal_scim_tokens: { kind: 'leave-for-erasure', note: 'credential bound to the loser org and its proven tenant; the fenced loser stops authenticating it; the MSP mints a new token on the survivor' },
+  portal_access_requests: { kind: 'repoint-dedupe', key: ['email'], keyWhere: "{status} = 'pending'" }, // verified: portal_access_requests_pending_email_uq (org_id, email) WHERE status = 'pending'
   portal_branding: { kind: 'keep-survivor' }, // verified: portal_branding.org_id UNIQUE (portal.ts)
   org_billing_profile_assignments: { kind: 'keep-survivor' }, // org_id UNIQUE
   org_ticket_settings: { kind: 'keep-survivor' }, // verified: org_ticket_settings.org_id UNIQUE (ticketConfig.ts)
@@ -754,6 +768,10 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
     + 'A blind repoint-dedupe DELETE would cascade-delete those values once device_custom_field_values lands (W05). '
     + 'The collision predicate is org_id-equality on both sides, so partner-wide definitions (org_id NULL, #2135) are never touched by an org merge.' },
   pam_signer_groups: { kind: 'custom', note: 're-home pam_rules.match_signer_group_id onto the survivor group with the same name, then delete the duplicate (the FK is ON DELETE RESTRICT — a plain dedupe DELETE raises 23503)' },
+  // Learned networks (#12369 W01a): unlike the block above, every learned-network FK is DEFERRABLE INITIALLY
+  // IMMEDIATE and the fold relies on the merge's SET CONSTRAINTS ALL DEFERRED. The collision is the
+  // non-deferrable unique learned_network_gateways_fingerprint_uniq, resolved per fingerprint in RESOLVE.
+  learned_networks: { kind: 'custom', note: 'fold identical fingerprints (gateway_mac, gateway_address) into the survivor in RESOLVE: re-point device rows and grants to the survivor fingerprint, merge a network whose fingerprints all fold into one survivor network, unassign one that would split; MOVE repoints the rest (learnedNetworks/orgMerge.ts)' },
   // CORRECTED (P2-3 review, #4190): `reports` was a plain `repoint` — correct
   // until P2-3 gave it its FIRST collidable unique index,
   // `reports_source_ai_agent_schedule_uniq (org_id, source_ai_agent_schedule_id)
@@ -931,6 +949,9 @@ const REPOINT_TABLES: readonly string[] = [
   "backup_snapshot_id_reservations",
   "backup_snapshot_retirements",
   "backup_snapshots",
+  // Derived file-index checkpoint of a device's backups (#11736). Repointed with the org; the snapshot
+  // tenancy reset clears every snapshot pointer to it, so the merged delta snapshots re-hydrate.
+  "backup_tree_checkpoints",
   // Storage key history (and its revocation evidence) moves with the org.
   "backup_storage_credential_history",
   // Multipart uploads of write sessions travel with their session.
@@ -1037,6 +1058,7 @@ const REPOINT_TABLES: readonly string[] = [
   // SET CONSTRAINTS ALL DEFERRED lets parents and this row repoint in separate
   // statements; breeze_network_isolation_device_moved skips a merging org.
   "device_network_isolations",
+  "device_oem_policy_side",
   "device_oem_update_status",
   "device_patches",
   "device_process_samples",
@@ -1061,6 +1083,9 @@ const REPOINT_TABLES: readonly string[] = [
   "device_workloads",
   "devices",
   "discovery_jobs",
+  // Learned networks (#12369 W01a): grants were re-pointed to the survivor fingerprint by the learned_networks
+  // resolve half, and (profile_id, gateway_id) cannot collide across orgs.
+  "discovery_profile_snmp_grants",
   "discovery_profiles",
   "dns_event_aggregations",
   "dns_filter_integrations",
@@ -1144,6 +1169,12 @@ const REPOINT_TABLES: readonly string[] = [
   "invoice_payments",
   "invoice_stripe_payments",
   "invoices",
+  // Learned networks (#12369 W01a): colliding fingerprints are already gone after the learned_networks resolve
+  // half (CUSTOM_RESOLVE_EXECUTORS), so this repoint cannot hit learned_network_gateways_fingerprint_uniq.
+  // learned_networks itself is moved by its custom MOVE executor (moveLearnedNetworks).
+  "learned_network_devices",
+  "learned_network_gateways",
+  "learned_network_wan_addresses",
   "legacy_labour_pricing_archive",
   "local_vaults",
   "log_correlation_rules",
@@ -1209,7 +1240,6 @@ const REPOINT_TABLES: readonly string[] = [
   "partner_api_idempotency_keys",
   "partner_enrollment_key_idempotency",
   "patch_compliance_reports",
-  "patch_compliance_snapshots",
   "patch_jobs",
   "pax8_company_mappings",
   "pax8_contract_line_links",
@@ -1221,6 +1251,19 @@ const REPOINT_TABLES: readonly string[] = [
   "playbook_executions",
   "plugin_instances",
   "plugins",
+  // W8 (#11385, plan D12). Plain repoint, no dedupe: a run's only org-bearing
+  // unique key is (org_id, source, snapshot_key), and every snapshot_key starts
+  // with the org's own connection id, so the two orgs' runs cannot collide; an
+  // action's (run_id, identity_id) key has no org_id. The composite (x, org_id)
+  // FKs between actions, runs, identities and accounts are DEFERRABLE, covered by
+  // the merge's SET CONSTRAINTS ALL DEFERRED. chain_key keeps the absorbed org's
+  // id, so its held actions refuse at Apply (D8d) and observations reset (D5).
+  "portal_directory_actions",
+  "portal_directory_runs",
+  // Plain repoint, no dedupe: both unique keys ((issuer, subject) and
+  // (portal_user_id, provider)) are org-free, so a re-tenant can never collide,
+  // and the composite (portal_user_id, org_id) FK is deferred by the merge.
+  "portal_user_identities",
   "portal_users",
   "provision_credential_handles",
   "psa_connections",

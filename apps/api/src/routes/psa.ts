@@ -17,6 +17,7 @@ import { devices, organizationExternalLinks, organizations, psaConnections as ps
 import { userRateLimit } from '../middleware/userRateLimit';
 import { requireOrgWideIntegrationAccess } from '../middleware/integrationConnectionScope';
 import { captureException } from '../services/sentry';
+import { outboundFailureMessage } from '../services/outboundFailureMessage';
 import { writeRouteAudit } from '../services/auditEvents';
 import { MAX_IMPORT_ROWS, commitOrgImport, previewOrgImport } from '../services/orgImport';
 import { writeOrgImportAudits } from '../services/orgImport/audit';
@@ -974,9 +975,10 @@ psaRoutes.post(
     try {
       result = await providerClient.testConnection();
     } catch (error) {
+      console.warn('[psa] connection test failed', { connectionId: existing.id, error });
       result = {
         success: false,
-        message: error instanceof Error ? error.message : 'Connection test failed'
+        message: error instanceof Error ? outboundFailureMessage(error) : 'Connection test failed'
       };
     }
 

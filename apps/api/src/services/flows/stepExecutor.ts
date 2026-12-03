@@ -55,6 +55,7 @@ import type { FlowRunRow, FlowVersionRow } from '../../db/schema/flowRuns';
 import { withAuthDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { aiTools, executeTool, toolManagesDbContext } from '../aiTools';
 import { stripPageResumeJson } from '../aiToolPageResume';
+import { unattendedNoteWriteContext } from '../deviceNoteBounds';
 import { createActionIntent } from '../actionIntents/intentService';
 import { buildRunScriptSnapshot } from '../actionIntents/runScriptSnapshot';
 import { flowPreApprovalBindingSchema, revalidateRenderedStep, type FlowStepPin } from '../flowValidator';
@@ -70,7 +71,7 @@ import type { BuiltinContext } from './builtins/types';
 import { withFlowExecutionContext } from './flowExecutionContext';
 import { FLOW_OUTPUT_PREVIEW_BYTES, toStoredFlowOutput } from './storedOutput';
 import { FLOW_IGNORED_RUN_SCRIPT_KEYS, preApprovalMaterialFromSnapshot, type ActAssetPreApprovalBinding, type FlowPreApprovalBinding } from './preApproval';
-import { executeFleetStep } from './fleetStep';
+import { executeFleetStep, fleetTargetNote } from './fleetStep';
 import type { RunScriptOnTargetsInput } from './builtins/runScriptOnTargets';
 import { classifyToolResult } from './runLedger';
 
@@ -426,7 +427,12 @@ type ExternalToolBinding = NonNullable<Parameters<typeof createActionIntent>[1][
 async function parkForApproval(
   i: StepExecutionInput,
   rendered: Record<string, FlowValue>,
-  opts: { builtin?: true; externalTool?: ExternalToolBinding } = {},
+  opts: {
+    builtin?: true;
+    externalTool?: ExternalToolBinding;
+    /** #12418 W02: the durable `reason` of the intent and the sentence its approval card adds. */
+    note?: string;
+  } = {},
 ): Promise<StepOutcome> {
   const meta: StepOutcomeMeta = { renderedInput: rendered };
   let intent: Awaited<ReturnType<typeof createActionIntent>>;
@@ -442,6 +448,7 @@ async function parkForApproval(
       // with it, the dispatch claim and release revalidation re-check exactly
       // the row the approver was shown and fail closed on drift.
       ...(opts.externalTool ? { externalTool: opts.externalTool } : {}),
+      ...(opts.note ? { reason: opts.note, approverNote: opts.note } : {}),
       flowRun: {
         runId: i.run.id,
         stepRowId: i.stepRowId,
@@ -593,7 +600,7 @@ export async function executeFlowStep(i: StepExecutionInput, deps: StepExecutorD
         const lookup = bindingFor(i.version, i.step.id);
         return executeFleetStep(i, input as unknown as RunScriptOnTargetsInput, builtinContextOf(i, owner, { notify: 0, http: 0 }), {
           binding: lookup.kind === 'invalid' ? 'invalid' : lookup.kind === 'bound' ? lookup.binding : null,
-          park: (frozen) => parkForApproval(i, frozen, { builtin: true }),
+          park: (frozen, summary) => parkForApproval(i, frozen, { builtin: true, note: fleetTargetNote(summary) }),
           run: (fn, meta) => runInFrame(i, fn, 3, meta),
         });
       }
@@ -668,11 +675,17 @@ export async function executeFlowStep(i: StepExecutionInput, deps: StepExecutorD
   }
 
   const tool = i.pin.tool;
+  // #12161: a Tier-1/2 step runs with no person approving it, so a device note
+  // it writes takes the unattended-note bounds (deviceNoteBounds.ts), as over
+  // MCP. Every other tool keeps the three-argument call.
+  const noteContext = unattendedNoteWriteContext(tool);
   return runToolCall(i, {
     tier: check.tier,
     meta,
     call: async () => {
-      return callResultOf(tool, parseToolText(await inToolDbContext(tool, rendered, i.auth, () => executeTool(tool, rendered, i.auth))));
+      return callResultOf(tool, parseToolText(await inToolDbContext(tool, rendered, i.auth, () => (noteContext
+        ? executeTool(tool, rendered, i.auth, { context: noteContext })
+        : executeTool(tool, rendered, i.auth)))));
     },
   }, sleep);
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EXTERNAL_BACKUP_STATUSES, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean } from '@breeze/shared';
+import { EXTERNAL_BACKUP_STATUSES, RESTORE_TARGET_PATH_MAX_LENGTH, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean } from '@breeze/shared';
 import {
   backupRetentionSchema as sharedBackupRetentionSchema,
   backupRetentionUpdateSchema as sharedBackupRetentionUpdateSchema,
@@ -13,6 +13,12 @@ import { hypervOptionsSchema, isAbsoluteRebuildPath } from '../../services/bareM
 import { BACKUP_HEALTH_MAX_LIMIT } from '../../services/backupHealthCursor';
 // Pool-free leaf (secretCrypto only).
 import { findCiphertextShapedValue } from '../../services/backupProviderConfigSealing';
+import {
+  isSupportedLocalStorePath,
+  localDestinationTargetError,
+  LOCAL_STORE_PATH_UNSUPPORTED_MESSAGE,
+  SMB_VAULT_UNSUPPORTED_MESSAGE,
+} from '../../services/localStoreTargets';
 
 const queryBoolean = z.preprocess((value) => {
   if (typeof value === 'boolean') return value;
@@ -163,6 +169,10 @@ export const configSchema = z.object({
     { message: DETAILS_IN_STORED_FORMAT_MESSAGE }
   ).optional()
 }).superRefine((data, ctx) => {
+  const targetError = localDestinationTargetError(data.provider, data.details);
+  if (targetError) {
+    ctx.addIssue({ code: 'custom', message: targetError, path: ['details', 'path'] });
+  }
   if (data.provider !== 's3') return;
   const { error } = validateS3Details(data.details ?? {});
   if (error) {
@@ -276,10 +286,24 @@ export const restoreSchema = z.object({
   ...restoreIntegrityConfirmationFields,
   snapshotId: z.string().min(1),
   deviceId: z.string().min(1).optional(),
-  targetPath: z.string().optional(),
+  targetPath: z.string().max(RESTORE_TARGET_PATH_MAX_LENGTH).optional(),
+  /**
+   * #12638: the operator asked to write the files back over their originals.
+   * A target that is a volume root (`C:\`, `/`, a share root) needs it; see
+   * isVolumeRootRestoreTarget. The backup helper also refuses, without it,
+   * any target whose destinations would land on an original.
+   */
+  allowOverwriteOriginals: z.boolean().optional(),
   selectedPaths: z.array(z.string().max(4096)).max(10_000).optional(),
   restoreType: z.enum(['full', 'selective']).default('full'),
 }).superRefine((value, ctx) => {
+  if (value.allowOverwriteOriginals && !value.targetPath?.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'allowOverwriteOriginals needs a targetPath: a restore to the staging folder never overwrites anything',
+      path: ['allowOverwriteOriginals'],
+    });
+  }
   if (value.restoreType === 'selective' && (!value.selectedPaths || value.selectedPaths.length === 0)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -412,6 +436,9 @@ export const bmrAuthenticateSchema = z.object({
   token: z.string().min(1),
   capabilities: z.array(z.string().min(1).max(64)).max(16).optional(),
   integrityProtocolVersion: recoveryIntegrityProtocolVersion,
+  // #12566: the session renewal credential a previous successful sign-in
+  // with this token returned. Optional; it only selects the rate-limit bucket.
+  sessionRenewal: z.string().min(1).max(128).optional(),
 });
 
 export const bmrRecoveryDownloadSchema = z.object({
@@ -731,18 +758,27 @@ export const drExecutionsQuerySchema = z.object({
 
 // ── Local vault schemas ─────────────────────────────────────────────────────
 
+// SMB share vaults and vaults on a network share are not supported (see
+// services/localStoreTargets.ts); the vault service refuses them as well.
+const vaultTypeSchema = z.enum(['local', 'usb'], {
+  error: (issue) => (issue.input === 'smb' ? SMB_VAULT_UNSUPPORTED_MESSAGE : undefined),
+});
+
 export const vaultCreateSchema = z.object({
   deviceId: z.string().guid(),
   vaultPath: z.string().min(1).max(1024)
     .refine(val => !val.includes('..'), { message: 'Path traversal not allowed' })
-    .refine(val => !val.includes('\0'), { message: 'Null bytes not allowed in path' }),
-  vaultType: z.enum(['local', 'smb', 'usb']).default('local'),
+    .refine(val => !val.includes('\0'), { message: 'Null bytes not allowed in path' })
+    .refine(val => isSupportedLocalStorePath(val), { message: LOCAL_STORE_PATH_UNSUPPORTED_MESSAGE }),
+  vaultType: vaultTypeSchema.default('local'),
   retentionCount: z.number().int().min(1).max(100).default(3),
 });
 
 export const vaultUpdateSchema = z.object({
-  vaultPath: z.string().min(1).max(1024).optional(),
-  vaultType: z.enum(['local', 'smb', 'usb']).optional(),
+  vaultPath: z.string().min(1).max(1024)
+    .refine(val => isSupportedLocalStorePath(val), { message: LOCAL_STORE_PATH_UNSUPPORTED_MESSAGE })
+    .optional(),
+  vaultType: vaultTypeSchema.optional(),
   retentionCount: z.number().int().min(1).max(100).optional(),
   isActive: z.boolean().optional(),
 });

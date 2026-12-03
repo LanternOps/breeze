@@ -275,6 +275,9 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // site-restricted caller sees no sessions here in the first place.
   'routes/remote/supportSessions.ts:GET /support-sessions',
   'routes/remote/supportSessions.ts:GET /support-sessions/:id',
+  // New code: the session id addresses a row in the partner's hidden
+  // quick_support org, not a device or site; gated on partner scope + remote:access.
+  'routes/remote/supportSessions.ts:POST /support-sessions/:id/code',
   // ---- Partner/system-only aggregates: organization site-restricted roles
   // cannot reach these handlers. User-reachable software/SentinelOne summaries
   // apply site scope directly (RMM-QA-221), as do the earlier metrics fixes.
@@ -302,6 +305,11 @@ const SITE_SCOPE_INPUT_EXEMPT: ReadonlySet<string> = new Set<string>([
   // supplies no device selector. Its device access sits past the old byte
   // window.
   'routes/backup/bmr.ts:POST /bmr/recover/authenticate',
+  // TPM coverage aggregate (#8318 T1): counts only, no device input; scoped
+  // by the cross-file buildDeviceScope (routes/devices/scope.ts), which applies
+  // the org condition AND permissions.allowedSiteIds (an empty allowlist is an
+  // empty result), the same narrowing as the device list and /posture.
+  'routes/devices/tpmCoverage.ts:GET /tpm-coverage',
 ]);
 
 // SITE_SCOPE_INPUT_EXEMPT entries that ARE reached via the user `authMiddleware`
@@ -334,6 +342,8 @@ const SITE_SCOPE_INPUT_EXEMPT_USER_SESSION_OK: ReadonlySet<string> = new Set<str
   // all, let alone reach a device through them.
   'routes/remote/supportSessions.ts:GET /support-sessions',
   'routes/remote/supportSessions.ts:GET /support-sessions/:id',
+  // New code: quick_support org session, partner scope + remote:access only.
+  'routes/remote/supportSessions.ts:POST /support-sessions/:id/code',
   // Partner/system-only aggregates use user auth but cannot be reached by
   // organization site-restricted roles; see SITE_SCOPE_INPUT_EXEMPT above.
   'routes/huntress.ts:GET /status',
@@ -348,6 +358,8 @@ const SITE_SCOPE_INPUT_EXEMPT_USER_SESSION_OK: ReadonlySet<string> = new Set<str
   // auth (requireScope) but exempt because the escrow enrichment is constrained
   // to the org- and site-scoped device set listStatusRows already resolved.
   'routes/security/compliance.ts:GET /encryption',
+  // Site-gated via the cross-file buildDeviceScope (see SITE_SCOPE_INPUT_EXEMPT).
+  'routes/devices/tpmCoverage.ts:GET /tpm-coverage',
 ]);
 
 // BASELINE RATCHET — pre-existing handlers flagged at the time this detector

@@ -7,6 +7,7 @@
  * apps/api/migrations/2027-01-04-110300-wisp-concerns-watches.sql — change
  * both together.
  */
+import type { ConcernProposal } from './wispAutonomy';
 
 /**
  * What a concern is about. `subject_id` is a soft reference (no FK): subjects
@@ -135,11 +136,22 @@ export interface Concern {
   /** Partner-level incidents only: the org-level concerns it groups. */
   childConcernIds: string[];
   /**
-   * Latest intent minted by `propose_action({ concernId })`, read from
-   * `evidence.approvalIntentId`; W06's web page and mobile sheet open the
-   * approval card from it.
+   * The intent linked by `evidence.approvalIntentId`, set ONLY while that
+   * intent is `pending_approval` (an approval card is waiting on a person);
+   * null in every other state, when the intent is missing or in another org,
+   * on a partner-level concern (an intent always has an org), and when the
+   * raw link is not a canonical lowercase uuid. W06's web page and mobile sheet
+   * open the approval card from it. The raw `evidence.approvalIntentId` keeps
+   * the latest proposal id in any state.
    */
   approvalIntentId: string | null;
+  /**
+   * The proposal linked by `evidence.approvalIntentId`, read from its intent
+   * (#12956 wave map C8); null when there is none, when it is missing or in
+   * another org, on a partner-level concern, and when the raw link is not a
+   * canonical lowercase uuid.
+   */
+  proposal: ConcernProposal | null;
   createdAt: string;
   updatedAt: string;
   resolvedAt: string | null;

@@ -19,7 +19,9 @@ vi.mock('./configurationPolicy', async (orig) => ({
   createConfigPolicy: vi.fn(async () => ({ id: 'pol-new', name: 'New' })),
   addFeatureLink: vi.fn(async () => ({ id: 'link-new' })),
 }));
-vi.mock('../routes/policyManagement/helpers', () => ({
+vi.mock('../routes/policyManagement/helpers', async (orig) => ({
+  // The real site predicate, so the status read's WHERE carries it.
+  complianceSiteCondition: (await orig<Record<string, unknown>>()).complianceSiteCondition,
   getConfigPolicyComplianceRuleInfo: vi.fn(async () => ({})),
   getConfigPolicyComplianceStats: vi.fn(async () => ({ byFeatureLink: new Map() })),
   buildComplianceSummary: vi.fn(() => ({})),
@@ -103,9 +105,45 @@ describe('configuration_policy_compliance status — exact-device scope', () => 
     expect(out.devices.map((d: any) => d.deviceId)).toEqual(['dev-1']);
   });
 
+  it("narrows a site-restricted caller to its sites' devices (Strix round two, PR #12552)", async () => {
+    let captured: unknown;
+    mockDb.select.mockImplementation(() => ({
+      from: () => ({ where: (where: unknown) => { captured = where; return { limit: () => Promise.resolve([]) }; } }),
+    }));
+    await handlerFor('configuration_policy_compliance')({ action: 'status', policyId: 'pol-1' }, auth(undefined, ['site-1']));
+    // RLS stops at the organization; the site allowlist must be in the read.
+    expect(sqlValues(captured)).toContain('site-1');
+  });
+
   it('unrestricted caller still sees every device', async () => {
     const out = JSON.parse(await handlerFor('configuration_policy_compliance')({ action: 'status', policyId: 'pol-1' }, auth(undefined, undefined)));
     expect(out.devices.map((d: any) => d.deviceId)).toEqual(['dev-1', 'dev-2']);
+  });
+});
+
+describe('configuration_policy_compliance status — stored registry details (#11976)', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('never returns an observed registry value', async () => {
+    mockDb.select.mockImplementation(() => ({
+      from: () => ({
+        where: () => ({
+          limit: () => Promise.resolve([{
+            configPolicyId: 'link-1', configItemName: 'x', deviceId: 'dev-1', status: 'non_compliant', lastCheckedAt: null, remediationAttempts: 0,
+            details: {
+            passed: false,
+            ruleResults: [
+              { ruleType: 'registry_check', passed: false, message: 'Registry value mismatch.', data: { expectedValue: '1', actualValue: 'observed-0xBEEF', valueType: 'REG_SZ' } },
+            ],
+          },
+          }]),
+        }),
+      }),
+    }));
+    const out = await handlerFor('configuration_policy_compliance')({ action: 'status', policyId: 'pol-1' }, auth(undefined, undefined));
+    expect(out).not.toContain('observed-0xBEEF');
+    expect(out).not.toContain('REG_SZ');
+    expect(JSON.parse(out).devices[0].details.ruleResults[0].data).toEqual({ expectedValue: '1' });
   });
 });
 

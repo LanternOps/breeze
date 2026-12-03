@@ -10,12 +10,23 @@ const actorGate = vi.hoisted(() => ({ refusal: vi.fn(async (): Promise<unknown> 
 vi.mock('./backupRestoreActorGate', () => ({
   restoreIntegrityRefusalForActor: (...args: unknown[]) => actorGate.refusal(...(args as [])),
 }));
-vi.mock('../db', () => ({
-  runOutsideDbContext: vi.fn((fn: any) => fn()),
-  withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
-  withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
-  db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
-}));
+vi.mock('../db', () => {
+  const db: Record<string, unknown> = { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() };
+  // The selection walk reads each page in a savepoint with a lowered
+  // statement_timeout; its executor reads through the same select mock.
+  db.transaction = vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({
+    select: (...args: unknown[]) => (db.select as (...a: unknown[]) => unknown)(...args),
+    execute: async () => [{ prior_ms: 0 }],
+  }));
+  return {
+    runOutsideDbContext: vi.fn((fn: any) => fn()),
+    withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
+    withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+    withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+    withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+    db,
+  };
+});
 vi.mock('./commandQueue', () => ({ CommandTypes: { BACKUP_RESTORE: 'backup_restore' } }));
 // The org/cross-site restore authorization is covered by
 // aiToolsRestoreAuthorization.test.ts and aiToolsRestoreScope.integration.test.ts;
@@ -173,5 +184,35 @@ describe('restore_snapshot selectedPaths (#7210)', () => {
     expect(result.error).toBe(`Selected path is not available in this snapshot: ${selected}`);
     expect(mockDb.insert).not.toHaveBeenCalled();
     expect(vi.mocked(aiQueueCommandForExecution)).not.toHaveBeenCalled();
+  });
+});
+
+// #12638: a volume-root target writes every file back over its original. The
+// AI tool has no way to confirm that, so it is always refused, before
+// anything is read or created; a folder target is unaffected.
+describe('restore_snapshot volume-root target (#12638)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each(['C:\\', 'C:/', '/', '\\\\?\\C:\\', '\\\\fileserver\\share'])('refuses %j', async (targetPath) => {
+    const result = JSON.parse(
+      await handlerFor('restore_snapshot')({ snapshotId: 's1', deviceId: 'd1', targetPath }, partnerAuth())
+    );
+    expect(result.code).toBe('restore_would_overwrite_originals');
+    expect(mockDb.select).not.toHaveBeenCalled();
+    expect(mockDb.insert).not.toHaveBeenCalled();
+    expect(vi.mocked(aiQueueCommandForExecution)).not.toHaveBeenCalled();
+  });
+
+  it('dispatches a folder target without the flag', async () => {
+    arrangeRestore(['C:\\Users\\alex\\Documents\\invoice.pdf']);
+    const result = JSON.parse(
+      await handlerFor('restore_snapshot')(
+        { snapshotId: 's1', deviceId: 'd1', targetPath: 'D:\\Restored', selectedPaths: ['C:/Users/alex/Documents/invoice.pdf'] },
+        partnerAuth()
+      )
+    );
+    expect(result.success).toBe(true);
+    const payload = vi.mocked(aiQueueCommandForExecution).mock.calls[0]![4] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('allowOverwriteOriginals');
   });
 });

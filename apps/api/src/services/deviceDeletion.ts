@@ -20,7 +20,7 @@ import {
   DEVICE_CASCADE_DELETE_PREDICATES,
   getDeviceCascadeDeleteTables,
   type DeviceCurrentOwnership,
-} from '../routes/devices/core';
+} from './deviceCascadeTables';
 
 /** postgres-js returns the row array itself; node-postgres wraps it in `.rows`. */
 function asRows<T>(result: unknown): T[] {
@@ -431,6 +431,15 @@ export async function deleteDeviceCascade(
       // DEVICE_CASCADE_AUDIT_ADMIN_TABLES above). Arm both layers only for
       // this one statement and immediately restore the caller's role before
       // continuing through ordinary child tables.
+      //
+      // Deliberately NOT the dedicated AUDIT_ADMIN_DATABASE_URL connection,
+      // even when it is configured (#11929). A second connection commits on
+      // its own, before the caller's transaction, and the caller still has
+      // refusals to run after this cascade (purgeRemovedDevice's link-group
+      // site-access check): a refused delete would leave the device in place
+      // with its evidence already destroyed. The delete must stay in this
+      // transaction, so it needs breeze_app's membership; boot logs an error
+      // when that is missing (databaseStartup.ts).
       await tx.execute(sql`SET LOCAL ROLE breeze_audit_admin`);
       await tx.execute(sql`SET LOCAL breeze.allow_audit_retention = '1'`);
       await tx.execute(sql`DELETE FROM ${sql.identifier(table)} WHERE ${predicate}`);
@@ -457,6 +466,21 @@ export async function deleteDeviceCascade(
   await tx.execute(sql`UPDATE edr_endpoints
     SET breeze_device_id = NULL, device_match_source = NULL
     WHERE breeze_device_id = ${deviceId}`);
+
+  // Configuration policies assigned directly to this device (#12293).
+  // `config_policy_assignments` targets are polymorphic (`level` + `target_id`,
+  // no FK and no device_id column), so neither the device_id cascade above nor
+  // an FK reclaims them, and the `ab_config_policy_assignment_device_owner_delete`
+  // statement trigger on `devices` refuses the row delete below with 23503
+  // `config_policy_assignments_target_owner_fk` while one still names the
+  // device. Same shape as the `device_group` clears in deviceGroupDelete.ts
+  // and tenantCascade.ts: clear only the deleted target's own level, so a
+  // group, site, organization or partner assignment is never matched here.
+  // No new assignment for this device can commit before the row delete: an
+  // assignment insert's integrity trigger takes FOR KEY SHARE on its target
+  // device, which waits on the FOR UPDATE held since the top of this function.
+  await tx.execute(sql`DELETE FROM config_policy_assignments
+    WHERE level = 'device' AND target_id = ${deviceId}`);
 
   await tx.delete(devices).where(eq(devices.id, deviceId));
 

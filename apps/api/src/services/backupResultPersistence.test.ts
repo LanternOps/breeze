@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 // #3036: the diagnostic re-read runs on a NESTED transaction (a postgres.js
 // SAVEPOINT) and MUST issue its query on the `tx` handed to the callback rather
@@ -53,8 +54,14 @@ vi.mock('../db', () => {
     runAfterDbContextExit: (label: string, work: () => unknown) => {
       afterContextExitWork.push({ label, work });
     },
+    // Commit-only work (#11772 nudge) is held the same way; the tests flush it as "committed".
+    runAfterDbContextCommit: (label: string, work: () => unknown) => {
+      afterContextExitWork.push({ label, work });
+    },
     withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+    withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+    withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   };
 });
 
@@ -191,6 +198,7 @@ vi.mock('./featureConfigResolver', () => ({
 }));
 
 import { db } from '../db';
+import { nudgeConnectionHealth } from './connectionHealth/nudge';
 import {
   applyBackupCommandResultToJob,
   markBackupJobFailedIfInFlight,
@@ -1501,6 +1509,8 @@ describe('backup result persistence', () => {
               kind: 'symlink',
               linkTarget: 'usr/bin',
             },
+            // #11235: and a directory entry, with the kind hydration records.
+            { sourcePath: '/srv/empty', backupPath: '', kind: 'dir' },
           ],
         },
       },
@@ -1511,10 +1521,17 @@ describe('backup result persistence', () => {
       expect.objectContaining({
         sourcePath: 'C:\\assure\\src\\x',
         backupPath: 'snapshots/snap-1/files/x.gz',
+        kind: null,
       }),
       expect.objectContaining({
         sourcePath: '/bin',
         backupPath: '',
+        kind: 'symlink',
+      }),
+      expect.objectContaining({
+        sourcePath: '/srv/empty',
+        backupPath: '',
+        kind: 'dir',
       }),
     ]);
   });
@@ -1595,6 +1612,99 @@ describe('backup result persistence', () => {
 
       const stampSet = vi.mocked(db.update).mock.results.at(-1)!.value?.set;
       expect(stampSet).toHaveBeenCalledWith(expect.objectContaining({ fileIndexStatus: 'agent' }));
+    });
+
+    // #11736 step 2 (fact 6): this writer can run on a 'delta' snapshot that is
+    // not 'complete' (a refused re-hydration leaves it 'failed'). Its own rows
+    // are then the whole tree, so the format and checkpoint pointer must be
+    // reset in the same update, or the agent rows read as adds to the checkpoint.
+    it('inline agent rows on a delta snapshot reset it to rows format', async () => {
+      vi.mocked(db.update)
+        .mockReturnValueOnce(
+          chainMock([{ id: 'job-1', orgId: 'org-1', configId: 'config-1', backupType: 'file', backupMode: 'file' }]) as any
+        )
+        .mockReturnValueOnce(
+          chainMock([{ id: 'snapshot-db-1', jobId: 'job-1', snapshotId: 'provider-snap-1', fileIndexStatus: 'failed' }]) as any
+        )
+        .mockReturnValue(chainMock([]) as any);
+      vi.mocked(db.select)
+        // existingSnapshot lookup -> update branch (same device, so not refused)
+        .mockReturnValueOnce(chainMock([{ id: 'snapshot-db-1', deviceId: 'device-1', resultProvenance: 'agent_result' }]) as any)
+        .mockReturnValueOnce(
+          chainMock([{ featureLinkId: null, policyId: null, deviceId: 'device-1' }]) as any
+        );
+      vi.mocked(db.insert).mockReturnValue(chainMock([]) as any);
+      vi.mocked(db.delete).mockReturnValueOnce(chainMock([]) as any);
+      vi.mocked(applyGfsTagsToSnapshot).mockResolvedValue({ daily: true });
+      vi.mocked(resolveGfsConfigForJob).mockResolvedValue(null);
+      vi.mocked(computeExpiresAt).mockReturnValue(null);
+
+      await applyBackupCommandResultToJob({
+        jobId: 'job-1',
+        orgId: 'org-1',
+        deviceId: 'device-1',
+        resultStatus: 'completed',
+        result: {
+          snapshot: {
+            id: 'provider-snap-1',
+            files: [{ sourcePath: '/a', backupPath: 'snapshots/provider-snap-1/files/a.gz', size: 1 }],
+          },
+        } as any,
+      });
+
+      expect(db.delete).toHaveBeenCalledTimes(1);
+      const sets = vi.mocked(db.update).mock.results.map((r) => (r.value as { set?: ReturnType<typeof vi.fn> })?.set?.mock.calls[0]?.[0]);
+      // Later updates share one chain mock, so the same set call can appear twice.
+      const stamps = sets.filter((v) => v?.fileIndexStatus === 'agent');
+      expect(stamps.length).toBeGreaterThan(0);
+      for (const stamp of stamps) {
+        expect(stamp).toEqual({ fileIndexStatus: 'agent', fileIndexFormat: 'rows', fileIndexCheckpointId: null });
+      }
+    });
+
+    it('an empty agent index on a delta snapshot still drops the checkpoint pointer', async () => {
+      vi.mocked(db.update)
+        .mockReturnValueOnce(
+          chainMock([{ id: 'job-1', orgId: 'org-1', configId: 'config-1', backupType: 'file', backupMode: 'file' }]) as any
+        )
+        .mockReturnValueOnce(
+          chainMock([{ id: 'snapshot-db-1', jobId: 'job-1', snapshotId: 'provider-snap-1', fileIndexStatus: 'failed' }]) as any
+        )
+        .mockReturnValue(chainMock([]) as any);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(chainMock([{ id: 'snapshot-db-1', deviceId: 'device-1', resultProvenance: 'agent_result' }]) as any)
+        .mockReturnValueOnce(
+          chainMock([{ featureLinkId: null, policyId: null, deviceId: 'device-1' }]) as any
+        );
+      vi.mocked(db.delete).mockReturnValueOnce(chainMock([]) as any);
+      vi.mocked(applyGfsTagsToSnapshot).mockResolvedValue({ daily: true });
+      vi.mocked(resolveGfsConfigForJob).mockResolvedValue(null);
+      vi.mocked(computeExpiresAt).mockReturnValue(null);
+
+      await applyBackupCommandResultToJob({
+        jobId: 'job-1',
+        orgId: 'org-1',
+        deviceId: 'device-1',
+        resultStatus: 'completed',
+        result: { snapshot: { id: 'provider-snap-1', files: [] } } as any,
+      });
+
+      // The rows are gone; without the reset a 'delta' snapshot would read as
+      // the bare checkpoint. Scoped to delta rows, so a rows snapshot is not rewritten.
+      expect(db.delete).toHaveBeenCalledTimes(1);
+      const updates = vi.mocked(db.update).mock.results.map((r) => r.value as { set?: ReturnType<typeof vi.fn>; where?: ReturnType<typeof vi.fn> });
+      const reset = updates.find((u) => {
+        const v = u?.set?.mock.calls[0]?.[0];
+        return v && v.fileIndexFormat === 'rows' && !('fileIndexStatus' in v);
+      });
+      expect(reset?.set).toHaveBeenCalledWith({ fileIndexFormat: 'rows', fileIndexCheckpointId: null });
+      // Scoped to this snapshot, and only while it is a delta snapshot.
+      // Later updates share one chain mock: find the where that names 'delta'.
+      const where = reset!.where!.mock.calls.map(([w]) => new PgDialect().sqlToQuery(w)).find((q) => q.params.includes('delta'))!;
+      // (This file mocks the schema, so column names do not render: the two
+      // equalities and their values are what can be checked.)
+      expect(where.sql).toMatch(/= \$\d+ and .*= \$\d+/);
+      expect(where.params).toEqual(expect.arrayContaining(['snapshot-db-1', 'delta']));
     });
 
     it('enqueues file-index hydration when referencedFiles > 0 (non-S3 destination), after the context exits', async () => {
@@ -1739,7 +1849,8 @@ describe('backup result persistence', () => {
 
       // Nothing reaches the queue while the persisting transaction is held.
       expect(enqueueSnapshotFileIndexHydrationMock).not.toHaveBeenCalled();
-      expect(afterContextExitWork).toHaveLength(1);
+      // The #11772 destination-health nudge is held beside it; only hydration is counted here.
+      expect(afterContextExitWork.filter((t) => t.label === 'backupResultPersistence.requestIndexHydration')).toHaveLength(1);
 
       await flushAfterContextExit();
       expect(enqueueSnapshotFileIndexHydrationMock).toHaveBeenCalledTimes(1);
@@ -1822,6 +1933,33 @@ describe('backup result persistence', () => {
       await flushAfterContextExit();
       expect(enqueueSnapshotFileIndexHydrationMock).toHaveBeenCalledTimes(1);
       expect(enqueueSnapshotFileIndexHydrationMock).toHaveBeenCalledWith('snapshot-db-1', 'result_brokered_read');
+    });
+
+    // #11743: filesBackedUp already includes the references, so a 140,000-entry
+    // incremental with 120,000 references is under the eager threshold.
+    it('queues hydration for a reference-heavy S3 incremental below the eager threshold', async () => {
+      arrangeSuccess({ storageIdentity: 's3::::bucket' });
+
+      await applyBackupCommandResultToJob({
+        jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+        result: { snapshotId: 'provider-snap-1', filesBackedUp: 140_000, referencedFiles: 120_000 } as any,
+      });
+
+      await flushAfterContextExit();
+      expect(enqueueSnapshotFileIndexHydrationMock).toHaveBeenCalledTimes(1);
+      expect(enqueueSnapshotFileIndexHydrationMock).toHaveBeenCalledWith('snapshot-db-1', 'result_brokered_read');
+    });
+
+    it('leaves a reference-heavy S3 incremental above the eager threshold for its first use', async () => {
+      arrangeSuccess({ storageIdentity: 's3::::bucket' });
+
+      await applyBackupCommandResultToJob({
+        jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+        result: { snapshotId: 'provider-snap-1', filesBackedUp: 250_001, referencedFiles: 200_000 } as any,
+      });
+
+      await flushAfterContextExit();
+      expect(enqueueSnapshotFileIndexHydrationMock).not.toHaveBeenCalled();
     });
 
     it('does not queue hydration for a failed result', async () => {
@@ -2972,5 +3110,52 @@ describe('recoverable index drops are not job warnings (#11026)', () => {
       result: { error: 'disk full', warning: `bounded: ${NOTE}` } as any,
     });
     expect((updateChain.set.mock.calls[0][0] as { errorLog: string }).errorLog).toBe('disk full');
+  });
+});
+
+// #11772: a committed backup result asks the backup_destination health source
+// to look again soon (the nudge coalesces per kind), after commit only.
+describe('backup destination health nudge (#11772)', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(txSelect).mockReturnValue(chainMock([]) as any);
+    afterContextExitWork.length = 0;
+    findForeignSnapshotClaimMock.mockResolvedValue(null);
+  });
+
+  it('nudges once the applied result commits, never before', async () => {
+    vi.mocked(db.update).mockReturnValueOnce(chainMock([{ id: 'job-1', orgId: 'org-1', configId: 'config-1' }]) as any);
+
+    const result = await applyBackupCommandResultToJob({
+      jobId: 'job-1',
+      orgId: 'org-1',
+      deviceId: 'device-1',
+      resultStatus: 'failed',
+      result: { error: 'storage session: storage answered status 403 (AccessDenied)' } as any,
+    });
+
+    expect(result.applied).toBe(true);
+    expect(nudgeConnectionHealth).not.toHaveBeenCalled();
+    expect(afterContextExitWork.map((t) => t.label)).toContain('backupDestinationHealth.nudge');
+    await flushAfterContextExit();
+    expect(nudgeConnectionHealth).toHaveBeenCalledTimes(1);
+    expect(nudgeConnectionHealth).toHaveBeenCalledWith('backup_destination');
+  });
+
+  it('does not nudge for a result that was not applied', async () => {
+    vi.mocked(db.update).mockReturnValue(chainMock([]) as any);
+    vi.mocked(txSelect).mockReturnValue(chainMock([{ deviceId: 'device-1', orgId: 'org-1', status: 'cancelled' }]) as any);
+
+    const result = await applyBackupCommandResultToJob({
+      jobId: 'job-1',
+      orgId: 'org-1',
+      deviceId: 'device-1',
+      resultStatus: 'failed',
+      result: { error: 'storage session: storage answered status 403' } as any,
+    });
+
+    expect(result.applied).toBe(false);
+    await flushAfterContextExit();
+    expect(nudgeConnectionHealth).not.toHaveBeenCalled();
   });
 });

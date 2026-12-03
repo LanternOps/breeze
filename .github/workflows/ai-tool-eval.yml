@@ -10,6 +10,7 @@ on:
       tool_search: { description: 'default | on | off', required: false, default: 'default' }
       surface: { description: 'chat | helper-standard | …', required: false, default: 'chat' }
       prompt_variant: { description: 'Prompt variant id to append (W11), e.g. chat/claude-frontier@1; empty = base prompt', required: false, default: '' }
+      outcome_sets: { description: 'Outcome eval sets (#12952), comma-separated: wisp-proposal,script-reviewer,alert-verdict; empty = all', required: false, default: '' }
   schedule:
     - cron: '15 5 * * 1'   # Mondays 05:15 UTC
 
@@ -33,7 +34,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
       - name: Setup Node.js
@@ -84,5 +85,76 @@ jobs:
           path: |
             tool-eval-report.json
             tool-eval-summary.md
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # #12952: the outcome eval scores the decision (Wisp proposing a fix, the
+  # script reviewer's risk tier, an alert verdict), not the first tool call.
+  # Same key, same schedule and the same report-only posture as the tool eval
+  # above; neither job depends on the other.
+  outcome-eval:
+    name: Outcome eval (report only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    env:
+      HAS_KEY: ${{ secrets.AI_TOOL_EVAL_KEY != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+      - name: Restore pnpm cache
+        uses: ./.github/actions/restore-pnpm-cache
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run outcome eval
+        if: env.HAS_KEY == 'true'
+        env:
+          AI_TOOL_EVAL_KEY: ${{ secrets.AI_TOOL_EVAL_KEY }}
+          DATABASE_URL: postgresql://unused:unused@127.0.0.1:5432/unused
+          EVAL_MODEL: ${{ github.event.inputs.model || '' }}
+          EVAL_SETS: ${{ github.event.inputs.outcome_sets || '' }}
+        run: |
+          model_args=()
+          if [ -n "$EVAL_MODEL" ]; then
+            model_args=(--model "$EVAL_MODEL")
+          fi
+          set_args=()
+          if [ -n "$EVAL_SETS" ]; then
+            set_args=(--sets "$EVAL_SETS")
+          fi
+          status=0
+          pnpm --filter @breeze/api ai:outcome-eval -- \
+            "${model_args[@]}" \
+            "${set_args[@]}" \
+            --out "$GITHUB_WORKSPACE/outcome-eval-report.json" \
+            --summary-md "$GITHUB_WORKSPACE/outcome-eval-summary.md" || status=$?
+          if [ -f "$GITHUB_WORKSPACE/outcome-eval-summary.md" ]; then
+            cat "$GITHUB_WORKSPACE/outcome-eval-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Outcome eval wrote no summary (exit $status); see the step log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # A crash (exit 1) or bad usage (exit 2) shows as a failed step; the job is continue-on-error.
+          exit "$status"
+      - name: Explain skip
+        if: env.HAS_KEY != 'true'
+        run: echo "AI_TOOL_EVAL_KEY is not set; outcome eval skipped." >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ai-outcome-eval-${{ github.run_id }}
+          path: |
+            outcome-eval-report.json
+            outcome-eval-summary.md
           if-no-files-found: ignore
           retention-days: 90

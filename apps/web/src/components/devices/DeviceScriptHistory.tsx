@@ -47,6 +47,8 @@ type ScriptExecution = {
   exitCode?: number;
   stdout?: string;
   stderr?: string;
+  // #4342 W2 — set once the retention job removed stdout/stderr (ISO).
+  outputPurgedAt?: string | null;
   errorMessage?: string;
   startedAt?: string;
   completedAt?: string;
@@ -162,13 +164,15 @@ function OutputSection({
   content,
   icon: Icon,
   defaultOpen = true,
-  variant = 'default'
+  variant = 'default',
+  purgedNote
 }: {
   title: string;
   content?: string;
   icon: typeof Terminal;
   defaultOpen?: boolean;
   variant?: 'default' | 'error';
+  purgedNote?: string;
 }) {
   const { t } = useTranslation('devices');
   const [isOpen, setIsOpen] = useState(defaultOpen);
@@ -247,7 +251,7 @@ function OutputSection({
       {isOpen && (
         <div className="p-4">
           {isEmpty ? (
-            <p className="text-sm text-muted-foreground italic">{t('deviceScriptHistory.noOutput')}</p>
+            <p className="text-sm text-muted-foreground italic">{purgedNote ?? t('deviceScriptHistory.noOutput')}</p>
           ) : (
             <pre className={cn(
               'max-h-80 overflow-auto rounded-md p-4 text-sm font-mono whitespace-pre-wrap wrap-break-word',
@@ -465,6 +469,13 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
     setSelectedExecution(match);
   }, [highlightExecutionId, executions]);
 
+  // Closing drops the post-run `#scripts/<executionId>` hash; left in place it
+  // reopens this dialog every time the operator comes back to the device.
+  const closeExecution = () => {
+    setSelectedExecution(null);
+    if (highlightExecutionId && selectedExecution?.id === highlightExecutionId) window.location.replace(`#${deviceScriptsViewHash(view)}`);
+  };
+
   // #5318 — one cancel path shared with ScriptExecutionsPage; the API
   // re-checks scripts:execute, so `canCancel` above is UX only.
   const handleCancel = async (execution: ScriptExecution, graceSeconds: number) => {
@@ -492,7 +503,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
   // open it pre-filled with this device and the execution's runtime values.
   const handleRunAgain = async (execution: ScriptExecution) => {
     if (!execution.scriptId) return;
-    setSelectedExecution(null);
+    closeExecution();
     setRunAgainLoading(true);
     try {
       const response = await fetchWithAuth(`/scripts/${execution.scriptId}`);
@@ -793,6 +804,9 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
       {/* Execution Details Modal */}
       {selectedExecution && (() => {
         const selectedStatus = toExecutionStatus(selectedExecution.status) ?? 'pending';
+        const purgedNote = selectedExecution.outputPurgedAt
+          ? tScripts('executionDetails.output.purged', { date: formatDateTime(selectedExecution.outputPurgedAt, effectiveTimezone) })
+          : undefined;
         const config = executionDetailStatusConfig[selectedStatus];
         const StatusIcon = config.icon;
         const showStop = canCancel && !!selectedExecution.id
@@ -808,7 +822,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedExecution(null)}
+                onClick={closeExecution}
                 className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
               >
                 <X className="h-5 w-5" />
@@ -914,6 +928,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                   content={selectedExecution.stdout}
                   icon={Terminal}
                   defaultOpen={true}
+                  purgedNote={purgedNote}
                 />
                 <OutputSection
                   title={t('deviceScriptHistory.stderr')}
@@ -921,6 +936,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                   icon={AlertOctagon}
                   defaultOpen={!!selectedExecution.stderr}
                   variant="error"
+                  purgedNote={purgedNote}
                 />
               </div>
             </div>
@@ -961,7 +977,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
               )}
               <button
                 type="button"
-                onClick={() => setSelectedExecution(null)}
+                onClick={closeExecution}
                 className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
               >
                 {t('common:actions.close')}

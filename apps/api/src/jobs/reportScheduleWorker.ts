@@ -82,6 +82,7 @@ import {
   resolveTimezoneFromRows,
 } from '../services/portal/timezone';
 import { captureException } from '../services/sentry';
+import { isEmailSendHeldError, logHeldSendDropped } from '../services/emailDomains/heldSend';
 import { reconcileAllSeries, seriesChildGate } from '../services/reportSeries/reconcile';
 import { isValidRecipientEmail, resolveSeriesChildRecipients } from '../services/reportSeries/recipients';
 import { parseSeriesRecipientRule, type SeriesGateDecision } from '../services/reportSeries/types';
@@ -598,8 +599,8 @@ async function loadGatedSeriesChild(
 
 /** One-line trend summary for the email body — "Posture score 79 — up from
  * 74 last run." — built from the same `result.summary`/`result.previous`
- * snapshot the PDF scorecard reads, so the two never disagree. */
-function trendLineOf(result: ReportResult): string | null {
+ * snapshot the PDF scorecard reads, so the two never disagree. Exported for tests. */
+export function trendLineOf(result: ReportResult): string | null {
   const s = result.summary as Record<string, unknown> | undefined;
   const prev = result.previous?.summary as Record<string, unknown> | undefined;
   const score = typeof s?.postureScore === 'number' ? (s.postureScore as number) : null;
@@ -610,9 +611,27 @@ function trendLineOf(result: ReportResult): string | null {
     }
     return `Posture score ${score}.`;
   }
-  const health = (s?.devices as { healthPercentage?: unknown } | undefined)?.healthPercentage;
+  // Executive Summary (#12045): the headline is the share of devices seen in
+  // the recent window, compared only with a baseline that recorded the same.
+  const devicesOf = (v: Record<string, unknown> | undefined) =>
+    v?.devices as { total?: unknown; recentlySeenPercentage?: unknown; recentWindowDays?: unknown; healthPercentage?: unknown } | undefined;
+  const seen = devicesOf(s)?.recentlySeenPercentage;
+  // No managed devices: the 100 is a divide-by-zero default, not a figure —
+  // neither shown for this run nor used as the previous run's baseline.
+  if (devicesOf(s)?.total === 0) return null;
+  const prevDevices = devicesOf(prev)?.total === 0 ? undefined : devicesOf(prev);
+  if (typeof seen === 'number') {
+    const days = typeof devicesOf(s)?.recentWindowDays === 'number' ? devicesOf(s)!.recentWindowDays : 7;
+    const label = `Fleet availability (seen in last ${days} days) ${seen}%`;
+    const prevSeen = prevDevices?.recentlySeenPercentage;
+    if (typeof prevSeen === 'number' && prevSeen !== seen) {
+      return `${label} — ${seen > prevSeen ? 'up' : 'down'} from ${prevSeen}% last run.`;
+    }
+    return `${label}.`;
+  }
+  const health = devicesOf(s)?.healthPercentage;
   if (typeof health === 'number') {
-    const prevHealth = (prev?.devices as { healthPercentage?: unknown } | undefined)?.healthPercentage;
+    const prevHealth = prevDevices?.healthPercentage;
     if (typeof prevHealth === 'number' && prevHealth !== health) {
       return `Fleet health ${health}% — ${health > prevHealth ? 'up' : 'down'} from ${prevHealth}% last run.`;
     }
@@ -1058,10 +1077,18 @@ export async function processRunScheduledReport(
         });
         send = handedOff ? 'sent' : 'failed';
       } catch (err) {
-        // Delivery failure must not fail the (already stored) run — but the
-        // recipients silently got nothing, so it goes to error tracking.
-        console.error(`[ReportScheduleWorker] Email delivery failed for report ${report.id}:`, err);
-        captureException(err);
+        if (isEmailSendHeldError(err)) {
+          // #12249: held (daily cap or a suspended sending domain). Dropped
+          // deliberately: re-running the occurrence job would regenerate the
+          // report, and the next scheduled run carries the newer data. One
+          // structured log line, not an error-tracking event per hold.
+          logHeldSendDropped('reportScheduleWorker', err, { reportId: report.id });
+        } else {
+          // Delivery failure must not fail the (already stored) run — but the
+          // recipients silently got nothing, so it goes to error tracking.
+          console.error(`[ReportScheduleWorker] Email delivery failed for report ${report.id}:`, err);
+          captureException(err);
+        }
         send = 'failed';
       }
     }

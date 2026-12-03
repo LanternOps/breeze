@@ -9,6 +9,10 @@ export * from './permissions';
 // by api, agent helpers, and the web layer). See ./configFeatureTypes.ts (#2004).
 export * from './configFeatureTypes';
 
+// Event types a policy automation (and the AI tool that authors one) may offer;
+// published-only, contract-tested against the API publishers (#12710).
+export * from './policyAutomationEventTypes';
+
 // Canonical in-app notification types shared by API filters and web UI.
 export * from './notificationTypes';
 
@@ -27,6 +31,10 @@ export * from './googleDwdScopes';
 // alert resolution reasons. Leaf module, no imports.
 export * from './fixMemory';
 
+// The reason an approval decide's expiry answer names when the request's
+// target was removed. Leaf module, no imports.
+export * from './approvalDecideRefusals';
+
 // Shared AI connection kind lists for registry and gateway dispatch.
 export * from './aiConnectionKinds';
 
@@ -37,6 +45,10 @@ export * from './backupReadiness';
 // AI budget platform defaults: the single owner the API merge, the web and the
 // partner settings catalog all import. Leaf module, no imports.
 export * from './aiBudgetDefaults';
+
+// AI chat session lifetime (#11430): the API's expiry rule and the web's resume
+// check both import it. Leaf module, no imports.
+export * from './aiSessionLimits';
 
 // OS Types
 export const OS_TYPES = ['windows', 'macos', 'linux'] as const;
@@ -203,3 +215,6 @@ export * from './alertLifecycle';
 // OAuth authorization-server error page reasons (#9938), shared by the API
 // renderError hook and the web /oauth/consent/error page. Leaf module, no imports.
 export * from './oauthErrorPage';
+// DR plan group step types + case-insensitive normaliser, shared by the plan
+// editor and the execution dispatcher (#11856). Leaf module, no imports.
+export * from './drStepTypes';

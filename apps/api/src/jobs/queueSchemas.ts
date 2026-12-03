@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { verifiedNetworkSchema } from '@breeze/shared';
 import { EVENT_SUBSCRIBER_IDS } from '../services/eventSubscriberIds';
 
 export const desktopSessionFinalizationJobDataSchema = z.object({
@@ -100,6 +101,16 @@ export const backupProcessResultSchema = z.object({
   attestation: z.unknown().optional(),
   error: z.string().min(1).optional(),
 }).strict();
+
+// #12061: expired-snapshot cleanup runs on its own queue
+// (backupSnapshotCleanupWorker.ts). The same job shape stays in
+// backupQueueJobDataSchema so a job a previous version queued on the shared
+// backup queue still parses there and completes as a no-op.
+export const backupSnapshotCleanupQueueJobDataSchema = z.object({
+  type: z.literal('cleanup-expired-snapshots'),
+  meta: queueActorMetaSchema.optional(),
+}).strict();
+export type BackupSnapshotCleanupQueueJobData = z.infer<typeof backupSnapshotCleanupQueueJobDataSchema>;
 
 export const backupQueueJobDataSchema = z.discriminatedUnion('type', [
   z.object({
@@ -230,6 +241,8 @@ export const discoveryQueueJobDataSchema = z.discriminatedUnion('type', [
     hostsScanned: z.number().int().nonnegative(),
     hostsDiscovered: z.number().int().nonnegative(),
     adjacency: z.array(deviceAdjacencySchema).optional(),
+    // Learned networks (#12369): the fingerprint a guarded result proved, re-verified in the storing transaction.
+    verifiedNetwork: verifiedNetworkSchema.optional(),
     meta: queueActorMetaSchema.optional(),
   }).strict(),
 ]);

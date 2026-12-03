@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AutomationTab from './AutomationTab';
+import { FeatureReadOnlyContext } from './featureEditing';
 import { fetchWithAuth } from '../../../stores/auth';
 import { applyLocale, i18n } from '@/lib/i18n';
 
@@ -260,5 +261,146 @@ describe('AutomationTab — featurePolicyId payload (#5080)', () => {
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
     const payload = saveMock.mock.calls[0][1];
     expect(payload.featurePolicyId).toBeNull();
+  });
+});
+
+describe('AutomationTab — read-only viewer (#12469)', () => {
+  it('a read-only viewer can read an automation\'s actions (#12469)', () => {
+    render(
+      <FeatureReadOnlyContext.Provider value>
+        <AutomationTab
+          policyId="policy-1"
+          existingLink={{
+            id: 'link-1',
+            featureType: 'automation',
+            featurePolicyId: null,
+            inlineSettings: {
+              items: [{
+                name: 'Nightly cleanup', enabled: true, triggerType: 'schedule',
+                cronExpression: '0 2 * * *', timezone: 'UTC', eventType: '',
+                actions: [{ type: 'run_script' }], onFailure: 'stop',
+              }],
+            },
+          }}
+          linkedPolicyId={null}
+          onLinkChanged={vi.fn()}
+        />
+      </FeatureReadOnlyContext.Provider>,
+    );
+    // Collapsed by default for an editor; a read-only viewer cannot press the
+    // (disabled) toggle, so the details render without it.
+    expect(screen.getByDisplayValue('Run Script')).toBeTruthy();
+    expect(screen.getByDisplayValue('Nightly cleanup')).toBeTruthy();
+  });
+
+  it('an editor still sees a saved automation collapsed', () => {
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{
+          id: 'link-1',
+          featureType: 'automation',
+          featurePolicyId: null,
+          inlineSettings: {
+            items: [{
+              name: 'Nightly cleanup', enabled: true, triggerType: 'schedule',
+              cronExpression: '0 2 * * *', timezone: 'UTC', eventType: '',
+              actions: [{ type: 'run_script' }], onFailure: 'stop',
+            }],
+          },
+        }}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    expect(screen.queryByDisplayValue('Run Script')).toBeNull();
+  });
+});
+
+describe('AutomationTab — event type list (#12700)', () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage('en');
+    vi.clearAllMocks();
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: CATALOG }));
+  });
+
+  const renderWithEvent = (eventType: string) =>
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{
+          id: 'link-1',
+          featureType: 'automation',
+          featurePolicyId: null,
+          inlineSettings: {
+            items: [
+              {
+                name: 'On event',
+                enabled: true,
+                triggerType: 'event',
+                eventType,
+                actions: [{ type: 'send_notification', channelId: '', message: 'x' }],
+                onFailure: 'stop',
+              },
+            ],
+          },
+        } as never}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+
+  const expandRow = () => {
+    const collapsed = screen.queryAllByRole('button', { expanded: false });
+    if (collapsed.length > 0) fireEvent.click(collapsed[0]);
+  };
+
+  const eventSelect = () =>
+    screen
+      .getAllByRole('combobox')
+      .find((el) => within(el).queryByRole('option', { name: 'Device enrolled' })) as HTMLSelectElement;
+
+  it('offers Device enrolled', () => {
+    renderWithEvent('device.enrolled');
+    expandRow();
+    expect(eventSelect().value).toBe('device.enrolled');
+  });
+
+  it('keeps a stored event type the list lacks selectable and saves it unchanged', async () => {
+    renderWithEvent('script.completed');
+    expandRow();
+    expect(eventSelect().value).toBe('script.completed');
+    expect(within(eventSelect()).getByRole('option', { name: 'script.completed' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(saveMock.mock.calls[0][1].inlineSettings.items[0].eventType).toBe('script.completed');
+  });
+
+  it('adds no extra option for a type the list already offers', () => {
+    renderWithEvent('device.offline');
+    expandRow();
+    expect(within(eventSelect()).getAllByRole('option', { name: 'Device Offline' })).toHaveLength(1);
+  });
+
+  // #12710: nothing publishes these two, so an automation on either never runs.
+  it('does not offer event types that nothing publishes', () => {
+    renderWithEvent('device.offline');
+    expandRow();
+    const values = within(eventSelect()).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
+    expect(values).toEqual(
+      expect.arrayContaining(['device.offline', 'device.online', 'device.enrolled', 'alert.triggered', 'alert.resolved']),
+    );
+    expect(values).not.toContain('compliance.failed');
+    expect(values).not.toContain('patch.available');
+  });
+
+  it('keeps a stored compliance.failed visible and saves it unchanged', async () => {
+    renderWithEvent('compliance.failed');
+    expandRow();
+    expect(eventSelect().value).toBe('compliance.failed');
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(saveMock.mock.calls[0][1].inlineSettings.items[0].eventType).toBe('compliance.failed');
   });
 });

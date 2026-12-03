@@ -8,8 +8,10 @@
  *
  * `safeFetch()` closes that window: it resolves the hostname ONCE, filters out
  * private/loopback/link-local addresses, and dials the request with a custom
- * `lookup` function that always returns the validated IP. The hostname is
- * preserved as SNI. `safeFetch` derives the `Host` header from the URL and
+ * `lookup` function that always returns the validated IP. When the connection
+ * to that IP fails or stalls before it is established, the request moves on to
+ * the next validated IP from the SAME resolution (a bounded number of times);
+ * nothing is resolved again. The hostname is preserved as SNI. `safeFetch` derives the `Host` header from the URL and
  * ignores caller-supplied Host values so tenant-controlled headers cannot
  * redirect virtual-host routing. Certificate chain validation is NEVER disabled.
  */
@@ -17,7 +19,7 @@ import { lookup as dnsLookup } from 'dns/promises';
 import type { LookupAddress } from 'dns';
 import https from 'https';
 import http from 'http';
-import type { LookupFunction } from 'net';
+import type { LookupFunction, Socket } from 'net';
 import type { Duplex } from 'stream';
 import { assertOutsideHeldDbContext } from '../db';
 import {
@@ -81,6 +83,27 @@ export class ResponseTooLargeError extends Error {
 }
 
 /**
+ * The whole exchange — resolution, connect, headers and body — outlasted the
+ * caller's `deadlineMs`. `timeoutMs` measures inactivity; `deadlineMs` bounds
+ * total duration. A call without `deadlineMs` is still bounded overall, by the
+ * default, which expires as a plain `request timed out after Nms` error instead.
+ */
+export class ResponseDeadlineError extends Error {
+  constructor(public readonly deadlineMs: number) {
+    super(`request did not complete within ${deadlineMs}ms`);
+    this.name = 'ResponseDeadlineError';
+  }
+}
+
+/** The error an aborted request settles with: the overall bound's own, or the caller's plain abort. */
+function abortError(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof ResponseDeadlineError) return reason;
+  if (reason instanceof Error && defaultBoundErrors.has(reason)) return reason;
+  return new Error('aborted');
+}
+
+/**
  * The response headers did not arrive within the caller's `headersTimeoutMs`
  * (measured from the call, so it covers DNS, connect and the wait for the
  * status line). The request is destroyed.
@@ -104,6 +127,177 @@ let lookupImpl: LookupAllFn = (hostname) =>
 /** Test hook — override DNS resolution. Pass `null` to restore default. */
 export function __setLookupForTests(fn: LookupAllFn | null): void {
   lookupImpl = fn ?? ((hostname) => dnsLookup(hostname, { all: true, verbatim: true }));
+}
+
+/**
+ * At most this many validated addresses are tried for one request. A host
+ * that resolves to more is still served by its first few; the cap only bounds
+ * how long a request can spend on addresses that do not answer.
+ */
+const MAX_CONNECT_ATTEMPTS = 3;
+
+/**
+ * How long one address gets to establish a connection (TCP connect, plus the
+ * TLS handshake for https) before the next validated address is tried. Never
+ * applied to the last address: that one is bounded by `timeoutMs` (the connect
+ * timer in `dialPinned`, then the inactivity timer) and by the overall bound.
+ */
+const DEFAULT_CONNECT_ATTEMPT_TIMEOUT_MS = 10_000;
+let connectAttemptTimeoutMs = DEFAULT_CONNECT_ATTEMPT_TIMEOUT_MS;
+
+/** Test hook — override the per-address connect timeout. Pass `null` to restore default. */
+export function __setConnectAttemptTimeoutForTests(ms: number | null): void {
+  connectAttemptTimeoutMs = ms ?? DEFAULT_CONNECT_ATTEMPT_TIMEOUT_MS;
+}
+
+/**
+ * The default overall bound (#12788), for a call that passes no valid
+ * `deadlineMs`. It is a backstop so that nothing runs unbounded, not a timeout:
+ * a request that makes steady progress at a slow but working rate never
+ * reaches it. Stalls are the phase timers' job (`timeoutMs` covers DNS, the TCP
+ * connect, the TLS handshake, the wait for headers and a body that goes quiet;
+ * `headersTimeoutMs` the whole wait for headers), and they still fire at the
+ * caller's value. The bound has two parts:
+ *
+ * - **Until the response headers arrive** (DNS, connect, TLS, sending the
+ *   request, the wait for the status line): max(30 s, `headersTimeoutMs`,
+ *   2 × `timeoutMs`), plus the time to send the request body at
+ *   `MIN_TRANSFER_BYTES_PER_SECOND`. 30 s covers a call with no timeouts at
+ *   all. Twice `timeoutMs` because two waits can each legitimately take just
+ *   under it: establishing the connection, then the server's answer.
+ * - **Then the body**, timed from the headers: max(60 s, 2 × `timeoutMs`) for
+ *   pauses, plus the time to receive its expected size at that rate. The
+ *   expected size is the smaller of `Content-Length` and `maxBytes`. The peer
+ *   declares `Content-Length`, so it can only buy what the caller allows: with
+ *   `maxBytes` the bound is at most 60 min; without it, at most 10 min, which
+ *   is also the bound when neither size is known.
+ *
+ * A caller that needs a different total sets `deadlineMs`, which replaces both
+ * parts with one bound from the start of the call.
+ */
+const DEFAULT_REQUEST_DEADLINE_MS = 30_000;
+let defaultRequestDeadlineMs = DEFAULT_REQUEST_DEADLINE_MS;
+
+/** Test hook — override the 30 s floor of the default response bound. Pass `null` to restore default. */
+export function __setDefaultDeadlineForTests(ms: number | null): void {
+  defaultRequestDeadlineMs = ms ?? DEFAULT_REQUEST_DEADLINE_MS;
+}
+
+/**
+ * The slowest transfer the default bound allows for: 64 KiB/s, about
+ * 0.5 Mbit/s. That is half of a 1 Mbit/s link, so a slow link that works
+ * today has twice the time it needs.
+ */
+export const MIN_TRANSFER_BYTES_PER_SECOND = 64 * 1024;
+/** The body's allowance for pauses, at least: two inactivity windows when `timeoutMs` is longer. */
+const DEFAULT_BODY_PAUSE_MS = 60_000;
+/** Most the body may have when the caller caps it with `maxBytes`. */
+const DEFAULT_BODY_CAPPED_CEILING_MS = 60 * 60_000;
+/** Most the body may have without `maxBytes`, whatever the peer declares. */
+const DEFAULT_BODY_UNCAPPED_CEILING_MS = 10 * 60_000;
+
+/**
+ * Time to move `bytes` at `MIN_TRANSFER_BYTES_PER_SECOND`, in whole ms. For a
+ * caller that sizes its own `deadlineMs` from a size it knows.
+ */
+export function transferAllowanceMs(bytes: number): number {
+  if (!Number.isFinite(bytes) || bytes <= 0) return 0;
+  return Math.ceil((bytes * 1000) / MIN_TRANSFER_BYTES_PER_SECOND);
+}
+
+/** Node runs a timer longer than this after 1 ms, so every delay is clamped to it. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/**
+ * A usable timer delay, or undefined for unset, zero, negative or non-finite
+ * values. Every timer this module arms takes its delay through here, so no
+ * value can overflow into Node's 1 ms fallback: `Infinity` means no timer for
+ * that phase, and a huge finite value is clamped.
+ */
+function positiveMs(ms: number | undefined): number | undefined {
+  return ms !== undefined && Number.isFinite(ms) && ms > 0 ? Math.min(ms, MAX_TIMER_MS) : undefined;
+}
+
+/**
+ * Errors raised when the DEFAULT overall bound expires. They are plain `Error`s
+ * with the message an inactivity timeout has always had, because callers match
+ * on that message to classify (and retry) timeouts; membership here is how this
+ * module recognises its own.
+ */
+const defaultBoundErrors = new WeakSet<Error>();
+
+function defaultBoundError(ms: number): Error {
+  const err = new Error(`request timed out after ${ms}ms`);
+  defaultBoundErrors.add(err);
+  return err;
+}
+
+/** The overall bound on one call: the caller's `deadlineMs`, or the default. */
+interface RequestBound {
+  /**
+   * For the caller's `deadlineMs`, the whole exchange. For the default, the
+   * time until the response headers arrive; the body then gets `bodyMs`.
+   */
+  ms: number;
+  /** True when it is the caller's own `deadlineMs`, which expires as `ResponseDeadlineError`. */
+  explicit: boolean;
+  /**
+   * The bound named in the expiry error, when it differs from `ms`: a redirect
+   * hop runs on what is left of the chain, but reports the chain's own bound.
+   */
+  reportMs?: number;
+  /**
+   * Default bound only: the body's allowance from the moment the headers
+   * arrive, given the response's `Content-Length` (undefined when absent).
+   */
+  bodyMs?: (contentLength: number | undefined) => number;
+}
+
+/** Bytes in a request body of a type `safeFetchRequest` serialises; 0 for anything else. */
+function requestBodyBytes(body: SafeFetchInit['body']): number {
+  if (body == null) return 0;
+  if (typeof body === 'string') return Buffer.byteLength(body);
+  if (body instanceof URLSearchParams) return Buffer.byteLength(body.toString());
+  if (body instanceof ArrayBuffer) return body.byteLength;
+  if (ArrayBuffer.isView(body)) return body.byteLength;
+  return 0;
+}
+
+/**
+ * The default body allowance (see `DEFAULT_REQUEST_DEADLINE_MS`). The ceiling
+ * never undercuts the pause allowance, so it cannot cut short a body that
+ * pauses for less than the caller's own `timeoutMs`.
+ */
+function defaultBodyMs(
+  maxBytes: number | undefined,
+  timeoutMs: number
+): (contentLength: number | undefined) => number {
+  const cap = maxBytes !== undefined && Number.isFinite(maxBytes) && maxBytes >= 0 ? maxBytes : undefined;
+  const pauses = Math.max(DEFAULT_BODY_PAUSE_MS, 2 * timeoutMs);
+  const ceiling = Math.max(cap === undefined ? DEFAULT_BODY_UNCAPPED_CEILING_MS : DEFAULT_BODY_CAPPED_CEILING_MS, pauses);
+  return (contentLength) => {
+    const known = [contentLength, cap].filter((n): n is number => n !== undefined);
+    if (known.length === 0) return ceiling;
+    return Math.min(pauses + transferAllowanceMs(Math.min(...known)), ceiling);
+  };
+}
+
+function requestBound(init: SafeFetchInit): RequestBound {
+  const explicit = positiveMs(init.deadlineMs);
+  if (explicit !== undefined) return { ms: explicit, explicit: true };
+  const timeoutMs = positiveMs(init.timeoutMs) ?? 0;
+  const responseBy = Math.max(defaultRequestDeadlineMs, positiveMs(init.headersTimeoutMs) ?? 0, 2 * timeoutMs)
+    + transferAllowanceMs(requestBodyBytes(init.body));
+  return {
+    ms: Math.min(responseBy, MAX_TIMER_MS),
+    explicit: false,
+    bodyMs: defaultBodyMs(init.maxBytes, timeoutMs)
+  };
+}
+
+function boundExpired(bound: RequestBound): Error {
+  const ms = bound.reportMs ?? bound.ms;
+  return bound.explicit ? new ResponseDeadlineError(ms) : defaultBoundError(ms);
 }
 
 export interface SsrfGuardOptions {
@@ -272,6 +466,14 @@ export function createGuardedHttpAgents(opts?: SsrfGuardOptions): {
 }
 
 export interface SafeFetchInit extends Omit<RequestInit, 'signal'> {
+  /**
+   * Socket-INACTIVITY timeout: the request fails when it makes no progress for
+   * this long. That includes a TCP connect that never completes, DNS
+   * resolution and a TLS handshake that stalls, as well as a peer that goes
+   * quiet. Data that keeps arriving resets it, so it does not bound the total
+   * duration; the overall bound does (see `deadlineMs`). Expires as
+   * `Error('request timed out after Nms')`.
+   */
   timeoutMs?: number;
   signal?: AbortSignal;
   /**
@@ -317,10 +519,15 @@ export interface SafeFetchInit extends Omit<RequestInit, 'signal'> {
    */
   maxBytes?: number;
   /**
-   * Optional callback invoked once with the validated IP `safeFetch` has
-   * pinned for this request, before the socket is dialed. Exists so callers
-   * that need to audit/record which address was actually contacted (e.g. the
-   * LLM egress recorder) don't have to duplicate `resolveSafeRecords`.
+   * Optional callback invoked with the validated IP `safeFetch` has pinned
+   * for this request, before the socket is dialed. Exists so callers that
+   * need to audit/record which address was actually contacted (e.g. the LLM
+   * egress recorder) don't have to duplicate `resolveSafeRecords`.
+   *
+   * Normally called once. When the connection to that address cannot be
+   * established and the request moves on to another validated address from
+   * the same resolution, it is called again before each further dial, so the
+   * last call names the address the request ended on.
    *
    * Fire-and-forget: a throwing `onConnect` is swallowed and never fails the
    * request or surfaces to the caller. Backward compatible — omitting it is a
@@ -352,14 +559,36 @@ export interface SafeFetchInit extends Omit<RequestInit, 'signal'> {
    * Deadline, from the moment `safeFetch` is called, for the response HEADERS
    * to arrive — DNS resolution, connect, TLS and the wait for the status line.
    * Once headers arrive it no longer applies: a body that takes longer (a slow
-   * non-streamed generation, say) is bounded only by `timeoutMs` inactivity,
-   * `maxBytes` and the caller's `signal`. On expiry the request is destroyed
+   * non-streamed generation, say) is bounded by `timeoutMs` inactivity,
+   * `maxBytes`, the caller's `signal` and the overall bound (`deadlineMs`, or
+   * its default). On expiry the request is destroyed
    * and the call rejects with `ResponseHeadersTimeoutError`.
    *
-   * Distinct from `timeoutMs`, which is a socket-INACTIVITY timeout. Unset =
-   * no headers deadline (existing behaviour).
+   * Distinct from `timeoutMs`, which is a socket-INACTIVITY timeout. Unset (or
+   * not finite) = no separate headers deadline; the overall bound still
+   * applies. Values past Node's timer maximum are clamped to it.
    */
   headersTimeoutMs?: number;
+  /**
+   * Total deadline, from the moment `safeFetch` is called, for the whole
+   * exchange: resolution, connect, headers and the body. `timeoutMs` measures
+   * inactivity; `deadlineMs` bounds total duration. On expiry the request is
+   * destroyed and the call (or, with `streamResponse`, the body) fails with
+   * `ResponseDeadlineError`.
+   *
+   * There is ALWAYS an overall bound (#12788). Unset (or zero, negative or not
+   * finite, none of which can switch it off) means the default, which is sized
+   * so that a slow but working request never reaches it: the response must
+   * arrive within max(30 s, `headersTimeoutMs`, 2 × `timeoutMs`) plus the time
+   * to send the request body at 64 KiB/s, and the body then gets max(60 s,
+   * 2 × `timeoutMs`) plus the time to receive its `Content-Length` (capped by
+   * `maxBytes`) at 64 KiB/s: at most 60 min with `maxBytes`, 10 min without.
+   * See `DEFAULT_REQUEST_DEADLINE_MS`. The default expires as a plain
+   * `Error('request timed out after Nms')`, the error a timeout has always
+   * produced. An explicit value is one total from the start of the call, so
+   * it can be longer or shorter than the default.
+   */
+  deadlineMs?: number;
 }
 
 /**
@@ -380,7 +609,7 @@ function boundPreDial<T>(
   return new Promise<T>((resolve, reject) => {
     const timers: NodeJS.Timeout[] = [];
     let done = false;
-    const onAbort = (): void => finish(() => reject(new Error('aborted')));
+    const onAbort = (): void => finish(() => reject(abortError(signal!)));
     function finish(settle: () => void): void {
       if (done) return;
       done = true;
@@ -534,6 +763,14 @@ function streamedResponseBody(
  * by default, or streamed when `init.streamResponse` is set.
  */
 export async function safeFetch(urlStr: string, init: SafeFetchInit = {}): Promise<Response> {
+  return safeFetchBounded(urlStr, init, requestBound(init));
+}
+
+/**
+ * `safeFetch` under an explicit overall `bound` (a redirect chain passes each
+ * hop what is left of its own). `init.deadlineMs` is not read here.
+ */
+async function safeFetchBounded(urlStr: string, init: SafeFetchInit, bound: RequestBound): Promise<Response> {
   // #1105 tripwire: an outbound HTTP request inside a held withDbAccessContext
   // transaction pins a pooled connection idle-in-transaction across the network
   // round-trip — the exact txn-around-slow-work pattern that poisoned the pool
@@ -542,10 +779,76 @@ export async function safeFetch(urlStr: string, init: SafeFetchInit = {}): Promi
   // it (Huntress/Pax8/SSO/DNS/SentinelOne/webhooks/PSA/log-forwarding). Note:
   // modules that call global `fetch()` directly bypass safeFetch and are NOT
   // covered by this guard — instrumenting those is out of scope for this slice.
-  // Warn-only in prod; throws in CI (strict) so a new violation fails the build
-  // instead of surfacing only in Sentry after an incident.
-  assertOutsideHeldDbContext('safeFetch');
+  // Warn-only by default; throws when DB_CONTEXT_TRIPWIRE_STRICT is set (the
+  // suites that exercise the tripwire set it), so a test that runs a new
+  // violation under it fails instead of only logging.
+  //
+  // `includeOuterTransaction`: runOutsideDbContext only re-routes queries, so a
+  // fetch inside it while an outer context is still open pins that context's
+  // connection just the same.
+  assertOutsideHeldDbContext('safeFetch', { includeOuterTransaction: true });
 
+  // Every call is bounded overall (#12788). Aborting this signal releases a
+  // pending DNS lookup (`boundPreDial`), and destroys the request and its
+  // socket wherever it is: mid-connect, mid-handshake, waiting on headers or
+  // mid-body. One timer spans every address the request may try. Under the
+  // default bound it is re-armed once, when the headers arrive, with the
+  // body's allowance.
+  const deadline = new AbortController();
+  const arm = (ms: number, expiry: RequestBound): NodeJS.Timeout => {
+    const t = setTimeout(() => deadline.abort(boundExpired(expiry)), ms);
+    t.unref?.();
+    return t;
+  };
+  let timer = arm(bound.ms, bound);
+  let released = false;
+  const release = (): void => {
+    released = true;
+    clearTimeout(timer);
+  };
+  const bodyMs = bound.bodyMs;
+  const onHeaders = (contentLength: number | undefined): void => {
+    if (bodyMs === undefined || released || deadline.signal.aborted) return;
+    clearTimeout(timer);
+    const ms = Math.min(bodyMs(contentLength), MAX_TIMER_MS);
+    timer = arm(ms, { ms, explicit: false });
+  };
+  const signal = init.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal;
+  return safeFetchWithin(urlStr, init, signal, release, onHeaders);
+}
+
+/**
+ * `safeFetch` after its deadline is armed. `signal` is the caller's signal
+ * combined with the deadline; `release` clears the deadline once the request
+ * is over (or never started); `onHeaders` is told when the response headers
+ * arrive, with their `Content-Length`.
+ */
+async function safeFetchWithin(
+  urlStr: string,
+  init: SafeFetchInit,
+  signal: AbortSignal | undefined,
+  release: () => void,
+  onHeaders: (contentLength: number | undefined) => void,
+): Promise<Response> {
+  let started = false;
+  try {
+    const response = await safeFetchRequest(urlStr, init, signal, () => {
+      started = true;
+    }, release, onHeaders);
+    return response;
+  } finally {
+    if (!started) release();
+  }
+}
+
+async function safeFetchRequest(
+  urlStr: string,
+  init: SafeFetchInit,
+  signal: AbortSignal | undefined,
+  onRequestStarted: () => void,
+  release: () => void,
+  onHeaders: (contentLength: number | undefined) => void,
+): Promise<Response> {
   const u = new URL(urlStr);
 
   if (u.protocol !== 'https:' && u.protocol !== 'http:') {
@@ -554,8 +857,9 @@ export async function safeFetch(urlStr: string, init: SafeFetchInit = {}): Promi
 
   const hostname = bareHostname(u.hostname);
 
-  const headersTimeoutMs =
-    init.headersTimeoutMs !== undefined && init.headersTimeoutMs > 0 ? init.headersTimeoutMs : undefined;
+  // Phase timers, normalised once so none can overflow (see `positiveMs`).
+  const timeoutMs = positiveMs(init.timeoutMs);
+  const headersTimeoutMs = positiveMs(init.headersTimeoutMs);
   const startedAt = Date.now();
 
   // Resolve + filter through the SHARED policy helper, so `safeFetch`,
@@ -568,53 +872,39 @@ export async function safeFetch(urlStr: string, init: SafeFetchInit = {}): Promi
       allowPrivateNetwork: init.allowPrivateNetwork,
       allowCarrierNat: init.allowCarrierNat
     }),
-    { signal: init.signal, timeoutMs: init.timeoutMs, headersTimeoutMs }
+    { signal, timeoutMs, headersTimeoutMs }
   );
-  const safeRecord = safe[0]!;
+  const firstRecord = safe[0]!;
 
-  if (init.onConnect) {
+  const notifyConnect = (ip: string): void => {
+    if (!init.onConnect) return;
     try {
-      init.onConnect(safeRecord.address);
+      init.onConnect(ip);
     } catch {
       // Fire-and-forget by contract — a caller's audit hook must never be
       // able to fail the request it's merely observing.
     }
-  }
+  };
+
+  notifyConnect(firstRecord.address);
 
   // Cleartext is only conceded for the on-LAN hop the operator owns. Checked
-  // against the pinned record specifically, so it cannot drift from the address
-  // actually dialed.
-  if (init.requirePrivateForCleartext && u.protocol === 'http:' && !isRfc1918OrUla(safeRecord.address)) {
+  // against the first pinned record specifically, so it cannot drift from the
+  // address actually dialed; any further address the request may fall back to
+  // must pass the same test (below).
+  const cleartextNeedsPrivate = init.requirePrivateForCleartext === true && u.protocol === 'http:';
+  if (cleartextNeedsPrivate && !isRfc1918OrUla(firstRecord.address)) {
     throw new SsrfBlockedError(
-      `cleartext http is only permitted to private (RFC1918/ULA) addresses; ${hostname} resolves to ${safeRecord.address}`,
+      `cleartext http is only permitted to private (RFC1918/ULA) addresses; ${hostname} resolves to ${firstRecord.address}`,
       { hostname, resolvedIps: allIps }
     );
   }
 
-  // Build a `lookup` that always hands back the validated record, so a DNS
-  // rebind between now and the TCP connect cannot redirect us.
-  const pinnedLookup: LookupFunction = (_hn, opts, cb) => {
-    const callback = (typeof opts === 'function' ? opts : cb) as
-      | ((e: NodeJS.ErrnoException | null, addr: string, family: number) => void)
-      | ((e: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)
-      | undefined;
-
-    // Unreachable via Node's connect path (it always supplies a callback), but
-    // if it ever happened, silently returning would hang the request forever
-    // when no timeoutMs is set — throw so it surfaces as a connection error.
-    if (!callback) throw new Error('pinnedLookup invoked without a callback');
-
-    if (typeof opts === 'object' && opts !== null && 'all' in opts && opts.all === true) {
-      (callback as (e: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)(null, [safeRecord]);
-      return;
-    }
-
-    (callback as (e: NodeJS.ErrnoException | null, addr: string, family: number) => void)(
-      null,
-      safeRecord.address,
-      safeRecord.family
-    );
-  };
+  // The addresses this request may dial, in resolver order. Every one passed
+  // the policy above in this single resolution; nothing is resolved again
+  // before or between attempts, so a rebind cannot add an address.
+  const candidates = (cleartextNeedsPrivate ? safe.filter((r) => isRfc1918OrUla(r.address)) : safe)
+    .slice(0, MAX_CONNECT_ATTEMPTS);
 
   const port = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
   const method = (init.method || 'GET').toUpperCase();
@@ -664,8 +954,191 @@ export async function safeFetch(urlStr: string, init: SafeFetchInit = {}): Promi
     }
   }
 
+  const attempt: DialContext = {
+    url: u, hostname, port, method, headers, bodyBuf, init, signal,
+    timeoutMs, headersTimeoutMs, startedAt, onRequestStarted, release, onHeaders
+  };
+
+  // Try the candidates in order. Only an attempt that could not establish its
+  // connection hands over to the next address (see `dialPinned`); anything
+  // else, and every outcome of the last attempt, is returned or thrown as is.
+  for (let i = 0; ; i++) {
+    const record = candidates[i]!;
+    if (i > 0) notifyConnect(record.address);
+    try {
+      return await dialPinned(attempt, record, i === candidates.length - 1);
+    } catch (err) {
+      if (!(err instanceof ConnectAttemptFailed)) throw err;
+      // Logged here because only the LAST attempt's error reaches the caller.
+      const code = (err.attemptError as NodeJS.ErrnoException).code;
+      console.warn(
+        `safeFetch: could not connect to ${hostname} at ${record.address} `
+          + `(${code ? `${code}: ` : ''}${err.attemptError.message}); `
+          + `trying the next resolved address (${i + 2}/${candidates.length})`
+      );
+    }
+  }
+}
+
+/** Everything one dial attempt needs from `safeFetchRequest`; shared by every attempt. */
+interface DialContext {
+  url: URL;
+  hostname: string;
+  port: number;
+  method: string;
+  headers: Record<string, string>;
+  bodyBuf: Buffer | undefined;
+  init: SafeFetchInit;
+  signal: AbortSignal | undefined;
+  /** `init.timeoutMs`, normalised (see `positiveMs`). */
+  timeoutMs: number | undefined;
+  headersTimeoutMs: number | undefined;
+  startedAt: number;
+  onRequestStarted: () => void;
+  release: () => void;
+  /** Told when the response headers arrive, with their `Content-Length`. */
+  onHeaders: (contentLength: number | undefined) => void;
+}
+
+/**
+ * One validated address could not establish its connection, and the request
+ * may try the next. Internal to `safeFetch`: the last address never raises it,
+ * so it never reaches a caller.
+ */
+class ConnectAttemptFailed extends Error {
+  constructor(public readonly attemptError: Error) {
+    super(attemptError.message);
+    this.name = 'ConnectAttemptFailed';
+  }
+}
+
+/** The request was over before its connection was opened; nothing was dialed. */
+class DialCancelledError extends Error {
+  constructor() {
+    super('the request ended before its connection was opened');
+    this.name = 'DialCancelledError';
+  }
+}
+
+/**
+ * A lookup that hands its answer to the socket on a later tick, the way
+ * `dns.lookup` always does. Node's connect path relies on that: it calls the
+ * lookup from inside `net.connect` / `tls.connect`, so a synchronous answer
+ * runs the TCP connect there too, and a connect that fails at once would
+ * destroy the socket before
+ * the TLS layer and the request have finished setting it up. Deferred, every
+ * connect failure reaches the request as an ordinary socket error.
+ *
+ * When `cancelled()` is true by the time the answer is due (the request was
+ * aborted or ended first), the socket is given `DialCancelledError` instead of
+ * the address, so nothing is dialed after the request is over.
+ */
+function deferredLookup(lookup: LookupFunction, cancelled: () => boolean): LookupFunction {
+  return ((hostname: string, options: unknown, cb?: unknown) => {
+    const callback = (typeof options === 'function' ? options : cb) as
+      | ((...answer: unknown[]) => void)
+      | undefined;
+    // Node's connect path always supplies one; without it there is nowhere to
+    // deliver the answer, so fail the connect attempt where it was made.
+    if (typeof callback !== 'function') throw new Error('lookup invoked without a callback');
+    const answerLater = (...answer: unknown[]): void => {
+      process.nextTick(() => {
+        if (cancelled()) callback(new DialCancelledError());
+        else callback(...answer);
+      });
+    };
+    const call = lookup as unknown as (...args: unknown[]) => void;
+    if (typeof options === 'function') call(hostname, answerLater);
+    else call(hostname, options, answerLater);
+  }) as LookupFunction;
+}
+
+/**
+ * The agent for one dial attempt. Like `agent: false`, it pools nothing and
+ * keeps nothing alive, so the request always opens its own connection through
+ * its own pinned lookup. In addition, the socket it creates:
+ *
+ * - gets `onSocketError` as an 'error' listener the moment it exists, for its
+ *   whole life, so every socket error has a handler;
+ * - is handed the lookup's answer asynchronously (`deferredLookup`), or no
+ *   address at all once `cancelled()` is true.
+ *
+ * `onSocketError` runs alongside Node's own listener, which forwards errors to
+ * the request while the request owns the socket.
+ */
+function attemptAgent(
+  isHttps: boolean,
+  onSocketError: (err: Error) => void,
+  cancelled: () => boolean,
+): http.Agent {
+  const agent: http.Agent = isHttps ? new https.Agent() : new http.Agent();
+  const createConnection = agent.createConnection.bind(agent);
+  agent.createConnection = (options, callback) => {
+    if (typeof options.lookup === 'function') options.lookup = deferredLookup(options.lookup, cancelled);
+    const socket = createConnection(options, callback);
+    socket?.on('error', onSocketError);
+    return socket;
+  };
+  return agent;
+}
+
+/**
+ * One request, pinned to one validated `record`. When the connection to it
+ * fails or stalls before it is established, and this is not the last
+ * candidate, the attempt rejects with `ConnectAttemptFailed` so the caller can
+ * move on. At that point no request byte has reached the peer: Node holds
+ * cleartext writes until the TCP connect, and TLS application data until the
+ * handshake completes. A TLS handshake that FAILS (as opposed to stalling) is
+ * final, as is anything after the connection is established.
+ */
+function dialPinned(ctx: DialContext, record: LookupAddress, isLast: boolean): Promise<Response> {
+  const {
+    url: u, hostname, port, method, headers, bodyBuf, init, signal,
+    timeoutMs, headersTimeoutMs, startedAt, onRequestStarted, release, onHeaders
+  } = ctx;
   const isHttps = u.protocol === 'https:';
   const requester = isHttps ? https.request : http.request;
+
+  // Build a `lookup` that always hands back the validated record, so a DNS
+  // rebind between now and the TCP connect cannot redirect us.
+  const pinnedLookup: LookupFunction = (_hn, opts, cb) => {
+    const callback = (typeof opts === 'function' ? opts : cb) as
+      | ((e: NodeJS.ErrnoException | null, addr: string, family: number) => void)
+      | ((e: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)
+      | undefined;
+
+    // Unreachable via Node's connect path (it always supplies a callback), but
+    // if it ever happened, silently returning would leave the request stalled
+    // until the overall bound — throw so it surfaces as a connection error.
+    if (!callback) throw new Error('pinnedLookup invoked without a callback');
+
+    if (typeof opts === 'object' && opts !== null && 'all' in opts && opts.all === true) {
+      (callback as (e: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void)(null, [record]);
+      return;
+    }
+
+    (callback as (e: NodeJS.ErrnoException | null, addr: string, family: number) => void)(
+      null,
+      record.address,
+      record.family
+    );
+  };
+
+  // While the request owns its socket (from its 'socket' event until it
+  // closes), the request's own 'error' handler reports socket errors. Outside
+  // that window the attempt's agent logs them (`attemptAgent`).
+  let socketAssigned = false;
+  let requestClosed = false;
+  const noteSocketError = (err: Error): void => {
+    if (err instanceof DialCancelledError) return; // nothing was dialed
+    if (socketAssigned && !requestClosed) return;
+    const code = (err as NodeJS.ErrnoException).code;
+    const when = requestClosed ? 'after the request ended' : 'before the request took the socket';
+    console.warn(
+      `safeFetch: connection error from ${hostname} at ${record.address} ${when} `
+        + `(${code ? `${code}: ` : ''}${err.message})`
+    );
+  };
 
   const reqOptions: https.RequestOptions = {
     method,
@@ -678,15 +1151,14 @@ export async function safeFetch(urlStr: string, init: SafeFetchInit = {}): Promi
     // and pools them by host:port alone, so a pooled socket would carry this
     // request to whatever address an EARLIER request pinned — possibly under a
     // looser policy (`allowPrivateNetwork` / `allowCarrierNat`) — without ever
-    // calling `pinnedLookup` or re-checking the address. `agent: false` makes
-    // every request dial through its own pinned, policy-checked lookup.
-    agent: false
+    // calling `pinnedLookup` or re-checking the address. A single-use agent
+    // (`attemptAgent`) makes every request dial through its own pinned,
+    // policy-checked lookup.
+    agent: attemptAgent(isHttps, noteSocketError, () => requestClosed || signal?.aborted === true)
     // No `rejectUnauthorized: false` — cert chain validation stays on.
     // Node's default `servername` for https.request is `host`, which is the
     // original hostname — so SNI and cert hostname check both work correctly.
   };
-
-  const timeoutMs = init.timeoutMs;
 
   return new Promise<Response>((resolve, reject) => {
     // Set once the body has been handed to the caller as a live stream. From
@@ -697,6 +1169,21 @@ export async function safeFetch(urlStr: string, init: SafeFetchInit = {}): Promi
     const clearHeadersTimer = (): void => {
       if (headersTimer !== undefined) clearTimeout(headersTimer);
       headersTimer = undefined;
+    };
+
+    // Connection progress of this attempt (see `dialPinned`).
+    let tcpConnected = false;
+    let established = false;
+    let stalled = false;
+    let handedOff = false;
+    let attemptTimer: NodeJS.Timeout | undefined;
+    const clearAttemptTimer = (): void => {
+      if (attemptTimer !== undefined) clearTimeout(attemptTimer);
+      attemptTimer = undefined;
+    };
+    const markEstablished = (): void => {
+      established = true;
+      clearAttemptTimer();
     };
 
     /**
@@ -727,6 +1214,10 @@ export async function safeFetch(urlStr: string, init: SafeFetchInit = {}): Promi
     const req = requester(reqOptions, (res) => {
       responded = true;
       clearHeadersTimer();
+      markEstablished();
+      // The overall bound moves on to the body (the default bound only).
+      const declared = res.headers['content-length'];
+      onHeaders(declared !== undefined && /^\d+$/.test(declared) ? Number(declared) : undefined);
       // Follow no redirects by default — caller gets the raw response and can
       // re-invoke safeFetch if they want to trust the Location header.
       const status = res.statusCode ?? 0;
@@ -818,6 +1309,40 @@ export async function safeFetch(urlStr: string, init: SafeFetchInit = {}): Promi
       if (!responded) reject(new Error('connection closed before a response was received'));
     });
 
+    // `req.setTimeout` (below) is armed on the socket only when its TCP connect
+    // completes, so on its own it leaves a connect that never completes (a host
+    // that drops packets) to the kernel's SYN retries (#12788). This covers that
+    // window on the last address when `timeoutMs` is set (without it, only the
+    // overall bound does); earlier addresses have `attemptTimer`. From the
+    // connect on, the inactivity timer covers the TLS handshake too.
+    let connectTimer: NodeJS.Timeout | undefined;
+    const clearConnectTimer = (): void => {
+      if (connectTimer !== undefined) clearTimeout(connectTimer);
+      connectTimer = undefined;
+    };
+    const connectTimeoutMs = isLast ? timeoutMs : undefined;
+    if (connectTimeoutMs !== undefined) {
+      connectTimer = setTimeout(() => {
+        connectTimer = undefined;
+        req.destroy(new Error(`request timed out after ${connectTimeoutMs}ms`));
+      }, connectTimeoutMs);
+      req.once('close', clearConnectTimer);
+    }
+
+    req.on('socket', (socket: Socket) => {
+      socketAssigned = true;
+      const onTcpConnect = (): void => {
+        tcpConnected = true;
+        clearConnectTimer();
+        if (!isHttps) markEstablished();
+      };
+      // A socket whose connect already failed is not connecting either, but it
+      // never connected: its error, queued behind this event, decides the attempt.
+      if (socket.connecting) socket.once('connect', onTcpConnect);
+      else if (!socket.destroyed) onTcpConnect();
+      if (isHttps) socket.once('secureConnect', markEstablished);
+    });
+
     req.on('error', (err) => {
       // Includes TLS verification failures — propagate without suppression.
       // Once the body is streaming the promise is already settled, so the only
@@ -829,13 +1354,39 @@ export async function safeFetch(urlStr: string, init: SafeFetchInit = {}): Promi
         failStream(err);
         return;
       }
+      // The connect to this address failed, or stalled before the connection
+      // was established: let the next validated address have a go. Never after
+      // the caller's own abort, deadline or headers timeout.
+      if (
+        !isLast && !responded && !established && (!tcpConnected || stalled)
+        && !signal?.aborted && !(err instanceof ResponseHeadersTimeoutError)
+      ) {
+        handedOff = true;
+        reject(new ConnectAttemptFailed(err));
+        return;
+      }
       reject(err);
     });
 
     if (timeoutMs && timeoutMs > 0) {
       req.setTimeout(timeoutMs, () => {
+        if (!established) stalled = true;
         req.destroy(new Error(`request timed out after ${timeoutMs}ms`));
       });
+    }
+
+    if (!isLast) {
+      // Bound how long this address may take to establish the connection, so
+      // one that never answers costs seconds rather than the whole timeoutMs.
+      const attemptMs = timeoutMs && timeoutMs > 0
+        ? Math.min(connectAttemptTimeoutMs, timeoutMs)
+        : connectAttemptTimeoutMs;
+      attemptTimer = setTimeout(() => {
+        attemptTimer = undefined;
+        stalled = true;
+        req.destroy(new Error(`connection to ${record.address} was not established within ${attemptMs}ms`));
+      }, attemptMs);
+      req.once('close', clearAttemptTimer);
     }
 
     if (headersTimeoutMs !== undefined) {
@@ -848,19 +1399,27 @@ export async function safeFetch(urlStr: string, init: SafeFetchInit = {}): Promi
       req.once('close', clearHeadersTimer);
     }
 
-    if (init.signal) {
+    // The request owns the deadline from here: it is cleared when the request
+    // is over, which for a streamed body is when the body ends or is cancelled.
+    // An attempt that handed over to the next address passes it on instead.
+    onRequestStarted();
+    req.once('close', () => {
+      requestClosed = true;
+      if (!handedOff) release();
+    });
+
+    if (signal) {
       // Abort settles the promise directly: an already-closed request emits no
       // further 'error', so relying on destroy() alone could leave it pending.
       // Once a response is out, a live body is failed through req's 'error'.
       const onAbort = (): void => {
-        const err = new Error('aborted');
+        const err = abortError(signal);
         if (!responded) reject(err);
         req.destroy(err);
       };
-      if (init.signal.aborted) {
+      if (signal.aborted) {
         onAbort();
       } else {
-        const signal = init.signal;
         signal.addEventListener('abort', onAbort, { once: true });
         // Drop the listener once the request is finished with, so a long-lived
         // caller signal does not accumulate one closure per completed request.
@@ -938,6 +1497,10 @@ export async function safeFetchFollowingRedirects(
 ): Promise<Response> {
   let currentUrl = urlStr;
   let currentInit: SafeFetchInit = init;
+  // One overall bound for the whole chain (the caller's `deadlineMs`, or the
+  // default), not a fresh one per hop.
+  const chain = requestBound(init);
+  const endsAt = Date.now() + chain.ms;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
     if (options.allowHost) {
@@ -946,7 +1509,16 @@ export async function safeFetchFollowingRedirects(
         throw new HostNotAllowedError(target.hostname);
       }
     }
-    const response = await safeFetch(currentUrl, currentInit);
+    const remaining = endsAt - Date.now();
+    if (remaining <= 0) throw boundExpired(chain);
+    // A hop runs on what is left of the chain's bound but reports the chain's
+    // own: for an explicit `deadlineMs` also when it expires later, while the
+    // caller reads the last body. Under the default, the chain's response
+    // bound covers every hop's headers, and each hop's body then gets its own
+    // allowance from its headers.
+    const response = await safeFetchBounded(currentUrl, currentInit, {
+      ms: remaining, explicit: chain.explicit, reportMs: chain.ms, bodyMs: chain.bodyMs
+    });
     if (!REDIRECT_STATUSES.has(response.status)) return response;
 
     const location = response.headers.get('location');
