@@ -436,7 +436,14 @@ describe('device volume history tenancy contract', () => {
   runDb("the device key's cascade and org-wide deletes use the history table's indexes", async () => {
     const device = sql.raw(`'${randomUUID()}'::uuid`);
     const org = sql.raw(`'${randomUUID()}'::uuid`);
-    expect(await planOf(sql`DELETE FROM ONLY device_volume_usage_daily WHERE device_id = ${device} AND org_id = ${org}`))
+    // The device key's cascade lookup. On an empty test table both new indexes
+    // cost the same, so the planner may pick either; with real data device_id is
+    // the selective one. What must hold is that it never scans the table.
+    const cascade = await planOf(sql`DELETE FROM ONLY device_volume_usage_daily WHERE device_id = ${device} AND org_id = ${org}`);
+    expect(cascade).toMatch(/device_volume_usage_daily_(device|org)_idx/);
+    expect(cascade).not.toContain('Seq Scan');
+    // Each index serves the lookup that only it can serve.
+    expect(await planOf(sql`DELETE FROM ONLY device_volume_usage_daily WHERE device_id = ${device}`))
       .toContain('device_volume_usage_daily_device_idx');
     expect(await planOf(sql`DELETE FROM ONLY device_volume_usage_daily WHERE org_id = ${org}`))
       .toContain('device_volume_usage_daily_org_idx');
