@@ -3700,6 +3700,7 @@
     },
     "printer": {
       "low": "Niedrig",
+      "someRemaining": "Rest vorhanden",
       "supplyFallback": "Verbrauchsmaterial {{instance}}",
       "pageCount": "Seiten insgesamt",
       "sinceYesterday": "{{count}} seit gestern",
