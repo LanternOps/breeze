@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import {
   buildOutcomeSdkTools, isOutcomeTool, outcomeToolsForProfile, outcomeToolsForRun, validateOutcomeToolInput,
   OUTCOME_MCP_TOOL_NAMES, OUTCOME_TOOL_NAMES,
@@ -414,7 +415,7 @@ describe('submit_narrative outcome tool (P2-3)', () => {
 
 /** A minimal valid `TicketTriageProposal` exercising every field. */
 const VALID_TICKET_PROPOSAL = {
-  version: 1 as const,
+  version: 2 as const,
   summary: 'The printer driver on WS-01 crashed twice this week; recommend reinstalling it.',
   fields: {
     categoryId: { value: '00000000-0000-4000-8000-0000000000f2', confidence: 0.9 },
@@ -449,6 +450,40 @@ describe('submit_ticket_proposal outcome tool (P2-4)', () => {
       .toThrow();
   });
 
+  it('validates a v2 submission and coerces a missing class (W01, #12384)', () => {
+    const out = validateOutcomeToolInput('submit_ticket_proposal', { version: 2, summary: 's', draftReply: 'r' });
+    expect(out).toMatchObject({ version: 2, draftReplyClass: 'other' });
+  });
+
+  it('refuses a version 1 submission: new runs submit version 2 only (W01, #12384)', () => {
+    expect(() => validateOutcomeToolInput('submit_ticket_proposal', { version: 1, summary: 's' })).toThrow();
+  });
+
+  // W00 C3: an invented class is coerced, never a retry. Driven through the
+  // MCP server the Agent SDK builds, because its tools/call handler parses the
+  // arguments against the advertised shape BEFORE our handler runs: a z.enum
+  // there would turn an invented label into an error result (a model retry)
+  // no matter what the shared schema does.
+  it('an invented reply class passes the SDK tools/call validation and is stored as other (W01, #12384)', async () => {
+    const server = createSdkMcpServer({ name: 'breeze', version: '1', tools: buildOutcomeSdkTools(['submit_ticket_proposal']) });
+    const callTool = (server.instance as unknown as {
+      server: { _requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<{ isError?: boolean; content?: Array<{ text?: string }> }>> };
+    }).server._requestHandlers.get('tools/call')!;
+    const extra = { signal: new AbortController().signal, requestId: 1, sendNotification: async () => {}, sendRequest: async () => {} };
+    const args = { version: 2, summary: 'Printer offline.', draftReply: 'Which printer is it?', draftReplyClass: 'apology' };
+
+    const result = await callTool({ method: 'tools/call', params: { name: 'submit_ticket_proposal', arguments: args } }, extra);
+    expect(result.isError).not.toBe(true);
+    expect(JSON.stringify(result.content)).toContain('recorded');
+    // What the run's post-hook captures from the same input.
+    expect(validateOutcomeToolInput('submit_ticket_proposal', args).draftReplyClass).toBe('other');
+
+    // Control: the same path DOES refuse a malformed submission, so a green
+    // result above is not a path that accepts everything.
+    const bad = await callTool({ method: 'tools/call', params: { name: 'submit_ticket_proposal', arguments: { ...args, version: 1 } } }, extra);
+    expect(bad.isError).toBe(true);
+  });
+
   it('is not a registered chat/MCP tool (never reachable from routes/ai or the MCP server)', () => {
     expect(aiTools.has('submit_ticket_proposal')).toBe(false);
     expect((TOOL_TIERS as Record<string, unknown>)['submit_ticket_proposal']).toBeUndefined();
@@ -465,14 +500,14 @@ describe('submit_ticket_proposal outcome tool (P2-4)', () => {
     expect(JSON.stringify(result)).toContain('recorded');
     // Invalid input throws out of the handler so the model retries rather
     // than the run recording a malformed outcome.
-    await expect(tool.handler({ version: 1, summary: '' } as never, {})).rejects.toThrow();
+    await expect(tool.handler({ version: 2, summary: '' } as never, {})).rejects.toThrow();
   });
 
   it('describes every field of the ticket-proposal shape, recursively (the model reads these)', () => {
     const tool = buildOutcomeSdkTools(['submit_ticket_proposal'])[0]!;
     const shape = tool.inputSchema as Record<string, unknown>;
     expect(Object.keys(shape).sort()).toEqual(
-      ['device', 'draftReply', 'draftResolutionNote', 'fields', 'notes', 'summary', 'version'],
+      ['device', 'deviceWork', 'draftReply', 'draftReplyClass', 'draftResolutionNote', 'fields', 'notes', 'summary', 'version'],
     );
 
     const undescribed = undescribedLeaves(shape);
@@ -482,7 +517,10 @@ describe('submit_ticket_proposal outcome tool (P2-4)', () => {
     expect(describedLeafPaths(shape).sort()).toEqual([
       'device.hostname',
       'device.serial',
+      'deviceWork.goal',
+      'deviceWork.warranted',
       'draftReply',
+      'draftReplyClass',
       'draftResolutionNote',
       'fields.categoryId.confidence',
       'fields.categoryId.value',

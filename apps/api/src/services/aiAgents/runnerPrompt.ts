@@ -23,7 +23,7 @@
  */
 import {
   FLEET_DESIGN_CONFIDENCE_THRESHOLD, FLEET_DESIGN_SECTION_KEYS, PATCH_CHASE_MAX_ATTEMPTS,
-  TICKET_TRIAGE_CONFIDENCE_FLOOR, TICKET_TRIAGE_PRIORITIES,
+  TICKET_REPLY_CLASSES, TICKET_TRIAGE_CONFIDENCE_FLOOR, TICKET_TRIAGE_PRIORITIES,
 } from '@breeze/shared';
 import {
   ANALYSIS_WORKSPACE_PROMPT,
@@ -1284,6 +1284,17 @@ export function buildTriageTaskPrompt(ctx: AgentRunPromptContext): string {
   lines.push(
     '- draftReply: a customer-facing reply draft, only if you have something worth proposing. It is never '
     + 'sent automatically — a technician must review and send it.',
+  );
+  lines.push(
+    `- draftReplyClass: required when you write draftReply. One of ${TICKET_REPLY_CLASSES.join(', ')}. `
+    + 'What the reply does: info_request asks the requester for information, status_update says where '
+    + 'things stand, fix_confirmation asks whether a fix worked, resolution_summary says what was wrong and '
+    + 'what was done, other is anything else.',
+  );
+  lines.push(
+    '- deviceWork: whether checking the requester\'s device would help (warranted), and when it would, your '
+    + 'own one-sentence restatement of what to check (goal). Never copy ticket text. It does not start '
+    + 'anything by itself.',
   );
   lines.push(
     '- draftResolutionNote: a resolution-note draft offered when the ticket closes. Never applied '

@@ -497,6 +497,9 @@ export function mapTicketProposal(
     draftReply: pickDraftText(proposal.draftReply, draftRows, 'reply'),
     draftResolutionNote: pickDraftText(proposal.draftResolutionNote, draftRows, 'resolution_note'),
     notes: proposal.notes,
+    // W01 (#4176): v2-only fields, by name. A stored v1 proposal has neither.
+    ...(proposal.version === 2 && proposal.draftReplyClass ? { draftReplyClass: proposal.draftReplyClass } : {}),
+    ...(proposal.version === 2 && proposal.deviceWork ? { deviceWork: proposal.deviceWork } : {}),
     intentIds: intentIds.length > 0 ? intentIds : undefined,
     draftsWritten: draftRows.length > 0
       ? draftRows.map((row) => ({ kind: row.kind, draftId: row.id }))

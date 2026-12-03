@@ -28,7 +28,7 @@ import type {
   PatchPlanOutcome,
   NarrativeOutcome,
   SweepFindingsOutcome,
-  TicketTriageProposal,
+  StoredTicketTriageProposal,
   TicketTriageSkip,
   SubmitTaskStepPayload,
 } from '@breeze/shared';
@@ -148,8 +148,13 @@ export interface OutcomeExecutedAction {
  * `submit_narrative`) the moment a `triage`-profile run calls its one
  * outcome tool. Turning a populated value into `manage_tickets` intents/
  * `ticket_drafts` rows is still task A8's job (`finishRun`), not this one's.
+ *
+ * W01 (#4176, W00 C3): typed as the STORED union. A run in flight always holds
+ * a version 2 submission (the shared schema accepts nothing else), but the
+ * same field is read back off `ai_agent_runs.outcome`, where a proposal
+ * written before W01 is version 1. No reader re-parses a stored proposal.
  */
-export type TicketProposalOutcome = TicketTriageProposal;
+export type TicketProposalOutcome = StoredTicketTriageProposal;
 
 export interface AgentRunOutcome {
   /**
