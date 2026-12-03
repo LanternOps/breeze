@@ -73,7 +73,8 @@ vi.mock('../services/wisp/trustReport', async (importOriginal) => {
 });
 vi.mock('../services/wisp/trustActing', () => ({ WispReportGrantNotFoundError: GrantNotFound }));
 vi.mock('../services/wisp/canaryReport', () => ({ loadWispCanaryReport: loadCanaryMock }));
-vi.mock('../services/wisp/operationSuspension', () => ({
+vi.mock('../services/wisp/operationSuspension', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/wisp/operationSuspension')>()),
   acknowledgeWispAttempts: acknowledgeMock,
   readWispOperationBlocked: blockedMock,
   normalizeWispAckReason: (reason: string) => {
@@ -456,7 +457,7 @@ describe('POST /ai/agents/wisp-trust/acknowledge', () => {
       { orgId: ORG_ID, opKey: 'manage_services:restart', attempts, userId: USER_ID, reason: body().reason },
       expect.anything(),
     );
-    expect(order).toEqual(['acknowledge', 'blocked', 'consume', 'audit']);
+    expect(order).toEqual(['acknowledge', 'consume', 'audit']);
     expect(insertValuesMock).toHaveBeenCalledTimes(1);
     expect(insertValuesMock.mock.calls[0]![0]).toMatchObject({
       orgId: ORG_ID,
@@ -468,20 +469,20 @@ describe('POST /ai/agents/wisp-trust/acknowledge', () => {
     expect(markAuditMock).toHaveBeenCalledTimes(1);
   });
 
-  it('stillSuspended is the full blocking rule read after the write in the same transaction, not the adverse-only answer', async () => {
+  it('stillSuspended is the service\'s answer (the full blocking rule, read under its operation lock), returned and audited as is', async () => {
     // The acknowledged attempts were the last adverse ones, but an attempt Wisp
-    // could not confirm is still open: unattended work stays held.
-    blockedMock.mockImplementationOnce(async () => {
-      order.push('blocked');
-      return { blocked: true, adverse: [], unconfirmed: [{ intentId: INTENT_B, deviceId: null }] };
+    // could not confirm is still open: the service says unattended work stays held.
+    acknowledgeMock.mockImplementationOnce(async () => {
+      order.push('acknowledge');
+      return { acknowledged: [INTENT_A, INTENT_B].sort(), alreadyAcknowledged: [], stillSuspended: true };
     });
     const res = await post(buildApp(), body());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       data: { acknowledged: [INTENT_A, INTENT_B].sort(), alreadyAcknowledged: [], stillSuspended: true },
     });
-    expect(blockedMock).toHaveBeenCalledWith(ORG_ID, 'manage_services:restart', expect.anything());
-    expect(order).toEqual(['acknowledge', 'blocked', 'consume', 'audit']);
+    expect(blockedMock).not.toHaveBeenCalled();
+    expect(order).toEqual(['acknowledge', 'consume', 'audit']);
     expect(insertValuesMock.mock.calls[0]![0]).toMatchObject({ details: expect.objectContaining({ stillSuspended: true }) });
   });
 

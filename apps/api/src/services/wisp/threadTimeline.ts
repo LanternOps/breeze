@@ -45,6 +45,7 @@ import {
   WISP_TIMELINE_MAX_LIMIT,
   type WispTimelineItem,
   type WispTimelineMessage,
+  type WispActionReportProvenance,
   type WispTimelinePost,
 } from '@breeze/shared';
 import { db } from '../../db';
@@ -61,30 +62,8 @@ import {
   wispActionReportAuditId,
 } from './threadPosts';
 
-/**
- * #12956 W03b (plan D12, B26; spec §4.7): which authorisation produced an
- * after-action post (`kind = 'action_report'`), read from the audit row the
- * post was written with (`wispActionReportAuditId` of the intent and part its
- * dedupe key names). A wire field the web does not print as text. `null` when
- * that audit row cannot be read (the post then proves nothing).
- *
- * Local to the API until session A folds it into the shared
- * `WispTimelinePost` (`provenance?: WispActionReportProvenance | null`).
- */
-export type WispActionReportProvenance = {
-  auditId: string;
-  initiatedBy: 'policy';
-  agentId: string | null;
-  grantId: string | null;
-  grantRevisionId: string | null;
-  runId: string | null;
-  promotionId: string | null;
-  reservationId: string | null;
-  policySnapshotDigest: string | null;
-};
-
-/** A post as this module returns it: an after-action post carries `provenance`. */
-export type TimelinePost = WispTimelinePost & { provenance?: WispActionReportProvenance | null };
+/** A post as this module returns it (an after-action post carries `provenance`). */
+export type TimelinePost = WispTimelinePost;
 export type TimelineItem = WispTimelineMessage | TimelinePost;
 
 export type TimelineSource = WispTimelineItem['source'];

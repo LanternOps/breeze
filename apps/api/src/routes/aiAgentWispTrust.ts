@@ -87,7 +87,6 @@ import { captureException } from '../services/sentry';
 import {
   acknowledgeWispAttempts,
   normalizeWispAckReason,
-  readWispOperationBlocked,
   WISP_ADVERSE_AT_PATTERN,
 } from '../services/wisp/operationSuspension';
 import { loadWispCanaryReport } from '../services/wisp/canaryReport';
@@ -356,13 +355,9 @@ aiAgentWispTrustRoutes.post(
         }, db);
         // A refusal wrote nothing; the grant stays unspent.
         if ('refused' in acknowledged) return { refused: acknowledged.refused };
-        // Whether the operation is STILL held, by the full blocking rule (an
-        // unacknowledged adverse attempt, or an unacknowledged attempt Wisp
-        // could not confirm), read in this transaction under the operation
-        // lock the acknowledgement took (held to commit), so no terminal
-        // transition of the operation lands between the write and this read.
-        const block = await readWispOperationBlocked(body.orgId.toLowerCase(), body.opKey, db);
-        const result: WispAcknowledgeResponse = { ...acknowledged, stillSuspended: block.blocked };
+        // `stillSuspended` is the full blocking rule, read by the service in
+        // this transaction under the operation lock it took (held to commit).
+        const result: WispAcknowledgeResponse = acknowledged;
         if (!(await consumeStepUpGrant(grantId, binding))) throw new StepUpGrantRefused();
         const { actorType = 'user', partnerId: _partnerId, trigger: _trigger, ...row } = buildAuditLogParams(c, {
           orgId: body.orgId,

@@ -53,40 +53,9 @@ import {
   type WispWithdrawalReason,
 } from '@breeze/shared';
 
-/**
- * The population a canary measure is taken over, where it is not the grant's
- * cohort: `org_operation` = every attempt of the org and operation whatever
- * its grant or age (suspensions, late-failure revocations);
- * `org_operation_window` = the org, operation and window with no grant
- * (proposals whose run carries no grant link).
- */
-export type WispCanaryPopulation = 'org_operation' | 'org_operation_window';
-
-/** Proposals of the org, operation and window whose run has no grant link: reported once, in no grant's numbers. */
-export interface WispCanaryUnattributed {
-  population: 'org_operation_window';
-  proposals: number;
-  /** Of them, recorded `act_within_policy` (or `authorized`). */
-  candidates: number;
-  /** Of them, recorded `ask`. */
-  askRows: number;
-}
-
-/**
- * The canary report on the wire: the shared DTO plus the W03b fix-round
- * fields (session A folds them into `WispCanaryReportDto`):
- *  - `failedResults`, `didNotHold`: the two adverse counts;
- *  - `unattributed`: grantless proposals, once;
- *  - `suspensions.population` / `.label` and
- *    `lateFailureRevocations.population`: org-wide measures, labelled.
- */
-export type WispCanaryReportWire = Omit<WispCanaryReportDto, 'suspensions' | 'lateFailureRevocations'> & {
-  failedResults: WispCanaryNumber;
-  didNotHold: WispCanaryNumber;
-  unattributed: WispCanaryUnattributed;
-  suspensions: WispCanaryReportDto['suspensions'] & { population: 'org_operation'; label: 'different_population' };
-  lateFailureRevocations: WispCanaryNumber & { population: 'org_operation' };
-};
+/** The canary report on the wire (the shared DTO; kept as a name for this module's callers). */
+export type WispCanaryReportWire = WispCanaryReportDto;
+export type { WispCanaryPopulation, WispCanaryUnattributed } from '@breeze/shared';
 
 /** One cohort row as the canary reads it. */
 export interface WispCanaryCohortRow {

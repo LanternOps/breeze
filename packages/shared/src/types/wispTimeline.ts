@@ -64,6 +64,25 @@ export type WispTimelinePost = {
   orgId: string | null;
   read: boolean | null; // the linked notification's read flag, null when unlinked
   createdAt: string;
+  /**
+   * #12956 W03b: only on an after-action post (`kind = 'action_report'`): who
+   * initiated it and under what, read from the audit row the post was written
+   * with. Never printed as text. `null` when that audit row cannot be read.
+   */
+  provenance?: WispActionReportProvenance | null;
+};
+
+/** Where an after-action post came from (its audit row), for tracing only. */
+export type WispActionReportProvenance = {
+  auditId: string;
+  initiatedBy: 'policy';
+  agentId: string | null;
+  grantId: string | null;
+  grantRevisionId: string | null;
+  runId: string | null;
+  promotionId: string | null;
+  reservationId: string | null;
+  policySnapshotDigest: string | null;
 };
 
 /** One timeline entry, discriminated on `source`. */

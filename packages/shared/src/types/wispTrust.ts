@@ -325,6 +325,25 @@ export interface WispCanarySuspensionItem {
   openBeforeFrom: boolean;
 }
 
+/**
+ * The population a canary measure is taken over, where it is not the grant's
+ * cohort: `org_operation` = every attempt of the org and operation whatever
+ * its grant or age (suspensions, late-failure revocations);
+ * `org_operation_window` = the org, operation and window with no grant
+ * (proposals whose run carries no grant link).
+ */
+export type WispCanaryPopulation = 'org_operation' | 'org_operation_window';
+
+/** Proposals of the org, operation and window whose run has no grant link: reported once, in no grant's numbers. */
+export interface WispCanaryUnattributed {
+  population: 'org_operation_window';
+  proposals: number;
+  /** Of them, recorded `act_within_policy` (or `authorized`). */
+  candidates: number;
+  /** Of them, recorded `ask`. */
+  askRows: number;
+}
+
 /** `GET` canary report for one org, operation and grant over `[from, to]`. */
 export interface WispCanaryReportDto {
   orgId: string;
@@ -334,7 +353,11 @@ export interface WispCanaryReportDto {
   from: string;
   to: string;
   asOf: string;
-  /** Attempts the grant authorised in the window (the cohort the numbers describe). */
+  /**
+   * Every Wisp proposal of the org and operation, under this grant, in the
+   * window, whatever its level or outcome (the cohort the numbers describe;
+   * grantless proposals are in `unattributed`, never here).
+   */
   cohort: number;
   /** (1) Proven holds against the bar. */
   provenHolds: WispCanaryNumber & { bar: number };
@@ -346,6 +369,10 @@ export interface WispCanaryReportDto {
   deviceResult: WispCanaryNumber;
   /** (5) Sent attempts whose fix held (a proven hold). */
   provenHold: WispCanaryNumber;
+  /** Attempts whose accepted device result was a failure. */
+  failedResults: WispCanaryNumber;
+  /** Attempts whose fix did not hold. */
+  didNotHold: WispCanaryNumber;
   /** (6) Attempts the socket accepted. */
   socketAccepted: WispCanaryNumber;
   /** (7) Authorised attempts never sent. */
@@ -370,10 +397,17 @@ export interface WispCanaryReportDto {
   /** (11) Proposals handed to a person instead of acted on. */
   handedToPerson: WispCanaryNumber;
   handedToPersonByReason: Partial<Record<WispUnattendedRefusalReason, number>>;
-  /** (12) Suspensions and acknowledgement times. */
-  suspensions: { items: WispCanarySuspensionItem[]; breaches: number };
-  /** (12a) Promotions ended by a late failure. */
-  lateFailureRevocations: WispCanaryNumber;
+  /** (12) Suspensions and acknowledgement times, over the org and operation (not the grant's cohort). */
+  suspensions: {
+    items: WispCanarySuspensionItem[];
+    breaches: number;
+    population: 'org_operation';
+    label: 'different_population';
+  };
+  /** (12a) Promotions ended by a late failure, over the org and operation. */
+  lateFailureRevocations: WispCanaryNumber & { population: 'org_operation' };
+  /** Grantless proposals of the org, operation and window (counted once, here). */
+  unattributed: WispCanaryUnattributed;
   /** (13) Proposals Wisp made anyway, and exposure and audit completeness. */
   proposedAnyway: WispCanaryNumber;
   exposureUsed: WispCanaryNumber;

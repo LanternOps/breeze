@@ -429,11 +429,10 @@ export async function pageWispSuspensions(
  *  7. the rest are stamped in one statement (rows already locked in id order):
  *     `wisp_ack_by_user_id = userId`, `wisp_ack_reason = <trimmed reason>`;
  *     the trigger stamps `wisp_ack_at`;
- *  8. `stillSuspended` = whether any unacknowledged adverse attempt of the
- *     operation remains (one that committed after the page rendered keeps it
- *     suspended). An unconfirmed attempt never suspends, so it does not enter
- *     this; {@link readWispOperationBlocked} answers whether unattended work
- *     is still held.
+ *  8. `stillSuspended` = whether unattended work of the operation is still
+ *     held, by the full blocking rule ({@link readWispOperationBlocked}): an
+ *     unacknowledged adverse attempt, or an unacknowledged attempt Wisp could
+ *     not confirm (one that committed after the page rendered keeps it held).
  *
  * This is the one transaction allowed to update several intents (plan D8).
  *
@@ -536,6 +535,8 @@ export async function acknowledgeWispAttempts(
     }
   }
 
-  const remaining = await readWispOperationSuspension(orgId, input.opKey, executor);
-  return { acknowledged, alreadyAcknowledged, stillSuspended: remaining.length > 0 };
+  // The full blocking rule, read in this transaction under the operation
+  // lock taken above (held to commit).
+  const block = await readWispOperationBlocked(orgId, input.opKey, executor);
+  return { acknowledged, alreadyAcknowledged, stillSuspended: block.blocked };
 }

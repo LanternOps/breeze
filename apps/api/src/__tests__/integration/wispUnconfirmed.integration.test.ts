@@ -361,6 +361,19 @@ describe('B22: an attempt Wisp could not confirm blocks unattended work until ac
     expect(await acknowledgeUnderStepUp(w, shown)).toEqual({ acknowledged: [], alreadyAcknowledged: [attempt], stillSuspended: false });
   });
 
+  it('acknowledging one of two unconfirmed attempts: the service itself says the operation is still held', async () => {
+    const w = await seedWorld();
+    const first = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
+    const second = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
+    const page = await asPerson(w, () => pageWispSuspensions(w.orgId, null));
+    const shown = page.items
+      .filter((item) => item.intentId === first)
+      .map(({ intentId, kind, adverseAt }) => ({ intentId, kind, adverseAt }));
+    expect(shown).toHaveLength(1);
+    expect(await acknowledgeUnderStepUp(w, shown)).toEqual({ acknowledged: [first], alreadyAcknowledged: [], stillSuspended: true });
+    expect((await asSystem(() => readWispOperationBlocked(w.orgId, OP_KEY))).unconfirmed.map((u) => u.intentId)).toEqual([second]);
+  });
+
   it('the same attempt shown as failed is refused whole, and it stays blocked', async () => {
     const w = await seedWorld();
     const attempt = await seedPolicyAttempt(w, w.serviceName, 'indeterminate');
