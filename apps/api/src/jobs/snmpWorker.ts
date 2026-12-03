@@ -7,8 +7,8 @@
 
 import { Queue, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
-import { discoveredAssets, snmpDevices, snmpMetrics, snmpTemplates, devices } from '../db/schema';
-import { eq, and, or, sql } from 'drizzle-orm';
+import { deviceNetwork, discoveredAssets, snmpDevices, snmpMetrics, snmpTemplates, devices } from '../db/schema';
+import { eq, and, or, sql, asc, isNotNull, like } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import { isReusableState } from '../services/bullmqUtils';
@@ -18,6 +18,8 @@ import type { AgentCommand } from '../routes/agentWs';
 import { decryptSnmpSecret } from '../services/snmpSecrets';
 import { buildOidSpecs, selectOidSpecsForSeq, POLL_LIMITS, type OidSpec } from '../services/snmpOidSpecs';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { ipv4Slash24Prefix } from '../services/networkExecutorSelection';
+import { buildSnmpAgentCandidates, pickSnmpAgent } from './snmpAgentSelection';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -26,6 +28,16 @@ const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
 };
 
 const SNMP_QUEUE = 'snmp';
+
+/**
+ * Bounds on the two agent-selection reads (#8950). The candidate list is
+ * ordered server-first in SQL with the same keys the ranker uses, so its head
+ * is always the best off-subnet pick; the cap only stops a large legacy
+ * org-wide row from loading every online device in the org. The on-/24 read is
+ * naturally small (a /24 holds at most 254 hosts; rows are per interface).
+ */
+const SNMP_AGENT_CANDIDATE_LIMIT = 20;
+const SNMP_AGENT_SUBNET_ROW_LIMIT = 500;
 
 /**
  * Failure backoff for SNMP polling (issue #3217).
@@ -454,13 +466,45 @@ async function loadPollDispatchInputs(data: PollDeviceJobData): Promise<PollDisp
   // falling back to an org-wide pick (#5777).
   if (executionSiteId !== null) agentConditions.push(eq(devices.siteId, executionSiteId));
 
-  const [onlineAgent] = await db
-    .select({ agentId: devices.agentId })
-    .from(devices)
-    .where(and(...agentConditions))
-    .limit(1);
+  // Which eligible agent polls (#8950, interim): an agent on the target's
+  // private /24 first, then servers, then oldest enrolment and device id. Both
+  // reads below use `candidateScope`, i.e. exactly the conditions above, so the
+  // preference only re-orders agents that were already eligible; it never
+  // widens the org/site scope. See `snmpAgentSelection.ts`.
+  const candidateScope = and(...agentConditions, isNotNull(devices.agentId));
+  const candidateColumns = {
+    deviceId: devices.id,
+    agentId: devices.agentId,
+    deviceRole: devices.deviceRole,
+    enrolledAt: devices.enrolledAt,
+  };
+  // Same key order as `rankSnmpAgentCandidates` minus the subnet step, so the
+  // head of this bounded list always holds the best off-subnet candidate.
+  const candidateOrder = [
+    sql`case when ${devices.deviceRole} = 'server' then 0 else 1 end`,
+    asc(devices.enrolledAt),
+    asc(devices.id),
+  ];
 
-  const agentId = onlineAgent?.agentId ?? null;
+  const candidateRows = await db
+    .select(candidateColumns)
+    .from(devices)
+    .where(candidateScope)
+    .orderBy(...candidateOrder)
+    .limit(SNMP_AGENT_CANDIDATE_LIMIT);
+
+  const targetPrefix = ipv4Slash24Prefix(device.ipAddress);
+  const onSubnetRows = targetPrefix
+    ? await db
+      .select({ ...candidateColumns, ipAddress: deviceNetwork.ipAddress })
+      .from(devices)
+      .innerJoin(deviceNetwork, eq(deviceNetwork.deviceId, devices.id))
+      .where(and(candidateScope, like(deviceNetwork.ipAddress, `${targetPrefix}%`)))
+      .orderBy(...candidateOrder)
+      .limit(SNMP_AGENT_SUBNET_ROW_LIMIT)
+    : [];
+
+  const agentId = pickSnmpAgent(buildSnmpAgentCandidates(candidateRows, onSubnetRows), device.ipAddress);
   if (!agentId) {
     return { status: 'no-agent', orgId: device.orgId, siteId: executionSiteId };
   }
