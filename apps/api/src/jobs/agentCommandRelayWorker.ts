@@ -262,6 +262,7 @@ async function processRelaySendOnceJob(raw: unknown): Promise<void> {
           relayId: d.relayId,
           error: err instanceof Error ? err.message : String(err),
         });
+        captureException(err instanceof Error ? err : new Error(String(err)));
       }
       return ack({ status: 'sent', via: 'relay' });
     case 'not_sent':

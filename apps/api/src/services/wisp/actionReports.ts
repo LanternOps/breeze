@@ -38,6 +38,12 @@
  * policy digest stay in the audit row, which the thread timeline exposes as
  * the post's structured `provenance` (`threadTimeline.ts`).
  *
+ * Reports are written immediately after each transition commits: by the
+ * claim and the delivery in `unattendedDelivery.ts`, by
+ * `completeBoundWispAttempt`, and by the reaper's stale, overdue-withdrawal
+ * and late-failure passes. The reconciler below is the backstop that retries
+ * anything those missed.
+ *
  * `reconcileWispActionReports` runs on the fix-watch worker's `recover` tick:
  * a bounded batch of policy-authorised attempts that still owe a write, read
  * oldest first by a keyset cursor that wraps at the end, so rows that
@@ -332,7 +338,7 @@ function postSections(intent: ActionIntent, names: ReportNames, restart: WispRes
       heading: 'Why Wisp did not ask first',
       lines: [
         'Initiated by your policy, not by a person.',
-        `${agent} acted for Wisp under the delegation from ${grantor}.`,
+        `${agent} decided for Wisp under the delegation from ${grantor}.`,
         `Level: ${level}.`,
         `This restart was approved to run on its own after Wisp's earlier restarts here were confirmed to hold.`,
         'It counted against the limit for unattended restarts.',

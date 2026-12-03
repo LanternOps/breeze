@@ -5,15 +5,15 @@
  * say the same thing about the same attempt.
  *
  * Pure: the caller passes the names (the service as proposed, the device's
- * display name) and the reason-in-words function (session A's
- * `wispWithdrawalReasonInWords`, loaded lazily by the caller because its module
+ * display name) and the reason-in-words function
+ * (`wispWithdrawalReasonInWords` from `services/wisp/unattendedDelivery.ts`, loaded lazily by the caller because its module
  * pulls in the delivery graph). Every string here is words only: no operation
  * key, no id, no error or reason code.
  *
  * "Wisp restarted X" is said only when the attempt's bound command carried an
  * accepted `completed` device result: the release's terminal tail records that
- * as `status = 'completed'` with `wisp_dispatch = 'dispatched'` (session A,
- * `completeReleasedIntent`), never from the intent's status alone.
+ * as `status = 'completed'` with `wisp_dispatch = 'dispatched'` (`completeReleasedIntent` in
+ * `jobs/intentReleaseWorker.ts`), never from the intent's status alone.
  */
 import {
   WISP_NOT_DELIVERED_ERROR_CODE,

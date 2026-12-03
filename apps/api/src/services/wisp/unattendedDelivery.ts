@@ -36,22 +36,29 @@
  *    itself unusable, or its commit failing) rolls L back entirely: nothing
  *    is written, no command is left, and the job is retried; a retry after
  *    the release lease closed withdraws `lease_expired`.
- * 8. After the commit, one guarded send (`dispatchClaimedCommandOnce`). Every
- *    settlement below runs in one system transaction under the operation
- *    lock with the bound command row locked `FOR UPDATE`, so a device result
- *    is accepted either before the settlement reads the row (and is honoured)
- *    or after it commits (a late result, D7):
- *    - `not_sent`: an unwritten (`sent`) command is cancelled and the attempt
- *      ends `failed`, `not_dispatched`, `wisp_not_delivered`. A command the
- *      server already ended (a reinstall cancelled it, a timeout) ends the
- *      attempt the same way: nothing was written. An accepted device result
- *      already on the command is honoured instead;
- *    - `written` / `could_not_confirm`: wait for the device's answer, then the
- *      release's own terminal tail (`completeReleasedIntent`): an accepted
- *      `completed` is `dispatched` with the fix watch, an accepted `failed` is
- *      a dispatched failure, no answer is `indeterminate` (which blocks the
- *      operation until someone reviews it). The attempt's result records
- *      whether the relay reported a write (`relayReportedWrite`, D6).
+ * 8. After the commit, one guarded send (`dispatchClaimedCommandOnce`). The
+ *    attempt is reported once the claim commits and again on every exit (the
+ *    `finally` of `deliverWispUnattended`). Settlement:
+ *    - `not_sent` (the send did not reach the device): one system transaction
+ *      under the operation lock with the bound command row locked `FOR UPDATE`.
+ *      An unwritten (`sent`) command is cancelled and the attempt ends
+ *      `failed`, `not_dispatched`, `wisp_not_delivered`. A command the server
+ *      already ended (a reinstall cancelled it, a timeout) ends the attempt
+ *      the same way: nothing was written. A device result already accepted on
+ *      the command is honoured instead, through the ordinary tail below and
+ *      outside that transaction. A command that is neither `sent` nor ended
+ *      (`unsettled`) cannot be proven unwritten, so it is treated as sent and
+ *      waits;
+ *    - `written` / `could_not_confirm` / `unsettled`: wait for the device's
+ *      answer. An accepted answer goes through the release's own terminal tail
+ *      (`completeReleasedIntent`): an accepted `completed` is `dispatched`
+ *      with the fix watch, an accepted `failed` is a dispatched failure. With
+ *      no answer from the wait, the same lock-and-read runs once more: a
+ *      result accepted since is honoured, otherwise the attempt is
+ *      `indeterminate` (which blocks the operation until someone reviews it)
+ *      and a result arriving after that commit is a late result (D7). The
+ *      attempt's result records whether the relay reported a write
+ *      (`relayReportedWrite`, D6).
  *
  * Redelivery after a committed claim finds the row `executing` and does
  * nothing. Database time decides every boundary.
@@ -99,7 +106,7 @@ const COMMAND_TYPE = 'restart_service';
 const COMMAND_TIMEOUT_SECONDS = 30;
 /** How long the device's answer is waited for after the send, as the handler waits. */
 const RESULT_WAIT_MS = 30_000;
-/** The presence read is bounded; a slow or failed read is `device:offline`. */
+/** The presence read is bounded; a slow or failed read is `device:offline` (a failed read is also logged and captured). */
 const PRESENCE_TIMEOUT_MS = 500;
 
 export type WispUnattendedDeliveryResult =
@@ -107,7 +114,7 @@ export type WispUnattendedDeliveryResult =
   | { outcome: 'not_applicable' }
   /** Withdrawn before anything was sent; no command row exists. */
   | { outcome: 'withdrawn'; reason: WispWithdrawalReason }
-  /** Claimed, refused before anything left this process; the command was cancelled. */
+  /** Claimed, but the send did not reach the device: the command was cancelled, or the server had already ended it. */
   | { outcome: 'not_sent' }
   /** Claimed and handed off (or a result had already landed); the attempt was ended from the command's state. */
   | { outcome: 'settled'; delivery: OneShotDeliveryOutcome['kind'] | 'result_present' };
@@ -217,11 +224,17 @@ function withdrawalReasonOf(err: unknown): WispWithdrawalReason | null {
 }
 
 /** The device's presence lease, or null when absent, unreadable or slower than the bound. */
-async function readPresenceBounded(agentId: string): Promise<{ instanceId: string; connectionToken: string } | null> {
+export async function readPresenceBounded(agentId: string): Promise<{ instanceId: string; connectionToken: string } | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      readAgentPresence(agentId).catch(() => null),
+      readAgentPresence(agentId).catch((err: unknown) => {
+        // Still withdrawn as device:offline (fail closed), but a store fault is
+        // not a device fact: record it so it is never silent.
+        console.error('[wisp] unattended delivery could not read agent presence', err);
+        captureException(err instanceof Error ? err : new Error(String(err)));
+        return null;
+      }),
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), PRESENCE_TIMEOUT_MS); }),
     ]);
   } finally {

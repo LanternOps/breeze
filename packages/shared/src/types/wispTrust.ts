@@ -271,7 +271,7 @@ export interface WispAcknowledgeResponse {
   acknowledged: string[];
   /** Intent ids someone else acknowledged first; skipped. */
   alreadyAcknowledged: string[];
-  /** True while the operation still has an unacknowledged adverse attempt. */
+  /** True while unattended work of the operation is still held: an unacknowledged adverse attempt, or an unacknowledged attempt Wisp could not confirm. */
   stillSuspended: boolean;
 }
 
@@ -344,7 +344,7 @@ export interface WispCanaryUnattributed {
   askRows: number;
 }
 
-/** `GET` canary report for one org, operation and grant over `[from, to]`. */
+/** `GET` canary report for one org, operation and grant over `[from, to)`. */
 export interface WispCanaryReportDto {
   orgId: string;
   opKey: string;

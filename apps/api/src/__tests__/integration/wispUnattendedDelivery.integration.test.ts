@@ -90,7 +90,10 @@ import {
   __setWispDeliveryTestHooks,
   deliverWispUnattended,
 } from '../../services/wisp/unattendedDelivery';
+import * as actionReports from '../../services/wisp/actionReports';
+import { createDevice } from './db-utils';
 import {
+  acknowledge,
   armActing,
   asSystem,
   installFakeAgent,
@@ -98,6 +101,8 @@ import {
   repromote,
   seedApprover,
   seedBaseWorld,
+  seedPolicyAttempt,
+  setDevice,
   setKill,
   withTriggersOff,
   type UnattendedBaseWorld,
@@ -323,6 +328,82 @@ describe('D12: the delivery reports each phase itself, without waiting for the r
     expect((await readIntent(intentId)).wispDispatch).toBe('not_dispatched');
     expect((await reportState(intentId)).reported).toBe('final');
   });
+});
+
+describe('D12: a failing immediate report never disturbs the send or the settlement', () => {
+  it('the report throws on every call: one frame, the call resolves, the intent completes; the reconciler later reports it', async () => {
+    const w = await world();
+    const frames = await installAgent(w);
+    const intentId = await authorized(w);
+    const spy = vi.spyOn(actionReports, 'reportWispUnattendedAttempt').mockRejectedValue(new Error('report fault'));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const done = deliverWispUnattended(intentId);
+      const sent = JSON.parse(await waitFor(() => frames[0], 'the restart frame')) as { id: string };
+      await agentResult(w, sent.id, { status: 'completed', exitCode: 0, stdout: 'restarted' });
+      await expect(done, 'the failing report did not reject the delivery').resolves.toMatchObject({ outcome: 'settled' });
+      expect(spy, 'the report was attempted (the spy intercepts the delivery\'s own import)').toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+      spy.mockRestore();
+    }
+    expect(frames).toHaveLength(1);
+    const row = await readIntent(intentId);
+    expect({ status: row.status, dispatch: row.wispDispatch }).toEqual({ status: 'completed', dispatch: 'dispatched' });
+    const [behind] = await q<{ reported: string | null }>(sql`SELECT wisp_reported AS reported FROM action_intents WHERE id = ${intentId}`);
+    expect(behind!.reported, 'nothing was reported while the report threw').toBeNull();
+
+    // The reconciler (the real report restored) catches the row up; a page may hold other rows, so bounded passes.
+    let reported: string | null = null;
+    for (let i = 0; i < 50 && reported !== 'final'; i++) {
+      await actionReports.reconcileWispActionReports();
+      reported = (await q<{ reported: string | null }>(sql`SELECT wisp_reported AS reported FROM action_intents WHERE id = ${intentId}`))[0]!.reported;
+    }
+    expect(reported).toBe('final');
+  }, 60_000);
+});
+
+describe('the claim re-reads the operation block and the 24-hour device rule', () => {
+  /** An attempt of the world's org and operation on another device of the same site, ended as given. */
+  async function priorOnAnotherDevice(w: World, dispatch: 'indeterminate' | 'dispatched'): Promise<string> {
+    const other = await createDevice({ orgId: w.orgId, siteId: w.siteId });
+    await setDevice(other.id, { os: w.os, status: 'online' });
+    return seedPolicyAttempt({ ...w, deviceId: other.id, intentId: '' }, w.serviceName, dispatch, dispatch === 'dispatched' ? 'completed' : 'failed');
+  }
+
+  it('an unconfirmed attempt of the operation ended after the decision → withdrawn blocked, nothing bound, nothing sent', async () => {
+    const w = await world();
+    const frames = await installAgent(w);
+    const intentId = await authorized(w);
+    await priorOnAnotherDevice(w, 'indeterminate');
+    // Were the block not re-read, the send would wait for a device answer; keep that wait short.
+    __setWispDeliveryTestHooks({ resultWaitMs: 500 });
+    await expect(deliverWispUnattended(intentId)).resolves.toEqual({ outcome: 'withdrawn', reason: 'blocked' });
+    await expectWithdrawn(w, intentId, 'blocked');
+    expect(frames).toEqual([]);
+  }, 30_000);
+
+  it('once the earlier attempt is acknowledged, a fresh authorised attempt is sent', async () => {
+    const w = await world();
+    const frames = await installAgent(w);
+    const prior = await priorOnAnotherDevice(w, 'indeterminate');
+    await acknowledge({ ...w, intentId: '' }, prior);
+    const intentId = await authorized(w);
+    __setWispDeliveryTestHooks({ resultWaitMs: 500 });
+    await expect(deliverWispUnattended(intentId)).resolves.toMatchObject({ outcome: 'settled' });
+    expect(frames).toHaveLength(1);
+    expect((await readIntent(intentId)).wispCommandId).not.toBeNull();
+  }, 30_000);
+
+  it('another attempt on the same device within 24 h (another service) → withdrawn device:repeat_24h, nothing sent', async () => {
+    const w = await world();
+    const frames = await installAgent(w);
+    const intentId = await authorized(w);
+    await seedPolicyAttempt({ ...w, intentId: '' }, 'Dnscache', 'dispatched', 'completed');
+    await expect(deliverWispUnattended(intentId)).resolves.toEqual({ outcome: 'withdrawn', reason: 'device:repeat_24h' });
+    await expectWithdrawn(w, intentId, 'device:repeat_24h');
+    expect(frames).toEqual([]);
+  }, 30_000);
 });
 
 describe('B6: the claim reads no cache', () => {

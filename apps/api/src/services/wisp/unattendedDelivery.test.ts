@@ -14,14 +14,40 @@ vi.mock('../../db', () => ({
   withSystemDbAccessContext: vi.fn(),
 }));
 
+const presence = vi.hoisted(() => ({ read: vi.fn() }));
+vi.mock('../agentPresence', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../agentPresence')>()),
+  readAgentPresence: presence.read,
+}));
+const sentry = vi.hoisted(() => ({ capture: vi.fn() }));
+vi.mock('../sentry', () => ({ captureException: sentry.capture }));
+
 import {
   __setWispDeliveryTestHooks,
   deliverWispUnattended,
+  readPresenceBounded,
   wispWithdrawalReasonInWords,
 } from './unattendedDelivery';
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  presence.read.mockReset();
+  sentry.capture.mockReset();
+});
+
+describe('readPresenceBounded', () => {
+  it('an unreadable presence store still withdraws (null) but is captured, never silent', async () => {
+    const err = new Error('presence store down');
+    presence.read.mockRejectedValueOnce(err);
+    expect(await readPresenceBounded('agent-1')).toBeNull();
+    expect(sentry.capture).toHaveBeenCalledWith(err);
+  });
+
+  it('an absent lease is null and is not a fault', async () => {
+    presence.read.mockResolvedValueOnce(null);
+    expect(await readPresenceBounded('agent-1')).toBeNull();
+    expect(sentry.capture).not.toHaveBeenCalled();
+  });
 });
 
 describe('wispWithdrawalReasonInWords', () => {

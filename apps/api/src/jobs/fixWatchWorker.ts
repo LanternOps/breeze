@@ -301,8 +301,9 @@ let recoveryCursor: PendingWatchCursor | null = null;
  *  4. reports the unattended Wisp attempts that still owe an audit row or an
  *     after-action post (#12956 W03b, `reconcileWispActionReports`): a
  *     bounded batch, each attempt in its own transaction, one failure logged
- *     and the rest continuing. Reporting is idempotent, so it may race the
- *     release worker's own report.
+ *     and the rest continuing. The reconciler is the backstop for the
+ *     immediate reports (the delivery, the claim and the intent reaper call
+ *     `reportWispAttemptNow`) and may race them; reporting is idempotent.
  * Returns step 1's count: how many watches actually got a NEW job, which is a
  * repair count, not a candidate count: healthy watches (the overwhelming
  * majority of any `pending` page) are skipped by `reviveStrandedPhase1`'s

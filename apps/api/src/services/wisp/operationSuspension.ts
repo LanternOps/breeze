@@ -33,7 +33,7 @@
  *
  * The rule above is the same one the lifecycle trigger applies to the
  * acknowledgement and to deletion
- * (migrations/2027-02-02-130000-action-intents-wisp-lifecycle.sql); keep the
+ * (newest definition: migrations/2027-02-02-150000-action-intents-wisp-unattended.sql); keep the
  * three in step.
  *
  * **Adverse time on the wire.** `adverseAt` is the database value rendered as
@@ -403,7 +403,7 @@ export async function pageWispSuspensions(
  * attempts, they were shown, under the per-operation lock, in the caller's
  * transaction.
  *
- * The route (Task 12) calls this on its request-scoped executor (the
+ * The route (routes/aiAgentWispTrust.ts) calls this on its request-scoped executor (the
  * person's org scope and user id), then writes its audit row in the same
  * transaction. Nothing here commits, and nothing switches to system scope:
  * the lifecycle trigger accepts the write only from the session's own user.

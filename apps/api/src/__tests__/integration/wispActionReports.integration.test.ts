@@ -292,6 +292,20 @@ describe('B26: each phase is claimed with its audit row and, at the end, one pos
   }, 30_000);
 });
 
+describe('B21: the post never says Wisp acted when nothing was sent', () => {
+  it('an attempt not sent: no line of the post says the agent acted or restarted', async () => {
+    const w = await world();
+    const intentId = await ended(w, 'not_dispatched', 'failed');
+    expect((await reportWispUnattendedAttempt(intentId)).outcome).toBe('reported');
+    const [post] = await posts(intentId);
+    expect(post, 'the final phase posts').toBeDefined();
+    for (const line of postText(post!)) {
+      expect(line, line).not.toMatch(/\bacted\b/i);
+      expect(line, line).not.toMatch(/\brestarted\b/i);
+    }
+  });
+});
+
 describe('B26: all or nothing, once', () => {
   it('a stop between the post and the audit leaves neither (and no claim); a retry writes both', async () => {
     const w = await world();

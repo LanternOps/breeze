@@ -32,8 +32,10 @@
  *    graded `held` with no proof recorded.
  * `failedResults` (over the device results) and `didNotHold` (over the
  * completed device results) are the two adverse counts the acceptance bar
- * reads. The delivery outcome is kept apart: `notSent` and `couldNotConfirm`
- * count the recorded disposition over the claims.
+ * reads. The delivery outcome is kept apart, over the claims: `notSent` is
+ * status `failed` with the not-delivered error code
+ * (`WISP_NOT_DELIVERED_ERROR_CODE`); only `couldNotConfirm` reads the recorded
+ * `wisp_dispatch` (`indeterminate`).
  *
  * Every number gives `value`, `denominator`, `missing` and `label`; a number
  * that cannot be measured has `value: null` and `unavailable`, never 0.

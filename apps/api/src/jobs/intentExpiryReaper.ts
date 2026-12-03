@@ -32,7 +32,7 @@ import { enqueueTaskOutbox, INTENT_TERMINAL_OUTBOX_TRANSITION_SEQ } from '../ser
  * concerns — same "split when it improves clarity" guidance CLAUDE.md gives
  * for route/service files.
  *
- * Two sweeps run every pass:
+ * Each pass runs these sweeps, in this order:
  *
  * 1. `reapExpiredIntents` — `pending_approval`/`approved` intents past their
  *    respective deadline → `expired`. The two statuses no longer share one
@@ -74,6 +74,19 @@ import { enqueueTaskOutbox, INTENT_TERMINAL_OUTBOX_TRANSITION_SEQ } from '../ser
  *    when an outcome doesn't fit the enum — and bumps the Prometheus counter
  *    separately via `recordActionIntentMetric` so `executed` totals still
  *    include this path.
+ *
+ * 3. `withdrawOverdueWispAuthorizations` (#12956 W03b) — `approved` Wisp
+ *    attempts the policy decided, past their release lease, are withdrawn
+ *    (`wisp_withdrawn:lease_expired`) under their operation lock.
+ *
+ * 4. `reapStaleExecutingWispIntents` (#12956 W02) — the stale-executing sweep
+ *    for Wisp attempts, one transaction per operation lock. It ends with the
+ *    late-failure pass (`revokeLateWispFailures`, W03b), which revokes the
+ *    promotion of an operation whose unconfirmed attempt later got an accepted
+ *    device failure.
+ *
+ * The pass then redacts expired unrevealed result secrets
+ * (`redactExpiredUnrevealedSecrets`).
  *
  * Runs every 30 seconds (mirrors approvalExpiryReaper's cadence) inside
  * `withSystemDbAccessContext` — action_intents is org-scoped RLS (shape 1),
@@ -168,6 +181,10 @@ type StaleExecutingIntentRow = {
  * approval rows, and writes one `action_intent.expired` audit event per
  * intent. Bounded to MAX_REAP_PER_RUN via a CTE so a backlog spike can't
  * lock the table for too long. Returns the number of intents transitioned.
+ *
+ * `approved` Wisp attempts the policy decided (`trigger_kind =
+ * 'wisp_assessment'`, `decided_via = 'policy'`) are excluded: the Wisp
+ * withdrawal (`withdrawOverdueWispAuthorizations`) owns them.
  */
 export async function reapExpiredIntents(): Promise<number> {
   // #12956 W03b (plan B8, B19): an `approved` authorisation Wisp's policy
@@ -340,9 +357,14 @@ type StaleWispCandidateRow = {
 
 /**
  * #12956 W02 (plan D4/D8, wave map C7): the stale-executing reaper for Wisp
- * attempts. Same rule and same side effects as `reapStaleExecutingIntents`,
- * plus:
+ * attempts. The same staleness rule and failure side effects as
+ * `reapStaleExecutingIntents`, with these differences:
  *
+ * - a row whose bound command already holds an accepted device result is not
+ *   reaped as lost: it is left out of the CAS and ended from that result
+ *   (`completeBoundWispAttempt`), then reported;
+ * - the late-failure pass (`revokeLateWispFailures`) runs after the group
+ *   pass. It WAITS for the operation lock; the group pass only tries it;
  * - the candidates are grouped by their per-operation lock
  *   `wisp-operation:<org>:<op key>`, and each group is reaped in its OWN
  *   transaction: the lock first, then the CAS and its side effects, then
@@ -464,7 +486,10 @@ async function reapWispCandidates(
 
 /**
  * One operation's stale Wisp rows, in their own transaction: try the operation
- * lock, then the CAS and its side effects. Returns 0 when the lock is busy.
+ * lock, then the CAS and its side effects. Returns `{ reaped, accepted, ended }`:
+ * the count of rows failed `execution_lost`, the ids whose bound command holds
+ * an accepted device result (left out of the CAS for the caller to complete),
+ * and the ids of the rows failed. Zero/empty when the lock is busy.
  */
 async function reapWispGroup(lockKey: string, ids: string[]): Promise<{ reaped: number; accepted: string[]; ended: string[] }> {
   return runDetached(() => runWithSystemDbAccess(async () => {

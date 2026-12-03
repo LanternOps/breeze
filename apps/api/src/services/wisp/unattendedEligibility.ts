@@ -31,7 +31,8 @@
  *      supervised recorded and live, exactly one device which is the scope
  *      device, a literal service name (D3a) that is not the agent's own, not
  *      macOS;
- *   3. run: an assessment run admitted in `shadow`, `running`,
+ *   3. run: an assessment run started in shadow mode (`mode_at_start =
+ *      'shadow'`, else `run:not_shadow`) whose status is `running`,
  *      `awaiting_approval` or `completed`; at the decision, no other
  *      `policy_intent` ledger row of the run (a null intent counts);
  *   4. kill: at the decision and a sample, the `global` row selected on this
