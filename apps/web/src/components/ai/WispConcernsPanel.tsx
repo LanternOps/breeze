@@ -21,6 +21,7 @@ import { needsYouOrder } from '../wisp/wispHome';
 import { safeActivityHref } from '../wisp/wispActivity';
 import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import WispTalkButton from '../wisp/WispTalkButton';
+import WispConcernAcknowledge from './WispConcernAcknowledge';
 
 const LIVE: ConcernStatus[] = ['open', 'snoozed'];
 const ALL: ConcernStatus[] = ['open', 'snoozed', 'resolved', 'dismissed'];
@@ -416,6 +417,15 @@ export function WispConcernsPanel({
           >
             {t('wispConcerns.openLink')}
           </a>
+        )}
+        {proposal?.attempt?.phase === 'unconfirmed' && (
+          <WispConcernAcknowledge
+            concernId={c.id}
+            orgId={c.orgId}
+            intentId={proposal.intentId}
+            target={proposal.actionLabel ?? proposal.targetSummary}
+            onAcknowledged={() => void load()}
+          />
         )}
         {renderFeedback(c)}
         {live && (

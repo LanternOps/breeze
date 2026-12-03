@@ -1,38 +1,30 @@
-import { useTranslation } from 'react-i18next';
-import '@/lib/i18n';
-import { parseWispAttempt } from '@/lib/wispAttempt';
-import { wispAttemptSentence, type WispAttemptRowState } from '@/lib/wispAttemptSentence';
-
 /**
- * #12956 W03b (plan D11): what became of a request Wisp's own policy decided,
- * in words. Read-only: it carries no control, so a request Wisp is handling
- * can never be approved or denied from here. The same sentences as the concern
- * card (one helper), so the three places never disagree.
+ * #12956 W03b (plan D2/D11): what became of a request Wisp's own policy
+ * decided, in the API's own words. Read-only: it carries no control, so a
+ * request Wisp is handling can never be approved or denied from here. Once
+ * policy has won, Pending never lists the row; Recent is the only home.
  */
 
-/** The attempt the approvals wire carries on a row (`wispAttempt`), or null when absent or unreadable. */
-export function approvalWispAttempt(row: { wispAttempt?: unknown }) {
-  return parseWispAttempt(row.wispAttempt);
+export type WispHandled = { state: 'in_progress' | 'ended'; sentence: string };
+
+/** `wispHandled` off the wire, or null when absent (older API), null, or malformed. */
+export function parseWispHandled(raw: unknown): WispHandled | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const { state, sentence } = raw as { state?: unknown; sentence?: unknown };
+  if (state !== 'in_progress' && state !== 'ended') return null;
+  if (typeof sentence !== 'string' || sentence.trim() === '') return null;
+  return { state, sentence };
 }
 
-export default function WispHandledLine({
-  attempt,
-  state,
-  target,
-  testId,
-}: {
-  attempt: NonNullable<ReturnType<typeof approvalWispAttempt>>;
-  state: WispAttemptRowState;
-  target: string;
-  testId: string;
-}) {
-  const { t } = useTranslation('ai');
-  const sentence = wispAttemptSentence(t, attempt, { state, target });
-  // A phase with nothing to say for this state still says who is handling it.
-  const text = sentence ?? t('wispConcerns.proposal.attempt.inProgress');
+/** The handled entry of an approvals row (`wispHandled`), or null. */
+export function approvalWispHandled(row: { wispHandled?: unknown }): WispHandled | null {
+  return parseWispHandled(row.wispHandled);
+}
+
+export default function WispHandledLine({ handled, testId }: { handled: WispHandled; testId: string }) {
   return (
-    <p className="text-sm" data-testid={testId} data-attempt={attempt.phase}>
-      {text}
+    <p className="text-sm" data-testid={testId} data-wisp-state={handled.state}>
+      {handled.sentence}
     </p>
   );
 }

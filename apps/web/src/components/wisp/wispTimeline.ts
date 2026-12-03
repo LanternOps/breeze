@@ -1,7 +1,7 @@
 // Wisp companion W02b (#10213): the thread timeline client. Types are W02a's
 // shared DTOs (`packages/shared/src/types/wispTimeline.ts`), never re-typed.
 import { WISP_TIMELINE_DEFAULT_LIMIT, WISP_TIMELINE_POST_KINDS } from '@breeze/shared';
-import type { BriefSection, WispTimelineItem, WispTimelineMessage, WispTimelinePost } from '@breeze/shared';
+import type { BriefSection, WispActionReportProvenance, WispTimelineItem, WispTimelineMessage, WispTimelinePost } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
 import { mapMessagesFromApi, type AiMessage } from '@/stores/processStreamEvent';
 
@@ -39,6 +39,16 @@ function rowShape(raw: unknown): Record<string, unknown> {
   if (!raw || typeof raw !== 'object') return { type: typeof raw };
   const { source, kind, role } = raw as Record<string, unknown>;
   return { source, kind, role };
+}
+
+/** The audit provenance of an action_report post: parsed, kept, never shown. */
+function parseProvenance(v: unknown): WispActionReportProvenance | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? ({ ...(v as object) } as WispActionReportProvenance) : null;
+}
+
+/** The provenance an action_report post was parsed with, or null. Not for display. */
+export function postProvenance(post: WispTimelinePost): WispActionReportProvenance | null {
+  return post.provenance ?? null;
 }
 
 function parseItem(raw: unknown): WispTimelineItem | null {
@@ -94,6 +104,7 @@ function parseItem(raw: unknown): WispTimelineItem | null {
       orgId: str(r.orgId),
       read: typeof r.read === 'boolean' ? r.read : null,
       createdAt: r.createdAt,
+      ...(r.kind === 'action_report' ? { provenance: parseProvenance(r.provenance) } : {}),
     };
   }
   return null;

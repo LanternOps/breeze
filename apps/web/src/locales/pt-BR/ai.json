@@ -1140,6 +1140,12 @@
       "readiness": "Prontidão"
     },
     "reviewApproval": "Revisar aprovação",
+    "ack": {
+      "button": "Reconhecer",
+      "notFound": "Esta tentativa não está mais aguardando reconhecimento.",
+      "lookupFailed": "Não foi possível ler a tentativa. Tente novamente.",
+      "withheld": "Você vê apenas parte desta organização, então não pode reconhecer isto aqui."
+    },
     "openLink": "Abrir",
     "useful": "Útil",
     "notUseful": "Não útil",

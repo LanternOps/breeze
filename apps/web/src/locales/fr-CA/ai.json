@@ -1140,6 +1140,12 @@
       "readiness": "Préparation"
     },
     "reviewApproval": "Examiner l'approbation",
+    "ack": {
+      "button": "Prendre connaissance",
+      "notFound": "Cette tentative n’attend plus de prise de connaissance.",
+      "lookupFailed": "Impossible de lire la tentative. Réessayez.",
+      "withheld": "Vous ne voyez qu’une partie de cette organisation; vous ne pouvez pas en prendre connaissance ici."
+    },
     "openLink": "Ouvrir",
     "useful": "Utile",
     "notUseful": "Pas utile",

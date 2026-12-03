@@ -382,7 +382,7 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
               />
             )}
             {row.promotion && row.opKey === WISP_PILOT_OP_KEY && (
-              <WispTrustUnattended orgId={dto.orgId} promotion={row.promotion} counts={row.counts} />
+              <WispTrustUnattended orgId={dto.orgId} opKey={row.opKey} windowDays={dto.windowDays} promotion={row.promotion} counts={row.counts} />
             )}
           </div>
         ))}

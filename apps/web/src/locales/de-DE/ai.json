@@ -1140,6 +1140,12 @@
       "readiness": "Bereitschaft"
     },
     "reviewApproval": "Genehmigung prüfen",
+    "ack": {
+      "button": "Bestätigen",
+      "notFound": "Dieser Versuch wartet nicht mehr auf eine Bestätigung.",
+      "lookupFailed": "Der Versuch konnte nicht gelesen werden. Versuchen Sie es erneut.",
+      "withheld": "Sie sehen nur einen Teil dieser Organisation und können dies hier nicht bestätigen."
+    },
     "openLink": "Öffnen",
     "useful": "Nützlich",
     "notUseful": "Nicht nützlich",

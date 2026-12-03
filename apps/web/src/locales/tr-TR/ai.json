@@ -1140,6 +1140,12 @@
       "readiness": "Hazırlık"
     },
     "reviewApproval": "Onayı incele",
+    "ack": {
+      "button": "Onayla",
+      "notFound": "Bu deneme artık onay beklemiyor.",
+      "lookupFailed": "Deneme okunamadı. Tekrar deneyin.",
+      "withheld": "Bu kuruluşun yalnızca bir bölümünü görüyorsunuz, bu nedenle burada onaylayamazsınız."
+    },
     "openLink": "Aç",
     "useful": "Yararlı",
     "notUseful": "Yararlı değil",

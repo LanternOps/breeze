@@ -405,6 +405,19 @@ describe('WispTrustSection: acknowledging failures', () => {
     });
   });
 
+  it('W03b: an unconfirmed attempt is acknowledged from the list with kind unconfirmed, and the regenerated response is read', async () => {
+    const ack = await import('@/lib/__fixtures__/wispTrust/acknowledge-200.json');
+    route.pages = [() => json(200, { data: { items: [attempt(1, { kind: 'unconfirmed' })], next: null } })];
+    route.ack = () => json(200, { data: { ...ack.default.body.data, acknowledged: [id(1)] } });
+    await mount();
+    await openAck();
+    await fillAndConfirm();
+    const shown = [{ intentId: id(1), kind: 'unconfirmed', adverseAt: attempt(1).adverseAt }];
+    expect(mint.mintStepUpGrant.mock.calls[0][0].resource).toEqual({ orgId: ORG, opKey: RESTART, attempts: shown, reason: 'Checked the spooler logs' });
+    expect(JSON.parse(String((posts()[0][1] as RequestInit).body))).toMatchObject({ attempts: shown, stepUpGrantId: 'grant-1' });
+    expect(await screen.findByTestId('wisp-trust-ack-notice')).toBeInTheDocument();
+  });
+
   it('acknowledging one kind of fix sends only its own attempts and key', async () => {
     route.pages = [() => json(200, { data: { items: [attempt(1), attempt(4, { opKey: OTHER })], next: null } })];
     await mount();

@@ -9,9 +9,12 @@ import RecentApprovals from './RecentApprovals';
 
 // #12956 W03b (plan D11): in the Recent list a row Wisp's policy decided is
 // said in words and is never a green check while it is still in progress.
-// `wispAttempt` is written against the contract: { phase, reason }.
+// The wire is `wispHandled: { state: 'in_progress' | 'ended'; sentence } | null`
+// (the sentence is composed by the API); owner ruling: Pending is empty once
+// policy has won, so this list holds the only read-only entry.
 
 const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-/;
+const handled = (state: string, sentence: string) => ({ wispHandled: { state, sentence } });
 const row = (extra: Record<string, unknown> = {}, status = 'approved') => ({
   id: 'appr-1',
   actionLabel: 'Restart service "Spooler" on KIOSK-01',
@@ -32,56 +35,48 @@ const mount = async (r: unknown) => {
 describe('RecentApprovals: rows Wisp handled under policy (W03b)', () => {
   beforeEach(() => fetchWithAuth.mockReset());
 
-  it.each(['authorized', 'sent'])('%s while approved and running: in progress, not a success', async (phase) => {
-    const line = await mount(row({ wispAttempt: { phase, reason: null } }));
-    expect(line).toHaveTextContent('Handled by Wisp under your policy, in progress.');
+  it('in progress: says the API sentence, with no Approve or Decline and no green check', async () => {
+    const line = await mount(row(handled('in_progress', 'Wisp is restarting the Spooler service on KIOSK-01 under your policy.')));
+    expect(line).toHaveTextContent('Wisp is restarting the Spooler service on KIOSK-01 under your policy.');
+    expect(line).toHaveAttribute('data-wisp-state', 'in_progress');
     const li = screen.getByTestId('approvals-recent-row-appr-1');
     expect(li.querySelector('[data-outcome]')).toHaveAttribute('data-outcome', 'wisp');
     expect(li.querySelector('.text-green-600')).toBeNull();
     expect(screen.queryByTestId('approvals-recent-status-appr-1')).toBeNull();
+    expect(li.querySelector('button')).toBeNull();
   });
 
-  it('completed after a device result: says Wisp did it on its own under the policy', async () => {
-    const line = await mount(row({ wispAttempt: { phase: 'sent', reason: null } }, 'completed'));
-    expect(line).toHaveTextContent('Wisp did this on its own under your policy: Restart service "Spooler" on KIOSK-01.');
+  it('ended: says the API sentence, never a success check even when completed', async () => {
+    const line = await mount(row(handled('ended', 'Wisp restarted the Spooler service on KIOSK-01 and it stayed running.'), 'completed'));
+    expect(line).toHaveTextContent('Wisp restarted the Spooler service on KIOSK-01 and it stayed running.');
+    expect(line).toHaveAttribute('data-wisp-state', 'ended');
+    expect(screen.getByTestId('approvals-recent-row-appr-1').querySelector('.text-green-600')).toBeNull();
   });
 
-  it('failed after it was sent: says it failed, never that it was done', async () => {
-    const line = await mount(row({ wispAttempt: { phase: 'sent', reason: null } }, 'failed'));
-    expect(line).toHaveTextContent('Wisp tried this under your policy and it failed');
-    expect(line.textContent).not.toMatch(/did this/);
-  });
-
-  it('withdrawn: says why in words, with no code', async () => {
-    const line = await mount(row({ wispAttempt: { phase: 'withdrawn', reason: 'kill_switch' } }, 'cancelled'));
-    expect(line.textContent).toMatch(/^Wisp did not do this: /);
-    expect(line.textContent).not.toMatch(/kill_switch|\b[a-z]+_[a-z_]+\b/);
-  });
-
-  it('could not confirm: says so, never "did this"', async () => {
-    const line = await mount(row({ wispAttempt: { phase: 'unconfirmed', reason: null } }, 'completed'));
-    expect(line).toHaveTextContent('Wisp could not confirm whether this ran');
-    expect(line.textContent).not.toMatch(/did this/);
-  });
-
-  it('never shows an id, operation key or raw key', async () => {
-    const line = await mount(row({ wispAttempt: { phase: 'sent', reason: null } }));
+  it('shows the sentence as sent, with no code or id of our own added', async () => {
+    await mount(row(handled('ended', 'Wisp did not restart a service: a check before sending did not pass.'), 'cancelled'));
     const text = screen.getByTestId('approvals-recent-row-appr-1').textContent ?? '';
     expect(text).not.toMatch(UUID_IN_TEXT);
     expect(text).not.toMatch(/manage_services|wispConcerns\./);
-    expect(line).toBeInTheDocument();
   });
 
-  it('an expired row never reads as still in progress: it falls back to the ordinary status line', async () => {
-    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ approvals: [row({ wispAttempt: { phase: 'sent', reason: null } }, 'expired')] }) });
+  it('the old guessed wispAttempt field is not read: the row is an ordinary one', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ approvals: [row({ wispAttempt: { phase: 'sent', reason: null } })] }) });
     render(<RecentApprovals />);
     fireEvent.click(screen.getByTestId('approvals-recent-toggle'));
     await waitFor(() => expect(screen.getByTestId('approvals-recent-status-appr-1')).toBeInTheDocument());
-    expect(screen.getByTestId('approvals-recent-row-appr-1').textContent).not.toMatch(/in progress/);
+    expect(screen.queryByTestId('approvals-recent-wisp-appr-1')).toBeNull();
   });
 
-  it('a row without wispAttempt is rendered as before', async () => {
-    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ approvals: [row()] }) });
+  it('a malformed wispHandled is ignored: the ordinary status line', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ approvals: [row({ wispHandled: { state: 'in_progress', sentence: '' } })] }) });
+    render(<RecentApprovals />);
+    fireEvent.click(screen.getByTestId('approvals-recent-toggle'));
+    await waitFor(() => expect(screen.getByTestId('approvals-recent-status-appr-1')).toBeInTheDocument());
+  });
+
+  it('a row with wispHandled: null is rendered as before', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ approvals: [row({ wispHandled: null })] }) });
     render(<RecentApprovals />);
     fireEvent.click(screen.getByTestId('approvals-recent-toggle'));
     await waitFor(() => expect(screen.getByTestId('approvals-recent-status-appr-1')).toBeInTheDocument());

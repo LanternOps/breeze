@@ -4,6 +4,7 @@ import { parseConcernProposal } from './wispConcernProposal';
 // Real proposals as the concerns route answers them, written by
 // apps/api/src/__tests__/integration/wispConcerns.integration.test.ts
 // (WISP_TRUST_FIXTURE_DIR=<this directory>).
+import { deriveConcernAttempt } from '@breeze/shared';
 import concernProposals from './__fixtures__/wispTrust/concern-proposals.json';
 
 const I1 = '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01';
@@ -152,9 +153,23 @@ describe('parseConcernProposal (#12956 wave map C8)', () => {
 
 describe('parseConcernProposal accepts the route\'s real proposals', () => {
   it.each(Object.entries(concernProposals))('%s', (_name, wireProposal) => {
-    // The captured bodies predate W03b until the API's integration test
-    // regenerates them: an absent `attempt` reads as null, nothing else moves.
-    expect(parseConcernProposal(wireProposal)).toEqual({ attempt: null, ...wireProposal });
+    // The bodies are API-generated (W03b regenerated: every one carries `attempt`).
+    expect(wireProposal).toHaveProperty('attempt');
+    expect(parseConcernProposal(wireProposal)).toEqual(wireProposal);
+  });
+
+  it.each([
+    ['authorized', { status: 'approved' }, { phase: 'authorized', reason: null }],
+    ['sent', { status: 'executing' }, { phase: 'sent', reason: null }],
+    ['unconfirmed', { status: 'completed', wispDispatch: 'indeterminate' }, { phase: 'unconfirmed', reason: null }],
+    ['not_sent', { status: 'failed', errorCode: 'wisp_not_delivered' }, { phase: 'not_sent', reason: null }],
+  ])('carries exactly what deriveConcernAttempt emits: %s', (_n, intent, expected) => {
+    const attempt = deriveConcernAttempt({
+      decidedVia: 'policy', triggerKind: 'wisp_assessment', errorCode: null,
+      wispDispatch: null, wispCommandId: null, wispUnattendedReason: 'authorized', ...intent,
+    });
+    expect(attempt).toEqual(expected);
+    expect(parseConcernProposal({ ...concernProposals.held, state: 'accepted', decidedBy: 'policy', attempt })?.attempt).toEqual(expected);
   });
 
   it('carries the verification and the not-run reason', () => {

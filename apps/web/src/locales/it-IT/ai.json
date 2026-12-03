@@ -1140,6 +1140,12 @@
       "readiness": "Prontezza"
     },
     "reviewApproval": "Rivedi approvazione",
+    "ack": {
+      "button": "Prendi atto",
+      "notFound": "Questo tentativo non è più in attesa di conferma.",
+      "lookupFailed": "Impossibile leggere il tentativo. Riprova.",
+      "withheld": "Vedi solo una parte di questa organizzazione, quindi non puoi confermarlo da qui."
+    },
     "openLink": "Apri",
     "useful": "Utile",
     "notUseful": "Non utile",

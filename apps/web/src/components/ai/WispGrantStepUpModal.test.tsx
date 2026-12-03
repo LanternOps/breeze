@@ -527,6 +527,28 @@ describe('WispGrantStepUpModal (W04 Task 7, w00 A4 handshake)', () => {
     await waitFor(() => expect((screen.getByTestId('wisp-stepup-code') as HTMLInputElement).value).toBe(''));
   });
 
+  it('W03b: a refresh race that answers grant_changed (was NOT_ACTIVE) clears the spent TOTP code too', async () => {
+    routes((url, init) => (url === '/wisp/grants/g-1/refresh' && init?.method === 'POST'
+      ? res({ error: 'This Wisp grant changed while refreshing; try again.', code: 'grant_changed' }, 409)
+      : undefined));
+    render(
+      <WispGrantStepUpModal open defaultOrgId={null} refresh={{ grantId: 'g-1', orgId: null }} onClose={vi.fn()} onGranted={vi.fn()} />,
+    );
+    await confirmWithCode();
+    await waitFor(() => expect((screen.getByTestId('wisp-stepup-code') as HTMLInputElement).value).toBe(''));
+  });
+
+  it('W03b: a preview that answers scope_mismatch is shown as the server sentence, not a code', async () => {
+    routes((url) => (url.startsWith('/wisp/grants/preview')
+      ? res({ error: 'That grant is for a different organization.', code: 'scope_mismatch' }, 400)
+      : undefined));
+    render(
+      <WispGrantStepUpModal open defaultOrgId={null} refresh={{ grantId: 'g-1', orgId: null }} onClose={vi.fn()} onGranted={vi.fn()} />,
+    );
+    await confirmWithCode();
+    expect(await screen.findByText('That grant is for a different organization.')).toBeInTheDocument();
+  });
+
   it('#10973: creating a grant never asks for the switch', async () => {
     render(<WispGrantStepUpModal open defaultOrgId="org-1" onClose={vi.fn()} onGranted={vi.fn()} />);
     await confirmWithCode();

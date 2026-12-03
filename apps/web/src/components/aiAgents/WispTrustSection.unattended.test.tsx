@@ -5,6 +5,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import reportFixture from '@/lib/__fixtures__/wispTrust/report.json';
+import canaryFixture from '@/lib/__fixtures__/wispTrust/canary.json';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const org = vi.hoisted(() => ({ currentOrgId: null as string | null }));
@@ -45,20 +46,8 @@ const reportWith = (patch: Record<string, unknown> | null, counts: Record<string
 const num = (value: number | null, extra: Record<string, unknown> = {}) => ({
   value, denominator: null, missing: 0, unavailable: value === null ? 'not_persisted' : null, label: null, ...extra,
 });
-const canaryBody = (patch: Record<string, unknown> = {}) => ({
-  data: {
-    orgId: ORG, opKey: RESTART, grantId: GRANT, from: '2026-11-02T00:00:00.000Z', to: '2026-12-02T00:00:00.000Z', asOf: '2026-12-02T00:00:00.000Z',
-    cohort: 12,
-    provenHolds: { ...num(7), bar: 20 },
-    authorized: num(12), claimed: num(11), deviceResult: num(10), provenHold: num(7), socketAccepted: num(11), notSent: num(1),
-    couldNotConfirm: num(1), withdrawn: num(2), deviceTimeouts: num(0), handedToPerson: num(4), lateFailureRevocations: num(0),
-    proposedAnyway: num(3), exposureUsed: num(null), auditComplete: num(12, { denominator: 12 }),
-    withdrawnByReason: { kill: 2 }, handedToPersonByReason: {},
-    askSample: { sampled: num(4), approved: 3, declined: 1, expired: 0, pending: 0, noApprover: 0, notSampled: 0 },
-    suspensions: { items: [], breaches: 0 },
-    ...patch,
-  },
-});
+// The route's real body (API-generated fixture), with a patch for one case.
+const canaryBody = (patch: Record<string, unknown> = {}) => ({ data: { ...clone(canaryFixture.body.data), ...patch } });
 
 let route: { report: () => Response; canary: () => Response; suspensions: () => Response };
 beforeEach(() => {
@@ -136,26 +125,83 @@ describe('WispTrustSection: the unattended block (W03b)', () => {
 });
 
 describe('WispTrustSection: the canary numbers (W03b)', () => {
+  it('asks for the report of this organization, this kind of fix and the grant that is acting, over the window shown', async () => {
+    await mount();
+    await screen.findByTestId('wisp-trust-canary');
+    const urls = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/ai/agents/wisp-trust/canary'));
+    expect(urls).toHaveLength(1);
+    const q = new URL(urls[0]!, 'http://x').searchParams;
+    expect(q.get('orgId')).toBe(reportFixture.body.data.orgId);
+    expect(q.get('opKey')).toBe(RESTART);
+    expect(q.get('grantId')).toBe(GRANT);
+    const span = Date.parse(q.get('to')!) - Date.parse(q.get('from')!);
+    expect(span).toBe(30 * 24 * 3600_000);
+    expect(q.get('from')).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  });
+
+  it.each([
+    ['acting is not available', { available: false, grantId: null, grantLevel: null }],
+    ['no grant is current authority (grantId null)', { grantId: null, grantLevel: null }],
+  ])('does not fetch the canary when %s, and says it is not available', async (_n, patch) => {
+    route.report = () => json(200, reportWith({ acting: acting(patch) }));
+    await mount();
+    expect(await screen.findByTestId('wisp-trust-canary-unavailable')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/ai/agents/wisp-trust/canary'))).toBe(false);
+  });
+
+  it('shows failed results and proven restarts that did not hold, as numbers (a real zero stays 0)', async () => {
+    const canary = await (async () => { await mount(); return screen.findByTestId('wisp-trust-canary'); })();
+    expect(within(canary).getByTestId('wisp-trust-canary-failedResults')).toHaveTextContent(/The device reported a failure\s*0 of 1/);
+    expect(within(canary).getByTestId('wisp-trust-canary-didNotHold')).toHaveTextContent(/Did not hold, as proven afterwards\s*0 of 1/);
+  });
+
+  it('says what could not be tied to this grant, in words, with no code', async () => {
+    await mount();
+    const line = await screen.findByTestId('wisp-trust-canary-unattributed');
+    expect(line).toHaveTextContent('1 proposals');
+    expectPersonText(line);
+  });
+
+  it('a different group is said so, not merged silently: suspensions, late-failure revocations and proven holds', async () => {
+    await mount();
+    const canary = await screen.findByTestId('wisp-trust-canary');
+    expect(within(canary).getByTestId('wisp-trust-canary-suspensions')).toHaveTextContent('counts a different group');
+    expect(within(canary).getByTestId('wisp-trust-canary-lateFailureRevocations')).toHaveTextContent('counts a different group');
+    expect(within(canary).getByTestId('wisp-trust-canary-provenHolds')).toHaveTextContent('counts a different group');
+  });
+
+  it('a number with value null is shown unavailable with its reason, never as 0', async () => {
+    await mount();
+    const canary = await screen.findByTestId('wisp-trust-canary');
+    for (const [key, reason] of [['socketAccepted', 'not recorded'], ['deviceTimeouts', 'recorded as a failure'], ['proposedAnyway', 'measured outside Breeze']] as const) {
+      const row = within(canary).getByTestId(`wisp-trust-canary-${key}`);
+      expect(row).toHaveAttribute('data-available', 'false');
+      expect(row).toHaveTextContent('not available');
+      expect(row).toHaveTextContent(reason);
+      expect(row.querySelector('dd')?.textContent).not.toMatch(/^0/);
+    }
+  });
+
   it('shows each number, and a number that cannot be measured as "not available" with its reason, never 0 or blank', async () => {
     await mount();
     const canary = await screen.findByTestId('wisp-trust-canary');
-    expect(within(canary).getByTestId('wisp-trust-canary-authorized')).toHaveTextContent(/Authorised by policy\s*12/);
+    expect(within(canary).getByTestId('wisp-trust-canary-authorized')).toHaveTextContent(/Authorised by policy\s*5 of 6/);
     expect(within(canary).getByTestId('wisp-trust-canary-provenHolds')).toHaveTextContent('against the bar of 20');
-    const unavailable = within(canary).getByTestId('wisp-trust-canary-exposureUsed');
+    const unavailable = within(canary).getByTestId('wisp-trust-canary-socketAccepted');
     expect(unavailable).toHaveAttribute('data-available', 'false');
     expect(unavailable).toHaveTextContent('not available');
     expect(unavailable).toHaveTextContent('not recorded');
     expect(unavailable.querySelector('dd')?.textContent).not.toMatch(/^0/);
-    expect(within(canary).getByTestId('wisp-trust-canary-auditComplete')).toHaveTextContent('12 of 12');
+    expect(within(canary).getByTestId('wisp-trust-canary-auditComplete')).toHaveTextContent('4 of 5');
     expectPersonText(canary);
   });
 
   it('a real zero is shown as 0, apart from not available', async () => {
     await mount();
     const canary = await screen.findByTestId('wisp-trust-canary');
-    const zero = within(canary).getByTestId('wisp-trust-canary-deviceTimeouts');
+    const zero = within(canary).getByTestId('wisp-trust-canary-failedResults');
     expect(zero).toHaveAttribute('data-available', 'true');
-    expect(zero.querySelector('dd')).toHaveTextContent(/^0$/);
+    expect(zero.querySelector('dd')).toHaveTextContent(/^0 of 1/);
   });
 
   it('a caveat on a number is said in words', async () => {

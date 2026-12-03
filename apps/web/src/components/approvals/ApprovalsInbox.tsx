@@ -61,7 +61,7 @@ import {
   type PendingApproval,
   type SortOrder,
 } from './approvalGrouping';
-import WispHandledLine, { approvalWispAttempt } from './WispHandledLine';
+import { approvalWispHandled } from './WispHandledLine';
 import CrossOrgBatchPanel from './CrossOrgBatchPanel';
 import DiagnosticAccessApprovalDetails, { isDiagnosticAccessApproval } from './DiagnosticAccessApprovalDetails';
 import OperatorPlanApprovalCard, { isOperatorPlanApproval, isOperatorPlanReadable } from './OperatorPlanApprovalCard';
@@ -1350,25 +1350,6 @@ export default function ApprovalsInbox() {
    *  render the exact same card — a group must never quietly get a different
    *  affordance from the card it collects. */
   const renderRow = (approval: PendingApproval) => {
-    const wisp = approvalWispAttempt(approval);
-    if (wisp) {
-      // W03b (plan D11): handled by Wisp under the policy. Said in words, with no
-      // Approve, Deny or Always allow: there is nothing here for a person to decide.
-      return (
-        <article
-          key={approval.id}
-          className="border-b px-5 py-4 last:border-b-0"
-          data-testid={`approval-row-${approval.id}`}
-          data-wisp-handled="true"
-        >
-          <p className="text-xs font-medium text-muted-foreground" data-testid={`approval-org-${approval.id}`}>
-            {approval.orgName ?? t('unknownOrganization')}
-          </p>
-          <p className="mt-0.5 text-sm font-medium">{approval.actionLabel}</p>
-          <WispHandledLine attempt={wisp} state="in_progress" target={approval.actionLabel} testId={`approval-wisp-handled-${approval.id}`} />
-        </article>
-      );
-    }
     const isDeciding = decidingIds.has(approval.id);
     const rowError = rowErrors[approval.id];
     const alwaysAllow = alwaysAllowTargetFor(
@@ -1680,10 +1661,10 @@ export default function ApprovalsInbox() {
   const filteredApprovals = approvals
     .filter((approval) => orgFilter === '' || (approval.orgId ?? '') === orgFilter)
     .filter((approval) => matchesSearch(approval, searchQuery.trim()));
-  // W03b: a request Wisp's own policy decided is read-only: it is never grouped,
-  // never in a batch, and shown after the ones a person can decide.
-  const wispHandledRows = sortRows(filteredApprovals.filter((a) => approvalWispAttempt(a) !== null), sortOrder);
-  const visibleRows = clusterByOrg(sortRows(filteredApprovals.filter((a) => approvalWispAttempt(a) === null), sortOrder));
+  // W03b (owner ruling): once policy has won, Pending lists no Wisp row (the
+  // read-only entry lives in Recent). If a row carrying `wispHandled` ever
+  // arrives, it is dropped here rather than offered for approval.
+  const visibleRows = clusterByOrg(sortRows(filteredApprovals.filter((a) => approvalWispHandled(a) === null), sortOrder));
   const visibleSections = buildSections(visibleRows, driftedIds);
   // Same rows, same drift set: a filter, a search or a drifted card shapes the
   // cross-org panels exactly as it shapes the per-org groups below them.
@@ -2112,7 +2093,6 @@ export default function ApprovalsInbox() {
               </section>
             ),
           )}
-          {wispHandledRows.map(renderRow)}
         </div>
       )}
 

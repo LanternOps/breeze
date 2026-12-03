@@ -11,8 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { formatRelativeTime } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import { wispAttemptSentence } from '@/lib/wispAttemptSentence';
-import WispHandledLine, { approvalWispAttempt } from './WispHandledLine';
+import WispHandledLine, { approvalWispHandled } from './WispHandledLine';
 
 /**
  * The "Recent" section of `/approvals` — terminal action intents (#6022).
@@ -47,8 +46,8 @@ export interface RecentApprovalRow {
   refusalReason?: string | null;
   /** The approver's own free-text deny reason (#9658). Absent/null when none. */
   decisionReason?: string | null;
-  /** W03b: set when Wisp's own policy decided this request; `{ phase, reason }`. Absent from older APIs. */
-  wispAttempt?: unknown;
+  /** W03b: `{ state: 'in_progress' | 'ended', sentence }` when Wisp's own policy decided this request. Null/absent otherwise. */
+  wispHandled?: unknown;
   intentOutcome: {
     status: string;
     errorCode: string | null;
@@ -84,7 +83,6 @@ export function outcomeKind(row: RecentApprovalRow): 'success' | 'failure' | 'un
 
 export default function RecentApprovals() {
   const { t } = useTranslation('approvals');
-  const { t: tAi } = useTranslation('ai');
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<RecentApprovalRow[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -169,19 +167,17 @@ export default function RecentApprovals() {
                 // approved it: label it refused so it never reads as the
                 // approver's own denial.
                 const status = row.refusalReason ? 'refused' : (row.intentOutcome?.status ?? 'unknown');
-                const wisp = approvalWispAttempt(row);
-                const wispShown = wisp && wispAttemptSentence(tAi, wisp, { state: status === 'completed' ? 'done' : status === 'failed' ? 'failed' : status === 'approved' ? 'in_progress' : 'other', target: row.actionLabel }) !== null;
-                if (wisp && wispShown) {
-                  // Wisp's own policy decided this one: said in words, and never a green
-                  // check while it is still in progress (an approved row is not a finished one).
-                  const rowState = status === 'completed' ? 'done' : status === 'failed' ? 'failed' : status === 'approved' ? 'in_progress' : 'other';
+                const wisp = approvalWispHandled(row);
+                if (wisp) {
+                  // Wisp's own policy decided this one: said in the API's words, and never a
+                  // green check (in progress is not finished; the sentence carries the verdict).
                   return (
                     <li key={row.id} className="py-2" data-testid={`approvals-recent-row-${row.id}`}>
                       <div className="flex items-start gap-2" data-outcome="wisp">
                         <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium">{row.actionLabel}</p>
-                          <WispHandledLine attempt={wisp} state={rowState} target={row.actionLabel} testId={`approvals-recent-wisp-${row.id}`} />
+                          <WispHandledLine handled={wisp} testId={`approvals-recent-wisp-${row.id}`} />
                           <p className="text-xs text-muted-foreground">
                             {row.orgName ?? ''}
                             {row.decidedAt ? `${row.orgName ? ' · ' : ''}${formatRelativeTime(new Date(row.decidedAt))}` : ''}

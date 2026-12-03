@@ -4,10 +4,10 @@ import ApprovalsInbox from './ApprovalsInbox';
 import { fetchWithAuth } from '../../stores/auth';
 import fixture from '../../lib/__fixtures__/wispTrust/approval-wisp-promotion.json';
 
-// #12956 W03b (plan D11): a request Wisp's policy decided is read-only in the
-// pending list: said in words, never offered for approval, never in a batch.
-// The row's `wispAttempt` field is written against the contract (no route body
-// exists yet): { phase, reason } as the concern wire carries it.
+// #12956 W03b (plan D2/D11, owner ruling on item 11): once Wisp's policy has
+// decided a request it is NEVER in Pending; the read-only entry lives in
+// Recent (`wispHandled`). Should an API ever send one here anyway, it must not
+// be offered for approval. The old guessed `wispAttempt` field is not read.
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -48,46 +48,33 @@ beforeEach(() => {
 });
 
 describe('ApprovalsInbox: requests Wisp handled under policy (W03b)', () => {
-  it.each(['authorized', 'sent'])('%s: says it is handled by Wisp under the policy, in progress, with no Approve, Deny or Always allow', async (phase) => {
-    rows = [row('a1', { wispAttempt: { phase, reason: null } })];
+  it.each(['in_progress', 'ended'])('a %s row (wispHandled non-null) is never shown with Approve, Deny or Always allow', async (state) => {
+    rows = [row('a1', { wispHandled: { state, sentence: 'Wisp is restarting Spooler on KIOSK-01 under your policy.' } }), row('b2')];
     render(<ApprovalsInbox />);
-    const handled = await screen.findByTestId('approval-wisp-handled-a1');
-    expect(handled).toHaveTextContent('Handled by Wisp under your policy, in progress.');
-    expect(handled).toHaveAttribute('data-attempt', phase);
+    expect(await screen.findByTestId('approval-approve-b2')).toBeInTheDocument();
+    expect(screen.queryByTestId('approval-row-a1')).toBeNull();
     expect(screen.queryByTestId('approval-approve-a1')).toBeNull();
     expect(screen.queryByTestId('approval-deny-a1')).toBeNull();
     expect(screen.queryByTestId('approval-always-allow-a1')).toBeNull();
-    const text = handled.textContent ?? '';
-    expect(text).not.toMatch(UUID_IN_TEXT);
-    expect(text).not.toMatch(/manage_services|\b[a-z]+_[a-z_]+\b/);
   });
 
-  it('could not confirm: says so, offers no second restart', async () => {
-    rows = [row('a1', { wispAttempt: { phase: 'unconfirmed', reason: null } })];
-    render(<ApprovalsInbox />);
-    const handled = await screen.findByTestId('approval-wisp-handled-a1');
-    expect(handled).toHaveTextContent('Wisp could not confirm whether this ran');
-    expect(screen.queryByTestId('approval-approve-a1')).toBeNull();
-  });
-
-  it('a normal request beside it keeps its Approve and Deny', async () => {
-    rows = [row('a1', { wispAttempt: { phase: 'sent', reason: null } }), row('b2')];
-    render(<ApprovalsInbox />);
-    await screen.findByTestId('approval-wisp-handled-a1');
-    expect(screen.getByTestId('approval-approve-b2')).toBeInTheDocument();
-    expect(screen.getByTestId('approval-deny-b2')).toBeInTheDocument();
-    expect(screen.queryByTestId('approval-wisp-handled-b2')).toBeNull();
-  });
-
-  it('an older API sends no wispAttempt: the request is an ordinary one', async () => {
+  it('the wire carries wispHandled: null on an ordinary row (fixture): Approve and Deny are offered', async () => {
+    expect(base.wispHandled).toBeNull();
     rows = [row('a1')];
+    render(<ApprovalsInbox />);
+    expect(await screen.findByTestId('approval-approve-a1')).toBeInTheDocument();
+    expect(screen.getByTestId('approval-deny-a1')).toBeInTheDocument();
+  });
+
+  it('the old guessed wispAttempt field is not read: the request stays an ordinary one', async () => {
+    rows = [row('a1', { wispAttempt: { phase: 'sent', reason: null } })];
     render(<ApprovalsInbox />);
     expect(await screen.findByTestId('approval-approve-a1')).toBeInTheDocument();
     expect(screen.queryByTestId('approval-wisp-handled-a1')).toBeNull();
   });
 
-  it('a malformed wispAttempt is ignored, leaving an ordinary request (never hides one a person may need to decide)', async () => {
-    rows = [row('a1', { wispAttempt: { phase: 'teleported' } })];
+  it('a malformed wispHandled is ignored, leaving an ordinary request (never hides one a person may need to decide)', async () => {
+    rows = [row('a1', { wispHandled: { state: 'teleported', sentence: 'x' } })];
     render(<ApprovalsInbox />);
     expect(await screen.findByTestId('approval-approve-a1')).toBeInTheDocument();
   });

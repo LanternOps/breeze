@@ -22,6 +22,8 @@ import reportFixture from './__fixtures__/wispTrust/report.json';
 import pageOneFixture from './__fixtures__/wispTrust/suspensions-page-1.json';
 import pageTwoFixture from './__fixtures__/wispTrust/suspensions-page-2.json';
 import withheldFixture from './__fixtures__/wispTrust/withheld.json';
+import actingFixture from './__fixtures__/wispTrust/report-acting.json';
+import canaryFixture from './__fixtures__/wispTrust/canary.json';
 import promotedFixture from './__fixtures__/wispTrust/report-promoted.json';
 import promotionInvalidFixture from './__fixtures__/wispTrust/report-promotion-invalid.json';
 import promotionPendingFixture from './__fixtures__/wispTrust/report-promotion-pending.json';
@@ -467,8 +469,11 @@ describe('the parsers accept the routes\' real bodies', () => {
     const parsed = parseWispTrustReport(reportFixture.body.data);
     if (!parsed || 'withheld' in parsed) throw new Error('expected a report');
     expect(parsed.droppedOperations).toBe(0);
-    // The captured body predates W03b's two counts (read as 0 until the API regenerates it).
-    expect(parsed.totals).toEqual({ notRunWithdrawn: 0, notRunNotDelivered: 0, ...reportFixture.body.data.totals });
+    // The regenerated body carries W03b's two counts; they are read, in the totals too.
+    expect(reportFixture.body.data.totals).toHaveProperty('notRunWithdrawn');
+    expect(reportFixture.body.data.totals).toHaveProperty('notRunNotDelivered');
+    expect(parsed.totals).toEqual(reportFixture.body.data.totals);
+    expect(parsed.operations[0]!.counts).toEqual(reportFixture.body.data.operations[0]!.counts);
     expect(parsed.operations.map((o) => [o.opKey, o.adverseCount])).toEqual([['manage_services:restart', 51]]);
     // The route's approved-but-never-sent count is read, and kept out of "failed".
     expect(parsed.totals).toMatchObject({ notRunOther: 1, failed: 50 });
@@ -486,8 +491,8 @@ describe('the parsers accept the routes\' real bodies', () => {
       pendingRequest: null,
       // The route's body was read with proof collection off.
       requestRefusal: 'evidence_off',
-      actingAvailable: false,
-      acting: null,
+      actingAvailable: reportFixture.body.data.operations[0]!.promotion.actingAvailable,
+      acting: reportFixture.body.data.operations[0]!.promotion.acting,
     });
   });
 
@@ -511,9 +516,29 @@ describe('the parsers accept the routes\' real bodies', () => {
       },
       pendingRequest: null,
       requestRefusal: 'promotion_not_removed',
-      actingAvailable: false,
-      acting: null,
+      actingAvailable: promotedFixture.body.data.operations[0]!.promotion.actingAvailable,
+      acting: promotedFixture.body.data.operations[0]!.promotion.acting,
     });
+  });
+
+  it('GET report (acting available): the promotion block is kept, with the acting line field by field', () => {
+    const wire = actingFixture.body.data.operations[0]!.promotion;
+    expect(wire.actingAvailable).toBe(true);
+    const parsed = parseWispTrustReport(actingFixture.body.data);
+    if (!parsed || 'withheld' in parsed) throw new Error('expected a report');
+    const promotion = parsed.operations[0]!.promotion;
+    expect(promotion).not.toBeNull();
+    expect(promotion!.current).toMatchObject({ valid: true, id: wire.current.id });
+    expect(promotion!.actingAvailable).toBe(true);
+    expect(promotion!.acting).toEqual(wire.acting);
+    expect(parsed.operations[0]!.adverseCount).toBe(actingFixture.body.data.operations[0]!.adverseCount);
+    expect(parsed.totals).toEqual(actingFixture.body.data.totals);
+  });
+
+  it('GET report (acting unavailable): grantId, grantLevel and limitedBy may be null; the line is still read', () => {
+    const wire = reportFixture.body.data.operations[0]!.promotion.acting;
+    expect(wire).toMatchObject({ grantId: null, grantLevel: null, limitedBy: null });
+    expect(parseWispTrustReport(reportFixture.body.data)).toMatchObject({ operations: [{ promotion: { acting: wire } }] });
   });
 
   it('GET report: a promotion a later failure ended', () => {
@@ -534,8 +559,8 @@ describe('the parsers accept the routes\' real bodies', () => {
       },
       pendingRequest: null,
       requestRefusal: 'promotion_not_removed',
-      actingAvailable: false,
-      acting: null,
+      actingAvailable: promotionInvalidFixture.body.data.operations[0]!.promotion.actingAvailable,
+      acting: promotionInvalidFixture.body.data.operations[0]!.promotion.acting,
     });
   });
 
@@ -552,8 +577,8 @@ describe('the parsers accept the routes\' real bodies', () => {
       current: null,
       pendingRequest: { requestedBy: wire.pendingRequest.requestedBy, requestedAt: wire.pendingRequest.requestedAt },
       requestRefusal: 'request_pending',
-      actingAvailable: false,
-      acting: null,
+      actingAvailable: promotionPendingFixture.body.data.operations[0]!.promotion.actingAvailable,
+      acting: promotionPendingFixture.body.data.operations[0]!.promotion.acting,
     });
   });
 
@@ -620,8 +645,13 @@ const canary = (extra: Record<string, unknown> = {}) => ({
       hoursToAcknowledge: null, breached: true, openBeforeFrom: false,
     }],
     breaches: 1,
+    population: 'org_operation',
+    label: 'different_population',
   },
-  lateFailureRevocations: num(0),
+  failedResults: num(1),
+  didNotHold: num(0),
+  unattributed: { population: 'org_operation_window', proposals: 2, candidates: 1, askRows: 0 },
+  lateFailureRevocations: { ...num(0), population: 'org_operation', label: 'different_population' },
   proposedAnyway: unavailableNum('external'),
   exposureUsed: num(2, { label: 'point_in_time' }),
   auditComplete: num(12, { denominator: 12 }),
@@ -632,6 +662,62 @@ const canaryOf = (wire: unknown) => {
   if (!out || 'withheld' in out) return out;
   return out;
 };
+
+describe('parseWispCanaryReport (W03b): the route\'s real body (canary.json)', () => {
+  const wire = canaryFixture.body.data;
+  const out = () => {
+    const parsed = parseWispCanaryReport(wire);
+    if (!parsed || 'withheld' in parsed) throw new Error('expected a canary report');
+    return parsed;
+  };
+
+  it('reads the whole body and echoes it back (nothing the API sent is dropped; an unavailable number keeps no denominator)', () => {
+    const expected = JSON.parse(JSON.stringify(wire)) as Record<string, any>;
+    for (const value of Object.values(expected)) {
+      if (value && typeof value === 'object' && 'unavailable' in value && value.unavailable !== null) value.denominator = null;
+    }
+    expect(out()).toEqual(expected);
+  });
+
+  it('reads failedResults and didNotHold as numbers', () => {
+    expect(out().failedResults).toEqual(wire.failedResults);
+    expect(out().didNotHold).toEqual(wire.didNotHold);
+    expect(out().failedResults.value).toBe(0);
+  });
+
+  it('reads the unattributed counts and their population', () => {
+    expect(out().unattributed).toEqual({ population: 'org_operation_window', proposals: 1, candidates: 1, askRows: 0 });
+  });
+
+  it('keeps the different_population label and population on suspensions and late-failure revocations', () => {
+    expect(out().suspensions).toMatchObject({ population: 'org_operation', label: 'different_population', breaches: 1 });
+    expect(out().lateFailureRevocations).toMatchObject({ value: 1, population: 'org_operation', label: 'different_population' });
+    expect(out().provenHolds).toMatchObject({ label: 'different_population', bar: 20 });
+  });
+
+  it('a value:null number is unavailable with its reason, never 0 (socketAccepted, deviceTimeouts, proposedAnyway)', () => {
+    expect(out().socketAccepted).toMatchObject({ value: null, unavailable: 'not_persisted' });
+    expect(out().deviceTimeouts).toMatchObject({ value: null, unavailable: 'stored_as_failed' });
+    expect(out().proposedAnyway).toMatchObject({ value: null, unavailable: 'external' });
+  });
+
+  it.each(['failedResults', 'didNotHold', 'unattributed'])('refuses the report when %s is missing', (key) => {
+    const bad: Record<string, unknown> = JSON.parse(JSON.stringify(wire));
+    delete bad[key];
+    expect(parseWispCanaryReport(bad)).toBeNull();
+  });
+
+  it.each([
+    ['suspensions without a population', (b: Record<string, any>) => { delete b.suspensions.population; }],
+    ['suspensions with an unknown population', (b: Record<string, any>) => { b.suspensions.population = 'galaxy'; }],
+    ['lateFailureRevocations without a population', (b: Record<string, any>) => { delete b.lateFailureRevocations.population; }],
+    ['unattributed with a fractional count', (b: Record<string, any>) => { b.unattributed.proposals = 1.5; }],
+  ])('refuses the report for %s', (_n, mutate) => {
+    const bad = JSON.parse(JSON.stringify(wire));
+    mutate(bad);
+    expect(parseWispCanaryReport(bad)).toBeNull();
+  });
+});
 
 describe('parseWispCanaryReport (W03b)', () => {
   it('reads a full report, field by field', () => {
@@ -703,7 +789,7 @@ describe('parseWispCanaryReport (W03b)', () => {
 
   it('refuses the report when a suspension is malformed: a hidden breach must not read as a clean list', () => {
     const items = [{ intentId: 'nope', kind: 'unconfirmed', adverseAt: 'x', acknowledgedAt: null, hoursToAcknowledge: null, breached: true, openBeforeFrom: false }];
-    expect(canaryOf(canary({ suspensions: { items, breaches: 1 } }))).toBeNull();
+    expect(canaryOf(canary({ suspensions: { ...canary().suspensions, items, breaches: 1 } }))).toBeNull();
   });
 
   it('an unacknowledged suspension has no hours to acknowledge; an acknowledged one does', () => {
@@ -711,7 +797,7 @@ describe('parseWispCanaryReport (W03b)', () => {
       intentId: I2, kind: 'failed', adverseAt: '2026-11-25T10:00:00.000Z', acknowledgedAt: '2026-11-25T12:00:00.000Z',
       hoursToAcknowledge: 2, breached: false, openBeforeFrom: true,
     };
-    const out = canaryOf(canary({ suspensions: { items: [acked], breaches: 0 } }));
+    const out = canaryOf(canary({ suspensions: { ...canary().suspensions, items: [acked], breaches: 0 } }));
     expect(out).toMatchObject({ suspensions: { items: [{ hoursToAcknowledge: 2, openBeforeFrom: true }] } });
   });
 });

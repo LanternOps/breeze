@@ -23,33 +23,48 @@ type CanaryState =
 
 /** The numbers shown, in the plan's order; each key has a sentence label. */
 const CANARY_ROWS = [
-  'authorized', 'claimed', 'deviceResult', 'provenHold', 'socketAccepted', 'notSent', 'couldNotConfirm', 'withdrawn',
+  'authorized', 'claimed', 'deviceResult', 'provenHold', 'failedResults', 'didNotHold', 'socketAccepted', 'notSent', 'couldNotConfirm', 'withdrawn',
   'deviceTimeouts', 'handedToPerson', 'lateFailureRevocations', 'proposedAnyway', 'exposureUsed', 'auditComplete',
 ] as const;
 
 export interface WispTrustUnattendedProps {
   orgId: string;
+  /** The kind of fix this row is (the canary is read for one organization, kind of fix and grant). */
+  opKey: string;
+  /** The window shown (days); the canary covers the same period, ending now. */
+  windowDays: number;
   promotion: WispTrustPromotionDto;
   counts: WispTrustCounts;
 }
 
-export default function WispTrustUnattended({ orgId, promotion, counts }: WispTrustUnattendedProps) {
+export default function WispTrustUnattended({ orgId, opKey, windowDays, promotion, counts }: WispTrustUnattendedProps) {
   const { t } = useTranslation('settings');
   const [canary, setCanary] = useState<CanaryState>({ status: 'loading' });
 
+  const acting = promotion.acting;
+  // The grant that is current authority here; without one (or with acting off) there is nothing to measure.
+  const canaryGrantId = acting?.available ? acting.grantId : null;
+
   useEffect(() => {
+    if (!canaryGrantId) {
+      setCanary({ status: 'unavailable' });
+      return;
+    }
     let live = true;
     setCanary({ status: 'loading' });
     (async () => {
       try {
-        const response = await fetchWithAuth(`/ai/agents/wisp-trust/canary?orgId=${encodeURIComponent(orgId)}`);
+        const to = new Date();
+        const from = new Date(to.getTime() - windowDays * 24 * 3600_000);
+        const query = new URLSearchParams({ orgId, opKey, grantId: canaryGrantId, from: from.toISOString(), to: to.toISOString() });
+        const response = await fetchWithAuth(`/ai/agents/wisp-trust/canary?${query.toString()}`);
         if (!response.ok) throw new Error(`canary_${response.status}`);
         const body = (await response.json().catch(() => null)) as { data?: unknown } | null;
         const report = parseWispCanaryReport(body?.data);
         if (!report) throw new Error('canary_malformed');
         if (live) setCanary({ status: 'ready', report });
       } catch (err) {
-        // An older API has no such route (404); a failure reads the same: not available, never 0.
+        // An older API has no such route (404), and a window or grant it refuses reads the same: not available, never 0.
         if (live) {
           console.error('[wisp-trust] canary report unavailable', err);
           setCanary({ status: 'unavailable' });
@@ -57,9 +72,8 @@ export default function WispTrustUnattended({ orgId, promotion, counts }: WispTr
       }
     })();
     return () => { live = false; };
-  }, [orgId]);
+  }, [orgId, opKey, windowDays, canaryGrantId]);
 
-  const acting = promotion.acting;
   const actingReasons: string[] = [];
   let actingHeadline: string;
   if (!acting || !acting.available) {
@@ -126,6 +140,14 @@ export default function WispTrustUnattended({ orgId, promotion, counts }: WispTr
         </dl>
         <p className="mt-1 text-xs text-muted-foreground" data-testid="wisp-trust-canary-suspensions">
           {t('aiAgentsPage.wispTrust.unattended.suspensions', { open: formatNumber(report.suspensions.items.filter((i) => i.acknowledgedAt === null).length), breaches: formatNumber(report.suspensions.breaches) })}
+          {report.suspensions.label && <> ({t(/* i18n-dynamic */ `aiAgentsPage.wispTrust.unattended.caveat.${report.suspensions.label}`)})</>}
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="wisp-trust-canary-unattributed">
+          {t('aiAgentsPage.wispTrust.unattended.unattributed', {
+            proposals: formatNumber(report.unattributed.proposals),
+            candidates: formatNumber(report.unattributed.candidates),
+            askRows: formatNumber(report.unattributed.askRows),
+          })}
         </p>
       </div>
     );

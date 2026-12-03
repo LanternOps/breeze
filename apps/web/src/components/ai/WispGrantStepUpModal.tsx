@@ -279,7 +279,7 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
       else if (err instanceof ActionError) {
         // runAction already toasted it (401 is the auth redirect's job); the modal stays open.
         // A refresh that lost a race has spent its proof, and a TOTP code is single-use.
-        if (err.status === 409 && err.code === 'NOT_ACTIVE') setCode('');
+        if (err.status === 409 && (err.code === 'NOT_ACTIVE' || err.code === 'grant_changed')) setCode('');
         // W03b: a raise the server would not take. The proof is spent whichever it was.
         if (raisingLevel && (err.code === 'step_up_unavailable' || err.code === 'level_not_available' || err.code === 'grant_changed')) {
           setCode('');

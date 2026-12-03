@@ -1140,6 +1140,12 @@
       "readiness": "Readiness"
     },
     "reviewApproval": "Review approval",
+    "ack": {
+      "button": "Acknowledge",
+      "notFound": "This attempt is no longer waiting for acknowledgement.",
+      "lookupFailed": "Could not read the attempt to acknowledge. Try again.",
+      "withheld": "You can only see part of this organization, so you cannot acknowledge this here."
+    },
     "openLink": "Open",
     "useful": "Useful",
     "notUseful": "Not useful",

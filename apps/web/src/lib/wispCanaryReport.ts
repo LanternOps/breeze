@@ -86,7 +86,7 @@ export type ParsedWispCanaryReport = WispCanaryReportDto | { withheld: 'site_res
 
 const NUMBER_KEYS = [
   'authorized', 'claimed', 'deviceResult', 'provenHold', 'socketAccepted', 'notSent', 'couldNotConfirm', 'withdrawn',
-  'deviceTimeouts', 'handedToPerson', 'lateFailureRevocations', 'proposedAnyway', 'exposureUsed', 'auditComplete',
+  'deviceTimeouts', 'handedToPerson', 'proposedAnyway', 'exposureUsed', 'auditComplete', 'failedResults', 'didNotHold',
 ] as const;
 const ASK_COUNT_KEYS = ['approved', 'declined', 'expired', 'pending', 'noApprover', 'notSampled'] as const;
 
@@ -123,8 +123,16 @@ export function parseWispCanaryReport(raw: unknown): ParsedWispCanaryReport | nu
   const handedToPersonByReason = parseReasonCounts<WispUnattendedRefusalReason>(raw.handedToPersonByReason, REFUSAL_REASONS, 'other' as WispUnattendedRefusalReason);
   if (!withdrawnByReason || !handedToPersonByReason) return null;
 
+  const late = parseCanaryNumber(raw.lateFailureRevocations);
+  const lateRaw = raw.lateFailureRevocations;
+  if (!late || !isRecord(lateRaw) || lateRaw.population !== 'org_operation') return null;
+
+  const unattributed = raw.unattributed;
+  if (!isRecord(unattributed) || unattributed.population !== 'org_operation_window') return null;
+  if (!isCount(unattributed.proposals) || !isCount(unattributed.candidates) || !isCount(unattributed.askRows)) return null;
+
   const susp = raw.suspensions;
-  if (!isRecord(susp) || !Array.isArray(susp.items) || !isCount(susp.breaches)) return null;
+  if (!isRecord(susp) || !Array.isArray(susp.items) || !isCount(susp.breaches) || susp.population !== 'org_operation' || susp.label !== 'different_population') return null;
   const items: WispCanarySuspensionItem[] = [];
   for (const candidate of susp.items) {
     const parsed = parseSuspension(candidate);
@@ -145,6 +153,18 @@ export function parseWispCanaryReport(raw: unknown): ParsedWispCanaryReport | nu
     withdrawnByReason,
     askSample: { sampled, ...(askCounts as Record<(typeof ASK_COUNT_KEYS)[number], number>) },
     handedToPersonByReason,
-    suspensions: { items, breaches: susp.breaches },
+    suspensions: {
+      items,
+      breaches: susp.breaches,
+      population: 'org_operation',
+      label: 'different_population',
+    },
+    lateFailureRevocations: { ...late, population: 'org_operation' },
+    unattributed: {
+      population: 'org_operation_window',
+      proposals: unattributed.proposals,
+      candidates: unattributed.candidates,
+      askRows: unattributed.askRows,
+    },
   };
 }
