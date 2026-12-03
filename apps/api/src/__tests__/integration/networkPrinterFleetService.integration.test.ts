@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { inArray } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared';
-import { withDbAccessContext } from '../../db';
+import { withDbAccessContext, type DbAccessContext } from '../../db';
 import {
   discoveredAssets,
   networkPrinterDailyReadings,
@@ -86,15 +86,18 @@ async function levels(orgId: string, snmpDeviceId: string, instance: string, poi
 let orgId: string;
 let fleet: PrinterFleetResponse;
 let usage: PrinterUsageResponse;
+let partnerId: string;
+let epsonAssetId: string;
 
 async function seed() {
   const partner = await createPartner();
   const org = await createOrganization({ partnerId: partner.id, name: 'Acme' });
   const site = await createSite({ orgId: org.id, name: 'HQ' });
   orgId = org.id;
+  partnerId = partner.id;
   const s = site.id;
 
-  await asset(orgId, s, 'Epson');
+  epsonAssetId = await asset(orgId, s, 'Epson');
   await asset(orgId, s, 'Dismissed', { dismissed: true });
 
   const paused = await enroll(orgId, await asset(orgId, s, 'Paused HP'), { active: false, polledAt: ago(3) });
@@ -218,6 +221,11 @@ describe('networkPrinterFleet service', () => {
     expect(usageRows('Merged HP')).toHaveLength(1);
   });
 
+  it('usage pages per day divide by the elapsed days, not the days that have a reading', async () => {
+    // Baseline on day -30, one reading in the window on day -5: 300 pages over 25 days, 1 day covered.
+    expect(usageRow('Merged HP')).toMatchObject({ pages: 300, daysCovered: 1, partial: false, pagesPerDay: 12 });
+  });
+
   it('usage keeps two serials on one asset apart', async () => {
     expect(usageRows('Two Serials').map((r) => r.serialNumber).sort()).toEqual(['A', 'B']);
   });
@@ -229,5 +237,68 @@ describe('networkPrinterFleet service', () => {
 
   it('usage reports a replacement inside the window with its label', async () => {
     expect(usageRow('HP M479').replaced).toEqual([{ label: 'Cyan Toner', on: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }]);
+  });
+});
+
+/**
+ * Partner-wide reads, where RLS admits two orgs of one partner and only the service's own org predicates decide what
+ * is returned: these fail if a predicate is dropped, which the single-org context above cannot show.
+ */
+describe('networkPrinterFleet service, partner-wide', () => {
+  let siblingOrgId: string;
+  let partnerCtx: DbAccessContext;
+
+  beforeEach(async () => {
+    await seed();
+    const sibling = await createOrganization({ partnerId, name: 'Birch' });
+    siblingOrgId = sibling.id;
+    const site = await createSite({ orgId: siblingOrgId, name: 'Birch HQ' });
+    const e = await enroll(siblingOrgId, await asset(siblingOrgId, site.id, 'Birch Laser'));
+    await printer(siblingOrgId, e, { serial: 'BL1', lifeCount: 9000 });
+    await supply(siblingOrgId, e, '1.1', { description: 'Black Toner', colorant: 'black', level: 5 });
+    await levels(siblingOrgId, e, '1.1', [[-22, 5], [-21, 90], [-11, 50], [0, 5]]);
+    await counts(siblingOrgId, e, 'BL1', [[-30, 5000], [-10, 7000], [0, 9000]]);
+    // A sibling-org enrollment pointing at Acme's unenrolled Epson asset: it must never attach to that asset.
+    const stray = await enroll(siblingOrgId, epsonAssetId);
+    await printer(siblingOrgId, stray, { serial: 'STRAY', lifeCount: 1 });
+    await supply(siblingOrgId, stray, '1.1', { description: 'Black Toner', level: 1 });
+    partnerCtx = {
+      scope: 'partner', orgId: null, accessibleOrgIds: [orgId, siblingOrgId], accessiblePartnerIds: [partnerId], userId: null,
+    };
+  });
+
+  const asPartner = <T>(work: () => Promise<T>) => withDbAccessContext(partnerCtx, work);
+
+  it('narrowed to one org with orgId, returns exactly the org-only answer although RLS admits both', async () => {
+    const both = scopeFor([orgId, siblingOrgId]);
+    const narrowed: PrinterReadScope = { ...both, orgId };
+    const fleetNarrowed = await asPartner(() => loadPrinterFleet(narrowed));
+    const usageNarrowed = await asPartner(() => loadPrinterUsage(narrowed, { from: USAGE_FROM, to: USAGE_TO }));
+    const orgOnly = scopeFor([orgId]);
+    const fleetOrgOnly = await asAcme(() => loadPrinterFleet(orgOnly));
+    const usageOrgOnly = await asAcme(() => loadPrinterUsage(orgOnly, { from: USAGE_FROM, to: USAGE_TO }));
+
+    expect(fleetNarrowed.printers.every((p) => p.orgId === orgId)).toBe(true);
+    expect({ ...fleetNarrowed, generatedAt: '' }).toEqual({ ...fleetOrgOnly, generatedAt: '' });
+    expect(usageNarrowed).toEqual(usageOrgOnly);
+    expect(usageNarrowed.orgs.map((o) => o.orgId)).toEqual([orgId]);
+  });
+
+  it('with an org condition naming only one org, returns no row of the other org RLS admits', async () => {
+    const fleetA = await asPartner(() => loadPrinterFleet(scopeFor([orgId])));
+    const usageA = await asPartner(() => loadPrinterUsage(scopeFor([orgId]), { from: USAGE_FROM, to: USAGE_TO }));
+    expect(fleetA.printers.map((p) => p.name)).not.toContain('Birch Laser');
+    expect(usageA.orgs.map((o) => o.orgId)).toEqual([orgId]);
+  });
+
+  it('across both orgs, lists the sibling printer and never attaches a cross-org enrollment to an asset', async () => {
+    // Control: the sibling data is real and readable in this context.
+    const fleetBoth = await asPartner(() => loadPrinterFleet(scopeFor([orgId, siblingOrgId])));
+    const birch = fleetBoth.printers.find((p) => p.name === 'Birch Laser');
+    expect(birch).toMatchObject({ orgId: siblingOrgId, orgName: 'Birch', state: 'critical' });
+    const epson = fleetBoth.printers.find((p) => p.name === 'Epson');
+    expect(epson).toMatchObject({ orgId, state: 'not_monitored', serialNumber: null, supplies: [] });
+    const usageBoth = await asPartner(() => loadPrinterUsage(scopeFor([orgId, siblingOrgId]), { from: USAGE_FROM, to: USAGE_TO }));
+    expect(usageBoth.orgs.map((o) => o.orgName)).toEqual(['Acme', 'Birch']);
   });
 });

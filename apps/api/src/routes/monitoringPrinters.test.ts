@@ -21,6 +21,7 @@ vi.mock('../middleware/auth', () => ({
       orgCondition: scope === 'system' ? () => undefined : vi.fn(() => ({ org: ORG_ID })),
     });
     if (allowedSiteIds) c.set('permissions', { allowedSiteIds });
+    if (c.req.header('x-null-sites')) c.set('permissions', { allowedSiteIds: null });
     return next();
   }),
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
@@ -84,6 +85,23 @@ describe('GET /printers', () => {
     const res = await app.request('/printers?siteId=' + OTHER_SITE, { headers: { 'x-restrict-site': MY_SITE } });
     expect(res.status).toBe(403);
     expect(loadPrinterFleet).not.toHaveBeenCalled();
+  });
+
+  it('returns 403 on usage too when a restricted user asks for another site', async () => {
+    const res = await app.request(`/printers/usage?siteId=${OTHER_SITE}&from=2026-11-01&to=2026-11-30`, {
+      headers: { 'x-restrict-site': MY_SITE },
+    });
+    expect(res.status).toBe(403);
+    expect(loadPrinterUsage).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on a malformed (null) site allow-list instead of reading unrestricted', async () => {
+    const fleetRes = await app.request('/printers', { headers: { 'x-null-sites': '1' } });
+    expect(await fleetRes.json()).toMatchObject({ printers: [] });
+    expect(loadPrinterFleet).not.toHaveBeenCalled();
+    const usageRes = await app.request('/printers/usage?from=2026-11-01&to=2026-11-30', { headers: { 'x-null-sites': '1' } });
+    expect(await usageRes.json()).toMatchObject({ orgs: [] });
+    expect(loadPrinterUsage).not.toHaveBeenCalled();
   });
 
   it('returns an empty fleet for a restricted user with no sites', async () => {

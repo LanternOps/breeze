@@ -21,6 +21,7 @@ import { zValidator } from '../lib/validation';
 import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import { resolveAnalyticsOrgScope } from './analyticsQueryScope';
+import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import { loadPrinterFleet, loadPrinterUsage, type PrinterReadScope } from '../services/networkPrinterFleet';
 
 export const monitoringPrintersRoutes = new Hono();
@@ -55,7 +56,9 @@ function resolvePrinterScope(
   if (auth.scope === 'system' && !org.orgId) {
     return { ok: false, status: 400, error: 'orgId is required for system scope' };
   }
-  const allowedSiteIds = permissions?.allowedSiteIds ?? undefined;
+  // Fail closed on a malformed allow-list (non-array counts as no sites), the repo rule in siteAllowlist.ts.
+  const normalized = normalizeSiteAllowlist(permissions?.allowedSiteIds);
+  const allowedSiteIds = normalized ? [...normalized] : undefined;
   if (query.siteId && allowedSiteIds && !canAccessSite(permissions!, query.siteId)) {
     return { ok: false, status: 403, error: 'Access to this site denied' };
   }
