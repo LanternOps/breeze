@@ -16,6 +16,8 @@ export type SuppliesCsvLabels = {
   lowestPercent: string;
   runsOutDays: string;
   pages30d: string;
+  /** Column flagging a 30-day count that the readings do not fully cover (a floor, not a total). */
+  pages30dPartial: string;
   lifeCount: string;
   lastReading: string;
 };
@@ -38,7 +40,7 @@ export type UsageCsvLabels = {
 export function suppliesCsv(rows: readonly PrinterFleetRow[], labels: SuppliesCsvLabels): string {
   const header = [
     labels.organization, labels.site, labels.printer, labels.model, labels.serial, labels.state,
-    labels.lowestSupply, labels.lowestPercent, labels.runsOutDays, labels.pages30d, labels.lifeCount, labels.lastReading,
+    labels.lowestSupply, labels.lowestPercent, labels.runsOutDays, labels.pages30d, labels.pages30dPartial, labels.lifeCount, labels.lastReading,
   ];
   const body = rows.map((row) => {
     const lowest = lowestSupply(row);
@@ -54,6 +56,7 @@ export function suppliesCsv(rows: readonly PrinterFleetRow[], labels: SuppliesCs
       lowest?.percent,
       runOut?.runsOutInDays,
       row.pages30d,
+      String(row.pages30dPartial),
       row.lifeCount,
       row.lastPolledAt,
     ];

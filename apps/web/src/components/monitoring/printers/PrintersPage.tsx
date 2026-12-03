@@ -92,6 +92,10 @@ export default function PrintersPage() {
   }, []);
 
   useEffect(() => {
+    // Invalidate anything in flight for the previous scope, including while the scope is unresolved.
+    fleetSeq.current += 1;
+    usageSeq.current += 1;
+    setUsage({ status: 'idle' });
     if (scopeKey === null) return;
     void loadFleet();
   }, [scopeKey, loadFleet]);
@@ -136,7 +140,8 @@ export default function PrintersPage() {
   );
   const filtersActive = filters.state !== 'all' || filters.siteId !== null || filters.query !== '';
   const showOrg = scope.ready && scope.scope === 'all';
-  const usageData = usage.status === 'ready' ? usage.data : null;
+  // With no resolvable range the page asks the user to pick one, so earlier data must not be exportable.
+  const usageData = usage.status === 'ready' && range !== null ? usage.data : null;
 
   const exportCsv = () => {
     if (tab === 'supplies') {
@@ -152,6 +157,7 @@ export default function PrintersPage() {
         lowestPercent: t('printers.csv.lowestPercent'),
         runsOutDays: t('printers.csv.runsOutDays'),
         pages30d: t('printers.csv.pages30d'),
+        pages30dPartial: t('printers.csv.partial'),
         lifeCount: t('printers.csv.lifeCount'),
         lastReading: t('printers.csv.lastReading'),
       });

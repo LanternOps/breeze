@@ -13,6 +13,7 @@ const LABELS: SuppliesCsvLabels = {
   lowestPercent: 'Lowest percent',
   runsOutDays: 'Runs out in days',
   pages30d: 'Pages, 30 days',
+  pages30dPartial: 'Pages partial',
   lifeCount: 'Lifetime count',
   lastReading: 'Last reading',
 };
@@ -50,13 +51,20 @@ describe('suppliesCsv', () => {
       }),
     ], LABELS);
     const [header, line] = csv.split('\n');
-    expect(header).toBe('"Organization","Site","Printer","Model","Serial","State","Lowest supply","Lowest percent","Runs out in days","Pages, 30 days","Lifetime count","Last reading"');
-    expect(line).toBe('"Acme","HQ","Front","M479","VNB3","low","Cyan","8","5","3214","187434","2026-12-03T14:56:00Z"');
+    expect(header).toBe('"Organization","Site","Printer","Model","Serial","State","Lowest supply","Lowest percent","Runs out in days","Pages, 30 days","Pages partial","Lifetime count","Last reading"');
+    expect(line).toBe('"Acme","HQ","Front","M479","VNB3","low","Cyan","8","5","3214","false","187434","2026-12-03T14:56:00Z"');
+  });
+
+  it('flags a partial 30-day count so a floor is not read as a total', () => {
+    const csv = suppliesCsv([row({ pages30d: 1200, pages30dPartial: true })], LABELS);
+    const [header, line] = csv.split('\n');
+    expect(header).toContain('"Pages, 30 days","Pages partial"');
+    expect(line).toContain('"1200","true"');
   });
 
   it('leaves empty cells for missing values', () => {
     const csv = suppliesCsv([row({ state: 'not_monitored', supplies: [], siteName: null, pages30d: null, lifeCount: null, lastPolledAt: null })], LABELS);
-    expect(csv.split('\n')[1]).toContain('"not_monitored","","","","","",""');
+    expect(csv.split('\n')[1]).toContain('"not_monitored","","","","","false",""');
   });
 });
 
