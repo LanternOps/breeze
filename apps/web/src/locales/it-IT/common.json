@@ -724,7 +724,8 @@
         "switched": "Passato a {{name}}",
         "linkedOrgUnavailable": "L’organizzazione collegata non è disponibile. Viene mostrata la selezione corrente."
       },
-      "fleetView": "Visualizzazione flotta · {{count}} organizzazioni",
+      "fleetView_one": "Visualizzazione flotta \u00b7 {{count}} organizzazione",
+      "fleetView_other": "Visualizzazione flotta \u00b7 {{count}} organizzazioni",
       "noSelection": "Seleziona organizzazione",
       "searchOrganizations": "Cerca organizzazioni…",
       "noMatches": "Nessuna organizzazione corrisponde",

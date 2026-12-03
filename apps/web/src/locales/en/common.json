@@ -724,7 +724,8 @@
         "switched": "Switched to {{name}}",
         "linkedOrgUnavailable": "The linked organization is not available. Showing your current selection instead."
       },
-      "fleetView": "Fleet view · {{count}} organizations",
+      "fleetView_one": "Fleet view \u00b7 {{count}} organization",
+      "fleetView_other": "Fleet view \u00b7 {{count}} organizations",
       "noSelection": "Select organization",
       "searchOrganizations": "Search organizations…",
       "noMatches": "No organizations match",

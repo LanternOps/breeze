@@ -724,7 +724,8 @@
         "switched": "{{name}} olarak değiştirildi",
         "linkedOrgUnavailable": "Bağlantıdaki kuruluş kullanılamıyor. Bunun yerine geçerli seçiminiz gösteriliyor."
       },
-      "fleetView": "Filo görünümü · {{count}} kuruluş",
+      "fleetView_one": "Filo görünümü \u00b7 {{count}} kuruluş",
+      "fleetView_other": "Filo görünümü \u00b7 {{count}} kuruluş",
       "noSelection": "Kuruluşu seçin",
       "searchOrganizations": "Arama kuruluşları…",
       "noMatches": "Hiçbir kuruluş eşleşmiyor",
