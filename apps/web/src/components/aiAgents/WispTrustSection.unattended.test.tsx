@@ -49,7 +49,7 @@ const num = (value: number | null, extra: Record<string, unknown> = {}) => ({
 // The route's real body (API-generated fixture), with a patch for one case.
 const canaryBody = (patch: Record<string, unknown> = {}) => ({ data: { ...clone(canaryFixture.body.data), ...patch } });
 
-let route: { report: () => Response; canary: () => Response; suspensions: () => Response };
+let route: { report: () => Response; canary: () => Response; suspensions: () => Response; grants: () => Response };
 beforeEach(() => {
   vi.clearAllMocks();
   tierMock.discoverReauthTier.mockResolvedValue('totp');
@@ -58,9 +58,11 @@ beforeEach(() => {
     report: () => json(200, reportWith({ acting: acting() })),
     canary: () => json(200, canaryBody()),
     suspensions: () => json(200, { data: { items: [], next: null } }),
+    grants: () => json(404, { error: 'not found' }),
   };
   fetchMock.mockImplementation(async (url) => {
     const u = String(url);
+    if (u.startsWith('/wisp/grants')) return route.grants();
     if (u.startsWith('/ai/agents/wisp-trust/canary')) return route.canary();
     if (u.startsWith('/ai/agents/wisp-trust/suspensions')) return route.suspensions();
     if (u.startsWith('/ai/agents/wisp-trust?')) return route.report();
@@ -269,5 +271,40 @@ describe('WispTrustSection: an attempt that could not be confirmed (W03b)', () =
     await screen.findByTestId('wisp-trust-ack-code');
     const dialog = screen.getByTestId('wisp-trust-ack-dialog');
     expect(within(dialog).getByTestId(`wisp-trust-ack-attempt-${INTENT}`)).toHaveTextContent('Could not confirm whether it ran, on KIOSK-01');
+  });
+});
+
+describe('WispTrustSection: which grant the report describes (W03b follow-up)', () => {
+  const ORG_GRANT = '44444444-4444-4444-8444-444444444444';
+  const WIDE_GRANT = '55555555-5555-4555-8555-555555555555';
+  const grant = (id: string, orgId: string | null, status = 'active') => ({ id, orgId, status, expiresAt: '2027-01-01T00:00:00.000Z' });
+  const reportUrls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/ai/agents/wisp-trust?'));
+
+  it('sends the active grant for this organization, preferred over a partner-wide one', async () => {
+    route.grants = () => json(200, { grants: [grant(WIDE_GRANT, null), grant(ORG_GRANT, ORG)] });
+    await mount();
+    expect(reportUrls()).toHaveLength(1);
+    expect(reportUrls()[0]).toContain(`grantId=${ORG_GRANT}`);
+    const call = fetchMock.mock.calls.find(([u]) => String(u).startsWith('/wisp/grants'));
+    expect(call?.[1]).toEqual({ skipOrgIdInjection: true });
+  });
+
+  it('falls back to the active partner-wide grant', async () => {
+    route.grants = () => json(200, { grants: [grant('66666666-6666-4666-8666-666666666666', '77777777-7777-4777-8777-777777777777'), grant(WIDE_GRANT, null)] });
+    await mount();
+    expect(reportUrls()[0]).toContain(`grantId=${WIDE_GRANT}`);
+  });
+
+  it('loads the report without a grant when the grants read is refused', async () => {
+    route.grants = () => json(403, { error: 'no' });
+    await mount();
+    expect(reportUrls()).toHaveLength(1);
+    expect(reportUrls()[0]).not.toContain('grantId');
+  });
+
+  it('sends no grant when the only ones are not active', async () => {
+    route.grants = () => json(200, { grants: [grant(ORG_GRANT, ORG, 'revoked'), grant(WIDE_GRANT, null, 'paused'), { id: 5, orgId: ORG, status: 'active' }] });
+    await mount();
+    expect(reportUrls()[0]).not.toContain('grantId');
   });
 });

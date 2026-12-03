@@ -75,6 +75,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (url, init) => {
     const u = String(url);
     if ((init as RequestInit | undefined)?.method === 'POST') return route.ack();
+    if (u.startsWith('/wisp/grants')) return json(404, { error: 'not found' });
     if (u.startsWith('/ai/agents/wisp-trust/suspensions')) {
       if (!u.includes('cursor=')) page = 0;
       const next = route.pages[Math.min(page, route.pages.length - 1)];

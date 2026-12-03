@@ -95,6 +95,29 @@ async function readData(url: string): Promise<unknown> {
   return body.data;
 }
 
+/**
+ * The caller's own active Wisp grant that reaches `orgId`: the one for this
+ * organization, else a partner-wide one. The report needs it to say what level
+ * the pilot acts at. A refused or unreadable answer (an organization-scope
+ * caller, Wisp off) is "none": the report is then read without it.
+ */
+async function resolveGrantId(orgId: string): Promise<string | null> {
+  try {
+    const response = await fetchWithAuth('/wisp/grants', { skipOrgIdInjection: true });
+    if (!response.ok) return null;
+    const body = (await response.json().catch(() => null)) as { grants?: unknown } | null;
+    if (!body || !Array.isArray(body.grants)) return null;
+    const live = body.grants.filter((g): g is { id: string; orgId: string | null; status: string } => {
+      if (!g || typeof g !== 'object') return false;
+      const r = g as Record<string, unknown>;
+      return typeof r.id === 'string' && r.status === 'active' && (r.orgId === null || typeof r.orgId === 'string');
+    });
+    return (live.find((g) => g.orgId === orgId) ?? live.find((g) => g.orgId === null))?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function suspensionsUrl(orgId: string, cursor: { adverseAt: string; intentId: string } | null): string {
   const base = `/ai/agents/wisp-trust/suspensions?orgId=${encodeURIComponent(orgId)}`;
   return cursor ? `${base}&cursor=${encodeURIComponent(`${cursor.adverseAt}|${cursor.intentId}`)}` : base;
@@ -144,7 +167,12 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
     setReport({ status: 'loading' });
     setPaused({ status: 'loading' });
     setSelected(new Set());
-    readData(`/ai/agents/wisp-trust?orgId=${encodeURIComponent(orgId)}&window=${windowDays}`)
+    resolveGrantId(orgId)
+      .then((grantId) => {
+        if (!current()) return undefined;
+        const grantQuery = grantId ? `&grantId=${encodeURIComponent(grantId)}` : '';
+        return readData(`/ai/agents/wisp-trust?orgId=${encodeURIComponent(orgId)}&window=${windowDays}${grantQuery}`);
+      })
       .then((raw) => {
         if (!current()) return;
         const parsed = parseWispTrustReport(raw);

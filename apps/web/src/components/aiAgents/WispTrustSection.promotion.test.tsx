@@ -80,6 +80,7 @@ beforeEach(() => {
       if (u === '/ai/agents/graduation/revoke') return route.revoke();
       throw new Error(`unexpected POST ${u}`);
     }
+    if (u.startsWith('/wisp/grants')) return json(404, { error: 'not found' });
     if (u.startsWith('/ai/agents/wisp-trust/suspensions')) return json(200, { data: { items: [], next: null } });
     if (u.startsWith('/ai/agents/wisp-trust?')) return route.report();
     throw new Error(`unexpected ${u}`);
