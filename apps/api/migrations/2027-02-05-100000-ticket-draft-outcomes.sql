@@ -24,6 +24,18 @@ ALTER TABLE ticket_drafts ADD COLUMN IF NOT EXISTS outcome_at timestamptz;
 ALTER TABLE ticket_drafts ADD COLUMN IF NOT EXISTS edit_similarity real;
 ALTER TABLE ticket_comments ADD COLUMN IF NOT EXISTS source_draft_id uuid;
 
+-- A new draft supersedes the active one by stamping superseded_by with the
+-- new row's id BEFORE inserting that row (inserting first would put two
+-- active rows against ticket_drafts_active_uq). The self-reference is
+-- therefore checked at commit, as ai_alert_verdicts_superseded_by_fkey is
+-- (2026-09-22-ai-alert-verdicts-live-unique.sql). ON DELETE SET NULL still
+-- fires at once: Postgres never defers a referential action.
+ALTER TABLE ticket_drafts DROP CONSTRAINT IF EXISTS ticket_drafts_superseded_by_fkey;
+ALTER TABLE ticket_drafts ADD CONSTRAINT ticket_drafts_superseded_by_fkey
+  FOREIGN KEY (superseded_by) REFERENCES ticket_drafts(id)
+  ON DELETE SET NULL
+  DEFERRABLE INITIALLY DEFERRED;
+
 -- Reply class: the closed list (W00 C2), and only on a reply draft.
 ALTER TABLE ticket_drafts DROP CONSTRAINT IF EXISTS ticket_drafts_reply_class_chk;
 ALTER TABLE ticket_drafts ADD CONSTRAINT ticket_drafts_reply_class_chk CHECK (

@@ -17,7 +17,11 @@ import { createOrganization, createPartner, createUser } from './db-utils';
 import { cascadeDeleteOrg } from '../../services/tenantCascade';
 import { executeOrgMerge } from '../../services/orgMerge';
 import { mergeTickets } from '../../services/ticketMerge';
-import { moveTicketOrg, type TicketActor } from '../../services/ticketService';
+import { changeTicketStatus, discardTicketDraft, moveTicketOrg, sendTicketDraft, type TicketActor } from '../../services/ticketService';
+import { aiAgentRuns, aiAgents } from '../../db/schema/aiAgents';
+import { buildAgentAuthContext } from '../../services/aiAgents/agentAuthContext';
+import { registerTicketingTools } from '../../services/aiToolsTicketing';
+import type { AiTool } from '../../services/aiTools';
 import { uniqueInternalNumber } from '../../services/inboundEmail/fixtureNumbering';
 import { replayMigration } from './replayMigration';
 
@@ -92,6 +96,9 @@ afterAll(async () => {
   // FK order: ticket_comments -> ticket_drafts -> tickets -> orgs -> users -> partners.
   await a.execute(sql`DELETE FROM ticket_comments WHERE ticket_id IN (SELECT id FROM tickets WHERE org_id IN (${orgList}))`);
   await a.delete(ticketDrafts).where(sql`${ticketDrafts.orgId} IN (${orgList})`);
+  await a.execute(sql`DELETE FROM ticket_outbox WHERE org_id IN (${orgList})`);
+  await a.execute(sql`DELETE FROM ai_agent_runs WHERE org_id IN (${orgList})`);
+  await a.execute(sql`DELETE FROM ai_agents WHERE partner_id IN (${partnerList})`);
   await a.execute(sql`UPDATE tickets SET merged_into_ticket_id = NULL WHERE org_id IN (${orgList})`);
   await a.delete(tickets).where(sql`${tickets.orgId} IN (${orgList})`);
   await a.delete(organizations).where(sql`${organizations.id} IN (${orgList})`);
@@ -272,5 +279,137 @@ describe('backfill (replayMigration)', () => {
     await replayMigration(MIGRATION);
     const second = await snapshot();
     expect(second).toEqual(first);
+  }, T);
+});
+
+describe('outcomes recorded through the service (breeze_app, org context)', () => {
+  async function seedService() {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const user = await createUser({ partnerId: partner.id, orgId: org.id, email: `tdo-s-${uniqueSuffix()}@example.test` });
+    // Not registered for afterAll cleanup: the service writes audit_logs rows
+    // for the org, and audit_logs is append-only (it also FKs the org), so
+    // these fixtures are left in place — same as aiTimeEntryProposal.
+    const ticketId = await insertTicket(org.id, partner.id);
+    const ctx: DbAccessContext = {
+      scope: 'organization', orgId: org.id, accessibleOrgIds: [org.id], accessiblePartnerIds: [],
+      userId: user.id, currentPartnerId: partner.id,
+    };
+    const actor: TicketActor = { kind: 'user', userId: user.id, name: 'Service Tech' };
+    const seedDraft = async (kind: 'reply' | 'resolution_note', content: string) => {
+      const [d] = await admin().insert(ticketDrafts).values({
+        ticketId, orgId: org.id, kind, content, replyClass: kind === 'reply' ? 'info_request' : null,
+      }).returning();
+      return d.id as string;
+    };
+    const readDraft = async (id: string) =>
+      (await q<Record<string, any>>(sql`SELECT * FROM ticket_drafts WHERE id = ${id}::uuid`))[0]!;
+    return { partner, org, user, ticketId, ctx, actor, seedDraft, readDraft };
+  }
+
+  it('send unedited: CRLF/trailing-space round trip is sent_unedited with outcome_at = consumed_at', async () => {
+    const s = await seedService();
+    const draftId = await s.seedDraft('reply', 'Hi,\nwhich printer?');
+    const { comment } = await withDbAccessContext(s.ctx, () =>
+      sendTicketDraft(s.ticketId, draftId, 'Hi,\r\nwhich printer? ', s.actor));
+    const row = await s.readDraft(draftId);
+    expect(row.state).toBe('consumed');
+    expect(row.outcome).toBe('sent_unedited');
+    expect(row.outcome_by).toBe(s.user.id);
+    expect(row.outcome_at).not.toBeNull();
+    expect(new Date(row.outcome_at).getTime()).toBe(new Date(row.consumed_at).getTime());
+    expect(row.edit_similarity).toBeNull();
+    const c = await q<{ source_draft_id: string | null }>(sql`SELECT source_draft_id FROM ticket_comments WHERE id = ${comment.id}::uuid`);
+    expect(c[0]!.source_draft_id).toBe(draftId);
+  }, T);
+
+  it('send edited: sent_edited with edit_similarity in [0, 1)', async () => {
+    const s = await seedService();
+    const draftId = await s.seedDraft('reply', 'Hi,\nwhich printer?');
+    await withDbAccessContext(s.ctx, () => sendTicketDraft(s.ticketId, draftId, 'Something else entirely', s.actor));
+    const row = await s.readDraft(draftId);
+    expect(row.outcome).toBe('sent_edited');
+    expect(row.edit_similarity).not.toBeNull();
+    expect(row.edit_similarity).toBeGreaterThanOrEqual(0);
+    expect(row.edit_similarity).toBeLessThan(1);
+  }, T);
+
+  it('discard: outcome discarded with the actor and a time', async () => {
+    const s = await seedService();
+    const draftId = await s.seedDraft('reply', 'Hi,\nwhich printer?');
+    await withDbAccessContext(s.ctx, () => discardTicketDraft(s.ticketId, draftId, s.actor));
+    const row = await s.readDraft(draftId);
+    expect(row.state).toBe('discarded');
+    expect(row.outcome).toBe('discarded');
+    expect(row.outcome_by).toBe(s.user.id);
+    expect(row.outcome_at).not.toBeNull();
+  }, T);
+
+  it('supersede via the manage_tickets draft action: old row superseded with no actor, new row class other', async () => {
+    const s = await seedService();
+    const adminDb = admin();
+    const [agent] = await adminDb.insert(aiAgents).values({
+      partnerId: s.partner.id, orgId: null, kind: 'helpdesk', name: 'Outcome Agent', enabled: true, mode: 'shadow',
+      toolAllowlist: ['manage_tickets'],
+      protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
+      limits: {}, triggers: {}, recipients: { userIds: [], roleIds: [] }, createdBy: s.user.id,
+    }).returning();
+    const [run] = await adminDb.insert(aiAgentRuns).values({
+      agentId: agent.id, orgId: s.org.id, deviceId: null, ticketId: s.ticketId, triggerKind: 'ticket',
+      dedupeKey: `tdo-${uniqueSuffix()}`, modeAtStart: 'shadow', profile: 'triage',
+      policySnapshot: { effective: { enabled: true, mode: 'shadow', toolAllowlist: ['manage_tickets'], protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] }, limits: {}, triggers: {} } } as never,
+    }).returning();
+    const auth = buildAgentAuthContext(
+      { id: agent.id, orgId: null, partnerId: s.partner.id, name: 'Outcome Agent', kind: 'helpdesk' },
+      { id: run.id, orgId: s.org.id, deviceId: null },
+      { id: s.org.id, partnerId: s.partner.id },
+    );
+    const tools = new Map<string, AiTool>();
+    registerTicketingTools(tools);
+    const handler = tools.get('manage_tickets')!.handler;
+
+    const first = JSON.parse(await withDbAccessContext(s.ctx, () =>
+      handler({ action: 'draft', ticketId: s.ticketId, kind: 'reply', content: 'first draft' }, auth)));
+    expect(first.error).toBeUndefined();
+    const second = JSON.parse(await withDbAccessContext(s.ctx, () =>
+      handler({ action: 'draft', ticketId: s.ticketId, kind: 'reply', content: 'second draft' }, auth)));
+    expect(second.error).toBeUndefined();
+
+    const rows = await q<Record<string, any>>(sql`
+      SELECT * FROM ticket_drafts WHERE ticket_id = ${s.ticketId}::uuid ORDER BY created_at`);
+    expect(rows).toHaveLength(2);
+    const [oldRow, newRow] = rows as [Record<string, any>, Record<string, any>];
+    expect(oldRow.state).toBe('superseded');
+    expect(oldRow.outcome).toBe('superseded');
+    expect(oldRow.outcome_at).not.toBeNull();
+    expect(oldRow.outcome_by).toBeNull();
+    expect(oldRow.superseded_by).toBe(newRow.id);
+    expect(newRow.reply_class).toBe('other');
+  }, T);
+
+  it('resolve with an AI resolution note: draft sent_unedited, reply_class NULL', async () => {
+    const s = await seedService();
+    const draftId = await s.seedDraft('resolution_note', 'Replaced the driver.');
+    await withDbAccessContext(s.ctx, () =>
+      changeTicketStatus(s.ticketId, { status: 'resolved' }, { aiDraftId: draftId }, s.actor));
+    const row = await s.readDraft(draftId);
+    expect(row.state).toBe('consumed');
+    expect(row.outcome).toBe('sent_unedited');
+    expect(row.reply_class).toBeNull();
+  }, T);
+
+  it('an AI-draft send still stamps first_response_at', async () => {
+    const s = await seedService();
+    // Read through the Drizzle column: tickets.first_response_at is a naive
+    // `timestamp`, which only the column mapper reads back in the zone it wrote.
+    const readFirstResponse = async () =>
+      (await admin().select({ at: tickets.firstResponseAt }).from(tickets).where(eq(tickets.id, s.ticketId)))[0]!.at as Date | null;
+    expect(await readFirstResponse()).toBeNull();
+    const draftId = await s.seedDraft('reply', 'Hello');
+    const { firstResponseStamped } = await withDbAccessContext(s.ctx, () => sendTicketDraft(s.ticketId, draftId, undefined, s.actor));
+    expect(firstResponseStamped).toBe(true);
+    const after = await readFirstResponse();
+    expect(after).not.toBeNull();
+    expect(Math.abs(Date.now() - after!.getTime())).toBeLessThan(10_000);
   }, T);
 });

@@ -69,7 +69,9 @@ export const ticketDrafts = pgTable(
      * =>` self-reference (not a plain `() =>` typed one) — same pattern as
      * aiAlertVerdicts.supersededBy / aiAgentSchedules.baselineScheduleId,
      * needed because `ticketDrafts` isn't assigned yet while this callback
-     * runs.
+     * runs. The FK is DEFERRABLE INITIALLY DEFERRED in SQL only (drizzle
+     * cannot express it): a supersede stamps the successor's id before that
+     * row is inserted (migrations/2027-02-05-100000-ticket-draft-outcomes.sql).
      */
     supersededBy: uuid('superseded_by').references((): AnyPgColumn => ticketDrafts.id, { onDelete: 'set null' }),
     /** Who consumed (posted) this draft. Required together with consumedAt whenever state = 'consumed' (ticket_drafts_consumed_chk). */
