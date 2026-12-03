@@ -36,13 +36,15 @@ const FENCED_INSERTS: Record<string, number> = {
   'apps/api/src/services/commandQueue.ts': 2,
   // insertQueuedCommandInTransaction (fenced).
   'apps/api/src/services/commandQueueInsert.ts': 1,
+  // The threshold scan is server-built; the continuation fallback copies the
+  // earlier command's payload and is fenced before its raw insert.
+  'apps/api/src/routes/agents/helpers.ts': 2,
 };
 
 /** Insert sites whose payload the server builds itself: path -> insert count. */
 const FIXED_PAYLOAD_INSERTS: Record<string, number> = {
   'apps/api/src/jobs/pamActuationWorker.ts': 1, // PAM actuation types, built from the approved grant
   'apps/api/src/routes/admin/abuse.ts': 1, // self_uninstall with { removeConfig: true }
-  'apps/api/src/routes/agents/helpers.ts': 2, // filesystem analysis payloads built server-side
   'apps/api/src/routes/devices/actuateElevation.ts': 1, // actuate_elevation built from the approved request
   'apps/api/src/routes/mobile.ts': 1, // reboot with the fixed payload { source: 'mobile' }
   'apps/api/src/services/desktopSessionStop.ts': 1, // desktop_stream_stop for a known session
@@ -52,7 +54,8 @@ const FIXED_PAYLOAD_INSERTS: Record<string, number> = {
   'apps/api/scripts/recover-stuck-agents.ts': 1, // operator recovery command with a fixed marker payload
 };
 
-const KEY_WORD = /(?<![A-Za-z0-9_])suspendBitLocker(?![A-Za-z0-9_])/;
+// Case-insensitive, like the fence itself (#13063 review).
+const KEY_WORD = /(?<![A-Za-z0-9_])suspendbitlocker(?![A-Za-z0-9_])/i;
 /**
  * Drizzle inserts (`.insert(deviceCommands)`, `.insert(schema.deviceCommands)`)
  * and raw SQL (`INSERT INTO device_commands`, `"device_commands"`,

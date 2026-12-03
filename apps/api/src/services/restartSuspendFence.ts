@@ -17,7 +17,12 @@
  * No server-side rule adds the key yet, so today every carrier is refused. The
  * key is named in this file only (contract test:
  * `__tests__/restartSuspendKey.contract.test.ts`).
+ *
+ * The match ignores case and applies the two extra folds Go's encoding/json
+ * uses when it decodes into a struct (U+017F long s -> "s", U+212A Kelvin sign
+ * -> "k"), so the fence holds however the agent reads the key.
  */
+import type { ClaimCancelReason } from './commandClaimEligibility';
 
 /** The top-level payload key a restart command carries to ask for a suspension. */
 export const RESTART_SUSPEND_PAYLOAD_KEY = 'suspendBitLocker';
@@ -26,16 +31,24 @@ export const RESTART_SUSPEND_NOT_ALLOWED_MESSAGE =
   `Commands may not carry "${RESTART_SUSPEND_PAYLOAD_KEY}": only Breeze's own restart rules can ask a device to suspend BitLocker.`;
 
 /** The claim-time cancel reason for a pending row that carries the key. */
-export const RESTART_SUSPEND_CLAIM_CANCEL_REASON = 'restart_suspend_not_allowed';
+export const RESTART_SUSPEND_CLAIM_CANCEL_REASON = 'restart_suspend_not_allowed' satisfies ClaimCancelReason;
+
+const FOLDED_KEY = foldKey(RESTART_SUSPEND_PAYLOAD_KEY);
+
+/** Case-folds a key the way Go's encoding/json compares struct field names. */
+function foldKey(key: string): string {
+  return key.replace(/\u017F/g, 's').replace(/\u212A/g, 'k').toLowerCase();
+}
 
 /**
- * True when the payload's top level carries the key, whatever its value: a
- * `false` today is a `true` one edit later, and the agent reads only the top
- * level. Arrays and non-objects never carry it.
+ * True when the payload's top level carries the key in any spelling an agent
+ * could read as it, whatever its value: a `false` today is a `true` one edit
+ * later, and the agent reads only the top level. Arrays and non-objects never
+ * carry it.
  */
 export function payloadCarriesRestartSuspendKey(payload: unknown): boolean {
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return false;
-  return Object.prototype.hasOwnProperty.call(payload, RESTART_SUSPEND_PAYLOAD_KEY);
+  return Object.keys(payload).some((key) => foldKey(key) === FOLDED_KEY);
 }
 
 /** Thrown by insert lanes that report refusals by throwing. */

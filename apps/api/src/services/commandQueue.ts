@@ -1661,6 +1661,11 @@ async function insertPreparedCommand(
   const { timeoutMs = 30000, userId } = options;
   const targetRole = options.targetRole ?? 'agent';
 
+  // #12321: the precheck already refuses the BitLocker-suspend key with a clean
+  // result; this is the insert lane's own guard, so no future caller of this
+  // function can write it.
+  assertNoRestartSuspendKey(payload);
+
   // Validate userId for the created_by FK. Shared with queueCommand — see
   // `resolveCommandCreatedBy` for why synthetic-auth ids degrade to NULL and
   // why the probe opens its own system context. The sibling drift this used

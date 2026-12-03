@@ -174,6 +174,7 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
       row({ id: 'scheduled', type: 'schedule_reboot', payload: { delayMinutes: 15, suspendBitLocker: false } }),
       row({ id: 'uninstall', type: 'self_uninstall', payload: { suspendBitLocker: true } }),
       row({ id: 'teardown', type: 'terminal_stop', payload: { suspendBitLocker: true } }),
+      row({ id: 'cased', type: 'force_reboot', payload: { SuspendBitLocker: true } }),
       row({ id: 'plain-reboot', type: 'reboot', payload: { delay: 0 } }),
     ]);
     expect(r.cancelled).toEqual([
@@ -181,6 +182,7 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
       { id: 'scheduled', reason: 'restart_suspend_not_allowed' },
       { id: 'uninstall', reason: 'restart_suspend_not_allowed' },
       { id: 'teardown', reason: 'restart_suspend_not_allowed' },
+      { id: 'cased', reason: 'restart_suspend_not_allowed' },
     ]);
     expect(r.claimable.map((x) => x.id)).toEqual(['plain-reboot']);
     // Cancelled inside the claim transaction, never left pending for a later claim.

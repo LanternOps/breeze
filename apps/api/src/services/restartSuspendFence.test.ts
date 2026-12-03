@@ -11,6 +11,14 @@ describe('payloadCarriesRestartSuspendKey', () => {
     ['null', { suspendBitLocker: null }],
     ['a string', { suspendBitLocker: 'yes' }],
     ['beside other keys', { delay: 0, suspendBitLocker: true }],
+    // Go's struct decoding (encoding/json) matches field names without regard
+    // to case and folds U+017F (long s) to "s" and U+212A (Kelvin sign) to "k",
+    // so every spelling an agent could read as the key is refused.
+    ['a differently cased key', { SuspendBitLocker: true }],
+    ['an upper-case key', { SUSPENDBITLOCKER: true }],
+    ['a lower-case key', { suspendbitlocker: true }],
+    ['a long s (U+017F)', { '\u017FuspendBitLocker': true }],
+    ['a Kelvin sign (U+212A)', { 'suspendBitLoc\u212Aer': true }],
   ])('flags a payload whose top level carries the key (%s)', (_label, payload) => {
     expect(payloadCarriesRestartSuspendKey(payload)).toBe(true);
   });
@@ -25,7 +33,8 @@ describe('payloadCarriesRestartSuspendKey', () => {
     // The agent reads only the top level; a script run's nested parameters
     // never reach a restart handler.
     ['a nested object', { parameters: { suspendBitLocker: true } }],
-    ['a differently cased key', { SuspendBitLocker: true }],
+    ['a longer key', { suspendBitLockers: true }],
+    ['a separated key', { suspend_bitlocker: true }],
   ])('passes a payload without the top-level key (%s)', (_label, payload) => {
     expect(payloadCarriesRestartSuspendKey(payload)).toBe(false);
   });
