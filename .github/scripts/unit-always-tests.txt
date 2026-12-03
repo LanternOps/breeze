@@ -443,6 +443,7 @@ apps/api/src/services/aiAgents/agentToolCatalog.labels.contract.test.ts
 apps/api/src/services/aiAgents/assessmentProfile.test.ts
 apps/api/src/services/aiAgents/designEvidence.test.ts
 apps/api/src/services/aiAgents/designProfile.test.ts
+apps/api/src/services/aiAgents/impactHelpdesk.test.ts
 apps/api/src/services/aiAgents/impactMeasured.test.ts
 apps/api/src/services/aiAgents/patchPlan.test.ts
 apps/api/src/services/aiAgents/runFinishedNotify.test.ts
