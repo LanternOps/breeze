@@ -48,6 +48,21 @@ const printerRow = (snmpDeviceId: string, orgId: string) => sql`INSERT INTO netw
   (snmp_device_id, org_id, serial_number, life_count, first_reading_at, observed_at)
   VALUES (${snmpDeviceId}::uuid, ${orgId}::uuid, 'VNB3K12345', 184220, now(), now())`;
 
+/** A minimal valid row for each table, so every check below runs against all four. */
+const rowFor = (table: (typeof TABLES)[number], snmpDeviceId: string, orgId: string): SQL => {
+  const sd = sql`${snmpDeviceId}::uuid`;
+  const org = sql`${orgId}::uuid`;
+  switch (table) {
+    case 'network_printers': return printerRow(snmpDeviceId, orgId);
+    case 'network_printer_supplies': return sql`INSERT INTO network_printer_supplies
+      (snmp_device_id, org_id, supply_instance, first_seen_at, observed_at) VALUES (${sd}, ${org}, '1.1', now(), now())`;
+    case 'network_printer_daily_readings': return sql`INSERT INTO network_printer_daily_readings
+      (snmp_device_id, org_id, reading_date) VALUES (${sd}, ${org}, '2026-12-01')`;
+    case 'network_printer_supply_daily_readings': return sql`INSERT INTO network_printer_supply_daily_readings
+      (snmp_device_id, org_id, supply_instance, reading_date) VALUES (${sd}, ${org}, '1.1', '2026-12-01')`;
+  }
+};
+
 describe('network printers: RLS and composite tenancy FKs', () => {
   it('every table has RLS enabled and forced with the four org-isolation policies', async () => {
     for (const table of TABLES) {
@@ -75,19 +90,38 @@ describe('network printers: RLS and composite tenancy FKs', () => {
     expect(await admin(sql`SELECT org_id FROM network_printers WHERE ${own}`)).toEqual([{ org_id: a.orgId }]);
   });
 
-  it('refuses a printer row in a different org from its enrollment', async () => {
+  it('isolates every table by org: insert, read and delete across tenants', async () => {
     const { a, b } = await twoOrgs();
-    const err = await failure(admin(printerRow(a.snmpDeviceId, b.orgId)));
-    expect(pgErrorCode(err)).toBe('23503');
-    expect(isPgForeignKeyViolation(err, 'network_printers_snmp_device_org_fk'), String((err as Error)?.message)).toBe(true);
+    for (const table of TABLES) {
+      const t = sql.identifier(table);
+      const own = sql`snmp_device_id = ${a.snmpDeviceId}::uuid`;
+      await rejectsCode(asOrg(b.orgId, rowFor(table, a.snmpDeviceId, a.orgId)), '42501');
+      expect(await admin(sql`SELECT 1 FROM ${t} WHERE ${own}`), table).toHaveLength(0);
+
+      await asOrg(a.orgId, rowFor(table, a.snmpDeviceId, a.orgId));
+      expect(await asOrg(a.orgId, sql`SELECT 1 FROM ${t} WHERE ${own}`), table).toHaveLength(1);
+      expect(await asOrg(b.orgId, sql`SELECT 1 FROM ${t} WHERE ${own}`), table).toHaveLength(0);
+      expect(await asOrg(b.orgId, sql`DELETE FROM ${t} WHERE ${own} RETURNING 1`), table).toHaveLength(0);
+      expect(await admin(sql`SELECT 1 FROM ${t} WHERE ${own}`), table).toHaveLength(1);
+    }
   });
 
-  it('every composite FK is deferrable, initially immediate, ON DELETE CASCADE, ON UPDATE NO ACTION', async () => {
-    const rows = await admin<{ conname: string; condeferrable: boolean; condeferred: boolean; confdeltype: string; confupdtype: string }>(sql`
-      SELECT conname, condeferrable, condeferred, confdeltype::text, confupdtype::text
+  it('refuses a row in a different org from its enrollment, on every table', async () => {
+    const { a, b } = await twoOrgs();
+    for (const table of TABLES) {
+      const err = await failure(admin(rowFor(table, a.snmpDeviceId, b.orgId)));
+      expect(pgErrorCode(err), table).toBe('23503');
+      expect(isPgForeignKeyViolation(err, `${table}_snmp_device_org_fk`), String((err as Error)?.message)).toBe(true);
+    }
+  });
+
+  it('every composite FK is (snmp_device_id, org_id) -> snmp_devices (id, org_id), deferrable, initially immediate, ON DELETE CASCADE', async () => {
+    const rows = await admin<{ conname: string; def: string; condeferrable: boolean; condeferred: boolean; confdeltype: string; confupdtype: string }>(sql`
+      SELECT conname, pg_get_constraintdef(oid) AS def, condeferrable, condeferred, confdeltype::text, confupdtype::text
         FROM pg_constraint WHERE contype = 'f' AND conname LIKE 'network_printer%_snmp_device_org_fk'`);
-    expect(rows).toHaveLength(4);
+    expect(rows.map((r) => r.conname).sort()).toEqual(TABLES.map((t) => `${t}_snmp_device_org_fk`).sort());
     for (const row of rows) {
+      expect(row.def, row.conname).toMatch(/^FOREIGN KEY \(snmp_device_id, org_id\) REFERENCES (public\.)?snmp_devices\(id, org_id\)/);
       expect(row).toMatchObject({ condeferrable: true, condeferred: false, confdeltype: 'c', confupdtype: 'a' });
     }
   });

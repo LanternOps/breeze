@@ -1221,8 +1221,9 @@ const REPOINT_TABLES: readonly string[] = [
   // partner, not the losing org; the repoint is `WHERE org_id = <loser>`, so
   // it never matches and the partner-wide row is correctly left alone.
   "network_monitors",
-  // #13018 - keyed on the SNMP enrollment through a DEFERRABLE composite
-  // (snmp_device_id, org_id) FK; they repoint with their enrollment.
+  // #13018 - repointed by their own org_id, in a separate statement from
+  // their enrollment's (snmp_devices) repoint; the DEFERRABLE composite
+  // (snmp_device_id, org_id) FK tolerates the gap until commit.
   "network_printer_daily_readings",
   "network_printer_supplies",
   "network_printer_supply_daily_readings",

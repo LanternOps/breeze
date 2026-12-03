@@ -34,13 +34,14 @@
 -- -----
 -- One transaction; every lock is held until it commits. In order:
 --   1. The four new tables, their indexes, RLS and grants: no lock on an existing table.
---   2. organizations, SHARE ROW EXCLUSIVE, for the four org_id FKs (validated against the empty new tables, no
---      scan of organizations).
+--   2. organizations, SHARE ROW EXCLUSIVE, for the four org_id FKs. Each is validated against an empty new table:
+--      zero rows to check, so at most a cheap read of organizations.
 --   3. Last: snmp_devices, ACCESS EXCLUSIVE (blocks its readers and writers, the SNMP poll scheduler and worker,
---      until commit) for the UNIQUE (id, org_id), an index build over that small table; then the four composite
---      FKs, validated against the empty new tables (no scan of snmp_devices).
+--      until commit) for the UNIQUE (id, org_id), an index build over snmp_devices (one row per SNMP enrollment);
+--      then the four composite FKs, validated the same way against the empty new tables.
 -- So snmp_devices is blocked only for the last statements and the commit. Readers of organizations are never
--- blocked (SHARE ROW EXCLUSIVE does not conflict with ACCESS SHARE).
+-- blocked (SHARE ROW EXCLUSIVE does not conflict with ACCESS SHARE), but its writers (org create, update, delete)
+-- wait from step 2 until commit, including any lock_timeout wait in step 3.
 --
 -- lock_timeout bounds each wait: if a long transaction holds one of these tables, the file fails after 5 s instead
 -- of queueing every later reader behind it, and re-runs on next start. It bounds waits only, not holds.
