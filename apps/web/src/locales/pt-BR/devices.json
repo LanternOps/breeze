@@ -3874,6 +3874,8 @@
     "loading": "Carregando sessões…",
     "fetchFailed": "Não foi possível carregar as sessões",
     "noSessions": "Nenhuma sessão interativa encontrada",
+    "signInScreen": "Tela de login (console)",
+    "signInScreenHint": "Conectar à sessão do console, mesmo sem nenhum usuário conectado",
     "sessionLabel": "sessão {{id}}",
     "idleMinutes": "{{count}} min inativa",
     "disconnectedNotShadowable": "Sessões desconectadas não podem ser visualizadas — nenhuma área de trabalho ativa para capturar",
