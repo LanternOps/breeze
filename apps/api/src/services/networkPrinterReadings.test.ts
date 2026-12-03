@@ -98,4 +98,55 @@ describe('networkPrinterReadings', () => {
     expect(statements[2]!.params).toContain('2026-12-03');
     expect(statements[2]!.sql).toContain('GREATEST(');
   });
+
+  // The supplies statement binds [observedAt, observedAt], then six values per supply, then the enrollment id.
+  const supplyTuples = (params: unknown[], count: number) => {
+    expect(params).toHaveLength(2 + count * 6 + 1);
+    return Array.from({ length: count }, (_, i) => params.slice(2 + i * 6, 2 + i * 6 + 6));
+  };
+
+  it('stores a value its column cannot hold as NULL instead of aborting every write for the printer', async () => {
+    const rows = [
+      row(PRINTER_OIDS.suppliesLevel, '1.1', '2147483648'), // int4 max + 1
+      row(PRINTER_OIDS.suppliesMaxCapacity, '1.1', '-2147483649'), // int4 min - 1
+      row(PRINTER_OIDS.suppliesType, '1.1', '40000'), // smallint max is 32767
+    ];
+    await expect(recordPrinterPoll({ snmpDeviceId: ID, observedAt: NOW, rows })).resolves.toBe('written');
+
+    const supplies = dialect.sqlToQuery(executeMock.mock.calls[1]![0] as SQL);
+    expect(supplies.sql).toContain('INSERT INTO network_printer_supplies');
+    // [instance, supplyType, description, colorant, level, maxCapacity]
+    expect(supplyTuples(supplies.params, 1)).toEqual([['1.1', null, null, null, null, null]]);
+  });
+
+  it('writes one row per supply instance (last value wins), in a fixed instance order', async () => {
+    const rows = [
+      row(PRINTER_OIDS.suppliesLevel, '1.2', '20'),
+      row(PRINTER_OIDS.suppliesLevel, '1.10', '30'),
+      row(PRINTER_OIDS.suppliesLevel, '1.1', '10'),
+      row(PRINTER_OIDS.suppliesLevel, '1.1', '15'), // a repeated instance must not reach ON CONFLICT twice
+    ];
+    await expect(recordPrinterPoll({ snmpDeviceId: ID, observedAt: NOW, rows })).resolves.toBe('written');
+
+    const supplies = dialect.sqlToQuery(executeMock.mock.calls[1]![0] as SQL);
+    const tuples = supplyTuples(supplies.params, 3);
+    expect(tuples.map((t) => t[0])).toEqual(['1.1', '1.10', '1.2']);
+    expect(tuples.map((t) => t[4])).toEqual([15, 30, 20]);
+  });
+
+  it('keeps RFC 3805 sentinels raw, and a sentinel-only poll is still a printer poll', async () => {
+    const rows = [
+      row(PRINTER_OIDS.suppliesLevel, '1.1', '-3'), // "some remaining"
+      row(PRINTER_OIDS.suppliesMaxCapacity, '1.1', '-2'), // unknown capacity
+    ];
+    const poll = extractPrinterPoll(rows);
+    expect(poll?.supplies).toEqual([expect.objectContaining({ instance: '1.1', level: -3, maxCapacity: -2 })]);
+
+    await expect(recordPrinterPoll({ snmpDeviceId: ID, observedAt: NOW, rows })).resolves.toBe('written');
+    const supplies = dialect.sqlToQuery(executeMock.mock.calls[1]![0] as SQL);
+    expect(supplyTuples(supplies.params, 1)[0]!.slice(4)).toEqual([-3, -2]);
+    const daily = dialect.sqlToQuery(executeMock.mock.calls[3]![0] as SQL);
+    expect(daily.sql).toContain('INSERT INTO network_printer_supply_daily_readings');
+    expect(daily.params).toEqual(expect.arrayContaining([-3, -2]));
+  });
 });
