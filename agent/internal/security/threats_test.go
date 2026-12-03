@@ -83,10 +83,20 @@ func expectedThreatSignatures() []threatSignature {
 			FilenamePatterns: []string{trojanToken(), trojanToken2()},
 		},
 		{
-			Name:             "Ransomware-Note",
-			Type:             "ransomware",
-			Severity:         ThreatSeverityHigh,
-			FilenamePatterns: []string{"_readme", "how_to_decrypt", "recover", "decrypt"},
+			Name:     "Ransomware-Note",
+			Type:     "ransomware",
+			Severity: ThreatSeverityHigh,
+			NoteName: &noteNameRule{
+				Extensions: []string{".txt", ".htm", ".html", ".hta", ".rtf"},
+				Prefixes:   []string{"_readme"},
+				Contains: []string{
+					"how_to_decrypt", "help_decrypt", "decrypt_instructions",
+					"decryption_instructions",
+					"decrypt_files", "decrypt_my_files", "decrypt_your_files",
+					"recover_files", "recover_my_files", "recover_your_files",
+					"how_to_recover_data",
+				},
+			},
 		},
 	}
 }
