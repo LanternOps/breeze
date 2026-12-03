@@ -75,12 +75,12 @@ function input(points: ForecastPoint[], over: Partial<Omit<ForecastInput, 'point
  * Alternating weeks: weeks 0–2 of every 5 gain 35 GiB, weeks 3–4 lose 21 GiB,
  * linear within the week, from 200 GiB over the usual 90 completed days.
  */
-function alternatingWeeks(): ForecastPoint[] {
+function alternatingWeeks(sign: 1 | -1 = 1, start = 200): ForecastPoint[] {
   const out: ForecastPoint[] = [];
-  let gib = 200;
+  let gib = start;
   for (let i = 0; i < 90; i++) {
     out.push({ day: addDays(TODAY, -(90 - i)), inUseBytes: Math.round(gib * GiB), estimated: false });
-    gib += Math.floor(i / 7) % 5 < 3 ? 5 : -3;
+    gib += sign * (Math.floor(i / 7) % 5 < 3 ? 5 : -3);
   }
   return out;
 }
@@ -281,7 +281,8 @@ describe('forecastVolume: every numeric output is finite or null', () => {
     const f = forecastVolume(input([{ day: addDays(TODAY, -1), inUseBytes: 10 * GiB, estimated: false }]));
     expect(f.state).toBe('insufficient_history');
     expect(f.basisDays).toBe(1);
-    expect(f.daysUntilTrend).toBeGreaterThanOrEqual(1);
+    // 13 more weekly differences after the first, which needs a 5-day span: 13 + 5.
+    expect(f.daysUntilTrend).toBe(18);
     expectFinite(f);
   });
 
@@ -419,7 +420,7 @@ describe('forecastVolume: inputs it must ignore or respect', () => {
   });
 
   it('latestFullOn is null when the slow pace never fills (P5)', () => {
-    // Flat for the first 35 days, then 1 GiB/day: 28 of 83 weekly changes are 0, so p25 = 0.
+    // Flat for the first 35 days, then 1 GiB/day: 30 of 85 weekly changes are 0, so p25 = 0.
     const pts = series({ start: 200 }).map((p, i) => ({ ...p, inUseBytes: (200 + Math.max(0, i - 34)) * GiB }));
     const f = forecastVolume(input(pts));
     expect(f.state).toBe('growing');
@@ -429,7 +430,7 @@ describe('forecastVolume: inputs it must ignore or respect', () => {
   });
 
   it(`latestFullOn is null when the slow pace fills beyond ${MAX_HORIZON_DAYS} days (P5)`, () => {
-    // 0.1 GiB/day for the first 31 days, then 1 GiB/day: p25 = 0.1, ~2,000 days for the free space.
+    // 0.1 GiB/day for the first 31 days, then 1 GiB/day: p25 = 0.1, ~2,400 days for the 238 GiB free.
     const pts = series({ start: 200 }).map((p, i) => ({
       ...p,
       inUseBytes: Math.round((200 + 0.1 * Math.min(i, 30) + Math.max(0, i - 30)) * GiB),
@@ -439,6 +440,60 @@ describe('forecastVolume: inputs it must ignore or respect', () => {
     expect(quantile(weeklyRates(pts, TODAY).map((r) => r.rate).sort((a, b) => a - b), 0.25) / GiB).toBeCloseTo(0.1, 6);
     expect(f.projectedFullOn).not.toBeNull();
     expect(f.latestFullOn).toBeNull();
+  });
+});
+
+describe('review follow-ups: boundaries the corpus tolerance does not pin', () => {
+  it('daysUntilTrend is exact: after that many more daily points the trend is available, one fewer it is not', () => {
+    for (let n = 1; n <= 18; n++) {
+      const d = forecastVolume(input(series({ days: n, start: 200, slope: 1 }))).daysUntilTrend!;
+      expect(d, `n=${n}`).toBeGreaterThanOrEqual(1);
+      const ready = forecastVolume(input(series({ days: n + d, start: 200, slope: 1 })));
+      expect(ready.state, `n=${n}, +${d}`).toBe('growing');
+      const notYet = forecastVolume(input(series({ days: n + d - 1, start: 200, slope: 1 })));
+      expect(notYet.state, `n=${n}, +${d - 1}`).toBe('insufficient_history');
+    }
+  });
+
+  it('dates floor the fractional days to full: 600.6 days at 1 GiB/day is today + 600', () => {
+    const f = forecastVolume(input(series({ start: 200, slope: 1 }), { totalBytes: 1000 * GiB, freeBytes: Math.round(600.6 * GiB) }));
+    expect(daysBetween(TODAY, f.projectedFullOn!)).toBe(600);
+    expect(daysBetween(TODAY, f.earliestFullOn!)).toBe(600);
+    const g = forecastVolume(input(series({ start: 200, slope: 1 }), { totalBytes: 1000 * GiB, freeBytes: Math.round(600.4 * GiB) }));
+    expect(daysBetween(TODAY, g.projectedFullOn!)).toBe(600);
+  });
+
+  it('P1 needs a positive median: a crossing range around a falling median is stable', () => {
+    const f = forecastVolume(input(alternatingWeeks(-1, 450), { totalBytes: 600 * GiB }));
+    expect(f.paceBytesPerDay! / GiB).toBeCloseTo(-5, 6);
+    expect(f.state).toBe('stable');
+    expect(f.earliestFullOn).toBeNull();
+  });
+
+  it(`P2 needs ${RECENT_MIN_DIFFS} recent weekly changes: 6 falling ones leave the volume growing, 7 make it variable`, () => {
+    // Daily growth from 90 to 30 days ago, then sparse points, each lower than the one before.
+    const old = series({ days: 61, endDaysAgo: 30, start: 200, slope: 1 });
+    const last = old[old.length - 1]!.inUseBytes;
+    const sparse = (daysAgo: number[]) => daysAgo.map((a, k) =>
+      ({ day: addDays(TODAY, -a), inUseBytes: last - (k + 1) * 5 * GiB, estimated: false }));
+    const recentCount = (pts: ForecastPoint[]) =>
+      weeklyRates(pts, TODAY).filter((r) => daysBetween(r.day, TODAY) <= 28).length;
+
+    const six = [...old, ...sparse([28, 23, 18, 13, 8, 7])];
+    expect(recentCount(six)).toBe(6);
+    expect(forecastVolume(input(six)).state).toBe('growing');
+
+    const seven = [...old, ...sparse([28, 23, 18, 13, 8, 7, 3])];
+    expect(recentCount(seven)).toBe(7);
+    expect(forecastVolume(input(seven)).state).toBe('variable');
+  });
+
+  it('usesEstimatedHistory and basisDays are reported for stale and insufficient_history too', () => {
+    const est = (pts: ForecastPoint[]) => pts.map((p) => ({ ...p, estimated: true }));
+    expect(forecastVolume(input(est(series({ days: 10, start: 200, slope: 1 })))))
+      .toMatchObject({ state: 'insufficient_history', usesEstimatedHistory: true, basisDays: 10 });
+    expect(forecastVolume(input(est(series({ days: 80, endDaysAgo: 11, start: 200, slope: 1 })))))
+      .toMatchObject({ state: 'stale', usesEstimatedHistory: true, basisDays: 80 });
   });
 });
 

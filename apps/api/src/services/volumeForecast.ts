@@ -41,6 +41,11 @@ export const RECENT_MIN_DIFFS = 7;
 export const TREND_SIGNAL_RATIO = 0.25;
 
 export interface ForecastPoint { day: string; inUseBytes: number; estimated: boolean }
+/**
+ * `points` should be completed days in ascending order (the contract's wording,
+ * below). The functions here do not rely on it: they sort, keep the first point
+ * of a duplicated day, and ignore today, future days and days outside the lookback.
+ */
 export interface ForecastInput {
   points: ForecastPoint[];        // completed UTC days only, ascending
   totalBytes: number;             // current
@@ -160,7 +165,9 @@ export function forecastVolume(input: ForecastInput): VolumeForecast {
   const w = windowPoints(input.points, today);
   const est = w.some((p) => p.estimated);
 
-  // Rounding can report free space a little below zero on a full volume.
+  // Rounding can report free space a little below zero on a full volume. The
+  // clamp keeps the dates at today, never in the past; in-use (and so need)
+  // follows the plan's `max(0, total − free)` on the raw figure.
   const free = Math.max(0, input.freeBytes);
   const inUse = Math.max(0, input.totalBytes - input.freeBytes);
 

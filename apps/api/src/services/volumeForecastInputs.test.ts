@@ -121,7 +121,7 @@ describe('pickForecastCarriers (spec §8.4)', () => {
   });
 });
 
-/** Linear series over completed days ending `endDaysAgo` before TODAY, in GiB in use. */
+/** Linear series over completed days ending yesterday, in bytes in use. */
 function linear(days: number, start: number, slope: number): Array<{ day: string; inUse: number }> {
   return Array.from({ length: days }, (_, i) => ({
     day: addDays(TODAY, -(days - i)),
