@@ -1,4 +1,6 @@
+import { expect } from '@playwright/test';
 import { BasePage } from './BasePage';
+import { waitForHydration } from './hydration';
 
 /** Printers page (/monitoring/printers): summary cards, Supplies and Usage tabs. */
 export class PrintersPage extends BasePage {
@@ -6,6 +8,18 @@ export class PrintersPage extends BasePage {
     await this.page.goto('/monitoring/printers');
     await this.page.getByTestId('printers-page').waitFor();
   }
+
+  /** Switch the app to the all-organizations fleet view via the header org switcher. */
+  async selectAllOrganizations() {
+    const trigger = this.page.getByTestId('org-switcher-trigger');
+    await waitForHydration(this.page, 'org-switcher-trigger');
+    await expect(trigger).toBeEnabled();
+    await trigger.click();
+    await this.page.getByTestId('org-option-all').click();
+    await expect(trigger).toHaveAttribute('data-scope', 'all');
+  }
+
+  search = () => this.page.getByTestId('printers-search');
 
   /** Summary card by key: monitored, low, runsOutSoon, notReporting, notMonitored. */
   card = (key: string) => this.page.getByTestId(`printers-card-${key}`);

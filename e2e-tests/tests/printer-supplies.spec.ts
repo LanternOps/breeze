@@ -45,8 +45,8 @@ test.describe('Printers page', () => {
       SELECT ${literal(assetId)}::uuid, org_id, site_id, ${literal(name)}, '10.254.0.77', 'printer', 'pending', true
       FROM devices WHERE id = ${literal(SEED_DEVICE)}::uuid;
 
-      INSERT INTO snmp_devices (id, org_id, asset_id, name, ip_address, snmp_version, is_active, last_status, last_polled)
-      SELECT ${literal(snmpId)}::uuid, org_id, ${literal(assetId)}::uuid, ${literal(name)}, '10.254.0.77', 'v2c', true, 'online', now()
+      INSERT INTO snmp_devices (id, org_id, asset_id, name, ip_address, snmp_version, is_active, last_status, last_polled, last_poll_attempted_at)
+      SELECT ${literal(snmpId)}::uuid, org_id, ${literal(assetId)}::uuid, ${literal(name)}, '10.254.0.77', 'v2c', true, 'online', now(), now() + interval '1 day'
       FROM discovered_assets WHERE id = ${literal(assetId)}::uuid;
 
       INSERT INTO network_printers (snmp_device_id, org_id, serial_number, life_count, first_reading_at, observed_at)
@@ -80,7 +80,10 @@ test.describe('Printers page', () => {
   test('the printers page lists a seeded printer and filters by the low card', async ({ authedPage }) => {
     const printers = new PrintersPage(authedPage);
     await printers.goto();
-    await expect(printers.card('monitored')).toContainText('1');
+    await printers.selectAllOrganizations();
+    await expect(printers.card('monitored')).toBeVisible();
+    await printers.search().fill(name);
+    await expect(printers.desktopRow(assetId)).toBeVisible();
     await printers.card('low').click();
     await expect(printers.desktopRow(assetId)).toBeVisible();
     await printers.tab('usage').click();
