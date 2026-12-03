@@ -3874,6 +3874,8 @@
     "loading": "Caricamento sessioni…",
     "fetchFailed": "Impossibile caricare le sessioni",
     "noSessions": "Nessuna sessione interattiva trovata",
+    "signInScreen": "Schermata di accesso (console)",
+    "signInScreenHint": "Connettiti alla sessione console, anche se nessuno ha effettuato l’accesso",
     "sessionLabel": "sessione {{id}}",
     "idleMinutes": "inattiva da {{count}} min",
     "disconnectedNotShadowable": "Le sessioni disconnesse non possono essere visualizzate — nessun desktop attivo da acquisire",
