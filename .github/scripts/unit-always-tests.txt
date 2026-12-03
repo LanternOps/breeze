@@ -228,6 +228,7 @@ apps/api/src/config/dockerfileWorkspaceManifests.test.ts
 apps/api/src/config/eeBootStopGroup.test.ts
 apps/api/src/config/env.callerVerification.test.ts
 apps/api/src/config/envComposeParity.test.ts
+apps/api/src/config/envExampleS3Inactive.test.ts
 apps/api/src/config/executorApkPolicy.test.ts
 apps/api/src/config/extensionBundledDependencies.test.ts
 apps/api/src/config/monitoringPrometheusScrapeConfig.test.ts
