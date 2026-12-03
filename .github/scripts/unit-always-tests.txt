@@ -174,6 +174,7 @@ apps/api/src/__tests__/integration/webhookRetryBudget.integration.test.ts
 apps/api/src/__tests__/integration/wispConcernsReadinessSubjectMigration.integration.test.ts
 apps/api/src/__tests__/integration/wispLifecycleColumns.integration.test.ts
 apps/api/src/__tests__/integration/wispThreadsRls.integration.test.ts
+apps/api/src/__tests__/integration/wispUnattendedColumns.integration.test.ts
 apps/api/src/__tests__/integration/workspaceEnrichmentByok.integration.test.ts
 apps/api/src/__tests__/integration/yaraBuiltinPack.integration.test.ts
 apps/api/src/__tests__/integrationOrgTargetHoldingOrg.contract.test.ts
@@ -181,6 +182,7 @@ apps/api/src/__tests__/jsonbBuildObjectErrorCast.contract.test.ts
 apps/api/src/__tests__/mcp-coverage.test.ts
 apps/api/src/__tests__/mfaAuditActions.contract.test.ts
 apps/api/src/__tests__/oemUpdateExposure.contract.test.ts
+apps/api/src/__tests__/oneShotDelivery.contract.test.ts
 apps/api/src/__tests__/orgMergeGucContract.test.ts
 apps/api/src/__tests__/orgSettingsWriters.contract.test.ts
 apps/api/src/__tests__/pamReadPathScoping.test.ts
@@ -198,6 +200,7 @@ apps/api/src/__tests__/tpmBaselineWriters.contract.test.ts
 apps/api/src/__tests__/unassignedPoolContracts.test.ts
 apps/api/src/__tests__/unassignedPoolVisibility.contract.test.ts
 apps/api/src/__tests__/wispAckWriters.contract.test.ts
+apps/api/src/__tests__/wispCardFirstReaders.contract.test.ts
 apps/api/src/__tests__/wispPromotionReaders.contract.test.ts
 apps/api/src/__tests__/wispPromotionWriters.contract.test.ts
 apps/api/src/__tests__/wispProofWriters.contract.test.ts
@@ -338,6 +341,7 @@ apps/api/src/index.pam-actuation-worker.test.ts
 apps/api/src/index.time-entry-audit.test.ts
 apps/api/src/index.topology-authorities.test.ts
 apps/api/src/index.tunnelHostOrder.test.ts
+apps/api/src/index.wispActingInputs.test.ts
 apps/api/src/index.ws-ticket-audit.test.ts
 apps/api/src/jobs/agentDispatchBoundary.contract.test.ts
 apps/api/src/jobs/alertWorker.test.ts

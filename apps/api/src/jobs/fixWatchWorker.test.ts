@@ -27,6 +27,7 @@ const shared = vi.hoisted(() => ({
     async () => undefined),
   removeJobMock: vi.fn(async () => undefined),
   sweepWispProofsMock: vi.fn<(budget: number) => Promise<number>>(async () => 0),
+  reconcileWispActionReportsMock: vi.fn(async () => ({ scanned: 0, reported: 0, failed: 0 })),
   lastWorkerProcessor: undefined as ((job: unknown) => Promise<void>) | undefined,
 }));
 
@@ -85,6 +86,10 @@ vi.mock('../services/wisp/serviceProof', () => ({
   sweepWispProofs: (budget: number) => shared.sweepWispProofsMock(budget),
 }));
 
+vi.mock('../services/wisp/actionReports', () => ({
+  reconcileWispActionReports: () => shared.reconcileWispActionReportsMock(),
+}));
+
 vi.mock('../services/aiAgents/fixWatch', () => ({
   createFixWatchRow: (...args: unknown[]) => shared.createFixWatchRowMock(...args),
   checkFixWatchPhase1: (...args: unknown[]) => shared.checkFixWatchPhase1Mock(...args),
@@ -133,6 +138,8 @@ beforeEach(() => {
   shared.removeJobMock.mockReset();
   shared.sweepWispProofsMock.mockReset();
   shared.sweepWispProofsMock.mockResolvedValue(0);
+  shared.reconcileWispActionReportsMock.mockReset();
+  shared.reconcileWispActionReportsMock.mockResolvedValue({ scanned: 0, reported: 0, failed: 0 });
   shared.addMock.mockResolvedValue({ id: 'job-1' });
 });
 
@@ -575,6 +582,27 @@ describe('recover — the Wisp proof read (#12956 W03a)', () => {
     await expect(recoverStrandedFixWatches()).rejects.toThrow('proof sweep down');
     expect(shared.listPendingWatchesForRecoveryMock).toHaveBeenCalledTimes(1);
     expect(shared.checkFixWatchPhase2Mock).toHaveBeenCalledWith('w-1');
+  });
+});
+
+describe('recover — the unattended Wisp attempt reports (#12956 W03b)', () => {
+  it('reports the attempts that still owe a phase once per tick', async () => {
+    await recoverStrandedFixWatches();
+    expect(shared.reconcileWispActionReportsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('failing earlier steps do not keep the reports from running, and the job still fails', async () => {
+    shared.listPendingWatchesForRecoveryMock.mockRejectedValueOnce(new Error('redis down'));
+    shared.sweepWispProofsMock.mockRejectedValueOnce(new Error('proof sweep down'));
+    await expect(recoverStrandedFixWatches()).rejects.toThrow('redis down');
+    expect(shared.reconcileWispActionReportsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failing report pass does not keep the other steps from running, and the job still fails', async () => {
+    shared.reconcileWispActionReportsMock.mockRejectedValueOnce(new Error('reports down'));
+    await expect(recoverStrandedFixWatches()).rejects.toThrow('reports down');
+    expect(shared.listPendingWatchesForRecoveryMock).toHaveBeenCalledTimes(1);
+    expect(shared.sweepWispProofsMock).toHaveBeenCalledTimes(1);
   });
 });
 

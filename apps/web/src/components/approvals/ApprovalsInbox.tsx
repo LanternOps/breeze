@@ -61,6 +61,7 @@ import {
   type PendingApproval,
   type SortOrder,
 } from './approvalGrouping';
+import { approvalWispHandled } from './WispHandledLine';
 import CrossOrgBatchPanel from './CrossOrgBatchPanel';
 import DiagnosticAccessApprovalDetails, { isDiagnosticAccessApproval } from './DiagnosticAccessApprovalDetails';
 import OperatorPlanApprovalCard, { isOperatorPlanApproval, isOperatorPlanReadable } from './OperatorPlanApprovalCard';
@@ -1660,7 +1661,10 @@ export default function ApprovalsInbox() {
   const filteredApprovals = approvals
     .filter((approval) => orgFilter === '' || (approval.orgId ?? '') === orgFilter)
     .filter((approval) => matchesSearch(approval, searchQuery.trim()));
-  const visibleRows = clusterByOrg(sortRows(filteredApprovals, sortOrder));
+  // W03b (owner ruling): once policy has won, Pending lists no Wisp row (the
+  // read-only entry lives in Recent). If a row carrying `wispHandled` ever
+  // arrives, it is dropped here rather than offered for approval.
+  const visibleRows = clusterByOrg(sortRows(filteredApprovals.filter((a) => approvalWispHandled(a) === null), sortOrder));
   const visibleSections = buildSections(visibleRows, driftedIds);
   // Same rows, same drift set: a filter, a search or a drifted card shapes the
   // cross-org panels exactly as it shapes the per-org groups below them.

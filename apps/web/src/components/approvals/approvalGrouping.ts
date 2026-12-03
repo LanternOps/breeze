@@ -56,6 +56,8 @@ export interface PendingApproval {
   orgName: string | null;
   action: string | null;
   targetDevice: { id: string; hostname: string } | null;
+  /** W03b: `{ state, sentence }` when Wisp's own policy decided this request (read-only; Pending never lists one). Absent from older APIs. */
+  wispHandled?: unknown;
 }
 
 /** One header + its cards: a set the server would accept as ONE decision. */

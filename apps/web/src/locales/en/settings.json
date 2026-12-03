@@ -3716,7 +3716,9 @@
         "didNotHold": "Did not hold",
         "unknown": "Could not tell",
         "checking": "Still checking",
-        "notChecked": "Cannot be checked"
+        "notChecked": "Cannot be checked",
+        "notRunWithdrawn": "Withdrawn by Wisp before sending",
+        "notRunNotDelivered": "Not sent: the device could not be reached"
       },
       "operation": {
         "restartService": "Restart a service",
@@ -3744,7 +3746,10 @@
         "error": "Couldn't load the paused fixes.",
         "incomplete": "Some paused fixes could not be shown. Try again before deciding anything.",
         "more": "Show more",
-        "moreError": "Couldn't load more. Try again."
+        "moreError": "Couldn't load more. Try again.",
+        "unconfirmed": "Could not confirm whether it ran, on {{device}}, {{when}}.",
+        "lateCompleted": "The device has since reported that it ran.",
+        "lateFailed": "The device has since reported that it failed."
       },
       "ack": {
         "button": "Acknowledge {{n}} selected",
@@ -3822,6 +3827,55 @@
           "personRequired": "Only a signed-in person can remove a promotion.",
           "notAccepted": "The server did not accept this request. It may be running an older version of Breeze.",
           "noSecondApprover": "No second person can approve this promotion here, so it was not requested."
+        }
+      },
+      "unattended": {
+        "heading": "Acting on its own",
+        "notAvailable": "Acting on its own is not available here.",
+        "blocked": "Wisp is paused from acting on its own here until someone reviews an earlier attempt.",
+        "on": "Wisp can restart a stopped service here on its own, under your policy.",
+        "off": "Wisp is not acting on its own here yet.",
+        "needPolicy": "Your AI agent policy has not allowed it.",
+        "needPromotion": "This kind of restart is not promoted.",
+        "needLevel": "The Wisp level is lower than acting within policy.",
+        "numberUnavailable": "not available",
+        "ofTotal": "{{value}} of {{total}}",
+        "missing": "({{n}} could not be counted)",
+        "canaryUnavailable": "The numbers for acting on its own are not available.",
+        "canaryIntro": "Attempts Wisp's policy authorised in this period: {{n}}.",
+        "suspensions": "Pauses waiting for a person: {{open}}. Reviewed too slowly: {{breaches}}.",
+        "unattributed": "Counted for this organization and kind of restart in this period, but not tied to this grant: {{proposals}} proposals, {{candidates}} eligible, {{askRows}} sent to a person.",
+        "rows": {
+          "provenHolds": "Proven restarts that held, against the bar of {{bar}}",
+          "authorized": "Authorised by policy",
+          "claimed": "Claimed for sending",
+          "deviceResult": "The device reported a result",
+          "provenHold": "Held, as proven afterwards",
+          "failedResults": "The device reported a failure",
+          "didNotHold": "Did not hold, as proven afterwards",
+          "socketAccepted": "Accepted by the connection to the device",
+          "notSent": "Authorised but never sent",
+          "couldNotConfirm": "Could not confirm whether it ran",
+          "withdrawn": "Withdrawn before sending",
+          "deviceTimeouts": "The device did not answer in time",
+          "handedToPerson": "Handed to a person instead",
+          "lateFailureRevocations": "Promotions ended by a late failure",
+          "proposedAnyway": "Proposed although Wisp could not act",
+          "exposureUsed": "How much of the allowed exposure was used",
+          "auditComplete": "Attempts with a complete record"
+        },
+        "unavailable": {
+          "not_persisted": "not recorded",
+          "stored_as_failed": "recorded as a failure",
+          "external": "measured outside Breeze"
+        },
+        "caveat": {
+          "different_population": "counts a different group",
+          "point_in_time": "as of now",
+          "external": "measured outside Breeze",
+          "first_gate_only": "first check only",
+          "individually_eligible_when_sampled": "each was eligible when sampled",
+          "claim_not_write": "counted when claimed, not when written"
         }
       }
     },

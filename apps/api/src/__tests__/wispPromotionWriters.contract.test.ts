@@ -1,11 +1,13 @@
 /**
  * Contract (#12956 W03a, A14; plan D2; wave map C12): `wisp_operation_promotions`
- * has exactly three writers, in two files.
+ * has exactly four writers, in two files (W03b added the late-failure revoke).
  *
  *  - `services/wisp/promotions.ts`: `grantWispPromotion` (the promotion
  *    intent's executor, system scope, under the operation and graduation
- *    locks) and `revokeWispPromotionByOperator` (a signed-in person, by
- *    promotion id);
+ *    locks), `revokeWispPromotionByOperator` (a signed-in person, by
+ *    promotion id) and `revokeWispPromotionForLateFailure` (W03b plan D7: the
+ *    stale-executing reaper's late-failure pass, system scope, under the
+ *    operation lock);
  *  - `services/orgMergeCustomExecutors.ts`: the merge's resolve-phase revoke
  *    of the survivor's promotions.
  * Tenant erasure deletes the table generically by name (its cascade order in
@@ -39,7 +41,7 @@ import { fileURLToPath } from 'node:url';
 const SRC_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const ALLOWED_WRITERS: Readonly<Record<string, string>> = {
-  'services/wisp/promotions.ts': 'the grant (executor only) and the operator revoke by promotion id',
+  'services/wisp/promotions.ts': 'the grant (executor only), the operator revoke by promotion id, and (W03b) the late-failure revoke',
   'services/orgMergeCustomExecutors.ts': 'the merge revokes the survivor\'s promotions in Phase B',
 };
 
@@ -47,7 +49,13 @@ const ALLOWED_WRITERS: Readonly<Record<string, string>> = {
 const CALLERS: Readonly<Record<string, readonly string[]>> = {
   grantWispPromotion: ['services/aiAgents/supervisedKeyGrant.ts'],
   revokeWispPromotionByOperator: ['routes/aiAgents.ts'],
+  // W03b (plan D7, B24): the stale-executing reaper's late-failure pass, in
+  // system scope under the operation lock.
+  revokeWispPromotionForLateFailure: ['jobs/intentExpiryReaper.ts'],
 };
+
+/** Callers allowed but not required yet (none: every listed caller must call its writer). */
+const CALLERS_NOT_YET_PRESENT = new Set<string>([]);
 
 const RAW_WRITE = /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+wisp_operation_promotions\b/i;
 const DRIZZLE_WRITE = /\.(insert|update|delete)\(\s*wispOperationPromotions\b/;
@@ -83,7 +91,7 @@ function sitesOf(pattern: RegExp): Map<string, number> {
   return sites;
 }
 
-describe('wisp_operation_promotions has three writers in two files (#12956 W03a, A14)', () => {
+describe('wisp_operation_promotions has four writers in two files (#12956 W03a A14, W03b D7)', () => {
   const writes = sitesOf(new RegExp(`${RAW_WRITE.source}|${DRIZZLE_WRITE.source}`, 'i'));
 
   it('the scan read the source tree', () => {
@@ -98,8 +106,8 @@ describe('wisp_operation_promotions has three writers in two files (#12956 W03a,
     for (const file of Object.keys(ALLOWED_WRITERS)) {
       expect(writes.get(file) ?? 0, file).toBeGreaterThan(0);
     }
-    // promotions.ts: the grant INSERT and the operator UPDATE.
-    expect(writes.get('services/wisp/promotions.ts')).toBe(2);
+    // promotions.ts: the grant INSERT, the operator UPDATE and the late-failure UPDATE.
+    expect(writes.get('services/wisp/promotions.ts')).toBe(3);
   });
 
   it.each(Object.entries(CALLERS))('%s is called only by its one caller', (fn, callers) => {
@@ -110,6 +118,8 @@ describe('wisp_operation_promotions has three writers in two files (#12956 W03a,
       const count = lines.filter((line) => isCode(line) && call.test(line) && !definition.test(line)).length;
       if (count > 0) sites.set(rel, count);
     }
-    expect([...sites.keys()].sort()).toEqual([...callers].sort());
+    const required = callers.filter((caller) => !CALLERS_NOT_YET_PRESENT.has(caller));
+    expect([...sites.keys()].filter((file) => !callers.includes(file)).sort(), 'no other caller').toEqual([]);
+    expect(required.filter((caller) => !sites.has(caller)).sort(), 'every required caller still calls').toEqual([]);
   });
 });

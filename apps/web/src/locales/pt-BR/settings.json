@@ -3716,7 +3716,9 @@
         "didNotHold": "Não funcionaram",
         "unknown": "Não foi possível saber",
         "checking": "Ainda verificando",
-        "notChecked": "Não podem ser verificadas"
+        "notChecked": "Não podem ser verificadas",
+        "notRunWithdrawn": "Retiradas pelo Wisp antes do envio",
+        "notRunNotDelivered": "Não enviadas: não foi possível alcançar o dispositivo"
       },
       "operation": {
         "restartService": "Reiniciar um serviço",
@@ -3744,7 +3746,10 @@
         "error": "Não foi possível carregar as correções pausadas.",
         "incomplete": "Algumas correções pausadas não puderam ser exibidas. Tente novamente antes de decidir.",
         "more": "Mostrar mais",
-        "moreError": "Não foi possível carregar mais. Tente novamente."
+        "moreError": "Não foi possível carregar mais. Tente novamente.",
+        "unconfirmed": "Não foi possível confirmar se foi executado, em {{device}}, {{when}}.",
+        "lateCompleted": "Desde então, o dispositivo informou que foi executado.",
+        "lateFailed": "Desde então, o dispositivo informou que falhou."
       },
       "ack": {
         "button": "Reconhecer {{n}} selecionadas",
@@ -3822,6 +3827,55 @@
           "personRequired": "Somente uma pessoa conectada pode remover uma promoção.",
           "notAccepted": "O servidor não aceitou esta solicitação. Ele pode estar executando uma versão mais antiga do Breeze.",
           "noSecondApprover": "Nenhuma segunda pessoa pode aprovar esta promoção aqui, por isso ela não foi solicitada."
+        }
+      },
+      "unattended": {
+        "heading": "Agir por conta própria",
+        "notAvailable": "Agir por conta própria não está disponível aqui.",
+        "blocked": "O Wisp está impedido de agir por conta própria aqui até que alguém revise uma tentativa anterior.",
+        "on": "O Wisp pode reiniciar por conta própria um serviço parado aqui, conforme sua política.",
+        "off": "O Wisp ainda não age por conta própria aqui.",
+        "needPolicy": "Sua política de agentes de IA não permitiu.",
+        "needPromotion": "Este tipo de reinício não foi promovido.",
+        "needLevel": "O nível do Wisp é inferior a agir dentro da política.",
+        "numberUnavailable": "indisponível",
+        "ofTotal": "{{value}} de {{total}}",
+        "missing": "({{n}} não puderam ser contados)",
+        "canaryUnavailable": "Os números de agir por conta própria não estão disponíveis.",
+        "canaryIntro": "Tentativas que a política do Wisp autorizou neste período: {{n}}.",
+        "suspensions": "Pausas aguardando uma pessoa: {{open}}. Revisadas devagar demais: {{breaches}}.",
+        "unattributed": "Contados para esta organização e este tipo de reinício neste período, mas não vinculados a esta concessão: {{proposals}} propostas, {{candidates}} elegíveis, {{askRows}} enviadas a uma pessoa.",
+        "rows": {
+          "provenHolds": "Reinícios comprovados que funcionaram, contra o mínimo de {{bar}}",
+          "authorized": "Autorizados pela política",
+          "claimed": "Reservados para envio",
+          "deviceResult": "O dispositivo informou um resultado",
+          "provenHold": "Funcionaram, comprovado depois",
+          "failedResults": "O dispositivo informou uma falha",
+          "didNotHold": "Não se manteve, como comprovado depois",
+          "socketAccepted": "Aceitos pela conexão com o dispositivo",
+          "notSent": "Autorizados, mas nunca enviados",
+          "couldNotConfirm": "Não foi possível confirmar se foram executados",
+          "withdrawn": "Retirados antes do envio",
+          "deviceTimeouts": "O dispositivo não respondeu a tempo",
+          "handedToPerson": "Passados a uma pessoa em vez disso",
+          "lateFailureRevocations": "Promoções encerradas por uma falha tardia",
+          "proposedAnyway": "Propostos mesmo que o Wisp não pudesse agir",
+          "exposureUsed": "Quanto da exposição permitida foi usado",
+          "auditComplete": "Tentativas com registro completo"
+        },
+        "unavailable": {
+          "not_persisted": "não registrado",
+          "stored_as_failed": "registrado como falha",
+          "external": "medido fora do Breeze"
+        },
+        "caveat": {
+          "different_population": "conta um grupo diferente",
+          "point_in_time": "até o momento",
+          "external": "medido fora do Breeze",
+          "first_gate_only": "somente a primeira verificação",
+          "individually_eligible_when_sampled": "cada um era elegível quando amostrado",
+          "claim_not_write": "contado na reserva, não na gravação"
         }
       }
     },

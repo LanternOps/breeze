@@ -317,7 +317,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'ai/scriptProposals.ts': { tools: ['propose_script', 'get_script_proposal'] },
   'aiAttach.ts': { exempt: 'ai_transport', note: 'Chat session transport (#9427): a read-only SSE attach to the caller\'s own running chat turn; a browser surface, not an agent action.' },
   'aiAgentSchedules.ts': { tools: ['list_ai_agent_schedules', 'manage_ai_agent_schedules'] }, // W10 (#6780) read; W16 PR B (#6786): create, update, four-eyes delete. Left human (Decision 3): arming act mode (actMode: true) stays on the AI Agents page
-  'aiAgentWispTrust.ts': { exempt: 'human_only_ai_governance', note: 'Wisp trust report and suspension acknowledgement (#12956 W02): a person reads Wisp\'s record and, on a fresh step-up proof, acknowledges the failures that suspend an operation -- the AI must never clear its own suspension.' },
+  'aiAgentWispTrust.ts': { exempt: 'human_only_ai_governance', note: 'Wisp trust report, canary report (#12956 W03b: the numbers that decide whether Wisp keeps acting unattended) and suspension acknowledgement (#12956 W02): a person reads Wisp\'s record and, on a fresh step-up proof, acknowledges the failures that suspend an operation -- the AI must never judge its own canary or clear its own suspension.' },
   'aiAgents.ts': { tools: ['list_ai_agents', 'list_ai_agent_runs', 'get_ai_agent_run', 'manage_ai_agents'] },
   'aiArtifacts.ts': { tools: ['read_artifact'] },
   'aiModels/assignments.ts': { exempt: 'human_only_ai_governance', note: 'Per-feature model defaults and permitted sets -- the AI must not choose its own model policy.' },

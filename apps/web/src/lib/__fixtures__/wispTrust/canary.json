@@ -1,0 +1,187 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orgId": "b92a2587-59e9-4f2a-ad83-d8b26abab80b",
+      "opKey": "manage_services:restart",
+      "grantId": "a0c33b98-8028-4444-bfef-d8941f0ccdd2",
+      "from": "2026-12-01T22:59:23.618Z",
+      "to": "2026-12-02T23:59:23.618Z",
+      "asOf": "2026-12-02T22:59:23.637Z",
+      "cohort": 10,
+      "authorized": {
+        "value": 5,
+        "denominator": 6,
+        "missing": 0,
+        "unavailable": null,
+        "label": null
+      },
+      "claimed": {
+        "value": 3,
+        "denominator": 6,
+        "missing": 1,
+        "unavailable": null,
+        "label": "claim_not_write"
+      },
+      "deviceResult": {
+        "value": 1,
+        "denominator": 6,
+        "missing": 1,
+        "unavailable": null,
+        "label": null
+      },
+      "provenHold": {
+        "value": 1,
+        "denominator": 6,
+        "missing": 0,
+        "unavailable": null,
+        "label": null
+      },
+      "failedResults": {
+        "value": 0,
+        "denominator": 1,
+        "missing": 1,
+        "unavailable": null,
+        "label": null
+      },
+      "didNotHold": {
+        "value": 0,
+        "denominator": 1,
+        "missing": 0,
+        "unavailable": null,
+        "label": null
+      },
+      "socketAccepted": {
+        "value": null,
+        "denominator": 3,
+        "missing": 0,
+        "unavailable": "not_persisted",
+        "label": null
+      },
+      "notSent": {
+        "value": 1,
+        "denominator": 3,
+        "missing": 0,
+        "unavailable": null,
+        "label": null
+      },
+      "couldNotConfirm": {
+        "value": 1,
+        "denominator": 3,
+        "missing": 0,
+        "unavailable": null,
+        "label": null
+      },
+      "withdrawn": {
+        "value": 1,
+        "denominator": 5,
+        "missing": 1,
+        "unavailable": null,
+        "label": null
+      },
+      "withdrawnByReason": {
+        "release:digest": 1
+      },
+      "deviceTimeouts": {
+        "value": null,
+        "denominator": 1,
+        "missing": 0,
+        "unavailable": "stored_as_failed",
+        "label": null
+      },
+      "askSample": {
+        "sampled": {
+          "value": 1,
+          "denominator": 4,
+          "missing": 2,
+          "unavailable": null,
+          "label": "individually_eligible_when_sampled"
+        },
+        "approved": 1,
+        "declined": 0,
+        "expired": 0,
+        "pending": 0,
+        "noApprover": 1,
+        "notSampled": 2
+      },
+      "handedToPerson": {
+        "value": 1,
+        "denominator": 6,
+        "missing": 0,
+        "unavailable": null,
+        "label": "first_gate_only"
+      },
+      "handedToPersonByReason": {
+        "policy:service_not_listed": 1
+      },
+      "auditComplete": {
+        "value": 4,
+        "denominator": 5,
+        "missing": 1,
+        "unavailable": null,
+        "label": null
+      },
+      "unattributed": {
+        "population": "org_operation_window",
+        "proposals": 1,
+        "candidates": 1,
+        "askRows": 0
+      },
+      "provenHolds": {
+        "value": 0,
+        "denominator": null,
+        "missing": 0,
+        "unavailable": null,
+        "label": "different_population",
+        "bar": 20
+      },
+      "suspensions": {
+        "items": [
+          {
+            "intentId": "7d06c9c6-575c-408d-af14-cb7916fffa41",
+            "kind": "failed",
+            "adverseAt": "2026-11-30T22:59:23.609Z",
+            "acknowledgedAt": null,
+            "hoursToAcknowledge": null,
+            "breached": true,
+            "openBeforeFrom": true
+          },
+          {
+            "intentId": "daca66c0-4890-4a96-b731-41cedad0289f",
+            "kind": "unconfirmed",
+            "adverseAt": "2026-12-02T22:59:23.545Z",
+            "acknowledgedAt": "2026-12-02T22:59:23.558Z",
+            "hoursToAcknowledge": 0,
+            "breached": false,
+            "openBeforeFrom": false
+          }
+        ],
+        "breaches": 1,
+        "population": "org_operation",
+        "label": "different_population"
+      },
+      "lateFailureRevocations": {
+        "value": 1,
+        "denominator": null,
+        "missing": 0,
+        "unavailable": null,
+        "label": "different_population",
+        "population": "org_operation"
+      },
+      "proposedAnyway": {
+        "value": null,
+        "denominator": null,
+        "missing": 0,
+        "unavailable": "external",
+        "label": "external"
+      },
+      "exposureUsed": {
+        "value": 1,
+        "denominator": 1,
+        "missing": 0,
+        "unavailable": null,
+        "label": "point_in_time"
+      }
+    }
+  }
+}

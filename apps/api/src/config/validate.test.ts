@@ -3228,6 +3228,49 @@ describe('validateConfig', () => {
     });
   });
 
+  // Wisp acting (#12956 W03b): a typo in the flag or the org list must refuse
+  // the boot, not silently leave acting off (or aimed at the wrong tenant).
+  it('rejects a non-boolean BREEZE_WISP_ASSESSMENT_ACT_ENABLED', () => {
+    withEnv({ ...validEnv, BREEZE_WISP_ASSESSMENT_ACT_ENABLED: 'tru' }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_WISP_ASSESSMENT_ACT_ENABLED must be a boolean/);
+    });
+  });
+
+  it.each(['true', 'false', '1', '0', 'yes', 'no', 'on', 'off', 'TRUE', ''])(
+    'accepts BREEZE_WISP_ASSESSMENT_ACT_ENABLED=%j',
+    (value) => {
+      withEnv({ ...validEnv, BREEZE_WISP_ASSESSMENT_ACT_ENABLED: value }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    },
+  );
+
+  it('accepts a valid BREEZE_WISP_ACT_ORG_IDS list, with spaces and a trailing comma', () => {
+    withEnv({
+      ...validEnv,
+      BREEZE_WISP_ACT_ORG_IDS: '11111111-1111-4111-8111-111111111111, 22222222-2222-4222-8222-222222222222,',
+    }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+
+  it('accepts an empty BREEZE_WISP_ACT_ORG_IDS', () => {
+    withEnv({ ...validEnv, BREEZE_WISP_ACT_ORG_IDS: '' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+
+  it('rejects BREEZE_WISP_ACT_ORG_IDS with one bad entry', () => {
+    withEnv({
+      ...validEnv,
+      BREEZE_WISP_ACT_ORG_IDS: '11111111-1111-4111-8111-111111111111,not-a-uuid',
+    }, () => {
+      expect(() => validateConfig()).toThrow(
+        /BREEZE_WISP_ACT_ORG_IDS must be a comma-separated list of organization UUIDs/,
+      );
+    });
+  });
+
   // Vendor updates (#11065): the lab override opens closed firmware gates, so it
   // never reaches production. A typo in the kill switch would silently not stop a lane.
   it('refuses BREEZE_OEM_UPDATES_LAB_DEVICE_IDS under NODE_ENV=production', () => {

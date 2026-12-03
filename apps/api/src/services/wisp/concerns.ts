@@ -20,6 +20,7 @@ import {
   CONCERN_FEEDBACK_NOTE_MAX,
   CONCERN_PATTERN_EVIDENCE_KEY,
   LIVE_CONCERN_STATUSES,
+  deriveConcernAttempt,
   deriveConcernProposalState,
   deriveProposalVerification,
   isWispWatchableOpKey,
@@ -37,6 +38,7 @@ import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction }
 import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentFixWatches } from '../../db/schema/aiAgentFixWatches';
 import { approvalRequests } from '../../db/schema/approvals';
+import { effectiveIntentStatusSql, liveApprovalRequestSql } from './approvalReview';
 import { wispConcernRecipients, wispConcerns, type WispConcernRecipientRow, type WispConcernRow } from '../../db/schema/wispConcerns';
 import { wispGrants } from '../../db/schema/wisp';
 import { buildActionLabel } from '../actionIntents/actionLabel';
@@ -618,6 +620,18 @@ type ProposalIntentRow = {
   wispVerification: string | null;
   /** W02: `canonicalPolicyKey` stamped at insert; null on a row written before the keys. */
   wispOpKey: string | null;
+  /** W03b (C8): what `deriveConcernAttempt` reads of an unattended attempt. */
+  triggerKind: string | null;
+  wispDispatch: string | null;
+  wispCommandId: string | null;
+  wispUnattendedReason: string | null;
+  /**
+   * W03b (D11): a person can still review it now: `status` (read through
+   * `effectiveIntentStatusSql`, so past its decide-by deadline it reads
+   * `expired`) is pending and some person's request is live by database time
+   * (`liveApprovalRequestSql`, read with the labels, after the intent).
+   */
+  reviewOpen: boolean;
 };
 
 /**
@@ -713,6 +727,16 @@ function toProposal(intent: ProposalIntentRow, extras: ProposalExtras): ConcernP
       watchable: extras.watchable,
     }),
     notRun: state === 'not_run' ? wispNotRunReason(intent.errorCode) : null,
+    // W03b (C8): where a policy-decided Wisp attempt stands; null for any other row.
+    attempt: deriveConcernAttempt({
+      status: intent.status,
+      decidedVia: intent.decidedVia,
+      triggerKind: intent.triggerKind,
+      errorCode: intent.errorCode,
+      wispDispatch: intent.wispDispatch,
+      wispCommandId: intent.wispCommandId,
+      wispUnattendedReason: intent.wispUnattendedReason,
+    }),
   };
 }
 
@@ -740,7 +764,8 @@ function toConcern(
     outcome: c.outcome,
     signature: c.signature,
     childConcernIds: c.childConcernIds ?? [],
-    approvalIntentId: proposal?.state === 'awaiting_approval' ? proposal.intentId : null,
+    // W03b (D11): review is offered only while a person can still decide it.
+    approvalIntentId: proposal?.state === 'awaiting_approval' && shown?.intent.reviewOpen === true ? proposal.intentId : null,
     proposal,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
@@ -818,7 +843,7 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
       .select({
         id: actionIntents.id,
         orgId: actionIntents.orgId,
-        status: actionIntents.status,
+        status: effectiveIntentStatusSql,
         errorCode: actionIntents.errorCode,
         decidedVia: actionIntents.decidedVia,
         decidedByUserId: actionIntents.decidedByUserId,
@@ -828,6 +853,10 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
         createdAt: actionIntents.createdAt,
         wispVerification: actionIntents.wispVerification,
         wispOpKey: actionIntents.wispOpKey,
+        triggerKind: actionIntents.triggerKind,
+        wispDispatch: actionIntents.wispDispatch,
+        wispCommandId: actionIntents.wispCommandId,
+        wispUnattendedReason: actionIntents.wispUnattendedReason,
         watchState: aiAgentFixWatches.state,
       })
       .from(actionIntents)
@@ -839,7 +868,8 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
     const byId = new Map<string, ProposalIntentRow>();
     const watchStateById = new Map<string, string>();
     for (const { watchState, ...intent } of intentRows) {
-      byId.set(intent.id, intent);
+      // `reviewOpen` is settled by the label read below.
+      byId.set(intent.id, { ...intent, reviewOpen: false });
       if (watchState !== null) watchStateById.set(intent.id, watchState);
     }
     // #12978: each SHOWN intent's action label (wave map C8), only for intents
@@ -849,13 +879,25 @@ async function selectWithRecipient(ceiling: GrantCeiling, where: SQL, limit: num
     // page shows, so the card can never disagree with it. Only an intent with
     // none has its arguments read, to build the label from the stored intent.
     const shownIds = [...new Set(rows.map((row) => shownIntent(row.c, byId)?.id).filter((id): id is string => id !== undefined))];
+    // W03b (D11): the same read says whether any person's request for the
+    // intent is still pending and unexpired by database time
+    // (`liveApprovalRequestSql`); review is offered only then, and only while
+    // the intent itself still reads pending (inside its decide-by deadline).
     const labelRows = shownIds.length === 0 ? [] : await db
-      .selectDistinctOn([approvalRequests.intentId], { intentId: approvalRequests.intentId, actionLabel: approvalRequests.actionLabel })
+      .selectDistinctOn([approvalRequests.intentId], {
+        intentId: approvalRequests.intentId,
+        actionLabel: approvalRequests.actionLabel,
+        live: sql<boolean>`bool_or(${liveApprovalRequestSql}) OVER (PARTITION BY ${approvalRequests.intentId})`,
+      })
       .from(approvalRequests)
       .where(inArray(approvalRequests.intentId, shownIds))
       .orderBy(approvalRequests.intentId, asc(approvalRequests.createdAt));
     const labels = new Map<string, string>();
-    for (const l of labelRows) if (l.intentId && l.actionLabel) labels.set(l.intentId, l.actionLabel);
+    for (const l of labelRows) {
+      if (l.intentId && l.actionLabel) labels.set(l.intentId, l.actionLabel);
+      const intent = l.intentId ? byId.get(l.intentId) : undefined;
+      if (intent && l.live === true && intent.status === 'pending_approval') intent.reviewOpen = true;
+    }
     const unlabelled = shownIds.filter((id) => !labels.has(id));
     // W02 (wave map C8): only a done card shows verification. A done intent
     // written before the keys (no wisp_op_key) has its operation read from its

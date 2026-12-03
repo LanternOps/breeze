@@ -976,7 +976,10 @@ describe('race 6 — two workers racing one claim (R1)', () => {
     const workerB = settle(releaseApprovedIntent(id)).finally(() => { bSettled = true; });
     await waitUntil('worker B waits on A\'s claim', async () => (await waitersBlockedBy(pidA)).length === 1);
     const [bWaiter] = await waitersBlockedBy(pidA);
-    expect(bWaiter!.query, 'B is blocked in its claim CAS').toMatch(/update "action_intents"/i);
+    // W03b (B10): the claim takes the operation lock before its CAS, so B
+    // waits on A's operation lock (held by A's uncommitted claim), not yet on
+    // the row; either way B cannot claim before A commits.
+    expect(bWaiter!.query, 'B is blocked on the operation lock ahead of its claim CAS').toMatch(/pg_advisory_xact_lock\(hashtextextended/i);
     expect(bSettled).toBe(false);
 
     // A reads (stopped → admitted) and commits its claim; B's CAS now loses.

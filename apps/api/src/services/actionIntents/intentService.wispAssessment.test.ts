@@ -511,7 +511,7 @@ describe('createActionIntent — wispAssessment input guards', () => {
     ['an explicit key alongside wispAssessment', agentAuth, { idempotencyKey: 'k' }],
     ['a reason over 200 chars', agentAuth, wisp({ reason: 'x'.repeat(201) })],
     ['an empty reason', agentAuth, wisp({ reason: '' })],
-    ['a level that is not selectable', agentAuth, wisp({ level: 'act_within_policy' })],
+    ['a level that is not built (full_auto)', agentAuth, wisp({ level: 'full_auto' })],
     ['an unknown level', agentAuth, wisp({ level: 'yolo' })],
     ['a negative ordinal', agentAuth, wisp({ ordinal: -1 })],
     ['a fractional ordinal', agentAuth, wisp({ ordinal: 1.5 })],
@@ -572,6 +572,29 @@ describe('createActionIntent — wispAssessment at ask', () => {
     expect(state.approvalInserts.length).toBeGreaterThan(0);
     expect(state.outboxInserts).toEqual([expect.objectContaining({ eventType: 'intent_created' })]);
     expect(mocks.createNotification).toHaveBeenCalled();
+  });
+
+  // #12956 W03b (D2, B1): a level the grant may store is recorded as resolved.
+  // Creation is otherwise the Ask card, unchanged: human_required, approvers
+  // fanned out and notified, intent_created written, no policy attempt.
+  it('Act within policy: recorded as such, and still exactly the Ask card (card first)', async () => {
+    queueAgentContext();
+    mocks.policyDecideEnabled.mockReturnValue(true);
+    const out = await createActionIntent(agentAuth, {
+      ...base,
+      ...wisp({ level: 'act_within_policy', reason: 'grant_live:act_within_policy' }),
+    });
+    expect(out.status).toBe('pending_approval');
+    expect(state.insertedIntents[0]).toMatchObject({
+      triggerKind: 'wisp_assessment',
+      assessmentAutonomy: 'act_within_policy',
+      assessmentAutonomyReason: 'grant_live:act_within_policy',
+      policyDecisionState: 'human_required',
+    });
+    expect(state.approvalInserts.length).toBeGreaterThan(0);
+    expect(state.outboxInserts).toEqual([expect.objectContaining({ eventType: 'intent_created' })]);
+    expect(mocks.createNotification).toHaveBeenCalled();
+    expect(mocks.attemptPolicyDecision).not.toHaveBeenCalled();
   });
 
   it('a concern-less proposal has no trigger key', async () => {

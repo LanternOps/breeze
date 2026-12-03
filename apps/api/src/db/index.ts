@@ -1038,6 +1038,56 @@ export async function withResolvedDbAccessContext<T, R>(
   });
 }
 
+/**
+ * One named read with system visibility, inside a READ ONLY transaction that a
+ * caller's own context opened, on that SAME transaction (so the same
+ * snapshot), then the opener's context again.
+ *
+ * For a report that reads in the caller's context and has a few numbers the
+ * caller's row policy cannot give right (for example approval decisions made
+ * by other people), without a second pooled connection or a second snapshot.
+ * Each use states, at its call site, why the caller's context would give a
+ * wrong answer, and pins its statements to the org the route already checked.
+ *
+ * - Refused unless the transaction is READ ONLY (`transaction_read_only`):
+ *   no write can ever happen under the raised scope.
+ * - Inside it, `getCurrentDbAccessContext()` reads system, so readers that
+ *   join an ambient system context join this one instead of opening their own.
+ * - Statements of the transaction must not run beside `fn` (no Promise.all
+ *   across the boundary): while it runs, every statement on the transaction
+ *   has system visibility.
+ * - The opener's GUCs are written back after `fn`, also when `fn` throws. If
+ *   that write fails the transaction is aborted, so nothing more can run on it.
+ * - Already in system scope: runs `fn` as it is.
+ */
+export async function withSystemReadInReadOnlyTransaction<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  const context = dbContextMetaStorage.getStore();
+  const tx = dbContextStorage.getStore();
+  if (!context || !tx) {
+    throw new Error(`withSystemReadInReadOnlyTransaction(${label}): runs inside a caller's transaction`);
+  }
+  if (context.scope === 'system') return fn();
+  const executor = tx as unknown as GucExecutor;
+  const [row] = Array.from(
+    (await executor.execute(sql`select current_setting('transaction_read_only') as read_only`)) as unknown as Iterable<{ read_only: string }>,
+  );
+  if (row?.read_only !== 'on') {
+    throw new Error(`withSystemReadInReadOnlyTransaction(${label}): the transaction is not READ ONLY`);
+  }
+  const system = systemDbAccessContext(label);
+  await applyAccessContextGucs(executor, system);
+  let result: T;
+  try {
+    result = await dbContextMetaStorage.run(system, fn);
+  } catch (err) {
+    // A failed write-back leaves the transaction aborted: nothing can run on it.
+    await applyAccessContextGucs(executor, context).catch(() => undefined);
+    throw err;
+  }
+  await applyAccessContextGucs(executor, context);
+  return result;
+}
+
 // `PG_UUID_REGEX` is the same shape `breeze_accessible_org_ids()` pre-validates
 // the GUC payload against (migrations/2026-05-18-a) — deliberately the
 // version/variant-agnostic pattern, not the RFC-4122-strict one, so a real org

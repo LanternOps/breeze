@@ -655,6 +655,21 @@ it('self-manages POST /ai/agents/:id/runs and no sibling agent route', () => {
   expect(isSelfManagedDbContextRoute('POST', '/api/v1/ai/fleet-design/runs')).toBe(false);
 });
 
+// #12956 W03b — the Wisp trust and canary reports open their own snapshot; the
+// suspensions page and the acknowledgement keep the ambient request tx.
+it('self-manages the Wisp trust and canary report GETs and no sibling', () => {
+  for (const method of ['GET', 'HEAD']) {
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust')).toBe(true);
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust/')).toBe(true);
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust/canary')).toBe(true);
+    expect(isSelfManagedDbContextRoute(method, '/api/v1/ai/agents/wisp-trust/canary/')).toBe(true);
+  }
+  expect(isSelfManagedDbContextRoute('GET', '/api/v1/ai/agents/wisp-trust/suspensions')).toBe(false);
+  expect(isSelfManagedDbContextRoute('POST', '/api/v1/ai/agents/wisp-trust/acknowledge')).toBe(false);
+  expect(isSelfManagedDbContextRoute('POST', '/api/v1/ai/agents/wisp-trust')).toBe(false);
+  expect(isSelfManagedDbContextRoute('GET', '/api/v1/ai/agents/wisp-trust/canary/extra')).toBe(false);
+});
+
 // #3127 — the four chat message-send routes may settle a turn blocked on
 // approval waits and then wait (bounded) for it to conclude. That wait does no
 // DB work, so it must not run inside a held request transaction: each route

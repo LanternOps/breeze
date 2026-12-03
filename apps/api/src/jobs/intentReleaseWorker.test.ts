@@ -49,6 +49,9 @@ const { schema, dbState, dbMock, intentServiceMock, actorContextMock, tenantStat
     schema: { actionIntentsTbl, approvalRequestsTbl, aiAgentRunsTbl, aiAgentsTbl },
     dbState: {
       selectActionIntentsResults: [] as unknown[][],
+      /** #12956 W03b: the `intent_approved` route read ({ id, decidedVia, triggerKind }),
+       *  its own queue so the release's reads keep theirs. Empty → the generic release. */
+      selectApprovedRouteResults: [] as unknown[][],
       selectApprovalRequestsResults: [] as unknown[][],
       selectAgentRunsResults: [] as unknown[][],
       selectAgentsResults: [] as unknown[][],
@@ -236,10 +239,16 @@ const { schema, dbState, dbMock, intentServiceMock, actorContextMock, tenantStat
 });
 
 vi.mock('../db', () => {
-  const makeSelect = () => vi.fn(() => ({
+  const isApprovedRouteRead = (projection: unknown) =>
+    projection !== null && typeof projection === 'object'
+    && Object.keys(projection).sort().join(',') === 'decidedVia,id,triggerKind';
+  const makeSelect = () => vi.fn((projection?: unknown) => ({
     from: vi.fn((table: unknown) => ({
       where: vi.fn(() => ({
         limit: vi.fn(() => {
+          if (table === schema.actionIntentsTbl && isApprovedRouteRead(projection)) {
+            return Promise.resolve(dbState.selectApprovedRouteResults.shift() ?? []);
+          }
           if (table === schema.actionIntentsTbl) {
             if (dbState.selectActionIntentsNextError) {
               const err = dbState.selectActionIntentsNextError;
@@ -392,6 +401,15 @@ vi.mock('../services/actionIntents/policyDecide', () => {
     PolicyDecisionTransientError,
   };
 });
+// #12956 W03b: the Wisp branch of the intent_created consumer. The decision
+// itself is proven on a live database (wispCardFirst.integration.test.ts);
+// here only the consumer's routing and error handling around it.
+const wispDecisionMock = vi.hoisted(() => ({
+  decideWispUnattended: vi.fn(async (_intentId: string) => 'not_candidate'),
+}));
+vi.mock('../services/wisp/unattendedDecision', () => ({
+  decideWispUnattended: wispDecisionMock.decideWispUnattended,
+}));
 // B-W04 (#6158, D-B29): the MCP-origin release seams. The origin rebuild is
 // covered by mcpPrincipalAuth.test.ts; the lifecycle by mcpTier3Lifecycle.test.ts.
 const mcpReleaseMock = vi.hoisted(() => ({
@@ -715,6 +733,7 @@ const FOUR_EYES_INTENT = {
 
 function resetDbState() {
   dbState.selectActionIntentsResults.length = 0;
+  dbState.selectApprovedRouteResults.length = 0;
   dbState.selectApprovalRequestsResults.length = 0;
   dbState.selectAgentRunsResults.length = 0;
   dbState.selectAgentsResults.length = 0;
@@ -4930,6 +4949,78 @@ describe('processIntentReleaseJob', () => {
   // `attemptPolicyDecision` (that row's `policyDecisionState` is
   // 'human_required', not 'unattempted', so the call would just be a wasted
   // no-op transaction even if it were reached).
+  // #12956 W03b (plan D2, D4; wave map C11): a Wisp proposal's unattended
+  // decision is made here, from the committed row, before the generic
+  // attempt; nothing else about the branch changes.
+  describe('intent_created — the Wisp decision (#12956 W03b)', () => {
+    it('a Wisp row: decideWispUnattended with the intent id, BEFORE attemptPolicyDecision; still a no-op release', async () => {
+      dbState.selectActionIntentsResults.push([{ decidedVia: null, triggerKind: 'wisp_assessment' }]);
+
+      const result = await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' });
+
+      expect(result).toEqual({ released: false });
+      expect(wispDecisionMock.decideWispUnattended).toHaveBeenCalledTimes(1);
+      expect(wispDecisionMock.decideWispUnattended).toHaveBeenCalledWith('intent-1');
+      expect(policyDecideMock.attemptPolicyDecision).toHaveBeenCalledWith('intent-1');
+      expect(wispDecisionMock.decideWispUnattended.mock.invocationCallOrder[0]!)
+        .toBeLessThan(policyDecideMock.attemptPolicyDecision.mock.invocationCallOrder[0]!);
+      expect(intentServiceMock.transitionIntent).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a non-Wisp agent row', { decidedVia: null, triggerKind: 'alert' }],
+      ['a policy-decided row', { decidedVia: 'policy', triggerKind: null }],
+    ])('%s: no Wisp decision, the generic attempt as before', async (_label, row) => {
+      dbState.selectActionIntentsResults.push([row]);
+
+      await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' });
+
+      expect(wispDecisionMock.decideWispUnattended).not.toHaveBeenCalled();
+      expect(policyDecideMock.attemptPolicyDecision).toHaveBeenCalledWith('intent-1');
+    });
+
+    it('a ticket_autonomy row routes to release: no Wisp decision', async () => {
+      dbState.selectActionIntentsResults.push([{ decidedVia: 'ticket_autonomy', triggerKind: null }]);
+      dbState.selectActionIntentsResults.push([{ decidedVia: 'ticket_autonomy' }]);
+      intentServiceMock.transitionIntent.mockResolvedValueOnce(false);
+
+      await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' });
+
+      expect(wispDecisionMock.decideWispUnattended).not.toHaveBeenCalled();
+    });
+
+    it('an unreadable routing row still reaches the Wisp decision (it re-reads the row itself)', async () => {
+      dbState.selectActionIntentsNextError = new Error('connection terminated unexpectedly');
+
+      await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' });
+
+      expect(wispDecisionMock.decideWispUnattended).toHaveBeenCalledWith('intent-1');
+      expect(policyDecideMock.attemptPolicyDecision).toHaveBeenCalledWith('intent-1');
+    });
+
+    it('a PolicyDecisionTransientError from the decision is rethrown for a BullMQ retry; the generic attempt is not reached', async () => {
+      dbState.selectActionIntentsResults.push([{ decidedVia: null, triggerKind: 'wisp_assessment' }]);
+      const transientErr = new PolicyDecisionTransientError('intent-1', new Error('read fault'));
+      wispDecisionMock.decideWispUnattended.mockRejectedValueOnce(transientErr);
+
+      await expect(
+        processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' }),
+      ).rejects.toBe(transientErr);
+      expect(policyDecideMock.attemptPolicyDecision).not.toHaveBeenCalled();
+    });
+
+    it('any other error from the decision is logged and captured; the job continues to the generic attempt', async () => {
+      dbState.selectActionIntentsResults.push([{ decidedVia: null, triggerKind: 'wisp_assessment' }]);
+      wispDecisionMock.decideWispUnattended.mockRejectedValueOnce(new Error('unexpected'));
+
+      await expect(
+        processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' }),
+      ).resolves.toEqual({ released: false });
+      expect(sentryMock.captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'unexpected' }));
+      expect(policyDecideMock.attemptPolicyDecision).toHaveBeenCalledWith('intent-1');
+    });
+  });
+
   describe('intent_created — ticket_autonomy recovery (P2-4 Task A3, #4191)', () => {
     it('routes a ticket_autonomy-decided row straight to release, never attemptPolicyDecision', async () => {
       dbState.selectActionIntentsResults.push([{ decidedVia: 'ticket_autonomy' }]);
@@ -5263,7 +5354,7 @@ describe('processIntentReleaseJob', () => {
     async (eventType) => {
       dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'rejected' }]);
       await processIntentReleaseJob({ intentId: 'intent-1', eventType });
-      // completed / failed read no intent row: drop it so it cannot leak into the next test.
+      // Drop any unread row so it cannot leak into the next test.
       dbState.selectActionIntentsResults.length = 0;
       expect(settlementMock.settleApprovalParkedRunForIntent).toHaveBeenCalledWith('intent-1');
     },

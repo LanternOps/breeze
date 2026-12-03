@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
+import type { WispAcknowledgeKind } from '@breeze/shared';
 import { getRedis } from './redis';
 
 /**
@@ -761,10 +762,14 @@ export function wispGrantResourceDigest(input: {
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
-/** One adverse Wisp attempt exactly as the acknowledgement page showed it. */
+/**
+ * One Wisp attempt exactly as the acknowledgement page showed it: adverse
+ * (`failed`, `did_not_hold`) or, from W03b, `unconfirmed` (a policy-authorised
+ * attempt that could not be confirmed).
+ */
 export interface WispAcknowledgeResourceAttempt {
   intentId: string;
-  kind: 'failed' | 'did_not_hold';
+  kind: WispAcknowledgeKind;
   /** The wire text of the adverse time (UTC, microseconds), hashed as given. */
   adverseAt: string;
 }

@@ -696,6 +696,18 @@ export interface AiAgentActAssets {
    * "authorizes nothing" (`?? []`), never throw on its absence.
    */
   supervisedActionKeys?: string[];
+  /**
+   * W03b (C6): whether Wisp may restart services unattended for orgs under
+   * this policy. Effective value = partner AND org; absent = off. Separate
+   * from `mode` and `supervisedActionKeys`: it never widens either.
+   */
+  wispActAllowed?: boolean;
+  /**
+   * W03b (C6): the literal service names Wisp may restart unattended.
+   * Effective value = the intersection of the partner and org lists; absent =
+   * empty (nothing). Separate from `mode` and `supervisedActionKeys`.
+   */
+  wispRestartServiceNames?: string[];
 }
 
 /** The policy fields that the resolver merges (everything on ai_agents that governs a run). */

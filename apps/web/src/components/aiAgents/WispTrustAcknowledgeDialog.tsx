@@ -15,7 +15,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import type { WispAcknowledgeAttempt, WispAcknowledgeResponse, WispAdverseAttemptDto } from '@breeze/shared';
+import type { WispAcknowledgeAttempt, WispAcknowledgeResponse } from '@breeze/shared';
+import type { ParsedWispAttempt } from '@/lib/wispTrustReport';
 import { Dialog } from '@/components/shared/Dialog';
 import type { ReauthTier } from '@/components/settings/StepUpPrompt';
 import { mintStepUpGrant, StepUpMintError, type StepUpReauth } from '@/lib/mfaStepUp';
@@ -45,9 +46,9 @@ export interface WispTrustAcknowledgeDialogProps {
   /** The kind of fix, in words. */
   opLabel: string;
   /** Exactly the attempts the person ticked, as the server sent them. */
-  attempts: WispAdverseAttemptDto[];
+  attempts: ParsedWispAttempt[];
   /** The section's own sentence for an attempt, so the dialog repeats what the list said. */
-  describe: (attempt: WispAdverseAttemptDto) => string;
+  describe: (attempt: ParsedWispAttempt) => string;
   onClose(): void;
   /** The list is no longer as shown; the caller re-reads it. */
   onChanged(): void;

@@ -49,9 +49,9 @@ import { and, eq } from 'drizzle-orm';
 import {
   AI_AGENT_LIMIT_DEFAULTS,
   CONCERN_PATTERN_EVIDENCE_KEY,
-  isSelectableAssessmentAutonomyLevel,
+  isBuiltAssessmentAutonomyLevel,
   type AssessmentAutonomyLevel,
-  type SelectableAssessmentAutonomyLevel,
+  type BuiltAssessmentAutonomyLevel,
   type WispProposalRefusalCode,
   CONCERN_SUMMARY_MAX,
   normalizeConcernPattern,
@@ -62,6 +62,7 @@ import {
   type RaiseConcernInput,
   type UpdateConcernInput,
 } from '@breeze/shared';
+import { wispActingAvailable } from '../../config/env';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
 import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
@@ -163,6 +164,8 @@ type Applier = {
   /** Concerns already stamped with this run id by an update — the final touch skips them. */
   touched: Set<string>;
   now: Date;
+  /** W03b (D2): cards this run minted that Wisp may act on, by intent id → the nudge's text. */
+  candidateNudges: Map<string, string>;
 };
 
 /** A model-named concern, re-read under the ceiling and pinned to the run's org + partner; null = refuse. */
@@ -288,7 +291,7 @@ async function applyNudges(ap: Applier, nudges: NudgeInput[]): Promise<void> {
         category: 'wisp_nudge',
         kind: 'concern',
         title: 'Wisp: ' + c.summary.slice(0, 80),
-        body: nudge.nextStep,
+        body: (approvalIntentId && ap.candidateNudges.get(approvalIntentId)) || nudge.nextStep,
         deepLink: mobileDeepLink(ap.a.threadId, c.id),
         concernId: c.id,
         approvalIntentId,
@@ -301,11 +304,22 @@ async function applyNudges(ap: Applier, nudges: NudgeInput[]): Promise<void> {
 }
 
 /**
- * A selectable level for `createActionIntent`. The resolver already clamps to
- * the built levels; anything else fails closed to Record only.
+ * The level recorded on the proposal: any level a grant may store. The
+ * resolver already clamps to the built levels; anything else fails closed to
+ * Record only. W03b (#12956, D2): an `act_within_policy` resolution is
+ * recorded as such, because the creation event's consumer decides from the
+ * recorded level.
  */
-function selectableLevel(level: AssessmentAutonomyLevel): SelectableAssessmentAutonomyLevel {
-  return isSelectableAssessmentAutonomyLevel(level) ? level : 'record_only';
+function builtLevel(level: AssessmentAutonomyLevel): BuiltAssessmentAutonomyLevel {
+  return isBuiltAssessmentAutonomyLevel(level) ? level : 'record_only';
+}
+
+/** The one operation Wisp may run itself under policy (W03b, D2). */
+const UNATTENDED_CANDIDATE_OP_KEY = 'manage_services:restart';
+
+/** W03b (D2): the nudge for a card Wisp may act on itself. */
+function candidateNudgeText(serviceName: string, deviceName: string): string {
+  return `Wisp proposes restarting ${serviceName} on ${deviceName}. Under your policy Wisp may do it itself; the card will say.`;
 }
 
 async function applyProposals(ap: Applier, proposals: ProposeActionInput[]): Promise<void> {
@@ -349,6 +363,8 @@ async function applyProposal(
     admitted,
     live,
     opKey: canonicalPolicyKey(proposal.toolName, proposal.input),
+    // W03b (#12956, D13): read per proposal, keyed on the run's org.
+    actingAvailable: wispActingAvailable(run.orgId),
   }));
 
   let concern: Concern | null = null;
@@ -386,7 +402,7 @@ async function applyProposal(
       reason,
       tier,
       refusal,
-      level: selectableLevel(resolution.level),
+      level: builtLevel(resolution.level),
       levelReason: resolution.reason,
       concernId: concern?.id ?? null,
       target,
@@ -465,7 +481,7 @@ async function applyProposal(
       // The trigger, the (run, ordinal) key and "closed at insert" are all
       // derived from this one input; never pass `trigger` or `idempotencyKey`.
       wispAssessment: {
-        level: selectableLevel(resolution.level),
+        level: builtLevel(resolution.level),
         reason: resolution.reason,
         ordinal,
         concernId: concern?.id ?? null,
@@ -493,7 +509,17 @@ async function applyProposal(
   // other status (an approved row, a Record-only row, a no-eligible-approvers
   // cancel, a replayed closed row) is a real record of the proposal but not a
   // card: it is linked, never counted.
-  if (intent.status === 'pending_approval') ap.result.intentIds.push(intent.id);
+  if (intent.status === 'pending_approval') {
+    ap.result.intentIds.push(intent.id);
+    // W03b (D2): a restart card recorded at Act within policy may be handled
+    // by Wisp itself; a nudge carrying it says so.
+    const opKey = canonicalPolicyKey(proposal.toolName, proposal.input);
+    const serviceName = proposal.input.serviceName;
+    if (builtLevel(resolution.level) === 'act_within_policy' && opKey === UNATTENDED_CANDIDATE_OP_KEY
+      && target && typeof serviceName === 'string') {
+      ap.candidateNudges.set(intent.id, candidateNudgeText(serviceName, target.displayName));
+    }
+  }
   await link(intent.id);
 }
 
@@ -668,7 +694,7 @@ export async function finalizeAssessment(ctx: RunContext, result: LoopResult): P
     for (let i = 0; i < n; i += 1) skipped.push(blocked ?? 'grant_inactive');
   } else {
     if (modelCalls > 0) {
-      const ap: Applier = { ctx, a, grantId, result, ceiling, skipped, item, touched, now: new Date() };
+      const ap: Applier = { ctx, a, grantId, result, ceiling, skipped, item, touched, now: new Date(), candidateNudges: new Map() };
       await applyRaises(ap, calls.concernsRaised);
       await applyUpdates(ap, calls.concernsUpdated);
       // Proposals BEFORE nudges (deliberate departure from the plan's step
