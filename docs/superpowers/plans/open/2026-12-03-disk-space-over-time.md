@@ -67,7 +67,7 @@ Newest committed migration on 2026-12-03: `2027-02-02-160500-action-intents-wisp
 Proposed names, to be re-checked against `origin/main` when each wave starts and again before its PR is
 enqueued (a migration merged in between must not sort after ours; `apps/api/migrations/README.md` rule 3):
 
-- W01a: `2027-02-03-100000-device-volume-history.sql` (creates both tables; writes no rows).
+- W01a: `2027-02-03-110000-device-volume-history.sql` (creates both tables; writes no rows).
 - W03a: one file adding the forecast columns and index to `device_volumes`.
 - W04: one file if the `monitor_kind` enum needs a value.
 
