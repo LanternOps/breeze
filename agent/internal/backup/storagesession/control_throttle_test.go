@@ -47,14 +47,25 @@ func TestThrottleBudgetCountsWallClockNotConcurrentCallers(t *testing.T) {
 func TestThrottleBudgetChargesTheUnionOfWaits(t *testing.T) {
 	clock := &fakeClock{now: time.Now()}
 	c := &sessionControl{now: clock.Now}
-	for _, step := range []time.Duration{0, 30 * time.Second, 170 * time.Second} {
-		clock.Advance(step)
-		if _, err := c.throttleWait(throttleTestWait, 0); err != nil {
+	waits := []struct {
+		at, retryAfter time.Duration
+	}{
+		{0, throttleTestWait},
+		{30 * time.Second, throttleTestWait},
+		{40 * time.Second, 0}, // a backoff of at most 1.5s, inside [30,90]
+		{80 * time.Second, throttleTestWait},
+		{200 * time.Second, throttleTestWait},
+	}
+	start := clock.Now()
+	for _, w := range waits {
+		clock.Advance(start.Add(w.at).Sub(clock.Now()))
+		if _, err := c.throttleWait(w.retryAfter, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// [0,60] and [30,90] overlap into 90s; [200,260] adds 60s.
-	if want := 150 * time.Second; c.throttleWaited != want {
+	// [0,60], [30,90], [40,41.5] and [80,140] overlap into 140s; [200,260]
+	// adds 60s. The short wait must not pull the end back from 90s.
+	if want := 200 * time.Second; c.throttleWaited != want {
 		t.Fatalf("charged %s, want %s", c.throttleWaited, want)
 	}
 }
