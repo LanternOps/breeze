@@ -50,11 +50,11 @@ Re-read on `main` @ `af540938b`. Paths are relative to `apps/api/src/` unless th
 
 | # | Fact | Evidence |
 |---|---|---|
-| F1 | Every `/users` route except the self-service allowlist refuses a partner caller whose `partner_users.orgAccess` is not `'all'`. The router skips the check when `auth.accessibleOrgIds` is not an array. | `routes/users.ts:64-115`; `services/userDirectory.ts:50-64` |
+| F1 | Every `/users` route except the self-service allowlist refuses a partner caller whose `partner_users.orgAccess` is not `'all'`. The router skips the check when `auth.accessibleOrgIds` is not an array. | `routes/users.ts:64-114`; `services/userDirectory.ts:50-64` |
 | F2 | The identity AI tools (`list_users`, `get_user`, `list_roles`) are read-only. They call `*ForCaller` functions that apply the same gate, without the skip. | `services/aiToolsIdentityReads.ts:1-12`; `services/userDirectory.ts:66-85,297-310`; `services/roleDirectory.ts:48-60` |
 | F3 | `/roles` has its own full-partner gate (`canManagePartnerWidePolicies`). A full-partner caller can already create and manage one org's roles by naming the org (`?orgId=` / `body.orgId`), checked by `canAccessOrg` and excluding the hidden `quick_support` org. | `routes/roles.ts:41-56`; `services/roleDirectory.ts:62-91,105-150` |
-| F4 | The invite takes its scope from the caller's token. A partner token always creates a `partner_users` row with a partner-scope role. | `routes/users.ts:1405-1444,1613-1636`; `services/roleAssignment.ts:55-65` |
-| F5 | The org-scope invite path locks the **inviter's own** `organization_users` row to bound the invitee's sites. An inviter without a membership in that org gets `403 Current organization membership required`. A partner caller has no such row, so the existing path can't be reused as is. | `routes/users.ts:1520-1527`; `services/organizationMembershipDelegation.ts:19-35` |
+| F4 | The invite takes its scope from the caller's token. A partner token always creates a `partner_users` row with a partner-scope role. | `routes/users.ts:1406-1444,1614-1637`; `services/roleAssignment.ts:55-65` |
+| F5 | The org-scope invite path locks the **inviter's own** `organization_users` row to bound the invitee's sites. An inviter without a membership in that org gets `403 Current organization membership required`. A partner caller has no such row, so the existing path can't be reused as is. | `routes/users.ts:1517-1528`; `services/organizationMembershipDelegation.ts:19-35` |
 | F6 | `getScopedRole` returns any `isSystem` row whose `scope` matches, with no partner/org check. Otherwise it requires an exact partner/org match. | `services/roleAssignment.ts:67-100` |
 | F7 | The seed creates system roles with `partner_id` and `org_id` NULL. The only per-partner system row created in code is a partner-scope `Partner Admin` at partner signup. Custom roles created through `/roles` at org scope carry `org_id` and a NULL `partner_id`. No code path on main creates an org-scope system row bound to a partner. | `db/seed.ts:350-356,436-440,1111-1120`; `services/partnerCreate.ts:116-128`; `routes/roles.ts:498-522` |
 | F8 | The roles SELECT policy shows a row when the caller can reach its `partner_id` or `org_id`, or when it is a global system row. A system-context transaction sees every row. | `migrations/2026-04-11-roles-rls-fix.sql:40-46` |
@@ -62,14 +62,14 @@ Re-read on `main` @ `af540938b`. Paths are relative to `apps/api/src/` unless th
 | F10 | Under `requirePermission`, a partner token resolves the caller's partner membership (`auth.orgId` is NULL on a partner token), so the ceiling and rank checks compare the partner role's grants against the org role. | `middleware/auth.ts:1073-1112`; `services/permissions.ts:287-322`; `routes/auth/helpers.ts:1783-1795` |
 | F11 | Login checks `partner_users` first. It then checks `organization_users` with `.limit(1)` and no `ORDER BY`, so a user with two org memberships lands in either one. | `routes/auth/helpers.ts:1757-1830` |
 | F12 | `users.org_id` is single-valued, NULL for partner staff, and may hold the MSP's internal org. A composite FK ties `(org_id, partner_id)` to the org's partner. Several readers treat `org_id IS NULL` as "partner staff": the partner SSO mint gate, partner-staff inbound email, and the platform-admin bootstrap. | `db/schema/users.ts:20-28`; `routes/sso.ts:3749-3758`; `services/inboundEmail/inboundEmailService.ts:816-826`; `services/platformAdminBootstrap.ts:39` |
-| F13 | Role change and membership removal run in one system-context transaction: membership write, `advanceUserEpochs({ auth })` (removal also bumps `mfa`), and `revokeAllRefreshFamilies`. Removal also cancels a pending email change and neutralizes an orphaned account. After commit: `runPostCommitCleanup` (Redis token cutoff, permission-cache clear, OAuth artifact revocation) and remote-session teardown; removal also sweeps pending factor artifacts. | `routes/users.ts:2018-2119,2121-2185,2365-2405,2518`; `services/authLifecycle.ts:66-110,140,206-248` |
-| F13a | A write to `partner_users` or `organization_users` fires an `AFTER` trigger that updates the member's `users` row (permissions epoch). So every membership writer locks the membership row first and the `users` row second. That covers role change, removal, the org-access PATCH and admin MFA reset (its `lockTarget` locks the membership `FOR UPDATE` before the user row). | `migrations/2026-08-06-b-live-authorization.sql:56-121`; `routes/users.ts:2020-2045,2088-2100,2270-2280`; `services/mfaFactorReset.ts:135-172` |
+| F13 | Role change and membership removal run in one system-context transaction: membership write, `advanceUserEpochs({ auth })` (removal also bumps `mfa`), and `revokeAllRefreshFamilies`. Removal also cancels a pending email change and neutralizes an orphaned account. After commit: `runPostCommitCleanup` (Redis token cutoff, permission-cache clear, OAuth artifact revocation) and remote-session teardown; removal also sweeps pending factor artifacts. | `routes/users.ts:2019-2120,2122-2186,2365-2405,2519`; `services/authLifecycle.ts:66-110,140,206-248` |
+| F13a | A write to `partner_users` or `organization_users` fires an `AFTER` trigger that updates the member's `users` row (permissions epoch). So every membership writer locks the membership row first and the `users` row second. That covers role change, removal, the org-access PATCH and admin MFA reset (its `lockTarget` locks the membership `FOR UPDATE` before the user row). | `migrations/2026-08-06-b-live-authorization.sql:56-121`; `routes/users.ts:2026-2046,2097-2114,2272-2288`; `services/mfaFactorReset.ts:135-172` |
 | F14 | `routes/users.ts` mounts `authMiddleware`, which only accepts Breeze session access JWTs and always sets `principal: { kind: 'user_session' }`. API keys, service-principal keys and MCP OAuth grants authenticate elsewhere. `requireMfa()` refuses automation principals, and admits any other context when `ENABLE_2FA` is off. `requireInteractiveSession()` refuses every non-session principal regardless of MFA configuration. | `middleware/auth.ts:100-122,652-675,904,1142-1184` |
-| F15 | Partner service principals live on `/partner-api`. No `users:*` scope exists in their registry. | `packages/shared/src/constants/partnerServicePrincipalScopes.ts`; `index.ts:978` |
+| F15 | Partner service principals live on `/partner-api`. No `users:*` scope exists in their registry. | `packages/shared/src/constants/partnerServicePrincipalScopes.ts`; `index.ts:979` |
 | F16 | A service principal's keys work only while its owner (`created_by`) is an active member of the partner, on a partner role with `orgAccess: 'all'` that still backs the key's scopes (#11815). Issuing or rotating a key, re-enabling the principal and widening it are owner-only. Any full-partner admin can disable it, trim it or revoke a key. There is no route that deletes a principal or transfers its ownership. | `services/partnerServicePrincipalOwnerAuthority.ts:46-62`; `routes/partnerServicePrincipals.ts:200-223,416-470,591` |
 | F17 | A human API key is re-checked on every request against its creator's **live** permissions on the key's org (org axis, then the org's partner). It is all or nothing: if the creator's current role no longer backs every stored scope, the key answers `401`. The creator's `credential_epoch`/`mfa_epoch` are checked, not `auth_epoch` (#7489). | `middleware/apiKeyAuth.ts:205-275`; `services/apiKeyAuthorization.ts:88-102` |
-| F18 | Step-up primitive: `StepUpOperation` union, single-use grants bound to `{ userId, operation, authEpoch, mfaEpoch, sid, resourceDigest }`, TTL 300 s. Device move-org is the precedent for a cross-tenant move: `requireInteractiveSession` → permissions → `requireMfa`, grant validated before the transaction, then `lockActorAssurance` and consumption inside it, with `stepUp: 'grant' \| 'disabled_2fa'` in the audit. | `services/mfaStepUpGrant.ts:37-75,187-262,388-401`; `routes/auth/schemas.ts:166-196`; `services/stepUpActorAssurance.ts:27-44`; `routes/devices/moveOrg.ts:100-104,220-240`; `services/deviceOrgMove/moveDeviceOrgInTransaction.ts:240-249`; `docs/superpowers/specs/2026-09-18-device-move-org-step-up-design.md` |
-| F19 | User audit rows go through `writeUserAudit`. Its `orgId` is the target org at org scope and `auth.orgId` (NULL) at partner scope. It never passes `partnerId`. `createAuditLog` keeps `partnerId` only when `orgId` is NULL. So partner-axis `user.*` rows are written with both NULL. | `routes/users.ts:312-317,477-503`; `services/auditService.ts:10-19,98` |
+| F18 | Step-up primitive: `StepUpOperation` union, single-use grants bound to `{ userId, operation, authEpoch, mfaEpoch, sid, resourceDigest }`, TTL 300 s. Device move-org is the precedent for a cross-tenant move: `requireInteractiveSession` → permissions → `requireMfa`, grant validated before the transaction, then `lockActorAssurance` and consumption inside it, with `stepUp: 'grant' \| 'disabled_2fa'` in the audit. | `services/mfaStepUpGrant.ts:38-200,202-264,403-416`; `routes/auth/schemas.ts:167-206`; `services/stepUpActorAssurance.ts:27-44`; `routes/devices/moveOrg.ts:100-104,220-240`; `services/deviceOrgMove/moveDeviceOrgInTransaction.ts:240-249`; `docs/superpowers/specs/2026-09-18-device-move-org-step-up-design.md` |
+| F19 | User audit rows go through `writeUserAudit`. Its `orgId` is the target org at org scope and `auth.orgId` (NULL) at partner scope. When `orgId` is NULL it passes the caller's `partnerId` (#12995), and `createAuditLog` keeps `partnerId` only when `orgId` is NULL. So partner-axis `user.*` rows carry the partner; rows written before #12995 have both NULL. | `routes/users.ts:312-317,477-504`; `services/auditService.ts:10-19,98` |
 | F19a | For an `orgAccess: 'all'` member, `accessibleOrgIds` (and so `canAccessOrg` and org-axis RLS on the request path) holds only the partner's active and trial, non-deleted orgs. Memberships in a suspended org are invisible to the caller's request context. | `middleware/auth.ts:522-538`; `migrations/0008-tenant-rls.sql:42-52` |
 | F19b | Partner SSO only finds and mints for accounts with `users.org_id IS NULL`. | `routes/sso.ts:3465-3482,3749-3758` |
 | F19c | Org merge and device move-org re-check the assignee of each affected ticket with `revalidateTicketAssignee`. | `services/orgMerge.ts:1579-1581`; `services/deviceOrgMove/moveDeviceOrgInTransaction.ts:1030`; `services/ticketService.ts:663` |
@@ -129,7 +129,7 @@ Implementation:
   which is `FOR UPDATE`. `FOR SHARE` is enough here because this transaction never writes the
   caller's row.
 - Mount: a new `orgUserRoutes` at `api.route('/orgs', orgUserRoutes)`, beside the other
-  `/orgs/:orgId/*` routers (`index.ts:934-945`). The clientAi admin's `GET /orgs/:orgId/users`
+  `/orgs/:orgId/*` routers (`index.ts:935-949`). The clientAi admin's `GET /orgs/:orgId/users`
   lists Entra portal users under the `/client-ai` prefix (`routes/clientAi/adminOrgs.ts:225`), so
   the paths don't collide. The docs name the two apart.
 - **Suspended orgs.** `canAccessOrg` leaves out suspended orgs (F19a), so their members can't be
@@ -158,7 +158,7 @@ Middleware order on every new route: `requireScope('partner')` → `requireInter
 
 - **The org-side routes ask for exactly what their `/users` counterparts ask today.** Invite, role
   change, removal, MFA reset and resend all need a permission plus `requireMfa()`, with no step-up
-  (`routes/users.ts:1405-1408,1732-1735,2121-2124,2205-2208,2322-2325`). Managing an org member from
+  (`routes/users.ts:1406-1409,1733-1736,2122-2125,2206-2209,2323-2326`). Managing an org member from
   the partner side carries no more risk than managing a partner member.
 - **The move gets a step-up grant.** It is a new compound action: it ends a partner identity,
   signs the person out everywhere, and no single call undoes it (D9). It is the same class as
@@ -167,6 +167,15 @@ Middleware order on every new route: `requireScope('partner')` → `requireInter
   the ids with `canonicalId` and sorts `siteIds` (`null` for unrestricted). A grant can't then be
   replayed against another user, org, role or site set. With `ENABLE_2FA` off no grant is required,
   as for device move-org, and the audit records `stepUp: 'disabled_2fa'`.
+- **Registering the operation takes four places, not two.** Besides `StepUpOperation`
+  (`services/mfaStepUpGrant.ts`) and `STEP_UP_OPERATIONS` (`routes/auth/schemas.ts:167`), the
+  resource schema `userMoveOrgStepUpResource` joins the `stepUpResource` union
+  (`routes/auth/schemas.ts:424`), and `user_move_org` gets an entry in `RESOURCE_BOUND_OPERATIONS`
+  (`routes/auth/mfa.ts:1002-1027`), which is what matches a grant request to its resource schema;
+  `POST /mfa/step-up` then gains the `userMoveOrgResourceDigest` branch next to the others. The
+  schema is `.strict()` and goes ahead of the non-strict members of the union, as the Wisp
+  resources do, so a looser member can't match first and strip `roleId` or `siteIds` before the
+  digest.
 - **The move's permissions are never less than doing it in two steps.** Today the same result
   takes `DELETE /users/:id` (`users:delete`) followed by an org invite (`users:invite`). The
   discussion proposed `users:write` + `users:invite`. `users:delete` is the right pair, because the
@@ -227,7 +236,7 @@ kinds for a focused org, mixed with partner roles that the dialog filters out
      `users.org_id` holds a single value (F12). This is stricter than the org-scoped invite, which
      this spec doesn't change;
    - a membership in this org → the existing `409 User already exists in this scope`;
-   - an email held by another tenant → the existing no-signal `201` (`routes/users.ts:1477-1508`).
+   - an email held by another tenant → the existing no-signal `201` (`routes/users.ts:1478-1514`).
    These run **inside** the invite transaction, after the existing `users` row for the email is
    locked `FOR UPDATE`. They read `partner_users` and `organization_users` through a
    system-context read pinned to that `user_id` and to the caller's partner, not through the
@@ -320,7 +329,7 @@ target's `users` row and `refresh_token_families` aren't reachable from the requ
    the lower `user_id` first: the target's `FOR UPDATE`, the caller's `FOR SHARE`. That takes two
    statements, because one `SELECT` can't hold two lock strengths.
    - The target's row must still carry the role that was rank-checked, else `409` retry (the
-     `ScopedMembershipChangedError` pattern, `routes/users.ts:262-300`).
+     `ScopedMembershipChangedError` pattern, `routes/users.ts:262-310`).
    - The caller's row is re-read as in D1.
    - *Why this order:* every existing membership writer locks the membership row first and the
      `users` row second, through the permissions-epoch trigger (F13a). Locking `users` first, as
@@ -375,7 +384,7 @@ the membership, so it survives the move.
 |---|---|
 | Access JWTs | dead: the `auth_epoch` bump plus the Redis cutoff |
 | Refresh families | revoked durably in the transaction (`moved-to-org`) |
-| MCP OAuth grants and tokens | revoked by `runPostCommitCleanup`. The epoch bump also fails `assertLiveOAuthUser` at admission, so a failed post-commit sweep still leaves no usable bearer (`routes/users.ts:2074-2086`) |
+| MCP OAuth grants and tokens | revoked by `runPostCommitCleanup`. The epoch bump also fails `assertLiveOAuthUser` at admission, so a failed post-commit sweep still leaves no usable bearer (`routes/users.ts:2072-2088`) |
 | Outstanding step-up grants | dead: they are bound to `auth_epoch` (F18) |
 | Live remote sessions | torn down after commit. If teardown fails, the epoch-driven lease recheck stays the backstop and it is logged, as for removal |
 | Password, factors, passkeys, avatar, preferences | kept: same `users` row. The person signs in with the same password or passkey and lands in the org. Refusal 9 covers SSO-only accounts |
@@ -410,6 +419,34 @@ staff (F12).
   previous value. Such an account already fails the partner SSO mint gate and partner-staff inbound
   email (F12), so the overwrite repairs a half-state rather than creating one.
 
+**After the move, the account is an invited org member.** It has the same shape as an accepted
+org invite: `users.org_id` = the target org, one `organization_users` row, no `partner_users` row.
+Every later lifecycle event treats it that way:
+
+- **Org delete.** Org erasure deletes the account with the org. `detachSharedIdentitiesFromOrg`
+  keeps only users who still hold a `partner_users` row of the same partner, and a moved account
+  has none (`services/tenantCascade.ts:1775-1857`).
+- **Org merge.** The `users` row is repointed to the surviving org, and its membership is merged
+  into any membership it already has there (`services/orgMergeRegistry.ts:815,844-845`;
+  `services/orgMergeCustomExecutors.ts:1440-1546`).
+- **Partner offboarding.** Token revocation reaches it through its `organization_users` row, like
+  any member of the partner's orgs (`services/tenantLifecycle.ts:445-495`).
+
+**Portal and SSO after the move.**
+
+- **A portal account with the same email** is unaffected. `portal_users` is a separate identity
+  with its own credentials and no unique email, and no invite, login or SSO path matches the two
+  tables by email (`db/schema/portal.ts:133-149`). The person keeps both and signs in to each
+  separately.
+- **An org that enforces SSO** (`sso_providers.enforce_sso`). Password policy follows the
+  resolved scope, and with no `partner_users` row the account resolves to the target org, so
+  password sign-in, password change and reset are refused there (`routes/auth/ssoPolicy.ts:23-59`;
+  `routes/auth/login.ts:444-449`; `routes/auth/password.ts:330`;
+  `services/passwordResetEligibility.ts:173-182`). The org's SSO callback finds the account through its
+  `organization_users` row and starts the link-on-first-login ceremony when it has a password, or
+  links it directly when it has none (`routes/sso.ts:3457-3580`). So the person signs in through
+  the org's provider from then on. The move dialog says so when the target org enforces SSO.
+
 ### D7 — Audit (owner question 5)
 
 | Route | Action | Recorded under | Details added |
@@ -440,9 +477,9 @@ staff (F12).
 - **Revoked API keys** also get one `api_key.revoke` row each, on the key's own org, written after
   commit, with `reason: 'moved-to-org'` and `moveId`. That is the row an org admin already sees
   when a key of theirs is revoked. It names no other org.
-- **The source row passes `partnerId` explicitly.** Today's `writeUserAudit` never does, so
-  partner-axis `user.*` rows are written with no partner attribution (F19, #7696). Fixing that for
-  the existing partner-axis rows is a separate one-line change, proposed as O10.
+- **The source row goes through `writeUserAudit`** like any other partner-axis row. Since #12995
+  it stamps the caller's `partnerId` on a row with no `orgId` (F19), so the source row needs no
+  special handling.
 - **Refused moves write one partner-axis row**, `user.move_to_org.refused`: the target `userId`,
   the `orgId` as requested, the refusal `code`, and whether it came from the pre-checks or the
   locked re-check. It is written through `createAuditLogAsync` after the rollback, so it survives
@@ -465,8 +502,9 @@ staff (F12).
   refusals 4 to 9 with a link to resolve each. It lists the person's API keys on orgs of the
   caller's partner (the same bound as step 10), with name, prefix and org, under a warning that all
   of them will be revoked by the move, and the confirm button names the count. It never shows a key
-  or org of another partner. It warns that the person will be signed out everywhere and will sign in to the org with the
-  same password or passkey. It runs the step-up modal the device move dialog already uses.
+  or org of another partner. It warns that the person will be signed out everywhere and will sign
+  in to the org with the same password or passkey, or, when the target org enforces SSO, through
+  the org's provider (D6). It runs the step-up modal the device move dialog already uses.
 - E2E with `data-testid` only.
 
 ### D9 — Reverse move: deferred
@@ -557,9 +595,6 @@ Three PRs, each two-way (no migration):
 - **B** — D6 move and the `user_move_org` step-up operation, with tests.
 - **C** — D8 web and E2E.
 
-If O10 is accepted, the `writeUserAudit` partner-attribution fix goes in its own PR, independent of
-A to C.
-
 Docs: `apps/docs` user-management pages gain "Invite someone into an organization" and "Move a
 team member into an organization", shipped in the same PRs as the behaviour.
 
@@ -610,8 +645,9 @@ team member into an organization", shipped in the same PRs as the behaviour.
   creator's `users` row.
 - Whether existing deployments hold org-scope system rows bound to a partner, created by code that
   no longer exists. No code on main creates them (F7). D3 refuses them either way.
-- Whether any partner audit reader recovers attribution for today's NULL/NULL partner-axis rows by
-  another route, for example the actor (F19).
+- Whether any partner audit reader recovers attribution for the NULL/NULL partner-axis rows written
+  before #12995, for example by the actor (F19). The move's rows are written after that fix, so
+  this design doesn't depend on it.
 - The web component paths in D8 were located, not read.
 
 ## 11. Owner decisions
@@ -627,7 +663,7 @@ team member into an organization", shipped in the same PRs as the behaviour.
 | O7 | Org invite of an email that belongs to another org of the partner | Refuse with `409`, D4 |
 | O8 | Audit | Reuse the existing action names with `actorScope`; the move writes source and target rows, partner-internal fields on the source row only; refused moves write a partner-axis row, D7 |
 | O9 | Reverse move | Deferred, D9 |
-| O10 | `writeUserAudit` partner attribution for today's partner-axis rows | Fix in a separate PR, D7 |
+| O10 | `writeUserAudit` partner attribution for today's partner-axis rows | Done in #12995; nothing left for this design, D7 |
 | O11 | Org-side routes on a target who also holds a partner membership | Rank-check against the partner role as well, D5 |
 | O12 | Move of an account with no password and no SSO in the target org | Refuse, D6 refusal 9 |
 | O13 | Service principals owned by the person | Disable as the remedy (permanent); ownership transfer is a separate change, D6 |
