@@ -245,7 +245,11 @@ Enforced inside `agent/internal/updater` so every caller (heartbeat upgrade offe
 helper/watchdog upgrades, the watchdog's own channel) inherits it. Under `enforce`:
 
 - A manifest signed only by a deployment key needs an action approval of kind `agent_update` over
-  the artifact SHA-256.
+  the hash of the whole signature-verified release payload plus the companion component manifests.
+  One update installs more than the agent binary: the macOS `.pkg` (`pkgAssetChecksum` in
+  `updater.go`), and `user-helper` and `breeze-backup`, staged by `prefetchUserHelper` /
+  `prefetchBackupHelper` and swapped in by the restart script. The agent recomputes that hash
+  against the approval before it downloads or runs any of these assets.
 - Nothing installs below the bundle's `minAgentVersion`, whoever signed it (closes downgrade to a
   gate-less release, including via `agent_rollback_v1` and the watchdog).
 - The watchdog reads the same pinned state and applies the same check.
