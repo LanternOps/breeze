@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/parked"
 	"github.com/breeze-rmm/agent/pkg/httpguard"
 )
 
@@ -118,6 +119,16 @@ type Shipper struct {
 	// deferLogged is true once the current deferral has been announced on
 	// stderr, so the line is emitted once per deferral, not once per tick.
 	deferLogged bool
+	// parked is the holding-area state (#8318 D-1a): while it reads parked
+	// the loop holds its batch instead of posting it (the server refuses
+	// /logs for a parked device) and ships it once the device is assigned.
+	parked *parked.State
+	// parkedHoldLogged: the current hold has been announced (once).
+	parkedHoldLogged atomic.Bool
+	// chunkParkedRefused: the last shipChunk was refused as parked (403
+	// device_pending_assignment) and dropped nothing; shipBatch puts the
+	// chunk and the rest of the batch back in the buffer.
+	chunkParkedRefused atomic.Bool
 }
 
 // ShipperConfig configures the log shipper.
@@ -147,6 +158,9 @@ type ShipperConfig struct {
 	// every levelOverridePollInterval, so an override outlives a restart and
 	// reaches helper processes (#7416). Empty disables both.
 	LevelOverridePath string
+	// Parked, when set, suspends shipping while the device is parked in its
+	// partner's holding area (#8318 D-1a). Nil ships as before.
+	Parked *parked.State
 }
 
 // NewShipper creates a new log shipper.
@@ -176,6 +190,7 @@ func NewShipper(cfg ShipperConfig) *Shipper {
 		minLevel:     parseLevel(cfg.MinLevel),
 		authMon:      cfg.AuthMonitor,
 		overridePath: cfg.LevelOverridePath,
+		parked:       cfg.Parked,
 	}
 }
 
@@ -303,7 +318,8 @@ func (s *Shipper) Enqueue(entry LogEntry) {
 	case s.buffer <- entry:
 	default:
 		dropped := s.droppedCount.Add(1)
-		if dropped == 1 || dropped%100 == 0 {
+		// While parked the hold line already said later entries are dropped.
+		if (dropped == 1 || dropped%100 == 0) && !s.parked.Parked() {
 			fmt.Fprintf(os.Stderr, "[log-shipper] buffer full, dropped %d log entries\n", dropped)
 		}
 	}
@@ -443,6 +459,8 @@ func (s *Shipper) shipLoop() {
 		if len(batch) >= defaultMaxBatchSize {
 			in = nil
 		}
+		// Closed at the next parked transition; nil (never fires) unwired.
+		parkedChanged := s.parked.Changed()
 
 		select {
 		case <-s.stopChan:
@@ -465,13 +483,28 @@ func (s *Shipper) shipLoop() {
 				}
 			}
 			if len(batch) > 0 {
-				s.shipHeld(batch)
+				if s.parked.Parked() {
+					// The server refuses /logs while parked: drop instead
+					// of posting a doomed request on the way out.
+					s.droppedCount.Add(int64(len(batch)))
+					fmt.Fprintf(os.Stderr, "[log-shipper] device awaiting assignment; dropping %d held entries at shutdown\n", len(batch))
+				} else {
+					s.shipHeld(batch)
+				}
 			}
 			return
 
+		case <-parkedChanged:
+			// Assigned: ship what was held now, not at the next tick.
+			if len(batch) > 0 && !s.holdWhileParked() && !s.shipDeferred() {
+				s.shipHeld(batch)
+				clear(batch)
+				batch = batch[:0]
+			}
+
 		case entry := <-in:
 			batch = append(batch, entry)
-			if len(batch) >= defaultMaxBatchSize && !s.shipDeferred() {
+			if len(batch) >= defaultMaxBatchSize && !s.holdWhileParked() && !s.shipDeferred() {
 				s.shipHeld(batch)
 				// Release strings and field maps before reusing the backing array.
 				// shipBatch has finished; any re-buffered entries are value copies.
@@ -480,7 +513,7 @@ func (s *Shipper) shipLoop() {
 			}
 
 		case <-tick:
-			if len(batch) > 0 && !s.shipDeferred() {
+			if len(batch) > 0 && !s.holdWhileParked() && !s.shipDeferred() {
 				s.shipHeld(batch)
 				clear(batch)
 				batch = batch[:0]
@@ -592,6 +625,23 @@ func (s *Shipper) shipDeferred() bool {
 	return true
 }
 
+// holdWhileParked reports whether the loop must hold its batch because the
+// device is parked (#8318 D-1a). Memory stays bounded the same way as under
+// a Retry-After hold: a full batch stops pulling from the buffer, which then
+// fills and Enqueue drops (and counts) the newest entries. Announced once
+// per hold on stderr; the heartbeat logs the parked state itself.
+func (s *Shipper) holdWhileParked() bool {
+	if !s.parked.Parked() {
+		s.parkedHoldLogged.Store(false)
+		return false
+	}
+	if s.parkedHoldLogged.CompareAndSwap(false, true) {
+		fmt.Fprintf(os.Stderr, "[log-shipper] device awaiting assignment: holding up to %d log entries until it is assigned; later entries are dropped\n",
+			defaultMaxBatchSize+defaultBufferSize)
+	}
+	return true
+}
+
 // shipBatch ships a flushed batch, splitting it into chunks of at most
 // maxEntriesPerShipRequest entries per HTTP request — the API rejects any
 // larger request wholesale (#2397). Each chunk succeeds or fails
@@ -604,42 +654,53 @@ func (s *Shipper) shipDeferred() bool {
 func (s *Shipper) shipBatch(entries []LogEntry) {
 	if s.authMon != nil && s.authMon.ShouldSkip() {
 		// Auth-dead: don't drop entries on the ticker path — re-buffer
-		// them so they ship once auth recovers. On the drain path
-		// (stopChan closed) we must NOT re-buffer, or the drain loop
-		// pulls them right back out and hangs forever. Drop with count
-		// in that case.
-		//
-		// stopChan is checked first (priority select) before attempting
-		// the buffer send, because when both are ready Go picks randomly
-		// and we need shutdown to win deterministically.
-		for i, e := range entries {
-			select {
-			case <-s.stopChan:
-				// Shutting down: drop entries we haven't re-buffered yet.
-				// Entries [0..i-1] are already back in the buffer and will
-				// be handled by the drain path (which also drops when
-				// auth-dead).
-				s.droppedCount.Add(int64(len(entries) - i))
-				return
-			default:
-			}
-			select {
-			case s.buffer <- e:
-			default:
-				s.droppedCount.Add(1)
-			}
-		}
+		// them so they ship once auth recovers (the drain path drops them
+		// with count; see rebuffer).
+		s.rebuffer(entries)
 		return
 	}
 
 	for start := 0; start < len(entries); start += maxEntriesPerShipRequest {
 		end := min(start+maxEntriesPerShipRequest, len(entries))
 		if !s.shipChunk(entries[start:end]) {
+			if s.chunkParkedRefused.Swap(false) {
+				// #8318 D-1a: the first request after the device was parked
+				// learns it from the refusal. Nothing was wrong with these
+				// entries: hold them (from this chunk on) like the rest,
+				// rather than dropping them.
+				s.rebuffer(entries[start:])
+				return
+			}
 			if remaining := len(entries) - end; remaining > 0 {
 				fmt.Fprintf(os.Stderr, "[log-shipper] dropping %d entries in remaining chunks after terminal failure\n", remaining)
 				s.droppedCount.Add(int64(remaining))
 			}
 			return
+		}
+	}
+}
+
+// rebuffer puts entries back in the buffer so they ship later, counting the
+// ones that do not fit as dropped. On the drain path (stopChan closed) it
+// must NOT re-buffer, or the drain loop pulls them right back out and hangs
+// forever: it drops what is left, with count. stopChan is checked first
+// (priority select) before each buffer send, because when both are ready Go
+// picks randomly and shutdown must win deterministically.
+func (s *Shipper) rebuffer(entries []LogEntry) {
+	for i, e := range entries {
+		select {
+		case <-s.stopChan:
+			// Shutting down: drop entries not re-buffered yet. Entries
+			// [0..i-1] are already back in the buffer and will be handled
+			// by the drain path.
+			s.droppedCount.Add(int64(len(entries) - i))
+			return
+		default:
+		}
+		select {
+		case s.buffer <- e:
+		default:
+			s.droppedCount.Add(1)
 		}
 	}
 }
@@ -803,6 +864,13 @@ func (s *Shipper) shipChunk(entries []LogEntry) bool {
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 			resp.Body.Close()
 			cancel()
+			if resp.StatusCode == http.StatusForbidden && parked.IsRefusalBody(body) && s.parked.Parked() {
+				// #8318 D-1a: refused because the device is parked (the
+				// transport has entered the state). Not a failure of these
+				// entries: shipBatch re-buffers them and the loop holds.
+				s.chunkParkedRefused.Store(true)
+				return false
+			}
 			fmt.Fprintf(os.Stderr, "[log-shipper] server returned %d for %d entries: %s\n",
 				resp.StatusCode, len(entries), string(body))
 			s.droppedCount.Add(int64(len(entries)))
