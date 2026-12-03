@@ -629,6 +629,13 @@ export const actionIntents = pgTable(
     wispAdverseIdx: index('action_intents_wisp_adverse_idx')
       .on(table.orgId, table.wispOpKey)
       .where(sql`${table.triggerKind} = 'wisp_assessment' AND ${table.wispAckAt} IS NULL AND (${table.status} = 'failed' OR ${table.wispVerification} = 'did_not_hold')`),
+    // #12956 W03b (plan D12): built CONCURRENTLY by
+    // migrations/2027-02-02-150500-action-intents-wisp-report-owed-idx.sql.
+    // The unattended-report reconciler's keyset page over policy-authorised
+    // Wisp attempts, keyed on its own ORDER BY expression.
+    wispReportOwedIdx: index('action_intents_wisp_report_owed_idx')
+      .on(sql`(COALESCE(${table.statusChangedAt}, ${table.createdAt}))`, table.id)
+      .where(sql`${table.triggerKind} = 'wisp_assessment' AND ${table.decidedVia} = 'policy' AND ${table.wispUnattendedReason} = 'authorized'`),
     // P2-4: composite-FK target for ticket_drafts.intent_id
     // (ticketDrafts.ts) — action_intents had no unique(id, org_id) before
     // this (ai_agent_runs already got one, as a named UNIQUE CONSTRAINT, in

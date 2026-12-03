@@ -880,6 +880,23 @@ describe('the migrations', () => {
     await expectRefused(() => asPerson(w, () => runSql(lateFailureSql(promotionId))), PROMO_OPERATOR_REVOKE);
   });
 
+  it('the report reconciler has its own valid partial index, keyed on its ORDER BY expression', async () => {
+    const rows = await getTestDb().execute(sql`
+      SELECT i.indisvalid AS valid, pg_get_indexdef(i.indexrelid) AS def
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+       WHERE i.indrelid = 'public.action_intents'::regclass
+         AND c.relname = 'action_intents_wisp_report_owed_idx'`);
+    const list = rows as unknown as Array<{ valid: boolean; def: string }>;
+    expect(list).toHaveLength(1);
+    expect(list[0]!.valid).toBe(true);
+    const def = list[0]!.def.replace(/\s+/g, ' ');
+    expect(def).toMatch(/btree \(COALESCE\(status_changed_at, created_at\), id\)/);
+    expect(def).toMatch(/trigger_kind = 'wisp_assessment'/);
+    expect(def).toMatch(/decided_via = 'policy'/);
+    expect(def).toMatch(/wisp_unattended_reason = 'authorized'/);
+  });
+
   it('the Drizzle schema maps the four columns', async () => {
     const w = await seedWorld();
     const { id } = await seedClaimed(w);
