@@ -107,7 +107,10 @@ export default function PolicyFeatureEditor({
   const parentLinkFor = (t: FeatureType) => stableParentLinks.find((l) => l.featureType === t);
   // Closest-wins advisory links. Monitor detection also receives the parent's
   // attachments for cumulative resolution; existingLink still governs saves.
-  const effectiveLinks = [...featureLinks, ...stableParentLinks.filter((link) => !linkFor(link.featureType))];
+  const effectiveLinks = [
+    ...featureLinks,
+    ...stableParentLinks.filter((link) => link.featureType === "software_policy" || !linkFor(link.featureType)),
+  ];
   const Editor = EDITORS[featureType];
   return (
     <Editor

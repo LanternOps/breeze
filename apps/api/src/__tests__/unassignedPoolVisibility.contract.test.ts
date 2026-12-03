@@ -223,8 +223,10 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * 90 → 91 (#12956 W03b): services/wisp/serviceObservation.ts, the unattended
  * restart's "recently observed down" read over the one device the proposal
  * already names (EPHEMERAL_ONLY).
+ * 91 → 92 (#10712): services/softwarePolicyRollout.ts scans ordinary devices
+ * in the selected organization and pairs its ephemeral filter with the parked guard.
  */
-const EPHEMERAL_DISCOVERED_FILES = 91;
+const EPHEMERAL_DISCOVERED_FILES = 92;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Package, ShieldCheck } from "lucide-react";
 import SoftwareInventory from "./SoftwareInventory";
 import ComplianceDashboard from "./ComplianceDashboard";
+import AdditiveSoftwarePolicyRollout from "./AdditiveSoftwarePolicyRollout";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useHashTab } from "@/lib/useHashState";
@@ -26,6 +27,7 @@ export default function SoftwarePage({
   // + external hash changes.
   const [tab, setTab] = useHashTab<Tab>(VALID_TABS, defaultTab);
   const [prefill, setPrefill] = useState<Prefill | null>(null);
+  const [policyGeneration, setPolicyGeneration] = useState(0);
 
   // Reflect the tab in the URL hash so it's deep-linkable and the contextual
   // help button resolves to the right doc (inventory vs. software policies).
@@ -97,7 +99,12 @@ export default function SoftwarePage({
       {tab === "inventory" && (
         <SoftwareInventory onSwitchToPolicies={handleSwitchToPolicies} />
       )}
-      {tab === "policies" && <ComplianceDashboard prefill={prefill} />}
+      {tab === "policies" && (
+        <>
+          <AdditiveSoftwarePolicyRollout onEnabled={() => setPolicyGeneration((value) => value + 1)} />
+          <ComplianceDashboard key={policyGeneration} prefill={prefill} />
+        </>
+      )}
     </div>
   );
 }

@@ -541,12 +541,12 @@ export default function ConfigPolicyDetailPage({
     [policyStatus, reach, childPolicyCount, parentSummary, canOpenParent, mspManaged],
   );
   const handleLinkChanged = useCallback(
-    (link: FeatureLink | null, featureType: FeatureType) => {
+    (link: FeatureLink | null, featureType: FeatureType, removedLinkId?: string) => {
       setFeatureLinks((prev) => {
         if (link === null) {
-          return prev.filter((l) => l.featureType !== featureType);
+          return prev.filter((link) => removedLinkId ? link.id !== removedLinkId : link.featureType !== featureType);
         }
-        const idx = prev.findIndex((l) => l.featureType === featureType);
+        const idx = prev.findIndex((l) => featureType === "software_policy" ? l.id === link.id : l.featureType === featureType);
         if (idx >= 0) {
           const next = [...prev];
           next[idx] = link;

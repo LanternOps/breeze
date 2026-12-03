@@ -45,7 +45,7 @@ const { state, expandMock, resolveSafeMock } = vi.hoisted(() => ({
     competitors: [] as Competitor[],
     /** target id -> devices that target reaches */
     targets: new Map<string, string[]>(),
-    devices: [] as Array<{ id: string; orgId: string; siteId: string | null; orgType?: string }>,
+    devices: [] as Array<{ id: string; orgId: string; siteId: string | null; orgType?: string; additiveSoftwarePoliciesEnabled?: boolean }>,
     refusedGroups: [] as string[],
     competitorLimit: undefined as number | undefined,
     expandedTargets: [] as string[],
@@ -124,7 +124,13 @@ function answer(cols: Record<string, unknown>, table: unknown, where: unknown, j
     const ids = compile(where).params[0] as string[];
     return state.devices
       .filter((d) => ids.includes(d.id))
-      .map((d) => ({ id: d.id, orgId: d.orgId, siteId: d.siteId, orgType: d.orgType ?? 'customer' }));
+      .map((d) => ({
+        id: d.id,
+        orgId: d.orgId,
+        siteId: d.siteId,
+        orgType: d.orgType ?? 'customer',
+        additiveSoftwarePoliciesEnabled: d.additiveSoftwarePoliciesEnabled ?? false,
+      }));
   }
   throw new Error('unexpected table');
 }
@@ -235,6 +241,28 @@ describe('computePolicyPrecedence', () => {
     await expect(computePolicyPrecedence(auth, POLICY)).resolves.toEqual({
       capped: false,
       features: { patch: { reached: 3, outranked: 1 } },
+    });
+  });
+
+  it('counts software overrides only in organizations using single-policy precedence', async () => {
+    base(['patch', 'software_policy']);
+    state.policy = { id: POLICY, orgId: null, partnerId: PARTNER };
+    const otherOrg = 'org-2';
+    seedDevices('d1');
+    state.devices.push({ id: 'd2', orgId: otherOrg, siteId: 'site-2', additiveSoftwarePoliciesEnabled: true });
+    own('partner', PARTNER, ['d1', 'd2']);
+    competitor('policy-legacy', 'organization', ORG, ['d1'], { features: ['patch', 'software_policy'] });
+    competitor('policy-additive', 'organization', otherOrg, ['d2'], {
+      policyOrgId: otherOrg,
+      features: ['patch', 'software_policy'],
+    });
+
+    await expect(computePolicyPrecedence({ ...auth, accessibleOrgIds: [ORG, otherOrg] }, POLICY)).resolves.toEqual({
+      capped: false,
+      features: {
+        patch: { reached: 2, outranked: 2 },
+        software_policy: { reached: 2, outranked: 1 },
+      },
     });
   });
 

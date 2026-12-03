@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (state: { user: null }) => unknown) => selector({ user: null }),
+}));
 const showToast = vi.fn();
 vi.mock("../shared/Toast", () => ({ showToast: (a: unknown) => showToast(a) }));
 

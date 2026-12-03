@@ -73,19 +73,23 @@ function dataSection(): string {
  * #3818). The tests in this file never call that function, so scoping the
  * replay to the data section removes the hazard without weakening coverage.
  */
-async function runMigration() {
-  await getTestDb().execute(sql.raw(dataSection()));
-}
-
-/**
- * Runs SQL as the unprivileged `breeze_app` role — the same non-superuser,
- * non-BYPASSRLS role production uses, so FORCE ROW LEVEL SECURITY actually
- * applies. `SET LOCAL ROLE` reverts when the transaction commits.
- */
-async function runAsAppRole(statements: string) {
+async function runMigration(
+  statements = dataSection(),
+  { asAppRole = false }: { asAppRole?: boolean } = {},
+) {
   await getTestDb().transaction(async (tx) => {
-    await tx.execute(sql.raw('SET LOCAL ROLE breeze_app'));
+    // Restore the historic conflict arbiter while replaying the DML. The
+    // current schema uses partial indexes so configurations can link several
+    // software policies. Creating and dropping this index in one transaction
+    // keeps the shared integration schema intact even if the replay fails.
+    await tx.execute(sql`
+      CREATE UNIQUE INDEX test_alert_rule_ownership_feature_link_unique
+      ON config_policy_feature_links (config_policy_id, feature_type)
+    `);
+    if (asAppRole) await tx.execute(sql`SET LOCAL ROLE breeze_app`);
     await tx.execute(sql.raw(statements));
+    if (asAppRole) await tx.execute(sql`RESET ROLE`);
+    await tx.execute(sql`DROP INDEX test_alert_rule_ownership_feature_link_unique`);
   });
 }
 
@@ -421,7 +425,7 @@ describe('alert-rule ownership consolidation migration (2026-07-30)', () => {
     expect(role!.rolbypassrls, 'breeze_app must not have BYPASSRLS for this test to mean anything').toBe(false);
 
     const seed = await seedScenario();
-    await runAsAppRole(dataSection());
+    await runMigration(dataSection(), { asAppRole: true });
 
     const moved = await rulesForLink(seed.alertLinkAId);
     expect(moved.map((r) => r.id)).toEqual([seed.keepRuleId, seed.metricRuleId, seed.eventRuleId]);
@@ -441,7 +445,7 @@ describe('alert-rule ownership consolidation migration (2026-07-30)', () => {
     // The damning part: this does NOT throw. RLS hides the rows, so the
     // postcondition counts zero and the migration "succeeds" while doing
     // nothing at all.
-    await expect(runAsAppRole(withoutSystemScope)).resolves.toBeUndefined();
+    await expect(runMigration(withoutSystemScope, { asAppRole: true })).resolves.toBeUndefined();
 
     const stranded = await rulesForLink(seed.monitoringLinkAId);
     expect(stranded.map((r) => r.id)).toEqual([seed.metricRuleId, seed.eventRuleId, seed.dupeRuleId]);

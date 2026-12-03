@@ -226,17 +226,27 @@ export async function computePolicyPrecedence(
   // It also says which devices are parked in their partner's holding org: the
   // resolver delivers no MSP-owned policy to those (it drops the device's
   // partner), so an MSP-owned row never decides a feature there.
-  const visible = new Map<string, { orgId: string; siteId: string | null }>();
+  const visible = new Map<string, {
+    orgId: string;
+    siteId: string | null;
+    additiveSoftwarePoliciesEnabled: boolean;
+  }>();
   const parked = new Set<string>();
   if (union.size > 0) {
     const rows = await db
-      .select({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId, orgType: organizations.type })
+      .select({
+        id: devices.id,
+        orgId: devices.orgId,
+        siteId: devices.siteId,
+        orgType: organizations.type,
+        additiveSoftwarePoliciesEnabled: organizations.additiveSoftwarePoliciesEnabled,
+      })
       .from(devices)
       .innerJoin(organizations, eq(devices.orgId, organizations.id))
       .where(sql`${devices.id} = ANY(${uuidArray(union)})`);
     for (const row of rows) {
       if (!callerMaySeeDevice(auth, row.id, row.siteId)) continue;
-      visible.set(row.id, { orgId: row.orgId, siteId: row.siteId });
+      visible.set(row.id, row);
       if (isUnassignedPoolOrgType(row.orgType)) parked.add(row.id);
     }
   }
@@ -353,6 +363,7 @@ export async function computePolicyPrecedence(
       for (const raw of row.featureTypes) {
         if (!featureSet.has(raw)) continue;
         const ft = raw as ConfigFeatureType;
+        if (ft === 'software_policy' && visible.get(deviceId)?.additiveSoftwarePoliciesEnabled) continue;
         const gated = isExecutionGatedFeatureType(ft);
         if (gated && rowRefused) continue;
         const own = gated ? bestOwnUngated.get(deviceId) : bestOwn.get(deviceId);

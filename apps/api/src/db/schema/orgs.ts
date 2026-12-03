@@ -284,6 +284,7 @@ export const organizations = pgTable('organizations', {
   status: orgStatusEnum('status').notNull().default('active'),
   maxDevices: integer('max_devices'),
   settings: jsonb('settings').default({}),
+  additiveSoftwarePoliciesEnabled: boolean('additive_software_policies_enabled').notNull().default(false),
   ssoConfig: jsonb('sso_config'),
   contractStart: timestamp('contract_start'),
   contractEnd: timestamp('contract_end'),

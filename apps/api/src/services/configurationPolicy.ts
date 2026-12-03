@@ -218,6 +218,7 @@ const BREEZE_DEFAULTS_SENTINEL = 'breeze-defaults';
 interface ResolvedFeature {
   featureType: ConfigFeatureType;
   featurePolicyId: string | null;
+  featurePolicyName?: string | null;
   inlineSettings: unknown;
   sourceLevel: ConfigAssignmentLevel | 'default';
   sourceTargetId: string;
@@ -244,6 +245,7 @@ type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0
 export interface EffectiveConfiguration {
   deviceId: string;
   features: Record<string, ResolvedFeature>;
+  softwarePolicies: ResolvedFeature[];
   inheritanceChain: Array<{
     level: ConfigAssignmentLevel | 'default';
     targetId: string;
@@ -2189,9 +2191,9 @@ export async function addFeatureLink(
     // withDbAccessContext transaction, and postgres.js re-throws a raised
     // unique violation at commit time even after it's caught by the caller,
     // turning a mapped 409 back into a raw 500 (see createCatalogItem in
-    // catalogService.ts). `config_feature_links_unique` (config_policy_id,
-    // feature_type) is the only non-PK unique constraint on this table, so a
-    // bare onConflictDoNothing only ever suppresses that duplicate-link case.
+    // catalogService.ts). Partial indexes reject duplicate feature types for
+    // exclusive features and duplicate software-policy references for software.
+    // A bare onConflictDoNothing handles both without aborting the transaction.
     // Callers must treat a null return as "already linked".
     const [link] = await tx
       .insert(configPolicyFeatureLinks)
@@ -3224,7 +3226,11 @@ async function resolveEffectiveConfigWithExecutor(
 
   // 2. Load org for partnerId
   const [orgRow] = await executor
-    .select({ partnerId: organizations.partnerId, type: organizations.type })
+    .select({
+      partnerId: organizations.partnerId,
+      type: organizations.type,
+      additiveSoftwarePoliciesEnabled: organizations.additiveSoftwarePoliciesEnabled,
+    })
     .from(organizations)
     .where(eq(organizations.id, device.orgId))
     .limit(1);
@@ -3233,6 +3239,8 @@ async function resolveEffectiveConfigWithExecutor(
   const org = orgRow && isUnassignedPoolOrgType(orgRow.type)
     ? { partnerId: null as string | null }
     : orgRow;
+
+  const additiveSoftwarePoliciesEnabled = orgRow?.additiveSoftwarePoliciesEnabled === true;
 
   // 3. Load device group memberships
   const groupRows = await executor
@@ -3347,6 +3355,8 @@ async function resolveEffectiveConfigWithExecutor(
       featureLinkId: configPolicyEffectiveFeatureLinks.id,
       featureType: configPolicyEffectiveFeatureLinks.featureType,
       featurePolicyId: configPolicyEffectiveFeatureLinks.featurePolicyId,
+      featurePolicyName: softwarePolicies.name,
+      softwarePolicyActive: softwarePolicies.isActive,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
       inherited: configPolicyEffectiveFeatureLinks.inherited,
       linkSourcePolicyId: configPolicyEffectiveFeatureLinks.sourcePolicyId,
@@ -3367,6 +3377,10 @@ async function resolveEffectiveConfigWithExecutor(
       configPolicyEffectiveFeatureLinks,
       eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
     )
+    .leftJoin(softwarePolicies, and(
+      eq(configPolicyEffectiveFeatureLinks.featureType, 'software_policy'),
+      eq(configPolicyEffectiveFeatureLinks.featurePolicyId, softwarePolicies.id),
+    ))
     .where(and(
       sql`(${sql.join(targetConditions, sql` OR `)})`,
       notInArray(configPolicyEffectiveFeatureLinks.featureType, [...RETIRED_CONFIG_FEATURE_TYPES]),
@@ -3374,7 +3388,11 @@ async function resolveEffectiveConfigWithExecutor(
       // matches all; a set filter gates the assignment to matching devices.
       ...buildRoleOsFilterConditions(device),
     ))
-      .orderBy(configPolicyAssignments.level, configPolicyAssignments.priority, configPolicyAssignments.createdAt);
+      .orderBy(
+        configPolicyAssignments.level, configPolicyAssignments.priority, configPolicyAssignments.createdAt,
+        configPolicyAssignments.id, configPolicyEffectiveFeatureLinks.inherited,
+        configPolicyEffectiveFeatureLinks.createdAt, configPolicyEffectiveFeatureLinks.id,
+      );
 
     // Name the AUTHORING policy for provenance (#5080). A separate lookup rather
     // than a join: it runs only when something is actually inherited, keeps the
@@ -3429,6 +3447,7 @@ async function resolveEffectiveConfigWithExecutor(
 
   // 7. First match per feature type wins
   const features: Record<string, ResolvedFeature> = {};
+  const resolvedSoftwarePolicies: ResolvedFeature[] = [];
   const chainMap = new Map<string, {
     level: ConfigAssignmentLevel;
     targetId: string;
@@ -3440,10 +3459,13 @@ async function resolveEffectiveConfigWithExecutor(
 
   for (const row of sorted) {
     const ft = row.featureType as ConfigFeatureType;
-    if (!features[ft]) {
-      features[ft] = {
+    const additiveSoftware = ft === 'software_policy' && additiveSoftwarePoliciesEnabled;
+    if (additiveSoftware && row.softwarePolicyActive !== true) continue;
+    if (!features[ft] || additiveSoftware) {
+      const resolved: ResolvedFeature = {
         featureType: ft,
         featurePolicyId: row.featurePolicyId,
+        featurePolicyName: row.featurePolicyName,
         inlineSettings: row.inlineSettings,
         sourceLevel: row.assignmentLevel as ConfigAssignmentLevel,
         sourceTargetId: row.assignmentTargetId,
@@ -3456,6 +3478,10 @@ async function resolveEffectiveConfigWithExecutor(
           : null,
         ...(ft === 'security_agents' ? { featureLinkId: row.featureLinkId, managedSoftwarePolicyId: null } : {}),
       };
+      if (!features[ft]) features[ft] = resolved;
+      if (ft === 'software_policy' && row.featurePolicyId && !resolvedSoftwarePolicies.some((entry) => entry.featurePolicyId === row.featurePolicyId)) {
+        resolvedSoftwarePolicies.push(resolved);
+      }
     }
 
     const chainKey = `${row.assignmentLevel}:${row.assignmentTargetId}:${row.policyId}`;
@@ -3529,7 +3555,7 @@ async function resolveEffectiveConfigWithExecutor(
     }
   }
 
-  return { deviceId, features, inheritanceChain };
+  return { deviceId, features, softwarePolicies: resolvedSoftwarePolicies, inheritanceChain };
 }
 
 export async function resolveEffectiveConfig(

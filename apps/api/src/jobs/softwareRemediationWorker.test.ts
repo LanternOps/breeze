@@ -16,6 +16,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getSoftwarePolicyEvaluationRulesForDevice } from '../services/softwarePolicyConflicts';
+vi.mock('../services/softwarePolicyConflicts', () => ({ getSoftwarePolicyEvaluationRulesForDevice: vi.fn(async () => undefined) }));
 
 const { addMock, getJobMock, queueCommandMock, recordDecisionMock, recordPolicyAuditMock } = vi.hoisted(() => ({
   addMock: vi.fn(async (..._args: any[]) => ({ id: 'queued-job-1' })),
@@ -45,7 +47,11 @@ vi.mock('../services/softwarePolicyService', async (orig) => {
   // renamed member fails here rather than silently asserting a stale literal.
   const actual = await orig<typeof import('../services/softwarePolicyService')>();
   return {
+    evaluateSoftwarePolicyAgainstInventory: actual.evaluateSoftwarePolicyAgainstInventory,
     evaluateSoftwarePolicyArming: actual.evaluateSoftwarePolicyArming,
+    getSoftwareInventoryByDeviceIds: actual.getSoftwareInventoryByDeviceIds,
+    isSoftwareRuleBlocked: actual.isSoftwareRuleBlocked,
+    normalizeSoftwarePolicyRules: actual.normalizeSoftwarePolicyRules,
     SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS: actual.SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
     recordSoftwarePolicyAudit: recordPolicyAuditMock,
   };
@@ -125,12 +131,19 @@ const COMPLIANCE_ROW = {
  * Drives db.select() through the worker's fixed call order:
  * policy → device → compliance → in-flight uninstall commands.
  */
-function primeDb(policy: unknown, opts: { compliance?: unknown; consumeResult?: unknown[]; deviceOrgId?: string; partnerId?: string } = {}) {
+function primeDb(policy: unknown, opts: {
+  compliance?: unknown;
+  consumeResult?: unknown[];
+  deviceOrgId?: string;
+  inventory?: unknown[];
+  partnerId?: string;
+} = {}) {
   const results = [
     [policy],
     [{ orgId: opts.deviceOrgId ?? ORG_ID, isEphemeral: false }],
     [opts.compliance ?? COMPLIANCE_ROW],
     ...(opts.partnerId !== undefined ? [[{ partnerId: opts.partnerId }]] : []),
+    ...(opts.inventory ? [opts.inventory] : []),
     [], // readInFlightUninstallKeys
   ];
   let call = 0;
@@ -233,6 +246,23 @@ describe('processRemediateDevice — arming gate for automatic jobs (#3543)', ()
     );
     expect(policyAuditActions()).toContain('remediation_queued');
     expect(policyAuditActions()).not.toContain('remediation_skipped_unarmed');
+  });
+
+  it('skips a queued allowlist uninstall that now matches a peer allow rule', async () => {
+    primeDb(policyRow({ ...ARMED, mode: 'allowlist', rules: { software: [], allowUnknown: false } }), {
+      inventory: [{ deviceId: DEVICE_ID, name: 'Unwanted App', version: '1.0', catalogId: 'peer-app', vendor: null }],
+    });
+    vi.mocked(getSoftwarePolicyEvaluationRulesForDevice).mockResolvedValueOnce({
+      activePolicyIds: [POLICY_ID, 'peer-policy'],
+      peerAllowRules: [{ name: 'Unwanted App', catalogId: 'peer-app' }],
+    });
+
+    const result = await processRemediateDevice({
+      type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto',
+    });
+
+    expect(result.commandsQueued).toBe(0);
+    expect(queueCommandMock).not.toHaveBeenCalled();
   });
 });
 
@@ -674,6 +704,32 @@ describe('processRemediateDeviceInstall — #5505 W03', () => {
       expect(createPolicyDeploymentMock).toHaveBeenCalledTimes(1);
       expect(deliverMock).not.toHaveBeenCalled();
     });
+  });
+
+  it('rechecks blocklists before dispatching a previously queued install', async () => {
+    primeInstallDb(policyRow({ mode: 'allowlist', ...INSTALL_ARMED }));
+    vi.mocked(getSoftwarePolicyEvaluationRulesForDevice).mockResolvedValueOnce({
+      activePolicyIds: [POLICY_ID], blockedRules: [{ name: '*', catalogId: 'cat-1' }],
+    });
+    const result = await processRemediateDeviceInstall(installJob());
+    expect(result.deploymentsCreated).toBe(0);
+    expect(createPolicyDeploymentMock).not.toHaveBeenCalled();
+    expect(recordPolicyAuditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'install_skipped', details: expect.objectContaining({ skipped: expect.arrayContaining([expect.objectContaining({ reason: 'blocked_by_policy' })]) }),
+    }));
+  });
+
+  it('skips a previously queued install after the policy loses its last assignment', async () => {
+    primeInstallDb(policyRow({ mode: 'allowlist', ...INSTALL_ARMED }));
+    vi.mocked(getSoftwarePolicyEvaluationRulesForDevice).mockResolvedValueOnce({ activePolicyIds: [] });
+
+    const result = await processRemediateDeviceInstall(installJob());
+
+    expect(result.deploymentsCreated).toBe(0);
+    expect(createPolicyDeploymentMock).not.toHaveBeenCalled();
+    expect(recordPolicyAuditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'install_skipped', details: expect.objectContaining({ reason: 'no_longer_targeted' }),
+    }));
   });
 
   it('creates a policy-owned deployment for an armed policy and a missing violation', async () => {

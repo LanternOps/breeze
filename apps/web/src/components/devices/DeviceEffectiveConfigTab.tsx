@@ -74,6 +74,7 @@ type AssignmentLevel =
 type ResolvedFeature = {
   featureType: FeatureType;
   featurePolicyId: string | null;
+  featurePolicyName?: string | null;
   inlineSettings: Record<string, unknown> | null;
   sourceLevel: AssignmentLevel;
   sourceTargetId: string;
@@ -103,6 +104,7 @@ type EffectiveConfiguration = {
   deviceId: string;
   features: Record<string, ResolvedFeature>;
   inheritanceChain: InheritanceEntry[];
+  softwarePolicies?: ResolvedFeature[];
   // #12306: who owns each winning and chain policy. Absent from an API a
   // release behind; a policy with no entry is shown without a link.
   policyOwners?: PolicyOwners;
@@ -316,13 +318,16 @@ function chainEntryContributes(
   entry: InheritanceEntry,
   ft: FeatureType,
   features: Record<string, ResolvedFeature>,
+  softwarePolicies?: ResolvedFeature[],
 ): boolean {
-  const winner = features[ft];
-  return (
-    !!winner &&
-    winner.sourcePolicyId === entry.policyId &&
-    winner.sourceLevel === entry.level &&
-    winner.sourceTargetId === entry.targetId
+  const sources = ft === "software_policy" && softwarePolicies?.length
+    ? softwarePolicies
+    : [features[ft]];
+  return sources.some((source) =>
+    source &&
+    source.sourcePolicyId === entry.policyId &&
+    source.sourceLevel === entry.level &&
+    source.sourceTargetId === entry.targetId
   );
 }
 
@@ -497,8 +502,12 @@ export default function DeviceEffectiveConfigTab({
       {/* Enforced feature cards — only features a real assigned policy wins. */}
       {enforcedTypes.length > 0 && (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {enforcedTypes.map((ft) => {
-            const feature = features[ft]!;
+          {enforcedTypes.flatMap((ft) => {
+            if (ft === "software_policy" && data.softwarePolicies?.length) {
+              return data.softwarePolicies.map((feature) => ({ ft, feature }));
+            }
+            return [{ ft, feature: features[ft]! }];
+          }).map(({ ft, feature }) => {
             const { label, Icon } = EFFECTIVE_FEATURE_META[ft];
             const isContainment = ft === "containment";
             // Containment renders its destination list instead of the generic key/value summary.
@@ -513,7 +522,7 @@ export default function DeviceEffectiveConfigTab({
 
             return (
               <div
-                key={ft}
+                key={`${ft}:${feature.sourcePolicyId}:${feature.featurePolicyId ?? "inline"}`}
                 data-testid={isContainment ? "effective-config-containment-card" : undefined}
                 className="rounded-lg border bg-card p-5 shadow-xs"
               >
@@ -522,7 +531,7 @@ export default function DeviceEffectiveConfigTab({
                     <Icon className="h-5 w-5" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <h4 className="font-semibold">{label}</h4>
+                    <h4 className="font-semibold">{ft === "software_policy" ? feature.featurePolicyName ?? label : label}</h4>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {t("deviceEffectiveConfigTab.from")}{" "}
                       {policyName(
@@ -653,7 +662,13 @@ export default function DeviceEffectiveConfigTab({
               </thead>
               <tbody className="divide-y">
                 {assignedChain.map((entry) => {
-                  const losses = lostClauses(entry, features as Partial<Record<FeatureType, ResolvedFeature>>);
+                  const exclusiveFeatures = data.softwarePolicies?.length && chainEntryContributes(entry, "software_policy", features, data.softwarePolicies)
+                    ? entry.featureTypes.filter((ft) => ft !== "software_policy")
+                    : entry.featureTypes;
+                  const losses = lostClauses(
+                    { ...entry, featureTypes: exclusiveFeatures },
+                    features as Partial<Record<FeatureType, ResolvedFeature>>,
+                  );
                   return (
                   <tr
                     key={`${entry.policyId}-${entry.level}-${entry.targetId}`}
@@ -674,7 +689,7 @@ export default function DeviceEffectiveConfigTab({
                       <div className="flex flex-wrap gap-1">
                         {entry.featureTypes.map((ft) => {
                           const label = EFFECTIVE_FEATURE_META[ft]?.label ?? ft;
-                          if (chainEntryContributes(entry, ft, features)) {
+                          if (chainEntryContributes(entry, ft, features, data.softwarePolicies)) {
                             return (
                               <span
                                 key={ft}

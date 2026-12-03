@@ -1206,21 +1206,9 @@ export async function resolveComplianceAssignmentForDevice(
   return { configPolicyId: winner.policyId, configPolicyName: winner.policyName, rules };
 }
 
-/**
- * Resolves the winning software policy ID for a device via config policy hierarchy.
- * Returns the featurePolicyId from the closest config policy assignment, or null.
- */
-export async function resolveSoftwarePolicyForDevice(
-  deviceId: string
-): Promise<string | null> {
-  const winner = await resolveSoftwarePolicyWinnerForDevice(deviceId);
-  return winner?.featurePolicyId ?? null;
-}
-
-/** The assignment that wins a device's `software_policy` hierarchy (#9635). */
+/** The assignment that wins under the original closest-wins rules. */
 export interface SoftwarePolicyWinner {
   featurePolicyId: string | null;
-  /** The ASSIGNED config policy whose assignment won. */
   configPolicyId: string;
   assignmentId: string;
   assignmentLevel: ConfigAssignmentLevel;
@@ -1228,80 +1216,132 @@ export interface SoftwarePolicyWinner {
   assignmentCreatedAt: Date;
 }
 
-/**
- * The whole winning assignment behind {@link resolveSoftwarePolicyForDevice}
- * (same query, same ranking — that function is this one's projection), or
- * null when no software policy reaches the device. #9635 uses it to say which
- * policy and config policy win a device, and whether a new assignment would
- * outrank them ({@link compareByHierarchy}).
- */
-export async function resolveSoftwarePolicyWinnerForDevice(
-  deviceId: string
-): Promise<SoftwarePolicyWinner | null> {
-  const hierarchy = await loadDeviceHierarchy(deviceId);
-  if (!hierarchy) return null;
+export interface DeviceSoftwarePolicyAssignments {
+  legacy: SoftwarePolicyWinner | null;
+  additive: string[];
+  additiveEnabled: boolean;
+}
 
-  const targetConditions = buildTargetConditions(hierarchy);
-  const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
+export function effectiveSoftwarePolicyIds(assignments: DeviceSoftwarePolicyAssignments | undefined): string[] {
+  if (assignments?.additiveEnabled) return assignments.additive;
+  const legacyId = assignments?.legacy?.featurePolicyId;
+  return legacyId ? [legacyId] : [];
+}
 
-  // #2930 — the ownership predicate below admits partner-owned rows; #4673 W01
-  // makes RLS agree via the SELECT-only `*_partner_wide_select` branch keyed on
-  // breeze_current_partner_id(), which W02 populates on agent contexts. So the
-  // PAM UAC elevation decision path resolves this inside the agent request's own
-  // org-scoped context (W03 deleted the system-context escape). Self-tenanted by
-  // this device's own hierarchy on top of RLS.
-  const rows = await db
-    .select({
-      featurePolicyId: configPolicyEffectiveFeatureLinks.featurePolicyId,
-      assignmentLevel: configPolicyAssignments.level,
-      assignmentPriority: configPolicyAssignments.priority,
-      assignmentCreatedAt: configPolicyAssignments.createdAt,
-      assignmentId: configPolicyAssignments.id,
-      configPolicyId: configurationPolicies.id,
-    })
-    .from(configPolicyAssignments)
-    .innerJoin(
-      configurationPolicies,
-      and(
-        eq(configPolicyAssignments.configPolicyId, configurationPolicies.id),
-        eq(configurationPolicies.status, 'active'),
-        policyOwnershipCondition(hierarchy)
-      )
-    )
-    .innerJoin(
-      configPolicyEffectiveFeatureLinks,
-      and(
-        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
-        eq(configPolicyEffectiveFeatureLinks.featureType, 'software_policy')
-      )
-    )
-    .where(and(sql`(${sql.join(targetConditions, sql` OR `)})`, ...roleOsConditions))
-    .orderBy(
-      configPolicyAssignments.level,
-      configPolicyAssignments.priority,
-      configPolicyAssignments.createdAt
-    );
+export async function resolveSoftwarePoliciesForDevice(deviceId: string): Promise<string[]> {
+  return effectiveSoftwarePolicyIds((await resolveSoftwarePolicyAssignmentsForDevices([deviceId])).get(deviceId));
+}
 
-  if (rows.length === 0) return null;
+export async function resolveSoftwarePolicyWinnerForDevice(deviceId: string): Promise<SoftwarePolicyWinner | null> {
+  return (await resolveSoftwarePolicyAssignmentsForDevices([deviceId])).get(deviceId)?.legacy ?? null;
+}
 
-  const winner = sortByHierarchy(rows)[0]!;
-  return {
-    featurePolicyId: winner.featurePolicyId,
-    configPolicyId: winner.configPolicyId,
-    assignmentId: winner.assignmentId,
-    assignmentLevel: winner.assignmentLevel,
-    assignmentPriority: winner.assignmentPriority,
-    assignmentCreatedAt: winner.assignmentCreatedAt,
-  };
+export async function resolveSoftwarePolicyForDevice(deviceId: string): Promise<string | null> {
+  return (await resolveSoftwarePolicyWinnerForDevice(deviceId))?.featurePolicyId ?? null;
+}
+
+export async function resolveSoftwarePoliciesForDevices(deviceIds: readonly string[]): Promise<Map<string, string[]>> {
+  const assignments = await resolveSoftwarePolicyAssignmentsForDevices(deviceIds);
+  return new Map([...assignments].map(([id, entry]) => [id, effectiveSoftwarePolicyIds(entry)]));
 }
 
 /**
- * Resolves the winning peripheral policy ID for a device via the config-policy
- * hierarchy (closest level wins, then assignment priority, then createdAt), or
- * null when no active config policy assigned to the device carries a
- * `peripheral_control` link. Partner-wide config policies resolve through the
- * device org's partner (policyOwnershipCondition). #9619.
+ * Read both evaluation modes under the caller's RLS context, with one query per
+ * chunk. Legacy evaluation picks the first assignment and prefers its own link
+ * to an inherited one, even if the winning reference is null or inactive.
+ * Additive evaluation uses only active policies reached through config links.
  */
+export async function resolveSoftwarePolicyAssignmentsForDevices(
+  deviceIds: readonly string[],
+): Promise<Map<string, DeviceSoftwarePolicyAssignments>> {
+  const result = new Map<string, DeviceSoftwarePolicyAssignments>();
+  const unique = [...new Set(deviceIds)];
+  const chunkSize = 500;
+  for (let offset = 0; offset < unique.length; offset += chunkSize) {
+    const rows = await db.select({
+      deviceId: devices.id,
+      additiveEnabled: organizations.additiveSoftwarePoliciesEnabled,
+      assignmentId: configPolicyAssignments.id,
+      assignmentLevel: configPolicyAssignments.level,
+      assignmentPriority: configPolicyAssignments.priority,
+      assignmentCreatedAt: configPolicyAssignments.createdAt,
+      configPolicyId: configurationPolicies.id,
+      featurePolicyId: configPolicyEffectiveFeatureLinks.featurePolicyId,
+      linkId: configPolicyEffectiveFeatureLinks.id,
+      active: softwarePolicies.isActive,
+    })
+      .from(devices)
+      .leftJoin(organizations, eq(organizations.id, devices.orgId))
+      .leftJoin(configPolicyAssignments, and(
+        or(
+          and(eq(configPolicyAssignments.level, 'device'), eq(configPolicyAssignments.targetId, devices.id)),
+          and(eq(configPolicyAssignments.level, 'site'), eq(configPolicyAssignments.targetId, devices.siteId)),
+          and(eq(configPolicyAssignments.level, 'organization'), eq(configPolicyAssignments.targetId, devices.orgId)),
+          and(eq(configPolicyAssignments.level, 'partner'), eq(configPolicyAssignments.targetId, organizations.partnerId),
+            ne(organizations.type, 'unassigned_pool')),
+          and(eq(configPolicyAssignments.level, 'device_group'), sql`exists (
+            select 1 from ${deviceGroupMemberships}
+             where ${deviceGroupMemberships.deviceId} = ${devices.id}
+               and ${deviceGroupMemberships.groupId} = ${configPolicyAssignments.targetId}
+          )`),
+        ),
+        sql`(${configPolicyAssignments.roleFilter} is null or ${devices.deviceRole}::text = any(${configPolicyAssignments.roleFilter}))`,
+        sql`(${configPolicyAssignments.osFilter} is null or ${devices.osType}::text = any(${configPolicyAssignments.osFilter}))`,
+      ))
+      .leftJoin(configurationPolicies, and(
+        eq(configPolicyAssignments.configPolicyId, configurationPolicies.id),
+        eq(configurationPolicies.status, 'active'),
+        or(
+          eq(configurationPolicies.orgId, devices.orgId),
+          and(isNull(configurationPolicies.orgId), eq(configurationPolicies.partnerId, organizations.partnerId),
+            ne(organizations.type, 'unassigned_pool')),
+        ),
+      ))
+      .leftJoin(configPolicyEffectiveFeatureLinks, and(
+        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
+        eq(configPolicyEffectiveFeatureLinks.featureType, 'software_policy'),
+      ))
+      .leftJoin(softwarePolicies, and(
+        eq(softwarePolicies.id, configPolicyEffectiveFeatureLinks.featurePolicyId),
+        isNull(softwarePolicies.managedByLinkId),
+        or(
+          eq(softwarePolicies.orgId, devices.orgId),
+          and(isNull(softwarePolicies.orgId), eq(softwarePolicies.partnerId, organizations.partnerId),
+            ne(organizations.type, 'unassigned_pool')),
+        ),
+      ))
+      .where(inArray(devices.id, unique.slice(offset, offset + chunkSize)))
+      .orderBy(
+        configPolicyAssignments.level, configPolicyAssignments.priority, configPolicyAssignments.createdAt,
+        configPolicyAssignments.id, configPolicyEffectiveFeatureLinks.inherited,
+        configPolicyEffectiveFeatureLinks.createdAt, configPolicyEffectiveFeatureLinks.id,
+      );
+
+    const byDevice = new Map<string, { additiveEnabled: boolean; rows: SoftwarePolicyWinner[]; active: Set<string> }>();
+    for (const row of rows) {
+      let entry = byDevice.get(row.deviceId);
+      if (!entry) {
+        entry = { additiveEnabled: row.additiveEnabled === true, rows: [], active: new Set() };
+        byDevice.set(row.deviceId, entry);
+      }
+      const { featurePolicyId, configPolicyId, assignmentId, assignmentLevel, assignmentPriority, assignmentCreatedAt } = row;
+      if (!row.linkId || !configPolicyId || !assignmentId || !assignmentLevel ||
+          assignmentPriority === null || !assignmentCreatedAt) continue;
+      entry.rows.push({ featurePolicyId, configPolicyId, assignmentId, assignmentLevel, assignmentPriority, assignmentCreatedAt });
+      if (row.active && featurePolicyId) entry.active.add(featurePolicyId);
+    }
+    for (const [deviceId, entry] of byDevice) {
+      const sorted = sortByHierarchy(entry.rows);
+      const additive = [...new Set(sorted.flatMap(({ featurePolicyId }) =>
+        featurePolicyId && entry.active.has(featurePolicyId) ? [featurePolicyId] : [],
+      ))];
+      result.set(deviceId, { legacy: sorted[0] ?? null, additive, additiveEnabled: entry.additiveEnabled });
+    }
+  }
+  return result;
+}
+
+/** Closest-wins resolution for peripheral policies remains exclusive. */
 export async function resolvePeripheralControlPolicyForDevice(
   deviceId: string
 ): Promise<string | null> {
@@ -1864,8 +1904,7 @@ async function resolveDeviceIdsForManagedSoftwarePolicy(managedByLinkId: string)
  * 1. Find all config policies that link to this software policy
  * 2. Get all assignments for those config policies
  * 3. Resolve each assignment to device IDs based on level/targetId
- * 4. For each device, verify this software policy is the "winning" one
- *    (closest wins — if a device has a closer assignment linking to a different policy, exclude it)
+ * 4. Union explicit targets and verify additive policy membership for each device.
  */
 export async function resolveDeviceIdsForSoftwarePolicy(
   softwarePolicyId: string
@@ -1891,112 +1930,62 @@ export interface SoftwarePolicyCoverage {
   overriddenBy: SoftwarePolicyOverride[];
 }
 
-/**
- * #9635: {@link resolveDeviceIdsForSoftwarePolicy} plus WHY a candidate device
- * is not governed — the per-device winner from
- * {@link resolveSoftwarePolicyWinnerForDevice}, the same resolver the compliance
- * worker relies on. Powers the "applies to 0 devices / overridden by X"
- * indicator. `restrictToDeviceIds` narrows candidates (site-ceiling callers).
- */
+/** Resolve coverage with the same per-organization evaluation mode as enforcement. */
 export async function resolveSoftwarePolicyCoverage(
   softwarePolicyId: string,
   opts: { restrictToDeviceIds?: readonly string[] } = {},
 ): Promise<SoftwarePolicyCoverage> {
-  const restrict = opts.restrictToDeviceIds ? new Set(opts.restrictToDeviceIds) : null;
-  const narrow = (ids: string[]) => (restrict ? ids.filter((id) => restrict.has(id)) : ids);
+  const restriction = opts.restrictToDeviceIds ? new Set(opts.restrictToDeviceIds) : null;
   const empty: SoftwarePolicyCoverage = { candidateDeviceIds: [], appliesToDeviceIds: [], overriddenBy: [] };
-
-  // #6960: a generated (managed) policy resolves through its own dimension and
-  // ignores the software_policy winner entirely.
-  const [owner] = await db
+  const [policy] = await db
     .select({ managedByLinkId: softwarePolicies.managedByLinkId })
     .from(softwarePolicies)
     .where(eq(softwarePolicies.id, softwarePolicyId))
     .limit(1);
-  if (owner?.managedByLinkId) {
-    const ids = narrow(await resolveDeviceIdsForManagedSoftwarePolicy(owner.managedByLinkId));
+  if (!policy) return empty;
+  if (policy.managedByLinkId) {
+    const ids = (await resolveDeviceIdsForManagedSoftwarePolicy(policy.managedByLinkId))
+      .filter((id) => !restriction || restriction.has(id));
     return { candidateDeviceIds: ids, appliesToDeviceIds: ids, overriddenBy: [] };
   }
 
-  // 1. Find config policies linking to this software policy
-  const links = await db
-    .select({
-      configPolicyId: configPolicyEffectiveFeatureLinks.configPolicyId,
-    })
+  const links = await db.select({ configPolicyId: configPolicyEffectiveFeatureLinks.configPolicyId })
     .from(configPolicyEffectiveFeatureLinks)
-    .innerJoin(
-      configurationPolicies,
-      and(
-        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
-        eq(configurationPolicies.status, 'active')
-      )
-    )
-    .where(
-      and(
-        eq(configPolicyEffectiveFeatureLinks.featureType, 'software_policy'),
-        eq(configPolicyEffectiveFeatureLinks.featurePolicyId, softwarePolicyId)
-      )
-    );
-
+    .innerJoin(configurationPolicies, and(
+      eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
+      eq(configurationPolicies.status, 'active'),
+    ))
+    .where(and(
+      eq(configPolicyEffectiveFeatureLinks.featureType, 'software_policy'),
+      eq(configPolicyEffectiveFeatureLinks.featurePolicyId, softwarePolicyId),
+    ));
   if (links.length === 0) return empty;
-
-  const configPolicyIds = links.map((l) => l.configPolicyId);
-
-  // 2. Get all assignments for those config policies
-  const assignments = await db
-    .select({
-      level: configPolicyAssignments.level,
-      targetId: configPolicyAssignments.targetId,
-    })
+  const assignments = await db.select({ level: configPolicyAssignments.level, targetId: configPolicyAssignments.targetId })
     .from(configPolicyAssignments)
-    .where(inArray(configPolicyAssignments.configPolicyId, configPolicyIds));
-
-  if (assignments.length === 0) return empty;
-
-  // 3. Resolve each assignment to device IDs
-  const candidateDeviceIds = new Set<string>();
-
+    .where(inArray(configPolicyAssignments.configPolicyId, links.map((link) => link.configPolicyId)));
+  const candidates = new Set<string>();
   for (const assignment of assignments) {
-    const assignedDeviceIds = await resolveAssignmentDeviceIds(assignment.level, assignment.targetId);
-    for (const id of assignedDeviceIds) {
-      candidateDeviceIds.add(id);
+    for (const id of await resolveAssignmentDeviceIds(assignment.level, assignment.targetId)) {
+      if (!restriction || restriction.has(id)) candidates.add(id);
     }
   }
-
-  const candidates = narrow(Array.from(candidateDeviceIds));
-  if (candidates.length === 0) return empty;
-
-  // 4. Verify each candidate — the winning software policy must be this one.
-  // A device is included only if its closest config policy points to this
-  // software policy; otherwise record which policy won it.
-  const verifiedDeviceIds: string[] = [];
+  const resolved = await resolveSoftwarePolicyAssignmentsForDevices([...candidates]);
+  const appliesToDeviceIds: string[] = [];
   const overrides = new Map<string | null, SoftwarePolicyOverride>();
-
-  // Process in batches to avoid excessive parallel DB queries
-  const BATCH_SIZE = 50;
-  for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
-    const batch = candidates.slice(i, i + BATCH_SIZE);
-    const results = await Promise.all(
-      batch.map(async (deviceId) => {
-        const winner = await resolveSoftwarePolicyWinnerForDevice(deviceId);
-        return { deviceId, winner };
-      })
-    );
-    for (const { deviceId, winner } of results) {
-      if (winner?.featurePolicyId === softwarePolicyId) {
-        verifiedDeviceIds.push(deviceId);
-      } else if (winner) {
-        const entry = overrides.get(winner.featurePolicyId);
-        if (entry) entry.deviceCount += 1;
-        else overrides.set(winner.featurePolicyId, { softwarePolicyId: winner.featurePolicyId, configPolicyId: winner.configPolicyId, deviceCount: 1 });
-      }
+  for (const [deviceId, entry] of resolved) {
+    if (effectiveSoftwarePolicyIds(entry).includes(softwarePolicyId)) {
+      appliesToDeviceIds.push(deviceId);
+    } else if (!entry.additiveEnabled && entry.legacy && entry.legacy.featurePolicyId !== softwarePolicyId) {
+      const { featurePolicyId, configPolicyId } = entry.legacy;
+      const existing = overrides.get(featurePolicyId);
+      if (existing) existing.deviceCount += 1;
+      else overrides.set(featurePolicyId, { softwarePolicyId: featurePolicyId, configPolicyId, deviceCount: 1 });
     }
   }
-
   return {
-    candidateDeviceIds: candidates,
-    appliesToDeviceIds: verifiedDeviceIds,
-    overriddenBy: Array.from(overrides.values()).sort((a, b) => b.deviceCount - a.deviceCount),
+    candidateDeviceIds: [...candidates],
+    appliesToDeviceIds,
+    overriddenBy: [...overrides.values()].sort((a, b) => b.deviceCount - a.deviceCount),
   };
 }
 

@@ -4,12 +4,13 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
-import { useChangeForPolicy } from "./useChangeForPolicy";
+import { useFeatureReadOnly } from "./featureEditing";
 import { featureEditProps } from "./featureEditAction";
 import PolicyLinkSelector from "./PolicyLinkSelector";
 import SoftwarePolicyCoverageBadge from "../../software/SoftwarePolicyCoverageBadge";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { fetchWithAuth } from "../../../stores/auth";
 type PolicySummary = {
   name: string;
   mode: string;
@@ -20,7 +21,7 @@ type PolicySummary = {
     }>;
   };
 };
-export default function SoftwarePolicyTab({
+function SoftwarePolicyLinkEditor({
   policyId,
   existingLink,
   onLinkChanged,
@@ -29,7 +30,6 @@ export default function SoftwarePolicyTab({
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
-  const change = useChangeForPolicy(isInherited);
   const effectiveLink = existingLink ?? parentLink;
   const [selectedPolicyId, setSelectedPolicyId] = useState<string | null>(
     effectiveLink?.featurePolicyId ?? null,
@@ -51,27 +51,25 @@ export default function SoftwarePolicyTab({
       return;
     }
     let cancelled = false;
-    import("../../../stores/auth").then(({ fetchWithAuth }) => {
-      fetchWithAuth(`${meta.fetchUrl}/${selectedPolicyId}`)
-        .then(async (res) => {
-          if (!res.ok || cancelled) return;
-          const json = await res.json();
-          const data = json.data ?? json;
-          if (!cancelled) {
-            setLinkedPolicySummary({
-              name: data.name,
-              mode: data.mode,
-              rules: data.rules,
-            });
-          }
-        })
-        .catch((err) => {
-          console.warn(
-            `[SoftwarePolicyTab] Failed to load linked policy ${selectedPolicyId}:`,
-            err,
-          );
-        });
-    });
+    fetchWithAuth(`${meta.fetchUrl}/${selectedPolicyId}`)
+      .then(async (res) => {
+        if (!res.ok || cancelled) return;
+        const json = await res.json();
+        const data = json.data ?? json;
+        if (!cancelled) {
+          setLinkedPolicySummary({
+            name: data.name,
+            mode: data.mode,
+            rules: data.rules,
+          });
+        }
+      })
+      .catch((err) => {
+        console.warn(
+          `[SoftwarePolicyTab] Failed to load linked policy ${selectedPolicyId}:`,
+          err,
+        );
+      });
     return () => {
       cancelled = true;
     };
@@ -89,17 +87,9 @@ export default function SoftwarePolicyTab({
     if (!existingLink) return;
     const ok = await remove(existingLink.id);
     if (ok) {
-      onLinkChanged(null, "software_policy");
+      onLinkChanged(null, "software_policy", existingLink.id);
       setSelectedPolicyId(null);
       setLinkedPolicySummary(null);
-    }
-  };
-  const handleRevert = async () => {
-    if (!existingLink || !parentLink) return;
-    const ok = await remove(existingLink.id);
-    if (ok) {
-      onLinkChanged(null, "software_policy");
-      setSelectedPolicyId(parentLink.featurePolicyId ?? null);
     }
   };
   return (
@@ -111,9 +101,8 @@ export default function SoftwarePolicyTab({
       saving={saving}
       error={error}
       onSave={handleSave}
-      {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
+      {...featureEditProps(existingLink, parentLink, { remove: handleRemove })}
       isInherited={isInherited}
-      {...change.shellProps}
     >
       <div className="space-y-4">
         <div>
@@ -193,4 +182,31 @@ export default function SoftwarePolicyTab({
       </div>
     </FeatureTabShell>
   );
+}
+
+/** Software links accumulate; editing/removing one must never replace its siblings. */
+export default function SoftwarePolicyTab(props: FeatureTabProps) {
+  const [adding, setAdding] = useState(false);
+  const readOnly = useFeatureReadOnly();
+  const ownLinks = props.siblingLinks?.filter((link) => link.featureType === "software_policy")
+    ?? (props.existingLink ? [props.existingLink] : []);
+  const ownIds = new Set(ownLinks.map((link) => link.id));
+  const inheritedLinks = props.allLinks?.filter((link) => link.featureType === "software_policy" && !ownIds.has(link.id))
+    ?? (props.parentLink && !props.existingLink ? [props.parentLink] : []);
+  return <div className="space-y-4">
+    <p className="text-sm text-muted-foreground">{i18n.t("policies:configurationPolicies.featureTabs.softwarePolicyTab.policiesApplyTogether", { defaultValue: "In organizations that enable additive software policies, linked policies apply together, including policies inherited from broader assignments." })}</p>
+    {ownLinks.map((link) => <SoftwarePolicyLinkEditor key={link.id} {...props} existingLink={link} parentLink={undefined} />)}
+    {inheritedLinks.map((link) => <SoftwarePolicyLinkEditor key={link.id} {...props} existingLink={undefined} parentLink={link} />)}
+    {(adding || ownLinks.length + inheritedLinks.length === 0) && <SoftwarePolicyLinkEditor
+      key="new-software-policy"
+      {...props}
+      existingLink={undefined}
+      parentLink={undefined}
+      onLinkChanged={(link, type, removedId) => {
+        props.onLinkChanged(link, type, removedId);
+        if (link) setAdding(false);
+      }}
+    />}
+    {!readOnly && !adding && ownLinks.length + inheritedLinks.length > 0 && <button type="button" className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted" onClick={() => setAdding(true)}>{i18n.t("policies:configurationPolicies.featureTabs.softwarePolicyTab.addSoftwarePolicy", { defaultValue: "Add software policy" })}</button>}
+  </div>;
 }

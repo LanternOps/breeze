@@ -25,6 +25,11 @@ export type SoftwareInventoryRow = {
   catalogId: string | null;
 };
 
+export type SoftwarePolicyEvaluationRules = {
+  blockedRules?: readonly SoftwarePolicyRuleDefinition[];
+  peerAllowRules?: readonly SoftwarePolicyRuleDefinition[];
+};
+
 export type SoftwarePolicyComplianceStatus = 'compliant' | 'violation' | 'unknown';
 export type SoftwarePolicyRemediationStatus = 'none' | 'pending' | 'in_progress' | 'completed' | 'failed';
 
@@ -425,6 +430,21 @@ export function evaluateSoftwareInventory(
   return evaluateSoftwareInventoryDetailed(mode, rules, inventory).violations;
 }
 
+export function collectSoftwarePolicyEvaluationRules(
+  policies: readonly Pick<SoftwarePolicyRow, 'mode' | 'rules'>[],
+): SoftwarePolicyEvaluationRules {
+  const peerAllowRules: SoftwarePolicyRuleDefinition[] = [];
+  const blockedRules: SoftwarePolicyRuleDefinition[] = [];
+  for (const policy of policies) {
+    if (policy.mode === 'allowlist') {
+      peerAllowRules.push(...normalizeSoftwarePolicyRules(policy.rules).software);
+    } else if (policy.mode === 'blocklist') {
+      blockedRules.push(...normalizeSoftwarePolicyRules(policy.rules).software);
+    }
+  }
+  return { peerAllowRules, blockedRules };
+}
+
 /**
  * evaluateSoftwareInventory plus the names of the rules some inventory row
  * matched (#6958 PR E: the service_running bridge needs "inventory matched"
@@ -433,18 +453,22 @@ export function evaluateSoftwareInventory(
 export function evaluateSoftwareInventoryDetailed(
   mode: typeof softwarePolicies.$inferSelect.mode,
   rules: SoftwarePolicyRulesDefinition,
-  inventory: SoftwareInventoryRow[]
-): { violations: SoftwarePolicyViolation[]; matchedRuleNames: Set<string> } {
+  inventory: SoftwareInventoryRow[],
+  { blockedRules = [], peerAllowRules = [] }: SoftwarePolicyEvaluationRules = {},
+): {
+  violations: SoftwarePolicyViolation[];
+  matchedRuleNames: Set<string>;
+  effectiveRules: SoftwarePolicyRuleDefinition[];
+} {
   const violations: SoftwarePolicyViolation[] = [];
   const matchedRuleNames = new Set<string>();
   const detectedAt = new Date().toISOString();
   const softwareRules = rules.software ?? [];
-  const allowUnknown = rules.allowUnknown === true;
-
   if (mode === 'allowlist') {
-    for (const installed of inventory) {
-      const allowed = softwareRules.some((rule) => matchesSoftwareRule(installed, rule));
-      if (!allowed && !allowUnknown) {
+    if (rules.allowUnknown !== true) {
+      const allowedRules = [...softwareRules, ...peerAllowRules];
+      for (const installed of inventory) {
+        if (allowedRules.some((rule) => matchesSoftwareRule(installed, rule))) continue;
         violations.push({
           type: 'unauthorized',
           software: {
@@ -458,7 +482,12 @@ export function evaluateSoftwareInventoryDetailed(
       }
     }
 
-    for (const rule of softwareRules) {
+    // Missing software and service checks stay with the policy that requires
+    // them. An explicit block vetoes a conflicting requirement.
+    const effectiveRules = blockedRules.length > 0
+      ? softwareRules.filter((rule) => !isSoftwareRuleBlocked(rule, blockedRules))
+      : softwareRules;
+    for (const rule of effectiveRules) {
       const found = inventory.some((installed) => matchesSoftwareRule(installed, rule));
       if (found) matchedRuleNames.add(rule.name);
       if (!found) {
@@ -480,7 +509,7 @@ export function evaluateSoftwareInventoryDetailed(
       }
     }
 
-    return { violations, matchedRuleNames };
+    return { violations, matchedRuleNames, effectiveRules };
   }
 
   // Audit mode uses blocklist-style detection but does not auto-remediate.
@@ -507,22 +536,63 @@ export function evaluateSoftwareInventoryDetailed(
     });
   }
 
-  return { violations, matchedRuleNames };
+  return { violations, matchedRuleNames, effectiveRules: softwareRules };
 }
 
 export function evaluateSoftwarePolicyAgainstInventory(
   policy: Pick<typeof softwarePolicies.$inferSelect, 'mode' | 'rules'>,
-  inventory: SoftwareInventoryRow[]
+  inventory: SoftwareInventoryRow[],
+  options: SoftwarePolicyEvaluationRules = {},
 ): {
   status: Exclude<SoftwarePolicyComplianceStatus, 'unknown'>;
   violations: SoftwarePolicyViolation[];
 } {
   const rules = normalizeSoftwarePolicyRules(policy.rules);
-  const violations = evaluateSoftwareInventory(policy.mode, rules, inventory);
+  const { violations } = evaluateSoftwareInventoryDetailed(policy.mode, rules, inventory, options);
   return {
     status: violations.length > 0 ? 'violation' : 'compliant',
     violations,
   };
+}
+
+/** Whether two case-insensitive '*' glob languages share any software name. */
+function softwareNamePatternsOverlap(left: string, right: string): boolean {
+  const a = left.toLowerCase();
+  const b = right.toLowerCase();
+  const pending: Array<[number, number]> = [[0, 0]];
+  const visited = new Set<string>();
+  while (pending.length > 0) {
+    const [i, j] = pending.pop()!;
+    const key = `${i}:${j}`;
+    if (visited.has(key)) continue;
+    visited.add(key);
+    if (i === a.length && j === b.length) return true;
+    if (a[i] === '*') pending.push([i + 1, j]);
+    if (b[j] === '*') pending.push([i, j + 1]);
+    if (i < a.length && j < b.length && (a[i] === b[j] || a[i] === '*' || b[j] === '*')) {
+      const next: [number, number] = [a[i] === '*' ? i : i + 1, b[j] === '*' ? j : j + 1];
+      if (next[0] !== i || next[1] !== j) pending.push(next);
+    }
+  }
+  return false;
+}
+
+/** Blocklist wins independently of assignment specificity and policy priority. */
+export function isSoftwareRuleBlocked(
+  required: SoftwarePolicyRuleDefinition,
+  blockedRules: readonly SoftwarePolicyRuleDefinition[],
+): boolean {
+  return blockedRules.some((blocked) => {
+    if (required.catalogId && blocked.catalogId && required.catalogId !== blocked.catalogId) return false;
+    if (required.vendor && blocked.vendor
+      && normalizeComparable(required.vendor) !== normalizeComparable(blocked.vendor)) return false;
+    if (required.maxVersion && blocked.minVersion
+      && compareSoftwareVersions(required.maxVersion, blocked.minVersion) < 0) return false;
+    if (required.minVersion && blocked.maxVersion
+      && compareSoftwareVersions(required.minVersion, blocked.maxVersion) > 0) return false;
+    if (required.catalogId && required.catalogId === blocked.catalogId) return true;
+    return softwareNamePatternsOverlap(required.name, blocked.name);
+  });
 }
 
 export async function getSoftwareInventoryByDeviceIds(
@@ -584,7 +654,15 @@ export async function evaluateSoftwarePolicyForDevice(
     .from(softwareInventory)
     .where(eq(softwareInventory.deviceId, deviceId));
 
-  return evaluateSoftwarePolicyAgainstInventory(policy, inventory);
+  const { getSoftwarePolicyEvaluationRulesForDevice } = await import('./softwarePolicyConflicts');
+  const options = policy.mode === 'allowlist'
+    ? await getSoftwarePolicyEvaluationRulesForDevice(deviceId)
+    : undefined;
+  return evaluateSoftwarePolicyAgainstInventory(
+    policy,
+    inventory,
+    policy.managedByLinkId ? { blockedRules: options?.blockedRules } : options,
+  );
 }
 
 /**

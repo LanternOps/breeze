@@ -277,6 +277,7 @@ describe('loadPolicyOwners under forced RLS', () => {
     return {
       deviceId: randomUUID(),
       features: {},
+      softwarePolicies: [],
       inheritanceChain: [
         ...policyIds.map((policyId) => ({
           level: 'organization' as const,

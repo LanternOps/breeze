@@ -24,6 +24,8 @@ import {
   resolveComplianceRulesForDevice,
   resolveComplianceAssignmentForDevice,
   resolveSoftwarePolicyForDevice,
+  resolveSoftwarePoliciesForDevice,
+  resolveSoftwarePolicyCoverage,
   resolveVulnerabilityEnabledForDevice,
   resolveDeviceIdsForSoftwarePolicy,
   resolveBackupProtectionForDevice,
@@ -157,7 +159,6 @@ describe('featureConfigResolver reads effective feature links', () => {
     ['resolveBackupConfigForDevice', resolveBackupConfigForDevice, 3],
     ['resolveMaintenanceConfigForDevice', resolveMaintenanceConfigForDevice, 3],
     ['resolveComplianceRulesForDevice', resolveComplianceRulesForDevice, 3],
-    ['resolveSoftwarePolicyForDevice', resolveSoftwarePolicyForDevice, 3],
     ['resolveVulnerabilityEnabledForDevice', resolveVulnerabilityEnabledForDevice, 3],
     ['resolveBackupProtectionForDevice', resolveBackupProtectionForDevice, 3],
   ];
@@ -171,9 +172,14 @@ describe('featureConfigResolver reads effective feature links', () => {
     });
   }
 
-  it('resolveDeviceIdsForSoftwarePolicy joins the effective view (it feeds the compliance worker)', async () => {
+  it('resolveSoftwarePolicyForDevice joins the effective view', async () => {
     queue([]);
-    queueSpares(2);
+    await resolveSoftwarePolicyForDevice('dev-1');
+    expectReadsEffectiveLinks();
+  });
+
+  it('resolveDeviceIdsForSoftwarePolicy joins the effective view (it feeds the compliance worker)', async () => {
+    queue([{ managedByLinkId: null }], []);
     await resolveDeviceIdsForSoftwarePolicy('sp-1');
     expectReadsEffectiveLinks();
   });
@@ -310,5 +316,53 @@ describe('resolvePatchConfigPolicyForDevice (#7647)', () => {
     } finally {
       vi.mocked(getCurrentDbAccessContext).mockReturnValue({ scope: 'system' } as any);
     }
+  });
+});
+
+
+describe('software policy rollout resolution', () => {
+  const assignment = (featurePolicyId: string, assignmentLevel: string, options: Record<string, unknown> = {}) => ({
+    deviceId: 'dev-1', featurePolicyId, assignmentLevel, assignmentPriority: 0,
+    assignmentCreatedAt: new Date(0), assignmentId: featurePolicyId,
+    configPolicyId: featurePolicyId, linkId: featurePolicyId, additiveEnabled: true, active: true, ...options,
+  });
+
+  it('unions applicable links and deduplicates policies after opt-in', async () => {
+    queue([assignment('required', 'partner'), assignment('blocked', 'organization'), assignment('required', 'device')]);
+    expect(await resolveSoftwarePoliciesForDevice('dev-1')).toEqual(['required', 'blocked']);
+  });
+
+  it('keeps the original exclusive winner until opt-in, even when inactive', async () => {
+    queue([
+      assignment('required', 'partner', { additiveEnabled: false }),
+      assignment('disabled', 'device', { additiveEnabled: false, active: false }),
+    ]);
+    expect(await resolveSoftwarePoliciesForDevice('dev-1')).toEqual(['disabled']);
+  });
+
+  it('excludes disabled and missing policies after opt-in', async () => {
+    queue([
+      assignment('disabled', 'device', { active: false }),
+      assignment('required', 'partner'),
+      assignment('missing', 'organization', { active: null }),
+    ]);
+    expect(await resolveSoftwarePoliciesForDevice('dev-1')).toEqual(['required']);
+  });
+
+  it('requires a configuration link for coverage', async () => {
+    queue([{ managedByLinkId: null }], []);
+    expect(await resolveDeviceIdsForSoftwarePolicy('unlinked-policy')).toEqual([]);
+  });
+
+  it.each([false, true])('reports coverage by rollout state (enabled=%s)', async (additiveEnabled) => {
+    queue(
+      [{ managedByLinkId: null }], [{ configPolicyId: 'required' }], [{ level: 'device', targetId: 'dev-1' }],
+      [assignment('blocked', 'device', { additiveEnabled }), assignment('required', 'partner', { additiveEnabled })],
+    );
+    expect(await resolveSoftwarePolicyCoverage('required')).toEqual({
+      candidateDeviceIds: ['dev-1'],
+      appliesToDeviceIds: additiveEnabled ? ['dev-1'] : [],
+      overriddenBy: additiveEnabled ? [] : [{ softwarePolicyId: 'blocked', configPolicyId: 'blocked', deviceCount: 1 }],
+    });
   });
 });

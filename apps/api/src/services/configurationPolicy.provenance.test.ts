@@ -46,13 +46,14 @@ const PARENT_NAMES = [
   { id: 'parent-2', name: 'Second Baseline' },
 ];
 
-function mockResolverCalls(assignmentRows: Array<Record<string, unknown>>) {
+function mockResolverCalls(assignmentRows: Array<Record<string, unknown>>, additiveSoftwarePoliciesEnabled = false) {
   const mock = vi
     .mocked(db.select)
     .mockReturnValueOnce(selectChain([DEVICE]) as any) // device
-    .mockReturnValueOnce(selectChain([ORG]) as any) // org
+    .mockReturnValueOnce(selectChain([{ ...ORG, additiveSoftwarePoliciesEnabled }]) as any) // org
     .mockReturnValueOnce(selectChain([]) as any) // group memberships
-    .mockReturnValueOnce(selectChain(assignmentRows) as any); // assignments join
+    .mockReturnValueOnce(selectChain(assignmentRows) as any)
+    .mockReturnValue(selectChain([]) as any); // assignments join
   if (assignmentRows.some((r) => r.inherited)) {
     mock.mockReturnValueOnce(selectChain(PARENT_NAMES) as any); // authoring-policy names
   }
@@ -93,6 +94,7 @@ function row(over: Record<string, unknown>) {
     featureLinkId: 'link-1',
     featureType: 'event_log',
     featurePolicyId: null,
+    softwarePolicyActive: true,
     inlineSettings: { level: 'info' },
     inherited: false,
     linkSourcePolicyId: 'child-1',
@@ -200,4 +202,43 @@ describe('resolveEffectiveConfig inheritance provenance', () => {
     expect(r!.features.remote_access!.inheritedFromPolicyId).toBeNull();
     expect(r!.features.remote_access!.inheritedFromPolicyName).toBeNull();
   });
+});
+
+
+it('effective configuration lists additive software policies while maintenance remains closest-wins', async () => {
+  vi.mocked(db.select).mockReset();
+  mockResolverCalls([
+    row({ featureType: 'software_policy', featurePolicyId: 'required', featurePolicyName: 'Required apps', policyId: 'partner', assignmentLevel: 'partner' }),
+    row({ featureType: 'software_policy', featurePolicyId: 'blocked', featurePolicyName: 'Blocked apps', policyId: 'org', assignmentLevel: 'organization' }),
+    row({ featureType: 'maintenance', policyId: 'partner', assignmentLevel: 'partner' }),
+    row({ featureType: 'maintenance', policyId: 'org', assignmentLevel: 'organization' }),
+  ], true);
+  const result = await resolveEffectiveConfig('dev-1', systemAuth);
+  expect(result?.softwarePolicies.map((entry) => entry.featurePolicyName)).toEqual(['Blocked apps', 'Required apps']);
+  expect(result?.features.maintenance?.sourcePolicyId).toBe('org');
+});
+
+it('effective configuration lists just the legacy winner before opt-in', async () => {
+  vi.mocked(db.select).mockReset();
+  mockResolverCalls([
+    row({ featureType: 'software_policy', featurePolicyId: 'required', assignmentLevel: 'partner' }),
+    row({ featureType: 'software_policy', featurePolicyId: 'blocked', assignmentLevel: 'organization' }),
+  ]);
+  const result = await resolveEffectiveConfig('dev-1', systemAuth);
+  expect(result?.softwarePolicies.map((entry) => entry.featurePolicyId)).toEqual(['blocked']);
+});
+
+it('effective configuration omits disabled software links while retaining other feature types', async () => {
+  vi.mocked(db.select).mockReset();
+  mockResolverCalls([
+    row({ featureType: 'software_policy', featurePolicyId: 'disabled', softwarePolicyActive: false }),
+    row({ featureType: 'software_policy', featurePolicyId: 'missing', softwarePolicyActive: null }),
+    row({ featureType: 'software_policy', featurePolicyId: 'active', softwarePolicyActive: true, policyId: 'active-config' }),
+    row({ featureType: 'maintenance', softwarePolicyActive: null }),
+  ], true);
+  const result = await resolveEffectiveConfig('dev-1', systemAuth);
+  expect(result?.softwarePolicies.map((p) => p.featurePolicyId)).toEqual(['active']);
+  expect(result?.features.software_policy?.featurePolicyId).toBe('active');
+  expect(result?.features.maintenance).toBeDefined();
+  expect(result?.inheritanceChain.every((entry) => entry.policyId !== 'child-1' || !entry.featureTypes.includes('software_policy'))).toBe(true);
 });

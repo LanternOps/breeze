@@ -19,12 +19,13 @@ import {
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
   devices,
+  organizations,
   softwarePolicies,
 } from '../db/schema';
 import {
   compareByHierarchy,
   resolveSoftwarePolicyCoverage,
-  resolveSoftwarePolicyWinnerForDevice,
+  resolveSoftwarePolicyAssignmentsForDevices,
   type SoftwarePolicyOverride,
 } from './featureConfigResolver';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
@@ -137,6 +138,9 @@ export async function checkDefaultListPlacement(params: {
   configPolicyName: string;
 }): Promise<DefaultListPlacement> {
   const { orgId, mode, policyName, configPolicyName } = params;
+  const [org] = await db.select({ additiveEnabled: organizations.additiveSoftwarePoliciesEnabled })
+    .from(organizations).where(eq(organizations.id, orgId)).limit(1);
+  if (org?.additiveEnabled) return { ok: true, overrides: [] };
 
   const [existingPolicy] = await db
     .select({ id: softwarePolicies.id })
@@ -244,8 +248,9 @@ export async function checkDefaultListPlacement(params: {
   const BATCH_SIZE = 50;
   for (let i = 0; i < orgDevices.length; i += BATCH_SIZE) {
     const batch = orgDevices.slice(i, i + BATCH_SIZE);
-    const winners = await Promise.all(batch.map((d) => resolveSoftwarePolicyWinnerForDevice(d.id)));
-    for (const winner of winners) {
+    const assignments = await resolveSoftwarePolicyAssignmentsForDevices(batch.map((d) => d.id));
+    for (const device of batch) {
+      const winner = assignments.get(device.id)?.legacy ?? null;
       const alreadyOurs = winner !== null && isOurs(winner);
       if (winner === null || alreadyOurs || compareByHierarchy(ours, winner) < 0) {
         wins += 1;

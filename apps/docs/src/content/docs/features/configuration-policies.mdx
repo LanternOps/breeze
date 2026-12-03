@@ -7,7 +7,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 Configuration Policies let you bundle device settings — patches, alerts, maintenance windows, compliance rules, and more — into reusable templates and apply them to any scope of your fleet. Policies evaluate automatically on a schedule and can auto-remediate drift without manual intervention.
 
-Policies are **hierarchical**: settings cascade from the broadest scope down to the most specific, and more specific assignments always win.
+Policies are **hierarchical**: settings cascade from the broadest scope down to the most specific, and more specific assignments win for exclusive feature types. When an organization enables additive software policies, every matching software-policy link applies, including links inherited from a parent policy.
 
 ```
 Breeze Defaults  (lowest priority — read-only, always present)
@@ -50,7 +50,7 @@ OneDrive Helper can only be set on a policy managed by one organization; on an M
 
 A policy can optionally be **based on** one **parent policy**: a policy it inherits feature settings from. This lets an MSP define a standard baseline once (e.g. "Standard Workstation Baseline") and have every customer-specific policy build on it, instead of copy-pasting the same patch schedule, alert thresholds, and maintenance windows into every org.
 
-**Effective links of a policy** = the policy's own feature links, plus, for any feature type the policy has no link of its own for, the parent's link for that type. In other words: a child's own configuration always wins; anything the child hasn't touched falls through to the parent.
+**Effective links of a policy** = the policy's own feature links, plus, for any feature type the policy has no link of its own for, the parent's link for that type. A child's own configuration wins for exclusive features. In organizations with additive software policies enabled, the child’s software-policy links and its inherited software-policy links apply together.
 
 You set the parent when **creating** a policy: under **Start from**, choose **Based on a parent policy** and pick a parent from the list. The parent cannot be changed after the policy is first saved.
 
@@ -433,7 +433,7 @@ An MSP-managed policy assigned at a site, device group or device in an organizat
 To apply one policy to several device groups at once, select the groups on **Devices → Groups** and click **Apply policy**. The groups are added in one change: all of them, or none if one of them already has the policy.
 
 <Aside>
-  A device-level assignment always takes precedence over all group, site, organization, and partner assignments, regardless of priority number. An **All organizations** assignment is the broadest scope and is overridden by any more-specific assignment.
+  For exclusive features, a device-level assignment always takes precedence over all group, site, organization, and partner assignments, regardless of priority number. An **All organizations** assignment is the broadest scope and is overridden by any more-specific assignment. In organizations that enable additive software policies, matching software-policy links accumulate across assignments. See [Software Policies](/features/software-policies/#multiple-policies-on-one-device).
 </Aside>
 
 <Aside type="caution" title="An empty Automations or Compliance list still wins (v0.131.0)">
@@ -591,4 +591,4 @@ Enforcement mode must be set to `enforce` and a remediation script must be linke
 
 **Feature type conflict between policies at the same level**
 
-When two policies at the same hierarchy level both define the same feature type, the one with the lower **Priority** number wins (priority `1` beats priority `2`). If the assignments tie on every ranking key, the one created first wins. Before v0.122.1 an exact tie had no defined winner, so a device decided by one may change once after upgrading. Assign distinct priorities to make the choice explicit.
+For exclusive features, when two policies at the same hierarchy level both define the feature, the one with the lower **Priority** number wins (priority `1` beats priority `2`). If the assignments tie on every ranking key, the one created first wins. Before v0.122.1 an exact tie had no defined winner, so a device decided by one may change once after upgrading. Assign distinct priorities to make the choice explicit.

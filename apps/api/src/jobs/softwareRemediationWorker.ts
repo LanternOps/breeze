@@ -7,11 +7,15 @@ import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import { CommandTypes, queueCommand } from '../services/commandQueue';
 import {
+  evaluateSoftwarePolicyAgainstInventory,
   evaluateSoftwarePolicyArming,
+  getSoftwareInventoryByDeviceIds,
+  isSoftwareRuleBlocked,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
   SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
 } from '../services/softwarePolicyService';
+import { getSoftwarePolicyEvaluationRulesForDevice } from '../services/softwarePolicyConflicts';
 import { resolveSecurityAgentsLinkForDevice } from '../services/featureConfigResolver';
 import {
   loadManagedRuleApplicability,
@@ -271,6 +275,8 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       name: softwarePolicies.name,
       isActive: softwarePolicies.isActive,
       mode: softwarePolicies.mode,
+      rules: softwarePolicies.rules,
+      managedByLinkId: softwarePolicies.managedByLinkId,
       enforceMode: softwarePolicies.enforceMode,
       remediationOptions: softwarePolicies.remediationOptions,
     })
@@ -557,6 +563,23 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
 
   try {
     const rawViolations = Array.isArray(compliance.violations) ? compliance.violations : [];
+    const evaluationRules = !policy.managedByLinkId && rawViolations.length > 0
+      ? await getSoftwarePolicyEvaluationRulesForDevice(data.deviceId)
+      : undefined;
+    let stillUnauthorized: Set<string> | undefined;
+    if (evaluationRules) {
+      // Recheck assignment and violations before dispatch after an opt-in or a policy edit.
+      stillUnauthorized = new Set();
+      if (evaluationRules.activePolicyIds.includes(policy.id)) {
+        const inventory = (await getSoftwareInventoryByDeviceIds([data.deviceId])).get(data.deviceId) ?? [];
+        const { violations } = evaluateSoftwarePolicyAgainstInventory(policy, inventory, evaluationRules);
+        for (const violation of violations) {
+          if (violation.type === 'unauthorized' && violation.software) {
+            stillUnauthorized.add(normalizeSoftwareKey(violation.software.name, violation.software.version));
+          }
+        }
+      }
+    }
     const unauthorizedViolations: Array<{
       software?: {
         name?: string;
@@ -574,6 +597,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       const softwareName = typed.software?.name?.trim();
       if (!softwareName) continue;
       const key = normalizeSoftwareKey(softwareName, typed.software?.version ?? undefined);
+      if (stillUnauthorized && !stillUnauthorized.has(key)) continue;
       if (seenViolationKeys.has(key)) continue;
       seenViolationKeys.add(key);
       unauthorizedViolations.push(typed);
@@ -959,6 +983,8 @@ async function admitRemediateDeviceInstall(
 
   const now = new Date();
 
+  // Reload additive assignments and blocklists at dispatch. A policy may have
+  // lost its assignment, or a block may have appeared since it queued the job.
   // #6960: a policy generated from a security_agents link is re-resolved
   // immediately before dispatch. Its device set is "the link's assignments,
   // where that link wins the security_agents walk"; an assignment removed, or a
@@ -966,34 +992,39 @@ async function admitRemediateDeviceInstall(
   // the job was queued, means this device is no longer the policy's to install
   // on. Vendor removal within the same link is caught earlier, by the
   // generation gate (the generator bumps approval_generation).
+  const applicableRules = await getSoftwarePolicyEvaluationRulesForDevice(data.deviceId);
+  const winner = policy.managedByLinkId ? await resolveSecurityAgentsLinkForDevice(data.deviceId) : null;
+  const noLongerTargeted = policy.managedByLinkId
+    ? winner?.linkId !== policy.managedByLinkId
+    : applicableRules && !applicableRules.activePolicyIds.includes(policy.id);
+  if (noLongerTargeted) {
+    console.warn('[SoftwareRemediationWorker] Device no longer resolves to the policy, skipping install', {
+      policyId: policy.id, deviceId: data.deviceId, winningLinkId: winner?.linkId ?? null,
+    });
+    recordSoftwareRemediationDecision('install_no_longer_targeted');
+    await db
+      .update(softwareComplianceStatus)
+      .set({ installRemediationStatus: 'skipped', lastInstallRemediationAttempt: now })
+      .where(eq(softwareComplianceStatus.id, compliance.id));
+    fireAudit({
+      orgId: auditOrgId,
+      partnerId: policy.partnerId,
+      policyId: policy.id,
+      deviceId: data.deviceId,
+      action: SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS.skipped,
+      actor: 'system',
+      details: {
+        policyName: policy.name,
+        reason: 'no_longer_targeted',
+        managedByLinkId: policy.managedByLinkId,
+        winningLinkId: winner?.linkId ?? null,
+      },
+    });
+    return nothing;
+  }
+
   let managedApplicability: ManagedRuleApplicability | null = null;
   if (policy.managedByLinkId) {
-    const winner = await resolveSecurityAgentsLinkForDevice(data.deviceId);
-    if (winner?.linkId !== policy.managedByLinkId) {
-      console.warn('[SoftwareRemediationWorker] Device no longer resolves to the managed policy link, skipping install', {
-        policyId: policy.id, deviceId: data.deviceId, winningLinkId: winner?.linkId ?? null,
-      });
-      recordSoftwareRemediationDecision('install_no_longer_targeted');
-      await db
-        .update(softwareComplianceStatus)
-        .set({ installRemediationStatus: 'skipped', lastInstallRemediationAttempt: now })
-        .where(eq(softwareComplianceStatus.id, compliance.id));
-      fireAudit({
-        orgId: auditOrgId,
-        partnerId: policy.partnerId,
-        policyId: policy.id,
-        deviceId: data.deviceId,
-        action: SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS.skipped,
-        actor: 'system',
-        details: {
-          policyName: policy.name,
-          reason: 'no_longer_targeted',
-          managedByLinkId: policy.managedByLinkId,
-          winningLinkId: winner?.linkId ?? null,
-        },
-      });
-      return nothing;
-    }
     // Second line of the installer-readiness preflight (the compliance pass is
     // the first): readiness can change between enqueue and now.
     managedApplicability = await loadManagedRuleApplicability(
@@ -1091,7 +1122,15 @@ async function admitRemediateDeviceInstall(
       skips.push({ rule: '(not in current violations)', catalogId, reason: 'not_currently_missing' });
     }
 
+    const blockedRules = applicableRules?.blockedRules ?? [];
+    const currentRules = normalizeSoftwarePolicyRules(policy.rules).software;
     for (const entry of requested) {
+      const rule = currentRules.find((candidate) => candidate.catalogId === entry.catalogId)
+        ?? { name: entry.ruleName, catalogId: entry.catalogId };
+      if (isSoftwareRuleBlocked(rule, blockedRules)) {
+        skips.push({ rule: entry.ruleName, catalogId: entry.catalogId, reason: 'blocked_by_policy' });
+        continue;
+      }
       if (managedApplicability) {
         const { notApplicable } = managedApplicability.filterViolations(data.deviceId, [{
           type: 'missing',
