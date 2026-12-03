@@ -20,14 +20,12 @@ func TestThrottleBudgetCountsWallClockNotConcurrentCallers(t *testing.T) {
 	for ; rounds < 30; rounds++ {
 		var wg sync.WaitGroup
 		errs := make(chan error, callers)
-		for i := 0; i < callers; i++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+		for range callers {
+			wg.Go(func() {
 				if _, err := c.throttleWait(throttleTestWait, 0); err != nil {
 					errs <- err
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		close(errs)
