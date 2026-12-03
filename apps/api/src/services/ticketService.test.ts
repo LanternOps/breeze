@@ -6007,7 +6007,7 @@ describe('tombstone guard: every ticketService writer refuses a merged ticket (#
     ['linkAlertToTicket', () => linkAlertToTicket('t1', 'a1', actor)],
     ['unlinkAlertFromTicket', () => unlinkAlertFromTicket('t1', 'a1', actor)],
     ['sendTicketDraft', () => sendTicketDraft('t1', 'draft-1', undefined, actor)],
-    ['discardTicketDraft', () => discardTicketDraft('t1', 'draft-1')],
+    ['discardTicketDraft', () => discardTicketDraft('t1', 'draft-1', actor)],
     ['applyAiFieldUpdates', () => applyAiFieldUpdates('t1', 'o1', { priority: { value: 'high', expectedCurrent: 'normal' } }, 'run-1')],
     ['restoreTicket', () => restoreTicket('t1', actor)],
     ['moveTicketOrg', () => moveTicketOrg('t1', 'o2', actor)],
