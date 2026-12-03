@@ -61,10 +61,15 @@ vi.mock('./agentPresence', async (importOriginal) => ({
 
 // The database clock: by default the database agrees with this process's
 // wall clock. A test that needs them apart sets the reading itself.
-vi.mock('./agentCommandOneShotGuard', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./agentCommandOneShotGuard')>()),
-  readOneShotDatabaseClock: vi.fn(async () => ({ dbNowMs: Date.now(), readStartedAt: performance.now() })),
-}));
+vi.mock('./agentCommandOneShotGuard', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./agentCommandOneShotGuard')>();
+  return {
+    ...original,
+    readOneShotDatabaseClock: vi.fn(async () => ({ dbNowMs: Date.now(), readStartedAt: performance.now() })),
+    // The real lease read; a test may wrap one call to act the moment it settles.
+    verifyOneShotLease: vi.fn(original.verifyOneShotLease),
+  };
+});
 
 vi.mock('../db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../db')>()),
@@ -117,7 +122,7 @@ import { hasDbAccessContext } from '../db';
 import { breezeRole } from '../config/env';
 import { partnerTrustMode } from '../config/partnerTrustMode';
 import { getRedis } from './redis';
-import { readOneShotDatabaseClock } from './agentCommandOneShotGuard';
+import { readOneShotDatabaseClock, verifyOneShotLease } from './agentCommandOneShotGuard';
 
 const SELF = 'inst-self';
 const OTHER = 'inst-other';
@@ -248,6 +253,24 @@ describe('dispatchClaimedCommandOnce: bound to this instance (local write)', () 
       .resolves.toEqual(notSent(reason));
     if (ws) expect(ws.send).not.toHaveBeenCalled();
     expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it('nothing yields between the lease check and the write: a change landing right after the check cannot slip in first', async () => {
+    const agentId = nextAgent('local-no-yield');
+    const ws = connectLocal(agentId);
+    const real = vi.mocked(verifyOneShotLease).getMockImplementation()!;
+    vi.mocked(verifyOneShotLease).mockImplementationOnce((b) => {
+      const checked = real(b);
+      // Runs as soon as the check settles, ahead of anything the caller awaits
+      // after it: a reconnect replaces the socket with a newer token.
+      void checked.then(() => queueMicrotask(() => {
+        connectLocal(agentId, { connectionToken: 'tok-reconnected', leaseToken: TOKEN });
+      }));
+      return checked;
+    });
+    await expect(dispatchClaimedCommandOnce(binding(agentId, { instanceId: SELF }), command()))
+      .resolves.toEqual({ kind: 'written', via: 'local' });
+    expect(ws.send).toHaveBeenCalledOnce();
   });
 
   it('deadline passed → not_sent, no write', async () => {

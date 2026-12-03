@@ -798,10 +798,12 @@ async function dispatchOnceUnguarded(
   if (breezeRole() !== 'worker' && binding.instanceId === INSTANCE_ID) {
     // This process holds the bound socket: its presence lease must still name
     // this instance and the bound token (a reconnect elsewhere replaces the
-    // lease and closes nothing here). Read to refuse, never to re-bind.
+    // lease and closes nothing here). Read to refuse, never to re-bind. The
+    // socket module is loaded first, so nothing yields between the lease check
+    // and the synchronous write.
+    const local = await socketLocal();
     const lease = await verifyOneShotLease(binding);
     if (lease !== 'holds') return notSent(lease);
-    const local = await socketLocal();
     progress.left = true;
     const written = local.sendCommandToAgentOnce(binding, command, clock);
     switch (written.outcome) {

@@ -48,6 +48,7 @@ import {
   wispReportAuditId,
 } from '../../services/wisp/actionReports';
 import { __setWispDeliveryTestHooks } from '../../services/wisp/unattendedDelivery';
+import { runWithAuditRequestTracking } from '../../services/auditRequestTracking';
 import { createOrganization } from './db-utils';
 import {
   GRANTOR_PERMISSIONS,
@@ -303,6 +304,41 @@ describe('B21: the post never says Wisp acted when nothing was sent', () => {
       expect(line, line).not.toMatch(/\bacted\b/i);
       expect(line, line).not.toMatch(/\brestarted\b/i);
     }
+  });
+});
+
+describe('a tracked request is marked audited only for an audit row this call committed', () => {
+  it('a fresh report marks the request audited', async () => {
+    const w = await world();
+    const intentId = await ended(w, 'dispatched', 'completed');
+    const marked = await runWithAuditRequestTracking(async () => {
+      expect((await reportWispUnattendedAttempt(intentId)).outcome).toBe('reported');
+    });
+    expect(marked).toBe(true);
+  });
+
+  it('the audit id already taken (the insert conflicts, nothing inserted): the request is not marked', async () => {
+    const w = await world();
+    const intentId = await ended(w, 'dispatched', 'completed');
+    await asSystem(() => db.execute(sql`
+      INSERT INTO audit_logs (id, org_id, actor_type, actor_id, action, resource_type, resource_id, result)
+      VALUES (${wispUnattendedAuditId(intentId, 'final', 'reported')}, ${w.orgId}, 'system', ${randomUUID()},
+              'action_intent.wisp_outcome', 'action_intent', ${intentId}, 'success')`));
+    const marked = await runWithAuditRequestTracking(async () => {
+      await reportWispUnattendedAttempt(intentId);
+    });
+    expect(marked, 'no row of this call was committed, so the fallback audit must still run').toBe(false);
+  });
+
+  it('a report whose transaction rolls back does not mark the request', async () => {
+    const w = await world();
+    const intentId = await ended(w, 'dispatched', 'completed');
+    __setWispActionReportTestHooks({ afterAudit: () => { throw new Error('stopped after the audit insert'); } });
+    const marked = await runWithAuditRequestTracking(async () => {
+      await expect(reportWispUnattendedAttempt(intentId)).rejects.toThrow();
+    });
+    __setWispActionReportTestHooks({});
+    expect(marked).toBe(false);
   });
 });
 

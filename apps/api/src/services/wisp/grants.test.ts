@@ -18,16 +18,17 @@ const h = vi.hoisted(() => {
   const calls: Array<{ op: string; args: unknown[] }> = [];
   const next = () => (results.length ? results.shift() : []);
   /**
-   * The audit row insert and the scope election before it (changeGrantWithAudit)
-   * resolve to nothing without consuming a queued result, so the queues stay
-   * the grant's own reads and writes.
+   * The audit row insert, and the revision-key check and scope election
+   * before it (changeGrantWithAudit), resolve to nothing without consuming a
+   * queued result, so the queues stay the grant's own reads and writes.
    */
   const bookkeeping = (op: string, args: unknown[]): boolean => {
     const first = args[0] as Record<string | symbol, unknown> | undefined;
     if (op === 'insert') return first?.[Symbol.for('drizzle:Name')] === 'audit_logs';
     if (op === 'execute') {
       const chunks = (first?.queryChunks ?? []) as Array<{ value?: unknown }>;
-      return chunks.some((c) => Array.isArray(c.value) && c.value.join('').includes("set_config('breeze.scope'"));
+      const text = chunks.map((c) => (Array.isArray(c.value) ? c.value.join('') : '')).join('');
+      return text.includes("set_config('breeze.scope'") || text.startsWith('SET CONSTRAINTS ');
     }
     return false;
   };
@@ -836,8 +837,17 @@ describe('unattended reads (#10973): default off, step-up to enable, grantor-onl
     const begin = at('tx:begin');
     expect(at('outside'), 'opened outside the request transaction').toBeLessThan(begin);
     expect(at('update', begin)).toBeGreaterThan(begin);
-    // The scope election and the audit row come after the change and are the last statements before the commit.
-    expect(ops.slice(at('update', begin) + 1, at('tx:commit'))).toEqual(['set', 'where', 'returning', 'execute', 'insert', 'values']);
+    // The revision-key check, the scope election and the audit row come after
+    // the change and are the last statements before the commit, the key check
+    // first, while still in the caller's scope.
+    expect(ops.slice(at('update', begin) + 1, at('tx:commit'))).toEqual(['set', 'where', 'returning', 'execute', 'execute', 'insert', 'values']);
+    const statements = h.calls.slice(at('update', begin), at('tx:commit')).filter((c) => c.op === 'execute')
+      .map((c) => ((c.args[0] as { queryChunks: Array<{ value?: unknown }> }).queryChunks)
+        .map((q) => (Array.isArray(q.value) ? q.value.join('') : '')).join(''));
+    expect(statements).toEqual([
+      'SET CONSTRAINTS wisp_grants_current_revision_fk IMMEDIATE',
+      "select set_config('breeze.scope', 'system', true)",
+    ]);
     expect(audited()).toEqual([expect.objectContaining({ action: 'wisp.grant.settings_changed', partnerId: PARTNER, orgId: undefined })]);
     expect(at('select', at('tx:commit')), 'the response read follows the commit').toBeGreaterThan(at('tx:commit'));
     expect(h.createAuditLogAsync).not.toHaveBeenCalled();

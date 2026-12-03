@@ -312,14 +312,18 @@ function pinsAboveAsk(snapshot: WispCeilingSnapshot): boolean {
 }
 
 /**
- * TEST-ONLY pause points inside a refresh and a settings change. Production
- * never sets them: `__setWispGrantRefreshTestHooks` refuses outside the test runner.
+ * TEST-ONLY controls inside a refresh and a settings change. Production never
+ * sets them: `__setWispGrantRefreshTestHooks` refuses outside the test runner.
  */
 export interface WispGrantRefreshTestHooks {
   /** After the grant was read and the step-up consumed, before the revision and the compare-and-set. */
   beforeUpdate?: (grantId: string) => Promise<void> | void;
-  /** Refresh and settings: after the change and its audit row, before their transaction commits. */
-  beforeCommit?: (grantId: string) => Promise<void> | void;
+  /**
+   * Refresh and settings: throw right after the audit row, before the
+   * transaction commits. A flag, not a callback: that point is in system
+   * scope, where no caller-supplied code may run.
+   */
+  failAfterAudit?: boolean;
 }
 
 let refreshTestHooks: WispGrantRefreshTestHooks = {};
@@ -355,16 +359,24 @@ type GrantAuditInput = {
  *   every audit row is (`createAuditLogAsync`): a partner-wide grant's row has
  *   no org, and both the audit_logs insert policy and the chain seal that runs
  *   at commit admit an org-less row only there. Nothing but the commit follows
- *   it, so no grant statement ever runs in that scope.
+ *   it, so no grant statement ever runs in that scope: the grant's deferred
+ *   revision foreign key is checked before the switch, and the only
+ *   commit-time work left is the audit-chain seal.
  */
 async function changeGrantWithAudit<T>(work: () => Promise<{ value: T; audit: GrantAuditInput }>): Promise<T> {
   const context = getCurrentDbAccessContext();
   if (!context) throw new Error('A Wisp grant change runs in the caller’s database context');
   const value = await runOutsideDbContext(() => withDbAccessContext(context, async () => {
     const { value, audit } = await work();
+    // The (current_revision_id, id) pair is INITIALLY DEFERRED (a new grant
+    // links its first revision later in its transaction), so a refresh's pair
+    // would otherwise be judged at COMMIT, after the switch below. Judge it
+    // now, in the caller's scope. Only this constraint: the audit-chain seal
+    // stays deferred and runs at commit.
+    await db.execute(sql`SET CONSTRAINTS wisp_grants_current_revision_fk IMMEDIATE`);
     if (context.scope !== 'system') await db.execute(sql`select set_config('breeze.scope', 'system', true)`);
     await db.insert(auditLogs).values(grantAuditRow(audit));
-    await refreshTestHooks.beforeCommit?.(audit.grant.id);
+    if (refreshTestHooks.failAfterAudit === true) throw new Error('injected failure after the grant audit row');
     return value;
   }));
   markRequestAuditWritten();

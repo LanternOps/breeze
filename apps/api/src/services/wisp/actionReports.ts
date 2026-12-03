@@ -138,6 +138,8 @@ export interface WispActionReportTestHooks {
   afterPost?: (intentId: string) => Promise<void> | void;
   /** After the report locked the grant and read its current revision, before its reach check. */
   afterScope?: (intentId: string) => Promise<void> | void;
+  /** After the audit insert, before the transaction commits (a throw here rolls back the whole report). */
+  afterAudit?: (intentId: string) => Promise<void> | void;
 }
 
 let testHooks: WispActionReportTestHooks = {};
@@ -349,7 +351,10 @@ function postSections(intent: ActionIntent, names: ReportNames, restart: WispRes
 }
 
 /** The audit, the reach check and (when it may) the post of one write, on the locked row's transaction. */
-async function writeReport(intent: ActionIntent, write: WispReportWrite, lateFailure: boolean): Promise<WispReportResult> {
+/** A report and whether this call inserted its audit row (an existing deterministic id inserts nothing). */
+type ReportOnTransaction = { report: WispReportResult; auditInserted: boolean };
+
+async function writeReport(intent: ActionIntent, write: WispReportWrite, lateFailure: boolean): Promise<ReportOnTransaction> {
   const posting = write !== 'attempt';
   const scope = await readScope(intent, posting);
   const outcome: WispAttemptOutcome = write === 'attempt' ? 'in_progress' : wispAttemptOutcome(intent);
@@ -432,27 +437,27 @@ async function writeReport(intent: ActionIntent, write: WispReportWrite, lateFai
       },
     },
   );
-  await db.insert(auditLogs).values({
+  const inserted = await db.insert(auditLogs).values({
     ...row,
     id: auditId,
     actorType,
     orgId: intent.orgId,
     partnerId: null,
-  }).onConflictDoNothing({ target: auditLogs.id });
-  markRequestAuditWritten();
+  }).onConflictDoNothing({ target: auditLogs.id }).returning({ id: auditLogs.id });
+  await testHooks.afterAudit?.(intent.id);
 
-  return { outcome: 'reported', phase: write, auditId, postId, suppressed };
+  return { report: { outcome: 'reported', phase: write, auditId, postId, suppressed }, auditInserted: inserted.length === 1 };
 }
 
 /** Whatever the locked row owes, on the ambient system transaction. */
-async function reportOnTransaction(intentId: string): Promise<WispReportResult> {
+async function reportOnTransaction(intentId: string): Promise<ReportOnTransaction> {
   const [intent] = await db.select().from(actionIntents).where(eq(actionIntents.id, intentId)).for('update');
-  if (!intent || !isPolicyAuthorizedWispAttempt(intent)) return { outcome: 'not_applicable' };
+  if (!intent || !isPolicyAuthorizedWispAttempt(intent)) return { report: { outcome: 'not_applicable' }, auditInserted: false };
   const phase = owedPhase(intent);
   if (phase === null) {
-    if (intent.wispReported !== 'final') return { outcome: 'nothing_owed' };
+    if (intent.wispReported !== 'final') return { report: { outcome: 'nothing_owed' }, auditInserted: false };
     const followUp = await owedFollowUp(intent);
-    return followUp ? writeReport(intent, 'follow_up', followUp.lateFailure) : { outcome: 'nothing_owed' };
+    return followUp ? writeReport(intent, 'follow_up', followUp.lateFailure) : { report: { outcome: 'nothing_owed' }, auditInserted: false };
   }
 
   // The claim: forward only, from exactly what the locked row holds.
@@ -472,7 +477,12 @@ async function reportOnTransaction(intentId: string): Promise<WispReportResult> 
  * caller's transaction).
  */
 export async function reportWispUnattendedAttempt(intentId: string): Promise<WispReportResult> {
-  return runOutsideDbContext(() => withSystemDbAccessContext(() => reportOnTransaction(intentId)));
+  const { report, auditInserted } = await runOutsideDbContext(() => withSystemDbAccessContext(() => reportOnTransaction(intentId)));
+  // Only now, after the commit, and only for a row this call inserted: a
+  // conflict or a rolled-back report leaves a tracked request's fallback
+  // audit in place.
+  if (auditInserted) markRequestAuditWritten();
+  return report;
 }
 
 /** Rows one `recover` tick reports at most. */

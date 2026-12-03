@@ -29,13 +29,21 @@ export const ONE_SHOT_GUARD_READ_TIMEOUT_MS = 2_000;
 
 const TIMED_OUT = Symbol('one-shot guard read timed out');
 
-async function bounded<T>(work: Promise<T>): Promise<T | typeof TIMED_OUT> {
+/**
+ * `work`, or {@link TIMED_OUT} when it took longer than the bound. `startedAt`
+ * is the monotonic time taken before the read was issued. The timer ends a
+ * read that never answers; the elapsed check refuses one that answered late
+ * but won the race anyway (after an event-loop stall the answer can be
+ * processed before the overdue timer).
+ */
+async function bounded<T>(work: Promise<T>, startedAt: number): Promise<T | typeof TIMED_OUT> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
     timer = setTimeout(() => resolve(TIMED_OUT), ONE_SHOT_GUARD_READ_TIMEOUT_MS);
   });
   try {
-    return await Promise.race([work, timeout]);
+    const settled = await Promise.race([work, timeout]);
+    return performance.now() - startedAt > ONE_SHOT_GUARD_READ_TIMEOUT_MS ? TIMED_OUT : settled;
   } finally {
     clearTimeout(timer);
     work.catch(() => {}); // a late rejection must not surface as unhandled
@@ -45,7 +53,8 @@ async function bounded<T>(work: Promise<T>): Promise<T | typeof TIMED_OUT> {
 /**
  * PostgreSQL's `clock_timestamp()` (epoch ms, rounded up) with the local
  * monotonic time taken before the read was issued, or `null` when the read
- * failed or took longer than {@link ONE_SHOT_GUARD_READ_TIMEOUT_MS}. Must run
+ * failed or took longer than {@link ONE_SHOT_GUARD_READ_TIMEOUT_MS} (by monotonic time,
+ * even when it settled first). Must run
  * with no DB context held (it opens its own system context).
  */
 export async function readOneShotDatabaseClock(): Promise<DatabaseClockReading | null> {
@@ -56,7 +65,7 @@ export async function readOneShotDatabaseClock(): Promise<DatabaseClockReading |
         SELECT ceil(extract(epoch FROM clock_timestamp()) * 1000)::bigint::text AS now_ms`)) as unknown as Iterable<{ now_ms: string }>);
       return Number(rows[0]?.now_ms);
     }, 'one-shot-db-clock');
-    const dbNowMs = await bounded(read);
+    const dbNowMs = await bounded(read, readStartedAt);
     if (dbNowMs === TIMED_OUT || !Number.isFinite(dbNowMs)) return null;
     return { dbNowMs, readStartedAt };
   } catch {
@@ -69,7 +78,8 @@ export async function readOneShotDatabaseClock(): Promise<DatabaseClockReading |
  * instance and connection token. `holds`, or the refusal reason.
  */
 export async function verifyOneShotLease(binding: OneShotBinding): Promise<'holds' | OneShotGuardRefusal> {
-  const read = await bounded(readAgentPresenceLease(binding.agentId).catch(() => ({ unavailable: true as const })));
+  const startedAt = performance.now();
+  const read = await bounded(readAgentPresenceLease(binding.agentId).catch(() => ({ unavailable: true as const })), startedAt);
   if (read === TIMED_OUT || 'unavailable' in read) return 'lease_unavailable';
   const { lease } = read;
   if (!lease || lease.instanceId !== binding.instanceId || lease.connectionToken !== binding.connectionToken) {

@@ -118,6 +118,12 @@ const app = new Hono();
 app.route('/wisp', wispRoutes);
 // The real step-up mint (POST /auth/mfa/step-up), for the tests that prove a factor.
 app.route('/auth', authRoutes);
+// Hono's default 500, with the error kept so a test can tell which statement failed.
+let lastServerError: unknown;
+app.onError((err, c) => {
+  lastServerError = err;
+  return c.text('Internal Server Error', 500);
+});
 
 /** The grantor's interactive partner-scope session (mfa: true), with its sid for the step-up binding. */
 async function grantorSession(w: UnattendedBaseWorld): Promise<Session> {
@@ -579,7 +585,7 @@ describe('B26/B27: a level change and its audit commit or roll back together', (
     const w = await world();
     await lower(w, 'ask');
     const proof = await proofFor(w, 'act_within_policy');
-    __setWispGrantRefreshTestHooks({ beforeCommit: () => { throw new Error('injected failure before commit'); } });
+    __setWispGrantRefreshTestHooks({ failAfterAudit: true });
     const res = await refresh(w, { stepUpGrantId: proof, assessmentAutonomy: 'act_within_policy' });
     expect(res.status).toBe(500);
     expect(await grantState(w)).toMatchObject({ level: 'ask', revision: 1, revisions: 1 });
@@ -588,11 +594,63 @@ describe('B26/B27: a level change and its audit commit or roll back together', (
 
   it('lowering: a failure after the audit row, inside the change’s transaction, rolls back the change and the audit', async () => {
     const w = await world();
-    __setWispGrantRefreshTestHooks({ beforeCommit: () => { throw new Error('injected failure before commit'); } });
+    __setWispGrantRefreshTestHooks({ failAfterAudit: true });
     const res = await lower(w, 'ask');
     expect(res.status).toBe(500);
     expect((await grantState(w)).level).toBe('act_within_policy');
     expect(await auditsOf(w, 'wisp.grant.settings_changed')).toHaveLength(0);
+  });
+});
+
+describe('a grant change runs nothing but its audit row in system scope', () => {
+  const TRIGGER = 'zz_test_wrong_revision_pair';
+
+  afterEach(async () => {
+    await getTestDb().execute(sql.raw(`DROP TRIGGER IF EXISTS ${TRIGGER} ON wisp_grants`));
+    await getTestDb().execute(sql.raw(`DROP FUNCTION IF EXISTS ${TRIGGER}()`));
+  });
+
+  it('a refresh whose new revision belongs to another grant fails on the revision foreign key before the switch to system scope', async () => {
+    const w = await world();
+    await lower(w, 'ask');
+    const otherGrant = await orgScopedGrant(w, await secondOrg(w));
+    const [other] = await q<{ id: string }>(sql`SELECT current_revision_id AS id FROM wisp_grants WHERE id = ${otherGrant}`);
+    const proof = await proofFor(w, 'act_within_policy');
+
+    // A test-only trigger points the refresh's compare-and-set at the other
+    // grant's revision: a (revision, grant) pair wisp_grants_current_revision_fk
+    // rejects. That constraint is deferred by default, so without an explicit
+    // check it would only be judged at COMMIT, after the system-scope switch.
+    const uuid = /^[0-9a-f-]{36}$/;
+    expect(w.grantId).toMatch(uuid);
+    expect(other!.id).toMatch(uuid);
+    await getTestDb().execute(sql.raw(`
+      CREATE FUNCTION ${TRIGGER}() RETURNS trigger LANGUAGE plpgsql AS $fn$
+      BEGIN
+        IF NEW.id = '${w.grantId}' AND NEW.current_revision_id IS DISTINCT FROM OLD.current_revision_id THEN
+          NEW.current_revision_id := '${other!.id}';
+        END IF;
+        RETURN NEW;
+      END $fn$`));
+    await getTestDb().execute(sql.raw(`
+      CREATE TRIGGER ${TRIGGER} BEFORE UPDATE ON wisp_grants FOR EACH ROW EXECUTE FUNCTION ${TRIGGER}()`));
+
+    // The flag throws right after the audit row, in system scope. Reaching it
+    // means the pair was not yet checked there.
+    __setWispGrantRefreshTestHooks({ failAfterAudit: true });
+    lastServerError = undefined;
+    const res = await refresh(w, { stepUpGrantId: proof, assessmentAutonomy: 'act_within_policy' });
+    expect(res.status).toBe(500);
+
+    const err = lastServerError as { message?: string; query?: string; cause?: { code?: string; constraint_name?: string } };
+    expect(err?.message, 'the failure came before the post-audit point').not.toContain('injected failure after the grant audit row');
+    expect({ query: err?.query, code: err?.cause?.code, constraint: err?.cause?.constraint_name }).toEqual({
+      query: 'SET CONSTRAINTS wisp_grants_current_revision_fk IMMEDIATE',
+      code: '23503',
+      constraint: 'wisp_grants_current_revision_fk',
+    });
+    expect(await grantState(w)).toMatchObject({ level: 'ask', revision: 1, revisions: 1 });
+    expect(await auditsOf(w, 'wisp.grant.refreshed')).toHaveLength(0);
   });
 });
 
