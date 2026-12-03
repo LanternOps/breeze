@@ -3874,6 +3874,8 @@
     "loading": "Sitzungen werden geladen…",
     "fetchFailed": "Sitzungen konnten nicht geladen werden",
     "noSessions": "Keine interaktiven Sitzungen gefunden",
+    "signInScreen": "Anmeldebildschirm (Konsole)",
+    "signInScreenHint": "Mit der Konsolensitzung verbinden, auch wenn niemand angemeldet ist",
     "sessionLabel": "Sitzung {{id}}",
     "idleMinutes": "{{count}} Min. inaktiv",
     "disconnectedNotShadowable": "Getrennte Sitzungen können nicht angezeigt werden – kein aktiver Desktop zum Erfassen",

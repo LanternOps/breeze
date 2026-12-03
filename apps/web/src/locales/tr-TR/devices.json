@@ -3874,6 +3874,8 @@
     "loading": "Oturumlar yükleniyor…",
     "fetchFailed": "Oturumlar yüklenemedi",
     "noSessions": "Etkileşimli oturum bulunamadı",
+    "signInScreen": "Oturum açma ekranı (konsol)",
+    "signInScreenHint": "Kimse oturum açmamış olsa bile konsol oturumuna bağlan",
     "sessionLabel": "oturum {{id}}",
     "idleMinutes": "boşta {{count}}m",
     "disconnectedNotShadowable": "Bağlantısı kesilen oturumlar görüntülenemiyor; yakalanacak aktif masaüstü yok",

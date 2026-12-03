@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Monitor, X } from 'lucide-react';
+import { Loader2, LogIn, Monitor, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -17,10 +17,29 @@ type Props = {
    */
   purpose: 'desktop' | 'script';
   onSelect: (sessionId: number) => void;
+  /**
+   * #13072: connect with no target session. Offered only for 'desktop' when
+   * the list holds no selectable console session: agents up to 0.131 drop a
+   * session whose user name is empty, so a console at the Windows sign-in
+   * screen never appears in the list. An untargeted start on an on-demand host
+   * falls back to the console session on the agent.
+   */
+  onSelectSignInScreen?: () => void;
   onClose: () => void;
 };
 
-export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect, onClose }: Props) {
+/**
+ * Whether the list already has a console session the technician can pick.
+ * The Windows agent reports every session that is not RDP (and not session 0)
+ * as type 'console', so a disconnected session can carry it too; a
+ * disconnected session is never the live console and cannot be shadowed, so
+ * it does not count.
+ */
+function hasSelectableConsole(sessions: LiveSession[]): boolean {
+  return sessions.some((s) => s.type === 'console' && s.state !== 'disconnected');
+}
+
+export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect, onSelectSignInScreen, onClose }: Props) {
   const { t } = useTranslation('devices');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [sessions, setSessions] = useState<LiveSession[]>([]);
@@ -48,6 +67,9 @@ export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect
   }, [isOpen, deviceId, stableT]);
 
   const title = purpose === 'desktop' ? t('sessionPicker.titleDesktop') : t('sessionPicker.titleScript');
+
+  const showSignInScreen =
+    purpose === 'desktop' && onSelectSignInScreen != null && !loading && !error && !hasSelectableConsole(sessions);
 
   const idleLabel = (s: LiveSession) =>
     s.idleMinutes == null ? '' : ` · ${t('sessionPicker.idleMinutes', { count: s.idleMinutes })}`;
@@ -115,6 +137,23 @@ export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect
               );
             })}
           </ul>
+        )}
+        {showSignInScreen && (
+          <button
+            type="button"
+            data-testid="session-picker-signin-screen"
+            onClick={() => {
+              onSelectSignInScreen?.();
+              onClose();
+            }}
+            className="mt-2 flex w-full items-start gap-3 rounded-lg border p-4 text-left transition hover:bg-muted/50"
+          >
+            <LogIn className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">{t('sessionPicker.signInScreen')}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{t('sessionPicker.signInScreenHint')}</p>
+            </div>
+          </button>
         )}
       </div>
 
