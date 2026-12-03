@@ -74,6 +74,27 @@ func fakeSystemctl(t *testing.T) string {
 	return calls
 }
 
+func TestListServicesUsesListedServiceName(t *testing.T) {
+	dir := t.TempDir()
+	fake := "#!/bin/sh\n[ \"$1\" = list-units ] && printf 'nginx.service loaded active running Nginx\\nsnap.foo.timer.service loaded active running Foo\\n'\n"
+	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	services, err := listServicesOS("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range services {
+		got = append(got, s.Name)
+	}
+	if want := []string{"nginx", "snap.foo.timer.service"}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("listed names = %v, want %v", got, want)
+	}
+}
+
 func TestServiceActionsRefuseSystemStateUnits(t *testing.T) {
 	marker := fakeSystemctl(t)
 
