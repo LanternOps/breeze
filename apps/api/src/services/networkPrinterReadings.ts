@@ -176,17 +176,19 @@ export async function writePrinterReadings(input: {
  */
 export async function recordPrinterPoll(input: {
   snmpDeviceId: string;
+  /** Only for the failure log (spec 5.4 names org and enrollment); the writes resolve nothing from it. */
+  orgId?: string;
   observedAt: Date;
   rows: readonly PollMetricRow[];
 }): Promise<'skipped' | 'written' | 'failed'> {
-  const { snmpDeviceId, observedAt } = input;
+  const { snmpDeviceId, orgId, observedAt } = input;
   try {
     const poll = extractPrinterPoll(input.rows);
     if (!poll) return 'skipped';
     await withSystemDbAccessContextIsolated(() => writePrinterReadings({ snmpDeviceId, observedAt, poll }));
     return 'written';
   } catch (err) {
-    console.error('[PrinterReadings] write failed', { snmpDeviceId, error: safeErrorMessage(err) });
+    console.error('[PrinterReadings] write failed', { snmpDeviceId, orgId, error: safeErrorMessage(err) });
     return 'failed';
   }
 }

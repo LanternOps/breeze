@@ -16,6 +16,7 @@ vi.mock('../db', () => ({
 import { extractPrinterPoll, recordPrinterPoll, type PollMetricRow } from './networkPrinterReadings';
 
 const ID = '11111111-1111-4111-8111-111111111111';
+const ORG_ID = '22222222-2222-4222-8222-222222222222';
 const NOW = new Date('2026-12-03T10:00:00.000Z');
 
 const row = (baseOid: string, instance: string, value: string | null, error: string | null = null): PollMetricRow => ({
@@ -62,8 +63,14 @@ describe('networkPrinterReadings', () => {
 
   it('recordPrinterPoll returns failed and does not throw when a statement rejects', async () => {
     executeMock.mockRejectedValueOnce(new Error('boom'));
-    await expect(recordPrinterPoll({ snmpDeviceId: ID, observedAt: NOW, rows: PRINTER_ROWS })).resolves.toBe('failed');
-    expect(console.error).toHaveBeenCalledWith('[PrinterReadings] write failed', expect.objectContaining({ snmpDeviceId: ID }));
+    await expect(
+      recordPrinterPoll({ snmpDeviceId: ID, orgId: ORG_ID, observedAt: NOW, rows: PRINTER_ROWS }),
+    ).resolves.toBe('failed');
+    // Spec 5.4: the failure log names the org as well as the enrollment.
+    expect(console.error).toHaveBeenCalledWith(
+      '[PrinterReadings] write failed',
+      expect.objectContaining({ snmpDeviceId: ID, orgId: ORG_ID }),
+    );
   });
 
   it('writes one statement per table for a printer poll', async () => {

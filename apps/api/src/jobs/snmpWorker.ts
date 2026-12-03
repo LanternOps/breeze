@@ -781,7 +781,7 @@ async function processPollResults(data: ProcessPollResultsJobData, receivedAt: D
   // never throws: a failure is logged and dropped, so it cannot touch the raw poll or the device stamp. A poll
   // without printer OIDs opens no context and issues no query.
   if (nonErrorRows > 0) {
-    await recordPrinterPoll({ snmpDeviceId: data.deviceId, observedAt: receivedAt, rows });
+    await recordPrinterPoll({ snmpDeviceId: data.deviceId, orgId: snmpDevice.orgId, observedAt: receivedAt, rows });
   }
 
   console.log(`[SnmpWorker] Wrote ${rows.length} metrics (${nonErrorRows} with values, ${droppedRows} dropped) for device ${data.deviceId}`);
