@@ -1066,3 +1066,6 @@ export * from './wisp';
 
 // Configuration policy applies-to summary (#12306 W01a)
 export * from './configPolicyAppliesTo';
+
+// Disk space over time: volume history and forecast (#13090 W09)
+export * from './volumeHistory';
