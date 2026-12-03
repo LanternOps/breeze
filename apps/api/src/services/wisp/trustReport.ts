@@ -3,9 +3,10 @@
  * report: what Wisp proposed in one org over a window, what became of each
  * proposal, and which operations are suspended.
  *
- * The report reads in ONE system snapshot of its own ({@link loadWispTrustReport})
- * with every query filtered by `orgId`; the suspensions page reads on the
- * caller's request context. The route checks org access and the site rule (a
+ * The report reads in ONE snapshot of its own ({@link loadWispTrustReport}), in
+ * the reader's own access context, with every query filtered by `orgId`; the
+ * suspensions page reads on the caller's request context. The route checks
+ * org access and the site rule (a
  * site-restricted caller gets `{ withheld: 'site_restricted' }`, before
  * anything here runs) — nothing in this file reads a device name for a caller
  * who has not passed it.
@@ -109,7 +110,15 @@ import {
   type WispTrustReportDto,
 } from '@breeze/shared';
 import { wispActingAvailable, wispEvidenceEnabled } from '../../config/env';
-import { db as ambientDb, runOutsideDbContext, systemDbAccessContext, withDbAccessContext, type Database } from '../../db';
+import {
+  db as ambientDb,
+  runOutsideDbContext,
+  systemDbAccessContext,
+  withDbAccessContext,
+  withSystemReadInReadOnlyTransaction,
+  type Database,
+  type DbAccessContext,
+} from '../../db';
 import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
 import {
   assessmentPromoteBar,
@@ -534,7 +543,12 @@ export async function loadWispPilotPromotion(
   const actingAvailable = wispActingAvailable(orgId);
   const standing = await runOutsideDbContext(() => withDbAccessContext(
     systemDbAccessContext('wisp.trustReport.promotion'),
-    () => readPilotStanding(orgId, actingAvailable, options.grantId ?? null),
+    async () => readPilotStanding(
+      orgId,
+      actingAvailable,
+      options.grantId ?? null,
+      await readWispOperationBlocked(orgId, WISP_PILOT_OP_KEY),
+    ),
     { isolationLevel: 'repeatable read' },
   ));
   return finishPilotPromotion(orgId, reader, actingAvailable, standing);
@@ -552,8 +566,18 @@ interface PilotStanding {
   acting: WispTrustPromotionDto['acting'];
 }
 
-/** The pilot's promotion standing, read in the CALLER's system snapshot (see {@link loadWispPilotPromotion}). */
-async function readPilotStanding(orgId: string, actingAvailable: boolean, grantId: string | null): Promise<PilotStanding> {
+/**
+ * The pilot's promotion standing, read with system visibility in the caller's
+ * snapshot (see {@link loadWispPilotPromotion}). `block` is what blocks
+ * unattended work for the pilot (`readWispOperationBlocked`), read by the
+ * caller in the same snapshot.
+ */
+async function readPilotStanding(
+  orgId: string,
+  actingAvailable: boolean,
+  grantId: string | null,
+  block: Awaited<ReturnType<typeof readWispOperationBlocked>>,
+): Promise<PilotStanding> {
   const opKey = WISP_PILOT_OP_KEY;
   const evidenceOn = wispEvidenceEnabled();
   const reading = await readWispPromotion(orgId, opKey);
@@ -562,8 +586,6 @@ async function readPilotStanding(orgId: string, actingAvailable: boolean, grantI
   const evaluation: WispPromotionEvaluation = laneAgentId !== null
     ? await evaluateWispPromotion(orgId, laneAgentId, opKey, { promotionValid: reading.valid })
     : noEvidenceEvaluation(opKey, reading.valid);
-  // W03b: what blocks unattended work (adverse + unconfirmed), the count the row shows.
-  const block = await readWispOperationBlocked(orgId, opKey);
   const pendingRequest = await readPendingWispPromotionRequest(orgId);
   // The agent the executor records a promotion for: the partner baseline,
   // switched on, and the one this org's Wisp evidence is keyed by.
@@ -667,8 +689,8 @@ function noEvidenceEvaluation(opKey: string, promotionValid: boolean): WispPromo
  *
  * **One snapshot** (W03b fix round). Every read — the selected grant's check,
  * the counts, the pilot's promotion standing, the graduation lanes and each
- * operation's suspension — runs in ONE system transaction at REPEATABLE READ
- * that this function opens outside any caller context (the route is
+ * operation's suspension — runs in ONE transaction at REPEATABLE READ, set
+ * READ ONLY, that this function opens outside any caller context (the route is
  * self-managed: it holds no request transaction while this one is open). So
  * the graduation lane's credited holds and the promotion's always come from
  * the same committed state, and a credited hold committed part-way through
@@ -676,8 +698,22 @@ function noEvidenceEvaluation(opKey: string, promotionValid: boolean): WispPromo
  * user ids on this org's own rows). Reads run one after another on
  * `executor` (the report's own transaction by default), never beside each
  * other. Only `no_second_person` is read after the snapshot closes (it opens
- * reads of its own). A selected grant that is not one of the org's throws
- * {@link WispReportGrantNotFoundError}.
+ * reads of its own, as in W03a). A selected grant that is not one of the
+ * org's throws {@link WispReportGrantNotFoundError}.
+ *
+ * **In the reader's own context** (`options.access`, the route's
+ * `dbAccessContextFromAuth`): the counts and every suspension read run under
+ * the reader's row policies. Two reads have system visibility, on the same
+ * snapshot (`withSystemReadInReadOnlyTransaction`), each pinned to `orgId`:
+ *  - the selected grant's check: grants are partner rows, invisible to an
+ *    organization reader, who would get 404 for their own partner's grant;
+ *  - the pilot's promotion standing with the graduation lanes, system scope
+ *    since W03a: the graduation and promotion readers are system readers by
+ *    contract (`readWispLane` refuses any other context) and open their own
+ *    transaction otherwise; the two people's names and the waiting request's
+ *    asker may be partner users an organization reader cannot see; and the
+ *    acting line describes the selected grant (a partner row) and its
+ *    grantor's live reach.
  *
  * The pilot operation (`WISP_PILOT_OP_KEY`) is always listed, with zero
  * counts when the window has none of its rows, so a quiet promoted org still
@@ -688,12 +724,15 @@ export async function loadWispTrustReport(
   orgId: string,
   windowDays: AiAgentImpactWindow,
   executor: Database = ambientDb,
-  options: { reader?: WispTrustReader | null; grantId?: string | null } = {},
+  options: { access: DbAccessContext; reader?: WispTrustReader | null; grantId?: string | null },
 ): Promise<WispTrustReportDto> {
   const actingAvailable = wispActingAvailable(orgId);
   const { report, standing } = await runOutsideDbContext(() => withDbAccessContext(
-    systemDbAccessContext('wisp.trustReport'),
-    () => readTrustReport(orgId, windowDays, executor, actingAvailable, options.grantId ?? null),
+    options.access,
+    async () => {
+      await ambientDb.execute(sql`SET TRANSACTION READ ONLY`);
+      return readTrustReport(orgId, windowDays, executor, actingAvailable, options.grantId ?? null);
+    },
     { isolationLevel: 'repeatable read' },
   ));
   const pilot = await finishPilotPromotion(orgId, options.reader ?? null, actingAvailable, standing);
@@ -711,7 +750,13 @@ async function readTrustReport(
   actingAvailable: boolean,
   grantId: string | null,
 ): Promise<{ report: WispTrustReportDto; standing: PilotStanding }> {
-  if (grantId !== null && !(await readWispReportGrant(orgId, grantId))) throw new WispReportGrantNotFoundError();
+  // System visibility: grants are partner rows an organization reader cannot see.
+  if (grantId !== null && !(await withSystemReadInReadOnlyTransaction(
+    'wisp.trustReport.grant',
+    () => readWispReportGrant(orgId, grantId),
+  ))) {
+    throw new WispReportGrantNotFoundError();
+  }
 
   const [clock] = await rowsOf<{ generated_at: string }>(executor, sql`
     SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS generated_at`);
@@ -751,19 +796,25 @@ async function readTrustReport(
     alwaysListed: [WISP_PILOT_OP_KEY],
   });
 
+  // W03b: what blocks unattended work for the pilot (adverse + unconfirmed),
+  // the count its row shows, in the reader's context.
+  const block = await readWispOperationBlocked(orgId, WISP_PILOT_OP_KEY, executor);
   // Before graduation: Wisp's `promoted` is this reading (C12), never the
   // ordinary grant. A promotion row can name only the pilot operation (the
-  // table's CHECK), so no other operation reads as promoted.
-  const standing = await readPilotStanding(orgId, actingAvailable, grantId);
-  // The graduation lanes in the SAME snapshot as the promotion (the
-  // graduation service joins this system context), so the lane's credited
-  // holds and the promotion's never disagree.
+  // table's CHECK), so no other operation reads as promoted. The graduation
+  // lanes in the SAME snapshot as the promotion (the graduation service
+  // joins this raised context), so the lane's credited holds and the
+  // promotion's never disagree. System visibility: see this function's doc.
   const opKeys = summary.operations.map((o) => o.opKey);
-  const graduations = opKeys.length > 0
-    ? await loadWispAssessmentGraduations(orgId, opKeys, {
-      validPromotionKeys: new Set(standing.reading.valid ? [WISP_PILOT_OP_KEY] : []),
-    })
-    : null;
+  const { standing, graduations } = await withSystemReadInReadOnlyTransaction('wisp.trustReport.promotion', async () => {
+    const pilot = await readPilotStanding(orgId, actingAvailable, grantId, block);
+    const lanes = opKeys.length > 0
+      ? await loadWispAssessmentGraduations(orgId, opKeys, {
+        validPromotionKeys: new Set(pilot.reading.valid ? [WISP_PILOT_OP_KEY] : []),
+      })
+      : null;
+    return { standing: pilot, graduations: lanes };
+  });
 
   // One suspension read per listed operation, in sequence on this snapshot
   // (never beside each other in a Promise.all). A read that throws (too many

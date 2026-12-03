@@ -38,7 +38,7 @@ import { generate, generateSecret } from 'otplib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { getRequestPoolAdmission } from '../../db/poolAdmission';
 import { authRoutes } from '../../routes/auth';
 import { encryptMfaTotpSecret } from '../../services/mfaSecretCrypto';
@@ -1257,19 +1257,21 @@ function settle<T>(p: Promise<T>): Promise<{ ok: true; value: T } | { ok: false;
   return p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
 }
 
+/** The org reader's own access context, as `authMiddleware` builds it. */
+function orgReaderAccess(w: World): DbAccessContext {
+  return {
+    scope: 'organization',
+    orgId: w.orgId,
+    accessibleOrgIds: [w.orgId],
+    accessiblePartnerIds: [],
+    userId: w.admin.userId,
+    currentPartnerId: w.partnerId,
+  };
+}
+
 /** The org reader's own request context, as `authMiddleware` opens it. */
 function asOrgReader<T>(w: World, fn: () => Promise<T>): Promise<T> {
-  return withDbAccessContext(
-    {
-      scope: 'organization',
-      orgId: w.orgId,
-      accessibleOrgIds: [w.orgId],
-      accessiblePartnerIds: [],
-      userId: w.admin.userId,
-      currentPartnerId: w.partnerId,
-    },
-    fn,
-  );
+  return withDbAccessContext(orgReaderAccess(w), fn);
 }
 
 describe('the promotion reads agree with each other (one snapshot)', () => {
@@ -1319,7 +1321,7 @@ describe('the promotion reads agree with each other (one snapshot)', () => {
     // promotion itself and before anything about suspensions.
     holder = await hold(['LOCK TABLE ai_agent_op_evidence IN ACCESS EXCLUSIVE MODE']);
     const holderPid = holder.pid;
-    const report = settle(asOrgReader(w, () => loadWispTrustReport(w.orgId, 30)));
+    const report = settle(asOrgReader(w, () => loadWispTrustReport(w.orgId, 30, undefined, { access: orgReaderAccess(w) })));
     // By the lock it waits on, not the statement's text: the credit statement
     // is longer than pg_stat_activity keeps, so its table name may be cut off.
     await waitUntil('the report waits on the credit evidence', async () =>

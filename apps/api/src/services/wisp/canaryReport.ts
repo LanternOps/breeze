@@ -4,16 +4,33 @@
  * operation and grant over `[from, to)`: the numbers that decide whether
  * acting stays on.
  *
- * **One snapshot.** Every statement — the grant check included — runs in ONE
- * system transaction at REPEATABLE READ, set READ ONLY, opened by this
- * function (grants, runs, the partner baseline agent and approval requests
- * are not all visible to an org session). The route is self-managed
+ * **One snapshot, in the reader's own context.** Every statement runs in ONE
+ * transaction at REPEATABLE READ, set READ ONLY, opened by this function under
+ * the reader's own access context (`dbAccessContextFromAuth`), so the reader's
+ * row policies judge what it reads. The route is self-managed
  * (`SELF_MANAGED_DB_CONTEXT_ROUTES`): it holds no request transaction while
  * this one is open. `asOf` is that transaction's database time. The route
  * has already checked org access and the site rule (a site-restricted reader
  * is withheld before this runs); every statement here is pinned to the org.
  * A grant that is not one of the org's throws
  * {@link WispReportGrantNotFoundError} (404).
+ *
+ * **Three reads with system visibility**, each on the same transaction and
+ * snapshot (`withSystemReadInReadOnlyTransaction`), each pinned to the org,
+ * and each because the reader's own context would give a wrong answer:
+ *  - the grant check: grants are partner rows, invisible to an organization
+ *    reader, who would get 404 for their own partner's grant;
+ *  - the approval decisions of the cohort ({@link readWispCanaryApprovals}):
+ *    an approval request is visible only to its recipient, so a reader who
+ *    was not the approver would count every decision as missing. Flags and
+ *    counts per intent of the org, never a request's content;
+ *  - W03a's promotion evidence: the graduation and promotion readers are
+ *    system readers by contract (`readWispLane` in `wispCredit.ts` refuses
+ *    any other context); outside a system context each opens its own
+ *    transaction, which would be a second connection and a second snapshot.
+ *    The per-attempt credit judgment of the cohort (`creditedNow`) is not one
+ *    of them: its readers pin every row to the org and run in the reader's
+ *    context.
  *
  * **The cohort** starts from every Wisp proposal of the org with
  * `wisp_op_key = opKey`, created in `[from, to)`, whose run belongs to the
@@ -59,11 +76,17 @@ import {
   type WispAcknowledgeKind,
   type WispCanarySuspensionItem,
 } from '@breeze/shared';
-import { db, runOutsideDbContext, systemDbAccessContext, withDbAccessContext } from '../../db';
+import {
+  db,
+  runOutsideDbContext,
+  withDbAccessContext,
+  withSystemReadInReadOnlyTransaction,
+} from '../../db';
+import { dbAccessContextFromAuth, type AuthContext } from '../../middleware/auth';
 import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
 import { computeExposureBudget } from '../actionIntents/exposureBudget';
 import { assessmentPromoteBar, evaluateWispPromotion, readWispLaneAgentId } from '../aiAgents/graduationService';
-import { resolveEffectiveAgentSystem } from '../aiAgents/effectivePolicy';
+import { resolveEffectiveAgent } from '../aiAgents/effectivePolicy';
 import { terminalCommandAgentStatus } from '../commandQueue';
 import { wispReportAuditId } from './actionReports';
 import {
@@ -97,6 +120,8 @@ export interface WispCanaryReportInput {
   from: string;
   /** ISO 8601 (UTC, milliseconds), exclusive. */
   to: string;
+  /** The reader. The report reads in their own access context (`dbAccessContextFromAuth`). */
+  auth: AuthContext;
 }
 
 /** An acknowledgement later than this after the attempt became blocking is a breach (and so is one still open past it). */
@@ -148,10 +173,62 @@ interface CohortSqlRow {
   command_status: string | null;
   command_result: unknown;
   proven_watch_ids: string[] | null;
+}
+
+/** An intent's approval requests, as the cohort counts them. */
+export interface WispCanaryApprovals {
   approved: boolean;
   declined: boolean;
   pending: boolean;
-  approvals: number;
+  total: number;
+}
+
+const NO_APPROVALS: WispCanaryApprovals = { approved: false, declined: false, pending: false, total: 0 };
+
+/**
+ * The approval requests of `intentIds`, per intent: whether any was approved,
+ * declined (a person's "report suspicious" is a decline, as the approval route
+ * records it) or is still pending, and how many there are. Only intents of
+ * `orgId` (the org the route checked), and only these flags and counts: no
+ * request's recipient, text or arguments leaves this read.
+ *
+ * System visibility, on the report's own snapshot: an approval request is
+ * visible only to its recipient (`approval_requests_user_scope`), so in the
+ * reader's own context every decision someone else made would read as
+ * missing. This is the one cohort read that needs it.
+ */
+export async function readWispCanaryApprovals(
+  orgId: string,
+  intentIds: readonly string[],
+): Promise<Map<string, WispCanaryApprovals>> {
+  const out = new Map<string, WispCanaryApprovals>();
+  if (intentIds.length === 0) return out;
+  const rows = await withSystemReadInReadOnlyTransaction('wisp.canaryReport.approvals', () => rowsOf<{
+    intent_id: string;
+    approved: boolean;
+    declined: boolean;
+    pending: boolean;
+    total: number;
+  }>(sql`
+    SELECT q.intent_id,
+           bool_or(q.status = 'approved') AS approved,
+           bool_or(q.status IN ('denied', 'reported')) AS declined,
+           bool_or(q.status = 'pending') AS pending,
+           count(*)::int AS total
+      FROM approval_requests q
+      JOIN action_intents a ON a.id = q.intent_id
+     WHERE a.org_id = ${orgId}
+       AND q.intent_id = ANY(string_to_array(${intentIds.join(',')}, ',')::uuid[])
+     GROUP BY q.intent_id`));
+  for (const row of rows) {
+    out.set(row.intent_id, {
+      approved: row.approved === true,
+      declined: row.declined === true,
+      pending: row.pending === true,
+      total: Number(row.total),
+    });
+  }
+  return out;
 }
 
 /** Whether some proven watch of the attempt keeps its credit now (W03a's per-attempt judgment). */
@@ -180,11 +257,7 @@ async function readCohort(input: WispCanaryReportInput): Promise<WispCanaryCohor
            (dc.id IS NOT NULL) AS command_found,
            dc.status AS command_status,
            CASE WHEN jsonb_typeof(dc.result) = 'object' THEN dc.result - 'stdout' - 'stderr' ELSE dc.result END AS command_result,
-           pw.ids AS proven_watch_ids,
-           COALESCE(ap.approved, false) AS approved,
-           COALESCE(ap.declined, false) AS declined,
-           COALESCE(ap.pending, false) AS pending,
-           COALESCE(ap.total, 0)::int AS approvals
+           pw.ids AS proven_watch_ids
       FROM action_intents a
       LEFT JOIN ai_agent_runs r ON r.id = a.requesting_agent_run_id AND r.org_id = a.org_id
       LEFT JOIN device_commands dc ON dc.id = a.wisp_command_id AND dc.device_id = a.scope_device_id
@@ -197,14 +270,6 @@ async function readCohort(input: WispCanaryReportInput): Promise<WispCanaryCohor
                  ORDER BY w.created_at DESC, w.id DESC
                  LIMIT ${PROVEN_WATCHES_JUDGED}) w
       ) pw ON true
-      LEFT JOIN LATERAL (
-        SELECT bool_or(q.status = 'approved') AS approved,
-               bool_or(q.status IN ('denied', 'reported')) AS declined,
-               bool_or(q.status = 'pending') AS pending,
-               count(*) AS total
-          FROM approval_requests q
-         WHERE q.intent_id = a.id
-      ) ap ON true
      WHERE a.org_id = ${input.orgId}
        AND a.trigger_kind = 'wisp_assessment'
        AND a.wisp_op_key = ${input.opKey}
@@ -212,6 +277,7 @@ async function readCohort(input: WispCanaryReportInput): Promise<WispCanaryCohor
        AND a.created_at < ${input.to}::timestamptz
        AND (r.grant_id IS NULL OR r.grant_id = ${input.grantId})
      ORDER BY a.created_at, a.id`);
+  const approvals = await readWispCanaryApprovals(input.orgId, rows.map((row) => row.id));
   const out: WispCanaryCohortRow[] = [];
   for (const row of rows) {
     const commandResult = row.command_found && row.command_status !== null
@@ -232,7 +298,7 @@ async function readCohort(input: WispCanaryReportInput): Promise<WispCanaryCohor
       commandResult,
       proven: (row.proven_watch_ids ?? []).length > 0,
       credited: false,
-      approvals: { approved: row.approved === true, declined: row.declined === true, pending: row.pending === true, total: Number(row.approvals) },
+      approvals: { ...(approvals.get(row.id) ?? NO_APPROVALS) },
     };
     // Judged one attempt at a time, in sequence on this snapshot; only where it can count.
     if (cohortRow.attributed && cohortRow.proven && cohortRow.verification === 'held' && wispCanaryDeviceResult(cohortRow) === 'completed') {
@@ -353,18 +419,30 @@ async function readLateFailureRevocations(input: WispCanaryReportInput): Promise
   return Number(row?.n ?? 0);
 }
 
-/** W03a's promotion evidence for (org, op): credited proven holds against the bar (another population and window). */
+/**
+ * W03a's promotion evidence for (org, op): credited proven holds against the
+ * bar (another population and window). System visibility on the report's
+ * snapshot: these readers are system readers by contract (`readWispLane`
+ * refuses any other context); outside a system context each would open a
+ * transaction of its own, a second connection and a second snapshot.
+ */
 async function readPromotionEvidence(orgId: string, opKey: string): Promise<{ creditedHeld: number; bar: number }> {
-  const laneAgentId = await readWispLaneAgentId(orgId);
-  if (laneAgentId === null) return { creditedHeld: 0, bar: assessmentPromoteBar(AI_AGENT_LIMIT_DEFAULTS) };
-  const reading = await readWispPromotion(orgId, opKey);
-  const evaluation = await evaluateWispPromotion(orgId, laneAgentId, opKey, { promotionValid: reading.valid });
-  return { creditedHeld: evaluation.creditedHeld, bar: evaluation.bar };
+  return withSystemReadInReadOnlyTransaction('wisp.canaryReport.promotionEvidence', async () => {
+    const laneAgentId = await readWispLaneAgentId(orgId);
+    if (laneAgentId === null) return { creditedHeld: 0, bar: assessmentPromoteBar(AI_AGENT_LIMIT_DEFAULTS) };
+    const reading = await readWispPromotion(orgId, opKey);
+    const evaluation = await evaluateWispPromotion(orgId, laneAgentId, opKey, { promotionValid: reading.valid });
+    return { creditedHeld: evaluation.creditedHeld, bar: evaluation.bar };
+  });
 }
 
-/** Exposure used now: distinct devices reserved in the trailing 24 h by every lane, against the fleet allowance. */
-async function readExposureNow(orgId: string): Promise<{ used: number; allowance: number }> {
-  const agent = await resolveEffectiveAgentSystem(orgId, WISP_BASELINE_AGENT_KIND);
+/**
+ * Exposure used now: distinct devices reserved in the trailing 24 h by every
+ * lane, against the fleet allowance. In the reader's own context, as the
+ * exposure-budget route reads it (`resolveEffectiveAgent`).
+ */
+async function readExposureNow(auth: AuthContext, orgId: string): Promise<{ used: number; allowance: number }> {
+  const agent = await resolveEffectiveAgent(auth, orgId, WISP_BASELINE_AGENT_KIND);
   const limits = agent?.effective.limits ?? AI_AGENT_LIMIT_DEFAULTS;
   const budget = await computeExposureBudget({
     orgId,
@@ -378,16 +456,22 @@ async function readExposureNow(orgId: string): Promise<{ used: number; allowance
 /**
  * The canary report. The caller has checked org access, the site rule and
  * the window; the grant is checked here, in the report's snapshot (throws
- * {@link WispReportGrantNotFoundError}).
+ * {@link WispReportGrantNotFoundError}). Reads in the reader's own context
+ * but for the three reads named in this file's header.
  */
 export async function loadWispCanaryReport(input: WispCanaryReportInput): Promise<WispCanaryReportWire> {
-  return runOutsideDbContext(() => withDbAccessContext(systemDbAccessContext('wisp.canaryReport'), async () => {
+  return runOutsideDbContext(() => withDbAccessContext(dbAccessContextFromAuth(input.auth), async () => {
     await db.execute(sql`SET TRANSACTION READ ONLY`);
     const [clock] = await rowsOf<{ as_of: string; from: string; to: string }>(sql`
       SELECT ${ISO(sql`now()`)} AS as_of,
              ${ISO(sql`${input.from}::timestamptz`)} AS "from",
              ${ISO(sql`${input.to}::timestamptz`)} AS "to"`);
-    if (!(await readWispReportGrant(input.orgId, input.grantId))) throw new WispReportGrantNotFoundError();
+    // System visibility: grants are partner rows an organization reader cannot see.
+    const grant = await withSystemReadInReadOnlyTransaction(
+      'wisp.canaryReport.grant',
+      () => readWispReportGrant(input.orgId, input.grantId),
+    );
+    if (!grant) throw new WispReportGrantNotFoundError();
 
     const rows = await readCohort(input);
     const expected = rows.filter((row) => row.attributed).flatMap((row) => wispCanaryExpectedAuditIds(row));
@@ -397,7 +481,7 @@ export async function loadWispCanaryReport(input: WispCanaryReportInput): Promis
     const items = await readSuspensions(input);
     const lateFailures = await readLateFailureRevocations(input);
     const evidence = await readPromotionEvidence(input.orgId, input.opKey);
-    const exposure = await readExposureNow(input.orgId);
+    const exposure = await readExposureNow(input.auth, input.orgId);
 
     const report: WispCanaryReportWire = {
       orgId: input.orgId,

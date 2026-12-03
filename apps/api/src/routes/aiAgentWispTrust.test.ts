@@ -45,6 +45,8 @@ vi.mock('../db', async (importOriginal) => ({
 
 vi.mock('../middleware/auth', () => ({
   authMiddleware: async (_c: unknown, next: () => Promise<void>) => next(),
+  // The reader's own access context, recognisable in the loaders' arguments.
+  dbAccessContextFromAuth: (auth: { user: { id: string } }) => ({ readerAccessOf: auth.user.id }),
   requireScope: () => async (_c: unknown, next: () => Promise<void>) => next(),
   // Imported by preAssignmentShared (for STEP_UP_REQUIRED_BODY); this router never uses it.
   requireMfa: () => async (_c: unknown, next: () => Promise<void>) => next(),
@@ -199,7 +201,9 @@ describe('GET /ai/agents/wisp-trust?grantId (W03b)', () => {
   it('a grant that reaches the org selects the acting line\'s grant', async () => {
     const res = await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}&grantId=${REACHING_GRANT}`);
     expect(res.status).toBe(200);
-    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30, undefined, { reader: { userId: USER_ID }, grantId: REACHING_GRANT });
+    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30, undefined, {
+      reader: { userId: USER_ID }, access: { readerAccessOf: USER_ID }, grantId: REACHING_GRANT,
+    });
   });
 
   it('a grant that does not reach the org (another partner, or none) is 404: the report refuses it in its own snapshot', async () => {
@@ -241,8 +245,10 @@ describe('GET /ai/agents/wisp-trust/canary (W03b, B30)', () => {
     const res = await canary(q());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { orgId: ORG_ID, cohort: 0 } });
+    // Read in the reader's own context: the report is given the signed-in person.
     expect(loadCanaryMock).toHaveBeenCalledWith({
       orgId: ORG_ID, opKey: 'manage_services:restart', grantId: REACHING_GRANT, from: FROM, to: TO,
+      auth: expect.objectContaining({ user: expect.objectContaining({ id: USER_ID }), scope: 'organization' }),
     });
   });
 
@@ -328,12 +334,13 @@ describe('GET /ai/agents/wisp-trust', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: { orgId: ORG_ID, windowDays: 30 } });
     // Whether a promotion can be requested is said for the person reading.
-    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 7, undefined, { reader: { userId: USER_ID } });
+    // Read in the reader's own access context.
+    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 7, undefined, { reader: { userId: USER_ID }, access: { readerAccessOf: USER_ID } });
   });
 
   it('defaults the window to 30 days and refuses any other window', async () => {
     await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}`);
-    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30, undefined, { reader: { userId: USER_ID } });
+    expect(loadReportMock).toHaveBeenCalledWith(ORG_ID, 30, undefined, { reader: { userId: USER_ID }, access: { readerAccessOf: USER_ID } });
     expect((await buildApp().request(`/ai/agents/wisp-trust?orgId=${ORG_ID}&window=14`)).status).toBe(400);
   });
 

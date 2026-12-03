@@ -67,6 +67,7 @@ import { auditLogs } from '../db/schema';
 import { zValidator } from '../lib/validation';
 import {
   authMiddleware,
+  dbAccessContextFromAuth,
   requireInteractiveSession,
   requirePermission,
   requireScope,
@@ -201,13 +202,15 @@ aiAgentWispTrustRoutes.get(
     if (isSiteRestricted(auth)) return c.json({ data: WITHHELD satisfies WispTrustReportResponse });
     // W03b: a selected grant must be one of the org's partner that reaches the
     // org; checked inside the report's own snapshot (this route is
-    // self-managed: it holds no request transaction while the report reads).
+    // self-managed: it holds no request transaction while the report reads,
+    // in the reader's own access context).
     const grantId = query.grantId?.toLowerCase();
     // Whether a promotion can be requested is said for this person (wave map C10).
     let data: WispTrustReportResponse;
     try {
       data = await loadWispTrustReport(org.orgId, query.window, undefined, {
         reader: { userId: auth.user.id },
+        access: dbAccessContextFromAuth(auth),
         ...(grantId !== undefined ? { grantId } : {}),
       });
     } catch (err) {
@@ -265,7 +268,7 @@ aiAgentWispTrustRoutes.get(
     let data: WispCanaryReportResponse;
     try {
       // The grant is checked inside the report's snapshot (this route is self-managed).
-      data = await loadWispCanaryReport({ orgId: org.orgId, opKey: query.opKey, grantId, from: from.iso, to: to.iso });
+      data = await loadWispCanaryReport({ orgId: org.orgId, opKey: query.opKey, grantId, from: from.iso, to: to.iso, auth });
     } catch (err) {
       if (err instanceof WispReportGrantNotFoundError) return c.json(GRANT_NOT_FOUND, 404);
       throw err;

@@ -105,7 +105,7 @@ vi.mock('../../services/commandDelivery', async (importOriginal) => {
   };
 });
 
-import { db, withSystemDbAccessContext } from '../../db';
+import { db, systemDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { getTestDb } from './setup';
 import {
   deriveConcernProposalState,
@@ -965,7 +965,7 @@ describe('Wisp disposition — a tool that queues work and does not wait (remedi
     })).toBe('not_checked');
 
     // The trust report: in done AND in indeterminate, never in failed.
-    const report = await sys(() => loadWispTrustReport(s.orgId, 30));
+    const report = await sys(() => loadWispTrustReport(s.orgId, 30, undefined, { access: systemDbAccessContext() }));
     const op = report.operations.find((o) => o.opKey === 'remediate_vulnerability');
     expect(op?.counts).toMatchObject({ proposed: 1, done: 1, indeterminate: 1, failed: 0, notChecked: 1 });
     expect(op?.adverseCount).toBe(0);

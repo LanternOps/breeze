@@ -19,12 +19,14 @@
  *    org: its current revision's org list intersected with the grantor's
  *    live reach ({@link readWispGrantCurrentReach}).
  *
- * Reads only. Each joins an ambient SYSTEM context (the report's own
- * repeatable-read snapshot) and otherwise opens one outside the request's
- * context: grants are partner-axis rows an org session cannot see, and the
- * partner baseline agent is invisible to it too. Every statement is pinned to
- * the org (and the org's partner). Nothing here decides an action: the
- * eligibility function re-reads every term at the decision and the claim.
+ * Reads only. Each runs only inside a SYSTEM context: a report's raised read
+ * on its own repeatable-read snapshot (`withSystemReadInReadOnlyTransaction`),
+ * since grants are partner-axis rows an organization reader cannot see.
+ * Anywhere else each throws instead of opening a transaction of its own (a
+ * second pooled connection and a second snapshot beside the report's). Every
+ * statement is pinned to the org (and the org's partner). Nothing here decides
+ * an action: the eligibility function re-reads every term at the decision and
+ * the claim.
  */
 import { sql } from 'drizzle-orm';
 import {
@@ -33,7 +35,7 @@ import {
   type AssessmentAutonomyLevel,
   type WispActingLineDto,
 } from '@breeze/shared';
-import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { db, getCurrentDbAccessContext } from '../../db';
 import type { WispCeilingSnapshot } from '../../db/schema/wisp';
 import { resolveEffectiveAgentSystem } from '../aiAgents/effectivePolicy';
 import { resolveAssessmentAutonomy } from './assessmentAutonomy';
@@ -64,10 +66,12 @@ async function rowsOf<T>(statement: ReturnType<typeof sql>): Promise<T[]> {
   return Array.from((await db.execute(statement)) as unknown as Iterable<T>);
 }
 
-/** Join the ambient system context, or open one outside the caller's. */
+/** Join the ambient system context; refuse anywhere else (see this file's header). */
 function inSystem<T>(fn: () => Promise<T>): Promise<T> {
-  if (getCurrentDbAccessContext()?.scope === 'system') return fn();
-  return runOutsideDbContext(() => withSystemDbAccessContext(fn));
+  if (getCurrentDbAccessContext()?.scope !== 'system') {
+    return Promise.reject(new Error('Wisp report grant reads run inside a raised system read on the report snapshot'));
+  }
+  return fn();
 }
 
 /**
