@@ -148,6 +148,11 @@ async function statusOf(intentId: string) {
   return row!;
 }
 
+async function reportedOf(intentId: string): Promise<string | null> {
+  const [row] = await q<{ wisp_reported: string | null }>(sql`SELECT wisp_reported FROM action_intents WHERE id = ${intentId}`);
+  return row!.wisp_reported;
+}
+
 describe('D11: one final notification, from the terminal event', () => {
   it('a duplicate release job while the attempt is in progress says so once, in D11\'s words; the completion is still its own notification', async () => {
     const w = await seedWorld();
@@ -209,6 +214,8 @@ describe('D11: one final notification, from the terminal event', () => {
 
       await reapStaleExecutingWispIntents();
       expect(await statusOf(attempt.intentId)).toMatchObject(c.ended);
+      // D12: the reaper reports the outcome itself, without the reconciler.
+      expect(await reportedOf(attempt.intentId)).toBe('final');
       await deliverOutbox(attempt.intentId);
       await deliverOutbox(attempt.intentId);
 
@@ -285,6 +292,7 @@ describe('B8/B19: an authorisation whose lease passed unclaimed is withdrawn, no
     await runIntentExpiryReaperPass();
 
     expect(await statusOf(intentId)).toEqual({ status: 'cancelled', dispatch: null, errorCode: 'wisp_withdrawn:lease_expired' });
+    expect(await reportedOf(intentId)).toBe('final');
     const events = await q<{ event_type: string }>(sql`SELECT event_type FROM intent_outbox WHERE intent_id = ${intentId}`);
     expect(events.map((e) => e.event_type)).toContain('intent_cancelled');
     expect(events.map((e) => e.event_type)).not.toContain('intent_expired');

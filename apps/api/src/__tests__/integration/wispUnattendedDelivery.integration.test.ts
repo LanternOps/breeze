@@ -282,6 +282,49 @@ describe('the claim delivers an eligible restart once, end to end', () => {
   }, 30_000);
 });
 
+describe('D12: the delivery reports each phase itself, without waiting for the reconciler', () => {
+  async function reportState(intentId: string) {
+    const [row] = await q<{ reported: string | null; audits: string[] }>(sql`
+      SELECT a.wisp_reported AS reported,
+             COALESCE((SELECT array_agg(l.action ORDER BY l.action) FROM audit_logs l
+                        WHERE l.resource_type = 'action_intent' AND l.resource_id = a.id
+                          AND l.action LIKE 'action_intent.wisp_%'), '{}') AS audits
+        FROM action_intents a WHERE a.id = ${intentId}`);
+    return row!;
+  }
+
+  it('the attempt is reported once bound (before the device answers), the outcome once it ends', async () => {
+    const w = await world();
+    const frames = await installAgent(w);
+    const intentId = await authorized(w);
+    const done = deliverEvent(intentId);
+    const sent = JSON.parse(await waitFor(() => frames[0], 'the restart frame')) as { id: string };
+    expect(await reportState(intentId)).toEqual({ reported: 'attempt', audits: ['action_intent.wisp_attempt'] });
+    await agentResult(w, sent.id, { status: 'completed', exitCode: 0, stdout: 'restarted' });
+    await done;
+    expect(await reportState(intentId)).toEqual({
+      reported: 'final', audits: ['action_intent.wisp_attempt', 'action_intent.wisp_outcome'],
+    });
+  }, 30_000);
+
+  it('a withdrawn attempt (device offline) is reported final', async () => {
+    const w = await world();
+    const intentId = await authorized(w);
+    await deliverEvent(intentId);
+    expect((await readIntent(intentId)).status).toBe('cancelled');
+    expect((await reportState(intentId)).reported).toBe('final');
+  });
+
+  it('a not-sent attempt is reported final', async () => {
+    const w = await world();
+    await installAgent(w, { socket: false });
+    const intentId = await authorized(w);
+    await deliverEvent(intentId);
+    expect((await readIntent(intentId)).wispDispatch).toBe('not_dispatched');
+    expect((await reportState(intentId)).reported).toBe('final');
+  });
+});
+
 describe('B6: the claim reads no cache', () => {
   it('kill: the cache warmed while not killed, the switch engaged in the database → withdrawn kill:engaged', async () => {
     const w = await world();

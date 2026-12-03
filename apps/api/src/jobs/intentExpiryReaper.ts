@@ -426,7 +426,7 @@ async function reapWispCandidates(
 
   let reaped = 0;
   for (const [lockKey, { orgId, ids }] of [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    let settled: { reaped: number; accepted: string[] };
+    let settled: { reaped: number; accepted: string[]; ended: string[] };
     try {
       settled = await reapWispGroup(lockKey, ids);
     } catch (error) {
@@ -434,6 +434,13 @@ async function reapWispCandidates(
       continue;
     }
     reaped += settled.reaped;
+    // #12956 W03b (plan D12): each attempt this group recorded lost owes its
+    // final report, written now that the group committed (never throws; the
+    // reconciler retries). `completeBoundWispAttempt` reports its own.
+    if (settled.ended.length > 0) {
+      const { reportWispAttemptNow } = await import('../services/wisp/unattendedDelivery');
+      for (const intentId of settled.ended) await reportWispAttemptNow(intentId);
+    }
     // #12956 W03b (plan D7): a stale attempt whose bound command holds an
     // accepted device result ends through the release's own terminal tail,
     // after the group's transaction committed (the tail takes the operation
@@ -459,12 +466,12 @@ async function reapWispCandidates(
  * One operation's stale Wisp rows, in their own transaction: try the operation
  * lock, then the CAS and its side effects. Returns 0 when the lock is busy.
  */
-async function reapWispGroup(lockKey: string, ids: string[]): Promise<{ reaped: number; accepted: string[] }> {
+async function reapWispGroup(lockKey: string, ids: string[]): Promise<{ reaped: number; accepted: string[]; ended: string[] }> {
   return runDetached(() => runWithSystemDbAccess(async () => {
     const [lock] = extractRows<{ locked: boolean }>(await db.execute<{ locked: boolean }>(sql`
       SELECT pg_try_advisory_xact_lock(hashtextextended(${lockKey}, 0)) AS locked
     `));
-    if (!lock?.locked) return { reaped: 0, accepted: [] };
+    if (!lock?.locked) return { reaped: 0, accepted: [], ended: [] };
 
     // #12956 W03b (plan D7): the bound command FIRST. An attempt whose command
     // holds an accepted device result (the one predicate,
@@ -484,7 +491,7 @@ async function reapWispGroup(lockKey: string, ids: string[]): Promise<{ reaped: 
     await testHooks.afterBoundRead?.(ids);
     const acceptedSet = new Set(accepted);
     let lost = ids.filter((id) => !acceptedSet.has(id));
-    if (lost.length === 0) return { reaped: 0, accepted };
+    if (lost.length === 0) return { reaped: 0, accepted, ended: [] };
 
     // Plan D7, B23: the commands of the rows about to be recorded lost are
     // read again under FOR SHARE, the lock the result ingest's terminal UPDATE
@@ -507,7 +514,7 @@ async function reapWispGroup(lockKey: string, ids: string[]): Promise<{ reaped: 
       }
     }
     lost = lost.filter((id) => !acceptedSet.has(id));
-    if (lost.length === 0) return { reaped: 0, accepted };
+    if (lost.length === 0) return { reaped: 0, accepted, ended: [] };
 
     const lockedIds = sql.join(lost.map((id) => sql`${id}::uuid`), sql`, `);
     const transitioned = await db.execute<StaleExecutingIntentRow>(sql`
@@ -543,9 +550,9 @@ async function reapWispGroup(lockKey: string, ids: string[]): Promise<{ reaped: 
     `);
 
     const rows = extractRows<StaleExecutingIntentRow>(transitioned);
-    if (rows.length === 0) return { reaped: 0, accepted };
+    if (rows.length === 0) return { reaped: 0, accepted, ended: [] };
     await recordExecutionLost(rows);
-    return { reaped: rows.length, accepted };
+    return { reaped: rows.length, accepted, ended: rows.map((row) => row.id) };
   }));
 }
 
@@ -607,6 +614,9 @@ async function revokeLateWispFailures(fail: (failure: WispStaleReapFailure) => v
           await revokeWispPromotionForLateFailure({ orgId, opKey, intentId });
         }
       }));
+      // D12: a late failure owes its follow-up report (written only when owed).
+      const { reportWispAttemptNow } = await import('../services/wisp/unattendedDelivery');
+      for (const intentId of ids) await reportWispAttemptNow(intentId);
     } catch (error) {
       fail({ lockKey, orgId, intentIds: ids, error });
     }
@@ -645,7 +655,7 @@ export async function withdrawOverdueWispAuthorizations(): Promise<number> {
 
   const { canonicalPolicyKey } = await import('../services/actionIntents/canonicalPolicyKey');
   const { wispOperationLockKey } = await import('../services/wisp/effectIdentity');
-  const { withdrawWispAttempt } = await import('../services/wisp/unattendedDelivery');
+  const { reportWispAttemptNow, withdrawWispAttempt } = await import('../services/wisp/unattendedDelivery');
   const failures: WispStaleReapFailure[] = [];
   const fail = (failure: WispStaleReapFailure) => {
     failures.push(failure);
@@ -668,12 +678,12 @@ export async function withdrawOverdueWispAuthorizations(): Promise<number> {
   let withdrawn = 0;
   for (const [lockKey, { orgId, ids }] of [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     try {
-      withdrawn += await runDetached(() => runWithSystemDbAccess(async () => {
+      const moved = await runDetached(() => runWithSystemDbAccess(async () => {
         const [lock] = extractRows<{ locked: boolean }>(await db.execute<{ locked: boolean }>(sql`
           SELECT pg_try_advisory_xact_lock(hashtextextended(${lockKey}, 0)) AS locked
         `));
-        if (!lock?.locked) return 0;
-        let moved = 0;
+        const movedIds: string[] = [];
+        if (!lock?.locked) return movedIds;
         for (const id of ids) {
           const [due] = extractRows<{ id: string }>(await db.execute<{ id: string }>(sql`
             SELECT id FROM ${actionIntents}
@@ -685,10 +695,13 @@ export async function withdrawOverdueWispAuthorizations(): Promise<number> {
              FOR UPDATE
           `));
           if (!due) continue;
-          if (await withdrawWispAttempt({ id, orgId }, 'lease_expired')) moved += 1;
+          if (await withdrawWispAttempt({ id, orgId }, 'lease_expired')) movedIds.push(id);
         }
-        return moved;
+        return movedIds;
       }));
+      withdrawn += moved.length;
+      // D12: each withdrawal owes its final report, now that it committed.
+      for (const id of moved) await reportWispAttemptNow(id);
     } catch (error) {
       fail({ lockKey, orgId, intentIds: ids, error });
     }

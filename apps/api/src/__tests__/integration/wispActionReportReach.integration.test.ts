@@ -326,7 +326,7 @@ describe('B25/B26: a verdict or a failure learned after the final post reaches t
     expect(followUpAudit?.details).toMatchObject({ posted: false, suppressed: 'org_out_of_reach', verification: 'held' });
   });
 
-  it('could not confirm, then the failure is learned late: a follow-up says the permission has ended (D11), found by the reconciler', async () => {
+  it('could not confirm, then the failure is learned late: the late-failure pass writes a follow-up saying the permission has ended (D11); the reconciler finds nothing more', async () => {
     const w = await world();
     const intentId = await ended(w, 'indeterminate', 'failed');
     await reportWispUnattendedAttempt(intentId);
@@ -334,7 +334,8 @@ describe('B25/B26: a verdict or a failure learned after the final post reaches t
     expect(first!.body).toMatch(/could not confirm/);
 
     await lateFailure(w, intentId);
-    expect(await reconcileWispActionReports()).toMatchObject({ reported: 1, failed: 0 });
+    // D12: the pass that learned the failure reports it (the reconciler is the retry).
+    expect(await reconcileWispActionReports()).toMatchObject({ reported: 0, failed: 0 });
     const followUp = (await posts(intentId)).find((p) => p.dedupe_key === `wisp.action_report:${intentId}:follow_up`);
     expect(followUp?.body).toBe(LATE_FAILURE_SENTENCE);
     expectWordsOnly(postText(followUp!));

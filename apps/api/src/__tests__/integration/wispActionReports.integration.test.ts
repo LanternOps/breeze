@@ -278,11 +278,15 @@ describe('B26: each phase is claimed with its audit row and, at the end, one pos
     const intentId = await authorized(w);
     const done = processIntentReleaseJob({ intentId, eventType: 'intent_approved' });
     const frame = await waitFor(() => frames[0], 'the restart frame');
-    // While the restart is in flight, the attempt phase is owed and audited.
-    expect(await reportWispUnattendedAttempt(intentId)).toMatchObject({ outcome: 'reported', phase: 'attempt' });
+    // While the restart is in flight, the delivery has already reported the
+    // attempt phase (D12): a further call owes nothing.
+    expect((await readIntent(intentId)).wispReported).toBe('attempt');
+    expect(await reportWispUnattendedAttempt(intentId)).toEqual({ outcome: 'nothing_owed' });
     await agentResult(w, (JSON.parse(frame) as { id: string }).id, { status: 'completed', exitCode: 0 });
     await done;
-    expect(await reportWispUnattendedAttempt(intentId)).toMatchObject({ outcome: 'reported', phase: 'final' });
+    // The outcome too, once the attempt ended.
+    expect((await readIntent(intentId)).wispReported).toBe('final');
+    expect(await reportWispUnattendedAttempt(intentId)).toEqual({ outcome: 'nothing_owed' });
     const [post] = await posts(intentId);
     expect(post!.body).toContain(`Wisp restarted ${w.serviceName}`);
   }, 30_000);

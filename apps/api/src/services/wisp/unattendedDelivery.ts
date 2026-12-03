@@ -427,6 +427,34 @@ export async function deliverWispUnattended(intentId: string): Promise<WispUnatt
   if (hasDbAccessContext()) {
     throw new Error('deliverWispUnattended must be called with no DB context held');
   }
+  try {
+    return await deliverOnce(intentId);
+  } finally {
+    // D12: whatever ended here (withdrawn, not sent, settled) owes its report
+    // now. A call with nothing owed writes nothing.
+    await reportWispAttemptNow(intentId);
+  }
+}
+
+/**
+ * D12: writes what a policy-authorised attempt owes now (attempt, final or
+ * follow-up), in its own system transaction; idempotent. Never throws: a
+ * failure is logged and reported, and the fix-watch `recover` tick's
+ * reconciler writes it within minutes. Call only after the transition commits.
+ */
+export async function reportWispAttemptNow(intentId: string): Promise<void> {
+  try {
+    // Lazy, like the release worker's tail: keeps the report's thread and
+    // notification graph out of the module graphs that import this one.
+    const { reportWispUnattendedAttempt } = await import('./actionReports');
+    await reportWispUnattendedAttempt(intentId);
+  } catch (err) {
+    console.error(`[wispUnattendedDelivery] reporting attempt ${intentId} failed; the reconciler will retry`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+}
+
+async function deliverOnce(intentId: string): Promise<WispUnattendedDeliveryResult> {
 
   // 1. Availability off: withdraw in one small system transaction.
   const [head] = await withSystemDbAccessContext(() => rowsOf<{ org_id: string; wisp_op_key: string | null }>(sql`
@@ -445,6 +473,8 @@ export async function deliverWispUnattended(intentId: string): Promise<WispUnatt
   if (claim.kind === 'none') return { outcome: 'not_applicable' };
   if (claim.kind === 'withdrawn') return { outcome: 'withdrawn', reason: claim.reason };
 
+  // D12: the bound attempt is reported before anything is sent.
+  await reportWispAttemptNow(intentId);
   await testHooks.afterCommit?.(intentId);
   const { intent, opKey, binding, commandId, payload } = claim;
   // Lazy: the worker imports this module lazily too; the tail lives there.
@@ -537,7 +567,9 @@ export async function completeBoundWispAttempt(intentId: string): Promise<boolea
   await completeReleasedIntent(intent, { rawResult, deviceCommandReport: report });
   const [after] = await runOutsideDbContext(() => withSystemDbAccessContext(() =>
     db.select({ status: actionIntents.status }).from(actionIntents).where(eq(actionIntents.id, intentId)).limit(1)));
-  return after?.status !== 'executing';
+  const ended = after?.status !== 'executing';
+  if (ended) await reportWispAttemptNow(intentId);
+  return ended;
 }
 
 /**

@@ -445,6 +445,13 @@ describe('intentExpiryReaper — flow run wake (#5219)', () => {
 // and the rest of the pass goes on; the pass then fails visibly.
 const { canonicalPolicyKeyMock } = vi.hoisted(() => ({ canonicalPolicyKeyMock: vi.fn() }));
 vi.mock('../services/actionIntents/canonicalPolicyKey', () => ({ canonicalPolicyKey: canonicalPolicyKeyMock }));
+// The unattended delivery module (lazily imported by the Wisp passes) is not
+// under test here; its report call is a no-op.
+vi.mock('../services/wisp/unattendedDelivery', () => ({
+  reportWispAttemptNow: vi.fn(async () => undefined),
+  withdrawWispAttempt: vi.fn(async () => false),
+  completeBoundWispAttempt: vi.fn(async () => false),
+}));
 
 describe('intentExpiryReaper — Wisp stale-executing failures', () => {
   beforeEach(() => {
