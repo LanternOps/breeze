@@ -132,7 +132,9 @@ func spawnWithConfig(binaryPath, sessionKey, configPath string) (int, error) {
 		return 0, fmt.Errorf("start helper for uid %s: %w", sessionKey, err)
 	}
 	pid := cmd.Process.Pid
-	_ = cmd.Process.Release()
+	// Reap Assist when it exits. Release would leave every crashed instance as
+	// a zombie under the agent, and a zombie still answers a liveness probe.
+	go func() { _ = cmd.Wait() }()
 	return pid, nil
 }
 
