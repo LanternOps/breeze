@@ -1275,7 +1275,8 @@
     },
     "previewSummary": "{{count}} candidati · {{size}} recuperabili",
     "historyReclaimable": "{{size}} recuperabili",
-    "filesystemScanFinished": "Analisi del file system completata"
+    "filesystemScanFinished": "Analisi del file system completata",
+    "storageHistoryLink": "Cronologia dello spazio su disco"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Cerca dispositivi",
@@ -1437,7 +1438,8 @@
     "partNumber": "Codice componente",
     "serialNumber": "N. di serie",
     "emptySlot": "Vuoto",
-    "ratedSpeed": "nominale {{speed}}"
+    "ratedSpeed": "nominale {{speed}}",
+    "storageHistoryLink": "Cronologia dello spazio su disco"
   },
   "deviceInfoTab": {
     "updateStuck": "L'aggiornamento dell'agent a {{target}} sembra bloccato: {{attempts}} tentativi dal {{since}} e il dispositivo è ancora alla versione precedente. L'updater riprova a ogni heartbeat; controlla i log dell'agent, o il dispositivo stesso se non ne invia.",
@@ -2255,6 +2257,37 @@
     "title": "Grafici delle prestazioni",
     "noSamples": "Nessun campione nelle ultime {{range}}",
     "offlineSince": "Dispositivo offline · ultimo contatto {{ago}}"
+  },
+  "deviceStorageCard": {
+    "title": "Archiviazione",
+    "rangeAll": "Tutto",
+    "rangeAria": "Intervallo della cronologia dello spazio su disco",
+    "usedFree": "{{used}} usati · {{free}} liberi",
+    "growing": "Si riempie di {{pace}} al mese · pieno intorno a {{date}}",
+    "growingRange": "Si riempie di {{pace}} al mese · pieno intorno a {{date}} (da {{earliest}} a {{latest}})",
+    "growingEarliest": "Si riempie di {{pace}} al mese · pieno intorno a {{date}} (già da {{earliest}})",
+    "fullNow": "Pieno ora · si riempie di {{pace}} al mese",
+    "variable": "Nessuna tendenza costante",
+    "variableEarliest": "Nessuna tendenza costante · potrebbe riempirsi già da {{earliest}}",
+    "stable": "Stabile · {{pace}} al mese",
+    "stableNoChange": "Stabile · nessuna variazione misurabile",
+    "stale": "Nessun dato di utilizzo dal {{date}}",
+    "insufficientDays_one": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} giorno",
+    "insufficientDays_other": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} giorni",
+    "insufficientWeeks_one": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} settimana",
+    "insufficientWeeks_other": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} settimane",
+    "sharesCapacity": "Condivide lo spazio con {{mountPoint}}, la cui previsione copre entrambi",
+    "sharesCapacityUnknown": "Condivide lo spazio con un altro volume di questo disco",
+    "estimatedForecast": "Stima: usa le metriche dell’unità di sistema precedenti all’inizio della registrazione",
+    "need": "Con questo ritmo: servono {{need1y}} tra 1 anno e {{need3y}} tra 3 anni",
+    "estimatedNote": "Stimato dalle metriche dell’unità di sistema precedenti al {{date}}",
+    "legendUsed": "Usato",
+    "legendCapacity": "Capacità",
+    "legendEstimated": "Stimato",
+    "legendProjection": "Proiezione",
+    "empty": "Ancora nessuna cronologia dei volumi. Inizia con il prossimo report del disco del dispositivo.",
+    "noDataInRange": "Nessuna cronologia in questo intervallo.",
+    "loadError": "Impossibile caricare la cronologia dello spazio su disco."
   },
   "devicePeripheralsTab": {
     "actions": {

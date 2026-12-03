@@ -1275,7 +1275,8 @@
     },
     "previewSummary": "{{count}} aday · {{size}} geri kazanılabilir",
     "historyReclaimable": "{{size}} geri kazanılabilir",
-    "filesystemScanFinished": "Dosya sistemi taraması tamamlandı"
+    "filesystemScanFinished": "Dosya sistemi taraması tamamlandı",
+    "storageHistoryLink": "Depolama geçmişi"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Cihazları arayın",
@@ -1437,7 +1438,8 @@
     "partNumber": "Parça Numarası",
     "serialNumber": "Seri No",
     "emptySlot": "Boş",
-    "ratedSpeed": "nominal {{speed}}"
+    "ratedSpeed": "nominal {{speed}}",
+    "storageHistoryLink": "Depolama geçmişi"
   },
   "deviceInfoTab": {
     "updateStuck": "{{target}} sürümüne ajan güncellemesi takılmış görünüyor: {{since}} tarihinden bu yana {{attempts}} deneme yapıldı ve cihaz hâlâ eski sürümünde. Güncelleyici her heartbeat'te yeniden deniyor; ajan günlüklerini veya hiç günlük göndermiyorsa cihazın kendisini kontrol edin.",
@@ -2255,6 +2257,37 @@
     "title": "Performans Grafikleri",
     "noSamples": "Son {{range}} içinde örnek yok",
     "offlineSince": "Cihaz çevrimdışı · son görülme {{ago}}"
+  },
+  "deviceStorageCard": {
+    "title": "Depolama",
+    "rangeAll": "Tümü",
+    "rangeAria": "Depolama geçmişi aralığı",
+    "usedFree": "{{used}} kullanımda · {{free}} boş",
+    "growing": "Ayda {{pace}} doluyor · yaklaşık {{date}} tarihinde dolacak",
+    "growingRange": "Ayda {{pace}} doluyor · yaklaşık {{date}} tarihinde dolacak ({{earliest}} - {{latest}} arası)",
+    "growingEarliest": "Ayda {{pace}} doluyor · yaklaşık {{date}} tarihinde dolacak (en erken {{earliest}})",
+    "fullNow": "Şu an dolu · ayda {{pace}} doluyor",
+    "variable": "Düzenli bir eğilim yok",
+    "variableEarliest": "Düzenli bir eğilim yok · en erken {{earliest}} tarihinde dolabilir",
+    "stable": "Sabit · ayda {{pace}}",
+    "stableNoChange": "Sabit · ölçülebilir değişiklik yok",
+    "stale": "{{date}} tarihinden beri kullanım verisi yok",
+    "insufficientDays_one": "{{since}} tarihinden beri kayıt alınıyor · eğilim yaklaşık {{count}} gün içinde görülebilir",
+    "insufficientDays_other": "{{since}} tarihinden beri kayıt alınıyor · eğilim yaklaşık {{count}} gün içinde görülebilir",
+    "insufficientWeeks_one": "{{since}} tarihinden beri kayıt alınıyor · eğilim yaklaşık {{count}} hafta içinde görülebilir",
+    "insufficientWeeks_other": "{{since}} tarihinden beri kayıt alınıyor · eğilim yaklaşık {{count}} hafta içinde görülebilir",
+    "sharesCapacity": "{{mountPoint}} ile alan paylaşır; tahmin her ikisini kapsar",
+    "sharesCapacityUnknown": "Bu diskteki başka bir birimle alan paylaşır",
+    "estimatedForecast": "Tahmin: kayıt başlamadan önceki sistem sürücüsü ölçümlerini kullanır",
+    "need": "Bu hızla: 1 yılda {{need1y}}, 3 yılda {{need3y}} gerekir",
+    "estimatedNote": "{{date}} tarihinden önceki sistem sürücüsü ölçümlerinden tahmin edildi",
+    "legendUsed": "Kullanılan",
+    "legendCapacity": "Kapasite",
+    "legendEstimated": "Tahmini",
+    "legendProjection": "Öngörü",
+    "empty": "Henüz birim geçmişi yok. Cihazın bir sonraki disk raporuyla başlar.",
+    "noDataInRange": "Bu aralıkta geçmiş yok.",
+    "loadError": "Depolama geçmişi yüklenemedi."
   },
   "devicePeripheralsTab": {
     "actions": {
