@@ -137,8 +137,8 @@ export interface OutcomeExecutedAction {
  * regardless of what this field ever holds (`ticketShadowGuardrail.contract.test.ts`).
  *
  * P2-4 (#4191) compile-forward fix: this had zero writers pre-P2-4 (grepped
- * repo-wide), so it is now a type alias onto the shared `TicketTriageProposal`
- * — the real `submit_ticket_proposal` outcome shape — rather than the old
+ * repo-wide), so it became a type alias onto the shared proposal type (since
+ * W01, `StoredTicketTriageProposal`; see below) rather than the old
  * ad-hoc `proposedReply`/`proposedStatus`/`proposedPriority` shape, keeping
  * this file and `runTrace.ts`'s projection of it coherent with the DTO.
  *

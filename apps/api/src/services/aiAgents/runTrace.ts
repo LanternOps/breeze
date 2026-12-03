@@ -427,10 +427,11 @@ function mapDenied(action: { tool: string; reason: string }): AiAgentRunTraceEnt
  * the wire until someone deliberately adds it here too, matching every other
  * mapper in this file.
  *
- * P2-4 (#4191) compile-forward fix: `TicketProposalOutcome` is now a type
- * alias onto `TicketTriageProposal` (`@breeze/shared`); this projects the new
- * shape's fields (`version`, `summary`, `fields`, `device`, `draftReply`,
- * `draftResolutionNote`, `notes`) rather than the retired
+ * P2-4 (#4191) compile-forward fix: `TicketProposalOutcome` is a type alias
+ * onto `StoredTicketTriageProposal` (`@breeze/shared`, v1 | v2 since W01);
+ * this projects its fields (`version`, `summary`, `fields`, `device`,
+ * `draftReply`, `draftResolutionNote`, `notes`, and for v2 only
+ * `draftReplyClass` and `deviceWork`) rather than the retired
  * `proposedReply`/`proposedStatus`/`proposedPriority` fields.
  *
  * Task A10 wires `intentIds`/`draftsWritten` in: `intentIds` is the run's own

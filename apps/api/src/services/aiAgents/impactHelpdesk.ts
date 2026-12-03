@@ -25,7 +25,7 @@
  *   'ticket'`), not on the intent's scope.
  * - Expired undecided = status `expired` with no decision time.
  *
- * Ordering and the window: every bound is an explicit UTC day,
+ * The window: every bound is an explicit UTC day,
  * `(<day>::date)::timestamp AT TIME ZONE 'UTC'`. The `::timestamp` is
  * load-bearing (see `impactRollup.ts`): without it the bound follows the
  * session time zone.

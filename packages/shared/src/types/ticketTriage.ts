@@ -69,8 +69,9 @@ export interface TicketTriageProposalBase {
 export const TICKET_REPLY_CLASSES =
   ['info_request', 'status_update', 'fix_confirmation', 'resolution_summary', 'other'] as const;
 export type TicketReplyClass = (typeof TICKET_REPLY_CLASSES)[number];
-export const UNATTENDED_ELIGIBLE_REPLY_CLASSES: readonly TicketReplyClass[] =
-  ['info_request', 'status_update', 'fix_confirmation', 'resolution_summary'];
+/** Every class except 'other', derived so a new class must be judged here. */
+export const UNATTENDED_ELIGIBLE_REPLY_CLASSES: readonly Exclude<TicketReplyClass, 'other'>[] =
+  TICKET_REPLY_CLASSES.filter((c): c is Exclude<TicketReplyClass, 'other'> => c !== 'other');
 
 export function isTicketReplyClass(value: unknown): value is TicketReplyClass {
   return typeof value === 'string' && (TICKET_REPLY_CLASSES as readonly string[]).includes(value);
