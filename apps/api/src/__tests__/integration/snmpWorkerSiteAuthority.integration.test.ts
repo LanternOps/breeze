@@ -159,8 +159,10 @@ describe('SNMP worker current-site executor authority as breeze_app', () => {
 });
 
 describe('SNMP worker agent preference within the site (#8950) as breeze_app', () => {
-  it('prefers an agent on the private target /24, and never one from another site', async () => {
+  it('prefers an agent on the private target /24, and never one from another site or org', async () => {
     const { adminDb, org, currentSite, originalSite } = fixture;
+    const otherOrg = await createOrganization({ partnerId: org.partnerId });
+    const otherOrgSite = await createSite({ orgId: otherOrg.id });
     const target = '10.86.40.25';
     const base = {
       orgId: org.id,
@@ -174,6 +176,7 @@ describe('SNMP worker agent preference within the site (#8950) as breeze_app', (
     const offLanServerAgent = `snmp-offlan-server-${randomUUID()}`;
     const lanWorkstationAgent = `snmp-lan-ws-${randomUUID()}`;
     const otherSiteServerAgent = `snmp-other-site-${randomUUID()}`;
+    const otherOrgServerAgent = `snmp-other-org-${randomUUID()}`;
     const inserted = await adminDb.insert(devices).values([
       // Oldest enrolment and server-class, but on a different /24: without the
       // subnet step it would win on both remaining keys.
@@ -181,12 +184,15 @@ describe('SNMP worker agent preference within the site (#8950) as breeze_app', (
       { ...base, siteId: currentSite.id, agentId: lanWorkstationAgent, hostname: 'lan-workstation', deviceRole: 'workstation', enrolledAt: new Date('2026-01-01T00:00:00Z') },
       // Same /24 as the target and server-class, but outside the asset's site.
       { ...base, siteId: originalSite.id, agentId: otherSiteServerAgent, hostname: 'other-site-server', deviceRole: 'server', enrolledAt: new Date('2019-01-01T00:00:00Z') },
+      // Same again, in another org of the same partner.
+      { ...base, orgId: otherOrg.id, siteId: otherOrgSite.id, agentId: otherOrgServerAgent, hostname: 'other-org-server', deviceRole: 'server', enrolledAt: new Date('2018-01-01T00:00:00Z') },
     ]).returning({ id: devices.id, agentId: devices.agentId });
     const idOf = (agentId: string) => inserted.find((d: { agentId: string | null }) => d.agentId === agentId)!.id;
     await adminDb.insert(deviceNetwork).values([
       { deviceId: idOf(offLanServerAgent), orgId: org.id, interfaceName: 'eth0', ipAddress: '10.86.41.10' },
       { deviceId: idOf(lanWorkstationAgent), orgId: org.id, interfaceName: 'eth0', ipAddress: '10.86.40.77' },
       { deviceId: idOf(otherSiteServerAgent), orgId: org.id, interfaceName: 'eth0', ipAddress: '10.86.40.5' },
+      { deviceId: idOf(otherOrgServerAgent), orgId: otherOrg.id, interfaceName: 'eth0', ipAddress: '10.86.40.6' },
     ]);
     await adminDb.update(snmpDevices).set({ ipAddress: target }).where(eq(snmpDevices.id, fixture.snmp.id));
 

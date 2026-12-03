@@ -184,11 +184,12 @@ describe('snmpWorker agent selection (#8950)', () => {
     const { candidates } = agentChains();
     const orderBy = candidates!.calls.orderBy![0]!.map((o) => dialect.sqlToQuery(o as never).sql);
     expect(orderBy).toEqual([
-      expect.stringContaining('"devices"."device_role" = '),
+      // Server rows sort to 0, so they lead the bounded list.
+      'case when "devices"."device_role" = \'server\' then 0 else 1 end',
       '"devices"."enrolled_at" asc',
       '"devices"."id" asc',
     ]);
-    expect(candidates!.calls.limit![0]![0]).toEqual(expect.any(Number));
+    expect(candidates!.calls.limit![0]![0]).toBe(20);
   });
 
   it('reads on-subnet addresses with the target /24 and exactly the candidate scope', async () => {
@@ -206,6 +207,10 @@ describe('snmpWorker agent selection (#8950)', () => {
     expect(candidateWhere.sql).toContain('"devices"."is_ephemeral" = $2');
     expect(candidateWhere.sql).toContain('"devices"."status" = ');
     expect(candidateWhere.sql).toContain('"devices"."site_id" = ');
+    expect(candidateWhere.sql).toContain(
+      'NOT EXISTS (SELECT 1 FROM organizations parked_org WHERE parked_org.id = "devices"."org_id" AND parked_org.type = \'unassigned_pool\')',
+    );
+    expect(candidateWhere.sql).toContain('"devices"."agent_id" is not null');
     expect(candidateWhere.params).toEqual(expect.arrayContaining([ORG, false, 'online', SITE]));
 
     // The address read is the candidate scope AND the /24 match — nothing wider.
@@ -215,6 +220,12 @@ describe('snmpWorker agent selection (#8950)', () => {
     expect(addressWhere.params.at(-1)).toBe('192.168.10.%');
     expect(dialect.sqlToQuery(addresses!.calls.innerJoin![0]![1] as never).sql)
       .toBe('"device_network"."device_id" = "devices"."id"');
+
+    // Same order as the candidate read (so truncation only drops lower-ranked
+    // agents) and bounded.
+    const render = (c: RecordedChain) => c.calls.orderBy![0]!.map((o) => dialect.sqlToQuery(o as never).sql);
+    expect(render(addresses!)).toEqual(render(candidates!));
+    expect(addresses!.calls.limit![0]![0]).toBe(500);
   });
 
   it.each([

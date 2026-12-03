@@ -34,7 +34,8 @@ const SNMP_QUEUE = 'snmp';
  * ordered server-first in SQL with the same keys the ranker uses, so its head
  * is always the best off-subnet pick; the cap only stops a large legacy
  * org-wide row from loading every online device in the org. The on-/24 read is
- * naturally small (a /24 holds at most 254 hosts; rows are per interface).
+ * expected to be small; it is capped at 500 interface rows, and since it uses
+ * the same order, truncation only drops lower-ranked agents, never the pick.
  */
 const SNMP_AGENT_CANDIDATE_LIMIT = 20;
 const SNMP_AGENT_SUBNET_ROW_LIMIT = 500;
@@ -444,8 +445,9 @@ async function loadPollDispatchInputs(data: PollDeviceJobData): Promise<PollDisp
     executionSiteId = asset.siteId;
   }
 
-  // Find an online agent for this org — and, for asset-bound rows, the current
-  // asset site. `device.orgId` is the live row, never the job payload (#3226).
+  // The eligible-agent scope: online agents in this org — and, for asset-bound
+  // rows, the current asset site. Which of them polls is ranked below.
+  // `device.orgId` is the live row, never the job payload (#3226).
   //
   // Quick Support exclusion: ephemeral devices (`devices.isEphemeral`) live in
   // the hidden per-partner 'quick_support' org and are a stranger's personal

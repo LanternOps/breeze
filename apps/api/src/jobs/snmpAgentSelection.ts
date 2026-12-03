@@ -5,8 +5,9 @@
  * ordering, so a DMZ server or a remote laptop could be handed a poll for a
  * LAN-only target and time out. This module only ORDERS the candidates the
  * worker already loaded under its unchanged org/site/ephemeral/parked/online
- * filter; it never adds or removes an eligible agent (beyond dropping rows with
- * no agent id, which could not be dispatched to anyway).
+ * filter; it never widens the eligible set. Rows with no agent id are dropped
+ * (they could not be dispatched to anyway), and the worker's bounded reads may
+ * omit lower-ranked agents, never the best one.
  *
  * Order:
  *   1. an agent with an interface address on the same /24 as the target —
