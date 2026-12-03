@@ -165,7 +165,8 @@ needs an operator approval (Tier A, kind `identity`).
   agents). The agent logs and reports a **128-bit fingerprint** (32 hex chars of SHA-256 of the
   canonical bundle). The operator's phone renders the same fingerprint from its own copy; an operator
   checks at least one device locally with `breeze-agent trust show`. A server-rendered list of
-  mismatches is a convenience only, not assurance.
+  mismatches is a convenience only, not assurance. The first pin always runs as `audit`, whatever
+  mode the file carries; only a signed bundle change (next rule) can move a device to `enforce`.
 - **Every later change** (keys, roles, mode, threshold, `minAgentVersion`) needs `threshold`
   signatures from **admin** keys in the currently pinned bundle and a higher epoch. The server can
   relay a bundle; it cannot make one. The bundle has no expiry date (no clock dependency).
@@ -250,7 +251,7 @@ helper/watchdog upgrades, the watchdog's own channel) inherits it. Under `enforc
 - The watchdog reads the same pinned state and applies the same check.
 
 Under `audit` the same checks run and report what they would have refused. Refusal ships in the
-**first** enforce-capable agent (Delivery order, wave 5).
+**first** enforce-capable agent (Delivery order, wave 8).
 
 ### 5. Render-then-sign (mobile app)
 
@@ -326,26 +327,27 @@ instead).
 
 ## Delivery order
 
-Each wave is its own PR (or PR set) and review. Waves 1 to 4 are audit only: no code path refuses
-a command, an update or a heartbeat field.
+Each wave is its own PR (or PR set) and review. Waves 1 to 7 are audit only: no code path refuses
+a command, an update or a heartbeat field. Enforce comes last, so that when a pilot group moves to
+`enforce`, standing rules, session approvals and the management UI already exist and scheduled work
+keeps running (Goals 3 and 4).
 
 1. **Audit-only agent core:** canonical format freeze with golden vectors (Go + TS), tier table,
    pin, gate in `audit`, high-water time, identity pin, updater floor and watchdog check in
-   report-only form; wired for `script` first. A bundle that asks for `enforce` is pinned but run
-   as `audit`, and the agent reports that enforce is not available in this version.
+   report-only form; wired for `script` first. Until wave 8, a bundle whose mode is `enforce` is
+   pinned but run as `audit`, and the agent says so in its audit report (§6 step 6).
 2. **Mobile app:** separate signing key, render-then-sign, QR key-add, fingerprint view
    (critical path: app-store review).
-3. **API:** tables, attachment on queue **and** direct-push paths, audit reports visible to the
-   partner.
+3. **API:** tables, attachment on queue **and** direct-push paths, audit reports stored on the
+   server.
 4. Widen the audit gate to all Tier A command types and heartbeat fields.
-5. **Enforce:** refusal in the gate, updater floor and watchdog; prove on a test group.
-6. Standing rules + the four producers.
+5. Standing rules + the four producers.
+6. Web management UI, including audit reports and the block on `enforce` with fewer than two admin
+   keys.
 7. Session starts.
-8. Web management UI.
+8. **Enforce:** refusal in the gate, updater floor and watchdog; prove on a test group.
 
-## Open questions for review
+## Open question for review
 
-1. Wave 1 ships before the mobile app, so no real operator key exists yet. Is it enough to prove
-   wave 1 with unit tests and golden-vector test keys, or should wave 1 wait for wave 2?
-2. Should standing rules (wave 6) land before enforce (wave 5), so a pilot group in `enforce` keeps
-   its scheduled patching and scripts?
+Wave 1 ships before the mobile app, so no real operator key exists yet. Is it enough to prove
+wave 1 with unit tests and golden-vector test keys, or should wave 1 wait for wave 2?
