@@ -126,8 +126,8 @@ Volume key: `(volume_id, device_id) → device_volumes(id, device_id)` as
 IMMEDIATE`. A history row can only name a volume of its own device. Foreign-key checks ignore RLS, so a
 key on `volume_id` alone would accept another device's or another org's volume. With the device key
 below on both tables, and `devices.id` globally unique, the row and its volume also agree on the org.
-`org_id` is left out of this key on purpose: a device org move restamps history through the device key
-alone.
+`org_id` is left out of this key on purpose, so a device org move involves no second key on history: the
+device key's `ON UPDATE CASCADE` is the only key that restamps it.
 
 Both tables: composite FK `(device_id, org_id) → devices(id, org_id)` (`device_volumes_device_org_fk`,
 `device_volume_usage_daily_device_org_fk`), `ON UPDATE CASCADE ON DELETE CASCADE`, `DEFERRABLE INITIALLY

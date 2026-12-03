@@ -90,10 +90,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS device_volumes_id_device_uq
 -- volume_id alone would let a row point at another device's (or org's) volume.
 -- With the device key above on both tables, and devices.id globally unique, the
 -- row and its volume also agree on the org. org_id is deliberately not part of
--- this key: a device org move then restamps history through one path only (the
--- device key's ON UPDATE CASCADE), and a move changes neither id nor device_id,
--- so this key's ON UPDATE NO ACTION has nothing to check. A volume's history goes
--- with its catalog row.
+-- this key, so a device org move involves no second key on history: the device
+-- key's ON UPDATE CASCADE is the only key that restamps it, and a move changes
+-- neither id nor device_id, so this key's ON UPDATE NO ACTION has nothing to
+-- check. A volume's history goes with its catalog row.
 DO $$
 BEGIN
   IF NOT EXISTS (

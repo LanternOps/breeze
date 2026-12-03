@@ -377,6 +377,35 @@ describe('device volume history tenancy contract', () => {
     expect(isPgForeignKeyViolation(sameOrg, 'device_volume_usage_daily_volume_device_fk')).toBe(true);
   });
 
+  runDb('a volume with history cannot be handed to another device', async () => {
+    const { orgA, siteA, deviceA } = await seedFixture();
+    const sibling = (await createDevice({ orgId: orgA, siteId: siteA })).id;
+    const volumeA = await seedVolumeWithHistory(orgA, deviceA);
+
+    // RLS and the catalog's device key both allow this; only the history row's
+    // (volume_id, device_id) key notices its volume would leave its device.
+    const moved = await refusal(() => asOrg(orgA, sql`
+      UPDATE device_volumes SET device_id = ${sibling}::uuid WHERE id = ${volumeA}::uuid
+    `));
+    expect(isPgForeignKeyViolation(moved, 'device_volume_usage_daily_volume_device_fk')).toBe(true);
+    expect(await admin(sql`SELECT device_id::text FROM device_volumes WHERE id = ${volumeA}::uuid`))
+      .toEqual([{ device_id: deviceA }]);
+  });
+
+  runDb('the volume key is deferrable, initially immediate, no action on update and cascade on delete', async () => {
+    const rows = await admin(sql`
+      SELECT pg_get_constraintdef(oid) AS def, condeferrable, condeferred, confupdtype, confdeltype
+      FROM pg_constraint WHERE conname = 'device_volume_usage_daily_volume_device_fk'
+    `);
+    expect(rows).toEqual([{
+      def: 'FOREIGN KEY (volume_id, device_id) REFERENCES device_volumes(id, device_id) ON DELETE CASCADE DEFERRABLE',
+      condeferrable: true,
+      condeferred: false,
+      confupdtype: 'a',
+      confdeltype: 'c',
+    }]);
+  });
+
   runDb('a device move with constraints immediate carries every volume, day and value', async () => {
     const { orgA, orgB, siteB, deviceA } = await seedFixture();
     const volumes = await seedHistory(orgA, deviceA, 3, ['2026-11-01', '2026-11-02', '2026-11-03']);

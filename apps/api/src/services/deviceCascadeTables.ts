@@ -198,8 +198,8 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // ON DELETE CASCADE; leaf table, no children.
   'device_oem_update_status',
   // Per-volume disk history (#13090) — both FK (device_id, org_id) -> devices(id, org_id)
-  // ON DELETE CASCADE. The history row also FKs its catalog row (volume_id ON DELETE
-  // CASCADE), so it is listed first.
+  // ON DELETE CASCADE. The history row also FKs its catalog row ((volume_id, device_id)
+  // -> device_volumes(id, device_id) ON DELETE CASCADE), so it is listed first.
   'device_volume_usage_daily',
   'device_volumes',
   // Network-isolation episodes (#10089) — FK (device_id, org_id) -> devices(id, org_id) ON DELETE CASCADE;
