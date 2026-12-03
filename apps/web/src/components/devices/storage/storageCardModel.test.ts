@@ -10,6 +10,7 @@ import {
   parseDeviceVolumeHistoryResponse,
   projectionSegment,
   utcToday,
+  volumeNow,
   type ForecastSentence,
 } from './storageCardModel';
 import { FIXTURE_TODAY as T, GiB, MAC_FIXTURE, WINDOWS_FIXTURE, withForecast } from './storageFixtures';
@@ -17,6 +18,12 @@ import { FIXTURE_TODAY as T, GiB, MAC_FIXTURE, WINDOWS_FIXTURE, withForecast } f
 const [C, D] = WINDOWS_FIXTURE.data;
 const [MAC_DATA, MAC_ROOT] = MAC_FIXTURE.data;
 const ALL = [...WINDOWS_FIXTURE.data, ...MAC_FIXTURE.data];
+
+function withoutKey<T extends object>(obj: T, key: keyof T): Partial<T> {
+  const copy: Partial<T> = { ...obj };
+  delete copy[key];
+  return copy;
+}
 
 describe('parseDeviceVolumeHistoryResponse', () => {
   it('returns the exact C3 payload, every field kept', () => {
@@ -41,6 +48,15 @@ describe('parseDeviceVolumeHistoryResponse', () => {
     [{ data: [{ volumeId: 'v', series: 'x' }], startDate: 'a', endDate: 'b' }],
     [{ data: [null], startDate: 'a', endDate: 'b' }],
     [{ data: [], startDate: 1, endDate: 'b' }],
+    // Fields the card reads at render time: a bad body must become the error line, not a render crash.
+    [{ ...WINDOWS_FIXTURE, data: [withoutKey(WINDOWS_FIXTURE.data[0], 'forecast')] }],
+    [{ ...WINDOWS_FIXTURE, data: [{ ...WINDOWS_FIXTURE.data[0], forecast: { state: 7 } }] }],
+    [{ ...WINDOWS_FIXTURE, data: [withoutKey(WINDOWS_FIXTURE.data[0], 'mountPoint')] }],
+    [{ ...WINDOWS_FIXTURE, data: [withoutKey(WINDOWS_FIXTURE.data[0], 'firstRecordedOn')] }],
+    [{ ...WINDOWS_FIXTURE, data: [withoutKey(WINDOWS_FIXTURE.data[0], 'current')] }],
+    [{ ...WINDOWS_FIXTURE, data: [{ ...WINDOWS_FIXTURE.data[0], current: { totalBytes: 'x', freeBytes: 1 } }] }],
+    [{ ...WINDOWS_FIXTURE, data: [{ ...WINDOWS_FIXTURE.data[0], series: [{ freeBytes: 1, estimated: false }] }] }],
+    [{ ...WINDOWS_FIXTURE, data: [{ ...WINDOWS_FIXTURE.data[0], series: [{ day: '2026-12-01', freeBytes: null }] }] }],
     [null],
     ['text'],
   ])('rejects %j', (bad) => {
@@ -119,6 +135,16 @@ describe('buildChartRows', () => {
       series: [{ day: '2026-11-19', totalBytes: null, usedBytes: null, freeBytes: 40 * GiB, estimated: true }],
     };
     expect(buildChartRows(unknown, T)).toEqual([{ x: Date.UTC(2026, 10, 19) }]);
+  });
+
+  it('space in use never goes below zero when a report has free above total', () => {
+    const odd: DeviceVolumeHistory = {
+      ...D,
+      current: { totalBytes: 100 * GiB, usedBytes: 0, freeBytes: 101 * GiB },
+      series: [{ day: '2026-12-03', totalBytes: 100 * GiB, usedBytes: 0, freeBytes: 101 * GiB, estimated: false }],
+    };
+    expect(volumeNow(odd)).toEqual({ inUseBytes: 0, capacityBytes: 100 * GiB });
+    expect(buildChartRows(odd, T)[0].usedGb).toBe(0);
   });
 
   it('values are rounded to two decimals', () => {

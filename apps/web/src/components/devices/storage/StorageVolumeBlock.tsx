@@ -77,6 +77,8 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
   const hasEstimated = volume.series.some((p) => p.estimated);
   const hasProjection = rows.some((r) => r.projectionGb !== undefined);
   const recordedCount = rows.filter((r) => r.usedGb !== undefined).length;
+  // Estimated points with no known capacity have nothing to draw; say so rather than show empty axes.
+  const plottable = rows.some((r) => r.usedGb !== undefined || r.estimatedGb !== undefined);
   const usedPercent = now && now.capacityBytes > 0 ? Math.min(100, (now.inUseBytes / now.capacityBytes) * 100) : null;
 
   const span = rows.length > 1 ? (rows[rows.length - 1].x - rows[0].x) / DAY_MS : 0;
@@ -124,7 +126,7 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
         )}
       </p>
 
-      {forecast && forecast.needBytes1y !== null && forecast.needBytes3y !== null && (
+      {forecast && typeof forecast.needBytes1y === 'number' && typeof forecast.needBytes3y === 'number' && (
         <p data-testid="device-storage-need" className="text-sm text-muted-foreground">
           {t('deviceStorageCard.need', {
             need1y: formatBytes(forecast.needBytes1y, 1),
@@ -133,7 +135,7 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
         </p>
       )}
 
-      {volume.series.length === 0 ? (
+      {!plottable ? (
         <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
           {t('deviceStorageCard.noDataInRange')}
         </p>

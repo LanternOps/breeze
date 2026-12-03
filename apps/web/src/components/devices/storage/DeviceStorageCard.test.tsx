@@ -12,7 +12,10 @@ class ResizeObserverStub {
 (globalThis as any).ResizeObserver = (globalThis as any).ResizeObserver ?? ResizeObserverStub;
 
 import DeviceStorageCard from './DeviceStorageCard';
-import { EMPTY_FIXTURE, MAC_FIXTURE, WINDOWS_FIXTURE } from './storageFixtures';
+import { EMPTY_FIXTURE, MAC_FIXTURE, WINDOWS_FIXTURE, withForecast } from './storageFixtures';
+
+const [C_VOL, D_VOL] = WINDOWS_FIXTURE.data;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
@@ -174,6 +177,57 @@ describe('DeviceStorageCard', () => {
       first.resolve(okJson(MAC_FIXTURE));
     });
     expect(blocks().map((b) => b.getAttribute('data-volume-key'))).toEqual(['C:\\', 'D:\\']);
+  });
+
+  it('a late failure of a superseded request does not replace the newer data', async () => {
+    let rejectFirst!: (e: Error) => void;
+    const first = new Promise<Response>((_, rej) => {
+      rejectFirst = rej;
+    });
+    fetchWithAuth.mockReturnValueOnce(first).mockResolvedValueOnce(okJson(WINDOWS_FIXTURE));
+    render(<DeviceStorageCard deviceId="dev-1" />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByTestId('device-storage-range-30d'));
+    await screen.findAllByTestId('device-storage-volume');
+    await act(async () => {
+      rejectFirst(new Error('late failure'));
+    });
+    expect(screen.queryByTestId('device-storage-error')).toBeNull();
+    expect(blocks()).toHaveLength(2);
+  });
+
+  it('a volume with nothing it can plot says so instead of drawing empty axes', async () => {
+    // Estimated points only and no capacity known: no line can be drawn.
+    const onlyEstimated: DeviceVolumeHistoryResponse = {
+      ...WINDOWS_FIXTURE,
+      data: [
+        {
+          ...WINDOWS_FIXTURE.data[0],
+          current: null,
+          forecast: null,
+          series: WINDOWS_FIXTURE.data[0].series.filter((p) => p.estimated),
+        },
+      ],
+    };
+    await renderWith(onlyEstimated);
+    const c = within(blocks()[0]);
+    expect(c.getByText('No history in this range.')).toBeInTheDocument();
+    expect(c.queryByTestId('device-storage-chart')).toBeNull();
+  });
+
+  // Each sentence kind reaches its own key (the model picks the kind; this pins the key wiring).
+  it.each([
+    ['growing', withForecast(C_VOL, { earliestFullOn: '2027-11-20', latestFullOn: '2027-12-10' }), 'Filling at 4.2 GB a month · full around Dec 2027'],
+    ['growingEarliest', withForecast(C_VOL, { latestFullOn: null }), 'Filling at 4.2 GB a month · full around Dec 2027 (as early as Sep 2027)'],
+    ['fullNow', withForecast(C_VOL, { projectedFullOn: '2026-12-03' }), 'Full now · filling at 4.2 GB a month'],
+    ['variable', withForecast(C_VOL, { state: 'variable', projectedFullOn: null, earliestFullOn: null, latestFullOn: null }), 'No steady trend'],
+    ['variableEarliest', withForecast(C_VOL, { state: 'variable', projectedFullOn: null, earliestFullOn: '2027-01-15', latestFullOn: null }), 'No steady trend · could fill as early as Jan 15, 2027'],
+    ['stableNoChange', withForecast(C_VOL, { state: 'stable', paceBytesPerDay: 0, projectedFullOn: null }), 'Stable · no measurable change'],
+    ['stale', withForecast(C_VOL, { state: 'stale', paceBytesPerDay: null, projectedFullOn: null }), 'No usage recorded since Nov 22, 2026'],
+    ['insufficientDays (one)', withForecast(D_VOL, { daysUntilTrend: 1 }), 'Recording since Dec 3, 2026 · trend available in about 1 day'],
+    ['insufficientDays (other)', withForecast(D_VOL, { daysUntilTrend: 9 }), 'Recording since Dec 3, 2026 · trend available in about 9 days'],  ])('renders the %s sentence', async (_name, volume, text) => {
+    await renderWith({ ...WINDOWS_FIXTURE, data: [{ ...volume, forecast: { ...volume.forecast!, usesEstimatedHistory: false } }] });
+    expect(within(blocks()[0]).getByTestId('device-storage-forecast')).toHaveTextContent(new RegExp(`^${escapeRe(text)}$`));
   });
 
   describe('focus', () => {

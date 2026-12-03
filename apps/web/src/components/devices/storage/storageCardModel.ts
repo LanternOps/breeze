@@ -45,10 +45,27 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/** The fields the card reads at render time. A volume missing one would crash the render, not reach the error line. */
+function isRenderableVolume(item: unknown): boolean {
+  if (!isObject(item)) return false;
+  if (typeof item.volumeId !== 'string' || typeof item.mountPoint !== 'string') return false;
+  if (typeof item.firstRecordedOn !== 'string' || typeof item.lastRecordedOn !== 'string') return false;
+  const { current, forecast, series } = item;
+  if (current !== null && !(isObject(current) && isFiniteNumber(current.totalBytes) && isFiniteNumber(current.freeBytes))) {
+    return false;
+  }
+  if (forecast !== null && !(isObject(forecast) && typeof forecast.state === 'string')) return false;
+  if (!Array.isArray(series)) return false;
+  return series.every((point) => isObject(point) && typeof point.day === 'string' && isFiniteNumber(point.freeBytes));
+}
+
 /**
  * Checks the shape of a `GET /devices/:id/disks/history` body and returns the
  * payload itself. Items are never rebuilt field by field, so a field the API
- * adds later reaches the card instead of being silently dropped.
+ * adds later reaches the card instead of being silently dropped. A bad shape
+ * throws, which the card shows as its error line.
  */
 export function parseDeviceVolumeHistoryResponse(json: unknown): DeviceVolumeHistoryResponse {
   if (!isObject(json)) throw new Error('Storage history response is not an object');
@@ -57,11 +74,7 @@ export function parseDeviceVolumeHistoryResponse(json: unknown): DeviceVolumeHis
   if (typeof startDate !== 'string' || typeof endDate !== 'string') {
     throw new Error('Storage history response has no date window');
   }
-  for (const item of data) {
-    if (!isObject(item) || typeof item.volumeId !== 'string' || !Array.isArray(item.series)) {
-      throw new Error('Storage history response has a malformed volume');
-    }
-  }
+  if (!data.every(isRenderableVolume)) throw new Error('Storage history response has a malformed volume');
   return json as unknown as DeviceVolumeHistoryResponse;
 }
 
@@ -90,18 +103,23 @@ export function formatPaceMonthly(paceBytesPerDay: number, signed: boolean): str
   return `${monthly > 0 ? '+' : '-'}${size}`;
 }
 
+/** Space in use, `total − free`, floored at zero (a report can carry free a little above total). */
+function inUse(totalBytes: number, freeBytes: number): number {
+  return Math.max(0, totalBytes - freeBytes);
+}
+
 /** Space in use and capacity now: `current` when present, else the latest recorded point. */
 export function volumeNow(volume: DeviceVolumeHistory): { inUseBytes: number; capacityBytes: number } | null {
   if (volume.current) {
     return {
-      inUseBytes: volume.current.totalBytes - volume.current.freeBytes,
+      inUseBytes: inUse(volume.current.totalBytes, volume.current.freeBytes),
       capacityBytes: volume.current.totalBytes,
     };
   }
   for (let i = volume.series.length - 1; i >= 0; i--) {
     const point = volume.series[i];
     if (!point.estimated && point.totalBytes !== null) {
-      return { inUseBytes: point.totalBytes - point.freeBytes, capacityBytes: point.totalBytes };
+      return { inUseBytes: inUse(point.totalBytes, point.freeBytes), capacityBytes: point.totalBytes };
     }
   }
   return null;
@@ -123,9 +141,9 @@ export function buildChartRows(volume: DeviceVolumeHistory, today: string): Char
   const rows: ChartRow[] = volume.series.map((point) => {
     const row: ChartRow = { x: dayToUtcMs(point.day) };
     if (point.estimated) {
-      if (capacityNow !== null) row.estimatedGb = toGb(capacityNow - point.freeBytes);
+      if (capacityNow !== null) row.estimatedGb = toGb(inUse(capacityNow, point.freeBytes));
     } else if (point.totalBytes !== null) {
-      row.usedGb = toGb(point.totalBytes - point.freeBytes);
+      row.usedGb = toGb(inUse(point.totalBytes, point.freeBytes));
       row.capacityGb = toGb(point.totalBytes);
     }
     return row;
