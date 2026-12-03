@@ -251,7 +251,7 @@ func (s GraphicalSession) CommandEnv() []string {
 // fixed candidate path can match. Values systemd had to quote, a DISPLAY with
 // no colon and a relative XAUTHORITY are ignored.
 func ParseUserManagerEnv(out string) (display, xauthority string) {
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
 		if !ok || strings.HasPrefix(value, "$'") || strings.HasPrefix(value, "'") {
 			continue
