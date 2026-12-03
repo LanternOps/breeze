@@ -19,10 +19,11 @@ type Props = {
   onSelect: (sessionId: number) => void;
   /**
    * #13072: connect with no target session. Offered only for 'desktop' when
-   * the list holds no selectable console session: agents up to 0.131 drop a
-   * session whose user name is empty, so a console at the Windows sign-in
-   * screen never appears in the list. An untargeted start on an on-demand host
-   * falls back to the console session on the agent.
+   * the list holds no selectable console session. The agent's list_sessions
+   * (BuildSessionInfoItems) drops every session whose user name is empty, so
+   * a console at the Windows sign-in screen never appears in the list. On an
+   * on-demand host the agent resolves an untargeted start to the active
+   * console session.
    */
   onSelectSignInScreen?: () => void;
   onClose: () => void;
@@ -31,9 +32,9 @@ type Props = {
 /**
  * Whether the list already has a console session the technician can pick.
  * The Windows agent reports every session that is not RDP (and not session 0)
- * as type 'console', so a disconnected session can carry it too; a
- * disconnected session is never the live console and cannot be shadowed, so
- * it does not count.
+ * as type 'console', so a disconnected session can carry it too. A
+ * disconnected session has no desktop to capture (the picker disables it for
+ * 'desktop'), so it does not count as a console the technician can pick.
  */
 function hasSelectableConsole(sessions: LiveSession[]): boolean {
   return sessions.some((s) => s.type === 'console' && s.state !== 'disconnected');

@@ -321,6 +321,26 @@ describe('ConnectDesktopButton — choose a remote tool (#10922)', () => {
     expect(launchCalls()).toHaveLength(0);
   });
 
+  it('on an RDS host with no third-party tool, the primary click reaches the sign-in screen untargeted (#13072)', async () => {
+    fetchMock.mockImplementation((path: string) => {
+      if (path.startsWith('/devices/')) {
+        return Promise.resolve(res({ desktopAccess: null, hasRemoteAccessLauncher: false, remoteAccessLaunchSkipReason: 'no_provider_configured' }));
+      }
+      if (path === '/remote/sessions') return Promise.resolve(res({ id: 'sess-1' }));
+      if (path.includes('/desktop-connect-code')) return Promise.resolve(res({ code: 'code-1' }));
+      return Promise.resolve(res({ status: 'pending' }));
+    });
+    render(<ConnectDesktopButton deviceId="dev-1" helperLifecycleMode="on-demand" />);
+
+    fireEvent.click(screen.getByRole('button', { name: /connect desktop/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'pick sign-in screen' }));
+
+    await waitFor(() => expect(anchorClicks.some((href) => href.startsWith('breeze://connect'))).toBe(true));
+    const viewerLinks = anchorClicks.filter((href) => href.startsWith('breeze://connect'));
+    expect(viewerLinks.every((href) => !href.includes('targetSessionId'))).toBe(true);
+    expect(launchCalls()).toHaveLength(0);
+  });
+
   it('disables the menu items while a launch is in flight', async () => {
     routeFetches();
     render(<ConnectDesktopButton deviceId="dev-1" remoteAccessProviders={PROVIDERS} remoteAccessDefaultProviderId="rustdesk" />);

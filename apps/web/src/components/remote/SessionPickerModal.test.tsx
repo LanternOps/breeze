@@ -111,6 +111,26 @@ describe('SessionPickerModal', () => {
       expect(screen.queryByTestId('session-picker-signin-screen')).toBeNull();
     });
 
+    it('does not offer it while the session list is still loading', async () => {
+      let resolveFetch: (r: Response) => void = () => {};
+      fetchWithAuthMock.mockReturnValue(new Promise<Response>((resolve) => { resolveFetch = resolve; }));
+      render(
+        <SessionPickerModal isOpen deviceId="dev-1" purpose="desktop" onSelect={vi.fn()} onSelectSignInScreen={vi.fn()} onClose={vi.fn()} />
+      );
+      await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
+      expect(screen.queryByTestId('session-picker-signin-screen')).toBeNull();
+
+      resolveFetch(makeJsonResponse({ data: { deviceId: 'dev-1', sessions: [] } }));
+      await waitFor(() => expect(screen.queryByTestId('session-picker-signin-screen')).not.toBeNull());
+    });
+
+    it('does not offer it when the caller does not wire the sign-in callback', async () => {
+      withSessions([]);
+      render(<SessionPickerModal isOpen deviceId="dev-1" purpose="desktop" onSelect={vi.fn()} onClose={vi.fn()} />);
+      await waitFor(() => expect(screen.getByTestId('session-picker-empty')).toBeDefined());
+      expect(screen.queryByTestId('session-picker-signin-screen')).toBeNull();
+    });
+
     it('does not offer it for the script purpose, even on an empty list', async () => {
       withSessions([]);
       render(
