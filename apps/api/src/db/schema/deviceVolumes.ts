@@ -47,6 +47,8 @@ export const deviceVolumes = pgTable('device_volumes', {
   }).onUpdate('cascade').onDelete('cascade'),
   uniqueIndex('device_volumes_device_key_uq').on(table.deviceId, table.volumeKey),
   index('device_volumes_org_idx').on(table.orgId),
+  // Target of device_volume_usage_daily_volume_device_fk.
+  uniqueIndex('device_volumes_id_device_uq').on(table.id, table.deviceId),
 ]);
 
 /**
@@ -72,12 +74,17 @@ export const deviceVolumeUsageDaily = pgTable('device_volume_usage_daily', {
     foreignColumns: [devices.id, devices.orgId],
     name: 'device_volume_usage_daily_device_org_fk',
   }).onUpdate('cascade').onDelete('cascade'),
+  // The volume must belong to this row's device (FK checks ignore RLS, so a key on
+  // volume_id alone would accept another device's or org's volume). DEFERRABLE
+  // INITIALLY IMMEDIATE is declared in the migration; Drizzle cannot express it.
   foreignKey({
-    columns: [table.volumeId],
-    foreignColumns: [deviceVolumes.id],
-    name: 'device_volume_usage_daily_volume_fk',
-  }).onDelete('cascade'),
+    columns: [table.volumeId, table.deviceId],
+    foreignColumns: [deviceVolumes.id, deviceVolumes.deviceId],
+    name: 'device_volume_usage_daily_volume_device_fk',
+  }).onUpdate('no action').onDelete('cascade'),
   index('device_volume_usage_daily_sample_day_idx').on(table.sampleDay),
+  index('device_volume_usage_daily_device_idx').on(table.deviceId),
+  index('device_volume_usage_daily_org_idx').on(table.orgId),
 ]);
 
 export type DeviceVolume = typeof deviceVolumes.$inferSelect;

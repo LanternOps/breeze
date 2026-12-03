@@ -81,16 +81,29 @@ BEGIN
   END IF;
 END $$;
 
--- A volume's history goes with its catalog row.
+-- The target of the history row's volume key below.
+CREATE UNIQUE INDEX IF NOT EXISTS device_volumes_id_device_uq
+  ON device_volumes (id, device_id);
+
+-- A history row names its volume through (volume_id, device_id): the volume must
+-- belong to the row's own device. Foreign-key checks ignore RLS, so a key on
+-- volume_id alone would let a row point at another device's (or org's) volume.
+-- With the device key above on both tables, and devices.id globally unique, the
+-- row and its volume also agree on the org. org_id is deliberately not part of
+-- this key: a device org move then restamps history through one path only (the
+-- device key's ON UPDATE CASCADE), and a move changes neither id nor device_id,
+-- so this key's ON UPDATE NO ACTION has nothing to check. A volume's history goes
+-- with its catalog row.
 DO $$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'device_volume_usage_daily_volume_fk'
+    SELECT 1 FROM pg_constraint WHERE conname = 'device_volume_usage_daily_volume_device_fk'
   ) THEN
     ALTER TABLE device_volume_usage_daily
-      ADD CONSTRAINT device_volume_usage_daily_volume_fk
-      FOREIGN KEY (volume_id) REFERENCES device_volumes(id)
-      ON DELETE CASCADE;
+      ADD CONSTRAINT device_volume_usage_daily_volume_device_fk
+      FOREIGN KEY (volume_id, device_id) REFERENCES device_volumes (id, device_id)
+      ON UPDATE NO ACTION ON DELETE CASCADE
+      DEFERRABLE INITIALLY IMMEDIATE;
   END IF;
 END $$;
 
@@ -101,6 +114,13 @@ CREATE INDEX IF NOT EXISTS device_volumes_org_idx
 -- For the retention job (spec 6.4), which deletes by day.
 CREATE INDEX IF NOT EXISTS device_volume_usage_daily_sample_day_idx
   ON device_volume_usage_daily (sample_day);
+-- The device key's cascades (device delete, device org move restamp) and the
+-- explicit per-device deletes look rows up by device_id.
+CREATE INDEX IF NOT EXISTS device_volume_usage_daily_device_idx
+  ON device_volume_usage_daily (device_id);
+-- Org erasure, org merge and the organizations cascade look rows up by org_id.
+CREATE INDEX IF NOT EXISTS device_volume_usage_daily_org_idx
+  ON device_volume_usage_daily (org_id);
 
 -- RLS shape 1 (direct NOT NULL org_id). breeze_has_org_access already grants
 -- system scope, so there is no separate system branch.

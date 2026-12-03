@@ -88,7 +88,7 @@ Drizzle schema file `apps/api/src/db/schema/deviceVolumes.ts`, exported from the
 | Property | Column | Type |
 |---|---|---|
 | `id` | `id` | uuid, primary key, default random |
-| `orgId` | `org_id` | uuid, not null |
+| `orgId` | `org_id` | uuid, not null, FK `organizations(id)` `ON DELETE CASCADE` |
 | `deviceId` | `device_id` | uuid, not null |
 | `volumeKey` | `volume_key` | varchar(255), not null |
 | `mountPoint` | `mount_point` | varchar(255), not null |
@@ -97,25 +97,41 @@ Drizzle schema file `apps/api/src/db/schema/deviceVolumes.ts`, exported from the
 | `isOsVolume` | `is_os_volume` | boolean, null |
 | `firstRecordedOn` | `first_recorded_on` | date, not null |
 | `lastRecordedOn` | `last_recorded_on` | date, not null |
-| `createdAt`, `updatedAt` | `created_at`, `updated_at` | timestamp, not null, default now |
+| `createdAt`, `updatedAt` | `created_at`, `updated_at` | timestamptz, not null, default now |
 
-Unique `(device_id, volume_key)` as `device_volumes_device_key_uq`. Index `(org_id)`.
+Unique index `(device_id, volume_key)` as `device_volumes_device_key_uq` (an index, not a table
+constraint; it serves `ON CONFLICT (device_id, volume_key)`). Index `(org_id)` as
+`device_volumes_org_idx`. Unique index `(id, device_id)` as `device_volumes_id_device_uq`, the target of
+the history table's volume key.
 
 `deviceVolumeUsageDaily` → `device_volume_usage_daily`:
 
 | Property | Column | Type |
 |---|---|---|
-| `orgId` | `org_id` | uuid, not null |
+| `orgId` | `org_id` | uuid, not null, FK `organizations(id)` `ON DELETE CASCADE` |
 | `deviceId` | `device_id` | uuid, not null |
-| `volumeId` | `volume_id` | uuid, not null, FK `device_volumes(id)` `ON DELETE CASCADE` |
+| `volumeId` | `volume_id` | uuid, not null (volume key below) |
 | `sampleDay` | `sample_day` | date, not null |
-| `observedAt` | `observed_at` | timestamp, not null |
+| `observedAt` | `observed_at` | timestamptz, not null |
 | `totalBytes`, `usedBytes`, `freeBytes` | `total_bytes`, `used_bytes`, `free_bytes` | bigint (`mode: 'number'`), not null |
 
-Primary key `(volume_id, sample_day)`. Index `(sample_day)` for retention.
+Primary key `(volume_id, sample_day)` as `device_volume_usage_daily_pkey`. Index `(sample_day)` as
+`device_volume_usage_daily_sample_day_idx` for retention. Index `(device_id)` as
+`device_volume_usage_daily_device_idx` and index `(org_id)` as `device_volume_usage_daily_org_idx`: they
+serve the device key's cascades, per-device deletes, org erasure, org merge and the `organizations`
+cascade.
 
-Both tables: composite FK `(device_id, org_id) → devices(id, org_id)`, `ON UPDATE CASCADE ON DELETE
-CASCADE`, `DEFERRABLE INITIALLY IMMEDIATE`, declared in Drizzle and in SQL
+Volume key: `(volume_id, device_id) → device_volumes(id, device_id)` as
+`device_volume_usage_daily_volume_device_fk`, `ON UPDATE NO ACTION ON DELETE CASCADE DEFERRABLE INITIALLY
+IMMEDIATE`. A history row can only name a volume of its own device. Foreign-key checks ignore RLS, so a
+key on `volume_id` alone would accept another device's or another org's volume. With the device key
+below on both tables, and `devices.id` globally unique, the row and its volume also agree on the org.
+`org_id` is left out of this key on purpose: a device org move restamps history through the device key
+alone.
+
+Both tables: composite FK `(device_id, org_id) → devices(id, org_id)` (`device_volumes_device_org_fk`,
+`device_volume_usage_daily_device_org_fk`), `ON UPDATE CASCADE ON DELETE CASCADE`, `DEFERRABLE INITIALLY
+IMMEDIATE`, declared in Drizzle and in SQL (Drizzle cannot express `DEFERRABLE`; the SQL carries it)
 (`device_oem_update_status` is the precedent: `db/schema/oemUpdates.ts`,
 `migrations/2027-01-22-140000-device-oem-update-status.sql`).
 

@@ -10,11 +10,12 @@
 import './setup';
 
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
 import { isPgForeignKeyViolation } from '@breeze/shared/pgErrors';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
+import { executeOrgMerge } from '../../services/orgMerge';
+import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -100,7 +101,54 @@ async function orgsForDevice(deviceId: string): Promise<Array<{ t: string; org_i
   return rows.sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
 }
 
+interface DayRow extends Record<string, unknown> {
+  volume_id: string;
+  sample_day: string;
+  total_bytes: string;
+  used_bytes: string;
+  free_bytes: string;
+}
+
+/** Every history row of `deviceId`, in a stable order. */
+function historyOf(deviceId: string): SQL {
+  return sql`
+    SELECT volume_id::text, sample_day::text, total_bytes::text, used_bytes::text, free_bytes::text
+    FROM device_volume_usage_daily WHERE device_id = ${deviceId}::uuid
+    ORDER BY volume_id, sample_day
+  `;
+}
+
+/** `volumes` catalog rows on `deviceId`, each with one history row per day, all with distinct byte values. */
+async function seedHistory(orgId: string, deviceId: string, volumes: number, days: string[]): Promise<string[]> {
+  const ids: string[] = [];
+  for (let v = 0; v < volumes; v++) {
+    const [volume] = await asOrg<{ id: string }>(orgId, insertVolume({ orgId, deviceId }));
+    ids.push(volume!.id);
+    for (const [d, day] of days.entries()) {
+      const free = 1_000_000 * (v + 1) + d;
+      await asOrg(orgId, sql`
+        INSERT INTO device_volume_usage_daily
+          (org_id, device_id, volume_id, sample_day, observed_at, total_bytes, used_bytes, free_bytes)
+        VALUES (${orgId}::uuid, ${deviceId}::uuid, ${volume!.id}::uuid, ${day}::date, now(),
+                ${free * 3}, ${free * 2}, ${free})
+      `);
+    }
+  }
+  return ids;
+}
+
+/** The plan Postgres picks for `query` with sequential scans priced out. */
+async function planOf(query: SQL): Promise<string> {
+  const rows = await getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+    return tx.execute(sql`EXPLAIN ${query}`);
+  }) as unknown as Array<{ 'QUERY PLAN': string }>;
+  return rows.map((r) => r['QUERY PLAN']).join('\n');
+}
+
 describe('device volume history tenancy contract', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   runDb('runs as a non-bypass app role (so the RLS assertions below are not vacuous)', async () => {
     const [role] = await asSystem<{ who: string; rolsuper: boolean; rolbypassrls: boolean }>(sql`
       SELECT current_user AS who, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user
@@ -243,21 +291,33 @@ describe('device volume history tenancy contract', () => {
     const volumeA = await seedVolumeWithHistory(orgA, deviceA);
     const other = await seedVolumeWithHistory(orgA, deviceA);
 
+    const othersBefore = (await admin<DayRow>(historyOf(deviceA))).filter((r) => r.volume_id === other);
+    expect(othersBefore).toHaveLength(1);
+
     await asOrg(orgA, sql`DELETE FROM device_volumes WHERE id = ${volumeA}::uuid`);
 
     expect(await admin(sql`SELECT 1 FROM device_volume_usage_daily WHERE volume_id = ${volumeA}::uuid`)).toHaveLength(0);
-    // The sibling volume's history is untouched.
-    expect(await admin(sql`SELECT 1 FROM device_volume_usage_daily WHERE volume_id = ${other}::uuid`)).toHaveLength(1);
+    // Nothing else goes: the sibling volume, its history and the device stay.
+    expect(await admin<DayRow>(historyOf(deviceA))).toEqual(othersBefore);
+    expect(await admin(sql`SELECT id::text FROM device_volumes WHERE device_id = ${deviceA}::uuid`)).toEqual([{ id: other }]);
+    expect(await admin(sql`SELECT 1 FROM devices WHERE id = ${deviceA}::uuid`)).toHaveLength(1);
   });
 
   runDb('deleting a device deletes its volumes and history', async () => {
-    const { orgA, orgB, deviceA, deviceB } = await seedFixture();
-    await seedVolumeWithHistory(orgA, deviceA);
+    const { orgA, orgB, siteA, deviceA, deviceB } = await seedFixture();
+    const control = (await createDevice({ orgId: orgA, siteId: siteA })).id;
+    await seedHistory(orgA, deviceA, 2, ['2026-11-01', '2026-11-02']);
+    await seedHistory(orgA, control, 1, ['2026-11-01']);
     await seedVolumeWithHistory(orgB, deviceB);
+    const controlBefore = await admin<DayRow>(historyOf(control));
+    expect(await orgsForDevice(deviceA)).toHaveLength(6);
 
     await admin(sql`DELETE FROM devices WHERE id = ${deviceA}::uuid`);
 
     expect(await orgsForDevice(deviceA)).toEqual([]);
+    // Control devices, in the same org and in another, keep every row.
+    expect(await admin<DayRow>(historyOf(control))).toEqual(controlBefore);
+    expect(await admin(sql`SELECT 1 FROM device_volumes WHERE device_id = ${control}::uuid`)).toHaveLength(1);
     expect(await orgsForDevice(deviceB)).toHaveLength(2);
   });
 
@@ -289,5 +349,96 @@ describe('device volume history tenancy contract', () => {
 
     // The key is unique per device, not globally.
     await expect(asOrg(orgB, insertVolume({ orgId: orgB, deviceId: deviceB, volumeKey: 'c:/' }))).resolves.toHaveLength(1);
+  });
+
+  runDb("a history row cannot name another device's volume, across orgs or inside one", async () => {
+    const { orgA, orgB, siteA, deviceA, deviceB } = await seedFixture();
+    const volumeB = await seedVolumeWithHistory(orgB, deviceB);
+
+    // Org A stamps the row with its own org and device, so RLS and the device key
+    // both pass; only the (volume_id, device_id) key can refuse it.
+    const crossOrg = await refusal(() => asOrg(orgA, insertDay({ orgId: orgA, deviceId: deviceA, volumeId: volumeB, day: '2026-12-05' })));
+    expect(isPgForeignKeyViolation(crossOrg, 'device_volume_usage_daily_volume_device_fk')).toBe(true);
+
+    // The refused row did not take org B's (volume, day) slot.
+    const own = await asOrg(orgB, sql`
+      INSERT INTO device_volume_usage_daily
+        (org_id, device_id, volume_id, sample_day, observed_at, total_bytes, used_bytes, free_bytes)
+      VALUES (${orgB}::uuid, ${deviceB}::uuid, ${volumeB}::uuid, DATE '2026-12-05', now(), 3, 2, 1)
+      ON CONFLICT (volume_id, sample_day) DO NOTHING
+      RETURNING volume_id
+    `);
+    expect(own).toHaveLength(1);
+
+    // Two devices of one org: still refused.
+    const sibling = (await createDevice({ orgId: orgA, siteId: siteA })).id;
+    const volumeSibling = await seedVolumeWithHistory(orgA, sibling);
+    const sameOrg = await refusal(() => asOrg(orgA, insertDay({ orgId: orgA, deviceId: deviceA, volumeId: volumeSibling, day: '2026-12-05' })));
+    expect(isPgForeignKeyViolation(sameOrg, 'device_volume_usage_daily_volume_device_fk')).toBe(true);
+  });
+
+  runDb('a device move with constraints immediate carries every volume, day and value', async () => {
+    const { orgA, orgB, siteB, deviceA } = await seedFixture();
+    const volumes = await seedHistory(orgA, deviceA, 3, ['2026-11-01', '2026-11-02', '2026-11-03']);
+    const before = await admin<DayRow>(historyOf(deviceA));
+    expect(before).toHaveLength(9);
+
+    await asSystem(sql`UPDATE devices SET org_id = ${orgB}::uuid, site_id = ${siteB}::uuid WHERE id = ${deviceA}::uuid`);
+
+    expect(await asOrg<DayRow>(orgB, historyOf(deviceA))).toEqual(before);
+    expect((await asOrg<{ id: string }>(orgB, sql`
+      SELECT id::text FROM device_volumes WHERE device_id = ${deviceA}::uuid ORDER BY id
+    `)).map((r) => r.id)).toEqual([...volumes].sort());
+    expect(await asOrg(orgA, historyOf(deviceA))).toEqual([]);
+    expect(await asOrg(orgA, sql`SELECT id FROM device_volumes WHERE device_id = ${deviceA}::uuid`)).toEqual([]);
+  });
+
+  runDb("an org merge keeps both orgs' catalogs and samples under the survivor", async () => {
+    const partner = await createPartner();
+    const loser = await createOrganization({ partnerId: partner.id });
+    const survivor = await createOrganization({ partnerId: partner.id });
+    const loserDevice = (await createDevice({ orgId: loser.id, siteId: (await createSite({ orgId: loser.id })).id })).id;
+    const survivorDevice = (await createDevice({ orgId: survivor.id, siteId: (await createSite({ orgId: survivor.id })).id })).id;
+    const actor = await createUser({ partnerId: partner.id, orgId: survivor.id });
+
+    // Same mount key and the same sample day on both sides.
+    const [loserVolume] = await asOrg<{ id: string }>(loser.id, insertVolume({ orgId: loser.id, deviceId: loserDevice, volumeKey: 'c:/' }));
+    const [survivorVolume] = await asOrg<{ id: string }>(survivor.id, insertVolume({ orgId: survivor.id, deviceId: survivorDevice, volumeKey: 'c:/' }));
+    await asOrg(loser.id, insertDay({ orgId: loser.id, deviceId: loserDevice, volumeId: loserVolume!.id }));
+    await asOrg(survivor.id, insertDay({ orgId: survivor.id, deviceId: survivorDevice, volumeId: survivorVolume!.id }));
+    const loserBefore = await admin<DayRow>(historyOf(loserDevice));
+    const survivorBefore = await admin<DayRow>(historyOf(survivorDevice));
+    expect(loserBefore).toHaveLength(1);
+    expect(survivorBefore).toHaveLength(1);
+
+    vi.stubEnv('ORG_MERGE_FENCE_DRAIN_MS', '0');
+    await executeOrgMerge({
+      loserOrgId: loser.id,
+      survivorOrgId: survivor.id,
+      partnerId: partner.id,
+      performedBy: actor!.id,
+      performedByEmail: actor!.email,
+    });
+
+    expect(await admin(sql`
+      SELECT id::text, org_id::text, volume_key FROM device_volumes
+      WHERE device_id IN (${loserDevice}::uuid, ${survivorDevice}::uuid) ORDER BY id
+    `)).toEqual([
+      { id: loserVolume!.id, org_id: survivor.id, volume_key: 'c:/' },
+      { id: survivorVolume!.id, org_id: survivor.id, volume_key: 'c:/' },
+    ].sort((a, b) => (a.id < b.id ? -1 : 1)));
+    expect(await asOrg<DayRow>(survivor.id, historyOf(loserDevice))).toEqual(loserBefore);
+    expect(await asOrg<DayRow>(survivor.id, historyOf(survivorDevice))).toEqual(survivorBefore);
+    expect(await admin(sql`SELECT DISTINCT org_id::text FROM device_volume_usage_daily
+      WHERE device_id IN (${loserDevice}::uuid, ${survivorDevice}::uuid)`)).toEqual([{ org_id: survivor.id }]);
+  });
+
+  runDb("the device key's cascade and org-wide deletes use the history table's indexes", async () => {
+    const device = sql.raw(`'${randomUUID()}'::uuid`);
+    const org = sql.raw(`'${randomUUID()}'::uuid`);
+    expect(await planOf(sql`DELETE FROM ONLY device_volume_usage_daily WHERE device_id = ${device} AND org_id = ${org}`))
+      .toContain('device_volume_usage_daily_device_idx');
+    expect(await planOf(sql`DELETE FROM ONLY device_volume_usage_daily WHERE org_id = ${org}`))
+      .toContain('device_volume_usage_daily_org_idx');
   });
 });
