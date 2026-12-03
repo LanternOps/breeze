@@ -136,6 +136,7 @@ export default defineConfig({
                 { slug: 'features/performance-metrics' },
                 { slug: 'features/network-connections' },
                 { slug: 'features/snmp' },
+                { slug: 'features/printer-supplies' },
                 { slug: 'features/bandwidth-monitoring' },
                 { slug: 'features/network-baselines' },
                 { slug: 'features/network-intelligence' },
