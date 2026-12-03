@@ -454,8 +454,8 @@ describe('WispTrustSection: the promotion block (W03a)', () => {
   });
 
   it('the pilot row never shows the older policy sentence, even when its promotion cannot be read, and says so once in the console', async () => {
-    // The real promoted body (its graduation says promoted), with a promotion this build cannot read.
-    const body = withPromotion(promotedFixture, { actingAvailable: true }) as Body;
+    // The real promoted body (its graduation says promoted), with a promotion this build cannot read (since W03b a boolean `actingAvailable` is valid, so a non-boolean is the unreadable one).
+    const body = withPromotion(promotedFixture, { actingAvailable: 'sometimes' }) as Body;
     const row0 = (body.data.operations as Array<Record<string, unknown>>)[0]!;
     expect(row0.opKey).toBe(RESTART);
     expect(row0.graduation).toMatchObject({ promoted: true });

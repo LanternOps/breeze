@@ -15,6 +15,7 @@ import { showToast } from '@/components/shared/Toast';
 import { useAiStore } from '@/stores/aiStore';
 import { formatRelativeTime } from '@/lib/utils';
 import { parseConcernProposal } from '@/lib/wispConcernProposal';
+import { wispAttemptSentence } from '@/lib/wispAttemptSentence';
 import { NEEDS_YOU_HASH, concernIdFromHash } from '../wisp/wispThreadHash';
 import { needsYouOrder } from '../wisp/wispHome';
 import { safeActivityHref } from '../wisp/wispActivity';
@@ -213,6 +214,18 @@ export function WispConcernsPanel({
    */
   const proposalSentence = (p: ConcernProposal): string => {
     const target = p.actionLabel ?? p.targetSummary;
+    const a = p.attempt;
+    // W03b (plan D11): a proposal Wisp's policy decided says what became of the attempt.
+    if (a) {
+      const said = wispAttemptSentence(t, a, {
+        state: p.state === 'accepted' ? 'in_progress' : p.state === 'done' ? 'done' : p.state === 'failed' ? 'failed' : 'other',
+        verification: p.verification,
+        target,
+      });
+      if (said) return said;
+      // An attempt not yet confirmed by a device result never reads as done, whatever the row says.
+      if (a.phase === 'authorized') return t('wispConcerns.proposal.attempt.inProgress');
+    }
     if (p.state === 'done' && p.verification) {
       return t(/* i18n-dynamic */ `wispConcerns.proposal.verification.${p.verification}`, { target });
     }
@@ -320,7 +333,9 @@ export function WispConcernsPanel({
     // person is asked AND the server still hands out the approval link (it
     // withholds it for another org's intent or a partner-level concern).
     const proposal = parseConcernProposal(c.proposal);
-    const approvalIntentId = proposal?.state === 'awaiting_approval' ? c.approvalIntentId : null;
+    // An attempt means a request is no longer live: no link to approve it, whatever else the wire says.
+    const approvalIntentId = proposal?.state === 'awaiting_approval' && !proposal.attempt ? c.approvalIntentId : null;
+    const shownVerification = proposal?.attempt?.phase === 'unconfirmed' ? null : (proposal?.verification ?? null);
     return (
       <li
         key={c.id}
@@ -360,10 +375,11 @@ export function WispConcernsPanel({
             data-testid={`wisp-concern-proposal-${c.id}`}
             data-state={proposal.state}
             data-not-run={proposal.notRun ?? undefined}
+            data-attempt={proposal.attempt?.phase}
           >
             <span className="break-words" data-testid={`wisp-concern-proposal-text-${c.id}`}>
-              {proposal.verification ? (
-                <span data-testid={`wisp-concern-verification-${c.id}`} data-verification={proposal.verification}>
+              {shownVerification ? (
+                <span data-testid={`wisp-concern-verification-${c.id}`} data-verification={shownVerification}>
                   {proposalSentence(proposal)}
                 </span>
               ) : (

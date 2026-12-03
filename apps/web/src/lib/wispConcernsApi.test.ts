@@ -26,7 +26,7 @@ describe('listWispConcerns', () => {
     const proposal = {
       intentId: '0b7c4b0e-6f7e-4a52-9d55-2f1f1b0a9c01', state: 'refused', actionName: 'manage_services',
       targetSummary: 'Target not resolved', actionLabel: 'Manage services: restart', decidedBy: null, refusal: 'target_not_in_org', at: '2026-12-01T08:00:00.000Z',
-      verification: null, notRun: null,
+      verification: null, notRun: null, attempt: { phase: 'withdrawn', reason: 'grant:paused' },
     };
     fetchWithAuth.mockResolvedValueOnce({
       ok: true, status: 200,
