@@ -3677,6 +3677,28 @@
           "insufficientAuthority": "Non disponi dell'autorizzazione sulle registrazioni di tempo necessaria per vedere i minuti tecnico registrati.",
           "siteRestricted": "Il confronto misurato non viene mostrato con accesso limitato per sede, perché aggrega dati di un'intera organizzazione."
         }
+      },
+      "helpdesk": {
+        "title": "Bozze e approvazioni dell’helpdesk",
+        "loading": "Caricamento di bozze e approvazioni dell’helpdesk…",
+        "error": "Impossibile caricare bozze e approvazioni dell’helpdesk.",
+        "draftsHeading": "Bozze di risposta dell’IA per tipo",
+        "agent": "Agente",
+        "replyClass": "Tipo di risposta",
+        "acceptance": "Inviate senza modifiche",
+        "acceptanceHint": "Quota delle bozze su cui un tecnico ha deciso che sono state inviate senza modifiche. Gli invii dopo modifiche sono conteggiati a parte.",
+        "sentEdited": "Inviate dopo modifiche",
+        "discarded": "Scartate",
+        "superseded": "Sostituite da una bozza più recente",
+        "pending": "Non ancora decise",
+        "approvalsHeading": "Approvazioni nelle esecuzioni sui ticket",
+        "cardsPerTicket": "Approvazioni per ticket",
+        "minutesToDecision": "Minuti mediani fino alla decisione",
+        "expiredUndecided": "Scadute senza una decisione",
+        "agentFallback": "Agente helpdesk",
+        "omittedSiteRestricted": "Nascosto perché il tuo accesso è limitato ad alcuni siti.",
+        "empty": "Nessuna bozza dell’IA né approvazione dei ticket in questo periodo.",
+        "truncated": "Vengono mostrate le 100 righe più attive."
       }
     },
     "wispTrust": {

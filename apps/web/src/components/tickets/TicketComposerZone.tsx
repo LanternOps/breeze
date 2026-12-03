@@ -141,6 +141,11 @@ export default function TicketComposerZone({
           <div className="flex items-center gap-1.5 text-xs font-medium">
             <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             {draft.kind === 'reply' ? t('ticketWorkbench.aiDraft.kindReply') : t('ticketWorkbench.aiDraft.kindResolutionNote')}
+            {draft.kind === 'reply' && draft.replyClass && (
+              <span className="font-normal text-muted-foreground" data-testid="ticket-ai-draft-reply-class">
+                · {t(/* i18n-dynamic */ `ticketWorkbench.aiDraft.replyClass.${draft.replyClass}`)}
+              </span>
+            )}
           </div>
           <textarea
             value={draftContent[draft.id] ?? draft.content}
