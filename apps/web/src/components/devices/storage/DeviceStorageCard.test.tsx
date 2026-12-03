@@ -1,0 +1,212 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { DeviceVolumeHistoryResponse } from '@breeze/shared';
+
+// recharts' ResponsiveContainer needs ResizeObserver, which jsdom does not provide.
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+(globalThis as any).ResizeObserver = (globalThis as any).ResizeObserver ?? ResizeObserverStub;
+
+import DeviceStorageCard from './DeviceStorageCard';
+import { EMPTY_FIXTURE, MAC_FIXTURE, WINDOWS_FIXTURE } from './storageFixtures';
+
+const fetchWithAuth = vi.fn();
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+
+const okJson = (payload: unknown) => ({ ok: true, status: 200, json: () => Promise.resolve(payload) }) as Response;
+const failed = (status: number) => ({ ok: false, status, json: () => Promise.resolve({ error: 'x' }) }) as Response;
+
+function deferred(): { promise: Promise<Response>; resolve: (r: Response) => void } {
+  let resolve!: (r: Response) => void;
+  const promise = new Promise<Response>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+const blocks = () => screen.getAllByTestId('device-storage-volume');
+
+async function renderWith(payload: DeviceVolumeHistoryResponse, props: { focused?: boolean } = {}) {
+  fetchWithAuth.mockResolvedValue(okJson(payload));
+  render(<DeviceStorageCard deviceId="dev-1" {...props} />);
+  if (payload.data.length > 0) await screen.findAllByTestId('device-storage-volume');
+  else await screen.findByTestId('device-storage-empty');
+}
+
+describe('DeviceStorageCard', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
+    fetchWithAuth.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('requests 90 days by default and renders one block per volume in response order', async () => {
+    await renderWith(WINDOWS_FIXTURE);
+    expect(fetchWithAuth).toHaveBeenCalledWith('/devices/dev-1/disks/history?range=90d', expect.anything());
+    expect(blocks().map((b) => b.getAttribute('data-volume-key'))).toEqual(['C:\\', 'D:\\']);
+    expect(screen.getByTestId('device-storage-card')).toBeInTheDocument();
+    expect(screen.getByTestId('device-storage-range-90d')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('device-storage-range-30d')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('device-storage-range-all')).toHaveTextContent('All');
+  });
+
+  it("shows the system drive's pace, date range, need and the estimated marks", async () => {
+    await renderWith(WINDOWS_FIXTURE);
+    const c = within(blocks()[0]);
+    expect(c.getByTestId('device-storage-forecast')).toHaveTextContent(
+      /Filling at 4\.2 GB a month · full around Dec 2027 \(Sep 2027 to Apr 2028\)/,
+    );
+    expect(c.getByTestId('device-storage-forecast')).toHaveTextContent(
+      'Estimate: uses system-drive metrics from before recording began',
+    );
+    expect(c.getByTestId('device-storage-need')).toHaveTextContent(
+      'At this pace: 237 GB needed in 1 year, 338 GB in 3 years',
+    );
+    expect(c.getByTestId('device-storage-estimated-note')).toHaveTextContent(
+      /Estimated from system-drive metrics before Nov 20, 2026/,
+    );
+    expect(c.getByText('187 GB used · 51 GB free')).toBeInTheDocument();
+    expect(c.getByTestId('device-storage-chart')).toBeInTheDocument();
+  });
+
+  it('a new volume says when its trend arrives and shows no need line', async () => {
+    await renderWith(WINDOWS_FIXTURE);
+    const d = within(blocks()[1]);
+    expect(d.getByTestId('device-storage-forecast')).toHaveTextContent(
+      /Recording since Dec 3, 2026 · trend available in about 3 weeks/,
+    );
+    expect(d.getByTestId('device-storage-forecast')).not.toHaveTextContent('Estimate');
+    expect(d.queryByTestId('device-storage-need')).toBeNull();
+    expect(d.queryByTestId('device-storage-estimated-note')).toBeNull();
+  });
+
+  it('an APFS volume that shares a container names the volume that carries the forecast', async () => {
+    await renderWith(MAC_FIXTURE);
+    const root = within(blocks()[1]);
+    expect(blocks()[1]).toHaveAttribute('data-volume-key', '/');
+    expect(root.getByTestId('device-storage-forecast')).toHaveTextContent(
+      'Shares space with /System/Volumes/Data, whose forecast covers both',
+    );
+    expect(root.queryByTestId('device-storage-need')).toBeNull();
+    expect(within(blocks()[0]).getByTestId('device-storage-forecast')).toHaveTextContent('Stable · -15 GB a month');
+  });
+
+  it('a shared volume whose carrier is not in the response gets the generic sentence', async () => {
+    const orphan: DeviceVolumeHistoryResponse = {
+      ...MAC_FIXTURE,
+      data: [{ ...MAC_FIXTURE.data[1], sharesCapacityWith: 'vol-elsewhere' }],
+    };
+    await renderWith(orphan);
+    expect(within(blocks()[0]).getByTestId('device-storage-forecast')).toHaveTextContent(
+      'Shares space with another volume on this disk',
+    );
+  });
+
+  it('an empty response shows the empty sentence', async () => {
+    await renderWith(EMPTY_FIXTURE);
+    expect(screen.getByTestId('device-storage-empty')).toHaveTextContent(
+      "No volume history yet. It starts with the device's next disk report.",
+    );
+    expect(screen.queryByTestId('device-storage-volume')).toBeNull();
+  });
+
+  it('a volume with no points in the range says so instead of drawing empty axes', async () => {
+    await renderWith({ ...WINDOWS_FIXTURE, data: [{ ...WINDOWS_FIXTURE.data[0], series: [] }] });
+    const c = within(blocks()[0]);
+    expect(c.getByText('No history in this range.')).toBeInTheDocument();
+    expect(c.queryByTestId('device-storage-chart')).toBeNull();
+  });
+
+  it('a failed request shows an error with Retry, and Retry refetches', async () => {
+    fetchWithAuth.mockResolvedValueOnce(failed(500)).mockResolvedValueOnce(okJson(WINDOWS_FIXTURE));
+    render(<DeviceStorageCard deviceId="dev-1" />);
+    const error = await screen.findByTestId('device-storage-error');
+    expect(error).toHaveTextContent('Could not load storage history.');
+    expect(screen.getByTestId('device-storage-card')).toContainElement(error);
+    // The range buttons stay usable on error.
+    expect(screen.getByTestId('device-storage-range-1y')).toBeInTheDocument();
+    await userEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    await screen.findAllByTestId('device-storage-volume');
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('device-storage-error')).toBeNull();
+  });
+
+  it('a response that is not the C3 shape is an error, not a blank card', async () => {
+    fetchWithAuth.mockResolvedValue(okJson({ data: 'nope' }));
+    render(<DeviceStorageCard deviceId="dev-1" />);
+    expect(await screen.findByTestId('device-storage-error')).toBeInTheDocument();
+  });
+
+  it('a 403 is shown inside the card as the same error line', async () => {
+    fetchWithAuth.mockResolvedValue(failed(403));
+    render(<DeviceStorageCard deviceId="dev-1" />);
+    expect(await screen.findByTestId('device-storage-error')).toHaveTextContent('Could not load storage history.');
+  });
+
+  it('switching range cancels the earlier request; its late response is ignored', async () => {
+    const first = deferred();
+    const second = deferred();
+    fetchWithAuth.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    render(<DeviceStorageCard deviceId="dev-1" />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(1));
+    const firstSignal = (fetchWithAuth.mock.calls[0][1] as RequestInit).signal!;
+
+    // Buttons stay mounted while loading.
+    await userEvent.click(screen.getByTestId('device-storage-range-1y'));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(2));
+    expect(fetchWithAuth.mock.calls[1][0]).toBe('/devices/dev-1/disks/history?range=1y');
+    expect(firstSignal.aborted).toBe(true);
+    expect(screen.getByTestId('device-storage-range-1y')).toHaveAttribute('aria-pressed', 'true');
+
+    await act(async () => {
+      second.resolve(okJson(WINDOWS_FIXTURE));
+    });
+    await screen.findAllByTestId('device-storage-volume');
+    await act(async () => {
+      first.resolve(okJson(MAC_FIXTURE));
+    });
+    expect(blocks().map((b) => b.getAttribute('data-volume-key'))).toEqual(['C:\\', 'D:\\']);
+  });
+
+  describe('focus', () => {
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    beforeEach(() => {
+      Element.prototype.scrollIntoView = scrollIntoView;
+      scrollIntoView.mockClear();
+    });
+    afterEach(() => {
+      Element.prototype.scrollIntoView = original;
+    });
+
+    it('scrolls itself into view when focused', async () => {
+      await renderWith(WINDOWS_FIXTURE, { focused: true });
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+      expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByTestId('device-storage-card'));
+      expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }));
+    });
+
+    it('does not scroll when not focused, and scrolls again only on a new focus', async () => {
+      fetchWithAuth.mockResolvedValue(okJson(WINDOWS_FIXTURE));
+      const { rerender } = render(<DeviceStorageCard deviceId="dev-1" />);
+      await screen.findAllByTestId('device-storage-volume');
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      rerender(<DeviceStorageCard deviceId="dev-1" focused />);
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+      await userEvent.click(screen.getByTestId('device-storage-range-30d'));
+      await screen.findAllByTestId('device-storage-volume');
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      rerender(<DeviceStorageCard deviceId="dev-1" focused={false} />);
+      rerender(<DeviceStorageCard deviceId="dev-1" focused />);
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
+    });
+  });
+});

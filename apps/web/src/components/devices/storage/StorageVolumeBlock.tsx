@@ -1,0 +1,222 @@
+import { useMemo } from 'react';
+import { HardDrive } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import type { DeviceVolumeHistory } from '@breeze/shared';
+import { formatDate } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
+import { formatBytes } from '@/lib/utils';
+import {
+  buildChartRows,
+  forecastSentence,
+  formatDay,
+  volumeNow,
+  type ForecastSentence,
+} from './storageCardModel';
+
+// Colours follow DevicePerformanceGraphs: the disk series there is purple.
+// Recorded usage is solid, estimated (pre-recording) usage faint and dotted,
+// the projection dashed, and capacity a grey step line so a resize shows.
+const USED_COLOR = '#a855f7';
+const CAPACITY_COLOR = '#64748b';
+const DAY_MS = 86_400_000;
+/** Beyond this span the x-axis ticks name the month and year instead of the day. */
+const DAY_TICKS_MAX_SPAN_DAYS = 120;
+
+type Props = {
+  volume: DeviceVolumeHistory;
+  all: readonly DeviceVolumeHistory[];
+  today: string;
+};
+
+function useForecastText(sentence: ForecastSentence): string {
+  const { t } = useTranslation('devices');
+  const v = sentence.values;
+  // One literal key per kind: keyUsage.test.ts rejects computed keys.
+  switch (sentence.kind) {
+    case 'growing':
+      return t('deviceStorageCard.growing', v);
+    case 'growingRange':
+      return t('deviceStorageCard.growingRange', v);
+    case 'growingEarliest':
+      return t('deviceStorageCard.growingEarliest', v);
+    case 'fullNow':
+      return t('deviceStorageCard.fullNow', v);
+    case 'variable':
+      return t('deviceStorageCard.variable');
+    case 'variableEarliest':
+      return t('deviceStorageCard.variableEarliest', v);
+    case 'stable':
+      return t('deviceStorageCard.stable', v);
+    case 'stableNoChange':
+      return t('deviceStorageCard.stableNoChange');
+    case 'stale':
+      return t('deviceStorageCard.stale', v);
+    case 'insufficientDays':
+      return t('deviceStorageCard.insufficientDays', { since: v.since, count: Number(v.count) });
+    case 'insufficientWeeks':
+      return t('deviceStorageCard.insufficientWeeks', { since: v.since, count: Number(v.count) });
+    case 'sharesCapacity':
+      return t('deviceStorageCard.sharesCapacity', v);
+    case 'sharesCapacityUnknown':
+      return t('deviceStorageCard.sharesCapacityUnknown');
+  }
+}
+
+function formatGb(value: unknown): string {
+  return `${formatNumber(Number(value), { maximumFractionDigits: 1 })} GB`;
+}
+
+export default function StorageVolumeBlock({ volume, all, today }: Props) {
+  const { t } = useTranslation('devices');
+  const now = volumeNow(volume);
+  const forecast = volume.forecast;
+  const forecastText = useForecastText(forecastSentence(volume, all, today));
+  const rows = useMemo(() => buildChartRows(volume, today), [volume, today]);
+
+  const hasEstimated = volume.series.some((p) => p.estimated);
+  const hasProjection = rows.some((r) => r.projectionGb !== undefined);
+  const recordedCount = rows.filter((r) => r.usedGb !== undefined).length;
+  const usedPercent = now && now.capacityBytes > 0 ? Math.min(100, (now.inUseBytes / now.capacityBytes) * 100) : null;
+
+  const span = rows.length > 1 ? (rows[rows.length - 1].x - rows[0].x) / DAY_MS : 0;
+  const tickFormat: Intl.DateTimeFormatOptions =
+    span > DAY_TICKS_MAX_SPAN_DAYS
+      ? { month: 'short', year: '2-digit', timeZone: 'UTC' }
+      : { month: 'short', day: 'numeric', timeZone: 'UTC' };
+
+  return (
+    <div
+      data-testid="device-storage-volume"
+      data-volume-key={volume.volumeKey}
+      className="space-y-2 border-t pt-4 first:border-t-0 first:pt-0"
+    >
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2 text-sm">
+          <HardDrive className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span className="truncate font-medium">{volume.mountPoint}</span>
+          <span className="text-muted-foreground">
+            {[volume.fsType, now ? formatBytes(now.capacityBytes, 1) : null].filter(Boolean).join(' · ')}
+          </span>
+        </div>
+        {now && usedPercent !== null && (
+          <div className="flex items-center gap-3 text-sm">
+            <div className="h-2 w-32 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+              <div className="h-full rounded-full" style={{ width: `${usedPercent}%`, backgroundColor: USED_COLOR }} />
+            </div>
+            <span className="whitespace-nowrap text-muted-foreground">
+              {t('deviceStorageCard.usedFree', {
+                used: formatBytes(now.inUseBytes, 1),
+                free: formatBytes(Math.max(0, now.capacityBytes - now.inUseBytes), 1),
+              })}
+            </span>
+          </div>
+        )}
+      </div>
+
+      <p data-testid="device-storage-forecast" className="text-sm">
+        <span>{forecastText}</span>
+        {forecast?.usesEstimatedHistory && (
+          <>
+            <span aria-hidden="true"> · </span>
+            <span className="text-muted-foreground">{t('deviceStorageCard.estimatedForecast')}</span>
+          </>
+        )}
+      </p>
+
+      {forecast && forecast.needBytes1y !== null && forecast.needBytes3y !== null && (
+        <p data-testid="device-storage-need" className="text-sm text-muted-foreground">
+          {t('deviceStorageCard.need', {
+            need1y: formatBytes(forecast.needBytes1y, 1),
+            need3y: formatBytes(forecast.needBytes3y, 1),
+          })}
+        </p>
+      )}
+
+      {volume.series.length === 0 ? (
+        <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+          {t('deviceStorageCard.noDataInRange')}
+        </p>
+      ) : (
+        <div data-testid="device-storage-chart" className="h-56">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={rows}>
+              <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+              <XAxis
+                dataKey="x"
+                type="number"
+                scale="time"
+                domain={['dataMin', 'dataMax']}
+                tickFormatter={(value) => formatDate(Number(value), tickFormat)}
+                tick={{ fontSize: 12 }}
+                className="text-muted-foreground"
+              />
+              <YAxis
+                domain={[0, 'auto']}
+                tickFormatter={formatGb}
+                tick={{ fontSize: 12 }}
+                className="text-muted-foreground"
+                width={70}
+              />
+              <Tooltip
+                wrapperClassName="chart-tooltip"
+                labelFormatter={(value) => formatDay(new Date(Number(value)).toISOString().slice(0, 10))}
+                formatter={(value, name) => [formatGb(value), name]}
+              />
+              <Legend />
+              <Line
+                type="stepAfter"
+                dataKey="capacityGb"
+                name={t('deviceStorageCard.legendCapacity')}
+                stroke={CAPACITY_COLOR}
+                strokeWidth={1.5}
+                dot={false}
+                connectNulls={false}
+              />
+              <Line
+                type="monotone"
+                dataKey="usedGb"
+                name={t('deviceStorageCard.legendUsed')}
+                stroke={USED_COLOR}
+                strokeWidth={2}
+                dot={recordedCount === 1}
+                connectNulls={false}
+              />
+              {hasEstimated && (
+                <Line
+                  type="monotone"
+                  dataKey="estimatedGb"
+                  name={t('deviceStorageCard.legendEstimated')}
+                  stroke={USED_COLOR}
+                  strokeOpacity={0.5}
+                  strokeWidth={2}
+                  strokeDasharray="2 3"
+                  dot={false}
+                  connectNulls={false}
+                />
+              )}
+              {hasProjection && (
+                <Line
+                  type="linear"
+                  dataKey="projectionGb"
+                  name={t('deviceStorageCard.legendProjection')}
+                  stroke={USED_COLOR}
+                  strokeWidth={2}
+                  strokeDasharray="6 4"
+                  dot={false}
+                  connectNulls={false}
+                />
+              )}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+
+      {hasEstimated && (
+        <p data-testid="device-storage-estimated-note" className="text-xs text-muted-foreground">
+          {t('deviceStorageCard.estimatedNote', { date: formatDay(volume.firstRecordedOn) })}
+        </p>
+      )}
+    </div>
+  );
+}
