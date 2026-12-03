@@ -46,6 +46,16 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   // The trust report SHOWS the promotion (through readWispPromotion) and
   // hands the reading to nothing that decides an action.
   'services/wisp/trustReport.ts': 'the trust report (display only, through readWispPromotion)',
+  // W03b ("What the canary measures", B30): the canary report SHOWS the
+  // promotion evidence and counts late-failure revocations; display only.
+  // W03b (plan D11, D12): the after-action report finds a late-failure
+  // revocation by its audit action name to tell the person in a follow-up
+  // post; it reads no promotion and allows nothing.
+  'services/wisp/actionReports.ts': 'the after-action report (late-failure audit action name only)',
+  'services/wisp/canaryReport.ts': 'the canary report (display only: promotion evidence, late-failure revocations)',
+  // W03b (C10 acting line): the trust report's acting line names the agent a
+  // promotion is bound to (the baseline agent kind constant); display only.
+  'services/wisp/trustActing.ts': 'the trust report acting line (display only, the baseline agent kind)',
   // W03b (plan D3a, C11): the one eligibility function reads the promotion's
   // validity at use (readWispPromotion), at the decision and the last check.
   // This is the reader that lets a promotion arm unattended work, by design.

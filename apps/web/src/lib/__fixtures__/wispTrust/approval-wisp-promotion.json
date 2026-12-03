@@ -3,7 +3,7 @@
   "body": {
     "approvals": [
       {
-        "id": "f7a08b85-0cef-423b-9806-47e66f7fe8ab",
+        "id": "17edabe6-e63f-4b44-ae70-895b6737abf4",
         "origin": "human",
         "agentName": null,
         "requestingClientLabel": "Breeze",
@@ -14,27 +14,28 @@
           "kind": "triage",
           "lane": "wisp",
           "opKey": "manage_services:restart",
-          "orgId": "3e21e56f-3ed4-4064-a731-7028b1dc7221",
+          "orgId": "b378a742-b032-4c05-99a5-8d280c524150",
           "action": "authorize_supervised_key"
         },
         "action": "authorize_supervised_key",
-        "orgId": "3e21e56f-3ed4-4064-a731-7028b1dc7221",
-        "orgName": "Test Organization 1796192958559-p0w7dr",
+        "orgId": "b378a742-b032-4c05-99a5-8d280c524150",
+        "orgName": "Test Organization 1796249645832-pymsb3",
         "targetDevice": null,
         "riskTier": "high",
         "riskSummary": "Nothing changes today: unattended action is off, so every action Wisp takes still needs a person to approve it. Once unattended action is switched on, Wisp may restart services in this organization without asking first, for as long as this promotion stays valid.",
         "customerTenant": null,
         "status": "pending",
-        "expiresAt": "2026-12-03T06:29:18.749Z",
+        "expiresAt": "2026-12-03T22:14:05.920Z",
         "decidedAt": null,
         "decisionReason": null,
         "refusalReason": null,
         "executionId": null,
-        "intentId": "0f87cafa-d1d3-4233-8f11-79bc6632333e",
+        "intentId": "2514a6db-3802-460f-abe7-f5f1cbe1fbb6",
         "approvalScope": "four_eyes",
         "isRecursive": false,
-        "createdAt": "2026-12-02T06:29:18.775Z",
-        "intentOutcome": null
+        "createdAt": "2026-12-02T22:14:05.928Z",
+        "intentOutcome": null,
+        "wispHandled": null
       }
     ],
     "nextCursor": null

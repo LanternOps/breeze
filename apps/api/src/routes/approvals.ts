@@ -27,6 +27,12 @@ import {
   type ActionIntentStatus,
 } from '../db/schema/actionIntents';
 import { publishIntentTerminalOutbox } from '../services/aiOperator/taskOutbox';
+import {
+  isPolicyAuthorizedWispAttempt,
+  wispAttemptOutcome,
+  wispAttemptSentence,
+  wispRestartNames,
+} from '../services/wisp/actionReportCopy';
 import { dispatchApprovalPush } from '../services/expoPush';
 import { revokeUserOauthClient } from './lifecycle';
 import { recordActionIntentEvent } from '../services/actionIntents/metrics';
@@ -66,6 +72,7 @@ import {
   loadHomogeneousBatch,
 } from '../services/approvals/batchDecide';
 import {
+  WISP_UNATTENDED_AUTHORIZED,
   acknowledgedPatternsSchema,
   assertionProofSchema,
   mobileHwKeyProofSchema,
@@ -506,6 +513,21 @@ async function resolveRowLiveAuthorization(
 }
 
 /**
+ * W03b (plan D2 "Approvals views", D11): a Wisp proposal Breeze's policy
+ * decided (`decided_via = 'policy'`, `wisp_unattended_reason = 'authorized'`)
+ * while it is authorised or being sent. The decision expired every person's
+ * request for it in the same transaction, so nobody can decide it any more:
+ * Pending (and so `GET /pending/count`) no longer lists it, and Recent lists
+ * it as a read-only entry (`wispHandled`).
+ */
+const wispInProgressIntent = and(
+  eq(actionIntents.triggerKind, 'wisp_assessment'),
+  eq(actionIntents.decidedVia, 'policy'),
+  eq(actionIntents.wispUnattendedReason, WISP_UNATTENDED_AUTHORIZED),
+  inArray(actionIntents.status, ['approved', 'executing']),
+);
+
+/**
  * The full, already-live-authorized set of this caller's pending approval
  * rows (spec §4.2 / task-8 brief). Shared by `GET /pending` and
  * `GET /pending/count` so the two can never drift on what "pending and visible
@@ -532,9 +554,11 @@ async function fetchAuthorizedPendingApprovals(
         .where(
           and(
             eq(approvalRequests.userId, userId),
-            eq(approvalRequests.status, 'pending'),
-            gt(approvalRequests.expiresAt, new Date()),
             isNull(approvalRequests.targetRemovedAt),
+            // W03b (D2, D11; wave map C8): a Wisp attempt Breeze's policy
+            // decided is never listed here: its requests were expired by the
+            // decision, and its read-only entry lives in Recent only.
+            and(eq(approvalRequests.status, 'pending'), gt(approvalRequests.expiresAt, new Date())),
           ),
         )
         .orderBy(desc(approvalRequests.createdAt), desc(approvalRequests.id)),
@@ -563,6 +587,46 @@ async function fetchAuthorizedPendingApprovals(
     }
   }
   return authorized;
+}
+
+/**
+ * The read-only Wisp line of a row (W03b, D11): non-null only for a Wisp
+ * attempt Breeze's policy decided. `in_progress` while it is authorised or
+ * being sent, then `ended` with the outcome's sentence. While it is non-null
+ * the row offers no Approve or Decline.
+ */
+type WispHandled = { state: 'in_progress' | 'ended'; sentence: string } | null;
+
+async function wispHandledLines(page: AuthorizedApproval[]): Promise<Map<string, NonNullable<WispHandled>>> {
+  const lines = new Map<string, NonNullable<WispHandled>>();
+  const wisp = page.filter((r): r is AuthorizedApproval & { intent: ActionIntent } =>
+    r.intent != null && isPolicyAuthorizedWispAttempt(r.intent));
+  if (wisp.length === 0) return lines;
+  const deviceIds = [...new Set(wisp.map((r) => r.intent.scopeDeviceId).filter((id): id is string => id !== null))];
+  const deviceRows = deviceIds.length === 0 ? [] : await runOutsideDbContext(() =>
+    withSystemDbAccessContext(() =>
+      db
+        .select({ id: devicesTable.id, orgId: devicesTable.orgId, displayName: devicesTable.displayName, hostname: devicesTable.hostname })
+        .from(devicesTable)
+        .where(inArray(devicesTable.id, deviceIds)),
+    ),
+  );
+  const byId = new Map(deviceRows.map((d) => [d.id, d]));
+  const needsReason = wisp.some((r) => wispAttemptOutcome(r.intent) === 'withdrawn');
+  const reasonInWords = needsReason
+    ? (await import('../services/wisp/unattendedDelivery')).wispWithdrawalReasonInWords
+    : () => 'a check before sending did not pass';
+  for (const { approval, intent } of wisp) {
+    const device = intent.scopeDeviceId ? byId.get(intent.scopeDeviceId) : undefined;
+    // A device that has since left the intent's org is not named.
+    const names = wispRestartNames(intent.arguments, device && device.orgId === intent.orgId ? device : null);
+    const inProgress = wispAttemptOutcome(intent) === 'in_progress';
+    lines.set(approval.id, {
+      state: inProgress ? 'in_progress' : 'ended',
+      sentence: wispAttemptSentence(intent, names, reasonInWords),
+    });
+  }
+  return lines;
 }
 
 /**
@@ -603,6 +667,9 @@ async function fetchAuthorizedRecentApprovals(
             or(
               inArray(actionIntents.status, [...TERMINAL_INTENT_STATUSES]),
               and(isNull(approvalRequests.intentId), ne(approvalRequests.status, 'pending')),
+              // W03b (D2): a Wisp attempt Breeze's policy decided, while it is
+              // authorised or being sent: a read-only "in progress" entry.
+              wispInProgressIntent,
             ),
           ),
         )
@@ -726,22 +793,30 @@ async function serializePage(page: AuthorizedApproval[]) {
   // A row raised from a Breeze AI chat (a per-step tool approval or an action
   // plan) has no intent: its organization is its AI session's (#12939).
   const executionOrgs = await lookupExecutionOrgs(page.map((r) => r.approval));
+  // W03b (D2, D11): the read-only line of a Wisp attempt Breeze's policy decided.
+  const wispLines = await wispHandledLines(page);
   return page.map(({ approval, approvalScope, attribution, targetRef, intent }) => {
     const executionOrg = (!targetRef && approval.executionId && executionOrgs.get(approval.executionId)) || null;
     const orgId = targetRef?.orgId ?? executionOrg?.orgId ?? null;
     const orgName = targetRef
       ? (targetRef.orgId && orgNames.get(targetRef.orgId)) || null
       : executionOrg?.orgName ?? null;
-    return serialize(
-      approval,
-      (approval.executionId && tenants.get(approval.executionId)) || null,
-      approvalScope,
-      attribution,
-      targetDevices.get(approval.id) ?? null,
-      orgId,
-      orgName,
-      toIntentOutcome(intent ?? null, approval),
-    );
+    const wispHandled = wispLines.get(approval.id) ?? null;
+    const outcome = toIntentOutcome(intent ?? null, approval);
+    return {
+      ...serialize(
+        approval,
+        (approval.executionId && tenants.get(approval.executionId)) || null,
+        approvalScope,
+        attribution,
+        targetDevices.get(approval.id) ?? null,
+        orgId,
+        orgName,
+        // A policy-decided Wisp attempt that ended says so in D11's words.
+        outcome && wispHandled?.state === 'ended' ? { ...outcome, reason: wispHandled.sentence } : outcome,
+      ),
+      wispHandled,
+    };
   });
 }
 

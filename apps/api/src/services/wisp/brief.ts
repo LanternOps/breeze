@@ -13,10 +13,11 @@
  * Wisp's (a ticket, quote or alert title) never reaches the body.
  */
 import { and, eq, gt, inArray, or, sql } from 'drizzle-orm';
-import { CONCERN_SEVERITIES, resolveBriefTimezone, resolveWispNudgePrefs } from '@breeze/shared';
+import { CONCERN_SEVERITIES, WISP_UNATTENDED_AUTHORIZED, resolveBriefTimezone, resolveWispNudgePrefs } from '@breeze/shared';
 import type { BriefSection, Concern, ConcernSeverity, ConcernSubjectKind, WispEntityKind } from '@breeze/shared';
 import { wispEnabled } from '../../config/env';
 import { db } from '../../db';
+import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
 import { wispGrants } from '../../db/schema/wisp';
 import { captureException } from '../sentry';
@@ -305,6 +306,47 @@ async function assessmentCounts(ceiling: GrantCeiling, since: Date): Promise<{ r
 }
 
 /**
+ * W03b (#12956, plan D12, B26): how many restarts Wisp ran without asking in
+ * the window, on this grant's runs in the orgs the ceiling may read. Only a
+ * CONFIRMED dispatch counts: a policy-authorised attempt whose bound command
+ * carried an accepted device result (`wisp_dispatch = 'dispatched'`, written
+ * by the release's terminal tail with `completed` or `failed`). A withdrawn
+ * attempt, one never delivered, or one Wisp could not confirm never ran as
+ * far as anyone knows, and is not counted. Counted by OUTCOME time (the
+ * terminal transition's database-stamped `status_changed_at`) in the
+ * half-open window `[since, until)`: consecutive briefs pass the previous
+ * brief's `until` as the next `since`, so an attempt is counted in exactly one
+ * of them. Counted in SQL; the brief says only the number, the thread carries
+ * what each one was.
+ */
+async function unattendedAttemptCount(ceiling: GrantCeiling, since: Date, until: Date): Promise<number> {
+  const readable = readableOrgIds(ceiling);
+  if (readable.length === 0) return 0;
+  const [row] = await inSystemContext(() => db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(actionIntents)
+    .innerJoin(aiAgentRuns, and(eq(aiAgentRuns.id, actionIntents.requestingAgentRunId), eq(aiAgentRuns.orgId, actionIntents.orgId)))
+    .where(and(
+      eq(aiAgentRuns.grantId, ceiling.grantId),
+      inArray(actionIntents.orgId, readable),
+      eq(actionIntents.triggerKind, 'wisp_assessment'),
+      eq(actionIntents.decidedVia, 'policy'),
+      eq(actionIntents.wispUnattendedReason, WISP_UNATTENDED_AUTHORIZED),
+      eq(actionIntents.wispDispatch, 'dispatched'),
+      inArray(actionIntents.status, ['completed', 'failed']),
+      sql`COALESCE(${actionIntents.statusChangedAt}, ${actionIntents.createdAt}) >= ${since.toISOString()}::timestamptz`,
+      sql`COALESCE(${actionIntents.statusChangedAt}, ${actionIntents.createdAt}) < ${until.toISOString()}::timestamptz`,
+    )));
+  return Number(row?.n ?? 0);
+}
+
+/** The brief's safe summary of the unattended attempts: a count only, no names or ids. */
+function unattendedLine(n: number): string[] {
+  if (n <= 0) return [];
+  return [`Wisp acted ${n === 1 ? 'once' : `${n} times`} without asking; see the thread.`];
+}
+
+/**
  * Build the brief under the grant's LIVE ceiling. `opts.since` is the previous
  * brief's time (the "Since your last brief" window); default the last 24 h.
  * `opts.timeZone` is the brief's zone, for the greeting (default UTC). Throws
@@ -313,7 +355,7 @@ async function assessmentCounts(ceiling: GrantCeiling, since: Date): Promise<{ r
 export async function buildBrief(
   grantId: string,
   now: Date,
-  opts: { since?: Date | null; timeZone?: string | null } = {},
+  opts: { since?: Date | null; timeZone?: string | null; until?: Date } = {},
 ): Promise<{ title: string; body: string; sections: BriefSection[] }> {
   const grant = await inSystemContext(async () => {
     const [row] = await db
@@ -328,13 +370,14 @@ export async function buildBrief(
   const ceiling = await resolveGrantCeiling(grantId, grant.currentRevisionId);
   const since = opts.since ?? new Date(now.getTime() - DEFAULT_LOOKBACK_MS);
 
-  const [live, resolved, activity, spend, watches, runs] = await Promise.all([
+  const [live, resolved, activity, spend, watches, runs, unattended] = await Promise.all([
     listConcernsForCeiling(ceiling, { status: ['open', 'snoozed'] }),
     listConcernsForCeiling(ceiling, { status: ['resolved'] }),
     listActivity(ceiling, { limit: ACTIVITY_LIMIT }),
     spendSummary(grantId, now),
     listWatches(ceiling),
     assessmentCounts(ceiling, since),
+    unattendedAttemptCount(ceiling, since, opts.until ?? now),
   ]);
 
   const sorted = [...live].sort(byUrgency);
@@ -375,6 +418,7 @@ export async function buildBrief(
     ...(runs.skipped > 0 ? [`${plural(runs.skipped, 'assessment skipped', 'assessments skipped')} — nothing had changed`] : []),
     ...(specialists > 0 ? [plural(specialists, 'specialist launched', 'specialists launched')] : []),
     ...(resolvedCount > 0 ? [plural(resolvedCount, 'concern resolved', 'concerns resolved')] : []),
+    ...unattendedLine(unattended),
   ]);
 
   // Dollars, the same figures as the web spend meter (which orders them differently); AI spend is USD.
@@ -429,6 +473,13 @@ export async function briefScheduleFor(
   return { timeLocal, timezone: safeTimeZone(timezone) };
 }
 
+/** The database's clock (`clock_timestamp()`), for a brief's watermark. */
+async function databaseNow(): Promise<Date> {
+  const rows = await inSystemContext(() => db.execute(sql`SELECT clock_timestamp() AS at`));
+  const at = (Array.from(rows as unknown as Iterable<{ at: Date | string }>)[0])?.at;
+  return at instanceof Date ? at : new Date(String(at));
+}
+
 export async function runMorningBriefs(now: Date = new Date()): Promise<{ due: number; sent: number; suppressed: number }> {
   const result = { due: 0, sent: 0, suppressed: 0 };
   // Dark by default: checked every run so the flag can flip without a restart.
@@ -479,8 +530,11 @@ export async function runMorningBriefs(now: Date = new Date()): Promise<{ due: n
       result.due += 1;
 
       const thread = await getOrCreateThread(grant.id);
+      // This brief's watermark, on the database clock: the end of its window
+      // and, once stamped, the start of the next one (W03b, D12).
+      const watermark = await databaseNow();
       const content = grant.status === 'active'
-        ? await buildBrief(grant.id, now, { since: lastBriefAt, timeZone: zone })
+        ? await buildBrief(grant.id, now, { since: lastBriefAt, timeZone: zone, until: watermark })
         : {
           title: 'Wisp is paused',
           body: PAUSE_REASON_COPY[grant.pausedReason as SystemPauseReason],
@@ -504,7 +558,7 @@ export async function runMorningBriefs(now: Date = new Date()): Promise<{ due: n
       // Stamp the day whenever notifyUser returned: delivered, already
       // delivered (dedupe hit after a failed stamp) or withheld by the user's
       // channels — otherwise every sweep would rebuild it until midnight.
-      await markBriefSent(grant.grantorUserId, grant.partnerId, now);
+      await markBriefSent(grant.grantorUserId, grant.partnerId, watermark);
       if (delivered.inApp || delivered.pushed > 0) result.sent += 1;
       else result.suppressed += 1;
     } catch (error) {
