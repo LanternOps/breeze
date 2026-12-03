@@ -70,7 +70,9 @@ const PROPERTY_NAME = /^([A-Za-z][\w.-]*)\s*=\s*/;
 // From domain, and the envelope sender is checked separately.)
 const BOUND_PROPERTIES = new Set(['header.i', 'header.d']);
 const PLAIN_TOKEN = /^[^\s()";\\]+$/;
-const AFTER_DMARC = new Set(['compauth', 'dara']);
+// Methods a writer may put after DMARC: Exchange follows it with compauth,
+// Google with dara, Mailgun with arc (`…; dmarc=pass header.from=x; arc=pass`).
+const AFTER_DMARC = new Set(['compauth', 'dara', 'arc']);
 const DMARC_PROPERTY = /^(header\.from|action|reason|policy\.[\w.-]+)$/;
 
 /** The value starting at `text[0]`: up to the next whitespace outside a quoted-string. */
@@ -125,12 +127,22 @@ export interface AuthClause {
 }
 
 /**
+ * An SPF clause for the HELO identity only (`spf=none smtp.helo=mail.example`).
+ * It says nothing about the envelope sender, so it never stands in for the
+ * MAIL FROM verdict and is not counted against the one-SPF-clause rule.
+ */
+export function isHeloSpfClause(c: AuthClause): boolean {
+  return c.method === 'spf' && c.props.has('smtp.helo') && !c.props.has('smtp.mailfrom');
+}
+
+/**
  * Every `method=result` clause with its properties, or null when the value cannot
  * be read unambiguously: a malformed split (splitAuthClauses), an authserv-id that
  * is not a host name, a clause that is not `method=result` followed only by
- * `name=value` properties, a DKIM identity that is not a plain token, or more than
- * one DMARC or SPF clause (writers give one of each per stamp; a second one can only
- * be text the writer echoed). Callers treat null as "no verdict" (not verified).
+ * `name=value` properties, a DKIM identity that is not a plain token, more than
+ * one DMARC clause, or more than one SPF clause for the same identity (writers
+ * give one DMARC clause and one SPF clause per identity, MAIL FROM and HELO; a
+ * second one can only be text the writer echoed). Callers treat null as "no verdict" (not verified).
  */
 export function parseAuthClausesOrNull(authResults: string): AuthClause[] | null {
   const parts = splitAuthClauses(authResults);
@@ -144,9 +156,14 @@ export function parseAuthClausesOrNull(authResults: string): AuthClause[] | null
     if (!props) return null;
     clauses.push({ method: head[1].toLowerCase(), result: head[2], props });
   }
-  for (const once of ['dmarc', 'spf']) {
-    if (clauses.filter((c) => c.method === once).length > 1) return null;
-  }
+  if (clauses.filter((c) => c.method === 'dmarc').length > 1) return null;
+  // SPF is checked once per identity (RFC 8601 §2.7.2): Mailgun always reports
+  // both the MAIL FROM check and the HELO check, as `spf=… smtp.mailfrom=…;
+  // spf=… smtp.helo=…`. One clause per identity is what writers produce; a
+  // second clause for the same identity can only be echoed text.
+  const spf = clauses.filter((c) => c.method === 'spf');
+  if (spf.filter(isHeloSpfClause).length > 1) return null;
+  if (spf.filter((c) => !isHeloSpfClause(c)).length > 1) return null;
   // Writers put DMARC last (Exchange follows it with compauth, Google with dara),
   // and give it only header.from, action, reason and policy.* properties. A DMARC
   // clause anywhere else, or carrying another property, is text a writer echoed.
@@ -235,7 +252,9 @@ export function parseAuthClauses(authResults: string | undefined): AuthClause[] 
 
 /** The result of the first `name` clause, or undefined when there is none. */
 export function mechanism(authResults: string | undefined, name: string): string | undefined {
-  return parseAuthClauses(authResults).find((c) => c.method === name.toLowerCase())?.result;
+  const method = name.toLowerCase();
+  // An SPF verdict means the MAIL FROM check; a HELO-only clause never stands in for it.
+  return parseAuthClauses(authResults).find((c) => c.method === method && !isHeloSpfClause(c))?.result;
 }
 
 /** The DMARC result across every DMARC clause: 'pass' only when all of them pass. */
