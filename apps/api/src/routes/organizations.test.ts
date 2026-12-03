@@ -560,7 +560,7 @@ describe('organization routes', () => {
         return next();
       });
 
-      const sites = [{ id: 'site-1', orgId, name: 'HQ' }];
+      const sites = [{ id: '55555555-5555-4555-8555-555555555555', orgId, name: 'HQ' }];
 
       vi.mocked(db.select)
         .mockReturnValueOnce({
@@ -583,7 +583,7 @@ describe('organization routes', () => {
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
-              groupBy: vi.fn().mockResolvedValue([{ siteId: 'site-1', count: 1 }])
+              groupBy: vi.fn().mockResolvedValue([{ siteId: '55555555-5555-4555-8555-555555555555', count: 1 }])
             })
           })
         } as any)
@@ -750,7 +750,7 @@ describe('organization routes', () => {
       vi.mocked(db.insert).mockReturnValue({
         values: vi.fn().mockReturnValue({
           returning: vi.fn().mockResolvedValue([
-            { id: 'site-1', orgId, name: 'HQ' }
+            { id: '55555555-5555-4555-8555-555555555555', orgId, name: 'HQ' }
           ])
         })
       } as any);
@@ -763,7 +763,7 @@ describe('organization routes', () => {
 
       expect(res.status).toBe(201);
       const body = await res.json();
-      expect(body.id).toBe('site-1');
+      expect(body.id).toBe('55555555-5555-4555-8555-555555555555');
     });
 
     it('should fetch a site by id', async () => {
@@ -784,7 +784,7 @@ describe('organization routes', () => {
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockReturnValue({
               limit: vi.fn().mockResolvedValue([
-                { id: 'site-1', orgId, name: 'HQ' }
+                { id: '55555555-5555-4555-8555-555555555555', orgId, name: 'HQ' }
               ])
             })
           })
@@ -798,7 +798,7 @@ describe('organization routes', () => {
           })
         } as any);
 
-      const res = await app.request('/orgs/sites/site-1', {
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
         method: 'GET',
         headers: { Authorization: 'Bearer token' }
       });
@@ -825,7 +825,7 @@ describe('organization routes', () => {
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             limit: vi.fn().mockResolvedValue([
-              { id: 'site-1', orgId, name: 'HQ' }
+              { id: '55555555-5555-4555-8555-555555555555', orgId, name: 'HQ' }
             ])
           })
         })
@@ -835,13 +835,13 @@ describe('organization routes', () => {
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             returning: vi.fn().mockResolvedValue([
-              { id: 'site-1', orgId, name: 'HQ Updated' }
+              { id: '55555555-5555-4555-8555-555555555555', orgId, name: 'HQ Updated' }
             ])
           })
         })
       } as any);
 
-      const res = await app.request('/orgs/sites/site-1', {
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: 'HQ Updated' })
@@ -871,7 +871,7 @@ describe('organization routes', () => {
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             limit: vi.fn().mockResolvedValue([
-              { id: 'site-1', orgId, name: 'HQ' }
+              { id: '55555555-5555-4555-8555-555555555555', orgId, name: 'HQ' }
             ])
           })
         })
@@ -904,7 +904,7 @@ describe('organization routes', () => {
         where: vi.fn(async () => { siteDelete.calls.push('site'); })
       } as any);
 
-      const res = await app.request('/orgs/sites/site-1', {
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
         method: 'DELETE',
         headers: { Authorization: 'Bearer token' }
       });
@@ -917,8 +917,8 @@ describe('organization routes', () => {
       // The screenshot files are handed to runAfterDbContextExit — i.e. removed
       // only once the REQUEST transaction settles, not after the savepoint (#8117).
       expect(siteDelete.calls).toEqual(['lock', 'alerts', 'topologySessions', 'site', 'afterContextExit', 'screenshotFiles']);
-      expect(siteDelete.deleteSiteTopologyAiSessions).toHaveBeenCalledWith(db, { orgId, siteId: 'site-1' });
-      expect(siteDelete.removeUnreferencedScreenshotFiles).toHaveBeenCalledWith(['screenshots/o/d/f.jpg'], expect.stringContaining('site-1'));
+      expect(siteDelete.deleteSiteTopologyAiSessions).toHaveBeenCalledWith(db, { orgId, siteId: '55555555-5555-4555-8555-555555555555' });
+      expect(siteDelete.removeUnreferencedScreenshotFiles).toHaveBeenCalledWith(['screenshots/o/d/f.jpg'], expect.stringContaining('55555555-5555-4555-8555-555555555555'));
       // Counts only on the audit row — never the storage keys.
       expect(vi.mocked(writeRouteAudit)).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
         action: 'site.delete',
@@ -944,7 +944,7 @@ describe('organization routes', () => {
       const limitChain = {
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([{ id: 'site-1', orgId, name: 'HQ' }])
+            limit: vi.fn().mockResolvedValue([{ id: '55555555-5555-4555-8555-555555555555', orgId, name: 'HQ' }])
           })
         })
       } as any;
@@ -958,7 +958,7 @@ describe('organization routes', () => {
       siteDelete.runAfterDbContextExit.mockClear();
       siteDelete.removeUnreferencedScreenshotFiles.mockClear();
 
-      const res = await app.request('/orgs/sites/site-1', {
+      const res = await app.request('/orgs/sites/55555555-5555-4555-8555-555555555555', {
         method: 'DELETE',
         headers: { Authorization: 'Bearer token' }
       });
