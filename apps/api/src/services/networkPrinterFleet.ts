@@ -563,7 +563,8 @@ export async function loadPrinterUsage(
         startCount: result.startCount,
         endCount: result.endCount,
         pages: result.pages,
-        pagesPerDay: result.partial ? null : Math.round(result.pages / result.daysCovered),
+        // Over the elapsed days, not the days that have a reading: a gap in readings must not inflate the rate.
+        pagesPerDay: result.partial ? null : Math.round(result.pages / Math.max(1, result.spanDays)),
         daysCovered: result.daysCovered,
         partial: result.partial,
         firstReadingOn: result.firstReadingOn,

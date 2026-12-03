@@ -78,7 +78,16 @@ describe('pagesInWindow', () => {
   const series = (pts: Array<[string, number]>): PageSeries => ({ serialNumber: 'A', points: pts.map(([date, lifeCount]) => ({ date, lifeCount })) });
   it('differences from the last reading before the window', () => {
     expect(pagesInWindow(series([['2026-10-31', 1000], ['2026-11-01', 1100], ['2026-11-30', 1300]]), '2026-11-01', '2026-11-30'))
-      .toEqual({ pages: 300, startCount: 1000, endCount: 1300, daysCovered: 2, partial: false, firstReadingOn: '2026-10-31', breaks: [] });
+      .toEqual({ pages: 300, startCount: 1000, endCount: 1300, daysCovered: 2, spanDays: 30, partial: false, firstReadingOn: '2026-10-31', breaks: [] });
+  });
+  it('spans the elapsed days from the baseline to the last reading, not the days that have a reading', () => {
+    // Baseline 10 days before the window, one reading on its last day: 500 pages over 39 days, 1 day covered.
+    expect(pagesInWindow(series([['2026-10-22', 1000], ['2026-11-30', 1500]]), '2026-11-01', '2026-11-30'))
+      .toMatchObject({ pages: 500, daysCovered: 1, spanDays: 39, partial: false });
+    // No baseline before the window: the span starts at the first reading inside it.
+    expect(pagesInWindow(series([['2026-11-01', 100], ['2026-11-11', 300], ['2026-11-21', 500]]), '2026-11-01', '2026-11-30'))
+      .toMatchObject({ pages: 400, daysCovered: 3, spanDays: 20, partial: false });
+    expect(pagesInWindow(series([['2026-11-05', 100]]), '2026-11-01', '2026-11-30')).toMatchObject({ spanDays: 0 });
   });
   it('is partial when readings begin inside the window', () => {
     expect(pagesInWindow(series([['2026-11-22', 9112], ['2026-11-30', 9560]]), '2026-11-01', '2026-11-30'))

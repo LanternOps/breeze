@@ -119,6 +119,8 @@ export type PagesResult = {
   startCount: number | null;
   endCount: number | null;
   daysCovered: number;
+  /** Elapsed days from the baseline reading to the last reading in the window: the divisor for a pages-per-day rate. */
+  spanDays: number;
   partial: boolean;
   firstReadingOn: string | null;
   breaks: PageBreak[];
@@ -130,7 +132,7 @@ export function pagesInWindow(series: PageSeries, from: string, to: string): Pag
   const firstReadingOn = points[0]?.date ?? null;
   const inWindow = points.filter((pt) => pt.date >= from && pt.date <= to);
   const empty: PagesResult = {
-    pages: 0, startCount: null, endCount: null, daysCovered: 0, partial: true, firstReadingOn, breaks: [],
+    pages: 0, startCount: null, endCount: null, daysCovered: 0, spanDays: 0, partial: true, firstReadingOn, breaks: [],
   };
   if (inWindow.length === 0) return empty;
 
@@ -159,11 +161,13 @@ export function pagesInWindow(series: PageSeries, from: string, to: string): Pag
     prev = pt;
   }
 
+  const last = inWindow[inWindow.length - 1]!;
   return {
     pages,
     startCount: baseline.lifeCount,
-    endCount: inWindow[inWindow.length - 1]!.lifeCount,
+    endCount: last.lifeCount,
     daysCovered: inWindow.length,
+    spanDays: daysBetween(baseline.date, last.date),
     partial,
     firstReadingOn,
     breaks,
