@@ -18,6 +18,7 @@ import type { AgentCommand } from '../routes/agentWs';
 import { decryptSnmpSecret } from '../services/snmpSecrets';
 import { buildOidSpecs, selectOidSpecsForSeq, POLL_LIMITS, type OidSpec } from '../services/snmpOidSpecs';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
+import { recordPrinterPoll } from '../services/networkPrinterReadings';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -233,7 +234,12 @@ export function createSnmpWorker(): Worker<SnmpJobData> {
         case 'poll-device':
           return await processPollDevice(job.data);
         case 'process-poll-results':
-          return await processPollResults(job.data);
+          // Receipt time is the job's enqueue time (spec §5.4): a backlog must not move printer readings onto the
+          // day the queue drained, and agent-supplied timestamps are not trusted for it.
+          return await processPollResults(
+            job.data,
+            Number.isFinite(job.timestamp) ? new Date(job.timestamp) : new Date(),
+          );
         default:
           throw new Error(`Unknown job type: ${(job.data as { type: string }).type}`);
       }
@@ -636,8 +642,10 @@ const LEGACY_WALK_WARNING_INTERVAL_MS = 60 * 60 * 1000;
 
 /**
  * Process SNMP poll results — write metrics to DB
+ *
+ * `receivedAt` is the server's receipt time (the result job's enqueue time). Only the printer phase reads it.
  */
-async function processPollResults(data: ProcessPollResultsJobData): Promise<{
+async function processPollResults(data: ProcessPollResultsJobData, receivedAt: Date = new Date()): Promise<{
   metricsWritten: number;
 }> {
   const now = new Date();
@@ -768,6 +776,13 @@ async function processPollResults(data: ProcessPollResultsJobData): Promise<{
         .where(eq(snmpDevices.id, data.deviceId));
     }
   });
+
+  // Phase 4 — printer readings (#13018, spec §5.4). Only after Phase 3 has committed, in its own context, and
+  // never throws: a failure is logged and dropped, so it cannot touch the raw poll or the device stamp. A poll
+  // without printer OIDs opens no context and issues no query.
+  if (nonErrorRows > 0) {
+    await recordPrinterPoll({ snmpDeviceId: data.deviceId, observedAt: receivedAt, rows });
+  }
 
   console.log(`[SnmpWorker] Wrote ${rows.length} metrics (${nonErrorRows} with values, ${droppedRows} dropped) for device ${data.deviceId}`);
   return { metricsWritten: rows.length };
