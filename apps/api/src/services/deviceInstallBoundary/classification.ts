@@ -191,6 +191,8 @@ export const INSTALL_BOUNDARY_CLASSIFICATION: Readonly<Record<string, InstallBou
   device_software_inventory_state: handled('install_state', 'the acceptance gate of the old inventory is dropped'),
   device_time_daily: history('time sync history'),
   device_time_status: handled('install_state', 'the old install’s sequence cursor is dropped'),
+  device_volume_usage_daily: history('per-volume usage history'),
+  device_volumes: history('volume catalog'),
   device_vulnerabilities: history('findings, re-correlated from the new inventory'),
   device_wake_attempts: handled('work_in_flight', 'open wake attempts resolve as unknown; closed attempts remain history'),
   device_wake_status: handled('install_state', 'the new install inherits no wake readiness or proof'),

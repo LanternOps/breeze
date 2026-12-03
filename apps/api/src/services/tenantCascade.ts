@@ -657,6 +657,11 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'device_software_inventory_state',
   'device_time_daily',
   'device_time_status',
+  // Per-volume disk history (#13090). History FKs its catalog row
+  // (volume_id ON DELETE CASCADE), so it sorts (and deletes) first; both carry
+  // a composite FK onto devices.
+  'device_volume_usage_daily',
+  'device_volumes',
   'device_vulnerabilities',
   'device_wake_attempts',
   'device_wake_status',

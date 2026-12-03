@@ -1072,6 +1072,12 @@ const REPOINT_TABLES: readonly string[] = [
   "device_software_inventory_state",
   "device_time_daily",
   "device_time_status",
+  // Per-volume disk history (#13090): plain repoint. The unique keys
+  // ((device_id, volume_key) and (volume_id, sample_day)) are per device, so
+  // they cannot collide across orgs; the composite device FKs are DEFERRABLE
+  // INITIALLY IMMEDIATE for the merge's SET CONSTRAINTS ALL DEFERRED.
+  "device_volume_usage_daily",
+  "device_volumes",
   "device_vulnerabilities",
   "device_wake_attempts",
   "device_wake_status",
