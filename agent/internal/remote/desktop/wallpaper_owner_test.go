@@ -45,7 +45,7 @@ func TestWallpaper_ProcessWithoutUserDesktopLeavesRecordAlone(t *testing.T) {
 	wantLegacy := writeTestRecord(t, legacy, WallpaperState{WallpaperPath: `C:\Pictures\beach.jpg`, Suppressed: true})
 	wantPerUser := writeTestRecord(t, perUser, WallpaperState{WallpaperPath: `C:\Pictures\lake.jpg`, Suppressed: true, RecoveryAttempts: 1})
 
-	for i := 0; i < maxWallpaperRecoveryAttempts+2; i++ {
+	for i := range maxWallpaperRecoveryAttempts + 2 {
 		backend := &stubWallpaperBackend{}
 		mgr := newWallpaperManager(backend)
 		if backend.restoreCount != 0 {
@@ -106,7 +106,7 @@ func TestWallpaper_NoInteractiveDesktopFailureIsNotCounted(t *testing.T) {
 	const priorAttempts = 2
 	writeTestRecord(t, recordPath, WallpaperState{WallpaperPath: `C:\Pictures\beach.jpg`, Suppressed: true, RecoveryAttempts: priorAttempts})
 
-	for i := 0; i < maxWallpaperRecoveryAttempts+2; i++ {
+	for i := range maxWallpaperRecoveryAttempts + 2 {
 		backend := &noDesktopBackend{}
 		mgr := newWallpaperManager(backend)
 		if backend.restoreCount != 1 {
