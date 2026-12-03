@@ -112,7 +112,12 @@ describe('readWispEffectHistory: legacy rows', () => {
     state.answers = [[], [], [{ ownership_epoch: 1 }]];
     await readWispEffectHistory(input);
     const legacy = dialect.sqlToQuery(state.texts[0] as unknown as SQL);
-    expect(legacy.sql.replace(/\s+/g, ' ')).toContain("strpos(lower(a.arguments ->> 'serviceName'), $");
+    const text = legacy.sql.replace(/\s+/g, ' ');
+    // ASCII folded exactly (translate, never locale lower()); a non-ASCII stored
+    // name always passes to the exact comparison.
+    expect(text).toContain("strpos(translate(a.arguments ->> 'serviceName', $");
+    expect(text).toContain("octet_length(a.arguments ->> 'serviceName') <> char_length(a.arguments ->> 'serviceName')");
+    expect(text).not.toContain('lower(');
     expect(legacy.params).toContain('spooler');
   });
 
