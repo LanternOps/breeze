@@ -16,7 +16,12 @@ import {
 } from '../services/deploymentEngine';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
-import { createDraftDeployment } from '../services/deploymentWrites';
+import {
+  assertOwnTargetDevices,
+  createDraftDeployment,
+  ForeignTargetDeviceIdsError,
+  foreignTargetDeviceRefusal
+} from '../services/deploymentWrites';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 
 export const deploymentRoutes = new Hono();
@@ -88,7 +93,9 @@ const rolloutConfigSchema = z.object({
 
 const targetConfigSchema = z.object({
   type: z.enum(['devices', 'groups', 'filter', 'all']),
-  deviceIds: z.array(z.string().guid()).optional(),
+  // Bounded because the list feeds an `inArray` when the draft is created or
+  // updated, and an unbounded array would build an unbounded SQL statement.
+  deviceIds: z.array(z.string().guid()).max(1000).optional(),
   groupIds: z.array(z.string().guid()).optional(),
   filter: z.any().optional()
 });
@@ -392,17 +399,31 @@ deploymentRoutes.post(
       return c.json({ error: 'orgId is required' }, 400);
     }
 
-    const deployment = await createDraftDeployment(auth, {
-      orgId: orgId!,
-      name: payload.name,
-      type: payload.type,
-      payload: payload.payload,
-      targetType: payload.targetType,
-      targetConfig: payload.targetConfig,
-      schedule: payload.schedule ?? null,
-      rolloutConfig: payload.rolloutConfig,
-      createdBy: auth.user.id
-    });
+    // The target-ownership check lives in the shared writer
+    // (services/deploymentWrites.ts), so POST, PUT and the AI tool all agree:
+    // a foreign or non-existent device id is refused before the draft is
+    // persisted. It surfaces here as a 400 with a code, matching the
+    // partner-group refusal above — nothing about the caller's entitlements
+    // is in question, only the ids they listed.
+    let deployment: Awaited<ReturnType<typeof createDraftDeployment>>;
+    try {
+      deployment = await createDraftDeployment(auth, {
+        orgId: orgId!,
+        name: payload.name,
+        type: payload.type,
+        payload: payload.payload,
+        targetType: payload.targetType,
+        targetConfig: payload.targetConfig,
+        schedule: payload.schedule ?? null,
+        rolloutConfig: payload.rolloutConfig,
+        createdBy: auth.user.id
+      });
+    } catch (err) {
+      if (err instanceof ForeignTargetDeviceIdsError) {
+        return c.json(foreignTargetDeviceRefusal(err.deviceIds), 400);
+      }
+      throw err;
+    }
 
     if (!deployment) {
       return c.json({ error: 'Failed to create deployment' }, 500);
@@ -505,6 +526,21 @@ deploymentRoutes.put(
 
     if (Object.keys(updates).length === 0) {
       return c.json({ data: mapDeploymentRow(deployment) });
+    }
+
+    // PUT replaces `targetConfig` wholesale, so the same ownership check as
+    // create applies — the shared writer already covers `POST /deployments`
+    // and the AI tool; this is the third write path. The org the ids must
+    // belong to is the deployment's, not the caller's choice.
+    if (payload.targetConfig !== undefined) {
+      try {
+        await assertOwnTargetDevices(deployment.orgId, payload.targetConfig);
+      } catch (err) {
+        if (err instanceof ForeignTargetDeviceIdsError) {
+          return c.json(foreignTargetDeviceRefusal(err.deviceIds), 400);
+        }
+        throw err;
+      }
     }
 
     const [updated] = await db
