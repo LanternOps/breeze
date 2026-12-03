@@ -739,5 +739,136 @@
     "CNAME": "CNAME (nome alternativo)",
     "TXT": "TXT (texto)",
     "NS": "NS (servidor de nomes)"
+  },
+  "printers": {
+    "title": "Impressoras",
+    "subtitle": "Níveis de toner, estimativas de esgotamento e contadores de páginas das suas impressoras.",
+    "loading": "Carregando impressoras…",
+    "cards": {
+      "monitored": "Monitoradas",
+      "low": "Suprimentos baixos",
+      "runsOutSoon": "Acaba em 14 dias",
+      "notReporting": "Sem resposta",
+      "notMonitored": "Não monitoradas"
+    },
+    "tabs": {
+      "supplies": "Suprimentos",
+      "usage": "Uso"
+    },
+    "filters": {
+      "allSites": "Todos os locais",
+      "allStates": "Todas as impressoras",
+      "search": "Pesquisar impressoras",
+      "clear": "Limpar filtros",
+      "site": "Filtrar por local",
+      "state": "Filtrar por estado"
+    },
+    "columns": {
+      "printer": "Impressora",
+      "organization": "Organização",
+      "site": "Local",
+      "supplies": "Suprimentos",
+      "lowest": "Mais baixo",
+      "runsOut": "Acaba em",
+      "pages30d": "Páginas, 30 dias",
+      "lastReading": "Última leitura"
+    },
+    "state": {
+      "notMonitored": "Não monitorada",
+      "noSupplyData": "Sem dados de suprimentos",
+      "notReporting": "Sem resposta",
+      "paused": "Monitoramento pausado",
+      "notReportingSince": "Sem resposta desde {{date}}"
+    },
+    "reason": {
+      "failing": "A coleta está falhando",
+      "noAgent": "Nenhum agente consegue alcançá-la",
+      "noTemplate": "Sem modelo SNMP",
+      "assetMoved": "O dispositivo foi movido",
+      "neverPolled": "Ainda não coletada"
+    },
+    "supply": {
+      "ok": "Ainda resta",
+      "unknown": "Nível desconhecido",
+      "spaceLeft": "{{percent}} % de espaço livre",
+      "level": "{{label}}: restam {{percent}} %"
+    },
+    "flags": {
+      "lowToner": "Toner baixo",
+      "noToner": "Sem toner"
+    },
+    "runsOut": {
+      "days_one": "~{{count}} dia",
+      "days_other": "~{{count}} dias",
+      "capped": "Mais de 180 dias",
+      "basis": "De {{from}} % para {{to}} % em {{days}} dias",
+      "learning": "Precisa de pelo menos 7 dias de leituras"
+    },
+    "actions": {
+      "setUp": "Configurar monitoramento",
+      "exportCsv": "Exportar CSV",
+      "retry": "Tentar novamente"
+    },
+    "empty": {
+      "noPrinters": "Nenhuma impressora encontrada ainda",
+      "noPrintersHint": "Execute uma descoberta de rede para encontrar impressoras",
+      "noMatch": "Nenhuma impressora corresponde a estes filtros"
+    },
+    "truncated": "Mostrando as primeiras {{count}} impressoras. Escolha uma organização para ver o restante.",
+    "error": "Não foi possível carregar as impressoras",
+    "usage": {
+      "period": {
+        "label": "Período",
+        "last30": "Últimos 30 dias",
+        "thisMonth": "Este mês",
+        "lastMonth": "Mês passado",
+        "last90": "Últimos 90 dias",
+        "custom": "Personalizado"
+      },
+      "from": "De",
+      "to": "Até",
+      "pickRange": "Escolha uma data de início e de fim, com o início igual ou anterior ao fim.",
+      "columns": {
+        "serial": "Número de série",
+        "startCount": "Contador inicial",
+        "endCount": "Contador final",
+        "pages": "Páginas",
+        "perDay": "Por dia",
+        "replaced": "Substituídos",
+        "coverage": "Cobertura"
+      },
+      "orgTotal": "{{pages}} páginas, {{printers}} impressoras, {{replaced}} suprimentos substituídos",
+      "coverage": "{{covered}} de {{days}} dias",
+      "partial": "Leituras a partir de {{date}}",
+      "break": {
+        "reset": "Contador zerado em {{date}}",
+        "implausibleJump": "Salto do contador em {{date}}, não contabilizado"
+      },
+      "empty": "Nenhuma leitura neste período",
+      "truncated": "Mostrando parte deste relatório. Escolha uma organização para ver o restante.",
+      "error": "Não foi possível carregar o relatório de uso"
+    },
+    "csv": {
+      "organization": "Organização",
+      "site": "Local",
+      "printer": "Impressora",
+      "model": "Modelo",
+      "serial": "Número de série",
+      "state": "Estado",
+      "lowestSupply": "Suprimento mais baixo",
+      "lowestPercent": "Porcentagem mais baixa",
+      "runsOutDays": "Acaba em dias",
+      "pages30d": "Páginas, 30 dias",
+      "lifeCount": "Contador total de páginas",
+      "lastReading": "Última leitura",
+      "startCount": "Contador inicial",
+      "endCount": "Contador final",
+      "pages": "Páginas impressas",
+      "pagesPerDay": "Páginas por dia",
+      "daysCovered": "Dias com leituras",
+      "partial": "Período parcial",
+      "replaced": "Suprimentos substituídos",
+      "notes": "Observações do contador"
+    }
   }
 }

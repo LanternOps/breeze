@@ -84,6 +84,7 @@
     "login": "Sign In",
     "logs": "Logs",
     "monitoring": "Network",
+    "printers": "Printers",
     "oauthConsent": "Authorize access",
     "oauthError": "App connection failed",
     "onedrive": "OneDrive",
