@@ -3,7 +3,7 @@ import { X, Search, Play, Loader2, ChevronLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { Dialog } from '../shared/Dialog';
-import { fetchLiveSessions, type LiveSession } from '../../services/deviceActions';
+import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '../../services/deviceActions';
 import { usePermissions } from '../../lib/permissions';
 import { hasSecretParameters, runtimeParameters, secretsBlockedForRun, type ScriptParameter } from '../scripts/ScriptFormSchema';
 import ScriptParametersForm, { validateParameters } from '../scripts/ScriptParametersForm';
@@ -126,7 +126,9 @@ export default function ScriptPickerModal({
   const canListLiveSessions = can('devices', 'execute') || can('remote', 'access');
   useEffect(() => {
     if (!showSessionTarget || !deviceId || !canListLiveSessions) return;
-    fetchLiveSessions(deviceId).then(setLiveSessions).catch(() => setLiveSessions([]));
+    fetchLiveSessions(deviceId)
+      .then((sessions) => setLiveSessions(scriptTargetSessions(sessions)))
+      .catch(() => setLiveSessions([]));
   }, [showSessionTarget, deviceId, canListLiveSessions]);
 
   async function fetchScripts() {

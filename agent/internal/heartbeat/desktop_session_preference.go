@@ -16,8 +16,11 @@ import (
 // does not count as nobody). A technician who pressed Connect Desktop on a
 // server whose console shows the sign-in screen while an administrator is
 // working over RDP wants that administrator's desktop (#8434, reporter test
-// 3). An explicitly targeted session never reaches this; the viewer's session
-// switcher still offers the console.
+// 3). An explicitly targeted session never reaches this. To reach the console
+// at the sign-in screen instead, the technician picks it in the viewer's
+// session switcher or the web session picker: list_sessions lists it, marked
+// signInScreen (sessionbroker.BuildSessionInfoItems; before #13072 it was
+// dropped with the user-less RDP sessions and could not be picked).
 //
 // It applies only when exactly one active, signed-in RDP session exists, and
 // that session has a capture-capable helper. An active RDP session whose

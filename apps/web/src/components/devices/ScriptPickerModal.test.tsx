@@ -435,6 +435,28 @@ describe('ScriptPickerModal session targeting', () => {
     expect(screen.getByText(/bob/)).toBeDefined();
   });
 
+  // #13072: agents list the console at the Windows sign-in screen (no user,
+  // signInScreen:true) for the desktop picker. Nobody is signed in there, so it
+  // is no target for a user-context script and must not be offered.
+  it('does not offer the sign-in screen console as a script session target', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      url.startsWith('/devices/')
+        ? makeJsonResponse({ data: { deviceId: 'dev-1', sessions: [
+          { sessionId: 1, username: '', state: 'connected', type: 'console', helperConnected: false, idleMinutes: null, signInScreen: true },
+          { sessionId: 5, username: 'bob', state: 'disconnected', type: 'rdp', helperConnected: false, idleMinutes: 90, signInScreen: false },
+        ] } })
+        : makeJsonResponse(SCRIPTS_DATA)
+    );
+    render(
+      <ScriptPickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} deviceHostname="rds-01"
+        deviceOs="windows" deviceId="dev-1" helperLifecycleMode="on-demand" />
+    );
+    fireEvent.change(screen.getByTestId('script-run-as'), { target: { value: 'user' } });
+    await waitFor(() => expect(screen.getByText(/bob/)).toBeDefined());
+    const values = Array.from((screen.getByTestId('script-session-target') as HTMLSelectElement).options).map((o) => o.value);
+    expect(values).toEqual(['', '5']);
+  });
+
   it('never shows the dropdown without deviceId (bulk runs) or on always-on devices', () => {
     routeFetchMock();
     const { rerender } = render(
