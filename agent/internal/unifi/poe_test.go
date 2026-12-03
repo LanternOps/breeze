@@ -25,10 +25,6 @@ func loadPoeFixture(t *testing.T) []byte {
 	return f.Detail
 }
 
-func ptrBool(v bool) *bool  { return &v }
-func ptrInt(v int) *int     { return &v }
-func ptrI64(v int64) *int64 { return &v }
-
 func jsonString(t *testing.T, v any) string { return string(mustJSON(t, v)) }
 
 // The real-controller capture (#7271): RJ45 ports carry poe.{standard,type,
@@ -39,8 +35,8 @@ func TestParseDetailReadsPoeFromRealControllerFixture(t *testing.T) {
 		t.Fatalf("real-controller detail must decode (poe.type is an integer there): %v", err)
 	}
 	want := []PoePort{
-		{PortIdx: 3, Up: ptrBool(true), LinkSpeedMbps: ptrI64(100), PoeStandard: "802.3bt", PoeType: ptrInt(4), PoeEnabled: ptrBool(true), PoeState: "UP"},
-		{PortIdx: 8, Up: ptrBool(true), LinkSpeedMbps: ptrI64(1000), PoeStandard: "802.3bt", PoeType: ptrInt(4), PoeEnabled: ptrBool(false), PoeState: "DOWN"},
+		{PortIdx: 3, Up: new(true), LinkSpeedMbps: new(int64(100)), PoeStandard: "802.3bt", PoeType: new(4), PoeEnabled: new(true), PoeState: "UP"},
+		{PortIdx: 8, Up: new(true), LinkSpeedMbps: new(int64(1000)), PoeStandard: "802.3bt", PoeType: new(4), PoeEnabled: new(false), PoeState: "DOWN"},
 	}
 	if !reflect.DeepEqual(poe, want) {
 		t.Fatalf("poe ports\n got  %s\n want %s", jsonString(t, poe), jsonString(t, want))
@@ -66,9 +62,9 @@ func TestPoeTypeDecodesIntegerOrString(t *testing.T) {
 		raw  string
 		want *int
 	}{
-		{"integer", `4`, ptrInt(4)},
-		{"string", `"3"`, ptrInt(3)},
-		{"padded string", `" 2 "`, ptrInt(2)},
+		{"integer", `4`, new(4)},
+		{"string", `"3"`, new(3)},
+		{"padded string", `" 2 "`, new(2)},
 		{"null", `null`, nil},
 		{"absent", ``, nil},
 		{"non-numeric string", `"bt"`, nil},
@@ -117,8 +113,8 @@ func TestPoeFieldsAreNeverInvented(t *testing.T) {
 		t.Fatalf("a malformed poe object must not drop the port from topology: %+v", row.Ports)
 	}
 	want := []PoePort{
-		{PortIdx: 2, Up: ptrBool(false)},
-		{PortIdx: 5, Up: ptrBool(true), PoeState: "UP"},
+		{PortIdx: 2, Up: new(false)},
+		{PortIdx: 5, Up: new(true), PoeState: "UP"},
 	}
 	if !reflect.DeepEqual(poe, want) {
 		t.Fatalf("poe = %s", jsonString(t, poe))
