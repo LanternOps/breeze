@@ -1,7 +1,8 @@
 # Printer supplies: fleet dashboard and usage report (managed print, step 1)
 
 Date: 2026-12-03
-Status: **Approved by the owner 2026-12-03.** The approval was given on the draft as revised after the Codex read. The
+Status: **Approved by the owner 2026-12-03.** Plan:
+[index](../../plans/monitoring/2026-12-03-printer-supplies.md), tracking issue #13085. The approval was given on the draft as revised after the Codex read. The
 builder-check answers (series pooling in 6.4, the paused state in 6.2, question O3) were folded in the same hour and
 have not had a separate owner read. The three open questions in section 15 proceed on the author's recommendation
 until the owner says otherwise. D3, D4 and D5 fix the shape of rows that start accruing the day W01 deploys and cannot
