@@ -153,9 +153,21 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false }: {
     return <span className="text-muted-foreground">{DASH}</span>;
   };
 
-  const renderPages = (row: PrinterFleetRow) => (
-    <span className="tabular-nums">{row.pages30d === null ? DASH : formatNumber(row.pages30d)}</span>
-  );
+  const renderPages = (row: PrinterFleetRow) => {
+    if (row.pages30d === null) return <span className="tabular-nums">{DASH}</span>;
+    // A count over a window the readings do not fully cover is a floor, not a total.
+    if (row.pages30dPartial) {
+      const note = t('printers.pages30dPartial');
+      return (
+        <span className="tabular-nums" title={note}>
+          <span aria-hidden="true">≥ </span>
+          <span className="sr-only">{note}: </span>
+          {formatNumber(row.pages30d)}
+        </span>
+      );
+    }
+    return <span className="tabular-nums">{formatNumber(row.pages30d)}</span>;
+  };
 
   const renderLastReading = (row: PrinterFleetRow) => (
     <span className="text-muted-foreground" title={row.lastPolledAt ? formatDateTime(row.lastPolledAt) : undefined}>

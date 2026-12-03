@@ -741,6 +741,7 @@
     "NS": "NS (DNS-Server)"
   },
   "printers": {
+    "pages30dPartial": "Die Messwerte decken nicht die vollen 30 Tage ab",
     "title": "Drucker",
     "subtitle": "Tonerstände, Reichweitenschätzungen und Seitenzähler Ihrer Drucker.",
     "loading": "Drucker werden geladen…",
@@ -837,7 +838,14 @@
         "replaced": "Ersetzt",
         "coverage": "Abdeckung"
       },
-      "orgTotal": "{{pages}} Seiten, {{printers}} Drucker, {{replaced}} Verbrauchsmaterialien ersetzt",
+      "orgTotal": {
+        "pages_one": "{{formatted}} Seite",
+        "pages_other": "{{formatted}} Seiten",
+        "printers_one": "{{formatted}} Drucker",
+        "printers_other": "{{formatted}} Drucker",
+        "replaced_one": "{{formatted}} Verbrauchsmaterial ersetzt",
+        "replaced_other": "{{formatted}} Verbrauchsmaterialien ersetzt"
+      },
       "coverage": "{{covered}} von {{days}} Tagen",
       "partial": "Messwerte ab {{date}}",
       "break": {

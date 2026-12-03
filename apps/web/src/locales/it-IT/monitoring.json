@@ -741,6 +741,7 @@
     "NS": "NS (server dei nomi)"
   },
   "printers": {
+    "pages30dPartial": "Le letture non coprono tutti i 30 giorni",
     "title": "Stampanti",
     "subtitle": "Livelli del toner, stime di esaurimento e contatori di pagine delle tue stampanti.",
     "loading": "Caricamento delle stampanti…",
@@ -837,7 +838,14 @@
         "replaced": "Sostituiti",
         "coverage": "Copertura"
       },
-      "orgTotal": "{{pages}} pagine, {{printers}} stampanti, {{replaced}} materiali sostituiti",
+      "orgTotal": {
+        "pages_one": "{{formatted}} pagina",
+        "pages_other": "{{formatted}} pagine",
+        "printers_one": "{{formatted}} stampante",
+        "printers_other": "{{formatted}} stampanti",
+        "replaced_one": "{{formatted}} materiale sostituito",
+        "replaced_other": "{{formatted}} materiali sostituiti"
+      },
       "coverage": "{{covered}} giorni su {{days}}",
       "partial": "Letture dal {{date}}",
       "break": {

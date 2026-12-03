@@ -741,6 +741,7 @@
     "NS": "NS (ad sunucusu)"
   },
   "printers": {
+    "pages30dPartial": "Okumalar 30 günün tamamını kapsamıyor",
     "title": "Yazıcılar",
     "subtitle": "Yazıcılarınızın toner seviyeleri, bitiş tahminleri ve sayfa sayaçları.",
     "loading": "Yazıcılar yükleniyor…",
@@ -837,7 +838,14 @@
         "replaced": "Değiştirilen",
         "coverage": "Kapsam"
       },
-      "orgTotal": "{{pages}} sayfa, {{printers}} yazıcı, {{replaced}} sarf malzemesi değiştirildi",
+      "orgTotal": {
+        "pages_one": "{{formatted}} sayfa",
+        "pages_other": "{{formatted}} sayfa",
+        "printers_one": "{{formatted}} yazıcı",
+        "printers_other": "{{formatted}} yazıcı",
+        "replaced_one": "{{formatted}} sarf malzemesi değiştirildi",
+        "replaced_other": "{{formatted}} sarf malzemesi değiştirildi"
+      },
       "coverage": "{{days}} günün {{covered}} günü",
       "partial": "Okumalar {{date}} tarihinde başlıyor",
       "break": {

@@ -28,11 +28,12 @@ export function PrinterUsageTable({ orgs, days, loading = false }: {
 }) {
   const { t } = useTranslation('monitoring');
 
-  const orgTotal = (org: PrinterUsageOrg) => t('printers.usage.orgTotal', {
-    pages: formatNumber(org.totalPages),
-    printers: formatNumber(org.printerCount),
-    replaced: formatNumber(org.replacements),
-  });
+  // Three counts, each with its own plural forms; i18next takes one `count` per key.
+  const orgTotal = (org: PrinterUsageOrg) => [
+    t('printers.usage.orgTotal.pages', { count: org.totalPages, formatted: formatNumber(org.totalPages) }),
+    t('printers.usage.orgTotal.printers', { count: org.printerCount, formatted: formatNumber(org.printerCount) }),
+    t('printers.usage.orgTotal.replaced', { count: org.replacements, formatted: formatNumber(org.replacements) }),
+  ].join(', ');
 
   const renderName = (row: PrinterUsageRow) => (
     <div className="space-y-0.5">

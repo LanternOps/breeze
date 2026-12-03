@@ -741,6 +741,7 @@
     "NS": "NS (serveur de noms)"
   },
   "printers": {
+    "pages30dPartial": "Les relevés ne couvrent pas la totalité des 30 jours",
     "title": "Imprimantes",
     "subtitle": "Niveaux de toner, estimations d’épuisement et compteurs de pages de vos imprimantes.",
     "loading": "Chargement des imprimantes…",
@@ -837,7 +838,14 @@
         "replaced": "Remplacés",
         "coverage": "Couverture"
       },
-      "orgTotal": "{{pages}} pages, {{printers}} imprimantes, {{replaced}} consommables remplacés",
+      "orgTotal": {
+        "pages_one": "{{formatted}} page",
+        "pages_other": "{{formatted}} pages",
+        "printers_one": "{{formatted}} imprimante",
+        "printers_other": "{{formatted}} imprimantes",
+        "replaced_one": "{{formatted}} consommable remplacé",
+        "replaced_other": "{{formatted}} consommables remplacés"
+      },
       "coverage": "{{covered}} jours sur {{days}}",
       "partial": "Relevés à partir du {{date}}",
       "break": {

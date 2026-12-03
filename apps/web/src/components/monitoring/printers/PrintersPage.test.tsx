@@ -170,6 +170,20 @@ describe('PrintersPage — supplies', () => {
       .toHaveAttribute('href', expect.stringContaining(`/devices/network/${NOT_MONITORED_ID}#overview/settings/monitoring`));
   });
 
+  it('marks a partial 30-day page count as a floor and leaves a full count plain', async () => {
+    renderPage({ fleet: { ...FLEET, printers: [
+      row({ assetId: 'p-part', name: 'Partial One', pages30d: 1200, pages30dPartial: true }),
+      row({ assetId: 'p-full', name: 'Full One', pages30d: 3214, pages30dPartial: false }),
+    ] } });
+    const partial = await desktop().findByTestId('printer-row-p-part');
+    const floor = within(partial).getByTitle('Readings do not cover the full 30 days');
+    expect(floor).toHaveTextContent('≥ Readings do not cover the full 30 days: 1,200');
+    const full = desktop().getByTestId('printer-row-p-full');
+    expect(within(full).getByText('3,214')).toBeInTheDocument();
+    expect(within(full).queryByTitle('Readings do not cover the full 30 days')).toBeNull();
+    expect(within(full).queryByText(/≥/)).toBeNull();
+  });
+
   it('a row links to the network device page', async () => {
     renderPage({ fleet: FLEET });
     const r = await desktop().findByTestId('printer-row-p-ok');
@@ -307,8 +321,15 @@ describe('PrintersPage — usage', () => {
   it('requests the resolved range and shows the org total', async () => {
     window.location.hash = '#usage&period=custom&from=2026-11-01&to=2026-11-30';
     renderPage({ fleet: FLEET, usage: USAGE });
-    expect(await desktop().findByText(/supplies replaced/)).toHaveTextContent('4,682 pages, 2 printers, 1 supplies replaced');
+    expect(await desktop().findByText(/replaced/)).toHaveTextContent('4,682 pages, 2 printers, 1 supply replaced');
     expect(fetchMock).toHaveBeenCalledWith('/monitoring/printers/usage?from=2026-11-01&to=2026-11-30');
+  });
+
+  it('uses singular forms in the org total when a count is one', async () => {
+    window.location.hash = '#usage';
+    const org = { ...USAGE.orgs[0]!, totalPages: 1, printerCount: 1, replacements: 1 };
+    renderPage({ fleet: FLEET, usage: { ...USAGE, orgs: [org] } });
+    expect(await desktop().findByText(/supply replaced/)).toHaveTextContent('1 page, 1 printer, 1 supply replaced');
   });
 
   it('switches tab through the hash and changes the period', async () => {

@@ -741,6 +741,7 @@
     "NS": "NS (nameserver)"
   },
   "printers": {
+    "pages30dPartial": "Readings do not cover the full 30 days",
     "title": "Printers",
     "subtitle": "Toner levels, run-out estimates and page counts across your printers.",
     "loading": "Loading printers…",
@@ -837,7 +838,14 @@
         "replaced": "Replaced",
         "coverage": "Coverage"
       },
-      "orgTotal": "{{pages}} pages, {{printers}} printers, {{replaced}} supplies replaced",
+      "orgTotal": {
+        "pages_one": "{{formatted}} page",
+        "pages_other": "{{formatted}} pages",
+        "printers_one": "{{formatted}} printer",
+        "printers_other": "{{formatted}} printers",
+        "replaced_one": "{{formatted}} supply replaced",
+        "replaced_other": "{{formatted}} supplies replaced"
+      },
       "coverage": "{{covered}} of {{days}} days",
       "partial": "Readings begin {{date}}",
       "break": {

@@ -741,6 +741,7 @@
     "NS": "NS (servidor de nomes)"
   },
   "printers": {
+    "pages30dPartial": "As leituras não cobrem os 30 dias completos",
     "title": "Impressoras",
     "subtitle": "Níveis de toner, estimativas de esgotamento e contadores de páginas das suas impressoras.",
     "loading": "Carregando impressoras…",
@@ -837,7 +838,14 @@
         "replaced": "Substituídos",
         "coverage": "Cobertura"
       },
-      "orgTotal": "{{pages}} páginas, {{printers}} impressoras, {{replaced}} suprimentos substituídos",
+      "orgTotal": {
+        "pages_one": "{{formatted}} página",
+        "pages_other": "{{formatted}} páginas",
+        "printers_one": "{{formatted}} impressora",
+        "printers_other": "{{formatted}} impressoras",
+        "replaced_one": "{{formatted}} suprimento substituído",
+        "replaced_other": "{{formatted}} suprimentos substituídos"
+      },
       "coverage": "{{covered}} de {{days}} dias",
       "partial": "Leituras a partir de {{date}}",
       "break": {

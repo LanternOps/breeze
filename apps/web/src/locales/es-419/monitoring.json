@@ -741,6 +741,7 @@
     "NS": "NS (servidor de nombres)"
   },
   "printers": {
+    "pages30dPartial": "Las lecturas no cubren los 30 días completos",
     "title": "Impresoras",
     "subtitle": "Niveles de tóner, estimaciones de agotamiento y conteo de páginas de tus impresoras.",
     "loading": "Cargando impresoras…",
@@ -837,7 +838,14 @@
         "replaced": "Reemplazados",
         "coverage": "Cobertura"
       },
-      "orgTotal": "{{pages}} páginas, {{printers}} impresoras, {{replaced}} consumibles reemplazados",
+      "orgTotal": {
+        "pages_one": "{{formatted}} página",
+        "pages_other": "{{formatted}} páginas",
+        "printers_one": "{{formatted}} impresora",
+        "printers_other": "{{formatted}} impresoras",
+        "replaced_one": "{{formatted}} consumible reemplazado",
+        "replaced_other": "{{formatted}} consumibles reemplazados"
+      },
       "coverage": "{{covered}} de {{days}} días",
       "partial": "Las lecturas comienzan el {{date}}",
       "break": {
