@@ -430,6 +430,8 @@ suite ticket sources apps/api/src/routes/portal/index.ts
 suite ticket sources apps/api/src/routes/portal/portalDbContext.ts
 suite ticket sources apps/api/src/routes/portal/tickets.ts
 suite ticket sources apps/api/src/services/aiAgents/agentAuthContext.ts
+suite ticket sources apps/api/src/services/aiTools.ts
+suite ticket sources apps/api/src/services/aiToolsTicketing.ts
 suite ticket sources apps/api/src/services/contractHourBlockClose.ts
 suite ticket sources apps/api/src/services/contractService.ts
 suite ticket sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
