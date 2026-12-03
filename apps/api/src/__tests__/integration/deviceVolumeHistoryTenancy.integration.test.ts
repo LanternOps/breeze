@@ -5,7 +5,7 @@
  *
  * Both are RLS shape 1 (direct org_id) with a composite (device_id, org_id) FK
  * to devices that restamps on a device org move and deletes with the device.
- * Nothing writes these tables yet; every row here is seeded by the test.
+ * Every row here is seeded by the test.
  */
 import './setup';
 
@@ -177,6 +177,28 @@ describe('device volume history tenancy contract', () => {
     const volumeB = await seedVolumeWithHistory(orgB, deviceB);
     const forgedDay = await refusal(() => asOrg(orgA, insertDay({ orgId: orgB, deviceId: deviceB, volumeId: volumeB, day: '2026-12-02' })));
     expect(sqlstate(forgedDay)).toBe('42501');
+  });
+
+  runDb('an org cannot move its own row to another org', async () => {
+    const { orgA, orgB, deviceA, deviceB } = await seedFixture();
+    const volumeA = await seedVolumeWithHistory(orgA, deviceA);
+
+    // (deviceB, orgB) satisfies the composite device FK, so only RLS stops
+    // these: the UPDATE policy's WITH CHECK, and the SELECT policy, which
+    // Postgres also applies to the new row because the WHERE reads columns.
+    const movedVolume = await refusal(() => asOrg(orgA, sql`
+      UPDATE device_volumes SET org_id = ${orgB}::uuid, device_id = ${deviceB}::uuid WHERE id = ${volumeA}::uuid
+    `));
+    expect(sqlstate(movedVolume)).toBe('42501');
+    const movedDay = await refusal(() => asOrg(orgA, sql`
+      UPDATE device_volume_usage_daily SET org_id = ${orgB}::uuid, device_id = ${deviceB}::uuid WHERE volume_id = ${volumeA}::uuid
+    `));
+    expect(sqlstate(movedDay)).toBe('42501');
+
+    expect(await orgsForDevice(deviceA)).toEqual([
+      { t: 'device_volume_usage_daily', org_id: orgA },
+      { t: 'device_volumes', org_id: orgA },
+    ]);
   });
 
   runDb('a row whose org does not match its device is rejected', async () => {

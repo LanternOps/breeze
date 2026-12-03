@@ -12,11 +12,11 @@
 -- CORE_TENANT_EXPORT_POLICY.
 --
 -- Not partitioned (spec 6.4): one table whose oldest day is deleted and whose
--- newest day is inserted reuses its own freed space, so monthly partitions would
--- only add DDL machinery that breeze_app cannot run.
+-- newest day is inserted reuses its own freed space. Monthly partitions would need
+-- DDL that breeze_app cannot run (definer functions, pre-creation, monitoring) to
+-- save a small daily delete. Revisit if rows ever become sub-daily.
 --
--- This file writes no rows, so no system-scope election is needed. Nothing reads
--- or writes these tables yet.
+-- This file writes no rows, so no system-scope election is needed.
 
 CREATE TABLE IF NOT EXISTS device_volumes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -98,7 +98,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS device_volumes_device_key_uq
   ON device_volumes (device_id, volume_key);
 CREATE INDEX IF NOT EXISTS device_volumes_org_idx
   ON device_volumes (org_id);
--- Retention deletes by day.
+-- For the retention job (spec 6.4), which deletes by day.
 CREATE INDEX IF NOT EXISTS device_volume_usage_daily_sample_day_idx
   ON device_volume_usage_daily (sample_day);
 
