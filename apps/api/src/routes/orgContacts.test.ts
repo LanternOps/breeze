@@ -826,6 +826,14 @@ describe('W03 confirm a contact as a requester (#4176)', () => {
     expect((await bulk.json()).data.notFound).toEqual([C2]);
   });
 
+  it('a confirm that confirmed nothing (the contact vanished, or none reachable) is a 404, not a 200', async () => {
+    crudMocks.findContactScope.mockResolvedValue({ orgId: ORG, siteId: null });
+    confirmMocks.confirmContactsAsRequester.mockResolvedValue({ confirmed: [], alreadyConfirmed: [], notFound: [CONTACT], confirmedContacts: [] });
+    expect((await makeApp().request(`/contacts/${CONTACT}/confirm-requester`, { method: 'POST' })).status).toBe(404);
+    confirmMocks.loadContactSites.mockResolvedValue([]);
+    expect((await makeApp().request(`/organizations/${ORG}/contacts/confirm-requester`, json({ contactIds: [CONTACT] }))).status).toBe(404);
+  });
+
   it('the bulk body takes 1..100 guids and nothing else', async () => {
     expect((await makeApp().request(`/organizations/${ORG}/contacts/confirm-requester`, json({ contactIds: [] }))).status).toBe(400);
     expect((await makeApp().request(`/organizations/${ORG}/contacts/confirm-requester`, json({ contactIds: ['x'] }))).status).toBe(400);

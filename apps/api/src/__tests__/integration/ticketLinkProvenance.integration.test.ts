@@ -452,6 +452,13 @@ describe('device updates', () => {
     expect((await readTicket(t.id)).requesterVerification).toBe('staff_selected');
   });
 
+  runDb('a staff edit that clears the requester names nobody: none, not staff_selected', async () => {
+    const f = await provenanceFixture();
+    const t = await insertTicket(f, { submitterEmail: 'a@example.com', submitterName: 'A', requesterVerification: 'portal_user' });
+    await update(f, t.id, { submitterEmail: null, submitterName: null });
+    expect((await readTicket(t.id)).requesterVerification).toBe('none');
+  });
+
   runDb('a machine requester edit demotes a verified requester to none', async () => {
     const f = await provenanceFixture();
     const t = await insertTicket(f, { submitterEmail: 'a@example.com', requesterVerification: 'matched_contact' });

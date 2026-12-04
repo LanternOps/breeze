@@ -933,7 +933,11 @@ async function createFromEmail(
       requesterContactId: requester?.kind === 'contact' ? requester.contactId : undefined,
       ...(continuationOfTicketId ? { continuationOfTicketId } : {}),
       // W03 (W00 C5): stamped once, at insert.
-      requesterVerification: inboundRequesterVerification({ requester, senderAuthSource: n.senderAuth?.source }),
+      requesterVerification: inboundRequesterVerification({
+        requester,
+        senderVerified: senderVerdictFor(n) === 'verified',
+        senderAuthSource: n.senderAuth?.source,
+      }),
     },
     SYSTEM_ACTOR
   );

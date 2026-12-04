@@ -3,7 +3,7 @@ import { inboundRequesterVerification, type EmailTicketRequester } from './reque
 import type { SenderAuth } from './types';
 
 const v = (requester: EmailTicketRequester, senderAuthSource?: SenderAuth['source']) =>
-  inboundRequesterVerification({ requester, senderAuthSource });
+  inboundRequesterVerification({ requester, senderVerified: true, senderAuthSource });
 const trusted = { kind: 'contact', contactId: 'c', created: false, trustedOrigin: true } as const;
 
 describe('inboundRequesterVerification (W03, W00 C5)', () => {
@@ -31,6 +31,12 @@ describe('inboundRequesterVerification (W03, W00 C5)', () => {
   it('a portal login matches only when it has a contact', () => {
     expect(v({ kind: 'portal', portalUserId: 'p', hasContact: true })).toBe('matched_contact');
     expect(v({ kind: 'portal', portalUserId: 'p', hasContact: false })).toBe('none');
+  });
+
+  it('a sender that is not verified for the From domain never verifies, whatever the requester', () => {
+    for (const requester of [trusted, { kind: 'portal', portalUserId: 'p', hasContact: true } as const]) {
+      expect(inboundRequesterVerification({ requester, senderVerified: false, senderAuthSource: undefined })).toBe('none');
+    }
   });
 
   it('no requester is none', () => {

@@ -28,6 +28,8 @@ export type EmailTicketRequester =
 
 /**
  * Rules, in order:
+ *  0. the sender is not verified for the From domain -> none (defence in
+ *     depth: every create path sits behind the sender gate today)
  *  1. no requester                                   -> none
  *  2. a contact this message created                 -> created_contact
  *  3. an `exchange-internal` verdict (proves the mail came from inside the
@@ -40,9 +42,12 @@ export type EmailTicketRequester =
  */
 export function inboundRequesterVerification(input: {
   requester: EmailTicketRequester;
+  /** The pipeline's sender verdict was 'verified' (authenticated for the From domain). */
+  senderVerified: boolean;
   senderAuthSource: SenderAuth['source'];
 }): 'matched_contact' | 'created_contact' | 'none' {
-  const { requester, senderAuthSource } = input;
+  const { requester, senderVerified, senderAuthSource } = input;
+  if (!senderVerified) return 'none';
   if (requester === null) return 'none';
   if (requester.kind === 'contact' && requester.created) return 'created_contact';
   if (senderAuthSource === 'exchange-internal') return 'none';

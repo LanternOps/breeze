@@ -401,6 +401,10 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
         db, { orgId: resolved.orgId, contactIds: [resolved.contactId] }, { userId: (c.get('auth') as AuthContext).user.id },
       );
       auditRequesterConfirmations(c, resolved.orgId, result);
+      // Lost a race with a concurrent delete: nothing was confirmed.
+      if (result.confirmed.length === 0 && result.alreadyConfirmed.length === 0) {
+        return c.json({ error: 'Contact not found' }, 404);
+      }
       return c.json({ data: pickRequesterConfirmResult(result) });
     },
   );
@@ -429,6 +433,10 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
       );
       auditRequesterConfirmations(c, org.id, result);
       const data = pickRequesterConfirmResult(result);
+      // None of the named contacts could be confirmed: not a success.
+      if (data.confirmed.length === 0 && data.alreadyConfirmed.length === 0) {
+        return c.json({ error: 'Contacts not found' }, 404);
+      }
       return c.json({ data: { ...data, notFound: [...data.notFound, ...ids.filter((id) => !reachable.has(id))] } });
     },
   );

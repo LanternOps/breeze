@@ -2496,10 +2496,15 @@ export async function updateTicketFields(
   if (settingDevice && fields.deviceId !== current.deviceId) {
     Object.assign(patch, deviceLinkStampFor(opts.deviceLinkSource ?? 'unknown', actorUserFk(actor), new Date()));
   }
-  // A staff user naming a different person selected them. Any other actor
-  // leaves the value alone and the trigger demotes a verified one to none.
+  // A staff user naming a different person selected them; clearing the
+  // requester names nobody (none). Any other actor leaves the value alone and
+  // the trigger demotes a verified one to none.
   if (requesterPersonChanged && actor.kind === 'user') {
-    patch.requesterVerification = 'staff_selected';
+    const after = { ...tRow, ...requesterPatch } as Record<string, unknown>;
+    const namesSomeone = (after.submittedBy ?? null) !== null
+      || (after.requesterContactId ?? null) !== null
+      || (after.submitterEmail ?? null) !== null;
+    patch.requesterVerification = namesSomeone ? 'staff_selected' : 'none';
   }
 
   // P2-4 (#4191): stamp field_provenance, in the SAME transaction/statement
