@@ -1331,7 +1331,14 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   // A device's own hostname/display name are self-reported at enrollment,
   // not admin-assigned.
   query_devices: new Set(['hostname', 'displayName', 'orgName']),
-  get_device_details: new Set(['hostname', 'displayName']),
+  // Disk space over time W14 (#13090): `mountPoint` is the volume path the
+  // device reported, in volumeForecasts[] and in the older disks[] rows alike.
+  get_device_details: new Set(['hostname', 'displayName', 'mountPoint']),
+  // Disk space over time W14 (#13090): the capacity_predictions storage runway
+  // rows carry the device-reported mount point and device name, and the
+  // tenant-set organization and site names (as query_devices / get_org_summary
+  // fence them). Numbers, dates and ids stay verbatim.
+  query_analytics: new Set(['mountPoint', 'deviceName', 'orgName', 'siteName']),
   // get_device_context's CURRENT result is plain text (device memory —
   // issues/quirks/follow-ups), never a JSON `hostname`/`displayName` field,
   // and it already self-fences that text with its own inline
