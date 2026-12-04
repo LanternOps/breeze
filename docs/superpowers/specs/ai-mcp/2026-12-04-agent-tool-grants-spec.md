@@ -1,6 +1,6 @@
 ---
 title: Agent tool grants (using the whole tool catalog with one agent per kind)
-status: draft, awaiting owner decisions (§8)
+status: approved by the owner on 2026-12-04, every decision in §8 at its recommended option; follow-ups #13197 (decision 5) and #13198 (decision 6); plan: docs/superpowers/plans/ai-mcp/2026-12-04-agent-tool-grants.md
 date: 2026-12-04
 tracking_issue: 13181
 builds_on:
@@ -34,7 +34,7 @@ Short answer from the code: the 300 is the only thing in the way. Nothing downst
 
 **Stored form.** `ai_agents.tool_allowlist`, `jsonb` `string[]`, not null, default `[]` (`apps/api/src/db/schema/aiAgents.ts:60`, Verified).
 
-**Validators.** `TOOL_REF = /^[a-z0-9_]+(:[a-z0-9_]+)?$/` (`packages/shared/src/validators/aiAgents.ts:16`). The cap `AI_AGENT_TOOL_ALLOWLIST_MAX = 300` (`:24`) is applied in the create fields (`:309`) and the update schema (`:368`); the preview schema inherits it from the create object (`:395`). The Recipe Card also has a literal `300` fallback in its error text (`RecipeCard.tsx:136`). The check is shape and count only; the API does not check entries against the catalog on write (`agentService.ts:280,713,723,885,897` pass the list through; no catalog import in `agentService.ts`, Verified).
+**Validators.** `TOOL_REF = /^[a-z0-9_]+(:[a-z0-9_]+)?$/` (`packages/shared/src/validators/aiAgents.ts:16`). The cap `AI_AGENT_TOOL_ALLOWLIST_MAX = 300` (`:24`) is applied in the create fields (`:309`) and the update schema (`:368`); the preview schema inherits it from the create object (`:395`). The Recipe Card also has a literal `300` fallback in its error text (`RecipeCard.tsx:137`). The check is shape and count only; the API does not check entries against the catalog on write (`agentService.ts:280,713,723,885,897` pass the list through; no catalog import in `agentService.ts`, Verified).
 
 **Writers.**
 
@@ -159,7 +159,7 @@ No change. The merge, the snapshot, the gate, the release re-check, the proposal
 - On load, for each chosen capability, in-ceiling operations missing from the list are **new since it was chosen**. Inferred, and true by construction: unticking clears the choice, so a missing operation under a chosen capability can only be one added to the catalog (or to the partner's ceiling) since the save. The capability row shows "3 new operations, not granted" with a **Review** button that expands them; ticking them is a normal edit and a normal save.
 - The agents list shows a badge on an agent with any such operations.
 - The counter "N of 300" goes. The refusal message stays for the payload bound, which the contract test keeps out of reach of the catalog.
-- Recipe Library: the helper keeps its own check against the new constant. The literal `300` fallback in `RecipeCard.tsx:136` reads the shared constant instead.
+- Recipe Library: the helper keeps its own check against the new constant. The literal `300` fallback in `RecipeCard.tsx:137` reads the shared constant instead.
 
 ### 5.5 Rule for operations added later
 
@@ -191,22 +191,22 @@ One gap the rule needs closed (raised by Codex): a tool that has one operation t
 - External MCP domain grants (#6144); model offering tool exposure lists.
 - Setting up sandboxed analysis in fewer screens (#13112), except that granting all of the workspace capability stays possible.
 
-## 8. Open Decisions
+## 8. Decisions (approved 2026-12-04)
 
 1. **Stored authority: explicit operations or capability entries.**
    - (a) Explicit operations (A/D). Pro: no change to any authority path; new operations never widen a grant; matches the builder rule. Con: long lists in rows and snapshots.
    - (b) Capability entries plus exclusions (B, the orchestrator's starting position). Pro: short lists; "all of Tickets" is literally stored. Con: needs a per-operation catalog revision or a stored reviewed set to keep new operations out; turns an authored UI grouping into authority; changes the gate or adds a resolve-time expansion step that the merge, preview, admission and release must all agree on.
-   **Recommend (a).** The code argues against the starting position: B adds a resolution step to every authority path in §3.1 to save list length, which nothing downstream needs. Codex reached (a) independently.
+   **Decided: (a).** The code argues against the starting position: B adds a resolution step to every authority path in §3.1 to save list length, which nothing downstream needs. Codex reached (a) independently.
 2. **The "chosen in full" note (the one quorum disagreement, §8a).**
    - (a) Add `tool_capabilities_chosen` and the review prompt (D, §5.1, §5.4). Pro: the operator chooses "all of Tickets" once and is told when Tickets grows, which is the part of the owner's question a raised cap does not answer. Con: one new column whose only reader is the picker; one export-policy line.
    - (b) Picker only, no column (Codex). New operations simply appear unticked in the capability row's "x of y" count. Pro: no schema change. Con: nothing points the operator at them; a capability that was "all" quietly becomes "some".
-   **Recommend (a)**, shipped as wave 2 so wave 1 (the bound) does not wait on it.
-3. **The bound.** (a) 1024 plus the CI contract test (§5.2). (b) No count at all, only the request body size limit. **Recommend (a):** a count stops a hand-written client storing megabytes of strings, and the test keeps it above the catalog. Both reviewers agree.
-4. **How new operations are surfaced** (only if 2a). (a) Picker row and agents-list badge (§5.4). (b) Also a notification to agent owners when a deploy adds operations. **Recommend (a)**; (b) needs a deploy-time catalog diff the product does not have.
-5. **Catalog check on write.** (a) Keep shape-only (today). (b) Refuse newly added entries that name no reachable mutating operation or flow. **Recommend (a) for this work**, (b) as a follow-up: junk entries match nothing, and (b) changes API behaviour for clients that store stale entries.
-6. **Bare multi-action entries.** (a) Leave as they are. (b) Make the Recipe Library write scoped keys and the troubleshoot provisioner store scoped keys. **Recommend (a) here, (b) as a follow-up issue**: those entries do widen when a tool gains an action, which is the behaviour this spec avoids elsewhere.
-7. **High-impact capabilities.** (a) Ticking the header of a `tone: 'high'` capability (`agentToolCatalog.ts:35-57`) asks for a one-line confirmation. (b) No change. **Recommend (a):** with no count to stop at, this is the one place a whole-catalog grant gets a second look. Product call.
-8. **One agent per kind.** (a) Keep. (b) Allow several (C). **Recommend (a)** (§3.5). Both reviewers agree.
+   **Decided: (a)**, shipped as wave 2 so wave 1 (the bound) does not wait on it.
+3. **The bound.** (a) 1024 plus the CI contract test (§5.2). (b) No count at all, only the request body size limit. **Decided: (a):** a count stops a hand-written client storing megabytes of strings, and the test keeps it above the catalog. Both reviewers agree.
+4. **How new operations are surfaced** (only if 2a). (a) Picker row and agents-list badge (§5.4). (b) Also a notification to agent owners when a deploy adds operations. **Decided: (a)**; (b) needs a deploy-time catalog diff the product does not have.
+5. **Catalog check on write.** (a) Keep shape-only (today). (b) Refuse newly added entries that name no reachable mutating operation or flow. **Decided: (a) for this work**, (b) as a follow-up, filed as #13197: junk entries match nothing, and (b) changes API behaviour for clients that store stale entries.
+6. **Bare multi-action entries.** (a) Leave as they are. (b) Make the Recipe Library write scoped keys and the troubleshoot provisioner store scoped keys. **Decided: (a) here, (b) as a follow-up issue, filed as #13198**: those entries do widen when a tool gains an action, which is the behaviour this spec avoids elsewhere.
+7. **High-impact capabilities.** (a) Ticking the header of a `tone: 'high'` capability (`agentToolCatalog.ts:35-57`) asks for a one-line confirmation. (b) No change. **Decided: (a):** with no count to stop at, this is the one place a whole-catalog grant gets a second look. Product call.
+8. **One agent per kind.** (a) Keep. (b) Allow several (C). **Decided: (a)** (§3.5). Both reviewers agree.
 
 ### 8a. Advisor quorum
 
@@ -229,7 +229,7 @@ Codex (`gpt-6.2-astra`, `xhigh`, read-only, 2026-12-04) was given the problem, t
 - **Exposure:** a `full` run with a whole-catalog grant (Codex measured 307 exposed tool names, §8a) against the smallest supported tool profile: either fits, or blocks with `TOOL_PROFILE_UNDERPOWERED`; never a partial silent exposure (`runToolProfile.ts:57-76`).
 - **Web:** picker records and clears chosen capabilities; "new operations" shows for a chosen capability whose catalog grew; ticking all 16 capabilities saves; locales for new strings in all 8 locales.
 - **Size check before merge:** `pg_column_size` of a 430-entry `tool_allowlist` and of a run `policy_snapshot` carrying it, on a local stack.
-- **Rollout, two waves.** Wave 1 (no migration; both reviewers agree): the 1,024 bound, the bound-above-catalog and single-operation contract tests, the regression pin, the picker counter removed, `RecipeCard.tsx:136` reads the constant. This alone lets a partner grant the whole catalog. Wave 2 (only if Open Decision 2 is (a)): the additive column, export-policy line, API field, picker review prompt and badge, and Open Decision 7 if chosen. Both are two-way doors; reverting wave 2's web part leaves a column nobody reads.
+- **Rollout, two waves.** Wave 1 (no migration; both reviewers agree): the 1,024 bound, the bound-above-catalog and single-operation contract tests, the regression pin, the picker counter removed, `RecipeCard.tsx:137` reads the constant. This alone lets a partner grant the whole catalog. Wave 2 (only if Open Decision 2 is (a)): the additive column, export-policy line, API field, picker review prompt and badge, and Open Decision 7 if chosen. Both are two-way doors; reverting wave 2's web part leaves a column nobody reads.
 - Export-policy and org-merge suites run only under Integration Tests (`docs/agents/testing.md`).
 
 ## 10. Verified / Inferred / Not checked
