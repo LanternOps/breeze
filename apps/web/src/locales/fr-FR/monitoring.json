@@ -260,7 +260,8 @@
     "network_check": "Vérification réseau",
     "hardware_health": "État du matériel",
     "time_sync": "Synchronisation de l’heure",
-    "container_image_currency": "Actualité des images de conteneur"
+    "container_image_currency": "Actualité des images de conteneur",
+    "disk_runway": "Remplissage prévu du disque"
   },
   "fields": {
     "operator": "Comparaison",
@@ -722,6 +723,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "Nombre minimal de jours de retard"
+      },
+      "disk_runway": {
+        "withinDays": "Remplissage prévu d’ici (jours)",
+        "withinDaysHint": "Vérifié une fois par jour, après la prévision de stockage nocturne. Seuls les volumes disposant d’environ trois semaines d’historique enregistré et d’une tendance régulière peuvent déclencher une alerte."
       }
     }
   },
