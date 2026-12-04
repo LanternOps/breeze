@@ -642,6 +642,17 @@ export interface AiAgentTriggers {
    * already treats a missing trigger-filter key as its default (here, off).
    */
   ticketAutonomousWrites?: boolean;
+  /**
+   * AI-run helpdesk loop W03/W04 (#4176, W00 C7): the stage gate for ticket
+   * work runs (device diagnosis launched from a ticket). A binary safety gate
+   * with the same rule as `ticketAutonomousWrites`: default false, and read
+   * from the org row only, never from the partner baseline, so a partner-wide
+   * row can never turn the stage on for every org under it. Admission
+   * (`resolveTicketWorkAdmission`) refuses with `stage_disabled` while it is
+   * not `true`. The policy snapshot version is not bumped, for the reason
+   * given on `ticketAutonomousWrites`.
+   */
+  ticketWorkRuns?: boolean;
 }
 
 export interface AiAgentRecipients {
