@@ -183,7 +183,7 @@ export default function PrintersPage() {
       });
       const cut = fleetData.truncated === true;
       downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), csvName(`printers-supplies-${today()}`, cut));
-      if (cut) warnTruncatedExport(fleetData.printers.length);
+      if (cut) warnTruncatedExport(visibleRows.length);
       return;
     }
     if (!usageData) return;
@@ -212,6 +212,7 @@ export default function PrintersPage() {
 
   const tabRefs = useRef<Partial<Record<PrintersTab, HTMLButtonElement | null>>>({});
   const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const last = TABS.length - 1;
     const target = e.key === 'ArrowRight' ? (index === last ? 0 : index + 1)
       : e.key === 'ArrowLeft' ? (index === 0 ? last : index - 1)

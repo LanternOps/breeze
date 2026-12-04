@@ -852,7 +852,7 @@
         "pages_many": "{{formatted}} de pages",
         "printers_one": "{{formatted}} imprimante",
         "printers_other": "{{formatted}} imprimantes",
-        "printers_many": "{{formatted}} d’imprimantes",
+        "printers_many": "{{formatted}} d'imprimantes",
         "replaced_one": "{{formatted}} consommable remplacé",
         "replaced_other": "{{formatted}} consommables remplacés",
         "replaced_many": "{{formatted}} de consommables remplacés"

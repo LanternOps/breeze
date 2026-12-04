@@ -420,6 +420,22 @@ describe('PrintersPage — truncated export', () => {
     }));
   });
 
+  it('counts the rows in the file, not the whole fleet, when a filter is active', async () => {
+    renderPage({ fleet: { ...FLEET, truncated: true } });
+    await userEvent.click(await screen.findByTestId('printers-card-notMonitored'));
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('first 1 printers') }));
+  });
+
+  it('does not swallow Alt+Arrow browser shortcuts on a tab', async () => {
+    renderPage({ fleet: FLEET });
+    await screen.findByTestId('printers-card-monitored');
+    screen.getByTestId('printers-tab-supplies').focus();
+    await userEvent.keyboard('{Alt>}{ArrowLeft}{/Alt}');
+    expect(screen.getByTestId('printers-tab-supplies')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('printers-tab-supplies')).toHaveFocus();
+  });
+
   it('leaves a complete supplies export unmarked and silent', async () => {
     renderPage({ fleet: FLEET });
     await userEvent.click(await screen.findByTestId('printers-export-csv'));
