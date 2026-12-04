@@ -801,6 +801,7 @@
     "runsOut": {
       "days_one": "~{{count}} day",
       "days_other": "~{{count}} days",
+      "days_many": "~{{count}} days",
       "capped": "180+ days",
       "basis": "{{from}} % to {{to}} % over {{days}} days",
       "learning": "Needs at least 7 days of readings"
@@ -817,6 +818,12 @@
     },
     "truncated": "Showing the first {{count}} printers. Pick an organization to see the rest.",
     "error": "Could not load printers",
+    "errors": {
+      "forbidden": "You don't have access to printers in this scope."
+    },
+    "export": {
+      "truncated": "This export holds the first {{count}} printers only. Narrow the organization or site to export the rest."
+    },
     "usage": {
       "period": {
         "label": "Period",
@@ -829,6 +836,7 @@
       "from": "From",
       "to": "To",
       "pickRange": "Pick a start and end date, with the start on or before the end.",
+      "utcHint": "Days are counted in UTC.",
       "columns": {
         "serial": "Serial",
         "startCount": "Start count",
@@ -841,10 +849,13 @@
       "orgTotal": {
         "pages_one": "{{formatted}} page",
         "pages_other": "{{formatted}} pages",
+        "pages_many": "{{formatted}} pages",
         "printers_one": "{{formatted}} printer",
         "printers_other": "{{formatted}} printers",
+        "printers_many": "{{formatted}} printers",
         "replaced_one": "{{formatted}} supply replaced",
-        "replaced_other": "{{formatted}} supplies replaced"
+        "replaced_other": "{{formatted}} supplies replaced",
+        "replaced_many": "{{formatted}} supplies replaced"
       },
       "coverage": "{{covered}} of {{days}} days",
       "partial": "Readings begin {{date}}",
