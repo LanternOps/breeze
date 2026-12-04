@@ -25,6 +25,7 @@
  */
 
 import { and, arrayContains, asc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import type { ContactCreatedVia } from '@breeze/shared';
 import { contacts, type Contact } from '../../db/schema/contacts';
 import { sites } from '../../db/schema/orgs';
 import { pgErrorCode } from '../../utils/pgErrors';
@@ -83,9 +84,11 @@ export interface CreateContactInput {
   roles?: string[];
   isPrimary?: boolean;
   notes?: string | null;
+  /** Where the contact came from. Required: the DB default ('unknown') exists only for old processes mid-deploy. */
+  createdVia: ContactCreatedVia;
 }
 
-export type UpdateContactInput = Partial<Omit<CreateContactInput, 'orgId'>>;
+export type UpdateContactInput = Partial<Omit<CreateContactInput, 'orgId' | 'createdVia'>>;
 
 export type ContactValidationCode = 'no-identifier' | 'invalid-role' | 'site-not-in-org';
 
@@ -110,6 +113,11 @@ const contactColumns = () => ({
   roles: contacts.roles,
   isPrimary: contacts.isPrimary,
   notes: contacts.notes,
+  // W03 (#4176): how the contact was created and whether staff confirmed it
+  // as a ticket requester; the contacts card flags unconfirmed ones.
+  createdVia: contacts.createdVia,
+  requesterConfirmedBy: contacts.requesterConfirmedBy,
+  requesterConfirmedAt: contacts.requesterConfirmedAt,
   createdAt: contacts.createdAt,
   updatedAt: contacts.updatedAt,
 });
@@ -118,6 +126,7 @@ export type ContactRecord = Pick<
   Contact,
   'id' | 'orgId' | 'siteId' | 'name' | 'email' | 'phone' | 'mobile'
   | 'title' | 'roles' | 'isPrimary' | 'notes' | 'createdAt' | 'updatedAt'
+  | 'createdVia' | 'requesterConfirmedBy' | 'requesterConfirmedAt'
 >;
 
 function clean(value: string | null | undefined): string | null {
@@ -330,7 +339,7 @@ async function reprojectSiteContact(
     ? { name: primary.name, email: primary.email, phone: primary.phone }
     : null;
 
-  await replaceSiteContact(exec, orgId, siteId, blob, actorId);
+  await replaceSiteContact(exec, orgId, siteId, blob, 'staff', actorId);
 }
 
 function contactListWhere(orgId: string, filters: ContactListFilters): SQL {
@@ -546,6 +555,7 @@ export async function createContact(
       isPrimary,
       notes: clean(input.notes),
       createdBy: actor.userId,
+      createdVia: input.createdVia,
     })
     .returning(contactColumns());
 

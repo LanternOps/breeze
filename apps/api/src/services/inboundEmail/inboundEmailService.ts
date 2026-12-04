@@ -26,6 +26,7 @@ import { captureException, captureMessage } from '../sentry';
 import { getConfig } from '../../config/validate';
 import { portalLoginEmailEquals, soleCaseInsensitiveMatch } from '../portalLoginEmail';
 import type { NormalizedInboundEmail, InboundParseStatus } from './types';
+import { inboundRequesterVerification, type EmailTicketRequester } from './requesterVerification';
 import {
   POLLED_MAILBOX_PROVIDERS,
   type MailboxGenerationContext,
@@ -582,7 +583,7 @@ export async function processInboundEmail(
     if (sender) {
       // A portal LOGIN. createTicket derives the person from its contact_id —
       // the inbound path must not resolve a second candidate by address.
-      const t = await createFromEmail(n, partnerId, sender.orgId, null, null, { kind: 'portal', portalUserId: sender.id }, true, policy.defaultAssigneeUserId);
+      const t = await createFromEmail(n, partnerId, sender.orgId, null, null, { kind: 'portal', portalUserId: sender.id, hasContact: Boolean(sender.contactId) }, true, policy.defaultAssigneeUserId);
       // A login with no contact_id yields a ticket attributed to nobody. Not an
       // error (the ticket is right, the login's data is incomplete) — a note,
       // so the gap is visible instead of only showing up as a customer who
@@ -615,7 +616,7 @@ export async function processInboundEmail(
       if (domainMatch.autoCreateContact) {
         const resolved = await resolveEmailRequester(domainMatch.orgId, n.from, n.fromName ?? null);
         if (resolved.kind === 'contact') {
-          requester = { kind: 'contact', contactId: resolved.contactId };
+          requester = { kind: 'contact', contactId: resolved.contactId, created: resolved.created, trustedOrigin: resolved.trustedOrigin };
         } else {
           requesterNote = unlinkedRequesterNote(resolved.reason, n.from);
         }
@@ -895,10 +896,7 @@ function senderDomain(addr: string): string {
  * closed-continuation, or a shared mailbox that matched several contacts. The
  * ticket still carries the submitter name/email snapshot from the message.
  */
-export type EmailTicketRequester =
-  | { kind: 'portal'; portalUserId: string }
-  | { kind: 'contact'; contactId: string }
-  | null;
+export type { EmailTicketRequester };
 
 async function createFromEmail(
   n: NormalizedInboundEmail,
@@ -933,7 +931,13 @@ async function createFromEmail(
       submitterName: n.fromName,
       submittedBy: requester?.kind === 'portal' ? requester.portalUserId : undefined,
       requesterContactId: requester?.kind === 'contact' ? requester.contactId : undefined,
-      ...(continuationOfTicketId ? { continuationOfTicketId } : {})
+      ...(continuationOfTicketId ? { continuationOfTicketId } : {}),
+      // W03 (W00 C5): stamped once, at insert.
+      requesterVerification: inboundRequesterVerification({
+        requester,
+        senderVerified: senderVerdictFor(n) === 'verified',
+        senderAuthSource: n.senderAuth?.source,
+      }),
     },
     SYSTEM_ACTOR
   );

@@ -999,6 +999,9 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
               subject: String(input.subject),
               description: input.description ? String(input.description) : undefined,
               deviceId: input.deviceId ? String(input.deviceId) : undefined,
+              // W03: the AI chose the device, even in an attended chat whose
+              // actor is the user (W00 C5).
+              deviceLinkSource: 'ai',
               priority: input.priority as 'low' | 'normal' | 'high' | 'urgent' | undefined,
               // Omitted, not undefined-valued: the service picks the source default.
               ...(createType.value !== undefined ? { ticketType: createType.value } : {}),
@@ -1177,7 +1180,11 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
           }
         }
         try {
-          const ticket = await updateTicketFields(String(input.ticketId), parsedFields.value, actor);
+          // W03: an attended chat writes as the user, but the AI chose any
+          // device it sets (W00 C5).
+          const ticket = await updateTicketFields(String(input.ticketId), parsedFields.value, actor, undefined, {
+            deviceLinkSource: 'ai',
+          });
           return JSON.stringify({ ticket });
         } catch (err) {
           const json = serviceErrorToJson(err);
@@ -1486,6 +1493,9 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
           .update(tickets)
           .set({
             deviceId,
+            // W03 (W00 C5): the AI chose this device; unconfirmed until a
+            // technician confirms it.
+            deviceLinkSource: 'ai',
             fieldProvenance: sql`${tickets.fieldProvenance} || '{"deviceId":"ai_agent"}'::jsonb`,
             updatedAt: new Date()
           })

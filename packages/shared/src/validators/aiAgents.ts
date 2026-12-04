@@ -209,6 +209,10 @@ const triggersFields = z.object({
   // AiAgentTriggers.ticketAutonomousWrites's docstring, packages/shared/src
   // /types/aiAgents.ts).
   ticketAutonomousWrites: z.boolean(),
+  // AI-run helpdesk loop W03 (#4176, W00 C7) — the ticket work-run stage
+  // gate. Same binary-safety-gate shape (default false, org-row-only merge —
+  // see AiAgentTriggers.ticketWorkRuns's docstring).
+  ticketWorkRuns: z.boolean(),
 });
 export const aiAgentTriggersPatchSchema = triggersFields.partial();
 /**
@@ -227,6 +231,7 @@ export const aiAgentTriggersSchema = aiAgentTriggersPatchSchema.transform((v) =>
   respectMaintenanceWindows: true,
   anomalyEnabled: false,
   ticketAutonomousWrites: false,
+  ticketWorkRuns: false,
   ...v,
 }));
 

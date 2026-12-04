@@ -174,7 +174,7 @@ describe('createTicket in import mode', () => {
     // 2021-12-31T23:30Z is still 2021 in UTC whatever the server zone is.
     const newYearsEve = new Date('2021-12-31T23:30:00.000Z');
     const ticket = await createTicket(
-      { orgId: ORG, subject: '  Printer jam  ', description: 'It jams', source: 'email', submitterName: 'Maya', submitterEmail: 'maya@customer.example', tags: ['legacy'] },
+      { orgId: ORG, subject: '  Printer jam  ', description: 'It jams', source: 'email', submitterName: 'Maya', submitterEmail: 'maya@customer.example', tags: ['legacy'], requesterVerification: 'matched_contact' },
       actor,
       at(newYearsEve),
     );
@@ -199,6 +199,8 @@ describe('createTicket in import mode', () => {
     });
     expect(ticket.id).toBe('row-1');
     expectNoSideEffects();
+    // #4176 W03: an import is never a verified requester, whatever it passes.
+    expect(values).toMatchObject({ requesterVerification: 'none' });
     // #8883 W5 (spec §5.2): routing is skipped entirely for an import.
     expect(routingEvaluate).not.toHaveBeenCalled();
   });

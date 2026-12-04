@@ -751,6 +751,8 @@ describe('processInboundEmail', () => {
     expect(input.submitterEmail).toBe('jane@customer.com');
     expect(input.orgId).toBe('o-1');
     expect(input.submittedBy).toBe('pu-1');
+    // W03: a portal login with no contact is not a verified requester.
+    expect(input.requesterVerification).toBe('none');
     // #8883 W5: a fresh create is not a continuation, so routing runs.
     expect(input).not.toHaveProperty('continuationOfTicketId');
 
@@ -767,6 +769,19 @@ describe('processInboundEmail', () => {
     expect(gatedPartner).toBe('p-1');
     expect((gatedTicket as { id: string; partnerId: string }).id).toBe('t-created');
     expect((gatedTicket as { partnerId: string }).partnerId).toBe('p-1');
+  });
+
+  it('W03: a known portal-login sender linked to a contact files a matched_contact ticket', async () => {
+    resolveMock.mockResolvedValue('p-1');
+    state.selectRows['ticket_email_inbound'] = [];
+    state.selectRows['tickets'] = [];
+    state.selectRows['portal_users'] = [{ id: 'pu-1', orgId: 'o-1', contactId: 'ct-1' }];
+    state.selectRows['organizations'] = [{ id: 'o-1' }];
+    createTicketMock.mockResolvedValue({ id: 't-pc', internalNumber: 'T-2026-0012' });
+
+    await processInboundEmail(email({ subject: 'linked login' }));
+
+    expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).requesterVerification).toBe('matched_contact');
   });
 
   it('drops an unknown sender under the drop policy — no ticket, logged ignored', async () => {
@@ -804,6 +819,8 @@ describe('processInboundEmail', () => {
     expect(maybeSendAutoresponseMock).not.toHaveBeenCalled();
     // #8883 W5 (Gate B14): explicit continuation provenance, so createTicket skips routing.
     expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).continuationOfTicketId).toBe('t-closed');
+    // W03: a closed-thread continuation names no requester: none.
+    expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).requesterVerification).toBe('none');
   });
 
   it('stamps a stable generated anchor on email_thread_key when the inbound email has no Message-Id', async () => {
@@ -1493,6 +1510,22 @@ describe('processInboundEmail — Phase 5 sender-domain routing', () => {
     expect(input.submittedBy ?? null).toBeNull();
     expect(input.requesterContactId).toBe('ct-auto');
     expect(inboundOf()[0]!.parseStatus).toBe('created');
+    // W03: the mocked resolution carries no trust flags, so it is unverified.
+    expect(input.requesterVerification).toBe('created_contact');
+  });
+
+  it.each([
+    ['an existing requester-trusted contact', { kind: 'contact', contactId: 'ct-t', created: false, trustedOrigin: true }, 'matched_contact'],
+    ['a contact this message created', { kind: 'contact', contactId: 'ct-n', created: true, trustedOrigin: false }, 'created_contact'],
+    ['an existing unconfirmed email contact', { kind: 'contact', contactId: 'ct-e', created: false, trustedOrigin: false }, 'created_contact'],
+    ['a shared mailbox', { kind: 'none', reason: 'shared-mailbox' }, 'none'],
+  ])('W03: a mapped-domain ticket for %s is stamped %s', async (_n, resolved, expected) => {
+    state.selectRows['organizations'] = [{ id: 'o-9' }];
+    resolveOrgMock.mockResolvedValue({ orgId: 'o-9', autoCreateContact: true });
+    resolveRequesterMock.mockResolvedValue(resolved);
+    createTicketMock.mockResolvedValue({ id: 't-v', internalNumber: 'T-2026-0097' });
+    await processInboundEmail(email());
+    expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).requesterVerification).toBe(expected);
   });
 
   it('a shared mailbox still creates the ticket, with NO contact link and the snapshot kept', async () => {

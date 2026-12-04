@@ -354,6 +354,15 @@ describe('aiAgents validators', () => {
     });
   });
 
+  describe('triggers.ticketWorkRuns — ticket work-run stage gate (W03 #4176)', () => {
+    it('defaults to false on create, accepts a boolean, refuses a string', () => {
+      const created = createAiAgentSchema.parse({ kind: 'helpdesk', name: 'Helpdesk' });
+      expect(created.triggers.ticketWorkRuns).toBe(false);
+      expect(aiAgentPolicyFieldsSchema.parse({ triggers: { ticketWorkRuns: true } }).triggers.ticketWorkRuns).toBe(true);
+      expect(aiAgentPolicyFieldsSchema.safeParse({ triggers: { ticketWorkRuns: 'true' } }).success).toBe(false);
+    });
+  });
+
   describe('triggers.ticketAutonomousWrites — conservative per-agent opt-in (phase 2 P2-4, #4191)', () => {
     it('defaults to false — NOT the "absent = unrestricted" convention every other narrowing filter uses', () => {
       const created = createAiAgentSchema.parse({ kind: 'helpdesk', name: 'Helpdesk' });

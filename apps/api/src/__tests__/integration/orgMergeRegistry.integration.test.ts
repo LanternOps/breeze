@@ -334,6 +334,13 @@ const ORG_ID_COLUMN_UPDATE_REPOINT_TABLES: Readonly<Record<string, string>> = {
 
 /** BENIGN = fires on the repoint but does not obstruct it. Reason per entry. */
 const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
+  // AI-run helpdesk loop W03 (#4176, 2027-02-08-100300-ticket-link-provenance.sql):
+  // reads only device_id, the device-link columns and the requester columns. It
+  // RAISEs only on a device_link_source change with the device unchanged or a
+  // verified requester_verification written by an UPDATE, and a repoint writes
+  // neither. A merge that re-points requester_contact_id demotes a verified
+  // requester to none, which fails closed and is accepted (W03 plan Task 13).
+  'tickets.breeze_tickets_link_provenance': 'never blocks an org_id repoint: raises only on device-link or verified-requester writes a repoint does not make',
   // Wisp W03a (#12956, 2027-02-02-140100-ai-agent-fix-watches-wisp-proof.sql):
   // guards only the three wisp_proof_* columns and returns at once when none
   // of them changes, so an org_id write passes (the table is leave-for-erasure).

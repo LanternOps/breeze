@@ -3,7 +3,7 @@ import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses } from '../../db/schema';
+import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { alertInSiteScope, deviceInSiteScope, ticketSiteScopeCondition } from './siteScope';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
@@ -33,6 +33,7 @@ import { emitTicketTriageFeedback } from '../../services/mlFeedbackEmitters';
 import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/ticketAttachments';
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import type { AuthContext } from '../../middleware/auth';
+import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
 
 // NOTE: authMiddleware is applied by the hub router in ./index.ts (alerts pattern) —
 // requireScope/requirePermission below depend on c.get('auth') being populated there.
@@ -482,7 +483,11 @@ ticketsRoutes.post(
     }
 
     try {
-      const ticket = await createTicket({ ...body, source: 'manual' }, actorFrom(c));
+      // W03: technician for an interactive session, api for a key or MCP token.
+      const ticket = await createTicket(
+        { ...body, source: 'manual', deviceLinkSource: staffRouteDeviceLinkSource(auth) },
+        actorFrom(c),
+      );
       return c.json({ data: ticket }, 201);
     } catch (err) {
       return handleServiceError(c, err);
@@ -510,6 +515,40 @@ ticketsRoutes.get(
 );
 
 // GET /tickets/:id — full detail (ticket + comments + alert links)
+/**
+ * W03 (#4176): who confirmed the ticket's device, and whether its requester
+ * contact is requester-trusted (W00 C5). The other provenance columns ride on
+ * the ticket row itself. Each read runs only when the ticket names the row.
+ */
+async function loadTicketProvenanceDecoration(ticket: {
+  orgId: string;
+  deviceLinkConfirmedBy?: string | null;
+  requesterContactId?: string | null;
+}): Promise<{
+  deviceLinkConfirmedByName: string | null;
+  requesterContactTrust: { createdVia: string; confirmed: boolean } | null;
+}> {
+  let deviceLinkConfirmedByName: string | null = null;
+  if (ticket.deviceLinkConfirmedBy) {
+    const [confirmer] = await db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, ticket.deviceLinkConfirmedBy))
+      .limit(1);
+    deviceLinkConfirmedByName = confirmer?.name ?? null;
+  }
+  let requesterContactTrust: { createdVia: string; confirmed: boolean } | null = null;
+  if (ticket.requesterContactId) {
+    const [contact] = await db
+      .select({ createdVia: contacts.createdVia, requesterConfirmedBy: contacts.requesterConfirmedBy })
+      .from(contacts)
+      .where(and(eq(contacts.id, ticket.requesterContactId), eq(contacts.orgId, ticket.orgId)))
+      .limit(1);
+    if (contact) requesterContactTrust = { createdVia: contact.createdVia, confirmed: contact.requesterConfirmedBy !== null };
+  }
+  return { deviceLinkConfirmedByName, requesterContactTrust };
+}
+
 ticketsRoutes.get(
   '/:id',
   requireScope('organization', 'partner', 'system'),
@@ -544,6 +583,7 @@ ticketsRoutes.get(
       .where(eq(tickets.id, ticket.id))
       .limit(1);
     const { orgName = null, deviceHostname = null, assigneeName = null, statusName = null, statusColor = null } = decorationRows[0] ?? {};
+    const { deviceLinkConfirmedByName, requesterContactTrust } = await loadTicketProvenanceDecoration(ticket);
 
     const commentRows = await db
       .select()
@@ -596,7 +636,7 @@ ticketsRoutes.get(
 
     // #8973 W4: non-null only when the ticket carries a calendar revision.
     const [withRemaining] = await withBusinessMinutesRemaining(db, [ticket]);
-    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, comments, alertLinks } });
+    return c.json({ data: { ...ticket, slaBusinessMinutesRemaining: withRemaining!.slaBusinessMinutesRemaining, orgName, deviceHostname, assigneeName, statusName, statusColor, deviceLinkConfirmedByName, requesterContactTrust, comments, alertLinks } });
   }
 );
 
@@ -769,7 +809,10 @@ ticketsRoutes.patch(
     }
 
     try {
-      const ticket = await updateTicketFields(id, body, actorFrom(c));
+      // W03: technician for an interactive session, api for a key or MCP token.
+      const ticket = await updateTicketFields(id, body, actorFrom(c), undefined, {
+        deviceLinkSource: staffRouteDeviceLinkSource(auth),
+      });
       return c.json({ data: ticket });
     } catch (err) {
       return handleServiceError(c, err);
