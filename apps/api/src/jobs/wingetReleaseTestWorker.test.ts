@@ -88,10 +88,10 @@ beforeEach(() => {
 // The claim and the stranded-row sweep are SQL; they are proven on real
 // Postgres in src/__tests__/integration/thirdPartyReleaseTestGuard.integration.test.ts.
 
+const CLAIMED_AT = new Date('2026-12-01T00:00:00.000Z');
 const runningRow = {
   catalogId: 'cat-1',
   version: '121.0',
-  status: 'running',
   packageId: 'Mozilla.Firefox',
 };
 
@@ -99,7 +99,7 @@ describe('executeWingetReleaseTest', () => {
   it('runs a claimed test and persists the release test plus catalog verdict fields', async () => {
     mocks.state.selectRows = [[runningRow]];
 
-    await executeWingetReleaseTest({ testId: 'rt-1' });
+    await executeWingetReleaseTest({ testId: 'rt-1', claimedAt: CLAIMED_AT });
 
     expect(mocks.runWingetReleaseTest).toHaveBeenCalledWith({
       packageId: 'Mozilla.Firefox',
@@ -126,10 +126,14 @@ describe('executeWingetReleaseTest', () => {
     expect(withSystemDbAccessContext).toHaveBeenCalledTimes(2);
   });
 
-  it('does not run a row that is no longer running', async () => {
-    mocks.state.selectRows = [[{ ...runningRow, status: 'completed' }]];
+  it('does not run when its claim no longer owns a running row', async () => {
+    // The read filters on id + status running + started_at = claimedAt
+    // (proven on real Postgres); no row back means another run owns it.
+    mocks.state.selectRows = [[]];
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await executeWingetReleaseTest({ testId: 'rt-1' });
+    await executeWingetReleaseTest({ testId: 'rt-1', claimedAt: CLAIMED_AT });
+    warnSpy.mockRestore();
 
     expect(mocks.runWingetReleaseTest).not.toHaveBeenCalled();
     expect(mocks.dbMock.update).not.toHaveBeenCalled();
@@ -140,7 +144,7 @@ describe('executeWingetReleaseTest', () => {
     mocks.state.completedReturning = [];
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await executeWingetReleaseTest({ testId: 'rt-1' });
+    await executeWingetReleaseTest({ testId: 'rt-1', claimedAt: CLAIMED_AT });
 
     expect(mocks.dbMock.update).toHaveBeenCalledTimes(1);
     expect(errSpy).toHaveBeenCalledWith(
@@ -159,7 +163,7 @@ describe('executeWingetReleaseTest', () => {
     }));
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await expect(executeWingetReleaseTest({ testId: 'rt-crash' })).rejects.toThrow(
+    await expect(executeWingetReleaseTest({ testId: 'rt-crash', claimedAt: CLAIMED_AT })).rejects.toThrow(
       'db connection lost'
     );
 

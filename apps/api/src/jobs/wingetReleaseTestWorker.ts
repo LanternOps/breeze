@@ -64,7 +64,7 @@ export async function settleStrandedReleaseTests(catalogId: string, now = new Da
 }
 
 export type ClaimReleaseTestResult =
-  | { kind: 'claimed'; testId: string; alreadyExisted: boolean }
+  | { kind: 'claimed'; testId: string; claimedAt: Date; alreadyExisted: boolean }
   | { kind: 'in_progress'; testId: string }
   | { kind: 'not_testable' };
 
@@ -113,7 +113,7 @@ export async function claimReleaseTest(
       setWhere: eq(thirdPartyReleaseTests.status, 'completed'),
     })
     .returning({ id: thirdPartyReleaseTests.id, updated: sql<boolean>`xmax <> 0` });
-  if (claimed) return { kind: 'claimed', testId: claimed.id, alreadyExisted: claimed.updated };
+  if (claimed) return { kind: 'claimed', testId: claimed.id, claimedAt: now, alreadyExisted: claimed.updated };
 
   // The upsert matched a row for this version that is not completed: another
   // request claimed it concurrently.
@@ -131,15 +131,26 @@ export async function claimReleaseTest(
  * request transaction (the route defers it until its transaction commits):
  * each DB step opens its own short system-scope transaction, and the SSH +
  * model run — up to RELEASE_TEST_MAX_DURATION_MS — holds none.
+ *
+ * `claimedAt` is the claim's `started_at`, and it identifies this run. A
+ * finished version is re-run on the same row, so a run that outlived the
+ * maximum (its row settled, then claimed again) must not read or settle the
+ * newer run's row.
  */
-export async function executeWingetReleaseTest({ testId }: { testId: string }): Promise<void> {
+export async function executeWingetReleaseTest(
+  { testId, claimedAt }: { testId: string; claimedAt: Date }
+): Promise<void> {
+  const ownedRunningRow = and(
+    eq(thirdPartyReleaseTests.id, testId),
+    eq(thirdPartyReleaseTests.status, 'running'),
+    eq(thirdPartyReleaseTests.startedAt, claimedAt)
+  );
   try {
     const row = await withSystemDbAccessContext(async () => {
       const [found] = await db
         .select({
           catalogId: thirdPartyReleaseTests.catalogId,
           version: thirdPartyReleaseTests.version,
-          status: thirdPartyReleaseTests.status,
           packageId: thirdPartyPackageCatalog.packageId,
         })
         .from(thirdPartyReleaseTests)
@@ -147,22 +158,24 @@ export async function executeWingetReleaseTest({ testId }: { testId: string }): 
           thirdPartyPackageCatalog,
           eq(thirdPartyReleaseTests.catalogId, thirdPartyPackageCatalog.id)
         )
-        .where(eq(thirdPartyReleaseTests.id, testId))
+        .where(ownedRunningRow)
         .limit(1);
       return found;
     });
 
-    if (!row || row.status !== 'running') return;
+    if (!row) {
+      console.warn('[release-test] claimed run no longer owns a running row; not started', { testId });
+      return;
+    }
 
     let runResult: { result: 'pass' | 'fail' | 'inconclusive' | 'skipped'; notes: string; log: string };
     try {
       runResult = await runWingetReleaseTest({ packageId: row.packageId, version: row.version });
     } catch (err) {
-      runResult = {
-        result: 'inconclusive',
-        notes: err instanceof Error ? err.message : 'unknown error',
-        log: '',
-      };
+      // e.g. the runner's input validation (ValidationError) or a bug in it.
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('[release-test] runner threw; recording inconclusive', { testId, err: message });
+      runResult = { result: 'inconclusive', notes: message, log: '' };
     }
 
     await withSystemDbAccessContext(async () => {
@@ -175,12 +188,12 @@ export async function executeWingetReleaseTest({ testId }: { testId: string }): 
           log: `${runResult.notes ? runResult.notes + '\n\n' : ''}${runResult.log}`,
           completedAt,
         })
-        .where(and(eq(thirdPartyReleaseTests.id, testId), eq(thirdPartyReleaseTests.status, 'running')))
+        .where(ownedRunningRow)
         .returning({ id: thirdPartyReleaseTests.id });
       if (recorded.length === 0) {
-        // Settled as stranded while this run was still going, so the run
-        // outlived RELEASE_TEST_MAX_DURATION_MS. Keep the settled row.
-        console.error('[release-test] row was settled before the run finished; verdict not recorded', {
+        // Settled as stranded (and maybe claimed again) while this run was
+        // still going, so it outlived RELEASE_TEST_MAX_DURATION_MS. Keep the row.
+        console.error('[release-test] run no longer owns its row; verdict not recorded', {
           testId,
           result: runResult.result,
         });
@@ -213,7 +226,7 @@ export async function executeWingetReleaseTest({ testId }: { testId: string }): 
             log: `worker crashed: ${message}`,
             completedAt: new Date(),
           })
-          .where(and(eq(thirdPartyReleaseTests.id, testId), eq(thirdPartyReleaseTests.status, 'running')))
+          .where(ownedRunningRow)
       );
     } catch (recoveryErr) {
       console.error('[release-test] failed to mark crashed row inconclusive', {

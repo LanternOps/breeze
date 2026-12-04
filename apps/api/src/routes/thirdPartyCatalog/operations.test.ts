@@ -362,6 +362,7 @@ describe('third-party catalog operations routes', () => {
 
   describe('POST /:id/test', () => {
     const CATALOG_ID = '44444444-4444-4444-8444-444444444444';
+    const CLAIMED_AT = new Date('2026-12-01T00:00:00.000Z');
 
     // The settle/claim SQL is proven on real Postgres in
     // src/__tests__/integration/thirdPartyReleaseTestGuard.integration.test.ts;
@@ -405,7 +406,7 @@ describe('third-party catalog operations routes', () => {
 
     it('settles stranded tests, claims, and starts the run (202)', async () => {
       mockSettle.mockResolvedValueOnce(['stranded-1']);
-      mockClaim.mockResolvedValueOnce({ kind: 'claimed', testId: 'test-1', alreadyExisted: false });
+      mockClaim.mockResolvedValueOnce({ kind: 'claimed', testId: 'test-1', claimedAt: CLAIMED_AT, alreadyExisted: false });
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       const res = await trigger({ version: '121.0' });
@@ -414,7 +415,7 @@ describe('third-party catalog operations routes', () => {
       expect(await res.json()).toEqual({ testId: 'test-1', alreadyExisted: false });
       expect(mockSettle).toHaveBeenCalledWith(CATALOG_ID);
       expect(mockSettle.mock.invocationCallOrder[0]).toBeLessThan(mockClaim.mock.invocationCallOrder[0]!);
-      expect(mockExecute).toHaveBeenCalledWith({ testId: 'test-1' });
+      expect(mockExecute).toHaveBeenCalledWith({ testId: 'test-1', claimedAt: CLAIMED_AT });
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining('settled stranded tests'),
         { catalogId: CATALOG_ID, testIds: ['stranded-1'] }

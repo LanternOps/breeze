@@ -12,9 +12,11 @@ const SSH_TIMEOUT_MS = 10 * 60 * 1000;
 
 // The verdict call (analyzeWithClaude) passes no timeout or retry options, so
 // it runs on the Anthropic SDK defaults: 10 minutes per request, 2 retries,
-// retry backoff capped at 8 s. createMessage may send a second request when a
-// catalog connection refuses (its refusal fallback), so the call is at most
-// 2 requests × 3 attempts. Keep these in step with the SDK if its defaults move.
+// and a retry wait capped at 8 s unless the server sends `retry-after` (which
+// the SDK honours; a wait long enough to matter here is not realistic).
+// createMessage may send a second request when a catalog connection refuses
+// (its refusal fallback), so the call is at most 2 requests × 3 attempts.
+// Keep these in step with the SDK if its defaults move.
 const SDK_DEFAULT_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
 const SDK_DEFAULT_ATTEMPTS = 3;
 const SDK_MAX_RETRY_BACKOFF_MS = 8 * 1000;

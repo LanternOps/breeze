@@ -103,6 +103,7 @@ operationsRoutes.post('/:id/test', zValidator('json', triggerTestSchema), async 
   // the claimed row must be visible to the executor, and the run outlives the
   // request. A failure is logged with the label.
   const testId = claim.testId;
-  runAfterDbContextCommit('release-test execute', () => executeWingetReleaseTest({ testId }));
+  const { claimedAt } = claim;
+  runAfterDbContextCommit('release-test execute', () => executeWingetReleaseTest({ testId, claimedAt }));
   return c.json({ testId, alreadyExisted: claim.alreadyExisted }, 202);
 });
