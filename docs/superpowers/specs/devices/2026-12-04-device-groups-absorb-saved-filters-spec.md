@@ -238,7 +238,8 @@ is an application job. The SQL migration only adds columns.
      `evaluated_at NULL` is re-enqueued on the next run.
    - One audit row per converted, skipped or quarantined row.
 3. **Dry run first.** A report-only mode logs counts per region (rows, invalid, collisions, quarantined,
-   rows created by site-restricted users) before conversion is switched on.
+   rows created by site-restricted users, rows created by partner-scope users and how many of those
+   qualify for partner-wide) before conversion is switched on.
 4. **Invalid rows** stay in `saved_filters` and are listed on the Device Groups page with the reason, a
    JSON download and "Open in editor", until the removal release.
 5. **Compatibility, one release.** `GET /filters`, `GET /filters/:id`, `POST /filters` and
@@ -259,7 +260,7 @@ is an application job. The SQL migration only adds columns.
 **What changes for a user** (verified in source, not in a browser):
 
 - A view applied its conditions across the fleet selection; its converted group holds only its owner
-  org's devices. A partner user can re-save it as partner-wide.
+  org's devices. How partner users get the fleet-wide set back is Open Decision 11.
 - A site-restricted user cannot list a converted group, which has no site (§3.2; Open Decision 10).
 - Network and manual assets have no group membership, so they leave the list when a group is chosen.
 
@@ -398,9 +399,23 @@ group is stale. **Recommendation: (a)**; build (b) only if the measured numbers 
    (b) re-run the rule live. (b) makes the list disagree with targets. **Recommend (a)**, with the §4.8
    status and time-relative fixes shipped first (W1 before W3).
 5. **AI tool merge.** (a) Remove `manage_saved_filters` in W2 with no alias (aliases are name-only and
-   the arguments differ); (b) a thin wrapper for one release. Either way an AI-created set becomes a
-   group create: Tier 3 supervised instead of Tier 2, through the route's validation. **Recommend
-   (a)**, after the plan inventories stored flows that name `manage_saved_filters.filterId`.
+   the arguments differ); (b) a thin wrapper for one release. Under either, an AI-saved set (Tier 2
+   today, `aiGuardrails.ts:298`) becomes a `manage_groups` create, Tier 3 supervised (`:566, :998`),
+   and needs an approval it did not need before. (c) Keep (a), and lower `create` to Tier 2 only for a
+   new **dynamic** group with no `deviceIds`; `update`, `delete`, `add_devices`, `remove_devices` stay
+   Tier 3. Create is Tier 3 because membership feeds agent run scope, group-targeted config and
+   peripheral policies, and peripheral reconciliation (`aiGuardrails.ts:563-565`, #10149), all of which
+   read a group **by id**. For (c) to be safe, each checked at `a55b3e0aea`: a new id is referenced by no
+   assignment, trigger, target or `groupId` rule until a later write adds one, and that write keeps its
+   own tier; membership is the group's own rows, with no parent inheritance
+   (`groupMembership.ts:117-142`) and no parent field in the AI schema (`aiToolSchemasFleet.ts:95-104`);
+   no join or leave hook exists. The create must also keep the agent-principal refusal every Tier 2
+   write needs (#6911, `aiToolsUI.ts:130-133`), the site and device-scope checks, the route's
+   validation and evaluation, and the rate limit. (c) changes an AI guardrail, so it needs the owner's
+   explicit ruling and a guardrail review (tier parity tests, `ai-risk/tierConfig.ts`). **Recommend (a)
+   with (c)**, subject to that ruling: the code gives no reason a new, unreferenced dynamic group must
+   be supervised. If (c) is declined, (a) alone with Tier 3. The plan first inventories stored flows
+   that name `manage_saved_filters.filterId`.
 6. **Partner groups for org-owned consumers.** #10498 OD2 ruled: partner-owned policies only. (a) Keep
    it; add partner-wide automations (W4), then fleet-scope script runs and deployments (W5); (b) also
    let org-owned policies and automations target a partner group, clamped to their org, reversing OD2.
@@ -417,6 +432,22 @@ group is stale. **Recommendation: (a)**; build (b) only if the measured numbers 
     only members in their sites; (c) bind such a user's filters to their first site at conversion.
     **Recommend (a)**: (b) changes the group read model, (c) silently narrows the rule. Depends on the
     dry-run count of such rows.
+11. **Views that partner users applied across every organization.** A partner user lists the saved
+    filters of every accessible org (`routes/filters.ts:72, :275`), each applied across the fleet
+    selection (`SavedViewsMenu.tsx:147`); after conversion the same item shows one org's devices. For
+    an MSP this is the main audience. (a) Convert as org-owned groups (§4.5); in the Views menu, when
+    the all-organizations view is active and the user has `canCreatePartnerGroup`, offer a one-click
+    **Make partner-wide** on an org group whose rule has no `orgId` or `groupId` condition. It creates
+    a partner-wide group with the same rule and leaves the org group in place. The dry run counts
+    filters created by partner-scope users (§4.5 step 3). (b) At conversion, turn qualifying rows
+    created by a full-access partner user into partner-wide groups automatically; users of every other
+    org would then see the group's name and their own members (#10521 OD5), and it guesses intent.
+    (c) A release note only. **Recommend (a).** It is the existing partner create, `POST /groups` with
+    `ownerScope: 'partner'` and the same rule (`routes/groups.ts:645-669`), which already requires
+    `canManagePartnerWidePolicies` (org access `all`, `services/partnerWideAccess.ts:26-29`), refuses
+    site-restricted callers (`groups.ts:648-649`) and refuses `orgId` / `groupId` rules
+    (`groupFilterRefs.ts:76-90`). The web side has `canCreatePartnerGroup` (`partnerGroups.ts:34`) and
+    `partnerGroupFilterHasRefusedField` (`partnerGroups.ts:15-19`); the server stays authoritative.
 
 ## 9. Rough wave shape
 
@@ -476,3 +507,6 @@ picker; the stored-flow inventory; two catalog tests.
 needs a provenance marker; the spec makes `PATCH` and `DELETE` on `/filters` answer 410 instead.
 
 **Not resolved:** none.
+
+**Added after the Codex run:** Open Decision 11 and option 5(c) came from orchestrator review and were
+not reviewed by Codex.
