@@ -45,8 +45,8 @@ func wireRestartSuspend() {
 		Now:     time.Now,
 		BootSeq: func() (uint64, bool) { return parseBootSeq(isolation.SystemClock().BootID()) },
 		RebootPending: func() (bool, error) {
-			pending, _ := patching.DetectPendingReboot()
-			return pending, nil
+			_, reasons := patching.DetectPendingReboot()
+			return restartStillPending(reasons), nil
 		},
 		// An unreadable firmware-guard record is an error here, not "not held":
 		// the restart step refuses on it.
@@ -54,6 +54,20 @@ func wireRestartSuspend() {
 		InSafeMode: safemode.IsSafeMode,
 		NewID:      newRestartSuspendID,
 	}))
+}
+
+// restartStillPending decides whether an update still needs a restart before
+// BitLocker is switched back on. Only Windows Update and component servicing
+// count: PendingFileRenameOperations stays set for good on many PCs (antivirus,
+// updaters) and would keep the drive suspended for the full 24 hours.
+func restartStillPending(reasons []string) bool {
+	for _, r := range reasons {
+		switch r {
+		case "Windows Update requires reboot", "Component servicing reboot pending":
+			return true
+		}
+	}
+	return false
 }
 
 // parseBootSeq reads Windows' boot counter from the isolation clock's boot id.

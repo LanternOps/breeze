@@ -55,6 +55,37 @@ func classify(codes []uint32, text string) errorClass {
 	return classReadFailed
 }
 
+// stage says how far a WMI call got. Only a failure to reach the provider
+// (connecting, querying for the volume) can mean "not installed"; once the
+// volume was found, any error — whatever its code — is a failed read.
+type stage int
+
+const (
+	stageConnect stage = iota
+	stageVolume
+)
+
+func classifyAt(s stage, codes []uint32, text string) errorClass {
+	if s != stageConnect {
+		return classReadFailed
+	}
+	return classify(codes, text)
+}
+
+// stringsFromValues checks that every element of a CIM string array is a
+// string. WMI hands arrays to scripting clients as arrays of VARIANTs.
+func stringsFromValues(vals []interface{}) ([]string, error) {
+	out := make([]string, 0, len(vals))
+	for i, v := range vals {
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("element %d is %T, not a string", i, v)
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
 // Key protector types that need someone at the keyboard at startup: TPM and
 // PIN (4), TPM and startup key (5), TPM, PIN and startup key (6).
 var pinProtectorTypes = []uint32{4, 5, 6}
@@ -97,6 +128,15 @@ const (
 )
 
 func statusFrom(conversion, protection, remaining uint32, needsPIN bool) (restartsuspend.Status, error) {
+	return statusFromCount(conversion, protection, remaining, true, needsPIN)
+}
+
+// statusFromCount is statusFrom when the suspend count may be unreadable.
+// Protection off on an encrypted volume whose count cannot be read (a clear key
+// waiting for activation, an indefinite suspension) is reported as suspended
+// with Remaining -1: someone else's suspension, which the restart step leaves
+// alone, never a failed read.
+func statusFromCount(conversion, protection, remaining uint32, remainingKnown, needsPIN bool) (restartsuspend.Status, error) {
 	if conversion == conversionFullyDecrypted {
 		return restartsuspend.Status{Installed: true}, nil
 	}
@@ -104,7 +144,11 @@ func statusFrom(conversion, protection, remaining uint32, needsPIN bool) (restar
 	case protectionOn:
 		return restartsuspend.Status{Installed: true, Protected: true, NeedsPIN: needsPIN}, nil
 	case protectionOff:
-		return restartsuspend.Status{Installed: true, Suspended: true, Remaining: int(remaining), NeedsPIN: needsPIN}, nil
+		r := int(remaining)
+		if !remainingKnown {
+			r = -1
+		}
+		return restartsuspend.Status{Installed: true, Suspended: true, Remaining: r, NeedsPIN: needsPIN}, nil
 	default:
 		return restartsuspend.Status{}, fmt.Errorf("protection status is unknown (%d)", protection)
 	}

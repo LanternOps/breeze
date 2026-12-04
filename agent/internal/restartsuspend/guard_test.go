@@ -14,8 +14,9 @@ import (
 // ---- fakes -------------------------------------------------------------------
 
 type memStore struct {
-	mu    sync.Mutex
-	files map[string][]byte
+	mu      sync.Mutex
+	files   map[string][]byte
+	readErr map[string]error // a read error to return for a name
 }
 
 func newMemStore() *memStore { return &memStore{files: map[string][]byte{}} }
@@ -23,11 +24,27 @@ func newMemStore() *memStore { return &memStore{files: map[string][]byte{}} }
 func (s *memStore) ReadFile(name string) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.readErr[name]; err != nil {
+		return nil, err
+	}
 	b, ok := s.files[name]
 	if !ok {
 		return nil, fs.ErrNotExist
 	}
 	return append([]byte(nil), b...), nil
+}
+
+func (s *memStore) failReads(name string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.readErr == nil {
+		s.readErr = map[string]error{}
+	}
+	if err == nil {
+		delete(s.readErr, name)
+		return
+	}
+	s.readErr[name] = err
 }
 
 func (s *memStore) WriteFile(name string, data []byte) error {

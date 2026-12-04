@@ -35,8 +35,10 @@ type wmiVolume struct {
 
 func newVolume() restartsuspend.Volume { return &wmiVolume{} }
 
-// comError carries the HRESULT and EXCEPINFO scode of a go-ole failure.
+// comError carries the HRESULT and EXCEPINFO scode of a go-ole failure, and
+// how far the call got (only a stageConnect failure can mean "not installed").
 type comError struct {
+	stage stage
 	step  string
 	codes []uint32
 	err   error
@@ -51,21 +53,34 @@ func (e *comError) Error() string {
 
 func (e *comError) Unwrap() error { return e.err }
 
-func wrap(step string, err error) error {
+// wrap marks an error raised after the volume was found.
+func wrap(step string, err error) error { return wrapAt(stageVolume, step, err) }
+
+// wrapConnect marks an error raised while reaching the provider.
+func wrapConnect(step string, err error) error { return wrapAt(stageConnect, step, err) }
+
+func wrapAt(s stage, step string, err error) error {
 	var oleErr *ole.OleError
 	if !errors.As(err, &oleErr) {
-		return &comError{step: step, err: err}
+		return &comError{stage: s, step: step, err: err}
 	}
 	codes := []uint32{uint32(oleErr.Code())}
 	if info, ok := oleErr.SubError().(ole.EXCEPINFO); ok {
 		codes = append(codes, info.SCODE())
 	}
-	return &comError{step: step, codes: codes, err: err}
+	return &comError{stage: s, step: step, codes: codes, err: err}
+}
+
+// volumeCtx is what a call gets: the provider connection, for the class's
+// method definitions, and the system drive's instance.
+type volumeCtx struct {
+	services *ole.IDispatch
+	vol      *ole.IDispatch
 }
 
 // run connects to the BitLocker provider on a locked OS thread and hands fn
 // the system drive's Win32_EncryptableVolume instance.
-func (v *wmiVolume) run(fn func(vol *ole.IDispatch) error) error {
+func (v *wmiVolume) run(fn func(c volumeCtx) error) error {
 	if !v.mu.TryLock() {
 		return errBusy
 	}
@@ -76,14 +91,14 @@ func (v *wmiVolume) run(fn func(vol *ole.IDispatch) error) error {
 	if err := ole.CoInitializeEx(0, ole.COINIT_MULTITHREADED); err != nil {
 		var oleErr *ole.OleError
 		if !errors.As(err, &oleErr) {
-			return wrap("initialize COM", err)
+			return wrapConnect("initialize COM", err)
 		}
 		switch uint32(oleErr.Code()) {
 		case hrSFalse:
 			defer ole.CoUninitialize()
 		case hrRPCChangedMode:
 		default:
-			return wrap("initialize COM", err)
+			return wrapConnect("initialize COM", err)
 		}
 	} else {
 		defer ole.CoUninitialize()
@@ -96,30 +111,30 @@ func (v *wmiVolume) run(fn func(vol *ole.IDispatch) error) error {
 
 	unknown, err := oleutil.CreateObject("WbemScripting.SWbemLocator")
 	if err != nil {
-		return wrap("create the WMI locator", err)
+		return wrapConnect("create the WMI locator", err)
 	}
 	defer unknown.Release()
 	locator, err := unknown.QueryInterface(ole.IID_IDispatch)
 	if err != nil {
-		return wrap("query the WMI locator", err)
+		return wrapConnect("query the WMI locator", err)
 	}
 	defer locator.Release()
 
 	services, err := dispatchCall(locator, "ConnectServer", ".", namespace)
 	if err != nil {
-		return wrap("connect to "+namespace, err)
+		return wrapConnect("connect to "+namespace, err)
 	}
 	defer services.Release()
 
 	set, err := dispatchCall(services, "ExecQuery",
 		"SELECT * FROM Win32_EncryptableVolume WHERE DriveLetter='"+drive+"'")
 	if err != nil {
-		return wrap("query Win32_EncryptableVolume", err)
+		return wrapConnect("query Win32_EncryptableVolume", err)
 	}
 	defer set.Release()
 	count, err := uint32Property(set, "Count")
 	if err != nil {
-		return wrap("count Win32_EncryptableVolume", err)
+		return wrapConnect("count Win32_EncryptableVolume", err)
 	}
 	if count == 0 {
 		return errNoVolume
@@ -129,7 +144,7 @@ func (v *wmiVolume) run(fn func(vol *ole.IDispatch) error) error {
 		return wrap("read Win32_EncryptableVolume", err)
 	}
 	defer vol.Release()
-	return fn(vol)
+	return fn(volumeCtx{services: services, vol: vol})
 }
 
 // dispatchCall calls a method that returns an object.
@@ -200,16 +215,20 @@ func stringsProperty(d *ole.IDispatch, name string) ([]string, error) {
 	if arr == nil {
 		return nil, nil
 	}
-	return arr.ToStringArray(), nil
+	// ToValueArray reads each element by its own VARTYPE: WMI returns CIM
+	// arrays to scripting clients as arrays of VARIANTs, which ToStringArray
+	// would misread as BSTRs.
+	return stringsFromValues(arr.ToValueArray())
 }
 
 // execMethod runs a Win32_EncryptableVolume method through ExecMethod_, with
 // its in-parameters set by name, and returns the out-parameters object after
 // checking ReturnValue. The caller releases it.
-func execMethod(vol *ole.IDispatch, method string, in map[string]int32) (*ole.IDispatch, error) {
+func execMethod(c volumeCtx, method string, in map[string]int32) (*ole.IDispatch, error) {
+	vol := c.vol
 	args := []interface{}{method}
 	if len(in) > 0 {
-		inst, err := inParameters(vol, method, in)
+		inst, err := inParameters(c.services, method, in)
 		if err != nil {
 			return nil, wrap(method+" in-parameters", err)
 		}
@@ -232,8 +251,15 @@ func execMethod(vol *ole.IDispatch, method string, in map[string]int32) (*ole.ID
 	return out, nil
 }
 
-func inParameters(vol *ole.IDispatch, method string, in map[string]int32) (*ole.IDispatch, error) {
-	methods, err := dispatchProperty(vol, "Methods_")
+// inParameters builds a method's in-parameters from the class object's method
+// definition, the documented SWbem pattern.
+func inParameters(services *ole.IDispatch, method string, in map[string]int32) (*ole.IDispatch, error) {
+	class, err := dispatchCall(services, "Get", "Win32_EncryptableVolume")
+	if err != nil {
+		return nil, err
+	}
+	defer class.Release()
+	methods, err := dispatchProperty(class, "Methods_")
 	if err != nil {
 		return nil, err
 	}
@@ -281,8 +307,8 @@ func setProperty(obj *ole.IDispatch, name string, value int32) error {
 }
 
 // methodUint32 runs a method without in-parameters and reads one out value.
-func methodUint32(vol *ole.IDispatch, method, out string) (uint32, error) {
-	res, err := execMethod(vol, method, nil)
+func methodUint32(c volumeCtx, method, out string) (uint32, error) {
+	res, err := execMethod(c, method, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -296,24 +322,33 @@ func methodUint32(vol *ole.IDispatch, method, out string) (uint32, error) {
 
 func (v *wmiVolume) Status(context.Context) (restartsuspend.Status, error) {
 	var st restartsuspend.Status
-	err := v.run(func(vol *ole.IDispatch) error {
-		conversion, err := methodUint32(vol, "GetConversionStatus", "ConversionStatus")
+	err := v.run(func(c volumeCtx) error {
+		conversion, err := methodUint32(c, "GetConversionStatus", "ConversionStatus")
 		if err != nil {
 			return err
 		}
-		protection, err := methodUint32(vol, "GetProtectionStatus", "ProtectionStatus")
+		protection, err := methodUint32(c, "GetProtectionStatus", "ProtectionStatus")
 		if err != nil {
 			return err
 		}
 		var remaining uint32
+		remainingKnown := true
 		if conversion != conversionFullyDecrypted && protection == protectionOff {
-			if remaining, err = methodUint32(vol, "GetSuspendCount", "SuspendCount"); err != nil {
+			remaining, err = methodUint32(c, "GetSuspendCount", "SuspendCount")
+			var me *methodError
+			switch {
+			case errors.As(err, &me):
+				// A protection-off state with no counted suspension (a clear
+				// key waiting for activation, an indefinite suspension):
+				// someone else's, never a failed read.
+				remainingKnown = false
+			case err != nil:
 				return err
 			}
 		}
 		needsPIN := false
 		for _, typ := range pinProtectorTypes {
-			res, err := execMethod(vol, "GetKeyProtectors", map[string]int32{"KeyProtectorType": int32(typ)})
+			res, err := execMethod(c, "GetKeyProtectors", map[string]int32{"KeyProtectorType": int32(typ)})
 			if err != nil {
 				return err
 			}
@@ -327,7 +362,7 @@ func (v *wmiVolume) Status(context.Context) (restartsuspend.Status, error) {
 				break
 			}
 		}
-		st, err = statusFrom(conversion, protection, remaining, needsPIN)
+		st, err = statusFromCount(conversion, protection, remaining, remainingKnown, needsPIN)
 		return err
 	})
 	if errors.Is(err, errNoVolume) {
@@ -335,7 +370,7 @@ func (v *wmiVolume) Status(context.Context) (restartsuspend.Status, error) {
 	}
 	if err != nil {
 		var ce *comError
-		if errors.As(err, &ce) && classify(ce.codes, ce.Error()) == classNotInstalled {
+		if errors.As(err, &ce) && classifyAt(ce.stage, ce.codes, ce.Error()) == classNotInstalled {
 			return restartsuspend.Status{Installed: false}, nil
 		}
 		return restartsuspend.Status{}, err
@@ -344,8 +379,8 @@ func (v *wmiVolume) Status(context.Context) (restartsuspend.Status, error) {
 }
 
 func (v *wmiVolume) Suspend(_ context.Context, count int) error {
-	return v.run(func(vol *ole.IDispatch) error {
-		res, err := execMethod(vol, "DisableKeyProtectors", map[string]int32{"DisableCount": int32(count)})
+	return v.run(func(c volumeCtx) error {
+		res, err := execMethod(c, "DisableKeyProtectors", map[string]int32{"DisableCount": int32(count)})
 		if err != nil {
 			return err
 		}
@@ -355,8 +390,8 @@ func (v *wmiVolume) Suspend(_ context.Context, count int) error {
 }
 
 func (v *wmiVolume) Resume(context.Context) error {
-	return v.run(func(vol *ole.IDispatch) error {
-		res, err := execMethod(vol, "EnableKeyProtectors", nil)
+	return v.run(func(c volumeCtx) error {
+		res, err := execMethod(c, "EnableKeyProtectors", nil)
 		if err != nil {
 			return err
 		}
