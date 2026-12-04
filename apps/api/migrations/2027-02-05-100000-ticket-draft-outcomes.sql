@@ -11,10 +11,12 @@
 -- org cascade and merge registries; its new columns are classified in
 -- CORE_TENANT_EXPORT_POLICY in the same PR. ticket_comments has no org_id.
 --
--- Idempotent: ADD COLUMN IF NOT EXISTS, DROP CONSTRAINT IF EXISTS then ADD,
+-- Idempotent: ADD COLUMN IF NOT EXISTS, DROP CONSTRAINT IF EXISTS then ADD
+-- (ticket_drafts CHECKs and self-FK), a guarded ADD of the ticket_comments FK,
 -- CREATE INDEX IF NOT EXISTS, and a backfill that only touches rows whose
 -- outcome is still NULL. The unique index on ticket_comments.source_draft_id
--- is in the next file (built CONCURRENTLY, outside a transaction).
+-- is in the next file (built CONCURRENTLY, outside a transaction), and the
+-- ticket_comments FK is validated in the one after.
 
 SELECT set_config('breeze.scope', 'system', true);
 
@@ -75,9 +77,28 @@ ALTER TABLE ticket_drafts ADD CONSTRAINT ticket_drafts_edit_similarity_chk CHECK
 -- A draft's sent comment. SET NULL: every path that deletes a draft (org
 -- erasure, org merge, ticket merge, cross-org ticket move) leaves the comment
 -- in place with no pointer.
-ALTER TABLE ticket_comments DROP CONSTRAINT IF EXISTS ticket_comments_source_draft_fk;
-ALTER TABLE ticket_comments ADD CONSTRAINT ticket_comments_source_draft_fk
-  FOREIGN KEY (source_draft_id) REFERENCES ticket_drafts(id) ON DELETE SET NULL;
+--
+-- NOT VALID: adding it reads no ticket_comments row, so this transaction does
+-- not scan that table. The FK is validated by
+-- 2027-02-05-100200-ticket-comments-source-draft-fk-validate.sql in its own
+-- transaction, under locks that let writes continue. Added only when missing
+-- (not DROP + ADD), so a re-run never turns the validated FK back into a NOT
+-- VALID one. Single column to ticket_drafts(id), not deferrable:
+-- ticket_comments has no org_id, so the composite org_id FK rule does not
+-- apply, and a draft's id never changes.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conname = 'ticket_comments_source_draft_fk'
+       AND conrelid = 'public.ticket_comments'::regclass
+  ) THEN
+    ALTER TABLE public.ticket_comments
+      ADD CONSTRAINT ticket_comments_source_draft_fk
+      FOREIGN KEY (source_draft_id) REFERENCES public.ticket_drafts (id)
+      ON DELETE SET NULL NOT VALID;
+  END IF;
+END $$;
 
 -- One comment per draft (ticket_comments_source_draft_uq) is built
 -- CONCURRENTLY in the next file, 2027-02-05-100100-ticket-comments-source-draft-uq.sql:

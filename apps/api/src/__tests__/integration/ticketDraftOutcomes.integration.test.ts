@@ -30,6 +30,8 @@ import { readFile } from 'node:fs/promises';
 const MIGRATION = '2027-02-05-100000-ticket-draft-outcomes.sql';
 const SOURCE_DRAFT_UQ_MIGRATION = '2027-02-05-100100-ticket-comments-source-draft-uq.sql';
 const SOURCE_DRAFT_UQ = 'ticket_comments_source_draft_uq';
+const SOURCE_DRAFT_FK_VALIDATE_MIGRATION = '2027-02-05-100200-ticket-comments-source-draft-fk-validate.sql';
+const SOURCE_DRAFT_FK = 'ticket_comments_source_draft_fk';
 const T = 60_000;
 const uniqueSuffix = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const sys = <R>(fn: () => Promise<R>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
@@ -356,6 +358,57 @@ describe('ticket_comments_source_draft_uq (CONCURRENTLY, @no-transaction)', () =
         await admin().execute(sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${SOURCE_DRAFT_UQ}`));
         await applyIndexFile();
       }
+    }
+  }, T);
+});
+
+describe('ticket_comments_source_draft_fk (added NOT VALID, validated in its own transaction)', () => {
+  const fkState = async () =>
+    q<{ oid: number; convalidated: boolean; condeferrable: boolean; confdeltype: string; def: string }>(sql`
+      SELECT oid::int AS oid, convalidated, condeferrable, confdeltype::text AS confdeltype,
+             pg_get_constraintdef(oid) AS def
+        FROM pg_constraint
+       WHERE conrelid = 'public.ticket_comments'::regclass AND conname = ${SOURCE_DRAFT_FK}`);
+
+  /** Leave the FK as a fresh migrate does, whatever a test did to it. */
+  const restoreFk = async () => {
+    const rows = await fkState();
+    if (rows.length === 0) await replayMigration(MIGRATION);
+    if (!(await fkState())[0]?.convalidated) {
+      await admin().execute(sql.raw(`ALTER TABLE public.ticket_comments VALIDATE CONSTRAINT ${SOURCE_DRAFT_FK}`));
+    }
+  };
+
+  it('ends validated after a migrate: single column to ticket_drafts(id), ON DELETE SET NULL, not deferrable', async () => {
+    const rows = await fkState();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.convalidated).toBe(true);
+    expect(rows[0]!.def).toBe('FOREIGN KEY (source_draft_id) REFERENCES ticket_drafts(id) ON DELETE SET NULL');
+    expect(rows[0]!.confdeltype).toBe('n');
+    expect(rows[0]!.condeferrable).toBe(false);
+  }, T);
+
+  it('re-applying the column migration leaves the validated FK in place (not dropped and re-added)', async () => {
+    const before = await fkState();
+    expect(before[0]!.convalidated).toBe(true);
+    await replayMigration(MIGRATION);
+    const after = await fkState();
+    expect(after).toHaveLength(1);
+    expect(after[0]!.oid).toBe(before[0]!.oid);
+    expect(after[0]!.convalidated).toBe(true);
+  }, T);
+
+  it('the validate migration turns a NOT VALID FK into a validated one', async () => {
+    try {
+      const [{ def }] = await fkState() as [{ def: string }];
+      await admin().execute(sql.raw(`ALTER TABLE public.ticket_comments DROP CONSTRAINT ${SOURCE_DRAFT_FK}`));
+      await admin().execute(sql.raw(`ALTER TABLE public.ticket_comments ADD CONSTRAINT ${SOURCE_DRAFT_FK} ${def} NOT VALID`));
+      expect((await fkState()).map((r) => r.convalidated)).toEqual([false]);
+
+      await replayMigration(SOURCE_DRAFT_FK_VALIDATE_MIGRATION);
+      expect((await fkState()).map((r) => r.convalidated)).toEqual([true]);
+    } finally {
+      await restoreFk();
     }
   }, T);
 });

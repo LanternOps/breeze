@@ -16,6 +16,8 @@ const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const COLUMNS = '2027-02-05-100000-ticket-draft-outcomes.sql';
 const MIGRATION = '2027-02-05-100100-ticket-comments-source-draft-uq.sql';
 const INDEX = 'ticket_comments_source_draft_uq';
+const FK_VALIDATE = '2027-02-05-100200-ticket-comments-source-draft-fk-validate.sql';
+const FK = 'ticket_comments_source_draft_fk';
 // The newest migration on this branch's base. (origin/main has since gained
 // 2027-02-03-110000-*; this file still sorts after it, and the pre-push
 // naming hook re-checks against origin/main.)
@@ -52,7 +54,7 @@ describe('ticket_comments_source_draft_uq migration (#4176 W01)', () => {
     expect(sql.split('\n')[0]).toMatch(/^\s*--\s*@no-transaction\b/);
   });
 
-  it('contains the index only — no DML, no scope elevation, no inner BEGIN/COMMIT', () => {
+  it('contains no DML, no scope elevation and no inner BEGIN/COMMIT', () => {
     const statements = readStatements(MIGRATION);
     expect(statements).not.toMatch(/\b(INSERT|UPDATE|DELETE|MERGE)\b/i);
     expect(statements).not.toMatch(/\bset_config\s*\(/i);
@@ -78,5 +80,37 @@ describe('ticket_comments_source_draft_uq migration (#4176 W01)', () => {
     const statements = readStatements(COLUMNS);
     expect(statements).not.toMatch(new RegExp(`\\b${INDEX}\\b`));
     expect(statements).not.toMatch(/CREATE\s+(UNIQUE\s+)?INDEX[^;]*\bON\s+(public\.)?ticket_comments\b/i);
+  });
+});
+
+describe('ticket_comments_source_draft_fk: added NOT VALID, validated in its own file (#4176 W01)', () => {
+  it('the column migration adds the FK NOT VALID, only when it is missing, and never drops it', () => {
+    const statements = readStatements(COLUMNS).replace(/\s+/g, ' ');
+    // A DROP + ADD would turn an already validated FK back into a NOT VALID
+    // one on every re-run.
+    expect(statements).not.toMatch(new RegExp(`DROP CONSTRAINT (IF EXISTS )?${FK}\\b`, 'i'));
+    expect(statements).toMatch(
+      new RegExp(
+        `IF NOT EXISTS \\( SELECT 1 FROM pg_constraint WHERE conname = '${FK}' AND conrelid = 'public\\.ticket_comments'::regclass \\) THEN ` +
+          `ALTER TABLE public\\.ticket_comments ADD CONSTRAINT ${FK} FOREIGN KEY \\(source_draft_id\\) ` +
+          `REFERENCES public\\.ticket_drafts \\(id\\) ON DELETE SET NULL NOT VALID; END IF;`,
+      ),
+    );
+  });
+
+  it('a later transactional file validates it, and does nothing else', () => {
+    const files = listMigrationFilenames();
+    expect(files).toContain(FK_VALIDATE);
+    expect(files.indexOf(FK_VALIDATE)).toBeGreaterThan(files.indexOf(COLUMNS));
+    expect(files.indexOf(FK_VALIDATE)).toBeGreaterThan(files.indexOf(MIGRATION));
+
+    const raw = readFileSync(path.join(MIGRATIONS_DIR, FK_VALIDATE), 'utf8');
+    // Transactional on purpose: replayMigration (integration) re-applies this
+    // file after replaying the column migration, and refuses @no-transaction files.
+    expect(raw).not.toMatch(/^\s*--\s*@no-transaction\b/m);
+    const statements = readStatements(FK_VALIDATE).replace(/\s+/g, ' ').trim();
+    expect(statements).toBe(
+      `SELECT set_config('breeze.scope', 'system', true); ALTER TABLE public.ticket_comments VALIDATE CONSTRAINT ${FK};`,
+    );
   });
 });
