@@ -411,7 +411,7 @@ Use the same `-f` options and profiles you normally deploy for validation, pull,
 
 | Change | Required action |
 |---|---|
-| New `api` mapping `DB_REQUEST_STATEMENT_TIMEOUT_MS` (`${VAR:-}`, unset = `60000`) in both Compose files. A database statement in a user-facing API request (staff, API key, OAuth/MCP, portal) that runs longer than this is cancelled, and the request is answered `503` with code `DB_STATEMENT_TIMEOUT`. Background jobs and device check-ins are not affected. | Nothing. If you rely on a request that legitimately runs a single statement for more than 60 s, raise it, or set `0` to turn the limit off. See [Environment Variables](/deploy/environment/). |
+| New `api` mapping `DB_REQUEST_STATEMENT_TIMEOUT_MS` (`${VAR:-}`, unset = `60000`) in both Compose files. A database statement in a user-facing API request (web app sessions, API keys, OAuth and MCP connections, partner service principals, the partner API (read requests), the client AI, the Office add-ins and the customer portal) that runs longer than this is cancelled, and the request is answered `503` with code `DB_STATEMENT_TIMEOUT`. Background jobs and device check-ins are not affected. | Nothing. If you rely on a request that legitimately runs a single statement for more than 60 s, raise it, or set `0` to turn the limit off. See [Environment Variables](/deploy/environment/). |
 
 ### v0.131.0 — MCP tool list default, learned networks and groundwork switches mapped
 

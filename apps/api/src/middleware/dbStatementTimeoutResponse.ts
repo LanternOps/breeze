@@ -1,8 +1,11 @@
 /**
- * A request statement cancelled by the request transaction's
- * `statement_timeout` (`DB_REQUEST_STATEMENT_TIMEOUT_MS`, applied by
- * `withRequestDbAccessContext`) answered as 503 `DB_STATEMENT_TIMEOUT`, not as
- * an unexplained 500.
+ * A request statement cancelled by a statement timeout answered as 503
+ * `DB_STATEMENT_TIMEOUT`, not as an unexplained 500. The timeout is either the
+ * request transaction's default limit (`DB_REQUEST_STATEMENT_TIMEOUT_MS`,
+ * applied by `withRequestDbAccessContext` / `withResolvedRequestDbAccessContext`)
+ * or a shorter limit a route set itself for one statement
+ * (`set_config('statement_timeout', …, true)`); Postgres reports both the same
+ * way, so both are mapped here.
  *
  * No Retry-After: the same request would most likely run just as long again.
  * Not reported to Sentry: `breeze_db_statement_timeout_responses_total` and
@@ -24,8 +27,8 @@ export function dbStatementTimeoutResponse(err: unknown, c: Context): Response |
   c.set('rejectReason', 'db_statement_timeout');
   c.header('Cache-Control', 'no-store');
   console.warn(
-    `[db-statement-timeout] ${c.req.method} ${safeMatchedRouteLabel(c)}: a statement ran past the request `
-      + 'statement limit (DB_REQUEST_STATEMENT_TIMEOUT_MS) and was cancelled; answered 503',
+    `[db-statement-timeout] ${c.req.method} ${safeMatchedRouteLabel(c)}: a statement timeout cancelled a statement `
+      + '(the request limit DB_REQUEST_STATEMENT_TIMEOUT_MS, or a shorter limit the route set itself); answered 503',
   );
   return c.json({ error: 'The request took too long to complete', code: 'DB_STATEMENT_TIMEOUT' }, 503);
 }

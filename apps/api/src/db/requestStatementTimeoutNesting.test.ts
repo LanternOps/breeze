@@ -78,6 +78,15 @@ describe('withDbAccessContext statementTimeoutMs while a context is held', { tim
     expect(transactionCalls).toHaveLength(1);
   });
 
+  it('withResolvedRequestDbAccessContext nested inside a held context joins it, as withResolvedDbAccessContext does', async () => {
+    const db = await import('./index');
+    const value = await db.withDbAccessContext(OUTER, () =>
+      db.withResolvedRequestDbAccessContext(async () => ({ context: INNER, value: 7 }), async (v) => v * 2),
+    );
+    expect(value).toBe(14);
+    expect(transactionCalls).toHaveLength(1);
+  });
+
   it('an isolationLevel nested inside a held context still throws the nesting error', async () => {
     const db = await import('./index');
     await expect(

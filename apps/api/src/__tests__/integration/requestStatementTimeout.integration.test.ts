@@ -7,6 +7,8 @@
  * savepoints), a statement that runs longer is cancelled with an error
  * `isStatementTimeoutError` recognises, and the limit is transaction-local, so
  * it never leaks onto the pooled connection for the next, unbounded, user.
+ * `withResolvedRequestDbAccessContext` carries it through the resolve phase
+ * and the narrowed work alike.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -17,6 +19,7 @@ import {
   withDbAccessContext,
   withDbTransaction,
   withRequestDbAccessContext,
+  withResolvedRequestDbAccessContext,
   withSystemDbAccessContext,
 } from '../../db';
 import { isStatementTimeoutError } from '../../db/requestStatementTimeout';
@@ -98,5 +101,33 @@ describeIf('request statement limit (live database)', () => {
   it('withRequestDbAccessContext with DB_REQUEST_STATEMENT_TIMEOUT_MS=0 leaves it unbounded', async () => {
     process.env[KNOB] = '0';
     expect((await withRequestDbAccessContext(ctx(), readSetting)).value).toBe('0');
+  });
+
+  it('withResolvedRequestDbAccessContext applies the limit to the resolve phase and to the narrowed work', async () => {
+    process.env[KNOB] = '2000';
+    let inResolve = '';
+    const inFn = await withResolvedRequestDbAccessContext(
+      async () => {
+        inResolve = (await readSetting()).value;
+        return { context: ctx(), value: null };
+      },
+      async () => (await readSetting()).value,
+    );
+    expect(inResolve).toBe('2s');
+    expect(inFn).toBe('2s');
+  });
+
+  it('withResolvedRequestDbAccessContext with DB_REQUEST_STATEMENT_TIMEOUT_MS=0 leaves both phases unbounded', async () => {
+    process.env[KNOB] = '0';
+    let inResolve = '';
+    const inFn = await withResolvedRequestDbAccessContext(
+      async () => {
+        inResolve = (await readSetting()).value;
+        return { context: ctx(), value: null };
+      },
+      async () => (await readSetting()).value,
+    );
+    expect(inResolve).toBe('0');
+    expect(inFn).toBe('0');
   });
 });

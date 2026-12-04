@@ -70,6 +70,17 @@ describe('dbStatementTimeoutResponse', () => {
     expect(line).not.toContain('0b9c2f7e');
     expect(line).not.toContain(SQL_TEXT);
     expect(warn.mock.calls[0]).toHaveLength(1);
+    // A cancellation can come from the request limit or from a shorter limit a
+    // route set itself; the line names both instead of blaming only the knob.
+    expect(line).toContain('DB_REQUEST_STATEMENT_TIMEOUT_MS');
+    expect(line).toContain('shorter limit');
+  });
+
+  it('the metric help text covers the request limit and a shorter route-set limit', () => {
+    const metric = metricsRegistry.getSingleMetric(METRIC) as unknown as { help: string } | undefined;
+    expect(metric).toBeDefined();
+    expect(metric!.help).toContain('DB_REQUEST_STATEMENT_TIMEOUT_MS');
+    expect(metric!.help).toContain('shorter limit');
   });
 
   it('returns null for a statement cancelled by request, an unrelated Postgres error, or a plain error', async () => {

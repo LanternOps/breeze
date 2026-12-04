@@ -4,10 +4,13 @@
  * PostgreSQL's own default is no `statement_timeout`, so a single SQL statement
  * inside a request transaction (or one waiting on a lock) could otherwise keep
  * its pooled connection long after the client has given up. The middlewares
- * that wrap a whole user-facing
- * request in one transaction (`withRequestDbAccessContext` in `./index`) apply
- * this limit transaction-locally in the RLS prologue, so a statement that runs
- * longer than it is cancelled by Postgres and the connection is returned.
+ * that wrap a whole user-facing request in one transaction
+ * (`withRequestDbAccessContext` / `withResolvedRequestDbAccessContext` in
+ * `./index`) apply this limit transaction-locally in the RLS prologue, so a
+ * statement that runs longer than it is cancelled by Postgres and the
+ * connection is returned. Those requests are: web app sessions, API keys, OAuth
+ * and MCP connections, partner service principals, the partner API (read
+ * requests), the client AI, the Office add-ins and the customer portal.
  *
  * Background jobs, device check-ins and `withSystemDbAccessContext` are not
  * bounded by it.

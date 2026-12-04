@@ -57,7 +57,7 @@ vi.mock('drizzle-orm', async (importOriginal) => ({
 }));
 
 import type { Context } from 'hono';
-import { db, withRequestDbAccessContext } from '../db';
+import { db, withDbAccessContext, withRequestDbAccessContext } from '../db';
 import { getRedis, rateLimiter } from '../services';
 import { getActiveOrgTenant } from '../services/tenantStatus';
 import { authorizeHumanApiKeyCreator, authorizeServicePrincipalKey } from '../services/apiKeyAuthorization';
@@ -1238,6 +1238,8 @@ describe('apiKeyAuth middleware — MCP tenant-tool-call self-managed context', 
 
     expect(next).toHaveBeenCalled();
     expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+    // No ambient request transaction of either kind.
+    expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
   });
 
   it('still wraps the ambient context for an ordinary request (flag unset)', async () => {

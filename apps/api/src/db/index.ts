@@ -1012,8 +1012,10 @@ export async function withDbAccessContext<T>(
  * hold a pooled connection indefinitely.
  *
  * For the middlewares that wrap a whole user-facing request in one
- * transaction (staff session, API key, OAuth/MCP bearer, partner service
- * principal, client AI, Office add-in, portal). Background jobs, device
+ * transaction: web app sessions, API keys, OAuth and MCP connections, partner
+ * service principals, the client AI, the Office add-ins and the customer
+ * portal (the partner API's read requests use
+ * `withResolvedRequestDbAccessContext`). Background jobs, device
  * check-ins and `withSystemDbAccessContext` are deliberately not bounded by
  * it. A route that needs a longer limit for one statement can raise it locally
  * with `set_config('statement_timeout', …, true)` inside its transaction.
@@ -1071,8 +1073,16 @@ export async function withSystemDbAccessContext<T>(fn: () => Promise<T>, label?:
 export async function withResolvedDbAccessContext<T, R>(
   resolve: () => Promise<{ context: DbAccessContext; value: R }>,
   fn: (value: R) => Promise<T>,
+  options?: { statementTimeoutMs?: number },
 ): Promise<T> {
-  return withSystemDbAccessContext(async () => {
+  // `statementTimeoutMs` rides in the FIRST prologue, the system-scope one
+  // that opens the transaction, so it covers `resolve` as well as `fn`. The
+  // narrowing prologue below never carries it. Ignored when a context is
+  // already held (this then joins it, as before).
+  const openOptions = options?.statementTimeoutMs !== undefined
+    ? { statementTimeoutMs: options.statementTimeoutMs }
+    : undefined;
+  return withDbAccessContext(systemDbAccessContext(), async () => {
     const resolved = await resolve();
     const activeDb = getCurrentDb();
     // A SECOND prologue, on the connection the system-scope transaction already
@@ -1087,7 +1097,28 @@ export async function withResolvedDbAccessContext<T, R>(
       },
     );
     return dbContextMetaStorage.run(resolved.context, () => fn(resolved.value));
-  });
+  }, openOptions);
+}
+
+/**
+ * `withResolvedDbAccessContext` with the default per-statement limit for
+ * user-facing requests (`DB_REQUEST_STATEMENT_TIMEOUT_MS`, default 60 s, `0` =
+ * off), so a request statement that runs longer than the limit is cancelled
+ * and cannot hold a pooled connection indefinitely. The limit covers the
+ * resolve phase and the narrowed request work alike.
+ *
+ * For the partner API's read requests, which resolve their allowlist in the
+ * same transaction as the request work. Background jobs and
+ * `withSystemDbAccessContext` are deliberately not bounded by it. A route that
+ * needs a longer limit for one statement can raise it locally with
+ * `set_config('statement_timeout', …, true)` inside its transaction. Joining an
+ * already-held context leaves that context's limit as it is.
+ */
+export function withResolvedRequestDbAccessContext<T, R>(
+  resolve: () => Promise<{ context: DbAccessContext; value: R }>,
+  fn: (value: R) => Promise<T>,
+): Promise<T> {
+  return withResolvedDbAccessContext(resolve, fn, { statementTimeoutMs: getDbRequestStatementTimeoutMs() });
 }
 
 /**

@@ -419,6 +419,63 @@ describe('#8052 single-statement RLS prologue', { timeout: 30_000 }, () => {
       expect(issued[0]!.sql).toBe(BASE_PROLOGUE_SQL);
     });
 
+    const RESOLVED = async () => ({ context: ORG_CONTEXT, value: 1 });
+    const statementTimeoutCount = (statement: Rendered): number =>
+      statement.sql.split("set_config('statement_timeout'").length - 1;
+
+    it('withResolvedDbAccessContext without the option: both prologues unchanged', async () => {
+      const issued = captureTx();
+      const { withResolvedDbAccessContext } = await loadDb();
+      await withResolvedDbAccessContext(RESOLVED, async () => 'ok');
+
+      expect(issued).toHaveLength(2);
+      expect(issued[0]!.sql).toBe(BASE_PROLOGUE_SQL);
+      expect(issued[1]!.sql).toBe(BASE_PROLOGUE_SQL);
+      expect(issued[1]!.params).toEqual(BASE_PARAMS);
+      expect(transactionConfigs).toEqual([undefined]);
+    });
+
+    it('withResolvedDbAccessContext with the option: the limit is in the FIRST (opening) prologue only', async () => {
+      const issued = captureTx();
+      const { withResolvedDbAccessContext } = await loadDb();
+      await withResolvedDbAccessContext(RESOLVED, async () => 'ok', { statementTimeoutMs: 60_000 });
+
+      expect(issued).toHaveLength(2);
+      expect(issued[0]!.sql.startsWith(WEDGED_BACKEND_PROLOGUE_QUERY_PREFIX)).toBe(true);
+      expect(issued[0]!.sql).toBe(`${BASE_PROLOGUE_SQL}, set_config('statement_timeout', $8, true)`);
+      expect(issued[0]!.params.at(-1)).toBe('60000');
+      expect(issued[0]!.params[0]).toBe('system');
+      expect(statementTimeoutCount(issued[0]!)).toBe(1);
+      // The narrowing prologue stays exactly as it was.
+      expect(statementTimeoutCount(issued[1]!)).toBe(0);
+      expect(issued[1]!.sql).toBe(BASE_PROLOGUE_SQL);
+      expect(issued[1]!.params).toEqual(BASE_PARAMS);
+      expect(transactionConfigs).toEqual([undefined]);
+    });
+
+    it('withResolvedRequestDbAccessContext applies DB_REQUEST_STATEMENT_TIMEOUT_MS to the opening prologue', async () => {
+      process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '45000';
+      const issued = captureTx();
+      const { withResolvedRequestDbAccessContext } = await loadDb();
+      await withResolvedRequestDbAccessContext(RESOLVED, async () => 'ok');
+
+      expect(issued).toHaveLength(2);
+      expect(issued[0]!.params.at(-1)).toBe('45000');
+      expect(statementTimeoutCount(issued[0]!)).toBe(1);
+      expect(statementTimeoutCount(issued[1]!)).toBe(0);
+    });
+
+    it('withResolvedRequestDbAccessContext with DB_REQUEST_STATEMENT_TIMEOUT_MS=0 leaves both prologues unchanged', async () => {
+      process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '0';
+      const issued = captureTx();
+      const { withResolvedRequestDbAccessContext } = await loadDb();
+      await withResolvedRequestDbAccessContext(RESOLVED, async () => 'ok');
+
+      expect(issued).toHaveLength(2);
+      expect(issued[0]!.sql).toBe(BASE_PROLOGUE_SQL);
+      expect(issued[1]!.sql).toBe(BASE_PROLOGUE_SQL);
+    });
+
     it('the isolation-level transaction options are passed through unchanged, and the limit is not', async () => {
       const issued = captureTx();
       const { withDbAccessContext } = await loadDb();

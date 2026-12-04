@@ -139,7 +139,7 @@ import { Hono } from 'hono';
 import { authMiddleware, computeAccessibleOrgIds, requireScope, requirePermission, requireMfa, requireInteractiveSession, requireOrg, requirePartner, requireOrgAccess, requireSiteAccess, resolveOrgAccess, isMfaEnrollmentExemptPath, AuthContext, hasSatisfiedMfa } from './auth';
 import { verifyToken } from '../services/jwt';
 import { isTokenIssuedBeforePasswordChange, isUserTokenRevoked } from '../services/tokenRevocation';
-import { db, withRequestDbAccessContext } from '../db';
+import { db, withDbAccessContext, withRequestDbAccessContext } from '../db';
 import { userRateLimit } from './userRateLimit';
 import { getUserPermissions, hasPermission, canAccessOrg, canAccessSite } from '../services/permissions';
 import { assertActiveTenantContext, TenantInactiveError } from '../services/tenantStatus';
@@ -445,6 +445,7 @@ describe('authMiddleware', () => {
       vi.mocked(verifyToken).mockResolvedValue(basePayload);
       mockUserSelect([activeUser]);
       vi.mocked(withRequestDbAccessContext).mockClear();
+      vi.mocked(withDbAccessContext).mockClear();
       rateLimitMocks.rateLimiter.mockResolvedValue({ allowed: false, remaining: 0, resetAt: new Date() });
 
       const res = await app.request('/limited', { method: 'POST', headers: { Authorization: 'Bearer token' } });
@@ -452,6 +453,8 @@ describe('authMiddleware', () => {
       expect(res.status).toBe(429);
       expect(runs()).toBe(0);
       expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+      // Neither request-transaction opener ran.
+      expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
     });
   });
 
@@ -499,6 +502,8 @@ describe('authMiddleware', () => {
     const body = await res.json();
     expect(body.code).toBe('ip_not_allowed');
     expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+    // Neither request-transaction opener ran.
+    expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
   });
 
   it('keeps self-managed handlers outside the request database context', async () => {
@@ -522,6 +527,8 @@ describe('authMiddleware', () => {
     expect(handlerCalled).toBe(true);
     expect(ipGuardMocks.ipAllowlistGuard).toHaveBeenCalledOnce();
     expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+    // Neither request-transaction opener ran.
+    expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
   });
 
   it('uses the live owning partner for an organization token whose authorization partnerId is null', async () => {
