@@ -1408,8 +1408,9 @@ export async function buildSystemPrompt(
               }
               // The reader returns the newest notes; say how many older ones it
               // left out (#11986). A number computed here, never note text.
+              // First, so the block's size cap cuts the oldest notes, never this line.
               const olderLine = olderDeviceNotesLine(olderCount);
-              if (olderLine) lines.push(olderLine);
+              if (olderLine) lines.unshift(olderLine);
               const memoryBlock = wrapUntrustedData('device_memory', lines.join('\n'), memoryFlags);
               if (memoryFlags.length > 0) {
                 // Same rationale as the page-context flags above: the content is

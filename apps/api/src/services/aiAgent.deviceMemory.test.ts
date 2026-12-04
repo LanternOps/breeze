@@ -237,6 +237,17 @@ describe('buildSystemPrompt device memory — notes the reader left out', () => 
     expect(line).toBeLessThan(prompt.indexOf('</untrusted_data>'));
   });
 
+  it('keeps the older-notes line when the notes fill the block past its cap', async () => {
+    selectMock.mockReturnValueOnce(devSelect([{ orgId: 'org-111', siteId: null }]));
+    const big = Array.from({ length: 100 }, () => ({ contextType: 'quirk', summary: 'B'.repeat(255), details: { text: 'c'.repeat(1_500) } }));
+    getActiveDeviceContextMock.mockResolvedValueOnce({ entries: big, olderCount: 30 });
+
+    const prompt = await buildSystemPrompt(baseAuth, devicePageContext);
+
+    expect(prompt).toContain('[truncated]');
+    expect(prompt).toContain('…and 30 older notes not shown.');
+  });
+
   it('says nothing about older notes when none were left out', async () => {
     selectMock.mockReturnValueOnce(devSelect([{ orgId: 'org-111', siteId: null }]));
     getActiveDeviceContextMock.mockResolvedValueOnce({ entries: notes(5), olderCount: 0 });

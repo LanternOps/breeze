@@ -718,9 +718,10 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
       });
 
       // The reader returns the newest notes; say how many older ones it left
-      // out (#11986). A number computed here, never note text.
+      // out (#11986). A number computed here, never note text. First, so the
+      // block's size cap cuts the oldest notes, never this line.
       const olderLine = olderDeviceNotesLine(olderCount);
-      if (olderLine) formatted.push(olderLine);
+      if (olderLine) formatted.unshift(olderLine);
       const block = wrapUntrustedData('device_memory', formatted.join('\n\n---\n\n'), memoryFlags);
       if (memoryFlags.length > 0) {
         console.warn(

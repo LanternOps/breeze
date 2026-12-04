@@ -279,6 +279,18 @@ describe('get_device_context — notes the reader left out', () => {
     expect(line).toBeLessThan(out.indexOf('</untrusted_data>'));
   });
 
+  it('keeps the older-notes line when the notes fill the block past its cap', async () => {
+    getActive.mockResolvedValue(page(
+      Array.from({ length: 100 }, (_, i) => entry({ id: `ctx-${i}`, summary: 'B'.repeat(1_500) })),
+      30,
+    ));
+
+    const out = await handlerFor('get_device_context')({ deviceId: 'd1' }, makeAuth());
+
+    expect(out).toContain('[truncated]');
+    expect(out).toContain('…and 30 older notes not shown.');
+  });
+
   it('uses the singular for one older note', async () => {
     getActive.mockResolvedValue(page(hundred(), 1));
 
