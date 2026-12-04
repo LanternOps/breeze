@@ -816,6 +816,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'tickets/bulk.ts': { tools: ['manage_tickets'] }, // W06 (#6776): bulk_update (assign/status/priority); bulk delete deliberately not exposed
   'tickets/checklist.ts': { tools: ['manage_ticket_checklist', 'manage_tickets'] },
   'tickets/links.ts': { tools: ['manage_tickets'] },
+  'tickets/aiWork.ts': { exempt: 'human_only_verification', note: 'The Diagnose button (#4176 W04): an interactive session only, because a press is a technician\'s attestation of the linked device (it confirms the device, then starts a ticket_work run). No AI tool may start one; the run and its notes are readable through get_ai_agent_run and manage_tickets get.' },
   'tickets/deviceLink.ts': { exempt: 'human_only_verification', note: 'A technician vouching for the device linked to a ticket (#4176 W03, W00 C5): an interactive session only; the confirmation is what lets an AI work run reach that device, so no AI tool may write it. The provenance itself is readable through manage_tickets get.' },
   'tickets/merge.ts': { tools: ['manage_tickets'] },
   'tickets/emailWebhook.ts': { exempt: 'inbound_integration', note: 'Inbound ticket email delivery callback.' },
