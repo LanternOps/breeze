@@ -276,9 +276,20 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 	// uploaded. Refuse up front when the staging volume cannot hold it,
 	// instead of failing after a multi-GB export.
 	est, estErr := estimateHypervExport(ctx, p.VMName)
+	if ctx.Err() != nil {
+		// A stop during the estimate is a stop, not a size it could not read.
+		if estErr != nil {
+			slog.Info("hyperv: backup stopped during the size estimate", "vm", p.VMName, "error", estErr.Error())
+		}
+		return fail(fmt.Sprintf("backup stopped: the Hyper-V export of VM %q was cancelled before it started", p.VMName))
+	}
 	preflightWarnings, err := preflightHypervExport(p.VMName, est.Bytes, estErr, hypervStagingBase(mgr))
 	if err != nil {
 		return fail(err.Error())
+	}
+	if w := hypervPassThroughWarning(p.VMName, est.PassThroughDisks); w != "" {
+		slog.Warn("hyperv: " + w)
+		preflightWarnings = append(preflightWarnings, w)
 	}
 
 	// Every return below — export failure, upload failure, manifest failure

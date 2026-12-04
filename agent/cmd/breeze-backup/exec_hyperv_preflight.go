@@ -207,9 +207,18 @@ func refuseUnknownSizeOnSystemVolume(operation, stagingBase string, sizeErr erro
 // preflightHypervExport refuses an export of estimate bytes that cannot fit in
 // stagingBase. When the size could not be estimated (estimateErr) it refuses
 // on the system volume and elsewhere lets the export run with a warning.
+//
+// A VM the estimate could not use — none or several with that name, or no
+// virtual hard disk files — fails with its own message on every volume: it is
+// a fact about the VM, not a space problem, and no staging setting fixes it.
 func preflightHypervExport(vmName string, estimate int64, estimateErr error, stagingBase string) ([]string, error) {
 	operation := fmt.Sprintf("the Hyper-V export of VM %q", vmName)
 	if estimateErr != nil {
+		if isHypervVMFact(estimateErr) {
+			return nil, fmt.Errorf("cannot back up VM %q: %s", vmName, firstMeaningfulLine(estimateErr.Error()))
+		}
+		slog.Warn("hyperv: cannot estimate export size", "vm", vmName, "error", estimateErr.Error())
+		estimateErr = errors.New(firstMeaningfulLine(estimateErr.Error()))
 		if err := refuseUnknownSizeOnSystemVolume(operation, stagingBase, estimateErr); err != nil {
 			return nil, err
 		}
@@ -223,6 +232,46 @@ func preflightHypervExport(vmName string, estimate int64, estimateErr error, sta
 		what:    fmt.Sprintf("%s VM export", formatGiB(estimate)),
 		staging: true,
 	}})
+}
+
+// isHypervVMFact reports whether an estimate failure is a fact about the VM
+// (hyperv.ErrVMNotFound, ErrVMAmbiguous, ErrVMNoVirtualDisks) rather than a
+// failure to measure it.
+func isHypervVMFact(err error) bool {
+	return errors.Is(err, hyperv.ErrVMNotFound) || errors.Is(err, hyperv.ErrVMAmbiguous) || errors.Is(err, hyperv.ErrVMNoVirtualDisks)
+}
+
+// firstMeaningfulLine reduces a PowerShell failure to one line: its first
+// non-blank line, joined with the next one when it only introduces it
+// ("...: exit status 1:"). PowerShell's position and category lines ("At
+// line:", "+ ...") and a CLIXML header are skipped.
+func firstMeaningfulLine(msg string) string {
+	var kept []string
+	for line := range strings.SplitSeq(msg, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#< CLIXML") || strings.HasPrefix(line, "At line:") ||
+			strings.HasPrefix(line, "At ") && strings.Contains(line, " char:") || strings.HasPrefix(line, "+") {
+			continue
+		}
+		kept = append(kept, line)
+		if !strings.HasSuffix(line, ":") || len(kept) == 2 {
+			break
+		}
+	}
+	return strings.Join(kept, " ")
+}
+
+// hypervPassThroughWarning tells the customer which of the VM's disks the
+// export leaves out, or is empty when there are none.
+func hypervPassThroughWarning(vmName string, n int) string {
+	switch {
+	case n <= 0:
+		return ""
+	case n == 1:
+		return fmt.Sprintf("VM %q has a pass-through disk, which a Hyper-V export does not copy: that disk is not in this backup", vmName)
+	default:
+		return fmt.Sprintf("VM %q has %d pass-through disks, which a Hyper-V export does not copy: those disks are not in this backup", vmName, n)
+	}
 }
 
 // preflightHypervRestore refuses a restore whose download (into stagingBase)

@@ -82,6 +82,8 @@ backup_staging_dir: 'D:\BreezeStaging'
 
 If it does not fit, the backup is refused before anything is written. The job fails with **Staging drive low on space**, and its message names the volume, how much the backup needs and how much is free. If Breeze cannot estimate the VM's size or read the volume's free space, the backup is refused when staging is on the system drive. On any other volume it runs, and the job records a warning that the check was skipped.
 
+Some VMs are refused whatever the staging volume, with a message about the VM rather than about space: no VM on the host has the backup's VM name (it was removed or renamed), more than one VM has that name, or the VM has no virtual hard disk files because its disks are all pass-through disks, which a Hyper-V export does not copy. Back up a pass-through-only VM from inside the guest instead. A VM with pass-through disks beside its virtual hard disks is backed up, and the job records a warning that the pass-through disks are not in the backup.
+
 **While the backup runs**, Breeze checks free space on the staging volume every 10 seconds, during the export and during the upload. Hyper-V reserves the full size of each virtual disk as soon as the export starts, so free space can drop by most of the VM's size at once. If free space falls below the larger of 5 GiB and 5% of the volume, Breeze:
 
 - stops the export in Hyper-V,

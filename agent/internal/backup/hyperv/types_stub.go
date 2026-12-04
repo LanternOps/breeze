@@ -10,10 +10,15 @@ import "errors"
 var (
 	ErrHyperVNotSupported = errors.New("hyperv: not supported on this platform")
 	ErrVMNotFound         = errors.New("hyperv: VM not found")
-	ErrExportFailed       = errors.New("hyperv: export operation failed")
-	ErrImportFailed       = errors.New("hyperv: import operation failed")
-	ErrCheckpointFailed   = errors.New("hyperv: checkpoint operation failed")
-	ErrPowerShellFailed   = errors.New("hyperv: powershell command failed")
+	// ErrVMAmbiguous: more than one VM has the name asked for.
+	ErrVMAmbiguous = errors.New("hyperv: VM name is ambiguous")
+	// ErrVMNoVirtualDisks: the VM has no virtual hard disk file for an
+	// export to copy (its disks are pass-through, or it has none).
+	ErrVMNoVirtualDisks = errors.New("hyperv: VM has no virtual hard disk files")
+	ErrExportFailed     = errors.New("hyperv: export operation failed")
+	ErrImportFailed     = errors.New("hyperv: import operation failed")
+	ErrCheckpointFailed = errors.New("hyperv: checkpoint operation failed")
+	ErrPowerShellFailed = errors.New("hyperv: powershell command failed")
 )
 
 // HyperVVM describes a discovered Hyper-V virtual machine.
