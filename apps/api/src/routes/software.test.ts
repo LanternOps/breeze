@@ -3745,6 +3745,145 @@ describe('software routes', () => {
     });
   });
 
+  // #13163 — configuration (and the body) were plain objects that stripped
+  // unknown keys. The route refuses scheduleType 'scheduled' and
+  // 'maintenance_window', but a request carrying configuration.scheduledAt or
+  // maintenanceWindowId with no scheduleType passed validation with those keys
+  // removed and deployed at once: a client that meant "later" got "now", 201.
+  describe('POST /software/deploy refuses keys it does not read (#13163)', () => {
+    const SOFTWARE_ID = '11111111-1111-4111-8111-111111111111';
+    const DEVICE_A = '22222222-2222-4222-8222-222222222222';
+    const VERSION_ID = '55555555-5555-4555-8555-555555555555';
+    const WINDOW_ID = '99999999-9999-4999-8999-999999999999';
+    const LATER = '2027-01-01T09:00:00.000Z';
+
+    const catalogRow = { id: SOFTWARE_ID, orgId: 'org-123', name: 'TestApp', integrationProvider: null };
+    const versionRow = { id: VERSION_ID, catalogId: SOFTWARE_ID, version: '1.2.3' };
+    const valid = { softwareId: SOFTWARE_ID, version: '1.2.3', targets: { deviceIds: [DEVICE_A] } };
+
+    const deploy = (body: Record<string, unknown>) =>
+      app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(body),
+      });
+
+    beforeEach(() => {
+      // Catalog item, version and target all resolve, so a request that got
+      // past validation would be created and dispatched (as it was before).
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([DEVICE_A]);
+      createDeploymentMock.mockResolvedValue({
+        deploymentId: 'dep-strict',
+        deployment: { id: 'dep-strict' },
+        status: 'pending',
+        dispatchedDeviceIds: [DEVICE_A],
+      });
+    });
+
+    afterEach(() => {
+      vi.mocked(resolveDeploymentTargets).mockReset();
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([]);
+      createDeploymentMock.mockReset();
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.select).mockImplementation((() => chainMock([])) as never);
+    });
+
+    it('refuses configuration.scheduledAt without scheduleType, naming the key, and deploys nothing', async () => {
+      const res = await deploy({ ...valid, configuration: { scheduledAt: LATER } });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(
+        'configuration: scheduledAt not supported — this endpoint deploys immediately and reads only configuration.scheduleType; use POST /software/deployments to schedule a deployment',
+      );
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses configuration.maintenanceWindowId the same way', async () => {
+      const res = await deploy({ ...valid, configuration: { maintenanceWindowId: WINDOW_ID } });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toMatch(/^configuration: maintenanceWindowId not supported/);
+      expect(body.error).toMatch(/POST \/software\/deployments/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses configuration.scheduledAt even beside scheduleType 'immediate'", async () => {
+      const res = await deploy({ ...valid, configuration: { scheduleType: 'immediate', scheduledAt: LATER } });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/^configuration: scheduledAt not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses a top-level scheduledAt beside valid fields, naming the key, and deploys nothing', async () => {
+      const res = await deploy({ ...valid, scheduledAt: LATER });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe(
+        'scheduledAt not supported — this endpoint reads softwareId, version, targets and configuration only; use POST /software/deployments for scheduled and other deployment options',
+      );
+      expect(body.details.formErrors).toEqual([body.error]);
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('names every unrecognised top-level key in one message', async () => {
+      const res = await deploy({ ...valid, scheduledAt: LATER, maintenanceWindowId: WINDOW_ID });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/^scheduledAt, maintenanceWindowId not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the default message for a configuration value that is not an object (the custom message is only for unknown keys)', async () => {
+      const res = await deploy({ ...valid, configuration: 'immediate' });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details.fieldErrors.configuration).toEqual([expect.stringMatching(/expected object/i)]);
+      expect(body.error).not.toMatch(/not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the default message for a body that is not an object', async () => {
+      const res = await deploy([valid] as unknown as Record<string, unknown>);
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toMatch(/expected object/i);
+      expect(body.error).not.toMatch(/not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the existing refusal for a non-immediate scheduleType unchanged', async () => {
+      const res = await deploy({ ...valid, configuration: { scheduleType: 'scheduled' } });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(
+        'configuration.scheduleType: Scheduled and maintenance-window deployments are not supported on this endpoint — use POST /software/deployments',
+      );
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no configuration', valid],
+      ["configuration.scheduleType 'immediate'", { ...valid, configuration: { scheduleType: 'immediate' } }],
+      ['an empty configuration', { ...valid, configuration: {} }],
+    ])('still deploys a request with %s (201)', async (_name, body) => {
+      const res = await deploy(body);
+
+      expect(res.status).toBe(201);
+      expect(createDeploymentMock).toHaveBeenCalledTimes(1);
+      expect(createDeploymentMock).toHaveBeenCalledWith(expect.objectContaining({ scheduleType: 'immediate' }));
+    });
+  });
+
   // -------------------------------------------------------------------------
   // Private software download origin policy (Wave 6 Task 4, security remediation)
   // -------------------------------------------------------------------------
