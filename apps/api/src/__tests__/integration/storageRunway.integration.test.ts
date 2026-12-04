@@ -14,6 +14,8 @@
  */
 import './setup';
 
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { StorageRunwayResponse, StorageRunwayRow } from '@breeze/shared';
@@ -276,5 +278,67 @@ describe('listStorageRunway', () => {
     await expect(call({ page: 1.5 })).rejects.toThrow();
     await expect(call({ today: '2026-12-3' })).rejects.toThrow();
     await expect(call({ withinDays: 45 as unknown as StorageRunwayWindow })).rejects.toThrow();
+  });
+});
+
+/**
+ * The web list's test fixture is this response, serialised. Ids are replaced
+ * by stable placeholders in order of first appearance; every other value is
+ * what the service returned. If the response shape or a value changes, this
+ * fails until the fixture is regenerated with `WRITE_RUNWAY_FIXTURE=1`, so the
+ * web test can never drift into agreeing with the component instead of the API.
+ */
+const WEB_FIXTURE = resolve(import.meta.dirname, '../../../../web/src/components/analytics/__fixtures__/storageRunwayResponse.json');
+
+function withPlaceholderIds(res: StorageRunwayResponse): unknown {
+  const seen = new Map<string, string>();
+  const counters: Record<string, number> = {};
+  const placeholder = (kind: string, id: string | null) => {
+    if (id === null) return null;
+    if (!seen.has(id)) {
+      counters[kind] = (counters[kind] ?? 0) + 1;
+      seen.set(id, `${kind}-${counters[kind]}`);
+    }
+    return seen.get(id)!;
+  };
+  return JSON.parse(JSON.stringify({
+    ...res,
+    data: res.data.map((r) => ({
+      ...r,
+      volumeId: placeholder('vol', r.volumeId),
+      deviceId: placeholder('dev', r.deviceId),
+      orgId: placeholder('org', r.orgId),
+      siteId: placeholder('site', r.siteId),
+    })),
+  }));
+}
+
+describe('the web fixture', () => {
+  runDb('is the serialised response of a real read', async () => {
+    const a = await seedOrg({ orgName: 'Org A' });
+    const b = await seedOrg({ orgName: 'Org B', partnerId: a.partnerId });
+    const srv = (await createDevice({ orgId: a.orgId, siteId: a.site1, hostname: 'srv-01' })).id;
+    await admin(sql`UPDATE devices SET display_name = 'SRV-01' WHERE id = ${srv}::uuid`);
+    const pc = (await createDevice({ orgId: a.orgId, siteId: a.site2, hostname: 'PC-07' })).id;
+    const nas = (await createDevice({ orgId: b.orgId, siteId: b.site1, hostname: 'NAS-01' })).id;
+
+    // Already past its date: "due now". A TB-sized volume.
+    await insertVolume({ orgId: a.orgId, deviceId: srv, mount: 'D:', state: 'growing', projected: '2026-12-01', earliest: null, pace: 4.75 * GiB, totalGiB: 1843.2, freeGiB: 12.5 });
+    // Inside 90 days, built partly on estimated history.
+    await insertVolume({ orgId: a.orgId, deviceId: pc, mount: 'C:', state: 'growing', projected: '2027-01-14', earliest: '2027-01-02', pace: 0.2 * GiB, totalGiB: 238, freeGiB: 8.4, estimated: true });
+    // Beyond 90 days, from an older run ("as of").
+    await insertVolume({ orgId: b.orgId, deviceId: nas, mount: '/volume1', state: 'growing', projected: '2027-04-20', earliest: '2027-03-01', pace: 7 * GiB, totalGiB: 8192, freeGiB: 921.6, computedFor: '2026-11-28' });
+    await insertVolume({ orgId: a.orgId, deviceId: pc, mount: 'E:', state: 'insufficient_history' });
+    await insertVolume({ orgId: b.orgId, deviceId: nas, mount: '/volume2', state: 'insufficient_history' });
+
+    const res = await run([inArray(deviceVolumes.orgId, [a.orgId, b.orgId])], 'all', 1, 25);
+    assertRunwayContract(res);
+    expect(res.data).toHaveLength(3);
+    const actual = withPlaceholderIds(res);
+    if (process.env.WRITE_RUNWAY_FIXTURE === '1') {
+      mkdirSync(dirname(WEB_FIXTURE), { recursive: true });
+      writeFileSync(WEB_FIXTURE, `${JSON.stringify(actual, null, 2)}\n`);
+    }
+    expect(actual).toEqual(JSON.parse(readFileSync(WEB_FIXTURE, 'utf8')));
   });
 });
