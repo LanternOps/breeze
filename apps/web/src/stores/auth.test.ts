@@ -33,6 +33,15 @@ import {
   ensureSessionPermissions,
 } from './auth';
 
+// The browser-binding bootstrap that runs before the first issuer POST of a
+// page (#13084) has its own suite (auth.bindingBootstrap.test.ts). Stubbed here
+// so these tests keep asserting on the issuer requests alone, whatever order
+// they run in.
+vi.mock('@/lib/authBinding', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/authBinding')>()),
+  ensureBrowserAuthBinding: vi.fn(async () => {}),
+}));
+
 vi.mock('@simplewebauthn/browser', () => ({
   startAuthentication: vi.fn(async () => ({ id: 'credential-1', response: {} })),
   startRegistration: vi.fn(async () => ({ id: 'credential-1', response: {} })),
