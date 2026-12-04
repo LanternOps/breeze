@@ -88,7 +88,8 @@ function byDay(a: ForecastPoint, b: ForecastPoint): number {
  * system-drive days (§6.5) are added only while the recorded days give fewer
  * than `MIN_WEEKLY_DIFFS` weekly differences, and only for days before the
  * first recorded day; a legacy day's space in use is today's capacity minus
- * its estimated free space.
+ * its estimated free space, and a legacy day that estimates more free space
+ * than today's capacity is dropped.
  */
 export function buildForecastInput(args: {
   recorded: ReadonlyArray<{ day: string; totalBytes: number; freeBytes: number }>;
@@ -106,6 +107,10 @@ export function buildForecastInput(args: {
     const firstRecorded = points.reduce<string | null>((min, p) => (min === null || p.day < min ? p.day : min), null);
     for (const l of args.legacy) {
       if (firstRecorded !== null && l.day >= firstRecorded) continue;
+      // More estimated free space than today's capacity (a smaller replacement
+      // disk, or an estimate that is off) would be negative space in use and
+      // bend the pace. Dropped, not clamped: a zero would read as an observation.
+      if (l.freeBytes > totalBytes) continue;
       points.push({ day: l.day, inUseBytes: totalBytes - l.freeBytes, estimated: true });
     }
   }

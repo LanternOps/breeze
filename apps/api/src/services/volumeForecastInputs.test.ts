@@ -189,6 +189,38 @@ describe('buildForecastInput (spec §6.5, §8.1)', () => {
     });
   });
 
+  it('drops a legacy day whose estimated free space exceeds today\'s capacity, rather than feeding negative in-use space', () => {
+    // The disk was replaced by a smaller one (or the estimate is off): 120 GiB free on a 100 GiB drive
+    // would read as −20 GiB in use. Dropped, not clamped: a zero would read as a real observation.
+    const fi = buildForecastInput({
+      recorded: [],
+      legacy: [
+        { day: '2026-11-01', freeBytes: 120 * GiB },
+        { day: '2026-11-02', freeBytes: 100 * GiB },   // exactly the capacity: 0 in use, kept
+        { day: '2026-11-03', freeBytes: 100 * GiB + 1 }, // one byte over: dropped
+        { day: '2026-11-04', freeBytes: 30 * GiB },
+      ],
+      totalBytes: 100 * GiB, freeBytes: 20 * GiB, today: TODAY,
+    });
+    expect(fi.points).toEqual([
+      { day: '2026-11-02', inUseBytes: 0, estimated: true },
+      { day: '2026-11-04', inUseBytes: 70 * GiB, estimated: true },
+    ]);
+    expect(fi.points.every((p) => p.inUseBytes >= 0)).toBe(true);
+  });
+
+  it('a smaller replacement disk does not bend the pace through negative legacy days', () => {
+    // 60 legacy days of a 500 GiB disk with 400+ GiB free, then a 238 GiB disk: every legacy day
+    // estimates more free space than today's capacity, so none joins the forecast.
+    const recorded = Array.from({ length: 5 }, (_, i) => ({
+      day: addDays(TODAY, -(5 - i)), totalBytes: 238 * GiB, freeBytes: (100 - i) * GiB,
+    }));
+    const legacy = Array.from({ length: 60 }, (_, i) => ({ day: addDays(TODAY, -(65 - i)), freeBytes: (450 - i) * GiB }));
+    const fi = buildForecastInput({ recorded, legacy, totalBytes: 238 * GiB, freeBytes: 95 * GiB, today: TODAY });
+    expect(fi.points.some((p) => p.estimated)).toBe(false);
+    expect(forecastVolume(fi).state).toBe('insufficient_history');
+  });
+
   it('with no recorded days, every legacy day is used', () => {
     const fi = buildForecastInput({
       recorded: [],
