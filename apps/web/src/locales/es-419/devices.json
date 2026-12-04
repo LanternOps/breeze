@@ -4291,7 +4291,7 @@
   },
   "unassignedDevices": {
     "title": "Dispositivos sin asignar",
-    "description": "Los dispositivos inscritos con una clave de implementación del partner esperan aquí hasta que usted los asigne a una organización cliente.",
+    "description": "Esta es su área de espera. Los dispositivos inscritos con una clave de implementación del partner esperan aquí hasta que usted los asigne a una organización cliente.",
     "tabs": {
       "devices": "Dispositivos en espera",
       "deployKeys": "Claves de implementación"
@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Claves de implementación",
-    "description": "Una clave de implementación va dentro de una imagen de equipo. Un equipo creado con ella se inscribe con `breeze-agent enroll <key>` y espera aquí hasta que lo asignes. Trata toda clave como pública: quien tiene la imagen tiene la clave.",
+    "description": "Esta es la configuración de claves de imagen del área de espera. Una clave de implementación va dentro de una imagen de equipo. Un equipo creado con ella se inscribe con `breeze-agent enroll <key>` y espera aquí hasta que lo asignes. Trata toda clave como pública: quien tiene la imagen tiene la clave.",
     "usage": "{{active}} de {{maxActive}} claves activas · {{parked}} de {{cap}} dispositivos en espera",
     "loading": "Cargando claves de implementación…",
     "loadFailed": "No se pudieron cargar las claves de implementación.",

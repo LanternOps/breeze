@@ -1249,64 +1249,108 @@ key-management UI and the alerts of §10.5 are wave D-2.
 
 ### Decided in wave D-2
 
-Wave D-2 is the web and the alerts of §10.5. Where §10 left it open, it settled as follows. Where a
-choice was a product call the spec did not answer, the conservative option was taken, and the PR
-lists it for review.
+Wave D-2 is the web and the alerts of §10.5. Most of what it needed was already settled, by this
+spec, by #8318 or in the reviews of earlier waves. The first list names those points and where
+each is settled. The second list is what this wave chose where nothing said; three of those are
+product calls, marked open for review, and the conservative option was taken. The search covered
+#8318 and its comments, the spec PR #8529, every wave PR of #8318, and #7397, #2764 and #914.
+No GitHub Discussion is linked from any of them.
 
-- **Where the keys live.** A second tab, **Deploy keys**, on the Unassigned devices page
-  (`/devices/unassigned#deploy-keys`), beside the parked devices it fills. The page has the same
-  audience as every key action (a full partner admin), so the tab needs no gate of its own. The
-  partner switch sits at the top of that tab. Settings rule 9 for the switch:
+**Already settled.**
+
+- **Who manages keys and who is alerted: full partner admins.** Deploy keys and both switches
+  stay with full partner admins (§9.2, §13 decision 7,
+  [#8529 comment](https://github.com/LanternOps/breeze/pull/8529#issuecomment-6199295707)). §10.5
+  says only that "the partner is alerted"; the alert follows who can act on it. So the key tab has the audience of the
+  pre-assignment routes. The alerts go to the same people: partner users with access to all orgs
+  whose role grants `devices:write` and `organizations:write`. Technicians limited to selected
+  orgs are not told, since they cannot revoke, rotate or expire.
+- **Where the keys and the switch live: the holding-area page.** The #8318 plan (step 3) asks for
+  "UI on the holding-area page". §9.1, approved with decision 7, puts the holding-area settings
+  "beside the deploy-key switch". The wave D-1 PR (#12757) left "the settings home of the
+  deploy-key switch and the keys" to this wave. #7397 made the Unassigned devices page the holding
+  area, for full partner admins only. So they are a second tab, **Deploy keys**, on the Unassigned devices page
+  (`/devices/unassigned#deploy-keys`), with the switch at its top. The page says it is the holding
+  area and the tab says it holds the image-key settings, the words the agent's enrollment errors
+  use (wave D-1a). Settings rule 9 for the switch:
   - home: the key tab of the holding area;
   - level: partner;
   - resolver: `partners.deploy_key_enrollment_enabled`;
   - the concept is configured in 0 places in the console before (API only) and 1 after.
-- **The list carries what the page needs.** `GET /pre-assignment/deploy-keys` also returns each
-  key's `parkedCount` (live devices whose latest `enrolled` row names it, the per-key cap's own
-  rule), the partner's `holdingArea` count and cap, `enrollment` (the switch, and whether mint and
-  rotate would be accepted now, with the `DEPLOY_KEY_NOT_ELIGIBLE` reason), the platform `limits`,
-  and the resolved `partnerId` the step-up grants are bound to. Mint and rotate are disabled only
-  for the reason the server would give, and say it.
-- **Mint.** The form starts at 180 days, 100 enrollments and 10 parked at once, under the §10.2
-  ceilings the list returns; the admin can raise each up to its ceiling. Source networks are
-  optional, one per line. The key is shown once, with a copy button and the
-  `breeze-agent enroll <key>` line, and the dialog drops it on close. Nothing can show it again; a
-  lost key is rotated.
+- **"Above the expected rate" is the rate bucket** (based on §14, not stated word for word). §14
+  (deploy-key availability) names the anomaly alert as the answer to a leaked key draining the
+  buckets: 10 enrollments in 600 s per key, 25 per partner. §10.2 and the maintainer's condition
+  on #8318 ([comment](https://github.com/LanternOps/breeze/issues/8318#issuecomment-6113796530))
+  keep `DEPLOY_KEY_RATE` unchanged. The alert fires when a bucket refuses an enrollment, and adds
+  no per-key rate setting. A refusal because Redis is unavailable (the buckets fail closed) is not an
+  anomaly and raises nothing.
+- **"The sub-cap or the partner cap is reached"** (§10.5) means the count gets there. The alert
+  fires on the enrollment that brings the key's parked devices to its `max_parked`, or the
+  partner's to its cap, and also on an enrollment either cap turns away. It is sent after commit.
+  An enrollment that leaves both below their caps raises nothing.
+- **The expiry warning is 30 days** before a key expires (§10.5). It is a daily job
+  (`deploy-key-expiry-warning`, 09:43 UTC). It warns each active key once: a rotation is a new key
+  with its own warning. Revoked and already expired keys are not warned, and nothing runs while
+  the platform flag is off.
+- **Mint and rotate need step-up bound to every limit; revoke needs none and always expires what
+  the key parked** ("Decided in wave D-1", §10.3; review of #12757,
+  [here](https://github.com/LanternOps/breeze/pull/12757#pullrequestreview-6104807681)). Mint,
+  rotate and turning the switch on are refused while the platform flag is off
+  ([review](https://github.com/LanternOps/breeze/pull/12757#pullrequestreview-6082570681)); turning
+  it off and revoke always work. The page holds the key itself only while
+  its dialog is open: the plaintext is returned once.
+- **The ceilings** (§10.2, §13 decision 8, and the per-partner 50 from the review of #12757) are
+  returned by the list, and the form cannot go past them. The list shows active keys first
+  (#12757), and each key shows its use count, last use and source (§10.5 Visibility).
+- **Web conventions from earlier waves** (reviews of
+  [#11886](https://github.com/LanternOps/breeze/pull/11886#pullrequestreview-5907792447) and
+  [#12641](https://github.com/LanternOps/breeze/pull/12641#issuecomment-7161249123)): mutations go
+  through `runAction`, dialogs are the shared `Dialog`, keys match across the eight locales, and
+  every interactive element has a `data-testid`. `docs/agents/ui-coherence.md` and
+  `docs/agents/settings.md` apply as written.
+
+**Chosen in this wave.**
+
+- **Open for review: alerts are in-app only.** Each alert is a partner-wide notification (org
+  NULL) linking to the key tab. There is no email in this wave; one can be added on the same
+  recipients and deduplication. Why not alert rules: the alert engine's alerts are about a device
+  in a customer org, and a parked device never raises one. The `agent.enroll` audit row stays the
+  always-on record of every refusal.
+- **Open for review: mint defaults.** §10.2 sets only the ceilings and says the admin picks a lower
+  value. The form starts at 180 days, 100 enrollments and 10 parked at once, and the admin can
+  raise each up to its ceiling.
+- **Open for review: revoke asks once,** in the destructive confirm dialog, with no typed
+  confirmation: revoke is the incident action and must stay quick. The spec asks for a typed
+  confirmation only for a hint-only reattach (§8, §10.5). UI coherence rules 9 and 14 ask for a
+  `ConfirmDialog` on what is destructive. The dialog says that every
+  device the key still holds parked expires and is told to uninstall, with the count.
+- **What the list returns.** `GET /pre-assignment/deploy-keys` also returns:
+  - each key's `parkedCount` (live devices whose latest `enrolled` row names it, the per-key cap's
+    own rule);
+  - the partner's `holdingArea` count and cap;
+  - `enrollment`: the switch, and whether mint and rotate would be accepted now, with the
+    `DEPLOY_KEY_NOT_ELIGIBLE` reason;
+  - the platform `limits`;
+  - the resolved `partnerId` the step-up grants are bound to.
+
+  Mint and rotate are disabled only for the reason the server would give, and say it.
 - **Rotate** keeps the image label and starts from the old key's limits and source networks. The
   lifetime starts again. The page sends every limit, so the grant never binds one as inherited:
   what the admin saw is what is bound.
-- **Revoke** asks once, in the destructive confirm dialog, and the dialog says that every device
-  the key still holds parked expires and is told to uninstall, with the count. There is no typed
-  confirmation: revoke is the incident action and must stay quick. A revoke whose expiry did not
-  finish leaves a revoked key with parked devices; its row then offers **Expire remaining
-  devices**, which repeats the revoke.
-- **The switch.** Turning it on needs step-up (`pre_assignment_enable`); turning it off is the kill
-  switch, immediate and unconfirmed. While the platform flag is off, the on button is disabled and
-  says why.
-- **Alerts are in-app notifications, not alert rules.** The alert engine's alerts are about a
-  device in a customer org, and a parked device never raises one. Each alert is a partner-wide
-  notification (org NULL) linking to the key tab. The `agent.enroll` audit row stays the
-  always-on record of every refusal. No email in this wave.
-- **Who is told:** the partner's full partner admins, the people who can act on it: partner users
-  with access to all orgs whose role grants `devices:write` and `organizations:write`.
-  Technicians limited to selected orgs are not told (§9.2: they cannot revoke, rotate or expire).
-- **"Above the expected rate"** is the rate bucket refusing an enrollment: the per-key bucket
-  (10 in 600 s) or the per-partner one (25 in 600 s). There is no new per-key rate setting. A
-  refusal because Redis is unavailable (the buckets fail closed) is not an anomaly and raises
-  nothing.
-- **"The sub-cap or the partner cap is reached"** is an enrollment refused by the key's
-  `max_parked` or by the partner's holding-area cap. A cap that fills without turning anyone away
-  is not alerted.
-- **The expiry warning** is a daily job (`deploy-key-expiry-warning`, 09:43 UTC). It warns each
-  active key that expires within 30 days, once per key: a rotation is a new key with its own
-  warning. Revoked and already expired keys are not warned, and nothing runs while the platform
-  flag is off.
-- **Deduplication.** A refusal alert goes out at most once per UTC day per key, or per partner for
-  the partner bucket and the partner cap. It has two layers, as the hour-block alerts:
+- **A revoke whose expiry did not finish** leaves a revoked key with parked devices. Its row then
+  offers **Expire remaining devices**, which repeats the revoke.
+- **The switch.** Turning it on needs step-up (`pre_assignment_enable`). Turning it off is the
+  kill switch, immediate and unconfirmed. While the platform flag is off, the on button is disabled
+  and says why.
+- **Deduplication.** A cap or rate alert goes out at most once per UTC day per key, or per partner
+  for the partner bucket and the partner cap. The day matches the 1440-minute cooldown of the
+  reinstall alert of wave 2-1 (#10918). There are two layers, as in the hour-block alerts:
   - a Redis marker claimed before any database work, so a refusal storm costs one Redis call per
     request after the first; the marker is released if delivery fails;
   - the notification's dedupe key, which still holds when Redis is down.
-  The enrollment route never waits for an alert, and an alert never fails a refusal.
+
+  The enrollment route never waits for an alert, and an alert never fails an enrollment or a
+  refusal.
 - **Copy.** The console strings are in every locale. The notification text is English, as every
   server-written notification is.
 

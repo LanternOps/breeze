@@ -4,12 +4,16 @@
  *
  *   - `rate_exceeded`: a key's enrollments pass the expected rate, which is
  *     the per-key or per-partner rate bucket (DEPLOY_KEY_RATE) refusing one;
- *   - `key_parked_cap`: a key's own sub-cap (`max_parked`) turns an
- *     enrollment away;
- *   - `partner_parked_cap`: the partner's holding area is full
- *     (PARKED_DEVICES_PER_PARTNER_MAX) and turns an enrollment away;
+ *   - `key_parked_cap`: a key's own sub-cap (`max_parked`) is reached: the
+ *     enrollment that fills it, or one it turns away;
+ *   - `partner_parked_cap`: the partner's holding area
+ *     (PARKED_DEVICES_PER_PARTNER_MAX) is reached, the same way;
  *   - `expiring`: an active key expires within DEPLOY_KEY_EXPIRY_WARNING_DAYS
  *     (the daily job, jobs/deployKeyExpiryWarning.ts).
+ *
+ * "Expected rate" is the DEPLOY_KEY_RATE buckets the spec's §14
+ * (deploy-key availability) ties the anomaly alert to; "reached" is §10.5's
+ * own word.
  *
  * Who is told: the people who can act on it, the partner's full partner
  * admins, i.e. partner users with access to every organization whose role
@@ -168,8 +172,8 @@ export function deployKeyAlertText(alert: DeployKeyAlert, key: KeyFacts, now: Da
         priority: 'normal',
         title: 'A deploy key reached its parked-device limit',
         message: `Deploy key ${quoted(key)} holds ${alert.parkedCount} of its ${alert.maxParked} devices waiting for assignment, `
-          + 'and new enrollments with it are being refused. Assign or expire the waiting devices, '
-          + 'or revoke the key if you do not recognise them.',
+          + 'so further enrollments with it are refused until some are assigned or expire. '
+          + 'Assign or expire the waiting devices, or revoke the key if you do not recognise them.',
       };
     case 'partner_parked_cap':
       return {
@@ -177,7 +181,7 @@ export function deployKeyAlertText(alert: DeployKeyAlert, key: KeyFacts, now: Da
         priority: 'normal',
         title: 'The holding area is full',
         message: `${alert.parkedCount} of ${PARKED_DEVICES_PER_PARTNER_MAX} devices are waiting for assignment, `
-          + `and new enrollments are being refused (the last one used deploy key ${quoted(key)}). `
+          + `so further enrollments are refused until some are assigned or expire (the last one used deploy key ${quoted(key)}). `
           + 'Assign or expire the waiting devices.',
       };
     case 'expiring': {

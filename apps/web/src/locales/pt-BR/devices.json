@@ -4291,7 +4291,7 @@
   },
   "unassignedDevices": {
     "title": "Dispositivos não atribuídos",
-    "description": "Dispositivos registrados com uma chave de implantação do parceiro aguardam aqui até você atribuí-los a uma organização cliente.",
+    "description": "Esta é a sua área de espera. Dispositivos registrados com uma chave de implantação do parceiro aguardam aqui até você atribuí-los a uma organização cliente.",
     "tabs": {
       "devices": "Dispositivos em espera",
       "deployKeys": "Chaves de implantação"
@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Chaves de implantação",
-    "description": "Uma chave de implantação vai dentro de uma imagem de máquina. Uma máquina criada com ela se registra com `breeze-agent enroll <key>` e espera aqui até você atribuí-la. Trate toda chave como pública: quem tem a imagem tem a chave.",
+    "description": "Estas são as configurações de chaves de imagem da área de espera. Uma chave de implantação vai dentro de uma imagem de máquina. Uma máquina criada com ela se registra com `breeze-agent enroll <key>` e espera aqui até você atribuí-la. Trate toda chave como pública: quem tem a imagem tem a chave.",
     "usage": "{{active}} de {{maxActive}} chaves ativas · {{parked}} de {{cap}} dispositivos em espera",
     "loading": "Carregando chaves de implantação…",
     "loadFailed": "Não foi possível carregar as chaves de implantação.",

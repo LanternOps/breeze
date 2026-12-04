@@ -4291,7 +4291,7 @@
   },
   "unassignedDevices": {
     "title": "Dispositivi non assegnati",
-    "description": "I dispositivi registrati con una chiave di distribuzione del partner attendono qui finché non li assegni a un'organizzazione cliente.",
+    "description": "Questa è la tua area di attesa. I dispositivi registrati con una chiave di distribuzione del partner attendono qui finché non li assegni a un'organizzazione cliente.",
     "tabs": {
       "devices": "Dispositivi in attesa",
       "deployKeys": "Chiavi di distribuzione"
@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Chiavi di distribuzione",
-    "description": "Una chiave di distribuzione si inserisce in un'immagine macchina. Una macchina installata con essa si registra con `breeze-agent enroll <key>` e attende qui finché non la assegni. Considera ogni chiave pubblica: chi ha l'immagine ha la chiave.",
+    "description": "Queste sono le impostazioni delle chiavi immagine dell'area di attesa. Una chiave di distribuzione si inserisce in un'immagine macchina. Una macchina installata con essa si registra con `breeze-agent enroll <key>` e attende qui finché non la assegni. Considera ogni chiave pubblica: chi ha l'immagine ha la chiave.",
     "usage": "{{active}} chiavi attive su {{maxActive}} · {{parked}} dispositivi in attesa su {{cap}}",
     "loading": "Caricamento delle chiavi di distribuzione…",
     "loadFailed": "Impossibile caricare le chiavi di distribuzione.",

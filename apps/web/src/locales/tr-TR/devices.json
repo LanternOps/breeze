@@ -4291,7 +4291,7 @@
   },
   "unassignedDevices": {
     "title": "Atanmamış cihazlar",
-    "description": "İş ortağı dağıtım anahtarıyla kaydedilen cihazlar, siz onları bir müşteri kuruluşuna atayana kadar burada bekler.",
+    "description": "Burası bekleme alanınız. İş ortağı dağıtım anahtarıyla kaydedilen cihazlar, siz onları bir müşteri kuruluşuna atayana kadar burada bekler.",
     "tabs": {
       "devices": "Bekleyen cihazlar",
       "deployKeys": "Dağıtım anahtarları"
@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Dağıtım anahtarları",
-    "description": "Dağıtım anahtarı bir makine imajının içine konur. Bu imajla kurulan makine `breeze-agent enroll <key>` ile kaydolur ve siz atayana kadar burada bekler. Her anahtarı herkese açık sayın: imaja sahip olan anahtara da sahiptir.",
+    "description": "Bunlar bekleme alanının imaj anahtarı ayarlarıdır. Dağıtım anahtarı bir makine imajının içine konur. Bu imajla kurulan makine `breeze-agent enroll <key>` ile kaydolur ve siz atayana kadar burada bekler. Her anahtarı herkese açık sayın: imaja sahip olan anahtara da sahiptir.",
     "usage": "{{maxActive}} anahtardan {{active}} etkin · {{cap}} cihazdan {{parked}} bekliyor",
     "loading": "Dağıtım anahtarları yükleniyor…",
     "loadFailed": "Dağıtım anahtarları yüklenemedi.",

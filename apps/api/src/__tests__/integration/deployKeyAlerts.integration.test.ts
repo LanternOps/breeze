@@ -12,8 +12,11 @@
  *     it, and without the marker the notification dedupe key does;
  *   - the daily expiry job warns exactly the active keys expiring within 30
  *     days, once each, and nothing while the platform flag is off;
- *   - a refused enrollment raises its alert (the key's sub-cap, the partner's
- *     full holding area, the rate bucket), end to end through the route.
+ *   - the cap alerts fire when a cap is reached (§10.5): on the enrollment
+ *     that fills the key's sub-cap or the partner's holding area, and on a
+ *     refusal by either; an enrollment below the cap raises nothing; the
+ *     rate bucket's refusal raises the rate alert. End to end through the
+ *     route.
  *
  * Run (needs `pnpm test-stack up`):
  *   cd apps/api && npx vitest run --config vitest.integration.config.ts --maxWorkers 1 \
@@ -193,7 +196,7 @@ describe('daily expiry warning', () => {
   });
 });
 
-describe('enrollment refusals raise their alert', () => {
+describe('enrollments raise the cap and rate alerts', () => {
   function app(): Hono {
     const a = new Hono();
     a.route('/agents', enrollmentRoutes);
@@ -213,21 +216,53 @@ describe('enrollment refusals raise their alert', () => {
   const kindsFor = async (userId: string) =>
     (await notificationsFor([userId])).map((n) => (n.metadata as { kind: string }).kind).sort();
 
-  it('the key\'s own parked cap', async () => {
-    const { row, plaintext } = await seedKey({ maxParked: 1 });
+  const quiet = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+  it('the enrollment that fills the key\'s sub-cap alerts; one below it does not', async () => {
+    const { row, plaintext } = await seedKey({ maxParked: 2 });
     expect((await enroll(plaintext)).status).toBe(201);
-    const refused = await enroll(plaintext);
-    expect(refused.body.reason).toBe('deploy_key_parked_cap_reached');
+    await quiet();
+    expect(await kindsFor(admins.full)).toEqual([]);
+
+    expect((await enroll(plaintext)).status).toBe(201);
     const rows = await waitForNotifications(admins.full, 1);
     expect(rows.map((n) => n.metadata)).toEqual([{ kind: 'key_parked_cap', partnerId, deployKeyId: row.id }]);
+    expect(rows[0]!.message).toContain('2 of its 2 devices');
 
-    // A second refusal the same day sends nothing new.
+    // The refusal that follows the same day sends nothing new.
     expect((await enroll(plaintext)).body.reason).toBe('deploy_key_parked_cap_reached');
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await quiet();
     expect(await kindsFor(admins.full)).toEqual(['key_parked_cap']);
   });
 
-  it('the partner\'s full holding area', async () => {
+  it('a refusal by the key\'s sub-cap alerts when nothing alerted before', async () => {
+    const { row, plaintext } = await seedKey({ maxParked: 1 });
+    const pool = await getOrCreateUnassignedPoolOrg(partnerId);
+    // Filled outside the route (no fill alert), as after a redeploy mid-day.
+    const device = await seedParkedDevice(pool.orgId, pool.siteId);
+    await getTestDb().insert(devicePoolAssignmentEvents).values({
+      partnerId, deviceId: device.id, deviceAgentId: device.agentId, eventType: 'enrolled',
+      toOrgId: pool.orgId, deployKeyId: row.id, deployKeyName: row.name, parkedAt: new Date(),
+    });
+    expect((await enroll(plaintext)).body.reason).toBe('deploy_key_parked_cap_reached');
+    await waitForNotifications(admins.full, 1);
+    expect(await kindsFor(admins.full)).toEqual(['key_parked_cap']);
+  });
+
+  it('the enrollment that fills the partner\'s holding area alerts', async () => {
+    const { plaintext } = await seedKey();
+    const pool = await getOrCreateUnassignedPoolOrg(partnerId);
+    for (let i = 0; i < PARKED_DEVICES_PER_PARTNER_MAX - 2; i += 1) await seedParkedDevice(pool.orgId, pool.siteId);
+    expect((await enroll(plaintext)).status).toBe(201);
+    await quiet();
+    expect(await kindsFor(admins.full)).toEqual([]);
+    expect((await enroll(plaintext)).status).toBe(201);
+    const rows = await waitForNotifications(admins.full, 1);
+    expect(rows.map((n) => (n.metadata as { kind: string }).kind)).toEqual(['partner_parked_cap']);
+    expect(rows[0]!.message).toContain(`${PARKED_DEVICES_PER_PARTNER_MAX} of ${PARKED_DEVICES_PER_PARTNER_MAX} devices`);
+  });
+
+  it('a refusal by the partner\'s full holding area alerts', async () => {
     const { plaintext } = await seedKey();
     const pool = await getOrCreateUnassignedPoolOrg(partnerId);
     for (let i = 0; i < PARKED_DEVICES_PER_PARTNER_MAX; i += 1) await seedParkedDevice(pool.orgId, pool.siteId);

@@ -4291,7 +4291,7 @@
   },
   "unassignedDevices": {
     "title": "Appareils non attribués",
-    "description": "Les appareils inscrits avec une clé de déploiement du partenaire attendent ici jusqu'à ce que vous les attribuiez à une organisation cliente.",
+    "description": "Ceci est votre zone d'attente. Les appareils inscrits avec une clé de déploiement du partenaire attendent ici jusqu'à ce que vous les attribuiez à une organisation cliente.",
     "tabs": {
       "devices": "Appareils en attente",
       "deployKeys": "Clés de déploiement"
@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Clés de déploiement",
-    "description": "Une clé de déploiement est intégrée à une image de machine. Une machine installée avec elle s'inscrit avec `breeze-agent enroll <key>` et attend ici que vous l'attribuiez. Considérez chaque clé comme publique : quiconque a l'image a la clé.",
+    "description": "Voici les paramètres des clés d'image de la zone d'attente. Une clé de déploiement est intégrée à une image de machine. Une machine installée avec elle s'inscrit avec `breeze-agent enroll <key>` et attend ici que vous l'attribuiez. Considérez chaque clé comme publique : quiconque a l'image a la clé.",
     "usage": "{{active}} clés actives sur {{maxActive}} · {{parked}} appareils en attente sur {{cap}}",
     "loading": "Chargement des clés de déploiement…",
     "loadFailed": "Impossible de charger les clés de déploiement.",

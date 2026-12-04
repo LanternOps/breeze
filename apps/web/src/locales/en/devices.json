@@ -4291,7 +4291,7 @@
   },
   "unassignedDevices": {
     "title": "Unassigned devices",
-    "description": "Devices enrolled with a partner deploy key wait here until you assign them to a customer organization.",
+    "description": "This is your holding area. Devices enrolled with a partner deploy key wait here until you assign them to a customer organization.",
     "tabs": {
       "devices": "Waiting devices",
       "deployKeys": "Deploy keys"
@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Deploy keys",
-    "description": "A deploy key goes inside a machine image. A machine imaged with it enrolls with `breeze-agent enroll <key>` and waits here until you assign it. Treat every key as public: anyone with the image has it.",
+    "description": "These are the holding area's image-key settings. A deploy key goes inside a machine image. A machine imaged with it enrolls with `breeze-agent enroll <key>` and waits here until you assign it. Treat every key as public: anyone with the image has it.",
     "usage": "{{active}} of {{maxActive}} active keys · {{parked}} of {{cap}} devices waiting",
     "loading": "Loading deploy keys…",
     "loadFailed": "Could not load deploy keys.",

@@ -25,7 +25,9 @@
  *   5. the per-key and per-partner rate buckets, outside any DB context, fail
  *      closed (429 `deploy_key_rate_limited`); a bucket refusal raises the
  *      §10.5 rate alert, as a per-key or partner cap refusal in step 9 raises
- *      the cap alert (services/deployKeys/alerts.ts, never awaited);
+ *      the cap alert; an enrollment that brings either count to its cap
+ *      raises it too, after commit (services/deployKeys/alerts.ts, never
+ *      awaited);
  *   6. the eligibility rule (services/deployKeys/eligibility.ts): 403
  *      `deploy_key_enrollment_unavailable`, the detail in the audit row only;
  *   7. the holding org + site, read only (findUnassignedPoolOrg, own context):
@@ -103,7 +105,7 @@ import { queueDeployKeyAlert } from '../../services/deployKeys/alerts';
 import { isDeployKeyEnrollmentEnabled, preAssignmentPlatformEnabled } from '../../services/unassignedPool/switches';
 import { findUnassignedPoolOrg } from '../../services/unassignedPool/poolOrg';
 import { lockPartnerHoldingArea } from '../../services/unassignedPool/holdingAreaLock';
-import { parkedCertificateLifetimeDays } from '../../services/unassignedPool/limits';
+import { PARKED_DEVICES_PER_PARTNER_MAX, parkedCertificateLifetimeDays } from '../../services/unassignedPool/limits';
 import {
   admitDeployKeyParkedCapacity,
   admitParkedEnrollment,
@@ -171,6 +173,14 @@ const keySelection = {
   maxParked: partnerDeployKeys.maxParked,
   sourceCidrs: partnerDeployKeys.sourceCidrs,
 };
+
+/** Parked counts right after one enrollment, for the "cap reached" alert. */
+interface CapsAfter {
+  keyParked: number;
+  keyMaxParked: number;
+  /** Null for an in-place re-enrollment, which adds no parked device. */
+  partnerParked: number | null;
+}
 
 export async function enrollWithDeployKey(
   c: Context,
@@ -299,6 +309,7 @@ export async function enrollWithDeployKey(
         mtls: Awaited<ReturnType<typeof issueMtlsCertForDevice>>;
         collidingDeviceIds: string[];
         ledgerEventId: string;
+        capsAfter: CapsAfter;
       };
 
   // 9. Collision lookup + device transaction + certificate, one system context.
@@ -342,13 +353,17 @@ export async function enrollWithDeployKey(
     }
     const inPlace = authenticated;
 
-    let written: { device: { id: string; siteId: string; createdAt: Date }; ledgerEventId: string };
+    let written: { device: { id: string; siteId: string; createdAt: Date }; ledgerEventId: string; capsAfter: CapsAfter };
     try {
       written = await retryOnTransientLockError('deploy_key_enrollment', () => db.transaction(async (tx) => {
+        // Counts after this enrollment, read under the holding-area lock, for
+        // the §10.5 "cap reached" alert (sent after commit). An in-place
+        // re-enrollment adds no device to the partner's count.
+        let partnerParkedAfter: number | null = null;
         if (inPlace) {
           await lockPartnerHoldingArea(tx, partnerId);
         } else {
-          await admitParkedEnrollment(tx, { partnerId, holdingOrgId: pool.orgId });
+          partnerParkedAfter = (await admitParkedEnrollment(tx, { partnerId, holdingOrgId: pool.orgId })).parkedCount + 1;
         }
 
         const [locked] = await tx
@@ -376,7 +391,7 @@ export async function enrollWithDeployKey(
         // Per-key parked cap. An in-place re-enrollment adds no parked device,
         // but moves the device's attribution to this key, so it counts unless
         // the device is already this key's.
-        await admitDeployKeyParkedCapacity(tx, {
+        const { parkedByKey } = await admitDeployKeyParkedCapacity(tx, {
           holdingOrgId: pool.orgId,
           deployKeyId: locked.id,
           maxParked: locked.maxParked,
@@ -456,7 +471,11 @@ export async function enrollWithDeployKey(
           .returning({ id: devicePoolAssignmentEvents.id });
         if (!ledger) throw new Error('enrolled ledger row was not written');
 
-        return { device: dev, ledgerEventId: ledger.id };
+        return {
+          device: dev,
+          ledgerEventId: ledger.id,
+          capsAfter: { keyParked: parkedByKey + 1, keyMaxParked: locked.maxParked, partnerParked: partnerParkedAfter },
+        };
       }));
     } catch (err) {
       if (err instanceof DeployKeyEnrollRefusal) {
@@ -509,10 +528,22 @@ export async function enrollWithDeployKey(
       mtls,
       collidingDeviceIds: colliders.map((candidate) => candidate.id),
       ledgerEventId: written.ledgerEventId,
+      capsAfter: written.capsAfter,
     };
   }));
 
   if (outcome instanceof Response) return outcome;
+
+  // §10.5: the enrollment that brings the key to its sub-cap, or the partner
+  // to its cap, alerts (wave D-2). After commit, never awaited, deduplicated
+  // per day with the refusal alerts of the same kind.
+  const { capsAfter } = outcome;
+  if (capsAfter.keyParked >= capsAfter.keyMaxParked) {
+    queueDeployKeyAlert({ kind: 'key_parked_cap', partnerId, deployKeyId: key.id, parkedCount: capsAfter.keyParked, maxParked: capsAfter.keyMaxParked });
+  }
+  if (capsAfter.partnerParked !== null && capsAfter.partnerParked >= PARKED_DEVICES_PER_PARTNER_MAX) {
+    queueDeployKeyAlert({ kind: 'partner_parked_cap', partnerId, deployKeyId: key.id, parkedCount: capsAfter.partnerParked });
+  }
 
   // After commit: sever the replaced install's sockets (in-place only).
   if (outcome.replacedAgentId) {
