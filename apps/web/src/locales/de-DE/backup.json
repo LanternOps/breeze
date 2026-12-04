@@ -1242,6 +1242,10 @@
       "label": "Speicherproblem",
       "hint": "Breeze konnte nicht in das Sicherungsziel schreiben, oder die Upload-Berechtigung ist abgelaufen. Testen Sie die Speicherkonfiguration und prüfen Sie deren Anmeldedaten und freien Speicherplatz."
     },
+    "staging_volume_low": {
+      "label": "Staging-Laufwerk fast voll",
+      "hint": "Auf dem Hyper-V-Host war nicht genug Platz für die temporäre Kopie, die er vor dem Hochladen von jeder VM anlegt. Geben Sie auf dem in der Meldung genannten Volume Speicherplatz frei, oder verlegen Sie das Staging auf ein Volume mit mehr Platz (siehe die Dokumentation zur Hyper-V-Sicherung)."
+    },
     "agent": {
       "label": "Agent-Problem",
       "hint": "Die Sicherungskomponente auf dem Gerät wurde unerwartet beendet. Aktualisieren Sie den Agent und führen Sie die Sicherung erneut aus. Wenn das wiederholt auftritt, prüfen Sie die Agent-Protokolle des Geräts."

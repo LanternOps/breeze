@@ -300,6 +300,7 @@ describe('Device routes — permission / site / MFA gates (security-launch-fixes
       `/devices/${ACCESSIBLE_DEVICE.id}/network`,
       `/devices/${ACCESSIBLE_DEVICE.id}/ip-history`,
       `/devices/${ACCESSIBLE_DEVICE.id}/disks`,
+      `/devices/${ACCESSIBLE_DEVICE.id}/disks/history`,
       `/devices/${ACCESSIBLE_DEVICE.id}/connections`,
       // Section A.2: session sub-endpoints newly site- and permission-gated.
       `/devices/${ACCESSIBLE_DEVICE.id}/sessions/history`,

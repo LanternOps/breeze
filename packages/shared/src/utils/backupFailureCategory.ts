@@ -17,6 +17,7 @@ export const BACKUP_FAILURE_CATEGORIES = [
   'device_offline',
   'timeout',
   'storage',
+  'staging_volume_low',
   'agent',
   'configuration',
   'source_access',
@@ -48,6 +49,15 @@ export type BackupFailureCause = (typeof BACKUP_FAILURE_CAUSES)[number];
 // lets the failing error of an "error; warning" join outrank a VSS warning, and
 // a storage upload error outrank the file-access wording inside it.
 const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }> = [
+  {
+    // #13126: the Hyper-V helper's fixed token for a staging volume that is too
+    // small or ran low (agent/cmd/breeze-backup/exec_hyperv_preflight.go,
+    // exec_hyperv_guard.go). First, so it outranks storage's "no space left on
+    // device" and the "Access is denied." an unreadable volume can quote.
+    // Not storage: that is the backup destination, this is the host's own disk.
+    category: 'staging_volume_low',
+    pattern: /\bstaging_volume_low\b/,
+  },
   {
     category: 'device_offline',
     // "dispatch outcome" is the non-offline send failure: the socket was there,

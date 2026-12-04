@@ -497,6 +497,8 @@
       "confirm": "Quitar"
     },
     "runScript": "Ejecutar secuencia de comandos",
+    "runScriptQueuedLabel": "Ejecutar script cuando esté en línea",
+    "runScriptQueuedHint": "{{reason}}. El script queda en cola y se ejecuta la próxima vez que el dispositivo se conecte.",
     "remoteTools": "Herramientas remotas",
     "reRunAgentInventoryCollectorsSo": "Recopilar inventario ahora",
     "refresh": "Actualizar",

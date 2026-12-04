@@ -497,6 +497,8 @@
       "confirm": "Entfernen"
     },
     "runScript": "Skript ausführen",
+    "runScriptQueuedLabel": "Skript ausführen, sobald online",
+    "runScriptQueuedHint": "{{reason}}. Das Skript wird in die Warteschlange gestellt und läuft, sobald sich das Gerät das nächste Mal meldet.",
     "remoteTools": "Remote-Tools",
     "reRunAgentInventoryCollectorsSo": "Bestandsdaten jetzt neu erfassen",
     "refresh": "Aktualisieren",

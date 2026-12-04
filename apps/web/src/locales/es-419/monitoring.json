@@ -801,6 +801,7 @@
     "runsOut": {
       "days_one": "~{{count}} día",
       "days_other": "~{{count}} días",
+      "days_many": "~{{count}} de días",
       "capped": "Más de 180 días",
       "basis": "De {{from}} % a {{to}} % en {{days}} días",
       "learning": "Necesita al menos 7 días de lecturas"
@@ -817,6 +818,12 @@
     },
     "truncated": "Se muestran las primeras {{count}} impresoras. Elige una organización para ver el resto.",
     "error": "No se pudieron cargar las impresoras",
+    "errors": {
+      "forbidden": "No tienes acceso a las impresoras en este alcance."
+    },
+    "export": {
+      "truncated": "Esta exportación solo contiene las primeras {{count}} impresoras. Acota la organización o el sitio para exportar el resto."
+    },
     "usage": {
       "period": {
         "label": "Período",
@@ -829,6 +836,7 @@
       "from": "Desde",
       "to": "Hasta",
       "pickRange": "Elige una fecha de inicio y una de fin, con el inicio igual o anterior al fin.",
+      "utcHint": "Los días se cuentan en UTC.",
       "columns": {
         "serial": "Número de serie",
         "startCount": "Contador inicial",
@@ -841,10 +849,13 @@
       "orgTotal": {
         "pages_one": "{{formatted}} página",
         "pages_other": "{{formatted}} páginas",
+        "pages_many": "{{formatted}} de páginas",
         "printers_one": "{{formatted}} impresora",
         "printers_other": "{{formatted}} impresoras",
+        "printers_many": "{{formatted}} de impresoras",
         "replaced_one": "{{formatted}} consumible reemplazado",
-        "replaced_other": "{{formatted}} consumibles reemplazados"
+        "replaced_other": "{{formatted}} consumibles reemplazados",
+        "replaced_many": "{{formatted}} de consumibles reemplazados"
       },
       "coverage": "{{covered}} de {{days}} días",
       "partial": "Las lecturas comienzan el {{date}}",
