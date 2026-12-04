@@ -13,7 +13,7 @@
  * file without a cycle.
  */
 import { and, eq } from 'drizzle-orm';
-import { AI_AGENT_LIMIT_DEFAULTS } from '@breeze/shared';
+import { AI_AGENT_LIMIT_DEFAULTS, type StoredTicketTriageProposal } from '@breeze/shared';
 import {
   db,
   getCurrentDbAccessContext,
@@ -575,6 +575,11 @@ export async function finalizeTicketTriage(ctx: RunContext, result: LoopResult):
     return null;
   }
 
+  // AI-run helpdesk loop W04 (#4176): a proposal that marks diagnosis as
+  // warranted starts the ticket's first ticket_work run BEFORE the note is
+  // written, so the note can say what happened. Never fails the triage run.
+  const diagnosis = await launchDiagnosisFromTriage(ctx, outcome.ticketProposal);
+
   try {
     const { intentIds, approvedIntentIds, skipped } = await persistTicketTriage(
       {
@@ -595,6 +600,7 @@ export async function finalizeTicketTriage(ctx: RunContext, result: LoopResult):
       },
       outcome.ticketProposal,
       result.agentAuth,
+      diagnosis,
     );
     for (const intentId of intentIds) result.intentIds.push(intentId);
     // GROUND TRUTH, not the call-level `autonomous` advisory flag (review
@@ -622,6 +628,43 @@ export async function finalizeTicketTriage(ctx: RunContext, result: LoopResult):
   } catch (error) {
     console.error('[aiAgentRunLoop] failed to persist the ticket-triage proposal', { runId: ctx.run.id, error });
     return 'ticket_triage_persist_failed';
+  }
+}
+
+/**
+ * AI-run helpdesk loop W04 (#4176) — when the triage proposal says diagnosis
+ * is warranted (with a goal), launch the ticket's first ticket_work run and
+ * return the note's fixed diagnosis line (null: nothing to say, e.g. the org
+ * has not opted in). `undefined` when the proposal does not ask for one: the
+ * note then carries no line. A launch that throws is reported and becomes a
+ * null line. Outside any DB context (the launcher's admission opens its own);
+ * lazy, so the launcher graph stays off every other finalizer's import path.
+ */
+async function launchDiagnosisFromTriage(
+  ctx: RunContext,
+  proposal: StoredTicketTriageProposal,
+): Promise<{ diagnosisLine: string | null } | undefined> {
+  const deviceWork = 'deviceWork' in proposal ? proposal.deviceWork : undefined;
+  if (deviceWork?.warranted !== true || !deviceWork.goal || !ctx.run.ticketId) return undefined;
+  const ticketId = ctx.run.ticketId;
+  const goal = deviceWork.goal;
+  try {
+    const { diagnosisLineFor, launchTicketWorkRun } = await import('./ticketWorkLauncher');
+    const launched = await runOutsideDbContext(() => launchTicketWorkRun({
+      orgId: ctx.run.orgId,
+      ticketId,
+      trigger: { kind: 'triage', triageRunId: ctx.run.id, goal },
+    }));
+    if (!launched.launched) {
+      console.info('[aiAgentRunLoop] triage did not start a ticket_work run', { runId: ctx.run.id, reason: launched.reason });
+    }
+    return { diagnosisLine: diagnosisLineFor(launched) };
+  } catch (error) {
+    console.error('[aiAgentRunLoop] ticket_work launch from triage failed (non-fatal)', { runId: ctx.run.id, error });
+    captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
+      op: 'aiAgents.ticketWorkLauncher.triage', runId: ctx.run.id,
+    });
+    return { diagnosisLine: null };
   }
 }
 

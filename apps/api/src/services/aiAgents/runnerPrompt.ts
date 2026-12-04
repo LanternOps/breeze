@@ -1306,9 +1306,10 @@ export function buildTriageTaskPrompt(ctx: AgentRunPromptContext): string {
     + 'what was done, other is anything else.',
   );
   lines.push(
-    '- deviceWork: whether checking the requester\'s device would help (warranted), and when it would, your '
-    + 'own one-sentence restatement of what to check (goal). Never copy ticket text. It does not start '
-    + 'anything by itself.',
+    '- deviceWork: set warranted true only when the problem is on ONE end-user device that reading its health, '
+    + 'events, software or logs could explain. goal: one sentence (5 to 500 characters) in your own words saying '
+    + 'what to find out. Never copy the customer\'s text into it. When the organization allows it, a read-only '
+    + 'diagnosis of the ticket\'s confirmed device may start from it; it changes nothing without an approval.',
   );
   lines.push(
     '- draftResolutionNote: a resolution-note draft offered when the ticket closes. Never applied '

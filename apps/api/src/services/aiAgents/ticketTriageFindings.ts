@@ -208,11 +208,13 @@ function fieldsSkipReason(result: FieldFilterResult): TicketTriageSkipReason {
  *  independently (`sanitizeSweepText`, same helper the sweep prompt uses to
  *  neutralize control/bidi-override codepoints) and rejoined with '\n' so
  *  the note keeps its bullet structure instead of collapsing to one line. */
-function noteContent(proposal: StoredTicketTriageProposal): string {
+export function noteContent(proposal: StoredTicketTriageProposal, diagnosisLine?: string | null): string {
   const summary = sanitizeSweepText(proposal.summary, 2000);
   const notes = (proposal.notes ?? []).map((note) => sanitizeSweepText(note, 500));
-  if (notes.length === 0) return summary;
-  return `${summary}\n\nNotes:\n${notes.map((note) => `- ${note}`).join('\n')}`;
+  const body = notes.length === 0 ? summary : `${summary}\n\nNotes:\n${notes.map((note) => `- ${note}`).join('\n')}`;
+  // #4176 W04: the fixed diagnosis line (ticketWorkLauncher.diagnosisLineFor),
+  // server text only, never model output.
+  return diagnosisLine ? `${body}\n\n${diagnosisLine}` : body;
 }
 
 interface Candidate {
@@ -291,6 +293,8 @@ export async function persistTicketTriage(
   run: TicketTriagePersistRunInput,
   proposal: StoredTicketTriageProposal,
   agentAuth: AuthContext,
+  /** #4176 W04: the note's fixed diagnosis line when the proposal asked for diagnosis. */
+  diagnosis?: { diagnosisLine: string | null },
 ): Promise<{
   intentIds: string[];
   /** GROUND TRUTH subset of `intentIds` whose returned `status` was
@@ -334,7 +338,7 @@ export async function persistTicketTriage(
     // isPublic:false is truthful — the handler forces every agent comment
     // private (aiToolsTicketing.ts addAiTriageNote) — and explicit, so the
     // public-comment escalation (isInputAwareTier3, W02 #6756) never applies.
-    toolInput: { action: 'comment', ticketId: run.ticketId, content: noteContent(proposal), isPublic: false },
+    toolInput: { action: 'comment', ticketId: run.ticketId, content: noteContent(proposal, diagnosis?.diagnosisLine), isPublic: false },
   });
 
   // 2. fields
