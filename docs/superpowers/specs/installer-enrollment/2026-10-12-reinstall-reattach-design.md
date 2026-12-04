@@ -1145,6 +1145,7 @@ routes on certificates. §13 decision 9 confirmed the bounded certificate.
 - **Anomaly alert.** The partner is alerted when a key's enrollments exceed its expected rate, or
   when the key's sub-cap or the partner cap is reached.
 - **Expiry.** A warning goes out 30 days before a key expires.
+- How the alerts above are delivered, and to whom, is in "Decided in wave D-2".
 - **Optional source CIDRs.** These are for imaging that runs inside the partner's own network.
 - **Hint-only reattach of a key-parked device** always needs the typed confirmation (§8) and a
   full partner admin (§9.3).
@@ -1245,6 +1246,69 @@ key-management UI and the alerts of §10.5 are wave D-2.
   the refusals of the routes outside the allow-list and resumes without a restart when assigned.
   Its parked mode (pausing the loops that cannot succeed and re-sending the refused startup
   inventory on assignment) is wave D-1a, an agent change.
+
+### Decided in wave D-2
+
+Wave D-2 is the web and the alerts of §10.5. Where §10 left it open, it settled as follows. Where a
+choice was a product call the spec did not answer, the conservative option was taken, and the PR
+lists it for review.
+
+- **Where the keys live.** A second tab, **Deploy keys**, on the Unassigned devices page
+  (`/devices/unassigned#deploy-keys`), beside the parked devices it fills. The page has the same
+  audience as every key action (a full partner admin), so the tab needs no gate of its own. The
+  partner switch sits at the top of that tab. Settings rule 9 for the switch:
+  - home: the key tab of the holding area;
+  - level: partner;
+  - resolver: `partners.deploy_key_enrollment_enabled`;
+  - the concept is configured in 0 places in the console before (API only) and 1 after.
+- **The list carries what the page needs.** `GET /pre-assignment/deploy-keys` also returns each
+  key's `parkedCount` (live devices whose latest `enrolled` row names it, the per-key cap's own
+  rule), the partner's `holdingArea` count and cap, `enrollment` (the switch, and whether mint and
+  rotate would be accepted now, with the `DEPLOY_KEY_NOT_ELIGIBLE` reason), the platform `limits`,
+  and the resolved `partnerId` the step-up grants are bound to. Mint and rotate are disabled only
+  for the reason the server would give, and say it.
+- **Mint.** The form starts at 180 days, 100 enrollments and 10 parked at once, under the §10.2
+  ceilings the list returns; the admin can raise each up to its ceiling. Source networks are
+  optional, one per line. The key is shown once, with a copy button and the
+  `breeze-agent enroll <key>` line, and the dialog drops it on close. Nothing can show it again; a
+  lost key is rotated.
+- **Rotate** keeps the image label and starts from the old key's limits and source networks. The
+  lifetime starts again. The page sends every limit, so the grant never binds one as inherited:
+  what the admin saw is what is bound.
+- **Revoke** asks once, in the destructive confirm dialog, and the dialog says that every device
+  the key still holds parked expires and is told to uninstall, with the count. There is no typed
+  confirmation: revoke is the incident action and must stay quick. A revoke whose expiry did not
+  finish leaves a revoked key with parked devices; its row then offers **Expire remaining
+  devices**, which repeats the revoke.
+- **The switch.** Turning it on needs step-up (`pre_assignment_enable`); turning it off is the kill
+  switch, immediate and unconfirmed. While the platform flag is off, the on button is disabled and
+  says why.
+- **Alerts are in-app notifications, not alert rules.** The alert engine's alerts are about a
+  device in a customer org, and a parked device never raises one. Each alert is a partner-wide
+  notification (org NULL) linking to the key tab. The `agent.enroll` audit row stays the
+  always-on record of every refusal. No email in this wave.
+- **Who is told:** the partner's full partner admins, the people who can act on it: partner users
+  with access to all orgs whose role grants `devices:write` and `organizations:write`.
+  Technicians limited to selected orgs are not told (§9.2: they cannot revoke, rotate or expire).
+- **"Above the expected rate"** is the rate bucket refusing an enrollment: the per-key bucket
+  (10 in 600 s) or the per-partner one (25 in 600 s). There is no new per-key rate setting. A
+  refusal because Redis is unavailable (the buckets fail closed) is not an anomaly and raises
+  nothing.
+- **"The sub-cap or the partner cap is reached"** is an enrollment refused by the key's
+  `max_parked` or by the partner's holding-area cap. A cap that fills without turning anyone away
+  is not alerted.
+- **The expiry warning** is a daily job (`deploy-key-expiry-warning`, 09:43 UTC). It warns each
+  active key that expires within 30 days, once per key: a rotation is a new key with its own
+  warning. Revoked and already expired keys are not warned, and nothing runs while the platform
+  flag is off.
+- **Deduplication.** A refusal alert goes out at most once per UTC day per key, or per partner for
+  the partner bucket and the partner cap. It has two layers, as the hour-block alerts:
+  - a Redis marker claimed before any database work, so a refusal storm costs one Redis call per
+    request after the first; the marker is released if delivery fails;
+  - the notification's dedupe key, which still holds when Redis is down.
+  The enrollment route never waits for an alert, and an alert never fails a refusal.
+- **Copy.** The console strings are in every locale. The notification text is English, as every
+  server-written notification is.
 
 ## 11. Waves (reordered per #8318)
 
