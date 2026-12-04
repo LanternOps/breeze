@@ -1005,7 +1005,7 @@ describe('POST /tickets/:id/comments', () => {
     it('takes the org and partner from the locked row', async () => {
       lockTicketForWriteMock.mockResolvedValueOnce({
         id: TICKET_ID, orgId: 'o-1', partnerId: null, status: 'open', deletedAt: null, workKind: 'support',
-      });
+      } as never);
       const res = await post();
       expect(res.status).toBe(201);
       expect(announceCustomerCommentMock).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'o-1', partnerId: null }));
