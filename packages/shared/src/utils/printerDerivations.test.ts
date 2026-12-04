@@ -21,6 +21,7 @@ describe('PRINTER_THRESHOLDS', () => {
       lowPercent: 20, criticalPercent: 10, soonDays: 14, urgentDays: 7, replacementRisePoints: 15,
       estimateWindowDays: 30, estimateMinSpanDays: 7, estimateMinPoints: 3, estimateMinFallPoints: 2,
       estimateCapDays: 180, maxPagesPerDay: 200_000, retiredAfterHours: 24, baselineLookbackDays: 35,
+      maxSupplySlots: 64, slotEvictAfterDays: 30,
     });
   });
 });

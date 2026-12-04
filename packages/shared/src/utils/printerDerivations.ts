@@ -15,6 +15,10 @@ export const PRINTER_THRESHOLDS = {
   maxPagesPerDay: 200_000,
   retiredAfterHours: 24,
   baselineLookbackDays: 35,
+  /** Most supply slots kept (and read) per enrollment: a responder can invent new supply instances every poll. */
+  maxSupplySlots: 64,
+  /** A slot not observed for this long may be evicted to admit a new instance once the enrollment is at the cap. */
+  slotEvictAfterDays: 30,
 } as const;
 
 const DAY_MS = 86_400_000;
