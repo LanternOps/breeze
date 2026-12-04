@@ -23,9 +23,14 @@ import (
 // it is never relocated.
 //
 // The directory is created private to SYSTEM and Administrators when it is
-// missing, like the W02 default directories. An existing directory is used as
-// is (it may not be ours, so it is never re-permissioned), but one that is
-// itself a link or reparse point is refused.
+// missing, like the W02 default directories. An existing directory must
+// already be private, and must not be a link or reparse point; otherwise the
+// run is refused and the folder is left as it is (it may not be ours, so it is
+// never re-permissioned). The helper runs as SYSTEM: Export-VM (the Virtual
+// Machine Management Service) writes the VM's disks there and the orphan
+// sweeps delete whole trees there, so a folder other accounts can write to
+// would expose the exported disks and let a user swap a staging directory for
+// a junction between the check and the write or the delete.
 
 // hypervRemedy is the fix a staging failure names. space has %s for the
 // volume; otherVolume is for a run that must stage off the system volume.
@@ -139,6 +144,10 @@ func preparePolicyStagingDir(dir string) error {
 			return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: it is not a folder. %s",
 				dir, hypervPolicyStagingFix)
 		}
+		if err := hypervCheckPrivateDir(dir); err != nil {
+			return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: the folder already exists and is not private to SYSTEM and Administrators (%v). %s to a folder that does not exist yet (the agent creates it private), or restrict this folder to SYSTEM and Administrators",
+				dir, err, hypervPolicyStagingFix)
+		}
 		return nil
 	case os.IsNotExist(err):
 		if err := hypervEnsurePrivateDir(dir); err != nil {
@@ -232,9 +241,10 @@ func writeHypervPolicyStagingState(dirs []string) error {
 }
 
 // hypervSweepablePolicyDirs are the remembered policy directories the startup
-// sweep may enter: ones that still exist as real folders. A remembered path
-// that is now a link or reparse point is skipped with a warning: the sweep
-// runs as SYSTEM and removes whole trees.
+// sweep may enter: ones that still exist as real folders private to SYSTEM and
+// Administrators, the state preparePolicyStagingDir requires. Anything else
+// (now a link, a file, or opened up to other accounts since) is skipped with a
+// warning: the sweep runs as SYSTEM and removes whole trees.
 func hypervSweepablePolicyDirs() []string {
 	var out []string
 	for _, dir := range rememberedHypervPolicyStagingDirs() {
@@ -244,6 +254,10 @@ func hypervSweepablePolicyDirs() []string {
 		}
 		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 || !info.IsDir() {
 			slog.Warn("hyperv: orphan sweep skips a remembered policy staging location that is not a folder", "dir", dir)
+			continue
+		}
+		if err := hypervCheckPrivateDir(dir); err != nil {
+			slog.Warn("hyperv: orphan sweep skips a remembered policy staging location that is not private", "dir", dir, "error", err.Error())
 			continue
 		}
 		out = append(out, dir)

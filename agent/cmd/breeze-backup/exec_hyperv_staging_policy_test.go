@@ -48,6 +48,17 @@ func recordPolicyEnsure(t *testing.T, err error) *[]string {
 	return &calls
 }
 
+// privateTempDir is an existing folder in the state preparePolicyStagingDir
+// requires: private to its owner (POSIX modes stand in for the Windows DACL).
+func privateTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func hypervPayloadWith(t *testing.T, fields map[string]any) json.RawMessage {
 	t.Helper()
 	payload, err := json.Marshal(fields)
@@ -120,7 +131,7 @@ func TestExecHypervBackup_PolicyStagingDirWinsOverAgentYAML(t *testing.T) {
 			exportPath = path
 			return fakeExport(false)(ctx, vmName, path, consistency)
 		})
-	policy := t.TempDir()
+	policy := privateTempDir(t)
 	ensured := recordPolicyEnsure(t, nil)
 
 	result := execHypervBackup(context.Background(), policyBackupPayload(t, policy), mgr)
@@ -150,7 +161,7 @@ func TestExecHypervBackup_PolicyStagingDirFailingPreflightIsRefusedNotRelocated(
 		fakeStagingVolume{name: "D", free: 900 * gib, total: 1000 * gib})
 	ensured := recordEnsure(t, nil)
 	stubEstimate(t, hyperv.ExportEstimate{Bytes: 40 * gib}, nil, nil)
-	policy := t.TempDir()
+	policy := privateTempDir(t)
 	spaceFor(t, map[string]int64{policy: 5 * gib})
 
 	result := execHypervBackup(context.Background(), policyBackupPayload(t, policy), mgr)
@@ -280,12 +291,68 @@ func TestExecHypervBackup_PolicyStagingDirThatIsALinkIsRefused(t *testing.T) {
 	}
 }
 
+// SYSTEM stages VM exports in the policy directory and sweeps it with
+// recursive deletes: a folder other accounts can write to would expose the
+// exported disks and let a user swap a staging dir for a junction. An existing
+// folder must already be private; it is never re-permissioned.
+func TestExecHypervBackup_ExistingPolicyStagingDirThatIsNotPrivateIsRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX modes stand in for the Windows DACL here; the lab covers Windows")
+	}
+	stubPolicyStagingState(t)
+	mgr := newDefaultStagingManager(t)
+	rec := stubHypervSeams(t, func(string) (int64, error) { return 1 * gib, nil }, constFree(500*gib), nil, fakeExport(false))
+	ensured := recordPolicyEnsure(t, nil)
+	policy := privateTempDir(t)
+	if err := os.Chmod(policy, 0o777); err != nil {
+		t.Fatal(err)
+	}
+
+	result := execHypervBackup(context.Background(), policyBackupPayload(t, policy), mgr)
+
+	if result.Success || rec.exportCalls != 0 || len(*ensured) != 0 {
+		t.Fatalf("want a refusal before Export-VM, got success=%t exports=%d ensured=%v", result.Success, rec.exportCalls, *ensured)
+	}
+	for _, want := range []string{"is not private to SYSTEM and Administrators", policy, "Staging location on this device's backup policy"} {
+		if !strings.Contains(result.Stderr, want) {
+			t.Fatalf("refusal %q does not mention %q", result.Stderr, want)
+		}
+	}
+	if info, err := os.Stat(policy); err != nil || info.Mode().Perm() != 0o777 {
+		t.Fatalf("the existing folder must never be re-permissioned: %v %v", info.Mode(), err)
+	}
+	if got := rememberedHypervPolicyStagingDirs(); len(got) != 0 {
+		t.Fatalf("a refused folder must not be remembered for the SYSTEM sweep: %q", got)
+	}
+}
+
+func TestHypervSweepBases_SkipsARememberedPolicyDirThatIsNotPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX modes stand in for the Windows DACL here; the lab covers Windows")
+	}
+	stubPolicyStagingState(t)
+	stubStagingHost(t)
+	hypervFixedVolumes = func() ([]string, error) { return nil, errors.New("no partitions") }
+	private := privateTempDir(t)
+	open := t.TempDir()
+	rememberHypervPolicyStagingDir(private)
+	rememberHypervPolicyStagingDir(open)
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+
+	bases := hypervSweepBases("")
+	if !containsString(bases, private) || containsString(bases, open) {
+		t.Fatalf("sweep bases %q: want the private remembered dir and never the open one", bases)
+	}
+}
+
 func TestExecHypervBackup_PolicyStagingDirSweptBeforeRun(t *testing.T) {
 	stubPolicyStagingState(t)
 	mgr := newDefaultStagingManager(t)
 	stubHypervSeams(t, func(string) (int64, error) { return 1 * gib, nil }, constFree(500*gib), nil, fakeExport(false))
 	recordPolicyEnsure(t, nil)
-	policy := t.TempDir()
+	policy := privateTempDir(t)
 	stale := filepath.Join(policy, "breeze-hyperv-old")
 	if err := os.MkdirAll(stale, 0o700); err != nil {
 		t.Fatal(err)
@@ -319,7 +386,7 @@ func TestExecHypervBackup_PolicyStagingDirIsRememberedForTheStartupSweep(t *test
 	recordPolicyEnsure(t, nil)
 	stubStagingHost(t)
 	hypervFixedVolumes = func() ([]string, error) { return nil, errors.New("no partitions") }
-	policy := t.TempDir()
+	policy := privateTempDir(t)
 
 	if result := execHypervBackup(context.Background(), policyBackupPayload(t, policy), mgr); !result.Success {
 		t.Fatalf("backup failed: %s", result.Stderr)
@@ -359,7 +426,7 @@ func TestHypervSweepBases_SkipsARememberedPolicyDirThatIsNowALink(t *testing.T) 
 	stubPolicyStagingState(t)
 	stubStagingHost(t)
 	hypervFixedVolumes = func() ([]string, error) { return nil, errors.New("no partitions") }
-	real := t.TempDir()
+	real := privateTempDir(t)
 	rememberHypervPolicyStagingDir(real)
 	link := filepath.Join(t.TempDir(), "Staging")
 	if err := os.Symlink(t.TempDir(), link); err != nil {
@@ -398,7 +465,7 @@ func TestExecHypervRestore_PolicyStagingDirUsedForDownload(t *testing.T) {
 	rec := stubHypervSeams(t, nil, constFree(500*gib), func() (string, error) { return t.TempDir(), nil }, nil)
 	importRoot := stubImport(t, rec)
 	recordPolicyEnsure(t, nil)
-	policy := t.TempDir()
+	policy := privateTempDir(t)
 
 	payload := hypervPayloadWith(t, map[string]any{"snapshotId": "hv-restore-policy", "vmName": "Recovered VM", "stagingDir": policy})
 	result := execHypervRestore(context.Background(), payload, mgr)
@@ -418,7 +485,7 @@ func TestExecHypervRestore_PolicyStagingDirFailingPreflightIsRefused(t *testing.
 	rec := stubHypervSeams(t, nil, constFree(500*gib), func() (string, error) { return t.TempDir(), nil }, nil)
 	stubImport(t, rec)
 	recordPolicyEnsure(t, nil)
-	policy := t.TempDir()
+	policy := privateTempDir(t)
 	spaceFor(t, map[string]int64{policy: 5 * gib})
 
 	payload := hypervPayloadWith(t, map[string]any{"snapshotId": "hv-restore-policy-small", "stagingDir": policy})
