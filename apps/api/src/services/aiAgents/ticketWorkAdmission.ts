@@ -7,20 +7,19 @@
  * admission in W03; W04 (the `ticket_work` run) and later waves consume it.
  */
 import { isTrustedDeviceLink, isVerifiedRequesterVerification, type AiAgentMode, type AiAgentTriggers } from '@breeze/shared';
-import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { aiAgentRuns, assetCheckouts, deviceGroupMemberships, devices, organizations, portalUsers, tickets, users } from '../../db/schema';
+import { assetCheckouts, deviceGroupMemberships, devices, organizations, portalUsers, tickets, users } from '../../db/schema';
 import { TicketServiceError } from '../ticketService';
 import { resolveEffectiveAgentSystem } from './effectivePolicy';
+import { MAX_TICKET_WORK_RUNS_PER_TICKET, ticketWorkRunCountQuery } from './ticketWorkRunCounts';
 
 export type TicketWorkGround = 'alert' | 'technician_attestation' | 'requester_single_device';
 export type TicketWorkRefusal =
   | 'ticket_closed' | 'stage_disabled' | 'agent_off' | 'no_device' | 'device_link_untrusted'
   | 'device_out_of_scope' | 'device_decommissioned' | 'no_ground' | 'run_active' | 'ticket_run_ceiling';
 
-/** W00 C7: `ticket_work` runs per ticket, whatever their status. */
-export const MAX_TICKET_WORK_RUNS_PER_TICKET = 3;
-export const TICKET_WORK_PROFILE = 'ticket_work' as const;
+export { MAX_TICKET_WORK_RUNS_PER_TICKET, TICKET_WORK_PROFILE, ticketWorkRunCountQuery } from './ticketWorkRunCounts';
 /**
  * False until a staff-recorded assignment source exists (W00 C6). Ground 3
  * (`requester_single_device`) is built, but stays closed while this is false:
@@ -161,33 +160,6 @@ export function decideTicketWorkAdmission(f: TicketWorkFacts): TicketWorkAdmissi
 }
 
 // ── Loader ────────────────────────────────────────────────────────────────────
-
-const ACTIVE_TICKET_WORK_RUN_STATUSES = ['queued', 'running'] as const;
-
-/**
- * Counts `ticket_work` runs on one ticket, excluding `runId` (a run re-checking
- * itself). `active` is `queued` or `running` only (W00 C6): nothing moves a run
- * out of `awaiting_approval`, so counting it would block the ticket for good.
- * `total` counts every status, like the triage ceiling.
- *
- * The profile is compared as SQL text because `ticket_work` joins
- * AI_AGENT_RUN_PROFILES only in W04, which switches this to a typed `eq`.
- */
-export function ticketWorkRunCountQuery(orgId: string, ticketId: string, runId?: string) {
-  const conditions = [
-    eq(aiAgentRuns.orgId, orgId),
-    eq(aiAgentRuns.ticketId, ticketId),
-    sql`${aiAgentRuns.profile} = ${TICKET_WORK_PROFILE}`,
-  ];
-  if (runId) conditions.push(ne(aiAgentRuns.id, runId));
-  return db
-    .select({
-      total: sql<number>`count(*)::int`,
-      active: sql<number>`count(*) FILTER (WHERE ${inArray(aiAgentRuns.status, [...ACTIVE_TICKET_WORK_RUN_STATUSES])})::int`,
-    })
-    .from(aiAgentRuns)
-    .where(and(...conditions));
-}
 
 /**
  * Distinct devices with an active checkout to any login of the ticket's
