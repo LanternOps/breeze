@@ -48,6 +48,7 @@ const {
   selectMock,
   hasPermMock,
   loadMeasuredImpactMock,
+  loadHelpdeskImpactMock,
   authOkMock,
   mfaOkMock,
   getAgentMock,
@@ -116,6 +117,8 @@ const {
   // the service has its own full unit coverage (impactMeasured.test.ts), so
   // these route tests exercise only routing/auth/validation.
   loadMeasuredImpactMock: vi.fn(),
+  // W01 (#12384): GET /impact/helpdesk; impactHelpdesk.test.ts covers the service.
+  loadHelpdeskImpactMock: vi.fn(),
   enqueueImpactRollupForOrgsMock: vi.fn(),
   saveImpactWeightsMock: vi.fn(),
   resolveImpactPartnerIdMock: vi.fn(),
@@ -349,6 +352,10 @@ vi.mock('../services/aiAgents/impactQuery', () => ({
 
 vi.mock('../services/aiAgents/impactMeasured', () => ({
   loadMeasuredImpact: loadMeasuredImpactMock,
+}));
+
+vi.mock('../services/aiAgents/impactHelpdesk', () => ({
+  loadHelpdeskImpact: loadHelpdeskImpactMock,
 }));
 
 const { ImpactPartnerUnresolvedError, ImpactPartnerNotFoundError } = vi.hoisted(() => ({
@@ -619,6 +626,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   hasPermMock.mockReturnValue(true);
   loadMeasuredImpactMock.mockResolvedValue({ schemaVersion: 1, window: 30 });
+  loadHelpdeskImpactMock.mockResolvedValue({ schemaVersion: 1, window: 30, omitted: null });
   authOkMock.mockReturnValue(true);
   mfaOkMock.mockReturnValue(true);
   getAgentMock.mockResolvedValue(agent());
@@ -3735,6 +3743,42 @@ describe('GET /ai-agents/impact/measured', () => {
 
     expect(res.status).toBe(403);
     expect(loadMeasuredImpactMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /ai-agents/impact/helpdesk (W01, #12384)', () => {
+  it('returns the helpdesk DTO and resolves this handler, not GET /:id', async () => {
+    const app = buildApp(false, { scope: 'partner', partnerId: PARTNER_ID });
+    const res = await app.request('/ai-agents/impact/helpdesk?window=30');
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ schemaVersion: 1, window: 30 });
+    expect(loadHelpdeskImpactMock).toHaveBeenCalledWith(expect.anything(), { window: 30, orgId: undefined });
+    expect(getAgentMock).not.toHaveBeenCalled();
+  });
+
+  it('400s a system caller with no orgId and 403s an inaccessible orgId', async () => {
+    const system = await buildApp(false, { scope: 'system', partnerId: null }).request('/ai-agents/impact/helpdesk?window=30');
+    expect(system.status).toBe(400);
+    const denied = await buildApp(false, { canAccessOrg: () => false }).request(`/ai-agents/impact/helpdesk?window=30&orgId=${OTHER_ORG_ID}`);
+    expect(denied.status).toBe(403);
+    expect(loadHelpdeskImpactMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an extra query key and an unsupported window (strict schema)', async () => {
+    const extra = await buildApp().request('/ai-agents/impact/helpdesk?window=30&through=2026-01-01');
+    expect(extra.status).toBe(400);
+    const badWindow = await buildApp().request('/ai-agents/impact/helpdesk?window=180');
+    expect(badWindow.status).toBe(400);
+    expect(loadHelpdeskImpactMock).not.toHaveBeenCalled();
+  });
+
+  it('403s a caller without ai_agents:read', async () => {
+    hasPermMock.mockImplementation((resource: string, action: string) => (
+      !(resource === 'ai_agents' && action === 'read')
+    ));
+    const res = await buildApp().request('/ai-agents/impact/helpdesk?window=30');
+    expect(res.status).toBe(403);
+    expect(loadHelpdeskImpactMock).not.toHaveBeenCalled();
   });
 });
 

@@ -1,3 +1,4 @@
+import { TICKET_REPLY_CLASSES } from '@breeze/shared';
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_PROMPT_AUTHORITY_DISCLAIMER,
@@ -1293,6 +1294,13 @@ describe('buildAgentRunSystemPrompt — triage profile (P2-4)', () => {
 });
 
 describe('buildTriageTaskPrompt (P2-4)', () => {
+  it('triage prompt names every reply class and the deviceWork field (W01, #12384)', () => {
+    const prompt = buildTriageTaskPrompt(triageCtx());
+    for (const c of TICKET_REPLY_CLASSES) expect(prompt).toContain(c);
+    expect(prompt).toContain('draftReplyClass');
+    expect(prompt).toContain('deviceWork');
+  });
+
   it('renders the ticket subject, description and comment history', () => {
     const text = buildTriageTaskPrompt(triageCtx());
 

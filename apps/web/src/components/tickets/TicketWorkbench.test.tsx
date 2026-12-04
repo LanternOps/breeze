@@ -1,6 +1,6 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { configure, fireEvent, getConfig, render, screen, waitFor } from '@testing-library/react';
+import { configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
@@ -776,6 +776,16 @@ describe('TicketWorkbench AI drafts (#4191, Task 11)', () => {
     expect(textarea.value).toBe(replyDraft.content);
     expect(screen.getByTestId('ticket-ai-draft-reply-send')).toBeInTheDocument();
     expect(screen.getByTestId('ticket-ai-draft-reply-discard')).toBeInTheDocument();
+  });
+
+  it('labels a reply draft with its reply class (W01, #12384)', async () => {
+    mockDraftsApi([{ ...replyDraft, replyClass: 'fix_confirmation' }, { ...resolutionDraft, replyClass: null }]);
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+
+    const card = await screen.findByTestId('ticket-ai-draft-reply');
+    expect(within(card).getByTestId('ticket-ai-draft-reply-class')).toHaveTextContent('Asks whether the fix worked');
+    const note = await screen.findByTestId('ticket-ai-draft-resolution_note');
+    expect(within(note).queryByTestId('ticket-ai-draft-reply-class')).toBeNull();
   });
 
   it('renders a reply and a resolution_note draft simultaneously with per-kind testids', async () => {

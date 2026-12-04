@@ -227,7 +227,7 @@ function agentAuthFor(scenario: TriageScenario, run: { id: string; orgId: string
 
 function fixtureProposal(overrides: Partial<TicketTriageProposal> = {}): TicketTriageProposal {
   return {
-    version: 1,
+    version: 2,
     summary: 'Printer spooler crashed twice this week; likely driver issue.',
     fields: { priority: { value: 'high', confidence: 0.95 } },
     draftReply: 'Hi — we found the cause and are rolling out a fix.',

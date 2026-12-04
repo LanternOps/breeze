@@ -633,7 +633,14 @@
       "sendFailed": "Não foi possível enviar o rascunho da IA.",
       "sent": "Rascunho enviado",
       "discardFailed": "Não foi possível descartar o rascunho da IA.",
-      "discarded": "Rascunho descartado"
+      "discarded": "Rascunho descartado",
+      "replyClass": {
+        "info_request": "Solicita informações",
+        "status_update": "Atualização de status",
+        "fix_confirmation": "Pergunta se a correção funcionou",
+        "resolution_summary": "Resumo da resolução",
+        "other": "Outro"
+      }
     },
     "aiProposal": {
       "postAsNote": "Publicar como nota privada",
