@@ -1,6 +1,6 @@
 ---
 title: Device groups absorb saved filters; a group is usable from every list and target picker
-status: Draft 2026-12-04, awaiting decisions (§8); advisor quorum Opus + Codex (§11)
+status: Approved by the owner 2026-12-04, decisions recorded in §8; advisor quorum Opus + Codex (§11)
 date: 2026-12-04
 issues: "#13117 (this spec)"
 related: "#10498 / #10521 (partner-wide groups, delivered), #9900 (execution targets, reviewed membership), #8957 (per-assignment filters), #13124 (per-user list presentation), #6721 (dashboard click-through), #9179 (group exclusion)"
@@ -260,8 +260,8 @@ is an application job. The SQL migration only adds columns.
 **What changes for a user** (verified in source, not in a browser):
 
 - A view applied its conditions across the fleet selection; its converted group holds only its owner
-  org's devices. How partner users get the fleet-wide set back is Open Decision 11.
-- A site-restricted user cannot list a converted group, which has no site (§3.2; Open Decision 10).
+  org's devices. How partner users get the fleet-wide set back is Decision 11.
+- A site-restricted user cannot list a converted group, which has no site (§3.2; Decision 10).
 - Network and manual assets have no group membership, so they leave the list when a group is chosen.
 
 ### 4.6 Partner-wide groups as targets beyond partner configuration policies
@@ -269,7 +269,7 @@ is an application job. The SQL migration only adds columns.
 History: #10498 ruled (OD2) that only partner-owned policies reference a partner group, and (OD3) that
 v1 targets are config-policy assignments and monitor Deploy-to, every other surface returning an
 explicit 400, with the rest "as a follow-up issue". This section is that follow-up for
-**partner-owned** consumers. It does not change OD2: org-owned consumers stay refused (Open Decision
+**partner-owned** consumers. It does not change OD2: org-owned consumers stay refused (Decision
 6).
 
 | Consumer | Needs | Order |
@@ -311,7 +311,7 @@ explicit 400, with the rest "as a follow-up issue". This section is that follow-
 - **Time-relative rules** (`withinLast`, `notWithinLast`, `daysSinceLastSeen`, `daysSinceEnrolled`,
   `logShippingFailing`): a stated maximum lag of **15 minutes**, met by a sweep of exactly these groups
   at that cadence. The editor hints when a rule's window is shorter than the lag.
-- Whether every dynamic org group also joins the 6-hourly sweep is Open Decision 8.
+- Whether every dynamic org group also joins the 6-hourly sweep is Decision 8.
 
 ## 5. Evaluation cost and measurement
 
@@ -382,10 +382,30 @@ group is stale. **Recommendation: (a)**; build (b) only if the measured numbers 
   execution-target gate, and the picker warning for a group a feature will refuse (all #9900).
 - Per-assignment filters (#8957), complementary as ruled in #10498.
 - Per-user presentation: columns, sort, a per-user default (#13124).
-- Private groups (Open Decision 7), `organization_users.device_group_ids` enforcement, static partner
+- Private groups (Decision 7), `organization_users.device_group_ids` enforcement, static partner
   groups, pinning and nesting (#10498 OD4), converting stored inline-filter targets.
 
-## 8. Open Decisions
+## 8. Decisions
+
+**Ruled by the owner on 2026-12-04.** The owner accepted the recommendation on every decision below,
+with one exception on 5. The options are kept for the record.
+
+| # | Ruling |
+|---|---|
+| 1 | (a) Application job, dry run first. |
+| 2 | (a) Invalid saved filters stay unconverted and listed until the removal release. |
+| 3 | (a) One release of the read-and-create shim, then removal. |
+| 4 | (a) Stored membership with evaluated time and Refresh; W1 ships before W3. |
+| 5 | (a) only. `manage_saved_filters` is removed with no alias and `manage_groups` `create` stays Tier 3. **(c) is not approved**: lowering the tier changes an AI guardrail and waits for a separate guardrail review and ruling. Until then an AI-saved set needs an approval. |
+| 6 | (a) #10498 OD2 stands; W4 then W5. |
+| 7 | (a) No private groups; `created_by` and "Created by me". |
+| 8 | As recommended: (b) only if §5 measures the widened sweep under 10 minutes while churn runs, otherwise (a). |
+| 9 | (a) Only "Monitor this group" here. Follow-ups filed: #13138 (report `groupIds`), #13139 (dashboard counters). |
+| 10 | (a) Accept, checked against the dry-run count before conversion is switched on. |
+| 11 | (a) Convert as org-owned groups; one-click **Make partner-wide** in the all-organizations view. |
+
+The original text of each decision follows.
+
 
 1. **Conversion mechanism.** (a) Application job that consumes each row, dry run first (§4.5); (b) SQL
    `INSERT … SELECT`, evaluation left to the sweep. (b) cannot run `validateFilter` and would store
@@ -460,7 +480,8 @@ group is stale. **Recommendation: (a)**; build (b) only if the measured numbers 
   deployments.
 - **W6** (next release) Drop `saved_filters`, its registries, the shim and the saved-filter dropdown in
   `DeviceFilterBar.tsx:57-118`.
-- Follow-up issues: report `groupIds`, dashboard group counters, partner groups in flows.
+- Follow-up issues: report `groupIds` (#13138), dashboard group counters (#13139), partner groups in
+  flows (#13140).
 
 ## 10. Test and rollout notes
 
@@ -500,7 +521,7 @@ is now one row per org; (4) flows resolve groups through separate code, so they 
 **Added from Codex:** atomic consumption of the source row; quarantine on an id conflict; the
 rolling-deploy window; parse before `validateFilter`; the SQL overlap before any sweep widens; queue lag
 and a real list request as measures; explicit ownership checks on worker paths; caps, frozen ids and
-per-org audit for fleet dispatch; the user-visible changes in §4.5 and Open Decision 10; the Alerts list
+per-org audit for fleet dispatch; the user-visible changes in §4.5 and Decision 10; the Alerts list
 picker; the stored-flow inventory; two catalog tests.
 
 **Changed differently:** Codex asked that shim edits and deletes reach only converted groups, which
@@ -508,5 +529,5 @@ needs a provenance marker; the spec makes `PATCH` and `DELETE` on `/filters` ans
 
 **Not resolved:** none.
 
-**Added after the Codex run:** Open Decision 11 and option 5(c) came from orchestrator review and were
+**Added after the Codex run:** Decision 11 and option 5(c) came from orchestrator review and were
 not reviewed by Codex.
