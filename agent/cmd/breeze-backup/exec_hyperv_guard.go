@@ -79,7 +79,7 @@ func hypervExportOutOfSpaceMessage(operation, dir string, cause error) string {
 // hypervDiskFullLine picks the line of an export error that names the full
 // disk; Export-VM leads with a generic "Failed to copy files during export."
 func hypervDiskFullLine(msg string) string {
-	for _, line := range strings.Split(msg, "\n") {
+	for line := range strings.SplitSeq(msg, "\n") {
 		if l := strings.ToLower(line); strings.Contains(l, "not enough space on the disk") || strings.Contains(l, "0x80070070") {
 			return strings.TrimSpace(line)
 		}
