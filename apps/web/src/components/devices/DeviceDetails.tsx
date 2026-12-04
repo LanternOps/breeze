@@ -95,6 +95,7 @@ import DeviceBackupTab from "../backup/DeviceBackupTab";
 import DeviceTicketsTab from "../tickets/DeviceTicketsTab";
 import OperatorTaskActivityFeed from "../aiOperator/OperatorTaskActivityFeed";
 import DeviceAnomaliesPanel from "./DeviceAnomaliesPanel";
+import DeviceStorageCard from "./storage/DeviceStorageCard";
 import { useMlFeatureFlags } from "@/hooks/useMlFeatureFlags";
 import type { DeviceTabCounts } from "./deviceTabCounts";
 import DeviceReliabilityPanel from "./DeviceReliabilityPanel";
@@ -310,6 +311,13 @@ function anomalyIdFromHash(hash: string): string | undefined {
   return tab === "anomalies" && anomalyId ? anomalyId : undefined;
 }
 
+// #13090 (contract C6) — `#performance/storage` selects the Performance tab
+// (tabFromHash reads only the first segment) and focuses its Storage card.
+export function performanceSectionFromHash(hash: string): "storage" | undefined {
+  const [tab, section] = hash.split("/");
+  return tab === "performance" && section === "storage" ? "storage" : undefined;
+}
+
 // #4886 — mirrors anomalyIdFromHash: `#scripts/<executionId>` both selects the
 // Scripts tab (via tabFromHash, which only looks at the first segment) and
 // tells DeviceScriptHistory which execution to auto-open/highlight, so a
@@ -398,6 +406,9 @@ export default function DeviceDetails({
   const [highlightedExecutionId, setHighlightedExecutionId] = useHashState<
     string | undefined
   >(undefined, scriptExecutionIdFromHash);
+  const [performanceSection, setPerformanceSection] = useHashState<
+    "storage" | undefined
+  >(undefined, performanceSectionFromHash);
   // Wave F (#9791): `#eventlog[/<source>]&from=&to=` hands the reliability
   // scoring window (and, where one exists, the exact source) to the Event log tab.
   const [eventLogFilter, setEventLogFilter] = useHashState<
@@ -441,6 +452,7 @@ export default function DeviceDetails({
     setFocusedAnomalyId(undefined);
     setHighlightedExecutionId(undefined);
     setEventLogFilter(undefined);
+    setPerformanceSection(undefined);
   };
 
   // Use provided timezone or browser default
@@ -1249,6 +1261,7 @@ export default function DeviceDetails({
             deviceId={device.id}
             offlineSince={device.status === "offline" ? device.lastSeen : undefined}
           />
+          <DeviceStorageCard deviceId={device.id} focused={performanceSection === "storage"} />
           <DeviceAnomaliesPanel deviceId={device.id} compact onChanged={refreshTabCounts} />
         </div>
       )}

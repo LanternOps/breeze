@@ -143,7 +143,9 @@ Each script's detail page also shows a **Provenance panel**: whether it was writ
 
 2. **Review script info.** The modal shows the script's language, category, target OS, and description.
 
-3. **Choose the run-as context.** Under **Run as**, select **System** (runs as the agent service account) or **Logged-in user** (runs in the active user session).
+3. **Choose the run-as context.** Under **Run as**, select **System** (runs as the agent service account) or **Logged-in user** (runs in the active user session). It starts at the context the script was saved with; a script saved as **Elevated**, or with no context, starts at **System**.
+
+   The **Run Script** picker on a device page and on the Devices list (row menu and bulk bar) follows the same rule. Its **Run as** starts at **Script default**, which runs each script in its saved context, and rows for scripts saved as **Logged-in user** are marked. Choose **System** or **Logged-in user** there to override the context for the script you pick, or change it on the parameter step. A script saved as **Logged-in user** fails on a device with no signed-in user session; it is not run as System instead.
 
    When you run a script from a single device — its **Scripts** tab, or the **Test Run** panel in the script editor — choosing **Logged-in user** on a device whose helper starts on demand also offers a **Target session** list: **Any active session**, or a specific signed-in user by name. Pick a session when a machine has more than one person signed in and it matters which desktop the script touches. Devices with an always-on helper own a single session, so there is nothing to choose and the list does not appear. Automation actions have a **Run as** setting but no session target — an automation fans out across a fleet, where a specific session has no meaning.
 

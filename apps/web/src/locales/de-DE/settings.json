@@ -2956,6 +2956,7 @@
       "noPatchAgent": "Für diese Organisation gilt kein Patch-Agent.",
       "actRecipientsUnreachable": "Die ausgewählten Benachrichtigungsrollen haben keine aktiven Mitglieder, sodass niemand gefragt werden könnte. Wählen Sie eine Rolle mit Mitgliedern, bevor Sie den Handlungsmodus aktivieren.",
       "invalidScriptIds": "Ein oder mehrere Skripte können für diesen Agenten nicht autorisiert werden.",
+      "toolAllowlistTooLong": "Dieser Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Sie haben {{selected}} ausgewählt. Entfernen Sie Fähigkeiten, die dieser Agent nicht braucht.",
       "scriptRejected": "Skript {{id}}: {{reason}}",
       "scriptReject": {
         "not_found": "kein Skript, das der Besitzer dieses Agenten sehen kann",
@@ -5167,6 +5168,9 @@
       "operationsCount_other": "{{selected}} von {{total}} Vorgängen",
       "capabilityCount_one": "{{count}} Fähigkeit",
       "capabilityCount_other": "{{count}} Fähigkeiten",
+      "allowlistCount": "{{selected}} von {{max}} Werkzeugberechtigungen ausgewählt",
+      "allowlistCapRefused_one": "Damit käme {{count}} Werkzeugberechtigung hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
+      "allowlistCapRefused_other": "Damit kämen {{count}} Werkzeugberechtigungen hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
       "summary": {
         "shadow_one": "Liest Geräte-, Warnungs- und Flottendaten; schlägt möglicherweise {{operations}} Vorgang in {{capabilityPhrase}} vor ({{breakdown}}); führt nichts unbeaufsichtigt aus.",
         "shadow_other": "Liest Geräte-, Warnungs- und Flottendaten; schlägt möglicherweise {{operations}} Vorgänge in {{capabilityPhrase}} vor ({{breakdown}}); führt nichts unbeaufsichtigt aus.",

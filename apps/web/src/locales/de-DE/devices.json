@@ -1277,7 +1277,8 @@
     },
     "previewSummary": "{{count}} Kandidaten · {{size}} freigebbar",
     "historyReclaimable": "{{size}} freigebbar",
-    "filesystemScanFinished": "Dateisystem-Scan abgeschlossen"
+    "filesystemScanFinished": "Dateisystem-Scan abgeschlossen",
+    "storageHistoryLink": "Speicherverlauf"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Geräte suchen",
@@ -1439,7 +1440,8 @@
     "partNumber": "Teilenummer",
     "serialNumber": "Seriennummer",
     "emptySlot": "Leer",
-    "ratedSpeed": "Nennwert {{speed}}"
+    "ratedSpeed": "Nennwert {{speed}}",
+    "storageHistoryLink": "Speicherverlauf"
   },
   "deviceInfoTab": {
     "updateStuck": "Das Agent-Update auf {{target}} scheint festzuhängen: {{attempts}} Versuche seit {{since}}, und das Gerät ist noch auf seiner alten Version. Der Updater versucht es bei jedem Heartbeat erneut; prüfen Sie die Agent-Protokolle oder das Gerät selbst, falls es keine sendet.",
@@ -2257,6 +2259,38 @@
     "title": "Leistungsdiagramme",
     "noSamples": "Keine Messwerte in den letzten {{range}}",
     "offlineSince": "Gerät offline · zuletzt gesehen {{ago}}"
+  },
+  "deviceStorageCard": {
+    "title": "Speicher",
+    "rangeAll": "Alle",
+    "rangeAria": "Zeitraum des Speicherverlaufs",
+    "usedFree": "{{used}} belegt · {{free}} frei",
+    "usedFreeAsOf": "{{used}} belegt · {{free}} frei · Stand {{date}}",
+    "growing": "Füllt sich mit {{pace}} pro Monat · voll etwa {{date}}",
+    "growingRange": "Füllt sich mit {{pace}} pro Monat · voll etwa {{date}} ({{earliest}} bis {{latest}})",
+    "growingEarliest": "Füllt sich mit {{pace}} pro Monat · voll etwa {{date}} (frühestens {{earliest}})",
+    "fullNow": "Jetzt voll · füllt sich mit {{pace}} pro Monat",
+    "variable": "Kein stetiger Trend",
+    "variableEarliest": "Kein stetiger Trend · könnte frühestens {{earliest}} voll sein",
+    "stable": "Stabil · {{pace}} pro Monat",
+    "stableNoChange": "Stabil · keine messbare Veränderung",
+    "stale": "Seit {{date}} keine Belegungsdaten erfasst",
+    "insufficientDays_one": "Aufzeichnung seit {{since}} · Trend in etwa {{count}} Tag verfügbar",
+    "insufficientDays_other": "Aufzeichnung seit {{since}} · Trend in etwa {{count}} Tagen verfügbar",
+    "insufficientWeeks_one": "Aufzeichnung seit {{since}} · Trend in etwa {{count}} Woche verfügbar",
+    "insufficientWeeks_other": "Aufzeichnung seit {{since}} · Trend in etwa {{count}} Wochen verfügbar",
+    "sharesCapacity": "Teilt Speicherplatz mit {{mountPoint}}; die Prognose gilt für beide",
+    "sharesCapacityUnknown": "Teilt Speicherplatz mit einem anderen Volume auf diesem Datenträger",
+    "estimatedForecast": "Schätzung: nutzt Systemlaufwerk-Metriken aus der Zeit vor Beginn der Aufzeichnung",
+    "need": "Bei diesem Tempo: {{need1y}} in 1 Jahr, {{need3y}} in 3 Jahren erforderlich",
+    "estimatedNote": "Geschätzt anhand von Systemlaufwerk-Metriken vor dem {{date}}",
+    "legendUsed": "Belegt",
+    "legendCapacity": "Kapazität",
+    "legendEstimated": "Geschätzt",
+    "legendProjection": "Prognose",
+    "empty": "Noch kein Volume-Verlauf vorhanden. Er beginnt mit dem nächsten Datenträgerbericht des Geräts.",
+    "noDataInRange": "Kein Verlauf in diesem Zeitraum.",
+    "loadError": "Speicherverlauf konnte nicht geladen werden."
   },
   "devicePeripheralsTab": {
     "actions": {
@@ -3860,14 +3894,9 @@
     "generalCategory": "Allgemein",
     "paramCount": "{{count}} Parameter",
     "boundParamCount": "{{count}} automatisch",
-    "runAs": {
-      "system": "Ausführen als: System",
-      "user": "Ausführen als: Angemeldeter Benutzer"
-    },
     "runOnDevice": "Skript auf {{hostname}} ausführen",
     "runScript": "Skript ausführen",
     "searchPlaceholder": "Skripte suchen...",
-    "sessionAny": "Beliebige Sitzung (Konsole)",
     "title": "Wählen Sie Skript",
     "unnamedScript": "Unbenanntes Skript"
   },

@@ -1277,7 +1277,8 @@
     },
     "previewSummary": "{{count}} candidats · {{size}} récupérables",
     "historyReclaimable": "{{size}} récupérables",
-    "filesystemScanFinished": "Analyse du système de fichiers terminée"
+    "filesystemScanFinished": "Analyse du système de fichiers terminée",
+    "storageHistoryLink": "Historique de stockage"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Rechercher des appareils",
@@ -1439,7 +1440,8 @@
     "partNumber": "Référence",
     "serialNumber": "N° de série",
     "emptySlot": "Vide",
-    "ratedSpeed": "nominale {{speed}}"
+    "ratedSpeed": "nominale {{speed}}",
+    "storageHistoryLink": "Historique de stockage"
   },
   "deviceInfoTab": {
     "updateStuck": "La mise à jour de l'agent vers {{target}} semble bloquée : {{attempts}} tentatives depuis {{since}} et l'appareil est toujours sur son ancienne version. Le programme de mise à jour réessaie à chaque heartbeat; vérifiez les journaux de l'agent, ou l'appareil lui-même s'il n'en envoie aucun.",
@@ -2257,6 +2259,38 @@
     "title": "Graphiques de performance",
     "noSamples": "Aucun échantillon sur les dernières {{range}}",
     "offlineSince": "Appareil hors ligne · vu pour la dernière fois {{ago}}"
+  },
+  "deviceStorageCard": {
+    "title": "Stockage",
+    "rangeAll": "Tout",
+    "rangeAria": "Plage de l’historique de stockage",
+    "usedFree": "{{used}} utilisés · {{free}} libres",
+    "usedFreeAsOf": "{{used}} utilisés · {{free}} libres · au {{date}}",
+    "growing": "Se remplit de {{pace}} par mois · plein vers {{date}}",
+    "growingRange": "Se remplit de {{pace}} par mois · plein vers {{date}} ({{earliest}} à {{latest}})",
+    "growingEarliest": "Se remplit de {{pace}} par mois · plein vers {{date}} (dès {{earliest}})",
+    "fullNow": "Plein actuellement · se remplit de {{pace}} par mois",
+    "variable": "Aucune tendance régulière",
+    "variableEarliest": "Aucune tendance régulière · pourrait être plein dès {{earliest}}",
+    "stable": "Stable · {{pace}} par mois",
+    "stableNoChange": "Stable · aucun changement mesurable",
+    "stale": "Aucune mesure d’utilisation depuis le {{date}}",
+    "insufficientDays_one": "Enregistrement depuis le {{since}} · tendance disponible dans environ {{count}} jour",
+    "insufficientDays_other": "Enregistrement depuis le {{since}} · tendance disponible dans environ {{count}} jours",
+    "insufficientWeeks_one": "Enregistrement depuis le {{since}} · tendance disponible dans environ {{count}} semaine",
+    "insufficientWeeks_other": "Enregistrement depuis le {{since}} · tendance disponible dans environ {{count}} semaines",
+    "sharesCapacity": "Partage l’espace avec {{mountPoint}}, dont la prévision couvre les deux",
+    "sharesCapacityUnknown": "Partage l’espace avec un autre volume de ce disque",
+    "estimatedForecast": "Estimation : utilise les métriques du lecteur système antérieures au début de l’enregistrement",
+    "need": "À ce rythme : {{need1y}} nécessaires dans 1 an, {{need3y}} dans 3 ans",
+    "estimatedNote": "Estimé d’après les métriques du lecteur système avant le {{date}}",
+    "legendUsed": "Utilisé",
+    "legendCapacity": "Capacité",
+    "legendEstimated": "Estimé",
+    "legendProjection": "Prévision",
+    "empty": "Aucun historique de volume pour l’instant. Il commence avec le prochain rapport de disque de l’appareil.",
+    "noDataInRange": "Aucun historique dans cette plage.",
+    "loadError": "Impossible de charger l’historique de stockage."
   },
   "devicePeripheralsTab": {
     "actions": {
@@ -3860,14 +3894,9 @@
     "generalCategory": "Généralités",
     "paramCount": "{{count}} paramètre(s)",
     "boundParamCount": "{{count}} automatique(s)",
-    "runAs": {
-      "system": "Exécuter sous : Système",
-      "user": "Exécuter en tant que : utilisateur connecté"
-    },
     "runOnDevice": "Exécutez un script sur {{hostname}}",
     "runScript": "Exécuter un script",
     "searchPlaceholder": "Rechercher des scripts...",
-    "sessionAny": "Toute session (console)",
     "title": "Sélectionner un script",
     "unnamedScript": "Script sans nom"
   },

@@ -3434,6 +3434,209 @@ describe('software routes', () => {
     });
   });
 
+  // #13143 — the legacy route accepted targets.deviceGroupIds but resolved
+  // targets from deviceIds alone, so groups were silently dropped.
+  describe('POST /software/deploy device-group targets (#13143)', () => {
+    const SOFTWARE_ID = '11111111-1111-4111-8111-111111111111';
+    const VERSION_ID = '55555555-5555-4555-8555-555555555555';
+    const DEVICE_A = '22222222-2222-4222-8222-222222222222';
+    const DEVICE_B = '33333333-3333-4333-8333-333333333333';
+    const DEVICE_C = '44444444-4444-4444-8444-444444444444';
+    const GROUP_ID = '66666666-6666-4666-8666-666666666666';
+    const OTHER_ORG_GROUP_ID = '88888888-8888-4888-8888-888888888888';
+
+    const catalogRow = { id: SOFTWARE_ID, orgId: 'org-123', name: 'TestApp', integrationProvider: null };
+    const versionRow = { id: VERSION_ID, catalogId: SOFTWARE_ID, version: '1.2.3' };
+
+    // Models the real resolver's tenancy: a group resolves to its stored
+    // members only when asked in the group's own org (proven on real Postgres
+    // in automationGroupTargetFanout.integration.test.ts); devices resolve
+    // when they belong to the org.
+    const groupMembers: Record<string, { orgId: string; members: string[] }> = {
+      [GROUP_ID]: { orgId: 'org-123', members: [DEVICE_A, DEVICE_B] },
+      [OTHER_ORG_GROUP_ID]: { orgId: 'other-org', members: [DEVICE_C] },
+    };
+    const mockResolver = () =>
+      vi.mocked(resolveDeploymentTargets).mockImplementation(async ({ orgId, targetConfig }) => {
+        if (targetConfig.type === 'groups') {
+          return [...new Set((targetConfig.groupIds ?? []).flatMap((id) =>
+            groupMembers[id]?.orgId === orgId ? groupMembers[id]!.members : []))];
+        }
+        if (targetConfig.type === 'devices') {
+          return (targetConfig.deviceIds ?? []).filter((id) => id !== DEVICE_C);
+        }
+        return [];
+      });
+
+    const deploy = (targets: Record<string, string[]>) =>
+      app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ softwareId: SOFTWARE_ID, version: '1.2.3', targets }),
+      });
+
+    const restrictToSites = async (allowedSiteIds: string[]) => {
+      const { authMiddleware } = await import('../middleware/auth');
+      vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
+        c.set('auth', {
+          user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+          userId: 'user-123',
+          scope: 'organization',
+          orgId: 'org-123',
+          partnerId: null,
+        });
+        c.set('permissions', { allowedSiteIds });
+        return next();
+      });
+    };
+
+    const deployedDeviceIds = () => createDeploymentMock.mock.calls[0]![0].deviceIds as string[];
+
+    beforeEach(() => {
+      mockResolver();
+      createDeploymentMock.mockResolvedValue({
+        deploymentId: 'dep-groups',
+        deployment: { id: 'dep-groups' },
+        status: 'pending',
+        dispatchedDeviceIds: [],
+      });
+    });
+
+    afterEach(() => {
+      vi.mocked(resolveDeploymentTargets).mockReset();
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([]);
+      createDeploymentMock.mockReset();
+      // Drop any queued select results a test did not consume so they cannot
+      // leak into the next test, then restore the module default.
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.select).mockImplementation((() => chainMock([])) as never);
+    });
+
+    it("deploys a groups-only request to the group's stored members", async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(resolveDeploymentTargets).toHaveBeenCalledWith({
+        orgId: 'org-123',
+        targetConfig: { type: 'groups', groupIds: [GROUP_ID] },
+      });
+      expect(createDeploymentMock).toHaveBeenCalledTimes(1);
+      expect(createDeploymentMock).toHaveBeenCalledWith(expect.objectContaining({
+        deviceIds: [DEVICE_A, DEVICE_B],
+        targetType: 'devices',
+        targetIds: [DEVICE_A, DEVICE_B],
+      }));
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        details: expect.objectContaining({ deviceCount: 2 }),
+      }));
+    });
+
+    it('deploys devices + groups to the union, each device once', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceIds: [DEVICE_A], deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(createDeploymentMock).toHaveBeenCalledTimes(1);
+      expect(deployedDeviceIds()).toHaveLength(2);
+      expect(new Set(deployedDeviceIds())).toEqual(new Set([DEVICE_A, DEVICE_B]));
+    });
+
+    it("does not target a group member outside a site-restricted caller's sites", async () => {
+      await restrictToSites(['site-1']);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]))
+        // group members' sites: A is reachable, B is not
+        .mockReturnValueOnce(selectResult([
+          { id: DEVICE_A, siteId: 'site-1' },
+          { id: DEVICE_B, siteId: 'site-2' },
+        ]));
+
+      const res = await deploy({ deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(deployedDeviceIds()).toEqual([DEVICE_A]);
+    });
+
+    it('answers 400 and deploys nothing when every group member is outside the caller\'s sites', async () => {
+      await restrictToSites(['site-9']);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]))
+        .mockReturnValueOnce(selectResult([
+          { id: DEVICE_A, siteId: 'site-1' },
+          { id: DEVICE_B, siteId: 'site-2' },
+        ]));
+
+      const res = await deploy({ deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'No devices resolved for the selected targets' });
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('still refuses a named device outside the caller\'s sites with 403 when groups are also named', async () => {
+      await restrictToSites(['site-1']);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]))
+        // the named device's site
+        .mockReturnValueOnce(selectResult([{ id: DEVICE_B, siteId: 'site-2' }]));
+
+      const res = await deploy({ deviceIds: [DEVICE_B], deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Access to one or more device sites denied' });
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses another organization's group like an unknown device: 400, nothing deployed", async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceGroupIds: [OTHER_ORG_GROUP_ID] });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'No devices resolved for the selected targets' });
+      expect(resolveDeploymentTargets).toHaveBeenCalledWith({
+        orgId: 'org-123',
+        targetConfig: { type: 'groups', groupIds: [OTHER_ORG_GROUP_ID] },
+      });
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it("drops another organization's group beside a valid device, as it drops an unknown device id", async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceIds: [DEVICE_A], deviceGroupIds: [OTHER_ORG_GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(deployedDeviceIds()).toEqual([DEVICE_A]);
+      expect(deployedDeviceIds()).not.toContain(DEVICE_C);
+    });
+
+    it('refuses a partner-wide group named beside devices before resolving or deploying anything', async () => {
+      vi.mocked(findPartnerOwnedGroupIds).mockResolvedValueOnce([GROUP_ID]);
+
+      const res = await deploy({ deviceIds: [DEVICE_A], deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [GROUP_ID] });
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+  });
+
   // -------------------------------------------------------------------------
   // Private software download origin policy (Wave 6 Task 4, security remediation)
   // -------------------------------------------------------------------------
