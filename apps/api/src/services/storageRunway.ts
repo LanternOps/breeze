@@ -75,7 +75,9 @@ function assertParams(p: ListStorageRunwayParams): void {
  * Three statements, in sequence: the page of rows, its total, and the
  * gathering count. The rows and the total carry the literal predicate
  * `forecast_state = 'growing'` (not a bound parameter) so the planner can use
- * the partial index `device_volumes_org_projected_full_idx`.
+ * the partial index `device_volumes_org_projected_full_idx`. The gathering
+ * count carries `forecast_state = 'insufficient_history'` as a literal for the
+ * same reason: it is served by `device_volumes_org_gathering_idx`.
  */
 export async function listStorageRunway(params: ListStorageRunwayParams): Promise<StorageRunwayResponse> {
   assertParams(params);
