@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"sort"
 	"strings"
@@ -309,5 +310,56 @@ func TestQueuedHypervBackup_StopByJobIDBeforeItStarts(t *testing.T) {
 	}
 	if c.cancel("job-queued") {
 		t.Error("the job id alias outlived the queued command")
+	}
+}
+
+// The restore cancel route (apps/api/src/routes/backup/restore.ts) sends an
+// untargeted backup_stop, with no job id. It must reach a running Hyper-V
+// restore both on a device with an agent.yaml backup manager and on a
+// policy-managed one (no manager: the stop takes the nil-manager branch).
+func TestExecuteCommand_UntargetedBackupStopStopsHypervRestore(t *testing.T) {
+	for _, withManager := range []bool{true, false} {
+		t.Run(fmt.Sprintf("agentYAMLManager=%v", withManager), func(t *testing.T) {
+			mgr, provider, stagingBase := newBlockingRestoreManager(t, "hv-untargeted-stop")
+			importDir := t.TempDir()
+			fastHypervGuard(t)
+			rec := stubHypervSeams(t, nil, constFree(100*gib), func() (string, error) { return importDir, nil }, nil)
+
+			payload, err := json.Marshal(map[string]any{
+				"snapshotId":   "hv-untargeted-stop",
+				"vmName":       "Recovered VM",
+				"restoreJobId": "restore-8",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := newActiveCommandCanceller()
+			restoreDone := startExecuteCommand(backupipc.BackupCommandRequest{CommandID: "cmd-8", CommandType: "hyperv_restore", Payload: payload}, mgr, c)
+			select {
+			case <-provider.started:
+			case r := <-restoreDone:
+				t.Fatalf("the restore returned before its download started: %+v", r)
+			case <-time.After(5 * time.Second):
+				t.Fatal("the download never started")
+			}
+
+			var stopMgr *backup.BackupManager
+			if withManager {
+				stopMgr = mgr
+			}
+			stop := executeCommand(backupipc.BackupCommandRequest{CommandID: "stop-3", CommandType: "backup_stop"}, stopMgr, nil, nil, c)
+
+			if !stop.Success || stop.Stdout != `{"stopped":true}` {
+				t.Fatalf("backup_stop = %+v, want stopped", stop)
+			}
+			r := awaitResult(t, restoreDone, 5*time.Second)
+			if r.Success || !strings.HasPrefix(r.Stderr, "backup stopped:") {
+				t.Fatalf("restore result = success %v, %q; want a 'backup stopped:' failure", r.Success, r.Stderr)
+			}
+			if rec.importCalls != 0 {
+				t.Fatalf("Import-VM ran %d time(s) after the restore was stopped", rec.importCalls)
+			}
+			assertNoHypervStagingLeft(t, stagingBase)
+		})
 	}
 }
