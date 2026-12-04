@@ -1,6 +1,6 @@
 ---
 title: Agent tool grants (using the whole tool catalog with one agent per kind)
-status: approved by the owner on 2026-12-04, every decision in §8 at its recommended option; follow-ups #13197 (decision 5) and #13198 (decision 6); plan: docs/superpowers/plans/ai-mcp/2026-12-04-agent-tool-grants.md
+status: approved by the owner on 2026-12-04, every decision in §8 at its recommended option; follow-ups #13197 (decision 5) and #13198 (decision 6); revised 2026-12-04 after the Codex plan review (see the plan's Review record); plan: docs/superpowers/plans/ai-mcp/2026-12-04-agent-tool-grants.md
 date: 2026-12-04
 tracking_issue: 13181
 builds_on:
@@ -15,11 +15,11 @@ Claims about code are labelled **Verified** (read on `origin/main` at `e0c6e0cc3
 
 ## 1. Problem
 
-An AI agent's tool permissions are a flat list of operations, `toolAllowlist`, capped at 300 entries. The agent tool catalog offers about 429 selectable mutating operations in 16 capabilities, and a partner or an organization can have one live agent of each kind. So no agent can be granted the whole catalog, and the work cannot be split across several agents of the same kind. The catalog grows with every AI tool wave, so the gap grows too.
+An AI agent's tool permissions are a flat list of operations, `toolAllowlist`, capped at 300 entries. The agent tool catalog offers about 429 selectable mutating operations over about 143 tools in 16 capabilities, and a partner or an organization can have one live agent of each kind. So no agent can be granted the whole catalog operation by operation, which is the only form the picker writes, and the work cannot be split across several agents of the same kind. (The 300 cap does already allow a whole-catalog grant through bare tool names, one entry per tool; a bare name also admits every action added to that tool later, which is what the picker's per-operation rule exists to avoid, §3.3.) The catalog grows with every AI tool wave, so the gap grows too.
 
 The owner's question: *"if there can be only one triage agent, and a limit on tools, how should we make use of all the tools in general?"*
 
-Short answer from the code: the 300 is the only thing in the way. Nothing downstream needs the list to be short. What the operator lacks is a way to choose "all of Tickets" once and be told, rather than silently granted, when Tickets gains an operation. The design below keeps the stored grant as explicit operations, removes the count as a policy limit, and records which capabilities the operator chose in full so new operations can be offered for review.
+Short answer from the code: the 300 is the only thing in the way of a per-operation whole-catalog grant. Nothing downstream needs the list to be short, though a longer list has size and merge costs that need their own bounds (§5.2). What the operator lacks is a way to choose "all of Tickets" once and be told, rather than silently granted, when Tickets has an operation the agent does not hold. The design below keeps the stored grant as explicit operations, replaces the count with payload bounds, asks before a high-impact capability header grants, and records which capabilities the operator chose in full so ungranted operations can be offered for review.
 
 ## 2. Users and scope
 
@@ -34,7 +34,7 @@ Short answer from the code: the 300 is the only thing in the way. Nothing downst
 
 **Stored form.** `ai_agents.tool_allowlist`, `jsonb` `string[]`, not null, default `[]` (`apps/api/src/db/schema/aiAgents.ts:60`, Verified).
 
-**Validators.** `TOOL_REF = /^[a-z0-9_]+(:[a-z0-9_]+)?$/` (`packages/shared/src/validators/aiAgents.ts:16`). The cap `AI_AGENT_TOOL_ALLOWLIST_MAX = 300` (`:24`) is applied in the create fields (`:309`) and the update schema (`:368`); the preview schema inherits it from the create object (`:395`). The Recipe Card also has a literal `300` fallback in its error text (`RecipeCard.tsx:137`). The check is shape and count only; the API does not check entries against the catalog on write (`agentService.ts:280,713,723,885,897` pass the list through; no catalog import in `agentService.ts`, Verified).
+**Validators.** `TOOL_REF = /^[a-z0-9_]+(:[a-z0-9_]+)?$/` (`packages/shared/src/validators/aiAgents.ts:16`), with no length limit on an entry; the only bound on bytes is the 1 MiB default request body limit (`apps/api/src/middleware/bodyLimit.ts:307`). The cap `AI_AGENT_TOOL_ALLOWLIST_MAX = 300` (`:24`) is applied in the create fields (`:309`) and the update schema (`:368`); the preview schema inherits it from the create object (`:395`). The Recipe Card also has a literal `300` fallback in its error text (`RecipeCard.tsx:137`). The check is shape and count only; the API does not check entries against the catalog on write (`agentService.ts:280,713,723,885,897` pass the list through; no catalog import in `agentService.ts`, Verified). So an unknown tool name or an action that does not exist yet can be stored, and the picker carries such entries over unchanged on an unrelated edit (`CapabilityPicker.tsx:121-134`, Verified).
 
 **Writers.**
 
@@ -44,7 +44,10 @@ Short answer from the code: the 300 is the only thing in the way. Nothing downst
 | Recipe Library "add tools" (`apps/web/src/lib/api/aiOperatorWorkflows.ts:184-212`, called from `RecipeCard.tsx:131`) | Appends **bare tool names**; refuses past the cap with a synthetic 422 (`:203-210`) | Yes, its own cap check. |
 | Troubleshoot provisioner (`troubleshootProvisioning.ts:65`, list at `troubleshootProfile.ts:26-28`) | Five bare tool names | No. |
 | Research provisioner and edit (`researchProvisioning.ts:63`, `researchAgentEdit.ts:61`) | `[]` | No. |
-| Any API client (POST/PATCH `/ai/agents`) | Any `TOOL_REF` strings, up to 300 | Count only. |
+| Four-eyes promotion (`supervisedKeyGrant.ts:265-294`, `cloneValuesFromEffective`) | Clones the partner's effective list into a new organization override when none exists | No. |
+| Designer setup (`fleetDesign/designerSetup.ts:149-157`) | Parses `createAiAgentSchema`, so every schema default applies | No. |
+| E2E seeds (`e2e-tests/seed-operator-agent.sql:20`, `e2e-tests/seed-operator-recipe-library.sql:29`) | Bare grants, inserted directly | No. |
+| Any API client (POST/PATCH `/ai/agents`) | Any `TOOL_REF` strings, up to 300; an allowlist-only PATCH is valid (every update field is optional, `validators/aiAgents.ts:361-375`) | Count only. |
 
 All Verified.
 
@@ -52,16 +55,16 @@ All Verified.
 
 | Reader | Where | Depends on short / per-operation? |
 |---|---|---|
-| Effective-policy merge (partner ∩ organization) | `effectivePolicy.ts:51-59` (normalize), `:300` (intersect), `toolAllowlist.ts:55-68` | Per-entry string logic; no length dependence. |
-| Organization ceiling for the picker and preview | `loadPartnerBaselineCeiling`, `effectivePolicy.ts:482-503`; `agentPreview.ts:80-124` | Resolves each entry against the catalog; no length dependence. |
-| Run admission snapshot | `runService.ts:1511-1523` stores `effective` (with the list) in `ai_agent_runs.policy_snapshot` (`schema/aiAgents.ts:158`); under a Wisp grant the list is narrowed first (`runService.ts:929-941`) | Copies the whole list into every run row. Size, not correctness. |
+| Effective-policy merge (partner ∩ organization) | `effectivePolicy.ts:51-59` (normalize), `:300` (intersect), `toolAllowlist.ts:55-68` | Correctness does not depend on length. Cost does: each entry of one list is matched against the other with `includes`, so comparisons grow with the product of the two lengths. The result can be longer than either row (bare names on opposite sides keep both sides' scoped entries). |
+| Organization ceiling for the picker and preview | `loadPartnerBaselineCeiling`, `effectivePolicy.ts:482-503` (returns null for a null partner id); `agentPreview.ts:80-124` (one ceiling scan per catalog operation) | Correctness does not depend on length; the preview's cost grows with the ceiling's length. |
+| Run admission snapshot | `runService.ts:1511-1523` resolves `effective` (with the list) and `:2268` stores it in `ai_agent_runs.policy_snapshot` (`schema/aiAgents.ts:158`); under a Wisp grant the list is narrowed first (`runService.ts:929-941`). Dispatch reads the snapshot, not the live row (`runLoop.ts:3690`) | Copies the whole list into every run row. Size, not correctness. A later edit of the agent row does not change an admitted run's snapshot. |
 | Run-time gate | `checkAgentGuardrails`, `aiGuardrails.ts:3943`, allowlist test at `:4081-4086` (`includes` of bare tool or `tool:action`). Policy built from the snapshot at `runLoop.ts:2717-2724` | Exact string match. A capability-level entry would match nothing. |
 | Run-profile floors | `resolveRunProfileToolAllowlist`, `runLoop.ts:2423-2437` | Narrow profiles use their own floors; `full` uses the agent's list. |
 | Tool exposure for `full` runs | `fullRunToolExposure`, `runLoop.ts:2358-2380`: every read-only tool plus every tool with an allowlisted operation | **Size matters here.** A larger grant registers more tool schemas for `full` runs. The model's tool profile can then trim or block (`runToolProfile.ts:44-76`). |
 | Release and act-time re-check | `agentReleaseAuthority.ts:381-395,581,624`; `actRevalidation.ts:399,432`; `policyDecide.ts:564,650`; `intentService.ts:2612` | Re-resolve the **live** effective policy and re-run the gate. Same string semantics. |
-| Proposal gates | `alertVerdicts.ts:313`, `sweepFindings.ts:406,529` (via `isToolAllowlisted`, `toolAllowlist.ts:38-45`) | String match. |
+| Proposal gates | `alertVerdicts.ts:313`, `sweepFindings.ts:406,529`, patch install proposals (`runFinalizers.ts:416` reads the admitted snapshot; `patchPlan.ts:374` tests `manage_patches:install`), all via `isToolAllowlisted`, `toolAllowlist.ts:38-45` | String match. |
 | Workspace admission | `runService.ts:1849-1851` (all four `workspace_*` must match) | String match. |
-| Flows | `agentFlowTools.ts:68,100,174`: `flow__<slug>` entries, at most 20 exposed (`:36`) | String match; per-organization dynamic names. |
+| Flows | `agentFlowTools.ts:68,100,174`: `flow__<slug>` entries; a run resolves at most 20 (`:36`, before availability and tier are checked), and the save warning examines at most 100. The picker offers up to 100 enabled flows (`useAgentToolCatalog.ts:70`), so it can write more flow entries than a run exposes | String match; per-organization dynamic names. |
 | Recipe readiness | `recipeReadiness.ts:140-141,329` (`isToolAllowlisted` with no action, so only a bare entry satisfies it) | Per-entry. |
 | Script and supervised-key checks | `scriptAuthorization.ts:81,118`; `supervisedKeyGrant.ts:283`; `scriptReviewerAutonomy.ts:248,264`; `agentService.ts:181-251` (act prerequisite) | Per-entry. |
 | Plan approval, recovery subject | `planApproval.ts:175,183`; `recoveryAuthorizationSubject.ts:826` | Read the list; no length logic seen. |
@@ -119,7 +122,7 @@ Option C needs a routing key on every one of these paths, a rule for which agent
 
 - **Scoped entries: no.** A new action on a tool is not admitted by `tool:other` entries (`toolAllowlist.ts:43-44`; test "admits the specific tool:action entry and nothing else of that tool", `toolAllowlist.test.ts:11`). The picker never writes a bare entry for a multi-operation tool (`capabilityModel.test.ts:54-57`). Verified.
 - **Bare entries: yes.** A bare `tool` entry admits actions added to that tool later (`toolAllowlist.test.ts:6`). The troubleshoot provisioner stores bare names for multi-action tools (`troubleshootProfile.ts:26-28`) and the Recipe Library adds bare names (`aiOperatorWorkflows.ts:184-212`; readiness requires bare, `recipeReadiness.ts:140-141`). Verified. Which recipe tools have more than one action: Not checked.
-- **New tools: no.** A tool added to the catalog is in no existing list, except a `flow__` name saved before its flow existed, which the API accepts with a warning and gates live (`routes/aiAgents.ts:174-180`). Verified.
+- **New tools: no, unless a matching entry is already stored.** A tool added to the catalog is in no list the picker wrote. But the API checks shape, not the catalog (§3.1), so an exact reference saved before its tool or action existed (`tool` or `tool:action`, typed by an API client or carried over by the picker as an unrecognised entry) matches it once it ships. A `flow__` name saved before its flow existed is the documented case: the API accepts it with a warning and gates it live (`routes/aiAgents.ts:174-180`). Verified.
 - No test simulates "the catalog gains an operation; an existing agent does not get it" end to end. The two unit tests above pin the parts. Verified by search, not exhaustively.
 
 ## 4. Options considered
@@ -133,21 +136,26 @@ Option C needs a routing key on every one of these paths, a rule for which agent
 **C. Several agents per kind with routing.**
 *Strongest objection:* about 35 call sites, every trigger, release, graduation and Wisp path assume one agent per `(org, kind)` (§3.5). It solves the cap only by splitting it, and the cap would still bind each agent.
 
-**D (proposed). Explicit operations, capability-level choice.** Keep the stored grant as explicit operations. Replace the 300 with a bound that a contract test keeps above the catalog. Record which capabilities the operator chose in full, as a non-authoritative note, so the picker can offer "3 new operations in Tickets" for review.
+**D (proposed). Explicit operations, capability-level choice.** Keep the stored grant as explicit operations. Replace the 300 with payload bounds that a contract test keeps above everything the picker can select. Record which capabilities the operator chose in full, as a note with no effect on authority, so the picker can show "3 ungranted operations to review" in Tickets.
 *Strongest objection:* the stored list stays long and is copied into every run's policy snapshot. The Codex run measured the whole catalog as 13,195 bytes of compact JSON (§8a; not re-run here). Inferred: Postgres compresses `jsonb` values of that size (TOAST), and #13146 already allowed 300 entries. What grows over time is the number of `ai_agent_runs` rows, not the list. §9 measures it. A second objection: the "chosen in full" note is a new column that exists only for the picker.
 
 ## 5. Proposed design
 
 ### 5.1 Stored form
 
-- `ai_agents.tool_allowlist` is unchanged: explicit `tool:action` entries (bare only for single-operation tools, flows, and existing bare entries). It stays the only authority.
-- New column `ai_agents.tool_capabilities_chosen text[] NOT NULL DEFAULT '{}'`: capability ids the operator chose in full at the last save. **Non-authoritative.** No reader in §3.1 reads it. It is never merged, never snapshotted and never consulted by the gate.
+- `ai_agents.tool_allowlist` is unchanged: explicit `tool:action` entries (bare only for single-operation tools, flows, and existing bare entries). It stays the only configurable grant. (Some narrow run profiles use a fixed tool list of their own instead of the agent's, for example device troubleshooting, `troubleshootProfile.ts:59`; that is unchanged.)
+- New column `ai_agents.tool_capabilities_chosen text[] NOT NULL DEFAULT '{}'`: capability ids the operator chose in full in the picker. **No effect on authority.** It is never merged, never snapshotted and never consulted by the gate. The resolvers select whole rows (`effectivePolicy.ts:563-578`), so it is physically read there and dropped by `normalizeAgentPolicy`; the guarantee is about effect, and the plan tests it through the real write, admission, dispatch and release paths.
 
-### 5.2 Validator
+### 5.2 Validator and bounds
 
-- Shared: raise `AI_AGENT_TOOL_ALLOWLIST_MAX` to 1024 and redefine it as a payload bound, not a policy. Add `toolCapabilitiesChosen: z.array(z.string().regex(/^[a-z_]+$/)).max(64)` to the create fields and update schema (optional on update).
-- API contract test (new, beside `agentToolCatalog.contract.test.ts`): the count of distinct reachable mutating operation keys in `buildAgentToolCatalog()` plus `MAX_AGENT_FLOW_TOOLS` plus 25% headroom must be at most `AI_AGENT_TOOL_ALLOWLIST_MAX`. The catalog growing past the bound then fails CI in the wave that grows it, not in a customer's picker.
-- API write path: `toolCapabilitiesChosen` ids must be in `AGENT_CAPABILITIES`; unknown ids are a 400. Entries are not checked against the catalog (unchanged; see Open Decision 5).
+Three bounds, each checked separately:
+
+- **Entries:** raise `AI_AGENT_TOOL_ALLOWLIST_MAX` to 1024 and redefine it as a payload bound, not a policy. The effective list in a run snapshot can hold up to twice that (§3.1, merge row).
+- **Bytes:** add a per-entry bound of 128 characters (`AI_AGENT_TOOL_REF_MAX_LENGTH`). Without it, bytes are bounded only by the 1 MiB request body limit. The longest flow tool name is 54 characters; a contract test asserts every catalog key fits.
+- **Merge cost:** `intersectToolRefs` builds a set of each side once instead of calling `includes` per entry, so the merge is linear in the two lengths. Output and order are unchanged. The plan measures the merge, the preview and the full-run exposure at the worst case.
+- Add `toolCapabilitiesChosen: z.array(z.string().regex(/^[a-z_]+$/)).max(64)` to the create fields and update schema (optional on update).
+- API contract test (new, beside `agentToolCatalog.contract.test.ts`): every reachable mutating operation key in `buildAgentToolCatalog()` plus the picker's flow-entry limit (`AGENT_PICKER_FLOW_ENTRIES_MAX`, 100: the picker offers up to 100 flows, although a run exposes at most 20), plus 25% headroom, must be at most `AI_AGENT_TOOL_ALLOWLIST_MAX`, and that selection must pass the real create, update and preview schemas. The catalog growing past the bound then fails CI in the wave that grows it, not in a customer's picker. The runtime side (how many tools a whole-catalog `full` run registers, the gateway's 512-tool request limit, and whether the advertised prefix fits the `auto` pin) is a separate contract test.
+- API write path: `toolCapabilitiesChosen` ids must be in `AGENT_CAPABILITIES`; unknown ids are a 400. Entries are not checked against the catalog (unchanged; see decision 5).
 
 ### 5.3 Run-time resolution
 
@@ -155,31 +163,35 @@ No change. The merge, the snapshot, the gate, the release re-check, the proposal
 
 ### 5.4 Picker
 
-- Ticking a capability header writes every in-ceiling mutating operation of it (as today) and adds the id to `toolCapabilitiesChosen`. On save, the chosen list is recomputed: a capability is chosen exactly when its header is "all" (`capabilityState(...).checked === 'all'`, `capabilityModel.ts:83-110`). Unticking any operation drops the id.
-- On load, for each chosen capability, in-ceiling operations missing from the list are **new since it was chosen**. Inferred, and true by construction: unticking clears the choice, so a missing operation under a chosen capability can only be one added to the catalog (or to the partner's ceiling) since the save. The capability row shows "3 new operations, not granted" with a **Review** button that expands them; ticking them is a normal edit and a normal save.
-- The agents list shows a badge on an agent with any such operations.
+- A capability is added to `toolCapabilitiesChosen` when a successful picker change makes the whole capability "all": every in-ceiling, non-flow mutating operation held, judged without any search filter (`capabilityState(...).checked === 'all'`, `capabilityModel.ts:83-110`). Under a search the header acts on visible operations only (`CapabilityPicker.tsx:214-232`), so a header click there adds the id only if the whole capability ends up held. Unticking an operation or the header of that capability removes the id. A refused change does nothing. What an unrelated save does to the record is the plan's open owner decision.
+- On load, for each chosen capability, in-ceiling operations missing from the list are **ungranted**. The picker cannot tell how the gap arose: the catalog or the partner ceiling may have grown, or the list may have been narrowed outside the picker (an allowlist-only PATCH from an older client or the API, the drawer's plain-text fallback when the catalog fails to load, `WhatItDoesStep.tsx:159-166`, or a client that sends a chosen id with a narrower grant). So the copy is factual: the capability row shows "3 ungranted operations to review" with a **Review** button that expands them; ticking them is a normal edit and a normal save. For an organization row the row shows only when its ceiling has loaded and a partner baseline exists; while the ceiling is loading, after it failed, or with no baseline, there is no row and the save leaves the record alone.
+- The agents list shows a badge on an agent with any such operations, computed by the API against each organization row's own partner baseline.
+- **High-impact headers** (`tone: 'high'` in `AGENT_CAPABILITIES`): ticking the header asks for confirmation, naming the capability and the number of operations the click adds. This is a picker safeguard; the API and the Recipe Library write the allowlist through their own paths and do not ask. It ships with the bound (decision 7).
 - The counter "N of 300" goes. The refusal message stays for the payload bound, which the contract test keeps out of reach of the catalog.
 - Recipe Library: the helper keeps its own check against the new constant. The literal `300` fallback in `RecipeCard.tsx:137` reads the shared constant instead.
 
 ### 5.5 Rule for operations added later
 
-A new operation is granted to no existing agent until a person saves it. This is today's rule for scoped entries (§3.6); D keeps it and adds the review prompt. Bare entries keep their existing meaning (every action, including later ones); see Open Decision 6.
+**The guarantee, and its scope.** A scoped `tool:action` entry, which is what the picker writes for every multi-operation tool, never admits an operation added to the catalog later; a person has to save it. This is today's rule for scoped entries (§3.6); D keeps it and adds the review row. It does not cover:
 
-One gap the rule needs closed (raised by Codex): a tool that has one operation today is stored as a bare name. If it later gains an action discriminator, that stored bare name silently admits every new action. Add a contract test that pins the set of single-operation mutating tools in the catalog, so the change fails CI and the wave that makes it must either give the new shape a new tool name or ship a data migration that rewrites stored bare entries to the scoped key that matches the old behaviour.
+- **Bare entries**, which keep their existing meaning: every action of the tool, including later ones (decision 6, #13198). The Recipe Library and the troubleshoot provisioner write them, and any API client may.
+- **Exact references stored before their operation existed.** The API checks shape, not the catalog, and the picker carries unrecognised entries over unchanged (§3.1). Such an entry matches its operation once it ships (decision 5, #13197).
+
+One gap the rule needs closed (raised by Codex): a tool that has one operation today is stored as a bare name. If it later gains an action discriminator, that stored bare name silently admits every new action. Rewriting stored rows would not be enough: every admitted run keeps the bare name in its policy snapshot, which dispatch reads (§3.1), and an older client could keep writing the bare name. Add a contract test that pins the set of single-operation mutating tools in the catalog, so the change fails CI. The wave that makes such a change gives the new shape a new tool name; any other remedy needs its own reviewed plan that covers admitted runs and older clients.
 
 ### 5.6 Migration and backward compatibility
 
-- **Data:** none required. Every stored list stays valid. Existing rows start with `tool_capabilities_chosen = '{}'`, so no "new operations" prompt shows until the row is next saved. Optional backfill: none (a backfill would have to guess intent from a list that may have been edited by hand).
-- **API:** `toolAllowlist` keeps its type and meaning. Clients that sent ≤300 entries see no change. `toolCapabilitiesChosen` is optional on write and returned on read; a client that never sends it leaves it unchanged on update and `[]` on create.
-- **Org override rows:** same column and semantics; the ceiling for "new" is the partner's current list.
+- **Data:** none required. Every stored list stays valid (Inferred: no stored entry is longer than 128 characters, since only a hand-written API client could have stored one). Existing rows start with `tool_capabilities_chosen = '{}'`, so no review row shows until the row is next saved. Optional backfill: none (a backfill would have to guess intent from a list that may have been edited by hand). Four-eyes promotion, which creates an organization override by cloning the partner's effective list, leaves the new column at its default: no organization operator chose anything.
+- **API:** `toolAllowlist` keeps its type and meaning. Clients that sent ≤300 entries of ordinary length see no change. `toolCapabilitiesChosen` is optional on write and returned on read; a client that never sends it leaves it unchanged on update and `[]` on create.
+- **Org override rows:** same column and semantics; the ceiling for "ungranted" is the partner's current list.
 - **Migration file:** one `ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS tool_capabilities_chosen text[] NOT NULL DEFAULT '{}'`. No row writes, so no system-scope election is needed.
 
 ## 6. Tenancy and data model impact
 
 - No new table. One column on `ai_agents`, which is already dual-owned (`org_id` XOR `partner_id`) and already partner-wide-first.
 - RLS: unchanged; existing policies cover the new column.
-- Tenant export policy: add `tool_capabilities_chosen` to the `ai_agents` entry (`tenantExportPolicyRegistry.ts:130`). Recommended `excludedOpen`, the same class as `tool_allowlist`, so agent policy configuration stays together. It is `text[]`, so the `json`/`jsonb`/`bytea` rule does not force it.
-- Org merge: the `ai_agents` custom handler repoints rows; the column rides along. No registry change. Cascade: no change.
+- Tenant export policy: add `tool_capabilities_chosen` to the `ai_agents` entry (`tenantExportPolicyRegistry.ts:130`). Recommended `excludedOpen`, the same class as `tool_allowlist`, so agent policy configuration stays together. It is `text[]`, so the `json`/`jsonb`/`bytea` rule does not force it, and the live-schema export check only tests that the column is classified; a unit test must assert the exclusion itself.
+- Org merge: the `ai_agents` executor (`orgMergeCustomExecutors.ts:1396`, `mergeAiAgents`) disables colliding loser agents, clears their `supervisedActionKeys` and repoints the rows; none of those steps derives a grant from the new column, which rides along. No registry change. Cascade: no change.
 - Drift: `pnpm db:check-drift` after the migration.
 
 ## 7. Out of scope
@@ -194,18 +206,18 @@ One gap the rule needs closed (raised by Codex): a tool that has one operation t
 ## 8. Decisions (approved 2026-12-04)
 
 1. **Stored authority: explicit operations or capability entries.**
-   - (a) Explicit operations (A/D). Pro: no change to any authority path; new operations never widen a grant; matches the builder rule. Con: long lists in rows and snapshots.
+   - (a) Explicit operations (A/D). Pro: no change to any authority path; new operations never widen a scoped grant; matches the builder rule. Con: long lists in rows and snapshots.
    - (b) Capability entries plus exclusions (B, the orchestrator's starting position). Pro: short lists; "all of Tickets" is literally stored. Con: needs a per-operation catalog revision or a stored reviewed set to keep new operations out; turns an authored UI grouping into authority; changes the gate or adds a resolve-time expansion step that the merge, preview, admission and release must all agree on.
    **Decided: (a).** The code argues against the starting position: B adds a resolution step to every authority path in §3.1 to save list length, which nothing downstream needs. Codex reached (a) independently.
 2. **The "chosen in full" note (the one quorum disagreement, §8a).**
    - (a) Add `tool_capabilities_chosen` and the review prompt (D, §5.1, §5.4). Pro: the operator chooses "all of Tickets" once and is told when Tickets grows, which is the part of the owner's question a raised cap does not answer. Con: one new column whose only reader is the picker; one export-policy line.
    - (b) Picker only, no column (Codex). New operations simply appear unticked in the capability row's "x of y" count. Pro: no schema change. Con: nothing points the operator at them; a capability that was "all" quietly becomes "some".
-   **Decided: (a)**, shipped as wave 2 so wave 1 (the bound) does not wait on it.
-3. **The bound.** (a) 1024 plus the CI contract test (§5.2). (b) No count at all, only the request body size limit. **Decided: (a):** a count stops a hand-written client storing megabytes of strings, and the test keeps it above the catalog. Both reviewers agree.
-4. **How new operations are surfaced** (only if 2a). (a) Picker row and agents-list badge (§5.4). (b) Also a notification to agent owners when a deploy adds operations. **Decided: (a)**; (b) needs a deploy-time catalog diff the product does not have.
+   **Decided: (a)**, shipped as wave 2 so wave 1 (the bound) does not wait on it. After review, the row's copy is factual ("N ungranted operations to review", §5.4), because the record cannot show that a missing operation is new.
+3. **The bound.** (a) 1024 plus the CI contract test (§5.2). (b) No count at all, only the request body size limit. **Decided: (a):** a count stops a hand-written client storing megabytes of strings, and the test keeps it above the catalog. Both reviewers agree. After review, a 128-character per-entry bound and a linear merge were added (§5.2): count alone does not bound bytes or merge cost.
+4. **How ungranted operations are surfaced** (only if 2a). (a) Picker row and agents-list badge (§5.4). (b) Also a notification to agent owners when a deploy adds operations. **Decided: (a)**; (b) needs a deploy-time catalog diff the product does not have.
 5. **Catalog check on write.** (a) Keep shape-only (today). (b) Refuse newly added entries that name no reachable mutating operation or flow. **Decided: (a) for this work**, (b) as a follow-up, filed as #13197: junk entries match nothing, and (b) changes API behaviour for clients that store stale entries.
 6. **Bare multi-action entries.** (a) Leave as they are. (b) Make the Recipe Library write scoped keys and the troubleshoot provisioner store scoped keys. **Decided: (a) here, (b) as a follow-up issue, filed as #13198**: those entries do widen when a tool gains an action, which is the behaviour this spec avoids elsewhere.
-7. **High-impact capabilities.** (a) Ticking the header of a `tone: 'high'` capability (`agentToolCatalog.ts:35-57`) asks for a one-line confirmation. (b) No change. **Decided: (a):** with no count to stop at, this is the one place a whole-catalog grant gets a second look. Product call.
+7. **High-impact capabilities.** (a) Ticking the header of a `tone: 'high'` capability (`agentToolCatalog.ts:35-57`) asks for a one-line confirmation. (b) No change. **Decided: (a):** with no count to stop at, this is the one place a whole-catalog grant gets a second look in the picker. Product call. After review it ships in wave 1, with the bound: wave 1 is the first release in which the picker can save a whole-catalog grant, the act-mode acknowledgement only fires on entry to act mode (`AiAgentForm.tsx:93-98`), and a grant saved before a later wave would never be reviewed by it. It is a picker safeguard; API and Recipe Library writes do not ask.
 8. **One agent per kind.** (a) Keep. (b) Allow several (C). **Decided: (a)** (§3.5). Both reviewers agree.
 
 ### 8a. Advisor quorum
@@ -215,27 +227,34 @@ My position was written down before the Codex run: keep explicit operations as t
 Codex (`gpt-6.2-astra`, `xhigh`, read-only, 2026-12-04) was given the problem, the three options and the files, not my position. Its recommendation: **option A.** Keep one triage agent, keep the `string[]` of explicit operations, raise the bound to 1,024, add a contract test that the whole catalog plus flow entries fits, and fix the Recipe Card's literal `300`. No migration.
 
 - **Agreement:** stored authority stays explicit operations; B rejected because an exclusion list cannot identify a future operation without versioned membership or a stored reviewed set, which preview, ceiling, admission and release would all have to share; C rejected because the resolver, the run's recorded agent id, release's identity check and org merge all assume one agent per kind; what a whole-catalog grant risks (§3.4).
-- **Disagreement:** the "chosen in full" note. Codex resolves capability selection at edit time only and lets new operations appear unticked; it does not propose a column. Recorded as Open Decision 2.
+- **Disagreement:** the "chosen in full" note. Codex resolves capability selection at edit time only and lets new operations appear unticked; it does not propose a column. Recorded as decision 2.
 - **Adopted from Codex:** the 1,024 figure; the preview schema and Recipe Card points (§3.1); the single-operation tool gap (§5.5); the shadow-mode sandbox exception (§3.4).
 - **Codex measurements** (it ran `buildAgentToolCatalog()` locally; not re-run here because this worktree has no installed dependencies): 429 distinct mutating operation keys over 143 tools and 16 capabilities; 13,195 bytes as compact JSON; `full`-run exposure of 225 tool names with an empty list and 307 with all 429 operations granted, before the model's tool profile trims it.
 
 ## 9. Test and rollout notes
 
-- **Shared:** `AI_AGENT_TOOL_ALLOWLIST_MAX` accepts the new bound and refuses one more; `toolCapabilitiesChosen` shape. Red first.
-- **API contract:** the bound-above-catalog test (§5.2). Control: set the constant to 300 and watch it fail with today's catalog.
-- **API:** create and update round-trip `toolCapabilitiesChosen`; update without it leaves it unchanged; unknown capability id is a 400. A test that a run snapshot's `effective` has no `toolCapabilitiesChosen` key (it must never become authority).
-- **Regression pin for §5.5:** an agent whose list holds every current operation of a capability, plus the capability in `toolCapabilitiesChosen`, is denied a synthetic new operation of that capability by `checkAgentGuardrails`. This is the end-to-end test §3.6 found missing.
+Every test states an exact expected outcome and has a control that fails when the behaviour does not hold. The plan gives each test in full.
+
+- **Shared:** the bounds accept their maximum and refuse one more (1,024 entries; 128 characters per entry); `toolCapabilitiesChosen` shape. Red first.
+- **Selectable entries (§5.2):** every catalog key plus the picker's 100 flow entries, with 25% headroom, fits the bound and passes the real create, update and preview schemas. Control: the constant at 300 fails it.
+- **Added-later pin for §5.5:** for every mutating catalog operation X, with the rest of its capability granted, `checkAgentGuardrails` gives exactly the allowlist deny when X is missing from the partner row, the organization row or both, and exactly the shadow-mode proposal when both hold it. Operations denied earlier in the gate are listed and excluded from the claim. This is the end-to-end test §3.6 found missing.
 - **Single-operation shape pin (§5.5):** contract test listing the catalog's single-operation mutating tools. Control: give one a second action in a test catalog and watch it fail.
-- **Exposure:** a `full` run with a whole-catalog grant (Codex measured 307 exposed tool names, §8a) against the smallest supported tool profile: either fits, or blocks with `TOOL_PROFILE_UNDERPOWERED`; never a partial silent exposure (`runToolProfile.ts:57-76`).
-- **Web:** picker records and clears chosen capabilities; "new operations" shows for a chosen capability whose catalog grew; ticking all 16 capabilities saves; locales for new strings in all 8 locales.
-- **Size check before merge:** `pg_column_size` of a 430-entry `tool_allowlist` and of a run `policy_snapshot` carrying it, on a local stack.
-- **Rollout, two waves.** Wave 1 (no migration; both reviewers agree): the 1,024 bound, the bound-above-catalog and single-operation contract tests, the regression pin, the picker counter removed, `RecipeCard.tsx:137` reads the constant. This alone lets a partner grant the whole catalog. Wave 2 (only if Open Decision 2 is (a)): the additive column, export-policy line, API field, picker review prompt and badge, and Open Decision 7 if chosen. Both are two-way doors; reverting wave 2's web part leaves a column nobody reads.
+- **Runtime exposure:** a `full` run with a whole-catalog grant registers an exact, expected set of tools; that set plus 20 flows stays under the gateway's 512-tool limit through the real request translation; `full`, `standard`, `minimal` and an undersized `auto` give exact, expected results; and the whole-catalog advertised prefix is measured against the `auto` pin and re-pinned if it is more than 10% larger. The 307 names in §8a are not reused as evidence.
+- **Merge equivalence and cost:** the set-based merge returns exactly what today's does on randomized inputs; the merge, preview and exposure are timed at the worst case (10 ms threshold).
+- **No effect on authority (wave 2):** through POST and a metadata-only PATCH, two agents with identical grants and different chosen ids have the same stored allowlist, admitted snapshot, dispatch decisions and release decisions; a PATCH that changes the allowlist is the control that makes those comparisons fail.
+- **Export:** a unit test asserts the column is excluded as an open container; the live check only tests that it is classified.
+- **Web:** the high-impact confirmation (count of operations actually added, search, refusal, Escape in the real drawer); the review row with explicit ceiling states; the chosen record through header, search, refusal and preset; the 300-based picker, form, guided-create and error-mapping tests rebuilt around the new constant; locales in all 8.
+- **Size check before merge:** `pg_column_size` of a whole-catalog `tool_allowlist` and of the snapshot of a run selected by its id (`ai_agent_runs` has no `created_at`), for a partner-only agent and for an asymmetric organization override, on a local stack.
+- **Rollout, two waves.** Wave 1 (no migration): the bounds, the linear merge, the contract tests and pins, the high-impact confirmation, the picker counter removed, `RecipeCard.tsx:137` reads the constant. This lets a partner grant the whole catalog operation by operation, with the confirmation in the same release. Wave 2: the additive column, export-policy line, API field, picker review row and badge.
+- **Rollback.** Wave 1: do not revert the shared validator while any row holds more than 300 entries; the drawer resends the full list on every save (`agentDraft.ts:334`) and the old validator would refuse every routine edit of that agent. Admitted runs keep their grants either way. Wave 2: reverting the web alone is safe; reverting the API while the column exists must keep the column's export-policy line, or tenant export fails closed on an unclassified live column (`tenantExportPolicy.ts:210-218`).
 - Export-policy and org-merge suites run only under Integration Tests (`docs/agents/testing.md`).
 
 ## 10. Verified / Inferred / Not checked
 
 **Verified** (read on `origin/main` `e0c6e0cc3f`): every file:line in §3; the cap's introduction commit and absence of a stated reason; the per-operation persistence rule and its test; the gate order; one-per-kind indexes and the ~35 kind-keyed resolution sites; the prompt does not include the allowlist; audit rows do not record list contents; export classification and org-merge handling of `ai_agents`.
 
-**Inferred:** the 300 was a payload bound for a smaller catalog; capability re-filing would change grants under B; a whole-catalog grant mainly adds approval load, plus unattended execution only where the other prerequisites already hold; TOAST keeps the size cost modest; option C's size; "missing under a chosen capability means new" (§5.4) holds by construction of the save rule.
+Added after the plan review (also Verified on `e0c6e0cc3f`): no length limit on `TOOL_REF`; the two-sided `includes` merge and its longer-than-either result; dispatch reading the admitted snapshot; the picker's 100-flow fetch against the runtime's 20; the promotion clone, patch proposal gate, E2E seeds and designer schema parse; allowlist-only PATCH and the plain-text fallback editor; the header acting on visible operations under search; the act acknowledgement firing only on entry to act mode.
 
-**Not checked by me:** the catalog counts (429 operations, 143 tools, 16 capabilities), the 13,195-byte size and the 225 → 307 exposure figures come from #13146 and the Codex run, not from a run in this worktree (no installed dependencies here); whether any recipe tool has more than one action; production row counts and sizes of `ai_agent_runs`.
+**Inferred:** the 300 was a payload bound for a smaller catalog; capability re-filing would change grants under B; a whole-catalog grant mainly adds approval load, plus unattended execution only where the other prerequisites already hold; TOAST keeps the size cost modest; option C's size. Withdrawn after review: "missing under a chosen capability means new" (the first version of §5.4) does not hold, because the list can be narrowed outside the picker.
+
+**Not checked by me:** the catalog counts (429 operations, 143 tools, 16 capabilities), the 13,195-byte size and the 225 → 307 exposure figures come from #13146 and the Codex run, not from a run in this worktree (no installed dependencies here); whether a whole-catalog `full` prefix fits the current `auto` pin (the plan measures it); whether any recipe tool has more than one action; production row counts and sizes of `ai_agent_runs`.
