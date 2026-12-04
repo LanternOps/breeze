@@ -1,4 +1,7 @@
 import { normalizeScanPath } from '@breeze/shared';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { db } from '../db';
+import { deviceVolumes, deviceVolumeUsageDaily } from '../db/schema';
 import type { DiskReport } from './inventoryChildSync';
 import { isScannableVolume, MAX_VOLUMES_PER_DEVICE } from './filesystemVolumes';
 
@@ -18,6 +21,10 @@ export const MAX_CATALOG_VOLUMES_PER_DEVICE = 64;
 const MAX_MOUNT_POINT_LENGTH = 255;
 const MAX_FS_TYPE_LENGTH = 50;
 const MAX_BACKING_DEVICE_LENGTH = 255;
+
+/** A full catalog drops a volume only when it has not been recorded for more than this many days. */
+const CATALOG_EVICT_AFTER_DAYS = 30;
+const DAY_MS = 86_400_000;
 
 export interface RecordableVolume {
   /** `normalizeScanPath(osType, mountPoint)`. */
@@ -113,4 +120,168 @@ export function selectRecordableVolumes(disks: readonly DiskReport[], osType: un
       return a.volumeKey.localeCompare(b.volumeKey);
     })
     .slice(0, MAX_VOLUMES_PER_DEVICE);
+}
+
+export interface RecordingDevice {
+  id: string;
+  orgId: string;
+  osType: unknown;
+}
+
+interface CatalogEntry {
+  id: string;
+  orgId: string;
+  deviceId: string;
+  volumeKey: string;
+  lastRecordedOn: string;
+}
+
+const catalogColumns = {
+  id: deviceVolumes.id,
+  orgId: deviceVolumes.orgId,
+  deviceId: deviceVolumes.deviceId,
+  volumeKey: deviceVolumes.volumeKey,
+  lastRecordedOn: deviceVolumes.lastRecordedOn,
+};
+
+function readCatalog(deviceId: string): Promise<CatalogEntry[]> {
+  return db.select(catalogColumns).from(deviceVolumes).where(eq(deviceVolumes.deviceId, deviceId));
+}
+
+/**
+ * Record today's usage for each recordable volume of a disk report that has
+ * no row for today yet (spec 6.3). Insert-only: the first report of the UTC
+ * day wins, and on every later report of the day this is one indexed catalog
+ * read and no write.
+ *
+ * Runs on the ambient `db`, so it joins the caller's transaction or savepoint,
+ * and throws on a database error (`recordDeviceVolumeUsageIsolated` is the
+ * wrapper that does not). Correctness does not depend on the caller holding
+ * the per-device inventory lock: both inserts are `ON CONFLICT DO NOTHING` and
+ * the catalog update is guarded by `last_recorded_on < today`, so a retried or
+ * overlapping report writes nothing twice and raises nothing. The catalog
+ * bound is exact only under that lock (the agent route holds it); two
+ * unlocked writers could each add a row past it.
+ *
+ * `now` is the API's receipt time; "today" is its UTC day.
+ */
+export async function recordDeviceVolumeUsage(
+  device: RecordingDevice,
+  disks: readonly DiskReport[],
+  now: Date,
+): Promise<{ recorded: number; catalogFull: boolean }> {
+  const volumes = selectRecordableVolumes(disks, device.osType);
+  if (volumes.length === 0) return { recorded: 0, catalogFull: false };
+
+  const today = utcDay(now);
+  let catalog = await readCatalog(device.id);
+  const byKey = new Map(catalog.map((row) => [row.volumeKey, row]));
+
+  // `volumes` is OS volume first, so a full catalog admits the OS volume first.
+  const unseen = volumes.filter((volume) => !byKey.has(volume.volumeKey));
+  let catalogFull = false;
+  const inserted = new Map<string, CatalogEntry>();
+  if (unseen.length > 0) {
+    let room = MAX_CATALOG_VOLUMES_PER_DEVICE - catalog.length;
+    if (room < unseen.length) {
+      // Make room only by dropping volumes unseen for more than 30 days, and
+      // never one this report carries. Its history goes with it (FK cascade).
+      const evictBefore = utcDay(new Date(Date.parse(`${today}T00:00:00Z`) - CATALOG_EVICT_AFTER_DAYS * DAY_MS));
+      const reported = new Set(volumes.map((volume) => volume.volumeKey));
+      const evictable = catalog
+        .filter((row) => row.lastRecordedOn < evictBefore && !reported.has(row.volumeKey))
+        .sort((a, b) => a.lastRecordedOn.localeCompare(b.lastRecordedOn) || a.id.localeCompare(b.id))
+        .slice(0, unseen.length - Math.max(room, 0));
+      if (evictable.length > 0) {
+        const evicted = await db.delete(deviceVolumes)
+          .where(and(
+            eq(deviceVolumes.deviceId, device.id),
+            inArray(deviceVolumes.id, evictable.map((row) => row.id)),
+            lt(deviceVolumes.lastRecordedOn, evictBefore),
+          ))
+          .returning({ id: deviceVolumes.id });
+        room += evicted.length;
+      }
+    }
+
+    const admitted = unseen.slice(0, Math.max(room, 0));
+    const skipped = unseen.length - admitted.length;
+    if (skipped > 0) {
+      catalogFull = true;
+      console.warn(
+        `[DeviceVolumeHistory] catalog full for device ${device.id}: ${skipped} volume(s) not recorded`
+        + ` (limit ${MAX_CATALOG_VOLUMES_PER_DEVICE})`,
+      );
+    }
+
+    if (admitted.length > 0) {
+      const rows = await db.insert(deviceVolumes)
+        .values(admitted.map((volume) => ({
+          orgId: device.orgId,
+          deviceId: device.id,
+          volumeKey: volume.volumeKey,
+          mountPoint: volume.mountPoint,
+          fsType: volume.fsType,
+          backingDevice: volume.backingDevice,
+          isOsVolume: volume.isOsVolume,
+          firstRecordedOn: today,
+          lastRecordedOn: today,
+          createdAt: now,
+          updatedAt: now,
+        })))
+        .onConflictDoNothing({ target: [deviceVolumes.deviceId, deviceVolumes.volumeKey] })
+        .returning(catalogColumns);
+      for (const row of rows) inserted.set(row.volumeKey, row);
+      if (rows.length < admitted.length) {
+        // An overlapping report inserted the rest first. Re-read so its rows
+        // (already recorded today) resolve to their ids and are left alone.
+        catalog = await readCatalog(device.id);
+        for (const row of catalog) if (!inserted.has(row.volumeKey)) byKey.set(row.volumeKey, row);
+      }
+    }
+  }
+
+  // Due: a volume inserted just now, or one whose catalog row was last
+  // recorded before today (a later day, from a clock gone backwards, is not).
+  const due: Array<{ volume: RecordableVolume; entry: CatalogEntry; isNew: boolean }> = [];
+  for (const volume of volumes) {
+    const fresh = inserted.get(volume.volumeKey);
+    if (fresh) {
+      due.push({ volume, entry: fresh, isNew: true });
+      continue;
+    }
+    const entry = byKey.get(volume.volumeKey);
+    if (entry && entry.lastRecordedOn < today) due.push({ volume, entry, isNew: false });
+  }
+  if (due.length === 0) return { recorded: 0, catalogFull };
+
+  // Org and device come from the catalog row itself: the history row's volume
+  // key (volume_id, device_id) refuses any other device's volume.
+  const recordedRows = await db.insert(deviceVolumeUsageDaily)
+    .values(due.map(({ volume, entry }) => ({
+      orgId: entry.orgId,
+      deviceId: entry.deviceId,
+      volumeId: entry.id,
+      sampleDay: today,
+      observedAt: now,
+      totalBytes: volume.totalBytes,
+      usedBytes: volume.usedBytes,
+      freeBytes: volume.freeBytes,
+    })))
+    .onConflictDoNothing({ target: [deviceVolumeUsageDaily.volumeId, deviceVolumeUsageDaily.sampleDay] })
+    .returning({ volumeId: deviceVolumeUsageDaily.volumeId });
+
+  const existing = due.filter((item) => !item.isNew);
+  if (existing.length > 0) {
+    const values = existing.map(({ volume, entry }) => sql`(${entry.id}::uuid, ${volume.mountPoint}::varchar,
+      ${volume.fsType}::varchar, ${volume.backingDevice}::varchar, ${volume.isOsVolume}::boolean)`);
+    // Guarded so an overlapping report, or a clock gone backwards, changes nothing.
+    await db.execute(sql`UPDATE device_volumes AS d SET
+        last_recorded_on = ${today}::date, mount_point = v.mount_point, fs_type = v.fs_type,
+        backing_device = v.backing_device, is_os_volume = v.is_os_volume, updated_at = ${now.toISOString()}::timestamptz
+      FROM (VALUES ${sql.join(values, sql`, `)}) AS v(id, mount_point, fs_type, backing_device, is_os_volume)
+      WHERE d.id = v.id AND d.device_id = ${device.id}::uuid AND d.last_recorded_on < ${today}::date`);
+  }
+
+  return { recorded: recordedRows.length, catalogFull };
 }
