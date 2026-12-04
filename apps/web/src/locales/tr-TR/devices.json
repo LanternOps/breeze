@@ -3860,14 +3860,9 @@
     "generalCategory": "Genel",
     "paramCount": "{{count}} parametre(ler)i",
     "boundParamCount": "{{count}} otomatik sağlanır",
-    "runAs": {
-      "system": "Farklı çalıştır: Sistem",
-      "user": "Farklı çalıştır: Oturum açmış kullanıcı"
-    },
     "runOnDevice": "Komut dosyasını {{hostname}} üzerinde çalıştır",
     "runScript": "Komut Dosyasını Çalıştır",
     "searchPlaceholder": "Arama komut dosyaları...",
-    "sessionAny": "Herhangi bir oturum (konsol)",
     "title": "Komut Dosyasını Seçin",
     "unnamedScript": "Adsız Komut Dosyası"
   },
