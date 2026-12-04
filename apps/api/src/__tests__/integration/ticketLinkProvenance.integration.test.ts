@@ -13,6 +13,8 @@ import { eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { contacts, portalUsers, tickets } from '../../db/schema';
 import { buildDbAccessContext } from '../../middleware/auth';
+import { createTicket, moveTicketOrg, updateTicketFields, type TicketActor } from '../../services/ticketService';
+import { mergeTickets } from '../../services/ticketMerge';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
@@ -327,5 +329,167 @@ describe('ticket link provenance backfill', () => {
     expect(await viaOf(createdBy)).toBe('staff');
     expect(await viaOf(nothing)).toBe('unknown');
     expect(await viaOf(alreadyStamped)).toBe('email');
+  });
+});
+
+describe('writers stamp the device link and requester', () => {
+  const userActor = (f: Fixture): TicketActor => ({ kind: 'user', userId: f.u1, name: 'Tess Tech' });
+  type CreateInput = Parameters<typeof createTicket>[0];
+  const create = (f: Fixture, input: Partial<CreateInput>, actor: TicketActor = userActor(f)) =>
+    withSystemDbAccessContext(() => createTicket({ orgId: f.org.id, subject: 'Writer', source: 'manual', ...input } as CreateInput, actor));
+
+  runDb('a staff create from an interactive session (technician): confirmed by that user', async () => {
+    const f = await provenanceFixture();
+    const t = await create(f, { deviceId: f.d1, deviceLinkSource: 'technician' });
+    const row = await readTicket(t.id);
+    expect(row.deviceLinkSource).toBe('technician');
+    expect(row.deviceLinkConfirmedBy).toBe(f.u1);
+    expect(row.deviceLinkConfirmedAt).not.toBeNull();
+  });
+
+  runDb('a staff create through an API key (api): unconfirmed', async () => {
+    const f = await provenanceFixture();
+    const t = await create(f, { deviceId: f.d1, deviceLinkSource: 'api' });
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'api', by: null, at: null });
+  });
+
+  runDb('a create from a Wisp chat carries ai even though the actor is a user', async () => {
+    const f = await provenanceFixture();
+    const t = await create(f, { source: 'ai', deviceId: f.d1, deviceLinkSource: 'ai' });
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'ai', by: null, at: null });
+  });
+
+  runDb('an alert create stamps alert', async () => {
+    const f = await provenanceFixture();
+    const t = await create(f, { source: 'alert', deviceId: f.d1, deviceLinkSource: 'alert' }, { kind: 'system', source: 'alert' } as never);
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'alert', by: null, at: null });
+  });
+
+  runDb('createTicket with a deviceId and no source stamps unknown', async () => {
+    const f = await provenanceFixture();
+    const t = await create(f, { deviceId: f.d1 });
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'unknown', by: null, at: null });
+  });
+
+  runDb('a portal create stamps portal_user', async () => {
+    const f = await provenanceFixture();
+    const [pu] = await getTestDb().insert(portalUsers).values({
+      orgId: f.org.id, email: `wr-pu-${randomUUID()}@example.com`, authMethod: 'password', browserAccess: 'granted',
+    } as never).returning({ id: portalUsers.id });
+    const t = await create(f, { source: 'portal', submittedBy: pu!.id, requesterVerification: 'portal_user' },
+      { kind: 'portal_user', portalUserId: pu!.id });
+    expect((await readTicket(t.id)).requesterVerification).toBe('portal_user');
+  });
+
+  runDb('a staff create naming a requester contact stamps staff_selected; none named stamps none; a machine actor stamps none', async () => {
+    const f = await provenanceFixture();
+    const [c] = await withSystemDbAccessContext(() =>
+      db.insert(contacts).values({ orgId: f.org.id, email: `wr-${randomUUID()}@example.com`, createdVia: 'staff' }).returning());
+    const named = await create(f, { requesterContactId: c!.id });
+    expect((await readTicket(named.id)).requesterVerification).toBe('staff_selected');
+    const unnamed = await create(f, {});
+    expect((await readTicket(unnamed.id)).requesterVerification).toBe('none');
+    const machine = await create(f, { requesterContactId: c!.id, source: 'api' },
+      { kind: 'service_principal', principalId: randomUUID(), keyId: null, name: 'svc' });
+    expect((await readTicket(machine.id)).requesterVerification).toBe('none');
+  });
+});
+
+describe('device updates', () => {
+  const userActor = (f: Fixture): TicketActor => ({ kind: 'user', userId: f.u1, name: 'Tess Tech' });
+  type Fields = Parameters<typeof updateTicketFields>[1];
+  const update = (f: Fixture, id: string, fields: Fields, source?: 'technician' | 'api' | 'ai', actor: TicketActor = userActor(f)) =>
+    withSystemDbAccessContext(() => updateTicketFields(id, fields, actor, undefined, source ? { deviceLinkSource: source } : {}));
+
+  runDb('a staff device set in an interactive session: technician + confirmed; replacing it again stays technician', async () => {
+    const f = await provenanceFixture();
+    const t = await insertTicket(f, {});
+    await update(f, t.id, { deviceId: f.d1 }, 'technician');
+    const first = await readTicket(t.id);
+    expect(first.deviceLinkSource).toBe('technician');
+    expect(first.deviceLinkConfirmedBy).toBe(f.u1);
+    await update(f, t.id, { deviceId: f.d2 }, 'technician');
+    const second = await readTicket(t.id);
+    expect(second.deviceId).toBe(f.d2);
+    expect(second.deviceLinkSource).toBe('technician');
+    expect(second.deviceLinkConfirmedBy).toBe(f.u1);
+  });
+
+  runDb('a device set through an API key or the Partner API: api, no confirmation', async () => {
+    const f = await provenanceFixture();
+    const t = await insertTicket(f, { deviceId: f.d1, deviceLinkSource: 'technician', deviceLinkConfirmedBy: f.u1, deviceLinkConfirmedAt: new Date() });
+    await update(f, t.id, { deviceId: f.d2 }, 'api');
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'api', by: null, at: null });
+  });
+
+  runDb('an attended update_fields device set: ai, and field_provenance.deviceId is still user', async () => {
+    const f = await provenanceFixture();
+    const t = await insertTicket(f, {});
+    await update(f, t.id, { deviceId: f.d1 }, 'ai');
+    const row = await readTicket(t.id);
+    expect(stamps(row)).toEqual({ source: 'ai', by: null, at: null });
+    expect((row.fieldProvenance as Record<string, string>).deviceId).toBe('user');
+  });
+
+  runDb('a device set with no source stamps unknown; a no-op device save writes no stamp', async () => {
+    const f = await provenanceFixture();
+    const t = await insertTicket(f, { deviceId: f.d1, deviceLinkSource: 'ai' });
+    await update(f, t.id, { deviceId: f.d1, subject: 'renamed' }, 'technician');
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'ai', by: null, at: null });
+    await update(f, t.id, { deviceId: f.d2 });
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'unknown', by: null, at: null });
+  });
+
+  runDb('a staff requester edit on a portal_user ticket stamps staff_selected; a name-only edit keeps portal_user', async () => {
+    const f = await provenanceFixture();
+    const t = await insertTicket(f, { submitterEmail: 'a@example.com', submitterName: 'A', requesterVerification: 'portal_user' });
+    await update(f, t.id, { submitterName: 'A. Person' });
+    expect((await readTicket(t.id)).requesterVerification).toBe('portal_user');
+    await update(f, t.id, { submitterEmail: 'other@example.com' });
+    expect((await readTicket(t.id)).requesterVerification).toBe('staff_selected');
+  });
+
+  runDb('a machine requester edit demotes a verified requester to none', async () => {
+    const f = await provenanceFixture();
+    const t = await insertTicket(f, { submitterEmail: 'a@example.com', requesterVerification: 'matched_contact' });
+    await update(f, t.id, { submitterEmail: 'other@example.com' }, undefined,
+      { kind: 'service_principal', principalId: randomUUID(), keyId: null, name: 'svc' });
+    expect((await readTicket(t.id)).requesterVerification).toBe('none');
+  });
+
+  runDb('merge: a device-less survivor takes the source device as merge; a survivor with a device keeps its own stamps', async () => {
+    const f = await provenanceFixture();
+    const ctx = buildDbAccessContext({ scope: 'partner', orgId: null, accessibleOrgIds: [f.org.id], partnerId: f.partner.id, userId: f.u1 });
+    const actor = userActor(f);
+    const dstA = await insertTicket(f, { createdAt: new Date(Date.now() - 3_600_000) });
+    const srcA = await insertTicket(f, { deviceId: f.d1, deviceLinkSource: 'technician', deviceLinkConfirmedBy: f.u1, deviceLinkConfirmedAt: new Date() });
+    await withDbAccessContext(ctx, () => mergeTickets({ sourceTicketId: srcA.id, intoTicketId: dstA.id }, actor));
+    const survivorA = await readTicket(dstA.id);
+    expect(survivorA.deviceId).toBe(f.d1);
+    expect(stamps(survivorA)).toEqual({ source: 'merge', by: null, at: null });
+
+    const dstB = await insertTicket(f, { deviceId: f.d2, deviceLinkSource: 'alert', source: 'alert', createdAt: new Date(Date.now() - 3_600_000) });
+    const srcB = await insertTicket(f, { deviceId: f.d1, deviceLinkSource: 'ai' });
+    await withDbAccessContext(ctx, () => mergeTickets({ sourceTicketId: srcB.id, intoTicketId: dstB.id }, actor));
+    const survivorB = await readTicket(dstB.id);
+    expect(survivorB.deviceId).toBe(f.d2);
+    expect(stamps(survivorB)).toEqual({ source: 'alert', by: null, at: null });
+    expect(stamps(await readTicket(srcB.id))).toEqual({ source: null, by: null, at: null });
+  });
+
+  runDb('move-org clears the device and its stamps, and demotes the requester', async () => {
+    const f = await provenanceFixture();
+    const orgB = (await createOrganization({ partnerId: f.partner.id }))!;
+    const [c] = await withSystemDbAccessContext(() =>
+      db.insert(contacts).values({ orgId: f.org.id, email: `mv-${randomUUID()}@example.com`, createdVia: 'staff' }).returning());
+    const t = await insertTicket(f, {
+      deviceId: f.d1, deviceLinkSource: 'technician', deviceLinkConfirmedBy: f.u1, deviceLinkConfirmedAt: new Date(),
+      requesterContactId: c!.id, requesterVerification: 'matched_contact',
+    });
+    await withSystemDbAccessContext(() => moveTicketOrg(t.id, orgB.id, userActor(f)));
+    const row = await readTicket(t.id);
+    expect(row.orgId).toBe(orgB.id);
+    expect(stamps(row)).toEqual({ source: null, by: null, at: null });
+    expect(row.requesterVerification).not.toBe('matched_contact');
   });
 });

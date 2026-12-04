@@ -323,6 +323,8 @@ ticketRoutes.post('/tickets', zValidator('json', createTicketSchema), async (c) 
         submittedBy: auth.user.id,
         submitterEmail: auth.user.email,
         submitterName: auth.user.name ?? auth.user.email,
+        // W03 (W00 C5): an authenticated portal login is a verified requester.
+        requesterVerification: 'portal_user',
       },
       { kind: 'portal_user', portalUserId: auth.user.id, name: auth.user.name ?? auth.user.email, email: auth.user.email }
     );

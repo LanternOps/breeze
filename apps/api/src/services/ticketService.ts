@@ -26,7 +26,7 @@ import { detachHumanWorkLinksForTicket } from './aiOperator/humanWorkService';
 import { ServiceManagementOffError, assertTicketCreationAllowed } from './serviceManagement';
 import { isEligibleTicketRecipient } from './ticketPush';
 import type { AiDraftOutboxClaim } from './aiTimeEntryProposal';
-import type { AddinTicketSummary, TicketReplyClass, TicketType } from '@breeze/shared';
+import type { AddinTicketSummary, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
 import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -43,6 +43,7 @@ import { resolveBusinessCalendar } from './businessCalendars/resolve';
 import { evaluateRoutingRules, type RoutingOutcome } from './ticketRouting/evaluate';
 import { calendarPatchForOrgMove } from './businessCalendars/reresolve';
 import { classifyDraftSend } from './ticketDraftOutcome';
+import { deviceLinkStampFor, derivedRequesterVerification } from './ticketLinkProvenance';
 
 export type { OpenWindow, TicketWriteMode } from './ticketWriteMode';
 
@@ -1047,6 +1048,19 @@ interface BaseCreateTicketInput {
    * (today's behaviour). Service-internal: not on any HTTP schema.
    */
   continuationOfTicketId?: string;
+  /**
+   * AI-run helpdesk loop W03 (W00 C5): how `deviceId` was chosen. Absent with a
+   * deviceId stamps 'unknown' (fail closed); import mode always stamps
+   * 'import'. Never derived from the actor kind: an attended Wisp chat runs as
+   * a 'user' actor but passes 'ai'. Service-internal: not on any HTTP schema.
+   */
+  deviceLinkSource?: DeviceLinkSource;
+  /**
+   * W03: only the portal create route ('portal_user') and inbound email pass
+   * this. Absent -> derivedRequesterVerification (staff_selected or none).
+   * Service-internal: not on any HTTP schema.
+   */
+  requesterVerification?: RequesterVerification;
 }
 
 export type TicketWorkKind = 'support' | 'deliverable' | 'project_task';
@@ -1444,6 +1458,13 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     slaCalendarRevisionId,
     workKind,
     ticketType,
+    // W03: how the device and the requester were chosen. Separate from
+    // fieldProvenance, which records who has authority over a value.
+    ...(input.deviceId
+      ? deviceLinkStampFor(importMode ? 'import' : input.deviceLinkSource ?? 'unknown', actorUserFk(actor), createdAt)
+      : {}),
+    requesterVerification: input.requesterVerification
+      ?? derivedRequesterVerification(actor.kind, { submittedBy: resolvedSubmittedBy, requesterContactId: resolvedRequesterContactId }),
     // Provenance keys follow the update path's field names (camelCase).
     // Import: both SLA fields are stamped human-authoritative so the
     // pre-first-response restamp skips them (§4.3).
@@ -2201,7 +2222,12 @@ export async function updateTicketFields(
   ticketId: string,
   fields: UpdateTicketFieldsInput,
   actor: TicketActor,
-  mode: TicketWriteMode = LIVE_TICKET_WRITE
+  mode: TicketWriteMode = LIVE_TICKET_WRITE,
+  /**
+   * W03 (W00 C5): how a new deviceId was chosen. Absent stamps 'unknown'.
+   * Never derived from the actor kind.
+   */
+  opts: { deviceLinkSource?: DeviceLinkSource } = {},
 ) {
   const fx = ticketSideEffects(mode);
   const importMode = isImportWrite(mode) ? mode : null;
@@ -2357,6 +2383,13 @@ export async function updateTicketFields(
     // without this the coherence rule above would compute the right value and
     // then discard it as a no-op edit.
     ('requesterContactId' in requesterPatch && (requesterPatch.requesterContactId ?? null) !== (tRow.requesterContactId ?? null));
+  // W03: the PERSON changed (the three columns the provenance trigger watches).
+  // A name-only edit is not one: verified values are INSERT-only, so treating
+  // a typo fix as a new person would unverify the ticket for good.
+  const requesterPersonChanged =
+    ('submittedBy' in requesterPatch && (requesterPatch.submittedBy ?? null) !== (tRow.submittedBy ?? null)) ||
+    ('submitterEmail' in requesterPatch && (requesterPatch.submitterEmail ?? null) !== (tRow.submitterEmail ?? null)) ||
+    ('requesterContactId' in requesterPatch && (requesterPatch.requesterContactId ?? null) !== (tRow.requesterContactId ?? null));
 
   // Compute the actually-changed fields; ignore no-op keys so the feed and
   // event stream don't accumulate noise from idempotent saves.
@@ -2383,7 +2416,11 @@ export async function updateTicketFields(
   await lockTicketOrThrow(ticketId);
   const slaTouched = !importMode && changed.some((k) =>
     k === 'categoryId' || k === 'priority' || (SLA_TARGET_FIELDS as readonly string[]).includes(k));
-  const current = slaTouched ? await getTicketOrThrow(ticketId) : ticket;
+  // W03: a device change also re-reads under the lock, so the device-link
+  // stamp below is written only when the device really moves from the locked
+  // row (the provenance trigger refuses a source change on an unchanged device).
+  const settingDevice = changed.includes('deviceId') && typeof fields.deviceId === 'string';
+  const current = slaTouched || settingDevice ? await getTicketOrThrow(ticketId) : ticket;
 
   // #6691 — amends SLA-engine plan D2 (originally "category changes after
   // create do not restamp"). When categoryId or priority ACTUALLY changes
@@ -2451,6 +2488,16 @@ export async function updateTicketFields(
   }
   if (requesterChanged) Object.assign(patch, requesterPatch);
   if (budgetChanged) Object.assign(patch, budgetPatch);
+  // W03 (W00 C5): a new device carries how it was chosen, in this statement. A
+  // cleared device needs nothing: the trigger clears the stamps.
+  if (settingDevice && fields.deviceId !== current.deviceId) {
+    Object.assign(patch, deviceLinkStampFor(opts.deviceLinkSource ?? 'unknown', actorUserFk(actor), new Date()));
+  }
+  // A staff user naming a different person selected them. Any other actor
+  // leaves the value alone and the trigger demotes a verified one to none.
+  if (requesterPersonChanged && actor.kind === 'user') {
+    patch.requesterVerification = 'staff_selected';
+  }
 
   // P2-4 (#4191): stamp field_provenance, in the SAME transaction/statement
   // as the field write itself — the human-set-field authority the release-
@@ -3748,6 +3795,8 @@ export async function createTicketFromAlert(
     subject: overrides.subject ?? scrubAlertText(alert.title, alert.context) ?? `Alert ${alertId}`,
     description: overrides.description ?? scrubAlertText(alert.message, alert.context) ?? undefined,
     deviceId: alert.deviceId ?? undefined,
+    // W03: the alert chose the device; a trusted link (W00 C5).
+    deviceLinkSource: 'alert',
     categoryId: overrides.categoryId,
     priority: overrides.priority ?? SEVERITY_TO_PRIORITY[alert.severity ?? ''] ?? 'normal',
     assigneeId: overrides.assigneeId,

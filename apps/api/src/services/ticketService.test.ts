@@ -5261,6 +5261,7 @@ describe('assignee eligibility after ticket scope changes (#5551)', () => {
       .mockResolvedValueOnce([{ id: 'd-new', orgId: ticket.orgId, hostname: 'NEW' }])
       .mockResolvedValueOnce([{ hostname: 'OLD', displayName: null }])
       .mockResolvedValueOnce([ticket]) // #8972 W0: lockTicketForWrite (updateTicketFields' ticket write)
+      .mockResolvedValueOnce([ticket]) // W03: the re-read under the lock before the device-link stamp
       .mockResolvedValueOnce([assignee]);
     // #8972 W0: the unassignment inside revalidateTicketAssignee locks again
     if (!eligible) dbMocks.selectResult.mockResolvedValueOnce([ticket]);

@@ -7,11 +7,11 @@
  * `user` actor but chose the device as the AI). The database trigger
  * `breeze_tickets_link_provenance` is the backstop for a writer that forgets.
  *
- * This file imports only a type from ticketService.ts, which imports it, so
- * there is no runtime cycle.
+ * This file imports only types (from ticketService.ts, which imports it, and
+ * from the auth middleware), so there is no runtime cycle.
  */
 import type { DeviceLinkSource } from '@breeze/shared';
-import { isInteractiveUserSession, type AuthContext } from '../middleware/auth';
+import type { AuthContext } from '../middleware/auth';
 import type { TicketActor } from './ticketService';
 
 export type DeviceLinkStamp = {
@@ -38,7 +38,10 @@ export function deviceLinkStampFor(source: DeviceLinkSource, confirmingUserId: s
  * session, `api` for an API key or MCP token on the same route.
  */
 export function staffRouteDeviceLinkSource(auth: Pick<AuthContext, 'principal'>): 'technician' | 'api' {
-  return isInteractiveUserSession(auth) ? 'technician' : 'api';
+  // The same test as isInteractiveUserSession (middleware/auth.ts), read here
+  // without a runtime import of the middleware so this file stays a leaf. A
+  // context without a principal is not a session: fail closed to 'api'.
+  return auth.principal?.kind === 'user_session' ? 'technician' : 'api';
 }
 
 /**

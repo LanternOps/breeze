@@ -33,6 +33,7 @@ import { emitTicketTriageFeedback } from '../../services/mlFeedbackEmitters';
 import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/ticketAttachments';
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import type { AuthContext } from '../../middleware/auth';
+import { staffRouteDeviceLinkSource } from '../../services/ticketLinkProvenance';
 
 // NOTE: authMiddleware is applied by the hub router in ./index.ts (alerts pattern) —
 // requireScope/requirePermission below depend on c.get('auth') being populated there.
@@ -482,7 +483,11 @@ ticketsRoutes.post(
     }
 
     try {
-      const ticket = await createTicket({ ...body, source: 'manual' }, actorFrom(c));
+      // W03: technician for an interactive session, api for a key or MCP token.
+      const ticket = await createTicket(
+        { ...body, source: 'manual', deviceLinkSource: staffRouteDeviceLinkSource(auth) },
+        actorFrom(c),
+      );
       return c.json({ data: ticket }, 201);
     } catch (err) {
       return handleServiceError(c, err);
@@ -769,7 +774,10 @@ ticketsRoutes.patch(
     }
 
     try {
-      const ticket = await updateTicketFields(id, body, actorFrom(c));
+      // W03: technician for an interactive session, api for a key or MCP token.
+      const ticket = await updateTicketFields(id, body, actorFrom(c), undefined, {
+        deviceLinkSource: staffRouteDeviceLinkSource(auth),
+      });
       return c.json({ data: ticket });
     } catch (err) {
       return handleServiceError(c, err);

@@ -693,6 +693,8 @@ describe('POST /tickets — delegates to createTicket', () => {
         submittedBy: PORTAL_USER.id,
         submitterEmail: PORTAL_USER.email,
         submitterName: PORTAL_USER.name,
+        // W03: a portal login is a verified requester.
+        requesterVerification: 'portal_user',
       }),
       expect.objectContaining({ kind: 'portal_user', portalUserId: PORTAL_USER.id })
     );
