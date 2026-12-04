@@ -418,7 +418,8 @@ vi.mock('../middleware/auth', () => ({
     }
     return next();
   }),
-  requireMfa: vi.fn(() => async (_c: any, next: any) => next())
+  requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
+  requireInteractiveSession: vi.fn(() => async (_c: any, next: any) => next())
 }));
 
 import { eq, inArray, isNull, type SQL } from 'drizzle-orm';
