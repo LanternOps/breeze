@@ -123,7 +123,7 @@ describe('evaluateDiskRunwayAlertsForOrg (#13090)', () => {
     expect(gateSql).toContain('disk_runway');
   });
 
-  it('an open alert alone passes the gate, so a removed monitor\'s alerts can still be retired', async () => {
+  it('an open alert alone passes the gate, so its volume can still be retired', async () => {
     gate({ hasMonitor: false, hasOpenAlert: true });
     retirable([{ id: 'alert-old', device_id: D1 }]);
     candidates([]);

@@ -440,14 +440,18 @@ async function processEvaluateDiskRunway(data: EvaluateDiskRunwayJobData): Promi
   const outcome = await evaluateDiskRunwayAlertsForOrg(data.orgId, data.today);
   // Each failure was reported individually; this is the per-org summary an
   // operator can grep for.
-  if (outcome.devicesFailed > 0 || outcome.retirementFailed || outcome.drainsFailed > 0) {
-    console.warn(
-      `[AlertWorker] Disk runway pass for org ${data.orgId} (${data.today}) ran short: ` +
-      `candidates=${outcome.candidates}, devicesEvaluated=${outcome.devicesEvaluated}, ` +
-      `devicesFailed=${outcome.devicesFailed}, retirementFailed=${outcome.retirementFailed}, ` +
-      `drainsFailed=${outcome.drainsFailed}`
-    );
+  const summary =
+    `Disk runway pass for org ${data.orgId} (${data.today}) ran short: ` +
+    `candidates=${outcome.candidates}, devicesEvaluated=${outcome.devicesEvaluated}, ` +
+    `devicesFailed=${outcome.devicesFailed}, retirementFailed=${outcome.retirementFailed}, ` +
+    `drainsFailed=${outcome.drainsFailed}`;
+  // A failed device or retirement fails the job, so BullMQ's retries run the
+  // pass again (it is idempotent: open alerts dedupe per rule, device and
+  // volume). A failed drain alone does not: the minute drain publishes it.
+  if (outcome.devicesFailed > 0 || outcome.retirementFailed) {
+    throw new Error(summary);
   }
+  if (outcome.drainsFailed > 0) console.warn(`[AlertWorker] ${summary}`);
   return {
     orgId: data.orgId,
     today: data.today,

@@ -1420,6 +1420,7 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
   // closes its open episode as `monitor_detached` after the loop.
   const evaluatedMonitorIds = new Set<string>();
   let ruleFailures = 0;
+  let firstRuleError: unknown;
 
   const evidenceRuleIds = new Set(applicableRules.filter(({ rule, monitor, effectiveConditions }) => {
     if (suppressAlerts || isSubjectMonitorKind(monitor?.kind)) return false;
@@ -1486,6 +1487,7 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
       createdAlerts.push(...ruleAlertIds);
     } catch (error) {
       ruleFailures++;
+      firstRuleError ??= error;
       console.error(`[AlertService] Error evaluating rule ${rule.id} for device ${deviceId}:`, error);
       // Also the only guard around the hardware subject transaction (W03):
       // report it, or a recurring failure silently stops hardware alerts.
@@ -1508,7 +1510,10 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
   // (each failure is already reported above), so the device is not read as
   // evaluated. Thrown after every rule ran: one bad rule still costs only itself.
   if (mode.kind === 'disk_runway' && ruleFailures > 0) {
-    throw new Error(`disk_runway evaluation failed for device ${deviceId} (${ruleFailures} rule(s))`);
+    throw new Error(
+      `disk_runway evaluation failed for device ${deviceId} (${ruleFailures} rule(s))`,
+      { cause: firstRuleError },
+    );
   }
 
   return createdAlerts;

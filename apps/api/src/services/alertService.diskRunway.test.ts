@@ -302,6 +302,9 @@ describe('#13090 — disk_runway is evaluated only by the nightly pass', () => {
     evaluateConditionsMock.mockRejectedValueOnce(new RangeError('not a calendar day: "2027-02-30"'));
 
     await expect(evaluateDiskRunwayAlertsForDevice('device-1', TODAY)).rejects.toThrow(/disk_runway evaluation failed for device device-1/);
+    pushPassQueue({ kinds: ['disk_runway'], detachScan: false });
+    evaluateConditionsMock.mockRejectedValueOnce(new RangeError('bad day'));
+    await expect(evaluateDiskRunwayAlertsForDevice('device-1', TODAY)).rejects.toMatchObject({ cause: expect.any(RangeError) });
     expect(evaluateSubjectAlertsMock).not.toHaveBeenCalled();
   });
 

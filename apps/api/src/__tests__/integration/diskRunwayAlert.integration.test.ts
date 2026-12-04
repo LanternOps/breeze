@@ -404,6 +404,23 @@ describe('nightly disk runway (#13090)', () => {
     expect(alert!.resolutionNote).toContain('D: is no longer projected to fill within 30 days');
   });
 
+  it('an open alert holds when its forecast falls back to estimated history', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    const vol = await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 21 });
+
+    await nightly(t.orgIds[0]);
+    // No longer a candidate by its volume; the open alert keeps the device in the pass.
+    await setForecast(vol.volumeId, { inDays: 21, estimated: true });
+    expect(await nightly(t.orgIds[0])).toMatchObject({ candidates: 1, devicesEvaluated: 1, alertIds: [] });
+    expect((await runwayAlerts(t.orgIds[0])).map((a) => a.status)).toEqual(['active']);
+
+    // Past N + 7 it recovers even on estimated history.
+    await setForecast(vol.volumeId, { inDays: 60, estimated: true });
+    await nightly(t.orgIds[0]);
+    expect((await runwayAlerts(t.orgIds[0]))[0]).toMatchObject({ status: 'resolved', resolutionReason: 'condition_cleared' });
+  });
+
   it('a recovery to any other state resolves with condition_cleared', async () => {
     const t = await seedRunwayTenant();
     const d = await seedDevice(t.orgIds[0], t.siteIds[0]);

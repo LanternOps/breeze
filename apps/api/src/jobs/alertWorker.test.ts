@@ -535,6 +535,29 @@ describe('alertWorker evaluate-disk-runway (#13090)', () => {
     expect(result).toMatchObject({ orgId: 'org-1', today: '2027-03-01', candidates: 2, alertsCreated: 1, retired: 1 });
   });
 
+  it.each([
+    ['a device failed', { devicesFailed: 1, retirementFailed: false }],
+    ['the retirement failed', { devicesFailed: 0, retirementFailed: true }],
+  ])('a pass that ran short because %s fails the job so BullMQ retries it (the pass is idempotent)', async (_name, o) => {
+    createAlertWorker();
+    evaluateDiskRunwayAlertsForOrgMock.mockResolvedValueOnce({
+      orgId: 'org-1', today: '2027-03-01', gated: true, candidates: 2, devicesEvaluated: 2 - o.devicesFailed,
+      devicesFailed: o.devicesFailed, retired: 0, retirementFailed: o.retirementFailed, drainsFailed: 0, alertIds: [],
+    });
+    await expect(workerState.processor!({ data: { type: 'evaluate-disk-runway', orgId: 'org-1', today: '2027-03-01' } }))
+      .rejects.toThrow(/ran short/);
+  });
+
+  it('a failed drain alone does not fail the job: the minute drain publishes what it left', async () => {
+    createAlertWorker();
+    evaluateDiskRunwayAlertsForOrgMock.mockResolvedValueOnce({
+      orgId: 'org-1', today: '2027-03-01', gated: true, candidates: 1, devicesEvaluated: 1,
+      devicesFailed: 0, retired: 0, retirementFailed: false, drainsFailed: 1, alertIds: ['a-1'],
+    });
+    await expect(workerState.processor!({ data: { type: 'evaluate-disk-runway', orgId: 'org-1', today: '2027-03-01' } }))
+      .resolves.toMatchObject({ alertsCreated: 1 });
+  });
+
   it('a failed org pass fails the job so BullMQ retries it', async () => {
     createAlertWorker();
     evaluateDiskRunwayAlertsForOrgMock.mockRejectedValueOnce(new Error('db down'));
