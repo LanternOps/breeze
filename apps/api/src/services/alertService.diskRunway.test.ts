@@ -297,6 +297,21 @@ describe('#13090 — disk_runway is evaluated only by the nightly pass', () => {
     expect(evaluatedConditionTypes()).toEqual(['network_check']);
   });
 
+  it('a disk_runway rule that throws fails the device, so the nightly sweep counts and reports it', async () => {
+    pushPassQueue({ kinds: ['disk_runway'], detachScan: false });
+    evaluateConditionsMock.mockRejectedValueOnce(new RangeError('not a calendar day: "2027-02-30"'));
+
+    await expect(evaluateDiskRunwayAlertsForDevice('device-1', TODAY)).rejects.toThrow(/disk_runway evaluation failed for device device-1/);
+    expect(evaluateSubjectAlertsMock).not.toHaveBeenCalled();
+  });
+
+  it('a failing rule in the minute sweep is still contained to that rule', async () => {
+    pushPassQueue({ kinds: ['cpu'], detachScan: true });
+    evaluateConditionsMock.mockRejectedValueOnce(new Error('boom'));
+
+    await expect(evaluateDeviceAlerts('device-1')).resolves.toEqual([]);
+  });
+
   it('refuses to run inside a held DB context', async () => {
     ctx.held = true;
     await expect(evaluateDiskRunwayAlertsForDevice('device-1', TODAY)).rejects.toThrow(/no DB context/);

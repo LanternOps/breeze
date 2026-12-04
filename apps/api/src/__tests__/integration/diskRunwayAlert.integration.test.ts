@@ -18,15 +18,18 @@ import {
   alerts,
   configPolicyAssignments,
   configPolicyFeatureLinks,
+  configPolicyMaintenanceSettings,
   configPolicyMonitors,
   configurationPolicies,
   devices,
   deviceVolumes,
+  hardwareAlertRetirementOutbox,
   monitorDefinitions,
   monitorDeviceState,
 } from '../../db/schema';
 import { compileMonitorInTx } from '../../services/monitors/monitorCompiler';
 import { evaluateDeviceAlerts, evaluateDiskRunwayAlertsForDevice } from '../../services/alertService';
+import { evaluateDiskRunwayAlertsForOrg } from '../../services/monitors/diskRunway/orgSweep';
 import { drainSubjectAlertOutbox } from '../../services/subjectAlertOutbox';
 import { addDays } from '../../services/volumeForecast';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -72,6 +75,7 @@ export interface RunwayTenant {
   orgIds: [string, string];
   siteIds: [string, string];
   monitorId: string;
+  monitorName: string;
   policyId: string;
 }
 
@@ -131,7 +135,10 @@ async function seedRunwayTenant(o: {
     return policy!.id;
   });
 
-  return { partnerId: partner.id, orgIds: [orgA.id, orgB.id], siteIds: [siteA.id, siteB.id], monitorId: def!.id, policyId };
+  return {
+    partnerId: partner.id, orgIds: [orgA.id, orgB.id], siteIds: [siteA.id, siteB.id],
+    monitorId: def!.id, monitorName: def!.name, policyId,
+  };
 }
 
 let deviceSeq = 0;
@@ -258,5 +265,313 @@ describe('disk_runway on the minute device sweep (#13090)', () => {
     await drainSubjectAlertOutbox(d);
     expect((await runwayAlerts(t.orgIds[0])).map((a) => a.status)).toEqual(['active']);
     expect(await currentEpisodeId(t.monitorId, d)).toBe(episodeBefore);
+  });
+});
+
+/** What the alert worker's evaluate-disk-runway job runs: no ambient context. */
+const nightly = (orgId: string, today = TODAY) => evaluateDiskRunwayAlertsForOrg(orgId, today);
+
+async function setAlertStatus(alertId: string, status: 'acknowledged' | 'suppressed'): Promise<void> {
+  await system(() => db.update(alerts).set({ status }).where(eq(alerts.id, alertId)));
+}
+
+async function startMaintenance(orgId: string): Promise<void> {
+  await system(async () => {
+    const [policy] = await db.insert(configurationPolicies).values({
+      orgId, name: `Maintenance ${randomUUID().slice(0, 8)}`, status: 'active',
+    }).returning();
+    const [link] = await db.insert(configPolicyFeatureLinks).values({
+      configPolicyId: policy!.id, featureType: 'maintenance',
+    }).returning();
+    await db.insert(configPolicyMaintenanceSettings).values({
+      featureLinkId: link!.id, recurrence: 'once', durationHours: 2,
+      windowStart: new Date(Date.now() - 60_000).toISOString(),
+      timezone: 'UTC', suppressAlerts: true,
+    });
+    await db.insert(configPolicyAssignments).values({
+      configPolicyId: policy!.id, level: 'organization', targetId: orgId, priority: 0,
+    });
+  });
+}
+
+describe('nightly disk runway (#13090)', () => {
+  it('fires at the threshold and titles the alert by volume, device and window', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0], { hostname: 'SERVER01' });
+    const vol = await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 30 });
+
+    const r = await nightly(t.orgIds[0]);
+    expect(r).toMatchObject({ gated: true, candidates: 1, devicesEvaluated: 1, devicesFailed: 0, retired: 0 });
+    expect(r.alertIds).toHaveLength(1);
+
+    const [alert, ...rest] = await runwayAlerts(t.orgIds[0]);
+    expect(rest).toEqual([]);
+    expect(alert).toMatchObject({
+      id: r.alertIds[0],
+      status: 'active',
+      orgId: t.orgIds[0],
+      deviceId: d,
+      monitorId: t.monitorId,
+      subjectKey: vol.volumeKey,
+      severity: 'medium',
+      title: 'D: on SERVER01 is projected to fill within 30 days',
+      message: `${t.monitorName}: as of 2027-03-01, D: on SERVER01 is projected to fill around 2027-03-31 (alert window 30 days)`,
+    });
+    expect(alert!.context).toMatchObject({
+      source: 'disk_runway', subjectKey: vol.volumeKey, volumeId: vol.volumeId, mountPoint: 'D:',
+      daysUntilFull: 30, withinDays: 30, computedFor: TODAY, projectedFullOn: '2027-03-31',
+    });
+  });
+
+  it('passes the stored mount point through to the title unchanged', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0], { hostname: 'FILES01' });
+    await seedVolume(d, t.orgIds[0], { mountPoint: 'E:\\', inDays: 10 });
+
+    await nightly(t.orgIds[0]);
+    expect((await runwayAlerts(t.orgIds[0])).map((a) => a.title)).toEqual(['E:\\ on FILES01 is projected to fill within 30 days']);
+  });
+
+  it('does not fire on a forecast built from estimated history', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    await seedVolume(d, t.orgIds[0], { mountPoint: 'C:', inDays: 5, estimated: true });
+
+    expect(await nightly(t.orgIds[0])).toMatchObject({ gated: true, candidates: 0, alertIds: [] });
+    expect(await runwayAlerts(t.orgIds[0])).toEqual([]);
+  });
+
+  it.each(['variable', 'stable', 'stale', 'insufficient_history'] as const)('does not fire in state %s', async (state) => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', state });
+
+    expect((await nightly(t.orgIds[0])).alertIds).toEqual([]);
+    expect(await runwayAlerts(t.orgIds[0])).toEqual([]);
+  });
+
+  it('opens one alert per volume when two volumes on one device qualify', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0], { hostname: 'SERVER02' });
+    const c = await seedVolume(d, t.orgIds[0], { mountPoint: 'C:', inDays: 10 });
+    const dd = await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 20 });
+
+    expect((await nightly(t.orgIds[0])).alertIds).toHaveLength(2);
+    const open = await runwayAlerts(t.orgIds[0]);
+    expect(open.map((a) => a.subjectKey).sort()).toEqual([c.volumeKey, dd.volumeKey].sort());
+    expect(open.map((a) => a.title).sort()).toEqual([
+      'C: on SERVER02 is projected to fill within 30 days',
+      'D: on SERVER02 is projected to fill within 30 days',
+    ]);
+  });
+
+  it('a second run raises no duplicate, also while the alert is acknowledged or suppressed', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 12 });
+
+    await nightly(t.orgIds[0]);
+    expect((await nightly(t.orgIds[0])).alertIds).toEqual([]);
+    const [first] = await runwayAlerts(t.orgIds[0]);
+
+    for (const status of ['acknowledged', 'suppressed'] as const) {
+      await setAlertStatus(first!.id, status);
+      expect((await nightly(t.orgIds[0])).alertIds).toEqual([]);
+      expect((await runwayAlerts(t.orgIds[0])).map((a) => [a.id, a.status])).toEqual([[first!.id, status]]);
+    }
+  });
+
+  it('holds at N + 3 and N + 7 and resolves past N + 7 with condition_cleared', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    const vol = await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 21 });
+
+    await nightly(t.orgIds[0]);
+    for (const inDays of [33, 37]) {
+      await setForecast(vol.volumeId, { inDays });
+      await nightly(t.orgIds[0]);
+      expect((await runwayAlerts(t.orgIds[0])).map((a) => a.status)).toEqual(['active']);
+    }
+
+    await setForecast(vol.volumeId, { inDays: 38 });
+    await nightly(t.orgIds[0]);
+    const [alert] = await runwayAlerts(t.orgIds[0]);
+    expect(alert).toMatchObject({ status: 'resolved', resolutionReason: 'condition_cleared' });
+    expect(alert!.resolutionNote).toContain('D: is no longer projected to fill within 30 days');
+  });
+
+  it('a recovery to any other state resolves with condition_cleared', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    const vol = await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 21 });
+
+    await nightly(t.orgIds[0]);
+    await setForecast(vol.volumeId, { state: 'variable' });
+    await nightly(t.orgIds[0]);
+    expect((await runwayAlerts(t.orgIds[0]))[0]).toMatchObject({ status: 'resolved', resolutionReason: 'condition_cleared' });
+  });
+
+  it('retires with source_retired when the forecast is cleared, even with auto-resolve off', async () => {
+    const t = await seedRunwayTenant({ autoResolve: false });
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    const vol = await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 21 });
+
+    await nightly(t.orgIds[0]);
+    await setForecast(vol.volumeId, { state: null });
+    expect(await nightly(t.orgIds[0])).toMatchObject({ retired: 1, retirementFailed: false });
+    expect((await runwayAlerts(t.orgIds[0]))[0]).toMatchObject({
+      status: 'resolved', resolutionReason: 'source_retired', resolutionNote: 'Volume no longer has a storage forecast',
+    });
+  });
+
+  it('with auto-resolve inherited off, a volume past N + 7 keeps its alert open; a cleared forecast still retires it', async () => {
+    const t = await seedRunwayTenant({ autoResolve: null });
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    const vol = await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 21 });
+
+    await nightly(t.orgIds[0]);
+    await setForecast(vol.volumeId, { inDays: 90 });
+    await nightly(t.orgIds[0]);
+    expect((await runwayAlerts(t.orgIds[0])).map((a) => a.status)).toEqual(['active']);
+
+    await setForecast(vol.volumeId, { state: null });
+    await nightly(t.orgIds[0]);
+    expect((await runwayAlerts(t.orgIds[0]))[0]).toMatchObject({ status: 'resolved', resolutionReason: 'source_retired' });
+  });
+
+  it('a partner-wide policy reaches a device in a child org; the alert takes the device org', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[1], t.siteIds[1], { hostname: 'BRANCH01' });
+    await seedVolume(d, t.orgIds[1], { mountPoint: 'D:', inDays: 14 });
+
+    expect((await nightly(t.orgIds[0])).candidates).toBe(0);
+    expect((await nightly(t.orgIds[1])).alertIds).toHaveLength(1);
+    const [alert] = await runwayAlerts(t.orgIds[1]);
+    expect(alert).toMatchObject({
+      orgId: t.orgIds[1], deviceId: d, monitorId: t.monitorId, title: 'D: on BRANCH01 is projected to fill within 30 days',
+    });
+  });
+
+  it('a device with no disk_runway monitor gets nothing', async () => {
+    const t = await seedRunwayTenant({ assign: 'firstOrg' });
+    const d = await seedDevice(t.orgIds[1], t.siteIds[1]);
+    await seedVolume(d, t.orgIds[1], { mountPoint: 'D:', inDays: 5 });
+
+    // The partner-wide definition passes the gate for every org of the partner;
+    // the policy reaches only the first org, so the pipeline finds no rule.
+    expect(await nightly(t.orgIds[1])).toMatchObject({ gated: true, candidates: 1, devicesEvaluated: 1, alertIds: [] });
+    expect(await runwayAlerts(t.orgIds[1])).toEqual([]);
+  });
+
+  it('an ephemeral device gets nothing', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0], { isEphemeral: true });
+    await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 5 });
+
+    expect(await nightly(t.orgIds[0])).toMatchObject({ gated: true, candidates: 0 });
+    expect(await runwayAlerts(t.orgIds[0])).toEqual([]);
+  });
+
+  it('an org of another partner, with no definition and no open alert, stops at the gate', async () => {
+    await seedRunwayTenant();
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    const site = await createSite({ orgId: org.id });
+    createdPartnerIds.push(partner.id);
+    createdOrgIds.push(org.id);
+    const d = await seedDevice(org.id, site.id);
+    await seedVolume(d, org.id, { mountPoint: 'D:', inDays: 5 });
+
+    expect(await nightly(org.id)).toMatchObject({ gated: false, candidates: 0, alertIds: [] });
+  });
+
+  it('an open alert survives a night on which its volume was not recomputed', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 21 });
+    await nightly(t.orgIds[0]);
+
+    // The next night failed for this volume alone: its row still says TODAY.
+    expect(await nightly(t.orgIds[0], addDays(TODAY, 1))).toMatchObject({ retired: 0, devicesEvaluated: 1 });
+    expect((await runwayAlerts(t.orgIds[0])).map((a) => a.status)).toEqual(['active']);
+
+    // Seven days on it is still evaluated as stored.
+    await nightly(t.orgIds[0], addDays(TODAY, 7));
+    expect((await runwayAlerts(t.orgIds[0])).map((a) => a.status)).toEqual(['active']);
+  });
+
+  it('a volume not recomputed for 8 days retires its alert', async () => {
+    const t = await seedRunwayTenant({ autoResolve: false });
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 21 });
+    await nightly(t.orgIds[0]);
+
+    expect((await nightly(t.orgIds[0], addDays(TODAY, 8))).retired).toBe(1);
+    expect((await runwayAlerts(t.orgIds[0]))[0]).toMatchObject({ status: 'resolved', resolutionReason: 'source_retired' });
+  });
+
+  // Review Focus 2
+  it('resolves an OFFLINE device whose forecast went stale', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0], { status: 'offline' });
+    const vol = await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 21 });
+
+    await nightly(t.orgIds[0]);
+    expect((await runwayAlerts(t.orgIds[0])).map((a) => a.status)).toEqual(['active']);
+    await setForecast(vol.volumeId, { state: 'stale' });
+    await nightly(t.orgIds[0]);
+    expect((await runwayAlerts(t.orgIds[0]))[0]).toMatchObject({ status: 'resolved', resolutionReason: 'condition_cleared' });
+  });
+
+  // Review Focus 3
+  it('during a maintenance window opens nothing but still retires and resolves', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    const recovering = await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 21 });
+    const clearing = await seedVolume(d, t.orgIds[0], { mountPoint: 'E:', inDays: 21 });
+    await nightly(t.orgIds[0]);
+    expect(await runwayAlerts(t.orgIds[0])).toHaveLength(2);
+
+    await startMaintenance(t.orgIds[0]);
+    await setForecast(recovering.volumeId, { state: 'stable' });
+    await setForecast(clearing.volumeId, { state: null });
+    const newcomer = await seedVolume(d, t.orgIds[0], { mountPoint: 'F:', inDays: 5 });
+
+    expect((await nightly(t.orgIds[0])).alertIds).toEqual([]);
+    const byKey = new Map((await runwayAlerts(t.orgIds[0])).map((a) => [a.subjectKey, a]));
+    expect(byKey.get(recovering.volumeKey)).toMatchObject({ status: 'resolved', resolutionReason: 'condition_cleared' });
+    expect(byKey.get(clearing.volumeKey)).toMatchObject({ status: 'resolved', resolutionReason: 'source_retired' });
+    expect(byKey.has(newcomer.volumeKey)).toBe(false);
+  });
+
+  // Review Focus 4
+  it('a volume projected before the computed day fires; the message carries the date', async () => {
+    const t = await seedRunwayTenant();
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0], { hostname: 'SERVER01' });
+    await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: -2 });
+
+    await nightly(t.orgIds[0]);
+    const [alert] = await runwayAlerts(t.orgIds[0]);
+    expect(alert!.title).toBe('D: on SERVER01 is projected to fill within 30 days');
+    expect(alert!.message).toContain('projected to fill around 2027-02-27');
+    expect(alert!.context).toMatchObject({ daysUntilFull: -2 });
+  });
+
+  // Review Focus 5
+  it('retires the alert when the volume catalog row is gone, and drains its recovery', async () => {
+    const t = await seedRunwayTenant({ autoResolve: false });
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    const vol = await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 21 });
+    await nightly(t.orgIds[0]);
+
+    await system(() => db.delete(deviceVolumes).where(eq(deviceVolumes.id, vol.volumeId)));
+    expect(await nightly(t.orgIds[0])).toMatchObject({ retired: 1, drainsFailed: 0 });
+    expect((await runwayAlerts(t.orgIds[0]))[0]).toMatchObject({ status: 'resolved', resolutionReason: 'source_retired' });
+    // The staged recovery was published after commit, so nothing is left waiting.
+    const waiting = await system(() =>
+      db.select({ id: hardwareAlertRetirementOutbox.id }).from(hardwareAlertRetirementOutbox)
+        .where(eq(hardwareAlertRetirementOutbox.orgId, t.orgIds[0])),
+    );
+    expect(waiting).toEqual([]);
   });
 });
