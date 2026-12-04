@@ -25,13 +25,6 @@ export const AUTH_BINDING_BOOTSTRAP_PATH = '/auth/browser-binding/bootstrap';
  */
 export const AUTH_BINDING_BOOTSTRAP_TIMEOUT_MS = 3000;
 
-/**
- * Install or validate the browser auth binding. Throws an
- * AuthBindingBootstrapError when the API refuses (non-2xx), or the fetch error
- * when the request fails. `url` is the caller's absolute bootstrap URL:
- * the binding cookie is host-only, so it must be resolved the same way as the
- * requests that rely on it.
- */
 export class AuthBindingBootstrapError extends Error {
   /** The API's HTTP status (403 origin refused, 409 logout pending, 429, ...). */
   readonly status: number;
@@ -44,16 +37,37 @@ export class AuthBindingBootstrapError extends Error {
   }
 }
 
-export async function bootstrapBrowserAuthBinding(url: string, signal?: AbortSignal): Promise<void> {
-  const response = await fetch(url, {
+export interface BootstrapBrowserAuthBindingOptions {
+  signal?: AbortSignal;
+  /**
+   * Send no Referer. Set by the issuer forms: the invite and email-verification
+   * pages carry their token in the URL. The SSO and Cloudflare Access redirects
+   * leave it unset so their request stays exactly as it was before #13084: they
+   * stop on a failed bootstrap, so a header-level change there is a sign-in
+   * risk.
+   */
+  noReferrer?: boolean;
+}
+
+/**
+ * Install or validate the browser auth binding. Throws an
+ * AuthBindingBootstrapError when the API refuses (non-2xx), or the fetch error
+ * when the request fails. `url` is the caller's absolute bootstrap URL:
+ * the binding cookie is host-only, so it must be resolved the same way as the
+ * requests that rely on it.
+ */
+export async function bootstrapBrowserAuthBinding(
+  url: string,
+  { signal, noReferrer = false }: BootstrapBrowserAuthBindingOptions = {},
+): Promise<void> {
+  const request: RequestInit = {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    // The invite and email-verification pages carry their token in the URL;
-    // the bootstrap needs no Referer, so it never sends one.
-    referrerPolicy: 'no-referrer',
-    signal,
-  });
+  };
+  if (noReferrer) request.referrerPolicy = 'no-referrer';
+  if (signal) request.signal = signal;
+  const response = await fetch(url, request);
   if (!response.ok) throw new AuthBindingBootstrapError(response.status);
 }
 
@@ -82,7 +96,7 @@ export function ensureBrowserAuthBinding(
       resolve();
     }, timeoutMs);
   });
-  const settled = bootstrapBrowserAuthBinding(url, controller.signal).catch((err) => {
+  const settled = bootstrapBrowserAuthBinding(url, { signal: controller.signal, noReferrer: true }).catch((err) => {
     if (controller.signal.aborted) return;
     console.warn('[auth] Browser binding bootstrap failed; the sign-in request will set it up instead', err);
   });
