@@ -54,6 +54,7 @@ agent/internal/psscript/
 agent/internal/recoveryconsole/
 agent/internal/secmem/
 agent/internal/securefs/
+agent/internal/volinfo/
 agent/internal/wingetenv/
 agent/internal/wire/
 agent/pkg/httpguard/

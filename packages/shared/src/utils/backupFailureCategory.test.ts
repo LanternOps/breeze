@@ -19,6 +19,8 @@ import {
 //   apps/api/src/routes/backup/jobs.ts         (enqueue failures, cancel)
 //   agent/internal/backup/backup.go, brokered_journal.go,
 //   agent/internal/sessionbroker/backup.go     (job errors and warnings, backupSessionEndedError)
+//   agent/cmd/breeze-backup/exec_hyperv.go, exec_hyperv_preflight.go,
+//   exec_hyperv_guard.go                       (Hyper-V stops and staging_volume_low)
 type Row = [status: string, errorLog: string | null, expected: BackupFailureCategory | null];
 
 const REAPER = '[stale-backup-reaper]';
@@ -139,6 +141,42 @@ const WRITER_CORPUS: Row[] = [
 
   ['failed', 'backup stopped', 'cancelled'],
   ['failed', `backup stopped; ${REPARSE_FRAGMENT}`, 'cancelled'],
+  // Hyper-V stops (agent/cmd/breeze-backup/exec_hyperv.go): a user stop is cancelled.
+  ['failed', 'backup stopped: the Hyper-V export of VM "Accounting VM" was cancelled; the partial export was removed', 'cancelled'],
+  ['failed', 'backup stopped: the Hyper-V restore of snapshot "hyperv-accounting-20261203" was cancelled; the partial download was removed', 'cancelled'],
+  // A stop whose staging directory could not be removed yet is still a stop
+  // (finishHypervStaging in exec_hyperv_guard.go adds the note, which never
+  // quotes the removal error: "being used by another process" is source_access).
+  ['failed', String.raw`backup stopped: the Hyper-V export of VM "Accounting VM" was cancelled; the partial export was removed (The staging directory C:\Windows\SystemTemp\breeze-hyperv-1234567890 could not be removed yet; the agent removes it when its backup component next starts.)`, 'cancelled'],
+  ['failed', String.raw`backup stopped: the Hyper-V restore of snapshot "hyperv-accounting-20261203" was cancelled; the partial download was removed (The staging directory C:\Windows\SystemTemp\breeze-hyperv-restore-987654321 could not be removed yet; the agent removes it when its backup component next starts.)`, 'cancelled'],
+  // A stop that also reports what the export left on the host
+  // (hyperv.ExportLeftBehind.Notice) is still a stop.
+  ['failed', 'backup stopped: the Hyper-V export of VM "Accounting VM" was cancelled; the partial export was removed. VM "Accounting VM" was saved for this backup and could not be started again, so it is still in the Saved state: start it in Hyper-V Manager. The Hyper-V export job of VM "Accounting VM" could not be confirmed stopped: no running export job was found, so it may have ended on its own. If Hyper-V Manager still shows the VM exporting, cancel the export there.', 'cancelled'],
+  ['failed', 'backup stopped: the Hyper-V export of VM "Accounting VM" was cancelled before it started', 'cancelled'],
+  // An ordinary export failure keeps its own (unrecognised) category when the
+  // note is added: the note alone is no file-access failure.
+  ['failed', String.raw`hyperv: export operation failed: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe failed: exit status 1: Export-VM : The operation failed because the file was not found. (The staging directory C:\Windows\SystemTemp\breeze-hyperv-1234567890 could not be removed yet; the agent removes it when its backup component next starts.)`, 'unknown'],
+
+  // Hyper-V staging volume (#13126): agent/cmd/breeze-backup/exec_hyperv_preflight.go
+  // (refusals) and exec_hyperv_guard.go (live aborts), generated from the agent's
+  // own format strings. Each carries the fixed staging_volume_low token.
+  ['failed', String.raw`staging_volume_low: not enough free space for the Hyper-V export of VM "Accounting VM": C:\Windows\SystemTemp (volume C:\) needs about 76.5 GiB (41.0 GiB VM export, plus 35.5 GiB headroom) but has only 25.0 GiB free. Free up space on C:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: not enough free space for the Hyper-V restore of snapshot "hyperv-accounting-20261203": C:\Windows\SystemTemp (volume C:\) needs about 117.5 GiB (41.0 GiB download + 41.0 GiB Import-VM copy, plus 35.5 GiB headroom) but has only 60.0 GiB free. Free up space on C:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: refusing the Hyper-V export of VM "Accounting VM": its size cannot be read (The term 'Get-VHD' is not recognized as the name of a cmdlet) and staging is on the system volume C:\. Set backup_staging_dir in agent.yaml to a directory on another volume`, 'staging_volume_low'],
+  // "Access is denied." alone is source_access: the token must outrank it.
+  ['failed', String.raw`staging_volume_low: refusing the Hyper-V export of VM "Accounting VM": free space on the system volume C:\ cannot be read (Access is denied.). Free up space on C:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: the Hyper-V export of VM "Accounting VM" was stopped because free space on D:\ fell to 3.0 GiB, below the 25.0 GiB floor (staging in D:\Staging\breeze-hyperv-1234567890 needs about 41.0 GiB). The partial copy was removed. Free up space on D:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  ['failed', String.raw`staging_volume_low: the Hyper-V restore of snapshot "hyperv-accounting-20261203" was stopped because free space on D:\ fell to 4.0 GiB, below the 25.0 GiB floor (staging in D:\Staging\breeze-hyperv-restore-987654321 needs about 41.0 GiB). The partial copy was removed. Free up space on D:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room`, 'staging_volume_low'],
+  // A live abort whose staging directory could not be removed yet keeps its category.
+  ['failed', String.raw`staging_volume_low: the Hyper-V export of VM "Accounting VM" was stopped because free space on D:\ fell to 3.0 GiB, below the 25.0 GiB floor (staging in D:\Staging\breeze-hyperv-1234567890). The partial copy was removed. Free up space on D:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room (The staging directory D:\Staging\breeze-hyperv-1234567890 could not be removed yet; the agent removes it when its backup component next starts.)`, 'staging_volume_low'],
+  // A guard abort that also could not stop the export job keeps its category.
+  ['failed', String.raw`staging_volume_low: the Hyper-V export of VM "Accounting VM" was stopped because free space on D:\ fell to 3.0 GiB, below the 25.0 GiB floor (staging in D:\Staging\breeze-hyperv-1234567890 needs about 41.0 GiB). The partial copy was removed. Free up space on D:\, or set backup_staging_dir in agent.yaml to a directory on a volume with more room. The Hyper-V export job of VM "Accounting VM" could not be stopped and may still be running: if Hyper-V Manager still shows the VM exporting, cancel the export there. (The staging directory D:\Staging\breeze-hyperv-1234567890 could not be removed yet; the agent removes it when its backup component next starts.)`, 'staging_volume_low'],
+  // Without the token a full disk is not this category: an Export-VM error is
+  // unrecognised, and a destination that is full stays storage.
+  ['failed', 'Export-VM : There is not enough space on the disk', 'unknown'],
+  ['failed', 'write to local destination: no space left on device', 'storage'],
+  // The token is a word, not a substring of another identifier.
+  ['failed', 'not_staging_volume_low_at_all', 'unknown'],
 
   // Server-side faults with no operator-facing bucket: raw text is the honest answer.
   ['failed', 'Unknown error', 'unknown'],
@@ -157,9 +195,9 @@ const WRITER_CORPUS: Row[] = [
 ];
 
 describe('classifyBackupFailure (#11027)', () => {
-  it('declares the eight categories the UI has copy for', () => {
+  it('declares the nine categories the UI has copy for', () => {
     expect([...BACKUP_FAILURE_CATEGORIES]).toEqual([
-      'device_offline', 'timeout', 'storage', 'agent', 'configuration', 'source_access', 'cancelled', 'unknown',
+      'device_offline', 'timeout', 'storage', 'staging_volume_low', 'agent', 'configuration', 'source_access', 'cancelled', 'unknown',
     ]);
   });
 
