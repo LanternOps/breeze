@@ -530,7 +530,7 @@ export async function computeOrgVolumeForecasts(orgId: string, today: string): P
   let cursor: string | null = null;
   for (;;) {
     const after: string | null = cursor;
-    const chunk = await withSystemDbAccessContext(() => readChunk(orgId, today, after), 'volume-forecast-read');
+    const chunk: ChunkRead = await withSystemDbAccessContext(() => readChunk(orgId, today, after), 'volume-forecast-read');
     if (chunk.devices.length === 0) break;
     totals.chunks++;
     totals.devices += chunk.devices.length;
