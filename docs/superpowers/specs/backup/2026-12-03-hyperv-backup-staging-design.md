@@ -123,7 +123,9 @@ The spike ([result](2026-12-04-hyperv-checkpoint-backup-spike-result.md)) recomm
 - The kind lives only in snapshot metadata, reconciliation drops it, and both restore paths accept only `hyperv_export`; W05a and W07a fix that without a migration.
 - There is no Hyper-V restore screen in the web app; restores stay on the REST route and the AI tool.
 
-**Release order:** the server must read write protocol 3 before any agent reports it (an older server reads 3 as 0 and refuses every S3 backup). W05a carries that; the agent reports 3 only in W06, after it can restore what it backs up.
+**Release order (revised after review, 2026-12-04):** the write protocol stays 2, because an older server reads an unknown write protocol as 0 and refuses every S3 backup. The checkpoint capability is a separate heartbeat field and a nullable `devices` column (one migration, W05a); a `null` report never keeps a positive value, and delivery is decided by the report that carries the command. Agent and server can therefore ship in either order. The agent advertises the capability only in W06, after it can restore what it backs up.
+
+**Also revised after review:** ownership of a backup checkpoint is proven by a journaled create intent and the checkpoint's GUID under a per-VM file lock, never by a name; the restore places ancestor disks directly in the new VM's folder, binds every drive to its manifest leaf and checks each chain against the graph, and journals staging so no registered VM ever depends on a folder a cleaner can delete; manifest paths pass canonical rules before any I/O. Full record: the overview's "Review record".
 
 ## Docs
 
@@ -176,9 +178,9 @@ Reading the code for the wave plans showed the design above is wrong or incomple
 | W02 | Part 2: default staging location, cross-volume sweep | agent |
 | W03 | Part 3: console setting, payload threading, old-helper gate, docs | shared, API, web, agent |
 | W04 | Part 4 spike on the lab host, written result | none shipped |
-| W05a | Part 4: manifest contract, write protocol 3 and its gate, kind through listing and reconcile | shared, API |
+| W05a | Part 4: manifest contract, checkpoint capability column (migration) and its gates, kind through listing and reconcile | shared, API |
 | W05b | Part 4: checkpoint backup engine, dark | agent |
-| W06 | Part 4: checkpoint restore; helper reports write protocol 3 | agent |
+| W06 | Part 4: checkpoint restore; helper advertises the checkpoint capability (write protocol stays 2) | agent |
 | W07a | Part 4: rollout flag, policy method, dispatch, restore routing, docs | shared, API, docs |
 | W07b | Part 4: method and fallback fields in the policy and profile editors | web |
 | W08 | Part 4: certification on non-nested hardware (owner and hardware gate) | none shipped |

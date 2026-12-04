@@ -4,8 +4,9 @@ spec: docs/superpowers/specs/backup/2026-12-03-hyperv-backup-staging-design.md
 spike: docs/superpowers/specs/backup/2026-12-04-hyperv-checkpoint-backup-spike-result.md
 index: docs/superpowers/plans/backup/2026-12-04-hyperv-checkpoint-backup-overview.md
 wave: W08
+wave_issue: LanternOps/breeze#13231
 depends_on: W06, W07a, W07b merged; owner provides the hardware below
-status: drafted (owner and hardware gate)
+status: approved, revised after review (2026-12-04); owner and hardware gate
 tracking_issue: LanternOps/breeze#13125
 ---
 
@@ -49,7 +50,8 @@ The lab today is one nested host. W08 cannot start until the owner provides, and
 ### Task 2 (R1): Preflight rate and guard
 
 - [ ] Measure real upload throughput to S3 and to a brokered destination from this host; compare with `hypervCheckpointAssumedUploadRate` (6.25 MB/s); recommend a new constant or a measured-rate design.
-- [ ] Fill the VM's disk volume to just above the floor and run a heavy-write backup: confirm the guard trips, the checkpoint deletion succeeds, and record free space at the end. Repeat with the volume at the floor plus less than the expected merge allocation to exercise "the abort's delete fails" and confirm the journal and the next-start sweep recover.
+- [ ] Guard trip: start a heavy-write checkpoint backup with enough free space to **pass the preflight** (headroom 10 GiB/10%, or 20 GiB/15% on the system volume, plus the growth estimate; `exec_hyperv_preflight.go:35-38`). Once the upload is under way, consume space on the VM's disk volume (`fsutil file createnew`) until it is below the guard floor (5 GiB/5%). Confirm the guard trips and the job's message matches what cleanup achieved. Then **release** the fill file and confirm the merge completes, the journal entry is removed, and free space returns to its starting level.
+- [ ] Cleanup failure: repeat, but keep the fill file until the delete or merge has visibly failed or stalled; confirm the job says so, the journal keeps the entry, the helper retries in-process, and after releasing the fill file (or restarting the helper) recovery finishes.
 
 ### Task 3 (R2): Cross-host vTPM restore
 
@@ -79,5 +81,5 @@ Owner-run or owner-supervised on the provided hardware. Legs R1, R2, R3 are inde
 
 ## Decisions made in this plan
 
-1. **No product change in this wave**; every change it motivates is a separate issue and wave.
+1. **No product change in this wave** (including no change to the guard's preflight and floor values unless Task 2 recommends one as an issue); every change it motivates is a separate issue and wave.
 2. **R1 gates the flag beyond the canary;** R2 and R3 gate only their own refusals.
