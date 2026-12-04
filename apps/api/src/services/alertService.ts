@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { BUILTIN_ALERT_LIFECYCLE } from '@breeze/shared';
 import type { MonitorKind, AlertResolutionReason, ResolvedAlertLifecycle } from '@breeze/shared';
-import { db, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { db, hasDbAccessContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   alerts,
   alertRules,
@@ -48,6 +48,7 @@ import {
 import { fireEscalationLatch } from './monitors/escalationLatch';
 import { isSubjectMonitorKind } from './monitors/subjectMonitorKinds';
 import { evaluateSubjectAlerts } from './alertSubjects';
+import { runWithDiskRunwayDay } from './alertConditions/handlers/diskRunway';
 import { resolveMaintenanceConfigForDevice, isInMaintenanceWindow } from './featureConfigResolver';
 import {
   readClosedCursors, readOpenCursors, advanceOpenCursors, advanceOpenRuleCursors,
@@ -1260,16 +1261,49 @@ export async function getApplicableRules(deviceId: string): Promise<RuleWithTemp
  * `device_sweep` is the per-device alert worker job: every rule EXCEPT
  * `network_check` monitors, which have no per-device verdict (one probe per
  * org, read back off `network_monitor_results`) and would otherwise raise one
- * alert per online device the policy reaches.
+ * alert per online device the policy reaches, and `disk_runway` monitors
+ * (#13090), whose evidence changes once a day and which must also be
+ * evaluated for offline devices.
  *
  * `network_check` is the device-independent sweep
  * (`services/monitors/networkCheckAlertSweep.ts`): ONLY the `network_check`
  * monitors in `monitorIds` — the checks this device is the resolved alert
  * device for — evaluated whether or not the device is online.
+ *
+ * `disk_runway` is the nightly pass after each org's stored volume forecasts
+ * (`services/monitors/diskRunway/orgSweep.ts`): ONLY `disk_runway` monitors,
+ * evaluated whether or not the device is online.
  */
 type DeviceEvaluationMode =
   | { kind: 'device_sweep' }
-  | { kind: 'network_check'; monitorIds: ReadonlySet<string> };
+  | { kind: 'network_check'; monitorIds: ReadonlySet<string> }
+  | { kind: 'disk_runway' };
+
+/**
+ * What one pass does with one applicable rule. `count_only` skips the
+ * evaluation but still counts the monitor as evaluated: the per-device sweep
+ * does that for the kinds another pass owns, or its detach scan would close
+ * their open episode as `monitor_detached` every minute.
+ */
+type RuleDisposition = 'evaluate' | 'count_only' | 'skip';
+
+function ruleDisposition(
+  mode: DeviceEvaluationMode,
+  rule: RuleWithTemplate['rule'],
+  monitor: RuleWithTemplate['monitor'],
+): RuleDisposition {
+  const kind = monitor?.kind;
+  switch (mode.kind) {
+    case 'device_sweep':
+      return kind === 'network_check' || kind === 'disk_runway' ? 'count_only' : 'evaluate';
+    case 'network_check':
+      return kind === 'network_check' && !!rule.managedByMonitorId && mode.monitorIds.has(rule.managedByMonitorId)
+        ? 'evaluate'
+        : 'skip';
+    case 'disk_runway':
+      return kind === 'disk_runway' ? 'evaluate' : 'skip';
+  }
+}
 
 /**
  * Evaluate all rules for a device and create alerts as needed
@@ -1292,6 +1326,22 @@ export async function evaluateNetworkCheckAlertsForDevice(
 ): Promise<string[]> {
   if (monitorIds.size === 0) return [];
   return evaluateDeviceAlertsInMode(deviceId, { kind: 'network_check', monitorIds });
+}
+
+/**
+ * #13090 — evaluate the `disk_runway` monitors for one device after the
+ * nightly forecast for `today` (the UTC day the scan ran for, which the
+ * handler counts days from). Same pipeline as the per-device sweep (subject
+ * path, cooldown, dedupe per rule+device+volume); only the rule selection and
+ * the detach scan differ. The device may be OFFLINE: only this pass can close
+ * its alert. Must run with no DB context held, so each rule's transaction is
+ * top-level and the caller can drain the subject outbox after it returns.
+ */
+export async function evaluateDiskRunwayAlertsForDevice(deviceId: string, today: string): Promise<string[]> {
+  if (hasDbAccessContext()) {
+    throw new Error('evaluateDiskRunwayAlertsForDevice must run with no DB context held');
+  }
+  return runWithDiskRunwayDay(today, () => evaluateDeviceAlertsInMode(deviceId, { kind: 'disk_runway' }));
 }
 
 /**
@@ -1372,12 +1422,7 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
 
   const evidenceRuleIds = new Set(applicableRules.filter(({ rule, monitor, effectiveConditions }) => {
     if (suppressAlerts || isSubjectMonitorKind(monitor?.kind)) return false;
-    const isNetworkCheck = monitor?.kind === 'network_check';
-    if (mode.kind === 'device_sweep') {
-      if (isNetworkCheck) return false;
-    } else if (!isNetworkCheck || !rule.managedByMonitorId || !mode.monitorIds.has(rule.managedByMonitorId)) {
-      return false;
-    }
+    if (ruleDisposition(mode, rule, monitor) !== 'evaluate') return false;
     return evidenceLeafPaths(effectiveConditions).length > 0;
   }).map(({ rule }) => rule.id));
   let closedCursors = new Map<string, ClosedCursorEntry>();
@@ -1400,20 +1445,17 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
     // Subject monitors still evaluate recovery during maintenance; new breaches remain suppressed.
     if (suppressAlerts && !isSubjectMonitorKind(monitor?.kind)) continue;
     // #6353 — a network_check has ONE verdict per org, evaluated by the
-    // device-independent sweep on the check's alert device. The per-device
-    // sweep skips it (but still counts it as evaluated, or the detach scan
-    // below would close the alert device's open episode every minute); the
-    // network_check sweep evaluates nothing else, and only the checks this
-    // device was resolved as the alert device for.
-    const isNetworkCheck = monitor?.kind === 'network_check';
-    if (mode.kind === 'device_sweep') {
-      if (isNetworkCheck) {
-        if (rule.managedByMonitorId) evaluatedMonitorIds.add(rule.managedByMonitorId);
-        continue;
-      }
-    } else if (!isNetworkCheck || !rule.managedByMonitorId || !mode.monitorIds.has(rule.managedByMonitorId)) {
+    // device-independent sweep on the check's alert device; #13090 — a
+    // disk_runway monitor is evaluated by the nightly pass after each
+    // forecast. The per-device sweep skips both (but still counts them as
+    // evaluated, or the detach scan below would close their open episode
+    // every minute); each of those passes evaluates nothing else.
+    const disposition = ruleDisposition(mode, rule, monitor);
+    if (disposition === 'count_only') {
+      if (rule.managedByMonitorId) evaluatedMonitorIds.add(rule.managedByMonitorId);
       continue;
     }
+    if (disposition === 'skip') continue;
 
     // #10859 — counted BEFORE the evaluation. The monitor resolves to this
     // device whether or not its evaluation succeeds. Counting it only on
@@ -1454,7 +1496,8 @@ async function evaluateDeviceAlertsInMode(deviceId: string, mode: DeviceEvaluati
   }
 
   // Only the per-device sweep saw every monitor that resolves to this device;
-  // the network_check pass saw a subset and must not detach the rest.
+  // the network_check and disk_runway passes saw a subset and must not detach
+  // the rest.
   if (mode.kind === 'device_sweep' && !suppressAlerts) {
     await detachUnresolvedMonitors(deviceId, evaluatedMonitorIds);
   }
