@@ -23,15 +23,21 @@ export const RELEASE_TEST_NEVER_STARTED_LOG =
 export const RELEASE_TEST_TIMED_OUT_LOG =
   'Settled without a verdict: still marked running after the maximum duration of a release test. The run that owned it ended without recording a result (for example, the API restarted).';
 
-/** When a row's run started; a `running` row without `started_at` counts from its creation. */
-const runStartedAt = sql`COALESCE(${thirdPartyReleaseTests.startedAt}, ${thirdPartyReleaseTests.createdAt})`;
+/**
+ * When a row's run started; a `running` row without `started_at` counts from
+ * its creation. Built per call, not at module load: importing this module must
+ * not touch the schema (route tests mock it).
+ */
+function runStartedAt() {
+  return sql`COALESCE(${thirdPartyReleaseTests.startedAt}, ${thirdPartyReleaseTests.createdAt})`;
+}
 
 /** The run started longer ago than the maximum duration of a test (`stale`) or not (`fresh`). */
 function runAge(now: Date, age: 'stale' | 'fresh') {
   const cutoff = new Date(now.getTime() - RELEASE_TEST_MAX_DURATION_MS).toISOString();
   return age === 'stale'
-    ? sql`${runStartedAt} < ${cutoff}::timestamptz`
-    : sql`${runStartedAt} >= ${cutoff}::timestamptz`;
+    ? sql`${runStartedAt()} < ${cutoff}::timestamptz`
+    : sql`${runStartedAt()} >= ${cutoff}::timestamptz`;
 }
 
 /**

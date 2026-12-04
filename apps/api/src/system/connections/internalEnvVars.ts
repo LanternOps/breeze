@@ -243,7 +243,6 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // ENABLE_*
   ENABLE_2FA: 'auth policy flag',
   ENABLE_AAD_V3: 'crypto format rollout flag',
-  ENABLE_AI_PATCH_TESTING: 'feature flag',
   ENABLE_API_DOCS_UI: 'feature flag',
   ENABLE_REGISTRATION: 'signup policy flag',
   ENABLE_TOOL_SEARCH: 'SDK child env, written per session by aiToolSearchPolicy',
