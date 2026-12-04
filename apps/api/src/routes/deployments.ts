@@ -20,8 +20,7 @@ import {
   assertOwnTargetDevices,
   createDraftDeployment,
   ForeignTargetDeviceIdsError,
-  foreignTargetDeviceRefusal,
-  MAX_TARGET_DEVICE_IDS
+  foreignTargetDeviceRefusal
 } from '../services/deploymentWrites';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 
@@ -96,7 +95,7 @@ const targetConfigSchema = z.object({
   type: z.enum(['devices', 'groups', 'filter', 'all']),
   // Bounded because the list feeds an `inArray` when the draft is created or
   // updated, and an unbounded array would build an unbounded SQL statement.
-  deviceIds: z.array(z.string().guid()).max(MAX_TARGET_DEVICE_IDS).optional(),
+  deviceIds: z.array(z.string().guid()).max(1000).optional(),
   groupIds: z.array(z.string().guid()).optional(),
   filter: z.any().optional()
 });
