@@ -122,6 +122,23 @@ describe('needsYouCountForCeiling (#12946, real Postgres)', () => {
     expect(count.total).toBe(await countByTheSharedRule(c));
   });
 
+  it('folds only within the parent\'s own org: a cross-org child or a partner-level "parent" folds nothing', async () => {
+    const f = await seed();
+    const childB = await raise(f, f.orgB, 'medium');
+    const childA = await raise(f, f.orgA, 'medium');
+    // Rows the rollup pass never makes; written directly to pin the org check.
+    await asSystem(() => db.insert(wispConcerns).values([
+      { partnerId: f.partner, orgId: f.orgA, subjectKind: 'incident', subjectId: randomUUID(), summary: '2 devices: x', severity: 'low',
+        evidence: { rollup: 'device_pattern' }, childConcernIds: [childB.id] },
+      { partnerId: f.partner, orgId: null, subjectKind: 'incident', subjectId: randomUUID(), summary: 'cross-customer', severity: 'low',
+        evidence: { rollup: 'device_pattern' }, childConcernIds: [childA.id] },
+    ]));
+    const wide = ceilingFor(f, { partnerWide: true });
+    // Both "parents" and both children: nothing folded.
+    expect((await needsYouCountForCeiling(wide)).total).toBe(4);
+    expect((await needsYouCountForCeiling(wide)).total).toBe(await countByTheSharedRule(wide));
+  });
+
   it('counts past the list cap: 250 waiting concerns count 250 while the list holds 200', async () => {
     const f = await seed();
     await asSystem(() => db.insert(wispConcerns).values(Array.from({ length: 250 }, (_, i) => ({

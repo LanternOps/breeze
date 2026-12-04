@@ -29,7 +29,7 @@ export default function WispNeedsYou({
   grantId: string;
   threadId: string;
   initial: Concern[];
-  /** The server's count from the home payload; null when there is none yet (the thread page) or it was unreadable. */
+  /** The server's count to show before the list loads (the home payload, or the thread page's own read); null until one is known or when it was unreadable. */
   initialCount?: number | null;
   /** Each count a reload brings, so the host's strip shows the same number (#12979). */
   onCountChange?: (total: number) => void;

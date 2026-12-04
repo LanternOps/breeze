@@ -5,10 +5,9 @@
  * device concerns of one org that share a pattern under one org-level parent
  * ("N devices: <pattern>"). The children stay live, so every surface that
  * counts or lists live concerns has to fold them under that parent, or one
- * problem counts N + 1 times. The brief, the rail's list and the server's
- * needs-you count all use this rule; the count's SQL mirror
- * (`needsYouCountForCeiling` in services/wisp/concerns.ts) is pinned to it by
- * an integration test.
+ * problem counts N + 1 times. The brief and the rail's list use this rule; the
+ * server's needs-you count mirrors it in SQL (`needsYouCountForCeiling` in
+ * services/wisp/concerns.ts), pinned to it by wispNeedsYouCount.integration.test.ts.
  */
 import { CONCERN_SEVERITIES, type Concern, type ConcernSeverity, type ConcernSubject, type WispNeedsYouCount } from '../types/wispConcerns';
 
@@ -25,16 +24,20 @@ export function isConcernRollup(c: {
 }
 
 /**
- * The ids folded under an OPEN rollup parent in `live`. The parent stands for
- * them in every count; they are listed under it. A snoozed parent folds
- * nothing: it counts nowhere, so its children must count on their own.
+ * The ids in `live` folded under an OPEN rollup parent of their own org. The
+ * parent stands for them in the counts; they are listed under it. A snoozed
+ * parent folds nothing, so its children count on their own (the brief counts
+ * only open concerns, so there the snoozed parent counts nowhere; the
+ * needs-you count counts open and snoozed, so there it counts as well).
  */
 export function foldedUnderRollup(
-  live: ReadonlyArray<Pick<Concern, 'status' | 'orgId' | 'subject' | 'evidence' | 'childConcernIds'>>,
+  live: ReadonlyArray<Pick<Concern, 'id' | 'status' | 'orgId' | 'subject' | 'evidence' | 'childConcernIds'>>,
 ): Set<string> {
+  const orgOf = new Map(live.map((c) => [c.id, c.orgId]));
   const folded = new Set<string>();
   for (const c of live) {
-    if (c.status === 'open' && isConcernRollup(c)) for (const id of c.childConcernIds) folded.add(id);
+    if (c.status !== 'open' || !isConcernRollup(c)) continue;
+    for (const id of c.childConcernIds) if (orgOf.get(id) === c.orgId) folded.add(id);
   }
   return folded;
 }

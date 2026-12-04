@@ -989,9 +989,16 @@ export async function needsYouCountForCeiling(ceiling: GrantCeiling, f: { orgId?
       )`,
     ))
     .groupBy(wispConcerns.severity));
+  // `bySeverity` sums to `total` (the web refuses a count that does not). The
+  // severity CHECK makes an unknown one impossible; were it to appear, it is
+  // reported rather than half-counted.
   for (const row of rows) {
     const n = Number(row.n);
-    if (row.severity in count.bySeverity) count.bySeverity[row.severity] += n;
+    if (!(row.severity in count.bySeverity)) {
+      captureException(new Error(`wisp needs-you count: unknown concern severity ${String(row.severity)}`), undefined, { grantId: ceiling.grantId });
+      continue;
+    }
+    count.bySeverity[row.severity] += n;
     count.total += n;
   }
   return count;

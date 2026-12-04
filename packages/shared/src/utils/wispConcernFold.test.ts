@@ -35,6 +35,11 @@ describe('foldedUnderRollup (#11426, #12946)', () => {
     expect(foldedUnderRollup([parent(1, [2, 3, 4], { status: 'snoozed' }), device(2), device(3), device(4)]).size).toBe(0);
   });
 
+  it('folds only children of the parent\'s own org (a rollup never crosses orgs; the SQL count requires it)', () => {
+    const otherOrg = device(3, { orgId: uid(200) });
+    expect([...foldedUnderRollup([parent(1, [2, 3]), device(2), otherOrg])]).toEqual([uid(2)]);
+  });
+
   it('a non-rollup parent with child ids (a partner-level incident) folds nothing', () => {
     expect(foldedUnderRollup([parent(1, [2], { orgId: null }), device(2)]).size).toBe(0);
   });
