@@ -1242,6 +1242,10 @@
       "label": "Problème de stockage",
       "hint": "Breeze n’a pas pu écrire dans la destination de sauvegarde, ou l’autorisation de téléversement a expiré. Testez la configuration du stockage et vérifiez ses identifiants et l’espace libre."
     },
+    "staging_volume_low": {
+      "label": "Lecteur de préparation presque plein",
+      "hint": "L’hôte Hyper-V a manqué d’espace pour la copie temporaire qu’il crée de chaque VM avant le téléversement. Libérez de l’espace sur le volume indiqué dans le message, ou déplacez le dossier de préparation vers un volume disposant de plus d’espace (voir la documentation des sauvegardes Hyper-V)."
+    },
     "agent": {
       "label": "Problème d’agent",
       "hint": "Le composant de sauvegarde de l’appareil s’est arrêté de façon inattendue. Mettez à jour l’agent et relancez la sauvegarde. Si le problème persiste, consultez les journaux de l’agent sur l’appareil."

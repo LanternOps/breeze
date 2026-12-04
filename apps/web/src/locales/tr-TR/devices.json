@@ -497,6 +497,8 @@
       "confirm": "Çıkar"
     },
     "runScript": "Komut Dosyasını Çalıştır",
+    "runScriptQueuedLabel": "Çevrimiçi olunca komut dosyasını çalıştır",
+    "runScriptQueuedHint": "{{reason}}. Komut dosyası kuyruğa alınır ve cihaz bir sonraki bağlantısında çalışır.",
     "remoteTools": "Uzaktan Araçlar",
     "reRunAgentInventoryCollectorsSo": "Envanteri şimdi topla",
     "refresh": "Yenile",

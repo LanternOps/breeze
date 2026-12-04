@@ -2,9 +2,11 @@
 
 package hyperv
 
-// EstimateExportBytes is a stub for non-Windows platforms.
-func EstimateExportBytes(vmName string) (int64, error) {
-	return 0, ErrHyperVNotSupported
+import "context"
+
+// EstimateExport is a stub for non-Windows platforms.
+func EstimateExport(ctx context.Context, vmName string) (ExportEstimate, error) {
+	return ExportEstimate{}, ErrHyperVNotSupported
 }
 
 // DefaultVirtualHardDiskPath is a stub for non-Windows platforms.
