@@ -17,7 +17,7 @@ The minute-by-minute device sweep skips this kind but counts it as evaluated.
 **Tech stack:** Hono/TypeScript API, Drizzle on PostgreSQL with forced RLS, BullMQ, Zod (`@breeze/shared`), Astro + React web, Vitest (unit and real-Postgres integration).
 
 **Spec:** `docs/superpowers/specs/monitoring/2026-12-03-disk-space-over-time-design.md`: §9 "Alert", §10.3, §3 anti-goal "Alert noise", and §14 (alert plumbing left to the builder).
-**Index:** `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md`. C3, C4 and C7 are binding, and the names below are used exactly as written there. Depends on W03a only.
+**Index:** `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md`. C3, C4 and C7 are binding, and the names below are used exactly as written there. Depends on W03a only.
 
 ## Global Constraints
 
@@ -536,7 +536,7 @@ it('with auto-resolve inherited off, a volume past N + 7 keeps its alert open');
 - Create `apps/api/src/services/monitors/diskRunway/forecastHook.ts` and `forecastHook.test.ts`.
 - Modify `apps/api/src/jobs/alertWorker.ts:117-146,169-197` and `jobs/alertWorker.test.ts:157-190,380-420`.
 - Modify the `volumeForecast` entry in `apps/api/src/services/workerRegistry.ts` (written by W03a; not verified).
-- Modify the C4 and C7 text in `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md` (Contract notes, owner-approved wording).
+- Modify the C4 and C7 text in `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md` (Contract notes, owner-approved wording).
 
 **Interfaces:**
 - Consumes: Task 5; C4 `onVolumeForecastsComputed`.

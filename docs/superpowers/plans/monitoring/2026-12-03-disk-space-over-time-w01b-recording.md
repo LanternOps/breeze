@@ -15,7 +15,7 @@ rows.
 integration suites.
 
 **Spec:** `docs/superpowers/specs/monitoring/2026-12-03-disk-space-over-time-design.md` §6.3, §6.4.
-**Index and contracts:** `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md` (C1, C2).
+**Index and contracts:** `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md` (C1, C2).
 **Read before starting:** `docs/agents/tenancy-rls.md` (the section "A catch around a query needs
 `withDbTransaction`"), `docs/agents/testing.md`.
 

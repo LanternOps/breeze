@@ -14,7 +14,7 @@ by database cascade. Nothing writes to them in this wave.
 suites.
 
 **Spec:** `docs/superpowers/specs/monitoring/2026-12-03-disk-space-over-time-design.md` §6.1, §6.2.
-**Index and contracts:** `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md` (C1).
+**Index and contracts:** `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md` (C1).
 **Read before starting:** `docs/agents/tenancy-rls.md`, `apps/api/migrations/README.md`,
 `docs/agents/testing.md`.
 

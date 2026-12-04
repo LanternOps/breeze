@@ -19,7 +19,7 @@ surface.
 **Spec:** `docs/superpowers/specs/monitoring/2026-12-03-disk-space-over-time-design.md` (§3 non-goals,
 §8.2, §9 "Report", §12).
 
-**Index:** `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md`. Contracts C3, C4, C5, C6
+**Index:** `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md`. Contracts C3, C4, C5, C6
 and C7 are binding; this wave changes none of them. GitHub wave key `W08`.
 
 ## Global Constraints

@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/monitoring/2026-12-03-disk-space-over-time-design.md` (§10.1; §8.2 for the per-state copy, §8.3 for the fields).
 
-**Index:** `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md`. C3 (response shape) and C6 (deep link and test ids) are used verbatim.
+**Index:** `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md`. C3 (response shape) and C6 (deep link and test ids) are used verbatim.
 
 ## Global Constraints
 

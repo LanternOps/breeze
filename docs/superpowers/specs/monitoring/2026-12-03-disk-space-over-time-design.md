@@ -4,7 +4,7 @@ Date: 2026-12-03
 Status: **Approved by the owner 2026-12-03**, including calls 5 (unpartitioned) and 6 (legacy system-drive
 estimate feeds the forecast for about three weeks), on which Codex disagreed. Codex (gpt-6.2-astra, xhigh) gave an independent opinion on
 the storage design before this draft, and a builder check read the draft; both are recorded in section 15.
-Plan: `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md` (index of eight wave plans; its
+Plan: `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md` (index of eight wave plans; its
 contracts C1 to C7 record the refinements made while planning).
 Related: #10489 (storage over time metric, the request this answers), #5350 (drive make/model/type in the
 hardware view), #7531 (metric_rollups growth incident, the storage lesson applied here).

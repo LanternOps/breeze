@@ -16,7 +16,7 @@ fleet-averaged Capacity Forecast chart on the Analytics capacity tab.
 
 **Spec:** `docs/superpowers/specs/monitoring/2026-12-03-disk-space-over-time-design.md` §7.2, §7.3,
 §10.2, §12 (first bullet).
-**Index:** `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md`. Consumes C1, C2, C4, C6;
+**Index:** `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md`. Consumes C1, C2, C4, C6;
 produces C5 exactly. **Read first:** `docs/agents/tenancy-rls.md` (site axis), `docs/agents/testing.md`.
 
 ## Global Constraints

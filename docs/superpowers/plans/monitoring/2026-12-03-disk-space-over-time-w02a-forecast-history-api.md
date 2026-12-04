@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/monitoring/2026-12-03-disk-space-over-time-design.md` (§6.5, §7.1, §8; §8.4 only for the APFS rule).
 
-**Index:** `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md`. Contract C3 is used verbatim; C1 and C2 are consumed, never redefined.
+**Index:** `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md`. Contract C3 is used verbatim; C1 and C2 are consumed, never redefined.
 
 ## Execution split (two pull requests)
 

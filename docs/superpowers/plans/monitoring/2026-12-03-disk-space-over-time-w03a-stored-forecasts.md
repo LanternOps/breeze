@@ -15,7 +15,7 @@ itself. After each org a registered hook runs (W04 uses it for the alert).
 
 **Spec:** `docs/superpowers/specs/monitoring/2026-12-03-disk-space-over-time-design.md` §6.1 (forecast
 columns), §6.5, §8.4, §9 "Forecast job".
-**Index:** `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md`. C1, C2, C3 are consumed;
+**Index:** `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md`. C1, C2, C3 are consumed;
 C4 is produced exactly. **Read first:** `docs/agents/tenancy-rls.md` ("A catch around a query needs
 `withDbTransaction`", and the export-policy row), `apps/api/migrations/README.md`, `docs/agents/testing.md`.
 
