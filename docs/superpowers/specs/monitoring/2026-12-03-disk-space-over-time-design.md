@@ -419,7 +419,7 @@ any step, fails the whole org: the job is retried and the `onVolumeForecastsComp
 **As shipped, alert.** The title is `{{mountPoint}} on {{deviceName}} is projected to fill within
 {{withinDays}} days` and the message `{{ruleName}}: as of {{computedFor}}, {{mountPoint}} on
 {{deviceName}} is projected to fill around {{projectedFullOn}} (alert window {{withinDays}} days)`
-(`services/monitors/kinds/diskRunway.ts`): written once per open alert, so neither carries a countdown.
+(`services/monitors/kinds/diskRunway.ts`). The title is written once, so it carries no countdown. The message is dated with the forecast day, and the nightly pass rewrites it in place each night with the latest forecast (#13177).
 Default severity medium. Evaluated once a day per org by the alert worker after that org's forecasts
 (the forecast hook enqueues it), for online and offline devices, only when the org is active, not Quick
 Support or a holding org, and has an enabled `disk_runway` monitor of its own or its partner's or an

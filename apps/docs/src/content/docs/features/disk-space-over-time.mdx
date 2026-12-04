@@ -130,7 +130,7 @@ The **Disk projected to fill** monitor raises an alert when a drive's forecast s
 5. Save and attach the monitor to a configuration policy.
 </Steps>
 
-An alert is titled "_drive_ on _device_ is projected to fill within _N_ days", for example "D: on SRV-FILE01 is projected to fill within 30 days". Its message reads "_monitor name_: as of _day_, _drive_ on _device_ is projected to fill around _date_ (alert window _N_ days)". Both dates are UTC days written `YYYY-MM-DD`. The title names the window, not a countdown, so it stays true while the alert is open.
+An alert is titled "_drive_ on _device_ is projected to fill within _N_ days", for example "D: on SRV-FILE01 is projected to fill within 30 days". Its message reads "_monitor name_: as of _day_, _drive_ on _device_ is projected to fill around _date_ (alert window _N_ days)". Both dates are UTC days written `YYYY-MM-DD`. The title names the window, not a countdown, so it stays true while the alert is open, and it is written once. The message is updated each night with the latest forecast, so its _day_ and _date_ stay current; see [Known limits](#known-limits).
 
 ### When it fires and closes
 
@@ -165,6 +165,7 @@ A recovered alert closes only when the monitor's auto-resolve is on. A forecast 
 - **Mac volumes in one APFS container show one forecast.** ZFS datasets in one pool are not grouped and may each show a forecast.
 - **The daily value is the first report of the UTC day**, so a spike that recovers the same day is not seen.
 - **A stored forecast can be older than last night.** If the nightly computation fails for a drive, that drive keeps its previous forecast and the Storage runway list shows "as of _date_". The device's Storage card always computes its forecast when you open it.
+- **An open alert's message is updated each night.** The title is written once. The message is updated each night with the latest forecast, with no new alert and no notification. A Partner API client that polls alerts sees each open `disk_runway` alert as changed once a day.
 - **The policy Monitors tab cannot change the number of days.** Its override field does not apply to this monitor. Create a second monitor with a different number of days instead.
 - **Detaching the monitor leaves an open alert open.** Resolve it by hand. It is still retired if the drive's forecast goes away.
 - **The API and the AI assistant do not turn auto-resolve on.** A monitor they create without a value inherits auto-resolve from the organization, partner or built-in default (off).
@@ -199,7 +200,7 @@ Instead of the tables, or above them:
 
 **Dates count from the day the report was generated**, so a report opened or downloaded again later reads the same.
 
-**Where it appears.** In the report's PDF, downloaded from **Reports → Recent Runs**, and in an emailed copy. The customer portal does not show the section: its Hardware Lifecycle page and its PDF leave it out. A report run before your server was upgraded to this release has no Storage section at all.
+**Where it appears.** In the report's PDF, downloaded from **Reports → Recent Runs**, in an emailed copy, and in the preview on the report's edit page (**Generate preview**). The preview shows only the sites you can see. The customer portal does not show the section: its Hardware Lifecycle page and its PDF leave it out. A report run before your server was upgraded to this release has no Storage section at all.
 
 ---
 
@@ -253,6 +254,7 @@ The response is `{ data, pagination: { page, limit, total }, gatheringCount }`. 
 
 - `query_analytics` with `capacity_predictions` answers disk questions (`metricType` `disk` or omitted) from the stored forecasts: every growing drive in scope, soonest first, with the number still gathering history. CPU and memory answers are unchanged.
 - `get_device_details` includes `volumeForecasts`: each drive's stored forecast, soonest to fill first, up to 16, with `volumeForecastCount`.
+- Mount points and device, organization and site names in these answers are passed to the assistant as data, never as instructions.
 
 ---
 
