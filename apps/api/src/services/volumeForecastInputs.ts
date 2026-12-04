@@ -184,7 +184,10 @@ export async function loadLegacySystemDrivePoints(
 
   const out: Array<{ day: string; freeBytes: number }> = [];
   for (const row of rows) {
-    if (typeof row.day !== 'string' || !LEGACY_DAY_RE.test(row.day)) continue;
+    // to_char always yields YYYY-MM-DD; anything else means the read changed, so fail loudly.
+    if (typeof row.day !== 'string' || !LEGACY_DAY_RE.test(row.day)) {
+      throw new TypeError('legacy system-drive read: bucket day is not a YYYY-MM-DD string');
+    }
     const usedGb = finiteOrNull(row.usedGb);
     const percent = finiteOrNull(row.percent);
     if (usedGb === null || percent === null) continue;

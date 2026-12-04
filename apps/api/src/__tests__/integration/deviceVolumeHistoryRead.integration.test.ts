@@ -131,6 +131,8 @@ function assertCardContract(res: DeviceVolumeHistoryResponse): void {
   expect(typeof json.endDate).toBe('string');
   const data = json.data as Array<Record<string, unknown>>;
   expect(Array.isArray(data)).toBe(true);
+  expect(data.length).toBeGreaterThan(0); // otherwise every check below is vacuous
+  expect(data[0]!.isSystemVolume).toBe(true); // every fixture device here has a system volume
   const ids = new Set(data.map((v) => v.volumeId));
   for (const [i, v] of data.entries()) {
     for (const k of ['volumeId', 'volumeKey', 'mountPoint', 'firstRecordedOn', 'lastRecordedOn']) expect(typeof v[k]).toBe('string');
@@ -215,6 +217,38 @@ describe('loadDeviceVolumeHistory (GET /devices/:id/disks/history)', () => {
     // 71.5 GiB free at 0.5 GiB a day: 143 days (±1: the legacy estimates carry float rounding).
     expect(Math.abs(daysBetween('2027-04-25', c.forecast!.projectedFullOn!))).toBeLessThanOrEqual(1);
     expect(c.sharesCapacityWith).toBeNull();
+  });
+
+  runDb('an off-trend reading today shows in the series but does not move the forecast', async () => {
+    const s = await seedWindows();
+    const before = byKey(await read(s.orgA, s.deviceId, win()), 'C:\\').forecast;
+    // 20 GiB more in use today than the line.
+    await admin(sql`
+      UPDATE device_volume_usage_daily
+      SET used_bytes = used_bytes + ${20 * GiB}, free_bytes = free_bytes - ${20 * GiB}
+      WHERE volume_id = ${s.c}::uuid AND sample_day = ${TODAY}::date
+    `);
+    const c = byKey(await read(s.orgA, s.deviceId, win()), 'C:\\');
+    expect(c.series.find((p) => p.day === TODAY)).toMatchObject({ usedBytes: 186.5 * GiB, freeBytes: 51.5 * GiB });
+    expect(c.forecast).toEqual(before);
+  });
+
+  runDb('legacy days estimating more free space than today\'s capacity stay on the chart but leave the forecast', async () => {
+    const s = await seedWindows();
+    // The system drive is now a 60 GiB disk; every legacy estimate (78 to 116 GiB free) exceeds it.
+    await admin(sql`
+      UPDATE device_disks SET total_gb = 60, used_gb = 50, free_gb = 10
+      WHERE device_id = ${s.deviceId}::uuid AND mount_point = 'C:\\'
+    `);
+    const res = await read(s.orgA, s.deviceId, win());
+    const c = byKey(res, 'C:\\');
+    expect(c.current).toEqual({ totalBytes: 60 * GiB, usedBytes: 50 * GiB, freeBytes: 10 * GiB });
+    // 13 completed recorded days alone: 8 weekly differences, legacy not used.
+    expect(c.forecast).toMatchObject({ state: 'insufficient_history', usesEstimatedHistory: false, basisDays: 13, daysUntilTrend: 6 });
+    const estimated = c.series.filter((p) => p.estimated);
+    expect(estimated).toHaveLength(76);
+    expect(estimated.every((p) => p.freeBytes > 0)).toBe(true);
+    assertCardContract(res);
   });
 
   runDb('the forecast does not depend on the chart window', async () => {

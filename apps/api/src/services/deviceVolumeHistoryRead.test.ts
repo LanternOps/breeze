@@ -58,7 +58,7 @@ describe('matchCurrentDisks (C3)', () => {
     expect(later.get('v-c')).toEqual({ totalBytes: gbToBytes(10), freeBytes: gbToBytes(4) });
   });
 
-  it('returns a fresh map and does not read the database', () => {
+  it('an empty catalog matches nothing', () => {
     expect(matchCurrentDisks('windows', [], []).size).toBe(0);
   });
 });
