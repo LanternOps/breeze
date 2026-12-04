@@ -1,12 +1,17 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/breeze-rmm/agent/internal/backup"
+	"github.com/breeze-rmm/agent/internal/backup/hyperv"
+	"github.com/breeze-rmm/agent/internal/securefs"
 	"github.com/breeze-rmm/agent/internal/volinfo"
 )
 
@@ -63,6 +68,8 @@ type hypervStagingChoice struct {
 	Base     string
 	Source   hypervStagingSource
 	Warnings []string
+	// system is set when a default Base is on the system volume.
+	system bool
 }
 
 // hypervVolumeRootDir turns a bare drive ("D:", as the partition list names
@@ -175,25 +182,40 @@ func sortHypervStagingCandidates(cands []hypervStagingCandidate) {
 // chooseDefaultHypervStaging picks the staging location for need when nothing
 // configures one, or refuses with every volume's shortfall.
 func chooseDefaultHypervStaging(need hypervStagingNeed) (hypervStagingChoice, error) {
+	order, err := defaultHypervStagingOrder(need)
+	if err != nil {
+		return hypervStagingChoice{}, err
+	}
+	return order[0], nil
+}
+
+// defaultHypervStagingOrder is every usable default location for need, best
+// first (never empty), or the refusal when none qualifies. Later entries are
+// the fallbacks when an earlier directory cannot be created.
+func defaultHypervStagingOrder(need hypervStagingNeed) ([]hypervStagingChoice, error) {
 	var warnings []string
 	if len(need.Extra) > 0 && need.BytesErr == nil {
 		// A write that does not fit on its own volume fails whichever volume
 		// staging picks: name that volume, not every candidate.
 		w, err := checkHypervSpace(need.Operation, hypervStagingRemedyAgentYAML, need.Extra)
 		if err != nil {
-			return hypervStagingChoice{}, err
+			return nil, err
 		}
 		warnings = append(warnings, w...)
 	}
 	cands, err := evaluateHypervStagingCandidates(need)
 	if err != nil {
-		return hypervStagingChoice{}, err
+		return nil, err
 	}
 	if need.BytesErr != nil {
-		return chooseHypervStagingWithoutSize(need, cands)
+		return hypervStagingOrderWithoutSize(need, cands)
 	}
 	if ranked := rankHypervStagingCandidates(cands); len(ranked) > 0 {
-		return hypervStagingChoice{Base: ranked[0].Dir, Source: hypervStagingSourceDefault, Warnings: warnings}, nil
+		order := make([]hypervStagingChoice, 0, len(ranked))
+		for _, c := range ranked {
+			order = append(order, hypervStagingChoice{Base: c.Dir, Source: hypervStagingSourceDefault, Warnings: warnings, system: c.System})
+		}
+		return order, nil
 	}
 	parts := make([]string, 0, len(cands))
 	for _, c := range cands {
@@ -203,18 +225,17 @@ func chooseDefaultHypervStaging(need hypervStagingNeed) (hypervStagingChoice, er
 		}
 		parts = append(parts, fmt.Sprintf("%s needs %s more", c.Root, formatGiB(c.Verdict.Shortfall())))
 	}
-	return hypervStagingChoice{}, fmt.Errorf(
+	return nil, fmt.Errorf(
 		"%s: no volume on this host can stage %s (about %s): %s. "+
 			"Free up space on one of them, or set backup_staging_dir in agent.yaml to a directory on a volume with more room",
 		hypervStagingLowToken, need.Operation, formatGiB(need.Bytes), strings.Join(parts, "; "))
 }
 
-// chooseHypervStagingWithoutSize picks a location when the size is unknown,
-// so nothing can be checked for fit: never the system volume (an unchecked
-// export there can fill the host's own disk), else the VM's own volume, else
-// the data volume with the most free space. The live guard still watches the
-// run.
-func chooseHypervStagingWithoutSize(need hypervStagingNeed, cands []hypervStagingCandidate) (hypervStagingChoice, error) {
+// hypervStagingOrderWithoutSize orders locations when the size is unknown, so
+// nothing can be checked for fit: never the system volume (an unchecked export
+// there can fill the host's own disk); the VM's own volume, then the data
+// volume with the most free space. The live guard still watches the run.
+func hypervStagingOrderWithoutSize(need hypervStagingNeed, cands []hypervStagingCandidate) ([]hypervStagingChoice, error) {
 	var data []hypervStagingCandidate
 	var systemDir string
 	for _, c := range cands {
@@ -226,14 +247,168 @@ func chooseHypervStagingWithoutSize(need hypervStagingNeed, cands []hypervStagin
 	}
 	if len(data) == 0 {
 		if err := refuseUnknownSizeOnSystemVolume(need.Operation, systemDir, need.BytesErr); err != nil {
-			return hypervStagingChoice{}, err
+			return nil, err
 		}
-		return hypervStagingChoice{}, fmt.Errorf("%s: refusing %s: its size cannot be read (%v) and this host has no data volume to stage it on",
+		return nil, fmt.Errorf("%s: refusing %s: its size cannot be read (%v) and this host has no data volume to stage it on",
 			hypervStagingLowToken, need.Operation, need.BytesErr)
 	}
 	sortHypervStagingCandidates(data)
-	dir := data[0].Dir
-	msg := fmt.Sprintf("staging location chosen without a size estimate (%v): %s", need.BytesErr, dir)
-	slog.Warn("hyperv: " + msg)
-	return hypervStagingChoice{Base: dir, Source: hypervStagingSourceDefault, Warnings: []string{msg}}, nil
+	order := make([]hypervStagingChoice, 0, len(data))
+	for _, c := range data {
+		msg := fmt.Sprintf("staging location chosen without a size estimate (%v): %s", need.BytesErr, c.Dir)
+		order = append(order, hypervStagingChoice{Base: c.Dir, Source: hypervStagingSourceDefault, Warnings: []string{msg}, system: c.System})
+	}
+	return order, nil
+}
+
+
+// ensureHypervStagingDir creates a default staging directory private to
+// SYSTEM and Administrators (seam for tests).
+var ensureHypervStagingDir = ensureHypervDefaultStagingDir
+
+// Seams over securefs for ensureHypervDefaultStagingDir's tests.
+var (
+	hypervEnsurePrivateDir = securefs.EnsurePrivateDir
+	hypervCheckPrivateDir  = securefs.CheckPrivateDir
+)
+
+// ensureHypervDefaultStagingDir creates dir (a hypervDefaultStagingDir) as a
+// private directory: SYSTEM and Administrators only, inheritance off, no
+// junction or link anywhere in its path. Export-VM is performed by the Virtual
+// Machine Management Service, which runs as SYSTEM, so it can write there;
+// local users cannot read the exported disks.
+//
+// On a data volume the Breeze folder above it is made private too when the
+// helper creates it, and must already be private when it exists: a folder a
+// user created or can rename would let that user swap the staging directory
+// for a junction between this check and Export-VM. An existing folder is
+// never re-permissioned — it may not be ours.
+func ensureHypervDefaultStagingDir(dir string, system bool) error {
+	if !system {
+		parent := filepath.Dir(dir)
+		if _, err := os.Lstat(parent); err == nil {
+			if err := hypervCheckPrivateDir(parent); err != nil {
+				return fmt.Errorf("%s already exists and is not private to SYSTEM and Administrators (%v): "+
+					"remove or rename it, or set backup_staging_dir in agent.yaml", parent, err)
+			}
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("cannot inspect %s: %w", parent, err)
+		} else if err := hypervEnsurePrivateDir(parent); err != nil {
+			return fmt.Errorf("cannot create %s: %w", parent, err)
+		}
+	}
+	if err := hypervEnsurePrivateDir(dir); err != nil {
+		return fmt.Errorf("cannot create %s: %w", dir, err)
+	}
+	return nil
+}
+
+// configuredHypervStagingDir is agent.yaml's backup_staging_dir, or "".
+func configuredHypervStagingDir(mgr *backup.BackupManager) string {
+	if mgr == nil {
+		return ""
+	}
+	return strings.TrimSpace(mgr.GetStagingDir())
+}
+
+// resolveHypervStaging decides where a run stages. A configured
+// backup_staging_dir is used as is after preflight (W01's check and refusal,
+// unchanged). Otherwise buildNeed describes the run, a default location is
+// chosen for it and created private, and buildNeed's warnings are kept. When
+// the host's volumes cannot be listed it stages in the OS temp dir with
+// preflight, as before W02, and says so.
+func resolveHypervStaging(mgr *backup.BackupManager, preflight func(base string) ([]string, error), buildNeed func() (hypervStagingNeed, []string)) (hypervStagingChoice, error) {
+	if dir := configuredHypervStagingDir(mgr); dir != "" {
+		warnings, err := preflight(dir)
+		if err != nil {
+			return hypervStagingChoice{}, err
+		}
+		return hypervStagingChoice{Base: dir, Source: hypervStagingSourceAgentYAML, Warnings: warnings}, nil
+	}
+	if _, err := hypervStagingCandidateVolumes(); err != nil {
+		tmp := os.TempDir()
+		msg := fmt.Sprintf("staging in the temp folder %s: %v", tmp, err)
+		slog.Warn("hyperv: " + msg)
+		warnings, perr := preflight(tmp)
+		if perr != nil {
+			return hypervStagingChoice{}, perr
+		}
+		return hypervStagingChoice{Base: tmp, Source: hypervStagingSourceDefault, Warnings: append([]string{msg}, warnings...)}, nil
+	}
+	need, needWarnings := buildNeed()
+	order, err := defaultHypervStagingOrder(need)
+	if err != nil {
+		return hypervStagingChoice{}, err
+	}
+	// A directory that cannot be created private (a read-only volume, or a
+	// Breeze folder someone else made) is skipped for the next location
+	// that qualifies, and the run says so.
+	var skipped []string
+	for _, choice := range order {
+		if err := ensureHypervStagingDir(choice.Base, choice.system); err != nil {
+			skipped = append(skipped, fmt.Sprintf("staging directory %s could not be used: %v", choice.Base, err))
+			continue
+		}
+		slog.Info("hyperv: staging location chosen", "operation", need.Operation, "dir", choice.Base)
+		choice.Warnings = append(append(needWarnings, skipped...), choice.Warnings...)
+		for _, w := range choice.Warnings {
+			slog.Warn("hyperv: " + w)
+		}
+		return choice, nil
+	}
+	return hypervStagingChoice{}, fmt.Errorf("cannot prepare a Hyper-V staging directory for %s: %s. Set backup_staging_dir in agent.yaml to a directory the backup can use",
+		need.Operation, strings.Join(skipped, "; "))
+}
+
+// resolveHypervExportStaging is resolveHypervStaging for a backup. A VM the
+// estimate could not use fails with its own message before any location is
+// considered: it is a fact about the VM, not a space problem.
+func resolveHypervExportStaging(mgr *backup.BackupManager, vmName string, est hyperv.ExportEstimate, estErr error) (hypervStagingChoice, error) {
+	if estErr != nil && isHypervVMFact(estErr) {
+		return hypervStagingChoice{}, hypervVMFactError(vmName, estErr)
+	}
+	return resolveHypervStaging(mgr,
+		func(base string) ([]string, error) { return preflightHypervExport(vmName, est.Bytes, estErr, base) },
+		func() (hypervStagingNeed, []string) {
+			need := hypervStagingNeed{
+				Operation:      fmt.Sprintf("the Hyper-V export of VM %q", vmName),
+				What:           "VM export",
+				Bytes:          est.Bytes,
+				PreferredPaths: est.VHDPaths,
+			}
+			if estErr != nil {
+				slog.Warn("hyperv: cannot estimate export size", "vm", vmName, "error", estErr.Error())
+				need.Bytes, need.BytesErr = 0, errors.New(firstMeaningfulLine(estErr.Error()))
+			}
+			return need, nil
+		})
+}
+
+// resolveHypervRestoreStaging is resolveHypervStaging for a restore: the
+// download stages a full copy and Import-VM -Copy writes a second one into
+// the host's virtual hard disk path, so a candidate on that volume must hold
+// both.
+func resolveHypervRestoreStaging(mgr *backup.BackupManager, manifest *hypervSnapshotManifest) (hypervStagingChoice, error) {
+	return resolveHypervStaging(mgr,
+		func(base string) ([]string, error) { return preflightHypervRestore(manifest, base) },
+		func() (hypervStagingNeed, []string) {
+			id := ""
+			if manifest != nil {
+				id = manifest.ID
+			}
+			size := hypervManifestSize(manifest)
+			need := hypervStagingNeed{Operation: fmt.Sprintf("the Hyper-V restore of snapshot %q", id), What: "download", Bytes: size}
+			if size <= 0 {
+				need.Bytes, need.BytesErr = 0, errors.New("the snapshot records no size")
+				return need, nil
+			}
+			importDir, err := hypervImportTargetDir()
+			if err != nil {
+				msg := fmt.Sprintf("free-space preflight skipped for the import destination: %v", err)
+				slog.Warn("hyperv: " + msg)
+				return need, []string{msg}
+			}
+			need.Extra = []hypervSpaceNeed{{dir: importDir, bytes: size, what: fmt.Sprintf("%s Import-VM copy", formatGiB(size))}}
+			return need, nil
+		})
 }
