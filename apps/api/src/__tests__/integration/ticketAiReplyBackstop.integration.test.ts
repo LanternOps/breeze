@@ -40,7 +40,7 @@ const CONTEXTS = [
 
 const V0 = AI_REPLY_DIGEST_VECTORS[0]!;
 const V1 = AI_REPLY_DIGEST_VECTORS[1]!;
-const V1_NFD = 'Café ✓ — straße 東京\n\nAI-Assistent von Acme IT. Antworten Sie, um unser Team zu erreichen.';
+const V1_NFD = 'Cafe\u0301 ✓ — straße 東京\n\nAI-Assistent von Acme IT. Antworten Sie, um unser Team zu erreichen.';
 
 function insertComment(run: Ctx, orgId: string, values: typeof ticketComments.$inferInsert) {
   return run(orgId, () => db.insert(ticketComments).values(values).returning());
@@ -62,10 +62,10 @@ describe.each(CONTEXTS)('AI reply backstop: insert (%s)', (_label, ctx) => {
     const intentId = await insertReplyIntent(w, { ticketId: w.ticket.id, runId: r.id, content: v.content });
     const [row] = await insertComment(run, w.org.id, aiReplyRow(w, { ticketId: w.ticket.id, runId: r.id, intentId, content: v.content }));
     expect(row!.replyIntentId).toBe(intentId);
-    const [{ d }] = (await getTestDb().execute(
+    const [digestRow] = (await getTestDb().execute(
       sql`SELECT encode(sha256(convert_to(content, 'UTF8')), 'hex') AS d FROM ticket_comments WHERE id = ${row!.id}`,
     )) as unknown as Array<{ d: string }>;
-    expect(d).toBe(v.digest);
+    expect(digestRow?.d).toBe(v.digest);
   });
 
   it.each(['session_tap', 'webauthn_platform', 'mobile_hw_key'])('each human decider is accepted (%s), and so is an executing intent', async (via) => {

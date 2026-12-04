@@ -98,23 +98,23 @@ describe('screenReplyAlwaysHuman', () => {
     );
   });
 
-  it('a word mixing Latin and lookalike letters (e.g. Cyrillic а in "pаssword") holds', () => {
-    expect(sensitiveTopicCategories(['Please reset my pаssword'])).toContain('unscreened_script');
-    expect(screenReplyAlwaysHuman({ ...clean, body: 'Please reset my pаssword' })).toBe('reply_sensitive_topic');
+  it('a word mixing Latin and lookalike letters (e.g. Cyrillic \u0430 in "p\u0430ssword") holds', () => {
+    expect(sensitiveTopicCategories(['Please reset my p\u0430ssword'])).toContain('unscreened_script');
+    expect(screenReplyAlwaysHuman({ ...clean, body: 'Please reset my p\u0430ssword' })).toBe('reply_sensitive_topic');
   });
 
   it.each([
-    ['format characters', 'Please reset my p​а​ssword'],
-    ['punctuation', 'Please reset my p.а.ssword'],
-    ['hyphens', 'Please reset my p-а-ssword'],
+    ['format characters', 'Please reset my p\u200B\u0430\u200Bssword'],
+    ['punctuation', 'Please reset my p.\u0430.ssword'],
+    ['hyphens', 'Please reset my p-\u0430-ssword'],
   ])('a lookalike word split by %s still holds', (_n, body) => {
     expect(sensitiveTopicCategories([body])).toContain('unscreened_script');
   });
 
   it('any format character (\\p{Cf}) is stripped before matching, not only the common zero-width ones', () => {
-    expect(normalizeForScreen('pass⁣word')).toBe('password'); // INVISIBLE SEPARATOR
-    expect(normalizeForScreen('pass‎word')).toBe('password'); // LEFT-TO-RIGHT MARK
-    expect(screenReplyAlwaysHuman({ ...clean, body: 'reset my pass⁤word' })).toBe('reply_sensitive_topic');
+    expect(normalizeForScreen('pass\u2063word')).toBe('password'); // INVISIBLE SEPARATOR
+    expect(normalizeForScreen('pass\u200Eword')).toBe('password'); // LEFT-TO-RIGHT MARK
+    expect(screenReplyAlwaysHuman({ ...clean, body: 'reset my pass\u2064word' })).toBe('reply_sensitive_topic');
   });
 
   it('an unverified requester holds first, whatever the text', () => {

@@ -99,7 +99,7 @@ export const AI_REPLY_DIGEST_VECTORS: ReadonlyArray<{
   },
   {
     // NFD é, CRLF and padding in the body; the content holds NFC é.
-    body: '  Café ✓ — straße 東京\r\n',
+    body: '  Cafe\u0301 ✓ — straße 東京\r\n',
     disclosureLine: 'AI-Assistent von Acme IT. Antworten Sie, um unser Team zu erreichen.',
     content: 'Café ✓ — straße 東京\n\nAI-Assistent von Acme IT. Antworten Sie, um unser Team zu erreichen.',
     digest: '622e1e450fba1d38b0df083c29bd69f55b3ce210249a7d625836dfcdbe597dd3',

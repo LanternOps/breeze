@@ -132,7 +132,7 @@ describe('createTicketReplyIntent', () => {
   });
 
   it.each([
-    ['NFD', 'Café\n\nDisclosure.'],
+    ['NFD', 'Cafe\u0301\n\nDisclosure.'],
     ['CRLF', 'Hello.\r\n\r\nDisclosure.'],
     ['no disclosure paragraph', 'Hello.'],
   ])('refuses non-canonical content (%s) with reply_intent_invalid before any DB read', async (_n, content) => {

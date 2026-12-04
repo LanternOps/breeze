@@ -110,6 +110,12 @@ export type TicketServiceErrorCode =
   // #8313 W1: an imported file claimed with a stored type outside the
   // allowlist and application/octet-stream (spec 2026-10-19 §4.4).
   | 'IMPORT_ATTACHMENT_TYPE_INVALID'
+  // AI-run helpdesk loop W06 (#4176): a reply intent on anything but a public
+  // AI reply by its run; a public AI comment without one; an edit of a sent
+  // AI reply.
+  | 'REPLY_INTENT_NOT_ALLOWED'
+  | 'REPLY_INTENT_REQUIRED'
+  | 'AI_REPLY_IMMUTABLE'
   // Partner API alert-origin create errors, thrown inside the create transaction.
   | 'partner_alert_not_found'
   | 'partner_ticket_alert_org_mismatch';

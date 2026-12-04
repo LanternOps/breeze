@@ -24,7 +24,7 @@ describe('AI reply content canonicalisation and digest (W06, W00 C8)', () => {
   });
 
   it.each([
-    ['NFD', 'Café\n\nx'],
+    ['NFD', 'Cafe\u0301\n\nx'],
     ['CRLF', 'a\r\n\r\nx'],
     ['a lone CR', 'a\rb\n\nx'],
     ['padded body', ' a\n\nx'],
@@ -44,10 +44,10 @@ describe('AI reply content canonicalisation and digest (W06, W00 C8)', () => {
   });
 
   it('NFD and NFC inputs converge, but hashing the raw NFD text would not', () => {
-    const nfd = 'Café ✓ — straße 東京\n\nAI-Assistent von Acme IT. Antworten Sie, um unser Team zu erreichen.';
-    expect(computeReplyContentDigest(nfd)).not.toBe(AI_REPLY_DIGEST_VECTORS[1].digest);
-    expect(composeAiReplyContent('Café ✓ — straße 東京', 'AI-Assistent von Acme IT. Antworten Sie, um unser Team zu erreichen.'))
-      .toBe(AI_REPLY_DIGEST_VECTORS[1].content);
+    const nfd = 'Cafe\u0301 ✓ — straße 東京\n\nAI-Assistent von Acme IT. Antworten Sie, um unser Team zu erreichen.';
+    expect(computeReplyContentDigest(nfd)).not.toBe(AI_REPLY_DIGEST_VECTORS[1]!.digest);
+    expect(composeAiReplyContent('Cafe\u0301 ✓ — straße 東京', 'AI-Assistent von Acme IT. Antworten Sie, um unser Team zu erreichen.'))
+      .toBe(AI_REPLY_DIGEST_VECTORS[1]!.content);
   });
 
   it('computeReplyContentDigest never normalises', () => {

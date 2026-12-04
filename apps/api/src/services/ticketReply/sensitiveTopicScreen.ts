@@ -114,12 +114,12 @@ function mostlyUncoveredScript(text: string): boolean {
   return nonLatin / letters.length > NON_LATIN_SHARE_LIMIT;
 }
 
-/** A word that mixes Latin and non-Latin letters: a lookalike ("pаssword" with a Cyrillic а) the lists would miss. */
+/** A word that mixes Latin and non-Latin letters: a lookalike ("p\u0430ssword" with a Cyrillic \u0430) the lists would miss. */
 function hasMixedScriptWord(text: string): boolean {
   // Split on whitespace only, after removing the invisible characters the
   // matcher removes: a lookalike split by format characters or punctuation
-  // ("p​а​ssword", "p.а.ssword") is still one token here.
-  for (const word of text.replace(/[\p{Cf}͏᠎]/gu, '').split(/\s+/u)) {
+  // ("p\u200B\u0430\u200Bssword", "p.\u0430.ssword") is still one token here.
+  for (const word of text.replace(/[\p{Cf}\u034F\u180E]/gu, '').split(/\s+/u)) {
     const letters = word.match(/\p{L}/gu);
     if (!letters || letters.length < 2) continue;
     const latin = letters.some((ch) => LATIN.test(ch));

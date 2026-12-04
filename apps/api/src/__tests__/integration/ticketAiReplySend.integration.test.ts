@@ -69,8 +69,8 @@ describe('W06 send path: addTicketComment with a reply intent', () => {
       .then(() => null, (e: unknown) => e as { cause?: { constraint_name?: string; message?: string } });
     expect(err?.cause?.constraint_name).toBe('ticket_comments_ai_reply_guard');
     expect(err?.cause?.message).toBe('ticket_comments_ai_reply_guard: intent_used');
-    const [{ n }] = (await getTestDb().execute(sql`SELECT count(*)::int AS n FROM ticket_comments WHERE reply_intent_id = ${intentId}`)) as unknown as Array<{ n: number }>;
-    expect(n).toBe(1);
+    const [countRow] = (await getTestDb().execute(sql`SELECT count(*)::int AS n FROM ticket_comments WHERE reply_intent_id = ${intentId}`)) as unknown as Array<{ n: number }>;
+    expect(countRow?.n).toBe(1);
   });
 });
 
