@@ -30,7 +30,9 @@ integration suites.
 - Bytes are `Math.round(gb * 2 ** 30)`.
 - A failure in recording never fails `PUT /agents/:id/disks` and never rolls back the `device_disks`
   write. It logs at error level and reports to Sentry.
-- Retention: `DEVICE_VOLUME_USAGE_RETENTION_DAYS`, default 1095, floor 365, ceiling 3650.
+- Retention: `DEVICE_VOLUME_USAGE_RETENTION_DAYS`, default 1095, floor 365, ceiling 3650. As shipped:
+  below 365 is raised to 365 and above 3650 lowered to 3650 (each with a warning); empty, zero,
+  negative or non-numeric uses 1095. Daily at 01:53 UTC (`'device-volume-usage-retention': '53 1 * * *'`).
 - No agent change. No change to `syncDeviceDisks` behavior or its lock.
 
 ## Review Focus
@@ -334,7 +336,8 @@ overlapping writers do.
   after `resolveRetentionDays`, with a `console.warn` when a configured value is raised to 365.
 
 - [ ] **Step 4: Register it** in every place from the Files list, mirroring the precedent's entry in each
-  (worker registry entry and its lazy import, readiness manifest consumer, a schedule slot, the metrics
+  (worker registry entry and its lazy import, readiness manifest consumer, a schedule slot (shipped:
+  `'53 1 * * *'`, 01:53 UTC), the metrics
   job name, the env var in the internal env list and both compose files, one row in the environment
   docs page: name, default 1095, floor 365, what it prunes).
 

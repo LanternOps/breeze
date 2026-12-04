@@ -69,7 +69,8 @@ Inputs most likely to bite a user that no task would test unprompted. Each has a
    does (`routes/analytics.ts:2008-2016`), rather than the capacity route's id-list prefetch
    (`resolveSiteAllowedDeviceIds`, `:115`, used at `:1507`), which covers only one org and loads every
    device of it into memory. The spec's "as `GET /analytics/capacity` does" is met in effect: the
-   restriction applies before ranking and counting. Noted as a contract deviation for the owner.
+   restriction applies before ranking and counting. Noted as a contract deviation; accepted by the
+   owner (resolved 2026-12-04, shipped as described here).
 2. **Exact-device axis** too: `auth.allowedDeviceIds` (`middleware/auth.ts:274`, set only for
    device-bound agent runs) becomes `inArray(deviceVolumes.deviceId, …)` when present, so the HTTP route
    and the AI tool apply the same axes.
@@ -330,11 +331,14 @@ Modify `apps/web/src/locales/{de-DE,en,es-419,fr-CA,fr-FR,it-IT,pt-BR,tr-TR}/rep
   `storage-runway-row`, `storage-runway-estimated`, `storage-runway-empty`, `storage-runway-error`.
 
 Layout per §10.2: title "Storage runway", window buttons (`aria-pressed`), columns Device (link to
-`/devices/<deviceId>#performance/storage`, C6), Client, Volume, Used (`formatBytes(total − free, 1)` /
+`/devices/<deviceId>#performance/storage`, C6), Client (shipped as "Organization", with the site name
+below it), Volume, Used (`formatBytes(total − free, 1)` /
 `formatBytes(total, 1)`), Pace (`formatPaceMonthly(pace, true)` + "/mo"), Projected full
 (`formatForecastDay`; within 90 days adds "(in N days)"; on or before today "(due now)"). Page size 25,
 previous / next. Empty: "No volumes are projected to fill in this window" plus, when `gatheringCount > 0`,
-"{{count}} volume(s) still gathering history" (`_one` / `_other`).
+"{{count}} volume(s) still gathering history" (`_one` / `_other`). As shipped (#13090, C5 amendment):
+each row carries `computedFor`, and the Used cell adds "as of <date>" when `computedFor` is more than one
+day before today (UTC); a forecast that used estimated history carries an "Estimated" badge.
 
 - [ ] **Step 1: Write the failing tests** (`fetchWithAuth` mocked; `vi.setSystemTime('2026-12-03T12:00:00Z')`).
 

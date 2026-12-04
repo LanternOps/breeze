@@ -32,6 +32,9 @@ C4 is produced exactly. **Read first:** `docs/agents/tenancy-rls.md` ("A catch a
 - Database load is the main risk on hosted regions. No transaction spans an org; no statement reads more
   than one chunk (50 devices) of history; the worker runs one org at a time (`concurrency: 1`).
 - Failure isolation: one volume's failure never aborts its org; one org's failure never aborts the run.
+  As shipped (#13090): a volume whose legacy read, value check or write fails keeps its stored forecast
+  as it was; a chunk read failure, or a connection-class database failure at any step
+  (`isConnectionFailure`), fails the whole org (retried, hook not run). See Task 3 Step 3.
 - The migration writes no rows, is idempotent, has no inner `BEGIN`/`COMMIT`, and sorts after the newest
   committed migration.
 - No internal hostnames, IPs or customer names in code, tests or the PR.
@@ -104,7 +107,7 @@ has a named test in the task that owns the code.
 
 | File | Change | Responsibility |
 |---|---|---|
-| `apps/api/migrations/2027-02-04-100000-device-volume-forecast.sql` | create (re-check name) | nine columns, partial index |
+| `apps/api/migrations/2027-02-04-100000-device-volume-forecast.sql` | create (re-check name; shipped as `2027-02-06-100000-device-volume-forecast.sql`) | nine columns, partial index |
 | `apps/api/src/db/schema/deviceVolumes.ts` | modify | C4 Drizzle columns and index |
 | `apps/api/src/services/tenantExportPolicyRegistry.ts` | modify | nine columns in `device_volumes` `included` |
 | `apps/api/src/services/tenantExportPolicyRegistry.deviceVolumeForecast.test.ts` | create | column classification, red in Test API |
@@ -407,12 +410,21 @@ it('refuses to run inside a held context', async () => {
   2. **Compute** in memory per kept volume, in its own `try/catch` (pure code): recorded rows and current
      values exactly as decision 7; apply decision 6 for legacy, each legacy load in its own
      `withSystemDbAccessContext`, caught outside, falling back to `legacy: []` (logged).
+     **As shipped (#13090), this differs:** a failed legacy read does not fall back to `legacy: []`
+     (that would differ from the device page and could flip `growing` to `insufficient_history` for a
+     night); the volume is logged, captured and left with its stored forecast as it was. A value check
+     that throws (a day or byte count that is not what the column promises) also leaves its volume as it
+     was, and a catalog row that fails its check leaves its whole device as it was. A connection-class
+     failure (`isConnectionFailure`: driver connection codes and SQLSTATE `08*`, `57P01`-`57P03`,
+     `53300`) is rethrown and fails the whole org.
   3. **Write** in one `withSystemDbAccessContext(fn, 'volume-forecast-write')`: one
      `UPDATE device_volumes AS v SET … FROM (VALUES …) AS x(…) WHERE v.id = x.id AND v.org_id = orgId`
      for the computed set, and one `UPDATE … SET <nine> = NULL WHERE org_id = orgId AND id = ANY(clear) AND forecast_state IS NOT NULL`.
      Catch outside. On failure, retry each volume in its own `withSystemDbAccessContext`, each caught
      outside, logging `[VolumeForecast] write failed` with `orgId` and `volumeId` and calling
-     `captureException` (no error message, which carries parameters).
+     `captureException` (no error message, which carries parameters). As shipped, a volume whose retried
+     write fails keeps its stored forecast as it was, and a connection-class failure in either write
+     fails the org (retried, hook not run).
   Then run the hook handlers (decision 9) and return the counts (`cleared` counts rows that went from
   non-null to null).
   Add to `FANOUT_MODULES`: `'services/volumeForecastRun.ts': { guards: 1, reason: 'nightly volume forecast:

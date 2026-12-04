@@ -69,7 +69,12 @@ Each is pinned by a test in Task 1.
 - Produces: Drizzle exports `deviceVolumes` and `deviceVolumeUsageDaily` with the properties in C1.
   Constraint names: `device_volumes_device_org_fk`, `device_volumes_device_key_uq`,
   `device_volumes_org_idx`, `device_volume_usage_daily_pkey`, `device_volume_usage_daily_device_org_fk`,
-  `device_volume_usage_daily_volume_fk`, `device_volume_usage_daily_sample_day_idx`.
+  `device_volume_usage_daily_volume_device_fk`, `device_volume_usage_daily_sample_day_idx`.
+  As shipped (#13090) the history table's volume key is `device_volume_usage_daily_volume_device_fk
+  (volume_id, device_id) → device_volumes(id, device_id)` (`ON UPDATE NO ACTION ON DELETE CASCADE
+  DEFERRABLE INITIALLY IMMEDIATE`), not a key on `volume_id` alone, with its target unique index
+  `device_volumes_id_device_uq (id, device_id)`; the migration also adds
+  `device_volume_usage_daily_device_idx (device_id)` and `device_volume_usage_daily_org_idx (org_id)`.
 
 - [ ] **Step 1: Confirm the migration name.** Run `git fetch origin main && ls apps/api/migrations | sort | tail -3`.
   The new file must sort after the last name printed. If `2027-02-03-100000-…` does not, pick the next
@@ -117,8 +122,8 @@ Each is pinned by a test in Task 1.
   tables and indexes, `DROP POLICY IF EXISTS` then `CREATE POLICY` for the four
   `breeze_org_isolation_{select,insert,update,delete}` policies, `ENABLE` and `FORCE ROW LEVEL SECURITY`,
   `GRANT SELECT, INSERT, UPDATE, DELETE … TO breeze_app`). Create `device_volumes` first. Columns and
-  types from C1; `org_id` also references `organizations(id)`; `volume_id` references
-  `device_volumes(id) ON DELETE CASCADE`. A header comment states the spec path, that the file writes no
+  types from C1; `org_id` also references `organizations(id)`; `(volume_id, device_id)`
+  references `device_volumes(id, device_id) ON DELETE CASCADE` (as shipped; see Interfaces above). A header comment states the spec path, that the file writes no
   rows, and why there is no partitioning (spec §6.4).
 
 - [ ] **Step 5: Write the Drizzle schema** in `apps/api/src/db/schema/deviceVolumes.ts`, mirroring how
