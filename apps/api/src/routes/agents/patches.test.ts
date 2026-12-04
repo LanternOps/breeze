@@ -172,12 +172,11 @@ function mockPatchInsertTx() {
     })),
     // No existing device_patches row in these generic fixtures — the
     // installed-path version-aware flip (#2736) falls back to the global
-    // patches.version, which these tests don't exercise directly.
+    // patches.version, which these tests don't exercise directly. No existing
+    // catalog row either, so the batch pre-read (#13150) finds nothing.
     select: vi.fn(() => ({
       from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([]),
-        })),
+        where: vi.fn(() => selectRows([])),
       })),
     })),
     insert: vi.fn((table) => ({
@@ -319,6 +318,12 @@ describe('PUT /agents/:id/patches - third-party fields', () => {
         update: vi.fn(() => ({
           set: vi.fn(() => ({
             where: vi.fn().mockResolvedValue(undefined),
+          })),
+        })),
+        // Catalog pre-read (#13150) and device_patches lookups find nothing.
+        select: vi.fn(() => ({
+          from: vi.fn(() => ({
+            where: vi.fn(() => selectRows([])),
           })),
         })),
         insert: vi.fn((table) => ({
@@ -638,6 +643,12 @@ describe('PUT /agents/:id/patches - ENABLE_AI_PATCH_TESTING gating', () => {
         update: vi.fn(() => ({
           set: vi.fn(() => ({
             where: vi.fn().mockResolvedValue(undefined),
+          })),
+        })),
+        // Catalog pre-read (#13150) and device_patches lookups find nothing.
+        select: vi.fn(() => ({
+          from: vi.fn(() => ({
+            where: vi.fn(() => selectRows([])),
           })),
         })),
         insert: vi.fn(() => ({
@@ -1225,8 +1236,9 @@ describe('PUT /agents/:id/patches/installed - pending rows survive installed inv
         })),
       })),
       select: vi.fn(() => ({
-        from: vi.fn(() => ({
-          where: vi.fn(() => ({
+        from: vi.fn((table) => ({
+          // The catalog pre-read (#13150) finds no existing `patches` row.
+          where: vi.fn(() => (table === patches ? selectRows([]) : {
             limit: vi.fn().mockResolvedValue(
               existingAvailableVersion === null ? [] : [{ availableVersion: existingAvailableVersion }],
             ),
