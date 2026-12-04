@@ -479,6 +479,9 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   PORTAL_STATE_BACKEND: 'portal rate-limit store selector',
   // PRE_*
   PRE_ASSIGNMENT_ENROLLMENT_ENABLED: 'pre-assignment enrollment rollout flag',
+  // PRINTER_*
+  PRINTER_READINGS_RETENTION_DAYS: 'data retention window',
+  PRINTER_READINGS_RETENTION_ENFORCE: 'retention enforcement switch',
   // PROCESS_*
   PROCESS_SAMPLE_RETENTION_DAYS: 'data retention window',
   // PROMPT_*

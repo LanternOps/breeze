@@ -291,6 +291,10 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   // #11068 — vendor update status; restamped by its composite FK's ON UPDATE
   // CASCADE (also in DEVICE_ORG_FK_CASCADE_TABLES below).
   'device_oem_update_status',
+  // #13090 — per-volume disk history and its catalog; restamped by their composite
+  // FKs' ON UPDATE CASCADE (also in DEVICE_ORG_FK_CASCADE_TABLES below).
+  'device_volume_usage_daily',
+  'device_volumes',
   // #4755 — restore-checkpoint attempt ledger; restamped by its composite FK's
   // ON UPDATE CASCADE (also in DEVICE_ORG_FK_CASCADE_TABLES below).
   'device_restore_point_attempts',
@@ -403,6 +407,9 @@ export const DEVICE_ORG_FK_CASCADE_TABLES: readonly string[] = [
   'device_oem_update_status',
   // #11242 — composite (device_id, org_id) FK ON UPDATE CASCADE.
   'device_oem_policy_side',
+  // #13090 — composite (device_id, org_id) FK ON UPDATE CASCADE on both.
+  'device_volume_usage_daily',
+  'device_volumes',
   'device_wake_attempts',
   'device_wake_status',
 ];

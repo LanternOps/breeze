@@ -48,7 +48,7 @@ Each is pinned by a test in Task 1.
 
 | File | Responsibility |
 |---|---|
-| `apps/api/migrations/2027-02-03-100000-device-volume-history.sql` (create; re-check the name) | Both tables, FKs, indexes, RLS, grants |
+| `apps/api/migrations/2027-02-03-110000-device-volume-history.sql` (create; re-check the name) | Both tables, FKs, indexes, RLS, grants |
 | `apps/api/src/db/schema/deviceVolumes.ts` (create) | Drizzle tables `deviceVolumes`, `deviceVolumeUsageDaily` |
 | `apps/api/src/db/schema/index.ts` (modify) | Export the new file |
 | `apps/api/src/__tests__/integration/deviceVolumeHistoryTenancy.integration.test.ts` (create) | The tenancy contract for these two tables |
@@ -60,7 +60,7 @@ Each is pinned by a test in Task 1.
 
 **Files:**
 - Create: `apps/api/src/__tests__/integration/deviceVolumeHistoryTenancy.integration.test.ts`
-- Create: `apps/api/migrations/2027-02-03-100000-device-volume-history.sql`
+- Create: `apps/api/migrations/2027-02-03-110000-device-volume-history.sql`
 - Create: `apps/api/src/db/schema/deviceVolumes.ts`
 - Modify: `apps/api/src/db/schema/index.ts` (add `export * from './deviceVolumes';` beside `./oemUpdates`)
 
@@ -136,7 +136,7 @@ Each is pinned by a test in Task 1.
 
 - [ ] **Step 8: Commit.**
   ```bash
-  git add apps/api/migrations/2027-02-03-100000-device-volume-history.sql apps/api/src/db/schema/deviceVolumes.ts apps/api/src/db/schema/index.ts apps/api/src/__tests__/integration/deviceVolumeHistoryTenancy.integration.test.ts
+  git add apps/api/migrations/2027-02-03-110000-device-volume-history.sql apps/api/src/db/schema/deviceVolumes.ts apps/api/src/db/schema/index.ts apps/api/src/__tests__/integration/deviceVolumeHistoryTenancy.integration.test.ts
   git commit -m "feat(api): device volume catalog and daily usage tables with RLS"
   ```
 

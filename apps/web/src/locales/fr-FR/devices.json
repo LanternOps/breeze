@@ -3874,6 +3874,8 @@
     "loading": "Chargement des sessions…",
     "fetchFailed": "Impossible de charger les sessions",
     "noSessions": "Aucune session interactive trouvée",
+    "signInScreen": "Écran de connexion (console)",
+    "signInScreenHint": "Se connecter à la session console, même si personne n’a ouvert de session",
     "sessionLabel": "session n° {{id}}",
     "idleMinutes": "inactive depuis {{count}} min",
     "disconnectedNotShadowable": "Les sessions déconnectées ne peuvent pas être affichées — aucun bureau actif à capturer",

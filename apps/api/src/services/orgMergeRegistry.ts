@@ -1072,6 +1072,12 @@ const REPOINT_TABLES: readonly string[] = [
   "device_software_inventory_state",
   "device_time_daily",
   "device_time_status",
+  // Per-volume disk history (#13090): plain repoint. The unique keys
+  // ((device_id, volume_key) and (volume_id, sample_day)) are per device, so
+  // they cannot collide across orgs; the composite device FKs are DEFERRABLE
+  // INITIALLY IMMEDIATE for the merge's SET CONSTRAINTS ALL DEFERRED.
+  "device_volume_usage_daily",
+  "device_volumes",
   "device_vulnerabilities",
   "device_wake_attempts",
   "device_wake_status",
@@ -1221,6 +1227,13 @@ const REPOINT_TABLES: readonly string[] = [
   // partner, not the losing org; the repoint is `WHERE org_id = <loser>`, so
   // it never matches and the partner-wide row is correctly left alone.
   "network_monitors",
+  // #13018 - repointed by their own org_id, in a separate statement from
+  // their enrollment's (snmp_devices) repoint; the DEFERRABLE composite
+  // (snmp_device_id, org_id) FK tolerates the gap until commit.
+  "network_printer_daily_readings",
+  "network_printer_supplies",
+  "network_printer_supply_daily_readings",
+  "network_printers",
   "network_topology",
   "notification_channels",
   "notification_routing_rules",

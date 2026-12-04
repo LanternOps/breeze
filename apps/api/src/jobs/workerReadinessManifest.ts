@@ -405,6 +405,8 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('portalSelfRegistrationWorker'),
   // #11737 — plain Redis-required consumer, no feature flag.
   consumers('observationRetention'),
+  // #13018 W01b — plain Redis-required consumer, no feature flag.
+  consumers('networkPrinterReadingsRetention'),
   // #4342 W1. Plain Redis-required consumers, no feature flag.
   consumers('deviceCommandRetention'),
   consumers('filesystemSnapshotRetention'),
