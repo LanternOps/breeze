@@ -574,3 +574,51 @@ describe('MailgunInboundProvider.parse — sender identity', () => {
     expect(a.providerMessageId).toBe(b.providerMessageId);
   });
 });
+
+describe('MailgunInboundProvider.parse — the stamp Mailgun actually writes', () => {
+  const provider = new MailgunInboundProvider();
+  const parse = (stamp: string) => provider.parse({
+    parseBody: async () => ({
+      recipient: 'support@tickets.example.com',
+      sender: 'jane@customer.com',
+      from: 'Jane <jane@customer.com>',
+      subject: 'Backup failed',
+      'stripped-text': 'body',
+      'Message-Id': '<m-real@customer.com>',
+      'message-headers': JSON.stringify([['Authentication-Results', stamp]]),
+    }),
+  } as any);
+  // Shape of a real mxa.mailgun.org stamp: an SPF clause for MAIL FROM and one
+  // for HELO, then DMARC, then arc. Each of those used to make the whole stamp
+  // unreadable, so every Mailgun message was quarantined as unverified.
+  const real = (dmarc = 'pass', mailfromSpf = 'pass') => 'mxa.mailgun.org; dkim=pass header.d=customer.com header.s=sel header.b=abcd1234; '
+    + `spf=${mailfromSpf} (domain customer.com designates 192.0.2.10 as permitted sender) smtp.mailfrom="jane@customer.com"; `
+    + 'spf=none (no DNS record found) smtp.helo="mail.provider.example"; '
+    + `dmarc=${dmarc} (dkim=pass domain=customer.com; spf=pass domain=customer.com) header.from=customer.com; arc=pass`;
+
+  it('verifies a DMARC pass carried with a HELO SPF clause and a trailing arc clause', async () => {
+    const n = await parse(real());
+    expect(n.senderAuth).toMatchObject({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com' });
+    expect(n.senderAuthDiagnostic).toBeUndefined();
+  });
+
+  it('reads SPF from the MAIL FROM clause, not the HELO clause', async () => {
+    const n = await parse(real('pass', 'softfail'));
+    expect(n.senderAuth!.spf).toBe('fail');
+  });
+
+  it('still refuses that stamp when DMARC failed', async () => {
+    const n = await parse(real('fail'));
+    expect(n.senderAuth!.verified).toBe(false);
+  });
+
+  it('still refuses two SPF clauses for the same identity', async () => {
+    const n = await parse('mxa.mailgun.org; spf=fail smtp.mailfrom=a@customer.com; spf=pass smtp.mailfrom=a@customer.com; dmarc=pass header.from=customer.com');
+    expect(n.senderAuth!.verified).toBe(false);
+  });
+
+  it('still refuses a clause after DMARC that no writer puts there', async () => {
+    const n = await parse('mxa.mailgun.org; dmarc=pass header.from=customer.com; dkim=pass header.d=customer.com');
+    expect(n.senderAuth!.verified).toBe(false);
+  });
+});

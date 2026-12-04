@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { HonoRequest } from 'hono';
 import { parseMailboxes, parseSingleMailbox } from './addressParse';
-import { dmarcAuthenticatedDomain, leadingAuthservId, parseAuthClausesOrNull, stampsUnreadableReason } from './authenticationResults';
+import { dmarcAuthenticatedDomain, isHeloSpfClause, leadingAuthservId, parseAuthClausesOrNull, stampsUnreadableReason } from './authenticationResults';
 import { getConfig } from '../../config/validate';
 import { BREEZE_OUTBOUND_HEADER } from '../emailDomains/outboundMarker';
 import type {
@@ -234,7 +234,8 @@ function mechanismVerdict(trusted: string[], mechanism: string): string | undefi
   for (const header of trusted) {
     const clauses = parseAuthClausesOrNull(header);
     if (clauses === null) return 'fail';
-    const results = clauses.filter((c) => c.method === mechanism).map((c) => c.result.toLowerCase());
+    // A HELO-only SPF clause (Mailgun always adds one) is not the MAIL FROM verdict.
+    const results = clauses.filter((c) => c.method === mechanism && !isHeloSpfClause(c)).map((c) => c.result.toLowerCase());
     verdicts.push(...(mechanism === 'dmarc' ? results : results.slice(0, 1)));
   }
   if (verdicts.length === 0) return undefined;
