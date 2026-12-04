@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import type { ContactCreatedVia } from '@breeze/shared';
 import { db } from '../../db';
 import { contacts } from '../../db/schema/contacts';
 import { contactRoles } from '../../db/schema/contactRoles';
@@ -105,10 +106,11 @@ async function applyToSiteContactRow(
     siteId: string;
     patch: ContactBlob;
     replace: boolean;
+    createdVia: ContactCreatedVia;
     actorId?: string | null;
   },
 ): Promise<void> {
-  const { orgId, siteId, patch, replace, actorId } = params;
+  const { orgId, siteId, patch, replace, createdVia, actorId } = params;
 
   // `mobile` is selected but never patched: the legacy blob has no key for it,
   // so it can only ever have been set by a path that writes `contacts`
@@ -165,6 +167,7 @@ async function applyToSiteContactRow(
     roles: ['site'],
     isPrimary: true,
     createdBy: actorId ?? null,
+    createdVia,
   }).returning({ id: contacts.id, siteId: contacts.siteId, roles: contacts.roles });
   await syncLegacyContactRoles(exec, {
     contactId: created!.id, orgId, siteId: created!.siteId, roles: created!.roles,
@@ -327,9 +330,9 @@ export async function projectBillingContact(
  */
 async function applyToBillingContact(
   exec: ContactExecutor,
-  params: { orgId: string; patch: ContactBlob; replace: boolean; actorId?: string | null },
+  params: { orgId: string; patch: ContactBlob; replace: boolean; createdVia: ContactCreatedVia; actorId?: string | null },
 ): Promise<string | null> {
-  const { orgId, patch, replace, actorId } = params;
+  const { orgId, patch, replace, createdVia, actorId } = params;
 
   const [existing] = await exec
     .select({ id: contacts.id, name: contacts.name, email: contacts.email, phone: contacts.phone })
@@ -391,6 +394,7 @@ async function applyToBillingContact(
     roles: [BILLING_ROLE],
     isPrimary: !primary,
     createdBy: actorId ?? null,
+    createdVia,
   }).returning({ id: contacts.id, siteId: contacts.siteId, roles: contacts.roles });
   await syncLegacyContactRoles(exec, {
     contactId: created!.id, orgId, siteId: created!.siteId, roles: created!.roles,
@@ -414,12 +418,13 @@ export async function mergeBillingContact(
   exec: ContactExecutor,
   orgId: string,
   patch: ContactBlob,
+  createdVia: ContactCreatedVia,
   actorId?: string | null,
 ): Promise<BillingContactProjection | null | undefined> {
   if (patch.name === undefined && patch.email === undefined && patch.phone === undefined) return undefined;
 
   await lockOrganizationForProjection(exec, orgId);
-  const keepContactId = await applyToBillingContact(exec, { orgId, patch, replace: false, actorId });
+  const keepContactId = await applyToBillingContact(exec, { orgId, patch, replace: false, createdVia, actorId });
   return projectBillingContact(exec, orgId, { keepContactId });
 }
 
@@ -440,9 +445,10 @@ export async function syncBillingContactRow(
   exec: ContactExecutor,
   orgId: string,
   blob: unknown,
+  createdVia: ContactCreatedVia,
   actorId?: string | null,
 ): Promise<BillingContactProjection | null> {
-  const keepContactId = await applyToBillingContact(exec, { orgId, patch: readContactBlob(blob), replace: true, actorId });
+  const keepContactId = await applyToBillingContact(exec, { orgId, patch: readContactBlob(blob), replace: true, createdVia, actorId });
   return projectBillingContact(exec, orgId, { keepContactId });
 }
 
@@ -467,6 +473,7 @@ export async function replaceSiteContact(
   orgId: string,
   siteId: string,
   blob: unknown,
+  createdVia: ContactCreatedVia,
   actorId?: string | null,
 ): Promise<void> {
   await exec
@@ -475,7 +482,7 @@ export async function replaceSiteContact(
     .where(eq(sites.id, siteId));
 
   await applyToSiteContactRow(exec, {
-    orgId, siteId, patch: readContactBlob(blob), replace: true, actorId,
+    orgId, siteId, patch: readContactBlob(blob), replace: true, createdVia, actorId,
   });
 }
 
@@ -488,9 +495,10 @@ export async function syncSiteContactRow(
   orgId: string,
   siteId: string,
   blob: unknown,
+  createdVia: ContactCreatedVia,
   actorId?: string | null,
 ): Promise<void> {
   await applyToSiteContactRow(exec, {
-    orgId, siteId, patch: readContactBlob(blob), replace: true, actorId,
+    orgId, siteId, patch: readContactBlob(blob), replace: true, createdVia, actorId,
   });
 }

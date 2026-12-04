@@ -708,7 +708,7 @@ describe('manage_organizations add_contact', () => {
       db,
       {
         orgId: ORG_1, siteId: undefined, name: 'Pat Lee', email: 'pat@customer.example',
-        phone: undefined, mobile: undefined, title: 'Office Manager', roles: ['billing'], isPrimary: false,
+        phone: undefined, mobile: undefined, title: 'Office Manager', roles: ['billing'], isPrimary: false, createdVia: 'ai',
       },
       { userId: PARTNER_USER_ID, destinationSource: 'ai_tool' }
     );
@@ -744,7 +744,7 @@ describe('manage_organizations add_contact', () => {
       db,
       {
         orgId: ORG_1, siteId: SITE_1, name: 'Site Contact', email: undefined,
-        phone: '555-0100', mobile: '555-0199', title: 'Manager', roles: ['site'], isPrimary: true,
+        phone: '555-0100', mobile: '555-0199', title: 'Manager', roles: ['site'], isPrimary: true, createdVia: 'ai',
       },
       { userId: PARTNER_USER_ID, destinationSource: 'ai_tool' }
     );

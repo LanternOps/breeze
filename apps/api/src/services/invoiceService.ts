@@ -1448,7 +1448,7 @@ export async function updateOrgBillingSettings(
 
       // Merged FIRST so the projection read below observes the re-projected
       // blob. The compat call takes the org row lock before touching contacts.
-      await mergeBillingContact(tx, orgId, contactPatch, actor.userId ?? null);
+      await mergeBillingContact(tx, orgId, contactPatch, 'staff', actor.userId ?? null);
     }
 
     // `set` is empty only when the patch carried ONLY contact fields, and
