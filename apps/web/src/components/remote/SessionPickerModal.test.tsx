@@ -149,6 +149,23 @@ describe('SessionPickerModal', () => {
         expect(screen.queryByTestId('session-picker-row-2')).toBeNull();
       });
 
+      it('replaces the session line with the hint, and script keeps ordinary rows in a mixed list', async () => {
+        const USER_ROW = { sessionId: 1, username: 'console-user', state: 'active', type: 'console', helperConnected: false, idleMinutes: 2 };
+        withSessions([SIGN_IN_ROW, USER_ROW]);
+        const { unmount } = render(
+          <SessionPickerModal isOpen deviceId="dev-1" purpose="desktop" onSelect={vi.fn()} onClose={vi.fn()} />
+        );
+        const row = await screen.findByTestId('session-picker-row-2');
+        expect(row.textContent).not.toContain('Session 2');
+        expect(screen.getByTestId('session-picker-row-1').textContent).toContain('console-user');
+        unmount();
+
+        render(<SessionPickerModal isOpen deviceId="dev-1" purpose="script" onSelect={vi.fn()} onClose={vi.fn()} />);
+        await screen.findByTestId('session-picker-row-1');
+        expect(screen.queryByTestId('session-picker-row-2')).toBeNull();
+        expect(screen.queryByTestId('session-picker-empty')).toBeNull();
+      });
+
       it('leaves an ordinary console row with a user unchanged', async () => {
         withSessions([{ sessionId: 1, username: 'console-user', state: 'active', type: 'console', helperConnected: false, idleMinutes: 2 }]);
         render(

@@ -77,7 +77,7 @@ export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect
   // pickers drop it; the desktop picker labels it instead of a blank name.
   const visibleSessions = purpose === 'script' ? scriptTargetSessions(sessions) : sessions;
 
-  const idleLabel =(s: LiveSession) =>
+  const idleLabel = (s: LiveSession) =>
     s.idleMinutes == null ? '' : ` · ${t('sessionPicker.idleMinutes', { count: s.idleMinutes })}`;
 
   return (
