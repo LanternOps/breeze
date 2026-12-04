@@ -11,10 +11,13 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { contacts, portalUsers, tickets } from '../../db/schema';
+import { contacts, portalUsers, ticketComments, tickets } from '../../db/schema';
 import { buildDbAccessContext } from '../../middleware/auth';
 import { createTicket, moveTicketOrg, updateTicketFields, type TicketActor } from '../../services/ticketService';
 import { mergeTickets } from '../../services/ticketMerge';
+import { TicketMergedError } from '../../services/ticketMerge/errors';
+import { confirmTicketDevice } from '../../services/ticketDeviceConfirm';
+import { isTrustedDeviceLink } from '@breeze/shared';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { replayMigration } from './replayMigration';
 import { getTestDb } from './setup';
@@ -491,5 +494,57 @@ describe('device updates', () => {
     expect(row.orgId).toBe(orgB.id);
     expect(stamps(row)).toEqual({ source: null, by: null, at: null });
     expect(row.requesterVerification).not.toBe('matched_contact');
+  });
+});
+
+describe('confirm device', () => {
+  const userActor = (f: Fixture): TicketActor => ({ kind: 'user', userId: f.u1, name: 'Tess Tech' });
+  const confirm = (f: Fixture, id: string, deviceId: string, actor: TicketActor = userActor(f)) => {
+    const ctx = buildDbAccessContext({ scope: 'partner', orgId: null, accessibleOrgIds: [f.org.id], partnerId: f.partner.id, userId: f.u1 });
+    return withDbAccessContext(ctx, () => confirmTicketDevice(id, { deviceId }, actor));
+  };
+
+  runDb('a confirm sets confirmed_by and confirmed_at, keeps the source, and makes the link trusted', async () => {
+    const f = await provenanceFixture();
+    const t = await insertTicket(f, { deviceId: f.d1, deviceLinkSource: 'ai' });
+    const out = await confirm(f, t.id, f.d1);
+    expect(out).toMatchObject({ id: t.id, deviceId: f.d1, deviceLinkConfirmedBy: f.u1 });
+    const row = await readTicket(t.id);
+    expect(row.deviceLinkSource).toBe('ai');
+    expect(row.deviceLinkConfirmedBy).toBe(f.u1);
+    expect(isTrustedDeviceLink(row)).toBe(true);
+    const feed = await withSystemDbAccessContext(() =>
+      db.select({ content: ticketComments.content, isPublic: ticketComments.isPublic, newValue: ticketComments.newValue })
+        .from(ticketComments).where(eq(ticketComments.ticketId, t.id)));
+    expect(feed).toEqual([expect.objectContaining({ isPublic: false, newValue: f.d1 })]);
+    expect(feed[0]!.content).toMatch(/^Confirmed device /);
+  });
+
+  runDb('a stale deviceId gets 409 and writes nothing', async () => {
+    const f = await provenanceFixture();
+    const t = await insertTicket(f, { deviceId: f.d1, deviceLinkSource: 'ai' });
+    await expect(confirm(f, t.id, f.d2)).rejects.toMatchObject({ status: 409, code: 'TICKET_DEVICE_CHANGED' });
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'ai', by: null, at: null });
+    const noDevice = await insertTicket(f, {});
+    await expect(confirm(f, noDevice.id, f.d1)).rejects.toMatchObject({ status: 409, code: 'TICKET_DEVICE_CHANGED' });
+  });
+
+  runDb('a device change after a confirm clears it again', async () => {
+    const f = await provenanceFixture();
+    const t = await insertTicket(f, { deviceId: f.d1, deviceLinkSource: 'ai' });
+    await confirm(f, t.id, f.d1);
+    await updateTicket(f, t.id, { deviceId: f.d2, deviceLinkSource: 'ai' });
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'ai', by: null, at: null });
+  });
+
+  runDb('a merged tombstone is refused, and a machine actor is refused', async () => {
+    const f = await provenanceFixture();
+    const survivor = await insertTicket(f, {});
+    const tombstone = await insertTicket(f, { mergedIntoTicketId: survivor.id, mergedAt: new Date() });
+    await expect(confirm(f, tombstone.id, f.d1)).rejects.toBeInstanceOf(TicketMergedError);
+    const t = await insertTicket(f, { deviceId: f.d1, deviceLinkSource: 'ai' });
+    await expect(confirm(f, t.id, f.d1, { kind: 'ai_agent', agentId: randomUUID() }))
+      .rejects.toMatchObject({ status: 403, code: 'HUMAN_SESSION_REQUIRED' });
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'ai', by: null, at: null });
   });
 });

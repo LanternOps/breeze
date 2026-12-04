@@ -10,6 +10,7 @@ import { ticketAttachmentRoutes } from './attachments';
 import { ticketAiDraftsRoutes } from './aiDrafts';
 import { ticketChecklistRoutes } from './checklist';
 import { ticketLinkRoutes } from './links';
+import { ticketDeviceLinkRoutes } from './deviceLink';
 
 export const ticketsRoutes = new Hono();
 
@@ -43,4 +44,7 @@ ticketsRoutes.route('/', ticketChecklistRoutes);
 // links BEFORE core /:id routes so /:id/links and /:id/links/:linkId are not
 // captured by a shorter /:id route (#7900 W02).
 ticketsRoutes.route('/', ticketLinkRoutes);
+// device confirm BEFORE core /:id routes so /:id/device/confirm is not
+// captured by a shorter /:id route (#4176 W03).
+ticketsRoutes.route('/', ticketDeviceLinkRoutes);
 ticketsRoutes.route('/', ticketsApiRoutes);

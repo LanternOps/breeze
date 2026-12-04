@@ -7,6 +7,7 @@ import {
   decideTicketWorkAdmission,
   isVerifiedRequester,
   ticketWorkCandidateDeviceId,
+  ticketWorkRunCountQuery,
   type TicketWorkFacts,
   type TicketWorkRefusal,
 } from './ticketWorkAdmission';
@@ -156,4 +157,27 @@ describe('isVerifiedRequester', () => {
     '%s → %s',
     (v, out) => { expect(isVerifiedRequester({ requesterVerification: v })).toBe(out); },
   );
+});
+
+// ai_agent_runs_profile_chk refuses 'ticket_work' until W04 widens it, so no
+// row-backed run count can be exercised in this wave: the two count terms are
+// pinned on the compiled query instead.
+describe('ticketWorkRunCountQuery', () => {
+  const ORG_ID = '00000000-0000-4000-8000-0000000000a1';
+  const TICKET_ID = '00000000-0000-4000-8000-0000000000b1';
+  const RUN_ID = '00000000-0000-4000-8000-0000000000c1';
+
+  it('counts ticket_work runs of this ticket in this org; active is queued or running only', () => {
+    const q = ticketWorkRunCountQuery(ORG_ID, TICKET_ID).toSQL();
+    expect(q.params).toEqual(expect.arrayContaining([ORG_ID, TICKET_ID, 'ticket_work', 'queued', 'running']));
+    expect(q.params).not.toContain('awaiting_approval');
+    expect(q.sql).toMatch(/count\(\*\) FILTER \(WHERE "ai_agent_runs"\."status" in \(\$\d+, \$\d+\)\)/);
+    expect(q.sql).not.toMatch(/"ai_agent_runs"\."id" <>/);
+  });
+
+  it('excludes the re-checking run only when given', () => {
+    const q = ticketWorkRunCountQuery(ORG_ID, TICKET_ID, RUN_ID).toSQL();
+    expect(q.params).toContain(RUN_ID);
+    expect(q.sql).toMatch(/"ai_agent_runs"\."id" <> \$\d+/);
+  });
 });

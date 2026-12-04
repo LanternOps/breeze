@@ -371,6 +371,8 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
   const auth = c.get('portalAuth');
   const { id } = c.req.valid('param');
 
+  // Explicit columns: the W03 device-link and requester-verification
+  // provenance (#4176) is staff-only and is deliberately not selected here.
   const [ticket] = await db
     .select({
       id: tickets.id,
