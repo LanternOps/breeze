@@ -40,10 +40,11 @@ import {
   deviceDisks,
   deviceMemoryModules,
   deviceMetrics,
+  deviceVolumes,
   sites,
   customFieldDefinitions,
 } from '../db/schema';
-import { eq, and, asc, desc, sql, inArray, SQL } from 'drizzle-orm';
+import { eq, and, asc, desc, sql, inArray, isNotNull, SQL } from 'drizzle-orm';
 import { escapeLike } from '../utils/sql';
 import { z } from 'zod';
 import { sqlTextArray } from '../db/sqlValues';
@@ -140,6 +141,9 @@ export async function readCustomFieldDefinitions(auth: AuthContext) {
 // server can report 48+ slots; the list is capped like disks/NICs, while the
 // summary is computed from every slot first so free-slot counts stay exact.
 const MEMORY_MODULES_TOOL_LIMIT = 32;
+
+// #13096 — stored volume forecasts in get_device_details, capped like disks.
+const VOLUME_FORECASTS_TOOL_LIMIT = 16;
 
 // get_fleet_device_stats (#12418 W01). Read only inside the handler: this
 // module and ./aiTools import each other, and registerDeviceTools can run
@@ -336,7 +340,7 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
       const { device } = access;
 
       // Fetch related data in parallel
-      const [hardware, network, disks, recentMetrics, memoryModules, placement] = await Promise.all([
+      const [hardware, network, disks, recentMetrics, memoryModules, placement, volumeForecasts] = await Promise.all([
         db.select(DEVICE_HARDWARE_READ_COLUMNS).from(deviceHardware).where(eq(deviceHardware.deviceId, deviceId)).limit(1),
         db.select().from(deviceNetwork).where(eq(deviceNetwork.deviceId, deviceId)),
         db.select().from(deviceDisks).where(eq(deviceDisks.deviceId, deviceId)),
@@ -349,6 +353,28 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
           .orderBy(asc(deviceMemoryModules.slotIndex), asc(deviceMemoryModules.id)),
         // #8134: room / rack / rack unit / height U, or null when not recorded.
         readPlacement('device', deviceId, device.orgId),
+        // #13096: each volume's stored forecast, as the nightly job left it
+        // (a null state means not eligible or not computed yet: left out).
+        db.select({
+          mountPoint: deviceVolumes.mountPoint,
+          state: deviceVolumes.forecastState,
+          paceBytesPerDay: deviceVolumes.paceBytesPerDay,
+          projectedFullOn: deviceVolumes.projectedFullOn,
+          earliestFullOn: deviceVolumes.earliestFullOn,
+          basisDays: deviceVolumes.forecastBasisDays,
+          usesEstimatedHistory: deviceVolumes.forecastUsesEstimated,
+          computedFor: deviceVolumes.forecastComputedFor,
+          totalBytes: deviceVolumes.forecastTotalBytes,
+          freeBytes: deviceVolumes.forecastFreeBytes,
+        })
+          .from(deviceVolumes)
+          .where(and(
+            eq(deviceVolumes.deviceId, deviceId),
+            eq(deviceVolumes.orgId, device.orgId),
+            isNotNull(deviceVolumes.forecastState),
+          ))
+          .orderBy(asc(deviceVolumes.mountPoint))
+          .limit(VOLUME_FORECASTS_TOOL_LIMIT),
       ]);
 
       // Get site name
@@ -376,6 +402,7 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
         memoryModules: memoryModules.slice(0, MEMORY_MODULES_TOOL_LIMIT).map(projectMemoryModule),
         memoryModuleCount: memoryModules.length,
         placement,
+        volumeForecasts,
         recentMetrics
       }, (_, v) => typeof v === 'bigint' ? Number(v) : v);
     }
