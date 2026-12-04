@@ -633,7 +633,14 @@
       "sendFailed": "Could not send the AI draft.",
       "sent": "Draft sent",
       "discardFailed": "Could not discard the AI draft.",
-      "discarded": "Draft discarded"
+      "discarded": "Draft discarded",
+      "replyClass": {
+        "info_request": "Asks for information",
+        "status_update": "Status update",
+        "fix_confirmation": "Asks whether the fix worked",
+        "resolution_summary": "Resolution summary",
+        "other": "Other"
+      }
     },
     "aiProposal": {
       "postAsNote": "Post as private note",

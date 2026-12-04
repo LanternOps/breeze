@@ -34,6 +34,7 @@ import { cancelledCommandError } from './commandCancelMessage';
 import { decryptCommandForDelivery } from './sensitiveCommandPayload';
 import { TrustDeniedError } from './partnerTrust.commands';
 import { captureException } from './sentry';
+import { RestartSuspendKeyRefusedError } from './restartSuspendFence';
 
 const partnerTrustCommandMocks = vi.hoisted(() => ({
   assertDeviceExecuteAllowed: vi.fn(),
@@ -3182,5 +3183,30 @@ describe('terminalCommandProvenance — a row parked after its result could not 
       expect({ status: result.status, agentStatus: result.agentStatus, provenance: result.provenance, commandId: result.commandId })
         .toEqual({ status: row.result.status, agentStatus, provenance: 'agent_result', commandId: row.id });
     }
+  });
+});
+
+// #12321 — the BitLocker-suspend key may only ever be added by the server's own
+// restart rules. Both insert lanes refuse a caller payload that carries it,
+// before any read, so no route or AI tool can write such a row.
+describe('#12321 suspendBitLocker fence', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('queueCommand refuses a payload carrying suspendBitLocker before any read or insert', async () => {
+    await expect(queueCommand('d1', 'reboot', { suspendBitLocker: true }, 'u1')).rejects.toBeInstanceOf(
+      RestartSuspendKeyRefusedError,
+    );
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('executeCommand refuses a payload carrying suspendBitLocker with no row written', async () => {
+    const result = await executeCommand('d1', 'reboot', { suspendBitLocker: false });
+    expect(result).toMatchObject({ status: 'failed', provenance: 'no_row' });
+    expect(result.error).toMatch(/suspendBitLocker/);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
   });
 });

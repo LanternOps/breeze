@@ -3678,6 +3678,28 @@
           "insufficientAuthority": "Kaydedilen teknisyen dakikalarını görmek için gereken süre kaydı iznine sahip değilsiniz.",
           "siteRestricted": "Siteye kısıtlı erişimde ölçülen karşılaştırma gösterilmez, çünkü tüm bir organizasyonu toplar."
         }
+      },
+      "helpdesk": {
+        "title": "Yardım masası taslakları ve onayları",
+        "loading": "Yardım masası taslakları ve onayları yükleniyor…",
+        "error": "Yardım masası taslakları ve onayları yüklenemedi.",
+        "draftsHeading": "Türüne göre yapay zekâ yanıt taslakları",
+        "agent": "Aracı",
+        "replyClass": "Yanıt türü",
+        "acceptance": "Değiştirilmeden gönderildi",
+        "acceptanceHint": "Bir teknisyenin karara bağladığı taslaklardan değişiklik yapılmadan gönderilenlerin oranı. Düzenlenerek gönderilenler ayrıca sayılır.",
+        "sentEdited": "Düzenlendikten sonra gönderildi",
+        "discarded": "Silindi",
+        "superseded": "Daha yeni bir taslakla değiştirildi",
+        "pending": "Henüz karara bağlanmadı",
+        "approvalsHeading": "Talep çalıştırmalarındaki onaylar",
+        "cardsPerTicket": "Talep başına onay",
+        "minutesToDecision": "Karara kadar geçen ortanca dakika",
+        "expiredUndecided": "Karar verilmeden süresi doldu",
+        "agentFallback": "Yardım masası aracısı",
+        "omittedSiteRestricted": "Erişiminiz yalnızca bazı sitelerle sınırlı olduğu için gizlendi.",
+        "empty": "Bu dönemde yapay zekâ taslağı veya talep onayı yok.",
+        "truncated": "En yoğun 100 satır gösteriliyor."
       }
     },
     "wispTrust": {

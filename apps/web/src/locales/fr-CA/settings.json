@@ -3678,6 +3678,28 @@
           "insufficientAuthority": "Vous n'avez pas la permission de saisie de temps requise pour voir les minutes de technicien consignées.",
           "siteRestricted": "La comparaison mesurée n'est pas affichée en accès restreint par site, car elle agrège des données de toute une organisation."
         }
+      },
+      "helpdesk": {
+        "title": "Brouillons et approbations du service d’assistance",
+        "loading": "Chargement des brouillons et approbations du service d’assistance…",
+        "error": "Impossible de charger les brouillons et approbations du service d’assistance.",
+        "draftsHeading": "Brouillons de réponse de l’IA par type",
+        "agent": "Agent IA",
+        "replyClass": "Type de réponse",
+        "acceptance": "Envoyés sans modification",
+        "acceptanceHint": "Proportion des brouillons sur lesquels un technicien a statué qui ont été envoyés sans modification. Les envois après modification sont comptés séparément.",
+        "sentEdited": "Envoyés après modification",
+        "discarded": "Rejetés",
+        "superseded": "Remplacés par un brouillon plus récent",
+        "pending": "Pas encore tranchés",
+        "approvalsHeading": "Approbations sur les exécutions de billets",
+        "cardsPerTicket": "Approbations par billet",
+        "minutesToDecision": "Minutes médianes avant une décision",
+        "expiredUndecided": "Expirées sans décision",
+        "agentFallback": "Agent du service d’assistance",
+        "omittedSiteRestricted": "Masqué, car votre accès est limité à certains sites.",
+        "empty": "Aucun brouillon d’IA ni approbation de billet pour cette période.",
+        "truncated": "Affichage des 100 lignes les plus actives."
       }
     },
     "wispTrust": {

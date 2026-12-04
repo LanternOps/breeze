@@ -3678,6 +3678,28 @@
           "insufficientAuthority": "You do not have the time-entry permission needed to see recorded technician minutes.",
           "siteRestricted": "The measured comparison is not shown for site-restricted access, because it aggregates across a whole organization."
         }
+      },
+      "helpdesk": {
+        "title": "Helpdesk drafts and approvals",
+        "loading": "Loading helpdesk drafts and approvals…",
+        "error": "Could not load helpdesk drafts and approvals.",
+        "draftsHeading": "AI reply drafts by type",
+        "agent": "Agent",
+        "replyClass": "Reply type",
+        "acceptance": "Sent unchanged",
+        "acceptanceHint": "Share of drafts a technician decided on that were sent without changes. Edited sends are counted separately.",
+        "sentEdited": "Sent after edits",
+        "discarded": "Discarded",
+        "superseded": "Replaced by a newer draft",
+        "pending": "Not decided yet",
+        "approvalsHeading": "Approvals on ticket runs",
+        "cardsPerTicket": "Approvals per ticket",
+        "minutesToDecision": "Median minutes to a decision",
+        "expiredUndecided": "Expired without a decision",
+        "agentFallback": "Helpdesk agent",
+        "omittedSiteRestricted": "Hidden because your access is limited to some sites.",
+        "empty": "No AI drafts or ticket approvals in this period.",
+        "truncated": "Showing the 100 busiest rows."
       }
     },
     "wispTrust": {

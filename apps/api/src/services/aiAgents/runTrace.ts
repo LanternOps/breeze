@@ -427,10 +427,11 @@ function mapDenied(action: { tool: string; reason: string }): AiAgentRunTraceEnt
  * the wire until someone deliberately adds it here too, matching every other
  * mapper in this file.
  *
- * P2-4 (#4191) compile-forward fix: `TicketProposalOutcome` is now a type
- * alias onto `TicketTriageProposal` (`@breeze/shared`); this projects the new
- * shape's fields (`version`, `summary`, `fields`, `device`, `draftReply`,
- * `draftResolutionNote`, `notes`) rather than the retired
+ * P2-4 (#4191) compile-forward fix: `TicketProposalOutcome` is a type alias
+ * onto `StoredTicketTriageProposal` (`@breeze/shared`, v1 | v2 since W01);
+ * this projects its fields (`version`, `summary`, `fields`, `device`,
+ * `draftReply`, `draftResolutionNote`, `notes`, and for v2 only
+ * `draftReplyClass` and `deviceWork`) rather than the retired
  * `proposedReply`/`proposedStatus`/`proposedPriority` fields.
  *
  * Task A10 wires `intentIds`/`draftsWritten` in: `intentIds` is the run's own
@@ -497,6 +498,9 @@ export function mapTicketProposal(
     draftReply: pickDraftText(proposal.draftReply, draftRows, 'reply'),
     draftResolutionNote: pickDraftText(proposal.draftResolutionNote, draftRows, 'resolution_note'),
     notes: proposal.notes,
+    // W01 (#4176): v2-only fields, by name. A stored v1 proposal has neither.
+    ...(proposal.version === 2 && proposal.draftReplyClass ? { draftReplyClass: proposal.draftReplyClass } : {}),
+    ...(proposal.version === 2 && proposal.deviceWork ? { deviceWork: proposal.deviceWork } : {}),
     intentIds: intentIds.length > 0 ? intentIds : undefined,
     draftsWritten: draftRows.length > 0
       ? draftRows.map((row) => ({ kind: row.kind, draftId: row.id }))

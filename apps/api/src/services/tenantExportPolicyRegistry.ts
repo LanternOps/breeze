@@ -1070,8 +1070,10 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // ticket_drafts (P2-4, #4191): the reply/resolution-note text an agent
   // proposes for a ticket. content/kind/state are ordinary customer-facing
   // draft content and lifecycle state -> included, same treatment as
-  // ticket_comments' own content column.
-  "ticket_drafts": tablePolicy("org_id", {"included":["id","org_id","ticket_id","run_id","intent_id","kind","content","state","superseded_by","consumed_by","consumed_at","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
+  // ticket_comments' own content column. W01 (#4176): reply_class, outcome,
+  // outcome_by, outcome_at, edit_similarity are plain scalars (a label, a
+  // lifecycle value, a user id, a time, a 0..1 number) -> included.
+  "ticket_drafts": tablePolicy("org_id", {"included":["id","org_id","ticket_id","run_id","intent_id","kind","content","state","superseded_by","consumed_by","consumed_at","created_at","reply_class","outcome","outcome_by","outcome_at","edit_similarity"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "ticket_email_links": tablePolicy("org_id", {
     included: ["id", "ticket_id", "org_id", "partner_id", "message_id", "comment_id", "origin", "visibility", "linked_by", "created_at"],
     reviewedIncluded: [],

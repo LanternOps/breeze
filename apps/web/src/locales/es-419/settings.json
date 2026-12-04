@@ -3678,6 +3678,28 @@
           "insufficientAuthority": "No tienes el permiso de registro de tiempo necesario para ver los minutos de técnico registrados.",
           "siteRestricted": "La comparación medida no se muestra con acceso restringido por sede, porque agrega datos de toda una organización."
         }
+      },
+      "helpdesk": {
+        "title": "Borradores y aprobaciones del helpdesk",
+        "loading": "Cargando borradores y aprobaciones del helpdesk…",
+        "error": "No se pudieron cargar los borradores y aprobaciones del helpdesk.",
+        "draftsHeading": "Borradores de respuesta de la IA por tipo",
+        "agent": "Agente",
+        "replyClass": "Tipo de respuesta",
+        "acceptance": "Enviados sin cambios",
+        "acceptanceHint": "Proporción de borradores sobre los que un técnico decidió que se enviaron sin cambios. Los envíos con ediciones se cuentan por separado.",
+        "sentEdited": "Enviados tras editar",
+        "discarded": "Descartados",
+        "superseded": "Reemplazados por un borrador más reciente",
+        "pending": "Aún sin decidir",
+        "approvalsHeading": "Aprobaciones en ejecuciones de tickets",
+        "cardsPerTicket": "Aprobaciones por ticket",
+        "minutesToDecision": "Mediana de minutos hasta una decisión",
+        "expiredUndecided": "Vencidas sin una decisión",
+        "agentFallback": "Agente de helpdesk",
+        "omittedSiteRestricted": "Oculto porque su acceso está limitado a algunos sitios.",
+        "empty": "No hay borradores de IA ni aprobaciones de tickets en este período.",
+        "truncated": "Se muestran las 100 filas con más actividad."
       }
     },
     "wispTrust": {

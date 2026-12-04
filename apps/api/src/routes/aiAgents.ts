@@ -63,6 +63,7 @@ import { AI_AGENTS_ENV_FLAG_NAME, aiAgentsEnvFlagEnabled } from '../services/aiA
 import { enqueueImpactRollupForOrgs } from '../jobs/aiAgentImpactRollup';
 import { loadImpactSummary } from '../services/aiAgents/impactQuery';
 import { loadMeasuredImpact } from '../services/aiAgents/impactMeasured';
+import { loadHelpdeskImpact } from '../services/aiAgents/impactHelpdesk';
 import { lastCompleteUtcDay, shiftUtcDay } from '../services/aiAgents/impactRollup';
 import {
   ImpactPartnerNotFoundError,
@@ -2046,6 +2047,39 @@ aiAgentsRoutes.get(
     // caller whose authority we could not establish.
     const permissions = c.get('permissions') as UserPermissions | undefined;
     const data = await loadMeasuredImpact(auth, permissions, query);
+    return c.json({ data });
+  },
+);
+
+/**
+ * AI-run helpdesk loop W01 (#4176, #12384) —
+ * `GET /ai/agents/impact/helpdesk?window=7|30|90[&orgId]`.
+ *
+ * How AI reply drafts ended and how many approval cards ticket-linked runs
+ * raised. Same gate and org rules as `/impact/measured`; a site-restricted
+ * caller gets the band omitted (not a 403) inside `loadHelpdeskImpact`.
+ */
+aiAgentsRoutes.get(
+  '/impact/helpdesk',
+  scopes,
+  requireAiRead,
+  zValidator('query', impactMeasuredQuerySchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const query = c.req.valid('query');
+
+    if (query.orgId !== undefined) {
+      if (!auth.canAccessOrg(query.orgId)) {
+        return c.json({ error: 'Access to this organization denied' }, 403);
+      }
+    } else if (auth.scope === 'system') {
+      return c.json({
+        error: 'org_id_required',
+        message: 'A system-scoped impact query must name one organization.',
+      }, 400);
+    }
+
+    const data = await loadHelpdeskImpact(auth, query);
     return c.json({ data });
   },
 );

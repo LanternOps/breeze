@@ -3678,6 +3678,28 @@
           "insufficientAuthority": "Ihnen fehlt die Berechtigung für Zeiterfassung, um erfasste Technikerminuten zu sehen.",
           "siteRestricted": "Bei standortbeschränktem Zugriff wird der gemessene Vergleich nicht angezeigt, da er über eine gesamte Organisation aggregiert."
         }
+      },
+      "helpdesk": {
+        "title": "Helpdesk-Entwürfe und Freigaben",
+        "loading": "Helpdesk-Entwürfe und Freigaben werden geladen…",
+        "error": "Helpdesk-Entwürfe und Freigaben konnten nicht geladen werden.",
+        "draftsHeading": "KI-Antwortentwürfe nach Typ",
+        "agent": "KI-Agent",
+        "replyClass": "Antworttyp",
+        "acceptance": "Unverändert gesendet",
+        "acceptanceHint": "Anteil der Entwürfe mit Entscheidung eines Technikers, die ohne Änderungen gesendet wurden. Nach Änderungen gesendete Entwürfe werden separat gezählt.",
+        "sentEdited": "Nach Änderungen gesendet",
+        "discarded": "Verworfen",
+        "superseded": "Durch neueren Entwurf ersetzt",
+        "pending": "Noch nicht entschieden",
+        "approvalsHeading": "Freigaben bei Ticket-Läufen",
+        "cardsPerTicket": "Freigaben pro Ticket",
+        "minutesToDecision": "Mediane Minuten bis zur Entscheidung",
+        "expiredUndecided": "Ohne Entscheidung abgelaufen",
+        "agentFallback": "Helpdesk-Agent",
+        "omittedSiteRestricted": "Ausgeblendet, da Ihr Zugriff auf bestimmte Standorte beschränkt ist.",
+        "empty": "Keine KI-Entwürfe oder Ticket-Freigaben in diesem Zeitraum.",
+        "truncated": "Die 100 aktivsten Zeilen werden angezeigt."
       }
     },
     "wispTrust": {
