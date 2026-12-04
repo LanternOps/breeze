@@ -296,9 +296,11 @@ async function readChunk(orgId: string, today: string, afterDeviceId: string | n
       isOsVolume: deviceVolumes.isOsVolume,
       firstRecordedOn: deviceVolumes.firstRecordedOn,
       hasStoredForecast: sql<unknown>`(${deviceVolumes.forecastState} IS NOT NULL)`,
+      // The outer column is written out: in a single-table select Drizzle renders a column
+      // interpolated here as a bare "id" (#9644), which would bind to the inner table.
       recordedDays30: sql<unknown>`(
         SELECT count(*) FROM device_volume_usage_daily h
-        WHERE h.volume_id = ${deviceVolumes.id}
+        WHERE h.volume_id = device_volumes.id
           AND h.sample_day >= ${windowStart}::date AND h.sample_day < ${today}::date
       )`,
     })
