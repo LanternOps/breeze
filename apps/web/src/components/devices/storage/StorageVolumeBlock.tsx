@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { YAxisTickContentProps } from 'recharts';
 import type { DeviceVolumeHistory } from '@breeze/shared';
+import { formatStorage } from './storageSize';
 import { formatNumber } from '@/lib/i18n/format';
-import { formatBytes } from '@/lib/utils';
 import {
   buildChartRows,
   forecastSentence,
@@ -99,7 +99,7 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
           <HardDrive className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="truncate font-medium">{volume.mountPoint}</span>
           <span className="text-muted-foreground">
-            {[volume.fsType, now ? formatBytes(now.capacityBytes, 1) : null].filter(Boolean).join(' · ')}
+            {[volume.fsType, now ? formatStorage(now.capacityBytes) : null].filter(Boolean).join(' · ')}
           </span>
         </div>
         {now && usedPercent !== null && (
@@ -116,13 +116,13 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
             <span data-testid="device-storage-usage" className="whitespace-nowrap text-muted-foreground">
               {now.asOf !== null
                 ? t('deviceStorageCard.usedFreeAsOf', {
-                  used: formatBytes(now.inUseBytes, 1),
-                  free: formatBytes(Math.max(0, now.capacityBytes - now.inUseBytes), 1),
+                  used: formatStorage(now.inUseBytes),
+                  free: formatStorage(Math.max(0, now.capacityBytes - now.inUseBytes)),
                   date: formatDay(now.asOf),
                 })
                 : t('deviceStorageCard.usedFree', {
-                  used: formatBytes(now.inUseBytes, 1),
-                  free: formatBytes(Math.max(0, now.capacityBytes - now.inUseBytes), 1),
+                  used: formatStorage(now.inUseBytes),
+                  free: formatStorage(Math.max(0, now.capacityBytes - now.inUseBytes)),
                 })}
             </span>
           </div>
@@ -142,8 +142,8 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
       {forecast && typeof forecast.needBytes1y === 'number' && typeof forecast.needBytes3y === 'number' && (
         <p data-testid="device-storage-need" className="text-sm text-muted-foreground">
           {t('deviceStorageCard.need', {
-            need1y: formatBytes(forecast.needBytes1y, 1),
-            need3y: formatBytes(forecast.needBytes3y, 1),
+            need1y: formatStorage(forecast.needBytes1y),
+            need3y: formatStorage(forecast.needBytes3y),
           })}
         </p>
       )}

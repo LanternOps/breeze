@@ -107,7 +107,7 @@ const summary: HardwareLifecycleSummary = {
     return {
       forecastsComputedFor: '2026-06-09',
       within90: [drive('a', '2026-06-01'), drive('b', '2026-07-14', { estimated: false })],
-      within180: [drive('c', '2026-10-01')],
+      within180: [drive('c', '2026-10-01', { totalBytes: 1.82 * 2 ** 40, inUseBytes: 1.82 * 2 ** 40, needBytes1y: 14.71 * 2 ** 40, needBytes3y: 14.71 * 2 ** 40 })],
       fastestGrowers: [drive('d', null, { paceBytesPerDay: 0.2 * GiB })],
       totals: { within90: 30, within180: 1, fastestGrowers: 1 },
       gatheringCount: 4,
