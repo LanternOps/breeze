@@ -32,7 +32,10 @@ func (e *linuxEnumerator) ActiveSessions() []SessionInfo {
 		if s.UID == 0 || seen[s.UID] {
 			continue
 		}
-		if s.State != "" && s.State != "active" && s.State != "online" {
+		// Only the session in front of seat0 may run Assist: the broker picks
+		// the consent prompt's renderer machine-wide off Windows, so a
+		// switched-away user's Assist could answer another user's prompt.
+		if s.State != "active" || s.Seat != "seat0" {
 			continue
 		}
 		if s.Display == "" {
