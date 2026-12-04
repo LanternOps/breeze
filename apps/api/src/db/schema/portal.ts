@@ -5,6 +5,7 @@ import { organizations, partners } from './orgs';
 import { devices } from './devices';
 import { users } from './users';
 import { businessCalendarRevisions } from './businessCalendars';
+import type { DeviceLinkSource, RequesterVerification } from '@breeze/shared';
 
 export const ticketStatusEnum = pgEnum('ticket_status', ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed']);
 export const ticketPriorityEnum = pgEnum('ticket_priority', ['low', 'normal', 'high', 'urgent']);
@@ -401,6 +402,21 @@ export const tickets = pgTable('tickets', {
   // Null for a machine principal (AI on approval, Partner API); the audit row
   // carries the full actor identity.
   mergedByUserId: uuid('merged_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  // AI-run helpdesk loop W03 (W00 C5): how device_id was chosen and how the
+  // requester was identified (2027-02-06-100300-ticket-link-provenance.sql).
+  // SQL-only: tickets_device_link_source_chk, tickets_requester_verification_chk,
+  // tickets_device_link_needs_device_chk, tickets_device_link_confirmed_at_chk,
+  // and the BEFORE INSERT OR UPDATE trigger breeze_tickets_link_provenance,
+  // which clears a confirmation and downgrades a trusted source when the
+  // device changes without a restamp, refuses a verified requester value on
+  // UPDATE, and demotes one when the requester person changes. Writers stamp
+  // these through services/ticketLinkProvenance.ts; confirmations are written
+  // only by services/ticketDeviceConfirm.ts.
+  deviceLinkSource: text('device_link_source').$type<DeviceLinkSource>(),
+  // FK tickets_device_link_confirmed_by_fk (ON DELETE SET NULL).
+  deviceLinkConfirmedBy: uuid('device_link_confirmed_by').references(() => users.id, { onDelete: 'set null' }),
+  deviceLinkConfirmedAt: timestamp('device_link_confirmed_at', { withTimezone: true }),
+  requesterVerification: text('requester_verification').$type<RequesterVerification>(),
 }, (table) => ({
   mergedIntoOrgFk: foreignKey({
     columns: [table.mergedIntoTicketId, table.orgId],
