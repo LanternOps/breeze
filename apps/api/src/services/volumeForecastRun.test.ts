@@ -7,6 +7,7 @@ import {
   FORECAST_DEVICE_CHUNK,
   selectForecastVolumes,
   toStoredForecast,
+  volumeForecastBasis,
   type CatalogVolume,
 } from './volumeForecastRun';
 
@@ -138,5 +139,39 @@ describe('toStoredForecast', () => {
   it('CLEARED_FORECAST nulls all nine columns', () => {
     expect(Object.keys(CLEARED_FORECAST).sort()).toEqual(Object.keys(toStoredForecast(base, { totalBytes: 1, freeBytes: 1 }, '2026-12-03')).sort());
     expect(Object.values(CLEARED_FORECAST).every((v) => v === null)).toBe(true);
+  });
+});
+
+describe('volumeForecastBasis (the device page\'s recorded input and current size)', () => {
+  const T = '2026-12-03';
+  const row = (day: unknown, totalBytes: unknown = 100, freeBytes: unknown = 40) => ({ day, totalBytes, freeBytes });
+
+  it('current is the matched device_disks size when there is one', () => {
+    const r = volumeForecastBasis([row('2026-12-02'), row(T, 100, 30)], { totalBytes: 200, freeBytes: 90 }, T);
+    expect(r.current).toEqual({ totalBytes: 200, freeBytes: 90 });
+  });
+
+  it('else the latest row, today\'s included, whatever order the rows come in', () => {
+    const r = volumeForecastBasis([row(T, 100, 30), row('2026-12-02', 100, 35)], undefined, T);
+    expect(r.current).toEqual({ totalBytes: 100, freeBytes: 30 });
+  });
+
+  it('else zero', () => {
+    expect(volumeForecastBasis([], undefined, T)).toEqual({ recorded: [], current: { totalBytes: 0, freeBytes: 0 } });
+  });
+
+  it('records completed days inside the lookback only, ascending', () => {
+    const r = volumeForecastBasis([row(T), row('2026-12-01'), row('2026-09-04'), row('2026-09-03')], undefined, T);
+    expect(r.recorded.map((x) => x.day)).toEqual(['2026-09-04', '2026-12-01']);
+  });
+
+  it.each([
+    ['a Date day', row(new Date('2026-12-01T00:00:00Z'))],
+    ['a malformed day', row('2026-12-1')],
+    ['bigint bytes as a string', row('2026-12-01', '100')],
+    ['non-finite free bytes', row('2026-12-01', 100, Number.NaN)],
+    ['null total bytes', row('2026-12-01', null)],
+  ])('throws on %s', (_what, bad) => {
+    expect(() => volumeForecastBasis([row('2026-12-02'), bad], undefined, T)).toThrow(TypeError);
   });
 });
