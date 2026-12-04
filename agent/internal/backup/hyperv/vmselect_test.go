@@ -102,7 +102,8 @@ func TestExportVMWith_BindsEveryStepToResolvedID(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ps := &fakePS{outputs: tc.outputs}
-			id, warnings, err := exportVMWith(context.Background(), ps.runCtx, "web*", `D:\Exp\it's`, tc.consistency)
+			id, left, err := exportVMWith(context.Background(), ps.runCtx, "web*", `D:\Exp\it's`, tc.consistency)
+			warnings := left.Warnings()
 			if err != nil {
 				t.Fatalf("exportVMWith: %v", err)
 			}
@@ -153,7 +154,8 @@ func TestExportVMWith_CrashConsistencyFollowsVMState(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.state, func(t *testing.T) {
 			ps := &fakePS{outputs: []string{testVMID, "noise\r\n" + tc.state + "\r\n"}}
-			id, warnings, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash")
+			id, left, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash")
+			warnings := left.Warnings()
 			if err != nil {
 				t.Fatalf("exportVMWith(%s): %v", tc.state, err)
 			}
@@ -261,7 +263,8 @@ func TestExportVMWith_CrashRestartFailureAfterExportIsAWarning(t *testing.T) {
 		outputs: []string{testVMID, "Running"},
 		errs:    []error{nil, nil, nil, nil, errors.New("start refused")},
 	}
-	_, warnings, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash")
+	_, left, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash")
+	warnings := left.Warnings()
 	if err != nil {
 		t.Fatalf("exportVMWith: %v", err)
 	}
@@ -629,5 +632,64 @@ func TestNewRestoreDirName(t *testing.T) {
 	b, _ := newRestoreDirName("web")
 	if a == b || !isSafePathElement(a) || !strings.HasPrefix(a, "breeze-restore-web-") {
 		t.Fatalf("newRestoreDirName: %q %q", a, b)
+	}
+}
+
+// A stopped export that could not stop its VMMS job, or could not start the
+// VM it saved, must say so in a form the caller can find (#13126): a caller
+// reporting the stop in its own words would otherwise drop it.
+func TestExportVMWith_CancelledExportReportsWhatItLeftBehind(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ps := &fakePS{outputs: []string{testVMID, "Running"}}
+	ps.onRun = func(i int, _ context.Context) (string, error) {
+		switch i {
+		case 3: // Export-VM
+			cancel()
+			return "", context.Canceled
+		case 4: // job stop
+			return "", errors.New("Invoke-CimMethod : Access is denied.")
+		case 5: // Start-VM
+			return "", errors.New("start refused")
+		}
+		return ps.canned(i)
+	}
+
+	_, _, err := exportVMWith(ctx, ps.runCtx, "web", `D:\Exp`, "crash")
+
+	left, ok := errors.AsType[*ExportLeftBehind](err)
+	if !ok {
+		t.Fatalf("err = %v, want it to carry an *ExportLeftBehind", err)
+	}
+	if left.JobStopErr == nil || left.RestartErr == nil || left.VMName != "web" {
+		t.Fatalf("left = %+v, want the job stop and restart failures of VM web", left)
+	}
+	for _, want := range []string{"still in the Saved state", "start it in Hyper-V Manager", "may still be running"} {
+		if !strings.Contains(left.Notice(), want) {
+			t.Errorf("notice %q does not say %q", left.Notice(), want)
+		}
+	}
+	if strings.Contains(left.Notice(), "Access is denied") || strings.Contains(left.Notice(), "start refused") {
+		t.Errorf("notice %q quotes the raw PowerShell error", left.Notice())
+	}
+	// The technical detail stays in the error.
+	for _, want := range []string{"additionally failed to stop the Hyper-V export job", "additionally failed to restart VM", "start refused"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not contain %q", err, want)
+		}
+	}
+}
+
+func TestExportVMWith_FailedPausedExportReportsLeftSaved(t *testing.T) {
+	ps := &fakePS{outputs: []string{testVMID, "Paused"}, errs: []error{nil, nil, nil, errors.New("disk full")}}
+
+	_, _, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash")
+
+	left, ok := errors.AsType[*ExportLeftBehind](err)
+	if !ok || !left.PausedLeftSaved {
+		t.Fatalf("err = %v, want an *ExportLeftBehind with PausedLeftSaved", err)
+	}
+	if !strings.Contains(left.Notice(), "left in the Saved state") {
+		t.Fatalf("notice %q does not say the VM was left Saved", left.Notice())
 	}
 }

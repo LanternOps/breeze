@@ -75,8 +75,9 @@ type crashExportPlan struct {
 	// restart runs Start-VM after the export (or after a failed export) to
 	// return a saved VM to the Running state it was found in.
 	restart bool
-	// warning, when set, is reported once the export succeeds.
-	warning string
+	// leftSaved: the VM was Paused and save leaves it Saved, which is
+	// reported whether or not the export succeeds (ExportLeftBehind).
+	leftSaved bool
 }
 
 // planCrashExport maps a VM's power state (a Microsoft.HyperV.PowerShell.VMState
@@ -95,17 +96,16 @@ func planCrashExport(vmName, state string) (crashExportPlan, error) {
 		// Start-VM would resume the guest, which a VM paused by its operator
 		// must not do behind their back; Saved keeps it frozen until they
 		// start it.
-		return crashExportPlan{
-			save:    true,
-			warning: fmt.Sprintf("VM %q was Paused; it was saved for the crash-consistent export and left in the Saved state (Start-VM resumes it)", vmName),
-		}, nil
+		return crashExportPlan{save: true, leftSaved: true}, nil
 	default:
 		return crashExportPlan{}, fmt.Errorf("cannot take a crash-consistent backup of VM %q in state %q; retry when it is Running, Off, Saved or Paused", vmName, state)
 	}
 }
 
 // exportVMWith resolves vmName once and runs save/export/start against that
-// VM's ID only. It returns the VM ID and any non-fatal warnings.
+// VM's ID only. It returns the VM ID and, after a successful export, what it
+// left behind for the customer to act on (nil when nothing); after a failed
+// one that is wrapped into the error instead.
 //
 // Export-VM runs under ctx alone; every other step is bounded by
 // psStepTimeout. When ctx is cancelled during the export, VMMS's export job
@@ -113,7 +113,7 @@ func planCrashExport(vmName, state string) (crashExportPlan, error) {
 // the cancellation does not reach; the returned error wraps ctx's cause.
 // Save-VM and Start-VM are never killed mid-way either: VMMS finishes them
 // regardless, and a half-observed save would leave the VM down.
-func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, consistencyType string) (string, []string, error) {
+func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, consistencyType string) (string, *ExportLeftBehind, error) {
 	step := func(script string) (string, error) { return run(ctx, script, psStepTimeout) }
 	// uncancelled runs a step that must finish even after ctx is cancelled.
 	uncancelled := func(script string) (string, error) {
@@ -147,7 +147,9 @@ func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, 
 			return id, nil, fmt.Errorf("failed to save VM state: %w", err)
 		}
 	}
+	left := &ExportLeftBehind{VMName: vmName, PausedLeftSaved: plan.leftSaved}
 	if _, err := run(ctx, sel+" | Export-VM -Path "+psQuote(exportPath), 0); err != nil {
+		left.afterFailedExport = true
 		if ctx.Err() != nil {
 			// The client was killed, not the VMMS job: stop it before the
 			// caller removes the export directory under it.
@@ -158,32 +160,32 @@ func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, 
 			if buildErr == nil {
 				_, buildErr = uncancelled(stop)
 			}
-			if buildErr != nil {
-				err = fmt.Errorf("%w; additionally failed to stop the Hyper-V export job of VM %q: %v", err, vmName, buildErr)
-			}
+			left.JobStopErr = buildErr
 		}
 		// A Running VM was saved by this backup: bring it back even though the
 		// export failed, or the backup leaves it down.
 		if plan.restart {
 			if _, startErr := uncancelled(sel + " | Start-VM"); startErr != nil {
-				return id, nil, fmt.Errorf("%w; additionally failed to restart VM %q after the failed export: %v", err, vmName, startErr)
+				left.RestartErr = startErr
 			}
-		} else if plan.warning != "" {
-			// The VM's state was still changed (Paused → Saved); say so.
-			return id, nil, fmt.Errorf("%w; %s", err, plan.warning)
+		}
+		// What was left behind (a job still running, a VM still Saved) travels
+		// typed with the error, so a caller that words the failure itself
+		// can still report it.
+		if left.any() {
+			return id, nil, fmt.Errorf("%w; %w", err, left)
 		}
 		return id, nil, err
 	}
-	var warnings []string
 	if plan.restart {
 		if _, err := uncancelled(sel + " | Start-VM"); err != nil {
-			warnings = append(warnings, fmt.Sprintf("failed to restart VM %q after export: %s", vmName, err.Error()))
+			left.RestartErr = err
 		}
 	}
-	if plan.warning != "" {
-		warnings = append(warnings, plan.warning)
+	if !left.any() {
+		return id, nil, nil
 	}
-	return id, warnings, nil
+	return id, left, nil
 }
 
 // buildCheckpointScript returns a script that creates, deletes or applies a

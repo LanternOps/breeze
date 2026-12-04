@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -142,6 +143,19 @@ func hypervStoppedResult(parent, guardCtx context.Context, stoppedMsg string) (b
 		return fail(stoppedMsg), true
 	}
 	return backupipc.BackupCommandResult{}, false
+}
+
+// appendHypervNotice adds notice (whole sentences) to msg as further
+// sentences on the same line, so the failure keeps its category. An empty
+// notice leaves msg as it is.
+func appendHypervNotice(msg, notice string) string {
+	if notice == "" {
+		return msg
+	}
+	if !strings.HasSuffix(msg, ".") {
+		msg += "."
+	}
+	return msg + " " + notice
 }
 
 // finishHypervStaging runs stops (the guard, the heartbeat) and then removes

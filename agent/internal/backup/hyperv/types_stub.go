@@ -58,6 +58,10 @@ type BackupResult struct {
 	DurationMs      int64    `json:"durationMs"`
 	RCTReference    string   `json:"rctReference,omitempty"`
 	Warnings        []string `json:"warnings,omitempty"`
+	// LeftBehind is what the export left on the host for the customer to act
+	// on (a VM it could not start again, a Paused VM left Saved); nil when
+	// nothing. Warnings carries the same in its own words.
+	LeftBehind *ExportLeftBehind `json:"-"`
 }
 
 // RestoreResult holds the outcome of a Hyper-V VM import.

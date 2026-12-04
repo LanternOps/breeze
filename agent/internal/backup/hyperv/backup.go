@@ -57,10 +57,11 @@ func ExportVM(ctx context.Context, vmName, exportPath, consistencyType string) (
 	// Resolve the VM by exact name once (refusing ambiguous names) and run
 	// every step against that VM's ID.
 	slog.Info("hyperv: exporting VM", "vm", vmName, "path", exportPath, "consistency", consistencyType)
-	vmID, warnings, err := exportVMWith(ctx, runPSContext, vmName, exportPath, consistencyType)
+	vmID, left, err := exportVMWith(ctx, runPSContext, vmName, exportPath, consistencyType)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrExportFailed, err)
 	}
+	warnings := left.Warnings()
 	for _, w := range warnings {
 		slog.Warn("hyperv: " + w)
 	}
@@ -82,6 +83,7 @@ func ExportVM(ctx context.Context, vmName, exportPath, consistencyType string) (
 		VHDCount:        vhdCount,
 		DurationMs:      duration,
 		Warnings:        warnings,
+		LeftBehind:      left,
 	}, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -294,15 +295,26 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 	guardCtx, stopGuard := watchStagingSpace(ctx, stagingDir, operation, est.Bytes, hypervStagingRemedyAgentYAML)
 	defer func() { finishHypervStaging(&res, stagingDir, stopGuard, stopHeartbeat) }()
 	// stopped maps a failure after the guard or the caller cancelled the run
-	// to the message that names why.
-	stopped := func() (backupipc.BackupCommandResult, bool) {
-		return hypervStoppedResult(ctx, guardCtx,
+	// to the message that names why, keeping what the export left behind on
+	// the host (a VM still Saved, an export job still running): that message
+	// replaces err, which is logged.
+	stopped := func(err error, left *hyperv.ExportLeftBehind) (backupipc.BackupCommandResult, bool) {
+		r, ok := hypervStoppedResult(ctx, guardCtx,
 			fmt.Sprintf("backup stopped: the Hyper-V export of VM %q was cancelled; the partial export was removed", p.VMName))
+		if !ok {
+			return r, false
+		}
+		slog.Warn("hyperv: backup stopped", "vm", p.VMName, "error", err.Error())
+		if l, found := errors.AsType[*hyperv.ExportLeftBehind](err); found {
+			left = l
+		}
+		r.Stderr = appendHypervNotice(r.Stderr, left.Notice())
+		return r, true
 	}
 
 	result, err := exportHypervVM(guardCtx, p.VMName, stagingDir, p.ConsistencyType)
 	if err != nil {
-		if r, ok := stopped(); ok {
+		if r, ok := stopped(err, nil); ok {
 			return r
 		}
 		return fail(err.Error())
@@ -352,7 +364,7 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 		return nil
 	})
 	if err != nil {
-		if r, ok := stopped(); ok {
+		if r, ok := stopped(err, result.LeftBehind); ok {
 			return r
 		}
 		return fail("failed to upload Hyper-V export: " + err.Error())
@@ -459,6 +471,9 @@ func execHypervRestore(ctx context.Context, payload json.RawMessage, mgr *backup
 	// starting.
 	if r, ok := hypervStoppedResult(ctx, guardCtx,
 		fmt.Sprintf("backup stopped: the Hyper-V restore of snapshot %q was cancelled; the partial download was removed", manifest.ID)); ok {
+		if err != nil {
+			slog.Warn("hyperv: restore stopped", "snapshotId", manifest.ID, "error", err.Error())
+		}
 		return r
 	}
 	if err != nil {
