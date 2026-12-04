@@ -141,9 +141,9 @@ func TestRankHypervStagingCandidates(t *testing.T) {
 			want: []string{"C"},
 		},
 		{
-			name: "the VM's own volume is preferred even when it is the system volume",
+			name: "the system volume is last even when it holds the VM",
 			vols: []fakeStagingVolume{{name: "C", free: 900 * gib, total: tib, system: true}, {name: "D", free: 900 * gib, total: tib}},
-			vmOn: "C", want: []string{"C", "D"},
+			vmOn: "C", want: []string{"D", "C"},
 		},
 		{
 			// 160 GiB free holds 40 GiB + 102.4 GiB (10%) on a data volume but
@@ -313,5 +313,19 @@ func TestChooseDefaultHypervStaging_RestoreRefusesWhenTheImportVolumeIsTooSmall(
 		Extra: []hypervSpaceNeed{{dir: importDir, bytes: 40 * gib, what: "40.0 GiB Import-VM copy"}}})
 	if err == nil || !strings.Contains(err.Error(), importDir) || !strings.HasPrefix(err.Error(), hypervStagingLowToken+": not enough free space") {
 		t.Fatalf("err = %v, want W01's shortfall refusal naming the import destination", err)
+	}
+}
+
+// The VM's own volume is preferred only when it is a data volume: staging on
+// the system drive is the last resort even when the VM's disks live there
+// (lab, nested Hyper-V host: a VM on C: staged on C: though a data volume
+// had room).
+func TestHypervStagingTier_SystemVolumeIsLastEvenWhenItHoldsTheVM(t *testing.T) {
+	vmOnSystem := hypervStagingCandidate{Root: `C:\`, System: true, Preferred: true}
+	data := hypervStagingCandidate{Root: `D:\`}
+	vmOnData := hypervStagingCandidate{Root: `E:\`, Preferred: true}
+	if !(hypervStagingTier(vmOnData) < hypervStagingTier(data) && hypervStagingTier(data) < hypervStagingTier(vmOnSystem)) {
+		t.Fatalf("tiers: VM's data volume %d, other data volume %d, system volume holding the VM %d; want strictly increasing",
+			hypervStagingTier(vmOnData), hypervStagingTier(data), hypervStagingTier(vmOnSystem))
 	}
 }

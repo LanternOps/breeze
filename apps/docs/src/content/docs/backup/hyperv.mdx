@@ -69,9 +69,9 @@ Every Hyper-V backup writes the whole VM to a staging folder on the host with `E
 
 **When `agent.yaml` sets no staging folder**, Breeze picks a volume for each VM, from the host's local fixed drives (never removable or network drives). It takes the first of these that passes the space check below:
 
-1. the volume holding the VM's virtual hard disks,
+1. the data volume holding the VM's virtual hard disks,
 2. otherwise the other data volume with the most free space,
-3. otherwise the system drive.
+3. otherwise the system drive, even when the VM's disks are on it.
 
 On a data volume the staging folder is `Breeze\backup-staging` at the root of the volume (for example `D:\Breeze\backup-staging`); on the system drive it is `C:\ProgramData\Breeze\backup-staging`. Breeze creates it so that only SYSTEM and Administrators can open it: local users cannot read the exported disks. If a `Breeze` folder already exists at the root of a data volume and anyone else can change it, or it is a junction or link, Breeze does not stage there: it uses the next volume and the job records a warning naming the folder. If Breeze cannot estimate the VM's size, it never picks the system drive: it uses the VM's own data volume, or the data volume with the most free space, and the job records a warning.
 

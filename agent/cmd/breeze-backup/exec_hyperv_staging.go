@@ -144,16 +144,18 @@ func evaluateHypervStagingCandidates(need hypervStagingNeed) ([]hypervStagingCan
 	return cands, nil
 }
 
-// hypervStagingTier orders candidates: the VM's own volumes, then other
-// non-system volumes, then the system volume.
+// hypervStagingTier orders candidates: the VM's own data volumes, then other
+// data volumes, then the system volume. The system volume is last even when
+// it holds the VM's disks: keeping a full copy of a VM off the system drive
+// is the point of the default.
 func hypervStagingTier(c hypervStagingCandidate) int {
 	switch {
+	case c.System:
+		return 2
 	case c.Preferred:
 		return 0
-	case !c.System:
-		return 1
 	default:
-		return 2
+		return 1
 	}
 }
 
