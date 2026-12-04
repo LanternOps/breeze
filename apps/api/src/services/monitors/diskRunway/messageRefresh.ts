@@ -9,7 +9,10 @@
  * still fires (`breaching`) or holds (`unknown`) WITH a projected date, and
  * whose stored `forecast_computed_for` or `projected_full_on` differs from what
  * the alert's context recorded, the message is rendered again from the same
- * template and those two context fields are updated.
+ * template and those two context fields are updated. Only those two: every
+ * other template value (`ruleName`, `mountPoint`, `deviceName`, `withinDays`)
+ * stays as the alert opened with, matching its title; the `disk_runway`
+ * template references no other forecast value.
  *
  * Text only. No new row, no status, severity, title, `triggered_at`,
  * acknowledgement, suppression or episode change, and nothing outbound: no
@@ -59,8 +62,10 @@ export function diskRunwayMessageRefresh(subject: SubjectEvidence, alertContext:
 /**
  * Refresh the message of each open alert of `ruleId` on `deviceId` whose
  * volume's forecast moved. `subjects` is this pass's evidence before the
- * maintenance filter (a maintenance window opens nothing, and neither does
- * this). Returns the ids of the alerts it rewrote. The caller holds a context.
+ * maintenance filter, so a maintenance window does not block the refresh (it
+ * rewrites text only and opens nothing). Returns the ids of the alerts it
+ * rewrote; a lost compare (resolved or already refreshed since the read) is
+ * not one. The caller holds a context.
  */
 export async function refreshOpenDiskRunwayAlertMessages(input: {
   ruleId: string;

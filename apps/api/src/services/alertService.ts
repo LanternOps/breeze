@@ -1592,8 +1592,10 @@ async function evaluateRuleForDevice(input: {
       }
       // #13177 — an open disk_runway alert's dated message follows the stored
       // forecast. Text only, nothing outbound; from the unfiltered evidence, so
-      // a maintenance window does not block it (it opens nothing). A failure
-      // fails this rule, so the nightly job counts the device and retries.
+      // a maintenance window does not block it (it opens nothing). Inside the
+      // rule's transaction on purpose: a failure fails this rule (rolling back
+      // its opens and recoveries with it), so the nightly job counts the
+      // device and its retry repeats the whole rule.
       if (monitor?.kind === 'disk_runway') {
         await refreshOpenDiskRunwayAlertMessages({
           ruleId: rule.id, deviceId, messageTemplate: template.messageTemplate, subjects: evidence.subjects,

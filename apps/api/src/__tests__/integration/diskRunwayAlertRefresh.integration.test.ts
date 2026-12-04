@@ -40,6 +40,8 @@ import {
 import { compileMonitorInTx } from '../../services/monitors/monitorCompiler';
 import { getRedis } from '../../services/redis';
 import { evaluateDiskRunwayAlertsForOrg } from '../../services/monitors/diskRunway/orgSweep';
+import { refreshOpenDiskRunwayAlertMessages } from '../../services/monitors/diskRunway/messageRefresh';
+import { diskRunwayKind } from '../../services/monitors/kinds/diskRunway';
 import { addDays } from '../../services/volumeForecast';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 
@@ -193,7 +195,8 @@ describe('an open disk_runway alert follows the nightly forecast (#13177)', () =
     const after = rows[0]!.row;
     expect(after.id).toBe(opened.row.id);
     expect(after.message).toBe(message(t, NEXT, '2027-03-26'));
-    expect(after.context).toMatchObject({ computedFor: NEXT, projectedFullOn: '2027-03-26' });
+    // Exactly the two forecast fields moved; every other context key is as it opened.
+    expect(after.context).toEqual({ ...(opened.row.context as object), computedFor: NEXT, projectedFullOn: '2027-03-26' });
     expect(after.context).not.toHaveProperty('_subjectDispatch');
     expect(after.title).toBe(opened.row.title);
     expect(after.triggeredAt).toEqual(opened.row.triggeredAt);
@@ -215,6 +218,69 @@ describe('an open disk_runway alert follows the nightly forecast (#13177)', () =
     expect(after!.row).toMatchObject({
       id: opened.row.id, status: 'acknowledged', acknowledgedAt: ackAt, message: message(t, NEXT, '2027-03-20'),
     });
+    expectNothingOutbound();
+  });
+
+  it('a suppressed alert is refreshed and stays suppressed', async () => {
+    const { t, orgId, volumeId, opened } = await openOne();
+    await system(() => db.update(alerts).set({ status: 'suppressed' }).where(eq(alerts.id, opened.row.id)));
+
+    await setForecast(volumeId, { computedFor: NEXT, inDays: 17 });
+    await nightly(orgId, NEXT);
+    const [after] = await runwayAlerts(orgId);
+    expect(after!.row).toMatchObject({ id: opened.row.id, status: 'suppressed', message: message(t, NEXT, '2027-03-19') });
+    expectNothingOutbound();
+  });
+
+  it('of two open volumes only the one whose forecast moved is rewritten', async () => {
+    const t = await seedTenant();
+    const orgId = t.orgIds[0];
+    const deviceId = await seedDevice(orgId, t.siteIds[0], 'SRV-FILE01');
+    const d = await seedVolume(deviceId, orgId, 'D:', { inDays: 21 });
+    await seedVolume(deviceId, orgId, 'E:', { inDays: 14 });
+    expect((await nightly(orgId)).alertIds).toHaveLength(2);
+    const before = new Map((await runwayAlerts(orgId)).map((a) => [a.row.subjectKey, a]));
+    publishEventMock.mockClear();
+    correlationMock.mockClear();
+
+    // E: is not recomputed tonight (its row still says TODAY); D: moved.
+    await setForecast(d, { computedFor: NEXT, inDays: 22 });
+    await nightly(orgId, NEXT);
+    const after = new Map((await runwayAlerts(orgId)).map((a) => [a.row.subjectKey, a]));
+    const dKey = normalizeScanPath('windows', 'D:');
+    const eKey = normalizeScanPath('windows', 'E:');
+    expect(after.get(dKey)!.row.message).toBe(message(t, NEXT, '2027-03-24'));
+    expect(after.get(dKey)!.feedXid).not.toBe(before.get(dKey)!.feedXid);
+    expect(after.get(eKey)!.row.message).toBe(before.get(eKey)!.row.message);
+    expect(after.get(eKey)!.feedXid).toBe(before.get(eKey)!.feedXid);
+    expectNothingOutbound();
+  });
+
+  it('a staged outbox envelope on the row survives a refresh untouched', async () => {
+    const { t, deviceId, opened } = await openOne();
+    // An envelope still waiting for the drain (the refresh must never rewrite or drop it).
+    const envelope = { eventId: randomUUID(), eventType: 'alert.triggered', payload: { marker: 'staged' } };
+    await system(() => db.update(alerts)
+      .set({ context: sql`${alerts.context} || jsonb_build_object('_subjectDispatch', ${JSON.stringify(envelope)}::jsonb)` })
+      .where(eq(alerts.id, opened.row.id)));
+    const [staged] = await runwayAlerts(opened.row.orgId);
+
+    const subjectKey = opened.row.subjectKey!;
+    const refreshed = await system(() => refreshOpenDiskRunwayAlertMessages({
+      ruleId: opened.row.ruleId!, deviceId, messageTemplate: diskRunwayKind.messageTemplate,
+      subjects: [{
+        subjectKey, status: 'breaching', description: 'x',
+        context: { source: 'disk_runway', subjectKey, computedFor: NEXT, projectedFullOn: '2027-03-23' },
+      }],
+    }));
+    expect(refreshed).toEqual([opened.row.id]);
+    const [after] = await runwayAlerts(opened.row.orgId);
+    expect(after!.row.context).toEqual({
+      ...(staged!.row.context as object), computedFor: NEXT, projectedFullOn: '2027-03-23',
+    });
+    expect((after!.row.context as Record<string, unknown>)._subjectDispatch).toEqual(envelope);
+    expect(after!.row.message).toBe(message(t, NEXT, '2027-03-23'));
+    // Called directly: the pass's drain never ran, so nothing was published.
     expectNothingOutbound();
   });
 
@@ -294,7 +360,7 @@ describe('an open disk_runway alert follows the nightly forecast (#13177)', () =
   });
 
   it('a maintenance window does not block the refresh', async () => {
-    const { t, orgId, volumeId, opened } = await openOne();
+    const { t, orgId, deviceId, volumeId, opened } = await openOne();
     await system(async () => {
       const [policy] = await db.insert(configurationPolicies)
         .values({ orgId, name: `Maintenance ${randomUUID().slice(0, 8)}`, status: 'active' }).returning();
@@ -309,9 +375,12 @@ describe('an open disk_runway alert follows the nightly forecast (#13177)', () =
     });
 
     await setForecast(volumeId, { computedFor: NEXT, inDays: 19 });
-    await nightly(orgId, NEXT);
-    const [after] = await runwayAlerts(orgId);
-    expect(after!.row).toMatchObject({ id: opened.row.id, status: 'active', message: message(t, NEXT, '2027-03-21') });
+    // Control: the window is in force, so a volume that newly breaches opens nothing.
+    await seedVolume(deviceId, orgId, 'F:', { computedFor: NEXT, inDays: 5 });
+    expect((await nightly(orgId, NEXT)).alertIds).toEqual([]);
+    const rows = await runwayAlerts(orgId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.row).toMatchObject({ id: opened.row.id, status: 'active', message: message(t, NEXT, '2027-03-21') });
     expectNothingOutbound();
   });
 });
