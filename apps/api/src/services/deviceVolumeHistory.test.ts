@@ -102,6 +102,13 @@ describe('selectRecordableVolumes', () => {
     ['a 256-character mount point', { mountPoint: `/${'m'.repeat(255)}` }],
     ['a 51-character fsType', { fsType: 'f'.repeat(51) }],
     ['a 256-character backing device', { device: `/dev/${'d'.repeat(251)}` }],
+    // Past Number.MAX_SAFE_INTEGER bytes (and near bigint's range): one such
+    // volume must not fail the whole device's insert.
+    ['totalGb beyond any real disk', { totalGb: 1e10, usedGb: 1, freeGb: 1 }],
+    // Postgres refuses NUL in text; same reason.
+    ['a NUL in the mount point', { mountPoint: '/bad\u0000x' }],
+    ['a NUL in fsType', { fsType: 'ext\u00004' }],
+    ['a NUL in the backing device', { device: '/dev/\u0000sda' }],
   ];
   it.each(badCases)('skips a volume with unusable numbers or fields: %s', (_label, bad) => {
     const { mountPoint = '/bad', ...rest } = bad;

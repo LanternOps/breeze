@@ -76,6 +76,29 @@ const historyOf = (deviceId: string) => admin<HistoryRow>(sql`
          total_bytes::text, used_bytes::text, free_bytes::text
   FROM device_volume_usage_daily WHERE device_id = ${deviceId}::uuid ORDER BY volume_id, sample_day`);
 
+/**
+ * Hold `table` in SHARE ROW EXCLUSIVE (reads pass, writes queue) until two
+ * writers are queued on it, then release. Fails if they never both arrive.
+ */
+async function whenBothWaitOn<T>(table: string, start: () => Promise<T>): Promise<T> {
+  let started: Promise<T> | undefined;
+  await getTestDb().transaction(async (tx) => {
+    await tx.execute(sql.raw(`LOCK TABLE ${table} IN SHARE ROW EXCLUSIVE MODE`));
+    started = start();
+    started.catch(() => {}); // surfaced by the caller's await below
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const [row] = await admin<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+        WHERE c.relname = ${table} AND NOT l.granted`);
+      if (row!.n >= 2) break;
+      if (Date.now() > deadline) throw new Error(`only ${row!.n} of 2 writers queued on ${table}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  });
+  return started!;
+}
+
 /** Seed `count` catalog rows last recorded on `lastDay` (the first `staleCount` on `staleDay`). */
 async function seedCatalog(f: Fixture, count: number, lastDay: string, stale?: { count: number; day: string }) {
   for (let i = 0; i < count; i++) {
@@ -197,8 +220,11 @@ describe('recordDeviceVolumeUsage (real PostgreSQL)', () => {
     await record(f, [disk('C:\\')], at(DAY, '09:00'));
     const report = [disk('C:\\'), disk('D:\\')];
     const now = at(addDays(DAY, 1), '09:00');
-    const results = await Promise.all([record(f, report, now), record(f, report, now)]);
-    expect(results.reduce((sum, r) => sum + r.recorded, 0)).toBe(2);
+    // Both writers read the catalog, then queue on their catalog insert until
+    // both are waiting, so they provably race every write that follows.
+    const results = await whenBothWaitOn('device_volumes', () =>
+      Promise.all([record(f, report, now), record(f, report, now)]));
+    expect(results.map((r) => r.recorded).sort()).toEqual([0, 2]);
 
     const catalog = await catalogOf(f.device.id);
     expect(catalog).toHaveLength(2);
@@ -240,6 +266,34 @@ describe('recordDeviceVolumeUsage (real PostgreSQL)', () => {
     expect(history.filter((row) => row.volume_id === stale.id)).toEqual([]);
     const z = catalog.find((row) => row.mount_point === 'Z:\\')!;
     expect(history).toEqual([expect.objectContaining({ volume_id: z.id, sample_day: DAY })]);
+  });
+
+  runDb('a part-full catalog admits the OS volume first', async () => {
+    const f = await fixture();
+    await seedCatalog(f, MAX_CATALOG_VOLUMES_PER_DEVICE - 1, DAY);
+    await expect(record(f, [disk('Z:\\'), disk('Y:\\', { isOsVolume: true })], at(DAY, '12:00')))
+      .resolves.toEqual({ recorded: 1, catalogFull: true });
+    const catalog = await catalogOf(f.device.id);
+    expect(catalog).toHaveLength(MAX_CATALOG_VOLUMES_PER_DEVICE);
+    expect(catalog.map((row) => row.mount_point)).toContain('Y:\\');
+    expect(catalog.map((row) => row.mount_point)).not.toContain('Z:\\');
+  });
+
+  runDb('a full catalog warns once per device per UTC day, not on every report', async () => {
+    const f = await fixture();
+    await seedCatalog(f, MAX_CATALOG_VOLUMES_PER_DEVICE, DAY);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const fullWarnings = () => warn.mock.calls.filter((call) => String(call[0]).includes('catalog full')
+        && String(call[0]).includes(f.device.id)).length;
+      await record(f, [disk('Z:\\')], at(DAY, '12:00'));
+      await record(f, [disk('Z:\\')], at(DAY, '12:15'));
+      expect(fullWarnings()).toBe(1);
+      await record(f, [disk('Z:\\')], at(addDays(DAY, 1), '00:15'));
+      expect(fullWarnings()).toBe(2);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   runDb('a volume unseen for 30 days or less is never dropped', async () => {
@@ -441,6 +495,11 @@ describe('PUT /agents/:id/disks records volume history (real PostgreSQL)', () =>
     // The logged message is the safe one, never the query and its parameters.
     expect(logged.some((line) => line.includes('[DeviceVolumeHistory]') && /insert into/i.test(line))).toBe(false);
     expect(captureException).toHaveBeenCalledTimes(1);
+    // Only allowlisted tags reach Sentry; a fixed fingerprint groups the site.
+    expect(captureException).toHaveBeenCalledWith(
+      expect.anything(), undefined, { org_id: f.orgId },
+      { fingerprint: ['device-volume-history', 'record-failed'] },
+    );
   });
 
   runDb('the request after a failed history write works normally', async () => {

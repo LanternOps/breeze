@@ -28,6 +28,21 @@ const MAX_BACKING_DEVICE_LENGTH = 255;
 const CATALOG_EVICT_AFTER_DAYS = 30;
 const DAY_MS = 86_400_000;
 
+// A full catalog with a volume that keeps reporting would otherwise warn on
+// every report (~96 a day). Warn once per device per UTC day per process.
+const catalogFullWarnedOn = new Map<string, string>();
+const MAX_CATALOG_FULL_WARNINGS_TRACKED = 10_000;
+
+function warnCatalogFull(deviceId: string, today: string, skipped: number): void {
+  if (catalogFullWarnedOn.get(deviceId) === today) return;
+  if (catalogFullWarnedOn.size >= MAX_CATALOG_FULL_WARNINGS_TRACKED) catalogFullWarnedOn.clear();
+  catalogFullWarnedOn.set(deviceId, today);
+  console.warn(
+    `[DeviceVolumeHistory] catalog full for device ${deviceId}: ${skipped} volume(s) not recorded`
+    + ` (limit ${MAX_CATALOG_VOLUMES_PER_DEVICE})`,
+  );
+}
+
 export interface RecordableVolume {
   /** `normalizeScanPath(osType, mountPoint)`. */
   volumeKey: string;
@@ -50,6 +65,9 @@ export function utcDay(at: Date): string {
   return at.toISOString().slice(0, 10);
 }
 
+/** Postgres refuses NUL in text; such a string would fail the device's whole insert. */
+const hasNul = (value: string | undefined) => typeof value === 'string' && value.includes('\u0000');
+
 function trimmedOrNull(value: string | undefined): string | null {
   const trimmed = typeof value === 'string' ? value.trim() : '';
   return trimmed.length > 0 ? trimmed : null;
@@ -58,7 +76,10 @@ function trimmedOrNull(value: string | undefined): string | null {
 function usableSizes(disk: DiskReport): boolean {
   const { totalGb, usedGb, freeGb } = disk;
   if (![totalGb, usedGb, freeGb].every((n) => typeof n === 'number' && Number.isFinite(n))) return false;
-  return totalGb > 0 && usedGb >= 0 && freeGb >= 0 && freeGb <= totalGb && usedGb <= totalGb;
+  return totalGb > 0 && usedGb >= 0 && freeGb >= 0 && freeGb <= totalGb && usedGb <= totalGb
+    // Exact as a JS number, and far inside bigint: a value past it (8 PiB) is
+    // not a real disk, and would otherwise fail the whole device's insert.
+    && gbToBytes(totalGb) <= Number.MAX_SAFE_INTEGER;
 }
 
 /** Which of two volumes on one backing device represents it: the OS volume, else the shortest mount point. */
@@ -79,6 +100,7 @@ export function selectRecordableVolumes(disks: readonly DiskReport[], osType: un
   const byKey = new Map<string, RecordableVolume>();
   for (const disk of disks) {
     if (typeof disk.mountPoint !== 'string' || disk.mountPoint.length > MAX_MOUNT_POINT_LENGTH) continue;
+    if (hasNul(disk.mountPoint) || hasNul(disk.fsType) || hasNul(disk.device)) continue;
     if (!usableSizes(disk)) continue;
     const fsType = trimmedOrNull(disk.fsType);
     const backingDevice = trimmedOrNull(disk.device);
@@ -212,10 +234,7 @@ export async function recordDeviceVolumeUsage(
     const skipped = unseen.length - admitted.length;
     if (skipped > 0) {
       catalogFull = true;
-      console.warn(
-        `[DeviceVolumeHistory] catalog full for device ${device.id}: ${skipped} volume(s) not recorded`
-        + ` (limit ${MAX_CATALOG_VOLUMES_PER_DEVICE})`,
-      );
+      warnCatalogFull(device.id, today, skipped);
     }
 
     if (admitted.length > 0) {
@@ -320,6 +339,10 @@ export async function recordDeviceVolumeUsageIsolated(
     console.error(
       `[DeviceVolumeHistory] failed to record usage for device ${device.id}: ${safeErrorMessage(err)}`,
     );
-    captureException(err, undefined, { component: 'deviceVolumeHistory' });
+    // Only allowlisted tags survive the Sentry scrubber; the fingerprint is
+    // fixed literals so this site groups as one issue.
+    captureException(err, undefined, { org_id: device.orgId }, {
+      fingerprint: ['device-volume-history', 'record-failed'],
+    });
   }
 }
