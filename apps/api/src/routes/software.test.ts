@@ -3612,6 +3612,29 @@ describe('software routes', () => {
       });
       expect(createDeploymentMock).not.toHaveBeenCalled();
     });
+
+    it("drops another organization's group beside a valid device, as it drops an unknown device id", async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+
+      const res = await deploy({ deviceIds: [DEVICE_A], deviceGroupIds: [OTHER_ORG_GROUP_ID] });
+
+      expect(res.status).toBe(201);
+      expect(deployedDeviceIds()).toEqual([DEVICE_A]);
+      expect(deployedDeviceIds()).not.toContain(DEVICE_C);
+    });
+
+    it('refuses a partner-wide group named beside devices before resolving or deploying anything', async () => {
+      vi.mocked(findPartnerOwnedGroupIds).mockResolvedValueOnce([GROUP_ID]);
+
+      const res = await deploy({ deviceIds: [DEVICE_A], deviceGroupIds: [GROUP_ID] });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: [GROUP_ID] });
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
   });
 
   // -------------------------------------------------------------------------

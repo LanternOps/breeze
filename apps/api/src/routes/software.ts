@@ -1163,7 +1163,7 @@ softwareRoutes.post(
   })
 );
 
-// POST /deploy - Legacy deployment endpoint (used by DeploymentWizard)
+// POST /deploy - Legacy deployment endpoint (no in-repo caller; kept for API clients)
 softwareRoutes.post(
   '/deploy',
   requireScope('organization', 'partner', 'system'),
