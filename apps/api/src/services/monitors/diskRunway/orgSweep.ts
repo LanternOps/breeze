@@ -66,8 +66,11 @@ function str(value: unknown, what: string): string {
   throw new TypeError(`disk runway sweep: ${what} is not a string`);
 }
 
-const resolvableStatuses = sql.join(RESOLVABLE_ALERT_STATUSES.map((s) => sql`${s}`), sql`, `);
-const OPEN_RUNWAY_ALERT = sql`a.status IN (${resolvableStatuses}) AND a.context->>'source' = 'disk_runway'`;
+/** An open `disk_runway` alert, as alias `a`. Built per call, so importing this module reads nothing. */
+function openRunwayAlert() {
+  const statuses = sql.join(RESOLVABLE_ALERT_STATUSES.map((status) => sql`${status}`), sql`, `);
+  return sql`a.status IN (${statuses}) AND a.context->>'source' = 'disk_runway'`;
+}
 
 interface Gate { eligible: boolean; hasMonitor: boolean; hasOpenAlert: boolean }
 
@@ -81,7 +84,7 @@ async function readGate(orgId: string): Promise<Gate | null> {
           AND (md.org_id = o.id OR (md.org_id IS NULL AND md.partner_id = o.partner_id))
       ) AS has_monitor,
       EXISTS (
-        SELECT 1 FROM alerts a WHERE a.org_id = o.id AND ${OPEN_RUNWAY_ALERT}
+        SELECT 1 FROM alerts a WHERE a.org_id = o.id AND ${openRunwayAlert()}
       ) AS has_open_alert
     FROM organizations o
     WHERE o.id = ${orgId}::uuid
@@ -113,7 +116,7 @@ export async function retireDiskRunwayAlertsWithoutForecast(
     SELECT a.id, a.device_id
     FROM alerts a
     LEFT JOIN device_volumes v ON v.device_id = a.device_id AND v.volume_key = a.subject_key
-    WHERE a.org_id = ${orgId}::uuid AND ${OPEN_RUNWAY_ALERT}
+    WHERE a.org_id = ${orgId}::uuid AND ${openRunwayAlert()}
       AND (
         v.id IS NULL
         OR v.forecast_state IS NULL
@@ -157,7 +160,7 @@ export async function selectDiskRunwayCandidateDeviceIds(orgId: string, today: s
           AND v.projected_full_on <= GREATEST(v.forecast_computed_for, ${today}::date) + ${MAX_WITHIN_DAYS}::integer
         UNION
         SELECT a.device_id FROM alerts a
-        WHERE a.org_id = ${orgId}::uuid AND ${OPEN_RUNWAY_ALERT}
+        WHERE a.org_id = ${orgId}::uuid AND ${openRunwayAlert()}
       )
     ORDER BY devices.id
   `);
