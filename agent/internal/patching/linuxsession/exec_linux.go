@@ -82,6 +82,22 @@ func List(ctx context.Context) ([]GraphicalSession, error) {
 				s.Display = socket
 			}
 		}
+		if s.Type == TypeWayland || s.Display == "" || s.XAuthority == "" {
+			display, xauthority := userManagerEnv(ctx, s)
+			if s.Type == TypeWayland {
+				s.XWaylandDisplay = display
+			} else if s.Display == "" {
+				s.Display = display
+			}
+			if s.XAuthority == "" {
+				s.XAuthority = xauthority
+			}
+		}
+		if s.Display == "" {
+			// An x11 session neither logind nor the user's manager could place:
+			// there is nothing to connect to.
+			continue
+		}
 		sessions = append(sessions, s)
 		if len(sessions) >= maxSessions {
 			break
@@ -134,6 +150,23 @@ func resolveWaylandSocket(s GraphicalSession) string {
 		}
 	}
 	return best
+}
+
+// userManagerEnv asks the session user's systemd manager for DISPLAY and
+// XAUTHORITY. It runs as that user, through Command, so it reaches their
+// manager over their own bus with no root privilege. Best-effort: "" on failure.
+func userManagerEnv(ctx context.Context, s GraphicalSession) (display, xauthority string) {
+	ctx, cancel := context.WithTimeout(ctx, loginctlTimeout)
+	defer cancel()
+	cmd, err := s.Command(ctx, "systemctl", "--user", "show-environment")
+	if err != nil {
+		return "", ""
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return "", ""
+	}
+	return ParseUserManagerEnv(string(out))
 }
 
 // listSessionIDs returns the ids `loginctl list-sessions` reports, capped.
