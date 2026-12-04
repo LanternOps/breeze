@@ -312,6 +312,13 @@
         "run": "Genera anteprima",
         "title": "Anteprima"
       },
+      "lifecyclePreview": {
+        "title": "Anteprima",
+        "description": "Crea il report del ciclo di vita attuale, con la sezione Archiviazione, con le opzioni sopra. Viene eseguito solo su richiesta.",
+        "run": "Genera anteprima",
+        "error": "Impossibile generare l’anteprima.",
+        "empty": "Nessun computer o altra apparecchiatura corrisponde a questo report."
+      },
       "description": "Aggiorna la configurazione per \"{{name}}\".",
       "errors": {
         "fetchReport": "Impossibile recuperare il report",

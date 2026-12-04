@@ -312,6 +312,13 @@
         "run": "Vorschau erstellen",
         "title": "Vorschau"
       },
+      "lifecyclePreview": {
+        "title": "Vorschau",
+        "description": "Erstellt den aktuellen Lebenszyklus-Bericht samt Speicherabschnitt mit den obigen Optionen. Er läuft nur auf Anfrage.",
+        "run": "Vorschau erstellen",
+        "error": "Die Vorschau konnte nicht erstellt werden.",
+        "empty": "Keine Computer oder sonstige Geräte passen zu diesem Bericht."
+      },
       "description": "Aktualisieren Sie die Konfiguration für „{{name}}“.",
       "errors": {
         "fetchReport": "Der Bericht konnte nicht abgerufen werden",
