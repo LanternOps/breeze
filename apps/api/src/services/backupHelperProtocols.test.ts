@@ -19,7 +19,7 @@ describe('backup helper protocol normalization', () => {
     expect(normalizeBackupIntegrityProtocolVersion(input)).toBe(expected);
   });
 
-  it.each([[0, 0], [1, 1], [2, 0], [-1, 0], ['1', 0], [true, 0], [undefined, 0], [null, 0]])(
+  it.each([[0, 0], [1, 1], [2, 2], [3, 0], [-1, 0], ['1', 0], ['2', 0], [true, 0], [undefined, 0], [null, 0]])(
     'write %p -> %p',
     (input, expected) => {
       expect(normalizeBackupWriteProtocolVersion(input)).toBe(expected);
@@ -28,7 +28,7 @@ describe('backup helper protocol normalization', () => {
 
   it('names the versions this server implements', () => {
     expect(BACKUP_INTEGRITY_PROTOCOL).toEqual({ PRODUCES_ATTESTATION: 1, ENFORCES_ON_RESTORE: 2 });
-    expect(BACKUP_WRITE_PROTOCOL).toEqual({ BROKERED_WRITES: 1 });
+    expect(BACKUP_WRITE_PROTOCOL).toEqual({ BROKERED_WRITES: 1, HYPERV_STAGING_DIR: 2 });
   });
 });
 

@@ -29,6 +29,9 @@ type hypervStagingSource string
 const (
 	hypervStagingSourceAgentYAML hypervStagingSource = "agent_yaml"
 	hypervStagingSourceDefault   hypervStagingSource = "default"
+	// hypervStagingSourcePolicy: the device's backup policy set it (#13125
+	// W03, exec_hyperv_staging_policy.go).
+	hypervStagingSourcePolicy hypervStagingSource = "policy"
 )
 
 // Seams over the volume enumeration, for tests.
@@ -199,7 +202,7 @@ func defaultHypervStagingOrder(need hypervStagingNeed) ([]hypervStagingChoice, e
 	if len(need.Extra) > 0 && need.BytesErr == nil {
 		// A write that does not fit on its own volume fails whichever volume
 		// staging picks: name that volume, not every candidate.
-		w, err := checkHypervSpace(need.Operation, hypervStagingRemedyAgentYAML, need.Extra)
+		w, err := checkHypervSpace(need.Operation, hypervRemedyDefault.space, need.Extra)
 		if err != nil {
 			return nil, err
 		}
@@ -229,7 +232,7 @@ func defaultHypervStagingOrder(need hypervStagingNeed) ([]hypervStagingChoice, e
 	}
 	return nil, fmt.Errorf(
 		"%s: no volume on this host can stage %s (about %s): %s. "+
-			"Free up space on one of them, or set backup_staging_dir in agent.yaml to a directory on a volume with more room",
+			"Free up space on one of them, or set a Staging location on this device's backup policy (or backup_staging_dir in agent.yaml) to a directory on a volume with more room",
 		hypervStagingLowToken, need.Operation, formatGiB(need.Bytes), strings.Join(parts, "; "))
 }
 
@@ -248,7 +251,7 @@ func hypervStagingOrderWithoutSize(need hypervStagingNeed, cands []hypervStaging
 		data = append(data, c)
 	}
 	if len(data) == 0 {
-		if err := refuseUnknownSizeOnSystemVolume(need.Operation, systemDir, need.BytesErr); err != nil {
+		if err := refuseUnknownSizeOnSystemVolume(need.Operation, systemDir, need.BytesErr, hypervRemedyDefault); err != nil {
 			return nil, err
 		}
 		return nil, fmt.Errorf("%s: refusing %s: its size cannot be read (%v) and this host has no data volume to stage it on",
@@ -312,15 +315,34 @@ func configuredHypervStagingDir(mgr *backup.BackupManager) string {
 	return strings.TrimSpace(mgr.GetStagingDir())
 }
 
-// resolveHypervStaging decides where a run stages. A configured
-// backup_staging_dir is used as is after preflight (W01's check and refusal,
-// unchanged). Otherwise buildNeed describes the run, a default location is
-// chosen for it and created private, and buildNeed's warnings are kept. When
-// the host's volumes cannot be listed it stages in the OS temp dir with
-// preflight, as before W02, and says so.
-func resolveHypervStaging(mgr *backup.BackupManager, preflight func(base string) ([]string, error), buildNeed func() (hypervStagingNeed, []string)) (hypervStagingChoice, error) {
+// resolveHypervStaging decides where a run stages. A policy staging location
+// (policyDir, from the command payload) wins: it is checked, created private
+// when missing, swept of orphans and preflighted, and a failure refuses the
+// run, never falling through. Next a configured backup_staging_dir is used as
+// is after preflight (W01's check and refusal, unchanged). Otherwise
+// buildNeed describes the run, a default location is chosen for it and
+// created private, and buildNeed's warnings are kept. When the host's volumes
+// cannot be listed it stages in the OS temp dir with preflight, as before W02,
+// and says so. preflight is given the remedy for the source it checks.
+func resolveHypervStaging(policyDir string, mgr *backup.BackupManager, preflight func(base string, remedy hypervRemedy) ([]string, error), buildNeed func() (hypervStagingNeed, []string)) (hypervStagingChoice, error) {
+	if dir := strings.TrimSpace(policyDir); dir != "" {
+		if err := preparePolicyStagingDir(dir); err != nil {
+			return hypervStagingChoice{}, err
+		}
+		rememberHypervPolicyStagingDir(dir)
+		// The startup sweep may not know this directory yet: reclaim what a
+		// killed run left here before measuring its free space.
+		if n := sweepOrphanedHypervStaging([]string{dir}, hypervOrphanMinAge, hypervOrphanLegacyMinAge); n > 0 {
+			slog.Info("hyperv: removed orphaned staging dirs from the policy staging location", "dir", dir, "count", n)
+		}
+		warnings, err := preflight(dir, hypervStagingSourcePolicy.remedy())
+		if err != nil {
+			return hypervStagingChoice{}, err
+		}
+		return hypervStagingChoice{Base: dir, Source: hypervStagingSourcePolicy, Warnings: warnings}, nil
+	}
 	if dir := configuredHypervStagingDir(mgr); dir != "" {
-		warnings, err := preflight(dir)
+		warnings, err := preflight(dir, hypervStagingSourceAgentYAML.remedy())
 		if err != nil {
 			return hypervStagingChoice{}, err
 		}
@@ -330,7 +352,7 @@ func resolveHypervStaging(mgr *backup.BackupManager, preflight func(base string)
 		tmp := os.TempDir()
 		msg := fmt.Sprintf("staging in the temp folder %s: %v", tmp, err)
 		slog.Warn("hyperv: " + msg)
-		warnings, perr := preflight(tmp)
+		warnings, perr := preflight(tmp, hypervStagingSourceDefault.remedy())
 		if perr != nil {
 			return hypervStagingChoice{}, perr
 		}
@@ -357,19 +379,21 @@ func resolveHypervStaging(mgr *backup.BackupManager, preflight func(base string)
 		}
 		return choice, nil
 	}
-	return hypervStagingChoice{}, fmt.Errorf("cannot prepare a Hyper-V staging directory for %s: %s. Set backup_staging_dir in agent.yaml to a directory the backup can use",
+	return hypervStagingChoice{}, fmt.Errorf("cannot prepare a Hyper-V staging directory for %s: %s. Set a Staging location on this device's backup policy (or backup_staging_dir in agent.yaml) to a directory the backup can use",
 		need.Operation, strings.Join(skipped, "; "))
 }
 
 // resolveHypervExportStaging is resolveHypervStaging for a backup. A VM the
 // estimate could not use fails with its own message before any location is
 // considered: it is a fact about the VM, not a space problem.
-func resolveHypervExportStaging(mgr *backup.BackupManager, vmName string, est hyperv.ExportEstimate, estErr error) (hypervStagingChoice, error) {
+func resolveHypervExportStaging(policyDir string, mgr *backup.BackupManager, vmName string, est hyperv.ExportEstimate, estErr error) (hypervStagingChoice, error) {
 	if estErr != nil && isHypervVMFact(estErr) {
 		return hypervStagingChoice{}, hypervVMFactError(vmName, estErr)
 	}
-	return resolveHypervStaging(mgr,
-		func(base string) ([]string, error) { return preflightHypervExport(vmName, est.Bytes, estErr, base) },
+	return resolveHypervStaging(policyDir, mgr,
+		func(base string, remedy hypervRemedy) ([]string, error) {
+			return preflightHypervExport(vmName, est.Bytes, estErr, base, remedy)
+		},
 		func() (hypervStagingNeed, []string) {
 			need := hypervStagingNeed{
 				Operation:      fmt.Sprintf("the Hyper-V export of VM %q", vmName),
@@ -389,9 +413,11 @@ func resolveHypervExportStaging(mgr *backup.BackupManager, vmName string, est hy
 // download stages a full copy and Import-VM -Copy writes a second one into
 // the host's virtual hard disk path, so a candidate on that volume must hold
 // both.
-func resolveHypervRestoreStaging(mgr *backup.BackupManager, manifest *hypervSnapshotManifest) (hypervStagingChoice, error) {
-	return resolveHypervStaging(mgr,
-		func(base string) ([]string, error) { return preflightHypervRestore(manifest, base) },
+func resolveHypervRestoreStaging(policyDir string, mgr *backup.BackupManager, manifest *hypervSnapshotManifest) (hypervStagingChoice, error) {
+	return resolveHypervStaging(policyDir, mgr,
+		func(base string, remedy hypervRemedy) ([]string, error) {
+			return preflightHypervRestore(manifest, base, remedy)
+		},
 		func() (hypervStagingNeed, []string) {
 			id := ""
 			if manifest != nil {
@@ -416,8 +442,9 @@ func resolveHypervRestoreStaging(mgr *backup.BackupManager, manifest *hypervSnap
 
 // hypervSweepBases are the directories the startup orphan sweep looks in: the
 // configured backup_staging_dir, the OS temp dir (where staging went before
-// W02 and when no volume can be listed), and every fixed volume's default
-// staging directory that the helper could have made. The sweep runs as SYSTEM
+// W02 and when no volume can be listed), every fixed volume's default
+// staging directory that the helper could have made, and the policy staging
+// locations recent runs used (W03, hypervSweepablePolicyDirs). The sweep runs as SYSTEM
 // and removes whole trees, so a default directory is included only when it,
 // and on a data volume the Breeze folder above it, pass the same privacy check
 // ensureHypervDefaultStagingDir enforces: a directory another account controls
@@ -427,8 +454,8 @@ func hypervSweepBases(configured string) []string {
 	bases := []string{configured, os.TempDir()}
 	cands, err := hypervStagingCandidateVolumes()
 	if err != nil {
-		slog.Warn("hyperv: orphan sweep covers only the configured and temp staging dirs", "error", err.Error())
-		return bases
+		slog.Warn("hyperv: orphan sweep covers only the configured, temp and policy staging dirs", "error", err.Error())
+		return append(bases, hypervSweepablePolicyDirs()...)
 	}
 	for _, c := range cands {
 		if err := hypervSweepableDefaultDir(c.Dir, c.System); err != nil {
@@ -439,7 +466,7 @@ func hypervSweepBases(configured string) []string {
 		}
 		bases = append(bases, c.Dir)
 	}
-	return bases
+	return append(bases, hypervSweepablePolicyDirs()...)
 }
 
 // hypervSweepableDefaultDir checks dir (a hypervDefaultStagingDir) the way

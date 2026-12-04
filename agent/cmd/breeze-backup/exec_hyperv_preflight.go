@@ -42,10 +42,6 @@ const (
 // server classifies them as one failure category.
 const hypervStagingLowToken = "staging_volume_low"
 
-// hypervStagingRemedyAgentYAML is the fix named in a staging space failure;
-// %s is the volume.
-const hypervStagingRemedyAgentYAML = "Free up space on %s, or set backup_staging_dir in agent.yaml to a directory on a volume with more room"
-
 // hypervStagingDirPrefix is shared by the export ("breeze-hyperv-*") and
 // restore ("breeze-hyperv-restore-*") staging dirs.
 const hypervStagingDirPrefix = "breeze-hyperv-"
@@ -180,15 +176,15 @@ func checkHypervSpace(operation, remedy string, needs []hypervSpaceNeed) (warnin
 
 // refuseUnknownSizeOnSystemVolume is the error for an operation whose size
 // cannot be read when stagingBase is on the system volume, or nil (with the
-// skipped-preflight warning logged by the caller) elsewhere.
-func refuseUnknownSizeOnSystemVolume(operation, stagingBase string, sizeErr error) error {
+// skipped-preflight warning logged by the caller) elsewhere. remedy names the
+// fix for the source that chose stagingBase.
+func refuseUnknownSizeOnSystemVolume(operation, stagingBase string, sizeErr error, remedy hypervRemedy) error {
 	v := evaluateHypervSpace([]hypervSpaceNeed{{dir: stagingBase, staging: true}})[0]
 	if !v.System {
 		return nil
 	}
-	return fmt.Errorf("%s: refusing %s: its size cannot be read (%v) and staging is on the system volume %s. "+
-		"Set backup_staging_dir in agent.yaml to a directory on another volume",
-		hypervStagingLowToken, operation, sizeErr, v.Root)
+	return fmt.Errorf("%s: refusing %s: its size cannot be read (%v) and staging is on the system volume %s. %s",
+		hypervStagingLowToken, operation, sizeErr, v.Root, remedy.otherVolume)
 }
 
 // preflightHypervExport refuses an export of estimate bytes that cannot fit in
@@ -198,7 +194,7 @@ func refuseUnknownSizeOnSystemVolume(operation, stagingBase string, sizeErr erro
 // A VM the estimate could not use — none or several with that name, or no
 // virtual hard disk files — fails with its own message on every volume: it is
 // a fact about the VM, not a space problem, and no staging setting fixes it.
-func preflightHypervExport(vmName string, estimate int64, estimateErr error, stagingBase string) ([]string, error) {
+func preflightHypervExport(vmName string, estimate int64, estimateErr error, stagingBase string, remedy hypervRemedy) ([]string, error) {
 	operation := fmt.Sprintf("the Hyper-V export of VM %q", vmName)
 	if estimateErr != nil {
 		if isHypervVMFact(estimateErr) {
@@ -206,14 +202,14 @@ func preflightHypervExport(vmName string, estimate int64, estimateErr error, sta
 		}
 		slog.Warn("hyperv: cannot estimate export size", "vm", vmName, "error", estimateErr.Error())
 		estimateErr = errors.New(firstMeaningfulLine(estimateErr.Error()))
-		if err := refuseUnknownSizeOnSystemVolume(operation, stagingBase, estimateErr); err != nil {
+		if err := refuseUnknownSizeOnSystemVolume(operation, stagingBase, estimateErr, remedy); err != nil {
 			return nil, err
 		}
 		msg := fmt.Sprintf("free-space preflight skipped: cannot estimate the size of VM %q: %v", vmName, estimateErr)
 		slog.Warn("hyperv: " + msg)
 		return []string{msg}, nil
 	}
-	return checkHypervSpace(operation, hypervStagingRemedyAgentYAML, []hypervSpaceNeed{{
+	return checkHypervSpace(operation, remedy.space, []hypervSpaceNeed{{
 		dir:     stagingBase,
 		bytes:   estimate,
 		what:    fmt.Sprintf("%s VM export", formatGiB(estimate)),
@@ -270,14 +266,14 @@ func hypervPassThroughWarning(vmName string, n int) string {
 // and Import-VM -Copy (into the host's virtual hard disk path) cannot both fit.
 // When they share a volume, that volume needs two copies. Off the system
 // volume it fails open, returning a warning for each check it could not make.
-func preflightHypervRestore(manifest *hypervSnapshotManifest, stagingBase string) ([]string, error) {
+func preflightHypervRestore(manifest *hypervSnapshotManifest, stagingBase string, remedy hypervRemedy) ([]string, error) {
 	if manifest == nil {
 		return nil, nil
 	}
 	size := hypervManifestSize(manifest)
 	operation := fmt.Sprintf("the Hyper-V restore of snapshot %q", manifest.ID)
 	if size <= 0 {
-		if err := refuseUnknownSizeOnSystemVolume(operation, stagingBase, errors.New("the snapshot records no size")); err != nil {
+		if err := refuseUnknownSizeOnSystemVolume(operation, stagingBase, errors.New("the snapshot records no size"), remedy); err != nil {
 			return nil, err
 		}
 		msg := fmt.Sprintf("free-space preflight skipped: snapshot %q records no size", manifest.ID)
@@ -303,7 +299,7 @@ func preflightHypervRestore(manifest *hypervSnapshotManifest, stagingBase string
 			what:  fmt.Sprintf("%s Import-VM copy", formatGiB(size)),
 		})
 	}
-	spaceWarnings, err := checkHypervSpace(operation, hypervStagingRemedyAgentYAML, needs)
+	spaceWarnings, err := checkHypervSpace(operation, remedy.space, needs)
 	return append(warnings, spaceWarnings...), err
 }
 

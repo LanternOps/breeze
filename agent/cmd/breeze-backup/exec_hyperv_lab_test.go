@@ -23,8 +23,14 @@ package main
 //	                          "default" for none: the helper picks a volume (#13127)
 //	BREEZE_LAB_HV_EXPECT_STAGING_ROOT optional, with "default": the volume root the
 //	                          helper must stage on (e.g. D:\); checked on success
+//	BREEZE_LAB_HV_POLICY_STAGING optional: a staging location sent as stagingDir in
+//	                          the payload, as a backup policy sets it (#13125 W03). It
+//	                          wins over BREEZE_LAB_HV_STAGING; success then expects
+//	                          stagingSource=policy and staging under this directory
 //	BREEZE_LAB_HV_STORE       local storage directory the snapshot is written to
-//	BREEZE_LAB_HV_EXPECT      success | staging_volume_low | stopped | vm_missing
+//	BREEZE_LAB_HV_EXPECT      success | staging_volume_low | stopped | vm_missing |
+//	                          policy_refused (the policy location cannot be used: a
+//	                          configuration failure without the staging_volume_low token)
 //	BREEZE_LAB_HV_CONSISTENCY application (default) | crash
 //	BREEZE_LAB_HV_STOP_AFTER  optional Go duration: send backup_stop for the job this long after the start
 //	BREEZE_LAB_HV_FILL_FILE   optional: path of a filler file a second process (fsutil) creates
@@ -184,6 +190,10 @@ func TestLabHypervBackup(t *testing.T) {
 	if err := securefs.EnsurePrivateDir(storeDir); err != nil {
 		t.Fatal(err)
 	}
+	policyStaging := strings.TrimSpace(os.Getenv("BREEZE_LAB_HV_POLICY_STAGING"))
+	if policyStaging != "" {
+		watchDirs = labHVUnique(append(watchDirs, policyStaging))
+	}
 	if left := labHVStagingLeftovers(t, watchDirs); len(left) > 0 {
 		t.Fatalf("staging already holds Hyper-V staging dirs before the run: %v", left)
 	}
@@ -196,16 +206,18 @@ func TestLabHypervBackup(t *testing.T) {
 	// backup_stop names, so the stop goes through the job-id alias.
 	const commandID = "lab-hv-command"
 	const jobID = "lab-hv-job"
-	payload, err := json.Marshal(map[string]string{
-		"jobId": jobID, "vmName": vmName, "consistencyType": consistency,
-	})
+	fields := map[string]string{"jobId": jobID, "vmName": vmName, "consistencyType": consistency}
+	if policyStaging != "" {
+		fields["stagingDir"] = policyStaging
+	}
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		t.Fatal(err)
 	}
 	canceller := newActiveCommandCanceller()
 
-	t.Logf("vm=%q consistency=%s staging=%s store=%s expect=%s stopAfter=%s fill=%q fillBytes=%d fillAfter=%s",
-		vmName, consistency, stagingBase, storeDir, expect, stopAfter, fillFile, fillBytes, fillAfter)
+	t.Logf("vm=%q consistency=%s staging=%s policyStaging=%q store=%s expect=%s stopAfter=%s fill=%q fillBytes=%d fillAfter=%s",
+		vmName, consistency, stagingBase, policyStaging, storeDir, expect, stopAfter, fillFile, fillBytes, fillAfter)
 	labHVLogSpaces(t, "before", watchDirs)
 
 	start := time.Now()
@@ -295,7 +307,13 @@ func TestLabHypervBackup(t *testing.T) {
 		}
 		t.Logf("helper staged in %s (stagingSource=%s); warning: %q", out.Metadata.StagingDir, out.Metadata.StagingSource, out.Warning)
 		wantSource := "agent_yaml"
-		if defaultStaging {
+		switch {
+		case policyStaging != "":
+			wantSource = "policy"
+			if !strings.EqualFold(out.Metadata.StagingDir, policyStaging) {
+				t.Errorf("staged in %s, want the policy location %s", out.Metadata.StagingDir, policyStaging)
+			}
+		case defaultStaging:
 			wantSource = "default"
 		}
 		if out.Metadata.StagingSource != wantSource || out.Metadata.StagingDir == "" {
@@ -320,6 +338,10 @@ func TestLabHypervBackup(t *testing.T) {
 	case "stopped":
 		if res.Success || !strings.HasPrefix(res.Stderr, "backup stopped") || strings.Contains(res.Stderr, hypervStagingLowToken) {
 			t.Fatalf("want a 'backup stopped' failure, got success=%t: %s", res.Success, res.Stderr)
+		}
+	case "policy_refused":
+		if res.Success || !strings.Contains(res.Stderr, "Staging location on this device's backup policy") || strings.Contains(res.Stderr, hypervStagingLowToken) {
+			t.Fatalf("want a policy staging location configuration failure without %s, got success=%t: %s", hypervStagingLowToken, res.Success, res.Stderr)
 		}
 	case "vm_missing":
 		if res.Success || !strings.Contains(res.Stderr, "no VM with this name") || strings.Contains(res.Stderr, hypervStagingLowToken) {

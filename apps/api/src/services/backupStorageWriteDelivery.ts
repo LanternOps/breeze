@@ -28,7 +28,8 @@ import { BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE } from './backupHelperProtoco
 import { recordBackupWriteDispatch } from './backupMetrics';
 import { resolveBackupWriteCommandDestination } from './backupProviderConfig';
 import { loadStoredBackupWriteProtocol, mintBackupWriteSession } from './backupStorageWriteSessions';
-import { BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupWriteHelperGate';
+import { BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE, HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupWriteHelperGate';
+import { assertHypervStagingDeliverable } from './hypervStagingDelivery';
 import {
   CommandDeliveryDeferredError,
   CommandDeliveryRefusedError,
@@ -55,6 +56,7 @@ function hasInlineDestination(payload: Record<string, unknown>): boolean {
  */
 const WRITE_REFUSAL_MESSAGES: Record<string, string> = {
   helper_unsupported: BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE,
+  helper_staging_unsupported: HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
   provider_not_s3:
     'This backup destination uses a storage provider that backups no longer support. '
     + 'Change the backup destination to S3-compatible storage or a local path.',
@@ -203,6 +205,18 @@ export async function deliverBackupWriteCommand(
   payload: Record<string, unknown>,
   ctx: DeliveryRefreshContext,
 ): Promise<Record<string, unknown>> {
+  // A policy Hyper-V staging location needs a helper that honours it (#13125
+  // W03), whatever the destination: re-checked here because the helper may
+  // have been downgraded since the request. A device that has not reported
+  // its helper waits for the report, local destination included.
+  const refOrgForRead = (payload[PROVIDER_CONFIG_REF_FIELD] as Record<string, unknown> | undefined)?.orgId;
+  await assertHypervStagingDeliverable(payload, ctx, {
+    loadStoredWriteProtocol: (deviceId) => loadStoredBackupWriteProtocol(
+      deviceId,
+      typeof refOrgForRead === 'string' && UUID_PATTERN.test(refOrgForRead) ? refOrgForRead : null,
+    ),
+    record: (outcome, reason) => recordBackupWriteDispatch(ctx.type, outcome, reason),
+  });
   if (payload.provider === 'local') {
     // A local destination is a path the device reaches itself, referenced or
     // (queued by an earlier version) inline. The resolver refuses a reference

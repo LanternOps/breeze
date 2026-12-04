@@ -112,6 +112,7 @@ vi.mock('../services/agentCommandRelay', () => ({
 // Must import AFTER the mocks so the module-level `const { db } = dbModule`
 // destructure picks up the mock.
 const { __testOnly } = await import('./backupWorker');
+const { HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE } = await import('../services/backupWriteHelperGate');
 
 const DATA = {
   type: 'dispatch-backup' as const,
@@ -134,6 +135,8 @@ let writeProtocol: number | null = 0;
 
 /** Discovered Hyper-V VMs for this run — one dispatch target each. */
 let vmRows: Array<{ vmName: string }> = [];
+/** The resolved job's mode targets (#13128 puts the policy staging location here). */
+let jobModeTargets: Record<string, unknown> = {};
 /**
  * When set, `isBackupJobCancelled` starts reporting 'cancelled' on the Nth
  * status check taken AFTER the first child row is committed. Counted relative
@@ -202,7 +205,7 @@ function wireDb() {
     // device -> agent lookup + the helper protocols it reported (an older helper)
     if (keys[0] === 'agentId') return selectResult([{ agentId: 'agent-1', backupWriteProtocolVersion: writeProtocol, backupIntegrityProtocolVersion: 0 }]);
     if (keys.includes('featureLinkId')) {
-      return selectResult([{ featureLinkId: 'link-1', backupMode: 'hyperv', modeTargets: {} }]);
+      return selectResult([{ featureLinkId: 'link-1', backupMode: 'hyperv', modeTargets: jobModeTargets }]);
     }
     if (keys.length === 1 && keys[0] === 'vmName') return selectResult(vmRows);
     throw new Error(`unexpected select shape: ${JSON.stringify(keys)}`);
@@ -247,6 +250,7 @@ describe('processDispatchBackup — multi-target dispatch (#4137)', () => {
     currentConfigGeneration = 1;
     CONFIG_ROW = LOCAL_CONFIG_ROW;
     writeProtocol = 0;
+    jobModeTargets = {};
     wireDb();
     agentRelayMock.isAgentConnectedAnywhere.mockResolvedValue(true);
     agentRelayMock.dispatchCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
@@ -484,6 +488,48 @@ describe('processDispatchBackup — multi-target dispatch (#4137)', () => {
     expect(updatesFor('child-2')).toContainEqual(
       expect.objectContaining({ payload: expect.objectContaining({ status: 'failed' }) }),
     );
+  });
+
+  describe('Hyper-V staging location gate (#13128)', () => {
+    it('fails a hyperv target with a staging location for a protocol-1 helper, and sends nothing', async () => {
+      CONFIG_ROW = S3_CONFIG_ROW;
+      writeProtocol = 1;
+      jobModeTargets = { stagingDir: 'D:\\S' };
+      expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: false });
+      expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+      expect(writeDeliveryMock.broker).not.toHaveBeenCalled();
+      expect(updatesFor('child-1')).toContainEqual(
+        expect.objectContaining({
+          payload: expect.objectContaining({ status: 'failed', errorLog: HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE }),
+        }),
+      );
+      expect(updatesFor('job-1').some(
+        (u) => u.payload.status === 'failed' && u.payload.errorLog === HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
+      )).toBe(true);
+    });
+
+    it('refuses a local destination too: staging is about the host disk', async () => {
+      writeProtocol = 1;
+      jobModeTargets = { stagingDir: 'D:\\S' };
+      vmRows = [{ vmName: 'vm-a' }];
+      expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: false });
+      expect(agentRelayMock.dispatchCommandToAgent).not.toHaveBeenCalled();
+    });
+
+    it('sends the staging location to a protocol-2 helper', async () => {
+      writeProtocol = 2;
+      jobModeTargets = { stagingDir: 'D:\\S' };
+      vmRows = [{ vmName: 'vm-a' }];
+      expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: true });
+      const sent = agentRelayMock.dispatchCommandToAgent.mock.calls[0]![1] as unknown as { payload: Record<string, unknown> };
+      expect(sent.payload.stagingDir).toBe('D:\\S');
+    });
+
+    it('still sends to a protocol-1 helper when no staging location is set', async () => {
+      writeProtocol = 1;
+      vmRows = [{ vmName: 'vm-a' }];
+      expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: true });
+    });
   });
 
   describe('write dispatch telemetry', () => {

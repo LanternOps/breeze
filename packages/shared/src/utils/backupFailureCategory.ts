@@ -84,9 +84,12 @@ const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }>
       /\bbackup helper exited\b|\bagent closed the backup helper session\b|\bbackup run never started\b|\bipc recv error\b|\bipc: |\bdifferent snapshot than it was allowed\b|\bbackup component on this device\b|\breport its backup features\b|\bmalformed backup result payload\b/i,
   },
   {
+    // #13128: the Hyper-V helper's refusal of a policy staging location it
+    // cannot use (agent/cmd/breeze-backup/exec_hyperv_staging_policy.go). Before
+    // source_access, whose "Access is denied." the creation failure can quote.
     category: 'configuration',
     pattern:
-      /\bno backup targets resolved\b|\bbackup config not found\b|\bbackup_config_changed\b|\bdevice_org_changed\b|\bdevice_pending_assignment\b|\bcatch-up cancelled\b|\bwhole-machine backup is not supported\b|\bdestination configuration not found\b|\bbackup encryption\b|\bafter this backup was (?:queued|scheduled)\b|\bno longer belongs to the organization\b|\balready finished or been cancelled\b|\bqueued by an earlier version\b|\bno usable backup destination reference\b|\bnot linked to a backup job\b/i,
+      /\bhyper-v staging location ".*?" on this device's backup policy\b|\bno backup targets resolved\b|\bbackup config not found\b|\bbackup_config_changed\b|\bdevice_org_changed\b|\bdevice_pending_assignment\b|\bcatch-up cancelled\b|\bwhole-machine backup is not supported\b|\bdestination configuration not found\b|\bbackup encryption\b|\bafter this backup was (?:queued|scheduled)\b|\bno longer belongs to the organization\b|\balready finished or been cancelled\b|\bqueued by an earlier version\b|\bno usable backup destination reference\b|\bnot linked to a backup job\b/i,
   },
   {
     category: 'source_access',

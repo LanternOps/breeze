@@ -305,8 +305,8 @@ func TestResolveHypervStaging_VolumeListFailureFallsBackToTempWithWarning(t *tes
 	hypervFixedVolumes = func() ([]string, error) { return nil, errors.New("partition list unavailable") }
 	ensured := recordEnsure(t, nil)
 	var preflightBase string
-	choice, err := resolveHypervStaging(newDefaultStagingManager(t),
-		func(base string) ([]string, error) { preflightBase = base; return nil, nil },
+	choice, err := resolveHypervStaging("", newDefaultStagingManager(t),
+		func(base string, _ hypervRemedy) ([]string, error) { preflightBase = base; return nil, nil },
 		func() (hypervStagingNeed, []string) {
 			t.Fatal("the need is not built when no volume can be listed")
 			return hypervStagingNeed{}, nil

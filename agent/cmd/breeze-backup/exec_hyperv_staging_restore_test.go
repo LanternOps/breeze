@@ -113,8 +113,11 @@ func TestResolveHypervStaging_BlankConfiguredDirIsUnset(t *testing.T) {
 	h := stubStagingHost(t, fakeStagingVolume{name: "D", free: 500 * gib, total: 1000 * gib})
 	ensured := recordEnsure(t, nil)
 	mgr := backup.NewBackupManager(backup.BackupConfig{Provider: privateTestLocalProvider(t, t.TempDir()), StagingDir: "   "})
-	choice, err := resolveHypervStaging(mgr,
-		func(base string) ([]string, error) { t.Fatalf("W01 preflight ran on %q", base); return nil, nil },
+	choice, err := resolveHypervStaging("", mgr,
+		func(base string, _ hypervRemedy) ([]string, error) {
+			t.Fatalf("W01 preflight ran on %q", base)
+			return nil, nil
+		},
 		func() (hypervStagingNeed, []string) {
 			return hypervStagingNeed{Operation: "op", What: "VM export", Bytes: gib}, nil
 		})
@@ -138,7 +141,7 @@ func TestResolveHypervStaging_WarningOrderAndAllFailing(t *testing.T) {
 		}
 		return nil
 	})
-	choice, err := resolveHypervStaging(newDefaultStagingManager(t), nil, build)
+	choice, err := resolveHypervStaging("", newDefaultStagingManager(t), nil, build)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -152,7 +155,7 @@ func TestResolveHypervStaging_WarningOrderAndAllFailing(t *testing.T) {
 	}
 
 	recordEnsure(t, errors.New("read-only"))
-	_, err = resolveHypervStaging(newDefaultStagingManager(t), nil, build)
+	_, err = resolveHypervStaging("", newDefaultStagingManager(t), nil, build)
 	if err == nil || !strings.HasPrefix(err.Error(), "cannot prepare a Hyper-V staging directory for op: ") ||
 		!strings.Contains(err.Error(), h.stagingDir("D")) || !strings.Contains(err.Error(), h.stagingDir("E")) {
 		t.Fatalf("err = %v, want both directories named", err)

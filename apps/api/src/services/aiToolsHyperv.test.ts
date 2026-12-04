@@ -37,6 +37,8 @@ vi.mock('./aiDispatch', () => ({
 
 const resolveBackupConfigForDeviceMock = vi.fn();
 vi.mock('./featureConfigResolver', () => ({
+  // Pass-through of the real helper (unit-tested in featureConfigResolver.backupSelectionSpecs.test.ts).
+  hypervStagingDirFromSettings: (s: { targets?: { stagingDir?: string } } | null | undefined) => s?.targets?.stagingDir,
   resolveBackupConfigForDevice: (...args: unknown[]) =>
     resolveBackupConfigForDeviceMock(...(args as [])),
 }));
@@ -423,6 +425,44 @@ describe('aiToolsHyperv handlers', () => {
       },
       expect.objectContaining({ userId: 'user-1' })
     );
+  });
+
+  describe('Hyper-V staging location (#13128)', () => {
+    function withPolicyStagingDir(stagingDir: string) {
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: CONFIG_ID,
+        featureLinkId: '55555555-5555-4555-8555-555555555555',
+        settings: { featureLinkId: '55555555-5555-4555-8555-555555555555', targets: { stagingDir } },
+      });
+    }
+
+    it('trigger_hyperv_backup forwards stagingDir', async () => {
+      prepareHandlerMocks('trigger_hyperv_backup');
+      withPolicyStagingDir('D:\\S');
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).toMatchObject({ stagingDir: 'D:\\S' });
+    });
+
+    it('restore_hyperv_vm forwards the target device stagingDir', async () => {
+      prepareHandlerMocks('restore_hyperv_vm');
+      withPolicyStagingDir('E:\\Stage');
+      await toolMap.get('restore_hyperv_vm')!.handler(
+        { deviceId: DEVICE_ID, snapshotId: '66666666-6666-4666-8666-666666666666' },
+        makeAuth()
+      );
+      expect(resolveBackupConfigForDeviceMock).toHaveBeenCalledWith(DEVICE_ID);
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).toMatchObject({ stagingDir: 'E:\\Stage' });
+    });
+
+    it('restore_hyperv_vm sends none for a device with no backup policy', async () => {
+      prepareHandlerMocks('restore_hyperv_vm');
+      resolveBackupConfigForDeviceMock.mockResolvedValue(null);
+      await toolMap.get('restore_hyperv_vm')!.handler(
+        { deviceId: DEVICE_ID, snapshotId: '66666666-6666-4666-8666-666666666666' },
+        makeAuth()
+      );
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).not.toHaveProperty('stagingDir');
+    });
   });
 
   it('refuses an AI Hyper-V restore of a snapshot without an integrity attestation, before queueing anything', async () => {

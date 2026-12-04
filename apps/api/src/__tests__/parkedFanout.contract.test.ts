@@ -522,6 +522,7 @@ const EXEMPT: Record<string, string> = {
   'services/topology/unifiAuthority.ts': 'agent self-service: resolves the reporting collector device; advertisement is reached only via listCollectorsForDevice, which refuses parked devices',
   'services/backupAttestation.ts': 'derived: reads the one device a terminal backup result belongs to; backup dispatch already leaves parked devices out',
   'services/backupStorageWriteSessions.ts': 'derived: the device of a backup job being dispatched; backup dispatch already leaves parked devices out',
+  'services/hypervStagingDelivery.ts': 'derived: the write protocol of the one device a claimed Hyper-V command is being delivered to; no selection',
   'services/topology/aiDiagnosticApproval.ts': "request path: the origin device of one proposal, pinned to the proposing technician's org",
   'services/topology/aiInvestigation.ts': "request path: evidence for one investigation turn in the technician's own topology site",
   'services/topology/monitoringScheduler.ts': 'org-pinned: the origin device of a site-owned topology policy; policy targets resolve through site access, never a holding-org site',

@@ -13,7 +13,12 @@ import { gateRestoreCommand, restoreIntegrityResponse } from './restoreIntegrity
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
 
 import { resolveScopedOrgId } from './helpers';
-import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice, effectiveBackupModes } from '../../services/featureConfigResolver';
+import {
+  resolveAllBackupAssignedDevices,
+  resolveBackupConfigForDevice,
+  effectiveBackupModes,
+  hypervStagingDirFromSettings,
+} from '../../services/featureConfigResolver';
 import { backupCommandResultSchema } from './resultSchemas';
 import { describeZodIssues } from '../../lib/zodIssues';
 import {
@@ -44,7 +49,10 @@ import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
 import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
 import { normalizeStorageIdentity } from '../../jobs/backupRetention';
 import { isBackupHelperUpdateRequiredError } from '../../services/backupReadHelperGate';
-import { isBackupWriteHelperUpdateRequiredError } from '../../services/backupWriteHelperGate';
+import {
+  isBackupWriteHelperUpdateRequiredError,
+  isHypervStagingHelperUpdateRequiredError,
+} from '../../services/backupWriteHelperGate';
 
 const deviceIdParamSchema = z.object({
   deviceId: z.string().guid(),
@@ -320,7 +328,12 @@ hypervRoutes.post(
     // context commits when it returns, before anything is dispatched.
     const phase1 = await withAuthDbAccessContext(auth, async (): Promise<
       | { response: Response }
-      | { backupJob: { id: string }; configId: string; destination: BackupWriteCommandDestination }
+      | {
+        backupJob: { id: string };
+        configId: string;
+        destination: BackupWriteCommandDestination;
+        stagingDir: string | undefined;
+      }
     > => {
       const authorization = await authorizeRouteResilienceResources(c, orgId, [
         { kind: 'device', id: payload.deviceId, role: 'source' },
@@ -372,10 +385,17 @@ hypervRoutes.post(
       if (!backupJob) {
         return { response: c.json({ error: 'Failed to create backup job' }, 500) };
       }
-      return { backupJob, configId: resolvedConfig.configId, destination };
+      return {
+        backupJob,
+        configId: resolvedConfig.configId,
+        destination,
+        // The device policy's Hyper-V staging location (#13125 W03). The
+        // request cannot override it.
+        stagingDir: hypervStagingDirFromSettings(resolvedConfig.settings),
+      };
     });
     if ('response' in phase1) return phase1.response;
-    const { backupJob, configId, destination } = phase1;
+    const { backupJob, configId, destination, stagingDir } = phase1;
 
     // Phase 2 — dispatch the now-committed job, holding no context. The
     // precheck opens its own short one, so it is told which organization this
@@ -395,14 +415,19 @@ hypervRoutes.post(
         ...backupWriteCredentialPayload(configId, orgId, destination),
         vmName: payload.vmName,
         consistencyType: payload.consistencyType,
+        ...(stagingDir ? { stagingDir } : {}),
       },
       { userId: auth?.user?.id, timeoutMs: 600000, expectedOrgId: orgId } // 10 min for large VMs
     );
 
     // Refused before a command row existed: the device's backup helper cannot
-    // write through a storage session. The job fails with the same message the
-    // operator sees, and the answer is a conflict the operator can act on.
-    if (result.status === 'failed' && isBackupWriteHelperUpdateRequiredError(result.error)) {
+    // write through a storage session, or cannot honour the policy's Hyper-V
+    // staging location. The job fails with the same message the operator
+    // sees, and the answer is a conflict the operator can act on.
+    if (
+      result.status === 'failed'
+      && (isBackupWriteHelperUpdateRequiredError(result.error) || isHypervStagingHelperUpdateRequiredError(result.error))
+    ) {
       await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, result.error!));
       return c.json({ error: result.error, reason: 'helper_update_required' }, 409);
     }
@@ -501,7 +526,10 @@ hypervRoutes.post(
 function mapDispatchErrorStatus(error: string): number {
   // Both are states of the target device the operator can act on, not
   // dispatch failures.
-  return error.startsWith('Device is ') || isBackupHelperUpdateRequiredError(error) || isRestoreHelperUpdateRequiredError(error)
+  return error.startsWith('Device is ')
+    || isBackupHelperUpdateRequiredError(error)
+    || isRestoreHelperUpdateRequiredError(error)
+    || isHypervStagingHelperUpdateRequiredError(error)
     ? 409
     : 502;
 }
@@ -598,6 +626,10 @@ hypervRoutes.post(
     });
     if (!integrity.ok) return restoreIntegrityResponse(c, integrity);
 
+    // The restore stages on the TARGET host, so its policy's Hyper-V staging
+    // location applies (#13125 W03); none when no backup policy governs it.
+    const stagingDir = hypervStagingDirFromSettings((await resolveBackupConfigForDevice(payload.deviceId))?.settings);
+
     const queued = await dispatchTrackedDbRestore({
       ...(integrity.commandId ? { commandId: integrity.commandId } : {}),
       orgId,
@@ -613,6 +645,7 @@ hypervRoutes.post(
         vmName: payload.vmName,
         generateNewId: payload.generateNewId,
         ...backupReadCredentialPayload(snapshot.configId!, orgId, backupProviderConfig.provider),
+        ...(stagingDir ? { stagingDir } : {}),
       }),
     });
 

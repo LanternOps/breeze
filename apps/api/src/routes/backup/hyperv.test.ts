@@ -126,6 +126,8 @@ vi.mock('../../services/auditEvents', () => ({
 
 const resolveBackupConfigForDeviceMock = vi.fn();
 vi.mock('../../services/featureConfigResolver', () => ({
+  // Pass-through of the real helper (unit-tested in featureConfigResolver.backupSelectionSpecs.test.ts).
+  hypervStagingDirFromSettings: (s: { targets?: { stagingDir?: string } } | null | undefined) => s?.targets?.stagingDir,
   resolveAllBackupAssignedDevices: (...args: unknown[]) =>
     resolveAllBackupAssignedDevicesMock(...(args as [])),
   resolveBackupConfigForDevice: (...args: unknown[]) =>
@@ -205,7 +207,10 @@ vi.mock('../../middleware/auth', () => ({
 import { authMiddleware } from '../../middleware/auth';
 import { ResilienceAuthorizationError } from '../../services/resilienceSiteAuthorization';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupReadHelperGate';
-import { BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupWriteHelperGate';
+import {
+  BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE,
+  HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
+} from '../../services/backupWriteHelperGate';
 
 describe('hyperv routes', () => {
   let app: Hono;
@@ -542,6 +547,100 @@ describe('hyperv routes', () => {
       '44444444-4444-4444-8444-444444444444',
       BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE,
     );
+  });
+
+  describe('Hyper-V staging location (#13128)', () => {
+    const backupBody = JSON.stringify({ deviceId: DEVICE_ID, vmName: 'Accounting VM', consistencyType: 'application' });
+    const restoreSnapshotRow = {
+      id: '55555555-5555-4555-8555-555555555555',
+      providerSnapshotId: 'hyperv-accounting-1',
+      metadata: { backupKind: 'hyperv_export' },
+      configId: 'config-1',
+    };
+    const restoreBody = JSON.stringify({
+      deviceId: DEVICE_ID,
+      snapshotId: '55555555-5555-4555-8555-555555555555',
+      vmName: 'Recovered VM',
+      generateNewId: true,
+    });
+    function withPolicyStagingDir(stagingDir: string | undefined) {
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        featureLinkId: '99999999-9999-4999-8999-999999999999',
+        settings: { featureLinkId: '99999999-9999-4999-8999-999999999999', targets: stagingDir ? { stagingDir } : {} },
+      });
+    }
+    async function postBackup() {
+      insertMock.mockReturnValueOnce(chainMock([{ id: '44444444-4444-4444-8444-444444444444' }]));
+      queueDestinationConfigSelect();
+      return app.request('/backup/hyperv/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: backupBody,
+      });
+    }
+    async function postRestore() {
+      selectMock.mockReturnValueOnce(chainMock([restoreSnapshotRow]));
+      queueDestinationConfigSelect();
+      return app.request('/backup/hyperv/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: restoreBody,
+      });
+    }
+
+    it('forwards the device policy staging location on an on-demand backup', async () => {
+      withPolicyStagingDir('D:\\S');
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'x' });
+      await postBackup();
+      expect(executeCommandMock.mock.lastCall?.[2]).toMatchObject({ vmName: 'Accounting VM', stagingDir: 'D:\\S' });
+    });
+
+    it('sends none when the policy sets none', async () => {
+      withPolicyStagingDir(undefined);
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'x' });
+      await postBackup();
+      expect(executeCommandMock.mock.lastCall?.[2]).not.toHaveProperty('stagingDir');
+    });
+
+    it('answers 409 helper_update_required and fails the job when the staging gate refuses', async () => {
+      withPolicyStagingDir('D:\\S');
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE });
+      const res = await postBackup();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE, reason: 'helper_update_required' });
+      expect(markBackupJobFailedIfInFlightMock).toHaveBeenCalledWith(
+        '44444444-4444-4444-8444-444444444444',
+        HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
+      );
+    });
+
+    it('forwards the target device staging location on a restore', async () => {
+      withPolicyStagingDir('E:\\Stage');
+      dispatchTrackedDbRestoreMock.mockResolvedValueOnce({ ok: true, command: { id: 'command-1', status: 'sent' }, restoreJobId: 'r-1' });
+      const res = await postRestore();
+      expect(res.status).toBe(202);
+      expect(resolveBackupConfigForDeviceMock).toHaveBeenCalledWith(DEVICE_ID);
+      const opts = dispatchTrackedDbRestoreMock.mock.lastCall?.[0] as { buildPayload: (id: string) => Record<string, unknown> };
+      expect(opts.buildPayload('r-1')).toMatchObject({ stagingDir: 'E:\\Stage' });
+    });
+
+    it('sends no staging location on a restore to a device with no backup policy', async () => {
+      resolveBackupConfigForDeviceMock.mockResolvedValue(null);
+      dispatchTrackedDbRestoreMock.mockResolvedValueOnce({ ok: true, command: { id: 'command-1', status: 'sent' }, restoreJobId: 'r-1' });
+      const res = await postRestore();
+      expect(res.status).toBe(202);
+      const opts = dispatchTrackedDbRestoreMock.mock.lastCall?.[0] as { buildPayload: (id: string) => Record<string, unknown> };
+      expect(opts.buildPayload('r-1')).not.toHaveProperty('stagingDir');
+    });
+
+    it('answers a restore the staging gate refuses with 409', async () => {
+      withPolicyStagingDir('E:\\Stage');
+      dispatchTrackedDbRestoreMock.mockResolvedValueOnce({ ok: false, error: HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE });
+      const res = await postRestore();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE });
+    });
   });
 
   // D20b item A: a resolved config id whose backup_configs row has since
