@@ -4,7 +4,12 @@ const insert = vi.hoisted(() => vi.fn());
 const select = vi.hoisted(() => vi.fn());
 vi.mock('../db', () => ({ db: { insert, select } }));
 
-import { createDraftDeployment, ForeignTargetDeviceIdsError } from './deploymentWrites';
+import {
+  createDraftDeployment,
+  ForeignTargetDeviceIdsError,
+  MAX_TARGET_DEVICE_IDS,
+  TooManyTargetDeviceIdsError,
+} from './deploymentWrites';
 import { SiteCeilingWriteDeniedError } from './siteCeilingAccess';
 
 const VALUES = {
@@ -81,6 +86,40 @@ describe('createDraftDeployment', () => {
       insert.mockReturnValue({ values });
       await createDraftDeployment({ scope: 'organization', allowedSiteIds: undefined }, VALUES);
       expect(select).not.toHaveBeenCalled();
+    });
+
+    it('rejects ids that are not uuid-shaped as foreign without querying the database', async () => {
+      const err: unknown = await createDraftDeployment(
+        { scope: 'organization', allowedSiteIds: undefined },
+        { ...DEVICES_VALUES, targetConfig: { type: 'devices', deviceIds: ['not-a-uuid'] } },
+      ).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ForeignTargetDeviceIdsError);
+      expect((err as { deviceIds: string[] }).deviceIds).toEqual(['not-a-uuid']);
+      expect(select).not.toHaveBeenCalled();
+      expect(insert).not.toHaveBeenCalled();
+    });
+
+    it('queries only the uuid-shaped ids, so a malformed id is reported as foreign', async () => {
+      ownDevices([{ id: OWN_DEVICE_ID }]);
+      const err: unknown = await createDraftDeployment(
+        { scope: 'organization', allowedSiteIds: undefined },
+        { ...DEVICES_VALUES, targetConfig: { type: 'devices', deviceIds: [OWN_DEVICE_ID, 'not-a-uuid'] } },
+      ).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ForeignTargetDeviceIdsError);
+      expect((err as { deviceIds: string[] }).deviceIds).toEqual(['not-a-uuid']);
+      expect(insert).not.toHaveBeenCalled();
+    });
+
+    it('rejects a list longer than MAX_TARGET_DEVICE_IDS before querying the database', async () => {
+      const deviceIds = Array.from({ length: MAX_TARGET_DEVICE_IDS + 1 }, () => OWN_DEVICE_ID);
+      const err: unknown = await createDraftDeployment(
+        { scope: 'organization', allowedSiteIds: undefined },
+        { ...DEVICES_VALUES, targetConfig: { type: 'devices', deviceIds } },
+      ).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(TooManyTargetDeviceIdsError);
+      expect((err as { limit: number }).limit).toBe(MAX_TARGET_DEVICE_IDS);
+      expect(select).not.toHaveBeenCalled();
+      expect(insert).not.toHaveBeenCalled();
     });
   });
 });
