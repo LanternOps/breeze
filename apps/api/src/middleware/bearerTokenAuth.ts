@@ -14,7 +14,7 @@ import {
 import {
   db,
   runOutsideDbContext,
-  withDbAccessContext,
+  withRequestDbAccessContext,
   withSystemDbAccessContext,
 } from '../db';
 import { oauthClientBlocks, oauthGrants, organizations, partnerUsers, users } from '../db/schema';
@@ -593,7 +593,7 @@ export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
     return;
   }
 
-  await withDbAccessContext(
+  await withRequestDbAccessContext(
     payload.org_id
       ? {
           scope: 'organization',

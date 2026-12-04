@@ -7,7 +7,7 @@ import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import { isTokenIssuedBeforePasswordChange, isUserTokenRevoked } from '../services/tokenRevocation';
 import { runPreContextChecks } from './preContextChecks';
 import { chargeUserRateBudget } from './rateLimitBudget';
-import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext, type DbAccessScope } from '../db';
+import { db, runOutsideDbContext, withDbAccessContext, withRequestDbAccessContext, withSystemDbAccessContext, type DbAccessContext, type DbAccessScope } from '../db';
 import { users, partnerUsers, organizations } from '../db/schema';
 import { UNASSIGNED_POOL_ORG_TYPE } from '../services/unassignedPool/orgType';
 import { orderAccessibleOrgIds } from './accessibleOrgOrder';
@@ -957,7 +957,7 @@ export async function authMiddleware(c: Context, next: Next): Promise<void | Res
     // per item. `currentPartnerId` (own-partner read visibility) and
     // `accessiblePartnerIds` (partner-axis access grant) are both derived
     // there from scope+partnerId.
-    return withDbAccessContext(
+    return withRequestDbAccessContext(
       buildDbAccessContext({
         scope: payload.scope,
         orgId: payload.orgId,

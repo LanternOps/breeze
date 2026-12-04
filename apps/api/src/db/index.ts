@@ -42,6 +42,7 @@ import {
 } from './poolAdmission';
 import { createAbandonedSlotReclaimScheduler } from './abandonedSlotReclaim';
 import { getDbPoolMax } from './poolSize';
+import { getDbRequestStatementTimeoutMs } from './requestStatementTimeout';
 
 const requestDatabaseConfig = resolveRequestDatabaseConfig();
 logRequestDatabaseConfigSource(requestDatabaseConfig);
@@ -522,11 +523,16 @@ interface GucExecutor {
  * `withResolvedDbAccessContext` and `withArchivedOrgReadContext` all call this,
  * so a new context opener cannot silently ship a partial context — the exact
  * failure mode that turns "RLS denies" into "RLS returns zero rows".
+ *
+ * `statementTimeoutMs` (positive integer only) adds a transaction-local
+ * `statement_timeout` to the same statement. Only `withDbAccessContext`
+ * opening a new top-level transaction passes it.
  */
 async function applyAccessContextGucs(
   executor: GucExecutor,
   context: DbAccessContext,
   deadline?: PrologueDeadline,
+  statementTimeoutMs?: number,
 ): Promise<void> {
   const serializedOrgIds = serializeAccessibleIds(context.scope, context.accessibleOrgIds);
   const serializedPartnerIds = serializeAccessibleIds(context.scope, context.accessiblePartnerIds);
@@ -556,6 +562,14 @@ async function applyAccessContextGucs(
   // onto a connection that is being torn down — or worse, has already been
   // recycled to a different tenant's request.
   const statement = sql`select set_config('breeze.scope', ${context.scope}, true), set_config('breeze.org_id', ${context.orgId ?? ''}, true), set_config('breeze.accessible_org_ids', ${serializedOrgIds}, true), set_config('breeze.accessible_partner_ids', ${serializedPartnerIds}, true), set_config('breeze.user_id', ${serializedUserId}, true), set_config('breeze.current_partner_id', ${context.currentPartnerId ?? ''}, true), set_config('breeze.report_history_org_ids', ${serializedReportHistoryOrgIds}, true)`;
+  // The per-statement limit for a request transaction rides in the SAME
+  // statement, so it costs no extra round trip and the text keeps its prefix.
+  // Transaction-local like the GUCs, so it never outlives this transaction on
+  // the pooled connection. Only the opener of a new top-level transaction
+  // passes it; openers that re-apply GUCs mid-transaction never do.
+  if (statementTimeoutMs !== undefined && Number.isInteger(statementTimeoutMs) && statementTimeoutMs > 0) {
+    statement.append(sql`, set_config('statement_timeout', ${String(statementTimeoutMs)}, true)`);
+  }
 
   deadline?.throwIfAborted();
   await executor.execute(statement);
@@ -893,22 +907,42 @@ export function assertIsolationNotNested(contextHeld: boolean): void {
   );
 }
 
+export interface DbAccessContextOptions {
+  /** Opens a new top-level transaction at this isolation level; refused while a context is held. */
+  isolationLevel?: 'repeatable read' | 'serializable';
+  /**
+   * Transaction-local `statement_timeout` (ms) for a NEW top-level transaction,
+   * set in the RLS prologue statement. A statement that runs longer is
+   * cancelled by Postgres (57014). Ignored unless it is a positive integer, and
+   * ignored entirely when a context is already held: the call then joins that
+   * context and keeps whatever limit it has.
+   */
+  statementTimeoutMs?: number;
+}
+
+/**
+ * Runs `fn` in a transaction carrying `context`'s RLS GUCs. When a DB context
+ * is already held, `fn` runs in it and `options.statementTimeoutMs` is ignored
+ * (`options.isolationLevel` is refused instead; see assertIsolationNotNested).
+ */
 export async function withDbAccessContext<T>(
   context: DbAccessContext,
   fn: () => Promise<T>,
-  options?: { isolationLevel: 'repeatable read' | 'serializable' }
+  options?: DbAccessContextOptions,
 ): Promise<T> {
   // An explicit isolation level requires a new top-level transaction: Drizzle
   // savepoints ignore isolation options, and our GUC SELECTs already took a
   // snapshot. Keep the ambient caller's permissions even on this new connection.
   // This transaction is independent of any outer writes; callers must pass all writes through it.
-  if (options) {
+  const isolationLevel = options?.isolationLevel;
+  if (isolationLevel) {
     assertIsolationNotNested(!!dbContextStorage.getStore());
     context = dbContextMetaStorage.getStore() ?? context;
   }
   if (dbContextStorage.getStore()) {
     return fn();
   }
+  const statementTimeoutMs = options?.statementTimeoutMs;
 
   const warnMs = getHeldContextWarnMs();
   // Capture the OPENER's stack HERE — at function entry, before any await and
@@ -937,7 +971,7 @@ export async function withDbAccessContext<T>(
       // the prologue clock starts here, not at call time (#8229). Throws — and
       // so releases the connection — if the acquire budget already expired.
       const deadline = acquisition.acquired();
-      await applyAccessContextGucs(tx as unknown as GucExecutor, context, deadline);
+      await applyAccessContextGucs(tx as unknown as GucExecutor, context, deadline, statementTimeoutMs);
       // Disarmed the instant the prologue lands: `fn` below is the caller's own
       // work and must never be bounded by the prologue budget (#6048). A context
       // held too long is a different fault, already reported by the #1105
@@ -967,8 +1001,26 @@ export async function withDbAccessContext<T>(
           warnMs,
         });
       }
-    }, options),
+    }, isolationLevel ? { isolationLevel } : undefined),
   );
+}
+
+/**
+ * `withDbAccessContext` with the default per-statement limit for user-facing
+ * requests (`DB_REQUEST_STATEMENT_TIMEOUT_MS`, default 60 s, `0` = off), so a
+ * request statement that runs longer than the limit is cancelled and cannot
+ * hold a pooled connection indefinitely.
+ *
+ * For the middlewares that wrap a whole user-facing request in one
+ * transaction (staff session, API key, OAuth/MCP bearer, partner service
+ * principal, client AI, Office add-in, portal). Background jobs, device
+ * check-ins and `withSystemDbAccessContext` are deliberately not bounded by
+ * it. A route that needs a longer limit for one statement can raise it locally
+ * with `set_config('statement_timeout', …, true)` inside its transaction.
+ * Joining an already-held context leaves that context's limit as it is.
+ */
+export function withRequestDbAccessContext<T>(context: DbAccessContext, fn: () => Promise<T>): Promise<T> {
+  return withDbAccessContext(context, fn, { statementTimeoutMs: getDbRequestStatementTimeoutMs() });
 }
 
 /**

@@ -26,7 +26,7 @@ import { WEDGED_BACKEND_PROLOGUE_QUERY_PREFIX } from './wedgedBackends';
 const { drizzleFactory, transactionImpl } = vi.hoisted(() => {
   const transactionImpl = vi.fn();
   const drizzleFactory = vi.fn((_client: unknown, _config?: unknown) => ({
-    transaction: (fn: (tx: unknown) => Promise<unknown>) => transactionImpl(fn),
+    transaction: (fn: (tx: unknown) => Promise<unknown>, config?: unknown) => transactionImpl(fn, config),
   }));
   return { drizzleFactory, transactionImpl };
 });
@@ -61,15 +61,22 @@ interface Rendered {
   params: unknown[];
 }
 
+/** The drizzle transaction config each top-level transaction was opened with. */
+const transactionConfigs: unknown[] = [];
+
 function captureTx() {
   const issued: Rendered[] = [];
+  transactionConfigs.length = 0;
   const tx = {
     execute: vi.fn((query: SQL) => {
       issued.push(dialect.sqlToQuery(query));
       return Promise.resolve([]);
     }),
   };
-  transactionImpl.mockImplementation((fn: (t: unknown) => Promise<unknown>) => fn(tx));
+  transactionImpl.mockImplementation((fn: (t: unknown) => Promise<unknown>, config?: unknown) => {
+    transactionConfigs.push(config);
+    return fn(tx);
+  });
   return issued;
 }
 
@@ -332,6 +339,94 @@ describe('#8052 single-statement RLS prologue', { timeout: 30_000 }, () => {
       'breeze.user_id': '',
       'breeze.current_partner_id': '',
       'breeze.report_history_org_ids': '',
+    });
+  });
+
+  describe('request statement limit (statementTimeoutMs)', () => {
+    const ORG_CONTEXT = {
+      scope: 'organization' as const,
+      orgId: ORG_A,
+      accessibleOrgIds: [ORG_A],
+      currentPartnerId: PARTNER,
+    };
+    // The prologue as it was before the option existed, byte for byte.
+    const BASE_PROLOGUE_SQL =
+      "select set_config('breeze.scope', $1, true), set_config('breeze.org_id', $2, true), "
+      + "set_config('breeze.accessible_org_ids', $3, true), set_config('breeze.accessible_partner_ids', $4, true), "
+      + "set_config('breeze.user_id', $5, true), set_config('breeze.current_partner_id', $6, true), "
+      + "set_config('breeze.report_history_org_ids', $7, true)";
+    const BASE_PARAMS = ['organization', ORG_A, ORG_A, '', '', PARTNER, ''];
+
+    it('without the option, the prologue is unchanged', async () => {
+      const issued = captureTx();
+      const { withDbAccessContext } = await loadDb();
+      await withDbAccessContext(ORG_CONTEXT, async () => 'ok');
+
+      expect(issued).toHaveLength(1);
+      expect(issued[0]!.sql).toBe(BASE_PROLOGUE_SQL);
+      expect(issued[0]!.params).toEqual(BASE_PARAMS);
+    });
+
+    it('a positive limit is set in the SAME single prologue statement, bound as text, transaction-local', async () => {
+      const issued = captureTx();
+      const { withDbAccessContext } = await loadDb();
+      await withDbAccessContext(ORG_CONTEXT, async () => 'ok', { statementTimeoutMs: 60_000 });
+
+      expect(issued).toHaveLength(1);
+      const [only] = issued;
+      expect(only!.sql.startsWith(WEDGED_BACKEND_PROLOGUE_QUERY_PREFIX)).toBe(true);
+      expect(only!.sql).toBe(`${BASE_PROLOGUE_SQL}, set_config('statement_timeout', $8, true)`);
+      expect(only!.params).toEqual([...BASE_PARAMS, '60000']);
+      // The RLS GUCs themselves are untouched.
+      const gucs = parseGucs(only!);
+      expect(gucs.get('statement_timeout')).toEqual({ value: '60000', isLocal: true });
+    });
+
+    it.each([
+      ['0', 0],
+      ['negative', -5],
+      ['non-integer', 1500.5],
+      ['NaN', Number.NaN],
+      ['undefined', undefined],
+    ])('%s adds nothing to the prologue', async (_label, statementTimeoutMs) => {
+      const issued = captureTx();
+      const { withDbAccessContext } = await loadDb();
+      await withDbAccessContext(ORG_CONTEXT, async () => 'ok', { statementTimeoutMs });
+
+      expect(issued).toHaveLength(1);
+      expect(issued[0]!.sql).toBe(BASE_PROLOGUE_SQL);
+      expect(issued[0]!.params).toEqual(BASE_PARAMS);
+    });
+
+    it('withRequestDbAccessContext applies DB_REQUEST_STATEMENT_TIMEOUT_MS', async () => {
+      process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '45000';
+      const issued = captureTx();
+      const { withRequestDbAccessContext } = await loadDb();
+      await withRequestDbAccessContext(ORG_CONTEXT, async () => 'ok');
+
+      expect(issued).toHaveLength(1);
+      expect(issued[0]!.sql).toBe(`${BASE_PROLOGUE_SQL}, set_config('statement_timeout', $8, true)`);
+      expect(issued[0]!.params).toEqual([...BASE_PARAMS, '45000']);
+    });
+
+    it('withRequestDbAccessContext with DB_REQUEST_STATEMENT_TIMEOUT_MS=0 leaves the prologue unchanged', async () => {
+      process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '0';
+      const issued = captureTx();
+      const { withRequestDbAccessContext } = await loadDb();
+      await withRequestDbAccessContext(ORG_CONTEXT, async () => 'ok');
+
+      expect(issued).toHaveLength(1);
+      expect(issued[0]!.sql).toBe(BASE_PROLOGUE_SQL);
+    });
+
+    it('the isolation-level transaction options are passed through unchanged, and the limit is not', async () => {
+      const issued = captureTx();
+      const { withDbAccessContext } = await loadDb();
+      await withDbAccessContext(ORG_CONTEXT, async () => 'ok', { statementTimeoutMs: 60_000 });
+      await withDbAccessContext(ORG_CONTEXT, async () => 'ok', { isolationLevel: 'serializable' });
+
+      expect(issued).toHaveLength(2);
+      expect(transactionConfigs).toEqual([undefined, { isolationLevel: 'serializable' }]);
     });
   });
 

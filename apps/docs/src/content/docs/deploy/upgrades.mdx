@@ -407,6 +407,12 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
+### Unreleased — request statement limit mapped
+
+| Change | Required action |
+|---|---|
+| New `api` mapping `DB_REQUEST_STATEMENT_TIMEOUT_MS` (`${VAR:-}`, unset = `60000`) in both Compose files. A database statement in a user-facing API request (staff, API key, OAuth/MCP, portal) that runs longer than this is cancelled, and the request is answered `503` with code `DB_STATEMENT_TIMEOUT`. Background jobs and device check-ins are not affected. | Nothing. If you rely on a request that legitimately runs a single statement for more than 60 s, raise it, or set `0` to turn the limit off. See [Environment Variables](/deploy/environment/). |
+
 ### v0.131.0 — MCP tool list default, learned networks and groundwork switches mapped
 
 The [v0.131.0 Compose files](https://github.com/LanternOps/breeze/blob/v0.131.0/docker-compose.yml) add 8 optional `api` mappings to both `docker-compose.yml` and `deploy/docker-compose.prod.yml`. Leaving any of them out of `.env` keeps the built-in default. No mapping was removed.
