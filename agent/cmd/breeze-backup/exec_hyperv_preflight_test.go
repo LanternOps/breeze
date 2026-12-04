@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -40,13 +41,16 @@ func stubHypervSeams(
 ) *hypervSeamRecorder {
 	t.Helper()
 	rec := &hypervSeamRecorder{}
-	prevEstimate, prevFree, prevImportDir := estimateHypervExportBytes, volumeFreeBytes, hypervImportTargetDir
+	prevEstimate, prevFree, prevImportDir := estimateHypervExport, volumeFreeBytes, hypervImportTargetDir
 	prevExport, prevImport := exportHypervVM, importHypervVM
 	t.Cleanup(func() {
-		estimateHypervExportBytes, volumeFreeBytes, hypervImportTargetDir = prevEstimate, prevFree, prevImportDir
+		estimateHypervExport, volumeFreeBytes, hypervImportTargetDir = prevEstimate, prevFree, prevImportDir
 		exportHypervVM, importHypervVM = prevExport, prevImport
 	})
-	estimateHypervExportBytes = estimate
+	estimateHypervExport = func(_ context.Context, vmName string) (hyperv.ExportEstimate, error) {
+		n, err := estimate(vmName)
+		return hyperv.ExportEstimate{Bytes: n}, err
+	}
 	volumeFreeBytes = free
 	hypervImportTargetDir = importDir
 	exportHypervVM = func(vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {

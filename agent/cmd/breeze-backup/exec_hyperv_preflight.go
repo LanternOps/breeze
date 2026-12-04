@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
@@ -17,12 +18,12 @@ import (
 // Seams over the Hyper-V PowerShell calls and the disk query, so the command
 // handlers are testable off Windows.
 var (
-	exportHypervVM            = hyperv.ExportVM
-	importHypervVM            = hyperv.ImportVM
-	estimateHypervExportBytes = hyperv.EstimateExportBytes
-	hypervImportTargetDir     = hyperv.DefaultVirtualHardDiskPath
-	volumeFreeBytes           = diskFreeBytes
-	hypervVolumeKey           = volumeKey
+	exportHypervVM        = hyperv.ExportVM
+	importHypervVM        = hyperv.ImportVM
+	estimateHypervExport  = hyperv.EstimateExport
+	hypervImportTargetDir = hyperv.DefaultVirtualHardDiskPath
+	volumeFreeBytes       = diskFreeBytes
+	hypervVolumeKey       = volumeKey
 )
 
 // hypervStagingHeadroomBytes is required on top of every estimate: the export's
@@ -137,7 +138,8 @@ func checkHypervSpace(operation string, needs []hypervSpaceNeed) (warnings []str
 // warning instead.
 func preflightHypervExport(vmName, stagingBase string) ([]string, error) {
 	operation := fmt.Sprintf("the Hyper-V export of VM %q", vmName)
-	estimate, err := estimateHypervExportBytes(vmName)
+	est, err := estimateHypervExport(context.Background(), vmName)
+	estimate := est.Bytes
 	if err != nil {
 		msg := fmt.Sprintf("free-space preflight skipped: cannot estimate the size of VM %q: %v", vmName, err)
 		slog.Warn("hyperv: " + msg)

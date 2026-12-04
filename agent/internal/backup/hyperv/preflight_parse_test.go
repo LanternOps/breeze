@@ -1,6 +1,7 @@
 package hyperv
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -32,9 +33,52 @@ func TestParseExportEstimate(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if got != tc.want {
-				t.Fatalf("got %d, want %d", got, tc.want)
+			if got.Bytes != tc.want {
+				t.Fatalf("got %d, want %d", got.Bytes, tc.want)
 			}
 		})
+	}
+}
+
+func TestBuildEstimateExportScript_SelectsVMByExactName(t *testing.T) {
+	s, err := buildEstimateExportScript("it's*")
+	if err != nil {
+		t.Fatalf("buildEstimateExportScript: %v", err)
+	}
+	if !strings.Contains(s, "Where-Object { $_.Name -eq $name }") {
+		t.Fatalf("script does not select the VM by exact name:\n%s", s)
+	}
+	if selectsByNameParameter(s) {
+		t.Fatalf("script selects via a wildcard-aware -Name parameter:\n%s", s)
+	}
+	if !strings.Contains(s, "$name = "+psQuote("it's*")) {
+		t.Fatalf("script does not carry the quoted name %s:\n%s", psQuote("it's*"), s)
+	}
+	if _, err := buildEstimateExportScript("  "); err == nil {
+		t.Fatal("empty name: want an error")
+	}
+}
+
+func TestParseExportEstimate_ReturnsDiskPaths(t *testing.T) {
+	got, err := parseExportEstimate(`{"vhdBytes":10,"memoryBytes":5,"vhdPaths":["D:\\a.vhdx","E:\\b.vhdx"]}`)
+	if err != nil {
+		t.Fatalf("array: %v", err)
+	}
+	if got.Bytes != 15 || !reflect.DeepEqual(got.VHDPaths, []string{`D:\a.vhdx`, `E:\b.vhdx`}) {
+		t.Fatalf("array: got %+v", got)
+	}
+	got, err = parseExportEstimate(`{"vhdBytes":10,"memoryBytes":0,"vhdPaths":"D:\\a.vhdx"}`)
+	if err != nil {
+		t.Fatalf("single string: %v", err)
+	}
+	if !reflect.DeepEqual(got.VHDPaths, []string{`D:\a.vhdx`}) {
+		t.Fatalf("single string: got %+v", got)
+	}
+	got, err = parseExportEstimate(`{"vhdBytes":10,"memoryBytes":0}`)
+	if err != nil {
+		t.Fatalf("absent: %v", err)
+	}
+	if got.VHDPaths != nil {
+		t.Fatalf("absent: VHDPaths = %#v, want nil", got.VHDPaths)
 	}
 }
