@@ -511,3 +511,47 @@ func TestStagingVolumeLowError_WordsAnUnknownSizeNaturally(t *testing.T) {
 		t.Fatalf("message %q lost the known size", msg)
 	}
 }
+
+// An export can fill the volume and fail on its own between two guard
+// samples; VMMS then deletes its partial files, so a later sample sees
+// plenty of room. The disk-full error itself must decide the category.
+func TestExecHypervBackup_ExportThatRanOutOfSpaceIsStagingVolumeLow(t *testing.T) {
+	for _, msg := range []string{
+		"Export-VM : The operation failed. There is not enough space on the disk. (0x80070070).",
+		"export failed: Virtual machine failed to export: THERE IS NOT ENOUGH SPACE ON THE DISK",
+		"Export-VM : An error occurred (0x80070070)",
+	} {
+		mgr, _, stagingBase := newStagedManager(t)
+		export := func(context.Context, string, string, string) (*hyperv.BackupResult, error) {
+			return nil, errors.New(msg)
+		}
+		stubHypervSeams(t, func(string) (int64, error) { return 1 * gib, nil }, constFree(100*gib), nil, export)
+
+		stderr, success := runHypervBackupWithin(t, context.Background(), mgr, 2*time.Second)
+
+		if success {
+			t.Fatalf("%q: expected the backup to fail", msg)
+		}
+		if !strings.HasPrefix(stderr, "staging_volume_low: ") {
+			t.Fatalf("error %q does not start with the staging_volume_low token", stderr)
+		}
+		if !strings.Contains(stderr, "ran out of space") || !strings.Contains(stderr, "backup_staging_dir") {
+			t.Fatalf("error %q does not say the volume ran out of space and how to fix it", stderr)
+		}
+		assertNoHypervStagingLeft(t, stagingBase)
+	}
+}
+
+func TestExecHypervBackup_OtherExportFailureIsNotStagingVolumeLow(t *testing.T) {
+	mgr, _, _ := newStagedManager(t)
+	export := func(context.Context, string, string, string) (*hyperv.BackupResult, error) {
+		return nil, errors.New("Export-VM : The virtual machine is in an invalid state for this operation")
+	}
+	stubHypervSeams(t, func(string) (int64, error) { return 1 * gib, nil }, constFree(100*gib), nil, export)
+
+	stderr, _ := runHypervBackupWithin(t, context.Background(), mgr, 2*time.Second)
+
+	if strings.Contains(stderr, "staging_volume_low") {
+		t.Fatalf("error %q wrongly carries the staging_volume_low token", stderr)
+	}
+}

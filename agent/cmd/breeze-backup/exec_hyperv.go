@@ -328,6 +328,10 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 		if r, ok := stopped(err, nil); ok {
 			return r
 		}
+		if hypervExportRanOutOfSpace(err) {
+			slog.Error("hyperv: export ran out of space on the staging volume", "vm", p.VMName, "dir", stagingDir, "error", err.Error())
+			return fail(hypervExportOutOfSpaceMessage(operation, stagingDir, err))
+		}
 		return fail(err.Error())
 	}
 	warnings := append(preflightWarnings, result.Warnings...)

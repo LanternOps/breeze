@@ -50,6 +50,32 @@ func (e *stagingVolumeLowError) Error() string {
 		hypervStagingLowToken, e.Operation, e.Root, formatGiB(e.Free), formatGiB(e.Floor), staging) + e.Remedy
 }
 
+// hypervExportRanOutOfSpace reports whether an export failed because the
+// staging volume filled (Windows ERROR_DISK_FULL, 0x80070070). An export can
+// fill the volume and fail between two guard samples, and VMMS then deletes
+// its partial files, so free space read afterwards looks fine: the error
+// text is the only evidence left.
+func hypervExportRanOutOfSpace(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not enough space on the disk") || strings.Contains(msg, "0x80070070")
+}
+
+// hypervExportOutOfSpaceMessage is the failure for such an export, carrying
+// the staging_volume_low token, the volume and the fix.
+func hypervExportOutOfSpaceMessage(operation, dir string, cause error) string {
+	root := dir
+	if info, err := hypervVolumeSpace(dir); err == nil && info.Root != "" {
+		root = info.Root
+	}
+	return fmt.Sprintf("%s: %s ran out of space on %s (staging in %s). The partial copy was removed. ",
+		hypervStagingLowToken, operation, root, dir) +
+		fmt.Sprintf(hypervStagingRemedyAgentYAML, root) +
+		" (" + firstMeaningfulLine(cause.Error()) + ")"
+}
+
 // watchStagingSpace samples the volume holding dir every
 // hypervStagingGuardInterval and cancels the returned context with a
 // *stagingVolumeLowError once its free space falls below hypervGuardFloor. A
