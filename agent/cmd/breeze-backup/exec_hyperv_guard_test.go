@@ -487,3 +487,27 @@ func TestFinishHypervStaging_CleanupNoteKeepsTheFailureCategory(t *testing.T) {
 		t.Fatalf("a successful result gained a note: %q", succeeded.Stderr)
 	}
 }
+
+// #13126 finding 6: with no size estimate the abort read "needs about
+// unknown"; it drops the size clause instead.
+func TestStagingVolumeLowError_WordsAnUnknownSizeNaturally(t *testing.T) {
+	base := stagingVolumeLowError{
+		Operation: `the Hyper-V export of VM "Accounting VM"`, Dir: `D:\Staging\breeze-hyperv-1`, Root: `D:\`,
+		Free: 3 * gib, Floor: 25 * gib, Remedy: `Free up space on D:\`,
+	}
+
+	unknown := base
+	msg := unknown.Error()
+	if strings.Contains(msg, "unknown") || strings.Contains(msg, "needs about") {
+		t.Fatalf("message %q still states a size it does not know", msg)
+	}
+	if !strings.Contains(msg, `below the 25.0 GiB floor (staging in D:\Staging\breeze-hyperv-1). The partial copy was removed.`) {
+		t.Fatalf("message %q does not name the staging directory on its own", msg)
+	}
+
+	known := base
+	known.Need = 41 * gib
+	if msg := known.Error(); !strings.Contains(msg, `(staging in D:\Staging\breeze-hyperv-1 needs about 41.0 GiB)`) {
+		t.Fatalf("message %q lost the known size", msg)
+	}
+}

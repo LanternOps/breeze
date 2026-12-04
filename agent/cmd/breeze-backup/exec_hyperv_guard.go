@@ -41,12 +41,13 @@ type stagingVolumeLowError struct {
 }
 
 func (e *stagingVolumeLowError) Error() string {
-	need := "unknown"
+	// Without an estimate the size clause is left out rather than guessed.
+	staging := "staging in " + e.Dir
 	if e.Need > 0 {
-		need = formatGiB(e.Need)
+		staging += " needs about " + formatGiB(e.Need)
 	}
-	return fmt.Sprintf("%s: %s was stopped because free space on %s fell to %s, below the %s floor (staging in %s needs about %s). The partial copy was removed. ",
-		hypervStagingLowToken, e.Operation, e.Root, formatGiB(e.Free), formatGiB(e.Floor), e.Dir, need) + e.Remedy
+	return fmt.Sprintf("%s: %s was stopped because free space on %s fell to %s, below the %s floor (%s). The partial copy was removed. ",
+		hypervStagingLowToken, e.Operation, e.Root, formatGiB(e.Free), formatGiB(e.Floor), staging) + e.Remedy
 }
 
 // watchStagingSpace samples the volume holding dir every
