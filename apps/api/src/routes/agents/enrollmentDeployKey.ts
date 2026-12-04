@@ -23,7 +23,9 @@
  *   4. the key's optional source CIDRs against the client IP the per-IP limit
  *      used (403 `deploy_key_source_not_allowed`);
  *   5. the per-key and per-partner rate buckets, outside any DB context, fail
- *      closed (429 `deploy_key_rate_limited`);
+ *      closed (429 `deploy_key_rate_limited`); a bucket refusal raises the
+ *      §10.5 rate alert, as a per-key or partner cap refusal in step 9 raises
+ *      the cap alert (services/deployKeys/alerts.ts, never awaited);
  *   6. the eligibility rule (services/deployKeys/eligibility.ts): 403
  *      `deploy_key_enrollment_unavailable`, the detail in the audit row only;
  *   7. the holding org + site, read only (findUnassignedPoolOrg, own context):
@@ -97,6 +99,7 @@ import {
   type DeployKeyKeyRefusalReason,
 } from '../../services/deployKeys/enrollmentGate';
 import { checkDeployKeyRateBuckets } from '../../services/unassignedPool/enrollmentRateBuckets';
+import { queueDeployKeyAlert } from '../../services/deployKeys/alerts';
 import { isDeployKeyEnrollmentEnabled, preAssignmentPlatformEnabled } from '../../services/unassignedPool/switches';
 import { findUnassignedPoolOrg } from '../../services/unassignedPool/poolOrg';
 import { lockPartnerHoldingArea } from '../../services/unassignedPool/holdingAreaLock';
@@ -260,6 +263,11 @@ export async function enrollWithDeployKey(
   if (!rate.allowed) {
     deny({ orgId: null, reason: 'deploy_key_rate_limited', message: 'Deploy-key enrollment rate limit exceeded', details: { ...keyRef, bucket: rate.bucket } });
     recordAgentEnrollment('denied', partnerId);
+    // §10.5 anomaly alert (wave D-2). Not for 'unavailable': that is Redis
+    // failing closed, not enrollments above the expected rate.
+    if (rate.bucket === 'key' || rate.bucket === 'partner') {
+      queueDeployKeyAlert({ kind: 'rate_exceeded', partnerId, deployKeyId: key.id, bucket: rate.bucket });
+    }
     c.header('Retry-After', String(rate.retryAfterSeconds));
     return c.json({ error: 'Enrollment rate limit exceeded', reason: 'deploy_key_rate_limited' }, 429);
   }
@@ -459,11 +467,13 @@ export async function enrollWithDeployKey(
       if (err instanceof ParkedCapReachedError) {
         deny({ orgId: pool.orgId, reason: 'parked_cap_reached', message: err.message, details: { ...keyRef, parkedCount: err.parkedCount } });
         recordAgentEnrollment('error', partnerId);
+        queueDeployKeyAlert({ kind: 'partner_parked_cap', partnerId, deployKeyId: key.id, parkedCount: err.parkedCount });
         return c.json({ error: 'The holding area is full; assign or remove waiting devices first', reason: 'parked_cap_reached' }, 409);
       }
       if (err instanceof DeployKeyParkedCapReachedError) {
         deny({ orgId: pool.orgId, reason: 'deploy_key_parked_cap_reached', message: err.message, details: { ...keyRef, parkedCount: err.parkedCount, maxParked: err.maxParked } });
         recordAgentEnrollment('error', partnerId);
+        queueDeployKeyAlert({ kind: 'key_parked_cap', partnerId, deployKeyId: key.id, parkedCount: err.parkedCount, maxParked: err.maxParked });
         return c.json({ error: 'This deploy key already has its maximum of devices waiting for assignment', reason: 'deploy_key_parked_cap_reached' }, 409);
       }
       if (isTransientLockError(err)) {
