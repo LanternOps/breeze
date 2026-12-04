@@ -8,6 +8,7 @@ import type { PrinterFleetResponse, PrinterFleetRow, PrinterUsageResponse } from
 import PrintersPage from './PrintersPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { downloadBlob } from '@/lib/downloadBlob';
+import { showToast } from '@/components/shared/Toast';
 import { row, supply, usageRow } from './printerTestFixtures';
 
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
@@ -25,25 +26,28 @@ vi.mock('@/hooks/useOrgScope', () => ({
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const downloadMock = vi.mocked(downloadBlob);
+const toastMock = vi.mocked(showToast);
 const res = (payload: unknown, status = 200): Response =>
   ({ ok: status < 400, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
+const SITE_HQ = '7f0c5d0e-3a1b-4c2d-9e8f-1a2b3c4d5e6f';
+const SITE_WH = '0b9a8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d';
 const NOT_MONITORED_ID = 'p-notmon';
 const TWO_SERIALS_ID = 'p-two';
 const ZERO = { monitored: 0, low: 0, critical: 0, runsOutSoon: 0, notReporting: 0, notMonitored: 0 };
 
 const PRINTERS: PrinterFleetRow[] = [
-  row({ assetId: 'p-ok', name: 'Front Desk HP', orgName: 'Acme', siteId: 's-hq', siteName: 'HQ', state: 'ok',
+  row({ assetId: 'p-ok', name: 'Front Desk HP', orgName: 'Acme', siteId: SITE_HQ, siteName: 'HQ', state: 'ok',
     supplies: [supply({ label: 'Black Toner', percent: 60 })] }),
-  row({ assetId: 'p-crit', name: 'Lab Xerox', orgName: 'Birch', siteId: 's-wh', siteName: 'Warehouse', state: 'critical',
+  row({ assetId: 'p-crit', name: 'Lab Xerox', orgName: 'Birch', siteId: SITE_WH, siteName: 'Warehouse', state: 'critical',
     supplies: [supply({ label: 'Cyan Toner', colorant: 'cyan', percent: 8, runsOutInDays: 5,
       estimateBasis: { fromPercent: 30, toPercent: 8, spanDays: 20 } })] }),
-  row({ assetId: 'p-low', name: 'Office Brother', orgName: 'Birch', siteId: 's-hq', siteName: 'HQ', state: 'low',
+  row({ assetId: 'p-low', name: 'Office Brother', orgName: 'Birch', siteId: SITE_HQ, siteName: 'HQ', state: 'low',
     supplies: [supply({ percent: 18, runsOutInDays: 12 })] }),
-  row({ assetId: 'p-notrep', name: 'Lexmark Office', orgName: 'Birch', siteId: 's-hq', siteName: 'HQ', state: 'not_reporting',
+  row({ assetId: 'p-notrep', name: 'Lexmark Office', orgName: 'Birch', siteId: SITE_HQ, siteName: 'HQ', state: 'not_reporting',
     stateReason: 'failing', lastPolledAt: '2026-11-28T10:00:00Z' }),
-  row({ assetId: 'p-nodata', name: 'Canon iR', orgName: 'Birch', siteId: 's-hq', siteName: 'HQ', state: 'no_supply_data', supplies: [] }),
-  row({ assetId: NOT_MONITORED_ID, name: 'Epson WF', orgName: 'Birch', siteId: 's-hq', siteName: 'HQ', state: 'not_monitored',
+  row({ assetId: 'p-nodata', name: 'Canon iR', orgName: 'Birch', siteId: SITE_HQ, siteName: 'HQ', state: 'no_supply_data', supplies: [] }),
+  row({ assetId: NOT_MONITORED_ID, name: 'Epson WF', orgName: 'Birch', siteId: SITE_HQ, siteName: 'HQ', state: 'not_monitored',
     supplies: [], lastPolledAt: null, pages30d: null, lifeCount: null }),
 ];
 
@@ -77,13 +81,16 @@ type RenderOptions = {
   fleet?: PrinterFleetResponse;
   usage?: PrinterUsageResponse;
   fleetStatus?: number;
+  usageStatus?: number;
   scope?: 'all' | 'org';
 };
 
-function renderPage({ fleet = FLEET, usage = USAGE, fleetStatus = 200, scope = 'org' }: RenderOptions = {}) {
+function renderPage({ fleet = FLEET, usage = USAGE, fleetStatus = 200, usageStatus = 200, scope = 'org' }: RenderOptions = {}) {
   scopeState.scope = scope;
   fetchMock.mockImplementation((url: string) => {
-    if (url.startsWith('/monitoring/printers/usage')) return Promise.resolve(res(usage));
+    if (url.startsWith('/monitoring/printers/usage')) {
+      return Promise.resolve(usageStatus >= 400 ? res({ error: 'boom' }, usageStatus) : res(usage));
+    }
     if (url.startsWith('/monitoring/printers')) {
       return Promise.resolve(fleetStatus >= 400 ? res({ error: 'boom' }, fleetStatus) : res(fleet));
     }
@@ -97,6 +104,7 @@ const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
 beforeEach(() => {
   fetchMock.mockReset();
   downloadMock.mockReset();
+  toastMock.mockReset();
   scopeState.scope = 'org';
   scopeState.orgId = 'org-1';
   window.history.replaceState(window.history.state, '', '/monitoring/printers');
@@ -135,11 +143,11 @@ describe('PrintersPage — supplies', () => {
   });
 
   it('reads the filters from the hash on load', async () => {
-    window.history.replaceState(window.history.state, '', '/monitoring/printers#supplies&site=s-wh');
+    window.history.replaceState(window.history.state, '', `/monitoring/printers#supplies&site=${SITE_WH}`);
     renderPage({ fleet: FLEET });
     await screen.findByTestId('printers-card-monitored');
     expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(1);
-    expect(screen.getByTestId('printers-filter-site')).toHaveValue('s-wh');
+    expect(screen.getByTestId('printers-filter-site')).toHaveValue(SITE_WH);
   });
 
   it('search and the site filter narrow the rows', async () => {
@@ -148,7 +156,7 @@ describe('PrintersPage — supplies', () => {
     expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(1);
     expect(window.location.hash).toContain('q=xerox');
     await userEvent.clear(screen.getByTestId('printers-search'));
-    await userEvent.selectOptions(screen.getByTestId('printers-filter-site'), 's-wh');
+    await userEvent.selectOptions(screen.getByTestId('printers-filter-site'), SITE_WH);
     expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(1);
     await userEvent.selectOptions(screen.getByTestId('printers-filter-state'), 'not_monitored');
     expect(screen.getByTestId('printers-no-match')).toBeInTheDocument();
@@ -356,5 +364,144 @@ describe('PrintersPage — usage', () => {
     const text = await (downloadMock.mock.calls[0]![0] as Blob).text();
     expect(text.split('\n')).toHaveLength(4);
     expect(text).toContain('reset:2026-11-25');
+  });
+});
+
+describe('PrintersPage — access errors', () => {
+  it('a 403 on the fleet shows the access message and no retry', async () => {
+    renderPage({ fleetStatus: 403 });
+    const box = await screen.findByTestId('printers-error');
+    expect(box).toHaveTextContent("You don't have access to printers in this scope.");
+    expect(within(box).queryByRole('button')).toBeNull();
+    expect(screen.queryByTestId('printers-card-monitored')).not.toBeInTheDocument();
+  });
+
+  it('any other fleet failure keeps the generic message and retry', async () => {
+    renderPage({ fleetStatus: 500 });
+    const box = await screen.findByTestId('printers-error');
+    expect(box).toHaveTextContent('Could not load printers');
+    expect(within(box).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('a thrown network error keeps the generic message and retry', async () => {
+    fetchMock.mockRejectedValue(new Error('offline'));
+    render(<PrintersPage />);
+    const box = await screen.findByTestId('printers-error');
+    expect(box).toHaveTextContent('Could not load printers');
+    expect(within(box).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('a 403 on the usage report shows the access message and no retry', async () => {
+    window.location.hash = '#usage';
+    renderPage({ usageStatus: 403 });
+    const box = await screen.findByTestId('printers-usage-error');
+    expect(box).toHaveTextContent("You don't have access to printers in this scope.");
+    expect(within(box).queryByRole('button')).toBeNull();
+  });
+
+  it('any other usage failure keeps the generic message and retry', async () => {
+    window.location.hash = '#usage';
+    renderPage({ usageStatus: 502 });
+    const box = await screen.findByTestId('printers-usage-error');
+    expect(box).toHaveTextContent('Could not load the usage report');
+    expect(within(box).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
+
+describe('PrintersPage — truncated export', () => {
+  it('marks a truncated supplies export in the file name and warns', async () => {
+    renderPage({ fleet: { ...FLEET, truncated: true } });
+    await userEvent.click(await screen.findByTestId('printers-export-csv'));
+    const [, filename] = downloadMock.mock.calls[0]!;
+    expect(filename).toMatch(/^printers-supplies-\d{4}-\d{2}-\d{2}-truncated\.csv$/);
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning',
+      message: `This export holds the first ${FLEET.printers.length} printers only. Narrow the organization or site to export the rest.`,
+    }));
+  });
+
+  it('leaves a complete supplies export unmarked and silent', async () => {
+    renderPage({ fleet: FLEET });
+    await userEvent.click(await screen.findByTestId('printers-export-csv'));
+    const [blob, filename] = downloadMock.mock.calls[0]!;
+    expect(filename).toMatch(/^printers-supplies-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(await (blob as Blob).text()).not.toMatch(/truncat/i);
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
+  it('marks a truncated usage export and counts the printers it holds', async () => {
+    window.location.hash = '#usage';
+    renderPage({ fleet: FLEET, usage: { ...USAGE, truncated: true } });
+    await desktop().findByText(/Readings begin/);
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    const [, filename] = downloadMock.mock.calls[0]!;
+    expect(filename).toBe(`printers-usage-${USAGE.range.from}-to-${USAGE.range.to}-truncated.csv`);
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('first 3 printers') }));
+  });
+
+  it('leaves a complete usage export unmarked', async () => {
+    window.location.hash = '#usage';
+    renderPage({ fleet: FLEET, usage: USAGE });
+    await desktop().findByText(/Readings begin/);
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    expect(downloadMock.mock.calls[0]![1]).toBe(`printers-usage-${USAGE.range.from}-to-${USAGE.range.to}.csv`);
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('PrintersPage — tabs', () => {
+  const tabs = () => [screen.getByTestId('printers-tab-supplies'), screen.getByTestId('printers-tab-usage')];
+
+  it('wires tab, panel, selection and the roving tab stop', async () => {
+    renderPage({ fleet: FLEET });
+    await screen.findByTestId('printers-card-monitored');
+    const [supplies, usage] = tabs();
+    expect(supplies).toHaveAttribute('aria-selected', 'true');
+    expect(supplies).toHaveAttribute('tabindex', '0');
+    expect(usage).toHaveAttribute('aria-selected', 'false');
+    expect(usage).toHaveAttribute('tabindex', '-1');
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveAttribute('id', supplies!.getAttribute('aria-controls'));
+    expect(panel).toHaveAttribute('aria-labelledby', supplies!.id);
+  });
+
+  it('ArrowRight and ArrowLeft move focus and selection, wrapping at the ends', async () => {
+    renderPage({ fleet: FLEET, usage: USAGE });
+    await screen.findByTestId('printers-card-monitored');
+    const [supplies, usage] = tabs();
+    supplies!.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(usage).toHaveFocus();
+    expect(usage).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.hash).toMatch(/^#usage/);
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', usage!.id);
+    await userEvent.keyboard('{ArrowRight}');
+    expect(supplies).toHaveFocus();
+    expect(window.location.hash).toMatch(/^#supplies/);
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(usage).toHaveFocus();
+  });
+
+  it('Home and End jump to the first and last tab', async () => {
+    renderPage({ fleet: FLEET, usage: USAGE });
+    await screen.findByTestId('printers-card-monitored');
+    const [supplies, usage] = tabs();
+    supplies!.focus();
+    await userEvent.keyboard('{End}');
+    expect(usage).toHaveFocus();
+    expect(usage).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Home}');
+    expect(supplies).toHaveFocus();
+    expect(supplies).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+describe('PrintersPage — UTC hint', () => {
+  it('says days are counted in UTC on the usage tab only', async () => {
+    renderPage({ fleet: FLEET, usage: USAGE });
+    await screen.findByTestId('printers-card-monitored');
+    expect(screen.queryByText('Days are counted in UTC.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('printers-tab-usage'));
+    expect(await screen.findByText('Days are counted in UTC.')).toBeInTheDocument();
   });
 });

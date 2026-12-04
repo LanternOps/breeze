@@ -801,6 +801,7 @@
     "runsOut": {
       "days_one": "~{{count}} dia",
       "days_other": "~{{count}} dias",
+      "days_many": "~{{count}} de dias",
       "capped": "Mais de 180 dias",
       "basis": "De {{from}} % para {{to}} % em {{days}} dias",
       "learning": "Precisa de pelo menos 7 dias de leituras"
@@ -817,6 +818,12 @@
     },
     "truncated": "Mostrando as primeiras {{count}} impressoras. Escolha uma organização para ver o restante.",
     "error": "Não foi possível carregar as impressoras",
+    "errors": {
+      "forbidden": "Você não tem acesso às impressoras neste escopo."
+    },
+    "export": {
+      "truncated": "Esta exportação contém apenas as primeiras {{count}} impressoras. Restrinja a organização ou o local para exportar o restante."
+    },
     "usage": {
       "period": {
         "label": "Período",
@@ -829,6 +836,7 @@
       "from": "De",
       "to": "Até",
       "pickRange": "Escolha uma data de início e de fim, com o início igual ou anterior ao fim.",
+      "utcHint": "Os dias são contados em UTC.",
       "columns": {
         "serial": "Número de série",
         "startCount": "Contador inicial",
@@ -841,10 +849,13 @@
       "orgTotal": {
         "pages_one": "{{formatted}} página",
         "pages_other": "{{formatted}} páginas",
+        "pages_many": "{{formatted}} de páginas",
         "printers_one": "{{formatted}} impressora",
         "printers_other": "{{formatted}} impressoras",
+        "printers_many": "{{formatted}} de impressoras",
         "replaced_one": "{{formatted}} suprimento substituído",
-        "replaced_other": "{{formatted}} suprimentos substituídos"
+        "replaced_other": "{{formatted}} suprimentos substituídos",
+        "replaced_many": "{{formatted}} de suprimentos substituídos"
       },
       "coverage": "{{covered}} de {{days}} dias",
       "partial": "Leituras a partir de {{date}}",
