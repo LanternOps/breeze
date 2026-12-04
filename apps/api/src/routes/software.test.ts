@@ -3720,6 +3720,29 @@ describe('software routes', () => {
       expect(resolveDeploymentTargets).not.toHaveBeenCalled();
       expect(createDeploymentMock).not.toHaveBeenCalled();
     });
+
+    it('names every unrecognised target key in one message', async () => {
+      const res = await deploy({ siteIds: [SITE_ID], groupIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(
+        'targets: siteIds, groupIds not supported — this endpoint targets deviceIds and deviceGroupIds only',
+      );
+    });
+
+    it('keeps the default message for a targets value that is not an object (the custom message is only for unknown keys)', async () => {
+      const res = await app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ softwareId: SOFTWARE_ID, version: '1.2.3', targets: [SITE_ID] }),
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details.fieldErrors.targets).toEqual([expect.stringMatching(/expected object/i)]);
+      expect(body.error).not.toMatch(/not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
   });
 
   // -------------------------------------------------------------------------
