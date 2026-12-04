@@ -3,9 +3,10 @@
  * that serves it (disk space over time W10, #13174, feature #13090).
  *
  * `device_volumes_org_gathering_idx` changes no result, so these tests pin two
- * things: the migration builds the index the schema declares (the planner can
- * only use it while its predicate matches the count's literal
- * `forecast_state = 'insufficient_history'`), and the count is still exactly
+ * things: the migration and the schema declare the same index, on `org_id`
+ * with the predicate `forecast_state = 'insufficient_history'` (the planner
+ * can only use it while that predicate matches the count's literal), and the
+ * count is still exactly
  * the `insufficient_history` rows in the caller's scope, read over HTTP with
  * real tokens on the unprivileged `breeze_app` connection, so forced RLS applies.
  */
@@ -13,7 +14,7 @@ import './setup';
 
 import { describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
-import { getTableConfig } from 'drizzle-orm/pg-core';
+import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
 import type { StorageRunwayResponse } from '@breeze/shared';
 import { deviceVolumes, organizationUsers } from '../../db/schema';
@@ -56,7 +57,7 @@ const EVERY_STATE: State[] = ['growing', 'variable', 'stable', 'stale', 'insuffi
  * In `orgId`: a device on `siteA` with a volume in every state plus one more
  * gathering volume (2 gathering), a device on `siteB` with a volume in every
  * state (1 gathering), and a decommissioned device on `siteA` whose gathering
- * volume is not counted. Returns the gathering count per site.
+ * volume is not counted. Returns the gathering count per site and the org total.
  */
 async function seedEveryState(orgId: string, siteA: string, siteB: string) {
   const devA = (await createDevice({ orgId, siteId: siteA })).id;
@@ -101,7 +102,7 @@ async function setSiteList(env: TestEnvironment, siteIds: string[] | null) {
 }
 
 describe('device_volumes_org_gathering_idx', () => {
-  runDb('the migration builds the partial index the schema declares', async () => {
+  runDb('the migration and the schema declare the same partial index', async () => {
     const rows = await getTestDb().execute<{ indexdef: string }>(sql`
       SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'device_volumes' AND indexname = ${INDEX}
     `);
@@ -109,7 +110,10 @@ describe('device_volumes_org_gathering_idx', () => {
     expect(rows[0]!.indexdef).toMatch(
       /USING btree \(org_id\) WHERE \(\(forecast_state\)::text = 'insufficient_history'::text\)$/,
     );
-    expect(getTableConfig(deviceVolumes).indexes.map((i) => i.config.name)).toContain(INDEX);
+    const declared = getTableConfig(deviceVolumes).indexes.find((i) => i.config.name === INDEX);
+    expect(declared).toBeDefined();
+    expect(declared!.config.columns.map((c) => ('name' in c ? c.name : null))).toEqual(['org_id']);
+    expect(new PgDialect().sqlToQuery(declared!.config.where!).sql).toBe("forecast_state = 'insufficient_history'");
   });
 });
 

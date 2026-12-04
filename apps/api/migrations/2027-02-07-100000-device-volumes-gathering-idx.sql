@@ -4,9 +4,10 @@
 -- listStorageRunway (services/storageRunway.ts) counts the volumes in the
 -- caller's scope whose forecast_state is 'insufficient_history'. Its rows and
 -- total already use device_volumes_org_projected_full_idx (partial on
--- 'growing'); the count had no index of its own and walked every device of
--- every org in scope. The statement carries the state as a literal, so the
--- planner can match this predicate.
+-- 'growing'); the count had no index of its own, so the planner walked every
+-- device of every org in scope and probed each device's volumes for the state.
+-- The statement carries the state as a literal, so the planner can match this
+-- predicate.
 --
 -- Locks: a plain CREATE INDEX inside the runner's per-file transaction, as the
 -- forecast-columns migration (2027-02-06-100000) built its partial index. It
