@@ -102,6 +102,64 @@ describe('HardwareLifecyclePreviewPanel (#13179)', () => {
     expect(screen.queryByTestId('lifecycle-summary')).toBeNull();
   });
 
+  it('clears a previous result when a re-run fails, and the error when a later run succeeds', async () => {
+    fetchWithAuth.mockImplementationOnce(() => ok(result(baseSummary)));
+    render(<HardwareLifecyclePreviewPanel orgId="org-7" config={config} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('hardware-lifecycle-preview-run'));
+    await screen.findByTestId('lifecycle-summary');
+
+    fetchWithAuth.mockImplementationOnce(() => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }));
+    await user.click(screen.getByTestId('hardware-lifecycle-preview-run'));
+    expect(await screen.findByTestId('hardware-lifecycle-preview-error')).toHaveTextContent('Could not generate the preview.');
+    expect(screen.queryByTestId('lifecycle-summary')).toBeNull();
+
+    fetchWithAuth.mockImplementationOnce(() => ok(result(baseSummary)));
+    await user.click(screen.getByTestId('hardware-lifecycle-preview-run'));
+    await screen.findByTestId('lifecycle-summary');
+    expect(screen.queryByTestId('hardware-lifecycle-preview-error')).toBeNull();
+    expect(screen.getByTestId('hardware-lifecycle-preview-run')).not.toBeDisabled();
+  });
+
+  it('treats a 200 that is not a report result as an error, not as an empty fleet', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchWithAuth.mockImplementation(() => ok({ error: 'nope' }));
+    render(<HardwareLifecyclePreviewPanel orgId="org-7" config={config} />);
+    await run();
+    expect(await screen.findByTestId('hardware-lifecycle-preview-error')).toHaveTextContent('Could not generate the preview.');
+    expect(screen.queryByTestId('hardware-lifecycle-preview-empty')).toBeNull();
+    spy.mockRestore();
+  });
+
+  it('shows the translated message, not a raw network error', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchWithAuth.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')));
+    render(<HardwareLifecyclePreviewPanel orgId="org-7" config={config} />);
+    await run();
+    const alert = await screen.findByTestId('hardware-lifecycle-preview-error');
+    expect(alert).toHaveTextContent('Could not generate the preview.');
+    expect(alert).not.toHaveTextContent('Failed to fetch');
+    spy.mockRestore();
+  });
+
+  it('omits orgId for a partner-owned report', async () => {
+    fetchWithAuth.mockImplementation(() => ok(result(baseSummary)));
+    render(<HardwareLifecyclePreviewPanel orgId={null} config={config} />);
+    await run();
+    await screen.findByTestId('lifecycle-summary');
+    const body = JSON.parse((fetchWithAuth.mock.calls[0]![1] as { body: string }).body);
+    expect(body).not.toHaveProperty('orgId');
+  });
+
+  it('does not show the empty state when only other equipment is present', async () => {
+    fetchWithAuth.mockImplementation(() =>
+      ok(result({ ...baseSummary, computers: { total: 0, byReplacement: {} }, otherEquipmentCount: 2 }, [])));
+    render(<HardwareLifecyclePreviewPanel orgId="org-7" config={config} />);
+    await run();
+    await screen.findByTestId('lifecycle-summary');
+    expect(screen.queryByTestId('hardware-lifecycle-preview-empty')).toBeNull();
+  });
+
   it('disables the button while loading', async () => {
     let resolve!: (v: unknown) => void;
     fetchWithAuth.mockImplementation(() => new Promise((r) => { resolve = r; }));
@@ -128,6 +186,20 @@ describe('ReportEditPage lifecycle preview mount (#13179)', () => {
   it('shows for hardware_lifecycle', async () => {
     mount('hardware_lifecycle');
     expect(await screen.findByTestId('hardware-lifecycle-preview-run')).toBeInTheDocument();
+  });
+
+  it('posts the saved config merged with the lifecycle options form', async () => {
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/reports/report-1') return ok({ ...mk('hardware_lifecycle'), config: { replaceAgeYears: 7, sites: ['site-a'] } });
+      if (url === '/reports/generate') return ok(result(baseSummary));
+      return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });
+    });
+    render(<ReportEditPage reportId="report-1" />);
+    await userEvent.setup().click(await screen.findByTestId('hardware-lifecycle-preview-run'));
+    await screen.findByTestId('lifecycle-summary');
+    const call = fetchWithAuth.mock.calls.find(([u]) => u === '/reports/generate')!;
+    const body = JSON.parse((call[1] as { body: string }).body);
+    expect(body).toMatchObject({ type: 'hardware_lifecycle', orgId: 'org-7', config: { replaceAgeYears: 7, sites: ['site-a'] } });
   });
 
   it('does not show for backup_status', async () => {

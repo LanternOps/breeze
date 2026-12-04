@@ -49,11 +49,18 @@ export default function HardwareLifecyclePreviewPanel({ orgId, config }: Props) 
           ...(orgId ? { orgId } : {}),
         }),
       });
-      if (!response.ok) throw new Error(t('reports.reportEditPage.lifecyclePreview.error'));
-      setData(await response.json());
+      if (!response.ok) throw new Error('generate failed with status ' + response.status);
+      const body = (await response.json()) as PreviewData | null;
+      // A 200 that is not a report result must not read as "no equipment".
+      if (!body || typeof body !== 'object' || !body.data || !Array.isArray(body.data.rows)) {
+        throw new Error('generate returned an unexpected body');
+      }
+      setData(body);
     } catch (err) {
+      console.error('[hardware-lifecycle-preview] generate failed', err);
       setData(undefined);
-      setError(err instanceof Error ? err.message : t('reports.reportEditPage.lifecyclePreview.error'));
+      // Never show a raw parser or network message; the original is logged above.
+      setError(t('reports.reportEditPage.lifecyclePreview.error'));
     } finally {
       setLoading(false);
     }
