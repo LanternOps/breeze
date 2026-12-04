@@ -357,7 +357,7 @@ describe('PUT /agents/:id/disks inventory behaviour (baseline, real PostgreSQL)'
 });
 
 describe('PUT /agents/:id/disks records volume history (real PostgreSQL)', () => {
-  let errorSpy: ReturnType<typeof vi.spyOn>;
+  let errorSpy: { mock: { calls: unknown[][] }; mockRestore: () => void };
   beforeEach(() => {
     vi.mocked(captureException).mockClear();
     errorSpy = vi.spyOn(console, 'error');
@@ -436,7 +436,7 @@ describe('PUT /agents/:id/disks records volume history (real PostgreSQL)', () =>
     // The recording rolled back with its savepoint, catalog insert included.
     expect(await catalogOf(f.device.id)).toEqual([]);
     expect(await historyOf(f.device.id)).toEqual([]);
-    const logged = errorSpy.mock.calls.map((call) => call.map(String).join(' '));
+    const logged: string[] = errorSpy.mock.calls.map((call) => call.map(String).join(' '));
     expect(logged.some((line) => line.includes('[DeviceVolumeHistory]'))).toBe(true);
     // The logged message is the safe one, never the query and its parameters.
     expect(logged.some((line) => line.includes('[DeviceVolumeHistory]') && /insert into/i.test(line))).toBe(false);
