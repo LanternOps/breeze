@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
 import { Dialog } from '../shared/Dialog';
-import { fetchLiveSessions, type LiveSession } from '../../services/deviceActions';
+import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '../../services/deviceActions';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 type Props = {
@@ -19,11 +19,11 @@ type Props = {
   onSelect: (sessionId: number) => void;
   /**
    * #13072: connect with no target session. Offered only for 'desktop' when
-   * the list holds no selectable console session. The agent's list_sessions
-   * (BuildSessionInfoItems) drops every session whose user name is empty, so
-   * a console at the Windows sign-in screen never appears in the list. On an
-   * on-demand host the agent resolves an untargeted start to the active
-   * console session.
+   * the list holds no selectable console session. Agents older than #13074
+   * drop every session whose user name is empty, so a console at the Windows
+   * sign-in screen never appears in their list; newer agents list it as a
+   * `signInScreen` row, which makes this fallback redundant. On an on-demand
+   * host the agent resolves an untargeted start to the active console session.
    */
   onSelectSignInScreen?: () => void;
   onClose: () => void;
@@ -72,7 +72,12 @@ export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect
   const showSignInScreen =
     purpose === 'desktop' && onSelectSignInScreen != null && !loading && !error && !hasSelectableConsole(sessions);
 
-  const idleLabel = (s: LiveSession) =>
+  // The agent lists the sign-in console as `signInScreen: true` with an empty
+  // username. A user-context script has no user to run as there, so script
+  // pickers drop it; the desktop picker labels it instead of a blank name.
+  const visibleSessions = purpose === 'script' ? scriptTargetSessions(sessions) : sessions;
+
+  const idleLabel =(s: LiveSession) =>
     s.idleMinutes == null ? '' : ` · ${t('sessionPicker.idleMinutes', { count: s.idleMinutes })}`;
 
   return (
@@ -102,13 +107,13 @@ export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect
           >
             {error}
           </div>
-        ) : sessions.length === 0 ? (
+        ) : visibleSessions.length === 0 ? (
           <div data-testid="session-picker-empty" className="py-12 text-center text-sm text-muted-foreground">
             {t('sessionPicker.noSessions')}
           </div>
         ) : (
           <ul className="space-y-2">
-            {sessions.map((s) => {
+            {visibleSessions.map((s) => {
               const disabled = purpose === 'desktop' && s.state === 'disconnected';
               return (
                 <li key={s.sessionId}>
@@ -126,9 +131,13 @@ export default function SessionPickerModal({ isOpen, deviceId, purpose, onSelect
                   >
                     <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                     <div className="min-w-0 flex-1">
-                      <p className="font-medium">{s.username}</p>
+                      <p className="font-medium">
+                        {s.signInScreen ? t('sessionPicker.signInScreen') : s.username}
+                      </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {t('sessionPicker.sessionLabel', { id: s.sessionId })} · {s.state}
+                        {s.signInScreen
+                          ? t('sessionPicker.signInScreenHint')
+                          : `${t('sessionPicker.sessionLabel', { id: s.sessionId })} · ${s.state}`}
                         {s.type === 'rdp' ? ' · RDP' : ''}
                         {idleLabel(s)}
                       </p>
