@@ -85,6 +85,30 @@ describe('screenReplyAlwaysHuman', () => {
     expect(screenReplyAlwaysHuman({ ...clean, body: 'The printer in room 東 shows a paper jam error.' })).toBeNull();
   });
 
+  it('a long Latin text does not dilute an uncovered-script text beside it: each text is judged alone', () => {
+    const longEnglish = 'The printer on the second floor shows a paper jam error every morning since Monday and nobody can fix it.';
+    expect(screenReplyAlwaysHuman({ ...clean, subject: longEnglish.repeat(3), body: 'Принтер не печатает документы уже второй день' })).toBe(
+      'reply_sensitive_topic',
+    );
+  });
+
+  it('a draft in an uncovered script holds too', () => {
+    expect(screenReplyAlwaysHuman({ ...clean, draft: 'Пожалуйста, перезагрузите принтер и попробуйте снова.' })).toBe(
+      'reply_sensitive_topic',
+    );
+  });
+
+  it('a word mixing Latin and lookalike letters (e.g. Cyrillic а in "pаssword") holds', () => {
+    expect(sensitiveTopicCategories(['Please reset my pаssword'])).toContain('unscreened_script');
+    expect(screenReplyAlwaysHuman({ ...clean, body: 'Please reset my pаssword' })).toBe('reply_sensitive_topic');
+  });
+
+  it('any format character (\\p{Cf}) is stripped before matching, not only the common zero-width ones', () => {
+    expect(normalizeForScreen('pass⁣word')).toBe('password'); // INVISIBLE SEPARATOR
+    expect(normalizeForScreen('pass‎word')).toBe('password'); // LEFT-TO-RIGHT MARK
+    expect(screenReplyAlwaysHuman({ ...clean, body: 'reset my pass⁤word' })).toBe('reply_sensitive_topic');
+  });
+
   it('an unverified requester holds first, whatever the text', () => {
     for (const v of ['created_contact', 'staff_selected', 'none', null]) {
       expect(screenReplyAlwaysHuman({ ...clean, body: 'Can you reset my password?', requesterVerification: v })).toBe(

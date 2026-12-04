@@ -44,7 +44,10 @@ export interface AlwaysHumanScreenInput {
 /** Normalise text for matching: invisible chars out, diacritics stripped, lowercase, quotes and whitespace unified. */
 export function normalizeForScreen(text: string): string {
   return text
-    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
+    // Every format character (zero-width space/joiners, word joiner, BOM,
+    // soft hyphen, direction marks, invisible operators, \u2026), plus the two
+    // invisible letters-in-all-but-name that are not Cf.
+    .replace(/[\p{Cf}\u034F\u180E]/gu, '')
     // Quotes first: NFKD would turn U+00B4 into a space plus a combining acute.
     .replace(/[\u2019\u2018\u00B4`]/g, "'")
     .normalize('NFKD')
@@ -101,11 +104,34 @@ const COMPILED: readonly CompiledTerm[] = (() => {
 const MIN_LETTERS_FOR_SCRIPT_CHECK = 20;
 const NON_LATIN_SHARE_LIMIT = 0.2;
 
-function hasUncoveredScript(customerTexts: readonly string[]): boolean {
-  const letters = customerTexts.join(' ').match(/\p{L}/gu) ?? [];
+const LATIN = /\p{Script=Latin}/u;
+
+/** One text whose letters are mostly in a script the term lists cannot read. */
+function mostlyUncoveredScript(text: string): boolean {
+  const letters = text.match(/\p{L}/gu) ?? [];
   if (letters.length < MIN_LETTERS_FOR_SCRIPT_CHECK) return false;
-  const nonLatin = letters.filter((ch) => !/\p{Script=Latin}/u.test(ch)).length;
+  const nonLatin = letters.filter((ch) => !LATIN.test(ch)).length;
   return nonLatin / letters.length > NON_LATIN_SHARE_LIMIT;
+}
+
+/** A word that mixes Latin and non-Latin letters: a lookalike ("pаssword" with a Cyrillic а) the lists would miss. */
+function hasMixedScriptWord(text: string): boolean {
+  for (const word of text.split(/[^\p{L}\p{M}\p{N}]+/u)) {
+    const letters = word.match(/\p{L}/gu);
+    if (!letters || letters.length < 2) continue;
+    const latin = letters.some((ch) => LATIN.test(ch));
+    if (latin && letters.some((ch) => !LATIN.test(ch))) return true;
+  }
+  return false;
+}
+
+/**
+ * Each text is judged on its own, so a long Latin text beside it cannot
+ * dilute a text the lists cannot read; the whole set is judged too, so
+ * several short texts that are each under the letter minimum still count.
+ */
+function hasUncoveredScript(texts: readonly string[]): boolean {
+  return texts.some((t) => mostlyUncoveredScript(t) || hasMixedScriptWord(t)) || mostlyUncoveredScript(texts.join(' '));
 }
 
 function matchCategories(texts: readonly string[], customerTexts: readonly string[]): SensitiveTopicCategory[] {
@@ -141,7 +167,9 @@ export function screenReplyForSensitiveTopics(input: {
   runFlaggedSensitive?: boolean;
 }): { sensitive: boolean; matched: SensitiveTopicCategory[] } {
   const customer = [input.ticketSubject, input.ticketBody ?? '', input.latestCustomerText];
-  const matched = matchCategories([...customer, input.replyContent], customer);
+  // The draft is script-checked too: a reply the lists cannot read goes to a person.
+  const all = [...customer, input.replyContent];
+  const matched = matchCategories(all, all);
   return { sensitive: matched.length > 0 || input.runFlaggedSensitive === true, matched };
 }
 
