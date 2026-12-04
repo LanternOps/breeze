@@ -2328,6 +2328,20 @@ describe('command queue service', () => {
       expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'mssql_backup' }));
     });
 
+    it('refuses a Hyper-V backup with a staging location to a protocol-1 helper, writing no row (#13128)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 1 });
+      const result = await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', stagingDir: 'D:\\S' }, { userId: 'user-1' });
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/This device's backup policy sets a Hyper-V staging location/);
+      expect(insertValues).not.toHaveBeenCalled();
+    });
+
+    it('lets a Hyper-V backup with a staging location through to a protocol-2 helper (#13128)', async () => {
+      const insertValues = mockDevice({ ...device, backupReadProtocolVersion: 1, backupWriteProtocolVersion: 2 });
+      await executeCommand('dev-sql', 'hyperv_backup', { ...backupPayload, vmName: 'vm', stagingDir: 'D:\\S' }, { userId: 'user-1', timeoutMs: 10 });
+      expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({ type: 'hyperv_backup' }));
+    });
+
     it('lets a backup through for a device that has not reported its helper yet (delivery waits for the report)', async () => {
       const insertValues = mockDevice({ ...device, backupReadProtocolVersion: null, backupWriteProtocolVersion: null });
       await executeCommand('dev-sql', 'hyperv_backup', backupPayload, { userId: 'user-1', timeoutMs: 10 });
