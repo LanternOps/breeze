@@ -472,12 +472,7 @@ func (g *Guard) checkLocked(ctx context.Context) {
 		}
 		return
 	}
-	if bootsKnown {
-		if int(boots) >= RebootCount || st.Remaining != RebootCount-int(boots) {
-			g.closeWith(rec, OutcomeReleased, "the suspension no longer matches this agent's")
-			return
-		}
-	} else if st.Remaining < 1 || st.Remaining > rec.LastSeen.Remaining {
+	if !countStillOurs(st.Remaining, rec.LastSeen.Remaining, boots, bootsKnown) {
 		g.closeWith(rec, OutcomeReleased, "the suspension no longer matches this agent's")
 		return
 	}
@@ -516,6 +511,29 @@ func (g *Guard) checkLocked(ctx context.Context) {
 	}
 }
 
+// countStillOurs reports whether remaining is a count this agent's suspension
+// can show after boots restarts. Windows lowers the count about a minute after
+// a boot, not during it (seen on a Windows 11 VM in the #12321 lab: 64 s), and
+// the agent service checks within seconds, so after a boot the count may still
+// read one higher than the boots imply. It never rises, and on the boot of the
+// suspension it never drops.
+func countStillOurs(remaining, lastSeen int, boots uint64, bootsKnown bool) bool {
+	if remaining < 1 || remaining > lastSeen {
+		return false
+	}
+	if !bootsKnown {
+		return true
+	}
+	if boots == 0 {
+		return remaining == RebootCount
+	}
+	if boots > RebootCount {
+		return false
+	}
+	lowest := RebootCount - int(boots)
+	return remaining >= lowest && remaining <= lowest+1
+}
+
 // BeforeUninstall switches back on a suspension this agent made, so removing
 // the agent never leaves the drive suspended on Breeze's account.
 func (g *Guard) BeforeUninstall(ctx context.Context) error {
@@ -539,11 +557,15 @@ func (g *Guard) BeforeUninstall(ctx context.Context) error {
 		return nil
 	}
 	boot, bootOK := g.deps.BootSeq()
-	expected := RebootCount
-	if bootOK && rec.BootSeqOK && boot >= rec.BootSeq {
-		expected = RebootCount - int(boot-rec.BootSeq)
+	boots, bootsKnown := uint64(0), false
+	if bootOK && rec.BootSeqOK {
+		if boot < rec.BootSeq {
+			g.closeWith(rec, OutcomeReleased, "the boot number went backwards")
+			return nil
+		}
+		boots, bootsKnown = boot-rec.BootSeq, true
 	}
-	if st.Remaining != expected {
+	if !countStillOurs(st.Remaining, rec.LastSeen.Remaining, boots, bootsKnown) {
 		g.closeWith(rec, OutcomeReleased, "the suspension no longer matches this agent's")
 		return nil
 	}

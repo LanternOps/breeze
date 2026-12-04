@@ -754,6 +754,84 @@ func TestEventErrorIsTruncated(t *testing.T) {
 	}
 }
 
+// bootBeforeCountDrops simulates the first minute after a restart as seen on
+// a real Windows 11 VM (#12321 lab, 2026-12-04): the boot number has risen but
+// Windows has not yet used one count. It lowers the count about a minute later.
+func (v *volume) bootBeforeCountDrops(h *harness) { h.bootSeq++ }
+
+// countDrops is Windows using the count for the boot that already happened.
+func (v *volume) countDrops() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.st.Suspended {
+		v.st.Remaining--
+		if v.st.Remaining <= 0 {
+			v.st.Suspended, v.st.Protected, v.st.Remaining = false, true, 0
+		}
+	}
+}
+
+// Lab finding: the agent service checks seconds after boot, before Windows
+// lowers the count. That must not read as someone else's suspension.
+func TestCountNotYetLoweredAfterBootStaysOwned(t *testing.T) {
+	h := newHarness(t, pinVolume())
+	h.suspendAndIssue("cmd-1")
+	h.vol.bootBeforeCountDrops(h)
+	h.g.Check(context.Background()) // agent start, count still 2
+	if !h.store.has(recordFile) || h.lastOutcome() == OutcomeReleased {
+		t.Fatalf("last=%q: a count Windows has not lowered yet must not release the suspension", h.lastOutcome())
+	}
+	h.advance(time.Minute)
+	h.vol.countDrops()
+	h.g.Check(context.Background())
+	h.advance(10 * time.Minute)
+	h.g.Check(context.Background())
+	if h.vol.resumes != 1 || h.lastOutcome() != OutcomeResumedAfterRestart {
+		t.Fatalf("resumes=%d last=%q, want resumed_after_restart", h.vol.resumes, h.lastOutcome())
+	}
+}
+
+func TestSecondBootBeforeCountDropsWaitsForWindows(t *testing.T) {
+	h := newHarness(t, pinVolume())
+	h.suspendAndIssue("cmd-1")
+	h.vol.boot(h)
+	h.g.Check(context.Background())
+	h.vol.bootBeforeCountDrops(h) // second restart, count still 1
+	h.g.Check(context.Background())
+	if h.vol.resumes != 0 || !h.store.has(recordFile) {
+		t.Fatalf("resumes=%d last=%q: wait for Windows to use the last count", h.vol.resumes, h.lastOutcome())
+	}
+	h.vol.countDrops() // Windows switches protection back on itself
+	h.g.Check(context.Background())
+	if h.vol.resumes != 0 || h.lastOutcome() != OutcomeResumedByWindows {
+		t.Fatalf("resumes=%d last=%q, want resumed_by_windows", h.vol.resumes, h.lastOutcome())
+	}
+}
+
+func TestThirdBootStillSuspendedReleases(t *testing.T) {
+	h := newHarness(t, pinVolume())
+	h.suspendAndIssue("cmd-1")
+	h.vol.bootBeforeCountDrops(h)
+	h.vol.bootBeforeCountDrops(h)
+	h.vol.bootBeforeCountDrops(h) // three boots and still suspended: not ours
+	h.g.Check(context.Background())
+	if h.vol.resumes != 0 || h.store.has(recordFile) || h.lastOutcome() != OutcomeReleased {
+		t.Fatalf("resumes=%d last=%q, want released untouched", h.vol.resumes, h.lastOutcome())
+	}
+}
+
+func TestBeforeUninstallRightAfterBootResumesOwn(t *testing.T) {
+	h := newHarness(t, pinVolume())
+	h.suspendAndIssue("cmd-1")
+	h.vol.bootBeforeCountDrops(h)
+	if err := h.g.BeforeUninstall(context.Background()); err != nil {
+		t.Fatalf("BeforeUninstall: %v", err)
+	}
+	if h.vol.resumes != 1 || h.lastOutcome() != OutcomeResumedNoRestart {
+		t.Fatalf("resumes=%d last=%q: own suspension must be resumed before uninstall", h.vol.resumes, h.lastOutcome())
+	}
+}
+
 func TestBeforeUninstallResumesOwn(t *testing.T) {
 	h := newHarness(t, pinVolume())
 	h.suspendAndIssue("cmd-1")
