@@ -343,6 +343,8 @@ while IFS= read -r path; do
       apps/*/package.json|packages/*/package.json|ee/*/package.json|package.json|pnpm-workspace.yaml|pnpm-lock.yaml|.npmrc|*/.npmrc|.nvmrc|*/.nvmrc|.node-version|*/.node-version|patches/*) integration=true ;;
       # #12956 W02: the Wisp trust integration tests compare live route bodies with these committed web fixtures.
       apps/web/src/lib/__fixtures__/wispTrust/*) integration=true ;;
+      # #13096 W06: storageRunway.integration.test.ts compares a real storage runway read with this committed web fixture.
+      apps/web/src/components/analytics/__fixtures__/storageRunwayResponse.json) integration=true ;;
       agent/*|\
       apps/web/*|apps/portal/*|apps/viewer/*|apps/helper/*|apps/mobile/*|\
       apps/excel-addin/*|apps/word-addin/*|apps/powerpoint-addin/*|apps/outlook-addin/*|\
