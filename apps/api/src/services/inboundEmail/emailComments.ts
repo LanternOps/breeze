@@ -1,14 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { db } from '../../db';
 import { ticketComments, tickets } from '../../db/schema';
-import { emitTicketEvent } from '../ticketEvents';
-import { writeTicketCommentedOutbox } from '../ticketService';
+import { announceCustomerComment } from '../ticketService';
 import { lockTicketForWrite } from '../ticketRowLock';
 import { assertTicketNotMerged } from '../ticketMerge/errors';
 
 export interface EmailCommentInput {
   ticketId: string;
-  orgId: string; // for the emitted event; inbound pipeline passes '' today (existing wart, preserved)
   senderPortalUserId?: string | null;
   authorName: string; // stored portal-user name preferred over spoofable display name — caller resolves
   content: string;
@@ -30,7 +28,7 @@ export interface EmailCommentInput {
 // by breeze_ticket_parent_portal_insert). Email-sourced comments are ALWAYS public
 // (spec §4: email can never create an internal note).
 export async function insertEmailAuthoredComment(input: EmailCommentInput): Promise<{ commentId: string }> {
-  const { ticketId, orgId, senderPortalUserId, authorName, content, emitEvent = true } = input;
+  const { ticketId, senderPortalUserId, authorName, content, emitEvent = true } = input;
 
   // #8972 W0: ticket row lock before the comment. A ticket this context
   // cannot lock leaves the INSERT to answer exactly as before (RLS / FK).
@@ -52,37 +50,27 @@ export async function insertEmailAuthoredComment(input: EmailCommentInput): Prom
   if (!comment) throw new Error('failed to insert inbound comment');
   if (!emitEvent) return { commentId: comment.id };
 
-  // inbound:true -> the notify worker's ticket.commented branch skips the requester
-  // echo when event.payload.inbound is set (its guard is `isPublic && !inbound`), so the
-  // email is never bounced back to the same sender — preventing a mail loop.
-  await emitTicketEvent({
-    type: 'ticket.commented',
-    ticketId,
-    orgId,
-    partnerId: null,
-    actorUserId: null,
-    payload: { commentId: comment.id, isPublic: true, inbound: true }
-  });
-
-  // #8326 — the `ticket.commented` outbox row every other comment writer leaves,
-  // so webhooks and automations see a customer's emailed reply (and a public
-  // email linked from the Outlook add-in) like any other comment. It runs on the
-  // ambient `db`, so it commits or rolls back with the comment — and with the
-  // reopen's `ticket.status_changed` row, which the inbound pipeline writes in
-  // the same transaction. The org comes from the ticket row, not `orgId`, which
-  // the inbound pipeline passes as ''. The origin is the stored row's (`user`,
-  // no principal), the same value the Partner API feed returns for it.
+  // #8326 / #4176 W02 — the customer-comment pair the portal reply raises too:
+  // the queue event marked inbound (the notify worker's `isPublic && !inbound`
+  // guard never echoes the email back to its sender, which would loop mail) and
+  // the `ticket.commented` outbox row, so AI triage, webhooks and automations see
+  // a customer's emailed reply (and a public email linked from the Outlook
+  // add-in) like any other comment. Both run on the ambient `db`, so the row
+  // commits or rolls back with the comment — and with the reopen's
+  // `ticket.status_changed` row, which the inbound pipeline writes in the same
+  // transaction. The org is read off the ticket row. The origin is the stored
+  // row's (`user`, no principal), the same value the Partner API feed returns.
   const [ticket] = await db
     .select({ orgId: tickets.orgId })
     .from(tickets)
     .where(eq(tickets.id, ticketId))
     .limit(1);
   if (!ticket) throw new Error('failed to resolve the ticket of an inbound comment');
-  await writeTicketCommentedOutbox({
-    orgId: ticket.orgId,
+  await announceCustomerComment({
     ticketId,
+    orgId: ticket.orgId,
+    partnerId: null,
     commentId: comment.id,
-    isPublic: true,
     originPrincipalKind: comment.originPrincipalKind,
     originPrincipalId: comment.originPrincipalId,
   });
