@@ -22,7 +22,7 @@ import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
-import { pruneInCtidBatches, resolveRetentionDays, warnOnRetentionBacklog } from './retentionBatch';
+import { pruneInCtidBatches, resolveRetentionDays, warnOnRetentionBacklog, type BatchedPruneResult } from './retentionBatch';
 
 const LOG_PREFIX = '[DeviceVolumeUsageRetention]';
 const QUEUE_NAME = 'device-volume-usage-retention';
@@ -65,6 +65,39 @@ interface RetentionJobData {
   retentionDays?: number;
 }
 
+/**
+ * One retention pass: history rows before the cutoff day, then catalog rows
+ * last recorded before it with no history left. Each batch runs in its own
+ * fresh system context (pruneInCtidBatches); call it with no context held.
+ */
+export async function pruneDeviceVolumeUsage(
+  retentionDays: number,
+  now: Date,
+  batches: { batchSize: number; maxBatches: number } = { batchSize: BATCH_SIZE, maxBatches: MAX_BATCHES },
+): Promise<{ cutoffDay: string; history: BatchedPruneResult; catalog: BatchedPruneResult }> {
+  // A UTC day: sample_day and last_recorded_on hold UTC days.
+  const cutoffDay = new Date(now.getTime() - retentionDays * DAY_MS).toISOString().slice(0, 10);
+
+  const history = await pruneInCtidBatches({
+    table: 'device_volume_usage_daily',
+    where: sql`sample_day < ${cutoffDay}::date`,
+    ...batches,
+    label: 'deviceVolumeUsageRetention.pruneHistory',
+  });
+  // A catalog row whose history has all expired, and that has not been
+  // recorded since the cutoff, describes nothing. A row with history left
+  // (the sweep above hit its cap) waits for a later run.
+  const catalog = await pruneInCtidBatches({
+    table: 'device_volumes',
+    where: sql`last_recorded_on < ${cutoffDay}::date AND NOT EXISTS (
+      SELECT 1 FROM device_volume_usage_daily h WHERE h.volume_id = device_volumes.id
+    )`,
+    ...batches,
+    label: 'deviceVolumeUsageRetention.pruneCatalog',
+  });
+  return { cutoffDay, history, catalog };
+}
+
 export function createDeviceVolumeUsageRetentionWorker(): Worker<RetentionJobData> {
   return new Worker<RetentionJobData>(
     QUEUE_NAME,
@@ -73,28 +106,7 @@ export function createDeviceVolumeUsageRetentionWorker(): Worker<RetentionJobDat
     async (job: Job<RetentionJobData>) => {
       const startTime = Date.now();
       const retentionDays = resolveVolumeUsageRetentionDays(job.data.retentionDays ?? CONFIGURED_RETENTION_DAYS);
-      // A UTC day: sample_day and last_recorded_on hold UTC days.
-      const cutoffDay = new Date(startTime - retentionDays * DAY_MS).toISOString().slice(0, 10);
-
-      const history = await pruneInCtidBatches({
-        table: 'device_volume_usage_daily',
-        where: sql`sample_day < ${cutoffDay}::date`,
-        batchSize: BATCH_SIZE,
-        maxBatches: MAX_BATCHES,
-        label: 'deviceVolumeUsageRetention.pruneHistory',
-      });
-      // A catalog row whose history has all expired, and that has not been
-      // recorded since the cutoff, describes nothing. A row with history left
-      // (the sweep above hit its cap) waits for a later run.
-      const catalog = await pruneInCtidBatches({
-        table: 'device_volumes',
-        where: sql`last_recorded_on < ${cutoffDay}::date AND NOT EXISTS (
-          SELECT 1 FROM device_volume_usage_daily h WHERE h.volume_id = device_volumes.id
-        )`,
-        batchSize: BATCH_SIZE,
-        maxBatches: MAX_BATCHES,
-        label: 'deviceVolumeUsageRetention.pruneCatalog',
-      });
+      const { cutoffDay, history, catalog } = await pruneDeviceVolumeUsage(retentionDays, new Date(startTime));
 
       const deletedCount = history.deleted + catalog.deleted;
       const hasMore = history.hasMore || catalog.hasMore;

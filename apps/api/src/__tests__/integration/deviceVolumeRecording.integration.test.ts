@@ -458,3 +458,47 @@ describe('PUT /agents/:id/disks records volume history (real PostgreSQL)', () =>
     expect(await historyOf(f.device.id)).toHaveLength(2);
   });
 });
+
+describe('device volume usage retention (real PostgreSQL)', () => {
+  // Far in the past, so the sweep cannot reach rows other cases wrote.
+  const NOW = new Date('2020-06-01T01:53:00.000Z');
+  const CUTOFF = addDays('2020-06-01', -365);
+
+  async function seedVolume(f: Fixture, mount: string, lastDay: string, days: string[]): Promise<string> {
+    const [row] = await admin<{ id: string }>(sql`
+      INSERT INTO device_volumes (org_id, device_id, volume_key, mount_point, first_recorded_on, last_recorded_on)
+      VALUES (${f.orgId}::uuid, ${f.device.id}::uuid, ${normalizeScanPath('windows', mount)}, ${mount},
+              ${days[0] ?? lastDay}::date, ${lastDay}::date)
+      RETURNING id::text`);
+    for (const day of days) {
+      await admin(sql`
+        INSERT INTO device_volume_usage_daily (org_id, device_id, volume_id, sample_day, observed_at, total_bytes, used_bytes, free_bytes)
+        VALUES (${f.orgId}::uuid, ${f.device.id}::uuid, ${row!.id}::uuid, ${day}::date, now(), 3, 2, 1)`);
+    }
+    return row!.id;
+  }
+
+  runDb('prunes expired history, then catalog rows left with nothing, in every org', async () => {
+    const f = await fixture();
+    const other = await fixture();
+    // Kept: its newest day is on the cutoff; only the older day goes.
+    const kept = await seedVolume(f, 'C:\\', CUTOFF, [addDays(CUTOFF, -1), CUTOFF]);
+    // Gone with its history: everything before the cutoff.
+    await seedVolume(f, 'D:\\', addDays(CUTOFF, -2), [addDays(CUTOFF, -3), addDays(CUTOFF, -2)]);
+    // Kept: recorded since the cutoff, even with no history row.
+    const recent = await seedVolume(f, 'E:\\', addDays(CUTOFF, 1), []);
+    // Another org's expired volume goes too: retention runs in system scope.
+    await seedVolume(other, 'C:\\', addDays(CUTOFF, -10), [addDays(CUTOFF, -10)]);
+
+    const { pruneDeviceVolumeUsage } = await import('../../jobs/deviceVolumeUsageRetention');
+    const result = await pruneDeviceVolumeUsage(365, NOW, { batchSize: 1, maxBatches: 50 });
+    expect(result.cutoffDay).toBe(CUTOFF);
+    expect(result.history).toMatchObject({ deleted: 4, hasMore: false });
+    expect(result.catalog).toMatchObject({ deleted: 2, hasMore: false });
+
+    expect((await catalogOf(f.device.id)).map((row) => row.id).sort()).toEqual([kept, recent].sort());
+    expect(await historyOf(f.device.id)).toEqual([expect.objectContaining({ volume_id: kept, sample_day: CUTOFF })]);
+    expect(await catalogOf(other.device.id)).toEqual([]);
+    expect(await historyOf(other.device.id)).toEqual([]);
+  });
+});
