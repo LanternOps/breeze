@@ -1171,7 +1171,14 @@ softwareRoutes.post(
   requireMfa(),
   zValidator(
     'json',
-    z.object({
+    // #13163: the body and `configuration` are strict too, so a key this route
+    // does not read (e.g. scheduledAt, maintenanceWindowId) is refused rather
+    // than stripped — stripping it turned a request meant for "later" into an
+    // immediate deployment. zod 4 applies an object's `error` callback only to
+    // issues that object raises itself, and each callback answers only
+    // `unrecognized_keys`, so the custom message covers its unknown keys and
+    // nothing else.
+    z.strictObject({
       softwareId: z.string().guid(),
       version: z.string().min(1).max(64),
       // #13152: strict, so a target key this route does not resolve is refused
@@ -1193,11 +1200,23 @@ softwareRoutes.post(
         )
         .optional(),
       configuration: z
-        .object({
-          scheduleType: z.enum(['immediate', 'scheduled', 'maintenance_window']).optional(),
-        })
-        .partial()
+        .strictObject(
+          {
+            scheduleType: z.enum(['immediate', 'scheduled', 'maintenance_window']).optional(),
+          },
+          {
+            error: (issue) =>
+              issue.code === 'unrecognized_keys'
+                ? `${issue.keys.join(', ')} not supported — this endpoint deploys immediately and reads only configuration.scheduleType; use POST /software/deployments to schedule a deployment`
+                : undefined,
+          },
+        )
         .optional(),
+    }, {
+      error: (issue) =>
+        issue.code === 'unrecognized_keys'
+          ? `${issue.keys.join(', ')} not supported — this endpoint reads softwareId, version, targets and configuration only; use POST /software/deployments for scheduled and other deployment options`
+          : undefined,
     }).superRefine((data, ctx) => {
       // Reject what never runs (#1.4): this legacy route carries no scheduledAt
       // or maintenanceWindowId field, so a non-immediate deployment created here

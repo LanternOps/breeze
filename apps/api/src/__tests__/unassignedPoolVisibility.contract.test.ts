@@ -223,11 +223,14 @@ const EPHEMERAL_ONLY: Record<string, string> = {
  * 90 → 91 (#12956 W03b): services/wisp/serviceObservation.ts, the unattended
  * restart's "recently observed down" read over the one device the proposal
  * already names (EPHEMERAL_ONLY).
- * 91 → 92 (#13096): services/storageRunway.ts, the Analytics storage runway
+ * 91 → 92 (#13090): services/monitors/diskRunway/orgSweep.ts, the nightly disk
+ * runway alert sweep's candidate devices (notParkedDeviceCondition() beside the
+ * filter; a parkedFanoutModules entry).
+ * 92 → 93 (#13090 W06): services/storageRunway.ts, the Analytics storage runway
  * and query_analytics disk answers (notHoldingOrgCondition() beside the filter,
  * over the organizations join every statement carries).
  */
-const EPHEMERAL_DISCOVERED_FILES = 92;
+const EPHEMERAL_DISCOVERED_FILES = 93;
 
 describe('contract: device counts and listings leave parked devices out', () => {
   const found = DEVICE_FILES

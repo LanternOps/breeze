@@ -19,7 +19,10 @@ package main
 // Everything host-specific comes from the environment:
 //
 //	BREEZE_LAB_HV_VM          VM name to back up (a name no VM has, for the missing-VM case)
-//	BREEZE_LAB_HV_STAGING     staging base directory (agent.yaml backup_staging_dir)
+//	BREEZE_LAB_HV_STAGING     staging base directory (agent.yaml backup_staging_dir), or
+//	                          "default" for none: the helper picks a volume (#13127)
+//	BREEZE_LAB_HV_EXPECT_STAGING_ROOT optional, with "default": the volume root the
+//	                          helper must stage on (e.g. D:\); checked on success
 //	BREEZE_LAB_HV_STORE       local storage directory the snapshot is written to
 //	BREEZE_LAB_HV_EXPECT      success | staging_volume_low | stopped | vm_missing
 //	BREEZE_LAB_HV_CONSISTENCY application (default) | crash
@@ -79,17 +82,59 @@ func labHVLogSpace(t *testing.T, label, dir string) {
 	t.Logf("%s: volume %s free %s of %s (%d bytes free)", label, info.Root, formatGiB(info.Free), formatGiB(info.Total), info.Free)
 }
 
-// labHVStagingLeftovers lists the Hyper-V staging dirs under base.
-func labHVStagingLeftovers(t *testing.T, base string) []string {
+// mustLabHVCandidates lists the fixed volumes the helper would consider, and
+// logs each one with its default staging dir.
+func mustLabHVCandidates(t *testing.T) []hypervStagingCandidate {
 	t.Helper()
-	entries, err := os.ReadDir(base)
+	cands, err := hypervStagingCandidateVolumes()
 	if err != nil {
-		t.Fatalf("list staging base %s: %v", base, err)
+		t.Fatalf("list fixed volumes: %v", err)
 	}
+	for _, c := range cands {
+		t.Logf("candidate volume %s system=%t default staging dir %s", c.Root, c.System, c.Dir)
+	}
+	return cands
+}
+
+func labHVUnique(dirs []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, d := range dirs {
+		k := strings.ToLower(filepath.Clean(d))
+		if d == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, d)
+	}
+	return out
+}
+
+// labHVLogSpaces logs free space for the volume of each dir.
+func labHVLogSpaces(t *testing.T, label string, dirs []string) {
+	t.Helper()
+	for _, dir := range dirs {
+		labHVLogSpace(t, label, dir)
+	}
+}
+
+// labHVStagingLeftovers lists the Hyper-V staging dirs under the bases. A
+// default staging directory that was never created is not an error.
+func labHVStagingLeftovers(t *testing.T, bases []string) []string {
+	t.Helper()
 	var left []string
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), hypervStagingDirPrefix) {
-			left = append(left, e.Name())
+	for _, base := range bases {
+		entries, err := os.ReadDir(base)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatalf("list staging base %s: %v", base, err)
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), hypervStagingDirPrefix) {
+				left = append(left, filepath.Join(base, e.Name()))
+			}
 		}
 	}
 	return left
@@ -116,18 +161,35 @@ func TestLabHypervBackup(t *testing.T) {
 		}
 	}
 
-	if err := os.MkdirAll(stagingBase, 0o755); err != nil {
+	// With "default" no staging dir is configured: the helper chooses one
+	// (#13127), so every place it could stage is watched.
+	defaultStaging := strings.EqualFold(stagingBase, "default")
+	configured := stagingBase
+	watchDirs := []string{stagingBase}
+	if defaultStaging {
+		// TestMain hides the host's volumes from unit tests; this run is
+		// about the real ones.
+		prevFixed := hypervFixedVolumes
+		hypervFixedVolumes = volinfo.FixedMounts
+		t.Cleanup(func() { hypervFixedVolumes = prevFixed })
+		configured = ""
+		watchDirs = []string{os.TempDir()}
+		for _, c := range mustLabHVCandidates(t) {
+			watchDirs = append(watchDirs, c.Dir)
+		}
+		watchDirs = labHVUnique(watchDirs)
+	} else if err := os.MkdirAll(stagingBase, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := securefs.EnsurePrivateDir(storeDir); err != nil {
 		t.Fatal(err)
 	}
-	if left := labHVStagingLeftovers(t, stagingBase); len(left) > 0 {
-		t.Fatalf("staging base already holds Hyper-V staging dirs before the run: %v", left)
+	if left := labHVStagingLeftovers(t, watchDirs); len(left) > 0 {
+		t.Fatalf("staging already holds Hyper-V staging dirs before the run: %v", left)
 	}
 	mgr := backup.NewBackupManager(backup.BackupConfig{
 		Provider:   providers.NewLocalProvider(storeDir),
-		StagingDir: stagingBase,
+		StagingDir: configured,
 	})
 
 	// An on-demand run: the command id differs from the job id that
@@ -144,7 +206,7 @@ func TestLabHypervBackup(t *testing.T) {
 
 	t.Logf("vm=%q consistency=%s staging=%s store=%s expect=%s stopAfter=%s fill=%q fillBytes=%d fillAfter=%s",
 		vmName, consistency, stagingBase, storeDir, expect, stopAfter, fillFile, fillBytes, fillAfter)
-	labHVLogSpace(t, "before", stagingBase)
+	labHVLogSpaces(t, "before", watchDirs)
 
 	start := time.Now()
 	resCh := make(chan backupipc.BackupCommandResult, 1)
@@ -161,7 +223,7 @@ func TestLabHypervBackup(t *testing.T) {
 				t.Errorf("remove filler %s: %v", fillFile, err)
 				return
 			}
-			labHVLogSpace(t, "after the filler was deleted", stagingBase)
+			labHVLogSpaces(t, "after the filler was deleted", watchDirs)
 		})
 		fillDone = make(chan error, 1)
 		go func() {
@@ -170,7 +232,7 @@ func TestLabHypervBackup(t *testing.T) {
 			// host would.
 			out, err := exec.Command("fsutil", "file", "createnew", fillFile, strconv.FormatInt(fillBytes, 10)).CombinedOutput()
 			t.Logf("filler at +%s: fsutil: %s", time.Since(start).Round(time.Second), strings.TrimSpace(string(out)))
-			labHVLogSpace(t, "after the filler", stagingBase)
+			labHVLogSpaces(t, "after the filler", watchDirs)
 			fillDone <- err
 		}()
 	}
@@ -186,7 +248,7 @@ func TestLabHypervBackup(t *testing.T) {
 			done = true
 		case <-stopTimer:
 			stopTimer = nil
-			labHVLogSpace(t, "at the stop", stagingBase)
+			labHVLogSpaces(t, "at the stop", watchDirs)
 			stopStart := time.Now()
 			stopPayload, _ := json.Marshal(map[string]string{"jobId": jobID})
 			stopRes := executeCommand(backupipc.BackupCommandRequest{
@@ -206,9 +268,9 @@ func TestLabHypervBackup(t *testing.T) {
 	t.Logf("result after %s: success=%t", elapsed.Round(time.Millisecond), res.Success)
 	t.Logf("result stderr: %s", res.Stderr)
 	t.Logf("result stdout: %s", res.Stdout)
-	labHVLogSpace(t, "after", stagingBase)
-	left := labHVStagingLeftovers(t, stagingBase)
-	t.Logf("staging dirs left under %s: %d %v", stagingBase, len(left), left)
+	labHVLogSpaces(t, "after", watchDirs)
+	left := labHVStagingLeftovers(t, watchDirs)
+	t.Logf("staging dirs left under %v: %d %v", watchDirs, len(left), left)
 	if len(left) > 0 {
 		t.Errorf("the run left Hyper-V staging dirs behind: %v", left)
 	}
@@ -222,9 +284,26 @@ func TestLabHypervBackup(t *testing.T) {
 			SnapshotID    string `json:"snapshotId"`
 			FilesBackedUp int    `json:"filesBackedUp"`
 			BytesBackedUp int64  `json:"bytesBackedUp"`
+			Warning       string `json:"warning"`
+			Metadata      struct {
+				StagingDir    string `json:"stagingDir"`
+				StagingSource string `json:"stagingSource"`
+			} `json:"metadata"`
 		}
 		if err := json.Unmarshal([]byte(res.Stdout), &out); err != nil {
 			t.Fatalf("parse result: %v", err)
+		}
+		t.Logf("helper staged in %s (stagingSource=%s); warning: %q", out.Metadata.StagingDir, out.Metadata.StagingSource, out.Warning)
+		wantSource := "agent_yaml"
+		if defaultStaging {
+			wantSource = "default"
+		}
+		if out.Metadata.StagingSource != wantSource || out.Metadata.StagingDir == "" {
+			t.Errorf("metadata stagingDir=%q stagingSource=%q, want a dir from %s", out.Metadata.StagingDir, out.Metadata.StagingSource, wantSource)
+		}
+		if root := strings.TrimSpace(os.Getenv("BREEZE_LAB_HV_EXPECT_STAGING_ROOT")); root != "" &&
+			!strings.HasPrefix(strings.ToLower(out.Metadata.StagingDir), strings.ToLower(root)) {
+			t.Errorf("staged in %s, want a dir on %s", out.Metadata.StagingDir, root)
 		}
 		manifest := filepath.Join(storeDir, "snapshots", out.SnapshotID, "manifest.json")
 		if _, err := os.Stat(manifest); err != nil {

@@ -260,7 +260,8 @@
     "network_check": "Verificação de rede",
     "hardware_health": "Integridade do hardware",
     "time_sync": "Sincronização de horário",
-    "container_image_currency": "Atualização de imagens de contêiner"
+    "container_image_currency": "Atualização de imagens de contêiner",
+    "disk_runway": "Previsão de disco cheio"
   },
   "fields": {
     "operator": "Comparação",
@@ -722,6 +723,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "Mínimo de dias desatualizada"
+      },
+      "disk_runway": {
+        "withinDays": "Previsto para encher em até (dias)",
+        "withinDaysHint": "Verificado uma vez por dia, após a previsão noturna de armazenamento. Somente volumes com cerca de três semanas de histórico registrado e uma tendência estável podem gerar alertas."
       }
     }
   },

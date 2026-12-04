@@ -260,7 +260,8 @@
     "network_check": "Ağ denetimi",
     "hardware_health": "Donanım sağlığı",
     "time_sync": "Saat eşitleme",
-    "container_image_currency": "Kapsayıcı imajı güncelliği"
+    "container_image_currency": "Kapsayıcı imajı güncelliği",
+    "disk_runway": "Diskin dolması öngörülüyor"
   },
   "fields": {
     "operator": "Karşılaştırma",
@@ -722,6 +723,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "En az gecikme günü"
+      },
+      "disk_runway": {
+        "withinDays": "Şu süre içinde dolması öngörülüyor (gün)",
+        "withinDaysHint": "Gece çalışan depolama tahmininden sonra günde bir kez kontrol edilir. Yalnızca yaklaşık üç haftalık kayıtlı geçmişi ve istikrarlı bir eğilimi olan birimler uyarı oluşturabilir."
       }
     }
   },

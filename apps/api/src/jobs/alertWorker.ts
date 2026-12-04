@@ -25,6 +25,7 @@ import {
   evaluateNetworkCheckAlertsForOrg,
   selectNetworkCheckOrgIds,
 } from '../services/monitors/networkCheckAlertSweep';
+import { evaluateDiskRunwayAlertsForOrg } from '../services/monitors/diskRunway/orgSweep';
 import { drainSubjectAlertOutbox } from '../services/subjectAlertOutbox';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 
@@ -140,11 +141,23 @@ interface EvaluateNetworkChecksJobData {
   orgId: string;
 }
 
+/**
+ * #13090 — one per org and day, enqueued by the stored-forecast hook
+ * (`services/monitors/diskRunway/forecastHook.ts`) after that org's nightly
+ * volume forecasts are written. `today` is the day the forecast scan ran for.
+ */
+interface EvaluateDiskRunwayJobData {
+  type: 'evaluate-disk-runway';
+  orgId: string;
+  today: string;
+}
+
 type AlertJobData =
   | EvaluateAllJobData
   | EvaluateDeviceJobData
   | AutoResolveJobData
-  | EvaluateNetworkChecksJobData;
+  | EvaluateNetworkChecksJobData
+  | EvaluateDiskRunwayJobData;
 
 /**
  * Create the alert evaluation worker
@@ -189,6 +202,13 @@ export function createAlertWorker(): Worker<AlertJobData> {
           // Same wrapper as evaluate-device: reads AND writes (alerts, episodes),
           // no Redis I/O inside.
           return await runWithSystemDbAccess(() => processEvaluateNetworkChecks(data));
+
+        case 'evaluate-disk-runway':
+          // #10859 — deliberately NOT wrapped, like evaluate-device: the org
+          // sweep opens its own short system contexts (gate, retirement,
+          // candidates, then each device's rules) and drains the subject outbox
+          // after each device commits, which it refuses to do inside a context.
+          return await processEvaluateDiskRunway(data);
 
         default:
           throw new Error(`Unknown job type: ${(data as { type: string }).type}`);
@@ -398,6 +418,50 @@ export async function processEvaluateAll(data: EvaluateAllJobData): Promise<{
     networkCheckOrgsQueued,
     pendingFromPreviousTick,
     durationMs: Date.now() - startTime
+  };
+}
+
+/**
+ * Process evaluate-disk-runway job (#13090): the nightly `disk_runway` pass for
+ * one org. Rejects when the pass cannot read the org (BullMQ retries it).
+ */
+async function processEvaluateDiskRunway(data: EvaluateDiskRunwayJobData): Promise<{
+  orgId: string;
+  today: string;
+  gated: boolean;
+  candidates: number;
+  devicesEvaluated: number;
+  devicesFailed: number;
+  retired: number;
+  alertsCreated: number;
+  durationMs: number;
+}> {
+  const startTime = Date.now();
+  const outcome = await evaluateDiskRunwayAlertsForOrg(data.orgId, data.today);
+  // Each failure was reported individually; this is the per-org summary an
+  // operator can grep for.
+  const summary =
+    `Disk runway pass for org ${data.orgId} (${data.today}) ran short: ` +
+    `candidates=${outcome.candidates}, devicesEvaluated=${outcome.devicesEvaluated}, ` +
+    `devicesFailed=${outcome.devicesFailed}, retirementFailed=${outcome.retirementFailed}, ` +
+    `drainsFailed=${outcome.drainsFailed}`;
+  // A failed device or retirement fails the job, so BullMQ's retries run the
+  // pass again (it is idempotent: open alerts dedupe per rule, device and
+  // volume). A failed drain alone does not: the minute drain publishes it.
+  if (outcome.devicesFailed > 0 || outcome.retirementFailed) {
+    throw new Error(summary);
+  }
+  if (outcome.drainsFailed > 0) console.warn(`[AlertWorker] ${summary}`);
+  return {
+    orgId: data.orgId,
+    today: data.today,
+    gated: outcome.gated,
+    candidates: outcome.candidates,
+    devicesEvaluated: outcome.devicesEvaluated,
+    devicesFailed: outcome.devicesFailed,
+    retired: outcome.retired,
+    alertsCreated: outcome.alertIds.length,
+    durationMs: Date.now() - startTime,
   };
 }
 

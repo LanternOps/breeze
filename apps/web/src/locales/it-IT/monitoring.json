@@ -260,7 +260,8 @@
     "network_check": "Verifica di rete",
     "hardware_health": "Stato hardware",
     "time_sync": "Sincronizzazione dell’ora",
-    "container_image_currency": "Aggiornamento delle immagini container"
+    "container_image_currency": "Aggiornamento delle immagini container",
+    "disk_runway": "Riempimento previsto del disco"
   },
   "fields": {
     "operator": "Confronto",
@@ -722,6 +723,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "Giorni minimi di ritardo"
+      },
+      "disk_runway": {
+        "withinDays": "Riempimento previsto entro (giorni)",
+        "withinDaysHint": "Controllato una volta al giorno, dopo la previsione notturna dello spazio di archiviazione. Solo i volumi con circa tre settimane di cronologia registrata e una tendenza costante possono generare un avviso."
       }
     }
   },

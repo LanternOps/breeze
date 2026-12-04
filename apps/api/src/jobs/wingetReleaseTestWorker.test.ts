@@ -2,12 +2,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => {
   const state = {
-    insertReturning: [] as Array<{ id: string }>,
+    completedReturning: [{ id: 'rt-1' }] as Array<{ id: string }>,
     selectRows: [] as unknown[][],
     updateSetCalls: [] as Array<{ table: unknown; value: Record<string, unknown> }>,
     runResult: { result: 'pass' as const, notes: 'ok', log: 'demo log' },
   };
   const catalogRow = { id: 'cat-1', breezeTested: true };
+  // `.where()` of an update: awaitable as-is, or `.returning()` the given rows.
+  const whereResult = (rows: Array<{ id: string }>) =>
+    Object.assign(Promise.resolve(undefined), { returning: vi.fn().mockResolvedValue(rows) });
   const dbMock = {
     select: vi.fn(() => ({
       from: vi.fn(() => ({
@@ -21,28 +24,22 @@ const mocks = vi.hoisted(() => {
         })),
       })),
     })),
-    insert: vi.fn(() => ({
-      values: vi.fn(() => ({
-        onConflictDoNothing: vi.fn(() => ({
-          returning: vi.fn().mockResolvedValue(state.insertReturning),
-        })),
-      })),
-    })),
     update: vi.fn((table: unknown) => ({
       set: vi.fn((value: Record<string, unknown>) => {
         state.updateSetCalls.push({ table, value });
-        return { where: vi.fn().mockResolvedValue(undefined) };
+        return { where: vi.fn(() => whereResult(state.completedReturning)) };
       }),
     })),
   };
   const runWingetReleaseTest = vi.fn(() => Promise.resolve(state.runResult));
 
-  return { catalogRow, dbMock, runWingetReleaseTest, state };
+  return { catalogRow, dbMock, runWingetReleaseTest, state, whereResult };
 });
 
 vi.mock('drizzle-orm', () => ({
   eq: (left: unknown, right: unknown) => ({ op: 'eq', left, right }),
   and: (...args: unknown[]) => ({ op: 'and', args }),
+  or: (...args: unknown[]) => ({ op: 'or', args }),
   sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings: Array.from(strings), values }),
 }));
 
@@ -51,6 +48,7 @@ vi.mock('../db/schema', () => ({
     id: 'rt.id',
     catalogId: 'rt.catalogId',
     version: 'rt.version',
+    createdAt: 'rt.createdAt',
     status: 'rt.status',
     startedAt: 'rt.startedAt',
     result: 'rt.result',
@@ -67,70 +65,49 @@ vi.mock('../db/schema', () => ({
   },
 }));
 
-vi.mock('../db', () => ({ db: mocks.dbMock }));
+vi.mock('../db', () => ({
+  db: mocks.dbMock,
+  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
+}));
 vi.mock('../services/aiPatchTestRunner', () => ({
+  RELEASE_TEST_MAX_DURATION_MS: 70 * 60 * 1000,
   runWingetReleaseTest: mocks.runWingetReleaseTest,
 }));
 
-import { enqueueWingetReleaseTest, executeWingetReleaseTest } from './wingetReleaseTestWorker';
+import { withSystemDbAccessContext } from '../db';
+import { executeWingetReleaseTest } from './wingetReleaseTestWorker';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.state.insertReturning = [];
-  mocks.state.selectRows = [[mocks.catalogRow]];
+  mocks.state.completedReturning = [{ id: 'rt-1' }];
+  mocks.state.selectRows = [];
   mocks.state.updateSetCalls = [];
   mocks.state.runResult = { result: 'pass', notes: 'ok', log: 'demo log' };
 });
 
-describe('enqueueWingetReleaseTest', () => {
-  it('inserts and returns a fresh testId for breeze-tested catalog hit', async () => {
-    mocks.state.insertReturning = [{ id: 'rt-fresh' }];
-    const result = await enqueueWingetReleaseTest({ catalogId: 'cat-1', version: '1.0.0' });
-    expect(result).toEqual({ testId: 'rt-fresh', alreadyExisted: false });
-  });
+// The claim and the stranded-row sweep are SQL; they are proven on real
+// Postgres in src/__tests__/integration/thirdPartyReleaseTestGuard.integration.test.ts.
 
-  it('returns alreadyExisted when conflict triggers no insert', async () => {
-    mocks.state.insertReturning = []; // ON CONFLICT DO NOTHING returns 0 rows
-    mocks.state.selectRows = [[mocks.catalogRow], [{ id: 'rt-existing' }]];
-
-    const result = await enqueueWingetReleaseTest({ catalogId: 'cat-1', version: '1.0.0' });
-    expect(result).toEqual({ testId: 'rt-existing', alreadyExisted: true });
-  });
-
-  it('returns null when catalog entry is not breeze-tested', async () => {
-    mocks.state.selectRows = [[{ id: 'cat-1', breezeTested: false }]];
-
-    const result = await enqueueWingetReleaseTest({ catalogId: 'cat-1', version: '1.0.0' });
-    expect(result).toEqual({ testId: null, alreadyExisted: false });
-  });
-
-  it('returns null when catalog entry not found', async () => {
-    mocks.state.selectRows = [[]];
-    const result = await enqueueWingetReleaseTest({ catalogId: 'missing', version: '1.0.0' });
-    expect(result).toEqual({ testId: null, alreadyExisted: false });
-  });
-});
+const CLAIMED_AT = new Date('2026-12-01T00:00:00.000Z');
+const runningRow = {
+  catalogId: 'cat-1',
+  version: '121.0',
+  packageId: 'Mozilla.Firefox',
+};
 
 describe('executeWingetReleaseTest', () => {
-  it('runs the AI test and persists release test plus catalog verdict fields', async () => {
-    mocks.state.selectRows = [[{
-      id: 'rt-1',
-      catalogId: 'cat-1',
-      version: '121.0',
-      packageId: 'Mozilla.Firefox',
-    }]];
+  it('runs a claimed test and persists the release test plus catalog verdict fields', async () => {
+    mocks.state.selectRows = [[runningRow]];
 
-    await executeWingetReleaseTest({ testId: 'rt-1' });
+    await executeWingetReleaseTest({ testId: 'rt-1', claimedAt: CLAIMED_AT });
 
     expect(mocks.runWingetReleaseTest).toHaveBeenCalledWith({
       packageId: 'Mozilla.Firefox',
       version: '121.0',
     });
-    expect(mocks.dbMock.update).toHaveBeenCalledTimes(3);
+    // The route claimed the row (status running); the executor only records the verdict.
+    expect(mocks.dbMock.update).toHaveBeenCalledTimes(2);
     expect(mocks.state.updateSetCalls[0]!.value).toEqual(
-      expect.objectContaining({ status: 'running', startedAt: expect.any(Date) })
-    );
-    expect(mocks.state.updateSetCalls[1]!.value).toEqual(
       expect.objectContaining({
         status: 'completed',
         result: 'pass',
@@ -138,61 +115,58 @@ describe('executeWingetReleaseTest', () => {
         completedAt: expect.any(Date),
       })
     );
-    expect(mocks.state.updateSetCalls[2]!.value).toEqual(
+    expect(mocks.state.updateSetCalls[1]!.value).toEqual(
       expect.objectContaining({
         lastTestedAt: expect.any(Date),
         lastTestedVersion: '121.0',
         lastTestedResult: 'pass',
       })
     );
+    // Each DB step in its own system context; the run itself holds none.
+    expect(withSystemDbAccessContext).toHaveBeenCalledTimes(2);
   });
 
-  it('marks the row inconclusive and rethrows when the inner runner crashes after status flips to running', async () => {
-    mocks.state.selectRows = [[{
-      id: 'rt-crash',
-      catalogId: 'cat-1',
-      version: '2.0.0',
-      packageId: 'Some.Pkg',
-    }]];
-    // Simulate a non-throwing inner runner being replaced by a hard throw
-    // (i.e. an error path that the inner try/catch does NOT cover, such as
-    // a DB write failure on the 'running' update). We simulate that by
-    // making runWingetReleaseTest reject AND the inner catch's follow-up
-    // 'completed' update succeed — but for THIS test we want the outer
-    // safety net specifically. Throw from the runner with a sentinel that
-    // bypasses the inner catch by patching the mock to throw a non-Error.
-    // Easiest: make the runner throw, and the inner catch will normalise
-    // it. To exercise the OUTER catch, make the SECOND db.update (the
-    // 'completed' one) throw. We do that by stubbing the update fn to
-    // throw on its second call.
-    mocks.dbMock.update.mockImplementationOnce((table: unknown) => ({
-      set: vi.fn((value: Record<string, unknown>) => {
-        mocks.state.updateSetCalls.push({ table, value });
-        return { where: vi.fn().mockResolvedValue(undefined) };
-      }),
-    }));
+  it('does not run when its claim no longer owns a running row', async () => {
+    // The read filters on id + status running + started_at = claimedAt
+    // (proven on real Postgres); no row back means another run owns it.
+    mocks.state.selectRows = [[]];
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await executeWingetReleaseTest({ testId: 'rt-1', claimedAt: CLAIMED_AT });
+    warnSpy.mockRestore();
+
+    expect(mocks.runWingetReleaseTest).not.toHaveBeenCalled();
+    expect(mocks.dbMock.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps a row settled while the run was going and leaves the catalog alone', async () => {
+    mocks.state.selectRows = [[runningRow]];
+    mocks.state.completedReturning = [];
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await executeWingetReleaseTest({ testId: 'rt-1', claimedAt: CLAIMED_AT });
+
+    expect(mocks.dbMock.update).toHaveBeenCalledTimes(1);
+    expect(errSpy).toHaveBeenCalledWith(
+      expect.stringContaining('verdict not recorded'),
+      expect.objectContaining({ testId: 'rt-1', result: 'pass' })
+    );
+    errSpy.mockRestore();
+  });
+
+  it('marks the row inconclusive and rethrows when recording the verdict fails', async () => {
+    mocks.state.selectRows = [[runningRow]];
     mocks.dbMock.update.mockImplementationOnce(() => ({
       set: vi.fn(() => {
         throw new Error('db connection lost');
       }),
     }));
-    // Recovery update inside the outer catch — must succeed so the row
-    // ends up marked inconclusive.
-    mocks.dbMock.update.mockImplementationOnce((table: unknown) => ({
-      set: vi.fn((value: Record<string, unknown>) => {
-        mocks.state.updateSetCalls.push({ table, value });
-        return { where: vi.fn().mockResolvedValue(undefined) };
-      }),
-    }));
-    // Suppress noisy console.error in this expected-failure path.
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await expect(executeWingetReleaseTest({ testId: 'rt-crash' })).rejects.toThrow(
+    await expect(executeWingetReleaseTest({ testId: 'rt-crash', claimedAt: CLAIMED_AT })).rejects.toThrow(
       'db connection lost'
     );
 
-    // The recovery update should have been called with status=completed,
-    // result=inconclusive, and the crash message in `log`.
     const recovery = mocks.state.updateSetCalls.find(
       (c) => (c.value as Record<string, unknown>).result === 'inconclusive'
     );

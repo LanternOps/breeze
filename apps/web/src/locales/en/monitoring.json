@@ -260,7 +260,8 @@
     "network_check": "Network check",
     "hardware_health": "Hardware health",
     "time_sync": "Time synchronization",
-    "container_image_currency": "Container image currency"
+    "container_image_currency": "Container image currency",
+    "disk_runway": "Disk projected to fill"
   },
   "fields": {
     "operator": "Comparison",
@@ -722,6 +723,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "Minimum days behind"
+      },
+      "disk_runway": {
+        "withinDays": "Projected to fill within (days)",
+        "withinDaysHint": "Checked once a day after the nightly storage forecast. Only volumes with about three weeks of recorded history and a steady trend can alert."
       }
     }
   },
