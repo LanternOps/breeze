@@ -3637,6 +3637,114 @@ describe('software routes', () => {
     });
   });
 
+  // #13152 — the legacy route accepted targets.siteIds and never read it, so a
+  // sites-only request answered "No devices resolved" and devices + sites
+  // deployed to the devices alone. The shared software target resolver has no
+  // sites target (it refuses one as not implemented), so the field is gone and
+  // any target key the route does not resolve is refused by validation.
+  describe('POST /software/deploy refuses targets it does not resolve (#13152)', () => {
+    const SOFTWARE_ID = '11111111-1111-4111-8111-111111111111';
+    const DEVICE_A = '22222222-2222-4222-8222-222222222222';
+    const SITE_ID = '77777777-7777-4777-8777-777777777777';
+    const VERSION_ID = '55555555-5555-4555-8555-555555555555';
+
+    const catalogRow = { id: SOFTWARE_ID, orgId: 'org-123', name: 'TestApp', integrationProvider: null };
+    const versionRow = { id: VERSION_ID, catalogId: SOFTWARE_ID, version: '1.2.3' };
+
+    const deploy = (targets: Record<string, string[]>) =>
+      app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ softwareId: SOFTWARE_ID, version: '1.2.3', targets }),
+      });
+
+    beforeEach(() => {
+      // Catalog item + version exist, so a request that got past validation
+      // would reach target resolution (as it did before the fix).
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([catalogRow]))
+        .mockReturnValueOnce(selectResult([versionRow]));
+      createDeploymentMock.mockResolvedValue({
+        deploymentId: 'dep-sites',
+        deployment: { id: 'dep-sites' },
+        status: 'pending',
+        dispatchedDeviceIds: [],
+      });
+    });
+
+    afterEach(() => {
+      vi.mocked(resolveDeploymentTargets).mockReset();
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([]);
+      createDeploymentMock.mockReset();
+      vi.mocked(db.select).mockReset();
+      vi.mocked(db.select).mockImplementation((() => chainMock([])) as never);
+    });
+
+    it('refuses a sites-only request by validation, naming the field, before resolving anything', async () => {
+      const res = await deploy({ siteIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe(
+        'targets: siteIds not supported — this endpoint targets deviceIds and deviceGroupIds only',
+      );
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses devices + sites instead of deploying to the devices and dropping the sites', async () => {
+      vi.mocked(resolveDeploymentTargets).mockResolvedValue([DEVICE_A]);
+
+      const res = await deploy({ deviceIds: [DEVICE_A], siteIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/siteIds/);
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses an empty siteIds array too: the field is not part of this endpoint', async () => {
+      const res = await deploy({ deviceIds: [DEVICE_A], siteIds: [] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/siteIds/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses any other unrecognised target key rather than stripping it', async () => {
+      // e.g. `groupIds` (the /deployments spelling) instead of deviceGroupIds
+      const res = await deploy({ deviceIds: [DEVICE_A], groupIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/groupIds/);
+      expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    it('names every unrecognised target key in one message', async () => {
+      const res = await deploy({ siteIds: [SITE_ID], groupIds: [SITE_ID] });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(
+        'targets: siteIds, groupIds not supported — this endpoint targets deviceIds and deviceGroupIds only',
+      );
+    });
+
+    it('keeps the default message for a targets value that is not an object (the custom message is only for unknown keys)', async () => {
+      const res = await app.request('/software/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ softwareId: SOFTWARE_ID, version: '1.2.3', targets: [SITE_ID] }),
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details.fieldErrors.targets).toEqual([expect.stringMatching(/expected object/i)]);
+      expect(body.error).not.toMatch(/not supported/);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+  });
+
   // -------------------------------------------------------------------------
   // Private software download origin policy (Wave 6 Task 4, security remediation)
   // -------------------------------------------------------------------------
