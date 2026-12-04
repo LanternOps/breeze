@@ -3082,6 +3082,8 @@
       "supervisedActionKeysFailed": "Couldn't load the policy-decidable action list, so unattended authorization can't be changed right now.",
       "ticketAutonomousWrites": "Autonomous ticket writes",
       "ticketAutonomousWritesHint": "Org override only — autonomous ticket writes require act mode and this org-level opt-in",
+      "ticketWorkRuns": "Diagnose ticket devices",
+      "ticketWorkRunsHint": "Org override only. When a ticket's device is confirmed, the helpdesk agent reads that device and adds a private findings note. It changes nothing without an approval.",
       "alertCategories": "Alert categories",
       "alertCategoriesHint": "Only alerts whose template category is listed here wake this agent. Leave empty for any category. Patch alerts carry \"patching\".",
       "alertCategoriesPlaceholder": "e.g. patching, monitor",
