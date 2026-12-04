@@ -55,8 +55,8 @@ describe('diskRunwayStatus on a forecast computed for today', () => {
 
   it('the margin is seven days', () => {
     expect(DISK_RUNWAY_RESOLVE_MARGIN_DAYS).toBe(7);
-    expect(diskRunwayStatus(row({ inDays: 9 }), 1, TODAY).status).toBe('recovered');
-    expect(diskRunwayStatus(row({ inDays: 9 }), 2, TODAY).status).toBe('unknown');
+    expect(diskRunwayStatus(row({ inDays: 9 }), 1, TODAY)?.status).toBe('recovered');
+    expect(diskRunwayStatus(row({ inDays: 9 }), 2, TODAY)?.status).toBe('unknown');
   });
 });
 
