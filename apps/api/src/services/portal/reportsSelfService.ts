@@ -734,6 +734,20 @@ export async function generatePortalReport(args: {
  * answers the flag the same way rather than one of them depending on where it
  * happens to be mounted.
  */
+/**
+ * The customer portal does not show the Hardware Lifecycle report's Storage
+ * section (disk space over time, #13090; owner decision 2026-12-04). Stripped
+ * on every portal read of a lifecycle run (the latest-run page and the PDF),
+ * so portal-generated runs, MSP-generated runs of the portal definition and
+ * old runs without the key are all handled the same way. Every other key is
+ * kept. An MSP who emails the full report still sends the section.
+ */
+function withoutStorage(summary: HardwareLifecycleSummary | null): HardwareLifecycleSummary | null {
+  if (!summary || typeof summary !== 'object' || !('storage' in summary)) return summary;
+  const { storage: _storage, ...rest } = summary;
+  return rest;
+}
+
 export type HardwareLifecyclePortalLatestDto = {
   run: { id: string; generatedAt: string };
   summary: HardwareLifecycleSummary | null;
@@ -785,7 +799,7 @@ export async function latestPortalHardwareLifecycleRun(
 
   return {
     run: { id: row.id, generatedAt },
-    summary: (result?.summary as HardwareLifecycleSummary | undefined) ?? null,
+    summary: withoutStorage((result?.summary as HardwareLifecycleSummary | undefined) ?? null),
     contact: branding.contactEmail
       ? { name: branding.contactName ?? null, email: branding.contactEmail }
       : null,
@@ -836,7 +850,9 @@ export async function renderRunPdf(
       reportType: row.type,
       generatedAt,
       timezone,
-      summary: result.summary as BuildOpts['summary'],
+      summary: (row.type === 'hardware_lifecycle'
+        ? withoutStorage((result.summary as HardwareLifecycleSummary | undefined) ?? null) ?? undefined
+        : result.summary) as BuildOpts['summary'],
       previous: result.previous,
       branding,
     });
