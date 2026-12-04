@@ -13,6 +13,10 @@ func VolumeRoot(dir string) (string, error) {
 // IsSystemVolume is always false off Windows.
 func IsSystemVolume(string) bool { return false }
 
+// IsFixedDrive is always true off Windows: there are no drive types to tell
+// apart, and FixedMounts has already dropped pseudo filesystems.
+func IsFixedDrive(string) bool { return true }
+
 func usage(dir string) (free, total int64, err error) {
 	u, err := disk.Usage(dir)
 	if err != nil {

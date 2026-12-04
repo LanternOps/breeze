@@ -283,10 +283,12 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 		}
 		return fail(fmt.Sprintf("backup stopped: the Hyper-V export of VM %q was cancelled before it started", p.VMName))
 	}
-	preflightWarnings, err := preflightHypervExport(p.VMName, est.Bytes, estErr, hypervStagingBase(mgr))
+	// #13127: with no backup_staging_dir, a volume is chosen for this VM.
+	staging, err := resolveHypervExportStaging(mgr, p.VMName, est, estErr)
 	if err != nil {
 		return fail(err.Error())
 	}
+	stagingBase, preflightWarnings := staging.Base, staging.Warnings
 	if w := hypervPassThroughWarning(p.VMName, est.PassThroughDisks); w != "" {
 		slog.Warn("hyperv: " + w)
 		preflightWarnings = append(preflightWarnings, w)
@@ -296,8 +298,8 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 	// and success — removes the staged export (#5460). A helper killed
 	// mid-export is covered by sweepOrphanedHypervStaging at startup.
 	// Staged upload copies an interrupted command left behind.
-	backup.SweepStaleStagedCopies(mgr.GetStagingDir())
-	stagingDir, err := os.MkdirTemp(mgr.GetStagingDir(), "breeze-hyperv-*")
+	backup.SweepStaleStagedCopies(stagingBase)
+	stagingDir, err := os.MkdirTemp(stagingBase, "breeze-hyperv-*")
 	if err != nil {
 		return fail("failed to create staging dir: " + err.Error())
 	}
@@ -363,7 +365,7 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 			modTime = info.ModTime().UTC()
 		}
 		// Size and checksum are the digest of the bytes the upload stored.
-		uploaded, uploadErr := backup.UploadImmutableWithDigest(guardCtx, provider, mgr.GetStagingDir(), localPath, remotePath)
+		uploaded, uploadErr := backup.UploadImmutableWithDigest(guardCtx, provider, stagingBase, localPath, remotePath)
 		if uploadErr != nil {
 			return uploadErr
 		}
@@ -394,7 +396,7 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 		Files:           manifestFiles,
 		Size:            totalSize,
 	}
-	manifestObj, err := uploadHypervSnapshotManifest(provider, mgr.GetStagingDir(), manifest)
+	manifestObj, err := uploadHypervSnapshotManifest(provider, stagingBase, manifest)
 	if err != nil {
 		cleanupHypervSnapshot(provider, snapshotID)
 		return fail(appendHypervNotice("failed to upload Hyper-V manifest: "+err.Error(), result.LeftBehind.Notice()))
@@ -418,6 +420,9 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 			"storagePrefix":    path.Join("snapshots", snapshotID),
 			"exportArtifactId": snapshotID,
 			"exportRoot":       manifest.ExportRoot,
+			// Where the export was staged, and whether agent.yaml chose it.
+			"stagingDir":    stagingBase,
+			"stagingSource": string(staging.Source),
 		},
 		"snapshot": map[string]any{
 			"id":        snapshotID,
@@ -463,12 +468,14 @@ func execHypervRestore(ctx context.Context, payload json.RawMessage, mgr *backup
 
 	// #5460: the download stages a full copy of the export, and Import-VM
 	// -Copy then writes a second one into the host's virtual hard disk path.
-	preflightWarnings, err := preflightHypervRestore(manifest, hypervStagingBase(mgr))
+	// #13127: with no backup_staging_dir, a volume is chosen for this restore.
+	staging, err := resolveHypervRestoreStaging(mgr, manifest)
 	if err != nil {
 		return fail(err.Error())
 	}
+	preflightWarnings := staging.Warnings
 
-	restoreDir, err := os.MkdirTemp(mgr.GetStagingDir(), "breeze-hyperv-restore-*")
+	restoreDir, err := os.MkdirTemp(staging.Base, "breeze-hyperv-restore-*")
 	if err != nil {
 		return fail("failed to create Hyper-V restore staging dir: " + err.Error())
 	}
