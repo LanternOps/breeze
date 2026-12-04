@@ -125,6 +125,29 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     }));
   });
 
+  // #12321 — only the server's own restart rules may ask an agent to suspend
+  // BitLocker. Refused before the device read, for every type and value, so a
+  // client payload can never reach the table with the key.
+  it.each([
+    ['reboot', { suspendBitLocker: true }],
+    ['schedule_reboot', { delayMinutes: 15, suspendBitLocker: false }],
+    ['script', { suspendBitLocker: true }],
+  ])('#12321: refuses a %s payload carrying suspendBitLocker and writes no row', async (type, payload) => {
+    selectReturning(deviceRow('online'));
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type, payload });
+    expect(res).toMatchObject({ ok: false, code: 'bitlocker_suspend_not_allowed' });
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(selectMock).not.toHaveBeenCalled();
+  });
+
+  it('#12321: dispatches a restart without the key as before', async () => {
+    selectReturning(deviceRow('online'));
+    // deferDelivery: this case is about admission, not the push leg.
+    const res = await dispatchDeviceCommand({ deviceId: DEVICE, type: 'reboot', payload: { delay: 0 }, deferDelivery: true });
+    expect(res).toMatchObject({ ok: true });
+    expect(queueCommandMock).toHaveBeenCalledWith(DEVICE, 'reboot', { delay: 0 }, undefined, expect.anything());
+  });
+
   it('system precheck commits the queued command before claiming or pushing', async () => {
     let depth = 0;
     vi.mocked(withSystemDbAccessContext).mockImplementation(async (fn) => {
