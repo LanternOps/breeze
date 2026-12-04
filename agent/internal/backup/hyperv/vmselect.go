@@ -5,8 +5,10 @@ package hyperv
 // and the operation is refused unless exactly one VM matches.
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -104,8 +106,22 @@ func planCrashExport(vmName, state string) (crashExportPlan, error) {
 
 // exportVMWith resolves vmName once and runs save/export/start against that
 // VM's ID only. It returns the VM ID and any non-fatal warnings.
-func exportVMWith(run psRunner, vmName, exportPath, consistencyType string) (string, []string, error) {
-	id, err := resolveVMIDWith(run, vmName)
+//
+// Export-VM runs under ctx alone; every other step is bounded by
+// psStepTimeout. When ctx is cancelled during the export, VMMS's export job
+// is stopped and a VM this export saved is started again, both on a context
+// the cancellation does not reach; the returned error wraps ctx's cause.
+// Save-VM and Start-VM are never killed mid-way either: VMMS finishes them
+// regardless, and a half-observed save would leave the VM down.
+func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, consistencyType string) (string, []string, error) {
+	step := func(script string) (string, error) { return run(ctx, script, psStepTimeout) }
+	// uncancelled runs a step that must finish even after ctx is cancelled.
+	uncancelled := func(script string) (string, error) {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), exportCleanupTimeout)
+		defer cancel()
+		return run(cleanupCtx, script, psStepTimeout)
+	}
+	id, err := resolveVMIDWith(step, vmName)
 	if err != nil {
 		return "", nil, err
 	}
@@ -115,7 +131,7 @@ func exportVMWith(run psRunner, vmName, exportPath, consistencyType string) (str
 	}
 	var plan crashExportPlan
 	if consistencyType == "crash" {
-		out, err := run("(" + sel + ").State.ToString()")
+		out, err := step("(" + sel + ").State.ToString()")
 		if err != nil {
 			return id, nil, fmt.Errorf("failed to read VM state: %w", err)
 		}
@@ -124,15 +140,32 @@ func exportVMWith(run psRunner, vmName, exportPath, consistencyType string) (str
 		}
 	}
 	if plan.save {
-		if _, err := run(sel + " | Save-VM"); err != nil {
+		if ctx.Err() != nil {
+			return id, nil, fmt.Errorf("export of VM %q cancelled before Save-VM: %w", vmName, context.Cause(ctx))
+		}
+		if _, err := uncancelled(sel + " | Save-VM"); err != nil {
 			return id, nil, fmt.Errorf("failed to save VM state: %w", err)
 		}
 	}
-	if _, err := run(sel + " | Export-VM -Path " + psQuote(exportPath)); err != nil {
+	if _, err := run(ctx, sel+" | Export-VM -Path "+psQuote(exportPath), 0); err != nil {
+		if ctx.Err() != nil {
+			// The client was killed, not the VMMS job: stop it before the
+			// caller removes the export directory under it.
+			if cause := context.Cause(ctx); !errors.Is(err, cause) {
+				err = fmt.Errorf("%w: %w", err, cause)
+			}
+			stop, buildErr := buildStopVMExportScript(id)
+			if buildErr == nil {
+				_, buildErr = uncancelled(stop)
+			}
+			if buildErr != nil {
+				err = fmt.Errorf("%w; additionally failed to stop the Hyper-V export job of VM %q: %v", err, vmName, buildErr)
+			}
+		}
 		// A Running VM was saved by this backup: bring it back even though the
 		// export failed, or the backup leaves it down.
 		if plan.restart {
-			if _, startErr := run(sel + " | Start-VM"); startErr != nil {
+			if _, startErr := uncancelled(sel + " | Start-VM"); startErr != nil {
 				return id, nil, fmt.Errorf("%w; additionally failed to restart VM %q after the failed export: %v", err, vmName, startErr)
 			}
 		} else if plan.warning != "" {
@@ -143,7 +176,7 @@ func exportVMWith(run psRunner, vmName, exportPath, consistencyType string) (str
 	}
 	var warnings []string
 	if plan.restart {
-		if _, err := run(sel + " | Start-VM"); err != nil {
+		if _, err := uncancelled(sel + " | Start-VM"); err != nil {
 			warnings = append(warnings, fmt.Sprintf("failed to restart VM %q after export: %s", vmName, err.Error()))
 		}
 	}

@@ -1,7 +1,9 @@
 package hyperv
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -100,7 +102,7 @@ func TestExportVMWith_BindsEveryStepToResolvedID(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ps := &fakePS{outputs: tc.outputs}
-			id, warnings, err := exportVMWith(ps.run, "web*", `D:\Exp\it's`, tc.consistency)
+			id, warnings, err := exportVMWith(context.Background(), ps.runCtx, "web*", `D:\Exp\it's`, tc.consistency)
 			if err != nil {
 				t.Fatalf("exportVMWith: %v", err)
 			}
@@ -151,7 +153,7 @@ func TestExportVMWith_CrashConsistencyFollowsVMState(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.state, func(t *testing.T) {
 			ps := &fakePS{outputs: []string{testVMID, "noise\r\n" + tc.state + "\r\n"}}
-			id, warnings, err := exportVMWith(ps.run, "web", `D:\Exp`, "crash")
+			id, warnings, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash")
 			if err != nil {
 				t.Fatalf("exportVMWith(%s): %v", tc.state, err)
 			}
@@ -178,7 +180,7 @@ func TestExportVMWith_CrashRefusesTransitionalAndCriticalStates(t *testing.T) {
 	for _, state := range []string{"Starting", "Stopping", "Saving", "Pausing", "Resuming", "Reset", "Other", "RunningCritical", "OffCritical", "FastSaved", ""} {
 		t.Run(state, func(t *testing.T) {
 			ps := &fakePS{outputs: []string{testVMID, state}}
-			_, _, err := exportVMWith(ps.run, "web", `D:\Exp`, "crash")
+			_, _, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash")
 			if err == nil {
 				t.Fatalf("expected refusal for state %q", state)
 			}
@@ -194,7 +196,7 @@ func TestExportVMWith_CrashRefusesTransitionalAndCriticalStates(t *testing.T) {
 
 func TestExportVMWith_CrashStateQueryFailureStops(t *testing.T) {
 	ps := &fakePS{outputs: []string{testVMID}, errs: []error{nil, errors.New("Get-VM failed")}}
-	if _, _, err := exportVMWith(ps.run, "web", `D:\Exp`, "crash"); err == nil || !strings.Contains(err.Error(), "Get-VM failed") {
+	if _, _, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash"); err == nil || !strings.Contains(err.Error(), "Get-VM failed") {
 		t.Fatalf("expected state query error to surface, got %v", err)
 	}
 	if len(ps.scripts) != 2 {
@@ -210,7 +212,7 @@ func TestExportVMWith_CrashRestartsRunningVMWhenExportFails(t *testing.T) {
 		outputs: []string{testVMID, "Running"},
 		errs:    []error{nil, nil, nil, errors.New("disk full")},
 	}
-	_, _, err := exportVMWith(ps.run, "web", `D:\Exp`, "crash")
+	_, _, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash")
 	if err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("expected export error, got %v", err)
 	}
@@ -222,7 +224,7 @@ func TestExportVMWith_CrashRestartsRunningVMWhenExportFails(t *testing.T) {
 		outputs: []string{testVMID, "Running"},
 		errs:    []error{nil, nil, nil, errors.New("disk full"), errors.New("start refused")},
 	}
-	_, _, err = exportVMWith(ps.run, "web", `D:\Exp`, "crash")
+	_, _, err = exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash")
 	if err == nil || !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "start refused") {
 		t.Fatalf("expected both export and restart errors, got %v", err)
 	}
@@ -235,7 +237,7 @@ func TestExportVMWith_CrashRestartsRunningVMWhenExportFails(t *testing.T) {
 			failAt = 3
 		}
 		ps.errs[failAt] = errors.New("disk full")
-		_, _, err := exportVMWith(ps.run, "web", `D:\Exp`, "crash")
+		_, _, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash")
 		if err == nil || !strings.Contains(err.Error(), "disk full") {
 			t.Fatalf("%s: expected export error, got %v", state, err)
 		}
@@ -259,7 +261,7 @@ func TestExportVMWith_CrashRestartFailureAfterExportIsAWarning(t *testing.T) {
 		outputs: []string{testVMID, "Running"},
 		errs:    []error{nil, nil, nil, nil, errors.New("start refused")},
 	}
-	_, warnings, err := exportVMWith(ps.run, "web", `D:\Exp`, "crash")
+	_, warnings, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash")
 	if err != nil {
 		t.Fatalf("exportVMWith: %v", err)
 	}
@@ -270,11 +272,191 @@ func TestExportVMWith_CrashRestartFailureAfterExportIsAWarning(t *testing.T) {
 
 func TestExportVMWith_StopsWhenNameIsAmbiguous(t *testing.T) {
 	ps := &fakePS{errs: []error{errors.New("2 VMs are named 'web'")}}
-	if _, _, err := exportVMWith(ps.run, "web", `D:\Exp`, "crash"); err == nil {
+	if _, _, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash"); err == nil {
 		t.Fatal("expected error")
 	}
 	if len(ps.scripts) != 1 {
 		t.Fatalf("no VM may be saved or exported after a failed resolve; ran %d scripts", len(ps.scripts))
+	}
+}
+
+var errSentinel = errors.New("staging volume low (test cause)")
+
+// A cancelled export leaves VMMS still writing (killing powershell.exe does
+// not stop the job), so the job is stopped through CIM, and a VM that crash
+// mode saved is started again. Both run on a context that is still live.
+func TestExportVMWith_CancelledExportStopsTheVMMSJobThenRestartsTheVM(t *testing.T) {
+	sel := "Get-VM -Id '" + testVMID + "'"
+	stop, err := buildStopVMExportScript(testVMID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ps := &fakePS{outputs: []string{testVMID, "Running"}}
+	ps.onRun = func(i int, _ context.Context) (string, error) {
+		if i == 3 { // Export-VM
+			cancel()
+			return "", context.Canceled
+		}
+		return ps.canned(i)
+	}
+
+	_, _, err = exportVMWith(ctx, ps.runCtx, "web", `D:\Exp`, "crash")
+
+	if err == nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the cancellation", err)
+	}
+	want := []string{
+		"",
+		"(" + sel + ").State.ToString()",
+		sel + " | Save-VM",
+		sel + " | Export-VM -Path 'D:\\Exp'",
+		stop,
+		sel + " | Start-VM",
+	}
+	if len(ps.scripts) != len(want) {
+		t.Fatalf("ran %d scripts, want %d: %q", len(ps.scripts), len(want), ps.scripts)
+	}
+	for i := 1; i < len(want); i++ {
+		if ps.scripts[i] != want[i] {
+			t.Errorf("script %d = %q, want %q", i, ps.scripts[i], want[i])
+		}
+	}
+	if ps.ctxErrs[4] != nil || ps.ctxErrs[5] != nil {
+		t.Fatalf("job stop / Start-VM ran on a dead context: %v, %v", ps.ctxErrs[4], ps.ctxErrs[5])
+	}
+}
+
+func TestExportVMWith_CancelledApplicationExportStopsJobWithoutStart(t *testing.T) {
+	sel := "Get-VM -Id '" + testVMID + "'"
+	stop, err := buildStopVMExportScript(testVMID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ps := &fakePS{outputs: []string{testVMID}}
+	ps.onRun = func(i int, _ context.Context) (string, error) {
+		if i == 1 { // Export-VM
+			cancel()
+			return "", context.Canceled
+		}
+		return ps.canned(i)
+	}
+
+	if _, _, err := exportVMWith(ctx, ps.runCtx, "web", `D:\Exp`, "application"); err == nil {
+		t.Fatal("expected the cancellation to fail the export")
+	}
+	want := []string{"", sel + " | Export-VM -Path 'D:\\Exp'", stop}
+	if len(ps.scripts) != len(want) {
+		t.Fatalf("ran %d scripts, want %d: %q", len(ps.scripts), len(want), ps.scripts)
+	}
+	for i := 1; i < len(want); i++ {
+		if ps.scripts[i] != want[i] {
+			t.Errorf("script %d = %q, want %q", i, ps.scripts[i], want[i])
+		}
+	}
+	if ps.ctxErrs[2] != nil {
+		t.Fatalf("job stop ran on a dead context: %v", ps.ctxErrs[2])
+	}
+}
+
+// The guard cancels with a typed cause; the caller must be able to find it.
+func TestExportVMWith_ErrorCarriesTheCancelCause(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	ps := &fakePS{outputs: []string{testVMID}}
+	ps.onRun = func(i int, _ context.Context) (string, error) {
+		if i == 1 { // Export-VM
+			cancel(errSentinel)
+			return "", context.Canceled
+		}
+		return ps.canned(i)
+	}
+
+	_, _, err := exportVMWith(ctx, ps.runCtx, "web", `D:\Exp`, "application")
+
+	if !errors.Is(err, errSentinel) {
+		t.Fatalf("err = %v, want it to wrap the cancel cause", err)
+	}
+}
+
+// Export-VM runs as long as the VM takes to copy (bounded only by ctx); every
+// other step has a fixed bound so a hung cmdlet cannot hold the backup.
+func TestExportVMWith_StepsUseBoundedTimeouts(t *testing.T) {
+	ps := &fakePS{outputs: []string{testVMID, "Running", "", "", ""}}
+	if _, _, err := exportVMWith(context.Background(), ps.runCtx, "web", `D:\Exp`, "crash"); err != nil {
+		t.Fatalf("exportVMWith: %v", err)
+	}
+	if len(ps.scripts) != 5 {
+		t.Fatalf("ran %d scripts, want 5: %q", len(ps.scripts), ps.scripts)
+	}
+	for i, s := range ps.scripts {
+		want := psStepTimeout
+		if strings.Contains(s, "Export-VM") {
+			want = 0
+		}
+		if ps.timeouts[i] != want {
+			t.Errorf("script %d (%q) timeout = %v, want %v", i, s, ps.timeouts[i], want)
+		}
+	}
+}
+
+// Cancelled while Save-VM runs: VMMS finishes the save whatever happens to
+// powershell.exe, so the save is not killed, the export never starts, and the
+// VM is started again.
+func TestExportVMWith_CancelDuringSaveStillRestartsTheVM(t *testing.T) {
+	sel := "Get-VM -Id '" + testVMID + "'"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ps := &fakePS{outputs: []string{testVMID, "Running"}}
+	ps.onRun = func(i int, runCtx context.Context) (string, error) {
+		if i == 2 { // Save-VM
+			cancel()
+			if runCtx.Err() != nil {
+				return "", runCtx.Err()
+			}
+			return "", nil
+		}
+		if runCtx.Err() != nil {
+			return "", fmt.Errorf("not started: %w", context.Cause(runCtx))
+		}
+		return ps.canned(i)
+	}
+
+	_, _, err := exportVMWith(ctx, ps.runCtx, "web", `D:\Exp`, "crash")
+
+	if err == nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the cancellation", err)
+	}
+	if last := ps.scripts[len(ps.scripts)-1]; last != sel+" | Start-VM" {
+		t.Fatalf("VM saved by the backup was not started after the cancel; ran %q", ps.scripts)
+	}
+	for i, s := range ps.scripts {
+		if strings.Contains(s, "Export-VM") && ps.ctxErrs[i] == nil {
+			t.Fatalf("Export-VM was started after the cancel; ran %q", ps.scripts)
+		}
+	}
+}
+
+func TestBuildStopVMExportScript_TargetsOnlyExportJobsOfThatVM(t *testing.T) {
+	s, err := buildStopVMExportScript(testVMID)
+	if err != nil {
+		t.Fatalf("buildStopVMExportScript: %v", err)
+	}
+	for _, want := range []string{
+		"Name='" + testVMID + "'",
+		"Msvm_AffectedJobElement",
+		fmt.Sprintf("$_.JobType -eq %d", hypervExportJobType),
+		"RequestedState = [uint16]4",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("stop script missing %q:\n%s", want, s)
+		}
+	}
+	if _, err := buildStopVMExportScript("x'; Remove-VM"); err == nil {
+		t.Fatal("expected a non-GUID VM id to be refused")
 	}
 }
 

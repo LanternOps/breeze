@@ -294,7 +294,7 @@ func execHypervBackup(payload json.RawMessage, mgr *backup.BackupManager) backup
 	stopHeartbeat := startHypervStagingHeartbeat(stagingDir, hypervStagingHeartbeatInterval)
 	defer stopHeartbeat()
 
-	result, err := exportHypervVM(p.VMName, stagingDir, p.ConsistencyType)
+	result, err := exportHypervVM(context.Background(), p.VMName, stagingDir, p.ConsistencyType)
 	if err != nil {
 		return fail(err.Error())
 	}

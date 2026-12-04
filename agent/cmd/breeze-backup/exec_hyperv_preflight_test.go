@@ -39,7 +39,7 @@ func stubHypervSeams(
 	estimate func(string) (int64, error),
 	free func(string) (int64, error),
 	importDir func() (string, error),
-	export func(vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error),
+	export func(ctx context.Context, vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error),
 ) *hypervSeamRecorder {
 	t.Helper()
 	rec := &hypervSeamRecorder{}
@@ -62,10 +62,10 @@ func stubHypervSeams(
 	}
 	hypervIsSystemVolume = func(string) bool { return false }
 	hypervImportTargetDir = importDir
-	exportHypervVM = func(vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
+	exportHypervVM = func(ctx context.Context, vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
 		rec.exportCalls++
 		if export != nil {
-			return export(vmName, exportPath, consistencyType)
+			return export(ctx, vmName, exportPath, consistencyType)
 		}
 		return nil, errors.New("export seam not configured")
 	}
@@ -99,8 +99,8 @@ func constFree(n int64) func(string) (int64, error) {
 
 // fakeExport writes a small VM export tree under exportPath/<vm>, the way
 // Export-VM lays it out, and optionally fails after writing (a partial export).
-func fakeExport(failAfterWrite bool) func(vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
-	return func(vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
+func fakeExport(failAfterWrite bool) func(ctx context.Context, vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
+	return func(_ context.Context, vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
 		vmDir := filepath.Join(exportPath, vmName, "Virtual Hard Disks")
 		if err := os.MkdirAll(vmDir, 0o755); err != nil {
 			return nil, err
@@ -535,10 +535,10 @@ func TestExecHypervBackup_StagingDirCarriesAliveMarkerDuringExport(t *testing.T)
 		func(string) (int64, error) { return 1 * gib, nil },
 		constFree(100*gib),
 		nil,
-		func(vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
+		func(ctx context.Context, vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
 			_, err := os.Stat(filepath.Join(exportPath, hypervStagingAliveMarker))
 			sawMarker = err == nil
-			return fakeExport(false)(vmName, exportPath, consistencyType)
+			return fakeExport(false)(ctx, vmName, exportPath, consistencyType)
 		},
 	)
 	if result := execHypervBackup(hypervBackupPayload(t), mgr); !result.Success {
