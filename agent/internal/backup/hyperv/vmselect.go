@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -156,11 +157,17 @@ func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, 
 			if cause := context.Cause(ctx); !errors.Is(err, cause) {
 				err = fmt.Errorf("%w: %w", err, cause)
 			}
-			stop, buildErr := buildStopVMExportScript(id)
-			if buildErr == nil {
-				_, buildErr = uncancelled(stop)
+			stopped, stopErr := stopVMExportJobs(uncancelled, id)
+			switch {
+			case stopErr != nil:
+				left.JobStopErr = stopErr
+			case stopped == 0:
+				// Not an error (the export may have ended on its own), but the
+				// stop is unconfirmed: say so.
+				slog.Warn("hyperv: no live export job found to stop after a cancelled export",
+					"vm", vmName, "vmId", id)
+				left.JobNotFound = true
 			}
-			left.JobStopErr = buildErr
 		}
 		// A Running VM was saved by this backup: bring it back even though the
 		// export failed, or the backup leaves it down.
@@ -186,6 +193,20 @@ func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, 
 		return id, nil, nil
 	}
 	return id, left, nil
+}
+
+// stopVMExportJobs runs the job-stop script for the VM with ID vmID and
+// returns how many live export jobs it found and stopped.
+func stopVMExportJobs(run psRunner, vmID string) (int, error) {
+	script, err := buildStopVMExportScript(vmID)
+	if err != nil {
+		return 0, err
+	}
+	out, err := run(script)
+	if err != nil {
+		return 0, err
+	}
+	return parseStopVMExportOutput(out)
 }
 
 // buildCheckpointScript returns a script that creates, deletes or applies a

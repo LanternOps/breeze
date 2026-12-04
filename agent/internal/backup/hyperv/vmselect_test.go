@@ -296,7 +296,7 @@ func TestExportVMWith_CancelledExportStopsTheVMMSJobThenRestartsTheVM(t *testing
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ps := &fakePS{outputs: []string{testVMID, "Running"}}
+	ps := &fakePS{outputs: []string{testVMID, "Running", "", "", "stopped:1"}}
 	ps.onRun = func(i int, _ context.Context) (string, error) {
 		if i == 3 { // Export-VM
 			cancel()
@@ -339,7 +339,7 @@ func TestExportVMWith_CancelledApplicationExportStopsJobWithoutStart(t *testing.
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ps := &fakePS{outputs: []string{testVMID}}
+	ps := &fakePS{outputs: []string{testVMID, "", "stopped:1"}}
 	ps.onRun = func(i int, _ context.Context) (string, error) {
 		if i == 1 { // Export-VM
 			cancel()
@@ -449,10 +449,20 @@ func TestBuildStopVMExportScript_TargetsOnlyExportJobsOfThatVM(t *testing.T) {
 		t.Fatalf("buildStopVMExportScript: %v", err)
 	}
 	for _, want := range []string{
-		"Name='" + testVMID + "'",
-		"Msvm_AffectedJobElement",
-		fmt.Sprintf("$_.JobType -eq %d", hypervExportJobType),
+		"$vmId = '" + testVMID + "'",
+		`-Filter "Name='$vmId'"`,
+		"-Association Msvm_AffectedJobElement -ResultClassName Msvm_ConcreteJob",
+		fmt.Sprintf("$j.JobType -eq %d", hypervExportJobType),
+		"$j.JobState -in 2,3,4,5,6",
 		"RequestedState = [uint16]4",
+		// The fallback keeps only jobs whose affected element is this VM.
+		"-ClassName Msvm_ConcreteJob",
+		"-ResultClassName Msvm_ComputerSystem",
+		"Where-Object { $_.Name -eq $vmId }",
+		// Counts are taken on @()-wrapped results (PowerShell 5.1 unrolls one).
+		"$jobs = @(Get-LiveExportJobs)",
+		"$live = @(Get-LiveExportJobs)",
+		"'" + stopVMExportPrefix + "' + $jobs.Count",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("stop script missing %q:\n%s", want, s)
@@ -691,5 +701,65 @@ func TestExportVMWith_FailedPausedExportReportsLeftSaved(t *testing.T) {
 	}
 	if !strings.Contains(left.Notice(), "left in the Saved state") {
 		t.Fatalf("notice %q does not say the VM was left Saved", left.Notice())
+	}
+}
+
+// cancelledAppExport runs an application-consistent export that is cancelled
+// during Export-VM, with stopOut/stopErr as the job-stop script's result.
+func cancelledAppExport(t *testing.T, stopOut string, stopErr error) error {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ps := &fakePS{outputs: []string{testVMID}}
+	ps.onRun = func(i int, _ context.Context) (string, error) {
+		switch i {
+		case 1: // Export-VM
+			cancel()
+			return "", context.Canceled
+		case 2: // job stop
+			return stopOut, stopErr
+		}
+		return ps.canned(i)
+	}
+	_, _, err := exportVMWith(ctx, ps.runCtx, "web", `D:\Exp`, "application")
+	if err == nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the cancellation", err)
+	}
+	return err
+}
+
+// #13126 finding 2: the job stop reports how many export jobs it stopped. A
+// stop that found none cannot confirm the export ended: that is not an error
+// (the export may have finished on its own) but must reach the caller.
+func TestExportVMWith_JobStopCountIsParsed(t *testing.T) {
+	for _, out := range []string{"stopped:1", "stopped:1\r\n", "WARNING: noise\r\nstopped:2\r\n"} {
+		err := cancelledAppExport(t, out, nil)
+		if left, ok := errors.AsType[*ExportLeftBehind](err); ok {
+			t.Errorf("stop output %q: left = %+v, want nothing left behind", out, left)
+		}
+	}
+}
+
+func TestExportVMWith_JobStopThatFoundNoJobIsReported(t *testing.T) {
+	err := cancelledAppExport(t, "stopped:0\r\n", nil)
+
+	left, ok := errors.AsType[*ExportLeftBehind](err)
+	if !ok || !left.JobNotFound || left.JobStopErr != nil {
+		t.Fatalf("err = %v, want an *ExportLeftBehind with JobNotFound and no JobStopErr", err)
+	}
+	if !strings.Contains(left.Notice(), "could not be confirmed stopped") {
+		t.Fatalf("notice %q does not say the export job could not be confirmed stopped", left.Notice())
+	}
+}
+
+// The pre-count script printed a bare "stopped" whether or not it found a
+// job; output without a count is not a confirmed stop.
+func TestExportVMWith_JobStopWithoutACountIsAFailure(t *testing.T) {
+	for _, out := range []string{"stopped", "", "stopped:x", "stopped:-1"} {
+		err := cancelledAppExport(t, out, nil)
+		left, ok := errors.AsType[*ExportLeftBehind](err)
+		if !ok || left.JobStopErr == nil {
+			t.Errorf("stop output %q: err = %v, want a JobStopErr", out, err)
+		}
 	}
 }

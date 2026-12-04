@@ -16,6 +16,9 @@ type ExportLeftBehind struct {
 	// JobStopErr: stopping the VMMS export job of a cancelled export failed;
 	// the job may still be running.
 	JobStopErr error
+	// JobNotFound: the job stop found no live export job of the VM, so it
+	// could not confirm the export stopped (it may have ended on its own).
+	JobNotFound bool
 	// RestartErr: the VM was Running, this backup saved it, and Start-VM
 	// failed; the VM is still Saved.
 	RestartErr error
@@ -28,7 +31,7 @@ type ExportLeftBehind struct {
 
 // any reports whether there is anything to report. Safe on nil.
 func (l *ExportLeftBehind) any() bool {
-	return l != nil && (l.JobStopErr != nil || l.RestartErr != nil || l.PausedLeftSaved)
+	return l != nil && (l.JobStopErr != nil || l.JobNotFound || l.RestartErr != nil || l.PausedLeftSaved)
 }
 
 // Error is the technical detail, appended to a failed export's own error.
@@ -36,6 +39,9 @@ func (l *ExportLeftBehind) Error() string {
 	var parts []string
 	if l.JobStopErr != nil {
 		parts = append(parts, fmt.Sprintf("additionally failed to stop the Hyper-V export job of VM %q: %v", l.VMName, l.JobStopErr))
+	}
+	if l.JobNotFound {
+		parts = append(parts, fmt.Sprintf("no live Hyper-V export job of VM %q was found to stop; it may have ended on its own", l.VMName))
 	}
 	if l.RestartErr != nil {
 		after := "after export"
@@ -81,6 +87,9 @@ func (l *ExportLeftBehind) Notice() string {
 	}
 	if l.JobStopErr != nil {
 		parts = append(parts, fmt.Sprintf("The Hyper-V export job of VM %q could not be stopped and may still be running: if Hyper-V Manager still shows the VM exporting, cancel the export there.", l.VMName))
+	}
+	if l.JobNotFound {
+		parts = append(parts, fmt.Sprintf("The Hyper-V export job of VM %q could not be confirmed stopped: no running export job was found, so it may have ended on its own. If Hyper-V Manager still shows the VM exporting, cancel the export there.", l.VMName))
 	}
 	return strings.Join(parts, " ")
 }
