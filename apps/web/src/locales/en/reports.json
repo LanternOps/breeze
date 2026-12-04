@@ -42,9 +42,6 @@
           "severity": "Severity",
           "title": "Alert Statistics"
         },
-        "capacity": {
-          "title": "Disk Capacity Forecast"
-        },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} policies evaluated",
           "title": "Policy Compliance"
@@ -68,16 +65,6 @@
           "title": "Uptime"
         }
       }
-    },
-    "capacityForecast": {
-      "actual": "Actual",
-      "critical": "Critical",
-      "criticalValue": "Critical {{value}}{{unit}}",
-      "current": "Current",
-      "description": "Capacity projection based on recent usage",
-      "trend": "Trend",
-      "warnValue": "Warn {{value}}{{unit}}",
-      "warning": "Warning"
     },
     "chartWidget": {
       "noData": "No data available"

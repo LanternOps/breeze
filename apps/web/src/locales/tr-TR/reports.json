@@ -41,9 +41,6 @@
           "severity": "Önem",
           "title": "Uyarı İstatistikleri"
         },
-        "capacity": {
-          "title": "Disk kapasitesi tahmini"
-        },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} politikaları değerlendirildi",
           "title": "Politika Uyumluluğu"
@@ -68,16 +65,6 @@
         }
       },
       "dateRangeSelectLabel": "Tarih aralığı"
-    },
-    "capacityForecast": {
-      "actual": "Gerçek",
-      "critical": "Kritik",
-      "criticalValue": "Kritik {{value}}{{unit}}",
-      "current": "Güncel",
-      "description": "Son kullanıma dayalı kapasite projeksiyonu",
-      "trend": "Trend",
-      "warnValue": "Uyarı {{value}}{{unit}}",
-      "warning": "Uyarı"
     },
     "chartWidget": {
       "noData": "Veri yok"

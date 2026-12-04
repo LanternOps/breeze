@@ -41,9 +41,6 @@
           "severity": "Schweregrad",
           "title": "Warnungsstatistiken"
         },
-        "capacity": {
-          "title": "Datenträger-Kapazitätsprognose"
-        },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} Policen ausgewertet",
           "title": "Einhaltung von Richtlinien"
@@ -68,16 +65,6 @@
         }
       },
       "dateRangeSelectLabel": "Zeitraum"
-    },
-    "capacityForecast": {
-      "actual": "Tatsächlich",
-      "critical": "Kritisch",
-      "criticalValue": "Kritisch {{value}}{{unit}}",
-      "current": "Aktuell",
-      "description": "Kapazitätsprognose basierend auf der aktuellen Nutzung",
-      "trend": "Trend",
-      "warnValue": "Warnen Sie {{value}}{{unit}}",
-      "warning": "Warnung"
     },
     "chartWidget": {
       "noData": "Keine Daten verfügbar"

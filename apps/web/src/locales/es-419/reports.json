@@ -41,9 +41,6 @@
           "severity": "Gravedad",
           "title": "Estadísticas de alerta"
         },
-        "capacity": {
-          "title": "Previsión de capacidad de disco"
-        },
         "complianceGauge": {
           "policiesEvaluated": "Políticas {{count}} evaluadas",
           "title": "Cumplimiento de políticas"
@@ -68,16 +65,6 @@
         }
       },
       "dateRangeSelectLabel": "Rango de fechas"
-    },
-    "capacityForecast": {
-      "actual": "Real",
-      "critical": "Crítico",
-      "criticalValue": "Crítico {{value}}{{unit}}",
-      "current": "Actual",
-      "description": "Proyección de capacidad basada en el uso reciente",
-      "trend": "Tendencia",
-      "warnValue": "Advertir {{value}}{{unit}}",
-      "warning": "Advertencia"
     },
     "chartWidget": {
       "noData": "No hay datos disponibles"
