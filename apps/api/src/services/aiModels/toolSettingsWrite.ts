@@ -43,7 +43,7 @@ import {
   type OfferingDetailsPatch,
 } from '@breeze/shared';
 import { db } from '../../db';
-import { aiAgents, aiModelAssignments } from '../../db/schema';
+import { aiAgents, aiModelAssignments, organizations } from '../../db/schema';
 import { outcomeToolsForRun } from '../aiAgents/outcomeTools';
 import { isStaleObservedWindow, resolveEffectiveContextWindow, type ContextWindowFields } from './contextWindowFacts';
 import { RegistryWriteError } from './registryWriteErrors';
@@ -70,6 +70,13 @@ export interface ServedToolSurfaces {
   surfaces: ReadonlySet<ProfiledSurface>;
   /** A device-troubleshooting run can resolve this model (its floor applies on `ai_agents`). */
   troubleshootingRuns: boolean;
+  /**
+   * A `ticket_work` run (#4176 W04) can resolve this model: an opted-in
+   * helpdesk agent (`triggers.ticketWorkRuns`) pins it, or an `ai_agents`
+   * analysis/default assignment serves a partner with an opted-in helpdesk
+   * agent. Its floor then applies on `ai_agents` too. Absent = false.
+   */
+  ticketWorkRuns?: boolean;
 }
 
 export type ToolSettingsColumns = Partial<{
@@ -87,6 +94,7 @@ const SURFACE_LABELS: Readonly<Record<ProfiledSurface, string>> = {
 };
 
 const TROUBLESHOOTING_RUN: RunFloorRef = { profile: 'device_troubleshooting' };
+const TICKET_WORK_RUN: RunFloorRef = { profile: 'ticket_work' };
 
 export function hasToolSettings(patch: OfferingDetailsPatch): boolean {
   return patch.toolProfile !== undefined || patch.toolAllowlist !== undefined || patch.contextWindowOverride !== undefined;
@@ -106,11 +114,24 @@ export function missingRequiredTools(
   facts: ToolProfileFacts,
   surface: ProfiledSurface,
   catalog: ToolProfileCatalog,
-  opts: { troubleshootingRuns: boolean },
+  opts: { troubleshootingRuns: boolean; ticketWorkRuns?: boolean },
 ): string[] {
   if (effectiveToolProfile(facts, surface).profile === 'full') return [];
-  if (surface === 'ai_agents' && !opts.troubleshootingRuns) return [];
-  const run = surface === 'ai_agents' ? TROUBLESHOOTING_RUN : undefined;
+  if (surface !== 'ai_agents') return missingFor(facts, surface, catalog, undefined);
+  // ai_agents: the union of the floors of each run kind that can reach this
+  // model, each tool named once, in run order.
+  const runs = [
+    ...(opts.troubleshootingRuns ? [TROUBLESHOOTING_RUN] : []),
+    ...(opts.ticketWorkRuns ? [TICKET_WORK_RUN] : []),
+  ];
+  const missing: string[] = [];
+  for (const run of runs) {
+    for (const name of missingFor(facts, surface, catalog, run)) if (!missing.includes(name)) missing.push(name);
+  }
+  return missing;
+}
+
+function missingFor(facts: ToolProfileFacts, surface: ProfiledSurface, catalog: ToolProfileCatalog, run: RunFloorRef | undefined): string[] {
   const exposure = resolveToolExposure({
     surface,
     facts,
@@ -214,7 +235,7 @@ export function validateToolSettingsPatch(input: {
   const gaps: ToolSettingsGap[] = [];
   for (const surface of AI_TOOL_PROFILED_SURFACES) {
     if (!served.surfaces.has(surface)) continue;
-    const opts = { troubleshootingRuns: served.troubleshootingRuns };
+    const opts = { troubleshootingRuns: served.troubleshootingRuns, ticketWorkRuns: served.ticketWorkRuns === true };
     const had = new Set(missingRequiredTools(before, surface, catalog, opts));
     const missing = missingRequiredTools(after, surface, catalog, opts).filter((name) => !had.has(name));
     const tooSmall = isTooSmall(after, surface) && !isTooSmall(before, surface);
@@ -265,7 +286,7 @@ export function buildToolProfileDto(
 }
 
 const PROFILED = new Set<string>(AI_TOOL_PROFILED_SURFACES);
-/** ai_agents assignment roles a device-troubleshooting run resolves through (agentModelRole: `analysis`, inheriting `default`). */
+/** ai_agents assignment roles a device-troubleshooting or ticket_work run resolves through (agentModelRole: `analysis`, inheriting `default`). */
 const TROUBLESHOOTING_ROLES = new Set(['default', 'analysis']);
 
 /**
@@ -295,17 +316,37 @@ export async function loadServedToolSurfaces(partnerId: string, offeringId: stri
           sql`${offeringId}::uuid = ANY(${aiModelAssignments.fallbackOfferingIds})`,
         ),
       ));
-  const agents = await db.select({ kind: aiAgents.kind })
+  const agents = await db.select({ kind: aiAgents.kind, triggers: aiAgents.triggers })
     .from(aiAgents)
     .where(and(eq(aiAgents.offeringPartnerId, partnerId), eq(aiAgents.offeringId, offeringId), isNull(aiAgents.disabledAt)));
   const surfaces = new Set<ProfiledSurface>();
   let troubleshootingRuns = false;
+  let analysisRole = false;
   for (const r of rows) {
     if (!isConfigurableAiSurface(r.surface) || !PROFILED.has(r.surface)) continue;
     surfaces.add(r.surface as ProfiledSurface);
-    if (r.surface === 'ai_agents' && TROUBLESHOOTING_ROLES.has(r.role)) troubleshootingRuns = true;
+    if (r.surface === 'ai_agents' && TROUBLESHOOTING_ROLES.has(r.role)) analysisRole = true;
   }
+  if (analysisRole) troubleshootingRuns = true;
   if (agents.length > 0) surfaces.add('ai_agents');
   if (agents.some((a) => a.kind === 'troubleshoot')) troubleshootingRuns = true;
-  return { surfaces, troubleshootingRuns };
+  // #4176 W04: a ticket_work run resolves through the same analysis role, or
+  // through its helpdesk agent's own pin. Counted only once a helpdesk agent
+  // has opted in (an org row: ticketWorkRuns is org-row-only), so a partner
+  // that never turned diagnosis on gets no new save-time refusal.
+  let ticketWorkRuns = agents.some((a) => a.kind === 'helpdesk' && a.triggers?.ticketWorkRuns === true);
+  if (!ticketWorkRuns && analysisRole) {
+    const optedIn = await db.select({ id: aiAgents.id })
+      .from(aiAgents)
+      .innerJoin(organizations, eq(organizations.id, aiAgents.orgId))
+      .where(and(
+        eq(organizations.partnerId, partnerId),
+        eq(aiAgents.kind, 'helpdesk'),
+        isNull(aiAgents.disabledAt),
+        sql`${aiAgents.triggers}->>'ticketWorkRuns' = 'true'`,
+      ))
+      .limit(1);
+    ticketWorkRuns = optedIn.length > 0;
+  }
+  return { surfaces, troubleshootingRuns, ticketWorkRuns };
 }
