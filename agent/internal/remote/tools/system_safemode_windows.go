@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"time"
@@ -16,7 +17,14 @@ import (
 // back to prevent an accidental safe mode boot on the next organic reboot.
 // An optional delay (minutes, 0-1440) is supported; buildShutdownCommand
 // applies the minutes→seconds conversion the Windows `shutdown /t` flag needs.
-func RebootToSafeMode(payload map[string]any) CommandResult {
+func RebootToSafeMode(payload map[string]any) CommandResult { return RebootToSafeModeAs("", payload) }
+
+// RebootToSafeModeAs is RebootToSafeMode for the command commandID.
+//
+// Order with a BitLocker suspension (#12321): suspend first, then write the
+// safe-boot flag, then run the shutdown. A failed flag write resumes the
+// suspension just made; a failed shutdown clears the flag and resumes it.
+func RebootToSafeModeAs(commandID string, payload map[string]any) CommandResult {
 	startTime := time.Now()
 
 	// Strict parse: a malformed delay must fail the command outright rather
@@ -45,9 +53,15 @@ func RebootToSafeMode(payload map[string]any) CommandResult {
 		return NewErrorResult(err, time.Since(startTime).Milliseconds())
 	}
 
+	ticket, ev, err := suspendBeforeRestart(commandID, CmdRebootSafeMode, payload, delay)
+	if err != nil {
+		return NewErrorResult(fmt.Errorf("safe mode reboot refused: %w", err), time.Since(startTime).Milliseconds())
+	}
+
 	// Set BCD safe mode flag before initiating reboot.
 	if err := safemode.SetSafeBootNetwork(); err != nil {
 		slog.Error("failed to set BCD safeboot flag", "error", err.Error())
+		ticket.Failed(context.Background())
 		return NewErrorResult(fmt.Errorf("failed to set safe mode: %w", err), time.Since(startTime).Milliseconds())
 	}
 	slog.Info("BCD safeboot flag set to network")
@@ -64,8 +78,10 @@ func RebootToSafeMode(payload map[string]any) CommandResult {
 		} else {
 			slog.Warn("shutdown failed, BCD safeboot flag rolled back", "error", err.Error())
 		}
+		ticket.Failed(context.Background())
 		return NewErrorResult(fmt.Errorf("%s", errMsg), time.Since(startTime).Milliseconds())
 	}
+	ticket.Issued()
 
 	flashguard.Default().NoteCountdown(time.Duration(delay) * time.Minute)
 	slog.Info("safe mode reboot initiated", "delayMinutes", delay)
@@ -76,5 +92,5 @@ func RebootToSafeMode(payload map[string]any) CommandResult {
 		"mode":    "network",
 	}
 
-	return NewSuccessResult(result, time.Since(startTime).Milliseconds())
+	return NewSuccessResult(withBitLocker(result, ev), time.Since(startTime).Milliseconds())
 }
