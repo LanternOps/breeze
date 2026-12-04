@@ -4292,6 +4292,10 @@
   "unassignedDevices": {
     "title": "Dispositivos não atribuídos",
     "description": "Dispositivos registrados com uma chave de implantação do parceiro aguardam aqui até você atribuí-los a uma organização cliente.",
+    "tabs": {
+      "devices": "Dispositivos em espera",
+      "deployKeys": "Chaves de implantação"
+    },
     "refresh": "Atualizar",
     "bulkAssign": "Atribuir selecionados ({{count}})",
     "reportedCaption": "Nome do host, sistema operacional, número de série, endereço MAC e modelo são informados por cada dispositivo e não são verificados.",
@@ -4312,6 +4316,118 @@
       "lastSeen": "Visto por último"
     },
     "selectionCap": "No máximo {{max}} dispositivos podem ser atribuídos em um lote."
+  },
+  "deployKeys": {
+    "title": "Chaves de implantação",
+    "description": "Uma chave de implantação vai dentro de uma imagem de máquina. Uma máquina criada com ela se registra com `breeze-agent enroll <key>` e espera aqui até você atribuí-la. Trate toda chave como pública: quem tem a imagem tem a chave.",
+    "usage": "{{active}} de {{maxActive}} chaves ativas · {{parked}} de {{cap}} dispositivos em espera",
+    "loading": "Carregando chaves de implantação…",
+    "loadFailed": "Não foi possível carregar as chaves de implantação.",
+    "rotatedSuccessor": "Sucessora de rotação",
+    "neverUsed": "Nunca usada",
+    "anySource": "Qualquer rede",
+    "state": {
+      "active": "Ativa",
+      "expired": "Expirada",
+      "revoked": "Revogada"
+    },
+    "columns": {
+      "name": "Nome",
+      "imageLabel": "Rótulo da imagem",
+      "status": "Situação",
+      "expires": "Expira em",
+      "uses": "Registros",
+      "parked": "Em espera",
+      "lastUsed": "Último uso",
+      "sources": "Redes de origem",
+      "actions": "Ações"
+    },
+    "actions": {
+      "mint": "Nova chave de implantação",
+      "rotate": "Rotacionar",
+      "rotateDescription": "Emite uma sucessora para uma imagem refeita; esta chave continua funcionando até você revogá-la.",
+      "revoke": "Revogar",
+      "expireRemaining": "Expirar dispositivos restantes",
+      "menu": "Ações de {{name}}"
+    },
+    "empty": {
+      "title": "Nenhuma chave de implantação ainda",
+      "description": "Crie uma chave de implantação, coloque-a na imagem da máquina, e as máquinas novas vão esperar aqui pela atribuição."
+    },
+    "switch": {
+      "title": "Registro por chave de implantação",
+      "description": "Enquanto estiver desligado, nenhuma chave de implantação registra máquinas e não é possível criar chaves novas. Ligar exige um segundo fator; desligar vale na hora.",
+      "on": "Ligado",
+      "off": "Desligado",
+      "turnOn": "Ligar",
+      "turnOff": "Desligar",
+      "turnedOn": "O registro por chave de implantação está ligado.",
+      "turnedOff": "O registro por chave de implantação está desligado. Nenhuma chave de implantação registra máquinas.",
+      "failed": "Não foi possível alterar o registro por chave de implantação."
+    },
+    "revoke": {
+      "title": "Revogar {{name}}?",
+      "retryTitle": "Expirar os dispositivos que {{name}} ainda mantém?",
+      "message_one": "A chave para de funcionar na hora, e o dispositivo que ela estacionou e ainda está em espera é expirado e recebe a ordem de desinstalar o agente. Máquinas criadas com esta imagem não poderão mais se registrar. Não é possível desfazer.",
+      "message_other": "A chave para de funcionar na hora, e os {{count}} dispositivos que ela estacionou e ainda estão em espera são expirados e recebem a ordem de desinstalar o agente. Máquinas criadas com esta imagem não poderão mais se registrar. Não é possível desfazer.",
+      "done_one": "{{name}} revogada; {{count}} dispositivo em espera expirado.",
+      "done_other": "{{name}} revogada; {{count}} dispositivos em espera expirados.",
+      "partial_one": "{{count}} dispositivo não pôde ser expirado. Revogue a chave de novo para tentar outra vez.",
+      "partial_other": "{{count}} dispositivos não puderam ser expirados. Revogue a chave de novo para tentar outra vez.",
+      "failed": "Não foi possível revogar a chave de implantação. Tente de novo para terminar de expirar os dispositivos dela."
+    },
+    "issue": {
+      "mintTitle": "Nova chave de implantação",
+      "rotateTitle": "Rotacionar {{name}}",
+      "mintDescription": "Escolha os limites sob os quais esta chave registra máquinas. Criá-la exige um segundo fator.",
+      "rotateDescription": "A sucessora mantém o rótulo da imagem. Coloque-a na imagem refeita; a chave antiga continua funcionando até você revogá-la.",
+      "revealTitle": "Copie a chave de implantação agora",
+      "revealWarning": "Esta é a única vez que a chave aparece. Guarde-a na imagem agora; ela não poderá ser mostrada de novo. Se perdê-la, rotacione a chave.",
+      "copied": "Copiada",
+      "copyFailed": "Não foi possível copiar automaticamente. Selecione a chave e copie-a à mão.",
+      "revealUsage": "A imagem se registra com:",
+      "imageLabelHelp": "A imagem em que esta chave vai. Uma imagem tem no máximo {{max}} chaves ativas: a atual e a sucessora de rotação.",
+      "lifetime": "Validade (dias)",
+      "maxUsage": "Registros permitidos",
+      "maxParked": "Dispositivos em espera ao mesmo tempo",
+      "atMost": "No máximo {{max}}",
+      "sourceCidrs": "Redes de origem (opcional)",
+      "sourceCidrsHelp": "Endereços ou faixas CIDR, um por linha. Quando preenchido, só são aceitas máquinas que se registram a partir delas. Deixe vazio para qualquer rede.",
+      "rotateNote": "A validade recomeça hoje. Os outros limites partem dos da chave atual.",
+      "mintSubmit": "Criar chave",
+      "rotateSubmit": "Rotacionar chave",
+      "mintFailed": "Não foi possível criar a chave de implantação.",
+      "rotateFailed": "Não foi possível rotacionar a chave de implantação.",
+      "minted": "Chave de implantação {{name}} criada.",
+      "rotated": "Sucessora de {{name}} criada."
+    },
+    "ineligible": {
+      "platformDisabled": "O registro por chave de implantação não está habilitado nesta instância do Breeze.",
+      "partnerNotTrusted": "Chaves de implantação exigem uma conta de parceiro em situação regular.",
+      "enrollmentSwitchOff": "Ligue o registro por chave de implantação para criar ou rotacionar chaves.",
+      "paymentMethodMissing": "Chaves de implantação exigem uma forma de pagamento cadastrada.",
+      "billingStatus": "As chaves de implantação ficam indisponíveis enquanto a assinatura não estiver em situação regular.",
+      "unknown": "As chaves de implantação não estão disponíveis para este parceiro agora."
+    },
+    "errors": {
+      "activeKeyLimit": "Esta imagem já tem as duas chaves ativas: a atual e a sucessora de rotação. Revogue uma antes de criar ou rotacionar outra.",
+      "partnerActiveKeyLimit": "Seu parceiro chegou ao limite de chaves de implantação ativas. Revogue as chaves que nenhuma imagem usa antes de criar outra.",
+      "keyRevoked": "Uma chave revogada não pode ser rotacionada. Crie uma nova.",
+      "keyNotFound": "Esta chave de implantação não existe mais. Atualize a lista.",
+      "platformDisabled": "O registro por chave de implantação não está habilitado nesta instância do Breeze, por isso não pode ser ligado."
+    },
+    "stepUp": {
+      "heading": "Confirme que é você",
+      "intro": "Isto abre um caminho para máquinas se registrarem, por isso exige o seu segundo fator.",
+      "code": "Código do autenticador",
+      "passkey": "Use a sua chave de acesso para continuar.",
+      "noFactor": "Configure uma chave de acesso ou um aplicativo autenticador para fazer isto.",
+      "confirm": "Verificar e continuar",
+      "failed": "A verificação falhou.",
+      "retry": "A verificação expirou. Verifique de novo.",
+      "unavailable": "Não foi possível iniciar a verificação. Tente de novo.",
+      "twoFactorUnavailable": "A autenticação de dois fatores está desligada neste servidor, por isso esta ação não pode ser verificada."
+    }
   },
   "assignParkedDialog": {
     "titleSingle": "Atribuir {{hostname}}",
