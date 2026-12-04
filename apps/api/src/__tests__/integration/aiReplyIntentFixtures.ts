@@ -17,7 +17,7 @@ import { actionIntents, aiAgentRuns, aiAgents, ticketComments, tickets } from '.
 import type { ActionIntentStatus, NewActionIntent } from '../../db/schema/actionIntents';
 import { computeReplyContentDigest } from '../../services/ticketReply/replyContent';
 import { orgContext, runValues } from './agentRunLineageFixtures';
-import { createOrganization, createPartner, createUser } from './db-utils';
+import { assignUserToPartner, createOrganization, createPartner, createRole, createUser, grantRolePermissions } from './db-utils';
 import { getTestDb } from './setup';
 
 export interface ReplyWorld {
@@ -60,11 +60,38 @@ async function insertHelpdeskAgent(orgId: string, createdBy: string): Promise<{ 
   return row!;
 }
 
+/** The admission-time policy snapshot of a helpdesk ticket run (shape as wispUnattendedFixtures.runPolicySnapshot). */
+function helpdeskRunPolicySnapshot(agentId: string): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    agentId,
+    kind: 'helpdesk',
+    resolvedAt: new Date().toISOString(),
+    effective: {
+      enabled: true,
+      mode: 'shadow',
+      model: null,
+      toolAllowlist: [],
+      protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
+      limits: {},
+      triggers: {},
+      recipients: { userIds: [], roleIds: [] },
+      instructions: null,
+      cooldownSeconds: 900,
+    },
+  };
+}
+
 export async function seedReplyWorld(): Promise<ReplyWorld> {
   const partner = await createPartner();
   const org = await createOrganization({ partnerId: partner.id });
   const otherOrg = await createOrganization({ partnerId: partner.id });
+  // The carrier's approvers hold tickets:write (TOOL_PERMISSIONS); without
+  // one, a real mint is cancelled as no_eligible_approvers.
   const approver = await createUser({ partnerId: partner.id });
+  const approverRole = await createRole({ scope: 'partner', partnerId: partner.id });
+  await grantRolePermissions(approverRole.id, [{ resource: 'tickets', action: 'write' }]);
+  await assignUserToPartner(approver.id, partner.id, approverRole.id, 'all');
   const tech = await createUser({ partnerId: partner.id, orgId: org.id });
   const agent = await insertHelpdeskAgent(org.id, approver.id);
   const otherAgent = await insertHelpdeskAgent(otherOrg.id, approver.id);
@@ -95,6 +122,7 @@ export async function seedReplyWorld(): Promise<ReplyWorld> {
           .insert(aiAgentRuns)
           .values({
             ...runValues(owner.agentId, owner.orgId, `w06-reply-${randomUUID()}`),
+            policySnapshot: helpdeskRunPolicySnapshot(owner.agentId) as never,
             triggerKind: 'ticket',
             ticketId,
             status: 'running',

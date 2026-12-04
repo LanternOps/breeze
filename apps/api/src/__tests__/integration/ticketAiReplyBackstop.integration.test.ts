@@ -11,11 +11,12 @@
  */
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../../db';
 import { actionIntents, ticketComments } from '../../db/schema';
 import { addAiTriageNote } from '../../services/ticketService';
-import { AI_REPLY_DIGEST_VECTORS } from '../../services/ticketReply/replyContent';
+import { AI_REPLY_DIGEST_VECTORS, composeAiReplyContent, computeReplyContentDigest } from '../../services/ticketReply/replyContent';
+import { createTicketReplyIntent } from '../../services/ticketReply/replyIntent';
 import {
   aiReplyRow,
   asAppFor,
@@ -366,5 +367,51 @@ describe('AI reply backstop: the intent row is not touched by publishing', () =>
     const { intentId } = await publishOne(w, asSystem);
     const [i] = await getTestDb().select({ status: actionIntents.status }).from(actionIntents).where(eq(actionIntents.id, intentId));
     expect(i?.status).toBe('approved');
+  });
+});
+
+describe('createTicketReplyIntent mints a carrier the guard accepts (real mint)', () => {
+  beforeEach(() => {
+    vi.stubEnv('BREEZE_AI_AGENTS_ENABLED', 'true');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('a minted, human-approved intent publishes exactly the composed content; a retry returns the same intent', async () => {
+    const w = await seedReplyWorld();
+    const r = await w.newRun(w.ticket.id);
+    const content = composeAiReplyContent('We restarted the print spooler. Is it printing now?', 'This reply was written by an AI assistant.');
+    const input = {
+      orgId: w.org.id, ticketId: w.ticket.id, runId: r.id, agentId: w.agent.id,
+      replyClass: 'info_request' as const, recipientEmail: 'Req@Example.test', content,
+      disclosureVersion: '1', promptVersion: 'test-1',
+    };
+    const minted = await createTicketReplyIntent(input);
+    expect(minted.contentDigest).toBe(computeReplyContentDigest(content));
+    const [row] = await getTestDb().select().from(actionIntents).where(eq(actionIntents.id, minted.intentId));
+    expect(row).toMatchObject({
+      actionName: 'ticket_ai_reply', source: 'ai_agent', originPrincipalKind: 'ai_agent', originPrincipalId: w.agent.id,
+      requestingAgentRunId: r.id, scopeKind: 'ticket', scopeTicketId: w.ticket.id, approvalScope: 'supervised',
+      decidedByUserId: null, status: 'pending_approval',
+    });
+    expect(row!.arguments).toMatchObject({ ticketId: w.ticket.id, recipientEmail: 'req@example.test', contentDigest: minted.contentDigest });
+
+    // Unapproved, it does not publish.
+    const comment = aiReplyRow(w, { ticketId: w.ticket.id, runId: r.id, intentId: minted.intentId, content });
+    await expectGuard(insertComment(asSystem, w.org.id, comment), 'intent_not_approved');
+
+    // A person approves it (lifecycle columns the immutability trigger permits).
+    await getTestDb().execute(sql`
+      UPDATE action_intents
+         SET status = 'approved', decided_by_user_id = ${w.approver.id}, decided_via = 'webauthn_platform',
+             decided_assurance_level = 3, decided_at = now(), release_by = now() + interval '10 minutes'
+       WHERE id = ${minted.intentId}`);
+    const published = await insertComment(asAppFor(w), w.org.id, comment);
+    expect(published).toHaveLength(1);
+    expect(published[0]!.content).toBe(content);
+
+    const again = await createTicketReplyIntent(input);
+    expect(again.intentId).toBe(minted.intentId);
   });
 });
