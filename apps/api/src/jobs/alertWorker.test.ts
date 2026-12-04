@@ -181,6 +181,14 @@ vi.mock('../services/monitors/networkCheckAlertSweep', () => ({
   evaluateNetworkCheckAlertsForOrg: evaluateNetworkCheckAlertsForOrgMock,
 }));
 
+const { evaluateDiskRunwayAlertsForOrgMock } = vi.hoisted(() => ({
+  evaluateDiskRunwayAlertsForOrgMock: vi.fn(),
+}));
+
+vi.mock('../services/monitors/diskRunway/orgSweep', () => ({
+  evaluateDiskRunwayAlertsForOrg: evaluateDiskRunwayAlertsForOrgMock,
+}));
+
 // W03 Task 10 — records the #1105 depth it was called at, so a drain
 // accidentally moved inside the evaluate-device/evaluate-all transaction is
 // caught the same way every other read/enqueue in this file is.
@@ -501,6 +509,37 @@ describe('alertWorker evaluate-all network_check fan-out (#6353)', () => {
     expect(evaluateNetworkCheckAlertsForOrgMock).toHaveBeenCalledWith('org-1');
     expect(seenDepths).toEqual([1]);
     expect(result).toMatchObject({ orgId: 'org-1', alertsCreated: 1 });
+  });
+});
+
+describe('alertWorker evaluate-disk-runway (#13090)', () => {
+  it('runs evaluate-disk-runway with no DB context wrapper; the sweep drains after commit itself', async () => {
+    createAlertWorker();
+    const seenDepths: number[] = [];
+    evaluateDiskRunwayAlertsForOrgMock.mockImplementation(async (orgId: string, today: string) => {
+      seenDepths.push(ctx.depth);
+      return {
+        orgId, today, gated: true, candidates: 2, devicesEvaluated: 2, devicesFailed: 0,
+        retired: 1, retirementFailed: false, drainsFailed: 0, alertIds: ['a-1'],
+      };
+    });
+    const drains = subjectOutbox.depths.length;
+
+    const result = await workerState.processor!({ data: { type: 'evaluate-disk-runway', orgId: 'org-1', today: '2027-03-01' } });
+
+    expect(evaluateDiskRunwayAlertsForOrgMock).toHaveBeenCalledExactlyOnceWith('org-1', '2027-03-01');
+    // A wrapper would make every per-device context JOIN one transaction held
+    // across the org, and the sweep's own outbox drains would refuse to run.
+    expect(seenDepths).toEqual([0]);
+    expect(subjectOutbox.depths.length).toBe(drains);
+    expect(result).toMatchObject({ orgId: 'org-1', today: '2027-03-01', candidates: 2, alertsCreated: 1, retired: 1 });
+  });
+
+  it('a failed org pass fails the job so BullMQ retries it', async () => {
+    createAlertWorker();
+    evaluateDiskRunwayAlertsForOrgMock.mockRejectedValueOnce(new Error('db down'));
+    await expect(workerState.processor!({ data: { type: 'evaluate-disk-runway', orgId: 'org-1', today: '2027-03-01' } }))
+      .rejects.toThrow('db down');
   });
 });
 

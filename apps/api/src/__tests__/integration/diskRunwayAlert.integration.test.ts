@@ -30,6 +30,10 @@ import {
 import { compileMonitorInTx } from '../../services/monitors/monitorCompiler';
 import { evaluateDeviceAlerts, evaluateDiskRunwayAlertsForDevice } from '../../services/alertService';
 import { evaluateDiskRunwayAlertsForOrg } from '../../services/monitors/diskRunway/orgSweep';
+import { __resetDiskRunwayForecastHookForTests } from '../../services/monitors/diskRunway/forecastHook';
+import { __resetVolumeForecastHooksForTests, computeOrgVolumeForecasts } from '../../services/volumeForecastRun';
+import { WORKER_REGISTRY } from '../../services/workerRegistry';
+import { createAlertWorker, getAlertQueue, shutdownAlertWorkers } from '../../jobs/alertWorker';
 import { drainSubjectAlertOutbox } from '../../services/subjectAlertOutbox';
 import { addDays } from '../../services/volumeForecast';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -574,4 +578,41 @@ describe('nightly disk runway (#13090)', () => {
     );
     expect(waiting).toEqual([]);
   });
+});
+
+describe('the nightly forecast drives the pass (#13090, C4 hook)', () => {
+  it('the volumeForecast registry entry registers the hook; a forecast run that clears a volume retires its alert through the alert queue', async () => {
+    const t = await seedRunwayTenant({ autoResolve: false });
+    const d = await seedDevice(t.orgIds[0], t.siteIds[0]);
+    await seedVolume(d, t.orgIds[0], { mountPoint: 'D:', inDays: 21 });
+    await nightly(t.orgIds[0]);
+    expect((await runwayAlerts(t.orgIds[0])).map((a) => a.status)).toEqual(['active']);
+
+    __resetVolumeForecastHooksForTests();
+    __resetDiskRunwayForecastHookForTests();
+    const entry = WORKER_REGISTRY.find((w) => w.name === 'volumeForecast');
+    expect(entry?.placement).toBe('global');
+    await entry!.load(); // registers the hook; the forecast worker itself is not started
+
+    const worker = createAlertWorker();
+    const failures: Error[] = [];
+    worker.on('failed', (_job, error) => failures.push(error));
+    try {
+      await worker.waitUntilReady();
+      // The volume has no recorded history, so tonight's forecast clears it
+      // (computed 0): the hook still runs for the org and the pass retires.
+      expect(await computeOrgVolumeForecasts(t.orgIds[0], TODAY)).toEqual({ computed: 0, cleared: 1 });
+      await expect.poll(async () => (await runwayAlerts(t.orgIds[0]))[0]?.resolutionReason, { timeout: 20000 })
+        .toBe('source_retired');
+      await expect.poll(async () => {
+        const counts = await getAlertQueue().getJobCounts('wait', 'active', 'delayed');
+        return Object.values(counts).reduce((sum, count) => sum + count, 0);
+      }, { timeout: 15000 }).toBe(0);
+      expect(failures).toEqual([]);
+    } finally {
+      __resetVolumeForecastHooksForTests();
+      __resetDiskRunwayForecastHookForTests();
+      try { await worker.close(); } finally { await shutdownAlertWorkers(); }
+    }
+  }, 60000);
 });
