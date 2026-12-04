@@ -34,6 +34,9 @@ func TestIsSystemVolume_SystemDriveTrueOtherFalse(t *testing.T) {
 	if !IsSystemVolume(root) {
 		t.Fatalf("IsSystemVolume(%q) = false, want true", root)
 	}
+	if len(root) == 3 && !IsSystemVolume(strings.ToUpper(root[:2])) {
+		t.Fatalf("IsSystemVolume(%q) = false, want true for the bare system drive", root[:2])
+	}
 	if IsSystemVolume(`Q:\`) {
 		t.Fatal(`IsSystemVolume("Q:\\") = true, want false`)
 	}

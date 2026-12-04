@@ -271,7 +271,8 @@ func execHypervBackup(payload json.RawMessage, mgr *backup.BackupManager) backup
 	// #5460: Export-VM writes the whole VM into staging before a byte is
 	// uploaded. Refuse up front when the staging volume cannot hold it,
 	// instead of failing after a multi-GB export.
-	preflightWarnings, err := preflightHypervExport(p.VMName, hypervStagingBase(mgr))
+	est, estErr := estimateHypervExport(context.Background(), p.VMName)
+	preflightWarnings, err := preflightHypervExport(p.VMName, est.Bytes, estErr, hypervStagingBase(mgr))
 	if err != nil {
 		return fail(err.Error())
 	}

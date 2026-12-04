@@ -30,8 +30,12 @@ func VolumeRoot(dir string) (string, error) {
 
 // IsSystemVolume reports whether root is the volume holding the Windows
 // directory. When that cannot be determined it answers true, so callers apply
-// their stricter system-volume rules.
+// their stricter system-volume rules. A bare drive ("C:") names that drive's
+// root.
 func IsSystemVolume(root string) bool {
+	if len(root) == 2 && root[1] == ':' {
+		root += `\`
+	}
 	windir, err := windows.GetSystemWindowsDirectory()
 	if err != nil {
 		return true
