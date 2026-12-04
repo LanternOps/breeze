@@ -179,7 +179,7 @@ The Storage card shows how a drive filled over time. To find out what is using t
 
 ## In the Hardware Lifecycle report
 
-The [Hardware Lifecycle report](/features/reports/#hardware-lifecycle-report) has a **Storage** section, after the replacement plan and before **What we recommend**. It reads the forecasts the nightly job stored; generating the report computes nothing new.
+The [Hardware Lifecycle report](/features/reports/#hardware-lifecycle-report) has a **Storage** section, after **Other equipment we manage** and before **What we recommend**. It reads the forecasts the nightly job stored; generating the report computes nothing new.
 
 The section opens with "Projections as of _date_", the day the newest forecast in the report was computed. Then up to three tables, each left out when it is empty:
 
@@ -187,7 +187,7 @@ The section opens with "Projections as of _date_", the day the newest forecast i
 - **Projected to fill in 91 to 180 days**
 - **Fastest-growing drives**: up to 10 other drives that are filling, fastest first. A drive with a steady trend that would take more than three years to fill reads "beyond 3 years".
 
-Each table lists up to 25 drives and ends with "and N more." when there are more. The columns are **Device** (with its site below), **Drive**, **In use / size**, **Growth** (per month), **Full**, **Needed in 1 year** and **Needed in 3 years**. **Full** reads like "14 Jan 2027 (in 42 days)" up to 90 days out, the month and year beyond, and "now" when the date has passed. A forecast built partly on estimated history ends its **Full** cell with `*`, explained in a footnote.
+Each table lists up to 25 drives and ends with "and N more." when there are more. The columns are **Device** (with its site below), **Drive**, **In use / size**, **Growth** (per month), **Full**, **Needed in 1 year** and **Needed in 3 years**. **Full** reads like "14 Jan 2027 (in 42 days)" up to 90 days out, the month and year beyond, and "now" when the date is the report day or earlier. A forecast built partly on estimated history ends its **Full** cell with `*`, explained in a footnote.
 
 Instead of the tables, or above them:
 

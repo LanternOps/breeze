@@ -2,7 +2,8 @@
  * The Hardware Lifecycle report's Storage section (disk space over time,
  * #13090): a pure builder over the forecasts the nightly job stored on
  * `device_volumes` (index contract C4), plus the formatters the PDF and the web
- * preview share so both read identically. Nothing here computes a forecast.
+ * preview share so both read identically. Nothing here fits a trend: it reads
+ * the stored fields and derives sizes, labels and the bands from them.
  *
  * Every day is a `YYYY-MM-DD` UTC calendar day. `today` is the report run's own
  * generated day, never the clock at render time, so a re-rendered run reads the
@@ -84,7 +85,7 @@ export function formatStorageDay(day: string): string {
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
-/** Binary sizes as the device Storage card prints them: "238 GB", above 1024 GB "7.3 TB". */
+/** Binary sizes as the device Storage card prints them: "238 GB", from 1024 GB up "7.3 TB". */
 export function formatStorageBytes(bytes: number): string {
   const TIB = 2 ** 40;
   if (isFiniteNumber(bytes) && bytes >= TIB) {
@@ -102,10 +103,13 @@ export function formatPacePerMonth(paceBytesPerDay: number): string {
 
 /**
  * When a drive will be full, counted from the report day: "now" on or before
- * it, "14 Jan 2027 (in 42 days)" within 90 days, "Sep 2027" beyond.
+ * it, "14 Jan 2027 (in 42 days)" within 90 days, "Sep 2027" beyond, and
+ * "beyond 3 years" for null (a steady drive the builder kept for that reason).
+ * A value that is not a real day is printed as stored, never as a reassurance.
  */
 export function storageFullDateLabel(projectedFullOn: string | null, today: string): string {
-  if (projectedFullOn === null || !isDay(projectedFullOn)) return 'beyond 3 years';
+  if (projectedFullOn === null) return 'beyond 3 years';
+  if (!isDay(projectedFullOn) || !isDay(today)) return projectedFullOn;
   const days = daysBetween(today, projectedFullOn);
   if (days <= 0) return 'now';
   if (days <= DAY_PRECISION_HORIZON_DAYS) {
@@ -150,6 +154,8 @@ export function buildStorageSection(
   rows: readonly StoredVolumeForecast[],
   today: string,
 ): HardwareLifecycleStorageSection {
+  // Every band counts from this day; a bad one would silently re-band every row.
+  if (!isDay(today)) throw new RangeError(`buildStorageSection: today is not a YYYY-MM-DD day: ${JSON.stringify(today)}`);
   let newest: string | null = null;
   for (const r of rows) {
     if (isDay(r.forecastComputedFor) && (newest === null || r.forecastComputedFor > newest)) newest = r.forecastComputedFor;

@@ -279,7 +279,7 @@ export default function ReportPreview({
         // it checked nothing, so it draws no section at all (never "nothing will fill").
         const storage = typeof s.storage === 'object' && s.storage !== null && !Array.isArray(s.storage) ? s.storage : null;
         // Relative labels count from the run's own generated day (UTC), never the clock.
-        const storageToday = storageReportDay(s.generatedAt) ?? storageReportDay(data.generatedAt) ?? storage?.forecastsComputedFor ?? '';
+        const storageToday = storageReportDay(s.generatedAt) ?? storageReportDay(data.generatedAt) ?? storage?.forecastsComputedFor ?? null;
         const tiles: { key: string; value: number; tone: string }[] = [
           { key: 'onTrack', value: bands.supported ?? 0, tone: 'text-success' },
           { key: 'dueSoon', value: bands.due_soon ?? 0, tone: 'text-warning' },
@@ -307,7 +307,7 @@ export default function ReportPreview({
                 </ul>
               </div>
             )}
-            {storage && <HardwareLifecycleStoragePreview storage={storage} today={storageToday} />}
+            {storage && storageToday && <HardwareLifecycleStoragePreview storage={storage} today={storageToday} />}
           </div>
         );
       })()}

@@ -58,7 +58,7 @@ function StorageRow({ row, today }: { row: HardwareLifecycleStorageRow; today: s
 
 /**
  * The Storage block of the Hardware Lifecycle preview (disk space over time,
- * #13090): the drives the stored forecasts project to fill, from the run's
+ * #13090): counts for the three lists and the drives due within 90 days, from the run's
  * own `summary.storage`. The caller mounts it only when the run carries that
  * block, so a run stored before the section existed draws nothing.
  */

@@ -90,6 +90,30 @@ describe('buildStorageSection', () => {
     expect(s.gatheringCount).toBe(0);
   });
 
+  it('a stable row never carries a stored date into the report', () => {
+    const s = buildStorageSection([row({ forecastState: 'stable', paceBytesPerDay: 1e7, projectedFullOn: '2027-01-14' })], today);
+    expect(s.fastestGrowers).toHaveLength(1);
+    expect(s.fastestGrowers[0]!.projectedFullOn).toBeNull();
+    expect(s.within90).toEqual([]);
+  });
+
+  it('a stable row is listed only when it lasts beyond 1095 days at its pace', () => {
+    const atHorizon = row({ forecastState: 'stable', paceBytesPerDay: 1e7, forecastFreeBytes: 1095 * 1e7, projectedFullOn: null });
+    const beyond = row({ forecastState: 'stable', paceBytesPerDay: 1e7, forecastFreeBytes: 1096 * 1e7, projectedFullOn: null });
+    const s = buildStorageSection([atHorizon, beyond], today);
+    expect(s.fastestGrowers.map((r) => r.volumeId)).toEqual([beyond.volumeId]);
+  });
+
+  it('a growing row with no growth or no size is in no list and no total', () => {
+    const s = buildStorageSection([
+      row({ paceBytesPerDay: 0 }),
+      row({ paceBytesPerDay: -1e8 }),
+      row({ forecastTotalBytes: 0 }),
+    ], today);
+    expect([...s.within90, ...s.within180, ...s.fastestGrowers]).toEqual([]);
+    expect(s.totals).toEqual({ within90: 0, within180: 0, fastestGrowers: 0 });
+  });
+
   it('orders lists by projected date then device name, growers by pace descending', () => {
     const b = row({ deviceName: 'B-HOST', projectedFullOn: '2027-01-01' });
     const a = row({ deviceName: 'a-host', projectedFullOn: '2027-01-01' });
@@ -221,5 +245,12 @@ describe('formatters', () => {
     expect(storageFullDateLabel('2026-11-30', today)).toBe('now');
     expect(storageFullDateLabel('2026-12-03', today)).toBe('now');
     expect(storageFullDateLabel(null, today)).toBe('beyond 3 years');
+    // A corrupt stored value is shown as stored, never as a reassurance.
+    expect(storageFullDateLabel('2027-02-30', today)).toBe('2027-02-30');
+  });
+
+  it('buildStorageSection refuses a today that is not a real day', () => {
+    expect(() => buildStorageSection([], '')).toThrow(RangeError);
+    expect(() => buildStorageSection([], '2026-02-30')).toThrow(RangeError);
   });
 });

@@ -114,12 +114,13 @@ export type HardwareLifecycleStorageRow = {
   deviceName: string;
   site: string | null;
   mountPoint: string;
-  /** The drive size the stored forecast used. */
+  /** The drive size the stored forecast used; always > 0. */
   totalBytes: number;
+  /** `max(0, total - free)` from the stored sizes. */
   inUseBytes: number;
-  /** Positive means filling. */
+  /** Bytes a day; always > 0 (every listed drive is filling). */
   paceBytesPerDay: number;
-  /** Null only for a steady drive that would take more than three years to fill. */
+  /** A UTC day; null only for a steady drive that would take more than three years to fill. */
   projectedFullOn: string | null;
   /** Space in use now plus one (three) years of growth at this pace. */
   needBytes1y: number;
@@ -128,6 +129,10 @@ export type HardwareLifecycleStorageRow = {
   estimated: boolean;
 };
 
+/**
+ * Lists, totals and `gatheringCount` leave out every row computed more than 7
+ * days before `forecastsComputedFor`. Days count from the run's generated day.
+ */
 export type HardwareLifecycleStorageSection = {
   /** The newest day a forecast in scope was computed for; null = none yet. */
   forecastsComputedFor: string | null;
@@ -135,7 +140,11 @@ export type HardwareLifecycleStorageSection = {
   within90: HardwareLifecycleStorageRow[];
   /** Growing, full on the report day + 91 to + 180. */
   within180: HardwareLifecycleStorageRow[];
-  /** Filling, in neither list above, fastest first. */
+  /**
+   * Positive pace and in neither list above: growing drives full more than 180
+   * days out, and steady drives that would take more than three years to fill
+   * (`projectedFullOn: null`). Fastest pace first.
+   */
   fastestGrowers: HardwareLifecycleStorageRow[];
   /** Full counts; each list above may be capped. */
   totals: { within90: number; within180: number; fastestGrowers: number };
