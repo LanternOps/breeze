@@ -16,10 +16,11 @@
 -- The trigger breeze_tickets_link_provenance (below) is the backstop behind the
 -- writers, which stamp these columns explicitly:
 --   * the device-link source and its confirmation describe the CURRENT
---     device_id only. A write that changes the device without restamping drops
---     the confirmation and downgrades a trusted source (technician, alert) to
---     unknown; a technician's re-attestation (a new confirmed_at in the same
---     statement) is kept;
+--     device_id only. A write that changes the device without re-attesting
+--     drops the confirmation, and a trusted source (technician, alert) on it
+--     becomes unknown; a technician's re-attestation (a new confirmed_at in the
+--     same statement) is kept. A technician link inserted without its
+--     technician's confirmation is unknown too;
 --   * the source cannot change while the device stays the same, except from
 --     NULL (a legacy row being backfilled);
 --   * matched_contact and portal_user are written at INSERT only, and any
@@ -159,6 +160,9 @@ BEGIN
       NEW.device_link_confirmed_at := NULL;
     ELSIF NEW.device_link_source IS NULL THEN
       NEW.device_link_source := 'unknown';
+    ELSIF NEW.device_link_source = 'technician' AND NEW.device_link_confirmed_by IS NULL THEN
+      -- A technician link always carries its technician's confirmation.
+      NEW.device_link_source := 'unknown';
     END IF;
     NEW.requester_verification := COALESCE(NEW.requester_verification, 'none');
     RETURN NEW;
@@ -177,8 +181,10 @@ BEGIN
     IF NOT reattested THEN
       NEW.device_link_confirmed_by := NULL;
       NEW.device_link_confirmed_at := NULL;
-      IF NEW.device_link_source IS NOT DISTINCT FROM OLD.device_link_source
-         AND (NEW.device_link_source IS NULL OR NEW.device_link_source IN ('technician', 'alert')) THEN
+      -- Without a re-attestation a new device is never technician (that stamp
+      -- carries its confirmation) nor alert (only an alert's own create sets
+      -- it), whether the write forgot to restamp or wrote either value.
+      IF NEW.device_link_source IS NULL OR NEW.device_link_source IN ('technician', 'alert') THEN
         NEW.device_link_source := 'unknown';
       END IF;
     END IF;

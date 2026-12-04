@@ -2984,6 +2984,11 @@ describe('createTicketFromAlert', () => {
     // Assert createTicket's insert payload got priority: 'high' for severity: 'high'
     const ticketInsertPayload = valuesMock.mock.calls[0]![0];
     expect(ticketInsertPayload).toMatchObject({ priority: 'high' });
+    // #4176 W03: the alert chose the device — a trusted 'alert' link, with no
+    // technician confirmation.
+    expect(ticketInsertPayload).toMatchObject({
+      deviceId: 'd-1', deviceLinkSource: 'alert', deviceLinkConfirmedBy: null, deviceLinkConfirmedAt: null,
+    });
   });
 
   it('404s on a missing alert', async () => {

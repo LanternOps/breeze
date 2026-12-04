@@ -107,6 +107,17 @@ describe('breeze_tickets_link_provenance trigger', () => {
     expect(stamps(await readTicket(t.id))).toEqual({ source: 'unknown', by: null, at: null });
   });
 
+  runDb('a trusted source written without a re-attestation does not stick (device change or insert)', async () => {
+    const f = await provenanceFixture();
+    const t = await insertTicket(f, { deviceId: f.d1, deviceLinkSource: 'ai' });
+    await updateTicket(f, t.id, { deviceId: f.d2, deviceLinkSource: 'technician' });
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'unknown', by: null, at: null });
+    await updateTicket(f, t.id, { deviceId: f.d1, deviceLinkSource: 'alert' });
+    expect(stamps(await readTicket(t.id))).toEqual({ source: 'unknown', by: null, at: null });
+    const inserted = await insertTicket(f, { deviceId: f.d1, deviceLinkSource: 'technician' });
+    expect(stamps(inserted)).toEqual({ source: 'unknown', by: null, at: null });
+  });
+
   runDb('an ai write that stamps its own source keeps ai and loses the old confirmation', async () => {
     const f = await provenanceFixture();
     const t = await insertTicket(f, { deviceId: f.d1, deviceLinkSource: 'technician', deviceLinkConfirmedBy: f.u1, deviceLinkConfirmedAt: new Date() });

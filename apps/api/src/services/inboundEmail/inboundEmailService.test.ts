@@ -766,6 +766,19 @@ describe('processInboundEmail', () => {
     expect((gatedTicket as { partnerId: string }).partnerId).toBe('p-1');
   });
 
+  it('W03: a known portal-login sender linked to a contact files a matched_contact ticket', async () => {
+    resolveMock.mockResolvedValue('p-1');
+    state.selectRows['ticket_email_inbound'] = [];
+    state.selectRows['tickets'] = [];
+    state.selectRows['portal_users'] = [{ id: 'pu-1', orgId: 'o-1', contactId: 'ct-1' }];
+    state.selectRows['organizations'] = [{ id: 'o-1' }];
+    createTicketMock.mockResolvedValue({ id: 't-pc', internalNumber: 'T-2026-0012' });
+
+    await processInboundEmail(email({ subject: 'linked login' }));
+
+    expect((createTicketMock.mock.calls[0]![0] as Record<string, unknown>).requesterVerification).toBe('matched_contact');
+  });
+
   it('drops an unknown sender under the drop policy — no ticket, logged ignored', async () => {
     resolveMock.mockResolvedValue('p-1');
     state.selectRows['ticket_email_inbound'] = [];
