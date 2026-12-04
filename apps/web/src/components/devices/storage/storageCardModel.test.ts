@@ -143,7 +143,7 @@ describe('buildChartRows', () => {
       current: { totalBytes: 100 * GiB, usedBytes: 0, freeBytes: 101 * GiB },
       series: [{ day: '2026-12-03', totalBytes: 100 * GiB, usedBytes: 0, freeBytes: 101 * GiB, estimated: false }],
     };
-    expect(volumeNow(odd)).toEqual({ inUseBytes: 0, capacityBytes: 100 * GiB });
+    expect(volumeNow(odd)).toEqual({ inUseBytes: 0, capacityBytes: 100 * GiB, asOf: null });
     expect(buildChartRows(odd, T)[0].usedGb).toBe(0);
   });
 
@@ -276,5 +276,16 @@ describe('forecastSentence', () => {
   it('a growing forecast with no projected date never invents one from the pace', () => {
     const s = forecastSentence(withForecast(C, { projectedFullOn: null, earliestFullOn: null }), ALL, T);
     expect(s.kind).toBe('variable');
+  });
+});
+
+describe('volumeNow', () => {
+  it("figures from `current` carry no date; figures from a recorded point carry that point's own day", () => {
+    expect(volumeNow(C)).toEqual({ inUseBytes: 187 * GiB, capacityBytes: 238 * GiB, asOf: null });
+    // Stale: no current row. The latest recorded point in the window is 2026-11-22, whatever lastRecordedOn says.
+    const stale: DeviceVolumeHistory = { ...C, current: null, lastRecordedOn: '2026-11-30' };
+    expect(volumeNow(stale)).toEqual({ inUseBytes: 187 * GiB, capacityBytes: 238 * GiB, asOf: '2026-11-22' });
+    // Nothing recorded in the window: no figures at all.
+    expect(volumeNow({ ...stale, series: stale.series.filter((p) => p.estimated) })).toBeNull();
   });
 });

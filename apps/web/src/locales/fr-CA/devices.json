@@ -2263,6 +2263,7 @@
     "rangeAll": "Tout",
     "rangeAria": "Plage de l’historique de stockage",
     "usedFree": "{{used}} utilisés · {{free}} libres",
+    "usedFreeAsOf": "{{used}} utilisés · {{free}} libres · au {{date}}",
     "growing": "Se remplit de {{pace}} par mois · plein vers {{date}}",
     "growingRange": "Se remplit de {{pace}} par mois · plein vers {{date}} ({{earliest}} à {{latest}})",
     "growingEarliest": "Se remplit de {{pace}} par mois · plein vers {{date}} (dès {{earliest}})",

@@ -2263,6 +2263,7 @@
     "rangeAll": "Tudo",
     "rangeAria": "Intervalo do histórico de armazenamento",
     "usedFree": "{{used}} usados · {{free}} livres",
+    "usedFreeAsOf": "{{used}} usados · {{free}} livres · em {{date}}",
     "growing": "Enchendo a {{pace}} por mês · cheio por volta de {{date}}",
     "growingRange": "Enchendo a {{pace}} por mês · cheio por volta de {{date}} ({{earliest}} a {{latest}})",
     "growingEarliest": "Enchendo a {{pace}} por mês · cheio por volta de {{date}} (já em {{earliest}})",

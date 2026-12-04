@@ -2263,6 +2263,7 @@
     "rangeAll": "Alle",
     "rangeAria": "Zeitraum des Speicherverlaufs",
     "usedFree": "{{used}} belegt · {{free}} frei",
+    "usedFreeAsOf": "{{used}} belegt · {{free}} frei · Stand {{date}}",
     "growing": "Füllt sich mit {{pace}} pro Monat · voll etwa {{date}}",
     "growingRange": "Füllt sich mit {{pace}} pro Monat · voll etwa {{date}} ({{earliest}} bis {{latest}})",
     "growingEarliest": "Füllt sich mit {{pace}} pro Monat · voll etwa {{date}} (frühestens {{earliest}})",

@@ -2,15 +2,18 @@ import { useMemo } from 'react';
 import { HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import type { YAxisTickContentProps } from 'recharts';
 import type { DeviceVolumeHistory } from '@breeze/shared';
-import { formatDate } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatBytes } from '@/lib/utils';
 import {
   buildChartRows,
   forecastSentence,
   formatDay,
+  formatTimeTick,
+  timeAxisTicks,
   volumeNow,
+  yAxisWidth,
   type ForecastSentence,
 } from './storageCardModel';
 
@@ -19,9 +22,6 @@ import {
 // the projection dashed, and capacity a grey step line so a resize shows.
 const USED_COLOR = '#a855f7';
 const CAPACITY_COLOR = '#64748b';
-const DAY_MS = 86_400_000;
-/** Beyond this span the x-axis ticks name the month and year instead of the day. */
-const DAY_TICKS_MAX_SPAN_DAYS = 120;
 
 type Props = {
   volume: DeviceVolumeHistory;
@@ -81,11 +81,12 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
   const plottable = rows.some((r) => r.usedGb !== undefined || r.estimatedGb !== undefined);
   const usedPercent = now && now.capacityBytes > 0 ? Math.min(100, (now.inUseBytes / now.capacityBytes) * 100) : null;
 
-  const span = rows.length > 1 ? (rows[rows.length - 1].x - rows[0].x) / DAY_MS : 0;
-  const tickFormat: Intl.DateTimeFormatOptions =
-    span > DAY_TICKS_MAX_SPAN_DAYS
-      ? { month: 'short', year: '2-digit', timeZone: 'UTC' }
-      : { month: 'short', day: 'numeric', timeZone: 'UTC' };
+  const xs = rows.map((r) => r.x);
+  const timeAxis = rows.length > 0 ? timeAxisTicks(Math.min(...xs), Math.max(...xs)) : { unit: 'day' as const, ticks: [] };
+  const maxGb = Math.max(
+    0,
+    ...rows.flatMap((r) => [r.usedGb, r.capacityGb, r.estimatedGb, r.projectionGb].filter((v): v is number => v !== undefined)),
+  );
 
   return (
     <div
@@ -104,13 +105,25 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
         {now && usedPercent !== null && (
           <div className="flex items-center gap-3 text-sm">
             <div className="h-2 w-32 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-              <div className="h-full rounded-full" style={{ width: `${usedPercent}%`, backgroundColor: USED_COLOR }} />
+              {/* Figures from a past recorded day, not a current report: neutral, not the accent. */}
+              <div
+                data-testid="device-storage-usage-bar"
+                data-muted={now.asOf !== null}
+                className={`h-full rounded-full ${now.asOf !== null ? 'bg-muted-foreground/50' : ''}`}
+                style={{ width: `${usedPercent}%`, backgroundColor: now.asOf !== null ? undefined : USED_COLOR }}
+              />
             </div>
-            <span className="whitespace-nowrap text-muted-foreground">
-              {t('deviceStorageCard.usedFree', {
-                used: formatBytes(now.inUseBytes, 1),
-                free: formatBytes(Math.max(0, now.capacityBytes - now.inUseBytes), 1),
-              })}
+            <span data-testid="device-storage-usage" className="whitespace-nowrap text-muted-foreground">
+              {now.asOf !== null
+                ? t('deviceStorageCard.usedFreeAsOf', {
+                  used: formatBytes(now.inUseBytes, 1),
+                  free: formatBytes(Math.max(0, now.capacityBytes - now.inUseBytes), 1),
+                  date: formatDay(now.asOf),
+                })
+                : t('deviceStorageCard.usedFree', {
+                  used: formatBytes(now.inUseBytes, 1),
+                  free: formatBytes(Math.max(0, now.capacityBytes - now.inUseBytes), 1),
+                })}
             </span>
           </div>
         )}
@@ -149,16 +162,22 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
                 type="number"
                 scale="time"
                 domain={['dataMin', 'dataMax']}
-                tickFormatter={(value) => formatDate(Number(value), tickFormat)}
+                ticks={timeAxis.ticks}
+                tickFormatter={(value) => formatTimeTick(Number(value), timeAxis.unit)}
                 tick={{ fontSize: 12 }}
                 className="text-muted-foreground"
               />
               <YAxis
                 domain={[0, 'auto']}
                 tickFormatter={formatGb}
-                tick={{ fontSize: 12 }}
+                // A plain <text>: recharts' default tick wraps "1,000 GB" onto two lines and clips it at the top.
+                tick={({ x, y, payload }: YAxisTickContentProps) => (
+                  <text x={x} y={y} dy={4} textAnchor="end" fontSize={12} className="fill-muted-foreground">
+                    {formatGb(payload.value)}
+                  </text>
+                )}
                 className="text-muted-foreground"
-                width={70}
+                width={yAxisWidth(maxGb)}
               />
               <Tooltip
                 wrapperClassName="chart-tooltip"

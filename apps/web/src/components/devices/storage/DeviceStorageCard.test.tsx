@@ -215,6 +215,19 @@ describe('DeviceStorageCard', () => {
     expect(c.queryByTestId('device-storage-chart')).toBeNull();
   });
 
+  it('a volume with no current figures shows its latest recorded figures with their date and a muted bar', async () => {
+    const stale = withForecast({ ...C_VOL, current: null }, { state: 'stale', paceBytesPerDay: null, projectedFullOn: null });
+    await renderWith({ ...WINDOWS_FIXTURE, data: [stale, D_VOL] });
+    const [c, d] = blocks().map((b) => within(b));
+    // Latest recorded point in the fixture: 2026-11-22, 238 GB with 51 GB free.
+    expect(c.getByTestId('device-storage-usage')).toHaveTextContent(/^187 GB used · 51 GB free · as of Nov 22, 2026$/);
+    expect(c.getByTestId('device-storage-usage-bar')).toHaveAttribute('data-muted', 'true');
+    // A volume with a current row keeps the accent bar and no date.
+    expect(d.getByTestId('device-storage-usage')).toHaveTextContent(/^410 GB used · [\d.,]+ (GB|TB) free$/);
+    expect(d.getByTestId('device-storage-usage')).not.toHaveTextContent('as of');
+    expect(d.getByTestId('device-storage-usage-bar')).toHaveAttribute('data-muted', 'false');
+  });
+
   // Each sentence kind reaches its own key (the model picks the kind; this pins the key wiring).
   it.each([
     ['growing', withForecast(C_VOL, { earliestFullOn: '2027-11-20', latestFullOn: '2027-12-10' }), 'Filling at 4.2 GB a month · full around Dec 2027'],

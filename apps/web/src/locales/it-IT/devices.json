@@ -2263,6 +2263,7 @@
     "rangeAll": "Tutto",
     "rangeAria": "Intervallo della cronologia dello spazio su disco",
     "usedFree": "{{used}} usati · {{free}} liberi",
+    "usedFreeAsOf": "{{used}} usati · {{free}} liberi · al {{date}}",
     "growing": "Si riempie di {{pace}} al mese · pieno intorno a {{date}}",
     "growingRange": "Si riempie di {{pace}} al mese · pieno intorno a {{date}} (da {{earliest}} a {{latest}})",
     "growingEarliest": "Si riempie di {{pace}} al mese · pieno intorno a {{date}} (già da {{earliest}})",

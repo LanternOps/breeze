@@ -109,20 +109,80 @@ function inUse(totalBytes: number, freeBytes: number): number {
 }
 
 /** Space in use and capacity now: `current` when present, else the latest recorded point. */
-export function volumeNow(volume: DeviceVolumeHistory): { inUseBytes: number; capacityBytes: number } | null {
+// `asOf` is null for `current`, else the recorded point's own day: a stale
+// volume shows its last known values and their date (spec §8).
+export function volumeNow(
+  volume: DeviceVolumeHistory,
+): { inUseBytes: number; capacityBytes: number; asOf: string | null } | null {
   if (volume.current) {
     return {
       inUseBytes: inUse(volume.current.totalBytes, volume.current.freeBytes),
       capacityBytes: volume.current.totalBytes,
+      asOf: null,
     };
   }
   for (let i = volume.series.length - 1; i >= 0; i--) {
     const point = volume.series[i];
     if (!point.estimated && point.totalBytes !== null) {
-      return { inUseBytes: inUse(point.totalBytes, point.freeBytes), capacityBytes: point.totalBytes };
+      return { inUseBytes: inUse(point.totalBytes, point.freeBytes), capacityBytes: point.totalBytes, asOf: point.day };
     }
   }
   return null;
+}
+
+/** At most this many x-axis ticks, so a long span stays readable. */
+export const MAX_TIME_TICKS = 8;
+/** Beyond this span the x-axis ticks sit on month starts and name the month and year. */
+const DAY_TICKS_MAX_SPAN_DAYS = 120;
+
+export type TimeTickUnit = 'day' | 'month';
+
+/**
+ * X-axis ticks for a chart spanning `startMs`..`endMs` (UTC midnights): one
+ * tick every N days for short spans, else on every Nth month start. Ticks are
+ * ascending, inside the span, at most `MAX_TIME_TICKS`, and their labels
+ * (`formatTimeTick`) never repeat.
+ */
+export function timeAxisTicks(startMs: number, endMs: number): { unit: TimeTickUnit; ticks: number[] } {
+  const spanDays = Math.round((endMs - startMs) / DAY_MS);
+  if (spanDays <= DAY_TICKS_MAX_SPAN_DAYS) {
+    const step = Math.max(1, Math.ceil((spanDays + 1) / MAX_TIME_TICKS));
+    const ticks: number[] = [];
+    for (let t = startMs; t <= endMs; t += step * DAY_MS) ticks.push(t);
+    return { unit: 'day', ticks };
+  }
+  const start = new Date(startMs);
+  let year = start.getUTCFullYear();
+  let month = start.getUTCMonth();
+  if (start.getUTCDate() !== 1 || start.getUTCHours() !== 0) month += 1;
+  const monthStarts: number[] = [];
+  for (let t = Date.UTC(year, month, 1); t <= endMs; t = Date.UTC(year, ++month, 1)) monthStarts.push(t);
+  const step = Math.max(1, Math.ceil(monthStarts.length / MAX_TIME_TICKS));
+  return { unit: 'month', ticks: monthStarts.filter((_, i) => i % step === 0) };
+}
+
+/** "Sep 5" for day ticks, "Sep 2026" for month ticks, in the user's locale. */
+export function formatTimeTick(ms: number, unit: TimeTickUnit): string {
+  return unit === 'day'
+    ? formatDate(ms, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    : formatDate(ms, { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** The y-axis width the card has always used; wider only when a label needs it. */
+const Y_AXIS_MIN_WIDTH = 70;
+/** About one digit, comma or letter at the axis' 12 px font. */
+const Y_AXIS_CHAR_PX = 7.5;
+/** Tick mark plus the gap before the label. */
+const Y_AXIS_TICK_PX = 14;
+
+/**
+ * Y-axis width that fits its longest label ("1,000 GB"). The auto domain can
+ * round the top tick up past the largest value, so this sizes for 1.5× it.
+ */
+export function yAxisWidth(maxGb: number): number {
+  const top = Math.ceil(Math.max(0, maxGb) * 1.5);
+  const label = `${top.toLocaleString('en-US')} GB`;
+  return Math.max(Y_AXIS_MIN_WIDTH, Math.ceil(label.length * Y_AXIS_CHAR_PX + Y_AXIS_TICK_PX));
 }
 
 export type ChartRow = { x: number; usedGb?: number; capacityGb?: number; estimatedGb?: number; projectionGb?: number };

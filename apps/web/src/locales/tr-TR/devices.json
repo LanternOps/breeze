@@ -2263,6 +2263,7 @@
     "rangeAll": "Tümü",
     "rangeAria": "Depolama geçmişi aralığı",
     "usedFree": "{{used}} kullanımda · {{free}} boş",
+    "usedFreeAsOf": "{{used}} kullanımda · {{free}} boş · {{date}} itibarıyla",
     "growing": "Ayda {{pace}} doluyor · yaklaşık {{date}} tarihinde dolacak",
     "growingRange": "Ayda {{pace}} doluyor · yaklaşık {{date}} tarihinde dolacak ({{earliest}} - {{latest}} arası)",
     "growingEarliest": "Ayda {{pace}} doluyor · yaklaşık {{date}} tarihinde dolacak (en erken {{earliest}})",
