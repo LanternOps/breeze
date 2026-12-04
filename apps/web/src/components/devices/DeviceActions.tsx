@@ -78,9 +78,10 @@ import "../../lib/i18n";
 //
 // Run Script is gated that way here (#13116): `isCommandQueueable` /
 // `notQueueableTitle` from bulkActionGating.ts, as the DeviceList row menu and
-// grid card do. When the device is not online it stays enabled, is labelled
-// "Run script when online", and its title says the run waits for the next
-// check-in.
+// grid card do. When the device is not online (and not decommissioned) it
+// stays enabled, is labelled "Run script when online", and its title says the
+// run waits for the next check-in. A decommissioned device gets it disabled,
+// with the `notQueueableTitle` reason.
 //
 // The `!online` gates BELOW on the other queued commands — refresh, reboot,
 // reboot_safe_mode, shutdown, and the Power dropdown trigger — are still
@@ -957,6 +958,9 @@ export default function DeviceActions({
   // Anything unavailable renders as the outline variant (never a
   // faded filled button) and stays focusable via aria-disabled, with its reason
   // wired through aria-describedby so keyboard and screen-reader users get it.
+  // A queued Run Script is not unavailable: its hint is its `title` (the
+  // accessible description when nothing sets aria-describedby) and, on phones,
+  // the visible reason line.
   const showWake = canWake && device.status === "offline";
   const remoteToolsPolicyTitle =
     device.remoteAccessPolicy?.remoteTools === false
