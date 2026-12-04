@@ -1175,8 +1175,9 @@ softwareRoutes.post(
     // does not read (e.g. scheduledAt, maintenanceWindowId) is refused rather
     // than stripped — stripping it turned a request meant for "later" into an
     // immediate deployment. zod 4 applies an object's `error` callback only to
-    // issues that object raises itself, so the custom message covers its
-    // unknown keys and nothing else.
+    // issues that object raises itself, and each callback answers only
+    // `unrecognized_keys`, so the custom message covers its unknown keys and
+    // nothing else.
     z.strictObject({
       softwareId: z.string().guid(),
       version: z.string().min(1).max(64),

@@ -3871,6 +3871,18 @@ describe('software routes', () => {
       expect(createDeploymentMock).not.toHaveBeenCalled();
     });
 
+    it("reports both refusals for a scheduling attempt: the unknown key and the non-immediate scheduleType", async () => {
+      const res = await deploy({ ...valid, configuration: { scheduleType: 'scheduled', scheduledAt: LATER } });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.details.fieldErrors.configuration).toEqual([expect.stringMatching(/^scheduledAt not supported/)]);
+      expect(body.details.fieldErrors['configuration.scheduleType']).toEqual([
+        'Scheduled and maintenance-window deployments are not supported on this endpoint — use POST /software/deployments',
+      ]);
+      expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['no configuration', valid],
       ["configuration.scheduleType 'immediate'", { ...valid, configuration: { scheduleType: 'immediate' } }],
