@@ -42,7 +42,10 @@ import {
 import { CommandDeliveryDeferredError, CommandDeliveryRefusedError } from './commandDeliveryRefusal';
 import { verificationDeadline } from '../routes/backup/verificationTimeout';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupReadHelperGate';
-import { HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupWriteHelperGate';
+import {
+  HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+  HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
+} from './backupWriteHelperGate';
 import type { IntegrityAttestationInput } from './backupRestoreIntegrity';
 import type { StoredRestoreAuthorization } from './backupRestoreAuthorization';
 import { RESTORE_HELPER_UPDATE_REQUIRED_MESSAGE, RESTORE_INTEGRITY_MESSAGES } from './backupRestoreGate';
@@ -1520,6 +1523,64 @@ describe('Hyper-V restore staging location at delivery (#13128)', () => {
     const lookup = vi.fn(async () => null);
     const deps = makeDeps(makeState(), { lookupDeviceWriteProtocol: lookup });
     await expect(deliverBrokeredReadCommand(restorePayload(), ctx({ type: 'hyperv_restore' }), deps)).resolves.toBeDefined();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});
+
+describe('Hyper-V checkpoint restore at delivery (#13125 W05a)', () => {
+  const checkpointRestore = () => ({ ...restorePayload(), vmName: 'vm-a', backupKind: 'hyperv_checkpoint' });
+
+  it('refuses delivery of a hyperv_restore of a hyperv_checkpoint snapshot to a helper reporting 0', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    const err = await deliverBrokeredReadCommand(
+      checkpointRestore(),
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 0 }),
+      deps,
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CommandDeliveryRefusedError);
+    expect((err as Error).message).toBe(HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE);
+    expect(deps.recordDispatch).toHaveBeenCalledWith('hyperv_restore', 'refused', 'helper_checkpoint_unsupported');
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('defers it when the carrying beat reports null', async () => {
+    const state = makeState();
+    const lookup = vi.fn(async () => 1);
+    const deps = makeDeps(state, { lookupDeviceHypervCheckpointCapability: lookup });
+    await expect(deliverBrokeredReadCommand(
+      checkpointRestore(),
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: null }),
+      deps,
+    )).rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('decides on the stored capability when the heartbeat carries none', async () => {
+    const deps = makeDeps(makeState(), { lookupDeviceHypervCheckpointCapability: vi.fn(async () => null) });
+    await expect(deliverBrokeredReadCommand(checkpointRestore(), ctx({ type: 'hyperv_restore' }), deps))
+      .rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+  });
+
+  it('delivers it to a helper reporting 1', async () => {
+    const deps = makeDeps(makeState());
+    const out = await deliverBrokeredReadCommand(
+      checkpointRestore(),
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 1 }),
+      deps,
+    );
+    expect(out.backupKind).toBe('hyperv_checkpoint');
+  });
+
+  it('leaves a hyperv_export restore alone for a helper reporting 0', async () => {
+    const lookup = vi.fn(async () => 0);
+    const deps = makeDeps(makeState(), { lookupDeviceHypervCheckpointCapability: lookup });
+    await expect(deliverBrokeredReadCommand(
+      { ...restorePayload(), vmName: 'vm-a', backupKind: 'hyperv_export' },
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 0 }),
+      deps,
+    )).resolves.toBeDefined();
     expect(lookup).not.toHaveBeenCalled();
   });
 });

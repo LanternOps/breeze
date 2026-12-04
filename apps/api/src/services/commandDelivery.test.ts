@@ -606,6 +606,30 @@ describe('storage-destination delivery refreshers', () => {
     ]);
   });
 
+  it.each([
+    { reported: 1, expected: { reportedBackupHypervCheckpointProtocolVersion: 1 } },
+    { reported: 0, expected: { reportedBackupHypervCheckpointProtocolVersion: 0 } },
+    // A null beat is carried through (it defers a checkpoint command) rather
+    // than dropped to "no report", which would fall back to the stored column.
+    { reported: null, expected: { reportedBackupHypervCheckpointProtocolVersion: null } },
+    { reported: undefined, expected: {} },
+  ])('hands the Hyper-V checkpoint capability $reported to the refresher (#13125 W05a)', async ({ reported, expected }) => {
+    const seen: unknown[] = [];
+    deliveryRefreshers.hyperv_backup = async (p, ctx) => {
+      seen.push(ctx);
+      return p;
+    };
+
+    await prepareClaimedCommandsForDelivery(
+      [{ id: 'cmd-h', type: 'hyperv_backup', deviceId: CLAIM_DEVICE, payload: {}, executedAt: claimedAt }],
+      { reportedBackupHypervCheckpointProtocolVersion: reported },
+    );
+
+    expect(seen).toEqual([
+      { commandId: 'cmd-h', deviceId: CLAIM_DEVICE, type: 'hyperv_backup', claimedAt, ...expected },
+    ]);
+  });
+
   it('hands every refresher the identity of the command it is preparing', async () => {
     const seen: unknown[] = [];
     deliveryRefreshers.software_install = async (p, ctx) => {

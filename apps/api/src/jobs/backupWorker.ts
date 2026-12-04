@@ -48,7 +48,11 @@ import { backupWriteRefusalMessage, brokerWorkerBackupPayload } from '../service
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
 import { BACKUP_HELPER_UNREPORTED_MESSAGE, backupHelperProtocolsUnreported } from '../services/backupHelperProtocols';
-import { backupWriteHelperRefusal, hypervStagingHelperRefusal } from '../services/backupWriteHelperGate';
+import {
+  backupWriteHelperRefusal,
+  hypervCheckpointHelperRefusal,
+  hypervStagingHelperRefusal,
+} from '../services/backupWriteHelperGate';
 import { captureException } from '../services/sentry';
 import { insertQueuedCommandInTransaction } from '../services/commandQueueInsert';
 import { CommandTypes } from '../services/commandTypes';
@@ -731,6 +735,8 @@ type BackupDispatchPrecheck =
     helperProtocolsUnreported: boolean;
     /** The device's stored write protocol (gates a Hyper-V staging location, #13128). */
     backupWriteProtocolVersion: number | null;
+    /** The device's stored Hyper-V checkpoint capability (gates the checkpoint method, #13125 W05a). */
+    backupHypervCheckpointProtocolVersion: number | null;
   };
 
 /**
@@ -810,6 +816,7 @@ async function loadBackupDispatchPrecheck(
       agentId: devices.agentId,
       backupWriteProtocolVersion: devices.backupWriteProtocolVersion,
       backupIntegrityProtocolVersion: devices.backupIntegrityProtocolVersion,
+      backupHypervCheckpointProtocolVersion: devices.backupHypervCheckpointProtocolVersion,
     })
     .from(devices)
     .where(eq(devices.id, data.deviceId))
@@ -842,6 +849,7 @@ async function loadBackupDispatchPrecheck(
     agentId,
     helperProtocolsUnreported: backupHelperProtocolsUnreported(device!),
     backupWriteProtocolVersion: device!.backupWriteProtocolVersion,
+    backupHypervCheckpointProtocolVersion: device!.backupHypervCheckpointProtocolVersion,
   };
 }
 
@@ -1448,10 +1456,28 @@ async function stampDispatchPinAndIdentity(params: {
  * DB context (#1105). Nothing here calls `dispatchCommandToAgent`; that send
  * happens in Phase 4, after this context has closed.
  */
+/**
+ * The per-target helper refusal for a Hyper-V target, with its metric reason,
+ * or null. A stored NULL (not reported yet) is never refused here: delivery
+ * decides from the beat that carries the command.
+ */
+function hypervTargetHelperRefusal(
+  commandType: string,
+  payload: unknown,
+  protocols: { backupWriteProtocolVersion: number | null; backupHypervCheckpointProtocolVersion: number | null },
+): { message: string; reason: 'helper_staging_unsupported' | 'helper_checkpoint_unsupported' } | null {
+  const staging = hypervStagingHelperRefusal(commandType, payload, protocols.backupWriteProtocolVersion);
+  if (staging) return { message: staging, reason: 'helper_staging_unsupported' };
+  const checkpoint = hypervCheckpointHelperRefusal(commandType, payload, protocols.backupHypervCheckpointProtocolVersion);
+  if (checkpoint) return { message: checkpoint, reason: 'helper_checkpoint_unsupported' };
+  return null;
+}
+
 async function prepareBackupDispatchTargets(
   data: DispatchBackupJobData,
   config: typeof backupConfigs.$inferSelect,
   backupWriteProtocolVersion: number | null = null,
+  backupHypervCheckpointProtocolVersion: number | null = null,
 ): Promise<BackupDispatchPrepare> {
   if (await isBackupJobCancelled(data.jobId)) {
     return { status: 'done', result: { dispatched: false } };
@@ -1650,20 +1676,25 @@ async function prepareBackupDispatchTargets(
     }
 
     // A policy Hyper-V staging location needs a helper that honours it
-    // (#13125 W03): otherwise it would stage on the system drive. Refused like
-    // a target that cannot be brokered: its row fails, nothing is sent.
-    const stagingRefusal = hypervStagingHelperRefusal(target.commandType, target.payload, backupWriteProtocolVersion);
-    if (stagingRefusal) {
+    // (#13125 W03): otherwise it would stage on the system drive. The
+    // checkpoint method needs a helper reporting the checkpoint capability
+    // (#13125 W05a). Refused like a target that cannot be brokered: its row
+    // fails, nothing is sent.
+    const helperRefusal = hypervTargetHelperRefusal(target.commandType, target.payload, {
+      backupWriteProtocolVersion,
+      backupHypervCheckpointProtocolVersion,
+    });
+    if (helperRefusal) {
       if (commandJobId === data.jobId) {
-        parentFailureDetail = stagingRefusal;
+        parentFailureDetail = helperRefusal.message;
       } else {
         await db
           .update(backupJobs)
-          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: stagingRefusal })
+          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: helperRefusal.message })
           .where(eq(backupJobs.id, commandJobId));
       }
-      recordBackupWriteDispatch(target.commandType, 'refused', 'helper_staging_unsupported');
-      preFailedTargets.push(`${target.commandType} (helper_staging_unsupported)`);
+      recordBackupWriteDispatch(target.commandType, 'refused', helperRefusal.reason);
+      preFailedTargets.push(`${target.commandType} (${helperRefusal.reason})`);
       continue;
     }
 
@@ -1902,7 +1933,12 @@ async function processDispatchBackup(
   let prepare: BackupDispatchPrepare;
   try {
     prepare = await runWithSystemDbAccess(() =>
-      prepareBackupDispatchTargets(data, config, precheck.backupWriteProtocolVersion));
+      prepareBackupDispatchTargets(
+        data,
+        config,
+        precheck.backupWriteProtocolVersion,
+        precheck.backupHypervCheckpointProtocolVersion,
+      ));
   } catch (err) {
     if (!(err instanceof TransientWriteSessionError)) throw err;
     // Nothing was committed and nothing was sent: try the dispatch again.
@@ -2354,6 +2390,7 @@ export async function shutdownBackupWorker(): Promise<void> {
 // Exported for unit tests of the schedule fan-out (profile expansion + loud
 // skips). Internal helper, not part of the worker's public surface.
 export const __testOnly = {
+  hypervTargetHelperRefusal,
   // #12061: the shared backup queue's processor, so tests can prove which job
   // types it still runs.
   processBackupQueueJob,

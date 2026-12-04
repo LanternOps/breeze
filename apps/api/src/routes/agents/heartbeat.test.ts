@@ -7409,6 +7409,71 @@ describe('POST /agents/:id/heartbeat — state-change audit (finding #10)', () =
       });
     });
 
+    // #13125 W05a — the Hyper-V checkpoint capability is its own field and
+    // column. Unlike the protocols above, a null beat never keeps a stored
+    // positive value: a downgraded helper whose probe fails must not keep it.
+    describe('Hyper-V checkpoint capability', () => {
+      function arrangeCapturing(deviceOverrides: Record<string, unknown>) {
+        arrange(deviceOverrides);
+        const setSpy = vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning([{ id: 'device-1' }])) }));
+        updateMock.mockReturnValue({ set: setSpy });
+        return () => (setSpy.mock.calls as any[])[0]?.[0] as Record<string, unknown>;
+      }
+
+      it.each([
+        { name: '1', reported: 1, expected: 1 },
+        { name: '0', reported: 0, expected: 0 },
+        { name: 'an unknown future version', reported: 2, expected: 0 },
+        { name: 'a string', reported: '1', expected: 0 },
+      ])('writes backupHypervCheckpointProtocolVersion from the beat: $name', async ({ reported, expected }) => {
+        const update = arrangeCapturing({ backupHypervCheckpointProtocolVersion: null });
+        const resp = await beat({ ...minimalHeartbeatBody, backupHypervCheckpointProtocolVersion: reported });
+        expect(resp.status).toBe(200);
+        expect(update().backupHypervCheckpointProtocolVersion).toBe(expected);
+      });
+
+      it('never keeps a stored capability across a null beat', async () => {
+        const update = arrangeCapturing({
+          backupWriteProtocolVersion: 2,
+          backupHypervCheckpointProtocolVersion: 1,
+        });
+        const resp = await beat({
+          ...minimalHeartbeatBody,
+          backupWriteProtocolVersion: null,
+          backupHypervCheckpointProtocolVersion: null,
+          backupVersion: '0.130.0',
+        });
+        expect(resp.status).toBe(200);
+        const updateArg = update();
+        expect(Object.hasOwn(updateArg, 'backupHypervCheckpointProtocolVersion')).toBe(true);
+        expect(updateArg.backupHypervCheckpointProtocolVersion).toBeNull();
+        // The write protocol keeps its last known value across the same beat.
+        expect(Object.hasOwn(updateArg, 'backupWriteProtocolVersion')).toBe(false);
+        // Unknown is not a regression; the move to unreported is a state change.
+        expect(await regressionAudits()).toEqual([]);
+        const changes = (await auditCalls()).flatMap((c) => (c[1] as unknown as { details: { changes: any[] } }).details.changes);
+        expect(changes).toContainEqual({ field: 'backupHypervCheckpointProtocolVersion', before: 1, after: null });
+      });
+
+      it('writes 0 when an older agent omits the field, and audits the drop', async () => {
+        const update = arrangeCapturing({ backupHypervCheckpointProtocolVersion: 1 });
+        const resp = await beat({ ...minimalHeartbeatBody });
+        expect(resp.status).toBe(200);
+        expect(update().backupHypervCheckpointProtocolVersion).toBe(0);
+        expect((await regressionAudits()).map((a) => a.details)).toEqual([
+          { capability: 'hyperv_checkpoint', before: 1, after: 0 },
+        ]);
+        expect(regressed).toHaveBeenCalledWith('hyperv_checkpoint', 1);
+      });
+
+      it('a first report of 1 is not a regression', async () => {
+        arrangeCapturing({ backupHypervCheckpointProtocolVersion: null });
+        const resp = await beat({ ...minimalHeartbeatBody, backupHypervCheckpointProtocolVersion: 1 });
+        expect(resp.status).toBe(200);
+        expect(await regressionAudits()).toEqual([]);
+      });
+    });
+
     it('a write the status guard rejected is never audited as a regression', async () => {
       arrange({ backupIntegrityProtocolVersion: 2 });
       updateMock.mockReturnValue({

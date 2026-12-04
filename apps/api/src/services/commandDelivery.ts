@@ -272,6 +272,13 @@ export async function prepareClaimedCommandsForDelivery(
     const value = opts?.[field];
     if (typeof value === 'number') helperProtocols[field] = value;
   }
+  // The checkpoint capability also carries an explicit null (the beat's probe
+  // got no answer), which defers a checkpoint command instead of falling back
+  // to the stored column (services/hypervCheckpointDelivery.ts).
+  const checkpoint = opts?.reportedBackupHypervCheckpointProtocolVersion;
+  if (typeof checkpoint === 'number' || checkpoint === null) {
+    helperProtocols.reportedBackupHypervCheckpointProtocolVersion = checkpoint;
+  }
   const refreshed = await refreshClaimedCommandPayloads(claimed, helperProtocols);
 
   const deliverable = await failClaimedSecretCommandsForUnsupportedAgent(refreshed, {
