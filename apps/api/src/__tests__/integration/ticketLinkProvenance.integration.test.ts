@@ -288,11 +288,11 @@ describe('ticket link provenance backfill', () => {
       return { alertClean, alertTouched, alertSurvivor, manual, noDevice };
     });
 
-    await replayMigration('2027-02-06-100300-ticket-link-provenance.sql');
-    await replayMigration('2027-02-06-100310-ticket-link-provenance-backfill.sql');
-    await replayMigration('2027-02-06-100320-ticket-link-provenance-validate.sql');
+    await replayMigration('2027-02-06-110300-ticket-link-provenance.sql');
+    await replayMigration('2027-02-06-110310-ticket-link-provenance-backfill.sql');
+    await replayMigration('2027-02-06-110320-ticket-link-provenance-validate.sql');
     // A second pass is a no-op.
-    await replayMigration('2027-02-06-100310-ticket-link-provenance-backfill.sql');
+    await replayMigration('2027-02-06-110310-ticket-link-provenance-backfill.sql');
 
     expect((await readTicket(ids.alertClean)).deviceLinkSource).toBe('alert');
     expect((await readTicket(ids.alertTouched)).deviceLinkSource).toBe('unknown');
@@ -330,7 +330,7 @@ describe('ticket link provenance backfill', () => {
     const nothing = await mkContact();
     const alreadyStamped = await mkContact({ createdVia: 'email', createdBy: f.u1 });
 
-    await replayMigration('2027-02-06-100310-ticket-link-provenance-backfill.sql');
+    await replayMigration('2027-02-06-110310-ticket-link-provenance-backfill.sql');
 
     const viaOf = async (id: string) => (await getTestDb().select({ v: contacts.createdVia }).from(contacts).where(eq(contacts.id, id)))[0]!.v;
     expect(await viaOf(imported)).toBe('import');

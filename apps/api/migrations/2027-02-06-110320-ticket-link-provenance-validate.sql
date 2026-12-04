@@ -1,6 +1,6 @@
 -- AI-run helpdesk loop W03 (#4176, sub-issue #12386): validates the CHECKs and
--- foreign keys that 2027-02-06-100300-ticket-link-provenance.sql added
--- NOT VALID, after 2027-02-06-100310-ticket-link-provenance-backfill.sql has
+-- foreign keys that 2027-02-06-110300-ticket-link-provenance.sql added
+-- NOT VALID, after 2027-02-06-110310-ticket-link-provenance-backfill.sql has
 -- stamped the existing rows.
 --
 -- A separate file, so each scan runs in this file's own short transaction
