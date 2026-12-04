@@ -393,6 +393,66 @@ describe('CapabilityPicker — tool permission cap (#13113)', () => {
     expect(count()).toHaveTextContent('299 of 300 tool permissions selected');
   });
 
+  it('quotes the room actually left when a capability would only partly fit', () => {
+    const onChange = vi.fn();
+    const initial = [...capFixtureKeys('cap_a'), ...capFixtureKeys('cap_b'), ...capFixtureKeys('cap_c').slice(0, 50)];
+    render(<CappedHarness initial={initial} onChange={onChange} />);
+
+    fireEvent.click(screen.getByTestId('capability-checkbox-cap_d'));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(refusal()).toHaveTextContent('That would add 100 tool permissions, and this agent has room for 50 more.');
+  });
+
+  it('refuses the recommended preset past the cap, and says so beside its button', () => {
+    const onChange = vi.fn();
+    const full = [...capFixtureKeys('cap_a'), ...capFixtureKeys('cap_b'), ...capFixtureKeys('cap_c')];
+    render(<CappedHarness initial={full} onChange={onChange} />);
+
+    fireEvent.click(screen.getByTestId('capability-picker-recommended-apply'));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('capability-picker-recommended')).toContainElement(refusal());
+    expect(refusal()).toHaveTextContent('That would add 1 tool permission, and this agent has room for 0 more.');
+  });
+
+  it('counts unrecognised entries the save carries toward the cap', () => {
+    const onChange = vi.fn();
+    const initial = [...capFixtureKeys('cap_a'), ...capFixtureKeys('cap_b'), ...capFixtureKeys('cap_c').slice(0, 99), 'retired_tool'];
+    render(<CappedHarness initial={initial} onChange={onChange} />);
+    expect(count()).toHaveTextContent('300 of 300 tool permissions selected');
+
+    fireEvent.click(screen.getByTestId(`operation-checkbox-${capFixtureOpKey('cap_c', 99)}`));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(refusal()).toHaveTextContent('That would add 1 tool permission, and this agent has room for 0 more.');
+  });
+
+  it('does not read a bare multi-operation entry expanding on save as an addition (an untick still goes through)', () => {
+    const onChange = vi.fn();
+    // `tool_cap_a` (bare) stands for all 100 cap_a operations: 206 raw
+    // entries, 305 once the next change writes them out one per operation.
+    const initial = ['tool_cap_a', ...capFixtureKeys('cap_b'), ...capFixtureKeys('cap_c'), ...capFixtureKeys('cap_d').slice(0, 5)];
+    render(<CappedHarness initial={initial} onChange={onChange} />);
+
+    fireEvent.click(screen.getByTestId(`operation-checkbox-${capFixtureOpKey('cap_d', 0)}`));
+    expect(refusal()).toBeNull();
+    expect(onChange.mock.lastCall?.[0]).toHaveLength(304);
+  });
+
+  it('drops a refusal once the entries change from outside the picker', () => {
+    const full = [...capFixtureKeys('cap_a'), ...capFixtureKeys('cap_b'), ...capFixtureKeys('cap_c')];
+    const props = { catalog: bigCatalog, ceiling: null, kind: 'triage' as const, mode: 'shadow' as const, onChange: vi.fn() };
+    const { rerender } = render(<CapabilityPicker {...props} entries={full} />);
+    fireEvent.click(screen.getByTestId('capability-checkbox-cap_d'));
+    expect(refusal()).not.toBeNull();
+
+    // The guided flow hands a fresh array with the same entries on every
+    // render; that alone must not wipe the refusal.
+    rerender(<CapabilityPicker {...props} entries={[...full]} />);
+    expect(refusal()).not.toBeNull();
+
+    rerender(<CapabilityPicker {...props} entries={capFixtureKeys('cap_a')} />);
+    expect(refusal()).toBeNull();
+  });
+
   it('still lets an agent already over the cap be opened and reduced', () => {
     const onChange = vi.fn();
     const over = [...capFixtureKeys('cap_a'), ...capFixtureKeys('cap_b'), ...capFixtureKeys('cap_c'), ...capFixtureKeys('cap_d')];

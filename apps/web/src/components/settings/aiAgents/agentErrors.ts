@@ -1,4 +1,5 @@
 import { AI_AGENT_TOOL_ALLOWLIST_MAX } from '@breeze/shared';
+import { extractApiError } from '@/lib/apiError';
 import { ActionError } from '@/lib/runAction';
 
 /**
@@ -81,27 +82,38 @@ export interface AgentSaveIssueContext {
  * `toolAllowlist.3` — together with the count the save actually sent being
  * over the cap, the one array-level rule that count can break. The English
  * wording is never matched, so a reworded or translated zod message still maps.
+ *
+ * Returns the cap sentence first, then anything ELSE the same 400 refused
+ * (other fields, form-level errors) rendered the way `runAction` would have,
+ * so mapping the cap never hides a second problem until the next save.
  */
-function toolAllowlistCapSentence(body: unknown, t: TranslateFn, ctx: AgentSaveIssueContext): string | null {
+function toolAllowlistCapIssues(body: unknown, t: TranslateFn, ctx: AgentSaveIssueContext): string[] | null {
   const count = ctx.toolAllowlistCount;
   if (count === undefined || count <= AI_AGENT_TOOL_ALLOWLIST_MAX) return null;
-  const details = (body as { details?: { fieldErrors?: unknown } } | null | undefined)?.details;
+  const details = (body as { details?: { formErrors?: unknown; fieldErrors?: unknown } } | null | undefined)?.details;
   const fieldErrors = details?.fieldErrors;
   if (!fieldErrors || typeof fieldErrors !== 'object' || Array.isArray(fieldErrors)) return null;
   if (!Object.prototype.hasOwnProperty.call(fieldErrors, 'toolAllowlist')) return null;
-  return t('settings:aiAgentsPage.errors.toolAllowlistTooLong', { max: AI_AGENT_TOOL_ALLOWLIST_MAX, selected: count });
+  const sentence = t('settings:aiAgentsPage.errors.toolAllowlistTooLong', { max: AI_AGENT_TOOL_ALLOWLIST_MAX, selected: count });
+  const { toolAllowlist: _cap, ...otherFields } = fieldErrors as Record<string, unknown>;
+  const rest = extractApiError(
+    { details: { formErrors: Array.isArray(details?.formErrors) ? details.formErrors : [], fieldErrors: otherFields } },
+    '',
+  );
+  return rest ? [sentence, rest] : [sentence];
 }
 
 /**
  * `runAction`'s `friendly` hook for an agent save: the code map above first,
- * then the toolAllowlist cap sentence, so the toast never shows zod's text
- * for the cap. `undefined` leaves runAction's default message.
+ * then the toolAllowlist cap sentence (plus any other field the same 400
+ * refused), so the toast never shows zod's text for the cap. `undefined`
+ * leaves runAction's default message.
  */
 export function agentFriendlyError(
   t: TranslateFn,
   ctx: AgentSaveIssueContext = {},
 ): (code: string, message: string, body?: unknown) => string | undefined {
-  return (code, _message, body) => AGENT_ERROR_COPY[code]?.(t) ?? toolAllowlistCapSentence(body, t, ctx) ?? undefined;
+  return (code, _message, body) => AGENT_ERROR_COPY[code]?.(t) ?? toolAllowlistCapIssues(body, t, ctx)?.join(' ');
 }
 
 /**
@@ -118,8 +130,8 @@ export function agentSaveIssuesFromError(
   if (!(err instanceof ActionError)) return null;
 
   if (err.status === 400) {
-    const capSentence = toolAllowlistCapSentence(err.body, t, ctx);
-    if (capSentence) return [capSentence];
+    const capIssues = toolAllowlistCapIssues(err.body, t, ctx);
+    if (capIssues) return capIssues;
   }
 
   if (err.code === 'act_prerequisites_not_met') {

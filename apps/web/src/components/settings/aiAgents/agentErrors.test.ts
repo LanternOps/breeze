@@ -85,6 +85,21 @@ describe('toolAllowlist cap refusal (#13113)', () => {
     expect(agentSaveIssuesFromError(allowlistTooLong(), t)).toBeNull();
   });
 
+  it('keeps every other field the same 400 refused, in the issues and the toast', () => {
+    const err = allowlistTooLong({
+      toolAllowlist: ['Too big: expected array to have <=300 items'],
+      'limits.maxDevicesPerRun': ['Too small: expected number to be >=1'],
+    });
+    const ctx = { toolAllowlistCount: 412 };
+    expect(agentSaveIssuesFromError(err, t, ctx)).toEqual([
+      CAP_SENTENCE,
+      'Max devices per run: Too small: expected number to be >=1',
+    ]);
+    expect(agentFriendlyError(t, ctx)('x', err.message, err.body)).toBe(
+      `${CAP_SENTENCE} Max devices per run: Too small: expected number to be >=1`,
+    );
+  });
+
   it('gives runAction the same sentence for the toast, and keeps the code map first', () => {
     const friendly = agentFriendlyError(t, { toolAllowlistCount: 412 });
     const err = allowlistTooLong();

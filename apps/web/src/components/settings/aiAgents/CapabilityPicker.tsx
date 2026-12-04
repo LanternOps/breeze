@@ -101,6 +101,15 @@ export default function CapabilityPicker({
    * next change that goes through.
    */
   const [refused, setRefused] = useState<{ origin: string; added: number; left: number } | null>(null);
+  // A refusal describes the list as it stood when it was clicked; once the
+  // entries or the kind change from outside (a draft reset, a kind switch)
+  // its numbers are stale. A refused click never changes `entries`, so this
+  // cannot clear a refusal the moment it is shown. Keyed on the entries'
+  // CONTENT: the guided flow passes a fresh array on every render.
+  const entriesKey = entries.join('\n');
+  useEffect(() => {
+    setRefused(null);
+  }, [entriesKey, kind]);
 
   const { selected, unrecognised } = useMemo(() => entriesToSelection(entries, catalog), [entries, catalog]);
 
@@ -124,17 +133,23 @@ export default function CapabilityPicker({
   const commit = (next: Set<string>, origin: string) => {
     const preserved = unrecognised.filter((u) => u.reason !== 'bare_multi_op').map((u) => u.entry);
     const nextEntries = [...selectionToEntries(next, catalog), ...preserved];
+    // Measured against the CURRENT selection written out the same way, not the
+    // raw `entries`: a bare multi-operation entry (`tool`) is one raw entry
+    // but one entry per operation once any change is saved, so comparing with
+    // the raw count would read that expansion as an addition and refuse an
+    // untick.
+    const baseline = selectionToEntries(selected, catalog).length + preserved.length;
     // #13113: the API refuses a toolAllowlist longer than the cap, so a change
     // that would GROW the list past it is refused here, before save, and says
     // how many it would add and how much room is left. A change that keeps or
     // shrinks the count always goes through, so an agent saved over the cap
     // (before it existed, or by an older client) can still be opened and
     // reduced.
-    if (nextEntries.length > AI_AGENT_TOOL_ALLOWLIST_MAX && nextEntries.length > entries.length) {
+    if (nextEntries.length > AI_AGENT_TOOL_ALLOWLIST_MAX && nextEntries.length > baseline) {
       setRefused({
         origin,
-        added: nextEntries.length - entries.length,
-        left: Math.max(0, AI_AGENT_TOOL_ALLOWLIST_MAX - entries.length),
+        added: nextEntries.length - baseline,
+        left: Math.max(0, AI_AGENT_TOOL_ALLOWLIST_MAX - baseline),
       });
       return;
     }
