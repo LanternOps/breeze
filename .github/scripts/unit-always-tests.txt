@@ -158,6 +158,7 @@ apps/api/src/__tests__/integration/softwareDeploymentDependencyPinning.integrati
 apps/api/src/__tests__/integration/softwareInstallMethods.integration.test.ts
 apps/api/src/__tests__/integration/softwareVersionFileTypeMigration.integration.test.ts
 apps/api/src/__tests__/integration/ssoIdentityDedupeMigration.integration.test.ts
+apps/api/src/__tests__/integration/storageRunway.integration.test.ts
 apps/api/src/__tests__/integration/tenantCascadeErasureBreadth.integration.test.ts
 apps/api/src/__tests__/integration/ticketApprovalRequests.integration.test.ts
 apps/api/src/__tests__/integration/ticketDraftOutcomes.integration.test.ts

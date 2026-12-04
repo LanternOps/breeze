@@ -41,9 +41,6 @@
           "severity": "Gravità",
           "title": "Statistiche avvisi"
         },
-        "capacity": {
-          "title": "Previsione capacità disco"
-        },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} policy valutate",
           "title": "Conformità policy"
@@ -68,16 +65,6 @@
         }
       },
       "dateRangeSelectLabel": "Intervallo di date"
-    },
-    "capacityForecast": {
-      "actual": "Effettivo",
-      "critical": "Critico",
-      "criticalValue": "Critico {{value}}{{unit}}",
-      "current": "Corrente",
-      "description": "Proiezione della capacità basata sull'utilizzo recente",
-      "trend": "Trend",
-      "warnValue": "Avviso {{value}}{{unit}}",
-      "warning": "Avviso"
     },
     "chartWidget": {
       "noData": "Nessun dato disponibile"
@@ -199,6 +186,36 @@
       },
       "noPermission": "Chiedi a un amministratore con accesso alla gestione delle organizzazioni di creare una definizione SLA.",
       "title": "Nessuna definizione SLA"
+    },
+    "storageRunway": {
+      "title": "Autonomia dello spazio su disco",
+      "description": "Volumi che si prevede si riempiano, prima i più vicini",
+      "windowLabel": "Pieno entro",
+      "windowDays_one": "{{count}} giorno",
+      "windowDays_other": "{{count}} giorni",
+      "windowAll": "Tutti quelli in crescita",
+      "columns": {
+        "device": "Dispositivo",
+        "organization": "Organizzazione",
+        "volume": "Volume",
+        "used": "Usato",
+        "pace": "Ritmo",
+        "projected": "Pieno previsto"
+      },
+      "pacePerMonth": "{{pace}}/mese",
+      "dueNow": "{{date}} (scaduto)",
+      "inDays_one": "{{date}} (tra {{count}} giorno)",
+      "inDays_other": "{{date}} (tra {{count}} giorni)",
+      "asOf": "al {{date}}",
+      "estimated": "Stimato",
+      "estimatedTitle": "Questa previsione si basa in parte su una cronologia stimata: utilizzo precedente all’inizio della registrazione del disco",
+      "empty": "Nessun volume dovrebbe riempirsi in questo periodo",
+      "gathering_one": "{{count}} volume sta ancora raccogliendo la cronologia",
+      "gathering_other": "{{count}} volumi stanno ancora raccogliendo la cronologia",
+      "range": "{{from}}–{{to}} di {{total}}",
+      "previous": "Precedente",
+      "next": "Successivo",
+      "loadError": "Impossibile caricare l’autonomia dello spazio su disco."
     },
     "tableWidget": {
       "filterPlaceholder": "Filtra",

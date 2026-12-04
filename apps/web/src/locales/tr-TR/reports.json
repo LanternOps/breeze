@@ -41,9 +41,6 @@
           "severity": "Önem",
           "title": "Uyarı İstatistikleri"
         },
-        "capacity": {
-          "title": "Disk kapasitesi tahmini"
-        },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} politikaları değerlendirildi",
           "title": "Politika Uyumluluğu"
@@ -68,16 +65,6 @@
         }
       },
       "dateRangeSelectLabel": "Tarih aralığı"
-    },
-    "capacityForecast": {
-      "actual": "Gerçek",
-      "critical": "Kritik",
-      "criticalValue": "Kritik {{value}}{{unit}}",
-      "current": "Güncel",
-      "description": "Son kullanıma dayalı kapasite projeksiyonu",
-      "trend": "Trend",
-      "warnValue": "Uyarı {{value}}{{unit}}",
-      "warning": "Uyarı"
     },
     "chartWidget": {
       "noData": "Veri yok"
@@ -199,6 +186,36 @@
       },
       "noPermission": "Bir SLA tanımı oluşturması için kuruluş yönetimi erişimi olan bir yöneticiye başvurun.",
       "title": "Henüz SLA tanımı yok"
+    },
+    "storageRunway": {
+      "title": "Depolama ömrü",
+      "description": "Dolması öngörülen birimler, en yakını önce",
+      "windowLabel": "Dolma süresi",
+      "windowDays_one": "{{count}} gün",
+      "windowDays_other": "{{count}} gün",
+      "windowAll": "Büyüyenlerin tümü",
+      "columns": {
+        "device": "Cihaz",
+        "organization": "Kuruluş",
+        "volume": "Birim",
+        "used": "Kullanılan",
+        "pace": "Hız",
+        "projected": "Öngörülen dolma"
+      },
+      "pacePerMonth": "{{pace}}/ay",
+      "dueNow": "{{date}} (şimdi dolu)",
+      "inDays_one": "{{date}} ({{count}} gün içinde)",
+      "inDays_other": "{{date}} ({{count}} gün içinde)",
+      "asOf": "{{date}} itibarıyla",
+      "estimated": "Tahmini",
+      "estimatedTitle": "Bu tahmin kısmen tahmini geçmişe dayanır: disk kaydı başlamadan önceki kullanım",
+      "empty": "Bu aralıkta dolması öngörülen birim yok",
+      "gathering_one": "{{count}} birim hâlâ geçmiş topluyor",
+      "gathering_other": "{{count}} birim hâlâ geçmiş topluyor",
+      "range": "{{from}}–{{to}} / {{total}}",
+      "previous": "Önceki",
+      "next": "Sonraki",
+      "loadError": "Depolama ömrü yüklenemedi."
     },
     "tableWidget": {
       "filterPlaceholder": "Filtre",

@@ -37,7 +37,8 @@ function addDays(day: string, n: number): string {
   return new Date(dayToUtcMs(day) + n * DAY_MS).toISOString().slice(0, 10);
 }
 
-function daysBetween(from: string, to: string): number {
+/** Whole UTC days from `from` to `to` (negative when `to` is earlier). */
+export function daysBetween(from: string, to: string): number {
   return Math.round((dayToUtcMs(to) - dayToUtcMs(from)) / DAY_MS);
 }
 
