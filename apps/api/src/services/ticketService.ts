@@ -446,9 +446,9 @@ export function importRowStamp(mode: TicketWriteMode): { createdAt?: Date; migra
 }
 
 /**
- * The `ticket.commented` outbox row for a comment inserted outside this file —
- * a customer's reply, through `announceCustomerComment` below (the
- * email-authored writer, #8326, and the portal comment route, #4176 W02). Same
+ * The `ticket.commented` outbox row for a customer's reply inserted outside
+ * this file. Its caller is `announceCustomerComment` below (the email-authored
+ * writer, #8326, and the portal comment route, #4176 W02). Same
  * payload as every comment writer here: ids only, with the origin read off the
  * stored row so the webhook says what the Partner API feed says. Same
  * transaction rule as `writeTicketOutbox`: call it on the ambient `db`, inside
@@ -477,9 +477,13 @@ export async function writeTicketCommentedOutbox(input: {
  * webhooks, automations and flows. Used by the email-authored writer and the
  * portal comment route.
  *
- * Runs on the ambient `db`, so call it inside the transaction that inserted the
- * comment: the outbox row commits or rolls back with it. `orgId` is the ticket
- * row's org. The origin fields are the stored comment's.
+ * The outbox row is written on the ambient `db`, so call this inside the
+ * transaction that inserted the comment: the row commits or rolls back with it.
+ * The queue event is enqueued at once, is not transactional, and swallows its
+ * own errors (`emitTicketEvent`); the notify worker does nothing for an inbound
+ * `ticket.commented` beyond skipping the echo. `orgId` is the ticket row's org.
+ * Callers pass the origin the stored row carries (for a portal insert, the
+ * column defaults).
  */
 export async function announceCustomerComment(input: {
   ticketId: string;

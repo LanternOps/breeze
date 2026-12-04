@@ -55,10 +55,11 @@ export async function insertEmailAuthoredComment(input: EmailCommentInput): Prom
   // guard never echoes the email back to its sender, which would loop mail) and
   // the `ticket.commented` outbox row, so AI triage, webhooks and automations see
   // a customer's emailed reply (and a public email linked from the Outlook
-  // add-in) like any other comment. Both run on the ambient `db`, so the row
-  // commits or rolls back with the comment — and with the reopen's
+  // add-in) like any other comment. The outbox row runs on the ambient `db`, so
+  // it commits or rolls back with the comment — and with the reopen's
   // `ticket.status_changed` row, which the inbound pipeline writes in the same
-  // transaction. The org is read off the ticket row. The origin is the stored
+  // transaction. The queue event is enqueued at once and is not transactional.
+  // The org is read off the ticket row. The origin is the stored
   // row's (`user`, no principal), the same value the Partner API feed returns.
   const [ticket] = await db
     .select({ orgId: tickets.orgId })

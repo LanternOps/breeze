@@ -9,7 +9,8 @@
  *     webhooks, automations and flows.
  *  2. The queue event marked `inbound`, so the notify worker never mails the
  *     requester their own words (pinned against the real worker in
- *     ticketEventsContract.test.ts).
+ *     ticketEventsContract.test.ts). It is a BullMQ enqueue, not part of the
+ *     transaction; here it is mocked and observed.
  *
  * Two edges are mocked: `emitTicketEvent` (the BullMQ enqueue; observed, not
  * sent) and `createAndEnqueueAgentRun` (observes triage admission without
@@ -28,10 +29,22 @@ import { getTestDb } from './setup';
 import { handleTicketCommentedEvent } from '../../services/aiAgents/ticketHelpdeskSubscriber';
 import type { BreezeEvent } from '../../services/eventBus';
 
-const { emitTicketEventMock, createAndEnqueueAgentRunMock } = vi.hoisted(() => ({
+const { emitTicketEventMock, createAndEnqueueAgentRunMock, outboxFault } = vi.hoisted(() => ({
   emitTicketEventMock: vi.fn(async () => {}),
   createAndEnqueueAgentRunMock: vi.fn(async () => ({ created: false, skipped: 'test' })),
+  // When set, the real announce runs with an org the portal context cannot
+  // reach, so the real ticket_outbox insert fails under RLS: a genuine
+  // database failure inside the request transaction.
+  outboxFault: { on: false },
 }));
+vi.mock('../../services/ticketService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/ticketService')>();
+  return {
+    ...actual,
+    announceCustomerComment: (input: Parameters<typeof actual.announceCustomerComment>[0]) =>
+      actual.announceCustomerComment(outboxFault.on ? { ...input, orgId: crypto.randomUUID() } : input),
+  };
+});
 // `emitTicketEvent` calls `enqueueTicketEvent` inside its own module, where a
 // module mock never intercepts — so the exported emitter is the seam.
 vi.mock('../../services/ticketEvents', async (importOriginal) => ({
@@ -105,7 +118,24 @@ describe('a portal reply raises the inbound comment signals (#4176 W02, real RLS
   beforeEach(() => {
     emitTicketEventMock.mockClear();
     createAndEnqueueAgentRunMock.mockClear();
+    outboxFault.on = false;
   });
+
+  runDb('a failed outbox insert fails the post and leaves no comment behind', async () => {
+    const s = await seed();
+    outboxFault.on = true;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let status: number;
+    try {
+      status = (await postComment(s, s.ticketId, 'this reply must not survive')).status;
+    } finally {
+      outboxFault.on = false;
+      errorSpy.mockRestore();
+    }
+    expect(status).toBe(500);
+    expect(await all(sql`SELECT id FROM ticket_comments WHERE ticket_id = ${s.ticketId}::uuid`)).toEqual([]);
+    expect(await outboxRowsFor(s.ticketId)).toEqual([]);
+  }, T);
 
   runDb('writes one ticket.commented outbox row and emits the inbound event', async () => {
     const s = await seed();
