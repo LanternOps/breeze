@@ -13,7 +13,8 @@
 --
 -- Idempotent: ADD COLUMN IF NOT EXISTS, DROP CONSTRAINT IF EXISTS then ADD,
 -- CREATE INDEX IF NOT EXISTS, and a backfill that only touches rows whose
--- outcome is still NULL.
+-- outcome is still NULL. The unique index on ticket_comments.source_draft_id
+-- is in the next file (built CONCURRENTLY, outside a transaction).
 
 SELECT set_config('breeze.scope', 'system', true);
 
@@ -78,9 +79,10 @@ ALTER TABLE ticket_comments DROP CONSTRAINT IF EXISTS ticket_comments_source_dra
 ALTER TABLE ticket_comments ADD CONSTRAINT ticket_comments_source_draft_fk
   FOREIGN KEY (source_draft_id) REFERENCES ticket_drafts(id) ON DELETE SET NULL;
 
--- One comment per draft. Also the FK's index for draft deletes.
-CREATE UNIQUE INDEX IF NOT EXISTS ticket_comments_source_draft_uq
-  ON ticket_comments (source_draft_id) WHERE source_draft_id IS NOT NULL;
+-- One comment per draft (ticket_comments_source_draft_uq) is built
+-- CONCURRENTLY in the next file, 2027-02-05-100100-ticket-comments-source-draft-uq.sql:
+-- a plain CREATE INDEX here would block writes to ticket_comments for the
+-- whole scan.
 
 -- The helpdesk impact roll-up's scan (reply drafts with a class, by org and day).
 CREATE INDEX IF NOT EXISTS ticket_drafts_org_created_reply_idx

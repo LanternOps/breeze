@@ -24,8 +24,12 @@ import { registerTicketingTools } from '../../services/aiToolsTicketing';
 import type { AiTool } from '../../services/aiTools';
 import { uniqueInternalNumber } from '../../services/inboundEmail/fixtureNumbering';
 import { replayMigration } from './replayMigration';
+import { splitSqlStatements } from '../../db/autoMigrate';
+import { readFile } from 'node:fs/promises';
 
 const MIGRATION = '2027-02-05-100000-ticket-draft-outcomes.sql';
+const SOURCE_DRAFT_UQ_MIGRATION = '2027-02-05-100100-ticket-comments-source-draft-uq.sql';
+const SOURCE_DRAFT_UQ = 'ticket_comments_source_draft_uq';
 const T = 60_000;
 const uniqueSuffix = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const sys = <R>(fn: () => Promise<R>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
@@ -279,6 +283,80 @@ describe('backfill (replayMigration)', () => {
     await replayMigration(MIGRATION);
     const second = await snapshot();
     expect(second).toEqual(first);
+  }, T);
+});
+
+describe('ticket_comments_source_draft_uq (CONCURRENTLY, @no-transaction)', () => {
+  const indexState = async () =>
+    q<{ indisvalid: boolean; indisunique: boolean; indexdef: string }>(sql`
+      SELECT i.indisvalid, i.indisunique, pg_get_indexdef(i.indexrelid) AS indexdef
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+       WHERE i.indrelid = 'public.ticket_comments'::regclass AND c.relname = ${SOURCE_DRAFT_UQ}`);
+
+  /** The driver error, unwrapped from drizzle's wrapper when there is one. Undefined = success. */
+  const captureErr = async (fn: () => Promise<unknown>): Promise<{ code?: string; message?: string } | undefined> => {
+    try {
+      await fn();
+      return undefined;
+    } catch (err) {
+      return ((err as { cause?: unknown })?.cause ?? err) as { code?: string; message?: string };
+    }
+  };
+
+  /** The @no-transaction file, statement by statement, as autoMigrate runs it. */
+  const applyIndexFile = async () => {
+    const text = await readFile(new URL(`../../../migrations/${SOURCE_DRAFT_UQ_MIGRATION}`, import.meta.url), 'utf8');
+    for (const statement of splitSqlStatements(text)) {
+      await admin().execute(sql.raw(statement));
+    }
+  };
+
+  it('exists, is valid and unique, on source_draft_id where it is set', async () => {
+    const rows = await indexState();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.indisvalid).toBe(true);
+    expect(rows[0]!.indisunique).toBe(true);
+    expect(rows[0]!.indexdef).toMatch(/^CREATE UNIQUE INDEX ticket_comments_source_draft_uq ON public\.ticket_comments USING btree \(source_draft_id\) WHERE \(source_draft_id IS NOT NULL\)$/);
+  }, T);
+
+  it('re-runs as a no-op', async () => {
+    await applyIndexFile();
+    await applyIndexFile();
+    const rows = await indexState();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.indisvalid).toBe(true);
+  }, T);
+
+  it('fails loudly when an interrupted build left an INVALID index, and recovers by the documented steps', async () => {
+    const s = await seedSent();
+    try {
+      await admin().execute(sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${SOURCE_DRAFT_UQ}`));
+      // A duplicate makes the concurrent build fail part-way, which leaves the
+      // index behind INVALID (Postgres does not roll a CONCURRENTLY build back).
+      const dupId = await insertComment(s.ticketId, s.draft.id);
+      const build = await captureErr(applyIndexFile);
+      expect(build?.code).toBe('23505');
+      expect((await indexState()).map((r) => r.indisvalid)).toEqual([false]);
+
+      // Re-applying: IF NOT EXISTS accepts the INVALID index, the guard does not.
+      const guard = await captureErr(applyIndexFile);
+      expect(guard?.message).toMatch(/ticket_comments_source_draft_uq build left an INVALID index/);
+
+      // Recovery: resolve the duplicate, drop the index, re-apply.
+      await q(sql`DELETE FROM ticket_comments WHERE id = ${dupId}::uuid`);
+      await admin().execute(sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${SOURCE_DRAFT_UQ}`));
+      await applyIndexFile();
+      expect((await indexState()).map((r) => r.indisvalid)).toEqual([true]);
+    } finally {
+      // Leave the database as a fresh migrate does, whatever happened above.
+      const rows = await indexState();
+      if (rows.length !== 1 || !rows[0]!.indisvalid) {
+        await q(sql`DELETE FROM ticket_comments WHERE source_draft_id = ${s.draft.id}::uuid AND id <> ${s.commentId}::uuid`);
+        await admin().execute(sql.raw(`DROP INDEX CONCURRENTLY IF EXISTS public.${SOURCE_DRAFT_UQ}`));
+        await applyIndexFile();
+      }
+    }
   }, T);
 });
 

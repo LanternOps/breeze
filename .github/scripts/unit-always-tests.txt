@@ -160,6 +160,7 @@ apps/api/src/__tests__/integration/softwareVersionFileTypeMigration.integration.
 apps/api/src/__tests__/integration/ssoIdentityDedupeMigration.integration.test.ts
 apps/api/src/__tests__/integration/tenantCascadeErasureBreadth.integration.test.ts
 apps/api/src/__tests__/integration/ticketApprovalRequests.integration.test.ts
+apps/api/src/__tests__/integration/ticketDraftOutcomes.integration.test.ts
 apps/api/src/__tests__/integration/ticketMailboxOwnership.rls.integration.test.ts
 apps/api/src/__tests__/integration/ticketSlaDeadlinesBackfill.integration.test.ts
 apps/api/src/__tests__/integration/ticketingCurrencyBackfill.integration.test.ts
@@ -314,6 +315,7 @@ apps/api/src/db/securityAgentStatusVendorBitdefender.migration.test.ts
 apps/api/src/db/securityQuarantineExecutionAuthorityMigration.integration.test.ts
 apps/api/src/db/seed.test.ts
 apps/api/src/db/siteLocationColumnsMigration.test.ts
+apps/api/src/db/ticketCommentsSourceDraftUqMigration.test.ts
 apps/api/src/db/ticketTypeMigration.test.ts
 apps/api/src/db/ticketsEmailReviewPermissionMigration.test.ts
 apps/api/src/db/ticketsRecordApprovalPermissionMigration.test.ts
