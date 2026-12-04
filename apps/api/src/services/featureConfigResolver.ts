@@ -45,6 +45,7 @@ import {
   type ContainmentInlineSettings,
   type SystemProtectionInlineSettings,
   type ConfigFeatureType,
+  hypervStagingDirSchema,
 } from '@breeze/shared';
 import {
   MAINTENANCE_DATETIME_TIME_PATTERN,
@@ -1065,7 +1066,10 @@ export async function resolveBackupConfigForDevice(
   const winner = sorted[0]!;
   const profileId = winner.backupSettings?.backupProfileId ?? null;
   const selectionSpecs = profileId
-    ? backupSelectionSpecs(winner.profileSelections, { profileId })
+    ? backupSelectionSpecs(winner.profileSelections, {
+        profileId,
+        hypervStagingDir: hypervStagingDirFromSettings(winner.backupSettings),
+      })
     : null;
   // A profile link whose profile yields no usable selection is BROKEN, not
   // legacy — surface it instead of falling through to the settings row (which
@@ -2335,7 +2339,7 @@ export type BackupSelectionSpec = {
  */
 export function backupSelectionSpecs(
   selections: unknown,
-  context?: { profileId?: string | null }
+  context?: { profileId?: string | null; hypervStagingDir?: string }
 ): BackupSelectionSpec[] | null {
   if (!selections || typeof selections !== 'object' || Array.isArray(selections)) return null;
   const s = selections as Record<string, Record<string, unknown> | undefined>;
@@ -2392,10 +2396,37 @@ export function backupSelectionSpecs(
         consistencyType:
           typeof s.hyperv.consistencyType === 'string' ? s.hyperv.consistencyType : 'application',
         excludeVms: Array.isArray(s.hyperv.excludeVms) ? s.hyperv.excludeVms : [],
+        // The staging location is set on the policy link, not the profile
+        // (#13125 W03): the caller passes the winning link's value.
+        ...(context?.hypervStagingDir ? { stagingDir: context.hypervStagingDir } : {}),
       },
     });
   }
   return specs.length > 0 ? specs : null;
+}
+
+/**
+ * The Hyper-V staging location a resolved backup settings row sets (#13125
+ * W03), stored as `targets.stagingDir`. Re-validated on the way out so a value
+ * written before validation existed, or by hand, never reaches an agent: an
+ * invalid one is dropped with a warning naming the feature link, and the agent
+ * then stages where agent.yaml or its default says.
+ */
+export function hypervStagingDirFromSettings(
+  settings: { targets: unknown; featureLinkId?: string | null } | null | undefined
+): string | undefined {
+  const targets = settings?.targets;
+  if (!targets || typeof targets !== 'object' || Array.isArray(targets)) return undefined;
+  const raw = (targets as Record<string, unknown>).stagingDir;
+  if (raw === undefined || raw === null) return undefined;
+  const parsed = hypervStagingDirSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.warn(
+      `[BackupResolver] Feature link ${settings?.featureLinkId ?? '(unknown)'} stores an invalid Hyper-V staging location; ignoring it`
+    );
+    return undefined;
+  }
+  return parsed.data;
 }
 
 /**
@@ -2694,7 +2725,10 @@ export async function resolveAllBackupAssignedDevices(
     // First assignment wins per device (sorted is already highest-priority-first)
     const profileId = row.backupSettings?.backupProfileId ?? null;
     const selectionSpecs = profileId
-      ? backupSelectionSpecs(row.profileSelections, { profileId })
+      ? backupSelectionSpecs(row.profileSelections, {
+          profileId,
+          hypervStagingDir: hypervStagingDirFromSettings(row.backupSettings),
+        })
       : null;
     // Broken profile link: keep the device in `seen` (the winning policy still
     // governs it — a lower-priority policy must not silently take over) but

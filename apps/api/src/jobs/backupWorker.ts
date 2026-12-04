@@ -9,7 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { Worker, Job } from 'bullmq';
-import type { BackupFullRunReason } from '@breeze/shared';
+import { hypervStagingDirSchema, type BackupFullRunReason } from '@breeze/shared';
 import * as dbModule from '../db';
 import {
   backupJobs,
@@ -610,11 +610,19 @@ export async function resolveBackupTargets(
       const t = targets as {
         consistencyType?: string;
         excludeVms?: string[];
+        stagingDir?: unknown;
       };
       const vms = await db
         .select({ vmName: hypervVms.vmName })
         .from(hypervVms)
         .where(eq(hypervVms.deviceId, deviceId));
+
+      // Policy staging location (#13125 W03): legacy links carry it in the
+      // settings row's targets, profile links on the hyperv spec. Re-checked
+      // here; an invalid stored value is dropped and the agent falls back to
+      // agent.yaml or its default.
+      const staging = hypervStagingDirSchema.safeParse(t.stagingDir ?? '');
+      const stagingDir = staging.success ? staging.data : undefined;
 
       const excludeSet = new Set(t.excludeVms ?? []);
       return vms
@@ -624,6 +632,7 @@ export async function resolveBackupTargets(
           payload: {
             vmName: vm.vmName,
             consistencyType: t.consistencyType ?? 'application',
+            ...(stagingDir ? { stagingDir } : {}),
           },
         }));
     }
