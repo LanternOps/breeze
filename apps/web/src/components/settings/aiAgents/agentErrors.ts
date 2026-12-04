@@ -1,3 +1,4 @@
+import { AI_AGENT_TOOL_ALLOWLIST_MAX } from '@breeze/shared';
 import { ActionError } from '@/lib/runAction';
 
 /**
@@ -66,6 +67,41 @@ const ACT_PREREQUISITE_COPY: Record<string, (t: TranslateFn, ctx: AgentSaveIssue
 export interface AgentSaveIssueContext {
   /** The draft that was saved carried at least one recipient role/user. */
   recipientsSelected?: boolean;
+  /** How many `toolAllowlist` entries the save sent; quoted back by the cap
+   *  sentence, and the evidence that a refusal on that field is the cap. */
+  toolAllowlistCount?: number;
+}
+
+/**
+ * #13113: a toolAllowlist longer than `AI_AGENT_TOOL_ALLOWLIST_MAX` comes back
+ * as the shared zValidator's 400 (`apps/api/src/lib/validation.ts`), whose
+ * text is zod's own ("Too big: expected array to have <=300 items") and whose
+ * envelope carries no issue code. It is recognised by its FIELD instead — an
+ * issue on the array path `toolAllowlist` itself, not on an entry such as
+ * `toolAllowlist.3` — together with the count the save actually sent being
+ * over the cap, the one array-level rule that count can break. The English
+ * wording is never matched, so a reworded or translated zod message still maps.
+ */
+function toolAllowlistCapSentence(body: unknown, t: TranslateFn, ctx: AgentSaveIssueContext): string | null {
+  const count = ctx.toolAllowlistCount;
+  if (count === undefined || count <= AI_AGENT_TOOL_ALLOWLIST_MAX) return null;
+  const details = (body as { details?: { fieldErrors?: unknown } } | null | undefined)?.details;
+  const fieldErrors = details?.fieldErrors;
+  if (!fieldErrors || typeof fieldErrors !== 'object' || Array.isArray(fieldErrors)) return null;
+  if (!Object.prototype.hasOwnProperty.call(fieldErrors, 'toolAllowlist')) return null;
+  return t('settings:aiAgentsPage.errors.toolAllowlistTooLong', { max: AI_AGENT_TOOL_ALLOWLIST_MAX, selected: count });
+}
+
+/**
+ * `runAction`'s `friendly` hook for an agent save: the code map above first,
+ * then the toolAllowlist cap sentence, so the toast never shows zod's text
+ * for the cap. `undefined` leaves runAction's default message.
+ */
+export function agentFriendlyError(
+  t: TranslateFn,
+  ctx: AgentSaveIssueContext = {},
+): (code: string, message: string, body?: unknown) => string | undefined {
+  return (code, _message, body) => AGENT_ERROR_COPY[code]?.(t) ?? toolAllowlistCapSentence(body, t, ctx) ?? undefined;
 }
 
 /**
@@ -80,6 +116,11 @@ export function agentSaveIssuesFromError(
   ctx: AgentSaveIssueContext = {},
 ): string[] | null {
   if (!(err instanceof ActionError)) return null;
+
+  if (err.status === 400) {
+    const capSentence = toolAllowlistCapSentence(err.body, t, ctx);
+    if (capSentence) return [capSentence];
+  }
 
   if (err.code === 'act_prerequisites_not_met') {
     const body = err.body as { missing?: unknown } | undefined;

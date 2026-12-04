@@ -2956,6 +2956,7 @@
       "noPatchAgent": "No patch agent applies to this organization.",
       "actRecipientsUnreachable": "The selected notification roles have no active members, so nobody could be asked. Pick a role that has members before enabling act mode.",
       "invalidScriptIds": "One or more scripts can't be authorized for this agent.",
+      "toolAllowlistTooLong": "This agent can have at most {{max}} tool permissions. You selected {{selected}}. Untick capabilities this agent doesn't need.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {
         "not_found": "not a script this agent's owner can see",
@@ -5145,6 +5146,9 @@
       "operationsCount_other": "{{selected}} of {{total}} operations",
       "capabilityCount_one": "{{count}} capability",
       "capabilityCount_other": "{{count}} capabilities",
+      "allowlistCount": "{{selected}} of {{max}} tool permissions selected",
+      "allowlistCapRefused_one": "That would add {{count}} tool permission, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
+      "allowlistCapRefused_other": "That would add {{count}} tool permissions, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
       "summary": {
         "shadow_one": "Reads device, alert and fleet data; may propose {{operations}} operation across {{capabilityPhrase}} ({{breakdown}}); executes nothing unattended.",
         "shadow_other": "Reads device, alert and fleet data; may propose {{operations}} operations across {{capabilityPhrase}} ({{breakdown}}); executes nothing unattended.",

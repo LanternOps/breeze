@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { AgentCeilingDto, AgentToolCatalogDto, AiAgentKind } from '@breeze/shared';
+import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AgentCeilingDto, type AgentToolCatalogDto, type AiAgentKind } from '@breeze/shared';
 import CapabilityPicker from './CapabilityPicker';
+import { buildCapFixtureCatalog, capFixtureKeys, capFixtureOpKey } from './allowlistCap.fixtures';
 
 // Same fixture as capabilityModel.test.ts (Task 7) — kept identical so both
 // suites exercise the same catalog shape.
@@ -302,5 +304,107 @@ describe('CapabilityPicker', () => {
     expect(screen.queryByTestId('capability-picker-recommended')).toBeNull();
     expect(screen.queryByTestId('capability-picker-search')).toBeNull();
     expect(screen.queryByTestId('capability-picker-more')).toBeNull();
+  });
+});
+
+// #13113 — the API refuses a toolAllowlist longer than
+// AI_AGENT_TOOL_ALLOWLIST_MAX; the picker must stop there instead of building
+// a selection the save will bounce with a raw validation error.
+describe('CapabilityPicker — tool permission cap (#13113)', () => {
+  const bigCatalog = buildCapFixtureCatalog();
+
+  /** Controlled like the real forms: every onChange is fed back as `entries`. */
+  function CappedHarness({ initial, onChange }: { initial: string[]; onChange: (entries: string[]) => void }) {
+    const [entries, setEntries] = useState(initial);
+    return (
+      <CapabilityPicker
+        catalog={bigCatalog}
+        ceiling={null}
+        kind="triage"
+        mode="shadow"
+        entries={entries}
+        onChange={(next) => {
+          onChange(next);
+          setEntries(next);
+        }}
+      />
+    );
+  }
+
+  const count = () => screen.getByTestId('capability-picker-allowlist-count');
+  const refusal = () => screen.queryByTestId('capability-picker-allowlist-refused');
+
+  it('the fixture has more in-ceiling mutating operations than the cap', () => {
+    const mutating = bigCatalog.tools.flatMap((tool) => tool.operations.filter((op) => !op.readOnly));
+    expect(mutating.length).toBeGreaterThan(AI_AGENT_TOOL_ALLOWLIST_MAX);
+  });
+
+  it('refuses the capability that would pass the cap when every capability is ticked, and says why', () => {
+    const onChange = vi.fn();
+    render(<CappedHarness initial={[]} onChange={onChange} />);
+
+    for (const id of ['cap_a', 'cap_b', 'cap_c', 'cap_d']) {
+      fireEvent.click(screen.getByTestId(`capability-checkbox-${id}`));
+    }
+
+    // Three capabilities fit exactly; the fourth never reaches onChange.
+    expect(onChange).toHaveBeenCalledTimes(3);
+    const last = onChange.mock.lastCall?.[0] as string[];
+    expect(last).toHaveLength(AI_AGENT_TOOL_ALLOWLIST_MAX);
+    expect(last.some((key) => key.startsWith('tool_cap_d:'))).toBe(false);
+    expect((screen.getByTestId('capability-checkbox-cap_d') as HTMLInputElement).checked).toBe(false);
+    expect(refusal()).toHaveTextContent(
+      'That would add 100 tool permissions, and this agent has room for 0 more. An agent can have at most 300 tool permissions. Untick capabilities it doesn\'t need first.',
+    );
+    expect(count()).toHaveTextContent('300 of 300 tool permissions selected');
+  });
+
+  it('keeps the counter right after capability and single-operation toggles', () => {
+    render(<CappedHarness initial={[]} onChange={vi.fn()} />);
+    expect(count()).toHaveTextContent('0 of 300 tool permissions selected');
+
+    fireEvent.click(screen.getByTestId('capability-checkbox-cap_a'));
+    expect(count()).toHaveTextContent('100 of 300 tool permissions selected');
+
+    fireEvent.click(screen.getByTestId(`operation-checkbox-${capFixtureOpKey('cap_a', 7)}`));
+    expect(count()).toHaveTextContent('99 of 300 tool permissions selected');
+
+    fireEvent.click(screen.getByTestId(`operation-checkbox-${capFixtureOpKey('cap_b', 3)}`));
+    expect(count()).toHaveTextContent('100 of 300 tool permissions selected');
+
+    fireEvent.click(screen.getByTestId('capability-checkbox-cap_a'));
+    expect(count()).toHaveTextContent('101 of 300 tool permissions selected');
+  });
+
+  it('refuses a single operation at the cap, and clears the refusal once the selection shrinks', () => {
+    const onChange = vi.fn();
+    const full = [...capFixtureKeys('cap_a'), ...capFixtureKeys('cap_b'), ...capFixtureKeys('cap_c')];
+    render(<CappedHarness initial={full} onChange={onChange} />);
+
+    fireEvent.click(screen.getByTestId(`operation-checkbox-${capFixtureOpKey('cap_d', 0)}`));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(refusal()).toHaveTextContent(
+      'That would add 1 tool permission, and this agent has room for 0 more. An agent can have at most 300 tool permissions. Untick capabilities it doesn\'t need first.',
+    );
+
+    fireEvent.click(screen.getByTestId(`operation-checkbox-${capFixtureOpKey('cap_a', 0)}`));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(refusal()).toBeNull();
+    expect(count()).toHaveTextContent('299 of 300 tool permissions selected');
+  });
+
+  it('still lets an agent already over the cap be opened and reduced', () => {
+    const onChange = vi.fn();
+    const over = [...capFixtureKeys('cap_a'), ...capFixtureKeys('cap_b'), ...capFixtureKeys('cap_c'), ...capFixtureKeys('cap_d')];
+    render(<CappedHarness initial={over} onChange={onChange} />);
+    expect(count()).toHaveTextContent('400 of 300 tool permissions selected');
+
+    fireEvent.click(screen.getByTestId(`operation-checkbox-${capFixtureOpKey('cap_d', 0)}`));
+    expect(onChange.mock.lastCall?.[0]).toHaveLength(399);
+
+    fireEvent.click(screen.getByTestId('capability-checkbox-cap_c'));
+    expect(onChange.mock.lastCall?.[0]).toHaveLength(299);
+    expect(refusal()).toBeNull();
+    expect(count()).toHaveTextContent('299 of 300 tool permissions selected');
   });
 });
