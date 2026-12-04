@@ -2774,6 +2774,24 @@ export interface AddCommentInput {
    * live write.
    */
   imported?: ImportedCommentAuthorship;
+  /**
+   * AI-run helpdesk loop W06 (#4176, W00 C8): the approved `ticket_ai_reply`
+   * intent this AI reply consumes. Accepted only for an `ai_agent` actor with
+   * a runId, a public live comment and no attachments; the database guard
+   * `ticket_comments_ai_reply_guard` validates the intent itself. A public AI
+   * comment without one is refused here before the CHECK would refuse it.
+   */
+  replyIntentId?: string;
+}
+
+/**
+ * The one rule every first-response writer uses (AI-run helpdesk spec §4.4,
+ * §9 call 6): a public comment counts unless an AI agent wrote it. The
+ * response clock measures when a person first answered. Import mode
+ * additionally requires a staff author.
+ */
+export function countsAsFirstResponse(comment: { isPublic: boolean; originPrincipalKind: string }): boolean {
+  return comment.isPublic && comment.originPrincipalKind !== 'ai_agent';
 }
 
 export interface ImportedCommentAuthorship {
@@ -2841,6 +2859,20 @@ export async function addTicketComment(
   if (importMode && attachmentIds.length > 0) {
     throw new TicketServiceError('An imported comment claims its imported attachments only', 400, 'INVALID_INPUT');
   }
+  // W06 (#4176): an AI-origin public comment is a reply, and a reply consumes
+  // exactly one approved ticket_ai_reply intent. Refused before any write.
+  const replyIntentId = input.replyIntentId ?? null;
+  if (replyIntentId !== null) {
+    if (!(actor.kind === 'ai_agent' && actor.runId && input.isPublic && !importMode && attachmentIds.length === 0)) {
+      throw new TicketServiceError(
+        'A reply intent is accepted only on a public AI reply written by its run, with no attachments',
+        400,
+        'REPLY_INTENT_NOT_ALLOWED'
+      );
+    }
+  } else if (actor.kind === 'ai_agent' && input.isPublic) {
+    throw new TicketServiceError('A public AI comment needs an approved reply intent', 400, 'REPLY_INTENT_REQUIRED');
+  }
   const importedAttachments = importMode ? imported?.attachments ?? [] : [];
   // §4.4: an imported file is stored as one of the sniffed allowlisted types
   // or application/octet-stream, nothing else (the routes serve the stored
@@ -2882,6 +2914,10 @@ export async function addTicketComment(
       commentType: input.isPublic ? 'comment' : 'internal',
       content: input.content,
       isPublic: input.isPublic,
+      // W06: the guard binds this row to the intent's ticket, run and text.
+      ...(replyIntentId !== null && actor.kind === 'ai_agent'
+        ? { replyIntentId, agentRunId: actor.runId }
+        : {}),
       ...(importMode && imported
         ? {
             authorName: imported.author.name.slice(0, 255),
@@ -2897,14 +2933,15 @@ export async function addTicketComment(
     if (!row) throw new TicketServiceError('Failed to add comment', 500);
 
     // First PUBLIC technician response stamps firstResponseAt (spec §2).
-    // Internal notes do NOT stamp it.
+    // Internal notes do NOT stamp it, and neither does an AI reply (W06,
+    // countsAsFirstResponse): read off the stored row.
     let stamped = false;
     if (importMode && imported) {
       // Only a STAFF reply is a first response; a requester's own public
       // message is not. LEAST keeps the earliest one when a resume inserts a
       // comment older than the stamp. As on a live comment, updated_at moves
       // only with that stamp (never backwards); other comments leave it.
-      if (input.isPublic && imported.author.kind === 'staff') {
+      if (countsAsFirstResponse({ isPublic: input.isPublic, originPrincipalKind: row.originPrincipalKind }) && imported.author.kind === 'staff') {
         const at = importMode.at.toISOString();
         await tx.update(tickets)
           .set({
@@ -2916,7 +2953,7 @@ export async function addTicketComment(
           .where(eq(tickets.id, ticketId));
         stamped = !ticket.firstResponseAt;
       }
-    } else if (input.isPublic && !ticket.firstResponseAt) {
+    } else if (countsAsFirstResponse({ isPublic: input.isPublic, originPrincipalKind: row.originPrincipalKind }) && !ticket.firstResponseAt) {
       const respondedAt = new Date();
       await tx.update(tickets)
         .set({
@@ -3644,9 +3681,10 @@ export async function sendTicketDraft(
     throw new TicketServiceError('Draft was already consumed', 409);
   }
 
-  // Same first-PUBLIC-response stamping rule as addTicketComment.
+  // Same first-PUBLIC-response stamping rule as addTicketComment (W06:
+  // countsAsFirstResponse; this row is the technician's own send, so it counts).
   let firstResponseStamped = false;
-  if (!ticket.firstResponseAt) {
+  if (countsAsFirstResponse({ isPublic: true, originPrincipalKind: comment.originPrincipalKind }) && !ticket.firstResponseAt) {
     const respondedAt = new Date();
     await db.update(tickets)
       .set({
@@ -3904,13 +3942,20 @@ async function loadCommentWithTicket(commentId: string) {
 function assertCommentEditable(
   comment: typeof ticketComments.$inferSelect,
   actor: TicketActor,
-  canManageAny: boolean
+  canManageAny: boolean,
+  mode: 'edit' | 'delete'
 ) {
   if (isSystemAuthoredComment(comment)) {
     throw new TicketServiceError('System-generated entries cannot be edited or deleted', 409, 'SYSTEM_COMMENT_READ_ONLY');
   }
   if (comment.deletedAt) {
     throw new TicketServiceError('Comment already deleted', 409);
+  }
+  // W06 (#4176): a sent AI reply is exactly the text a person approved; the
+  // database guard freezes it too. A soft delete changes only deleted_at and
+  // stays allowed.
+  if (mode === 'edit' && comment.replyIntentId !== null && comment.replyIntentId !== undefined) {
+    throw new TicketServiceError('A sent AI reply cannot be edited', 409, 'AI_REPLY_IMMUTABLE');
   }
   const isAuthor = actorOwnsComment(actor, comment);
   if (!isAuthor && !canManageAny) {
@@ -3936,7 +3981,8 @@ async function lockCommentForWrite(
   commentId: string,
   ticketId: string,
   actor: TicketActor,
-  canManageAny: boolean
+  canManageAny: boolean,
+  mode: 'edit' | 'delete'
 ) {
   const lockedTicket = await lockTicketForWrite(tx, ticketId);
   if (!lockedTicket) throw new TicketServiceError('Ticket not found', 404);
@@ -3949,7 +3995,7 @@ async function lockCommentForWrite(
     .limit(1)
     .for('update');
   if (!locked || locked.ticketId !== ticketId) throw new TicketServiceError('Comment not found', 404);
-  assertCommentEditable(locked, actor, canManageAny);
+  assertCommentEditable(locked, actor, canManageAny, mode);
   return locked;
 }
 
@@ -3965,10 +4011,10 @@ export async function editTicketComment(
   if (opts.expectedTicketId !== undefined && comment.ticketId !== opts.expectedTicketId) {
     throw new TicketServiceError('Comment not found', 404);
   }
-  assertCommentEditable(comment, actor, opts.canManageAny);
+  assertCommentEditable(comment, actor, opts.canManageAny, 'edit');
 
   const { previousContent, row } = await db.transaction(async (tx) => {
-    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny);
+    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny, 'edit');
     const updated = await tx
       .update(ticketComments)
       .set({ content: input.content, editedAt: new Date() })
@@ -4006,10 +4052,10 @@ export async function deleteTicketComment(
   if (opts.expectedTicketId !== undefined && comment.ticketId !== opts.expectedTicketId) {
     throw new TicketServiceError('Comment not found', 404);
   }
-  assertCommentEditable(comment, actor, opts.canManageAny);
+  assertCommentEditable(comment, actor, opts.canManageAny, 'delete');
 
   const { previousContent, deleted } = await db.transaction(async (tx) => {
-    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny);
+    const locked = await lockCommentForWrite(tx, commentId, comment.ticketId, actor, opts.canManageAny, 'delete');
     const rows = await tx
       .update(ticketComments)
       .set({ deletedAt: new Date() })

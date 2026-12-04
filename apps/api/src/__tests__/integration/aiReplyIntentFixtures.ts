@@ -82,9 +82,10 @@ function helpdeskRunPolicySnapshot(agentId: string): Record<string, unknown> {
   };
 }
 
-export async function seedReplyWorld(): Promise<ReplyWorld> {
-  const partner = await createPartner();
-  const org = await createOrganization({ partnerId: partner.id });
+/** `base` reuses an existing partner and org (e.g. createIntegrationTestClient's env) instead of creating them. */
+export async function seedReplyWorld(base?: { partnerId: string; orgId: string }): Promise<ReplyWorld> {
+  const partner = base ? { id: base.partnerId } : await createPartner();
+  const org = base ? { id: base.orgId } : await createOrganization({ partnerId: partner.id });
   const otherOrg = await createOrganization({ partnerId: partner.id });
   // The carrier's approvers hold tickets:write (TOOL_PERMISSIONS); without
   // one, a real mint is cancelled as no_eligible_approvers.
