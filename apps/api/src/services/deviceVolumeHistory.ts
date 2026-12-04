@@ -1,9 +1,11 @@
 import { normalizeScanPath } from '@breeze/shared';
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
-import { db } from '../db';
+import { db, withDbTransaction } from '../db';
 import { deviceVolumes, deviceVolumeUsageDaily } from '../db/schema';
+import { safeErrorMessage } from './aiModels/safeDbError';
 import type { DiskReport } from './inventoryChildSync';
 import { isScannableVolume, MAX_VOLUMES_PER_DEVICE } from './filesystemVolumes';
+import { captureException } from './sentry';
 
 /**
  * Per-volume disk history, recorded at ingest (disk space over time, #13090,
@@ -136,16 +138,18 @@ interface CatalogEntry {
   lastRecordedOn: string;
 }
 
-const catalogColumns = {
+// Built on use, not at import: the agent inventory route imports this module,
+// and suites that mock `db/schema` without these tables must still load it.
+const catalogColumns = () => ({
   id: deviceVolumes.id,
   orgId: deviceVolumes.orgId,
   deviceId: deviceVolumes.deviceId,
   volumeKey: deviceVolumes.volumeKey,
   lastRecordedOn: deviceVolumes.lastRecordedOn,
-};
+});
 
 function readCatalog(deviceId: string): Promise<CatalogEntry[]> {
-  return db.select(catalogColumns).from(deviceVolumes).where(eq(deviceVolumes.deviceId, deviceId));
+  return db.select(catalogColumns()).from(deviceVolumes).where(eq(deviceVolumes.deviceId, deviceId));
 }
 
 /**
@@ -230,7 +234,7 @@ export async function recordDeviceVolumeUsage(
           updatedAt: now,
         })))
         .onConflictDoNothing({ target: [deviceVolumes.deviceId, deviceVolumes.volumeKey] })
-        .returning(catalogColumns);
+        .returning(catalogColumns());
       for (const row of rows) inserted.set(row.volumeKey, row);
       if (rows.length < admitted.length) {
         // An overlapping report inserted the rest first. Re-read so its rows
@@ -284,4 +288,38 @@ export async function recordDeviceVolumeUsage(
   }
 
   return { recorded: recordedRows.length, catalogFull };
+}
+
+/**
+ * `recordDeviceVolumeUsage` for the agent disk route. Never throws: recording
+ * history must never fail the inventory report or roll back its `device_disks`
+ * write (spec 6.3).
+ *
+ * The call runs in its own savepoint (`withDbTransaction`) with the catch
+ * OUTSIDE it, so a failed statement rolls back only the recording and leaves
+ * the request transaction usable. A catch inside the savepoint, or a raw
+ * SAVEPOINT, would leave postgres.js holding the error and turn the route's
+ * 200 into a 500 at commit (docs/agents/tenancy-rls.md, #11203). Callers must
+ * await it in sequence, never beside sibling statements in a Promise.all.
+ *
+ * Must run inside a held DB context. The agent route runs in the request-long
+ * org context, which still holds the per-device inventory lock the preceding
+ * `syncDeviceDisks` took, so overlapping reports for one device record in turn.
+ */
+export async function recordDeviceVolumeUsageIsolated(
+  device: RecordingDevice,
+  disks: readonly DiskReport[],
+  now: Date,
+): Promise<void> {
+  try {
+    // Nothing recordable (an empty or network-only report): skip the
+    // savepoint and its two round trips.
+    if (selectRecordableVolumes(disks, device.osType).length === 0) return;
+    await withDbTransaction(() => recordDeviceVolumeUsage(device, disks, now));
+  } catch (err) {
+    console.error(
+      `[DeviceVolumeHistory] failed to record usage for device ${device.id}: ${safeErrorMessage(err)}`,
+    );
+    captureException(err, undefined, { component: 'deviceVolumeHistory' });
+  }
 }

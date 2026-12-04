@@ -8,11 +8,21 @@ import './setup';
 
 import { normalizeScanPath } from '@breeze/shared';
 import { sql, type SQL } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { Hono } from 'hono';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../services/sentry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/sentry')>();
+  return { ...actual, captureException: vi.fn() };
+});
+
 import { withDbAccessContext, type DbAccessContext } from '../../db';
+import { inventoryRoutes } from '../../routes/agents/inventory';
+import { captureException } from '../../services/sentry';
 import { recordDeviceVolumeUsage, MAX_CATALOG_VOLUMES_PER_DEVICE } from '../../services/deviceVolumeHistory';
 import type { DiskReport } from '../../services/inventoryChildSync';
-import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
+import { clearStatementFaults, failWritesOn } from './caughtQueryFaults';
+import { createDevice, createOrganization, createPartner, createSite, deviceAgentId } from './db-utils';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -282,5 +292,169 @@ describe('recordDeviceVolumeUsage (real PostgreSQL)', () => {
       .resolves.toEqual({ recorded: 0, catalogFull: false });
     expect(await catalogOf(f.device.id)).toEqual([]);
     expect(await historyOf(f.device.id)).toEqual([]);
+  });
+});
+
+/** The real disk route under the same request-long org context agentAuthMiddleware opens for it. */
+async function putDisks(f: Fixture, disks: DiskReport[]): Promise<Response> {
+  const agentId = await deviceAgentId(f.device.id);
+  const app = new Hono();
+  app.use('*', async (c, next) => {
+    c.set('agent', {
+      deviceId: f.device.id, agentId, orgId: f.orgId, siteId: f.siteId, partnerId: f.partnerId,
+      role: 'agent', isPreAssignment: false,
+    } as never);
+    await withDbAccessContext(
+      { scope: 'organization', orgId: f.orgId, accessibleOrgIds: [f.orgId], accessiblePartnerIds: [], currentPartnerId: f.partnerId },
+      async () => { await next(); },
+    );
+  });
+  app.route('/agents', inventoryRoutes);
+  return app.request(`/agents/${agentId}/disks`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ disks }),
+  });
+}
+
+interface DiskRow extends Record<string, unknown> { id: string; mount_point: string; free_gb: number; updated_at: string }
+const diskRowsOf = (deviceId: string) => admin<DiskRow>(sql`
+  SELECT id::text, mount_point, free_gb, updated_at::text FROM device_disks
+  WHERE device_id = ${deviceId}::uuid ORDER BY mount_point`);
+
+const report = (freeGb: number): DiskReport[] => [
+  { mountPoint: 'C:\\', device: 'disk0', fsType: 'NTFS', totalGb: 100, usedGb: 100 - freeGb, freeGb, usedPercent: 100 - freeGb, isOsVolume: true },
+  { mountPoint: 'D:\\', device: 'disk1', fsType: 'NTFS', totalGb: 500, usedGb: 100, freeGb: 400, usedPercent: 20 },
+];
+
+describe('PUT /agents/:id/disks inventory behaviour (baseline, real PostgreSQL)', () => {
+  runDb('stores the reported disks and answers with the count', async () => {
+    const f = await fixture();
+    const res = await putDisks(f, report(60));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual({ success: true, count: 2 });
+    expect((await diskRowsOf(f.device.id)).map((row) => [row.mount_point, row.free_gb])).toEqual([['C:\\', 60], ['D:\\', 400]]);
+  });
+
+  runDb('a later report updates in place and deletes a mount it no longer carries', async () => {
+    const f = await fixture();
+    await putDisks(f, report(60));
+    const [c] = await diskRowsOf(f.device.id);
+    const res = await putDisks(f, [report(55)[0]!]);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual({ success: true, count: 1 });
+    const rows = await diskRowsOf(f.device.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: c!.id, mount_point: 'C:\\', free_gb: 55 });
+  });
+
+  runDb('a report of network mounts only is stored as before', async () => {
+    const f = await fixture();
+    const res = await putDisks(f, [{ mountPoint: '\\\\nas\\share', fsType: 'SMB', totalGb: 1000, usedGb: 10, freeGb: 990, usedPercent: 1 }]);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await diskRowsOf(f.device.id)).map((row) => row.mount_point)).toEqual(['\\\\nas\\share']);
+  });
+});
+
+describe('PUT /agents/:id/disks records volume history (real PostgreSQL)', () => {
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.mocked(captureException).mockClear();
+    errorSpy = vi.spyOn(console, 'error');
+  });
+  afterEach(async () => {
+    errorSpy.mockRestore();
+    await clearStatementFaults();
+  });
+
+  /** The UTC days a request could have been received on (it may straddle midnight). */
+  async function duringRequest<T>(fn: () => Promise<T>): Promise<{ result: T; days: string[] }> {
+    const before = new Date().toISOString().slice(0, 10);
+    const result = await fn();
+    const after = new Date().toISOString().slice(0, 10);
+    return { result, days: [...new Set([before, after])] };
+  }
+
+  runDb('records one history row per volume', async () => {
+    const f = await fixture();
+    const { result: res, days } = await duringRequest(() => putDisks(f, report(60)));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual({ success: true, count: 2 });
+    expect(await diskRowsOf(f.device.id)).toHaveLength(2);
+    const catalog = await catalogOf(f.device.id);
+    expect(catalog.map((row) => [row.mount_point, row.is_os_volume])).toEqual([['C:\\', true], ['D:\\', null]]);
+    const history = await historyOf(f.device.id);
+    expect(history).toHaveLength(2);
+    expect(history.every((row) => days.includes(row.sample_day))).toBe(true);
+    expect(history.find((row) => row.volume_id === catalog[0]!.id)!.free_bytes).toBe(String(60 * GIB));
+  });
+
+  runDb('a second report the same day adds no history but still updates the inventory', async () => {
+    const f = await fixture();
+    await putDisks(f, report(60));
+    const disksBefore = await diskRowsOf(f.device.id);
+    const catalogBefore = await catalogOf(f.device.id);
+    const historyBefore = await historyOf(f.device.id);
+    expect(historyBefore).toHaveLength(2);
+    // A later report is a later instant for updated_at.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    const res = await putDisks(f, report(50));
+    expect(res.status, await res.clone().text()).toBe(200);
+    const disksAfter = await diskRowsOf(f.device.id);
+    expect(disksAfter[0]!.free_gb).toBe(50);
+    expect(disksAfter[0]!.updated_at).not.toBe(disksBefore[0]!.updated_at);
+    // Racing midnight UTC between the two requests would legitimately add a day.
+    if (new Date().toISOString().slice(0, 10) === historyBefore[0]!.sample_day) {
+      expect(await historyOf(f.device.id)).toEqual(historyBefore);
+      expect(await catalogOf(f.device.id)).toEqual(catalogBefore);
+    }
+  });
+
+  runDb('a report with only network mounts records nothing and still succeeds', async () => {
+    const f = await fixture();
+    const res = await putDisks(f, [{ mountPoint: '\\\\nas\\share', fsType: 'SMB', totalGb: 1000, usedGb: 10, freeGb: 990, usedPercent: 1 }]);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await diskRowsOf(f.device.id)).toHaveLength(1);
+    expect(await catalogOf(f.device.id)).toEqual([]);
+    expect(await historyOf(f.device.id)).toEqual([]);
+  });
+
+  runDb('a failing history write does not fail the report', async () => {
+    const f = await fixture();
+    await putDisks(f, [report(60)[0]!]);
+    expect(await historyOf(f.device.id)).toHaveLength(1);
+    // Start the day over so the next report has history to write.
+    await admin(sql`DELETE FROM device_volumes WHERE device_id = ${f.device.id}::uuid`);
+    await failWritesOn('device_volume_usage_daily');
+
+    const res = await putDisks(f, report(45));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual({ success: true, count: 2 });
+    // The inventory write committed: C: updated, D: inserted.
+    expect((await diskRowsOf(f.device.id)).map((row) => [row.mount_point, row.free_gb])).toEqual([['C:\\', 45], ['D:\\', 400]]);
+    // The recording rolled back with its savepoint, catalog insert included.
+    expect(await catalogOf(f.device.id)).toEqual([]);
+    expect(await historyOf(f.device.id)).toEqual([]);
+    const logged = errorSpy.mock.calls.map((call) => call.map(String).join(' '));
+    expect(logged.some((line) => line.includes('[DeviceVolumeHistory]'))).toBe(true);
+    // The logged message is the safe one, never the query and its parameters.
+    expect(logged.some((line) => line.includes('[DeviceVolumeHistory]') && /insert into/i.test(line))).toBe(false);
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  runDb('the request after a failed history write works normally', async () => {
+    const f = await fixture();
+    await failWritesOn('device_volume_usage_daily');
+    const failed = await putDisks(f, report(60));
+    expect(failed.status, await failed.clone().text()).toBe(200);
+    expect(await historyOf(f.device.id)).toEqual([]);
+    await clearStatementFaults();
+
+    const res = await putDisks(f, report(58));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await diskRowsOf(f.device.id)).map((row) => row.free_gb)).toEqual([58, 400]);
+    expect(await catalogOf(f.device.id)).toHaveLength(2);
+    expect(await historyOf(f.device.id)).toHaveLength(2);
   });
 });

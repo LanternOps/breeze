@@ -548,7 +548,10 @@ const HOT_ROUTE_BUDGETS: Record<string, Budget> = {
   'PUT /agents/:id/security/status': { transactions: 2, statements: 10 },
   'PUT /agents/:id/sessions': { transactions: 2, statements: 11 },
   'PUT /agents/:id/software': { transactions: 3, statements: 23 },
-  'PUT /agents/:id/disks': { transactions: 2, statements: 12 },
+  // #13090 W01b: 12 -> 14 for per-volume disk history. A steady-state report
+  // (its UTC day already recorded) adds the recording savepoint and one
+  // indexed catalog read, and writes nothing.
+  'PUT /agents/:id/disks': { transactions: 2, statements: 14 },
   'PUT /agents/:id/network': { transactions: 2, statements: 13 },
   'PUT /agents/:id/connections': { transactions: 2, statements: 11 },
   'PUT /agents/:id/registry-state': { transactions: 2, statements: 10 },
