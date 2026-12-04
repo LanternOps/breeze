@@ -146,6 +146,13 @@ func TestRankHypervStagingCandidates(t *testing.T) {
 			vmOn: "C", want: []string{"C", "D"},
 		},
 		{
+			// 160 GiB free holds 40 GiB + 102.4 GiB (10%) on a data volume but
+			// not 40 GiB + 153.6 GiB (15%) on the system volume.
+			name: "the system volume keeps its larger percentage headroom",
+			vols: []fakeStagingVolume{{name: "C", free: 160 * gib, total: tib, system: true}, {name: "D", free: 160 * gib, total: tib}},
+			want: []string{"D"},
+		},
+		{
 			name: "nothing fits",
 			vols: []fakeStagingVolume{{name: "C", free: 100 * gib, total: tib, system: true}, {name: "D", free: 100 * gib, total: tib}},
 			want: []string{},
@@ -249,8 +256,10 @@ func TestChooseDefaultHypervStaging_UnknownSizeNeverPicksSystemVolume(t *testing
 	t.Run("only the system volume: refused", func(t *testing.T) {
 		stubStagingHost(t, fakeStagingVolume{name: "C", free: 900 * gib, total: 1000 * gib, system: true})
 		_, err := chooseDefaultHypervStaging(hypervStagingNeed{Operation: "op", What: "VM export", BytesErr: sizeErr})
-		if err == nil || !strings.HasPrefix(err.Error(), hypervStagingLowToken+": ") || !strings.Contains(err.Error(), "cannot be read") {
-			t.Fatalf("err = %v, want the unknown-size system-volume refusal", err)
+		// W01's own refusal, naming the system volume.
+		want := hypervStagingLowToken + ": refusing op: its size cannot be read (Get-VHD failed) and staging is on the system volume "
+		if err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Fatalf("err = %v, want it to start with %q", err, want)
 		}
 	})
 }

@@ -458,3 +458,10 @@ func hypervSweepableDefaultDir(dir string, system bool) error {
 	}
 	return nil
 }
+
+// sweepOrphanedHypervStagingAtStartup removes the VM-sized staging dirs a
+// helper killed mid-export or mid-restore left behind (#5460), from every
+// place a run could have staged (hypervSweepBases). Returns how many.
+func sweepOrphanedHypervStagingAtStartup(configured string) int {
+	return sweepOrphanedHypervStaging(hypervSweepBases(configured), hypervOrphanMinAge, hypervOrphanLegacyMinAge)
+}
