@@ -124,6 +124,59 @@ describe('SessionPickerModal', () => {
       await waitFor(() => expect(screen.queryByTestId('session-picker-signin-screen')).not.toBeNull());
     });
 
+    describe('sign-in console row from the agent (#13072)', () => {
+      const SIGN_IN_ROW = { sessionId: 2, username: '', state: 'active', type: 'console', signInScreen: true, helperConnected: false, idleMinutes: null };
+
+      it('labels the row for desktop, keeps it selectable, and shows no duplicate fallback', async () => {
+        withSessions([SIGN_IN_ROW]);
+        const onSelect = vi.fn();
+        render(
+          <SessionPickerModal isOpen deviceId="dev-1" purpose="desktop" onSelect={onSelect} onSelectSignInScreen={vi.fn()} onClose={vi.fn()} />
+        );
+        const row = await screen.findByTestId('session-picker-row-2');
+        expect(row.textContent).toContain('Sign-in screen (console)');
+        expect((row as HTMLButtonElement).disabled).toBe(false);
+        expect(screen.queryByTestId('session-picker-signin-screen')).toBeNull();
+        expect(screen.getAllByText('Sign-in screen (console)')).toHaveLength(1);
+        fireEvent.click(row);
+        expect(onSelect).toHaveBeenCalledWith(2);
+      });
+
+      it('is not listed for script', async () => {
+        withSessions([SIGN_IN_ROW]);
+        render(<SessionPickerModal isOpen deviceId="dev-1" purpose="script" onSelect={vi.fn()} onClose={vi.fn()} />);
+        await waitFor(() => expect(screen.getByTestId('session-picker-empty')).toBeDefined());
+        expect(screen.queryByTestId('session-picker-row-2')).toBeNull();
+      });
+
+      it('replaces the session line with the hint, and script keeps ordinary rows in a mixed list', async () => {
+        const USER_ROW = { sessionId: 1, username: 'console-user', state: 'active', type: 'console', helperConnected: false, idleMinutes: 2 };
+        withSessions([SIGN_IN_ROW, USER_ROW]);
+        const { unmount } = render(
+          <SessionPickerModal isOpen deviceId="dev-1" purpose="desktop" onSelect={vi.fn()} onClose={vi.fn()} />
+        );
+        const row = await screen.findByTestId('session-picker-row-2');
+        expect(row.textContent).not.toContain('Session 2');
+        expect(screen.getByTestId('session-picker-row-1').textContent).toContain('console-user');
+        unmount();
+
+        render(<SessionPickerModal isOpen deviceId="dev-1" purpose="script" onSelect={vi.fn()} onClose={vi.fn()} />);
+        await screen.findByTestId('session-picker-row-1');
+        expect(screen.queryByTestId('session-picker-row-2')).toBeNull();
+        expect(screen.queryByTestId('session-picker-empty')).toBeNull();
+      });
+
+      it('leaves an ordinary console row with a user unchanged', async () => {
+        withSessions([{ sessionId: 1, username: 'console-user', state: 'active', type: 'console', helperConnected: false, idleMinutes: 2 }]);
+        render(
+          <SessionPickerModal isOpen deviceId="dev-1" purpose="desktop" onSelect={vi.fn()} onSelectSignInScreen={vi.fn()} onClose={vi.fn()} />
+        );
+        const row = await screen.findByTestId('session-picker-row-1');
+        expect(row.textContent).toContain('console-user');
+        expect(row.textContent).not.toContain('Sign-in screen');
+      });
+    });
+
     it('does not offer it when the caller does not wire the sign-in callback', async () => {
       withSessions([]);
       render(<SessionPickerModal isOpen deviceId="dev-1" purpose="desktop" onSelect={vi.fn()} onClose={vi.fn()} />);
