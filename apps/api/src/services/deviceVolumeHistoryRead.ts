@@ -142,13 +142,16 @@ async function readCatalog(deviceId: string, orgId: string): Promise<CatalogVolu
   }));
 }
 
-const historyColumns = {
+// A function, not a module-level object: route tests that mock `db/schema`
+// without these tables import this module (through routes/devices) and must
+// not touch them at import time.
+const historyColumns = () => ({
   volumeId: deviceVolumeUsageDaily.volumeId,
   day: deviceVolumeUsageDaily.sampleDay,
   totalBytes: deviceVolumeUsageDaily.totalBytes,
   usedBytes: deviceVolumeUsageDaily.usedBytes,
   freeBytes: deviceVolumeUsageDaily.freeBytes,
-};
+});
 
 function toRecordedDay(r: { day: unknown; totalBytes: unknown; usedBytes: unknown; freeBytes: unknown }): RecordedDay {
   return {
@@ -168,7 +171,7 @@ Promise<Map<string, RecordedDay[]>> {
   };
 
   push(await db
-    .select(historyColumns)
+    .select(historyColumns())
     .from(deviceVolumeUsageDaily)
     .where(and(
       inArray(deviceVolumeUsageDaily.volumeId, catalog.map((v) => v.id)),
@@ -181,7 +184,7 @@ Promise<Map<string, RecordedDay[]>> {
   const gone = catalog.filter((v) => v.lastRecordedOn < fromDay);
   if (gone.length > 0) {
     push(await db
-      .select(historyColumns)
+      .select(historyColumns())
       .from(deviceVolumeUsageDaily)
       .where(or(...gone.map((v) => and(
         eq(deviceVolumeUsageDaily.volumeId, v.id),
