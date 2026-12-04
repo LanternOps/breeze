@@ -334,7 +334,7 @@ const ORG_ID_COLUMN_UPDATE_REPOINT_TABLES: Readonly<Record<string, string>> = {
 
 /** BENIGN = fires on the repoint but does not obstruct it. Reason per entry. */
 const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
-  // AI-run helpdesk loop W03 (#4176, 2027-02-06-110300-ticket-link-provenance.sql):
+  // AI-run helpdesk loop W03 (#4176, 2027-02-08-100300-ticket-link-provenance.sql):
   // reads only device_id, the device-link columns and the requester columns. It
   // RAISEs only on a device_link_source change with the device unchanged or a
   // verified requester_verification written by an UPDATE, and a repoint writes

@@ -30,9 +30,9 @@
 -- File layout. This file adds the columns, the CHECKs (NOT VALID), the
 -- foreign keys (NOT VALID) and the trigger, under one short transaction that
 -- reads no existing row of tickets or contacts. The backfill is
--- 2027-02-06-110310-ticket-link-provenance-backfill.sql (row locks only), and
+-- 2027-02-08-100310-ticket-link-provenance-backfill.sql (row locks only), and
 -- every constraint is validated in
--- 2027-02-06-110320-ticket-link-provenance-validate.sql, whose scans take
+-- 2027-02-08-100320-ticket-link-provenance-validate.sql, whose scans take
 -- SHARE UPDATE EXCLUSIVE and let ticket writes continue. A NOT VALID CHECK or
 -- FK is still enforced for every row inserted or updated after this file.
 --

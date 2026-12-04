@@ -5,7 +5,7 @@
  *
  * The values are stored in `tickets.device_link_source` and
  * `tickets.requester_verification`, CHECKed in
- * `2027-02-06-110300-ticket-link-provenance.sql`.
+ * `2027-02-08-100300-ticket-link-provenance.sql`.
  */
 
 export const DEVICE_LINK_SOURCES = [

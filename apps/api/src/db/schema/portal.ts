@@ -403,7 +403,7 @@ export const tickets = pgTable('tickets', {
   // carries the full actor identity.
   mergedByUserId: uuid('merged_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   // AI-run helpdesk loop W03 (W00 C5): how device_id was chosen and how the
-  // requester was identified (2027-02-06-110300-ticket-link-provenance.sql).
+  // requester was identified (2027-02-08-100300-ticket-link-provenance.sql).
   // SQL-only: tickets_device_link_source_chk, tickets_requester_verification_chk,
   // tickets_device_link_needs_device_chk, tickets_device_link_confirmed_at_chk,
   // and the BEFORE INSERT OR UPDATE trigger breeze_tickets_link_provenance,

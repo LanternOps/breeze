@@ -1,5 +1,5 @@
 -- AI-run helpdesk loop W03 (#4176, sub-issue #12386): backfill the provenance
--- columns added by 2027-02-06-110300-ticket-link-provenance.sql.
+-- columns added by 2027-02-08-100300-ticket-link-provenance.sql.
 --
 -- A separate file so the backfill holds row locks only, not the ACCESS
 -- EXCLUSIVE locks the ALTERs in the 100300 file take on tickets and contacts.

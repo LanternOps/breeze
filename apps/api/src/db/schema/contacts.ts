@@ -66,7 +66,7 @@ export const contacts = pgTable('contacts', {
   createdBy: uuid('created_by'),
   // AI-run helpdesk loop W03 (W00 C5): how this contact was created, and a
   // one-time staff confirmation as a ticket requester
-  // (2027-02-06-110300-ticket-link-provenance.sql). Every writer passes
+  // (2027-02-08-100300-ticket-link-provenance.sql). Every writer passes
   // createdVia explicitly; the default exists only for an older API process
   // during a deploy. SQL-only: contacts_created_via_chk,
   // contacts_requester_confirmed_at_chk, and the FK
