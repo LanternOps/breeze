@@ -447,3 +447,43 @@ func TestExecHypervRestore_CancelledAfterDownloadDoesNotStartImport(t *testing.T
 	}
 	assertNoHypervStagingLeft(t, stagingBase)
 }
+
+// #13126 finding 5: the note for a staging directory that could not be
+// removed is appended to the failure's own line, which the server classifies
+// as a whole. It must not quote the removal error ("being used by another
+// process", "Access is denied"), or a stop or an ordinary export failure
+// reads as "Files could not be read". The error goes to the log.
+func TestFinishHypervStaging_CleanupNoteKeepsTheFailureCategory(t *testing.T) {
+	logs := captureLog(t)
+	fastHypervGuard(t)
+	prev := removeAllFn
+	t.Cleanup(func() { removeAllFn = prev })
+	const removeErr = "The process cannot access the file because it is being used by another process."
+	removeAllFn = func(dir string) error { return errors.New("remove " + dir + ": " + removeErr) }
+	dir := filepath.Join(t.TempDir(), "breeze-hyperv-1234567890")
+	const stopMsg = `backup stopped: the Hyper-V export of VM "Accounting VM" was cancelled; the partial export was removed`
+
+	res := fail(stopMsg)
+	finishHypervStaging(&res, dir)
+
+	if !strings.HasPrefix(res.Stderr, stopMsg) {
+		t.Fatalf("stderr %q no longer starts with the stop message", res.Stderr)
+	}
+	if !strings.Contains(res.Stderr, dir) || !strings.Contains(res.Stderr, "could not be removed yet") {
+		t.Fatalf("stderr %q does not name the staging directory left behind", res.Stderr)
+	}
+	for _, banned := range []string{removeErr, "being used by another process", "Access is denied", "\n"} {
+		if strings.Contains(res.Stderr, banned) {
+			t.Errorf("stderr %q contains %q", res.Stderr, banned)
+		}
+	}
+	if !strings.Contains(logs.String(), "being used by another process") {
+		t.Errorf("the removal error was not logged; log:\n%s", logs.String())
+	}
+
+	succeeded := ok("{}")
+	finishHypervStaging(&succeeded, dir)
+	if succeeded.Stderr != "" {
+		t.Fatalf("a successful result gained a note: %q", succeeded.Stderr)
+	}
+}

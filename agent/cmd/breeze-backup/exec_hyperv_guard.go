@@ -159,9 +159,13 @@ func appendHypervNotice(msg, notice string) string {
 }
 
 // finishHypervStaging runs stops (the guard, the heartbeat) and then removes
-// the staging directory. A directory that cannot be removed is logged and,
-// on a failed result, named in its error; the startup orphan sweep removes it
-// later.
+// the staging directory. A directory that cannot be removed is logged with
+// the error and, on a failed result, named in a note on the same line; the
+// startup orphan sweep removes it later.
+//
+// The note never quotes the removal error: the server classifies the whole
+// line, and the error's own words ("being used by another process", "Access
+// is denied") would turn a stop or an export failure into a file-access one.
 func finishHypervStaging(res *backupipc.BackupCommandResult, dir string, stops ...func()) {
 	for _, stop := range stops {
 		stop()
@@ -169,7 +173,7 @@ func finishHypervStaging(res *backupipc.BackupCommandResult, dir string, stops .
 	if err := removeHypervStagingDir(dir); err != nil {
 		slog.Warn("failed to clean up Hyper-V staging dir", "dir", dir, "error", err.Error())
 		if !res.Success {
-			res.Stderr += fmt.Sprintf(" (The staging directory could not be removed yet: %v. The helper removes it at a later start.)", err)
+			res.Stderr += fmt.Sprintf(" (The staging directory %s could not be removed yet; the agent removes it when its backup component next starts.)", dir)
 		}
 	}
 }
