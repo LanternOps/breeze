@@ -46,6 +46,7 @@ export const RETENTION_JOB_NAMES = [
   'device_command_retention',
   'device_metrics_retention',
   'device_session_retention',
+  'device_volume_usage_retention',
   'dns_security_retention',
   'edr_detection_retention',
   'event_log_retention',

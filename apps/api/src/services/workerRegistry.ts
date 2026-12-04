@@ -643,6 +643,14 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    name: 'deviceVolumeUsageRetention',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/deviceVolumeUsageRetention');
+      return { init: m.initializeDeviceVolumeUsageRetention, shutdown: m.shutdownDeviceVolumeUsageRetention };
+    },
+  },
+  {
     name: 'reliabilityRetention',
     placement: 'global',
     load: async () => {

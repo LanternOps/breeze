@@ -223,6 +223,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   DEVICE_COMMAND_QUEUE_TTL_HOURS: 'timing knob',
   DEVICE_METRICS_RETENTION_DAYS: 'data retention window',
   DEVICE_UNINSTALL_DRAIN_WINDOW_HOURS: 'timing knob',
+  DEVICE_VOLUME_USAGE_RETENTION_DAYS: 'data retention window',
   // DEV_*
   DEV_PUSH_ENABLED: 'developer agent push toggle',
   DEV_PUSH_WORK_DIR: 'filesystem path',

@@ -85,6 +85,9 @@ export const JOB_SCHEDULES = {
   'process-sample-retention': '23 0 * * *',
   'service-process-check-retention': '43 0 * * *',
   'vulnerability-accept-expiry': '3 1 * * *',
+  // Disk space over time (#13090): per-volume daily history past
+  // DEVICE_VOLUME_USAGE_RETENTION_DAYS. Always enforces.
+  'device-volume-usage-retention': '53 1 * * *',
   'reliability-scoring': '8 2 * * *',
   'backup-readiness-score': '18 2 * * *',
   'oauth-cleanup': '8 3 * * *',
