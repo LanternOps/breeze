@@ -420,7 +420,7 @@ As shipped (#13177): an open `disk_runway` alert's message and its context `comp
 - W10 (#13174, PR #13211): partial index `device_volumes_org_gathering_idx` on `device_volumes (org_id) WHERE forecast_state = 'insufficient_history'` for the "still gathering history" count (migration `2027-02-07-100000-device-volumes-gathering-idx.sql`).
 - W11 (#13175, PR #13206): one size formatter (`packages/shared/src/utils/storageFormat.ts`) for the Storage card, the runway list and the report; two decimals from 1 TB, a thousands separator from 1,000 GB, one month length (`DAYS_PER_MONTH = 30.4375`) for every pace figure.
 - W12 (#13176, PR #13182): the help button opens the Disk Space Over Time page from Analytics → Capacity and from a device's Storage card.
-- W13 (#13177, PR #13212): an open `disk_runway` alert's message is rewritten in place each night with the latest forecast; the title never changes, nothing outbound.
+- W13 (#13177, PR #13212): an open `disk_runway` alert's message is rewritten in place each night its volume still fires or holds with a projected date; the title never changes, nothing outbound.
 - W14 (#13178, PR #13210): mount points and device, organization and site names in `get_device_details` and `query_analytics` storage runway answers are registered in the AI tool raw-text registry.
 - W15 (#13179, PR #13207): a Generate preview panel on the Hardware Lifecycle report's edit page shows the report, Storage section included, for the sites the signed-in user can see.
 - W16 (#13180): this docs and release-notes wave.

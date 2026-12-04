@@ -80,7 +80,7 @@ A few kinds have units or evidence rules worth knowing:
   says it will fill within **Projected to fill within (days)**: 1 to 365, default 30,
   severity Medium. It fires only for a steady upward trend built from recorded days,
   never for a forecast that rests on estimated history, and opens one alert per drive.
-  A disk runway alert's message follows the nightly forecast while it is open; its title does not change.
+  While its drive is still projected to fill inside the window, a disk runway alert's message follows the nightly forecast; its title does not change.
   It recovers when the projected date moves more than N + 7 days out or the drive stops
   filling; the alert then closes only if auto-resolve is on, which the editor turns on
   for a new monitor of this kind (the API and the AI assistant leave it to inherit).

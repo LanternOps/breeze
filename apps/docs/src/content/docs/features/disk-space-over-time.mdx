@@ -130,7 +130,7 @@ The **Disk projected to fill** monitor raises an alert when a drive's forecast s
 5. Save and attach the monitor to a configuration policy.
 </Steps>
 
-An alert is titled "_drive_ on _device_ is projected to fill within _N_ days", for example "D: on SRV-FILE01 is projected to fill within 30 days". Its message reads "_monitor name_: as of _day_, _drive_ on _device_ is projected to fill around _date_ (alert window _N_ days)". Both dates are UTC days written `YYYY-MM-DD`. The title names the window, not a countdown, so it stays true while the alert is open, and it is written once. The message is updated each night with the latest forecast, so its _day_ and _date_ stay current; see [Known limits](#known-limits).
+An alert is titled "_drive_ on _device_ is projected to fill within _N_ days", for example "D: on SRV-FILE01 is projected to fill within 30 days". Its message reads "_monitor name_: as of _day_, _drive_ on _device_ is projected to fill around _date_ (alert window _N_ days)". Both dates are UTC days written `YYYY-MM-DD`. The title names the window, not a countdown, so it stays true while the alert is open, and it is written once. While the drive is still projected to fill inside the alert window, the message is updated each night with the latest forecast, so its _day_ and _date_ stay current; see [Known limits](#known-limits).
 
 ### When it fires and closes
 
@@ -165,7 +165,7 @@ A recovered alert closes only when the monitor's auto-resolve is on. A forecast 
 - **Mac volumes in one APFS container show one forecast.** ZFS datasets in one pool are not grouped and may each show a forecast.
 - **The daily value is the first report of the UTC day**, so a spike that recovers the same day is not seen.
 - **A stored forecast can be older than last night.** If the nightly computation fails for a drive, that drive keeps its previous forecast and the Storage runway list shows "as of _date_". The device's Storage card always computes its forecast when you open it.
-- **An open alert's message is updated each night.** The title is written once. The message is updated each night with the latest forecast, with no new alert and no notification. A Partner API client that polls alerts sees each open `disk_runway` alert as changed once a day.
+- **An open alert's message is updated each night.** The title is written once. While the drive is still projected to fill inside the alert window, the message is updated each night with the latest forecast, with no new alert and no notification. An alert left open after its drive recovered (auto-resolve off) keeps its last message. A Partner API client that polls alerts sees each alert that is still updating as changed once a day.
 - **The policy Monitors tab cannot change the number of days.** Its override field does not apply to this monitor. Create a second monitor with a different number of days instead.
 - **Detaching the monitor leaves an open alert open.** Resolve it by hand. It is still retired if the drive's forecast goes away.
 - **The API and the AI assistant do not turn auto-resolve on.** A monitor they create without a value inherits auto-resolve from the organization, partner or built-in default (off).
