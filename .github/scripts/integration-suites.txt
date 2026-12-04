@@ -364,6 +364,9 @@ suite portal sources apps/api/src/services/ticketEvents.ts
 suite portal sources apps/api/src/routes/orgCustomerDomains.ts
 suite portal sources apps/api/src/services/ticketConfigService.ts
 suite portal sources apps/api/src/services/ticketMerge/index.ts
+suite portal sources apps/api/src/services/aiAgents/runService.ts
+suite portal sources apps/api/src/services/aiAgents/ticketHelpdeskSubscriber.ts
+suite portal sources apps/api/src/services/ticketService.ts
 
 # ── quote ──
 suite quote tests apps/api/src/__tests__/integration/quote[!a-z0-9]*
