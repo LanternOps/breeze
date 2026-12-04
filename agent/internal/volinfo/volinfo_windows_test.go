@@ -41,3 +41,40 @@ func TestIsSystemVolume_SystemDriveTrueOtherFalse(t *testing.T) {
 		t.Fatal(`IsSystemVolume("Q:\\") = true, want false`)
 	}
 }
+
+func systemRoot(t *testing.T) string {
+	t.Helper()
+	windir := os.Getenv("WINDIR")
+	if windir == "" {
+		windir = `C:\Windows`
+	}
+	root, err := VolumeRoot(windir)
+	if err != nil {
+		t.Fatalf("VolumeRoot(%s): %v", windir, err)
+	}
+	return root
+}
+
+func TestIsFixedDrive_SystemDriveIsFixed(t *testing.T) {
+	root := systemRoot(t)
+	if !IsFixedDrive(root) {
+		t.Fatalf("IsFixedDrive(%q) = false, want true", root)
+	}
+	if !IsFixedDrive(strings.TrimSuffix(root, `\`)) {
+		t.Fatalf("IsFixedDrive(%q) = false, want true for the bare drive", strings.TrimSuffix(root, `\`))
+	}
+}
+
+func TestFixedMounts_IncludesTheSystemDrive(t *testing.T) {
+	root := systemRoot(t)
+	mounts, err := FixedMounts()
+	if err != nil {
+		t.Fatalf("FixedMounts: %v", err)
+	}
+	for _, m := range mounts {
+		if strings.EqualFold(strings.TrimSuffix(m, `\`), strings.TrimSuffix(root, `\`)) {
+			return
+		}
+	}
+	t.Fatalf("FixedMounts = %v, want it to include the system drive %q", mounts, root)
+}
