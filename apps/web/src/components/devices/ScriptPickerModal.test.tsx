@@ -812,6 +812,44 @@ describe('ScriptPickerModal saved Run As (#13076)', () => {
     expect(onSelect.mock.calls[0][3]).toBe(5);
   });
 
+  it.each([
+    ['system', 'User Params'],
+    ['user', 'System Params'],
+  ])('carries an explicit list-step %s into the parameter step for %s', async (choice, name) => {
+    const { onSelect } = renderDevicePicker();
+    await waitFor(() => expect(screen.getByText(name)).toBeDefined());
+    fireEvent.change(screen.getByTestId('script-run-as'), { target: { value: choice } });
+    await pick(name);
+    expect(paramRunAs().value).toBe(choice);
+
+    fireEvent.click(screen.getByText('Run Script'));
+    expect(onSelect.mock.calls[0][1]).toBe(choice);
+  });
+
+  it.each(['User Quick', 'System Quick'])(
+    'sends a session chosen with an explicit list-step Logged-in user on the quick-run of %s',
+    async (name) => {
+      const { onSelect } = renderDevicePicker();
+      await waitFor(() => expect(screen.getByText(name)).toBeDefined());
+      fireEvent.change(screen.getByTestId('script-run-as'), { target: { value: 'user' } });
+      await waitFor(() => expect(screen.getByText(/bob/)).toBeDefined());
+      fireEvent.change(screen.getByTestId('script-session-target'), { target: { value: '5' } });
+
+      await pick(name);
+      expect(onSelect.mock.calls[0][1]).toBe('user');
+      expect(onSelect.mock.calls[0][3]).toBe(5);
+    }
+  );
+
+  it('drops the secrets warning once a saved user-context script is overridden to System', async () => {
+    renderDevicePicker();
+    await pick('User Secret');
+    await waitFor(() => expect(screen.getByTestId('script-picker-secrets-require-system')).toBeDefined());
+
+    fireEvent.change(paramRunAs(), { target: { value: 'system' } });
+    expect(screen.queryByTestId('script-picker-secrets-require-system')).toBeNull();
+  });
+
   it('does not carry a session chosen for one script into a different script', async () => {
     const { onSelect } = renderDevicePicker();
     await pick('User Params');

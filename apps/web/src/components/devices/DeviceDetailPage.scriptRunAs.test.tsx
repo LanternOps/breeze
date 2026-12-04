@@ -40,6 +40,10 @@ const DEVICE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const SCRIPTS = [
   { id: 'script-user', name: 'Whoami As User', language: 'bash', category: 'General', osTypes: ['linux'], runAs: 'user' },
   { id: 'script-system', name: 'Whoami As System', language: 'bash', category: 'General', osTypes: ['linux'], runAs: 'system' },
+  {
+    id: 'script-user-params', name: 'Greet As User', language: 'bash', category: 'General', osTypes: ['linux'], runAs: 'user',
+    parameters: [{ name: 'message', type: 'string', required: false, defaultValue: 'hi' }],
+  },
 ];
 
 const json = (payload: unknown) => new Response(JSON.stringify(payload), { status: 200 });
@@ -80,5 +84,21 @@ describe('DeviceDetailPage Run Script starts from the saved Run As (#13076)', ()
     expect(submittedScriptId).toBe(scriptId);
     expect(deviceIds).toEqual([DEVICE_ID]);
     expect(runAs).toBe(expected);
+  });
+
+  it('submits a saved user-context script with parameters as the user from the parameter step', async () => {
+    render(<DeviceDetailPage deviceId={DEVICE_ID} />);
+    fireEvent.click(await screen.findByText('Run Script'));
+    fireEvent.click(await screen.findByText('Greet As User'));
+    // The picker's own Run button on its parameter step (the page's stubbed
+    // "Run Script" trigger is the first match).
+    const runButtons = await screen.findAllByRole('button', { name: 'Run Script' });
+    fireEvent.click(runButtons[runButtons.length - 1]);
+
+    await waitFor(() => expect(vi.mocked(executeScript)).toHaveBeenCalledTimes(1));
+    const [submittedScriptId, , parameters, runAs] = vi.mocked(executeScript).mock.calls[0];
+    expect(submittedScriptId).toBe('script-user-params');
+    expect(parameters).toEqual({ message: 'hi' });
+    expect(runAs).toBe('user');
   });
 });
