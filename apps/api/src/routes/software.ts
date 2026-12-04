@@ -1174,12 +1174,23 @@ softwareRoutes.post(
     z.object({
       softwareId: z.string().guid(),
       version: z.string().min(1).max(64),
+      // #13152: strict, so a target key this route does not resolve is refused
+      // rather than stripped and silently ignored. There is no siteIds: the
+      // shared software target resolver has no sites target
+      // (resolveSoftwareTargetDeviceIds refuses one as not implemented).
       targets: z
-        .object({
-          deviceIds: z.array(z.string().guid()).max(1000).optional(),
-          siteIds: z.array(z.string().guid()).max(100).optional(),
-          deviceGroupIds: z.array(z.string().guid()).max(100).optional(),
-        })
+        .strictObject(
+          {
+            deviceIds: z.array(z.string().guid()).max(1000).optional(),
+            deviceGroupIds: z.array(z.string().guid()).max(100).optional(),
+          },
+          {
+            error: (issue) =>
+              issue.code === 'unrecognized_keys'
+                ? `${issue.keys.join(', ')} not supported — this endpoint targets deviceIds and deviceGroupIds only`
+                : undefined,
+          },
+        )
         .optional(),
       configuration: z
         .object({
