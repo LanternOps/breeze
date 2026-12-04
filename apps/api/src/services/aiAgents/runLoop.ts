@@ -260,7 +260,7 @@ import {
   finalizeResearch,
   finalizeNarrative,
   finalizeSweep,
-  finalizeTicketTriage,
+  finalizeTicketTriage, finalizeTicketWork,
   finalizeVerdict,
 } from './runFinalizers';
 import type {
@@ -3828,6 +3828,9 @@ export async function executeAgentRun(runId: string): Promise<void> {
     // proposals. Before the awaiting_approval decision for the same reason as
     // triage: a proposal it turns into a pending intent must be counted.
     const assessmentErrorCode = await finalizeAssessment(ctx, result);
+    // AI-run helpdesk loop W04 (#4176) — ninth: the findings' evidence check
+    // (no DB; the note is the finish hook's).
+    const ticketWorkErrorCode = await finalizeTicketWork(ctx, result);
     // Wisp W07 — hand the recorded `request_specialist` calls to the
     // coordinator, before `finishRun` serializes the outcome it writes
     // `specialistResults` into. Lazy so non-assessment runs never load the
@@ -3941,7 +3944,7 @@ export async function executeAgentRun(runId: string): Promise<void> {
       ctx,
       classifyIntentAwaitingApproval(intentIds, result.decidedIntentIds) ? 'awaiting_approval' : 'completed',
       verdictErrorCode ?? sweepErrorCode ?? narrativeErrorCode ?? ticketTriageErrorCode ?? fleetDesignErrorCode
-        ?? patchPlanErrorCode ?? researchErrorCode ?? assessmentErrorCode,
+        ?? patchPlanErrorCode ?? researchErrorCode ?? assessmentErrorCode ?? ticketWorkErrorCode,
       result,
     );
   } catch (error) {
@@ -4344,6 +4347,25 @@ async function finishRun(
       });
       captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
         op: 'wisp.specialistResult.finishRun', runId: ctx.run.id,
+      });
+    }
+  }
+
+  // AI-run helpdesk loop W04 (#4176): a ticket_work run writes its private
+  // findings note on the ticket — after the final status is committed, for
+  // every status finishRun writes (a run that ended without findings gets a
+  // fixed note saying so), and never allowed to change it. Admission is
+  // re-checked first; a refusal writes a fixed withheld note instead. Lazy,
+  // like the posts above. Limit: a run the stall reaper fails, or one a person
+  // stops, does not pass through here and gets no findings note.
+  if (isTicketWorkProfile(ctx.run)) {
+    try {
+      const { postTicketWorkFindingsNote } = await import('./ticketWorkNotes');
+      await runOutsideDbContext(() => postTicketWorkFindingsNote(ctx.run.id));
+    } catch (error) {
+      console.error('[aiAgentRunLoop] ticket_work findings note failed', { runId: ctx.run.id, error });
+      captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
+        op: 'aiAgents.ticketWorkNotes.findings', runId: ctx.run.id,
       });
     }
   }

@@ -209,7 +209,8 @@ function inSystemScope<T>(fn: () => Promise<T>): Promise<T> {
 /**
  * W00 C6. Loads the facts and returns `decideTicketWorkAdmission(facts)`.
  * Called at admission, before each card executes and before write-back; a
- * re-check passes `runId` (excluded from both run counts) and must compare the
+ * re-check passes `runId`, which skips the run counts entirely (W04: capacity
+ * is checked at admission, under the per-ticket lock), and must compare the
  * returned `deviceId` with the device frozen on the run (W04 owns that).
  * `attestedBy` is the session user of a Diagnose press; a re-check passes none,
  * so the press must first persist the attestation through confirmTicketDevice.
@@ -317,8 +318,15 @@ export async function resolveTicketWorkAdmission(input: {
       facts.attestorValid = attestor !== undefined;
     }
 
-    const [counts] = await ticketWorkRunCountQuery(orgId, ticketId, input.runId);
-    facts.runs = { active: Number(counts?.active ?? 0), total: Number(counts?.total ?? 0) };
+    // Capacity is an admission-time question only (#4176 W04). A re-check
+    // (`runId` given: before a card releases, before a note is written) asks
+    // whether the ticket still admits THIS run on its device. Counting other
+    // runs there would refuse run A's approved card with `run_active` while a
+    // later run B is diagnosing the same ticket.
+    if (input.runId === undefined) {
+      const [counts] = await ticketWorkRunCountQuery(orgId, ticketId);
+      facts.runs = { active: Number(counts?.active ?? 0), total: Number(counts?.total ?? 0) };
+    }
 
     return decideTicketWorkAdmission(facts);
   });

@@ -605,6 +605,9 @@ const specialistResultMock = vi.hoisted(() => ({ postSpecialistStepOutcome: vi.f
 vi.mock('../services/wisp/specialistResult', () => specialistResultMock);
 const settlementMock = vi.hoisted(() => ({ settleApprovalParkedRunForIntent: vi.fn(async () => false) }));
 vi.mock('../services/aiAgents/runApprovalSettlement', () => settlementMock);
+// #4176 W04: the ticket_work result note after a final step.
+const ticketWorkNotesMock = vi.hoisted(() => ({ postTicketWorkResultNote: vi.fn(async () => ({ posted: false, reason: 'not_ticket_work' })) }));
+vi.mock('../services/aiAgents/ticketWorkNotes', () => ticketWorkNotesMock);
 vi.mock('../services/wisp/releaseCeiling', () => ({
   checkWispCeilingForRelease: wispReleaseMock.checkWispCeilingForRelease,
 }));
@@ -5367,6 +5370,31 @@ describe('processIntentReleaseJob', () => {
     await processIntentReleaseJob({ intentId: 'intent-1', eventType });
     dbState.selectActionIntentsResults.length = 0;
     expect(settlementMock.settleApprovalParkedRunForIntent).not.toHaveBeenCalled();
+  });
+
+  it.each(['intent_completed', 'intent_failed', 'intent_rejected', 'intent_expired', 'intent_cancelled'])(
+    '#4176 W04: %s hands the intent to the ticket_work result note',
+    async (eventType) => {
+      dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'rejected' }]);
+      await processIntentReleaseJob({ intentId: 'intent-1', eventType });
+      dbState.selectActionIntentsResults.length = 0;
+      expect(ticketWorkNotesMock.postTicketWorkResultNote).toHaveBeenCalledWith('intent-1');
+    },
+  );
+
+  it('#4176 W04: a non-final event writes no result note', async () => {
+    dbState.selectActionIntentsResults.push([FOUR_EYES_INTENT]);
+    await processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_created' });
+    dbState.selectActionIntentsResults.length = 0;
+    expect(ticketWorkNotesMock.postTicketWorkResultNote).not.toHaveBeenCalled();
+  });
+
+  it('#4176 W04: a failing result note is reported and never fails the job', async () => {
+    dbState.selectActionIntentsResults.push([{ ...FOUR_EYES_INTENT, status: 'rejected' }]);
+    ticketWorkNotesMock.postTicketWorkResultNote.mockRejectedValueOnce(new Error('note boom'));
+    await expect(processIntentReleaseJob({ intentId: 'intent-1', eventType: 'intent_rejected' })).resolves.toEqual({ released: false });
+    expect(sentryMock.captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'note boom' }), undefined,
+      expect.objectContaining({ op: 'aiAgents.ticketWorkNotes.result', intentId: 'intent-1' }));
   });
 
   it('#11965: a failing settlement is reported and never fails the job or skips the requester notification', async () => {

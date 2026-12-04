@@ -26,7 +26,7 @@ import { detachHumanWorkLinksForTicket } from './aiOperator/humanWorkService';
 import { ServiceManagementOffError, assertTicketCreationAllowed } from './serviceManagement';
 import { isEligibleTicketRecipient } from './ticketPush';
 import type { AiDraftOutboxClaim } from './aiTimeEntryProposal';
-import type { AddinTicketSummary, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
+import type { AddinTicketSummary, AiNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
 import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -3073,11 +3073,7 @@ function isUniqueViolation(err: unknown): boolean {
  * `originPrincipalKind !== 'user'` (`ticketHelpdeskSubscriber.ts`), which
  * this row satisfies by construction.
  *
- * Idempotent per run via `ticket_comments_one_ai_note_per_run_uq` (partial
- * unique on `agent_run_id` WHERE `agent_run_id IS NOT NULL AND
- * origin_principal_kind = 'ai_agent'`): a retry after a partial failure (the
- * caller observed an error but the insert actually committed) returns the
- * EXISTING row rather than erroring or duplicating the note.
+ * A delegate of `addAiTicketNote` with purpose `triage` (#4176 W04).
  */
 export async function addAiTriageNote(
   ticketId: string,
@@ -3089,6 +3085,38 @@ export async function addAiTriageNote(
   // the RUN is `agent_run_id`. Null when the caller only knows the run.
   agentId: string | null = null
 ): Promise<{ comment: { id: string } }> {
+  const { comment } = await addAiTicketNote({ ticketId, runId, orgId, content, purpose: 'triage', agentName, agentId });
+  return { comment };
+}
+
+/**
+ * The one writer of AI-authored internal ticket notes (#4176 W04, W00 C7),
+ * keyed per (run, purpose): a ticket_work run's `findings` and `result`
+ * notes sit beside its ticket's `triage` note.
+ *
+ * Idempotent per (run, purpose) via
+ * `ticket_comments_one_ai_note_per_run_purpose_uq` (partial unique on
+ * `(agent_run_id, COALESCE(ai_note_purpose, 'triage'))` WHERE `agent_run_id IS
+ * NOT NULL AND origin_principal_kind = 'ai_agent'`): a retry after a partial
+ * failure (the caller observed an error but the insert actually committed)
+ * returns the EXISTING row for the same purpose, with `created: false`. A
+ * legacy AI note with no purpose counts as `triage`.
+ *
+ * Must run inside a transaction (request or system context): the ticket row
+ * lock below needs one.
+ */
+export async function addAiTicketNote(input: {
+  ticketId: string;
+  runId: string;
+  orgId: string;
+  content: string;
+  purpose: AiNotePurpose;
+  agentName?: string;
+  agentId?: string | null;
+}): Promise<{ comment: { id: string }; created: boolean }> {
+  const { ticketId, runId, orgId, content, purpose } = input;
+  const agentName = input.agentName ?? 'AI Agent';
+  const agentId = input.agentId ?? null;
   const ticket = await getTicketOrThrow(ticketId);
   if (ticket.orgId !== orgId) {
     throw new TicketServiceError('Ticket not found', 404);
@@ -3122,10 +3150,11 @@ export async function addAiTriageNote(
       isPublic: false,
       originPrincipalKind: 'ai_agent',
       originPrincipalId: agentId,
-      agentRunId: runId
+      agentRunId: runId,
+      aiNotePurpose: purpose
     }).returning({ id: ticketComments.id, originPrincipalKind: ticketComments.originPrincipalKind, originPrincipalId: ticketComments.originPrincipalId }));
     const comment = inserted[0];
-    if (!comment) throw new TicketServiceError('Failed to add AI triage note', 500);
+    if (!comment) throw new TicketServiceError('Failed to add AI note', 500);
 
     // #4209 (W03) review: the audit write is FIRST among the post-insert side
     // effects, deliberately. Once the savepoint above commits, the comment row
@@ -3154,7 +3183,7 @@ export async function addAiTriageNote(
       action: 'ticket.comment',
       resourceType: 'ticket',
       resourceId: ticketId,
-      details: { commentId: comment.id, agentRunId: runId, isInternal: true, isPublic: false },
+      details: { commentId: comment.id, agentRunId: runId, aiNotePurpose: purpose, isInternal: true, isPublic: false },
       result: 'success',
       initiatedBy: 'ai'
     });
@@ -3167,18 +3196,24 @@ export async function addAiTriageNote(
       actorUserId: null,
       payload: { commentId: comment.id, isPublic: false }
     });
-    await writeTicketOutbox(ticket.orgId, ticketId, 'ticket.commented', { commentId: comment.id, isPublic: false, originPrincipalKind: comment.originPrincipalKind, originPrincipalId: comment.originPrincipalId });
+    await writeTicketOutbox(ticket.orgId, ticketId, 'ticket.commented', { commentId: comment.id, isPublic: false, originPrincipalKind: comment.originPrincipalKind, originPrincipalId: comment.originPrincipalId, aiNotePurpose: purpose });
 
-    return { comment };
+    return { comment, created: true };
   } catch (err) {
     if (isUniqueViolation(err)) {
+      // The same (run, purpose) key the unique index is on: a retried
+      // findings write must get the findings row back, never the triage row.
       const existing = await db
         .select({ id: ticketComments.id, originPrincipalKind: ticketComments.originPrincipalKind, originPrincipalId: ticketComments.originPrincipalId })
         .from(ticketComments)
-        .where(and(eq(ticketComments.agentRunId, runId), eq(ticketComments.originPrincipalKind, 'ai_agent')))
+        .where(and(
+          eq(ticketComments.agentRunId, runId),
+          eq(ticketComments.originPrincipalKind, 'ai_agent'),
+          sql`coalesce(${ticketComments.aiNotePurpose}, 'triage') = ${purpose}`,
+        ))
         .limit(1);
       const row = existing[0];
-      if (row) return { comment: row };
+      if (row) return { comment: row, created: false };
     }
     throw err;
   }
@@ -4573,7 +4608,7 @@ export async function moveTicketOrg(
     // and that (not agent_run_id) is what the helpdesk loop guard keys on when
     // it refuses to re-admit non-user content, so severing here cannot open a
     // feedback loop. Nulling also drops the row out of the partial unique index
-    // ticket_comments_one_ai_note_per_run_uq, whose predicate requires
+    // ticket_comments_one_ai_note_per_run_purpose_uq, whose predicate requires
     // agent_run_id IS NOT NULL, so it can never collide.
     //
     // Scope note: the DEVICE axis has this same reverse-pointer gap — a device

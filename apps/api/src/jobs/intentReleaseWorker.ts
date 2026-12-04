@@ -2857,6 +2857,7 @@ export async function processIntentReleaseJob(data: IntentReleaseJobData): Promi
   // troubleshooting run is a Wisp specialist) settles a run this misses.
   if (INTENT_FINAL_EVENTS.has(data.eventType)) {
     await settleRunAfterFinalStep(data.intentId);
+    await postTicketWorkResultAfterFinalStep(data.intentId);
   }
 
   if (
@@ -3094,6 +3095,27 @@ async function settleRunAfterFinalStep(intentId: string): Promise<void> {
     console.error(`[IntentReleaseWorker] settling the run of intent ${intentId} failed; the grant reconciler's sweep retries it:`, err);
     captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
       op: 'aiAgents.approvalSettlement.release', intentId,
+    });
+  }
+}
+
+/**
+ * AI-run helpdesk loop W04 (#4176): a ticket_work run's result note, once its
+ * last card is final. Every writer that finalises a step writes this outbox
+ * event in the same transaction, so this runs after the step committed; a
+ * no-op for every other intent and while any of the run's cards is open.
+ * Best effort, never allowed to fail the job (the card already settled); the
+ * note's (run, purpose) key makes a redelivered job a no-op. Lazy, like the
+ * settle above.
+ */
+async function postTicketWorkResultAfterFinalStep(intentId: string): Promise<void> {
+  try {
+    const { postTicketWorkResultNote } = await import('../services/aiAgents/ticketWorkNotes');
+    await runOutsideDbContext(() => postTicketWorkResultNote(intentId));
+  } catch (err) {
+    console.error(`[IntentReleaseWorker] ticket_work result note for intent ${intentId} failed:`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+      op: 'aiAgents.ticketWorkNotes.result', intentId,
     });
   }
 }

@@ -41,6 +41,7 @@ import { persistSweepFindings } from './sweepFindings';
 import { isSweepProfile } from './sweepProfile';
 import { persistTicketTriage } from './ticketTriageFindings';
 import { isTriageProfile } from './triageProfile';
+import { applyFindingsEvidence, isTicketWorkProfile } from './ticketWorkProfile';
 import { isVerdictProfile } from './verdictProfile';
 import type { LoopResult, RunContext } from './runLoopTypes';
 
@@ -622,6 +623,28 @@ export async function finalizeTicketTriage(ctx: RunContext, result: LoopResult):
     console.error('[aiAgentRunLoop] failed to persist the ticket-triage proposal', { runId: ctx.run.id, error });
     return 'ticket_triage_persist_failed';
   }
+}
+
+/**
+ * AI-run helpdesk loop W04 (#4176) — a ticket_work run must end with its
+ * findings (`ticket_findings_missing` otherwise; its note then says it ended
+ * without findings). An `observed` claim whose evidence tool this run never
+ * called successfully is downgraded to `inferred`, in place, before
+ * `finishRun` serializes the outcome. No DB: the note is written by the
+ * finish hook once the final status has committed (ticketWorkNotes.ts).
+ */
+export async function finalizeTicketWork(ctx: RunContext, result: LoopResult): Promise<string | null> {
+  if (!isTicketWorkProfile(ctx.run)) return null;
+  const findings = result.outcome.ticketWorkFindings;
+  if (!findings) return 'ticket_findings_missing';
+  const checked = applyFindingsEvidence(findings, result.outcome.ticketWorkReadTools ?? []);
+  result.outcome.ticketWorkFindings = checked.findings;
+  if (checked.downgraded > 0) {
+    console.warn('[aiAgentRunLoop] ticket_work findings: observed claims without a matching read were marked inferred', {
+      runId: ctx.run.id, downgraded: checked.downgraded,
+    });
+  }
+  return null;
 }
 
 /** IMPORTANT 4 helper — see `finalizeVerdict`. System-scoped: this runs from
