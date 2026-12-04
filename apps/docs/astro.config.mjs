@@ -134,6 +134,7 @@ export default defineConfig({
                 { slug: 'features/workload-inventory' },
                 { slug: 'features/time-sync' },
                 { slug: 'features/performance-metrics' },
+                { slug: 'features/disk-space-over-time' },
                 { slug: 'features/network-connections' },
                 { slug: 'features/snmp' },
                 { slug: 'features/printer-supplies' },
