@@ -2868,15 +2868,18 @@ export async function addTicketComment(
   // W06 (#4176): an AI-origin public comment is a reply, and a reply consumes
   // exactly one approved ticket_ai_reply intent. Refused before any write.
   const replyIntentId = input.replyIntentId ?? null;
+  // The TicketActor discriminant (who authors the comment), not an
+  // AuthContext principal branch.
+  const aiAuthor = actor.kind === 'ai_agent' ? actor : null;
   if (replyIntentId !== null) {
-    if (!(actor.kind === 'ai_agent' && actor.runId && input.isPublic && !importMode && attachmentIds.length === 0)) {
+    if (!(aiAuthor?.runId && input.isPublic && !importMode && attachmentIds.length === 0)) {
       throw new TicketServiceError(
         'A reply intent is accepted only on a public AI reply written by its run, with no attachments',
         400,
         'REPLY_INTENT_NOT_ALLOWED'
       );
     }
-  } else if (actor.kind === 'ai_agent' && input.isPublic) {
+  } else if (aiAuthor && input.isPublic) {
     throw new TicketServiceError('A public AI comment needs an approved reply intent', 400, 'REPLY_INTENT_REQUIRED');
   }
   const importedAttachments = importMode ? imported?.attachments ?? [] : [];
@@ -2924,8 +2927,8 @@ export async function addTicketComment(
       // agent_run_id also falls under ticket_comments_one_ai_note_per_run_uq
       // (one AI-origin row per run) until W04/W07's per-purpose index and
       // ai_note_purpose = 'reply' (W00 C7) give a reply its own slot.
-      ...(replyIntentId !== null && actor.kind === 'ai_agent'
-        ? { replyIntentId, agentRunId: actor.runId }
+      ...(replyIntentId !== null && aiAuthor
+        ? { replyIntentId, agentRunId: aiAuthor.runId }
         : {}),
       ...(importMode && imported
         ? {
