@@ -312,6 +312,13 @@
         "run": "Generar vista previa",
         "title": "Vista previa"
       },
+      "lifecyclePreview": {
+        "title": "Vista previa",
+        "description": "Genera el informe de ciclo de vida actual, con la sección de almacenamiento, usando las opciones anteriores. Solo se ejecuta cuando lo pides.",
+        "run": "Generar vista previa",
+        "error": "No se pudo generar la vista previa.",
+        "empty": "Ninguna computadora ni otro equipo coincide con este informe."
+      },
       "description": "Actualice la configuración de \"{{name}}\".",
       "errors": {
         "fetchReport": "No se pudo recuperar el informe",

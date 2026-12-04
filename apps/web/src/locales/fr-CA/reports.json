@@ -312,6 +312,13 @@
         "run": "Générer l'aperçu",
         "title": "Aperçu"
       },
+      "lifecyclePreview": {
+        "title": "Aperçu",
+        "description": "Génère le rapport de cycle de vie actuel, avec la section Stockage, selon les options ci-dessus. Il ne s’exécute que sur demande.",
+        "run": "Générer l’aperçu",
+        "error": "Impossible de générer l’aperçu.",
+        "empty": "Aucun ordinateur ni autre équipement ne correspond à ce rapport."
+      },
       "description": "Mettre à jour la configuration pour « {{name}} ».",
       "errors": {
         "fetchReport": "Impossible de récupérer le rapport",
