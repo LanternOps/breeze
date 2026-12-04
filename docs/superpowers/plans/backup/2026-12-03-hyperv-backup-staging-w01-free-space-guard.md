@@ -153,6 +153,14 @@ status: drafted
 
 ### Task 4: Cancellable Export-VM, VMMS job stop, VM restart after abort
 
+**Lab check result (2026-12-03, Windows 11 Pro 25H2 host, powered-off 39 GiB VM exported to a data volume). The lab check step of this task is done; build on these facts:**
+
+- Killing the `powershell.exe` client does **not** stop the export. The `Msvm_ConcreteJob` stayed in `JobState` 4 (running) and `PercentComplete` went from 31 to 62 after the kill.
+- The export job is `Caption` "Exporting", **`JobType` 62**, `Cancellable` true.
+- `RequestStateChange(RequestedState = 4)` on that job returned 4096 (accepted, asynchronous). Within 10 seconds the job was gone and **the service had deleted its own partial export files**. The staging directory was then removable on the first attempt.
+- `Export-VM` **allocates each virtual disk at full size at the start** (the 39.1 GiB file existed at full length within 20 seconds, at 31% complete). Free space on the staging volume therefore drops by the whole export almost at once, not gradually. The preflight is the primary protection; the live guard catches a low volume within one sample and protects against other writers.
+- Not yet checked: a running VM (application-consistent mode), and a crash-consistent run where the VM was saved first.
+
 **Files:**
 - Modify: `agent/internal/backup/hyperv/vmselect.go:105-154` (`exportVMWith`)
 - Create: `agent/internal/backup/hyperv/export_cancel.go` (no build tag: `buildStopVMExportScript`, constants)
