@@ -180,6 +180,54 @@ describe('issuer forms set up the browser binding before their first POST (#1308
     expect(paths()).toEqual([BOOTSTRAP_PATH, LOGIN_PATH, LOGIN_PATH, LOGIN_PATH]);
   });
 
+  it('two submits at once (double click) share one bootstrap', async () => {
+    let releaseBootstrap: (r: Response) => void = () => {};
+    const { paths } = stubFetch({
+      [BOOTSTRAP_PATH]: () => new Promise<Response>((resolve) => { releaseBootstrap = resolve; }),
+      [LOGIN_PATH]: [async () => loginOk(), async () => loginOk()],
+    });
+
+    const first = apiLogin('user@example.com', 'correct-password');
+    const second = apiLogin('user@example.com', 'correct-password');
+    releaseBootstrap(response(null, 204));
+    await Promise.all([first, second]);
+
+    expect(paths()).toEqual([BOOTSTRAP_PATH, LOGIN_PATH, LOGIN_PATH]);
+  });
+
+  it('remembers a timed-out bootstrap: the next submit on the page does not wait again', async () => {
+    vi.useFakeTimers();
+    const { paths } = stubFetch({
+      [BOOTSTRAP_PATH]: () => new Promise<Response>(() => {}),
+      [LOGIN_PATH]: [
+        async () => response({ error: 'Invalid email or password' }, 401),
+        async () => loginOk(),
+      ],
+    });
+
+    const first = apiLogin('user@example.com', 'typo');
+    await vi.advanceTimersByTimeAsync(AUTH_BINDING_BOOTSTRAP_TIMEOUT_MS);
+    await first;
+    // No timer advance: the second submit must not wait on a new bootstrap.
+    const result = await apiLogin('user@example.com', 'correct-password');
+
+    expect(result.success).toBe(true);
+    expect(paths()).toEqual([BOOTSTRAP_PATH, LOGIN_PATH, LOGIN_PATH]);
+  });
+
+  it('logs a refused bootstrap with its HTTP status, so a misconfigured server can be told from a network failure', async () => {
+    stubFetch({
+      [BOOTSTRAP_PATH]: async () => response({ error: 'Invalid request origin' }, 403),
+      [LOGIN_PATH]: [async () => loginOk()],
+    });
+
+    await apiLogin('user@example.com', 'correct-password');
+
+    const logged = vi.mocked(console.warn).mock.calls.flat().find((arg) => arg instanceof Error) as Error & { status?: number };
+    expect(logged?.status).toBe(403);
+    expect(logged?.message).toBe('Authentication bootstrap failed');
+  });
+
   it('bootstraps again after a same-document sign-out', async () => {
     const { paths } = stubFetch({
       [BOOTSTRAP_PATH]: [async () => response(null, 204), async () => response(null, 204)],
@@ -207,7 +255,7 @@ describe('issuer forms set up the browser binding before their first POST (#1308
       ok: () => response({ verified: true }),
     },
   ])('$name bootstraps before its first POST and sends it once', async ({ issuerPath, invoke, ok }) => {
-    const { paths } = stubFetch({
+    const { paths, fetchMock } = stubFetch({
       [BOOTSTRAP_PATH]: async () => response(null, 204),
       [issuerPath]: [async () => ok()],
     });
@@ -216,5 +264,7 @@ describe('issuer forms set up the browser binding before their first POST (#1308
 
     expect(result.success).toBe(true);
     expect(paths()).toEqual([BOOTSTRAP_PATH, issuerPath]);
+    // These pages carry their token in the URL.
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit).referrerPolicy).toBe('no-referrer');
   });
 });

@@ -8,9 +8,10 @@
 // slots (#13084).
 //
 // POST /auth/browser-binding/bootstrap installs (or validates and re-issues) a
-// binding without granting any account authority. The SSO buttons call it
-// before they navigate; the password-style forms call it before their first
-// issuer POST, so that POST is answered on the first try.
+// binding without granting any account authority. The SSO and Cloudflare
+// Access redirects call it before they navigate; the sign-in, invite-acceptance
+// and email-verification forms call it before their first issuer POST, so that
+// POST is answered on the first try.
 //
 // Import-free on purpose (like lib/entitlementsCache.ts): stores/auth.ts and
 // components/auth/LoginPage.tsx both import it, and auth.ts resets it from its
@@ -25,11 +26,24 @@ export const AUTH_BINDING_BOOTSTRAP_PATH = '/auth/browser-binding/bootstrap';
 export const AUTH_BINDING_BOOTSTRAP_TIMEOUT_MS = 3000;
 
 /**
- * Install or validate the browser auth binding. Throws when the API refuses
- * (non-2xx) or the request fails. `url` is the caller's absolute bootstrap URL:
+ * Install or validate the browser auth binding. Throws an
+ * AuthBindingBootstrapError when the API refuses (non-2xx), or the fetch error
+ * when the request fails. `url` is the caller's absolute bootstrap URL:
  * the binding cookie is host-only, so it must be resolved the same way as the
  * requests that rely on it.
  */
+export class AuthBindingBootstrapError extends Error {
+  /** The API's HTTP status (403 origin refused, 409 logout pending, 429, ...). */
+  readonly status: number;
+
+  constructor(status: number) {
+    // The message is shown as-is on the SSO path; the status is for logs.
+    super('Authentication bootstrap failed');
+    this.name = 'AuthBindingBootstrapError';
+    this.status = status;
+  }
+}
+
 export async function bootstrapBrowserAuthBinding(url: string, signal?: AbortSignal): Promise<void> {
   const response = await fetch(url, {
     method: 'POST',
@@ -40,7 +54,7 @@ export async function bootstrapBrowserAuthBinding(url: string, signal?: AbortSig
     referrerPolicy: 'no-referrer',
     signal,
   });
-  if (!response.ok) throw new Error('Authentication bootstrap failed');
+  if (!response.ok) throw new AuthBindingBootstrapError(response.status);
 }
 
 // One attempt per page load (and per sign-out on the same document, see
@@ -78,7 +92,7 @@ export function ensureBrowserAuthBinding(
 
 /**
  * Forget this page's bootstrap attempt. Called on sign-out: the web app signs
- * out without a page load, and sign-out changes the binding this page set up.
+ * out without a page load, and sign-out may replace the binding this page set up.
  */
 export function resetBrowserAuthBindingBootstrap(): void {
   attempt = null;

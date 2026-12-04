@@ -148,8 +148,9 @@ function buildApiUrl(path: string): string {
   return `${apiHost}/api/v1${path}`;
 }
 
-// The SSO buttons need the binding before they leave the page, so unlike the
-// password form (stores/auth.ts apiLogin) a failed bootstrap stops them.
+// The SSO and Cloudflare Access redirects need the binding before they leave
+// the page, so unlike the password form (stores/auth.ts apiLogin) a failed
+// bootstrap stops them.
 async function bootstrapThenNavigate(url: string): Promise<void> {
   await bootstrapBrowserAuthBinding(buildApiUrl(AUTH_BINDING_BOOTSTRAP_PATH));
   window.location.assign(url);
