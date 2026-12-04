@@ -9,7 +9,12 @@ const api = vi.hoisted(() => ({
   resolveWispConcern: vi.fn(),
   feedbackWispConcern: vi.fn(),
 }));
-vi.mock('../../lib/wispConcernsApi', () => api);
+const wire = vi.hoisted(() => ({ needsYouCount: null as unknown }));
+// The panel reads through loadWispConcerns (concerns + the server's count, #12946); these cases drive the list.
+vi.mock('../../lib/wispConcernsApi', () => ({
+  ...api,
+  loadWispConcerns: async (...a: unknown[]) => ({ concerns: await api.listWispConcerns(...a), needsYouCount: wire.needsYouCount }),
+}));
 vi.mock('../wisp/WispTalkButton', () => ({ default: () => null }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (sel: (s: unknown) => unknown) => sel({ wisp: null }) }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
