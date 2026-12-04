@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, Printer, Search } from 'lucide-react';
 import type { PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared';
@@ -7,6 +7,7 @@ import { useOrgScope } from '@/hooks/useOrgScope';
 import { useHashState } from '@/lib/useHashState';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { downloadBlob } from '@/lib/downloadBlob';
+import { showToast } from '../../shared/Toast';
 import { EmptyState } from '../../shared/EmptyState';
 import { OrgLoadFailedState } from '../../shared/OrgLoadFailedState';
 import { PrinterSummaryCards, CARD_FILTER_OPTIONS } from './PrinterSummaryCards';
@@ -41,9 +42,15 @@ const PERIOD_KEYS: Record<UsagePeriod, string> = {
 const CONTROL = 'rounded-md border border-border bg-background px-2 py-1.5 text-sm';
 const BUTTON = 'inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50';
 
-type Load<T> = { status: 'idle' | 'loading' } | { status: 'error' } | { status: 'ready'; data: T };
+type Load<T> = { status: 'idle' | 'loading' } | { status: 'error'; forbidden: boolean } | { status: 'ready'; data: T };
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+/** `printers-supplies-2026-12-03.csv` becomes `printers-supplies-2026-12-03-truncated.csv` when the rows were cut. */
+const csvName = (base: string, truncated: boolean) => `${base}${truncated ? '-truncated' : ''}.csv`;
+
+const tabButtonId = (tab: PrintersTab) => `printers-tab-${tab}`;
+const tabPanelId = (tab: PrintersTab) => `printers-panel-${tab}`;
 
 /**
  * Printer supplies and page counts across the fleet (#13018). Read-only: the
@@ -82,12 +89,16 @@ export default function PrintersPage() {
     try {
       const res = await fetchWithAuth('/monitoring/printers');
       if (seq !== fleetSeq.current) return;
+      if (res.status === 403) {
+        setFleet({ status: 'error', forbidden: true });
+        return;
+      }
       if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as PrinterFleetResponse;
       if (seq !== fleetSeq.current) return;
       setFleet({ status: 'ready', data });
     } catch {
-      if (seq === fleetSeq.current) setFleet({ status: 'error' });
+      if (seq === fleetSeq.current) setFleet({ status: 'error', forbidden: false });
     }
   }, []);
 
@@ -112,12 +123,16 @@ export default function PrintersPage() {
       const params = new URLSearchParams({ from, to });
       const res = await fetchWithAuth(`/monitoring/printers/usage?${params.toString()}`);
       if (seq !== usageSeq.current) return;
+      if (res.status === 403) {
+        setUsage({ status: 'error', forbidden: true });
+        return;
+      }
       if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as PrinterUsageResponse;
       if (seq !== usageSeq.current) return;
       setUsage({ status: 'ready', data });
     } catch {
-      if (seq === usageSeq.current) setUsage({ status: 'error' });
+      if (seq === usageSeq.current) setUsage({ status: 'error', forbidden: false });
     }
   }, []);
 
@@ -143,6 +158,11 @@ export default function PrintersPage() {
   // With no resolvable range the page asks the user to pick one, so earlier data must not be exportable.
   const usageData = usage.status === 'ready' && range !== null ? usage.data : null;
 
+  // The file holds only the rows the API returned. A name suffix and a toast say so without touching the CSV body, which parsers read.
+  const warnTruncatedExport = (count: number) => {
+    showToast({ type: 'warning', message: t('printers.export.truncated', { count }) });
+  };
+
   const exportCsv = () => {
     if (tab === 'supplies') {
       if (!fleetData) return;
@@ -161,7 +181,9 @@ export default function PrintersPage() {
         lifeCount: t('printers.csv.lifeCount'),
         lastReading: t('printers.csv.lastReading'),
       });
-      downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `printers-supplies-${today()}.csv`);
+      const cut = fleetData.truncated === true;
+      downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), csvName(`printers-supplies-${today()}`, cut));
+      if (cut) warnTruncatedExport(visibleRows.length);
       return;
     }
     if (!usageData) return;
@@ -179,12 +201,30 @@ export default function PrintersPage() {
       replaced: t('printers.csv.replaced'),
       notes: t('printers.csv.notes'),
     });
+    const cut = usageData.truncated === true;
     downloadBlob(
       new Blob([csv], { type: 'text/csv;charset=utf-8' }),
-      `printers-usage-${usageData.range.from}-to-${usageData.range.to}.csv`,
+      csvName(`printers-usage-${usageData.range.from}-to-${usageData.range.to}`, cut),
     );
+    if (cut) warnTruncatedExport(usageData.orgs.reduce((sum, org) => sum + org.printers.length, 0));
   };
   const canExport = tab === 'supplies' ? visibleRows.length > 0 : (usageData?.orgs.length ?? 0) > 0;
+
+  const tabRefs = useRef<Partial<Record<PrintersTab, HTMLButtonElement | null>>>({});
+  const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const last = TABS.length - 1;
+    const target = e.key === 'ArrowRight' ? (index === last ? 0 : index + 1)
+      : e.key === 'ArrowLeft' ? (index === 0 ? last : index - 1)
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? last
+      : null;
+    if (target === null) return;
+    e.preventDefault();
+    const next = TABS[target]!.id;
+    tabRefs.current[next]?.focus();
+    update({ tab: next });
+  };
 
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -229,14 +269,19 @@ export default function PrintersPage() {
 
   const toolbar = (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex flex-wrap gap-2" role="tablist">
-        {TABS.map((item) => (
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('printers.title')}>
+        {TABS.map((item, index) => (
           <button
             key={item.id}
+            ref={(el) => { tabRefs.current[item.id] = el; }}
+            id={tabButtonId(item.id)}
             type="button"
             role="tab"
             aria-selected={tab === item.id}
+            aria-controls={tab === item.id ? tabPanelId(item.id) : undefined}
+            tabIndex={tab === item.id ? 0 : -1}
             onClick={() => update({ tab: item.id })}
+            onKeyDown={(e) => onTabKeyDown(e, index)}
             data-testid={`printers-tab-${item.id}`}
             className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
               tab === item.id ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
@@ -298,6 +343,7 @@ export default function PrintersPage() {
               <option key={p} value={p}>{t(/* i18n-dynamic */ PERIOD_KEYS[p])}</option>
             ))}
           </select>
+          <span className="text-xs text-muted-foreground" data-testid="printers-usage-utc-hint">{t('printers.usage.utcHint')}</span>
           {period === 'custom' && (
             <>
               <input
@@ -342,10 +388,12 @@ export default function PrintersPage() {
     if (usage.status === 'error') {
       return (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm" data-testid="printers-usage-error" role="alert">
-          <p>{t('printers.usage.error')}</p>
-          <button type="button" onClick={() => void loadUsage(range.from, range.to)} className={`mt-2 ${BUTTON}`}>
-            {t('printers.actions.retry')}
-          </button>
+          <p>{usage.forbidden ? t('printers.errors.forbidden') : t('printers.usage.error')}</p>
+          {!usage.forbidden && (
+            <button type="button" onClick={() => void loadUsage(range.from, range.to)} className={`mt-2 ${BUTTON}`}>
+              {t('printers.actions.retry')}
+            </button>
+          )}
         </div>
       );
     }
@@ -365,10 +413,12 @@ export default function PrintersPage() {
       {scope.status === 'error' && <OrgLoadFailedState error={scope.error} />}
       {fleetFailed && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm" data-testid="printers-error" role="alert">
-          <p>{t('printers.error')}</p>
-          <button type="button" onClick={() => void loadFleet()} className={`mt-2 ${BUTTON}`}>
-            {t('printers.actions.retry')}
-          </button>
+          <p>{fleet.status === 'error' && fleet.forbidden ? t('printers.errors.forbidden') : t('printers.error')}</p>
+          {!(fleet.status === 'error' && fleet.forbidden) && (
+            <button type="button" onClick={() => void loadFleet()} className={`mt-2 ${BUTTON}`}>
+              {t('printers.actions.retry')}
+            </button>
+          )}
         </div>
       )}
       {scope.status !== 'error' && !fleetFailed && noPrintersYet && noPrinters}
@@ -381,9 +431,13 @@ export default function PrintersPage() {
         </div>
       )}
       {showMain && toolbar}
-      {showMain && tab === 'supplies' && renderSupplies()}
+      {showMain && tab === 'supplies' && (
+        <div role="tabpanel" id={tabPanelId('supplies')} aria-labelledby={tabButtonId('supplies')}>
+          {renderSupplies()}
+        </div>
+      )}
       {showMain && tab === 'usage' && (
-        <div className="space-y-3">
+        <div className="space-y-3" role="tabpanel" id={tabPanelId('usage')} aria-labelledby={tabButtonId('usage')}>
           {usageData?.truncated && (
             <div className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="printers-usage-truncated">
               {t('printers.usage.truncated')}

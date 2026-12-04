@@ -35,6 +35,24 @@ describe('printersHash', () => {
     });
   });
 
+  it('drops dates that match the shape but do not exist', () => {
+    expect(parsePrintersHash('#usage&period=custom&from=2026-02-31&to=2026-04-31')).toMatchObject({
+      period: 'custom', from: null, to: null,
+    });
+    expect(parsePrintersHash('#usage&from=2026-00-10&to=2026-11-00')).toMatchObject({ from: null, to: null });
+  });
+
+  it('keeps real edge dates, including a leap day', () => {
+    expect(parsePrintersHash('#usage&from=2028-02-29&to=2026-12-31')).toMatchObject({ from: '2028-02-29', to: '2026-12-31' });
+    expect(parsePrintersHash('#usage&from=2026-02-29')).toMatchObject({ from: null });
+  });
+
+  it('ignores a site that is not a uuid', () => {
+    expect(parsePrintersHash('#supplies&site=not-a-uuid').filters.siteId).toBeNull();
+    expect(parsePrintersHash('#supplies&site=../../etc').filters.siteId).toBeNull();
+    expect(parsePrintersHash(`#supplies&site=${SITE.toUpperCase()}`).filters.siteId).toBe(SITE.toUpperCase());
+  });
+
   it('changes the tab and keeps the filters', () => {
     const start = writePrintersHash('', { tab: 'supplies', filters: { state: 'attention', siteId: null, query: '' } });
     const next = writePrintersHash(start, { tab: 'usage' });

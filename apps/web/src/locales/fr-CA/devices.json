@@ -493,6 +493,8 @@
       "confirm": "Retirer"
     },
     "runScript": "Exécuter un script",
+    "runScriptQueuedLabel": "Exécuter le script une fois en ligne",
+    "runScriptQueuedHint": "{{reason}}. Le script est mis en file d'attente et s'exécute au prochain contact de l'appareil.",
     "remoteTools": "Outils à distance",
     "reRunAgentInventoryCollectorsSo": "Collecter l’inventaire maintenant",
     "refresh": "Actualiser",
