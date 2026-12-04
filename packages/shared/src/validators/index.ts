@@ -1258,6 +1258,24 @@ export {
   type CreateBackupProfileInput,
   type UpdateBackupProfileInput,
 } from './backupTargets';
+export {
+  HYPERV_BACKUP_KINDS,
+  HYPERV_CHECKPOINT_SCHEMA_VERSION,
+  HYPERV_CHECKPOINT_FILE_ROLES,
+  isHypervBackupKind,
+  hypervCheckpointManifestSchema,
+  hypervCheckpointDiskSchema,
+  hypervCheckpointAttachmentSchema,
+  hypervCheckpointFileSchema,
+  hypervCheckpointGraphErrors,
+  hypervDiskFileNameProblem,
+  type HypervBackupKind,
+  type HypervCheckpointFileRole,
+  type HypervCheckpointManifest,
+  type HypervCheckpointDisk,
+  type HypervCheckpointAttachment,
+  type HypervCheckpointFile,
+} from './hypervCheckpointManifest';
 export * from './backupDestinationPrefix';
 export {
   deliverableCadenceSchema,
