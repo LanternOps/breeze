@@ -65,6 +65,7 @@ import {
   Sparkles,
   Workflow,
   Lock,
+  Printer,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '../../stores/uiStore';
@@ -381,6 +382,8 @@ export const navSections: NavSection[] = [
       // The Network page: assets, SNMP templates and check results;
       // checks are authored under Alerts → Monitors (W05e).
       { name: 'Network', labelKey: 'nav.networkMonitor', href: '/monitoring', icon: Activity, requiredPermission: { resource: 'devices', action: 'read' } },
+      // Printer supplies and page counts across the fleet (#13018).
+      { name: 'Printers', labelKey: 'nav.printers', href: '/monitoring/printers', icon: Printer, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'Network Discovery', labelKey: 'nav.networkDiscovery', href: '/discovery', icon: Network, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'OneDrive', labelKey: 'nav.oneDrive', href: '/onedrive', icon: Cloud, requiredPermission: { resource: 'devices', action: 'read' } },
       // Messages sent to people at their devices and their delivery history (#8742).

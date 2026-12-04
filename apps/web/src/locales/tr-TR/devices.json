@@ -3700,6 +3700,7 @@
     },
     "printer": {
       "low": "Düşük",
+      "someRemaining": "Biraz kaldı",
       "supplyFallback": "Sarf malzemesi {{instance}}",
       "pageCount": "Toplam sayfa",
       "sinceYesterday": "Dünden beri {{count}}",

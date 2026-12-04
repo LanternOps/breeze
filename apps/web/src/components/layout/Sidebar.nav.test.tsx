@@ -125,6 +125,7 @@ describe('navSections structure (#1321, #1324)', () => {
       '/software-inventory',
       '/software-policies',
       '/monitoring',
+      '/monitoring/printers',
       '/discovery',
       '/onedrive',
       '/endpoint-messages',
