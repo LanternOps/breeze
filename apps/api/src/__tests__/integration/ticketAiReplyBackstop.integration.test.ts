@@ -76,6 +76,17 @@ describe.each(CONTEXTS)('AI reply backstop: insert (%s)', (_label, ctx) => {
     expect(rows).toHaveLength(1);
   });
 
+  it.each<[string, Pick<ReplyIntentOptions, 'releaseBy' | 'expiresAt'>]>([
+    ['a live lease past expires_at (the reaper deadline is release_by)', { releaseBy: new Date(Date.now() + 10 * 60_000), expiresAt: new Date(Date.now() - 1_000) }],
+    ['no lease and expires_at ahead', { releaseBy: null, expiresAt: new Date(Date.now() + 60 * 60_000) }],
+  ])('the deadline is COALESCE(release_by, expires_at): %s is accepted', async (_n, deadline) => {
+    const w = await seedReplyWorld();
+    const r = await w.newRun(w.ticket.id);
+    const intentId = await insertReplyIntent(w, { ticketId: w.ticket.id, runId: r.id, content: V0.content, ...deadline });
+    const rows = await insertComment(ctx(w), w.org.id, aiReplyRow(w, { ticketId: w.ticket.id, runId: r.id, intentId, content: V0.content }));
+    expect(rows).toHaveLength(1);
+  });
+
   it('no intent: the CHECK rejects an AI public row', async () => {
     const w = await seedReplyWorld();
     const r = await w.newRun(w.ticket.id);
@@ -110,17 +121,29 @@ describe.each(CONTEXTS)('AI reply backstop: insert (%s)', (_label, ctx) => {
     expect(await countReplyRows(intentId)).toBe(0);
   });
 
-  type RefuseCase = Omit<Partial<ReplyIntentOptions>, 'ticketId' | 'runId' | 'content'> & {
+  type RefuseCase = Omit<Partial<ReplyIntentOptions>, 'ticketId' | 'runId' | 'content' | 'argumentsTicketId'> & {
     intentId?: 'random';
     intentFor?: 'ticketB';
-    commentRun?: 'other';
+    /** arguments.ticketId alone differs from the (correct) scope ticket. */
+    argumentsTicket?: 'ticketB' | 'upper';
+    commentRun?: 'other' | 'none';
+    /** The exact text the intent pins (default V0). */
+    intentContent?: string;
+    /** The text actually inserted (default: intentContent). */
     insertedContent?: string;
   };
   it.each<[string, RefuseCase]>([
     ['intent_not_found', { intentId: 'random' }],
     ['intent_not_reply', { actionName: 'manage_tickets' }],
+    ['intent_not_reply', { origin: 'chat' }],
+    ['intent_not_reply', { scope: 'none' }],
     ['intent_wrong_ticket', { intentFor: 'ticketB' }],
+    ['intent_wrong_ticket', { argumentsTicket: 'ticketB' }],
+    ['intent_wrong_ticket', { argumentsTicket: 'upper' }],
     ['intent_wrong_run', { commentRun: 'other' }],
+    ['intent_wrong_run', { commentRun: 'none' }],
+    ['intent_not_approved', { decidedVia: 'webauthn_platform', decidedByUserId: null }],
+    ['intent_expired', { status: 'executing', releaseBy: new Date(Date.now() - 1_000) }],
     ['intent_not_approved', { status: 'pending_approval', decidedVia: null, decidedByUserId: null, releaseBy: null }],
     ['intent_not_approved', { status: 'rejected' }],
     ['intent_not_approved', { status: 'cancelled' }],
@@ -133,21 +156,26 @@ describe.each(CONTEXTS)('AI reply backstop: insert (%s)', (_label, ctx) => {
     ['intent_not_approved', { decidedVia: null }],
     ['intent_expired', { releaseBy: new Date(Date.now() - 1_000) }],
     ['intent_expired', { releaseBy: null, expiresAt: new Date(Date.now() - 1_000) }],
+    // Each byte case pins the canonical text and inserts one variant of it, so
+    // only a guard that hashes the exact inserted bytes refuses all four.
     ['digest_mismatch', { contentDigest: V1.digest }],
-    ['digest_mismatch', { insertedContent: V1_NFD }],
+    ['digest_mismatch', { intentContent: V1.content, insertedContent: V1_NFD }],
     ['digest_mismatch', { insertedContent: `${V0.content} ` }],
     ['digest_mismatch', { insertedContent: V0.content.replace(/\n/g, '\r\n') }],
-  ])('refuses %s', async (reason, o) => {
+  ])('refuses %s %j', async (reason, o) => {
     const w = await seedReplyWorld();
     const r = await w.newRun(w.ticket.id);
     const intentTicket = o.intentFor === 'ticketB' ? w.ticketB.id : w.ticket.id;
-    const content = o.insertedContent ? V1.content : V0.content;
-    const { intentId: _i, intentFor: _f, commentRun: _c, insertedContent, ...intentOpts } = o;
-    const realIntent = await insertReplyIntent(w, { ticketId: intentTicket, runId: r.id, content, ...intentOpts });
+    const {
+      intentId: _i, intentFor: _f, argumentsTicket, commentRun: _c, intentContent = V0.content, insertedContent = intentContent, ...intentOpts
+    } = o;
+    const argumentsTicketId = argumentsTicket === 'ticketB' ? w.ticketB.id
+      : argumentsTicket === 'upper' ? w.ticket.id.toUpperCase() : undefined;
+    const realIntent = await insertReplyIntent(w, { ticketId: intentTicket, runId: r.id, content: intentContent, argumentsTicketId, ...intentOpts });
     const intentId = o.intentId === 'random' ? randomUUID() : realIntent;
-    const commentRunId = o.commentRun === 'other' ? (await w.newRun(w.ticket.id)).id : r.id;
+    const commentRunId = o.commentRun === 'other' ? (await w.newRun(w.ticket.id)).id : o.commentRun === 'none' ? null : r.id;
     await expectGuard(
-      insertComment(ctx(w), w.org.id, aiReplyRow(w, { ticketId: w.ticket.id, runId: commentRunId, intentId, content: insertedContent ?? content })),
+      insertComment(ctx(w), w.org.id, aiReplyRow(w, { ticketId: w.ticket.id, runId: commentRunId, intentId, content: insertedContent })),
       reason,
     );
     expect(await countReplyRows(intentId)).toBe(0);
@@ -222,6 +250,22 @@ describe('AI reply backstop: single use under concurrency', () => {
     const loser = results.find((x) => x.status === 'rejected') as PromiseRejectedResult;
     expect(['23505', '23514']).toContain(loser.reason?.cause?.code);
     expect(await countReplyRows(intentId)).toBe(1);
+  });
+
+  it('the unique index alone refuses a second row on one intent (triggers disabled, as if the guard missed it)', async () => {
+    const w = await seedReplyWorld();
+    const r = await w.newRun(w.ticket.id);
+    const intentId = await insertReplyIntent(w, { ticketId: w.ticket.id, runId: r.id, content: V0.content });
+    const err = await (getTestDb() as any).transaction(async (tx: any) => {
+      // session_replication_role = replica skips ordinary triggers (the guard)
+      // for this transaction only; indexes and CHECKs still apply.
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.insert(ticketComments).values(aiReplyRow(w, { ticketId: w.ticket.id, runId: r.id, intentId, content: V0.content }));
+      await tx.insert(ticketComments).values(aiReplyRow(w, { ticketId: w.ticketB.id, runId: null, intentId, content: V0.content }));
+    }).then(() => null, (e: unknown) => e as { cause?: { code?: string; constraint_name?: string } });
+    expect(err?.cause?.code).toBe('23505');
+    expect(err?.cause?.constraint_name).toBe('ticket_comments_reply_intent_uq');
+    expect(await countReplyRows(intentId)).toBe(0);
   });
 
   it('ticket_comments_reply_intent_uq is a valid unique partial index on reply_intent_id', async () => {
@@ -413,5 +457,24 @@ describe('createTicketReplyIntent mints a carrier the guard accepts (real mint)'
 
     const again = await createTicketReplyIntent(input);
     expect(again.intentId).toBe(minted.intentId);
+  });
+
+  it('a retry after a rejection mints a fresh intent (idempotency replays live intents only)', async () => {
+    const w = await seedReplyWorld();
+    const r = await w.newRun(w.ticket.id);
+    const content = composeAiReplyContent('Is the printer working again?', 'This reply was written by an AI assistant.');
+    const input = {
+      orgId: w.org.id, ticketId: w.ticket.id, runId: r.id, agentId: w.agent.id,
+      replyClass: 'info_request' as const, recipientEmail: 'req@example.test', content,
+      disclosureVersion: '1', promptVersion: 'test-1',
+    };
+    const first = await createTicketReplyIntent(input);
+    await getTestDb().execute(sql`
+      UPDATE action_intents
+         SET status = 'rejected', decided_by_user_id = ${w.approver.id}, decided_via = 'session_tap',
+             decided_assurance_level = 1, decided_at = now()
+       WHERE id = ${first.intentId}`);
+    const retry = await createTicketReplyIntent(input);
+    expect(retry.intentId).not.toBe(first.intentId);
   });
 });

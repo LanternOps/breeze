@@ -159,6 +159,15 @@ describe('term lists', () => {
     }
   });
 
+  // Behavioural, per category and language: every listed term, used in a
+  // sentence, holds the reply under its own category.
+  const TERM_CASES = Object.entries(SENSITIVE_TOPIC_TERMS).flatMap(([category, byLang]) =>
+    Object.entries(byLang).flatMap(([lang, terms]) =>
+      terms.map((raw) => [category, lang, raw.replace(/^=/, '')] as const)));
+  it.each(TERM_CASES)('%s/%s: "%s" in a sentence holds under its category', (category, _lang, term) => {
+    expect(sensitiveTopicCategories([`Hello, about ${term} please.`])).toContain(category);
+  });
+
   it('every stored term is a fixed point of normalizeForScreen (else it could never match)', () => {
     for (const [cat, byLang] of Object.entries(SENSITIVE_TOPIC_TERMS)) {
       for (const [lang, terms] of Object.entries(byLang)) {

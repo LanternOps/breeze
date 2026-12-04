@@ -170,7 +170,9 @@ export function screenReplyForSensitiveTopics(input: {
   runFlaggedSensitive?: boolean;
 }): { sensitive: boolean; matched: SensitiveTopicCategory[] } {
   const customer = [input.ticketSubject, input.ticketBody ?? '', input.latestCustomerText];
-  // The draft is script-checked too: a reply the lists cannot read goes to a person.
+  // The draft is script-checked too: a reply the lists cannot read goes to a
+  // person. Deliberately, that includes a reply whose disclosure line is in a
+  // script outside the seven screened languages: holding is the safe direction.
   const all = [...customer, input.replyContent];
   const matched = matchCategories(all, all);
   return { sensitive: matched.length > 0 || input.runFlaggedSensitive === true, matched };

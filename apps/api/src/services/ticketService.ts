@@ -2921,6 +2921,9 @@ export async function addTicketComment(
       content: input.content,
       isPublic: input.isPublic,
       // W06: the guard binds this row to the intent's ticket, run and text.
+      // agent_run_id also falls under ticket_comments_one_ai_note_per_run_uq
+      // (one AI-origin row per run) until W04/W07's per-purpose index and
+      // ai_note_purpose = 'reply' (W00 C7) give a reply its own slot.
       ...(replyIntentId !== null && actor.kind === 'ai_agent'
         ? { replyIntentId, agentRunId: actor.runId }
         : {}),

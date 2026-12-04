@@ -151,6 +151,12 @@ export interface ReplyIntentOptions {
   /** Defaults to the world's helpdesk agent for that org. */
   agentId?: string;
   contentDigest?: string;
+  /** `arguments.ticketId`, when it should differ from the scope ticket. */
+  argumentsTicketId?: string;
+  /** 'none' files the intent with no scope (scope_kind NULL). */
+  scope?: 'ticket' | 'none';
+  /** 'chat' files it as a person's chat intent (user_session origin, no run) instead of the agent's. */
+  origin?: 'ai_agent' | 'chat';
 }
 
 const ASSURANCE_BY_VIA: Record<string, number> = { session_tap: 1, webauthn_platform: 3, mobile_hw_key: 4 };
@@ -166,16 +172,14 @@ export async function insertReplyIntent(w: ReplyWorld, o: ReplyIntentOptions): P
   const values: NewActionIntent = {
     orgId,
     partnerId: w.partner.id,
-    requestedByUserId: null,
     requestingApiKeyId: null,
-    requestingAgentRunId: o.runId,
-    source: 'ai_agent',
-    originPrincipalKind: 'ai_agent',
-    originPrincipalId: agentId,
+    ...(o.origin === 'chat'
+      ? { requestedByUserId: w.approver.id, requestingAgentRunId: null, source: 'chat', originPrincipalKind: 'user_session', originPrincipalId: w.approver.id }
+      : { requestedByUserId: null, requestingAgentRunId: o.runId, source: 'ai_agent', originPrincipalKind: 'ai_agent', originPrincipalId: agentId }),
     actionName: o.actionName ?? TICKET_REPLY_INTENT_ACTION,
     actionVersion: 1,
     arguments: {
-      ticketId: o.ticketId,
+      ticketId: o.argumentsTicketId ?? o.ticketId,
       replyClass: 'info_request',
       recipientEmail: 'req@example.test',
       contentDigest: o.contentDigest ?? computeReplyContentDigest(o.content),
@@ -188,8 +192,8 @@ export async function insertReplyIntent(w: ReplyWorld, o: ReplyIntentOptions): P
     reason: 'W06 backstop fixture',
     riskTier: 3,
     approvalScope: 'supervised',
-    scopeKind: 'ticket',
-    scopeTicketId: o.ticketId,
+    scopeKind: o.scope === 'none' ? null : 'ticket',
+    scopeTicketId: o.scope === 'none' ? null : o.ticketId,
     idempotencyKey: `w06-reply-${randomUUID()}`,
     correlationId: randomUUID(),
     status,

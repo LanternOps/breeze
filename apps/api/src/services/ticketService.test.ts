@@ -6586,6 +6586,17 @@ describe('W06: AI reply authorisation in the comment writers', () => {
     expect(setMock).not.toHaveBeenCalled();
   });
 
+  it('a technician sending an AI draft as themselves still stamps first response (sendTicketDraft uses the same predicate)', async () => {
+    dbMocks.selectResult
+      .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', status: 'open', firstResponseAt: null }])
+      .mockResolvedValueOnce([{ id: 'draft-1', ticketId: 't-1', kind: 'reply', state: 'active', content: 'Draft body' }]);
+    dbMocks.insertReturning.mockResolvedValue([{ id: 'c-1', originPrincipalKind: 'user', originPrincipalId: null }]);
+    dbMocks.updateReturning.mockResolvedValue([{ id: 'draft-1' }]);
+    const result = await sendTicketDraft('t-1', 'draft-1', undefined, userActor);
+    expect(result.firstResponseStamped).toBe(true);
+    expect(setMock.mock.calls.some(([payload]) => payload?.firstResponseAt instanceof Date)).toBe(true);
+  });
+
   it('soft-deleting a sent AI reply is allowed', async () => {
     const sent = { ...BASE_COMMENT, replyIntentId: INTENT, originPrincipalKind: 'ai_agent', userId: null };
     dbMocks.selectResult
