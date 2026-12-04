@@ -422,7 +422,7 @@ type cancelAfterDownloadProvider struct {
 }
 
 func (p *cancelAfterDownloadProvider) DownloadContext(ctx context.Context, remotePath, localPath string) error {
-	err := p.BackupProvider.Download(remotePath, localPath)
+	err := p.Download(remotePath, localPath)
 	p.cancel()
 	return err
 }

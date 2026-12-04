@@ -135,8 +135,7 @@ func removeHypervStagingDir(dir string) error {
 // stoppedMsg when the caller cancelled parent (backup_stop). ok is false when
 // neither happened and the failure is the operation's own.
 func hypervStoppedResult(parent, guardCtx context.Context, stoppedMsg string) (backupipc.BackupCommandResult, bool) {
-	var low *stagingVolumeLowError
-	if errors.As(context.Cause(guardCtx), &low) {
+	if low, ok := errors.AsType[*stagingVolumeLowError](context.Cause(guardCtx)); ok {
 		return fail(low.Error()), true
 	}
 	if parent.Err() != nil {

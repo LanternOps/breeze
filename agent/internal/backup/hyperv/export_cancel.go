@@ -9,6 +9,8 @@ package hyperv
 import (
 	"fmt"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/psscript"
 )
 
 // psStepTimeout bounds each export step other than Export-VM itself (resolve,
@@ -30,6 +32,8 @@ const hypervExportJobType = 62
 // live export job of the VM with ID vmID and waits up to 60 seconds for them
 // to end. It never touches another job type (a checkpoint merge, say).
 func buildStopVMExportScript(vmID string) (string, error) {
+	// validVMID admits only a GUID, which escaping leaves unchanged; the
+	// escape keeps the literal safe if that check ever loosens.
 	if !validVMID(vmID) {
 		return "", fmt.Errorf("invalid VM id %q", vmID)
 	}
@@ -40,5 +44,5 @@ $live = { @(Get-CimAssociatedInstance -InputObject $cs -Association Msvm_Affecte
 foreach ($j in (& $live)) { [void](Invoke-CimMethod -InputObject $j -MethodName RequestStateChange -Arguments @{ RequestedState = [uint16]4 }) }
 $deadline = (Get-Date).AddSeconds(60)
 while ((Get-Date) -lt $deadline) { if ((& $live).Count -eq 0) { 'stopped'; return }; Start-Sleep -Seconds 2 }
-throw 'the Hyper-V export job did not stop within 60 seconds'`, vmID, hypervExportJobType), nil
+throw 'the Hyper-V export job did not stop within 60 seconds'`, psscript.EscapeSingleQuoted(vmID), hypervExportJobType), nil
 }
