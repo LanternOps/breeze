@@ -3,13 +3,14 @@
  * on real Postgres. The loader reads under system scope with an explicit org
  * predicate on every table and decides with the pure decideTicketWorkAdmission.
  *
- * `ai_agent_runs_profile_chk` refuses 'ticket_work' until W04 widens it, so the
- * row-backed run_active / ticket_run_ceiling cases arrive with W04; the count
- * query's terms are pinned in ticketWorkAdmission.test.ts.
+ * The row-backed run_active / ticket_run_ceiling cases and the launcher
+ * end-to-end cases (W04, #12387) sit at the bottom: `ai_agent_runs_profile_chk`
+ * admits 'ticket_work' since W04's migration. The count query's terms are also
+ * pinned in ticketWorkAdmission.test.ts.
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { aiAgentRuns, aiAgents, assetCheckouts, contacts, portalUsers, tickets } from '../../db/schema';
@@ -19,10 +20,21 @@ import {
   resolveTicketWorkAdmission,
 } from '../../services/aiAgents/ticketWorkAdmission';
 import { confirmTicketDevice } from '../../services/ticketDeviceConfirm';
+import { registerAgentRunEnqueuer } from '../../services/aiAgents/runService';
+import { launchTicketWorkRun } from '../../services/aiAgents/ticketWorkLauncher';
+import { usePlatformAiKeyPlaceholder } from './helpers/platformAiKey';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
+
+// Launching goes through createAndEnqueueAgentRun, which resolves the agent's
+// model (platform key) and enqueues; a no-op enqueuer keeps admitted runs
+// `queued` instead of marking them enqueue_failed.
+usePlatformAiKeyPlaceholder();
+beforeEach(() => {
+  registerAgentRunEnqueuer(async (runId) => ({ enqueued: true, jobId: `agent-run-${runId}` }));
+});
 
 beforeAll(() => {
   // Without it resolveEffectiveAgentInner forces enabled: false and every case
@@ -259,5 +271,112 @@ describe('resolveTicketWorkAdmission', () => {
       const t = await ticket(s, { status, deviceId: s.d1, ...technicianStamp(s) });
       expect(await admit(s, t.id)).toEqual({ admit: false, reason: 'ticket_closed' });
     }
+  });
+});
+
+// ── W04 (#12387): row-backed counts and the launcher, end to end ────────────
+
+const techLaunch = (s: Scenario, ticketId: string) =>
+  launchTicketWorkRun({ orgId: s.org.id, ticketId, trigger: { kind: 'technician', userId: s.tech } });
+
+async function ticketWorkRun(s: Scenario, ticketId: string, status: string, agentId?: string) {
+  const [row] = await withSystemDbAccessContext(() => db.insert(aiAgentRuns).values({
+    agentId: agentId ?? s.baselineId!, orgId: s.org.id, triggerKind: 'ticket', dedupeKey: `twa-w04-${randomUUID()}`,
+    modeAtStart: 'shadow', policySnapshot: {}, profile: 'ticket_work', ticketId, deviceId: s.d1, status,
+  } as never).returning({ id: aiAgentRuns.id }));
+  return row!.id;
+}
+
+const setRunStatus = (runId: string, status: string) =>
+  getTestDb().execute(sql`UPDATE ai_agent_runs SET status = ${status} WHERE id = ${runId}`);
+
+const ticketWorkRunsOf = (ticketId: string) => getTestDb().select().from(aiAgentRuns)
+  .where(sql`${aiAgentRuns.ticketId} = ${ticketId} AND ${aiAgentRuns.profile} = 'ticket_work'`);
+
+describe('ticket_work admission over real run rows', () => {
+  runDb('a queued ticket_work row → run_active; a re-check of that very run is not refused for it', async () => {
+    const s = await scenario();
+    const t = await ticket(s, { deviceId: s.d1, ...technicianStamp(s) });
+    const runId = await ticketWorkRun(s, t.id, 'queued');
+    expect(await admit(s, t.id)).toEqual({ admit: false, reason: 'run_active' });
+    expect(await admit(s, t.id, { runId })).toMatchObject({ admit: true });
+  });
+
+  runDb('an awaiting_approval ticket_work row is not active', async () => {
+    const s = await scenario();
+    const t = await ticket(s, { deviceId: s.d1, ...technicianStamp(s) });
+    await ticketWorkRun(s, t.id, 'awaiting_approval');
+    expect(await admit(s, t.id)).toMatchObject({ admit: true });
+  });
+
+  runDb('three ticket_work rows of any status (none active) → ticket_run_ceiling', async () => {
+    const s = await scenario();
+    const t = await ticket(s, { deviceId: s.d1, ...technicianStamp(s) });
+    for (const status of ['completed', 'failed', 'awaiting_approval']) await ticketWorkRun(s, t.id, status);
+    expect(await admit(s, t.id)).toEqual({ admit: false, reason: 'ticket_run_ceiling' });
+  });
+
+  runDb('ai_agent_runs_profile_chk admits ticket_work as the app role (org context)', async () => {
+    const s = await scenario();
+    const t = await ticket(s, { deviceId: s.d1, ...technicianStamp(s) });
+    const ctx = buildDbAccessContext({ scope: 'organization', orgId: s.org.id, accessibleOrgIds: [s.org.id], partnerId: null, userId: s.tech });
+    const [row] = await withDbAccessContext(ctx, () => db.insert(aiAgentRuns).values({
+      agentId: s.baselineId!, orgId: s.org.id, triggerKind: 'ticket', dedupeKey: `twa-app-${randomUUID()}`,
+      modeAtStart: 'shadow', policySnapshot: {}, profile: 'ticket_work', ticketId: t.id, deviceId: s.d1,
+    } as never).returning({ id: aiAgentRuns.id, profile: aiAgentRuns.profile }));
+    expect(row?.profile).toBe('ticket_work');
+  });
+});
+
+describe('launchTicketWorkRun end to end', () => {
+  runDb('an AI-chosen device admits no run; after a technician confirms it, a technician launch succeeds', async () => {
+    const s = await scenario();
+    const t = await ticket(s, { deviceId: s.d1, deviceLinkSource: 'ai' });
+    expect(await launchTicketWorkRun({
+      orgId: s.org.id, ticketId: t.id, trigger: { kind: 'triage', triageRunId: randomUUID(), goal: 'Check the spooler service' },
+    })).toEqual({ launched: false, reason: 'device_link_untrusted' });
+    expect(await ticketWorkRunsOf(t.id)).toHaveLength(0);
+
+    const ctx = buildDbAccessContext({ scope: 'partner', orgId: null, accessibleOrgIds: [s.org.id], partnerId: s.partner.id, userId: s.tech });
+    await withDbAccessContext(ctx, () => confirmTicketDevice(t.id, { deviceId: s.d1 }, { kind: 'user', userId: s.tech }));
+    const result = await techLaunch(s, t.id);
+    expect(result).toMatchObject({ launched: true });
+    const runs = await ticketWorkRunsOf(t.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ profile: 'ticket_work', ticketId: t.id, deviceId: s.d1 });
+  });
+
+  runDb('an act agent with ticketAutonomousWrites still starts the run in shadow', async () => {
+    const s = await scenario({ orgMode: 'act', orgRow: { ticketWorkRuns: true, ticketAutonomousWrites: true } });
+    const t = await ticket(s, { deviceId: s.d1, ...technicianStamp(s) });
+    const result = await techLaunch(s, t.id);
+    expect(result).toMatchObject({ launched: true });
+    const [run] = await ticketWorkRunsOf(t.id);
+    expect(run).toMatchObject({ modeAtStart: 'shadow', profile: 'ticket_work', deviceId: s.d1, ticketId: t.id });
+  });
+
+  runDb('two parallel technician launches admit exactly one run', async () => {
+    const s = await scenario();
+    const t = await ticket(s, { deviceId: s.d1, ...technicianStamp(s) });
+    const results = await Promise.all([techLaunch(s, t.id), techLaunch(s, t.id)]);
+    const launched = results.filter((r) => r.launched);
+    const refused = results.filter((r) => !r.launched);
+    expect(launched).toHaveLength(1);
+    expect(refused).toHaveLength(1);
+    expect(['run_active', 'ticket_work_run_active']).toContain((refused[0] as { reason: string }).reason);
+    expect(await ticketWorkRunsOf(t.id)).toHaveLength(1);
+  });
+
+  runDb('the fourth run on a ticket is refused even after the first three settle', async () => {
+    const s = await scenario();
+    const t = await ticket(s, { deviceId: s.d1, ...technicianStamp(s) });
+    for (let n = 0; n < 3; n += 1) {
+      const r = await techLaunch(s, t.id);
+      expect(r).toMatchObject({ launched: true });
+      await setRunStatus((r as { runId: string }).runId, 'completed');
+    }
+    const fourth = await techLaunch(s, t.id);
+    expect(fourth).toEqual({ launched: false, reason: 'ticket_run_ceiling' });
+    expect(await ticketWorkRunsOf(t.id)).toHaveLength(3);
   });
 });

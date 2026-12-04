@@ -249,6 +249,7 @@ apps/api/src/db/aiAgentsAnalysisProfile.migration.test.ts
 apps/api/src/db/aiAgentsAssessmentProfile.migration.test.ts
 apps/api/src/db/aiAgentsPatchProfile.migration.test.ts
 apps/api/src/db/aiAgentsResearchKind.migration.test.ts
+apps/api/src/db/aiAgentsTicketWorkProfile.migration.test.ts
 apps/api/src/db/aiAgentsTroubleshootKind.migration.test.ts
 apps/api/src/db/aiModelsPremiumPermissionMigration.test.ts
 apps/api/src/db/aiToolStatusRefused.migration.test.ts
