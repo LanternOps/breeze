@@ -200,6 +200,36 @@
       "noPermission": "Demandez à un administrateur ayant accès à la gestion des organisations de créer une définition de SLA.",
       "title": "Aucune définition de SLA pour le moment"
     },
+    "storageRunway": {
+      "title": "Autonomie de stockage",
+      "description": "Volumes qui devraient se remplir, les plus proches en premier",
+      "windowLabel": "Plein d’ici",
+      "windowDays_one": "{{count}} jour",
+      "windowDays_other": "{{count}} jours",
+      "windowAll": "Tous ceux en croissance",
+      "columns": {
+        "device": "Appareil",
+        "organization": "Organisation",
+        "volume": "Volume",
+        "used": "Utilisé",
+        "pace": "Rythme",
+        "projected": "Plein prévu"
+      },
+      "pacePerMonth": "{{pace}}/mois",
+      "dueNow": "{{date}} (échu)",
+      "inDays_one": "{{date}} (dans {{count}} jour)",
+      "inDays_other": "{{date}} (dans {{count}} jours)",
+      "asOf": "au {{date}}",
+      "estimated": "Estimé",
+      "estimatedTitle": "Cette prévision repose en partie sur un historique estimé : utilisation antérieure au début de l’enregistrement du disque",
+      "empty": "Aucun volume ne devrait se remplir dans cette période",
+      "gathering_one": "{{count}} volume recueille encore son historique",
+      "gathering_other": "{{count}} volumes recueillent encore leur historique",
+      "range": "{{from}}–{{to}} sur {{total}}",
+      "previous": "Précédent",
+      "next": "Suivant",
+      "loadError": "Impossible de charger l’autonomie de stockage."
+    },
     "tableWidget": {
       "filterPlaceholder": "Filtre",
       "noMatchingRecords": "Aucun record correspondant"

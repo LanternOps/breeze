@@ -200,6 +200,36 @@
       "noPermission": "Peça a um administrador com acesso ao gerenciamento de organizações para criar uma definição de SLA.",
       "title": "Ainda não há definição de SLA"
     },
+    "storageRunway": {
+      "title": "Autonomia de armazenamento",
+      "description": "Volumes com previsão de encher, os mais próximos primeiro",
+      "windowLabel": "Enche em até",
+      "windowDays_one": "{{count}} dia",
+      "windowDays_other": "{{count}} dias",
+      "windowAll": "Todos em crescimento",
+      "columns": {
+        "device": "Dispositivo",
+        "organization": "Organização",
+        "volume": "Volume",
+        "used": "Usado",
+        "pace": "Ritmo",
+        "projected": "Cheio previsto"
+      },
+      "pacePerMonth": "{{pace}}/mês",
+      "dueNow": "{{date}} (vence agora)",
+      "inDays_one": "{{date}} (em {{count}} dia)",
+      "inDays_other": "{{date}} (em {{count}} dias)",
+      "asOf": "em {{date}}",
+      "estimated": "Estimado",
+      "estimatedTitle": "Esta previsão se baseia em parte em histórico estimado: uso anterior ao início do registro do disco",
+      "empty": "Nenhum volume tem previsão de encher neste período",
+      "gathering_one": "{{count}} volume ainda coletando histórico",
+      "gathering_other": "{{count}} volumes ainda coletando histórico",
+      "range": "{{from}}–{{to}} de {{total}}",
+      "previous": "Anterior",
+      "next": "Próximo",
+      "loadError": "Não foi possível carregar a autonomia de armazenamento."
+    },
     "tableWidget": {
       "filterPlaceholder": "Filtrar",
       "noMatchingRecords": "Nenhum registro correspondente"

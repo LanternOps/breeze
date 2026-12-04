@@ -200,6 +200,36 @@
       "noPermission": "Bitten Sie einen Administrator mit Berechtigung zur Organisationsverwaltung, eine SLA-Definition zu erstellen.",
       "title": "Noch keine SLA-Definition"
     },
+    "storageRunway": {
+      "title": "Speicherreichweite",
+      "description": "Volumes, die sich voraussichtlich füllen, die frühesten zuerst",
+      "windowLabel": "Voll innerhalb von",
+      "windowDays_one": "{{count}} Tag",
+      "windowDays_other": "{{count}} Tagen",
+      "windowAll": "Alle wachsenden",
+      "columns": {
+        "device": "Gerät",
+        "organization": "Organisation",
+        "volume": "Volume",
+        "used": "Belegt",
+        "pace": "Tempo",
+        "projected": "Voraussichtlich voll"
+      },
+      "pacePerMonth": "{{pace}}/Monat",
+      "dueNow": "{{date}} (jetzt fällig)",
+      "inDays_one": "{{date}} (in {{count}} Tag)",
+      "inDays_other": "{{date}} (in {{count}} Tagen)",
+      "asOf": "Stand {{date}}",
+      "estimated": "Geschätzt",
+      "estimatedTitle": "Diese Prognose beruht teilweise auf geschätztem Verlauf: Nutzung aus der Zeit vor Beginn der Datenträgeraufzeichnung",
+      "empty": "In diesem Zeitraum füllt sich voraussichtlich kein Volume",
+      "gathering_one": "{{count}} Volume sammelt noch Verlaufsdaten",
+      "gathering_other": "{{count}} Volumes sammeln noch Verlaufsdaten",
+      "range": "{{from}}–{{to}} von {{total}}",
+      "previous": "Zurück",
+      "next": "Weiter",
+      "loadError": "Die Speicherreichweite konnte nicht geladen werden."
+    },
     "tableWidget": {
       "filterPlaceholder": "Filtern",
       "noMatchingRecords": "Keine passenden Datensätze"
