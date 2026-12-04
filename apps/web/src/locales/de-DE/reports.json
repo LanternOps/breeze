@@ -358,6 +358,23 @@
         "otherEquipment": "Sonstige Geräte",
         "recommendations": "Unsere Empfehlung",
         "replaceNow": "Jetzt austauschen",
+        "storage": {
+          "asOf": "Prognosen mit Stand {{date}}.",
+          "drive": "Laufwerk {{drive}}",
+          "estimated": "Geschätzt",
+          "estimatedNote": "Geschätzt: beruht teilweise auf Messungen des Systemlaufwerks aus der Zeit vor Beginn des täglichen Datenträgerverlaufs.",
+          "full": "Voll {{when}}",
+          "gathering": "Sammelt noch Verlaufsdaten",
+          "growth": "Wachstum {{pace}}",
+          "inUse": "{{used}} von {{total}} belegt",
+          "more_one": "und {{count}} weiteres.",
+          "more_other": "und {{count}} weitere.",
+          "notAvailable": "Speicherprognosen sind noch nicht verfügbar. Jedes Laufwerk benötigt etwa drei Wochen täglichen Verlauf.",
+          "nothingProjected": "Kein Laufwerk wird voraussichtlich innerhalb von 180 Tagen voll.",
+          "title": "Speicher",
+          "within180": "Voraussichtlich voll in 91 bis 180 Tagen",
+          "within90": "Voraussichtlich voll innerhalb von 90 Tagen"
+        },
         "unknownAge": "Alter unbekannt"
       },
       "backupStatus": {

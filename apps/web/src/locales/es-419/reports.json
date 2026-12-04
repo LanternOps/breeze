@@ -358,6 +358,23 @@
         "otherEquipment": "Otros equipos",
         "recommendations": "Lo que recomendamos",
         "replaceNow": "Reemplazar ahora",
+        "storage": {
+          "asOf": "Proyecciones al {{date}}.",
+          "drive": "Unidad {{drive}}",
+          "estimated": "Estimado",
+          "estimatedNote": "Estimado: se basa en parte en mediciones de la unidad del sistema anteriores al inicio del historial diario del disco.",
+          "full": "Llena {{when}}",
+          "gathering": "Aún reúne historial",
+          "growth": "Crecimiento {{pace}}",
+          "inUse": "{{used}} de {{total}} en uso",
+          "more_one": "y {{count}} más.",
+          "more_other": "y {{count}} más.",
+          "notAvailable": "Los pronósticos de almacenamiento aún no están disponibles. Cada unidad necesita unas tres semanas de historial diario.",
+          "nothingProjected": "No se prevé que ninguna unidad se llene en los próximos 180 días.",
+          "title": "Almacenamiento",
+          "within180": "Se prevé que se llenen en 91 a 180 días",
+          "within90": "Se prevé que se llenen en 90 días o menos"
+        },
         "unknownAge": "Antigüedad desconocida"
       },
       "backupStatus": {
