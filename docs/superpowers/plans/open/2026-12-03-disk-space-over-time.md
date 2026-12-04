@@ -356,6 +356,7 @@ export interface StorageRunwayRow {
   mountPoint: string; totalBytes: number; freeBytes: number;
   paceBytesPerDay: number; projectedFullOn: string; earliestFullOn: string | null;
   usesEstimatedHistory: boolean;
+  computedFor: string;                // YYYY-MM-DD, forecast_computed_for (amended in W06, see below)
 }
 export interface StorageRunwayResponse {
   data: StorageRunwayRow[];
@@ -365,6 +366,12 @@ export interface StorageRunwayResponse {
 ```
 
 Rows link to the device's Storage card with the deep link W02b defines (C6).
+
+**Amendment (W06, #13096): `computedFor`.** A stored forecast can be older than today: the nightly job
+leaves a volume as it was when its computation fails, and an org's run can fail. Each row therefore
+says which UTC day its figures are from (`forecast_computed_for`, non-null like the other stored columns
+a row needs). The web list shows "as of <date>" beside Used when `computedFor` is more than one day
+before today (UTC); the AI answers carry the field as it comes.
 
 ### C6. Storage card deep link (W02b)
 
