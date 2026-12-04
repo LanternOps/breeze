@@ -179,20 +179,33 @@ var hypervPolicyStagingStatePath = func() string {
 
 var hypervPolicyStagingMu sync.Mutex
 
-// rememberedHypervPolicyStagingDirs is the remembered list, oldest first. An
-// unreadable or malformed file is logged and read as empty.
-func rememberedHypervPolicyStagingDirs() []string {
+// errHypervPolicyStagingStateMalformed marks a state file that is not a JSON
+// list of paths.
+var errHypervPolicyStagingStateMalformed = errors.New("malformed list of remembered policy staging locations")
+
+// readHypervPolicyStagingState is the remembered list, oldest first. A missing
+// file is an empty list.
+func readHypervPolicyStagingState() ([]string, error) {
 	data, err := os.ReadFile(hypervPolicyStagingStatePath())
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
 	if err != nil {
-		if !os.IsNotExist(err) {
-			slog.Warn("hyperv: cannot read the remembered policy staging locations", "error", err.Error())
-		}
-		return nil
+		return nil, err
 	}
 	var dirs []string
 	if err := json.Unmarshal(data, &dirs); err != nil {
-		slog.Warn("hyperv: ignoring a malformed list of remembered policy staging locations", "error", err.Error())
-		return nil
+		return nil, fmt.Errorf("%w: %v", errHypervPolicyStagingStateMalformed, err)
+	}
+	return dirs, nil
+}
+
+// rememberedHypervPolicyStagingDirs is the remembered list, oldest first. An
+// unreadable or malformed file is logged and read as empty.
+func rememberedHypervPolicyStagingDirs() []string {
+	dirs, err := readHypervPolicyStagingState()
+	if err != nil {
+		slog.Warn("hyperv: cannot read the remembered policy staging locations", "error", err.Error())
 	}
 	return dirs
 }
@@ -203,9 +216,28 @@ func rememberedHypervPolicyStagingDirs() []string {
 func rememberHypervPolicyStagingDir(dir string) {
 	hypervPolicyStagingMu.Lock()
 	defer hypervPolicyStagingMu.Unlock()
-	dirs := slices.DeleteFunc(rememberedHypervPolicyStagingDirs(), func(d string) bool { return d == dir })
+	dirs, err := readHypervPolicyStagingState()
+	switch {
+	case errors.Is(err, errHypervPolicyStagingStateMalformed):
+		// Set it aside rather than overwrite it: the locations it named may
+		// still hold orphans, and the next startup sweep will not know them.
+		aside := hypervPolicyStagingStatePath() + ".corrupt"
+		slog.Warn("hyperv: setting aside a malformed list of remembered policy staging locations; orphans in the locations it named are no longer swept at startup",
+			"file", aside, "error", err.Error())
+		if rerr := os.Rename(hypervPolicyStagingStatePath(), aside); rerr != nil {
+			slog.Warn("hyperv: cannot set the malformed list aside; leaving it in place", "error", rerr.Error())
+			return
+		}
+	case err != nil:
+		// Unreadable but maybe intact: never overwrite it.
+		slog.Warn("hyperv: cannot remember the policy staging location for the startup sweep", "dir", dir, "error", err.Error())
+		return
+	}
+	dirs = slices.DeleteFunc(dirs, func(d string) bool { return d == dir })
 	dirs = append(dirs, dir)
 	if len(dirs) > hypervPolicyStagingRememberMax {
+		evicted := dirs[:len(dirs)-hypervPolicyStagingRememberMax]
+		slog.Info("hyperv: no longer sweeping older policy staging locations at startup", "dirs", strings.Join(evicted, "; "))
 		dirs = dirs[len(dirs)-hypervPolicyStagingRememberMax:]
 	}
 	if err := writeHypervPolicyStagingState(dirs); err != nil {
@@ -250,6 +282,9 @@ func hypervSweepablePolicyDirs() []string {
 	for _, dir := range rememberedHypervPolicyStagingDirs() {
 		info, err := os.Lstat(dir)
 		if err != nil {
+			if !os.IsNotExist(err) {
+				slog.Warn("hyperv: orphan sweep cannot inspect a remembered policy staging location", "dir", dir, "error", err.Error())
+			}
 			continue
 		}
 		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 || !info.IsDir() {

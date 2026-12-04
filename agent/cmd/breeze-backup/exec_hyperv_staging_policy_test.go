@@ -459,6 +459,25 @@ func TestRememberHypervPolicyStagingDir_KeepsTheMostRecentFew(t *testing.T) {
 	}
 }
 
+// A malformed list is set aside, not silently overwritten: the directories it
+// named may hold orphans an operator wants to find.
+func TestRememberHypervPolicyStagingDir_SetsAsideAMalformedList(t *testing.T) {
+	statePath := stubPolicyStagingState(t)
+	if err := os.WriteFile(statePath, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := privateTempDir(t)
+	rememberHypervPolicyStagingDir(dir)
+
+	if got := rememberedHypervPolicyStagingDirs(); len(got) != 1 || got[0] != dir {
+		t.Fatalf("remembered %q, want just %q", got, dir)
+	}
+	kept, err := os.ReadFile(statePath + ".corrupt")
+	if err != nil || string(kept) != "{not json" {
+		t.Fatalf("the malformed list was not kept aside: %q %v", kept, err)
+	}
+}
+
 func TestExecHypervRestore_PolicyStagingDirUsedForDownload(t *testing.T) {
 	stubPolicyStagingState(t)
 	mgr, _, agentYAML := newStagedManager(t)

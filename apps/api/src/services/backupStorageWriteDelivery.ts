@@ -24,16 +24,12 @@
  */
 import { hasDbAccessContext, withDbAccessContext } from '../db';
 import { PROVIDER_CONFIG_REF_FIELD, materializeBackupStorageCredentials } from './backupCommandCredentials';
-import { BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE, effectiveHelperProtocol } from './backupHelperProtocols';
+import { BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE } from './backupHelperProtocols';
 import { recordBackupWriteDispatch } from './backupMetrics';
 import { resolveBackupWriteCommandDestination } from './backupProviderConfig';
 import { loadStoredBackupWriteProtocol, mintBackupWriteSession } from './backupStorageWriteSessions';
-import {
-  BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE,
-  HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
-  hypervStagingHelperRefusal,
-  hasHypervStagingDir,
-} from './backupWriteHelperGate';
+import { BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE, HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupWriteHelperGate';
+import { assertHypervStagingDeliverable } from './hypervStagingDelivery';
 import {
   CommandDeliveryDeferredError,
   CommandDeliveryRefusedError,
@@ -213,22 +209,14 @@ export async function deliverBackupWriteCommand(
   // W03), whatever the destination: re-checked here because the helper may
   // have been downgraded since the request. A device that has not reported
   // its helper waits for the report, local destination included.
-  if (hasHypervStagingDir(payload)) {
-    const refOrgForRead = (payload[PROVIDER_CONFIG_REF_FIELD] as Record<string, unknown> | undefined)?.orgId;
-    const protocol = effectiveHelperProtocol(
-      ctx.reportedBackupWriteProtocolVersion,
-      typeof ctx.reportedBackupWriteProtocolVersion === 'number'
-        ? undefined
-        : await loadStoredBackupWriteProtocol(
-          ctx.deviceId,
-          typeof refOrgForRead === 'string' && UUID_PATTERN.test(refOrgForRead) ? refOrgForRead : null,
-        ),
-    );
-    if (protocol === null) deferUntilHelperReported(ctx);
-    if (hypervStagingHelperRefusal(ctx.type, payload, protocol)) {
-      refuseDelivery(ctx, 'helper_staging_unsupported');
-    }
-  }
+  const refOrgForRead = (payload[PROVIDER_CONFIG_REF_FIELD] as Record<string, unknown> | undefined)?.orgId;
+  await assertHypervStagingDeliverable(payload, ctx, {
+    loadStoredWriteProtocol: (deviceId) => loadStoredBackupWriteProtocol(
+      deviceId,
+      typeof refOrgForRead === 'string' && UUID_PATTERN.test(refOrgForRead) ? refOrgForRead : null,
+    ),
+    record: (outcome, reason) => recordBackupWriteDispatch(ctx.type, outcome, reason),
+  });
   if (payload.provider === 'local') {
     // A local destination is a path the device reaches itself, referenced or
     // (queued by an earlier version) inline. The resolver refuses a reference
