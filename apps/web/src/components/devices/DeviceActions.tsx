@@ -32,6 +32,7 @@ import ForceRebootDialog from "./ForceRebootDialog";
 import RunVendorUpdatesDialog from "./RunVendorUpdatesDialog";
 import { announceOemRunQueued, readOemStatus } from "./vendorUpdatesApi";
 import { showToast } from "../shared/Toast";
+import { isCommandQueueable, notQueueableTitle } from "./bulkActionGating";
 import {
   agentSupportsForceReboot,
   agentSupportsOemObserve,
@@ -75,17 +76,23 @@ import "../../lib/i18n";
 // doomed request, it REMOVES working functionality. The only status that can
 // never service a queued command is `decommissioned` (agent-less by definition).
 //
-// The `!online` gates BELOW on the queued commands — run-script, refresh,
-// reboot, reboot_safe_mode, shutdown, and the Power dropdown trigger — are
-// therefore stricter than the API requires.
+// Run Script is gated that way here (#13116): `isCommandQueueable` /
+// `notQueueableTitle` from bulkActionGating.ts, as the DeviceList row menu and
+// grid card do. When the device is not online it stays enabled, is labelled
+// "Run script when online", and its title says the run waits for the next
+// check-in.
 //
-// Known inconsistency: the DeviceList row menu and the grid card gate queued
-// commands on `isCommandQueueable` (decommissioned-only), while this action bar
-// still gates them on `!online` — so an offline device shows Reboot enabled in
-// the list and grid but disabled here. This is stricter, not broken. When
-// aligning it, use `isCommandQueueable`/`notQueueableTitle` from
-// bulkActionGating.ts rather than re-deriving the rule, and drop the private
-// `unavailableTitle` switch below in favour of `notOnlineTitle`.
+// The `!online` gates BELOW on the other queued commands — refresh, reboot,
+// reboot_safe_mode, shutdown, and the Power dropdown trigger — are still
+// stricter than the API requires. Left online-only on purpose, pending a
+// product call: a reboot or shutdown that fires hours later, when the device
+// returns, is a different outcome from the one the technician asked for.
+//
+// Known inconsistency that follows: the DeviceList row menu and the grid card
+// offer Reboot for an offline device, while this action bar does not. When
+// aligning it, use `isCommandQueueable`/`notQueueableTitle` rather than
+// re-deriving the rule, and drop the private `unavailableTitle` switch below in
+// favour of `notOnlineTitle`.
 //
 // The `!online` gates on Connect Desktop and Remote Tools are correct — those
 // are live sessions.
@@ -473,12 +480,27 @@ export default function DeviceActions({
   // #9028: at phone width the header keeps one primary plus an "Actions" sheet.
   const isPhone = useMediaQuery("(max-width: 767px)");
 
-  // NOTE: `online` gates BOTH live-session buttons (correctly) and queued
-  // commands (more strictly than the API requires) — see the category note at
+  // NOTE: `online` gates BOTH live-session buttons (correctly) and the power /
+  // refresh queued commands (more strictly than the API requires; Run Script is
+  // gated on `isCommandQueueable` instead, below) — see the category note at
   // the top of this file. It is not evidence that a queued command needs an
   // online agent. Wake (Wake-on-LAN) is exempt and gated on `=== 'offline'`.
   const online = isDeviceOnline(device);
   const offlineTitle = online ? undefined : unavailableTitle(device.status, t);
+  // #13116: Run Script is a queued command, gated like the list row menu and
+  // grid card: disabled only when the API would refuse it (decommissioned).
+  // Not online but queueable means the run waits for the next check-in, and
+  // the label and title say so before the click.
+  const runScriptUnavailableTitle = notQueueableTitle(device.status, t);
+  const runScriptQueuesForLater = !online && isCommandQueueable(device.status);
+  const runScriptLabel = runScriptQueuesForLater
+    ? t("deviceActions.runScriptQueuedLabel")
+    : t("deviceActions.runScript");
+  const runScriptTitle =
+    runScriptUnavailableTitle ??
+    (runScriptQueuesForLater
+      ? t("deviceActions.runScriptQueuedHint", { reason: offlineTitle })
+      : undefined);
 
   const closeMenus = () => {
     setMenuOpen(false);
@@ -749,13 +771,14 @@ export default function DeviceActions({
               <button
                 type="button"
                 onClick={() => handleAction("run-script")}
-                aria-disabled={(!online) || undefined}
+                aria-disabled={runScriptUnavailableTitle ? true : undefined}
+                title={runScriptTitle}
                 role="menuitem"
                 tabIndex={-1}
                 className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 <Play className="h-4 w-4" />
-                {t("deviceActions.runScript")}{" "}
+                {runScriptLabel}{" "}
               </button>
               <ConnectDesktopButton
                 deviceId={device.id}
@@ -930,7 +953,8 @@ export default function DeviceActions({
   }
 
   // #9026: exactly one filled primary — Run Script while online, Wake while
-  // offline. Anything unavailable renders as the outline variant (never a
+  // offline (Run Script, still enabled for queueing, drops to outline then).
+  // Anything unavailable renders as the outline variant (never a
   // faded filled button) and stays focusable via aria-disabled, with its reason
   // wired through aria-describedby so keyboard and screen-reader users get it.
   const showWake = canWake && device.status === "offline";
@@ -1017,15 +1041,15 @@ export default function DeviceActions({
           <button
             type="button"
             onClick={() => {
-              if (online && !loading) void handleAction("run-script");
+              if (!runScriptUnavailableTitle && !loading) void handleAction("run-script");
             }}
-            aria-disabled={!online || loading ? true : undefined}
-            title={offlineTitle}
-            aria-describedby={offlineTitle ? offlineReasonId : undefined}
+            aria-disabled={runScriptUnavailableTitle || loading ? true : undefined}
+            title={runScriptTitle}
+            aria-describedby={runScriptUnavailableTitle ? offlineReasonId : undefined}
             className={`${online ? FILLED_BUTTON : OUTLINE_BUTTON} flex-1 justify-center`}
           >
             <Play className="h-4 w-4" aria-hidden="true" />
-            {t("deviceActions.runScript")}
+            {runScriptLabel}
           </button>
         )}
         <DropdownRoot open={menuOpen} onClose={closeMenus}>
@@ -1061,9 +1085,9 @@ export default function DeviceActions({
             {showWake &&
               sheetItem({
                 action: "run-script",
-                label: t("deviceActions.runScript"),
+                label: runScriptLabel,
                 icon: <Play className="h-4 w-4" />,
-                reason: queuedReason,
+                reason: runScriptUnavailableTitle,
               })}
             <ConnectDesktopButton
               deviceId={device.id}
@@ -1188,11 +1212,12 @@ export default function DeviceActions({
             {removeOrRestoreMenuItems}
           </DropdownPopup>
         </DropdownRoot>
-        {/* Touch has no hover: when the primary itself is unavailable, say why
-            in plain sight instead of leaving a tap that does nothing. */}
-        {!showWake && offlineTitle && (
+        {/* Touch has no hover: when the primary (Run Script) is unavailable,
+            say why in plain sight instead of leaving a tap that does nothing;
+            when it will wait for the device (#13116), say that instead. */}
+        {!showWake && runScriptTitle && (
           <p data-testid="device-phone-primary-reason" className="w-full text-xs text-muted-foreground">
-            {offlineTitle}
+            {runScriptTitle}
           </p>
         )}
         {/* Secondary page actions come after the primary + menu pair so the
@@ -1230,15 +1255,15 @@ export default function DeviceActions({
         <button
           type="button"
           onClick={() => {
-            if (online && !loading) void handleAction("run-script");
+            if (!runScriptUnavailableTitle && !loading) void handleAction("run-script");
           }}
-          aria-disabled={!online || loading ? true : undefined}
-          title={offlineTitle}
-          aria-describedby={offlineTitle ? offlineReasonId : undefined}
+          aria-disabled={runScriptUnavailableTitle || loading ? true : undefined}
+          title={runScriptTitle}
+          aria-describedby={runScriptUnavailableTitle ? offlineReasonId : undefined}
           className={online ? FILLED_BUTTON : OUTLINE_BUTTON}
         >
           <Play className="h-4 w-4" aria-hidden="true" />
-          {t("deviceActions.runScript")}{" "}
+          {runScriptLabel}{" "}
         </button>
         {/* W08 of #5205 (#5246). Renders nothing unless the AI Operator flags
             are on, so this row is unchanged for every deployment that has not

@@ -493,6 +493,8 @@
       "confirm": "Rimuovi"
     },
     "runScript": "Esegui script",
+    "runScriptQueuedLabel": "Esegui script quando online",
+    "runScriptQueuedHint": "{{reason}}. Lo script è in coda e verrà eseguito al prossimo contatto del dispositivo.",
     "remoteTools": "Strumenti remoti",
     "reRunAgentInventoryCollectorsSo": "Raccogli subito l’inventario",
     "refresh": "Aggiorna",
