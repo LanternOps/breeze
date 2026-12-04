@@ -716,8 +716,9 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 			// overlap a backup_run that reached RunBackupContext without a
 			// ticket (it acquires the same guard internally). Synchronous
 			// mssql/hyperv from a non-queue-aware server take neither the FIFO
-			// nor the guard and are not cancel-tracked — the pre-queue
-			// behaviour, kept so their bounded round trip never blocks.
+			// nor the guard — the pre-queue behaviour, kept so their bounded
+			// round trip never blocks. mssql is then not cancel-tracked;
+			// hyperv tracks itself (runTrackedHyperv).
 			ctx, cleanup := commandCanceller.track(req.CommandID)
 			defer cleanup()
 			ctx, release, err := backup.AcquireExecutionWithProgress(ctx, func() {
@@ -833,9 +834,10 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 		if payload.JobID != "" {
 			// Join the run like the untargeted path's mgr.Stop() does, so the
 			// server does not mark the row terminal while VSS teardown or an
-			// in-flight upload is still writing. Native SQL/Hyper-V exports
-			// cannot be interrupted, so the join is bounded; "drained":false
-			// tells the caller the slot is still held.
+			// in-flight upload is still writing. Native SQL exports cannot be
+			// interrupted, and a stopped Hyper-V export can take minutes to
+			// stop its VMMS job and restart a crash-mode VM, so the join is
+			// bounded; "drained":false tells the caller the slot is still held.
 			stopped := commandCanceller.cancel(payload.JobID)
 			drained := true
 			if stopped {
@@ -945,7 +947,9 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 			if payloadMgr == nil {
 				return fail("Hyper-V backup requires a provider-backed backup destination, but the command payload carried no provider/providerConfig")
 			}
-			return execHypervBackup(context.Background(), req.Payload, payloadMgr)
+			return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+				return execHypervBackup(ctx, req.Payload, payloadMgr)
+			})
 		case "mssql_restore":
 			// execMSSQLRestore already tolerates a nil manager (mgr == nil
 			// means no provider/staging base) and fails with the specific
@@ -964,7 +968,9 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 			if payloadMgr == nil {
 				return fail("Hyper-V restore requires a provider-backed backup destination, but the command payload carried no provider/providerConfig")
 			}
-			return execHypervRestore(context.Background(), req.Payload, payloadMgr)
+			return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+				return execHypervRestore(ctx, req.Payload, payloadMgr)
+			})
 		case "mssql_verify":
 			// Same nil-tolerant handling as mssql_restore above.
 			payloadMgr, err := managerFromProviderPayload(req.Payload)
@@ -1072,9 +1078,13 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 	case "hyperv_discover":
 		return execHypervDiscover()
 	case "hyperv_backup":
-		return execHypervBackup(context.Background(), req.Payload, mgr)
+		return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+			return execHypervBackup(ctx, req.Payload, mgr)
+		})
 	case "hyperv_restore":
-		return execHypervRestore(context.Background(), req.Payload, mgr)
+		return runTrackedHyperv(req, commandCanceller, func(ctx context.Context) backupipc.BackupCommandResult {
+			return execHypervRestore(ctx, req.Payload, mgr)
+		})
 	case "hyperv_checkpoint":
 		return execHypervCheckpoint(req.Payload)
 	case "hyperv_vm_state":
