@@ -26,7 +26,12 @@ import (
 // missing, like the W02 default directories. An existing directory must
 // already be private, and must not be a link or reparse point; otherwise the
 // run is refused and the folder is left as it is (it may not be ours, so it is
-// never re-permissioned). The helper runs as SYSTEM: Export-VM (the Virtual
+// never re-permissioned). The same holds for every folder between the drive
+// root and it: Windows lets an account that can modify a folder rename its
+// children, so a private staging folder under a folder others can modify can
+// be swapped for theirs, or a junction, after the check. A location directly
+// under the drive root has no such folder and needs nothing more; a missing
+// path is created one private level at a time. The helper runs as SYSTEM: Export-VM (the Virtual
 // Machine Management Service) writes the VM's disks there and the orphan
 // sweeps delete whole trees there, so a folder other accounts can write to
 // would expose the exported disks and let a user swap a staging directory for
@@ -121,6 +126,9 @@ var hypervStagingRootOf = func(dir string) string {
 	return hypervVolumeRootDir(v)
 }
 
+// hypervLstat inspects policy staging paths. Seam for tests.
+var hypervLstat = os.Lstat
+
 // preparePolicyStagingDir checks a policy staging location and creates it,
 // private, when it is missing. Every failure is a configuration problem the
 // operator fixes on the policy; none carries the staging_volume_low token.
@@ -133,9 +141,62 @@ func preparePolicyStagingDir(dir string) error {
 		return fmt.Errorf("the Hyper-V staging location \"%s\" on this device's backup policy is not on a local fixed drive of this host (%s is missing, removable or a network drive). %s to a directory on a local fixed drive",
 			dir, root, hypervPolicyStagingFix)
 	}
-	info, err := os.Lstat(dir)
-	switch {
-	case err == nil:
+	levels := hypervPolicyStagingLevels(dir)
+	for i, level := range levels {
+		info, err := hypervLstat(level)
+		if os.IsNotExist(err) {
+			// This level and every one below it are missing: create each
+			// private, top down, so no folder on the path is ever open.
+			for _, missing := range levels[i:] {
+				if err := hypervEnsurePrivateDir(missing); err != nil {
+					return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: it does not exist and could not be created (%v). %s, or create the folder on this host",
+						dir, err, hypervPolicyStagingFix)
+				}
+			}
+			slog.Info("hyperv: created the policy staging location", "dir", dir)
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: %v. %s",
+				dir, err, hypervPolicyStagingFix)
+		}
+		if err := checkPolicyStagingLevel(dir, level, i == len(levels)-1, info); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// hypervPolicyStagingParentFix ends a refusal caused by a folder above the
+// staging location.
+const hypervPolicyStagingParentFix = "Change the Staging location on this device's backup policy to a folder directly under the drive root, or to one whose parent folders are restricted to SYSTEM and Administrators"
+
+// hypervPolicyStagingLevels are the folders from the first one below the drive
+// root down to dir itself, top down. With no drive root (off Windows, where
+// Hyper-V never runs) it is dir alone.
+func hypervPolicyStagingLevels(dir string) []string {
+	root := hypervStagingRootOf(dir)
+	if root == "" {
+		return []string{dir}
+	}
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return []string{dir}
+	}
+	levels := make([]string, 0, strings.Count(rel, string(filepath.Separator))+1)
+	cur := root
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		cur = filepath.Join(cur, part)
+		levels = append(levels, cur)
+	}
+	return levels
+}
+
+// checkPolicyStagingLevel refuses an existing folder on the path to the policy
+// staging location dir that is a link, not a folder, or not private to SYSTEM
+// and Administrators. leaf marks dir itself.
+func checkPolicyStagingLevel(dir, level string, leaf bool, info os.FileInfo) error {
+	if leaf {
 		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: it is a link or reparse point. %s, or replace the link with a folder",
 				dir, hypervPolicyStagingFix)
@@ -144,22 +205,25 @@ func preparePolicyStagingDir(dir string) error {
 			return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: it is not a folder. %s",
 				dir, hypervPolicyStagingFix)
 		}
-		if err := hypervCheckPrivateDir(dir); err != nil {
+		if err := hypervCheckPrivateDir(level); err != nil {
 			return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: the folder already exists and is not private to SYSTEM and Administrators (%v). %s to a folder that does not exist yet (the agent creates it private), or restrict this folder to SYSTEM and Administrators",
 				dir, err, hypervPolicyStagingFix)
 		}
 		return nil
-	case os.IsNotExist(err):
-		if err := hypervEnsurePrivateDir(dir); err != nil {
-			return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: it does not exist and could not be created (%v). %s, or create the folder on this host",
-				dir, err, hypervPolicyStagingFix)
-		}
-		slog.Info("hyperv: created the policy staging location", "dir", dir)
-		return nil
-	default:
-		return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: %v. %s",
-			dir, err, hypervPolicyStagingFix)
 	}
+	if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: the folder above it, \"%s\", is a link or reparse point. %s",
+			dir, level, hypervPolicyStagingParentFix)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: the folder above it, \"%s\", is not a folder. %s",
+			dir, level, hypervPolicyStagingParentFix)
+	}
+	if err := hypervCheckPrivateDir(level); err != nil {
+		return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: the folder above it, \"%s\", is not private to SYSTEM and Administrators (%v), so another account could replace the staging folder. %s",
+			dir, level, err, hypervPolicyStagingParentFix)
+	}
+	return nil
 }
 
 // ── Remembered policy directories ────────────────────────────────────────────
@@ -273,29 +337,45 @@ func writeHypervPolicyStagingState(dirs []string) error {
 }
 
 // hypervSweepablePolicyDirs are the remembered policy directories the startup
-// sweep may enter: ones that still exist as real folders private to SYSTEM and
-// Administrators, the state preparePolicyStagingDir requires. Anything else
-// (now a link, a file, or opened up to other accounts since) is skipped with a
-// warning: the sweep runs as SYSTEM and removes whole trees.
+// sweep may enter. The list is a file on disk, so each entry goes through the
+// checks preparePolicyStagingDir applies before any filesystem call is made on
+// it: a local drive-letter path (never a share, which SYSTEM would contact), on
+// a local fixed drive, then every folder from below the drive root down to it
+// a real folder private to SYSTEM and Administrators. An entry that fails is
+// skipped with a warning (a missing one silently): the sweep runs as SYSTEM and
+// removes whole trees.
 func hypervSweepablePolicyDirs() []string {
 	var out []string
 	for _, dir := range rememberedHypervPolicyStagingDirs() {
-		info, err := os.Lstat(dir)
-		if err != nil {
+		if err := hypervSweepablePolicyDir(dir); err != nil {
 			if !os.IsNotExist(err) {
-				slog.Warn("hyperv: orphan sweep cannot inspect a remembered policy staging location", "dir", dir, "error", err.Error())
+				slog.Warn("hyperv: orphan sweep skips a remembered policy staging location", "dir", dir, "error", err.Error())
 			}
-			continue
-		}
-		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 || !info.IsDir() {
-			slog.Warn("hyperv: orphan sweep skips a remembered policy staging location that is not a folder", "dir", dir)
-			continue
-		}
-		if err := hypervCheckPrivateDir(dir); err != nil {
-			slog.Warn("hyperv: orphan sweep skips a remembered policy staging location that is not private", "dir", dir, "error", err.Error())
 			continue
 		}
 		out = append(out, dir)
 	}
 	return out
+}
+
+// hypervSweepablePolicyDir is nil when the startup sweep may enter dir. A
+// missing folder returns an os.IsNotExist error.
+func hypervSweepablePolicyDir(dir string) error {
+	if err := validateConfiguredStagingDir(dir); err != nil {
+		return fmt.Errorf("not a local staging path: %v", err)
+	}
+	if root := hypervStagingRootOf(dir); root != "" && !hypervIsFixedDrive(root) {
+		return fmt.Errorf("%s is not a local fixed drive", root)
+	}
+	levels := hypervPolicyStagingLevels(dir)
+	for i, level := range levels {
+		info, err := hypervLstat(level)
+		if err != nil {
+			return err
+		}
+		if err := checkPolicyStagingLevel(dir, level, i == len(levels)-1, info); err != nil {
+			return err
+		}
+	}
+	return nil
 }
