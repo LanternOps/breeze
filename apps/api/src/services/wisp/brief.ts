@@ -13,7 +13,7 @@
  * Wisp's (a ticket, quote or alert title) never reaches the body.
  */
 import { and, eq, gt, inArray, or, sql } from 'drizzle-orm';
-import { CONCERN_SEVERITIES, WISP_UNATTENDED_AUTHORIZED, resolveBriefTimezone, resolveWispNudgePrefs } from '@breeze/shared';
+import { CONCERN_SEVERITIES, WISP_UNATTENDED_AUTHORIZED, foldedUnderRollup, resolveBriefTimezone, resolveWispNudgePrefs } from '@breeze/shared';
 import type { BriefSection, Concern, ConcernSeverity, ConcernSubjectKind, WispEntityKind } from '@breeze/shared';
 import { wispEnabled } from '../../config/env';
 import { db } from '../../db';
@@ -23,7 +23,6 @@ import { wispGrants } from '../../db/schema/wisp';
 import { captureException } from '../sentry';
 import { listActivity } from './activity';
 import { spendSummary } from './budget';
-import { isConcernRollup } from './concernRollup';
 import { listConcernsForCeiling } from './concerns';
 import { createEntityResolver, isResolveFailure } from './entityRefs';
 import { GrantInactiveError, inSystemContext, resolveGrantCeiling, type GrantCeiling } from './grantAuthority';
@@ -217,20 +216,6 @@ function needsYou(c: Concern): boolean {
 /** #11428: what "N open" counts and the body lists — open (not snoozed), and not Wisp's own readiness note. */
 function isOpenConcern(c: Concern): boolean {
   return c.status === 'open' && c.subject.kind !== 'readiness';
-}
-
-/**
- * #11426: the children of an OPEN same-org rollup parent in the list. The
- * parent stands for them in the counts and the body ("3 devices: …"); they
- * stay listed under it everywhere else. A snoozed parent folds nothing: it
- * counts nowhere, so its children must count on their own.
- */
-function foldedUnderRollup(live: Concern[]): Set<string> {
-  const folded = new Set<string>();
-  for (const c of live) {
-    if (c.status === 'open' && isConcernRollup(c)) for (const id of c.childConcernIds) folded.add(id);
-  }
-  return folded;
 }
 
 /**

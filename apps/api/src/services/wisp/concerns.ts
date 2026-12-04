@@ -19,6 +19,8 @@ import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import {
   CONCERN_FEEDBACK_NOTE_MAX,
   CONCERN_PATTERN_EVIDENCE_KEY,
+  CONCERN_ROLLUP_KIND,
+  emptyNeedsYouCount,
   LIVE_CONCERN_STATUSES,
   deriveConcernAttempt,
   deriveConcernProposalState,
@@ -32,6 +34,7 @@ import {
   type ConcernSeverity,
   type ConcernStatus,
   type ConcernSubject,
+  type WispNeedsYouCount,
 } from '@breeze/shared';
 import { isPgUniqueViolation, pgErrorConstraint } from '@breeze/shared/pgErrors';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction } from '../../db';
@@ -945,6 +948,53 @@ export async function listConcernsForCeiling(ceiling: GrantCeiling, f: { status?
   const statuses = f.status ?? [...LIVE_CONCERN_STATUSES];
   if (statuses.length === 0) return [];
   return selectWithRecipient(ceiling, and(visible, inArray(wispConcerns.status, statuses))!, LIST_LIMIT);
+}
+
+/**
+ * #12946: how many live concerns need the reader, counted in SQL over EVERY
+ * concern the ceiling may read (the same `visibilityWhere` the list uses), not
+ * the length of the list LIST_LIMIT caps. The SQL mirror of the shared rule
+ * (@breeze/shared `foldedUnderRollup`, `isReadinessNote`), pinned to it by
+ * wispNeedsYouCount.integration.test.ts:
+ *
+ * - open and snoozed concerns count;
+ * - a child of an OPEN rollup parent counts once, as the parent: the parent is
+ *   the same org's `incident` with `evidence.rollup` and the child's id in
+ *   `child_concern_ids` (rollups never cross orgs, so the parent is as visible
+ *   as the child); a snoozed parent folds nothing;
+ * - Wisp's own info-level readiness notes count nowhere.
+ *
+ * Not decided here: whether this should equal the digest's number, which
+ * covers only concerns nudged twice without an answer (#11961).
+ */
+export async function needsYouCountForCeiling(ceiling: GrantCeiling, f: { orgId?: string } = {}): Promise<WispNeedsYouCount> {
+  const count = emptyNeedsYouCount();
+  const visible = visibilityWhere(ceiling, f.orgId);
+  if (!visible) return count;
+  const rows = await inSystemContext(() => db
+    .select({ severity: wispConcerns.severity, n: sql<number>`count(*)::int` })
+    .from(wispConcerns)
+    .where(and(
+      visible,
+      inArray(wispConcerns.status, [...LIVE_CONCERN_STATUSES]),
+      sql`NOT (${wispConcerns.subjectKind} = 'readiness' AND ${wispConcerns.severity} = 'info')`,
+      sql`NOT EXISTS (
+        SELECT 1 FROM wisp_concerns rollup_parent
+        WHERE rollup_parent.partner_id = ${wispConcerns.partnerId}
+          AND rollup_parent.org_id = ${wispConcerns.orgId}
+          AND rollup_parent.status = 'open'
+          AND rollup_parent.subject_kind = 'incident'
+          AND rollup_parent.evidence->>'rollup' = ${CONCERN_ROLLUP_KIND}
+          AND ${wispConcerns.id} = ANY(rollup_parent.child_concern_ids)
+      )`,
+    ))
+    .groupBy(wispConcerns.severity));
+  for (const row of rows) {
+    const n = Number(row.n);
+    if (row.severity in count.bySeverity) count.bySeverity[row.severity] += n;
+    count.total += n;
+  }
+  return count;
 }
 
 /** A concern a person resolved, or this grant's grantor dismissed, inside the window. */
