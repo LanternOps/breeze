@@ -235,6 +235,10 @@ import {
   isTroubleshootProfile, TROUBLESHOOT_MAX_ACTIONS_PER_RUN, troubleshootLimits, troubleshootToolAllowlist,
   troubleshootPromptContextFromTriggerRef, type TroubleshootPromptContext,
 } from './troubleshootProfile';
+import {
+  isInTicketWorkFloor, isTicketWorkProfile, TICKET_WORK_MAX_ACTIONS_PER_RUN, TICKET_WORK_READ_TOOLS, ticketWorkLimits,
+  ticketWorkPromptContextFromTriggerRef, ticketWorkToolAllowlist,
+} from './ticketWorkProfile';
 import { emitRunProgress, progressLabelFor } from './runProgress';
 import { loadAssessmentContext } from '../wisp/assessment';
 import { watchPromptLines } from '../wisp/watches';
@@ -1121,10 +1125,15 @@ export function createAgentRunPreToolUse(args: {
     // ai_agent principal's Tier-2 intent as supervised, never
     // policy-decidable). Capped per run so device output cannot flood the
     // approvals queue; the refusal tells the model to stop and summarize.
-    const troubleshoot = isTroubleshootProfile(run);
-    if (troubleshoot && (check.tier === 2 || check.tier === 3)) {
-      if (troubleshootApprovalSlots >= TROUBLESHOOT_MAX_ACTIONS_PER_RUN) {
-        const reason = `This run already raised ${TROUBLESHOOT_MAX_ACTIONS_PER_RUN} approval requests, the most per run`;
+    //
+    // AI-run helpdesk loop W04 (#4176) — a ticket_work run is forced shadow
+    // too and mints the same device-scoped cards (the input's deviceId is the
+    // pinned device; no ticket scope), capped at TICKET_WORK_MAX_ACTIONS_PER_RUN.
+    const cardMinting = isTroubleshootProfile(run) || isTicketWorkProfile(run);
+    const cardCap = isTicketWorkProfile(run) ? TICKET_WORK_MAX_ACTIONS_PER_RUN : TROUBLESHOOT_MAX_ACTIONS_PER_RUN;
+    if (cardMinting && (check.tier === 2 || check.tier === 3)) {
+      if (troubleshootApprovalSlots >= cardCap) {
+        const reason = `This run already raised ${cardCap} approval requests, the most per run`;
         outcome.deniedActions.push({ tool: toolName, reason });
         return { allowed: false, error: `${reason}. Do not propose more; finish with your summary.` };
       }
@@ -1134,7 +1143,7 @@ export function createAgentRunPreToolUse(args: {
       troubleshootApprovalSlots += 1;
     }
     let leftPending = false;
-    if (check.tier === 3 || (troubleshoot && check.tier === 2)) {
+    if (check.tier === 3 || (cardMinting && check.tier === 2)) {
       try {
         const intent = await createActionIntent(agentAuth, {
           toolName,
@@ -1210,9 +1219,9 @@ export function createAgentRunPreToolUse(args: {
       }
     }
 
-    if (troubleshoot && (check.tier === 2 || check.tier === 3) && !leftPending) troubleshootApprovalSlots -= 1;
+    if (cardMinting && (check.tier === 2 || check.tier === 3) && !leftPending) troubleshootApprovalSlots -= 1;
     outcome.proposedActions.push(entry);
-    if (troubleshoot && leftPending) {
+    if (cardMinting && leftPending) {
       await emitRunProgress(
         { orgId: run.orgId, runId: run.id },
         'approval',
@@ -1437,6 +1446,20 @@ export function createAgentRunPreToolUse(args: {
     // approval request for the other device. Refuse it here instead.
     if (isTroubleshootProfile(run) && namesAnotherDevice(toolName, input, guardrailPolicy.deviceId ?? null)) {
       const reason = 'a device_troubleshooting run is pinned to its device; a call naming any other device is refused';
+      outcome.deniedActions.push({ tool: toolName, reason });
+      return { allowed: false, error: `${reason}. Stay on the target device.` };
+    }
+    // AI-run helpdesk loop W04 (#4176) — the same two backstops for a ticket
+    // work run, on its own floor (the nine reads plus the proposable tools its
+    // helpdesk agent allows): no ticket write, reply or draft tool is in it,
+    // whatever the ticket or the device says. Then the device pin.
+    if (isTicketWorkProfile(run) && !isInTicketWorkFloor(toolName, guardrailPolicy.toolAllowlist ?? [])) {
+      const reason = `${toolName} is not available to ticket_work runs`;
+      outcome.deniedActions.push({ tool: toolName, reason });
+      return { allowed: false, error: reason };
+    }
+    if (isTicketWorkProfile(run) && namesAnotherDevice(toolName, input, guardrailPolicy.deviceId ?? null)) {
+      const reason = 'a ticket_work run is pinned to its device; a call naming any other device is refused';
       outcome.deniedActions.push({ tool: toolName, reason });
       return { allowed: false, error: `${reason}. Stay on the target device.` };
     }
@@ -1722,7 +1745,7 @@ export function createAgentRunPreToolUse(args: {
     // #11084 — the run card's step feed: one beat per allowed call, labelled
     // from the fixed map only (never tool input or output). emitRunProgress
     // never throws.
-    if (isTroubleshootProfile(run)) {
+    if (isTroubleshootProfile(run) || isTicketWorkProfile(run)) {
       await emitRunProgress({ orgId: run.orgId, runId: run.id }, 'tool', progressLabelFor(toolName, readToolAction(toolName, input) ?? null));
     }
     return recordAllowedExecution(toolName, input, null, toolUseId);
@@ -1886,6 +1909,12 @@ export function createAgentRunPostToolUse(args: {
           case 'request_specialist':
             assessmentOutcome(outcome).specialistRequests.push(validateOutcomeToolInput(toolName, input));
             break;
+          // AI-run helpdesk loop W04 (#4176) — the validated findings, stored
+          // as submitted; `finalizeTicketWork` applies the evidence check and
+          // the note writer renders them. A second call replaces the first.
+          case 'submit_ticket_findings':
+            outcome.ticketWorkFindings = validateOutcomeToolInput(toolName, input);
+            break;
           default: {
             const exhaustive: never = toolName;
             throw new Error(`[aiAgentRunLoop] unhandled outcome tool: ${String(exhaustive)}`);
@@ -1942,6 +1971,13 @@ export function createAgentRunPostToolUse(args: {
     // resolves, never pushed twice.
     outcome.executedActions.push(entry);
     outcome.toolExecutionCount += 1;
+    // AI-run helpdesk loop W04 (#4176) — the reads a ticket_work run actually
+    // ran, for the findings' evidence check (`applyFindingsEvidence`). Only a
+    // successful call counts, once per name.
+    if (isTicketWorkProfile(run) && !isError && (TICKET_WORK_READ_TOOLS as readonly string[]).includes(toolName)) {
+      const reads = (outcome.ticketWorkReadTools ??= []);
+      if (!reads.includes(toolName)) reads.push(toolName);
+    }
 
     if (actPin && run.deviceId) {
       try {
@@ -2287,6 +2323,7 @@ function promptContext(ctx: RunContext, effective: AiAgentPolicy): AgentRunPromp
       ? assessmentPromptContext(ctx.assessment, { id: ctx.run.orgId, name: ctx.orgName ?? null })
       : null,
     troubleshoot: ctx.run.profile === 'device_troubleshooting' ? troubleshootPromptContext(ctx.run.triggerRef) : null,
+    ticketWork: ctx.run.profile === 'ticket_work' ? ticketWorkPromptContextFromTriggerRef(ctx.run.triggerRef) : null,
   };
 }
 
@@ -2412,6 +2449,7 @@ export function resolveRunProfileLimits(run: RunProfileRef, limits: AiAgentLimit
   if (isAnalysisProfile(run)) return analysisLimits(limits);
   if (isAssessmentProfile(run)) return assessmentLimits(limits);
   if (isTroubleshootProfile(run)) return troubleshootLimits(limits);
+  if (isTicketWorkProfile(run)) return ticketWorkLimits(limits);
   return limits;
 }
 
@@ -2432,6 +2470,7 @@ export function resolveRunProfileToolAllowlist(run: RunProfileRef, agentAllowlis
   // #11978: a check-in assessment also reads the subject its trigger waits on.
   if (isAssessmentProfile(run)) return assessmentToolAllowlist(agentAllowlist, run.triggerRef);
   if (isTroubleshootProfile(run)) return troubleshootToolAllowlist(agentAllowlist);
+  if (isTicketWorkProfile(run)) return ticketWorkToolAllowlist(agentAllowlist);
   return null;
 }
 
@@ -4414,8 +4453,10 @@ async function finishRun(
   // only through nudges (spec §7.4 discipline) — never a run-finished notice.
   // #11084: the built-in troubleshoot agent has no recipients; the run card (and
   // W2's thread post) is how a device_troubleshooting run reports.
+  // AI-run helpdesk loop W04 (#4176): a ticket_work run reports through its
+  // ticket notes and its cards, the same as troubleshoot.
   const notifies = !isVerdictProfile(ctx.run) && !isResearchProfile(ctx.run) && !isAssessmentProfile(ctx.run)
-    && !isTroubleshootProfile(ctx.run);
+    && !isTroubleshootProfile(ctx.run) && !isTicketWorkProfile(ctx.run);
   // Fleet Designer W01 (#5651): `watches` gains the design exclusion, same
   // reasoning as sweep/narrative/triage — a design run executes nothing (its
   // tool floor is read-only and `designLimits` pins `maxActionsPerRun: 0`),
