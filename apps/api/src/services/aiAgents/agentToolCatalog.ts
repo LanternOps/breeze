@@ -549,6 +549,9 @@ export const TOOL_CAPABILITY: Readonly<Record<string, AgentCapabilityId>> = {
   // (raised only by the coordinator); mapped for completeness.
   launch_specialist: 'tenancy',
   wisp_specialist_request: 'tenancy',
+  // AI-run helpdesk loop W06: HUMAN_ONLY_TOOLS reply carrier, minted only by
+  // createTicketReplyIntent; mapped for completeness.
+  ticket_ai_reply: 'tickets',
   // M365 typed Graph read-query tools (aiToolsM365.ts's registerM365Tools) —
   // headless-registered and in TOOL_TIERS, distinct from the session-only
   // helpdesk M365 tools in `m365ToolTiers`. RBAC resource is `organizations`
