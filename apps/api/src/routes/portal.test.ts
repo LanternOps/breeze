@@ -2,9 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { portalRoutes } from './portal';
 
-const { sendPasswordResetMock, createTicketMock } = vi.hoisted(() => ({
+const { sendPasswordResetMock, createTicketMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   sendPasswordResetMock: vi.fn().mockResolvedValue(undefined),
-  createTicketMock: vi.fn()
+  createTicketMock: vi.fn(),
+  announceCustomerCommentMock: vi.fn()
 }));
 
 const { supportUsageForOrgMock } = vi.hoisted(() => ({
@@ -135,6 +136,7 @@ vi.mock('../services/portal/timezone', () => ({
 
 vi.mock('../services/ticketService', () => ({
   createTicket: createTicketMock,
+  announceCustomerComment: announceCustomerCommentMock,
   TicketServiceError: class TicketServiceError extends Error {
     status: number;
     constructor(message: string, status = 400) {
@@ -950,6 +952,11 @@ describe('portal routes', () => {
       expect(res.status).toBe(201);
       const body = await res.json();
       expect(body.comment.content).toBe('Any update?');
+      // #4176 W02: the reply is announced as an inbound customer comment.
+      expect(announceCustomerCommentMock).toHaveBeenCalledWith(expect.objectContaining({
+        ticketId: 'ticket-1', // the id the ownership lookup returned
+        commentId: 'comment-1',
+      }));
     });
 
     it('should return 404 when ticket is missing', async () => {

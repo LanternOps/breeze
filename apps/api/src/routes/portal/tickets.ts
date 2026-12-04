@@ -23,7 +23,7 @@ import {
   writePortalAudit,
 } from './helpers';
 import { portalTicketReadAccess } from './ticketReadAccess';
-import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment } from '../../services/ticketService';
+import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment, announceCustomerComment } from '../../services/ticketService';
 import { listTicketFormsForOrg } from '../../services/ticketFormService';
 import { customerTicketNumber, editCommentSchema, PORTAL_TICKET_COMMENT_MAX_CHARS } from '@breeze/shared';
 import type { TicketAttachmentMeta } from '@breeze/shared';
@@ -603,6 +603,24 @@ ticketRoutes.post(
       });
       return c.json({ error: 'Failed to create ticket comment' }, 500);
     }
+
+    // #4176 W02: the customer's reply raises the signals an emailed reply
+    // raises — the queue event marked inbound (the notify worker never mails
+    // the requester their own text) and the ticket.commented outbox row (AI
+    // triage, webhooks, automations, flows). Both run inside this request's
+    // transaction, so the outbox row commits with the comment; a failure is
+    // not caught, so the request answers 500 and the comment rolls back. The
+    // portal insert never sets the origin columns, so the stored values are
+    // their defaults ('user', no principal); they are not added to
+    // .returning(), which is the response body.
+    await announceCustomerComment({
+      ticketId: ticket.id,
+      orgId: locked.orgId,
+      partnerId: locked.partnerId ?? null,
+      commentId: comment.id,
+      originPrincipalKind: 'user',
+      originPrincipalId: null,
+    });
 
     writePortalAudit(c, {
       orgId: auth.user.orgId,
