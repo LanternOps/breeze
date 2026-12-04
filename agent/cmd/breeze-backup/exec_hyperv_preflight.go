@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/hyperv"
 	"github.com/breeze-rmm/agent/internal/volinfo"
 )
@@ -50,18 +49,6 @@ const hypervStagingRemedyAgentYAML = "Free up space on %s, or set backup_staging
 // hypervStagingDirPrefix is shared by the export ("breeze-hyperv-*") and
 // restore ("breeze-hyperv-restore-*") staging dirs.
 const hypervStagingDirPrefix = "breeze-hyperv-"
-
-// hypervStagingBase is the directory the Hyper-V staging dirs are created in:
-// agent.yaml's backup_staging_dir when set, else the OS temp dir (what
-// os.MkdirTemp does with an empty dir).
-func hypervStagingBase(mgr *backup.BackupManager) string {
-	if mgr != nil {
-		if dir := strings.TrimSpace(mgr.GetStagingDir()); dir != "" {
-			return dir
-		}
-	}
-	return os.TempDir()
-}
 
 // hypervSpaceNeed is one write the operation will make: bytes into dir.
 // staging marks the helper's own staging dir (as opposed to Import-VM's
@@ -215,7 +202,7 @@ func preflightHypervExport(vmName string, estimate int64, estimateErr error, sta
 	operation := fmt.Sprintf("the Hyper-V export of VM %q", vmName)
 	if estimateErr != nil {
 		if isHypervVMFact(estimateErr) {
-			return nil, fmt.Errorf("cannot back up VM %q: %s", vmName, firstMeaningfulLine(estimateErr.Error()))
+			return nil, hypervVMFactError(vmName, estimateErr)
 		}
 		slog.Warn("hyperv: cannot estimate export size", "vm", vmName, "error", estimateErr.Error())
 		estimateErr = errors.New(firstMeaningfulLine(estimateErr.Error()))
@@ -232,6 +219,11 @@ func preflightHypervExport(vmName string, estimate int64, estimateErr error, sta
 		what:    fmt.Sprintf("%s VM export", formatGiB(estimate)),
 		staging: true,
 	}})
+}
+
+// hypervVMFactError is the failure for a VM the estimate could not use.
+func hypervVMFactError(vmName string, err error) error {
+	return fmt.Errorf("cannot back up VM %q: %s", vmName, firstMeaningfulLine(err.Error()))
 }
 
 // isHypervVMFact reports whether an estimate failure is a fact about the VM
