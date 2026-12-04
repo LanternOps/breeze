@@ -252,5 +252,9 @@ Run on the VM before the pull request is opened, using hand-queued commands thro
 | 13 | Fast Startup shutdown and start; hibernate and resume; a boot into WinRE | Record `BootId` and the count; no early resume, no stuck suspension |
 | 14 | Server unreachable across the restart, then back | Both events arrive once |
 | 15 | An immediate reboot while a scheduled restart is counting down | No rollback of the other suspension; one restart |
+| 16 | Read status on the PIN VM with the agent's debug logging on | Protector ids are read (array of strings), `NeedsPIN` true; no crash |
+| 17 | A VM with Windows device encryption waiting for activation (clear key), and one suspended indefinitely (`DisableKeyProtectors` with count 0) | `already_suspended`; the restart goes ahead; the agent never resumes it |
+| 18 | A VM with a stale `PendingFileRenameOperations` value and nothing else pending | The switch-back happens about 10 minutes after boot, not after 24 hours |
+| 19 | Fast Startup shutdown and cold start while suspended: compare `BootId` and the remaining count | Record both; an unaccounted count leaves the drive to Windows (`released`), never resumes early |
 
 The VM holds no real data and is never joined to a production Breeze.

@@ -97,6 +97,7 @@ type Guard struct {
 	deps        Deps
 	sem         chan struct{}
 	outboxMu    sync.Mutex
+	unflushed   []Event // events not yet on disk; guarded by outboxMu
 	stepTimeout time.Duration
 
 	checkMu       sync.Mutex
