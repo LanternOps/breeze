@@ -103,6 +103,14 @@ describe('screenReplyAlwaysHuman', () => {
     expect(screenReplyAlwaysHuman({ ...clean, body: 'Please reset my pаssword' })).toBe('reply_sensitive_topic');
   });
 
+  it.each([
+    ['format characters', 'Please reset my p​а​ssword'],
+    ['punctuation', 'Please reset my p.а.ssword'],
+    ['hyphens', 'Please reset my p-а-ssword'],
+  ])('a lookalike word split by %s still holds', (_n, body) => {
+    expect(sensitiveTopicCategories([body])).toContain('unscreened_script');
+  });
+
   it('any format character (\\p{Cf}) is stripped before matching, not only the common zero-width ones', () => {
     expect(normalizeForScreen('pass⁣word')).toBe('password'); // INVISIBLE SEPARATOR
     expect(normalizeForScreen('pass‎word')).toBe('password'); // LEFT-TO-RIGHT MARK
