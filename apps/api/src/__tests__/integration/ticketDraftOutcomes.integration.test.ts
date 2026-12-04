@@ -400,7 +400,7 @@ describe('ticket_comments_source_draft_fk (added NOT VALID, validated in its own
 
   it('the validate migration turns a NOT VALID FK into a validated one', async () => {
     try {
-      const [{ def }] = await fkState() as [{ def: string }];
+      const def = (await fkState())[0]!.def;
       await admin().execute(sql.raw(`ALTER TABLE public.ticket_comments DROP CONSTRAINT ${SOURCE_DRAFT_FK}`));
       await admin().execute(sql.raw(`ALTER TABLE public.ticket_comments ADD CONSTRAINT ${SOURCE_DRAFT_FK} ${def} NOT VALID`));
       expect((await fkState()).map((r) => r.convalidated)).toEqual([false]);
