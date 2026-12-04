@@ -262,6 +262,7 @@ Backup feature links use **inline settings** stored in the `config_policy_backup
 | **Retention** | JSONB | `keepDaily`, `keepWeekly`, `keepMonthly` snapshot counts |
 | **Paths** | JSONB array | Directories to include (file mode only) |
 | **Targets** | JSONB | Mode-specific targeting with optional exclude lists (Hyper-V and MSSQL modes) |
+| **Staging location** (`stagingDir`) | string | Hyper-V only. A local Windows path such as `D:\BackupStaging` where the agent stages the VM export. Top-level key in the backup link's `inlineSettings`, for custom and profile-linked links. Empty means not set. See [Where the export is staged](/backup/hyperv/#where-the-export-is-staged) |
 
 **Backup modes:**
 
