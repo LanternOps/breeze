@@ -3,6 +3,7 @@ import { addDays, daysBetween, forecastVolume } from './volumeForecast';
 import {
   apfsContainerOf,
   buildForecastInput,
+  legacyFreeBytes,
   pickForecastCarriers,
   resolveSystemVolume,
 } from './volumeForecastInputs';
@@ -250,5 +251,27 @@ describe('buildForecastInput (spec §6.5, §8.1)', () => {
       recorded: [...args.recorded, { day: TODAY, totalBytes: 238 * GiB, freeBytes: 10 * GiB }],
     };
     expect(buildForecastInput(withToday).points.some((p) => p.estimated)).toBe(true);
+  });
+});
+
+describe('legacyFreeBytes (spec §6.5)', () => {
+  it.each([
+    [100, 50, 100 * GiB],
+    [100, 80, 25 * GiB],
+    [100, 100, 0],
+    [100, 1, 9900 * GiB],
+    [100, 0.5, null],
+    [0, 50, null],
+    [-5, 50, null],
+    [100, 101, null],
+    [NaN, 50, null],
+    [100, NaN, null],
+    [Infinity, 50, null],
+  ] as Array<[number, number, number | null]>)('legacyFreeBytes(%s, %s) = %s', (used, pct, out) => {
+    expect(legacyFreeBytes(used, pct)).toBe(out);
+  });
+
+  it('returns whole bytes', () => {
+    expect(Number.isInteger(legacyFreeBytes(1.234, 33.3))).toBe(true);
   });
 });
