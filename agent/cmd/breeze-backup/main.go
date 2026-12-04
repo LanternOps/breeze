@@ -964,7 +964,7 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 			if payloadMgr == nil {
 				return fail("Hyper-V restore requires a provider-backed backup destination, but the command payload carried no provider/providerConfig")
 			}
-			return execHypervRestore(req.Payload, payloadMgr)
+			return execHypervRestore(context.Background(), req.Payload, payloadMgr)
 		case "mssql_verify":
 			// Same nil-tolerant handling as mssql_restore above.
 			payloadMgr, err := managerFromProviderPayload(req.Payload)
@@ -1074,7 +1074,7 @@ func executeCommand(req backupipc.BackupCommandRequest, mgr *backup.BackupManage
 	case "hyperv_backup":
 		return execHypervBackup(context.Background(), req.Payload, mgr)
 	case "hyperv_restore":
-		return execHypervRestore(req.Payload, mgr)
+		return execHypervRestore(context.Background(), req.Payload, mgr)
 	case "hyperv_checkpoint":
 		return execHypervCheckpoint(req.Payload)
 	case "hyperv_vm_state":

@@ -233,12 +233,7 @@ func preflightHypervRestore(manifest *hypervSnapshotManifest, stagingBase string
 	if manifest == nil {
 		return nil, nil
 	}
-	size := manifest.Size
-	if size <= 0 {
-		for _, f := range manifest.Files {
-			size += f.Size
-		}
-	}
+	size := hypervManifestSize(manifest)
 	operation := fmt.Sprintf("the Hyper-V restore of snapshot %q", manifest.ID)
 	if size <= 0 {
 		if err := refuseUnknownSizeOnSystemVolume(operation, stagingBase, errors.New("the snapshot records no size")); err != nil {
@@ -381,4 +376,19 @@ func sweepOrphanedHypervStaging(bases []string, minAge, legacyMinAge time.Durati
 		}
 	}
 	return removed
+}
+
+// hypervManifestSize is the snapshot's recorded size, or the sum of its
+// files' sizes when the total is missing; 0 means unknown.
+func hypervManifestSize(manifest *hypervSnapshotManifest) int64 {
+	if manifest == nil {
+		return 0
+	}
+	size := manifest.Size
+	if size <= 0 {
+		for _, f := range manifest.Files {
+			size += f.Size
+		}
+	}
+	return size
 }

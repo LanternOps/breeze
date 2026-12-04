@@ -367,7 +367,7 @@ func TestExecHypervRestore_FailsFastWhenStagingAndImportShareATooSmallVolume(t *
 	hypervVolumeKey = func(string) string { return "C:" }
 	t.Cleanup(func() { hypervVolumeKey = prevKey })
 
-	result := execHypervRestore(hypervRestorePayload(t, "hv-restore-small"), mgr)
+	result := execHypervRestore(context.Background(), hypervRestorePayload(t, "hv-restore-small"), mgr)
 
 	if result.Success {
 		t.Fatal("expected the restore to fail its free-space preflight")
@@ -394,7 +394,7 @@ func TestExecHypervRestore_ProceedsWhenImportTargetIsOnAnotherVolume(t *testing.
 		nil,
 	)
 
-	result := execHypervRestore(hypervRestorePayload(t, "hv-restore-split"), mgr)
+	result := execHypervRestore(context.Background(), hypervRestorePayload(t, "hv-restore-split"), mgr)
 
 	if !result.Success {
 		t.Fatalf("expected success, got: %s", result.Stderr)
@@ -588,7 +588,7 @@ func TestExecHypervRestore_ImportTargetLookupFailureFailsOpenWithWarning(t *test
 		nil,
 	)
 
-	result := execHypervRestore(hypervRestorePayload(t, "hv-restore-noimportdir"), mgr)
+	result := execHypervRestore(context.Background(), hypervRestorePayload(t, "hv-restore-noimportdir"), mgr)
 
 	if !result.Success {
 		t.Fatalf("expected the restore to proceed, got: %s", result.Stderr)
@@ -621,7 +621,7 @@ func TestExecHypervRestore_ManifestWithoutSizeUsesFileSizes(t *testing.T) {
 		nil,
 	)
 
-	if result := execHypervRestore(hypervRestorePayload(t, "hv-restore-nosize"), mgr); result.Success {
+	if result := execHypervRestore(context.Background(), hypervRestorePayload(t, "hv-restore-nosize"), mgr); result.Success {
 		t.Fatal("expected the restore to fail its free-space preflight from the file sizes")
 	}
 	if rec.importCalls != 0 {
@@ -799,7 +799,7 @@ func TestExecHypervRestore_UnknownSizeRefusedOnSystemVolume(t *testing.T) {
 	rec := stubHypervSeams(t, nil, constFree(100*gib), func() (string, error) { return t.TempDir(), nil }, nil)
 	stubVolume(t, 0, true)
 
-	result := execHypervRestore(hypervRestorePayload(t, "hv-restore-unsized"), mgr)
+	result := execHypervRestore(context.Background(), hypervRestorePayload(t, "hv-restore-unsized"), mgr)
 
 	if result.Success {
 		t.Fatal("expected refusal: snapshot size unknown and staging on the system volume")

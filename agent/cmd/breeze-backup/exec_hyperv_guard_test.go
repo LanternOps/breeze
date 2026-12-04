@@ -282,3 +282,168 @@ func TestRemoveHypervStagingDir_RetriesUntilRemoved(t *testing.T) {
 		t.Fatalf("removeAll called %d times, want %d", calls, hypervStagingRemoveRetry.Attempts)
 	}
 }
+
+// blockingDownloadProvider is a provider whose cancellable downloads hold
+// until their context ends, signalling started on the first one. Plain
+// Download (the manifest read) passes through; downloads counts every call to
+// it.
+type blockingDownloadProvider struct {
+	providers.BackupProvider
+	started   chan struct{}
+	once      sync.Once
+	ctxCalls  atomic.Int64
+	downloads atomic.Int64
+}
+
+func (p *blockingDownloadProvider) Download(remotePath, localPath string) error {
+	p.downloads.Add(1)
+	return p.BackupProvider.Download(remotePath, localPath)
+}
+
+func (p *blockingDownloadProvider) DownloadContext(ctx context.Context, remotePath, localPath string) error {
+	p.ctxCalls.Add(1)
+	p.once.Do(func() { close(p.started) })
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// newBlockingRestoreManager publishes a 1 GiB-sized test snapshot and returns
+// a manager whose provider blocks every export-file download.
+func newBlockingRestoreManager(t *testing.T, snapshotID string) (*backup.BackupManager, *blockingDownloadProvider, string) {
+	t.Helper()
+	stagingBase := t.TempDir()
+	provider := &blockingDownloadProvider{BackupProvider: privateTestLocalProvider(t, t.TempDir()), started: make(chan struct{})}
+	uploadHypervTestSnapshot(t, provider.BackupProvider, snapshotID, 1*gib)
+	mgr := backup.NewBackupManager(backup.BackupConfig{Provider: provider, StagingDir: stagingBase})
+	return mgr, provider, stagingBase
+}
+
+func runHypervRestoreWithin(t *testing.T, ctx context.Context, payload []byte, mgr *backup.BackupManager, limit time.Duration) (string, bool) {
+	t.Helper()
+	type outcome struct {
+		stderr  string
+		success bool
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		r := execHypervRestore(ctx, payload, mgr)
+		done <- outcome{r.Stderr, r.Success}
+	}()
+	select {
+	case o := <-done:
+		return o.stderr, o.success
+	case <-time.After(limit):
+		t.Fatalf("execHypervRestore did not return within %s", limit)
+		return "", false
+	}
+}
+
+func TestExecHypervRestore_GuardAbortsDownloadAndRemovesStaging(t *testing.T) {
+	mgr, provider, stagingBase := newBlockingRestoreManager(t, "hv-restore-guard")
+	importDir := t.TempDir()
+	fastHypervGuard(t)
+	rec := stubHypervSeams(t, nil, constFree(0), func() (string, error) { return importDir, nil }, nil)
+	spaceTripsAfter(t, provider.started)
+
+	stderr, success := runHypervRestoreWithin(t, context.Background(), hypervRestorePayload(t, "hv-restore-guard"), mgr, 2*time.Second)
+
+	if success {
+		t.Fatal("expected the guard to fail the restore")
+	}
+	if !strings.HasPrefix(stderr, "staging_volume_low: ") {
+		t.Fatalf("error %q does not start with the staging_volume_low token", stderr)
+	}
+	for _, want := range []string{"/stub/volume", "fell to 3.0 GiB", `snapshot "hv-restore-guard"`} {
+		if !strings.Contains(stderr, want) {
+			t.Fatalf("error %q does not mention %q", stderr, want)
+		}
+	}
+	if rec.importCalls != 0 {
+		t.Fatalf("Import-VM ran %d time(s) after the guard stopped the download", rec.importCalls)
+	}
+	assertNoHypervStagingLeft(t, stagingBase)
+}
+
+func TestRestoreHypervSnapshotFiles_UsesContextDownloader(t *testing.T) {
+	storeDir := t.TempDir()
+	provider := &blockingDownloadProvider{BackupProvider: privateTestLocalProvider(t, storeDir), started: make(chan struct{})}
+	uploadHypervTestSnapshot(t, provider.BackupProvider, "hv-ctx-download", 1*gib)
+	manifest, err := downloadHypervSnapshotManifest("hv-ctx-download", provider.BackupProvider)
+	if err != nil {
+		t.Fatalf("manifest: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err = restoreHypervSnapshotFiles(ctx, provider, manifest, t.TempDir(), nil)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want one wrapping context.Canceled", err)
+	}
+	if provider.ctxCalls.Load() == 0 {
+		t.Fatal("the cancellable DownloadContext was never used")
+	}
+	if n := provider.downloads.Load(); n != 0 {
+		t.Fatalf("the uncancellable Download ran %d time(s)", n)
+	}
+}
+
+func TestExecHypervRestore_CancelledContextReportsBackupStopped(t *testing.T) {
+	mgr, provider, stagingBase := newBlockingRestoreManager(t, "hv-restore-cancel")
+	importDir := t.TempDir()
+	fastHypervGuard(t)
+	rec := stubHypervSeams(t, nil, constFree(100*gib), func() (string, error) { return importDir, nil }, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-provider.started
+		cancel()
+	}()
+
+	stderr, success := runHypervRestoreWithin(t, ctx, hypervRestorePayload(t, "hv-restore-cancel"), mgr, 2*time.Second)
+
+	if success {
+		t.Fatal("expected the cancelled restore to fail")
+	}
+	if !strings.HasPrefix(stderr, "backup stopped:") {
+		t.Fatalf("error %q does not start with %q", stderr, "backup stopped:")
+	}
+	if rec.importCalls != 0 {
+		t.Fatalf("Import-VM ran %d time(s) after the restore was cancelled", rec.importCalls)
+	}
+	assertNoHypervStagingLeft(t, stagingBase)
+}
+
+// cancelAfterDownloadProvider completes each download, then cancels the run,
+// so the stop lands between the download and Import-VM.
+type cancelAfterDownloadProvider struct {
+	providers.BackupProvider
+	cancel context.CancelFunc
+}
+
+func (p *cancelAfterDownloadProvider) DownloadContext(ctx context.Context, remotePath, localPath string) error {
+	err := p.BackupProvider.Download(remotePath, localPath)
+	p.cancel()
+	return err
+}
+
+func TestExecHypervRestore_CancelledAfterDownloadDoesNotStartImport(t *testing.T) {
+	stagingBase := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := &cancelAfterDownloadProvider{BackupProvider: privateTestLocalProvider(t, t.TempDir()), cancel: cancel}
+	uploadHypervTestSnapshot(t, provider.BackupProvider, "hv-restore-late-cancel", 1*gib)
+	mgr := backup.NewBackupManager(backup.BackupConfig{Provider: provider, StagingDir: stagingBase})
+	importDir := t.TempDir()
+	rec := stubHypervSeams(t, nil, constFree(100*gib), func() (string, error) { return importDir, nil }, nil)
+
+	stderr, success := runHypervRestoreWithin(t, ctx, hypervRestorePayload(t, "hv-restore-late-cancel"), mgr, 2*time.Second)
+
+	if success || !strings.HasPrefix(stderr, "backup stopped:") {
+		t.Fatalf("success=%v stderr=%q, want a 'backup stopped:' failure", success, stderr)
+	}
+	if rec.importCalls != 0 {
+		t.Fatalf("Import-VM ran %d time(s) after the restore was cancelled", rec.importCalls)
+	}
+	assertNoHypervStagingLeft(t, stagingBase)
+}

@@ -8,11 +8,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"sync"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/backupipc"
 )
 
 // hypervStagingGuardInterval is how often the guard samples the staging
@@ -125,4 +128,35 @@ func removeHypervStagingDir(dir string) error {
 		}
 	}
 	return fmt.Errorf("remove %s after %d attempts: %w", dir, hypervStagingRemoveRetry.Attempts, err)
+}
+
+// hypervStoppedResult maps a failure that follows a stop to the message that
+// names why: the guard's *stagingVolumeLowError when it tripped, else
+// stoppedMsg when the caller cancelled parent (backup_stop). ok is false when
+// neither happened and the failure is the operation's own.
+func hypervStoppedResult(parent, guardCtx context.Context, stoppedMsg string) (backupipc.BackupCommandResult, bool) {
+	var low *stagingVolumeLowError
+	if errors.As(context.Cause(guardCtx), &low) {
+		return fail(low.Error()), true
+	}
+	if parent.Err() != nil {
+		return fail(stoppedMsg), true
+	}
+	return backupipc.BackupCommandResult{}, false
+}
+
+// finishHypervStaging runs stops (the guard, the heartbeat) and then removes
+// the staging directory. A directory that cannot be removed is logged and,
+// on a failed result, named in its error; the startup orphan sweep removes it
+// later.
+func finishHypervStaging(res *backupipc.BackupCommandResult, dir string, stops ...func()) {
+	for _, stop := range stops {
+		stop()
+	}
+	if err := removeHypervStagingDir(dir); err != nil {
+		slog.Warn("failed to clean up Hyper-V staging dir", "dir", dir, "error", err.Error())
+		if !res.Success {
+			res.Stderr += fmt.Sprintf(" (The staging directory could not be removed yet: %v. The helper removes it at a later start.)", err)
+		}
+	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -293,27 +292,12 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 	stopHeartbeat := startHypervStagingHeartbeat(stagingDir, hypervStagingHeartbeatInterval)
 	operation := fmt.Sprintf("the Hyper-V export of VM %q", p.VMName)
 	guardCtx, stopGuard := watchStagingSpace(ctx, stagingDir, operation, est.Bytes, hypervStagingRemedyAgentYAML)
-	defer func() {
-		stopGuard()
-		stopHeartbeat()
-		if err := removeHypervStagingDir(stagingDir); err != nil {
-			slog.Warn("failed to clean up staging dir", "dir", stagingDir, "error", err.Error())
-			if !res.Success {
-				res.Stderr += fmt.Sprintf(" (The staging directory could not be removed yet: %v. The helper removes it at a later start.)", err)
-			}
-		}
-	}()
+	defer func() { finishHypervStaging(&res, stagingDir, stopGuard, stopHeartbeat) }()
 	// stopped maps a failure after the guard or the caller cancelled the run
 	// to the message that names why.
 	stopped := func() (backupipc.BackupCommandResult, bool) {
-		var low *stagingVolumeLowError
-		if errors.As(context.Cause(guardCtx), &low) {
-			return fail(low.Error()), true
-		}
-		if ctx.Err() != nil {
-			return fail(fmt.Sprintf("backup stopped: the Hyper-V export of VM %q was cancelled; the partial export was removed", p.VMName)), true
-		}
-		return backupipc.BackupCommandResult{}, false
+		return hypervStoppedResult(ctx, guardCtx,
+			fmt.Sprintf("backup stopped: the Hyper-V export of VM %q was cancelled; the partial export was removed", p.VMName))
 	}
 
 	result, err := exportHypervVM(guardCtx, p.VMName, stagingDir, p.ConsistencyType)
@@ -426,7 +410,7 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 	return marshalResult(out, nil)
 }
 
-func execHypervRestore(payload json.RawMessage, mgr *backup.BackupManager) backupipc.BackupCommandResult {
+func execHypervRestore(ctx context.Context, payload json.RawMessage, mgr *backup.BackupManager) (res backupipc.BackupCommandResult) {
 	var p struct {
 		SnapshotID    string `json:"snapshotId"`
 		VMName        string `json:"vmName"`
@@ -461,15 +445,22 @@ func execHypervRestore(payload json.RawMessage, mgr *backup.BackupManager) backu
 	if err != nil {
 		return fail("failed to create Hyper-V restore staging dir: " + err.Error())
 	}
-	defer func() {
-		if err := os.RemoveAll(restoreDir); err != nil {
-			slog.Warn("failed to clean up Hyper-V restore staging dir", "dir", restoreDir, "error", err.Error())
-		}
-	}()
 	stopHeartbeat := startHypervStagingHeartbeat(restoreDir, hypervStagingHeartbeatInterval)
-	defer stopHeartbeat()
+	// The guard covers the download, which stages a full copy of the export.
+	// Import-VM -Copy writes to the host's virtual hard disk path, not staging,
+	// and is never interrupted once started.
+	operation := fmt.Sprintf("the Hyper-V restore of snapshot %q", manifest.ID)
+	guardCtx, stopGuard := watchStagingSpace(ctx, restoreDir, operation, hypervManifestSize(manifest), hypervStagingRemedyAgentYAML)
+	defer func() { finishHypervStaging(&res, restoreDir, stopGuard, stopHeartbeat) }()
 
-	fileWarnings, err := restoreHypervSnapshotFiles(provider, manifest, restoreDir, expect)
+	fileWarnings, err := restoreHypervSnapshotFiles(guardCtx, provider, manifest, restoreDir, expect)
+	stopGuard()
+	// A stop that lands after the last file still keeps Import-VM from
+	// starting.
+	if r, ok := hypervStoppedResult(ctx, guardCtx,
+		fmt.Sprintf("backup stopped: the Hyper-V restore of snapshot %q was cancelled; the partial download was removed", manifest.ID)); ok {
+		return r
+	}
 	if err != nil {
 		return fail("failed to restore Hyper-V snapshot files: " + err.Error())
 	}
@@ -609,9 +600,9 @@ func downloadHypervSnapshotManifestChecked(snapshotID string, provider providers
 // its manifest entry (integrity.CheckStoredBytes: exact size and SHA-256 when
 // attested) and only then renamed into place; the first file that fails
 // fails the restore, so Import-VM never runs on unchecked bytes. Without one
-// files are downloaded straight into place, as before. It returns the
-// check's warnings.
-func restoreHypervSnapshotFiles(provider providers.BackupProvider, manifest *hypervSnapshotManifest, restoreDir string, expect *integrity.Expectation) ([]string, error) {
+// files are downloaded straight into place, as before. Cancelling ctx stops
+// the download. It returns the check's warnings.
+func restoreHypervSnapshotFiles(ctx context.Context, provider providers.BackupProvider, manifest *hypervSnapshotManifest, restoreDir string, expect *integrity.Expectation) ([]string, error) {
 	if manifest == nil {
 		return nil, fmt.Errorf("manifest is required")
 	}
@@ -645,18 +636,31 @@ func restoreHypervSnapshotFiles(provider providers.BackupProvider, manifest *hyp
 		}
 		if expect.Present() {
 			want := integrity.Stored{Size: file.Size, SHA256: file.Checksum}
-			_, w, err := integrity.StageAndPublish(context.Background(), provider, file.BackupPath, cleanTarget, want, expect)
+			_, w, err := integrity.StageAndPublish(ctx, provider, file.BackupPath, cleanTarget, want, expect)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", file.SourcePath, err)
 			}
 			warnings = append(warnings, w...)
 			continue
 		}
-		if err := provider.Download(file.BackupPath, cleanTarget); err != nil {
+		if err := downloadHypervFile(ctx, provider, file.BackupPath, cleanTarget); err != nil {
 			return nil, err
 		}
 	}
 	return warnings, nil
+}
+
+// downloadHypervFile uses the provider's cancellable download when it has one
+// (every production provider), so a stop or the staging guard ends a transfer
+// mid-file. Otherwise it checks ctx before the plain Download.
+func downloadHypervFile(ctx context.Context, provider providers.BackupProvider, key, target string) error {
+	if cd, ok := provider.(providers.ContextDownloader); ok {
+		return cd.DownloadContext(ctx, key, target)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return provider.Download(key, target)
 }
 
 func hypervImportRoot(manifest *hypervSnapshotManifest, restoreDir string) (string, error) {

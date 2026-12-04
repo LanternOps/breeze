@@ -157,7 +157,7 @@ func executeBrokeredRead(req backupipc.BackupCommandRequest, mgr *backup.BackupM
 	case "mssql_verify":
 		return execMSSQLVerify(req.Payload, brokered), true
 	case "hyperv_restore":
-		return execHypervRestore(req.Payload, brokered), true
+		return execHypervRestore(context.Background(), req.Payload, brokered), true
 	case "vm_restore_from_backup":
 		return execVMRestoreFromBackup(ctx, req.Payload, brokered), true
 	case "vm_instant_boot":
