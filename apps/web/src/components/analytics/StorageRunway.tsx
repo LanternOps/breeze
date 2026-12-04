@@ -10,7 +10,7 @@ import {
 import { fetchWithAuth } from '../../stores/auth';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
 import { formatNumber } from '../../lib/i18n/format';
-import { formatBytes } from '../../lib/utils';
+import { formatStorageBytes } from '@breeze/shared';
 import { EntityLink } from '../shared/EntityLink';
 import { EmptyState } from '../shared/EmptyState';
 import { DataCard, ResponsiveTable } from '../shared/ResponsiveTable';
@@ -170,7 +170,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
 
   // In use over capacity. The slash is the same in every locale, so it is not a catalog string.
   const usedText = (row: StorageRunwayRow) =>
-    `${formatBytes(Math.max(0, row.totalBytes - row.freeBytes), 1)} / ${formatBytes(row.totalBytes, 1)}`;
+    `${formatStorageBytes(Math.max(0, row.totalBytes - row.freeBytes))} / ${formatStorageBytes(row.totalBytes)}`;
 
   const paceText = (row: StorageRunwayRow) =>
     t('analytics.storageRunway.pacePerMonth', { pace: formatPaceMonthly(row.paceBytesPerDay, true) });

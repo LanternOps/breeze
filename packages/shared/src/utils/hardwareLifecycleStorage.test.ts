@@ -3,8 +3,6 @@ import {
   buildStorageSection,
   DAYS_PER_MONTH,
   FASTEST_GROWERS_CAP,
-  formatPacePerMonth,
-  formatStorageBytes,
   MAX_FORECAST_LAG_DAYS,
   STORAGE_LIST_CAP,
   storageFullDateLabel,
@@ -222,20 +220,6 @@ describe('buildStorageSection', () => {
 });
 
 describe('formatters', () => {
-  it('formatStorageBytes: binary GB, TB above 1024 GB, one decimal, no trailing .0', () => {
-    expect(formatStorageBytes(238 * GIB)).toBe('238 GB');
-    expect(formatStorageBytes(8e12)).toBe('7.3 TB');
-    expect(formatStorageBytes(2 * 1024 * GIB)).toBe('2 TB');
-    expect(formatStorageBytes(1023 * GIB)).toBe('1023 GB');
-    expect(formatStorageBytes(1.5 * GIB)).toBe('1.5 GB');
-  });
-
-  it('formatPacePerMonth', () => {
-    expect(DAYS_PER_MONTH).toBe(30.4375);
-    expect(formatPacePerMonth((4.2 * GIB) / DAYS_PER_MONTH)).toBe('+4.2 GB/month');
-    expect(formatPacePerMonth((2.5 * 1024 * GIB) / DAYS_PER_MONTH)).toBe('+2.5 TB/month');
-  });
-
   it('storageFullDateLabel', () => {
     expect(storageFullDateLabel('2027-01-14', today)).toBe('14 Jan 2027 (in 42 days)');
     expect(storageFullDateLabel('2026-12-04', today)).toBe('4 Dec 2026 (in 1 day)');

@@ -234,12 +234,27 @@ describe('hardware lifecycle PDF: Storage section', () => {
     expect(text).toContain('470 GB / 512 GB');
     expect(text).toContain('+30.4 GB/month');
     expect(text).toContain('835 GB');
-    expect(text).toContain('1.5 TB');
+    expect(text).toContain('1.53 TB');
     for (const h of ['Device', 'Drive', 'In use / size', 'Growth', 'Full', 'Needed in 1 year', 'Needed in 3 years']) {
       expect(text).toContain(h);
     }
     expect(text).toContain('* Estimated: based partly on system-drive measurements from before daily disk history began.');
     expect(text).not.toContain('No drives are projected');
+  });
+
+  it('terabyte sizes print with two decimals and each stays on one line in its column', () => {
+    const TiB = 2 ** 40;
+    const text = render(storage({
+      within90: [storageRow({
+        totalBytes: 1.819 * TiB, inUseBytes: 1.819 * TiB - GiB, paceBytesPerDay: (1.25 * TiB) / 30.4375,
+        needBytes1y: 14.71 * TiB, needBytes3y: 14.71 * TiB,
+      })],
+      totals: { within90: 1, within180: 0, fastestGrowers: 0 },
+    }));
+    // A wrapped cell would split these strings across draws.
+    expect(text).toContain('1.82 TB / 1.82 TB');
+    expect(text).toContain('+1.25 TB/month');
+    expect(text.match(/\(14\.71 TB\) Tj/g)?.length).toBe(2);
   });
 
   it('no estimated row, no footnote and no mark', () => {

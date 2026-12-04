@@ -6,9 +6,8 @@
  * Every `YYYY-MM-DD` here is a UTC calendar day. It is formatted with
  * `timeZone: 'UTC'` so a browser west of UTC does not show the day before.
  */
-import type { DeviceVolumeHistory, DeviceVolumeHistoryResponse } from '@breeze/shared';
+import { formatStorageBytes, type DeviceVolumeHistory, type DeviceVolumeHistoryResponse } from '@breeze/shared';
 import { formatDate } from '@/lib/dateTimeFormat';
-import { formatBytes } from '@/lib/utils';
 
 export type StorageRange = '30d' | '90d' | '1y' | 'all';
 export const STORAGE_RANGES: readonly StorageRange[] = ['30d', '90d', '1y', 'all'];
@@ -99,7 +98,7 @@ export function formatForecastDay(day: string, today: string): string {
 /** Size added in a month (pace × 30), with a sign when `signed`. */
 export function formatPaceMonthly(paceBytesPerDay: number, signed: boolean): string {
   const monthly = paceBytesPerDay * 30;
-  const size = formatBytes(Math.abs(monthly), 1);
+  const size = formatStorageBytes(Math.abs(monthly));
   if (!signed || monthly === 0) return size;
   return `${monthly > 0 ? '+' : '-'}${size}`;
 }

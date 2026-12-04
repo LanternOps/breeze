@@ -88,12 +88,26 @@ describe('StorageRunway', () => {
     expect(deviceLink).toHaveAttribute('href', '/devices/dev-1#performance/storage');
     expect(rowFor(VOL_1.volumeId)).toHaveTextContent('Org A');
     expect(rowFor(VOL_1.volumeId)).toHaveTextContent('D:');
-    expect(rowFor(VOL_1.volumeId)).toHaveTextContent('1.8 TB / 1.8 TB');
+    expect(rowFor(VOL_1.volumeId)).toHaveTextContent('1.79 TB / 1.8 TB');
     expect(rowFor(VOL_1.volumeId)).toHaveTextContent('+142.5 GB/mo');
     expect(rowFor(VOL_2.volumeId)).toHaveTextContent('229.6 GB / 238 GB');
     expect(rowFor(VOL_3.volumeId)).toHaveTextContent('7.1 TB / 8 TB');
     expect(rowFor(VOL_3.volumeId)).toHaveTextContent('Org B');
     expect(rowFor(VOL_3.volumeId)).toHaveTextContent('/volume1');
+  });
+
+  it('prints terabyte sizes and paces with two decimals', async () => {
+    const TiB = 2 ** 40;
+    const big = {
+      ...VOL_1,
+      totalBytes: Math.round(1.819 * TiB),
+      freeBytes: 2 ** 30,
+      paceBytesPerDay: (1.25 * TiB) / 30,
+    };
+    await renderWith({ ...fixture, data: [big] });
+    const row = rowFor(VOL_1.volumeId);
+    expect(row).toHaveTextContent('1.82 TB / 1.82 TB');
+    expect(row).toHaveTextContent('+1.25 TB/mo');
   });
 
   it('marks a row that used estimated history', async () => {

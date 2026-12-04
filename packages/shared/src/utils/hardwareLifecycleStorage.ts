@@ -1,8 +1,9 @@
 /**
  * The Hardware Lifecycle report's Storage section (disk space over time,
  * #13090): a pure builder over the forecasts the nightly job stored on
- * `device_volumes` (index contract C4), plus the formatters the PDF and the web
- * preview share so both read identically. Nothing here fits a trend: it reads
+ * `device_volumes` (index contract C4), plus `formatStorageDay` and
+ * `storageFullDateLabel`, which the PDF and the web preview share (sizes and
+ * paces come from `storageFormat`). Nothing here fits a trend: it reads
  * the stored fields and derives sizes, labels and the bands from them.
  *
  * Every day is a `YYYY-MM-DD` UTC calendar day. `today` is the report run's own
@@ -13,7 +14,6 @@ import type {
   HardwareLifecycleStorageRow,
   HardwareLifecycleStorageSection,
 } from '../types/hardwareLifecycleReport';
-import { formatBytes } from './formatBytes';
 import { monthYear } from './hardwareLifecycle';
 
 export const STORAGE_LIST_CAP = 25;
@@ -83,22 +83,6 @@ export function formatStorageDay(day: string): string {
   if (ms === null) return day;
   const d = new Date(ms);
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-}
-
-/** Binary sizes as the device Storage card prints them: "238 GB", from 1024 GB up "7.3 TB". */
-export function formatStorageBytes(bytes: number): string {
-  const TIB = 2 ** 40;
-  if (isFiniteNumber(bytes) && bytes >= TIB) {
-    return `${(bytes / TIB).toFixed(1).replace(/\.0$/, '')} TB`;
-  }
-  return formatBytes(bytes, 1);
-}
-
-/** "+4.2 GB/month" */
-export function formatPacePerMonth(paceBytesPerDay: number): string {
-  const monthly = paceBytesPerDay * DAYS_PER_MONTH;
-  const sign = monthly > 0 ? '+' : monthly < 0 ? '-' : '';
-  return `${sign}${formatStorageBytes(Math.abs(monthly))}/month`;
 }
 
 /**

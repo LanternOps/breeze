@@ -215,6 +215,15 @@ describe('DeviceStorageCard', () => {
     expect(c.queryByTestId('device-storage-chart')).toBeNull();
   });
 
+  it('prints a multi-terabyte drive with two decimals', async () => {
+    const TiB = 2 ** 40;
+    const total = Math.round(1.819 * TiB);
+    const big = { ...D_VOL, current: { totalBytes: total, usedBytes: total - 2 ** 30, freeBytes: 2 ** 30 } };
+    await renderWith({ ...WINDOWS_FIXTURE, data: [big] });
+    const block = within(blocks()[0]);
+    expect(block.getByTestId('device-storage-usage')).toHaveTextContent(/^1\.82 TB used · 1 GB free$/);
+  });
+
   it('a volume with no current figures shows its latest recorded figures with their date and a muted bar', async () => {
     const stale = withForecast({ ...C_VOL, current: null }, { state: 'stale', paceBytesPerDay: null, projectedFullOn: null });
     await renderWith({ ...WINDOWS_FIXTURE, data: [stale, D_VOL] });
