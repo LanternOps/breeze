@@ -324,7 +324,7 @@ func TestHypervStagingTier_SystemVolumeIsLastEvenWhenItHoldsTheVM(t *testing.T) 
 	vmOnSystem := hypervStagingCandidate{Root: `C:\`, System: true, Preferred: true}
 	data := hypervStagingCandidate{Root: `D:\`}
 	vmOnData := hypervStagingCandidate{Root: `E:\`, Preferred: true}
-	if !(hypervStagingTier(vmOnData) < hypervStagingTier(data) && hypervStagingTier(data) < hypervStagingTier(vmOnSystem)) {
+	if hypervStagingTier(vmOnData) >= hypervStagingTier(data) || hypervStagingTier(data) >= hypervStagingTier(vmOnSystem) {
 		t.Fatalf("tiers: VM's data volume %d, other data volume %d, system volume holding the VM %d; want strictly increasing",
 			hypervStagingTier(vmOnData), hypervStagingTier(data), hypervStagingTier(vmOnSystem))
 	}
