@@ -412,3 +412,9 @@ API and the AI tool keep `null` = inherit for auto-resolve.
   anything a Playwright test will touch.
 - **No internal infrastructure details** in code, tests or docs.
 - **Hand-written SQL migrations only**, idempotent, no inner `BEGIN`/`COMMIT`; then `pnpm db:check-drift`.
+
+## Follow-up waves (W10 to W16)
+
+- W11 (#13175, PR #13206): one size formatter (`packages/shared/src/utils/storageFormat.ts`) for the Storage card, the runway list and the report; two decimals from 1 TB, a thousands separator from 1,000 GB, one month length (`DAYS_PER_MONTH = 30.4375`) for every pace figure.
+- W12 (#13176, PR #13182): the help button opens the Disk Space Over Time page from Analytics → Capacity and from a device's Storage card.
+- W16 (#13180): this docs and release-notes wave.

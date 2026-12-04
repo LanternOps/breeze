@@ -463,7 +463,7 @@ As shipped: a volume missing from the device's latest disk report shows its last
 "as of <date>" and a muted (grey) usage bar. Chart spans over 120 days put ticks on month starts labelled
 with a four-digit year ("Sep 2026"). The deep link is `/devices/<id>#performance/storage`; the Hardware
 tab's Disk Drives card and the Disk Cleanup volume picker each carry a "Storage history" link to it (one
-link beside the Volumes label, not one per chip). Pace is shown per month as pace × 30.
+link beside the Volumes label, not one per chip). Pace is shown per month as pace × 30.4375 on every surface (As shipped, #13175: the card first used 30, the report 30.4375; one constant, `DAYS_PER_MONTH`, now serves the card, the runway list and the report).
 
 Below the existing charts. One block per volume, system drive first. The existing disk-percent line in
 the performance chart stays.
