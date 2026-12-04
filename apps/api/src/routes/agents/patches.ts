@@ -5,7 +5,6 @@ import { zValidator } from '../../lib/validation';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, type Database } from '../../db';
 import { devices, patches, devicePatches, patchSeverityEnum } from '../../db/schema';
-import { enqueueWingetReleaseTest } from '../../jobs/wingetReleaseTestWorker';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { envInt } from '../../utils/envInt';
 import { enrichFromCatalog } from '../../services/thirdPartyEnrichment';
@@ -370,20 +369,6 @@ async function upsertPendingPatches(
 
     if (!patch) {
       continue;
-    }
-
-    if (
-      enriched.matchedCatalogId &&
-      version &&
-      process.env.ENABLE_AI_PATCH_TESTING === '1'
-    ) {
-      // Fire-and-forget - don't block the patch submit on test queueing.
-      enqueueWingetReleaseTest({
-        catalogId: enriched.matchedCatalogId,
-        version: version,
-      }).catch((err) => {
-        console.error('[ReleaseTest] enqueue failed', err);
-      });
     }
 
     await executor
