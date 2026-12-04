@@ -650,6 +650,19 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
       return { init: m.initializeDeviceVolumeUsageRetention, shutdown: m.shutdownDeviceVolumeUsageRetention };
     },
   },
+  // Disk space over time W03a: nightly per-volume forecasts. The disk_runway
+  // alert pass (#13090) is enqueued from the forecast hook, so the hook is
+  // registered in the process that runs the forecast job.
+  {
+    name: 'volumeForecast',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/volumeForecast');
+      const hook = await import('./monitors/diskRunway/forecastHook');
+      hook.registerDiskRunwayForecastHook();
+      return { init: m.initializeVolumeForecastWorker, shutdown: m.shutdownVolumeForecastWorker };
+    },
+  },
   {
     name: 'reliabilityRetention',
     placement: 'global',

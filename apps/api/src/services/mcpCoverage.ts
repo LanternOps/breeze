@@ -346,6 +346,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'alerts/routing.ts': { tools: ['manage_delivery'] },
   'alerts/rules.ts': { tools: ['manage_alert_rules'] },
   'analytics.ts': { tools: ['query_analytics', 'get_executive_summary'] },
+  'analyticsStorageRunway.ts': { tools: ['query_analytics'] }, // disk space over time W06 (#13096): the disk capacity answer
   'apiKeys.ts': { exempt: 'identity' },
   'approvals.ts': { exempt: 'human_only_approval', note: 'The human decision gate itself (passkey assertion-challenge, approve/deny/report-suspicious). An AI that could decide approvals defeats four-eyes.' },
   'auditBaselines.ts': { tools: ['manage_audit_baselines'] }, // W11 (#6781): list/create/compliance/device results/apply request; the request decision and /apply stay human-only

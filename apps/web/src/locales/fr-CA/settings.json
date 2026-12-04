@@ -2956,6 +2956,7 @@
       "noPatchAgent": "Aucun agent de correctifs ne s'applique à cette organisation.",
       "actRecipientsUnreachable": "Les rôles de notification sélectionnés n'ont aucun membre actif, personne ne pourrait donc être sollicité. Choisissez un rôle comptant des membres avant d'activer le mode Agir.",
       "invalidScriptIds": "Un ou plusieurs scripts ne peuvent pas être autorisés pour cet agent.",
+      "toolAllowlistTooLong": "Cet agent peut avoir au plus {{max}} autorisations d'outils. Vous en avez sélectionné {{selected}}. Décochez les capacités dont cet agent n'a pas besoin.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {
         "not_found": "pas un script visible par le propriétaire de cet agent",
@@ -5167,6 +5168,9 @@
       "operationsCount_other": "{{selected}} opérations sur {{total}}",
       "capabilityCount_one": "{{count}} capacité",
       "capabilityCount_other": "{{count}} capacités",
+      "allowlistCount": "{{selected}} autorisations d'outils sélectionnées sur {{max}}",
+      "allowlistCapRefused_one": "Cela ajouterait {{count}} autorisation d'outil, et cet agent n'a de place que pour {{left}} de plus. Un agent peut avoir au plus {{max}} autorisations d'outils. Décochez d'abord les capacités dont il n'a pas besoin.",
+      "allowlistCapRefused_other": "Cela ajouterait {{count}} autorisations d'outils, et cet agent n'a de place que pour {{left}} de plus. Un agent peut avoir au plus {{max}} autorisations d'outils. Décochez d'abord les capacités dont il n'a pas besoin.",
       "summary": {
         "shadow_one": "Lit les données des appareils, des alertes et du parc; peut proposer {{operations}} opération sur {{capabilityPhrase}} ({{breakdown}}); n'exécute rien sans intervention.",
         "shadow_other": "Lit les données des appareils, des alertes et du parc; peut proposer {{operations}} opérations sur {{capabilityPhrase}} ({{breakdown}}); n'exécute rien sans intervention.",

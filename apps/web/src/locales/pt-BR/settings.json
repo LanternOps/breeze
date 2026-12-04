@@ -2956,6 +2956,7 @@
       "noPatchAgent": "Nenhum agente de correções se aplica a esta organização.",
       "actRecipientsUnreachable": "As funções de notificação selecionadas não têm membros ativos, então ninguém poderia ser consultado. Escolha uma função com membros antes de ativar o modo Agir.",
       "invalidScriptIds": "Um ou mais scripts não podem ser autorizados para este agente.",
+      "toolAllowlistTooLong": "Este agente pode ter no máximo {{max}} permissões de ferramentas. Você selecionou {{selected}}. Desmarque as capacidades de que este agente não precisa.",
       "scriptRejected": "Script {{id}}: {{reason}}",
       "scriptReject": {
         "not_found": "não é um script que o proprietário deste agente possa ver",
@@ -5167,6 +5168,9 @@
       "operationsCount_other": "{{selected}} de {{total}} operações",
       "capabilityCount_one": "{{count}} capacidade",
       "capabilityCount_other": "{{count}} capacidades",
+      "allowlistCount": "{{selected}} de {{max}} permissões de ferramentas selecionadas",
+      "allowlistCapRefused_one": "Isso adicionaria {{count}} permissão de ferramenta, e este agente só tem espaço para mais {{left}}. Um agente pode ter no máximo {{max}} permissões de ferramentas. Desmarque primeiro as capacidades de que ele não precisa.",
+      "allowlistCapRefused_other": "Isso adicionaria {{count}} permissões de ferramentas, e este agente só tem espaço para mais {{left}}. Um agente pode ter no máximo {{max}} permissões de ferramentas. Desmarque primeiro as capacidades de que ele não precisa.",
       "summary": {
         "shadow_one": "Lê dados de dispositivos, alertas e da frota; pode propor {{operations}} operação em {{capabilityPhrase}} ({{breakdown}}); não executa nada sem supervisão.",
         "shadow_other": "Lê dados de dispositivos, alertas e da frota; pode propor {{operations}} operações em {{capabilityPhrase}} ({{breakdown}}); não executa nada sem supervisão.",

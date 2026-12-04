@@ -15,6 +15,7 @@ import { runLogoutHooks } from './logoutHooks';
 export { registerLogoutHook } from './logoutHooks';
 import { resetPartnerCurrencyCache } from '@/lib/partnerCurrencyCache';
 import { resetEntitlementsCache } from '@/lib/entitlementsCache';
+import { AUTH_BINDING_BOOTSTRAP_PATH, ensureBrowserAuthBinding, resetBrowserAuthBindingBootstrap } from '@/lib/authBinding';
 import { resetApproximateTotalCache } from '@/lib/approximateTotalCache';
 import { clearSsoReauthGrant } from '@/lib/ssoReauthGrant';
 import { clearRememberedEnrollmentArtifacts } from '@/lib/rememberedEnrollmentArtifacts';
@@ -240,6 +241,9 @@ export const useAuthStore = create<AuthState>()(
         resetPartnerCurrencyCache();
         // Same for the partner's plan entitlements (hooks/useEntitlement).
         resetEntitlementsCache();
+        // #13084: sign-out does not reload the page; the next sign-in on this
+        // document sets up a binding again instead of trusting the old one.
+        resetBrowserAuthBindingBootstrap();
         // Reporting totals are converted into the VIEWER's partner reporting
         // currency (lib/useApproximateTotal), so they must not outlive the
         // session either.
@@ -556,6 +560,15 @@ async function fetchAuthIssuerWithBindingRetry(
   const first = await fetch(input, capableInit);
   if (first.status !== 428) return first;
   return fetch(input, capableInit);
+}
+
+// #13084: the first issuer POST of a page (password sign-in, invite acceptance,
+// email verification) sets up the browser auth binding first, so the API
+// answers it on the first try instead of with a 428 and a second request, both
+// of which its limiters count. Bounded and never throws: on a failed or slow
+// bootstrap the POST goes out anyway and the 428 retry above still applies.
+function ensureAuthBindingForIssuerPost(): Promise<void> {
+  return ensureBrowserAuthBinding(buildApiUrl(AUTH_BINDING_BOOTSTRAP_PATH));
 }
 
 // One low-level /auth/refresh attempt. Returns the new tokens on success, or a
@@ -1725,6 +1738,7 @@ export async function apiLogin(email: string, password: string): Promise<{
   error?: string;
 }> {
   try {
+    await ensureAuthBindingForIssuerPost();
     const response = await fetchAuthIssuerWithBindingRetry(buildApiUrl('/auth/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2295,6 +2309,7 @@ export async function apiVerifyEmail(token: string, password?: string): Promise<
   redirectUrl?: string;
 }> {
   try {
+    await ensureAuthBindingForIssuerPost();
     const response = await fetchAuthIssuerWithBindingRetry(buildApiUrl('/auth/verify-email'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2598,6 +2613,7 @@ export async function apiAcceptInvite(token: string, password: string): Promise<
   error?: string;
 }> {
   try {
+    await ensureAuthBindingForIssuerPost();
     const response = await fetchAuthIssuerWithBindingRetry(buildApiUrl('/auth/accept-invite'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

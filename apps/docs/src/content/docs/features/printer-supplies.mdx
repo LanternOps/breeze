@@ -88,6 +88,10 @@ Each row shows the serial number, the counter at the start and end of the period
 
 **Export CSV** downloads what is on the screen: the filtered Supplies rows, or the Usage rows for the selected period.
 
+A day runs from 00:00 to 24:00 UTC, and the date in the file name, such as `printers-supplies-2026-12-03.csv`, is the UTC date. The Usage file name carries the period instead, for example `printers-usage-2026-11-04-to-2026-12-03.csv`.
+
+A report is limited to 2,000 printers. When it was cut at that limit, the page says so, the file name ends in `-truncated` (for example `printers-supplies-2026-12-03-truncated.csv`) and a warning tells you how many printers the file holds. Pick an organization or site to export the rest.
+
 ---
 
 ## Limits

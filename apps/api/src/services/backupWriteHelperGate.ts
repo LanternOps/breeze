@@ -71,3 +71,54 @@ export function backupWriteHelperRefusal(
 export function isBackupWriteHelperUpdateRequiredError(error: string | null | undefined): boolean {
   return error === BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE;
 }
+
+// ── Hyper-V staging location (#13125 W03) ────────────────────────────────────
+//
+// A backup policy can set where the Hyper-V host stages its copy of a VM
+// (`stagingDir` on hyperv_backup and hyperv_restore). A helper that predates
+// it ignores the field and stages on the system drive, the outage the setting
+// exists to prevent, so such a command is refused rather than run in the wrong
+// place. Write protocol 2 advertises support. Unlike the brokered-write gate
+// above there is no local-destination exemption: staging is about the host's
+// own disk, not where the backup goes.
+
+/** The write protocol a helper must report to honour a policy staging location. */
+export const MIN_HYPERV_STAGING_DIR_PROTOCOL_VERSION = 2;
+
+const STAGING_TYPES = new Set<string>([CommandTypes.HYPERV_BACKUP, CommandTypes.HYPERV_RESTORE]);
+
+/** Shown to the operator (route response, backup job, command result). Leads with the action. */
+export const HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE =
+  'Update the Breeze agent on this device, then try again. This device\'s backup policy sets a Hyper-V staging location, '
+  + 'and the backup component on this device does not support it yet, so it would stage on the system drive instead.';
+
+/**
+ * The refusal for a Hyper-V backup or restore carrying a staging location to a
+ * helper reporting `protocolVersion`, or null when it may proceed. Commands
+ * without a staging location are never refused here. `null` (not reported
+ * yet) is not refused: the existing waits for the helper report apply.
+ * `undefined` (no value at all) is refused like 0.
+ */
+export function hypervStagingHelperRefusal(
+  type: string,
+  payload: unknown,
+  protocolVersion: number | null | undefined,
+): string | null {
+  if (!STAGING_TYPES.has(type)) return null;
+  if (!hasHypervStagingDir(payload)) return null;
+  if (protocolVersion === null) return null;
+  if ((protocolVersion ?? 0) >= MIN_HYPERV_STAGING_DIR_PROTOCOL_VERSION) return null;
+  return HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE;
+}
+
+/** Whether a command payload carries a policy staging location. */
+export function hasHypervStagingDir(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  const dir = (payload as Record<string, unknown>).stagingDir;
+  return typeof dir === 'string' && dir.length > 0;
+}
+
+/** True for exactly the refusal above, so routes can answer it as a conflict, not a dispatch failure. */
+export function isHypervStagingHelperUpdateRequiredError(error: string | null | undefined): boolean {
+  return error === HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE;
+}

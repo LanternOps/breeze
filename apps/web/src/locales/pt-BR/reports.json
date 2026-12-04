@@ -41,9 +41,6 @@
           "severity": "Severidade",
           "title": "Estatísticas de alertas"
         },
-        "capacity": {
-          "title": "Previsão de capacidade de disco"
-        },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} políticas avaliadas",
           "title": "Conformidade de políticas"
@@ -68,16 +65,6 @@
         }
       },
       "dateRangeSelectLabel": "Intervalo de datas"
-    },
-    "capacityForecast": {
-      "actual": "Real",
-      "critical": "Crítico",
-      "criticalValue": "Crítico {{value}}{{unit}}",
-      "current": "Atual",
-      "description": "Projeção de capacidade com base no uso recente",
-      "trend": "Tendência",
-      "warnValue": "Aviso {{value}}{{unit}}",
-      "warning": "Aviso"
     },
     "chartWidget": {
       "noData": "Nenhum dado disponível"
@@ -199,6 +186,36 @@
       },
       "noPermission": "Peça a um administrador com acesso ao gerenciamento de organizações para criar uma definição de SLA.",
       "title": "Ainda não há definição de SLA"
+    },
+    "storageRunway": {
+      "title": "Autonomia de armazenamento",
+      "description": "Volumes com previsão de encher, os mais próximos primeiro",
+      "windowLabel": "Enche em até",
+      "windowDays_one": "{{count}} dia",
+      "windowDays_other": "{{count}} dias",
+      "windowAll": "Todos em crescimento",
+      "columns": {
+        "device": "Dispositivo",
+        "organization": "Organização",
+        "volume": "Volume",
+        "used": "Usado",
+        "pace": "Ritmo",
+        "projected": "Cheio previsto"
+      },
+      "pacePerMonth": "{{pace}}/mês",
+      "dueNow": "{{date}} (vence agora)",
+      "inDays_one": "{{date}} (em {{count}} dia)",
+      "inDays_other": "{{date}} (em {{count}} dias)",
+      "asOf": "em {{date}}",
+      "estimated": "Estimado",
+      "estimatedTitle": "Esta previsão se baseia em parte em histórico estimado: uso anterior ao início do registro do disco",
+      "empty": "Nenhum volume tem previsão de encher neste período",
+      "gathering_one": "{{count}} volume ainda coletando histórico",
+      "gathering_other": "{{count}} volumes ainda coletando histórico",
+      "range": "{{from}}–{{to}} de {{total}}",
+      "previous": "Anterior",
+      "next": "Próximo",
+      "loadError": "Não foi possível carregar a autonomia de armazenamento."
     },
     "tableWidget": {
       "filterPlaceholder": "Filtrar",
@@ -341,6 +358,23 @@
         "otherEquipment": "Outros equipamentos",
         "recommendations": "O que recomendamos",
         "replaceNow": "Substituir agora",
+        "storage": {
+          "asOf": "Projeções em {{date}}.",
+          "drive": "Unidade {{drive}}",
+          "estimated": "Estimado",
+          "estimatedNote": "Estimado: baseado em parte em medições da unidade do sistema anteriores ao início do histórico diário do disco.",
+          "full": "Cheia {{when}}",
+          "gathering": "Ainda coletando histórico",
+          "growth": "Crescimento {{pace}}",
+          "inUse": "{{used}} de {{total}} em uso",
+          "more_one": "e mais {{count}}.",
+          "more_other": "e mais {{count}}.",
+          "notAvailable": "As previsões de armazenamento ainda não estão disponíveis. Cada unidade precisa de cerca de três semanas de histórico diário.",
+          "nothingProjected": "Nenhuma unidade tem previsão de encher nos próximos 180 dias.",
+          "title": "Armazenamento",
+          "within180": "Previsão de encher em 91 a 180 dias",
+          "within90": "Previsão de encher em até 90 dias"
+        },
         "unknownAge": "Idade desconhecida"
       },
       "backupStatus": {

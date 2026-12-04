@@ -57,7 +57,7 @@ The backup job appears in the Recent Jobs feed on the Overview tab.
 
 ### Scheduled Backup
 
-To back up VMs automatically, create a [backup policy](/backup/policies/) with the **Hyper-V** mode. By default, every VM on an assigned host is included; there's no VM pick-list. Add VMs to the policy's exclude list to skip specific ones (e.g., test or development VMs).
+To back up VMs automatically, create a [backup policy](/backup/policies/) with the **Hyper-V** mode. By default, every VM on an assigned host is included; there's no VM pick-list. Add VMs to the policy's exclude list to skip specific ones (e.g., test or development VMs). The policy can also set where each export is staged on the host; see [Where the export is staged](#where-the-export-is-staged).
 
 <Aside type="note">
   Hyper-V mode uses **all-by-default targeting**, but it's all-by-default against the **discovered** inventory, not a live scan of the host — see the discovery note above. A VM created after the last discovery scan isn't protected by a scheduled run until you discover it.
@@ -65,13 +65,39 @@ To back up VMs automatically, create a [backup policy](/backup/policies/) with t
 
 ### Where the export is staged
 
-Every Hyper-V backup writes the whole VM to a staging folder on the host with `Export-VM`, uploads it, then removes the folder. By default the staging folder is under the Windows system temp folder, on the **system drive**, even when the VMs live on another volume. There's no field for it in the console.
+Every Hyper-V backup writes the whole VM to a staging folder on the host with `Export-VM`, uploads it, then removes the folder. You can set the folder on the backup policy (see **Staging location on the policy** below) or in the agent's `agent.yaml`.
 
-To stage somewhere else, set `backup_staging_dir` in the agent's `agent.yaml` to a directory on a volume with more room, then restart the Breeze Agent service. The setting also applies to devices whose backups come from a policy: the policy chooses the destination, `agent.yaml` chooses the staging folder.
+The agent picks the folder in this order: the policy's **Staging location**, then `backup_staging_dir` in `agent.yaml`, then the automatic choice described next.
+
+**When neither the policy nor `agent.yaml` sets a staging folder**, Breeze picks a volume for each VM, from the host's local fixed drives (never removable or network drives). It takes the first of these that passes the space check below:
+
+1. the data volume holding the VM's virtual hard disks,
+2. otherwise the other data volume with the most free space,
+3. otherwise the system drive, even when the VM's disks are on it.
+
+On a data volume the staging folder is `Breeze\backup-staging` at the root of the volume (for example `D:\Breeze\backup-staging`); on the system drive it is `C:\ProgramData\Breeze\backup-staging`. Breeze creates it so that only SYSTEM and Administrators can open it: local users cannot read the exported disks. If a `Breeze` folder already exists at the root of a data volume and anyone else can change it, or it is a junction or link, Breeze does not stage there: it uses the next volume and the job records a warning naming the folder. If Breeze cannot estimate the VM's size, it never picks the system drive: it uses the VM's own data volume, or the data volume with the most free space, and the job records a warning.
+
+The backup's snapshot details record the staging folder used (`stagingDir`) and where the choice came from (`stagingSource`: `policy`, `agent_yaml` or `default`). If no volume has room, the job fails with **Staging drive low on space**, and its message lists each volume and how much more space it needs.
+
+To choose the staging folder yourself, set `backup_staging_dir` in the agent's `agent.yaml` to a directory on a volume with more room, then restart the Breeze Agent service. Breeze always uses that folder, even when another volume has more room, and does not change its permissions. The setting also applies to devices whose backups come from a policy: the policy chooses the destination, and `agent.yaml` chooses the staging folder unless the policy sets a Staging location, which takes precedence.
 
 ```yaml
 backup_staging_dir: 'D:\BreezeStaging'
 ```
+
+#### Staging location on the policy
+
+In the backup feature of a [configuration policy](/features/configuration-policies/), the **Staging location** field sets the staging folder for every device the policy reaches. It shows when the backup type is Hyper-V, or when the linked backup profile includes Hyper-V. In the API it is the top-level `stagingDir` key of the backup feature link's `inlineSettings`, for both custom and profile-linked links. On-demand backups and restores cannot override it in the request.
+
+Enter a local Windows path such as `D:\BackupStaging`: a drive letter and `:\`, at most 260 characters. Network paths (`\\server\share`), `/`, `.` or `..` segments, and the characters `< > " | ? *` are rejected. Leave it empty to not set it.
+
+- **Folder creation.** The agent creates the folder if it is missing, private to SYSTEM and Administrators, and creates every missing folder above it the same way. An existing folder must already be private to SYSTEM and Administrators and must not be a link or junction; otherwise the job fails and the folder is left unchanged.
+- **Folders above it.** Every existing folder between the drive root and the staging location must also be private to SYSTEM and Administrators and must not be a link or junction. An account that can change a folder can rename what is inside it, so it could swap the staging folder for its own. The drive root itself is exempt. A location directly under the drive root, such as `D:\BreezeStaging`, always passes this check. `D:\Data\Staging` fails unless `D:\Data` is restricted. The simplest choice is a folder directly under the drive root that does not exist yet. The agent runs as SYSTEM and deletes leftover staging folders there, so a location other accounts can reach is never used.
+- **Space check.** The same free-space check applies. If the location lacks room, the job fails with a message starting `staging_volume_low:` that tells you to free space or change the Staging location on the policy. Breeze never moves to another volume.
+- **Unusable location.** An invalid path, a path not on a local fixed drive, a folder that cannot be created, or a link fails as a configuration error naming the path and the policy setting.
+- **Clean-up.** Each run removes leftover staging folders a crashed run left in that location. The agent also remembers recently used policy locations, so its start-up clean-up covers them.
+- **Restores** use the Staging location of the policy on the **target** device, the host the VM is restored to.
+- **Older agents.** An agent whose backup component predates this setting refuses any Hyper-V backup or restore whose policy sets a Staging location, with: "Update the Breeze agent on this device, then try again. This device's backup policy sets a Hyper-V staging location, and the backup component on this device does not support it yet, so it would stage on the system drive instead." Update the agent to use the setting, or clear the field to let the older agent run as before.
 
 **Before the export starts**, Breeze checks that the staging volume has room for the VM's estimated export size (its virtual disks plus its memory) plus headroom:
 
@@ -93,7 +119,7 @@ Some VMs are refused whatever the staging volume, with a message about the VM ra
 
 **Stopping a backup.** **Stop** on a running Hyper-V backup ends it the same way: the export is stopped in Hyper-V, the partial copy is removed and a VM that a crash-consistent backup saved is started again. The job then shows **Cancelled**. If the VM could not be started again, or the export could not be confirmed stopped in Hyper-V, the job's message says so: start the VM in Hyper-V Manager, and cancel the export there if Hyper-V Manager still shows the VM exporting. A Stop that arrives while the backup is still waiting for another backup on the device to finish cancels it before it starts. An agent older than this change does not stop a running Hyper-V export.
 
-If the staging folder cannot be removed straight away (Hyper-V can hold the files for a moment after the export stops), the job's message says so, and the agent removes the folder the next time its backup component starts.
+If the staging folder cannot be removed straight away (Hyper-V can hold the files for a moment after the export stops), the job's message says so, and the agent removes the folder the next time its backup component starts. At start-up the agent also removes staging folders left behind by a backup that was killed mid-export, in `backup_staging_dir`, the Windows temp folder and the `Breeze\backup-staging` folder of every fixed drive.
 
 ---
 
@@ -116,7 +142,7 @@ Expand a VM row to see its checkpoint (snapshot) tree. Each checkpoint shows its
 
 The restore runs in the background. Starting it queues the import on the host and returns straight away; follow its progress and final result like any other restore job — see [Monitoring a Restore](/backup/restoring/#monitoring-a-restore). Before v0.117.0 a Hyper-V restore that ran longer than 10 minutes was reported as failed even though the host was still importing.
 
-The restore does an `Import-VM -Copy` into the target host's **default** virtual machine and virtual hard disk paths — there's no option to import somewhere else today. The snapshot is first downloaded into a staging folder on the host, then copied into place. Before the download starts, Breeze checks both volumes with the same rules as a backup: the staging volume needs the snapshot's size plus headroom, and the volume holding the host's default virtual hard disk path needs the snapshot's size again. When both are the system drive, budget roughly **twice** the VM's size plus the larger of 20 GiB and 15% of the drive. The download is watched and can be stopped like a backup's export, and fails with **Staging drive low on space** if the staging volume runs low. Once the import has started it is not interrupted. The imported VM comes back in whatever state its backup captured — **Saved** for an application-consistent backup, **Off** for a crash-consistent one — start it manually when you're ready.
+The restore does an `Import-VM -Copy` into the target host's **default** virtual machine and virtual hard disk paths — there's no option to import somewhere else today. The snapshot is first downloaded into a staging folder on the host, then copied into place. Before the download starts, Breeze checks both volumes with the same rules as a backup: the staging volume needs the snapshot's size plus headroom, and the volume holding the host's default virtual hard disk path needs the snapshot's size again. When both are the system drive, budget roughly **twice** the VM's size plus the larger of 20 GiB and 15% of the drive. With no `backup_staging_dir`, the staging folder is chosen as for a backup (without a VM disk volume to prefer), and a volume that also holds the default virtual hard disk path must have room for both copies. The download is watched and can be stopped like a backup's export, and fails with **Staging drive low on space** if the staging volume runs low. Once the import has started it is not interrupted. The imported VM comes back in whatever state its backup captured — **Saved** for an application-consistent backup, **Off** for a crash-consistent one — start it manually when you're ready.
 
 From v0.118.0 (with the 0.118 agent), the restore refuses a VM name that already exists on the target host. Rename the VM in the restore dialog, or remove the existing VM first.
 

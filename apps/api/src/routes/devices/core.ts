@@ -182,6 +182,13 @@ import { DEVICE_HARDWARE_READ_COLUMNS } from '../../services/deviceHardwareColum
  * under different partners — the same reason recorded in the
  * orgMergeRegistry entry for this table. It is listed in
  * INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts.
+ * The database's generic restamp loop re-stamped it anyway until #13040
+ * (so a cross-partner move failed with 23503 on
+ * ai_unattended_exposure_org_partner_fk, which is NOT DEFERRABLE, and a
+ * same-partner move carried the rows into the new org); it is now
+ * excluded from breeze_device_child_orgid_tables()
+ * (2027-02-05-110000-ai-unattended-exposure-device-move.sql), and a device
+ * move leaves its ledger rows with the source org and partner.
  *
  * ai_agent_fix_watches is deliberately ABSENT too (wave 6 PR 2, #3828,
  * #13033): it has both org_id and device_id columns but stays with its org on

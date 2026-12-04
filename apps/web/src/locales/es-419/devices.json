@@ -1277,7 +1277,8 @@
     },
     "previewSummary": "{{count}} candidatos · {{size}} recuperables",
     "historyReclaimable": "{{size}} recuperables",
-    "filesystemScanFinished": "Análisis del sistema de archivos finalizado"
+    "filesystemScanFinished": "Análisis del sistema de archivos finalizado",
+    "storageHistoryLink": "Historial de almacenamiento"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Buscar dispositivos",
@@ -1439,7 +1440,8 @@
     "partNumber": "Número de pieza",
     "serialNumber": "N.º de serie",
     "emptySlot": "Vacía",
-    "ratedSpeed": "nominal {{speed}}"
+    "ratedSpeed": "nominal {{speed}}",
+    "storageHistoryLink": "Historial de almacenamiento"
   },
   "deviceInfoTab": {
     "updateStuck": "La actualización del agente a {{target}} parece atascada: {{attempts}} intentos desde {{since}} y el dispositivo sigue en su versión anterior. El actualizador reintenta en cada heartbeat; revise los registros del agente, o el propio dispositivo si no envía ninguno.",
@@ -2257,6 +2259,38 @@
     "title": "Gráficos de rendimiento",
     "noSamples": "Sin muestras en las últimas {{range}}",
     "offlineSince": "Dispositivo sin conexión · visto por última vez {{ago}}"
+  },
+  "deviceStorageCard": {
+    "title": "Almacenamiento",
+    "rangeAll": "Todo",
+    "rangeAria": "Rango del historial de almacenamiento",
+    "usedFree": "{{used}} usados · {{free}} libres",
+    "usedFreeAsOf": "{{used}} usados · {{free}} libres · al {{date}}",
+    "growing": "Se llena a {{pace}} por mes · lleno alrededor de {{date}}",
+    "growingRange": "Se llena a {{pace}} por mes · lleno alrededor de {{date}} ({{earliest}} a {{latest}})",
+    "growingEarliest": "Se llena a {{pace}} por mes · lleno alrededor de {{date}} (como muy pronto, {{earliest}})",
+    "fullNow": "Lleno ahora · se llena a {{pace}} por mes",
+    "variable": "Sin tendencia estable",
+    "variableEarliest": "Sin tendencia estable · podría llenarse como muy pronto en {{earliest}}",
+    "stable": "Estable · {{pace}} por mes",
+    "stableNoChange": "Estable · sin cambios medibles",
+    "stale": "Sin datos de uso desde {{date}}",
+    "insufficientDays_one": "Registrando desde {{since}} · tendencia disponible en aproximadamente {{count}} día",
+    "insufficientDays_other": "Registrando desde {{since}} · tendencia disponible en aproximadamente {{count}} días",
+    "insufficientWeeks_one": "Registrando desde {{since}} · tendencia disponible en aproximadamente {{count}} semana",
+    "insufficientWeeks_other": "Registrando desde {{since}} · tendencia disponible en aproximadamente {{count}} semanas",
+    "sharesCapacity": "Comparte espacio con {{mountPoint}}; su pronóstico abarca ambos",
+    "sharesCapacityUnknown": "Comparte espacio con otro volumen de este disco",
+    "estimatedForecast": "Estimación: usa métricas de la unidad del sistema anteriores al inicio del registro",
+    "need": "A este ritmo: se necesitan {{need1y}} en 1 año y {{need3y}} en 3 años",
+    "estimatedNote": "Estimado a partir de métricas de la unidad del sistema anteriores al {{date}}",
+    "legendUsed": "Usado",
+    "legendCapacity": "Capacidad",
+    "legendEstimated": "Estimado",
+    "legendProjection": "Proyección",
+    "empty": "Aún no hay historial de volúmenes. Comenzará con el próximo informe de disco del dispositivo.",
+    "noDataInRange": "No hay historial en este rango.",
+    "loadError": "No se pudo cargar el historial de almacenamiento."
   },
   "devicePeripheralsTab": {
     "actions": {
@@ -3860,14 +3894,9 @@
     "generalCategory": "General",
     "paramCount": "parámetros {{count}}",
     "boundParamCount": "{{count}} automáticos",
-    "runAs": {
-      "system": "Ejecutar como: Sistema",
-      "user": "Ejecutar como: usuario registrado"
-    },
     "runOnDevice": "Ejecutar script en {{hostname}}",
     "runScript": "Ejecutar secuencia de comandos",
     "searchPlaceholder": "Buscar scripts...",
-    "sessionAny": "Cualquier sesión (consola)",
     "title": "Seleccionar script",
     "unnamedScript": "Script sin nombre"
   },

@@ -159,6 +159,7 @@ apps/api/src/__tests__/integration/softwareDeploymentDependencyPinning.integrati
 apps/api/src/__tests__/integration/softwareInstallMethods.integration.test.ts
 apps/api/src/__tests__/integration/softwareVersionFileTypeMigration.integration.test.ts
 apps/api/src/__tests__/integration/ssoIdentityDedupeMigration.integration.test.ts
+apps/api/src/__tests__/integration/storageRunway.integration.test.ts
 apps/api/src/__tests__/integration/tenantCascadeErasureBreadth.integration.test.ts
 apps/api/src/__tests__/integration/ticketApprovalRequests.integration.test.ts
 apps/api/src/__tests__/integration/ticketDraftOutcomes.integration.test.ts
@@ -834,6 +835,7 @@ apps/web/src/locales/filterAddDropdownKeys.test.ts
 apps/web/src/locales/humanizedKeyRegression.test.ts
 apps/web/src/locales/monitoringNoInternalWaveNames.test.ts
 apps/web/src/locales/partnerBrandingCopy.test.ts
+apps/web/src/locales/printersPluralCoverage.test.ts
 apps/web/src/locales/restorePointsLanguage.test.ts
 apps/web/src/locales/scriptProposalKeys.test.ts
 apps/web/src/locales/securityIncidentsLabel.test.ts

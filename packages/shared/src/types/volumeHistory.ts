@@ -46,3 +46,47 @@ export interface DeviceVolumeHistoryResponse {
   startDate: string;
   endDate: string;
 }
+
+/** The `withinDays` values `GET /analytics/storage-runway` accepts (C5): the one list the route, service and web share. */
+export const STORAGE_RUNWAY_WINDOWS = ['30', '90', '180', 'all'] as const;
+export type StorageRunwayWindowParam = (typeof STORAGE_RUNWAY_WINDOWS)[number];
+/** The same windows as the service takes them: a day count, or `'all'`. */
+export type StorageRunwayWindow = StorageRunwayWindowParam extends infer P
+  ? P extends `${infer N extends number}` ? N : P
+  : never;
+
+/** `'90'` → `90`, `'all'` → `'all'`. */
+export function storageRunwayWindowFromParam(param: StorageRunwayWindowParam): StorageRunwayWindow {
+  return param === 'all' ? 'all' : (Number(param) as Exclude<StorageRunwayWindow, 'all'>);
+}
+
+/**
+ * One volume on the cross-client storage runway (`GET /analytics/storage-runway`,
+ * contract C5): a `growing` stored forecast, read as the nightly job left it.
+ * `totalBytes` / `freeBytes` are the size that forecast used, so the row's
+ * figures and its date agree.
+ */
+export interface StorageRunwayRow {
+  volumeId: string;
+  deviceId: string;
+  deviceName: string;
+  orgId: string;
+  orgName: string;
+  siteId: string | null;
+  siteName: string | null;
+  mountPoint: string;
+  totalBytes: number;
+  freeBytes: number;
+  paceBytesPerDay: number;
+  projectedFullOn: string;             // YYYY-MM-DD; may already be past
+  earliestFullOn: string | null;       // YYYY-MM-DD
+  usesEstimatedHistory: boolean;
+  /** YYYY-MM-DD: the UTC day the forecast and its figures are from. Older than today when a night's run failed. */
+  computedFor: string;
+}
+
+export interface StorageRunwayResponse {
+  data: StorageRunwayRow[];
+  pagination: { page: number; limit: number; total: number };
+  gatheringCount: number;             // eligible-by-type volumes still in insufficient_history
+}

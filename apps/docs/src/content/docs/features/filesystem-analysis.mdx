@@ -23,6 +23,8 @@ Disk exhaustion is one of the most common and disruptive problems in a managed f
 
 **One concept, one home.** All three live in the device's **Disk Cleanup** tab (`/devices/:id#filesystem`). The File Manager no longer carries its own inline cleanup section; its **Disk Cleanup** button navigates to this tab. Everything is also available through the REST API and the AI assistant.
 
+This tab answers what is filling a drive. How the drive filled over time, how fast it is growing and when it will be full are on the device's Storage card; see [Disk Space Over Time](/features/disk-space-over-time/).
+
 ---
 
 ## Volumes
@@ -71,7 +73,7 @@ Only **fixed local volumes** are offered. The following filesystem types are nev
 
 The device's OS volume is always listed, even on a device that has not yet reported a disk inventory, so a fresh endpoint can still be scanned.
 
-In the tab, the volumes appear as **chips** at the top (used/free bar, last-scan age, an **OS** badge). Selecting a chip re-keys every panel below it -- scan controls, snapshot panels and the file-cleanup panel all show that volume's state. The chip selection is component state, not part of the URL.
+In the tab, the volumes appear as **chips** at the top (used/free bar, last-scan age, an **OS** badge). Selecting a chip re-keys every panel below it -- scan controls, snapshot panels and the file-cleanup panel all show that volume's state. The chip selection is component state, not part of the URL. The **Storage history** link beside the **Volumes** label opens the device's Storage card on the Performance tab.
 
 <Aside type="caution">
   **Every volume keeps its own state.** Scan checkpoints, the incremental baseline, the hot-directory list and the "latest snapshot" a cleanup preview reads are all keyed on `(device, scan path)`. A scan of `D:\` neither resets nor is read by anything belonging to `C:\`.

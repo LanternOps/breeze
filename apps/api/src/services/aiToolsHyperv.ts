@@ -13,7 +13,7 @@ import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import { CommandTypes } from './commandQueue';
 import { aiQueueCommandForExecution } from './aiDispatch';
-import { resolveBackupConfigForDevice } from './featureConfigResolver';
+import { hypervStagingDirFromSettings, resolveBackupConfigForDevice } from './featureConfigResolver';
 import { deviceSiteDenied, deviceIdSiteDenied, resolveSiteAllowedDeviceIds, runFrozenDeviceIds } from './aiToolsSiteScope';
 import { loadSnapshotWithSiteAccess } from './aiToolsBackupShared';
 import { authorizeAiRestore } from './aiToolsRestoreAuthorization';
@@ -339,6 +339,8 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({ error: destinationResult.message });
       }
       const { destination } = destinationResult;
+      // The device policy's Hyper-V staging location (#13125 W03).
+      const stagingDir = hypervStagingDirFromSettings(resolvedConfig.settings);
 
       const [backupJob] = await db
         .insert(backupJobs)
@@ -371,6 +373,7 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
           ...backupWriteCredentialPayload(resolvedConfig.configId, vm.orgId, destination),
           vmName: vm.vmName,
           consistencyType,
+          ...(stagingDir ? { stagingDir } : {}),
         },
         { userId: auth.user?.id }
       );
@@ -485,6 +488,10 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
       });
       if (integrityRefusal) return JSON.stringify({ error: integrityRefusal.message, code: integrityRefusal.code });
 
+      // The restore stages on the target host: its policy's Hyper-V staging
+      // location applies (#13125 W03).
+      const stagingDir = hypervStagingDirFromSettings((await resolveBackupConfigForDevice(deviceId))?.settings);
+
       const { command, error } = await aiQueueCommandForExecution(
         auth,
         'restore_hyperv_vm',
@@ -498,6 +505,7 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
               ? input.generateNewId
               : true,
           ...backupReadCredentialPayload(snapshot.configId!, snapshot.orgId, backupProviderConfig.provider),
+          ...(stagingDir ? { stagingDir } : {}),
         },
         { userId: auth.user?.id }
       );

@@ -5,7 +5,8 @@
  * Real-Postgres, real-RLS proof (as the unprivileged `breeze_app` role via
  * `withDbAccessContext`) for the site- and org-scope behaviour of:
  *   - get_incident_timeline / generate_incident_report (aiToolsIncident.ts)
- *   - query_analytics action capacity_predictions (aiToolsAnalytics.ts)
+ *   - query_analytics action capacity_predictions (aiToolsAnalytics.ts): disk
+ *     from stored volume forecasts (#13096), cpu from capacity_predictions
  *   - get_executive_summary (aiToolsAnalytics.ts) — site-restricted refusal
  *     (`auth.allowedDeviceIds || auth.allowedSiteIds` both refuse)
  *   - list_remote_sessions (aiToolsRemote.ts)
@@ -46,6 +47,7 @@ import {
   scripts,
   scriptExecutions,
   capacityPredictions,
+  deviceVolumes,
   executiveSummaries,
 } from '../../db/schema';
 import { createPartner, createOrganization, createSite, createUser } from './db-utils';
@@ -272,7 +274,7 @@ describe('generate_incident_report — site and cross-org scope', () => {
 // ============================================================
 
 describe('query_analytics action capacity_predictions — site and cross-org scope', () => {
-  it('narrows to in-site device rows, excludes cross-org rows; unrestricted sees every in-org row', async () => {
+  async function seedCapacityFixture() {
     const partner = await createPartner();
     const org = await createOrganization({ partnerId: partner.id });
     const org2 = await createOrganization({ partnerId: partner.id });
@@ -283,48 +285,85 @@ describe('query_analytics action capacity_predictions — site and cross-org sco
     const devIn = await seedDevice(org.id, siteAllowed.id);
     const devOut = await seedDevice(org.id, siteForbidden.id);
     const devCrossOrg = await seedDevice(org2.id, siteOther.id);
+    return { org, org2, siteAllowed, devIn, devOut, devCrossOrg };
+  }
 
+  const call = (orgId: string, auth: AuthContext, input: Record<string, unknown>) =>
+    withDbAccessContext(
+      { scope: 'organization', orgId, accessibleOrgIds: [orgId] },
+      async () => JSON.parse(await handlerFor(registerAnalyticsTools, 'query_analytics')({ action: 'capacity_predictions', limit: 100, ...input }, auth)),
+    );
+
+  it('disk: answers from stored volume forecasts, narrowed to in-site devices, never cross-org', async () => {
+    const fx = await seedCapacityFixture();
+    const today = new Date().toISOString().slice(0, 10);
+    const volume = (orgId: string, deviceId: string, mountPoint: string, state: 'growing' | 'insufficient_history') => ({
+      orgId, deviceId, volumeKey: mountPoint, mountPoint, firstRecordedOn: '2026-08-01', lastRecordedOn: today,
+      forecastState: state,
+      paceBytesPerDay: state === 'growing' ? 1_073_741_824 : null,
+      projectedFullOn: state === 'growing' ? '2027-01-15' : null,
+      forecastBasisDays: 80, forecastUsesEstimated: false, forecastComputedFor: today,
+      forecastTotalBytes: 500 * 1_073_741_824, forecastFreeBytes: 50 * 1_073_741_824,
+    });
+    await getTestDb().insert(deviceVolumes).values([
+      volume(fx.org.id, fx.devIn.id, 'C:', 'growing'),
+      volume(fx.org.id, fx.devOut.id, 'C:', 'growing'),
+      volume(fx.org.id, fx.devOut.id, 'D:', 'insufficient_history'),
+      volume(fx.org2.id, fx.devCrossOrg.id, 'C:', 'growing'),
+      volume(fx.org2.id, fx.devCrossOrg.id, 'D:', 'insufficient_history'),
+    ]);
+
+    const restricted = await call(fx.org.id, makeOrgAuth(fx.org.id, { allowedSiteIds: [fx.siteAllowed.id] }), {});
+    expect(restricted.source).toBe('volume_forecasts');
+    const restrictedDeviceIds = restricted.capacityPredictions.map((r: any) => r.deviceId);
+    // (i) out-of-site row excluded, (ii) in-site row included, (iii) cross-org row never appears
+    expect(restrictedDeviceIds).toEqual([fx.devIn.id]);
+    // The counts follow the same narrowing.
+    expect(restricted.total).toBe(1);
+    expect(restricted.gatheringCount).toBe(0);
+    expect(restricted.capacityPredictions[0]).toMatchObject({ mountPoint: 'C:', projectedFullOn: '2027-01-15', usesEstimatedHistory: false, computedFor: today });
+
+    // (iv) unrestricted caller sees every in-org row, still no cross-org row or count.
+    const unrestricted = await call(fx.org.id, makeOrgAuth(fx.org.id), { metricType: 'disk' });
+    expect(unrestricted.capacityPredictions.map((r: any) => r.deviceId).sort()).toEqual([fx.devIn.id, fx.devOut.id].sort());
+    expect(unrestricted.total).toBe(2);
+    expect(unrestricted.gatheringCount).toBe(1);
+
+    // A site-restricted caller with no sites reads nothing and says why.
+    const none = await call(fx.org.id, makeOrgAuth(fx.org.id, { allowedSiteIds: [] }), {});
+    expect(none).toMatchObject({ capacityPredictions: [], showing: 0 });
+    expect(none.scopeNote).toBeDefined();
+  });
+
+  it('cpu: keeps the stored fleet predictions, narrowed to in-site devices, never cross-org', async () => {
+    const fx = await seedCapacityFixture();
     const now = new Date();
     await getTestDb().insert(capacityPredictions).values([
       {
-        orgId: org.id, deviceId: devIn.id, metricType: 'disk', metricName: 'disk_percent',
+        orgId: fx.org.id, deviceId: fx.devIn.id, metricType: 'cpu', metricName: 'cpu_percent',
         currentValue: 50, predictedValue: 90, predictionDate: now, daysToThreshold: 10,
       },
       {
-        orgId: org.id, deviceId: devOut.id, metricType: 'disk', metricName: 'disk_percent',
+        orgId: fx.org.id, deviceId: fx.devOut.id, metricType: 'cpu', metricName: 'cpu_percent',
         currentValue: 55, predictedValue: 92, predictionDate: now, daysToThreshold: 20,
       },
       {
-        orgId: org2.id, deviceId: devCrossOrg.id, metricType: 'disk', metricName: 'disk_percent',
+        orgId: fx.org2.id, deviceId: fx.devCrossOrg.id, metricType: 'cpu', metricName: 'cpu_percent',
         currentValue: 60, predictedValue: 95, predictionDate: now, daysToThreshold: 5,
       },
     ]);
 
-    const handler = handlerFor(registerAnalyticsTools, 'query_analytics');
-    const restricted = makeOrgAuth(org.id, { allowedSiteIds: [siteAllowed.id] });
-    const unrestricted = makeOrgAuth(org.id);
+    const restricted = await call(fx.org.id, makeOrgAuth(fx.org.id, { allowedSiteIds: [fx.siteAllowed.id] }), { metricType: 'cpu' });
+    const restrictedDeviceIds = (restricted.capacityPredictions ?? []).map((r: any) => r.deviceId);
+    expect(restrictedDeviceIds).not.toContain(fx.devOut.id);
+    expect(restrictedDeviceIds).toContain(fx.devIn.id);
+    expect(restrictedDeviceIds).not.toContain(fx.devCrossOrg.id);
 
-    const call = (auth: AuthContext) =>
-      withDbAccessContext(
-        { scope: 'organization', orgId: org.id, accessibleOrgIds: [org.id] },
-        async () => handler({ action: 'capacity_predictions', limit: 100 }, auth),
-      );
-
-    const restrictedResult = JSON.parse(await call(restricted));
-    const restrictedDeviceIds = (restrictedResult.capacityPredictions ?? []).map((r: any) => r.deviceId);
-    // (i) out-of-site row excluded
-    expect(restrictedDeviceIds).not.toContain(devOut.id);
-    // (ii) in-site row included (non-vacuous control)
-    expect(restrictedDeviceIds).toContain(devIn.id);
-    // (iii) cross-org row never appears
-    expect(restrictedDeviceIds).not.toContain(devCrossOrg.id);
-
-    const unrestrictedResult = JSON.parse(await call(unrestricted));
-    const unrestrictedDeviceIds = (unrestrictedResult.capacityPredictions ?? []).map((r: any) => r.deviceId);
-    // (iv) unrestricted caller sees every in-org row, still no cross-org row
-    expect(unrestrictedDeviceIds).toContain(devIn.id);
-    expect(unrestrictedDeviceIds).toContain(devOut.id);
-    expect(unrestrictedDeviceIds).not.toContain(devCrossOrg.id);
+    const unrestricted = await call(fx.org.id, makeOrgAuth(fx.org.id), { metricType: 'cpu' });
+    const unrestrictedDeviceIds = (unrestricted.capacityPredictions ?? []).map((r: any) => r.deviceId);
+    expect(unrestrictedDeviceIds).toContain(fx.devIn.id);
+    expect(unrestrictedDeviceIds).toContain(fx.devOut.id);
+    expect(unrestrictedDeviceIds).not.toContain(fx.devCrossOrg.id);
   });
 });
 

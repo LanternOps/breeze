@@ -9,7 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { Worker, Job } from 'bullmq';
-import type { BackupFullRunReason } from '@breeze/shared';
+import { hypervStagingDirSchema, type BackupFullRunReason } from '@breeze/shared';
 import * as dbModule from '../db';
 import {
   backupJobs,
@@ -48,7 +48,7 @@ import { backupWriteRefusalMessage, brokerWorkerBackupPayload } from '../service
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
 import { BACKUP_HELPER_UNREPORTED_MESSAGE, backupHelperProtocolsUnreported } from '../services/backupHelperProtocols';
-import { backupWriteHelperRefusal } from '../services/backupWriteHelperGate';
+import { backupWriteHelperRefusal, hypervStagingHelperRefusal } from '../services/backupWriteHelperGate';
 import { captureException } from '../services/sentry';
 import { insertQueuedCommandInTransaction } from '../services/commandQueueInsert';
 import { CommandTypes } from '../services/commandTypes';
@@ -610,11 +610,19 @@ export async function resolveBackupTargets(
       const t = targets as {
         consistencyType?: string;
         excludeVms?: string[];
+        stagingDir?: unknown;
       };
       const vms = await db
         .select({ vmName: hypervVms.vmName })
         .from(hypervVms)
         .where(eq(hypervVms.deviceId, deviceId));
+
+      // Policy staging location (#13125 W03): legacy links carry it in the
+      // settings row's targets, profile links on the hyperv spec. Re-checked
+      // here; an invalid stored value is dropped and the agent falls back to
+      // agent.yaml or its default.
+      const staging = hypervStagingDirSchema.safeParse(t.stagingDir ?? '');
+      const stagingDir = staging.success ? staging.data : undefined;
 
       const excludeSet = new Set(t.excludeVms ?? []);
       return vms
@@ -624,6 +632,7 @@ export async function resolveBackupTargets(
           payload: {
             vmName: vm.vmName,
             consistencyType: t.consistencyType ?? 'application',
+            ...(stagingDir ? { stagingDir } : {}),
           },
         }));
     }
@@ -720,6 +729,8 @@ type BackupDispatchPrecheck =
     agentId: string;
     /** The device has not reported its backup helper protocols yet. */
     helperProtocolsUnreported: boolean;
+    /** The device's stored write protocol (gates a Hyper-V staging location, #13128). */
+    backupWriteProtocolVersion: number | null;
   };
 
 /**
@@ -825,7 +836,13 @@ async function loadBackupDispatchPrecheck(
     return { status: 'done', result: { dispatched: false } };
   }
 
-  return { status: 'ok', config, agentId, helperProtocolsUnreported: backupHelperProtocolsUnreported(device!) };
+  return {
+    status: 'ok',
+    config,
+    agentId,
+    helperProtocolsUnreported: backupHelperProtocolsUnreported(device!),
+    backupWriteProtocolVersion: device!.backupWriteProtocolVersion,
+  };
 }
 
 /**
@@ -1434,6 +1451,7 @@ async function stampDispatchPinAndIdentity(params: {
 async function prepareBackupDispatchTargets(
   data: DispatchBackupJobData,
   config: typeof backupConfigs.$inferSelect,
+  backupWriteProtocolVersion: number | null = null,
 ): Promise<BackupDispatchPrepare> {
   if (await isBackupJobCancelled(data.jobId)) {
     return { status: 'done', result: { dispatched: false } };
@@ -1629,6 +1647,24 @@ async function prepareBackupDispatchTargets(
         await cancelCreatedChildren();
         return { status: 'done', result: { dispatched: false } };
       }
+    }
+
+    // A policy Hyper-V staging location needs a helper that honours it
+    // (#13125 W03): otherwise it would stage on the system drive. Refused like
+    // a target that cannot be brokered: its row fails, nothing is sent.
+    const stagingRefusal = hypervStagingHelperRefusal(target.commandType, target.payload, backupWriteProtocolVersion);
+    if (stagingRefusal) {
+      if (commandJobId === data.jobId) {
+        parentFailureDetail = stagingRefusal;
+      } else {
+        await db
+          .update(backupJobs)
+          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: stagingRefusal })
+          .where(eq(backupJobs.id, commandJobId));
+      }
+      recordBackupWriteDispatch(target.commandType, 'refused', 'helper_staging_unsupported');
+      preFailedTargets.push(`${target.commandType} (helper_staging_unsupported)`);
+      continue;
     }
 
     const dispatchPin = await stampDispatchPinAndIdentity({
@@ -1865,7 +1901,8 @@ async function processDispatchBackup(
   // before any target is actually sent.
   let prepare: BackupDispatchPrepare;
   try {
-    prepare = await runWithSystemDbAccess(() => prepareBackupDispatchTargets(data, config));
+    prepare = await runWithSystemDbAccess(() =>
+      prepareBackupDispatchTargets(data, config, precheck.backupWriteProtocolVersion));
   } catch (err) {
     if (!(err instanceof TransientWriteSessionError)) throw err;
     // Nothing was committed and nothing was sent: try the dispatch again.

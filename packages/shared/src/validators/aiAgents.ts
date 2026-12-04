@@ -15,6 +15,14 @@ import { WISP_RESTART_SERVICE_NAMES_MAX, isWispLiteralServiceName } from '../typ
 
 const TOOL_REF = /^[a-z0-9_]+(:[a-z0-9_]+)?$/;
 
+/**
+ * The most entries an agent's `toolAllowlist` may hold, on create and update.
+ * The web capability picker (`CapabilityPicker.tsx`) refuses a selection past
+ * this number and the save-error mapping (`agentErrors.ts`) quotes it, so the
+ * three always agree (#13113).
+ */
+export const AI_AGENT_TOOL_ALLOWLIST_MAX = 300;
+
 // Every nested policy object is declared ONCE as a defaults-free "fields"
 // schema, from which two variants are derived:
 //
@@ -303,7 +311,7 @@ export const aiAgentPolicyFieldsSchema = z.object({
   // clear → the ai_agents assignment default). No default: absent means the
   // write does not choose by offering.
   offeringId: z.string().uuid().nullable().optional(),
-  toolAllowlist: z.array(z.string().regex(TOOL_REF)).max(300).default([]),
+  toolAllowlist: z.array(z.string().regex(TOOL_REF)).max(AI_AGENT_TOOL_ALLOWLIST_MAX).default([]),
   protectedResources: aiAgentProtectedResourcesSchema.prefault({}),
   limits: aiAgentLimitsSchema.prefault({}),
   triggers: aiAgentTriggersSchema.prefault({}),
@@ -362,7 +370,7 @@ export const updateAiAgentSchema = z.object({
   // Retired (W08, #7606): rejected with 400 naming offeringId, never stripped.
   model: retiredAiModelField('model'),
   offeringId: z.string().uuid().nullable().optional(),
-  toolAllowlist: z.array(z.string().regex(TOOL_REF)).max(300).optional(),
+  toolAllowlist: z.array(z.string().regex(TOOL_REF)).max(AI_AGENT_TOOL_ALLOWLIST_MAX).optional(),
   protectedResources: aiAgentProtectedResourcesPatchSchema.optional(),
   limits: aiAgentLimitsPatchSchema.optional(),
   triggers: aiAgentTriggersUpdateSchema.optional(),

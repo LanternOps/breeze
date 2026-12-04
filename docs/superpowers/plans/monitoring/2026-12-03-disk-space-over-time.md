@@ -177,7 +177,9 @@ make room; otherwise the new volume is skipped and `catalogFull` is true.
 
 Retention: `apps/api/src/jobs/deviceVolumeUsageRetention.ts`, worker name `deviceVolumeUsageRetention`,
 queue `device-volume-usage-retention`, variable `DEVICE_VOLUME_USAGE_RETENTION_DAYS` (default 1095, floor
-365, ceiling 3650). It always enforces; there is no report-only flag.
+365, ceiling 3650). It always enforces; there is no report-only flag. As shipped: daily at 01:53 UTC
+(`'device-volume-usage-retention': '53 1 * * *'`); a value below 365 is raised to 365 and one above 3650
+lowered to 3650, each with a warning; an empty, zero, negative or non-numeric value uses 1095.
 
 ### C3. Forecast and history (W02a)
 
@@ -356,6 +358,7 @@ export interface StorageRunwayRow {
   mountPoint: string; totalBytes: number; freeBytes: number;
   paceBytesPerDay: number; projectedFullOn: string; earliestFullOn: string | null;
   usesEstimatedHistory: boolean;
+  computedFor: string;                // YYYY-MM-DD, forecast_computed_for (amended in W06, see below)
 }
 export interface StorageRunwayResponse {
   data: StorageRunwayRow[];
@@ -365,6 +368,12 @@ export interface StorageRunwayResponse {
 ```
 
 Rows link to the device's Storage card with the deep link W02b defines (C6).
+
+**Amendment (W06, #13096): `computedFor`.** A stored forecast can be older than today: the nightly job
+leaves a volume as it was when its computation fails, and an org's run can fail. Each row therefore
+says which UTC day its figures are from (`forecast_computed_for`, non-null like the other stored columns
+a row needs). The web list shows "as of <date>" beside Used when `computedFor` is more than one day
+before today (UTC); the AI answers carry the field as it comes.
 
 ### C6. Storage card deep link (W02b)
 
@@ -380,6 +389,11 @@ for a volume only when `forecast_state = 'growing'`, `forecast_uses_estimated = 
 than `withinDays + 7` days out or the state is no longer `growing`, and closes on recovery when the
 monitor's auto-resolve is on (the editor's default for this kind). A volume whose forecast is cleared or
 deleted is retired with `source_retired` regardless. One alert per volume.
+
+As shipped (#13090), two precisions: "the computed day" is the UTC day the nightly pass runs for, or the
+forecast's own `forecast_computed_for` when that is later; and a stored forecast 1 to 7 days old is
+evaluated as stored, while one more than 7 days old counts as cleared (retired `source_retired`). The
+API and the AI tool keep `null` = inherit for auto-resolve.
 
 ## What every wave plan assumes
 

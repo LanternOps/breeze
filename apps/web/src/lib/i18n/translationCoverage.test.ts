@@ -142,7 +142,8 @@ const namespaceDuplicateBaselines = {
     'quick.json': 1,
     'remote.json': 12,
     // +1: reports.series.recipients.ccPlaceholder (name@example.com, locale-invariant)
-    'reports.json': 41, // +1 (#11018): reportPreview.slaPerformance.priorities.normal ("Normal" is the Portuguese word).
+    // +1 (#13096): analytics.storageRunway.columns.volume ("Volume" is the Portuguese word).
+    'reports.json': 42, // +1 (#11018): reportPreview.slaPerformance.priorities.normal ("Normal" is the Portuguese word).
     'restorePoints.json': 0,
     // +2: automationRunHistory.scriptOutput — "stderr" is a stream name, not
     // wording, and "Script" is the standard loanword in this locale (#3162).
@@ -534,7 +535,8 @@ const namespaceDuplicateBaselines = {
     // wording — it is intentionally identical in every catalog.
     'quick.json': 1,
     'remote.json': 18,
-    'reports.json': 48, // +5: reports.series ccPlaceholder + drilldown.columns.actions, drilldown.states.active, child.summary.type, child.summary.format (identical French cognates)
+    // +1 (#13096): analytics.storageRunway.columns.volume ("Volume" is the French word).
+    'reports.json': 49, // +5: reports.series ccPlaceholder + drilldown.columns.actions, drilldown.states.active, child.summary.type, child.summary.format (identical French cognates)
     'restorePoints.json': 0,
     // +2: automationRunHistory.scriptOutput — "stderr" is a stream name, not
     // wording, and "Script" is the standard loanword in this locale (#3162).
@@ -746,7 +748,8 @@ const namespaceDuplicateBaselines = {
     // wording — it is intentionally identical in every catalog.
     'quick.json': 1,
     'remote.json': 18, // +1: servicesManager.title "Services" is the French word too
-    'reports.json': 48, // +5: reports.series ccPlaceholder + drilldown.columns.actions, drilldown.states.active, child.summary.type, child.summary.format (identical French cognates)
+    // +1 (#13096): analytics.storageRunway.columns.volume ("Volume" is the French word).
+    'reports.json': 49, // +5: reports.series ccPlaceholder + drilldown.columns.actions, drilldown.states.active, child.summary.type, child.summary.format (identical French cognates)
     'restorePoints.json': 0,
     // +2: automationRunHistory.scriptOutput — "stderr" is a stream name, not
     // wording, and "Script" is the standard loanword in this locale (#3162).
@@ -976,7 +979,8 @@ const namespaceDuplicateBaselines = {
     // wording — it is intentionally identical in every catalog.
     'quick.json': 1,
     'remote.json': 14,
-    'reports.json': 55, // +2 (#11018): reportPreview.slaPerformance.median and .priorities.normal ("Median", "Normal" are the German words).
+    // +1 (#13096): analytics.storageRunway.columns.volume ("Volume" is the German word).
+    'reports.json': 56, // +2 (#11018): reportPreview.slaPerformance.median and .priorities.normal ("Median", "Normal" are the German words).
     'restorePoints.json': 0,
     // +1: automationRunHistory.scriptOutput.stderr — a stream name, not
     // wording; intentionally identical in every catalog (#3162).
@@ -1154,7 +1158,8 @@ const namespaceDuplicateBaselines = {
     // wording — it is intentionally identical in every catalog.
     'quick.json': 1,
     'remote.json': 14,
-    'reports.json': 51,
+    // +1 (#13096): analytics.storageRunway.columns.volume ("Volume" is the Italian word).
+    'reports.json': 52,
     'restorePoints.json': 0,
     // +2: automationRunHistory.scriptOutput — "stderr" is a stream name, not
     // wording, and "Script" is the standard loanword in this locale (#3162).

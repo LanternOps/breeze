@@ -47,6 +47,20 @@ func IsSystemVolume(root string) bool {
 	return strings.EqualFold(filepath.Clean(root), filepath.Clean(system))
 }
 
+// IsFixedDrive reports whether root (a drive such as "D:" or "D:\", or a
+// volume mount folder) is a local fixed disk: not removable, network, optical
+// or RAM. A root whose type cannot be read is not fixed.
+func IsFixedDrive(root string) bool {
+	if !strings.HasSuffix(root, `\`) {
+		root += `\`
+	}
+	p, err := windows.UTF16PtrFromString(root)
+	if err != nil {
+		return false
+	}
+	return windows.GetDriveType(p) == windows.DRIVE_FIXED
+}
+
 // usage reads the bytes free to the caller (quota-aware, as the rebuild engine
 // always has) and the volume's total size.
 func usage(dir string) (free, total int64, err error) {

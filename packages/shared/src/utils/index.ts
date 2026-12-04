@@ -54,6 +54,7 @@ export {
   type ExclusionPatternProblem,
 } from './backupExclusionGlob';
 export * from './hardwareLifecycle';
+export * from './hardwareLifecycleStorage';
 export * from './backupHealth';
 export * from './backupReparseSkips';
 export * from './backupFailureCategory';
@@ -83,3 +84,4 @@ export * from './alertLifecycle';
 export * from './orgNameMatch';
 export * from './printerMib';
 export * from './printerDerivations';
+export * from './wispConcernFold';

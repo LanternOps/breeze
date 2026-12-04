@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AI_AGENT_TOOL_ALLOWLIST_MAX,
   aiAgentActAssetsSchema,
   aiAgentLimitsPatchSchema,
   aiAgentLimitsSchema,
@@ -172,6 +173,25 @@ describe('aiAgents validators', () => {
     expect(aiAgentPolicyFieldsSchema.safeParse({ instructions: 'x'.repeat(2001) }).success).toBe(false);
     expect(aiAgentPolicyFieldsSchema.safeParse({ toolAllowlist: ['run_script', 'manage_services:restart'] }).success).toBe(true);
     expect(aiAgentPolicyFieldsSchema.safeParse({ toolAllowlist: ['bad tool name!'] }).success).toBe(false);
+  });
+
+  // #13113: the web capability picker stops at this same number, so the two
+  // can never disagree about how many entries a save may carry.
+  it('caps toolAllowlist at AI_AGENT_TOOL_ALLOWLIST_MAX (300) on create, policy fields and update', () => {
+    expect(AI_AGENT_TOOL_ALLOWLIST_MAX).toBe(300);
+    const full = Array.from({ length: AI_AGENT_TOOL_ALLOWLIST_MAX }, (_, i) => `tool_${i}`);
+    const over = [...full, 'tool_extra'];
+    const create = { kind: 'triage', name: 'Triage', ownerScope: 'partner' };
+    expect(createAiAgentSchema.safeParse({ ...create, toolAllowlist: full }).success).toBe(true);
+    expect(createAiAgentSchema.safeParse({ ...create, toolAllowlist: over }).success).toBe(false);
+    expect(aiAgentPolicyFieldsSchema.safeParse({ toolAllowlist: full }).success).toBe(true);
+    expect(aiAgentPolicyFieldsSchema.safeParse({ toolAllowlist: over }).success).toBe(false);
+    expect(updateAiAgentSchema.safeParse({ toolAllowlist: full }).success).toBe(true);
+    const refused = updateAiAgentSchema.safeParse({ toolAllowlist: over });
+    expect(refused.success).toBe(false);
+    // The web maps this refusal by its field path (the array itself, not an
+    // entry such as `toolAllowlist.3`), so pin that the cap is reported there.
+    expect(refused.error?.issues.map((i) => i.path.join('.'))).toEqual(['toolAllowlist']);
   });
 
   it('create requires kind + name; update forbids ownerScope/kind/orgId', () => {

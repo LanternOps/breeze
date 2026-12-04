@@ -42,6 +42,7 @@ import {
 import { CommandDeliveryDeferredError, CommandDeliveryRefusedError } from './commandDeliveryRefusal';
 import { verificationDeadline } from '../routes/backup/verificationTimeout';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupReadHelperGate';
+import { HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupWriteHelperGate';
 import type { IntegrityAttestationInput } from './backupRestoreIntegrity';
 import type { StoredRestoreAuthorization } from './backupRestoreAuthorization';
 import { RESTORE_HELPER_UPDATE_REQUIRED_MESSAGE, RESTORE_INTEGRITY_MESSAGES } from './backupRestoreGate';
@@ -1477,6 +1478,49 @@ describe('storage session key grammar', () => {
     expect(deps.recordDispatch).toHaveBeenCalledWith(type, 'refused', 'invalid_snapshot_key');
     expect(deps.materializeLocalDestination).not.toHaveBeenCalled();
     expect(state.sessions.size).toBe(0);
+  });
+});
+
+describe('Hyper-V restore staging location at delivery (#13128)', () => {
+  const staged = () => ({ ...restorePayload(), vmName: 'vm-a', stagingDir: 'D:\\S' });
+
+  it('refuses a hyperv_restore with a staging location for a helper reporting write protocol 1', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    const err = await deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore', reportedBackupWriteProtocolVersion: 1 }), deps)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CommandDeliveryRefusedError);
+    expect((err as Error).message).toBe(HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE);
+    expect(deps.recordDispatch).toHaveBeenCalledWith('hyperv_restore', 'refused', 'helper_staging_unsupported');
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('defers it for a device that has not reported its helper (it passed the request-time gate)', async () => {
+    const state = makeState();
+    const deps = makeDeps(state, { lookupDeviceWriteProtocol: vi.fn(async () => null) });
+    await expect(deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore' }), deps))
+      .rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+    expect(deps.recordDispatch).toHaveBeenCalledWith('hyperv_restore', 'deferred', 'helper_unreported');
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('refuses on the stored protocol when the heartbeat carries none', async () => {
+    const deps = makeDeps(makeState(), { lookupDeviceWriteProtocol: vi.fn(async () => 1) });
+    await expect(deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore' }), deps))
+      .rejects.toThrow(HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE);
+  });
+
+  it('delivers it to a helper reporting write protocol 2', async () => {
+    const deps = makeDeps(makeState());
+    const out = await deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore', reportedBackupWriteProtocolVersion: 2 }), deps);
+    expect(out.stagingDir).toBe('D:\\S');
+  });
+
+  it('leaves a restore without a staging location alone', async () => {
+    const lookup = vi.fn(async () => null);
+    const deps = makeDeps(makeState(), { lookupDeviceWriteProtocol: lookup });
+    await expect(deliverBrokeredReadCommand(restorePayload(), ctx({ type: 'hyperv_restore' }), deps)).resolves.toBeDefined();
+    expect(lookup).not.toHaveBeenCalled();
   });
 });
 

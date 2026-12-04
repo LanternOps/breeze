@@ -4,7 +4,7 @@ Date: 2026-12-03
 Status: **Approved by the owner 2026-12-03**, including calls 5 (unpartitioned) and 6 (legacy system-drive
 estimate feeds the forecast for about three weeks), on which Codex disagreed. Codex (gpt-6.2-astra, xhigh) gave an independent opinion on
 the storage design before this draft, and a builder check read the draft; both are recorded in section 15.
-Plan: `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md` (index of eight wave plans; its
+Plan: `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md` (index of eight wave plans; its
 contracts C1 to C7 record the refinements made while planning).
 Related: #10489 (storage over time metric, the request this answers), #5350 (drive make/model/type in the
 hardware view), #7531 (metric_rollups growth incident, the storage lesson applied here).
@@ -111,22 +111,33 @@ Within B, three ways to write the row:
 
 ### 6.1 `device_volumes` (the catalog)
 
+> Amended to match what shipped (#13090).
+
 One row per device and volume. It gives a volume an identity that outlives its `device_disks` row, and it
 is where the stored forecast lives from wave 3.
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid, primary key | |
-| `org_id`, `device_id` | uuid, not null | Composite FK to `devices(id, org_id)` |
-| `volume_key` | varchar(255), not null | `normalizeScanPath(osType, mountPoint)`, the key filesystem analysis already uses. Unique with `device_id` |
+| `org_id`, `device_id` | uuid, not null | Composite FK `device_volumes_device_org_fk` to `devices(id, org_id)`; `org_id` also references `organizations(id)` `ON DELETE CASCADE` |
+| `volume_key` | varchar(255), not null | `normalizeScanPath(osType, mountPoint)`, the key filesystem analysis already uses. Unique with `device_id` (unique index `device_volumes_device_key_uq`) |
 | `mount_point` | varchar(255), not null | As last reported, for display |
-| `fs_type`, `backing_device` | varchar, null | As last reported |
+| `fs_type` | varchar(50), null | As last reported |
+| `backing_device` | varchar(255), null | As last reported |
 | `is_os_volume` | boolean, null | As last reported |
 | `first_recorded_on`, `last_recorded_on` | date, not null | UTC days |
+| `created_at`, `updated_at` | timestamptz, not null, default `now()` | Forecast writes do not move `updated_at` |
 
-Wave 3 adds the forecast columns: `forecast_state`, `pace_bytes_per_day`, `projected_full_on`,
-`earliest_full_on`, `forecast_basis_days`, `forecast_computed_for`, and the `total_bytes` and `free_bytes`
-the forecast used. An index serves "this org's volumes ordered by projected date".
+Other indexes: `device_volumes_org_idx (org_id)`, and the unique index `device_volumes_id_device_uq
+(id, device_id)`, the target of the history table's volume key (6.2).
+
+Wave 3 adds nine nullable forecast columns (migration `2027-02-06-100000-device-volume-forecast.sql`):
+`forecast_state` varchar(32), `pace_bytes_per_day` double precision, `projected_full_on` date,
+`earliest_full_on` date, `forecast_basis_days` integer, `forecast_uses_estimated` boolean,
+`forecast_computed_for` date, and the size the forecast used, `forecast_total_bytes` and
+`forecast_free_bytes` bigint. The partial index `device_volumes_org_projected_full_idx (org_id,
+projected_full_on) WHERE forecast_state = 'growing'` serves "this org's volumes ordered by projected
+date".
 
 **Why not `device_disks.id`.** `syncDeviceDisks` deletes the row of any volume missing from a report, and
 the Windows enumeration can return a partial list on a non-fatal error
@@ -142,17 +153,29 @@ never rewrites history.
 
 ### 6.2 `device_volume_usage_daily`
 
+> Amended to match what shipped (#13090).
+
 One row per volume per UTC day. Insert-only.
 
 | Column | Type | Notes |
 |---|---|---|
-| `org_id`, `device_id` | uuid, not null | Composite FK to `devices(id, org_id)` |
-| `volume_id` | uuid, not null | FK to `device_volumes(id)`, `ON DELETE CASCADE` |
+| `org_id`, `device_id` | uuid, not null | Composite FK `device_volume_usage_daily_device_org_fk` to `devices(id, org_id)`; `org_id` also references `organizations(id)` `ON DELETE CASCADE` |
+| `volume_id` | uuid, not null | With `device_id`: FK `device_volume_usage_daily_volume_device_fk (volume_id, device_id) → device_volumes(id, device_id)`, `ON UPDATE NO ACTION ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE` |
 | `sample_day` | date, not null | UTC day of receipt |
-| `observed_at` | timestamp, not null | When the API received the report |
+| `observed_at` | timestamptz, not null | When the API received the report |
 | `total_bytes`, `used_bytes`, `free_bytes` | bigint, not null | From the same report |
 
-Primary key `(volume_id, sample_day)`. No surrogate id (`metric_rollups` is the precedent).
+Primary key `(volume_id, sample_day)` as `device_volume_usage_daily_pkey`. No surrogate id
+(`metric_rollups` is the precedent). Indexes: `device_volume_usage_daily_sample_day_idx (sample_day)` for
+retention; `device_volume_usage_daily_device_idx (device_id)` for the device key's cascades and the
+per-device deletes; `device_volume_usage_daily_org_idx (org_id)` for org erasure, org merge and the
+`organizations` cascade.
+
+**Why the volume key includes `device_id`.** Foreign-key checks ignore RLS, so a key on `volume_id`
+alone would accept another device's or another org's volume. Keyed on `(volume_id, device_id)`, a
+history row can only name a volume of its own device, and with the device key on both tables the row and
+its volume also agree on the org. `org_id` is left out of this key, so a device org move is restamped by
+the device key alone.
 
 **Bytes, not GB.** The agent sends GiB as float64 computed from exact byte counts, so
 `round(gb × 2^30)` recovers the bytes. A table kept for years should hold the canonical unit, not the
@@ -178,11 +201,27 @@ and follows it. Registrations for each table:
 - `CORE_DEVICE_ORG_DENORMALIZED_TABLES` and `DEVICE_ORG_FK_CASCADE_TABLES`
 - `INSTALL_BOUNDARY_CLASSIFICATION` as `history` (`services/deviceInstallBoundary/classification.ts`)
 
-**Size (estimate, not measured).** About 150 to 200 bytes per history row with its index entry. At 10,000
-agents with three volumes each: about 2 GB per year, 5 to 7 GB at the three-year steady state. Per 100
-agents: about 20 MB per year. #7531 was 8 GB per month per 100 agents.
+**Size (estimate, not measured).** About 150 to 200 bytes per history row with its primary-key entry. At
+10,000 agents with three volumes each: about 2 GB per year, 5 to 7 GB at the three-year steady state
+(about 33 million rows). The two extra history indexes as shipped (`device_volume_usage_daily_device_idx`,
+`device_volume_usage_daily_org_idx`) add about 2.0 to 2.8 GB more at 33 million rows (estimate, about 60
+to 85 bytes a row; B-tree deduplication of repeated ids can make them smaller), so about 7 to 9.5 GB at
+the steady state. Per 100 agents: about 23 to 31 MB per year (109,500 rows at 210 to 285 bytes). #7531
+was 8 GB per month per 100 agents.
 
 ### 6.3 Write path
+
+> Amended to match what shipped (#13090).
+
+As shipped, recording is called from the agent disk route (`PUT /agents/:id/disks`) right after
+`syncDeviceDisks`, in the same request context and still under the per-device lock that call took, in
+its own savepoint with the catch outside it (`recordDeviceVolumeUsageIsolated`); the steps below are
+otherwise as designed. Step 1 also drops
+memory and kernel filesystems (`tmpfs`, `devtmpfs`, `proc`, `sysfs`), every `fuse*` type, a mount point
+that does not fit the catalog columns, and a volume without usable sizes (total above zero, used and free
+between zero and total). A blank filesystem type is kept. The step 3 bound is 64 catalog rows per device
+(`MAX_CATALOG_VOLUMES_PER_DEVICE`); a full catalog first drops volumes not recorded for more than 30 days
+and not in the current report (their history goes with them), and only then skips new keys.
 
 In `syncDeviceDisks`, after the existing writes, in the same transaction and under the per-device lock it
 already takes:
@@ -215,6 +254,14 @@ agent route on real Postgres.
 
 ### 6.4 Retention
 
+> Amended to match what shipped (#13090).
+
+As shipped: `DEVICE_VOLUME_USAGE_RETENTION_DAYS`, default 1095, floor 365, ceiling 3650. A value below 365
+is raised to 365 and one above 3650 lowered to 3650, each with a warning; an empty, zero, negative or
+non-numeric value uses 1095. The job runs daily at 01:53 UTC (`'device-volume-usage-retention': '53 1 * *
+*'` in `jobs/scheduleRegistry.ts`) and always enforces (no report-only flag). It calls
+`pruneInCtidBatches` directly, not the report-then-enforce runner in `retentionTarget.ts`.
+
 History is kept 1,095 days by default, the same as daily rollups, configurable by an environment variable
 with a floor of 365. A job following the existing retention framework (`jobs/retentionTarget.ts`,
 `jobs/retentionBatch.ts`) deletes older rows in batches, then deletes catalog rows that have no history
@@ -230,6 +277,12 @@ to save a delete that small. Codex recommended partitioning (section 15). Revisi
 sub-daily.
 
 ### 6.5 The system drive before recording began
+
+> Amended to match what shipped (#13090).
+
+As shipped, a legacy day whose estimated free space exceeds the volume's current total is dropped from
+the forecast input, not clamped (a clamped value would read as an observation). On macOS with no
+`/System/Volumes/Data` volume the system drive falls back to `/`.
 
 `metric_rollups` holds daily `disk_used_gb` and `disk_percent` for the system drive for up to three
 years. They are not copied into the history table. They are read when needed:
@@ -350,6 +403,37 @@ followed by 30 recorded days (legacy ignored).
 
 ## 9. Nightly job, alert and report (waves 3 to 5)
 
+> Amended to match what shipped (#13090).
+
+**As shipped, forecast job.** Daily at 00:33 UTC (`'volume-forecast': '33 0 * * *'` in
+`jobs/scheduleRegistry.ts`). A scan job enqueues one job per org that has catalog rows (two attempts,
+exponential backoff); the worker runs one org at a time, 50 devices per chunk. A volume is computed only
+when it carries its forecast (8.4), was recorded on at least 14 of the last 30 completed UTC days, and
+its device is not parked or Quick Support; a volume that stops qualifying has its stored forecast
+cleared. When a volume's legacy read, a value check or its write fails, its stored forecast is left as it
+was (so a stored forecast can be older than last night; `forecast_computed_for` says which day it is
+from). A catalog row that fails its value check leaves its whole device as it was. A failed chunk write
+is retried one volume per transaction. A failed chunk read, or a connection-class database failure at
+any step, fails the whole org: the job is retried and the `onVolumeForecastsComputed` hook does not run.
+
+**As shipped, alert.** The title is `{{mountPoint}} on {{deviceName}} is projected to fill within
+{{withinDays}} days` and the message `{{ruleName}}: as of {{computedFor}}, {{mountPoint}} on
+{{deviceName}} is projected to fill around {{projectedFullOn}} (alert window {{withinDays}} days)`
+(`services/monitors/kinds/diskRunway.ts`): written once per open alert, so neither carries a countdown.
+Default severity medium. Evaluated once a day per org by the alert worker after that org's forecasts
+(the forecast hook enqueues it), for online and offline devices, only when the org is active, not Quick
+Support or a holding org, and has an enabled `disk_runway` monitor of its own or its partner's or an
+open `disk_runway` alert. Days are counted from the day the nightly pass runs for (the forecast's own day
+when that is later). Per volume: growing, recorded days only, within N → breaching; growing within N + 7
+but built on estimated history, or between N + 1 and N + 7, or growing with no date → unknown (holds);
+growing beyond N + 7, or any other state → recovered, which closes the alert only when the monitor's
+auto-resolve is on (the editor pre-selects On for a new monitor of this kind; the API and the AI tool keep
+`null` = inherit, and the built-in default is off). A stored forecast 1 to 7 days old is evaluated as
+stored; an open alert whose volume row is gone, whose forecast is cleared, or whose forecast is more than
+7 days old is resolved `source_retired` whatever auto-resolve says. The policy Monitors tab edits only a
+`value` override, so it cannot change `withinDays` (an API attachment override of `withinDays` is
+accepted). Detaching the monitor from a device leaves its open alert as it is.
+
 **Forecast job.** Once a day after UTC midnight, in system scope, per org in chunks: read the last 90
 days of history for the org's eligible volumes (and legacy days for system drives whose recorded history
 is still too short, section 6.5), run the function, and update the forecast columns on `device_volumes`,
@@ -359,7 +443,8 @@ target that is about 2.7 million small rows read per night, spread across orgs.
 **Alert.** A new monitor kind, `disk_runway`, with the condition "projected to fill within N days"
 (default 30). It is configured through the monitoring configuration policy like the other kinds, so it is
 partner-wide by default and needs no new config table. The forecast job evaluates it. It does not run on
-the heartbeat path. One alert per volume, titled like "D: on SERVER01 is projected to fill in 21 days".
+the heartbeat path. One alert per volume, titled like "D: on SRV-FILE01 is projected to fill within 30 days" (as shipped; the
+first draft's "in 21 days" countdown was dropped because the title is written once).
 It fires only in state `growing` on a forecast built from recorded days alone, and resolves when the
 projection moves past N plus a margin or the state changes. It is opt-in: not added to the built-in monitors, so an upgrade raises no new alerts.
 
@@ -371,6 +456,14 @@ three-year need. No new report type, so no enum migration.
 ## 10. Web
 
 ### 10.1 Device page: a Storage card on the Performance tab
+
+> Amended to match what shipped (#13090).
+
+As shipped: a volume missing from the device's latest disk report shows its last recorded figures with
+"as of <date>" and a muted (grey) usage bar. Chart spans over 120 days put ticks on month starts labelled
+with a four-digit year ("Sep 2026"). The deep link is `/devices/<id>#performance/storage`; the Hardware
+tab's Disk Drives card and the Disk Cleanup volume picker each carry a "Storage history" link to it (one
+link beside the Volumes label, not one per chip). Pace is shown per month as pace × 30.
 
 Below the existing charts. One block per volume, system drive first. The existing disk-percent line in
 the performance chart stays.
@@ -405,6 +498,15 @@ Storage                                             [30d] [90d] [1y] [All]
 The Hardware tab's disk list and the Disk Cleanup volume chips each get a link to this card.
 
 ### 10.2 Analytics: Storage runway (wave 3)
+
+> Amended to match what shipped (#13090).
+
+As shipped: the second column is "Organization" (with the site below it), not "Client"; windows are 30, 90
+(default) and 180 days and "All growing"; 25 rows per page. Each row carries `computedFor` and shows
+"as of <date>" under Used when it is more than one day before today (UTC). The site restriction is
+applied in SQL before ranking and counting (accepted, see the W03b plan). Decommissioned, Quick Support
+and holding-org devices are left out. The list is empty until the nightly job has run and a volume has
+14 recorded days in the last 30.
 
 Replaces the fleet-averaged Capacity Forecast chart on the Analytics capacity tab.
 

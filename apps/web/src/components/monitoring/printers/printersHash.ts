@@ -23,6 +23,7 @@ export const PRINTERS_TABS: readonly PrintersTab[] = ['supplies', 'usage'];
 export const USAGE_PERIODS: readonly UsagePeriod[] = ['last30', 'thisMonth', 'lastMonth', 'last90', 'custom'];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function pickOne<T extends string>(values: string[] | undefined, allowed: readonly T[]): T | null {
   const value = values?.[0];
@@ -31,7 +32,15 @@ function pickOne<T extends string>(values: string[] | undefined, allowed: readon
 
 function pickDate(values: string[] | undefined): string | null {
   const value = values?.[0];
-  return value !== undefined && DATE_RE.test(value) ? value : null;
+  if (value === undefined || !DATE_RE.test(value)) return null;
+  // Round trip through a UTC date: 2026-02-31 parses to 2026-03-03 and so fails the comparison.
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
+}
+
+function pickUuid(values: string[] | undefined): string | null {
+  const value = values?.[0];
+  return value !== undefined && UUID_RE.test(value) ? value : null;
 }
 
 /** `hash` may carry the leading `#` or not. */
@@ -41,7 +50,7 @@ export function parsePrintersHash(hash: string): PrintersHashState {
     tab: pickOne([tab ?? ''], PRINTERS_TABS) ?? 'supplies',
     filters: {
       state: pickOne<PrinterStateFilter>(params.state, PRINTER_STATE_FILTERS) ?? DEFAULT_PRINTER_FILTERS.state,
-      siteId: params.site?.[0] ?? null,
+      siteId: pickUuid(params.site),
       // A search may contain commas, which the grammar splits as multi-value.
       query: params.q?.join(',') ?? '',
     },

@@ -5,6 +5,10 @@ import {
   MIN_BACKUP_WRITE_PROTOCOL_VERSION,
   backupWriteHelperRefusal,
   isBackupWriteHelperUpdateRequiredError,
+  HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
+  MIN_HYPERV_STAGING_DIR_PROTOCOL_VERSION,
+  hypervStagingHelperRefusal,
+  isHypervStagingHelperUpdateRequiredError,
 } from './backupWriteHelperGate';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupReadHelperGate';
 
@@ -62,6 +66,51 @@ describe('backupWriteHelperRefusal', () => {
     expect(BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE).toBe(
       'Update the Breeze agent on this device, then try again. Backups now require secure storage access, '
         + 'and the backup component on this device has not reported support for it.',
+    );
+  });
+});
+
+describe('hypervStagingHelperRefusal (#13128)', () => {
+  const staged = { vmName: 'vm-a', stagingDir: 'D:\\S', provider: 's3' };
+  const msg = HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE;
+
+  it('needs write protocol 2', () => {
+    expect(MIN_HYPERV_STAGING_DIR_PROTOCOL_VERSION).toBe(2);
+  });
+
+  it.each([
+    ['hyperv_backup', staged, 1, msg],
+    ['hyperv_backup', staged, 0, msg],
+    ['hyperv_backup', staged, undefined, msg],
+    ['hyperv_backup', staged, 2, null],
+    ['hyperv_backup', staged, 3, null],
+    ['hyperv_backup', staged, null, null],
+    ['hyperv_backup', { vmName: 'vm-a' }, 1, null],
+    ['hyperv_backup', { vmName: 'vm-a', stagingDir: '' }, 1, null],
+    ['hyperv_backup', { ...staged, provider: 'local' }, 1, msg],
+    ['hyperv_restore', { snapshotId: 's', stagingDir: 'D:\\S' }, 1, msg],
+    ['hyperv_restore', { snapshotId: 's', stagingDir: 'D:\\S' }, 2, null],
+    ['backup_run', staged, 1, null],
+    ['mssql_backup', staged, 1, null],
+  ] as const)('%s %j at protocol %p -> %p', (type, payload, protocol, expected) => {
+    expect(hypervStagingHelperRefusal(type, payload, protocol)).toBe(expected);
+  });
+
+  it('ignores a non-object payload', () => {
+    expect(hypervStagingHelperRefusal('hyperv_backup', null, 1)).toBeNull();
+    expect(hypervStagingHelperRefusal('hyperv_backup', 'D:\\S', 1)).toBeNull();
+  });
+
+  it('recognises its own message and nothing else', () => {
+    expect(isHypervStagingHelperUpdateRequiredError(msg)).toBe(true);
+    expect(isHypervStagingHelperUpdateRequiredError(BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE)).toBe(false);
+    expect(isHypervStagingHelperUpdateRequiredError(null)).toBe(false);
+  });
+
+  it('uses the operator message verbatim', () => {
+    expect(msg).toBe(
+      "Update the Breeze agent on this device, then try again. This device's backup policy sets a Hyper-V staging location, "
+        + 'and the backup component on this device does not support it yet, so it would stage on the system drive instead.',
     );
   });
 });

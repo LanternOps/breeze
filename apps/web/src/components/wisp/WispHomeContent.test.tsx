@@ -79,6 +79,7 @@ const payload = (over: Partial<WispHomePayload> = {}): WispHomePayload => ({
   wideningAvailable: false,
   brief: { sentAt: new Date().toISOString(), sections: [{ heading: 'Overnight', lines: ['Two backups failed at Acme'] }] },
   needsYou: [],
+  needsYouCount: { total: 0, bySeverity: { high: 0, medium: 0, low: 0, info: 0 } },
   activity: { items: [], nextCursor: null },
   current: null,
   links: [{ id: 'l-1', ref: { kind: 'ticket', id: 't-1', orgId: 'o-1' }, label: '#1 Jam', status: 'open', href: '/tickets/t-1', source: 'user_pin', lastTouchedAt: '2026-10-24T08:00:00Z', createdAt: '' }],
@@ -366,12 +367,13 @@ describe('WispHomeContent', () => {
     }
   });
 
-  it("the rail gets the home payload's needs-you and links; the strip count counts live concerns only", async () => {
+  it("the rail gets the home payload's needs-you and links; the strip shows the server's count, not the list's length (#12946)", async () => {
     h.wide = false;
     const needsYou = [concern('c-1', 'open'), concern('c-2', 'snoozed'), concern('c-3', 'resolved'), concern('c-4', 'dismissed')];
-    h.fetchWispHome.mockResolvedValue({ kind: 'ready', payload: payload({ needsYou }), wisp });
+    const needsYouCount = { total: 139, bySeverity: { high: 2, medium: 7, low: 130, info: 0 } };
+    h.fetchWispHome.mockResolvedValue({ kind: 'ready', payload: payload({ needsYou, needsYouCount }), wisp });
     render(<WispHomeContent />);
-    expect(await screen.findByTestId('wisp-rail-strip-needs-you')).toHaveTextContent('2 items');
+    expect(await screen.findByTestId('wisp-rail-strip-needs-you')).toHaveTextContent('139 items');
     // Narrow: no aside; the rail mounts only inside the drawer.
     expect(screen.queryByTestId('wisp-rail-aside')).toBeNull();
     expect(screen.queryByTestId('wisp-rail')).toBeNull();
@@ -379,7 +381,13 @@ describe('WispHomeContent', () => {
     expect(within(await screen.findByTestId('wisp-rail-drawer')).getByTestId('wisp-rail')).toBeInTheDocument();
     // The full payload goes to the rail: WispNeedsYou applies the live rule itself.
     expect((h.railProps?.needsYou as Concern[]).map((c) => c.id)).toEqual(['c-1', 'c-2', 'c-3', 'c-4']);
+    expect(h.railProps?.needsYouCount).toBe(139);
     expect(linkIds(h.railProps)).toEqual(['l-1']);
+    // A reload of the rail's list (a snooze, a dismiss) brings the server's new count to the strip too.
+    act(() => (h.railProps?.onNeedsYouCountChange as (n: number) => void)(138));
+    expect(screen.getByTestId('wisp-rail-strip-needs-you')).toHaveTextContent('138 items');
+    act(() => (h.railProps?.onNeedsYouCountChange as (n: number) => void)(0));
+    expect(screen.queryByTestId('wisp-rail-strip-needs-you')).toBeNull();
   });
 
   it('the partner switch off shows the explanation above the thread; a paused grant reaches the rail and the thread', async () => {
