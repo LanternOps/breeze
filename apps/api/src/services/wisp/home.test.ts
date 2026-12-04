@@ -4,6 +4,7 @@ import type { GrantCeiling } from './grantAuthority';
 
 const h = vi.hoisted(() => ({
   listConcernsForCeiling: vi.fn(),
+  needsYouCountForCeiling: vi.fn(),
   listActivity: vi.fn(),
   currentActivity: vi.fn(),
   listWorkingSet: vi.fn(),
@@ -15,7 +16,7 @@ const h = vi.hoisted(() => ({
   briefWhere: [] as unknown[],
 }));
 
-vi.mock('./concerns', () => ({ listConcernsForCeiling: h.listConcernsForCeiling }));
+vi.mock('./concerns', () => ({ listConcernsForCeiling: h.listConcernsForCeiling, needsYouCountForCeiling: h.needsYouCountForCeiling }));
 vi.mock('./activity', () => ({ listActivity: h.listActivity, currentActivity: h.currentActivity }));
 vi.mock('./threadLinks', () => ({ listWorkingSet: h.listWorkingSet }));
 vi.mock('./partnerSettings', () => ({ getPartnerSettings: h.getPartnerSettings }));
@@ -51,6 +52,8 @@ const input = (over: Record<string, unknown> = {}) => ({
 
 const concern = (id: string, severity: Concern['severity'], approvalIntentId: string | null = null) =>
   ({ id, severity, approvalIntentId, status: 'open' }) as Concern;
+const ZERO = { total: 0, bySeverity: { high: 0, medium: 0, low: 0, info: 0 } };
+const COUNT = { total: 250, bySeverity: { high: 1, medium: 0, low: 249, info: 0 } };
 const SCHEDULE = { timeLocal: '08:00', timezone: 'America/Denver', browserTimezone: 'America/Denver' };
 
 beforeEach(() => {
@@ -58,6 +61,7 @@ beforeEach(() => {
   h.briefRows = [];
   h.briefWhere = [];
   h.listConcernsForCeiling.mockResolvedValue([]);
+  h.needsYouCountForCeiling.mockResolvedValue(ZERO);
   h.listActivity.mockResolvedValue({ items: [], nextCursor: null });
   h.currentActivity.mockResolvedValue(null);
   h.listWorkingSet.mockResolvedValue([]);
@@ -84,6 +88,7 @@ describe('buildHomeSections', () => {
   it('every section populated', async () => {
     h.briefRows = [{ createdAt: new Date('2027-01-05T07:00:00Z'), metadata: { grantId: 'g1', brief: [{ heading: 'Overnight', lines: ['2 new tickets'] }] } }];
     h.listConcernsForCeiling.mockResolvedValue([concern('c1', 'high')]);
+    h.needsYouCountForCeiling.mockResolvedValue(COUNT);
     h.listActivity.mockResolvedValue({ items: [{ id: 'x', kind: 'assessment', orgId: ORG }], nextCursor: 'n' });
     h.currentActivity.mockResolvedValue({ orgId: ORG, orgName: 'Acme', startedAt: '2027-01-05T08:00:00Z' });
     h.listWorkingSet.mockResolvedValue([{ id: 'l1' }]);
@@ -93,6 +98,7 @@ describe('buildHomeSections', () => {
     expect(out).toEqual({
       brief: { sentAt: '2027-01-05T07:00:00.000Z', sections: [{ heading: 'Overnight', lines: ['2 new tickets'] }] },
       needsYou: [concern('c1', 'high')],
+      needsYouCount: COUNT,
       activity: { items: [{ id: 'x', kind: 'assessment', orgId: ORG }], nextCursor: 'n' },
       current: { orgId: ORG, orgName: 'Acme', startedAt: '2027-01-05T08:00:00Z' },
       links: [{ id: 'l1' }],
@@ -107,11 +113,13 @@ describe('buildHomeSections', () => {
     expect(h.listActivity).toHaveBeenCalledWith(ceiling, { limit: 20, threadId: 't1' });
     expect(h.listWorkingSet).toHaveBeenCalledWith({ auth: input().auth, ceiling }, 't1', { concerns: [concern('c1', 'high')] });
     expect(h.listConcernsForCeiling).toHaveBeenCalledTimes(1);
+    // #12946: the same count GET /wisp/concerns returns for the grant-wide list (no org narrowing).
+    expect(h.needsYouCountForCeiling).toHaveBeenCalledWith(ceiling);
   });
 
   it('every section empty', async () => {
     expect(await buildHomeSections(input())).toEqual({
-      brief: null, needsYou: [], activity: { items: [], nextCursor: null }, current: null, links: [], partner: { enabled: true },
+      brief: null, needsYou: [], needsYouCount: ZERO, activity: { items: [], nextCursor: null }, current: null, links: [], partner: { enabled: true },
       briefSchedule: SCHEDULE, firstLookAt: null, firstLookProgress: null,
     });
   });
@@ -176,10 +184,11 @@ describe('buildHomeSections', () => {
     h.briefRows = [{ createdAt: new Date('2027-01-05T07:00:00Z'), metadata: { grantId: 'g1', brief: [] } }];
     const out = await buildHomeSections(input({ ceiling: null }));
     expect(out.needsYou).toEqual([]);
+    expect(out.needsYouCount).toEqual(ZERO);
     expect(out.links).toEqual([]);
     expect(out.current).toBeNull();
     expect(out.brief).toEqual({ sentAt: '2027-01-05T07:00:00.000Z', sections: [] });
-    for (const fn of [h.listConcernsForCeiling, h.listActivity, h.currentActivity, h.listWorkingSet]) expect(fn).not.toHaveBeenCalled();
+    for (const fn of [h.listConcernsForCeiling, h.needsYouCountForCeiling, h.listActivity, h.currentActivity, h.listWorkingSet]) expect(fn).not.toHaveBeenCalled();
   });
 
   it('the live line is dropped when its org left the ceiling', async () => {

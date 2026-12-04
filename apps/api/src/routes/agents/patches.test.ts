@@ -5,7 +5,6 @@ import { db } from '../../db';
 import { devices, patches } from '../../db/schema';
 import * as enrichmentModule from '../../services/thirdPartyEnrichment';
 import * as auditEvents from '../../services/auditEvents';
-import * as wingetWorker from '../../jobs/wingetReleaseTestWorker';
 import { patchesRoutes, fillUnsetSeverity } from './patches';
 
 const AGENT_ID = 'agent-001';
@@ -97,12 +96,15 @@ vi.mock('../../services/auditEvents', () => ({
   writeAuditEvent: vi.fn(),
 }));
 
-vi.mock('../../jobs/wingetReleaseTestWorker', () => ({
-  enqueueWingetReleaseTest: vi.fn(async () => ({
-    testId: 'queued',
-    alreadyExisted: false,
-  })),
+// Every export the release-test module has had, as spies: a device patch scan
+// must never queue, claim or run a release test (#12962).
+const releaseTestSpies = vi.hoisted(() => ({
+  enqueueWingetReleaseTest: vi.fn(async () => ({ testId: 'queued', alreadyExisted: false })),
+  claimReleaseTest: vi.fn(),
+  settleStrandedReleaseTests: vi.fn(),
+  executeWingetReleaseTest: vi.fn(),
 }));
+vi.mock('../../jobs/wingetReleaseTestWorker', () => releaseTestSpies);
 
 vi.mock('../../services/thirdPartyEnrichment', () => ({
   enrichFromCatalog: vi.fn(async (input: {
@@ -604,10 +606,6 @@ describe('PUT /agents/:id/patches - ENABLE_AI_PATCH_TESTING gating', () => {
       category: 'application',
       matchedCatalogId: 'cat-1',
     });
-    vi.mocked(wingetWorker.enqueueWingetReleaseTest).mockResolvedValue({
-      testId: 'queued',
-      alreadyExisted: false,
-    });
     app = new Hono();
     // Simulate agentAuthMiddleware setting the main-agent credential so the
     // requireAgentRole guard on patchesRoutes lets these ingest tests through.
@@ -674,31 +672,40 @@ describe('PUT /agents/:id/patches - ENABLE_AI_PATCH_TESTING gating', () => {
     ],
   };
 
-  it('does NOT enqueue release test when ENABLE_AI_PATCH_TESTING is unset', async () => {
+  async function submitAndSettle() {
     const res = await app.request(`/agents/${AGENT_ID}/patches`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    // The old enqueue was fire-and-forget; let any such call land before asserting.
+    await new Promise((r) => setTimeout(r, 0));
+    return res;
+  }
+
+  function expectNoReleaseTestCalls() {
+    for (const spy of Object.values(releaseTestSpies)) {
+      expect(spy).not.toHaveBeenCalled();
+    }
+  }
+
+  it('does not queue a release test when ENABLE_AI_PATCH_TESTING is unset', async () => {
+    const res = await submitAndSettle();
 
     expect(res.status).toBe(200);
-    expect(wingetWorker.enqueueWingetReleaseTest).not.toHaveBeenCalled();
+    expectNoReleaseTestCalls();
   });
 
-  it('enqueues release test when ENABLE_AI_PATCH_TESTING is set', async () => {
+  // #12962: the scan used to insert a `queued` row that nothing ever ran and
+  // that blocked the manual test. Automatic testing is an open product call.
+  it('does not queue a release test even with ENABLE_AI_PATCH_TESTING set and a matched catalog entry', async () => {
     process.env.ENABLE_AI_PATCH_TESTING = '1';
 
-    const res = await app.request(`/agents/${AGENT_ID}/patches`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    const res = await submitAndSettle();
 
     expect(res.status).toBe(200);
-    expect(wingetWorker.enqueueWingetReleaseTest).toHaveBeenCalledWith({
-      catalogId: 'cat-1',
-      version: '121.0',
-    });
+    expect(enrichmentModule.enrichFromCatalog).toHaveBeenCalled();
+    expectNoReleaseTestCalls();
   });
 });
 

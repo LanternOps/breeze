@@ -67,6 +67,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'jobs/metricRollups.ts': { guards: 1, reason: 'metric rollup org scan' },
   'jobs/metricAnomalies.ts': { guards: 1, reason: 'metric anomaly org scan' },
   'jobs/reliabilityWorker.ts': { guards: 1, reason: 'reliability org scan' },
+  'services/volumeForecastRun.ts': { guards: 1, reason: 'nightly volume forecast: parked and Quick Support devices get no stored forecast (cleared)' },
   'services/warrantySync.ts': { guards: 2, reason: 'warranty vendor lookups' },
   'services/warrantyAlertEvaluator.ts': { guards: 1, reason: 'warranty alerts' },
   'services/dnsThreatAlerts.ts': { guards: 1, reason: 'DNS threat alerts' },

@@ -84,6 +84,9 @@ export const JOB_SCHEDULES = {
   'device-metrics-retention': '3 0 * * *',
   'process-sample-retention': '23 0 * * *',
   'service-process-check-retention': '43 0 * * *',
+  // Disk space over time (#13090, spec 9, C4): nightly stored per-volume
+  // forecasts, once the UTC day has turned. Scan, then one job per org.
+  'volume-forecast': '33 0 * * *',
   'vulnerability-accept-expiry': '3 1 * * *',
   // Disk space over time (#13090): per-volume daily history past
   // DEVICE_VOLUME_USAGE_RETENTION_DAYS. Always enforces.

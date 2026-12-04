@@ -102,6 +102,8 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('endpointMessageRetention'),
   consumers('ipHistoryRetention'),
   consumers('deviceVolumeUsageRetention'),
+  // A plain Redis-required consumer, no flag gate (disk space over time W03a).
+  consumers('volumeForecast'),
   consumers('reliabilityRetention'),
   consumers('processSampleRetention'),
   consumers('deviceMetricsRetention'),
