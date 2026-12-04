@@ -184,7 +184,8 @@ import { DEVICE_HARDWARE_READ_COLUMNS } from '../../services/deviceHardwareColum
  * INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts.
  * The database's generic restamp loop re-stamped it anyway until #13040
  * (so a cross-partner move failed with 23503 on
- * ai_unattended_exposure_org_partner_fk, which is NOT DEFERRABLE); it is now
+ * ai_unattended_exposure_org_partner_fk, which is NOT DEFERRABLE, and a
+ * same-partner move carried the rows into the new org); it is now
  * excluded from breeze_device_child_orgid_tables()
  * (2027-02-05-110000-ai-unattended-exposure-device-move.sql), and a device
  * move leaves its ledger rows with the source org and partner.

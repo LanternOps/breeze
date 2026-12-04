@@ -28,9 +28,12 @@
 -- runtime caller, breeze_cascade_device_org_id(), is not changed.
 --
 -- No repair. Rows an earlier same-partner move re-stamped are not returned to
--- their source org: the ledger is read over a trailing 24 hours and pruned at
--- 48 hours (jobs/aiUnattendedExposureRetention.ts), so any such row has aged
--- out of every read within a day of this file and is deleted within two.
+-- their source org: every org-keyed read of the ledger looks back 24 hours,
+-- and the daily retention job deletes rows older than 48 hours
+-- (jobs/aiUnattendedExposureRetention.ts), so any such row has left every
+-- org-keyed read within a day of this file and is deleted by the first daily
+-- prune after it turns 48 hours old. (The run-slot check in
+-- wisp/unattendedEligibility.ts reads by run_id with no window until then.)
 -- A cross-partner move never committed, so it left nothing to repair.
 --
 -- Org merge is not changed: orgMergeRegistry already marks this table
