@@ -61,6 +61,7 @@ import {
   SYSTEM_CLEANUP_ACTION_IDS,
 } from '@breeze/shared/validators';
 import { aiRunContextInputShape } from './scriptRunRequest';
+import { ticketReplyIntentSchema } from './ticketReply/replyIntentSchema';
 import { findUnknownInputKeys, formatUnknownKeyFinding, unknownKeysCovered } from './aiToolUnknownKeys';
 import { SPECIALIST_KINDS, type SpecialistKind } from './wisp/specialistPolicy';
 import { keysetZodShape, pageZodShape } from './aiToolPagination';
@@ -555,19 +556,8 @@ export const wispSpecialistRequestSchema = z.strictObject({
   pinnedDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 
-// AI-run helpdesk loop W06 (#4176, W00 C8): the ticket_ai_reply carrier's
-// arguments (TicketReplyIntentArguments), immutable once minted by
-// createTicketReplyIntent. contentDigest is the lowercase-hex SHA-256 the
-// ticket_comments_ai_reply_guard trigger recomputes over the inserted text.
-export const ticketReplyIntentSchema = z.strictObject({
-  ticketId: uuid,
-  replyClass: z.enum(TICKET_REPLY_CLASSES),
-  recipientEmail: z.string().trim().toLowerCase().email().max(320),
-  contentDigest: z.string().regex(/^[0-9a-f]{64}$/),
-  disclosureVersion: z.string().min(1).max(64),
-  templateVersion: z.string().min(1).max(64).optional(),
-  promptVersion: z.string().min(1).max(64),
-});
+// AI-run helpdesk loop W06 (#4176): the ticket_ai_reply carrier's arguments.
+export { ticketReplyIntentSchema };
 
 // Tool schemas
 export const toolInputSchemas: Record<string, z.ZodType> = {

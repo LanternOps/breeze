@@ -24,7 +24,7 @@ import { aiAgentRuns, aiAgents } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
 import { createActionIntent } from '../actionIntents/intentService';
 import { buildAgentAuthContext } from '../aiAgents/agentAuthContext';
-import { ticketReplyIntentSchema } from '../aiToolSchemas';
+import { ticketReplyIntentSchema } from './replyIntentSchema';
 import { AiReplyContentError, assertCanonicalAiReplyContent, computeReplyContentDigest } from './replyContent';
 
 export { TICKET_REPLY_INTENT_ACTION };

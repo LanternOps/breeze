@@ -18,7 +18,7 @@
  */
 import { TICKET_REPLY_INTENT_ACTION } from '@breeze/shared';
 import type { AiTool } from './aiTools';
-import { ticketReplyIntentSchema } from './aiToolSchemas';
+import { ticketReplyIntentSchema } from './ticketReply/replyIntentSchema';
 import { z } from 'zod';
 
 function jsonSchema(shape: z.ZodRawShape): AiTool['definition']['input_schema'] {
