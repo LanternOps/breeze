@@ -2,7 +2,9 @@
 
 package hyperv
 
+import "context"
+
 // ExportVM is a stub for non-Windows platforms.
-func ExportVM(vmName, exportPath, consistencyType string) (*BackupResult, error) {
+func ExportVM(ctx context.Context, vmName, exportPath, consistencyType string) (*BackupResult, error) {
 	return nil, ErrHyperVNotSupported
 }

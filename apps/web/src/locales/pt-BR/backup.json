@@ -1242,6 +1242,10 @@
       "label": "Problema de armazenamento",
       "hint": "O Breeze não conseguiu gravar no destino do backup, ou a autorização de envio expirou. Teste a configuração de armazenamento e verifique as credenciais e o espaço livre."
     },
+    "staging_volume_low": {
+      "label": "Pouco espaço na unidade de preparação",
+      "hint": "O host Hyper-V ficou sem espaço para a cópia temporária que faz de cada VM antes do envio. Libere espaço no volume indicado na mensagem ou mova a preparação para um volume com mais espaço (consulte a documentação de backup do Hyper-V)."
+    },
     "agent": {
       "label": "Problema no agente",
       "hint": "O componente de backup do dispositivo parou inesperadamente. Atualize o agente e execute o backup novamente. Se continuar acontecendo, verifique os logs do agente no dispositivo."
