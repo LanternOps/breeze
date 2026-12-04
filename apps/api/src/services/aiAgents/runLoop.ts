@@ -1034,8 +1034,8 @@ export function createAgentRunPreToolUse(args: {
    */
   let taskFence: TaskFence | null = null;
 
-  /** #11084 — approval requests this device_troubleshooting run holds; see `recordProposal`. */
-  let troubleshootApprovalSlots = 0;
+  /** #11084 — approval cards a device_troubleshooting or ticket_work run holds; see `recordProposal`. */
+  let cardApprovalSlots = 0;
 
   /**
    * Wisp W02 — the live delegation ceiling of the run's PINNED grant revision,
@@ -1132,7 +1132,7 @@ export function createAgentRunPreToolUse(args: {
     const cardMinting = isTroubleshootProfile(run) || isTicketWorkProfile(run);
     const cardCap = isTicketWorkProfile(run) ? TICKET_WORK_MAX_ACTIONS_PER_RUN : TROUBLESHOOT_MAX_ACTIONS_PER_RUN;
     if (cardMinting && (check.tier === 2 || check.tier === 3)) {
-      if (troubleshootApprovalSlots >= cardCap) {
+      if (cardApprovalSlots >= cardCap) {
         const reason = `This run already raised ${cardCap} approval requests, the most per run`;
         outcome.deniedActions.push({ tool: toolName, reason });
         return { allowed: false, error: `${reason}. Do not propose more; finish with your summary.` };
@@ -1140,7 +1140,7 @@ export function createAgentRunPreToolUse(args: {
       // Reserved BEFORE the await: the SDK runs tool calls in parallel, so a
       // count taken after the mint would let one turn overshoot the cap. Given
       // back below when no pending intent came of it.
-      troubleshootApprovalSlots += 1;
+      cardApprovalSlots += 1;
     }
     let leftPending = false;
     if (check.tier === 3 || (cardMinting && check.tier === 2)) {
@@ -1219,7 +1219,7 @@ export function createAgentRunPreToolUse(args: {
       }
     }
 
-    if (cardMinting && (check.tier === 2 || check.tier === 3) && !leftPending) troubleshootApprovalSlots -= 1;
+    if (cardMinting && (check.tier === 2 || check.tier === 3) && !leftPending) cardApprovalSlots -= 1;
     outcome.proposedActions.push(entry);
     if (cardMinting && leftPending) {
       await emitRunProgress(
@@ -4394,7 +4394,7 @@ async function finishRun(
     } catch (error) {
       console.error('[aiAgentRunLoop] ticket_work note failed', { runId: ctx.run.id, error });
       captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
-        op: 'aiAgents.ticketWorkNotes.findings', runId: ctx.run.id,
+        op: 'aiAgents.ticketWorkNotes.finish', runId: ctx.run.id,
       });
     }
   }

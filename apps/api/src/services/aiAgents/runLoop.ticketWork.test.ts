@@ -181,7 +181,22 @@ describe('ticket_work pre-tool hook (#12387)', () => {
     const { pre } = makeHooks(makeOutcome());
     const range = { start: '2026-12-01T00:00:00Z', end: '2026-12-02T00:00:00Z' };
     const result = await pre('search_logs', { timeRange: range, deviceIds: [DEVICE_ID] });
-    expect((result as { error?: string }).error ?? '').not.toMatch(/must name the target device|pinned to its device/);
+    expect(result.allowed).toBe(true);
+  });
+
+  it('(b) a change that omits its device is refused before anything is proposed', async () => {
+    const { pre } = makeHooks(makeOutcome());
+    const result = await pre('execute_command', { command: 'whoami', commandType: 'script' });
+    expect(result.allowed).toBe(false);
+    expect((result as { error: string }).error).toMatch(/execute_command must name the target device/);
+    expect(intentMocks.createActionIntent).not.toHaveBeenCalled();
+  });
+
+  it('(b) a non-string device id is another device', async () => {
+    const { pre } = makeHooks(makeOutcome());
+    const result = await pre('get_device_health', { deviceId: 42 });
+    expect(result.allowed).toBe(false);
+    expect((result as { error: string }).error).toMatch(/pinned to its device/);
   });
 
   it('(c) a Tier-2 change on the pinned device mints one device-scoped card with no ticket scope', async () => {

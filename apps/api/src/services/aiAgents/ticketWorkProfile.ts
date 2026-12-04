@@ -124,8 +124,7 @@ export function ticketWorkPromptContextFromTriggerRef(triggerRef: unknown): Tick
 
 /**
  * An `observed` claim must name a read tool this run called successfully;
- * otherwise it becomes `inferred` (its evidence tool is kept only when it was
- * one of the calls). Pure.
+ * otherwise it becomes `inferred` and its `evidenceTool` is dropped. Pure.
  */
 export function applyFindingsEvidence(
   f: TicketWorkFindings,

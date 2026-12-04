@@ -572,22 +572,6 @@ const SUBMIT_NARRATIVE_SHAPE = {
 };
 
 /**
- * Phase 2 wave P2-4 (#4191, ticket triage) — the model-facing mirror of
- * `ticketTriageProposalSchema` (packages/shared/src/validators/ticketTriage.ts).
- * Same split as `SUBMIT_NARRATIVE_SHAPE`: this shape exists only to give the
- * model rich per-field `.describe()` guidance in the tool definition, and
- * carries NO authority of its own — `validateOutcomeToolInput`'s
- * `.parse()` through the real shared schema is the only place a submission is
- * actually accepted or rejected (including the `.strict()` unknown-key
- * reject and the control-character sanitization neither a raw Zod shape nor
- * this comment can express).
- *
- * `fields`/`device` are left OPTIONAL objects rather than flattened, mirroring
- * the shared schema's nesting exactly — a model that omits a whole group it
- * has nothing to say about (e.g. no device mentioned anywhere in the ticket)
- * should not have to submit an empty placeholder for it.
- */
-/**
  * AI-run helpdesk loop W04 (#4176). Keys and guidance only, like
  * SUBMIT_TICKET_PROPOSAL_SHAPE: `ticketWorkFindingsSchema` (strict, shared)
  * is what accepts or rejects a submission.
@@ -611,6 +595,22 @@ const SUBMIT_TICKET_FINDINGS_SHAPE = {
   ),
 };
 
+/**
+ * Phase 2 wave P2-4 (#4191, ticket triage) — the model-facing mirror of
+ * `ticketTriageProposalSchema` (packages/shared/src/validators/ticketTriage.ts).
+ * Same split as `SUBMIT_NARRATIVE_SHAPE`: this shape exists only to give the
+ * model rich per-field `.describe()` guidance in the tool definition, and
+ * carries NO authority of its own — `validateOutcomeToolInput`'s
+ * `.parse()` through the real shared schema is the only place a submission is
+ * actually accepted or rejected (including the `.strict()` unknown-key
+ * reject and the control-character sanitization neither a raw Zod shape nor
+ * this comment can express).
+ *
+ * `fields`/`device` are left OPTIONAL objects rather than flattened, mirroring
+ * the shared schema's nesting exactly — a model that omits a whole group it
+ * has nothing to say about (e.g. no device mentioned anywhere in the ticket)
+ * should not have to submit an empty placeholder for it.
+ */
 const SUBMIT_TICKET_PROPOSAL_SHAPE = {
   version: z.literal(2).describe('Always 2.'),
   summary: z.string().min(1).max(2000).describe(

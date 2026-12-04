@@ -3101,8 +3101,8 @@ async function settleRunAfterFinalStep(intentId: string): Promise<void> {
 
 /**
  * AI-run helpdesk loop W04 (#4176): a ticket_work run's result note, once its
- * last card is final. Every writer that finalises a step writes this outbox
- * event in the same transaction, so this runs after the step committed; a
+ * last card is final. The final-step outbox event is written with the step's
+ * own state change, so this runs after the step committed; a
  * no-op for every other intent and while any of the run's cards is open.
  * Best effort, never allowed to fail the job (the card already settled, and a
  * retried job would re-run the requester notification): a failure is

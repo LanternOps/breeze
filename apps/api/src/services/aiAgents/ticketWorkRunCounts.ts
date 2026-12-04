@@ -15,9 +15,10 @@ export const MAX_TICKET_WORK_RUNS_PER_TICKET = 3;
 export const TICKET_WORK_PROFILE = 'ticket_work' as const;
 
 /**
- * W00 C6: an active run is `queued` or `running` only. Nothing but the
- * troubleshoot-only settlement (#11965) moves a run out of
- * `awaiting_approval`, so counting it would block the ticket for good.
+ * W00 C6: an active run is `queued` or `running` only. An awaiting_approval
+ * run proposes nothing more and only device_troubleshooting runs are settled
+ * out of it (runApprovalSettlement.ts), so counting it would block the
+ * ticket for good.
  */
 export const ACTIVE_TICKET_WORK_RUN_STATUSES = ['queued', 'running'] as const;
 

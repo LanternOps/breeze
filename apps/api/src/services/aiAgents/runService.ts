@@ -1762,13 +1762,15 @@ export async function createAndEnqueueAgentRun(
   // 2026-05-21 (see the same note on eventBus.publish).
   const admission: CreateAgentRunResult = await inSystemDbContext(async () => {
     // Ticket-triggered runs were deviceId: null in v1 (wave 6 PR 3, #3828), so
-    // this skipped for them with no ticket-specific branch. A `ticket_work`
-    // run (#4176 W04) is the first ticket run WITH a device, and the window
-    // applies to it like any device run: a read-only diagnosis still respects
-    // the window when the agent asks for it (the launcher reports the skip). Same reasoning covers siteIds — ticket runs
-    // have no device to resolve a site from, so the siteIds trigger filter
-    // (evaluated only when an alertContext is supplied, which ticket
-    // admissions never are) is likewise inert for this trigger kind in v1.
+    // this skipped for them with no ticket-specific branch.
+    //
+    // A `ticket_work` run (#4176 W04) is the first ticket run with a device;
+    // the window applies to it like any device run when the agent's policy
+    // respects maintenance windows (the launcher reports the skip).
+    //
+    // The siteIds trigger filter does not apply to ticket runs: it is
+    // evaluated only when an alertContext is supplied, and ticket admissions
+    // never carry one.
     if (effective.triggers.respectMaintenanceWindows && deviceId) {
       if (await isDeviceInMaintenanceWindow(deviceId)) return skip('maintenance_window');
     }
@@ -1848,8 +1850,10 @@ export async function createAndEnqueueAgentRun(
     //      holds whatever agent row an org resolves to. Always taken after the
     //      (agent, org) lock, the same order discipline as 4b2.
     //
-    //      Active = queued | running only (an awaiting_approval run is parked
-    //      for good, W00 C6). The ceiling counts every status. The ticket must
+    //      Active = queued | running only: an awaiting_approval run proposes
+    //      nothing more and only device_troubleshooting runs are settled out
+    //      of it (runApprovalSettlement.ts), so counting it would block the
+    //      ticket for good (W00 C6). The ceiling counts every status. The ticket must
     //      still be in the org and still linked to the device the launcher
     //      admitted (a relink between the launcher's read and this insert
     //      would otherwise pin the run to a device the ticket no longer names).

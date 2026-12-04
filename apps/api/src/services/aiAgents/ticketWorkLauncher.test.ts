@@ -17,6 +17,7 @@ vi.mock('../../db', () => ({
 }));
 vi.mock('./ticketWorkAdmission', () => ({ resolveTicketWorkAdmission: h.resolveTicketWorkAdmission }));
 vi.mock('./ticketWorkRunCounts', () => ({
+  MAX_TICKET_WORK_RUNS_PER_TICKET: 3,
   ticketWorkRunCountQuery: vi.fn(async () => [{ total: h.priorTicketWork, active: 0 }]),
 }));
 vi.mock('./runService', () => ({ createAndEnqueueAgentRun: h.createAndEnqueueAgentRun }));
@@ -114,6 +115,12 @@ describe('diagnosisLineFor (#4176 W04)', () => {
     ['run_active', /already in progress/],
     ['prior_work_exists', /^No new device diagnosis ran automatically/],
     ['maintenance_window', /^No device diagnosis ran this time \(maintenance_window\)\. Press Diagnose to try again\.$/],
+    ['device_out_of_scope', /outside what the helpdesk agent may work on/],
+    ['device_decommissioned', /outside what the helpdesk agent may work on/],
+    ['no_ground', /^No device diagnosis ran: nothing ties the linked device to this ticket yet\./],
+    ['ticket_work_run_active', /already in progress/],
+    ['ticket_work_device_changed', /^No device diagnosis ran this time \(ticket_work_device_changed\)\./],
+    ['bad<code>"x', /^No device diagnosis ran this time \(bad_code__x\)\. Press Diagnose to try again\.$/],
   ])('line for %s', (reason, expected) => {
     const line = diagnosisLineFor({ launched: false, reason: reason as never });
     if (expected === null) expect(line).toBeNull();

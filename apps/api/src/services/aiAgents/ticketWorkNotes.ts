@@ -285,15 +285,18 @@ export async function postTicketWorkFindingsNote(runId: string): Promise<TicketW
   });
 }
 
-/** Run statuses after which no new card can appear: the run has stopped proposing. */
+/**
+ * Run statuses after which no new card can appear: the run has stopped proposing.
+ * `awaiting_approval` is a parked run: it proposes nothing more.
+ */
 const RUN_DONE_STATUSES: ReadonlySet<string> = new Set(['awaiting_approval', 'completed', 'failed', 'cancelled', 'expired', 'skipped']);
 
 /**
  * The run's result note (purpose `result`), written once the run has stopped
  * (no new card can appear), its LAST card has settled and at least one ran.
- * Called for every final step event of any intent (by intent), and from the
- * run's finish hook (by run) for cards that settled while the run was still
- * going. A no-op unless the run is `ticket_work`. Idempotent: concurrent
+ * Called for every final step event of any intent (by intent). The run's
+ * finish hook enters through `postTicketWorkResultNoteForRun` (by run) for
+ * cards that settled while the run was still going. A no-op unless the run is `ticket_work`. Idempotent: concurrent
  * callers dedupe on the (run, purpose) index.
  */
 export async function postTicketWorkResultNote(intentId: string): Promise<TicketWorkNotePost> {

@@ -20,7 +20,7 @@ import {
   resolveTicketWorkAdmission,
 } from '../../services/aiAgents/ticketWorkAdmission';
 import { confirmTicketDevice } from '../../services/ticketDeviceConfirm';
-import { registerAgentRunEnqueuer } from '../../services/aiAgents/runService';
+import { createAndEnqueueAgentRun, registerAgentRunEnqueuer } from '../../services/aiAgents/runService';
 import { launchTicketWorkRun } from '../../services/aiAgents/ticketWorkLauncher';
 import { usePlatformAiKeyPlaceholder } from './helpers/platformAiKey';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -365,6 +365,43 @@ describe('launchTicketWorkRun end to end', () => {
     expect(refused).toHaveLength(1);
     expect(['run_active', 'ticket_work_run_active']).toContain((refused[0] as { reason: string }).reason);
     expect(await ticketWorkRunsOf(t.id)).toHaveLength(1);
+  });
+
+  // Straight to run admission, past W03's advisory pre-check, so only the
+  // in-lock rule 4b3 can keep the parallel inserts to one.
+  const admitDirect = (s: Scenario, ticketId: string) => createAndEnqueueAgentRun({
+    orgId: s.org.id, kind: 'helpdesk', triggerKind: 'ticket', ticketId, deviceId: s.d1, profile: 'ticket_work',
+    triggerRef: { ticketId }, dedupeKey: `ticket-work:tech:${randomUUID()}`,
+  });
+
+  runDb('five parallel admissions past the pre-check insert exactly one run (rule 4b3)', async () => {
+    const s = await scenario();
+    const t = await ticket(s, { deviceId: s.d1, ...technicianStamp(s) });
+    const results = await Promise.all(Array.from({ length: 5 }, () => admitDirect(s, t.id)));
+    expect(results.filter((r) => r.created)).toHaveLength(1);
+    for (const r of results.filter((x) => !x.created)) expect(r).toEqual({ created: false, skipped: 'ticket_work_run_active' });
+    expect(await ticketWorkRunsOf(t.id)).toHaveLength(1);
+  });
+
+  runDb('with two settled runs, parallel admissions past the pre-check add exactly one more (the ceiling binds)', async () => {
+    const s = await scenario();
+    const t = await ticket(s, { deviceId: s.d1, ...technicianStamp(s) });
+    await ticketWorkRun(s, t.id, 'completed');
+    await ticketWorkRun(s, t.id, 'failed');
+    const results = await Promise.all(Array.from({ length: 4 }, () => admitDirect(s, t.id)));
+    expect(results.filter((r) => r.created)).toHaveLength(1);
+    // The losers see either the new active run or the full ceiling, by timing.
+    for (const r of results.filter((x) => !x.created)) {
+      expect(['ticket_work_run_active', 'ticket_work_ceiling']).toContain((r as { skipped: string }).skipped);
+    }
+    expect(await ticketWorkRunsOf(t.id)).toHaveLength(3);
+  });
+
+  runDb('a ticket relinked to another device refuses the admission in the lock', async () => {
+    const s = await scenario();
+    const t = await ticket(s, { deviceId: s.d1, ...technicianStamp(s) });
+    await getTestDb().execute(sql`UPDATE tickets SET device_id = ${s.d2} WHERE id = ${t.id}`);
+    expect(await admitDirect(s, t.id)).toEqual({ created: false, skipped: 'ticket_work_device_changed' });
   });
 
   runDb('the fourth run on a ticket is refused even after the first three settle', async () => {

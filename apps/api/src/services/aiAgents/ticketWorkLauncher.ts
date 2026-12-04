@@ -14,9 +14,9 @@
  *
  * Steps: W03's admission (advisory for capacity), then the goal, then
  * `createAndEnqueueAgentRun`, whose in-lock checks are binding (one active
- * run per ticket, three in all, the ticket still on this device). The goal
- * never contains raw ticket text: the triage model's own restatement, a goal
- * the technician typed, or a fixed default.
+ * run per ticket, at most MAX_TICKET_WORK_RUNS_PER_TICKET in all, the ticket
+ * still on this device). The goal never contains raw ticket text: the triage
+ * model's own restatement, a goal the technician typed, or a fixed default.
  */
 import { randomUUID } from 'node:crypto';
 import { ticketWorkGoalSchema, type TicketWorkTriggerRef } from '@breeze/shared';
@@ -25,7 +25,7 @@ import { createAndEnqueueAgentRun, type AgentRunSkipReason } from './runService'
 import { loadTicketFilterContext } from './ticketHelpdeskSubscriber';
 import { resolveTicketWorkAdmission, type TicketWorkRefusal } from './ticketWorkAdmission';
 import { TICKET_WORK_DEFAULT_GOAL } from './ticketWorkProfile';
-import { ticketWorkRunCountQuery } from './ticketWorkRunCounts';
+import { MAX_TICKET_WORK_RUNS_PER_TICKET, ticketWorkRunCountQuery } from './ticketWorkRunCounts';
 
 export type TicketWorkTrigger =
   | { kind: 'triage'; triageRunId: string; goal: string }
@@ -146,7 +146,7 @@ export function diagnosisLineFor(result: TicketWorkLaunchResult): string | null 
       return 'No new device diagnosis ran: one is already in progress for this ticket.';
     case 'ticket_run_ceiling':
     case 'ticket_work_ceiling':
-      return 'No device diagnosis ran: this ticket has reached its limit of 3 diagnosis runs.';
+      return `No device diagnosis ran: this ticket has reached its limit of ${MAX_TICKET_WORK_RUNS_PER_TICKET} diagnosis runs.`;
     case 'prior_work_exists':
       return 'No new device diagnosis ran automatically: this ticket already has one. Press Diagnose to run another.';
     default:

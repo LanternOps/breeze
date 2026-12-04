@@ -287,7 +287,7 @@ export function buildToolProfileDto(
 
 const PROFILED = new Set<string>(AI_TOOL_PROFILED_SURFACES);
 /** ai_agents assignment roles a device-troubleshooting or ticket_work run resolves through (agentModelRole: `analysis`, inheriting `default`). */
-const TROUBLESHOOTING_ROLES = new Set(['default', 'analysis']);
+const ANALYSIS_RUN_ROLES = new Set(['default', 'analysis']);
 
 /**
  * The profiled surfaces this model serves now: any assignment row (partner or
@@ -325,15 +325,15 @@ export async function loadServedToolSurfaces(partnerId: string, offeringId: stri
   for (const r of rows) {
     if (!isConfigurableAiSurface(r.surface) || !PROFILED.has(r.surface)) continue;
     surfaces.add(r.surface as ProfiledSurface);
-    if (r.surface === 'ai_agents' && TROUBLESHOOTING_ROLES.has(r.role)) analysisRole = true;
+    if (r.surface === 'ai_agents' && ANALYSIS_RUN_ROLES.has(r.role)) analysisRole = true;
   }
   if (analysisRole) troubleshootingRuns = true;
   if (agents.length > 0) surfaces.add('ai_agents');
   if (agents.some((a) => a.kind === 'troubleshoot')) troubleshootingRuns = true;
   // #4176 W04: a ticket_work run resolves through the same analysis role, or
   // through its helpdesk agent's own pin. Counted only once a helpdesk agent
-  // has opted in (an org row: ticketWorkRuns is org-row-only), so a partner
-  // that never turned diagnosis on gets no new save-time refusal.
+  // has opted in (an org row: `mergeAgentPolicies` in effectivePolicy.ts keeps
+  // `ticketWorkRuns` from the org row only), so a partner that never turned diagnosis on gets no new save-time refusal.
   let ticketWorkRuns = agents.some((a) => a.kind === 'helpdesk' && a.triggers?.ticketWorkRuns === true);
   if (!ticketWorkRuns && analysisRole) {
     const optedIn = await db.select({ id: aiAgents.id })

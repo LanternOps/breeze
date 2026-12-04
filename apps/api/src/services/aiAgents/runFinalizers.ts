@@ -637,8 +637,9 @@ export async function finalizeTicketTriage(ctx: RunContext, result: LoopResult):
  * return the note's fixed diagnosis line (null: nothing to say, e.g. the org
  * has not opted in). `undefined` when the proposal does not ask for one: the
  * note then carries no line. A launch that throws is reported and becomes
- * `TRIAGE_LAUNCH_FAILED_LINE`. Outside any DB context (the launcher's admission opens its own);
- * lazy, so the launcher graph stays off every other finalizer's import path.
+ * `TRIAGE_LAUNCH_FAILED_LINE`. Runs the launcher outside any DB context
+ * (`runOutsideDbContext`); the launcher opens its own system contexts.
+ * Lazy, so the launcher graph stays off every other finalizer's import path.
  */
 async function launchDiagnosisFromTriage(
   ctx: RunContext,
