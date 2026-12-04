@@ -4,7 +4,6 @@ import { db, withSystemDbAccessContext } from '../db';
 import { deviceVolumes } from '../db/schema';
 import { utcDay } from '../services/deviceVolumeHistory';
 import { getBullMQConnection } from '../services/redis';
-import { captureException } from '../services/sentry';
 import { computeOrgVolumeForecasts } from '../services/volumeForecastRun';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
@@ -97,15 +96,8 @@ export async function initializeVolumeForecastWorker(): Promise<void> {
       concurrency: 1,
       lockDuration: 300_000,
     });
+    // Logs and captures worker errors and failed jobs; no handlers of our own on top.
     attachWorkerObservability(worker, 'volumeForecast');
-    worker.on('error', (error) => {
-      console.error(`${LOG_PREFIX} Worker error:`, error);
-      captureException(error);
-    });
-    worker.on('failed', (job, error) => {
-      console.error(`${LOG_PREFIX} Job ${job?.name} ${job?.id} failed:`, error);
-      captureException(error);
-    });
 
     // Cron slot from the registry, never `every:` (epoch-anchored).
     await getVolumeForecastQueue().upsertJobScheduler('volume-forecast', { pattern: jobSchedule('volume-forecast') }, {

@@ -5,6 +5,7 @@ import {
   ELIGIBILITY_MIN_DAYS,
   ELIGIBILITY_WINDOW_DAYS,
   FORECAST_DEVICE_CHUNK,
+  isConnectionFailure,
   selectForecastVolumes,
   toStoredForecast,
   volumeForecastBasis,
@@ -173,5 +174,24 @@ describe('volumeForecastBasis (the device page\'s recorded input and current siz
     ['null total bytes', row('2026-12-01', null)],
   ])('throws on %s', (_what, bad) => {
     expect(() => volumeForecastBasis([row('2026-12-02'), bad], undefined, T)).toThrow(TypeError);
+  });
+});
+
+describe('isConnectionFailure (a database that is down fails the org, not one volume)', () => {
+  const withCode = (code: string) => Object.assign(new Error('x'), { code });
+  it.each([['08006'], ['08001'], ['57P01'], ['53300'], ['CONNECTION_CLOSED'], ['CONNECT_TIMEOUT'], ['ECONNREFUSED']])(
+    '%s is a connection failure', (code) => {
+      expect(isConnectionFailure(withCode(code))).toBe(true);
+    },
+  );
+  it('looks through a query error to its cause', () => {
+    expect(isConnectionFailure(new Error('Failed query', { cause: withCode('57P01') }))).toBe(true);
+  });
+  it.each([['23505'], ['P0001'], ['55P03'], ['57014'], ['42P01']])('%s is one statement\'s failure', (code) => {
+    expect(isConnectionFailure(withCode(code))).toBe(false);
+  });
+  it('an error with no code is not', () => {
+    expect(isConnectionFailure(new TypeError('bad value'))).toBe(false);
+    expect(isConnectionFailure('string')).toBe(false);
   });
 });

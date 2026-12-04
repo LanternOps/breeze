@@ -299,11 +299,11 @@ describe('computeOrgVolumeForecasts', () => {
 
     await computeOrgVolumeForecasts(a.orgId, TODAY);
 
-    for (const s of seeded) {
+    for (const [n, s] of seeded.entries()) {
       const row = await forecastRow(s.c);
       expect(row.forecastUsesEstimated, `${s.estimated}`).toBe(s.estimated);
       expect(row.forecastState).not.toBe('insufficient_history');
-      expect(await expectParity(a.orgId, s.dev, 'windows')).toBeGreaterThanOrEqual(1);
+      expect(await expectParity(a.orgId, s.dev, 'windows')).toBe(n === 0 ? 2 : 1); // the first device also has D:
     }
     expect((await forecastRow(dOnly)).forecastUsesEstimated).toBe(false);
   });
@@ -319,10 +319,17 @@ describe('computeOrgVolumeForecasts', () => {
     // Two disk rows normalising to one volume: the device page keeps the first by (mount_point, id).
     await diskRow(a.orgId, dev, 'd:/', 2000, 1000);
     await diskRow(a.orgId, dev, 'D:\\', 2000, 1100);
+    // Stored states with null pace and dates must round-trip too: a flat volume and a young one.
+    await volume({ ...a, deviceId: dev, key: 'F:\\', fromAgo: 40, toAgo: 0, totalGiB: 500, startGiB: 200, slopeGiB: 0 });
+    await volume({ ...a, deviceId: dev, key: 'G:\\', fromAgo: 14, toAgo: 1, totalGiB: 500, startGiB: 200, slopeGiB: 2 });
 
     await computeOrgVolumeForecasts(a.orgId, TODAY);
 
-    expect(await expectParity(a.orgId, dev, 'windows')).toBe(3);
+    expect(await expectParity(a.orgId, dev, 'windows')).toBe(5);
+    const states = await getTestDb().execute<{ mount_point: string; forecast_state: string }>(sql`
+      SELECT mount_point, forecast_state FROM device_volumes WHERE device_id = ${dev}::uuid ORDER BY mount_point`);
+    // C: growing, D: shrinking (stable), E: unplugged (stale, null pace), F: flat, G: young (null pace and dates).
+    expect(states.map((r) => r.forecast_state)).toEqual(['growing', 'stable', 'stale', 'stable', 'insufficient_history']);
   });
 
   runDb('another org\'s volumes are untouched', async () => {
@@ -344,14 +351,61 @@ describe('computeOrgVolumeForecasts', () => {
     const c = await volume({ ...a, deviceId: dev, key: 'C:\\', isOs: true, fromAgo: 30, toAgo: 0 });
     await seedForecast(c);
     const d = await volume({ ...a, deviceId: dev, key: 'D:\\', fromAgo: 30, toAgo: 0 });
+    // An ineligible volume in the same chunk: its clear was rolled back with the chunk write.
+    const e = await volume({ ...a, deviceId: dev, key: 'E:\\', fromAgo: 13, toAgo: 1 });
+    await seedForecast(e);
     const before = await forecastRow(c);
     await failWritesOn('device_volumes', { ops: 'UPDATE', when: `NEW.id = '${c}'::uuid` });
 
     const result = await computeOrgVolumeForecasts(a.orgId, TODAY);
 
     expect((await forecastRow(d)).forecastComputedFor).toBe(TODAY);
+    expect(await forecastRow(e)).toMatchObject(NINE_NULL);
     expect(await forecastRow(c)).toEqual(before);
-    expect(result).toEqual({ computed: 1, cleared: 0 });
+    expect(result).toEqual({ computed: 1, cleared: 1 });
+  });
+
+  runDb('a failed clear on one volume leaves its siblings computed and cleared', async () => {
+    const a = await org();
+    const dev = await device(a);
+    const c = await volume({ ...a, deviceId: dev, key: 'C:\\', isOs: true, fromAgo: 30, toAgo: 0 });
+    const e = await volume({ ...a, deviceId: dev, key: 'E:\\', fromAgo: 13, toAgo: 1 });
+    await seedForecast(e);
+    const f = await volume({ ...a, deviceId: dev, key: 'F:\\', fromAgo: 13, toAgo: 1 });
+    await seedForecast(f);
+    const eBefore = await forecastRow(e);
+    await failWritesOn('device_volumes', { ops: 'UPDATE', when: `NEW.id = '${e}'::uuid` });
+
+    const result = await computeOrgVolumeForecasts(a.orgId, TODAY);
+
+    expect((await forecastRow(c)).forecastComputedFor).toBe(TODAY);
+    expect(await forecastRow(f)).toMatchObject(NINE_NULL);
+    expect(await forecastRow(e)).toEqual(eBefore);
+    expect(result).toEqual({ computed: 1, cleared: 1 });
+  });
+
+  runDb('a database that is unavailable during the writes fails the org and skips the hook', async () => {
+    const a = await org();
+    const dev = await device(a);
+    const c = await volume({ ...a, deviceId: dev, key: 'C:\\', isOs: true, fromAgo: 30, toAgo: 0 });
+    await volume({ ...a, deviceId: dev, key: 'D:\\', fromAgo: 30, toAgo: 0 });
+    const before = await forecastRow(c);
+    const hook: string[] = [];
+    onVolumeForecastsComputed(async (orgId) => { hook.push(orgId); });
+    // Every forecast write fails the way a lost connection does (SQLSTATE class 08).
+    await admin(sql.raw(`
+      CREATE OR REPLACE FUNCTION volume_forecast_test_unavailable() RETURNS trigger LANGUAGE plpgsql AS $f$
+      BEGIN RAISE EXCEPTION 'connection lost' USING ERRCODE = '08006'; END $f$`));
+    await admin(sql.raw(`CREATE TRIGGER volume_forecast_test_unavailable BEFORE UPDATE ON device_volumes
+      FOR EACH ROW EXECUTE FUNCTION volume_forecast_test_unavailable()`));
+    try {
+      await expect(computeOrgVolumeForecasts(a.orgId, TODAY)).rejects.toThrow();
+    } finally {
+      await admin(sql.raw('DROP TRIGGER IF EXISTS volume_forecast_test_unavailable ON device_volumes'));
+      await admin(sql.raw('DROP FUNCTION IF EXISTS volume_forecast_test_unavailable()'));
+    }
+    expect(hook).toEqual([]);
+    expect(await forecastRow(c)).toEqual(before);
   });
 
   runDb('a failed legacy load leaves that volume as it was and writes the rest', async () => {

@@ -20,7 +20,8 @@
  *
  * Failure isolation: a volume whose values or legacy read fail is logged,
  * captured and left as it was; a failed chunk write is retried one volume per
- * transaction, so one bad row costs only itself; a read failure fails the org
+ * transaction, so one bad row costs only itself; a read failure, or a database
+ * that is unavailable at any step, fails the org
  * (its job is retried) and the hook does not run for it.
  */
 import type { VolumeForecast, VolumeForecastState } from '@breeze/shared';
@@ -234,6 +235,23 @@ function reportFailure(stage: string, err: unknown, ids: Record<string, string>)
   captureException(err, undefined, { job: 'volumeForecast', stage }, { fingerprint: ['volume-forecast', stage] });
 }
 
+/** Driver and network codes for a connection that is gone or could not be had. */
+const CONNECTION_CODES = new Set([
+  'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED', 'CONNECT_TIMEOUT',
+  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE',
+  '57P01', '57P02', '57P03', '53300', // admin/crash shutdown, cannot connect now, too many connections
+]);
+
+/**
+ * The database itself is unavailable, as opposed to one volume's statement
+ * failing. Such a failure is not isolated to a volume: it fails the org, so
+ * its job is retried and the hook does not run on a half-written org.
+ */
+export function isConnectionFailure(err: unknown): boolean {
+  const { code } = errorTag(err);
+  return code !== undefined && (CONNECTION_CODES.has(code) || code.startsWith('08'));
+}
+
 interface ChunkDevice { id: string; osType: unknown; managed: boolean }
 interface ChunkRead {
   devices: ChunkDevice[];
@@ -244,6 +262,8 @@ interface ChunkRead {
   history: Map<string, RawHistoryRow[]>;
   disks: Map<string, Array<{ mountPoint: string; totalGb: number; freeGb: number }>>;
   historyRows: number;
+  /** Devices skipped because a catalog row failed its checks. */
+  catalogFailures: number;
 }
 
 function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
@@ -281,7 +301,8 @@ async function readChunk(orgId: string, today: string, afterDeviceId: string | n
     managed: d.notParked === true && d.isEphemeral === false,
   }));
   const out: ChunkRead = {
-    devices: chunkDevices, catalogs: new Map(), compute: [], clear: [], history: new Map(), disks: new Map(), historyRows: 0,
+    devices: chunkDevices, catalogs: new Map(), compute: [], clear: [], history: new Map(), disks: new Map(),
+    historyRows: 0, catalogFailures: 0,
   };
   if (chunkDevices.length === 0) return out;
 
@@ -330,6 +351,7 @@ async function readChunk(orgId: string, today: string, afterDeviceId: string | n
       // leave the whole device as it is.
       reportFailure('catalog check', err, { orgId, deviceId: r.deviceId, volumeId: r.id });
       out.catalogs.set(r.deviceId, null);
+      out.catalogFailures++;
       continue;
     }
     pushTo(out.catalogs as Map<string, CatalogVolume[]>, r.deviceId, v);
@@ -415,6 +437,7 @@ Promise<{ computed: Computed[]; failed: number; legacyReads: number }> {
             'volume-forecast-legacy',
           );
         } catch (err) {
+          if (isConnectionFailure(err)) throw err;
           // Without its legacy days the forecast would differ from the device page (and could
           // flip growing to insufficient_history for a night): leave the volume as it was.
           reportFailure('legacy read', err, { orgId, deviceId: v.deviceId, volumeId: v.id });
@@ -426,6 +449,7 @@ Promise<{ computed: Computed[]; failed: number; legacyReads: number }> {
 
       computed.push({ volumeId: v.id, columns: toStoredForecast(forecastVolume(input), current, today) });
     } catch (err) {
+      if (isConnectionFailure(err)) throw err;
       reportFailure('compute', err, { orgId, deviceId: v.deviceId, volumeId: v.id });
       failed++;
     }
@@ -479,23 +503,27 @@ async function writeCleared(orgId: string, ids: readonly string[]): Promise<numb
 
 /** One chunk's writes in one transaction; on failure, one transaction per volume, each caught outside it. */
 async function writeChunk(orgId: string, computed: readonly Computed[], clear: readonly string[]):
-Promise<{ computed: number; cleared: number; failed: number }> {
-  if (computed.length === 0 && clear.length === 0) return { computed: 0, cleared: 0, failed: 0 };
+Promise<{ computed: number; cleared: number; failed: number; fallbacks: number }> {
+  if (computed.length === 0 && clear.length === 0) return { computed: 0, cleared: 0, failed: 0, fallbacks: 0 };
   try {
     return await withSystemDbAccessContext(async () => ({
       computed: await writeComputed(orgId, computed),
       cleared: await writeCleared(orgId, clear),
       failed: 0,
+      fallbacks: 0,
     }), 'volume-forecast-write');
   } catch (err) {
+    // A database that is down fails the org (retried, no hook); anything else is one row's problem.
+    if (isConnectionFailure(err)) throw err;
     reportFailure('chunk write', err, { orgId });
   }
 
-  const result = { computed: 0, cleared: 0, failed: 0 };
+  const result = { computed: 0, cleared: 0, failed: 0, fallbacks: 1 };
   for (const row of computed) {
     try {
       result.computed += await withSystemDbAccessContext(() => writeComputed(orgId, [row]), 'volume-forecast-write');
     } catch (err) {
+      if (isConnectionFailure(err)) throw err;
       reportFailure('write', err, { orgId, volumeId: row.volumeId });
       result.failed++;
     }
@@ -504,6 +532,7 @@ Promise<{ computed: number; cleared: number; failed: number }> {
     try {
       result.cleared += await withSystemDbAccessContext(() => writeCleared(orgId, [id]), 'volume-forecast-write');
     } catch (err) {
+      if (isConnectionFailure(err)) throw err;
       reportFailure('clear', err, { orgId, volumeId: id });
       result.failed++;
     }
@@ -518,7 +547,8 @@ Promise<{ computed: number; cleared: number; failed: number }> {
  * written; `cleared` counts volumes whose stored forecast went to null.
  *
  * Must run with no DB context held: every catch here relies on each
- * transaction being top-level. Rejects when a read fails: chunks already
+ * transaction being top-level. Rejects when a read fails or the database is
+ * unavailable (`isConnectionFailure`) at any step: chunks already
  * written stay written, the hook does not run, and a retry on the same day
  * rewrites them with the same values.
  */
@@ -526,7 +556,7 @@ export async function computeOrgVolumeForecasts(orgId: string, today: string): P
   if (hasDbAccessContext()) throw new Error('computeOrgVolumeForecasts must run with no DB context held');
   addDays(asDay(today, 'today'), 0); // a real calendar day, or RangeError
 
-  const totals = { computed: 0, cleared: 0, failed: 0, chunks: 0, devices: 0, historyRows: 0, legacyReads: 0 };
+  const totals = { computed: 0, cleared: 0, failed: 0, chunks: 0, devices: 0, historyRows: 0, legacyReads: 0, chunkWriteFallbacks: 0 };
   let cursor: string | null = null;
   for (;;) {
     const after: string | null = cursor;
@@ -535,6 +565,7 @@ export async function computeOrgVolumeForecasts(orgId: string, today: string): P
     totals.chunks++;
     totals.devices += chunk.devices.length;
     totals.historyRows += chunk.historyRows;
+    totals.failed += chunk.catalogFailures;
 
     const { computed, failed, legacyReads } = await computeChunk(orgId, today, chunk);
     totals.failed += failed;
@@ -544,6 +575,7 @@ export async function computeOrgVolumeForecasts(orgId: string, today: string): P
     totals.computed += written.computed;
     totals.cleared += written.cleared;
     totals.failed += written.failed;
+    totals.chunkWriteFallbacks += written.fallbacks;
 
     if (chunk.devices.length < FORECAST_DEVICE_CHUNK) break;
     cursor = chunk.devices[chunk.devices.length - 1]!.id;
@@ -551,11 +583,11 @@ export async function computeOrgVolumeForecasts(orgId: string, today: string): P
 
   console.log(`${LOG_PREFIX} org done`, { orgId, today, ...totals });
 
-  for (const handler of handlers) {
+  for (const [index, handler] of handlers.entries()) {
     try {
       await handler(orgId, today);
     } catch (err) {
-      reportFailure('hook', err, { orgId });
+      reportFailure('hook', err, { orgId, handler: handler.name || `#${index}` });
     }
   }
   return { computed: totals.computed, cleared: totals.cleared };
