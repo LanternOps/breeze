@@ -517,7 +517,7 @@ func TestStagingVolumeLowError_WordsAnUnknownSizeNaturally(t *testing.T) {
 // plenty of room. The disk-full error itself must decide the category.
 func TestExecHypervBackup_ExportThatRanOutOfSpaceIsStagingVolumeLow(t *testing.T) {
 	for _, msg := range []string{
-		"Export-VM : The operation failed. There is not enough space on the disk. (0x80070070).",
+		"Export-VM : Failed to copy files during export.\nThere is not enough disk space for copy under 'S:\\staging\\x'.\nFailed to copy files: There is not enough space on the disk. (0x80070070).\nRequired space is 6148.05 MB and available space is 1024.00 MB.",
 		"export failed: Virtual machine failed to export: THERE IS NOT ENOUGH SPACE ON THE DISK",
 		"Export-VM : An error occurred (0x80070070)",
 	} {
@@ -534,6 +534,9 @@ func TestExecHypervBackup_ExportThatRanOutOfSpaceIsStagingVolumeLow(t *testing.T
 		}
 		if !strings.HasPrefix(stderr, "staging_volume_low: ") {
 			t.Fatalf("error %q does not start with the staging_volume_low token", stderr)
+		}
+		if strings.Contains(msg, "0x80070070") && !strings.Contains(stderr, "0x80070070") {
+			t.Fatalf("error %q does not quote the disk-full line of %q", stderr, msg)
 		}
 		if !strings.Contains(stderr, "ran out of space") || !strings.Contains(stderr, "backup_staging_dir") {
 			t.Fatalf("error %q does not say the volume ran out of space and how to fix it", stderr)
