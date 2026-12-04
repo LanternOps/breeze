@@ -1466,7 +1466,9 @@ export async function createTicket(input: CreateTicketInput, actor: TicketActor,
     ...(input.deviceId
       ? deviceLinkStampFor(importMode ? 'import' : input.deviceLinkSource ?? 'unknown', actorUserFk(actor), createdAt)
       : {}),
-    requesterVerification: input.requesterVerification
+    // An imported ticket is never a verified requester (its person was not
+    // authenticated by Breeze).
+    requesterVerification: importMode ? 'none' : input.requesterVerification
       ?? derivedRequesterVerification(actor.kind, { submittedBy: resolvedSubmittedBy, requesterContactId: resolvedRequesterContactId }),
     // Provenance keys follow the update path's field names (camelCase).
     // Import: both SLA fields are stamped human-authoritative so the

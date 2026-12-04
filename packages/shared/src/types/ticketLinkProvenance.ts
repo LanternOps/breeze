@@ -21,7 +21,7 @@ export const DEVICE_LINK_SOURCES = [
 export type DeviceLinkSource = (typeof DEVICE_LINK_SOURCES)[number];
 
 /** Sources trusted without a technician's confirmation. */
-const SELF_TRUSTED_DEVICE_LINK_SOURCES: readonly string[] = ['technician', 'alert'];
+const SELF_TRUSTED_DEVICE_LINK_SOURCES: readonly DeviceLinkSource[] = ['technician', 'alert'];
 
 export const REQUESTER_VERIFICATIONS = [
   'matched_contact',
@@ -46,7 +46,7 @@ export function isTrustedDeviceLink(t: {
 }): boolean {
   if (!t.deviceId) return false;
   if (t.deviceLinkConfirmedBy) return true;
-  return t.deviceLinkSource !== null && SELF_TRUSTED_DEVICE_LINK_SOURCES.includes(t.deviceLinkSource);
+  return t.deviceLinkSource !== null && (SELF_TRUSTED_DEVICE_LINK_SOURCES as readonly string[]).includes(t.deviceLinkSource);
 }
 
 /** `matched_contact` and `portal_user` only. NULL (a row from before W03) is unverified. */
