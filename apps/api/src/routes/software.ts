@@ -97,6 +97,7 @@ import {
   getSoftwareDeploymentSummary,
   listSoftwareDeploymentResults,
   listSoftwareDeployments,
+  resolveSoftwareTargetDeviceIds,
   retryDeploymentSchema,
   retrySoftwareDeployment,
   type PendingInstallDeliveries,
@@ -1215,6 +1216,7 @@ softwareRoutes.post(
     const softwareId = body.softwareId;
     const version = body.version;
     const deviceIds = body.targets?.deviceIds ?? [];
+    const deviceGroupIds = body.targets?.deviceGroupIds ?? [];
 
     // Look up the catalog item + version. RLS restricts visibility to the caller's
     // org rows + partner-scoped NULL-org rows (built-in EDR packages, and — for
@@ -1255,6 +1257,19 @@ softwareRoutes.post(
       if (resolvedDeviceIds.length !== deviceIds.length) {
         return c.json({ error: 'Access to one or more device sites denied' }, 403);
       }
+    }
+    // #13143: groups resolve to their stored members through the same helper
+    // POST /deployments uses for a groups target — org-scoped resolver plus the
+    // caller's site ceiling, where a member at a site the caller cannot reach
+    // is left out (a named device out of reach is refused above). Partner-wide
+    // groups were refused before this point. The helper's only failure for a
+    // groups target is "nothing resolved", which the union check below answers.
+    if (deviceGroupIds.length > 0) {
+      const groupTargets = await resolveSoftwareTargetDeviceIds(orgId, permissions, {
+        targetType: 'groups',
+        targetIds: deviceGroupIds,
+      });
+      resolvedDeviceIds = [...new Set([...resolvedDeviceIds, ...groupTargets.deviceIds])];
     }
     if (resolvedDeviceIds.length === 0) {
       return c.json({ error: 'No devices resolved for the selected targets' }, 400);
