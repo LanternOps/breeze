@@ -8166,6 +8166,14 @@
         "invite": "Impossibile concedere l’accesso al portale.",
         "bulkInvite": "Impossibile concedere l’accesso al portale ai contatti selezionati."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Non confermato",
+      "confirm": "Conferma",
+      "confirmSelected": "Conferma {{count}} selezionati",
+      "confirmed": "Contatto confermato",
+      "hint": "Si applica ai nuovi ticket di questo contatto.",
+      "failed": "Impossibile confermare il contatto."
     }
   },
   "bulkContactImport": {

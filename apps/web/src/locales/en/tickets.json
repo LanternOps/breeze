@@ -914,7 +914,14 @@
       "noSla": "No SLA"
     },
     "requester": {
-      "noEmail": "No email on file"
+      "noEmail": "No email on file",
+      "contactConfirm": {
+        "badge": "Unconfirmed contact",
+        "confirm": "Confirm contact",
+        "hint": "Applies to new tickets from this contact.",
+        "confirmed": "Contact confirmed",
+        "failed": "The contact could not be confirmed."
+      }
     },
     "endpoint": {
       "noDevice": "No device linked",
@@ -933,7 +940,19 @@
       "alertCount": "{{count}} alerts",
       "alertCount_one": "{{count}} alert",
       "alertCount_other": "{{count}} alerts",
-      "openDetails": "{{device}}: open the device details"
+      "openDetails": "{{device}}: open the device details",
+      "link": {
+        "confirmedBy": "Confirmed by {{name}} {{ago}}",
+        "confirmedBySomeone": "Confirmed {{ago}}",
+        "fromAlert": "From the alert",
+        "unconfirmedAi": "Chosen by AI. Not confirmed.",
+        "unconfirmedApi": "Set by an integration. Not confirmed.",
+        "unconfirmedOther": "Not confirmed.",
+        "confirm": "Confirm device",
+        "confirmedToast": "Device confirmed",
+        "confirmFailed": "The device could not be confirmed.",
+        "changed": "The device changed. Check it again before confirming."
+      }
     },
     "details": {
       "properties": "Properties",

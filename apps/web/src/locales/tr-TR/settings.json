@@ -8166,6 +8166,14 @@
         "invite": "Portal erişimi verilemedi.",
         "bulkInvite": "Seçilen kişilere portal erişimi verilemedi."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Onaylanmadı",
+      "confirm": "Onayla",
+      "confirmSelected": "Seçilen {{count}} kişiyi onayla",
+      "confirmed": "Kişi onaylandı",
+      "hint": "Bu kişiden gelecek yeni taleplere uygulanır.",
+      "failed": "Kişi onaylanamadı."
     }
   },
   "bulkContactImport": {

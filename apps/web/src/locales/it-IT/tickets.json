@@ -914,7 +914,14 @@
       "noSla": "Nessun SLA"
     },
     "requester": {
-      "noEmail": "Nessuna email registrata"
+      "noEmail": "Nessuna email registrata",
+      "contactConfirm": {
+        "badge": "Contatto non confermato",
+        "confirm": "Conferma contatto",
+        "hint": "Si applica ai nuovi ticket di questo contatto.",
+        "confirmed": "Contatto confermato",
+        "failed": "Impossibile confermare il contatto."
+      }
     },
     "endpoint": {
       "noDevice": "Nessun dispositivo collegato",
@@ -933,7 +940,19 @@
       "alertCount": "{{count}} avvisi",
       "alertCount_one": "{{count}} avviso",
       "alertCount_other": "{{count}} avvisi",
-      "openDetails": "{{device}}: apri i dettagli del dispositivo"
+      "openDetails": "{{device}}: apri i dettagli del dispositivo",
+      "link": {
+        "confirmedBy": "Confermato da {{name}} {{ago}}",
+        "confirmedBySomeone": "Confermato {{ago}}",
+        "fromAlert": "Dall’avviso",
+        "unconfirmedAi": "Scelto dall’IA. Non confermato.",
+        "unconfirmedApi": "Impostato da un’integrazione. Non confermato.",
+        "unconfirmedOther": "Non confermato.",
+        "confirm": "Conferma dispositivo",
+        "confirmedToast": "Dispositivo confermato",
+        "confirmFailed": "Impossibile confermare il dispositivo.",
+        "changed": "Il dispositivo è cambiato. Ricontrollalo prima di confermare."
+      }
     },
     "details": {
       "properties": "Proprietà",

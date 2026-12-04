@@ -8166,6 +8166,14 @@
         "invite": "Portalzugang konnte nicht gegeben werden.",
         "bulkInvite": "Portalzugang konnte für die ausgewählten Kontakte nicht gegeben werden."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Nicht bestätigt",
+      "confirm": "Bestätigen",
+      "confirmSelected": "{{count}} Ausgewählte bestätigen",
+      "confirmed": "Kontakt bestätigt",
+      "hint": "Gilt für neue Tickets dieses Kontakts.",
+      "failed": "Der Kontakt konnte nicht bestätigt werden."
     }
   },
   "bulkContactImport": {

@@ -8257,6 +8257,14 @@
         "invite": "Could not give portal access.",
         "bulkInvite": "Could not give portal access to the selected contacts."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Unconfirmed",
+      "confirm": "Confirm",
+      "confirmSelected": "Confirm {{count}} selected",
+      "confirmed": "Contact confirmed",
+      "hint": "Applies to new tickets from this contact.",
+      "failed": "The contact could not be confirmed."
     }
   },
   "scriptAuthoringPage": {
