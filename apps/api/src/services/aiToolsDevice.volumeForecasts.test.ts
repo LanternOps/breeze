@@ -80,20 +80,32 @@ describe('get_device_details volume forecasts (#13096)', () => {
     const out = JSON.parse(await tool().handler({ deviceId: DEVICE.id }, {} as any));
 
     expect(out.volumeForecasts).toEqual(STORED);
+    expect(out.volumeForecastCount).toBe(2);
     const read = seen.device_volumes!;
     const where = dialect.sqlToQuery(read.where as any);
     expect(where.sql).toContain('"device_volumes"."device_id" = $');
     expect(where.sql).toContain('"device_volumes"."org_id" = $');
     expect(where.sql).toContain('"device_volumes"."forecast_state" is not null');
     expect(where.params).toEqual(expect.arrayContaining([DEVICE.id, DEVICE.orgId]));
-    expect(read.limit).toBe(16);
-    expect(dialect.sqlToQuery(read.orderBy![0] as any).sql).toContain('"device_volumes"."mount_point"');
+    // Soonest to fill first, then by mount point; bounded by the catalog cap.
+    expect(read.limit).toBe(64);
+    expect(dialect.sqlToQuery(read.orderBy![0] as any).sql).toBe('"device_volumes"."projected_full_on" asc nulls last');
+    expect(dialect.sqlToQuery(read.orderBy![1] as any).sql).toContain('"device_volumes"."mount_point"');
   });
 
   it('a device with no stored forecasts returns volumeForecasts []', async () => {
     rigTables({});
     const out = JSON.parse(await tool().handler({ deviceId: DEVICE.id }, {} as any));
     expect(out.volumeForecasts).toEqual([]);
+    expect(out.volumeForecastCount).toBe(0);
+  });
+
+  it('caps the list at 16 and reports the real count', async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ ...STORED[0], mountPoint: `/mnt/v${String(i).padStart(2, '0')}` }));
+    rigTables({ device_volumes: many });
+    const out = JSON.parse(await tool().handler({ deviceId: DEVICE.id }, {} as any));
+    expect(out.volumeForecasts).toEqual(many.slice(0, 16));
+    expect(out.volumeForecastCount).toBe(20);
   });
 
   it('a device the caller cannot reach reads nothing', async () => {

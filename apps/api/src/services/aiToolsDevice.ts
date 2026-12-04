@@ -63,6 +63,7 @@ import { fleetTimeFiltersSchema, listFleetTimeStatus } from './timeSync/fleet';
 import { getDeviceReliability, getDeviceReliabilityOffenders } from './reliabilityScoring';
 import { projectPublicDeviceForCaller } from '../routes/devices/helpers';
 import { readPlacement } from './assetPlacement';
+import { MAX_CATALOG_VOLUMES_PER_DEVICE } from './deviceVolumeHistory';
 import {
   sanitizeUntrustedText,
   wrapUntrustedData,
@@ -142,7 +143,8 @@ export async function readCustomFieldDefinitions(auth: AuthContext) {
 // summary is computed from every slot first so free-slot counts stay exact.
 const MEMORY_MODULES_TOOL_LIMIT = 32;
 
-// #13096 — stored volume forecasts in get_device_details, capped like disks.
+// #13096 — stored volume forecasts in get_device_details, capped like disks
+// (soonest to fill first) with the real count beside them.
 const VOLUME_FORECASTS_TOOL_LIMIT = 16;
 
 // get_fleet_device_stats (#12418 W01). Read only inside the handler: this
@@ -355,6 +357,8 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
         readPlacement('device', deviceId, device.orgId),
         // #13096: each volume's stored forecast, as the nightly job left it
         // (a null state means not eligible or not computed yet: left out).
+        // Soonest to fill first, so the cap below drops the least urgent; the
+        // catalog holds at most MAX_CATALOG_VOLUMES_PER_DEVICE volumes.
         db.select({
           mountPoint: deviceVolumes.mountPoint,
           state: deviceVolumes.forecastState,
@@ -373,8 +377,8 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
             eq(deviceVolumes.orgId, device.orgId),
             isNotNull(deviceVolumes.forecastState),
           ))
-          .orderBy(asc(deviceVolumes.mountPoint))
-          .limit(VOLUME_FORECASTS_TOOL_LIMIT),
+          .orderBy(sql`${deviceVolumes.projectedFullOn} asc nulls last`, asc(deviceVolumes.mountPoint))
+          .limit(MAX_CATALOG_VOLUMES_PER_DEVICE),
       ]);
 
       // Get site name
@@ -402,7 +406,8 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
         memoryModules: memoryModules.slice(0, MEMORY_MODULES_TOOL_LIMIT).map(projectMemoryModule),
         memoryModuleCount: memoryModules.length,
         placement,
-        volumeForecasts,
+        volumeForecasts: volumeForecasts.slice(0, VOLUME_FORECASTS_TOOL_LIMIT),
+        volumeForecastCount: volumeForecasts.length,
         recentMetrics
       }, (_, v) => typeof v === 'bigint' ? Number(v) : v);
     }

@@ -161,7 +161,11 @@ describe('listStorageRunway', () => {
   runDb('the window includes today + withinDays and excludes the day after', async () => {
     const a = await seedOrg();
     const dev = (await createDevice({ orgId: a.orgId, siteId: a.site1 })).id;
-    for (const [mount, projected] of [['A:', '2027-01-02'], ['B:', '2027-01-03'], ['C:', '2026-11-30'], ['D:', '2029-11-01']] as const) {
+    // today + 30 / + 31, + 180 / + 181, already past, and three years out.
+    for (const [mount, projected] of [
+      ['A:', '2027-01-02'], ['B:', '2027-01-03'], ['C:', '2026-11-30'], ['D:', '2029-11-01'],
+      ['E:', '2027-06-01'], ['F:', '2027-06-02'],
+    ] as const) {
       await insertVolume({ orgId: a.orgId, deviceId: dev, mount, state: 'growing', projected });
     }
     const scope = [eq(deviceVolumes.orgId, a.orgId)];
@@ -169,8 +173,10 @@ describe('listStorageRunway', () => {
     expect(await days(30)).toEqual(['2026-11-30', '2027-01-02']);
     expect((await run(scope, 30)).pagination.total).toBe(2);
     expect(await days(90)).toEqual(['2026-11-30', '2027-01-02', '2027-01-03']);
-    expect(await days('all')).toEqual(['2026-11-30', '2027-01-02', '2027-01-03', '2029-11-01']);
-    expect((await run(scope, 'all')).pagination.total).toBe(4);
+    expect(await days(180)).toEqual(['2026-11-30', '2027-01-02', '2027-01-03', '2027-06-01']);
+    expect((await run(scope, 180)).pagination.total).toBe(4);
+    expect(await days('all')).toEqual(['2026-11-30', '2027-01-02', '2027-01-03', '2027-06-01', '2027-06-02', '2029-11-01']);
+    expect((await run(scope, 'all')).pagination.total).toBe(6);
   });
 
   runDb('leaves out Quick Support, parked and decommissioned devices', async () => {

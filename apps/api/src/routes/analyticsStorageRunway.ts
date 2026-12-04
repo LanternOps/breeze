@@ -1,14 +1,14 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { inArray } from 'drizzle-orm';
-import type { StorageRunwayResponse } from '@breeze/shared';
+import { STORAGE_RUNWAY_WINDOWS, storageRunwayWindowFromParam, type StorageRunwayResponse } from '@breeze/shared';
 import { zValidator } from '../lib/validation';
 import { deviceVolumes, devices } from '../db/schema';
 import { requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { normalizeSiteAllowlist } from '../services/siteAllowlist';
 import { utcDay } from '../services/deviceVolumeHistory';
-import { listStorageRunway, STORAGE_RUNWAY_MAX_LIMIT, type StorageRunwayWindow } from '../services/storageRunway';
+import { listStorageRunway, STORAGE_RUNWAY_MAX_LIMIT } from '../services/storageRunway';
 import { resolveAnalyticsOrgScope } from './analyticsQueryScope';
 
 /**
@@ -25,7 +25,7 @@ import { resolveAnalyticsOrgScope } from './analyticsQueryScope';
 export const analyticsStorageRunwayRoutes = new Hono();
 
 const storageRunwayQuerySchema = z.object({
-  withinDays: z.enum(['30', '90', '180', 'all']).default('90'),
+  withinDays: z.enum(STORAGE_RUNWAY_WINDOWS).default('90'),
   orgId: z.string().min(1).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(STORAGE_RUNWAY_MAX_LIMIT).default(50),
@@ -54,14 +54,13 @@ analyticsStorageRunwayRoutes.get(
       return c.json(empty);
     }
 
-    const withinDays: StorageRunwayWindow = query.withinDays === 'all' ? 'all' : (Number(query.withinDays) as 30 | 90 | 180);
     const result = await listStorageRunway({
       scope: [
         orgScope.orgCondition(deviceVolumes.orgId),
         allowedSiteIds ? inArray(devices.siteId, [...allowedSiteIds]) : undefined,
         allowedDeviceIds ? inArray(deviceVolumes.deviceId, [...allowedDeviceIds]) : undefined,
       ],
-      withinDays,
+      withinDays: storageRunwayWindowFromParam(query.withinDays),
       page,
       limit,
       today: utcDay(new Date()),

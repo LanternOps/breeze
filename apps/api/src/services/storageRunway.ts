@@ -9,15 +9,19 @@
  * total and the gathering count can never disagree about what the caller may
  * see. Reads run through the ambient `db` in the caller's access context.
  */
-import type { StorageRunwayResponse, StorageRunwayRow } from '@breeze/shared';
+import {
+  STORAGE_RUNWAY_WINDOWS,
+  type StorageRunwayResponse,
+  type StorageRunwayRow,
+  type StorageRunwayWindow,
+} from '@breeze/shared';
 import { and, asc, eq, isNotNull, ne, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { devices, deviceVolumes, organizations, sites } from '../db/schema';
 import { notHoldingOrgCondition } from './unassignedPool/selectorPredicate';
 import { addDays } from './volumeForecast';
 
-export type StorageRunwayWindow = 30 | 90 | 180 | 'all';
-export const STORAGE_RUNWAY_WINDOWS: readonly StorageRunwayWindow[] = [30, 90, 180, 'all'];
+export type { StorageRunwayWindow };
 export const STORAGE_RUNWAY_MAX_LIMIT = 100;
 
 export interface ListStorageRunwayParams {
@@ -61,7 +65,7 @@ function text(value: unknown, field: string): string {
 }
 
 function assertParams(p: ListStorageRunwayParams): void {
-  if (!STORAGE_RUNWAY_WINDOWS.includes(p.withinDays)) fail('withinDays', p.withinDays);
+  if (!(STORAGE_RUNWAY_WINDOWS as readonly string[]).includes(String(p.withinDays))) fail('withinDays', p.withinDays);
   if (!Number.isInteger(p.page) || p.page < 1) fail('page', p.page);
   if (!Number.isInteger(p.limit) || p.limit < 1 || p.limit > STORAGE_RUNWAY_MAX_LIMIT) fail('limit', p.limit);
   if (!isUtcDay(p.today)) fail('today', p.today);

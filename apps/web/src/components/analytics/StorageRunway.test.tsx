@@ -147,6 +147,29 @@ describe('StorageRunway', () => {
     expect(within(rowFor(VOL_3.volumeId)).queryByTestId('storage-runway-as-of')).not.toBeInTheDocument();
   });
 
+  it('counts days in UTC, not in the browser time zone', async () => {
+    // 00:30 UTC on Dec 4 is still the afternoon of Dec 3 in Los Angeles: the list goes by the UTC day.
+    const previousTz = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    try {
+      vi.setSystemTime(new Date('2026-12-04T00:30:00Z'));
+      expect(new Date().getDate()).toBe(3); // the local day really is a day behind
+      await renderWith({
+        ...fixture,
+        data: [
+          { ...VOL_1, projectedFullOn: '2026-12-04', computedFor: '2026-12-03' },
+          { ...VOL_2, projectedFullOn: '2026-12-05', computedFor: '2026-12-02' },
+        ],
+      });
+      expect(rowFor(VOL_1.volumeId)).toHaveTextContent('Dec 4, 2026 (due now)');
+      expect(rowFor(VOL_2.volumeId)).toHaveTextContent('Dec 5, 2026 (in 1 day)');
+      expect(within(rowFor(VOL_1.volumeId)).queryByTestId('storage-runway-as-of')).not.toBeInTheDocument();
+      expect(within(rowFor(VOL_2.volumeId)).getByTestId('storage-runway-as-of')).toHaveTextContent('as of Dec 2, 2026');
+    } finally {
+      process.env.TZ = previousTz;
+    }
+  });
+
   it('shows the empty state with the gathering count', async () => {
     const view = await renderWith({ ...fixture, data: [], pagination: { ...fixture.pagination, total: 0 }, gatheringCount: 3 });
     const empty = screen.getByTestId('storage-runway-empty');
@@ -257,6 +280,21 @@ describe('StorageRunway', () => {
     await waitFor(() => expect(screen.getByTestId('storage-runway-paging')).toHaveTextContent('1–25 of 60'));
     expect(requestedUrls().at(-1)).toBe(url('90', 1));
     expect(screen.getByTestId('storage-runway-prev')).toBeDisabled();
+  });
+
+  it('a later page that comes back empty returns to page 1', async () => {
+    // Page 2 existed when the user clicked Next, but the rows were gone by the time it loaded.
+    fetchWithAuth.mockImplementation((requested: string) => {
+      const page = Number(new URL(requested, 'http://x').searchParams.get('page'));
+      if (page === 1) return Promise.resolve(okJson({ ...fixture, pagination: { page: 1, limit: 25, total: 30 } }));
+      return Promise.resolve(okJson({ ...fixture, data: [], pagination: { page, limit: 25, total: 3 } }));
+    });
+    render(<StorageRunway refreshToken={0} />);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    await userEvent.setup().click(screen.getByTestId('storage-runway-next'));
+    await waitFor(() => expect(requestedUrls().at(-1)).toBe(url('90', 1)));
+    expect(requestedUrls()).toEqual([url('90', 1), url('90', 2), url('90', 1)]);
+    await waitFor(() => expect(rows()).toHaveLength(3));
   });
 
   it('changing the window goes back to page 1', async () => {

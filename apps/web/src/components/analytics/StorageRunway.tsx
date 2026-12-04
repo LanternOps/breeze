@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { StorageRunwayResponse, StorageRunwayRow } from '@breeze/shared';
+import {
+  STORAGE_RUNWAY_WINDOWS,
+  type StorageRunwayResponse,
+  type StorageRunwayRow,
+  type StorageRunwayWindowParam,
+} from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
 import { formatNumber } from '../../lib/i18n/format';
@@ -17,8 +22,8 @@ import {
   utcToday,
 } from '../devices/storage/storageCardModel';
 
-type RunwayWindow = '30' | '90' | '180' | 'all';
-const WINDOWS: readonly RunwayWindow[] = ['30', '90', '180', 'all'];
+type RunwayWindow = StorageRunwayWindowParam;
+const WINDOWS = STORAGE_RUNWAY_WINDOWS;
 const PAGE_SIZE = 25;
 /** Inside this many days a projected date also says how many days are left (spec §8.2). */
 const DAY_COUNT_HORIZON_DAYS = 90;
@@ -51,25 +56,30 @@ function isDay(value: unknown): value is string {
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === value;
 }
 
+// One check per field of the shared row type: a field added to
+// `StorageRunwayRow` does not compile until it has a check here.
+const ROW_FIELD_CHECKS: Record<keyof StorageRunwayRow, (value: unknown) => boolean> = {
+  volumeId: isNonEmptyString,
+  deviceId: isNonEmptyString,
+  deviceName: (value) => typeof value === 'string',
+  orgId: isNonEmptyString,
+  orgName: (value) => typeof value === 'string',
+  siteId: isNullableString,
+  siteName: isNullableString,
+  mountPoint: (value) => typeof value === 'string',
+  totalBytes: isFiniteNumber,
+  freeBytes: isFiniteNumber,
+  paceBytesPerDay: isFiniteNumber,
+  projectedFullOn: isDay,
+  earliestFullOn: (value) => value === null || isDay(value),
+  usesEstimatedHistory: (value) => typeof value === 'boolean',
+  computedFor: isDay,
+};
+const ROW_FIELDS = Object.keys(ROW_FIELD_CHECKS) as Array<keyof StorageRunwayRow>;
+
 function isRunwayRow(item: unknown): item is StorageRunwayRow {
   if (!isObject(item)) return false;
-  return (
-    isNonEmptyString(item.volumeId) &&
-    isNonEmptyString(item.deviceId) &&
-    typeof item.deviceName === 'string' &&
-    isNonEmptyString(item.orgId) &&
-    typeof item.orgName === 'string' &&
-    isNullableString(item.siteId) &&
-    isNullableString(item.siteName) &&
-    typeof item.mountPoint === 'string' &&
-    isFiniteNumber(item.totalBytes) &&
-    isFiniteNumber(item.freeBytes) &&
-    isFiniteNumber(item.paceBytesPerDay) &&
-    isDay(item.projectedFullOn) &&
-    (item.earliestFullOn === null || isDay(item.earliestFullOn)) &&
-    typeof item.usesEstimatedHistory === 'boolean' &&
-    isDay(item.computedFor)
-  );
+  return ROW_FIELDS.every((field) => ROW_FIELD_CHECKS[field](item[field]));
 }
 
 /**
@@ -123,6 +133,13 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
       if (!response.ok) throw new Error(`Storage runway request failed with ${response.status}`);
       const parsed = parseStorageRunwayResponse(await response.json());
       if (request.cancelled) return;
+      // Rows can leave the list between page loads (a nightly run, a device
+      // moved): an emptied later page goes back to the first instead of
+      // showing a blank table.
+      if (parsed.data.length === 0 && page > 1) {
+        setPage(1);
+        return;
+      }
       setState({ status: 'loaded', response: parsed });
     } catch (err) {
       if (request.cancelled) return;

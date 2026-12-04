@@ -47,6 +47,19 @@ export interface DeviceVolumeHistoryResponse {
   endDate: string;
 }
 
+/** The `withinDays` values `GET /analytics/storage-runway` accepts (C5): the one list the route, service and web share. */
+export const STORAGE_RUNWAY_WINDOWS = ['30', '90', '180', 'all'] as const;
+export type StorageRunwayWindowParam = (typeof STORAGE_RUNWAY_WINDOWS)[number];
+/** The same windows as the service takes them: a day count, or `'all'`. */
+export type StorageRunwayWindow = StorageRunwayWindowParam extends infer P
+  ? P extends `${infer N extends number}` ? N : P
+  : never;
+
+/** `'90'` → `90`, `'all'` → `'all'`. */
+export function storageRunwayWindowFromParam(param: StorageRunwayWindowParam): StorageRunwayWindow {
+  return param === 'all' ? 'all' : (Number(param) as Exclude<StorageRunwayWindow, 'all'>);
+}
+
 /**
  * One volume on the cross-client storage runway (`GET /analytics/storage-runway`,
  * contract C5): a `growing` stored forecast, read as the nightly job left it.

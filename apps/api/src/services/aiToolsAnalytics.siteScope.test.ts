@@ -186,6 +186,16 @@ describe('query_analytics capacity_predictions (disk) — stored forecasts', () 
     expect(mockDb.select).not.toHaveBeenCalled();
   });
 
+  it('a failed read is an error, never an empty answer', async () => {
+    listStorageRunwayMock.mockRejectedValue(new Error('connection reset'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const parsed = JSON.parse(await handlerFor('query_analytics')({ action: 'capacity_predictions' }, authWithOrg()) as string);
+    expect(parsed.error).toBeDefined();
+    expect(parsed.capacityPredictions).toBeUndefined();
+    expect(parsed.showing).toBeUndefined();
+    errorSpy.mockRestore();
+  });
+
   it('a malformed site list fails closed', async () => {
     const auth = { ...authWithOrg(), allowedSiteIds: null } as unknown as AuthContext;
     const r = await handlerFor('query_analytics')({ action: 'capacity_predictions' }, auth);
