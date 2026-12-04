@@ -3880,14 +3880,9 @@
     "generalCategory": "General",
     "paramCount": "{{count}} param(s)",
     "boundParamCount": "{{count}} auto-supplied",
-    "runAs": {
-      "system": "Run as: System",
-      "user": "Run as: Logged-in user"
-    },
     "runOnDevice": "Run script on {{hostname}}",
     "runScript": "Run Script",
     "searchPlaceholder": "Search scripts...",
-    "sessionAny": "Any session (console)",
     "title": "Select Script",
     "unnamedScript": "Unnamed Script"
   },

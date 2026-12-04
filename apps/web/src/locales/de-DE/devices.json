@@ -3860,14 +3860,9 @@
     "generalCategory": "Allgemein",
     "paramCount": "{{count}} Parameter",
     "boundParamCount": "{{count}} automatisch",
-    "runAs": {
-      "system": "Ausführen als: System",
-      "user": "Ausführen als: Angemeldeter Benutzer"
-    },
     "runOnDevice": "Skript auf {{hostname}} ausführen",
     "runScript": "Skript ausführen",
     "searchPlaceholder": "Skripte suchen...",
-    "sessionAny": "Beliebige Sitzung (Konsole)",
     "title": "Wählen Sie Skript",
     "unnamedScript": "Unbenanntes Skript"
   },
