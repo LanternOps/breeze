@@ -43,7 +43,7 @@ export function foldedUnderRollup(
  * Wisp's own "what I can / cannot do in this org" note (#10386) at info
  * level. Listed with the concerns, never counted as something that needs you.
  */
-export function isReadinessNote(c: { subject: Pick<ConcernSubject, 'kind'>; severity: ConcernSeverity }): boolean {
+export function isReadinessNote(c: { subject: ConcernSubject; severity: ConcernSeverity }): boolean {
   return c.subject.kind === 'readiness' && c.severity === 'info';
 }
 
