@@ -415,8 +415,12 @@ func resolveHypervRestoreStaging(mgr *backup.BackupManager, manifest *hypervSnap
 // hypervSweepBases are the directories the startup orphan sweep looks in: the
 // configured backup_staging_dir, the OS temp dir (where staging went before
 // W02 and when no volume can be listed), and every fixed volume's default
-// staging directory. A default directory that does not exist is skipped by
-// the sweep; it is never created here.
+// staging directory that the helper could have made. The sweep runs as SYSTEM
+// and removes whole trees, so a default directory is included only when it,
+// and on a data volume the Breeze folder above it, pass the same privacy check
+// ensureHypervDefaultStagingDir enforces: a directory another account controls
+// or a link is skipped (with a warning), never entered. One that does not
+// exist is skipped silently; nothing is created here.
 func hypervSweepBases(configured string) []string {
 	bases := []string{configured, os.TempDir()}
 	cands, err := hypervStagingCandidateVolumes()
@@ -425,7 +429,32 @@ func hypervSweepBases(configured string) []string {
 		return bases
 	}
 	for _, c := range cands {
+		if err := hypervSweepableDefaultDir(c.Dir, c.System); err != nil {
+			if !os.IsNotExist(err) {
+				slog.Warn("hyperv: orphan sweep skips a staging dir that is not private", "dir", c.Dir, "error", err.Error())
+			}
+			continue
+		}
 		bases = append(bases, c.Dir)
 	}
 	return bases
+}
+
+// hypervSweepableDefaultDir checks dir (a hypervDefaultStagingDir) the way
+// ensureHypervDefaultStagingDir left it: private, and on a data volume under
+// a private Breeze folder. A missing directory returns an os.IsNotExist error.
+func hypervSweepableDefaultDir(dir string, system bool) error {
+	check := []string{dir}
+	if !system {
+		check = []string{filepath.Dir(dir), dir}
+	}
+	for _, d := range check {
+		if _, err := os.Lstat(d); err != nil {
+			return err
+		}
+		if err := hypervCheckPrivateDir(d); err != nil {
+			return fmt.Errorf("%s: %w", d, err)
+		}
+	}
+	return nil
 }
