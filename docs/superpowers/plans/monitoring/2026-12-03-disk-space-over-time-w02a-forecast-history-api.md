@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/monitoring/2026-12-03-disk-space-over-time-design.md` (§6.5, §7.1, §8; §8.4 only for the APFS rule).
 
-**Index:** `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md`. Contract C3 is used verbatim; C1 and C2 are consumed, never redefined.
+**Index:** `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md`. Contract C3 is used verbatim; C1 and C2 are consumed, never redefined.
 
 ## Execution split (two pull requests)
 
@@ -211,7 +211,7 @@ Rules:
 - **`resolveSystemVolume`**: the first volume (input order) with `isOsVolume === true`. Otherwise by key: `osType === 'macos'` → `volumeKey === '/System/Volumes/Data'`, falling back to `'/'` (P6); any other OS → `volumeKey === osRootScanPath(osType)` (`C:\` on Windows, `/` elsewhere). None → `null`.
 - **`apfsContainerOf`**: matches `^(?:/dev/)?(disk\d+)s\d+(?:s\d+)*$` and returns group 1; anything else (including null, `''`, `disk3`, `/dev/sda1`) → `null`.
 - **`pickForecastCarriers`**: every volume maps to itself unless `osType === 'macos'` and its container is non-null. Within one container the carrier is the system volume if it is in the group, else the shortest `mountPoint`, ties by `volumeKey.localeCompare`.
-- **`buildForecastInput`**: recorded rows become `{ day, inUseBytes: totalBytes − freeBytes, estimated: false }`. If `weeklyRates(recordedPoints, today).length < MIN_WEEKLY_DIFFS`, add each legacy row dated strictly before the earliest recorded day (all of them when `recorded` is empty) as `{ day, inUseBytes: totalBytes − freeBytes(legacy), estimated: true }`, where `totalBytes` is the argument (today's capacity, §6.5). Output ascending by day; `totalBytes`, `freeBytes`, `today` passed through.
+- **`buildForecastInput`**: recorded rows become `{ day, inUseBytes: totalBytes − freeBytes, estimated: false }`. If `weeklyRates(recordedPoints, today).length < MIN_WEEKLY_DIFFS`, add each legacy row dated strictly before the earliest recorded day (all of them when `recorded` is empty) as `{ day, inUseBytes: totalBytes − freeBytes(legacy), estimated: true }`, where `totalBytes` is the argument (today's capacity, §6.5). Output ascending by day; `totalBytes`, `freeBytes`, `today` passed through. As shipped (#13090): a legacy day whose estimated free space exceeds `totalBytes` (a smaller replacement disk, or an estimate that is off) is dropped, not clamped, because a clamped zero would read as an observation.
 
 - [ ] **Step 1: Write the failing tests.**
 

@@ -358,6 +358,23 @@
         "otherEquipment": "Other equipment",
         "recommendations": "What we recommend",
         "replaceNow": "Replace now",
+        "storage": {
+          "asOf": "Projections as of {{date}}.",
+          "drive": "Drive {{drive}}",
+          "estimated": "Estimated",
+          "estimatedNote": "Estimated: based partly on system-drive measurements from before daily disk history began.",
+          "full": "Full {{when}}",
+          "gathering": "Still gathering history",
+          "growth": "Growth {{pace}}",
+          "inUse": "{{used}} of {{total}} in use",
+          "more_one": "and {{count}} more.",
+          "more_other": "and {{count}} more.",
+          "notAvailable": "Storage forecasts are not available yet. Each drive needs about three weeks of daily history.",
+          "nothingProjected": "No drives are projected to fill within 180 days.",
+          "title": "Storage",
+          "within180": "Projected to fill in 91 to 180 days",
+          "within90": "Projected to fill within 90 days"
+        },
         "unknownAge": "Purchase date unknown"
       },
       "backupStatus": {

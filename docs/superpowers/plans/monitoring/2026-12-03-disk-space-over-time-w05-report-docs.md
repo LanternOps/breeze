@@ -19,7 +19,7 @@ surface.
 **Spec:** `docs/superpowers/specs/monitoring/2026-12-03-disk-space-over-time-design.md` (§3 non-goals,
 §8.2, §9 "Report", §12).
 
-**Index:** `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md`. Contracts C3, C4, C5, C6
+**Index:** `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md`. Contracts C3, C4, C5, C6
 and C7 are binding; this wave changes none of them. GitHub wave key `W08`.
 
 ## Global Constraints
@@ -37,7 +37,8 @@ and C7 are binding; this wave changes none of them. GitHub wave key `W08`.
   "Estimated: based partly on system-drive measurements from before daily disk history began."
 - The report is customer-facing and English-only (`hardwareLifecyclePdf.ts:13-15`). Plain words: "drive",
   not "volume"; no state names, no internal identifiers. ASCII in PDF strings (WinAnsi font).
-- Customer portal surfaces are a spec non-goal (§3). See Task 5 and Open question 1.
+- Customer portal surfaces are a spec non-goal (§3). See Task 5 and Open question 1 (resolved: the portal
+  does not show the Storage section).
 - Web: new strings in all eight locales (`en`, `de-DE`, `es-419`, `fr-CA`, `fr-FR`, `it-IT`, `pt-BR`,
   `tr-TR` under `apps/web/src/locales/`); `data-testid` on what a test touches.
 - Docs: no em dashes in new prose, no internal hostnames or customer names; example device names are
@@ -45,7 +46,11 @@ and C7 are binding; this wave changes none of them. GitHub wave key `W08`.
 - `docs/release-notes/next-release-draft.md` is a merge-queue conflict hot spot: one small block, rebased
   on `origin/main` immediately before enqueueing, re-read after the rebase.
 
-## Open questions (owner)
+## Open questions (owner), resolved 2026-12-04
+
+Both are closed. The owner's answers: (1) the customer portal does **not** show the Storage section, so
+Task 5 stays and `features/portal.mdx` is not changed; (2) virtual machines **are** included in the
+Storage section, so Task 2 has no `is_virtual` filter.
 
 1. **Portal.** The Hardware Lifecycle report reaches the customer portal: the portal generates it with
    the same generator (`services/portal/reportsSelfService.ts:657`, type in `PORTAL_REPORT_TYPES` at
@@ -90,7 +95,7 @@ and C7 are binding; this wave changes none of them. GitHub wave key `W08`.
 | `packages/shared/src/reportPdf/reportPdf.hardwareLifecycle.test.ts`, `reportPdf.letterOverflow.test.ts` | New cases; storage in the fixture at `:77`. |
 | `apps/web/src/components/reports/HardwareLifecycleStoragePreview.tsx` (+ `ReportPreview.hardwareLifecycle.test.tsx`) | Create; mounted in the lifecycle block of `ReportPreview.tsx:266-300`. |
 | `apps/web/src/locales/*/reports.json` (8) | Keys under `reports.reportPreview.lifecycle.storage`. |
-| `apps/api/src/services/portal/reportsSelfService.ts` (+ `.test.ts`) | Task 5 (pending question 1). |
+| `apps/api/src/services/portal/reportsSelfService.ts` (+ `.test.ts`) | Task 5 (question 1 resolved 2026-12-04: keep the section out of the portal). |
 | `apps/docs/src/content/docs/…`, `apps/docs/astro.config.mjs`, `apps/api/src/data/docsIndex.json` | Task 6. |
 | `docs/release-notes/next-release-draft.md` | Task 7. |
 
@@ -193,7 +198,7 @@ export async function loadStoredVolumeForecasts(args: {
   One select: `device_volumes` inner join `devices` (left join `sites` for the name), where
   `device_volumes.org_id = orgId`, `managedDeviceConditions(orgId)`, `devices.decommissioned_at IS NULL`,
   the two site filters as in the generator (`:176-177`), and `forecast_state IS NOT NULL`. No
-  `is_virtual` filter (open question 2). Bigint columns go through `Number()`. Device name is
+  `is_virtual` filter (open question 2, resolved 2026-12-04: VMs are included). Bigint columns go through `Number()`. Device name is
   `displayName?.trim() || hostname`, as at `:208`. No try/catch: on the portal path the generator runs
   inside a savepoint (`reportsSelfService.ts:653`), and a caught query error would still poison it.
 
@@ -306,7 +311,7 @@ after the recommendations card, `:288-297`); modify the eight `reports.json` fil
   `cd apps/web && npx vitest run src/locales`.
 - [ ] **Step 5: Commit** `feat(web): Storage block in the Hardware Lifecycle preview (#<W08>)`.
 
-### Task 5: Keep the section out of the customer portal (pending open question 1)
+### Task 5: Keep the section out of the customer portal (open question 1, resolved 2026-12-04: out)
 
 **Files:** modify `apps/api/src/services/portal/reportsSelfService.ts` and `.test.ts`.
 
@@ -326,8 +331,8 @@ after the recommendations card, `:288-297`); modify the eight `reports.json` fil
 - [ ] **Step 4: Run and see it pass** (same command).
 - [ ] **Step 5: Commit** `fix(api): portal Hardware Lifecycle reads leave out the Storage section (#<W08>)`.
 
-If the owner answers "allow it", skip this task and add to `features/portal.mdx` (Hardware Lifecycle,
-`:332-336`) one sentence that the portal plan and its PDF include the Storage section.
+The owner answered "keep it out" (2026-12-04), so this task stands and `features/portal.mdx` is not
+changed.
 
 ### Task 6: Product docs
 
@@ -356,10 +361,10 @@ New page outline, each heading and the facts it must state:
 | Where you see it | Performance tab Storage card (deep link `#performance/storage`); Analytics capacity tab; the Hardware Lifecycle report's Storage section; the Disk runway monitor. |
 | Reading a forecast | Pace is the typical week-over-week change in space in use over the last 90 days, so a one-off cleanup or large copy does not swing it. Projected full date from current free space; the range from the slower and faster weeks; space needed in one and three years (`in use + pace × 365 / 1095`). The five states with what each shows (spec §8.2, in user words). Dates to the day within 90 days, to the month beyond. |
 | What "estimated" means | For the system drive only, days before daily recording began are estimated from the system-drive metrics Breeze already kept. They assume today's drive size. They feed a forecast only until about three weeks of daily history exist; such a forecast is marked estimated everywhere and never raises an alert. |
-| Alerts before a drive fills | The Disk runway monitor (link `monitors.mdx`), the alert title form ("D: on SERVER01 is projected to fill in 21 days"). |
+| Alerts before a drive fills | The Disk runway monitor (link `monitors.mdx`), the alert title form as shipped ("D: on SRV-FILE01 is projected to fill within 30 days"; the message is dated "as of <computed day>"). |
 | Known limits | Spec §12 in plain words: drives other than the system drive have no history before the upgrade; estimated history assumes today's size, and some Linux systems that wrongly reported 100% on the root before that fix carry it in their estimate; a changed drive letter or mount point starts a new series and the old one stays until retention; removable drives are kept out of forecasts by how rarely they are seen, not by type, and a network drive mapped to a letter in the agent's own session cannot be told apart (the agent runs as a service and does not normally see user mappings); a device reporting more than 100 drives has no disk inventory and no history; a drive that fills in a single burst gives no warning, so keep the Disk almost full monitor; Mac volumes in one APFS container show one forecast, ZFS datasets in one pool are not grouped; the daily value is the first report of the day, so a spike that recovers the same day is not seen. |
 | What filled it | Link to Filesystem Analysis & Disk Cleanup. |
-| For self-hosters | `DEVICE_VOLUME_USAGE_RETENTION_DAYS`; about 20 MB of history per 100 agents per year (estimate); the nightly forecast job at 00:33 UTC. |
+| For self-hosters | `DEVICE_VOLUME_USAGE_RETENTION_DAYS` (default 1095, floor 365, ceiling 3650); about 23 to 31 MB of history per 100 agents per year (estimate, including the two extra history indexes); the nightly forecast job at 00:33 UTC (`'33 0 * * *'`) and retention at 01:53 UTC (`'53 1 * * *'`). |
 | API reference | `GET /devices/:id/disks/history` (C3 query, `devices.read`), `GET /analytics/storage-runway` (C5 query). |
 
 - [ ] **Step 1: Write the checks and see them fail.**

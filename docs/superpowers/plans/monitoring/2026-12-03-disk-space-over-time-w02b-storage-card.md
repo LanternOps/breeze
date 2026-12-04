@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/monitoring/2026-12-03-disk-space-over-time-design.md` (§10.1; §8.2 for the per-state copy, §8.3 for the fields).
 
-**Index:** `docs/superpowers/plans/open/2026-12-03-disk-space-over-time.md`. C3 (response shape) and C6 (deep link and test ids) are used verbatim.
+**Index:** `docs/superpowers/plans/monitoring/2026-12-03-disk-space-over-time.md`. C3 (response shape) and C6 (deep link and test ids) are used verbatim.
 
 ## Global Constraints
 
@@ -22,7 +22,7 @@
 - **Range is component state** (§10.1), default `90d`. Labels `30d`, `90d`, `1y` are literals as in `DevicePerformanceGraphs.tsx:70-74`; "All" is translated.
 - **Copy:** exact English in the table at the end; every key in all eight locales under `apps/web/src/locales/` (`de-DE`, `en`, `es-419`, `fr-CA`, `fr-FR`, `it-IT`, `pt-BR`, `tr-TR`). Non-English values must be translations: `src/lib/i18n/translationCoverage.test.ts` caps values identical to English. Plurals use `_one` / `_other`. Write `cond ? t('a') : t('b')`, never `t(cond ? 'a' : 'b')` (`src/lib/i18n/keyUsage.test.ts` rejects a dynamic key).
 - **Test ids** are fixed by the table at the end (C6 plus this plan's own).
-- **No mutation**, so no `runAction`. Chart colours, ticks and how the estimated segment is styled are the implementer's call (§14), provided estimated points are visibly different and labelled.
+- **No mutation**, so no `runAction`. Chart colours, ticks and how the estimated segment is styled are the implementer's call (§14), provided estimated points are visibly different and labelled. As shipped (#13090): spans up to 120 days get day ticks ("Sep 5"); longer spans get ticks on month starts with a four-digit year ("Sep 2026"); at most 8 ticks.
 - **The existing disk-percent line in the performance chart stays** (§10.1).
 
 ## Review Focus
@@ -82,7 +82,7 @@ export function forecastSentence(volume: DeviceVolumeHistory, all: readonly Devi
 Rules:
 - **Day arithmetic:** module-local `addDays` and `daysBetween` over `Date.UTC`, as W02a's `volumeForecast.ts` does (the web does not import API code).
 - **Parser:** the payload must be an object with `data` an array of objects each having a string `volumeId` and an array `series`, and string `startDate` / `endDate`; otherwise throw. Return the payload as `DeviceVolumeHistoryResponse` without copying fields.
-- **In use and capacity of a volume now:** `current` when present, else the latest point with `estimated: false` (`totalBytes − freeBytes`, `totalBytes`), else unknown.
+- **In use and capacity of a volume now:** `current` when present, else the latest point with `estimated: false` (`totalBytes − freeBytes`, `totalBytes`), else unknown. As shipped (#13090): when the figures come from a recorded point (no `current`), the block shows them with "as of <date>" (`usedFreeAsOf`) and a muted (grey) usage bar instead of the accent colour.
 - **`buildChartRows`:** one row per series point, `x = Date.UTC(day)`. Recorded: `usedGb = (totalBytes − freeBytes) / 2³⁰` and `capacityGb = totalBytes / 2³⁰` (capacity starts at the first recorded day, so a resize shows). Estimated: `estimatedGb = (capacityNow − freeBytes) / 2³⁰` with today's capacity (§10.1 "they assume today's capacity"), omitted when capacity is unknown; no `capacityGb`. Then the two projection rows (`projectionGb`) when `projectionSegment` is not null. Values rounded to 2 decimals.
 - **`projectionSegment`:** null unless `forecast?.state === 'growing'`, pace > 0, capacity known and `projectedFullOn > today`. Start: `{ day: today, bytes: in use now }`. End: `projectedFullOn <= addDays(today, 365)` → `{ day: projectedFullOn, bytes: capacityNow }`; else `{ day: addDays(today, 365), bytes: inUseNow + pace × 365 }` (§10.1 "stops at the capacity line or one year out").
 - **`forecastSentence`** (values are display strings):
@@ -318,6 +318,7 @@ Under `deviceStorageCard` in `devices.json` unless noted. `·` is a middle dot (
 | `rangeAll` | All |
 | `rangeAria` | Storage history range |
 | `usedFree` | {{used}} used · {{free}} free |
+| `usedFreeAsOf` (as shipped) | {{used}} used · {{free}} free · as of {{date}} |
 | `growing` | Filling at {{pace}} a month · full around {{date}} |
 | `growingRange` | Filling at {{pace}} a month · full around {{date}} ({{earliest}} to {{latest}}) |
 | `growingEarliest` | Filling at {{pace}} a month · full around {{date}} (as early as {{earliest}}) |

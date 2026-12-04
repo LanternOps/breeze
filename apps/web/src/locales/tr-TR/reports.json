@@ -358,6 +358,23 @@
         "otherEquipment": "Diğer ekipman",
         "recommendations": "Önerimiz",
         "replaceNow": "Şimdi değiştir",
+        "storage": {
+          "asOf": "{{date}} itibarıyla tahminler.",
+          "drive": "Sürücü {{drive}}",
+          "estimated": "Tahmini",
+          "estimatedNote": "Tahmini: kısmen günlük disk geçmişi başlamadan önceki sistem sürücüsü ölçümlerine dayanır.",
+          "full": "Dolma: {{when}}",
+          "gathering": "Hâlâ geçmiş topluyor",
+          "growth": "Büyüme {{pace}}",
+          "inUse": "{{total}} alanın {{used}} kadarı kullanımda",
+          "more_one": "ve {{count}} tane daha.",
+          "more_other": "ve {{count}} tane daha.",
+          "notAvailable": "Depolama tahminleri henüz kullanılamıyor. Her sürücü yaklaşık üç haftalık günlük geçmişe ihtiyaç duyar.",
+          "nothingProjected": "180 gün içinde dolması öngörülen sürücü yok.",
+          "title": "Depolama",
+          "within180": "91 ila 180 gün içinde dolması öngörülen",
+          "within90": "90 gün içinde dolması öngörülen"
+        },
         "unknownAge": "Yaş bilinmiyor"
       },
       "backupStatus": {
