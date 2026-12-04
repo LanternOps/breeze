@@ -13,7 +13,7 @@ import type { StorageRunwayResponse, StorageRunwayRow } from '@breeze/shared';
 import { and, asc, eq, isNotNull, ne, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { devices, deviceVolumes, organizations, sites } from '../db/schema';
-import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { notHoldingOrgCondition } from './unassignedPool/selectorPredicate';
 import { addDays } from './volumeForecast';
 
 export type StorageRunwayWindow = 30 | 90 | 180 | 'all';
@@ -80,9 +80,13 @@ export async function listStorageRunway(params: ListStorageRunwayParams): Promis
   // Built per call, never at module level: route tests mock `db/schema` partially.
   const deviceJoin = and(eq(devices.id, deviceVolumes.deviceId), eq(devices.orgId, deviceVolumes.orgId));
   const orgJoin = eq(organizations.id, deviceVolumes.orgId);
+  // Every statement inner-joins `organizations` on the volume's org (which is
+  // the device's org, by the join), so the parked-device rule is the join form.
+  // The `NOT EXISTS` form became a per-row scan of `organizations` under RLS
+  // for a partner of many orgs (2.4 s for the gathering count over 60 orgs).
   const managedDevice = [
     eq(devices.isEphemeral, false),
-    notParkedDeviceCondition(),
+    notHoldingOrgCondition(),
     ne(devices.status, 'decommissioned'),
   ];
   const growingRow = and(
