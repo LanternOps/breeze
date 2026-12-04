@@ -65,14 +65,14 @@ Re-read on `main` @ `af540938b`. Paths are relative to `apps/api/src/` unless th
 | F13 | Role change and membership removal run in one system-context transaction: membership write, `advanceUserEpochs({ auth })` (removal also bumps `mfa`), and `revokeAllRefreshFamilies`. Removal also cancels a pending email change and neutralizes an orphaned account. After commit: `runPostCommitCleanup` (Redis token cutoff, permission-cache clear, OAuth artifact revocation) and remote-session teardown; removal also sweeps pending factor artifacts. | `routes/users.ts:2019-2120,2122-2186,2365-2405,2519`; `services/authLifecycle.ts:66-110,140,206-248` |
 | F13a | A write to `partner_users` or `organization_users` fires an `AFTER` trigger that updates the member's `users` row (permissions epoch). So every membership writer locks the membership row first and the `users` row second. That covers role change, removal, the org-access PATCH and admin MFA reset (its `lockTarget` locks the membership `FOR UPDATE` before the user row). | `migrations/2026-08-06-b-live-authorization.sql:56-121`; `routes/users.ts:2026-2046,2097-2114,2272-2288`; `services/mfaFactorReset.ts:135-172` |
 | F14 | `routes/users.ts` mounts `authMiddleware`, which only accepts Breeze session access JWTs and always sets `principal: { kind: 'user_session' }`. API keys, service-principal keys and MCP OAuth grants authenticate elsewhere. `requireMfa()` refuses automation principals, and admits any other context when `ENABLE_2FA` is off. `requireInteractiveSession()` refuses every non-session principal regardless of MFA configuration. | `middleware/auth.ts:100-122,652-675,904,1142-1184` |
-| F15 | Partner service principals live on `/partner-api`. No `users:*` scope exists in their registry. | `packages/shared/src/constants/partnerServicePrincipalScopes.ts`; `index.ts:979` |
+| F15 | Partner service principals live on `/partner-api`. No `users:*` scope exists in their registry. | `packages/shared/src/constants/partnerServicePrincipalScopes.ts`; `index.ts:980` |
 | F16 | A service principal's keys work only while its owner (`created_by`) is an active member of the partner, on a partner role with `orgAccess: 'all'` that still backs the key's scopes (#11815). Issuing or rotating a key, re-enabling the principal and widening it are owner-only. Any full-partner admin can disable it, trim it or revoke a key. There is no route that deletes a principal or transfers its ownership. | `services/partnerServicePrincipalOwnerAuthority.ts:46-62`; `routes/partnerServicePrincipals.ts:200-223,416-470,591` |
 | F17 | A human API key is re-checked on every request against its creator's **live** permissions on the key's org (org axis, then the org's partner). It is all or nothing: if the creator's current role no longer backs every stored scope, the key answers `401`. The creator's `credential_epoch`/`mfa_epoch` are checked, not `auth_epoch` (#7489). | `middleware/apiKeyAuth.ts:205-275`; `services/apiKeyAuthorization.ts:88-102` |
 | F18 | Step-up primitive: `StepUpOperation` union, single-use grants bound to `{ userId, operation, authEpoch, mfaEpoch, sid, resourceDigest }`, TTL 300 s. Device move-org is the precedent for a cross-tenant move: `requireInteractiveSession` → permissions → `requireMfa`, grant validated before the transaction, then `lockActorAssurance` and consumption inside it, with `stepUp: 'grant' \| 'disabled_2fa'` in the audit. | `services/mfaStepUpGrant.ts:38-200,202-264,403-416`; `routes/auth/schemas.ts:167-206`; `services/stepUpActorAssurance.ts:27-44`; `routes/devices/moveOrg.ts:100-104,220-240`; `services/deviceOrgMove/moveDeviceOrgInTransaction.ts:240-249`; `docs/superpowers/specs/2026-09-18-device-move-org-step-up-design.md` |
 | F19 | User audit rows go through `writeUserAudit`. Its `orgId` is the target org at org scope and `auth.orgId` (NULL) at partner scope. When `orgId` is NULL it passes the caller's `partnerId` (#12995), and `createAuditLog` keeps `partnerId` only when `orgId` is NULL. So partner-axis `user.*` rows carry the partner; rows written before #12995 have both NULL. | `routes/users.ts:312-317,477-504`; `services/auditService.ts:10-19,98` |
 | F19a | For an `orgAccess: 'all'` member, `accessibleOrgIds` (and so `canAccessOrg` and org-axis RLS on the request path) holds only the partner's active and trial, non-deleted orgs. Memberships in a suspended org are invisible to the caller's request context. | `middleware/auth.ts:522-538`; `migrations/0008-tenant-rls.sql:42-52` |
 | F19b | Partner SSO only finds and mints for accounts with `users.org_id IS NULL`. | `routes/sso.ts:3465-3482,3749-3758` |
-| F19c | Org merge and device move-org re-check the assignee of each affected ticket with `revalidateTicketAssignee`. | `services/orgMerge.ts:1579-1581`; `services/deviceOrgMove/moveDeviceOrgInTransaction.ts:1030`; `services/ticketService.ts:663` |
+| F19c | Org merge and device move-org re-check the assignee of each affected ticket with `revalidateTicketAssignee`. | `services/orgMerge.ts:1579-1581`; `services/deviceOrgMove/moveDeviceOrgInTransaction.ts:1030`; `services/ticketService.ts:706` |
 | F20 | Existing user audit actions: `user.invite`, `user.invite.resend`, `user.role.assign`, `user.remove`, `user.mfa_reset`, `user.org_access.update`. Device move-org writes two rows (`device.move_org.source` / `.target`) with shared details. | `routes/users.ts:1701,1801,2154,2299,2372,2486`; `routes/devices/moveOrg.ts` (audit block) |
 
 ### 3.1 Corrections to the discussion
@@ -129,7 +129,7 @@ Implementation:
   which is `FOR UPDATE`. `FOR SHARE` is enough here because this transaction never writes the
   caller's row.
 - Mount: a new `orgUserRoutes` at `api.route('/orgs', orgUserRoutes)`, beside the other
-  `/orgs/:orgId/*` routers (`index.ts:935-949`). The clientAi admin's `GET /orgs/:orgId/users`
+  `/orgs/:orgId/*` routers (`index.ts:936-950`). The clientAi admin's `GET /orgs/:orgId/users`
   lists Entra portal users under the `/client-ai` prefix (`routes/clientAi/adminOrgs.ts:225`), so
   the paths don't collide. The docs name the two apart.
 - **Suspended orgs.** `canAccessOrg` leaves out suspended orgs (F19a), so their members can't be
@@ -425,7 +425,7 @@ Every later lifecycle event treats it that way:
 
 - **Org delete.** Org erasure deletes the account with the org. `detachSharedIdentitiesFromOrg`
   keeps only users who still hold a `partner_users` row of the same partner, and a moved account
-  has none (`services/tenantCascade.ts:1775-1857`).
+  has none (`services/tenantCascade.ts:1786-1868`).
 - **Org merge.** The `users` row is repointed to the surviving org, and its membership is merged
   into any membership it already has there (`services/orgMergeRegistry.ts:815,844-845`;
   `services/orgMergeCustomExecutors.ts:1440-1546`).
