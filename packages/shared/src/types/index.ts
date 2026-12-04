@@ -932,6 +932,7 @@ export * from './sendingDomains';
 export * from './ticketTriage';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
+export * from './aiAgentImpactHelpdesk';
 
 // ============================================
 // Billing Enum SSOT

@@ -53,7 +53,7 @@ import {
   readTimeEntryById,
   TimeEntryServiceError
 } from './timeEntryService';
-import { TICKET_LINK_TYPES, TICKET_TYPES, ticketLinkTypeSchema, ticketTypeSchema, updateTimeEntrySchema, type TicketType } from '@breeze/shared';
+import { TICKET_LINK_TYPES, TICKET_REPLY_CLASSES, TICKET_TYPES, isTicketReplyClass, ticketLinkTypeSchema, ticketTypeSchema, updateTimeEntrySchema, type TicketType } from '@breeze/shared';
 import { z } from 'zod';
 import { findStatusByName, listActiveStatusNames } from './ticketConfigService';
 import { TicketMoveCurrencyBlockedError } from './ticketMoveCurrencyGuard';
@@ -843,6 +843,11 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
             enum: ['reply', 'resolution_note'],
             description: 'Draft for human review: customer-facing reply or internal resolution note'
           },
+          replyClass: {
+            type: 'string',
+            enum: [...TICKET_REPLY_CLASSES],
+            description: 'Reply draft type (draft, kind reply); defaults to other'
+          },
           overrides: {
             type: 'object',
             description: 'Optional create_from_alert ticket overrides (subject, description, categoryId, priority, assigneeId)'
@@ -1506,6 +1511,11 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
         const ticketId = String(input.ticketId);
         const content = String(input.content);
         const runId = agentRunIdFrom(auth);
+        // W01 (#4176): a reply draft always carries a class; an intent minted
+        // before W01 has none and stores 'other'. Never on a resolution note.
+        const replyClass = kind === 'reply'
+          ? (isTicketReplyClass(input.replyClass) ? input.replyClass : 'other')
+          : null;
 
         // One transaction: SELECT ... FOR UPDATE the current active draft of
         // this kind (serializes concurrent writers on the SAME ticket+kind —
@@ -1539,7 +1549,8 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
 
             if (existingActive) {
               await tx.update(ticketDrafts)
-                .set({ state: 'superseded', supersededBy: newDraftId })
+                // No outcomeBy: no person decided a supersede.
+                .set({ state: 'superseded', supersededBy: newDraftId, outcome: 'superseded', outcomeAt: new Date() })
                 .where(eq(ticketDrafts.id, existingActive.id));
             }
 
@@ -1549,7 +1560,8 @@ export function registerTicketingTools(aiTools: Map<string, AiTool>): void {
               ticketId,
               runId,
               content,
-              kind
+              kind,
+              replyClass,
             }).returning({ id: ticketDrafts.id });
             if (!inserted) throw new TicketServiceError('Failed to store draft', 500);
 

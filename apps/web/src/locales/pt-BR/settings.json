@@ -3677,6 +3677,28 @@
           "insufficientAuthority": "Você não tem a permissão de apontamento de horas necessária para ver os minutos de técnico registrados.",
           "siteRestricted": "A comparação medida não é exibida com acesso restrito por site, porque ela agrega dados de uma organização inteira."
         }
+      },
+      "helpdesk": {
+        "title": "Rascunhos e aprovações do helpdesk",
+        "loading": "Carregando rascunhos e aprovações do helpdesk…",
+        "error": "Não foi possível carregar os rascunhos e aprovações do helpdesk.",
+        "draftsHeading": "Rascunhos de resposta da IA por tipo",
+        "agent": "Agente",
+        "replyClass": "Tipo de resposta",
+        "acceptance": "Enviados sem alterações",
+        "acceptanceHint": "Parcela dos rascunhos com decisão de um técnico que foram enviados sem alterações. Envios após edição são contados separadamente.",
+        "sentEdited": "Enviados após edições",
+        "discarded": "Descartados",
+        "superseded": "Substituídos por um rascunho mais recente",
+        "pending": "Ainda não decididos",
+        "approvalsHeading": "Aprovações em execuções de tickets",
+        "cardsPerTicket": "Aprovações por ticket",
+        "minutesToDecision": "Mediana de minutos até a decisão",
+        "expiredUndecided": "Expiradas sem decisão",
+        "agentFallback": "Agente de helpdesk",
+        "omittedSiteRestricted": "Oculto porque seu acesso é limitado a alguns sites.",
+        "empty": "Nenhum rascunho de IA ou aprovação de ticket neste período.",
+        "truncated": "Mostrando as 100 linhas mais ativas."
       }
     },
     "wispTrust": {

@@ -633,7 +633,14 @@
       "sendFailed": "No se pudo enviar el borrador de la IA.",
       "sent": "Borrador enviado",
       "discardFailed": "No se pudo descartar el borrador de la IA.",
-      "discarded": "Borrador descartado"
+      "discarded": "Borrador descartado",
+      "replyClass": {
+        "info_request": "Solicita información",
+        "status_update": "Actualización de estado",
+        "fix_confirmation": "Pregunta si la solución funcionó",
+        "resolution_summary": "Resumen de la resolución",
+        "other": "Otro"
+      }
     },
     "aiProposal": {
       "postAsNote": "Publicar como nota privada",

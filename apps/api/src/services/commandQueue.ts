@@ -34,6 +34,11 @@ import {
 } from './agentEditionCompat';
 import { agentOsFloorRefusal } from './agentOsFloorCommands';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
+import {
+  assertNoRestartSuspendKey,
+  payloadCarriesRestartSuspendKey,
+  RESTART_SUSPEND_NOT_ALLOWED_MESSAGE,
+} from './restartSuspendFence';
 import { backupReadHelperRefusal } from './backupReadHelperGate';
 import { restoreIntegrityHelperRefusal } from './backupRestoreGate';
 import { backupWriteHelperRefusal } from './backupWriteHelperGate';
@@ -766,6 +771,10 @@ export async function queueCommand(
     suppressAiCommandAudit?: boolean;
   } = {}
 ): Promise<QueuedCommand> {
+  // #12321: the BitLocker-suspend key is server-only. A pure key lookup, so it
+  // is checked first, with the binary-update refusal below.
+  assertNoRestartSuspendKey(payload);
+
   // #4093 — agent-binary updates must not be created here. This insert site
   // cannot set target_role (the row would default to 'agent', which has no
   // handler for these types) and has no device row to evaluate the
@@ -1439,6 +1448,12 @@ async function precheckCommandExecution(
   const targetRole = options.targetRole ?? 'agent';
   const dispatchViaWs = dispatchesViaWs(options);
 
+  // #12321: every executeCommand variant prechecks here, so this is the one
+  // place the second insert lane refuses the server-only BitLocker-suspend key.
+  if (payloadCarriesRestartSuspendKey(payload)) {
+    return { ok: false, result: { status: 'failed', error: RESTART_SUSPEND_NOT_ALLOWED_MESSAGE } };
+  }
+
   // 1. Verify device inside the caller's transaction (RLS-protected ONLY when
   // the caller holds a tenant-scoped context — see the header note on #5264
   // and the explicit `expectedOrgId` gate immediately after this SELECT).
@@ -1646,6 +1661,11 @@ async function insertPreparedCommand(
 ): Promise<typeof deviceCommands.$inferSelect | undefined> {
   const { timeoutMs = 30000, userId } = options;
   const targetRole = options.targetRole ?? 'agent';
+
+  // #12321: the precheck already refuses the BitLocker-suspend key with a clean
+  // result; this is the insert lane's own guard, so no future caller of this
+  // function can write it.
+  assertNoRestartSuspendKey(payload);
 
   // Validate userId for the created_by FK. Shared with queueCommand — see
   // `resolveCommandCreatedBy` for why synthetic-auth ids degrade to NULL and

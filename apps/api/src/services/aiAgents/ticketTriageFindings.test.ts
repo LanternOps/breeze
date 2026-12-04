@@ -127,7 +127,7 @@ function ticketRow(overrides: Record<string, unknown> = {}) {
 }
 
 function proposal(overrides: Partial<TicketTriageProposal> = {}): TicketTriageProposal {
-  return { version: 1, summary: 'Printer offline; likely a driver issue.', ...overrides };
+  return { version: 2, summary: 'Printer offline; likely a driver issue.', ...overrides };
 }
 
 /** The autonomous-run snapshot: `mode: 'act'` + `ticketAutonomousWrites: true`. */
@@ -221,6 +221,27 @@ describe('persistTicketTriage', () => {
       ([, input]) => (input as { input: { kind?: string } }).input.kind === 'resolution_note',
     );
     expect(draftCalls).toHaveLength(0);
+  });
+
+  it('passes the proposal reply class into the draft intent (W01, #12384)', async () => {
+    state.selectQueue.push([ticketRow()]);
+    await persistTicketTriage(runInput(), proposal({ draftReply: 'Which printer?', draftReplyClass: 'info_request' }), agentAuth);
+    const draftCall = createActionIntent.mock.calls.find(
+      ([, input]) => (input as { idempotencyKey: string }).idempotencyKey.endsWith(':draft-reply'),
+    );
+    expect(draftCall).toBeDefined();
+    expect((draftCall![1] as { input: unknown }).input).toEqual({
+      action: 'draft', ticketId: TICKET_ID, kind: 'reply', content: 'Which printer?', replyClass: 'info_request',
+    });
+  });
+
+  it('a draft reply with no class on the proposal goes to the intent as other (W01, #12384)', async () => {
+    state.selectQueue.push([ticketRow()]);
+    await persistTicketTriage(runInput(), proposal({ draftReply: 'Hello' }), agentAuth);
+    const draftCall = createActionIntent.mock.calls.find(
+      ([, input]) => (input as { idempotencyKey: string }).idempotencyKey.endsWith(':draft-reply'),
+    );
+    expect((draftCall![1] as { input: { replyClass?: string } }).input.replyClass).toBe('other');
   });
 
   it('honors the action cap in deterministic slot order — note first (spec §4.4 deliverable)', async () => {

@@ -633,7 +633,14 @@
       "sendFailed": "Impossible d’envoyer le brouillon de l’IA.",
       "sent": "Brouillon envoyé",
       "discardFailed": "Impossible de rejeter le brouillon de l’IA.",
-      "discarded": "Brouillon rejeté"
+      "discarded": "Brouillon rejeté",
+      "replyClass": {
+        "info_request": "Demande des renseignements",
+        "status_update": "Mise à jour de l’état",
+        "fix_confirmation": "Demande si le correctif a fonctionné",
+        "resolution_summary": "Résumé de la résolution",
+        "other": "Autre"
+      }
     },
     "aiProposal": {
       "postAsNote": "Publier comme note privée",

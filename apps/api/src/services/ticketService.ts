@@ -26,7 +26,7 @@ import { detachHumanWorkLinksForTicket } from './aiOperator/humanWorkService';
 import { ServiceManagementOffError, assertTicketCreationAllowed } from './serviceManagement';
 import { isEligibleTicketRecipient } from './ticketPush';
 import type { AiDraftOutboxClaim } from './aiTimeEntryProposal';
-import type { AddinTicketSummary, TicketType } from '@breeze/shared';
+import type { AddinTicketSummary, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
 import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -42,6 +42,7 @@ import {
 import { resolveBusinessCalendar } from './businessCalendars/resolve';
 import { evaluateRoutingRules, type RoutingOutcome } from './ticketRouting/evaluate';
 import { calendarPatchForOrgMove } from './businessCalendars/reresolve';
+import { classifyDraftSend } from './ticketDraftOutcome';
 
 export type { OpenWindow, TicketWriteMode } from './ticketWriteMode';
 
@@ -1632,10 +1633,23 @@ async function lockAndValidateResolutionDraft(
 /** Companion to `lockAndValidateResolutionDraft` — CAS `active -> consumed` in the
  *  SAME transaction as the caller's ticket update, so a failure here rolls back
  *  that update too (defense-in-depth: unreachable while the lock above holds). */
-async function consumeResolutionDraft(draftId: string, consumedBy: string): Promise<void> {
+async function consumeResolutionDraft(
+  draftId: string,
+  consumedBy: string,
+  draftContent: string,
+  appliedNote: string,
+): Promise<void> {
+  // W01 (#4176): the outcome is stamped in the same statement as the state
+  // change, measured against the note this resolve actually writes.
+  // reply_class stays NULL on a resolution note, so it never enters rates.
+  const now = new Date();
+  const { outcome, editSimilarity } = classifyDraftSend(draftContent, appliedNote);
   const consumed = await db
     .update(ticketDrafts)
-    .set({ state: 'consumed', consumedBy, consumedAt: new Date() })
+    .set({
+      state: 'consumed', consumedBy, consumedAt: now,
+      outcome, outcomeBy: consumedBy, outcomeAt: now, editSimilarity,
+    })
     .where(and(eq(ticketDrafts.id, draftId), eq(ticketDrafts.state, 'active')))
     .returning({ id: ticketDrafts.id });
   if (consumed.length === 0) {
@@ -1782,7 +1796,12 @@ export async function changeTicketStatus(
     // Consume in the SAME transaction as the ticket update above — a failure
     // here rolls the whole thing back (mirrors the full-transition path).
     if (sameStatusDraft) {
-      await consumeResolutionDraft(sameStatusDraft.id, humanUserId(actor, 'Applying an AI draft'));
+      await consumeResolutionDraft(
+        sameStatusDraft.id,
+        humanUserId(actor, 'Applying an AI draft'),
+        sameStatusDraft.content,
+        appliedResolutionNote ?? sameStatusDraft.content,
+      );
     }
 
     // Only write a feed entry when there is meaningful content — i.e. the
@@ -1837,14 +1856,14 @@ export async function changeTicketStatus(
   // update below: a missing/wrong-kind/inactive draft must fail the whole
   // resolve, not silently resolve without it.
   let resolutionNote = opts.resolutionNote;
-  let draftToConsume: { id: string; runId: string | null } | null = null;
+  let draftToConsume: { id: string; runId: string | null; content: string } | null = null;
   if (toStatus === 'resolved' && opts.aiDraftId) {
     const draft = await lockAndValidateResolutionDraft(ticketId, opts.aiDraftId);
     // C1 (#4191 final review): a non-empty caller-supplied resolutionNote
     // (e.g. the technician edited the prefilled AI draft before submitting)
     // wins over the draft's content — the draft is still consumed below.
     resolutionNote = opts.resolutionNote?.trim() ? opts.resolutionNote : draft.content;
-    draftToConsume = { id: draft.id, runId: draft.runId };
+    draftToConsume = { id: draft.id, runId: draft.runId, content: draft.content };
   }
 
   // #8972 W0: ticket row lock first (after any draft lock), then the CAS.
@@ -1933,7 +1952,12 @@ export async function changeTicketStatus(
   // above — a failure here throws and rolls back the whole request
   // transaction, including the status change just written.
   if (draftToConsume) {
-    await consumeResolutionDraft(draftToConsume.id, humanUserId(actor, 'Applying an AI draft'));
+    await consumeResolutionDraft(
+      draftToConsume.id,
+      humanUserId(actor, 'Applying an AI draft'),
+      draftToConsume.content,
+      resolutionNote ?? draftToConsume.content,
+    );
   }
 
   await db.insert(ticketComments).values({
@@ -3414,6 +3438,8 @@ export interface ActiveTicketDraftRow {
   content: string;
   createdAt: Date;
   runId: string | null;
+  /** W01 (#4176): reply drafts written after W01; NULL otherwise. */
+  replyClass: TicketReplyClass | null;
 }
 
 /**
@@ -3429,6 +3455,7 @@ export async function listActiveTicketDrafts(ticketId: string): Promise<ActiveTi
       content: ticketDrafts.content,
       createdAt: ticketDrafts.createdAt,
       runId: ticketDrafts.runId,
+      replyClass: ticketDrafts.replyClass,
     })
     .from(ticketDrafts)
     .where(and(eq(ticketDrafts.ticketId, ticketId), eq(ticketDrafts.state, 'active')))
@@ -3493,14 +3520,25 @@ export async function sendTicketDraft(
     commentType: 'comment',
     content: body,
     isPublic: true,
-    originPrincipalKind: 'user'
+    originPrincipalKind: 'user',
+    // W01 (#4176): which draft this comment was sent from.
+    sourceDraftId: draft.id,
   }).returning({ id: ticketComments.id, originPrincipalKind: ticketComments.originPrincipalKind, originPrincipalId: ticketComments.originPrincipalId });
   const comment = inserted[0];
   if (!comment) throw new TicketServiceError('Failed to send draft', 500);
 
+  // W01 (#4176): the outcome is stamped in the same statement as the state
+  // change. `body` is what was posted, so a trimmed or CRLF round-trip of an
+  // untouched draft is still sent_unedited.
+  const consumedBy = humanUserId(actor, 'Sending an AI draft');
+  const consumedAt = new Date();
+  const { outcome, editSimilarity } = classifyDraftSend(draft.content, body);
   const consumed = await db
     .update(ticketDrafts)
-    .set({ state: 'consumed', consumedBy: humanUserId(actor, 'Sending an AI draft'), consumedAt: new Date() })
+    .set({
+      state: 'consumed', consumedBy, consumedAt,
+      outcome, outcomeBy: consumedBy, outcomeAt: consumedAt, editSimilarity,
+    })
     .where(and(eq(ticketDrafts.id, draftId), eq(ticketDrafts.state, 'active')))
     .returning({ id: ticketDrafts.id });
   if (consumed.length === 0) {
@@ -3557,7 +3595,11 @@ export async function sendTicketDraft(
  * CAS write — the write's own `WHERE state='active'` is what actually
  * enforces the transition against a concurrent racer.
  */
-export async function discardTicketDraft(ticketId: string, draftId: string): Promise<{ id: string }> {
+export async function discardTicketDraft(
+  ticketId: string,
+  draftId: string,
+  actor: TicketActor,
+): Promise<{ id: string }> {
   // #8972 W1: the draft is locked FIRST (a pre-ticket child, #3778 order),
   // then the ticket row for the tombstone guard, then the CAS below.
   const [draft] = await db
@@ -3572,9 +3614,16 @@ export async function discardTicketDraft(ticketId: string, draftId: string): Pro
   }
   await lockTicketOrThrow(ticketId);
 
+  // W01 (#4176): a non-user actor is recorded with no person, not refused,
+  // so no caller that discards today starts failing.
   const updated = await db
     .update(ticketDrafts)
-    .set({ state: 'discarded' })
+    .set({
+      state: 'discarded',
+      outcome: 'discarded',
+      outcomeBy: actor.kind === 'user' ? actor.userId : null,
+      outcomeAt: new Date(),
+    })
     .where(and(eq(ticketDrafts.id, draftId), eq(ticketDrafts.state, 'active')))
     .returning({ id: ticketDrafts.id });
   const row = updated[0];

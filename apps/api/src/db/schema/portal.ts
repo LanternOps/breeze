@@ -521,6 +521,15 @@ export const ticketComments = pgTable('ticket_comments', {
   // from, set only when null so a comment merged twice keeps its earliest
   // origin. Plain FK, ON DELETE SET NULL.
   mergedFromTicketId: uuid('merged_from_ticket_id').references(() => tickets.id, { onDelete: 'set null' }),
+  // AI-run helpdesk loop W01 (#4176, 2027-02-05-100000): the AI draft this
+  // comment was sent from. FK ticket_comments_source_draft_fk -> ticket_drafts
+  // (ON DELETE SET NULL; added NOT VALID, validated by
+  // 2027-02-05-100200-ticket-comments-source-draft-fk-validate.sql) and the partial unique index
+  // ticket_comments_source_draft_uq (one comment per draft, built CONCURRENTLY
+  // by 2027-02-05-100100-ticket-comments-source-draft-uq.sql) are SQL-only:
+  // ticketDrafts.ts imports `tickets` from this file, the same circular-import
+  // reason as agentRunId above.
+  sourceDraftId: uuid('source_draft_id'),
 });
 
 export const assetCheckouts = pgTable('asset_checkouts', {

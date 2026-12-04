@@ -633,7 +633,14 @@
       "sendFailed": "KI-Entwurf konnte nicht gesendet werden.",
       "sent": "Entwurf gesendet",
       "discardFailed": "KI-Entwurf konnte nicht verworfen werden.",
-      "discarded": "Entwurf verworfen"
+      "discarded": "Entwurf verworfen",
+      "replyClass": {
+        "info_request": "Fragt nach Informationen",
+        "status_update": "Statusmeldung",
+        "fix_confirmation": "Fragt, ob die Lösung funktioniert hat",
+        "resolution_summary": "Zusammenfassung der Lösung",
+        "other": "Sonstiges"
+      }
     },
     "aiProposal": {
       "postAsNote": "Als interne Notiz posten",

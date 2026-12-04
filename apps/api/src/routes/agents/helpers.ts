@@ -103,6 +103,7 @@ import {
   type AgentVersionPins,
 } from '../../services/agentUpdateConfig';
 import { type AgentUpdateSettings } from './agentUpdatePolicy';
+import { payloadCarriesRestartSuspendKey } from '../../services/restartSuspendFence';
 import {
   normalizeScanPath,
   osRootScanPath,
@@ -2005,6 +2006,11 @@ export async function handleFilesystemAnalysisCommandResult(
   // The queue refused (or could not reach) the device. Never hand-write the
   // row for a device parked in a holding org: it receives removal only.
   if (await isParkedDevice(db, command.deviceId)) {
+    return;
+  }
+  // #12321: the payload is copied from the earlier command, which a caller
+  // supplied. Never hand-write a row the queue's own fence would refuse.
+  if (payloadCarriesRestartSuspendKey(nextPayload)) {
     return;
   }
 

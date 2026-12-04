@@ -160,6 +160,7 @@ apps/api/src/__tests__/integration/softwareVersionFileTypeMigration.integration.
 apps/api/src/__tests__/integration/ssoIdentityDedupeMigration.integration.test.ts
 apps/api/src/__tests__/integration/tenantCascadeErasureBreadth.integration.test.ts
 apps/api/src/__tests__/integration/ticketApprovalRequests.integration.test.ts
+apps/api/src/__tests__/integration/ticketDraftOutcomes.integration.test.ts
 apps/api/src/__tests__/integration/ticketMailboxOwnership.rls.integration.test.ts
 apps/api/src/__tests__/integration/ticketSlaDeadlinesBackfill.integration.test.ts
 apps/api/src/__tests__/integration/ticketingCurrencyBackfill.integration.test.ts
@@ -193,6 +194,7 @@ apps/api/src/__tests__/portalAccountWriters.contract.test.ts
 apps/api/src/__tests__/portalIdentityFacts.contract.test.ts
 apps/api/src/__tests__/portalUsersInsertBrowserAccess.contract.test.ts
 apps/api/src/__tests__/processLocalCaches.contract.test.ts
+apps/api/src/__tests__/restartSuspendKey.contract.test.ts
 apps/api/src/__tests__/rolePermissionsReaders.contract.test.ts
 apps/api/src/__tests__/singleTableCorrelatedSubquery.contract.test.ts
 apps/api/src/__tests__/site-ceiling-write-coverage.test.ts
@@ -318,6 +320,7 @@ apps/api/src/db/securityAgentStatusVendorBitdefender.migration.test.ts
 apps/api/src/db/securityQuarantineExecutionAuthorityMigration.integration.test.ts
 apps/api/src/db/seed.test.ts
 apps/api/src/db/siteLocationColumnsMigration.test.ts
+apps/api/src/db/ticketCommentsSourceDraftUqMigration.test.ts
 apps/api/src/db/ticketTypeMigration.test.ts
 apps/api/src/db/ticketsEmailReviewPermissionMigration.test.ts
 apps/api/src/db/ticketsRecordApprovalPermissionMigration.test.ts
@@ -448,6 +451,7 @@ apps/api/src/services/aiAgents/agentToolCatalog.labels.contract.test.ts
 apps/api/src/services/aiAgents/assessmentProfile.test.ts
 apps/api/src/services/aiAgents/designEvidence.test.ts
 apps/api/src/services/aiAgents/designProfile.test.ts
+apps/api/src/services/aiAgents/impactHelpdesk.test.ts
 apps/api/src/services/aiAgents/impactMeasured.test.ts
 apps/api/src/services/aiAgents/patchPlan.test.ts
 apps/api/src/services/aiAgents/runFinishedNotify.test.ts

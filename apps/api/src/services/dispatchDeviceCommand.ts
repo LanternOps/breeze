@@ -15,6 +15,7 @@ import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.com
 import { backupReadHelperRefusal } from './backupReadHelperGate';
 import { backupWriteHelperRefusal } from './backupWriteHelperGate';
 import { restoreIntegrityHelperRefusal } from './backupRestoreGate';
+import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_NOT_ALLOWED_MESSAGE } from './restartSuspendFence';
 import { captureException } from './sentry';
 import {
   isParkedDeliverableCommandType,
@@ -97,7 +98,9 @@ export type DispatchDeviceCommandResult =
         /** The device is parked in a holding org: lifecycle removal only. */
         | 'device_pending_assignment'
         | 'trust_denied'
-        | 'backup_helper_update_required';
+        | 'backup_helper_update_required'
+        /** #12321: the payload carries the server-only BitLocker-suspend key. */
+        | 'bitlocker_suspend_not_allowed';
       error: string;
       trust?: { capability: 'device_execute'; reason: string };
     };
@@ -187,6 +190,11 @@ async function prepareDeviceCommand(
   input: DispatchDeviceCommandInput,
   policy: OfflinePolicy,
 ): Promise<PreparedDeviceCommand | Extract<DispatchDeviceCommandResult, { ok: false }>> {
+  // #12321: refused before the device read, for every type, so a caller's
+  // payload can never reach the table with the BitLocker-suspend key.
+  if (payloadCarriesRestartSuspendKey(input.payload)) {
+    return { ok: false, code: 'bitlocker_suspend_not_allowed', error: RESTART_SUSPEND_NOT_ALLOWED_MESSAGE };
+  }
   const [device] = await db.select().from(devices).where(eq(devices.id, input.deviceId)).limit(1);
   if (!device) return { ok: false, code: 'device_not_found', error: 'Device not found' };
 

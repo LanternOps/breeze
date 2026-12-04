@@ -28,7 +28,7 @@ import type {
   PatchPlanOutcome,
   NarrativeOutcome,
   SweepFindingsOutcome,
-  TicketTriageProposal,
+  StoredTicketTriageProposal,
   TicketTriageSkip,
   SubmitTaskStepPayload,
 } from '@breeze/shared';
@@ -137,8 +137,8 @@ export interface OutcomeExecutedAction {
  * regardless of what this field ever holds (`ticketShadowGuardrail.contract.test.ts`).
  *
  * P2-4 (#4191) compile-forward fix: this had zero writers pre-P2-4 (grepped
- * repo-wide), so it is now a type alias onto the shared `TicketTriageProposal`
- * — the real `submit_ticket_proposal` outcome shape — rather than the old
+ * repo-wide), so it became a type alias onto the shared proposal type (since
+ * W01, `StoredTicketTriageProposal`; see below) rather than the old
  * ad-hoc `proposedReply`/`proposedStatus`/`proposedPriority` shape, keeping
  * this file and `runTrace.ts`'s projection of it coherent with the DTO.
  *
@@ -148,8 +148,13 @@ export interface OutcomeExecutedAction {
  * `submit_narrative`) the moment a `triage`-profile run calls its one
  * outcome tool. Turning a populated value into `manage_tickets` intents/
  * `ticket_drafts` rows is still task A8's job (`finishRun`), not this one's.
+ *
+ * W01 (#4176, W00 C3): typed as the STORED union. A run in flight always holds
+ * a version 2 submission (the shared schema accepts nothing else), but the
+ * same field is read back off `ai_agent_runs.outcome`, where a proposal
+ * written before W01 is version 1. No reader re-parses a stored proposal.
  */
-export type TicketProposalOutcome = TicketTriageProposal;
+export type TicketProposalOutcome = StoredTicketTriageProposal;
 
 export interface AgentRunOutcome {
   /**

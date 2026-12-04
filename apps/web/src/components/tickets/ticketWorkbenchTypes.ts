@@ -1,6 +1,7 @@
 import type { useTranslation } from 'react-i18next';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
 import type { TicketPriority, TicketStatus } from './ticketConfig';
+import type { TicketReplyClass } from '@breeze/shared';
 
 export type TFunction = ReturnType<typeof useTranslation>['t'];
 
@@ -41,6 +42,8 @@ export type TicketAiDraft = {
   content: string;
   createdAt: string;
   runId: string | null;
+  /** W01 (#12384): set on a reply draft written after W01; null otherwise. */
+  replyClass?: TicketReplyClass | null;
 };
 
 export type UserOption = { id: string; name: string | null; email: string };
