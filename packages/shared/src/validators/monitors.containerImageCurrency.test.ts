@@ -6,8 +6,8 @@ import {
   SERVER_EVALUATED_MONITOR_KINDS,
 } from './monitors';
 
-it('registers container_image_currency as a root-only kind, last in the enum order', () => {
-  expect(MONITOR_KINDS[MONITOR_KINDS.length - 1]).toBe('container_image_currency');
+it('registers container_image_currency as a root-only kind, just before disk_runway in the enum order', () => {
+  expect(MONITOR_KINDS.slice(-2)).toEqual(['container_image_currency', 'disk_runway']);
   expect(SERVER_EVALUATED_MONITOR_KINDS).not.toContain('container_image_currency');
 });
 

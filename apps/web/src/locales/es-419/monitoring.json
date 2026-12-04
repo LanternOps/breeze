@@ -260,7 +260,8 @@
     "network_check": "Verificación de red",
     "hardware_health": "Estado del hardware",
     "time_sync": "Sincronización de hora",
-    "container_image_currency": "Actualización de imágenes de contenedor"
+    "container_image_currency": "Actualización de imágenes de contenedor",
+    "disk_runway": "Llenado previsto del disco"
   },
   "fields": {
     "operator": "Comparación",
@@ -722,6 +723,10 @@
       },
       "container_image_currency": {
         "minDaysBehind": "Días mínimos desactualizada"
+      },
+      "disk_runway": {
+        "withinDays": "Llenado previsto dentro de (días)",
+        "withinDaysHint": "Se comprueba una vez al día, después del pronóstico de almacenamiento nocturno. Solo pueden generar alertas los volúmenes con unas tres semanas de historial registrado y una tendencia estable."
       }
     }
   },

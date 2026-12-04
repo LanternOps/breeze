@@ -25,6 +25,8 @@ import { compositeKind } from './composite';
 import { hardwareHealthKind } from './hardwareHealth';
 import { timeSyncKind } from './timeSync';
 import { containerImageCurrencyKind } from './containerImageCurrency';
+// Disk space over time (#13090).
+import { diskRunwayKind } from './diskRunway';
 
 export type { MonitorKindSpec, MonitorCompileContext } from './types';
 export { MonitorValidationError } from './types';
@@ -65,6 +67,7 @@ export const MONITOR_KIND_SPECS: Record<MonitorKind, MonitorKindSpec<any>> = {
   hardware_health: hardwareHealthKind,
   time_sync: timeSyncKind,
   container_image_currency: containerImageCurrencyKind,
+  disk_runway: diskRunwayKind,
 };
 
 export function getMonitorKindSpec(kind: string): MonitorKindSpec {

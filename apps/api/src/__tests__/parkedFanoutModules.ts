@@ -28,6 +28,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   // --- workers and schedulers ---------------------------------------------
   'jobs/alertWorker.ts': { guards: 2, reason: 'scheduled alert rule evaluation over orgs and devices' },
   'services/monitors/networkCheckAlertSweep.ts': { guards: 2, reason: 'network-check alert sweep org enumeration' },
+  'services/monitors/diskRunway/orgSweep.ts': { guards: 2, reason: 'disk runway nightly alert sweep (#13090): org eligibility leaves Quick Support and the holding org out, and candidate devices exclude parked and ephemeral devices' },
   'jobs/monitorWorker.ts': { guards: 1, reason: 'partner-wide network monitor org fan-out' },
   'jobs/monitorScriptWorker.ts': { guards: 2, reason: 'partner-wide script monitor org and device fan-out' },
   'jobs/automationWorker.ts': { guards: 2, reason: 'automation assignment devices and event triggers' },
