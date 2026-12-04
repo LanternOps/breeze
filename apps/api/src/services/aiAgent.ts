@@ -20,6 +20,7 @@ import type { ActiveSession } from './streamingSessionManager';
 import type { ToolExposure } from './aiModels/toolExposure';
 import { escapeLike } from '../utils/sql';
 import { getActiveDeviceContext } from './brainDeviceContext';
+import { olderDeviceNotesLine } from './deviceNoteBounds';
 import { resolveEntityForCaller, resolveEntityRef, isResolveFailure } from './wisp/entityRefs';
 import { ceilingAdmitsTool, type GrantCeiling } from './wisp/grantAuthority';
 import {
@@ -1390,7 +1391,7 @@ export async function buildSystemPrompt(
         // a failed check we simply skip loading rather than throwing.
         try {
           if (await canLoadDeviceContext(pageContext.id, auth)) {
-            const context = await getActiveDeviceContext(pageContext.id, auth);
+            const { entries: context, olderCount } = await getActiveDeviceContext(pageContext.id, auth);
             if (context.length > 0) {
               // Device memory is persisted untrusted text/JSON. Render it inside
               // a delimited untrusted-data block so it is treated as data, not
@@ -1405,6 +1406,10 @@ export async function buildSystemPrompt(
                   `- [${sanitizeUntrustedText(c.contextType, 40, memoryFlags).toUpperCase()}] ${sanitizeUntrustedText(c.summary, UNTRUSTED_FIELD_MAX_LENGTH, memoryFlags)}${detail}`
                 );
               }
+              // The reader returns the newest notes; say how many older ones it
+              // left out (#11986). A number computed here, never note text.
+              const olderLine = olderDeviceNotesLine(olderCount);
+              if (olderLine) lines.push(olderLine);
               const memoryBlock = wrapUntrustedData('device_memory', lines.join('\n'), memoryFlags);
               if (memoryFlags.length > 0) {
                 // Same rationale as the page-context flags above: the content is

@@ -73,7 +73,7 @@ import {
   createDeviceContext,
   resolveDeviceContext,
 } from './brainDeviceContext';
-import { unattendedNoteContentError, unattendedNoteExpiryDays } from './deviceNoteBounds';
+import { olderDeviceNotesLine, unattendedNoteContentError, unattendedNoteExpiryDays } from './deviceNoteBounds';
 import { noteWriteCardFreeExpiryDays } from './aiNoteWrites';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { DEVICE_HARDWARE_READ_COLUMNS } from './deviceHardwareColumns';
@@ -684,7 +684,7 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
       const access = await verifyDeviceAccess(deviceId, auth);
       if ('error' in access) return JSON.stringify({ error: access.error });
 
-      const results = includeResolved
+      const { entries: results, olderCount } = includeResolved
         ? await getAllDeviceContext(deviceId, auth)
         : await getActiveDeviceContext(deviceId, auth);
 
@@ -717,6 +717,10 @@ export function registerDeviceTools(aiTools: Map<string, AiTool>): void {
         return output;
       });
 
+      // The reader returns the newest notes; say how many older ones it left
+      // out (#11986). A number computed here, never note text.
+      const olderLine = olderDeviceNotesLine(olderCount);
+      if (olderLine) formatted.push(olderLine);
       const block = wrapUntrustedData('device_memory', formatted.join('\n\n---\n\n'), memoryFlags);
       if (memoryFlags.length > 0) {
         console.warn(
