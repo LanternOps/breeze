@@ -20,7 +20,7 @@ import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { actionIntents, aiAgentRuns, aiAgents, ticketComments, tickets } from '../../db/schema';
 import { buildDbAccessContext } from '../../middleware/auth';
 import { addAiTicketNote } from '../../services/ticketService';
-import { postTicketWorkFindingsNote, postTicketWorkResultNote } from '../../services/aiAgents/ticketWorkNotes';
+import { postTicketWorkFindingsNote, postTicketWorkResultNote, postTicketWorkResultNoteForRun } from '../../services/aiAgents/ticketWorkNotes';
 import { resolveTicketWorkAdmission } from '../../services/aiAgents/ticketWorkAdmission';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
@@ -242,6 +242,21 @@ describe('postTicketWorkResultNote', () => {
     expect(row?.content).toContain('[denied]');
     expect(await postTicketWorkResultNote(first)).toEqual({ posted: false, reason: 'already_posted' });
     expect(await rowsOfRun(runId)).toHaveLength(1);
+  });
+
+  runDb('a card that settles while the run is still going writes nothing; the finish hook writes the note once the run ends', async () => {
+    const s = await scenario();
+    const runId = await seedRun(s, { status: 'running' });
+    const first = await seedIntent(s, runId, 'completed');
+    expect(await postTicketWorkResultNote(first)).toEqual({ posted: false, reason: 'run_in_progress' });
+    expect(await postTicketWorkResultNoteForRun(runId)).toEqual({ posted: false, reason: 'run_in_progress' });
+    // The run raises a second card before it ends; it settles too.
+    const second = await seedIntent(s, runId, 'completed');
+    await getTestDb().execute(sql`UPDATE ai_agent_runs SET status = 'awaiting_approval' WHERE id = ${runId}`);
+    expect(await postTicketWorkResultNoteForRun(runId)).toEqual({ posted: true });
+    const row = await noteOf(runId, 'result');
+    expect(row?.content.match(/\[ran\]/g)).toHaveLength(2);
+    expect(await postTicketWorkResultNote(second)).toEqual({ posted: false, reason: 'already_posted' });
   });
 
   runDb('a run whose cards all ended without running writes no result note', async () => {

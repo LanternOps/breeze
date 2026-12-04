@@ -165,6 +165,25 @@ describe('ticket_work pre-tool hook (#12387)', () => {
     expect((result as { error: string }).error).toMatch(/pinned to its device/);
   });
 
+  it('(b) a read that can span devices must name the target device', async () => {
+    const { pre } = makeHooks(makeOutcome());
+    const range = { start: '2026-12-01T00:00:00Z', end: '2026-12-02T00:00:00Z' };
+    const omitted = await pre('search_logs', { timeRange: range });
+    expect(omitted.allowed).toBe(false);
+    expect((omitted as { error: string }).error).toMatch(/search_logs must name the target device in a ticket_work run/);
+    const empty = await pre('search_logs', { timeRange: range, deviceIds: [] });
+    expect(empty.allowed).toBe(false);
+    const other = await pre('search_logs', { timeRange: range, deviceIds: [DEVICE_ID, OTHER_DEVICE_ID] });
+    expect((other as { error: string }).error).toMatch(/pinned to its device/);
+  });
+
+  it('(b) the same read naming the target device passes the pin checks', async () => {
+    const { pre } = makeHooks(makeOutcome());
+    const range = { start: '2026-12-01T00:00:00Z', end: '2026-12-02T00:00:00Z' };
+    const result = await pre('search_logs', { timeRange: range, deviceIds: [DEVICE_ID] });
+    expect((result as { error?: string }).error ?? '').not.toMatch(/must name the target device|pinned to its device/);
+  });
+
   it('(c) a Tier-2 change on the pinned device mints one device-scoped card with no ticket scope', async () => {
     expect(TOOL_TIERS.set_device_context).toBe(2);
     const outcome = makeOutcome();

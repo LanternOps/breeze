@@ -111,7 +111,7 @@ export function renderFindingsNote(input: {
 const WITHHELD_BECAUSE: Readonly<Record<TicketWorkWithheldReason, string>> = {
   device_link_untrusted: 'the device linked to this ticket changed or is no longer confirmed by a technician. Confirm the device and press Diagnose to run it again.',
   device_changed: 'the device linked to this ticket changed or is no longer confirmed by a technician. Confirm the device and press Diagnose to run it again.',
-  no_device: 'the device linked to this ticket changed or is no longer confirmed by a technician. Confirm the device and press Diagnose to run it again.',
+  no_device: 'the ticket no longer has a linked device. Link and confirm the device, then press Diagnose to run it again.',
   no_ground: 'the device linked to this ticket changed or is no longer confirmed by a technician. Confirm the device and press Diagnose to run it again.',
   device_out_of_scope: 'the linked device is now outside what the helpdesk agent may work on.',
   device_decommissioned: 'the linked device is now outside what the helpdesk agent may work on.',
@@ -256,7 +256,7 @@ export async function postTicketWorkFindingsNote(runId: string): Promise<TicketW
   return systemContext(async () => {
     const run = await loadTicketWorkRun(runId);
     if (!run || run.profile !== 'ticket_work') return { posted: false, reason: 'not_ticket_work' };
-    if (!run.ticketId || !run.deviceId) return { posted: false, reason: 'not_ticket_work' };
+    if (!run.ticketId || !run.deviceId) return { posted: false, reason: 'run_not_ticket_bound' };
     const scoped = { ...run, ticketId: run.ticketId, deviceId: run.deviceId };
 
     const check = await recheck(scoped);
@@ -285,12 +285,16 @@ export async function postTicketWorkFindingsNote(runId: string): Promise<TicketW
   });
 }
 
+/** Run statuses after which no new card can appear: the run has stopped proposing. */
+const RUN_DONE_STATUSES: ReadonlySet<string> = new Set(['awaiting_approval', 'completed', 'failed', 'cancelled', 'expired', 'skipped']);
+
 /**
- * The run's result note (purpose `result`), written when the run's last card
- * settles. Called for every final step event of any intent; a no-op unless
- * the intent is a `ticket_work` run's, no card of that run is still open, and
- * at least one ran. Idempotent: concurrent last-card events dedupe on the
- * (run, purpose) index.
+ * The run's result note (purpose `result`), written once the run has stopped
+ * (no new card can appear), its LAST card has settled and at least one ran.
+ * Called for every final step event of any intent (by intent), and from the
+ * run's finish hook (by run) for cards that settled while the run was still
+ * going. A no-op unless the run is `ticket_work`. Idempotent: concurrent
+ * callers dedupe on the (run, purpose) index.
  */
 export async function postTicketWorkResultNote(intentId: string): Promise<TicketWorkNotePost> {
   return systemContext(async () => {
@@ -302,28 +306,55 @@ export async function postTicketWorkResultNote(intentId: string): Promise<Ticket
     if (!intent?.requestingAgentRunId) return { posted: false, reason: 'not_ticket_work' };
     const run = await loadTicketWorkRun(intent.requestingAgentRunId);
     // The intent's org must be the run's: a mismatch is never this run's card.
-    if (!run || run.profile !== 'ticket_work' || run.orgId !== intent.orgId || !run.ticketId || !run.deviceId) {
-      return { posted: false, reason: 'not_ticket_work' };
-    }
-    const scoped = { ...run, ticketId: run.ticketId, deviceId: run.deviceId };
-
-    const cards = await cardsOf(run);
-    if (cards.some((c) => (OPEN_STEP_STATUSES as readonly string[]).includes(c.status))) {
-      return { posted: false, reason: 'cards_pending' };
-    }
-    if (!cards.some((c) => c.status === 'completed')) return { posted: false, reason: 'nothing_ran' };
-
-    const check = await recheck(scoped);
-    if (!check.ok) return { posted: false, reason: `admission_lost:${check.reason}` };
-
-    const content = renderResultNote({
-      deviceLabel: await deviceLabelFor(scoped),
-      steps: cards.map((c) => ({ label: c.label, status: c.status, result: c.result, errorCode: c.errorCode })),
-    });
-    const { created } = await addAiTicketNote({
-      ticketId: scoped.ticketId, runId: run.id, orgId: run.orgId, content, purpose: 'result',
-      agentName: await agentNameFor(run.agentId), agentId: run.agentId,
-    });
-    return created ? { posted: true } : { posted: false, reason: 'already_posted' };
+    if (!run || run.orgId !== intent.orgId) return { posted: false, reason: 'not_ticket_work' };
+    return resultNoteFor(run);
   });
+}
+
+/** The same, keyed on the run (the finish hook's entry). */
+export async function postTicketWorkResultNoteForRun(runId: string): Promise<TicketWorkNotePost> {
+  return systemContext(async () => {
+    const run = await loadTicketWorkRun(runId);
+    if (!run) return { posted: false, reason: 'not_ticket_work' };
+    return resultNoteFor(run);
+  });
+}
+
+async function resultNoteFor(run: TicketWorkRun): Promise<TicketWorkNotePost> {
+  if (run.profile !== 'ticket_work') return { posted: false, reason: 'not_ticket_work' };
+  if (!run.ticketId || !run.deviceId) return { posted: false, reason: 'run_not_ticket_bound' };
+  // A run still going can raise another card after this one settles; the
+  // note would then be written without it. The finish hook calls again.
+  if (!RUN_DONE_STATUSES.has(run.status)) return { posted: false, reason: 'run_in_progress' };
+  const scoped = { ...run, ticketId: run.ticketId, deviceId: run.deviceId };
+
+  const cards = await cardsOf(run);
+  if (cards.some((c) => (OPEN_STEP_STATUSES as readonly string[]).includes(c.status))) {
+    return { posted: false, reason: 'cards_pending' };
+  }
+  // Nothing ran on the device: the findings note and the cards say how each ended.
+  if (!cards.some((c) => c.status === 'completed')) return { posted: false, reason: 'nothing_ran' };
+
+  // A ticket that no longer admits the run (closed, device relinked, stage
+  // off) gets no result note (plan W04 Task 7); the cards keep their record.
+  const check = await recheck(scoped);
+  if (!check.ok) return { posted: false, reason: `admission_lost:${check.reason}` };
+
+  const content = renderResultNote({
+    deviceLabel: await deviceLabelFor(scoped),
+    steps: cards.map((c) => ({ label: c.label, status: c.status, result: c.result, errorCode: c.errorCode })),
+  });
+  const { created } = await addAiTicketNote({
+    ticketId: scoped.ticketId, runId: run.id, orgId: run.orgId, content, purpose: 'result',
+    agentName: await agentNameFor(run.agentId), agentId: run.agentId,
+  });
+  return created ? { posted: true } : { posted: false, reason: 'already_posted' };
+}
+
+/** Why a note was not posted, logged at warn when it means a bug rather than a state. */
+export function logTicketWorkNoteSkip(kind: 'findings' | 'result', key: { runId?: string; intentId?: string }, post: TicketWorkNotePost): void {
+  if (post.posted || post.reason === 'already_posted') return;
+  const unexpected = post.reason === 'run_not_ticket_bound';
+  const log = unexpected ? console.warn : console.info;
+  log(`[ticketWorkNotes] ${kind} note not posted`, { ...key, reason: post.reason });
 }

@@ -1458,6 +1458,13 @@ export function createAgentRunPreToolUse(args: {
       outcome.deniedActions.push({ tool: toolName, reason });
       return { allowed: false, error: reason };
     }
+    // A read that can span devices (an optional device filter left out) must
+    // name the run's device: the run sees only the device its ticket is linked to.
+    if (isTicketWorkProfile(run) && omitsDeviceScope(toolName, input)) {
+      const reason = `${toolName} must name the target device in a ticket_work run`;
+      outcome.deniedActions.push({ tool: toolName, reason });
+      return { allowed: false, error: `${reason}. Pass the target device's id.` };
+    }
     if (isTicketWorkProfile(run) && namesAnotherDevice(toolName, input, guardrailPolicy.deviceId ?? null)) {
       const reason = 'a ticket_work run is pinned to its device; a call naming any other device is refused';
       outcome.deniedActions.push({ tool: toolName, reason });
@@ -1767,6 +1774,24 @@ function namesAnotherDevice(toolName: string, input: Record<string, unknown>, ru
     }
   }
   return false;
+}
+
+/**
+ * #4176 W04 — true when the tool accepts a device argument (`deviceId`,
+ * `deviceIds` or its declared `deviceArgs`) and the call passes none: such a
+ * call reads across devices rather than the run's one device. A tool with no
+ * device argument (a script-library list) is not affected.
+ */
+function omitsDeviceScope(toolName: string, input: Record<string, unknown>): boolean {
+  const tool = aiTools.get(toolName);
+  if (!tool) return false;
+  const props = (tool.definition.input_schema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {};
+  const keys = ['deviceId', 'deviceIds', ...(tool.deviceArgs ?? [])].filter((k) => k in props || (tool.deviceArgs ?? []).includes(k));
+  if (keys.length === 0) return false;
+  return keys.every((k) => {
+    const v = input[k];
+    return v == null || (Array.isArray(v) && v.length === 0);
+  });
 }
 
 /** Wisp W05b — the run's assessment call lists, created on the first captured call. */
@@ -4358,12 +4383,16 @@ async function finishRun(
   // re-checked first; a refusal writes a fixed withheld note instead. Lazy,
   // like the posts above. Limit: a run the stall reaper fails, or one a person
   // stops, does not pass through here and gets no findings note.
+  // Then the result note, for cards that all settled while the run was still
+  // going (their own final-step events found it in progress).
   if (isTicketWorkProfile(ctx.run)) {
     try {
-      const { postTicketWorkFindingsNote } = await import('./ticketWorkNotes');
-      await runOutsideDbContext(() => postTicketWorkFindingsNote(ctx.run.id));
+      const { logTicketWorkNoteSkip, postTicketWorkFindingsNote, postTicketWorkResultNoteForRun } = await import('./ticketWorkNotes');
+      const runId = ctx.run.id;
+      logTicketWorkNoteSkip('findings', { runId }, await runOutsideDbContext(() => postTicketWorkFindingsNote(runId)));
+      logTicketWorkNoteSkip('result', { runId }, await runOutsideDbContext(() => postTicketWorkResultNoteForRun(runId)));
     } catch (error) {
-      console.error('[aiAgentRunLoop] ticket_work findings note failed', { runId: ctx.run.id, error });
+      console.error('[aiAgentRunLoop] ticket_work note failed', { runId: ctx.run.id, error });
       captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
         op: 'aiAgents.ticketWorkNotes.findings', runId: ctx.run.id,
       });

@@ -35,7 +35,7 @@ vi.mock('./ticketWorkLauncher', async (importOriginal) => ({
 }));
 vi.mock('../sentry', () => ({ captureException: h.captureException }));
 
-import { finalizeTicketTriage } from './runFinalizers';
+import { finalizeTicketTriage, TRIAGE_LAUNCH_FAILED_LINE } from './runFinalizers';
 import type { LoopResult, RunContext } from './runLoopTypes';
 
 const ctx = {
@@ -75,10 +75,11 @@ describe('finalizeTicketTriage → ticket_work (#4176 W04)', () => {
       { diagnosisLine: expect.stringMatching(/^No device diagnosis ran/) });
   });
 
-  it('a launch that throws never fails the triage run; the line is null', async () => {
+  it('a launch that throws never fails the triage run; the note says diagnosis did not start', async () => {
     h.launchTicketWorkRun.mockRejectedValue(new Error('boom'));
     expect(await finalizeTicketTriage(ctx, resultWith({ warranted: true, goal: 'Spooler stops' }))).toBeNull();
-    expect(h.persistTicketTriage).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), { diagnosisLine: null });
+    expect(h.persistTicketTriage).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(),
+      { diagnosisLine: TRIAGE_LAUNCH_FAILED_LINE });
     expect(h.captureException).toHaveBeenCalled();
   });
 

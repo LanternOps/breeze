@@ -636,8 +636,8 @@ export async function finalizeTicketTriage(ctx: RunContext, result: LoopResult):
  * is warranted (with a goal), launch the ticket's first ticket_work run and
  * return the note's fixed diagnosis line (null: nothing to say, e.g. the org
  * has not opted in). `undefined` when the proposal does not ask for one: the
- * note then carries no line. A launch that throws is reported and becomes a
- * null line. Outside any DB context (the launcher's admission opens its own);
+ * note then carries no line. A launch that throws is reported and becomes
+ * `TRIAGE_LAUNCH_FAILED_LINE`. Outside any DB context (the launcher's admission opens its own);
  * lazy, so the launcher graph stays off every other finalizer's import path.
  */
 async function launchDiagnosisFromTriage(
@@ -664,9 +664,12 @@ async function launchDiagnosisFromTriage(
     captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
       op: 'aiAgents.ticketWorkLauncher.triage', runId: ctx.run.id,
     });
-    return { diagnosisLine: null };
+    return { diagnosisLine: TRIAGE_LAUNCH_FAILED_LINE };
   }
 }
+
+/** Fixed text for a launch that threw: the proposal asked for diagnosis, so say it did not start. */
+export const TRIAGE_LAUNCH_FAILED_LINE = 'No device diagnosis ran this time: it could not be started. Press Diagnose to try again.';
 
 /**
  * AI-run helpdesk loop W04 (#4176) — a ticket_work run must end with its

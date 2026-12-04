@@ -606,7 +606,7 @@ vi.mock('../services/wisp/specialistResult', () => specialistResultMock);
 const settlementMock = vi.hoisted(() => ({ settleApprovalParkedRunForIntent: vi.fn(async () => false) }));
 vi.mock('../services/aiAgents/runApprovalSettlement', () => settlementMock);
 // #4176 W04: the ticket_work result note after a final step.
-const ticketWorkNotesMock = vi.hoisted(() => ({ postTicketWorkResultNote: vi.fn(async () => ({ posted: false, reason: 'not_ticket_work' })) }));
+const ticketWorkNotesMock = vi.hoisted(() => ({ postTicketWorkResultNote: vi.fn(async () => ({ posted: false, reason: 'not_ticket_work' })), logTicketWorkNoteSkip: vi.fn() }));
 vi.mock('../services/aiAgents/ticketWorkNotes', () => ticketWorkNotesMock);
 vi.mock('../services/wisp/releaseCeiling', () => ({
   checkWispCeilingForRelease: wispReleaseMock.checkWispCeilingForRelease,

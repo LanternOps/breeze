@@ -3104,14 +3104,17 @@ async function settleRunAfterFinalStep(intentId: string): Promise<void> {
  * last card is final. Every writer that finalises a step writes this outbox
  * event in the same transaction, so this runs after the step committed; a
  * no-op for every other intent and while any of the run's cards is open.
- * Best effort, never allowed to fail the job (the card already settled); the
- * note's (run, purpose) key makes a redelivered job a no-op. Lazy, like the
- * settle above.
+ * Best effort, never allowed to fail the job (the card already settled, and a
+ * retried job would re-run the requester notification): a failure is
+ * reported to Sentry, and the run's finish hook also attempts the note for
+ * cards that settled before the run ended. The note's (run, purpose) key
+ * makes any repeat a no-op. Lazy, like the settle above.
  */
 async function postTicketWorkResultAfterFinalStep(intentId: string): Promise<void> {
   try {
-    const { postTicketWorkResultNote } = await import('../services/aiAgents/ticketWorkNotes');
-    await runOutsideDbContext(() => postTicketWorkResultNote(intentId));
+    const { logTicketWorkNoteSkip, postTicketWorkResultNote } = await import('../services/aiAgents/ticketWorkNotes');
+    const post = await runOutsideDbContext(() => postTicketWorkResultNote(intentId));
+    if (post.reason !== 'not_ticket_work') logTicketWorkNoteSkip('result', { intentId }, post);
   } catch (err) {
     console.error(`[IntentReleaseWorker] ticket_work result note for intent ${intentId} failed:`, err);
     captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
