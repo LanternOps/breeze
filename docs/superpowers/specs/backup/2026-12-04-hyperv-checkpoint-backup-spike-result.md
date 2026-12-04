@@ -14,11 +14,13 @@ Every claim is labelled **verified** (seen on the lab host; command and output i
 
 **Recommendation: go with conditions.** The three facts that decide it:
 
-1. **The parents are readable and immutable (P1, P2: yes, verified).** After a checkpoint, SYSTEM opens the parent VHDX with the helper's own `os.Open`, even with a share-read-only open, reads it at full speed or throttled for 30 minutes, and its size, last-write time and SHA-256 are unchanged after 30 minutes of guest writes, on Windows with SQL Server and on Linux.
-2. **The checkpoint's own configuration plus its parent disks is a restorable export-shaped tree (Q2, verified).** Laid out as `Virtual Machines\<checkpoint id>.vmcx/.vmgs/.VMRS` and `Virtual Hard Disks\<parent>.vhdx`, it imports with today's `Import-VM -Copy -GenerateNewId` with zero incompatibilities, keeps every setting checked (including vTPM and the TPM's identity), and boots. The live configuration does not work.
+1. **The parents are readable and immutable (P1, P2: yes, verified).** After a checkpoint, SYSTEM opens the parent VHDX with the helper's own `os.Open`, and even with a share-read-only open (true of the parent disk; the live configuration files refuse that), reads it at full speed or throttled for 16 to 30 minutes, and its size, last-write time and SHA-256 are unchanged after 30 minutes of guest writes, on Windows with SQL Server and on Linux.
+2. **The checkpoint's own configuration plus its parent disks is a restorable export-shaped tree (Q2, verified).** Laid out as `Virtual Machines\<checkpoint id>.vmcx/.vmgs/.VMRS` and `Virtual Hard Disks\<parent>.vhdx`, it imports with today's `Import-VM -Copy -GenerateNewId` with zero incompatibilities, keeps every setting checked (including vTPM and the TPM's identity), and boots (for WIN-TPM the disk contents were not part of the test; see Q2). The live configuration does not work.
 3. **The checkpoint's differencing disk grows to the guest's working set within minutes, and at the guest's write rate for new data (Q3, verified, nested).** It sits next to the parent, not in `SnapshotFileLocation`. Deleting the checkpoint merges a 3 to 7.7 GiB AVHDX in 6 to 32 seconds with the VM running (nested), with guest write stalls of up to 5 seconds. The free-space risk moves to the VM's own volume and needs the W01 guard there, with "delete the checkpoint" as the abort.
 
-The conditions: use `ProductionOnly` (never `Production`, which silently falls back to a standard checkpoint), take the parents from the checkpoint object, refuse pass-through disks up front, and treat shared VHDX, VHD Sets, Replica and cross-host vTPM as not established.
+The conditions: use `ProductionOnly` (never `Production`, which silently falls back to a standard checkpoint), take the parents from the checkpoint object, and refuse pass-through disks, shared VHDX, VHD Sets and Replica VMs up front; cross-host vTPM restore is not established.
+
+Terms: P1/P2 and Q1 to Q4 are the brief's preconditions and questions; "the W01 guard" is the live free-space guard of spec Part 1 (`agent/cmd/breeze-backup/exec_hyperv_guard.go`); AVHDX is the checkpoint's differencing disk; RCT is Hyper-V resilient change tracking; QD1 is a queue depth of one.
 
 ## Environment
 
@@ -44,7 +46,7 @@ Lab constraints that shaped the runs (verified): the Windows evaluation image's 
 | Check | Result | Label | Evidence |
 |---|---|---|---|
 | P1. SYSTEM can open the parent while the VM runs | Yes. Go `os.Open` and a strict share-read-only `CreateFile` both succeed: after the checkpoint nothing holds the parent open for writing | verified (LNX, WIN light, WIN medium, WIN heavy) | A.2 |
-| P1. Read throughput | 135 to 481 MB/s unthrottled (nested); exactly 6.25 MB/s when throttled, for 16 minutes (LNX, whole 5.98 GB file) and 30 minutes (WIN, 11.25 GB of 20.3 GB, stopped by time limit) | verified, nested | A.2 |
+| P1. Read throughput | 135 to 481 MB/s unthrottled (nested; 481 MB/s with the VM Off); exactly 6.25 MB/s when throttled, for 16 minutes (LNX, whole 5.98 GB file) and 30 minutes (WIN, 11.25 GB of 20.3 GB, stopped by time limit) | verified, nested | A.2 |
 | P1. Size and last-write time unchanged across the read | Yes, every read. The parent's last-write time is set at the moment of the checkpoint (17:16:48.7 for a 17:16:52 checkpoint; 17:53:31.8 for 17:53:33; 19:17:46.9 for 19:17:48), so the upload's "unchanged" baseline must be taken after the checkpoint completes | verified | A.2 |
 | P2. Parent hash equal before and after 30 minutes of guest writes | Yes. LNX: same SHA-256 at T+0, T+26.6 and T+30.7 min under 2 MB/s random writes. WIN medium: same at T+0 and T+30 under 20 MB/s random writes. WIN heavy: same at T+0 and T+30 under a 4 GiB append and 100 MB/s sequential rewrites plus SQL updates. WIN light (SQL + 2 MB/s): same at T+0 and T+30, but the guest was shut down by the evaluation timer at T+26.6 | verified | A.3 |
 
@@ -66,9 +68,9 @@ Neither precondition is a "no", so the spike continued.
 
 **Linux and applications (inferred):** the Linux daemon freezes file systems; it does not quiesce applications such as a database unless they are given freeze hooks. Linux results are file-system-consistent, not application-consistent.
 
-**Side finding (verified):** today's `hyperv_export` "application" mode is a plain `Export-VM` of the running VM. Its export held a 646 MB `.VMRS`, and the restored VM came back in the **Saved** state. Today's export therefore captures memory (`Export-VM`'s default `-CaptureLiveState CaptureSavedState`, inferred from Microsoft's cmdlet documentation) rather than a guest-VSS-consistent disk. A `ProductionOnly` checkpoint is a stronger consistency guarantee than today's path.
+**Side finding (verified):** today's `hyperv_export` "application" mode is a plain `Export-VM` of the running VM. Its export held a 646 MB `.VMRS`, and the restored VM came back in the **Saved** state. Today's export therefore captures memory (`Export-VM`'s default `-CaptureLiveState CaptureSavedState`, inferred from Microsoft's cmdlet documentation) rather than a guest-VSS-consistent disk. A `ProductionOnly` checkpoint is a stronger consistency guarantee than today's path. The code comment at `agent/internal/backup/hyperv/backup.go:30-31` ("Uses Hyper-V VSS integration") is therefore misleading; correcting it is a follow-up outside this docs PR.
 
-**Implication for the design:** ask for `ProductionOnly`. On refusal, fail with a message naming the cause (guest VSS requestor or Linux daemon missing), or, only when the policy allows it, retry as an explicitly crash-consistent backup and record that in the manifest. Never use `Production`: its fallback is silent and leaves a memory-state file the backup would not use. Read `IsSaved` from the checkpoint's setting data to confirm what was taken. SQL Server recovered cleanly from the crash-consistent image too, which is SQL's design and not a property other applications share (inferred).
+**Implication for the design:** ask for `ProductionOnly`. On refusal, fail with a message naming the cause (guest VSS requestor or Linux daemon missing), or, only when the policy allows it, retry as an explicitly crash-consistent backup and record that in the manifest. Never use `Production`: its fallback is silent and leaves a memory-state file the backup would not use. Read `IsSaved` from the checkpoint's setting data to confirm what was taken. The crash-consistent route, where allowed, means asking for a `Standard` checkpoint deliberately, recording it as crash-consistent in the manifest, and not uploading its memory `.VMRS`; it was not exercised as a backup here. SQL Server recovered cleanly from the crash-consistent image too, which is SQL's design and not a property other applications share (inferred).
 
 ## Q2 Restore
 
@@ -76,7 +78,7 @@ Neither precondition is a "no", so the spike continued.
 
 | Path | Works | Settings lost | Agent steps | Space at restore |
 |---|---|---|---|---|
-| A. Export-shaped tree from the checkpoint's configuration + parent disks | yes (LNX in 32.6 s incl. 7.7 GB copy; WIN-TPM in 5.8 s), 0 incompatibilities, boots | none of those checked: memory, processors, NIC switch and static MAC, Secure Boot template, enabled integration services, checkpoint type, automatic checkpoints off, vTPM with its key protector and the same TPM endorsement key | download into `Virtual Machines\` and `Virtual Hard Disks\`; then today's import. `Compare-VM` found the disks in the tree's `Virtual Hard Disks` folder even with the original parent missing, without `-VhdSourcePath` | the VM's disks once in the download tree plus once in the import destination (today's import is `-Copy`), as today |
+| A. Export-shaped tree from the checkpoint's configuration + parent disks | yes (LNX in 32.6 s incl. 7.7 GB copy; WIN-TPM in 5.8 s), 0 incompatibilities, boots. WIN-TPM's disk was hard-linked and had been updated by the checkpoint merge, so that run tests configuration and vTPM, not disk contents | none of those checked: memory, processors, NIC switch and static MAC, Secure Boot template, enabled integration services, checkpoint type, automatic checkpoints off, vTPM with its key protector and the same TPM endorsement key | download into `Virtual Machines\` and `Virtual Hard Disks\`; then today's import. `Compare-VM` found the disks in the tree's `Virtual Hard Disks` folder even with the original parent missing, without `-VhdSourcePath` | the VM's disks once in the download tree plus once in the import destination (today's import is `-Copy`), as today |
 | A2. Same tree from the live configuration (`Virtual Machines\<vm id>.vmcx`) | no. `Compare-VM` fails: "failed to copy file … `<vm id>.VMRS` … cannot find the file" | n/a | n/a | n/a |
 | B. `New-VM` + attach disks (today's `vmcreate.go` path) | Windows yes (inferred, it is today's bare-metal path); **Linux no**: `vmcreate` hard-codes Secure Boot with the `MicrosoftWindows` template and the Ubuntu guest did not boot (heartbeat `NoContact` after 150 s); with `MicrosoftUEFICertificateAuthority` the same disk booted | NIC (none, or a switch with a new MAC), every disk but the one given, Secure Boot template, vTPM, integration services settings, checkpoint type, VM ID | create, attach, set firmware | the VM's disks once (no copy needed) |
 
@@ -95,23 +97,23 @@ Details, each verified unless marked:
 
 ## Q3 Checkpoint growth
 
-**Answer (verified, nested):** the AVHDX is created **in the same folder as the parent VHDX**, not in `SnapshotFileLocation` (with `SnapshotFileLocation` moved to C:, the AVHDX still appeared on D: next to `WIN.vhdx`; only the checkpoint's `.vmcx`, `.vmgs` and `.VMRS` went to C:). It grows in whole 2 MiB blocks (the AVHDX's `BlockSize`; the Linux parent VHDX uses 16 MiB). So its size is the number of distinct 2 MiB regions the guest writes during the backup window, not the volume of writes. Overwrite workloads reach their working set within one or two minutes at any write rate and then barely grow; new data grows the AVHDX at the guest's write rate.
+**Answer (verified, nested):** the AVHDX is created **in the same folder as the parent VHDX**, not in `SnapshotFileLocation` (with `SnapshotFileLocation` moved to C:, the AVHDX still appeared on D: next to `WIN.vhdx`; only the checkpoint's `.vmcx`, `.vmgs` and `.VMRS` went to C:). It grows in whole 2 MiB blocks (the AVHDX's `BlockSize`; the Linux parent VHDX uses 16 MiB). So its size tracks the number of distinct 2 MiB regions the guest writes during the backup window, not the volume of writes (inferred from the block size and the curves). A pure overwrite of a fixed file reached its working set within one to two minutes and then barely grew; with SQL updates added it kept growing for about 9 minutes (WIN light); new data grew the AVHDX at the guest's write rate (WIN heavy).
 
 | Run (the brief's 4-hour upload scaled to a 30-minute throttled read) | Guest write load | AVHDX after 1 to 2 min | AVHDX at 30 min | Merge (VM running unless noted) | Guest write latency during merge |
 |---|---|---|---|---|---|
-| LNX light | 2 MB/s random 8 KiB over a 3 GiB file | 3.07 GiB at 1.5 min | 3.10 GiB | 3.10 GiB in 6 to 11 s (VMMS 19070 to 19080: 6 s) | 10-s window: 1.1 MB/s instead of 2, p99 48.8 ms, max 346 ms (baseline p99 7 to 12 ms, max up to 173 ms) |
+| LNX light | 2 MB/s random 8 KiB over a 3 GiB file | 3.07 GiB at 1.5 min | 3.10 GiB | 3.10 GiB in 6 to 11 s (VMMS 19070 to 19080: 6 s) | 10-s window: 1.1 MB/s instead of 2, p99 48.8 ms, max 346 ms (baseline 10-s windows: p99 7.2 to 19.2 ms, max 12 to 173 ms) |
 | WIN light | 2 MB/s random 8 KiB over a 3 GiB file + SQL updates (about 21 transactions/s of 50 rows) | 3.97 GiB at 0.8 min | 6.19 GiB from T+9 min; 6.51 GiB at the evaluation shutdown (T+26.6) | 6.51 GiB in 16.1 s, VM Off | n/a (VM Off) |
 | WIN medium | 20 MB/s random 64 KiB over a 3 GiB file (achieved 20.00 MB/s for 2,700 s; the SQL loop failed to connect, see appendix) | 3.16 GiB at 2 min | 3.47 GiB; 3.72 GiB at merge (T+33) | 3.72 GiB in 15.7 s | QD1 8 KiB probe: p99 0.88 ms, **max 5,018 ms** (one stall); 60 s before the merge: p99 1.36 ms, max 172 ms |
 | WIN heavy | 100 MB/s: append a new 4 GiB file (started T+4.75 min), then rewrite it sequentially at 100 MB/s; SQL updates (about 20 transactions/s) | 0.32 GiB before the append; **4.72 GiB 40 s into the append** (+4.4 GiB at the write rate) | 7.38 GiB from T+14; 7.41 GiB at T+30; 7.66 GiB at merge (T+32) | 7.66 GiB in 31.8 s | probe: 5.76 MB/s, p99 31.1 ms, max 1,031 ms; 60 s before: p99 15.8 ms, max 97 ms |
 
 - **Which volume:** the parent's. The W01 guard must watch the volume holding the VM's virtual disks (the AVHDX folder is the parent's folder), not the staging volume and not `SnapshotFileLocation` (verified).
-- **Would W01's floor have tripped (Q3.3):** no. The floor on the lab host's D: (150 GB) is the larger of 5 GiB and 5% = 7.5 GiB; free space never fell below about 88 GiB in any run (verified from the samplers). The runs were sized to the outer machine's spare space, so this is not evidence that the floor is never reached.
-- **Is a 2× or 3× growth bound a usable preflight rule:** no (inferred from the curves). Growth does not scale with anything the agent knows before it starts: a VM that rewrites a 50 GiB database file at 2 MB/s grows the AVHDX towards 50 GiB within the hour; a VM that appends at 100 MB/s grows 360 GiB per hour until the guest disk is full. The only hard bound is the sum of the virtual disks' sizes.
+- **Would W01's floor have tripped (Q3.3):** not exercised. The floor on the lab host's D: (150 GB) is the larger of 5 GiB and 5% = 7.5 GiB; free space never fell below 88.0 GiB in any run (sampler minimum, A.6), so the guard path was never tested. The runs were sized to the outer machine's spare space; this is not evidence that the floor is never reached.
+- **Is a 2× or 3× growth bound a usable preflight rule:** no (inferred from the curves). Growth does not scale with anything the agent knows before it starts: a VM that rewrites a 50 GiB database file at 2 MB/s grows the AVHDX towards 50 GiB within the hour; a VM that appends at 100 MB/s grows about 335 GiB per hour until the guest disk is full (both illustrations, not measured). The only hard bound is the sum of the virtual disks' sizes.
 
 **Proposed preflight and guard rule (inferred):**
 
 1. Preflight on the parent's volume: require free space of at least the W01 headroom plus an estimate of `min(sum of the VM's virtual disk sizes, recent guest write rate × expected upload time)`, the write rate read from the `Hyper-V Virtual Storage Device` counters over the minute before the checkpoint. Refuse with the numbers if not met.
-2. Live guard (W01's, every 10 s) on the parent's volume for the whole upload. On the floor: stop the upload, **delete the checkpoint** (a merge of a few GiB took seconds here), fail the job with `staging_volume_low` naming the VM's volume.
+2. Live guard (W01's, every 10 s) on the parent's volume for the whole upload. On the floor: stop the upload, **delete the checkpoint** (a merge of a few GiB took seconds here), fail the job with `staging_volume_low` naming the VM's volume. A merge into a dynamic parent can allocate new blocks in the parent on the same volume (inferred; not measured), so near the floor the abort itself can fail: record that failure and leave the checkpoint to the start-up sweep. "Seconds" holds for AVHDX files up to 7.7 GiB, nested.
 3. Always delete the checkpoint at the end, by exact name, and sweep leftover backup checkpoints at helper start-up (a crash leaves the AVHDX growing).
 
 Merge cost: 0.24 to 0.52 GiB/s nested (3.10 GiB in 6 to 11 s, 3.72 GiB in 15.7 s, 6.51 GiB in 16.1 s Off, 7.66 GiB in 31.8 s). Guest writes slow down during the merge, with stalls of 0.35 s, 1.0 s and 5.0 s seen. Real hardware will differ (not checked).
@@ -121,10 +123,10 @@ Merge cost: 0.24 to 0.52 GiB/s nested (3.10 GiB in 6 to 11 s, 3.72 GiB in 15.7 s
 | Case | Checkpoint allowed | Error / behaviour | Side effects | Required handling |
 |---|---|---|---|---|
 | Existing user checkpoints (chain of two) | yes | The backup checkpoint becomes a child of the current state. Upload must include every ancestor: the current state's AVHDX at checkpoint time, each user checkpoint's AVHDX, and the base VHDX. Deleting the backup checkpoint by exact name (the filter `buildCheckpointScript` uses) merged only its own AVHDX; `user-A` and `user-B` and their disks were untouched (verified) | Restores the current state only (inferred: user checkpoints' configurations are not uploaded); needs every ancestor or a merge after download | Walk the chain from the checkpoint object, upload all ancestors; warn on long chains |
-| Race after `Checkpoint-VM` | n/a | `Checkpoint-VM` returned after about 1 s, but the VM's reported disk switched to the new AVHDX about 3.6 s later in all three tries, and once the checkpoint was not yet listed. Reading the chain from the live drive in that window gave a wrong upload set (it missed one AVHDX) (verified) | none | Take the parents from `Get-VMSnapshot \| Get-VMHardDiskDrive` (verified to return the read-only parent), and wait until the named checkpoint is listed |
+| Race after `Checkpoint-VM` | n/a | `Checkpoint-VM` returned after about 1 s, but the VM's reported disk had not switched to the new AVHDX at that moment in all three tries (it had by the first re-check, 3.6 s later), and once the checkpoint was not yet listed. Reading the chain from the live drive in that window gave a wrong upload set: it listed two files and missed the third (verified, A.7) | none | Take the parents from `Get-VMSnapshot \| Get-VMHardDiskDrive` (verified to return the read-only parent), and wait until the named checkpoint is listed |
 | Pass-through disk | **no**, every type | "Cannot take checkpoint for '<vm>' because one or more pass-through disks are attached." (verified) | none | Refuse up front when any `Get-VMHardDiskDrive` has a `DiskNumber`; today's export cannot include a pass-through disk either (inferred) |
-| Shared VHDX (`-SupportPersistentReservations`) and VHD Set (`.vhds`) | not established | Attaching either on standalone (non-cluster) storage is refused: "The storage where the virtual hard disk is located does not support virtual hard disk sharing." (verified). Checkpoint behaviour needs a cluster shared volume or a scale-out file server | n/a | Refuse VMs with shared disks until tested on a cluster; not checked |
-| Hyper-V Replica | not checked | Needs a second Hyper-V host (a Replica server is a different host; inferred from the Replica design) | n/a | Not established; until checked, refuse on replica VMs (`ReplicationMode` = Replica) and warn on primaries |
+| Shared VHDX (`-SupportPersistentReservations`) and VHD Set (`.vhds`) | not established | Attaching either on standalone (non-cluster) storage is refused: "The storage where the virtual hard disk is located does not support virtual hard disk sharing." (verified). Checkpoint behaviour needs a cluster shared volume or a scale-out file server | n/a | Refuse VMs with a shared VHDX or VHD Set attached until tested on a cluster |
+| Hyper-V Replica | not checked | Needs a second Hyper-V host (a Replica server is a different host; inferred from the Replica design) | n/a | Not established; until checked, refuse VMs whose `ReplicationMode` is Primary or Replica |
 | Shared parent (gold image) | yes | WIN-TPM's checkpoint disk is its own differencing VHDX; its parent is the shared base. `Get-VHD`'s `DiskIdentifier` is the same for every file of a chain (seen on a four-file chain), so it is not a per-file identity. Restore of the child alone points back at the original base path (verified) | none | Key de-duplication on the parent file's content hash (the upload already computes SHA-256), plus path and size as a hint; restore must place or re-parent the shared base |
 
 ## Recommendation
@@ -138,7 +140,7 @@ Conditions:
 3. The "unchanged during the read" baseline is taken after the checkpoint is listed and the disk switch is visible.
 4. The W01 guard watches the parent's volume, with "delete the checkpoint" as the abort; a preflight based on recent write rate; a start-up sweep of leftover backup checkpoints.
 5. Restore = download into an export-shaped tree, re-parent chains, then today's `Import-VM -Copy -GenerateNewId` with `-VhdSourcePath`.
-6. Refuse up front: pass-through disks, shared VHDX and VHD Sets, Replica VMs (until tested). Linux guests without `hv_vss_daemon` take the crash-consistent path or are refused.
+6. Refuse up front (shipped behaviour until lab certification relaxes it): pass-through disks, VMs with a shared VHDX or VHD Set, VMs whose `ReplicationMode` is Primary or Replica. Linux guests without `hv_vss_daemon` take the crash-consistent path or are refused.
 7. `hyperv_export` snapshots keep today's restore path; the checkpoint layout gets a new `backupKind`.
 
 Open risks:
@@ -212,6 +214,7 @@ WIN light T0 (checkpoint 17:53:33): strict=ok bytes=20338180096 seconds=93.7 MBp
 WIN light upload 17:55:52 to 18:25:52: readErr="stopped at max-seconds (partial read)" bytes=11250171904 MBps=6.25 mtimeBefore=mtimeAfter=17:53:31.8452907Z
 WIN medium T0 (checkpoint 18:31:40): strict=ok bytes=21244149760 seconds=103.0 MBps=206.3 sha256=95f0e3c539d1bf9f615607caf111857f21f642a72b23f5216d7ad5f95ef041f8 unchanged=true
 WIN medium upload 18:33:39 to 19:03:39: partial by time limit, bytes=11250171904 MBps=6.25 mtimeBefore=mtimeAfter=18:31:38.7514641Z
+WIN light T+30 (VM Off after the evaluation shutdown): bytes=20338180096 seconds=42.2 MBps=481.5 sha256=a687594b... unchanged=true
 WIN heavy T0 (checkpoint 19:17:48): strict=ok bytes=21244149760 MBps=470.8 sha256=c36c639b3fe53465536f954148ced1b73ec7f073fdc71b3d842f73cc0e7333a5 unchanged=true
 WIN heavy upload 19:18:46 to 19:48:47: partial by time limit, bytes=11250171904 MBps=6.25 mtimeBefore=mtimeAfter=19:17:46.9518429Z
 ```
@@ -245,6 +248,8 @@ Checkpoint calls (`inner-cp.ps1`, below) and the checkpoint's setting data:
 WIN  ProductionOnly idle:            Checkpoint-VM ok in 4.2s   IsSaved=False  Snapshots\<id>.VMRS 45092
 WIN  ProductionOnly SQL+2 MB/s:      Checkpoint-VM ok in 6.9s   IsSaved=False  .VMRS 45092
 WIN  ProductionOnly 20 MB/s:         Checkpoint-VM ok in 7.6s   IsSaved=False
+WIN  ProductionOnly heavy (19:17:48): Checkpoint-VM ok in 6.7s
+WIN  vmicvss stopped, Production (19:53:24): ok in 3.9s IsSaved=True .VMRS 749342720
 WIN  vmicvss stopped, ProductionOnly: FAILED after 0s: Production checkpoints cannot be created for 'WIN'.
 WIN  vmicvss stopped, Production:     ok in 4.9s  IsSaved=True   .VMRS 814788608
 LNX  no daemon, Production:           ok in 4.8s / 3.0s  SnapshotType=Standard IsSaved=True .VMRS 578301952
@@ -352,6 +357,8 @@ WIN medium: T+2.0 3.16 | T+4.1 3.25 | T+8.1 3.35 | T+10.1 3.41 | T+14.2 3.44 | T
 WIN heavy : T+0.3 0.19 | T+1.4 0.29 | T+3.4 0.32 | append starts T+4.75 | T+4.9 1.16 | T+5.4 4.72 | T+5.9 5.32 | T+6.4 5.54 | T+7.9 5.94 | T+9.9 6.47 | T+11.9 7.10 | T+13.9 to T+28.1 7.38 | T+30.1 7.41 | T+32.1 7.66 | merged at T+32.6
 ```
 
+Lowest free space on the lab host's D: seen by the samplers during the runs: 88.0 GiB (WIN light/medium sampler, 18:34).
+
 Merges (`inner-cp.ps1 -Action remove`):
 
 ```
@@ -364,7 +371,9 @@ WIN heavy : avhdx 8225030144 B; merge complete in 31.8s (VM running)
 Guest latency around merges:
 
 ```
-LNX light, loadgen 10-s windows (MBps, p50, p99, max ms):
+LNX light, loadgen 10-s windows (MBps, p50, p99, max ms), baseline examples:
+  17:21:28 1.83 3.79 19.23 70.9 | 17:24:28 2.03 3.66 9.37 109.46 | 17:47:18 1.84 3.78 9.71 172.93 | 17:47:38 1.90 3.81 12.36 61.99
+  around the merge:
   17:47:58 2.19 3.52 7.6 12.26 | 17:48:08 2.04 3.65 9.9 37.41 | 17:48:18 1.10 3.69 48.82 345.96   (merge 17:48:12 to 17:48:18)
 WIN medium, diskspd QD1 8 KiB random write probe, 45 s (total MB/s; p50 / p90 / p99 / max ms):
   before checkpoint 18:30:39: 26.72 MB/s; 0.235 / 0.347 / 1.003 / 46.725
@@ -382,6 +391,9 @@ Run notes (verified, from the guest logs): the SQL update loop ran in the light 
 
 ```
 user checkpoints: user-A (Standard) -> user-B (Standard) -> breeze-backup-q41 (ProductionOnly)
+  chain read from the live drive right after Checkpoint-VM returned (before the switch):
+    upload set (read-only parents of the current AVHDX): LNX-IS_C98D...avhdx LNX-IS.vhdx
+  the actual parents once the checkpoint was visible: LNX-IS_B083...avhdx <- LNX-IS_C98D...avhdx <- LNX-IS.vhdx
   chain: LNX-IS_A7BB...avhdx [1,092MB] <- LNX-IS_B083...avhdx [1,111MB] <- LNX-IS_C98D...avhdx [1,035MB] <- LNX-IS.vhdx [7,336MB]
   Get-VHD DiskIdentifier: 9CFD883F-B7D5-854B-9F1A-99C18123C2E0 for all four files
   exact-name matches: 1; after delete, snapshots: user-A(parent=), user-B(parent=user-A)
@@ -397,6 +409,8 @@ shared VHDX and VHD Set on the lab host's NTFS D: (Add-VMHardDiskDrive -SupportP
 ```
 
 ### A.8 Throwaway scripts
+
+The scripts lived in a gitignored working folder and are not in the repo. The reader skeleton and the checkpoint scripts are shown below; the rest are described precisely enough to re-derive.
 
 The spike reader (Go; built with `GOOS=windows`):
 
