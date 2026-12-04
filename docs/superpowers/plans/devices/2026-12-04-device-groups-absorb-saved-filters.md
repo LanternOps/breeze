@@ -1,5 +1,5 @@
 ---
-tracking_issue:
+tracking_issue: LanternOps/breeze#13184
 ---
 
 # Device Groups Absorb Saved Filters — Implementation Plan
@@ -10,7 +10,7 @@ tracking_issue:
 
 **Goal:** The device group becomes the one saved set of devices: saved filters convert into dynamic
 groups, the Devices list saves and opens groups, pickers take a group by reference, and partner-wide
-groups become targets for partner-wide automations and fleet-scope script runs and deployments.
+groups become targets for partner-wide automations and fleet-scope script runs. Fleet-scope software deployments moved to #13183 (Q3).
 
 **Architecture:** Freshness work lands first (status transitions and time-relative rules re-evaluate
 stored membership; org groups report an evaluated time and can be refreshed), then a measured
@@ -87,7 +87,7 @@ Inputs the spec implies that no happy-path test reaches. Each has a test in the 
 | W3c | Pickers by reference, Alerts list, settings redirect, retire saved-filter web code and keys | 1 | W3b | merged; no web caller of `/filters` CRUD except the legacy menu section |
 | W4 | Partner groups as targets of partner-wide automations | 1 | — | integration fan-out test green |
 | W5a | Partner groups for fleet-scope script runs | 1 | W4 | integration test green |
-| W5b | Partner groups for fleet-scope software deployments | 1 | W5a, owner answer Q3 | integration test green |
+| ~~W5b~~ | Moved out of this feature to #13183 (owner answer Q3 b) | — | — | — |
 | W6a | Next release: conversion default `enforce`; upgrade note | 1 | W2a, W3c released | release cut |
 | W6b | Release after W6a: drop `saved_filters`, shim, registries, legacy menu section, dry-run CLI | 1 | W6a released | Integration Tests green (cascade and export suites) |
 
@@ -105,7 +105,7 @@ body `Closes #<sub-issue#>`. GitHub state is the source of truth, not this table
    and the owner reading the dry-run counts (rulings 2, 10, 11). Before switch-on nothing is converted
    and the pre-W3 web keeps working unchanged.
 4. **W2b is independent** and may merge any time after the plan is approved.
-5. **W4 → W5a → W5b** run beside W2/W3; they share no files with them except `DeviceTargetSelector`
+5. **W4 → W5a** run beside W2/W3; they share no files with them except `DeviceTargetSelector`
    (W3c edits the saved-filter block, W4 the group list fetch). Whichever lands second rebases.
 6. A stacked PR (base ≠ main) runs no CI: `gh workflow run CI --ref <branch>`.
 7. `pnpm test` runs neither the RLS coverage nor the integration suites. Waves that touch a tenant
@@ -132,7 +132,7 @@ migration must not sort after ours; the pre-push hook checks this):
 
 - W1a: `2027-02-04-100000-device-groups-description-created-by.sql`
 - W2a: `2027-02-04-110000-saved-filters-converted-at.sql`
-- W5b: `2027-02-04-120000-software-deployments-request-id.sql` (only if Q3 keeps W5b)
+- ~~W5b~~: no slot; moved to #13183 (Q3 b)
 - W6b: `<date after the newest>-drop-saved-filters.sql`
 
 Rules for every file: idempotent (`ADD COLUMN IF NOT EXISTS`, `DROP TABLE IF EXISTS`, guarded `DO
@@ -541,7 +541,8 @@ changes in the web.
 - [ ] Query per region, read-only after `set_config('breeze.scope','system',true)`:
   `SELECT count(*) FROM flows WHERE definition->'steps' @> '[{"tool":"manage_saved_filters"}]'`, and the
   same on `flow_versions.definition` (`db/schema/flows.ts:36,44`; `db/schema/flowRuns.ts:69,81`).
-  Non-zero counts block the merge until the owner decides (Q4 if it happens).
+  Non-zero counts mean rewriting those steps to `manage_groups` in a migration in this PR (owner
+  answer Q4 a).
 
 ### Task 2: Remove the tool
 
@@ -609,7 +610,7 @@ EmptyState; hand-written overlays removed: 1, added: 0).
 (`DeviceFilterToolbar.test.tsx:28-29`, `DeviceFilterToolbar.customFields.test.tsx:50`);
 `no-silent-mutations.test.ts:76` (swap entry); locales (`devices.json:3846-3865`).
 
-- [ ] Task 1 — Red `DeviceGroupMenu.test.tsx`:
+- [ ] Task 1 — Red `DeviceGroupMenu.test.tsx` (the menu button is labelled "Groups", owner answer Q2):
   - lists groups from `/device-groups?ownerScope=all` with "Created by me" and "All" sections and an
     "All orgs" badge
   - choosing a group calls `onApply({ operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: id }] })`
@@ -720,7 +721,7 @@ org from stored membership. Org-owned automations keep refusing partner groups.
 
 ## W5b — Partner groups for fleet-scope software deployments
 
-**Depends on Q3.** Software deployment rows are single-org (`db/schema/software.ts:110`), so a
+**Moved out of this feature (owner answer Q3 b, 2026-12-04): tracked as #13183. Not dispatched from this plan; the text below is kept as that issue's starting point.** Software deployment rows are single-org (`db/schema/software.ts:110`), so a
 partner-group deployment creates one deployment per member org in one request.
 
 - [ ] Migration `2027-02-04-120000-software-deployments-request-id.sql`: `request_id uuid NULL` and a
@@ -762,7 +763,9 @@ Everything listed here exists only for the shim; the wave is complete when this 
 
 ---
 
-## Spec deviations (for the owner)
+## Spec deviations
+
+All eight accepted by the owner at Gate B (2026-12-04, "approve recommendations").
 
 1. **Conversion marks `saved_filters.converted_at` instead of deleting the row** (spec §4.5 step 2).
    The shim must serve a converted id from its group and keep unconverted rows editable, and a marked
@@ -780,7 +783,12 @@ Everything listed here exists only for the shim; the wave is complete when this 
    caller; W1a moves the predicate into the per-device path and deletes that function.
 8. Golden prompt g72 is re-pointed to `manage_groups` rather than deleted, keeping the pinned count.
 
-## Questions for the owner
+## Owner answers (Gate B, 2026-12-04)
+
+The owner approved every recommendation: Q1 (a), Q2 (a), Q3 (b, follow-up #13183), Q4 (a). The
+questions as asked are kept below for the record.
+
+### Questions as asked
 
 - **Q1. Self-hosted rollout.** (a) `report` in release N, `enforce` default in N+1, drop in N+2 with a
   warning count; an install that skips N+1 loses its unconverted filters. (b) Keep the conversion job

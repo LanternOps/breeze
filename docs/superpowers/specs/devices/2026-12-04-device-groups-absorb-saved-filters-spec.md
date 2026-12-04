@@ -469,6 +469,14 @@ The original text of each decision follows.
     (`groupFilterRefs.ts:76-90`). The web side has `canCreatePartnerGroup` (`partnerGroups.ts:34`) and
     `partnerGroupFilterHasRefusedField` (`partnerGroups.ts:15-19`); the server stays authoritative.
 
+### Gate B answers (plan approval, 2026-12-04)
+
+The owner approved the plan and every recommendation in it: conversion marks `converted_at` instead of
+deleting the row, and `/filters` edits keep working on unconverted rows (amending rulings 1 and 3);
+self-hosted rollout is report in release N, on by default in N+1, drop in N+2; the Devices-list menu is
+labelled **Groups**, not Views; fleet-scope software deployments to partner groups move to #13183; stored
+flows that name `manage_saved_filters` are rewritten to `manage_groups` in a migration. Tracking: #13184.
+
 ## 9. Rough wave shape
 
 - **W1** API: columns, org-group evaluation state, refresh endpoint, status and time-relative
