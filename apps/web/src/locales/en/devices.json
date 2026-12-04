@@ -1456,6 +1456,7 @@
       "webview2Outdated": "Breeze Assist is installed but the agent does not start it (since {{since}}): this device's WebView2 Runtime is older than Breeze Assist needs. Prompts use the standard Windows dialogs until the WebView2 Runtime is updated. The agent log names the version it found.",
       "crashLoop": "Breeze Assist kept closing right after it started (since {{since}}), so the agent stopped restarting it. It tries again after 6 hours, or as soon as a new Breeze Assist version is installed. The agent log has the exit codes.",
       "unmanagedInstall": "Breeze Assist on this device was not installed by Breeze (since {{since}}). Deploy is off in this device's policy, so the agent leaves this copy alone: it does not start, update or remove it. Turn deploy on to have the agent manage it.",
+      "noDesktopSession": "The agent could not find a desktop session to start Breeze Assist in for the signed-in user (since {{since}}). It tries again on every check-in. The agent log has the reason.",
       "unknown": "Breeze Assist is enabled but not installed (since {{since}})."
     },
     "assistStatus": {
@@ -1467,6 +1468,7 @@
         "webview2Outdated": "WebView2 Runtime too old",
         "crashLoop": "keeps closing",
         "unmanagedInstall": "not installed by Breeze",
+        "noDesktopSession": "no desktop session",
         "awaitingServerOffer": "not installed yet",
         "installAbandoned": "install failed",
         "unknown": "see the agent log"
@@ -1922,6 +1924,7 @@
       "webview2Outdated": "Breeze Assist is installed but not started: the device's WebView2 Runtime is too old.",
       "crashLoop": "Breeze Assist kept closing right after it started; the agent tries again after 6 hours.",
       "unmanagedInstall": "Breeze Assist was not installed by Breeze and deploy is off, so the agent leaves it alone.",
+      "noDesktopSession": "The agent could not find a desktop session to start Breeze Assist in; it tries again on every check-in.",
       "unknown": "Breeze Assist is enabled but not installed."
     },
     "controlPlaneBlockBadge": "Network filter",

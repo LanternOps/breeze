@@ -1456,6 +1456,7 @@
       "webview2Outdated": "Breeze Assist ist installiert, wird vom Agent aber nicht gestartet (seit {{since}}): Die WebView2 Runtime dieses Geräts ist älter, als Breeze Assist benötigt. Bis die WebView2 Runtime aktualisiert ist, erscheinen Abfragen als Standard-Windows-Dialoge. Das Agent-Log nennt die gefundene Version.",
       "crashLoop": "Breeze Assist wurde direkt nach dem Start immer wieder beendet (seit {{since}}), daher startet der Agent es nicht mehr neu. Er versucht es nach 6 Stunden erneut oder sobald eine neue Breeze-Assist-Version installiert ist. Die Exit-Codes stehen im Agent-Log.",
       "unmanagedInstall": "Breeze Assist wurde auf diesem Gerät nicht von Breeze installiert (seit {{since}}). In der Richtlinie dieses Geräts ist die Bereitstellung aus, daher lässt der Agent diese Installation unverändert: Er startet, aktualisiert und entfernt sie nicht. Schalten Sie die Bereitstellung ein, damit der Agent sie verwaltet.",
+      "noDesktopSession": "Der Agent hat für den angemeldeten Benutzer keine Desktopsitzung gefunden, in der er Breeze Assist starten kann (seit {{since}}). Er versucht es bei jedem Check-in erneut. Der Grund steht im Agent-Protokoll.",
       "unknown": "Breeze Assist ist aktiviert, aber nicht installiert (seit {{since}})."
     },
     "assistStatus": {
@@ -1467,6 +1468,7 @@
         "webview2Outdated": "WebView2 Runtime zu alt",
         "crashLoop": "wird immer wieder beendet",
         "unmanagedInstall": "nicht von Breeze installiert",
+        "noDesktopSession": "keine Desktopsitzung",
         "awaitingServerOffer": "noch nicht installiert",
         "installAbandoned": "Installation fehlgeschlagen",
         "unknown": "siehe Agent-Log"
@@ -1922,6 +1924,7 @@
       "webview2Outdated": "Breeze Assist ist installiert, wird aber nicht gestartet: Die WebView2 Runtime des Geräts ist zu alt.",
       "crashLoop": "Breeze Assist wurde direkt nach dem Start immer wieder beendet; der Agent versucht es nach 6 Stunden erneut.",
       "unmanagedInstall": "Breeze Assist wurde nicht von Breeze installiert und die Bereitstellung ist aus, daher lässt der Agent es unverändert.",
+      "noDesktopSession": "Der Agent hat keine Desktopsitzung gefunden, in der er Breeze Assist starten kann; er versucht es bei jedem Check-in erneut.",
       "unknown": "Breeze Assist ist aktiviert, aber nicht installiert."
     },
     "controlPlaneBlockBadge": "Netzwerkfilter",

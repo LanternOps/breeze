@@ -1456,6 +1456,7 @@
       "webview2Outdated": "Breeze Assist è installato, ma l’agente non lo avvia (dal {{since}}): il WebView2 Runtime di questo dispositivo è più vecchio di quanto Breeze Assist richieda. Le richieste usano le finestre di dialogo standard di Windows finché il WebView2 Runtime non viene aggiornato. Il log dell’agente indica la versione trovata.",
       "crashLoop": "Breeze Assist si chiudeva subito dopo l’avvio (dal {{since}}), quindi l’agente ha smesso di riavviarlo. Riproverà dopo 6 ore o non appena verrà installata una nuova versione di Breeze Assist. Il log dell’agente contiene i codici di uscita.",
       "unmanagedInstall": "Breeze Assist non è stato installato da Breeze su questo dispositivo (dal {{since}}). La distribuzione è disattivata nel criterio di questo dispositivo, quindi l’agente lascia invariata questa copia: non la avvia, non la aggiorna e non la rimuove. Attiva la distribuzione perché l’agente la gestisca.",
+      "noDesktopSession": "L’agente non ha trovato una sessione desktop in cui avviare Breeze Assist per l’utente connesso (dal {{since}}). Riprova a ogni check-in. Il motivo è nel log dell’agente.",
       "unknown": "Breeze Assist è abilitato ma non installato (dal {{since}})."
     },
     "assistStatus": {
@@ -1467,6 +1468,7 @@
         "webview2Outdated": "WebView2 Runtime troppo vecchio",
         "crashLoop": "si chiude di continuo",
         "unmanagedInstall": "non installato da Breeze",
+        "noDesktopSession": "nessuna sessione desktop",
         "awaitingServerOffer": "non ancora installato",
         "installAbandoned": "installazione non riuscita",
         "unknown": "vedi il log dell’agente"
@@ -1922,6 +1924,7 @@
       "webview2Outdated": "Breeze Assist è installato ma non viene avviato: il WebView2 Runtime del dispositivo è troppo vecchio.",
       "crashLoop": "Breeze Assist si chiudeva subito dopo l’avvio; l’agente riproverà dopo 6 ore.",
       "unmanagedInstall": "Breeze Assist non è stato installato da Breeze e la distribuzione è disattivata, quindi l’agente lo lascia invariato.",
+      "noDesktopSession": "L’agente non ha trovato una sessione desktop in cui avviare Breeze Assist; riprova a ogni check-in.",
       "unknown": "Breeze Assist è abilitato ma non installato."
     },
     "controlPlaneBlockBadge": "Filtro di rete",

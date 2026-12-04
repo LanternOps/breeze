@@ -1456,6 +1456,7 @@
       "webview2Outdated": "Breeze Assist yüklü, ancak ajan onu başlatmıyor ({{since}} tarihinden beri): bu cihazın WebView2 Runtime sürümü Breeze Assist'in ihtiyacından eski. WebView2 Runtime güncellenene kadar istemler standart Windows iletişim kutularını kullanır. Ajan günlüğü bulunan sürümü belirtir.",
       "crashLoop": "Breeze Assist başladıktan hemen sonra kapanıp durdu ({{since}} tarihinden beri), bu nedenle ajan onu yeniden başlatmayı bıraktı. 6 saat sonra veya yeni bir Breeze Assist sürümü yüklenir yüklenmez yeniden deneyecek. Çıkış kodları ajan günlüğünde yer alıyor.",
       "unmanagedInstall": "Bu cihazdaki Breeze Assist, Breeze tarafından yüklenmedi ({{since}} tarihinden beri). Bu cihazın ilkesinde dağıtım kapalı, bu nedenle ajan bu kopyaya dokunmuyor: onu başlatmıyor, güncellemiyor veya kaldırmıyor. Ajanın yönetmesi için dağıtımı açın.",
+      "noDesktopSession": "Ajan, oturum açmış kullanıcı için Breeze Assist'i başlatacak bir masaüstü oturumu bulamadı ({{since}} tarihinden beri). Her bildirimde yeniden dener. Nedeni ajan günlüğünde.",
       "unknown": "Breeze Assist etkin ancak yüklü değil ({{since}} tarihinden beri)."
     },
     "assistStatus": {
@@ -1467,6 +1468,7 @@
         "webview2Outdated": "WebView2 Runtime çok eski",
         "crashLoop": "sürekli kapanıyor",
         "unmanagedInstall": "Breeze tarafından yüklenmedi",
+        "noDesktopSession": "masaüstü oturumu yok",
         "awaitingServerOffer": "henüz yüklenmedi",
         "installAbandoned": "yükleme başarısız oldu",
         "unknown": "ajan günlüğüne bakın"
@@ -1922,6 +1924,7 @@
       "webview2Outdated": "Breeze Assist yüklü ancak başlatılmıyor: cihazın WebView2 Runtime sürümü çok eski.",
       "crashLoop": "Breeze Assist başladıktan hemen sonra kapanıp durdu; ajan 6 saat sonra yeniden deneyecek.",
       "unmanagedInstall": "Breeze Assist, Breeze tarafından yüklenmedi ve dağıtım kapalı, bu nedenle ajan ona dokunmuyor.",
+      "noDesktopSession": "Ajan, Breeze Assist'i başlatacak bir masaüstü oturumu bulamadı; her bildirimde yeniden dener.",
       "unknown": "Breeze Assist etkin ancak yüklü değil."
     },
     "controlPlaneBlockBadge": "Ağ filtresi",
