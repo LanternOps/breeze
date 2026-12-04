@@ -1242,6 +1242,10 @@
       "label": "Problema di archiviazione",
       "hint": "Breeze non è riuscito a scrivere nella destinazione del backup, oppure l’autorizzazione al caricamento è scaduta. Verifica la configurazione dell’archiviazione, le credenziali e lo spazio libero."
     },
+    "staging_volume_low": {
+      "label": "Spazio insufficiente sull’unità di staging",
+      "hint": "L’host Hyper-V ha esaurito lo spazio per la copia temporanea che crea di ogni VM prima del caricamento. Libera spazio sul volume indicato nel messaggio o sposta lo staging su un volume con più spazio (vedi la documentazione dei backup Hyper-V)."
+    },
     "agent": {
       "label": "Problema dell’agente",
       "hint": "Il componente di backup sul dispositivo si è arrestato in modo imprevisto. Aggiorna l’agente ed esegui di nuovo il backup. Se continua a succedere, controlla i log dell’agente sul dispositivo."
