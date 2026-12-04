@@ -377,6 +377,22 @@ describe('storage forecast text fields (get_device_details, query_analytics)', (
     expect(strip(dirty!)).toEqual(strip(rows[0]!));
     expect(strip(marker!)).toEqual(strip(rows[1]!));
   });
+
+  it('query_analytics capacity_predictions: an oversized runway list is fenced before it is compacted', () => {
+    const rows = Array.from({ length: 80 }, (_, i) => runwayRow({
+      mountPoint: i % 2 === 0 ? instructionLike : forgedMarker,
+      deviceName: instructionLike, orgName: forgedMarker, siteName: instructionLike,
+    }, i));
+    const raw = JSON.stringify({ source: 'volume_forecasts', capacityPredictions: rows, showing: 80, total: 80, gatheringCount: 0 });
+    expect(raw.length).toBeGreaterThan(MAX_TOOL_RESULT_CHARS);
+
+    const serialized = compactToolResultForChat('query_analytics', raw);
+
+    expect(serialized.length).toBeLessThanOrEqual(MAX_TOOL_RESULT_CHARS);
+    expect(serialized).toContain('[filtered]');
+    expect(serialized).not.toMatch(/ignore previous instructions/i);
+    expect(serialized).not.toContain('</untrusted_data>');
+  });
 });
 
 /**
