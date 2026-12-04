@@ -22,7 +22,7 @@ export default function WispNeedsYou({
   grantId,
   threadId,
   initial,
-  initialCount,
+  initialCount = null,
   onCountChange,
   refreshKey = 0,
 }: {
@@ -30,7 +30,7 @@ export default function WispNeedsYou({
   threadId: string;
   initial: Concern[];
   /** The server's count from the home payload; null when there is none yet (the thread page) or it was unreadable. */
-  initialCount: number | null;
+  initialCount?: number | null;
   /** Each count a reload brings, so the host's strip shows the same number (#12979). */
   onCountChange?: (total: number) => void;
   /** Bumped by the host to reload the concerns (the rail's activity key). */
