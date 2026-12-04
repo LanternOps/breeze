@@ -1,5 +1,5 @@
 import type { Context, MiddlewareHandler, Next } from 'hono';
-import { withDbAccessContext, withSystemDbAccessContext } from '../db';
+import { withRequestDbAccessContext, withSystemDbAccessContext } from '../db';
 import {
   computeAccessibleOrgIds,
   buildOrgAccessClosures,
@@ -196,7 +196,7 @@ export async function officeAddinTechAuthMiddleware(
   //    skip the partner's allowlist for the entire add-in surface.
   //    Its return value matters — it returns deny/error Responses as values.
   const wrapped = () =>
-    withDbAccessContext(
+    withRequestDbAccessContext(
       buildDbAccessContext({
         scope: 'partner',
         orgId: null,

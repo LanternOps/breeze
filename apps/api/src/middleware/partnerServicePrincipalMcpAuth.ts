@@ -1,7 +1,7 @@
 import type { Context, Next } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { eq } from 'drizzle-orm';
-import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../db';
+import { db, runOutsideDbContext, withRequestDbAccessContext, withSystemDbAccessContext } from '../db';
 import { partnerServicePrincipalKeys } from '../db/schema';
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
@@ -152,7 +152,7 @@ export async function partnerServicePrincipalMcpAuthMiddleware(c: Context, next:
     return;
   }
 
-  await withDbAccessContext(
+  await withRequestDbAccessContext(
     {
       scope: 'partner',
       orgId: null,

@@ -6,7 +6,7 @@ import { UNASSIGNED_POOL_ORG_TYPE } from '../services/unassignedPool/orgType';
 import {
   db,
   runOutsideDbContext,
-  withResolvedDbAccessContext,
+  withResolvedRequestDbAccessContext,
   withSystemDbAccessContext,
 } from '../db';
 import {
@@ -333,7 +333,7 @@ export async function partnerApiAuthMiddleware(c: Context, next: Next): Promise<
   }
 
   try {
-    await withResolvedDbAccessContext(async () => {
+    await withResolvedRequestDbAccessContext(async () => {
       // Hold partner discovery shared from allowlist discovery through the
       // route query. Organization visibility writers take the exclusive form,
       // so a newly-active org cannot be stamped before this request's

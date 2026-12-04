@@ -63,6 +63,7 @@ vi.mock('../db', () => {
   }
   return {
     runOutsideDbContext: vi.fn((fn) => fn()),
+    withRequestDbAccessContext: vi.fn(async (_context, fn) => fn()),
     withDbAccessContext: vi.fn(async (_context, fn) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn) => fn()),
     db: {
@@ -117,7 +118,7 @@ vi.mock('jose', async () => {
 });
 
 import { errors, importJWK, jwtVerify, type JWK } from 'jose';
-import { db, withDbAccessContext, withSystemDbAccessContext } from '../db';
+import { db, withRequestDbAccessContext, withSystemDbAccessContext } from '../db';
 import { MCP_SKIP_AMBIENT_DB_CONTEXT_KEY } from './mcpTenantToolSelfManagedContext';
 import { oauthGrants } from '../db/schema';
 import { isGrantRevoked, isJtiRevoked } from '../oauth/revocationCache';
@@ -663,7 +664,7 @@ describe('bearerTokenAuthMiddleware', () => {
     // fails for it — no broad partner-wide visibility. currentPartnerId is
     // retained so the read-only catalog branch (scripts/alert_templates/…)
     // still resolves the caller's own partner-owned rows.
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       {
         scope: 'organization',
         orgId,
@@ -984,7 +985,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
   it('sets partner-scope API key context when org_id is null and resolves the partner org allowlist (M-B1)', async () => {
     // Defense-in-depth: partner-scope tokens used to pass `accessibleOrgIds: null`
-    // to withDbAccessContext, which downstream auth.orgCondition() interprets
+    // to withRequestDbAccessContext, which downstream auth.orgCondition() interprets
     // as "system, no filter". This regression test pins the new behavior:
     // we resolve the actual partner→org list (via partner_users + organizations
     // under system DB context) and pass it through.
@@ -1021,7 +1022,7 @@ describe('bearerTokenAuthMiddleware', () => {
       createdBy: userId,
     });
     expect(c.get('apiKeyOrgId')).toBeUndefined();
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       {
         scope: 'partner',
         orgId: null,
@@ -1068,7 +1069,7 @@ describe('bearerTokenAuthMiddleware', () => {
       partnerId,
       oauthClientId: 'client-blocked-in-one-org',
     });
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: 'partner',
         accessibleOrgIds: [allowedOrg],
@@ -1104,7 +1105,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
     expect(c.get('apiKey')).toMatchObject({ oauthClientId: cimdClientId });
     expect(collectPredicateFacts(dbState.wherePredicates[2]).params).toContain(cimdClientId);
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({ scope: 'partner', accessibleOrgIds: [allowedOrg] }),
       expect.any(Function),
     );
@@ -1113,7 +1114,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
   it('passes [] (not null) for partner-scope tokens whose partner has no orgs (M-B1)', async () => {
     // Edge case: a brand-new partner with no orgs. Resolver returns []. We
-    // MUST pass [] to withDbAccessContext — passing null would be the
+    // MUST pass [] to withRequestDbAccessContext — passing null would be the
     // historical "system, no filter" shape that defeats defense-in-depth.
     dbState.rows = [
       [{ orgAccess: 'all', orgIds: null }],
@@ -1132,7 +1133,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
     await bearerTokenAuthMiddleware(c, next);
 
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: 'partner',
         accessibleOrgIds: [],
@@ -1160,7 +1161,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
     await bearerTokenAuthMiddleware(c, next);
 
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: 'partner',
         accessibleOrgIds: [],
@@ -1187,7 +1188,7 @@ describe('bearerTokenAuthMiddleware', () => {
 
     await bearerTokenAuthMiddleware(c, next);
 
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: 'partner',
         accessibleOrgIds: [],
@@ -1197,7 +1198,7 @@ describe('bearerTokenAuthMiddleware', () => {
     );
   });
 
-  it('skips the ambient withDbAccessContext wrap when the MCP tenant-tool-call flag is set (org token)', async () => {
+  it('skips the ambient withRequestDbAccessContext wrap when the MCP tenant-tool-call flag is set (org token)', async () => {
     const token = await mintToken({
       sub: userId,
       partner_id: partnerId,
@@ -1211,7 +1212,7 @@ describe('bearerTokenAuthMiddleware', () => {
     await bearerTokenAuthMiddleware(c, next);
 
     expect(next).toHaveBeenCalled();
-    expect(withDbAccessContext).not.toHaveBeenCalled();
+    expect(withRequestDbAccessContext).not.toHaveBeenCalled();
   });
 
   it('still wraps the ambient context for an ordinary org-token request (flag unset)', async () => {
@@ -1227,7 +1228,7 @@ describe('bearerTokenAuthMiddleware', () => {
     await bearerTokenAuthMiddleware(c, next);
 
     expect(next).toHaveBeenCalled();
-    expect(withDbAccessContext).toHaveBeenCalledTimes(1);
+    expect(withRequestDbAccessContext).toHaveBeenCalledTimes(1);
   });
 });
 

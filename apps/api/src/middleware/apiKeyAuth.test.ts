@@ -6,6 +6,7 @@ vi.mock('../db', () => ({
     select: vi.fn(),
     update: vi.fn()
   },
+  withRequestDbAccessContext: vi.fn(async (_context, fn) => fn()),
   withDbAccessContext: vi.fn(async (_context, fn) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn())
 }));
@@ -56,7 +57,7 @@ vi.mock('drizzle-orm', async (importOriginal) => ({
 }));
 
 import type { Context } from 'hono';
-import { db, withDbAccessContext } from '../db';
+import { db, withDbAccessContext, withRequestDbAccessContext } from '../db';
 import { getRedis, rateLimiter } from '../services';
 import { getActiveOrgTenant } from '../services/tenantStatus';
 import { authorizeHumanApiKeyCreator, authorizeServicePrincipalKey } from '../services/apiKeyAuthorization';
@@ -761,7 +762,7 @@ describe('apiKeyAuth middleware', () => {
     expect(c.get('apiKeyOrgId')).toBe('org-2');
     expect(next).toHaveBeenCalled();
     expect(whereFn).toHaveBeenCalled();
-    expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledWith(
+    expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledWith(
       {
         scope: 'organization',
         orgId: 'org-2',
@@ -812,7 +813,7 @@ describe('apiKeyAuth middleware', () => {
 
     await apiKeyAuthMiddleware(c, next);
 
-    expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledWith(
+    expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledWith(
       {
         scope: 'organization',
         orgId: 'org-3',
@@ -862,7 +863,7 @@ describe('apiKeyAuth middleware', () => {
     const next = vi.fn();
     await apiKeyAuthMiddleware(c, next);
 
-    expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledWith(
+    expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledWith(
       {
         scope: 'organization',
         orgId: 'org-4',
@@ -1228,7 +1229,7 @@ describe('apiKeyAuth middleware — MCP tenant-tool-call self-managed context', 
     } as any);
   });
 
-  it('skips the ambient withDbAccessContext wrap when the MCP tenant-tool-call flag is set', async () => {
+  it('skips the ambient withRequestDbAccessContext wrap when the MCP tenant-tool-call flag is set', async () => {
     const c = createContext({ 'X-API-Key': 'brz_valid' });
     c.set(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY, true);
     const next = vi.fn();
@@ -1236,6 +1237,8 @@ describe('apiKeyAuth middleware — MCP tenant-tool-call self-managed context', 
     await apiKeyAuthMiddleware(c, next);
 
     expect(next).toHaveBeenCalled();
+    expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+    // No ambient request transaction of either kind.
     expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
   });
 
@@ -1246,6 +1249,6 @@ describe('apiKeyAuth middleware — MCP tenant-tool-call self-managed context', 
     await apiKeyAuthMiddleware(c, next);
 
     expect(next).toHaveBeenCalled();
-    expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledTimes(1);
   });
 });
