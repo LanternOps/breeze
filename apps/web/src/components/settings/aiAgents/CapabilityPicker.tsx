@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import type { AgentCeilingDto, AgentToolCatalogDto, AiAgentKind } from '@breeze/shared';
+import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AgentCeilingDto, type AgentToolCatalogDto, type AiAgentKind } from '@breeze/shared';
 import { badgeClass } from '../../aiAgents/statusBadge';
 import { resolvedFormattingLocale } from '@/lib/i18n/format';
 import {
@@ -43,6 +43,9 @@ export interface CapabilityPickerProps {
 function idSafe(key: string): string {
   return key.replace(/[^A-Za-z0-9_-]+/g, '-');
 }
+
+/** `refused.origin` for the recommended-preset button; never a capability id (ids are snake_case). */
+const RECOMMENDED_ORIGIN = 'recommended-preset';
 
 /** Capabilities touched by `kind`'s recommended preset — these are shown first, un-collapsed. */
 function presetCapabilityIds(catalog: AgentToolCatalogDto, kind: AiAgentKind): Set<string> {
@@ -91,6 +94,22 @@ export default function CapabilityPicker({
     setExpanded(new Set(touchedIds));
   }, [touchedIds]);
   const [moreOpen, setMoreOpen] = useState(false);
+  /**
+   * The last change the cap refused (#13113), shown where it was asked for:
+   * `origin` is the capability whose header or operation was clicked, or
+   * `RECOMMENDED_ORIGIN` for the recommended-preset button. Cleared by the
+   * next change that goes through.
+   */
+  const [refused, setRefused] = useState<{ origin: string; added: number; left: number } | null>(null);
+  // A refusal describes the list as it stood when it was clicked; once the
+  // entries or the kind change from outside (a draft reset, a kind switch)
+  // its numbers are stale. A refused click never changes `entries`, so this
+  // cannot clear a refusal the moment it is shown. Keyed on the entries'
+  // CONTENT: the guided flow passes a fresh array on every render.
+  const entriesKey = entries.join('\n');
+  useEffect(() => {
+    setRefused(null);
+  }, [entriesKey, kind]);
 
   const { selected, unrecognised } = useMemo(() => entriesToSelection(entries, catalog), [entries, catalog]);
 
@@ -111,16 +130,43 @@ export default function CapabilityPicker({
    * effect is already always-on — so those are carried over verbatim on an
    * unrelated change; only the explicit Remove button drops them.
    */
-  const commit = (next: Set<string>) => {
+  const commit = (next: Set<string>, origin: string) => {
     const preserved = unrecognised.filter((u) => u.reason !== 'bare_multi_op').map((u) => u.entry);
-    onChange([...selectionToEntries(next, catalog), ...preserved]);
+    const nextEntries = [...selectionToEntries(next, catalog), ...preserved];
+    // Measured against the CURRENT selection written out the same way, not the
+    // raw `entries`: a bare multi-operation entry (`tool`) is one raw entry
+    // but one entry per operation once any change is saved, so comparing with
+    // the raw count would read that expansion as an addition and refuse an
+    // untick.
+    const baseline = selectionToEntries(selected, catalog).length + preserved.length;
+    // #13113: the API refuses a toolAllowlist longer than the cap, so a change
+    // that would GROW the list past it is refused here, before save, and says
+    // how many it would add and how much room is left. A change that keeps or
+    // shrinks the count always goes through, so an agent saved over the cap
+    // (before it existed, or by an older client) can still be opened and
+    // reduced.
+    if (nextEntries.length > AI_AGENT_TOOL_ALLOWLIST_MAX && nextEntries.length > baseline) {
+      setRefused({
+        origin,
+        added: nextEntries.length - baseline,
+        left: Math.max(0, AI_AGENT_TOOL_ALLOWLIST_MAX - baseline),
+      });
+      return;
+    }
+    setRefused(null);
+    onChange(nextEntries);
   };
+
+  const capabilityByOpKey = useMemo(
+    () => new Map(catalog.tools.flatMap((tool) => tool.operations.map((op) => [op.key, tool.capability] as const))),
+    [catalog],
+  );
 
   const toggleOperation = (key: string) => {
     const next = new Set(selected);
     if (next.has(key)) next.delete(key);
     else next.add(key);
-    commit(next);
+    commit(next, capabilityByOpKey.get(key) ?? key);
   };
 
   const mutatingOpsFor = (capabilityId: string) =>
@@ -182,7 +228,7 @@ export default function CapabilityPicker({
     } else {
       for (const op of ops) if (isWithinCeiling(op.key, ceiling)) next.add(op.key);
     }
-    commit(next);
+    commit(next, capabilityId);
   };
 
   const toggleExpanded = (capabilityId: string) => {
@@ -195,6 +241,7 @@ export default function CapabilityPicker({
   };
 
   const removeUnrecognised = (entry: string) => {
+    setRefused(null);
     onChange(entries.filter((e) => e !== entry));
   };
 
@@ -208,7 +255,7 @@ export default function CapabilityPicker({
   const applyRecommended = () => {
     const next = new Set(selected);
     for (const key of preset) if (isWithinCeiling(key, ceiling)) next.add(key);
-    commit(next);
+    commit(next, RECOMMENDED_ORIGIN);
   };
 
   const readOnlyTools = catalog.tools.filter((tool) => tool.readOnly);
@@ -261,6 +308,21 @@ export default function CapabilityPicker({
       </div>
     );
   }
+
+  const refusalNotice = (origin: string) =>
+    refused && refused.origin === origin ? (
+      <p
+        role="status"
+        className="rounded-md border border-warning-strong/50 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+        data-testid="capability-picker-allowlist-refused"
+      >
+        {t('aiAgentsPage.catalog.allowlistCapRefused', {
+          count: refused.added,
+          left: refused.left,
+          max: AI_AGENT_TOOL_ALLOWLIST_MAX,
+        })}
+      </p>
+    ) : null;
 
   const renderCapability = (capabilityId: string) => {
     const cap = catalog.capabilities.find((c) => c.id === capabilityId);
@@ -323,6 +385,7 @@ export default function CapabilityPicker({
             </span>
           </button>
         </div>
+        {refused?.origin === capabilityId && <div className="px-3 pb-2.5">{refusalNotice(capabilityId)}</div>}
         {isOpen && (
           <div className="space-y-2 border-t bg-muted/20 px-3 py-2">
             {capTools.map((tool) => {
@@ -392,6 +455,7 @@ export default function CapabilityPicker({
           >
             {presetApplied ? t('aiAgentsPage.catalog.recommendedApplied') : t('aiAgentsPage.catalog.recommendedApply')}
           </button>
+          {refused?.origin === RECOMMENDED_ORIGIN && <div className="basis-full">{refusalNotice(RECOMMENDED_ORIGIN)}</div>}
         </div>
       )}
 
@@ -447,6 +511,13 @@ export default function CapabilityPicker({
           </ul>
         </details>
       )}
+
+      <p
+        className={`text-xs font-medium ${entries.length >= AI_AGENT_TOOL_ALLOWLIST_MAX ? 'text-warning-ink' : 'text-muted-foreground'}`}
+        data-testid="capability-picker-allowlist-count"
+      >
+        {t('aiAgentsPage.catalog.allowlistCount', { selected: entries.length, max: AI_AGENT_TOOL_ALLOWLIST_MAX })}
+      </p>
 
       <ul className="divide-y rounded-lg border" data-testid="capability-picker-list">
         {primaryCapabilities.map((cap) => renderCapability(cap.id))}
