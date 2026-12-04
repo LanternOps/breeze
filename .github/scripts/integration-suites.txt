@@ -188,6 +188,7 @@ suite device sources apps/api/src/routes/agents.ts
 suite device sources apps/api/src/routes/agents/enrollment.ts
 suite device sources apps/api/src/routes/agents/helpers.ts
 suite device sources apps/api/src/routes/agents/index.ts
+suite device sources apps/api/src/routes/agents/inventory.ts
 suite device sources apps/api/src/routes/alerts.ts
 suite device sources apps/api/src/routes/partnerApi/alerts.ts
 suite device sources apps/api/src/routes/partnerApi/configuration.ts

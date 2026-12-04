@@ -1,0 +1,149 @@
+import { Fragment } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { PageBreak, PrinterUsageOrg, PrinterUsageRow } from '@breeze/shared';
+import { ResponsiveTable, DataCard, CardField } from '../../shared/ResponsiveTable';
+import { formatNumber } from '@/lib/i18n/format';
+import { formatDate } from '@/lib/dateTimeFormat';
+import { LoadingLine, printerHref } from './PrinterSuppliesTable';
+
+const DASH = '–';
+const BREAK_KEYS: Record<PageBreak['kind'], string> = {
+  reset: 'printers.usage.break.reset',
+  implausible_jump: 'printers.usage.break.implausibleJump',
+};
+
+const shortDate = (date: string) => formatDate(`${date}T00:00:00Z`, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const rowKey = (row: PrinterUsageRow) => `${row.assetId}-${row.serialNumber ?? 'none'}`;
+const num = (value: number | null) => (value === null ? DASH : formatNumber(value));
+
+/**
+ * Pages printed per printer over the period, grouped by organization. A
+ * printer that reported two serial numbers is two rows: each is a different
+ * physical device whose counter must not be differenced against the other.
+ */
+export function PrinterUsageTable({ orgs, days, loading = false }: {
+  orgs: readonly PrinterUsageOrg[];
+  days: number;
+  loading?: boolean;
+}) {
+  const { t } = useTranslation('monitoring');
+
+  // Three counts, each with its own plural forms; i18next takes one `count` per key.
+  const orgTotal = (org: PrinterUsageOrg) => [
+    t('printers.usage.orgTotal.pages', { count: org.totalPages, formatted: formatNumber(org.totalPages) }),
+    t('printers.usage.orgTotal.printers', { count: org.printerCount, formatted: formatNumber(org.printerCount) }),
+    t('printers.usage.orgTotal.replaced', { count: org.replacements, formatted: formatNumber(org.replacements) }),
+  ].join(', ');
+
+  const renderName = (row: PrinterUsageRow) => (
+    <div className="space-y-0.5">
+      <a href={printerHref(row.assetId)} className="font-medium text-foreground hover:underline">{row.name}</a>
+      {row.breaks.map((b) => (
+        <div key={`${b.kind}-${b.on}`} className="text-xs text-warning">
+          {t(/* i18n-dynamic */ BREAK_KEYS[b.kind] ?? BREAK_KEYS.implausible_jump, { date: shortDate(b.on) })}
+        </div>
+      ))}
+    </div>
+  );
+
+  const renderReplaced = (row: PrinterUsageRow) => (row.replaced.length === 0
+    ? <span className="text-muted-foreground">{DASH}</span>
+    : (
+      <div className="space-y-0.5">
+        {row.replaced.map((r) => (
+          <div key={`${r.label}-${r.on}`}>{`${r.label} (${shortDate(r.on)})`}</div>
+        ))}
+      </div>
+    ));
+
+  const renderCoverage = (row: PrinterUsageRow) => (
+    <div className="space-y-0.5">
+      <div className="tabular-nums">{t('printers.usage.coverage', { covered: row.daysCovered, days })}</div>
+      {row.partial && row.firstReadingOn && (
+        <div className="text-xs text-warning">{t('printers.usage.partial', { date: shortDate(row.firstReadingOn) })}</div>
+      )}
+    </div>
+  );
+
+  const th = 'px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground';
+  const thNum = `${th} text-right`;
+  const td = 'px-4 py-3 align-top';
+  const tdNum = `${td} text-right tabular-nums`;
+
+  return (
+    <ResponsiveTable
+      table={(
+        <table className="min-w-full divide-y text-sm">
+          <thead className="bg-muted/40">
+            <tr>
+              <th className={th}>{t('printers.columns.printer')}</th>
+              <th className={th}>{t('printers.columns.site')}</th>
+              <th className={th}>{t('printers.usage.columns.serial')}</th>
+              <th className={thNum}>{t('printers.usage.columns.startCount')}</th>
+              <th className={thNum}>{t('printers.usage.columns.endCount')}</th>
+              <th className={thNum}>{t('printers.usage.columns.pages')}</th>
+              <th className={thNum}>{t('printers.usage.columns.perDay')}</th>
+              <th className={th}>{t('printers.usage.columns.replaced')}</th>
+              <th className={th}>{t('printers.usage.columns.coverage')}</th>
+            </tr>
+          </thead>
+          {loading && (
+            <tbody>
+              <tr>
+                <td colSpan={9} className="px-4 py-8"><LoadingLine /></td>
+              </tr>
+            </tbody>
+          )}
+          {orgs.map((org) => (
+            <tbody key={org.orgId} className="divide-y" data-testid={`printers-usage-org-${org.orgId}`}>
+              <tr className="bg-muted/20">
+                <td colSpan={9} className="px-4 py-2">
+                  <span className="font-semibold">{org.orgName}</span>
+                  <span className="ml-3 text-xs text-muted-foreground">{orgTotal(org)}</span>
+                </td>
+              </tr>
+              {org.printers.map((row) => (
+                <tr key={rowKey(row)} data-testid={`printer-usage-row-${rowKey(row)}`}>
+                  <td className={td}>{renderName(row)}</td>
+                  <td className={`${td} text-muted-foreground`}>{row.siteName ?? DASH}</td>
+                  <td className={`${td} font-mono text-xs`}>{row.serialNumber ?? DASH}</td>
+                  <td className={tdNum}>{num(row.startCount)}</td>
+                  <td className={tdNum}>{num(row.endCount)}</td>
+                  <td className={`${tdNum} font-medium`}>{formatNumber(row.pages)}</td>
+                  <td className={tdNum}>{num(row.pagesPerDay)}</td>
+                  <td className={td}>{renderReplaced(row)}</td>
+                  <td className={td}>{renderCoverage(row)}</td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+      )}
+      cards={loading ? <LoadingLine /> : orgs.map((org) => (
+        <Fragment key={org.orgId}>
+          <div className="px-1 pt-2">
+            <div className="font-semibold">{org.orgName}</div>
+            <div className="text-xs text-muted-foreground">{orgTotal(org)}</div>
+          </div>
+          {org.printers.map((row) => (
+            <DataCard key={rowKey(row)}>
+              <div data-testid={`printer-usage-row-${rowKey(row)}`} className="space-y-2">
+                {renderName(row)}
+                <CardField label={t('printers.columns.site')}>{row.siteName ?? DASH}</CardField>
+                <CardField label={t('printers.usage.columns.serial')}>{row.serialNumber ?? DASH}</CardField>
+                <CardField label={t('printers.usage.columns.startCount')}>{num(row.startCount)}</CardField>
+                <CardField label={t('printers.usage.columns.endCount')}>{num(row.endCount)}</CardField>
+                <CardField label={t('printers.usage.columns.pages')}>{formatNumber(row.pages)}</CardField>
+                <CardField label={t('printers.usage.columns.perDay')}>{num(row.pagesPerDay)}</CardField>
+                <CardField label={t('printers.usage.columns.replaced')}>{renderReplaced(row)}</CardField>
+                <CardField label={t('printers.usage.columns.coverage')}>{renderCoverage(row)}</CardField>
+              </div>
+            </DataCard>
+          ))}
+        </Fragment>
+      ))}
+    />
+  );
+}
+
+export default PrinterUsageTable;

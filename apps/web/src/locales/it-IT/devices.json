@@ -3700,6 +3700,7 @@
     },
     "printer": {
       "low": "Basso",
+      "someRemaining": "Ne resta un po’",
       "supplyFallback": "Materiale di consumo {{instance}}",
       "pageCount": "Pagine totali",
       "sinceYesterday": "{{count}} da ieri",

@@ -3700,6 +3700,7 @@
     },
     "printer": {
       "low": "Low",
+      "someRemaining": "Some remaining",
       "supplyFallback": "Supply {{instance}}",
       "pageCount": "Lifetime pages",
       "sinceYesterday": "{{count}} since yesterday",

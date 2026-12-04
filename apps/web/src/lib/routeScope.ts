@@ -76,6 +76,9 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
 
   // --- org-required ---
   { pattern: /^\/discovery(\/.*)?$/, kind: 'org-required' },
+  // Printer supplies and usage (#13018) aggregate across orgs, so this one
+  // monitoring page is fleet-state; it must sit above the /monitoring catch-all.
+  { pattern: /^\/monitoring\/printers$/, kind: 'org-or-all' },
   { pattern: /^\/monitoring(\/.*)?$/, kind: 'org-required' },
   // AI operator recipe library + task list (#6171 R1b): needs one org. Exact
   // match only — /operator/tasks/:id (org-or-all, #5205 W07) is registered below.

@@ -13,6 +13,7 @@ import {
   decodeErrorState,
   supplyLevelState,
   supplyPercent,
+  type SupplyLevelState,
 } from '@breeze/shared';
 import type { Collection, CollectionOid, CollectionOidInstance, CollectionOidState } from '../types';
 
@@ -55,6 +56,8 @@ export type SupplyReading = ReadingFreshness & {
   maxCapacity: number | null;
   percent: number | null;
   unknown: boolean;
+  /** 'ok' is RFC 3805's "some remaining" (-3): a real statement with no number. */
+  levelState: SupplyLevelState;
 };
 
 /**
@@ -74,7 +77,8 @@ export function groupSupplies(collection: Collection | null): SupplyReading[] {
     const level = toInt(row.value);
     const maxCapacity = toInt(capacities.get(row.instance) ?? null);
     // Negative sentinels and non-positive capacities mean "no number to draw".
-    const unknown = supplyLevelState(level, maxCapacity) !== 'numeric';
+    const levelState = supplyLevelState(level, maxCapacity);
+    const unknown = levelState !== 'numeric';
     // A percentage depends on both the level and capacity; a stale input
     // makes the combined reading stale even if the other walk is current.
     const sources = [PRINTER_OIDS.suppliesLevel, PRINTER_OIDS.suppliesMaxCapacity,
@@ -94,6 +98,7 @@ export function groupSupplies(collection: Collection | null): SupplyReading[] {
       maxCapacity,
       percent: supplyPercent(level, maxCapacity),
       unknown,
+      levelState,
     };
   });
 }

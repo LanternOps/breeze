@@ -101,6 +101,7 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   consumers('helperScreenshotRetentionWorker', ['helperScreenshotRetention']),
   consumers('endpointMessageRetention'),
   consumers('ipHistoryRetention'),
+  consumers('deviceVolumeUsageRetention'),
   consumers('reliabilityRetention'),
   consumers('processSampleRetention'),
   consumers('deviceMetricsRetention'),

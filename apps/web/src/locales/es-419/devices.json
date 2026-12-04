@@ -3700,6 +3700,7 @@
     },
     "printer": {
       "low": "Bajo",
+      "someRemaining": "Queda algo",
       "supplyFallback": "Consumible {{instance}}",
       "pageCount": "Páginas totales",
       "sinceYesterday": "{{count}} desde ayer",
