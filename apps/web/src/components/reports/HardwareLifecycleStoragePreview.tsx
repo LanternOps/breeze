@@ -1,13 +1,12 @@
 import { useTranslation } from 'react-i18next';
 import {
-  formatPacePerMonth,
-  formatStorageBytes,
   formatStorageDay,
   storageFullDateLabel,
   type HardwareLifecycleStorageRow,
   type HardwareLifecycleStorageSection,
 } from '@breeze/shared';
 import { cn } from '@/lib/utils';
+import { formatStorage, formatStoragePace } from '@/components/devices/storage/storageSize';
 
 type Props = {
   storage: HardwareLifecycleStorageSection;
@@ -36,11 +35,11 @@ function StorageRow({ row, today }: { row: HardwareLifecycleStorageRow; today: s
         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <span>
             {t('reports.reportPreview.lifecycle.storage.inUse', {
-              used: formatStorageBytes(row.inUseBytes),
-              total: formatStorageBytes(row.totalBytes),
+              used: formatStorage(row.inUseBytes),
+              total: formatStorage(row.totalBytes),
             })}
           </span>
-          <span>{t('reports.reportPreview.lifecycle.storage.growth', { pace: formatPacePerMonth(row.paceBytesPerDay) })}</span>
+          <span>{t('reports.reportPreview.lifecycle.storage.growth', { pace: formatStoragePace(row.paceBytesPerDay) })}</span>
           {row.estimated && (
             <span
               data-testid="lifecycle-storage-estimated"

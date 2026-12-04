@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatStorageBytes, formatPacePerMonth } from './storageFormat';
-import { DAYS_PER_MONTH } from './hardwareLifecycleStorage';
+import { DAYS_PER_MONTH, formatStorageBytes, formatPacePerMonth } from './storageFormat';
 
 const GIB = 2 ** 30;
 const TIB = 2 ** 40;
@@ -56,5 +55,19 @@ describe('formatPacePerMonth', () => {
   });
   it('a pace above 1 TB a month gets two decimals', () => {
     expect(formatPacePerMonth((1.25 * TIB) / DAYS_PER_MONTH)).toBe('+1.25 TB/month');
+  });
+});
+
+describe('locale argument', () => {
+  it('defaults to en-US and follows the given BCP 47 tag', () => {
+    expect(formatStorageBytes(408.5 * GIB)).toBe('408.5 GB');
+    expect(formatStorageBytes(408.5 * GIB, 'en-US')).toBe('408.5 GB');
+    expect(formatStorageBytes(408.5 * GIB, 'de-DE')).toBe('408,5 GB');
+    expect(formatStorageBytes(1.819 * TIB, 'de-DE')).toBe('1,82 TB');
+    expect(formatStorageBytes(1023.9 * GIB, 'de-DE')).toBe('1.023,9 GB');
+    expect(formatPacePerMonth((1.25 * TIB) / DAYS_PER_MONTH, 'de-DE')).toBe('+1,25 TB/month');
+  });
+  it('an unknown tag falls back to en-US instead of throwing', () => {
+    expect(formatStorageBytes(1.5 * GIB, 'not a locale')).toBe('1.5 GB');
   });
 });

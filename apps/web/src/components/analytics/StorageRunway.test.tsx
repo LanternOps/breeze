@@ -89,7 +89,7 @@ describe('StorageRunway', () => {
     expect(rowFor(VOL_1.volumeId)).toHaveTextContent('Org A');
     expect(rowFor(VOL_1.volumeId)).toHaveTextContent('D:');
     expect(rowFor(VOL_1.volumeId)).toHaveTextContent('1.79 TB / 1.8 TB');
-    expect(rowFor(VOL_1.volumeId)).toHaveTextContent('+142.5 GB/mo');
+    expect(rowFor(VOL_1.volumeId)).toHaveTextContent('+144.6 GB/mo');
     expect(rowFor(VOL_2.volumeId)).toHaveTextContent('229.6 GB / 238 GB');
     expect(rowFor(VOL_3.volumeId)).toHaveTextContent('7.1 TB / 8 TB');
     expect(rowFor(VOL_3.volumeId)).toHaveTextContent('Org B');
@@ -102,7 +102,7 @@ describe('StorageRunway', () => {
       ...VOL_1,
       totalBytes: Math.round(1.819 * TiB),
       freeBytes: 2 ** 30,
-      paceBytesPerDay: (1.25 * TiB) / 30,
+      paceBytesPerDay: (1.25 * TiB) / 30.4375,
     };
     await renderWith({ ...fixture, data: [big] });
     const row = rowFor(VOL_1.volumeId);

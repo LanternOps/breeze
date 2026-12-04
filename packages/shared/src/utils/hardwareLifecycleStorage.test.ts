@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildStorageSection,
-  DAYS_PER_MONTH,
   FASTEST_GROWERS_CAP,
   MAX_FORECAST_LAG_DAYS,
   STORAGE_LIST_CAP,

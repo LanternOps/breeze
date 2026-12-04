@@ -6,40 +6,50 @@
  * multi-terabyte drive does not read "1.8 TB / 1.8 TB". Trailing zeros are
  * trimmed. Known limit: a drive with under about 10 GB free of several TB can
  * still print the same string for used and total.
+ *
+ * Digits follow an optional BCP 47 `locale` (default `en-US`, what the PDF
+ * uses; the web passes the console's formatting locale). Unit labels stay
+ * English.
  */
 const KIB = 1024;
 const MIB = KIB ** 2;
 const GIB = KIB ** 3;
 const TIB = KIB ** 4;
 
-/** Mirrors `DAYS_PER_MONTH` in hardwareLifecycleStorage (pinned equal by storageFormat.test.ts). */
-const PACE_DAYS_PER_MONTH = 30.4375;
+/** The month length every pace figure uses: the card, the runway list and the report. */
+export const DAYS_PER_MONTH = 30.4375;
 
-// en-US grouping and at most `decimals` places with trailing zeros dropped: the
-// same digits the web's generic formatter printed below 1 TB ("1,023.9 GB").
-const FORMATTERS = new Map<number, Intl.NumberFormat>();
-function trimmed(value: number, decimals: number): string {
-  let f = FORMATTERS.get(decimals);
+const DEFAULT_LOCALE = 'en-US';
+const FORMATTERS = new Map<string, Intl.NumberFormat>();
+
+function numberFormat(locale: string, decimals: number): Intl.NumberFormat {
+  const key = `${locale}|${decimals}`;
+  let f = FORMATTERS.get(key);
   if (!f) {
-    f = new Intl.NumberFormat('en-US', { maximumFractionDigits: decimals });
-    FORMATTERS.set(decimals, f);
+    try {
+      f = new Intl.NumberFormat(locale, { maximumFractionDigits: decimals });
+    } catch {
+      // An invalid tag must not take a page down; fall back to the default.
+      f = new Intl.NumberFormat(DEFAULT_LOCALE, { maximumFractionDigits: decimals });
+    }
+    FORMATTERS.set(key, f);
   }
-  return f.format(value);
+  return f;
 }
 
 /** "238 GB", "408.5 GB", "1.82 TB", "2 TB". Non-finite, negative and zero read "0 Bytes". */
-export function formatStorageBytes(bytes: number): string {
+export function formatStorageBytes(bytes: number, locale: string = DEFAULT_LOCALE): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 Bytes';
-  if (bytes >= TIB) return `${trimmed(bytes / TIB, 2)} TB`;
-  if (bytes >= GIB) return `${trimmed(bytes / GIB, 1)} GB`;
-  if (bytes >= MIB) return `${trimmed(bytes / MIB, 1)} MB`;
-  if (bytes >= KIB) return `${trimmed(bytes / KIB, 1)} KB`;
-  return `${trimmed(bytes, 1)} Bytes`;
+  if (bytes >= TIB) return `${numberFormat(locale, 2).format(bytes / TIB)} TB`;
+  if (bytes >= GIB) return `${numberFormat(locale, 1).format(bytes / GIB)} GB`;
+  if (bytes >= MIB) return `${numberFormat(locale, 1).format(bytes / MIB)} MB`;
+  if (bytes >= KIB) return `${numberFormat(locale, 1).format(bytes / KIB)} KB`;
+  return `${numberFormat(locale, 1).format(bytes)} Bytes`;
 }
 
 /** "+4.2 GB/month", "+1.25 TB/month" */
-export function formatPacePerMonth(paceBytesPerDay: number): string {
-  const monthly = paceBytesPerDay * PACE_DAYS_PER_MONTH;
+export function formatPacePerMonth(paceBytesPerDay: number, locale: string = DEFAULT_LOCALE): string {
+  const monthly = paceBytesPerDay * DAYS_PER_MONTH;
   const sign = monthly > 0 ? '+' : monthly < 0 ? '-' : '';
-  return `${sign}${formatStorageBytes(Math.abs(monthly))}/month`;
+  return `${sign}${formatStorageBytes(Math.abs(monthly), locale)}/month`;
 }

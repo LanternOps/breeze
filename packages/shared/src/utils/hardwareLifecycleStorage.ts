@@ -18,7 +18,6 @@ import { monthYear } from './hardwareLifecycle';
 
 export const STORAGE_LIST_CAP = 25;
 export const FASTEST_GROWERS_CAP = 10;
-export const DAYS_PER_MONTH = 30.4375;
 /**
  * A row whose forecast was computed more than this many days before the newest
  * one in scope is left out of every list, total and count: the nightly job has

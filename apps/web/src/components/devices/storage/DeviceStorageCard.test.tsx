@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DeviceVolumeHistoryResponse } from '@breeze/shared';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 // recharts' ResponsiveContainer needs ResizeObserver, which jsdom does not provide.
 class ResizeObserverStub {
@@ -65,7 +66,7 @@ describe('DeviceStorageCard', () => {
     await renderWith(WINDOWS_FIXTURE);
     const c = within(blocks()[0]);
     expect(c.getByTestId('device-storage-forecast')).toHaveTextContent(
-      /Filling at 4\.2 GB a month · full around Dec 2027 \(Sep 2027 to Apr 2028\)/,
+      /Filling at 4.3 GB a month · full around Dec 2027 \(Sep 2027 to Apr 2028\)/,
     );
     expect(c.getByTestId('device-storage-forecast')).toHaveTextContent(
       'Estimate: uses system-drive metrics from before recording began',
@@ -99,7 +100,7 @@ describe('DeviceStorageCard', () => {
       'Shares space with /System/Volumes/Data, whose forecast covers both',
     );
     expect(root.queryByTestId('device-storage-need')).toBeNull();
-    expect(within(blocks()[0]).getByTestId('device-storage-forecast')).toHaveTextContent('Stable · -15 GB a month');
+    expect(within(blocks()[0]).getByTestId('device-storage-forecast')).toHaveTextContent('Stable · -15.2 GB a month');
   });
 
   it('a shared volume whose carrier is not in the response gets the generic sentence', async () => {
@@ -224,6 +225,21 @@ describe('DeviceStorageCard', () => {
     expect(block.getByTestId('device-storage-usage')).toHaveTextContent(/^1\.82 TB used · 1 GB free$/);
   });
 
+  it('prints sizes with the UI locale separators (de-DE)', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      const total = Math.round(1.819 * 2 ** 40);
+      const big = { ...D_VOL, current: { totalBytes: total, usedBytes: total - 2 ** 30, freeBytes: 2 ** 30 } };
+      await renderWith({ ...WINDOWS_FIXTURE, data: [big] });
+      const text = within(blocks()[0]).getByTestId('device-storage-usage').textContent ?? '';
+      expect(text).toContain('1,82 TB');
+      expect(text).not.toContain('1.82');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   it('a volume with no current figures shows its latest recorded figures with their date and a muted bar', async () => {
     const stale = withForecast({ ...C_VOL, current: null }, { state: 'stale', paceBytesPerDay: null, projectedFullOn: null });
     await renderWith({ ...WINDOWS_FIXTURE, data: [stale, D_VOL] });
@@ -239,9 +255,9 @@ describe('DeviceStorageCard', () => {
 
   // Each sentence kind reaches its own key (the model picks the kind; this pins the key wiring).
   it.each([
-    ['growing', withForecast(C_VOL, { earliestFullOn: '2027-11-20', latestFullOn: '2027-12-10' }), 'Filling at 4.2 GB a month · full around Dec 2027'],
-    ['growingEarliest', withForecast(C_VOL, { latestFullOn: null }), 'Filling at 4.2 GB a month · full around Dec 2027 (as early as Sep 2027)'],
-    ['fullNow', withForecast(C_VOL, { projectedFullOn: '2026-12-03' }), 'Full now · filling at 4.2 GB a month'],
+    ['growing', withForecast(C_VOL, { earliestFullOn: '2027-11-20', latestFullOn: '2027-12-10' }), 'Filling at 4.3 GB a month · full around Dec 2027'],
+    ['growingEarliest', withForecast(C_VOL, { latestFullOn: null }), 'Filling at 4.3 GB a month · full around Dec 2027 (as early as Sep 2027)'],
+    ['fullNow', withForecast(C_VOL, { projectedFullOn: '2026-12-03' }), 'Full now · filling at 4.3 GB a month'],
     ['variable', withForecast(C_VOL, { state: 'variable', projectedFullOn: null, earliestFullOn: null, latestFullOn: null }), 'No steady trend'],
     ['variableEarliest', withForecast(C_VOL, { state: 'variable', projectedFullOn: null, earliestFullOn: '2027-01-15', latestFullOn: null }), 'No steady trend · could fill as early as Jan 15, 2027'],
     ['stableNoChange', withForecast(C_VOL, { state: 'stable', paceBytesPerDay: 0, projectedFullOn: null }), 'Stable · no measurable change'],
