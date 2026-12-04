@@ -419,7 +419,7 @@ any step, fails the whole org: the job is retried and the `onVolumeForecastsComp
 **As shipped, alert.** The title is `{{mountPoint}} on {{deviceName}} is projected to fill within
 {{withinDays}} days` and the message `{{ruleName}}: as of {{computedFor}}, {{mountPoint}} on
 {{deviceName}} is projected to fill around {{projectedFullOn}} (alert window {{withinDays}} days)`
-(`services/monitors/kinds/diskRunway.ts`): written once per open alert, so neither carries a countdown.
+(`services/monitors/kinds/diskRunway.ts`). The title is written once, so it carries no countdown. The message is dated with the forecast day, and the nightly pass rewrites it in place each night the volume still fires, or holds with a projected date (#13177).
 Default severity medium. Evaluated once a day per org by the alert worker after that org's forecasts
 (the forecast hook enqueues it), for online and offline devices, only when the org is active, not Quick
 Support or a holding org, and has an enabled `disk_runway` monitor of its own or its partner's or an
@@ -463,7 +463,7 @@ As shipped: a volume missing from the device's latest disk report shows its last
 "as of <date>" and a muted (grey) usage bar. Chart spans over 120 days put ticks on month starts labelled
 with a four-digit year ("Sep 2026"). The deep link is `/devices/<id>#performance/storage`; the Hardware
 tab's Disk Drives card and the Disk Cleanup volume picker each carry a "Storage history" link to it (one
-link beside the Volumes label, not one per chip). Pace is shown per month as pace × 30.
+link beside the Volumes label, not one per chip). Pace is shown per month as pace × 30.4375 on every surface (As shipped, #13175: the card first used 30, the report 30.4375; one constant, `DAYS_PER_MONTH`, now serves the card, the runway list and the report).
 
 Below the existing charts. One block per volume, system drive first. The existing disk-percent line in
 the performance chart stays.
