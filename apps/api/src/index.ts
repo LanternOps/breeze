@@ -154,6 +154,7 @@ import { discoveryAssetProbeRoutes } from './routes/discoveryAssetProbe';
 import { discoveryAssetPlacementRoutes } from './routes/discoveryAssetPlacement';
 import { discoveryAssetCircuitsRoutes } from './routes/discoveryAssetCircuits';
 import { monitoringAssetMetricsRoutes } from './routes/monitoringAssetMetrics';
+import { monitoringPrintersRoutes } from './routes/monitoringPrinters';
 import { topologyRoutes } from './routes/topology';
 import { circuitRoutes } from './routes/circuits';
 import { networkBaselineRoutes } from './routes/networkBaselines';
@@ -1114,6 +1115,8 @@ api.route('/monitoring', monitoringRoutes);
 // Metric history in its own module (routes/monitoring.ts is already 1,071
 // lines). `/assets/:id` cannot shadow `/assets/:id/metrics`.
 api.route('/monitoring', monitoringAssetMetricsRoutes);
+// Printer supplies fleet and usage reads (#13018).
+api.route('/monitoring', monitoringPrintersRoutes);
 api.route('/audit-baselines', auditBaselineRoutes);
 // #6958 D2: deeper mount first so `/software` never shadows it.
 api.route('/software/builtin-packages', softwareBuiltinPackagesRoutes);

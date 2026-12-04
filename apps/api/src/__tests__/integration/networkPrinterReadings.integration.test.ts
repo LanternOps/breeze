@@ -225,6 +225,59 @@ describe('printer readings at SNMP poll ingest (#13018 W01b)', () => {
     }
   });
 
+  describe('supply slot cap (security review on #13109)', () => {
+    // Instances `1.<n>` for n in [from, to]; level is the instance number so an update is visible.
+    const levelsFor = (from: number, to: number, level?: number) =>
+      Object.fromEntries(Array.from({ length: to - from + 1 }, (_, i) => [`1.${from + i}`, level ?? from + i]));
+
+    const instances = async (table: string) =>
+      (await rowsOf(table)).map((r) => r.supply_instance as string).sort();
+
+    it('polls reporting 100 distinct instances leave 64 slots, still update an existing one, and daily rows only for slots', async () => {
+      await run(printerPoll({ levels: levelsFor(1, 50), capacities: {} }), T('2026-12-03T10:00:00Z'));
+      await run(printerPoll({ levels: levelsFor(51, 100), capacities: {} }), T('2026-12-03T10:05:00Z'));
+      expect(await count('network_printer_supplies')).toBe(64);
+
+      const slots = await instances('network_printer_supplies');
+      expect(await instances('network_printer_supply_daily_readings')).toEqual(slots);
+
+      // A later poll still updates an existing slot's level.
+      await run(printerPoll({ levels: { '1.1': 7 }, capacities: {} }), T('2026-12-03T10:10:00Z'));
+      const [slot] = await rowsOf('network_printer_supplies', `AND supply_instance = '1.1'`);
+      expect(slot).toMatchObject({ level: 7 });
+      expect(await count('network_printer_supplies')).toBe(64);
+    });
+
+    it('evicts slots unseen for 30 days when new instances would exceed the cap, and admits the new ones', async () => {
+      // 64 slots: 1.1..1.10 last observed 31 days ago, 1.11..1.64 observed now.
+      await run(printerPoll({ levels: levelsFor(1, 10), capacities: {} }), T('2026-11-02T10:00:00Z'));
+      await run(printerPoll({ levels: levelsFor(11, 64), capacities: {} }), T('2026-12-03T10:00:00Z'));
+      expect(await count('network_printer_supplies')).toBe(64);
+
+      await run(printerPoll({ levels: levelsFor(101, 105), capacities: {} }), T('2026-12-03T10:05:00Z'));
+      const slots = await instances('network_printer_supplies');
+      expect(slots.length).toBeLessThanOrEqual(64);
+      for (let n = 101; n <= 105; n++) expect(slots).toContain(`1.${n}`);
+      for (let n = 1; n <= 10; n++) expect(slots).not.toContain(`1.${n}`);
+      for (let n = 11; n <= 64; n++) expect(slots).toContain(`1.${n}`);
+    });
+
+    it('admits nothing new while every slot is fresh', async () => {
+      await run(printerPoll({ levels: levelsFor(1, 64), capacities: {} }), T('2026-12-03T10:00:00Z'));
+      await run(printerPoll({ levels: levelsFor(101, 105), capacities: {} }), T('2026-12-03T10:05:00Z'));
+      const slots = await instances('network_printer_supplies');
+      expect(slots).toHaveLength(64);
+      expect(slots).not.toContain('1.101');
+      expect(await instances('network_printer_supply_daily_readings')).toEqual(slots);
+    });
+
+    it('a single poll with 70 new instances on an empty enrollment leaves exactly 64 slots', async () => {
+      await run(printerPoll({ levels: levelsFor(1, 70), capacities: {} }), T('2026-12-03T10:00:00Z'));
+      expect(await count('network_printer_supplies')).toBe(64);
+      expect(await count('network_printer_supply_daily_readings')).toBe(64);
+    });
+  });
+
   it('a failing printer write keeps the raw metrics and the device stamp', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     await failWritesOn('network_printers');
