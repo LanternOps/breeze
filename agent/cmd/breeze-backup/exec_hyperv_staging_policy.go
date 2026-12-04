@@ -1,0 +1,252 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/breeze-rmm/agent/internal/config"
+)
+
+// Policy staging location (#13125 W03). A backup policy can set where the
+// Hyper-V host stages its copy of a VM; it arrives as stagingDir on
+// hyperv_backup and hyperv_restore and wins over agent.yaml's
+// backup_staging_dir and the W02 default. The operator chose it, so a
+// location that cannot be used or fails the space preflight refuses the run;
+// it is never relocated.
+//
+// The directory is created private to SYSTEM and Administrators when it is
+// missing, like the W02 default directories. An existing directory is used as
+// is (it may not be ours, so it is never re-permissioned), but one that is
+// itself a link or reparse point is refused.
+
+// hypervRemedy is the fix a staging failure names. space has %s for the
+// volume; otherVolume is for a run that must stage off the system volume.
+type hypervRemedy struct {
+	space       string
+	otherVolume string
+}
+
+var (
+	hypervRemedyPolicy = hypervRemedy{
+		space:       "Free up space on %s, or change the Staging location on this device's backup policy to a directory on a volume with more room",
+		otherVolume: "Change the Staging location on this device's backup policy to a directory on another volume",
+	}
+	hypervRemedyDefault = hypervRemedy{
+		space:       "Free up space on %s, or set a Staging location on this device's backup policy (or backup_staging_dir in agent.yaml) to a directory on a volume with more room",
+		otherVolume: "Set a Staging location on this device's backup policy (or backup_staging_dir in agent.yaml) to a directory on another volume",
+	}
+)
+
+// remedy is the fix to name for a run whose staging location came from s: a
+// policy location names only the policy; agent.yaml and default runs name the
+// policy first and agent.yaml second.
+func (s hypervStagingSource) remedy() hypervRemedy {
+	if s == hypervStagingSourcePolicy {
+		return hypervRemedyPolicy
+	}
+	return hypervRemedyDefault
+}
+
+// hypervPolicyStagingFix ends every policy-location configuration failure.
+const hypervPolicyStagingFix = "Change the Staging location on this device's backup policy"
+
+// hypervStagingDirMaxLen matches HYPERV_STAGING_DIR_MAX_LENGTH in
+// @breeze/shared (packages/shared/src/validators/backupTargets.ts).
+const hypervStagingDirMaxLen = 260
+
+// validateWindowsStagingDir applies the console's rules for a staging
+// location (isValidHypervStagingDir in @breeze/shared): a local drive-letter
+// path ("D:\..."), at most 260 characters, no UNC or device path, no "/", no
+// control characters, none of < > " | ? *, no second ":", and no "." or ".."
+// segment. Pure string checks, so they are tested on every OS.
+func validateWindowsStagingDir(dir string) error {
+	switch {
+	case dir == "":
+		return errors.New("it is empty")
+	case len([]rune(dir)) > hypervStagingDirMaxLen:
+		return fmt.Errorf("it is longer than %d characters", hypervStagingDirMaxLen)
+	case len(dir) < 3 || !isASCIILetter(dir[0]) || dir[1] != ':' || dir[2] != '\\':
+		return errors.New(`it is not a local path such as D:\BackupStaging`)
+	case strings.IndexByte(dir[2:], ':') >= 0:
+		return errors.New(`it contains ":" after the drive letter`)
+	}
+	for _, r := range dir {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`<>"|?*/`, r) {
+			return fmt.Errorf("it contains the character %q", r)
+		}
+	}
+	for seg := range strings.SplitSeq(dir[3:], `\`) {
+		if seg == "." || seg == ".." {
+			return fmt.Errorf("it contains a %q segment", seg)
+		}
+	}
+	return nil
+}
+
+func isASCIILetter(c byte) bool { return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' }
+
+// validateConfiguredStagingDir is validateWindowsStagingDir on Windows. Hyper-V
+// never runs elsewhere; there an absolute path is enough, which lets tests use
+// temp directories.
+func validateConfiguredStagingDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return validateWindowsStagingDir(dir)
+	}
+	if !filepath.IsAbs(dir) {
+		return errors.New("it is not an absolute path")
+	}
+	return nil
+}
+
+// hypervStagingRootOf is the drive root holding dir ("D:\"), or "" when the
+// path names no drive (off Windows). Seam for tests.
+var hypervStagingRootOf = func(dir string) string {
+	v := filepath.VolumeName(dir)
+	if v == "" {
+		return ""
+	}
+	return hypervVolumeRootDir(v)
+}
+
+// preparePolicyStagingDir checks a policy staging location and creates it,
+// private, when it is missing. Every failure is a configuration problem the
+// operator fixes on the policy; none carries the staging_volume_low token.
+func preparePolicyStagingDir(dir string) error {
+	if err := validateConfiguredStagingDir(dir); err != nil {
+		return fmt.Errorf("invalid Hyper-V staging location \"%s\" on this device's backup policy: %v. %s to a local path such as D:\\BackupStaging",
+			dir, err, hypervPolicyStagingFix)
+	}
+	if root := hypervStagingRootOf(dir); root != "" && !hypervIsFixedDrive(root) {
+		return fmt.Errorf("the Hyper-V staging location \"%s\" on this device's backup policy is not on a local fixed drive of this host (%s is missing, removable or a network drive). %s to a directory on a local fixed drive",
+			dir, root, hypervPolicyStagingFix)
+	}
+	info, err := os.Lstat(dir)
+	switch {
+	case err == nil:
+		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: it is a link or reparse point. %s, or replace the link with a folder",
+				dir, hypervPolicyStagingFix)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: it is not a folder. %s",
+				dir, hypervPolicyStagingFix)
+		}
+		return nil
+	case os.IsNotExist(err):
+		if err := hypervEnsurePrivateDir(dir); err != nil {
+			return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: it does not exist and could not be created (%v). %s, or create the folder on this host",
+				dir, err, hypervPolicyStagingFix)
+		}
+		slog.Info("hyperv: created the policy staging location", "dir", dir)
+		return nil
+	default:
+		return fmt.Errorf("cannot use the Hyper-V staging location \"%s\" on this device's backup policy: %v. %s",
+			dir, err, hypervPolicyStagingFix)
+	}
+}
+
+// ── Remembered policy directories ────────────────────────────────────────────
+//
+// The startup orphan sweep (hypervSweepBases) knows agent.yaml's directory and
+// the default ones; a policy directory is only known at run time. Each one a
+// run uses is remembered in the helper's data directory, so a helper killed
+// mid-export has its staging there reclaimed at the next start.
+
+// hypervPolicyStagingRememberMax bounds the list: the most recent are kept.
+const hypervPolicyStagingRememberMax = 8
+
+// hypervPolicyStagingStatePath is the file the list lives in. Seam for tests.
+var hypervPolicyStagingStatePath = func() string {
+	return filepath.Join(config.GetDataDir(), "backup", "hyperv-policy-staging-dirs.json")
+}
+
+var hypervPolicyStagingMu sync.Mutex
+
+// rememberedHypervPolicyStagingDirs is the remembered list, oldest first. An
+// unreadable or malformed file is logged and read as empty.
+func rememberedHypervPolicyStagingDirs() []string {
+	data, err := os.ReadFile(hypervPolicyStagingStatePath())
+	if err != nil {
+		if !os.IsNotExist(err) {
+			slog.Warn("hyperv: cannot read the remembered policy staging locations", "error", err.Error())
+		}
+		return nil
+	}
+	var dirs []string
+	if err := json.Unmarshal(data, &dirs); err != nil {
+		slog.Warn("hyperv: ignoring a malformed list of remembered policy staging locations", "error", err.Error())
+		return nil
+	}
+	return dirs
+}
+
+// rememberHypervPolicyStagingDir adds dir as the most recent entry. A failure
+// to write is logged and does not fail the run: only the next startup sweep
+// is affected, and each run sweeps its own policy directory first.
+func rememberHypervPolicyStagingDir(dir string) {
+	hypervPolicyStagingMu.Lock()
+	defer hypervPolicyStagingMu.Unlock()
+	dirs := slices.DeleteFunc(rememberedHypervPolicyStagingDirs(), func(d string) bool { return d == dir })
+	dirs = append(dirs, dir)
+	if len(dirs) > hypervPolicyStagingRememberMax {
+		dirs = dirs[len(dirs)-hypervPolicyStagingRememberMax:]
+	}
+	if err := writeHypervPolicyStagingState(dirs); err != nil {
+		slog.Warn("hyperv: cannot remember the policy staging location for the startup sweep", "dir", dir, "error", err.Error())
+	}
+}
+
+func writeHypervPolicyStagingState(dirs []string) error {
+	path := hypervPolicyStagingStatePath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(dirs)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".hyperv-policy-staging-*.tmp")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(data)
+	cerr := tmp.Close()
+	if werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Rename(tmp.Name(), path)
+	}
+	if werr != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return werr
+}
+
+// hypervSweepablePolicyDirs are the remembered policy directories the startup
+// sweep may enter: ones that still exist as real folders. A remembered path
+// that is now a link or reparse point is skipped with a warning: the sweep
+// runs as SYSTEM and removes whole trees.
+func hypervSweepablePolicyDirs() []string {
+	var out []string
+	for _, dir := range rememberedHypervPolicyStagingDirs() {
+		info, err := os.Lstat(dir)
+		if err != nil {
+			continue
+		}
+		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 || !info.IsDir() {
+			slog.Warn("hyperv: orphan sweep skips a remembered policy staging location that is not a folder", "dir", dir)
+			continue
+		}
+		out = append(out, dir)
+	}
+	return out
+}

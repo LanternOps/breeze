@@ -63,7 +63,7 @@ func TestWatchStagingSpace_TripsBelowFloorAndCancelsWithCause(t *testing.T) {
 		return volinfo.Info{Root: "/stub/volume", Free: free, Total: 50 * gib}, nil
 	})
 
-	ctx, stop := watchStagingSpace(context.Background(), t.TempDir(), "the test export", 12*gib, hypervStagingRemedyAgentYAML)
+	ctx, stop := watchStagingSpace(context.Background(), t.TempDir(), "the test export", 12*gib, hypervRemedyDefault.space)
 	defer stop()
 
 	select {
@@ -89,7 +89,7 @@ func TestWatchStagingSpace_ReadErrorDoesNotTrip(t *testing.T) {
 		return volinfo.Info{Root: "/stub/volume", Free: 100 * gib, Total: 200 * gib}, nil
 	})
 
-	ctx, stop := watchStagingSpace(context.Background(), t.TempDir(), "the test export", 0, hypervStagingRemedyAgentYAML)
+	ctx, stop := watchStagingSpace(context.Background(), t.TempDir(), "the test export", 0, hypervRemedyDefault.space)
 	defer stop()
 
 	select {
@@ -105,7 +105,7 @@ func TestWatchStagingSpace_StopEndsSampling(t *testing.T) {
 		return volinfo.Info{Root: "/stub/volume", Free: 100 * gib, Total: 200 * gib}, nil
 	})
 
-	_, stop := watchStagingSpace(context.Background(), t.TempDir(), "the test export", 0, hypervStagingRemedyAgentYAML)
+	_, stop := watchStagingSpace(context.Background(), t.TempDir(), "the test export", 0, hypervRemedyDefault.space)
 	deadline := time.Now().Add(time.Second)
 	for calls.Load() < 2 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)

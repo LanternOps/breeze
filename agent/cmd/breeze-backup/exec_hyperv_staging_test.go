@@ -212,7 +212,7 @@ func TestChooseDefaultHypervStaging_RefusesListingEveryShortfall(t *testing.T) {
 		h.root("C") + " needs 30.0 GiB more",
 		h.root("D") + " needs 5.0 GiB more",
 		h.root("E") + " free space cannot be read",
-		". Free up space on one of them, or set backup_staging_dir in agent.yaml to a directory on a volume with more room",
+		". Free up space on one of them, or set a Staging location on this device's backup policy (or backup_staging_dir in agent.yaml) to a directory on a volume with more room",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("refusal %q does not contain %q", msg, want)
