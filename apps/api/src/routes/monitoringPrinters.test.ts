@@ -38,6 +38,7 @@ vi.mock('../services/permissions', () => ({
 
 vi.mock('../services/networkPrinterFleet', () => ({
   PRINTER_FLEET_MAX_ROWS: 2000,
+  PrinterUsageRangeTooLargeError: class PrinterUsageRangeTooLargeError extends Error {},
   loadPrinterFleet: vi.fn(async () => ({
     generatedAt: '2026-12-03T00:00:00.000Z',
     truncated: false,
@@ -52,7 +53,7 @@ vi.mock('../services/networkPrinterFleet', () => ({
 }));
 
 import { monitoringPrintersRoutes } from './monitoringPrinters';
-import { loadPrinterFleet, loadPrinterUsage } from '../services/networkPrinterFleet';
+import { loadPrinterFleet, loadPrinterUsage, PrinterUsageRangeTooLargeError } from '../services/networkPrinterFleet';
 
 const app = new Hono().route('/', monitoringPrintersRoutes);
 
@@ -154,6 +155,15 @@ describe('GET /printers/usage', () => {
     const res = await app.request('/printers/usage?from=2025-12-01&to=2026-12-01');
     expect(res.status).toBe(200);
     expect(vi.mocked(loadPrinterUsage).mock.calls[0]![1]).toEqual({ from: '2025-12-01', to: '2026-12-01' });
+  });
+
+  it('maps a range too large for the scope to 400 rather than a partial page total', async () => {
+    vi.mocked(loadPrinterUsage).mockRejectedValueOnce(new PrinterUsageRangeTooLargeError('too many rows'));
+    const res = await app.request('/printers/usage?from=2026-01-01&to=2026-11-30');
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: 'Range too large for this scope. Narrow the organization, the site or the dates.',
+    });
   });
 
   it('rejects a 367-day range', async () => {

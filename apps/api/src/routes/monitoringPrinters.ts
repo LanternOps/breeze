@@ -22,7 +22,12 @@ import { authMiddleware, requirePermission, requireScope, type AuthContext } fro
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import { resolveAnalyticsOrgScope } from './analyticsQueryScope';
 import { normalizeSiteAllowlist } from '../services/siteAllowlist';
-import { loadPrinterFleet, loadPrinterUsage, type PrinterReadScope } from '../services/networkPrinterFleet';
+import {
+  loadPrinterFleet,
+  loadPrinterUsage,
+  PrinterUsageRangeTooLargeError,
+  type PrinterReadScope,
+} from '../services/networkPrinterFleet';
 
 export const monitoringPrintersRoutes = new Hono();
 monitoringPrintersRoutes.use('*', authMiddleware);
@@ -139,6 +144,15 @@ monitoringPrintersRoutes.get(
       return c.json(empty);
     }
 
-    return c.json(await loadPrinterUsage(resolved.scope, { from: range.from, to: range.to }));
+    // The service throws after its read succeeded (a JS error, not a failed statement), so this catch leaves the
+    // request's transaction intact. Page totals are never served partial.
+    try {
+      return c.json(await loadPrinterUsage(resolved.scope, { from: range.from, to: range.to }));
+    } catch (err) {
+      if (err instanceof PrinterUsageRangeTooLargeError) {
+        return c.json({ error: 'Range too large for this scope. Narrow the organization, the site or the dates.' }, 400);
+      }
+      throw err;
+    }
   },
 );

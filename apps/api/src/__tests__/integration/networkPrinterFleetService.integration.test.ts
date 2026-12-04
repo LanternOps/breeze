@@ -17,7 +17,12 @@ import {
   networkPrinterSupplyDailyReadings,
   snmpDevices,
 } from '../../db/schema';
-import { loadPrinterFleet, loadPrinterUsage, type PrinterReadScope } from '../../services/networkPrinterFleet';
+import {
+  loadPrinterFleet,
+  loadPrinterUsage,
+  PrinterUsageRangeTooLargeError,
+  type PrinterReadScope,
+} from '../../services/networkPrinterFleet';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 import { orgContext } from './topology-fixtures';
@@ -300,5 +305,78 @@ describe('networkPrinterFleet service, partner-wide', () => {
     expect(epson).toMatchObject({ orgId, state: 'not_monitored', serialNumber: null, supplies: [] });
     const usageBoth = await asPartner(() => loadPrinterUsage(scopeFor([orgId, siblingOrgId]), { from: USAGE_FROM, to: USAGE_TO }));
     expect(usageBoth.orgs.map((o) => o.orgName)).toEqual(['Acme', 'Birch']);
+  });
+});
+
+/**
+ * Bounded reads (security review on #13109): a responder that invents supply instances must not make one fleet or
+ * usage request load an unbounded number of rows into the API process.
+ */
+describe('networkPrinterFleet service, bounded reads', () => {
+  let siteId: string;
+
+  beforeEach(async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id, name: 'Bounded' });
+    orgId = org.id;
+    siteId = (await createSite({ orgId, name: 'HQ' })).id;
+  });
+
+  it('returns at most 64 supplies per printer, the most recently observed, although the table holds 80', async () => {
+    const e = await enroll(orgId, await asset(orgId, siteId, 'Churner'));
+    await printer(orgId, e, { serial: 'CH1', lifeCount: 10 });
+    // Instance 1.<n> observed n minutes ago: the 64 newest are 1.1 .. 1.64.
+    for (let n = 1; n <= 80; n++) {
+      await supply(orgId, e, `1.${n}`, { level: 50, observedAt: new Date(Date.now() - n * 60_000) });
+    }
+    const result = await asAcme(() => loadPrinterFleet(scopeFor([orgId])));
+    const supplies = result.printers.find((p) => p.name === 'Churner')!.supplies;
+    expect(supplies).toHaveLength(64);
+    expect(supplies.map((s) => s.instance).sort()).toEqual(Array.from({ length: 64 }, (_, i) => `1.${i + 1}`).sort());
+  });
+
+  it('with the history cap exceeded, sets truncated and gives no supply an estimate', async () => {
+    const e = await enroll(orgId, await asset(orgId, siteId, 'Fast Burner'));
+    await printer(orgId, e, { serial: 'FB1', lifeCount: 10 });
+    await supply(orgId, e, '1.1', { description: 'Black Toner', colorant: 'black', level: 30 });
+    // 5 % -> 90 % (a replacement), then 90 % -> 60 % -> 30 % over 14 days: runs out in 7 days.
+    await levels(orgId, e, '1.1', [[-15, 5], [-14, 90], [-7, 60], [0, 30]]);
+
+    // Control: under the cap the estimate is there and drives the state.
+    const full = await asAcme(() => loadPrinterFleet(scopeFor([orgId])));
+    expect(full.truncated).toBe(false);
+    expect(full.printers.find((p) => p.name === 'Fast Burner')).toMatchObject({ state: 'critical' });
+    expect(full.printers.find((p) => p.name === 'Fast Burner')!.supplies[0]).toMatchObject({ runsOutInDays: 7 });
+    expect(full.printers.find((p) => p.name === 'Fast Burner')!.supplies[0]!.lastReplacedOn).not.toBeNull();
+
+    const capped = await asAcme(() => loadPrinterFleet(scopeFor([orgId]), { maxHistoryRows: 2 }));
+    expect(capped.truncated).toBe(true);
+    const row = capped.printers.find((p) => p.name === 'Fast Burner')!;
+    expect(row.supplies[0]).toMatchObject({ percent: 30, runsOutInDays: null, estimateBasis: null, lastReplacedOn: null });
+    // State without estimates: 30 % alone is ok.
+    expect(row.state).toBe('ok');
+    expect(capped.summary.runsOutSoon).toBe(0);
+  });
+
+  it('usage refuses a range whose daily counts exceed the history cap, and drops replacements past it', async () => {
+    const e = await enroll(orgId, await asset(orgId, siteId, 'Busy'));
+    await printer(orgId, e, { serial: 'B1', lifeCount: 1300 });
+    await supply(orgId, e, '1.1', { description: 'Black Toner', level: 30 });
+    await counts(orgId, e, 'B1', [[-30, 1000], [-10, 1150], [-5, 1300]]);
+    await levels(orgId, e, '1.1', [[-20, 5], [-19, 90], [-12, 60], [-6, 30], [-4, 20]]);
+    const range = { from: USAGE_FROM, to: USAGE_TO };
+
+    // Control: under the cap the replacement is reported.
+    const full = await asAcme(() => loadPrinterUsage(scopeFor([orgId]), range));
+    expect(full.truncated).toBe(false);
+    expect(full.orgs[0]!.printers[0]!.replaced).toHaveLength(1);
+
+    await expect(asAcme(() => loadPrinterUsage(scopeFor([orgId]), range, { maxHistoryRows: 2 })))
+      .rejects.toBeInstanceOf(PrinterUsageRangeTooLargeError);
+
+    // 3 count rows fit under 4; the 5 level rows do not: pages stand, replacements are dropped.
+    const partial = await asAcme(() => loadPrinterUsage(scopeFor([orgId]), range, { maxHistoryRows: 4 }));
+    expect(partial.truncated).toBe(true);
+    expect(partial.orgs[0]!.printers[0]).toMatchObject({ pages: 300, replaced: [] });
   });
 });

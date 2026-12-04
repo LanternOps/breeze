@@ -53,6 +53,19 @@ import {
 import { deriveDeviceCollectionStatus } from './snmpCollectionState';
 
 export const PRINTER_FLEET_MAX_ROWS = 2000;
+/** Most daily history rows one request loads from either daily table (2000 printers x 64 slots x 31 days ~ 4M). */
+export const PRINTER_MAX_HISTORY_ROWS = 500_000;
+
+/**
+ * The usage range needs more daily counter rows than one request may load. Page totals are never served partial,
+ * so the route answers 400 and asks the caller to narrow the scope or the dates.
+ */
+export class PrinterUsageRangeTooLargeError extends Error {
+  constructor(message = 'printer usage range exceeds the history row cap') {
+    super(message);
+    this.name = 'PrinterUsageRangeTooLargeError';
+  }
+}
 
 export type PrinterReadScope = {
   orgCondition: (column: PgColumn) => SQL | undefined;
@@ -140,6 +153,33 @@ function canonicalEnrollment(rows: Enrollment[]): Enrollment | null {
   })[0]!;
 }
 
+/**
+ * The current supply rows of these enrollments ranked per enrollment, most recently observed first. Callers keep
+ * `slotRank <= maxSupplySlots`, so a table that holds more rows for one enrollment (a responder that churns supply
+ * instances) still yields a bounded read. The org predicate rides on the supplies table's own org column.
+ */
+function rankedSupplySlots(scope: PrinterReadScope, enrollmentIds: string[]) {
+  return db
+    .select({
+      snmpDeviceId: networkPrinterSupplies.snmpDeviceId,
+      supplyInstance: networkPrinterSupplies.supplyInstance,
+      supplyType: networkPrinterSupplies.supplyType,
+      description: networkPrinterSupplies.description,
+      colorant: networkPrinterSupplies.colorant,
+      level: networkPrinterSupplies.level,
+      maxCapacity: networkPrinterSupplies.maxCapacity,
+      observedAt: networkPrinterSupplies.observedAt,
+      slotRank: sql<number>`row_number() over (partition by ${networkPrinterSupplies.snmpDeviceId}
+        order by ${networkPrinterSupplies.observedAt} desc, ${networkPrinterSupplies.supplyInstance} asc)`.as('slot_rank'),
+    })
+    .from(networkPrinterSupplies)
+    .where(and(
+      inArray(networkPrinterSupplies.snmpDeviceId, enrollmentIds),
+      ...orgPredicates(scope, networkPrinterSupplies.orgId),
+    ))
+    .as('supply_slots');
+}
+
 function groupBy<T, K>(rows: readonly T[], key: (row: T) => K): Map<K, T[]> {
   const map = new Map<K, T[]>();
   for (const row of rows) {
@@ -157,10 +197,11 @@ function groupBy<T, K>(rows: readonly T[], key: (row: T) => K): Map<K, T[]> {
 
 export async function loadPrinterFleet(
   scope: PrinterReadScope,
-  opts: { now?: Date; maxRows?: number } = {},
+  opts: { now?: Date; maxRows?: number; maxHistoryRows?: number } = {},
 ): Promise<PrinterFleetResponse> {
   const now = opts.now ?? new Date();
   const maxRows = opts.maxRows ?? PRINTER_FLEET_MAX_ROWS;
+  const maxHistoryRows = opts.maxHistoryRows ?? PRINTER_MAX_HISTORY_ROWS;
   const today = isoDay(now);
 
   // 1. Assets: typed printer and not dismissed, or with an enrollment that returned printer data.
@@ -241,21 +282,32 @@ export async function loadPrinterFleet(
     .where(and(inArray(networkPrinters.snmpDeviceId, canonicalIds), ...orgPredicates(scope, networkPrinters.orgId)));
   const printerByEnrollment = new Map(printerRows.map((p) => [p.snmpDeviceId, p]));
 
+  //    At most `maxSupplySlots` supplies per enrollment, enforced in SQL (most recently observed first).
+  const slots = rankedSupplySlots(scope, canonicalIds);
   const supplyRows = canonicalIds.length === 0 ? [] : await db
-    .select()
-    .from(networkPrinterSupplies)
-    .where(and(
-      inArray(networkPrinterSupplies.snmpDeviceId, canonicalIds),
-      ...orgPredicates(scope, networkPrinterSupplies.orgId),
-    ))
-    .orderBy(asc(networkPrinterSupplies.supplyInstance));
+    .select({
+      snmpDeviceId: slots.snmpDeviceId,
+      supplyInstance: slots.supplyInstance,
+      supplyType: slots.supplyType,
+      description: slots.description,
+      colorant: slots.colorant,
+      level: slots.level,
+      maxCapacity: slots.maxCapacity,
+      observedAt: slots.observedAt,
+    })
+    .from(slots)
+    .where(lte(slots.slotRank, PRINTER_THRESHOLDS.maxSupplySlots))
+    .orderBy(asc(slots.supplyInstance));
   const currentSupplies = supplyRows.filter((s) => {
     const printer = printerByEnrollment.get(s.snmpDeviceId);
     return !printer || !isRetiredSupply(s.observedAt, printer.observedAt);
   });
 
-  // 4. Supply history over the estimate window, per (enrollment, supply).
+  // 4. Supply history over the estimate window, per (enrollment, supply), for the slots read above only, with a
+  //    global row cap. Past the cap no supply gets an estimate or a replacement date: a partial history would give
+  //    some printers estimates and silently not others.
   const supplyHistoryFrom = addDays(today, -PRINTER_THRESHOLDS.estimateWindowDays);
+  const historySlots = rankedSupplySlots(scope, canonicalIds);
   const supplyHistory = canonicalIds.length === 0 ? [] : await db
     .select({
       snmpDeviceId: networkPrinterSupplyDailyReadings.snmpDeviceId,
@@ -265,12 +317,19 @@ export async function loadPrinterFleet(
       maxCapacity: networkPrinterSupplyDailyReadings.maxCapacity,
     })
     .from(networkPrinterSupplyDailyReadings)
+    .innerJoin(historySlots, and(
+      eq(historySlots.snmpDeviceId, networkPrinterSupplyDailyReadings.snmpDeviceId),
+      eq(historySlots.supplyInstance, networkPrinterSupplyDailyReadings.supplyInstance),
+    ))
     .where(and(
+      lte(historySlots.slotRank, PRINTER_THRESHOLDS.maxSupplySlots),
       inArray(networkPrinterSupplyDailyReadings.snmpDeviceId, canonicalIds),
       gte(networkPrinterSupplyDailyReadings.readingDate, supplyHistoryFrom),
       lte(networkPrinterSupplyDailyReadings.readingDate, today),
       ...orgPredicates(scope, networkPrinterSupplyDailyReadings.orgId),
-    ));
+    ))
+    .limit(maxHistoryRows + 1);
+  const historyTruncated = supplyHistory.length > maxHistoryRows;
   const supplyPoints = new Map<string, DailyPercentPoint[]>();
   for (const r of supplyHistory) {
     const key = `${r.snmpDeviceId}\u0000${r.supplyInstance}`;
@@ -327,9 +386,9 @@ export async function loadPrinterFleet(
     const supplies: PrinterSupplyView[] = (canonical ? suppliesByEnrollment.get(canonical.id) ?? [] : []).map((s) => {
       const levelState = supplyLevelState(s.level, s.maxCapacity);
       const points = supplyPoints.get(`${s.snmpDeviceId}\u0000${s.supplyInstance}`) ?? [];
-      // A sentinel supply never gets a run-out estimate (spec §6.1).
-      const estimate = levelState === 'numeric' ? estimateRunOut(points) : null;
-      const replacements = detectReplacements(points);
+      // A sentinel supply never gets a run-out estimate (spec §6.1), and no supply does past the history cap.
+      const estimate = levelState === 'numeric' && !historyTruncated ? estimateRunOut(points) : null;
+      const replacements = historyTruncated ? [] : detectReplacements(points);
       return {
         instance: s.supplyInstance,
         label: supplyLabel({
@@ -392,7 +451,7 @@ export async function loadPrinterFleet(
     }
   }
 
-  return { generatedAt: now.toISOString(), truncated, summary, printers };
+  return { generatedAt: now.toISOString(), truncated: truncated || historyTruncated, summary, printers };
 }
 
 // ---------------------------------------------------------------------------
@@ -402,9 +461,10 @@ export async function loadPrinterFleet(
 export async function loadPrinterUsage(
   scope: PrinterReadScope,
   range: { from: string; to: string },
-  opts: { maxRows?: number } = {},
+  opts: { maxRows?: number; maxHistoryRows?: number } = {},
 ): Promise<PrinterUsageResponse> {
   const maxRows = opts.maxRows ?? PRINTER_FLEET_MAX_ROWS;
+  const maxHistoryRows = opts.maxHistoryRows ?? PRINTER_MAX_HISTORY_ROWS;
   const { from, to } = range;
   const rangeOut = { from, to, days: daysInclusive(from, to) };
 
@@ -435,7 +495,10 @@ export async function loadPrinterUsage(
       ...orgPredicates(scope, snmpDevices.orgId),
       ...orgPredicates(scope, discoveredAssets.orgId),
       ...sitePredicates(scope),
-    ));
+    ))
+    .limit(maxHistoryRows + 1);
+  // Page totals are never served partial: past the cap the caller must narrow the scope or the dates.
+  if (countRows.length > maxHistoryRows) throw new PrinterUsageRangeTooLargeError();
 
   // 2. One row per series with readings inside the range.
   type Pending = { assetId: string; series: PageSeries; result: ReturnType<typeof pagesInWindow> };
@@ -486,22 +549,23 @@ export async function loadPrinterUsage(
     ));
   const metaById = new Map(assetMeta.map((m) => [m.id, m]));
 
-  // 3. Replacements inside the range, from supply readings starting one day before it.
+  // 3. Replacements inside the range, from supply readings starting one day before it. Labels come from the
+  //    enrollment's current slots, at most `maxSupplySlots` of them (as in the fleet read). Past the history cap no
+  //    row gets replacements, rather than some rows getting them.
   const replacedByAsset = new Map<string, Array<{ serial: string | null; label: string; on: string }>>();
+  let replacementsTruncated = false;
   if (inPlayEnrollments.length > 0) {
+    const slots = rankedSupplySlots(scope, inPlayEnrollments);
     const supplyRows = await db
       .select({
-        snmpDeviceId: networkPrinterSupplies.snmpDeviceId,
-        supplyInstance: networkPrinterSupplies.supplyInstance,
-        supplyType: networkPrinterSupplies.supplyType,
-        description: networkPrinterSupplies.description,
-        colorant: networkPrinterSupplies.colorant,
+        snmpDeviceId: slots.snmpDeviceId,
+        supplyInstance: slots.supplyInstance,
+        supplyType: slots.supplyType,
+        description: slots.description,
+        colorant: slots.colorant,
       })
-      .from(networkPrinterSupplies)
-      .where(and(
-        inArray(networkPrinterSupplies.snmpDeviceId, inPlayEnrollments),
-        ...orgPredicates(scope, networkPrinterSupplies.orgId),
-      ));
+      .from(slots)
+      .where(lte(slots.slotRank, PRINTER_THRESHOLDS.maxSupplySlots));
     const labelOf = new Map(supplyRows.map((s) => [
       `${s.snmpDeviceId}\u0000${s.supplyInstance}`,
       supplyLabel({ instance: s.supplyInstance, supplyType: s.supplyType, description: s.description, colorant: s.colorant }),
@@ -521,8 +585,10 @@ export async function loadPrinterUsage(
         gte(networkPrinterSupplyDailyReadings.readingDate, addDays(from, -1)),
         lte(networkPrinterSupplyDailyReadings.readingDate, to),
         ...orgPredicates(scope, networkPrinterSupplyDailyReadings.orgId),
-      ));
-    for (const [key, rows] of groupBy(levelRows, (r) => `${r.snmpDeviceId}\u0000${r.supplyInstance}`)) {
+      ))
+      .limit(maxHistoryRows + 1);
+    replacementsTruncated = levelRows.length > maxHistoryRows;
+    for (const [key, rows] of groupBy(replacementsTruncated ? [] : levelRows, (r) => `${r.snmpDeviceId}\u0000${r.supplyInstance}`)) {
       const first = rows[0]!;
       const points = rows.map((r) => ({ date: isoDay(r.readingDate), percent: supplyPercent(r.level, r.maxCapacity) }));
       const dates = detectReplacements(points).filter((d) => d >= from && d <= to);
@@ -580,7 +646,7 @@ export async function loadPrinterUsage(
     || a.name.localeCompare(b.name)
     || a.assetId.localeCompare(b.assetId)
     || (a.serialNumber ?? '').localeCompare(b.serialNumber ?? ''));
-  const truncated = rows.length > maxRows;
+  const truncated = rows.length > maxRows || replacementsTruncated;
   const kept = rows.slice(0, maxRows);
 
   const orgs: PrinterUsageOrg[] = [];
