@@ -652,7 +652,7 @@ func commandLoop(ctx context.Context, conn *ipc.Conn, mgr *backup.BackupManager,
 			// bounded round trip; parking those behind another workload would
 			// time out the caller and then run the command anyway, orphaned.
 			if json.Unmarshal(env.Payload, &req) == nil && req.QueueAsync && isBackupWorkload(req.CommandType) {
-				ticket = queue.enqueue(req.CommandID, commandCanceller)
+				ticket = admitBackupWorkload(queue, commandCanceller, req)
 				if ticket == nil {
 					// A retried envelope acknowledges the existing admission; it
 					// must not execute or settle that command a second time.
@@ -708,6 +708,9 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 					sendBackupRunProgress(conn, req.CommandID, backupipc.BackupProgress{CommandID: req.CommandID, Phase: "queued"})
 				}
 			}); err != nil {
+				if r, ok := hypervStoppedBeforeStart(req); ok {
+					return r
+				}
 				return fail(err.Error())
 			}
 		}
@@ -725,6 +728,9 @@ func handleBackupCommand(conn *ipc.Conn, env *ipc.Envelope, mgr *backup.BackupMa
 				sendBackupRunProgress(conn, req.CommandID, backupipc.BackupProgress{CommandID: req.CommandID, Phase: "queued"})
 			})
 			if err != nil {
+				if r, ok := hypervStoppedBeforeStart(req); ok && ctx.Err() != nil {
+					return r
+				}
 				return fail(err.Error())
 			}
 			defer release()

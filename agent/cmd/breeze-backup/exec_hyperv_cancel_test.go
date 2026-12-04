@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"sort"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backupipc"
+	"github.com/breeze-rmm/agent/internal/ipc"
 )
 
 func TestActiveCommandCanceller_AliasCancelsAndJoins(t *testing.T) {
@@ -230,5 +232,82 @@ func TestRunTrackedHyperv_ReusesTheQueueContextAndAliases(t *testing.T) {
 
 	if c.cancel("job-1") {
 		t.Fatal("the alias outlived the run")
+	}
+}
+
+// #13126 finding 4: an on-demand Hyper-V backup queued behind another
+// workload must be stoppable by its job id while it waits, and the stop must
+// keep it from ever starting.
+func TestQueuedHypervBackup_StopByJobIDBeforeItStarts(t *testing.T) {
+	stagingBase := t.TempDir()
+	prevStaging := helperStagingDir
+	helperStagingDir = stagingBase
+	t.Cleanup(func() { helperStagingDir = prevStaging })
+	rec := stubHypervSeams(t, func(string) (int64, error) { return 1 * gib, nil }, constFree(100*gib), nil, fakeExport(false))
+
+	payload, err := json.Marshal(map[string]any{
+		"jobId":          "job-queued",
+		"vmName":         "Accounting VM",
+		"provider":       "local",
+		"providerConfig": map[string]any{"path": privateStoreTempDir(t)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := backupipc.BackupCommandRequest{CommandID: "cmd-queued", CommandType: "hyperv_backup", Async: true, QueueAsync: true, Payload: payload}
+	envPayload, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	queue := newBackupExecutionQueue()
+	c := newActiveCommandCanceller()
+	active := admitBackupWorkload(queue, c, backupipc.BackupCommandRequest{CommandID: "active", CommandType: "backup_run"})
+	ticket := admitBackupWorkload(queue, c, req)
+
+	agentSide, helperSide := net.Pipe()
+	t.Cleanup(func() { _ = agentSide.Close(); _ = helperSide.Close() })
+	envelopes := startEnvelopeReader(ipc.NewConn(agentSide))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handleBackupCommand(ipc.NewConn(helperSide), &ipc.Envelope{ID: "cmd-queued", Payload: envPayload}, nil, nil, c, ticket)
+	}()
+	ack := nextBackupResult(t, envelopes)
+	if ack.ID != "cmd-queued" {
+		t.Fatalf("first result %q is not the admission ack", ack.ID)
+	}
+
+	stopDone := make(chan backupipc.BackupCommandResult, 1)
+	go func() {
+		stopDone <- executeCommand(backupipc.BackupCommandRequest{CommandID: "stop-q", CommandType: "backup_stop", Payload: json.RawMessage(`{"jobId":"job-queued"}`)}, nil, nil, nil, c)
+	}()
+	var stop backupipc.BackupCommandResult
+	select {
+	case stop = <-stopDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("backup_stop did not return")
+	}
+	// The workload ahead finishes only now: a queued run that ignored the
+	// stop would start here.
+	active.release()
+
+	final := nextBackupResult(t, envelopes)
+	<-done
+	var result backupipc.BackupCommandResult
+	if err := json.Unmarshal(final.Payload, &result); err != nil {
+		t.Fatal(err)
+	}
+	if !stop.Success || stop.Stdout != `{"stopped":true,"drained":true}` {
+		t.Errorf("backup_stop = %+v, want stopped and drained", stop)
+	}
+	if result.Success || !strings.HasPrefix(result.Stderr, "backup stopped:") {
+		t.Errorf("queued backup result = success %v, %q; want a 'backup stopped:' failure", result.Success, result.Stderr)
+	}
+	if rec.exportCalls != 0 {
+		t.Errorf("Export-VM ran %d time(s) for a backup stopped while queued", rec.exportCalls)
+	}
+	if c.cancel("job-queued") {
+		t.Error("the job id alias outlived the queued command")
 	}
 }

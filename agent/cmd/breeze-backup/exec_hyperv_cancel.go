@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 
 	"github.com/breeze-rmm/agent/internal/backupipc"
@@ -81,4 +82,28 @@ func runTrackedHyperv(req backupipc.BackupCommandRequest, c *activeCommandCancel
 		defer c.alias(id, req.CommandID)()
 	}
 	return run(ctx)
+}
+
+// isHypervRunCommand reports whether command is a Hyper-V backup or restore,
+// the commands backup_stop reaches by job id.
+func isHypervRunCommand(command string) bool {
+	return command == "hyperv_backup" || command == "hyperv_restore"
+}
+
+// hypervStoppedBeforeStart is the result of a Hyper-V command stopped while
+// it waited for its turn: nothing ran, so nothing was exported, saved or
+// downloaded. ok is false for any other command.
+func hypervStoppedBeforeStart(req backupipc.BackupCommandRequest) (backupipc.BackupCommandResult, bool) {
+	var p struct {
+		VMName     string `json:"vmName"`
+		SnapshotID string `json:"snapshotId"`
+	}
+	_ = json.Unmarshal(req.Payload, &p)
+	switch req.CommandType {
+	case "hyperv_backup":
+		return fail(fmt.Sprintf("backup stopped: the Hyper-V export of VM %q was cancelled before it started", p.VMName)), true
+	case "hyperv_restore":
+		return fail(fmt.Sprintf("backup stopped: the Hyper-V restore of snapshot %q was cancelled before it started", p.SnapshotID)), true
+	}
+	return backupipc.BackupCommandResult{}, false
 }
