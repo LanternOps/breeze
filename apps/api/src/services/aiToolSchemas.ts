@@ -1,4 +1,4 @@
-import { AI_AGENT_RUN_STATUSES, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
+import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
 import { EXPORT_DATASETS } from './aiToolsExportDatasetNames';
 /**
  * AI Tool Input Schemas
@@ -884,6 +884,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     ...pageZodShape(18, 100),
     // draft (P2-4): which ticket_drafts kind this proposal is.
     kind: z.enum(['reply', 'resolution_note']).optional(),
+    // draft (W01, #4176): what a reply draft does. The triage finisher passes
+    // the proposal's class through (already coerced to the closed list);
+    // a missing one stores 'other'. Ignored on a resolution note.
+    replyClass: z.enum(TICKET_REPLY_CLASSES).optional(),
     isPublic: z.boolean().optional(),
     pendingReason: z.string().max(500).optional(),
     timeEntryId: uuid.optional(),

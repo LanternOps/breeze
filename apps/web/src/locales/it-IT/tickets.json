@@ -633,7 +633,14 @@
       "sendFailed": "Impossibile inviare la bozza dell’IA.",
       "sent": "Bozza inviata",
       "discardFailed": "Impossibile scartare la bozza dell’IA.",
-      "discarded": "Bozza scartata"
+      "discarded": "Bozza scartata",
+      "replyClass": {
+        "info_request": "Richiede informazioni",
+        "status_update": "Aggiornamento di stato",
+        "fix_confirmation": "Chiede se la correzione ha funzionato",
+        "resolution_summary": "Riepilogo della risoluzione",
+        "other": "Altro"
+      }
     },
     "aiProposal": {
       "postAsNote": "Pubblica come nota privata",

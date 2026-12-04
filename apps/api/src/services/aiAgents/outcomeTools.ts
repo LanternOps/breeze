@@ -32,6 +32,9 @@ import {
   PATCH_PLAN_MAX_PATCH_IDS_PER_ITEM,
   PATCH_PLAN_SUMMARY_MAX_CHARS,
   PATCH_PLAN_TITLE_MAX_CHARS,
+  TICKET_DEVICE_WORK_GOAL_MAX,
+  TICKET_DEVICE_WORK_GOAL_MIN,
+  TICKET_REPLY_CLASSES,
   TICKET_TRIAGE_PRIORITIES,
   alertVerdictOutcomeSchema,
   fleetDesignOutcomeFromSubmission,
@@ -562,7 +565,7 @@ const SUBMIT_NARRATIVE_SHAPE = {
  * should not have to submit an empty placeholder for it.
  */
 const SUBMIT_TICKET_PROPOSAL_SHAPE = {
-  version: z.literal(1).describe('Always 1.'),
+  version: z.literal(2).describe('Always 2.'),
   summary: z.string().min(1).max(2000).describe(
     'What you found and why, for the technician\'s eyes only (becomes a private note). 1 to 2000 characters, plain text.',
   ),
@@ -603,6 +606,26 @@ const SUBMIT_TICKET_PROPOSAL_SHAPE = {
   draftReply: z.string().min(1).max(4000).optional().describe(
     'A draft customer-facing reply. Never sent automatically — a technician must explicitly review and send it as '
     + 'themselves.',
+  ),
+  // W01 (#4176, W00 C3): a plain string, NOT z.enum. The SDK's MCP server
+  // parses tool arguments against this shape before the handler runs, so an
+  // enum here would turn an invented label into an error result and a model
+  // retry. The shared schema coerces anything unknown to 'other' instead.
+  draftReplyClass: z.string().optional().describe(
+    `Required when you write draftReply. One of: ${TICKET_REPLY_CLASSES.join(', ')}. What the reply does: `
+    + 'info_request asks the requester for information, status_update says where things stand, '
+    + 'fix_confirmation asks whether a fix worked, resolution_summary says what was wrong and what was done, '
+    + 'other is anything else.',
+  ),
+  deviceWork: z.object({
+    warranted: z.boolean().describe('Whether checking the requester\'s device would help resolve this ticket.'),
+    goal: z.string().min(TICKET_DEVICE_WORK_GOAL_MIN).max(TICKET_DEVICE_WORK_GOAL_MAX).optional().describe(
+      `Only when warranted: your own one-sentence restatement of what to check, ${TICKET_DEVICE_WORK_GOAL_MIN} `
+      + `to ${TICKET_DEVICE_WORK_GOAL_MAX} characters. Never copy ticket text.`,
+    ),
+  }).strict().optional().describe(
+    'Whether checking the requester\'s device would help, and your own one-sentence restatement of what to '
+    + 'check. Never copy ticket text. It does not start anything by itself.',
   ),
   draftResolutionNote: z.string().min(1).max(2000).optional().describe(
     'A draft resolution note offered when the ticket is closed. Never applied automatically.',

@@ -17,7 +17,7 @@ import type {
 import type { AiSweepKind, AiSweepSeverity } from './aiAgentSchedules';
 import type { AiAgentRunNarrativeDto } from './orgNarrativeReport';
 import type { AnalysisFinding, AnalysisProposedAction } from './aiAgents';
-import type { TicketTriageProposal } from './ticketTriage';
+import type { TicketReplyClass, TicketTriageProposalBase } from './ticketTriage';
 import type { WispProvenanceDto } from './wispProvenance';
 
 /**
@@ -376,7 +376,7 @@ export interface ExposureBudgetDto {
  * blob, nothing a raw tool payload could carry.
  *
  * Issue #4467 — `draftReply`/`draftResolutionNote` (inherited below from
- * `TicketTriageProposal`) are no longer always the proposal's own frozen
+ * `TicketTriageProposalBase`) are no longer always the proposal's own frozen
  * text: once a `ticket_drafts` row exists for that kind (i.e. once
  * `draftsWritten` names it), the API sources the text live from that SAME
  * row instead, so a later edit on the ticket's "AI draft" surface can't
@@ -386,7 +386,14 @@ export interface ExposureBudgetDto {
  * text is the only preview available and is used as-is. See
  * `pickDraftText` in `services/aiAgents/runTrace.ts` for the derivation.
  */
-export interface AiAgentRunTicketProposalDto extends TicketTriageProposal {
+export interface AiAgentRunTicketProposalDto extends TicketTriageProposalBase {
+  /** As stored: 1 for a proposal written before W01 (#4176), 2 after. This is
+   *  the read side, so it never narrows to the submit-side `version: 2`. */
+  version: 1 | 2;
+  /** v2 only, and only when the proposal carried a `draftReply`. */
+  draftReplyClass?: TicketReplyClass;
+  /** v2 only. Display only; nothing acts on it until W04. */
+  deviceWork?: { warranted: boolean; goal?: string };
   /** Tier-2 `manage_tickets` intent ids `finishRun` created from this
    *  proposal's `fields`/`device`/`comment` writes (act + autonomousWrites,
    *  or an inbox card — either way an intent id, never the raw args). */

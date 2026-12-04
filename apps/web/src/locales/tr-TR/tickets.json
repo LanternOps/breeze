@@ -633,7 +633,14 @@
       "sendFailed": "Yapay zeka taslağı gönderilemedi.",
       "sent": "Taslak gönderildi",
       "discardFailed": "Yapay zeka taslağı silinemedi.",
-      "discarded": "Taslak silindi"
+      "discarded": "Taslak silindi",
+      "replyClass": {
+        "info_request": "Bilgi ister",
+        "status_update": "Durum güncellemesi",
+        "fix_confirmation": "Düzeltmenin işe yarayıp yaramadığını sorar",
+        "resolution_summary": "Çözüm özeti",
+        "other": "Diğer"
+      }
     },
     "aiProposal": {
       "postAsNote": "Özel not olarak gönder",
