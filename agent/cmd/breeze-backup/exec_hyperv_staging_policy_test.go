@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -342,7 +343,7 @@ func TestHypervSweepBases_SkipsARememberedPolicyDirThatIsNotPrivate(t *testing.T
 	}
 
 	bases := hypervSweepBases("")
-	if !containsString(bases, private) || containsString(bases, open) {
+	if !slices.Contains(bases, private) || slices.Contains(bases, open) {
 		t.Fatalf("sweep bases %q: want the private remembered dir and never the open one", bases)
 	}
 }
@@ -408,7 +409,7 @@ func TestExecHypervBackup_PolicyStagingDirIsRememberedForTheStartupSweep(t *test
 		t.Fatal(err)
 	}
 
-	if bases := hypervSweepBases(""); !containsString(bases, policy) {
+	if bases := hypervSweepBases(""); !slices.Contains(bases, policy) {
 		t.Fatalf("sweep bases %q do not include the remembered policy dir %q", bases, policy)
 	}
 	if n := sweepOrphanedHypervStagingAtStartup(""); n != 1 {
@@ -435,7 +436,7 @@ func TestHypervSweepBases_SkipsARememberedPolicyDirThatIsNowALink(t *testing.T) 
 	rememberHypervPolicyStagingDir(link)
 
 	bases := hypervSweepBases("")
-	if !containsString(bases, real) || containsString(bases, link) {
+	if !slices.Contains(bases, real) || slices.Contains(bases, link) {
 		t.Fatalf("sweep bases %q: want the real remembered dir and never the link", bases)
 	}
 }
@@ -443,7 +444,7 @@ func TestHypervSweepBases_SkipsARememberedPolicyDirThatIsNowALink(t *testing.T) 
 func TestRememberHypervPolicyStagingDir_KeepsTheMostRecentFew(t *testing.T) {
 	stubPolicyStagingState(t)
 	var dirs []string
-	for i := 0; i < hypervPolicyStagingRememberMax+3; i++ {
+	for range hypervPolicyStagingRememberMax + 3 {
 		d := t.TempDir()
 		dirs = append(dirs, d)
 		rememberHypervPolicyStagingDir(d)
@@ -453,7 +454,7 @@ func TestRememberHypervPolicyStagingDir_KeepsTheMostRecentFew(t *testing.T) {
 	if len(got) != hypervPolicyStagingRememberMax {
 		t.Fatalf("remembered %d dirs, want %d", len(got), hypervPolicyStagingRememberMax)
 	}
-	if containsString(got, dirs[0]) || !containsString(got, dirs[len(dirs)-1]) {
+	if slices.Contains(got, dirs[0]) || !slices.Contains(got, dirs[len(dirs)-1]) {
 		t.Fatalf("remembered %q: want the oldest dropped and the newest kept", got)
 	}
 }
@@ -497,13 +498,4 @@ func TestExecHypervRestore_PolicyStagingDirFailingPreflightIsRefused(t *testing.
 	if !strings.Contains(result.Stderr, "staging_volume_low") || !strings.Contains(result.Stderr, "Staging location on this device's backup policy") {
 		t.Fatalf("refusal %q must carry the token and the policy remedy", result.Stderr)
 	}
-}
-
-func containsString(list []string, want string) bool {
-	for _, s := range list {
-		if s == want {
-			return true
-		}
-	}
-	return false
 }
