@@ -542,7 +542,22 @@ export type LiveSession = {
   type: string;
   helperConnected: boolean;
   idleMinutes: number | null;
+  /**
+   * The Windows console at the sign-in screen: nobody is signed in and
+   * `username` is ''. A desktop target (connecting shows the sign-in screen);
+   * script pickers leave it out via `scriptTargetSessions`. Absent from agents
+   * older than #13072, which never list that session.
+   */
+  signInScreen?: boolean;
 };
+
+/**
+ * Sessions a user-context script can target: every live session except the
+ * sign-in screen console, which has no user to run as (#13072).
+ */
+export function scriptTargetSessions(sessions: LiveSession[]): LiveSession[] {
+  return sessions.filter((s) => !s.signInScreen);
+}
 
 /**
  * Synchronously probe the device's live interactive sessions (Task 2:

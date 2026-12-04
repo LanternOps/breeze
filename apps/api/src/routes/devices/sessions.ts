@@ -95,6 +95,11 @@ const liveSessionItemSchema = z.object({
   type: z.string(),
   helperConnected: z.boolean().optional().default(false),
   idleMinutes: z.number().int().min(0).nullable().optional().default(null),
+  // The Windows console at the sign-in screen (nobody signed in; username is
+  // ''). Agents from #13072 on send it; older agents never list that session,
+  // so a missing flag reads as false. A desktop target; the web script pickers
+  // leave it out (no user to run as).
+  signInScreen: z.boolean().optional().default(false),
 });
 
 export type LiveSessionItem = z.infer<typeof liveSessionItemSchema>;
