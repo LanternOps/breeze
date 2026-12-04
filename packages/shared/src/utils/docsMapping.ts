@@ -317,9 +317,11 @@ export function getDocsForPath(
 
   for (const entry of docsMapping) {
     if (normalized === entry.pattern || normalized.startsWith(entry.pattern + '/')) {
-      const tab =
-        (pairKey ? entry.tabs?.[pairKey] : undefined) ??
-        (firstKey ? entry.tabs?.[firstKey] : undefined);
+      const own = (key: string): DocsTabEntry | undefined =>
+        key && entry.tabs && Object.prototype.hasOwnProperty.call(entry.tabs, key)
+          ? entry.tabs[key]
+          : undefined;
+      const tab = own(pairKey) ?? own(firstKey);
       if (tab) {
         return { url: `${DOCS_BASE_URL}${tab.docsPath}`, label: tab.label };
       }

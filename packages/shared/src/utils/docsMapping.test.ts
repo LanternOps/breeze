@@ -522,6 +522,17 @@ describe('getDocsForPath', () => {
       expect(r.label).toBe('Disk Space Over Time');
     });
 
+    it('treats edge hashes as no tab or the first-segment tab', () => {
+      expect(getDocsForPath('/devices/abc', 'performance/storage').label).toBe('Disk Space Over Time');
+      expect(getDocsForPath('/devices/abc', '#performance/').label).toBe('Performance Metrics');
+      expect(getDocsForPath('/analytics', '#/').label).toBe('Analytics');
+    });
+
+    it('ignores inherited object keys as tab ids', () => {
+      expect(getDocsForPath('/analytics', '#constructor').label).toBe('Analytics');
+      expect(getDocsForPath('/devices/abc', '#toString').label).toBe('Devices');
+    });
+
     it('leaves other Analytics hashes on the page-level doc', () => {
       expect(getDocsForPath('/analytics', '#other').label).toBe('Analytics');
     });
