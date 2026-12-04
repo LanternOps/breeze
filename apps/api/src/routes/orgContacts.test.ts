@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 
-const { authRef, orgLookup, crudMocks, importMocks, auditSpy, gateState } = vi.hoisted(() => ({
+const { authRef, orgLookup, crudMocks, importMocks, auditSpy, gateState, confirmMocks } = vi.hoisted(() => ({
   authRef: { current: null as Record<string, unknown> | null },
   orgLookup: vi.fn(),
   // Functional permission/MFA gates, copied from routes/orgs.test.ts:265-271.
@@ -21,6 +21,7 @@ const { authRef, orgLookup, crudMocks, importMocks, auditSpy, gateState } = vi.h
     commitContactImport: vi.fn(),
   },
   auditSpy: vi.fn(),
+  confirmMocks: { confirmContactsAsRequester: vi.fn(), loadContactSites: vi.fn() },
 }));
 
 vi.mock('../middleware/auth', () => ({
@@ -43,6 +44,11 @@ vi.mock('../middleware/auth', () => ({
   },
   requireMfa: () => async (c: any, next: any) => {
     if (!gateState.mfaSatisfied) return c.json({ error: 'MFA required' }, 403);
+    return next();
+  },
+  // The real gate (W03 confirm-requester routes): an API key or MCP token is refused.
+  requireInteractiveSession: () => async (c: any, next: any) => {
+    if (c.get('auth')?.principal?.kind !== 'user_session') return c.json({ error: 'Interactive user session required' }, 403);
     return next();
   },
 }));
@@ -81,6 +87,11 @@ vi.mock('../services/contacts/import', () => ({
   commitContactImport: (...a: unknown[]) => importMocks.commitContactImport(...a),
 }));
 
+vi.mock('../services/contacts/requesterConfirm', () => ({
+  confirmContactsAsRequester: (...a: unknown[]) => confirmMocks.confirmContactsAsRequester(...a),
+  loadContactSites: (...a: unknown[]) => confirmMocks.loadContactSites(...a),
+}));
+
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: (...a: unknown[]) => auditSpy(...a),
 }));
@@ -108,6 +119,7 @@ const DEFAULT_AUTH = {
   // an org user with no sub-org restriction) — the shape authMiddleware builds.
   allowedSiteIds: undefined as string[] | undefined,
   canAccessSite: undefined as ((siteId: string | null | undefined) => boolean) | undefined,
+  principal: { kind: 'user_session' } as { kind: string },
 };
 
 function makeApp() {
@@ -760,5 +772,64 @@ describe('POST /contacts/import', () => {
     }));
     expect(res.status).toBe(403);
     expect(importMocks.commitContactImport).not.toHaveBeenCalled();
+  });
+});
+
+describe('W03 confirm a contact as a requester (#4176)', () => {
+  const C2 = '44444444-4444-4444-8444-444444444444';
+  const C3 = '55555555-5555-4555-8555-555555555555';
+  const result = (confirmed: string[]) => ({
+    confirmed, alreadyConfirmed: [], notFound: [],
+    confirmedContacts: confirmed.map((id) => ({ id, name: 'Jane', createdVia: 'email' })),
+  });
+
+  it('confirms one contact, audits it, and returns the three lists', async () => {
+    crudMocks.findContactScope.mockResolvedValue({ orgId: ORG, siteId: null });
+    confirmMocks.confirmContactsAsRequester.mockResolvedValue(result([CONTACT]));
+    const res = await makeApp().request(`/contacts/${CONTACT}/confirm-requester`, { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { confirmed: [CONTACT], alreadyConfirmed: [], notFound: [] } });
+    expect(confirmMocks.confirmContactsAsRequester.mock.calls[0]!.slice(1)).toEqual([{ orgId: ORG, contactIds: [CONTACT] }, { userId: 'u-1' }]);
+    expect(auditSpy.mock.calls[0]![1]).toMatchObject({
+      orgId: ORG, action: 'contact.requester_confirmed', resourceId: CONTACT, details: { contactId: CONTACT, createdVia: 'email' },
+    });
+  });
+
+  it.each([
+    ['without organizations:write', () => { gateState.granted = false; }],
+    ['without MFA', () => { gateState.mfaSatisfied = false; }],
+    ['through an API key', () => setAuth({ principal: { kind: 'api_key' } })],
+    ['through an MCP token', () => setAuth({ principal: { kind: 'mcp_oauth' } })],
+  ])('confirm-requester is refused %s', async (_n, arrange) => {
+    arrange();
+    crudMocks.findContactScope.mockResolvedValue({ orgId: ORG, siteId: null });
+    const one = await makeApp().request(`/contacts/${CONTACT}/confirm-requester`, { method: 'POST' });
+    const bulk = await makeApp().request(`/organizations/${ORG}/contacts/confirm-requester`, json({ contactIds: [CONTACT] }));
+    expect(one.status).toBe(403);
+    expect(bulk.status).toBe(403);
+    expect(confirmMocks.confirmContactsAsRequester).not.toHaveBeenCalled();
+  });
+
+  it('a site-restricted caller cannot confirm a contact on a site they cannot reach', async () => {
+    setAuth({ allowedSiteIds: [SITE], canAccessSite: (s) => s === SITE });
+    crudMocks.findContactScope.mockResolvedValue({ orgId: ORG, siteId: BARRED_SITE });
+    const one = await makeApp().request(`/contacts/${CONTACT}/confirm-requester`, { method: 'POST' });
+    expect(one.status).toBe(404);
+
+    confirmMocks.loadContactSites.mockResolvedValue([
+      { id: CONTACT, siteId: SITE }, { id: C2, siteId: BARRED_SITE }, { id: C3, siteId: null },
+    ]);
+    confirmMocks.confirmContactsAsRequester.mockResolvedValue(result([CONTACT, C3]));
+    const bulk = await makeApp().request(`/organizations/${ORG}/contacts/confirm-requester`, json({ contactIds: [CONTACT, C2, C3] }));
+    expect(bulk.status).toBe(200);
+    expect(confirmMocks.confirmContactsAsRequester.mock.calls[0]![1]).toEqual({ orgId: ORG, contactIds: [CONTACT, C3] });
+    expect((await bulk.json()).data.notFound).toEqual([C2]);
+  });
+
+  it('the bulk body takes 1..100 guids and nothing else', async () => {
+    expect((await makeApp().request(`/organizations/${ORG}/contacts/confirm-requester`, json({ contactIds: [] }))).status).toBe(400);
+    expect((await makeApp().request(`/organizations/${ORG}/contacts/confirm-requester`, json({ contactIds: ['x'] }))).status).toBe(400);
+    expect((await makeApp().request(`/organizations/${ORG}/contacts/confirm-requester`, json({ contactIds: [CONTACT], extra: 1 }))).status).toBe(400);
+    expect(confirmMocks.confirmContactsAsRequester).not.toHaveBeenCalled();
   });
 });

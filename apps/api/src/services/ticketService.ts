@@ -76,6 +76,9 @@ export type TicketServiceErrorCode =
   // portal LOGIN codes above so a caller can tell which of the two it fumbled.
   | 'REQUESTER_CONTACT_NOT_FOUND'
   | 'REQUESTER_CONTACT_WRONG_ORG'
+  // AI-run helpdesk loop W03: a device confirm whose device changed since the
+  // technician saw it (confirmTicketDevice's compare-and-set).
+  | 'TICKET_DEVICE_CHANGED'
   | 'CATEGORY_NOT_FOUND'
   | 'CATEGORY_WRONG_PARTNER'
   | 'TICKET_PARTNER_UNRESOLVABLE'

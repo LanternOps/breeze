@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db';
 import { organizations } from '../db/schema';
-import { requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { requireInteractiveSession, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { PERMISSIONS } from '../services/permissions';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { resolveImportPartnerId } from './importScope';
@@ -21,6 +21,7 @@ import {
 import { getPagination } from '../utils/pagination';
 import { commitContactImport, previewContactImport } from '../services/contacts/import';
 import { contactCreateAuditEvent, writeContactAudit, writeContactImportAudits } from '../services/contacts/audit';
+import { confirmContactsAsRequester, loadContactSites, type RequesterConfirmResult } from '../services/contacts/requesterConfirm';
 import {
   commitContactImportRowSchema,
   contactImportRowSchema,
@@ -76,6 +77,27 @@ const commitImportSchema = z.object({
  * ORGANIZATION scope too, because contact reads admit org-scoped tokens and
  * `canAccessOrg` is false for any org outside the token's allowlist.
  */
+const confirmRequesterBulkSchema = z.object({
+  contactIds: z.array(z.string().guid()).min(1).max(100),
+}).strict();
+
+function pickRequesterConfirmResult(r: RequesterConfirmResult) {
+  return { confirmed: r.confirmed, alreadyConfirmed: r.alreadyConfirmed, notFound: r.notFound };
+}
+
+/** One audit event per contact this call confirmed (W03). */
+function auditRequesterConfirmations(c: any, orgId: string, r: RequesterConfirmResult): void {
+  for (const contact of r.confirmedContacts) {
+    writeContactAudit(c, {
+      orgId,
+      action: 'contact.requester_confirmed',
+      contactId: contact.id,
+      contactName: contact.name,
+      details: { contactId: contact.id, createdVia: contact.createdVia },
+    });
+  }
+}
+
 export async function resolveAccessibleOrg(c: any): Promise<{ id: string } | Response> {
   const auth = c.get('auth') as AuthContext;
   const id = c.req.param('id')!;
@@ -299,7 +321,7 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
       let contact;
       try {
         // orgId last: the PATH names the organization, never the body.
-        contact = await createContact(db, { ...body, orgId: org.id }, actorFrom(c));
+        contact = await createContact(db, { ...body, orgId: org.id, createdVia: 'staff' }, actorFrom(c));
       } catch (err) {
         const refusal = validationResponse(c, err);
         if (refusal) return refusal;
@@ -358,6 +380,56 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
         details: { changedFields: Object.keys(body) },
       });
       return c.json({ data: contact });
+    },
+  );
+
+  // W03 (#4176, W00 C5): a staff member confirms a contact as a ticket
+  // requester, once. Same gates as editing a contact, plus an interactive
+  // session: a confirmation is a person vouching, so an API key cannot. It
+  // never changes an existing ticket; the contact's next new ticket is
+  // matched_contact.
+  orgRoutes.post(
+    '/contacts/:contactId/confirm-requester',
+    requireScope('organization', 'partner', 'system'),
+    requireOrgWrite,
+    requireMfa(),
+    requireInteractiveSession(),
+    async (c) => {
+      const resolved = await resolveContactOrg(c);
+      if (resolved instanceof Response) return resolved;
+      const result = await confirmContactsAsRequester(
+        db, { orgId: resolved.orgId, contactIds: [resolved.contactId] }, { userId: (c.get('auth') as AuthContext).user.id },
+      );
+      auditRequesterConfirmations(c, resolved.orgId, result);
+      return c.json({ data: pickRequesterConfirmResult(result) });
+    },
+  );
+
+  orgRoutes.post(
+    '/organizations/:id/contacts/confirm-requester',
+    requireScope('organization', 'partner', 'system'),
+    requireOrgWrite,
+    requireMfa(),
+    requireInteractiveSession(),
+    zValidator('json', confirmRequesterBulkSchema),
+    async (c) => {
+      const auth = c.get('auth') as AuthContext;
+      const org = await resolveAccessibleOrg(c);
+      if (org instanceof Response) return org;
+      const { contactIds } = c.req.valid('json');
+      const ids = [...new Set(contactIds)];
+
+      // Each contact must sit on a site the caller can reach; one that does
+      // not is reported exactly like one that does not exist.
+      const scoped = await loadContactSites(db, org.id, ids);
+      const reachable = new Set(scoped.filter((r) => canReachContactSite(auth, r.siteId)).map((r) => r.id));
+
+      const result = await confirmContactsAsRequester(
+        db, { orgId: org.id, contactIds: ids.filter((id) => reachable.has(id)) }, { userId: auth.user.id },
+      );
+      auditRequesterConfirmations(c, org.id, result);
+      const data = pickRequesterConfirmResult(result);
+      return c.json({ data: { ...data, notFound: [...data.notFound, ...ids.filter((id) => !reachable.has(id))] } });
     },
   );
 
