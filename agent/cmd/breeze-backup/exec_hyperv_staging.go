@@ -261,7 +261,6 @@ func hypervStagingOrderWithoutSize(need hypervStagingNeed, cands []hypervStaging
 	return order, nil
 }
 
-
 // ensureHypervStagingDir creates a default staging directory private to
 // SYSTEM and Administrators (seam for tests).
 var ensureHypervStagingDir = ensureHypervDefaultStagingDir
@@ -411,4 +410,22 @@ func resolveHypervRestoreStaging(mgr *backup.BackupManager, manifest *hypervSnap
 			need.Extra = []hypervSpaceNeed{{dir: importDir, bytes: size, what: fmt.Sprintf("%s Import-VM copy", formatGiB(size))}}
 			return need, nil
 		})
+}
+
+// hypervSweepBases are the directories the startup orphan sweep looks in: the
+// configured backup_staging_dir, the OS temp dir (where staging went before
+// W02 and when no volume can be listed), and every fixed volume's default
+// staging directory. A default directory that does not exist is skipped by
+// the sweep; it is never created here.
+func hypervSweepBases(configured string) []string {
+	bases := []string{configured, os.TempDir()}
+	cands, err := hypervStagingCandidateVolumes()
+	if err != nil {
+		slog.Warn("hyperv: orphan sweep covers only the configured and temp staging dirs", "error", err.Error())
+		return bases
+	}
+	for _, c := range cands {
+		bases = append(bases, c.Dir)
+	}
+	return bases
 }
