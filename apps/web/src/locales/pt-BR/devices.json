@@ -3858,14 +3858,9 @@
     "generalCategory": "Geral",
     "paramCount": "Parâmetros: {{count}}",
     "boundParamCount": "Automáticos: {{count}}",
-    "runAs": {
-      "system": "Executar como: Sistema",
-      "user": "Executar como: usuário conectado"
-    },
     "runOnDevice": "Executar script em {{hostname}}",
     "runScript": "Executar script",
     "searchPlaceholder": "Pesquisar scripts...",
-    "sessionAny": "Qualquer sessão (console)",
     "title": "Selecionar script",
     "unnamedScript": "Script sem nome"
   },
