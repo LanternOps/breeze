@@ -32,6 +32,7 @@ describe('formatStorageBytes', () => {
   it('prints a whole number of TB without decimals', () => {
     expect(formatStorageBytes(2 * TIB)).toBe('2 TB');
     expect(formatStorageBytes(1.5 * TIB)).toBe('1.5 TB');
+    expect(formatStorageBytes(1.999 * TIB)).toBe('2 TB');
   });
 
   it('treats NaN, Infinity, negative and zero as 0 Bytes', () => {
@@ -50,6 +51,8 @@ describe('formatPacePerMonth', () => {
     expect(formatPacePerMonth((4.2 * GIB) / DAYS_PER_MONTH)).toBe('+4.2 GB/month');
     expect(formatPacePerMonth(-(4.2 * GIB) / DAYS_PER_MONTH)).toBe('-4.2 GB/month');
     expect(formatPacePerMonth(0)).toBe('0 Bytes/month');
+    // Exact only with the report's 30.4375-day month (30 would print 1.01 GB).
+    expect(formatPacePerMonth(GIB / DAYS_PER_MONTH)).toBe('+1 GB/month');
   });
   it('a pace above 1 TB a month gets two decimals', () => {
     expect(formatPacePerMonth((1.25 * TIB) / DAYS_PER_MONTH)).toBe('+1.25 TB/month');

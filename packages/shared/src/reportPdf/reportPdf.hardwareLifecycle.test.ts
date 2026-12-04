@@ -257,6 +257,14 @@ describe('hardware lifecycle PDF: Storage section', () => {
     expect(text.match(/\(14\.71 TB\) Tj/g)?.length).toBe(2);
   });
 
+  it('the longest size string below 1 TB stays on one line in its column', () => {
+    const text = render(storage({
+      within90: [storageRow({ totalBytes: 1024 * GiB - 1, inUseBytes: 1023.9 * GiB })],
+      totals: { within90: 1, within180: 0, fastestGrowers: 0 },
+    }));
+    expect(text).toContain('1,023.9 GB / 1,024 GB');
+  });
+
   it('no estimated row, no footnote and no mark', () => {
     const text = render(storage({ within90: [storageRow()], totals: { within90: 1, within180: 0, fastestGrowers: 0 } }));
     expect(text).not.toContain('* Estimated');
