@@ -43,11 +43,14 @@ type EnrichInput = { title: string; vendor: string | null; severity: string | nu
  */
 const gate = vi.hoisted(() => ({
   current: null as null | ((input: EnrichInput) => Promise<void>),
+  /** When set, enrichment reports a curated catalog match with these values. */
+  curated: null as null | { title: string; vendor: string; severity: string; category: string },
 }));
 
 vi.mock('../../services/thirdPartyEnrichment', () => ({
   enrichFromCatalog: vi.fn(async (input: EnrichInput) => {
     if (gate.current) await gate.current(input);
+    if (gate.curated) return { ...gate.curated, matchedCatalogId: 'itest-catalog-13150' };
     return {
       title: input.title,
       vendor: input.vendor,
@@ -68,7 +71,11 @@ function agentRequestContext(orgId: string): DbAccessContext {
   };
 }
 
-async function insertDevice(orgId: string, siteId: string): Promise<{ id: string; agentId: string }> {
+async function insertDevice(
+  orgId: string,
+  siteId: string,
+  osType: 'windows' | 'macos' = 'windows',
+): Promise<{ id: string; agentId: string }> {
   const agentId = `agent-13150-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   return withSystemDbAccessContext(async () => {
     const [row] = await db
@@ -78,7 +85,7 @@ async function insertDevice(orgId: string, siteId: string): Promise<{ id: string
         siteId,
         agentId,
         hostname: `h-${agentId}`,
-        osType: 'windows',
+        osType,
         osVersion: '11',
         architecture: 'x86_64',
         agentVersion: '0.0.0-test',
@@ -158,6 +165,7 @@ async function probeRowLock(patchId: string): Promise<'acquired' | 'locked'> {
 describe('agent patch reports — shared catalog row locks (real Postgres, #13150)', () => {
   beforeEach(() => {
     gate.current = null;
+    gate.curated = null;
   });
 
   it('two reports with the same patches in opposite orders both land (no deadlock)', async () => {
@@ -302,5 +310,137 @@ describe('agent patch reports — shared catalog row locks (real Postgres, #1315
     expect(after?.description).toBe('second text');
     expect(after?.xmin).not.toBe(before?.xmin);
     expect(Date.parse(after!.updated_at)).toBeGreaterThanOrEqual(Date.parse(before!.updated_at));
+  });
+
+  it('a boolean column change goes through the guarded UPDATE, and repeating it writes nothing', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const orgId = env.organization.id;
+    const dev = await insertDevice(orgId, env.site.id);
+    const key = uniqueKey('reboot');
+    const patch = (requiresRestart: boolean) => ({
+      source: 'third_party',
+      patches: [{ name: 'Reboot Package', source: 'third_party', externalId: key, packageId: key, version: '1.0.0', requiresRestart }],
+    });
+    const requiresReboot = async () => {
+      const rows = await getTestDb().execute<{ requires_reboot: boolean; xmin: string }>(
+        sql`SELECT requires_reboot, xmin::text AS xmin FROM patches WHERE external_id = ${key}`,
+      );
+      return rows[0]!;
+    };
+
+    expect((await report(orgId, dev.agentId, '/patches/pending', patch(false))).status).toBe(200);
+    expect((await requiresReboot()).requires_reboot).toBe(false);
+
+    expect((await report(orgId, dev.agentId, '/patches/pending', patch(true))).status).toBe(200);
+    const changed = await requiresReboot();
+    expect(changed.requires_reboot).toBe(true);
+
+    expect((await report(orgId, dev.agentId, '/patches/pending', patch(true))).status).toBe(200);
+    expect((await requiresReboot()).xmin).toBe(changed.xmin);
+    expect(await deviceIsLinked(dev.id, key)).toBe(true);
+  });
+
+  it('a curated catalog match fills classification through the guard, and a repeat writes nothing', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const orgId = env.organization.id;
+    const dev = await insertDevice(orgId, env.site.id);
+    const key = uniqueKey('curated');
+    const body = { source: 'third_party', patches: [{ name: 'Agent Title', source: 'third_party', externalId: key, packageId: key, version: '1.0.0' }] };
+    const read = async () => {
+      const rows = await getTestDb().execute<{ xmin: string; title: string; vendor: string | null; severity: string; category: string | null }>(
+        sql`SELECT xmin::text AS xmin, title, vendor, severity::text AS severity, category FROM patches WHERE external_id = ${key}`,
+      );
+      return rows[0]!;
+    };
+
+    // Uncurated first: no classification.
+    expect((await report(orgId, dev.agentId, '/patches/pending', body)).status).toBe(200);
+    const plain = await read();
+    expect(plain.severity).toBe('unknown');
+    expect(plain.category).toBeNull();
+
+    // Curated: rewrites identity, fills the unset classification.
+    gate.curated = { title: 'Curated Title', vendor: 'Curated Vendor', severity: 'important', category: 'Security' };
+    expect((await report(orgId, dev.agentId, '/patches/pending', body)).status).toBe(200);
+    const curated = await read();
+    expect(curated).toMatchObject({ title: 'Curated Title', vendor: 'Curated Vendor', severity: 'important', category: 'Security' });
+    expect(curated.xmin).not.toBe(plain.xmin);
+
+    // Same curated report again: nothing changes, nothing is written.
+    expect((await report(orgId, dev.agentId, '/patches/pending', body)).status).toBe(200);
+    expect((await read()).xmin).toBe(curated.xmin);
+
+    // A different curated severity cannot move an already-set one: still no write.
+    gate.curated = { ...gate.curated, severity: 'low' };
+    expect((await report(orgId, dev.agentId, '/patches/pending', body)).status).toBe(200);
+    const after = await read();
+    expect(after.severity).toBe('important');
+    expect(after.xmin).toBe(curated.xmin);
+  });
+
+  it.each([
+    ['pending', '/patches/pending'],
+    ['installed', '/patches/installed'],
+  ] as const)('%s: a NULL column is filled, a new os type is appended, and repeats write nothing', async (_label, path) => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const orgId = env.organization.id;
+    const win = await insertDevice(orgId, env.site.id, 'windows');
+    const mac = await insertDevice(orgId, env.site.id, 'macos');
+    const key = uniqueKey(`fill-${_label}`);
+    const body = (version?: string) => {
+      const row = { name: 'Fill Package', source: 'third_party', externalId: key, packageId: key, ...(version ? { version } : {}) };
+      return path === '/patches/pending' ? { source: 'third_party', patches: [row] } : { installed: [row] };
+    };
+    const read = async () => {
+      const rows = await getTestDb().execute<{ xmin: string; version: string | null; os_types: string[] | null }>(
+        sql`SELECT xmin::text AS xmin, version, os_types FROM patches WHERE external_id = ${key}`,
+      );
+      return rows[0]!;
+    };
+
+    expect((await report(orgId, win.agentId, path, body())).status).toBe(200);
+    const created = await read();
+    expect(created.version).toBeNull();
+
+    expect((await report(orgId, win.agentId, path, body('4.2.0'))).status).toBe(200);
+    const filled = await read();
+    expect(filled.version).toBe('4.2.0');
+    expect(filled.xmin).not.toBe(created.xmin);
+
+    expect((await report(orgId, mac.agentId, path, body('4.2.0'))).status).toBe(200);
+    const appended = await read();
+    expect(appended.os_types).toEqual(['windows', 'macos']);
+    expect(appended.xmin).not.toBe(filled.xmin);
+
+    expect((await report(orgId, win.agentId, path, body('4.2.0'))).status).toBe(200);
+    expect((await report(orgId, mac.agentId, path, body('4.2.0'))).status).toBe(200);
+    expect((await read()).xmin).toBe(appended.xmin);
+    expect(await deviceIsLinked(mac.id, key)).toBe(true);
+  });
+
+  it('a key repeated in one report lands as one catalog row and one device link; the later copy wins', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const orgId = env.organization.id;
+    const dev = await insertDevice(orgId, env.site.id);
+    const dup = uniqueKey('dup');
+    const other = uniqueKey('other');
+    const row = (externalId: string, description: string) =>
+      ({ name: 'Dup', source: 'third_party', externalId, packageId: externalId, version: '1.0.0', description });
+
+    for (const [first, second] of [['same', 'same'], ['first copy', 'second copy']] as const) {
+      const res = await report(orgId, dev.agentId, '/patches/pending', {
+        source: 'third_party',
+        patches: [row(dup, first), row(other, 'x'), row(dup, second)],
+      });
+      expect(res.status).toBe(200);
+      expect((await catalogRow(dup))?.description).toBe(second);
+    }
+    const links = await getTestDb()
+      .select({ id: devicePatches.id })
+      .from(devicePatches)
+      .innerJoin(patches, eq(devicePatches.patchId, patches.id))
+      .where(and(eq(devicePatches.deviceId, dev.id), eq(patches.externalId, dup)));
+    expect(links).toHaveLength(1);
+    expect(await deviceIsLinked(dev.id, other)).toBe(true);
   });
 });

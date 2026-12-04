@@ -13,7 +13,7 @@
  *   no-change guard.
  *
  * Real-Postgres behaviour (no deadlock, no lock, no rewrite) is covered by
- * `patchesCatalogLocks.integration.test.ts`.
+ * `src/__tests__/integration/patchCatalogRowLocks.integration.test.ts`.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
@@ -153,6 +153,7 @@ type ExistingRow = { id: string; source: string; externalId: string; version: st
 function mockCatalogTx(existing: ExistingRow[] = [], insertReturnsNothing: string[] = []) {
   const ops: CatalogOp[] = [];
   const deviceLinks: string[] = [];
+  const deviceSets: Array<Record<string, unknown>> = [];
   const keyById = new Map(existing.map((row) => [row.id, `${row.source}:${row.externalId}`]));
 
   const tx = {
@@ -192,12 +193,14 @@ function mockCatalogTx(existing: ExistingRow[] = [], insertReturnsNothing: strin
           if (table === patches) {
             const key = `${values.source}:${values.externalId}`;
             ops.push({ kind: 'insert', key, config });
+            keyById.set(`new-${values.externalId}`, key);
             const rows = insertReturnsNothing.includes(key)
               ? []
               : [{ id: `new-${values.externalId}`, version: values.version ?? null }];
             return { returning: vi.fn().mockResolvedValue(rows) };
           }
           deviceLinks.push(values.patchId as string);
+          deviceSets.push(config.set);
           return Object.assign(Promise.resolve(undefined), {
             returning: vi.fn().mockResolvedValue([]),
           });
@@ -206,7 +209,7 @@ function mockCatalogTx(existing: ExistingRow[] = [], insertReturnsNothing: strin
     })),
   };
   vi.mocked(db.transaction).mockImplementation(async (fn) => fn(tx as unknown as Parameters<typeof fn>[0]));
-  return { tx, ops, deviceLinks };
+  return { tx, ops, deviceLinks, deviceSets };
 }
 
 function mountRoutes() {
@@ -372,5 +375,47 @@ describe('agent patch reports — shared catalog writes (#13150)', () => {
     ]);
     expect(deviceLinks).toContain('raced-pkg.alpha');
     expect(deviceLinks).toHaveLength(4);
+  });
+
+  it('a key repeated in one batch is written once by upsert, then by guarded UPDATE of that row', async () => {
+    const { ops, deviceLinks } = mockCatalogTx();
+    const res = await put('/patches/pending', {
+      patches: [
+        { source: 'third_party', externalId: 'pkg.dup', name: 'Dup', version: '1.0' },
+        { source: 'third_party', externalId: 'pkg.other', name: 'Other', version: '1.0' },
+        { source: 'third_party', externalId: 'pkg.dup', name: 'Dup', version: '1.0', description: 'second copy' },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(ops.map((op) => `${op.kind}${'key' in op ? ` ${op.key}` : ''}`)).toEqual([
+      'prefetch',
+      'insert third_party:pkg.dup',
+      'update third_party:pkg.dup',
+      'insert third_party:pkg.other',
+    ]);
+    expect(deviceLinks).toEqual(['new-pkg.dup', 'new-pkg.dup', 'new-pkg.other']);
+  });
+
+  it.each([
+    ['below', '1.0', false],
+    ['at', '2.0', true],
+  ] as const)('installed report %s the catalog version of an existing, unchanged row uses the pre-read version as its target', async (_label, installedVersion, flips) => {
+    // No device_patches row yet, so the target falls back to the catalog version (#2736).
+    const { deviceSets } = mockCatalogTx([
+      { id: 'existing-app', source: 'third_party', externalId: 'pkg.app', version: '2.0' },
+    ]);
+    const res = await put('/patches/installed', {
+      installed: [{ source: 'third_party', externalId: 'pkg.app', name: 'App', version: installedVersion }],
+    });
+
+    expect(res.status).toBe(200);
+    expect(deviceSets).toHaveLength(1);
+    if (flips) {
+      expect(deviceSets[0]!.status).toBe('installed');
+    } else {
+      // Not met: a stored 'pending' row is kept (CASE on the stored status).
+      expect((deviceSets[0]!.status as MockSql).op).toBe('sql');
+    }
   });
 });

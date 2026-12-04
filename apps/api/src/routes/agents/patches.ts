@@ -275,7 +275,7 @@ async function upsertPendingPatches(
   admitted: AdmittedPatch<PendingPatchData>[],
 ): Promise<number> {
   let processed = 0;
-  // Sorted, so every report takes catalog row locks in the same order (#13150).
+  // Sorted: every report takes catalog row locks in one order (see patchCatalogWrites.ts).
   const ordered = sortByCatalogKey(admitted);
   const existingCatalogRows = await loadExistingCatalogRows(
     executor,
@@ -323,9 +323,10 @@ async function upsertPendingPatches(
     const reportedUpdateType = narrowReportedUpdateType(patchData.reportedUpdateType);
     const reportedUpdateOwner = reportedUpdateType ? narrowReportedUpdateOwner(patchData.reportedUpdateOwner) : null;
 
+    const catalogKey = catalogRowKey({ source: patchData.source, externalId });
     const patch = await writeCatalogRow(
       executor,
-      existingCatalogRows.get(catalogRowKey({ source: patchData.source, externalId })),
+      existingCatalogRows.get(catalogKey),
       {
         source: patchData.source,
         externalId: externalId,
@@ -373,8 +374,12 @@ async function upsertPendingPatches(
     );
 
     if (!patch) {
+      console.warn(`[PATCHES] Device ${device.id}: catalog row ${patchData.source}:${externalId} not found after write; pending row skipped`);
       continue;
     }
+    // A repeat of this key later in the batch updates the known row (no
+    // upsert lock) and reads this write's version.
+    existingCatalogRows.set(catalogKey, patch);
 
     await executor
       .insert(devicePatches)
@@ -443,8 +448,9 @@ async function upsertInstalledPatches(
   // Linux package-manager inventories are owned by software_inventory. They
   // are not installed patch/update records and must not be allowed to flip
   // actionable Linux update rows from pending to installed.
-  // Sorted, so every report takes catalog row locks in the same order (#13150).
-  const ordered = sortByCatalogKey(admitted.filter(({ data }) => data.source !== 'linux'));
+  const installedRecords = admitted.filter(({ data }) => data.source !== 'linux');
+  // Sorted: every report takes catalog row locks in one order (see patchCatalogWrites.ts).
+  const ordered = sortByCatalogKey(installedRecords);
   const existingCatalogRows = await loadExistingCatalogRows(
     executor,
     ordered.map(({ data, identity }) => ({ source: data.source, externalId: identity.externalId })),
@@ -473,9 +479,10 @@ async function upsertInstalledPatches(
     // signal, so reportedSeverity is left untouched by this path.
     const reportedCategory = category ?? null;
 
+    const catalogKey = catalogRowKey({ source: patchData.source, externalId });
     const patch = await writeCatalogRow(
       executor,
-      existingCatalogRows.get(catalogRowKey({ source: patchData.source, externalId })),
+      existingCatalogRows.get(catalogKey),
       {
         source: patchData.source,
         externalId: externalId,
@@ -513,8 +520,10 @@ async function upsertInstalledPatches(
     );
 
     if (!patch) {
+      console.warn(`[PATCHES] Device ${device.id}: catalog row ${patchData.source}:${externalId} not found after write; installed row skipped`);
       continue;
     }
+    existingCatalogRows.set(catalogKey, patch);
 
     const installedAt = parseDate(patchData.installedAt);
     // A Date bound inside a raw sql`` fragment bypasses drizzle's column
@@ -797,6 +806,9 @@ patchesRoutes.put('/:id/patches', zValidator('json', submitPatchesSchema), async
     } else {
       console.warn(`[PATCHES] Agent ${agentId} combined scan had refused rows — skipping tombstone sweep this cycle`);
     }
+    // Each batch writes catalog rows in key order, but the two batches run one
+    // after the other, so the order is not global across this request. Current
+    // agents send the two lists as separate requests (/pending, /installed).
     pendingCount = await upsertPendingPatches(tx, device, pending.admitted);
     installedCount = await upsertInstalledPatches(tx, device, installed.admitted);
   });

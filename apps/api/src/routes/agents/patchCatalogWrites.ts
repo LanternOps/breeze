@@ -13,8 +13,10 @@ import { patches } from '../../db/schema';
  * deadlocking a fleet patch run:
  *
  * 1. **One lock order.** Callers write rows sorted by the conflict key
- *    (`sortByCatalogKey`), so two reports that share rows always take their
- *    locks in the same order and queue instead of waiting on each other.
+ *    (`sortByCatalogKey`), so two reports through these paths that share rows
+ *    take their locks in the same order and queue instead of waiting on each
+ *    other. The order holds per batch: the legacy combined route writes its
+ *    pending batch, then its installed batch.
  * 2. **No lock for an unchanged row.** An existing row is written with a plain
  *    `UPDATE ... WHERE <a column would change>`, which neither rewrites nor
  *    locks a row the WHERE rejects. `ON CONFLICT DO UPDATE ... WHERE` is not
@@ -22,15 +24,21 @@ import { patches } from '../../db/schema';
  *    WHERE is false. The upsert is kept only for rows the batch pre-read did not
  *    find, with the same no-change guard.
  *
- * Production code never deletes `patches` rows (four tables reference
- * `patches.id` without a cascade), so an id from the pre-read stays valid for
- * the rest of the request.
+ * Nothing in production deletes `patches` rows, so an id from the pre-read
+ * stays valid for the rest of the request; `writeCatalogRow` relies on that
+ * when it reuses the id for an unchanged row. A job that ever deletes catalog
+ * rows (retention, merge) must revisit this.
  */
 
 type PatchCatalogExecutor = Pick<Database, 'insert' | 'update' | 'select'>;
 type PatchSource = (typeof patches.$inferInsert)['source'];
 export type CatalogInsert = typeof patches.$inferInsert;
 export type CatalogSet = PgUpdateSetSource<typeof patches>;
+/**
+ * A catalog row's id and `version`. For an unchanged row both come from the
+ * pre-read (refreshed by the caller after each write in the batch), so a
+ * concurrent report's fill of `version` since then is not seen; `id` is stable.
+ */
 export type CatalogRowRef = { id: string; version: string | null };
 export type CatalogKey = { source: PatchSource; externalId: string };
 
@@ -82,6 +90,7 @@ export async function loadExistingCatalogRows(
   return found;
 }
 
+/** Map key for `loadExistingCatalogRows` results. */
 export function catalogRowKey(key: CatalogKey): string {
   return keyString(key.source, key.externalId);
 }
