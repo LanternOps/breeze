@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -248,7 +249,10 @@ func execHypervDiscover() backupipc.BackupCommandResult {
 	return marshalResult(vms, err)
 }
 
-func execHypervBackup(payload json.RawMessage, mgr *backup.BackupManager) backupipc.BackupCommandResult {
+// execHypervBackup exports a VM into staging and uploads it. Cancelling ctx
+// stops the run (backup_stop); a staging volume that runs low while it
+// exports or uploads stops it too (watchStagingSpace).
+func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.BackupManager) (res backupipc.BackupCommandResult) {
 	var p struct {
 		JobID           string `json:"jobId"`
 		VMName          string `json:"vmName"`
@@ -271,7 +275,7 @@ func execHypervBackup(payload json.RawMessage, mgr *backup.BackupManager) backup
 	// #5460: Export-VM writes the whole VM into staging before a byte is
 	// uploaded. Refuse up front when the staging volume cannot hold it,
 	// instead of failing after a multi-GB export.
-	est, estErr := estimateHypervExport(context.Background(), p.VMName)
+	est, estErr := estimateHypervExport(ctx, p.VMName)
 	preflightWarnings, err := preflightHypervExport(p.VMName, est.Bytes, estErr, hypervStagingBase(mgr))
 	if err != nil {
 		return fail(err.Error())
@@ -286,16 +290,37 @@ func execHypervBackup(payload json.RawMessage, mgr *backup.BackupManager) backup
 	if err != nil {
 		return fail("failed to create staging dir: " + err.Error())
 	}
+	stopHeartbeat := startHypervStagingHeartbeat(stagingDir, hypervStagingHeartbeatInterval)
+	operation := fmt.Sprintf("the Hyper-V export of VM %q", p.VMName)
+	guardCtx, stopGuard := watchStagingSpace(ctx, stagingDir, operation, est.Bytes, hypervStagingRemedyAgentYAML)
 	defer func() {
-		if err := os.RemoveAll(stagingDir); err != nil {
+		stopGuard()
+		stopHeartbeat()
+		if err := removeHypervStagingDir(stagingDir); err != nil {
 			slog.Warn("failed to clean up staging dir", "dir", stagingDir, "error", err.Error())
+			if !res.Success {
+				res.Stderr += fmt.Sprintf(" (The staging directory could not be removed yet: %v. The helper removes it at a later start.)", err)
+			}
 		}
 	}()
-	stopHeartbeat := startHypervStagingHeartbeat(stagingDir, hypervStagingHeartbeatInterval)
-	defer stopHeartbeat()
+	// stopped maps a failure after the guard or the caller cancelled the run
+	// to the message that names why.
+	stopped := func() (backupipc.BackupCommandResult, bool) {
+		var low *stagingVolumeLowError
+		if errors.As(context.Cause(guardCtx), &low) {
+			return fail(low.Error()), true
+		}
+		if ctx.Err() != nil {
+			return fail(fmt.Sprintf("backup stopped: the Hyper-V export of VM %q was cancelled; the partial export was removed", p.VMName)), true
+		}
+		return backupipc.BackupCommandResult{}, false
+	}
 
-	result, err := exportHypervVM(context.Background(), p.VMName, stagingDir, p.ConsistencyType)
+	result, err := exportHypervVM(guardCtx, p.VMName, stagingDir, p.ConsistencyType)
 	if err != nil {
+		if r, ok := stopped(); ok {
+			return r
+		}
 		return fail(err.Error())
 	}
 	warnings := append(preflightWarnings, result.Warnings...)
@@ -327,7 +352,7 @@ func execHypervBackup(payload json.RawMessage, mgr *backup.BackupManager) backup
 			modTime = info.ModTime().UTC()
 		}
 		// Size and checksum are the digest of the bytes the upload stored.
-		uploaded, uploadErr := backup.UploadImmutableWithDigest(context.Background(), provider, mgr.GetStagingDir(), localPath, remotePath)
+		uploaded, uploadErr := backup.UploadImmutableWithDigest(guardCtx, provider, mgr.GetStagingDir(), localPath, remotePath)
 		if uploadErr != nil {
 			return uploadErr
 		}
@@ -343,6 +368,9 @@ func execHypervBackup(payload json.RawMessage, mgr *backup.BackupManager) backup
 		return nil
 	})
 	if err != nil {
+		if r, ok := stopped(); ok {
+			return r
+		}
 		return fail("failed to upload Hyper-V export: " + err.Error())
 	}
 

@@ -228,7 +228,7 @@ func executeBrokeredWrite(req backupipc.BackupCommandRequest, conn *ipc.Conn, co
 		if req.CommandType == "mssql_backup" {
 			return execMSSQLBackup(req.Payload, brokered), true
 		}
-		return execHypervBackup(req.Payload, brokered), true
+		return execHypervBackup(context.Background(), req.Payload, brokered), true
 	}
 	return fail(fmt.Sprintf("storage session: command %s is not a brokered write", req.CommandType)), true
 }

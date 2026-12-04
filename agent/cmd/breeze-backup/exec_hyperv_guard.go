@@ -1,0 +1,128 @@
+package main
+
+// The live free-space guard for Hyper-V staging. The preflight cannot see
+// other writers, and Export-VM allocates each virtual disk at full size the
+// moment it starts (lab, 2026-12-03), so a volume that runs low mid-run is
+// caught within one sample and the run is stopped before the host's disk is
+// full.
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"sync"
+	"time"
+)
+
+// hypervStagingGuardInterval is how often the guard samples the staging
+// volume.
+var hypervStagingGuardInterval = 10 * time.Second
+
+// The guard's floor: the larger of 5 GiB and 5% of the volume.
+const (
+	hypervGuardFloorMinBytes = int64(5) << 30
+	hypervGuardFloorPercent  = 5
+)
+
+func hypervGuardFloor(total int64) int64 {
+	return max(hypervGuardFloorMinBytes, total/100*hypervGuardFloorPercent)
+}
+
+// stagingVolumeLowError is the cause the guard cancels a run with.
+type stagingVolumeLowError struct {
+	Operation, Dir, Root string
+	Free, Floor, Need    int64
+	Remedy               string // the fix, already naming the volume
+}
+
+func (e *stagingVolumeLowError) Error() string {
+	need := "unknown"
+	if e.Need > 0 {
+		need = formatGiB(e.Need)
+	}
+	return fmt.Sprintf("%s: %s was stopped because free space on %s fell to %s, below the %s floor (staging in %s needs about %s). The partial copy was removed. ",
+		hypervStagingLowToken, e.Operation, e.Root, formatGiB(e.Free), formatGiB(e.Floor), e.Dir, need) + e.Remedy
+}
+
+// watchStagingSpace samples the volume holding dir every
+// hypervStagingGuardInterval and cancels the returned context with a
+// *stagingVolumeLowError once its free space falls below hypervGuardFloor. A
+// failed read is logged (once per distinct error) and never trips the guard.
+// need is the operation's estimated size (0 = unknown); remedy is a format
+// with %s for the volume. stop is idempotent and returns once sampling has
+// ended.
+func watchStagingSpace(parent context.Context, dir, operation string, need int64, remedy string) (ctx context.Context, stop func()) {
+	ctx, cancel := context.WithCancelCause(parent)
+	interval := hypervStagingGuardInterval
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		var lastErr string
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			info, err := hypervVolumeSpace(dir)
+			if err != nil {
+				if msg := err.Error(); msg != lastErr {
+					lastErr = msg
+					slog.Warn("hyperv: staging free-space guard cannot read free space; still watching",
+						"dir", dir, "operation", operation, "error", msg)
+				}
+				continue
+			}
+			floor := hypervGuardFloor(info.Total)
+			if info.Free < floor {
+				low := &stagingVolumeLowError{
+					Operation: operation, Dir: dir, Root: info.Root,
+					Free: info.Free, Floor: floor, Need: need,
+					Remedy: fmt.Sprintf(remedy, info.Root),
+				}
+				slog.Error("hyperv: staging volume low, stopping", "dir", dir, "root", info.Root,
+					"free", info.Free, "floor", floor, "operation", operation)
+				cancel(low)
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return ctx, func() {
+		once.Do(func() {
+			close(done)
+			<-finished
+			cancel(nil)
+		})
+	}
+}
+
+// hypervStagingRemoveRetry: a just-stopped export can hold its files open
+// for a moment, so removal is retried before it is left to the startup
+// orphan sweep.
+var hypervStagingRemoveRetry = struct {
+	Attempts int
+	Interval time.Duration
+}{6, 5 * time.Second}
+
+var removeAllFn = os.RemoveAll
+
+// removeHypervStagingDir removes dir, retrying per hypervStagingRemoveRetry.
+func removeHypervStagingDir(dir string) error {
+	var err error
+	for i := 0; i < hypervStagingRemoveRetry.Attempts; i++ {
+		if i > 0 {
+			time.Sleep(hypervStagingRemoveRetry.Interval)
+		}
+		if err = removeAllFn(dir); err == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("remove %s after %d attempts: %w", dir, hypervStagingRemoveRetry.Attempts, err)
+}
