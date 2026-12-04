@@ -1191,6 +1191,7 @@ export * from './fleetDesignApply';
 export * from './aiPatchPlan';
 export * from './remediationResearch';
 export * from './ticketTriage';
+export * from './ticketWork';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
 

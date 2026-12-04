@@ -930,6 +930,7 @@ export * from './devicePatchApproval';
 export * from './deviceFunction';
 export * from './sendingDomains';
 export * from './ticketTriage';
+export * from './ticketWork';
 export * from './ticketLinkProvenance';
 export * from './contactOrigin';
 export * from './aiAgentImpact';
