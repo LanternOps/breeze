@@ -1005,7 +1005,6 @@ async function createFromEmail(
   if (hasStoredAttachments(n)) {
     const { commentId } = await insertEmailAuthoredComment({
       ticketId: ticket.id,
-      orgId,
       senderPortalUserId: requester?.kind === 'portal' ? requester.portalUserId : null,
       authorName: n.fromName ?? n.from,
       content: 'Attachments from the original email.',
@@ -1120,7 +1119,6 @@ async function appendInboundComment(
   const authorName = sender?.name ?? n.fromName ?? n.from;
   const { commentId } = await insertEmailAuthoredComment({
     ticketId,
-    orgId: '', // existing wart, preserved — see EmailCommentInput
     senderPortalUserId: sender?.id ?? null,
     authorName,
     content: withInboundAttachmentNote(n.text, n)

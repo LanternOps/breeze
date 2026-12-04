@@ -55,6 +55,7 @@ export {
 } from './backupExclusionGlob';
 export * from './hardwareLifecycle';
 export * from './hardwareLifecycleStorage';
+export * from './storageFormat';
 export * from './backupHealth';
 export * from './backupReparseSkips';
 export * from './backupFailureCategory';

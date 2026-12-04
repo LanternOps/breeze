@@ -73,6 +73,10 @@ export const deviceVolumes = pgTable('device_volumes', {
   index('device_volumes_org_projected_full_idx')
     .on(table.orgId, table.projectedFullOn)
     .where(sql`forecast_state = 'growing'`),
+  // Serves the runway's "still gathering history" count (services/storageRunway.ts).
+  index('device_volumes_org_gathering_idx')
+    .on(table.orgId)
+    .where(sql`forecast_state = 'insufficient_history'`),
 ]);
 
 /**

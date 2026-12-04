@@ -265,8 +265,9 @@ vi.mock('./resolveOrg', () => ({
   loadPartnerInboundPolicy: loadPolicyMock
 }));
 
-const { createTicketMock, changeStatusMock, assignTicketMock, TicketServiceErrorMock } = vi.hoisted(() => ({
+const { createTicketMock, changeStatusMock, assignTicketMock, TicketServiceErrorMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   assignTicketMock: vi.fn(),
+  announceCustomerCommentMock: vi.fn(),
   // Stand-in for ticketService's error class: the default-assignee step
   // recognizes an eligibility refusal by instanceof + code.
   TicketServiceErrorMock: class TicketServiceError extends Error {
@@ -282,8 +283,10 @@ vi.mock('../ticketService', () => ({
   changeTicketStatus: changeStatusMock,
   assignTicket: assignTicketMock,
   TicketServiceError: TicketServiceErrorMock,
-  // #8326 — emailComments writes the reply's ticket.commented outbox row through it.
-  writeTicketCommentedOutbox: vi.fn(),
+  // #8326 / #4176 W02 — emailComments raises the reply's inbound event and
+  // ticket.commented outbox row through it (payload pinned in
+  // ticketEventsContract.test.ts).
+  announceCustomerComment: announceCustomerCommentMock,
 }));
 
 const { emitMock } = vi.hoisted(() => ({ emitMock: vi.fn() }));
@@ -396,6 +399,7 @@ beforeEach(() => {
   assignTicketMock.mockReset();
   assignTicketMock.mockResolvedValue({});
   emitMock.mockReset();
+  announceCustomerCommentMock.mockReset();
   maybeSendAutoresponseMock.mockReset();
   captureExceptionMock.mockReset();
   captureMessageMock.mockReset();
@@ -569,12 +573,13 @@ describe('processInboundEmail', () => {
     // The re-read that gates the reopen is partner-scoped and row-locked.
     expect(state.locks.some((l) => l.table === 'tickets' && l.mode === 'update')).toBe(true);
 
-    // event emitted with inbound:true (no echo to sender)
-    expect(emitMock).toHaveBeenCalledTimes(1);
-    const ev = emitMock.mock.calls[0]![0] as { type: string; payload: { isPublic: boolean; inbound?: boolean } };
-    expect(ev.type).toBe('ticket.commented');
-    expect(ev.payload.isPublic).toBe(true);
-    expect(ev.payload.inbound).toBe(true);
+    // announced as a customer comment: the inbound event (no echo to sender)
+    // and the outbox row, both raised by announceCustomerComment
+    expect(announceCustomerCommentMock).toHaveBeenCalledTimes(1);
+    expect(announceCustomerCommentMock).toHaveBeenCalledWith(expect.objectContaining({
+      ticketId: 't-1',
+      partnerId: null,
+    }));
 
     const log = inboundOf();
     expect(log).toHaveLength(1);
@@ -1892,6 +1897,7 @@ describe('subject-token matches are bound to the sender (§1.3)', () => {
     expect(comments()).toHaveLength(0);
     expect(reopened()).toHaveLength(0);
     expect(emitMock).not.toHaveBeenCalled();
+    expect(announceCustomerCommentMock).not.toHaveBeenCalled();
     // No new ticket carrying the victim's org either.
     expect(createTicketMock).not.toHaveBeenCalled();
 
@@ -2263,6 +2269,7 @@ describe('processInboundEmail — inbound attachments (#6688)', () => {
     expect(n.attachments[0]!.persisted).toBe(true);
     // ticket.created already notifies; the attachment carrier comment must not add a ticket.commented.
     expect(emitMock).not.toHaveBeenCalled();
+    expect(announceCustomerCommentMock).not.toHaveBeenCalled();
   });
 
   it('create path: a skipped attachment is recorded as a one-line note on the description, no carrier comment', async () => {

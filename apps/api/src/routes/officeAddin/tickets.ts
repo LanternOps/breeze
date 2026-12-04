@@ -857,7 +857,6 @@ officeAddinTicketRoutes.post(
           const authorName = sender?.name ?? input.from.name?.trim() ?? input.from.email;
           const inserted = await insertEmailAuthoredComment({
             ticketId: ticket.id,
-            orgId: ticket.orgId,
             senderPortalUserId: sender?.id ?? null,
             authorName,
             content,

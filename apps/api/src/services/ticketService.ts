@@ -450,8 +450,9 @@ export function importRowStamp(mode: TicketWriteMode): { createdAt?: Date; migra
 }
 
 /**
- * The `ticket.commented` outbox row for a comment inserted outside this file —
- * the email-authored writer (`inboundEmail/emailComments.ts`, #8326). Same
+ * The `ticket.commented` outbox row for a customer's reply inserted outside
+ * this file. Its caller is `announceCustomerComment` below (the email-authored
+ * writer, #8326, and the portal comment route, #4176 W02). Same
  * payload as every comment writer here: ids only, with the origin read off the
  * stored row so the webhook says what the Partner API feed says. Same
  * transaction rule as `writeTicketOutbox`: call it on the ambient `db`, inside
@@ -468,6 +469,47 @@ export async function writeTicketCommentedOutbox(input: {
   await writeTicketOutbox(input.orgId, input.ticketId, 'ticket.commented', {
     commentId: input.commentId,
     isPublic: input.isPublic,
+    originPrincipalKind: input.originPrincipalKind,
+    originPrincipalId: input.originPrincipalId,
+  });
+}
+
+/**
+ * The two signals a customer-authored public comment raises (#4176 W02): the
+ * queue event marked inbound, which the notify worker never echoes back to the
+ * requester, and the `ticket.commented` outbox row, which reaches AI triage,
+ * webhooks, automations and flows. Used by the email-authored writer and the
+ * portal comment route.
+ *
+ * The outbox row is written on the ambient `db`, so call this inside the
+ * transaction that inserted the comment: the row commits or rolls back with it.
+ * The queue event is enqueued at once, is not transactional, and swallows its
+ * own errors (`emitTicketEvent`); the notify worker does nothing for an inbound
+ * `ticket.commented` beyond skipping the echo. `orgId` is the ticket row's org.
+ * Callers pass the origin the stored row carries (for a portal insert, the
+ * column defaults).
+ */
+export async function announceCustomerComment(input: {
+  ticketId: string;
+  orgId: string;
+  partnerId: string | null;
+  commentId: string;
+  originPrincipalKind: string;
+  originPrincipalId: string | null;
+}): Promise<void> {
+  await emitTicketEvent({
+    type: 'ticket.commented',
+    ticketId: input.ticketId,
+    orgId: input.orgId,
+    partnerId: input.partnerId,
+    actorUserId: null,
+    payload: { commentId: input.commentId, isPublic: true, inbound: true },
+  });
+  await writeTicketCommentedOutbox({
+    orgId: input.orgId,
+    ticketId: input.ticketId,
+    commentId: input.commentId,
+    isPublic: true,
     originPrincipalKind: input.originPrincipalKind,
     originPrincipalId: input.originPrincipalId,
   });

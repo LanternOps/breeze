@@ -15,12 +15,8 @@ import type {
   HardwareLifecycleStorageRow,
   HardwareLifecycleStorageSection,
 } from '../types/hardwareLifecycleReport';
-import {
-  formatPacePerMonth,
-  formatStorageBytes,
-  formatStorageDay,
-  storageFullDateLabel,
-} from '../utils/hardwareLifecycleStorage';
+import { formatStorageDay, storageFullDateLabel } from '../utils/hardwareLifecycleStorage';
+import { formatPacePerMonth, formatStorageBytes } from '../utils/storageFormat';
 import type { PdfChrome } from './hardwareLifecyclePdf';
 
 export type StorageSectionHelpers = {

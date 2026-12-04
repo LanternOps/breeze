@@ -312,6 +312,13 @@
         "run": "Generate preview",
         "error": "Could not generate the preview."
       },
+      "lifecyclePreview": {
+        "title": "Preview",
+        "description": "Builds the current lifecycle report, including the Storage section, with the options above. It runs only when you ask.",
+        "run": "Generate preview",
+        "error": "Could not generate the preview.",
+        "empty": "No computers or other equipment match this report."
+      },
       "description": "Update the configuration for \"{{name}}\".",
       "errors": {
         "fetchReport": "Failed to fetch report",
