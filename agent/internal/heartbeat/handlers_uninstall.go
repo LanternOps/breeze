@@ -99,6 +99,16 @@ func handleSelfUninstall(h *Heartbeat, cmd Command) tools.CommandResult {
 		"removeConfig", removeConfig,
 	)
 
+	// #12321: switch BitLocker back on if this agent suspended it, so removing
+	// the agent never leaves the drive suspended on Breeze's account. A resume
+	// that cannot be verified is reported (event and log) but does not block
+	// the uninstall: Windows' own count still ends the suspension.
+	resumeCtx, cancelResume := context.WithTimeout(context.Background(), 2*time.Minute)
+	if err := restartSuspendBeforeUninstallFn(resumeCtx); err != nil {
+		log.Warn("BitLocker protection could not be switched back on before the uninstall", "error", err.Error())
+	}
+	cancelResume()
+
 	if err := releaseIsolationForUninstallFn(h); err != nil {
 		admissionDone()
 		selfUninstallInProgress.Store(false)
