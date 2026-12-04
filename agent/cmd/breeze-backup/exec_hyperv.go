@@ -330,9 +330,9 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 		}
 		if hypervExportRanOutOfSpace(err) {
 			slog.Error("hyperv: export ran out of space on the staging volume", "vm", p.VMName, "dir", stagingDir, "error", err.Error())
-			return fail(hypervExportOutOfSpaceMessage(operation, stagingDir, err))
+			return fail(appendHypervNotice(hypervExportOutOfSpaceMessage(operation, stagingDir, err), hypervLeftBehindNotice(err)))
 		}
-		return fail(err.Error())
+		return fail(appendHypervNotice(err.Error(), hypervLeftBehindNotice(err)))
 	}
 	warnings := append(preflightWarnings, result.Warnings...)
 
@@ -382,7 +382,7 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 		if r, ok := stopped(err, result.LeftBehind); ok {
 			return r
 		}
-		return fail("failed to upload Hyper-V export: " + err.Error())
+		return fail(appendHypervNotice("failed to upload Hyper-V export: "+err.Error(), result.LeftBehind.Notice()))
 	}
 
 	manifest := hypervSnapshotManifest{
@@ -397,7 +397,7 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 	manifestObj, err := uploadHypervSnapshotManifest(provider, mgr.GetStagingDir(), manifest)
 	if err != nil {
 		cleanupHypervSnapshot(provider, snapshotID)
-		return fail("failed to upload Hyper-V manifest: " + err.Error())
+		return fail(appendHypervNotice("failed to upload Hyper-V manifest: "+err.Error(), result.LeftBehind.Notice()))
 	}
 	attestation, attestWarning := attestProviderBackedSnapshot(snapshotID, p.JobID, mgr.GetAgentID(), manifestObj)
 	if attestWarning != "" {

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/hyperv"
 	"github.com/breeze-rmm/agent/internal/backupipc"
 )
 
@@ -181,6 +182,16 @@ func hypervStoppedResult(parent, guardCtx context.Context, stoppedMsg string) (b
 		return fail(stoppedMsg), true
 	}
 	return backupipc.BackupCommandResult{}, false
+}
+
+// hypervLeftBehindNotice is the plain-words notice of what a failed export
+// left behind (a VM still Saved, an export job still running), or "" when
+// err carries none. Every failure of a run reports it, not only a stop.
+func hypervLeftBehindNotice(err error) string {
+	if left, ok := errors.AsType[*hyperv.ExportLeftBehind](err); ok {
+		return left.Notice()
+	}
+	return ""
 }
 
 // appendHypervNotice adds notice (whole sentences) to msg as further

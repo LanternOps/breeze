@@ -763,3 +763,36 @@ func TestExportVMWith_JobStopWithoutACountIsAFailure(t *testing.T) {
 		}
 	}
 }
+
+// A stop that lands while Save-VM runs: Export-VM never starts, so there is
+// no export job to stop or to report as unconfirmed, and the VM is restarted.
+func TestExportVMWith_StopDuringSaveSkipsExportAndRestartsVM(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ps := &fakePS{outputs: []string{testVMID, "Running"}}
+	ps.onRun = func(i int, _ context.Context) (string, error) {
+		if i == 2 { // Save-VM
+			cancel()
+		}
+		return ps.canned(i)
+	}
+
+	_, _, err := exportVMWith(ctx, ps.runCtx, "web", `D:\Exp`, "crash")
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want it to wrap context.Canceled", err)
+	}
+	if left, ok := errors.AsType[*ExportLeftBehind](err); ok {
+		t.Fatalf("err carries %+v, want nothing left behind", left)
+	}
+	var sawStart bool
+	for _, s := range ps.scripts {
+		if strings.Contains(s, "Export-VM") || strings.Contains(s, "Msvm_ConcreteJob") {
+			t.Fatalf("ran %q after a stop during Save-VM", s)
+		}
+		sawStart = sawStart || strings.Contains(s, "Start-VM")
+	}
+	if !sawStart {
+		t.Fatalf("the saved VM was not started again; scripts: %q", ps.scripts)
+	}
+}

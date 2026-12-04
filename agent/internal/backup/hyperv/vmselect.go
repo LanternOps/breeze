@@ -149,6 +149,21 @@ func exportVMWith(ctx context.Context, run psContextRunner, vmName, exportPath, 
 		}
 	}
 	left := &ExportLeftBehind{VMName: vmName, PausedLeftSaved: plan.leftSaved}
+	if ctx.Err() != nil {
+		// Stopped while Save-VM ran: Export-VM never starts, so there is no
+		// export job to stop. Only bring back the VM this backup saved.
+		err := fmt.Errorf("export of VM %q cancelled before Export-VM: %w", vmName, context.Cause(ctx))
+		left.afterFailedExport = true
+		if plan.restart {
+			if _, startErr := uncancelled(sel + " | Start-VM"); startErr != nil {
+				left.RestartErr = startErr
+			}
+		}
+		if left.any() {
+			return id, nil, fmt.Errorf("%w; %w", err, left)
+		}
+		return id, nil, err
+	}
 	if _, err := run(ctx, sel+" | Export-VM -Path "+psQuote(exportPath), 0); err != nil {
 		left.afterFailedExport = true
 		if ctx.Err() != nil {

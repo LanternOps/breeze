@@ -66,7 +66,7 @@ function Get-LiveExportJobs {
   }
   foreach ($j in @(Get-CimInstance -Namespace $ns -ClassName Msvm_ConcreteJob)) {
     if (-not (Test-LiveExportJob $j)) { continue }
-    $affected = @(Get-CimAssociatedInstance -InputObject $j -Association Msvm_AffectedJobElement -ResultClassName Msvm_ComputerSystem)
+    $affected = @(Get-CimAssociatedInstance -InputObject $j -Association Msvm_AffectedJobElement -ResultClassName Msvm_ComputerSystem -ErrorAction SilentlyContinue)
     if (@($affected | Where-Object { $_.Name -eq $vmId }).Count -gt 0) { $j }
   }
 }

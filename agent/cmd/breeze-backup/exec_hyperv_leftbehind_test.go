@@ -13,6 +13,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/hyperv"
+	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
 // #13126 finding 1: a stop or a guard abort is reported in its own words, and
@@ -149,4 +150,56 @@ func TestExecHypervBackup_StopDuringUploadReportsAPausedVMLeftSaved(t *testing.T
 		t.Errorf("stop message %q does not say the Paused VM was left Saved", stderr)
 	}
 	assertNoHypervStagingLeft(t, stagingBase)
+}
+
+// A failure that is not a stop must also say when the VM was left down.
+func TestExecHypervBackup_DiskFullExportReportsAVMLeftSaved(t *testing.T) {
+	mgr, _, _ := newStagedManager(t)
+	export := func(_ context.Context, vmName, _, _ string) (*hyperv.BackupResult, error) {
+		left := &hyperv.ExportLeftBehind{VMName: vmName, RestartErr: errors.New("Start-VM : start refused")}
+		return nil, fmt.Errorf("%w: %w; %w", hyperv.ErrExportFailed,
+			errors.New("Export-VM : Failed to copy files: There is not enough space on the disk. (0x80070070)."), left)
+	}
+	stubHypervSeams(t, func(string) (int64, error) { return 1 * gib, nil }, constFree(100*gib), nil, export)
+
+	stderr, success := runHypervBackupWithin(t, context.Background(), mgr, 2*time.Second)
+
+	if success || !strings.HasPrefix(stderr, "staging_volume_low: ") {
+		t.Fatalf("success=%v stderr=%q, want a staging_volume_low failure", success, stderr)
+	}
+	if !strings.Contains(stderr, "still in the Saved state") {
+		t.Errorf("failure %q does not say the VM is still in the Saved state", stderr)
+	}
+}
+
+// hypervFailingUploadProvider fails every upload with an ordinary error.
+type hypervFailingUploadProvider struct {
+	providers.BackupProvider
+}
+
+func (p *hypervFailingUploadProvider) UploadWithDigest(context.Context, string, string) (providers.UploadDigest, error) {
+	return providers.UploadDigest{}, errors.New("connection reset by peer")
+}
+
+func TestExecHypervBackup_UploadFailureReportsAVMLeftSaved(t *testing.T) {
+	provider := &hypervFailingUploadProvider{BackupProvider: privateTestLocalProvider(t, t.TempDir())}
+	mgr := backup.NewBackupManager(backup.BackupConfig{Provider: provider, StagingDir: t.TempDir()})
+	ok := fakeExport(false)
+	export := func(ctx context.Context, vmName, exportPath, consistencyType string) (*hyperv.BackupResult, error) {
+		res, err := ok(ctx, vmName, exportPath, consistencyType)
+		if err == nil {
+			res.LeftBehind = &hyperv.ExportLeftBehind{VMName: vmName, RestartErr: errors.New("Start-VM : start refused")}
+		}
+		return res, err
+	}
+	stubHypervSeams(t, func(string) (int64, error) { return 1 * gib, nil }, constFree(100*gib), nil, export)
+
+	stderr, success := runHypervBackupWithin(t, context.Background(), mgr, 2*time.Second)
+
+	if success || !strings.Contains(stderr, "failed to upload Hyper-V export") {
+		t.Fatalf("success=%v stderr=%q, want an upload failure", success, stderr)
+	}
+	if !strings.Contains(stderr, "still in the Saved state") {
+		t.Errorf("failure %q does not say the VM is still in the Saved state", stderr)
+	}
 }
