@@ -908,7 +908,10 @@ const BINDINGS: readonly Binding[] = [
   { tool: 'get_user_risk_detail', routeFile: 'userRisk.ts', method: 'get', path: '/users/:userId' },
   { tool: 'get_incident_timeline', routeFile: 'incidents.ts', method: 'get', path: '/:id' },
   { tool: 'generate_incident_report', routeFile: 'incidents.ts', method: 'get', path: '/:id/report' },
-  { tool: 'query_analytics', action: 'capacity_predictions', routeFile: 'analytics.ts', method: 'get', path: '/capacity' },
+  // cpu and memory keep the fleet fit behind /capacity; the disk answer (and an absent metricType)
+  // reads the stored forecasts behind /storage-runway (#13096).
+  { tool: 'query_analytics', action: 'capacity_predictions', input: { metricType: 'cpu' }, routeFile: 'analytics.ts', method: 'get', path: '/capacity' },
+  { tool: 'query_analytics', action: 'capacity_predictions', input: { metricType: 'disk' }, routeFile: 'analyticsStorageRunway.ts', method: 'get', path: '/storage-runway' },
   { tool: 'get_executive_summary', routeFile: 'analytics.ts', method: 'get', path: '/executive-summary' },
   { tool: 'list_monitors', routeFile: 'monitorDefinitions.ts', method: 'get', path: '/' },
   { tool: 'get_monitor', routeFile: 'monitorDefinitions.ts', method: 'get', path: '/:id' },

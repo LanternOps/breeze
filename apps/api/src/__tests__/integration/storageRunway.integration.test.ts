@@ -17,12 +17,17 @@ import './setup';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { Hono } from 'hono';
 import type { StorageRunwayResponse, StorageRunwayRow } from '@breeze/shared';
 import { withSystemDbAccessContext } from '../../db';
-import { deviceVolumes, devices } from '../../db/schema';
+import { deviceVolumes, devices, organizationUsers } from '../../db/schema';
+import { analyticsRoutes } from '../../routes/analytics';
+import { clearPermissionCache } from '../../services/permissions';
 import { listStorageRunway, type StorageRunwayWindow } from '../../services/storageRunway';
-import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
+import {
+  createDevice, createOrganization, createPartner, createSite, setupTestEnvironment, type TestEnvironment,
+} from './db-utils';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -340,5 +345,126 @@ describe('the web fixture', () => {
       writeFileSync(WEB_FIXTURE, `${JSON.stringify(actual, null, 2)}\n`);
     }
     expect(actual).toEqual(JSON.parse(readFileSync(WEB_FIXTURE, 'utf8')));
+  });
+});
+
+/**
+ * Over HTTP: real tokens, the real auth middleware and permission lookup, and
+ * the unprivileged `breeze_app` connection, so forced RLS applies under the
+ * route's own scope conditions.
+ */
+const app = new Hono();
+app.route('/analytics', analyticsRoutes);
+
+async function getRunway(env: TestEnvironment, query = '') {
+  const response = await app.request(`/analytics/storage-runway${query}`, {
+    headers: { Authorization: `Bearer ${env.token}` },
+  });
+  const raw = await response.text();
+  // Error responses from middleware can be plain text ("Permission denied").
+  const body = (raw.startsWith('{') ? JSON.parse(raw) : { error: raw }) as StorageRunwayResponse & { error?: string };
+  return { status: response.status, body };
+}
+
+async function setSiteList(env: TestEnvironment, siteIds: string[] | null) {
+  await getTestDb()
+    .update(organizationUsers)
+    .set({ siteIds })
+    .where(and(eq(organizationUsers.userId, env.user.id), eq(organizationUsers.orgId, env.organization.id)));
+  await clearPermissionCache(env.user.id);
+}
+
+/** Site 1 (the env's own site): 2 growing + 1 gathering. Site 2: 3 growing + 2 gathering. */
+async function seedTwoSites(env: TestEnvironment) {
+  const orgId = env.organization.id;
+  const site2 = (await createSite({ orgId, name: 'Site 2' })).id;
+  const d1 = (await createDevice({ orgId, siteId: env.site.id })).id;
+  const d2 = (await createDevice({ orgId, siteId: site2 })).id;
+  // Projections already in the past, so they are in every window whatever today is.
+  for (const m of ['C:', 'D:']) await insertVolume({ orgId, deviceId: d1, mount: m, state: 'growing', projected: '2026-01-01' });
+  await insertVolume({ orgId, deviceId: d1, mount: 'E:', state: 'insufficient_history' });
+  for (const m of ['C:', 'D:', 'E:']) await insertVolume({ orgId, deviceId: d2, mount: m, state: 'growing', projected: '2025-12-01' });
+  for (const m of ['F:', 'G:']) await insertVolume({ orgId, deviceId: d2, mount: m, state: 'insufficient_history' });
+  return { site2, d1, d2 };
+}
+
+const READ = [{ resource: 'devices', action: 'read' }];
+
+describe('GET /analytics/storage-runway', () => {
+  runDb('a site-restricted user gets only allowed sites over HTTP', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: READ });
+    const { site2 } = await seedTwoSites(env);
+
+    const unrestricted = await getRunway(env);
+    expect(unrestricted.status).toBe(200);
+    expect(unrestricted.body.pagination.total).toBe(5);
+    expect(unrestricted.body.gatheringCount).toBe(3);
+    expect(unrestricted.body.data.map((r) => r.siteId)).toEqual([site2, site2, site2, env.site.id, env.site.id]);
+
+    await setSiteList(env, [env.site.id]);
+    const restricted = await getRunway(env, '?limit=1');
+    expect(restricted.status).toBe(200);
+    assertRunwayContract(restricted.body);
+    expect(restricted.body.pagination).toEqual({ page: 1, limit: 1, total: 2 });
+    expect(restricted.body.gatheringCount).toBe(1);
+    expect(restricted.body.data.map((r) => r.siteId)).toEqual([env.site.id]);
+
+    await setSiteList(env, []);
+    const none = await getRunway(env);
+    expect(none.status).toBe(200);
+    expect(none.body).toEqual({ data: [], pagination: { page: 1, limit: 50, total: 0 }, gatheringCount: 0 });
+  });
+
+  runDb('a partner user sees every reachable org, and ?orgId narrows to one', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner', rolePermissions: READ });
+    const orgB = await createOrganization({ partnerId: env.partner.id, name: 'Org B' });
+    const siteB = await createSite({ orgId: orgB.id });
+    const devA = (await createDevice({ orgId: env.organization.id, siteId: env.site.id })).id;
+    const devB = (await createDevice({ orgId: orgB.id, siteId: siteB.id })).id;
+    const volA = await insertVolume({ orgId: env.organization.id, deviceId: devA, mount: 'C:', state: 'growing', projected: '2025-12-20' });
+    const volB = await insertVolume({ orgId: orgB.id, deviceId: devB, mount: 'C:', state: 'growing', projected: '2025-12-10' });
+    await insertVolume({ orgId: orgB.id, deviceId: devB, mount: 'D:', state: 'insufficient_history' });
+    // Another partner's org: never visible.
+    const stranger = await seedOrg();
+    const devS = (await createDevice({ orgId: stranger.orgId, siteId: stranger.site1 })).id;
+    await insertVolume({ orgId: stranger.orgId, deviceId: devS, mount: 'C:', state: 'growing', projected: '2025-12-01' });
+    await insertVolume({ orgId: stranger.orgId, deviceId: devS, mount: 'D:', state: 'insufficient_history' });
+
+    const both = await getRunway(env);
+    expect(both.status).toBe(200);
+    assertRunwayContract(both.body);
+    expect(both.body.data.map((r) => r.volumeId)).toEqual([volB, volA]);
+    expect(both.body.pagination.total).toBe(2);
+    expect(both.body.gatheringCount).toBe(1);
+
+    const one = await getRunway(env, `?orgId=${env.organization.id}`);
+    expect(one.body.data.map((r) => r.volumeId)).toEqual([volA]);
+    expect(one.body.pagination.total).toBe(1);
+    expect(one.body.gatheringCount).toBe(0);
+
+    expect((await getRunway(env, `?orgId=${stranger.orgId}`)).status).toBe(403);
+  });
+
+  runDb('an org user of another org gets none of these rows and a zero count', async () => {
+    const owner = await setupTestEnvironment({ scope: 'organization', rolePermissions: READ });
+    await seedTwoSites(owner);
+    const outsider = await setupTestEnvironment({ scope: 'organization', rolePermissions: READ });
+
+    const res = await getRunway(outsider, '?withinDays=all');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ data: [], pagination: { page: 1, limit: 50, total: 0 }, gatheringCount: 0 });
+    expect((await getRunway(outsider, `?orgId=${owner.organization.id}`)).status).toBe(403);
+  });
+
+  runDb('a user without devices.read gets 403', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: [] });
+    expect((await getRunway(env)).status).toBe(403);
+  });
+
+  runDb('malformed queries are 400', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: READ });
+    for (const q of ['withinDays=45', 'limit=101', 'limit=0', 'limit=abc', 'page=0', 'page=1.5', 'page=', 'orgId=nope']) {
+      expect((await getRunway(env, `?${q}`)).status, q).toBe(400);
+    }
   });
 });
