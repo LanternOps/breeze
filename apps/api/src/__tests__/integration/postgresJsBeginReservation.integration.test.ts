@@ -24,8 +24,7 @@ const describeIf = APP_URL ? describe : describe.skip;
 
 describeIf('postgres.js: BEGIN pipelined behind a busy query', () => {
   it('reserves its connection, so no transaction leaks back to the pool', async () => {
-    // `max_pipeline` is a real runtime option missing from the typings.
-    const sql = postgres(APP_URL!, { max: 1, max_pipeline: 1 } as postgres.Options<{}>);
+    const sql = postgres(APP_URL!, { max: 1, max_pipeline: 1 });
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
     process.on('unhandledRejection', onUnhandled);
@@ -56,7 +55,7 @@ describeIf('postgres.js: BEGIN pipelined behind a busy query', () => {
   });
 
   it('max > 1 (the UNSAFE_TRANSACTION path): BEGIN queued behind two busy connections still reserves', async () => {
-    const sql = postgres(APP_URL!, { max: 2, max_pipeline: 1 } as postgres.Options<{}>);
+    const sql = postgres(APP_URL!, { max: 2, max_pipeline: 1 });
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
     process.on('unhandledRejection', onUnhandled);

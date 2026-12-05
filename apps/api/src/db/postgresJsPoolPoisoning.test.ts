@@ -88,9 +88,8 @@ async function runHandshakeAttempts(options: {
 }): Promise<{ written: number; held: number }[]> {
   const sockets: FakeSocket[] = [];
 
-  // `socket` is a genuine postgres.js option but is absent from the shipped
-  // `.d.ts`, so the cast is unavoidable. It is what makes this test hermetic: no TCP, no
-  // TLS, no database, no network timeouts.
+  // The fake socket is not a full `SocketLike`, hence the cast. The `socket` option is
+  // what makes this test hermetic: no TCP, no TLS, no database, no network timeouts.
   const driverOptions = {
     host: 'pool-poisoning.invalid',
     port: 5432,
