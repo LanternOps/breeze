@@ -40,6 +40,11 @@ The file `monitoring/rules/breeze-rules.yml` ships with these rules:
 | `PostgresDown` | critical | Postgres exporter down for 2 minutes |
 | `PostgresConnectionPoolSaturated` | warning | Connections > 80% of max |
 | `DiskSpaceLow` | warning | Disk usage > 85% |
+| `DiskSpaceCritical` | critical | Disk usage > 95% for 5 minutes |
+
+### Database Storage Alerts
+
+The `breeze-database-storage` group alerts on database storage headroom (percent of `DB_STORAGE_LIMIT_GB` and projected days to full), on the database switching to read-only, and on disk-full write errors. These alerts work with managed PostgreSQL as well as self-hosted. See [Database Storage](/monitoring/database-storage/) for the alert list, the `DB_STORAGE_LIMIT_GB` setting and the runbook.
 
 ### Business Alerts
 
@@ -74,7 +79,7 @@ Alertmanager routes infrastructure alerts by severity. Edit `monitoring/alertman
 ```yaml
 route:
   receiver: default
-  group_by: ['alertname', 'severity', 'job']
+  group_by: ['alertname', 'severity', 'job', 'region']
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 4h
@@ -95,7 +100,7 @@ route:
       receiver: infrastructure-alerts
 ```
 
-When a critical alert fires, related warning alerts for the same alert name are automatically suppressed via inhibition rules.
+When a critical alert fires, related warning alerts for the same alert name are automatically suppressed via inhibition rules. The database storage and disk alerts whose two tiers have different names (`BreezeDbStorageCritical` over `BreezeDbStorageHigh`, `BreezeDbStorageFullImminent` over `BreezeDbStorageFullSoon`, `DiskSpaceCritical` over `DiskSpaceLow`) have their own inhibition rules.
 
 ## Configuring Infrastructure Notification Channels
 

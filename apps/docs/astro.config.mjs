@@ -254,6 +254,7 @@ export default defineConfig({
           label: 'Monitoring',
           items: [
             { slug: 'monitoring/alerts' },
+            { slug: 'monitoring/database-storage' },
             { slug: 'monitoring/health' },
             { slug: 'monitoring/stack' },
           ],

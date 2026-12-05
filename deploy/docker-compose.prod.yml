@@ -45,6 +45,8 @@ x-api-env: &api-env
   DB_REQUEST_STATEMENT_TIMEOUT_MS: ${DB_REQUEST_STATEMENT_TIMEOUT_MS:-}
   # #8143 — one grace period for a DB budget timer that fired >= 1 s late.
   DB_TIMER_LAG_GRACE_MS: ${DB_TIMER_LAG_GRACE_MS:-}
+  # #11732 — database storage limit in GB (or "host") for the storage alerts.
+  DB_STORAGE_LIMIT_GB: ${DB_STORAGE_LIMIT_GB:-}
   # #8839 — agent request bodies are received before the org DB context opens.
   AGENT_BODY_RECEIVE_TIMEOUT_MS: ${AGENT_BODY_RECEIVE_TIMEOUT_MS:-}
   AGENT_BODY_RECEIVE_TOTAL_TIMEOUT_MS: ${AGENT_BODY_RECEIVE_TOTAL_TIMEOUT_MS:-}

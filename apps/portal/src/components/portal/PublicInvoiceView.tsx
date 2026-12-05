@@ -153,7 +153,8 @@ export function PublicInvoiceView({ token, initial = null, error }: PublicInvoic
 
   const currency = invoice.currencyCode ?? 'USD';
   const isPaid = invoice.status === 'paid';
-  const canPay = payable && chargeNow != null && !justPaid && !paymentPending;
+  const isRefunded = invoice.status === 'refunded';
+  const canPay = payable && !isRefunded && chargeNow != null && !justPaid && !paymentPending;
 
   const pay = async (saveForAutopay: boolean) => {
     if (paying) return; setPaying(true); setPayError(null);
@@ -196,12 +197,17 @@ export function PublicInvoiceView({ token, initial = null, error }: PublicInvoic
           <p>You can download a copy for your records.</p>
         </Notice>
       )}
-      {justPaid && !isPaid && (
+      {isRefunded && (
+        <Notice tone="neutral" title="This invoice was refunded." data-testid="public-invoice-refunded-banner">
+          <p>Nothing is due. You can download a copy for your records.</p>
+        </Notice>
+      )}
+      {justPaid && !isPaid && !isRefunded && (
         <Notice tone="success" title="Payment received. Thank you!" data-testid="public-invoice-paid-banner">
           <p>It may take a moment to show on the invoice.</p>
         </Notice>
       )}
-      {paymentPending && !isPaid && (
+      {paymentPending && !isPaid && !isRefunded && (
         <Notice tone="primary" title="Thanks! We're still confirming your payment." data-testid="public-invoice-pending-banner">
           <p>This can take a moment. Refresh shortly to see it applied.</p>
         </Notice>
@@ -218,7 +224,7 @@ export function PublicInvoiceView({ token, initial = null, error }: PublicInvoic
       <div className={RAIL}>
         <InvoicePaymentPanel
           currency={currency} balance={invoice.balance ?? '0'} dueDate={invoice.dueDate ?? null} status={invoice.status}
-          paidAt={invoice.paidAt ?? null} canPay={canPay} onlinePaymentUnavailable={!payable && !isPaid}
+          paidAt={invoice.paidAt ?? null} canPay={canPay} onlinePaymentUnavailable={!payable && !isPaid && !isRefunded}
           charge={chargeNow ?? { amount: invoice.balance ?? '0', isDeposit: false }}
           autopayStatus={detail.autopayStatus ?? null} autopayEnrolled={detail.autopayEnrolled === true}
           saveOffer={detail.autopay} bankTarget={{ invoiceId: invoice.id, publicToken: token }} bankOffer={detail.bankAutopay}

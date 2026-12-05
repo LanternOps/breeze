@@ -90,6 +90,11 @@
     "codeThrottled": "Çok fazla kod denendi. Birkaç dakika bekleyip yeniden deneyin.",
     "codeUnavailable": "Kodlar şu anda doğrulanamıyor. Birazdan yeniden deneyin.",
     "codeNotPermitted": "Kuruluşunuz bunun için kimlik doğrulayıcı kodlarına izin vermiyor. Oturumu kapatın, ikinci faktörünüzle yeniden oturum açın, ardından onaylayın.",
+    "reauthRequired": "Bu kritik bir istektir. Kimliğinizi şifrenizle veya kimlik doğrulayıcı uygulamanızdaki bir kodla doğrulayın, ardından yeniden onaylayın.",
+    "reauthElsewhere": "Bu kritik bir istektir. Onay sayfasından onaylayın; orada şifrenizi veya kimlik doğrulayıcı uygulamanızdaki bir kodu doğrulayabilirsiniz.",
+    "passwordRejected": "Bu şifre kabul edilmedi. Kontrol edip yeniden deneyin.",
+    "passwordThrottled": "Çok fazla şifre denendi. Birkaç dakika bekleyip yeniden deneyin.",
+    "passwordUnavailable": "Şifreniz şu anda doğrulanamıyor. Birazdan yeniden deneyin.",
     "batchMfaRequired": "Bu istekleri birlikte onaylamak için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Her isteği kimlik doğrulayıcı uygulamanızdaki bir kodla ayrı ayrı onaylayın ya da oturumu kapatıp ikinci faktörünüzle yeniden oturum açın.",
     "approverScopeRequired": "Bu onay, iş ortağının tüm organizasyonlarını etkiler; bu nedenle tüm organizasyonlara erişimi olan iş ortağı düzeyinde bir onaylayan gerekir.",
     "verificationFailed": "Doğrulama iptal edildi veya başarısız oldu. Yeniden deneyin.",
@@ -107,6 +112,15 @@
     "label": "Kimlik doğrulayıcı uygulamanızdaki kod",
     "hint": "Her kod yalnızca bir kez geçerlidir ve yalnızca bu onay için doğrulanır.",
     "spent": "Girdiğiniz kod kullanıldı. Yeniden onaylamak için kimlik doğrulayıcı uygulamanızdaki sonraki kodu girin."
+  },
+  "reauth": {
+    "passwordLabel": "Kritik bir isteği onaylamak için şifreniz",
+    "codeLabel": "Kritik bir isteği onaylamak için kimlik doğrulayıcı uygulamanızdaki kod",
+    "usePassword": "Bunun yerine şifrenizi kullanın",
+    "useCode": "Bunun yerine kimlik doğrulayıcı kodu kullanın",
+    "hint": "Yalnızca bu onay için doğrulanır ve kaydedilmez.",
+    "unavailable": "Kritik istekler için şifreniz veya bir kimlik doğrulayıcı uygulamasından alınan kod gerekir ve bu hesapta ikisi de yok. Profilinizde bir kimlik doğrulayıcı uygulaması kurup yeniden onaylayın.",
+    "openProfile": "Profili aç"
   },
   "registerDevice": "Cihazı kaydet",
   "alwaysAllow": {

@@ -1927,7 +1927,8 @@
       "partially_paid": "Partiellement payée",
       "overdue": "En retard",
       "paid": "Payée",
-      "void": "Annulée"
+      "void": "Annulée",
+      "refunded": "Remboursée"
     }
   },
   "invoiceEditor": {
