@@ -89,7 +89,7 @@ describe('backupHypervCheckpointFlag', () => {
     const e = env({ BACKUP_HYPERV_CHECKPOINT: 'canary', BACKUP_HYPERV_CHECKPOINT_ORG_IDS: `not-a-uuid,${ORG_B},,` });
     expect(hypervCheckpointEnabledForOrg(ORG_B, e)).toBe(true);
     expect(hypervCheckpointEnabledForOrg('not-a-uuid', e)).toBe(false);
-    const itemWarnings = warn.mock.calls.filter((call) => String(call[0]).includes('not-a-uuid'));
+    const itemWarnings = warn.mock.calls.filter((call: unknown[]) => String(call[0]).includes('not-a-uuid'));
     expect(itemWarnings).toHaveLength(1);
   });
 
