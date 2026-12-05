@@ -2521,6 +2521,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -o pipefail
+          # Refresh the package index first: the runner image's index goes
+          # stale when Ubuntu supersedes a package, and the install then
+          # fails with 404 on the old version.
+          sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends gdisk dosfstools e2fsprogs xfsprogs parted util-linux udev qemu-utils
           sudo udevadm settle || true
           cd agent
