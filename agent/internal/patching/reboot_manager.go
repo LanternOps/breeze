@@ -280,10 +280,9 @@ func (r *RebootManager) State() RebootState {
 	pending, _ := DetectPendingReboot()
 	r.state.PendingReboot = pending
 	st := r.state
-	// The OS countdown described by osInvoked, bounded by osCountdownEnds so
-	// a countdown aborted outside Breeze is not reported for ever. osInvoking
-	// counts too: the shutdown command is being issued.
-	st.OSCountdownArmed = r.osInvoking || (r.osInvoked && r.nowFn().Before(r.osCountdownEnds))
+	// osAborting is left out: Cancel has already cleared ScheduledAt by then,
+	// so the heartbeat reports nothing either way.
+	st.OSCountdownArmed = r.osCountdownRunningLocked()
 	if r.lastUserAction != nil {
 		a := *r.lastUserAction
 		st.LastUserAction = &a
@@ -1120,10 +1119,17 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 func (r *RebootManager) OSCountdownArmed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.osInvoking || r.osAborting {
+	if r.osAborting {
 		return true
 	}
-	return r.osInvoked && r.nowFn().Before(r.osCountdownEnds)
+	return r.osCountdownRunningLocked()
+}
+
+// osCountdownRunningLocked: the OS is being, or has been, told to go down and
+// that countdown has not run out (osCountdownEnds bounds a countdown aborted
+// outside Breeze). Callers must hold r.mu.
+func (r *RebootManager) osCountdownRunningLocked() bool {
+	return r.osInvoking || (r.osInvoked && r.nowFn().Before(r.osCountdownEnds))
 }
 
 // finishOSInvokeLocked releases the invocation window: it clears osInvoking and
