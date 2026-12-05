@@ -2040,6 +2040,29 @@ describe('backup storage-session and helper-capability metrics', () => {
     for (const s of series) expect(Object.keys(s.labels).sort()).toEqual(['event', 'outcome']);
   });
 
+  it('counts snapshot index publishes by format and observes the delta ratio without ids (#12741)', async () => {
+    const { recordSnapshotFileIndex, recordSnapshotIndexDeltaRatio } = await import('../services/backupMetrics');
+    recordSnapshotFileIndex('publish', 'rows', 300);
+    recordSnapshotFileIndex('publish', 'delta', 7);
+    recordSnapshotFileIndex('publish', 'delta', 3);
+    recordSnapshotFileIndex('publish', 'checkpoint', 300);
+    recordSnapshotIndexDeltaRatio(0.01);
+    recordSnapshotIndexDeltaRatio(0.04);
+
+    const series = await seriesOf('breeze_backup_snapshot_file_index_total');
+    expect(series).toEqual(expect.arrayContaining([
+      { labels: { event: 'publish', outcome: 'rows' }, value: 300 },
+      { labels: { event: 'publish', outcome: 'delta' }, value: 10 },
+      { labels: { event: 'publish', outcome: 'checkpoint' }, value: 300 },
+    ]));
+
+    const ratio = await seriesOf('breeze_backup_snapshot_index_delta_ratio');
+    // The bucket bound is the only label: a ratio carries no org, device or snapshot.
+    for (const v of ratio) expect(Object.keys(v.labels).filter((k) => k !== 'le')).toEqual([]);
+    expect(ratio.find((v) => v.labels.le === 0.01)?.value).toBe(1);
+    expect(ratio.find((v) => v.labels.le === 0.05)?.value).toBe(2);
+  });
+
   it('counts restore integrity expectations by command type, status and reason', async () => {
     const { recordRestoreIntegrity } = await import('../services/backupMetrics');
     recordRestoreIntegrity('backup_restore', 'attested', 'server_verified');
