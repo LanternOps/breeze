@@ -16,8 +16,8 @@
  *   - every loser intent still exists, still belongs to the loser, keeps
  *     `scope_kind = 'ticket'`, its status and its whole approval record, and
  *     only its ticket pointer is cleared;
- *   - a cleared ticket-scoped intent resolves as a tombstone, so a live one
- *     fails closed at release;
+ *   - a cleared ticket-scoped intent resolves as a tombstone, and the database
+ *     refuses a reply published through the live one on its moved ticket;
  *   - the survivor's own ticket-scoped intents are untouched;
  *   - the merge summary says what happened;
  *   - the loser's intents stay invisible to the survivor org under RLS.
@@ -27,10 +27,11 @@ import { getTestDb } from './setup';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { db } from '../../db';
+import { db, withSystemDbAccessContext } from '../../db';
+import { ticketComments } from '../../db/schema';
 import { executeOrgMerge, previewOrgMerge } from '../../services/orgMerge';
 import { resolveIntentTargetTicket } from '../../services/actionIntents/intentTargetScope';
-import { asAppFor, insertReplyIntent, seedReplyWorld, type ReplyWorld } from './aiReplyIntentFixtures';
+import { aiReplyRow, asAppFor, expectGuard, insertReplyIntent, seedReplyWorld, type ReplyWorld } from './aiReplyIntentFixtures';
 
 const V0_CONTENT = 'Thanks, we are looking into this.';
 
@@ -84,7 +85,7 @@ async function seedIntents(w: ReplyWorld) {
     orgId: w.otherOrg.id,
     status: 'approved',
   });
-  return { completedId, liveId, survivorId };
+  return { completedId, liveId, liveRunId: liveRun.id, survivorId };
 }
 
 async function merge(w: ReplyWorld) {
@@ -109,7 +110,7 @@ afterEach(() => {
 describe('org merge with ticket-scoped action intents in the merged-away org (#13217)', () => {
   it('commits, moves the tickets, and keeps every intent with only its ticket pointer cleared', async () => {
     const w = await seedReplyWorld();
-    const { completedId, liveId, survivorId } = await seedIntents(w);
+    const { completedId, liveId, liveRunId, survivorId } = await seedIntents(w);
     const ids = [completedId, liveId, survivorId];
     const before = await intentRows(ids);
 
@@ -144,6 +145,14 @@ describe('org merge with ticket-scoped action intents in the merged-away org (#1
     }
     expect(after.get(completedId)!.status).toBe('completed');
     expect(after.get(liveId)!.status).toBe('approved');
+
+    // The live intent is still 'approved', but it can no longer publish on the
+    // ticket it was approved for: that ticket now belongs to the survivor.
+    await expectGuard(
+      withSystemDbAccessContext(() => db.insert(ticketComments)
+        .values(aiReplyRow(w, { ticketId: w.ticketB.id, runId: liveRunId, intentId: liveId, content: V0_CONTENT }))),
+      'intent_wrong_org',
+    );
 
     // The survivor's own intent is untouched, pointer included.
     expect(after.get(survivorId)).toEqual(before.get(survivorId));

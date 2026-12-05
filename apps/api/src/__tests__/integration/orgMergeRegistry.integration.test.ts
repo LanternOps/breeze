@@ -975,16 +975,29 @@ describe('Org merge policy registry contract', () => {
    * restamps every `(device_id, org_id)` child with its device, whatever the
    * child's registry policy says.
    *
+   * `custom` parents count as moving unless they are listed in
+   * CUSTOM_PARENT_STAYS: an executor that leaves the loser's rows where they
+   * are cannot strand a child that also stays.
+   *
    * A new FK of this shape fails here until it names what discharges it.
    */
   it('every composite org FK from a stay-behind row into a moving parent is discharged', async () => {
     const STAYS = new Set(['leave-for-erasure', 'epoch-frozen']);
-    const MOVES = new Set(['repoint', 'repoint-dedupe', 'keep-survivor']);
+    const MOVES = new Set(['repoint', 'repoint-dedupe', 'keep-survivor', 'custom']);
+    const CUSTOM_PARENT_STAYS: Record<string, string> = {
+      ai_operator_tasks: 'fenced, then left with the loser (moveAiOperatorTasks is a no-op)',
+      script_proposals: 'fenced, then left with the loser (moveScriptProposals is a no-op)',
+      org_autopay_enrollments: 'cancelled and kept on the loser (autopay/merge.ts)',
+      org_payment_methods: 'removed and kept on the loser (autopay/merge.ts)',
+      elevation_requests: 'actuated rows stay at their epoch (moveElevationRequests is a no-op); un-actuated rows follow their device, and no stay-behind child points at those',
+    };
     const DISCHARGED: Record<string, string> = {
       'action_intents.action_intents_scope_ticket_org_fk':
         'detachLoserTicketScopedIntents (orgMergeIntentScope.ts) clears scope_ticket_id before the walk (#13217)',
       'agent_rollback_events.agent_rollback_events_rollback_identity_fk':
-        'the key includes device_id: the device cascade restamps the event and the directive repoints, so both sides land on the survivor',
+        'the key includes device_id: breeze_cascade_device_org_id() restamps the event with its device and agent_rollback_directives is a plain repoint, so both sides land on the survivor (checked with a real merge while fixing #13217)',
+      'ai_operator_task_targets.ai_operator_task_targets_contact_org_fk':
+        'fenceAiOperatorTasks nulls contact_id in the resolve phase, before contacts moves',
       'ai_operator_task_target_accounts.ai_operator_task_target_accounts_m365_conn_org_fk':
         'fenceAiOperatorTasks nulls m365_connection_id in the resolve phase',
       'ai_operator_task_target_accounts.ai_operator_task_target_accounts_google_conn_org_fk':
@@ -1008,6 +1021,7 @@ describe('Org merge policy registry contract', () => {
 
     const shaped = rows
       .filter((r) => r.parent_table !== 'devices')
+      .filter((r) => !(r.parent_table in CUSTOM_PARENT_STAYS))
       .filter((r) => STAYS.has(policies.get(r.child_table)?.kind ?? '')
         && MOVES.has(policies.get(r.parent_table)?.kind ?? ''))
       .map((r) => `${r.child_table}.${r.constraint_name}`);
@@ -1021,6 +1035,10 @@ describe('Org merge policy registry contract', () => {
     expect(
       Object.keys(DISCHARGED).filter((k) => !shaped.includes(k)),
       'stale DISCHARGED entries: the FK or the classification changed — remove or update them',
+    ).toEqual([]);
+    expect(
+      Object.keys(CUSTOM_PARENT_STAYS).filter((t) => policies.get(t)?.kind !== 'custom'),
+      'CUSTOM_PARENT_STAYS names a table that is no longer `custom` — recheck where its loser rows go',
     ).toEqual([]);
   });
 

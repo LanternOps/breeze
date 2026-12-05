@@ -19,14 +19,20 @@
  *   - device org move: `moveDeviceOrgInTransaction`, for the device's tickets
  *   - ticket merge: ticketMerge/movers.ts
  * It covers every status. A terminal intent carries the same FK, and the
- * issue was reproduced with a completed intent.
+ * issue was reproduced with a completed intent. Those paths clear the
+ * pointers of the tickets they move; this one clears every loser intent's
+ * pointer, which is the same set because a merge moves every loser ticket
+ * (`tickets` is a plain repoint). If that ever becomes selective, narrow the
+ * WHERE clause to match.
  *
  * Nothing else on the intent changes: the status, the approval decision
  * (decided_by/at/via/assurance), the arguments, the digests and `scope_kind`
  * are all kept. A live intent whose ticket scope has been cleared fails
- * closed at release (`intentTargetScope` / `actorContext` report
- * `agent_scope_lost`), so it cannot act on a ticket that now belongs to the
- * survivor. The rows are erased with the loser shell, which the merge preview
+ * closed: `resolveIntentTargetTicket` returns a tombstone, `actorContext`
+ * raises `IntentScopeLostError` (released as `agent_scope_lost`), and
+ * `ticket_comments_ai_reply_guard` refuses a reply through it because the
+ * intent's org no longer matches the ticket's. It cannot act on a ticket that
+ * now belongs to the survivor. The rows are erased with the loser shell, which the merge preview
  * already reports.
  *
  * Runs once, inside the Phase B transaction, before the resolve/move walk.
