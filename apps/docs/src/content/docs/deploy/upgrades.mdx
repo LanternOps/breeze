@@ -407,6 +407,12 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
+### Unreleased — Promtail replaced by Grafana Alloy (monitoring overlay)
+
+| Change | Required action |
+|---|---|
+| `docker-compose.monitoring.yml` replaces the `promtail` service with `alloy` (`grafana/alloy`, config `monitoring/alloy-config.alloy`). Promtail is deprecated and no longer gets security fixes. Labels in Loki are unchanged (`job`, `stream`, `filename`). On first start Alloy imports Promtail's read positions from the `promtail_positions` volume, so no lines are replayed or lost. `ALLOY_IMAGE_REF` replaces `PROMTAIL_IMAGE_REF`. Alloy also no longer waits for the Loki healthcheck, which never passed on Loki 3.x images, so logs are shipped again. | Take the new monitoring file and `monitoring/alloy-config.alloy`, and bring the overlay up with `--remove-orphans` so `breeze-promtail` stops (`scripts/prod/deploy.sh` does this). Move a custom `PROMTAIL_IMAGE_REF` pin to `ALLOY_IMAGE_REF`. Rollback: redeploy the previous monitoring file with `--remove-orphans`; Promtail resumes from its own positions. |
+
 ### Unreleased — request statement limit mapped
 
 | Change | Required action |
