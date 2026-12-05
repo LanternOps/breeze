@@ -5,7 +5,6 @@ const NOTE_CLASS =
   "rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900";
 const SELECT_CLASS =
   "mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring";
-const T = "policies:configurationPolicies.featureTabs.backupTab.";
 
 // Backup method + consistency selects of the policy Backup tab's Hyper-V
 // section (#13125 W07b). Its own component so the availability request is made
@@ -38,7 +37,7 @@ export default function HypervMethodFields({
             htmlFor="backup-hyperv-method"
             className="text-sm font-medium text-foreground"
           >
-            {i18n.t(`${T}hypervMethod`)}
+            {i18n.t("policies:configurationPolicies.featureTabs.backupTab.hypervMethod")}
           </label>
           <select
             id="backup-hyperv-method"
@@ -48,23 +47,23 @@ export default function HypervMethodFields({
             onChange={(e) => setTargets({ ...targets, method: e.target.value })}
             className={SELECT_CLASS}
           >
-            <option value="export">{i18n.t(`${T}hypervMethodExport`)}</option>
-            <option value="checkpoint">{i18n.t(`${T}hypervMethodCheckpoint`)}</option>
+            <option value="export">{i18n.t("policies:configurationPolicies.featureTabs.backupTab.hypervMethodExport")}</option>
+            <option value="checkpoint">{i18n.t("policies:configurationPolicies.featureTabs.backupTab.hypervMethodCheckpoint")}</option>
           </select>
           <p
             id="backup-hyperv-method-help"
             className="mt-1 chart-legend-xs text-muted-foreground"
           >
-            {i18n.t(`${T}hypervMethodHelp`)}
+            {i18n.t("policies:configurationPolicies.featureTabs.backupTab.hypervMethodHelp")}
           </p>
         </div>
       ) : method === "checkpoint" && status === "unavailable" ? (
         <p data-testid="backup-hyperv-method-off-note" className={NOTE_CLASS}>
-          {i18n.t(`${T}hypervMethodOffNote`)}
+          {i18n.t("policies:configurationPolicies.featureTabs.backupTab.hypervMethodOffNote")}
         </p>
       ) : method === "checkpoint" && status === "error" ? (
         <p data-testid="backup-hyperv-method-check-failed-note" className={NOTE_CLASS}>
-          {i18n.t(`${T}hypervMethodCheckFailedNote`)}
+          {i18n.t("policies:configurationPolicies.featureTabs.backupTab.hypervMethodCheckFailedNote")}
         </p>
       ) : null}
       <div>
@@ -72,7 +71,7 @@ export default function HypervMethodFields({
           htmlFor="backup-hyperv-consistency"
           className="text-sm font-medium text-foreground"
         >
-          {i18n.t(`${T}consistencyType`)}
+          {i18n.t("policies:configurationPolicies.featureTabs.backupTab.consistencyType")}
         </label>
         <select
           id="backup-hyperv-consistency"
@@ -82,15 +81,15 @@ export default function HypervMethodFields({
           onChange={(e) => setTargets({ ...targets, consistencyType: e.target.value })}
           className={SELECT_CLASS}
         >
-          <option value="application">{i18n.t(`${T}applicationConsistentVSS`)}</option>
-          <option value="crash">{i18n.t(`${T}crashConsistent`)}</option>
+          <option value="application">{i18n.t("policies:configurationPolicies.featureTabs.backupTab.applicationConsistentVSS")}</option>
+          <option value="crash">{i18n.t("policies:configurationPolicies.featureTabs.backupTab.crashConsistent")}</option>
         </select>
         {checkpointSelected && (
           <p
             data-testid="backup-hyperv-consistency-checkpoint-note"
             className="mt-1 chart-legend-xs text-muted-foreground"
           >
-            {i18n.t(`${T}hypervConsistencyCheckpointNote`)}
+            {i18n.t("policies:configurationPolicies.featureTabs.backupTab.hypervConsistencyCheckpointNote")}
           </p>
         )}
       </div>
