@@ -22,7 +22,6 @@ import {
 import type { NotificationChannelWithConfig } from './notificationChannelConfig';
 import { resolveDeploymentTargets } from './deploymentEngine';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
-import { partitionGroupsByExecutionFieldProvenance } from './executionTargetGating';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
 import { deliveryTtlMs, type OfflinePolicy } from './commandOfflinePolicy';
@@ -1099,7 +1098,7 @@ async function resolveAutomationGroupTargets(
   const requested = [...new Set(groupIds)];
   const rows = requested.length > 0
     ? await db
-      .select({ id: deviceGroupsTable.id, orgId: deviceGroupsTable.orgId, filterFieldsUsed: deviceGroupsTable.filterFieldsUsed })
+      .select({ id: deviceGroupsTable.id, orgId: deviceGroupsTable.orgId })
       .from(deviceGroupsTable)
       .where(inArray(deviceGroupsTable.id, requested))
     : [];
@@ -1114,15 +1113,16 @@ async function resolveAutomationGroupTargets(
     );
   }
 
-  const { deviceIds, warnings } = inOwnerOrg.length > 0
+  const { deviceIds, warnings, refusedGroups } = inOwnerOrg.length > 0
     ? await resolveDeploymentTargetsWithWarnings({
       orgId,
       targetConfig: { type: 'groups', groupIds: inOwnerOrg.map((row) => row.id) },
     })
-    : { deviceIds: [], warnings: [] };
+    : { deviceIds: [], warnings: [], refusedGroups: [] };
 
-  const { allowedGroupIds } = partitionGroupsByExecutionFieldProvenance(inOwnerOrg);
-  if (inOwnerOrg.length > 0 && allowedGroupIds.length === 0) {
+  // The resolver's own verdicts, so the problem agrees with the devices it resolved.
+  const refusedIds = new Set(refusedGroups.map((group) => group.id));
+  if (inOwnerOrg.length > 0 && inOwnerOrg.every((row) => refusedIds.has(row.id))) {
     problems.push('Every target device group was refused as an execution target; nothing was run');
   }
   const resultWarnings = [...warnings];

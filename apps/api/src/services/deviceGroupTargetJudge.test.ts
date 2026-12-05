@@ -1,0 +1,156 @@
+import { describe, expect, it, vi } from 'vitest';
+import { judgeGroupGraph, MAX_JUDGED_GROUPS, type GatedGroup } from './deviceGroupTargetJudge';
+
+const G = (n: number) => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ORG = '11111111-1111-4111-8111-111111111111';
+const OTHER_ORG = '22222222-2222-4222-8222-222222222222';
+const rule = (field: string, value: unknown = field === 'osType' ? 'windows' : 'x', operator = 'equals') => ({ field, operator, value });
+const all = (...conditions: unknown[]) => ({ operator: 'AND', conditions });
+const group = (n: number, over: Partial<GatedGroup> = {}): GatedGroup => ({
+  id: G(n), orgId: ORG, type: 'dynamic', siteId: null, filterFieldsUsed: [], filterConditions: null, hasRuleMembers: false, ...over,
+});
+const link = (from: number, to: number | number[], operator = Array.isArray(to) ? 'in' : 'equals') =>
+  group(from, { filterConditions: all(rule('groupId', Array.isArray(to) ? to.map(G) : G(to), operator)) });
+const loader = (...groups: GatedGroup[]) => vi.fn(async (ids: string[]) => groups.filter((g) => ids.includes(g.id)));
+
+async function verdictOf(root: number, ...groups: GatedGroup[]) {
+  const { verdicts } = await judgeGroupGraph([G(root)], { load: loader(...groups) });
+  return verdicts.get(G(root));
+}
+
+describe('judgeGroupGraph', () => {
+  it('allows a group on allowed fields and a nested group over one', async () => {
+    expect(await verdictOf(1, group(1, { filterConditions: all(rule('osType')) }))).toEqual({ allowed: true });
+    expect(await verdictOf(1, link(1, 2), group(2, { filterConditions: all(rule('siteId')) }))).toEqual({ allowed: true });
+  });
+
+  it('refuses a group on its current rules whatever the stored field list says, naming the fields', async () => {
+    for (const filterFieldsUsed of [[], null, ['osType']]) {
+      expect(await verdictOf(1, group(1, { filterFieldsUsed, filterConditions: all(rule('hostname')) })))
+        .toEqual({ allowed: false, reason: 'refused_fields', fields: ['hostname'], causeGroupId: G(1) });
+    }
+  });
+
+  it.each(['equals', 'notEquals', 'in', 'notIn'])('refuses through a reference (%s), naming the referenced group', async (operator) => {
+    const value = operator === 'in' || operator === 'notIn' ? [G(2)] : G(2);
+    const outer = group(1, { filterConditions: all(rule('osType'), rule('groupId', value, operator)) });
+    expect(await verdictOf(1, outer, group(2, { filterConditions: all(rule('tags', 'pos', 'contains')) })))
+      .toEqual({ allowed: false, reason: 'refused_fields', fields: ['tags'], causeGroupId: G(2) });
+  });
+
+  it('refuses a reference to a group that is not found, or that another org holds', async () => {
+    expect(await verdictOf(1, link(1, 2))).toEqual({ allowed: false, reason: 'unavailable', fields: [], causeGroupId: G(2) });
+    expect(await verdictOf(1, link(1, 2), group(2, { orgId: OTHER_ORG })))
+      .toEqual({ allowed: false, reason: 'unavailable', fields: [], causeGroupId: G(2) });
+    expect(await verdictOf(1, link(1, 2), group(2, { orgId: null })))
+      .toEqual({ allowed: false, reason: 'unavailable', fields: [], causeGroupId: G(2) });
+  });
+
+  it('refuses a requested group that is not found, or that is outside the required org', async () => {
+    expect(await verdictOf(1)).toEqual({ allowed: false, reason: 'unavailable', fields: [], causeGroupId: G(1) });
+    const { verdicts } = await judgeGroupGraph([G(1)], { load: loader(group(1, { orgId: OTHER_ORG })), rootOrgId: ORG });
+    expect(verdicts.get(G(1))).toMatchObject({ allowed: false, reason: 'unavailable', causeGroupId: G(1) });
+  });
+
+  it('refuses a group holding members its current definition does not explain', async () => {
+    expect(await verdictOf(1, group(1, { type: 'static', hasRuleMembers: true })))
+      .toEqual({ allowed: false, reason: 'unexplained_members', fields: [], causeGroupId: G(1) });
+    expect(await verdictOf(1, link(1, 2), group(2, { hasRuleMembers: true })))
+      .toMatchObject({ allowed: false, reason: 'unexplained_members', causeGroupId: G(2) });
+  });
+
+  it('refuses rules it cannot read', async () => {
+    expect(await verdictOf(1, group(1, { filterConditions: all() })))
+      .toEqual({ allowed: false, reason: 'unreadable_rules', fields: [], causeGroupId: G(1) });
+    expect(await verdictOf(1, group(1, { filterConditions: all(rule('groupId', 'not-a-group')) })))
+      .toMatchObject({ allowed: false, reason: 'unreadable_rules' });
+  });
+
+  it('a static group\'s leftover rules decide nothing', async () => {
+    expect(await verdictOf(1, group(1, { type: 'static', filterConditions: all(rule('groupId', G(9))) }))).toEqual({ allowed: true });
+  });
+
+  describe('cycles', () => {
+    it('refuses a group that names itself, and two groups that name each other, without reading forever', async () => {
+      const load = loader(link(1, 1));
+      const { verdicts } = await judgeGroupGraph([G(1)], { load });
+      expect(verdicts.get(G(1))).toEqual({ allowed: false, reason: 'cycle', fields: [], causeGroupId: G(1) });
+      expect(load).toHaveBeenCalledTimes(1);
+
+      const pair = loader(link(1, 2), link(2, 1));
+      const both = await judgeGroupGraph([G(1)], { load: pair });
+      expect(both.verdicts.get(G(1))).toEqual({ allowed: false, reason: 'cycle', fields: [], causeGroupId: G(1) });
+      expect(pair).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses a cycle below the requested group, naming the group that closes it', async () => {
+      expect(await verdictOf(1, link(1, 2), link(2, 3), link(3, 2))).toEqual({ allowed: false, reason: 'cycle', fields: [], causeGroupId: G(2) });
+    });
+
+    it('two paths to one group are not a cycle', async () => {
+      expect(await verdictOf(1, link(1, [2, 3]), link(2, 4), link(3, 4), group(4, { type: 'static' }))).toEqual({ allowed: true });
+    });
+  });
+
+  describe('the bound', () => {
+    const chain = (length: number) => [
+      ...Array.from({ length: length - 1 }, (_, i) => link(i + 1, i + 2)),
+      group(length, { type: 'static' }),
+    ];
+
+    it(`allows ${MAX_JUDGED_GROUPS} groups including the requested one, and refuses one more`, async () => {
+      expect(MAX_JUDGED_GROUPS).toBe(50);
+      expect(await verdictOf(1, ...chain(MAX_JUDGED_GROUPS))).toEqual({ allowed: true });
+      expect(await verdictOf(1, ...chain(MAX_JUDGED_GROUPS + 1))).toMatchObject({ allowed: false, reason: 'limit', fields: [] });
+    });
+
+    it('counts distinct groups, so a wide list past the bound is refused without reading past it', async () => {
+      const wide = Array.from({ length: MAX_JUDGED_GROUPS }, (_, i) => group(i + 2, { type: 'static' }));
+      const load = loader(link(1, wide.map((_, i) => i + 2)), ...wide);
+      const { verdicts } = await judgeGroupGraph([G(1)], { load });
+      expect(verdicts.get(G(1))).toMatchObject({ allowed: false, reason: 'limit', causeGroupId: G(1) });
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it('a long chain is read at most once per level the bound allows', async () => {
+      const load = loader(...chain(MAX_JUDGED_GROUPS * 2));
+      await judgeGroupGraph([G(1)], { load });
+      expect(load).toHaveBeenCalledTimes(MAX_JUDGED_GROUPS);
+    });
+  });
+
+  describe('reads', () => {
+    it('reads each group once per judgement, level by level, whoever names it', async () => {
+      const load = loader(link(1, [2, 3]), link(2, 4), link(3, 4), group(4, { type: 'static' }), link(5, 4), group(6, { filterConditions: all(rule('osType')) }));
+      const { verdicts } = await judgeGroupGraph([G(1), G(5), G(6), G(1).toUpperCase()], { load });
+      expect([...verdicts.values()].every((v) => v.allowed)).toBe(true);
+      expect(load.mock.calls).toEqual([[[G(1), G(5), G(6)]], [[G(2), G(3), G(4)]]]);
+    });
+
+    it('does not read a group again after it was not found', async () => {
+      const load = loader(link(1, 9), link(2, 3), link(3, 9));
+      const { verdicts } = await judgeGroupGraph([G(9), G(1), G(2)], { load });
+      expect([...verdicts.values()].map((v) => v.allowed)).toEqual([false, false, false]);
+      expect(load.mock.calls).toEqual([[[G(9), G(1), G(2)]], [[G(3)]]]);
+    });
+
+    it('makes no read past the requested groups when none references another', async () => {
+      const load = loader(group(1, { filterConditions: all(rule('osType')) }), group(2, { type: 'static' }));
+      await judgeGroupGraph([G(1), G(2)], { load });
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it('makes no read for no groups', async () => {
+      const load = loader();
+      expect((await judgeGroupGraph([], { load })).verdicts.size).toBe(0);
+      expect(load).not.toHaveBeenCalled();
+    });
+
+    it('returns refusals instead of throwing for every kind of unsafe graph', async () => {
+      const load = loader(link(1, 1), link(2, 99), group(3, { filterConditions: 'garbage' }), group(4, { hasRuleMembers: true }));
+      const { verdicts } = await judgeGroupGraph([G(1), G(2), G(3), G(4)], { load });
+      expect([...verdicts.values()].map((v) => (v.allowed ? 'allowed' : v.reason)))
+        .toEqual(['cycle', 'unavailable', 'unreadable_rules', 'unexplained_members']);
+    });
+  });
+});

@@ -161,6 +161,9 @@ describe('resolveDeploymentTargets', () => {
   // ----------------------------------------------------------------
   describe('type: groups', () => {
     it('resolves group members and deduplicates', async () => {
+      (db.select as any).mockImplementationOnce(() =>
+        chainMockWith([{ id: GROUP_ID_1, orgId: ORG_ID }, { id: GROUP_ID_2, orgId: ORG_ID }]),
+      );
       // Device appears twice (in both groups) — should be deduplicated
       mockSelectResult = [
         { deviceId: DEVICE_ID_1 },
@@ -202,8 +205,8 @@ describe('resolveDeploymentTargets', () => {
       (db.select as any)
         .mockImplementationOnce(() =>
           chainMockWith([
-            { id: GROUP_ID_1, filterFieldsUsed: ['hostname'] },
-            { id: GROUP_ID_2, filterFieldsUsed: ['orgId'] },
+            { id: GROUP_ID_1, orgId: ORG_ID, filterFieldsUsed: ['hostname'] },
+            { id: GROUP_ID_2, orgId: ORG_ID, filterFieldsUsed: ['orgId'] },
           ]),
         )
         .mockImplementationOnce(() => chainMockWith([{ deviceId: DEVICE_ID_2 }]));
@@ -222,7 +225,7 @@ describe('resolveDeploymentTargets', () => {
           action: 'device_group.execution_target_refused_agent_reported_fields',
           resourceType: 'device_group',
           resourceId: GROUP_ID_1,
-          details: expect.objectContaining({ refusedFields: ['hostname'] }),
+          details: { refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: GROUP_ID_1 },
         }),
       );
     });
@@ -231,8 +234,8 @@ describe('resolveDeploymentTargets', () => {
       (db.select as any)
         .mockImplementationOnce(() =>
           chainMockWith([
-            { id: GROUP_ID_1, filterFieldsUsed: [] },
-            { id: GROUP_ID_2, filterFieldsUsed: ['siteId'] },
+            { id: GROUP_ID_1, orgId: ORG_ID, filterFieldsUsed: [] },
+            { id: GROUP_ID_2, orgId: ORG_ID, filterFieldsUsed: ['siteId'] },
           ]),
         )
         .mockImplementationOnce(() => chainMockWith([{ deviceId: DEVICE_ID_1 }, { deviceId: DEVICE_ID_2 }]));
@@ -248,7 +251,7 @@ describe('resolveDeploymentTargets', () => {
 
     it('returns no devices (never queries membership) when every requested group is refused', async () => {
       (db.select as any).mockImplementationOnce(() =>
-        chainMockWith([{ id: GROUP_ID_1, filterFieldsUsed: ['tags'] }]),
+        chainMockWith([{ id: GROUP_ID_1, orgId: ORG_ID, filterFieldsUsed: ['tags'] }]),
       );
 
       const result = await resolveDeploymentTargets({
@@ -258,8 +261,38 @@ describe('resolveDeploymentTargets', () => {
 
       expect(result).toEqual([]);
       expect(mockWriteAuditEvent).toHaveBeenCalledTimes(1);
-      // Only the filterFieldsUsed lookup ran — no membership query for zero allowed groups.
+      // Only the group lookup ran — no membership query for zero allowed groups.
       expect(db.select).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops a requested group not held by the org without a refusal, as before', async () => {
+      (db.select as any).mockImplementationOnce(() =>
+        chainMockWith([{ id: GROUP_ID_1, orgId: ORG_ID_2, filterFieldsUsed: [] }]),
+      );
+
+      const result = await resolveDeploymentTargetsWithWarnings({
+        orgId: ORG_ID,
+        targetConfig: { type: 'groups', groupIds: [GROUP_ID_1] },
+      });
+
+      expect(result).toEqual({ deviceIds: [], warnings: [], refusedGroups: [] });
+      expect(mockWriteAuditEvent).not.toHaveBeenCalled();
+    });
+
+    it('returns each refused group with its reason and the group that decided it', async () => {
+      (db.select as any).mockImplementationOnce(() =>
+        chainMockWith([{ id: GROUP_ID_1, orgId: ORG_ID, filterFieldsUsed: ['deviceRole'] }]),
+      );
+
+      const result = await resolveDeploymentTargetsWithWarnings({
+        orgId: ORG_ID,
+        targetConfig: { type: 'groups', groupIds: [GROUP_ID_1] },
+      });
+
+      expect(result.refusedGroups).toEqual([
+        { id: GROUP_ID_1, refusedFields: ['deviceRole'], reason: 'refused_fields', causeGroupId: GROUP_ID_1 },
+      ]);
+      expect(result.warnings).toEqual([expect.stringContaining('deviceRole')]);
     });
   });
 
@@ -324,6 +357,67 @@ describe('resolveDeploymentTargets', () => {
           details: expect.objectContaining({ refusedFields: ['hostname'] }),
         }),
       );
+    });
+
+    it('refuses an inline filter whose referenced group is refused, without evaluating it, and audits the cause', async () => {
+      (db.select as any).mockImplementationOnce(() =>
+        chainMockWith([{ id: GROUP_ID_1, orgId: ORG_ID, filterFieldsUsed: ['custom.foo'] }]),
+      );
+      const filterCondition = {
+        operator: 'AND' as const,
+        conditions: [
+          { field: 'osType', operator: 'equals' as const, value: 'windows' },
+          { field: 'groupId', operator: 'notEquals' as const, value: GROUP_ID_1 },
+        ],
+      };
+
+      const result = await resolveDeploymentTargetsWithWarnings({
+        orgId: ORG_ID,
+        targetConfig: { type: 'filter', filter: filterCondition },
+      });
+
+      expect(result.deviceIds).toEqual([]);
+      expect(result.warnings).toEqual([expect.stringContaining(`device group ${GROUP_ID_1}, which it references, was refused`)]);
+      expect(mockEvaluateFilter).not.toHaveBeenCalled();
+      expect(mockWriteAuditEvent).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          action: 'deployment_target.filter_refused_agent_reported_fields',
+          details: { refusedFields: ['custom.foo'], reason: 'refused_fields', causeGroupId: GROUP_ID_1 },
+        }),
+      );
+    });
+
+    it('refuses an inline filter that references a group the org does not hold', async () => {
+      (db.select as any).mockImplementationOnce(() => chainMockWith([]));
+      const result = await resolveDeploymentTargetsWithWarnings({
+        orgId: ORG_ID,
+        targetConfig: {
+          type: 'filter',
+          filter: { operator: 'AND' as const, conditions: [{ field: 'groupId', operator: 'in' as const, value: [GROUP_ID_2] }] },
+        },
+      });
+
+      expect(result.deviceIds).toEqual([]);
+      expect(mockEvaluateFilter).not.toHaveBeenCalled();
+      expect(mockWriteAuditEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        details: { refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: GROUP_ID_2 },
+      }));
+    });
+
+    it('evaluates an inline filter whose referenced groups are allowed', async () => {
+      (db.select as any).mockImplementationOnce(() =>
+        chainMockWith([{ id: GROUP_ID_1, orgId: ORG_ID, type: 'static', filterFieldsUsed: [] }]),
+      );
+      mockEvaluateFilter.mockResolvedValueOnce({ deviceIds: [DEVICE_ID_1] });
+
+      const result = await resolveDeploymentTargets({
+        orgId: ORG_ID,
+        targetConfig: { type: 'filter', filter: { operator: 'AND' as const, conditions: [{ field: 'groupId', operator: 'equals' as const, value: GROUP_ID_1 }] } },
+      });
+
+      expect(result).toEqual([DEVICE_ID_1]);
+      expect(mockWriteAuditEvent).not.toHaveBeenCalled();
     });
 
     it('keeps the documented canonical example ("Windows Servers with >90% disk") usable as an inline filter target', async () => {
