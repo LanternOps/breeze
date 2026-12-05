@@ -338,9 +338,10 @@ describe('rewriter', () => {
   const FIXTURE_NAMES = [
     'ppr_plain', 'Ppr Quoted', 'ppr_child', 'ppr_or', 'ppr_restrictive', 'ppr_other', 'ppr_rowref',
     'ppr_all_using_only', 'ppr_cast', 'ppr_cast_mixed', 'ppr_part', 'ppr_part_p1', 'ppr_verify', 'ppr_owned',
-    'ppr_recreated', 'ppr_mixed_forms',
+    'ppr_recreated', 'ppr_mixed_forms', 'ppr_isolation', 'ppr_handwritten', 'ppr_unreadable',
   ];
   const OWNER_ROLE = 'ppr_migration_owner';
+  const SEAM_MARKER = '424242';
 
   const DROP_FIXTURES = `
     DROP EVENT TRIGGER IF EXISTS ppr_verify_tamper;
@@ -348,7 +349,8 @@ describe('rewriter', () => {
     DROP TABLE IF EXISTS public.ppr_child, public.ppr_plain, public."Ppr Quoted", public.ppr_or,
       public.ppr_restrictive, public.ppr_other, public.ppr_rowref, public.ppr_all_using_only,
       public.ppr_cast, public.ppr_cast_mixed, public.ppr_part, public.ppr_verify, public.ppr_owned,
-      public.ppr_recreated, public.ppr_mixed_forms CASCADE;
+      public.ppr_recreated, public.ppr_mixed_forms, public.ppr_isolation, public.ppr_handwritten,
+      public.ppr_unreadable CASCADE;
     DROP SCHEMA IF EXISTS ppr_schema CASCADE;
   `;
 
@@ -468,11 +470,89 @@ describe('rewriter', () => {
   const hashOf = (p: { qual: string | null; with_check: string | null }) =>
     createHash('sha256').update(`${p.qual ?? ''}\u001f${p.with_check ?? ''}`, 'utf8').digest('hex');
 
+  // The role is cluster-wide: drop it whenever it exists, so a run that
+  // stopped half-way cannot break the next one.
+  async function dropOwnerRole() {
+    await owner.unsafe(`
+      DO $d$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${OWNER_ROLE}') THEN
+          REASSIGN OWNED BY ${OWNER_ROLE} TO CURRENT_USER;
+          DROP OWNED BY ${OWNER_ROLE};
+          DROP ROLE ${OWNER_ROLE};
+        END IF;
+      END $d$
+    `);
+  }
+
+  async function holdAccessShare(table: string): Promise<() => Promise<void>> {
+    const holder = postgres(DATABASE_URL!, { max: 1, onnotice: () => {} });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+    const holding = holder.begin(async (tx) => {
+      await tx.unsafe(`LOCK TABLE ${table} IN ACCESS SHARE MODE`);
+      locked();
+      await released;
+    });
+    await Promise.race([isLocked, holding]);
+    return async () => {
+      release();
+      await holding;
+      await holder.end();
+    };
+  }
+
+  type CallOutcome = 'succeeded' | { code: string | undefined; detail?: string };
+  async function outcomeIn(tx: TransactionSql, table: string, form: string): Promise<CallOutcome> {
+    return tx
+      .savepoint((sp) => sp`SELECT public.breeze_policy_predicates_set(${table}::regclass, ${form}::text)`)
+      .then(
+        () => 'succeeded' as const,
+        (err: { code?: string; detail?: string }) => (err.detail ? { code: err.code, detail: err.detail } : { code: err.code }),
+      );
+  }
+
+  // Runs fn on a fresh session inside a transaction that is always rolled
+  // back, with the scanner swapped for one that raises `code` for text that
+  // holds SEAM_MARKER under `form` and otherwise calls the real scanner.
+  // Text PostgreSQL deparses never holds the dollar quoting or comments the
+  // real scanner refuses, so this is how a refusal reaches those paths.
+  async function withRefusingScanner<T>(form: string, code: string, fn: (tx: TransactionSql) => Promise<T>): Promise<T> {
+    const client = postgres(DATABASE_URL!, { max: 1, onnotice: () => {} });
+    const rolledBack = new Error('roll back');
+    let result!: T;
+    try {
+      await client.begin(async (tx) => {
+        await tx.unsafe(`
+          ALTER FUNCTION public.breeze_policy_expr_rewrite(text, text) RENAME TO ppr_real_expr_rewrite;
+          CREATE FUNCTION public.breeze_policy_expr_rewrite(expr text, form text) RETURNS text
+            LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $f$
+          BEGIN
+            IF form = '${form}' AND strpos(expr, '${SEAM_MARKER}') > 0 THEN
+              RAISE EXCEPTION USING ERRCODE = '${code}', MESSAGE = 'test scanner refuses this text';
+            END IF;
+            RETURN public.ppr_real_expr_rewrite(expr, form);
+          END
+          $f$;
+        `);
+        result = await fn(tx);
+        throw rolledBack;
+      });
+    } catch (err) {
+      if (err !== rolledBack) throw err;
+    } finally {
+      await client.end();
+    }
+    return result;
+  }
+
   let originalText: StoredPolicy[];
   let originalShape: PolicyShape[];
 
   beforeAll(async () => {
     owner = postgres(DATABASE_URL!, { max: 1, onnotice: () => {} });
+    await dropOwnerRole();
     await owner.unsafe(DROP_FIXTURES);
     await deleteFixtureLedgerRows();
     await owner.unsafe(`
@@ -554,6 +634,18 @@ describe('rewriter', () => {
       CREATE POLICY p ON public.ppr_mixed_forms USING (
         breeze_has_org_access(org_id) AND public.breeze_has_org_access(other_org_id, ${LOOKUPS}));
 
+      CREATE TABLE public.ppr_isolation (id integer, org_id uuid);
+      ALTER TABLE public.ppr_isolation ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_isolation USING (breeze_has_org_access(org_id));
+
+      CREATE TABLE public.ppr_handwritten (id integer, org_id uuid);
+      ALTER TABLE public.ppr_handwritten ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_handwritten USING (public.breeze_has_org_access(org_id, ${LOOKUPS}));
+
+      CREATE TABLE public.ppr_unreadable (id integer, org_id uuid);
+      ALTER TABLE public.ppr_unreadable ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_unreadable USING (breeze_has_org_access(org_id) AND (id <> ${SEAM_MARKER}));
+
       CREATE TABLE public.ppr_owned (id integer, org_id uuid);
       ALTER TABLE public.ppr_owned ENABLE ROW LEVEL SECURITY;
       CREATE POLICY p ON public.ppr_owned USING (breeze_has_org_access(org_id));
@@ -594,6 +686,7 @@ describe('rewriter', () => {
 
   afterAll(async () => {
     try {
+      await dropOwnerRole();
       await owner.unsafe(DROP_FIXTURES);
       await deleteFixtureLedgerRows();
     } finally {
@@ -709,7 +802,10 @@ describe('rewriter', () => {
         await tx`SELECT public.breeze_policy_predicates_set('public.ppr_rowref'::regclass, 'per_statement')`;
       }).then(() => 'succeeded', (err: { code?: string }) => ({ code: err.code }));
       expect(outcome).toEqual({ code: '55P03' });
-      expect(Date.now() - started).toBeLessThan(5_000);
+      const elapsed = Date.now() - started;
+      // It waited for the lock rather than giving up at once.
+      expect(elapsed).toBeGreaterThanOrEqual(150);
+      expect(elapsed).toBeLessThan(5_000);
     } finally {
       release();
       await holding;
@@ -943,6 +1039,136 @@ describe('rewriter', () => {
       await step(`DROP ROLE IF EXISTS ${OWNER_ROLE}`);
     }
     expect(cleanupErrors).toEqual([]);
+  });
+
+  it('refuses to run in a transaction that is not read committed', async () => {
+    const t = 'public.ppr_isolation';
+    const before = await storedText([t]);
+    for (const level of ['repeatable read', 'serializable']) {
+      // A call that reached the LOCK would time out on the held lock (55P03).
+      const release = await holdAccessShare(t);
+      let outcome: CallOutcome;
+      try {
+        outcome = await owner.begin(`isolation level ${level}`, async (tx) => {
+          await tx`SET LOCAL lock_timeout = '200ms'`;
+          return outcomeIn(tx, t, 'per_statement');
+        });
+      } finally {
+        await release();
+      }
+      expect(outcome, level).toEqual({ code: '25000' });
+      expect(await storedText([t]), level).toEqual(before);
+      expect(await ledger('ppr_isolation'), level).toEqual([]);
+    }
+    const changed = await owner.begin('isolation level read committed', async (tx) => {
+      const [row] = await tx<{ changed: number }[]>`
+        SELECT public.breeze_policy_predicates_set(${t}::regclass, 'per_statement') AS changed
+      `;
+      return row!.changed;
+    });
+    expect(changed).toBe(1);
+  });
+
+  it('keeps a policy change committed after the caller took its snapshot', async () => {
+    const t = 'public.ppr_isolation';
+    const other = postgres(DATABASE_URL!, { max: 1, onnotice: () => {} });
+    try {
+      const outcome = await owner.begin('isolation level repeatable read', async (txA) => {
+        await txA`SELECT 1`;
+        await other.unsafe(`
+          ALTER POLICY p ON public.ppr_isolation USING (public.breeze_has_org_access(org_id) AND (id > 0))
+        `);
+        return outcomeIn(txA, t, 'per_statement');
+      });
+      expect(outcome).toEqual({ code: '25000' });
+    } finally {
+      await other.end();
+    }
+    expect(await qualOf(t, 'p')).toBe('(public.breeze_has_org_access(org_id) AND (id > 0))');
+  });
+
+  it('refuses per_row as a conflict when the scanner cannot read the current text', async () => {
+    const t = 'public.ppr_unreadable';
+    await set(t, 'per_row');
+    expect(await set(t, 'per_statement')).toBe(1);
+    // Only the current text is unreadable: the recorded original drops the marker.
+    await asOwnerSystem(`
+      UPDATE public.breeze_policy_predicate_ledger SET original_qual = 'public.breeze_has_org_access(org_id)'
+       WHERE table_schema = 'public' AND table_name = 'ppr_unreadable'
+    `);
+    const before = await storedText([t]);
+    const seen = await withRefusingScanner('per_row', 'PPU01', (tx) => outcomeIn(tx, t, 'per_row'));
+    expect(seen).toEqual({ code: 'PPC01', detail: 'test scanner refuses this text' });
+    expect(await storedText([t])).toEqual(before);
+    await asOwnerSystem(`
+      DELETE FROM public.breeze_policy_predicate_ledger
+       WHERE table_schema = 'public' AND table_name = 'ppr_unreadable'
+    `);
+  });
+
+  it('reports a stored text the scanner cannot read back as a verification failure', async () => {
+    const t = 'public.ppr_unreadable';
+    await set(t, 'per_row');
+    const seen = await withRefusingScanner('per_row', 'PPU01', async (tx) => {
+      const outcome = await outcomeIn(tx, t, 'per_statement');
+      const [row] = await tx<{ n: number }[]>`SELECT public.breeze_policy_predicates_remaining(ARRAY[${t}::regclass]) AS n`;
+      return { outcome, remaining: row!.n };
+    });
+    expect(seen).toEqual({ outcome: { code: 'PPV01', detail: 'test scanner refuses this text' }, remaining: 1 });
+  });
+
+  it('lets any other scanner error propagate instead of recording a skip or a mismatch', async () => {
+    const t = 'public.ppr_unreadable';
+    await set(t, 'per_row');
+    // The rewrite of the policy itself.
+    expect(await withRefusingScanner('per_statement', '22000', (tx) => outcomeIn(tx, t, 'per_statement')))
+      .toEqual({ code: '22000' });
+    // The read-back in verification.
+    expect(await withRefusingScanner('per_row', '22000', (tx) => outcomeIn(tx, t, 'per_statement')))
+      .toEqual({ code: '22000' });
+    // The per_row check of the current text.
+    expect(await set(t, 'per_statement')).toBe(1);
+    expect(await withRefusingScanner('per_row', '22000', (tx) => outcomeIn(tx, t, 'per_row')))
+      .toEqual({ code: '22000' });
+    expect((await ledger('ppr_unreadable'))[0]).toMatchObject({ state: 'per_statement', last_sqlstate: null });
+  });
+
+  it('restores a policy written by hand in the three-argument form and records it', async () => {
+    const t = 'public.ppr_handwritten';
+    expect(await ledger('ppr_handwritten')).toEqual([]);
+    expect(await set(t, 'per_row')).toBe(1);
+    const stored = (await storedText([t]))[0]!;
+    expect(stored.qual).toBe('public.breeze_has_org_access(org_id)');
+    expect(await ledger('ppr_handwritten')).toEqual([{
+      policy_name: 'p',
+      state: 'per_row',
+      original_qual: null,
+      original_with_check: null,
+      installed_hash: hashOf(stored),
+      attempts: 1,
+      last_sqlstate: null,
+    }]);
+  });
+
+  it('leaves an unset caller scope empty, which reads as no scope', async () => {
+    const t = 'public.ppr_all_using_only';
+    await set(t, 'per_statement');
+    const fresh = postgres(DATABASE_URL!, { max: 1, onnotice: () => {} });
+    try {
+      const seen = await fresh.begin(async (tx) => {
+        const [before] = await tx<{ v: string | null }[]>`SELECT current_setting('breeze.scope', true) AS v`;
+        const [row] = await tx<{ changed: number }[]>`
+          SELECT public.breeze_policy_predicates_set(${t}::regclass, 'per_row') AS changed
+        `;
+        const [after] = await tx<{ v: string | null; scope: string }[]>`
+          SELECT current_setting('breeze.scope', true) AS v, public.breeze_current_scope() AS scope
+        `;
+        return { before: before!.v, changed: row!.changed, after: after!.v, scope: after!.scope };
+      });
+      expect(seen).toEqual({ before: null, changed: 1, after: '', scope: 'none' });
+    } finally {
+      await fresh.end();
+    }
   });
 
   it('is owner-only', async () => {

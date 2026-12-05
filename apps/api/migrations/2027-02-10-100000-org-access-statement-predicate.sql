@@ -355,6 +355,11 @@ REVOKE ALL ON FUNCTION public.breeze_policy_expr_rewrite(text, text) FROM PUBLIC
 -- 'per_row' converts policies that depend on the three-argument one. It
 -- commits nothing and is not called when this file is applied.
 --
+-- It runs only in a READ COMMITTED transaction and raises SQLSTATE 25000
+-- otherwise: the reads after the lock must see every policy change committed
+-- before the lock was granted, and under REPEATABLE READ or SERIALIZABLE they
+-- would read the transaction's earlier snapshot.
+--
 --   1. No policy on target depends on the source function: return 0 without
 --      taking a lock.
 --   2. LOCK TABLE ONLY target IN ACCESS EXCLUSIVE MODE, under the caller's
@@ -369,7 +374,8 @@ REVOKE ALL ON FUNCTION public.breeze_policy_expr_rewrite(text, text) FROM PUBLIC
 --      depends on the source function, does depend on the target function,
 --      and that reverse(stored) equals reverse(original), where reverse(x) is
 --      coalesce(breeze_policy_expr_rewrite(x, 'per_row'), x). Otherwise raise
---      PPV01, which undoes every change made to the table by this call.
+--      PPV01, which undoes every change made to the table by this call. A
+--      stored text the scanner refuses to read back also raises PPV01.
 --   6. Record the policy in the ledger. Every per_statement conversion
 --      records as original_* the text it read before its ALTER POLICY, so a
 --      policy that a later migration drops and creates again with new text
@@ -381,8 +387,9 @@ REVOKE ALL ON FUNCTION public.breeze_policy_expr_rewrite(text, text) FROM PUBLIC
 -- current text must equal the reverse of its original_* (so an original that
 -- already mixed both call forms can be restored) and the hash of the current
 -- text must equal installed_hash; otherwise it raises PPC01 and changes
--- nothing. Ledger text is only compared, and an original the scanner cannot
--- read counts as a mismatch.
+-- nothing. Ledger text is only compared, and a current or original text the
+-- scanner refuses to read counts as a mismatch. Only the scanner's PPU01 is
+-- translated this way; any other error propagates.
 --
 -- The ledger is owner-only with forced row security, so the function elects
 -- system scope for its ledger reads and writes and restores the caller's
@@ -413,10 +420,18 @@ DECLARE
   stored      record;
   unsupported boolean;
   conflict    boolean;
+  refusal     text;
+  cur_qual    text;
+  cur_check   text;
   orig_qual   text;
   orig_check  text;
   changed     integer := 0;
 BEGIN
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '25000',
+      MESSAGE = 'breeze_policy_predicates_set must run in a READ COMMITTED transaction';
+  END IF;
   IF form IS NULL OR form NOT IN ('per_statement', 'per_row') THEN
     RAISE EXCEPTION USING
       ERRCODE = '22023',
@@ -481,20 +496,29 @@ BEGIN
         CONTINUE;
       END IF;
       conflict := false;
+      refusal := NULL;
       BEGIN
+        cur_qual := coalesce(public.breeze_policy_expr_rewrite(pol.qual, 'per_row'), pol.qual);
+        cur_check := coalesce(public.breeze_policy_expr_rewrite(pol.with_check, 'per_row'), pol.with_check);
         orig_qual := coalesce(public.breeze_policy_expr_rewrite(led.original_qual, 'per_row'), led.original_qual);
         orig_check := coalesce(public.breeze_policy_expr_rewrite(led.original_with_check, 'per_row'), led.original_with_check);
       EXCEPTION WHEN SQLSTATE 'PPU01' THEN
         conflict := true;
+        refusal := SQLERRM;
       END;
       IF conflict
-         OR coalesce(public.breeze_policy_expr_rewrite(pol.qual, 'per_row'), pol.qual)
-              IS DISTINCT FROM orig_qual
-         OR coalesce(public.breeze_policy_expr_rewrite(pol.with_check, 'per_row'), pol.with_check)
-              IS DISTINCT FROM orig_check
+         OR cur_qual IS DISTINCT FROM orig_qual
+         OR cur_check IS DISTINCT FROM orig_check
          OR encode(sha256(convert_to(coalesce(pol.qual, '') || chr(31) || coalesce(pol.with_check, ''), 'UTF8')), 'hex')
               IS DISTINCT FROM led.installed_hash
       THEN
+        IF refusal IS NOT NULL THEN
+          RAISE EXCEPTION USING
+            ERRCODE = 'PPC01',
+            MESSAGE = format('breeze_policy_predicates_set: policy %I on %s changed since it was converted; it was not restored',
+                             pol.polname, target),
+            DETAIL = refusal;
+        END IF;
         RAISE EXCEPTION USING
           ERRCODE = 'PPC01',
           MESSAGE = format('breeze_policy_predicates_set: policy %I on %s changed since it was converted; it was not restored',
@@ -562,14 +586,25 @@ BEGIN
       FROM pg_catalog.pg_policy p
      WHERE p.oid = pol.policy_oid;
 
-    IF NOT FOUND
-       OR stored.on_source
-       OR NOT stored.on_target
-       OR coalesce(public.breeze_policy_expr_rewrite(stored.qual, 'per_row'), stored.qual)
-            IS DISTINCT FROM coalesce(public.breeze_policy_expr_rewrite(pol.qual, 'per_row'), pol.qual)
-       OR coalesce(public.breeze_policy_expr_rewrite(stored.with_check, 'per_row'), stored.with_check)
-            IS DISTINCT FROM coalesce(public.breeze_policy_expr_rewrite(pol.with_check, 'per_row'), pol.with_check)
-    THEN
+    IF NOT FOUND OR stored.on_source OR NOT stored.on_target THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'PPV01',
+        MESSAGE = format('breeze_policy_predicates_set: stored text of policy %I on %s did not verify; no policy on the table was changed',
+                         pol.polname, target);
+    END IF;
+    BEGIN
+      cur_qual := coalesce(public.breeze_policy_expr_rewrite(stored.qual, 'per_row'), stored.qual);
+      cur_check := coalesce(public.breeze_policy_expr_rewrite(stored.with_check, 'per_row'), stored.with_check);
+      orig_qual := coalesce(public.breeze_policy_expr_rewrite(pol.qual, 'per_row'), pol.qual);
+      orig_check := coalesce(public.breeze_policy_expr_rewrite(pol.with_check, 'per_row'), pol.with_check);
+    EXCEPTION WHEN SQLSTATE 'PPU01' THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'PPV01',
+        MESSAGE = format('breeze_policy_predicates_set: stored text of policy %I on %s did not verify; no policy on the table was changed',
+                         pol.polname, target),
+        DETAIL = SQLERRM;
+    END;
+    IF cur_qual IS DISTINCT FROM orig_qual OR cur_check IS DISTINCT FROM orig_check THEN
       RAISE EXCEPTION USING
         ERRCODE = 'PPV01',
         MESSAGE = format('breeze_policy_predicates_set: stored text of policy %I on %s did not verify; no policy on the table was changed',
