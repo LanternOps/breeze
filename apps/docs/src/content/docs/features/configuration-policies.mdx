@@ -262,6 +262,8 @@ Backup feature links use **inline settings** stored in the `config_policy_backup
 | **Retention** | JSONB | `keepDaily`, `keepWeekly`, `keepMonthly` snapshot counts |
 | **Paths** | JSONB array | Directories to include (file mode only) |
 | **Targets** | JSONB | Mode-specific targeting with optional exclude lists (Hyper-V and MSSQL modes) |
+| **Method** (`targets.method`) | enum | Hyper-V only. `export` (default) or `checkpoint`. Preview, not available yet: with the rollout switch off a policy set to `checkpoint` runs the export method. See [Checkpoint method](/backup/hyperv/#checkpoint-method-preview). A backup profile's Hyper-V selection (`selections.hyperv.method`) carries the same field |
+| **Crash-consistent fallback** (`targets.crashConsistentFallback`) | boolean | Hyper-V checkpoint method only; default `false`. Lets the agent take a crash-consistent checkpoint when a production checkpoint is refused. May not be offered by your agents yet. A backup profile's Hyper-V selection carries the same field |
 | **Staging location** (`stagingDir`) | string | Hyper-V only. A local Windows path such as `D:\BackupStaging` where the agent stages the VM export. Top-level key in the backup link's `inlineSettings`, for custom and profile-linked links. Empty means not set. See [Where the export is staged](/backup/hyperv/#where-the-export-is-staged) |
 
 **Backup modes:**
