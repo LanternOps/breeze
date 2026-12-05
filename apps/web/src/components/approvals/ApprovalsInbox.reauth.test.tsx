@@ -197,7 +197,7 @@ describe('ApprovalsInbox — critical re-auth (#13133)', () => {
     fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
 
     const error = await screen.findByTestId('approval-error-approval-1');
-    expect(error).toHaveTextContent(/password/i);
+    expect(error).toHaveTextContent(/critical request/i);
     expect(error).not.toHaveTextContent(/canceled or failed/i);
     const field = await screen.findByTestId('approval-reauth-password-approval-1');
     expect(navigateToMock).not.toHaveBeenCalled();
@@ -214,7 +214,7 @@ describe('ApprovalsInbox — critical re-auth (#13133)', () => {
     fireEvent.change(screen.getByTestId('approval-reauth-password-approval-1'), { target: { value: 'pw' } });
     fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
     await waitFor(() => expect(intentApprovalsMock.decide).toHaveBeenCalledTimes(1));
-    expect(typeof lastOpts()?.reauthRequiredMessage).toBe('string');
+    expect(lastOpts()?.reauthRequiredMessage).toMatch(/critical request.*password or a code/i);
   });
 
   it('a refused password says so, and the password is not kept for the retry', async () => {
@@ -269,5 +269,64 @@ describe('ApprovalsInbox — critical re-auth (#13133)', () => {
     await waitFor(() => expect(intentApprovalsMock.decide).toHaveBeenCalledTimes(1));
     expect(intentApprovalsMock.decide.mock.calls[0][1]).toBe('deny');
     expect(intentApprovalsMock.decide.mock.calls[0][4]).toBeUndefined();
+  });
+
+  it('switching modes clears what was typed, so a password never shows in the code field', async () => {
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    fireEvent.change(screen.getByTestId('approval-reauth-password-approval-1'), { target: { value: 'hunter2' } });
+    fireEvent.click(screen.getByTestId('approval-reauth-switch-approval-1'));
+    expect(screen.getByTestId('approval-reauth-code-approval-1')).toHaveValue('');
+    fireEvent.change(screen.getByTestId('approval-reauth-code-approval-1'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByTestId('approval-reauth-switch-approval-1'));
+    expect(screen.getByTestId('approval-reauth-password-approval-1')).toHaveValue('');
+  });
+
+  it.each([
+    [
+      'throttled',
+      new ActionError('Too many attempts', 429, undefined, {
+        error: 'Too many attempts', message: 'Too many attempts', retryAfter: 120,
+      }),
+      /too many password attempts/i,
+    ],
+    [
+      'unavailable',
+      new ActionError('Unavailable', 503, undefined, { error: 'Unavailable', message: 'Unavailable' }),
+      /password can't be checked/i,
+    ],
+  ])('a %s password check has its own copy and clears the field', async (_label, err, copy) => {
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    sendSecretThenReject(err);
+    fireEvent.change(screen.getByTestId('approval-reauth-password-approval-1'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+    expect(await screen.findByTestId('approval-error-approval-1')).toHaveTextContent(copy);
+    expect(screen.getByTestId('approval-reauth-password-approval-1')).toHaveValue('');
+    expect(navigateToMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a decide-core 503 with a machine token', new ActionError('x', 503, undefined, { error: 'audit_unavailable' })],
+    ['a global rate-limit 429', new ActionError('x', 429, undefined, { error: 'Too many requests' })],
+  ])('%s after a password is not blamed on the password', async (_label, err) => {
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    sendSecretThenReject(err);
+    fireEvent.change(screen.getByTestId('approval-reauth-password-approval-1'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+    const error = await screen.findByTestId('approval-error-approval-1');
+    expect(error).not.toHaveTextContent(/password/i);
+    expect(navigateToMock).not.toHaveBeenCalled();
+  });
+
+  it('a second reauth_required after a password keeps asking for the re-auth', async () => {
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    sendSecretThenReject(REAUTH_REQUIRED());
+    fireEvent.change(screen.getByTestId('approval-reauth-password-approval-1'), { target: { value: 'pw' } });
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+    expect(await screen.findByTestId('approval-error-approval-1')).toHaveTextContent(/critical request/i);
+    expect(screen.getByTestId('approval-reauth-password-approval-1')).toBeInTheDocument();
   });
 });

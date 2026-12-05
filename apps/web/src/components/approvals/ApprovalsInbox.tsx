@@ -979,14 +979,15 @@ export default function ApprovalsInbox() {
       // requireCurrentPasswordStepUp). Its 429/503 carry no machine code, but
       // they are answered before the decide core runs, so the status is enough.
       if (err instanceof ActionError) {
+        // The helper repeats one sentence as `error` and `message` on its 429
+        // and 503 (its 429 adds `retryAfter`); the decide core's own refusals
+        // carry a machine token instead, and a global rate-limit 429 is not
+        // a password attempt.
+        const body = err.body as { error?: unknown; message?: unknown; retryAfter?: unknown } | null | undefined;
+        const helperShaped = typeof body?.message === 'string' && body.message === body.error;
         if (err.status === 401 && decisionCodeErrorKind(err) === 'codeRejected') return 'passwordRejected';
-        if (err.status === 429) return 'passwordThrottled';
-        // The helper's 503 repeats one sentence as `error` and `message`; the
-        // decide core's own 503s carry a machine token instead.
-        const body = err.body as { error?: unknown; message?: unknown } | null | undefined;
-        if (err.status === 503 && typeof body?.message === 'string' && body.message === body.error) {
-          return 'passwordUnavailable';
-        }
+        if (err.status === 429 && helperShaped && typeof body?.retryAfter === 'number') return 'passwordThrottled';
+        if (err.status === 503 && helperShaped) return 'passwordUnavailable';
       }
     } else if (codeSent) {
       const codeKind = decisionCodeErrorKind(err);

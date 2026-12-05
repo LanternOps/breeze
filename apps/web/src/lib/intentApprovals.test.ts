@@ -1086,6 +1086,11 @@ describe('decideIntentApproval — critical re-auth password (#13133)', () => {
     expect(postedBody()).toEqual({ proof: PROOF });
   });
 
+  it('a password is sent as typed, surrounding spaces included', async () => {
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: ' pw ' });
+    expect(postedBody()).toEqual({ proof: PROOF, reauthPassword: ' pw ' });
+  });
+
   it('deny never carries a password', async () => {
     await decideIntentApproval('ap-1', 'deny', 'not now', 'four_eyes', { reauthPassword: PASSWORD });
     expect(postedBody()).toEqual({ reason: 'not now' });
