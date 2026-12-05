@@ -599,11 +599,15 @@ describe("server-only releases", () => {
 
       await syncBinaries();
 
-      const keptCalls = s3Mocks.syncDirectory.mock.calls.filter((c) => String(c[1]).includes("/versions/"));
+      // The mock factory declares (dir, prefix); the real call also passes options.
+      const calls = s3Mocks.syncDirectory.mock.calls as unknown as Array<
+        [string, string, { evictOnFailure?: boolean }?]
+      >;
+      const keptCalls = calls.filter((c) => c[1].includes("/versions/"));
       expect(keptCalls.length).toBeGreaterThan(0);
       for (const call of keptCalls) expect(call[2]).toEqual(expect.objectContaining({ evictOnFailure: false }));
       // The current-release mirror keeps its eviction default.
-      const currentCalls = s3Mocks.syncDirectory.mock.calls.filter((c) => !String(c[1]).includes("/versions/"));
+      const currentCalls = calls.filter((c) => !c[1].includes("/versions/"));
       for (const call of currentCalls) expect(call[2]?.evictOnFailure).not.toBe(false);
       expect(vi.mocked(captureException)).toHaveBeenCalledWith(
         expect.any(Error),
