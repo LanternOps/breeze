@@ -319,11 +319,24 @@ Point that hostname's DNS at the TURN server.
 <Aside type="caution">
   **Two things that are easy to get wrong.**
 
-  1. **Ownership.** coturn drops to uid `65534` (`nobody`), while Caddy writes
+  1. **Ownership.** coturn drops to the image user `nobody`, while Caddy writes
      its certificate and key as `0600 root`. Bind-mounting Caddy's certificate
      directory therefore does not work, and loosening the mode at the source
      does not survive renewal — Caddy rewrites both files. Copy the pair to a
-     staging directory instead, at mode `0640` with a group `nobody` can read.
+     staging directory instead, at mode `0640`, owned by root with the **group
+     id the container runs as**. That id is not the same in every image: it is
+     `65533` in `coturn/coturn:4-alpine` and `65534` in the Debian-based
+     images, and a host group named `nogroup` is `65534` on Debian and Ubuntu.
+     Use the number, not the name, and read it from the image you run:
+
+     ```bash
+     docker run --rm --entrypoint id "$COTURN_IMAGE_REF"
+     # uid=65534(nobody) gid=65533(nogroup) groups=65533(nogroup)
+     ```
+
+     A file whose group the container user is not in is unreadable, and
+     TURNS stays off with only a "no readable certificate" line in the
+     startup log. Do not fall back to a world-readable key.
   2. **Renewal.** coturn reads the certificate once at startup and never
      reloads it. Without a restart or `SIGHUP` when the certificate is renewed,
      TURNS breaks silently roughly 60 days after deployment, and nothing
@@ -331,8 +344,9 @@ Point that hostname's DNS at the TURN server.
      restart from the same hook or timer that watches the certificate:
 
   ```bash
-  install -o root -g nogroup -m 0640 /path/to/cert.pem /opt/breeze/coturn-tls/cert.pem
-  install -o root -g nogroup -m 0640 /path/to/privkey.pem /opt/breeze/coturn-tls/privkey.pem
+  COTURN_GID=65533   # the gid from the `id` output above
+  install -o root -g "$COTURN_GID" -m 0640 /path/to/cert.pem /opt/breeze/coturn-tls/cert.pem
+  install -o root -g "$COTURN_GID" -m 0640 /path/to/privkey.pem /opt/breeze/coturn-tls/privkey.pem
   docker compose restart coturn
   ```
 </Aside>
@@ -363,8 +377,9 @@ Port 443 has to be free on the address coturn binds:
 - The coturn image grants `turnserver` the capability to bind ports below 1024
   as `nobody`. Do not run the container with `--cap-drop=ALL` or
   `no-new-privileges`, or the bind to 443 fails.
-- coturn also opens the next port up (444) as its alternate TLS port. It
-  does not need to be reachable from outside.
+- With the bundled flags coturn opens only the TLS port you set, plus 3478.
+  It does not open a second TLS port next to it, so 444 does not need to be
+  free or reachable.
 - Open **TCP 443** inbound in the host and cloud firewalls, and point the DNS
   name in `TURN_TLS_HOST` at the TURN host's public IP. It must not go through
   a proxy or CDN (for example a Cloudflare orange cloud), which would end the

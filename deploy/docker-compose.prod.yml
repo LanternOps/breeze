@@ -1272,7 +1272,6 @@ services:
       # Follows TURN_TLS_PORT, the port the API advertises in `turns:` URLs.
       # 443 is the value for clients on networks that allow only 80/443
       # (#11838); it needs this host's 443 free (no web server on the same IP).
-      # coturn also opens TURN_TLS_PORT+1 as its alternate TLS port.
       - --tls-listening-port=${TURN_TLS_PORT:-5349}
       - --fingerprint
       - --use-auth-secret
