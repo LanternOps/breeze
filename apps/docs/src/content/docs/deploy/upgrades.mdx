@@ -682,6 +682,21 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
+### Unreleased — four retention jobs delete by default
+
+**This release deletes data on upgrade, and deletion cannot be undone.** Four operational-telemetry retention jobs that shipped report-only now delete by default. Their `_ENFORCE` variables are already mapped in the Compose files since v0.130.0; unset or empty now means **enforce**.
+
+| Job (variable) | Runs | Deletes | Always kept |
+|---|---|---|---|
+| Agent health observations (`AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE`) | Hourly at :41 | Heartbeat self-health rows received more than 30 days ago | The row each device's health view currently shows |
+| Software inventory observations (`SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE`) | Hourly at :41 | Software inventory reports received more than 90 days ago | Any report the device's current inventory, its software list or a resolved vulnerability still points at |
+| Filesystem snapshots (`FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE`) | Nightly at 11:18 UTC | Disk-usage scans older than 7 days that have a newer scan of the same device and path | The newest scan of each device and path, whatever its age |
+| Read notifications (`USER_NOTIFICATION_READ_RETENTION_ENFORCE`) | Nightly at 16:08 UTC | In-app notifications read more than 90 days ago | Every unread notification |
+
+- **To keep a job's data, set its variable to `false` (or `0`) in `.env` before you upgrade.** The two observation jobs first run within an hour of the new API starting, so setting the flag after the upgrade is too late for them. With `false`, the job only counts what it would delete, logs a `REPORT-ONLY` line and deletes nothing.
+- Any value other than `true`/`1`/`false`/`0` logs a warning and runs report-only. While a variable is unset, the API logs a `RETENTION_ENFORCE_DEFAULTS` warning at boot naming it.
+- Each run deletes in capped batches, so a large backlog drains over several runs. The windows are unchanged and still set by each job's `_DAYS` variable. Every other retention job stays report-only. See [Environment Variables](/deploy/environment/#report-only-retention-jobs).
+
 ### v0.131.0 — configuration policy redesign, endpoint messages and live chat, flow editor, EDR disconnect
 
 No breaking changes to configuration or the upgrade procedure. No setting is removed and no new variable is required. Some changes alter what runs or what is stored, so read [Action on upgrade](#action-on-upgrade) first.
