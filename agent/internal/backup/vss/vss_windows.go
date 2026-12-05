@@ -982,19 +982,16 @@ func (p *WindowsProvider) getSnapshotDeviceName(bc uintptr, snapID windows.GUID)
 	// VSS allocates every VSS_PWSZ in prop; the caller owns them.
 	defer freeSnapshotProperties(&prop)
 
-	if prop.SnapshotDeviceObject == 0 {
-		// Windows 11 returns S_OK with an all-zero VSS_SNAPSHOT_PROP here
-		// (#12295), while Query reports the same snapshot correctly.
-		return querySnapshotDeviceName(bc, snapID)
+	// A nil device and a non-nil pointer to an empty string are equally
+	// unusable: the caller prefixes paths with this, so "" would turn C:\Users
+	// into a bogus drive-relative path and the walk would silently find
+	// nothing. Windows 11 returns S_OK with an all-zero VSS_SNAPSHOT_PROP here
+	// (#12295) while Query reports the same snapshot correctly, so both cases
+	// ask Query; it returns an error, never "", when it cannot resolve one.
+	if name := utf16PtrToString(prop.SnapshotDeviceObject); name != "" {
+		return name, nil
 	}
-	// A non-nil pointer to an empty string is just as unusable: the caller
-	// prefixes paths with this, so "" would turn C:\Users into a bogus
-	// drive-relative path and the walk would silently find nothing.
-	name := utf16PtrToString(prop.SnapshotDeviceObject)
-	if name == "" {
-		return "", fmt.Errorf("snapshot device name is empty")
-	}
-	return name, nil
+	return querySnapshotDeviceName(bc, snapID)
 }
 
 // querySnapshotDeviceName finds snapID's device by enumerating every snapshot
