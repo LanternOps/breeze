@@ -2296,7 +2296,7 @@ orgRoutes.post('/organizations', requireScope('partner', 'system'), requireOrgWr
       // org's billing contact and re-projects the column from that contact,
       // and the response carries what was actually stored.
       if (created[0] && data.billingContact) {
-        created[0].billingContact = await syncBillingContactRow(db, created[0].id, data.billingContact, auth.user?.id ?? null);
+        created[0].billingContact = await syncBillingContactRow(db, created[0].id, data.billingContact, 'staff', auth.user?.id ?? null);
       }
       // Race-free quota enforcement, same trick `POST /partner-api/organizations`
       // uses: the insert's own AFTER trigger takes the partner discovery lock
@@ -2935,7 +2935,7 @@ const updateOrgHandler = [requireScope('partner', 'system'), requireOrgWriteOrPl
     // breeze_has_org_access(org_id), so it could not see the row either.
     if (rows[0] && data.billingContact !== undefined) {
       // Answer with the re-projected column, not the pre-sync RETURNING row.
-      rows[0].billingContact = await syncBillingContactRow(db, rows[0].id, data.billingContact, auth.user?.id ?? null);
+      rows[0].billingContact = await syncBillingContactRow(db, rows[0].id, data.billingContact, 'staff', auth.user?.id ?? null);
     }
     return rows;
   };
@@ -3405,7 +3405,7 @@ orgRoutes.post('/sites', requireScope('organization', 'partner', 'system'), requ
   // `contacts`. Same request transaction, so the two representations commit
   // together or not at all.
   if (site && data.contact) {
-    await syncSiteContactRow(db, site.orgId, site.id, data.contact, auth.user?.id ?? null);
+    await syncSiteContactRow(db, site.orgId, site.id, data.contact, 'staff', auth.user?.id ?? null);
   }
 
   writeRouteAudit(c, {
@@ -3544,7 +3544,7 @@ orgRoutes.patch('/sites/:id', requireScope('organization', 'partner', 'system'),
   // has to be wired deliberately rather than found by grep. Runs only after
   // the 0-row RLS check, so a rejected write never mirrors.
   if (data.contact !== undefined) {
-    await syncSiteContactRow(db, site.orgId, site.id, data.contact, auth.user?.id ?? null);
+    await syncSiteContactRow(db, site.orgId, site.id, data.contact, 'staff', auth.user?.id ?? null);
   }
 
   writeRouteAudit(c, {

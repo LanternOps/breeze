@@ -395,6 +395,8 @@ forecast's own `forecast_computed_for` when that is later; and a stored forecast
 evaluated as stored, while one more than 7 days old counts as cleared (retired `source_retired`). The
 API and the AI tool keep `null` = inherit for auto-resolve.
 
+As shipped (#13177): an open `disk_runway` alert's message and its context `computedFor` / `projectedFullOn` are rewritten in place by the nightly pass each night the volume still fires, or holds with a projected date, and its stored forecast day or projected date differs from the alert's context. Text only: same row, no status, title, `triggered_at`, acknowledgement or episode change, nothing outbound; idempotent; not blocked by a maintenance window; a failed refresh fails the device for the org's job.
+
 ## What every wave plan assumes
 
 - **Red first.** Write the assertion, watch it fail, then implement. A test written after the code
@@ -412,3 +414,13 @@ API and the AI tool keep `null` = inherit for auto-resolve.
   anything a Playwright test will touch.
 - **No internal infrastructure details** in code, tests or docs.
 - **Hand-written SQL migrations only**, idempotent, no inner `BEGIN`/`COMMIT`; then `pnpm db:check-drift`.
+
+## Follow-up waves (W10 to W16)
+
+- W10 (#13174, PR #13211): partial index `device_volumes_org_gathering_idx` on `device_volumes (org_id) WHERE forecast_state = 'insufficient_history'` for the "still gathering history" count (migration `2027-02-07-100000-device-volumes-gathering-idx.sql`).
+- W11 (#13175, PR #13206): one size formatter (`packages/shared/src/utils/storageFormat.ts`) for the Storage card, the runway list and the report; two decimals from 1 TB, a thousands separator from 1,000 GB, one month length (`DAYS_PER_MONTH = 30.4375`) for every pace figure.
+- W12 (#13176, PR #13182): the help button opens the Disk Space Over Time page from Analytics → Capacity and from a device's Storage card.
+- W13 (#13177, PR #13212): an open `disk_runway` alert's message is rewritten in place each night its volume still fires or holds with a projected date; the title never changes, nothing outbound.
+- W14 (#13178, PR #13210): mount points and device, organization and site names in `get_device_details` and `query_analytics` storage runway answers are registered in the AI tool raw-text registry.
+- W15 (#13179, PR #13207): a Generate preview panel on the Hardware Lifecycle report's edit page shows the report, Storage section included, for the sites the signed-in user can see.
+- W16 (#13180): this docs and release-notes wave.

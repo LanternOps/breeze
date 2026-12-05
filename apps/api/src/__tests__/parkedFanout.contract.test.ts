@@ -230,6 +230,8 @@ function exemptByPattern(file: string): boolean {
 
 /** Cannot reach a parked device, or must (removal and retention). */
 const EXEMPT: Record<string, string> = {
+  'services/ticketDeviceConfirm.ts': 'reads one device by id for the confirm feed line, after the ticket row (and so its org) is locked; selects no targets',
+  'services/aiAgents/ticketWorkAdmission.ts': "reads the one device a ticket names (or its requester's single checkout) and compares its org with the ticket org, refusing any other; a parked device sits in the holding org and cannot match; selects no targets",
   'services/learnedNetworks/maintenance.ts': 'derived: refreshes learned-network last-seen times from device confirmations the heartbeat already accepted and applies retention; selects no device to act on',
   'services/aiAgents/analysisFrame.ts': 'analysis frame (W02 analysis sessions): expands one customer org or site the coordinator already checked against GrantCeiling.orgIds, which never contains a holding org, so a parked device cannot match; selects read scope for a run that cannot act',
   'services/aiAgents/analysisRunSite.ts': 'checks that the input devices an analysis run already names sit in its recorded site; selects no targets',

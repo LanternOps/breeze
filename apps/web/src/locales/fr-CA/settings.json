@@ -8170,6 +8170,14 @@
         "invite": "Impossible de donner accès au portail.",
         "bulkInvite": "Impossible de donner accès au portail aux contacts sélectionnés."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Non confirmé",
+      "confirm": "Confirmer",
+      "confirmSelected": "Confirmer les {{count}} sélectionnés",
+      "confirmed": "Contact confirmé",
+      "hint": "S’applique aux nouveaux billets de ce contact.",
+      "failed": "Le contact n’a pas pu être confirmé."
     }
   },
   "bulkContactImport": {

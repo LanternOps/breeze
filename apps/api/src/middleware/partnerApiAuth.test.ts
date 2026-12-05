@@ -22,49 +22,60 @@ const mocks = vi.hoisted(() => ({
   partnerContexts: [] as unknown[],
 }));
 
-vi.mock('../db', () => ({
-  db: {
-    select: mocks.dbSelect,
-    execute: mocks.dbExecute,
-    update: mocks.dbUpdate,
-  },
-  runOutsideDbContext: mocks.runOutsideDbContext,
-  withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => {
-    mocks.systemContextCalls += 1;
-    mocks.insideSystemContext = true;
-    try {
-      return await fn();
-    } finally {
+vi.mock('../db', () => {
+  const dbMock = {
+    db: {
+      select: mocks.dbSelect,
+      execute: mocks.dbExecute,
+      update: mocks.dbUpdate,
+    },
+    runOutsideDbContext: mocks.runOutsideDbContext,
+    withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => {
+      mocks.systemContextCalls += 1;
+      mocks.insideSystemContext = true;
+      try {
+        return await fn();
+      } finally {
+        mocks.insideSystemContext = false;
+      }
+    }),
+    withDbAccessContext: vi.fn(async (context: unknown, fn: () => Promise<unknown>) => {
+      expect(mocks.insideSystemContext).toBe(false);
+      mocks.partnerContexts.push(context);
+      mocks.insidePartnerContext = true;
+      try {
+        return await fn();
+      } finally {
+        mocks.insidePartnerContext = false;
+      }
+    }),
+    withResolvedDbAccessContext: vi.fn(async (
+      resolve: () => Promise<{ context: unknown; value: unknown }>,
+      fn: (value: unknown) => Promise<unknown>,
+    ) => {
+      expect(mocks.insideSystemContext).toBe(false);
+      mocks.insideSystemContext = true;
+      const resolved = await resolve();
       mocks.insideSystemContext = false;
-    }
-  }),
-  withDbAccessContext: vi.fn(async (context: unknown, fn: () => Promise<unknown>) => {
-    expect(mocks.insideSystemContext).toBe(false);
-    mocks.partnerContexts.push(context);
-    mocks.insidePartnerContext = true;
-    try {
-      return await fn();
-    } finally {
-      mocks.insidePartnerContext = false;
-    }
-  }),
-  withResolvedDbAccessContext: vi.fn(async (
-    resolve: () => Promise<{ context: unknown; value: unknown }>,
-    fn: (value: unknown) => Promise<unknown>,
-  ) => {
-    expect(mocks.insideSystemContext).toBe(false);
-    mocks.insideSystemContext = true;
-    const resolved = await resolve();
-    mocks.insideSystemContext = false;
-    mocks.partnerContexts.push(resolved.context);
-    mocks.insidePartnerContext = true;
-    try {
-      return await fn(resolved.value);
-    } finally {
-      mocks.insidePartnerContext = false;
-    }
-  }),
-}));
+      mocks.partnerContexts.push(resolved.context);
+      mocks.insidePartnerContext = true;
+      try {
+        return await fn(resolved.value);
+      } finally {
+        mocks.insidePartnerContext = false;
+      }
+    }),
+  };
+  return {
+    ...dbMock,
+    // The read path's request-limited variant delegates to the plain mock, so
+    // the assertions on withResolvedDbAccessContext keep their meaning.
+    withResolvedRequestDbAccessContext: vi.fn((
+      resolve: () => Promise<{ context: unknown; value: unknown }>,
+      fn: (value: unknown) => Promise<unknown>,
+    ) => dbMock.withResolvedDbAccessContext(resolve, fn)),
+  };
+});
 
 vi.mock('../db/schema', () => ({
   apiKeys: {},
@@ -137,7 +148,7 @@ vi.mock('../services/auditEvents', () => ({
   writeAuditEventAsync: mocks.writeAuditEvent,
 }));
 
-import { db, withResolvedDbAccessContext } from '../db';
+import { db, withResolvedDbAccessContext, withResolvedRequestDbAccessContext } from '../db';
 import { rateLimiter } from '../services';
 import {
   partnerApiAuthMiddleware,
@@ -433,6 +444,8 @@ describe('partnerApiAuthMiddleware', () => {
       sourceCidrs: [],
     });
     expect(withResolvedDbAccessContext).toHaveBeenCalledOnce();
+    // The read path carries the request statement limit.
+    expect(withResolvedRequestDbAccessContext).toHaveBeenCalledOnce();
     expect(mocks.partnerContexts).toEqual([{
       scope: 'partner',
       orgId: null,

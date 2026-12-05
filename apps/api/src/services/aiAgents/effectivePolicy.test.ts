@@ -539,6 +539,19 @@ describe('mergeAgentPolicies — anomalyEnabled conservative opt-in (wave-6-4 fo
 // rationale: a partner-wide baseline row must never blanket-enable
 // unattended ticket writes for every org under it). See
 // AiAgentTriggers.ticketAutonomousWrites's docstring (packages/shared).
+// AI-run helpdesk loop W03 (#4176, W00 C7): the ticket work-run stage gate is
+// read from the org row only, exactly like ticketAutonomousWrites.
+describe('mergeAgentPolicies — ticketWorkRuns org-row-only stage gate (W03 #4176)', () => {
+  it('ticketWorkRuns is read from the org row only', () => {
+    const on = policy({ triggers: { ...policy().triggers, ticketWorkRuns: true } });
+    expect(mergeAgentPolicies(on, null).effective.triggers.ticketWorkRuns).toBeUndefined();
+    expect(mergeAgentPolicies(on, policy()).effective.triggers.ticketWorkRuns).toBeUndefined();
+    expect(mergeAgentPolicies(on, policy({ triggers: { ...policy().triggers, ticketWorkRuns: false } }))
+      .effective.triggers.ticketWorkRuns).toBeUndefined();
+    expect(mergeAgentPolicies(policy(), on).effective.triggers.ticketWorkRuns).toBe(true);
+  });
+});
+
 describe('mergeAgentPolicies — ticketAutonomousWrites conservative opt-in (P2-4 #4191)', () => {
   it('a partner baseline alone can NEVER opt an org in: no org override at all, partner sets true -> effective is falsy', () => {
     const partner = policy({ triggers: { ...policy().triggers, ticketAutonomousWrites: true } });

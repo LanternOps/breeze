@@ -3,7 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import { createHash } from 'crypto';
 import { eq } from 'drizzle-orm';
 import type { McpToolListMode } from '@breeze/shared';
-import { db, withDbAccessContext, withSystemDbAccessContext } from '../db';
+import { db, withRequestDbAccessContext, withSystemDbAccessContext } from '../db';
 import { apiKeys, users } from '../db/schema';
 import { getRedis, rateLimiter } from '../services';
 import { getActiveOrgTenant } from '../services/tenantStatus';
@@ -366,7 +366,7 @@ export async function apiKeyAuthMiddleware(c: Context, next: Next) {
     return;
   }
 
-  await withDbAccessContext(
+  await withRequestDbAccessContext(
     {
       scope: 'organization',
       orgId: apiKey.orgId,

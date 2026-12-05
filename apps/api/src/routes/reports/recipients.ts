@@ -368,6 +368,7 @@ export async function convertReportRecipient(
         orgId,
         name: input.name ?? null,
         email,
+        createdVia: 'staff',
       }, { userId: actorUserId });
       contact = {
         id: createdContact.id,

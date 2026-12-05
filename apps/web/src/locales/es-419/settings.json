@@ -8170,6 +8170,14 @@
         "invite": "No se pudo dar acceso al portal.",
         "bulkInvite": "No se pudo dar acceso al portal a los contactos seleccionados."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Sin confirmar",
+      "confirm": "Confirmar",
+      "confirmSelected": "Confirmar {{count}} seleccionados",
+      "confirmed": "Contacto confirmado",
+      "hint": "Se aplica a los tickets nuevos de este contacto.",
+      "failed": "No se pudo confirmar el contacto."
     }
   },
   "bulkContactImport": {

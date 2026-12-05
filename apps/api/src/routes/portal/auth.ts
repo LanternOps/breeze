@@ -3,7 +3,7 @@ import type { Context, Next } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { and, eq, sql } from 'drizzle-orm';
 import { createHash } from 'crypto';
-import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { db, withRequestDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { organizations, partners, portalBranding, portalUsers } from '../../db/schema';
 import { getDummyPasswordHash, hashPassword, isPasswordStrong, verifyPassword } from '../../services/password';
 import { getEmailService } from '../../services/email';
@@ -472,7 +472,7 @@ export async function portalAuthMiddleware(c: Context, next: Next) {
   // system-scoped sub-query must do runOutsideDbContext(() =>
   // withSystemDbAccessContext(...)) explicitly. Likewise, any un-awaited db.*
   // side effect must not capture this txn (mirror auditService's pattern).
-  return withDbAccessContext(portalOrgDbAccessContext(user.orgId), () => next());
+  return withRequestDbAccessContext(portalOrgDbAccessContext(user.orgId), () => next());
 }
 
 // ============================================

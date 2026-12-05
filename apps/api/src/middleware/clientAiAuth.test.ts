@@ -37,11 +37,14 @@ const {
   };
 });
 
-vi.mock('../db', () => ({
-  db: { select: dbSelectMock },
-  withDbAccessContext: withDbAccessContextMock,
-  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
-}));
+vi.mock('../db', () => {
+  const dbMock = {
+    db: { select: dbSelectMock },
+    withDbAccessContext: withDbAccessContextMock,
+    withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 vi.mock('../services/redis', () => ({ getRedis: getRedisMock }));
 

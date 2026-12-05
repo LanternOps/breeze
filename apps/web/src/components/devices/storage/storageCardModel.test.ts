@@ -85,11 +85,11 @@ describe('dates and sizes', () => {
     expect(formatDay('2027-12-02')).toMatch(/^Dec 2, 2027$/);
   });
 
-  it('pace a month is pace a day × 30, signed only when asked', () => {
-    expect(formatPaceMonthly(0.14 * GiB, false)).toBe('4.2 GB');
-    expect(formatPaceMonthly(-0.5 * GiB, true)).toBe('-15 GB');
-    expect(formatPaceMonthly(0.5 * GiB, true)).toBe('+15 GB');
-    expect(formatPaceMonthly(-0.5 * GiB, false)).toBe('15 GB');
+  it('pace a month is pace a day × 30.4375, signed only when asked', () => {
+    expect(formatPaceMonthly(0.14 * GiB, false)).toBe('4.3 GB');
+    expect(formatPaceMonthly(-0.5 * GiB, true)).toBe('-15.2 GB');
+    expect(formatPaceMonthly(0.5 * GiB, true)).toBe('+15.2 GB');
+    expect(formatPaceMonthly(-0.5 * GiB, false)).toBe('15.2 GB');
   });
 });
 
@@ -179,7 +179,7 @@ const SENTENCE_CASES: Array<{ name: string; volume: DeviceVolumeHistory; expecte
     expected: {
       kind: 'growingRange',
       values: {
-        pace: '4.2 GB',
+        pace: '4.3 GB',
         date: formatForecastDay('2027-12-02', T),
         earliest: formatForecastDay('2027-09-20', T),
         latest: formatForecastDay('2028-04-10', T),
@@ -189,22 +189,22 @@ const SENTENCE_CASES: Array<{ name: string; volume: DeviceVolumeHistory; expecte
   {
     name: 'growing (narrow range)',
     volume: withForecast(growingBase, { earliestFullOn: '2027-11-20', latestFullOn: '2027-12-10' }),
-    expected: { kind: 'growing', values: { pace: '4.2 GB', date: 'Dec 2027' } },
+    expected: { kind: 'growing', values: { pace: '4.3 GB', date: 'Dec 2027' } },
   },
   {
     name: 'growingEarliest (slow pace never fills)',
     volume: withForecast(growingBase, { latestFullOn: null }),
-    expected: { kind: 'growingEarliest', values: { pace: '4.2 GB', date: 'Dec 2027', earliest: 'Sep 2027' } },
+    expected: { kind: 'growingEarliest', values: { pace: '4.3 GB', date: 'Dec 2027', earliest: 'Sep 2027' } },
   },
   {
     name: 'growing (no latest, earliest equals projected)',
     volume: withForecast(growingBase, { latestFullOn: null, earliestFullOn: '2027-12-02' }),
-    expected: { kind: 'growing', values: { pace: '4.2 GB', date: 'Dec 2027' } },
+    expected: { kind: 'growing', values: { pace: '4.3 GB', date: 'Dec 2027' } },
   },
   {
     name: 'fullNow',
     volume: withForecast(growingBase, { projectedFullOn: T }),
-    expected: { kind: 'fullNow', values: { pace: '4.2 GB' } },
+    expected: { kind: 'fullNow', values: { pace: '4.3 GB' } },
   },
   {
     name: 'variable',
@@ -219,7 +219,7 @@ const SENTENCE_CASES: Array<{ name: string; volume: DeviceVolumeHistory; expecte
   {
     name: 'stable at −0.5 GiB/day',
     volume: MAC_DATA,
-    expected: { kind: 'stable', values: { pace: '-15 GB' } },
+    expected: { kind: 'stable', values: { pace: '-15.2 GB' } },
   },
   {
     name: 'stableNoChange at 0',

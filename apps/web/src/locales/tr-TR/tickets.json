@@ -914,7 +914,14 @@
       "noSla": "SLA yok"
     },
     "requester": {
-      "noEmail": "Kayıtlı e-posta yok"
+      "noEmail": "Kayıtlı e-posta yok",
+      "contactConfirm": {
+        "badge": "Onaylanmamış kişi",
+        "confirm": "Kişiyi onayla",
+        "hint": "Bu kişiden gelecek yeni taleplere uygulanır.",
+        "confirmed": "Kişi onaylandı",
+        "failed": "Kişi onaylanamadı."
+      }
     },
     "endpoint": {
       "noDevice": "Bağlı cihaz yok",
@@ -933,7 +940,19 @@
       "alertCount": "{{count}} uyarı",
       "alertCount_one": "{{count}} uyarı",
       "alertCount_other": "{{count}} uyarı",
-      "openDetails": "{{device}}: cihaz ayrıntılarını aç"
+      "openDetails": "{{device}}: cihaz ayrıntılarını aç",
+      "link": {
+        "confirmedBy": "{{name}} tarafından onaylandı {{ago}}",
+        "confirmedBySomeone": "Onaylandı {{ago}}",
+        "fromAlert": "Uyarıdan",
+        "unconfirmedAi": "Yapay zekâ seçti. Onaylanmadı.",
+        "unconfirmedApi": "Bir entegrasyon belirledi. Onaylanmadı.",
+        "unconfirmedOther": "Onaylanmadı.",
+        "confirm": "Cihazı onayla",
+        "confirmedToast": "Cihaz onaylandı",
+        "confirmFailed": "Cihaz onaylanamadı.",
+        "changed": "Cihaz değişti. Onaylamadan önce yeniden kontrol edin."
+      }
     },
     "details": {
       "properties": "Özellikler",

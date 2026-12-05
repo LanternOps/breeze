@@ -379,7 +379,7 @@ describe('manage_tickets ticketType on create and update_fields', () => {
     selectQueue.push([row(A)]);
     ticketSvc.updateTicketFields.mockResolvedValue({ id: A, ticketType: 'problem' });
     await run({ action: 'update_fields', ticketId: A, fields: { ticketType: 'problem' } });
-    expect(ticketSvc.updateTicketFields).toHaveBeenCalledWith(A, { ticketType: 'problem' }, expect.anything());
+    expect(ticketSvc.updateTicketFields).toHaveBeenCalledWith(A, { ticketType: 'problem' }, expect.anything(), undefined, { deviceLinkSource: 'ai' });
   });
 
   it('update_fields refuses an unknown fields.ticketType', async () => {

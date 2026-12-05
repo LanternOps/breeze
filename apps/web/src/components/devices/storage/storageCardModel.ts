@@ -6,9 +6,9 @@
  * Every `YYYY-MM-DD` here is a UTC calendar day. It is formatted with
  * `timeZone: 'UTC'` so a browser west of UTC does not show the day before.
  */
-import type { DeviceVolumeHistory, DeviceVolumeHistoryResponse } from '@breeze/shared';
+import { DAYS_PER_MONTH, type DeviceVolumeHistory, type DeviceVolumeHistoryResponse } from '@breeze/shared';
+import { formatStorage } from './storageSize';
 import { formatDate } from '@/lib/dateTimeFormat';
-import { formatBytes } from '@/lib/utils';
 
 export type StorageRange = '30d' | '90d' | '1y' | 'all';
 export const STORAGE_RANGES: readonly StorageRange[] = ['30d', '90d', '1y', 'all'];
@@ -96,10 +96,10 @@ export function formatForecastDay(day: string, today: string): string {
   return formatDay(day);
 }
 
-/** Size added in a month (pace × 30), with a sign when `signed`. */
+/** Size added in a month (pace × `DAYS_PER_MONTH`, the report's month), with a sign when `signed`. */
 export function formatPaceMonthly(paceBytesPerDay: number, signed: boolean): string {
-  const monthly = paceBytesPerDay * 30;
-  const size = formatBytes(Math.abs(monthly), 1);
+  const monthly = paceBytesPerDay * DAYS_PER_MONTH;
+  const size = formatStorage(Math.abs(monthly));
   if (!signed || monthly === 0) return size;
   return `${monthly > 0 ? '+' : '-'}${size}`;
 }
@@ -307,7 +307,7 @@ export function forecastSentence(
       return variable();
     case 'stable': {
       const pace = forecast.paceBytesPerDay;
-      if (pace === null || Math.abs(pace * 30) < NO_CHANGE_MONTHLY_BYTES) return { kind: 'stableNoChange', values: {} };
+      if (pace === null || Math.abs(pace * DAYS_PER_MONTH) < NO_CHANGE_MONTHLY_BYTES) return { kind: 'stableNoChange', values: {} };
       return { kind: 'stable', values: { pace: formatPaceMonthly(pace, true) } };
     }
     case 'stale':

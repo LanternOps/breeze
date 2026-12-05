@@ -312,6 +312,13 @@
         "run": "Önizleme oluştur",
         "title": "Önizleme"
       },
+      "lifecyclePreview": {
+        "title": "Önizleme",
+        "description": "Yukarıdaki seçeneklerle, Depolama bölümü dahil güncel yaşam döngüsü raporunu oluşturur. Yalnızca siz istediğinizde çalışır.",
+        "run": "Önizleme oluştur",
+        "error": "Önizleme oluşturulamadı.",
+        "empty": "Bu rapora uyan bilgisayar veya başka ekipman yok."
+      },
       "description": "\"{{name}}\" için yapılandırmayı güncelleyin.",
       "errors": {
         "fetchReport": "Rapor getirilemedi",

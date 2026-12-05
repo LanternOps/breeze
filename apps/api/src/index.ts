@@ -402,6 +402,7 @@ import {
 } from './services/readiness';
 import { createReadinessHandler } from './routes/readiness';
 import { dbSaturationResponse } from './middleware/dbSaturationResponse';
+import { dbStatementTimeoutResponse } from './middleware/dbStatementTimeoutResponse';
 import { httpExceptionResponse } from './middleware/httpExceptionResponse';
 import { resolveReadinessTiming } from './config/readinessConfig';
 
@@ -1282,6 +1283,12 @@ app.onError((err, c) => {
   // of Sentry (see middleware/dbSaturationResponse.ts).
   const saturated = dbSaturationResponse(err, c);
   if (saturated) return saturated;
+
+  // A statement in a request transaction ran past DB_REQUEST_STATEMENT_TIMEOUT_MS
+  // and Postgres cancelled it: answer 503 DB_STATEMENT_TIMEOUT instead of a
+  // bare 500, and keep it out of Sentry (see middleware/dbStatementTimeoutResponse.ts).
+  const statementTimedOut = dbStatementTimeoutResponse(err, c);
+  if (statementTimedOut) return statementTimedOut;
 
   // #3022 — say out loud what a CONNECT_TIMEOUT actually means before the raw
   // error is logged. The driver's own message is `write CONNECT_TIMEOUT

@@ -98,6 +98,7 @@ export async function createIdentityOnlyAccount(
       email: input.contactAddress,
       name: input.name,
       actor: { userId: input.actorUserId },
+      createdVia: 'portal',
       roles: ['portal'],
       unionRoles: ['portal'],
     })).contactId

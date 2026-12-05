@@ -312,6 +312,13 @@
         "run": "Gerar pré-visualização",
         "title": "Pré-visualização"
       },
+      "lifecyclePreview": {
+        "title": "Pré-visualização",
+        "description": "Gera o relatório de ciclo de vida atual, com a seção de armazenamento, usando as opções acima. Só é executado quando você pede.",
+        "run": "Gerar pré-visualização",
+        "error": "Não foi possível gerar a pré-visualização.",
+        "empty": "Nenhum computador ou outro equipamento corresponde a este relatório."
+      },
       "description": "Atualize a configuração de \"{{name}}\".",
       "errors": {
         "fetchReport": "Falha ao buscar relatório",

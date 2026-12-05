@@ -771,7 +771,8 @@ aiRoutes.post(
     let ticket;
     try {
       ticket = await createTicket(
-        { source: 'ai', orgId: session.orgId, subject: body.subject, description: body.description, deviceId, priority: body.priority },
+        // W03: the actor is the user, but the AI chose the device (W00 C5).
+        { source: 'ai', orgId: session.orgId, subject: body.subject, description: body.description, deviceId, deviceLinkSource: 'ai', priority: body.priority },
         actor,
       );
     } catch (err) {

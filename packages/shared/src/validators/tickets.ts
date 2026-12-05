@@ -241,6 +241,12 @@ export const editCommentSchema = z.object({
   content: z.string().min(1).max(50_000)
 });
 
+/**
+ * AI-run helpdesk loop W03 (#4176): POST /tickets/:id/device/confirm. The
+ * device the technician saw; the confirm is a compare-and-set on it.
+ */
+export const confirmTicketDeviceSchema = z.object({ deviceId: z.string().guid() }).strict();
+
 export const moveTicketOrgSchema = z.object({
   orgId: z.string().guid(),
   // Multi-currency (#3776): a cross-currency move with unbilled monetary rows

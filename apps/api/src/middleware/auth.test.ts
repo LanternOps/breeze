@@ -77,6 +77,7 @@ vi.mock('../db', () => ({
   db: {
     select: vi.fn()
   },
+  withRequestDbAccessContext: vi.fn(async (_context, fn) => fn()),
   withDbAccessContext: vi.fn(async (_context, fn) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn())
 }));
@@ -138,7 +139,7 @@ import { Hono } from 'hono';
 import { authMiddleware, computeAccessibleOrgIds, requireScope, requirePermission, requireMfa, requireInteractiveSession, requireOrg, requirePartner, requireOrgAccess, requireSiteAccess, resolveOrgAccess, isMfaEnrollmentExemptPath, AuthContext, hasSatisfiedMfa } from './auth';
 import { verifyToken } from '../services/jwt';
 import { isTokenIssuedBeforePasswordChange, isUserTokenRevoked } from '../services/tokenRevocation';
-import { db, withDbAccessContext } from '../db';
+import { db, withDbAccessContext, withRequestDbAccessContext } from '../db';
 import { userRateLimit } from './userRateLimit';
 import { getUserPermissions, hasPermission, canAccessOrg, canAccessSite } from '../services/permissions';
 import { assertActiveTenantContext, TenantInactiveError } from '../services/tenantStatus';
@@ -346,7 +347,7 @@ describe('authMiddleware', () => {
       orgId: basePayload.orgId,
       scope: basePayload.scope
     });
-    expect(vi.mocked(withDbAccessContext)).toHaveBeenCalledWith(
+    expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledWith(
       expect.objectContaining({
         scope: basePayload.scope,
         orgId: basePayload.orgId,
@@ -368,7 +369,7 @@ describe('authMiddleware', () => {
 
     vi.mocked(verifyToken).mockResolvedValue(basePayload);
     mockUserSelect([activeUser]);
-    vi.mocked(withDbAccessContext).mockImplementationOnce(async (_context, fn) => {
+    vi.mocked(withRequestDbAccessContext).mockImplementationOnce(async (_context, fn) => {
       requestContextActive = true;
       try {
         return await fn();
@@ -388,7 +389,7 @@ describe('authMiddleware', () => {
     expect(res.status).toBe(200);
     expect(handlerSawRequestContext).toBe(true);
     expect(ipGuardMocks.ipAllowlistGuard.mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(withDbAccessContext).mock.invocationCallOrder[0]!,
+      vi.mocked(withRequestDbAccessContext).mock.invocationCallOrder[0]!,
     );
   });
 
@@ -414,7 +415,7 @@ describe('authMiddleware', () => {
       mockUserSelect([activeUser]);
       let contextOpenAtLimiter: boolean | undefined;
       let contextOpen = false;
-      vi.mocked(withDbAccessContext).mockImplementationOnce(async (_context, fn) => {
+      vi.mocked(withRequestDbAccessContext).mockImplementationOnce(async (_context, fn) => {
         contextOpen = true;
         try {
           return await fn();
@@ -435,7 +436,7 @@ describe('authMiddleware', () => {
       expect(rateLimitMocks.rateLimiter).toHaveBeenCalledTimes(1);
       expect(rateLimitMocks.rateLimiter).toHaveBeenCalledWith(expect.anything(), `rl:enroll-write:${activeUser.id}`, 10, 60);
       expect(rateLimitMocks.rateLimiter.mock.invocationCallOrder[0]).toBeLessThan(
-        vi.mocked(withDbAccessContext).mock.invocationCallOrder[0]!,
+        vi.mocked(withRequestDbAccessContext).mock.invocationCallOrder[0]!,
       );
     });
 
@@ -443,6 +444,7 @@ describe('authMiddleware', () => {
       const { app, runs } = limitedApp();
       vi.mocked(verifyToken).mockResolvedValue(basePayload);
       mockUserSelect([activeUser]);
+      vi.mocked(withRequestDbAccessContext).mockClear();
       vi.mocked(withDbAccessContext).mockClear();
       rateLimitMocks.rateLimiter.mockResolvedValue({ allowed: false, remaining: 0, resetAt: new Date() });
 
@@ -450,6 +452,8 @@ describe('authMiddleware', () => {
 
       expect(res.status).toBe(429);
       expect(runs()).toBe(0);
+      expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+      // Neither request-transaction opener ran.
       expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
     });
   });
@@ -480,7 +484,7 @@ describe('authMiddleware', () => {
 
   it('propagates the ipAllowlistGuard deny Response instead of swallowing it', async () => {
     // Regression: the guard returns its 403 as a value (it does not throw).
-    // authMiddleware must return the withDbAccessContext result, otherwise
+    // authMiddleware must return the withRequestDbAccessContext result, otherwise
     // the Response is dropped, the Hono context is never finalized, and the
     // request 500s with "Context is not finalized" instead of the 403.
     const app = buildAuthApp();
@@ -497,6 +501,8 @@ describe('authMiddleware', () => {
     expect(res.status).toBe(403);
     const body = await res.json();
     expect(body.code).toBe('ip_not_allowed');
+    expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+    // Neither request-transaction opener ran.
     expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
   });
 
@@ -520,6 +526,8 @@ describe('authMiddleware', () => {
     expect(res.status).toBe(200);
     expect(handlerCalled).toBe(true);
     expect(ipGuardMocks.ipAllowlistGuard).toHaveBeenCalledOnce();
+    expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+    // Neither request-transaction opener ran.
     expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
   });
 

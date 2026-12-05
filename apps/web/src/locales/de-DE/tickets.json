@@ -914,7 +914,14 @@
       "noSla": "Kein SLA"
     },
     "requester": {
-      "noEmail": "Keine E-Mail hinterlegt"
+      "noEmail": "Keine E-Mail hinterlegt",
+      "contactConfirm": {
+        "badge": "Nicht bestätigter Kontakt",
+        "confirm": "Kontakt bestätigen",
+        "hint": "Gilt für neue Tickets dieses Kontakts.",
+        "confirmed": "Kontakt bestätigt",
+        "failed": "Der Kontakt konnte nicht bestätigt werden."
+      }
     },
     "endpoint": {
       "noDevice": "Kein Gerät verknüpft",
@@ -933,7 +940,19 @@
       "alertCount": "{{count}} Warnungen",
       "alertCount_one": "{{count}} Warnung",
       "alertCount_other": "{{count}} Warnungen",
-      "openDetails": "{{device}}: Gerätedetails öffnen"
+      "openDetails": "{{device}}: Gerätedetails öffnen",
+      "link": {
+        "confirmedBy": "Bestätigt von {{name}} {{ago}}",
+        "confirmedBySomeone": "Bestätigt {{ago}}",
+        "fromAlert": "Aus dem Alarm",
+        "unconfirmedAi": "Von der KI gewählt. Nicht bestätigt.",
+        "unconfirmedApi": "Von einer Integration gesetzt. Nicht bestätigt.",
+        "unconfirmedOther": "Nicht bestätigt.",
+        "confirm": "Gerät bestätigen",
+        "confirmedToast": "Gerät bestätigt",
+        "confirmFailed": "Das Gerät konnte nicht bestätigt werden.",
+        "changed": "Das Gerät wurde geändert. Prüfen Sie es erneut, bevor Sie bestätigen."
+      }
     },
     "details": {
       "properties": "Eigenschaften",

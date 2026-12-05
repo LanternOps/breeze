@@ -2984,6 +2984,11 @@ describe('createTicketFromAlert', () => {
     // Assert createTicket's insert payload got priority: 'high' for severity: 'high'
     const ticketInsertPayload = valuesMock.mock.calls[0]![0];
     expect(ticketInsertPayload).toMatchObject({ priority: 'high' });
+    // #4176 W03: the alert chose the device — a trusted 'alert' link, with no
+    // technician confirmation.
+    expect(ticketInsertPayload).toMatchObject({
+      deviceId: 'd-1', deviceLinkSource: 'alert', deviceLinkConfirmedBy: null, deviceLinkConfirmedAt: null,
+    });
   });
 
   it('404s on a missing alert', async () => {
@@ -5261,6 +5266,7 @@ describe('assignee eligibility after ticket scope changes (#5551)', () => {
       .mockResolvedValueOnce([{ id: 'd-new', orgId: ticket.orgId, hostname: 'NEW' }])
       .mockResolvedValueOnce([{ hostname: 'OLD', displayName: null }])
       .mockResolvedValueOnce([ticket]) // #8972 W0: lockTicketForWrite (updateTicketFields' ticket write)
+      .mockResolvedValueOnce([ticket]) // W03: the re-read under the lock before the device-link stamp
       .mockResolvedValueOnce([assignee]);
     // #8972 W0: the unassignment inside revalidateTicketAssignee locks again
     if (!eligible) dbMocks.selectResult.mockResolvedValueOnce([ticket]);

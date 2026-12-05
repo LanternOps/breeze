@@ -12,7 +12,7 @@ import (
 const agentServiceName = "breeze-agent"
 
 func isAgentService(name string) bool {
-	return strings.EqualFold(name, agentServiceName)
+	return strings.EqualFold(name, agentServiceName) || strings.EqualFold(name, agentServiceName+".service")
 }
 
 func spawnDelayedRestart() error {

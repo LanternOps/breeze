@@ -252,7 +252,7 @@ export function mergeAgentPolicies(
       // inherited (mergeWispActFields). Absent on the partner stays absent.
       effective: {
         ...partner,
-        triggers: { ...partner.triggers, anomalyEnabled: undefined, ticketAutonomousWrites: undefined },
+        triggers: { ...partner.triggers, anomalyEnabled: undefined, ticketAutonomousWrites: undefined, ticketWorkRuns: undefined },
         actAssets: partner.actAssets.supervisedActionKeys !== undefined
           || partner.actAssets.wispActAllowed !== undefined
           || partner.actAssets.wispRestartServiceNames !== undefined
@@ -351,6 +351,9 @@ export function mergeAgentPolicies(
       // either direction. See AiAgentTriggers.ticketAutonomousWrites's
       // docstring (packages/shared) for the full rationale.
       ticketAutonomousWrites: org.triggers.ticketAutonomousWrites === true ? true : undefined,
+      // W03 (#4176, W00 C7) — the ticket work-run stage gate, same org-row-only
+      // rule. See AiAgentTriggers.ticketWorkRuns's docstring.
+      ticketWorkRuns: org.triggers.ticketWorkRuns === true ? true : undefined,
     }, 'merged'),
     recipients: pick('recipients', {
       userIds: union(partner.recipients.userIds, org.recipients.userIds),

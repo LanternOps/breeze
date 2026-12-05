@@ -1,6 +1,6 @@
 import type { Context, Next } from 'hono';
 import { and, eq } from 'drizzle-orm';
-import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../db';
+import { db, withDbAccessContext, withRequestDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../db';
 import { isSelfManagedDbContextRoute } from './selfManagedDbContextRoutes';
 import { portalUsers, organizations, partners } from '../db/schema';
 import { getRedis } from '../services/redis';
@@ -156,7 +156,7 @@ export async function clientAiAuthMiddleware(c: Context, next: Next) {
     return next();
   }
 
-  return withDbAccessContext(clientAiDbAccessContext(user.orgId), () => next());
+  return withRequestDbAccessContext(clientAiDbAccessContext(user.orgId), () => next());
 }
 
 /**

@@ -12,6 +12,7 @@ vi.mock('../db', () => {
     db: { select: vi.fn(() => chain), update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => undefined) })) })) },
     runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: () => unknown) => fn()),
+    withRequestDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => unknown) => fn()),
     withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => unknown) => fn()),
   };
 });
@@ -43,7 +44,7 @@ vi.mock('../services/partnerServicePrincipalCredential', () => ({
   })),
 }));
 
-import { withDbAccessContext } from '../db';
+import { withRequestDbAccessContext } from '../db';
 import { authenticatePartnerServicePrincipalKey } from '../services/partnerServicePrincipalCredential';
 import { partnerServicePrincipalMcpAuthMiddleware } from './partnerServicePrincipalMcpAuth';
 
@@ -79,7 +80,7 @@ describe('partnerServicePrincipalMcpAuthMiddleware', () => {
     const c = createContext();
     await partnerServicePrincipalMcpAuthMiddleware(c, vi.fn(async () => undefined));
     expect(authenticatePartnerServicePrincipalKey).toHaveBeenCalledWith('hash', undefined, 'mcp');
-    expect(withDbAccessContext).toHaveBeenCalledWith(
+    expect(withRequestDbAccessContext).toHaveBeenCalledWith(
       expect.objectContaining({ scope: 'partner', accessibleOrgIds: ['org-1'], accessiblePartnerIds: ['partner-1'], userId: null }),
       expect.any(Function),
     );
