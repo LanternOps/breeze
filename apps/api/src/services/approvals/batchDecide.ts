@@ -13,6 +13,7 @@ import {
   ReauthRequiredError,
   type AssuranceDecision,
 } from '../authenticatorAssurance';
+import { stepUpRequiredBody } from '../stepUpRequiredBody';
 import {
   decideApprovalRequest,
   requiresSessionMfaToApprove,
@@ -409,7 +410,7 @@ export async function decideApprovalBatch(
       return {
         ok: false,
         httpStatus: 403,
-        body: { error: 'step_up_required', requiredLevel: err.requiredLevel },
+        body: stepUpRequiredBody(err),
       };
     }
     if (err instanceof ReauthRequiredError) {

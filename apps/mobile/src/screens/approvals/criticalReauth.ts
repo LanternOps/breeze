@@ -44,6 +44,10 @@ export function reauthErrorMessage(code: string): string | undefined {
       return 'This request needs a second factor. Enter the code from your authenticator app below and approve again, or sign out and sign in again with your second factor.';
     case 'STEP_UP_REQUIRED':
       return 'Your organization requires a verified approver device for this request. Register this phone as an approver device, then try again.';
+    case 'STEP_UP_DEVICE_NOT_ATTESTED':
+      // #13278: this phone IS registered, so never send the approver to
+      // register again. The server will not take this key for critical requests.
+      return "This phone is already registered, but its approver key is not hardware-attested, so it can't approve critical requests. Approve this from a device with a hardware-attested approver key, or ask another approver.";
     default:
       return undefined;
   }
