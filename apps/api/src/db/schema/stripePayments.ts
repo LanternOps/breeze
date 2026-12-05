@@ -215,6 +215,14 @@ export const stripeFinancialEvents = pgTable('stripe_financial_events', {
   refundedAmountMinor: numeric('refunded_amount_minor', { precision: 20, scale: 0 }),
   disputeAmountMinor: numeric('dispute_amount_minor', { precision: 20, scale: 0 }),
   disputeFundsWithdrawn: boolean('dispute_funds_withdrawn'),
+  // #3792: the newest Stripe refund on the charge at normalize time (charge.refunded
+  // only; looked up best-effort, so any may be null). Deliberately NOT in
+  // payload_digest — a lookup on redelivery can see a later refund. The apply
+  // step attributes it to the invoice_refunds record only when its amount equals
+  // that event's refund delta.
+  refundId: text('refund_id'),
+  refundReason: text('refund_reason'),
+  refundAmountMinor: numeric('refund_amount_minor', { precision: 20, scale: 0 }),
   payloadDigest: char('payload_digest', { length: 64 }).notNull(),
   status: stripeFinancialEventStatusEnum('status').notNull().default('pending'),
   attemptCount: integer('attempt_count').notNull().default(0),

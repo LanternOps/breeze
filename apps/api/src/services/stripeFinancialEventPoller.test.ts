@@ -36,6 +36,32 @@ describe('normalizeStripeFinancialEvent', () => {
     });
   });
 
+  it('#3792: carries the Stripe refund behind a charge.refunded event (newest live refund not after the event)', async () => {
+    const list = vi.fn().mockResolvedValue({ data: [
+      { id: 're_later', amount: 1000, reason: null, status: 'succeeded', created: 200 },
+      { id: 're_failed', amount: 500, reason: null, status: 'failed', created: 150 },
+      { id: 're_this', amount: 4000, reason: 'requested_by_customer', status: 'succeeded', created: 99 },
+      { id: 're_older', amount: 2000, reason: 'duplicate', status: 'succeeded', created: 50 },
+    ] });
+    const result = await normalizeStripeFinancialEvent({ ...base, stripe: { refunds: { list } } as any, event: {
+      id: 'evt_refund', type: 'charge.refunded', account: null, livemode: false, created: 100,
+      data: { object: { id: 'ch_1', payment_intent: 'pi_1', amount: 10000, amount_refunded: 4000, currency: 'usd' } },
+    } as any });
+    expect(list).toHaveBeenCalledWith({ charge: 'ch_1', limit: 10 }, expect.objectContaining({ timeout: 5_000, maxNetworkRetries: 0 }));
+    expect(result).toMatchObject({ refundId: 're_this', refundReason: 'requested_by_customer', refundAmountMinor: 4000, refundedAmountMinor: 4000 });
+  });
+
+  it('#3792: a failed refund lookup still normalizes the refund (no id) and reports it', async () => {
+    m.capture.mockClear();
+    const list = vi.fn().mockRejectedValue(new Error('stripe down'));
+    const result = await normalizeStripeFinancialEvent({ ...base, stripe: { refunds: { list } } as any, event: {
+      id: 'evt_refund', type: 'charge.refunded', account: null, livemode: false, created: 100,
+      data: { object: { id: 'ch_1', payment_intent: 'pi_1', amount: 10000, amount_refunded: 4000, currency: 'usd' } },
+    } as any });
+    expect(result).toMatchObject({ refundedAmountMinor: 4000, refundId: null, refundReason: null, refundAmountMinor: null });
+    expect(m.capture).toHaveBeenCalledTimes(1);
+  });
+
   it('resolves a dispute charge when the event snapshot has no PaymentIntent', async () => {
     const retrieve = vi.fn().mockResolvedValue({ id: 'ch_1', payment_intent: 'pi_1' });
     const result = await normalizeStripeFinancialEvent({ ...base, stripe: { charges: { retrieve } } as any, event: {
