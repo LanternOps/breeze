@@ -91,6 +91,23 @@ describe('useTicketAiAssist sendAiDraftAsAi', () => {
 
     expect(posts()).toHaveLength(1);
     expect(result.current.aiSendOutcome[draft.id]).toBeUndefined();
+    // Review: a cancelled or failed verification is reported, never silent.
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('an unexpected failure after the first POST is reported, not an unhandled rejection', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, { data: { sent: false, pending: true, intentId: 'i-1' } }))
+      .mockResolvedValue(json(200, { data: [] }));
+    vi.mocked(afterMutation).mockImplementationOnce(() => { throw new TypeError('unexpected'); });
+    const { result } = setup();
+
+    let outcome: unknown;
+    await act(async () => { outcome = await result.current.sendAiDraftAsAi(draft); });
+
+    expect(outcome).toEqual({ kind: 'failed' });
+    expect(result.current.aiSendOutcome[draft.id]).toEqual({ kind: 'failed' });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
 
   it('a hold is returned, not toasted as an error', async () => {

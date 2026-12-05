@@ -115,6 +115,7 @@ import { insertTicketDraft } from '../ticketDraftInsert';
 import { cancelOfferedReplyIntent } from '../ticketReply/cancelOfferedReply';
 import { offerReviewReply } from '../ticketReply/offerReviewReply';
 import { resolveTicketReplyMode } from './ticketReplyMode';
+import { captureException } from '../sentry';
 import type { AuthContext } from '../../middleware/auth';
 import { readAiKillState } from '../aiKillState';
 import { createActionIntent } from '../actionIntents/intentService';
@@ -479,6 +480,7 @@ export async function persistTicketTriage(
         console.warn('[ticketTriageFindings] review-mode reply draft not written', {
           runId: run.id, error: (error as Error).message,
         });
+        captureException(error instanceof Error ? error : new Error(String(error)));
         skipped.push({ item: candidate.slot, reason: 'intent_error' });
       }
       continue;

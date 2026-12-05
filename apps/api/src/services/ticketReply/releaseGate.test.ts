@@ -166,6 +166,15 @@ describe('evaluateAiReplyRelease (W07 #4176, W00 C9/C10)', () => {
     expect(await evaluateAiReplyRelease(tx, i)).toMatchObject({ ok: false, hold: 'reply_content_disallowed' });
   });
 
+  it.each([
+    ['one AI reply since the last human message', () => h.countConsecutiveAiReplies.mockResolvedValue(1)],
+    ['199 org replies today', () => h.countDailyAiReplies.mockResolvedValue({ org: 199, requester: 0 })],
+    ['5 replies to this requester today', () => h.countDailyAiReplies.mockResolvedValue({ org: 10, requester: 5 })],
+  ])('passes just under each limit: %s', async (_label, arrange) => {
+    arrange();
+    expect(await evaluateAiReplyRelease(tx, input())).toEqual({ ok: true, recipient: 'requester@example.com' });
+  });
+
   it('reply-to mismatch holds', async () => {
     h.customerReplyRecipient.mockResolvedValue('webform-relay@example.com');
     expect(await evaluateAiReplyRelease(tx, input())).toMatchObject({ hold: 'reply_recipient_mismatch' });

@@ -16,6 +16,7 @@
  */
 import { getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
 import { readAiKillState } from '../aiKillState';
+import { captureException } from '../sentry';
 import { isCircuitOpen } from './agentCircuit';
 import { resolveEffectiveAgentSystem } from './effectivePolicy';
 
@@ -55,7 +56,10 @@ export async function resolveTicketReplyMode(orgId: string): Promise<ResolvedTic
       return { mode: 'review' as const, agentId: agent.agentId, reason: 'ok' as const };
     });
   } catch (err) {
+    // Fail closed (draft), but loudly: a persistent fault here silently turns
+    // every review-mode org back into draft mode.
     console.error('[ticketReplyMode] resolution failed; falling back to draft', { orgId, err });
+    captureException(err instanceof Error ? err : new Error(String(err)));
     return { mode: 'draft', agentId, reason: 'error' };
   }
 }

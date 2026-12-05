@@ -336,7 +336,9 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
               setOutcome({ kind: 'needs_device' });
               return { kind: 'needs_device' };
             }
-            // Cancelled or failed ceremony: nothing was sent; the card is as it was.
+            // Cancelled or failed ceremony: nothing was sent. Say so, so a
+            // failed verification never looks like a click that did nothing.
+            showToast({ message: t('tickets:ticketWorkbench.aiDraft.sendFailed'), type: 'error' });
             setOutcome(null);
             return null;
           }
@@ -367,7 +369,12 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
       afterMutation();
       return { kind: 'pending' };
     } catch (err) {
-      if (!(err instanceof ActionError)) throw err;
+      if (!(err instanceof ActionError)) {
+        // Not already toasted by runAction: report it, never an unhandled rejection.
+        showToast({ message: t('tickets:ticketWorkbench.aiDraft.sendFailed'), type: 'error' });
+        setOutcome({ kind: 'failed' });
+        return { kind: 'failed' };
+      }
       setOutcome(null);
       // A 409 (no longer active) or similar leaves a stale card: reload the list.
       if (err.status !== 401) void refetchAiDrafts(ticketId);

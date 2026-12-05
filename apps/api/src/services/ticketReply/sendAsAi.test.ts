@@ -42,10 +42,10 @@ vi.mock('../auditService', () => ({ createAuditLog: h.audit }));
 vi.mock('../ticketRowLock', () => ({ lockTicketForWrite: h.lockTicketForWrite }));
 vi.mock('./cancelOfferedReply', () => ({ cancelOfferedReplyIntent: h.cancel }));
 vi.mock('./offerReviewReply', () => ({ offerReviewReply: h.offer }));
-vi.mock('./disclosure', () => ({ loadAiReplyDisclosure: vi.fn() }));
-vi.mock('../aiAgents/ticketReplyMode', () => ({ resolveTicketReplyMode: vi.fn() }));
+vi.mock('./disclosure', () => ({ loadAiReplyDisclosure: vi.fn(async () => ({ disclosureLine: 'AI assistant · x', disclosureVersion: '1' })) }));
+vi.mock('../aiAgents/ticketReplyMode', () => ({ resolveTicketReplyMode: vi.fn(async () => ({ mode: 'review', agentId: 'a-1', reason: 'ok' })) }));
 
-import { explicitPolicyEnforces, SendAsAiError, sendDraftAsAi } from './sendAsAi';
+import { explicitPolicyEnforces, loadTicketReplyStates, SendAsAiError, sendDraftAsAi } from './sendAsAi';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const T = { id: '33333333-3333-4333-8333-333333333333', orgId: ORG };
@@ -208,5 +208,29 @@ describe('explicitPolicyEnforces (W00 C8 (d))', () => {
     expect(explicitPolicyEnforces([EXPLICIT_NOT_ENFORCING as never], now, 'high')).toBe(false);
     expect(explicitPolicyEnforces([EXPLICIT_ENFORCING as never], now, 'high')).toBe(true);
     expect(explicitPolicyEnforces([null, EXPLICIT_ENFORCING as never], now, 'high')).toBe(true);
+  });
+});
+
+describe('loadTicketReplyStates (W07 #4176)', () => {
+  it('a draft held at release shows its hold and cannot be sent as AI until edited', async () => {
+    h.selects = [
+      [{ submitterEmail: 'Requester@Example.com' }],
+      [{ intentId: OFFERED }],
+      [{ status: 'failed', errorCode: 'reply_daily_cap' }],
+    ];
+    const states = await loadTicketReplyStates(techAuth, T, [D]);
+    expect(states[D]).toMatchObject({ mode: 'review', offeredIntentId: null, lastHold: 'reply_daily_cap', canSendAsAi: false, recipient: 'requester@example.com' });
+  });
+
+  it('a pending offer the viewer can decide is sendable; one they cannot decide is not', async () => {
+    h.selects = [[{ submitterEmail: 'r@example.com' }], [{ intentId: OFFERED }], [{ status: 'pending_approval', errorCode: null }], [{ id: VIEWER_ROW }]];
+    expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ offeredIntentId: OFFERED, viewerApprovalRequestId: VIEWER_ROW, canSendAsAi: true });
+    h.selects = [[{ submitterEmail: 'r@example.com' }], [{ intentId: OFFERED }], [{ status: 'pending_approval', errorCode: null }], []];
+    expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ viewerApprovalRequestId: null, canSendAsAi: false });
+  });
+
+  it('a draft with no offer yet is sendable (the click offers it)', async () => {
+    h.selects = [[{ submitterEmail: 'r@example.com' }], [{ intentId: null }], []];
+    expect((await loadTicketReplyStates(techAuth, T, [D]))[D]).toMatchObject({ offeredIntentId: null, canSendAsAi: true, lastHold: null });
   });
 });

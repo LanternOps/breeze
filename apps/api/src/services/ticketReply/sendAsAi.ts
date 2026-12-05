@@ -293,6 +293,10 @@ export async function loadTicketReplyStates(
       let offeredIntentId: string | null = null;
       let viewerApprovalRequestId: string | null = null;
       let lastHold: TicketReplyHoldCode | null = null;
+      // A draft still linked to an intent that is no longer pending (held at
+      // release, expired, cancelled) cannot be re-offered as-is: the same text
+      // mints the same intent (idempotency key). Only an edit re-offers it.
+      let linkedToSpentIntent = false;
       if (draft?.intentId) {
         const [intent] = await db
           .select({ status: actionIntents.status, errorCode: actionIntents.errorCode })
@@ -307,8 +311,9 @@ export async function loadTicketReplyStates(
             .where(and(eq(approvalRequests.intentId, draft.intentId), eq(approvalRequests.userId, auth.user.id), eq(approvalRequests.status, 'pending')))
             .limit(1);
           viewerApprovalRequestId = row?.id ?? null;
-        } else if (intent?.status === 'failed') {
-          lastHold = holdCodeOf(intent.errorCode);
+        } else {
+          linkedToSpentIntent = true;
+          if (intent?.status === 'failed') lastHold = holdCodeOf(intent.errorCode);
         }
       }
       if (!lastHold && !offeredIntentId) {
@@ -332,7 +337,9 @@ export async function loadTicketReplyStates(
         viewerApprovalRequestId,
         // With no standing offer the button offers on click; with one, only
         // its own approvers can decide it ("Send as me" stays for everyone).
-        canSendAsAi: mode.mode === 'review' && (offeredIntentId === null || viewerApprovalRequestId !== null),
+        // After a hold, editing the text re-offers it.
+        canSendAsAi: mode.mode === 'review' && !linkedToSpentIntent
+          && (offeredIntentId === null || viewerApprovalRequestId !== null),
         recipient: mode.mode === 'review' ? ticketRow?.submitterEmail?.trim().toLowerCase() ?? null : null,
         disclosureLine: disclosure?.disclosureLine ?? null,
         lastHold,

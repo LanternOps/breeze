@@ -18,6 +18,7 @@ import { and, eq } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { actionIntents } from '../../db/schema/actionIntents';
 import { publishIntentTerminalOutbox } from '../aiOperator/taskOutbox';
+import { captureException } from '../sentry';
 
 export async function cancelOfferedReplyIntent(intentId: string): Promise<boolean> {
   try {
@@ -41,6 +42,7 @@ export async function cancelOfferedReplyIntent(intentId: string): Promise<boolea
     }, 'ticketReply.cancelOffer'));
   } catch (err) {
     console.warn('[ticketReply] could not withdraw the offered AI reply card', { intentId, err });
+    captureException(err instanceof Error ? err : new Error(String(err)));
     return false;
   }
 }
