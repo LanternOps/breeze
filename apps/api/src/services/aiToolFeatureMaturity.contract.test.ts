@@ -13,7 +13,9 @@
  *   - Gated on every path, for each enforced feature's tools: the chat surface, the SDK MCP
  *     server declarations, the agent tool picker, Breeze's MCP tools/list (full and progressive,
  *     over the route and via buildToolsListEntries), search_tools, direct executeTool (refused as
- *     an unknown tool before its handler) and MCP tools/call (-32602 Unknown tool).
+ *     an unknown tool before its handler) and MCP tools/call (-32602 Unknown tool). In the fixture
+ *     block, also the served agent tool catalog DTO (tools, unreachableTools, kind presets) and
+ *     the policy-decidable keys, across a preview flip (the catalog memo re-keys).
  *   - Prompt: the static system prompt built from the chat surface, in both index modes, names
  *     none of the feature's `promptPhrases`.
  *   - Preview: with every hidden feature listed, each owned tool is back on every surface it
@@ -56,8 +58,9 @@ import { buildToolsListEntries, mcpServerRoutes, presentProgressiveList } from '
 import { createMcpHarness, harnessState, resetHarnessState, UNRESTRICTED_KEY } from '../routes/__tests__/mcpServerToolList.testHarness';
 import { _setAiToolFeatureIndexForTest } from './aiToolEnvGates';
 import { createBreezeMcpServer, listChatSurfaceToolNames } from './aiAgentSdkTools';
-import { listAgentReachableTools } from './aiAgents/agentToolCatalog';
-import { aiTools, executeTool, getAllRegisteredToolNames } from './aiTools';
+import { buildAgentToolCatalog, listAgentReachableTools, resetAgentToolCatalogMemo } from './aiAgents/agentToolCatalog';
+import { listPolicyDecidableKeyEntries } from './actionIntents/policyDecidable';
+import { aiTools, executeTool, getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 import { composeStaticSystemPrompt } from './aiToolIndex';
 import { NO_MCP_CLIENT_EXTENSIONS } from './mcpClientExtensions';
 import type { AuthContext } from '../middleware/auth';
@@ -163,15 +166,19 @@ async function expectBackEverywhere(tools: readonly string[], baseline: Record<s
     expect(owned(tools, names), `${label} (previewed)`).toEqual(owned(tools, baseline[label]!));
   }
   for (const name of tools) {
+    harnessState.executeTool.mockClear();
     const call = await mcp.legacy('tools/call', { name, arguments: {} });
     expect(JSON.stringify(call.body), `MCP tools/call ${name} (previewed)`).not.toContain(`Unknown tool: ${name}`);
+    // Reached dispatch, not refused upstream for some other reason.
+    expect(harnessState.executeTool, `MCP tools/call ${name} (previewed) reached executeTool`).toHaveBeenCalledWith(name, expect.anything());
     const tool = aiTools.get(name);
     if (!tool) continue;
     const handler = vi.spyOn(tool, 'handler').mockResolvedValue(JSON.stringify({ ok: true }) as never);
     harnessState.realExecute = true;
     try {
-      const outcome = await executeTool(name, {}, execAuth).catch((err: unknown) => err);
-      expect(outcome instanceof Error ? outcome.message : '', `executeTool(${name}) (previewed)`).not.toBe(`Unknown tool: ${name}`);
+      // The handler actually ran: an error other than `Unknown tool` thrown before it is a failure too.
+      await expect(executeTool(name, {}, execAuth), `executeTool(${name}) (previewed)`).resolves.toBeDefined();
+      expect(handler, `${name} handler ran (previewed)`).toHaveBeenCalledTimes(1);
     } finally {
       harnessState.realExecute = false;
       handler.mockRestore();
@@ -203,7 +210,7 @@ function unclaimedByPattern(names: Iterable<string>, manifests: readonly HiddenF
 function everyToolName(): Set<string> {
   vi.stubEnv('BREEZE_PREVIEW_FEATURES', PREVIEW_ALL);
   try {
-    return new Set([...getAllRegisteredToolNames(), ...sdkMcpDeclaredNames()]);
+    return new Set([...getAllRegisteredToolNamesIncludingHidden(), ...sdkMcpDeclaredNames()]);
   } finally {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
   }
@@ -252,7 +259,7 @@ describe('ownership manifests ↔ the tool registry', () => {
   });
 
   it('stale: every manifest aiTools name is registered, every exception names a real tool', () => {
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const names = everyToolName();
     expect(MANIFESTS.flatMap((m) => m.aiTools.filter((t) => !registered.has(t)).map((t) => `${m.key}: ${t}`))).toEqual([]);
     expect(MANIFESTS.flatMap((m) => Object.keys(m.aiToolExceptions ?? {}).filter((t) => !names.has(t)).map((t) => `${m.key}: ${t}`))).toEqual([]);
@@ -297,6 +304,52 @@ describe(`fixture: ${REAL_TOOL} owned by asset_circuits (keeps the path checks n
     _setAiToolFeatureIndexForTest(new Map([[REAL_TOOL, 'asset_circuits']]));
     await expectGatedEverywhere(tools);
   }, 120_000);
+
+  it('served DTOs: the agent tool catalog and the policy-decidable keys drop hidden tools; preview brings them back (memo re-keys)', () => {
+    // A second fixture tool for the catalog presets and the policy-decidable keys
+    // (manage_services:restart is in the triage, patch and helpdesk presets and POLICY_DECIDABLE_TIER3),
+    // and an unreachable registered tool for `unreachableTools`.
+    const PRESET_TOOL = 'manage_services';
+    const toolOf = (entry: string) => entry.split(':')[0]!;
+    const served = () => {
+      const dto = buildAgentToolCatalog();
+      return {
+        tools: new Set(dto.tools.map((t) => t.name)),
+        unreachable: new Set(dto.unreachableTools),
+        presets: new Set(Object.values(dto.presets).flat().map(toolOf)),
+        policyKeys: new Set(listPolicyDecidableKeyEntries().map((e) => e.toolName)),
+      };
+    };
+    resetAgentToolCatalogMemo();
+    const before = served();
+    const UNREACHABLE = [...before.unreachable][0]!;
+    expect(UNREACHABLE).toBeDefined();
+    expect(before.tools.has(REAL_TOOL) && before.tools.has(PRESET_TOOL)).toBe(true);
+    expect(before.presets.has(PRESET_TOOL)).toBe(true);
+    expect(before.policyKeys.has(PRESET_TOOL)).toBe(true);
+
+    _setAiToolFeatureIndexForTest(new Map([REAL_TOOL, PRESET_TOOL, UNREACHABLE].map((n) => [n, 'asset_circuits'] as const)));
+    const hiddenNames = [REAL_TOOL, PRESET_TOOL, UNREACHABLE];
+    const expectHidden = (label: string) => {
+      const s = served();
+      expect(hiddenNames.filter((n) => s.tools.has(n)), `${label}: tools[].name`).toEqual([]);
+      expect(hiddenNames.filter((n) => s.unreachable.has(n)), `${label}: unreachableTools`).toEqual([]);
+      expect(hiddenNames.filter((n) => s.presets.has(n)), `${label}: presets`).toEqual([]);
+      expect(hiddenNames.filter((n) => s.policyKeys.has(n)), `${label}: policy-decidable keys`).toEqual([]);
+    };
+    expectHidden('hidden');
+
+    // Flip only BREEZE_PREVIEW_FEATURES (no index swap): the memoized catalog must follow.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits');
+    const previewed = served();
+    expect(previewed.tools).toEqual(before.tools);
+    expect(previewed.unreachable).toEqual(before.unreachable);
+    expect(previewed.presets).toEqual(before.presets);
+    expect(previewed.policyKeys).toEqual(before.policyKeys);
+
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    expectHidden('hidden again');
+  });
 
   it('previewed: back on every surface', async () => {
     const baseline = await unownedBaseline(tools);

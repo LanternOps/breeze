@@ -46,6 +46,13 @@ import { discoveryAssetCircuitsRoutes } from './discoveryAssetCircuits';
 import { resolveOrgIdForAsset } from '../services/assetAccessScope';
 import { resolvePlacementAuthority } from '../services/assetPlacement';
 import { respondAssetCircuits } from './assetCircuitsResponse';
+import { notFoundResponse } from '../middleware/notFoundResponse';
+
+/** What the app answers for a request to `path` that no route matches (index.ts `app.notFound`). */
+async function missingRoute(path: string): Promise<{ status: number; body: unknown }> {
+  const res = await new Hono().notFound(notFoundResponse).request(path);
+  return { status: res.status, body: await res.json() };
+}
 
 const app = () => new Hono().route('/discovery', discoveryAssetCircuitsRoutes);
 const asset = { id: ASSET_ID, orgId: ORG_ID, siteId: SITE_ALLOWED };
@@ -63,11 +70,11 @@ afterEach(() => {
 });
 
 describe('asset_circuits feature gate', () => {
-  it('answers 404 Not found and never resolves the asset when the feature is hidden', async () => {
+  it('answers exactly like a missing route and never resolves the asset when the feature is hidden', async () => {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
     const res = await app().request(`/discovery/assets/${ASSET_ID}/circuits`);
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'Not found' });
+    expect({ status: res.status, body: await res.json() }).toEqual(await missingRoute(`/discovery/assets/${ASSET_ID}/circuits`));
     expect(resolveOrgIdForAsset).not.toHaveBeenCalled();
     expect(respondAssetCircuits).not.toHaveBeenCalled();
   });

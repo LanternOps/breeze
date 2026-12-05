@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from 'hono';
 import { isFeatureKey, type FeatureKey } from '@breeze/shared';
 import { isFeatureVisible } from '../services/featureMaturity';
+import { notFoundResponse } from './notFoundResponse';
 
 /**
  * Marker carried by `requireFeature` middleware, read by
@@ -16,8 +17,9 @@ export function featureGateKey(middleware: unknown): FeatureKey | undefined {
 }
 
 /**
- * 404 `{ error: 'Not found' }` (the same body as the Flows kill switch) when `key` is hidden and
- * not previewed; otherwise next(). Never consults permissions. Place it after authentication and
+ * When `key` is hidden and not previewed, answers exactly what the app answers for a path no
+ * route matches (`notFoundResponse`, index.ts `app.notFound`), so a hidden route cannot be told
+ * apart from a missing one; otherwise next(). Never consults permissions. Place it after authentication and
  * before any permission gate, so a hidden feature never shows up as a 403
  * (featureMaturityRoutes.contract.test.ts enforces this).
  *
@@ -27,7 +29,7 @@ export function featureGateKey(middleware: unknown): FeatureKey | undefined {
  */
 export function requireFeature(key: FeatureKey): MiddlewareHandler {
   const middleware: MiddlewareHandler = async (c, next) => {
-    if (!isFeatureVisible(key)) return c.json({ error: 'Not found' }, 404);
+    if (!isFeatureVisible(key)) return notFoundResponse(c);
     await next();
   };
   Object.defineProperty(middleware, FEATURE_GATE, { value: key });

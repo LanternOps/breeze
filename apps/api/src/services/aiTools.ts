@@ -688,14 +688,30 @@ export function getToolTier(
 }
 
 /**
- * All CORE (non-extension) registered tool names — the same three sources
- * `getToolTier` reads: the headless `aiTools` execution registry plus the two
- * session-aware M365/Google tier maps (those tools dispatch outside `aiTools`
- * but still have a real tier). Extension tools are per-tenant/dynamic and
- * deliberately excluded — classification contracts like the tier-3
- * supervised/four_eyes split operate on the fixed core surface.
+ * All CORE (non-extension) registered tool names this deployment exposes — the
+ * same three sources `getToolTier` reads: the headless `aiTools` execution
+ * registry plus the two session-aware M365/Google tier maps (those tools
+ * dispatch outside `aiTools` but still have a real tier) — minus every tool a
+ * maturity-hidden, un-previewed feature owns (`isToolMaturityHidden`), so a
+ * caller-visible enumeration never reveals one (no existence oracle). Read at
+ * call time: do not cache the result across a BREEZE_PREVIEW_FEATURES change.
+ * Extension tools are per-tenant/dynamic and deliberately excluded.
+ *
+ * The default accessor. Registry-parity and classification contract tests,
+ * which must cover hidden tools too, use
+ * `getAllRegisteredToolNamesIncludingHidden`.
  */
 export function getAllRegisteredToolNames(): string[] {
+  return getAllRegisteredToolNamesIncludingHidden().filter((name) => !isToolMaturityHidden(name));
+}
+
+/**
+ * Every CORE registered tool name, INCLUDING maturity-hidden ones. Never feed
+ * this to a caller-visible surface: it is for registry-parity / classification
+ * contract tests and for internal lookups that apply `isToolMaturityHidden`
+ * themselves (pamRuleTierDrift's case-insensitive index).
+ */
+export function getAllRegisteredToolNamesIncludingHidden(): string[] {
   return [
     ...aiTools.keys(),
     ...Object.keys(m365ToolTiers),

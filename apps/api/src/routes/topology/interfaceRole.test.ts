@@ -42,6 +42,13 @@ vi.mock('../../services/topology/access', () => ({
 vi.mock('../sitePermissionScope', () => ({ resolveCallerPermissions: vi.fn(async () => undefined) }));
 
 import { topologyInterfaceRoleRoutes } from './interfaceRole';
+import { notFoundResponse } from '../../middleware/notFoundResponse';
+
+/** What the app answers for a request to `path` that no route matches (index.ts `app.notFound`). */
+async function missingRoute(path: string): Promise<{ status: number; body: unknown }> {
+  const res = await new Hono().notFound(notFoundResponse).request(path);
+  return { status: res.status, body: await res.json() };
+}
 
 const IFACE = '22222222-2222-4222-8222-222222222222';
 
@@ -67,11 +74,11 @@ afterEach(() => {
 });
 
 describe('PATCH /topology/interfaces/:id/role (asset_circuits)', () => {
-  it('answers 404 Not found while asset_circuits is hidden and never reads the interface', async () => {
+  it('answers exactly like a missing route while asset_circuits is hidden and never reads the interface', async () => {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
     const res = await patchRole();
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'Not found' });
+    expect({ status: res.status, body: await res.json() }).toEqual(await missingRoute(`/topology/interfaces/${IFACE}/role`));
     expect(mocks.limit).not.toHaveBeenCalled();
     expect(mocks.setInterfaceWanRole).not.toHaveBeenCalled();
   });

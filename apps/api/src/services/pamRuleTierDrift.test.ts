@@ -11,7 +11,7 @@ import {
   TIER3_ACTIONS,
   TOOL_ACTION_INPUT_KEYS,
 } from './aiGuardrails';
-import { getAllRegisteredToolNames } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 
 describe('reachableRiskTiersForTool', () => {
   it('reports every tier an action-multiplexed tool can currently resolve to', () => {
@@ -158,7 +158,7 @@ describe('reachable-tier contract with checkGuardrails', () => {
     // resolver. This asserts the drift detector is DERIVED from checkGuardrails
     // rather than duplicating its table lookups.
     const mismatches: string[] = [];
-    for (const toolName of getAllRegisteredToolNames()) {
+    for (const toolName of getAllRegisteredToolNamesIncludingHidden()) {
       const reachable = reachableRiskTiersForTool(toolName);
       if (reachable === null) {
         mismatches.push(`${toolName}: registered but reported unknown`);

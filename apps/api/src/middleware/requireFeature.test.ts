@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { FEATURE_GATE, featureGateKey, requireFeature } from './requireFeature';
+import { notFoundResponse } from './notFoundResponse';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -9,18 +10,25 @@ afterEach(() => {
 function appWith(...chain: MiddlewareHandler[]) {
   const handler = vi.fn((c) => c.json({ ok: true }, 200));
   const app = new Hono();
+  // The same not-found handler index.ts registers, so a hidden route can be compared with a missing one.
+  app.notFound(notFoundResponse);
   for (const middleware of chain) app.use('/x', middleware);
   app.get('/x', handler);
   return { app, handler };
 }
 
 describe('requireFeature', () => {
-  it('answers the Flows-shaped 404 for a hidden feature and never reaches the handler', async () => {
+  it('answers a hidden feature exactly like a path no route matches, and never reaches the handler', async () => {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
     const { app, handler } = appWith(requireFeature('asset_circuits'));
-    const res = await app.request('/x');
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'Not found' });
+    const hidden = await app.request('/x');
+    const missing = await app.request('/no-such-route');
+    const hiddenBody = await hidden.json();
+    expect(hidden.status).toBe(404);
+    expect(hidden.status).toBe(missing.status);
+    // Same body shape; only the echoed path differs, and it is the request's own path.
+    expect(hiddenBody).toEqual({ ...(await missing.json()), path: '/x' });
+    expect(hidden.headers.get('content-type')).toBe(missing.headers.get('content-type'));
     expect(handler).not.toHaveBeenCalled();
   });
 

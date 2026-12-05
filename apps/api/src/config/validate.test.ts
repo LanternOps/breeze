@@ -95,6 +95,23 @@ describe('validateConfig', () => {
       warnSpy.mockRestore();
     });
 
+    it('bounds what an ignored token can put in the log (control characters, length, count)', () => {
+      const secret = `sk_live_${'x'.repeat(200)}`;
+      const many = Array.from({ length: 12 }, (_, i) => `nope${i}`).join(',');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: `${secret},bad\u001b[31mred,${many}` }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy).filter((m) => m.includes('ignored unknown or non-hidden keys'));
+        expect(w).toHaveLength(1);
+        expect(w[0]).not.toContain(secret);
+        expect(w[0]).not.toContain('x'.repeat(40));
+        expect(w[0]).not.toMatch(/[\u0000-\u001f\u007f]/);
+        expect(w[0]).toMatch(/\(\d+ more\)/);
+        expect(w[0]!.length).toBeLessThan(600);
+      });
+      warnSpy.mockRestore();
+    });
+
     it('emits no preview warning when the variable is absent', () => {
       const saved = process.env.BREEZE_PREVIEW_FEATURES;
       delete process.env.BREEZE_PREVIEW_FEATURES;

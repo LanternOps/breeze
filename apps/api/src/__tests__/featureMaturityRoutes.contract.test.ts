@@ -5,17 +5,24 @@
  * features marked hidden unavailable unless the operator lists them in
  * BREEZE_PREVIEW_FEATURES. Each hidden feature has an ownership manifest
  * (`@breeze/shared/featureOwnership`) naming the API paths it owns. Once a
- * manifest is `enforced`, every route under those paths must answer
- * 404 `{ error: 'Not found' }` while the feature is hidden. A route added later
- * under the same prefix, or a gate attached with `use('*')` on a router that
- * shares its prefix with unrelated routes, is easy to miss in review; this test
- * makes both mechanical.
+ * manifest is `enforced`, every route under those paths must answer exactly
+ * like a path no route matches (index.ts `app.notFound`) while the feature is
+ * hidden. A route added later under the same prefix, or a gate attached with
+ * `use('*')` on a router that shares its prefix with unrelated routes, is easy
+ * to miss in review; this test makes both mechanical.
  *
  * How it works (runtime, not a source grep):
  *   1. Compose every router `index.ts` mounts on one app in mount order (same
- *      composition as `writeRoutePermissionGate.contract.test.ts`).
- *   2. For every registered route, ask Hono's own router which handlers run
- *      for a request to it — the chain production executes.
+ *      composition as `writeRoutePermissionGate.contract.test.ts`). 'hono' is
+ *      mocked with `routeRegistrationTracking.ts`, which records the
+ *      registration call behind each route entry: Hono's own route data cannot
+ *      tell a `.use()` middleware from a terminal `.all()` endpoint, nor where
+ *      one `.get('/x', ...)` call ends and a second `.get('/x', ...)` begins.
+ *   2. For every registration call (`.get()`/.../`.all()`/`.on()`; `.use()` is
+ *      middleware), ask Hono's own router which handlers run for a request to
+ *      it — the chain production executes. A second registration of the same
+ *      method and path is checked on its own and gets no credit for the first
+ *      one's gate.
  *   3. A route under an enforced manifest's `apiRoutes` must have a
  *      `requireFeature(key)` handler in that chain: after the authentication
  *      middleware when the chain has one (so callers without a session still
@@ -28,12 +35,16 @@
  *   5. Every `apiRoutes` entry, enforced or not, must still match a route, so
  *      ownership cannot point at paths that were renamed away.
  *   6. A behavioural probe sends real requests through the composed app with
- *      authentication mocked to full access: hidden ⇒ exactly the 404 body and
- *      the handler is never reached; previewed ⇒ the handler runs.
+ *      authentication mocked to full access: hidden ⇒ the same status and body
+ *      (path aside) as a missing sibling path under the same mount, and the
+ *      handler is never reached; previewed ⇒ the handler runs.
+ *
+ * Fixture tests at the end run the same analysis on tiny apps, proving the
+ * `.all()` and duplicate-registration cases are flagged.
  *
  * Plain unit test: no database. Route modules are imported, not served.
  */
-import type { Hono } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HiddenFeatureKey } from '@breeze/shared';
 import { HIDDEN_FEATURE_OWNERSHIP, type HiddenFeatureOwnership } from '@breeze/shared/featureOwnership';
@@ -43,12 +54,19 @@ import { apiKeyAuthMiddleware } from '../middleware/apiKeyAuth';
 import { bearerTokenAuthMiddleware } from '../middleware/bearerTokenAuth';
 import { clientAiAuthMiddleware } from '../middleware/clientAiAuth';
 import { helperAuth } from '../middleware/helperAuth';
+import { notFoundResponse } from '../middleware/notFoundResponse';
 import { partnerApiAuthMiddleware } from '../middleware/partnerApiAuth';
 import { partnerServicePrincipalMcpAuthMiddleware } from '../middleware/partnerServicePrincipalMcpAuth';
 import { permissionGateLabel } from '../middleware/permissionGate';
-import { featureGateKey } from '../middleware/requireFeature';
+import { featureGateKey, requireFeature } from '../middleware/requireFeature';
 import { portalAuthMiddleware } from '../routes/portal/auth';
-import { chargingMounts, indexCallsChargingMount, indexMounts, indexRouteCallCount } from './helpers/indexMounts';
+import {
+  chargingMounts,
+  indexCallsChargingMount,
+  indexMounts,
+  indexRouteCallCount,
+  indexSource,
+} from './helpers/indexMounts';
 import {
   composeIndexApp,
   groupRegistrations,
@@ -56,7 +74,15 @@ import {
   resolveChain,
   unwrap,
   type Handler,
+  type RouterRoute,
 } from './helpers/routeChains';
+import { registrationTag, registrationTrackingActive } from './helpers/routeRegistrationTracking';
+
+// Record the registration call behind every route entry (see routeRegistrationTracking.ts).
+vi.mock('hono', async (importOriginal) =>
+  (await import('./helpers/routeRegistrationTracking')).trackRouteRegistrations(
+    await importOriginal<typeof import('hono')>(),
+  ));
 
 // Opt-in routers register their real routes only when enabled, and some read
 // the flag at import time, so set it before any route module loads.
@@ -68,23 +94,25 @@ vi.hoisted(() => {
 
 const probe = vi.hoisted(() => ({
   ORG_ID: '55555555-5555-4555-8555-555555555555',
+  USER_ID: '66666666-6666-4666-8666-666666666666',
   listCircuitDtos: vi.fn(async () => ({ items: [], nextCursor: null })),
   createCircuit: vi.fn(async (orgId: string, body: Record<string, unknown>) => ({ id: '44444444-4444-4444-8444-444444444444', orgId, ...body })),
 }));
 
-// Full-access caller for the behavioural probe. The structural walk only reads
-// handler identity and markers, so it is unaffected: every router imports this
-// same mocked module, and `requirePermission` keeps its permission-gate marker.
+// Full-access caller for the behavioural probe. Only authMiddleware is replaced:
+// requireScope and requireMfa are the real ones (they read only the auth context
+// set here), and requirePermission is the real one too, with its one database
+// read (getUserPermissions) answered with a full-access grant below. The
+// structural walk only reads handler identity and markers, so it is unaffected:
+// every router imports this same mocked module.
 vi.mock('../middleware/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../middleware/auth')>();
-  const { markPermissionGate } = await import('../middleware/permissionGate');
-  const passThrough = async (_c: unknown, next: () => Promise<void>) => next();
   return {
     ...actual,
     authMiddleware: async (c: { set: (key: string, value: unknown) => void }, next: () => Promise<void>) => {
       c.set('auth', {
-        user: { id: '66666666-6666-4666-8666-666666666666', email: 'probe@example.com', name: 'Probe', isPlatformAdmin: false },
-        token: { sub: '66666666-6666-4666-8666-666666666666', scope: 'organization', type: 'access', mfa: true },
+        user: { id: probe.USER_ID, email: 'probe@example.com', name: 'Probe', isPlatformAdmin: false },
+        token: { sub: probe.USER_ID, scope: 'organization', type: 'access', mfa: true },
         scope: 'organization',
         partnerId: null,
         orgId: probe.ORG_ID,
@@ -92,15 +120,20 @@ vi.mock('../middleware/auth', async (importOriginal) => {
         orgCondition: () => undefined,
         canAccessOrg: (orgId: string) => orgId === probe.ORG_ID,
       });
-      c.set('permissions', { permissions: [{ resource: '*', action: '*' }], partnerId: null, orgId: probe.ORG_ID, roleId: 'probe', scope: 'organization' });
       await next();
     },
-    requireScope: () => passThrough,
-    requirePermission: (resource: string, action: string) =>
-      markPermissionGate(async (_c: unknown, next: () => Promise<void>) => next(), `${resource}:${action}`),
-    requireMfa: () => passThrough,
   };
 });
+vi.mock('../services/permissions', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getUserPermissions: vi.fn(async () => ({
+    permissions: [{ resource: '*', action: '*' }],
+    partnerId: null,
+    orgId: probe.ORG_ID,
+    roleId: 'probe',
+    scope: 'organization',
+  })),
+}));
 vi.mock('../services/circuits', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   listCircuitDtos: probe.listCircuitDtos,
@@ -133,63 +166,89 @@ function underEntry(normalisedPath: string, entry: string): boolean {
   return normalisedPath === normalisedEntry || normalisedPath.startsWith(`${normalisedEntry}/`);
 }
 
-function ownerOf(path: string): HiddenFeatureOwnership | undefined {
+function ownerIn(manifests: HiddenFeatureOwnership[], path: string): HiddenFeatureOwnership | undefined {
   const normalised = normaliseRoutePath(path);
-  return MANIFESTS.find((manifest) => manifest.apiRoutes.some((entry) => underEntry(normalised, entry)));
+  return manifests.find((manifest) => manifest.apiRoutes.some((entry) => underEntry(normalised, entry)));
 }
 
-let app: Hono;
-let registrationCount = 0;
-let registrationPaths: string[] = [];
-let unresolved: string[] = [];
-const ownedByKey = new Map<HiddenFeatureKey, string[]>();
-let ungated: string[] = [];
-let misordered: string[] = [];
-let leaked: string[] = [];
+interface Findings {
+  registrationKeys: string[];
+  registrationPaths: string[];
+  /** The last entry of every registration: the endpoint a request is answered by. */
+  endpoints: Set<RouterRoute>;
+  unresolved: string[];
+  ownedByKey: Map<HiddenFeatureKey, string[]>;
+  ungated: string[];
+  misordered: string[];
+  leaked: string[];
+}
 
-beforeAll(async () => {
-  const composed = await composeIndexApp();
-  app = composed.app;
-  const registrations = groupRegistrations(app.routes);
-  registrationCount = registrations.length;
-  registrationPaths = registrations.map((registration) => registration.path);
+/** Steps 2–4 of the header, for any app. `mountOf` labels a registration by its first entry. */
+function analyse(target: Hono, manifests: HiddenFeatureOwnership[], mountOf: (index: number) => string): Findings {
+  const registrations = groupRegistrations(target.routes);
+  const findings: Findings = {
+    registrationKeys: registrations.map((registration) => registration.key),
+    registrationPaths: registrations.map((registration) => registration.path),
+    endpoints: new Set(registrations.map((registration) => registration.last)),
+    unresolved: [],
+    ownedByKey: new Map(),
+    ungated: [],
+    misordered: [],
+    leaked: [],
+  };
 
   for (const registration of registrations) {
-    const mount = composed.routeMounts[registration.firstIndex]?.expression ?? '?';
-    const label = `${registration.key} (${mount})`;
-    const chain = resolveChain(app, registration);
+    const label = `${registration.key} (${mountOf(registration.firstIndex)})`;
+    const chain = resolveChain(target, registration);
     if (!chain) {
-      unresolved.push(label);
+      findings.unresolved.push(label);
       continue;
     }
     const handlers = chain.map((handler: Handler) => unwrap(handler));
-    const owner = ownerOf(registration.path);
-    if (owner) ownedByKey.set(owner.key, [...(ownedByKey.get(owner.key) ?? []), registration.key]);
+    const owner = ownerIn(manifests, registration.path);
+    if (owner) findings.ownedByKey.set(owner.key, [...(findings.ownedByKey.get(owner.key) ?? []), registration.key]);
 
     // Leakage: any feature gate here must belong to this route's owner.
     for (const handler of handlers) {
       const key = featureGateKey(handler);
-      if (key !== undefined && key !== owner?.key) leaked.push(`${label} runs requireFeature('${key}')`);
+      if (key !== undefined && key !== owner?.key) findings.leaked.push(`${label} runs requireFeature('${key}')`);
     }
 
     if (!owner?.enforced) continue;
     const gateIndex = handlers.findIndex((handler) => featureGateKey(handler) === owner.key);
     if (gateIndex < 0) {
-      ungated.push(label);
+      findings.ungated.push(label);
       continue;
     }
     const lastAuthIndex = handlers.reduce((last, handler, i) => (AUTH_GATES.has(handler) ? i : last), -1);
     const firstPermissionIndex = handlers.findIndex((handler) => permissionGateLabel(handler) !== undefined);
     if (lastAuthIndex < 0 && gateIndex !== 0) {
-      misordered.push(`${label}: public route, requireFeature must be the first handler (is #${gateIndex})`);
+      findings.misordered.push(`${label}: public route, requireFeature must be the first handler (is #${gateIndex})`);
     } else if (lastAuthIndex >= 0 && gateIndex < lastAuthIndex) {
-      misordered.push(`${label}: requireFeature (#${gateIndex}) runs before authentication (#${lastAuthIndex})`);
+      findings.misordered.push(`${label}: requireFeature (#${gateIndex}) runs before authentication (#${lastAuthIndex})`);
     }
     if (firstPermissionIndex >= 0 && gateIndex > firstPermissionIndex) {
-      misordered.push(`${label}: requireFeature (#${gateIndex}) runs after a permission gate (#${firstPermissionIndex})`);
+      findings.misordered.push(`${label}: requireFeature (#${gateIndex}) runs after a permission gate (#${firstPermissionIndex})`);
     }
   }
-  for (const list of [unresolved, ungated, misordered, leaked]) list.sort();
+  for (const list of [findings.unresolved, findings.ungated, findings.misordered, findings.leaked]) list.sort();
+  return findings;
+}
+
+let app: Hono;
+let findings: Findings;
+let untracked: string[] = [];
+
+beforeAll(async () => {
+  const composed = await composeIndexApp();
+  app = composed.app;
+  // index.ts answers an unmatched path with this handler (asserted below).
+  app.notFound(notFoundResponse);
+  untracked = app.routes
+    .map((route, i) => ({ route, i }))
+    .filter(({ route }) => !registrationTag(route))
+    .map(({ route, i }) => `${route.method} ${route.path} (${composed.routeMounts[i]?.expression ?? '?'})`);
+  findings = analyse(app, MANIFESTS, (index) => composed.routeMounts[index]?.expression ?? '?');
 }, 300_000); // Cold imports of every route module traverse the whole service graph.
 
 describe('feature maturity route ownership contract', () => {
@@ -197,35 +256,53 @@ describe('feature maturity route ownership contract', () => {
     expect(indexCallsChargingMount).toBe(true);
     expect(indexMounts).toHaveLength(indexRouteCallCount + chargingMounts.length);
     // Guards against a vacuous pass if discovery or composition breaks.
-    expect(registrationCount).toBeGreaterThan(1000);
+    expect(findings.registrationKeys.length).toBeGreaterThan(1000);
+  });
+
+  it('knows the registration call behind every route entry', () => {
+    expect(registrationTrackingActive()).toBe(true);
+    expect(
+      untracked,
+      'these entries were not added through a tracked Hono (a basePath() clone, or another copy of hono): '
+        + 'the walk cannot tell a .use() from an .all() or split repeated registrations for them',
+    ).toEqual([]);
+  });
+
+  it('checks terminal .all() handlers as routes', () => {
+    // index.ts mounts routers with `.all()` endpoints (oauth, trust page, tunnel); the walk must see them,
+    // and must not mistake the hundreds of `.use()` entries (also method ALL) for routes.
+    const allKeys = findings.registrationKeys.filter((key) => key.startsWith('ALL '));
+    expect(allKeys).toContain('ALL /api/v1/tunnel-http/:tunnelId/*');
+    expect(allKeys).toContain('ALL /oauth/*');
+    expect(allKeys.length).toBeLessThan(app.routes.filter((route) => route.method === 'ALL').length / 4);
   });
 
   it('resolves the handler chain of every route', () => {
-    expect(unresolved, 'extend SAMPLE_SEGMENTS so a sample path reaches these routes').toEqual([]);
+    expect(findings.unresolved, 'extend SAMPLE_SEGMENTS so a sample path reaches these routes').toEqual([]);
   });
 
   it('keeps asset_circuits enforced (meta)', () => {
     expect(HIDDEN_FEATURE_OWNERSHIP.asset_circuits.enforced).toBe(true);
     // 8 circuit routes, the device and discovered-asset sub-resources, and the topology
     // interface WAN role.
-    expect((ownedByKey.get('asset_circuits') ?? []).length).toBeGreaterThanOrEqual(11);
+    expect((findings.ownedByKey.get('asset_circuits') ?? []).length).toBeGreaterThanOrEqual(11);
   });
 
   it('gates every route an enforced feature owns', () => {
     expect(
-      ungated,
+      findings.ungated,
       'these routes sit under an enforced feature\'s apiRoutes but run no requireFeature(key) for it: '
         + 'add requireFeature(key) inline on each route (after authentication, before any permission gate)',
     ).toEqual([]);
   });
 
   it('runs each gate after authentication and before permission checks', () => {
-    expect(misordered).toEqual([]);
+    expect(findings.misordered).toEqual([]);
   });
 
   it('never runs a feature gate on a route the feature does not own', () => {
     expect(
-      leaked,
+      findings.leaked,
       'a requireFeature gate reaches routes outside its manifest\'s apiRoutes: attach it inline per route, '
         + 'never with use(\'*\') on a router that shares its mount prefix, or add the path to the manifest',
     ).toEqual([]);
@@ -234,7 +311,7 @@ describe('feature maturity route ownership contract', () => {
   it('matches every apiRoutes entry to at least one mounted route', () => {
     const stale = MANIFESTS.flatMap((manifest) =>
       manifest.apiRoutes
-        .filter((entry) => !registrationPaths.some((path) => underEntry(normaliseRoutePath(path), entry)))
+        .filter((entry) => !findings.registrationPaths.some((path) => underEntry(normaliseRoutePath(path), entry)))
         .map((entry) => `${manifest.key}: ${entry}`),
     );
     expect(stale, 'these apiRoutes entries match no mounted route: fix or remove them').toEqual([]);
@@ -243,29 +320,37 @@ describe('feature maturity route ownership contract', () => {
 
 /**
  * One read and one write request per enforced key, sent through the composed
- * app. `reached` reports whether the route's final handler ran.
+ * app. `reached` reports whether the route's final handler ran. `missing` is a
+ * sibling path under the same mount that no route matches (checked below).
  */
 interface ProbeRequest {
   method: string;
   path: string;
+  missing: string;
   body?: unknown;
   reached: () => boolean;
 }
 
 const PROBES: Partial<Record<HiddenFeatureKey, { read: ProbeRequest; write: ProbeRequest }>> = {
   asset_circuits: {
-    read: { method: 'GET', path: '/api/v1/circuits', reached: () => probe.listCircuitDtos.mock.calls.length > 0 },
+    read: {
+      method: 'GET',
+      path: '/api/v1/circuits',
+      missing: '/api/v1/circuits/__no_such_route__/probe',
+      reached: () => probe.listCircuitDtos.mock.calls.length > 0,
+    },
     write: {
       method: 'POST',
       path: '/api/v1/circuits',
+      missing: '/api/v1/circuits/__no_such_route__/probe',
       body: { providerName: 'Probe Telecom', cid: 'PROBE-1' },
       reached: () => probe.createCircuit.mock.calls.length > 0,
     },
   },
 };
 
-async function send(request: ProbeRequest): Promise<{ status: number; body: unknown }> {
-  const response = await app.request(request.path, {
+async function send(request: ProbeRequest, path = request.path): Promise<{ status: number; body: unknown }> {
+  const response = await app.request(path, {
     method: request.method,
     headers: request.body === undefined ? undefined : { 'content-type': 'application/json' },
     body: request.body === undefined ? undefined : JSON.stringify(request.body),
@@ -280,10 +365,23 @@ async function send(request: ProbeRequest): Promise<{ status: number; body: unkn
   return { status: response.status, body };
 }
 
+/** The response with an echoed request path (the not-found body's `path`) written as a placeholder. */
+function withoutPath(response: { status: number; body: unknown }, path: string) {
+  const { body } = response;
+  if (body && typeof body === 'object' && (body as { path?: unknown }).path === path) {
+    return { status: response.status, body: { ...body, path: '<request path>' } };
+  }
+  return response;
+}
+
 describe('feature maturity route behaviour', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.clearAllMocks();
+  });
+
+  it('registers the same not-found handler as index.ts', () => {
+    expect(indexSource).toMatch(/\bapp\.notFound\(notFoundResponse\);/);
   });
 
   it('has a probe for every enforced feature', () => {
@@ -295,18 +393,88 @@ describe('feature maturity route behaviour', () => {
     return probes ? [probes.read, probes.write].map((request) => ({ key: manifest.key, request })) : [];
   });
 
-  it.each(cases)('$key: $request.method $request.path is 404 while hidden', async ({ request }) => {
+  it.each(cases)('$key: $request.method $request.missing matches no route', ({ request }) => {
+    const [matches] = app.router.match(request.method, request.missing) as unknown as [[[unknown, RouterRoute], unknown][]];
+    const endpoints = matches.filter(([[, route]]) => findings.endpoints.has(route)).map(([[, route]]) => `${route.method} ${route.path}`);
+    expect(endpoints, 'pick a missing path no registration answers').toEqual([]);
+  });
+
+  it.each(cases)('$key: $request.method $request.path answers like a missing route while hidden', async ({ request }) => {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
-    const { status, body } = await send(request);
-    expect(status).toBe(404);
-    expect(body).toEqual({ error: 'Not found' });
+    const hidden = await send(request);
+    const missing = await send(request, request.missing);
+    expect(missing.status).toBe(404);
+    expect(withoutPath(hidden, request.path)).toEqual(withoutPath(missing, request.missing));
     expect(request.reached(), 'the route handler ran while the feature was hidden').toBe(false);
   });
 
   it.each(cases)('$key: $request.method $request.path reaches its handler while previewed', async ({ key, request }) => {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', key);
-    const { status, body } = await send(request);
-    expect({ status, body }).not.toEqual({ status: 404, body: { error: 'Not found' } });
-    expect(request.reached(), `${request.method} ${request.path} answered ${status} without reaching its handler`).toBe(true);
+    const previewed = await send(request);
+    const missing = await send(request, request.missing);
+    expect(withoutPath(previewed, request.path)).not.toEqual(withoutPath(missing, request.missing));
+    expect(request.reached(), `${request.method} ${request.path} answered ${previewed.status} without reaching its handler`).toBe(true);
+  });
+});
+
+/** The analysis above, run on a tiny app whose `/fixture/x` paths belong to an enforced asset_circuits. */
+describe('route walk fixtures', () => {
+  const FIXTURE_MANIFESTS: HiddenFeatureOwnership[] = [
+    { ...HIDDEN_FEATURE_OWNERSHIP.asset_circuits, enforced: true, apiRoutes: ['/fixture/x'] },
+  ];
+  const ok = (c: Context) => c.json({ ok: true });
+  const ok2 = (c: Context) => c.json({ ok: 2 });
+  const passThrough: MiddlewareHandler = async (_c, next) => next();
+
+  function fixture(build: (target: Hono) => void): Findings {
+    const target = new Hono();
+    build(target);
+    return analyse(target, FIXTURE_MANIFESTS, () => 'fixture');
+  }
+
+  it('flags a terminal .all() handler under an owned prefix that runs no gate', () => {
+    const result = fixture((target) => {
+      target.all('/fixture/x/*', ok);
+    });
+    expect(result.ungated).toEqual(['ALL /fixture/x/* (fixture)']);
+    expect(result.registrationKeys).toEqual(['ALL /fixture/x/*']);
+  });
+
+  it('passes a gated .all() handler, and never treats .use() middleware as a route', () => {
+    const result = fixture((target) => {
+      target.use('/fixture/x/*', passThrough);
+      target.all('/fixture/x/*', requireFeature('asset_circuits'), ok);
+      target.use('/fixture/x', passThrough);
+      target.get('/fixture/x', requireFeature('asset_circuits'), ok);
+    });
+    expect(result.registrationKeys).toEqual(['ALL /fixture/x/*', 'GET /fixture/x']);
+    expect(result.unresolved).toEqual([]);
+    expect(result.ungated).toEqual([]);
+  });
+
+  it('flags an ungated second registration of a gated method and path', () => {
+    const result = fixture((target) => {
+      target.get('/fixture/x', requireFeature('asset_circuits'), ok);
+      target.get('/fixture/x', ok2);
+    });
+    expect(result.ungated).toEqual(['GET /fixture/x (fixture)']);
+    expect(result.registrationKeys).toEqual(['GET /fixture/x', 'GET /fixture/x']);
+  });
+
+  it('does not credit a route with the gate of an .all() endpoint on the same path', () => {
+    const result = fixture((target) => {
+      target.all('/fixture/x', requireFeature('asset_circuits'), ok);
+      target.get('/fixture/x', ok2);
+    });
+    expect(result.ungated).toEqual(['GET /fixture/x (fixture)']);
+  });
+
+  it('passes one gated registration per method and path', () => {
+    const result = fixture((target) => {
+      target.get('/fixture/x', requireFeature('asset_circuits'), ok);
+      target.post('/fixture/x', requireFeature('asset_circuits'), ok);
+    });
+    expect(result.registrationKeys).toEqual(['GET /fixture/x', 'POST /fixture/x']);
+    expect(result.ungated).toEqual([]);
   });
 });

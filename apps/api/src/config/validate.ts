@@ -3123,6 +3123,15 @@ interface ConfigWarning {
   message: string;
 }
 
+const MAX_LOGGED_PREVIEW_TOKENS = 5;
+const MAX_LOGGED_PREVIEW_TOKEN_CHARS = 32;
+
+/** A BREEZE_PREVIEW_FEATURES token made safe for a boot log line. */
+function loggablePreviewToken(token: string): string {
+  const clean = token.replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
+  return clean.length > MAX_LOGGED_PREVIEW_TOKEN_CHARS ? `${clean.slice(0, MAX_LOGGED_PREVIEW_TOKEN_CHARS)}…` : clean;
+}
+
 function collectWarnings(env: Record<string, string | undefined>): ConfigWarning[] {
   const warnings: ConfigWarning[] = [];
   const nodeEnv = env.NODE_ENV ?? 'development';
@@ -3140,9 +3149,13 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
       });
     }
     if (preview.ignored.length > 0) {
+      // The tokens are operator input that could be anything (a pasted secret): strip control
+      // characters, truncate each, and cap how many are listed.
+      const shown = preview.ignored.slice(0, MAX_LOGGED_PREVIEW_TOKENS).map(loggablePreviewToken);
+      const more = preview.ignored.length - shown.length;
       warnings.push({
         key: 'BREEZE_PREVIEW_FEATURES',
-        message: `BREEZE_PREVIEW_FEATURES ignored unknown or non-hidden keys: ${preview.ignored.join(', ')}.`,
+        message: `BREEZE_PREVIEW_FEATURES ignored unknown or non-hidden keys: ${shown.join(', ')}${more > 0 ? ` (${more} more)` : ''}.`,
       });
     }
   }

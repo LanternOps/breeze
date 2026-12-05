@@ -2,15 +2,18 @@
  * Feature maturity registry: background work owned by a hidden feature must not run.
  *
  * Workers stay registered (the readiness manifest counts their consumers, so dropping a
- * registration would mark the process not ready). Instead each owned worker or event subscriber
- * module checks the feature itself, first thing: `isFeatureVisible('<key>')` (return early) or
- * `assertFeatureVisible('<key>')` (throw).
+ * registration would mark the process not ready). Instead each owned processor checks the
+ * feature itself, as its first statement: `if (!isFeatureVisible('<key>')) return …` or
+ * `assertFeatureVisible('<key>')` (throw), so jobs already queued when it is hidden do nothing.
  *
  * Enumerates outward from the real registries (WORKER_REGISTRY, EVENT_SUBSCRIBER_IDS) against
  * each hidden key's ownership manifest (`@breeze/shared/featureOwnership`):
  * - structural, every manifest: declared names exist, declared modules exist;
  * - outward, enforced manifests: every registered worker matching `workerPattern` is declared;
- * - gated, enforced manifests: every declared module calls the predicate with its key.
+ * - gated, enforced manifests: every BullMQ processor in a declared worker module starts with the
+ *   check, read from the TypeScript AST (comments and inverted conditions do not count); a
+ *   declared subscriber module has a function that starts with it. Limits are documented on
+ *   the checkers below.
  *
  * Behavioural processor tests (work actually skipped) belong to the change that enforces a key.
  */
@@ -18,6 +21,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import ts from 'typescript';
 import { HIDDEN_FEATURE_OWNERSHIP, type HiddenFeatureOwnership } from '@breeze/shared/featureOwnership';
 import { WORKER_REGISTRY } from './workerRegistry';
 import { EVENT_SUBSCRIBER_IDS } from './eventSubscriberIds';
@@ -41,10 +45,6 @@ const realRegistries: Registries = {
   readModule: (repoPath) => readFileSync(resolve(REPO_ROOT, repoPath), 'utf8'),
 };
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /** Structural problems: declared entries that do not resolve to anything real. */
 function structuralViolations(manifest: HiddenFeatureOwnership, reg: Registries): string[] {
   const out: string[] = [];
@@ -59,7 +59,96 @@ function structuralViolations(manifest: HiddenFeatureOwnership, reg: Registries)
   return out;
 }
 
-/** Gating problems, enforced manifests only: unclaimed matching workers, modules without the check. */
+/** `if (!isFeatureVisible('<key>')) return …;` or `assertFeatureVisible('<key>');` */
+function isGuardStatement(stmt: ts.Statement, key: string): boolean {
+  const isKeyCall = (expr: ts.Expression, fn: string): boolean =>
+    ts.isCallExpression(expr)
+    && ts.isIdentifier(expr.expression) && expr.expression.text === fn
+    && expr.arguments.length === 1
+    && ts.isStringLiteralLike(expr.arguments[0]!) && (expr.arguments[0] as ts.StringLiteralLike).text === key;
+  if (ts.isExpressionStatement(stmt)) return isKeyCall(stmt.expression, 'assertFeatureVisible');
+  if (!ts.isIfStatement(stmt)) return false;
+  const cond = stmt.expression;
+  if (!(ts.isPrefixUnaryExpression(cond) && cond.operator === ts.SyntaxKind.ExclamationToken)) return false;
+  if (!isKeyCall(cond.operand, 'isFeatureVisible')) return false;
+  const then = stmt.thenStatement;
+  return ts.isReturnStatement(then) || (ts.isBlock(then) && then.statements.some(ts.isReturnStatement));
+}
+
+type FunctionLike = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration;
+
+/** True when the function's body is a block whose FIRST statement is the guard. */
+function startsWithGuard(fn: FunctionLike, key: string): boolean {
+  const body = fn.body;
+  return !!body && ts.isBlock(body) && body.statements.length > 0 && isGuardStatement(body.statements[0]!, key);
+}
+
+/** Same-module function a processor identifier names: a function declaration or a const arrow/function. */
+function resolveLocalFunction(source: ts.SourceFile, name: string): FunctionLike | undefined {
+  let found: FunctionLike | undefined;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (ts.isFunctionDeclaration(node) && node.name?.text === name) found = node;
+    else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name && node.initializer
+      && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) found = node.initializer;
+    else ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/**
+ * Structural, bounded check of a worker module's PROCESSING path: every `new Worker(name,
+ * processor, …)` processor (inline, or a function declared in the same module) must start with
+ * the guard, so jobs already queued when the feature is hidden do nothing, before any side effect.
+ *
+ * What it cannot see: a processor built by a helper in another module, a `Worker` imported under
+ * another name, or what the processor does after the guard (the guard being first is what makes
+ * that safe). A worker built another way fails with "no processor found" and must be
+ * restructured or covered by the owning change's behavioural test.
+ */
+function workerModuleViolation(sourceText: string, module: string, key: string): string | undefined {
+  const source = ts.createSourceFile(module, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const processors: (FunctionLike | undefined)[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'Worker'
+      && node.arguments && node.arguments.length >= 2) {
+      const arg = node.arguments[1]!;
+      if (ts.isArrowFunction(arg) || ts.isFunctionExpression(arg)) processors.push(arg);
+      else if (ts.isIdentifier(arg)) processors.push(resolveLocalFunction(source, arg.text));
+      else processors.push(undefined);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  if (processors.length === 0) return `${key}: ${module}: no new Worker(…) processor found to check`;
+  if (processors.some((fn) => !fn || !startsWithGuard(fn, key))) {
+    return `${key}: ${module}: a BullMQ processor does not start with if (!isFeatureVisible('${key}')) return … or assertFeatureVisible('${key}')`;
+  }
+  return undefined;
+}
+
+/**
+ * An event subscriber's manifest names its handler module, not the handler. Bounded rule: some
+ * function in the module starts with the guard. It cannot prove that function is the one
+ * registered in services/eventSubscribers.ts; the owning change's behavioural test does.
+ */
+function subscriberModuleViolation(sourceText: string, module: string, key: string): string | undefined {
+  const source = ts.createSourceFile(module, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  let guarded = false;
+  const visit = (node: ts.Node): void => {
+    if (guarded) return;
+    if ((ts.isFunctionDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && startsWithGuard(node, key)) {
+      guarded = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return guarded ? undefined : `${key}: ${module}: no function starts with if (!isFeatureVisible('${key}')) return … or assertFeatureVisible('${key}')`;
+}
+
+/** Gating problems, enforced manifests only: unclaimed matching workers, unguarded processing paths. */
 function gatingViolations(manifest: HiddenFeatureOwnership, reg: Registries): string[] {
   const out: string[] = [];
   const declared = new Set(manifest.workers.map((w) => w.name));
@@ -70,13 +159,15 @@ function gatingViolations(manifest: HiddenFeatureOwnership, reg: Registries): st
       }
     }
   }
-  const check = new RegExp(`\\b(?:isFeatureVisible|assertFeatureVisible)\\(\\s*['"]${escapeRegExp(manifest.key)}['"]\\s*\\)`);
-  const modules = [...manifest.workers.map((w) => w.module), ...manifest.eventSubscribers.map((s) => s.module)];
-  for (const module of new Set(modules)) {
+  for (const module of new Set(manifest.workers.map((w) => w.module))) {
     if (!reg.moduleExists(module)) continue; // reported by structuralViolations
-    if (!check.test(reg.readModule(module))) {
-      out.push(`${manifest.key}: ${module} never calls isFeatureVisible('${manifest.key}') or assertFeatureVisible('${manifest.key}')`);
-    }
+    const problem = workerModuleViolation(reg.readModule(module), module, manifest.key);
+    if (problem) out.push(problem);
+  }
+  for (const module of new Set(manifest.eventSubscribers.map((s) => s.module))) {
+    if (!reg.moduleExists(module)) continue;
+    const problem = subscriberModuleViolation(reg.readModule(module), module, manifest.key);
+    if (problem) out.push(problem);
   }
   return out;
 }
@@ -103,16 +194,35 @@ describe('hidden-feature workers and event subscribers (feature maturity registr
 // Proves the checks above can fail: no enforced key owns a worker yet, so they would pass
 // vacuously without these fixtures.
 describe('checker fixtures', () => {
+  const GUARD = "if (!isFeatureVisible('c2c_backup')) return { skipped: 'feature_hidden' as const };";
+  const SOURCES: Readonly<Record<string, string>> = {
+    // Inline processor, guard first.
+    'apps/api/src/jobs/gated.ts': `new Worker('q', async (job) => {\n  ${GUARD}\n  await doWork(job);\n});`,
+    // Named processor declared in the module, assert form.
+    'apps/api/src/jobs/asserted.ts': "async function processJob(job) {\n  assertFeatureVisible( 'c2c_backup' );\n  await doWork(job);\n}\nexport function start() { return new Worker('q', processJob, {}); }",
+    // Arrow const processor.
+    'apps/api/src/jobs/arrowConst.ts': `const processor = async (job) => {\n  ${GUARD}\n  return doWork(job);\n};\nworker = new Worker('q', processor);`,
+    'apps/api/src/jobs/ungated.ts': "new Worker('q', async (job) => { return doWork(job); });",
+    'apps/api/src/jobs/wrongKey.ts': "new Worker('q', async (job) => { if (!isFeatureVisible('device_compare')) return; await doWork(job); });",
+    // Guarded only where work is enqueued: jobs already queued still run.
+    'apps/api/src/jobs/enqueueOnly.ts': `export function enqueue() { assertFeatureVisible('c2c_backup'); return queue.add('x', {}); }\nnew Worker('q', async (job) => { await doWork(job); });`,
+    // Guard after a side effect.
+    'apps/api/src/jobs/guardLate.ts': `new Worker('q', async (job) => {\n  await db.insert(rows).values(job.data);\n  ${GUARD}\n});`,
+    // The call text only in a comment, and an inverted condition.
+    'apps/api/src/jobs/commentOnly.ts': "// isFeatureVisible('c2c_backup')\nnew Worker('q', async (job) => { await doWork(job); });",
+    'apps/api/src/jobs/inverted.ts': "new Worker('q', async (job) => { if (isFeatureVisible('c2c_backup')) return; await doWork(job); });",
+    // Expression-bodied processor: delegates before any check.
+    'apps/api/src/jobs/delegates.ts': "new Worker('q', (job) => processJob(job));",
+    'apps/api/src/jobs/noWorker.ts': `export async function run() {\n  ${GUARD}\n}`,
+    // Event subscriber handler modules.
+    'apps/api/src/services/subscriberGated.ts': `export async function handleThing(event) {\n  ${GUARD}\n  await notify(event);\n}`,
+    'apps/api/src/services/subscriberUngated.ts': 'export async function handleThing(event) { await notify(event); }',
+  };
   const fixtureRegistries: Registries = {
     workerNames: ['cloudThingSyncWorker', 'cloudThingRetention', 'unrelatedWorker'],
     subscriberIds: ['cloud-thing-events'],
     moduleExists: (p) => p !== 'apps/api/src/jobs/missing.ts',
-    readModule: (p) => ({
-      'apps/api/src/jobs/gated.ts': "export async function process() {\n  if (!isFeatureVisible('c2c_backup')) return { skipped: 'feature_hidden' as const };\n}",
-      'apps/api/src/jobs/asserted.ts': "export function enqueue() { assertFeatureVisible( 'c2c_backup' ); }",
-      'apps/api/src/jobs/ungated.ts': 'export async function process() { return doWork(); }',
-      'apps/api/src/jobs/wrongKey.ts': "if (!isFeatureVisible('device_compare')) return;",
-    })[p] ?? '',
+    readModule: (p) => SOURCES[p] ?? '',
   };
 
   const base: HiddenFeatureOwnership = {
@@ -120,32 +230,42 @@ describe('checker fixtures', () => {
     apiRoutes: [], webPaths: [], webComponents: [], aiTools: [],
     workers: [], eventSubscribers: [], promptPhrases: [],
   };
+  const withWorker = (module: string): HiddenFeatureOwnership => ({ ...base, workers: [{ name: 'cloudThingSyncWorker', module }] });
 
-  it('accepts modules that call either predicate with the key', () => {
-    const manifest: HiddenFeatureOwnership = {
-      ...base,
-      workerPattern: /^cloudThing/,
-      workers: [
-        { name: 'cloudThingSyncWorker', module: 'apps/api/src/jobs/gated.ts' },
-        { name: 'cloudThingRetention', module: 'apps/api/src/jobs/asserted.ts' },
-      ],
-      eventSubscribers: [{ id: 'cloud-thing-events', module: 'apps/api/src/jobs/gated.ts' }],
-    };
+  it.each(['gated', 'asserted', 'arrowConst'])('accepts a processor whose first statement is the check (%s)', (name) => {
+    const manifest = withWorker(`apps/api/src/jobs/${name}.ts`);
     expect(structuralViolations(manifest, fixtureRegistries)).toEqual([]);
     expect(gatingViolations(manifest, fixtureRegistries)).toEqual([]);
   });
 
-  it('flags a module that never checks the feature, or checks another key', () => {
-    const manifest: HiddenFeatureOwnership = {
-      ...base,
-      workers: [
-        { name: 'cloudThingSyncWorker', module: 'apps/api/src/jobs/ungated.ts' },
-        { name: 'cloudThingRetention', module: 'apps/api/src/jobs/wrongKey.ts' },
-      ],
-    };
-    expect(gatingViolations(manifest, fixtureRegistries)).toEqual([
-      "c2c_backup: apps/api/src/jobs/ungated.ts never calls isFeatureVisible('c2c_backup') or assertFeatureVisible('c2c_backup')",
-      "c2c_backup: apps/api/src/jobs/wrongKey.ts never calls isFeatureVisible('c2c_backup') or assertFeatureVisible('c2c_backup')",
+  it.each([
+    ['ungated', 'never checks the feature'],
+    ['wrongKey', 'checks another key'],
+    ['enqueueOnly', 'checks only where work is enqueued'],
+    ['guardLate', 'checks after a side effect'],
+    ['commentOnly', 'mentions the check only in a comment'],
+    ['inverted', 'inverts the check'],
+    ['delegates', 'delegates before any check'],
+  ])('flags a processor that %s (%s)', (name) => {
+    const module = `apps/api/src/jobs/${name}.ts`;
+    expect(gatingViolations(withWorker(module), fixtureRegistries)).toEqual([
+      `c2c_backup: ${module}: a BullMQ processor does not start with if (!isFeatureVisible('c2c_backup')) return … or assertFeatureVisible('c2c_backup')`,
+    ]);
+  });
+
+  it('flags a declared worker module with no BullMQ processor', () => {
+    const module = 'apps/api/src/jobs/noWorker.ts';
+    expect(gatingViolations(withWorker(module), fixtureRegistries)).toEqual([
+      `c2c_backup: ${module}: no new Worker(…) processor found to check`,
+    ]);
+  });
+
+  it('accepts a subscriber module with a function that starts with the check, flags one without', () => {
+    const gated = { ...base, eventSubscribers: [{ id: 'cloud-thing-events', module: 'apps/api/src/services/subscriberGated.ts' }] };
+    const ungated = { ...base, eventSubscribers: [{ id: 'cloud-thing-events', module: 'apps/api/src/services/subscriberUngated.ts' }] };
+    expect(gatingViolations(gated, fixtureRegistries)).toEqual([]);
+    expect(gatingViolations(ungated, fixtureRegistries)).toEqual([
+      "c2c_backup: apps/api/src/services/subscriberUngated.ts: no function starts with if (!isFeatureVisible('c2c_backup')) return … or assertFeatureVisible('c2c_backup')",
     ]);
   });
 

@@ -98,7 +98,7 @@ import {
   SECRET_UNAVAILABLE_TEXT,
   type SecretToolResult,
 } from './actionIntents/secretBearingTools';
-import { isToolMaturityHidden, toolMaturityGateKey } from './aiToolEnvGates';
+import { isToolMaturityHidden, toolMaturityFeature, toolMaturityGateKey } from './aiToolEnvGates';
 
 /**
  * Shown when a secret-bearing tool call is refused BEFORE execution because
@@ -1478,6 +1478,17 @@ function makeSessionAwareHandler(
     return runOutsideDbContext(async (): Promise<SdkToolResult> => {
     const startTime = Date.now();
 
+    // Feature maturity registry: session-aware tools never pass through executeTool, so a hidden
+    // feature's tool is refused here, before the approval gate and the provider call, exactly
+    // like an unknown tool.
+    if (isToolMaturityHidden(toolName)) {
+      console.warn(`[featureMaturity] refused ${toolName}: ${toolMaturityFeature(toolName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`);
+      return {
+        content: [{ type: 'text' as const, text: JSON.stringify({ error: `Unknown tool: ${toolName}` }) }],
+        isError: true,
+      };
+    }
+
     // Resolve the active session up front. The no_active_session guard precedes
     // enforcement — there is no tenant/session to gate against if it's absent.
     const session = getActiveSession?.();
@@ -1811,9 +1822,10 @@ type ProposeActionPlanArgs = {
  * is approved. Returns the tool result; the handler records it.
  */
 async function proposeActionPlan(session: ActiveSession, args: ProposeActionPlanArgs): Promise<SdkToolResult> {
-  // Validate all step tool names exist
+  // Validate all step tool names exist. A hidden feature's tool (feature maturity registry)
+  // reads as unknown, so a plan cannot name it or learn that it exists.
   for (const step of args.steps) {
-    if (!TOOL_TIERS[step.toolName]) {
+    if (!TOOL_TIERS[step.toolName] || isToolMaturityHidden(step.toolName)) {
       return {
         content: [{ type: 'text' as const, text: JSON.stringify({ error: `Unknown tool in plan: ${step.toolName}` }) }],
         isError: true,

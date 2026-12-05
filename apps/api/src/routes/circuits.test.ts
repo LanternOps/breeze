@@ -68,6 +68,13 @@ vi.mock('../services/circuits', async () => ({
 
 import { db } from '../db';
 import { circuitRoutes } from './circuits';
+import { notFoundResponse } from '../middleware/notFoundResponse';
+
+/** What the app answers for a request to `path` that no route matches (index.ts `app.notFound`). */
+async function missingRoute(path: string): Promise<{ status: number; body: unknown }> {
+  const res = await new Hono().notFound(notFoundResponse).request(path);
+  return { status: res.status, body: await res.json() };
+}
 
 const app = new Hono();
 app.route('/circuits', circuitRoutes);
@@ -125,21 +132,21 @@ afterEach(() => {
 });
 
 describe('asset_circuits feature gate', () => {
-  it('answers GET /circuits with 404 Not found and never lists when the feature is hidden', async () => {
+  it('answers GET /circuits exactly like a missing route and never lists when the feature is hidden', async () => {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
     m.listCircuitDtos.mockResolvedValue({ items: [circuit(SITE_A)], nextCursor: null });
     const res = await app.request('/circuits');
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'Not found' });
+    expect({ status: res.status, body: await res.json() }).toEqual(await missingRoute('/circuits'));
     expect(m.listCircuitDtos).not.toHaveBeenCalled();
   });
 
-  it('answers POST /circuits with 404 Not found and never creates when the feature is hidden', async () => {
+  it('answers POST /circuits exactly like a missing route and never creates when the feature is hidden', async () => {
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
     m.createCircuit.mockResolvedValue(circuit(null));
     const res = await app.request('/circuits', { method: 'POST', headers: json, body: JSON.stringify({ providerName: 'Acme', cid: 'CID-1' }) });
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'Not found' });
+    expect({ status: res.status, body: await res.json() }).toEqual(await missingRoute('/circuits'));
     expect(m.createCircuit).not.toHaveBeenCalled();
   });
 });

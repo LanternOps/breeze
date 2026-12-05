@@ -704,6 +704,7 @@ apps/api/src/services/wisp/threadPostKinds.contract.test.ts
 apps/api/src/services/wispMetrics.test.ts
 apps/api/src/services/workerClusterCacheAudit.contract.test.ts
 apps/api/src/services/workerEntrypointClosure.contract.test.ts
+apps/api/src/services/workerRegistry.featureMaturity.contract.test.ts
 apps/api/src/services/workspace/workspaceLaunchTool.registration.test.ts
 apps/api/src/services/yaraBuiltinPack.test.ts
 apps/api/src/services/yaraSampleMatch.test.ts

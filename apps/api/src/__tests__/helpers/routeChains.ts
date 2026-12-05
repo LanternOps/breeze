@@ -8,6 +8,7 @@
  */
 import { Hono } from 'hono';
 import { indexMounts, loadMountedRouter, type IndexMount } from './indexMounts';
+import { registrationTag } from './routeRegistrationTracking';
 
 // Hono wraps a sub-app's handlers when that sub-app has its own onError and
 // keeps the original under this key (hono/utils/constants COMPOSED_HANDLER).
@@ -30,7 +31,7 @@ export function unwrap(handler: Handler): Handler {
 
 /**
  * One `.get(path, a, b, handler)` call registers one route entry per handler,
- * consecutively. A registration groups them back together.
+ * consecutively. A registration groups them back together: one per call.
  */
 export interface Registration {
   key: string;
@@ -42,39 +43,78 @@ export interface Registration {
   firstIndex: number;
 }
 
-/** Group consecutive entries of one `.method(path, ...)` call; `include` filters by method. */
+/**
+ * Group the entries of each endpoint registration call; `include` filters by method.
+ *
+ * With registration tracking in effect (`routeRegistrationTracking.ts`) the groups
+ * are exact:
+ *   - each `.get()`/`.post()`/.../`.all()`/`.on()` call is its own registration, so a
+ *     second `.get('/x', h2)` after `.get('/x', gate, h1)` is checked on its own and
+ *     is not credited with the first call's gate;
+ *   - a terminal `.all(path, ...)` handler is an endpoint (method ALL) and is checked
+ *     like any other route;
+ *   - `.use()` entries (also method ALL in Hono) are middleware, never registrations.
+ * An untracked entry falls back to grouping adjacent entries with the same method and
+ * path, and to treating every ALL entry as middleware; the contract test asserts that
+ * no entry is untracked.
+ */
 export function groupRegistrations(
   routes: RouterRoute[],
-  include: (method: string) => boolean = (method) => method !== 'ALL',
+  include: (method: string) => boolean = () => true,
 ): Registration[] {
   const out: Registration[] = [];
+  let open: Registration | undefined;
+  const close = () => {
+    if (!open) return;
+    const tag = registrationTag(open.last);
+    if (tag ? tag.kind === 'route' : open.method !== 'ALL') out.push(open);
+    open = undefined;
+  };
   routes.forEach((route, i) => {
-    if (!include(route.method)) return;
-    const previous = routes[i - 1];
-    const current = out.at(-1);
-    if (current && previous === current.last && previous.method === route.method && previous.path === route.path) {
-      current.entries.add(route);
-      current.last = route;
-    } else {
-      out.push({
-        key: `${route.method} ${route.path}`,
-        method: route.method,
-        path: route.path,
-        entries: new Set([route]),
-        last: route,
-        firstIndex: i,
-      });
+    if (!include(route.method)) {
+      close();
+      return;
     }
+    const previous = routes[i - 1];
+    const tag = registrationTag(route);
+    const previousTag = previous ? registrationTag(previous) : undefined;
+    const sameCall = tag && previousTag ? tag.call === previousTag.call : !tag && !previousTag;
+    if (open && previous === open.last && previous.method === route.method && previous.path === route.path && sameCall) {
+      open.entries.add(route);
+      open.last = route;
+      return;
+    }
+    close();
+    open = {
+      key: `${route.method} ${route.path}`,
+      method: route.method,
+      path: route.path,
+      entries: new Set([route]),
+      last: route,
+      firstIndex: i,
+    };
   });
+  close();
   return out;
 }
 
 /**
- * Handlers that run before the endpoint responds: middleware (`.use()`, i.e.
- * ALL entries) matching the path, plus the registration's own handlers —
- * never another endpoint's handlers, so a handler on a different route that
- * happens to match the sample path is not credited. Null if no sample path
- * reaches the endpoint.
+ * True for an entry that runs as middleware on every request it matches: a `.use()`
+ * entry, or an untracked ALL entry. An entry of an `.all()` call is an endpoint's,
+ * not shared middleware.
+ */
+function isSharedMiddleware(route: RouterRoute): boolean {
+  if (route.method !== 'ALL') return false;
+  const tag = registrationTag(route);
+  return !tag || tag.kind === 'use';
+}
+
+/**
+ * Handlers that run before the endpoint responds: middleware (`.use()` entries)
+ * matching the path, plus the registration's own handlers — never another
+ * registration's handlers (another `.get()` or `.all()` call on the same path
+ * included), so a handler of a different registration that happens to match the
+ * sample path is not credited. Null if no sample path reaches the endpoint.
  */
 export function resolveChain(app: Hono, registration: Pick<Registration, 'entries' | 'last'>): Handler[] | null {
   const endpoint = registration.last;
@@ -85,7 +125,7 @@ export function resolveChain(app: Hono, registration: Pick<Registration, 'entrie
     if (index < 0) continue;
     return matches
       .slice(0, index + 1)
-      .filter(([[, route]]) => route.method === 'ALL' || registration.entries.has(route))
+      .filter(([[, route]]) => isSharedMiddleware(route) || registration.entries.has(route))
       .map(([[handler]]) => handler);
   }
   return null;

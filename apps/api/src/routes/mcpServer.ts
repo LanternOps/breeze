@@ -2454,9 +2454,11 @@ async function handleToolsCall(
     );
   }
 
-  // Deployment kill switch (e.g. FLOWS_ENABLED): answered exactly like an
-  // unknown tool, before the domain gate, so it is not an existence oracle.
-  if (isToolEnvGatedOff(toolName)) return jsonRpcError(id, -32602, `Unknown tool: ${toolName}`);
+  // Deployment kill switch (e.g. FLOWS_ENABLED) or a hidden feature's tool (feature maturity
+  // registry): answered exactly like an unknown tool, before the domain gate, so it is not an
+  // existence oracle. Echo the submitted name: naming the canonical tool of an alias would
+  // confirm that the gated tool exists.
+  if (isToolEnvGatedOff(toolName)) return jsonRpcError(id, -32602, `Unknown tool: ${requestedToolName}`);
 
   // B-W02 (#6156, #2550): `whoami` is core (always domain-granted) and tier 1
   // (any principal that got past the ai:read preflight may call it). Pure:
