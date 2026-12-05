@@ -62,6 +62,9 @@ export function pinResearchCreateInput(input: CreateAiAgentInput): CreateAiAgent
     instructions: null,
     // Model binding is not PATCH-editable for research, so it must not be user-chosen at create.
     offeringId: null,
+    // Agent tool grants W2 (#13236): no operator chose a capability for a
+    // provisioned research row; PATCH refuses the key (ALLOWED_TOP).
+    toolCapabilitiesChosen: [],
     cooldownSeconds: 900,
     protectedResources: aiAgentProtectedResourcesSchema.parse({}),
     triggers: aiAgentTriggersSchema.parse({}),
