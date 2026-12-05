@@ -1,11 +1,11 @@
 # Breeze RMM - Optional Monitoring Stack
 # Usage: docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 #
-# Includes: Prometheus, Grafana, Alertmanager, Loki, Promtail, and DB exporters.
+# Includes: Prometheus, Grafana, Alertmanager, Loki, Alloy, and DB exporters.
 # Requires the base docker-compose.yml to be running.
 #
 # Every image is digest-pinned and overridable via <SERVICE>_IMAGE_REF
-# (PROMETHEUS_, GRAFANA_, ALERTMANAGER_, LOKI_, PROMTAIL_, REDIS_EXPORTER_,
+# (PROMETHEUS_, GRAFANA_, ALERTMANAGER_, LOKI_, ALLOY_, REDIS_EXPORTER_,
 # POSTGRES_EXPORTER_). Refresh pins deliberately: `docker buildx imagetools
 # inspect <image:tag>` for the digest, then rerun the promtool/amtool/Loki
 # config checks listed in the PR that introduced them (#7812).
@@ -105,15 +105,31 @@ services:
     networks:
       - breeze
 
-  promtail:
-    image: ${PROMTAIL_IMAGE_REF:-grafana/promtail:3.6.11@sha256:a761cb834cfaeee29745440d4884d6748f0a08d8f68928db1d707018c1dcfbe9}
-    container_name: breeze-promtail
+  alloy:
+    image: ${ALLOY_IMAGE_REF:-grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189}
+    container_name: breeze-alloy
     restart: unless-stopped
-    command: -config.file=/etc/promtail/config.yml
+    # uid 0 only to list the 0710 root:root Docker log directories; every other
+    # capability is dropped, and Docker gives a non-root user no ambient caps.
+    user: '0:0'
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_READ_SEARCH
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy-data
+      - --disable-reporting
     volumes:
-      - ./monitoring/promtail.yml:/etc/promtail/config.yml:ro
+      - ./monitoring/alloy-config.alloy:/etc/alloy/config.alloy:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
-      - promtail_positions:/var/lib/promtail
+      - alloy_data:/var/lib/alloy-data
+      # Read once to import Promtail's positions; drop in a later release.
+      - promtail_positions:/var/lib/promtail:ro
     depends_on:
       loki:
         condition: service_started
@@ -178,6 +194,7 @@ volumes:
   grafana_data:
   alertmanager_data:
   loki_data:
+  alloy_data:
   promtail_positions:
 
 secrets:
