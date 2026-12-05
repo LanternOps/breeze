@@ -23,8 +23,6 @@ func testChecksum(seed string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func strPtr(s string) *string { return &s }
-
 // validCheckpointManifest returns a fresh, valid manifest shaped like the
 // overview's golden fixture: APP01.vhdx <- APP01_<guid>.avhdx on SCSI 0:0,
 // data.vhdx on SCSI 0:1, a second base also named data.vhdx stored as
@@ -33,7 +31,7 @@ func validCheckpointManifest() *CheckpointManifest {
 	ts := time.Date(2025, 12, 4, 17, 30, 0, 0, time.UTC)
 	avhdx := "APP01_" + strings.ToUpper(testCheckpointID) + ".avhdx"
 	disks := []CheckpointDisk{
-		{NodeID: "d0", ParentNodeID: strPtr("d1"), BlobSHA256: testChecksum("d0"), DiskFormat: "VHDX", DiskType: "Differencing", RestorePath: "Virtual Hard Disks/" + avhdx, VirtualSize: 64 << 30},
+		{NodeID: "d0", ParentNodeID: new("d1"), BlobSHA256: testChecksum("d0"), DiskFormat: "VHDX", DiskType: "Differencing", RestorePath: "Virtual Hard Disks/" + avhdx, VirtualSize: 64 << 30},
 		{NodeID: "d1", ParentNodeID: nil, BlobSHA256: testChecksum("d1"), DiskFormat: "VHDX", DiskType: "Dynamic", RestorePath: "Virtual Hard Disks/APP01.vhdx", VirtualSize: 64 << 30},
 		{NodeID: "d2", ParentNodeID: nil, BlobSHA256: testChecksum("d2"), DiskFormat: "VHDX", DiskType: "Dynamic", RestorePath: "Virtual Hard Disks/data.vhdx", VirtualSize: 128 << 30},
 		{NodeID: "d3", ParentNodeID: nil, BlobSHA256: testChecksum("d3"), DiskFormat: "VHDX", DiskType: "Fixed", RestorePath: "Virtual Hard Disks/data~3.vhdx", VirtualSize: 16 << 30},
@@ -237,9 +235,9 @@ func TestCheckpointManifest_Validate(t *testing.T) {
 
 		// Graph invariants.
 		{"duplicate nodeId", func(m *CheckpointManifest) { m.Disks[3].NodeID = "d2"; m.Files[3].NodeID = "d2" }, "", []string{`disks[3].nodeId "d2" duplicates disks[2].nodeId`}},
-		{"parent names no node", func(m *CheckpointManifest) { m.Disks[0].ParentNodeID = strPtr("d9") }, "", []string{"disks[0].parentNodeId", "d9"}},
+		{"parent names no node", func(m *CheckpointManifest) { m.Disks[0].ParentNodeID = new("d9") }, "", []string{"disks[0].parentNodeId", "d9"}},
 		{"two-node cycle", func(m *CheckpointManifest) {
-			m.Disks[1].ParentNodeID = strPtr("d0")
+			m.Disks[1].ParentNodeID = new("d0")
 			m.Disks[1].DiskType = "Differencing"
 		}, "", []string{"contains a cycle"}},
 		{"leaf names no node", func(m *CheckpointManifest) { m.Attachments[1].LeafNodeID = "d9" }, "", []string{"attachments[1].leafNodeId", "d9"}},

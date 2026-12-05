@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -337,8 +338,8 @@ func vmSelectionError(selection string, count int) error {
 // line that looks like a JSON object is the result.
 func parseCheckpointProbe(out string) (CheckpointProbe, error) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
+	for _, l := range slices.Backward(lines) {
+		line := strings.TrimSpace(l)
 		if !strings.HasPrefix(line, "{") {
 			continue
 		}

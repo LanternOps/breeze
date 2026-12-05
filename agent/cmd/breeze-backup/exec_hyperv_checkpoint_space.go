@@ -105,6 +105,7 @@ func preflightCheckpointVolumes(vmName string, needs []checkpointVolumeNeed, upl
 	for _, n := range needs {
 		info, readErr := hypervVolumeSpace(n.Dir)
 		if readErr != nil {
+			//nolint:staticcheck // ST1005: customer-facing copy made of whole sentences.
 			return warnings, fmt.Errorf("%s: refusing the checkpoint backup of VM %q: free space on %s (the volume holding its virtual disks) cannot be read (%v). Back this VM up with the export method, or try again once the volume can be read.",
 				hypervStagingLowToken, vmName, hypervVolumeKey(n.Dir), readErr)
 		}
@@ -120,6 +121,7 @@ func preflightCheckpointVolumes(vmName string, needs []checkpointVolumeNeed, upl
 			}
 		} else {
 			if system {
+				//nolint:staticcheck // ST1005: customer-facing copy made of whole sentences.
 				return warnings, fmt.Errorf("%s: refusing the checkpoint backup of VM %q: the write rate of its disks cannot be read and they are on the system volume %s. Back this VM up with the export method.",
 					hypervStagingLowToken, vmName, root)
 			}
@@ -130,6 +132,7 @@ func preflightCheckpointVolumes(vmName string, needs []checkpointVolumeNeed, upl
 		}
 		headroom := hypervHeadroom(info.Total, system)
 		if need := estimate + headroom; info.Free < need {
+			//nolint:staticcheck // ST1005: customer-facing copy made of whole sentences.
 			return warnings, fmt.Errorf("%s: not enough free space for the checkpoint backup of VM %q: %s (the volume holding its virtual disks) needs about %s (an estimated %s of changes while it uploads, plus %s headroom) but has only %s free. Free up space on %s, or back this VM up with the export method.",
 				hypervStagingLowToken, vmName, root, formatGiB(need), formatGiB(estimate), formatGiB(headroom), formatGiB(info.Free), root)
 		}
@@ -144,6 +147,7 @@ func preflightCheckpointVolumes(vmName string, needs []checkpointVolumeNeed, upl
 func preflightSavedMemory(vmName, snapshotDir string, memoryBytes int64) error {
 	info, err := hypervVolumeSpace(snapshotDir)
 	if err != nil {
+		//nolint:staticcheck // ST1005: customer-facing copy made of whole sentences.
 		return fmt.Errorf("%s: refusing a crash-consistent checkpoint of VM %q: free space on %s cannot be read (%v). Back this VM up with the export method, or try again once the volume can be read.",
 			hypervStagingLowToken, vmName, hypervVolumeKey(snapshotDir), err)
 	}
@@ -153,6 +157,7 @@ func preflightSavedMemory(vmName, snapshotDir string, memoryBytes int64) error {
 	}
 	need := hypervHeadroom(info.Total, hypervIsSystemVolume(root)) + max(memoryBytes, 0)
 	if info.Free < need {
+		//nolint:staticcheck // ST1005: customer-facing copy made of whole sentences.
 		return fmt.Errorf("%s: not enough free space on %s to save the memory of VM %q for a crash-consistent checkpoint (needs about %s). Free up space there, or back this VM up with the export method.",
 			hypervStagingLowToken, root, vmName, formatGiB(need))
 	}

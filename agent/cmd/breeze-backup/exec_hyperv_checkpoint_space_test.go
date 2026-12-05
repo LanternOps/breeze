@@ -61,7 +61,7 @@ func fixedVolumes(total int64, free map[string]int64) func(root string) (volinfo
 	}
 }
 
-func rate(r float64) *float64 { return &r }
+func rate(r float64) *float64 { return new(r) }
 
 func TestPreflightCheckpointVolumes_WriteRateRule(t *testing.T) {
 	const upload = int64(6_250_000_000) // 1,000 s at the assumed upload rate

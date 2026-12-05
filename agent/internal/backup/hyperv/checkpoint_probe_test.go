@@ -70,7 +70,7 @@ func TestBuildCheckpointProbeScript_SelectsByExactNameAndReportsFacts(t *testing
 		}
 	}
 	// The probe runs the VM's selection first and prints exactly one result.
-	if strings.Index(s, psEstimateSelectVM) < 0 {
+	if !strings.Contains(s, psEstimateSelectVM) {
 		t.Error("probe script does not select the VM with psEstimateSelectVM")
 	}
 	if got := strings.Count(s, "ConvertTo-Json"); got != 3 {
