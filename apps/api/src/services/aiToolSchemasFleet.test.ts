@@ -314,6 +314,37 @@ describe('manage_groups schema', () => {
   });
 });
 
+describe('manage_groups rule values: object values are strict', () => {
+  const rule = (field: string, operator: string, value: unknown) => ({
+    action: 'create', name: 'Recent', type: 'dynamic',
+    filterConditions: { operator: 'AND', conditions: [{ field, operator, value }] },
+  });
+
+  it('refuses a relative time value that also carries range keys', () => {
+    const parsed = parse('manage_groups', rule('lastSeenAt', 'withinLast', { from: 7, to: 7, amount: 3650, unit: 'days' }));
+    expect(parsed.success).toBe(false);
+  });
+
+  it('refuses a range value that also carries software keys', () => {
+    const parsed = parse('manage_groups', rule('metrics.cpuPercent', 'between', { name: 'x', version: '1', from: 0, to: 100 }));
+    expect(parsed.success).toBe(false);
+  });
+
+  it('refuses an object value under an operator that reads none', () => {
+    expect(parse('manage_groups', rule('hostname', 'equals', { from: 1, to: 2 })).success).toBe(false);
+  });
+
+  it('refuses an object value whose keys belong to another operator', () => {
+    expect(parse('manage_groups', rule('lastSeenAt', 'withinLast', { from: 1, to: 2 })).success).toBe(false);
+  });
+
+  it('accepts a clean relative time value and a clean range', () => {
+    expect(parse('manage_groups', rule('lastSeenAt', 'withinLast', { amount: 7, unit: 'days' })).success).toBe(true);
+    expect(parse('manage_groups', rule('metrics.cpuPercent', 'between', { from: 0, to: 100 })).success).toBe(true);
+    expect(parse('manage_groups', rule('software.version', 'atLeast', { name: '7-Zip', version: '23.1' })).success).toBe(true);
+  });
+});
+
 // ─── manage_maintenance_windows ─────────────────────────────────────────
 
 describe('manage_maintenance_windows schema', () => {

@@ -5,7 +5,7 @@
  */
 
 import { z } from 'zod';
-import { filterConditionGroupSchema } from '@breeze/shared/validators';
+import { filterConditionSchema } from '@breeze/shared/validators';
 import { describeGroupRule, MAX_GROUP_RULE_TEXT } from './deviceGroupRuleText';
 import { pageZodShape } from './aiToolPagination';
 import { GENERATE_REPORT_TYPES } from './aiReportTypes';
@@ -60,8 +60,38 @@ function measureRule(node: unknown, depth: number, size: RuleSize): void {
   measureValue(record.value, size);
 }
 
+/*
+ * The rule's value, as the shared filter schema accepts it, except that an
+ * object value is strict: a key the value's shape does not have is refused
+ * instead of dropped, so the approver reads every key the request carries.
+ * The REST schema stays as it is, so stored rules keep validating.
+ */
+const toolFilterValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.array(z.string()),
+  z.array(z.number()),
+  z.strictObject({ from: z.number(), to: z.number() }),
+  z.strictObject({ from: z.coerce.date(), to: z.coerce.date() }),
+  z.strictObject({ amount: z.number().positive(), unit: z.enum(['minutes', 'hours', 'days', 'weeks', 'months']) }),
+  z.strictObject({ name: z.string().trim().min(1).max(500), version: z.string().trim().min(1).max(100) }),
+]);
+
+const toolFilterConditionSchema = filterConditionSchema.extend({ value: toolFilterValueSchema.optional() });
+
+type ToolFilterGroup = {
+  operator: 'AND' | 'OR';
+  conditions: Array<z.infer<typeof toolFilterConditionSchema> | ToolFilterGroup>;
+};
+
+const toolFilterGroupSchema: z.ZodType<ToolFilterGroup> = z.lazy(() => z.object({
+  operator: z.enum(['AND', 'OR']),
+  conditions: z.array(z.union([toolFilterConditionSchema, toolFilterGroupSchema])).min(1),
+}));
+
 /** A device group rule: an AND/OR group of conditions and nested groups, within the bounds above. */
-const groupRuleSchema = filterConditionGroupSchema.superRefine((rule, ctx) => {
+const groupRuleSchema = toolFilterGroupSchema.superRefine((rule, ctx) => {
   const size: RuleSize = { conditions: 0, depth: 0, problems: new Set() };
   measureRule(rule, 1, size);
   if (size.conditions > MAX_GROUP_RULE_CONDITIONS) {
@@ -72,7 +102,16 @@ const groupRuleSchema = filterConditionGroupSchema.superRefine((rule, ctx) => {
   }
   for (const problem of size.problems) ctx.addIssue({ code: 'custom', message: `${problem}. ${MAKE_IT_IN_THE_WEB_APP}` });
   if (size.problems.size > 0) return;
-  if (describeGroupRule(rule).text.length > MAX_GROUP_RULE_TEXT) {
+  const text = describeGroupRule(rule);
+  if (!text.renderable) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'This rule has a value its operator does not read (for example a range under "within the last"), '
+        + `so it cannot be shown for approval as it would run. ${MAKE_IT_IN_THE_WEB_APP}`,
+    });
+    return;
+  }
+  if (text.text.length > MAX_GROUP_RULE_TEXT) {
     ctx.addIssue({
       code: 'custom',
       message: `This rule is too long to show in full for approval. ${MAKE_IT_IN_THE_WEB_APP}`,

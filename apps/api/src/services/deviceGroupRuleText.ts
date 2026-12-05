@@ -62,19 +62,60 @@ function quoted(text: string): string {
   return escapeInvisible(JSON.stringify(text));
 }
 
-function valueText(value: unknown): string {
+/**
+ * The keys of an object value the filter engine reads, by operator
+ * (`filterEngine.ts` `applyOperator`; the software version operators read the
+ * shared software version value). No other operator reads an object value.
+ */
+export const OBJECT_VALUE_KEYS: Readonly<Record<string, readonly string[]>> = {
+  between: ['from', 'to'],
+  withinLast: ['amount', 'unit'],
+  notWithinLast: ['amount', 'unit'],
+  below: ['name', 'version'],
+  atLeast: ['name', 'version'],
+};
+
+/** How each operator's object value reads, from exactly the keys in `OBJECT_VALUE_KEYS`. */
+const OBJECT_VALUE_WORDS: Readonly<Record<string, (parts: Record<string, string>) => string>> = {
+  between: ({ from, to }) => `${from} and ${to}`,
+  withinLast: ({ amount, unit }) => `${amount} ${unit}`,
+  notWithinLast: ({ amount, unit }) => `${amount} ${unit}`,
+  below: ({ name, version }) => `${name} version ${version}`,
+  atLeast: ({ name, version }) => `${name} version ${version}`,
+};
+
+/** A scalar in words, or null for anything else. */
+function scalarText(value: unknown): string | null {
   if (typeof value === 'string') return quoted(value);
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return null;
+}
+
+/**
+ * The value in words, or null when it cannot be shown as the engine reads it:
+ * an object value for an operator that reads none, an object value missing a
+ * key the operator reads, or a nested object or list.
+ */
+function valueText(operator: string, value: unknown): string | null {
   if (value === null || value === undefined) return 'nothing';
-  if (Array.isArray(value)) return `[${value.map(valueText).join(', ')}]`;
-  if (typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    if ('name' in record && 'version' in record) return `${valueText(record.name)} version ${valueText(record.version)}`;
-    if ('from' in record && 'to' in record) return `${valueText(record.from)} and ${valueText(record.to)}`;
-    if ('amount' in record && 'unit' in record) return `${valueText(record.amount)} ${valueText(record.unit)}`;
-    return quoted(JSON.stringify(value));
+  if (Array.isArray(value)) {
+    const items = value.map(scalarText);
+    return items.every((item): item is string => item !== null) ? `[${items.join(', ')}]` : null;
   }
-  return quoted(String(value));
+  if (typeof value === 'object') {
+    const keys = OBJECT_VALUE_KEYS[operator];
+    const words = OBJECT_VALUE_WORDS[operator];
+    if (!keys || !words) return null;
+    const record = value as Record<string, unknown>;
+    const parts: Record<string, string> = {};
+    for (const key of keys) {
+      const part = Object.prototype.hasOwnProperty.call(record, key) ? scalarText(record[key]) : null;
+      if (part === null) return null;
+      parts[key] = part;
+    }
+    return words(parts);
+  }
+  return scalarText(value) ?? quoted(String(value));
 }
 
 function fieldLabel(field: string): string {
@@ -82,15 +123,21 @@ function fieldLabel(field: string): string {
   return getFieldDefinition(field)?.label ?? `unknown field ${quoted(field)}`;
 }
 
-function conditionText(condition: FilterCondition): string {
+/** Shown where a value cannot be shown as the engine reads it; such a rule is not renderable. */
+const UNSHOWN_VALUE = '(a value that cannot be shown)';
+
+function conditionText(condition: FilterCondition, unshown: { count: number }): string {
   const words = OPERATOR_WORDS[condition.operator] ?? `(operator ${quoted(String(condition.operator))})`;
   const head = `${fieldLabel(condition.field)} ${words}`;
-  return VALUELESS.has(condition.operator) ? head : `${head} ${valueText(condition.value)}`;
+  if (VALUELESS.has(condition.operator)) return head;
+  const value = valueText(String(condition.operator), condition.value);
+  if (value === null) unshown.count += 1;
+  return `${head} ${value ?? UNSHOWN_VALUE}`;
 }
 
-function nodeText(node: FilterConditionGroup | FilterCondition, nested: boolean): string {
-  if (!('conditions' in node)) return conditionText(node);
-  const text = node.conditions.map((child) => nodeText(child as FilterConditionGroup | FilterCondition, true)).join(` ${node.operator} `);
+function nodeText(node: FilterConditionGroup | FilterCondition, nested: boolean, unshown: { count: number }): string {
+  if (!('conditions' in node)) return conditionText(node, unshown);
+  const text = node.conditions.map((child) => nodeText(child as FilterConditionGroup | FilterCondition, true, unshown)).join(` ${node.operator} `);
   return nested && node.conditions.length > 1 ? `(${text})` : text;
 }
 
@@ -99,6 +146,11 @@ export interface GroupRuleText {
   text: string;
   /** The save path refuses this rule: the first reason, in full. */
   refusal: string | null;
+  /**
+   * Every value is shown as the filter engine reads it. A rule that is not
+   * renderable is refused before an approval is filed.
+   */
+  renderable: boolean;
 }
 
 /**
@@ -108,12 +160,13 @@ export interface GroupRuleText {
  */
 export function describeGroupRule(filter: unknown): GroupRuleText {
   const shape = parseGroupFilterShape(filter);
-  if (!shape.ok) return { text: 'a rule that is not well formed', refusal: 'it is not a group of conditions' };
-  const text = nodeText(shape.filter, false);
+  if (!shape.ok) return { text: 'a rule that is not well formed', refusal: 'it is not a group of conditions', renderable: true };
+  const unshown = { count: 0 };
+  const text = nodeText(shape.filter, false, unshown);
   // The enum value check needs the schema; the save path still runs it.
   const validation = validateFilterDefinition(shape.filter);
   const reason = validation.valid ? null : (validation.errors[0] ?? 'invalid rule');
-  return { text, refusal: reason === null ? null : escapeInvisible(reason) };
+  return { text, refusal: reason === null ? null : escapeInvisible(reason), renderable: unshown.count === 0 };
 }
 
 function present(value: unknown): value is string {
