@@ -86,6 +86,12 @@ services:
     environment:
       NODE_ENV: development
       DATABASE_URL: postgresql://breeze:breeze@postgres:5432/breeze
+      # Dev stacks sign in as the seeded admin@breeze.local, which holds no
+      # factor. Forced MFA for Partner Admins is enforced by default (after the
+      # enrolment grace window), so dev pins its relief valve off unless .env
+      # sets it. Settings-driven Require MFA is still enforced. Dev-only: never
+      # set this in a production template.
+      MFA_FORCE_FOR_PARTNER_ADMIN: ${MFA_FORCE_FOR_PARTNER_ADMIN:-false}
       # Discrete vars, not a hand-built REDIS_URL: resolveRedisUrl()
       # (apps/api/src/services/redis.ts) assembles the URL and
       # encodeURIComponent()s the password, so a '#' or '@' in an overridden

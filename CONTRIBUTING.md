@@ -33,7 +33,7 @@ cp .env.example .env
 #   JWT_SECRET: openssl rand -base64 64
 #   AGENT_ENROLLMENT_SECRET: openssl rand -hex 32
 #   APP_ENCRYPTION_KEY: openssl rand -hex 32
-# THEN change the three values in "Local .env values" below:
+# THEN change the four values in "Local .env values" below:
 # .env.example is the production template.
 
 # Start infrastructure (Postgres and Redis)
@@ -71,13 +71,14 @@ docker compose ls -a   # shows any stack still running, from any checkout
 ### Local `.env` values
 
 `.env.example` is the template for a production install, so a few of its defaults are wrong for
-local development. After copying it, change these three:
+local development. After copying it, change these four:
 
 | Variable | `.env.example` | Local dev | Why |
 |---|---|---|---|
 | `NODE_ENV` | `production` | `development` | In production mode `pnpm db:migrate` refuses to create the default `admin@breeze.local` account and fails with *Production bootstrap requires BREEZE_BOOTSTRAP_ADMIN_EMAIL and BREEZE_BOOTSTRAP_ADMIN_PASSWORD*. |
 | `FORCE_HTTPS` | `true` | `false` | With it on, the API refuses to start unless `PUBLIC_API_URL` is an `https://` URL; local dev is plain HTTP. |
 | `REDIS_URL` | `redis://:${REDIS_PASSWORD}@localhost:6379` | `redis://:<your REDIS_PASSWORD>@localhost:6379` | Docker Compose expands `${REDIS_PASSWORD}`, but the API reads `.env` with dotenv, which does not, so Redis rejects the login (`WRONGPASS`). Write the password into the URL, percent-encoding any `@`, `:`, `/`, `#` or `?` in it (a password from `openssl rand -hex 32` needs none). |
+| `MFA_FORCE_FOR_PARTNER_ADMIN` | unset (forced MFA for Partner Admins is enforced) | `false` | The seeded `admin@breeze.local` holds the Partner Admin role and no factor. With the default, it gets the enrolment grace window and is then held at `/auth/mfa/setup` until it enrols. `false` suppresses only the role-level force; a partner's own **Require MFA** setting is still enforced. Never set this in a production `.env`. |
 
 Two more look like they need changing but do not:
 

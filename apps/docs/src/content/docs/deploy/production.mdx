@@ -218,7 +218,7 @@ The customer portal is served under the `/portal` path on your main domain (for 
    docker compose up -d
    ```
 
-   That's it. On first start, the API container automatically runs database migrations and seeds the initial admin user with the `BREEZE_BOOTSTRAP_ADMIN_EMAIL`/`BREEZE_BOOTSTRAP_ADMIN_PASSWORD` you set in step 3. Caddy obtains a TLS certificate from Let's Encrypt.
+   That's it. On first start, the API container automatically runs database migrations and seeds the initial admin user with the `BREEZE_BOOTSTRAP_ADMIN_EMAIL`/`BREEZE_BOOTSTRAP_ADMIN_PASSWORD` you set in step 3. Caddy obtains a TLS certificate from Let's Encrypt. The first partner requires MFA, like every other new partner, so your first sign-in takes you to MFA enrolment (for example an authenticator app or a passkey) before the dashboard opens.
 
 6. **Verify the deployment**
 

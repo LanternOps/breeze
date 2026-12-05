@@ -3,7 +3,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PERMISSION_GRANTS } from '@breeze/shared';
-import { resolveBootstrapAdminConfig, DEFAULT_PERMISSIONS, SYSTEM_ROLES, DEV_SEED_DEFAULT_PARTNER_SETTINGS } from './seed';
+import {
+  resolveBootstrapAdminConfig,
+  resolveDefaultPartnerSeedSettings,
+  DEFAULT_PERMISSIONS,
+  SYSTEM_ROLES,
+  DEV_SEED_DEFAULT_PARTNER_SETTINGS,
+} from './seed';
 
 it('seeds the billing_profiles read/write permissions referenced by system roles', () => {
   const seeded = new Set(DEFAULT_PERMISSIONS.map((p) => `${p.resource}:${p.action}`));
@@ -27,6 +33,7 @@ describe('resolveBootstrapAdminConfig', () => {
       name: 'Breeze Admin',
       password: 'BreezeAdmin123!',
       logPassword: true,
+      isProduction: false,
     });
   });
 
@@ -43,6 +50,7 @@ describe('resolveBootstrapAdminConfig', () => {
       name: 'Dev Admin',
       password: 'local-only-credential',
       logPassword: false,
+      isProduction: false,
     });
   });
 
@@ -95,6 +103,7 @@ describe('resolveBootstrapAdminConfig', () => {
       name: 'Owner Admin',
       password: 'operator-generated-credential-32-chars',
       logPassword: false,
+      isProduction: true,
     });
   });
 });
@@ -658,13 +667,42 @@ describe('agreements:send RBAC (#9075 W2a, OD7 B)', () => {
 });
 
 // Spec D2: docs/superpowers/specs/2026-09-18-mfa-required-default-new-partners-design.md
-// New partners default to security.requireMfa=true. The seeded dev/e2e partner
-// must OPT OUT: seeded admins log in without a factor, and a forced-enrolment
-// wall on every fresh stack is the 2026-09-08 R1 lockout replayed locally.
-// This test exists so a future "cleanup" to plain applyNewPartnerDefaultSettings()
-// fails here instead of locking every developer out.
-describe('dev seed Default Partner settings', () => {
-  it('keeps requireMfa=false while still carrying the other new-partner defaults', () => {
+// New partners default to security.requireMfa=true. The first-boot Default
+// Partner follows that default in production, like every other new partner.
+// Development/test must OPT OUT: the dev bootstrap admin logs in without a
+// factor, and a forced-enrolment wall on every fresh local stack is the
+// 2026-09-08 R1 lockout replayed locally. Both branches are pinned here so a
+// future "cleanup" in either direction fails.
+describe('Default Partner seed settings', () => {
+  it('keeps requireMfa=false in the dev constant while still carrying the other new-partner defaults', () => {
+    expect(DEV_SEED_DEFAULT_PARTNER_SETTINGS).toEqual({
+      ticketing: { inbound: { enabled: false } },
+      security: { requireMfa: false },
+    });
+  });
+
+  it('production first boot: the Default Partner gets the standard new-partner defaults (Require MFA on)', () => {
+    const admin = resolveBootstrapAdminConfig({
+      NODE_ENV: 'production',
+      BREEZE_BOOTSTRAP_ADMIN_EMAIL: 'owner@example.test',
+      BREEZE_BOOTSTRAP_ADMIN_PASSWORD: 'operator-generated-credential-32-chars',
+    });
+    expect(resolveDefaultPartnerSeedSettings(admin)).toEqual({
+      ticketing: { inbound: { enabled: false } },
+      security: { requireMfa: true },
+    });
+  });
+
+  it.each(['development', 'test'])('%s first boot: the Default Partner keeps the dev opt-out (Require MFA off)', (nodeEnv) => {
+    const admin = resolveBootstrapAdminConfig({ NODE_ENV: nodeEnv });
+    expect(resolveDefaultPartnerSeedSettings(admin)).toEqual(DEV_SEED_DEFAULT_PARTNER_SETTINGS);
+  });
+
+  it('returns a fresh object, so a caller cannot mutate the shared dev constant', () => {
+    const settings = resolveDefaultPartnerSeedSettings({ isProduction: false }) as {
+      security: { requireMfa: boolean };
+    };
+    settings.security.requireMfa = true;
     expect(DEV_SEED_DEFAULT_PARTNER_SETTINGS).toEqual({
       ticketing: { inbound: { enabled: false } },
       security: { requireMfa: false },

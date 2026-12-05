@@ -680,6 +680,24 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
+### Unreleased — forced MFA for Partner Admins on by default
+
+No migration and no new variable. Two MFA defaults change.
+
+#### Action on upgrade
+
+- **Forced MFA for Partner Admins is now enforced by default, after the enrolment grace window.** `MFA_FORCE_FOR_PARTNER_ADMIN` now defaults to `true` (it was `false`). If your `.env` does not set it, members of a role with **Force MFA** on — the system Partner Admin role on every install — who have never enrolled a factor get a one-time enrolment window the next time they sign in or use the dashboard: **14 days** by default, set per partner with `security.mfaEnrollmentGraceDays` (0 to 30). During the window they see a banner and receive an email when it opens and a reminder three days before the deadline. After the deadline they are taken to MFA enrolment before anything else. Members who already have a factor notice nothing. A member with no factor who has held one before (an administrator reset it, or they removed it themselves), or whose partner sets `mfaEnrollmentGraceDays` to 0, gets no window and is taken to enrolment at once. If you already set `MFA_FORCE_FOR_PARTNER_ADMIN=true`, nothing changes. See [Users & Roles](/reference/users-and-roles/).
+- **New installs: the first partner now requires MFA, like every other new partner.** A production install (`NODE_ENV=production`) that seeds its first partner on first boot now stores **Require MFA** on for it (`security.requireMfa = true`), so the bootstrap admin enrols a factor at the first sign-in. This is the partner setting, not the role flag, so it has no grace window and `MFA_FORCE_FOR_PARTNER_ADMIN` does not affect it. Existing installs are not changed: the seed only runs against an empty database. Development and test installs still seed the first partner with **Require MFA** off.
+
+#### To opt out
+
+- **Role-level force:** set `MFA_FORCE_FOR_PARTNER_ADMIN=false` in `.env` and restart `api` (and `worker` if you run it). Both Compose files already map the variable. It suppresses only the role-level force; **Require MFA** under a partner's or organisation's Settings → Security is still enforced. Treat it as temporary relief while your admins enrol.
+- **First partner on a new install:** after the first sign-in, turn **Require MFA** off under Settings → Partner → Security.
+
+#### Environment variables
+
+**No new variables.** `MFA_FORCE_FOR_PARTNER_ADMIN` changes its default from `false` to `true`; an empty value counts as unset.
+
 ### v0.131.0 — configuration policy redesign, endpoint messages and live chat, flow editor, EDR disconnect
 
 No breaking changes to configuration or the upgrade procedure. No setting is removed and no new variable is required. Some changes alter what runs or what is stored, so read [Action on upgrade](#action-on-upgrade) first.

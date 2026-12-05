@@ -163,25 +163,31 @@ Set in the parent `.env` file. Playwright reads via `process.env`:
 A fresh stack seeds the system Partner Admin role with `force_mfa = true`
 (#4491), and the seeded `admin@breeze.local` (or your
 `BREEZE_BOOTSTRAP_ADMIN_EMAIL`) holds that role. When enforcement is on, that
-admin is minted `mfa: false` and receives `428 mfa_enrollment_required` on the
-first protected request — `globalSetup`'s login lands on
+admin first gets an enrolment grace window; once it ends the admin is minted
+`mfa: false` and receives `428 mfa_enrollment_required` on the first protected
+request — `globalSetup`'s login lands on
 `/auth/mfa/setup?forced=1` instead of the dashboard, the shared storage state is
 never written, and every spec fails before it starts.
 
 Enforcement is gated by the API's `MFA_FORCE_FOR_PARTNER_ADMIN` flag. **Do not
-rely on its shipping default**: it was `true` until #5307, is `false` for this
-release only, and returns to `true` once #5306 (the grace-window feature) lands.
-The stack must pin it explicitly.
+rely on its shipping default**: it defaults to `true` (enforced after the
+enrolment grace window from #5306), and a stack that leaves it unset passes a
+first run and then fails once the seeded admin's window ends. The stack must
+pin it explicitly.
 
 - **`pnpm wt-stack up` pins it for you.** `scripts/dev/wt-stack/env.ts` writes
   `MFA_FORCE_FOR_PARTNER_ADMIN=false` into the generated `.env.stack`, which
   compose loads *after* your root `.env`, so it wins even if your `.env` sets the
   var. Nothing to do. (The `portal-dev-e2e` CI job writes the same value into its
   own `.env`.)
-- **Any other stack** (a hand-rolled `docker compose -f docker-compose.yml -f
-  docker-compose.override.yml.dev up`) is governed by your root `.env` and the
-  shipping default. Set `MFA_FORCE_FOR_PARTNER_ADMIN=false` there and restart
-  `api`, or enrol TOTP for that admin once (Settings → Security → Two-factor).
+- **A hand-rolled dev stack** (`docker compose -f docker-compose.yml -f
+  docker-compose.override.yml.dev up`) also defaults it to `false`:
+  `docker-compose.override.yml.dev` passes `${MFA_FORCE_FOR_PARTNER_ADMIN:-false}`
+  to `api` and `worker`, so only an explicit value in your root `.env` changes it.
+- **Any other stack** (the production compose file alone, or the API run on the
+  host with `pnpm dev`) is governed by your root `.env` and the shipping default.
+  Set `MFA_FORCE_FOR_PARTNER_ADMIN=false` there and restart `api`, or enrol TOTP
+  for that admin once (Settings → Security → Two-factor).
 
 The flag suppresses **only** the role-force component; an org's or partner's
 `security.requireMfa` setting is still enforced, so MFA-policy specs keep
@@ -191,10 +197,15 @@ than timing out if it ever lands on `/auth/mfa/setup`.
 
 Separately, new partners now default to the *settings-level* **Require MFA**
 (`security.requireMfa = true`, since 2026-09-18). That axis ignores
-`MFA_FORCE_FOR_PARTNER_ADMIN`. The seeded Default Partner opts out of it
-explicitly in `apps/api/src/db/seed.ts` (`DEV_SEED_DEFAULT_PARTNER_SETTINGS`),
-which is why seeded admins can still log in password-only. A partner created
-through the UI during a run gets the default and its users must enrol.
+`MFA_FORCE_FOR_PARTNER_ADMIN`. In development and test (`NODE_ENV` other than
+`production`) the seeded Default Partner opts out of it explicitly in
+`apps/api/src/db/seed.ts` (`DEV_SEED_DEFAULT_PARTNER_SETTINGS`), which is why
+seeded admins can still log in password-only on the dev stacks above. A stack
+that boots with `NODE_ENV=production` (the plain `docker-compose.yml`) seeds the
+first partner with Require MFA on, like every other new partner: turn it off
+under Settings → Security, or enrol a factor, before pointing specs at it. A
+partner created through the UI during a run gets the default and its users must
+enrol.
 
 ### WebAuthn specs need `PUBLIC_APP_URL` to match the browser origin
 
