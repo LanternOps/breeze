@@ -244,11 +244,11 @@ func handleRegistryKeyDelete(_ *Heartbeat, cmd Command) tools.CommandResult {
 }
 
 func handleReboot(_ *Heartbeat, cmd Command) tools.CommandResult {
-	return tools.Reboot(cmd.Payload)
+	return tools.RebootAs(cmd.ID, cmd.Payload)
 }
 
 func handleForceReboot(_ *Heartbeat, cmd Command) tools.CommandResult {
-	return tools.ForceReboot(cmd.Payload)
+	return tools.ForceRebootAs(cmd.ID, cmd.Payload)
 }
 
 func handleShutdown(_ *Heartbeat, cmd Command) tools.CommandResult {
@@ -329,7 +329,7 @@ func handleRebootSafeMode(h *Heartbeat, cmd Command) tools.CommandResult {
 	// A notice.info card where the session's renderer draws it and the
 	// server enables it (#10190 W04); otherwise exactly today's broadcast.
 	h.notifySafeModeReboot(delay)
-	return tools.RebootToSafeMode(cmd.Payload)
+	return tools.RebootToSafeModeAs(cmd.ID, cmd.Payload)
 }
 
 // safeModeRebootNotice renders the user-facing Safe Mode warning for a delay

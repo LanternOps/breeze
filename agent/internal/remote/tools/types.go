@@ -817,6 +817,21 @@ func GetPayloadString(payload map[string]any, key string, defaultVal string) str
 // destructive commands MUST use this rather than GetPayloadInt, so a malformed
 // reboot delay fails the command instead of collapsing onto 0 — which for
 // reboot/shutdown means "act immediately" (issue #3373).
+// ParsePayloadTrue reads a flag that may only ever be switched on: absent or
+// null is false, JSON true is true, and anything else — false included — is a
+// malformed command. Used for keys the server alone may send (#12321), where
+// any other value means the payload did not come from the server's rules.
+func ParsePayloadTrue(payload map[string]any, key string) (bool, error) {
+	raw, ok := payload[key]
+	if !ok || raw == nil {
+		return false, nil
+	}
+	if b, isBool := raw.(bool); isBool && b {
+		return true, nil
+	}
+	return false, fmt.Errorf("%s must be true when present, got %v", key, raw)
+}
+
 func ParsePayloadInt(payload map[string]any, key string, defaultVal int) (int, error) {
 	raw, ok := payload[key]
 	if !ok || raw == nil {
