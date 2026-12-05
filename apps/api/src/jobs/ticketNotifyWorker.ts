@@ -38,6 +38,7 @@ import { escapeHtml, renderButton, renderLayout, renderParagraph } from '../serv
 import { renderPartnerEmail, type PartnerEmailCustom } from '../services/emailTemplates/renderPartnerEmail';
 import { resolveCommentNotificationPortalHref } from '../services/inboundEmail/commentNotificationPortalHref';
 import { buildThreadingHeaders, partnerInboundAddress, ticketThreadAnchor } from '../services/inboundEmail/outboundThreading';
+import { customerReplyRecipient } from '../services/ticketMailbox/customerReplyRecipient';
 import { resolveOutboundMailbox } from '../services/ticketMailbox/resolveOutboundMailbox';
 import { sendThreadedReply, sendNewMail } from '../services/ticketMailbox/graphReplySender';
 import { getBullMQConnection } from '../services/redis';
@@ -546,7 +547,9 @@ async function collectRequesterEmail(
   // Run the guard first so the resolved freshness check retries even when we
   // later skip send (missing submitterEmail).
   beforeSend?.(ticket);
-  if (!ticket.submitterEmail) return [];
+  // W07 (#4176, W00 C10): the one recipient seam the AI reply gate also reads.
+  const to = await customerReplyRecipient(ticket);
+  if (!to) return [];
 
   // Customer-facing reply routing: if this partner has a connected M365 mailbox, send
   // FROM that mailbox via Graph (native threading). Tech/assignee notifications never
@@ -556,7 +559,7 @@ async function collectRequesterEmail(
   if (!commentId) {
     const composed = await composeLaidOutRequesterMail(ticket, 'ticket_resolved');
     return [{
-      to: ticket.submitterEmail,
+      to,
       subject: subjectOverride ?? composed.subject,
       html: composed.html,
       graphMailbox,
@@ -634,7 +637,7 @@ async function collectRequesterEmail(
   }
 
   return [{
-    to: ticket.submitterEmail,
+    to,
     subject: subjectOverride ?? composed.subject,
     html,
     replyTo: composed.replyTo,
