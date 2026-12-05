@@ -338,6 +338,7 @@ describe('rewriter', () => {
   const FIXTURE_NAMES = [
     'ppr_plain', 'Ppr Quoted', 'ppr_child', 'ppr_or', 'ppr_restrictive', 'ppr_other', 'ppr_rowref',
     'ppr_all_using_only', 'ppr_cast', 'ppr_cast_mixed', 'ppr_part', 'ppr_part_p1', 'ppr_verify', 'ppr_owned',
+    'ppr_recreated', 'ppr_mixed_forms',
   ];
   const OWNER_ROLE = 'ppr_migration_owner';
 
@@ -346,7 +347,8 @@ describe('rewriter', () => {
     DROP FUNCTION IF EXISTS public.ppr_verify_tamper();
     DROP TABLE IF EXISTS public.ppr_child, public.ppr_plain, public."Ppr Quoted", public.ppr_or,
       public.ppr_restrictive, public.ppr_other, public.ppr_rowref, public.ppr_all_using_only,
-      public.ppr_cast, public.ppr_cast_mixed, public.ppr_part, public.ppr_verify, public.ppr_owned CASCADE;
+      public.ppr_cast, public.ppr_cast_mixed, public.ppr_part, public.ppr_verify, public.ppr_owned,
+      public.ppr_recreated, public.ppr_mixed_forms CASCADE;
     DROP SCHEMA IF EXISTS ppr_schema CASCADE;
   `;
 
@@ -542,6 +544,15 @@ describe('rewriter', () => {
       CREATE POLICY a_clean ON public.ppr_verify USING (breeze_has_org_access(org_id));
       CREATE POLICY b_tampered ON public.ppr_verify
         USING (breeze_has_org_access(org_id) AND breeze_has_org_access(org_id));
+
+      CREATE TABLE public.ppr_recreated (id integer, org_id uuid);
+      ALTER TABLE public.ppr_recreated ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_recreated USING (breeze_has_org_access(org_id));
+
+      CREATE TABLE public.ppr_mixed_forms (id integer, org_id uuid, other_org_id uuid);
+      ALTER TABLE public.ppr_mixed_forms ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_mixed_forms USING (
+        breeze_has_org_access(org_id) AND public.breeze_has_org_access(other_org_id, ${LOOKUPS}));
 
       CREATE TABLE public.ppr_owned (id integer, org_id uuid);
       ALTER TABLE public.ppr_owned ENABLE ROW LEVEL SECURITY;
@@ -746,6 +757,10 @@ describe('rewriter', () => {
     } finally {
       await owner.unsafe('DROP EVENT TRIGGER IF EXISTS ppr_verify_tamper');
     }
+    const triggers = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM pg_event_trigger WHERE evtname = 'ppr_verify_tamper'
+    `;
+    expect(triggers[0]!.n).toBe(0);
     // a_clean was altered and verified before b_tampered failed: undone too.
     expect(await storedText(['public.ppr_verify'])).toEqual(before);
     expect(await remaining(['public.ppr_verify'])).toBe(2);
@@ -796,6 +811,59 @@ describe('rewriter', () => {
     expect(await reverse(edited[0]!.qual)).toBe(originalText.find((p) => p.tbl === 'public.ppr_child')!.qual);
     await expect(set('public.ppr_child', 'per_row')).rejects.toMatchObject({ code: 'PPC01' });
     expect(await storedText(['public.ppr_child'])).toEqual(edited);
+  });
+
+  it('records the new original when a re-created policy is converted again', async () => {
+    const t = 'public.ppr_recreated';
+    await set(t, 'per_row');
+    expect(await set(t, 'per_statement')).toBe(1);
+    expect(await set(t, 'per_row')).toBe(1);
+    // A later migration drops the policy and creates it again with new text.
+    await owner.unsafe(`
+      DROP POLICY IF EXISTS p ON public.ppr_recreated;
+      CREATE POLICY p ON public.ppr_recreated USING (breeze_has_org_access(org_id) AND (id > 0));
+    `);
+    const recreated = await storedText([t]);
+    expect(recreated[0]!.qual).toBe('(public.breeze_has_org_access(org_id) AND (id > 0))');
+    expect(await set(t, 'per_statement')).toBe(1);
+    expect(await ledger('ppr_recreated')).toEqual([
+      expect.objectContaining({ policy_name: 'p', state: 'per_statement', original_qual: recreated[0]!.qual, original_with_check: null }),
+    ]);
+    expect(await set(t, 'per_row')).toBe(1);
+    expect(await storedText([t])).toEqual(recreated);
+    expect((await ledger('ppr_recreated'))[0]).toMatchObject({ state: 'per_row', original_qual: recreated[0]!.qual });
+  });
+
+  it('restores a policy whose original text mixed both call forms', async () => {
+    const t = 'public.ppr_mixed_forms';
+    const mixed = (await storedText([t]))[0]!;
+    expect(mixed.qual).toContain('public.breeze_has_org_access(org_id) AND');
+    expect(mixed.qual).toContain('public.breeze_has_org_access(other_org_id, ( SELECT');
+    expect(await set(t, 'per_statement')).toBe(1);
+    expect(await remaining([t])).toBe(0);
+    expect(await ledger('ppr_mixed_forms')).toEqual([
+      expect.objectContaining({ policy_name: 'p', state: 'per_statement', original_qual: mixed.qual }),
+    ]);
+    const converted = (await storedText([t]))[0]!;
+    expect(await set(t, 'per_row')).toBe(1);
+    const restored = (await storedText([t]))[0]!;
+    expect(restored.qual).toBe(await reverse(converted.qual));
+    expect(restored.qual).toBe(
+      '(public.breeze_has_org_access(org_id) AND public.breeze_has_org_access(other_org_id))',
+    );
+    expect((await ledger('ppr_mixed_forms'))[0]).toMatchObject({ state: 'per_row', original_qual: mixed.qual });
+  });
+
+  it('refuses per_row when the ledger original is text the scanner cannot read', async () => {
+    const t = 'public.ppr_recreated';
+    await set(t, 'per_statement');
+    const before = await storedText([t]);
+    await asOwnerSystem(`
+      UPDATE public.breeze_policy_predicate_ledger SET original_qual = $t$(true /* x */)$t$
+       WHERE table_schema = 'public' AND table_name = 'ppr_recreated'
+    `);
+    await expect(set(t, 'per_row')).rejects.toMatchObject({ code: 'PPC01' });
+    expect(await storedText([t])).toEqual(before);
   });
 
   it('restores the caller scope after its ledger write', async () => {

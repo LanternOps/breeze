@@ -38,8 +38,8 @@ $$;
 --
 -- One row per policy whose stored text has been switched between the
 -- one-argument helper call and the three-argument call above. It keeps the
--- text as it was before the first change (deparsed under a pinned search
--- path), a hex sha256 of the text as stored after the change
+-- text as it was before the latest conversion to the three-argument call
+-- (deparsed under a pinned search path), a hex sha256 of the text as stored after the change
 -- (coalesce(qual,'') || chr(31) || coalesce(with_check,'')), and the outcome
 -- of the last attempt.
 --
@@ -370,13 +370,19 @@ REVOKE ALL ON FUNCTION public.breeze_policy_expr_rewrite(text, text) FROM PUBLIC
 --      and that reverse(stored) equals reverse(original), where reverse(x) is
 --      coalesce(breeze_policy_expr_rewrite(x, 'per_row'), x). Otherwise raise
 --      PPV01, which undoes every change made to the table by this call.
---   6. Record the policy in the ledger. original_* is written only by the
---      first per_statement conversion of a policy.
+--   6. Record the policy in the ledger. Every per_statement conversion
+--      records as original_* the text it read before its ALTER POLICY, so a
+--      policy that a later migration drops and creates again with new text
+--      records that new text when it is converted again. per_row leaves
+--      original_* as it is.
 --
 -- 'per_row' installs the reverse of the text stored now and never text read
 -- from the ledger. When the ledger has a row for a policy, the reverse of the
--- current text must equal its original_* and the hash of the current text
--- must equal installed_hash; otherwise it raises PPC01 and changes nothing.
+-- current text must equal the reverse of its original_* (so an original that
+-- already mixed both call forms can be restored) and the hash of the current
+-- text must equal installed_hash; otherwise it raises PPC01 and changes
+-- nothing. Ledger text is only compared, and an original the scanner cannot
+-- read counts as a mismatch.
 --
 -- The ledger is owner-only with forced row security, so the function elects
 -- system scope for its ledger reads and writes and restores the caller's
@@ -406,6 +412,9 @@ DECLARE
   new_check   text;
   stored      record;
   unsupported boolean;
+  conflict    boolean;
+  orig_qual   text;
+  orig_check  text;
   changed     integer := 0;
 BEGIN
   IF form IS NULL OR form NOT IN ('per_statement', 'per_row') THEN
@@ -468,14 +477,24 @@ BEGIN
       SELECT l.original_qual, l.original_with_check, l.installed_hash INTO led
         FROM public.breeze_policy_predicate_ledger l
        WHERE l.table_schema = rel_schema AND l.table_name = rel_name AND l.policy_name = pol.polname;
-      IF FOUND AND (
-           coalesce(public.breeze_policy_expr_rewrite(pol.qual, 'per_row'), pol.qual)
-             IS DISTINCT FROM led.original_qual
-        OR coalesce(public.breeze_policy_expr_rewrite(pol.with_check, 'per_row'), pol.with_check)
-             IS DISTINCT FROM led.original_with_check
-        OR encode(sha256(convert_to(coalesce(pol.qual, '') || chr(31) || coalesce(pol.with_check, ''), 'UTF8')), 'hex')
-             IS DISTINCT FROM led.installed_hash
-      ) THEN
+      IF NOT FOUND THEN
+        CONTINUE;
+      END IF;
+      conflict := false;
+      BEGIN
+        orig_qual := coalesce(public.breeze_policy_expr_rewrite(led.original_qual, 'per_row'), led.original_qual);
+        orig_check := coalesce(public.breeze_policy_expr_rewrite(led.original_with_check, 'per_row'), led.original_with_check);
+      EXCEPTION WHEN SQLSTATE 'PPU01' THEN
+        conflict := true;
+      END;
+      IF conflict
+         OR coalesce(public.breeze_policy_expr_rewrite(pol.qual, 'per_row'), pol.qual)
+              IS DISTINCT FROM orig_qual
+         OR coalesce(public.breeze_policy_expr_rewrite(pol.with_check, 'per_row'), pol.with_check)
+              IS DISTINCT FROM orig_check
+         OR encode(sha256(convert_to(coalesce(pol.qual, '') || chr(31) || coalesce(pol.with_check, ''), 'UTF8')), 'hex')
+              IS DISTINCT FROM led.installed_hash
+      THEN
         RAISE EXCEPTION USING
           ERRCODE = 'PPC01',
           MESSAGE = format('breeze_policy_predicates_set: policy %I on %s changed since it was converted; it was not restored',
@@ -568,9 +587,9 @@ BEGIN
             1, NULL, now())
     ON CONFLICT (table_schema, table_name, policy_name) DO UPDATE
       SET state = EXCLUDED.state,
-          original_qual = CASE WHEN l.original_qual IS NULL AND l.original_with_check IS NULL
+          original_qual = CASE WHEN form = 'per_statement'
                                THEN EXCLUDED.original_qual ELSE l.original_qual END,
-          original_with_check = CASE WHEN l.original_qual IS NULL AND l.original_with_check IS NULL
+          original_with_check = CASE WHEN form = 'per_statement'
                                      THEN EXCLUDED.original_with_check ELSE l.original_with_check END,
           installed_hash = EXCLUDED.installed_hash,
           attempts = l.attempts + 1,
