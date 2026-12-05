@@ -33,6 +33,7 @@ import { TOOL_TIERS, SESSION_TOOL_DESCRIPTIONS, attachRegistryMeta, buildBreezeS
 import { getAllRegisteredToolNames, getToolTier, getToolAlwaysLoad, getToolSearchHint } from './aiTools';
 import { HUMAN_ONLY_TOOLS } from './aiToolExposure';
 import { listAgentReachableTools } from './aiAgents/agentToolCatalog';
+import { MAX_GROUP_RULE_CONDITIONS } from './aiToolSchemasFleet';
 
 /**
  * Pure check extracted so the "HUMAN_ONLY_TOOLS entries are valid" rule can be
@@ -684,5 +685,31 @@ describe('owner fields survive the chat shape (#11432)', () => {
     }
     const input = name === 'manage_delivery' ? { action: 'list_routing', ownerScope: 'partner' } : { action: 'create', name: 'x', ownerScope: 'partner' };
     expect(validateToolInput(name, input).success).toBe(true);
+  });
+});
+
+// The chat SDK validates against the declared shape, so manage_groups declares
+// the validated schema's own fields: a rule can be cleared with null, and the
+// rule bounds apply before the call reaches the handler.
+describe('manage_groups chat shape is the validated shape', () => {
+  const GROUP_ID = '33333333-3333-4333-8333-333333333333';
+  const shape = () => z.object(declaredToolsByName().get('manage_groups')!.inputSchema as z.ZodRawShape);
+
+  it('accepts filterConditions: null on update, so the assistant can clear a rule', () => {
+    const parsed = shape().safeParse({ action: 'update', groupId: GROUP_ID, filterConditions: null });
+    expect(parsed.success).toBe(true);
+    expect((parsed.data as Record<string, unknown>).filterConditions).toBeNull();
+  });
+
+  it('refuses a rule over the condition limit', () => {
+    const conditions = Array.from({ length: MAX_GROUP_RULE_CONDITIONS + 1 }, (_, i) => ({
+      field: 'hostname', operator: 'equals', value: `host-${i}`,
+    }));
+    expect(shape().safeParse({ action: 'update', groupId: GROUP_ID, filterConditions: { operator: 'OR', conditions } }).success).toBe(false);
+  });
+
+  it('declares the same fields as the validated schema', () => {
+    expect(Object.keys(declaredToolsByName().get('manage_groups')!.inputSchema).sort())
+      .toEqual(Object.keys((toolInputSchemas.manage_groups as z.ZodObject).shape).sort());
   });
 });

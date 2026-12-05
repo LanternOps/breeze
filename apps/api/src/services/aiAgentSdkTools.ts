@@ -3786,16 +3786,7 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
     tool(
       'manage_groups',
       registryDescription('manage_groups'),
-      {
-        action: z.enum(['list', 'get', 'preview', 'membership_log', 'create', 'update', 'delete', 'add_devices', 'remove_devices']),
-        groupId: uuid.optional(),
-        name: z.string().max(255).optional(),
-        type: z.enum(['static', 'dynamic']).optional(),
-        siteId: uuid.optional(),
-        filterConditions: z.record(z.string(), z.unknown()).optional(),
-        deviceIds: z.array(uuid).max(100).optional(),
-        limit: z.number().int().min(1).max(200).optional(),
-      },
+      inputShape('manage_groups'),
       makeHandler('manage_groups')
     ),
 
