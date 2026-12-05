@@ -18,9 +18,9 @@ import (
 // Seams over the Hyper-V PowerShell calls and the disk query, so the command
 // handlers are testable off Windows.
 var (
-	exportHypervVM        = hyperv.ExportVM
-	importHypervVM        = hyperv.ImportVM
-	estimateHypervExport  = hyperv.EstimateExport
+	exportHypervVM       = hyperv.ExportVM
+	importHypervVM       = hyperv.ImportVM
+	estimateHypervExport = hyperv.EstimateExport
 	// hypervImportTargetDir is the host's virtual machine path: a restore's
 	// folder is created there and Import-VM -Copy writes the disks under it
 	// (#13125 W06; it was the virtual hard disk path, which the import never

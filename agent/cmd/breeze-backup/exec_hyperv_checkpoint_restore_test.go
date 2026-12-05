@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -441,4 +442,88 @@ func renameCPRestoreDisk(m *hyperv.CheckpointManifest, i int, name string) {
 			m.Files[j].BackupPath = "snapshots/" + m.ID + "/files/" + m.Files[j].SourcePath
 		}
 	}
+}
+
+// useCPRestoreStateDir points the checkpoint state folder (journal and locks)
+// at a folder that does not exist yet inside t.TempDir(), so backup.TrustedStateDir
+// creates it private, and puts the seam back afterwards.
+func useCPRestoreStateDir(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "state")
+	prev := hypervCheckpointStateDir
+	hypervCheckpointStateDir = func() string { return dir }
+	t.Cleanup(func() { hypervCheckpointStateDir = prev })
+	return dir
+}
+
+// cpSeams stubs the four checkpoint restore seams and records their calls in
+// order. A seam a test does not configure fails loudly rather than reaching
+// PowerShell.
+type cpSeams struct {
+	mu       sync.Mutex
+	calls    []string
+	importFn func(ctx context.Context, p hyperv.CheckpointImportParams) (string, error)
+	finishFn func(ctx context.Context, vmID string, p hyperv.CheckpointImportParams) (*hyperv.RestoreResult, error)
+	removeFn func(ctx context.Context, vmID, dest string) (bool, bool, error)
+	findFn   func(ctx context.Context, dest string) ([]string, error)
+}
+
+func (s *cpSeams) record(name string) {
+	s.mu.Lock()
+	s.calls = append(s.calls, name)
+	s.mu.Unlock()
+}
+
+func (s *cpSeams) callList() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.calls...)
+}
+
+func (s *cpSeams) count(name string) int {
+	n := 0
+	for _, c := range s.callList() {
+		if c == name {
+			n++
+		}
+	}
+	return n
+}
+
+func stubCheckpointSeams(t *testing.T) *cpSeams {
+	t.Helper()
+	s := &cpSeams{}
+	prevImport, prevFinish, prevRemove, prevFind := importCheckpointTree, finishCheckpointImport, removeImportedVM, findVMsUnder
+	t.Cleanup(func() {
+		importCheckpointTree, finishCheckpointImport, removeImportedVM, findVMsUnder = prevImport, prevFinish, prevRemove, prevFind
+	})
+	importCheckpointTree = func(ctx context.Context, p hyperv.CheckpointImportParams) (string, error) {
+		s.record("import")
+		if s.importFn == nil {
+			return "", errors.New("import seam not configured")
+		}
+		return s.importFn(ctx, p)
+	}
+	finishCheckpointImport = func(ctx context.Context, vmID string, p hyperv.CheckpointImportParams) (*hyperv.RestoreResult, error) {
+		s.record("finish")
+		if s.finishFn == nil {
+			return nil, errors.New("finish seam not configured")
+		}
+		return s.finishFn(ctx, vmID, p)
+	}
+	removeImportedVM = func(ctx context.Context, vmID, dest string) (bool, bool, error) {
+		s.record("remove")
+		if s.removeFn == nil {
+			return false, false, errors.New("remove seam not configured")
+		}
+		return s.removeFn(ctx, vmID, dest)
+	}
+	findVMsUnder = func(ctx context.Context, dest string) ([]string, error) {
+		s.record("find")
+		if s.findFn == nil {
+			return nil, errors.New("find seam not configured")
+		}
+		return s.findFn(ctx, dest)
+	}
+	return s
 }

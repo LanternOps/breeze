@@ -86,7 +86,7 @@ func planCheckpointRestore(m *hyperv.CheckpointManifest, root, dirName, restoreD
 	if strings.TrimSpace(root) == "" || !filepath.IsAbs(root) {
 		return checkpointRestorePlan{}, fmt.Errorf("the Hyper-V virtual machine path %q is not an absolute path", root)
 	}
-	if dirName == "" || filepath.Base(dirName) != dirName {
+	if dirName == "" || dirName == "." || dirName == ".." || filepath.Base(dirName) != dirName {
 		return checkpointRestorePlan{}, fmt.Errorf("invalid restore folder name %q", dirName)
 	}
 	dest := filepath.Join(filepath.Clean(root), dirName)
