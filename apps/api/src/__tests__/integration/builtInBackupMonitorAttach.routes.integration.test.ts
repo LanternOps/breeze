@@ -164,7 +164,7 @@ describe('built-in backup monitors attach through the routes (#13261)', () => {
     expect(await attached(sourceId)).toEqual(backupIds);
 
     // The MSP detaches "Backups failing repeatedly" from the source.
-    await (getTestDb() as any).delete(configPolicyMonitors).where(eq(configPolicyMonitors.monitorId, backupIds[1]));
+    await (getTestDb() as any).delete(configPolicyMonitors).where(eq(configPolicyMonitors.monitorId, backupIds[1]!));
     expect(await attached(sourceId)).toEqual([backupIds[0]]);
 
     const res = await call(app, token, 'POST', `/configuration-policies/${sourceId}/copy`, {
