@@ -605,12 +605,12 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
                               {outcome.state === 'running' && <Loader2 className="h-3 w-3 animate-spin" />}
                               {outcome.state === 'succeeded' && <CheckCircle2 className="h-3 w-3" />}
                               {outcome.state === 'failed' && <AlertTriangle className="h-3 w-3" />}
-                              {t(`deviceSoftwareInventory.uninstallState.${outcome.state}`)}
+                              {t(/* i18n-dynamic */ `deviceSoftwareInventory.uninstallState.${outcome.state}`)}
                             </span>
                             {outcome.state === 'failed' && (
                               <div className="mt-0.5 text-muted-foreground">
                                 {outcome.hintKey && (
-                                  <p>{t(`deviceSoftwareInventory.failureHints.${outcome.hintKey}`)}</p>
+                                  <p>{t(/* i18n-dynamic */ `deviceSoftwareInventory.failureHints.${outcome.hintKey}`)}</p>
                                 )}
                                 <p data-testid={`software-uninstall-error-${item.id}`} className="break-words whitespace-pre-wrap font-mono">
                                   {outcome.error ?? t('deviceSoftwareInventory.uninstallState.noReason')}
