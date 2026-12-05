@@ -480,16 +480,6 @@ func (s *cpSeams) callList() []string {
 	return append([]string(nil), s.calls...)
 }
 
-func (s *cpSeams) count(name string) int {
-	n := 0
-	for _, c := range s.callList() {
-		if c == name {
-			n++
-		}
-	}
-	return n
-}
-
 func stubCheckpointSeams(t *testing.T) *cpSeams {
 	t.Helper()
 	s := &cpSeams{}

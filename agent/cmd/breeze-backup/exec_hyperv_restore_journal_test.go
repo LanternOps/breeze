@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,7 +98,10 @@ func TestRestoreJournal_PutRemoveAndPins(t *testing.T) {
 	for _, e := range cpJournal(t) {
 		left = append(left, e.Dest)
 	}
-	if len(left) != 2 || !((left[0] == prepared.Dest && left[1] == verified.Dest) || (left[1] == prepared.Dest && left[0] == verified.Dest)) {
+	slices.Sort(left)
+	want := []string{prepared.Dest, verified.Dest}
+	slices.Sort(want)
+	if !slices.Equal(left, want) {
 		t.Fatalf("after removing imported and pinned, want prepared and verified left, got %v", left)
 	}
 	if err := restoreJournalRemove(filepath.Join(base, restoreDestPrefix+"absent")); err != nil {

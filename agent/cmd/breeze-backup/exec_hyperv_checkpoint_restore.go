@@ -111,7 +111,7 @@ func execHypervCheckpointRestore(ctx context.Context, p hypervRestoreParams, m *
 	}
 	root, err := hypervImportTargetDir()
 	if err != nil {
-		return fail(fmt.Sprintf("Hyper-V restore: cannot read the host's virtual machine path: %v; nothing was restored", err))
+		return fail(fmt.Sprintf("Hyper-V restore: cannot read the Hyper-V host virtual machine path: %v; nothing was restored", err))
 	}
 	vmName := hypervRestoreVMName(p.VMName, m.VMName, time.Now())
 	dirName, err := hyperv.NewRestoreDirName(vmName)

@@ -7,8 +7,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -109,7 +109,7 @@ func assertNoCPStaging(t *testing.T, base string) {
 
 func assertCPCalls(t *testing.T, s *cpSeams, want ...string) {
 	t.Helper()
-	if got := s.callList(); !reflect.DeepEqual(got, append([]string(nil), want...)) && !(len(got) == 0 && len(want) == 0) {
+	if got := s.callList(); !slices.Equal(got, want) {
 		t.Fatalf("seam calls = %v, want exactly %v", got, want)
 	}
 }

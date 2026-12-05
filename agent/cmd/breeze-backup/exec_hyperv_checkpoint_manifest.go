@@ -60,6 +60,17 @@ func windowsFileExt(p string) string {
 	return ""
 }
 
+// checkpointCapturedCheckpointDiskFormat is the job's failure (VM name, file
+// name) when the capture holds a checkpoint disk file. It is customer-facing
+// copy made of whole sentences, hence a format constant.
+const checkpointCapturedCheckpointDiskFormat = "hyperv_checkpoint_unsupported: the backup checkpoint of VM %q includes the checkpoint disk file %q: a checkpoint was created for this VM after the backup checked it. A snapshot of it could not be restored, so nothing was uploaded. Delete the VM's checkpoints and run the backup again, or back it up with the export method."
+
+// checkpointCopyError is an error whose text is exactly customer-facing copy
+// (whole sentences, so it ends with a period).
+type checkpointCopyError string
+
+func (e checkpointCopyError) Error() string { return string(e) }
+
 func checkpointBackupPath(snapshotID, sourcePath string) string {
 	return "snapshots/" + snapshotID + "/files/" + sourcePath
 }
@@ -108,7 +119,7 @@ func buildCheckpointUploadPlan(vmName, snapshotID, checkpointID string, c hyperv
 			// before the backup's own: its configuration then names a parent
 			// checkpoint the restore cannot recreate (W06 lab).
 			if hyperv.IsCheckpointDiskName(name) {
-				return plan, nil, fmt.Errorf("hyperv_checkpoint_unsupported: the backup checkpoint of VM %q includes the checkpoint disk file %q: a checkpoint was created for this VM after the backup checked it. A snapshot of it could not be restored, so nothing was uploaded. Delete the VM's checkpoints and run the backup again, or back it up with the export method.", vmName, name)
+				return plan, nil, checkpointCopyError(fmt.Sprintf(checkpointCapturedCheckpointDiskFormat, vmName, name))
 			}
 			id := fmt.Sprintf("d%d", len(plan.Disks))
 			plan.Disks = append(plan.Disks, hyperv.CheckpointDisk{
