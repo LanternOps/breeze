@@ -45,6 +45,8 @@ const TEMPLATE_RE = /^(https?):\/\/\{id\}\.([a-z0-9.-]+?)(?::(\d{1,5}))?$/;
 const LABEL_RE = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
 const TEMPLATE_SHAPE =
   'must be exactly https://{id}.<suffix> — lowercase, {id} as the whole leftmost label, no userinfo, path, query, fragment or port';
+/** Schemes whose origins share browser site/cookie scope; every other scheme is separate by construction. */
+const WEB_SCHEMES = new Set(['http:', 'https:', 'ws:', 'wss:']);
 
 function isLocalhostName(host: string): boolean {
   return host === 'localhost' || host.endsWith('.localhost');
@@ -154,6 +156,14 @@ export function parseTunnelOriginConfig(
       issues.push({ path: 'TUNNEL_ORIGIN_TEMPLATE', message: `cannot verify separation from ${source} entry "${raw}": not a parseable origin` });
       continue;
     }
+    // A custom-scheme app origin (`tauri://localhost`, `capacitor://localhost`,
+    // `chrome-extension://<id>`) is separate by construction: browser site and
+    // cookie scoping are bound to the web schemes, so such an origin can never be
+    // same-site with an `https://<id>.<suffix>` tunnel origin. ws:/wss: share
+    // site/cookie scope with http(s), so they are still compared below. The host
+    // check keeps a scheme-less typo such as `localhost:4321` (parsed as scheme
+    // `localhost:` with no host) failing closed below instead of skipping it.
+    if (!WEB_SCHEMES.has(parsed.protocol) && parsed.host !== '') continue;
     const host = parsed.hostname;
     if (!production && isLocalhostName(host)) continue;
     // An IP literal has no registrable domain and can never share one with a
