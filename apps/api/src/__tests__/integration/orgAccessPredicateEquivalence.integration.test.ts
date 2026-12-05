@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import postgres, { type Sql } from 'postgres';
 import { getTestDb } from './setup';
+import { applyContext, NO_USER, rolledBack, type Gucs } from './policyPredicateContextHelpers';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const DATABASE_URL_APP = process.env.DATABASE_URL_APP;
@@ -42,6 +43,51 @@ const LISTS: Setting[] = [
 const TARGETS: Array<string | null> = [X, Z, null];
 
 type CaseRow = { target: string | null; old: boolean | null; new: boolean | null };
+
+interface PlanShape {
+  filterLine: string;
+  /** Each InitPlan's output parameter as the plan prints it, with the expression it computes. */
+  initPlans: Array<{ param: string; output: string }>;
+}
+
+// PostgreSQL 16 prints `InitPlan 1 (returns $0)` and refers to `$0`; later
+// versions print `InitPlan 1` and refer to `(InitPlan 1).col1`.
+async function planShape(client: Sql, table: string): Promise<PlanShape> {
+  const rows = await client.unsafe<Array<Record<string, string>>>(
+    `EXPLAIN (VERBOSE, COSTS OFF) SELECT count(*) FROM public.${table}`,
+  );
+  const lines = rows.map((r) => r['QUERY PLAN']!);
+  const initPlans: PlanShape['initPlans'] = [];
+  lines.forEach((line, i) => {
+    const m = /InitPlan (\d+)(?: \(returns (\$\d+)\))?/.exec(line);
+    if (!m) return;
+    const output = lines.slice(i + 1).find((l) => l.trim().startsWith('Output:')) ?? '';
+    initPlans.push({ param: m[2] ?? `(InitPlan ${m[1]}).col1`, output });
+  });
+  return { filterLine: lines.find((l) => l.trim().startsWith('Filter:')) ?? '', initPlans };
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const CONTEXTS: Array<{ name: string; gucs: Gucs; visible: Array<string | null> }> = [
+  {
+    name: 'system',
+    gucs: { scope: 'system', orgId: '', accessibleOrgIds: '*', accessiblePartnerIds: '*', currentPartnerId: '', ...NO_USER },
+    visible: [X, Z, null],
+  },
+  {
+    name: 'organization X',
+    gucs: { scope: 'organization', orgId: X, accessibleOrgIds: X, accessiblePartnerIds: '', currentPartnerId: '', ...NO_USER },
+    visible: [X],
+  },
+  {
+    name: 'partner over X and Z',
+    gucs: { scope: 'partner', orgId: '', accessibleOrgIds: `${X},${Z}`, accessiblePartnerIds: '', currentPartnerId: '', ...NO_USER },
+    visible: [X, Z],
+  },
+];
 
 async function evaluateCase(client: Sql, scope: Setting, list: Setting): Promise<CaseRow[]> {
   return client.begin(async (tx) => {
@@ -88,11 +134,50 @@ describeIf('three-argument org-access predicate', () => {
         ))
     `));
     await db.execute(sql`GRANT SELECT ON public.ppe_fixture TO breeze_app`);
+    await db.execute(sql.raw(`INSERT INTO public.ppe_fixture VALUES (1, '${X}'), (2, '${Z}'), (3, NULL)`));
+
+    // The same policy over a copy of the helper the planner cannot inline
+    // (plpgsql), so the inlining assertions below have a case that must fail.
+    await db.execute(sql`DROP TABLE IF EXISTS public.ppe_fixture_opaque`);
+    await db.execute(sql.raw(`
+      CREATE OR REPLACE FUNCTION public.ppe_opaque_org_access(target_org_id uuid, caller_scope text, caller_org_ids uuid[])
+      RETURNS boolean LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $fn$
+      BEGIN
+        RETURN (caller_scope = 'system') OR COALESCE(target_org_id = ANY (caller_org_ids), false);
+      END
+      $fn$
+    `));
+    await db.execute(sql`CREATE TABLE public.ppe_fixture_opaque (id int, org_id uuid)`);
+    await db.execute(sql`ALTER TABLE public.ppe_fixture_opaque ENABLE ROW LEVEL SECURITY`);
+    await db.execute(sql`ALTER TABLE public.ppe_fixture_opaque FORCE ROW LEVEL SECURITY`);
+    await db.execute(sql.raw(`
+      CREATE POLICY ppe_fixture_opaque_org_access ON public.ppe_fixture_opaque
+        USING (public.ppe_opaque_org_access(
+          org_id,
+          (SELECT public.breeze_current_scope()),
+          (SELECT public.breeze_accessible_org_ids())
+        ))
+    `));
+    await db.execute(sql`GRANT SELECT ON public.ppe_fixture_opaque TO breeze_app`);
   });
 
   afterAll(async () => {
-    await getTestDb().execute(sql`DROP TABLE IF EXISTS public.ppe_fixture`);
-    await appClient?.end();
+    const db = getTestDb();
+    const steps = [
+      () => db.execute(sql`DROP TABLE IF EXISTS public.ppe_fixture`),
+      () => db.execute(sql`DROP TABLE IF EXISTS public.ppe_fixture_opaque`),
+      () => db.execute(sql`DROP FUNCTION IF EXISTS public.ppe_opaque_org_access(uuid, text, uuid[])`),
+      async () => { await appClient?.end(); },
+    ];
+    const errors: unknown[] = [];
+    for (const step of steps) {
+      try {
+        await step();
+      } catch (err) {
+        errors.push(err);
+      }
+    }
+    if (errors.length > 0) throw errors[0];
   });
 
   it('matches the one-argument helper on every context combination', async () => {
@@ -135,15 +220,36 @@ describeIf('three-argument org-access predicate', () => {
   });
 
   it('is inlined: the plan filters on the two lookups and never calls the helper', async () => {
-    const rows = await appClient.unsafe<Array<Record<string, string>>>(
-      'EXPLAIN (VERBOSE, COSTS OFF) SELECT count(*) FROM public.ppe_fixture',
-    );
-    const lines = rows.map((r) => r['QUERY PLAN']!);
-    const planText = lines.join('\n');
-    const filterLine = lines.find((l) => l.trim().startsWith('Filter:'));
-    expect(planText.match(/InitPlan/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
-    expect(filterLine).toMatch(/= ANY/);
+    const [who] = await appClient<{ u: string }[]>`SELECT current_user AS u`;
+    expect(who!.u).toBe('breeze_app');
+    const { filterLine, initPlans } = await planShape(appClient, 'ppe_fixture');
     expect(filterLine).not.toMatch(/breeze_has_org_access/);
+    expect(filterLine).not.toMatch(/breeze_accessible_org_ids\(/);
+    expect(filterLine).toMatch(/= ANY/);
+    expect(initPlans).toHaveLength(2);
+    const scopePlan = initPlans.find((p) => /breeze\.scope|breeze_current_scope\(/.test(p.output));
+    const listPlan = initPlans.find((p) => /breeze_accessible_org_ids\(/.test(p.output));
+    expect(scopePlan, `no InitPlan computes the scope: ${JSON.stringify(initPlans)}`).toBeDefined();
+    expect(listPlan, `no InitPlan computes the org list: ${JSON.stringify(initPlans)}`).toBeDefined();
+    for (const plan of [scopePlan!, listPlan!]) {
+      expect(filterLine).toMatch(new RegExp(`${escapeRegExp(plan.param)}(?!\\d)`));
+    }
+  });
+
+  it('a policy over a helper the planner cannot inline calls it in the Filter', async () => {
+    const { filterLine, initPlans } = await planShape(appClient, 'ppe_fixture_opaque');
+    expect(filterLine).toMatch(/ppe_opaque_org_access\(/);
+    expect(initPlans).toHaveLength(2);
+  });
+
+  it.each(CONTEXTS)('as the application role, $name sees exactly its rows', async ({ gucs, visible }) => {
+    const seen = await rolledBack(appClient, async (tx) => {
+      const [who] = await tx<{ u: string }[]>`SELECT current_user AS u`;
+      if (who!.u !== 'breeze_app') throw new Error(`connected as ${who!.u}, not breeze_app`);
+      await applyContext(tx, gucs);
+      return tx<{ id: number; org_id: string | null }[]>`SELECT id, org_id FROM public.ppe_fixture ORDER BY id`;
+    });
+    expect(seen.map((r) => r.org_id)).toEqual(visible);
   });
 
   it('has the same EXECUTE privileges as the one-argument helper', async () => {
