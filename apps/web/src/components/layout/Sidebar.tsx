@@ -82,7 +82,7 @@ import { useAutopayEnabled } from '../../lib/autopayVisibility';
 import { isNavGateVisible, type NavGateContext } from '../../lib/navGates';
 import { SETTINGS_CATALOG, sidebarSettingsEntries, type SettingsGroup } from '../../lib/settingsCatalog';
 import { WEB_VERSION } from '../../lib/version';
-import { semverCompare, type FeatureKey } from '@breeze/shared';
+import { semverCompare, type BetaFeatureKey, type FeatureKey } from '@breeze/shared';
 import MaturityBadge from '../shared/MaturityBadge';
 import { usePreviewFeatures } from '../../lib/featureMaturity';
 import { getJwtClaims } from '../../lib/authScope';
@@ -321,15 +321,17 @@ interface NavSection {
   requiresModule?: 'service_management';
   // Labels for the headings this section's items reference (`NavItem.heading`).
   headings?: Partial<Record<NavHeadingId, NavHeading>>;
-  // Feature maturity registry key for the whole section (Beta tag on the header).
-  feature?: FeatureKey;
+  // Feature maturity registry key for the whole section: the Beta tag on the
+  // header only. Hiding follows the items' own keys, so a section key must be
+  // a beta key; put a hidden key on each item instead.
+  feature?: BetaFeatureKey;
 }
 
-// Exported for structural nav tests (see Sidebar.nav.test.tsx).
 // Feature maturity keys for runtime-extension nav links, by extension name
 // (`/extensions/<name>/…`). Unlisted extensions carry no key.
 export const EXTENSION_NAV_FEATURE: Partial<Record<string, FeatureKey>> = { workspace: 'knowledge_sources' };
 
+// Exported for structural nav tests (see Sidebar.nav.test.tsx).
 export const navSections: NavSection[] = [
   {
     id: 'ai',

@@ -39,6 +39,17 @@ describe('FeatureGate', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('a beta child stays mounted after /config failed', () => {
+    useFeaturesStore.setState({ loaded: true, configOk: false, previewFeatures: [] });
+    render(
+      <FeatureGate feature="dr_plans" mode="page">
+        <span data-testid="beta-child" />
+      </FeatureGate>,
+    );
+    expect(screen.getByTestId('beta-child')).toBeTruthy();
+    expect(screen.queryByTestId('feature-gate-not-found')).toBeNull();
+  });
+
   it.each(['page', 'section'] as const)(
     'hidden, /config not settled (%s): renders nothing and only requests /config',
     (mode) => {

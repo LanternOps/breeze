@@ -13,6 +13,7 @@ vi.mock('@breeze/shared/featureOwnership', async (importOriginal) => {
     ...actual,
     hiddenFeatureForWebPath: (path: string) =>
       actual.hiddenFeatureForWebPathIn(path, [{ key: 'device_compare', webPaths: ['/devices/compare'] }]),
+    AI_TOOL_FEATURE: new Map([['trigger_c2c_sync', 'c2c_backup']]),
   };
 });
 
@@ -21,6 +22,7 @@ import { useFeaturesStore } from '../stores/featuresStore';
 import {
   isFeatureHiddenForViewer,
   isHrefHidden,
+  isToolHiddenForViewer,
   useFeatureAvailable,
   usePreviewFeatures,
 } from './featureMaturity';
@@ -54,6 +56,21 @@ describe('isHrefHidden', () => {
     expect(isHrefHidden('/devices', [])).toBe(false);
     expect(isHrefHidden('/devices/comparex', [])).toBe(false);
     expect(isHrefHidden('/devices#compare', [])).toBe(false);
+  });
+});
+
+describe('isToolHiddenForViewer', () => {
+  it('hides a hidden feature\'s tool by bare or action-qualified name', () => {
+    expect(isToolHiddenForViewer('trigger_c2c_sync', [])).toBe(true);
+    expect(isToolHiddenForViewer('trigger_c2c_sync (run/cancel)', undefined)).toBe(true);
+    expect(isToolHiddenForViewer('  trigger_c2c_sync ', [])).toBe(true);
+  });
+
+  it('shows it once previewed, and never hides unknown or empty names', () => {
+    expect(isToolHiddenForViewer('trigger_c2c_sync', ['c2c_backup'])).toBe(false);
+    expect(isToolHiddenForViewer('run_script', [])).toBe(false);
+    expect(isToolHiddenForViewer('trigger_c2c_syncx', [])).toBe(false);
+    expect(isToolHiddenForViewer('', [])).toBe(false);
   });
 });
 

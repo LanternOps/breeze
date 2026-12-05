@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AssetCircuitCard from './AssetCircuitCard';
@@ -83,9 +83,8 @@ describe('AssetCircuitCard — hidden feature (asset_circuits)', () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
     fetchMock.mockResolvedValue(res(payload()));
     const { container } = render(<AssetCircuitCard subject="device" id={ID} />);
-    await new Promise((r) => setTimeout(r, 20));
+    await act(async () => {});
     expect(container.innerHTML).toBe('');
-    expect(fetchMock).not.toHaveBeenCalledWith(`/devices/${ID}/circuits`);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/circuits'))).toBe(false);
   });
 

@@ -38,6 +38,15 @@ describe('palette index — feature maturity', () => {
     expect(hrefs(ctx({ previewFeatures: ['c2c_backup'] }))).toContain('/c2c');
   });
 
+  it('previewing lifts maturity only: the page still needs its permission', () => {
+    const noBackup = ctx({
+      isPlatformAdmin: false,
+      permissions: [{ resource: 'devices', action: 'read' }] as unknown as NavGateContext['permissions'],
+      previewFeatures: ['c2c_backup'],
+    });
+    expect(searchNavPages('cloud backup', noBackup, translate).map((h) => h.href)).not.toContain('/c2c');
+  });
+
   it('still offers beta pages without /config', () => {
     expect(searchNavPages('disaster', ctx(), translate).map((h) => h.href)).toContain('/dr');
   });

@@ -167,7 +167,8 @@ describe('feature maturity contract — scanners', () => {
 });
 
 describe('feature maturity contract — hidden features (enforced manifests)', () => {
-  it('every enforced manifest is registry hidden', () => {
+  it('every enforced manifest is registry hidden, and at least one is enforced (no vacuous pass)', () => {
+    expect(ENFORCED.map((m) => m.key)).toContain('asset_circuits');
     for (const m of ENFORCED) expect(FEATURE_MATURITY[m.key], m.key).toBe('hidden');
   });
 
