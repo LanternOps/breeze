@@ -41,12 +41,15 @@
  * A new retention target ships counting, not deleting (#4342): its
  * `<NAME>_RETENTION_ENFORCE` flag defaults to false, so the job publishes how
  * many rows it WOULD remove and an operator reads that before turning deletion
- * on. `countEligibleRows` is that count. It is capped at `cap + 1` rows
+ * on. Four operational-telemetry targets have since moved to enforce by
+ * default (`RETENTION_ENFORCE_BY_DEFAULT_FLAGS` in `config/validate.ts`,
+ * pinned by `retentionEnforceDefaults.test.ts`). `countEligibleRows` is that count. It is capped at `cap + 1` rows
  * (`SELECT count(*) FROM (SELECT 1 … LIMIT cap + 1)`), so a multi-year backlog
  * never turns a nightly report into a full-table count; the caller passes the
  * same `batchSize * maxBatches` an enforce run could remove, so "capped" means
  * "one enforce run would not drain this". `retentionEnforceFromEnv`
- * reads the flag, and only an explicit `true`/`1` enforces.
+ * reads the flag: unset or empty takes the code default, `true`/`1` enforces,
+ * `false`/`0` reports, and anything else reports with a warning.
  *
  * The row cap bounds how many rows match, not how long finding them takes: a
  * predicate with no supporting index can visit far more rows than it returns.
