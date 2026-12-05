@@ -54,5 +54,6 @@ export default defineConfig({
   // list: it stays external and resolves from apps/api's own deployed node_modules,
   // which pnpm already dedupes at install time -- smaller bundle, one copy on disk.
   // postgres 4 is ESM-only: esbuild's __toESM(require(...), 1) would make `.default` the namespace object, not the factory. Bundling sidesteps it.
+  // drizzle-orm's postgres-js driver still require()s postgres that way, so always pass drizzle() a client, never a URL or { connection }.
   noExternal: [/^@breeze\//, 'dotenv', 'mailparser', 'v9u-smb2', 'postgres'],
 });
