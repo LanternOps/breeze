@@ -17,6 +17,13 @@ const ALLOW = new Set<string>([
   'ai:aiForOfficePage.description',
   'ai:policyEditor.assistant',
   'ai:policyEditor.whoCanUse',
+  // Customer-facing disclosure: the required wording says "AI assistant" on purpose.
+  'settings:aiAgentsPage.fields.ticketReplyModeReview',
+  'settings:aiAgentsPage.fields.ticketReplyModeHint',
+  'settings:aiAgentsPage.summary.runsWhen.ticketReplyReview',
+  'settings:ticketing.aiReplyDisclosure.description',
+  'settings:ticketing.aiReplyDisclosure.placeholder',
+  'settings:ticketing.aiReplyDisclosure.lockedPrefix',
 ]);
 
 describe('AI vocabulary — chat family', () => {

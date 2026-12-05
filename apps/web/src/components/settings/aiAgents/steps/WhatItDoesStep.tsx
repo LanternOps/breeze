@@ -124,6 +124,34 @@ export default function WhatItDoesStep({
               {t('aiAgentsPage.fields.ticketWorkRunsHint')}
             </p>
           </div>
+          <fieldset className="space-y-1">
+            <legend className="text-sm">{t('aiAgentsPage.fields.ticketReplyMode')}</legend>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="ticket-reply-mode"
+                checked={draft.ticketReplyMode !== 'review'}
+                disabled={draft.ownerScope !== 'organization'}
+                onChange={() => patch({ ticketReplyMode: 'draft' })}
+                data-testid="ai-agent-ticket-reply-mode-draft"
+              />
+              {t('aiAgentsPage.fields.ticketReplyModeDraft')}
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="ticket-reply-mode"
+                checked={draft.ticketReplyMode === 'review'}
+                disabled={draft.ownerScope !== 'organization'}
+                onChange={() => patch({ ticketReplyMode: 'review' })}
+                data-testid="ai-agent-ticket-reply-mode-review"
+              />
+              {t('aiAgentsPage.fields.ticketReplyModeReview')}
+            </label>
+            <p className="pl-6 text-xs text-muted-foreground">
+              {t('aiAgentsPage.fields.ticketReplyModeHint')}
+            </p>
+          </fieldset>
           </>
         )}
         {draft.kind === 'patch' && (

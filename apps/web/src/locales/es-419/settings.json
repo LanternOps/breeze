@@ -3084,6 +3084,10 @@
       "ticketAutonomousWritesHint": "Solo anulación de la organización — las escrituras autónomas de tickets requieren el modo de actuación y esta activación a nivel de organización",
       "ticketWorkRuns": "Diagnosticar dispositivos de tickets",
       "ticketWorkRunsHint": "Solo anulación de la organización. Cuando se confirma el dispositivo de un ticket, el agente de mesa de ayuda lee ese dispositivo y agrega una nota privada con sus hallazgos. No cambia nada sin una aprobación.",
+      "ticketReplyMode": "Respuestas al cliente",
+      "ticketReplyModeDraft": "Borrador para que lo envíe un técnico",
+      "ticketReplyModeReview": "Enviar como asistente de IA después de que un técnico lo apruebe",
+      "ticketReplyModeHint": "Solo organización. Un técnico aprueba cada respuesta. Se informa al cliente de que la escribió un asistente de IA.",
       "alertCategories": "Categorías de alertas",
       "alertCategoriesHint": "Solo las alertas cuya categoría de plantilla aparece aquí activan este agente. Déjelo vacío para cualquier categoría. Las alertas de parches llevan \"patching\".",
       "alertCategoriesPlaceholder": "p. ej. patching, monitor",
@@ -5222,7 +5226,8 @@
         "patch": "Se ejecuta según un cronograma, o cuando se activa manualmente, para revisar los parches faltantes.",
         "helpdesk": "Se ejecuta cuando se crea un ticket, recibe su primera respuesta o se marca como resuelto.",
         "maintenanceWindows": "Espera a que terminen las ventanas de mantenimiento.",
-        "ticketWrites": "Escribe actualizaciones del ticket sin esperar a un técnico."
+        "ticketWrites": "Escribe actualizaciones del ticket sin esperar a un técnico.",
+        "ticketReplyReview": "Las respuestas al cliente se envían como asistente de IA después de que un técnico las apruebe"
       },
       "canRead": "Datos de dispositivos, alertas y flota para {{scope}}: inventario, métricas, registros, parches, copias de seguridad, tickets e historial de auditoría ({{count}} herramientas de solo lectura, siempre activas).",
       "mayProposeNone": "Este agente todavía no propone ninguna operación.",
@@ -9308,6 +9313,21 @@
       "tenantNotProven": "Compruebe el inquilino de Microsoft de esta organización antes de crear un token de aprovisionamiento.",
       "limit": "Esta organización ya tiene dos tokens de aprovisionamiento activos. Revoque uno primero.",
       "notFound": "Ese token de aprovisionamiento ya no existe."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "Aviso de respuestas de IA",
+      "description": "Cada respuesta enviada como asistente de IA termina con esta línea. El prefijo es fijo para que los clientes siempre sepan que la escribió un asistente de IA.",
+      "label": "Frase del aviso",
+      "placeholder": "Su empresa usa un asistente de IA para responder solicitudes rutinarias. Responda a este mensaje para comunicarse con nuestro equipo.",
+      "orgNote": "Se aplica a todas las organizaciones",
+      "save": "Guardar",
+      "lockedPrefix": "Asistente de IA ·",
+      "invalid": "Ingrese una oración simple de 20 a 250 caracteres, sin enlaces ni marcadores {{ }}.",
+      "saved": "Aviso guardado",
+      "saveError": "No se pudo guardar el aviso",
+      "loadFailed": "No se pudo cargar el aviso"
     }
   }
 }
