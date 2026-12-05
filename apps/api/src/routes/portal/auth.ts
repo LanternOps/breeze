@@ -4,6 +4,8 @@ import { zValidator } from '../../lib/validation';
 import { and, eq, sql } from 'drizzle-orm';
 import { createHash } from 'crypto';
 import { db, withRequestDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { runWithRequestStatementBudget } from '../../db/requestStatementBudget';
+import { getDbRequestStatementTimeoutMs } from '../../db/requestStatementTimeout';
 import { organizations, partners, portalBranding, portalUsers } from '../../db/schema';
 import { getDummyPasswordHash, hashPassword, isPasswordStrong, verifyPassword } from '../../services/password';
 import { getEmailService } from '../../services/email';
@@ -456,23 +458,28 @@ export async function portalAuthMiddleware(c: Context, next: Next) {
   // idle-in-transaction, the #1105 class). They run with NO ambient context and
   // manage their own short DB access contexts; portalAuth is still set above so
   // the handler can read the authenticated org.
-  if (isSelfManagedDbContextRoute(c.req.method, c.req.path)) {
-    return next();
-  }
+  // The default per-statement limit applies on both branches: the
+  // request-long transaction below, and every context the self-managed route
+  // opens for itself (requestStatementBudget.ts).
+  return runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), () => {
+    if (isSelfManagedDbContextRoute(c.req.method, c.req.path)) {
+      return next();
+    }
 
-  // Run the protected request under the portal user's organization scope so
-  // RLS on every portal-facing table (tickets, devices, assets, profile, ...)
-  // is satisfied — and enforced — under the unprivileged breeze_app pool.
-  // Session/Redis work above stays OUTSIDE this context so the wrapping
-  // transaction is not held open across slow I/O (#1105).
-  //
-  // Handlers run INSIDE this transaction, so a nested withSystemDbAccessContext()
-  // is a no-op for scope (db/index.ts short-circuits when a context is already
-  // active) — it still runs under org scope. A handler that genuinely needs a
-  // system-scoped sub-query must do runOutsideDbContext(() =>
-  // withSystemDbAccessContext(...)) explicitly. Likewise, any un-awaited db.*
-  // side effect must not capture this txn (mirror auditService's pattern).
-  return withRequestDbAccessContext(portalOrgDbAccessContext(user.orgId), () => next());
+    // Run the protected request under the portal user's organization scope so
+    // RLS on every portal-facing table (tickets, devices, assets, profile, ...)
+    // is satisfied — and enforced — under the unprivileged breeze_app pool.
+    // Session/Redis work above stays OUTSIDE this context so the wrapping
+    // transaction is not held open across slow I/O (#1105).
+    //
+    // Handlers run INSIDE this transaction, so a nested withSystemDbAccessContext()
+    // is a no-op for scope (db/index.ts short-circuits when a context is already
+    // active) — it still runs under org scope. A handler that genuinely needs a
+    // system-scoped sub-query must do runOutsideDbContext(() =>
+    // withSystemDbAccessContext(...)) explicitly. Likewise, any un-awaited db.*
+    // side effect must not capture this txn (mirror auditService's pattern).
+    return withRequestDbAccessContext(portalOrgDbAccessContext(user.orgId), () => next());
+  });
 }
 
 // ============================================
