@@ -1687,7 +1687,7 @@ describe('webhook scheduled delivery migrations', () => {
 describe('org-access statement-predicate migration', () => {
   it('the org-access statement-predicate migration applies in one transaction', () => {
     const content = readFileSync(
-      path.join(MIGRATIONS_DIR, '2027-02-10-100000-org-access-statement-predicate.sql'),
+      path.join(MIGRATIONS_DIR, '2027-02-11-100000-org-access-statement-predicate.sql'),
       'utf8',
     );
     expect(hasNoTransactionDirective(content)).toBe(false);
