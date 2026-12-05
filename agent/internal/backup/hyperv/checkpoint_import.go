@@ -6,12 +6,16 @@ package hyperv
 // runs them under runPSContext; checkpoint_import_stub.go answers
 // ErrHyperVNotSupported elsewhere, so every script is asserted on every OS.
 //
-// Layout (overview "Restore layout (W06)"): ancestor disks already sit in
-// <Dest>\Virtual Hard Disks; attachment leaves and the configuration sit in
-// staging. Import-VM -Copy copies the leaves into <Dest>\Virtual Hard Disks;
-// their parents are already there, so nothing is moved. Every drive is bound
-// to its manifest leaf by controller slot, and the finish script proves each
-// imported chain is exactly the planned one under <Dest>. No script removes
+// Layout (overview "Restore layout (W06)"): ancestor disks already sit in the
+// sibling folder <Dest>\Parents (never in <Dest>\Virtual Hard Disks, where
+// Compare-VM -Copy fails with "file already exists"); attachment leaves and
+// the configuration sit in staging. Import-VM -Copy copies the leaves into
+// <Dest>\Virtual Hard Disks; their parents stay in <Dest>\Parents, so nothing
+// else is moved. Every drive is bound to its manifest leaf by controller
+// slot, and the finish script proves each imported chain is exactly the
+// planned one: the leaf copy under <Dest>\Virtual Hard Disks, every ancestor
+// under <Dest>\Parents. A snapshot of a VM that had its own checkpoints (any
+// .avhdx/.avhd disk) is refused. No script removes
 // anything except the VM it imported (by id) and <Dest> (by literal path).
 
 import (
@@ -51,6 +55,10 @@ type CheckpointImportParams struct {
 	VMName string
 	// Dest is the new VM's own folder; VHDDest is Dest + `\Virtual Hard Disks`.
 	Dest, VHDDest string
+	// ParentsDir is Dest + `\Parents`; it holds every ancestor disk. It is a
+	// sibling of VHDDest, not inside it: Compare-VM -Copy fails with "file
+	// already exists" when an ancestor sits in the folder it copies leaves to.
+	ParentsDir string
 	// StagingVHD is the staging folder holding the attachment leaves.
 	StagingVHD string
 	// ConfigPath is the staged checkpoint configuration (.vmcx).
@@ -67,7 +75,7 @@ type PlannedNode struct {
 	NodeID string
 	// ParentNodeID is "" for a base disk.
 	ParentNodeID string
-	// Path is VHDDest\name for an ancestor, StagingVHD\name for a leaf.
+	// Path is ParentsDir\name for an ancestor, StagingVHD\name for a leaf.
 	Path string
 }
 
@@ -80,8 +88,9 @@ type PlannedSlot struct {
 	ControllerLocation int
 	// LeafPath is the leaf's staging path.
 	LeafPath string
-	// ExpectedChain runs leaf to base, every element VHDDest\name, the
-	// leaf's copied path (VHDDest\<leaf name>) first.
+	// ExpectedChain runs leaf to base: the leaf's copied path
+	// (VHDDest\<leaf name>) first, then every ancestor at its planned
+	// ParentsDir\name.
 	ExpectedChain []string
 }
 
@@ -154,7 +163,7 @@ func validateCheckpointImport(p CheckpointImportParams) ([]reparentStep, error) 
 		return nil, err
 	}
 	for _, f := range []struct{ name, v string }{
-		{"destination", p.Dest}, {"destination disk folder", p.VHDDest},
+		{"destination", p.Dest}, {"destination disk folder", p.VHDDest}, {"parents folder", p.ParentsDir},
 		{"staging disk folder", p.StagingVHD}, {"configuration path", p.ConfigPath},
 	} {
 		if err := checkImportPath(f.name, f.v); err != nil {
@@ -163,6 +172,9 @@ func validateCheckpointImport(p CheckpointImportParams) ([]reparentStep, error) 
 	}
 	if !strings.EqualFold(p.VHDDest, p.Dest+`\Virtual Hard Disks`) {
 		return nil, fmt.Errorf("destination disk folder %q is not %q", p.VHDDest, p.Dest+`\Virtual Hard Disks`)
+	}
+	if !strings.EqualFold(p.ParentsDir, p.Dest+`\Parents`) {
+		return nil, fmt.Errorf("parents folder %q is not %q", p.ParentsDir, p.Dest+`\Parents`)
 	}
 	if strings.EqualFold(p.StagingVHD, p.Dest) || foldHasDirPrefix(p.StagingVHD, p.Dest) || foldHasDirPrefix(p.Dest, p.StagingVHD) {
 		return nil, fmt.Errorf("staging disk folder %q and destination %q overlap", p.StagingVHD, p.Dest)
@@ -186,6 +198,9 @@ func validateCheckpointImport(p CheckpointImportParams) ([]reparentStep, error) 
 		if err := checkImportPath("disk node "+n.NodeID+" path", n.Path); err != nil {
 			return nil, err
 		}
+		if IsCheckpointDiskName(n.Path) {
+			return nil, fmt.Errorf("disk node %q is a checkpoint disk file (%q); a snapshot of a VM with its own checkpoints cannot be restored", n.NodeID, n.Path)
+		}
 		key := strings.ToLower(n.Path)
 		if other, dup := byPath[key]; dup {
 			return nil, fmt.Errorf("disk nodes %q and %q share the path %q", other, n.NodeID, n.Path)
@@ -206,10 +221,10 @@ func validateCheckpointImport(p CheckpointImportParams) ([]reparentStep, error) 
 		}
 		isParent[n.ParentNodeID] = true
 	}
-	// Every parent stays where it is: directly in the new VM's disk folder.
+	// Every ancestor sits directly in the parents folder, never in VHDDest.
 	for _, n := range p.Nodes {
-		if isParent[n.NodeID] && !directChild(n.Path, p.VHDDest) {
-			return nil, fmt.Errorf("ancestor disk node %q at %q is not directly under %q", n.NodeID, n.Path, p.VHDDest)
+		if isParent[n.NodeID] && !directChild(n.Path, p.ParentsDir) {
+			return nil, fmt.Errorf("ancestor disk node %q at %q is not directly under %q", n.NodeID, n.Path, p.ParentsDir)
 		}
 	}
 	// ancestors returns the node's ancestors, nearest first; a cycle is an
@@ -282,8 +297,12 @@ func validateCheckpointImport(p CheckpointImportParams) ([]reparentStep, error) 
 			if err := checkImportPath(fmt.Sprintf("slot %s expected chain[%d]", label, i), e); err != nil {
 				return nil, err
 			}
-			if !directChild(e, p.VHDDest) {
-				return nil, fmt.Errorf("slot %s expected chain[%d] %q is not directly under %q", label, i, e, p.VHDDest)
+			dir := p.ParentsDir
+			if i == 0 {
+				dir = p.VHDDest // the leaf's copy
+			}
+			if !directChild(e, dir) {
+				return nil, fmt.Errorf("slot %s expected chain[%d] %q is not directly under %q", label, i, e, dir)
 			}
 		}
 		// The chain must be the graph: the leaf's copy, then its ancestors.
@@ -341,6 +360,7 @@ func psImportHeader(sb *strings.Builder, p CheckpointImportParams) {
 	fmt.Fprintf(sb, "$name = %s\n", psQuote(p.VMName))
 	fmt.Fprintf(sb, "$dest = %s\n", psQuote(p.Dest))
 	fmt.Fprintf(sb, "$vhdDest = %s\n", psQuote(p.VHDDest))
+	fmt.Fprintf(sb, "$parentsDir = %s\n", psQuote(p.ParentsDir))
 }
 
 // psSlotMatch selects into $slot the planned slots matching drive $d.
@@ -402,6 +422,7 @@ foreach ($s in $slots) {
 	// 4. Nothing else may be left to fix.
 	sb.WriteString(`$report = Compare-VM -CompatibilityReport $report
 $left = @($report.Incompatibilities)
+if (@($left | Where-Object { $_.MessageId -eq 40002 }).Count -gt 0) { throw ('the backed-up configuration names a parent checkpoint (the VM had its own checkpoints), which this restore cannot recreate; nothing was imported') }
 if ($left.Count -gt 0) { throw ('the VM cannot be imported as backed up: ' + (($left | ForEach-Object { [string]$_.MessageId + ': ' + $_.Message }) -join '; ')) }
 `)
 
@@ -472,7 +493,9 @@ foreach ($loc in @([string]$vm.Path, [string]$vm.ConfigurationLocation, [string]
     if ($walk.Count -ne $s.Chain.Count) { throw ('its disk chain has ' + $walk.Count + ' files (' + ($walk -join ' <- ') + '), the backup has ' + $s.Chain.Count + ' (' + ($s.Chain -join ' <- ') + ')') }
     for ($i = 0; $i -lt $walk.Count; $i++) {
       if (-not [string]::Equals($walk[$i], [string]$s.Chain[$i], [System.StringComparison]::OrdinalIgnoreCase)) { throw ('disk ' + $i + ' of its chain is ' + $walk[$i] + ', the backup expects ' + $s.Chain[$i]) }
-      if (-not $walk[$i].StartsWith($vhdDest + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw ('disk ' + $walk[$i] + ' is outside ' + $vhdDest) }
+      if ($i -eq 0) {
+        if (-not $walk[$i].StartsWith($vhdDest + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw ('disk ' + $walk[$i] + ' is outside ' + $vhdDest) }
+      } elseif (-not $walk[$i].StartsWith($parentsDir + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw ('disk ' + $walk[$i] + ' is outside ' + $parentsDir) }
       if (-not (Test-VHD -Path $walk[$i])) { throw ('Test-VHD reports ' + $walk[$i] + ' as not usable') }
     }
   } catch {

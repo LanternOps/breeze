@@ -18,13 +18,18 @@ const (
 	ciStaging = `E:\stage\breeze-hyperv-restore-1\vm\Virtual Hard Disks`
 	ciConfig  = `E:\stage\breeze-hyperv-restore-1\vm\Virtual Machines\3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmcx`
 	ciVMID    = "1b4e28ba-2fa1-41d2-883f-0016d3cca427"
-	ciAVHDX   = "APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx"
+	ciParents = ciDest + `\Parents`
+	// ciAVHDX is the restorable stand-in for the fixture's .avhdx leaf (a
+	// snapshot of a VM with its own checkpoints is refused); ciBase is its base.
+	ciAVHDX = "APP01.vhdx"
+	ciBase  = ciParents + `\APP01-base.vhdx`
 )
 
 // fixtureImportParams builds import params from the shared golden fixture the
-// way the restore planner does: ancestors under VHDDest, attachment leaves
-// under StagingVHD, each slot's expected chain = the leaf's copied path then
-// its ancestors, all under VHDDest.
+// way the restore planner does: ancestors under ParentsDir, attachment leaves
+// under StagingVHD, each slot's expected chain = the leaf's copied path under
+// VHDDest then its ancestors under ParentsDir. The fixture's .avhdx leaf is
+// renamed to a plain .vhdx (APP01.vhdx, base APP01-base.vhdx).
 func fixtureImportParams(t *testing.T) CheckpointImportParams {
 	t.Helper()
 	raw, err := os.ReadFile("../../../../packages/shared/src/validators/__fixtures__/hyperv-checkpoint-manifest.v1.json")
@@ -50,13 +55,13 @@ func paramsFromManifest(t *testing.T, m *CheckpointManifest) CheckpointImportPar
 	byID := map[string]CheckpointDisk{}
 	nodePath := map[string]string{}
 	p := CheckpointImportParams{
-		VMName: "APP01-restored", Dest: ciDest, VHDDest: ciVHDDest, StagingVHD: ciStaging,
+		VMName: "APP01-restored", Dest: ciDest, VHDDest: ciVHDDest, ParentsDir: ciParents, StagingVHD: ciStaging,
 		ConfigPath: ciConfig, OriginalCheckpointType: m.OriginalCheckpointType,
 	}
 	for _, d := range m.Disks {
 		byID[d.NodeID] = d
-		name := path.Base(d.RestorePath)
-		dir := ciVHDDest
+		name := restorableName(path.Base(d.RestorePath))
+		dir := ciParents
 		if leaf[d.NodeID] {
 			dir = ciStaging
 		}
@@ -69,7 +74,7 @@ func paramsFromManifest(t *testing.T, m *CheckpointManifest) CheckpointImportPar
 	}
 	for _, a := range m.Attachments {
 		d := byID[a.LeafNodeID]
-		chain := []string{ciVHDDest + `\` + path.Base(d.RestorePath)}
+		chain := []string{ciVHDDest + `\` + restorableName(path.Base(d.RestorePath))}
 		for d.ParentNodeID != nil {
 			d = byID[*d.ParentNodeID]
 			chain = append(chain, nodePath[d.NodeID])
@@ -80,6 +85,16 @@ func paramsFromManifest(t *testing.T, m *CheckpointManifest) CheckpointImportPar
 		})
 	}
 	return p
+}
+
+func restorableName(n string) string {
+	switch {
+	case IsCheckpointDiskName(n):
+		return "APP01.vhdx"
+	case n == "APP01.vhdx":
+		return "APP01-base.vhdx"
+	}
+	return n
 }
 
 func mustImportScript(t *testing.T, p CheckpointImportParams) string {
@@ -114,7 +129,7 @@ func TestFixtureImportParams_Shape(t *testing.T) {
 	if len(p.Nodes) != 4 || len(p.Slots) != 3 {
 		t.Fatalf("fixture params: %d nodes, %d slots", len(p.Nodes), len(p.Slots))
 	}
-	want := []string{ciVHDDest + `\` + ciAVHDX, ciVHDDest + `\APP01.vhdx`}
+	want := []string{ciVHDDest + `\` + ciAVHDX, ciBase}
 	if strings.Join(p.Slots[0].ExpectedChain, "|") != strings.Join(want, "|") {
 		t.Fatalf("slot 0 chain = %v, want %v", p.Slots[0].ExpectedChain, want)
 	}
@@ -123,7 +138,7 @@ func TestFixtureImportParams_Shape(t *testing.T) {
 func TestBuildCheckpointImportScript_ReparentsAndVerifiesBeforeCompare(t *testing.T) {
 	s := mustImportScript(t, fixtureImportParams(t))
 	compare := mustIndex(t, s, "Compare-VM -Path $config")
-	setVHD := mustIndex(t, s, "Set-VHD -Path '"+ciStaging+`\`+ciAVHDX+"' -ParentPath '"+ciVHDDest+`\APP01.vhdx'`)
+	setVHD := mustIndex(t, s, "Set-VHD -Path '"+ciStaging+`\`+ciAVHDX+"' -ParentPath '"+ciBase+"'")
 	check := mustIndex(t, s, "(Get-VHD -Path '"+ciStaging+`\`+ciAVHDX+"').ParentPath")
 	if setVHD >= check || check >= compare {
 		t.Fatalf("order: Set-VHD %d, ParentPath check %d, Compare-VM %d", setVHD, check, compare)
@@ -149,14 +164,14 @@ func TestBuildCheckpointImportScript_ReparentsParentsBeforeChildren(t *testing.T
 	p := fixtureImportParams(t)
 	// Three-deep chain on slot 0: base APP01.vhdx <- mid.avhdx <- leaf, listed
 	// leaf first so input order would re-parent the child first.
-	mid := ciVHDDest + `\mid.avhdx`
+	mid := ciParents + `\mid.vhdx`
 	p.Nodes = append([]PlannedNode{{NodeID: "m", ParentNodeID: "d0", Path: mid}}, p.Nodes...)
 	for i := range p.Nodes {
 		if p.Nodes[i].NodeID == "d1" {
 			p.Nodes[i].ParentNodeID = "m"
 		}
 	}
-	p.Slots[0].ExpectedChain = []string{ciVHDDest + `\` + ciAVHDX, mid, ciVHDDest + `\APP01.vhdx`}
+	p.Slots[0].ExpectedChain = []string{ciVHDDest + `\` + ciAVHDX, mid, ciBase}
 	s := mustImportScript(t, p)
 	first := mustIndex(t, s, "Set-VHD -Path '"+mid+"'")
 	second := mustIndex(t, s, "Set-VHD -Path '"+ciStaging+`\`+ciAVHDX+"' -ParentPath '"+mid+"'")
@@ -243,7 +258,7 @@ func TestBuildCheckpointFinishScript_VerifiesEachChainAgainstTheGraph(t *testing
 	s := mustFinishScript(t, fixtureImportParams(t))
 	mustIndex(t, s, "$vm = Get-VM -Id '"+ciVMID+"'")
 	for _, want := range []string{
-		"[pscustomobject]@{ Type = 'SCSI'; Number = 0; Location = 0; Chain = @('" + ciVHDDest + `\` + ciAVHDX + "', '" + ciVHDDest + `\APP01.vhdx'); Seen = 0 }`,
+		"[pscustomobject]@{ Type = 'SCSI'; Number = 0; Location = 0; Chain = @('" + ciVHDDest + `\` + ciAVHDX + "', '" + ciBase + "'); Seen = 0 }",
 		"[pscustomobject]@{ Type = 'SCSI'; Number = 0; Location = 1; Chain = @('" + ciVHDDest + `\data.vhdx'); Seen = 0 }`,
 		"[pscustomobject]@{ Type = 'SCSI'; Number = 0; Location = 2; Chain = @('" + ciVHDDest + `\data~3.vhdx'); Seen = 0 }`,
 	} {
@@ -255,10 +270,13 @@ func TestBuildCheckpointFinishScript_VerifiesEachChainAgainstTheGraph(t *testing
 	mustIndex(t, s, "$walk.Count -ge 64")
 	length := mustIndex(t, s, "if ($walk.Count -ne $s.Chain.Count)")
 	elem := mustIndex(t, s, "[string]::Equals($walk[$i], [string]$s.Chain[$i], [System.StringComparison]::OrdinalIgnoreCase)")
+	mustIndex(t, s, "$parentsDir = "+psQuote(ciParents)+"\n")
 	under := mustIndex(t, s, "$walk[$i].StartsWith($vhdDest + '\\', [System.StringComparison]::OrdinalIgnoreCase)")
+	underParents := mustIndex(t, s, "$walk[$i].StartsWith($parentsDir + '\\', [System.StringComparison]::OrdinalIgnoreCase)")
+	mustIndex(t, s, "is outside ' + $parentsDir")
 	test := mustIndex(t, s, "Test-VHD -Path $walk[$i]")
 	seen := mustIndex(t, s, "if ($s.Seen -ne 1)")
-	if !ascending(loop, walk, length, elem, under, test, seen) {
+	if !ascending(loop, walk, length, elem, under, underParents, test, seen) {
 		t.Fatalf("order: loop %d walk %d length %d elem %d under %d test %d seen %d", loop, walk, length, elem, under, test, seen)
 	}
 	// A failure names the slot.
@@ -367,6 +385,7 @@ func TestCheckpointImportScripts_QuoteEveryPath(t *testing.T) {
 	p.VMName = "O'Brien's VM"
 	p.Dest = q(p.Dest)
 	p.VHDDest = q(p.VHDDest)
+	p.ParentsDir = q(p.ParentsDir)
 	p.StagingVHD = qs(p.StagingVHD)
 	p.ConfigPath = qs(p.ConfigPath)
 	for i := range p.Nodes {
@@ -443,7 +462,7 @@ func TestCheckpointImportScripts_RefuseBadParams(t *testing.T) {
 		{"relative config", func(p *CheckpointImportParams) { p.ConfigPath = `vm\x.vmcx` }},
 		{"config with ..", func(p *CheckpointImportParams) { p.ConfigPath = `E:\stage\..\x.vmcx` }},
 		{"ancestor outside VHDDest", func(p *CheckpointImportParams) { p.Nodes[0].Path = `D:\Hyper-V\APP01\Virtual Hard Disks\APP01.vhdx` }},
-		{"ancestor nested under VHDDest", func(p *CheckpointImportParams) { p.Nodes[0].Path = ciVHDDest + `\sub\APP01.vhdx` }},
+		{"ancestor nested under VHDDest", func(p *CheckpointImportParams) { p.Nodes[0].Path = ciParents + `\sub\APP01.vhdx` }},
 		{"ancestor in staging", func(p *CheckpointImportParams) { p.Nodes[0].Path = ciStaging + `\APP01.vhdx` }},
 		{"leaf outside staging", func(p *CheckpointImportParams) {
 			p.Nodes[2].Path = `D:\Elsewhere\data.vhdx`
@@ -458,15 +477,15 @@ func TestCheckpointImportScripts_RefuseBadParams(t *testing.T) {
 		{"bad controller type", func(p *CheckpointImportParams) { p.Slots[0].ControllerType = "NVMe" }},
 		{"negative location", func(p *CheckpointImportParams) { p.Slots[0].ControllerLocation = -1 }},
 		{"empty chain", func(p *CheckpointImportParams) { p.Slots[1].ExpectedChain = nil }},
-		{"chain element outside VHDDest", func(p *CheckpointImportParams) { p.Slots[0].ExpectedChain[1] = `D:\Hyper-V\APP01\APP01.vhdx` }},
+		{"chain element outside VHDDest", func(p *CheckpointImportParams) { p.Slots[0].ExpectedChain[1] = `D:\Hyper-V\APP01\APP01-base.vhdx` }},
 		{"chain element in staging", func(p *CheckpointImportParams) { p.Slots[1].ExpectedChain[0] = ciStaging + `\data.vhdx` }},
 		{"chain too short", func(p *CheckpointImportParams) { p.Slots[0].ExpectedChain = p.Slots[0].ExpectedChain[:1] }},
-		{"chain disagrees with graph", func(p *CheckpointImportParams) { p.Slots[0].ExpectedChain[1] = ciVHDDest + `\other.vhdx` }},
+		{"chain disagrees with graph", func(p *CheckpointImportParams) { p.Slots[0].ExpectedChain[1] = ciParents + `\other.vhdx` }},
 		{"chain leaf is not the copied leaf", func(p *CheckpointImportParams) { p.Slots[1].ExpectedChain[0] = ciVHDDest + `\data~3.vhdx` }},
 		{"orphan node", func(p *CheckpointImportParams) {
-			p.Nodes = append(p.Nodes, PlannedNode{NodeID: "x", Path: ciVHDDest + `\x.vhdx`})
+			p.Nodes = append(p.Nodes, PlannedNode{NodeID: "x", Path: ciParents + `\x.vhdx`})
 		}},
-		{"node path with newline", func(p *CheckpointImportParams) { p.Nodes[0].Path = ciVHDDest + "\\a\nb.vhdx" }},
+		{"node path with newline", func(p *CheckpointImportParams) { p.Nodes[0].Path = ciParents + "\\a\nb.vhdx" }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -688,6 +707,66 @@ func (r *scriptRecorder) run(ctx context.Context, script string, timeout time.Du
 	r.timeout = timeout
 	r.cancellable = ctx.Done() != nil
 	return r.out, r.err
+}
+
+func TestValidateCheckpointImport_AncestorsLiveInParents(t *testing.T) {
+	if _, err := validateCheckpointImport(fixtureImportParams(t)); err != nil {
+		t.Fatalf("fixture refused: %v", err)
+	}
+	cases := []struct {
+		name string
+		mut  func(p *CheckpointImportParams)
+		want string
+	}{
+		{"ancestor under VHDDest", func(p *CheckpointImportParams) { p.Nodes[0].Path = ciVHDDest + `\APP01-base.vhdx` }, "is not directly under"},
+		{"ParentsDir is not Dest\\Parents", func(p *CheckpointImportParams) { p.ParentsDir = ciDest + `\Ancestors` }, "is not"},
+		{"ParentsDir empty", func(p *CheckpointImportParams) { p.ParentsDir = "" }, "parents folder"},
+		{"ExpectedChain[1] under VHDDest", func(p *CheckpointImportParams) { p.Slots[0].ExpectedChain[1] = ciVHDDest + `\APP01-base.vhdx` }, "expected chain[1]"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := fixtureImportParams(t)
+			tc.mut(&p)
+			_, err := validateCheckpointImport(p)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateCheckpointImport_RefusesCheckpointDiskFiles(t *testing.T) {
+	t.Run("leaf", func(t *testing.T) {
+		p := fixtureImportParams(t)
+		bad := ciStaging + `\x.avhdx`
+		p.Nodes[1].Path = bad
+		p.Slots[0].LeafPath = bad
+		p.Slots[0].ExpectedChain[0] = ciVHDDest + `\x.avhdx`
+		_, err := validateCheckpointImport(p)
+		if err == nil || !strings.Contains(err.Error(), "checkpoint disk file") || !strings.Contains(err.Error(), "x.avhdx") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("ancestor", func(t *testing.T) {
+		p := fixtureImportParams(t)
+		bad := ciParents + `\y.AVHD`
+		p.Nodes[0].Path = bad
+		p.Slots[0].ExpectedChain[1] = bad
+		_, err := validateCheckpointImport(p)
+		if err == nil || !strings.Contains(err.Error(), "checkpoint disk file") || !strings.Contains(err.Error(), "y.AVHD") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
+func TestBuildCheckpointImportScript_MissingCheckpointHasItsOwnMessage(t *testing.T) {
+	s := mustImportScript(t, fixtureImportParams(t))
+	own := mustIndex(t, s, "40002")
+	mustIndex(t, s, "names a parent checkpoint (the VM had its own checkpoints), which this restore cannot recreate; nothing was imported")
+	generic := mustIndex(t, s, "cannot be imported as backed up")
+	if own >= generic {
+		t.Fatalf("the 40002 check (%d) must precede the generic throw (%d)", own, generic)
+	}
 }
 
 // ascending reports whether the script offsets are strictly increasing.
