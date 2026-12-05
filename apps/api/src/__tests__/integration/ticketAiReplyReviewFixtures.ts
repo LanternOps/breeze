@@ -277,7 +277,7 @@ export async function createMfaClient(app: Hono): Promise<IntegrationTestClient>
     mep: 1,
     sid: randomUUID(),
   });
-  const send = (method: string) => (path: string, body?: unknown) =>
+  const send = (method: string) => async (path: string, body?: unknown): Promise<Response> =>
     app.request(path, {
       method,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

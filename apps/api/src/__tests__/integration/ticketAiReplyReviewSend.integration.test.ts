@@ -436,7 +436,7 @@ describe('W07 reviewed AI replies: edits, concurrency and caps', () => {
     expect(capped.error).toMatch(/^reply_daily_cap: org cap 200/);
     const [{ n }] = (await getTestDb().execute(
       sql`SELECT count(*)::int AS n FROM ticket_comments c JOIN tickets t ON t.id = c.ticket_id WHERE t.org_id = ${w.org.id} AND c.reply_intent_id IS NOT NULL`,
-    )) as unknown as Array<{ n: number }>;
+    )) as unknown as [{ n: number }];
     expect(n).toBe(200);
   });
 });
