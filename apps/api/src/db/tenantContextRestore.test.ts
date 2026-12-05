@@ -212,7 +212,7 @@ function bodyFindings(key: string, body: string): string[] {
       restore: saved[c.setting!]!.some((v) => new RegExp(String.raw`\b${v}\b`, 'i').test(c.value)),
     })),
     ...[...code.matchAll(/\bRETURN\b(?!\s+(?:QUERY|NEXT)\b)/gi)].map((m): Event => ({ index: m.index, kind: 'return' })),
-    { index: body.length, kind: 'return' },
+    { index: body.length, kind: 'return' } as Event,
   ].sort((a, b) => a.index - b.index);
 
   const changed = new Map<string, string>();
