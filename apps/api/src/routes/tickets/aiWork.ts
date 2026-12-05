@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { ERROR_CODES, ticketWorkGoalSchema } from '@breeze/shared';
 import { runOutsideDbContext, withDbAccessContext } from '../../db';
+import { actionIntents } from '../../db/schema/actionIntents';
 import { zValidator } from '../../lib/validation';
 import { dbAccessContextFromAuth, requireInteractiveSession, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
@@ -9,6 +10,7 @@ import { confirmTicketDevice } from '../../services/ticketDeviceConfirm';
 import { actorFrom, getScopedTicketOr404, handleServiceError } from './tickets';
 
 const idParam = z.object({ id: z.string().guid() });
+const runParam = z.object({ id: z.string().guid(), runId: z.string().guid() });
 const bodySchema = z.object({ goal: ticketWorkGoalSchema.optional() }).strict();
 
 export const ticketAiWorkRoutes = new Hono();
@@ -79,5 +81,59 @@ ticketAiWorkRoutes.post(
     } catch (err) {
       return handleServiceError(c, err);
     }
+  },
+);
+
+// GET /tickets/:id/ai-work — the ticket's diagnosis runs, newest first (AI-run
+// helpdesk loop W05, #4176). Gated like the ticket's AI drafts (aiDrafts.ts):
+// tickets:read and the scoped ticket, which also applies the caller's site
+// axis. Not ai_agents:read: a technician who can read the ticket sees its
+// diagnosis and decides its cards from the ticket.
+ticketAiWorkRoutes.get(
+  '/:id/ai-work',
+  requireScope('organization', 'partner', 'system'),
+  requirePermission(PERMISSIONS.TICKETS_READ.resource, PERMISSIONS.TICKETS_READ.action),
+  zValidator('param', idParam),
+  async (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    if (auth.scope === 'organization' && !auth.orgId) {
+      return c.json({ error: 'Organization context required', code: ERROR_CODES.ACCESS_DENIED }, 403);
+    }
+    const ticket = await getScopedTicketOr404(auth, id);
+    if (!ticket) return c.json({ error: 'Ticket not found', code: ERROR_CODES.NOT_FOUND }, 404);
+    // Lazy: keeps the run-trace graph off the ticket router's import path.
+    const { listTicketWorkRuns } = await import('../../services/aiAgents/ticketWorkReads');
+    return c.json({ data: await listTicketWorkRuns({ orgId: ticket.orgId, ticketId: id }) });
+  },
+);
+
+// GET /tickets/:id/ai-work/runs/:runId — one diagnosis run, in the shape the
+// run card polls. The run must be on THIS ticket, in the ticket's org, and a
+// ticket_work run; any miss is a bare 404, so a URL carrying another org's
+// or another ticket's run id learns nothing.
+ticketAiWorkRoutes.get(
+  '/:id/ai-work/runs/:runId',
+  requireScope('organization', 'partner', 'system'),
+  requirePermission(PERMISSIONS.TICKETS_READ.resource, PERMISSIONS.TICKETS_READ.action),
+  zValidator('param', runParam),
+  async (c) => {
+    const auth = c.get('auth');
+    const { id, runId } = c.req.valid('param');
+    if (auth.scope === 'organization' && !auth.orgId) {
+      return c.json({ error: 'Organization context required', code: ERROR_CODES.ACCESS_DENIED }, 403);
+    }
+    const ticket = await getScopedTicketOr404(auth, id);
+    if (!ticket) return c.json({ error: 'Ticket not found', code: ERROR_CODES.NOT_FOUND }, 404);
+    const { loadTicketWorkRunForTicket } = await import('../../services/aiAgents/ticketWorkReads');
+    const run = await loadTicketWorkRunForTicket({
+      orgId: ticket.orgId,
+      ticketId: id,
+      runId,
+      userId: auth.user.id,
+      orgCondition: auth.orgCondition(actionIntents.orgId),
+    });
+    if (!run) return c.json({ error: 'Run not found', code: ERROR_CODES.NOT_FOUND }, 404);
+    return c.json({ data: run });
   },
 );
