@@ -145,11 +145,19 @@ function callSql(tables: string[], o: CallOptions = {}): string {
   return `CALL public.breeze_policy_predicates_converge(${args.join(', ')})`;
 }
 
+// Collects each notice's message. A notice without a message is left out, so
+// it can never stand in for an expected notice; the tests compare the whole
+// list, so a missing one still fails them.
+const collectNotices = (notices: string[]) => (n: postgres.Notice) => {
+  const message = n.message;
+  if (message !== undefined) notices.push(message);
+};
+
 // Runs the procedure on its own session, as a top-level simple-protocol
 // statement, and returns the notices it sent.
 async function call(tables: string[], o: CallOptions = {}): Promise<string[]> {
   const notices: string[] = [];
-  const client = postgres(DATABASE_URL, { max: 1, onnotice: (n) => { notices.push(n.message); } });
+  const client = postgres(DATABASE_URL, { max: 1, onnotice: collectNotices(notices) });
   try {
     for (const statement of o.session ?? []) await client.unsafe(statement);
     await o.beforeCall?.(client);
@@ -560,7 +568,7 @@ describe('converge procedure', () => {
 
   it('refusing a repeatable read transaction leaves the caller\'s search path as it was', async () => {
     const notices: string[] = [];
-    const client = postgres(DATABASE_URL, { max: 1, onnotice: (n) => { notices.push(n.message); } });
+    const client = postgres(DATABASE_URL, { max: 1, onnotice: collectNotices(notices) });
     try {
       const seen = await client.begin('isolation level repeatable read', async (tx) => {
         await tx.unsafe(`SET LOCAL search_path = public, pg_catalog`);
@@ -633,7 +641,7 @@ describe('converge procedure', () => {
     const statements = splitSqlStatements(file);
     expect(statements).toHaveLength(1);
     const notices: string[] = [];
-    const client = postgres(DATABASE_URL, { max: 1, max_lifetime: 0, onnotice: (n) => { notices.push(n.message); } });
+    const client = postgres(DATABASE_URL, { max: 1, max_lifetime: 0, onnotice: collectNotices(notices) });
     try {
       await client.unsafe(migrationSessionSql('session'));
       for (const statement of statements) await client.unsafe(statement);
@@ -1114,7 +1122,7 @@ describe('converge procedure', () => {
   it('inside an outer transaction block with nothing to do it returns without an error', async () => {
     const ledgerBefore = await ledgerRows(LEDGER_NAMES);
     const notices: string[] = [];
-    const client = postgres(DATABASE_URL, { max: 1, onnotice: (n) => { notices.push(String(n.message)); } });
+    const client = postgres(DATABASE_URL, { max: 1, onnotice: collectNotices(notices) });
     try {
       await client.begin(async (tx) => {
         await tx.unsafe(callSql(FIXTURES, { form: 'per_row' }));
