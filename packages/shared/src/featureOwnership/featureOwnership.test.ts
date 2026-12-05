@@ -53,6 +53,18 @@ describe('hidden feature ownership manifests', () => {
       for (const path of manifest.webPaths) expect(path).toMatch(/^\//);
     }
   });
+
+  it('writes web component files relative to the web app root, never as repo paths', () => {
+    // packages/shared is reachable from the API's integration suite; a repo path to a web file
+    // here would make CI treat that web file as integration input.
+    for (const manifest of manifests) {
+      for (const file of manifest.webComponents) {
+        expect(file).toMatch(/^src\/[^.][^'"`\s]*\.(tsx|ts|astro)$/);
+        expect(file).not.toMatch(/(^|\/)\.\.(\/|$)/);
+      }
+    }
+    expect(HIDDEN_FEATURE_OWNERSHIP.asset_circuits.webComponents).toContain('src/components/devices/AssetCircuitCard.tsx');
+  });
 });
 
 describe('hiddenFeatureForWebPath', () => {
