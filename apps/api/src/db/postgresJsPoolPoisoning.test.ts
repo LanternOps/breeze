@@ -29,18 +29,31 @@ import { describe, expect, it } from 'vitest';
 interface FakeSocket extends EventEmitter {
   readyState: string;
   bytesWritten: number;
+  /** Bytes the driver handed over that never reached the wire. */
+  bytesHeld: number;
   setKeepAlive(): void;
   write(buf: Buffer | string): boolean;
   destroy(): void;
   end(): void;
 }
 
-function createFakeSocket(): FakeSocket {
+/**
+ * `dieMidWrite` makes the socket hold its first write back (return `false`, never
+ * emit `drain`) and close while that write is still pending: the state the
+ * #3214 bug left stuck.
+ */
+function createFakeSocket(dieMidWrite = false): FakeSocket {
   const s = new EventEmitter() as FakeSocket;
   s.readyState = 'open';
   s.bytesWritten = 0;
+  s.bytesHeld = 0;
   s.setKeepAlive = () => {};
   s.write = (buf: Buffer | string) => {
+    if (dieMidWrite) {
+      s.bytesHeld += Buffer.byteLength(buf as Buffer);
+      if (s.bytesHeld === Buffer.byteLength(buf as Buffer)) setImmediate(() => s.emit('close', false));
+      return false;
+    }
     s.bytesWritten += Buffer.byteLength(buf as Buffer);
     return true;
   };
@@ -59,9 +72,8 @@ function createFakeSocket(): FakeSocket {
  * its StartupMessage straight to the fake socket. The observable behavior under
  * test is that every reconnect after a socket close writes that message again.
  *
- * `killAttempts` names the attempts whose socket is closed right away, from a
- * `setImmediate` queued inside the socket factory, before the driver has
- * finished its first handshake write. No timing luck involved.
+ * `killAttempts` names the attempts whose socket dies with its first handshake
+ * write still pending (see `createFakeSocket`). No timing luck involved.
  */
 async function runHandshakeAttempts(options: {
   killAttempts: ReadonlySet<number>;
@@ -73,7 +85,7 @@ async function runHandshakeAttempts(options: {
    * write, and the connection recovers.
    */
   killDelayMs?: number;
-}): Promise<number[]> {
+}): Promise<{ written: number; held: number }[]> {
   const sockets: FakeSocket[] = [];
 
   // `socket` is a genuine postgres.js option but is absent from the shipped
@@ -89,15 +101,11 @@ async function runHandshakeAttempts(options: {
     ssl: false,
     connect_timeout: 1,
     socket: () => {
-      const socket = createFakeSocket();
+      const kill = options.killAttempts.has(sockets.length + 1);
+      const socket = createFakeSocket(kill && options.killDelayMs === undefined);
       sockets.push(socket);
-      const attempt = sockets.length;
-      if (options.killAttempts.has(attempt)) {
-        if (options.killDelayMs === undefined) {
-          setImmediate(() => socket.emit('close', false));
-        } else {
-          setTimeout(() => socket.emit('close', false), options.killDelayMs);
-        }
+      if (kill && options.killDelayMs !== undefined) {
+        setTimeout(() => socket.emit('close', false), options.killDelayMs);
       }
       return socket;
     },
@@ -112,55 +120,60 @@ async function runHandshakeAttempts(options: {
   await new Promise((resolve) => setTimeout(resolve, options.settleMs));
   await sql.end({ timeout: 0 }).catch(() => undefined);
 
-  return sockets.map((s) => s.bytesWritten);
+  return sockets.map((s) => ({ written: s.bytesWritten, held: s.bytesHeld }));
 }
 
 describe('postgres.js reconnect after a socket close (#3214)', () => {
   it('control: an undisturbed connection flushes its StartupMessage', async () => {
     // Proves the harness itself works — without this, the poisoning assertion
     // below could pass simply because the fake socket never receives anything.
-    const written = await runHandshakeAttempts({
+    const attempts = await runHandshakeAttempts({
       killAttempts: new Set(),
       settleMs: 250,
     });
 
-    expect(written.length).toBeGreaterThanOrEqual(1);
-    expect(written[0]).toBeGreaterThan(0);
+    expect(attempts.length).toBeGreaterThanOrEqual(1);
+    expect(attempts[0]!.written).toBeGreaterThan(0);
   }, 10_000);
 
   it('negative control: a socket that dies AFTER its flush leaves the connection able to write again', async () => {
     // Without this, the reconnect test below could pass or fail for an
     // unrelated reason. Here the socket dies just as hard, but after
     // its write, so attempt 2 completes its handshake write normally.
-    const written = await runHandshakeAttempts({
+    const attempts = await runHandshakeAttempts({
       killAttempts: new Set([1]),
       killDelayMs: 60,
       settleMs: 1_500,
     });
 
-    expect(written.length).toBeGreaterThanOrEqual(2);
-    expect(written[0]).toBeGreaterThan(0);
+    expect(attempts.length).toBeGreaterThanOrEqual(2);
+    expect(attempts[0]!.written).toBeGreaterThan(0);
     expect(
-      written[1],
+      attempts[1]!.written,
       'the reconnect after a FLUSHED socket death should still write',
     ).toBeGreaterThan(0);
   }, 15_000);
 
-  it('a socket that closes right after connecting does not stop the reconnect from writing', async () => {
-    // Attempt 1's socket is closed before its StartupMessage write completes. On 3.4.9 attempt 2
-    // (a full reconnect with a brand-new socket) wrote zero bytes (the #3214 pool poisoning); 4.x must put it on the wire.
-    const written = await runHandshakeAttempts({
+  it('a socket that dies with its handshake write still pending does not stop the reconnect from writing', async () => {
+    // Attempt 1's socket holds its StartupMessage back and closes before it drains. Under the
+    // #3214 bug attempt 2 (a brand-new socket) then wrote zero bytes; 4.x must put it on the wire.
+    const attempts = await runHandshakeAttempts({
       killAttempts: new Set([1]),
       settleMs: 1_500,
     });
 
+    expect(attempts[0], 'attempt 1 should have died with its handshake write pending').toEqual({
+      written: 0,
+      held: expect.any(Number),
+    });
+    expect(attempts[0]!.held).toBeGreaterThan(0);
     expect(
-      written.length,
+      attempts.length,
       'expected the driver to reconnect after the socket closed',
     ).toBeGreaterThanOrEqual(2);
 
     expect(
-      written[1],
+      attempts[1]!.written,
       'the reconnect after a mid-write socket death wrote ZERO bytes: the #3214 pool poisoning is back',
     ).toBeGreaterThan(0);
   }, 15_000);
