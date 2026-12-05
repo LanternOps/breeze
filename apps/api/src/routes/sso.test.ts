@@ -965,7 +965,7 @@ describe('sso routes', () => {
   // implemented (the login, link, re-auth and test routes all refuse a SAML
   // row), so creating or switching a provider to `saml` is rejected with a 400
   // that names the field. Rows already stored as `saml` stay listable,
-  // readable and deletable.
+  // readable, editable (a PATCH that omits `type`) and deletable.
   describe('SAML is not accepted on provider setup', () => {
     const SAML_ROW = {
       id: PROVIDER_UUID,
@@ -1054,7 +1054,8 @@ describe('sso routes', () => {
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.details.fieldErrors).toHaveProperty('type');
-      expect(body.error).toMatch(/^type: /);
+      // The same message serves create and update, so it must not say "created".
+      expect(body.error).toBe('type: Only OIDC providers are accepted; SAML is not supported.');
       expect(db.update).not.toHaveBeenCalled();
     });
 

@@ -18,7 +18,7 @@ Breeze RMM supports single sign-on through OpenID Connect (OIDC), at both the or
 |---------|-------------|
 | **SSO Provider** | A configured identity provider (IdP) record tied to a single owner (an organization or the partner). |
 | **Owner scope** | A provider is owned by either an **organization** (customer SSO) or the **partner** (MSP technician SSO) — exactly one of the two, never both. |
-| **Provider type** | `oidc` (OpenID Connect). Providers created as `saml` before v0.132.0 are listed but cannot be used to sign in; delete or replace them with an OIDC provider. |
+| **Provider type** | `oidc` (OpenID Connect). Providers created as `saml` before v0.132.0 are listed but cannot be used to sign in. They can still be renamed and deleted; replace them with an OIDC provider. |
 | **Provider status** | `inactive` (default on creation), `testing`, or `active`. Only `active` providers are used for login. |
 | **Auto-provisioning** | When enabled (default), users who authenticate via SSO are automatically created in Breeze if they do not already exist. |
 | **SSO enforcement** | When `enforceSSO` is `true`, password-based login is disabled for the organization. Users must authenticate through the IdP. |
@@ -141,7 +141,7 @@ curl https://breeze.yourdomain.com/api/v1/sso/presets \
 
 ### OIDC Discovery
 
-When you provide an `issuer` URL and the provider type is `oidc`, Breeze automatically fetches the IdP's `.well-known/openid-configuration` document and populates:
+When you provide an `issuer` URL, Breeze automatically fetches the IdP's `.well-known/openid-configuration` document and populates:
 
 - `authorizationUrl` -- Authorization endpoint
 - `tokenUrl` -- Token endpoint
@@ -529,7 +529,7 @@ All routes are prefixed with `/api/v1/sso`, except where a full path starting wi
 | `GET` | `/sso/providers` | Authenticated | List SSO providers for the organization. Accepts `orgId` query parameter. Pass `?scope=partner` (partner-scope session required) to list the partner's own providers instead. |
 | `GET` | `/sso/providers/:id` | Authenticated | Get provider details. The `clientSecret` is not returned; `hasClientSecret` indicates if one is set. |
 | `POST` | `/sso/providers` | `organizations:write` + MFA | Create a new SSO provider. Returns with `status: inactive`. |
-| `PATCH` | `/sso/providers/:id` | `organizations:write` + MFA | Update provider configuration. |
+| `PATCH` | `/sso/providers/:id` | `organizations:write` + MFA | Update provider configuration. `type` can only be `oidc`; `saml` returns `400`. Omit `type` to leave it unchanged. |
 | `DELETE` | `/sso/providers/:id` | `organizations:write` + MFA | Delete a provider and all associated sessions and identity links. |
 | `POST` | `/sso/providers/:id/status` | `organizations:write` + MFA | Set provider status (`active`, `inactive`, `testing`). |
 | `POST` | `/sso/providers/:id/test` | `organizations:write` + MFA | Test OIDC provider configuration by running discovery. |
