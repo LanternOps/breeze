@@ -326,6 +326,10 @@ func requireVMNameFreeWith(run psRunner, vmName string) error {
 	return err
 }
 
+// NewRestoreDirName returns a unique per-restore directory name for vmName,
+// the folder name every restore path creates under the VM root.
+func NewRestoreDirName(vmName string) (string, error) { return newRestoreDirName(vmName) }
+
 // newRestoreDirName returns a unique per-restore directory name for vmName.
 func newRestoreDirName(vmName string) (string, error) {
 	suffix := make([]byte, 4)

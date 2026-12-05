@@ -28,6 +28,7 @@ import { recoveryTokens } from '../db/schema/recoveryTokens';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { eq, ne, and, or, desc, gt, gte, sql, isNotNull, isNull, lt, inArray } from 'drizzle-orm';
 import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice } from '../services/featureConfigResolver';
+import { hypervMethodFromTargets, hypervMethodPayload } from '../services/hypervBackupMethod';
 import { getBullMQConnection } from '../services/redis';
 import { dispatchCommandToAgent, isAgentConnectedAnywhere } from '../services/agentCommandRelay';
 import type { AgentCommand } from '../routes/agentWs';
@@ -518,7 +519,13 @@ function normalizeBackupPaths(paths: unknown): string[] {
 export async function resolveBackupTargets(
   backupMode: string,
   targets: Record<string, unknown>,
-  deviceId: string
+  deviceId: string,
+  /**
+   * The device's organization, for the Hyper-V checkpoint rollout flag
+   * (#13125 W07a). Without one the checkpoint method is dispatched only when
+   * the flag is `on` for every organization.
+   */
+  orgId: string | null = null
 ): Promise<BackupTarget[]> {
   switch (backupMode) {
     case 'file': {
@@ -628,6 +635,11 @@ export async function resolveBackupTargets(
       const staging = hypervStagingDirSchema.safeParse(t.stagingDir ?? '');
       const stagingDir = staging.success ? staging.data : undefined;
 
+      // Backup method (#13125 W07a): `{}` (today's export payload) unless the
+      // policy asks for checkpoint and the rollout flag allows the org. The
+      // helper capability gate below then sees `backupMethod`.
+      const methodPayload = hypervMethodPayload(hypervMethodFromTargets(targets), orgId);
+
       const excludeSet = new Set(t.excludeVms ?? []);
       return vms
         .filter((vm) => !excludeSet.has(vm.vmName))
@@ -637,6 +649,7 @@ export async function resolveBackupTargets(
             vmName: vm.vmName,
             consistencyType: t.consistencyType ?? 'application',
             ...(stagingDir ? { stagingDir } : {}),
+            ...methodPayload,
           },
         }));
     }
@@ -1581,7 +1594,7 @@ async function prepareBackupDispatchTargets(
   // "no targets resolved" message below.
   let targets: BackupTarget[];
   try {
-    targets = await resolveBackupTargets(backupMode, modeTargets, data.deviceId);
+    targets = await resolveBackupTargets(backupMode, modeTargets, data.deviceId, data.orgId);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[BackupWorker] Backup target resolution refused for job ${data.jobId} (mode=${backupMode}, device=${data.deviceId}): ${message}`);

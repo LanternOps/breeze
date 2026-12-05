@@ -465,14 +465,21 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 	return marshalResult(out, nil)
 }
 
-func execHypervRestore(ctx context.Context, payload json.RawMessage, mgr *backup.BackupManager) (res backupipc.BackupCommandResult) {
-	var p struct {
-		SnapshotID    string `json:"snapshotId"`
-		VMName        string `json:"vmName"`
-		GenerateNewID bool   `json:"generateNewId"`
-		// The target device policy's staging location (#13125 W03).
-		StagingDir string `json:"stagingDir"`
-	}
+// hypervRestoreParams is the hyperv_restore payload.
+type hypervRestoreParams struct {
+	SnapshotID    string `json:"snapshotId"`
+	VMName        string `json:"vmName"`
+	GenerateNewID bool   `json:"generateNewId"`
+	// The target device policy's staging location (#13125 W03).
+	StagingDir string `json:"stagingDir"`
+	// BackupKind is the kind the server selected ("hyperv_export" or
+	// "hyperv_checkpoint"). The manifest decides the reader; this is a
+	// cross-check (#13125 W06). Older servers do not send it.
+	BackupKind string `json:"backupKind"`
+}
+
+func execHypervRestore(ctx context.Context, payload json.RawMessage, mgr *backup.BackupManager) backupipc.BackupCommandResult {
+	var p hypervRestoreParams
 	if err := json.Unmarshal(payload, &p); err != nil {
 		return fail("invalid Hyper-V restore payload: " + err.Error())
 	}
@@ -486,11 +493,35 @@ func execHypervRestore(ctx context.Context, payload json.RawMessage, mgr *backup
 	}
 
 	provider := mgr.GetProvider()
-	manifest, integrityWarnings, err := downloadHypervSnapshotManifestChecked(p.SnapshotID, provider, expect)
+	// The manifest's bytes are read once (checked against the attestation
+	// when there is one), and its own kind chooses the reader.
+	data, integrityWarnings, err := readHypervSnapshotManifestBytes(p.SnapshotID, provider, expect)
 	if err != nil {
 		return fail("failed to download Hyper-V snapshot manifest: " + err.Error())
 	}
+	kind, err := hypervManifestKind(data)
+	if err != nil {
+		return fail("Hyper-V restore: " + err.Error())
+	}
+	if p.BackupKind != "" && p.BackupKind != kind {
+		return fail(fmt.Sprintf("Hyper-V restore: the snapshot is a %s backup but the restore asked for %s; nothing was restored", kind, p.BackupKind))
+	}
+	if kind == hyperv.BackupKindCheckpoint {
+		var m hyperv.CheckpointManifest
+		if err := json.Unmarshal(data, &m); err != nil {
+			return fail(checkpointManifestRefusal(err))
+		}
+		return execHypervCheckpointRestore(ctx, p, &m, provider, mgr, expect, integrityWarnings)
+	}
+	manifest, err := parseHypervExportManifest(data, p.SnapshotID)
+	if err != nil {
+		return fail("failed to download Hyper-V snapshot manifest: " + err.Error())
+	}
+	return execHypervExportRestore(ctx, p, manifest, provider, mgr, expect, integrityWarnings)
+}
 
+// execHypervExportRestore restores a hyperv_export snapshot (today's path).
+func execHypervExportRestore(ctx context.Context, p hypervRestoreParams, manifest *hypervSnapshotManifest, provider providers.BackupProvider, mgr *backup.BackupManager, expect *integrity.Expectation, integrityWarnings []string) (res backupipc.BackupCommandResult) {
 	// #5460: the download stages a full copy of the export, and Import-VM
 	// -Copy then writes a second one into the host's virtual hard disk path.
 	// #13127: with no backup_staging_dir, a volume is chosen for this restore.
@@ -642,26 +673,41 @@ func downloadHypervSnapshotManifest(snapshotID string, provider providers.Backup
 	return manifest, err
 }
 
-// downloadHypervSnapshotManifestChecked reads the snapshot's manifest; with
-// an attested expectation its bytes are checked against the attestation
-// before they are parsed.
+// downloadHypervSnapshotManifestChecked reads the snapshot's export
+// manifest; with an attested expectation its bytes are checked against the
+// attestation before they are parsed.
 func downloadHypervSnapshotManifestChecked(snapshotID string, provider providers.BackupProvider, expect *integrity.Expectation) (*hypervSnapshotManifest, []string, error) {
-	if snapshotID == "" {
-		return nil, nil, fmt.Errorf("snapshotId is required")
-	}
-	data, warnings, err := readAppSnapshotManifest(context.Background(), provider, snapshotID, "hyperv-manifest-*.json", expect)
+	data, warnings, err := readHypervSnapshotManifestBytes(snapshotID, provider, expect)
 	if err != nil {
 		return nil, nil, err
 	}
+	manifest, err := parseHypervExportManifest(data, snapshotID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return manifest, warnings, nil
+}
 
+// readHypervSnapshotManifestBytes returns the bytes of the snapshot's
+// manifest.json, checked against the attestation when expect is attested.
+func readHypervSnapshotManifestBytes(snapshotID string, provider providers.BackupProvider, expect *integrity.Expectation) ([]byte, []string, error) {
+	if snapshotID == "" {
+		return nil, nil, fmt.Errorf("snapshotId is required")
+	}
+	return readAppSnapshotManifest(context.Background(), provider, snapshotID, "hyperv-manifest-*.json", expect)
+}
+
+// parseHypervExportManifest decodes a hyperv_export manifest; one without an
+// id takes the requested snapshot id.
+func parseHypervExportManifest(data []byte, snapshotID string) (*hypervSnapshotManifest, error) {
 	var manifest hypervSnapshotManifest
 	if err := json.Unmarshal(data, &manifest); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if manifest.ID == "" {
 		manifest.ID = snapshotID
 	}
-	return &manifest, warnings, nil
+	return &manifest, nil
 }
 
 // restoreHypervSnapshotFiles places every export file under restoreDir. With
