@@ -156,13 +156,13 @@ async function runMarks(form: Form): Promise<StepOutcome[]> {
 // A trigger that elects system scope and does NOT restore it. Each case is
 // its own rolled-back run: the statement starts in the org A context, and the
 // only change of scope is the one the trigger makes inside that statement.
-const LEAK_CASES = {
+const NON_RESTORING_CASES = {
   'insert: org A row, then org B row': `INSERT INTO public.pptc_marks (id, org_id, label) VALUES ${markValues([[5, 'A'], [6, 'B']])} RETURNING ${MARK_COLS}`,
   'insert: org B row first, then org A row': `INSERT INTO public.pptc_marks (id, org_id, label) VALUES ${markValues([[5, 'B'], [6, 'A']])} RETURNING ${MARK_COLS}`,
   'update: scan reaches org A, B, A, B rows': `WITH u AS (UPDATE public.pptc_marks SET label = 'updated' RETURNING ${MARK_COLS}) SELECT * FROM u ORDER BY id`,
 } as const;
-type LeakCase = keyof typeof LEAK_CASES;
-const LEAK_CASE_NAMES = Object.keys(LEAK_CASES) as LeakCase[];
+type NonRestoringCase = keyof typeof NON_RESTORING_CASES;
+const NON_RESTORING_CASE_NAMES = Object.keys(NON_RESTORING_CASES) as NonRestoringCase[];
 
 // The one-argument UPDATE expectation depends on the scan meeting the seeded
 // rows in insertion order (A, B, A, B) through a plain sequential scan. These
@@ -186,19 +186,19 @@ async function expectSeqScan(tx: TransactionSql): Promise<void> {
   }
 }
 
-async function runLeak(form: Form, leakCase: LeakCase): Promise<StepOutcome[]> {
+async function runNonRestoring(form: Form, nonRestoringCase: NonRestoringCase): Promise<StepOutcome[]> {
   const outcomes = await rolledBack(owner, async (tx) => {
     await setTablesForm(tx, FIXTURE_POLICIES, form);
     await tx.unsafe(COUNT_AS_SYSTEM(false));
     await tx.unsafe(`INSERT INTO public.pptc_marks (id, org_id, label) VALUES ${markValues([[1, 'A'], [2, 'B'], [3, 'A'], [4, 'B']])}`);
-    const isUpdate = leakCase === 'update: scan reaches org A, B, A, B rows';
+    const isUpdate = nonRestoringCase === 'update: scan reaches org A, B, A, B rows';
     if (isUpdate) await expectInsertionOrder(tx);
     await applyContext(tx, ORG_A_GUCS);
     await becomeApp(tx);
     if (isUpdate) await expectSeqScan(tx);
     const steps: Step[] = [
       { name: 'context before the statement', sql: CONTEXT_SQL },
-      { name: leakCase, sql: LEAK_CASES[leakCase] },
+      { name: nonRestoringCase, sql: NON_RESTORING_CASES[nonRestoringCase] },
       { name: 'context seen by the next statement', sql: CONTEXT_SQL },
       { name: 'rows the next statement sees', sql: `SELECT id FROM public.pptc_marks ORDER BY id` },
     ];
@@ -206,7 +206,7 @@ async function runLeak(form: Form, leakCase: LeakCase): Promise<StepOutcome[]> {
     for (const step of steps) out.push(await runStep(tx, step));
     return out;
   });
-  expectOnlyAllowedErrors(`leak, ${form}, ${leakCase}`, outcomes, []);
+  expectOnlyAllowedErrors(`non-restoring, ${form}, ${nonRestoringCase}`, outcomes, []);
   return outcomes;
 }
 
@@ -462,25 +462,25 @@ describe('triggers that switch scope inside the caller statement', () => {
     expect(newRun).toEqual(oldRun);
   });
 
-  it.each(LEAK_CASE_NAMES)('a trigger that does not restore the scope, per policy form: %s', async (leakCase) => {
+  it.each(NON_RESTORING_CASE_NAMES)('a trigger that does not restore the scope, per policy form: %s', async (nonRestoringCase) => {
     const seen = { scope_seen: 'system', rows_seen: 6, other_seen: 5 };
     const mark = (n: number, k: Tenant) => ({ id: MARK(n), org_id: ORG[k], ...seen });
     const orgA = succeeded('context before the statement', [{ scope: 'organization', org_ids: ORG.A }]);
-    const leaked = succeeded('context seen by the next statement', [{ scope: 'system', org_ids: ORG.A }]);
+    const leftChanged = succeeded('context seen by the next statement', [{ scope: 'system', org_ids: ORG.A }]);
     const all = (extra: Array<[number, Tenant]>) =>
       succeeded('rows the next statement sees', [1, 2, 3, 4, ...extra.map(([n]) => n)].sort((x, y) => x - y).map((n) => ({ id: MARK(n) })));
-    const expected: Record<LeakCase, Record<Form, StepOutcome[]>> = {
+    const expected: Record<NonRestoringCase, Record<Form, StepOutcome[]>> = {
       'insert: org A row, then org B row': {
-        per_row: [orgA, succeeded('insert: org A row, then org B row', [mark(5, 'A'), mark(6, 'B')]), leaked, all([[5, 'A'], [6, 'B']])],
-        per_statement: [orgA, succeeded('insert: org A row, then org B row', [mark(5, 'A'), mark(6, 'B')]), leaked, all([[5, 'A'], [6, 'B']])],
+        per_row: [orgA, succeeded('insert: org A row, then org B row', [mark(5, 'A'), mark(6, 'B')]), leftChanged, all([[5, 'A'], [6, 'B']])],
+        per_statement: [orgA, succeeded('insert: org A row, then org B row', [mark(5, 'A'), mark(6, 'B')]), leftChanged, all([[5, 'A'], [6, 'B']])],
       },
       'insert: org B row first, then org A row': {
-        per_row: [orgA, succeeded('insert: org B row first, then org A row', [mark(5, 'B'), mark(6, 'A')]), leaked, all([[5, 'B'], [6, 'A']])],
-        per_statement: [orgA, succeeded('insert: org B row first, then org A row', [mark(5, 'B'), mark(6, 'A')]), leaked, all([[5, 'B'], [6, 'A']])],
+        per_row: [orgA, succeeded('insert: org B row first, then org A row', [mark(5, 'B'), mark(6, 'A')]), leftChanged, all([[5, 'B'], [6, 'A']])],
+        per_statement: [orgA, succeeded('insert: org B row first, then org A row', [mark(5, 'B'), mark(6, 'A')]), leftChanged, all([[5, 'B'], [6, 'A']])],
       },
       'update: scan reaches org A, B, A, B rows': {
-        per_row: [orgA, succeeded('update: scan reaches org A, B, A, B rows', [mark(1, 'A'), mark(2, 'B'), mark(3, 'A'), mark(4, 'B')]), leaked, all([])],
-        per_statement: [orgA, succeeded('update: scan reaches org A, B, A, B rows', [mark(1, 'A'), mark(3, 'A')]), leaked, all([])],
+        per_row: [orgA, succeeded('update: scan reaches org A, B, A, B rows', [mark(1, 'A'), mark(2, 'B'), mark(3, 'A'), mark(4, 'B')]), leftChanged, all([])],
+        per_statement: [orgA, succeeded('update: scan reaches org A, B, A, B rows', [mark(1, 'A'), mark(3, 'A')]), leftChanged, all([])],
       },
     };
     // Inserts: each row's BEFORE trigger runs before that row's WITH CHECK, and
@@ -489,9 +489,9 @@ describe('triggers that switch scope inside the caller statement', () => {
     // Update: USING is evaluated at the scan, before the first row's trigger;
     // the statement-context form keeps org A for the whole scan, the
     // one-argument form reads system scope from the second row on.
-    // In every case the next statement starts in the leaked system scope.
-    const runs = { per_row: await runLeak('per_row', leakCase), per_statement: await runLeak('per_statement', leakCase) };
-    expect(runs).toEqual(expected[leakCase]);
+    // In every case the next statement starts in the system scope the trigger left changed.
+    const runs = { per_row: await runNonRestoring('per_row', nonRestoringCase), per_statement: await runNonRestoring('per_statement', nonRestoringCase) };
+    expect(runs).toEqual(expected[nonRestoringCase]);
   });
 
   it('the shipped custom field value trigger gives the same outcome in both policy forms', async () => {
