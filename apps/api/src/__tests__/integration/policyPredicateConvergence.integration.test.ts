@@ -1033,7 +1033,8 @@ describe('converge procedure', () => {
       ALTER TABLE public.ppc_gone ENABLE ROW LEVEL SECURITY;
       CREATE POLICY p ON public.ppc_gone USING (breeze_has_org_access(org_id));
     `);
-    const [{ oid }] = await owner<{ oid: number }[]>`SELECT 'public.ppc_gone'::regclass::oid::int AS oid`;
+    const [row] = await owner<{ oid: number }[]>`SELECT 'public.ppc_gone'::regclass::oid::int AS oid`;
+    const oid = row!.oid;
     // The drop holds the table from before the call starts and commits while
     // the call waits for its lock, so the call has already selected it.
     const dropper = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
@@ -1113,7 +1114,7 @@ describe('converge procedure', () => {
   it('inside an outer transaction block with nothing to do it returns without an error', async () => {
     const ledgerBefore = await ledgerRows(LEDGER_NAMES);
     const notices: string[] = [];
-    const client = postgres(DATABASE_URL, { max: 1, onnotice: (n) => { notices.push(n.message); } });
+    const client = postgres(DATABASE_URL, { max: 1, onnotice: (n) => { notices.push(String(n.message)); } });
     try {
       await client.begin(async (tx) => {
         await tx.unsafe(callSql(FIXTURES, { form: 'per_row' }));
