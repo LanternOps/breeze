@@ -3378,8 +3378,8 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
     // run inside one). This line is reached ONLY on a real COMMIT: postgres.js
     // remembers the first statement that failed in the context's own scope,
     // even one the code above caught, and then sends ROLLBACK (never COMMIT)
-    // and rejects with that error, so the flush is skipped (verified against
-    // postgres 3.4.9, #8142). A failure inside a savepoint stays in the
+    // and rejects with that error, so the flush is skipped (postgres@4.2.0
+    // src/index.js begin scope, #8142). A failure inside a savepoint stays in the
     // savepoint's scope; the context still commits and its fills are safe:
     // every queued load ran in its own savepoint and returned, and a load
     // attempted after an abort fails at SAVEPOINT and is never queued.
