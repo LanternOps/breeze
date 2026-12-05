@@ -246,6 +246,26 @@ describe('expression scanner', () => {
     ['passes through a three-argument call and converts a one-argument call inside its first argument',
      `public.breeze_has_org_access(COALESCE(public.breeze_has_org_access(org_id), false), 'system'::text, NULL::uuid[])`,
      `public.breeze_has_org_access(COALESCE(${fwd('org_id')}, false), 'system'::text, NULL::uuid[])`],
+    ['keeps a lowercase e string open across an escaped quote',
+     String.raw`(note = e'x\' AND public.breeze_has_org_access(org_id)'::text)`, null],
+    ['reads a quote after a word that ends in e as a plain string',
+     String.raw`((note <> type'C:\'::text) AND public.breeze_has_org_access(org_id))`,
+     String.raw`((note <> type'C:\'::text) AND ` + `${fwd('org_id')})`],
+    ['keeps a quoted identifier open across a doubled quote that precedes the call text',
+     '("x"" public.breeze_has_org_access(org_id) ""y" IS NOT NULL)', null],
+    ['leaves a call whose schema name is quoted',
+     '"public".breeze_has_org_access(org_id)', null],
+    ['leaves a call whose function name is quoted',
+     'public."breeze_has_org_access"(org_id)', null],
+    ['converts beside the ->> operator',
+     "(((data ->> 'k'::text) = 'v'::text) AND public.breeze_has_org_access(org_id))",
+     `(((data ->> 'k'::text) = 'v'::text) AND ${fwd('org_id')})`],
+    ['converts beside the #- operator',
+     "(((data #- '{k}'::text[]) IS NOT NULL) AND public.breeze_has_org_access(org_id))",
+     `(((data #- '{k}'::text[]) IS NOT NULL) AND ${fwd('org_id')})`],
+    ['converts beside a double negation',
+     '(((- (- n)) > 0) AND public.breeze_has_org_access(org_id))',
+     `(((- (- n)) > 0) AND ${fwd('org_id')})`],
   ];
   it.each(tokenCases)('per_statement %s', async (_name, input, expected) => {
     expect(await rewrite(input, 'per_statement')).toBe(expected);
@@ -281,6 +301,17 @@ describe('expression scanner', () => {
       .rejects.toMatchObject({ code: 'PPU01', message: expect.stringContaining('(ARRAY[a, b])[1]') });
   });
 
+  it('does not split arguments at a comma inside a string', async () => {
+    await expect(rewrite("public.breeze_has_org_access('a,b'::uuid)", 'per_statement'))
+      .rejects.toMatchObject({ code: 'PPU01', message: expect.stringContaining("'a,b'::uuid") });
+  });
+
+  it('per_row reverses a converted call nested in the first argument of a converted call', async () => {
+    const inner = `public.breeze_has_org_access(org_id, ${S}, ${L})`;
+    expect(await rewrite(`public.breeze_has_org_access(CASE WHEN ${inner} THEN org_id ELSE NULL::uuid END, ${S}, ${L})`, 'per_row'))
+      .toBe('public.breeze_has_org_access(CASE WHEN public.breeze_has_org_access(org_id) THEN org_id ELSE NULL::uuid END)');
+  });
+
   it('per_statement returns NULL for text that holds only three-argument calls', async () => {
     const both = `(${fwd('org_id')} OR ${fwd('d.org_id')})`;
     expect(await rewrite(both, 'per_statement')).toBeNull();
@@ -307,11 +338,12 @@ describe('expression scanner', () => {
     }
   });
 
-  it('per_row reverses every converted edge case from the stored form', async () => {
+  it('per_row reverses every converted edge case from both the emitted and the stored form', async () => {
     for (const [, input, expected] of tokenCases) {
       if (expected === null) continue;
-      const stored = toStored(expected);
-      expect((await rewrite(stored, 'per_row')) ?? stored, stored).toBe(input.replace('( org_id )', '(org_id)'));
+      for (const form of [expected, toStored(expected)]) {
+        expect((await rewrite(form, 'per_row')) ?? form, form).toBe(input.replace('( org_id )', '(org_id)'));
+      }
     }
   });
 
@@ -320,16 +352,17 @@ describe('expression scanner', () => {
     await expect(rewrite('public.breeze_has_org_access(org_id)', 'sideways')).rejects.toMatchObject({ code: '22023' });
   });
 
-  it('is immutable, pins its search path and grants no execute to the request role', async () => {
-    const rows = await owner<{ volatile: string; config: string[] | null; app: boolean; pub: boolean }[]>`
+  it('is immutable, not security definer, pins its search path and grants no execute to the request role', async () => {
+    const rows = await owner<{ volatile: string; secdef: boolean; config: string[] | null; app: boolean; pub: boolean }[]>`
       SELECT p.provolatile AS volatile,
+             p.prosecdef AS secdef,
              p.proconfig AS config,
              has_function_privilege('breeze_app', p.oid, 'EXECUTE') AS app,
              COALESCE(p.proacl::text[] && ARRAY['=X/' || pg_get_userbyid(p.proowner)], true) AS pub
         FROM pg_proc p
        WHERE p.oid = 'public.breeze_policy_expr_rewrite(text,text)'::regprocedure
     `;
-    expect(rows[0]).toEqual({ volatile: 'i', config: ['search_path=pg_catalog, pg_temp'], app: false, pub: false });
+    expect(rows[0]).toEqual({ volatile: 'i', secdef: false, config: ['search_path=pg_catalog, pg_temp'], app: false, pub: false });
   });
 });
 
