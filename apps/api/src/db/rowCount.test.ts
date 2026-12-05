@@ -9,13 +9,13 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 
 /**
  * A faithful stand-in for the postgres-js `Result` that `db.execute()` actually
- * resolves to. Verified against `postgres@3.4.9`:
+ * resolves to. Verified against `postgres@4.2.0`:
  *
- *   - `src/result.js`     — `class Result extends Array`, whose `count` is
- *                           installed with `Object.defineProperties` (writable,
- *                           NON-enumerable) and starts as `null`.
- *   - `src/connection.js` — `CommandComplete` parses the affected-row count off
- *                           the command tag into `result.count`.
+ *   - `src/result.js`     — `class Result extends Array`, whose `count` is a
+ *                           get/set accessor over a private field: writable,
+ *                           NON-enumerable, and `null` until set.
+ *   - `src/connection.js` — on `CommandComplete` it parses the affected-row
+ *                           count off the command tag into `result.count`.
  *   - `drizzle-orm/postgres-js` `session.cjs` — a `db.execute(sql\`...\`)` with
  *                           no field mapper returns `client.unsafe(...)`
  *                           verbatim, so the raw `Result` reaches the caller.

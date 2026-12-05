@@ -29,7 +29,7 @@
     "@types/node": "^26.6.11",
     "dotenv": "18.0.10",
     "happy-dom": "^21.0.4",
-    "postgres": "3.4.9",
+    "postgres": "4.2.0",
     "tsup": "9.0.0",
     "tsx": "^4.23.15",
     "typescript": "5.9.3",

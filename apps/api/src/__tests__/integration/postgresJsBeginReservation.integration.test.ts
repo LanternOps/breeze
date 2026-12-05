@@ -1,47 +1,30 @@
 /**
- * #8143 — postgres.js 3.4.9 `connection.js` execute():
+ * #8143 — BEGIN must reserve its connection. postgres.js 3.4.9 reserved it
+ * through an `onexecute` hook at the end of a short-circuiting `&&` chain, so a
+ * BEGIN pipelined behind another query at the pipeline limit (or hit by write
+ * backpressure) never reserved. The connection then returned to the pool INSIDE
+ * the server's transaction and later bare statements shared one leaked
+ * transaction: with max: 1, `begin()` rejected with a TypeError; with max > 1,
+ * with UNSAFE_TRANSACTION. The tests force the condition with max_pipeline: 1.
  *
- *   return write(toBuffer(q)) && !q.describeFirst && !q.cursorFn
- *     && sent.length < max_pipeline
- *     && (!q.options.onexecute || q.options.onexecute(connection))
- *
- * `onexecute` is what reserves the connection for `sql.begin()`. When BEGIN is
- * pipelined behind another query at the pipeline limit (or hits write
- * backpressure) the && chain short-circuits and the connection is never
- * reserved. What happens next depends on the pool size:
- *
- * - max: 1 — `begin()` rejects with "Cannot set properties of undefined
- *   (setting 'onclose')" and a TypeError escapes unhandled.
- * - max > 1 (production: DB_POOL_MAX defaults to 30) — CommandComplete's guard
- *   (`result.command === 'BEGIN' && max !== 1 && !connection.reserved`) fails
- *   the BEGIN with UNSAFE_TRANSACTION, so `begin()` rejects.
- *
- * In BOTH cases the server already ran the BEGIN, and the connection returns
- * to the pool INSIDE that transaction: later bare statements on it share one
- * leaked transaction. Reproduced 2026-10-08 with { max: 1, max_pipeline: 1 }
- * and { max: 2, max_pipeline: 1 }. Production reaches it via write
- * backpressure or 100 pipelined queries; the tests force it with
- * max_pipeline: 1.
- *
- * Runs against BOTH builds (see postgresJsPoolPoisoning.test.ts for why).
+ * Upstream issues closed by postgres.js 4.0 (guarded here):
+ * - https://github.com/porsager/postgres/issues/1189
+ * - https://github.com/porsager/postgres/issues/1208
+ * - https://github.com/porsager/postgres/issues/1223
+ * - https://github.com/porsager/postgres/issues/1248
+ * - https://github.com/porsager/postgres/issues/1250
+ * - https://github.com/porsager/postgres/issues/1358
+ * Breeze history: #3225, #4279, #8143.
  */
-import { createRequire } from 'node:module';
-import postgresEsm from 'postgres';
+import postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
-const postgresCjs = createRequire(import.meta.url)('postgres') as typeof postgresEsm;
 const APP_URL = process.env.DATABASE_URL_APP;
 const describeIf = APP_URL ? describe : describe.skip;
 
-const DRIVER_BUILDS = [
-  ['esm', postgresEsm],
-  ['cjs', postgresCjs],
-] as const;
-
-describeIf.each(DRIVER_BUILDS)('postgres.js (%s): BEGIN pipelined behind a busy query', (_name, postgres) => {
+describeIf('postgres.js: BEGIN pipelined behind a busy query', () => {
   it('reserves its connection, so no transaction leaks back to the pool', async () => {
-    // `max_pipeline` is a real runtime option (connection.js) missing from the typings.
-    const sql = postgres(APP_URL!, { max: 1, max_pipeline: 1 } as postgresEsm.Options<{}>);
+    const sql = postgres(APP_URL!, { max: 1, max_pipeline: 1 });
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
     process.on('unhandledRejection', onUnhandled);
@@ -72,17 +55,14 @@ describeIf.each(DRIVER_BUILDS)('postgres.js (%s): BEGIN pipelined behind a busy 
   });
 
   it('max > 1 (the UNSAFE_TRANSACTION path): BEGIN queued behind two busy connections still reserves', async () => {
-    const sql = postgres(APP_URL!, { max: 2, max_pipeline: 1 } as postgresEsm.Options<{}>);
+    const sql = postgres(APP_URL!, { max: 2, max_pipeline: 1 });
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
     process.on('unhandledRejection', onUnhandled);
     try {
-      // Open both connections first. While they are still connecting, a queued
-      // BEGIN is handed to a fresh socket with an empty pipeline and never
-      // reaches the short-circuit.
+      // Open both connections first, so BEGIN cannot land on a fresh socket.
       await Promise.all([sql`select pg_sleep(0.05)`, sql`select pg_sleep(0.05)`]);
-      // Both connections busy, each at its pipeline limit, so BEGIN is queued
-      // and then pipelined onto whichever connection frees up first.
+      // Both connections busy: BEGIN must still reserve the one it lands on.
       const busy = [sql`select pg_sleep(0.2), 1 as x`, sql`select pg_sleep(0.2), 1 as x`];
       for (const q of busy) q.then(() => {}, () => {});
       await new Promise((resolve) => setImmediate(resolve));
@@ -118,18 +98,11 @@ describeIf.each(DRIVER_BUILDS)('postgres.js (%s): BEGIN pipelined behind a busy 
 
 /**
  * #8143 — the reconnect after a backend dies INSIDE `sql.begin()` (what the
- * wedged-backend reclaimer does). Two breeze patch hunks, both builds:
- *
- * (a) execute() on a connection whose socket is already gone. `begin()` issues
- *     its ROLLBACK there; upstream buffered it and threw from the write
- *     Immediate (uncaughtException), leaving `chunk`/`nextWriteTimer` set, so
- *     the reconnect's StartupMessage was never flushed: the next query hung
- *     until connect_timeout.
- * (b) closed() keeps no per-socket protocol state. The dead backend's FATAL
- *     57P01 left `errorResponse`/`query` set, and the FIRST query on the new
- *     socket was rejected with it.
+ * wedged-backend reclaimer does). `begin()` issues its ROLLBACK on a connection
+ * whose socket is already gone; the next query must reconnect promptly, neither
+ * hanging until connect_timeout nor inheriting the dead backend's FATAL 57P01.
  */
-describeIf.each(DRIVER_BUILDS)('postgres.js (%s): backend terminated inside a transaction', (_name, postgres) => {
+describeIf('postgres.js: backend terminated inside a transaction', () => {
   it('reconnects promptly, and the next query neither hangs nor inherits the dead backend\'s 57P01', async () => {
     const sql = postgres(APP_URL!, { max: 1, connect_timeout: 10 });
     const admin = postgres(APP_URL!, { max: 1 });
@@ -148,7 +121,7 @@ describeIf.each(DRIVER_BUILDS)('postgres.js (%s): backend terminated inside a tr
         await sleeping; // rejects; the error propagates, so begin() issues ROLLBACK
       });
       await expect(tx).rejects.toBeDefined();
-      // Give the ROLLBACK's write Immediate its turn (where upstream threw).
+      // Give the ROLLBACK its turn.
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       const startedAt = Date.now();
@@ -160,7 +133,7 @@ describeIf.each(DRIVER_BUILDS)('postgres.js (%s): backend terminated inside a tr
         new Promise<{ ok: false; code: string }>((resolve) =>
           setTimeout(() => resolve({ ok: false, code: 'HUNG_PAST_3S' }), 3_000)),
       ]);
-      // (a): without it this is HUNG_PAST_3S. (b): without it, code 57P01.
+      // A hang reports HUNG_PAST_3S; an inherited error reports code 57P01.
       expect(next).toEqual({ ok: true, x: 7 });
       expect(Date.now() - startedAt).toBeLessThan(3_000);
       expect(uncaught).toEqual([]);
