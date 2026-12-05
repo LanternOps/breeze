@@ -12,12 +12,13 @@
  * binds the comment to this intent's ticket, run, human decision, deadline and
  * exact text.
  *
- * The release handler is INERT in W06 on purpose: even a forged, approved
- * intent fails at release instead of posting. W07 replaces the body with the
- * send (`releaseTicketReply` → `addTicketComment({ replyIntentId })`).
+ * W06 shipped the release handler inert; W07 makes it the send
+ * (`releaseTicketReply` → the ordered gate → `addTicketComment({ replyIntentId })`).
  */
 import { TICKET_REPLY_INTENT_ACTION } from '@breeze/shared';
-import type { AiTool } from './aiTools';
+import type { AuthContext } from '../middleware/auth';
+import type { AiTool, ToolHandlerContext } from './aiTools';
+import { releaseTicketReply } from './ticketReply/releaseReply';
 import { ticketReplyIntentSchema } from './ticketReply/replyIntentSchema';
 import { z } from 'zod';
 
@@ -26,8 +27,19 @@ function jsonSchema(shape: z.ZodRawShape): AiTool['definition']['input_schema'] 
   return schema as AiTool['definition']['input_schema'];
 }
 
-export async function ticketAiReplyReleaseHandler(): Promise<string> {
-  return JSON.stringify({ error: 'reply_intent_invalid: the AI reply lane is not enabled in this release' });
+/**
+ * W07: the release of an approved intent publishes through
+ * `releaseTicketReply`. The release worker always passes the context bag; a
+ * call without it is not a release, so it refuses and writes nothing.
+ */
+export async function ticketAiReplyReleaseHandler(
+  _input: Record<string, unknown>,
+  _auth: AuthContext,
+  context?: ToolHandlerContext,
+): Promise<string> {
+  const intentId = context?.actionIntentId;
+  if (!intentId) return JSON.stringify({ error: 'reply_intent_invalid: not an approved intent release' });
+  return releaseTicketReply(intentId);
 }
 
 export function registerTicketReplyTools(aiTools: Map<string, AiTool>): void {

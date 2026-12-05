@@ -293,6 +293,9 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   'services/ticketService.ts::discardTicketDraft': PRE(['ticket_drafts']),
   'services/ticketService.ts::consumeResolutionDraft': PRE(['ticket_drafts'], { guardHeldByCaller: true }),
   'services/aiToolsTicketing.ts::insertDraft': PRE(['ticket_drafts']),
+  // W07 (#4176): the AI reply release locks the draft, then the ticket, then
+  // consumes the draft; the comment itself goes through addTicketComment.
+  'services/ticketReply/releaseReply.ts::releaseInTransaction': PRE(['ticket_drafts']),
 
   // ── Movers ──────────────────────────────────────────────────────────────
   'services/ticketService.ts::moveTicketOrg': {
