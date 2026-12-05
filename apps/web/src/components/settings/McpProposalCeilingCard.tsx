@@ -33,7 +33,10 @@ export default function McpProposalCeilingCard({
   partnerId: string | null;
   reauthTier: ReauthTier | null;
   mintGrant: (resource: object, code: string) => Promise<string>;
-  revealStepUp: (open: () => void) => Promise<void>;
+  revealStepUp: (
+    open: () => void,
+    onBlocked: (message: string, reason: 'noFactor' | 'discoveryFailed') => void,
+  ) => Promise<void>;
   onSaved: () => Promise<void>;
 }) {
   const { t } = useTranslation('settings');
@@ -77,7 +80,12 @@ export default function McpProposalCeilingCard({
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!stepUpGrant && !stepUpOpen && err instanceof ActionError && err.status === 403 && err.code === 'STEP_UP_REQUIRED') {
-        await revealStepUp(() => setStepUpOpen(true));
+        await revealStepUp(() => setStepUpOpen(true), (message, reason) => {
+          setError(message);
+          // With no factor this save can never succeed, so show the saved
+          // value again. A failed factor read keeps the choice for a retry.
+          if (reason === 'noFactor') setDraft(value);
+        });
         return;
       }
       setError(err instanceof ActionError ? err.message : t('scriptAuthoringPage.saveFailed'));
@@ -103,7 +111,10 @@ export default function McpProposalCeilingCard({
           data-testid="script-mcp-ceiling-select"
           value={draft}
           disabled={!canManage || saving}
-          onChange={(e) => setDraft(e.target.value as McpUnattendedProposalCeiling)}
+          onChange={(e) => {
+            setDraft(e.target.value as McpUnattendedProposalCeiling);
+            setError(null);
+          }}
           className="w-full max-w-xs rounded-md border bg-background px-3 py-2"
         >
           {MCP_UNATTENDED_PROPOSAL_CEILINGS.map((option) => (

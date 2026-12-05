@@ -102,7 +102,7 @@ import {
   type AiAgentPolicySnapshot,
   type TicketTriageFieldProposal,
   type TicketTriagePriority,
-  type TicketTriageProposal,
+  type StoredTicketTriageProposal,
   type TicketTriageSkip,
   type TicketTriageSkipReason,
   type TicketTriageSlot,
@@ -170,7 +170,7 @@ interface FieldFilterResult {
 /** Gate 1 of the `fields` slot — see this file's header and
  *  `TicketTriageSkipReason`'s docstring for the reason-selection rule. */
 function filterEligibleFields(
-  proposal: TicketTriageProposal,
+  proposal: StoredTicketTriageProposal,
   fieldProvenance: Record<string, string>,
 ): FieldFilterResult {
   const result: FieldFilterResult = { fields: {}, anyProposed: false, anyBelowFloor: false, anyHumanSet: false };
@@ -208,11 +208,13 @@ function fieldsSkipReason(result: FieldFilterResult): TicketTriageSkipReason {
  *  independently (`sanitizeSweepText`, same helper the sweep prompt uses to
  *  neutralize control/bidi-override codepoints) and rejoined with '\n' so
  *  the note keeps its bullet structure instead of collapsing to one line. */
-function noteContent(proposal: TicketTriageProposal): string {
+export function noteContent(proposal: StoredTicketTriageProposal, diagnosisLine?: string | null): string {
   const summary = sanitizeSweepText(proposal.summary, 2000);
   const notes = (proposal.notes ?? []).map((note) => sanitizeSweepText(note, 500));
-  if (notes.length === 0) return summary;
-  return `${summary}\n\nNotes:\n${notes.map((note) => `- ${note}`).join('\n')}`;
+  const body = notes.length === 0 ? summary : `${summary}\n\nNotes:\n${notes.map((note) => `- ${note}`).join('\n')}`;
+  // #4176 W04: the fixed diagnosis line (ticketWorkLauncher.diagnosisLineFor),
+  // server text only, never model output.
+  return diagnosisLine ? `${body}\n\n${diagnosisLine}` : body;
 }
 
 interface Candidate {
@@ -289,8 +291,10 @@ async function determineAutonomyAdvisory(run: TicketTriagePersistRunInput): Prom
  */
 export async function persistTicketTriage(
   run: TicketTriagePersistRunInput,
-  proposal: TicketTriageProposal,
+  proposal: StoredTicketTriageProposal,
   agentAuth: AuthContext,
+  /** #4176 W04: the note's fixed diagnosis line when the proposal asked for diagnosis. */
+  diagnosis?: { diagnosisLine: string | null },
 ): Promise<{
   intentIds: string[];
   /** GROUND TRUTH subset of `intentIds` whose returned `status` was
@@ -334,7 +338,7 @@ export async function persistTicketTriage(
     // isPublic:false is truthful — the handler forces every agent comment
     // private (aiToolsTicketing.ts addAiTriageNote) — and explicit, so the
     // public-comment escalation (isInputAwareTier3, W02 #6756) never applies.
-    toolInput: { action: 'comment', ticketId: run.ticketId, content: noteContent(proposal), isPublic: false },
+    toolInput: { action: 'comment', ticketId: run.ticketId, content: noteContent(proposal, diagnosis?.diagnosisLine), isPublic: false },
   });
 
   // 2. fields
@@ -373,7 +377,16 @@ export async function persistTicketTriage(
   } else {
     candidates.push({
       slot: 'draft-reply',
-      toolInput: { action: 'draft', ticketId: run.ticketId, kind: 'reply', content: proposal.draftReply },
+      toolInput: {
+        action: 'draft',
+        ticketId: run.ticketId,
+        kind: 'reply',
+        content: proposal.draftReply,
+        // W01 (#4176): the class rides the intent's own arguments into the
+        // draft row. A v1 proposal (accepted only through the stored-type
+        // read side) carries none, so it is 'other' like any missing class.
+        replyClass: (proposal.version === 2 ? proposal.draftReplyClass : undefined) ?? 'other',
+      },
     });
   }
 

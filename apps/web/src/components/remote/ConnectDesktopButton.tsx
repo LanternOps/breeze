@@ -1200,13 +1200,16 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   }
 
   // RDS host session picker — only mounted (isOpen-gated) for 'on-demand'
-  // devices. onSelect threads the chosen WTS session id into the deep link.
+  // devices. onSelect threads the chosen WTS session id into the deep link;
+  // the sign-in screen choice (#13072) omits it, so the agent's on-demand
+  // start falls back to the console session.
   const pickerModal = (
     <SessionPickerModal
       isOpen={pickerOpen}
       deviceId={deviceId}
       purpose="desktop"
       onSelect={(sessionId) => { setPickerOpen(false); void startConnect(sessionId, pickerChoice); }}
+      onSelectSignInScreen={() => { setPickerOpen(false); void startConnect(undefined, pickerChoice); }}
       onClose={() => { setPickerOpen(false); setPickerChoice(undefined); }}
     />
   );

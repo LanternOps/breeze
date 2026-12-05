@@ -1276,4 +1276,174 @@ describe('BackupTab', () => {
     fireEvent.change(screen.getByDisplayValue('Primary S3'), { target: { value: 'Renamed' } });
     expect(reporter).toHaveBeenCalledWith(true);
   });
+
+  describe('Hyper-V staging location (#13128)', () => {
+    const hypervLink = (extra: Record<string, unknown> = {}) => ({
+      ...baseLink,
+      inlineSettings: {
+        ...baseLink.inlineSettings,
+        backupMode: 'hyperv',
+        targets: { consistencyType: 'application' },
+        ...extra,
+      },
+    });
+
+    const renderTab = (link: unknown) =>
+      render(
+        <BackupTab
+          policyId="policy-1"
+          existingLink={link as never}
+          linkedPolicyId={null}
+          onLinkChanged={vi.fn()}
+        />,
+      );
+
+    it('renders the staging location only in Hyper-V mode', async () => {
+      for (const mode of ['file', 'mssql']) {
+        const { unmount } = renderTab({
+          ...baseLink,
+          inlineSettings: { ...baseLink.inlineSettings, backupMode: mode },
+        });
+        await screen.findByText('Primary S3');
+        expect(screen.queryByTestId('backup-hyperv-staging-dir'), mode).toBeNull();
+        unmount();
+      }
+
+      renderTab(hypervLink());
+      await screen.findByText('Primary S3');
+      const input = screen.getByTestId('backup-hyperv-staging-dir') as HTMLInputElement;
+      expect(input.maxLength).toBe(260);
+      expect(screen.getByText('Staging location')).toBeTruthy();
+    });
+
+    it('round-trips stagingDir on a custom selection', async () => {
+      renderTab(hypervLink({ stagingDir: 'D:\\S' }));
+      await screen.findByText('Primary S3');
+      const input = screen.getByTestId('backup-hyperv-staging-dir') as HTMLInputElement;
+      expect(input.value).toBe('D:\\S');
+
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings.stagingDir).toBe('D:\\S');
+      expect(payload.inlineSettings.backupMode).toBe('hyperv');
+      expect(payload.inlineSettings.targets).not.toHaveProperty('stagingDir');
+    });
+
+    it('clearing the field omits it from the save', async () => {
+      renderTab(hypervLink({ stagingDir: 'D:\\S' }));
+      await screen.findByText('Primary S3');
+      fireEvent.change(screen.getByTestId('backup-hyperv-staging-dir'), {
+        target: { value: '   ' },
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings).not.toHaveProperty('stagingDir');
+      expect(payload.inlineSettings.backupMode).toBe('hyperv');
+    });
+
+    it('profile-linked: shown only when the profile backs up Hyper-V, and saved', async () => {
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        const method = (init as RequestInit | undefined)?.method ?? 'GET';
+        if (url === '/backup/configs' && method === 'GET') {
+          return makeJsonResponse({ data: [baseConfig] });
+        }
+        if (url === '/backup/profiles' && method === 'GET') {
+          return makeJsonResponse({
+            data: [
+              {
+                id: 'prof-hv',
+                name: 'Hosts',
+                partnerId: null,
+                selections: { hyperv: { enabled: true } },
+                isActive: true,
+              },
+              {
+                id: 'prof-files',
+                name: 'Files',
+                partnerId: null,
+                selections: { file: { enabled: true, paths: ['C:\\Users'] } },
+                isActive: true,
+              },
+            ],
+          });
+        }
+        return makeJsonResponse({}, false, 404);
+      });
+
+      renderTab(undefined);
+
+      fireEvent.click(await screen.findByRole('radio', { name: 'Hosts' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Primary S3' }));
+      const input = await screen.findByTestId('backup-hyperv-staging-dir');
+      fireEvent.change(input, { target: { value: 'D:\\Stage' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+      const [, hvPayload] = saveMock.mock.calls[0]!;
+      expect(hvPayload.featurePolicyId).toBe('prof-hv');
+      expect(hvPayload.inlineSettings.stagingDir).toBe('D:\\Stage');
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Files' }));
+      expect(screen.queryByTestId('backup-hyperv-staging-dir')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(2));
+      const [, filePayload] = saveMock.mock.calls[1]!;
+      expect(filePayload.featurePolicyId).toBe('prof-files');
+      expect(filePayload.inlineSettings).not.toHaveProperty('stagingDir');
+    });
+
+    it('profile-linked: keeps a stored staging location when the linked profile is not in the list', async () => {
+      // The list hides inactive profiles, and it may still be loading: the
+      // tab cannot tell whether the profile backs up Hyper-V, so a save must
+      // not clear the stored value behind the operator's back.
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        const method = (init as RequestInit | undefined)?.method ?? 'GET';
+        if (url === '/backup/configs' && method === 'GET') {
+          return makeJsonResponse({ data: [baseConfig] });
+        }
+        if (url === '/backup/profiles' && method === 'GET') {
+          return makeJsonResponse({
+            data: [{ id: 'prof-other', name: 'Other', partnerId: null, selections: {}, isActive: true }],
+          });
+        }
+        return makeJsonResponse({}, false, 404);
+      });
+
+      renderTab({
+        id: 'link-1',
+        featureType: 'backup',
+        featurePolicyId: 'prof-hidden',
+        inlineSettings: {
+          backupProfileId: 'prof-hidden',
+          schedule: { frequency: 'daily', time: '02:00' },
+          stagingDir: 'D:\\S',
+        },
+      });
+      await screen.findByRole('radio', { name: 'Other' });
+      fireEvent.click(await screen.findByRole('radio', { name: 'Primary S3' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings.stagingDir).toBe('D:\\S');
+    });
+
+    it('refuses a UNC path without saving', async () => {
+      renderTab(hypervLink());
+      await screen.findByText('Primary S3');
+      fireEvent.change(screen.getByTestId('backup-hyperv-staging-dir'), {
+        target: { value: '\\\\server\\share' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+      const error = await screen.findByTestId('backup-hyperv-staging-dir-error');
+      expect(error.textContent).toBe(
+        'Enter a local Windows path such as D:\\BackupStaging. Network (UNC) paths are not supported, and the path can be at most 260 characters.',
+      );
+      expect(saveMock).not.toHaveBeenCalled();
+    });
+  });
 });

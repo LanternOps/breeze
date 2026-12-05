@@ -154,6 +154,7 @@ import { discoveryAssetProbeRoutes } from './routes/discoveryAssetProbe';
 import { discoveryAssetPlacementRoutes } from './routes/discoveryAssetPlacement';
 import { discoveryAssetCircuitsRoutes } from './routes/discoveryAssetCircuits';
 import { monitoringAssetMetricsRoutes } from './routes/monitoringAssetMetrics';
+import { monitoringPrintersRoutes } from './routes/monitoringPrinters';
 import { topologyRoutes } from './routes/topology';
 import { circuitRoutes } from './routes/circuits';
 import { networkBaselineRoutes } from './routes/networkBaselines';
@@ -210,6 +211,7 @@ import { aiModelsRoutes } from './routes/aiModels';
 import { aiAgentsRoutes } from './routes/aiAgents';
 import { aiArtifactRoutes } from './routes/aiArtifacts';
 import { aiAgentSchedulesRoutes } from './routes/aiAgentSchedules';
+import { aiAgentWispTrustRoutes } from './routes/aiAgentWispTrust';
 import { fleetDesignRoutes } from './routes/fleetDesign';
 import { patchPlanRoutes } from './routes/patchPlan';
 import { aiOperatorTasksRoutes } from './routes/aiOperatorTasks';
@@ -350,7 +352,7 @@ import {
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
 import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
-import { wispEnabled } from './config/env';
+import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
 import { startPlatformModelSnapshotRefresher, warnOnUnsupportedPlatformInferenceGeo } from './services/aiModels/platformModels';
@@ -400,6 +402,7 @@ import {
 } from './services/readiness';
 import { createReadinessHandler } from './routes/readiness';
 import { dbSaturationResponse } from './middleware/dbSaturationResponse';
+import { dbStatementTimeoutResponse } from './middleware/dbStatementTimeoutResponse';
 import { httpExceptionResponse } from './middleware/httpExceptionResponse';
 import { resolveReadinessTiming } from './config/readinessConfig';
 
@@ -1113,6 +1116,8 @@ api.route('/monitoring', monitoringRoutes);
 // Metric history in its own module (routes/monitoring.ts is already 1,071
 // lines). `/assets/:id` cannot shadow `/assets/:id/metrics`.
 api.route('/monitoring', monitoringAssetMetricsRoutes);
+// Printer supplies fleet and usage reads (#13018).
+api.route('/monitoring', monitoringPrintersRoutes);
 api.route('/audit-baselines', auditBaselineRoutes);
 // #6958 D2: deeper mount first so `/software` never shadows it.
 api.route('/software/builtin-packages', softwareBuiltinPackagesRoutes);
@@ -1160,6 +1165,9 @@ api.route('/ai/models', aiModelsRoutes);
 // BEFORE /ai/agents: aiAgentsRoutes owns /:id, which would otherwise capture
 // '/schedules' as an agent id (#4189).
 api.route('/ai/agents/schedules', aiAgentSchedulesRoutes);
+// Wisp trust report (#12956 W02): BEFORE /ai/agents for the same reason —
+// aiAgentsRoutes' /:id would otherwise take 'wisp-trust' as an agent id.
+api.route('/ai/agents/wisp-trust', aiAgentWispTrustRoutes);
 api.route('/ai/agents', aiAgentsRoutes);
 // Fleet Designer (W01, #5651) — trigger/list/detail for `designer`-kind runs.
 // Distinct path prefix from '/ai/agents', so registration order relative to
@@ -1275,6 +1283,12 @@ app.onError((err, c) => {
   // of Sentry (see middleware/dbSaturationResponse.ts).
   const saturated = dbSaturationResponse(err, c);
   if (saturated) return saturated;
+
+  // A statement in a request transaction ran past DB_REQUEST_STATEMENT_TIMEOUT_MS
+  // and Postgres cancelled it: answer 503 DB_STATEMENT_TIMEOUT instead of a
+  // bare 500, and keep it out of Sentry (see middleware/dbStatementTimeoutResponse.ts).
+  const statementTimedOut = dbStatementTimeoutResponse(err, c);
+  if (statementTimedOut) return statementTimedOut;
 
   // #3022 — say out loud what a CONNECT_TIMEOUT actually means before the raw
   // error is logged. The driver's own message is `write CONNECT_TIMEOUT
@@ -1884,6 +1898,9 @@ async function bootstrap(): Promise<void> {
   // authority changes (pause on lost access, lift its own pauses on recovery).
   if (wispEnabled()) installWispGrantHooks();
   console.log(`[config] Validated: NODE_ENV=${config.NODE_ENV}, port=${config.API_PORT}`);
+  // Wisp autonomy ladder W03b (#12956, plan D13 / S1): the four inputs of
+  // wispActingAvailable, so each API instance's effective acting settings are on record.
+  console.log('[wisp] acting inputs', JSON.stringify(wispActingInputsSummary()));
   if ((process.env.AGENT_BACKUP_SERVER_URL ?? '').trim()) {
     console.log(`[config] AGENT_BACKUP_SERVER_URL active: ${process.env.AGENT_BACKUP_SERVER_URL!.trim()}`);
   }

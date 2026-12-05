@@ -160,25 +160,20 @@ export async function runCli(argv: string[], deps: DiscoveryCliDeps): Promise<nu
 
 async function defaultDeps(): Promise<DiscoveryCliDeps> {
   // Loaded lazily so importing this module (tests) pulls in no database or registry.
-  const [{ loadDiscoveryInput }, { aiTools }, { isEscalatedCall }, { TOOL_ACTION_INPUT_KEYS }] = await Promise.all([
+  const [{ loadDiscoveryInput }, { loadDiscoveryRegistry }] = await Promise.all([
     import('./discovery-report.loader'),
-    import('../../aiToolNames'),
-    import('../../aiToolDiscoveryEscalation'),
-    import('../../aiGuardrails'),
+    import('../../aiToolDiscoveryInputs'),
   ]);
+  const { registry, isEscalatedCall, actionInputKey } = await loadDiscoveryRegistry();
   return {
     reportsDir: DEFAULT_REPORTS_DIR,
     now: () => new Date(),
     io: { out: (t) => console.log(t), err: (t) => console.error(t) },
     loadInput: loadDiscoveryInput,
     build: buildDiscoveryReport,
-    registry: {
-      allToolNames: [...aiTools.keys()],
-      searchHints: new Map([...aiTools].map(([name, tool]) => [name, tool.searchHint])),
-      alwaysLoad: new Set([...aiTools].filter(([, tool]) => tool.alwaysLoad === true).map(([name]) => name)),
-    },
+    registry,
     isEscalatedCall,
-    actionInputKey: (tool) => TOOL_ACTION_INPUT_KEYS[tool] ?? 'action',
+    actionInputKey,
   };
 }
 

@@ -19,8 +19,11 @@ import {
 import {
   AI_APPROVAL_SCOPES,
   type AiApprovalScope,
+  type AssessmentAutonomyLevel,
   type AssuranceLevel,
   type ScriptReviewerEvidence,
+  type WispDispatchDisposition,
+  type WispVerificationVerdict,
 } from '@breeze/shared';
 import { organizations, partners } from './orgs';
 import { users } from './users';
@@ -230,6 +233,70 @@ export const actionIntents = pgTable(
     triggerKind: text('trigger_kind').$type<RemediationTriggerKind>(),
     triggerRefId: uuid('trigger_ref_id'),
     triggerKey: varchar('trigger_key', { length: 200 }),
+    /** Wisp autonomy ladder (#12956, migrations/2027-02-02-120000-wisp-
+     * assessment-trigger-kind.sql): the level a `wisp_assessment` proposal was
+     * decided at, and the resolver's machine-readable reason (at most
+     * ASSESSMENT_AUTONOMY_REASON_MAX). Both NULL on every other row and both
+     * set on a `wisp_assessment` row (action_intents_assessment_autonomy_
+     * origin_chk); level values checked by action_intents_assessment_autonomy_
+     * chk, reason length by action_intents_assessment_autonomy_reason_chk (SQL
+     * only, like every other CHECK on this table). Immutable
+     * (action_intents_block_content_update()).
+     */
+    assessmentAutonomy: text('assessment_autonomy').$type<AssessmentAutonomyLevel>(),
+    assessmentAutonomyReason: text('assessment_autonomy_reason'),
+    /**
+     * Wisp autonomy ladder W02 (#12956, wave map C7/C10,
+     * migrations/2027-02-02-130000-action-intents-wisp-lifecycle.sql): the
+     * lifecycle of a Wisp attempt. All eight are NULL on every non-Wisp row
+     * (action_intents_wisp_columns_origin_chk); text + CHECK, never pgEnum.
+     *
+     * Identity, immutable (action_intents_block_content_update()), written at
+     * insert by both Wisp writers; NULL on Wisp rows that predate W02:
+     *   - wispOpKey: canonicalPolicyKey(tool, full arguments), 1..200.
+     *   - wispEffectKey: 'sha256:' + 64 hex (services/wisp/effectIdentity.ts).
+     *
+     * Write-once, enforced by action_intents_wisp_lifecycle_guard() (BEFORE
+     * INSERT OR UPDATE): NULL at insert, then written once by its own writer.
+     *   - wispDispatch (WISP_DISPATCH_DISPOSITIONS): system scope, in the
+     *     statement that moves the row executing -> completed/failed.
+     *   - wispVerification (WISP_VERIFICATION_VERDICTS) + wispVerifiedAt:
+     *     system scope, on a completed row whose fix watch holds the matching
+     *     state; the trigger stamps wispVerifiedAt with clock_timestamp().
+     *   - wispAckAt / wispAckByUserId / wispAckReason: the session's own user
+     *     (never system scope) on an adverse attempt; the trigger stamps
+     *     wispAckAt. wispAckByUserId deliberately has NO FK: a historical
+     *     copy (the audit row names the person).
+     * The same trigger freezes executed_at / execution_started_at on a
+     * terminal Wisp row; action_intents_wisp_attempt_no_delete() lets only
+     * system scope (tenant erasure) delete a Wisp row that may have run.
+     */
+    wispOpKey: text('wisp_op_key'),
+    wispEffectKey: text('wisp_effect_key'),
+    wispDispatch: text('wisp_dispatch').$type<WispDispatchDisposition>(),
+    wispVerification: text('wisp_verification').$type<WispVerificationVerdict>(),
+    wispVerifiedAt: timestamp('wisp_verified_at', { withTimezone: true }),
+    wispAckAt: timestamp('wisp_ack_at', { withTimezone: true }),
+    wispAckByUserId: uuid('wisp_ack_by_user_id'),
+    wispAckReason: text('wisp_ack_reason'),
+    /**
+     * Wisp autonomy ladder W03b (#12956, wave map C13,
+     * migrations/2027-02-02-160000-action-intents-wisp-unattended.sql): the
+     * unattended decision, claim and report. NULL on every non-Wisp row
+     * (action_intents_wisp_unattended_origin_chk) and at insert; written only
+     * by system scope, enforced by action_intents_wisp_lifecycle_guard():
+     *   - wispUnattendedReason: once, while `pending_approval`. `authorized`
+     *     (same statement: `approved`, decided_via `policy`, a promotion id),
+     *     `person:<reason>` or `sample:<reason>` (status unchanged); ≤ 200.
+     *   - wispDecisionPromotionId: once, only with `authorized`. No FK.
+     *   - wispCommandId: once, in the claim (approved → executing) of a
+     *     policy-authorized attempt. No FK: commands are deleted by retention.
+     *   - wispReported: NULL → attempt → final, or NULL → final.
+     */
+    wispUnattendedReason: text('wisp_unattended_reason'),
+    wispDecisionPromotionId: uuid('wisp_decision_promotion_id'),
+    wispCommandId: uuid('wisp_command_id'),
+    wispReported: text('wisp_reported').$type<'attempt' | 'final'>(),
     // P2-2 typed target scope. `scopeKind` is immutable; `scopeDeviceId` may
     // only tombstone (non-null -> NULL), never retarget — enforced by
     // action_intents_block_content_update() (migrations/2026-09-23-ai-agents-
@@ -543,6 +610,32 @@ export const actionIntents = pgTable(
     // action_intents_scope_device_idx.
     scopeDeviceIdx: index('action_intents_scope_device_idx')
       .on(table.scopeDeviceId).where(sql`${table.scopeDeviceId} IS NOT NULL`),
+    // #12956 (wave map C1): one row per Wisp proposal, (run, ordinal) keyed
+    // 'wisp-proposal:<run>:<ordinal>', in EVERY status — unlike the live-only
+    // action_intents_org_idem_uniq above. Wisp writers name it as their
+    // ON CONFLICT arbiter with this same predicate. Mirrors
+    // migrations/2027-02-02-120000-wisp-assessment-trigger-kind.sql.
+    wispProposalUq: uniqueIndex('action_intents_wisp_proposal_uq')
+      .on(table.orgId, table.requestingAgentRunId, table.idempotencyKey)
+      .where(sql`${table.triggerKind} = 'wisp_assessment'`),
+    // #12956 W02 (wave map C10): built CONCURRENTLY by
+    // migrations/2027-02-02-130200-action-intents-wisp-idx.sql. The effect
+    // guard's same-effect holder lookup, and derived suspension's
+    // unacknowledged-adverse lookup (a superset of plan D8's adverse rule; the
+    // query applies the disposition part).
+    wispEffectIdx: index('action_intents_wisp_effect_idx')
+      .on(table.orgId, table.scopeDeviceId, table.wispEffectKey)
+      .where(sql`${table.wispEffectKey} IS NOT NULL`),
+    wispAdverseIdx: index('action_intents_wisp_adverse_idx')
+      .on(table.orgId, table.wispOpKey)
+      .where(sql`${table.triggerKind} = 'wisp_assessment' AND ${table.wispAckAt} IS NULL AND (${table.status} = 'failed' OR ${table.wispVerification} = 'did_not_hold')`),
+    // #12956 W03b (plan D12): built CONCURRENTLY by
+    // migrations/2027-02-02-160500-action-intents-wisp-report-owed-idx.sql.
+    // The unattended-report reconciler's keyset page over policy-authorised
+    // Wisp attempts, keyed on its own ORDER BY expression.
+    wispReportOwedIdx: index('action_intents_wisp_report_owed_idx')
+      .on(sql`(COALESCE(${table.statusChangedAt}, ${table.createdAt}))`, table.id)
+      .where(sql`${table.triggerKind} = 'wisp_assessment' AND ${table.decidedVia} = 'policy' AND ${table.wispUnattendedReason} = 'authorized'`),
     // P2-4: composite-FK target for ticket_drafts.intent_id
     // (ticketDrafts.ts) — action_intents had no unique(id, org_id) before
     // this (ai_agent_runs already got one, as a named UNIQUE CONSTRAINT, in

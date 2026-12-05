@@ -30,10 +30,9 @@ import { captureException } from '../sentry';
 import { hasExactDeviceCeiling } from '../siteCeilingAccess';
 import type { FlowToolCallInput, FlowToolDescriptor } from './flowTools';
 import type { FlowToolRunStarter } from './sdkFlowTools';
-import { FLOW_TOOL_PREFIX, isFlowToolName } from './toolNames';
+import { FLOW_TOOL_PREFIX, MAX_AGENT_FLOW_TOOLS, isFlowToolName } from './toolNames';
 
 const NOT_ALLOWED = 'flow_not_allowed_for_agent';
-const MAX_AGENT_FLOW_TOOLS = 20;
 
 export interface AgentFlowRunRef {
   id: string;

@@ -21,6 +21,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/httputil"
 	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/observability"
+	"github.com/breeze-rmm/agent/internal/parked"
 )
 
 const moduleAbsentBackoff = 6 * time.Hour
@@ -96,6 +97,13 @@ type Deps struct {
 	// prominent local log + tamper-evident audit trace (#2425).
 	Audit AuditLogger
 
+	// Parked is the holding-area state (#8318 D-1a): while it reads parked
+	// the loop fetches nothing (the server refuses the device's workspace
+	// routes). A refusal that parks the device is not counted as the server
+	// being unavailable, and leaving the state clears the back-off and the
+	// refusal run and fetches at once. Nil keeps the old behaviour.
+	Parked *parked.State
+
 	TickInterval  time.Duration
 	WatchDebounce time.Duration
 	WatchDirCap   int
@@ -142,6 +150,11 @@ type crawlResult struct {
 type activeCrawl struct {
 	sourceID string
 	cancel   context.CancelFunc
+	// cancelled is set once the loop has cancelled this crawl. It still
+	// occupies the single crawl slot until its result arrives, but it will
+	// not finish its source, so a poll in the meantime must queue that
+	// source again instead of treating it as already being crawled.
+	cancelled bool
 }
 
 type watchRegistration struct {
@@ -177,6 +190,14 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 		// resets both.
 		unavailableRefusals := 0
 		var unavailableSince time.Time
+		resetUnavailable := func() {
+			lastUnavailableStatus = 0
+			unavailableRefusals = 0
+			unavailableSince = time.Time{}
+		}
+		// wasParked: the last fetch attempt found the device parked (#8318
+		// D-1a). The first attempt after it is not parked starts clean.
+		wasParked := false
 		// auditedScope is the signature of the source set last announced by the
 		// consent signal (prominent log + device-audit event, #2425). Tracking
 		// the SCOPE rather than a mere on/off bool means a server that widens
@@ -242,6 +263,12 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 			}
 		}
 
+		cancelRunning := func() {
+			if running != nil {
+				running.cancel()
+				running.cancelled = true
+			}
+		}
 		stopWatches := func() {
 			for id, watcher := range watchers {
 				watcher.stop()
@@ -249,9 +276,7 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 			}
 		}
 		cancelActivity := func() {
-			if running != nil {
-				running.cancel()
-			}
+			cancelRunning()
 			stopWatches()
 			queue = queue[:0]
 			clear(queued)
@@ -303,7 +328,7 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 
 			if running != nil {
 				if _, exists := desired[running.sourceID]; !exists {
-					running.cancel()
+					cancelRunning()
 				}
 			}
 
@@ -339,7 +364,7 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 				if _, active := desired[src.ID]; !active || !isSourceDue(now, src) {
 					continue
 				}
-				if queued[src.ID] || (running != nil && running.sourceID == src.ID) {
+				if queued[src.ID] || (running != nil && running.sourceID == src.ID && !running.cancelled) {
 					continue
 				}
 				queue = append(queue, crawlRequest{src: src, limits: config.Limits})
@@ -349,15 +374,39 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 		}
 
 		fetch := func() {
+			if deps.Parked.Parked() {
+				wasParked = true
+				return
+			}
+			if wasParked {
+				// Assigned. Refusals and back-off left from before or
+				// during the parked spell say nothing about the assigned
+				// device: start clean and fetch now. Done here, once, so a
+				// tick and the parked-state wake cannot both fetch.
+				wasParked = false
+				resetUnavailable()
+				nextFetch = time.Time{}
+			}
 			now := deps.Now()
 			if !nextFetch.IsZero() && now.Before(nextFetch) {
 				return
 			}
+			// Taken before the request: a parked transition during it
+			// closes this channel, even one that is already over by the
+			// time the answer is read (parked by the refusal, then assigned).
+			parkedDuringFetch := deps.Parked.Changed()
 			config, err := deps.Client.FetchConfig(ctx)
+			if err != nil && (deps.Parked.Parked() || isClosed(parkedDuringFetch)) {
+				// #8318 D-1a: the refusal parked the device (the client's
+				// transport notes it), or a beat did meanwhile. That is not
+				// the server being unavailable: count nothing and set no
+				// back-off. The next attempt after the device is assigned
+				// starts clean and fetches at once.
+				wasParked = true
+				return
+			}
 			if !errors.Is(err, ErrUnavailable) {
-				lastUnavailableStatus = 0
-				unavailableRefusals = 0
-				unavailableSince = time.Time{}
+				resetUnavailable()
 			}
 			if err != nil {
 				if errors.Is(err, ErrModuleAbsent) {
@@ -412,9 +461,18 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 			deps.Log.Error("workspace index loop requires a client")
 			return
 		}
+		// Taken before the first Parked read, so a transition in between is
+		// not missed (see parked.State.Changed). Nil (no state) never fires.
+		parkedChanged := deps.Parked.Changed()
 		fetch()
 		for {
 			select {
+			case <-parkedChanged:
+				parkedChanged = deps.Parked.Changed()
+				// Assigned (#8318 D-1a): fetch now, not on the next tick.
+				// fetch starts clean after a parked spell, and does nothing
+				// if a tick already did.
+				fetch()
 			case <-ctx.Done():
 				cancelActivity()
 				if running != nil {
@@ -436,6 +494,17 @@ func StartLoop(ctx context.Context, deps Deps) <-chan struct{} {
 		}
 	}()
 	return done
+}
+
+// isClosed reports whether ch is closed. A nil channel (no parked state)
+// never is.
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
 }
 
 func isSourceDue(now time.Time, src SourceConfig) bool {

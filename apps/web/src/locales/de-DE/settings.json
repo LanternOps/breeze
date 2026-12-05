@@ -84,6 +84,22 @@
     "headerLinks": {
       "fixMemoryReport": "Fix-Gedächtnis",
       "fleetDesignReport": "Flottendesign"
+    },
+    "stop": {
+      "action": "Stoppen",
+      "ariaLabel": "Lauf von {{agent}} stoppen",
+      "confirmTitle": "Diesen Lauf stoppen?",
+      "confirmBody": "Der Lauf wird bei seinem nächsten Schritt angehalten, danach wird nichts mehr ausgeführt. Was bereits erledigt wurde, wird nicht rückgängig gemacht.",
+      "confirmBodyAwaitingApproval": "Seine ausstehenden Genehmigungsschritte bleiben offen, bis ein Genehmigender entscheidet oder sie ablaufen.",
+      "confirm": "Lauf stoppen",
+      "stopped": "Lauf gestoppt. Es wird nichts mehr ausgeführt.",
+      "failed": "Der Lauf konnte nicht gestoppt werden.",
+      "alreadyStopped": "Dieser Lauf wurde bereits gestoppt.",
+      "alreadyFinished": "Dieser Lauf war bereits beendet, es gab also nichts zu stoppen.",
+      "reasons": {
+        "stoppedByUser": "Von einer Person gestoppt",
+        "agentDisabled": "Gestoppt, weil der Agent ausgeschaltet wurde"
+      }
     }
   },
   "aiDataPolicy": {
@@ -2940,6 +2956,7 @@
       "noPatchAgent": "Für diese Organisation gilt kein Patch-Agent.",
       "actRecipientsUnreachable": "Die ausgewählten Benachrichtigungsrollen haben keine aktiven Mitglieder, sodass niemand gefragt werden könnte. Wählen Sie eine Rolle mit Mitgliedern, bevor Sie den Handlungsmodus aktivieren.",
       "invalidScriptIds": "Ein oder mehrere Skripte können für diesen Agenten nicht autorisiert werden.",
+      "toolAllowlistTooLong": "Dieser Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Sie haben {{selected}} ausgewählt. Entfernen Sie Fähigkeiten, die dieser Agent nicht braucht.",
       "scriptRejected": "Skript {{id}}: {{reason}}",
       "scriptReject": {
         "not_found": "kein Skript, das der Besitzer dieses Agenten sehen kann",
@@ -3037,7 +3054,6 @@
       "protectedServices": "Geschützte Dienste",
       "protectedPaths": "Geschützte Pfade",
       "protectedRegistryKeys": "Geschützte Registry-Schlüssel",
-      "maxDevicesPerRun": "Max. Geräte pro Durchlauf",
       "maxRunsPerHour": "Max. Durchläufe pro Stunde",
       "maxBudgetCentsPerDay": "Tagesbudget (Cent)",
       "wallClockSeconds": "Max. Laufzeit (Sekunden)",
@@ -3066,6 +3082,8 @@
       "supervisedActionKeysFailed": "Die Liste der per Richtlinie entscheidbaren Aktionen konnte nicht geladen werden, daher kann die unbeaufsichtigte Autorisierung derzeit nicht geändert werden.",
       "ticketAutonomousWrites": "Autonome Ticket-Schreibvorgänge",
       "ticketAutonomousWritesHint": "Nur Organisationsüberschreibung — autonome Ticket-Schreibvorgänge erfordern den Aktionsmodus und diese Opt-in-Einstellung auf Organisationsebene",
+      "ticketWorkRuns": "Ticket-Geräte diagnostizieren",
+      "ticketWorkRunsHint": "Nur Organisationsüberschreibung. Sobald das Gerät eines Tickets bestätigt ist, liest der Helpdesk-Agent dieses Gerät und fügt eine private Notiz mit seinen Erkenntnissen hinzu. Ohne Genehmigung ändert er nichts.",
       "alertCategories": "Alarmkategorien",
       "alertCategoriesHint": "Nur Alarme, deren Vorlagenkategorie hier aufgeführt ist, wecken diesen Agenten. Leer lassen für jede Kategorie. Patch-Alarme tragen „patching“.",
       "alertCategoriesPlaceholder": "z. B. patching, monitor",
@@ -3661,6 +3679,228 @@
           "insufficientFollowup": "Dieser Zeitraum ist zu kurz, um das Ergebnis für genügend Vorgänge zu beobachten. Bitte einen längeren Zeitraum wählen.",
           "insufficientAuthority": "Ihnen fehlt die Berechtigung für Zeiterfassung, um erfasste Technikerminuten zu sehen.",
           "siteRestricted": "Bei standortbeschränktem Zugriff wird der gemessene Vergleich nicht angezeigt, da er über eine gesamte Organisation aggregiert."
+        }
+      },
+      "helpdesk": {
+        "title": "Helpdesk-Entwürfe und Freigaben",
+        "loading": "Helpdesk-Entwürfe und Freigaben werden geladen…",
+        "error": "Helpdesk-Entwürfe und Freigaben konnten nicht geladen werden.",
+        "draftsHeading": "KI-Antwortentwürfe nach Typ",
+        "agent": "KI-Agent",
+        "replyClass": "Antworttyp",
+        "acceptance": "Unverändert gesendet",
+        "acceptanceHint": "Anteil der Entwürfe mit Entscheidung eines Technikers, die ohne Änderungen gesendet wurden. Nach Änderungen gesendete Entwürfe werden separat gezählt.",
+        "sentEdited": "Nach Änderungen gesendet",
+        "discarded": "Verworfen",
+        "superseded": "Durch neueren Entwurf ersetzt",
+        "pending": "Noch nicht entschieden",
+        "approvalsHeading": "Freigaben bei Ticket-Läufen",
+        "cardsPerTicket": "Freigaben pro Ticket",
+        "minutesToDecision": "Mediane Minuten bis zur Entscheidung",
+        "expiredUndecided": "Ohne Entscheidung abgelaufen",
+        "agentFallback": "Helpdesk-Agent",
+        "omittedSiteRestricted": "Ausgeblendet, da Ihr Zugriff auf bestimmte Standorte beschränkt ist.",
+        "empty": "Keine KI-Entwürfe oder Ticket-Freigaben in diesem Zeitraum.",
+        "truncated": "Die 100 aktivsten Zeilen werden angezeigt."
+      }
+    },
+    "wispTrust": {
+      "title": "Was Wisp vorgeschlagen hat",
+      "intro": "Was Wisp in dieser Organisation vorgeschlagen hat, wer es angenommen hat und ob die Korrekturen gewirkt haben. Lesen Sie dies, bevor Sie Wisp mehr eigenständig erledigen lassen.",
+      "noOrg": "Wählen Sie eine Organisation, um zu sehen, was Wisp dort vorgeschlagen hat.",
+      "withheld": "Die Aufzeichnung von Wisp wird nur Personen angezeigt, die die gesamte Organisation sehen können.",
+      "loading": "Aufzeichnung von Wisp wird geladen…",
+      "error": "Die Aufzeichnung von Wisp konnte nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "empty": "Wisp hat in diesem Zeitraum in dieser Organisation nichts vorgeschlagen.",
+      "totals": "Alle Arten von Korrekturen",
+      "pausedBadge": "Pausiert",
+      "unclassified": "Ältere Vorschläge, die sich keiner Art von Korrektur zuordnen ließen: {{n}}.",
+      "legacyOmitted": "Ältere Vorschläge, die hier nicht mitgezählt werden: {{n}}.",
+      "droppedOperations": "Arten von Korrekturen, die nicht angezeigt werden konnten: {{n}}. Die Summen zählen sie trotzdem.",
+      "groups": {
+        "proposals": "Vorschläge",
+        "outcomes": "Was passiert ist",
+        "held": "Ob Korrekturen gewirkt haben"
+      },
+      "columns": {
+        "proposed": "Vorgeschlagen",
+        "notSent": "Nicht gesendet (nur aufgezeichnet oder zurückgehalten)",
+        "awaitingApproval": "Wartet auf Genehmigung",
+        "acceptedByPerson": "Von einer Person genehmigt",
+        "acceptedByPolicy": "Per Richtlinie genehmigt",
+        "declined": "Abgelehnt",
+        "expiredOrWithdrawn": "Abgelaufen oder zurückgezogen",
+        "done": "Erledigt",
+        "failed": "Nach dem Senden fehlgeschlagen",
+        "indeterminate": "Möglicherweise ausgeführt; kein Ergebnis zurückgekommen",
+        "notRunRunning": "Nicht ausgeführt: Der Dienst lief",
+        "notRunUnconfirmed": "Nicht ausgeführt: Ausfall des Dienstes nicht bestätigt",
+        "notRunOther": "Genehmigt, aus anderem Grund nicht ausgeführt",
+        "held": "Hat gewirkt",
+        "didNotHold": "Hat nicht gewirkt",
+        "unknown": "Nicht feststellbar",
+        "checking": "Wird noch geprüft",
+        "notChecked": "Nicht prüfbar",
+        "notRunWithdrawn": "Von Wisp vor dem Senden zurückgezogen",
+        "notRunNotDelivered": "Nicht gesendet: Das Gerät war nicht erreichbar"
+      },
+      "operation": {
+        "restartService": "Dienst neu starten",
+        "other": "Weitere Korrektur {{n}}"
+      },
+      "bar": {
+        "progress": "{{verified}} von {{bar}} verifizierten Korrekturen aus Wisps eigenen Bewertungen in den letzten 30 Tagen.",
+        "promoted": "Personen haben diese Korrektur für Entscheidungen per Richtlinie genehmigt.",
+        "blocked": {
+          "not_policy_decidable": "Über diese Art von Korrektur entscheidet die Richtlinie nie.",
+          "needs_partner_baseline": "Zuerst muss für jede Organisation eine Baseline festgelegt werden.",
+          "has_failures": "Zurückgehalten: Ein neuerer Versuch ist fehlgeschlagen oder hat nicht gewirkt.",
+          "below_assessment_threshold": "Noch nicht genügend verifizierte Korrekturen.",
+          "too_recent": "Die erste verifizierte Korrektur liegt noch zu kurz zurück.",
+          "not_pilot": "Vorerst kann nur der Neustart eines Dienstes hochgestuft werden."
+        }
+      },
+      "suspended": {
+        "heading": "Pausierte Korrekturen",
+        "label": "Pausiert: Eine Korrektur, die Wisp hier ausgeführt hat, ist fehlgeschlagen oder hat nicht gewirkt. Wisp wendet sie nicht mehr eigenständig an, bis jemand die Fehler geprüft hat.",
+        "failed": "Nach dem Senden fehlgeschlagen, auf {{device}}, {{when}}",
+        "didNotHold": "Hat nicht gewirkt, auf {{device}}, {{when}}",
+        "unknownDevice": "einem Gerät, das nicht mehr aufgeführt ist",
+        "none": "Keine Korrektur ist pausiert.",
+        "error": "Die pausierten Korrekturen konnten nicht geladen werden.",
+        "incomplete": "Einige pausierte Korrekturen konnten nicht angezeigt werden. Versuchen Sie es erneut, bevor Sie etwas entscheiden.",
+        "more": "Mehr anzeigen",
+        "moreError": "Weitere Einträge konnten nicht geladen werden. Versuchen Sie es erneut.",
+        "unconfirmed": "Es ließ sich nicht bestätigen, ob es ausgeführt wurde, auf {{device}}, {{when}}.",
+        "lateCompleted": "Das Gerät hat inzwischen gemeldet, dass es ausgeführt wurde.",
+        "lateFailed": "Das Gerät hat inzwischen gemeldet, dass es fehlgeschlagen ist."
+      },
+      "ack": {
+        "button": "{{n}} ausgewählte bestätigen",
+        "max": "Sie können höchstens {{max}} auf einmal bestätigen.",
+        "title": "Fehler bestätigen",
+        "body": "Wenn Sie diese Fehler bestätigen, kann die Richtlinie von Wisp diese Korrektur wieder in Betracht ziehen. Es wird jetzt nichts angewendet. Geben Sie an, was Sie geprüft haben.",
+        "listHeading": "Sie bestätigen:",
+        "reasonLabel": "Was Sie geprüft haben",
+        "code": "Code aus Ihrer Authenticator-App",
+        "passkey": "Breeze fordert beim Bestätigen Ihren Passkey an.",
+        "noFactor": "Zum Bestätigen von Fehlern ist ein zweiter Faktor nötig. Richten Sie zuerst einen ein.",
+        "profileLink": "Profil öffnen",
+        "confirm": "Bestätigen",
+        "confirming": "Wird bestätigt…",
+        "cancel": "Abbrechen",
+        "success": "Fehler bestätigt.",
+        "failed": "Diese Fehler konnten nicht bestätigt werden.",
+        "stepUp": "Breeze muss erneut sicherstellen, dass Sie es sind. Versuchen Sie es erneut.",
+        "changed": "Seit dem Öffnen dieser Liste hat sich etwas geändert. Laden Sie neu und prüfen Sie erneut.",
+        "reload": "Liste neu laden",
+        "invalidCode": "Dieser Code hat nicht funktioniert. Geben Sie einen neuen ein.",
+        "stepUpUnavailable": "Breeze konnte nicht bestätigen, dass Sie es sind. Versuchen Sie es erneut.",
+        "done": "Bestätigt: {{n}}.",
+        "sentUnread": "Gesendet. Die Liste unten zeigt, was Breeze jetzt gespeichert hat.",
+        "alreadyAcknowledged": "Jemand anderes hatte {{n}} davon bereits bestätigt.",
+        "stillSuspended": "Diese Korrektur bleibt pausiert: Weitere Fehler müssen noch geprüft werden.",
+        "twoFactorOff": "Zum Bestätigen von Fehlern ist die Zwei-Faktor-Authentifizierung nötig, die auf diesem Server nicht verfügbar ist.",
+        "reasonCount": "{{n}} von {{max}} Zeichen",
+        "noWrite": "Nur Personen, die KI-Agenten verwalten dürfen, können diese Fehler bestätigen.",
+        "systemScope": "Fehler werden in einer Organisations- oder Partnersitzung bestätigt, nicht in einer Systemsitzung."
+      },
+      "promotion": {
+        "heading": "Hochstufung",
+        "intro": "Eine Hochstufung hält fest, dass zwei Personen Wisp zutrauen, hier Dienste neu zu starten. Wisp darf damit noch nicht eigenständig handeln.",
+        "progress": "Nachgewiesene Neustarts: {{n}} von {{bar}}.",
+        "earliest": "Erster nachgewiesener Neustart: {{date}}.",
+        "blocked": {
+          "not_pilot": "Vorerst kann nur der Neustart eines Dienstes hochgestuft werden.",
+          "has_failures": "Eine Hochstufung kann jetzt nicht beantragt werden: Eine Korrektur in diesem Zeitraum ist fehlgeschlagen oder hat nicht gewirkt.",
+          "below_assessment_threshold": "Noch nicht genügend nachgewiesene Neustarts, um eine Hochstufung zu beantragen.",
+          "too_recent": "Der erste nachgewiesene Neustart liegt weniger als {{days}} Tage zurück, daher kann noch keine Hochstufung beantragt werden.",
+          "already_promoted": "Diese Korrektur ist bereits hochgestuft."
+        },
+        "secondPerson": "Eine Hochstufung muss von einer zweiten Person genehmigt werden. Eine Person allein kann diese Korrektur nicht hochstufen.",
+        "request": "Hochstufung beantragen",
+        "requesting": "Wird beantragt…",
+        "requested": "Hochstufung beantragt. Sie wartet auf die Genehmigung durch eine zweite Person.",
+        "pending": "{{requestedBy}} hat am {{date}} eine Hochstufung beantragt. Sie wartet auf die Genehmigung durch eine zweite Person.",
+        "evidenceOff": "Das Sammeln von Nachweisen ist auf diesem Server ausgeschaltet. Neue Neustarts werden nicht nachgewiesen, daher kann keine Hochstufung beantragt werden.",
+        "removeFirst": "Entfernen Sie diese Hochstufung, bevor Sie eine neue beantragen.",
+        "baselineOff": "Eine Hochstufung kann nur beantragt werden, solange der Triage-Agent Ihres Partners eingeschaltet ist und Ihre Organisation ihn verwendet.",
+        "noSecondPerson": "Hier kann sonst niemand eine Hochstufung genehmigen, daher können Sie keine beantragen.",
+        "requestFailed": "Die Hochstufung konnte nicht beantragt werden.",
+        "current": "Hochgestuft von {{requestedBy}} und {{approvedBy}} am {{date}}. Unbeaufsichtigtes Handeln ist ausgeschaltet.",
+        "ended": "Hochgestuft von {{requestedBy}} und {{approvedBy}} am {{date}}. Diese Hochstufung zählt nicht mehr.",
+        "endedBy": {
+          "revoked": "Sie wurde entfernt.",
+          "adverse_after": "Ein Fehler nach der Hochstufung hat sie beendet.",
+          "baseline_replaced": "Der Agent, dem sie erteilt wurde, wurde ersetzt."
+        },
+        "noWrite": "Nur Personen, die KI-Agenten verwalten dürfen, können eine Hochstufung beantragen oder entfernen.",
+        "remove": "Hochstufung entfernen",
+        "removeTitle": "Diese Hochstufung entfernen?",
+        "removeBody": "Die Neustarts von Wisp gelten hier nicht mehr als hochgestuft. Für eine neue Hochstufung sind wieder genügend nachgewiesene Neustarts und zwei Personen nötig. Auf keinem Gerät ändert sich etwas.",
+        "removeReasonLabel": "Warum (optional)",
+        "removeConfirm": "Entfernen",
+        "removing": "Wird entfernt…",
+        "removeCancel": "Abbrechen",
+        "removed": "Hochstufung entfernt.",
+        "removeFailed": "Die Hochstufung konnte nicht entfernt werden.",
+        "errors": {
+          "disabled": "Hochstufungen sind auf diesem Server ausgeschaltet.",
+          "noPromotion": "Diese Hochstufung gibt es nicht mehr. Die Aufzeichnung unten zeigt den aktuellen Stand.",
+          "alreadyRevoked": "Jemand hat diese Hochstufung bereits entfernt.",
+          "personRequired": "Nur eine angemeldete Person kann eine Hochstufung entfernen.",
+          "notAccepted": "Der Server hat diese Anfrage nicht angenommen. Möglicherweise läuft dort eine ältere Version von Breeze.",
+          "noSecondApprover": "Hier kann keine zweite Person diese Hochstufung genehmigen, daher wurde sie nicht beantragt."
+        }
+      },
+      "unattended": {
+        "heading": "Eigenständiges Handeln",
+        "notAvailable": "Eigenständiges Handeln ist hier nicht verfügbar.",
+        "blocked": "Wisp ist hier vom eigenständigen Handeln ausgesetzt, bis jemand einen früheren Versuch prüft.",
+        "on": "Wisp kann hier einen angehaltenen Dienst gemäß Ihrer Richtlinie eigenständig neu starten.",
+        "off": "Wisp handelt hier noch nicht eigenständig.",
+        "needPolicy": "Ihre KI-Agent-Richtlinie hat es nicht erlaubt.",
+        "needPromotion": "Diese Art von Neustart ist nicht freigegeben.",
+        "needLevel": "Die Wisp-Stufe liegt unter dem Handeln im Rahmen der Richtlinie.",
+        "numberUnavailable": "nicht verfügbar",
+        "ofTotal": "{{value}} von {{total}}",
+        "missing": "({{n}} konnten nicht gezählt werden)",
+        "canaryUnavailable": "Die Zahlen zum eigenständigen Handeln sind nicht verfügbar.",
+        "canaryIntro": "Versuche, die die Richtlinie von Wisp in diesem Zeitraum zugelassen hat: {{n}}.",
+        "suspensions": "Pausen, die auf eine Person warten: {{open}}. Zu langsam geprüft: {{breaches}}.",
+        "unattributed": "Für diese Organisation und Art von Neustart in diesem Zeitraum gezählt, aber nicht dieser Berechtigung zugeordnet: {{proposals}} Vorschläge, {{candidates}} infrage kommend, {{askRows}} an eine Person übergeben.",
+        "rows": {
+          "provenHolds": "Belegte Neustarts, die gewirkt haben, gegenüber der Vorgabe von {{bar}}",
+          "authorized": "Per Richtlinie zugelassen",
+          "claimed": "Zum Senden reserviert",
+          "deviceResult": "Das Gerät hat ein Ergebnis gemeldet",
+          "provenHold": "Hat gewirkt, nachträglich belegt",
+          "failedResults": "Das Gerät meldete einen Fehler",
+          "didNotHold": "Hat nicht gehalten, wie sich danach zeigte",
+          "socketAccepted": "Von der Verbindung zum Gerät angenommen",
+          "notSent": "Zugelassen, aber nie gesendet",
+          "couldNotConfirm": "Es ließ sich nicht bestätigen, ob es ausgeführt wurde",
+          "withdrawn": "Vor dem Senden zurückgezogen",
+          "deviceTimeouts": "Das Gerät hat nicht rechtzeitig geantwortet",
+          "handedToPerson": "Stattdessen an eine Person übergeben",
+          "lateFailureRevocations": "Freigaben, die durch einen späten Fehler beendet wurden",
+          "proposedAnyway": "Vorgeschlagen, obwohl Wisp nicht handeln konnte",
+          "exposureUsed": "Wie viel des erlaubten Spielraums genutzt wurde",
+          "auditComplete": "Versuche mit vollständiger Aufzeichnung"
+        },
+        "unavailable": {
+          "not_persisted": "nicht aufgezeichnet",
+          "stored_as_failed": "als Fehler aufgezeichnet",
+          "external": "außerhalb von Breeze gemessen"
+        },
+        "caveat": {
+          "different_population": "zählt eine andere Gruppe",
+          "point_in_time": "Stand jetzt",
+          "external": "außerhalb von Breeze gemessen",
+          "first_gate_only": "nur die erste Prüfung",
+          "individually_eligible_when_sampled": "jeder war bei der Stichprobe zulässig",
+          "claim_not_write": "gezählt bei der Reservierung, nicht beim Schreiben"
         }
       }
     },
@@ -4930,6 +5170,14 @@
       "operationsCount_other": "{{selected}} von {{total}} Vorgängen",
       "capabilityCount_one": "{{count}} Fähigkeit",
       "capabilityCount_other": "{{count}} Fähigkeiten",
+      "allowlistCapRefused_one": "Damit käme {{count}} Werkzeugberechtigung hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
+      "allowlistCapRefused_other": "Damit kämen {{count}} Werkzeugberechtigungen hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
+      "highImpactConfirm": {
+        "title": "Vorgänge aus „{{capability}}“ gewähren?",
+        "message_one": "„{{capability}}“ ist eine Fähigkeit mit hoher Auswirkung. Damit kommt {{count}} Vorgang hinzu, den dieser Agent ausführen kann.",
+        "message_other": "„{{capability}}“ ist eine Fähigkeit mit hoher Auswirkung. Damit kommen {{count}} Vorgänge hinzu, die dieser Agent ausführen kann.",
+        "confirm": "Gewähren"
+      },
       "summary": {
         "shadow_one": "Liest Geräte-, Warnungs- und Flottendaten; schlägt möglicherweise {{operations}} Vorgang in {{capabilityPhrase}} vor ({{breakdown}}); führt nichts unbeaufsichtigt aus.",
         "shadow_other": "Liest Geräte-, Warnungs- und Flottendaten; schlägt möglicherweise {{operations}} Vorgänge in {{capabilityPhrase}} vor ({{breakdown}}); führt nichts unbeaufsichtigt aus.",
@@ -4984,7 +5232,7 @@
       "executesUnattendedList": "Führt {{list}} aus, ohne auf die Genehmigung eines Technikers zu warten.",
       "preauthorizedNote": "Einige davon sind vorautorisierte Operationen, die im Voraus durch das Vier-Augen-Prüfverfahren gewährt wurden.",
       "neverTouchesEmpty": "Noch nichts geschützt.",
-      "limits": "Bis zu {{devices}} pro Lauf, {{runs}}, {{minutes}} pro Lauf, ein Tagesbudget von {{budget}}, höchstens {{fleetPercent}} der Flotte pro Tag und {{cooldown}} zwischen zwei Läufen auf demselben Gerät.",
+      "limits": "Ein Sweep darf ohne menschliches Zutun höchstens {{sweepDevices}} bearbeiten, {{runs}}, {{minutes}} pro Lauf, ein Tagesbudget von {{budget}}, höchstens {{fleetPercent}} der Flotte pro Tag und {{cooldown}} zwischen zwei Läufen auf demselben Gerät.",
       "approversNone": "Es sind noch keine Rollen konfiguriert, daher wird niemand benachrichtigt.",
       "mayPropose_one": "{{count}} Operation in {{capabilityPhrase}}: {{breakdown}}.",
       "mayPropose_other": "{{count}} Operationen in {{capabilityPhrase}}: {{breakdown}}.",
@@ -5141,6 +5389,11 @@
       "errors": {
         "mfaRequired": "Zum Zurücksetzen ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an."
       }
+    },
+    "spendToday": {
+      "split": "Heute in {{org}} ausgegeben: {{total}} (Alarm-Einstufungen {{verdict}}, Alarm-Triage {{alertTriage}}, Wisp-Bewertungen {{assessment}}, andere Läufe {{other}}).",
+      "total": "Heute in {{org}} ausgegeben: {{total}}.",
+      "shareRule": "Alarm-Einstufungen, Alarm-Triage und Wisp-Bewertungen können jeweils bis zu {{percent}} % des Tagesbudgets nutzen. Erreicht eine davon ihren Anteil, wird nur dieser Typ abgelehnt; andere Läufe laufen weiter, bis das Tagesbudget aufgebraucht ist."
     }
   },
   "apiKeyForm": {
@@ -6214,7 +6467,7 @@
     "plusJakartaSans": "Plus Jakarta Sans",
     "oSInterfaceFont": "Schriftart der Betriebssystemschnittstelle",
     "hour": "12 Stunden",
-    "pM": "15:45 Uhr",
+    "pM": "3:45 PM",
     "hour2": "24 Stunden",
     "theming": "Thematisierung",
     "setYourDisplayPreferencesForThisAccount": "Legen Sie Ihre Anzeigeeinstellungen für dieses Konto fest.",
@@ -7924,6 +8177,14 @@
         "invite": "Portalzugang konnte nicht gegeben werden.",
         "bulkInvite": "Portalzugang konnte für die ausgewählten Kontakte nicht gegeben werden."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Nicht bestätigt",
+      "confirm": "Bestätigen",
+      "confirmSelected": "{{count}} Ausgewählte bestätigen",
+      "confirmed": "Kontakt bestätigt",
+      "hint": "Gilt für neue Tickets dieses Kontakts.",
+      "failed": "Der Kontakt konnte nicht bestätigt werden."
     }
   },
   "bulkContactImport": {

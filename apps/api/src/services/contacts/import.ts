@@ -883,6 +883,7 @@ async function createImportedContact(
       ...(r.roles && r.roles.length > 0 ? { roles: r.roles } : {}),
       isPrimary: false,
       createdBy: actor.userId,
+      createdVia: 'import',
     }).returning({ id: contacts.id });
 
     const contactId = (created as { id: string }).id;

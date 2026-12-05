@@ -493,6 +493,8 @@
       "confirm": "Rimuovi"
     },
     "runScript": "Esegui script",
+    "runScriptQueuedLabel": "Esegui script quando online",
+    "runScriptQueuedHint": "{{reason}}. Lo script è in coda e verrà eseguito al prossimo contatto del dispositivo.",
     "remoteTools": "Strumenti remoti",
     "reRunAgentInventoryCollectorsSo": "Raccogli subito l’inventario",
     "refresh": "Aggiorna",
@@ -557,7 +559,8 @@
       "automation": "Automazione",
       "ticket": "Richiesta di assistenza",
       "anomaly": "Anomalia",
-      "api": "Chiamata API"
+      "api": "Chiamata API",
+      "wisp_assessment": "Controllo Wisp"
     }
   },
   "deviceAlertHistory": {
@@ -1011,6 +1014,7 @@
     "endpointProtectionEdr": "Protezione endpoint (EDR)",
     "isolateDevice": "Isola dispositivo",
     "removeIsolation": "Rimuovi isolamento",
+    "s1StatusUnknown": "Impossibile verificare l’isolamento SentinelOne per questo dispositivo",
     "sentineloneThreats": "Minacce SentinelOne",
     "loading": "Caricamento…",
     "noSentineloneThreatsForThisDevice": "Nessuna minaccia SentinelOne per questo dispositivo.",
@@ -1028,7 +1032,9 @@
     "cancel": "Annulla",
     "isolate": "Isola",
     "managedSecurityAgents": "Agent di sicurezza gestiti",
-    "since": "Dal {{date}}"
+    "since": "Dal {{date}}",
+    "isolationRequested": "Isolamento richiesto",
+    "isolationRemovalRequested": "Rimozione dell'isolamento richiesta"
   },
   "deviceEffectiveConfigTab": {
     "loadingEffectiveConfiguration": "Caricamento della configurazione effettiva...",
@@ -1271,7 +1277,8 @@
     },
     "previewSummary": "{{count}} candidati · {{size}} recuperabili",
     "historyReclaimable": "{{size}} recuperabili",
-    "filesystemScanFinished": "Analisi del file system completata"
+    "filesystemScanFinished": "Analisi del file system completata",
+    "storageHistoryLink": "Cronologia dello spazio su disco"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Cerca dispositivi",
@@ -1433,7 +1440,8 @@
     "partNumber": "Codice componente",
     "serialNumber": "N. di serie",
     "emptySlot": "Vuoto",
-    "ratedSpeed": "nominale {{speed}}"
+    "ratedSpeed": "nominale {{speed}}",
+    "storageHistoryLink": "Cronologia dello spazio su disco"
   },
   "deviceInfoTab": {
     "updateStuck": "L'aggiornamento dell'agent a {{target}} sembra bloccato: {{attempts}} tentativi dal {{since}} e il dispositivo è ancora alla versione precedente. L'updater riprova a ogni heartbeat; controlla i log dell'agent, o il dispositivo stesso se non ne invia.",
@@ -2173,6 +2181,7 @@
     "perUserBadge": "Per utente",
     "perUserBadgeTitle": "Installato nel profilo dell'utente connesso; non può ancora essere applicato dal contesto di sistema",
     "perUserNotScanned": "Le app per utente non sono state analizzate (nessuna sessione utente interattiva) — alcuni aggiornamenti per utente potrebbero mancare.",
+    "thirdPartyScanFailed": "Analisi di terze parti non riuscita: {{reason}}",
     "rebootRequired": "Riavvio richiesto",
     "table": {
       "approval": "Approvazione",
@@ -2250,6 +2259,38 @@
     "title": "Grafici delle prestazioni",
     "noSamples": "Nessun campione nelle ultime {{range}}",
     "offlineSince": "Dispositivo offline · ultimo contatto {{ago}}"
+  },
+  "deviceStorageCard": {
+    "title": "Archiviazione",
+    "rangeAll": "Tutto",
+    "rangeAria": "Intervallo della cronologia dello spazio su disco",
+    "usedFree": "{{used}} usati · {{free}} liberi",
+    "usedFreeAsOf": "{{used}} usati · {{free}} liberi · al {{date}}",
+    "growing": "Si riempie di {{pace}} al mese · pieno intorno a {{date}}",
+    "growingRange": "Si riempie di {{pace}} al mese · pieno intorno a {{date}} (da {{earliest}} a {{latest}})",
+    "growingEarliest": "Si riempie di {{pace}} al mese · pieno intorno a {{date}} (già da {{earliest}})",
+    "fullNow": "Pieno ora · si riempie di {{pace}} al mese",
+    "variable": "Nessuna tendenza costante",
+    "variableEarliest": "Nessuna tendenza costante · potrebbe riempirsi già da {{earliest}}",
+    "stable": "Stabile · {{pace}} al mese",
+    "stableNoChange": "Stabile · nessuna variazione misurabile",
+    "stale": "Nessun dato di utilizzo dal {{date}}",
+    "insufficientDays_one": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} giorno",
+    "insufficientDays_other": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} giorni",
+    "insufficientWeeks_one": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} settimana",
+    "insufficientWeeks_other": "Registrazione dal {{since}} · tendenza disponibile tra circa {{count}} settimane",
+    "sharesCapacity": "Condivide lo spazio con {{mountPoint}}, la cui previsione copre entrambi",
+    "sharesCapacityUnknown": "Condivide lo spazio con un altro volume di questo disco",
+    "estimatedForecast": "Stima: usa le metriche dell’unità di sistema precedenti all’inizio della registrazione",
+    "need": "Con questo ritmo: servono {{need1y}} tra 1 anno e {{need3y}} tra 3 anni",
+    "estimatedNote": "Stimato dalle metriche dell’unità di sistema precedenti al {{date}}",
+    "legendUsed": "Usato",
+    "legendCapacity": "Capacità",
+    "legendEstimated": "Stimato",
+    "legendProjection": "Proiezione",
+    "empty": "Ancora nessuna cronologia dei volumi. Inizia con il prossimo report del disco del dispositivo.",
+    "noDataInRange": "Nessuna cronologia in questo intervallo.",
+    "loadError": "Impossibile caricare la cronologia dello spazio su disco."
   },
   "devicePeripheralsTab": {
     "actions": {
@@ -3695,6 +3736,7 @@
     },
     "printer": {
       "low": "Basso",
+      "someRemaining": "Ne resta un po’",
       "supplyFallback": "Materiale di consumo {{instance}}",
       "pageCount": "Pagine totali",
       "sinceYesterday": "{{count}} da ieri",
@@ -3852,14 +3894,9 @@
     "generalCategory": "Generale",
     "paramCount": "{{count}} parametri",
     "boundParamCount": "{{count}} automatici",
-    "runAs": {
-      "system": "Esegui come: System",
-      "user": "Esegui come: utente connesso"
-    },
     "runOnDevice": "Esegui lo script su {{hostname}}",
     "runScript": "Esegui script",
     "searchPlaceholder": "Cerca gli script...",
-    "sessionAny": "Qualsiasi sessione (console)",
     "title": "Seleziona script",
     "unnamedScript": "Script senza nome"
   },
@@ -3869,6 +3906,8 @@
     "loading": "Caricamento sessioni…",
     "fetchFailed": "Impossibile caricare le sessioni",
     "noSessions": "Nessuna sessione interattiva trovata",
+    "signInScreen": "Schermata di accesso (console)",
+    "signInScreenHint": "Connettiti alla sessione console, anche se nessuno ha effettuato l’accesso",
     "sessionLabel": "sessione {{id}}",
     "idleMinutes": "inattiva da {{count}} min",
     "disconnectedNotShadowable": "Le sessioni disconnesse non possono essere visualizzate — nessun desktop attivo da acquisire",
@@ -4482,6 +4521,9 @@
       "agentVersion": "Versione agente",
       "lastSeen": "Ultimo accesso"
     },
+    "lastSeenUnknown": "Sconosciuto",
+    "healthStale": "Non verificato di recente",
+    "stateAsOf": "rilevato: {{time}}",
     "health": {
       "healthy": "Integro",
       "degraded": "Degradato",
@@ -4550,6 +4592,23 @@
         "submitted": "In corso",
         "succeeded": "Riuscita",
         "failed": "Non riuscita"
+      },
+      "awaitingConfirmation": "Accettata, in attesa della conferma del dispositivo",
+      "unknownRequester": "Utente sconosciuto",
+      "failure": {
+        "vendor_rejected": "Rifiutata dal fornitore",
+        "licence": "La licenza del fornitore dell'azienda non include questa azione",
+        "api_not_enabled": "Alla chiave API del fornitore manca l'API necessaria per questa azione",
+        "rate_limited": "È stato raggiunto il limite di richieste del fornitore; non è stato inviato nulla",
+        "vendor_auth": "Il fornitore ha rifiutato la chiave API",
+        "audit_unavailable": "Non inviata: il registro di controllo non era disponibile",
+        "outcome_unknown_reissue_manually": "Il risultato non è mai stato confermato; controlla la console del fornitore prima di riprovare",
+        "not_sent_or_rejected": "Secondo il fornitore non è stata applicata",
+        "detached_unsettled": "L'associazione dell'azienda è cambiata prima del completamento",
+        "vendor_status_timeout": "Il fornitore non ha confermato entro 24 ore che l'attività sia terminata; controlla la console del fornitore",
+        "vendor_task_failed": "Il fornitore ha segnalato che l'attività non è riuscita",
+        "isolation_unconfirmed": "Accettata, ma il dispositivo non l’ha confermata entro 24 ore. L’attività del fornitore potrebbe ancora essere applicata quando il dispositivo si riconnette; controlla la console del fornitore",
+        "unknown": "L'azione non è stata completata"
       }
     }
   },

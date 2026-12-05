@@ -166,7 +166,7 @@ async function humanCommentIsNewerThanAgentActivity(
  * (or no longer) in this org — same "moved/deleted reads as absent" posture
  * used throughout this PR.
  */
-async function loadTicketFilterContext(
+export async function loadTicketFilterContext(
   ticketId: string,
   orgId: string,
 ): Promise<{ category: string | null; categoryId: string | null; priority: string } | null> {

@@ -400,6 +400,10 @@ The same data is available outside the UI:
 
 The device page header (v0.124.0) shows the display name once, with the hostname in the sub-line, and an **Offline · last seen …** pill when the device is not checking in; CPU and RAM read **—** while the device is offline or its last sample is stale. When the device belongs to an organization other than your working organization, the header says **Viewing a *Org* device** with a **Switch to *Org*** action that changes your working organization and keeps you on the record.
 
+Below the name, a facts row (v0.131.0) shows what a technician looks up first, when the device has it: the model, the serial number and LAN IP (each with a copy button), the responsible contact, the warranty status, the rack placement and any linked network asset. The warranty and contact facts open a short panel: the warranty panel shows the dates and **Warranty details**, which opens the warranty section on the **Details** tab, and the contact panel offers **Manage contacts**. A linked network asset links to its page. The row stays on one line; facts that do not fit fold behind **N more**. If a fact fails to load, the row shows **Some details didn't load** with **Retry**.
+
+The device's display name, tags and purchase date are edited on the **Details** tab, which replaces the earlier Device Settings dialog. **Edit details** in the device menu, the device list and the device card opens that tab. Warranty and purchase date share the **Warranty & purchase** section.
+
 Opening a device and selecting **Details** shows the device's identity and inventory at a glance:
 
 | Section | Contents |

@@ -334,6 +334,16 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // transactions each open their own system context.
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/switch\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/expire-devices\/?$/ },
+  // Deploy keys (#8318 wave D-1). Mint and rotate create the holding org in
+  // its own system context and then run one system transaction (holding-area
+  // lock, step-up consumption); revoke commits the revocation and then runs
+  // the per-device expiry transactions; the list is a partner-scoped system
+  // read. Under the ambient request transaction each would pin a second
+  // pooled connection while the request's sat idle (#1105).
+  { method: 'GET', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/rotate\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/revoke\/?$/ },
   // Reinstall reattach (#8318 wave 2-2). The request reads Redis (target
   // liveness) before any lock, then runs one system transaction that holds the
   // holding-area lock and both device rows while it consumes the step-up grant
@@ -347,10 +357,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // step-up grant (Redis GETDEL), as the reattach request does.
   { method: 'POST', pattern: /^\/api\/v1\/devices\/[^/]+\/tpm-baseline\/mismatch\/?$/ },
   // PR3 (SSO/OIDC) — the three provider routes that run OIDC discovery
-  // (`discoverOIDCConfig` → `safeFetch`, up to OIDC_FETCH_TIMEOUT_MS = 10s
+  // (`discoverOIDCConfig` → `safeFetch`, up to OIDC_FETCH_DEADLINE_MS = 30s
   // against a TENANT-CONTROLLED issuer host). Held inside the request
   // transaction, a tenant admin pointing `issuer` at a blackholed host pins a
-  // pooled connection idle-in-transaction for 10s per call, on unrate-limited
+  // pooled connection idle-in-transaction for up to 30s per call, on unrate-limited
   // routes, against a 25-connection prod pool — tenant-triggerable pool
   // starvation for every tenant (#1105 class). The handlers wrap each DB op in
   // its own short `withDbAccessContext(dbAccessContextFromAuth(auth), …)` block
@@ -756,6 +766,20 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // which opens its own short context; the handler itself is read-only and
   // touches no table, so it needs no ambient request transaction.
   { method: 'GET', pattern: /^\/api\/v1\/backup\/bmr\/boot-media\/?$/ },
+  // Wisp autonomy ladder W03b (#12956): the trust report and the canary report
+  // each read in ONE repeatable-read, READ ONLY transaction they open
+  // themselves in the reader's own access context (the grant check, the
+  // counts, the promotion and the graduation from one snapshot; the few reads
+  // that need system visibility are raised on that same transaction, see
+  // `withSystemReadInReadOnlyTransaction`). Under the ambient request
+  // transaction that would hold a second pooled connection (#1105 / #2417).
+  // The handlers check org access and the site rule from the auth context
+  // before the report opens. HEAD runs the GET handler (Hono), so it opts out
+  // too. `/suspensions` and `/acknowledge` keep the ambient tx.
+  { method: 'GET', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/canary\/?$/ },
+  { method: 'HEAD', pattern: /^\/api\/v1\/ai\/agents\/wisp-trust\/canary\/?$/ },
 ];
 
 /**

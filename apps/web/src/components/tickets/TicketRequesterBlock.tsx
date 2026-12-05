@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { runAction, handleActionError } from '@/lib/runAction';
+import { REQUESTER_TRUSTED_ORIGINS } from '@breeze/shared';
 import { CallerVerificationEntry } from '../callerVerification/CallerVerificationEntry';
 import { TicketVerificationBadge } from '../callerVerification/TicketVerificationBadge';
 import OffboardPersonLauncher from '../aiOperator/OffboardPersonLauncher';
@@ -20,11 +22,14 @@ interface Props {
   callerRevision: number;
   onCallerChanged: () => void;
   onSave: (patch: Record<string, unknown>) => void;
+  /** The requester contact was confirmed: the host reloads the ticket. */
+  onContactConfirmed: () => void;
 }
 
 /** Who asked: name, reply address, caller verification and the person recipes. */
-export default function TicketRequesterBlock({ ticket, merged, verificationHash, callerRevision, onCallerChanged, onSave }: Props) {
+export default function TicketRequesterBlock({ ticket, merged, verificationHash, callerRevision, onCallerChanged, onSave, onContactConfirmed }: Props) {
   const { t } = useTranslation('tickets');
+  const [confirming, setConfirming] = useState(false);
   // Requester editor: picker options (portal users for the org) + edit state.
   const [requesters, setRequesters] = useState<UserOption[]>([]);
   const [editing, setEditing] = useState(false);
@@ -81,6 +86,27 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
     if (!unchanged) onSave(patch);
     setEditing(false);
   }, [ticket, reqSel, reqName, reqEmail, requesters, onSave]);
+
+  const trust = ticket.requesterContactTrust;
+  const needsConfirm = !!ticket.requesterContactId && !merged && !!trust && !trust.confirmed
+    && !(REQUESTER_TRUSTED_ORIGINS as readonly string[]).includes(trust.createdVia);
+
+  const confirmContact = useCallback(async () => {
+    if (confirming || !ticket.requesterContactId) return;
+    setConfirming(true);
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/orgs/contacts/${ticket.requesterContactId}/confirm-requester`, { method: 'POST' }),
+        errorFallback: t('ticketFocus.requester.contactConfirm.failed'),
+        successMessage: t('ticketFocus.requester.contactConfirm.confirmed'),
+      });
+      onContactConfirmed();
+    } catch (err) {
+      handleActionError(err, t('ticketFocus.requester.contactConfirm.failed'));
+    } finally {
+      setConfirming(false);
+    }
+  }, [confirming, ticket.requesterContactId, t, onContactConfirmed]);
 
   return (
     <section aria-labelledby="ticket-requester-heading">
@@ -165,6 +191,26 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
           >
             {t('common:actions.edit')}
           </button>}
+        </div>
+      )}
+      {needsConfirm && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <span
+            className="inline-flex items-center rounded-md border border-warning/30 bg-warning/10 px-1.5 py-0.5 font-medium text-warning-ink"
+            data-testid="ticket-requester-unconfirmed"
+          >
+            {t('ticketFocus.requester.contactConfirm.badge')}
+          </span>
+          <button
+            type="button"
+            onClick={() => void confirmContact()}
+            disabled={confirming}
+            className="rounded-md border px-2 py-0.5 font-medium hover:bg-muted disabled:opacity-50"
+            data-testid="ticket-requester-confirm"
+          >
+            {t('ticketFocus.requester.contactConfirm.confirm')}
+          </button>
+          <span className="text-muted-foreground">{t('ticketFocus.requester.contactConfirm.hint')}</span>
         </div>
       )}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs empty:hidden">

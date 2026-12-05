@@ -61,6 +61,10 @@
     "expired": "Diese Anfrage ist abgelaufen, bevor entschieden werden konnte.",
     "notSoleApprover": "Diese Anfrage muss jetzt von einer anderen Person genehmigt werden – Sie können Ihre eigene Anfrage nicht mehr genehmigen.",
     "siteCeiling": "Diese Genehmigung gewährt organisationsweite Berechtigungen. Ihr Zugriff ist auf bestimmte Standorte beschränkt, daher muss eine andere Person darüber entscheiden.",
+    "mfaRequired": "Für die Genehmigung dieser Aktion ist ein zweiter Faktor erforderlich. Melden Sie sich ab und mit Ihrem zweiten Faktor erneut an, oder genehmigen Sie sie auf der Seite „Genehmigungen“ mit einem Code aus Ihrer Authenticator-App.",
+    "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Genehmigungen“.",
+    "openInApprovals": "In Genehmigungen öffnen",
+    "codeRejected": "Dieser Code wurde nicht akzeptiert. Jeder Code gilt nur einmal. Warten Sie auf den nächsten Code aus Ihrer Authenticator-App und versuchen Sie es erneut.",
     "approverScopeRequired": "Diese Genehmigung betrifft alle Organisationen des Partners. Sie muss daher von einer genehmigenden Person auf Partnerebene mit Zugriff auf alle Organisationen entschieden werden.",
     "noApproverDevice": "Zum Genehmigen der eigenen Anfrage ist Touch ID / Windows Hello erforderlich.",
     "freshFactorRequired": "Diese Prüfung erfordert eine neue Passkey-Bestätigung (Touch ID, Windows Hello oder ein Hardwareschlüssel) für genau diese Freigabe. Versuchen Sie es erneut.",
@@ -196,7 +200,8 @@
     "stepCount_one": "{{count}} Schritt",
     "stepCount_other": "{{count}} Schritte",
     "approveAll": "Alle genehmigen",
-    "reject": "Ablehnen"
+    "reject": "Ablehnen",
+    "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diesen Aktionsplan eine stärkere Verifizierung. Er wartet weiterhin: Genehmigen Sie ihn auf der Seite „Genehmigungen“."
   },
   "aiToolCallCard": {
     "running": "Wird ausgeführt…",
@@ -715,7 +720,12 @@
       "open": "Öffnen",
       "opening": "Wird geöffnet…",
       "grantEnded": "Wisp ist für diesen Bereich nicht mehr aktiviert. Bestätigen Sie Ihre Identität, um Wisp wieder zu aktivieren.",
-      "unattendedReadsTitle": "Unbeaufsichtigte Lesezugriffe aktivieren"
+      "unattendedReadsTitle": "Unbeaufsichtigte Lesezugriffe aktivieren",
+      "actingTitle": "Wisp im Rahmen der Richtlinie handeln lassen",
+      "actingExplain": "Damit darf Wisp einen angehaltenen Dienst ohne Rückfrage neu starten, aber nur dort, wo Ihre KI-Agent-Richtlinie es erlaubt und zwei Personen diese Art von Neustart freigegeben haben. Sie können dies jederzeit herabsetzen.",
+      "actingNeedsFactor": "Zum Aktivieren benötigen Sie einen Passkey oder eine Authenticator-App. Richten Sie zuerst einen in Ihrem Profil ein.",
+      "levelNotAvailable": "Das Handeln im Rahmen der Richtlinie ist für diese Organisation nicht aktiviert.",
+      "grantChanged": "Diese Wisp-Berechtigung hat sich während der Bestätigung geändert. Schließen Sie dies und versuchen Sie es erneut."
     },
     "header": {
       "scopeAll": "Alle Organisationen",
@@ -756,6 +766,18 @@
         "securityLog": "Sicherheitsereignisprotokoll durchsuchen",
         "deviceNote": "Notiz zu einem Gerät speichern",
         "applies": "Gilt für neue Unterhaltungen und neue Hintergrundläufe."
+      },
+      "autonomy": {
+        "title": "Wenn Wisp etwas zu beheben findet",
+        "description": "Legen Sie fest, was mit den Korrekturen geschieht, die die Hintergrundprüfungen von Wisp vorschlagen.",
+        "record_only": "Nur aufzeichnen: Wisp hält fest, was es tun würde, und sendet nichts",
+        "ask": "Erst fragen: Jede Korrektur wird zu einer Genehmigungskarte für eine Person",
+        "act_within_policy": "Innerhalb der Richtlinie handeln: Die Richtlinie von Breeze darf Korrekturen annehmen, die sich Vertrauen verdient haben",
+        "full_auto": "Vollautomatisch: Die Richtlinie von Breeze darf jede qualifizierte Korrektur annehmen, die Sie selbst ausführen könnten",
+        "notAvailable": "Noch nicht verfügbar",
+        "applies": "Gilt ab der nächsten Prüfung. Anliegen, Hinweise und Zusammenfassungen laufen auf jeder Stufe weiter.",
+        "actingUnavailable": "Für diese Organisation noch nicht aktiviert.",
+        "actingHelp": "Wisp darf einen angehaltenen Dienst eigenständig neu starten, aber nur dort, wo Ihre Richtlinie es erlaubt und zwei Personen diese Art von Neustart freigegeben haben. Beim Aktivieren müssen Sie bestätigen, dass Sie es sind."
       },
       "summaryRefine": {
         "title": "Vom Modell verfasste Sitzungsnotizen",
@@ -808,7 +830,11 @@
       "unattendedReadsOffFailed": "Unbeaufsichtigte Lesezugriffe konnten nicht deaktiviert werden",
       "summaryRefineOn": "Sitzungsnotizen aktiviert",
       "summaryRefineOff": "Sitzungsnotizen deaktiviert",
-      "summaryRefineFailed": "Sitzungsnotizen konnten nicht geändert werden"
+      "summaryRefineFailed": "Sitzungsnotizen konnten nicht geändert werden",
+      "autonomySaved": "Gespeichert. Gilt ab der nächsten Prüfung.",
+      "autonomyFailed": "Wie weit Wisp handeln darf, konnte nicht geändert werden",
+      "actingOn": "Wisp darf jetzt im Rahmen Ihrer Richtlinie handeln",
+      "actingOnFailed": "Wisp konnte nicht für das Handeln im Rahmen der Richtlinie freigegeben werden"
     },
     "spend": {
       "meter": "{{spent}} von {{budget}} heute",
@@ -965,7 +991,10 @@
       "unread": "Ungelesen",
       "specialistResult": "Spezialistenbericht",
       "firstLook": "Erster Überblick",
-      "couldntLook": "Noch kein Überblick"
+      "couldntLook": "Noch kein Überblick",
+      "actionReport": "Aktionsbericht",
+      "unknownKind": "Aktualisierung",
+      "unknownBody": "Wisp hat eine Aktualisierung gepostet, die diese Version der App noch nicht anzeigen kann."
     },
     "checkIn": {
       "runNow": "Jetzt ausführen",
@@ -1076,6 +1105,8 @@
     "snoozeWeek": "7 Tage",
     "dismiss": "Verwerfen",
     "resolve": "Lösen",
+    "discuss": "Besprechen",
+    "discussDraft": "Lass uns an diesem Anliegen arbeiten: {{summary}}",
     "resolveOutcomePlaceholder": "Was ist passiert?",
     "resolveSubmit": "Als gelöst markieren",
     "snoozed": "Zurückgestellt",
@@ -1109,6 +1140,12 @@
       "readiness": "Bereitschaft"
     },
     "reviewApproval": "Genehmigung prüfen",
+    "ack": {
+      "button": "Bestätigen",
+      "notFound": "Dieser Versuch wartet nicht mehr auf eine Bestätigung.",
+      "lookupFailed": "Der Versuch konnte nicht gelesen werden. Versuchen Sie es erneut.",
+      "withheld": "Sie sehen nur einen Teil dieser Organisation und können dies hier nicht bestätigen."
+    },
     "openLink": "Öffnen",
     "useful": "Nützlich",
     "notUseful": "Nicht nützlich",
@@ -1116,7 +1153,95 @@
     "feedbackSend": "Senden",
     "feedbackGivenUseful": "Sie haben dies als nützlich markiert",
     "feedbackGivenNotUseful": "Sie haben dies als nicht nützlich markiert",
-    "feedbackSaved": "Danke. Wisp merkt sich das."
+    "feedbackSaved": "Danke. Wisp merkt sich das.",
+    "proposal": {
+      "would_do": "Wisp würde dies tun (nicht gesendet): {{target}}",
+      "refused": "Wisp wollte dies tun: {{target}}",
+      "awaiting_approval": "Wisp schlägt vor: {{target}}",
+      "accepted": "Genehmigt, wird ausgeführt: {{target}}",
+      "done": "Wisp hat ausgeführt: {{target}}",
+      "failed": "Fehlgeschlagen: {{target}}",
+      "not_run": {
+        "service_running": "Nicht ausgeführt: {{target}}. Der Dienst lief, als die Aktion genehmigt wurde.",
+        "unconfirmed": "Nicht ausgeführt: {{target}}. Die Überwachung konnte unmittelbar vor der Ausführung nicht bestätigen, dass der Dienst ausgefallen war.",
+        "other": "Nicht ausgeführt: {{target}}. Breeze hat die Aktion vor der Ausführung gestoppt, daher wurde nichts gesendet.",
+        "withdrawn": "Nicht ausgeführt: {{target}}. Wisp hat es vor dem Senden zurückgezogen, daher wurde nichts gesendet.",
+        "not_sent": "Nicht ausgeführt: {{target}}. Es konnte nicht zugestellt werden, daher wurde nichts gesendet."
+      },
+      "declined": "Abgelehnt: {{target}}",
+      "expired": "Nicht rechtzeitig entschieden: {{target}}",
+      "withdrawn": "Zurückgezogen: {{target}}",
+      "notSent": "Nicht gesendet: {{reason}}",
+      "refusal": {
+        "propose_cap": "Wisp hat in einer Prüfung mehr Korrekturen vorgeschlagen, als erlaubt ist.",
+        "concern_not_in_org": "Das genannte Anliegen gehört nicht zu dieser Organisation.",
+        "tier_not_proposable": "Dies liest nur Daten, daher gibt es nichts zu genehmigen.",
+        "tool_blocked": "Diese Art von Aktion wird von Wisp nie vorgeschlagen.",
+        "not_tier3": "Diese Aktion kann nicht auf einer Genehmigungskarte stehen.",
+        "unknown_arguments": "Der Vorschlag enthielt Einstellungen, die diese Aktion nicht kennt.",
+        "outside_ceiling": "Das liegt außerhalb dessen, was Ihre Berechtigung erlaubt.",
+        "standing_instruction": "Eine dauerhafte Anweisung besagt, dies nicht zu tun.",
+        "standing_instruction_unverified": "Dauerhafte Anweisungen konnten nicht geprüft werden, daher wurde es zurückgehalten.",
+        "target_unresolved": "Es wurde nicht genau ein Gerät genannt.",
+        "target_indirect": "Diese Aktion lässt sich keinem einzelnen Gerät zuordnen.",
+        "target_not_in_org": "Das Gerät gehört nicht zu dieser Organisation.",
+        "target_outside_reach": "Das Gerät liegt außerhalb der Standorte, die Ihre Berechtigung abdeckt.",
+        "scope_argument_mismatch": "Das genannte Gerät passte nicht zur Aktion.",
+        "agent_policy_denied": "Die KI-Agent-Richtlinie erlaubt Wisp nicht, dies vorzuschlagen.",
+        "effect_unpinnable": "Was sich dadurch ändern würde, ließ sich nicht festlegen.",
+        "script_not_runnable": "Das vorgeschlagene Skript kann nicht ausgeführt werden.",
+        "create_refused": "Breeze hat die Erstellung der Genehmigung abgelehnt."
+      },
+      "verification": {
+        "checking": "Wisp hat dies ausgeführt: {{target}}. Es wird geprüft, ob es gewirkt hat.",
+        "held": "Wisp hat dies ausgeführt: {{target}}. Es hat gewirkt.",
+        "did_not_hold": "Wisp hat dies ausgeführt: {{target}}. Es hat nicht gewirkt: Das Problem ist zurückgekehrt.",
+        "unknown": "Wisp hat dies ausgeführt: {{target}}. Breeze konnte nicht feststellen, ob es gewirkt hat.",
+        "not_checked": "Wisp hat dies ausgeführt: {{target}}. Breeze kann diese Art von Korrektur nicht prüfen."
+      },
+      "attempt": {
+        "inProgress": "Von Wisp gemäß Ihrer Richtlinie bearbeitet, in Arbeit.",
+        "done": "Wisp hat dies eigenständig gemäß Ihrer Richtlinie ausgeführt: {{target}}.",
+        "restarted": {
+          "checking": "Wisp hat dies eigenständig gemäß Ihrer Richtlinie ausgeführt: {{target}}. Es wird geprüft, ob es gewirkt hat.",
+          "held": "Wisp hat dies eigenständig gemäß Ihrer Richtlinie ausgeführt: {{target}}. Es hat gewirkt.",
+          "did_not_hold": "Wisp hat dies eigenständig gemäß Ihrer Richtlinie ausgeführt: {{target}}. Es hat nicht gewirkt: Das Problem ist zurückgekehrt.",
+          "unknown": "Wisp hat dies eigenständig gemäß Ihrer Richtlinie ausgeführt: {{target}}. Breeze konnte nicht feststellen, ob es gewirkt hat.",
+          "not_checked": "Wisp hat dies eigenständig gemäß Ihrer Richtlinie ausgeführt: {{target}}. Breeze kann diese Art von Korrektur nicht prüfen."
+        },
+        "failed": "Wisp hat dies gemäß Ihrer Richtlinie versucht, und es ist fehlgeschlagen: {{target}}.",
+        "withdrawn": "Wisp hat dies nicht ausgeführt: {{target}}. {{reason}}",
+        "notSent": "Wisp hat dies nicht ausgeführt: {{target}}. Das Gerät war nicht erreichbar, daher wurde nichts gesendet.",
+        "unconfirmed": "Wisp konnte nicht bestätigen, ob dies ausgeführt wurde: {{target}}. Unbeaufsichtigte Neustarts sind hier pausiert, bis jemand dies prüft.",
+        "why": {
+          "switchedOff": "Das eigenständige Handeln wurde deaktiviert, bevor es gesendet werden konnte.",
+          "shape": "Es entsprach nicht mehr dem, was Wisp eigenständig tun darf.",
+          "policy": "Ihre KI-Agent-Richtlinie hat es bei der Prüfung nicht erlaubt.",
+          "runStopped": "Die Prüfung, die es vorgeschlagen hatte, wurde gestoppt.",
+          "runSlotUsed": "Wisp hatte für diese Prüfung bereits einmal gehandelt.",
+          "kill": "Der KI-Notaus war aktiv.",
+          "wispOff": "Wisp war für diesen Partner deaktiviert.",
+          "agent": "Der KI-Agent wurde deaktiviert oder geändert.",
+          "grant": "Ihre Delegierung an Wisp hat sich geändert.",
+          "standing": "Eine dauerhafte Anweisung besagt, dies nicht zu tun.",
+          "promotion": "Die Erlaubnis für Wisp, hier eigenständig zu handeln, hatte sich geändert.",
+          "pausedHere": "Unbeaufsichtigte Neustarts sind hier pausiert, bis jemand einen früheren Versuch prüft.",
+          "history": "Für einen früheren Neustart dieses Dienstes ist noch nicht belegt, dass er gewirkt hat.",
+          "repeat": "Wisp hat in den letzten 24 Stunden bereits auf diesem Gerät gehandelt.",
+          "cap": "Eine Obergrenze dafür, wie viel Wisp eigenständig tun darf, wurde erreicht.",
+          "deviceUnreachable": "Das Gerät war nicht erreichbar.",
+          "observation": "Der Dienst wurde nicht mehr als angehalten erkannt.",
+          "level": "Die Stufe von Wisp für diese Prüfung lag unter dem Handeln.",
+          "finalCheck": "Eine letzte Prüfung vor dem Senden wurde nicht bestanden.",
+          "expired": "Die für das Senden vorgesehene Zeit ist abgelaufen.",
+          "other": "Vor dem Senden hat sich etwas geändert."
+        }
+      }
+    },
+    "review": {
+      "heading": "Aus dieser Zusammenfassung",
+      "seeAll": "Alles anzeigen, was Ihre Aufmerksamkeit braucht"
+    }
   },
   "transcriptRetention": {
     "removedOn": "Transkript am {{date}} durch Aufbewahrungsrichtlinie entfernt",

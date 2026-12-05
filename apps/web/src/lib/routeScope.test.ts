@@ -96,6 +96,11 @@ describe('getRouteScope', () => {
     expect(getRouteScope('/login')).toBe('auth');
   });
 
+  it('the printers page works with all orgs selected', () => {
+    expect(getRouteScope('/monitoring/printers')).toBe('org-or-all');
+    expect(getRouteScope('/monitoring')).toBe('org-required');
+  });
+
   it('classifies the organization RECORD as its own kind (#5075) — it pins its org from the URL', () => {
     expect(getRouteScope('/organizations/abc123')).toBe('org-record');
     expect(getRouteScope('/organizations/abc123/')).toBe('org-record');

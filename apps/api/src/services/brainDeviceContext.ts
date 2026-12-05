@@ -7,7 +7,7 @@
 
 import { db, hasDbAccessContext } from '../db';
 import { aiToolExecutions, brainDeviceContext, devices } from '../db/schema';
-import { eq, and, or, gt, isNull, inArray, desc, count, sql, type SQL } from 'drizzle-orm';
+import { eq, and, or, gt, isNull, inArray, desc, count, sql, getTableColumns, type SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import { deviceIdSiteDenied } from './aiToolsSiteScope';
 import {
@@ -37,13 +37,49 @@ export interface ContextEntry {
   resolvedAt: Date | null;
 }
 
+/** Most notes a device-note reader returns, newest first. */
+export const DEVICE_CONTEXT_READ_LIMIT = 100;
+
 /**
- * Get active context for a device (not resolved, not expired)
+ * A device-note reader's result (#11986): the newest notes, and how many more
+ * matched the same filters but were left out (all older than the last entry
+ * returned). Consumers say so when `olderCount` is above zero, so a run of new
+ * notes cannot push older ones out of view unnoticed.
+ */
+export interface DeviceContextPage {
+  entries: ContextEntry[];
+  olderCount: number;
+}
+
+/**
+ * The newest notes matching `conditions` and the number left out. The count is
+ * a window over the same WHERE in the same statement, so it can never count a
+ * row the list's filters (device, org, active) would not return.
+ */
+async function readDeviceContextPage(conditions: SQL[]): Promise<DeviceContextPage> {
+  const rows = await db
+    .select({
+      ...getTableColumns(brainDeviceContext),
+      matching: sql<number>`count(*) over ()`.mapWith(Number),
+    })
+    .from(brainDeviceContext)
+    .where(and(...conditions))
+    .orderBy(desc(brainDeviceContext.createdAt))
+    .limit(DEVICE_CONTEXT_READ_LIMIT);
+
+  const entries = rows.map(({ matching: _matching, ...entry }) => entry) as ContextEntry[];
+  const matching = rows[0]?.matching ?? 0;
+  return { entries, olderCount: Math.max(0, matching - entries.length) };
+}
+
+/**
+ * Get active context for a device (not resolved, not expired): the newest
+ * notes and how many older active notes were left out.
  */
 export async function getActiveDeviceContext(
   deviceId: string,
   auth: AuthContext
-): Promise<ContextEntry[]> {
+): Promise<DeviceContextPage> {
   const now = new Date();
   const conditions: SQL[] = [
     eq(brainDeviceContext.deviceId, deviceId),
@@ -55,31 +91,22 @@ export async function getActiveDeviceContext(
   const orgCond = auth.orgCondition(brainDeviceContext.orgId);
   if (orgCond) conditions.push(orgCond);
 
-  return await db
-    .select()
-    .from(brainDeviceContext)
-    .where(and(...conditions))
-    .orderBy(desc(brainDeviceContext.createdAt))
-    .limit(100) as ContextEntry[];
+  return readDeviceContextPage(conditions);
 }
 
 /**
- * Get all context for a device (including resolved/expired)
+ * Get all context for a device (including resolved/expired): the newest notes
+ * and how many older notes of any status were left out.
  */
 export async function getAllDeviceContext(
   deviceId: string,
   auth: AuthContext
-): Promise<ContextEntry[]> {
+): Promise<DeviceContextPage> {
   const conditions: SQL[] = [eq(brainDeviceContext.deviceId, deviceId)];
   const orgCond = auth.orgCondition(brainDeviceContext.orgId);
   if (orgCond) conditions.push(orgCond);
 
-  return await db
-    .select()
-    .from(brainDeviceContext)
-    .where(and(...conditions))
-    .orderBy(desc(brainDeviceContext.createdAt))
-    .limit(100) as ContextEntry[];
+  return readDeviceContextPage(conditions);
 }
 
 /**
@@ -244,7 +271,7 @@ export async function readCardFreeNoteBudget(deviceId: string, auth: AuthContext
  * Card-free notes this chat session has already written, for the
  * per-conversation bound: its `set_device_context` ledger rows that ran with
  * no recorded approver. A row approved on a card carries `approved_by`
- * (aiAgent.ts handleApproval); a pending or refused one never ran. Counted
+ * (the chat decision, services/approvals/chatToolApproval.ts); a pending or refused one never ran. Counted
  * conservatively: a row with no recorded approver that ran by another route
  * (a mobile approval, an approved plan step) counts too, which only reaches
  * the bound early. Runs under the ambient context; the table's RLS follows

@@ -930,8 +930,13 @@ export * from './devicePatchApproval';
 export * from './deviceFunction';
 export * from './sendingDomains';
 export * from './ticketTriage';
+export * from './ticketWork';
+export * from './ticketReply';
+export * from './ticketLinkProvenance';
+export * from './contactOrigin';
 export * from './aiAgentImpact';
 export * from './aiAgentImpactMeasured';
+export * from './aiAgentImpactHelpdesk';
 
 // ============================================
 // Billing Enum SSOT
@@ -1057,6 +1062,8 @@ export * from './restorePoint';
 // Wisp memory blocks (#9906 W03)
 export * from './wispMemory';
 export * from './wispConcerns';
+export * from './wispAutonomy';
+export * from './wispTrust';
 export * from './wispActivity';
 export * from './wispTimeline';
 export * from './wispCheckIns';
@@ -1064,3 +1071,9 @@ export * from './wisp';
 
 // Configuration policy applies-to summary (#12306 W01a)
 export * from './configPolicyAppliesTo';
+
+// Disk space over time: volume history and forecast (#13090 W09)
+export * from './volumeHistory';
+
+// Network printer fleet and usage responses (#13085 W02)
+export * from './networkPrinters';

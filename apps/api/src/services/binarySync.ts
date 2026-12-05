@@ -70,8 +70,9 @@ const MAX_CHECKSUMS_BYTES = 1024 * 1024;
 /** A GitHub release JSON: asset list + release notes (GitHub caps body ~125KB). */
 const MAX_RELEASE_API_JSON_BYTES = 8 * 1024 * 1024;
 
-// `safeFetch` applies NO timeout unless asked (urlSafety.ts: `if (timeoutMs &&
-// timeoutMs > 0)`), and the bare `fetch` these replaced had none either. That
+// `safeFetch` once applied NO timeout unless asked, and the bare `fetch` these
+// replaced had none either. It now bounds every call overall by default
+// (#12788); this constant is the separate inactivity timeout. A time limit
 // matters more here than at most call sites: every one of these runs inside a
 // held DB access context (see the note on assertOutsideHeldDbContext below), so
 // a hung socket to GitHub pins a pooled Postgres connection idle-in-transaction
@@ -1948,9 +1949,23 @@ export async function syncBinaries(): Promise<void> {
               `${serverUrl}/api/v1/agents/download/watchdog/${osParam}/${arch}`,
           });
         }
-        console.log(
-          `[binarySync] Registered ${watchdogBinaries.length} watchdog binaries (version: ${version})`,
-        );
+        // Report what was actually registered, per tier — a manifest-refused
+        // watchdog asset is dropped from both, so the scanned count can overstate.
+        if (coveredWatchdogFilenames.size > 0) {
+          console.log(
+            `[binarySync] Registered ${coveredWatchdogFilenames.size} watchdog binaries from the official release manifest (version: ${version})`,
+          );
+        }
+        if (remainingWatchdogBinaries.length > 0) {
+          console.log(
+            `[binarySync] Registered ${remainingWatchdogBinaries.length} watchdog binaries via per-deployment re-signing (version: ${version})`,
+          );
+        }
+        if (coveredWatchdogFilenames.size === 0 && remainingWatchdogBinaries.length === 0) {
+          console.warn(
+            `[binarySync] No watchdog binaries registered — ${excludedWatchdogFilenames.size} excluded (refused by the official release manifest policy or checksum check; see the refusal lines above), watchdog auto-update unavailable on this deploy (version: ${version})`,
+          );
+        }
       } catch (err) {
         rethrowReadOnlyDuringRetry(err);
         console.error(

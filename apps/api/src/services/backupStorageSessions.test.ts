@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { AGENT_STORAGE_SESSION_RATE_LIMIT } from './agentStorageSessionRateLimit';
 import { STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +43,10 @@ import {
 import { CommandDeliveryDeferredError, CommandDeliveryRefusedError } from './commandDeliveryRefusal';
 import { verificationDeadline } from '../routes/backup/verificationTimeout';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupReadHelperGate';
+import {
+  HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+  HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
+} from './backupWriteHelperGate';
 import type { IntegrityAttestationInput } from './backupRestoreIntegrity';
 import type { StoredRestoreAuthorization } from './backupRestoreAuthorization';
 import { RESTORE_HELPER_UPDATE_REQUIRED_MESSAGE, RESTORE_INTEGRITY_MESSAGES } from './backupRestoreGate';
@@ -1477,6 +1482,162 @@ describe('storage session key grammar', () => {
     expect(deps.recordDispatch).toHaveBeenCalledWith(type, 'refused', 'invalid_snapshot_key');
     expect(deps.materializeLocalDestination).not.toHaveBeenCalled();
     expect(state.sessions.size).toBe(0);
+  });
+});
+
+describe('Hyper-V restore staging location at delivery (#13128)', () => {
+  const staged = () => ({ ...restorePayload(), vmName: 'vm-a', stagingDir: 'D:\\S' });
+
+  it('refuses a hyperv_restore with a staging location for a helper reporting write protocol 1', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    const err = await deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore', reportedBackupWriteProtocolVersion: 1 }), deps)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CommandDeliveryRefusedError);
+    expect((err as Error).message).toBe(HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE);
+    expect(deps.recordDispatch).toHaveBeenCalledWith('hyperv_restore', 'refused', 'helper_staging_unsupported');
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('defers it for a device that has not reported its helper (it passed the request-time gate)', async () => {
+    const state = makeState();
+    const deps = makeDeps(state, { lookupDeviceWriteProtocol: vi.fn(async () => null) });
+    await expect(deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore' }), deps))
+      .rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+    expect(deps.recordDispatch).toHaveBeenCalledWith('hyperv_restore', 'deferred', 'helper_unreported');
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('refuses on the stored protocol when the heartbeat carries none', async () => {
+    const deps = makeDeps(makeState(), { lookupDeviceWriteProtocol: vi.fn(async () => 1) });
+    await expect(deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore' }), deps))
+      .rejects.toThrow(HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE);
+  });
+
+  it('delivers it to a helper reporting write protocol 2', async () => {
+    const deps = makeDeps(makeState());
+    const out = await deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore', reportedBackupWriteProtocolVersion: 2 }), deps);
+    expect(out.stagingDir).toBe('D:\\S');
+  });
+
+  it('leaves a restore without a staging location alone', async () => {
+    const lookup = vi.fn(async () => null);
+    const deps = makeDeps(makeState(), { lookupDeviceWriteProtocol: lookup });
+    await expect(deliverBrokeredReadCommand(restorePayload(), ctx({ type: 'hyperv_restore' }), deps)).resolves.toBeDefined();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});
+
+describe('Hyper-V checkpoint restore at delivery (#13125 W05a)', () => {
+  const checkpointRestore = () => ({ ...restorePayload(), vmName: 'vm-a', backupKind: 'hyperv_checkpoint' });
+
+  it('refuses delivery of a hyperv_restore of a hyperv_checkpoint snapshot to a helper reporting 0', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    const err = await deliverBrokeredReadCommand(
+      checkpointRestore(),
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 0 }),
+      deps,
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CommandDeliveryRefusedError);
+    expect((err as Error).message).toBe(HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE);
+    expect(deps.recordDispatch).toHaveBeenCalledWith('hyperv_restore', 'refused', 'helper_checkpoint_unsupported');
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('defers it when the carrying beat reports null', async () => {
+    const state = makeState();
+    const lookup = vi.fn(async () => 1);
+    const deps = makeDeps(state, { lookupDeviceHypervCheckpointCapability: lookup });
+    await expect(deliverBrokeredReadCommand(
+      checkpointRestore(),
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: null }),
+      deps,
+    )).rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('decides on the stored capability when the heartbeat carries none', async () => {
+    const deps = makeDeps(makeState(), { lookupDeviceHypervCheckpointCapability: vi.fn(async () => null) });
+    await expect(deliverBrokeredReadCommand(checkpointRestore(), ctx({ type: 'hyperv_restore' }), deps))
+      .rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+  });
+
+  it('delivers it to a helper reporting 1', async () => {
+    const deps = makeDeps(makeState());
+    const out = await deliverBrokeredReadCommand(
+      checkpointRestore(),
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 1 }),
+      deps,
+    );
+    expect(out.backupKind).toBe('hyperv_checkpoint');
+  });
+
+  it('leaves a hyperv_export restore alone for a helper reporting 0', async () => {
+    const lookup = vi.fn(async () => 0);
+    const deps = makeDeps(makeState(), { lookupDeviceHypervCheckpointCapability: lookup });
+    await expect(deliverBrokeredReadCommand(
+      { ...restorePayload(), vmName: 'vm-a', backupKind: 'hyperv_export' },
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 0 }),
+      deps,
+    )).resolves.toBeDefined();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});
+
+// #13226 (W05a Task 3): a checkpoint restore reads every disk of the chain,
+// bases included, though no attachment names a base. Each is a `files[]` entry
+// of the manifest, so the file index is what authorizes the read.
+describe('hyperv_checkpoint brokered reads through the file index (#13226)', () => {
+  const CHECKPOINT_SNAPSHOT_ID = 'hyperv-app01-1764867000-a1b2c3d4';
+  const EXPECTED_CHECKPOINT_KEYS = [
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data~3.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmcx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmgs',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.VMRS',
+  ];
+  const BASE_DISK_KEY = 'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01.vhdx';
+
+  it('grants a brokered read of an ancestor disk through the file index', async () => {
+    // The index rows are the fixture's backupPaths, as hydration writes them.
+    const fixture = JSON.parse(readFileSync(
+      new URL('../../../../packages/shared/src/validators/__fixtures__/hyperv-checkpoint-manifest.v1.json', import.meta.url),
+      'utf8',
+    )) as { id: string; files: Array<{ backupPath: string; nodeId?: string }> };
+    expect(fixture.id).toBe(CHECKPOINT_SNAPSHOT_ID);
+    expect(fixture.files.map((f) => f.backupPath)).toEqual(EXPECTED_CHECKPOINT_KEYS);
+    expect(fixture.files.find((f) => f.nodeId === 'd0')?.backupPath).toBe(BASE_DISK_KEY);
+
+    const state = makeState();
+    state.snapshots = [makeSnapshot({ snapshotId: CHECKPOINT_SNAPSHOT_ID })];
+    state.indexed = new Map([[SNAPSHOT_DB_ID, fixture.files.map((f) => f.backupPath)]]);
+    const deps = makeDeps(state);
+    const out = await deliverBrokeredReadCommand(
+      { ...restorePayload(), snapshotId: CHECKPOINT_SNAPSHOT_ID, vmName: 'APP01', backupKind: 'hyperv_checkpoint' },
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 1 }),
+      deps,
+    );
+    const row = state.sessions.get((out.storageSession as SessionDescriptor).sessionId)!;
+    expect(row.useFileIndex).toBe(true);
+
+    const notIndexed = 'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/other.vhdx';
+    const result = await resolveStorageSessionObjects(row, [BASE_DISK_KEY, notIndexed], deps);
+    expect(result.status).toBe(200);
+    if (result.status !== 200) return;
+    expect(result.body.objects.map((o) => o.key)).toEqual([BASE_DISK_KEY]);
+    expect(result.body.denied).toEqual([notIndexed]);
+    expect(deps.store.filterIndexedKeys).toHaveBeenCalledWith(SNAPSHOT_DB_ID, [BASE_DISK_KEY, notIndexed], MANIFEST_SHA);
+
+    // Every file of the chain is readable the same way.
+    const all = await resolveStorageSessionObjects(row, EXPECTED_CHECKPOINT_KEYS, deps);
+    expect(all.status).toBe(200);
+    if (all.status !== 200) return;
+    expect(all.body.objects.map((o) => o.key)).toEqual(EXPECTED_CHECKPOINT_KEYS);
+    expect(all.body.denied).toEqual([]);
   });
 });
 

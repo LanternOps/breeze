@@ -84,6 +84,22 @@
     "headerLinks": {
       "fixMemoryReport": "Düzeltme belleği",
       "fleetDesignReport": "Filo tasarımı"
+    },
+    "stop": {
+      "action": "Durdur",
+      "ariaLabel": "{{agent}} çalıştırmasını durdur",
+      "confirmTitle": "Bu çalıştırma durdurulsun mu?",
+      "confirmBody": "Çalıştırma bir sonraki adımında durur ve bundan sonra hiçbir şey çalışmaz. Daha önce yaptıkları geri alınmaz.",
+      "confirmBodyAwaitingApproval": "Bekleyen onay adımları, bir onaylayanın karar vermesi veya süresinin dolması için bırakılır.",
+      "confirm": "Çalıştırmayı durdur",
+      "stopped": "Çalıştırma durduruldu. Bundan sonra hiçbir şey çalışmayacak.",
+      "failed": "Çalıştırma durdurulamadı.",
+      "alreadyStopped": "Bu çalıştırma zaten durdurulmuştu.",
+      "alreadyFinished": "Bu çalıştırma zaten tamamlanmıştı, bu yüzden durdurulacak bir şey yoktu.",
+      "reasons": {
+        "stoppedByUser": "Bir kişi tarafından durduruldu",
+        "agentDisabled": "Aracı kapatıldığı için durduruldu"
+      }
     }
   },
   "aiDataPolicy": {
@@ -2940,6 +2956,7 @@
       "noPatchAgent": "Bu kuruluş için geçerli bir yama aracısı yok.",
       "actRecipientsUnreachable": "Seçilen bildirim rollerinin etkin üyesi yok, bu nedenle kimseye sorulamaz. Uygula modunu etkinleştirmeden önce üyesi olan bir rol seçin.",
       "invalidScriptIds": "Bir veya daha fazla betik bu aracı için yetkilendirilemiyor.",
+      "toolAllowlistTooLong": "Bu aracı en fazla {{max}} araç iznine sahip olabilir. {{selected}} tane seçtiniz. Bu aracının ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
       "scriptRejected": "Betik {{id}}: {{reason}}",
       "scriptReject": {
         "not_found": "bu aracının sahibinin görebildiği bir betik değil",
@@ -3037,7 +3054,6 @@
       "protectedServices": "Korunan hizmetler",
       "protectedPaths": "Korunan yollar",
       "protectedRegistryKeys": "Korunan kayıt defteri anahtarları",
-      "maxDevicesPerRun": "Çalıştırma başına en fazla cihaz",
       "maxRunsPerHour": "Saat başına en fazla çalıştırma",
       "maxBudgetCentsPerDay": "Günlük bütçe (sent)",
       "wallClockSeconds": "En uzun çalışma süresi (saniye)",
@@ -3066,6 +3082,8 @@
       "supervisedActionKeysFailed": "Politikayla karar verilebilecek işlem listesi yüklenemedi, bu nedenle gözetimsiz yetkilendirme şu anda değiştirilemiyor.",
       "ticketAutonomousWrites": "Otonom talep yazmaları",
       "ticketAutonomousWritesHint": "Yalnızca organizasyon geçersiz kılması — otonom talep yazmaları eylem modunu ve bu organizasyon düzeyindeki katılımı gerektirir",
+      "ticketWorkRuns": "Talep cihazlarını teşhis et",
+      "ticketWorkRunsHint": "Yalnızca organizasyon geçersiz kılması. Bir talebin cihazı doğrulandığında yardım masası aracısı bu cihazı okur ve bulgularını içeren özel bir not ekler. Onay olmadan hiçbir şeyi değiştirmez.",
       "alertCategories": "Uyarı kategorileri",
       "alertCategoriesHint": "Yalnızca şablon kategorisi burada listelenen uyarılar bu aracıyı uyandırır. Herhangi bir kategori için boş bırakın. Yama uyarıları \"patching\" taşır.",
       "alertCategoriesPlaceholder": "örn. patching, monitor",
@@ -3661,6 +3679,228 @@
           "insufficientFollowup": "Bu dönem, yeterli sayıda kaydın sonucunu gözlemek için çok kısa. Daha uzun bir dönem deneyin.",
           "insufficientAuthority": "Kaydedilen teknisyen dakikalarını görmek için gereken süre kaydı iznine sahip değilsiniz.",
           "siteRestricted": "Siteye kısıtlı erişimde ölçülen karşılaştırma gösterilmez, çünkü tüm bir organizasyonu toplar."
+        }
+      },
+      "helpdesk": {
+        "title": "Yardım masası taslakları ve onayları",
+        "loading": "Yardım masası taslakları ve onayları yükleniyor…",
+        "error": "Yardım masası taslakları ve onayları yüklenemedi.",
+        "draftsHeading": "Türüne göre yapay zekâ yanıt taslakları",
+        "agent": "Aracı",
+        "replyClass": "Yanıt türü",
+        "acceptance": "Değiştirilmeden gönderildi",
+        "acceptanceHint": "Bir teknisyenin karara bağladığı taslaklardan değişiklik yapılmadan gönderilenlerin oranı. Düzenlenerek gönderilenler ayrıca sayılır.",
+        "sentEdited": "Düzenlendikten sonra gönderildi",
+        "discarded": "Silindi",
+        "superseded": "Daha yeni bir taslakla değiştirildi",
+        "pending": "Henüz karara bağlanmadı",
+        "approvalsHeading": "Talep çalıştırmalarındaki onaylar",
+        "cardsPerTicket": "Talep başına onay",
+        "minutesToDecision": "Karara kadar geçen ortanca dakika",
+        "expiredUndecided": "Karar verilmeden süresi doldu",
+        "agentFallback": "Yardım masası aracısı",
+        "omittedSiteRestricted": "Erişiminiz yalnızca bazı sitelerle sınırlı olduğu için gizlendi.",
+        "empty": "Bu dönemde yapay zekâ taslağı veya talep onayı yok.",
+        "truncated": "En yoğun 100 satır gösteriliyor."
+      }
+    },
+    "wispTrust": {
+      "title": "Wisp'in önerdikleri",
+      "intro": "Wisp'in bu organizasyonda neler önerdiği, bunları kimin kabul ettiği ve düzeltmelerin kalıcı olup olmadığı. Wisp'in kendi başına daha fazla iş yapmasına izin vermeden önce bunu okuyun.",
+      "noOrg": "Wisp'in orada neler önerdiğini görmek için bir organizasyon seçin.",
+      "withheld": "Wisp'in kaydı yalnızca organizasyonun tamamını görebilen kişilere gösterilir.",
+      "loading": "Wisp'in kaydı yükleniyor…",
+      "error": "Wisp'in kaydı yüklenemedi.",
+      "retry": "Yeniden dene",
+      "empty": "Wisp bu dönemde bu organizasyonda hiçbir şey önermedi.",
+      "totals": "Tüm düzeltme türleri",
+      "pausedBadge": "Duraklatıldı",
+      "unclassified": "Düzeltme türüne göre sınıflandırılamayan eski öneriler: {{n}}.",
+      "legacyOmitted": "Burada sayılmayan eski öneriler: {{n}}.",
+      "droppedOperations": "Gösterilemeyen düzeltme türleri: {{n}}. Toplamlar bunları yine de sayar.",
+      "groups": {
+        "proposals": "Öneriler",
+        "outcomes": "Ne oldu",
+        "held": "Düzeltmeler kalıcı oldu mu"
+      },
+      "columns": {
+        "proposed": "Önerildi",
+        "notSent": "Gönderilmedi (yalnızca kayıt veya tutuldu)",
+        "awaitingApproval": "Onay bekliyor",
+        "acceptedByPerson": "Bir kişi tarafından onaylandı",
+        "acceptedByPolicy": "Politika tarafından onaylandı",
+        "declined": "Reddedildi",
+        "expiredOrWithdrawn": "Süresi doldu veya geri çekildi",
+        "done": "Tamamlandı",
+        "failed": "Gönderildikten sonra başarısız oldu",
+        "indeterminate": "Çalışmış olabilir; sonuç gelmedi",
+        "notRunRunning": "Çalıştırılmadı: hizmet çalışıyordu",
+        "notRunUnconfirmed": "Çalıştırılmadı: hizmetin durmuş olduğu doğrulanamadı",
+        "notRunOther": "Onaylandı, başka bir nedenle çalıştırılmadı",
+        "held": "Kalıcı oldu",
+        "didNotHold": "Kalıcı olmadı",
+        "unknown": "Belirlenemedi",
+        "checking": "Hâlâ kontrol ediliyor",
+        "notChecked": "Kontrol edilemez",
+        "notRunWithdrawn": "Wisp tarafından göndermeden önce geri çekildi",
+        "notRunNotDelivered": "Gönderilmedi: cihaza ulaşılamadı"
+      },
+      "operation": {
+        "restartService": "Bir hizmeti yeniden başlat",
+        "other": "Diğer düzeltme {{n}}"
+      },
+      "bar": {
+        "progress": "Wisp'in kendi değerlendirmelerine göre, son 30 günde {{bar}} doğrulanmış düzeltmenin {{verified}} tanesi.",
+        "promoted": "Kişiler bu düzeltmeyi politikayla karar verilmesi için onayladı.",
+        "blocked": {
+          "not_policy_decidable": "Bu tür düzeltmelere politika hiçbir zaman karar vermez.",
+          "needs_partner_baseline": "Önce her organizasyon için bir temel çizgi belirlenmesi gerekir.",
+          "has_failures": "Tutuldu: yakın zamanlı bir deneme başarısız oldu veya kalıcı olmadı.",
+          "below_assessment_threshold": "Henüz yeterli doğrulanmış düzeltme yok.",
+          "too_recent": "İlk doğrulanmış düzeltme çok yeni.",
+          "not_pilot": "Şimdilik yalnızca bir hizmetin yeniden başlatılması terfi ettirilebilir."
+        }
+      },
+      "suspended": {
+        "heading": "Duraklatılan düzeltmeler",
+        "label": "Duraklatıldı: Wisp'in burada çalıştırdığı bir düzeltme başarısız oldu veya kalıcı olmadı. Biri hataları inceleyene kadar Wisp bunu kendi başına uygulamayacak.",
+        "failed": "Gönderildikten sonra başarısız oldu, {{device}} üzerinde, {{when}}",
+        "didNotHold": "Kalıcı olmadı, {{device}} üzerinde, {{when}}",
+        "unknownDevice": "artık listede olmayan bir cihaz",
+        "none": "Duraklatılmış düzeltme yok.",
+        "error": "Duraklatılan düzeltmeler yüklenemedi.",
+        "incomplete": "Duraklatılmış bazı düzeltmeler gösterilemedi. Bir karar vermeden önce yeniden deneyin.",
+        "more": "Daha fazla göster",
+        "moreError": "Daha fazlası yüklenemedi. Yeniden deneyin.",
+        "unconfirmed": "Çalışıp çalışmadığı doğrulanamadı, {{device}} üzerinde, {{when}}.",
+        "lateCompleted": "Cihaz o zamandan beri çalıştığını bildirdi.",
+        "lateFailed": "Cihaz o zamandan beri başarısız olduğunu bildirdi."
+      },
+      "ack": {
+        "button": "Seçilen {{n}} kaydı onaylandı olarak işaretle",
+        "max": "Aynı anda en fazla {{max}} kayıt işaretleyebilirsiniz.",
+        "title": "Hataları onaylandı olarak işaretle",
+        "body": "Bu hataları işaretlemek, Wisp'in politikasının bu düzeltmeyi yeniden değerlendirmesine izin verir. Şu anda hiçbir şey uygulanmaz. Neleri kontrol ettiğinizi yazın.",
+        "listHeading": "Şunları işaretliyorsunuz:",
+        "reasonLabel": "Neleri kontrol ettiniz",
+        "code": "Kimlik doğrulayıcı uygulamanızdaki kod",
+        "passkey": "Onayladığınızda Breeze passkey'inizi isteyecek.",
+        "noFactor": "Hataları işaretlemek için ikinci bir doğrulama adımı gerekir. Önce bir tane kurun.",
+        "profileLink": "Profilinizi açın",
+        "confirm": "İşaretle",
+        "confirming": "İşaretleniyor…",
+        "cancel": "İptal",
+        "success": "Hatalar işaretlendi.",
+        "failed": "Bu hatalar işaretlenemedi.",
+        "stepUp": "Breeze'in sizin olduğunuzu yeniden doğrulaması gerekiyor. Yeniden deneyin.",
+        "changed": "Bu listeyi açtığınızdan beri bir şey değişti. Yeniden yükleyip tekrar inceleyin.",
+        "reload": "Listeyi yeniden yükle",
+        "invalidCode": "Bu kod çalışmadı. Yeni bir kod girin.",
+        "stepUpUnavailable": "Breeze sizin olduğunuzu doğrulayamadı. Yeniden deneyin.",
+        "done": "İşaretlenen: {{n}}.",
+        "sentUnread": "Gönderildi. Aşağıdaki liste Breeze’in şu anda tuttuğu kayıtlardır.",
+        "alreadyAcknowledged": "Bunların {{n}} tanesini başka biri zaten işaretlemişti.",
+        "stillSuspended": "Bu düzeltme duraklatılmış durumda: başka hataların da incelenmesi gerekiyor.",
+        "twoFactorOff": "Hataları işaretlemek için iki faktörlü kimlik doğrulama gerekir; bu sunucuda kullanılamıyor.",
+        "reasonCount": "{{n}} / {{max}} karakter",
+        "noWrite": "Bu hataları yalnızca yapay zekâ aracılarını yönetebilen kişiler işaretleyebilir.",
+        "systemScope": "Hatalar bir sistem oturumundan değil, bir kuruluş veya iş ortağı oturumundan işaretlenir."
+      },
+      "promotion": {
+        "heading": "Terfi",
+        "intro": "Terfi, iki kişinin Wisp'in burada hizmetleri yeniden başlatmasına güvendiğini kaydeder. Wisp'in henüz kendi başına işlem yapmasına izin vermez.",
+        "progress": "Kanıtlanmış yeniden başlatma: {{bar}} içinde {{n}}.",
+        "earliest": "İlk kanıtlanmış yeniden başlatma: {{date}}.",
+        "blocked": {
+          "not_pilot": "Şimdilik yalnızca bir hizmetin yeniden başlatılması terfi ettirilebilir.",
+          "has_failures": "Şu anda terfi istenemez: bu dönemdeki bir düzeltme başarısız oldu veya kalıcı olmadı.",
+          "below_assessment_threshold": "Terfi istemek için henüz yeterli kanıtlanmış yeniden başlatma yok.",
+          "too_recent": "İlk kanıtlanmış yeniden başlatma {{days}} günden daha yeni olduğu için henüz terfi istenemez.",
+          "already_promoted": "Bu düzeltme zaten terfi ettirilmiş."
+        },
+        "secondPerson": "Terfiyi ikinci bir kişinin onaylaması gerekir. Tek bir kişi bu düzeltmeyi terfi ettiremez.",
+        "request": "Terfi iste",
+        "requesting": "İsteniyor…",
+        "requested": "Terfi istendi. İkinci bir kişinin onayını bekliyor.",
+        "pending": "{{requestedBy}}, {{date}} tarihinde terfi istedi. İkinci bir kişinin onayını bekliyor.",
+        "evidenceOff": "Kanıt toplama bu sunucuda kapalı. Yeni yeniden başlatmalar kanıtlanmaz, bu yüzden terfi istenemez.",
+        "removeFirst": "Yeni bir terfi istemeden önce bu terfiyi kaldırın.",
+        "baselineOff": "Terfi, yalnızca iş ortağınızın triyaj ajanı açıkken ve bu kuruluş tarafından kullanılan ajan olduğunda istenebilir.",
+        "noSecondPerson": "Burada terfiyi onaylayabilecek başka kimse yok, bu yüzden terfi isteyemezsiniz.",
+        "requestFailed": "Terfi istenemedi.",
+        "current": "{{requestedBy}} ve {{approvedBy}} tarafından {{date}} tarihinde terfi ettirildi. Gözetimsiz işlem kapalı.",
+        "ended": "{{requestedBy}} ve {{approvedBy}} tarafından {{date}} tarihinde terfi ettirildi. Bu terfi artık sayılmıyor.",
+        "endedBy": {
+          "revoked": "Kaldırıldı.",
+          "adverse_after": "Terfiden sonra oluşan bir hata onu sonlandırdı.",
+          "baseline_replaced": "Verildiği aracı değiştirildi."
+        },
+        "noWrite": "Terfi isteme veya kaldırma yetkisi yalnızca yapay zekâ aracılarını yönetebilen kişilerdedir.",
+        "remove": "Terfiyi kaldır",
+        "removeTitle": "Bu terfi kaldırılsın mı?",
+        "removeBody": "Wisp'in buradaki yeniden başlatmaları artık terfi etmiş sayılmaz. Yeni bir terfi için yeniden yeterli kanıtlanmış yeniden başlatma ve iki kişi gerekir. Hiçbir cihazda bir şey değişmez.",
+        "removeReasonLabel": "Neden (isteğe bağlı)",
+        "removeConfirm": "Kaldır",
+        "removing": "Kaldırılıyor…",
+        "removeCancel": "İptal",
+        "removed": "Terfi kaldırıldı.",
+        "removeFailed": "Terfi kaldırılamadı.",
+        "errors": {
+          "disabled": "Terfiler bu sunucuda kapalı.",
+          "noPromotion": "Bu terfi artık yok. Aşağıdaki kayıt güncel durumu gösterir.",
+          "alreadyRevoked": "Bu terfiyi başka biri zaten kaldırdı.",
+          "personRequired": "Bir terfiyi yalnızca oturum açmış bir kişi kaldırabilir.",
+          "notAccepted": "Sunucu bu isteği kabul etmedi. Breeze'in daha eski bir sürümünü çalıştırıyor olabilir.",
+          "noSecondApprover": "Burada bu terfiyi onaylayabilecek ikinci bir kişi yok, bu yüzden terfi istenmedi."
+        }
+      },
+      "unattended": {
+        "heading": "Kendi başına işlem yapma",
+        "notAvailable": "Kendi başına işlem yapma burada kullanılamıyor.",
+        "blocked": "Biri önceki bir denemeyi inceleyene kadar Wisp'in burada kendi başına işlem yapması duraklatıldı.",
+        "on": "Wisp, politikanız uyarınca burada durmuş bir hizmeti kendi başına yeniden başlatabilir.",
+        "off": "Wisp burada henüz kendi başına işlem yapmıyor.",
+        "needPolicy": "Yapay zeka aracısı politikanız buna izin vermedi.",
+        "needPromotion": "Bu tür yeniden başlatma yükseltilmedi.",
+        "needLevel": "Wisp düzeyi, politika dahilinde işlem yapmanın altında.",
+        "numberUnavailable": "kullanılamıyor",
+        "ofTotal": "{{total}} içinde {{value}}",
+        "missing": "({{n}} sayılamadı)",
+        "canaryUnavailable": "Kendi başına işlem yapmaya ilişkin sayılar kullanılamıyor.",
+        "canaryIntro": "Wisp'in politikasının bu dönemde yetkilendirdiği denemeler: {{n}}.",
+        "suspensions": "Bir kişiyi bekleyen duraklatmalar: {{open}}. Çok geç incelenenler: {{breaches}}.",
+        "unattributed": "Bu dönemde bu kuruluş ve yeniden başlatma türü için sayıldı, ancak bu yetkiyle ilişkilendirilmedi: {{proposals}} öneri, {{candidates}} uygun, {{askRows}} bir kişiye iletildi.",
+        "rows": {
+          "provenHolds": "Kalıcı olduğu kanıtlanan yeniden başlatmalar, {{bar}} eşiğine karşı",
+          "authorized": "Politika tarafından yetkilendirildi",
+          "claimed": "Gönderim için ayrıldı",
+          "deviceResult": "Cihaz bir sonuç bildirdi",
+          "provenHold": "Kalıcı oldu, sonradan kanıtlandı",
+          "failedResults": "Cihaz bir hata bildirdi",
+          "didNotHold": "Sonradan kanıtlandığı üzere dayanmadı",
+          "socketAccepted": "Cihaza olan bağlantı tarafından kabul edildi",
+          "notSent": "Yetkilendirildi ama hiç gönderilmedi",
+          "couldNotConfirm": "Çalışıp çalışmadığı doğrulanamadı",
+          "withdrawn": "Göndermeden önce geri çekildi",
+          "deviceTimeouts": "Cihaz zamanında yanıt vermedi",
+          "handedToPerson": "Bunun yerine bir kişiye devredildi",
+          "lateFailureRevocations": "Geç bir hata nedeniyle sona eren yükseltmeler",
+          "proposedAnyway": "Wisp işlem yapamasa da önerildi",
+          "exposureUsed": "İzin verilen risk payının ne kadarı kullanıldı",
+          "auditComplete": "Kaydı eksiksiz olan denemeler"
+        },
+        "unavailable": {
+          "not_persisted": "kaydedilmedi",
+          "stored_as_failed": "başarısızlık olarak kaydedildi",
+          "external": "Breeze dışında ölçüldü"
+        },
+        "caveat": {
+          "different_population": "farklı bir grubu sayar",
+          "point_in_time": "şu anki duruma göre",
+          "external": "Breeze dışında ölçüldü",
+          "first_gate_only": "yalnızca ilk kontrol",
+          "individually_eligible_when_sampled": "her biri örneklendiğinde uygundu",
+          "claim_not_write": "yazıldığında değil, ayrıldığında sayıldı"
         }
       }
     },
@@ -4930,6 +5170,14 @@
       "operationsCount_other": "{{total}} işlemden {{selected}} tanesi",
       "capabilityCount_one": "{{count}} yetenek",
       "capabilityCount_other": "{{count}} yetenek",
+      "allowlistCapRefused_one": "Bu, {{count}} araç izni ekler; bu aracının yalnızca {{left}} izinlik yeri kaldı. Bir aracı en fazla {{max}} araç iznine sahip olabilir. Önce ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
+      "allowlistCapRefused_other": "Bu, {{count}} araç izni ekler; bu aracının yalnızca {{left}} izinlik yeri kaldı. Bir aracı en fazla {{max}} araç iznine sahip olabilir. Önce ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
+      "highImpactConfirm": {
+        "title": "“{{capability}}” yeteneğindeki işlemlere izin verilsin mi?",
+        "message_one": "“{{capability}}” yüksek etkili bir yetenektir. Bu, bu aracının kullanabileceği {{count}} işlem ekler.",
+        "message_other": "“{{capability}}” yüksek etkili bir yetenektir. Bu, bu aracının kullanabileceği {{count}} işlem ekler.",
+        "confirm": "İzin ver"
+      },
       "summary": {
         "shadow_one": "Cihaz, uyarı ve filo verilerini okur; {{capabilityPhrase}} kapsamında {{operations}} işlem önerebilir ({{breakdown}}); hiçbir şeyi gözetimsiz çalıştırmaz.",
         "shadow_other": "Cihaz, uyarı ve filo verilerini okur; {{capabilityPhrase}} kapsamında {{operations}} işlem önerebilir ({{breakdown}}); hiçbir şeyi gözetimsiz çalıştırmaz.",
@@ -4984,7 +5232,7 @@
       "executesUnattendedList": "Bir teknisyenin onayını beklemeden {{list}} çalıştırır.",
       "preauthorizedNote": "Bunlardan bazıları, dört göz inceleme süreciyle önceden verilmiş ön yetkilendirilmiş işlemlerdir.",
       "neverTouchesEmpty": "Henüz hiçbir şey korunmuyor.",
-      "limits": "Çalıştırma başına en fazla {{devices}}, {{runs}}, çalıştırma başına {{minutes}}, günlük {{budget}} bütçe, günde filonun en fazla {{fleetPercent}}'i ve aynı cihazda çalıştırmalar arasında {{cooldown}}.",
+      "limits": "Tarama başına en fazla {{sweepDevices}} üzerinde bir kişi olmadan işlem yapılabilir, {{runs}}, çalıştırma başına {{minutes}}, günlük {{budget}} bütçe, günde filonun en fazla {{fleetPercent}}'i ve aynı cihazda çalıştırmalar arasında {{cooldown}}.",
       "approversNone": "Henüz hiçbir rol yapılandırılmadı, bu yüzden kimseye bildirim gönderilmeyecek.",
       "mayPropose_one": "{{capabilityPhrase}} genelinde {{count}} işlem: {{breakdown}}.",
       "mayPropose_other": "{{capabilityPhrase}} genelinde {{count}} işlem: {{breakdown}}.",
@@ -5141,6 +5389,11 @@
       "errors": {
         "mfaRequired": "Devre kesiciyi sıfırlamak için iki faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. İkinci faktörünüzle yeniden oturum açın."
       }
+    },
+    "spendToday": {
+      "split": "Bugün {{org}} içinde harcanan: {{total}} (uyarı kararları {{verdict}}, uyarı triyajı {{alertTriage}}, Wisp değerlendirmeleri {{assessment}}, diğer çalıştırmalar {{other}}).",
+      "total": "Bugün {{org}} içinde harcanan: {{total}}.",
+      "shareRule": "Uyarı kararları, uyarı triyajı ve Wisp değerlendirmeleri her biri günlük bütçenin en fazla %{{percent}} kadarını kullanabilir. Biri payına ulaştığında yalnızca o tür reddedilir; diğer çalıştırmalar günlük bütçe tükenene kadar devam eder."
     }
   },
   "apiKeyForm": {
@@ -6267,7 +6520,7 @@
     "plusJakartaSans": "Plus Jakarta Sans",
     "oSInterfaceFont": "İşletim sistemi arayüzü yazı tipi",
     "hour": "12 saat",
-    "pM": "15:45",
+    "pM": "ÖS 3:45",
     "hour2": "24 saat",
     "theming": "Tema",
     "setYourDisplayPreferencesForThisAccount": "Bu hesap için görüntüleme tercihlerinizi ayarlayın.",
@@ -7924,6 +8177,14 @@
         "invite": "Portal erişimi verilemedi.",
         "bulkInvite": "Seçilen kişilere portal erişimi verilemedi."
       }
+    },
+    "requesterConfirm": {
+      "badge": "Onaylanmadı",
+      "confirm": "Onayla",
+      "confirmSelected": "Seçilen {{count}} kişiyi onayla",
+      "confirmed": "Kişi onaylandı",
+      "hint": "Bu kişiden gelecek yeni taleplere uygulanır.",
+      "failed": "Kişi onaylanamadı."
     }
   },
   "bulkContactImport": {

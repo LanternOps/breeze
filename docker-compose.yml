@@ -46,6 +46,8 @@ x-api-env: &api-env
   DB_ACCESS_CONTEXT_PROLOGUE_TIMEOUT_MS: ${DB_ACCESS_CONTEXT_PROLOGUE_TIMEOUT_MS:-}
   # #8229 — bound on waiting for a pooled connection, separate from the prologue.
   DB_POOL_ACQUIRE_TIMEOUT_MS: ${DB_POOL_ACQUIRE_TIMEOUT_MS:-}
+  # Per-statement limit for user-facing API requests (0 = off).
+  DB_REQUEST_STATEMENT_TIMEOUT_MS: ${DB_REQUEST_STATEMENT_TIMEOUT_MS:-}
   # #8143 — one grace period for a DB budget timer that fired >= 1 s late.
   DB_TIMER_LAG_GRACE_MS: ${DB_TIMER_LAG_GRACE_MS:-}
   # #8839 — agent request bodies are received before the org DB context opens.
@@ -214,6 +216,9 @@ x-api-env: &api-env
   BACKUP_GC_MAX_DELETES_PER_RUN: ${BACKUP_GC_MAX_DELETES_PER_RUN:-}
   BACKUP_SNAPSHOT_CLEANUP_CRON: ${BACKUP_SNAPSHOT_CLEANUP_CRON:-}
   BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS: ${BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS:-}
+  # Snapshot file index format for new hydrations: off (default) | canary | on (api + worker).
+  BACKUP_INDEX_DELTA_PUBLISH: ${BACKUP_INDEX_DELTA_PUBLISH:-off}
+  BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS: ${BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS:-}
   LOG_LEVEL: ${LOG_LEVEL:-info}
   LOG_JSON: ${LOG_JSON:-true}
   # Agent diagnostic log retention (worker role; all optional, see .env.example).
@@ -426,6 +431,15 @@ x-api-env: &api-env
   BREEZE_AI_ARTIFACT_CAPTURE_ENABLED: ${BREEZE_AI_ARTIFACT_CAPTURE_ENABLED:-false}
   # Wisp (hosted only; wispEnabled() in config/env.ts). Default false.
   BREEZE_WISP_ENABLED: ${BREEZE_WISP_ENABLED:-false}
+  # Wisp evidence (#12956 W03a, wispEvidenceEnabled() in config/env.ts): the
+  # read-only proof read and the promotion record. Needs Wisp on. Default false.
+  BREEZE_WISP_EVIDENCE_ENABLED: ${BREEZE_WISP_EVIDENCE_ENABLED:-false}
+  # Wisp acting (#12956 W03b, wispAssessmentActEnabled() / wispActOrgIds() in
+  # config/env.ts): restart one named stopped service unattended, only for the
+  # organizations listed, and only with the evidence flag and
+  # BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED also on. Default false, empty list.
+  BREEZE_WISP_ASSESSMENT_ACT_ENABLED: ${BREEZE_WISP_ASSESSMENT_ACT_ENABLED:-false}
+  BREEZE_WISP_ACT_ORG_IDS: ${BREEZE_WISP_ACT_ORG_IDS:-}
   # Vendor updates (#11065). Dark by default; the manifest gates in code stay
   # closed until a lab wave opens them. DISABLED_LANES stops new runs with no deploy.
   BREEZE_OEM_UPDATES_ENABLED: ${BREEZE_OEM_UPDATES_ENABLED:-false}
@@ -879,6 +893,7 @@ x-api-env: &api-env
   IP_HISTORY_RETENTION_BATCH_SIZE: ${IP_HISTORY_RETENTION_BATCH_SIZE:-}
   IP_HISTORY_RETENTION_DAYS: ${IP_HISTORY_RETENTION_DAYS:-}
   IP_HISTORY_RETENTION_MAX_BATCHES: ${IP_HISTORY_RETENTION_MAX_BATCHES:-}
+  DEVICE_VOLUME_USAGE_RETENTION_DAYS: ${DEVICE_VOLUME_USAGE_RETENTION_DAYS:-}
   HISTORY_RETENTION_BATCH_SIZE: ${HISTORY_RETENTION_BATCH_SIZE:-}
   HISTORY_RETENTION_MAX_BATCHES: ${HISTORY_RETENTION_MAX_BATCHES:-}
   AI_AGENT_RUN_RETENTION_DAYS: ${AI_AGENT_RUN_RETENTION_DAYS:-}
@@ -931,6 +946,8 @@ x-api-env: &api-env
   ML_OUTPUT_RETENTION_DAYS: ${ML_OUTPUT_RETENTION_DAYS:-}
   ML_OUTPUT_RETENTION_MAX_BATCHES: ${ML_OUTPUT_RETENTION_MAX_BATCHES:-}
   OFFBOARDING_DRAIN_WINDOW_HOURS: ${OFFBOARDING_DRAIN_WINDOW_HOURS:-}
+  PRINTER_READINGS_RETENTION_DAYS: ${PRINTER_READINGS_RETENTION_DAYS:-}
+  PRINTER_READINGS_RETENTION_ENFORCE: ${PRINTER_READINGS_RETENTION_ENFORCE:-}
   PROCESS_SAMPLE_RETENTION_DAYS: ${PROCESS_SAMPLE_RETENTION_DAYS:-}
   PUBLIC_DOWNLOAD_KEY_MAX_TTL_MINUTES: ${PUBLIC_DOWNLOAD_KEY_MAX_TTL_MINUTES:-}
   RELIABILITY_HISTORY_RETENTION_BATCH_SIZE: ${RELIABILITY_HISTORY_RETENTION_BATCH_SIZE:-}

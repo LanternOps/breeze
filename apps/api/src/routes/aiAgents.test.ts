@@ -48,6 +48,7 @@ const {
   selectMock,
   hasPermMock,
   loadMeasuredImpactMock,
+  loadHelpdeskImpactMock,
   authOkMock,
   mfaOkMock,
   getAgentMock,
@@ -59,6 +60,7 @@ const {
   getCircuitStateMock,
   resetCircuitMock,
   listOpenCircuitsMock,
+  loadAgentSpendTodayMock,
   recordVerdictFeedbackMock,
   loadImpactSummaryMock,
   enqueueImpactRollupForOrgsMock,
@@ -97,6 +99,9 @@ const {
   // #12347 — the list route's batched open-circuit read. Defaults to "none
   // open" so every pre-existing GET / test keeps its old shape.
   listOpenCircuitsMock: vi.fn(async (..._args: unknown[]) => new Map<string, unknown[]>()),
+  // #12950 — the list route's batched spend-today read. Defaults to "nothing
+  // spent" so every pre-existing GET / test keeps its old shape.
+  loadAgentSpendTodayMock: vi.fn(async (..._args: unknown[]) => new Map<string, unknown[]>()),
   // Carry-in B (PR-A review, feedback-route hardening) — `recordVerdictFeedback`
   // now returns a discriminated result, not a bare boolean; see
   // `RecordVerdictFeedbackResult` in services/aiAgents/alertVerdicts.ts.
@@ -112,6 +117,8 @@ const {
   // the service has its own full unit coverage (impactMeasured.test.ts), so
   // these route tests exercise only routing/auth/validation.
   loadMeasuredImpactMock: vi.fn(),
+  // W01 (#12384): GET /impact/helpdesk; impactHelpdesk.test.ts covers the service.
+  loadHelpdeskImpactMock: vi.fn(),
   enqueueImpactRollupForOrgsMock: vi.fn(),
   saveImpactWeightsMock: vi.fn(),
   resolveImpactPartnerIdMock: vi.fn(),
@@ -207,9 +214,22 @@ vi.mock('../middleware/auth', async (importOriginal) => {
       hasPermMock(resource, action) ? next() : c.json({ error: 'Permission denied' }, 403)
     ),
     buildOrgAccessClosures: actual.buildOrgAccessClosures,
+    isPartnerServicePrincipal: actual.isPartnerServicePrincipal,
+    isInteractiveUserSession: actual.isInteractiveUserSession,
     withAuthDbAccessContext: authDbCtx.withAuthDbAccessContextMock,
+    // #12951 — REAL: the stop route must refuse every principal but an
+    // interactive user session, whatever the MFA mock says.
+    requireInteractiveSession: actual.requireInteractiveSession,
   };
 });
+
+// #12951 — the stop itself (CAS, events) is covered against real Postgres in
+// aiAgentRunStop.integration.test.ts; here only routing, gates and audit.
+const stopAgentRunMock = vi.hoisted(() => vi.fn());
+vi.mock('../services/aiAgents/runStop', () => ({
+  stopAgentRun: stopAgentRunMock,
+  RUN_STOP_AUDIT_ACTION: 'ai_agent.run.stop',
+}));
 
 const { ActPrerequisitesNotMetError, InvalidSupervisedActionKeysError, SupervisedKeysGrantOnlyError } = vi.hoisted(() => ({
   ActPrerequisitesNotMetError: class ActPrerequisitesNotMetError extends Error {
@@ -285,6 +305,10 @@ vi.mock('../services/aiAgents/agentCircuit', () => ({
   listOpenCircuits: listOpenCircuitsMock,
 }));
 
+vi.mock('../services/aiAgents/dailyBudgetShare', () => ({
+  loadAgentSpendToday: loadAgentSpendTodayMock,
+}));
+
 // Phase 2 wave P2-1 (alert verdicts), Task 8: `recordVerdictFeedback` has its
 // own full unit coverage in alertVerdicts.test.ts — mocked here so this
 // route test exercises only routing/auth/validation, matching how
@@ -328,6 +352,10 @@ vi.mock('../services/aiAgents/impactQuery', () => ({
 
 vi.mock('../services/aiAgents/impactMeasured', () => ({
   loadMeasuredImpact: loadMeasuredImpactMock,
+}));
+
+vi.mock('../services/aiAgents/impactHelpdesk', () => ({
+  loadHelpdeskImpact: loadHelpdeskImpactMock,
 }));
 
 const { ImpactPartnerUnresolvedError, ImpactPartnerNotFoundError } = vi.hoisted(() => ({
@@ -446,7 +474,19 @@ vi.mock('../services/aiAgents/scheduleService', () => ({
   loadEnabledBaselineCadences: loadEnabledBaselineCadencesMock,
 }));
 
-const envMock = vi.hoisted(() => ({ policyDecideEnabled: vi.fn(() => true), sweepActEnabled: vi.fn(() => false) }));
+const envMock = vi.hoisted(() => ({
+  policyDecideEnabled: vi.fn(() => true),
+  sweepActEnabled: vi.fn(() => false),
+  // #12956 W03a: the Wisp promotion lane's flag, default OFF.
+  wispEvidenceEnabled: vi.fn(() => false),
+}));
+// #12956 W03a: the operator writer of a Wisp promotion revoke. Its SQL and the
+// guard trigger are proven on a live database (wispPromotion.integration).
+const revokeWispPromotionByOperatorMock = vi.hoisted(() => vi.fn());
+vi.mock('../services/wisp/promotions', () => ({
+  WISP_BASELINE_AGENT_KIND: 'triage',
+  revokeWispPromotionByOperator: revokeWispPromotionByOperatorMock,
+}));
 vi.mock('../config/env', async (importOriginal) => ({
   // #5380: `envFlag` stays REAL — `aiAgentsEnvFlagEnabled` reads
   // BREEZE_AI_AGENTS_ENABLED through it at call time, and that read is the
@@ -455,6 +495,7 @@ vi.mock('../config/env', async (importOriginal) => ({
   policyDecideEnabled: envMock.policyDecideEnabled,
   // #4442 W04 sub-flag, default OFF (dark-ship).
   sweepActEnabled: envMock.sweepActEnabled,
+  wispEvidenceEnabled: envMock.wispEvidenceEnabled,
 }));
 
 import {
@@ -585,6 +626,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   hasPermMock.mockReturnValue(true);
   loadMeasuredImpactMock.mockResolvedValue({ schemaVersion: 1, window: 30 });
+  loadHelpdeskImpactMock.mockResolvedValue({ schemaVersion: 1, window: 30, omitted: null });
   authOkMock.mockReturnValue(true);
   mfaOkMock.mockReturnValue(true);
   getAgentMock.mockResolvedValue(agent());
@@ -603,6 +645,7 @@ beforeEach(() => {
     run: { id: RUN_ID, status: 'queued' },
   });
   envMock.policyDecideEnabled.mockReturnValue(true);
+  envMock.wispEvidenceEnabled.mockReturnValue(false);
   createActionIntentMock.mockResolvedValue({ id: INTENT_ID });
   recordVerdictFeedbackMock.mockResolvedValue({ status: 'ok', orgId: ORG_ID });
   loadImpactSummaryMock.mockResolvedValue(minimalImpactDto());
@@ -3703,6 +3746,42 @@ describe('GET /ai-agents/impact/measured', () => {
   });
 });
 
+describe('GET /ai-agents/impact/helpdesk (W01, #12384)', () => {
+  it('returns the helpdesk DTO and resolves this handler, not GET /:id', async () => {
+    const app = buildApp(false, { scope: 'partner', partnerId: PARTNER_ID });
+    const res = await app.request('/ai-agents/impact/helpdesk?window=30');
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ schemaVersion: 1, window: 30 });
+    expect(loadHelpdeskImpactMock).toHaveBeenCalledWith(expect.anything(), { window: 30, orgId: undefined });
+    expect(getAgentMock).not.toHaveBeenCalled();
+  });
+
+  it('400s a system caller with no orgId and 403s an inaccessible orgId', async () => {
+    const system = await buildApp(false, { scope: 'system', partnerId: null }).request('/ai-agents/impact/helpdesk?window=30');
+    expect(system.status).toBe(400);
+    const denied = await buildApp(false, { canAccessOrg: () => false }).request(`/ai-agents/impact/helpdesk?window=30&orgId=${OTHER_ORG_ID}`);
+    expect(denied.status).toBe(403);
+    expect(loadHelpdeskImpactMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an extra query key and an unsupported window (strict schema)', async () => {
+    const extra = await buildApp().request('/ai-agents/impact/helpdesk?window=30&through=2026-01-01');
+    expect(extra.status).toBe(400);
+    const badWindow = await buildApp().request('/ai-agents/impact/helpdesk?window=180');
+    expect(badWindow.status).toBe(400);
+    expect(loadHelpdeskImpactMock).not.toHaveBeenCalled();
+  });
+
+  it('403s a caller without ai_agents:read', async () => {
+    hasPermMock.mockImplementation((resource: string, action: string) => (
+      !(resource === 'ai_agents' && action === 'read')
+    ));
+    const res = await buildApp().request('/ai-agents/impact/helpdesk?window=30');
+    expect(res.status).toBe(403);
+    expect(loadHelpdeskImpactMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /ai-agents/impact/rebuild', () => {
   it('answers 409 too_many_orgs when the accessible set exceeds the cap', async () => {
     const orgIds = Array.from({ length: AI_AGENT_IMPACT_REBUILD_MAX_ORGS + 1 }, (_, i) => `org-${i}`);
@@ -4022,6 +4101,242 @@ describe('POST /ai-agents/graduation/promote', () => {
     expect(await res.json()).toMatchObject({ error: 'org_argument_mismatch' });
   });
 });
+
+// ---------------------------------------------------------------------------
+// #12956 W03a (plan D7, D8; A1, A17, A19) — the Wisp promotion lane of
+// promote and revoke.
+// ---------------------------------------------------------------------------
+describe('POST /ai-agents/graduation/promote — Wisp lane', () => {
+  const wispBody = { orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart', lane: 'wisp' };
+  /** authMiddleware's principal for a signed-in person (the only one the Wisp lane accepts). */
+  const sessionApp = (authOverrides: Record<string, unknown> = {}) =>
+    buildApp(false, { principal: { kind: 'user_session' }, ...authOverrides });
+
+  function promote(app: Hono, payload: unknown = wispBody) {
+    return app.request('/ai-agents/graduation/promote', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  it('409s while BREEZE_WISP_EVIDENCE_ENABLED is off, without raising anything (A1)', async () => {
+    const res = await promote(sessionApp());
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'wisp_evidence_disabled' });
+    expect(createActionIntentMock).not.toHaveBeenCalled();
+  });
+
+  it('raises the four-eyes intent with lane in its arguments while the policy-decide flag is off (A1)', async () => {
+    envMock.wispEvidenceEnabled.mockReturnValue(true);
+    envMock.policyDecideEnabled.mockReturnValue(false);
+
+    const res = await promote(sessionApp());
+
+    expect(res.status).toBe(201);
+    expect(createActionIntentMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        toolName: 'manage_ai_agents',
+        orgId: ORG_ID,
+        source: 'mcp_api',
+        input: {
+          action: 'authorize_supervised_key',
+          kind: 'triage',
+          opKey: 'manage_services:restart',
+          orgId: ORG_ID,
+          lane: 'wisp',
+        },
+      }),
+    );
+  });
+
+  it.each([
+    ['another operation', { opKey: 'manage_services:stop' }],
+    ['another agent kind', { kind: 'patch' }],
+  ])('refuses %s (only the pilot can be promoted)', async (_label, overrides) => {
+    envMock.wispEvidenceEnabled.mockReturnValue(true);
+
+    const res = await promote(sessionApp(), { ...wispBody, ...overrides });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'not_pilot' });
+    expect(createActionIntentMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['no_eligible_approvers', 'no_eligible_approvers_site_ceiling'])(
+    'answers 409 %s when the intent was cancelled because nobody else can approve it',
+    async (errorCode) => {
+      envMock.wispEvidenceEnabled.mockReturnValue(true);
+      createActionIntentMock.mockResolvedValueOnce({ id: INTENT_ID, status: 'cancelled', errorCode });
+
+      const res = await promote(sessionApp());
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: errorCode });
+    },
+  );
+
+  it('the ordinary lane still answers 201 with the intent id whatever the intent status', async () => {
+    envMock.wispEvidenceEnabled.mockReturnValue(true);
+    createActionIntentMock.mockResolvedValueOnce({ id: INTENT_ID, status: 'cancelled', errorCode: 'no_eligible_approvers' });
+
+    const res = await promote(sessionApp(), { orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart' });
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ intentId: INTENT_ID });
+  });
+
+  it('keeps the access and site-ceiling gates', async () => {
+    envMock.wispEvidenceEnabled.mockReturnValue(true);
+
+    expect((await promote(sessionApp({ canAccessOrg: () => false }))).status).toBe(403);
+    expect((await promote(sessionApp({ allowedSiteIds: [SITE_ID] }))).status).toBe(403);
+    expect(createActionIntentMock).not.toHaveBeenCalled();
+  });
+
+  it('a request without lane is the ordinary lane: no lane in its arguments, the ordinary flag gates it (A19)', async () => {
+    envMock.wispEvidenceEnabled.mockReturnValue(true);
+    const ordinary = { orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart' };
+
+    const res = await promote(sessionApp(), ordinary);
+    expect(res.status).toBe(201);
+    expect(createActionIntentMock.mock.calls[0]![1].input).toEqual({
+      action: 'authorize_supervised_key', kind: 'triage', opKey: 'manage_services:restart', orgId: ORG_ID,
+    });
+
+    envMock.policyDecideEnabled.mockReturnValue(false);
+    const refused = await promote(sessionApp(), { ...ordinary, lane: 'ordinary' });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'policy_decide_disabled' });
+  });
+  // #12956 W03a (review B-1): the Wisp lane is requested by a person, in a
+  // session, through this route only — the same rule the acknowledgement
+  // route applies (`requireInteractiveSession`).
+  it.each([
+    ['a personal API key', { kind: 'api_key', apiKeyId: USER_ID }],
+    ['a delegated OAuth grant', { kind: 'oauth_grant', grantId: USER_ID }],
+  ])('refuses %s on the Wisp lane before anything is raised', async (_label, principal) => {
+    envMock.wispEvidenceEnabled.mockReturnValue(true);
+
+    const res = await promote(sessionApp({ principal }));
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Interactive user session required' });
+    expect(createActionIntentMock).not.toHaveBeenCalled();
+  });
+
+  it('marks its own Wisp-lane intent as the route\'s, and never an ordinary one', async () => {
+    envMock.wispEvidenceEnabled.mockReturnValue(true);
+
+    expect((await promote(sessionApp())).status).toBe(201);
+    expect(createActionIntentMock.mock.calls[0]![1]).toMatchObject({ wispPromotionRoute: true });
+
+    expect((await promote(sessionApp(), { orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart' })).status).toBe(201);
+    expect(createActionIntentMock.mock.calls[1]![1]).not.toHaveProperty('wispPromotionRoute');
+  });
+
+  it('the ordinary lane is unchanged for a principal that is not a session', async () => {
+    const res = await promote(buildApp(false, { principal: { kind: 'api_key', apiKeyId: USER_ID } }), {
+      orgId: ORG_ID, kind: 'triage', opKey: 'manage_services:restart',
+    });
+
+    expect(res.status).toBe(201);
+    expect(createActionIntentMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('POST /ai-agents/graduation/revoke — Wisp lane', () => {
+  const PROMOTION_ID = '77777777-7777-4777-8777-777777777777';
+  const wispBody = { orgId: ORG_ID, opKey: 'manage_services:restart', lane: 'wisp', promotionId: PROMOTION_ID };
+
+  function revoke(app: Hono, payload: unknown = wispBody) {
+    return app.request('/ai-agents/graduation/revoke', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  beforeEach(() => {
+    revokeWispPromotionByOperatorMock.mockReset();
+    revokeWispPromotionByOperatorMock.mockResolvedValue('revoked');
+  });
+
+  it('revokes by promotion id as the signed-in person and audits it, with both flags off (A17)', async () => {
+    envMock.policyDecideEnabled.mockReturnValue(false);
+
+    const res = await revoke(buildApp(), { ...wispBody, reason: 'Customer asked us to stop' });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ revoked: true, promotionId: PROMOTION_ID });
+    expect(revokeWispPromotionByOperatorMock).toHaveBeenCalledWith(
+      { orgId: ORG_ID, promotionId: PROMOTION_ID, reason: 'Customer asked us to stop' },
+      { userId: USER_ID },
+    );
+    expect(demoteSupervisedKeyMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        orgId: ORG_ID,
+        action: 'ai_agent.wisp_promotion.revoke',
+        resourceId: PROMOTION_ID,
+        details: { promotionId: PROMOTION_ID, opKey: 'manage_services:restart', reason: 'Customer asked us to stop' },
+        result: 'success',
+      }),
+    );
+  });
+
+  it('answers a stale id: 409 already revoked, 404 not this org\'s', async () => {
+    revokeWispPromotionByOperatorMock.mockResolvedValueOnce('already_revoked');
+    const stale = await revoke(buildApp());
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ error: 'already_revoked' });
+
+    revokeWispPromotionByOperatorMock.mockResolvedValueOnce('not_found');
+    const missing = await revoke(buildApp());
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'no_promotion' });
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('requires a promotion id, and refuses one on the ordinary lane', async () => {
+    expect((await revoke(buildApp(), { orgId: ORG_ID, opKey: 'manage_services:restart', lane: 'wisp' })).status).toBe(400);
+    expect((await revoke(buildApp(), { orgId: ORG_ID, opKey: 'manage_services:restart', promotionId: PROMOTION_ID })).status).toBe(400);
+    expect(revokeWispPromotionByOperatorMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps ai_agents:write, org access, and the org-wide site ceiling', async () => {
+    hasPermMock.mockImplementation((resource: string, action: string) => !(resource === 'ai_agents' && action === 'write'));
+    expect((await revoke(buildApp())).status).toBe(403);
+    hasPermMock.mockImplementation(() => true);
+
+    expect((await revoke(buildApp(false, { canAccessOrg: () => false }))).status).toBe(403);
+    expect((await revoke(buildApp(false, { allowedSiteIds: [SITE_ID] }))).status).toBe(403);
+    expect(revokeWispPromotionByOperatorMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a machine credential, which has no person to record', async () => {
+    const res = await revoke(buildApp(false, { principal: { kind: 'api_key', partnerServicePrincipalId: USER_ID } }));
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'person_required' });
+    expect(revokeWispPromotionByOperatorMock).not.toHaveBeenCalled();
+  });
+
+  it('the ordinary lane is unchanged: it never calls the Wisp writer', async () => {
+    selectMock.mockReturnValue(selectChain([{ agentId: AGENT_ID, state: 'promoted' }]));
+    demoteSupervisedKeyMock.mockResolvedValue({ revoked: true, orgAgentId: AGENT_ID });
+
+    const res = await revoke(buildApp(), { orgId: ORG_ID, opKey: 'manage_services:restart' });
+
+    expect(res.status).toBe(200);
+    expect(demoteSupervisedKeyMock).toHaveBeenCalledTimes(1);
+    expect(revokeWispPromotionByOperatorMock).not.toHaveBeenCalled();
+  });
+});
+
 
 // ---------------------------------------------------------------------------
 // POST /graduation/revoke — the operator-facing mirror of promote.
@@ -4807,6 +5122,47 @@ describe('GET /ai-agents', () => {
   it('reports an empty openCircuits array — never omits it — when nothing is open', async () => {
     const body = await (await buildApp().request('/ai-agents')).json();
     expect(body.data[0].openCircuits).toEqual([]);
+  });
+
+  // #12950 — which run type used the day's budget, per org, from ONE batched
+  // read pinned to the caller's org condition.
+  it("reports each agent's spend today per org and share from one read pinned to the caller orgs", async () => {
+    const spent = {
+      orgId: ORG_ID, orgName: 'Org A', totalCents: 57,
+      byShare: { verdict: 15, alert_triage: 25, assessment: 7, other: 10 },
+    };
+    loadAgentSpendTodayMock.mockResolvedValueOnce(new Map([[AGENT_ID, [spent]]]));
+    const { orgCondition } = buildOrgAccessClosures([ORG_ID]);
+
+    const res = await buildApp(false, { orgCondition }).request('/ai-agents');
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0].spendToday).toEqual([spent]);
+    expect(loadAgentSpendTodayMock).toHaveBeenCalledTimes(1);
+    const [passedCondition, passedIds] = loadAgentSpendTodayMock.mock.calls[0]! as [
+      (column: unknown) => unknown, string[],
+    ];
+    expect(passedIds).toEqual([AGENT_ID]);
+    expect(sqlParams(passedCondition(aiAgentCircuitState.orgId))).toContain(ORG_ID);
+  });
+
+  // Org-wide spend includes runs on other sites and device-less runs, which a
+  // site-restricted caller may not see (aiAgentRunSiteScope.ts). Narrowing the
+  // sum to their sites would disagree with what admission enforces, so the
+  // field is not reported to them at all ("not reported", never "nothing").
+  it('does not report spendToday to a site-restricted caller, and does not read it', async () => {
+    const res = await buildApp(false, { allowedSiteIds: [SITE_ID] }).request('/ai-agents');
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0]).not.toHaveProperty('spendToday');
+    expect(loadAgentSpendTodayMock).not.toHaveBeenCalled();
+  });
+
+  it('reports an empty spendToday array — never omits it — when nothing was spent', async () => {
+    const body = await (await buildApp().request('/ai-agents')).json();
+    expect(body.data[0].spendToday).toEqual([]);
   });
 
   it('forwards includeDisabled to the service', async () => {
@@ -5750,5 +6106,106 @@ describe('partner-owned AI agent run scope', () => {
     expect(createAgent).not.toHaveBeenCalled();
     expect(updateAgent).not.toHaveBeenCalled();
     expect(findPartnerOwnedGroupIds).toHaveBeenCalledWith([AGENT_ID]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #12951 — POST /ai-agents/runs/:runId/cancel. Gated exactly like the manual
+// trigger (ai_agents:write + MFA, the run's org and site), and only a person
+// at an interactive session may stop a run.
+// ---------------------------------------------------------------------------
+describe('POST /ai-agents/runs/:runId/cancel (#12951)', () => {
+  const PERSON = { principal: { kind: 'user_session' } };
+
+  function stop(app: Hono, runId = RUN_ID) {
+    return app.request(`/ai-agents/runs/${runId}/cancel`, { method: 'POST' });
+  }
+
+  function visibleRun(overrides: Record<string, unknown> = {}) {
+    return { id: RUN_ID, orgId: ORG_ID, agentId: AGENT_ID, status: 'running', ...overrides };
+  }
+
+  it('stops a live run and audits the person, the run and the reason', async () => {
+    selectMock.mockReturnValueOnce(selectChain([visibleRun()]));
+    stopAgentRunMock.mockResolvedValueOnce({ kind: 'stopped', from: 'running', orgId: ORG_ID, agentId: AGENT_ID });
+
+    const res = await stop(buildApp(false, PERSON));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { runId: RUN_ID, status: 'cancelled', previousStatus: 'running' } });
+    expect(stopAgentRunMock).toHaveBeenCalledWith(RUN_ID, 'stopped_by_user');
+    expect(writeRouteAuditMock).toHaveBeenCalledTimes(1);
+    expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orgId: ORG_ID,
+      action: 'ai_agent.run.stop',
+      resourceType: 'ai_agent_run',
+      resourceId: RUN_ID,
+      result: 'success',
+      details: { reason: 'stopped_by_user', previousStatus: 'running', agentId: AGENT_ID },
+    }));
+  });
+
+  it('answers 409 run_not_live for a run that already ended, and audits nothing (stopping twice is harmless)', async () => {
+    selectMock.mockReturnValueOnce(selectChain([visibleRun({ status: 'cancelled' })]));
+    stopAgentRunMock.mockResolvedValueOnce({ kind: 'not_live', status: 'cancelled' });
+
+    const res = await stop(buildApp(false, PERSON));
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Run is not live', code: 'run_not_live', status: 'cancelled' });
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('applies the org and site ceiling to the run lookup and answers 404 for a run the caller cannot see', async () => {
+    let where: unknown;
+    selectMock.mockReturnValueOnce(selectChain([], (predicate) => { where = predicate; }));
+    const { orgCondition } = buildOrgAccessClosures([ORG_ID]);
+
+    const res = await stop(buildApp(false, { ...PERSON, allowedSiteIds: [SITE_ID], orgCondition }));
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Run not found' });
+    expect(sqlParams(where)).toEqual(expect.arrayContaining([SITE_ID, ORG_ID]));
+    expect(stopAgentRunMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('requires ai_agents:write, the manual trigger\'s permission', async () => {
+    hasPermMock.mockImplementation((resource: string, action: string) => resource !== 'ai_agents' || action !== 'write');
+
+    const res = await stop(buildApp(false, PERSON));
+
+    expect(res.status).toBe(403);
+    expect(hasPermMock).toHaveBeenCalledWith('ai_agents', 'write');
+    expect(stopAgentRunMock).not.toHaveBeenCalled();
+  });
+
+  it('requires MFA, as the manual trigger does', async () => {
+    mfaOkMock.mockReturnValue(false);
+
+    const res = await stop(buildApp(false, PERSON));
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'MFA required', code: 'MFA_REQUIRED' });
+    expect(stopAgentRunMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an AI agent', { kind: 'ai_agent', agentId: AGENT_ID, runId: RUN_ID }],
+    ['an API key', { kind: 'api_key', apiKeyId: 'k1' }],
+    ['an MCP OAuth grant', { kind: 'oauth_grant', grantId: 'g1' }],
+  ])('refuses %s: only a person at an interactive session can stop a run', async (_label, principal) => {
+    const res = await stop(buildApp(false, { principal }));
+
+    expect(res.status).toBe(403);
+    expect(selectMock).not.toHaveBeenCalled();
+    expect(stopAgentRunMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-uuid run id without touching the database', async () => {
+    const res = await stop(buildApp(false, PERSON), 'not-a-uuid');
+
+    expect(res.status).toBe(404);
+    expect(selectMock).not.toHaveBeenCalled();
   });
 });

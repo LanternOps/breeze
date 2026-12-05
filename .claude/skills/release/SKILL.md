@@ -511,7 +511,7 @@ ssh root@<droplet> "cd /opt/breeze && \
   sed -i 's/^BREEZE_VERSION=.*/BREEZE_VERSION=0.X.Y/' .env && \
   sed -i '/^BREEZE_API_IMAGE_TAG=/d' .env && \
   W=\$(grep -qE '^COMPOSE_PROFILES=.*worker-split' .env && echo worker || true) && \
-  docker compose pull api web portal \$W && \
+  docker compose pull binaries-init api web portal \$W && \
   docker compose up -d binaries-init api web portal \$W && \
   docker image prune -af --filter 'until=168h' && \
   docker builder prune -af"
@@ -522,6 +522,12 @@ ssh root@<droplet> "docker logs breeze-api 2>&1 | grep -aE 'auto-migrate' | tail
 # expect "[auto-migrate] Applied N migration(s)" and the unprivileged app-user line
 # the two prune lines keep stale release images from filling the root disk (US hit 100% twice in Sept 2026)
 ```
+
+**A droplet that pins the binaries image by digest needs one more edit in the SAME command** (learned on v0.131.0). If `.env` sets `BREEZE_BINARIES_IMAGE_REF` to an `@sha256:` digest (`grep '^BREEZE_BINARIES_IMAGE_REF=' .env`; both hosted droplets do, because they serve the hosted-edition binaries with `BINARY_SOURCE=local`), bumping `BREEZE_VERSION` does not move it. `binaries-init` then re-seeds the previous release's binaries, the new API applies its migrations, refuses to start on the stale binaries volume (`[binarySync] … refuses to fall back … stale binaries volume`), and restarts in a loop while `web` and `portal` wait in `Created`. Add this line before the `BREEZE_VERSION` `sed`, with the digest of the hosted binaries image built for this release (where to read it: `internal/ops/release-infra.md`):
+```bash
+  sed -i 's|^BREEZE_BINARIES_IMAGE_REF=.*|BREEZE_BINARIES_IMAGE_REF=<hosted binaries image>@<sha256:digest>|' .env && \
+```
+After a full-release deploy, `/health` must report `binariesVersion` equal to `version`. The rollback digest is the old value in `.env.bak-pre-$NEW`. `binaries-init` is in the `pull` list so the new image is fetched before `up`, whatever pull policy the droplet's hand-copied compose file carries. (`guided-setup.sh --upgrade` rewrites this reference for self-hosters; the hand-run line here does not, which is why it is called out.)
 
 **Two droplet-local overrides the line above handles** (both added 2026-10-07):
 - **Worker split.** A droplet running the optional `worker` container (`COMPOSE_PROFILES=worker-split` in `.env`, see `apps/docs/src/content/docs/deploy/worker-split.mdx`) must roll it with the API, or it keeps running the old image's job code against the new schema. `W` adds it to the pull/up only where the profile is on.

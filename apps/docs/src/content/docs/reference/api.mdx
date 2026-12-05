@@ -87,6 +87,7 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 | `GET` | `/devices/:id/placement` | Physical placement (room, rack, rack unit, height in U). Requires `devices:read` |
 | `PUT` | `/devices/:id/placement` | Set the placement; an all-`null` body removes it. Requires `devices:write` and MFA |
 | `DELETE` | `/devices/:id/placement` | Remove the placement. Requires `devices:write` and MFA |
+| `GET` | `/devices/:id/disks/history` | Per-drive daily disk history and a forecast computed on read. Query `range` (`30d`, `90d`, `1y`, `all`; default `90d`) or `startDate` and `endDate` (`YYYY-MM-DD`, together, at most 3650 days). Requires `devices:read`. See [Disk Space Over Time](/features/disk-space-over-time/#api-reference) |
 
 `GET /devices` supports a cursor-based paging mode in addition to the legacy `page`/`limit` shape. Pass `cursor`, `sort` (`hostname` / `lastSeen` / `enrolled`), `sortDir`, `limit` (max 1000), and optional filters like `orgIds`, `siteIds`, `groupIds`, `includeDecommissioned`, and `includeTotal`. The response carries `{ devices, nextCursor, limit, total? }`; pass `nextCursor` back as `cursor` to fetch the next page. The list payload also exposes `mainAgentSilentSince` and `watchdogStatus` per device so callers can render the **Agent silent (watchdog OK)** badge described in [Agent Watchdog](/features/watchdog/).
 
@@ -967,7 +968,8 @@ Saved reports schedule via `schedule` (`daily` / `weekly` / `monthly`) plus a `c
 | `POST` | `/analytics/dashboards/:id/widgets` | Add widget |
 | `PATCH` | `/analytics/widgets/:id` | Update widget |
 | `DELETE` | `/analytics/widgets/:id` | Delete widget |
-| `GET` | `/analytics/capacity` | Capacity planning data |
+| `GET` | `/analytics/capacity` | Capacity planning data. No longer backs the Analytics **Capacity Planning** dashboard, which uses `/analytics/storage-runway` |
+| `GET` | `/analytics/storage-runway` | Drives whose stored forecast is growing, soonest to fill first. Query `withinDays` (`30`, `90`, `180`, `all`; default `90`), `orgId`, `page` (default 1), `limit` (1 to 100, default 50). Response `{ data, pagination, gatheringCount }`; each row carries `computedFor`. Requires `devices:read`. See [Disk Space Over Time](/features/disk-space-over-time/#api-reference) |
 | `GET` | `/analytics/sla` | SLA compliance overview |
 | `POST` | `/analytics/sla` | Create SLA |
 | `GET` | `/analytics/sla/:id/compliance` | SLA compliance details |

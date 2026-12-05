@@ -791,6 +791,21 @@ jobs:
         if: matrix.shard == 1
         run: pnpm --filter=@breeze/api test:rls
 
+      # S3-compatibility smoke test (#8350): Breeze's real storage services
+      # (put/get/range, presign, multipart, batch delete, conditional writes)
+      # against the RustFS that docker-compose.dev.yml ships. Same tag AND
+      # digest as that file; bump both together. The endpoint is the
+      # container's bridge IP because the backup SSRF guard refuses loopback.
+      - name: Run S3-compatibility smoke test (RustFS)
+        if: matrix.shard == 1
+        run: |
+          docker run -d --name rustfs -e RUSTFS_ACCESS_KEY=rustfsadmin -e RUSTFS_SECRET_KEY=rustfsadmin \
+            rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rustfs)
+          for _ in $(seq 1 30); do curl -fsS "http://${ip}:9000/health" >/dev/null && break; sleep 2; done
+          S3_ENDPOINT="http://${ip}:9000" S3_ACCESS_KEY=rustfsadmin S3_SECRET_KEY=rustfsadmin \
+            pnpm --filter=@breeze/api test:storage || { docker logs rustfs | tail -50; exit 1; }
+
   test-m365-graph-read-executor:
     name: Test M365 Graph Read Executor
     runs-on: ubuntu-latest
@@ -2506,6 +2521,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           set -o pipefail
+          # Refresh the package index first: the runner image's index goes
+          # stale when Ubuntu supersedes a package, and the install then
+          # fails with 404 on the old version.
+          sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends gdisk dosfstools e2fsprogs xfsprogs parted util-linux udev qemu-utils
           sudo udevadm settle || true
           cd agent
@@ -2748,11 +2767,18 @@ jobs:
       # ./internal/hpwarrantyobserve (#5511) runs its real read-only WMI script
       # under Windows PowerShell 5.1 on the (non-HP) runner: the script must
       # parse and the missing root/HP namespace must map to `absent`.
+      # ./internal/wingetenv (#12835) puts the VC++ framework on SYSTEM winget's
+      # child PATH; its Windows branch (case-insensitive `Path`, `;`, backslash
+      # globbing, the real os.Environ) only executes here.
+      # ./internal/volinfo (#13126) resolves a path's volume through
+      # GetVolumePathNameW and the system volume through the Windows directory;
+      # its windows-tagged tests run only here. Its dependencies are x/sys and
+      # gopsutil, no cgo.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./cmd/breeze-watchdog
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
@@ -2777,6 +2803,37 @@ jobs:
           $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the absent-account tests SKIPPED - the runner could not reach the never-provisioned state they assert against, so the #4587 netapi32 fix has no live coverage here" }
           if ($passes -ne 2) { throw "expected exactly 2 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # #12827: a restart the agent had scheduled survives an agent restart.
+      # ./internal/patching is not in the package list above (much of it is
+      # Windows-tagged code tested elsewhere), so this step runs only the
+      # restore tests: the restore rules, the record's write and clear paths,
+      # and the Windows trust check on the record file, run for real on a temp
+      # directory (only the agent-start ACL verification of the real ProgramData
+      # folder is injected; its fail-closed default is exercised too). The -run
+      # filter selects exactly the tests in reboot_manager_restore*_test.go and
+      # reboot_pending_windows_test.go. Every OS restart in them is a fake, and
+      # the clock and timers are injected. The tests that need unix permission
+      # bits or unix links skip by design; any other skip, or a missing Windows
+      # trust test, fails the step.
+      - name: Run Windows pending-restart restore tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/patching -run 'Restor|Record|TrustedRead|Reannounc' -count=1 -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $unixOnly = @('TestAnUnreadableRecordIsLeftAlone', 'TestARecordReachedThroughALinkIsRefusedAndNotRewritten', 'TestARecordInADirectoryOthersCanWriteIsRefused', 'TestARecordInAGroupWritableDirectoryIsRefused', 'TestTheTrustedReadNeverFollowsALink', 'TestTheTrustedReadRefusesADirectoryReachedThroughALink', 'TestRestoreRefusesARecordOthersCouldWrite', 'TestPendingRecordIsWrittenOwnerOnly')
+          $skipped = @($out | Select-String -Pattern '^\s*--- SKIP: (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+          $unexpected = @($skipped | Where-Object { $unixOnly -notcontains $_ })
+          if ($unexpected.Count -ne 0) { throw "restore tests SKIPPED on Windows: $($unexpected -join ', ')" }
+          $windows = @($out | Select-String -Pattern '^--- PASS: TestWindowsTrustedRead').Count
+          if ($windows -ne 6) { throw "expected 6 passing Windows trust tests, got $windows" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -lt 40) { throw "expected at least 40 passing restore tests, got $passes - the -run filter no longer selects them" }
 
       # The local backup store resolves every key through one root handle and
       # requires a private root. Its Windows behaviour (protected DACLs on the
@@ -3122,20 +3179,26 @@ jobs:
       # The RestoreTargetVectors tests (#12671) read the restore-target cases
       # shared with the server-side check (packages/shared/src/fixtures/
       # restore-target-root-vectors.json) with the real Windows filepath.
+      # The TrustedStateDir / LstatRegularOrMissing / AcquireFileLock tests
+      # (#13227) prove, on a real NTFS DACL, that the Hyper-V checkpoint
+      # state folder is created private, that an existing folder Everyone can
+      # write (or a junction) is refused and its DACL left untouched, and that
+      # a junction or directory at a state file's path is refused, never
+      # followed or removed.
       - name: Run Windows security-descriptor capture/apply tests (must not skip)
         working-directory: agent
         env:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          $out = go test ./internal/backup -run '^Test(FileSecurityReturnsSelfRelativeSD|FileSecurityRoundTrip|ApplySecurityRefusesMalformedDescriptor|SDPrivilegeScopesRelease|Restore_AppliesSecurityDescriptor|Restore_AppliesDirectorySecurityDescriptor|Restore_InvalidSecurityDescriptorIsQuarantined|SecurityDescriptorPrincipalsFromRealDescriptor|SecurityDescriptorLocalKnownDomains|SecurityDescriptorQuarantineOnRealRestore|SecurityDescriptorSACLOnlyUnknownDropsTheSACL|RestoreFromSnapshot_RefusesInvalidWindowsNames|RestoreFromSnapshot_AlternateRootTargetKeepsOriginals|RestoreFromSnapshot_SubfolderTargetRestores|RestoreFromSnapshot_RefusalWritesNothing|RestoreFromSnapshot_UnselectedOriginalIsProtected|RestoreFromSnapshot_RerunIntoSameFolderRestores|OriginalsGuard_RecordedFormsAtVolumeRoot|OriginalsGuard_DestinationFollowsPlacement|OriginalsGuard_UnreadablePathFailsClosed|OriginalsGuard_OrdinaryRestoresAllowedOnWindows|OriginalsGuard_EntryPlacementSkipsIsExempt|OriginalsGuard_PlacementParity|OriginalsGuard_DestinationsStayUnderTarget|OriginalsGuard_TargetSpellingParity|OriginalsGuard_DestinationOutsideTargetFailsClosed|RestoreTargetVectors_GuardReading|RestoreTargetVectors_Placement|RestoreDestinationKey_VolumeRootTargets|OverwritesOriginals_DestinationIsAnotherOriginalOnWindows|RefuseRestoreOverOriginals_VSSOriginalPath|RefuseRestoreOverOriginals_CheckFailure|AcquireHivePrivileges_ScopesRelease|AcquirePrivileges_PartialFailureReleasesEarlier)$' -v 2>&1
+          $out = go test ./internal/backup -run '^Test(FileSecurityReturnsSelfRelativeSD|FileSecurityRoundTrip|ApplySecurityRefusesMalformedDescriptor|SDPrivilegeScopesRelease|Restore_AppliesSecurityDescriptor|Restore_AppliesDirectorySecurityDescriptor|Restore_InvalidSecurityDescriptorIsQuarantined|SecurityDescriptorPrincipalsFromRealDescriptor|SecurityDescriptorLocalKnownDomains|SecurityDescriptorQuarantineOnRealRestore|SecurityDescriptorSACLOnlyUnknownDropsTheSACL|RestoreFromSnapshot_RefusesInvalidWindowsNames|RestoreFromSnapshot_AlternateRootTargetKeepsOriginals|RestoreFromSnapshot_SubfolderTargetRestores|RestoreFromSnapshot_RefusalWritesNothing|RestoreFromSnapshot_UnselectedOriginalIsProtected|RestoreFromSnapshot_RerunIntoSameFolderRestores|OriginalsGuard_RecordedFormsAtVolumeRoot|OriginalsGuard_DestinationFollowsPlacement|OriginalsGuard_UnreadablePathFailsClosed|OriginalsGuard_OrdinaryRestoresAllowedOnWindows|OriginalsGuard_EntryPlacementSkipsIsExempt|OriginalsGuard_PlacementParity|OriginalsGuard_DestinationsStayUnderTarget|OriginalsGuard_TargetSpellingParity|OriginalsGuard_DestinationOutsideTargetFailsClosed|RestoreTargetVectors_GuardReading|RestoreTargetVectors_Placement|RestoreDestinationKey_VolumeRootTargets|OverwritesOriginals_DestinationIsAnotherOriginalOnWindows|RefuseRestoreOverOriginals_VSSOriginalPath|RefuseRestoreOverOriginals_CheckFailure|AcquireHivePrivileges_ScopesRelease|AcquirePrivileges_PartialFailureReleasesEarlier|VMLock_ExcludesASecondHolder|VMLock_ReleasedWhenTheHolderExits|TrustedStateDir_CreatesAMissingFolderPrivate|TrustedStateDir_VerifiesAnExistingPrivateFolder|TrustedStateDir_RefusesAFileAtTheFolderPath|TrustedStateDir_RefusesUserWritableDirOnWindows|TrustedStateDir_RefusesAJunctionOnWindows|LstatRegularOrMissing|LstatRegularOrMissing_RefusesAJunctionOnWindows|AcquireFileLock_RefusesANonRegularFile)$' -v 2>&1
           $exit = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the security-descriptor / hive-privilege tests SKIPPED - the HiveNightmare-class fix or the hive privilege scope has no live coverage here" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-          if ($passes -ne 34) { throw "expected exactly 34 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+          if ($passes -ne 44) { throw "expected exactly 44 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # Whole-machine Windows capture path. internal/backup and
       # internal/backup/systemstate are both excluded from the bare package

@@ -63,6 +63,7 @@ const ORG_B = '00000000-0000-4000-8000-00000000000b';
 const ORG_C = '00000000-0000-4000-8000-00000000000c';
 
 const ceiling = (o: Partial<GrantCeiling> = {}): GrantCeiling => ({
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: 'g-1', revisionId: 'r-1', partnerId: 'p-1', grantorUserId: 'u-1', scopeOrgId: null, partnerWide: true,
   status: 'active', orgIds: new Set([ORG_A, ORG_B]), siteIds: null,
   permissionKeys: new Set(['devices:read', 'alerts:write', 'alerts:read']),

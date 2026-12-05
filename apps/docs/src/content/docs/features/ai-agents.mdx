@@ -201,6 +201,8 @@ The agent form's own **Permissions** section groups tools into **capabilities** 
 
 **Use recommended** adds the operations the agent's kind typically needs on top of whatever is already selected; it never clears anything.
 
+Ticking the header of a high-impact capability asks you to confirm, naming the capability and how many operations the click adds; this is a safeguard in the picker only, and the API does not ask. An agent's allowlist holds up to 1,024 entries of up to 128 characters each, enough for every operation in the catalog.
+
 Every mutating operation carries one outcome badge, for the agent's current mode:
 
 | Badge | Meaning |
@@ -268,6 +270,8 @@ Schedules are set with a five-field cron expression and a timezone — for examp
 </Aside>
 
 Findings appear on the run under **Sweep findings**, listed by check, severity, and device. Where the agent wants to act on a finding it raises an approval request rather than acting. If the fleet was too large to examine exhaustively, the run says so rather than implying it saw everything.
+
+A sweep runs once per organization, so a patch sweep across several organizations raises patch install requests in each of them. When those requests span two or more organizations, the approvals inbox shows one panel above the list that counts the requests and organizations. **Review** lists every organization, its devices and requests; one verification then approves or denies exactly that list. If the list changes after you review it, the panel asks you to **Review again**. Only patch install requests from AI agent runs are grouped this way, never critical-risk ones, and only for organizations of the partner you are signed in to. The per-organization groups below the panel still work as before.
 
 ## Weekly report
 
@@ -355,10 +359,24 @@ When admission is refused, Breeze does not create a run row, so nothing new appe
 | `resource_scope_unverifiable` | The run's device could not be checked against the agent's site, group or tag scope (database error). The run is skipped rather than allowed; retry once the platform is healthy. | Yes |
 | `no_effective_agent` | No enabled partner baseline agent of that kind exists. | No, log only |
 | `kill_switch_off` | `BREEZE_AI_AGENTS_ENABLED` is off. | No, log only |
+| `agent_daily_budget_exceeded` | The agent has spent its daily budget in this organization. Every run is refused until midnight UTC, or until the daily budget is raised. | Yes |
+| `agent_profile_daily_budget_exceeded` | One run type has spent its 40% share of the agent's daily budget in this organization. Only that type is refused until midnight UTC, or until the daily budget is raised (see below). | Yes |
 
 Only a skip that happens *after* the agent has been resolved publishes an `ai.agent.run.skipped` event. `kill_switch_off` and `no_effective_agent` are deliberately log-only: they fire on every trigger in every organization for as long as the condition holds, so publishing them would put a write on the hot alert path for a non-event. If you want to catch those two, alert on the log line rather than the event.
 
 A run that was already admitted can also stop before it starts. If the agent is disabled or its policy is revoked between admission and delivery, the run transitions to `skipped` with the reason `policy_revoked_before_start` and publishes `ai.agent.run.skipped`. Unlike the admission-time skips above, that case does leave a run record in the runs list.
+
+### Daily spend
+
+An agent's daily budget is one total per organization, counted from midnight UTC. Three run types each stop being admitted once they have spent **40%** of it in a day:
+
+- alert verdicts
+- full alert triage started by an alert: runs admitted with trigger kind `alert` on the default profile, which are the `ai_triage` automation action and AI tasks that started from an alert
+- Wisp assessments
+
+Once one of these has spent its share, only that type is refused, with `agent_profile_daily_budget_exceeded`. Scheduled sweeps and reports, anomaly runs, analysis runs, manual runs and the other two capped types keep running. If two types reach their share, at least 20% of the day is still left for everything else, the third capped type included. The shares do not reserve budget for any run type: all runs are still refused at 100% of the total. A run's cost is counted when it finishes, so runs already in progress can take a type slightly past its share.
+
+The share follows the agent's effective daily budget. Raising the budget raises each share with it. There is no separate setting for the share. **Settings → AI Agents** shows each agent's spend so far today in each organization, split by these run types.
 
 ## Durable delivery for agent triggers
 

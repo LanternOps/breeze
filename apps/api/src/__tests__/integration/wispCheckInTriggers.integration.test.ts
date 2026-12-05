@@ -123,6 +123,7 @@ async function seed() {
   const hostname = `WS-${randomUUID().slice(0, 8)}`;
   const device = { ...(await createDevice({ orgId: org.id, siteId: site.id, hostname })), hostname };
   const ceiling = {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId, revisionId, partnerId: partner.id, grantorUserId: user.id, scopeOrgId: null, partnerWide: false,
     orgIds: new Set([org.id]), siteIds: null,
     permissionKeys: new Set(['ai_sessions:use', 'devices:read', 'scripts:read', 'ai_agents:read']), toolAllowlist: null,

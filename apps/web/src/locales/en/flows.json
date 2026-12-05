@@ -602,6 +602,10 @@
         "title": "Approval on every webhook run",
         "line": "Pre-approval never applies to webhook runs, so each run waits for a person."
       },
+      "approval_not_preapprovable": {
+        "title": "Approval on every run",
+        "line": "A step in this job can't be pre-approved, so each run waits for a person."
+      },
       "command_becomes_script": {
         "title": "Command becomes a script",
         "line": "The command is saved as a library script you review before switching."

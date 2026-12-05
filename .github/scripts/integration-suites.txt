@@ -45,6 +45,7 @@ suite agent sources apps/api/src/routes/devices/watchdogLogs.ts
 suite agent sources apps/api/src/services/aiAgents/agentAuthContext.ts
 suite agent sources apps/api/src/services/aiAgents/agentCircuit.ts
 suite agent sources apps/api/src/services/aiAgents/agentService.ts
+suite agent sources apps/api/src/services/aiAgents/dailyBudgetShare.ts
 suite agent sources apps/api/src/services/aiAgents/recipients.ts
 suite agent sources apps/api/src/services/aiAgents/runService.ts
 suite agent sources apps/api/src/services/aiGuardrails.ts
@@ -187,6 +188,7 @@ suite device sources apps/api/src/routes/agents.ts
 suite device sources apps/api/src/routes/agents/enrollment.ts
 suite device sources apps/api/src/routes/agents/helpers.ts
 suite device sources apps/api/src/routes/agents/index.ts
+suite device sources apps/api/src/routes/agents/inventory.ts
 suite device sources apps/api/src/routes/alerts.ts
 suite device sources apps/api/src/routes/partnerApi/alerts.ts
 suite device sources apps/api/src/routes/partnerApi/configuration.ts
@@ -276,6 +278,12 @@ suite org sources apps/api/src/services/quoteService.ts
 suite org sources apps/api/src/services/quoteTypes.ts
 suite org sources apps/api/src/services/ticketConfigService.ts
 suite org sources apps/api/src/services/ticketService.ts
+# W03a (#12956): orgMergeWispPromotions.integration reads the survivor's promotion after a merge, takes the operation lock and the graduation lock.
+suite org sources apps/api/src/services/wisp/promotions.ts
+suite org sources apps/api/src/services/aiAgents/graduationService.ts
+suite org sources apps/api/src/services/wisp/effectIdentity.ts
+# #13033: orgMergeWispPromotions.integration opens a held fix watch on the losing org's device and merges it.
+suite org sources apps/api/src/services/aiAgents/fixWatch.ts
 
 # ── pam ──
 suite pam tests apps/api/src/__tests__/integration/pam[!a-z0-9]*
@@ -356,6 +364,9 @@ suite portal sources apps/api/src/services/ticketEvents.ts
 suite portal sources apps/api/src/routes/orgCustomerDomains.ts
 suite portal sources apps/api/src/services/ticketConfigService.ts
 suite portal sources apps/api/src/services/ticketMerge/index.ts
+suite portal sources apps/api/src/services/aiAgents/runService.ts
+suite portal sources apps/api/src/services/aiAgents/ticketHelpdeskSubscriber.ts
+suite portal sources apps/api/src/services/ticketService.ts
 
 # ── quote ──
 suite quote tests apps/api/src/__tests__/integration/quote[!a-z0-9]*
@@ -423,6 +434,12 @@ suite ticket sources apps/api/src/routes/portal/index.ts
 suite ticket sources apps/api/src/routes/portal/portalDbContext.ts
 suite ticket sources apps/api/src/routes/portal/tickets.ts
 suite ticket sources apps/api/src/services/aiAgents/agentAuthContext.ts
+suite ticket sources apps/api/src/services/aiAgents/runService.ts
+suite ticket sources apps/api/src/services/aiAgents/ticketWorkAdmission.ts
+suite ticket sources apps/api/src/services/aiAgents/ticketWorkLauncher.ts
+suite ticket sources apps/api/src/services/aiAgents/ticketWorkNotes.ts
+suite ticket sources apps/api/src/services/aiTools.ts
+suite ticket sources apps/api/src/services/aiToolsTicketing.ts
 suite ticket sources apps/api/src/services/contractHourBlockClose.ts
 suite ticket sources apps/api/src/services/contractService.ts
 suite ticket sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
@@ -469,6 +486,11 @@ suite topology sources apps/api/src/services/partnerTrust.commands.ts
 suite topology sources apps/api/src/services/reportGenerationService.ts
 
 # ── wisp ──
+suite wisp tests apps/api/src/__tests__/integration/fixWatchWispProof.integration.test.ts
+# W03b (#12956): the unattended eligibility function (its two sibling suites match the wisp glob below).
+suite wisp tests apps/api/src/__tests__/integration/unattendedEligibility.integration.test.ts
+# W03b Task 9 (#12956): wispActionReports, wispActionReportReach and wispOutcomeSurfaces are wisp suites through the wisp glob below;
+# what they import outside it (routes/approvals.ts, jobs/fixWatchWorker.ts, ...) is unowned and selects every suite.
 suite wisp tests apps/api/src/__tests__/integration/wisp[!a-z0-9]*
 suite wisp sources apps/api/src/services/wisp*
 suite wisp sources apps/api/src/routes/wisp*
@@ -476,7 +498,9 @@ suite wisp sources apps/api/src/jobs/wisp*
 # import evidence: owned by another suite and imported by a test here
 suite wisp sources apps/api/src/services/aiAgentSdk.ts
 suite wisp sources apps/api/src/services/aiAgents/agentAuthContext.ts
+suite wisp sources apps/api/src/services/aiAgents/runFinalizers.ts
 suite wisp sources apps/api/src/services/aiAgents/runIntentsForCaller.ts
+suite wisp sources apps/api/src/services/aiAgents/runLoopTypes.ts
 suite wisp sources apps/api/src/services/aiAgents/runService.ts
 suite wisp sources apps/api/src/services/aiAgents/troubleshootProfile.ts
 suite wisp sources apps/api/src/services/aiGuardrails.ts
@@ -484,3 +508,37 @@ suite wisp sources apps/api/src/services/aiTools.ts
 suite wisp sources apps/api/src/services/aiToolsArtifacts.ts
 suite wisp sources apps/api/src/services/aiToolsWisp.ts
 suite wisp sources apps/api/src/services/orgMerge.ts
+# W02 (#12956): wispDisposition.integration drives a released Wisp command end to end (agent WS, relay, policy).
+suite wisp sources apps/api/src/routes/agentWs.ts
+suite wisp sources apps/api/src/services/agentCommandRelay.ts
+suite wisp sources apps/api/src/services/aiRemoteToolsPolicy.ts
+suite wisp sources apps/api/src/services/partnerTrust.commands.ts
+# W03b (#12956): wispOneShotDelivery.integration drives the one-shot relay consumer on a second instance's shard.
+suite wisp sources apps/api/src/jobs/agentCommandRelayWorker.ts
+suite wisp sources apps/api/src/services/agentCommandOneShot.ts
+suite wisp sources apps/api/src/services/agentCommandOneShotGuard.ts
+suite wisp sources apps/api/src/services/agentCommandRelayShard.ts
+# W03b (#12956): wispUnattendedDelivery.integration reads the kill row the claim locks.
+suite wisp sources apps/api/src/services/aiKillState.ts
+# W03b (#12956): the delivery suites read the presence lease and stop a run on refusal.
+suite wisp sources apps/api/src/services/agentPresence.ts
+suite wisp sources apps/api/src/services/aiAgents/runLoop.ts
+suite wisp sources apps/api/src/services/aiAgents/runStop.ts
+# W03b (#12956): wispUnattendedRaces.integration races the claim against the act lane, the policy merge and a device reinstall.
+suite wisp sources apps/api/src/services/aiAgents/actManifest.ts
+suite wisp sources apps/api/src/services/aiAgents/actRevalidation.ts
+suite wisp sources apps/api/src/services/aiAgents/effectivePolicy.ts
+suite wisp sources apps/api/src/services/deviceInstallBoundary/index.ts
+# W02 (#12956): wispFixWatch / wispMonitoringClock drive the fix watch and the heartbeat ingest route.
+suite wisp sources apps/api/src/services/aiAgents/fixWatch.ts
+suite wisp sources apps/api/src/routes/agents/heartbeat.ts
+# W02 (#12956): wispRelease.integration reads Wisp's graduation lane after the watch's verdict.
+suite wisp sources apps/api/src/services/aiAgents/graduationService.ts
+# #13033: wispFixWatchDeviceMove.integration moves a device with a fix watch through the real move transaction.
+# W03a (#12956): wispProof.integration sends its read through the AI door and moves the device between send and record.
+suite wisp sources apps/api/src/services/aiDispatch.ts
+suite wisp sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
+# W03a (#12956): wispPromotion.integration drives the promote/revoke routes, the promotion executor and the demoter.
+suite wisp sources apps/api/src/routes/aiAgents.ts
+suite wisp sources apps/api/src/services/aiAgents/supervisedKeyDemote.ts
+suite wisp sources apps/api/src/services/aiAgents/supervisedKeyGrant.ts

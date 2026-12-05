@@ -23,9 +23,9 @@ import {
   writePortalAudit,
 } from './helpers';
 import { portalTicketReadAccess } from './ticketReadAccess';
-import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment } from '../../services/ticketService';
+import { createTicket, TicketServiceError, portalCommentMutable, editTicketComment, deleteTicketComment, announceCustomerComment } from '../../services/ticketService';
 import { listTicketFormsForOrg } from '../../services/ticketFormService';
-import { editCommentSchema, PORTAL_TICKET_COMMENT_MAX_CHARS } from '@breeze/shared';
+import { customerTicketNumber, editCommentSchema, PORTAL_TICKET_COMMENT_MAX_CHARS } from '@breeze/shared';
 import type { TicketAttachmentMeta } from '@breeze/shared';
 import { ATTACHMENT_META_COLUMNS, ticketAttachments } from '../../db/schema/ticketAttachments';
 import { AttachmentExpiredError, openBytes } from '../../services/ticketAttachmentStorage';
@@ -241,6 +241,7 @@ ticketRoutes.get('/tickets', zValidator('query', listSchema), async (c) => {
     .select({
       id: tickets.id,
       ticketNumber: tickets.ticketNumber,
+      internalNumber: tickets.internalNumber,
       subject: tickets.subject,
       status: tickets.status,
       priority: tickets.priority,
@@ -261,7 +262,8 @@ ticketRoutes.get('/tickets', zValidator('query', listSchema), async (c) => {
   const now = new Date();
   const ticketDtos = data.map((row) => ({
     id: row.id,
-    ticketNumber: row.ticketNumber,
+    // #12865: the T-number, the same one the acknowledgement and the technician use.
+    ticketNumber: customerTicketNumber(row),
     subject: row.subject,
     status: row.status,
     priority: row.priority,
@@ -321,6 +323,8 @@ ticketRoutes.post('/tickets', zValidator('json', createTicketSchema), async (c) 
         submittedBy: auth.user.id,
         submitterEmail: auth.user.email,
         submitterName: auth.user.name ?? auth.user.email,
+        // W03 (W00 C5): an authenticated portal login is a verified requester.
+        requesterVerification: 'portal_user',
       },
       { kind: 'portal_user', portalUserId: auth.user.id, name: auth.user.name ?? auth.user.email, email: auth.user.email }
     );
@@ -333,7 +337,7 @@ ticketRoutes.post('/tickets', zValidator('json', createTicketSchema), async (c) 
 
   const ticket = {
     id: created.id,
-    ticketNumber: created.ticketNumber,
+    ticketNumber: customerTicketNumber(created),
     subject: created.subject,
     description: created.description,
     status: created.status,
@@ -367,10 +371,13 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
   const auth = c.get('portalAuth');
   const { id } = c.req.valid('param');
 
+  // Explicit columns: the W03 device-link and requester-verification
+  // provenance (#4176) is staff-only and is deliberately not selected here.
   const [ticket] = await db
     .select({
       id: tickets.id,
       ticketNumber: tickets.ticketNumber,
+      internalNumber: tickets.internalNumber,
       subject: tickets.subject,
       description: tickets.description,
       status: tickets.status,
@@ -404,12 +411,12 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
   // the read-access arm grants survivors, never tombstones) answers where its
   // request went. `mergedInto` is non-null only while the user may read the
   // survivor; a soft-deleted survivor yields `survivorDeleted` and nothing of
-  // the survivor itself (Review Focus #5). The survivor is named by its
-  // requester-facing `ticketNumber`, never the staff-side `internalNumber`
-  // (#10072) — the list and the header show the same number.
+  // the survivor itself (Review Focus #5). The survivor is named by the number
+  // customers see (`customerTicketNumber`, #12865), the same one the list and
+  // the header show.
   if (ticket.mergedIntoTicketId) {
     const [survivor] = await db
-      .select({ id: tickets.id, ticketNumber: tickets.ticketNumber, deletedAt: tickets.deletedAt })
+      .select({ id: tickets.id, ticketNumber: tickets.ticketNumber, internalNumber: tickets.internalNumber, deletedAt: tickets.deletedAt })
       .from(tickets)
       .where(and(
         eq(tickets.id, ticket.mergedIntoTicketId),
@@ -420,7 +427,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
     const readable = survivor && !survivor.deletedAt;
     return c.json({
       merged: true,
-      mergedInto: readable ? { id: survivor.id, ticketNumber: survivor.ticketNumber } : null,
+      mergedInto: readable ? { id: survivor.id, ticketNumber: customerTicketNumber(survivor) } : null,
       mergedAt: ticket.mergedAt ? new Date(ticket.mergedAt).toISOString() : null,
       ...(survivor?.deletedAt ? { survivorDeleted: true } : {}),
     });
@@ -483,7 +490,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
 
   const ticketDto = {
     id: ticket.id,
-    ticketNumber: ticket.ticketNumber,
+    ticketNumber: customerTicketNumber(ticket),
     subject: ticket.subject,
     description: ticket.description,
     status: ticket.status,
@@ -600,6 +607,27 @@ ticketRoutes.post(
       });
       return c.json({ error: 'Failed to create ticket comment' }, 500);
     }
+
+    // #4176 W02: the customer's reply raises the signals an emailed reply
+    // raises — the queue event marked inbound (the notify worker never mails
+    // the requester their own text) and the ticket.commented outbox row (AI
+    // triage, webhooks, automations, flows). The outbox row is written inside
+    // this request's transaction: a failed insert aborts it, so the comment
+    // rolls back with the 500 (portalReplyEvent.integration.test.ts). The
+    // queue enqueue is not transactional and swallows its own errors; the
+    // worker does nothing with an inbound ticket.commented, so an event left
+    // for a rolled-back comment is inert. The
+    // portal insert never sets the origin columns, so the stored values are
+    // their defaults ('user', no principal); they are not added to
+    // .returning(), which is the response body.
+    await announceCustomerComment({
+      ticketId: ticket.id,
+      orgId: locked.orgId,
+      partnerId: locked.partnerId ?? null,
+      commentId: comment.id,
+      originPrincipalKind: 'user',
+      originPrincipalId: null,
+    });
 
     writePortalAudit(c, {
       orgId: auth.user.orgId,

@@ -142,7 +142,7 @@ describe('the billing path targets the billing-role contact, never the primary',
   // tab, and deleted when the field was cleared.
   it('looks the contact up by the billing role at org level — not by is_primary', async () => {
     const f = makeExec([LOCK, [BILL_ROW], [BILL_ROW]]);
-    await mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' });
+    await mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' }, 'staff');
 
     const lookup = compile(f.contactSelects()[0]!.where);
     expect(lookup.sql).toContain('"contacts"."org_id" = $1');
@@ -158,7 +158,7 @@ describe('the billing path targets the billing-role contact, never the primary',
 
   it('prefers the primary billing contact, then the current recipient (by id, then legacy email), then the oldest', async () => {
     const f = makeExec([LOCK, [BILL_ROW], [BILL_ROW]]);
-    await mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' });
+    await mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' }, 'staff');
 
     const order = f.contactSelects()[0]!.orderBy!.map((o) => compile(o));
     expect(order).toHaveLength(5);
@@ -177,7 +177,7 @@ describe('the billing path targets the billing-role contact, never the primary',
 
   it('edits the billing contact it found, and only that row', async () => {
     const f = makeExec([LOCK, [BILL_ROW], [BILL_ROW]]);
-    await mergeBillingContact(f.exec, ORG, { email: 'AP@Acme.com' });
+    await mergeBillingContact(f.exec, ORG, { email: 'AP@Acme.com' }, 'staff');
 
     expect(f.contactUpdates()).toHaveLength(1);
     const write = f.contactUpdates()[0]!;
@@ -196,7 +196,7 @@ describe('the billing path targets the billing-role contact, never the primary',
   it('creates a non-primary billing contact when nobody holds the role and a primary exists', async () => {
     // billing lookup: none; primary probe: Dana; projection read: the new row.
     const f = makeExec([LOCK, [], [{ id: DANA }], [{ name: null, email: 'ap@acme.com', phone: null }]]);
-    await mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' });
+    await mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' }, 'staff');
 
     expect(f.contactInserts()).toHaveLength(1);
     expect(f.contactInserts()[0]!.values).toMatchObject({
@@ -208,13 +208,13 @@ describe('the billing path targets the billing-role contact, never the primary',
 
   it('makes the new billing contact primary only when the org has no primary at all', async () => {
     const f = makeExec([LOCK, [], [], [{ name: null, email: 'ap@acme.com', phone: null }]]);
-    await mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' });
+    await mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' }, 'staff');
     expect(f.contactInserts()[0]!.values).toMatchObject({ roles: ['billing'], isPrimary: true });
   });
 
   it('a null email unassigns the billing role and changes nothing else — never a DELETE', async () => {
     const f = makeExec([LOCK, [BILL_ROW], []]);
-    await mergeBillingContact(f.exec, ORG, { email: null, name: null });
+    await mergeBillingContact(f.exec, ORG, { email: null, name: null }, 'staff');
 
     expect(f.deletes()).toHaveLength(0);
     expect(f.contactUpdates()).toHaveLength(1);
@@ -230,7 +230,7 @@ describe('the billing path targets the billing-role contact, never the primary',
 
   it('a null email with no billing contact writes no contact at all', async () => {
     const f = makeExec([LOCK, [], []]);
-    await mergeBillingContact(f.exec, ORG, { email: null });
+    await mergeBillingContact(f.exec, ORG, { email: null }, 'staff');
     expect(f.contactUpdates()).toHaveLength(0);
     expect(f.contactInserts()).toHaveLength(0);
     expect(f.deletes()).toHaveLength(0);
@@ -238,13 +238,13 @@ describe('the billing path targets the billing-role contact, never the primary',
 
   it('is a no-op when the patch carries no contact field', async () => {
     const f = makeExec();
-    await mergeBillingContact(f.exec, ORG, {});
+    await mergeBillingContact(f.exec, ORG, {}, 'staff');
     expect(f.log).toEqual([]);
   });
 
   it('locks the organization before touching any contact, then re-projects last', async () => {
     const f = makeExec([LOCK, [BILL_ROW], [BILL_ROW]]);
-    await mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' });
+    await mergeBillingContact(f.exec, ORG, { email: 'ap@acme.com' }, 'staff');
 
     // Parent-first, the order every billing-projection writer takes (#3911).
     expect(f.log[0]).toMatchObject({ verb: 'select', table: organizations, lockMode: 'no key update' });
@@ -255,7 +255,7 @@ describe('the billing path targets the billing-role contact, never the primary',
 describe('syncBillingContactRow (org create / PATCH whole-blob replace)', () => {
   it('replaces the billing contact\'s fields, dropping those absent from the blob', async () => {
     const f = makeExec([[BILL_ROW], [{ name: 'Accounts', email: null, phone: null }]]);
-    const projected = await syncBillingContactRow(f.exec, ORG, { name: 'Accounts' });
+    const projected = await syncBillingContactRow(f.exec, ORG, { name: 'Accounts' }, 'staff');
     expect(f.contactUpdates()[0]!.values).toMatchObject({ name: 'Accounts', email: null, phone: null });
     expect(compile(f.contactUpdates()[0]!.where).params).toEqual([BILL, ORG]);
     expect(projected).toEqual({ name: 'Accounts', email: null, phone: null });
@@ -263,7 +263,7 @@ describe('syncBillingContactRow (org create / PATCH whole-blob replace)', () => 
 
   it('an empty blob unassigns the billing role — never a DELETE', async () => {
     const f = makeExec([[BILL_ROW], []]);
-    const projected = await syncBillingContactRow(f.exec, ORG, null);
+    const projected = await syncBillingContactRow(f.exec, ORG, null, 'staff');
     expect(f.deletes()).toHaveLength(0);
     expect(Object.keys(f.contactUpdates()[0]!.values!).sort()).toEqual(['roles', 'updatedAt']);
     expect(projected).toBeNull();
@@ -271,7 +271,7 @@ describe('syncBillingContactRow (org create / PATCH whole-blob replace)', () => 
 
   it('creates nothing for a blob with no usable field', async () => {
     const f = makeExec([[], []]);
-    await syncBillingContactRow(f.exec, ORG, { name: '  ' });
+    await syncBillingContactRow(f.exec, ORG, { name: '  ' }, 'staff');
     expect(f.contactInserts()).toHaveLength(0);
     expect(f.deletes()).toHaveLength(0);
   });
@@ -309,7 +309,7 @@ describe('projectBillingContact', () => {
 describe('site contacts', () => {
   it('pins the contact to the site with the site role', async () => {
     const f = makeExec();
-    await replaceSiteContact(f.exec, ORG, SITE, { name: 'Front desk', phone: '555' });
+    await replaceSiteContact(f.exec, ORG, SITE, { name: 'Front desk', phone: '555' }, 'staff');
     expect(f.contactInserts()[0]!.values).toMatchObject({
       orgId: ORG, siteId: SITE, name: 'Front desk', phone: '555', roles: ['site'], isPrimary: true,
     });
@@ -317,14 +317,14 @@ describe('site contacts', () => {
 
   it('syncSiteContactRow does not touch the jsonb column', async () => {
     const f = makeExec();
-    await syncSiteContactRow(f.exec, ORG, SITE, { name: 'Front desk' });
+    await syncSiteContactRow(f.exec, ORG, SITE, { name: 'Front desk' }, 'staff');
     expect(f.contactInserts()).toHaveLength(1);
     expect(f.log.filter((s) => s.verb === 'update')).toHaveLength(0);
   });
 
   it('still removes a site contact whose blob is cleared entirely (site scope keeps its old contract)', async () => {
     const f = makeExec([[{ id: DANA, name: 'Front desk', email: null, phone: null, mobile: null }]]);
-    await syncSiteContactRow(f.exec, ORG, SITE, null);
+    await syncSiteContactRow(f.exec, ORG, SITE, null, 'staff');
     expect(f.deletes()).toHaveLength(1);
   });
 });

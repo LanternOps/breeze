@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/parked"
 )
 
 // #12727: a sustained ErrUnavailable answer stops crawls and watchers the way
@@ -40,6 +42,32 @@ type indexingServer struct {
 	firstEventStarted   chan struct{}
 	firstEventCancelled chan struct{}
 	once                [4]sync.Once
+
+	// #8318 D-1a: when set before the loop starts, the client notes parked
+	// refusals into it and the loop reads it; parkedRefusal makes a 403
+	// carry the parked refusal body.
+	parkedState   *parked.State
+	parkedRefusal atomic.Bool
+
+	// Set by holdFirstCompletion: the first run-1 completion report blocks
+	// until releaseFirstCompletion, so a test can land a poll while a
+	// cancelled crawl is still draining.
+	firstCompletionStarted chan struct{}
+	firstCompletionHeld    chan struct{}
+	completionOnce         sync.Once
+	releaseOnce            sync.Once
+}
+
+// holdFirstCompletion must be called before the loop starts.
+func (s *indexingServer) holdFirstCompletion() {
+	s.firstCompletionStarted = make(chan struct{})
+	s.firstCompletionHeld = make(chan struct{})
+}
+
+func (s *indexingServer) releaseFirstCompletion() {
+	if s.firstCompletionHeld != nil {
+		s.releaseOnce.Do(func() { close(s.firstCompletionHeld) })
+	}
 }
 
 func newIndexingServer(t *testing.T) *indexingServer {
@@ -65,6 +93,12 @@ func (s *indexingServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if ra, _ := s.retryAfter.Load().(string); ra != "" {
 				w.Header().Set("Retry-After", ra)
 			}
+			if status == http.StatusForbidden && s.parkedRefusal.Load() {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				_, _ = fmt.Fprintf(w, `{"error":%q}`, parked.RefusalCode)
+				return
+			}
 			w.WriteHeader(status)
 			return
 		}
@@ -81,6 +115,12 @@ func (s *indexingServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.once[0].Do(func() { close(s.firstBatchStarted) })
 		<-r.Context().Done()
 		s.once[1].Do(func() { close(s.firstBatchCancelled) })
+	case r.Method == http.MethodPost && r.URL.Path == base+"/runs/run-1/complete":
+		if s.firstCompletionHeld != nil {
+			s.completionOnce.Do(func() { close(s.firstCompletionStarted) })
+			<-s.firstCompletionHeld
+		}
+		w.WriteHeader(http.StatusAccepted)
 	case r.Method == http.MethodPost && r.URL.Path == base+"/sources/source-a/events":
 		if s.eventPosts.Add(1) == 1 {
 			s.once[2].Do(func() { close(s.firstEventStarted) })
@@ -105,8 +145,13 @@ type indexingLoop struct {
 
 func startIndexingLoop(t *testing.T, log *slog.Logger) *indexingLoop {
 	t.Helper()
+	return startIndexingLoopWithServer(t, log, newIndexingServer(t))
+}
+
+func startIndexingLoopWithServer(t *testing.T, log *slog.Logger, server *indexingServer) *indexingLoop {
+	t.Helper()
 	l := &indexingLoop{
-		server:  newIndexingServer(t),
+		server:  server,
 		clock:   &clockedLoop{},
 		audit:   &recordingAuditLogger{},
 		profile: makeLoopTestProfile(t),
@@ -117,8 +162,13 @@ func startIndexingLoop(t *testing.T, log *slog.Logger) *indexingLoop {
 	}
 	l.clock.Store(l.base.UnixNano())
 	ctx, cancel := context.WithCancel(context.Background())
+	client := newTestClient(t, l.server)
+	if server.parkedState != nil {
+		client = newParkedTestClient(t, l.server, server.parkedState)
+	}
 	done := StartLoop(ctx, Deps{
-		Client:    newTestClient(t, l.server),
+		Client:    client,
+		Parked:    server.parkedState,
 		Log:       log,
 		Audit:     l.audit,
 		Enumerate: func() []ProfileRoot { return []ProfileRoot{l.profile} },
@@ -130,6 +180,8 @@ func startIndexingLoop(t *testing.T, log *slog.Logger) *indexingLoop {
 		WatchDebounce: time.Millisecond,
 	})
 	t.Cleanup(func() {
+		// A held completion report would keep shutdown waiting on the crawl.
+		l.server.releaseFirstCompletion()
 		cancel()
 		waitLoopSignal(t, done, "loop shutdown")
 	})
@@ -276,6 +328,32 @@ func TestStartLoopRestartsIndexingAfterSustainedUnavailable(t *testing.T) {
 
 	// Normal cadence: the server's 60 s poll interval (±10%), not a back-off.
 	l.fetchAt(t, recoveredAt+67*time.Second, 5)
+}
+
+// The stopped crawl is cancelled, but it still reports its failed run before it
+// returns. A recovery poll that lands in that window must still queue the
+// crawl, so it starts as soon as the old one has drained rather than one poll
+// interval later.
+func TestStartLoopRecoveryWhileTheStoppedCrawlDrainsRestartsIt(t *testing.T) {
+	server := newIndexingServer(t)
+	server.holdFirstCompletion()
+	l := startIndexingLoopWithServer(t, nil, server)
+
+	l.server.status.Store(http.StatusServiceUnavailable)
+	l.fetchAt(t, 2*time.Minute, 2)
+	stoppedAt := 2*time.Minute + unavailableBackoffMax + time.Second
+	l.fetchAt(t, stoppedAt, 3)
+	l.assertStopped(t, "after the second consecutive refused poll")
+	waitLoopSignal(t, server.firstCompletionStarted, "stopped crawl's completion report")
+
+	l.server.status.Store(http.StatusOK)
+	l.fetchAt(t, stoppedAt+unavailableBackoffMax+time.Second, 4)
+	// The re-activation audit is written inside the recovery poll's
+	// reconcile, which finishes before the loop can see the crawl's result.
+	waitLoopCondition(t, func() bool { return l.activationCount() == 2 }, "re-activation audit after recovery")
+
+	server.releaseFirstCompletion()
+	waitLoopCondition(t, func() bool { return l.server.runStarts.Load() == 2 }, "crawl restart once the stopped crawl drained")
 }
 
 // Recovery resets both what the loop remembers about the refusal (the status

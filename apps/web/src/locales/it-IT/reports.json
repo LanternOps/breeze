@@ -41,9 +41,6 @@
           "severity": "Gravità",
           "title": "Statistiche avvisi"
         },
-        "capacity": {
-          "title": "Previsione capacità disco"
-        },
         "complianceGauge": {
           "policiesEvaluated": "{{count}} policy valutate",
           "title": "Conformità policy"
@@ -68,16 +65,6 @@
         }
       },
       "dateRangeSelectLabel": "Intervallo di date"
-    },
-    "capacityForecast": {
-      "actual": "Effettivo",
-      "critical": "Critico",
-      "criticalValue": "Critico {{value}}{{unit}}",
-      "current": "Corrente",
-      "description": "Proiezione della capacità basata sull'utilizzo recente",
-      "trend": "Trend",
-      "warnValue": "Avviso {{value}}{{unit}}",
-      "warning": "Avviso"
     },
     "chartWidget": {
       "noData": "Nessun dato disponibile"
@@ -200,6 +187,36 @@
       "noPermission": "Chiedi a un amministratore con accesso alla gestione delle organizzazioni di creare una definizione SLA.",
       "title": "Nessuna definizione SLA"
     },
+    "storageRunway": {
+      "title": "Autonomia dello spazio su disco",
+      "description": "Volumi che si prevede si riempiano, prima i più vicini",
+      "windowLabel": "Pieno entro",
+      "windowDays_one": "{{count}} giorno",
+      "windowDays_other": "{{count}} giorni",
+      "windowAll": "Tutti quelli in crescita",
+      "columns": {
+        "device": "Dispositivo",
+        "organization": "Organizzazione",
+        "volume": "Volume",
+        "used": "Usato",
+        "pace": "Ritmo",
+        "projected": "Pieno previsto"
+      },
+      "pacePerMonth": "{{pace}}/mese",
+      "dueNow": "{{date}} (scaduto)",
+      "inDays_one": "{{date}} (tra {{count}} giorno)",
+      "inDays_other": "{{date}} (tra {{count}} giorni)",
+      "asOf": "al {{date}}",
+      "estimated": "Stimato",
+      "estimatedTitle": "Questa previsione si basa in parte su una cronologia stimata: utilizzo precedente all’inizio della registrazione del disco",
+      "empty": "Nessun volume dovrebbe riempirsi in questo periodo",
+      "gathering_one": "{{count}} volume sta ancora raccogliendo la cronologia",
+      "gathering_other": "{{count}} volumi stanno ancora raccogliendo la cronologia",
+      "range": "{{from}}–{{to}} di {{total}}",
+      "previous": "Precedente",
+      "next": "Successivo",
+      "loadError": "Impossibile caricare l’autonomia dello spazio su disco."
+    },
     "tableWidget": {
       "filterPlaceholder": "Filtra",
       "noMatchingRecords": "Nessun record corrispondente"
@@ -295,6 +312,13 @@
         "run": "Genera anteprima",
         "title": "Anteprima"
       },
+      "lifecyclePreview": {
+        "title": "Anteprima",
+        "description": "Crea il report del ciclo di vita attuale, con la sezione Archiviazione, con le opzioni sopra. Viene eseguito solo su richiesta.",
+        "run": "Genera anteprima",
+        "error": "Impossibile generare l’anteprima.",
+        "empty": "Nessun computer o altra apparecchiatura corrisponde a questo report."
+      },
       "description": "Aggiorna la configurazione per \"{{name}}\".",
       "errors": {
         "fetchReport": "Impossibile recuperare il report",
@@ -341,6 +365,23 @@
         "otherEquipment": "Altre apparecchiature",
         "recommendations": "Cosa raccomandiamo",
         "replaceNow": "Sostituire ora",
+        "storage": {
+          "asOf": "Previsioni al {{date}}.",
+          "drive": "Unità {{drive}}",
+          "estimated": "Stimato",
+          "estimatedNote": "Stimato: basato in parte su misurazioni dell’unità di sistema precedenti all’inizio della cronologia giornaliera del disco.",
+          "full": "Piena {{when}}",
+          "gathering": "Raccolta della cronologia in corso",
+          "growth": "Crescita {{pace}}",
+          "inUse": "{{used}} di {{total}} in uso",
+          "more_one": "e {{count}} altra.",
+          "more_other": "e altre {{count}}.",
+          "notAvailable": "Le previsioni di archiviazione non sono ancora disponibili. Ogni unità richiede circa tre settimane di cronologia giornaliera.",
+          "nothingProjected": "Nessuna unità dovrebbe riempirsi entro 180 giorni.",
+          "title": "Archiviazione",
+          "within180": "Piene previste tra 91 e 180 giorni",
+          "within90": "Piene previste entro 90 giorni"
+        },
         "unknownAge": "Età sconosciuta"
       },
       "backupStatus": {

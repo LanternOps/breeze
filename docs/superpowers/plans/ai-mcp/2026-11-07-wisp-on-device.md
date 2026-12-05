@@ -95,6 +95,19 @@ tracking_issue: LanternOps/breeze#11314
 
 ## Wave W01: Identity and foundations
 
+> **Amended 2026-12-04.** Tasks 3, 4 and 5 are built ahead of this feature by the Breeze Assist first-class plan (`docs/superpowers/plans/helper/2026-12-04-breeze-assist-first-class.md`, Tasks 16–20). When this wave starts, do not build them from the text below; build only what is left for this feature.
+>
+> What that plan builds, and where it differs from the text below:
+> - `helper_principal_tokens`, the `brz_p_` prefix, `mintPrincipalToken`, `revokePrincipalTokens`, `lookupLivePrincipalToken`, the `helper_principal_token` IPC message and the `helperPrincipal` context variable. The names are kept.
+> - The owner key is durable: `win:<SID>`, `mac:<GeneratedUID>`, `lin:<uid>:<account epoch>`. The Windows session id binds a credential, not ownership. `principal_kind` is `windows_sid | macos_guid | linux_uid`.
+> - Mint and revoke are agent-authenticated HTTPS routes (`POST /agents/:id/assist-credentials`), not WebSocket frames.
+> - Every helper chat route is bound to the owner on any device that can mint, in every assistant mode, through `requireAssistPrincipal`.
+>
+> What stays with this feature:
+> - `portal_user_id` and `portal_auth_epoch` on the token row (Task 17), and the `generation` column if it is still wanted.
+> - `requireHelperPrincipalWhenWisp` (the Wisp-mode check) and `revalidateDeviceDoorAuthority` (Task 5).
+> - Task 19's Tickets tab becomes an upgrade of the Requests tab that plan builds; Task 18's `device_door_tickets` link is replaced by `assist_requests`. Re-plan both against the code when W03 starts.
+
 ### Task 1: Device-door policy fields, validator and resolver
 
 **Files:**
@@ -149,6 +162,8 @@ tracking_issue: LanternOps/breeze#11314
 
 ### Task 3: Per-principal helper token table and service
 
+> **Built elsewhere.** See the note at the top of this wave. The text below is kept for reference.
+
 **Files:**
 - Create:
   - `apps/api/migrations/<next>-helper-principal-tokens.sql`
@@ -187,6 +202,8 @@ tracking_issue: LanternOps/breeze#11314
 
 ### Task 4: Agent requests principal tokens for verified Assist sessions
 
+> **Built elsewhere.** See the note at the top of this wave. The text below is kept for reference.
+
 **Files:**
 - Modify:
   - `agent/internal/ipc/message.go` (new types)
@@ -218,6 +235,8 @@ tracking_issue: LanternOps/breeze#11314
 - [ ] **Commit:** `feat(agent): attested per-principal helper tokens (W01)`.
 
 ### Task 5: Principal auth and binding on every helper chat endpoint
+
+> **Built elsewhere.** See the note at the top of this wave. The text below is kept for reference.
 
 **Files:**
 - Create: `apps/api/src/middleware/helperPrincipalAuth.ts` (+ `.test.ts`)

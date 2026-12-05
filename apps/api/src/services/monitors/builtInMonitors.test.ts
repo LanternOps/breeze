@@ -25,6 +25,14 @@ describe('version 5 time and historical hardware defaults', () => {
   ];
   const imageKeys = ['container_image_out_of_date'];
 
+  // #13090: an upgrade must raise no disk runway alert. The kind is only ever
+  // configured by a technician; the version is unchanged so no install
+  // re-provisions anything for it.
+  it('disk_runway is opt-in: no built-in default uses it and the version does not move', () => {
+    expect(BUILT_IN_MONITOR_DEFAULTS.map((d) => d.kind)).not.toContain('disk_runway');
+    expect(BUILT_IN_MONITORS_VERSION).toBe(6);
+  });
+
   it('has thirteen valid defaults with preserved version gates', () => {
     expect(BUILT_IN_MONITORS_VERSION).toBe(6);
     expect(BUILT_IN_MONITOR_DEFAULTS).toHaveLength(13);

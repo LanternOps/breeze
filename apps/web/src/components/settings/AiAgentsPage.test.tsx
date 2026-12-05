@@ -2105,3 +2105,117 @@ describe('AiAgentsPage report links (#10135)', () => {
     expect(triageRow.queryByTestId('ai-agents-kind-link-designer')).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// #12950 — which run type used the day's budget. The list route reports each
+// agent's spend today per org, split by the three capped shares; the card says
+// it so a refused run can be explained.
+// ---------------------------------------------------------------------------
+describe('AiAgentsPage — spend today (#12950)', () => {
+  const SPENT_A = {
+    orgId: 'org-1', orgName: 'Acme', totalCents: 57,
+    byShare: { verdict: 15, alert_triage: 25, assessment: 7, other: 10 },
+  };
+  const SPENT_B = {
+    orgId: 'org-2', orgName: 'Globex', totalCents: 30,
+    byShare: { verdict: 0, alert_triage: 0, assessment: 0, other: 30 },
+  };
+
+  it("shows each org's spend today split by run type, with the share rule", async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [SPENT_A] }]);
+    render(<AiAgentsPage />);
+
+    const line = await screen.findByTestId('ai-agent-spend-today-a1-org-1');
+    expect(line).toHaveTextContent('Acme');
+    expect(line).toHaveTextContent('$0.57');
+    expect(line).toHaveTextContent('alert verdicts $0.15');
+    expect(line).toHaveTextContent('alert triage $0.25');
+    expect(line).toHaveTextContent('Wisp assessments $0.07');
+    expect(line).toHaveTextContent('other runs $0.10');
+    expect(screen.getByTestId('ai-agent-spend-today-a1')).toHaveTextContent('40%');
+  });
+
+  it('says only the total when no capped run type spent anything', async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [SPENT_B] }]);
+    render(<AiAgentsPage />);
+
+    const line = await screen.findByTestId('ai-agent-spend-today-a1-org-2');
+    expect(line).toHaveTextContent('Globex');
+    expect(line).toHaveTextContent('$0.30');
+    expect(line).not.toHaveTextContent('alert verdicts');
+    expect(screen.getByTestId('ai-agent-spend-today-a1')).not.toHaveTextContent('40%');
+  });
+
+  it('shows nothing when nothing was spent, or the server did not report it', async () => {
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [] }, { ...ORG_AGENT }]);
+    render(<AiAgentsPage />);
+
+    await screen.findByTestId('ai-agent-row-a1');
+    expect(screen.queryByTestId(/^ai-agent-spend-today-/)).toBeNull();
+  });
+
+  it('narrows to the selected org when one is selected', async () => {
+    orgState.current = { ...orgState.current, currentOrgId: 'org-2', allOrgs: false };
+    mockEndpoints([{ ...PARTNER_AGENT, spendToday: [SPENT_A, SPENT_B] }]);
+    render(<AiAgentsPage />);
+
+    expect(await screen.findByTestId('ai-agent-spend-today-a1-org-2')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-agent-spend-today-a1-org-1')).toBeNull();
+  });
+});
+
+// #13237 W1.6 — the high-impact header confirmation opens inside the editor
+// drawer, which owns Escape (AiAgentsPage.tsx). Escape must close the
+// confirmation only; the drawer closes on the next Escape.
+describe('AiAgentsPage — high-impact confirmation inside the editor drawer (#13237)', () => {
+  const op = (key: string, action: string, readOnly = false) => ({
+    key,
+    action,
+    tier: readOnly ? 1 : 3,
+    readOnly,
+    policyDecidable: false,
+    actEligible: false,
+    actRequiresAuthorizedScripts: false,
+  });
+  const TOOL_CATALOG = {
+    capabilities: [
+      { id: 'services_startup', tone: 'high' as const },
+      { id: 'scripts_commands', tone: 'standard' as const },
+    ],
+    tools: [
+      {
+        name: 'manage_services',
+        capability: 'services_startup',
+        tier: 3,
+        readOnly: false,
+        operations: [op('manage_services:list', 'list', true), op('manage_services:restart', 'restart'), op('manage_services:stop', 'stop')],
+      },
+    ],
+    presets: { triage: ['manage_services:restart'], patch: [], helpdesk: [], designer: [], research: [], troubleshoot: [] },
+    unreachableTools: [],
+  };
+
+  it('Escape closes the confirmation and leaves the drawer open; a second Escape closes the drawer', async () => {
+    mockEndpoints([PARTNER_AGENT]);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      url === '/ai/agents/tool-catalog' ? Promise.resolve(json({ data: TOOL_CATALOG })) : base(url, init));
+    render(<AiAgentsPage />);
+
+    await waitFor(() => screen.getByTestId('ai-agent-edit-a1'));
+    fireEvent.click(screen.getByTestId('ai-agent-edit-a1'));
+
+    const highCap = TOOL_CATALOG.capabilities.find((c) => c.tone === 'high')!.id;
+    const headerBox = (await screen.findByTestId(`capability-checkbox-${highCap}`)) as HTMLInputElement;
+    fireEvent.click(headerBox);
+    const confirmation = await screen.findByTestId('capability-high-impact-confirm');
+
+    fireEvent.keyDown(confirmation, { key: 'Escape' });
+    expect(screen.queryByTestId('capability-high-impact-confirm')).toBeNull();
+    expect(screen.getByTestId('ai-agent-editor-drawer')).toBeInTheDocument();
+    expect((screen.getByTestId(`capability-checkbox-${highCap}`) as HTMLInputElement).checked).toBe(false);
+
+    fireEvent.keyDown(screen.getByTestId('ai-agent-editor-drawer'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('ai-agent-editor-drawer')).toBeNull());
+  });
+});

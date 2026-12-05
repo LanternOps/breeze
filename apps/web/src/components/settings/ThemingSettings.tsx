@@ -14,6 +14,7 @@ import {
   readResolvedLocalePreference,
   readResolvedTimeFormatPreference,
   readThemePreference,
+  readTimeFormatPreference,
   subscribeDensity,
   subscribeFont,
   subscribeLocale,
@@ -71,13 +72,23 @@ const localeOptions = [
 type AppearancePreferences = Required<Pick<UserPreferences, 'theme' | 'density' | 'font' | 'timeFormat' | 'locale'>>;
 
 function resolveAppearance(preferences?: UserPreferences | null): AppearancePreferences {
+  const locale = normalizeLocale(preferences?.locale) ?? readResolvedLocalePreference();
   return {
     theme: normalizeTheme(preferences?.theme) ?? readThemePreference(),
     density: normalizeDensity(preferences?.density) ?? readDensity(),
     font: normalizeFont(preferences?.font) ?? readFontPreference(),
-    timeFormat: normalizeTimeFormat(preferences?.timeFormat) ?? readResolvedTimeFormatPreference(),
-    locale: normalizeLocale(preferences?.locale) ?? readResolvedLocalePreference(),
+    timeFormat: normalizeTimeFormat(preferences?.timeFormat) ?? readResolvedTimeFormatPreference(locale),
+    locale,
   };
+}
+
+/**
+ * The 12h/24h value the user actually chose, or undefined. The button shown
+ * as selected may only be the automatic default for the language; saving that
+ * would turn it into a choice and pin it when the language changes (#12619).
+ */
+function chosenTimeFormat(preferences?: UserPreferences | null): TimeFormatPreference | undefined {
+  return readTimeFormatPreference() ?? normalizeTimeFormat(preferences?.timeFormat);
 }
 
 type ThemingSettingsProps = {
@@ -90,7 +101,9 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
   const [themePreference, setThemePreference] = useState<ThemePreference>('system');
   const [densityPreference, setDensityPreference] = useState<Density>('comfortable');
   const [fontPreference, setFontPreference] = useState<FontPreference>('breeze');
-  const [timeFormatPreference, setTimeFormatPreference] = useState<TimeFormatPreference>(readResolvedTimeFormatPreference);
+  const [timeFormatPreference, setTimeFormatPreference] = useState<TimeFormatPreference>(
+    () => readResolvedTimeFormatPreference(readResolvedLocalePreference())
+  );
   const [localePreference, setLocalePreference] = useState<LocalePreference>(readResolvedLocalePreference);
   const [appearanceError, setAppearanceError] = useState<string | undefined>();
   const [appearanceSuccess, setAppearanceSuccess] = useState<string | undefined>();
@@ -128,13 +141,21 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
   const handleAppearanceChange = async (
     patch: Partial<AppearancePreferences>
   ) => {
+    const locale = patch.locale ?? localePreference;
+    const timeFormatChoice = patch.timeFormat ?? chosenTimeFormat(preferences);
     const next: AppearancePreferences = {
       theme: patch.theme ?? themePreference,
       density: patch.density ?? densityPreference,
       font: patch.font ?? fontPreference,
-      timeFormat: patch.timeFormat ?? timeFormatPreference,
-      locale: patch.locale ?? localePreference,
+      timeFormat: timeFormatChoice ?? readResolvedTimeFormatPreference(locale),
+      locale,
     };
+    // Persist the time format only when the user chose one; `next.timeFormat`
+    // may be the language's automatic default.
+    const { timeFormat: _shownTimeFormat, ...otherPreferences } = next;
+    const toSave: UserPreferences = timeFormatChoice
+      ? { ...otherPreferences, timeFormat: timeFormatChoice }
+      : otherPreferences;
 
     setThemePreference(next.theme);
     setDensityPreference(next.density);
@@ -143,11 +164,11 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
     setLocalePreference(next.locale);
     setAppearanceError(undefined);
     setAppearanceSuccess(undefined);
-    applyAppearancePreferences(next);
+    applyAppearancePreferences(toSave);
 
     try {
       setIsSavingAppearance(true);
-      const saved = await saveUserPreferences(next, 'Failed to save theming preferences');
+      const saved = await saveUserPreferences(toSave, 'Failed to save theming preferences');
       const resolved = resolveAppearance(saved);
       setThemePreference(resolved.theme);
       setDensityPreference(resolved.density);

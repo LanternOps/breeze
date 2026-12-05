@@ -1,5 +1,5 @@
 // Sourced from the shared Zod enums so the UI can't drift from the validators.
-import type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType } from '@breeze/shared';
+import type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType, DeviceLinkSource, RequesterVerification, ContactCreatedVia } from '@breeze/shared';
 export type { TicketStatus, TicketPriority, TicketAttachmentMeta, TicketType };
 
 export interface TicketSummary {
@@ -90,12 +90,21 @@ export interface TicketDetail extends TicketSummary {
   requesterContactId?: string | null;
   submitterName: string | null;
   submitterEmail: string | null;
+  // How the device and requester were chosen (absent on older APIs).
+  deviceLinkSource?: DeviceLinkSource | null;
+  deviceLinkConfirmedBy?: string | null;
+  deviceLinkConfirmedAt?: string | null;
+  deviceLinkConfirmedByName?: string | null;
+  requesterVerification?: RequesterVerification | null;
+  // null when the ticket has no requester contact.
+  requesterContactTrust?: { createdVia: ContactCreatedVia; confirmed: boolean } | null;
   pendingReason: string | null;
   resolutionNote: string | null;
   // Stamped by the API on resolve/close, cleared on reopen. The detail endpoint
   // returns the full ticket row, so this is always present (unlike the list).
   resolvedAt: string | null;
-  // Legacy display number; the UI prefers internalNumber (see ticketDisplayNumber).
+  // The 10-character code. Customers see internalNumber (#12865); this is their
+  // fallback and the display fallback when internalNumber is absent (see ticketDisplayNumber).
   ticketNumber?: string | null;
   // #8972: who merged this tombstone (null once that user is deleted).
   mergedByUserId?: string | null;

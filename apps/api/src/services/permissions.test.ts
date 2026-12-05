@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 // getUserPermissions resolves a user's role per-axis on a cache miss, escalating to a
 // fresh SYSTEM RLS context only for the axis the ambient context can't see: it
@@ -548,6 +548,59 @@ describe('permissions service', () => {
       await getUserPermissions('user-hidden-role', { orgId: 'org-123' }, { bypassCache: true });
 
       expect(mockGrantReadRoleIds).toHaveBeenCalledWith(['role-hidden']);
+    });
+  });
+
+  describe('getUserPermissions bypassCache reads no cache metadata (#12956 W03b, B6)', () => {
+    afterEach(() => {
+      // Reads a case did not consume must not leak into the next case.
+      vi.mocked(db.select).mockReset();
+      vi.mocked(getRedis).mockReset();
+      vi.mocked(getRedis).mockReturnValue(null);
+    });
+
+    function mockOrgMemberReads() {
+      vi.mocked(db.select)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([{ roleId: 'role-reader', siteIds: null }])
+            })
+          })
+        } as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockResolvedValue([{ resource: 'devices', action: 'execute' }])
+            })
+          })
+        } as any);
+    }
+
+    it('a Redis version read that never answers does not delay the uncached answer from the database', async () => {
+      const redis = { mget: vi.fn(() => new Promise<never>(() => {})), incr: vi.fn() };
+      vi.mocked(getRedis).mockReturnValue(redis as any);
+      mockOrgMemberReads();
+
+      const answer = await Promise.race([
+        getUserPermissions('user-bypass', { orgId: 'org-123' }, { bypassCache: true }),
+        new Promise<'still waiting'>((resolve) => setTimeout(() => resolve('still waiting'), 200)),
+      ]);
+
+      expect(answer).not.toBe('still waiting');
+      expect((answer as UserPermissions).permissions).toEqual([{ resource: 'devices', action: 'execute' }]);
+      expect(redis.mget).not.toHaveBeenCalled();
+    });
+
+    it('a Redis client that throws is never reached on the uncached path', async () => {
+      vi.mocked(getRedis).mockClear();
+      vi.mocked(getRedis).mockImplementation(() => { throw new Error('redis unavailable'); });
+      mockOrgMemberReads();
+
+      const perms = await getUserPermissions('user-bypass-throw', { orgId: 'org-123' }, { bypassCache: true });
+
+      expect(perms?.permissions).toEqual([{ resource: 'devices', action: 'execute' }]);
+      expect(getRedis).not.toHaveBeenCalled();
     });
   });
 

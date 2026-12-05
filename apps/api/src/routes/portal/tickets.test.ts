@@ -32,11 +32,12 @@ const { lockTicketForWriteMock } = vi.hoisted(() => ({
 }));
 vi.mock('../../services/ticketRowLock', () => ({ lockTicketForWrite: lockTicketForWriteMock, lockTicketsForWrite: vi.fn(async () => []) }));
 
-const { createTicketMock, portalCommentMutableMock, editTicketCommentMock, deleteTicketCommentMock } = vi.hoisted(() => ({
+const { createTicketMock, portalCommentMutableMock, editTicketCommentMock, deleteTicketCommentMock, announceCustomerCommentMock } = vi.hoisted(() => ({
   createTicketMock: vi.fn(),
   portalCommentMutableMock: vi.fn(),
   editTicketCommentMock: vi.fn(),
   deleteTicketCommentMock: vi.fn(),
+  announceCustomerCommentMock: vi.fn(),
 }));
 
 vi.mock('../../services/ticketService', () => ({
@@ -44,6 +45,7 @@ vi.mock('../../services/ticketService', () => ({
   portalCommentMutable: portalCommentMutableMock,
   editTicketComment: editTicketCommentMock,
   deleteTicketComment: deleteTicketCommentMock,
+  announceCustomerComment: announceCustomerCommentMock,
   TicketServiceError: class TicketServiceError extends Error {
     status: number;
     constructor(message: string, status = 400) {
@@ -693,6 +695,8 @@ describe('POST /tickets — delegates to createTicket', () => {
         submittedBy: PORTAL_USER.id,
         submitterEmail: PORTAL_USER.email,
         submitterName: PORTAL_USER.name,
+        // W03: a portal login is a verified requester.
+        requesterVerification: 'portal_user',
       }),
       expect.objectContaining({ kind: 'portal_user', portalUserId: PORTAL_USER.id })
     );
@@ -728,7 +732,8 @@ describe('POST /tickets — delegates to createTicket', () => {
     expect(body).toHaveProperty('ticket');
     expect(body.ticket).toMatchObject({
       id: CREATED_TICKET.id,
-      ticketNumber: CREATED_TICKET.ticketNumber,
+      // #12865: the customer-facing number is the T-number.
+      ticketNumber: CREATED_TICKET.internalNumber,
       subject: CREATED_TICKET.subject,
       description: CREATED_TICKET.description,
       status: CREATED_TICKET.status,
@@ -972,6 +977,102 @@ describe('POST /tickets/:id/comments', () => {
     });
 
     expect(res.status).toBe(404);
+    expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+  });
+
+  // #4176 W02: a customer's portal reply raises the same inbound event and
+  // ticket.commented outbox row as an emailed reply (AI triage, webhooks,
+  // automations and flows see it; the requester is never mailed their own text).
+  describe('announces the reply as an inbound customer comment (#4176 W02)', () => {
+    const post = (content = 'Still happening') => app.request(`/tickets/${TICKET_ID}/comments`, {
+      method: 'POST',
+      headers: portalJsonHeaders,
+      body: JSON.stringify({ content }),
+    });
+
+    it('announces the new comment once, on the locked ticket', async () => {
+      const res = await post();
+      expect(res.status).toBe(201);
+      expect(announceCustomerCommentMock).toHaveBeenCalledTimes(1);
+      expect(announceCustomerCommentMock).toHaveBeenCalledWith({
+        ticketId: TICKET_ID,
+        orgId: 'o-1',
+        partnerId: 'p-1',
+        commentId: COMMENT_FIXTURE.id,
+        originPrincipalKind: 'user',
+        originPrincipalId: null,
+      });
+    });
+
+    it('takes the org and partner from the locked row', async () => {
+      lockTicketForWriteMock.mockResolvedValueOnce({
+        id: TICKET_ID, orgId: 'o-1', partnerId: null, status: 'open', deletedAt: null, workKind: 'support',
+      } as never);
+      const res = await post();
+      expect(res.status).toBe(201);
+      expect(announceCustomerCommentMock).toHaveBeenCalledWith(expect.objectContaining({ orgId: 'o-1', partnerId: null }));
+    });
+
+    it('announces nothing when the locked ticket is soft-deleted (404)', async () => {
+      lockTicketForWriteMock.mockResolvedValueOnce({
+        id: TICKET_ID, orgId: 'o-1', partnerId: 'p-1', status: 'open', deletedAt: new Date(), workKind: 'support',
+      });
+      const res = await post('x');
+      expect(res.status).toBe(404);
+      expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing when the locked ticket left the portal user\'s org (404)', async () => {
+      lockTicketForWriteMock.mockResolvedValueOnce({
+        id: TICKET_ID, orgId: 'o-2', partnerId: 'p-1', status: 'open', deletedAt: null, workKind: 'support',
+      });
+      const res = await post('x');
+      expect(res.status).toBe(404);
+      expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing on a merged tombstone (409 TICKET_MERGED)', async () => {
+      lockTicketForWriteMock.mockResolvedValueOnce({
+        id: TICKET_ID, orgId: 'o-1', partnerId: 'p-1', status: 'open', deletedAt: null, workKind: 'support',
+        mergedIntoTicketId: 'dddddddd-1111-4222-8333-444455556666',
+      } as never);
+      const res = await post('x');
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TICKET_MERGED' });
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing when the CSRF check refuses the post (403)', async () => {
+      vi.mocked(validatePortalCookieCsrfRequest).mockReturnValueOnce('CSRF validation failed');
+      const res = await post('x');
+      expect(res.status).toBe(403);
+      expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing when the insert returns no row (500)', async () => {
+      vi.mocked(db.insert).mockImplementationOnce(() => ({
+        values: vi.fn(() => ({ returning: vi.fn(() => Promise.resolve([])) })),
+      }) as never);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const res = await post('x');
+        expect(res.status).toBe(500);
+      } finally {
+        errorSpy.mockRestore();
+      }
+      expect(announceCustomerCommentMock).not.toHaveBeenCalled();
+    });
+
+    // The announce runs inside the portal request transaction: a failed outbox
+    // insert must fail the request (and so roll the comment back), never answer
+    // 201 for a reply nobody downstream will see.
+    it('a failed announce fails the request instead of answering 201', async () => {
+      announceCustomerCommentMock.mockRejectedValueOnce(new Error('outbox insert failed'));
+      const res = await post();
+      expect(res.status).toBe(500);
+      expect(writePortalAudit).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -1867,11 +1968,11 @@ describe('portal ticketType is read-only (#8596)', () => {
   });
 });
 
-// ── Merged tombstone names the survivor by its portal number (#10072) ────────
-// `internal_number` (T-YYYY-NNNN) is the staff-side reference; every other
-// portal surface shows the requester-facing `ticket_number`. The survivor
-// select's mock returns exactly the projection's own keys (as Postgres would),
-// so a projection that still asked for internalNumber would carry it out.
+// ── Merged tombstone names the survivor by its customer number (#10072, #12865)
+// The survivor is named by the same number every other portal surface shows:
+// the T-number (`customerTicketNumber`). The survivor select's mock returns
+// exactly the projection's own keys (as Postgres would), so a projection that
+// forgot internalNumber would ship the 10-character code instead.
 describe('GET /tickets/:id — merged tombstone (#10072)', () => {
   const SURVIVOR_ID = '9a9a9a9a-1111-4222-8333-444455556666';
   const SURVIVOR_DB_ROW: Record<string, unknown> = {
@@ -1911,21 +2012,18 @@ describe('GET /tickets/:id — merged tombstone (#10072)', () => {
     vi.clearAllMocks();
   });
 
-  it('returns the survivor\'s portal ticketNumber, never its internal staff number', async () => {
+  it('returns the survivor\'s customer number (its T-number), one number only', async () => {
     mockMergedDetail(SURVIVOR_DB_ROW);
     const res = await buildApp().request(`/tickets/${TICKET_ID}`, { headers: { Authorization: 'Bearer portal-token' } });
 
     expect(res.status).toBe(200);
-    const survivorProjection = dbSelectMock.mock.calls[1]![0] as Record<string, unknown>;
-    expect(survivorProjection).toHaveProperty('ticketNumber');
-    expect(survivorProjection).not.toHaveProperty('internalNumber');
     const body = await res.json();
     expect(body).toEqual({
       merged: true,
-      mergedInto: { id: SURVIVOR_ID, ticketNumber: 'HD0XTUGGVV' },
+      mergedInto: { id: SURVIVOR_ID, ticketNumber: 'T-2026-0009' },
       mergedAt: '2026-10-20T12:00:00.000Z',
     });
-    expect(JSON.stringify(body)).not.toContain('T-2026-0009');
+    expect(JSON.stringify(body)).not.toContain('HD0XTUGGVV');
   });
 
   it('sends nothing of a soft-deleted survivor, its numbers included', async () => {
@@ -2124,5 +2222,129 @@ describe('GET /tickets — SLA status from stored deadlines, status only (#8973)
     for (const key of ['responseDueAt', 'resolutionDueAt', 'responseWarnAt', 'resolutionWarnAt']) {
       expect(shipped).not.toContain(key);
     }
+  });
+});
+
+// ── Customers see the T-number (#12865) ──────────────────────────────────────
+// Every portal ticket surface shows `customerTicketNumber`: internal_number
+// (T-2026-0003), falling back to ticket_number when it is null. Each mock row
+// carries exactly the projection's own keys (as Postgres would), so a route
+// that forgot to SELECT internal_number would still ship the 10-character code.
+describe('portal ticket number is the T-number (#12865)', () => {
+  const projected = (projection: Record<string, unknown>, row: Record<string, unknown>) =>
+    Object.fromEntries(Object.keys(projection).map((k) => [k, row[k]]));
+  const WITH_T = { ...TICKET_ROW, ticketNumber: 'KQ04YOHZ-N', internalNumber: 'T-2026-0003', statusName: 'New', ticketType: 'incident' };
+  const LEGACY = { ...WITH_T, id: '3f2f1d8e-1111-4222-8333-444455550000', ticketNumber: 'LEGACY0001', internalNumber: null };
+
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  function mockList(rows: Array<Record<string, unknown>>) {
+    dbSelectMock.mockImplementation((projection: Record<string, unknown>) => ({
+      from: vi.fn(() => ({
+        where: vi.fn(() => Promise.resolve([{ count: rows.length }])),
+        leftJoin: vi.fn(() => ({
+          where: vi.fn(() => ({
+            orderBy: vi.fn(() => ({ limit: vi.fn(() => ({ offset: vi.fn(() => Promise.resolve(rows.map((r) => projected(projection, r)))) })) })),
+          })),
+        })),
+      })),
+    }));
+  }
+
+  it('GET /tickets lists the T-number, and the 10-character code only for a ticket without one', async () => {
+    mockList([WITH_T, LEGACY]);
+    const res = await buildApp().request('/tickets', { headers: { Authorization: 'Bearer portal-token' } });
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: Array<Record<string, unknown>> };
+    expect(body.data.map((t) => t.ticketNumber)).toEqual(['T-2026-0003', 'LEGACY0001']);
+    // One number per ticket: the code is not shipped beside the T-number.
+    expect(JSON.stringify(body)).not.toContain('KQ04YOHZ-N');
+    expect(body.data[0]).not.toHaveProperty('internalNumber');
+  });
+
+  function mockDetail(row: Record<string, unknown>) {
+    let call = 0;
+    dbSelectMock.mockImplementation((projection: Record<string, unknown>) => {
+      call++;
+      if (call === 1) {
+        return { from: vi.fn(() => ({ leftJoin: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve([projected(projection, row)])) })) })) })) };
+      }
+      if (call === 2) {
+        return { from: vi.fn(() => ({ where: vi.fn(() => ({ orderBy: vi.fn(() => Promise.resolve([])) })) })) };
+      }
+      return { from: vi.fn(() => ({ where: vi.fn(() => Promise.resolve([])) })) };
+    });
+  }
+
+  it('GET /tickets/:id shows the T-number on the ticket page', async () => {
+    mockDetail(WITH_T);
+    const res = await buildApp().request(`/tickets/${TICKET_ID}`, { headers: { Authorization: 'Bearer portal-token' } });
+    expect(res.status).toBe(200);
+    const body = await res.json() as { ticket: Record<string, unknown> };
+    expect(body.ticket.ticketNumber).toBe('T-2026-0003');
+    expect(body.ticket).not.toHaveProperty('internalNumber');
+    expect(JSON.stringify(body)).not.toContain('KQ04YOHZ-N');
+  });
+
+  it('GET /tickets/:id falls back to the 10-character code when internal_number is null', async () => {
+    mockDetail(LEGACY);
+    const res = await buildApp().request(`/tickets/${TICKET_ID}`, { headers: { Authorization: 'Bearer portal-token' } });
+    const body = await res.json() as { ticket: Record<string, unknown> };
+    expect(body.ticket.ticketNumber).toBe('LEGACY0001');
+  });
+
+  it('POST /tickets answers with the T-number the acknowledgement will carry', async () => {
+    createTicketMock.mockResolvedValue(CREATED_TICKET);
+    const res = await buildPostApp().request('/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subject: 'Printer not working', description: 'It clicks' }),
+    });
+    expect(res.status).toBe(201);
+    const body = await res.json() as { ticket: Record<string, unknown> };
+    expect(body.ticket.ticketNumber).toBe('T-2026-0001');
+    expect(body.ticket).not.toHaveProperty('internalNumber');
+    expect(vi.mocked(writePortalAudit).mock.calls.at(-1)![1]).toMatchObject({ details: { ticketNumber: 'T-2026-0001' } });
+  });
+
+  it('a merged tombstone names its survivor by the survivor\'s T-number', async () => {
+    const SURVIVOR_ID = '9a9a9a9a-1111-4222-8333-444455556666';
+    let call = 0;
+    dbSelectMock.mockImplementation((projection: Record<string, unknown>) => {
+      call++;
+      if (call === 1) {
+        const row = { ...WITH_T, mergedIntoTicketId: SURVIVOR_ID, mergedAt: new Date('2026-10-20T12:00:00Z') };
+        return { from: vi.fn(() => ({ leftJoin: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve([projected(projection, row)])) })) })) })) };
+      }
+      const survivor = { id: SURVIVOR_ID, ticketNumber: 'HD0XTUGGVV', internalNumber: 'T-2026-0009', deletedAt: null };
+      return { from: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve([projected(projection, survivor)])) })) })) };
+    });
+    const res = await buildApp().request(`/tickets/${TICKET_ID}`, { headers: { Authorization: 'Bearer portal-token' } });
+    const body = await res.json() as { mergedInto: Record<string, unknown> };
+    expect(body.mergedInto).toEqual({ id: SURVIVOR_ID, ticketNumber: 'T-2026-0009' });
+  });
+
+  // T-numbers are a per-partner sequence: T-2026-0004 may be another customer
+  // organization's ticket. The portal has no lookup by number at all; every
+  // ticket route takes the ticket UUID and scopes it to the session org.
+  it('a ticket number in the path is refused before any query runs', async () => {
+    for (const ref of ['T-2026-0004', 'KQ04YOHZ-N']) {
+      const res = await buildApp().request(`/tickets/${ref}`, { headers: { Authorization: 'Bearer portal-token' } });
+      expect(res.status).toBe(400);
+    }
+    expect(dbSelectMock).not.toHaveBeenCalled();
+  });
+
+  it('another organization\'s ticket id answers 404: the lookup binds the session org', async () => {
+    let where: unknown[] = [];
+    dbSelectMock.mockImplementation(() => ({
+      from: vi.fn(() => ({ leftJoin: vi.fn(() => ({ where: vi.fn((...args: unknown[]) => { where = args; return { limit: vi.fn(() => Promise.resolve([])) }; }) })) })),
+    }));
+    const res = await buildApp().request(`/tickets/${TICKET_ID}`, { headers: { Authorization: 'Bearer portal-token' } });
+    expect(res.status).toBe(404);
+    const compiled = compileWhere(where);
+    expect(compiled.sql).toContain('"tickets"."org_id" = $');
+    expect(compiled.params).toContain(PORTAL_USER.orgId);
+    expect(compiled.params).toContain(TICKET_ID);
   });
 });

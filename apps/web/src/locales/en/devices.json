@@ -497,6 +497,8 @@
       "confirm": "Remove"
     },
     "runScript": "Run Script",
+    "runScriptQueuedLabel": "Run script when online",
+    "runScriptQueuedHint": "{{reason}}. The script is queued and runs when the device next checks in.",
     "remoteTools": "Remote Tools",
     "reRunAgentInventoryCollectorsSo": "Collect fresh inventory now",
     "refresh": "Refresh",
@@ -557,7 +559,8 @@
       "automation": "Automation",
       "ticket": "Ticket",
       "anomaly": "Anomaly",
-      "api": "API"
+      "api": "API",
+      "wisp_assessment": "Wisp check"
     }
   },
   "deviceAlertHistory": {
@@ -1011,6 +1014,7 @@
     "endpointProtectionEdr": "Endpoint Protection (EDR)",
     "isolateDevice": "Isolate device",
     "removeIsolation": "Remove isolation",
+    "s1StatusUnknown": "Could not check SentinelOne isolation for this device",
     "sentineloneThreats": "SentinelOne Threats",
     "loading": "Loading…",
     "noSentineloneThreatsForThisDevice": "No SentinelOne threats for this device.",
@@ -1028,7 +1032,9 @@
     "cancel": "Cancel",
     "isolate": "Isolate",
     "managedSecurityAgents": "Managed security agents",
-    "since": "Since {{date}}"
+    "since": "Since {{date}}",
+    "isolationRequested": "Isolation requested",
+    "isolationRemovalRequested": "Isolation removal requested"
   },
   "deviceEffectiveConfigTab": {
     "loadingEffectiveConfiguration": "Loading effective configuration...",
@@ -1271,7 +1277,8 @@
     },
     "previewSummary": "{{count}} candidates · {{size}} reclaimable",
     "historyReclaimable": "{{size}} reclaimable",
-    "filesystemScanFinished": "Filesystem scan finished"
+    "filesystemScanFinished": "Filesystem scan finished",
+    "storageHistoryLink": "Storage history"
   },
   "deviceFilterToolbar": {
     "searchDevices": "Search devices",
@@ -1433,7 +1440,8 @@
     "partNumber": "Part Number",
     "serialNumber": "Serial",
     "emptySlot": "Empty",
-    "ratedSpeed": "rated {{speed}}"
+    "ratedSpeed": "rated {{speed}}",
+    "storageHistoryLink": "Storage history"
   },
   "deviceInfoTab": {
     "updateStuck": "Agent update to {{target}} appears stuck: {{attempts}} attempts since {{since}} and the device is still on its old version. The updater retries on every heartbeat; check the agent logs, or the device itself if it is shipping none.",
@@ -2173,6 +2181,7 @@
     "perUserBadge": "Per-user",
     "perUserBadgeTitle": "Installed in the logged-in user's profile; cannot be patched from the system context yet",
     "perUserNotScanned": "Per-user apps were not scanned (no interactive user session) — per-user updates may be missing.",
+    "thirdPartyScanFailed": "Third-party scan failed: {{reason}}",
     "rebootRequired": "Reboot required",
     "table": {
       "approval": "Approval",
@@ -2250,6 +2259,38 @@
     "title": "Performance Graphs",
     "noSamples": "No samples in the last {{range}}",
     "offlineSince": "Device offline · last seen {{ago}}"
+  },
+  "deviceStorageCard": {
+    "title": "Storage",
+    "rangeAll": "All",
+    "rangeAria": "Storage history range",
+    "usedFree": "{{used}} used · {{free}} free",
+    "usedFreeAsOf": "{{used}} used · {{free}} free · as of {{date}}",
+    "growing": "Filling at {{pace}} a month · full around {{date}}",
+    "growingRange": "Filling at {{pace}} a month · full around {{date}} ({{earliest}} to {{latest}})",
+    "growingEarliest": "Filling at {{pace}} a month · full around {{date}} (as early as {{earliest}})",
+    "fullNow": "Full now · filling at {{pace}} a month",
+    "variable": "No steady trend",
+    "variableEarliest": "No steady trend · could fill as early as {{earliest}}",
+    "stable": "Stable · {{pace}} a month",
+    "stableNoChange": "Stable · no measurable change",
+    "stale": "No usage recorded since {{date}}",
+    "insufficientDays_one": "Recording since {{since}} · trend available in about {{count}} day",
+    "insufficientDays_other": "Recording since {{since}} · trend available in about {{count}} days",
+    "insufficientWeeks_one": "Recording since {{since}} · trend available in about {{count}} week",
+    "insufficientWeeks_other": "Recording since {{since}} · trend available in about {{count}} weeks",
+    "sharesCapacity": "Shares space with {{mountPoint}}, whose forecast covers both",
+    "sharesCapacityUnknown": "Shares space with another volume on this disk",
+    "estimatedForecast": "Estimate: uses system-drive metrics from before recording began",
+    "need": "At this pace: {{need1y}} needed in 1 year, {{need3y}} in 3 years",
+    "estimatedNote": "Estimated from system-drive metrics before {{date}}",
+    "legendUsed": "Used",
+    "legendCapacity": "Capacity",
+    "legendEstimated": "Estimated",
+    "legendProjection": "Projection",
+    "empty": "No volume history yet. It starts with the device's next disk report.",
+    "noDataInRange": "No history in this range.",
+    "loadError": "Could not load storage history."
   },
   "devicePeripheralsTab": {
     "actions": {
@@ -3695,6 +3736,7 @@
     },
     "printer": {
       "low": "Low",
+      "someRemaining": "Some remaining",
       "supplyFallback": "Supply {{instance}}",
       "pageCount": "Lifetime pages",
       "sinceYesterday": "{{count}} since yesterday",
@@ -3872,14 +3914,9 @@
     "generalCategory": "General",
     "paramCount": "{{count}} param(s)",
     "boundParamCount": "{{count}} auto-supplied",
-    "runAs": {
-      "system": "Run as: System",
-      "user": "Run as: Logged-in user"
-    },
     "runOnDevice": "Run script on {{hostname}}",
     "runScript": "Run Script",
     "searchPlaceholder": "Search scripts...",
-    "sessionAny": "Any session (console)",
     "title": "Select Script",
     "unnamedScript": "Unnamed Script"
   },
@@ -3889,6 +3926,8 @@
     "loading": "Loading sessions…",
     "fetchFailed": "Could not load sessions",
     "noSessions": "No interactive sessions found",
+    "signInScreen": "Sign-in screen (console)",
+    "signInScreenHint": "Connect to the console session, even when nobody is signed in",
     "sessionLabel": "session {{id}}",
     "idleMinutes": "idle {{count}}m",
     "disconnectedNotShadowable": "Disconnected sessions cannot be viewed — no active desktop to capture",
@@ -4482,6 +4521,9 @@
       "agentVersion": "Agent version",
       "lastSeen": "Last seen"
     },
+    "lastSeenUnknown": "Unknown",
+    "healthStale": "Not recently verified",
+    "stateAsOf": "as of {{time}}",
     "health": {
       "healthy": "Healthy",
       "degraded": "Degraded",
@@ -4550,6 +4592,23 @@
         "submitted": "In progress",
         "succeeded": "Succeeded",
         "failed": "Failed"
+      },
+      "awaitingConfirmation": "Accepted, waiting for the device to confirm",
+      "unknownRequester": "Unknown user",
+      "failure": {
+        "vendor_rejected": "Rejected by the vendor",
+        "licence": "The company's vendor licence does not include this action",
+        "api_not_enabled": "The vendor API key lacks the API this action needs",
+        "rate_limited": "The vendor request limit was reached; nothing was sent",
+        "vendor_auth": "The vendor rejected the API key",
+        "audit_unavailable": "Not sent: the audit log was unavailable",
+        "outcome_unknown_reissue_manually": "The outcome was never confirmed; check the vendor console before trying again",
+        "not_sent_or_rejected": "The vendor shows it was not applied",
+        "detached_unsettled": "The company mapping changed before this finished",
+        "vendor_status_timeout": "The vendor did not confirm the task finished within 24 hours; check the vendor console",
+        "vendor_task_failed": "The vendor reported that the task failed",
+        "isolation_unconfirmed": "Accepted, but the device did not confirm it within 24 hours. The vendor's task may still apply when the device reconnects; check the vendor console",
+        "unknown": "The action did not complete"
       }
     }
   },

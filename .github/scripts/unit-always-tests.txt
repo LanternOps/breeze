@@ -19,6 +19,8 @@ apps/api/src/__tests__/alertTriggeredWriters.contract.test.ts
 apps/api/src/__tests__/backupSnapshotIndexReadPath.contract.test.ts
 apps/api/src/__tests__/capacityDashboard.contract.test.ts
 apps/api/src/__tests__/caughtQuerySavepoint.contract.test.ts
+apps/api/src/__tests__/childProcessEnv.contract.test.ts
+apps/api/src/__tests__/contactCreatedViaWriters.contract.test.ts
 apps/api/src/__tests__/credentialOriginBindingCoverage.test.ts
 apps/api/src/__tests__/dbTransactionPromiseAll.contract.test.ts
 apps/api/src/__tests__/forceRebootExposure.contract.test.ts
@@ -89,6 +91,7 @@ apps/api/src/__tests__/integration/edrProviderSync.integration.test.ts
 apps/api/src/__tests__/integration/endpointMessagingPermissionsMigration.integration.test.ts
 apps/api/src/__tests__/integration/filesystemMultiVolumeMigration.integration.test.ts
 apps/api/src/__tests__/integration/filesystemScanPathContraction.integration.test.ts
+apps/api/src/__tests__/integration/fixWatchWispProof.integration.test.ts
 apps/api/src/__tests__/integration/gmailWorkerE2e.integration.test.ts
 apps/api/src/__tests__/integration/invoicePresentationSnapshot.integration.test.ts
 apps/api/src/__tests__/integration/invoiceRefreshTimeLines.integration.test.ts
@@ -156,8 +159,10 @@ apps/api/src/__tests__/integration/softwareDeploymentDependencyPinning.integrati
 apps/api/src/__tests__/integration/softwareInstallMethods.integration.test.ts
 apps/api/src/__tests__/integration/softwareVersionFileTypeMigration.integration.test.ts
 apps/api/src/__tests__/integration/ssoIdentityDedupeMigration.integration.test.ts
+apps/api/src/__tests__/integration/storageRunway.integration.test.ts
 apps/api/src/__tests__/integration/tenantCascadeErasureBreadth.integration.test.ts
 apps/api/src/__tests__/integration/ticketApprovalRequests.integration.test.ts
+apps/api/src/__tests__/integration/ticketDraftOutcomes.integration.test.ts
 apps/api/src/__tests__/integration/ticketMailboxOwnership.rls.integration.test.ts
 apps/api/src/__tests__/integration/ticketSlaDeadlinesBackfill.integration.test.ts
 apps/api/src/__tests__/integration/ticketingCurrencyBackfill.integration.test.ts
@@ -170,7 +175,9 @@ apps/api/src/__tests__/integration/topologyExecutePermission.integration.test.ts
 apps/api/src/__tests__/integration/tpmAttestation.integration.test.ts
 apps/api/src/__tests__/integration/webhookRetryBudget.integration.test.ts
 apps/api/src/__tests__/integration/wispConcernsReadinessSubjectMigration.integration.test.ts
+apps/api/src/__tests__/integration/wispLifecycleColumns.integration.test.ts
 apps/api/src/__tests__/integration/wispThreadsRls.integration.test.ts
+apps/api/src/__tests__/integration/wispUnattendedColumns.integration.test.ts
 apps/api/src/__tests__/integration/workspaceEnrichmentByok.integration.test.ts
 apps/api/src/__tests__/integration/yaraBuiltinPack.integration.test.ts
 apps/api/src/__tests__/integrationOrgTargetHoldingOrg.contract.test.ts
@@ -178,6 +185,7 @@ apps/api/src/__tests__/jsonbBuildObjectErrorCast.contract.test.ts
 apps/api/src/__tests__/mcp-coverage.test.ts
 apps/api/src/__tests__/mfaAuditActions.contract.test.ts
 apps/api/src/__tests__/oemUpdateExposure.contract.test.ts
+apps/api/src/__tests__/oneShotDelivery.contract.test.ts
 apps/api/src/__tests__/orgMergeGucContract.test.ts
 apps/api/src/__tests__/orgSettingsWriters.contract.test.ts
 apps/api/src/__tests__/pamReadPathScoping.test.ts
@@ -188,12 +196,19 @@ apps/api/src/__tests__/portalAccountWriters.contract.test.ts
 apps/api/src/__tests__/portalIdentityFacts.contract.test.ts
 apps/api/src/__tests__/portalUsersInsertBrowserAccess.contract.test.ts
 apps/api/src/__tests__/processLocalCaches.contract.test.ts
+apps/api/src/__tests__/restartSuspendKey.contract.test.ts
 apps/api/src/__tests__/rolePermissionsReaders.contract.test.ts
 apps/api/src/__tests__/singleTableCorrelatedSubquery.contract.test.ts
 apps/api/src/__tests__/site-ceiling-write-coverage.test.ts
+apps/api/src/__tests__/ticketLinkTrustWriters.contract.test.ts
 apps/api/src/__tests__/tpmBaselineWriters.contract.test.ts
 apps/api/src/__tests__/unassignedPoolContracts.test.ts
 apps/api/src/__tests__/unassignedPoolVisibility.contract.test.ts
+apps/api/src/__tests__/wispAckWriters.contract.test.ts
+apps/api/src/__tests__/wispCardFirstReaders.contract.test.ts
+apps/api/src/__tests__/wispPromotionReaders.contract.test.ts
+apps/api/src/__tests__/wispPromotionWriters.contract.test.ts
+apps/api/src/__tests__/wispProofWriters.contract.test.ts
 apps/api/src/__tests__/zodUnitLength.contract.test.ts
 apps/api/src/config/agentInstallerOsFloor.test.ts
 apps/api/src/config/agentVersionServerVersionDecoupling.test.ts
@@ -218,6 +233,7 @@ apps/api/src/config/dockerfileWorkspaceManifests.test.ts
 apps/api/src/config/eeBootStopGroup.test.ts
 apps/api/src/config/env.callerVerification.test.ts
 apps/api/src/config/envComposeParity.test.ts
+apps/api/src/config/envExampleS3Inactive.test.ts
 apps/api/src/config/executorApkPolicy.test.ts
 apps/api/src/config/extensionBundledDependencies.test.ts
 apps/api/src/config/monitoringPrometheusScrapeConfig.test.ts
@@ -233,6 +249,7 @@ apps/api/src/db/aiAgentsAnalysisProfile.migration.test.ts
 apps/api/src/db/aiAgentsAssessmentProfile.migration.test.ts
 apps/api/src/db/aiAgentsPatchProfile.migration.test.ts
 apps/api/src/db/aiAgentsResearchKind.migration.test.ts
+apps/api/src/db/aiAgentsTicketWorkProfile.migration.test.ts
 apps/api/src/db/aiAgentsTroubleshootKind.migration.test.ts
 apps/api/src/db/aiModelsPremiumPermissionMigration.test.ts
 apps/api/src/db/aiToolStatusRefused.migration.test.ts
@@ -307,6 +324,8 @@ apps/api/src/db/securityAgentStatusVendorBitdefender.migration.test.ts
 apps/api/src/db/securityQuarantineExecutionAuthorityMigration.integration.test.ts
 apps/api/src/db/seed.test.ts
 apps/api/src/db/siteLocationColumnsMigration.test.ts
+apps/api/src/db/ticketCommentsSourceDraftUqMigration.test.ts
+apps/api/src/db/ticketReplyIntent.migration.test.ts
 apps/api/src/db/ticketTypeMigration.test.ts
 apps/api/src/db/ticketsEmailReviewPermissionMigration.test.ts
 apps/api/src/db/ticketsRecordApprovalPermissionMigration.test.ts
@@ -330,13 +349,16 @@ apps/api/src/index.pam-actuation-worker.test.ts
 apps/api/src/index.time-entry-audit.test.ts
 apps/api/src/index.topology-authorities.test.ts
 apps/api/src/index.tunnelHostOrder.test.ts
+apps/api/src/index.wispActingInputs.test.ts
 apps/api/src/index.ws-ticket-audit.test.ts
 apps/api/src/jobs/agentDispatchBoundary.contract.test.ts
 apps/api/src/jobs/alertWorker.test.ts
 apps/api/src/jobs/autopayWorker.test.ts
+apps/api/src/jobs/backupRetention.test.ts
 apps/api/src/jobs/backupWorker.test.ts
 apps/api/src/jobs/edrProviderSync.test.ts
 apps/api/src/jobs/historyRetention/networkChangeEvents.test.ts
+apps/api/src/jobs/intentReleaseWorker.dispositionInventory.test.ts
 apps/api/src/jobs/metricAnomalyIncidentPublisher.test.ts
 apps/api/src/jobs/offlineDetector.legacyClosure.contract.test.ts
 apps/api/src/jobs/offlineDetector_reeval.test.ts
@@ -350,6 +372,7 @@ apps/api/src/jobs/workspaceReaper.test.ts
 apps/api/src/middleware/agentAuth.test.ts
 apps/api/src/middleware/automationPrincipal.contract.test.ts
 apps/api/src/middleware/bodyLimit.test.ts
+apps/api/src/middleware/requestStatementTimeoutCoverage.test.ts
 apps/api/src/middleware/routeReferrerPolicy.test.ts
 apps/api/src/middleware/sameOriginFrame.test.ts
 apps/api/src/middleware/trustCrossOrigin.test.ts
@@ -418,6 +441,9 @@ apps/api/src/services/accounting/accountingConnectionService.test.ts
 apps/api/src/services/accounting/accountingInvoicePushCallSites.test.ts
 apps/api/src/services/accounting/accountingMappingService.test.ts
 apps/api/src/services/accounting/neutralCore.guard.test.ts
+apps/api/src/services/actionIntents/actionIntentStatusWriters.contract.test.ts
+apps/api/src/services/actionIntents/closedProposal.test.ts
+apps/api/src/services/actionIntents/runScriptGroupTarget.test.ts
 apps/api/src/services/actionIntents/secretBearingTools.contract.test.ts
 apps/api/src/services/agentEditionCompat.test.ts
 apps/api/src/services/agentOrgRateLimit.test.ts
@@ -432,6 +458,7 @@ apps/api/src/services/aiAgents/agentToolCatalog.labels.contract.test.ts
 apps/api/src/services/aiAgents/assessmentProfile.test.ts
 apps/api/src/services/aiAgents/designEvidence.test.ts
 apps/api/src/services/aiAgents/designProfile.test.ts
+apps/api/src/services/aiAgents/impactHelpdesk.test.ts
 apps/api/src/services/aiAgents/impactMeasured.test.ts
 apps/api/src/services/aiAgents/patchPlan.test.ts
 apps/api/src/services/aiAgents/runFinishedNotify.test.ts
@@ -495,12 +522,15 @@ apps/api/src/services/aiToolsIncident.releaseContainment.test.ts
 apps/api/src/services/aiToolsPam.test.ts
 apps/api/src/services/aiToolsQuoteStatusParity.test.ts
 apps/api/src/services/aiToolsSiteScope.contract.test.ts
+apps/api/src/services/aiToolsTicketReply.registration.test.ts
 apps/api/src/services/aiToolsTopologyOps.permissions.contract.test.ts
 apps/api/src/services/aiToolsWisp.registration.test.ts
 apps/api/src/services/aiWorkspaceMetrics.test.ts
 apps/api/src/services/alertConditions/handlers/patchCompliance.test.ts
 apps/api/src/services/alertCooldownFallback.contract.test.ts
 apps/api/src/services/alertLifecycle/singleReader.contract.test.ts
+apps/api/src/services/approvals/chatPlanApproval.contract.test.ts
+apps/api/src/services/approvals/chatToolApproval.contract.test.ts
 apps/api/src/services/attestation/androidKeyAttestation.test.ts
 apps/api/src/services/attestation/appleAppAttest.test.ts
 apps/api/src/services/auditDirectInsertTracking.test.ts
@@ -516,6 +546,7 @@ apps/api/src/services/backupSelectedPaths.agentParity.test.ts
 apps/api/src/services/backupSnapshotFileIndex.test.ts
 apps/api/src/services/backupSnapshotReconcile.test.ts
 apps/api/src/services/backupSsrfAdoption.test.ts
+apps/api/src/services/backupStorageSessions.test.ts
 apps/api/src/services/backupStorageWriteSessions.test.ts
 apps/api/src/services/bareMetalRebuildSchemas.test.ts
 apps/api/src/services/billableMinutes.moneyReaderSweep.test.ts
@@ -531,6 +562,7 @@ apps/api/src/services/callerVerification/writers.test.ts
 apps/api/src/services/capacityMetrics.test.ts
 apps/api/src/services/cisBenchmarkSafeguards.contract.test.ts
 apps/api/src/services/clientAiTools.contract.test.ts
+apps/api/src/services/commandQueue.provenanceInventory.test.ts
 apps/api/src/services/commandResultHandlers.filesystem.test.ts
 apps/api/src/services/commandResultHandlers.security.test.ts
 apps/api/src/services/configurationPolicy.retiredFeatureTypes.test.ts
@@ -579,6 +611,7 @@ apps/api/src/services/ipClassifyOffline.test.ts
 apps/api/src/services/laborAmount.routing.test.ts
 apps/api/src/services/learnedNetworks/scanCommand.contract.test.ts
 apps/api/src/services/llm/llmEgressProxy.test.ts
+apps/api/src/services/llm/outcomeEval/harnessPrompts.test.ts
 apps/api/src/services/llm/providerFidelityHarness.test.ts
 apps/api/src/services/llm/sdkPermissionMode.contract.test.ts
 apps/api/src/services/m365ControlPlane/runtimeConfig.test.ts
@@ -596,6 +629,7 @@ apps/api/src/services/oemUpdates/observe.test.ts
 apps/api/src/services/oemUpdates/toolManifest.test.ts
 apps/api/src/services/offlineAlertEffects.test.ts
 apps/api/src/services/orgMergeCustomExecutors.test.ts
+apps/api/src/services/orgMergeCustomExecutors.wispPromotions.test.ts
 apps/api/src/services/orgPortalSettingsService.test.ts
 apps/api/src/services/pamAuditExport.test.ts
 apps/api/src/services/partnerDocumentBrand.test.ts
@@ -661,6 +695,7 @@ apps/api/src/services/wisp/budget.chatNeverBlocks.contract.test.ts
 apps/api/src/services/wisp/checkIns.test.ts
 apps/api/src/services/wisp/deliver.test.ts
 apps/api/src/services/wisp/entityKinds.contract.test.ts
+apps/api/src/services/wisp/grants.test.ts
 apps/api/src/services/wisp/home.noModel.contract.test.ts
 apps/api/src/services/wisp/memoryBroker.singleCaller.contract.test.ts
 apps/api/src/services/wisp/notifyUser.callers.contract.test.ts
@@ -743,6 +778,7 @@ apps/web/src/components/settings/OrgPortalSettingsEditor.test.tsx
 apps/web/src/components/settings/orgDomains/orgDomainsGoogleDark.test.ts
 apps/web/src/components/settings/orgPortalPreviewSummary.test.ts
 apps/web/src/components/settings/partnerSettings/BadgeLegend.test.tsx
+apps/web/src/components/settings/ThemingSettings.test.tsx
 apps/web/src/components/ticketImport/importLabels.test.ts
 apps/web/src/components/tickets/TicketWorkbench.test.tsx
 apps/web/src/components/tickets/TicketsPage.focus.test.tsx
@@ -761,6 +797,7 @@ apps/web/src/lib/__tests__/alertingVerification.test.ts
 apps/web/src/lib/__tests__/network-asset-single-writer.test.ts
 apps/web/src/lib/__tests__/no-bare-hash-anchor.test.ts
 apps/web/src/lib/__tests__/no-clipped-tables.test.ts
+apps/web/src/lib/__tests__/no-direct-random-uuid.test.ts
 apps/web/src/lib/__tests__/no-envelope-fallthrough.test.ts
 apps/web/src/lib/__tests__/no-hash-in-usestate.test.ts
 apps/web/src/lib/__tests__/no-silent-mutations.test.ts
@@ -798,11 +835,13 @@ apps/web/src/lib/securityAgentCoverage.test.ts
 apps/web/src/lib/settingsCatalog.test.ts
 apps/web/src/locales/autopayPaymentMethods.test.ts
 apps/web/src/locales/billingAiKeys.test.ts
+apps/web/src/locales/deviceActivityTriggerLabels.test.ts
 apps/web/src/locales/deviceFilesystemTabKeys.test.ts
 apps/web/src/locales/filterAddDropdownKeys.test.ts
 apps/web/src/locales/humanizedKeyRegression.test.ts
 apps/web/src/locales/monitoringNoInternalWaveNames.test.ts
 apps/web/src/locales/partnerBrandingCopy.test.ts
+apps/web/src/locales/printersPluralCoverage.test.ts
 apps/web/src/locales/restorePointsLanguage.test.ts
 apps/web/src/locales/scriptProposalKeys.test.ts
 apps/web/src/locales/securityIncidentsLabel.test.ts
@@ -841,6 +880,7 @@ packages/shared/src/utils/yaraBundle.test.ts
 packages/shared/src/utils/yaraIocImport.test.ts
 packages/shared/src/validators/backupDestinationPrefix.test.ts
 packages/shared/src/validators/hpWarrantyObserve.test.ts
+packages/shared/src/validators/hypervCheckpointManifest.test.ts
 packages/shared/src/validators/oemObserve.test.ts
 packages/shared/src/validators/oemUpdates.test.ts
 packages/shared/src/validators/queryParams.test.ts

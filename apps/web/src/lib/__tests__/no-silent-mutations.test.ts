@@ -229,6 +229,14 @@ const TARGET_GLOBS = [
   // guard's TARGET_GLOBS is a literal file list, not directory-wide, so the
   // drawer needs its own entry or its mutations are invisible to it.
   'src/components/aiAgents/ImpactWeightsDrawer.tsx',
+  // Wisp autonomy ladder W02 (#12956): acknowledging failures re-arms a paused
+  // fix; a silent failure would leave a person believing it was acknowledged.
+  // The section is listed too, so a mutation added there is caught.
+  'src/components/aiAgents/WispTrustAcknowledgeDialog.tsx',
+  'src/components/aiAgents/WispTrustSection.tsx',
+  // W03a (#12956): requesting and removing a Wisp promotion; a silent failure
+  // would leave a person believing a promotion was requested or removed.
+  'src/components/aiAgents/WispTrustPromotion.tsx',
   'src/components/devices/DeviceInfoTab.tsx',
   // Metric anomaly episodes W04: card actions (dismiss/resolve/promote/unsnooze)
   // are the only mutation surface for the rewritten panel.
@@ -670,6 +678,11 @@ const TARGET_GLOBS = [
   'src/components/ticketImport/MigrationWindows.tsx',
   'src/components/ticketImport/CreatedContactsPanel.tsx',
   'src/components/ticketImport/TicketImportPage.tsx',
+  // #12951: stopping an AI agent run (POST /ai/agents/runs/:runId/cancel) goes through runAction from birth;
+  // both run pages are listed so a mutation added there later cannot go silent.
+  'src/components/aiAgents/StopRunControl.tsx',
+  'src/components/aiAgents/RunDetailPage.tsx',
+  'src/components/aiAgents/RunsListPage.tsx',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.

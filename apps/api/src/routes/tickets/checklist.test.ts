@@ -42,6 +42,7 @@ vi.mock('../../middleware/auth', async () => {
     },
     requirePermission: () => async (_c: any, next: any) => next(),
     requireMfa: () => async (_c: any, next: any) => next(),
+    requireInteractiveSession: () => async (_c: any, next: any) => next(),
     siteAccessCheck: actual.siteAccessCheck,
     // NOT stubbed: the `done` gate is the control under test, so it must be the
     // real implementation reading the real principal kind.

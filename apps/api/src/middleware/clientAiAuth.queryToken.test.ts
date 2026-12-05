@@ -11,11 +11,14 @@ const { redisMock, getRedisMock, dbSelectMock } = vi.hoisted(() => {
   return { redisMock: redis, getRedisMock: vi.fn(() => redis), dbSelectMock: vi.fn() };
 });
 
-vi.mock('../db', () => ({
-  db: { select: dbSelectMock },
-  withDbAccessContext: vi.fn((_ctx: unknown, fn: () => unknown) => fn()),
-  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
-}));
+vi.mock('../db', () => {
+  const dbMock = {
+    db: { select: dbSelectMock },
+    withDbAccessContext: vi.fn((_ctx: unknown, fn: () => unknown) => fn()),
+    withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 vi.mock('../services/redis', () => ({ getRedis: getRedisMock }));
 vi.mock('../services/clientAiPolicy', () => ({
   getOrgPolicy: vi.fn(),

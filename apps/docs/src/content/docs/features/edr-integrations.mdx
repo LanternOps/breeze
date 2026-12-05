@@ -356,7 +356,7 @@ A partner-wide admin (all-organization access, `orgs:write`, MFA) connects a Gra
 
 <Steps>
 
-1. In GravityZone, create an API key with access to the companies and endpoints you manage, and note your console's Access URL (a `*.gravityzone.bitdefender.com` address ending in `/api`).
+1. In GravityZone, create an API key with access to the companies and endpoints you manage, and note your console's Access URL (a `*.gravityzone.bitdefender.com` address ending in `/api`). Enable the **Network** and **Companies** APIs (required), **Incidents** and **Quarantine** for detections, and **Accounts** so Breeze can read the timezone GravityZone writes its times in (see [Bitdefender GravityZone](/features/edr-provider-framework/#bitdefender-gravityzone)).
 
 2. Create the connection: `POST /api/v1/edr/connections` with `provider: "bitdefender"`, a `name`, the Access URL as `baseUrl`, and `credentials: { "apiKey": "..." }`. The key is checked against GravityZone, stored encrypted and never returned.
 
@@ -378,7 +378,7 @@ Promotion uses the standard `POST /incidents` endpoint and follows normal incide
 
 ## Deploying EDR Agents
 
-Once a Huntress or SentinelOne integration is connected, both vendors appear as built-in deployment packages under **Software → Deployment**. You can push the EDR agent to any managed device — or group of devices — with a single click, without leaving Breeze.
+Once a Huntress or SentinelOne integration is connected, both vendors appear as built-in deployment packages under **Software → Deployment**. Until then, partner users see each one listed under **Built-in packages** on the software catalog with a **Connect in Integrations** link. You can push the EDR agent to any managed device — or group of devices — with a single click, without leaving Breeze.
 
 ### Huntress
 
@@ -466,6 +466,8 @@ Disconnecting stops the integration and deletes its stored secrets:
 - Huntress: the API key, account key and webhook signing secret are deleted, and the webhook receiver refuses its deliveries.
 
 Data already synced is kept: agents, threats or incidents, and the site or organization mappings. Threat and incident lists still show those rows and mark each one **Disconnected integration** (`integrationDisconnected: true` in the API).
+
+The kept agent rows no longer count as current protection. A device covered only by a disconnected integration does not read as protected in the customer portal, in reports, in Trust Center evidence or in EDR status, so an organization's EDR coverage figures can drop after a disconnect.
 
 Connecting the same vendor again reattaches that history and the mappings, because Breeze reactivates the disconnected integration instead of creating a new one. Enter every key again; nothing deleted on disconnect comes back.
 

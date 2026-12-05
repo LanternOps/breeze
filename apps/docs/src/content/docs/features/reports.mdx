@@ -26,6 +26,7 @@ Every report has a `type` that determines which data is queried and how the outp
 | `compliance` | Device health and compliance posture | hostname, OS, status, last seen, compliance flag, identified issues |
 | `performance` | Aggregated CPU, RAM, and disk metrics per device | avg/max CPU %, avg/max RAM %, avg/max disk % |
 | `executive_summary` | High-level fleet overview with device counts, alert stats, OS distribution, and site breakdown (see [Executive Summary Report](#executive-summary-report)) | device counts by status, share of devices seen in the last 7 days, critical/high alert counts, resolution rate, reporting period |
+| `hardware_lifecycle` | Customer-facing device replacement plan for one organization, with a Storage section for drives filling up (see [Hardware Lifecycle Report](#hardware-lifecycle-report)) | replacement status per computer (Replace now, Due soon, On track, Unknown), OS support, replace-by quarter, other equipment, drives projected to fill within 90 and 180 days |
 | `security_compliance_posture` | Per-control security and compliance evidence for one organization, built for cyber-insurance applications and vendor security questionnaires | EDR/AV coverage, disk encryption %, firewall %, patch currency %, password policy, local-admin exposure, MFA/PAM posture, backup, DNS filtering, optional CIS pass-rate (see [Security & Compliance Posture Report](#security--compliance-posture-report)) |
 | `identity_access_review` | A month of Microsoft 365 sign-in and identity activity: identity inventory, conditional-access policy posture, dormant accounts, admin sign-ins, MFA registration status, and which remote-access client (if any) was running on each device | interactive sign-in counts, conditional-access coverage, dormant-account list, admin sign-in detail, MFA registration rate |
 | `vulnerability_management` | Findings-level vulnerability detail: open vulnerabilities, accepted/mitigated exceptions, remediation ranking, and vulnerabilities that are actively exploited in the wild or have a high exploit probability | open/accepted/mitigated counts, remediation ranking, known-exploited and high-probability findings |
@@ -299,6 +300,27 @@ The **Executive Summary** report (`executive_summary`) is built for handing to a
 
 ---
 
+## Hardware Lifecycle Report
+
+The **Hardware Lifecycle** report (`hardware_lifecycle`) is a replacement plan written for the customer's office manager. It covers the managed computers of one organization (virtual machines, Quick Support devices and decommissioned devices are left out of the plan) and, unless turned off, hand-entered assets.
+
+- **Replacement status.** Each computer is due for replacement a set number of years after purchase (`replaceAgeYears`, default 4; servers `serverReplaceAgeYears`, default 5; each 1 to 15), or when its warranty ends if it is still covered past that point. A computer with no purchase date and no active warranty is **Unknown**, never on track.
+- **Sections.** A status bar and schedule, the plan tables (**Workstations and laptops**, and **Servers** when there are any), **Other equipment we manage** (network and print hardware, no timeline), **Storage**, and **What we recommend**.
+- **Options.** `sites` limits the report to some sites; `includeManualAssets` and `includeOtherEquipment` (both on by default) control hand-entered assets and the other-equipment section.
+
+### Storage
+
+The Storage section lists the drives projected to fill, from the forecasts Breeze stores each night (see [Disk Space Over Time](/features/disk-space-over-time/)). It opens with "Projections as of _date_", then up to three tables: **Projected to fill within 90 days**, **Projected to fill in 91 to 180 days** and **Fastest-growing drives** (up to 10). Each lists up to 25 drives and ends with "and N more." when there are more. Columns: **Device** (site below), **Drive**, **In use / size**, **Growth** per month, **Full**, **Needed in 1 year** and **Needed in 3 years**. A forecast built partly on estimated system-drive history is marked `*` with a footnote.
+
+- With no stored forecasts yet, the section reads "Storage forecasts are not available yet. Each drive needs about three weeks of daily history." It never claims that nothing will fill.
+- With nothing due within 180 days it reads "No drives are projected to fill within 180 days.", and it counts the drives still gathering history.
+- The section follows the report's organization and sites, and a user limited to some sites sees only those sites in every table and count. Virtual machines are included here. A drive whose forecast is more than 7 days older than the newest one in the report is left out.
+- Dates count from the day the report was generated, so a run re-downloaded later reads the same.
+- The section is in the PDF, in the emailed copy, and in the preview on the report's edit page (**Generate preview**). The preview shows only the sites you can see. The customer portal's Hardware Lifecycle page and PDF leave it out.
+- A run generated before your server was upgraded to this release has no Storage section.
+
+---
+
 ## SLA Performance Report
 
 The **SLA performance** report (`ticket_sla_performance`) shows one organization how its support tickets did against their SLA over a period, in a form you can hand to the customer. For each priority (urgent, high, normal, low, plus all priorities together) it shows:
@@ -317,7 +339,7 @@ Below the table is the list of **breaches**: every first response or resolution 
 
 **The SLA clock.** Times are measured on the same clock as the ticket's target: its business hours, minus any time the SLA was paused. A median of 3 hours against a 4-hour business-hours target is a like-for-like comparison. When a ticket's business-hours calendar can't be read by the person generating the report, its outcome still counts towards **% within SLA** but not towards the times, and the report says how many were left out.
 
-**Ticket subjects are off by default.** The report shows ticket numbers, never the internal ticket number or who the ticket is assigned to. Subjects appear only when the report's **Include ticket subjects** option is on. Leave it off unless every user who can see the report may see every ticket's subject.
+**Ticket subjects are off by default.** The report shows each ticket's T-number (the number the customer sees in the portal and in email; a ticket without one shows its 10-character code), never who the ticket is assigned to. Subjects appear only when the report's **Include ticket subjects** option is on. Leave it off unless every user who can see the report may see every ticket's subject.
 
 **Creating and delivering it.** Choose the **SLA performance** template card (it appears to users with the `tickets:read` permission), pick the period (default: last full month) and whether to include subjects, and set the schedule and recipients as for any template report. It can be emailed on a schedule to organization contacts or to extra email addresses, and downloaded as PDF, CSV or Excel. The Excel download has a second sheet listing the breaches. It is available for one organization at a time. The report reflects ticket state when it was generated: a ticket reopened later is measured again in a later report.
 
@@ -650,7 +672,9 @@ curl -X POST /api/v1/analytics/dashboards/DASHBOARD_UUID/widgets \
 
 ### Capacity Planning
 
-`GET /analytics/capacity` returns capacity predictions based on current metric trends. Accepts optional `deviceId` and `metricType` query parameters to narrow scope.
+The Capacity Planning dashboard shows the **Storage runway** list, read from `GET /analytics/storage-runway`: drives whose stored forecast says they are filling, soonest first. Query `withinDays` (`30`, `90` (default), `180` or `all`), `orgId`, `page` and `limit` (1 to 100, default 50). It returns `{ data, pagination, gatheringCount }`. The list is empty until the nightly forecast job (00:33 UTC) has stored forecasts, and a drive needs 14 recorded days in the last 30 for one. See [Disk Space Over Time](/features/disk-space-over-time/#the-storage-runway-list).
+
+`GET /analytics/capacity` returns capacity predictions based on current metric trends. Accepts optional `deviceId` and `metricType` query parameters to narrow scope. The dashboard no longer calls it; the AI assistant still uses it for CPU and memory questions.
 
 ### SLA Tracking
 
@@ -747,7 +771,8 @@ All data endpoints accept these common query parameters:
 | `POST` | `/analytics/dashboards/:id/widgets` | Add a widget to a dashboard. |
 | `PATCH` | `/analytics/widgets/:id` | Update widget name, type, config, or layout. |
 | `DELETE` | `/analytics/widgets/:id` | Remove a widget from its dashboard. |
-| `GET` | `/analytics/capacity` | Capacity planning predictions. |
+| `GET` | `/analytics/capacity` | Capacity planning predictions (CPU and memory answers for the AI assistant; no longer used by the dashboard). |
+| `GET` | `/analytics/storage-runway` | Drives projected to fill, soonest first, from the stored forecasts. Query `withinDays` (`30`, `90`, `180`, `all`; default `90`), `orgId`, `page`, `limit` (max 100). Returns `gatheringCount` beside the page. |
 | `GET` | `/analytics/sla` | List SLA definitions. Filter by `orgId`. Paginated. |
 | `POST` | `/analytics/sla` | Create an SLA definition. |
 | `GET` | `/analytics/sla/:id/compliance` | Get compliance history for an SLA. |

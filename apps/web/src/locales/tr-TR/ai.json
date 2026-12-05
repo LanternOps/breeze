@@ -61,6 +61,10 @@
     "expired": "Bu isteğin süresi, karar verilmeden doldu.",
     "notSoleApprover": "Artık başka bir onaylayan gerekiyor; artık kendi isteğinizi onaylayamazsınız.",
     "siteCeiling": "Bu onay, organizasyon genelinde yetki verir. Erişiminiz belirli sitelerle sınırlı olduğundan, artık başka bir onaylayan bu isteğe karar vermelidir.",
+    "mfaRequired": "Bu eylemi onaylamak için ikinci faktör gerekir. Oturumu kapatıp ikinci faktörünüzle yeniden oturum açın veya Onaylar sayfasında kimlik doğrulayıcı uygulamanızdaki bir kodla onaylayın.",
+    "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Onaylar sayfasında onaylayın.",
+    "openInApprovals": "Onaylar'da aç",
+    "codeRejected": "Bu kod kabul edilmedi. Her kod yalnızca bir kez geçerlidir; kimlik doğrulayıcı uygulamanızdaki sonraki kodu bekleyip yeniden deneyin.",
     "approverScopeRequired": "Bu onay, iş ortağının tüm organizasyonlarını etkiler; bu nedenle tüm organizasyonlara erişimi olan iş ortağı düzeyinde bir onaylayan gerekir.",
     "noApproverDevice": "Kendi isteğinizi onaylamak için Touch ID / Windows Hello gerekir.",
     "freshFactorRequired": "Bu kontrol, bu onay için yapılmış yeni bir geçiş anahtarı doğrulaması (Touch ID, Windows Hello veya donanım anahtarı) gerektirir. Tekrar deneyin.",
@@ -196,7 +200,8 @@
     "stepCount_one": "{{count}} adım",
     "stepCount_other": "{{count}} adımlar",
     "approveAll": "Tümünü Onayla",
-    "reject": "Reddet"
+    "reject": "Reddet",
+    "policyRefused": "Organizasyonunuzun onay politikası bu planı onaylamak için daha güçlü bir doğrulama gerektiriyor. Plan hâlâ bekliyor: Onaylar sayfasında onaylayın."
   },
   "aiToolCallCard": {
     "running": "Koşuyor...",
@@ -715,7 +720,12 @@
       "open": "Aç",
       "opening": "Açılıyor…",
       "grantEnded": "Wisp bu kapsam için artık açık değil. Yeniden açmak için kimliğinizi doğrulayın.",
-      "unattendedReadsTitle": "Gözetimsiz okumaları aç"
+      "unattendedReadsTitle": "Gözetimsiz okumaları aç",
+      "actingTitle": "Wisp'in ilke dahilinde işlem yapmasına izin ver",
+      "actingExplain": "Bu, Wisp'in durmuş bir hizmeti sormadan yeniden başlatmasına izin verir; ancak yalnızca yapay zeka aracısı ilkenizin izin verdiği ve iki kişinin o tür yeniden başlatmayı yükselttiği yerlerde. Bunu istediğiniz zaman düşürebilirsiniz.",
+      "actingNeedsFactor": "Bunu açmak için bir geçiş anahtarı veya kimlik doğrulayıcı uygulaması gerekir. Önce profilinizde birini kurun.",
+      "levelNotAvailable": "İlke dahilinde işlem yapma bu organizasyon için açık değil.",
+      "grantChanged": "Bu Wisp yetkisi, onaylarken değişti. Bunu kapatıp tekrar deneyin."
     },
     "header": {
       "scopeAll": "Tüm kuruluşlar",
@@ -756,6 +766,18 @@
         "securityLog": "Güvenlik olay günlüğünde arama yap",
         "deviceNote": "Bir cihaz hakkında not kaydet",
         "applies": "Yeni konuşmalara ve yeni arka plan çalıştırmalarına uygulanır."
+      },
+      "autonomy": {
+        "title": "Wisp düzeltilecek bir şey bulduğunda",
+        "description": "Wisp’in arka plan kontrollerinin önerdiği düzeltmelere ne olacağını seçin.",
+        "record_only": "Yalnızca kaydet: Wisp ne yapacağını kaydeder ve hiçbir şey göndermez",
+        "ask": "Önce sor: her düzeltme bir kişi için onay kartına dönüşür",
+        "act_within_policy": "İlke dahilinde işlem yap: Breeze’in ilkesi, güven kazanmış düzeltmeleri kabul edebilir",
+        "full_auto": "Tam otomatik: Breeze’in ilkesi, sizin yapabileceğiniz her uygun düzeltmeyi kabul edebilir",
+        "notAvailable": "Henüz kullanılamıyor",
+        "applies": "Sonraki kontrolden itibaren geçerli olur. Endişeler, hatırlatmalar ve özetler her düzeyde sürer.",
+        "actingUnavailable": "Bu organizasyon için henüz açılmadı.",
+        "actingHelp": "Wisp, durmuş bir hizmeti yalnızca ilkenizin izin verdiği ve iki kişinin o tür yeniden başlatmayı yükselttiği yerlerde kendi başına yeniden başlatabilir. Bunu açmak, sizin olduğunuzu onaylamanızı ister."
       },
       "summaryRefine": {
         "title": "Model tarafından yazılan oturum notları",
@@ -808,7 +830,11 @@
       "unattendedReadsOffFailed": "Gözetimsiz okumalar kapatılamadı",
       "summaryRefineOn": "Oturum notları açıldı",
       "summaryRefineOff": "Oturum notları kapatıldı",
-      "summaryRefineFailed": "Oturum notları değiştirilemedi"
+      "summaryRefineFailed": "Oturum notları değiştirilemedi",
+      "autonomySaved": "Kaydedildi. Sonraki kontrolden itibaren geçerli olur.",
+      "autonomyFailed": "Wisp’in ne kadar işlem yapabileceği değiştirilemedi",
+      "actingOn": "Wisp artık ilkeniz dahilinde işlem yapabilir",
+      "actingOnFailed": "Wisp'in ilke dahilinde işlem yapmasına izin verilemedi"
     },
     "spend": {
       "meter": "Bugün {{budget}} içinden {{spent}}",
@@ -965,7 +991,10 @@
       "unread": "Okunmamış",
       "specialistResult": "Uzman raporu",
       "firstLook": "İlk bakış",
-      "couldntLook": "Henüz bakılamadı"
+      "couldntLook": "Henüz bakılamadı",
+      "actionReport": "İşlem raporu",
+      "unknownKind": "Güncelleme",
+      "unknownBody": "Wisp, uygulamanın bu sürümünün henüz gösteremediği bir güncelleme paylaştı."
     },
     "checkIn": {
       "runNow": "Şimdi çalıştır",
@@ -1076,6 +1105,8 @@
     "snoozeWeek": "7 gün",
     "dismiss": "Yok say",
     "resolve": "Çöz",
+    "discuss": "Görüş",
+    "discussDraft": "Bu endişe üzerinde çalışalım: {{summary}}",
     "resolveOutcomePlaceholder": "Ne oldu?",
     "resolveSubmit": "Çözüldü olarak işaretle",
     "snoozed": "Ertelendi",
@@ -1109,6 +1140,12 @@
       "readiness": "Hazırlık"
     },
     "reviewApproval": "Onayı incele",
+    "ack": {
+      "button": "Onayla",
+      "notFound": "Bu deneme artık onay beklemiyor.",
+      "lookupFailed": "Deneme okunamadı. Tekrar deneyin.",
+      "withheld": "Bu kuruluşun yalnızca bir bölümünü görüyorsunuz, bu nedenle burada onaylayamazsınız."
+    },
     "openLink": "Aç",
     "useful": "Yararlı",
     "notUseful": "Yararlı değil",
@@ -1116,7 +1153,95 @@
     "feedbackSend": "Gönder",
     "feedbackGivenUseful": "Bunu yararlı olarak işaretlediniz",
     "feedbackGivenNotUseful": "Bunu yararlı değil olarak işaretlediniz",
-    "feedbackSaved": "Teşekkürler. Wisp bunu hatırlayacak."
+    "feedbackSaved": "Teşekkürler. Wisp bunu hatırlayacak.",
+    "proposal": {
+      "would_do": "Wisp bunu yapardı (gönderilmedi): {{target}}",
+      "refused": "Wisp bunu yapmak istedi: {{target}}",
+      "awaiting_approval": "Wisp öneriyor: {{target}}",
+      "accepted": "Onaylandı, çalışıyor: {{target}}",
+      "done": "Wisp yaptı: {{target}}",
+      "failed": "Başarısız: {{target}}",
+      "not_run": {
+        "service_running": "Çalıştırılmadı: {{target}}. Onaylandığında hizmet çalışıyordu.",
+        "unconfirmed": "Çalıştırılmadı: {{target}}. İzleme, çalıştırılmadan hemen önce hizmetin durmuş olduğunu doğrulayamadı.",
+        "other": "Çalıştırılmadı: {{target}}. Breeze çalıştırmadan önce durdurdu; bu yüzden hiçbir şey gönderilmedi.",
+        "withdrawn": "Çalıştırılmadı: {{target}}. Wisp bunu göndermeden önce geri çekti; bu yüzden hiçbir şey gönderilmedi.",
+        "not_sent": "Çalıştırılmadı: {{target}}. Teslim edilemedi; bu yüzden hiçbir şey gönderilmedi."
+      },
+      "declined": "Reddedildi: {{target}}",
+      "expired": "Zamanında karara bağlanmadı: {{target}}",
+      "withdrawn": "Geri çekildi: {{target}}",
+      "notSent": "Gönderilmedi: {{reason}}",
+      "refusal": {
+        "propose_cap": "Wisp tek bir kontrolde izin verilenden fazla düzeltme önerdi.",
+        "concern_not_in_org": "Belirtilen endişe bu organizasyonda yok.",
+        "tier_not_proposable": "Bu yalnızca veri okur, bu yüzden onaylanacak bir şey yok.",
+        "tool_blocked": "Bu tür bir eylemi Wisp hiçbir zaman önermez.",
+        "not_tier3": "Bu eylem bir onay kartına konamaz.",
+        "unknown_arguments": "Öneride, bu eylemin almadığı ayarlar vardı.",
+        "outside_ceiling": "Bu, yetkinizin izin verdiği kapsamın dışında.",
+        "standing_instruction": "Kalıcı bir talimat bunun yapılmamasını söylüyor.",
+        "standing_instruction_unverified": "Kalıcı talimatlar doğrulanamadığı için bekletildi.",
+        "target_unresolved": "Tam olarak bir cihaz belirtmedi.",
+        "target_indirect": "Bu eylem tek bir cihaza bağlanamıyor.",
+        "target_not_in_org": "Cihaz bu organizasyonda değil.",
+        "target_outside_reach": "Cihaz, yetkinizin kapsadığı sitelerin dışında.",
+        "scope_argument_mismatch": "Belirtilen cihaz eylemle eşleşmedi.",
+        "agent_policy_denied": "Yapay zeka aracısı ilkesi, Wisp’in bunu önermesine izin vermiyor.",
+        "effect_unpinnable": "Bunun neyi değiştireceği belirlenemedi.",
+        "script_not_runnable": "Önerilen betik çalıştırılamıyor.",
+        "create_refused": "Breeze onayı oluşturmayı reddetti."
+      },
+      "verification": {
+        "checking": "Wisp bunu yaptı: {{target}}. Düzelmenin kalıcı olup olmadığı kontrol ediliyor.",
+        "held": "Wisp bunu yaptı: {{target}}. Düzelme kalıcı oldu.",
+        "did_not_hold": "Wisp bunu yaptı: {{target}}. Düzelme kalıcı olmadı: sorun geri geldi.",
+        "unknown": "Wisp bunu yaptı: {{target}}. Breeze düzelmenin kalıcı olup olmadığını belirleyemedi.",
+        "not_checked": "Wisp bunu yaptı: {{target}}. Breeze bu tür bir düzeltmeyi kontrol edemez."
+      },
+      "attempt": {
+        "inProgress": "Wisp tarafından ilkeniz uyarınca ele alındı, devam ediyor.",
+        "done": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}.",
+        "restarted": {
+          "checking": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}. Düzelmenin kalıcı olup olmadığı kontrol ediliyor.",
+          "held": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}. Düzelme kalıcı oldu.",
+          "did_not_hold": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}. Düzelme kalıcı olmadı: sorun geri geldi.",
+          "unknown": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}. Breeze düzelmenin kalıcı olup olmadığını belirleyemedi.",
+          "not_checked": "Wisp bunu ilkeniz uyarınca kendi başına yaptı: {{target}}. Breeze bu tür bir düzeltmeyi kontrol edemez."
+        },
+        "failed": "Wisp bunu ilkeniz uyarınca denedi ve başarısız oldu: {{target}}.",
+        "withdrawn": "Wisp bunu yapmadı: {{target}}. {{reason}}",
+        "notSent": "Wisp bunu yapmadı: {{target}}. Cihaza ulaşılamadı; bu yüzden hiçbir şey gönderilmedi.",
+        "unconfirmed": "Wisp bunun çalışıp çalışmadığını doğrulayamadı: {{target}}. Gözetimsiz yeniden başlatmalar, biri bunu inceleyene kadar burada duraklatıldı.",
+        "why": {
+          "switchedOff": "Kendi başına işlem yapma, gönderilebilmeden önce kapatıldı.",
+          "shape": "Artık Wisp'in kendi başına yapmasına izin verilenle uyuşmuyordu.",
+          "policy": "Yapay zeka aracısı ilkeniz, kontrol edildiği sırada buna izin vermiyordu.",
+          "runStopped": "Bunu öneren kontrol durduruldu.",
+          "runSlotUsed": "Wisp bu kontrol için zaten bir kez işlem yapmıştı.",
+          "kill": "Yapay zeka acil durdurma anahtarı açıktı.",
+          "wispOff": "Wisp bu iş ortağı için kapatılmıştı.",
+          "agent": "Yapay zeka aracısı kapatıldı veya değiştirildi.",
+          "grant": "Wisp'e verdiğiniz yetki devri değişti.",
+          "standing": "Kalıcı bir talimat bunun yapılmamasını söylüyor.",
+          "promotion": "Wisp'in burada kendi başına işlem yapma izni değişmişti.",
+          "pausedHere": "Buradaki gözetimsiz yeniden başlatmalar, biri önceki bir denemeyi inceleyene kadar duraklatıldı.",
+          "history": "Bu hizmetin önceki bir yeniden başlatmasının kalıcı olduğu henüz kanıtlanmadı.",
+          "repeat": "Wisp son 24 saat içinde bu cihazda zaten işlem yapmıştı.",
+          "cap": "Wisp'in kendi başına yapabileceği işlem miktarına konan bir sınıra ulaşıldı.",
+          "deviceUnreachable": "Cihaza ulaşılamıyordu.",
+          "observation": "Hizmet artık durmuş olarak görülmüyordu.",
+          "level": "Wisp'in bu kontrol için düzeyi, işlem yapmanın altındaydı.",
+          "finalCheck": "Göndermeden önceki son kontrol geçilemedi.",
+          "expired": "Göndermek için tanınan süre doldu.",
+          "other": "Gönderilebilmeden önce bir şey değişti."
+        }
+      }
+    },
+    "review": {
+      "heading": "Bu özetten",
+      "seeAll": "Sizi bekleyen her şeyi gör"
+    }
   },
   "transcriptRetention": {
     "removedOn": "Transkript {{date}} tarihinde saklama süresi nedeniyle kaldırıldı",

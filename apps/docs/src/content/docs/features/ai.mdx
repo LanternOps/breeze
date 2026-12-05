@@ -94,6 +94,8 @@ Routine device work is supervised: running commands and scripts, file and regist
 
 The chat approval card offers a plain **Approve** / **Deny**. Approving is gated on your **own** permissions for the underlying action — if your role lets you do the operation by hand, you can approve the AI doing it; no second person is involved. The request is still stored durably and the execution is written to the audit trail, marked as a self-approval. A supervised request raised in chat waits for your decision for the [approval timeout](#approval-timeout) — 5 minutes unless your partner or organization has changed it.
 
+Each card says what approving does (v0.131.0). A patch install card names the patches and the device. A ticket action card says whether the requester sees the change or is emailed. An action that has no plain-language summary of its own shows a generic line naming the tool and action, and asks you to check its arguments before approving. Cards filed before v0.131.0 keep the text they were filed with.
+
 <Aside type="note">
   If your partner enforces an authentication-assurance floor, approving a supervised action prompts the corresponding step-up verification (for example Touch ID / Windows Hello) instead of accepting a plain click.
 </Aside>
@@ -239,9 +241,11 @@ The AI can propose multi-step action plans for complex operations that require h
 
 Action plans are subject to the same approval workflow as Tier 3 tools — the plan must be approved before any steps execute.
 
+Each proposed plan is also one request on the **Approvals** page and in the mobile app's approvals list, and it can be approved there instead of in the chat. No push notification is sent for it. The request is rated at the plan's highest-risk step among the steps the plan's approval covers, and your [Approval Security](/features/approval-security/) policy applies to it as it does to a single action. If the policy asks for a stronger verification than a tap in the chat, the plan card says so and links to the request; approving it on the Approvals page starts the plan. A step at Tier 3 or above still asks for its own approval when the plan reaches it.
+
 ### Dashboard sections
 
-The Risk Engine dashboard provides five views, each filterable by time range (24 h / 7 d / 30 d):
+The Risk Engine dashboard provides seven views. All but the Tier Overview Matrix and Rate Limit Status are filterable by time range (24 h / 7 d / 30 d):
 
 | Section | What it shows |
 |---|---|
@@ -250,6 +254,12 @@ The Risk Engine dashboard provides five views, each filterable by time range (24
 | **Approval History** | Pending, approved, and rejected Tier 3 requests |
 | **Rate Limit Status** | The per-tool limits in effect for the selected organisation, with the rate-limit multiplier applied |
 | **Rejection & Denial Log** | Failed, rejected, and security-denied operations |
+| **Script Proposals** | Script proposals per day, reviewer disagreements between the AI reviewer and humans, unattended runs, and the state of the unattended lane |
+| **Tool discovery** | How the model finds and uses tools: searches, searches with no match, and per-tool calls and invalid input (see below) |
+
+### Tool discovery
+
+The Tool discovery tab shows four figures for the selected time range: the number of turns, the number of tool searches, searches per turn (median and 90th percentile), and the share of searches that matched no tool. A per-tool table lists calls, invalid input count and rate, and how the tool reached the model: found by search that turn, always loaded, loaded earlier, or unattributed. Further lists show tools that were found but never called, the top searches that matched no tool, and search hint candidates. A collapsible list shows tools that search never returned (always-loaded tools are not listed, because they never need to be found). Only web chat and Wisp sessions record searches, so other sessions do not appear here. The top searches with no match are the users' own words as the model searched them (redacted and bounded to 1,024 bytes when recorded), so the tab needs the same permission as reading other users' AI sessions (`ai_sessions:read_all`). The time range buttons apply, and the longest is 30 days. An empty tab means no searches or tool calls were recorded in the window. The report covers one organisation: a partner user who has not chosen an organisation sees a prompt to choose one. The tab is read-only and loads only when you open it. Its address ends in `#discovery`.
 
 ### API reference
 
@@ -257,6 +267,7 @@ The Risk Engine dashboard provides five views, each filterable by time range (24
 |---|---|---|
 | GET | `/ai/admin/tool-executions` | Tool execution analytics (`?since=ISO&limit=1–200, default 100`) |
 | GET | `/ai/admin/security-events` | Guardrail audit trail (`?since=ISO&limit=1–100&action=filter`) |
+| GET | `/ai/admin/tool-discovery` | Tool-discovery report for one organisation (`?orgId=&since=ISO&until=ISO`, window at most 31 days, default the last 7 days; a partner or system caller without an organisation gets `400` with `code: "org_required"`; each read is limited to 5 seconds, and a report that runs past it gets `503` with `code: "report_timeout"`) |
 
 ---
 
@@ -589,7 +600,7 @@ Read-only tools wired into chat and headless AI agents in #6755 (W01), covering 
 | `get_executive_summary` | 1 | Latest executive summary: device health, alert trends, patch compliance, SLA statistics |
 | `query_custom_fields` | 1 | Custom field definitions and a device's custom field values |
 | `query_psa_status` | 1 | PSA connection status |
-| `query_analytics` | 1 | SLA compliance and device capacity predictions |
+| `query_analytics` | 1 | SLA compliance and capacity predictions; disk answers are per-drive storage projections from the nightly forecasts |
 | `list_monitors` | 1 | List monitor definitions visible to the caller |
 | `get_monitor` | 1 | Get a monitor definition with its policy attachments |
 | `get_ip_history` | 1 | IP address history for a device |

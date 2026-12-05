@@ -24,8 +24,9 @@ import { unifiControllerPortKey, unifiControllerPortNamespace } from './unifiPor
  * controller-port interfaces (unifiPorts) under the `unifi` telemetry producer
  * and the same controller-site authority as the structural source. Nothing
  * else is claimed: no octet counters, no per-port rates (the controller only
- * reports device-level rates), and no PoE until supported-version fixtures prove
- * its fields. A port with no canonical mapping is `port_not_identified`, never
+ * reports device-level rates), and no PoE: per-port PoE state rides the
+ * legacy telemetry rows (unifi_device_telemetry.poe_ports, #7271), not
+ * interface samples. A port with no canonical mapping is `port_not_identified`, never
  * attached to a guess; a failed/unsupported detail resource emits nothing.
  * Unchanged state is refreshed at most every UNIFI_TELEMETRY_REFRESH_MS so the
  * per-source daily quota holds for large controllers.

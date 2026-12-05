@@ -41,9 +41,6 @@
           "severity": "Gravedad",
           "title": "Estadísticas de alerta"
         },
-        "capacity": {
-          "title": "Previsión de capacidad de disco"
-        },
         "complianceGauge": {
           "policiesEvaluated": "Políticas {{count}} evaluadas",
           "title": "Cumplimiento de políticas"
@@ -68,16 +65,6 @@
         }
       },
       "dateRangeSelectLabel": "Rango de fechas"
-    },
-    "capacityForecast": {
-      "actual": "Real",
-      "critical": "Crítico",
-      "criticalValue": "Crítico {{value}}{{unit}}",
-      "current": "Actual",
-      "description": "Proyección de capacidad basada en el uso reciente",
-      "trend": "Tendencia",
-      "warnValue": "Advertir {{value}}{{unit}}",
-      "warning": "Advertencia"
     },
     "chartWidget": {
       "noData": "No hay datos disponibles"
@@ -200,6 +187,36 @@
       "noPermission": "Pida a un administrador con acceso de gestión de organizaciones que cree una definición de SLA.",
       "title": "Aún no hay una definición de SLA"
     },
+    "storageRunway": {
+      "title": "Autonomía de almacenamiento",
+      "description": "Volúmenes que se prevé que se llenen, primero los más próximos",
+      "windowLabel": "Se llena en",
+      "windowDays_one": "{{count}} día",
+      "windowDays_other": "{{count}} días",
+      "windowAll": "Todos los que crecen",
+      "columns": {
+        "device": "Dispositivo",
+        "organization": "Organización",
+        "volume": "Volumen",
+        "used": "Usado",
+        "pace": "Ritmo",
+        "projected": "Lleno previsto"
+      },
+      "pacePerMonth": "{{pace}}/mes",
+      "dueNow": "{{date}} (vence ahora)",
+      "inDays_one": "{{date}} (en {{count}} día)",
+      "inDays_other": "{{date}} (en {{count}} días)",
+      "asOf": "al {{date}}",
+      "estimated": "Estimado",
+      "estimatedTitle": "Este pronóstico se basa en parte en un historial estimado: uso anterior al inicio del registro del disco",
+      "empty": "No se prevé que ningún volumen se llene en este período",
+      "gathering_one": "{{count}} volumen aún reúne historial",
+      "gathering_other": "{{count}} volúmenes aún reúnen historial",
+      "range": "{{from}}–{{to}} de {{total}}",
+      "previous": "Anterior",
+      "next": "Siguiente",
+      "loadError": "No se pudo cargar la autonomía de almacenamiento."
+    },
     "tableWidget": {
       "filterPlaceholder": "Filtrar",
       "noMatchingRecords": "No hay registros coincidentes"
@@ -295,6 +312,13 @@
         "run": "Generar vista previa",
         "title": "Vista previa"
       },
+      "lifecyclePreview": {
+        "title": "Vista previa",
+        "description": "Genera el informe de ciclo de vida actual, con la sección de almacenamiento, usando las opciones anteriores. Solo se ejecuta cuando lo pides.",
+        "run": "Generar vista previa",
+        "error": "No se pudo generar la vista previa.",
+        "empty": "Ninguna computadora ni otro equipo coincide con este informe."
+      },
       "description": "Actualice la configuración de \"{{name}}\".",
       "errors": {
         "fetchReport": "No se pudo recuperar el informe",
@@ -341,6 +365,23 @@
         "otherEquipment": "Otros equipos",
         "recommendations": "Lo que recomendamos",
         "replaceNow": "Reemplazar ahora",
+        "storage": {
+          "asOf": "Proyecciones al {{date}}.",
+          "drive": "Unidad {{drive}}",
+          "estimated": "Estimado",
+          "estimatedNote": "Estimado: se basa en parte en mediciones de la unidad del sistema anteriores al inicio del historial diario del disco.",
+          "full": "Llena {{when}}",
+          "gathering": "Aún reúne historial",
+          "growth": "Crecimiento {{pace}}",
+          "inUse": "{{used}} de {{total}} en uso",
+          "more_one": "y {{count}} más.",
+          "more_other": "y {{count}} más.",
+          "notAvailable": "Los pronósticos de almacenamiento aún no están disponibles. Cada unidad necesita unas tres semanas de historial diario.",
+          "nothingProjected": "No se prevé que ninguna unidad se llene en los próximos 180 días.",
+          "title": "Almacenamiento",
+          "within180": "Se prevé que se llenen en 91 a 180 días",
+          "within90": "Se prevé que se llenen en 90 días o menos"
+        },
         "unknownAge": "Antigüedad desconocida"
       },
       "backupStatus": {

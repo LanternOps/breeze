@@ -41,6 +41,10 @@ export const devices = pgTable('devices', {
   mtlsCertExpiresAt: timestamp('mtls_cert_expires_at'),
   mtlsCertIssuedAt: timestamp('mtls_cert_issued_at'),
   mtlsCertCfId: varchar('mtls_cert_cf_id', { length: 128 }),
+  // #8318 spec §10.4: the serial of a certificate the server wants replaced;
+  // the full heartbeat signals renewCert while it equals mtlsCertSerialNumber.
+  // Set by parked-device assignment, never cleared (renewal ends the match).
+  mtlsRenewalRequestedSerial: varchar('mtls_renewal_requested_serial', { length: 128 }),
   quarantinedAt: timestamp('quarantined_at'),
   quarantinedReason: varchar('quarantined_reason', { length: 255 }),
   // Task 18: Auto-suspend agent tokens after repeated cross-tenant probe
@@ -356,6 +360,11 @@ export const devices = pgTable('devices', {
   // through brokered storage sessions; 0 = it writes with the configured
   // storage destination.
   backupWriteProtocolVersion: integer('backup_write_protocol_version'),
+  // Hyper-V checkpoint backup capability of the same installed helper (#13125
+  // W05a), its own field so the write protocol stays at 2. 1 = supported, 0 =
+  // not supported (absent from the beat = 0). NULL = not reported yet or the
+  // last probe got no answer: a null beat never keeps a stored positive value.
+  backupHypervCheckpointProtocolVersion: integer('backup_hyperv_checkpoint_protocol_version'),
   rollbackComponentVersions: jsonb('rollback_component_versions').$type<Record<string, string> | null>(),
   // Agent-reported build edition + migration-needed flag (heartbeat telemetry).
   // Non-sensitive; drives the self-hosted migration banner. Written unconditionally

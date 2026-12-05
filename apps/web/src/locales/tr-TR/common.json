@@ -30,6 +30,7 @@
     "oneDrive": "OneDrive",
     "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Ağ",
+    "printers": "Yazıcılar",
     "jobs": "İşler",
     "flows": "Akışlar",
     "previewTag": "Önizleme",
@@ -1351,7 +1352,7 @@
           "successTitle": "Bağlantı başarılı",
           "testing": "Test ediliyor {{name}}",
           "title": "Bağlantı Testi Sonucu",
-          "verifyHelp": "Bu bağlantı için kimlik bilgilerini ve API izinlerini doğrulayın."
+          "verifyHelp": "Bu bağlantının sunucu adresini, kimlik bilgilerini ve API izinlerini kontrol edin."
         },
         "title": "PSA Entegrasyonları"
       },

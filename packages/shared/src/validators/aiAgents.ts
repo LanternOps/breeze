@@ -11,8 +11,38 @@ import {
   type AlertVerdictOutcome,
   type AnalysisOutcome,
 } from '../types/aiAgents';
+import { WISP_RESTART_SERVICE_NAMES_MAX, isWispLiteralServiceName } from '../types/wispAutonomy';
 
 const TOOL_REF = /^[a-z0-9_]+(:[a-z0-9_]+)?$/;
+
+/**
+ * The most entries an agent's `toolAllowlist` may hold, on create, update and
+ * preview. A payload bound, not a policy: it stops a hand-written client from
+ * storing an unbounded list. `agentToolGrants.contract.test.ts` (API) keeps it
+ * above everything the capability picker can select, with 25% headroom, so the
+ * catalog outgrowing it fails CI in the wave that grows it. The picker
+ * (`CapabilityPicker.tsx`) refuses growth past it and the save-error mapping
+ * (`agentErrors.ts`) quotes it when the API refuses (#13113, #13236).
+ */
+export const AI_AGENT_TOOL_ALLOWLIST_MAX = 1024;
+
+/**
+ * The longest a single `toolAllowlist` entry may be. With the entry count this
+ * bounds a stored list's bytes; without it only the request body limit did.
+ * The longest flow tool name is 54 characters (`flow__` plus a 48-character
+ * slug); the API contract test asserts every catalog key fits.
+ */
+export const AI_AGENT_TOOL_REF_MAX_LENGTH = 128;
+
+/**
+ * The most enabled manual flows the capability picker offers as selectable
+ * `flow__<slug>` entries (`useAgentToolCatalog.ts`). This is the picker's
+ * selectable-entry limit, which the allowlist bound must hold; a run exposes
+ * fewer (`MAX_AGENT_FLOW_TOOLS` in the API's flow tool resolver).
+ */
+export const AGENT_PICKER_FLOW_ENTRIES_MAX = 100;
+
+const toolAllowlistEntry = z.string().max(AI_AGENT_TOOL_REF_MAX_LENGTH).regex(TOOL_REF);
 
 // Every nested policy object is declared ONCE as a defaults-free "fields"
 // schema, from which two variants are derived:
@@ -200,6 +230,10 @@ const triggersFields = z.object({
   // AiAgentTriggers.ticketAutonomousWrites's docstring, packages/shared/src
   // /types/aiAgents.ts).
   ticketAutonomousWrites: z.boolean(),
+  // AI-run helpdesk loop W03 (#4176, W00 C7) — the ticket work-run stage
+  // gate. Same binary-safety-gate shape (default false, org-row-only merge —
+  // see AiAgentTriggers.ticketWorkRuns's docstring).
+  ticketWorkRuns: z.boolean(),
 });
 export const aiAgentTriggersPatchSchema = triggersFields.partial();
 /**
@@ -218,6 +252,7 @@ export const aiAgentTriggersSchema = aiAgentTriggersPatchSchema.transform((v) =>
   respectMaintenanceWindows: true,
   anomalyEnabled: false,
   ticketAutonomousWrites: false,
+  ticketWorkRuns: false,
   ...v,
 }));
 
@@ -264,11 +299,22 @@ export const aiAgentProtectedResourcesSchema = aiAgentProtectedResourcesPatchSch
 // modules this package cannot import. That check lives in agentService.ts
 // (validateAuthorizationKeys, apps/api/src/services/actionIntents/
 // policyDecidable.ts) and runs at write time, rejecting with a structured 422.
+/** A literal service name Wisp may restart (no wildcards, paths, control characters, systemd non-service units or the agent's own service). */
+export const wispLiteralServiceNameSchema = z.string().refine((s) => isWispLiteralServiceName(s), {
+  message: 'Must be a literal service name: no wildcards, path separators, control characters, systemd non-service units or the agent\'s own service',
+});
+
 const actAssetsFields = z.object({
   // Deduped on parse (#5089 review): one script is one authorization, and a
   // repeated id would otherwise inflate every count built on this list.
   scriptIds: z.array(z.string().guid()).max(50).transform((ids) => [...new Set(ids)]),
   supervisedActionKeys: z.array(z.string().regex(TOOL_REF)).max(50),
+  // W03b (C6): deliberately absent from the create defaults below: absent
+  // must stay absent (off / empty), never be written as a value.
+  wispActAllowed: z.boolean(),
+  // C6: 1–20 literal names when supplied. Absent stays absent (off); an
+  // empty list is not a value an operator writes.
+  wispRestartServiceNames: z.array(wispLiteralServiceNameSchema).min(1).max(WISP_RESTART_SERVICE_NAMES_MAX),
 });
 export const aiAgentActAssetsPatchSchema = actAssetsFields.partial();
 export const aiAgentActAssetsSchema = aiAgentActAssetsPatchSchema.transform((v) => ({
@@ -286,7 +332,7 @@ export const aiAgentPolicyFieldsSchema = z.object({
   // clear → the ai_agents assignment default). No default: absent means the
   // write does not choose by offering.
   offeringId: z.string().uuid().nullable().optional(),
-  toolAllowlist: z.array(z.string().regex(TOOL_REF)).max(300).default([]),
+  toolAllowlist: z.array(toolAllowlistEntry).max(AI_AGENT_TOOL_ALLOWLIST_MAX).default([]),
   protectedResources: aiAgentProtectedResourcesSchema.prefault({}),
   limits: aiAgentLimitsSchema.prefault({}),
   triggers: aiAgentTriggersSchema.prefault({}),
@@ -345,7 +391,7 @@ export const updateAiAgentSchema = z.object({
   // Retired (W08, #7606): rejected with 400 naming offeringId, never stripped.
   model: retiredAiModelField('model'),
   offeringId: z.string().uuid().nullable().optional(),
-  toolAllowlist: z.array(z.string().regex(TOOL_REF)).max(300).optional(),
+  toolAllowlist: z.array(toolAllowlistEntry).max(AI_AGENT_TOOL_ALLOWLIST_MAX).optional(),
   protectedResources: aiAgentProtectedResourcesPatchSchema.optional(),
   limits: aiAgentLimitsPatchSchema.optional(),
   triggers: aiAgentTriggersUpdateSchema.optional(),

@@ -99,7 +99,7 @@ describe('resolveImportRequester', () => {
     expect(lock.params).toEqual([INBOUND_CONTACT_LOCK_NAMESPACE, `${ORG}:maya@customer.example`]);
     expect(h.createContact).toHaveBeenCalledWith(
       expect.anything(),
-      { orgId: ORG, email: 'maya@customer.example', name: 'Maya Quinn', roles: [] },
+      { orgId: ORG, email: 'maya@customer.example', name: 'Maya Quinn', roles: [], createdVia: 'import' },
       { userId: null, destinationSource: 'import' },
     );
     expect(h.log[4]!.values).toEqual({

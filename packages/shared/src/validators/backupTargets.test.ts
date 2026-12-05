@@ -11,6 +11,9 @@ import {
   enabledBackupSelections,
   createBackupProfileSchema,
   updateBackupProfileSchema,
+  backupProfileLinkedInlineSettingsSchema,
+  hypervStagingDirSchema,
+  HYPERV_STAGING_DIR_MAX_LENGTH,
 } from './backupTargets';
 
 describe('fileTargetsSchema', () => {
@@ -548,5 +551,81 @@ describe('backupScheduleSchema — runMissedBackupsOnConnect (#11013)', () => {
 
   it('refuses a non-boolean', () => {
     expect(backupScheduleSchema.safeParse({ ...base, runMissedBackupsOnConnect: 'no' }).success).toBe(false);
+  });
+});
+
+describe('hypervStagingDirSchema (#13128)', () => {
+  const message =
+    'Staging location must be a local Windows path such as D:\\BackupStaging (no network or UNC paths, at most 260 characters)';
+
+  it('caps the length at 260', () => {
+    expect(HYPERV_STAGING_DIR_MAX_LENGTH).toBe(260);
+  });
+
+  it.each(['D:\\Staging', 'd:\\a b\\c', 'E:\\', 'D:\\' + 'a'.repeat(257)])('accepts %s', (value) => {
+    expect(hypervStagingDirSchema.parse(value)).toBe(value);
+  });
+
+  it('trims surrounding whitespace', () => {
+    expect(hypervStagingDirSchema.parse('  D:\\x  ')).toBe('D:\\x');
+  });
+
+  it.each(['', '   '])('treats %j as unset', (value) => {
+    expect(hypervStagingDirSchema.parse(value)).toBeUndefined();
+  });
+
+  it.each([
+    '\\\\server\\share',
+    '\\\\?\\D:\\x',
+    '\\\\.\\D:\\x',
+    'D:relative',
+    '/var/tmp',
+    'C:/x',
+    'D:\\a\\..\\b',
+    'D:\\a\\.\\b',
+    'D:\\a\\..',
+    'D:\\a|b',
+    'D:\\a:b',
+    'D:\\a<b',
+    'D:\\a>b',
+    'D:\\a"b',
+    'D:\\a?b',
+    'D:\\a*b',
+    'D:\\' + 'a'.repeat(258),
+    'D:\\a\nb',
+    'D:\\a\u0000b',
+    '1:\\x',
+  ])('rejects %j with the staging message', (value) => {
+    const result = hypervStagingDirSchema.safeParse(value);
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.message).toBe(message);
+  });
+
+  it('keeps stagingDir on the legacy inline settings', () => {
+    const parsed = backupInlineSettingsSchema.parse({ backupMode: 'hyperv', targets: {}, stagingDir: 'D:\\S' });
+    expect(parsed.stagingDir).toBe('D:\\S');
+  });
+
+  it('keeps stagingDir on the profile-linked inline settings', () => {
+    const parsed = backupProfileLinkedInlineSettingsSchema.parse({ stagingDir: 'D:\\S' });
+    expect(parsed.stagingDir).toBe('D:\\S');
+  });
+
+  it('parses an empty stagingDir to unset on both shapes', () => {
+    expect(backupInlineSettingsSchema.parse({ backupMode: 'hyperv', targets: {}, stagingDir: '' }).stagingDir).toBeUndefined();
+    expect(backupProfileLinkedInlineSettingsSchema.parse({ stagingDir: ' ' }).stagingDir).toBeUndefined();
+  });
+
+  it.each([
+    ['legacy', () => backupInlineSettingsSchema.safeParse({ backupMode: 'hyperv', targets: {}, stagingDir: '\\\\srv\\x' })],
+    ['profile-linked', () => backupProfileLinkedInlineSettingsSchema.safeParse({ stagingDir: '\\\\srv\\x' })],
+  ] as const)('rejects an invalid stagingDir on the %s shape at path stagingDir', (_label, run) => {
+    const result = run();
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const issue = result.error.issues.find((i) => i.path[0] === 'stagingDir');
+      expect(issue?.path).toEqual(['stagingDir']);
+      expect(issue?.message).toBe(message);
+    }
   });
 });

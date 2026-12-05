@@ -93,6 +93,7 @@ export default function WhatItDoesStep({
             look like the field vanished rather than explain why it cannot be
             set here. */}
         {draft.kind === 'helpdesk' && (
+          <>
           <div className="space-y-1">
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -108,6 +109,22 @@ export default function WhatItDoesStep({
               {t('aiAgentsPage.fields.ticketAutonomousWritesHint')}
             </p>
           </div>
+          <div className="space-y-1">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={draft.ticketWorkRuns}
+                disabled={draft.ownerScope !== 'organization'}
+                onChange={(e) => patch({ ticketWorkRuns: e.target.checked })}
+                data-testid="ai-agent-ticket-work-runs"
+              />
+              {t('aiAgentsPage.fields.ticketWorkRuns')}
+            </label>
+            <p className="pl-6 text-xs text-muted-foreground">
+              {t('aiAgentsPage.fields.ticketWorkRunsHint')}
+            </p>
+          </div>
+          </>
         )}
         {draft.kind === 'patch' && (
           <fieldset className="space-y-1">

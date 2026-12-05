@@ -524,6 +524,7 @@
       "pickerLabel": "Ticket cible",
       "searchPlaceholder": "Rechercher par numéro ou objet",
       "pickerHint": "Seuls les tickets ouverts de cette organisation sont listés, du plus ancien au plus récent.",
+      "pickerHintAll": "Les tickets ouverts, résolus et fermés de cette organisation sont listés, les plus anciens en premier.",
       "includeClosed": "Inclure les tickets résolus et fermés",
       "reopenFirst": "{{number}} est fermé. Rouvrez-le avant de fusionner dedans, afin que les réponses restent bien rattachées.",
       "reopen": "Rouvrir {{number}}",
@@ -533,6 +534,7 @@
       "loading": "Chargement des tickets…",
       "candidatesFailed": "Impossible de charger les tickets. Fermez la boîte de dialogue et réessayez.",
       "noCandidates": "Aucun autre ticket ouvert dans cette organisation.",
+      "noCandidatesAll": "Aucun autre ticket dans cette organisation.",
       "previewLoading": "Vérification de la fusion…",
       "previewFailed": "Impossible de vérifier cette fusion. Sélectionnez à nouveau le ticket pour réessayer.",
       "side": {
@@ -631,7 +633,14 @@
       "sendFailed": "Impossible d’envoyer le brouillon de l’IA.",
       "sent": "Brouillon envoyé",
       "discardFailed": "Impossible de rejeter le brouillon de l’IA.",
-      "discarded": "Brouillon rejeté"
+      "discarded": "Brouillon rejeté",
+      "replyClass": {
+        "info_request": "Demande des informations",
+        "status_update": "Point d’avancement",
+        "fix_confirmation": "Demande si le correctif a fonctionné",
+        "resolution_summary": "Résumé de la résolution",
+        "other": "Autre"
+      }
     },
     "aiProposal": {
       "postAsNote": "Publier en note privée",
@@ -905,7 +914,14 @@
       "noSla": "Sans SLA"
     },
     "requester": {
-      "noEmail": "Aucune adresse e-mail"
+      "noEmail": "Aucune adresse e-mail",
+      "contactConfirm": {
+        "badge": "Contact non confirmé",
+        "confirm": "Confirmer le contact",
+        "hint": "S’applique aux nouveaux tickets de ce contact.",
+        "confirmed": "Contact confirmé",
+        "failed": "Le contact n’a pas pu être confirmé."
+      }
     },
     "endpoint": {
       "noDevice": "Aucun appareil lié",
@@ -924,7 +940,19 @@
       "alertCount": "{{count}} alertes",
       "alertCount_one": "{{count}} alerte",
       "alertCount_other": "{{count}} alertes",
-      "openDetails": "{{device}} : ouvrir les détails de l'appareil"
+      "openDetails": "{{device}} : ouvrir les détails de l'appareil",
+      "link": {
+        "confirmedBy": "Confirmé par {{name}} {{ago}}",
+        "confirmedBySomeone": "Confirmé {{ago}}",
+        "fromAlert": "Issu de l’alerte",
+        "unconfirmedAi": "Choisi par l’IA. Non confirmé.",
+        "unconfirmedApi": "Défini par une intégration. Non confirmé.",
+        "unconfirmedOther": "Non confirmé.",
+        "confirm": "Confirmer l’appareil",
+        "confirmedToast": "Appareil confirmé",
+        "confirmFailed": "L’appareil n’a pas pu être confirmé.",
+        "changed": "L’appareil a changé. Vérifiez-le de nouveau avant de confirmer."
+      }
     },
     "details": {
       "properties": "Propriétés",

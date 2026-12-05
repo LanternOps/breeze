@@ -30,6 +30,7 @@
     "oneDrive": "OneDrive",
     "aiForOffice": "Breeze AI for Office",
     "networkMonitor": "Réseau",
+    "printers": "Imprimantes",
     "jobs": "Tâches",
     "flows": "Flux",
     "previewTag": "Préversion",
@@ -1351,7 +1352,7 @@
           "successTitle": "Connexion réussie",
           "testing": "Test {{name}}",
           "title": "Résultat du test de connexion",
-          "verifyHelp": "Vérifiez les identifiants et les permissions API pour cette connexion."
+          "verifyHelp": "Vérifiez l’adresse du serveur, les identifiants et les permissions API de cette connexion."
         },
         "title": "Intégrations PSA"
       },

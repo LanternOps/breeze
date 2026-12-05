@@ -282,7 +282,7 @@ describe('EmailTemplateEditor', () => {
     expect((window as unknown as { __emailTplPwned?: number }).__emailTplPwned).toBeUndefined();
   });
 
-  it('previews {{ticket_number}} as the 10-char customer code customers actually receive (#12200)', () => {
+  it('previews {{ticket_number}} as the T-number customers actually receive (#12865)', () => {
     render(
       <EmailTemplateEditor
         templateId="ticket_autoresponse"
@@ -294,9 +294,8 @@ describe('EmailTemplateEditor', () => {
 
     const text = screen.getByTestId('email-template-preview').textContent ?? '';
     const m = text.match(/Ticket (\S+)/);
-    // tickets.ticket_number is the customer-facing number (#8965); internal T-numbers are staff-only.
-    expect(m?.[1]).toMatch(/^[A-Z0-9_-]{10}$/);
-    expect(text).not.toContain('T-2026-');
+    // Customers see the T-number (customerTicketNumber, #12865), not the 10-character code.
+    expect(m?.[1]).toMatch(/^T-\d{4}-\d{4,}$/);
   });
 
   it('strips javascript hrefs, style, base, and form from the preview', () => {

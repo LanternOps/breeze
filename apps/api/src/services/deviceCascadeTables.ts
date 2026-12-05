@@ -197,6 +197,11 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   // Vendor update status (#11068) — FK (device_id, org_id) -> devices(id, org_id)
   // ON DELETE CASCADE; leaf table, no children.
   'device_oem_update_status',
+  // Per-volume disk history (#13090) — both FK (device_id, org_id) -> devices(id, org_id)
+  // ON DELETE CASCADE. The history row also FKs its catalog row ((volume_id, device_id)
+  // -> device_volumes(id, device_id) ON DELETE CASCADE), so it is listed first.
+  'device_volume_usage_daily',
+  'device_volumes',
   // Network-isolation episodes (#10089) — FK (device_id, org_id) -> devices(id, org_id) ON DELETE CASCADE;
   // leaf table, no children. Device delete with an unresolved episode is refused upstream (W1c).
   'device_network_isolations',
@@ -207,9 +212,9 @@ const CORE_DEVICE_CASCADE_DELETE_TABLES = [
   'device_workload_runtimes', 'device_workloads',
   // Administrator-approved diagnostic read grants — FK device_id -> devices.id
   // plus a deferred composite (device_id, org_id) -> devices(id, org_id), both
-  // without cascade. approval_requests rows reference it ON DELETE SET NULL;
-  // a BEFORE DELETE trigger expires their pending cards first. Grants for a
-  // deleted device are void.
+  // without cascade. approval_requests rows reference it ON DELETE SET NULL,
+  // and approval_requests_close_on_target_removal closes and marks each one.
+  // Grants for a deleted device are void.
   'diagnostic_access_grants',
   // Durable external-system identity (#3257 W06) — FK (device_id, org_id) ->
   // devices(id, org_id) ON DELETE CASCADE; leaf table, no children.

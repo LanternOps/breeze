@@ -387,10 +387,14 @@ function buildApp(): Hono {
   return app;
 }
 
+// The bearer lookup joins the device's org (its type: a parked device in a
+// holding org is refused, #8318 spec §10.4).
 function mockDeviceLookup(row: Record<string, unknown> | null) {
+  const where = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(row ? [row] : []) });
   dbSelectMock.mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
-      where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(row ? [row] : []) }),
+      leftJoin: vi.fn().mockReturnValue({ where }),
+      where,
     }),
   } as any);
 }
@@ -616,6 +620,120 @@ describe('POST /renew-cert — E4 per-device cooldown', () => {
       headers: { Authorization: 'Bearer brz_wrong' },
     });
     expect(resp.status).toBe(401);
+  });
+});
+
+describe('POST /renew-cert* — a parked device renews nothing (#8318 spec §10.4)', () => {
+  beforeEach(() => {
+    resetAllMocksForTest();
+  });
+
+  it.each([
+    ['/agents/renew-cert', undefined],
+    ['/agents/renew-cert/challenge', undefined],
+    ['/agents/renew-cert/confirm', { certificateId: NEW_CERT_ROW_ID }],
+  ] as const)('%s refuses a device in a holding org with 403 device_pending_assignment, before any limiter, lookup or issuance', async (path, body) => {
+    mockDeviceLookup(baseActiveDeviceRow({ organizationType: 'unassigned_pool' }));
+    const res = await buildApp().request(path, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'device_pending_assignment' });
+    // Only the bearer lookup ran: no org policy, certificate row or tenant read.
+    expect(dbSelectMock).toHaveBeenCalledTimes(1);
+    expect(tenantActiveMock).not.toHaveBeenCalled();
+    expect(issueCertMock).not.toHaveBeenCalled();
+    expect(redisState.size).toBe(0); // no rate-limit window was touched
+  });
+
+  it('still renews a device in a customer org (the join reports its org type)', async () => {
+    issueCertMock.mockResolvedValue({
+      id: 'cf-cert-1',
+      certificate: NEW_CERT_PEM,
+      privateKey: 'KEY',
+      expiresOn: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+      issuedOn: new Date().toISOString(),
+      serialNumber: 'sn-1',
+    });
+    mockDeviceLookup(baseActiveDeviceRow({ organizationType: 'customer' }));
+    mockOrgSettingsLookup();
+    mockActiveCertLookup(null);
+    mockTxActiveLookup(null);
+    mockTxInsertOk();
+    mockTxUpdateOk();
+    mockTxUpdateOk();
+    const res = await buildApp().request('/agents/renew-cert', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    });
+    expect(res.status).toBe(200);
+    expect(issueCertMock).toHaveBeenCalled();
+  });
+});
+
+describe('POST /renew-cert — an expired certificate the server asked to replace (#8318 spec §10.4)', () => {
+  beforeEach(() => {
+    resetAllMocksForTest();
+  });
+
+  // A parked device's certificate is bounded to the parking window and can end
+  // before the window does (whole days, rounded down) or while the agent is
+  // offline. Assignment records its serial as the one to replace; the device
+  // then reaches /renew-cert with it expired, under a customer org whose policy
+  // may be `quarantine`.
+  const expiredAssignedRow = (overrides: Record<string, unknown> = {}) => baseActiveDeviceRow({
+    organizationType: 'customer',
+    mtlsCertExpiresAt: new Date(Date.now() - 3600 * 1000),
+    mtlsCertSerialNumber: 'sn-parked',
+    mtlsRenewalRequestedSerial: 'sn-parked',
+    ...overrides,
+  });
+
+  it('is reissued, not quarantined, when the expired serial is the one assignment asked to replace', async () => {
+    issueCertMock.mockResolvedValue({
+      id: 'cf-cert-1',
+      certificate: NEW_CERT_PEM,
+      privateKey: 'KEY',
+      expiresOn: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+      issuedOn: new Date().toISOString(),
+      serialNumber: 'sn-1',
+    });
+    mockDeviceLookup(expiredAssignedRow());
+    mockOrgSettingsLookup({ mtls: { expiredCertPolicy: 'quarantine' } });
+    mockActiveCertLookup(null);
+    mockTxActiveLookup(null);
+    mockTxInsertOk();
+    mockTxUpdateOk();
+    mockTxUpdateOk();
+    const res = await buildApp().request('/agents/renew-cert', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    });
+    expect(res.status).toBe(200);
+    expect(issueCertMock).toHaveBeenCalled();
+    expect(terminateDeviceRemoteSessions).not.toHaveBeenCalled();
+    expect(disconnectAgentMock).not.toHaveBeenCalled();
+    expect(writeAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'agent.mtls.renewed',
+      details: expect.objectContaining({ replacedExpiredRequestedCertificate: true }),
+    }));
+  });
+
+  it.each([
+    ['no renewal was requested', { mtlsRenewalRequestedSerial: null }],
+    ['the request names an older serial', { mtlsRenewalRequestedSerial: 'sn-older' }],
+  ])('is still quarantined when %s', async (_label, overrides) => {
+    mockDeviceLookup(expiredAssignedRow(overrides));
+    mockOrgSettingsLookup({ mtls: { expiredCertPolicy: 'quarantine' } });
+    const res = await buildApp().request('/agents/renew-cert', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()).quarantined).toBe(true);
+    expect(issueCertMock).not.toHaveBeenCalled();
   });
 });
 

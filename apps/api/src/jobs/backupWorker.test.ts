@@ -342,6 +342,37 @@ describe('resolveBackupTargets', () => {
     });
   });
 
+  describe('Hyper-V staging location (#13128)', () => {
+    function mockVms(names: string[]) {
+      mockDb.select.mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(names.map((vmName) => ({ vmName }))),
+        }),
+      });
+    }
+
+    it('forwards targets.stagingDir on every hyperv_backup payload', async () => {
+      mockVms(['DC-01', 'SQL-01']);
+      const result = await resolveBackupTargets('hyperv', { stagingDir: 'D:\\S' }, 'device-id');
+      expect(result.map((r) => r.payload)).toEqual([
+        { vmName: 'DC-01', consistencyType: 'application', stagingDir: 'D:\\S' },
+        { vmName: 'SQL-01', consistencyType: 'application', stagingDir: 'D:\\S' },
+      ]);
+    });
+
+    it('omits it when unset', async () => {
+      mockVms(['DC-01']);
+      const result = await resolveBackupTargets('hyperv', {}, 'device-id');
+      expect(result[0]!.payload).not.toHaveProperty('stagingDir');
+    });
+
+    it('drops an invalid stored value', async () => {
+      mockVms(['DC-01']);
+      const result = await resolveBackupTargets('hyperv', { stagingDir: '\\\\evil\\share' }, 'device-id');
+      expect(result[0]!.payload).not.toHaveProperty('stagingDir');
+    });
+  });
+
   it('returns empty array when all VMs excluded', async () => {
     mockDb.select.mockReturnValue({
       from: vi.fn().mockReturnValue({

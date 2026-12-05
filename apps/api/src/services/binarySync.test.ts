@@ -2384,6 +2384,58 @@ describe("binarySync", () => {
       errorSpy.mockRestore();
     });
 
+    it("watchdog log reports what was registered: warns with the excluded count when every watchdog binary is refused (#12866)", async () => {
+      setLocalScanEnv();
+      fsMocks.readdir.mockResolvedValue(["breeze-agent-linux-amd64", "breeze-watchdog-linux-amd64"] as any);
+      const official = makeOfficialLocalManifest([
+        { name: "breeze-watchdog-linux-amd64", sha256: "b".repeat(64), size: 18 },
+      ]);
+      process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = official.publicKey;
+      mockReadFileWithOfficialManifest("0.65.9", official.manifest, official.signature);
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      await syncBinaries();
+
+      const logs = logSpy.mock.calls.map((a) => String(a[0] ?? ""));
+      expect(logs.some((l) => /Registered \d+ watchdog binaries/.test(l))).toBe(false);
+      const warning = warnSpy.mock.calls
+        .map((a) => String(a[0] ?? ""))
+        .find((l) => l.includes("watchdog"));
+      expect(warning).toBeDefined();
+      expect(warning).toContain("No watchdog binaries registered");
+      expect(warning).toContain("1 excluded");
+      // Fail closed: the excluded watchdog is not re-signed either.
+      const inserted = dbMocks.insertValues.mock.calls.map((c: any[]) => c[0] as Record<string, unknown>);
+      expect(inserted.some((v) => v.component === "watchdog")).toBe(false);
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+      logSpy.mockRestore();
+    });
+
+    it("watchdog log reports the manifest-covered count when the manifest covers the binary (#12866)", async () => {
+      setLocalScanEnv();
+      fsMocks.readdir.mockResolvedValue(["breeze-agent-linux-amd64", "breeze-watchdog-linux-amd64"] as any);
+      const official = makeOfficialLocalManifest([
+        { name: "breeze-watchdog-linux-amd64", sha256: localAssetChecksum(), size: 18 },
+      ]);
+      process.env.RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS = official.publicKey;
+      mockReadFileWithOfficialManifest("0.65.9", official.manifest, official.signature);
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      await syncBinaries();
+
+      const logs = logSpy.mock.calls.map((a) => String(a[0] ?? ""));
+      expect(
+        logs.some((l) => l.includes("Registered 1 watchdog binaries from the official release manifest")),
+      ).toBe(true);
+      expect(warnSpy.mock.calls.some((a) => String(a[0] ?? "").includes("No watchdog binaries registered"))).toBe(false);
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+    });
+
     it("self-host: falls back to re-signing and logs an error when the manifest fails signature verification", async () => {
       setLocalScanEnv();
       const official = makeOfficialLocalManifest([

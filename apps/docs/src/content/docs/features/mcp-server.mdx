@@ -226,10 +226,13 @@ Fetching is hardened: requests are DNS-pinned and SSRF-guarded (private, loopbac
 
 | Budget | Limit |
 |---|---|
-| Document fetches per host | 10 per minute |
+| Document fetches for client ids Breeze has not admitted yet, per host | 10 per minute |
 | Document fetches for client ids Breeze has not admitted yet, all hosts | 120 per minute |
-| Refetches for already-admitted clients, all hosts | 1200 per minute (separate, so a flood of new ids cannot starve connected clients) |
+| Refetches for already-admitted clients, per host | 60 per minute |
+| Refetches for already-admitted clients, all hosts | 1200 per minute |
 | New CIMD clients | 200 per hour |
+
+The already-admitted budgets are separate from the new-id budgets, so a flood of new client ids, on one host or across many, cannot stop connected clients from signing in again or refreshing their tokens. A host with at least one admitted client can therefore see up to 60 document refetches a minute from Breeze when the cache is cold.
 
 Fetch budgets are charged only when a document is not in the cache. They fail closed: in production a missing Redis, and anywhere a Redis error, refuses the fetch.
 
@@ -368,7 +371,7 @@ By default `tools/list` returns every tool the connection can call. A client wit
 | Tool | Tier | Description |
 |---|---|---|
 | `query_devices` | 1 | Search and filter devices by status, OS, site, tags, or hostname. Returns summary list with totals. |
-| `get_device_details` | 1 | Comprehensive device detail including hardware specs, network interfaces, disks, and recent metrics. |
+| `get_device_details` | 1 | Comprehensive device detail including hardware specs, network interfaces, disks, each disk's growth forecast, and recent metrics. |
 | `analyze_metrics` | 1 | Query CPU, RAM, disk, and network time-series data with aggregation (raw, hourly, daily). Up to 168 hours back. |
 | `get_active_users` | 1 | Active user sessions per device or fleet-wide, with reboot safety signals based on idle thresholds. |
 | `get_user_experience_metrics` | 1 | Login performance and session behavior trends per device or user over time. |

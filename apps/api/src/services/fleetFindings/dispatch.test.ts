@@ -369,6 +369,31 @@ describe('createRemediationRun — request-shape validation', () => {
   });
 });
 
+// #12321 — a command run's parameters become top-level payload keys of every
+// command it dispatches, so a run carrying the BitLocker-suspend key is refused
+// when it is created, before the finding is even read.
+describe('createRemediationRun — suspendBitLocker fence (#12321)', () => {
+  it.each(['reboot', 'restart_service'] as const)(
+    '400s a %s command run whose parameters carry suspendBitLocker and writes nothing',
+    async (commandType) => {
+      getFleetFindingMock.mockResolvedValue(findingDetail());
+      const req: RemediateRequest = { actionKind: 'command', commandType, parameters: { suspendBitLocker: false } };
+      await expectRemediationError(createRemediationRun(makeAuth(), FINDING_1, req), 400);
+      expect(getFleetFindingMock).not.toHaveBeenCalled();
+      expect(h.mockInsert).not.toHaveBeenCalled();
+    },
+  );
+
+  // A script run nests its parameters under `payload.parameters`, which no
+  // restart handler reads, so a script parameter may share the name.
+  it('lets a script run whose parameters carry suspendBitLocker past the fence', async () => {
+    getFleetFindingMock.mockResolvedValue(null); // stop at the next check: finding access
+    const req: RemediateRequest = { actionKind: 'script', scriptId: SCRIPT_1, parameters: { suspendBitLocker: true } };
+    await expectRemediationError(createRemediationRun(makeAuth(), FINDING_1, req), 403);
+    expect(getFleetFindingMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('createRemediationRun — finding access', () => {
   it('403s when the finding is not found or inaccessible (getFleetFinding returns null)', async () => {
     getFleetFindingMock.mockResolvedValue(null);

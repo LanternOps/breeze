@@ -24,7 +24,7 @@ const REFUSAL_STATUS: Record<IsolationRefusalCode, 400 | 403 | 404 | 409 | 503> 
   site_forbidden: 403, device_not_found: 404, isolation_not_found: 404, relay_unavailable: 400,
   invalid_allowlist: 400, isolation_conflict: 409, isolation_secret_unavailable: 503, approval_mismatch: 409,
   device_offline: 409, device_decommissioned: 409, device_pending_assignment: 409, backup_helper_update_required: 409,
-  release_token_unavailable: 409, break_glass_code_disabled: 409,
+  release_token_unavailable: 409, break_glass_code_disabled: 409, bitlocker_suspend_not_allowed: 400,
 };
 function noteRefusal(c: Context, code: IsolationRefusalCode, orgId?: string) {
   const deviceId = c.req.param('id');
