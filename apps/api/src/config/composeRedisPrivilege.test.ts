@@ -17,32 +17,22 @@ function redisCommand(rel: string): string {
   return String(doc.services?.redis?.command ?? '');
 }
 
-describe('redis compose service privilege drop', () => {
-  it.each(['docker-compose.yml', 'deploy/docker-compose.prod.yml'])(
-    '%s starts redis through the image entrypoint',
-    (rel) => {
-      const cmd = redisCommand(rel);
-      expect(cmd).toContain('exec docker-entrypoint.sh redis-server /tmp/redis.conf');
-      expect(cmd).not.toMatch(/exec redis-server/);
-    },
-  );
+describe.each(['docker-compose.yml', 'deploy/docker-compose.prod.yml'])('%s redis service', (rel) => {
+  const cmd = redisCommand(rel);
 
-  it.each(['docker-compose.yml', 'deploy/docker-compose.prod.yml'])(
-    '%s keeps the conf private to root and the redis group',
-    (rel) => {
-      const cmd = redisCommand(rel);
-      expect(cmd).toContain('umask 077');
-      expect(cmd).toContain('chown root:redis /tmp/redis.conf');
-      expect(cmd).toContain('chmod 0640 /tmp/redis.conf');
-    },
-  );
+  it('drops root through the image entrypoint', () => {
+    expect(cmd).toContain('exec docker-entrypoint.sh redis-server /tmp/redis.conf');
+    expect(cmd).not.toMatch(/exec redis-server/);
+  });
 
-  it.each(['docker-compose.yml', 'deploy/docker-compose.prod.yml'])(
-    '%s still refuses an empty or placeholder password',
-    (rel) => {
-      const cmd = redisCommand(rel);
-      expect(cmd).toContain('__GENERATE_ME__');
-      expect(cmd).toMatch(/exit 1/);
-    },
-  );
+  it('makes the conf private to root and the redis group before the server starts', () => {
+    expect(cmd).toMatch(
+      /umask 077;[\s\S]*chown root:redis \/tmp\/redis\.conf;[\s\S]*chmod 0640 \/tmp\/redis\.conf;[\s\S]*exec docker-entrypoint\.sh/,
+    );
+  });
+
+  it('still refuses an empty or placeholder password', () => {
+    expect(cmd).toContain('__GENERATE_ME__');
+    expect(cmd).toMatch(/exit 1/);
+  });
 });
