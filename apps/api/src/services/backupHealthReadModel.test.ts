@@ -181,6 +181,33 @@ beforeEach(() => {
   selectMock.mockImplementation((columns?: Record<string, unknown>) => chainMock(columns));
 });
 
+describe('listBackupHealthRows — last test restore', () => {
+  const compiled = (node: any): string => (node?.strings ? [...node.strings].join('?') : '');
+
+  it('selects the newest real test restore per device, keyed on org and device', async () => {
+    queue([breezeRow()], []);
+    await listBackupHealthRows({ orgIds: [ORG_A] }, { page: { limit: 10 }, now: NOW });
+    const columns = selectMock.mock.calls[mainCallIndex(0)]![0] as Record<string, any>;
+    for (const key of ['lastTestRestoreAt', 'lastTestRestoreStatus']) {
+      const text = compiled(columns[key]);
+      expect(text, key).toContain('from backup_verifications');
+      expect(text, key).toMatch(/bv\.org_id = \?/);
+      expect(text, key).toMatch(/bv\.device_id = \?/);
+      expect(text, key).toContain("bv.verification_type = 'test_restore'");
+      // A simulated run proves nothing about restorability.
+      expect(text, key).toContain("coalesce(bv.details->>'simulated', 'false') <> 'true'");
+    }
+    expect(compiled(columns.lastTestRestoreAt)).toContain('coalesce(bv.completed_at, bv.started_at)');
+    expect(compiled(columns.lastTestRestoreStatus)).toContain('order by coalesce(bv.completed_at, bv.started_at) desc nulls last');
+  });
+
+  it('projects the leg columns onto the row', async () => {
+    queue([breezeRow({ lastTestRestoreAt: '2026-11-20T04:00:00.000Z', lastTestRestoreStatus: 'passed' })], []);
+    const out = await listBackupHealthRows({ orgIds: [ORG_A] }, { page: { limit: 10 }, now: NOW });
+    expect(out.rows[0]).toMatchObject({ lastTestRestoreAt: '2026-11-20T04:00:00.000Z', lastTestRestoreStatus: 'passed' });
+  });
+});
+
 describe('listBackupHealthRows — scope', () => {
   it('returns nothing without querying when the org scope is empty', async () => {
     const out = await listBackupHealthRows({ orgIds: [] }, { page: { limit: 10 }, now: NOW });

@@ -90,6 +90,11 @@
     "codeThrottled": "Trop de codes ont été essayés. Patientez quelques minutes, puis réessayez.",
     "codeUnavailable": "Les codes ne peuvent pas être vérifiés pour le moment. Réessayez dans un instant.",
     "codeNotPermitted": "Votre organisation n'autorise pas les codes d'application d'authentification pour cette action. Déconnectez-vous, reconnectez-vous avec votre second facteur, puis approuvez.",
+    "reauthRequired": "Il s'agit d'une demande critique. Confirmez qu'il s'agit bien de vous avec votre mot de passe ou un code de votre application d'authentification, puis approuvez à nouveau.",
+    "reauthElsewhere": "Il s'agit d'une demande critique. Approuvez-la depuis la page Approbations, où vous pouvez confirmer votre mot de passe ou un code de votre application d'authentification.",
+    "passwordRejected": "Ce mot de passe n'a pas été accepté. Vérifiez-le, puis réessayez.",
+    "passwordThrottled": "Trop de tentatives de mot de passe. Patientez quelques minutes, puis réessayez.",
+    "passwordUnavailable": "Votre mot de passe ne peut pas être vérifié pour le moment. Réessayez dans un instant.",
     "batchMfaRequired": "L'approbation groupée de ces demandes nécessite une session ouverte avec l'authentification multifacteur. Approuvez chaque demande séparément avec un code de votre application d'authentification, ou déconnectez-vous puis reconnectez-vous avec votre second facteur.",
     "approverScopeRequired": "Cette approbation concerne toutes les organisations du partenaire : elle nécessite donc un approbateur au niveau du partenaire ayant accès à toutes les organisations.",
     "verificationFailed": "La vérification a été annulée ou a échoué. Réessayez.",
@@ -107,6 +112,15 @@
     "label": "Code de votre application d'authentification",
     "hint": "Chaque code ne fonctionne qu'une seule fois et n'est vérifié que pour cette approbation.",
     "spent": "Le code saisi a déjà été utilisé. Pour approuver à nouveau, saisissez le prochain code de votre application d'authentification."
+  },
+  "reauth": {
+    "passwordLabel": "Votre mot de passe, pour approuver une demande critique",
+    "codeLabel": "Code de votre application d'authentification, pour approuver une demande critique",
+    "usePassword": "Utiliser plutôt votre mot de passe",
+    "useCode": "Utiliser plutôt un code d'authentification",
+    "hint": "Vérifié pour cette approbation uniquement et non enregistré.",
+    "unavailable": "Les demandes critiques nécessitent votre mot de passe ou un code d'une application d'authentification, et ce compte n'a ni l'un ni l'autre. Configurez une application d'authentification dans votre profil, puis approuvez à nouveau.",
+    "openProfile": "Ouvrir le profil"
   },
   "registerDevice": "Enregistrer l’appareil",
   "alwaysAllow": {

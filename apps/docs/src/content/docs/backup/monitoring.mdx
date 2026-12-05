@@ -51,6 +51,21 @@ Issues requiring admin action — failed jobs, configuration errors, or policy g
 
 ---
 
+## Backup Alerts
+
+Backup failure alerting is on by default. When you add a **Backup** feature to a configuration policy, Breeze also attaches two built-in **Backup continuity** [monitors](/features/monitors/#built-in-monitors) to the same policy:
+
+| Monitor | Fires when | Severity |
+|---------|------------|----------|
+| **No successful backup in 48 hours** | A device's newest **Completed** or **Completed with errors** backup is more than 48 hours old | High |
+| **Backups failing repeatedly** | A device's two most recent backups both failed | High |
+
+Policies that already had a Backup feature received both monitors once, when your server was upgraded to the release that introduced them. A device that has never had a backup job does not fire either monitor.
+
+To change them, open the policy's **Monitors** tab: you can edit the thresholds on the monitor, disable it for that policy, or detach it. A detached monitor is not re-attached later, unless you remove the Backup feature and add it again. If you delete the built-in monitor itself under **Alerts > Monitors**, new Backup features no longer attach it. Copying a policy copies its monitors as they are; it does not re-attach a monitor you detached from the source.
+
+---
+
 ## Running Backups On Demand
 
 ### All Devices
