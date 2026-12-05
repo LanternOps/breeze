@@ -161,6 +161,8 @@
     }
   },
   "ticketFeed": {
+    "aiReplyBadge": "AI assistant",
+    "aiReplyApprovedBy": "approved by {{name}}",
     "empty": "No activity yet.",
     "commentDeleted": "{{author}} — deleted",
     "commentFallback": "A comment",

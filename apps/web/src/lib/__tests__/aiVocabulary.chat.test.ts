@@ -24,6 +24,8 @@ const ALLOW = new Set<string>([
   'settings:ticketing.aiReplyDisclosure.description',
   'settings:ticketing.aiReplyDisclosure.placeholder',
   'settings:ticketing.aiReplyDisclosure.lockedPrefix',
+  // Staff-feed badge on a reviewed AI reply: the same required disclosure wording.
+  'tickets:ticketFeed.aiReplyBadge',
 ]);
 
 describe('AI vocabulary — chat family', () => {
