@@ -714,6 +714,12 @@ REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FRO
 -- table's transaction is outside the exception block. A table is attempted
 -- at most once per pass.
 --
+-- The exclusive lock on a table is held for the rewriter's work, which can
+-- itself wait, each wait bounded by the iteration's lock_timeout: once for
+-- each table that a policy's subquery reads when ALTER POLICY parses the
+-- new text, and once on the table's ledger rows. Readers of the table can
+-- therefore wait longer than the two timed lock attempts alone.
+--
 -- The pass stops when no table is left, when p_max_tables tables were
 -- attempted, after a cancelled statement (in a table's steps or while its
 -- skip is recorded), when the catalog read for the next table fails (sent
@@ -723,6 +729,13 @@ REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FRO
 -- dependent policy (or saying that last number could not be read), then
 -- puts the caller's search_path, scope and lock_timeout back. No error in
 -- that work leaves the CALL.
+--
+-- A statement cancel, or a statement_timeout set for the whole CALL, that
+-- lands outside those handled blocks (between a COMMIT and the next
+-- iteration's first statement, during a COMMIT, or during the final
+-- restores) does raise out of the CALL. The tables already committed stay
+-- converted. A caller that must not fail on it has to allow for that
+-- itself.
 --
 -- It must be called on its own, outside a transaction block: inside one,
 -- its first COMMIT fails with PostgreSQL's invalid transaction termination
