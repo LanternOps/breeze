@@ -1,6 +1,11 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { whereMock } = vi.hoisted(() => ({ whereMock: vi.fn() }));
+const { auditMock } = vi.hoisted(() => ({ auditMock: vi.fn() }));
+vi.mock('./auditEvents', () => ({
+  writeAuditEvent: auditMock,
+  requestLikeFromSnapshot: (s: unknown) => s,
+}));
 vi.mock('../db', () => ({
   db: { select: () => ({ from: () => ({ where: whereMock }) }) },
 }));
@@ -9,6 +14,8 @@ import {
   inlineFilterHasExecutionRefusedFields,
   partitionGroupsByExecutionFieldProvenance,
   warningsForRefusedExecutionGroups,
+  auditRefusedExecutionGroups,
+  resetRefusedExecutionGroupAuditThrottle,
 } from './executionTargetGating';
 
 describe('log-shipping health filter as an execution target (#8611)', () => {
@@ -91,5 +98,53 @@ describe('execution target visibility (#10521 W1)', () => {
     expect(warnings[0]).toContain('missing');
     expect(warnings[0]).toContain('could not be resolved (it no longer exists or is not visible here)');
     expect(warnings[0]).not.toContain('agent-reported');
+  });
+});
+
+describe('auditRefusedExecutionGroups throttle (#13266)', () => {
+  const action = 'helper_permissions.execution_target_refused_agent_reported_fields';
+  const refused = [{ id: 'g1', refusedFields: ['hostname'] }];
+  beforeEach(() => {
+    vi.useFakeTimers();
+    auditMock.mockClear();
+    resetRefusedExecutionGroupAuditThrottle();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('writes the first occurrence immediately with unchanged content', () => {
+    auditRefusedExecutionGroups('org1', action, refused);
+    expect(auditMock).toHaveBeenCalledTimes(1);
+    expect(auditMock.mock.calls[0][1]).toMatchObject({
+      orgId: 'org1', action, resourceType: 'device_group', resourceId: 'g1',
+      result: 'success', actorType: 'system', details: { refusedFields: ['hostname'] },
+    });
+  });
+
+  it('records a repeated skip once per window, not per call', () => {
+    for (let i = 0; i < 5; i++) auditRefusedExecutionGroups('org1', action, refused);
+    expect(auditMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('records again after the 6h window elapses', () => {
+    auditRefusedExecutionGroups('org1', action, refused);
+    vi.advanceTimersByTime(6 * 3_600_000 + 1);
+    auditRefusedExecutionGroups('org1', action, refused);
+    expect(auditMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a different org, action, group or refused-field set as a distinct skip', () => {
+    auditRefusedExecutionGroups('org1', action, refused);
+    auditRefusedExecutionGroups('org2', action, refused);
+    auditRefusedExecutionGroups('org1', 'maintenance_window.x', refused);
+    auditRefusedExecutionGroups('org1', action, [{ id: 'g2', refusedFields: ['hostname'] }]);
+    auditRefusedExecutionGroups('org1', action, [{ id: 'g1', refusedFields: ['hostname', 'ipAddress'] }]);
+    expect(auditMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('only writes the not-yet-recorded groups in a mixed call', () => {
+    auditRefusedExecutionGroups('org1', action, refused);
+    auditRefusedExecutionGroups('org1', action, [...refused, { id: 'g2', refusedFields: ['unresolvable'] }]);
+    expect(auditMock).toHaveBeenCalledTimes(2);
+    expect(auditMock.mock.calls[1][1].resourceId).toBe('g2');
   });
 });
