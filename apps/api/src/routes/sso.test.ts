@@ -963,9 +963,10 @@ describe('sso routes', () => {
 
   // SSO providers are set up with OpenID Connect only. SAML sign-in was never
   // implemented (the login, link, re-auth and test routes all refuse a SAML
-  // row), so creating or switching a provider to `saml` is rejected with a 400
-  // that names the field. Rows already stored as `saml` stay listable,
-  // readable, editable (a PATCH that omits `type`) and deletable.
+  // row), so creating a `saml` provider is rejected with a 400 that names the
+  // field, and a provider's type cannot be changed after creation. Rows
+  // already stored as `saml` stay listable, readable, editable (a PATCH that
+  // omits `type` or repeats `saml`) and deletable.
   describe('SAML is not accepted on provider setup', () => {
     const SAML_ROW = {
       id: PROVIDER_UUID,
@@ -1070,7 +1071,11 @@ describe('sso routes', () => {
         if (auth) setAuthContext(auth);
       });
 
-      async function patchType(storedType: 'oidc' | 'saml', sentType: 'oidc' | 'saml') {
+      async function patchType(
+        storedType: 'oidc' | 'saml',
+        sentType: 'oidc' | 'saml',
+        extra: Record<string, unknown> = {}
+      ) {
         mockSelectRow({ ...SAML_ROW, ...owner, type: storedType });
         const setMock = vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
@@ -1081,7 +1086,7 @@ describe('sso routes', () => {
         const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: 'Renamed', type: sentType })
+          body: JSON.stringify({ name: 'Renamed', type: sentType, ...extra })
         });
         return { res, setMock };
       }
@@ -1111,8 +1116,8 @@ describe('sso routes', () => {
         expect(setMock).not.toHaveBeenCalled();
       });
 
-      it('oidc on a stored saml row → 400 naming the field, nothing written, no discovery', async () => {
-        const { res, setMock } = await patchType('saml', 'oidc');
+      it('oidc (with a new issuer) on a stored saml row → 400 naming the field, nothing written, no discovery', async () => {
+        const { res, setMock } = await patchType('saml', 'oidc', { issuer: 'https://new-idp.example.com' });
         expect(res.status).toBe(400);
         const body = await res.json();
         expect(body.error).toBe(TYPE_CHANGE_ERROR);
@@ -1120,6 +1125,45 @@ describe('sso routes', () => {
         expect(setMock).not.toHaveBeenCalled();
         expect(discoverOIDCConfig).not.toHaveBeenCalled();
       });
+    });
+
+    // The type rule runs only after the row is found and the caller may write
+    // it: a missing row is a 404 and a caller without write access gets 403,
+    // whatever `type` they send.
+    it('PATCH with a type change on a missing provider → 404, not 400 or 500', async () => {
+      vi.mocked(db.select).mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) })
+        })
+      } as any);
+
+      const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'saml' })
+      });
+
+      expect(res.status).toBe(404);
+    });
+
+    it('PATCH with a type change by a caller who cannot write the provider → 403, not 400', async () => {
+      setAuthContext({
+        scope: 'partner',
+        orgId: null,
+        partnerId: PARTNER_UUID,
+        accessibleOrgIds: [ORG_UUID],
+        partnerOrgAccess: 'selected'
+      });
+      mockSelectRow({ ...SAML_ROW, orgId: null, partnerId: PARTNER_UUID, type: 'saml' });
+
+      const res = await app.request(`/sso/providers/${PROVIDER_UUID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'oidc' })
+      });
+
+      expect(res.status).toBe(403);
+      expect(db.update).not.toHaveBeenCalled();
     });
 
     it('PATCH without type on an existing SAML row → 200 and the stored type is left alone', async () => {

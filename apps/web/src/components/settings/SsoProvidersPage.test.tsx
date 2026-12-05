@@ -190,11 +190,11 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     });
   });
 
-  // Providers are set up with OpenID Connect only; the API rejects
-  // `type: "saml"` on create and update. A provider stored as `saml` before
-  // that change is still listed and editable (e.g. renamed), so the edit form
-  // must never send `type` at all: sending the row's `saml` back would be
-  // refused, and sending `oidc` would silently change the stored type.
+  // Providers are created with OpenID Connect only, and a provider's type
+  // cannot be changed (the API refuses any `type` other than the stored one).
+  // A provider stored as `saml` before that change is still listed and
+  // editable (e.g. renamed). The form's type is always 'oidc', so the edit
+  // form must never send `type`: for such a provider it would be refused.
   it('PATCHes an edited legacy SAML provider without a type in the body', async () => {
     const SAML_PROVIDER: Provider = { ...PARTNER_PROVIDER, id: 'sp-1', name: 'Old SAML', type: 'saml', status: 'inactive' };
     fetchWithAuth.mockImplementation((url: string, opts?: { method?: string }) => {
