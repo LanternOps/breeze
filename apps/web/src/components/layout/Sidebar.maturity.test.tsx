@@ -27,7 +27,7 @@ vi.mock('./BrandHeader', () => ({ default: () => null }));
 import Sidebar, { navSections, topLevelNav } from './Sidebar';
 import { useFeaturesStore } from '../../stores/featuresStore';
 
-// The beta nav placements this registry owns, by href (C8 of the plan).
+// The beta nav placements this registry owns, by href.
 const BETA_NAV: ReadonlyArray<readonly [string, string]> = [
   ['/incidents', 'security_incidents'],
   ['/wisp', 'wisp'],
