@@ -112,6 +112,7 @@
     "remoteTools": "Outils à distance",
     "remoteVncTunnel": "Bureau distant VNC",
     "reportsBuilder": "Générateur de rapports",
+    "reportsAdhoc": "Rapport ponctuel",
     "reportsDetailEdit": "Modifier le rapport",
     "reports": "Rapports",
     "reportsNew": "Créer un rapport",
@@ -354,6 +355,10 @@
     "breadcrumbBuilder": "Générateur",
     "heading": "Générateur de rapports",
     "description": "Concevez, planifiez et diffusez des rapports avec des aperçus en direct."
+  },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Rapports",
+    "breadcrumbAdhoc": "Ponctuel"
   },
   "reportsNewPage": {
     "breadcrumbReports": "Rapports",

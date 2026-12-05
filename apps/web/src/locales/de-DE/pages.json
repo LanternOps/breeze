@@ -112,6 +112,7 @@
     "remoteTools": "Remote-Tools",
     "remoteVncTunnel": "VNC-Remote-Desktop",
     "reportsBuilder": "Berichtsersteller",
+    "reportsAdhoc": "Ad-hoc-Bericht",
     "reportsDetailEdit": "Bericht bearbeiten",
     "reports": "Berichte",
     "reportsNew": "Bericht erstellen",
@@ -354,6 +355,10 @@
     "breadcrumbBuilder": "Ersteller",
     "heading": "Berichtsersteller",
     "description": "Erstellen, planen und verteilen Sie Berichte mit Live-Vorschauen."
+  },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Berichte",
+    "breadcrumbAdhoc": "Ad-hoc"
   },
   "reportsNewPage": {
     "breadcrumbReports": "Berichte",

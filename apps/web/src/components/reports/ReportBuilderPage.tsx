@@ -54,10 +54,12 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
     }
   }, [t]);
 
-  const handleSubmit = useCallback(async (values: ReportBuilderFormValues) => {
-    // For ad-hoc mode, generate and show the result
-    await handlePreview(values);
-  }, [handlePreview]);
+  // The builder already generated the report (with its org and full config);
+  // show that result instead of requesting it a second time.
+  const handleSubmit = useCallback((_values: ReportBuilderFormValues, generated?: unknown) => {
+    setError(undefined);
+    if (generated) setPreviewData(generated as ReportData);
+  }, []);
 
   const handleExport = useCallback(async (format: 'csv' | 'pdf' | 'excel') => {
     if (!previewData) return;

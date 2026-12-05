@@ -112,6 +112,7 @@
     "remoteTools": "Ferramentas remotas",
     "remoteVncTunnel": "Área de trabalho remota VNC",
     "reportsBuilder": "Construtor de relatórios",
+    "reportsAdhoc": "Relatório avulso",
     "reportsDetailEdit": "Editar relatório",
     "reports": "Relatórios",
     "reportsNew": "Criar relatório",
@@ -354,6 +355,10 @@
     "breadcrumbBuilder": "Construtor",
     "heading": "Construtor de relatórios",
     "description": "Crie, agende e distribua relatórios com pré-visualizações em tempo real."
+  },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Relatórios",
+    "breadcrumbAdhoc": "Avulso"
   },
   "reportsNewPage": {
     "breadcrumbReports": "Relatórios",

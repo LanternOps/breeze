@@ -112,6 +112,7 @@
     "remoteTools": "Uzaktan Araçlar",
     "remoteVncTunnel": "VNC Uzak Masaüstü",
     "reportsBuilder": "Rapor Oluşturucu",
+    "reportsAdhoc": "Anlık Rapor",
     "reportsDetailEdit": "Raporu Düzenle",
     "reports": "Raporlar",
     "reportsNew": "Rapor Oluştur",
@@ -354,6 +355,10 @@
     "breadcrumbBuilder": "Oluşturucu",
     "heading": "Rapor Oluşturucu",
     "description": "Canlı önizlemelerle rapor tasarlayın, planlayın ve dağıtın."
+  },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Raporlar",
+    "breadcrumbAdhoc": "Anlık"
   },
   "reportsNewPage": {
     "breadcrumbReports": "Raporlar",
