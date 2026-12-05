@@ -296,7 +296,18 @@ By default a ticket run only ever proposes: it writes an **AI-drafted reply** or
 
 You can let a helpdesk agent post ticket updates without waiting for a technician, but it takes two deliberate opt-ins together: the agent must be in **Act** mode, and the organization must turn on **Autonomous ticket writes** (an org-level override on the agent's policy). If either is off — or if the kill switch is engaged — the update goes to a person for approval instead. Both are re-checked at the moment of the write, not just when the run started, so switching either off stops autonomous writes on runs already in flight.
 
-Only ticket creation admits a helpdesk run in this release. Ticket comments and status changes are published on the event bus, but this lane does not read them yet. A ticket that already has agent-originated comment activity is also rejected to prevent a loop.
+A new public comment from a person (a customer reply by email or in the portal, or a technician's public comment) also wakes the agent to triage the ticket again, and so does a ticket being resolved without a resolution note. A comment is ignored when the agent has written on the ticket more recently than that comment, so the agent cannot wake itself. A ticket is triaged at most five times.
+
+### Ticket diagnosis
+
+A helpdesk agent can also diagnose the device a ticket is about. It reads that one device, then adds a private **findings** note to the ticket saying what it checked, what it found and what it proposes. Each claim is marked observed (a tool showed it) or inferred.
+
+- **The switch.** Turn on **Diagnose ticket devices** on the organization's helpdesk agent. It is an organization-level setting and is off by default. Diagnosis notes are visible to everyone who can read the ticket's private notes.
+- **When it runs.** Diagnosis runs only on a device that is tied to the ticket in a way a person can trust: the ticket was raised from an alert on that device, or a technician set or confirmed the device on the ticket. A device the AI picked does not count until a technician confirms it.
+- **Diagnose and Try again.** The **AI diagnosis** panel on the ticket page lists the ticket's diagnosis runs. **Diagnose** starts the first run and confirms the linked device as you press it. **Try again** starts a new run that picks up from the previous one on the same device. Both need permission to edit tickets and to read devices. A ticket can have at most 3 diagnosis runs.
+- **Changes need approval.** A diagnosis run never changes anything itself. Each change it wants (at most 3 per run) becomes an approval card. You can approve or reject it in the panel on the ticket, in the approvals inbox, where the card links back to its ticket, or on mobile. A result note is added once an approved change has run.
+- **Cards expire.** A run's pending cards expire when the ticket is resolved or closed, and when **Try again** or a customer reply starts a new run that replaces it. A card already approved still runs.
+- **Customer replies.** A reply from the ticket's verified requester continues the diagnosis with a new run. Replies from anyone else on the thread, such as a Cc'd person, do not. A requester counts as verified when they signed in to the portal, or when their email was authenticated and matched a contact your staff created, imported or confirmed.
 
 ## Anomaly lane
 
