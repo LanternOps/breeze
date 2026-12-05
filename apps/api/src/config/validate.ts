@@ -541,7 +541,7 @@ const envObjectSchema = z
     TURN_TLS_PORT: z
       .string()
       .optional()
-      .describe('Port for the advertised turns: URL. Defaults to 5349.'),
+      .describe('Port for the advertised turns: URL, and the TLS port the bundled coturn listens on. Defaults to 5349; use 443 for sites that allow only 80/443.'),
 
     BREEZE_APP_DB_PASSWORD: z
       .string()
@@ -3251,21 +3251,23 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
     });
   }
 
-  // #6163 — TURN over TLS needs BOTH halves: the bundled coturn only binds 5349
-  // when TURN_TLS_DIR holds a readable certificate, and the API only advertises
+  // #6163 — TURN over TLS needs BOTH halves: the bundled coturn only binds
+  // TURN_TLS_PORT (default 5349; 443 for 80/443-only sites, #11838) when
+  // TURN_TLS_DIR holds a readable certificate, and the API only advertises
   // `turns:` when TURN_TLS_HOST is set. Setting one without the other is silent
   // in production — either a listener nobody is told about, or a `turns:` URL
   // pointing at a port that never came up. coturn cannot warn about the API's
   // half and the API cannot see coturn's, so warn here, where both are visible.
   const turnTlsHost = (env.TURN_TLS_HOST ?? '').trim();
   const turnTlsDir = (env.TURN_TLS_DIR ?? '').trim();
+  const turnTlsPort = String(env.TURN_TLS_PORT ?? '').trim() || '5349';
   if (turnTlsHost && !turnTlsDir) {
     warnings.push({
       key: 'TURN_TLS_HOST',
       message:
         'TURN_TLS_HOST is set but TURN_TLS_DIR is not. The API will advertise a ' +
         'turns: URL, but the bundled coturn has no certificate and will not bind ' +
-        '5349 — clients get a TURN candidate that never completes a TLS handshake. ' +
+        `${turnTlsPort} — clients get a TURN candidate that never completes a TLS handshake. ` +
         'Set TURN_TLS_DIR, or unset TURN_TLS_HOST. (Ignore this if TLS is ' +
         'terminated by an EXTERNAL TURN server.)',
     });
@@ -3275,7 +3277,7 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
       key: 'TURN_TLS_DIR',
       message:
         'TURN_TLS_DIR is set but TURN_TLS_HOST is not. coturn will serve TURNS on ' +
-        '5349, but the API never advertises a turns: URL, so no client will ever ' +
+        `${turnTlsPort}, but the API never advertises a turns: URL, so no client will ever ` +
         'use it. Set TURN_TLS_HOST to the hostname on the certificate.',
     });
   }
