@@ -168,6 +168,13 @@ if [ -n "$BACKUP_SRC" ]; then
     BACKUP_STAGED="$STAGED_PATH"
 fi
 
+# The service unit is needed after the binaries are replaced; check it now,
+# while a missing file still changes nothing.
+if [ ! -f "$SERVICE_SRC" ]; then
+    echo "Error: systemd unit file not found at $SERVICE_SRC; nothing was changed." >&2
+    exit 1
+fi
+
 # Then rename each into place. The running agent, watchdog and any user
 # helper keep their old inodes until they restart below.
 if ! commit_staged_binary "$AGENT_STAGED" "$BINARY"; then
@@ -378,11 +385,15 @@ fi
 #
 # A desktop user's `breeze-agent user-helper` (started by the XDG autostart
 # entry, or by the breeze-agent-user systemd user unit) keeps executing the
-# replaced inode. Once the agent restarts it would reconnect, be refused (its
+# replaced inode. Once the agent restarts it reconnects, is refused (its
 # /proc/<pid>/exe now reads "... (deleted)", which matches no allowed helper
-# path) and exit, so without this step the user is left with no helper until
+# path) and exits, so without this step the user is left with no helper until
 # they next sign in. Nothing here logs anyone out, and nothing here can fail
 # the install.
+#
+# The helpers are recorded BEFORE the agent restart (pid, user, owning unit,
+# session environment) and acted on after it, so a helper that is refused and
+# exits in between is still brought back.
 # BEGIN BREEZE STALE USER HELPER SCAN
 # stale_user_helper_pids BINARY: PIDs of `BINARY user-helper` processes still
 # executing a copy of BINARY that has since been replaced on disk.
@@ -390,80 +401,128 @@ stale_user_helper_pids() {
     for _proc in /proc/[0-9]*; do
         _exe="$(readlink "$_proc/exe" 2>/dev/null)" || continue
         [ "$_exe" = "$1 (deleted)" ] || continue
-        _arg1="$(tr '\0' '\n' < "$_proc/cmdline" 2>/dev/null | sed -n 2p)" || continue
+        _arg1="$({ tr '\0' '\n' < "$_proc/cmdline" | sed -n 2p; } 2>/dev/null)" || continue
         [ "$_arg1" = "user-helper" ] || continue
         echo "${_proc#/proc/}"
     done
 }
 # END BREEZE STALE USER HELPER SCAN
 
-RESTARTED_HELPER_UNITS=""
+# is_stale_helper PID: still the same stale helper (guards against the PID
+# being reused, and treats a zombie, whose exe is unreadable, as gone).
+is_stale_helper() {
+    [ "$(readlink "/proc/$1/exe" 2>/dev/null)" = "$BINARY (deleted)" ]
+}
 
-# restart_user_helper PID: move one stale helper onto the new binary.
-#  - Owned by a systemd user service (the breeze-agent-user unit, or the unit
-#    systemd-xdg-autostart-generator made from the autostart entry): restart
-#    that unit, the mechanism that already manages it.
-#  - Otherwise (a desktop's own autostart scope): stop it and start the new
-#    binary in the same user's systemd manager, the way the agent launches
-#    Linux desktop helpers, carrying over the old helper's display and session
-#    bus so notifications and prompts keep working. It returns to its usual
-#    autostart at the next sign-in.
-#  - No reachable user manager: leave it and say so.
-restart_user_helper() {
-    _pid="$1"
-    if ! _uid="$(stat -c %u "/proc/$_pid" 2>/dev/null)" || ! _user="$(id -nu "$_uid" 2>/dev/null)"; then
-        return 0 # it exited meanwhile
-    fi
-    _cgroup="$(sed -n 's/^0::\(.*\)$/\1/p; s/^[0-9]*:name=systemd:\(.*\)$/\1/p' "/proc/$_pid/cgroup" 2>/dev/null | head -n 1)" || _cgroup=""
-    _unit="${_cgroup##*/}"
-    case "$_cgroup" in
-        */user@"$_uid".service/*.service)
-            case " $RESTARTED_HELPER_UNITS " in
-                *" $_uid:$_unit "*) return 0 ;;
+HELPER_PIDS=()
+HELPER_USERS=()
+HELPER_UNITS=()
+HELPER_ENVS=()
+
+# plan_user_helper_restarts: record every stale helper. HELPER_UNITS holds the
+# Breeze-owned systemd user service to restart, or "" to stop the helper and
+# start it again in the user's systemd manager.
+plan_user_helper_restarts() {
+    _pids="$(stale_user_helper_pids "$BINARY")" || _pids=""
+    for _pid in $_pids; do
+        _uid="$(stat -c %u "/proc/$_pid" 2>/dev/null)" || continue
+        _user="$(id -nu "$_uid" 2>/dev/null)" || continue
+        _cgroup="$({ sed -n 's/^0::\(.*\)$/\1/p; s/^[0-9]*:name=systemd:\(.*\)$/\1/p' "/proc/$_pid/cgroup" | head -n 1; } 2>/dev/null)" || _cgroup=""
+        _unit=""
+        case "$_cgroup" in
+            */user@"$_uid".service/*.service)
+                # Only units that exist to run the helper: the shipped unit, a
+                # unit this script started earlier, or the one
+                # systemd-xdg-autostart-generator made from the autostart entry.
+                # Never a session or compositor service that happens to hold it.
+                case "${_cgroup##*/}" in
+                    breeze-agent-user.service | breeze-agent-user-relaunch-*.service | app-*breeze*agent*user*@autostart.service)
+                        _unit="${_cgroup##*/}"
+                        ;;
+                esac
+                ;;
+        esac
+        _env=""
+        while IFS= read -r _kv; do
+            case "$_kv" in
+                DISPLAY=* | WAYLAND_DISPLAY=* | XAUTHORITY=* | DBUS_SESSION_BUS_ADDRESS=* | XDG_SESSION_TYPE=* | XDG_CURRENT_DESKTOP=* | XDG_SESSION_ID=*)
+                    _env="$_env$_kv"$'\n'
+                    ;;
             esac
-            RESTARTED_HELPER_UNITS="$RESTARTED_HELPER_UNITS $_uid:$_unit"
-            if systemctl -M "$_user@" --user restart "$_unit"; then
-                echo "  Restarted the user helper for $_user ($_unit) on the new version."
-            else
-                echo "Warning: could not restart the user helper for $_user ($_unit). It picks up the new version" >&2
-                echo "         when $_user signs out and back in, or with: systemctl --user restart $_unit" >&2
-            fi
-            return 0
-            ;;
-    esac
+        done < <({ tr '\0' '\n' < "/proc/$_pid/environ"; } 2>/dev/null)
+        HELPER_PIDS+=("$_pid")
+        HELPER_USERS+=("$_user")
+        HELPER_UNITS+=("$_unit")
+        HELPER_ENVS+=("$_env")
+    done
+}
+
+# restart_user_helper INDEX: move one recorded helper onto the new binary.
+#  - Owned by a Breeze user unit: restart that unit, the mechanism that
+#    already manages it.
+#  - Otherwise (a desktop's own autostart scope): stop it if it is still
+#    running and start the new binary in the same user's systemd manager, the
+#    way the agent launches Linux desktop helpers, with the old helper's display
+#    and session bus so notifications and prompts keep working. It returns to
+#    its usual autostart at the next sign-in.
+#  - No reachable user manager: leave it and say so.
+RESTARTED_HELPER_UNITS=""
+restart_user_helper() {
+    _pid="${HELPER_PIDS[$1]}"
+    _user="${HELPER_USERS[$1]}"
+    _unit="${HELPER_UNITS[$1]}"
+    _env="${HELPER_ENVS[$1]}"
+
+    if [ -n "$_unit" ]; then
+        case " $RESTARTED_HELPER_UNITS " in
+            *" $_user:$_unit "*) return 0 ;;
+        esac
+        RESTARTED_HELPER_UNITS="$RESTARTED_HELPER_UNITS $_user:$_unit"
+        if systemctl -M "$_user@" --user restart "$_unit"; then
+            echo "  Restarted the user helper for $_user ($_unit) on the new version."
+        else
+            echo "Warning: could not restart the user helper for $_user ($_unit). It picks up the new version" >&2
+            echo "         when $_user signs out and back in, or with: systemctl --user restart $_unit" >&2
+        fi
+        return 0
+    fi
 
     if ! command -v systemd-run >/dev/null 2>&1 || ! systemctl -M "$_user@" --user show-environment >/dev/null 2>&1; then
-        echo "Notice: the user helper for $_user (pid $_pid) still runs the previous version and cannot be restarted" >&2
-        echo "        from here (no reachable systemd user manager). It picks up the new version when $_user" >&2
-        echo "        signs out and back in." >&2
+        if is_stale_helper "$_pid"; then
+            echo "Notice: the user helper for $_user (pid $_pid) still runs the previous version and cannot be restarted" >&2
+            echo "        from here (no reachable systemd user manager). It picks up the new version when $_user" >&2
+            echo "        signs out and back in." >&2
+        else
+            echo "Notice: the user helper for $_user stopped and cannot be started from here (no reachable systemd" >&2
+            echo "        user manager). It returns when $_user signs out and back in." >&2
+        fi
         return 0
+    fi
+
+    if is_stale_helper "$_pid"; then
+        kill -TERM "$_pid" 2>/dev/null || true
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            is_stale_helper "$_pid" || break
+            sleep 0.5
+        done
+        if is_stale_helper "$_pid"; then
+            echo "Warning: the user helper for $_user (pid $_pid) did not exit; it keeps running the previous version" >&2
+            echo "         until $_user signs out and back in." >&2
+            return 0
+        fi
     fi
 
     _env_args=()
     while IFS= read -r _kv; do
-        case "$_kv" in
-            DISPLAY=* | WAYLAND_DISPLAY=* | XAUTHORITY=* | DBUS_SESSION_BUS_ADDRESS=* | XDG_SESSION_TYPE=* | XDG_CURRENT_DESKTOP=* | XDG_SESSION_ID=*)
-                _env_args+=("--setenv=$_kv")
-                ;;
-        esac
-    done < <(tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null)
-
-    kill -TERM "$_pid" 2>/dev/null || true
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-        [ -d "/proc/$_pid" ] || break
-        sleep 0.5
-    done
-    if [ -d "/proc/$_pid" ]; then
-        echo "Warning: the user helper for $_user (pid $_pid) did not exit; it keeps running the previous version" >&2
-        echo "         until $_user signs out and back in." >&2
-        return 0
-    fi
+        [ -n "$_kv" ] && _env_args+=("--setenv=$_kv")
+    done <<< "$_env"
+    # --service-type=exec: systemd-run fails if the binary cannot be executed.
     if systemd-run -M "$_user@" --user --collect --quiet \
-        --unit="breeze-agent-user-relaunch-$_pid" \
+        --unit="breeze-agent-user-relaunch-$_pid" --service-type=exec \
         --property=Restart=on-failure --property=RestartSec=10 \
         ${_env_args[@]+"${_env_args[@]}"} \
         -- "$BINARY" user-helper; then
-        echo "  Restarted the user helper for $_user on the new version."
+        echo "  Started the user helper for $_user on the new version (unit breeze-agent-user-relaunch-$_pid)."
     else
         echo "Warning: the user helper for $_user was stopped but could not be started again; it returns when" >&2
         echo "         $_user signs out and back in." >&2
@@ -471,11 +530,14 @@ restart_user_helper() {
 }
 
 restart_user_helpers() {
-    _pids="$(stale_user_helper_pids "$BINARY")" || _pids=""
-    for _pid in $_pids; do
-        restart_user_helper "$_pid" || true
+    _i=0
+    while [ "$_i" -lt "${#HELPER_PIDS[@]}" ]; do
+        restart_user_helper "$_i" || true
+        _i=$((_i + 1))
     done
 }
+
+plan_user_helper_restarts || echo "Warning: could not check signed-in users' helpers; they pick up the new version at their next sign-in." >&2
 
 # Start the agent when it was running before this install, or when the host is
 # already enrolled. Deliberately AFTER the breeze group, /run/breeze and the
@@ -494,16 +556,20 @@ if [ "$AGENT_WAS_RUNNING" -eq 1 ] || [ "$AGENT_ENROLLED" -eq 1 ]; then
     fi
 fi
 
-# After the agent, so a restarted helper connects to the new agent.
-restart_user_helpers || echo "Warning: could not check signed-in users' helpers; they pick up the new version at their next sign-in." >&2
-
 if [ "$AGENT_START" = failed ]; then
+    if [ "${#HELPER_PIDS[@]}" -gt 0 ]; then
+        echo "Signed-in users' helpers were left alone: there is no running agent for them to connect to." >&2
+    fi
     echo "ERROR: the Breeze Agent service could NOT be started on the new version." >&2
     echo "       This host is not being managed until it starts. Recover with:" >&2
     echo "         sudo systemctl start breeze-agent" >&2
     echo "         sudo journalctl -u breeze-agent -n 100 --no-pager" >&2
     exit 1
 fi
+
+# After the agent, so a restarted helper connects to the new agent.
+restart_user_helpers || echo "Warning: could not restart every signed-in user's helper; the rest pick up the new version at their next sign-in." >&2
+
 if [ "$AGENT_START" = ok ]; then
     echo ""
     echo "Helpful commands:"

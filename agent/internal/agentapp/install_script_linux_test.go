@@ -174,6 +174,39 @@ func TestInstallLinuxScriptFailedStageLeavesTargetAndNoTempFile(t *testing.T) {
 	}
 }
 
+// A later stage failing must not leave an earlier staged copy behind: the
+// installer stages every binary before replacing any, and its EXIT trap
+// removes whatever was staged but never renamed.
+func TestInstallLinuxScriptTrapRemovesEarlierStagedCopies(t *testing.T) {
+	block := scriptBlock(t, binaryInstallBegin, binaryInstallEnd)
+	dir := t.TempDir()
+	agent := filepath.Join(dir, "breeze-agent")
+	watchdog := filepath.Join(dir, "breeze-watchdog")
+	for _, p := range []string{agent, watchdog} {
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n# old\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := filepath.Join(t.TempDir(), "new")
+	copyExecutable(t, lookPathOrSkip(t, "true"), src)
+	missing := filepath.Join(t.TempDir(), "absent")
+
+	call := "trap cleanup_staged_binaries EXIT\n" +
+		"stage_binary " + shellQuote(src) + " " + shellQuote(agent) + "\n" +
+		"stage_binary " + shellQuote(missing) + " " + shellQuote(watchdog)
+	if out, err := runScriptBlock(t, block, call); err == nil {
+		t.Fatalf("the second stage must fail: %s", out)
+	}
+	for _, p := range []string{agent, watchdog} {
+		if got, _ := os.ReadFile(p); string(got) != "#!/bin/sh\n# old\n" {
+			t.Fatalf("%s was changed by a failed install: %q", p, got)
+		}
+	}
+	if extra := leftoverEntries(t, dir, "breeze-agent", "breeze-watchdog"); len(extra) != 0 {
+		t.Fatalf("staged copies left behind after a failed install: %v", extra)
+	}
+}
+
 func TestInstallLinuxScriptFindsUserHelpersRunningTheReplacedBinary(t *testing.T) {
 	install := scriptBlock(t, binaryInstallBegin, binaryInstallEnd)
 	scan := scriptBlock(t, helperScanBegin, helperScanEnd)
@@ -186,9 +219,13 @@ func TestInstallLinuxScriptFindsUserHelpersRunningTheReplacedBinary(t *testing.T
 		t.Skipf("mkfifo: %v", err)
 	}
 	helper := startRunning(t, target, dir, "user-helper")
-	// Same binary, other subcommand: never a user helper.
-	other := startRunning(t, target, t.TempDir(), "600")
-	_ = other
+	// Same binary, other subcommand: never a user helper. It blocks on a FIFO
+	// too, so it is still running when the scan looks at it.
+	otherDir := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(otherDir, "other"), 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	startRunning(t, target, otherDir, "other")
 
 	scanCall := "stale_user_helper_pids " + shellQuote(target)
 	out, err := runScriptBlock(t, scan, scanCall)
