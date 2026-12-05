@@ -338,7 +338,7 @@ Returns only ticket mappings associated with the specified PSA connection.
 | **GET** | `/psa/tickets` | List all ticket mappings across accessible connections |
 
 <Aside type="note">
-  `POST /psa/connections/:id/sync` is deprecated; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). To bring companies in from a PSA, use `POST /psa/connections/:id/import` (preview with `POST /psa/connections/:id/import/preview`).
+  `POST /psa/connections/:id/sync` is deprecated; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). To bring companies in from a PSA, use `POST /psa/connections/:id/import` (preview with `POST /psa/connections/:id/import/preview`). Both require partner or system scope.
 </Aside>
 
 <Aside>
@@ -399,7 +399,7 @@ The `APP_ENCRYPTION_KEY` environment variable is not set or is invalid. It's req
 This is expected today -- PSA ticket sync is not implemented yet (see [PSA Integrations](/features/psa-integrations/)), so no ticket mappings are ever created.
 
 **"Organization context required" error.**
-PSA routes require an organization scope. If you are authenticated with a partner or system scope, pass the `orgId` query parameter or include it in the request body to specify which organization's connections you are managing.
+An organization-scoped token with no organization receives this. Partner and system callers can list connections without `orgId`, or pass it as a query parameter to filter to one organization; when creating a connection owned by one organization, include `orgId` in the request body.
 
 **Deleted connection -- can I recover ticket mappings?**
 No. Deleting a PSA connection removes all associated ticket mappings from the database. This action is irreversible. Export or back up ticket data before deleting a connection if you need to retain it.

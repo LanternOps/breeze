@@ -26,7 +26,8 @@ const sunsetOf = (id: string) =>
 const LINK = '<https://docs.breezermm.com/deploy/upgrades/#check-what-an-upgrade-retires>; rel="deprecation"';
 
 function expectDeprecated(res: Response, sunset = SUNSET) {
-  expect(res.headers.get('Deprecation')).toBe('true');
+  // RFC 9745 Date: 2026-12-05T00:00:00Z.
+  expect(res.headers.get('Deprecation')).toBe('@1796428800');
   expect(res.headers.get('Sunset')).toBe(sunset);
   expect(res.headers.get('Link')).toBe(LINK);
 }
@@ -48,6 +49,24 @@ describe('deprecatedRoute', () => {
   it('refuses an entry that is already removed or is not an endpoint', () => {
     expect(() => deprecatedRoute('sso-provider-saml-type')).toThrow(/sso-provider-saml-type/);
     expect(() => deprecatedRoute('ticket-labour-pricing-fields')).toThrow(/ticket-labour-pricing-fields/);
+  });
+
+  it('refuses an endpoint entry that carries no deprecation date', async () => {
+    vi.resetModules();
+    vi.doMock('../upgrade/breakingChangesManifest', () => ({
+      BREAKING_CHANGES_MANIFEST: {
+        schemaVersion: 1,
+        entries: [{ id: 'undated', kind: 'api-endpoint', removedIn: null, earliestRemovalDate: '2026-12-22' }],
+      },
+      BREAKING_CHANGES_MANIFEST_ERROR: null,
+    }));
+    try {
+      const { deprecatedRoute: fresh } = await import('./deprecatedRoute');
+      expect(() => fresh('undated')).toThrow(/deprecatedOn/);
+    } finally {
+      vi.doUnmock('../upgrade/breakingChangesManifest');
+      vi.resetModules();
+    }
   });
 
   it('passes requests through, without throwing, when the bundled manifest failed validation', async () => {

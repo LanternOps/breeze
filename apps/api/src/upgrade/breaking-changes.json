@@ -96,7 +96,7 @@
     },
     {
       "id": "integrations-settings-endpoints",
-      "title": "The /integrations communication, monitoring, ticketing and PSA settings endpoints retired",
+      "title": "The /integrations communication, monitoring, ticketing and PSA settings endpoints deprecated",
       "kind": "api-endpoint",
       "surfaces": [
         { "endpoint": "GET /api/v1/integrations/communication", "fields": [] },
@@ -116,6 +116,7 @@
       ],
       "replacement": "Alert delivery: notification channels, GET and POST /api/v1/alerts/channels (Alerts -> Delivery -> Channels). Channel types include Slack, Teams, PagerDuty and webhook; there is no Discord or Opsgenie channel type. PSA and ticketing: /api/v1/psa/connections. Metrics: the API's Prometheus metrics endpoint (see the monitoring documentation).",
       "deprecatedIn": "0.132.0",
+      "deprecatedOn": "2026-12-05",
       "deprecationBehaviour": "Unchanged: settings are kept in API process memory only. The web app no longer calls these endpoints. Responses carry Deprecation and Sunset headers.",
       "earliestRemovalDate": "2026-12-22",
       "removedIn": null,
@@ -124,7 +125,7 @@
     },
     {
       "id": "script-library-endpoints",
-      "title": "The /script-library API retired",
+      "title": "The /script-library API deprecated",
       "kind": "api-endpoint",
       "surfaces": [
         { "endpoint": "GET /api/v1/script-library/categories", "fields": [] },
@@ -144,6 +145,7 @@
       ],
       "replacement": "The Scripts API under /api/v1/scripts (scripts and version history). Built-in scripts: GET /api/v1/scripts/system-library, and POST /api/v1/scripts/import/:id to copy one.",
       "deprecatedIn": "0.132.0",
+      "deprecatedOn": "2026-12-05",
       "deprecationBehaviour": "Unchanged: data is kept in API process memory only. Responses carry Deprecation and Sunset headers.",
       "earliestRemovalDate": "2026-12-22",
       "removedIn": null,
@@ -152,7 +154,7 @@
     },
     {
       "id": "patch-policies-endpoints",
-      "title": "The read-only /patch-policies endpoints retired",
+      "title": "The read-only /patch-policies endpoints deprecated",
       "kind": "api-endpoint",
       "surfaces": [
         { "endpoint": "GET /api/v1/patch-policies", "fields": [] },
@@ -160,6 +162,7 @@
       ],
       "replacement": "Patch settings on configuration policies (patch feature links under /api/v1/configuration-policies) and Update Rings (/api/v1/update-rings).",
       "deprecatedIn": "0.132.0",
+      "deprecatedOn": "2026-12-05",
       "deprecationBehaviour": "Unchanged: read-only. Responses carry Deprecation and Sunset headers.",
       "earliestRemovalDate": "2026-12-22",
       "removedIn": null,
@@ -168,7 +171,7 @@
     },
     {
       "id": "plugins-endpoints",
-      "title": "The /plugins catalog API retired",
+      "title": "The /plugins catalog API deprecated",
       "kind": "api-endpoint",
       "surfaces": [
         { "endpoint": "GET /api/v1/plugins/catalog", "fields": [] },
@@ -184,6 +187,7 @@
       ],
       "replacement": "Extensions: built-in extensions are enabled by deployment configuration, and platform administrators manage them under /api/v1/admin/extensions. There is no per-organization plugin catalog.",
       "deprecatedIn": "0.132.0",
+      "deprecatedOn": "2026-12-05",
       "deprecationBehaviour": "Unchanged. Responses carry Deprecation and Sunset headers.",
       "earliestRemovalDate": "2026-12-22",
       "removedIn": null,
@@ -192,7 +196,7 @@
     },
     {
       "id": "browser-security-endpoints",
-      "title": "The /browser-security API retired",
+      "title": "The /browser-security API deprecated",
       "kind": "api-endpoint",
       "surfaces": [
         { "endpoint": "GET /api/v1/browser-security/extensions", "fields": [] },
@@ -205,6 +209,7 @@
       ],
       "replacement": "No direct replacement. Browser applications remain covered by software inventory and software policies.",
       "deprecatedIn": "0.132.0",
+      "deprecatedOn": "2026-12-05",
       "deprecationBehaviour": "Unchanged. Responses carry Deprecation and Sunset headers. The AI/MCP tools get_browser_security and manage_browser_policy keep working until removal, and are removed with these endpoints.",
       "earliestRemovalDate": "2026-12-22",
       "removedIn": null,
@@ -213,14 +218,15 @@
     },
     {
       "id": "psa-connection-sync-endpoint",
-      "title": "The PSA connection sync endpoint retired",
+      "title": "The PSA connection sync endpoint deprecated",
       "kind": "api-endpoint",
       "surfaces": [
         { "endpoint": "POST /api/v1/psa/connections/:id/sync", "fields": [] }
       ],
-      "replacement": "No replacement: the endpoint has always answered 501 and syncs nothing. To import PSA companies as organizations (partner or system scope): POST /api/v1/psa/connections/:id/import, after previewing with POST /api/v1/psa/connections/:id/import/preview.",
+      "replacement": "No replacement: the endpoint answers 501 and syncs nothing. To import PSA companies as organizations (partner or system scope): POST /api/v1/psa/connections/:id/import, after previewing with POST /api/v1/psa/connections/:id/import/preview.",
       "deprecatedIn": "0.132.0",
-      "deprecationBehaviour": "Returns 501, as before. Responses carry Deprecation and Sunset headers.",
+      "deprecatedOn": "2026-12-05",
+      "deprecationBehaviour": "Returns 501. Responses carry Deprecation and Sunset headers.",
       "earliestRemovalDate": "2026-12-22",
       "removedIn": null,
       "removalBehaviour": "The request returns 404.",
@@ -228,7 +234,7 @@
     },
     {
       "id": "sso-provider-saml-type",
-      "title": "type \"saml\" on SSO providers retired",
+      "title": "type \"saml\" can no longer be set on SSO providers",
       "kind": "api-request-field",
       "surfaces": [
         { "endpoint": "POST /api/v1/sso/providers", "fields": ["type"] },
@@ -236,10 +242,10 @@
       ],
       "replacement": "Configure the identity provider as an OIDC provider (type \"oidc\").",
       "deprecatedIn": "0.132.0",
-      "deprecationBehaviour": "No notice period: the value is rejected from the version that announces it.",
+      "deprecationBehaviour": "No notice period: this applies from the version that announces it.",
       "earliestRemovalDate": "2026-12-05",
       "removedIn": "0.132.0",
-      "removalBehaviour": "A request with type \"saml\" is rejected with HTTP 400. Stored SAML providers stay readable and deletable.",
+      "removalBehaviour": "Creating a provider with type \"saml\" is rejected with HTTP 400, and an update cannot change a provider's type. Stored SAML providers stay readable and deletable.",
       "references": ["#13312", "#13306", "#13318"]
     }
   ]

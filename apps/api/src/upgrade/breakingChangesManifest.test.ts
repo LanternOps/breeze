@@ -175,10 +175,17 @@ describe('announced endpoint retirements (#13306)', () => {
     expect(find(id)).toMatchObject({
       kind: 'api-endpoint',
       deprecatedIn: '0.132.0',
+      deprecatedOn: '2026-12-05',
       earliestRemovalDate: '2026-12-22',
       removedIn: null,
     });
     for (const surface of find(id).surfaces) expect(surface.fields).toEqual([]);
+  });
+
+  // Still served: the title must not tell an operator it is already gone.
+  it.each(announced)('%s is titled as deprecated, not retired', (id) => {
+    expect(find(id).title).toMatch(/deprecated/);
+    expect(find(id).title).not.toMatch(/retired|removed/);
   });
 
   it.each(wholeRouters)('%s lists exactly the routes its router registers', (id, router, mount) => {
@@ -202,5 +209,11 @@ describe('announced endpoint retirements (#13306)', () => {
         { endpoint: 'PATCH /api/v1/sso/providers/:id', fields: ['type'] },
       ],
     });
+  });
+
+  it('rejects an invalid deprecation date', () => {
+    const bad = structuredClone(rawManifest) as { entries: Array<Record<string, unknown>> };
+    bad.entries[0]!.deprecatedOn = '2026-13-40';
+    expect(parseBreakingChangesManifest(bad).success).toBe(false);
   });
 });
