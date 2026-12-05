@@ -255,7 +255,7 @@ func TestDesktopICERelayOverTCPConnectsWhenUDPBlocked(t *testing.T) {
 
 	// The API's list: UDP and TCP on one server entry. UDP has no listener.
 	servers := []ICEServerConfig{{
-		URLs: []interface{}{
+		URLs: []any{
 			fmt.Sprintf("turn:127.0.0.1:%d?transport=udp", unusedPort(t, "udp4")),
 			fmt.Sprintf("turn:127.0.0.1:%d?transport=tcp", tcpPort),
 		},
@@ -276,7 +276,7 @@ func TestDesktopICERelayOverTCPConnectsWhenUDPBlocked(t *testing.T) {
 func TestDesktopICEUDPOnlyRelayGathersNothingWhenUDPBlocked(t *testing.T) {
 	username, credential := apiStyleTURNCredentials(relayTestSecret)
 	servers := []ICEServerConfig{{
-		URLs:       []interface{}{fmt.Sprintf("turn:127.0.0.1:%d?transport=udp", unusedPort(t, "udp4"))},
+		URLs:       []any{fmt.Sprintf("turn:127.0.0.1:%d?transport=udp", unusedPort(t, "udp4"))},
 		Username:   username,
 		Credential: credential,
 	}}
@@ -380,7 +380,7 @@ func TestDesktopICERelayOverTURNSChild(t *testing.T) {
 	// The API's full list when TURN_TLS_HOST is set, on a network that allows
 	// only the TLS port: UDP and plain TCP go nowhere.
 	servers := []ICEServerConfig{{
-		URLs: []interface{}{
+		URLs: []any{
 			fmt.Sprintf("turn:127.0.0.1:%d?transport=udp", unusedPort(t, "udp4")),
 			fmt.Sprintf("turn:127.0.0.1:%d?transport=tcp", unusedPort(t, "tcp4")),
 			fmt.Sprintf("turns:localhost:%d?transport=tcp", tlsPort),
