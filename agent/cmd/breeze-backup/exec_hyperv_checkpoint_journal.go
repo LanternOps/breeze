@@ -43,6 +43,11 @@ var (
 	checkpointMergeWait = hypervCheckpointMergeWait
 	// checkpointMergePollInterval is how often the merge is checked.
 	checkpointMergePollInterval = 5 * time.Second
+	// checkpointCreateSettleWindow: a create intent whose checkpoint is not
+	// found is kept this long after its intent, because Hyper-V can finish a
+	// checkpoint after the create script that asked for it was killed. The
+	// create script's own timeout plus 20 minutes.
+	checkpointCreateSettleWindow = hyperv.CheckpointCreateTimeout + 20*time.Minute
 )
 
 const (
@@ -364,6 +369,13 @@ func checkpointLabel(e checkpointJournalEntry) string {
 	return fmt.Sprintf("%q", e.CheckpointName)
 }
 
+// checkpointStillMergingError: the merge wait ended with Hyper-V still
+// reporting the merge running (as opposed to a merge status that could not
+// be read).
+type checkpointStillMergingError struct{ msg string }
+
+func (e *checkpointStillMergingError) Error() string { return e.msg }
+
 // waitForCheckpointMerge polls checkpointMerging until the merge after a
 // delete is over, for up to checkpointMergeWait.
 func waitForCheckpointMerge(ctx context.Context, e checkpointJournalEntry) error {
@@ -378,7 +390,7 @@ func waitForCheckpointMerge(ctx context.Context, e checkpointJournalEntry) error
 		}
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return fmt.Errorf("the merge after deleting backup checkpoint %s of VM %s was still running after %s (VM status %q)", checkpointLabel(e), e.VMID, checkpointMergeWait, st.Status)
+			return &checkpointStillMergingError{msg: fmt.Sprintf("the merge after deleting backup checkpoint %s of VM %s was still running after %s (VM status %q)", checkpointLabel(e), e.VMID, checkpointMergeWait, st.Status)}
 		}
 		t := time.NewTimer(min(checkpointMergePollInterval, remaining))
 		select {
@@ -390,8 +402,23 @@ func waitForCheckpointMerge(ctx context.Context, e checkpointJournalEntry) error
 	}
 }
 
+// checkpointNotProvableError is recoverCheckpointEntry's error when its only
+// failure is a checkpoint with the intent's name that is not provably this
+// helper's (Why says why): no retry can delete it until someone else does.
+type checkpointNotProvableError struct {
+	Name, VMID, Why string
+}
+
+func (e *checkpointNotProvableError) Error() string {
+	// "this helper's" is an argument so the format holds no apostrophe: the
+	// PowerShell literal guard reads one as an opening quote (no script here).
+	return fmt.Sprintf("backup checkpoint %q of VM %s is not provably %s (%s), so it was left in place; delete it in Hyper-V Manager if it is not needed", e.Name, e.VMID, "this helper's", e.Why)
+}
+
 // recoverCheckpointEntry cleans up after one journaled backup checkpoint. The
-// caller must hold the VM's lock (hypervVMLockPath).
+// caller must hold the VM's lock (hypervVMLockPath). An error whose only
+// cause is a checkpoint that is not provably this helper's is a
+// *checkpointNotProvableError.
 //
 // Order: delete our checkpoint (by the journaled GUID, or the one the intent
 // proves ours; an absent checkpoint is already gone) → restore the VM's
@@ -405,6 +432,7 @@ func recoverCheckpointEntry(ctx context.Context, e checkpointJournalEntry) error
 		return fmt.Errorf("the Hyper-V checkpoint journal entry of VM %s is invalid: %w", e.VMID, err)
 	}
 	var failures []error
+	var notProvable *checkpointNotProvableError
 
 	deletable := true
 	if e.CheckpointID == "" {
@@ -413,6 +441,11 @@ func recoverCheckpointEntry(ctx context.Context, e checkpointJournalEntry) error
 		case err != nil:
 			deletable = false
 			failures = append(failures, fmt.Errorf("could not look up backup checkpoint %q of VM %s: %w", e.CheckpointName, e.VMID, err))
+		case c.Count == 0 && e.State == checkpointStateCreating && time.Since(e.IntentAt) < checkpointCreateSettleWindow:
+			// Hyper-V may still finish a create whose script was killed.
+			deletable = false
+			failures = append(failures, fmt.Errorf("backup checkpoint %q of VM %s is not there yet but may still be appearing (its creation began at %s); the agent checks again",
+				e.CheckpointName, e.VMID, e.IntentAt.Format(time.RFC3339)))
 		case c.Count == 0:
 			// Never created, or already gone.
 		default:
@@ -421,7 +454,8 @@ func recoverCheckpointEntry(ctx context.Context, e checkpointJournalEntry) error
 			} else {
 				deletable = false
 				slog.Warn("hyperv: left a checkpoint that is not provably this helper's", "vmId", e.VMID, "checkpointName", e.CheckpointName, "reason", why)
-				failures = append(failures, fmt.Errorf("backup checkpoint %q of VM %s is not provably this helper's (%s), so it was left in place; delete it in Hyper-V Manager if it is not needed", e.CheckpointName, e.VMID, why))
+				notProvable = &checkpointNotProvableError{Name: e.CheckpointName, VMID: e.VMID, Why: why}
+				failures = append(failures, errors.New(notProvable.Error()))
 			}
 		}
 	}
@@ -450,6 +484,9 @@ func recoverCheckpointEntry(ctx context.Context, e checkpointJournalEntry) error
 	if len(failures) > 0 {
 		if err := journalPut(e); err != nil {
 			failures = append(failures, err)
+		}
+		if notProvable != nil && len(failures) == 1 {
+			return notProvable
 		}
 		return errors.Join(failures...)
 	}
@@ -579,7 +616,7 @@ func (r *checkpointCleanupRetrier) run(ctx context.Context, vmID string) {
 			slog.Warn("hyperv: backup checkpoint cleanup failed; will retry", "vmId", vmID, "error", err.Error())
 		}
 		if !time.Now().Before(end) {
-			slog.Warn("hyperv: gave up retrying a backup checkpoint cleanup in this process; the next run of the VM or the next helper start retries it", "vmId", vmID, "after", r.maxDuration.String())
+			slog.Error("hyperv: gave up retrying a backup checkpoint cleanup in this process; the next run of the VM or the next helper start retries it", "vmId", vmID, "after", r.maxDuration.String())
 			return
 		}
 	}
@@ -609,17 +646,26 @@ func (r *checkpointCleanupRetrier) attempt(ctx context.Context, vmID string) (bo
 }
 
 // runStartupCheckpointRecovery recovers the journal once and hands every
-// entry still there (failed, or held by a live run) to the retrier.
-func runStartupCheckpointRecovery(ctx context.Context, r *checkpointCleanupRetrier) (int, error) {
-	n, err := recoverCheckpointJournal(ctx)
+// entry still there (failed, or held by a live run) to the retrier. retrying
+// is true when entries are left and every one of them has a retrier; it is
+// false when the journal could not be read afterwards or an entry left has
+// no valid VM id.
+func runStartupCheckpointRecovery(ctx context.Context, r *checkpointCleanupRetrier) (n int, retrying bool, err error) {
+	n, err = recoverCheckpointJournal(ctx)
 	left, lerr := journalEntries()
 	if lerr != nil {
-		return n, errors.Join(err, lerr)
+		return n, false, errors.Join(err, lerr)
 	}
+	retrying = len(left) > 0
 	for _, e := range left {
+		if !hyperv.ValidGUID(e.VMID) {
+			retrying = false
+			continue
+		}
+		// false means a retrier for the VM is already running.
 		r.start(context.Background(), e.VMID)
 	}
-	return n, err
+	return n, retrying, err
 }
 
 // startHypervCheckpointRecoveryAtStartup recovers, in the background, the
@@ -631,12 +677,23 @@ func startHypervCheckpointRecoveryAtStartup(log *slog.Logger) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), hypervCheckpointStartupRecoveryTimeout)
 		defer cancel()
-		n, err := runStartupCheckpointRecovery(ctx, checkpointCleanupRetries)
-		if n > 0 {
-			log.Info("recovered Hyper-V backup checkpoints left by an earlier run", "count", n)
-		}
-		if err != nil {
-			log.Warn("Hyper-V backup checkpoint recovery incomplete; retrying in the background", "recovered", n, "error", err.Error())
-		}
+		recoverHypervCheckpointsAtStartup(ctx, log, checkpointCleanupRetries)
 	}()
+}
+
+// recoverHypervCheckpointsAtStartup runs the start-up recovery and logs what
+// it achieved.
+func recoverHypervCheckpointsAtStartup(ctx context.Context, log *slog.Logger, r *checkpointCleanupRetrier) {
+	n, retrying, err := runStartupCheckpointRecovery(ctx, r)
+	if n > 0 {
+		log.Info("recovered Hyper-V backup checkpoints left by an earlier run", "count", n)
+	}
+	switch {
+	case err == nil:
+	case retrying:
+		log.Warn("Hyper-V backup checkpoint recovery incomplete; retrying in the background", "recovered", n, "error", err.Error())
+	default:
+		log.Error("Hyper-V backup checkpoint recovery failed and no retry is scheduled; the checkpoint journal needs attention",
+			"recovered", n, "journal", hypervCheckpointJournalPath(), "error", err.Error())
+	}
 }

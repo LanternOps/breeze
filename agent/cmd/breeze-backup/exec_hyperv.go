@@ -755,16 +755,33 @@ func hypervImportRoot(manifest *hypervSnapshotManifest, restoreDir string) (stri
 }
 
 func cleanupHypervSnapshot(provider providers.BackupProvider, snapshotID string) {
+	_ = removeHypervSnapshotObjects(provider, snapshotID)
+}
+
+// removeHypervSnapshotObjects is cleanupHypervSnapshot (the same calls and
+// log lines) returning an error when the listing or any delete failed, so a
+// caller can say whether the uploaded objects are gone.
+func removeHypervSnapshotObjects(provider providers.BackupProvider, snapshotID string) error {
 	items, err := provider.List(path.Join("snapshots", snapshotID))
 	if err != nil {
 		slog.Warn("failed to list Hyper-V snapshot for cleanup", "snapshotId", snapshotID, "error", err.Error())
-		return
+		return fmt.Errorf("could not list the uploaded objects: %w", err)
 	}
+	failed := 0
+	var first error
 	for _, item := range items {
 		if err := provider.Delete(item); err != nil {
 			slog.Warn("failed to delete Hyper-V snapshot item", "item", item, "error", err.Error())
+			failed++
+			if first == nil {
+				first = err
+			}
 		}
 	}
+	if failed > 0 {
+		return fmt.Errorf("could not delete %d of %d uploaded objects: %w", failed, len(items), first)
+	}
+	return nil
 }
 
 // uploadMssqlSnapshotManifest publishes snapshot as its manifest.json and

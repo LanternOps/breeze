@@ -126,6 +126,52 @@ func (e *CheckpointCreateIncompleteError) Error() string {
 
 func (e *CheckpointCreateIncompleteError) Unwrap() error { return ErrCheckpointNotSwitched }
 
+// ErrCheckpointCreateOutcomeUnknown: the create script ended without Hyper-V
+// reporting whether Checkpoint-VM succeeded (it timed out and was killed, or
+// ended without output of its own). Hyper-V can still finish the checkpoint
+// after the script is gone, so the caller must not treat a checkpoint it does
+// not find yet as never created.
+var ErrCheckpointCreateOutcomeUnknown = errors.New("hyperv: the backup checkpoint's creation did not finish reporting")
+
+// CheckpointCreateTimeout is how long the create script may run.
+const CheckpointCreateTimeout = checkpointCreateTimeout
+
+// checkpointCreateOutcomeUnknownError is a create failure whose outcome
+// Hyper-V did not report. Its text is the original error's.
+type checkpointCreateOutcomeUnknownError struct{ err error }
+
+func (e *checkpointCreateOutcomeUnknownError) Error() string { return e.err.Error() }
+
+func (e *checkpointCreateOutcomeUnknownError) Unwrap() []error {
+	return []error{ErrCheckpointCreateOutcomeUnknown, e.err}
+}
+
+// psExitedWithOutput matches runCmdContext's wrapper in front of the output of
+// a script that exited non-zero; group 1 is that output.
+var psExitedWithOutput = regexp.MustCompile(`(?s)failed: exit status \d+: (.*)$`)
+
+// createOutcomeReported reports whether a failed create script's error
+// carries Hyper-V's answer: the script exited non-zero with output of its own
+// (Checkpoint-VM's error). A timeout never does: the script was killed, and
+// Hyper-V may still finish the checkpoint.
+func createOutcomeReported(runErr error) bool {
+	msg := runErr.Error()
+	if strings.Contains(msg, " timed out after ") {
+		return false
+	}
+	m := psExitedWithOutput.FindStringSubmatch(msg)
+	if m == nil {
+		return false
+	}
+	for line := range strings.SplitSeq(m[1], "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#< CLIXML") {
+			return true
+		}
+	}
+	return false
+}
+
 // psLifecycleHeader starts every lifecycle script: stop on any error, and
 // let ConvertTo-Json render one-element collections as arrays (Windows
 // PowerShell 5.1 otherwise wraps them as {"value":[...],"Count":n}).
@@ -865,9 +911,14 @@ func createBackupCheckpointWith(ctx context.Context, run psContextRunner, r Chec
 	if err != nil {
 		return CreatedCheckpoint{}, err
 	}
+	started := ctx.Err() == nil
 	out, err := runUncancelled(ctx, run, script, checkpointCreateTimeout)
 	if err != nil {
-		return CreatedCheckpoint{}, fmt.Errorf("create backup checkpoint %s of VM %s: %w", r.Name, r.VMID, err)
+		err = fmt.Errorf("create backup checkpoint %s of VM %s: %w", r.Name, r.VMID, err)
+		if started && !createOutcomeReported(err) {
+			err = &checkpointCreateOutcomeUnknownError{err: err}
+		}
+		return CreatedCheckpoint{}, err
 	}
 	c, err := parseCheckpointCreated(out)
 	if err != nil {

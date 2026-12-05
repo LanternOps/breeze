@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -725,8 +726,9 @@ func TestExecHypervCheckpointBackup_CreateErrorRecoversAnOwnedCheckpoint(t *test
 		}
 		ok, _, stderr := h.run(context.Background(), nil)
 		name := h.firstName()
-		if ok || !strings.HasPrefix(stderr, refused+cpCause+". "+winFix+" Or back it up with the export method. The backup checkpoint \""+name+"\" could not be deleted (") ||
-			!strings.HasSuffix(stderr, "); the agent retries, and you can also delete it in Hyper-V Manager.") {
+		// No retry can delete it, so the message promises none.
+		if ok || !strings.HasPrefix(stderr, refused+cpCause+". "+winFix+" Or back it up with the export method. The backup checkpoint \""+name+"\" was left in place (a checkpoint with its name exists but is not provably this helper's: it was created at ") ||
+			!strings.HasSuffix(stderr, "). Delete it in Hyper-V Manager; this VM's next backup waits until it is gone.") || strings.Contains(stderr, "retries") {
 			t.Fatalf("got success=%v %q", ok, stderr)
 		}
 		if _, deletes, _ := h.host.calls(); len(deletes) != 0 {
@@ -736,8 +738,8 @@ func TestExecHypervCheckpointBackup_CreateErrorRecoversAnOwnedCheckpoint(t *test
 		if got := h.journal(); len(got) != 1 || got[0].CheckpointID != "" || got[0].CheckpointName != name {
 			t.Fatalf("journal %+v, want the intent kept", got)
 		}
-		if _, deletes, _ := h.host.calls(); len(deletes) != 0 {
-			t.Fatalf("the retrier deleted a checkpoint not provably ours: %v", deletes)
+		if finds, deletes, _ := h.host.calls(); len(deletes) != 0 || len(finds) != 1 {
+			t.Fatalf("finds %v deletes %v: want the run's lookup only (no retrier)", finds, deletes)
 		}
 	})
 }
@@ -1262,4 +1264,53 @@ func TestCheckpointCause_IsHyperVsReasonNotTheWrapper(t *testing.T) {
 	if got := checkpointCause(errors.New("  \n")); got != "no reason was given" {
 		t.Fatalf("checkpointCause(blank) = %q", got)
 	}
+}
+
+// A create the runner could not get Hyper-V's answer for may still produce a
+// checkpoint after the run looked for it. The intent is kept (so the
+// checkpoint, if it appears, is still provably ours) and the retrier keeps
+// checking; a clean refusal with nothing found clears it, so the next run is
+// not blocked.
+func TestExecHypervCheckpointBackup_UncertainCreateKeepsTheIntent(t *testing.T) {
+	t.Run("outcome unknown, nothing found yet", func(t *testing.T) {
+		h := newCPHarness(t)
+		timeout := errors.New("powershell.exe timed out after 10m0s: ")
+		h.createFn = func(r hyperv.CheckpointRequest, _ int) (hyperv.CreatedCheckpoint, error) {
+			return hyperv.CreatedCheckpoint{}, fmt.Errorf("create backup checkpoint %s of VM %s: %w", r.Name, r.VMID,
+				errors.Join(hyperv.ErrCheckpointCreateOutcomeUnknown, timeout))
+		}
+		ok, _, stderr := h.run(context.Background(), nil)
+		name := h.firstName()
+		if ok || !strings.HasSuffix(stderr, ` The backup checkpoint "`+name+`" could not be deleted (the checkpoint's creation did not finish reporting; the agent checks again); the agent retries, and you can also delete it in Hyper-V Manager.`) {
+			t.Fatalf("got success=%v %q", ok, stderr)
+		}
+		h.retrier.wait()
+		if got := h.journal(); len(got) != 1 || got[0].State != checkpointStateCreating || got[0].CheckpointName != name || got[0].CheckpointID != "" {
+			t.Fatalf("journal %+v, want the creating intent kept", got)
+		}
+		finds, deletes, _ := h.host.calls()
+		if len(deletes) != 0 {
+			t.Fatalf("deletes %v, want none", deletes)
+		}
+		if len(finds) < 2 {
+			t.Fatalf("finds %v: the retrier did not look again", finds)
+		}
+	})
+	t.Run("Hyper-V refused, nothing found", func(t *testing.T) {
+		h := newCPHarness(t)
+		h.createFn = func(hyperv.CheckpointRequest, int) (hyperv.CreatedCheckpoint, error) {
+			return hyperv.CreatedCheckpoint{}, errors.New(cpRefusal)
+		}
+		ok, _, stderr := h.run(context.Background(), nil)
+		if ok || strings.Contains(stderr, "could not be deleted") {
+			t.Fatalf("got success=%v %q", ok, stderr)
+		}
+		h.retrier.wait()
+		if got := h.journal(); len(got) != 0 {
+			t.Fatalf("journal %+v, want the intent removed", got)
+		}
+		if finds, deletes, _ := h.host.calls(); len(finds) != 1 || len(deletes) != 0 {
+			t.Fatalf("finds %v deletes %v, want one lookup and no retrier", finds, deletes)
+		}
+	})
 }

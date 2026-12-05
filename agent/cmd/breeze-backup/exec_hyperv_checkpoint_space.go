@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -172,12 +173,19 @@ type guardTarget struct {
 	Dir, Operation string
 	Need           int64
 	Low            func(info volinfo.Info, floor int64) error
+	// MaxReadFailures: after this many consecutive failed reads of the
+	// volume the guard cancels with the error Unreadable builds from the
+	// last one; 0 never trips on a failed read (export staging).
+	MaxReadFailures int
+	Unreadable      func(readErr error) error
 }
 
 // guardVolume is the targets sharing one volume, read once per sample.
 type guardVolume struct {
 	targets []guardTarget
 	lastErr string
+	// readFailures counts consecutive failed reads; a good read resets it.
+	readFailures int
 }
 
 // watchVolumesSpace samples the volume of every target once per
@@ -185,8 +193,9 @@ type guardVolume struct {
 // share one read) and cancels the returned context with the error the
 // target's Low builds once that volume's free space falls below
 // hypervGuardFloor; the first such target, in order, wins. A failed read is
-// logged once per distinct error per volume and never trips the guard. stop
-// is idempotent and returns once sampling has ended.
+// logged once per distinct error per volume; it trips the guard only for a
+// target with MaxReadFailures, once that many reads in a row have failed.
+// stop is idempotent and returns once sampling has ended.
 func watchVolumesSpace(parent context.Context, targets []guardTarget) (ctx context.Context, stop func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	var volumes []*guardVolume
@@ -240,18 +249,32 @@ func watchVolumesSpace(parent context.Context, targets []guardTarget) (ctx conte
 }
 
 // sample reads the volume through its first target and returns the trip
-// error of the first target below its floor, or nil.
+// error of the first target below its floor (or, after failed reads, the
+// first whose MaxReadFailures is reached), or nil.
 func (v *guardVolume) sample() error {
 	first := v.targets[0]
 	info, err := hypervVolumeSpace(first.Dir)
 	if err != nil {
+		v.readFailures++
 		if msg := err.Error(); msg != v.lastErr {
 			v.lastErr = msg
 			slog.Warn("hyperv: staging free-space guard cannot read free space; still watching",
 				"dir", first.Dir, "operation", first.Operation, "error", msg)
 		}
+		for _, t := range v.targets {
+			if t.MaxReadFailures <= 0 || v.readFailures < t.MaxReadFailures {
+				continue
+			}
+			slog.Error("hyperv: free space cannot be read, stopping", "dir", t.Dir, "operation", t.Operation,
+				"failedReads", v.readFailures, "error", err.Error())
+			if t.Unreadable == nil {
+				return fmt.Errorf("free space on %s could not be read: %w", t.Dir, err)
+			}
+			return t.Unreadable(err)
+		}
 		return nil
 	}
+	v.readFailures = 0
 	floor := hypervGuardFloor(info.Total)
 	if info.Free >= floor {
 		return nil
@@ -272,6 +295,39 @@ type checkpointVolumeLowError struct {
 func (e *checkpointVolumeLowError) Error() string {
 	return fmt.Sprintf("checkpoint guard: free space on %s fell to %s, below the %s floor (VM %q)",
 		e.Root, formatGiB(e.Free), formatGiB(e.Floor), e.VMName)
+}
+
+// checkpointVolumeUnreadableError is the cause the guard cancels a checkpoint
+// backup with when free space on Root could not be read
+// checkpointGuardMaxReadFailures times in a row; Err is the last read's
+// error. The job's message is checkpointVolumeUnreadableMessage.
+type checkpointVolumeUnreadableError struct {
+	VMName, Root string
+	Err          error
+}
+
+func (e *checkpointVolumeUnreadableError) Error() string {
+	return fmt.Sprintf("checkpoint guard: free space on %s could not be read %d times in a row (VM %q): %v",
+		e.Root, checkpointGuardMaxReadFailures, e.VMName, e.Err)
+}
+
+func (e *checkpointVolumeUnreadableError) Unwrap() error { return e.Err }
+
+// checkpointGuardMaxReadFailures: the checkpoint's guard fails closed after
+// this many consecutive failed reads of a volume holding its differencing
+// disks, which keep growing there unwatched.
+const checkpointGuardMaxReadFailures = 3
+
+// checkpointVolumeUnreadableMessage is the job's failure for a guard stop on
+// a volume that could not be read: why it stopped, then the same cleanup
+// sentences as checkpointVolumeLowMessage.
+func checkpointVolumeUnreadableMessage(u *checkpointVolumeUnreadableError, cleanup checkpointCleanupOutcome) string {
+	cause := "no error was reported"
+	if u.Err != nil {
+		cause = firstMeaningfulLine(u.Err.Error())
+	}
+	return fmt.Sprintf("%s: the checkpoint backup of VM %q was stopped because free space on %s (the volume holding its virtual disks) could not be read (%s).",
+		hypervStagingLowToken, u.VMName, u.Root, cause) + checkpointGuardCleanupSentences(u.Root, cleanup)
 }
 
 // checkpointGuardTargets is one guard target per distinct directory of the
@@ -298,6 +354,10 @@ func checkpointGuardTargets(vmName string, liveDiskPaths []string) []guardTarget
 				}
 				return &checkpointVolumeLowError{VMName: vmName, Root: root, Free: info.Free, Floor: floor}
 			},
+			MaxReadFailures: checkpointGuardMaxReadFailures,
+			Unreadable: func(readErr error) error {
+				return &checkpointVolumeUnreadableError{VMName: vmName, Root: hypervVolumeKey(dir), Err: readErr}
+			},
 		})
 	}
 	return targets
@@ -306,12 +366,31 @@ func checkpointGuardTargets(vmName string, liveDiskPaths []string) []guardTarget
 // checkpointCleanupOutcome is what deleting the backup checkpoint achieved
 // after a failure or stop: Deleted when Remove-VMSnapshot succeeded, Merged
 // when Hyper-V finished merging its differencing disks back, DeleteErr when
-// the delete failed. CheckpointName names it in the message.
+// the delete failed, MergeErr when the end of the merge was not confirmed (a
+// *checkpointStillMergingError when Hyper-V still reported it running at the
+// end of the wait). NotProvable: DeleteErr is a checkpoint with the intent's
+// name that is not provably this helper's, so it was left in place and no
+// retry can delete it. CheckpointName names it in the message.
 type checkpointCleanupOutcome struct {
 	CheckpointName string
 	Deleted        bool
 	Merged         bool
 	DeleteErr      error
+	MergeErr       error
+	NotProvable    bool
+}
+
+// mergeUnconfirmed returns why the end of the merge could not be confirmed
+// when its status could not be read (not when Hyper-V still reported it
+// running at the end of the wait, nor when no reason is known).
+func (o checkpointCleanupOutcome) mergeUnconfirmed() (string, bool) {
+	if o.MergeErr == nil {
+		return "", false
+	}
+	if _, ok := errors.AsType[*checkpointStillMergingError](o.MergeErr); ok {
+		return "", false
+	}
+	return firstMeaningfulLine(o.MergeErr.Error()), true
 }
 
 // checkpointVolumeLowMessage is the job's failure for a guard trip: why it
@@ -320,17 +399,29 @@ type checkpointCleanupOutcome struct {
 func checkpointVolumeLowMessage(low *checkpointVolumeLowError, cleanup checkpointCleanupOutcome) string {
 	msg := fmt.Sprintf("%s: the checkpoint backup of VM %q was stopped because free space on %s (the volume holding its virtual disks) fell to %s, below the %s floor.",
 		hypervStagingLowToken, low.VMName, low.Root, formatGiB(low.Free), formatGiB(low.Floor))
+	return msg + checkpointGuardCleanupSentences(low.Root, cleanup)
+}
+
+// checkpointGuardCleanupSentences say, after a guard stop on volume root,
+// exactly what cleanup achieved and what the customer should do. Each starts
+// with a space.
+func checkpointGuardCleanupSentences(root string, cleanup checkpointCleanupOutcome) string {
 	switch {
 	case cleanup.Deleted && cleanup.Merged:
-		return msg + fmt.Sprintf(" The backup checkpoint was deleted and its changes merged back into the VM's disks. Free up space on %s, or back this VM up with the export method.", low.Root)
+		return fmt.Sprintf(" The backup checkpoint was deleted and its changes merged back into the VM's disks. Free up space on %s, or back this VM up with the export method.", root)
 	case cleanup.Deleted:
-		return msg + fmt.Sprintf(" The backup checkpoint was deleted; Hyper-V is still merging its changes back into the VM's disks, which needs more space on %s. Free up space there now.", low.Root)
+		if why, ok := cleanup.mergeUnconfirmed(); ok {
+			return fmt.Sprintf(" The backup checkpoint was deleted; the end of the merge could not be confirmed (%s); the agent keeps checking. Free up space on %s now.", why, root)
+		}
+		return fmt.Sprintf(" The backup checkpoint was deleted; Hyper-V is still merging its changes back into the VM's disks, which needs more space on %s. Free up space there now.", root)
+	case cleanup.NotProvable && cleanup.DeleteErr != nil:
+		return " " + checkpointNotDeletedNotice(cleanup)
 	default:
 		cause := "no error was reported"
 		if cleanup.DeleteErr != nil {
 			cause = firstMeaningfulLine(cleanup.DeleteErr.Error())
 		}
-		return msg + fmt.Sprintf(" The backup checkpoint %q could not be deleted (%s); its disk keeps growing on %s until it is. The agent retries; you can also delete it in Hyper-V Manager.",
-			cleanup.CheckpointName, cause, low.Root)
+		return fmt.Sprintf(" The backup checkpoint %q could not be deleted (%s); its disk keeps growing on %s until it is. The agent retries; you can also delete it in Hyper-V Manager.",
+			cleanup.CheckpointName, cause, root)
 	}
 }

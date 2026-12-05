@@ -669,3 +669,61 @@ func TestCheckpointRunners_TimeoutsAndCancellation(t *testing.T) {
 		t.Fatalf("delete error = %v", err)
 	}
 }
+
+// A create whose outcome Hyper-V did not report (the script timed out and was
+// killed, or ended without output of its own) may still produce a checkpoint
+// after the runner returns: it wraps ErrCheckpointCreateOutcomeUnknown and
+// keeps its text. Hyper-V's own refusal, and a create that never started, do
+// not.
+func TestCreateBackupCheckpoint_OutcomeUnknownOnlyWhenHyperVDidNotReport(t *testing.T) {
+	req := CheckpointRequest{VMID: lcVMID, Name: lcCPName, Type: "ProductionOnly"}
+	for _, tc := range []struct {
+		name    string
+		err     error
+		unknown bool
+	}{
+		{"timed out", errors.New(`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe timed out after 10m0s: `), true},
+		{"timed out after some output", errors.New("powershell.exe timed out after 10m0s: WARNING: waiting for the guest"), true},
+		{"exited without output", errors.New("powershell.exe failed: exit status 1: \r\n "), true},
+		{"exited with only a CLIXML header", errors.New("powershell.exe failed: exit status 1: #< CLIXML\r\n"), true},
+		{"could not start", errors.New(`powershell.exe failed: exec: "powershell.exe": executable file not found in %PATH%: `), true},
+		{"killed by a signal", errors.New("powershell.exe failed: signal: killed: "), true},
+		{"Hyper-V refused", errors.New("powershell.exe failed: exit status 1: Checkpoint-VM : Checkpoint operation failed.\r\nProduction checkpoints cannot be created.\r\n"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := &fakePSRunner{err: tc.err}
+			_, err := createBackupCheckpointWith(context.Background(), run.run, req)
+			if err == nil {
+				t.Fatal("create succeeded")
+			}
+			if got := errors.Is(err, ErrCheckpointCreateOutcomeUnknown); got != tc.unknown {
+				t.Fatalf("errors.Is(%q, ErrCheckpointCreateOutcomeUnknown) = %v, want %v", err, got, tc.unknown)
+			}
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("error %v does not wrap the runner's error", err)
+			}
+			if want := "create backup checkpoint " + lcCPName + " of VM " + lcVMID + ": " + tc.err.Error(); err.Error() != want {
+				t.Fatalf("error text = %q, want %q", err.Error(), want)
+			}
+		})
+	}
+
+	t.Run("not started after cancel", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		run := &fakePSRunner{}
+		_, err := createBackupCheckpointWith(ctx, run.run, req)
+		if err == nil || run.calls != 0 || errors.Is(err, ErrCheckpointCreateOutcomeUnknown) {
+			t.Fatalf("create after cancel = %v (calls %d); want a not-started error that is not outcome-unknown", err, run.calls)
+		}
+	})
+	t.Run("finished but unparseable report", func(t *testing.T) {
+		run := &fakePSRunner{out: "not a report"}
+		if _, err := createBackupCheckpointWith(context.Background(), run.run, req); err == nil || errors.Is(err, ErrCheckpointCreateOutcomeUnknown) {
+			t.Fatalf("unparseable report = %v; the script finished, so its outcome is known to Hyper-V", err)
+		}
+	})
+	if CheckpointCreateTimeout != checkpointCreateTimeout {
+		t.Fatalf("CheckpointCreateTimeout = %s, want %s", CheckpointCreateTimeout, checkpointCreateTimeout)
+	}
+}

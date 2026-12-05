@@ -263,8 +263,11 @@ func TestUploadSourceInPlace_DigestIsOfTheStoredBytes(t *testing.T) {
 	ctx := providers.WithUploadProgress(context.Background(), rewriteOnceKeepingSizeAndTime(t, src, base))
 	d, err := UploadSourceInPlace(ctx, store, src, key, base)
 	if err != nil {
-		// Failing the upload is an accepted outcome.
-		t.Logf("upload failed: %v", err)
+		// Failing the upload is an accepted outcome, but only as a detected
+		// change of the source.
+		if !errors.Is(err, ErrSourceChanged) {
+			t.Fatalf("upload failed with %v, want ErrSourceChanged or a digest of the stored bytes", err)
+		}
 		return
 	}
 	dst := filepath.Join(t.TempDir(), "stored")

@@ -368,8 +368,13 @@ func TestWatchVolumesSpace_ReadErrorsLoggedOnceAndNeverTrip(t *testing.T) {
 	fastHypervGuard(t)
 	stubCheckpointVolumes(t, "/C", fixedVolumes(200*gib, map[string]int64{"/D": 100 * gib}))
 
-	ctx, stop := watchVolumesSpace(context.Background(),
-		checkpointGuardTargets(checkpointTestVM, []string{"/D/VMs/a_1.avhdx", "/E/VMs/b_1.avhdx"}))
+	// MaxReadFailures 0: read errors never trip (the checkpoint's own
+	// targets trip after 3; TestWatchVolumesSpace_CheckpointTargetsFailClosed).
+	targets := checkpointGuardTargets(checkpointTestVM, []string{"/D/VMs/a_1.avhdx", "/E/VMs/b_1.avhdx"})
+	for i := range targets {
+		targets[i].MaxReadFailures = 0
+	}
+	ctx, stop := watchVolumesSpace(context.Background(), targets)
 	defer stop()
 
 	select {
@@ -382,6 +387,104 @@ func TestWatchVolumesSpace_ReadErrorsLoggedOnceAndNeverTrip(t *testing.T) {
 	}
 }
 
+// The checkpoint's guard fails closed: 3 consecutive failed reads of a
+// target's volume stop the run; a good read in between resets the count.
+func TestWatchVolumesSpace_CheckpointTargetsFailClosed(t *testing.T) {
+	t.Run("three failed reads in a row trip", func(t *testing.T) {
+		fastHypervGuard(t)
+		reads := stubCheckpointVolumes(t, "/C", fixedVolumes(200*gib, map[string]int64{"/D": 100 * gib}))
+		ctx, stop := watchVolumesSpace(context.Background(),
+			checkpointGuardTargets(checkpointTestVM, []string{"/D/VMs/a_1.avhdx", "/E/VMs/b_1.avhdx"}))
+		defer stop()
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+			t.Fatal("guard did not trip on a volume that cannot be read")
+		}
+		u, ok := errors.AsType[*checkpointVolumeUnreadableError](context.Cause(ctx))
+		if !ok {
+			t.Fatalf("cause = %v, want a *checkpointVolumeUnreadableError", context.Cause(ctx))
+		}
+		if u.VMName != checkpointTestVM || u.Root != "/E" || u.Err == nil || u.Err.Error() != "stub: no such volume /E" {
+			t.Fatalf("unreadable = %+v", u)
+		}
+		if n := reads("/E"); n != 3 {
+			t.Fatalf("/E read %d times before the trip, want 3", n)
+		}
+	})
+	t.Run("a good read in between resets the count", func(t *testing.T) {
+		fastHypervGuard(t)
+		var mu sync.Mutex
+		n := 0
+		reads := stubCheckpointVolumes(t, "/C", func(root string) (volinfo.Info, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			n++
+			if n%3 == 0 {
+				return volinfo.Info{Root: root, Free: 100 * gib, Total: 200 * gib}, nil
+			}
+			return volinfo.Info{}, errors.New("stub: transient")
+		})
+		ctx, stop := watchVolumesSpace(context.Background(), checkpointGuardTargets(checkpointTestVM, []string{"/D/VMs/a_1.avhdx"}))
+		defer stop()
+		deadline := time.Now().Add(2 * time.Second)
+		for reads("/D") < 12 && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		if reads("/D") < 12 {
+			t.Fatalf("control: only %d reads", reads("/D"))
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("guard tripped on failures interleaved with good reads: %v", context.Cause(ctx))
+		}
+	})
+}
+
+// The export's guard never trips on a read error, however many.
+func TestWatchStagingSpace_ReadErrorsNeverTrip(t *testing.T) {
+	fastHypervGuard(t)
+	calls := stubSpaceSequence(t, func(int64) (volinfo.Info, error) { return volinfo.Info{}, errors.New("stub: unreadable") })
+	ctx, stop := watchStagingSpace(context.Background(), t.TempDir(), "the test export", 0, hypervRemedyDefault.space)
+	defer stop()
+	deadline := time.Now().Add(2 * time.Second)
+	for calls.Load() < 10 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if calls.Load() < 10 {
+		t.Fatalf("control: only %d reads", calls.Load())
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("export guard tripped on read errors: %v", context.Cause(ctx))
+	}
+}
+
+func TestCheckpointVolumeUnreadableMessage(t *testing.T) {
+	u := &checkpointVolumeUnreadableError{VMName: checkpointTestVM, Root: `D:\`, Err: errors.New("GetDiskFreeSpaceEx: The device is not ready.\nAt line:1")}
+	const stopped = `staging_volume_low: the checkpoint backup of VM "Accounting VM" was stopped because free space on D:\ (the volume holding its virtual disks) could not be read (GetDiskFreeSpaceEx: The device is not ready.).`
+	for _, tc := range []struct {
+		name    string
+		cleanup checkpointCleanupOutcome
+		want    string
+	}{
+		{
+			name:    "deleted and merged",
+			cleanup: checkpointCleanupOutcome{CheckpointName: "breeze-backup-0123456789abcdef0123456789abcdef", Deleted: true, Merged: true},
+			want:    stopped + ` The backup checkpoint was deleted and its changes merged back into the VM's disks. Free up space on D:\, or back this VM up with the export method.`,
+		},
+		{
+			name:    "not deleted",
+			cleanup: checkpointCleanupOutcome{CheckpointName: "breeze-backup-0123456789abcdef0123456789abcdef", DeleteErr: errors.New("Remove-VMSnapshot : in use")},
+			want:    stopped + ` The backup checkpoint "breeze-backup-0123456789abcdef0123456789abcdef" could not be deleted (Remove-VMSnapshot : in use); its disk keeps growing on D:\ until it is. The agent retries; you can also delete it in Hyper-V Manager.`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := checkpointVolumeUnreadableMessage(u, tc.cleanup); got != tc.want {
+				t.Fatalf("message =\n%s\nwant\n%s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCheckpointGuardTargets(t *testing.T) {
 	targets := checkpointGuardTargets(checkpointTestVM, []string{"/D/VMs/a_1.avhdx", "/D/VMs/b_1.avhdx", "/E/VMs/c_1.avhdx"})
 
@@ -389,7 +492,7 @@ func TestCheckpointGuardTargets(t *testing.T) {
 		t.Fatalf("targets = %+v, want one per directory: /D/VMs, /E/VMs", targets)
 	}
 	for _, tg := range targets {
-		if tg.Operation != `the checkpoint backup of VM "Accounting VM"` || tg.Need != 0 || tg.Low == nil {
+		if tg.Operation != `the checkpoint backup of VM "Accounting VM"` || tg.Need != 0 || tg.Low == nil || tg.MaxReadFailures != 3 || tg.Unreadable == nil {
 			t.Fatalf("target = %+v", tg)
 		}
 	}
@@ -431,6 +534,24 @@ func TestCheckpointVolumeLowMessage(t *testing.T) {
 			name:    "deleted, merge still running",
 			cleanup: checkpointCleanupOutcome{CheckpointName: "breeze-backup-0123456789abcdef0123456789abcdef", Deleted: true},
 			want:    stopped + ` The backup checkpoint was deleted; Hyper-V is still merging its changes back into the VM's disks, which needs more space on D:\. Free up space there now.`,
+		},
+		{
+			name: "deleted, merge timed out still running",
+			cleanup: checkpointCleanupOutcome{CheckpointName: "breeze-backup-0123456789abcdef0123456789abcdef", Deleted: true,
+				MergeErr: &checkpointStillMergingError{msg: "the merge after deleting backup checkpoint was still running after 30m0s"}},
+			want: stopped + ` The backup checkpoint was deleted; Hyper-V is still merging its changes back into the VM's disks, which needs more space on D:\. Free up space there now.`,
+		},
+		{
+			name: "deleted, end of the merge not confirmed",
+			cleanup: checkpointCleanupOutcome{CheckpointName: "breeze-backup-0123456789abcdef0123456789abcdef", Deleted: true,
+				MergeErr: errors.New("could not tell whether the merge is over: Get-VM : The operation timed out.\nAt line:1 char:1")},
+			want: stopped + ` The backup checkpoint was deleted; the end of the merge could not be confirmed (could not tell whether the merge is over: Get-VM : The operation timed out.); the agent keeps checking. Free up space on D:\ now.`,
+		},
+		{
+			name: "left in place, not provably this helper's",
+			cleanup: checkpointCleanupOutcome{CheckpointName: "breeze-backup-0123456789abcdef0123456789abcdef", NotProvable: true,
+				DeleteErr: errors.New("a checkpoint with its name exists but is not provably this helper's: 2 checkpoints have that name")},
+			want: stopped + ` The backup checkpoint "breeze-backup-0123456789abcdef0123456789abcdef" was left in place (a checkpoint with its name exists but is not provably this helper's: 2 checkpoints have that name). Delete it in Hyper-V Manager; this VM's next backup waits until it is gone.`,
 		},
 		{
 			name: "not deleted",

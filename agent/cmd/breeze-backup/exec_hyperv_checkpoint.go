@@ -57,6 +57,10 @@ const (
 	checkpointExportSuffix   = " Or back it up with the export method."
 	checkpointStoppedFormat  = "backup stopped: the Hyper-V checkpoint backup of VM %q was cancelled"
 	checkpointNotDeleted     = "The backup checkpoint %q could not be deleted (%s); the agent retries, and you can also delete it in Hyper-V Manager."
+	// A checkpoint with the intent's name that is not provably this
+	// helper's: no retry can delete it, so none is promised.
+	checkpointLeftInPlace         = "The backup checkpoint %q was left in place (%s). Delete it in Hyper-V Manager; this VM's next backup waits until it is gone."
+	checkpointLeftoverNotProvable = "the previous backup checkpoint %q of VM %q was left in place because it is not provably this helper's (%s). Delete it in Hyper-V Manager; this VM's next backup waits until it is gone."
 
 	checkpointWindowsFix = "Check that the Hyper-V Volume Shadow Copy Requestor integration service is enabled for the VM and running in the guest."
 	checkpointLinuxFix   = "Install and start hv_vss_daemon in the guest (on Ubuntu, the linux-cloud-tools package for the running kernel)."
@@ -202,6 +206,11 @@ func resolveCheckpointLeftover(ctx context.Context, vmName, vmID string) (backup
 		return backupipc.BackupCommandResult{}, true
 	}
 	if rerr := recoverCheckpointEntry(ctx, e); rerr != nil {
+		if np, ok := errors.AsType[*checkpointNotProvableError](rerr); ok {
+			// No retry can delete it: no retrier, and none promised.
+			slog.Warn("hyperv: an earlier backup checkpoint is not provably this helper's; refusing the run", "vmId", vmID, "error", rerr.Error())
+			return fail(fmt.Sprintf(checkpointLeftoverNotProvable, np.Name, vmName, np.Why)), false
+		}
 		slog.Warn("hyperv: an earlier backup checkpoint is not cleaned up; refusing the run", "vmId", vmID, "error", rerr.Error())
 		checkpointCleanupRetries.start(context.Background(), vmID)
 		return fail(fmt.Sprintf(checkpointLeftoverFormat, vmName, firstMeaningfulLine(rerr.Error()))), false
@@ -271,7 +280,7 @@ func (r *checkpointRun) takeCheckpoint() (backupipc.BackupCommandResult, bool) {
 	if err != nil {
 		cl := r.discardFailedCreate(err)
 		if r.ctx.Err() != nil {
-			return fail(r.stoppedMessage(cl)), false
+			return fail(r.stoppedMessage(cl, nil)), false
 		}
 		refused := fmt.Sprintf(checkpointRefusedFormat, r.p.VMName, checkpointCause(err), checkpointGuestFix(r.probe.GuestOS))
 		if !fallback || !cl.Settled {
@@ -308,7 +317,7 @@ func (r *checkpointRun) takeStandard(refused, cause string) (backupipc.BackupCom
 	if err != nil {
 		cl := r.discardFailedCreate(err)
 		if r.ctx.Err() != nil {
-			return fail(r.stoppedMessage(cl)), false
+			return fail(r.stoppedMessage(cl, nil)), false
 		}
 		msg := refused + fmt.Sprintf(" A crash-consistent checkpoint was tried instead and failed too: %s.", checkpointCause(err)) + checkpointExportSuffix
 		return fail(appendCheckpointCleanupNotice(msg, cl)), false
@@ -402,6 +411,11 @@ func (r *checkpointRun) backUpCheckpoint() backupipc.BackupCommandResult {
 		r.warnings = append(r.warnings, fmt.Sprintf("the backup checkpoint %q of VM %q could not be deleted after the backup (%s); the agent retries, and you can also delete it in Hyper-V Manager",
 			cl.CheckpointName, name, firstMeaningfulLine(cl.DeleteErr.Error())))
 	case !cl.Merged:
+		if why, ok := cl.mergeUnconfirmed(); ok {
+			r.warnings = append(r.warnings, fmt.Sprintf("the backup checkpoint %q of VM %q was deleted, but the end of the merge could not be confirmed (%s); the agent keeps checking",
+				cl.CheckpointName, name, why))
+			break
+		}
 		r.warnings = append(r.warnings, fmt.Sprintf("the backup checkpoint %q of VM %q was deleted, but Hyper-V was still merging its changes back into the VM's disks when the backup finished; the agent keeps checking until the merge is over",
 			cl.CheckpointName, name))
 	}

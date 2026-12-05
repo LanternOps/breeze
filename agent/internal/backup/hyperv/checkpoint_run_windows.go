@@ -34,7 +34,9 @@ func ProbeCheckpointVM(ctx context.Context, vmName string) (CheckpointProbe, err
 // buildCreateBackupCheckpointScript). It does not start once ctx is done and,
 // once started, is not killed by ctx (runUncancelled). A
 // *CheckpointCreateIncompleteError carries the id of a checkpoint that exists
-// but must be deleted.
+// but must be deleted. A failure whose outcome Hyper-V did not report (the
+// timeout, or no output of the script's own) wraps
+// ErrCheckpointCreateOutcomeUnknown: the checkpoint may still appear.
 func CreateBackupCheckpoint(ctx context.Context, r CheckpointRequest) (CreatedCheckpoint, error) {
 	return createBackupCheckpointWith(ctx, runPSContext, r)
 }

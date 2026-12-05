@@ -42,8 +42,13 @@ func (r *checkpointRun) discardFailedCreate(err error) checkpointCleanup {
 			slog.Warn("hyperv: could not journal a backup checkpoint's id", "vmId", r.vmID, "checkpointId", r.entry.CheckpointID, "error", jerr.Error())
 		}
 	}
-	return r.cleanup(true)
+	return r.cleanupAttempt(true, errors.Is(err, hyperv.ErrCheckpointCreateOutcomeUnknown))
 }
+
+// errCheckpointCreateUnsettled is the cleanup failure of a create whose
+// outcome Hyper-V did not report and whose checkpoint is not found yet: it may
+// still appear, so the intent is kept for the retrier.
+var errCheckpointCreateUnsettled = errors.New("the checkpoint's creation did not finish reporting; the agent checks again")
 
 // cleanup deletes the attempt's checkpoint by GUID (finding it by the
 // intent's ownership rule when no GUID is known), puts the VM's checkpoint
@@ -51,6 +56,13 @@ func (r *checkpointRun) discardFailedCreate(err error) checkpointCleanup {
 // merge, all on a context the run's stop cannot cancel. Settled removes the
 // journal entry; anything left keeps it and starts the retrier.
 func (r *checkpointRun) cleanup(restoreType bool) checkpointCleanup {
+	return r.cleanupAttempt(restoreType, false)
+}
+
+// cleanupAttempt is cleanup; createUnknown says the create's outcome was not
+// reported, so a checkpoint not found by the intent may still appear and is
+// not treated as never created.
+func (r *checkpointRun) cleanupAttempt(restoreType, createUnknown bool) checkpointCleanup {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), hypervCheckpointMergeWait+hypervCheckpointCleanupTimeout)
 	defer cancel()
 	e := r.entry
@@ -61,6 +73,9 @@ func (r *checkpointRun) cleanup(restoreType bool) checkpointCleanup {
 		switch {
 		case err != nil:
 			out.DeleteErr = err
+		case c.Count == 0 && createUnknown:
+			slog.Warn("hyperv: a backup checkpoint whose creation did not finish reporting is not found yet; keeping its intent", "vmId", e.VMID, "checkpointName", e.CheckpointName)
+			out.DeleteErr = errCheckpointCreateUnsettled
 		case c.Count == 0:
 			// Never created.
 		default:
@@ -69,6 +84,7 @@ func (r *checkpointRun) cleanup(restoreType bool) checkpointCleanup {
 			} else {
 				slog.Warn("hyperv: left a checkpoint that is not provably this helper's", "vmId", e.VMID, "checkpointName", e.CheckpointName, "reason", why)
 				out.DeleteErr = fmt.Errorf("a checkpoint with its name exists but is not provably this helper's: %s", why)
+				out.NotProvable = true
 			}
 		}
 	}
@@ -100,6 +116,7 @@ func (r *checkpointRun) cleanup(restoreType bool) checkpointCleanup {
 	default:
 		if err := waitForCheckpointMerge(ctx, e); err != nil {
 			slog.Warn("hyperv: backup checkpoint merge not confirmed over", "vmId", e.VMID, "error", err.Error())
+			out.MergeErr = err
 		} else {
 			out.Merged = true
 		}
@@ -114,38 +131,85 @@ func (r *checkpointRun) cleanup(restoreType bool) checkpointCleanup {
 	} else if err := journalPut(e); err != nil {
 		slog.Warn("hyperv: could not journal a backup checkpoint left for a retry", "vmId", e.VMID, "error", err.Error())
 	}
-	if !out.Settled {
+	// A checkpoint that is not provably ours can never be deleted by a retry;
+	// the retrier runs for it only when the type restore is also left.
+	if !out.Settled && (!out.NotProvable || out.TypeErr != nil) {
 		checkpointCleanupRetries.start(context.Background(), e.VMID)
 	}
 	r.entry = e
 	return out
 }
 
+// checkpointNotDeletedNotice is the sentence for a cleanup whose checkpoint
+// is left: deleted by a retry, or (not provably ours) by the customer.
+func checkpointNotDeletedNotice(o checkpointCleanupOutcome) string {
+	format := checkpointNotDeleted
+	if o.NotProvable {
+		format = checkpointLeftInPlace
+	}
+	return fmt.Sprintf(format, o.CheckpointName, firstMeaningfulLine(o.DeleteErr.Error()))
+}
+
 // appendCheckpointCleanupNotice adds what a failure's cleanup left undone.
 func appendCheckpointCleanupNotice(msg string, cl checkpointCleanup) string {
 	if cl.DeleteErr != nil {
-		msg = appendHypervNotice(msg, fmt.Sprintf(checkpointNotDeleted, cl.CheckpointName, firstMeaningfulLine(cl.DeleteErr.Error())))
+		msg = appendHypervNotice(msg, checkpointNotDeletedNotice(cl.checkpointCleanupOutcome))
 	}
-	if cl.TypeErr != nil {
-		msg = appendHypervNotice(msg, fmt.Sprintf("The checkpoint type of the VM could not be put back (%s); the agent retries.", firstMeaningfulLine(cl.TypeErr.Error())))
+	return appendTypeRestoreNotice(msg, cl)
+}
+
+// appendTypeRestoreNotice adds that the VM's checkpoint type could not be put
+// back, when it could not.
+func appendTypeRestoreNotice(msg string, cl checkpointCleanup) string {
+	if cl.TypeErr == nil {
+		return msg
 	}
-	return msg
+	return appendHypervNotice(msg, fmt.Sprintf("The checkpoint type of the VM could not be put back (%s); the agent retries.", firstMeaningfulLine(cl.TypeErr.Error())))
+}
+
+// appendPartialUploadNotice adds that the uploaded objects could not be
+// removed, when uploadErr says so.
+func appendPartialUploadNotice(msg string, uploadErr error) string {
+	if uploadErr == nil {
+		return msg
+	}
+	return appendHypervNotice(msg, fmt.Sprintf("The partial upload could not be removed (%s).", firstMeaningfulLine(uploadErr.Error())))
 }
 
 // stoppedMessage is a stop's failure, stating what the cleanup achieved.
-func (r *checkpointRun) stoppedMessage(cl checkpointCleanup) string {
+// uploadErr is the removal of the uploaded objects' failure (nil when they
+// were removed or none were uploaded).
+func (r *checkpointRun) stoppedMessage(cl checkpointCleanup, uploadErr error) string {
 	base := fmt.Sprintf(checkpointStoppedFormat, r.p.VMName)
+	removed := uploadErr == nil
+	var msg string
 	switch {
-	case cl.DeleteErr != nil:
-		return base + fmt.Sprintf(". The partial upload was removed, but the backup checkpoint %q could not be deleted (%s); the agent retries, and you can also delete it in Hyper-V Manager.",
+	case cl.DeleteErr != nil && cl.NotProvable && removed:
+		msg = base + fmt.Sprintf(". The partial upload was removed, but the backup checkpoint %q was left in place (%s). Delete it in Hyper-V Manager; this VM's next backup waits until it is gone.",
 			cl.CheckpointName, firstMeaningfulLine(cl.DeleteErr.Error()))
+	case cl.DeleteErr != nil && removed:
+		msg = base + fmt.Sprintf(". The partial upload was removed, but the backup checkpoint %q could not be deleted (%s); the agent retries, and you can also delete it in Hyper-V Manager.",
+			cl.CheckpointName, firstMeaningfulLine(cl.DeleteErr.Error()))
+	case cl.DeleteErr != nil:
+		msg = base + ". " + checkpointNotDeletedNotice(cl.checkpointCleanupOutcome)
 	case !cl.Existed:
-		return base + " before a checkpoint was taken"
+		msg = base + " before a checkpoint was taken"
 	case cl.Merged:
-		return base + ". The backup checkpoint was deleted and its changes merged back into the VM's disks, and the partial upload was removed."
+		msg = base + ". The backup checkpoint was deleted and its changes merged back into the VM's disks."
+		if removed {
+			msg = base + ". The backup checkpoint was deleted and its changes merged back into the VM's disks, and the partial upload was removed."
+		}
 	default:
-		return base + ". The backup checkpoint was deleted and the partial upload was removed; Hyper-V is still merging its changes back into the VM's disks."
+		merge := "Hyper-V is still merging its changes back into the VM's disks."
+		if why, ok := cl.mergeUnconfirmed(); ok {
+			merge = fmt.Sprintf("the end of the merge could not be confirmed (%s); the agent keeps checking.", why)
+		}
+		msg = base + ". The backup checkpoint was deleted; " + merge
+		if removed {
+			msg = base + ". The backup checkpoint was deleted and the partial upload was removed; " + merge
+		}
 	}
+	return appendTypeRestoreNotice(appendPartialUploadNotice(msg, uploadErr), cl)
 }
 
 // failAfterCreate ends a run that has a checkpoint: stop the guard, delete
@@ -154,22 +218,27 @@ func (r *checkpointRun) stoppedMessage(cl checkpointCleanup) string {
 // cleanup achieved.
 func (r *checkpointRun) failAfterCreate(err error) backupipc.BackupCommandResult {
 	var low *checkpointVolumeLowError
+	var unreadable *checkpointVolumeUnreadableError
 	if r.stopGuard != nil {
 		r.stopGuard()
-		low, _ = errors.AsType[*checkpointVolumeLowError](context.Cause(r.guardCtx))
+		cause := context.Cause(r.guardCtx)
+		low, _ = errors.AsType[*checkpointVolumeLowError](cause)
+		unreadable, _ = errors.AsType[*checkpointVolumeUnreadableError](cause)
 	}
 	stopped := r.ctx.Err() != nil
-	if low != nil || stopped {
+	if low != nil || unreadable != nil || stopped {
 		slog.Warn("hyperv: checkpoint backup stopped", "vm", r.p.VMName, "error", err.Error())
 	}
 	cl := r.cleanup(false)
-	cleanupHypervSnapshot(r.provider, r.snapshotID)
+	uploadErr := removeHypervSnapshotObjects(r.provider, r.snapshotID)
 	switch {
 	case low != nil:
-		return fail(checkpointVolumeLowMessage(low, cl.checkpointCleanupOutcome))
+		return fail(appendPartialUploadNotice(checkpointVolumeLowMessage(low, cl.checkpointCleanupOutcome), uploadErr))
+	case unreadable != nil:
+		return fail(appendPartialUploadNotice(checkpointVolumeUnreadableMessage(unreadable, cl.checkpointCleanupOutcome), uploadErr))
 	case stopped:
-		return fail(r.stoppedMessage(cl))
+		return fail(r.stoppedMessage(cl, uploadErr))
 	default:
-		return fail(appendCheckpointCleanupNotice(err.Error(), cl))
+		return fail(appendPartialUploadNotice(appendCheckpointCleanupNotice(err.Error(), cl), uploadErr))
 	}
 }

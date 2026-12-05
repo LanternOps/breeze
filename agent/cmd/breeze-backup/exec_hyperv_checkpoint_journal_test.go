@@ -291,7 +291,8 @@ func TestRecoverCheckpointJournal_SkipsWhenLockBusy(t *testing.T) {
 }
 
 func TestRecoverCheckpointJournal_IntentWithoutGUIDNeedsExactNameAndCreationTime(t *testing.T) {
-	intent := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	// Past checkpointCreateSettleWindow: a checkpoint not found is not coming.
+	intent := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 	name := jName(7)
 	for _, tc := range []struct {
 		desc        string
@@ -367,9 +368,10 @@ func TestRecoverCheckpointJournal_NeverDeletesUnjournaledCheckpoints(t *testing.
 	t.Run("journal names other checkpoints", func(t *testing.T) {
 		h := &checkpointHost{checkpoints: append([]stubCheckpoint(nil), host...)}
 		installCheckpointHost(t, h)
-		// VM A: an intent whose checkpoint was never created; VM B: a GUID
-		// that no longer exists. Neither may lead to another checkpoint.
-		mustPut(t, checkpointJournalEntry{VMID: jVMA, CheckpointName: jName(999), State: checkpointStateCreating, IntentAt: now.Add(-time.Minute)})
+		// VM A: an intent whose checkpoint was never created (past the
+		// settle window); VM B: a GUID that no longer exists. Neither may
+		// lead to another checkpoint.
+		mustPut(t, checkpointJournalEntry{VMID: jVMA, CheckpointName: jName(999), State: checkpointStateCreating, IntentAt: now.Add(-time.Hour)})
 		mustPut(t, checkpointJournalEntry{VMID: jVMB, CheckpointName: jName(998), CheckpointID: "cccccccc-0000-4000-8000-000000000000", State: checkpointStateLive, IntentAt: now})
 		n, err := recoverCheckpointJournal(context.Background())
 		if err != nil || n != 2 {
@@ -394,9 +396,9 @@ func TestRecoverCheckpointJournal_RestoresOriginalType(t *testing.T) {
 	h := &checkpointHost{}
 	installCheckpointHost(t, h)
 	// A crash between Set-VM and its finally: intent journaled with the VM's
-	// own type, no checkpoint created.
+	// own type, no checkpoint created (past the settle window).
 	mustPut(t, checkpointJournalEntry{VMID: jVMA, CheckpointName: jName(1), OriginalCheckpointType: "Production",
-		State: checkpointStateCreating, IntentAt: time.Now()})
+		State: checkpointStateCreating, IntentAt: time.Now().Add(-time.Hour)})
 	n, err := recoverCheckpointJournal(context.Background())
 	if err != nil || n != 1 {
 		t.Fatalf("recover = %d, %v", n, err)
@@ -581,7 +583,7 @@ func TestStartupCheckpointRecovery_StartsRetrierForFailures(t *testing.T) {
 	installCheckpointHost(t, h)
 	mustPut(t, checkpointJournalEntry{VMID: jVMA, CheckpointName: jName(1), CheckpointID: jCPA, State: checkpointStateLive, IntentAt: time.Now()})
 	r := newCheckpointCleanupRetrier(5*time.Millisecond, 5*time.Second)
-	n, err := runStartupCheckpointRecovery(context.Background(), r)
+	n, _, err := runStartupCheckpointRecovery(context.Background(), r)
 	if err == nil || n != 0 {
 		t.Fatalf("startup recovery = %d, %v; want 0 and the delete error", n, err)
 	}
@@ -600,5 +602,63 @@ func TestCheckpointRecoveryDefaults(t *testing.T) {
 	}
 	if got := hypervVMLockFileName(strings.ToUpper(jVMA)); got != "hyperv-vm-"+jVMA+".lock" {
 		t.Fatalf("VM lock file = %q", got)
+	}
+}
+
+// A creating intent whose checkpoint is not found is kept while Hyper-V could
+// still finish it (checkpointCreateSettleWindow after the intent), then
+// removed. A checkpoint that appears meanwhile and is provably ours is
+// deleted.
+func TestRecoverCheckpointEntry_CreatingIntentWaitsOutTheSettleWindow(t *testing.T) {
+	if want := hyperv.CheckpointCreateTimeout + 20*time.Minute; checkpointCreateSettleWindow != want {
+		t.Fatalf("settle window = %s, want the create timeout + 20m (%s)", checkpointCreateSettleWindow, want)
+	}
+	if checkpointCreateSettleWindow != 30*time.Minute {
+		t.Fatalf("settle window = %s, want 30m", checkpointCreateSettleWindow)
+	}
+	name := jName(5)
+	for _, tc := range []struct {
+		desc       string
+		age        time.Duration
+		appeared   bool
+		wantErr    string
+		wantKept   bool
+		wantDelete bool
+	}{
+		{desc: "within the window, not found", age: 5 * time.Minute, wantErr: "may still be appearing", wantKept: true},
+		{desc: "after the window, not found", age: 31 * time.Minute},
+		{desc: "within the window, found and owned", age: 5 * time.Minute, appeared: true, wantDelete: true},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			intent := time.Now().Add(-tc.age).UTC()
+			h := &checkpointHost{}
+			if tc.appeared {
+				h.checkpoints = []stubCheckpoint{{vmID: jVMA, id: jCPA, name: name, created: intent.Add(time.Minute)}}
+			}
+			installCheckpointHost(t, h)
+			e := checkpointJournalEntry{VMID: jVMA, CheckpointName: name, State: checkpointStateCreating, IntentAt: intent}
+			mustPut(t, e)
+			err := recoverCheckpointEntry(context.Background(), e)
+			if tc.wantErr == "" && err != nil {
+				t.Fatalf("recover = %v, want nil", err)
+			}
+			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr) || !strings.Contains(err.Error(), name)) {
+				t.Fatalf("recover = %v, want an error naming %s and containing %q", err, name, tc.wantErr)
+			}
+			got, ok, _ := journalGet(jVMA)
+			if ok != tc.wantKept {
+				t.Fatalf("entry kept = %v (%+v), want %v", ok, got, tc.wantKept)
+			}
+			if ok && (got.State != checkpointStateCreating || got.CheckpointID != "" || !got.IntentAt.Equal(intent)) {
+				t.Fatalf("kept entry %+v, want the intent unchanged", got)
+			}
+			finds, deletes, _ := h.calls()
+			if len(finds) != 1 {
+				t.Fatalf("finds %v, want one lookup by the intent's name", finds)
+			}
+			if tc.wantDelete != (len(deletes) == 1 && deletes[0] == jVMA+"/"+jCPA) || !tc.wantDelete && len(deletes) != 0 {
+				t.Fatalf("deletes %v, wantDelete %v", deletes, tc.wantDelete)
+			}
+		})
 	}
 }
