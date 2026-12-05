@@ -1515,7 +1515,7 @@
     "cadence": "toutes les {{minutes}} min",
     "lastSync": "Dernière synchronisation {{relative}}",
     "neverSynced": "Jamais synchronisé",
-    "lastSyncFailedSuffix": " — échoué",
+    "neverSyncedFailed": "Jamais synchronisé — échec",
     "never": "Jamais",
     "tenants": "Tenants",
     "unmappedTenants": "Tenants non associés",

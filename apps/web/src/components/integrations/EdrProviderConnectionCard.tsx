@@ -110,9 +110,11 @@ function StreamRow({
           data-testid={`${testId}-last`}
           className={!lastAt && lastStatus === "error" ? "text-destructive" : undefined}
         >
-          {lastAt ? t("edrProviders.lastSync", { relative: formatRelativeTime(lastAt) }) : t("edrProviders.neverSynced")}
-          {/* A first sync that failed has no timestamp, so say so instead of a neutral "Never" (#13360). */}
-          {!lastAt && lastStatus === "error" && t("edrProviders.lastSyncFailedSuffix")}
+          {lastAt
+            ? t("edrProviders.lastSync", { relative: formatRelativeTime(lastAt) })
+            : lastStatus === "error"
+              ? t("edrProviders.neverSyncedFailed") // a failed first sync, not a neutral "never" (#13360)
+              : t("edrProviders.neverSynced")}
         </span>
         {lastStatus && (
           <span data-testid={`${testId}-status`}>{t(/* i18n-dynamic */ `edrProviders.syncStatus.${lastStatus}`)}</span>
