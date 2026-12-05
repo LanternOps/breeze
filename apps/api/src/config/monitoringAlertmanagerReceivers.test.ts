@@ -20,15 +20,19 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
  * whose host is the compose `api` service is a dead target. The allowlist is
  * empty on purpose: add an entry only together with the API route it targets.
  */
-const API_HOSTS = new Set(['api', 'breeze-api', 'localhost', '127.0.0.1']);
+const API_HOSTS = new Set(['api', 'breeze-api', 'localhost', '127.0.0.1', '[::1]', 'host.docker.internal']);
 const ALLOWED_API_WEBHOOK_URLS: string[] = [];
 
 interface Receiver {
   name: string;
   webhook_configs?: Array<{ url?: string; url_file?: string }>;
 }
+interface Route {
+  receiver?: string;
+  routes?: Route[];
+}
 interface AlertmanagerConfig {
-  route?: { receiver?: string; routes?: Array<{ receiver?: string }> };
+  route?: Route;
   receivers?: Receiver[];
 }
 
@@ -41,9 +45,18 @@ describe('monitoring/alertmanager.yml receivers (#13320)', () => {
     const offenders: string[] = [];
     for (const receiver of config.receivers ?? []) {
       for (const hook of receiver.webhook_configs ?? []) {
+        // url_file hides the target in a mounted file this test cannot read.
+        if (hook.url_file) offenders.push(`${receiver.name}: url_file is not checkable`);
         if (!hook.url) continue;
-        const host = new URL(hook.url).hostname;
-        if (API_HOSTS.has(host) && !ALLOWED_API_WEBHOOK_URLS.includes(hook.url)) {
+        let host = '';
+        try {
+          host = new URL(hook.url).hostname;
+        } catch {
+          offenders.push(`${receiver.name}: unparseable url ${hook.url}`);
+          continue;
+        }
+        const deadPath = hook.url.includes('/webhooks/alerts');
+        if ((API_HOSTS.has(host) || deadPath) && !ALLOWED_API_WEBHOOK_URLS.includes(hook.url)) {
           offenders.push(`${receiver.name}: ${hook.url}`);
         }
       }
@@ -53,7 +66,13 @@ describe('monitoring/alertmanager.yml receivers (#13320)', () => {
 
   it('routes only to receivers that are defined', () => {
     const defined = new Set((config.receivers ?? []).map((r) => r.name));
-    const used = [config.route?.receiver, ...(config.route?.routes ?? []).map((r) => r.receiver)];
+    const used: Array<string | undefined> = [];
+    const walk = (r?: Route) => {
+      if (!r) return;
+      used.push(r.receiver);
+      (r.routes ?? []).forEach(walk);
+    };
+    walk(config.route);
     for (const name of used) {
       expect(defined.has(name as string)).toBe(true);
     }
