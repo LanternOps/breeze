@@ -524,8 +524,9 @@ x-api-env: &api-env
   # Auth / security / session
   ENABLE_2FA: ${ENABLE_2FA:-}
   # RMM-QA-164 relief valve (see .env.example). Empty when unset → envFlag
-  # default false this release (#4491, opt in with true); mapped so a
-  # self-hoster can actually flip it either way.
+  # default true (role-level force on, after the enrolment grace window); set
+  # false to suppress only the role-level force. Mapped so a self-hoster can
+  # actually flip it either way.
   MFA_FORCE_FOR_PARTNER_ADMIN: ${MFA_FORCE_FOR_PARTNER_ADMIN:-}
   # WebAuthn / passkeys (services/passkeys.ts). All optional: RP ID and origin
   # default to PUBLIC_APP_URL's hostname/origin. Mapped so a deployment that
