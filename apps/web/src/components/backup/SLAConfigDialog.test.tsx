@@ -89,4 +89,18 @@ describe('SLAConfigDialog API contract', () => {
     expect(await screen.findByText('Choose at least one device or device group.')).toBeInTheDocument();
     expect(lastWrite()).toBeUndefined();
   });
+
+  it('lets a legacy empty-scope row be retuned without sending targets, but refuses clearing a real scope', async () => {
+    const legacy = { id: 'c-9', name: 'Old', rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: true, alertOnBreach: true, targetDevices: [], targetGroups: [] };
+    const { unmount } = render(<SLAConfigDialog config={legacy} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByDisplayValue('30'), { target: { value: '45' } });
+    const update = screen.getByRole('button', { name: /^update$/i });
+    await waitFor(() => expect(update).toBeEnabled());
+    fireEvent.click(update);
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    expect(lastWrite()!.body).toMatchObject({ rpoTargetMinutes: 45 });
+    expect(lastWrite()!.body).not.toHaveProperty('targetDevices');
+    expect(lastWrite()!.body).not.toHaveProperty('targetGroups');
+    unmount();
+  });
 });

@@ -45,7 +45,7 @@ type SLAEvent = {
 
 type SLADashboardData = {
   // null when the caller's site ceiling is empty — no visible device means no
-  // compliance or RPO/RTO figure to report. Rendered via `?? 0` below.
+  // compliance or RPO/RTO figure to report. Rendered as "Not measured" below.
   compliancePercent?: number | null;
   // Active configs that target at least one device/group, and those that
   // target nothing (never measured, never compliant). #12335
@@ -150,11 +150,16 @@ export default function SLADashboard() {
   const avgRpo = typeof dashboard.avgRpoMinutes === 'number' ? dashboard.avgRpoMinutes : null;
   const avgRto = typeof dashboard.avgRtoMinutes === 'number' ? dashboard.avgRtoMinutes : null;
   const unscopedConfigs = dashboard.unscopedConfigs ?? 0;
+  // Explain WHY nothing is measured, only when that is certain. A site-restricted
+  // caller gets activeConfigs 0 from the API while configs exist, so the "no SLA
+  // configured" prompt also requires an empty config list.
   const notMeasuredPrompt = compliance !== null
     ? null
-    : (dashboard.activeConfigs ?? 0) > 0
-      ? t('sLADashboard.noTargetedConfigsPrompt')
-      : t('sLADashboard.noSlaConfiguredPrompt');
+    : (dashboard.activeConfigs ?? 0) === 0 && configs.length === 0
+      ? t('sLADashboard.noSlaConfiguredPrompt')
+      : unscopedConfigs > 0 && (dashboard.measuredConfigs ?? 0) === 0
+        ? t('sLADashboard.noTargetedConfigsPrompt')
+        : null;
 
   if (loading) {
     return (

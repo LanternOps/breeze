@@ -93,7 +93,12 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
       setError('RTO target must be at least 1 minute');
       return;
     }
-    if ((scopeMode === 'devices' ? selectedDeviceIds : selectedGroupIds).length === 0) {
+    const scopeEmpty = (scopeMode === 'devices' ? selectedDeviceIds : selectedGroupIds).length === 0;
+    // A legacy row saved before the scope rule can still be renamed or retuned
+    // while its scope stays empty; its targets are then left out of the PATCH.
+    const legacyEmptyScope = isEdit
+      && (config?.targetDevices?.length ?? 0) + (config?.targetGroups?.length ?? 0) === 0;
+    if (scopeEmpty && !legacyEmptyScope) {
       // The API refuses an empty scope (#12335); catch it before the round trip.
       setError(t('sLAConfigDialog.scopeRequired'));
       return;
@@ -111,8 +116,12 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
         rtoTargetMinutes: rtoMinutes,
         alertOnBreach,
         isActive: active,
-        targetDevices: scopeMode === 'devices' ? selectedDeviceIds : [],
-        targetGroups: scopeMode === 'groups' ? selectedGroupIds : [],
+        ...(scopeEmpty
+          ? {}
+          : {
+              targetDevices: scopeMode === 'devices' ? selectedDeviceIds : [],
+              targetGroups: scopeMode === 'groups' ? selectedGroupIds : [],
+            }),
       };
 
       const url = isEdit ? `/backup/sla/configs/${config.id}` : '/backup/sla/configs';
@@ -134,7 +143,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
     } finally {
       setSaving(false);
     }
-  }, [t, active, alertOnBreach, config?.id, deviceOptions.canSubmit, isEdit, name, onClose, rpoMinutes, rtoMinutes, scopeMode, selectedDeviceIds, selectedGroupIds]);
+  }, [t, active, alertOnBreach, config?.id, config?.targetDevices, config?.targetGroups, deviceOptions.canSubmit, isEdit, name, onClose, rpoMinutes, rtoMinutes, scopeMode, selectedDeviceIds, selectedGroupIds]);
 
   const toggleGroup = (id: string) => {
     setSelectedGroupIds((prev) =>

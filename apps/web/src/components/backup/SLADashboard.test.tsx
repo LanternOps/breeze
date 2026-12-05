@@ -130,4 +130,15 @@ describe('SLADashboard', () => {
     expect(screen.queryByTestId('sla-unscoped-warning')).toBeNull();
     expect(screen.queryByTestId('sla-not-measured-prompt')).toBeNull();
   });
+
+  it('does not claim "No SLA configured" when configs exist but the caller sees none measured (site ceiling)', async () => {
+    mockDashboard(
+      { activeConfigs: 0, measuredConfigs: 0, unscopedConfigs: 0, compliancePercent: null, activeBreaches: 0, avgRpoMinutes: null, avgRtoMinutes: null },
+      [{ id: 'c-1', name: 'Gold', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, targetDevices: ['a'], targetGroups: [] }],
+    );
+    render(<SLADashboard />);
+    await screen.findByText('Gold');
+    expect(screen.getByTestId('sla-compliance-value').textContent).toBe('Not measured');
+    expect(screen.queryByText(/No SLA configured/)).toBeNull();
+  });
 });
