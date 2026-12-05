@@ -19,6 +19,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentRuns } from '../../db/schema/aiAgents';
+import { ticketComments, tickets } from '../../db/schema';
 import { loadRunContinuationSteps } from './runContinuationSteps';
 import { TICKET_WORK_PROFILE } from './ticketWorkAdmission';
 import { renderRunContinuationSeed, type ContinuationStep } from './troubleshootProfile';
@@ -33,12 +34,18 @@ export const TICKET_WORK_SEED_FENCE_LABEL = 'prior_ticket_work_run';
 /** A prior run may be continued only once it has settled (the troubleshoot set). */
 const SETTLED: ReadonlySet<string> = new Set(['completed', 'failed', 'awaiting_approval', 'cancelled']);
 
-export type TicketWorkPrior = { runId: string; chain: number; queuedAt: Date };
+/** `goal` is the prior run's own stored goal (never raw ticket text), or null. */
+export type TicketWorkPrior = { runId: string; chain: number; queuedAt: Date; goal: string | null };
 
 export type TicketWorkPriorRefusal = 'none' | 'not_settled' | 'other_device' | 'chain_limit';
 
 const systemRead = <T>(fn: () => Promise<T>): Promise<T> =>
   runOutsideDbContext(() => withSystemDbAccessContext(fn));
+
+function goalOf(triggerRef: unknown): string | null {
+  const goal = ((triggerRef ?? null) as { goal?: unknown } | null)?.goal;
+  return typeof goal === 'string' ? goal : null;
+}
 
 function chainOf(triggerRef: unknown): number {
   const chain = ((triggerRef ?? null) as { continuation?: { chain?: unknown } | null } | null)?.continuation?.chain;
@@ -77,7 +84,27 @@ export async function findTicketWorkPrior(input: { orgId: string; ticketId: stri
   if (newest.deviceId !== input.deviceId) return { ok: false, detail: 'other_device' };
   const chain = chainOf(newest.triggerRef);
   if (chain >= TICKET_WORK_MAX_CONTINUATION_CHAIN) return { ok: false, detail: 'chain_limit' };
-  return { ok: true, prior: { runId: newest.id, chain, queuedAt: newest.queuedAt } };
+  return { ok: true, prior: { runId: newest.id, chain, queuedAt: newest.queuedAt, goal: goalOf(newest.triggerRef) } };
+}
+
+/**
+ * When the requester's reply was written: the comment's own `created_at`,
+ * pinned to the ticket and its org. Null when the comment is gone or belongs
+ * elsewhere. A reply written before the prior run was queued is not news to
+ * that run, so it continues nothing.
+ */
+export async function replyCommentCreatedAt(input: { orgId: string; ticketId: string; commentId: string }): Promise<Date | null> {
+  const [row] = await systemRead(() => db
+    .select({ createdAt: ticketComments.createdAt })
+    .from(ticketComments)
+    .innerJoin(tickets, eq(ticketComments.ticketId, tickets.id))
+    .where(and(
+      eq(ticketComments.id, input.commentId),
+      eq(ticketComments.ticketId, input.ticketId),
+      eq(tickets.orgId, input.orgId),
+    ))
+    .limit(1));
+  return row?.createdAt ?? null;
 }
 
 /** The prior run's cards a continuation replaces: its `pending_approval` intents, org-pinned. */

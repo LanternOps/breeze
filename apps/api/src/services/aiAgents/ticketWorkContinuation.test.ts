@@ -39,6 +39,7 @@ import {
   findTicketWorkPrior,
   flattenFindingsForSeed,
   pendingCardIdsOfRun,
+  replyCommentCreatedAt,
 } from './ticketWorkContinuation';
 import { renderRunContinuationSeed } from './troubleshootProfile';
 
@@ -52,7 +53,7 @@ const QUEUED = new Date('2026-12-01T10:00:00Z');
 
 const row = (o: { status: string; deviceId: string; chain: number }) => ({
   id: R, status: o.status, deviceId: o.deviceId, queuedAt: QUEUED,
-  triggerRef: o.chain > 0 ? { continuation: { fromRunId: 'x', chain: o.chain, seed: 's' } } : {},
+  triggerRef: { goal: 'Find why the spooler stops', ...(o.chain > 0 ? { continuation: { fromRunId: 'x', chain: o.chain, seed: 's' } } : {}) },
 });
 
 beforeEach(() => {
@@ -114,7 +115,7 @@ describe('buildTicketWorkContinuationSeed', () => {
       { intentId: I1, label: 'Restart Spooler', status: 'pending_approval' },
       { intentId: 'other', label: 'Clear queue', status: 'pending_approval' },
     ] };
-    const seed = await buildTicketWorkContinuationSeed({ runId: R, chain: 1, queuedAt: QUEUED }, { supersededIntentIds: [I1] });
+    const seed = await buildTicketWorkContinuationSeed({ runId: R, chain: 1, queuedAt: QUEUED, goal: null }, { supersededIntentIds: [I1] });
     expect(seed).toContain('- [cancelled] Restart Spooler');
     expect(seed).toContain('Clear queue');
     expect(seed).not.toContain('- [cancelled] Clear queue');
@@ -123,7 +124,7 @@ describe('buildTicketWorkContinuationSeed', () => {
   it('uses the stored findings, the fixed intro and the ticket-work fence', async () => {
     h.state = { orgId: ORG, summary: 'column', outcome: { ticketWorkFindings: { summary: 'Spooler crashes.', checked: [], findings: [
       { claim: 'Spooler stopped', basis: 'observed', evidenceTool: 'get_device_health' }] } }, steps: [] };
-    const seed = await buildTicketWorkContinuationSeed({ runId: R, chain: 0, queuedAt: QUEUED }, { supersededIntentIds: [] });
+    const seed = await buildTicketWorkContinuationSeed({ runId: R, chain: 0, queuedAt: QUEUED, goal: null }, { supersededIntentIds: [] });
     expect(seed).toContain(`This run continues an earlier diagnosis of the same device for this ticket (run ${R}).`);
     expect(seed).toContain('<untrusted_data source="prior_ticket_work_run"');
     expect(seed).toContain('Earlier summary: Spooler crashes. Observed: Spooler stopped.');
@@ -131,7 +132,7 @@ describe('buildTicketWorkContinuationSeed', () => {
 
   it('a prior run that vanished renders an empty seed, never another org\'s data', async () => {
     h.state = { orgId: null, summary: null, outcome: null, steps: [] };
-    const seed = await buildTicketWorkContinuationSeed({ runId: R, chain: 0, queuedAt: QUEUED }, { supersededIntentIds: [] });
+    const seed = await buildTicketWorkContinuationSeed({ runId: R, chain: 0, queuedAt: QUEUED, goal: null }, { supersededIntentIds: [] });
     expect(seed).toContain('Earlier summary: (none)');
   });
 });
@@ -151,13 +152,23 @@ describe('findTicketWorkPrior', () => {
   it.each(['completed', 'failed', 'awaiting_approval', 'cancelled'])('a %s run on this device below the cap is a prior', async (status) => {
     h.rows = [row({ status, deviceId: DEV, chain: 1 })];
     expect(await findTicketWorkPrior({ orgId: ORG, ticketId: T, deviceId: DEV }))
-      .toEqual({ ok: true, prior: { runId: R, chain: 1, queuedAt: QUEUED } });
+      .toEqual({ ok: true, prior: { runId: R, chain: 1, queuedAt: QUEUED, goal: 'Find why the spooler stops' } });
   });
 
   it('a malformed stored chain counts as 0', async () => {
     h.rows = [{ ...row({ status: 'completed', deviceId: DEV, chain: 0 }), triggerRef: { continuation: { chain: 'two' } } }];
     expect(await findTicketWorkPrior({ orgId: ORG, ticketId: T, deviceId: DEV }))
-      .toEqual({ ok: true, prior: { runId: R, chain: 0, queuedAt: QUEUED } });
+      .toEqual({ ok: true, prior: { runId: R, chain: 0, queuedAt: QUEUED, goal: null } });
+  });
+});
+
+describe('replyCommentCreatedAt', () => {
+  it('reads the comment\'s own timestamp, pinned to the ticket and org', async () => {
+    h.pendingRows = [{ createdAt: QUEUED } as never];
+    expect(await replyCommentCreatedAt({ orgId: ORG, ticketId: T, commentId: I1 })).toEqual(QUEUED);
+  });
+  it('a missing comment is null', async () => {
+    expect(await replyCommentCreatedAt({ orgId: ORG, ticketId: T, commentId: I1 })).toBeNull();
   });
 });
 
