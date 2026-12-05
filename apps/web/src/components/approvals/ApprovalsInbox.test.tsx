@@ -448,7 +448,9 @@ describe('ApprovalsInbox', () => {
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
-  it('surfaces a reauth_required 401 inline as a verification failure too', async () => {
+  // #13133: reauth_required is not a failed scan — retrying the scan can never
+  // clear it. It asks for the critical re-auth (ApprovalsInbox.reauth.test.tsx).
+  it('surfaces a reauth_required 401 inline as a request for the critical re-auth, not a scan failure', async () => {
     intentApprovalsMock.decide.mockRejectedValue(
       new ActionError('Verification failed', 401, undefined, { error: 'reauth_required' }),
     );
@@ -458,7 +460,8 @@ describe('ApprovalsInbox', () => {
     fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
 
     const error = await screen.findByTestId('approval-error-approval-1');
-    expect(error).toHaveTextContent(/verification/i);
+    expect(error).toHaveTextContent(/critical request/i);
+    expect(error).not.toHaveTextContent(/canceled or failed/i);
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 

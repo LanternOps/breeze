@@ -1045,3 +1045,82 @@ describe('authenticatorCodeUsable — whether the server takes an authenticator 
     });
   }
 });
+
+/**
+ * #13133: a critical (L4) approve needs a fresh account re-authentication on
+ * top of the approver-device proof. The server takes it as `reauthPassword`
+ * (or `reauthMfaCode`, which `mfaCode` already sends). The client only
+ * forwards the password with one approve; it never retries with it, never
+ * sends it on a deny, and never runs the proofless optimistic attempt with it.
+ */
+describe('decideIntentApproval — critical re-auth password (#13133)', () => {
+  const PASSWORD = 'correct horse battery staple';
+  const posts = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).includes('/mobile/approvals/ap-1/'));
+  const postedBody = (i = 0) => JSON.parse((posts()[i][1] as RequestInit).body as string);
+
+  beforeEach(() => {
+    runAction.mockImplementation((opts: Parameters<typeof actualRunAction>[0]) => actualRunAction(opts));
+    getApprovalAssertion.mockResolvedValue(PROOF);
+  });
+
+  it('four_eyes approve: one ceremony, one POST carrying the proof and the password', async () => {
+    const outcome = await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: PASSWORD });
+    expect(outcome).toBe('decided');
+    expect(getApprovalAssertion).toHaveBeenCalledTimes(1);
+    expect(posts()).toHaveLength(1);
+    expect(postedBody()).toEqual({ proof: PROOF, reauthPassword: PASSWORD });
+  });
+
+  it('supervised approve: no proofless optimistic attempt; the password goes out in exactly one POST', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'step_up_required', requiredLevel: 4 }), { status: 403 }),
+    );
+    const outcome = await decideIntentApproval('ap-1', 'approve', undefined, 'supervised', { reauthPassword: PASSWORD });
+    expect(posts()).toHaveLength(1);
+    expect(postedBody()).toEqual({ proof: PROOF, reauthPassword: PASSWORD });
+    expect(outcome).toBe('needs_device');
+  });
+
+  it('a blank password is not sent', async () => {
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: '   ' });
+    expect(postedBody()).toEqual({ proof: PROOF });
+  });
+
+  it('deny never carries a password', async () => {
+    await decideIntentApproval('ap-1', 'deny', 'not now', 'four_eyes', { reauthPassword: PASSWORD });
+    expect(postedBody()).toEqual({ reason: 'not now' });
+  });
+
+  it('reports the password as sent only when the POST carrying it goes out', async () => {
+    const onCodeSent = vi.fn();
+    getApprovalAssertion.mockRejectedValueOnce(makeWebAuthnError());
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: PASSWORD, onCodeSent })
+      .catch(() => undefined);
+    expect(onCodeSent).not.toHaveBeenCalled();
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: PASSWORD, onCodeSent });
+    expect(onCodeSent).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused password is toasted as a password refusal, not as a spent code', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: 'Invalid credentials', message: 'Invalid credentials', code: 'invalid_credentials' }),
+        { status: 401 },
+      ),
+    );
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthPassword: PASSWORD })
+      .catch(() => undefined);
+    const toasted = showToast.mock.calls[0][0] as { message: string };
+    expect(toasted.message).toMatch(/password/i);
+    expect(toasted.message).not.toMatch(/each code works once/i);
+  });
+
+  it('a reauth_required refusal on a surface that collects nothing says where to approve, not "try again"', async () => {
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'reauth_required' }), { status: 401 }));
+    const rejection = await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes').catch((e: unknown) => e);
+    expect(rejection).toBeInstanceOf(ActionError);
+    const toasted = showToast.mock.calls[0][0] as { message: string };
+    expect(toasted.message).not.toBe('reauth_required');
+    expect(toasted.message).toMatch(/Approvals/);
+  });
+});
