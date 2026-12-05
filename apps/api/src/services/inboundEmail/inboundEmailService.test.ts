@@ -544,7 +544,7 @@ describe('processInboundEmail', () => {
     const rows = inboundOf();
     expect(rows).toHaveLength(1);
     expect(rows[0]!.loopHeaders).toEqual(expect.objectContaining({
-      v: 1, autoSubmitted: 'auto-replied', xLoop: 'gw', precedence: 'bulk', returnPath: '<>', outboundMarker: null, from: 'jane@customer.com',
+      v: 1, autoSubmitted: 'auto-replied', xLoop: 'gw', precedence: 'bulk', returnPath: '<>', outboundMarker: null, from: 'jane@customer.com', truncated: false,
     }));
   });
 

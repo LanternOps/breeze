@@ -34,12 +34,13 @@ const clean: InboundLoopFacts = {
   outboundMarker: null,
   messageId: '<m1@example.com>',
   from: 'requester@example.com',
+  truncated: false,
 };
 
 describe('loopFactsOf (W07 #4176)', () => {
   it('keeps the normalized loop signals, versioned', () => {
     expect(loopFactsOf(msg({ autoSubmitted: 'auto-generated', xLoop: 'gw', precedence: 'bulk', returnPath: '<>', outboundMarker: '1' })))
-      .toEqual({ v: 1, autoSubmitted: 'auto-generated', precedence: 'bulk', xLoop: 'gw', returnPath: '<>', outboundMarker: '1', messageId: '<m1@example.com>', from: 'requester@example.com' });
+      .toEqual({ v: 1, autoSubmitted: 'auto-generated', precedence: 'bulk', xLoop: 'gw', returnPath: '<>', outboundMarker: '1', messageId: '<m1@example.com>', from: 'requester@example.com', truncated: false });
   });
 
   it('records absent signals as null', () => {
@@ -51,6 +52,13 @@ describe('loopFactsOf (W07 #4176)', () => {
     const facts = loopFactsOf(msg({ xLoop: 'x'.repeat(5000), from: `${'a'.repeat(400)}@example.com` }));
     expect(facts.xLoop).toHaveLength(256);
     expect(facts.from).toHaveLength(256);
+    expect(facts.truncated).toBe(true);
+  });
+
+  it('a cut header fails closed: a keyword past the cap is never read as clean', () => {
+    const facts = loopFactsOf(msg({ autoSubmitted: `(${'c'.repeat(300)}) auto-replied` }));
+    expect(facts.truncated).toBe(true);
+    expect(aiReplyLoopReason(facts, 'tickets.example.com')).toBe('facts_truncated');
   });
 });
 

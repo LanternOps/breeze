@@ -30,16 +30,23 @@ export interface InboundLoopFacts {
   outboundMarker: string | null;
   messageId: string | null;
   from: string;
-}
-
-function cap(value: string | null | undefined): string | null {
-  if (value === undefined || value === null) return null;
-  return Array.from(value).slice(0, INBOUND_LOOP_FACT_MAX_CHARS).join('');
+  /** True when any value was longer than the cap and was cut. A cut header may
+   *  have lost the keyword a rule matches (`(long comment) auto-replied`), so
+   *  aiReplyLoopReason treats it as a loop reason: fail closed. */
+  truncated: boolean;
 }
 
 export function loopFactsOf(n: NormalizedInboundEmail): InboundLoopFacts {
-  return {
-    v: 1,
+  let truncated = false;
+  const cap = (value: string | null | undefined): string | null => {
+    if (value === undefined || value === null) return null;
+    const chars = Array.from(value);
+    if (chars.length <= INBOUND_LOOP_FACT_MAX_CHARS) return value;
+    truncated = true;
+    return chars.slice(0, INBOUND_LOOP_FACT_MAX_CHARS).join('');
+  };
+  const facts = {
+    v: 1 as const,
     autoSubmitted: cap(n.autoSubmitted),
     precedence: cap(n.precedence),
     xLoop: cap(n.xLoop),
@@ -48,11 +55,13 @@ export function loopFactsOf(n: NormalizedInboundEmail): InboundLoopFacts {
     messageId: cap(n.messageId),
     from: cap(n.from) ?? '',
   };
+  return { ...facts, truncated };
 }
 
 /**
  * Why an AI reply to this message must not go out, or null. Missing (or
- * unknown-version) facts are `facts_missing`. Otherwise the first rule that
+ * unknown-version) facts are `facts_missing`, and cut facts are
+ * `facts_truncated` (a rule could have missed the keyword). Otherwise the first rule that
  * fires: a ticket-creation loop (auto-replied, null return path), our own
  * outbound looping back, then every autoresponse suppression (any
  * Auto-Submitted other than `no`, bulk precedence, a system sender, our own
@@ -60,6 +69,7 @@ export function loopFactsOf(n: NormalizedInboundEmail): InboundLoopFacts {
  */
 export function aiReplyLoopReason(facts: InboundLoopFacts | null, inboundDomain: string | undefined): string | null {
   if (!facts || facts.v !== 1) return 'facts_missing';
+  if (facts.truncated !== false) return 'facts_truncated';
   const n: NormalizedInboundEmail = {
     provider: 'mailgun',
     providerMessageId: '',
