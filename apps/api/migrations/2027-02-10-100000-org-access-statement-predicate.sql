@@ -669,38 +669,47 @@ REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FRO
 -- the three-argument one for 'per_row'). Nothing calls it when this file is
 -- applied.
 --
--- Each iteration elects system scope and a 250 ms lock_timeout (both
--- transaction-local, so they are set again after every COMMIT), re-reads the
--- catalog for the next table in regclass text order that still has a
--- dependent policy, lies in tables and was not attempted in this pass, and
--- then, inside its own exception block:
+-- It commits, so it has no SET clause. Instead its first statement sets
+-- search_path to pg_catalog, pg_temp for the transaction, so no type,
+-- operator or function it uses can be shadowed by the caller's path; it
+-- also names every object with its schema, and runs with the caller's
+-- rights.
+--
+-- Each iteration sets that search_path, system scope and a 250 ms
+-- lock_timeout (all transaction-local, so they are set again after every
+-- COMMIT), re-reads the catalog for the next table in regclass text order
+-- that still has a dependent policy, lies in tables and was not attempted in
+-- this pass, and then, inside its own exception block:
 --   1. LOCK TABLE ONLY ... IN ACCESS EXCLUSIVE MODE NOWAIT;
 --   2. on SQLSTATE 55P03, sleeps 0.1 s and tries once more under the 250 ms
 --      lock_timeout;
 --   3. on 55P03 again, sleeps 0.2 s and makes one last 250 ms attempt;
 --   4. calls breeze_policy_predicates_set(table, form).
--- Any error in those steps undoes the table's changes and is recorded: each
--- policy on the table still depending on the source function gets ledger
--- state lock_skipped (55P03), verify_failed (PPV01), conflict (PPC01) or
--- error (anything else), attempts + 1 and the SQLSTATE. Only those columns
+-- Every attempted table is counted once: converted when the call changed at
+-- least one policy, otherwise skipped. An error in those steps, including a
+-- cancelled statement (57014), undoes the table's changes and is recorded:
+-- each policy on the table still depending on the source function gets
+-- ledger state lock_skipped (55P03), verify_failed (PPV01), conflict (PPC01)
+-- or error (anything else), attempts + 1 and the SQLSTATE. Only those columns
 -- and updated_at are written; a new row has no original text and no hash.
--- A skip is sent as a NOTICE, and a skip that cannot be recorded is sent as a
--- NOTICE too; neither stops the pass. The COMMIT that ends the table's
--- transaction is outside the exception block. A table is attempted at most
--- once per pass.
+-- Each skip is sent as a NOTICE with its SQLSTATE and message, and a skip
+-- that cannot be recorded is sent as a NOTICE too. The COMMIT that ends the
+-- table's transaction is outside the exception block. A table is attempted
+-- at most once per pass.
 --
 -- The pass stops when no table is left, when p_max_tables tables were
--- attempted, or, after at least one table, when more than p_budget has passed
--- since the call began. It ends with a NOTICE giving the number of tables
--- converted, skipped and still holding a dependent policy.
+-- attempted, after a cancelled statement, when the catalog read for the
+-- next table fails (sent as a NOTICE), or, after at least one table, when
+-- more than p_budget has passed since the call began. It ends with a NOTICE
+-- giving the number of tables converted, skipped and still holding a
+-- dependent policy (or saying that last number could not be read), then
+-- puts the caller's search_path, scope and lock_timeout back. No error in
+-- that work leaves the CALL.
 --
--- It commits, so it has no SET clause, runs with the caller's rights, and
--- names every object with its schema. It must be called on its own, outside
--- a transaction block: inside one, its first COMMIT fails with PostgreSQL's
--- invalid transaction termination error. In a session whose transactions are
--- not READ COMMITTED it sends one NOTICE and returns without attempting a
--- table. When it returns without committing, it puts the caller's scope and
--- lock_timeout back as they were.
+-- It must be called on its own, outside a transaction block: inside one,
+-- its first COMMIT fails with PostgreSQL's invalid transaction termination
+-- error. In a session whose transactions are not READ COMMITTED it sends one
+-- NOTICE and returns without attempting a table.
 -- ---------------------------------------------------------------------------
 
 CREATE OR REPLACE PROCEDURE public.breeze_policy_predicates_converge(
@@ -712,23 +721,30 @@ LANGUAGE plpgsql
 SECURITY INVOKER
 AS $fn$
 DECLARE
-  one_arg      constant pg_catalog.oid :=
+  prev_path      constant pg_catalog.text := pg_catalog.current_setting('search_path');
+  prev_scope     constant pg_catalog.text := pg_catalog.current_setting('breeze.scope', true);
+  prev_timeout   constant pg_catalog.text := pg_catalog.current_setting('lock_timeout');
+  started        constant pg_catalog.timestamptz := pg_catalog.clock_timestamp();
+  one_arg        constant pg_catalog.oid :=
     'public.breeze_has_org_access(pg_catalog.uuid)'::pg_catalog.regprocedure;
-  three_arg    constant pg_catalog.oid :=
+  three_arg      constant pg_catalog.oid :=
     'public.breeze_has_org_access(pg_catalog.uuid,pg_catalog.text,pg_catalog.uuid[])'::pg_catalog.regprocedure;
-  started      constant timestamptz := pg_catalog.clock_timestamp();
-  prev_scope   constant text := pg_catalog.current_setting('breeze.scope', true);
-  prev_timeout constant text := pg_catalog.current_setting('lock_timeout');
-  source_fn    pg_catalog.oid;
-  attempted    pg_catalog.oid[] := '{}';
-  t            pg_catalog.regclass;
-  changed      integer;
-  converted    integer := 0;
-  skipped      integer := 0;
-  left_over    integer;
-  failed_code  text;
-  failed_state text;
+  source_fn      pg_catalog.oid;
+  attempted      pg_catalog.oid[] := '{}';
+  t              pg_catalog.regclass;
+  changed        pg_catalog.int4;
+  converted      pg_catalog.int4 := 0;
+  skipped        pg_catalog.int4 := 0;
+  left_over      pg_catalog.int4;
+  count_code     pg_catalog.text;
+  count_message  pg_catalog.text;
+  failed_code    pg_catalog.text;
+  failed_message pg_catalog.text;
+  failed_state   pg_catalog.text;
+  cancelled      boolean := false;
 BEGIN
+  PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true);
+
   IF p_form IS NULL OR p_form NOT IN ('per_statement', 'per_row') THEN
     RAISE EXCEPTION USING
       ERRCODE = '22023',
@@ -741,6 +757,7 @@ BEGIN
   END IF;
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE NOTICE 'breeze_policy_predicates_converge must run in a read committed session; no table was converted';
+    PERFORM pg_catalog.set_config('search_path', prev_path, true);
     RETURN;
   END IF;
 
@@ -751,6 +768,7 @@ BEGIN
   END IF;
 
   LOOP
+    PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true);
     PERFORM pg_catalog.set_config('breeze.scope', 'system', true);
     PERFORM pg_catalog.set_config('lock_timeout', '250ms', true);
 
@@ -758,23 +776,32 @@ BEGIN
     EXIT WHEN pg_catalog.cardinality(attempted) > 0 AND pg_catalog.clock_timestamp() - started > p_budget;
 
     t := NULL;
-    SELECT c.oid::pg_catalog.regclass INTO t
-      FROM pg_catalog.pg_class c
-     WHERE (p_tables IS NULL OR c.oid = ANY (p_tables::pg_catalog.oid[]))
-       AND NOT (c.oid = ANY (attempted))
-       AND EXISTS (
-         SELECT 1
-           FROM pg_catalog.pg_policy p
-           JOIN pg_catalog.pg_depend d
-             ON d.classid = 'pg_catalog.pg_policy'::pg_catalog.regclass AND d.objid = p.oid
-          WHERE p.polrelid = c.oid
-            AND d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
-            AND d.refobjid = source_fn)
-     ORDER BY c.oid::pg_catalog.regclass::pg_catalog.text
-     LIMIT 1;
+    BEGIN
+      SELECT c.oid::pg_catalog.regclass INTO t
+        FROM pg_catalog.pg_class c
+       WHERE (p_tables IS NULL OR c.oid = ANY (p_tables::pg_catalog.oid[]))
+         AND NOT (c.oid = ANY (attempted))
+         AND EXISTS (
+           SELECT 1
+             FROM pg_catalog.pg_policy p
+             JOIN pg_catalog.pg_depend d
+               ON d.classid = 'pg_catalog.pg_policy'::pg_catalog.regclass AND d.objid = p.oid
+            WHERE p.polrelid = c.oid
+              AND d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+              AND d.refobjid = source_fn)
+       ORDER BY c.oid::pg_catalog.regclass::pg_catalog.text
+       LIMIT 1;
+    EXCEPTION WHEN query_canceled OR OTHERS THEN
+      RAISE NOTICE 'breeze_policy_predicates_converge: stopped; the next table could not be read (SQLSTATE %: %)',
+        SQLSTATE, SQLERRM;
+      EXIT;
+    END;
     EXIT WHEN t IS NULL;
     attempted := pg_catalog.array_append(attempted, t::pg_catalog.oid);
 
+    changed := 0;
+    failed_code := NULL;
+    failed_message := NULL;
     BEGIN
       BEGIN
         EXECUTE pg_catalog.format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE NOWAIT', t);
@@ -789,19 +816,32 @@ BEGIN
         END;
       END;
       changed := public.breeze_policy_predicates_set(t, p_form);
-      IF changed > 0 THEN
-        converted := converted + 1;
-      END IF;
-    EXCEPTION WHEN OTHERS THEN
-      failed_code := SQLSTATE;
+    EXCEPTION
+      WHEN query_canceled THEN
+        failed_code := SQLSTATE;
+        failed_message := SQLERRM;
+        cancelled := true;
+      WHEN OTHERS THEN
+        failed_code := SQLSTATE;
+        failed_message := SQLERRM;
+    END;
+
+    IF failed_code IS NULL AND changed > 0 THEN
+      converted := converted + 1;
+    ELSIF failed_code IS NULL THEN
+      -- The rewriter has recorded why (unsupported_argument).
+      skipped := skipped + 1;
+      RAISE NOTICE 'breeze_policy_predicates_converge: skipped %; none of its policies could be changed', t;
+    ELSE
+      skipped := skipped + 1;
       failed_state := CASE failed_code
                         WHEN '55P03' THEN 'lock_skipped'
                         WHEN 'PPV01' THEN 'verify_failed'
                         WHEN 'PPC01' THEN 'conflict'
                         ELSE 'error'
                       END;
-      skipped := skipped + 1;
-      RAISE NOTICE 'breeze_policy_predicates_converge: skipped % (SQLSTATE %); a later pass retries it', t, failed_code;
+      RAISE NOTICE 'breeze_policy_predicates_converge: skipped % (SQLSTATE %: %); a later pass retries it',
+        t, failed_code, failed_message;
       BEGIN
         PERFORM pg_catalog.set_config('breeze.scope', 'system', true);
         INSERT INTO public.breeze_policy_predicate_ledger AS l
@@ -821,27 +861,42 @@ BEGIN
               attempts = l.attempts + 1,
               last_sqlstate = EXCLUDED.last_sqlstate,
               updated_at = EXCLUDED.updated_at;
-      EXCEPTION WHEN OTHERS THEN
-        RAISE NOTICE 'breeze_policy_predicates_converge: could not record the skip of % in the ledger (SQLSTATE %)', t, SQLSTATE;
+      EXCEPTION WHEN query_canceled OR OTHERS THEN
+        RAISE NOTICE 'breeze_policy_predicates_converge: could not record the skip of % in the ledger (SQLSTATE %: %)',
+          t, SQLSTATE, SQLERRM;
       END;
-    END;
+    END IF;
 
     COMMIT;
+    EXIT WHEN cancelled;
   END LOOP;
+
+  PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true);
+  PERFORM pg_catalog.set_config('lock_timeout', '250ms', true);
+  BEGIN
+    SELECT pg_catalog.count(DISTINCT p.polrelid)::pg_catalog.int4 INTO left_over
+      FROM pg_catalog.pg_policy p
+      JOIN pg_catalog.pg_depend d
+        ON d.classid = 'pg_catalog.pg_policy'::pg_catalog.regclass AND d.objid = p.oid
+     WHERE d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+       AND d.refobjid = source_fn
+       AND (p_tables IS NULL OR p.polrelid = ANY (p_tables::pg_catalog.oid[]));
+  EXCEPTION WHEN query_canceled OR OTHERS THEN
+    count_code := SQLSTATE;
+    count_message := SQLERRM;
+  END;
+
+  IF count_code IS NULL THEN
+    RAISE NOTICE 'breeze_policy_predicates_converge: % tables converted, % tables skipped, % tables remaining',
+      converted, skipped, left_over;
+  ELSE
+    RAISE NOTICE 'breeze_policy_predicates_converge: % tables converted, % tables skipped; the tables remaining could not be read (SQLSTATE %: %)',
+      converted, skipped, count_code, count_message;
+  END IF;
 
   PERFORM pg_catalog.set_config('breeze.scope', coalesce(prev_scope, ''), true);
   PERFORM pg_catalog.set_config('lock_timeout', prev_timeout, true);
-
-  SELECT pg_catalog.count(DISTINCT p.polrelid)::integer INTO left_over
-    FROM pg_catalog.pg_policy p
-    JOIN pg_catalog.pg_depend d
-      ON d.classid = 'pg_catalog.pg_policy'::pg_catalog.regclass AND d.objid = p.oid
-   WHERE d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
-     AND d.refobjid = source_fn
-     AND (p_tables IS NULL OR p.polrelid = ANY (p_tables::pg_catalog.oid[]));
-
-  RAISE NOTICE 'breeze_policy_predicates_converge: % tables converted, % tables skipped, % tables remaining',
-    converted, skipped, left_over;
+  PERFORM pg_catalog.set_config('search_path', prev_path, true);
 END;
 $fn$;
 
