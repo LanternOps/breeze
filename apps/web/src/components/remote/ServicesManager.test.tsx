@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import ServicesManager from './ServicesManager';
 
 describe('ServicesManager headings', () => {
@@ -28,5 +28,24 @@ describe('ServicesManager headings', () => {
     expect(screen.getByTitle('Start Service').hasAttribute('disabled')).toBe(blocked);
     rerender(<ServicesManager deviceId="d1" deviceOs={os} services={disabledService('Running')} />);
     expect(screen.getByTitle('Restart Service').hasAttribute('disabled')).toBe(blocked);
+  });
+
+  it.each([
+    ['linux', 'breeze-agent'],
+    ['macos', 'com.breeze.agent'],
+  ] as const)('on %s, does not offer to stop the agent service', (os, name) => {
+    const onStop = vi.fn();
+    render(
+      <ServicesManager
+        deviceId="d1"
+        deviceOs={os}
+        onStopService={onStop}
+        services={[{ name, displayName: name, status: 'Running', startupType: 'Automatic', account: '' }]}
+      />,
+    );
+    const stop = screen.getByTitle('Cannot Stop Agent');
+    expect(stop).toBeDisabled();
+    fireEvent.click(stop);
+    expect(onStop).not.toHaveBeenCalled();
   });
 });
