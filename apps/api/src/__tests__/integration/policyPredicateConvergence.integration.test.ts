@@ -995,6 +995,32 @@ describe('converge procedure', () => {
     }
   });
 
+  it('moves an earlier ledger row of such a policy to unsupported_argument and keeps its text and hash', async () => {
+    try {
+      await deleteLedgerRows(['ppc_nochange']);
+      await owner.unsafe(`
+        CREATE TABLE public.ppc_nochange (id integer, org_text text);
+        ALTER TABLE public.ppc_nochange ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY p ON public.ppc_nochange USING (breeze_has_org_access(org_text::uuid));
+      `);
+      await asSystem(`
+        INSERT INTO public.breeze_policy_predicate_ledger
+          (table_schema, table_name, policy_name, state, original_qual, original_with_check, installed_hash,
+           attempts, last_sqlstate, updated_at)
+        VALUES ('public', 'ppc_nochange', 'p', 'lock_skipped', 'recorded text', NULL, 'recorded hash', 3, '55P03', now())
+      `);
+      const notices = await call(['public.ppc_nochange']);
+      expect(summary(notices)).toEqual({ converted: 0, skipped: 1, remaining: 1 });
+      expect((await ledgerStates('ppc_nochange')).map(({ updated_at: _u, ...r }) => r)).toEqual([{
+        table_name: 'ppc_nochange', policy_name: 'p', state: 'unsupported_argument',
+        original_qual: 'recorded text', original_with_check: null, installed_hash: 'recorded hash',
+        attempts: 4, last_sqlstate: 'PPU01',
+      }]);
+    } finally {
+      await owner.unsafe('DROP TABLE IF EXISTS public.ppc_nochange');
+    }
+  });
+
   it('still locks and converts a table with one policy it can change and one it cannot', async () => {
     let hold: { release: () => Promise<void> } | undefined;
     try {

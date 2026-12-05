@@ -689,12 +689,13 @@ REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FRO
 --      ACCESS EXCLUSIVE holder) and runs the scanner on it for form, as the
 --      rewriter would, catching only its PPU01 per policy. A table dropped
 --      meanwhile reads back as no text. If no policy would get a changed
---      text, the table is not locked: each
---      policy the scanner refused gets ledger state unsupported_argument
---      with SQLSTATE PPU01 (a new row with attempts 1; a row already in that
---      state keeps its attempts; original text and hash are never written
---      here), and steps 1 to 4 are left out. The table can change between
---      this read and the lock; the rewriter reads it again under the lock;
+--      text, the table is not locked: each policy the scanner refused gets
+--      ledger state unsupported_argument with SQLSTATE PPU01 (a new row with
+--      attempts 1, a row in another state attempts + 1, a row already in
+--      that state keeps its attempts; original text and hash are never
+--      written here), and steps 1 to 4 are left out. The table can change
+--      between this read and the lock; the rewriter reads it again under the
+--      lock;
 --   1. LOCK TABLE ONLY ... IN ACCESS EXCLUSIVE MODE NOWAIT;
 --   2. on SQLSTATE 55P03, sleeps 0.1 s and tries once more under the 250 ms
 --      lock_timeout;
@@ -704,10 +705,10 @@ REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FRO
 -- least one policy, otherwise skipped, with a NOTICE (a table on which the
 -- rewriter changed no policy gets no ledger write from here). An error in
 -- those steps, including a cancelled statement (57014), undoes the table's
--- changes and is
--- recorded: each policy on the table still depending on the source function
--- gets ledger state lock_skipped (55P03), verify_failed (PPV01), conflict (PPC01)
--- or error (anything else), attempts + 1 and the SQLSTATE. Only those columns
+-- changes and is recorded: each policy on the table still depending on the
+-- source function gets ledger state lock_skipped (55P03), verify_failed
+-- (PPV01), conflict (PPC01) or error (anything else), attempts + 1 and the
+-- SQLSTATE. Only those columns
 -- and updated_at are written; a new row has no original text and no hash.
 -- Each skip is sent as a NOTICE with its SQLSTATE and message, and a skip
 -- that cannot be recorded is sent as a NOTICE too. The COMMIT that ends the
