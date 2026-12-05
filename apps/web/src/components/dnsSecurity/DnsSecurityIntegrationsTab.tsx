@@ -324,6 +324,7 @@ export default function DnsSecurityIntegrationsTab() {
                       <span className="text-muted-foreground">{t('dnsSecurityDnsSecurityIntegrationsTab.deletingInBackground')}</span>
                     ) : it.lastSync ? (
                       <span
+                        data-testid={`dns-integration-last-sync-${it.id}`}
                         className={
                           it.lastSyncStatus === 'error'
                             ? 'text-destructive'
@@ -340,13 +341,26 @@ export default function DnsSecurityIntegrationsTab() {
                       </span>
                     ) : (
                       <span
-                        className="text-muted-foreground"
+                        data-testid={`dns-integration-last-sync-${it.id}`}
+                        className={it.lastSyncStatus === 'error' ? 'text-destructive' : 'text-muted-foreground'}
                         title={isWarningSyncStatus(it.lastSyncStatus) ? it.lastSyncError ?? undefined : undefined}
                       >
                         {t('dnsSecurityDnsSecurityIntegrationsTab.never')}
+                        {it.lastSyncStatus === 'error' && t('dnsSecurityDnsSecurityIntegrationsTab.lastSyncFailedSuffix')}
                         {it.lastSyncStatus === 'partial' && t('dnsSecurityDnsSecurityIntegrationsTab.lastSyncPartialSuffix')}
                         {it.lastSyncStatus === 'truncated' && t('dnsSecurityDnsSecurityIntegrationsTab.lastSyncTruncatedSuffix')}
                       </span>
+                    )}
+                    {/* A first sync that failed has no timestamp to hang the failure on, so the
+                        provider's (server-sanitised) message is shown inline, as text only (#12783). */}
+                    {!isDeleting(it) && !it.lastSync && it.lastSyncStatus === 'error' && it.lastSyncError && (
+                      <div
+                        data-testid={`dns-integration-last-sync-error-${it.id}`}
+                        className="mt-0.5 max-w-xs truncate text-xs text-destructive"
+                        title={it.lastSyncError}
+                      >
+                        {it.lastSyncError}
+                      </div>
                     )}
                   </td>
                   <td className="px-4 py-2">{it.totalEventsProcessed ?? 0}</td>
