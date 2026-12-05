@@ -70,10 +70,26 @@ describe('device group save path: assistant and API parity', () => {
   });
 });
 
+/**
+ * The assistant refuses the rule either through the save path (the same
+ * details as the API) or, when its own input schema refuses the value first,
+ * with that schema's message; nothing is stored either way.
+ */
+function expectToolRefused(viaTool: Record<string, any>, message: RegExp, toolInputMessage: RegExp | null) {
+  expect(viaTool.success).toBeUndefined();
+  if (toolInputMessage) {
+    expect(String(viaTool.error)).toMatch(toolInputMessage);
+    return;
+  }
+  expect(viaTool.error).toBe('Invalid filter conditions');
+  expect((viaTool.details as string[]).join(' ')).toMatch(message);
+}
+
 describe('device group save path: rules the API refuses', () => {
-  for (const [label, rule, message] of [
-    ['an over-long text-match pattern', LONG_PATTERN_RULE, /Regex pattern too long/],
-    ['a software version value without a numeric start', BAD_VERSION_RULE, /software\.version version must start with a number/],
+  for (const [label, rule, message, toolInputMessage] of [
+    ['an over-long text-match pattern', LONG_PATTERN_RULE, /Regex pattern too long/, null],
+    ['a software version value without a numeric start', BAD_VERSION_RULE, /software\.version version must start with a number/,
+      /A software version must be numbers separated by dots/],
   ] as const) {
     runDb(`${label} is refused on create by the API and by the assistant`, async () => {
       const f = await setup();
@@ -85,9 +101,7 @@ describe('device group save path: rules the API refuses', () => {
 
       const toolName = unique('tool bad');
       const viaTool = await runTool(f.auth, { action: 'create', name: toolName, type: 'dynamic', filterConditions: rule });
-      expect(viaTool.success).toBeUndefined();
-      expect(viaTool.error).toBe('Invalid filter conditions');
-      expect((viaTool.details as string[]).join(' ')).toMatch(message);
+      expectToolRefused(viaTool, message, toolInputMessage);
 
       expect(await groupByName(f.env.organization.id, routeName)).toHaveLength(0);
       expect(await groupByName(f.env.organization.id, toolName)).toHaveLength(0);
@@ -101,8 +115,7 @@ describe('device group save path: rules the API refuses', () => {
       const viaRoute = await call(f, 'PATCH', `/groups/${id}`, { filterConditions: rule });
       expect(viaRoute.status).toBe(400);
       const viaTool = await runTool(f.auth, { action: 'update', groupId: id, filterConditions: rule });
-      expect(viaTool.error).toBe('Invalid filter conditions');
-      expect((viaTool.details as string[]).join(' ')).toMatch(message);
+      expectToolRefused(viaTool, message, toolInputMessage);
 
       const row = await groupRow(id);
       expect(row!.filterConditions).toEqual(WEB_RULE);
