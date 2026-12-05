@@ -14,6 +14,7 @@ import type { AiTool } from './aiTools';
 import { CommandTypes } from './commandQueue';
 import { aiQueueCommandForExecution } from './aiDispatch';
 import { hypervStagingDirFromSettings, resolveBackupConfigForDevice } from './featureConfigResolver';
+import { hypervMethodFromResolvedConfig, hypervMethodPayload } from './hypervBackupMethod';
 import { deviceSiteDenied, deviceIdSiteDenied, resolveSiteAllowedDeviceIds, runFrozenDeviceIds } from './aiToolsSiteScope';
 import { loadSnapshotWithSiteAccess } from './aiToolsBackupShared';
 import { authorizeAiRestore } from './aiToolsRestoreAuthorization';
@@ -341,6 +342,10 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
       const { destination } = destinationResult;
       // The device policy's Hyper-V staging location (#13125 W03).
       const stagingDir = hypervStagingDirFromSettings(resolvedConfig.settings);
+      // The device policy's backup method (#13125 W07a). The tool has no
+      // method input: `{}` unless the policy chose checkpoint and the
+      // rollout flag allows the VM's org.
+      const methodPayload = hypervMethodPayload(hypervMethodFromResolvedConfig(resolvedConfig), vm.orgId);
 
       const [backupJob] = await db
         .insert(backupJobs)
@@ -367,6 +372,9 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
         vm.deviceId,
         CommandTypes.HYPERV_BACKUP,
         {
+          // The agent attests the snapshot only when the payload carries
+          // `jobId`; `backupJobId` stays for the stale-command reaper.
+          jobId: backupJob?.id,
           backupJobId: backupJob?.id,
           configId: resolvedConfig.configId,
           // A reference only: resolved when the command is delivered.
@@ -374,6 +382,7 @@ export function registerHypervTools(aiTools: Map<string, AiTool>): void {
           vmName: vm.vmName,
           consistencyType,
           ...(stagingDir ? { stagingDir } : {}),
+          ...methodPayload,
         },
         { userId: auth.user?.id }
       );

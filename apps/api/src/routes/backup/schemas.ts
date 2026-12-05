@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EXTERNAL_BACKUP_STATUSES, RESTORE_TARGET_PATH_MAX_LENGTH, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean } from '@breeze/shared';
+import { EXTERNAL_BACKUP_STATUSES, RESTORE_TARGET_PATH_MAX_LENGTH, coerceS3EndpointUrl, deriveS3RegionFromEndpoint, optionalQueryBoolean, HYPERV_BACKUP_METHODS } from '@breeze/shared';
 import {
   backupRetentionSchema as sharedBackupRetentionSchema,
   backupRetentionUpdateSchema as sharedBackupRetentionUpdateSchema,
@@ -656,6 +656,10 @@ export const hypervBackupSchema = z.object({
   deviceId: z.string().guid(),
   vmName: z.string().min(1).max(256),
   consistencyType: z.enum(['application', 'crash']).default('application'),
+  // #13125 W07a: omitted = the device policy's method. An explicit
+  // `checkpoint` for an organization the rollout flag does not allow is
+  // refused (409 hyperv_checkpoint_disabled), never silently exported.
+  method: z.enum(HYPERV_BACKUP_METHODS).optional(),
 });
 
 export const hypervRestoreSchema = z.object({

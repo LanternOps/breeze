@@ -209,6 +209,7 @@ import { ResilienceAuthorizationError } from '../../services/resilienceSiteAutho
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupReadHelperGate';
 import {
   BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE,
+  HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
   HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
 } from '../../services/backupWriteHelperGate';
 
@@ -646,6 +647,141 @@ describe('hyperv routes', () => {
   // D20b item A: a resolved config id whose backup_configs row has since
   // been deleted must fail clearly and never create an orphaned job or
   // dispatch a command the helper can't act on.
+  describe('Hyper-V backup method on an on-demand backup (#13229)', () => {
+    const JOB_ID = '44444444-4444-4444-8444-444444444444';
+    function withCustomLinkTargets(targets: Record<string, unknown>) {
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        featureLinkId: '99999999-9999-4999-8999-999999999999',
+        settings: { featureLinkId: '99999999-9999-4999-8999-999999999999', backupProfileId: null, targets },
+        selectionSpecs: null,
+      });
+    }
+    function withProfileHypervSelection(selection: Record<string, unknown>) {
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        featureLinkId: '99999999-9999-4999-8999-999999999999',
+        // A profile link's settings row carries no targets.method.
+        settings: { featureLinkId: '99999999-9999-4999-8999-999999999999', backupProfileId: 'profile-1', targets: {} },
+        selectionSpecs: [
+          { backupMode: 'hyperv', targets: { consistencyType: 'application', excludeVms: [], ...selection } },
+        ],
+      });
+    }
+    async function postBackup(body: Record<string, unknown> = {}) {
+      insertMock.mockReturnValueOnce(chainMock([{ id: JOB_ID }]));
+      queueDestinationConfigSelect();
+      return app.request('/backup/hyperv/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ deviceId: DEVICE_ID, vmName: 'Accounting VM', consistencyType: 'application', ...body }),
+      });
+    }
+
+    beforeEach(() => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("uses the custom link's checkpoint method on an on-demand backup", async () => {
+      withCustomLinkTargets({ method: 'checkpoint', crashConsistentFallback: true });
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'x' });
+      await postBackup();
+      expect(executeCommandMock.mock.lastCall?.[2]).toMatchObject({
+        jobId: JOB_ID,
+        vmName: 'Accounting VM',
+        backupMethod: 'checkpoint',
+        allowCrashConsistent: true,
+      });
+    });
+
+    it("uses the profile hyperv selection's method for an on-demand backup", async () => {
+      withProfileHypervSelection({ method: 'checkpoint', crashConsistentFallback: false });
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'x' });
+      await postBackup();
+      const sent = executeCommandMock.mock.lastCall?.[2];
+      expect(sent).toMatchObject({ jobId: JOB_ID, backupMethod: 'checkpoint' });
+      expect(sent).not.toHaveProperty('allowCrashConsistent');
+    });
+
+    it('request method export overrides the policy', async () => {
+      withCustomLinkTargets({ method: 'checkpoint', crashConsistentFallback: true });
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'x' });
+      await postBackup({ method: 'export' });
+      const sent = executeCommandMock.mock.lastCall?.[2];
+      expect(sent).not.toHaveProperty('backupMethod');
+      expect(sent).not.toHaveProperty('allowCrashConsistent');
+    });
+
+    it('request method checkpoint on an export policy sends no crash-consistent permission', async () => {
+      withCustomLinkTargets({ method: 'export', crashConsistentFallback: true });
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'x' });
+      await postBackup({ method: 'checkpoint' });
+      const sent = executeCommandMock.mock.lastCall?.[2];
+      expect(sent).toMatchObject({ backupMethod: 'checkpoint' });
+      expect(sent).not.toHaveProperty('allowCrashConsistent');
+    });
+
+    it('sends the export payload unchanged for a checkpoint policy while the flag is off', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'off');
+      withCustomLinkTargets({ method: 'checkpoint', crashConsistentFallback: true });
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'x' });
+      await postBackup();
+      expect(executeCommandMock.mock.lastCall?.[2]).toStrictEqual({
+        jobId: JOB_ID,
+        configId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        provider: 'local',
+        providerConfigRef: { configId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', orgId: ORG_ID },
+        storageEncryption: { required: false, mode: 'disabled' },
+        vmName: 'Accounting VM',
+        consistencyType: 'application',
+      });
+    });
+
+    it('answers 409 hyperv_checkpoint_disabled for an explicit checkpoint request while the flag is off', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'off');
+      withCustomLinkTargets({});
+      const res = await postBackup({ method: 'checkpoint' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: 'The checkpoint backup method is not enabled for this organization.',
+        code: 'hyperv_checkpoint_disabled',
+      });
+      expect(executeCommandMock).not.toHaveBeenCalled();
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 hyperv_checkpoint_disabled for an org outside the canary list', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'canary');
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', '11111111-1111-4111-8111-111111111111');
+      withCustomLinkTargets({});
+      const res = await postBackup({ method: 'checkpoint' });
+      expect(res.status).toBe(409);
+      expect(executeCommandMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 when the helper lacks the capability', async () => {
+      withCustomLinkTargets({ method: 'checkpoint' });
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE });
+      const res = await postBackup();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+        reason: 'helper_update_required',
+      });
+      expect(markBackupJobFailedIfInFlightMock).toHaveBeenCalledWith(JOB_ID, HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE);
+    });
+
+    it('rejects an unknown method', async () => {
+      withCustomLinkTargets({});
+      const res = await postBackup({ method: 'snapshot' });
+      expect(res.status).toBe(400);
+      expect(executeCommandMock).not.toHaveBeenCalled();
+    });
+  });
+
   it('D20b: fails the Hyper-V backup dispatch when the destination config no longer resolves', async () => {
     selectMock.mockReturnValueOnce(chainMock([]));
 

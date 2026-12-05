@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const actorGate = vi.hoisted(() => ({ refusal: vi.fn(async (): Promise<unknown> => null) }));
 vi.mock('./backupRestoreActorGate', () => ({
@@ -49,6 +49,7 @@ import type { AiTool } from './aiTools';
 import { validateToolInput } from './aiToolSchemas';
 import { aiQueueCommandForExecution } from './aiDispatch';
 import { registerHypervTools } from './aiToolsHyperv';
+import { HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupWriteHelperGate';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const DEVICE_ID = '22222222-2222-2222-2222-222222222222';
@@ -338,6 +339,8 @@ describe('aiToolsHyperv handlers', () => {
       DEVICE_ID,
       'hyperv_backup',
       {
+        // #13229: the agent attests only a payload carrying jobId.
+        jobId: 'backup-job-1',
         backupJobId: 'backup-job-1',
         // D20b follow-up: same provider/providerConfig/storageEncryption
         // shape the REST /hyperv/backup route now attaches — the helper only
@@ -425,6 +428,88 @@ describe('aiToolsHyperv handlers', () => {
       },
       expect.objectContaining({ userId: 'user-1' })
     );
+  });
+
+  describe('trigger_hyperv_backup backup method and job id (#13229)', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('trigger_hyperv_backup sends jobId', async () => {
+      prepareHandlerMocks('trigger_hyperv_backup');
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+      const sent = vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4] as Record<string, unknown>;
+      // The agent attests the snapshot only when the payload carries jobId;
+      // backupJobId stays for the stale-command reaper.
+      expect(sent.jobId).toBe('backup-job-1');
+      expect(sent.backupJobId).toBe('backup-job-1');
+    });
+
+    it("trigger_hyperv_backup uses the profile hyperv selection's method", async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      prepareHandlerMocks('trigger_hyperv_backup');
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: CONFIG_ID,
+        featureLinkId: '55555555-5555-4555-8555-555555555555',
+        settings: { featureLinkId: '55555555-5555-4555-8555-555555555555', backupProfileId: 'profile-1', targets: {} },
+        selectionSpecs: [
+          { backupMode: 'hyperv', targets: { consistencyType: 'application', method: 'checkpoint', crashConsistentFallback: true } },
+        ],
+      });
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).toMatchObject({
+        jobId: 'backup-job-1',
+        backupMethod: 'checkpoint',
+        allowCrashConsistent: true,
+      });
+    });
+
+    it('trigger_hyperv_backup sends the export method for a checkpoint policy while the flag is off', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'off');
+      prepareHandlerMocks('trigger_hyperv_backup');
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: CONFIG_ID,
+        featureLinkId: '55555555-5555-4555-8555-555555555555',
+        settings: { featureLinkId: '55555555-5555-4555-8555-555555555555', backupProfileId: null, targets: { method: 'checkpoint' } },
+        selectionSpecs: null,
+      });
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+      const sent = vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4];
+      expect(sent).not.toHaveProperty('backupMethod');
+      expect(sent).not.toHaveProperty('allowCrashConsistent');
+    });
+
+    it('trigger_hyperv_backup ignores a method in the tool input', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      prepareHandlerMocks('trigger_hyperv_backup');
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID, method: 'checkpoint' }, makeAuth());
+      expect(vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4]).not.toHaveProperty('backupMethod');
+    });
+
+    it('returns the update-the-agent message when the gate refuses', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+      prepareHandlerMocks('trigger_hyperv_backup');
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: CONFIG_ID,
+        featureLinkId: '55555555-5555-4555-8555-555555555555',
+        settings: { featureLinkId: '55555555-5555-4555-8555-555555555555', targets: { method: 'checkpoint' } },
+        selectionSpecs: null,
+      });
+      vi.mocked(aiQueueCommandForExecution).mockResolvedValueOnce({
+        command: null,
+        error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+      } as never);
+      const update = createUpdateChain();
+      vi.mocked(db.update).mockReset().mockImplementation(() => update as any);
+
+      const result = await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+
+      expect(JSON.parse(result)).toEqual({ error: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE });
+      expect(update.set).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'failed',
+        errorLog: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+      }));
+    });
   });
 
   describe('Hyper-V staging location (#13128)', () => {
