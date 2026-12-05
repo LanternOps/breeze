@@ -5168,9 +5168,14 @@
       "operationsCount_other": "{{selected}} opérations sur {{total}}",
       "capabilityCount_one": "{{count}} capacité",
       "capabilityCount_other": "{{count}} capacités",
-      "allowlistCount": "{{selected}} autorisations d'outils sélectionnées sur {{max}}",
       "allowlistCapRefused_one": "Cela ajouterait {{count}} autorisation d'outil, et cet agent n'a de place que pour {{left}} de plus. Un agent peut avoir au plus {{max}} autorisations d'outils. Décochez d'abord les capacités dont il n'a pas besoin.",
       "allowlistCapRefused_other": "Cela ajouterait {{count}} autorisations d'outils, et cet agent n'a de place que pour {{left}} de plus. Un agent peut avoir au plus {{max}} autorisations d'outils. Décochez d'abord les capacités dont il n'a pas besoin.",
+      "highImpactConfirm": {
+        "title": "Accorder les opérations de {{capability}} ?",
+        "message_one": "{{capability}} est une capacité à impact élevé. Cela ajoute {{count}} opération que cet agent peut utiliser.",
+        "message_other": "{{capability}} est une capacité à impact élevé. Cela ajoute {{count}} opérations que cet agent peut utiliser.",
+        "confirm": "Accorder"
+      },
       "summary": {
         "shadow_one": "Lit les données des postes, des alertes et du parc ; peut proposer {{operations}} opération sur {{capabilityPhrase}} ({{breakdown}}) ; n'exécute rien sans intervention.",
         "shadow_other": "Lit les données des postes, des alertes et du parc ; peut proposer {{operations}} opérations sur {{capabilityPhrase}} ({{breakdown}}) ; n'exécute rien sans intervention.",

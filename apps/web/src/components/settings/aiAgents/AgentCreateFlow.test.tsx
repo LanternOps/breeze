@@ -16,7 +16,7 @@ vi.mock('../../../stores/orgStore', () => ({
   useOrgStore: (sel?: (s: typeof orgState.current) => unknown) => (sel ? sel(orgState.current) : orgState.current),
 }));
 
-import { AI_AGENT_KINDS, type AgentToolCatalogDto, type AiAgentDto } from '@breeze/shared';
+import { AI_AGENT_KINDS, AI_AGENT_TOOL_ALLOWLIST_MAX, type AgentToolCatalogDto, type AiAgentDto } from '@breeze/shared';
 import AgentCreateFlow from './AgentCreateFlow';
 import { fetchWithAuth } from '../../../stores/auth';
 import { buildAgentSaveBody, draftFrom } from './agentDraft';
@@ -766,18 +766,20 @@ describe('AgentCreateFlow — research override (W2)', () => {
 // a create sends one is the plain-text fallback shown when the catalog fails.
 describe('AgentCreateFlow — tool permission cap (#13113)', () => {
   it('renders the cap sentence, not the zod text, when the server refuses the list', async () => {
+    const MAX = AI_AGENT_TOOL_ALLOWLIST_MAX;
+    const zodTooBig = `Too big: expected array to have <=${MAX} items`;
     mockEndpoints({
       catalogStatus: 500,
       createStatus: 400,
       createBody: {
-        error: 'toolAllowlist: Too big: expected array to have <=300 items',
-        details: { formErrors: [], fieldErrors: { toolAllowlist: ['Too big: expected array to have <=300 items'] } },
+        error: `toolAllowlist: ${zodTooBig}`,
+        details: { formErrors: [], fieldErrors: { toolAllowlist: [zodTooBig] } },
       },
     });
     renderFlow();
     fireEvent.change(screen.getByTestId('ai-agent-name'), { target: { value: 'Triage bot' } });
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
-    const lines = Array.from({ length: 301 }, (_, i) => `tool_${i}`).join('\n');
+    const lines = Array.from({ length: MAX + 1 }, (_, i) => `tool_${i}`).join('\n');
     fireEvent.change(await screen.findByTestId('ai-agent-toolallowlist'), { target: { value: lines } });
     fireEvent.click(screen.getByTestId('agent-create-flow-next'));
     await screen.findByTestId('ai-agent-limit-runs');
@@ -785,9 +787,9 @@ describe('AgentCreateFlow — tool permission cap (#13113)', () => {
     fireEvent.click(await screen.findByTestId('agent-create-flow-create'));
 
     expect(await screen.findByTestId('ai-agent-issues')).toHaveTextContent(
-      "This agent can have at most 300 tool permissions. You selected 301. Untick capabilities this agent doesn't need.",
+      `This agent can have at most ${MAX} tool permissions. You selected ${MAX + 1}. Untick capabilities this agent doesn't need.`,
     );
-    expect((postBody().toolAllowlist as string[]).length).toBe(301);
+    expect((postBody().toolAllowlist as string[]).length).toBe(MAX + 1);
     expect(screen.queryByText(/Too big/)).toBeNull();
   });
 });

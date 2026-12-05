@@ -1,14 +1,21 @@
-import type { AgentToolCatalogDto, AgentToolOperationDto } from '@breeze/shared';
+import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AgentToolCatalogDto, type AgentToolOperationDto } from '@breeze/shared';
 
 /**
- * #13113 — a catalog with MORE in-ceiling mutating operations than the
- * allowlist cap, shaped like the real one (the production catalog carries
- * several hundred). Four capabilities of 100 mutating operations each, plus a
- * read-only operation per tool that must never count: ticking the first three
- * capabilities reaches exactly 300, the fourth would pass it.
+ * #13113 / #13237 — a catalog with MORE in-ceiling mutating operations than the
+ * allowlist bound, built from `AI_AGENT_TOOL_ALLOWLIST_MAX` so the fixture
+ * follows the constant. Five capabilities of `MAX / 4` mutating operations
+ * each, plus a read-only operation per tool that must never count: ticking the
+ * first four capabilities reaches exactly the bound, the fifth would pass it.
  */
-export const CAP_FIXTURE_CAPABILITIES = ['cap_a', 'cap_b', 'cap_c', 'cap_d'] as const;
-export const CAP_FIXTURE_OPS_PER_CAPABILITY = 100;
+export const CAP_FIXTURE_CAPABILITIES = ['cap_a', 'cap_b', 'cap_c', 'cap_d', 'cap_e'] as const;
+export type CapFixtureCapability = (typeof CAP_FIXTURE_CAPABILITIES)[number];
+
+if (!Number.isInteger(AI_AGENT_TOOL_ALLOWLIST_MAX / 4)) {
+  throw new Error(
+    `allowlistCap.fixtures: AI_AGENT_TOOL_ALLOWLIST_MAX (${AI_AGENT_TOOL_ALLOWLIST_MAX}) must divide by 4 so four capabilities reach the bound exactly`,
+  );
+}
+export const CAP_FIXTURE_OPS_PER_CAPABILITY = AI_AGENT_TOOL_ALLOWLIST_MAX / 4;
 
 export function capFixtureOpKey(capability: string, index: number): string {
   return `tool_${capability}:op_${index}`;
@@ -19,9 +26,16 @@ export function capFixtureKeys(capability: string): string[] {
   return Array.from({ length: CAP_FIXTURE_OPS_PER_CAPABILITY }, (_, i) => capFixtureOpKey(capability, i));
 }
 
-export function buildCapFixtureCatalog(): AgentToolCatalogDto {
+/**
+ * `tones` overrides a capability's tone (default `standard`), so a test can
+ * make one of them high-impact without hard-coding which one the picker asks
+ * about: the picker reads `tone` from the catalog.
+ */
+export function buildCapFixtureCatalog(
+  tones: Partial<Record<CapFixtureCapability, 'standard' | 'high'>> = {},
+): AgentToolCatalogDto {
   return {
-    capabilities: CAP_FIXTURE_CAPABILITIES.map((id) => ({ id, tone: 'standard' as const })),
+    capabilities: CAP_FIXTURE_CAPABILITIES.map((id) => ({ id, tone: tones[id] ?? ('standard' as const) })),
     tools: CAP_FIXTURE_CAPABILITIES.map((capability) => ({
       name: `tool_${capability}`,
       capability,
@@ -48,7 +62,7 @@ export function buildCapFixtureCatalog(): AgentToolCatalogDto {
         })),
       ],
     })),
-    // Every capability is a preset capability for triage, so all four render
+    // Every capability is a preset capability for triage, so all five render
     // in the primary list rather than behind "More capabilities".
     presets: {
       triage: CAP_FIXTURE_CAPABILITIES.map((c) => capFixtureOpKey(c, 0)),

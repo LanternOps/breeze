@@ -5168,9 +5168,14 @@
       "operationsCount_other": "{{selected}} de {{total}} operaciones",
       "capabilityCount_one": "{{count}} capacidad",
       "capabilityCount_other": "{{count}} capacidades",
-      "allowlistCount": "{{selected}} de {{max}} permisos de herramientas seleccionados",
       "allowlistCapRefused_one": "Esto agregaría {{count}} permiso de herramienta, y a este agente solo le quedan {{left}} lugares. Un agente puede tener como máximo {{max}} permisos de herramientas. Primero desmarca las capacidades que no necesita.",
       "allowlistCapRefused_other": "Esto agregaría {{count}} permisos de herramientas, y a este agente solo le quedan {{left}} lugares. Un agente puede tener como máximo {{max}} permisos de herramientas. Primero desmarca las capacidades que no necesita.",
+      "highImpactConfirm": {
+        "title": "¿Conceder operaciones de {{capability}}?",
+        "message_one": "{{capability}} es una capacidad de alto impacto. Esto agrega {{count}} operación que este agente puede usar.",
+        "message_other": "{{capability}} es una capacidad de alto impacto. Esto agrega {{count}} operaciones que este agente puede usar.",
+        "confirm": "Conceder"
+      },
       "summary": {
         "shadow_one": "Lee datos de dispositivos, alertas y de la flota; puede proponer {{operations}} operación en {{capabilityPhrase}} ({{breakdown}}); no ejecuta nada sin supervisión.",
         "shadow_other": "Lee datos de dispositivos, alertas y de la flota; puede proponer {{operations}} operaciones en {{capabilityPhrase}} ({{breakdown}}); no ejecuta nada sin supervisión.",

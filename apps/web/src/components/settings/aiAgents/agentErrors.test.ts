@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AI_AGENT_TOOL_ALLOWLIST_MAX } from '@breeze/shared';
 import { ActionError } from '@/lib/runAction';
 import { agentFriendlyError, agentSaveIssuesFromError } from './agentErrors';
 
@@ -59,38 +60,42 @@ describe('agentSaveIssuesFromError', () => {
 // #13113 — the API's shared zValidator 400 for a toolAllowlist over the cap:
 // the array-level issue lands on the field path `toolAllowlist` itself. The
 // English message is zod's and is deliberately never matched on.
-function allowlistTooLong(fieldErrors: Record<string, string[]> = { toolAllowlist: ['Too big: expected array to have <=300 items'] }): ActionError {
+const MAX = AI_AGENT_TOOL_ALLOWLIST_MAX;
+const OVER = MAX + 1;
+const ZOD_TOO_BIG = `Too big: expected array to have <=${MAX} items`;
+
+function allowlistTooLong(fieldErrors: Record<string, string[]> = { toolAllowlist: [ZOD_TOO_BIG] }): ActionError {
   const body = {
     error: Object.entries(fieldErrors).map(([f, m]) => `${f}: ${m.join('; ')}`).join('; '),
     details: { formErrors: [], fieldErrors },
   };
-  return new ActionError('Tool allowlist: Too big: expected array to have <=300 items', 400, undefined, body);
+  return new ActionError(`Tool allowlist: ${ZOD_TOO_BIG}`, 400, undefined, body);
 }
 
-const CAP_SENTENCE = 'settings:aiAgentsPage.errors.toolAllowlistTooLong({"max":300,"selected":412})';
+const CAP_SENTENCE = `settings:aiAgentsPage.errors.toolAllowlistTooLong({"max":${MAX},"selected":${OVER}})`;
 
 describe('toolAllowlist cap refusal (#13113)', () => {
   it('maps the 400 on the toolAllowlist field to the cap sentence with what was sent', () => {
-    expect(agentSaveIssuesFromError(allowlistTooLong(), t, { toolAllowlistCount: 412 })).toEqual([CAP_SENTENCE]);
+    expect(agentSaveIssuesFromError(allowlistTooLong(), t, { toolAllowlistCount: OVER })).toEqual([CAP_SENTENCE]);
   });
 
   it('maps by field and count, whatever words the server used', () => {
     const err = allowlistTooLong({ toolAllowlist: ['Liste zu lang'] });
-    expect(agentSaveIssuesFromError(err, t, { toolAllowlistCount: 412 })).toEqual([CAP_SENTENCE]);
+    expect(agentSaveIssuesFromError(err, t, { toolAllowlistCount: OVER })).toEqual([CAP_SENTENCE]);
   });
 
   it('leaves an entry-level failure (toolAllowlist.3) and an in-cap count alone', () => {
-    expect(agentSaveIssuesFromError(allowlistTooLong({ 'toolAllowlist.3': ['Invalid format'] }), t, { toolAllowlistCount: 412 })).toBeNull();
-    expect(agentSaveIssuesFromError(allowlistTooLong(), t, { toolAllowlistCount: 300 })).toBeNull();
+    expect(agentSaveIssuesFromError(allowlistTooLong({ 'toolAllowlist.3': ['Invalid format'] }), t, { toolAllowlistCount: OVER })).toBeNull();
+    expect(agentSaveIssuesFromError(allowlistTooLong(), t, { toolAllowlistCount: MAX })).toBeNull();
     expect(agentSaveIssuesFromError(allowlistTooLong(), t)).toBeNull();
   });
 
   it('keeps every other field the same 400 refused, in the issues and the toast', () => {
     const err = allowlistTooLong({
-      toolAllowlist: ['Too big: expected array to have <=300 items'],
+      toolAllowlist: [ZOD_TOO_BIG],
       'limits.maxDevicesPerRun': ['Too small: expected number to be >=1'],
     });
-    const ctx = { toolAllowlistCount: 412 };
+    const ctx = { toolAllowlistCount: OVER };
     expect(agentSaveIssuesFromError(err, t, ctx)).toEqual([
       CAP_SENTENCE,
       'Max devices per run: Too small: expected number to be >=1',
@@ -101,7 +106,7 @@ describe('toolAllowlist cap refusal (#13113)', () => {
   });
 
   it('gives runAction the same sentence for the toast, and keeps the code map first', () => {
-    const friendly = agentFriendlyError(t, { toolAllowlistCount: 412 });
+    const friendly = agentFriendlyError(t, { toolAllowlistCount: OVER });
     const err = allowlistTooLong();
     expect(friendly(String((err.body as { error: string }).error), err.message, err.body)).toBe(CAP_SENTENCE);
     expect(friendly('agent_kind_exists', 'agent_kind_exists: triage', {})).toBe('settings:aiAgentsPage.errors.kindExists');

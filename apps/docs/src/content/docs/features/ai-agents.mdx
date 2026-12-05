@@ -201,6 +201,8 @@ The agent form's own **Permissions** section groups tools into **capabilities** 
 
 **Use recommended** adds the operations the agent's kind typically needs on top of whatever is already selected; it never clears anything.
 
+Ticking the header of a high-impact capability asks you to confirm, naming the capability and how many operations the click adds; this is a safeguard in the picker only, and the API does not ask. An agent's allowlist holds up to 1,024 entries of up to 128 characters each, enough for every operation in the catalog.
+
 Every mutating operation carries one outcome badge, for the agent's current mode:
 
 | Badge | Meaning |
