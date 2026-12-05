@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 const ORG_ID = '22222222-2222-4222-8222-222222222222';
@@ -52,8 +52,25 @@ const asset = { id: ASSET_ID, orgId: ORG_ID, siteId: SITE_ALLOWED };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // asset_circuits is hidden by default; the behavioural cases below run under preview.
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits');
   hoisted.rows = [asset];
   vi.mocked(resolveOrgIdForAsset).mockResolvedValue({ orgId: ORG_ID } as any);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('asset_circuits feature gate', () => {
+  it('answers 404 Not found and never resolves the asset when the feature is hidden', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    const res = await app().request(`/discovery/assets/${ASSET_ID}/circuits`);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Not found' });
+    expect(resolveOrgIdForAsset).not.toHaveBeenCalled();
+    expect(respondAssetCircuits).not.toHaveBeenCalled();
+  });
 });
 
 describe('GET /discovery/assets/:id/circuits', () => {

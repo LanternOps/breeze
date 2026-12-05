@@ -27,6 +27,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 
 import { aiTools } from './aiToolNames';
 import { TOOL_TIERS, SESSION_TOOL_DESCRIPTIONS, attachRegistryMeta, buildBreezeSdkTools } from './aiAgentSdkTools';
@@ -183,6 +184,8 @@ const ALL_FLAGS_ON = {
   IS_HOSTED: 'true',
   BREEZE_AI_AGENTS_ENABLED: 'true',
   BREEZE_WISP_ENABLED: 'true',
+  // Feature maturity registry: preview every hidden feature so their tools stay in the parity run.
+  BREEZE_PREVIEW_FEATURES: HIDDEN_FEATURE_KEYS.join(','),
 };
 
 function declaredOnMainServer(): Set<string> {

@@ -23,6 +23,7 @@ import {
 } from '../aiGuardrails';
 import { toolActionEnum } from '../aiToolActions';
 import { isFlowToolName } from '../flows/toolNames';
+import { isToolMaturityHidden } from '../aiToolEnvGates';
 import { isPolicyDecidableKey } from '../actionIntents/policyDecidable';
 import { ACT_MANIFEST, SCRIPT_GATED_ACT_TOOLS } from './actManifest';
 
@@ -625,7 +626,8 @@ export function listAgentReachableTools(): string[] {
     .filter((name) =>
       name in TOOL_TIERS
       && !isSessionOnly(name)
-      && !isNeverAgentTool(name))
+      && !isNeverAgentTool(name)
+      && !isToolMaturityHidden(name))
     .sort();
 }
 

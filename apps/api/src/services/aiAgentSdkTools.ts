@@ -98,6 +98,7 @@ import {
   SECRET_UNAVAILABLE_TEXT,
   type SecretToolResult,
 } from './actionIntents/secretBearingTools';
+import { isToolMaturityHidden, toolMaturityGateKey } from './aiToolEnvGates';
 
 /**
  * Shown when a secret-bearing tool call is refused BEFORE execution because
@@ -2063,7 +2064,7 @@ function toolSurfaceGateKey(): string {
     wispEnabled(),
     m365ToolsExposed(),
     googleToolsExposed(),
-  ].map((on) => (on ? '1' : '0')).join('');
+  ].map((on) => (on ? '1' : '0')).join('') + `|${toolMaturityGateKey()}`;
 }
 
 interface BreezeToolTemplate {
@@ -2083,7 +2084,9 @@ function breezeToolTemplate(): BreezeToolTemplate {
   if (cachedBreezeToolTemplate?.gateKey === gateKey) return cachedBreezeToolTemplate;
   // A throw here (an unregistered description) caches nothing: the next call
   // retries, exactly as the per-session build used to fail every time.
-  const declarations = Object.freeze(declareBreezeSdkToolTemplates());
+  // Feature maturity registry: a hidden, un-previewed feature's tools are never declared, so
+  // chat, Helper, Office/client AI, agent runs and the system-prompt tool index all drop them.
+  const declarations = Object.freeze(declareBreezeSdkToolTemplates().filter((t) => !isToolMaturityHidden(t.name)));
   cachedBreezeToolTemplate = { gateKey, declarations, withRegistryMeta: new WeakMap(), withCompactMeta: new WeakMap() };
   return cachedBreezeToolTemplate;
 }

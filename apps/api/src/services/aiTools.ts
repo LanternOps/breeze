@@ -430,6 +430,7 @@ export { resolveWritableToolOrgId } from './aiToolWriteOrg';
 export { aiTools, hasCoreAiToolName } from './aiToolNames';
 import { aiTools, hasCoreAiToolName, isAlwaysLoadedToolName, registerReservedAiToolNamePredicate } from './aiToolNames';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
+import { isToolMaturityHidden } from './aiToolEnvGates';
 
 // Register all domain modules
 registerAgentLogTools(aiTools);
@@ -840,6 +841,9 @@ export async function executeTool(
   const extensionTool = resolveExtensionTool(toolName, registry);
   const tool = coreTool ?? extensionTool;
   if (!tool) throw new Error(`Unknown tool: ${toolName}`);
+  // Feature maturity registry: a hidden, un-previewed feature's tool answers exactly like an
+  // unregistered one (no existence oracle), before the scope gate, the handler or any approval.
+  if (isToolMaturityHidden(toolName)) throw new Error(`Unknown tool: ${toolName}`);
 
   // Cross-replica ENABLED gate for extension-contributed tools, mirroring the
   // HTTP gateway's per-request check (enabledGate.ts). The registry's

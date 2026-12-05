@@ -92,6 +92,28 @@ describe('GET /config', () => {
 
   // #13229: per-org canary availability must never leak through the public
   // route; it is answered by the authenticated checkpoint-availability route.
+  it('previewFeatures is [] when BREEZE_PREVIEW_FEATURES is unset', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', undefined);
+    const { body } = await request();
+    expect(body.previewFeatures).toEqual([]);
+  });
+
+  it('previewFeatures lists only hidden keys this server un-hides', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits,dr_plans,nope');
+    const { body } = await request();
+    expect(body.previewFeatures).toEqual(['asset_circuits']);
+  });
+
+  it('adding previewFeatures leaves the features object keys unchanged', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits');
+    const { body } = await request();
+    expect(Object.keys(body.features)).toEqual([
+      'billing', 'support', 'aiOperatorTasks', 'toolSources', 'flows', 'aiAgentsSweepAct',
+      'aiAgentsPolicyDecide', 'callerVerification', 'preAssignmentEnrollment', 'sendingDomains',
+      'vendorUpdates', 'browserDesktop',
+    ]);
+  });
+
   it.each(['on', 'canary'])('/config does not mention the checkpoint method (flag %s)', async (value) => {
     vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', value);
     vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', '11111111-1111-4111-8111-111111111111');
