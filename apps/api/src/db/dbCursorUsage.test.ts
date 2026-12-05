@@ -4,7 +4,7 @@
  * A tenant policy can evaluate the caller's tenant context once per statement.
  * A cursor's query is one statement that stays open while the transaction
  * runs other statements, so in that form its later fetches keep the context
- * it was opened with, even when the transaction changes the context in
+ * read at its first fetch, even when the transaction changes the context in
  * between; in the one-argument form they follow the changed context.
  * policyPredicateContextLifetime.integration.test.ts pins both behaviours.
  * This guard keeps every cursor out of the source, so the difference never
@@ -19,7 +19,9 @@
  * What it cannot see: a statement assembled at run time so that no keyword
  * sequence below appears in the source, a method reached through bracket
  * access (`q['cursor'](…)`), SQL in other apps or packages, and functions
- * created outside the repository.
+ * created outside the repository. String literals are not removed, so prose
+ * in a string that reads like a cursor form ("cannot declare a cursor here")
+ * matches: the guard fails closed there, and the text has to be reworded.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -31,7 +33,11 @@ const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 // A cursor or statement name: an interpolated TypeScript value, a quoted
 // identifier, or a bare word.
 const NAME = String.raw`(?:\$\{[^}]*\}|"[^"]+"|[^\s;]+)`;
-const QUERY = String.raw`(?:SELECT|WITH|VALUES|TABLE|EXECUTE)\b`;
+// The query after FOR / IS: optional block comments and an opening
+// parenthesis may come first.
+const QUERY = String.raw`(?:\s|/\*[\s\S]*?\*/)*\(?\s*(?:SELECT|WITH|VALUES|TABLE|EXECUTE)\b`;
+// A cursor's argument list, with one level of nested parentheses.
+const CURSOR_ARGS = String.raw`\((?:[^()]|\([^()]*\))*\)`;
 
 const CURSOR_FORMS = [
   // postgres driver: sql`…`.cursor(…)
@@ -43,8 +49,8 @@ const CURSOR_FORMS = [
   String.raw`\bnew\s+(?:Cursor|QueryStream)\s*\(`,
   // PL/pgSQL cursor variables: unbound, bound, and OPEN … FOR
   String.raw`\brefcursor\b`,
-  String.raw`\bCURSOR\s*(?:\([^)]*\)\s*)?(?:FOR|IS)\s+${QUERY}`,
-  String.raw`\bOPEN\s+${NAME}\s+(?:(?:NO\s+)?SCROLL\s+)?FOR\s+${QUERY}`,
+  String.raw`\bCURSOR\s*(?:${CURSOR_ARGS}\s*)?(?:FOR|IS)\b${QUERY}`,
+  String.raw`\bOPEN\s+${NAME}\s+(?:(?:NO\s+)?SCROLL\s+)?FOR\b${QUERY}`,
 ];
 const CURSOR_USE = new RegExp(CURSOR_FORMS.join('|'), 'gi');
 
@@ -149,6 +155,10 @@ describe('database cursors', () => {
       '  OPEN pending FOR SELECT id FROM public.devices;',
       '  OPEN pending SCROLL FOR EXECUTE q;',
       '  OPEN pending NO SCROLL FOR\n    WITH x AS (SELECT 1) SELECT * FROM x;',
+      '  n int;\n  c CURSOR FOR (SELECT 1);',
+      '  OPEN c FOR (SELECT 1);',
+      '  c CURSOR (k varchar(100)) FOR SELECT 1;',
+      '  c CURSOR FOR /* x */ SELECT 1;',
     ]) {
       expect(matches('a.ts', source), source).toBe(true);
       expect(matches('a.sql', source), source).toBe(true);
@@ -163,6 +173,7 @@ describe('database cursors', () => {
       "'open checkouts for restricted partner'",
       "'The data is attached as CSV; open Breeze for the report.'",
       '  FOR r IN SELECT id FROM public.devices LOOP',
+      'DECLARE v_cursor_pos integer;',
       'WHERE id > $1 -- keyset cursor (last id)',
       '// declare a cursor for each page: no',
       ' * DECLARE c CURSOR FOR SELECT 1 (a comment)',

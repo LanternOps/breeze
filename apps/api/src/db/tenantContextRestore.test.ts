@@ -2,13 +2,15 @@
  * Functions that change the tenant context restore it before returning.
  *
  * A tenant policy can evaluate the caller's tenant context once per statement.
- * If a function called inside a statement changes the context and returns
- * with it changed, that form checks the statement's remaining rows against
- * the context the statement started with, while the one-argument form checks
- * them against the changed one
- * (policyPredicateContextLifetime.integration.test.ts pins both). Every
- * shipped function that sets a tenant setting restores it before it returns,
- * so the two forms agree; this test keeps it that way.
+ * In that form a statement reads the context when one of its policy checks is
+ * first evaluated and keeps it for the rest of the statement; in the
+ * one-argument form every row's check reads the context as it is then. If a
+ * function called inside a statement changes the context and returns with it
+ * changed, the two forms can check the statement's later rows against
+ * different contexts (policyPredicateContextLifetime and
+ * policyPredicateTriggerContext integration tests pin what each form does).
+ * Every shipped function that sets a tenant setting restores it before it
+ * returns, so the two forms agree; this test keeps it that way.
  *
  * It reads every migration (apps/api/migrations, then each ee/<extension>/
  * migrations directory, files in name order), keeps the latest definition of
@@ -21,14 +23,18 @@
  *     RETURN NEXT, which do not leave the function) and at the end of the
  *     body, the last value set for each of those settings is a restore: an
  *     expression that names a variable saved from current_setting of the same
- *     setting.
+ *     setting before the body first sets it.
+ * Setting names are compared case-insensitively. `--` comments are removed
+ * only outside single-quoted literals, and text inside literals is never read
+ * as code.
  *
  * Limits: text order is not control flow. A body that restores in one branch
  * and returns from another branch written later is judged by text position
  * only, and an error path is not examined (an error rolls the transaction-
  * local change back with its statement or savepoint). Bodies created at run
  * time (EXECUTE of a built string), single-quoted bodies, BEGIN ATOMIC
- * bodies, and functions renamed with ALTER FUNCTION are not seen. A
+ * bodies, and functions renamed with ALTER FUNCTION are not seen; an E''
+ * literal with a backslash-escaped quote is read as ending early. A
  * set_config whose setting name is not a string literal, or a SET statement
  * on one of these settings, is reported rather than judged.
  */
@@ -43,7 +49,40 @@ const TENANT_SETTINGS = ['breeze.scope', 'breeze.org_id', 'breeze.accessible_org
 
 interface FunctionDef { key: string; file: string; body: string }
 
-const stripLineComments = (text: string) => text.replace(/--[^\n]*/g, '');
+// Removes `--` comments that are not inside a single-quoted literal. A
+// dollar-quoted string (a function body) is processed on its own, so its
+// quotes and comments are read in its own context. Line breaks are kept.
+function stripLineComments(text: string): string {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i]!;
+    if (ch === "'") {
+      let j = i + 1;
+      while (j < text.length && !(text[j] === "'" && text[j + 1] !== "'")) j += text[j] === "'" ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (ch === '-' && text[i + 1] === '-') {
+      const nl = text.indexOf('\n', i);
+      if (nl < 0) break;
+      i = nl;
+    } else if (ch === '$' && !/\w/.test(text[i - 1] ?? '')) {
+      const tag = /^\$(?:[A-Za-z_]\w*)?\$/.exec(text.slice(i, i + 80));
+      const close = tag ? text.indexOf(tag[0], i + tag[0].length) : -1;
+      if (tag && close >= 0) {
+        out += tag[0] + stripLineComments(text.slice(i + tag[0].length, close)) + tag[0];
+        i = close + tag[0].length;
+      } else {
+        out += ch;
+        i++;
+      }
+    } else {
+      out += ch;
+      i++;
+    }
+  }
+  return out;
+}
 
 // Splits a parenthesised argument list at top-level commas. `open` is the
 // index of the opening parenthesis; returns the arguments and the index after
@@ -165,20 +204,22 @@ function setConfigCalls(body: string): SetConfigCall[] {
   for (const m of maskStrings(body).matchAll(/\bset_config\s*\(/gi)) {
     const { args } = splitArgs(body, m.index + m[0].length - 1);
     const literal = /^'([^']*)'$/.exec(args[0] ?? '');
-    calls.push({ index: m.index, setting: literal ? literal[1]! : null, value: args[1] ?? '', local: (args[2] ?? '').toLowerCase() });
+    calls.push({ index: m.index, setting: literal ? literal[1]!.toLowerCase() : null, value: args[1] ?? '', local: (args[2] ?? '').toLowerCase() });
   }
   return calls;
 }
 
-// Variables saved from current_setting(<setting>): `v type := …current_setting('s'…`,
-// `v := …current_setting('s'…`, or `SELECT current_setting('s'…) INTO v`.
-function savedVariables(body: string, setting: string): string[] {
+// Variables saved from current_setting(<setting>) BEFORE `before` (the first
+// set_config of that setting): `v type := …current_setting('s'…`,
+// `v := …current_setting('s'…`, or `SELECT current_setting('s'…) INTO v`. A
+// value saved after the switch would restore the switched value.
+function savedVariables(body: string, setting: string, before: number): string[] {
   const s = setting.replace('.', '\\.');
   const vars = new Set<string>();
   const assign = new RegExp(String.raw`\b(?!DECLARE\b)(\w+)(?:[ \t]+[\w.]+(?:\([^)]*\))?)*[ \t]*:=[^;]*?\bcurrent_setting\(\s*'${s}'`, 'gi');
-  for (const m of body.matchAll(assign)) vars.add(m[1]!.toLowerCase());
+  for (const m of body.matchAll(assign)) if (m.index < before) vars.add(m[1]!.toLowerCase());
   const into = new RegExp(String.raw`\bcurrent_setting\(\s*'${s}'[^;]*?\bINTO\s+(\w+)`, 'gi');
-  for (const m of body.matchAll(into)) vars.add(m[1]!.toLowerCase());
+  for (const m of body.matchAll(into)) if (m.index < before) vars.add(m[1]!.toLowerCase());
   return [...vars];
 }
 
@@ -203,7 +244,8 @@ function bodyFindings(key: string, body: string): string[] {
   }
 
   type Event = { index: number; kind: 'set'; setting: string; restore: boolean } | { index: number; kind: 'return' };
-  const saved = Object.fromEntries(TENANT_SETTINGS.map((s) => [s, savedVariables(body, s)]));
+  const firstSet = (s: string) => Math.min(...tenantCalls.filter((c) => c.setting === s).map((c) => c.index), body.length);
+  const saved = Object.fromEntries(TENANT_SETTINGS.map((s) => [s, savedVariables(body, s, firstSet(s))]));
   const events: Event[] = [
     ...tenantCalls.map((c): Event => ({
       index: c.index,
@@ -344,7 +386,7 @@ describe('tenant context setters', () => {
     expect(setters.flatMap((d) => bodyFindings(`${d.key} (${d.file})`, d.body))).toEqual([]);
   });
 
-  it('the check flags a missing restore, a restore on one path only, a session-level set and a restore from another value', () => {
+  it('the check flags a missing restore, a restore on one path only, a session-level set, and a restore that is not the saved caller value', () => {
     const fn = (name: string, body: string) =>
       `CREATE OR REPLACE FUNCTION public.${name}(p uuid) RETURNS boolean LANGUAGE plpgsql AS $fn$\n${body}\n$fn$;\n`;
     const source = [
@@ -388,12 +430,36 @@ END`),
   RAISE NOTICE 'set it with set_config(''breeze.scope'', ''system'', false)';
   RETURN true;
 END`),
+      fn('ctl_saved_late', `DECLARE _late text;
+BEGIN
+  PERFORM set_config('breeze.scope', 'system', true);
+  _late := current_setting('breeze.scope', true);
+  PERFORM set_config('breeze.scope', COALESCE(_late, ''), true);
+  RETURN true;
+END`),
+      fn('ctl_other_setting', `DECLARE _prev_orgs text := current_setting('breeze.accessible_org_ids', true);
+BEGIN
+  PERFORM set_config('breeze.scope', 'system', true);
+  PERFORM set_config('breeze.scope', COALESCE(_prev_orgs, ''), true);
+  RETURN true;
+END`),
+      fn('ctl_dash_literal', `DECLARE v text;
+BEGIN
+  v := '--';
+  PERFORM set_config('breeze.scope', 'system', true);
+  RETURN true;
+END`),
+      fn('ctl_case', `BEGIN
+  PERFORM set_config('Breeze.Scope', 'system', true);
+  RETURN true;
+END`),
       'DROP FUNCTION IF EXISTS public.ctl_dropped(uuid);',
     ].join('\n');
     const local = new Map<string, FunctionDef>();
     applyMigration(local, 'controls.sql', source);
     expect([...local.keys()].sort()).toEqual([
-      'ctl_hint/1', 'ctl_no_restore/1', 'ctl_one_path/1', 'ctl_other_value/1', 'ctl_restores/1', 'ctl_session/1',
+      'ctl_case/1', 'ctl_dash_literal/1', 'ctl_hint/1', 'ctl_no_restore/1', 'ctl_one_path/1', 'ctl_other_setting/1',
+      'ctl_other_value/1', 'ctl_restores/1', 'ctl_saved_late/1', 'ctl_session/1',
     ]);
     // A set_config quoted inside a string literal is not a call.
     expect(changesTenantContext(local.get('ctl_hint/1')!.body)).toBe(false);
@@ -413,6 +479,26 @@ END`),
       'ctl_other_value/1': [
         'ctl_other_value/1: RETURN at body line 6 with breeze.accessible_partner_ids still as set at body line 5',
         'ctl_other_value/1: the end of the body with breeze.accessible_partner_ids still as set at body line 5',
+      ],
+      // Saved after the switch, so it holds 'system', not the caller's scope.
+      'ctl_saved_late/1': [
+        'ctl_saved_late/1: RETURN at body line 7 with breeze.scope still as set at body line 6',
+        'ctl_saved_late/1: the end of the body with breeze.scope still as set at body line 6',
+      ],
+      // Saved from a different setting.
+      'ctl_other_setting/1': [
+        'ctl_other_setting/1: RETURN at body line 6 with breeze.scope still as set at body line 5',
+        'ctl_other_setting/1: the end of the body with breeze.scope still as set at body line 5',
+      ],
+      // A '--' inside a string literal is not a comment.
+      'ctl_dash_literal/1': [
+        'ctl_dash_literal/1: RETURN at body line 6 with breeze.scope still as set at body line 5',
+        'ctl_dash_literal/1: the end of the body with breeze.scope still as set at body line 5',
+      ],
+      // Setting names are case-insensitive.
+      'ctl_case/1': [
+        'ctl_case/1: RETURN at body line 4 with breeze.scope still as set at body line 3',
+        'ctl_case/1: the end of the body with breeze.scope still as set at body line 3',
       ],
     });
   });
