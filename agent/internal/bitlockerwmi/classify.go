@@ -7,9 +7,9 @@
 package bitlockerwmi
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/restartsuspend"
@@ -74,7 +74,7 @@ func classifyAt(s stage, codes []uint32, text string) errorClass {
 
 // stringsFromValues checks that every element of a CIM string array is a
 // string. WMI hands arrays to scripting clients as arrays of VARIANTs.
-func stringsFromValues(vals []interface{}) ([]string, error) {
+func stringsFromValues(vals []any) ([]string, error) {
 	out := make([]string, 0, len(vals))
 	for i, v := range vals {
 		s, ok := v.(string)
@@ -92,10 +92,8 @@ var pinProtectorTypes = []uint32{4, 5, 6}
 
 func protectorNeedsPIN(types []uint32) bool {
 	for _, t := range types {
-		for _, p := range pinProtectorTypes {
-			if t == p {
-				return true
-			}
+		if slices.Contains(pinProtectorTypes, t) {
+			return true
 		}
 	}
 	return false
@@ -166,8 +164,3 @@ func systemDrive(env string) (string, error) {
 	}
 	return strings.ToUpper(env), nil
 }
-
-// errBusy is returned while an earlier call that was given up on is still
-// running: COM calls cannot be cancelled, and a second one would only queue
-// behind the wedged one.
-var errBusy = errors.New("an earlier BitLocker WMI call has not returned; not starting another")

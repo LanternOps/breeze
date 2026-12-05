@@ -38,7 +38,7 @@ type record struct {
 	BootSeqOK   bool        `json:"bootSeqOk"`
 	Issued      bool        `json:"issued"`
 	OverdueAt   time.Time   `json:"overdueAt"`
-	NewBootAt   time.Time   `json:"newBootAt,omitempty"` // first time a later boot was seen
+	NewBootAt   time.Time   `json:"newBootAt,omitzero"` // first time a later boot was seen
 	LastSeen    observation `json:"lastSeen"`
 }
 
