@@ -299,6 +299,7 @@
     "subnetsHelp": "Ingrese rangos CIDR separados por comas o nuevas líneas.",
     "validation": {
       "invalidCidr": "\"{{value}}\": no es un rango CIDR ni una dirección IP válidos",
+      "nameRequired": "Ingrese un nombre de perfil.",
       "octet": "\"{{value}}\": el valor del octeto supera 255",
       "prefix": "\"{{value}}\": la longitud del prefijo debe ser de 0 a 32",
       "subnetRequired": "Se requiere al menos una subred o dirección IP.",
