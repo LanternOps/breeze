@@ -154,7 +154,8 @@ describe('Stripe financial reversal state (real PostgreSQL)', () => {
       .where(eq(invoicePayments.invoiceId, f.invoiceId)));
     expect(payments).toHaveLength(0);
     const [invoice] = await withSystemDbAccessContext(() => db.select().from(invoices).where(eq(invoices.id, f.invoiceId)));
-    expect(invoice).toMatchObject({ status: 'sent', balance: '100.00' });
+    // #3792: a full refund is terminal — the invoice never becomes payable again.
+    expect(invoice).toMatchObject({ status: 'refunded', balance: '0.00' });
   });
 
   runDb('does not emit a success audit when a later reversal step rolls back', async () => {

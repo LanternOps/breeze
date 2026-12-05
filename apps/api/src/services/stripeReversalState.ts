@@ -12,9 +12,11 @@ import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
 import { db, assertOutsideHeldDbContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { invoices, invoicePayments } from '../db/schema/invoices';
+import { invoiceRefunds } from '../db/schema/invoiceRefunds';
 import { accountingEntityMappings } from '../db/schema/accounting';
 import { invoiceStripePayments, stripeConnectAccounts, stripeFinancialEvents } from '../db/schema/stripePayments';
-import { recomputeInvoiceStatus } from './invoiceService';
+import { markInvoiceRefunded, recomputeInvoiceStatus } from './invoiceService';
+import { markSiblingRevocationIntentInTx } from './stripeSessionRevocation';
 import { emitInvoiceEvent } from './invoiceEvents';
 import { fromMinorUnits, toMinorUnits } from './stripeMoney';
 import {
@@ -48,6 +50,10 @@ export type NormalizedStripeFinancialEvent = {
   refundedAmountMinor?: number | null;
   disputeAmountMinor?: number | null;
   disputeFundsWithdrawn?: boolean | null;
+  /** #3792: newest Stripe refund on the charge (charge.refunded only, best-effort). Not digested. */
+  refundId?: string | null;
+  refundReason?: string | null;
+  refundAmountMinor?: number | null;
 };
 
 type ApplyResult =
@@ -151,6 +157,10 @@ export async function ingestStripeFinancialEvent(event: NormalizedStripeFinancia
     refundedAmountMinor: exactNonNegativeInteger(event.refundedAmountMinor, 'refunded amount')?.toString() ?? null,
     disputeAmountMinor: exactNonNegativeInteger(event.disputeAmountMinor, 'dispute amount')?.toString() ?? null,
     disputeFundsWithdrawn: event.disputeFundsWithdrawn ?? null,
+    refundId: event.refundId ?? null,
+    refundReason: event.refundReason ?? null,
+    refundAmountMinor: event.refundAmountMinor == null || !Number.isSafeInteger(event.refundAmountMinor) || event.refundAmountMinor <= 0
+      ? null : event.refundAmountMinor.toString(),
     payloadDigest,
     ...(event.paymentIntentId ? {} : {
       status: 'blocked' as const,
@@ -511,6 +521,50 @@ export async function applyStripeFinancialEvent(stripeEventId: string): Promise<
     }
 
     await recomputeInvoiceStatus(mapping.invoiceId);
+    // #3792: a refund is its own record, not only a smaller or deleted payment.
+    // One row per applied event that raised the refunded high-water mark of a
+    // capture that had been applied to the invoice (the autopay "unapplied"
+    // refund returned above and never credited it). The principal is the
+    // refund-only allocation, so a dispute on the same charge never counts as
+    // refunded money.
+    if (refunded > priorRefunded && (mapping.paymentCapturedAt !== null || mapping.paymentReceivedAt !== null)) {
+      const refundPrincipal = (grossMinor: number) => toMinorUnits(allocateReversal({
+        principal: mapping.amount, fee: mapping.feeAmount,
+        cumulativeReversedGross: fromMinorUnits(Math.min(originalMinor, grossMinor), mapping.currency),
+      }).principalReversed, mapping.currency);
+      const deltaGross = refunded - priorRefunded;
+      // The event's refund lookup is attributed only when it is exactly this
+      // delta — a cumulative jump can cover several refunds.
+      const attributed = event.refundId != null && event.refundAmountMinor != null
+        && Number(event.refundAmountMinor) === deltaGross;
+      await db.insert(invoiceRefunds).values({
+        orgId: mapping.orgId, invoiceId: mapping.invoiceId, invoiceStripePaymentId: mapping.id,
+        amount: fromMinorUnits(Math.max(0, refundPrincipal(refunded) - refundPrincipal(priorRefunded)), mapping.currency),
+        grossAmountMinor: deltaGross.toString(), currencyCode: mapping.currency.toUpperCase(),
+        reason: attributed ? event.refundReason : null, stripeRefundId: attributed ? event.refundId : null,
+        stripeChargeId: event.chargeId, stripeEventId: event.stripeEventId,
+      }).onConflictDoNothing();
+    }
+    // #3792 decision (2026-12-04): a FULL refund puts the invoice in the
+    // terminal `refunded` state — never payable again; nothing reopens it.
+    // Full = this capture is refunded in full, no payment of any kind is left on
+    // the invoice (markInvoiceRefunded checks), and no other Stripe payment on it
+    // is under a dispute that could still be won and restored (a restore into a
+    // refunded invoice would be refused by the database). Partial refunds fall
+    // through to recomputeInvoiceStatus above: reduced payment, partially paid.
+    if (nextStatus === 'refunded') {
+      const [openDispute] = await db.select({ id: invoiceStripePayments.id }).from(invoiceStripePayments)
+        .where(and(
+          eq(invoiceStripePayments.invoiceId, mapping.invoiceId),
+          inArray(invoiceStripePayments.status, ['disputed', 'partially_disputed']),
+        )).limit(1);
+      if (!openDispute && invoice.status !== 'refunded' && await markInvoiceRefunded(mapping.invoiceId)) {
+        // Any Checkout session still open on the invoice is a charge waiting to
+        // happen against a closed invoice. Same transaction-bound intent the
+        // capture path stamps; the sweep makes the provider call.
+        await markSiblingRevocationIntentInTx(mapping.invoiceId, mapping.stripeObjectId, db);
+      }
+    }
     // A won dispute (or reinstated funds) leaves nothing reversed: the schedule must stop
     // reporting payment_reversed for this payment (#7897).
     if (mapping.source === 'autopay' && nextStatus === 'succeeded' && mapping.status !== 'succeeded') {

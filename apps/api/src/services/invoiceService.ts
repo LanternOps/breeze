@@ -1979,6 +1979,11 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor) {
  *  `db`, i.e. inside that same system-context transaction. */
 export async function recomputeInvoiceStatus(invoiceId: string, dbc: DbExecutor = db): Promise<void> {
   const inv = await getOwnedInvoiceOr404(invoiceId, dbc);
+  // #3792: `refunded` is terminal. It holds no payment (the database refuses
+  // one: invoice_payments_not_refunded_guard), so there is nothing to derive,
+  // and deriving would pick sent/overdue and make it payable again (the
+  // invoices_refunded_terminal_guard trigger would also refuse that write).
+  if (inv.status === 'refunded') return;
   const paidRows = await dbc.select({ amount: invoicePayments.amount }).from(invoicePayments).where(eq(invoicePayments.invoiceId, invoiceId));
   const amountPaid = fromCents(paidRows.reduce((s, r) => s + toCents(r.amount), 0));
   const balance = fromCents(toCents(inv.total) - toCents(amountPaid));
@@ -1994,6 +1999,39 @@ export async function recomputeInvoiceStatus(invoiceId: string, dbc: DbExecutor 
   if (status !== 'paid' && inv.paidAt !== null) patch.paidAt = null;
   if (status === 'overdue' && inv.markedOverdueAt === null) patch.markedOverdueAt = new Date();
   await dbc.update(invoices).set(patch).where(eq(invoices.id, invoiceId));
+}
+
+/** Thrown wherever a write would take money for, or change, a refunded invoice. */
+export function invoiceRefundedError(action: string): InvoiceServiceError {
+  return new InvoiceServiceError(
+    `Cannot ${action} a refunded invoice. A refunded invoice is final; bill again with a new invoice.`,
+    409, 'INVOICE_REFUNDED',
+  );
+}
+
+/**
+ * #3792: put an invoice whose payments were all refunded into the terminal
+ * `refunded` state. Called by the Stripe reversal path, inside its transaction
+ * and under the invoice row lock it already holds, AFTER the payment change and
+ * recomputeInvoiceStatus.
+ *
+ * Only when every payment is gone: a manual payment that survives a Stripe
+ * refund leaves the invoice partially paid (decision: partial refunds keep
+ * today's behaviour). The caller decides that this event was a full refund and
+ * that no Stripe payment on the invoice is under a dispute that could still be
+ * won and restored. Returns whether the invoice is now refunded.
+ */
+export async function markInvoiceRefunded(invoiceId: string, dbc: DbExecutor = db): Promise<boolean> {
+  const inv = await getOwnedInvoiceOr404(invoiceId, dbc);
+  if (inv.status === 'refunded') return true;
+  if (inv.status === 'draft' || inv.status === 'void') return false;
+  const [remaining] = await dbc.select({ id: invoicePayments.id }).from(invoicePayments)
+    .where(eq(invoicePayments.invoiceId, invoiceId)).limit(1);
+  if (remaining) return false;
+  await dbc.update(invoices).set({
+    status: 'refunded', amountPaid: '0.00', balance: '0.00', paidAt: null, updatedAt: new Date(),
+  }).where(eq(invoices.id, invoiceId));
+  return true;
 }
 
 /**
@@ -2067,6 +2105,7 @@ export async function recordPayment(invoiceId: string, input: RecordPaymentInput
   }
   if (pre.status === 'draft') throw new InvoiceServiceError('Cannot record payment on a draft', 409, 'INVALID_STATE');
   if (pre.status === 'void') throw new InvoiceServiceError('Cannot record payment on a void invoice', 409, 'INVALID_STATE');
+  if (pre.status === 'refunded') throw invoiceRefundedError('record a payment on');
 
   // FAIL-CLOSED, phases 1-2, BEFORE the transaction.
   //
@@ -2116,6 +2155,7 @@ export async function recordPayment(invoiceId: string, input: RecordPaymentInput
     }
     if (inv.status === 'draft') throw new InvoiceServiceError('Cannot record payment on a draft', 409, 'INVALID_STATE');
     if (inv.status === 'void') throw new InvoiceServiceError('Cannot record payment on a void invoice', 409, 'INVALID_STATE');
+    if (inv.status === 'refunded') throw invoiceRefundedError('record a payment on');
     await assertCollectionAmountAvailable(tx, invoiceId, String(input.amount));
     // Phase 3, under the invoice lock so a session minted between phase
     // 2 and here cannot slip through. Refuses with 503 STRIPE_REVOCATION_PENDING
@@ -2604,6 +2644,8 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
     requireInvoiceAccess(actor, inv);
     if (inv.status === 'draft') throw new InvoiceServiceError('Delete drafts instead of voiding', 409, 'INVALID_STATE');
     if (inv.status === 'void') throw new InvoiceServiceError('Already void', 409, 'INVALID_STATE');
+    // #3792: terminal. Its money was returned; voiding would rewrite the record.
+    if (inv.status === 'refunded') throw invoiceRefundedError('void');
     await assertNoActiveCollection(db, invoiceId);
 
     // 1b. APPLIED PAYMENTS BLOCK THE VOID (#5180).
