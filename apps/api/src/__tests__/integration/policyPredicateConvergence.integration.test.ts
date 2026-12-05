@@ -1301,15 +1301,28 @@ describe('converge procedure', () => {
             });
           }
         });
-        await step('write back the ledger rows that existed before', async () => {
+        await step('ledger rows that existed before keep their recorded text and state', async () => {
+          const now = new Map((await ledgerRows(preexisting.map(bareName))).map((r) => [ledgerKey(r), r]));
+          for (const was of preexistingLedger) {
+            const is = now.get(ledgerKey(was));
+            const pick = (r: LedgerRow | undefined) => (r === undefined ? null : {
+              state: r.state, original_qual: r.original_qual, original_with_check: r.original_with_check,
+              installed_hash: r.installed_hash,
+            });
+            if (JSON.stringify(pick(is)) !== JSON.stringify(pick(was))) {
+              problems.push(`ledger row ${ledgerKey(was)} was ${JSON.stringify(pick(was))}, now ${JSON.stringify(pick(is))}`);
+            }
+          }
+        });
+        // Only the bookkeeping columns are written back; the text, state and
+        // hash were compared above.
+        await step('write back the attempt count and times of the ledger rows that existed before', async () => {
           if (preexistingLedger.length === 0) return;
           await owner.begin(async (tx) => {
             await tx`SELECT set_config('breeze.scope', 'system', true)`;
             await tx`
               UPDATE public.breeze_policy_predicate_ledger l
-                 SET state = r.state, original_qual = r.original_qual, original_with_check = r.original_with_check,
-                     installed_hash = r.installed_hash, attempts = r.attempts, last_sqlstate = r.last_sqlstate,
-                     updated_at = r.updated_at::timestamptz
+                 SET attempts = r.attempts, last_sqlstate = r.last_sqlstate, updated_at = r.updated_at::timestamptz
                 FROM jsonb_to_recordset(${JSON.stringify(preexistingLedger)}::jsonb) AS r(
                        table_name text, policy_name text, state text, original_qual text, original_with_check text,
                        installed_hash text, attempts integer, last_sqlstate text, updated_at text)
