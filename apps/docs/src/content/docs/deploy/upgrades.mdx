@@ -377,7 +377,7 @@ This only reads. It does not run migrations or record a version. It exits 0. Add
 
 The report never blocks the API from starting. If the deployment has no recorded version history (the first upgrade to a version with this check, or a database the check could not read), the report lists every retirement in effect for the new image and marks it as possibly crossed. It does not report "no issues" in that case.
 
-An endpoint that is announced for removal but still served answers authenticated requests with a `Deprecation` header (the announcement date as `@<unix-seconds>`, RFC 9745), a `Sunset` header carrying the earliest removal date, and a `Link` to this section.
+An endpoint that is announced for removal but still served answers authenticated requests with a `Deprecation` header (the deprecation date as `@<unix-seconds>`, RFC 9745), a `Sunset` header carrying the earliest removal date, and a `Link` to this section.
 
 ### In the web UI
 
