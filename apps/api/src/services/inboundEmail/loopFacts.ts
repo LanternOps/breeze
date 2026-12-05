@@ -104,32 +104,33 @@ export function latestCustomerCommentWhere(ticketId: string): SQL {
   )!;
 }
 
-export interface LatestCustomerInbound {
-  /** Lower-cased From address of the newest inbound row. */
-  fromAddress: string | null;
-  /** The newest customer comment's text (email or portal), for the W06 screen. */
+export interface LatestCustomerMessage {
+  /** The newest created/matched inbound mail on the ticket; null for a ticket with none (portal or technician). */
+  inbound: {
+    /** Lower-cased From address. */
+    fromAddress: string | null;
+    /** Its stored loop facts; null for a row ingested before W07. */
+    facts: InboundLoopFacts | null;
+  } | null;
+  /** The newest live public customer comment's text (email or portal), for the W06 screen. */
   text: string | null;
-  /** Its stored loop facts; null for a row ingested before W07. */
-  facts: InboundLoopFacts | null;
 }
 
 /**
  * The newest inbound mail on the ticket and the newest customer message text.
- * Null when the ticket has no inbound mail (a portal or technician ticket).
  * Runs on the caller's transaction; the caller pins the org (the ticket id is
- * already an org-checked, locked row).
+ * an org-checked, locked row).
  */
-export async function loadLatestCustomerInbound(
+export async function loadLatestCustomerMessage(
   tx: Pick<typeof db, 'select'>,
   ticketId: string,
-): Promise<LatestCustomerInbound | null> {
+): Promise<LatestCustomerMessage> {
   const [inbound] = await tx
     .select({ fromAddress: ticketEmailInbound.fromAddress, loopHeaders: ticketEmailInbound.loopHeaders })
     .from(ticketEmailInbound)
     .where(latestCustomerInboundWhere(ticketId))
     .orderBy(desc(ticketEmailInbound.createdAt), desc(ticketEmailInbound.id))
     .limit(1);
-  if (!inbound) return null;
   const [comment] = await tx
     .select({ content: ticketComments.content })
     .from(ticketComments)
@@ -137,8 +138,12 @@ export async function loadLatestCustomerInbound(
     .orderBy(desc(ticketComments.createdAt), desc(ticketComments.id))
     .limit(1);
   return {
-    fromAddress: inbound.fromAddress?.trim().toLowerCase() ?? null,
+    inbound: inbound
+      ? {
+          fromAddress: inbound.fromAddress?.trim().toLowerCase() ?? null,
+          facts: (inbound.loopHeaders as InboundLoopFacts | null) ?? null,
+        }
+      : null,
     text: comment?.content ?? null,
-    facts: (inbound.loopHeaders as InboundLoopFacts | null) ?? null,
   };
 }

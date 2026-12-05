@@ -14,7 +14,7 @@
  * and `agentCircuit` use: the partner baseline row is visible only to a
  * system or partner-axis reader.
  */
-import { getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
 import { readAiKillState } from '../aiKillState';
 import { isCircuitOpen } from './agentCircuit';
 import { resolveEffectiveAgentSystem } from './effectivePolicy';
@@ -29,8 +29,13 @@ export interface ResolvedTicketReplyMode {
   reason: TicketReplyModeReason;
 }
 
+/**
+ * Joins a held system context inside a savepoint, so the catch below cannot
+ * leave the caller's transaction aborted (the release gate calls this inside
+ * its publishing transaction); otherwise opens a system context of its own.
+ */
 async function inSystemDbContext<T>(fn: () => Promise<T>): Promise<T> {
-  if (getCurrentDbAccessContext()?.scope === 'system') return fn();
+  if (getCurrentDbAccessContext()?.scope === 'system') return withDbTransaction(fn);
   return runOutsideDbContext(() => withSystemDbAccessContext(fn, 'ticketReply.mode'));
 }
 

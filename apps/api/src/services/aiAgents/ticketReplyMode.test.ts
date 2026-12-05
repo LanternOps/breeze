@@ -13,6 +13,7 @@ vi.mock('../../db', () => ({
   getCurrentDbAccessContext: () => ({ scope: 'system' }),
   runOutsideDbContext: <T>(fn: () => T) => fn(),
   withSystemDbAccessContext: <T>(fn: () => T) => fn(),
+  withDbTransaction: <T>(fn: () => T) => fn(),
 }));
 
 import { resolveTicketReplyMode } from './ticketReplyMode';
