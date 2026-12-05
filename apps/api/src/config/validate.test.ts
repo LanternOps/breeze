@@ -2823,6 +2823,16 @@ describe('validateConfig', () => {
       expect(calls.join('\n')).toMatch(/TURN_TLS_DIR is set but TURN_TLS_HOST is not/);
     });
 
+    it('names the configured TURN_TLS_PORT in the warnings, not a fixed 5349 (#11838)', () => {
+      const hostOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com', TURN_TLS_PORT: '443' });
+      expect(hostOnly.join('\n')).toMatch(/will not bind 443\b/);
+      expect(hostOnly.join('\n')).not.toContain('5349');
+      const dirOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_DIR: '/opt/breeze/coturn-tls', TURN_TLS_PORT: '443' });
+      expect(dirOnly.join('\n')).toMatch(/serve TURNS on 443\b/);
+      const defaults = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com' });
+      expect(defaults.join('\n')).toMatch(/will not bind 5349\b/);
+    });
+
     it('warns when TURN_TLS_HOST is set but TURN_HOST is empty (no TURN advertised at all)', () => {
       const calls = turnWarnings({
         TURN_HOST: '',
