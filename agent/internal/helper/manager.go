@@ -1158,6 +1158,9 @@ func (m *Manager) DowngradeFloorVersion() string {
 // Must be called with m.mu held.
 func (m *Manager) installedVersionLocked() string {
 	if !m.isInstalled() {
+		// Reset the unreadable-version dedupe as lastKnownVersionLocked would,
+		// so a reinstall that hits the same read error still warns.
+		m.lastBinaryVersionErr = ""
 		return ""
 	}
 	return m.lastKnownVersionLocked()
