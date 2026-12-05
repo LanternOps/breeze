@@ -58,9 +58,7 @@ func withSupportSeams(t *testing.T) (s *supportSeams, expectTeardown func()) {
 
 	origCleanup, origExit, origDelete := supportCleanupFn, supportExitFn, supportSelfDeleteFn
 	t.Cleanup(func() {
-		// A teardown that already ran its cleanup stub (e.g. a regressed guard
-		// letting a refusal case fire) is also joined, armed or not.
-		if (armed || s.cleanupCalls() > 0) && !s.waitExit(supportEndFlushDelay+10*time.Second) {
+		if armed && !s.waitExit(supportEndFlushDelay+10*time.Second) {
 			// Restoring now would race the goroutine; leave the stubs in
 			// place rather than write the seams under it.
 			t.Errorf("teardown goroutine did not finish; seams left stubbed")
@@ -158,6 +156,11 @@ func TestHandleSupportEnd(t *testing.T) {
 			// past supportEndFlushDelay: they must be given a real chance to
 			// (wrongly) fire before we conclude they didn't.
 			exited := seams.waitExit(supportEndFlushDelay + 500*time.Millisecond)
+			if s := seams.cleanupCalls(); s > 0 {
+				// A teardown that started (even a refusal case a regressed guard
+				// let through) must be joined before the seams are restored.
+				expectTeardown()
+			}
 			if tc.wantCleanup && !exited {
 				t.Fatalf("teardown did not complete: cleanup=%d exits=%v", seams.cleanupCalls(), seams.exitCalls())
 			}
