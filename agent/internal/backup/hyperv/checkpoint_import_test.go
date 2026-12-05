@@ -125,7 +125,7 @@ func TestBuildCheckpointImportScript_ReparentsAndVerifiesBeforeCompare(t *testin
 	compare := mustIndex(t, s, "Compare-VM -Path $config")
 	setVHD := mustIndex(t, s, "Set-VHD -Path '"+ciStaging+`\`+ciAVHDX+"' -ParentPath '"+ciVHDDest+`\APP01.vhdx'`)
 	check := mustIndex(t, s, "(Get-VHD -Path '"+ciStaging+`\`+ciAVHDX+"').ParentPath")
-	if !(setVHD < check && check < compare) {
+	if setVHD >= check || check >= compare {
 		t.Fatalf("order: Set-VHD %d, ParentPath check %d, Compare-VM %d", setVHD, check, compare)
 	}
 	if strings.Count(s, "Set-VHD ") != 1 {
@@ -198,7 +198,7 @@ func TestBuildCheckpointImportScript_BindsEverySlotToItsManifestLeaf(t *testing.
 	setDrive := mustIndex(t, s, "Set-VMHardDiskDrive -VMHardDiskDrive $d -Path $slot[0].Leaf")
 	noSlot := mustIndex(t, s, "that the backup manifest does not list")
 	bound := mustIndex(t, s, "if ($s.Bound -ne 1)")
-	if !(loop < noSlot && noSlot < setDrive && setDrive < bound) {
+	if loop >= noSlot || noSlot >= setDrive || setDrive >= bound {
 		t.Fatalf("binding order: loop %d, no-slot throw %d, Set-VMHardDiskDrive %d, bound check %d", loop, noSlot, setDrive, bound)
 	}
 	mustIndex(t, s, "was bound ")
@@ -221,7 +221,7 @@ func TestBuildCheckpointImportScript_OtherIncompatibilityFails(t *testing.T) {
 	incompat := mustIndex(t, s, "$left = @($report.Incompatibilities)")
 	throw := mustIndex(t, s, "$_.MessageId + ': ' + $_.Message")
 	imp := mustIndex(t, s, "Import-VM -CompatibilityReport")
-	if !(recheck < incompat && incompat < throw && throw < imp) {
+	if recheck >= incompat || incompat >= throw || throw >= imp {
 		t.Fatalf("order: recheck %d, incompat %d, throw %d, import %d", recheck, incompat, throw, imp)
 	}
 	mustIndex(t, s, "if ($left.Count -gt 0) { throw")
@@ -258,7 +258,7 @@ func TestBuildCheckpointFinishScript_VerifiesEachChainAgainstTheGraph(t *testing
 	under := mustIndex(t, s, "$walk[$i].StartsWith($vhdDest + '\\', [System.StringComparison]::OrdinalIgnoreCase)")
 	test := mustIndex(t, s, "Test-VHD -Path $walk[$i]")
 	seen := mustIndex(t, s, "if ($s.Seen -ne 1)")
-	if !(loop < walk && walk < length && length < elem && elem < under && under < test && test < seen) {
+	if !ascending(loop, walk, length, elem, under, test, seen) {
 		t.Fatalf("order: loop %d walk %d length %d elem %d under %d test %d seen %d", loop, walk, length, elem, under, test, seen)
 	}
 	// A failure names the slot.
@@ -278,7 +278,7 @@ func TestBuildCheckpointFinishScript_RenamesOnlyWhenNameIsFree(t *testing.T) {
 	free := mustIndex(t, s, "$_.Name -eq $name -and $_.Id.Guid -ne $vm.Id.Guid")
 	rename := mustIndex(t, s, "Rename-VM -VM $vm -NewName $name")
 	verify := mustIndex(t, s, "foreach ($d in @(Get-VMHardDiskDrive -VM $vm))")
-	if !(cond < free && free < rename && rename < verify) {
+	if !ascending(cond, free, rename, verify) {
 		t.Fatalf("rename order: cond %d free %d rename %d verify %d", cond, free, rename, verify)
 	}
 	for _, bad := range []string{"Remove-Item", "Remove-VM", "Move-Item", "Copy-Item", "Set-VHD", "Import-VM"} {
@@ -319,7 +319,7 @@ func TestBuildRemoveImportedVMScript_OnlyTheVMAndDest(t *testing.T) {
 	users := mustIndex(t, s, "$users.Count -eq 0")
 	rmDest := mustIndex(t, s, "Remove-Item -LiteralPath $dest -Recurse -Force")
 	gone := mustIndex(t, s, "$destRemoved = -not (Test-Path -LiteralPath $dest)")
-	if !(list < rm && rm < relist && relist < guard && guard < users && users < rmDest && rmDest < gone) {
+	if !ascending(list, rm, relist, guard, users, rmDest, gone) {
 		t.Fatalf("order: list %d rm %d relist %d guard %d users %d rmDest %d gone %d", list, rm, relist, guard, users, rmDest, gone)
 	}
 	mustIndex(t, s, "$dest = "+psQuote(ciDest)+"\n")
@@ -553,7 +553,7 @@ func TestParseFindVMsUnderOutput(t *testing.T) {
 
 func TestCheckpointImportRunners_ScriptsTimeoutsAndCancellation(t *testing.T) {
 	p := fixtureImportParams(t)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	imp := &scriptRecorder{out: `{"Id":"` + ciVMID + `"}`}
@@ -603,7 +603,7 @@ func TestCheckpointImportRunners_ScriptsTimeoutsAndCancellation(t *testing.T) {
 
 func TestCheckpointImportRunners_DoneContextDoesNotStart(t *testing.T) {
 	p := fixtureImportParams(t)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	r := &scriptRecorder{out: `{}`}
 	if _, err := importCheckpointTreeWith(ctx, r.run, p); err == nil || !errors.Is(err, context.Canceled) || !errors.Is(err, ErrImportFailed) {
@@ -688,4 +688,14 @@ func (r *scriptRecorder) run(ctx context.Context, script string, timeout time.Du
 	r.timeout = timeout
 	r.cancellable = ctx.Done() != nil
 	return r.out, r.err
+}
+
+// ascending reports whether the script offsets are strictly increasing.
+func ascending(offsets ...int) bool {
+	for i := 1; i < len(offsets); i++ {
+		if offsets[i-1] >= offsets[i] {
+			return false
+		}
+	}
+	return true
 }
