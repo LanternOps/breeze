@@ -47,8 +47,17 @@ function coturnBlock(composeFile: string): string {
 describe.each(COMPOSE_FILES)('coturn TLS wiring (%s)', (composeFile) => {
   const block = coturnBlock(composeFile);
 
-  it('still advertises the TLS listening port', () => {
-    expect(block).toContain('--tls-listening-port=5349');
+  it('listens for TLS on the port the API advertises (TURN_TLS_PORT), defaulting to 5349', () => {
+    // The API advertises `turns:${TURN_TLS_HOST}:${TURN_TLS_PORT}`. A hardcoded
+    // listener meant TURN_TLS_PORT=443 — the setting a network that allows only
+    // 80/443 needs — advertised a port nothing listened on (#11838).
+    expect(block).toContain('--tls-listening-port=${TURN_TLS_PORT:-5349}');
+    expect(block).not.toContain('--tls-listening-port=5349');
+  });
+
+  it('names the configured TLS port in its startup log, not a fixed 5349', () => {
+    expect(block).toContain('TURNS will listen on ${TURN_TLS_PORT:-5349}');
+    expect(block).toContain('TURNS (${TURN_TLS_PORT:-5349}) is disabled');
   });
 
   it('bind-mounts TURN_TLS_DIR read-only at /etc/coturn/tls', () => {
@@ -66,7 +75,7 @@ describe.each(COMPOSE_FILES)('coturn TLS wiring (%s)', (composeFile) => {
     // unreadable pair — which must not be passed as --cert.
     expect(block).toContain('-r /etc/coturn/tls/cert.pem');
     expect(block).toContain('-r /etc/coturn/tls/privkey.pem');
-    expect(block).toMatch(/TURNS \(5349\) (is )?(disabled|not)/i);
+    expect(block).toMatch(/TURNS \(\$\{TURN_TLS_PORT:-5349\}\) (is )?(disabled|not)/i);
   });
 });
 
@@ -85,7 +94,7 @@ describe('TURN TLS documentation', () => {
  * inside a script whose $0 is `turnserver`) and the readability branch are
  * executed, not just pattern-matched.
  */
-function runGate(certState: 'none' | 'readable' | 'unreadable' | 'expired'): {
+function runGate(certState: 'none' | 'readable' | 'unreadable' | 'expired', tlsPort?: string): {
   args: string[];
   stderr: string;
 } {
@@ -130,7 +139,9 @@ function runGate(certState: 'none' | 'readable' | 'unreadable' | 'expired'): {
 
   const script = `${gate.replace(/\/etc\/coturn\/tls/g, tlsDir)}\nexec turnserver "$@"\n`;
   const run = spawnSync('/bin/sh', ['-ec', script, 'turnserver', '--listening-port=3478'], {
-    env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ''}` },
+    // Compose interpolates `${TURN_TLS_PORT:-5349}` before the container starts;
+    // /bin/sh expanding it here from the same variable is the equivalent.
+    env: { ...process.env, TURN_TLS_PORT: tlsPort ?? '', PATH: `${binDir}:${process.env.PATH ?? ''}` },
     encoding: 'utf8',
   });
   expect(run.status, `gate script failed: ${run.stderr}`).toBe(0);
@@ -162,6 +173,13 @@ describe('coturn TLS gate — executed, not just pattern-matched', () => {
     const { args, stderr } = runGate('unreadable');
     expect(args).toEqual(['--listening-port=3478']);
     expect(stderr).toMatch(/TURNS \(5349\) is disabled/);
+  });
+
+  it('reports the configured TLS port (443) rather than 5349', () => {
+    const { stderr } = runGate('readable', '443');
+    expect(stderr).toContain('TURNS will listen on 443');
+    const none = runGate('none', '443');
+    expect(none.stderr).toMatch(/TURNS \(443\) is disabled/);
   });
 
   it('still enables TLS on an expired/unparseable certificate but says so loudly', () => {
