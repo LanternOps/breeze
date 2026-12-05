@@ -389,7 +389,7 @@
     "selective": "Sélectif",
     "expiresInHours": "Expire dans quelques heures",
     "optionalTargetConfigJson": "Configuration optionnelle de la cible JSON",
-    "targetpathsNotesOptional": "{\"targetPaths » :[...],\"notes » :\"optionnels\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"facultatif\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Stocké sur le jeton pour l’agent de récupération. Laissez le vide si vous n’avez pas besoin de dérogations.",
     "createToken": "Créer un jeton",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "Le jeton en clair n’est retourné qu’une seule fois, donc copiez la commande immédiatement après la création.",
@@ -1034,6 +1034,13 @@
     "hypervConsistencyLabel": "Cohérence",
     "hypervConsistencyApp": "Cohérent au niveau applicatif (VSS)",
     "hypervConsistencyCrash": "Cohérent après incident",
+    "hypervMethodLabel": "Méthode de sauvegarde",
+    "hypervMethodExport": "Exportation (copie d'abord la VM en local)",
+    "hypervMethodCheckpoint": "Point de contrôle (aucune copie locale)",
+    "hypervMethodHelp": "Le point de contrôle crée un point de contrôle de production et envoie les disques de la VM depuis leur emplacement actuel. Certaines VM ne peuvent pas l'utiliser (disques directs ou partagés, Hyper-V Replica) ; ces sauvegardes échouent en indiquant la raison.",
+    "hypervMethodOffNote": "La méthode du point de contrôle est sélectionnée, mais le serveur l'a désactivée pour cette organisation. Le paramètre est conservé, et les sauvegardes Hyper-V utilisent la méthode d'exportation tant qu'elle n'est pas activée.",
+    "hypervMethodCheckFailedNote": "Impossible de vérifier si la méthode du point de contrôle est disponible. Le paramètre enregistré est conservé ; rouvrez cette page pour vérifier à nouveau.",
+    "hypervConsistencyCheckpointNote": "La méthode du point de contrôle essaie toujours d'abord un point de contrôle cohérent avec les applications.",
     "hypervExcludeVmsLabel": "Exclure des VM",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Aucune VM exclue.",
@@ -1136,6 +1143,7 @@
       "history": "28 derniers jours",
       "errors": "Erreurs",
       "verifiedBootable": "Démarrage vérifié",
+      "lastTestRestore": "Dernier test de restauration",
       "agent": "Agent"
     },
     "verifiedBootable": {
@@ -1143,6 +1151,14 @@
       "failed": "Échec",
       "never_run": "Jamais exécuté",
       "not_applicable": "s.o."
+    },
+    "testRestore": {
+      "passed": "Réussi",
+      "failed": "Échoué",
+      "partial": "Partiel",
+      "pending": "En attente",
+      "running": "En cours",
+      "never": "Jamais"
     },
     "dataSource": {
       "files": "Fichiers et dossiers",

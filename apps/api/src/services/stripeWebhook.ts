@@ -93,6 +93,17 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<void> {
           console.warn('[stripeWebhook] payment_intent.payment_failed for unknown payment_intent', { paymentIntentId: pi.id, account: event.account });
           return;
         }
+        // #3792: a late or out-of-order failure (an earlier declined attempt on a
+        // PaymentIntent that later succeeded) never rewrites a captured payment.
+        // A refunded mapping is final — the database refuses the write
+        // (invoice_stripe_payments_refunded_terminal_guard) and Stripe would
+        // retry the 500 for days.
+        if (m.invoicePaymentId || m.status !== 'pending' && m.status !== 'failed') {
+          console.warn('[stripeWebhook] payment_intent.payment_failed for a captured or reversed payment; ignored', {
+            paymentIntentId: pi.id, mappingId: m.id, status: m.status,
+          });
+          return;
+        }
         await db.update(invoiceStripePayments)
           .set({ status: 'failed', lastEventAt: new Date(), updatedAt: new Date() })
           .where(eq(invoiceStripePayments.id, m.id));

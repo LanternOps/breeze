@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupTab, { buildInlineSettings, inflateSettings } from './BackupTab';
 import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEditing';
 import { fetchWithAuth } from '../../../stores/auth';
+import { resetHypervCheckpointAvailabilityCache } from '../../../hooks/useHypervCheckpointAvailability';
 
 const saveMock = vi.fn();
 const removeMock = vi.fn();
@@ -75,6 +76,7 @@ const baseLink = {
 describe('BackupTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetHypervCheckpointAvailabilityCache();
     saveMock.mockResolvedValue({
       id: 'link-1',
       featureType: 'backup',
@@ -1444,6 +1446,213 @@ describe('BackupTab', () => {
         'Enter a local Windows path such as D:\\BackupStaging. Network (UNC) paths are not supported, and the path can be at most 260 characters.',
       );
       expect(saveMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Hyper-V backup method (#13125 W07b)', () => {
+    const AVAILABILITY = '/backup/hyperv/checkpoint-availability';
+    const answers = (byOrg: Record<string, boolean>) => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.startsWith(AVAILABILITY)) {
+          const org = new URL(url, 'http://x').searchParams.get('orgId') ?? '__none__';
+          return makeJsonResponse({ data: { available: byOrg[org] === true } });
+        }
+        return base(input, init);
+      });
+    };
+    const hypervLink = (targets: Record<string, unknown> = { consistencyType: 'application' }) => ({
+      ...baseLink,
+      inlineSettings: { ...baseLink.inlineSettings, backupMode: 'hyperv', targets },
+    });
+    const renderTab = (link: unknown, orgId: string | null = 'org-1') =>
+      render(
+        <BackupTab
+          policyId="policy-1"
+          existingLink={link as never}
+          linkedPolicyId={null}
+          onLinkChanged={vi.fn()}
+          orgId={orgId}
+        />,
+      );
+    const savedTargets = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      return saveMock.mock.calls[0]![1].inlineSettings.targets as Record<string, unknown>;
+    };
+
+    it("asks availability for the policy's org", async () => {
+      answers({ 'org-in': true, 'org-out': false });
+      const a = renderTab(hypervLink(), 'org-in');
+      expect(await screen.findByTestId('backup-hyperv-method')).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledWith(`${AVAILABILITY}?orgId=org-in`);
+      a.unmount();
+
+      // A stored checkpoint makes the settled "not available" state visible.
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }), 'org-out');
+      expect(await screen.findByTestId('backup-hyperv-method-off-note')).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledWith(`${AVAILABILITY}?orgId=org-out`);
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+    });
+
+    it('asks without an org for a partner-level policy', async () => {
+      answers({});
+      renderTab(hypervLink(), null);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(AVAILABILITY));
+    });
+
+    const settled = async () => {
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining(AVAILABILITY)),
+      );
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    };
+
+    it('hides the method select while the method is unavailable, with no note for export', async () => {
+      answers({ 'org-1': false });
+      renderTab(hypervLink());
+      await settled();
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+      expect(screen.queryByTestId('backup-hyperv-method-off-note')).toBeNull();
+    });
+
+    it('says the check failed, not that the method is off, when the availability call fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) =>
+        String(input).startsWith(AVAILABILITY)
+          ? makeJsonResponse({}, false, 500)
+          : base(input, init),
+      );
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      expect(await screen.findByTestId('backup-hyperv-method-check-failed-note')).toBeTruthy();
+      expect(screen.queryByTestId('backup-hyperv-method-off-note')).toBeNull();
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+      expect((await savedTargets()).method).toBe('checkpoint');
+    });
+
+    it('makes no availability request outside Hyper-V mode', async () => {
+      answers({ 'org-1': true });
+      renderTab({
+        ...baseLink,
+        inlineSettings: { ...baseLink.inlineSettings, backupMode: 'mssql' },
+      });
+      await screen.findByText('Primary S3');
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining(AVAILABILITY));
+    });
+
+    it('shows it in Hyper-V mode when available, default Export, and only in Hyper-V mode', async () => {
+      answers({ 'org-1': true });
+      const { unmount } = renderTab({
+        ...baseLink,
+        inlineSettings: { ...baseLink.inlineSettings, backupMode: 'mssql' },
+      });
+      await screen.findByText('Primary S3');
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+      unmount();
+
+      renderTab(hypervLink());
+      const select = (await screen.findByTestId('backup-hyperv-method')) as HTMLSelectElement;
+      expect(select.value).toBe('export');
+      // Untouched: the save does not invent a method.
+      expect(await savedTargets()).not.toHaveProperty('method');
+    });
+
+    it('saves targets.method checkpoint', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink());
+      const select = await screen.findByTestId('backup-hyperv-method');
+      fireEvent.change(select, { target: { value: 'checkpoint' } });
+      expect((await savedTargets()).method).toBe('checkpoint');
+    });
+
+    it('keeps a stored checkpoint method when the method is unavailable', async () => {
+      answers({ 'org-1': false });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      await screen.findByText('Primary S3');
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+      expect(await screen.findByTestId('backup-hyperv-method-off-note')).toBeTruthy();
+      expect((await savedTargets()).method).toBe('checkpoint');
+    });
+
+    it('does not show the off note for a stored export method', async () => {
+      answers({ 'org-1': false });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'export' }));
+      await settled();
+      expect(screen.queryByTestId('backup-hyperv-method-off-note')).toBeNull();
+    });
+
+    it('disables the consistency select with the checkpoint method', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink({ consistencyType: 'crash', method: 'checkpoint' }));
+      const consistency = (await screen.findByTestId('backup-hyperv-consistency')) as HTMLSelectElement;
+      await screen.findByTestId('backup-hyperv-method');
+      expect(consistency.disabled).toBe(true);
+      expect(screen.getByTestId('backup-hyperv-consistency-checkpoint-note')).toBeTruthy();
+      // The stored consistency value is not rewritten.
+      expect((await savedTargets()).consistencyType).toBe('crash');
+    });
+
+    it('keeps the consistency select enabled with the export method', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink());
+      await screen.findByTestId('backup-hyperv-method');
+      expect((screen.getByTestId('backup-hyperv-consistency') as HTMLSelectElement).disabled).toBe(false);
+      expect(screen.queryByTestId('backup-hyperv-consistency-checkpoint-note')).toBeNull();
+    });
+
+    it('keeps a stored crashConsistentFallback untouched and renders no control for it', async () => {
+      answers({ 'org-1': true });
+      renderTab(
+        hypervLink({
+          consistencyType: 'application',
+          method: 'checkpoint',
+          crashConsistentFallback: true,
+        }),
+      );
+      await screen.findByTestId('backup-hyperv-method');
+      expect(screen.queryByTestId('backup-hyperv-crash-fallback')).toBeNull();
+      expect(screen.queryByText(/crash-consistent backup instead/i)).toBeNull();
+      expect((await savedTargets()).crashConsistentFallback).toBe(true);
+    });
+
+    it('never adds crashConsistentFallback to a policy that did not have it', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      await screen.findByTestId('backup-hyperv-method');
+      expect(await savedTargets()).not.toHaveProperty('crashConsistentFallback');
+    });
+
+    it('drops method when the type switch is confirmed (same as consistencyType)', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      await screen.findByTestId('backup-hyperv-method');
+      fireEvent.click(screen.getByRole('button', { name: 'SQL Server' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Switch and clear' }));
+      expect(screen.queryByTestId('backup-hyperv-method')).toBeNull();
+      const targets = await savedTargets();
+      expect(targets).not.toHaveProperty('method');
+      expect(saveMock.mock.calls[0]![1].inlineSettings.backupMode).toBe('mssql');
+    });
+
+    it('round-trips method across a mode switch', async () => {
+      answers({ 'org-1': true });
+      renderTab(hypervLink({ consistencyType: 'application', method: 'checkpoint' }));
+      const select = (await screen.findByTestId('backup-hyperv-method')) as HTMLSelectElement;
+      expect(select.value).toBe('checkpoint');
+
+      // Same rule as consistencyType: a switch asks first; keeping the current
+      // type leaves the field intact.
+      fireEvent.click(screen.getByRole('button', { name: 'SQL Server' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Keep current' }));
+      expect((screen.getByTestId('backup-hyperv-method') as HTMLSelectElement).value).toBe('checkpoint');
+      expect((await savedTargets()).method).toBe('checkpoint');
     });
   });
 });

@@ -97,7 +97,9 @@ export const JOB_SCHEDULES = {
   'metric-rollup-maintenance': '13 3 * * *',
   'audit-policy-collection': '18 3 * * *',
   'audit-retention': '28 3 * * *',
-  'backup-weekly-test-restore': '38 3 * * 0',
+  // #13262: daily per-organization test restore pass (was weekly, one
+  // platform-wide sample). Plans only; dispatches are spread over ~20h.
+  'backup-test-restore-sampler': '38 3 * * *',
   'stripe-account-cache-refresh': '48 3 * * *',
   'enrollment-key-cleanup': '8 4 * * *',
   // Partner API ticket-write idempotency claims (design doc §4.4). Daily

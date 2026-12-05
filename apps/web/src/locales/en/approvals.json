@@ -91,6 +91,11 @@
     "codeThrottled": "Too many codes were tried. Wait a few minutes and try again.",
     "codeUnavailable": "Codes can't be checked right now. Try again in a moment.",
     "codeNotPermitted": "Your organization doesn't allow authenticator codes for this. Sign out and sign in again with your second factor, then approve.",
+    "reauthRequired": "This is a critical request. Confirm it's you with your password or a code from your authenticator app, then approve again.",
+    "reauthElsewhere": "This is a critical request. Approve it from the Approvals page, where you can confirm your password or a code from your authenticator app.",
+    "passwordRejected": "That password was not accepted. Check it and try again.",
+    "passwordThrottled": "Too many password attempts. Wait a few minutes and try again.",
+    "passwordUnavailable": "Your password can't be checked right now. Try again in a moment.",
     "batchMfaRequired": "Approving these requests together needs a session signed in with multi-factor authentication. Approve each request on its own with a code from your authenticator app, or sign out and sign in again with your second factor.",
     "approverScopeRequired": "This approval affects every organization under the partner, so it needs a partner-level approver with access to all organizations.",
     "verificationFailed": "Verification was canceled or failed. Try again.",
@@ -108,6 +113,15 @@
     "label": "Code from your authenticator app",
     "hint": "Each code works once and is checked for this approval only.",
     "spent": "The code you entered has been used. To approve again, enter the next code from your authenticator app."
+  },
+  "reauth": {
+    "passwordLabel": "Your password, to approve a critical request",
+    "codeLabel": "Code from your authenticator app, to approve a critical request",
+    "usePassword": "Use your password instead",
+    "useCode": "Use an authenticator code instead",
+    "hint": "Checked for this approval only and not saved.",
+    "unavailable": "Critical requests need your password or a code from an authenticator app, and this account has neither. Set up an authenticator app in your profile, then approve again.",
+    "openProfile": "Open profile"
   },
   "registerDevice": "Register device",
   "alwaysAllow": {

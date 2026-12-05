@@ -364,6 +364,7 @@ apps/api/src/jobs/offlineDetector.legacyClosure.contract.test.ts
 apps/api/src/jobs/offlineDetector_reeval.test.ts
 apps/api/src/jobs/queueSchemas.eventEnvelope.types.test.ts
 apps/api/src/jobs/reportScheduleWorker.contract.test.ts
+apps/api/src/jobs/retentionEnforceDefaults.test.ts
 apps/api/src/jobs/scheduleRegistry.contract.test.ts
 apps/api/src/jobs/ticketOutboxPublisher.test.ts
 apps/api/src/jobs/ticketSlaWorker.test.ts

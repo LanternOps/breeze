@@ -47,6 +47,17 @@ when the condition clears. The current set (source of truth:
 | Timezone mismatch | Two accepted snapshots reporting a timezone mismatch | Low |
 | Time policy not applied | Two snapshots reporting failed time-policy enforcement | Low |
 | Container image out of date | A running container image has been behind its registry tag for 7 days | Low |
+| No successful backup in 48 hours | A device that runs backups has had no successful backup in 48 hours | High |
+| Backups failing repeatedly | Two backups in a row fail on a device | High |
+
+The two backup monitors are the exception to "attach them yourself": when a
+configuration policy gets a **Backup** feature, Breeze attaches both to that
+policy's **Monitors** tab at the same time. Policies that already had a Backup
+feature received them once when your server was upgraded. You can retune,
+disable or detach them like any other attachment; a detached one stays detached
+unless the Backup feature is removed and added again. A device with no backup
+jobs at all never fires either monitor. See
+[Backup alerts](/backup/monitoring/#backup-alerts).
 
 ## Conditions
 
