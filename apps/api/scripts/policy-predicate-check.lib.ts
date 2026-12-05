@@ -12,6 +12,8 @@ const USAGE = [
   'The round trip takes an exclusive lock on every tenant table in turn (each table is locked for',
   'its own short transaction, which is always rolled back). Run it against a test database or a',
   'restored copy, not against a database serving traffic: readers of a locked table wait.',
+  'On a freshly restored copy autovacuum can hold a table briefly. A failure entry with SQLSTATE',
+  '55P03 for a table means its lock was not free; re-run that table with --tables once it is idle.',
 ].join('\n');
 const LOG = '[policy-predicate-check]';
 

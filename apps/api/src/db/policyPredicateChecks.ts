@@ -50,7 +50,10 @@ export class PolicyPredicateCheckError extends Error {
 export class RoundTripCommittedError extends Error {
   override name = 'RoundTripCommittedError';
   constructor(readonly table: string) {
-    super(`a transaction on ${table} ended without rolling back; the sweep stopped`);
+    super(
+      `a transaction on ${table} ended without rolling back, so it may already have committed; `
+        + `check ${table}. The sweep stopped`,
+    );
   }
 }
 
@@ -259,6 +262,12 @@ async function roundTripTable(sql: postgres.Sql, target: Target): Promise<TableO
       const recorded = await readPolicies(tx, target.oid);
       const policies = (await dependents(tx, target.oid, ONE_ARG)).length;
       const failures: RoundTripFailure[] = [];
+      if (policies === 0) {
+        failures.push({
+          table: target.name, policy: '', stage: 'record', sqlstate: null,
+          detail: 'no policy depends on the one-argument helper after the table was brought to that form',
+        });
+      }
 
       progress.stage = 'per_statement';
       const converted = await setForm(tx, target.oid, 'per_statement');

@@ -3,8 +3,10 @@ import { parseCheckArgs, runPolicyPredicateCheck } from './policy-predicate-chec
 import {
   PolicyPredicateCheckError,
   RoundTripCommittedError,
+  roundTripEveryPolicy,
   type RoundTripReport,
 } from '../src/db/policyPredicateChecks';
+import type postgres from 'postgres';
 
 const URL = 'postgresql://user:secret-pw@db.example.invalid:5434/breeze';
 const ENV = { POLICY_CHECK_DATABASE_URL: URL };
@@ -85,6 +87,38 @@ describe('runPolicyPredicateCheck (the exit code an operator acts on)', () => {
     await runPolicyPredicateCheck({ argv: [], env: ENV, roundTrip: vi.fn(), out: c.out });
     expect(c.stderr.join('\n')).toMatch(/exclusive lock on every tenant table/);
     expect(c.stderr.join('\n')).toMatch(/not .*a database serving traffic/);
+  });
+
+  it('says in its usage text that a 55P03 failure on a freshly restored copy means re-running that table', async () => {
+    const c = capture();
+    await runPolicyPredicateCheck({ argv: [], env: ENV, roundTrip: vi.fn(), out: c.out });
+    const usage = c.stderr.join('\n');
+    expect(usage).toMatch(/autovacuum/);
+    expect(usage).toMatch(/55P03 .*re-run that table with --tables/s);
+  });
+
+  it('exits 1 when a swept table holds no one-argument policy once brought to that form', async () => {
+    // The real sweep over a driver whose one table has no policy left in the
+    // one-argument form after it was normalised.
+    const tx = async (strings: TemplateStringsArray) => {
+      const text = strings.join('?');
+      if (text.includes('breeze_policy_predicates_set')) return [{ changed: 0 }];
+      return [];
+    };
+    const sql = Object.assign(
+      async (strings: TemplateStringsArray) => {
+        const text = strings.join('?');
+        if (text.includes('to_regprocedure')) return [];
+        if (text.includes('FROM pg_catalog.pg_class c')) return [{ oid: 1, name: 'public.a' }];
+        throw new Error(`unexpected query: ${text}`);
+      },
+      { begin: async (_mode: string, cb: (t: unknown) => Promise<unknown>) => cb(tx) },
+    ) as unknown as postgres.Sql;
+    const c = capture();
+    expect(await runPolicyPredicateCheck({
+      argv: RUN, env: ENV, roundTrip: () => roundTripEveryPolicy(sql), out: c.out,
+    })).toBe(1);
+    expect(JSON.parse(c.stdout.join('\n'))).toMatchObject({ tables: 1, policies: 0 });
   });
 
   it('exits 2 on a driver error and never prints the URL or its password', async () => {

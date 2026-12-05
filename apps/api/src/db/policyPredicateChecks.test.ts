@@ -29,12 +29,54 @@ function fakeSql(input: { missing?: string[]; begin: (cb: Callback) => Promise<u
 // Every statement in the transaction fails.
 const failingTx = async () => { throw new Error('statement failed'); };
 
+const serverError = (message: string) =>
+  Object.assign(new Error(message), { name: 'PostgresError', code: 'XX000', severity: 'ERROR' });
+
+// A transaction whose statements succeed until `failOn` matches the statement
+// text. The rewriter changes nothing and no policy depends on either helper.
+function scriptedTx(failOn: RegExp | null) {
+  return async (strings: TemplateStringsArray) => {
+    const text = strings.join('?');
+    if (failOn?.test(text)) throw serverError(`failed: ${failOn.source}`);
+    if (text.includes('set_config')) return [];
+    if (text.includes('breeze_policy_predicates_set')) return [{ changed: 0 }];
+    if (text.includes('pg_get_expr')) return [];
+    if (text.includes('d.refobjid =')) return [];
+    throw new Error(`unexpected statement: ${text}`);
+  };
+}
+
 describe('roundTripEveryPolicy', () => {
   it('stops the whole sweep at the first table whose transaction commits', async () => {
     // A driver that ends the transaction normally even though the callback threw.
     const { sql, begin } = fakeSql({ begin: async (cb) => { await cb(failingTx).catch(() => {}); } });
     await expect(roundTripEveryPolicy(sql)).rejects.toBeInstanceOf(RoundTripCommittedError);
     expect(begin).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that table may have committed and should be checked', async () => {
+    const { sql } = fakeSql({ begin: async (cb) => { await cb(failingTx).catch(() => {}); } });
+    const sweep = roundTripEveryPolicy(sql);
+    await expect(sweep).rejects.toThrow(/public\.a .*may already have committed/);
+    await expect(sweep).rejects.toThrow(/check public\.a/);
+  });
+
+  it("labels a failure in the table's transaction setup or in the read of its policies 'record'", async () => {
+    for (const failOn of [/set_config/, /pg_get_expr/]) {
+      const { sql } = fakeSql({ begin: async (cb) => cb(scriptedTx(failOn)) });
+      const report = await roundTripEveryPolicy(sql);
+      expect(report.failures.map((f) => [f.table, f.stage]), failOn.source).toEqual([['public.a', 'record'], ['public.b', 'record']]);
+    }
+  });
+
+  it('records a failure for a table that holds no one-argument policy once brought to that form', async () => {
+    const { sql } = fakeSql({ begin: async (cb) => cb(scriptedTx(null)) });
+    const report = await roundTripEveryPolicy(sql);
+    expect(report).toMatchObject({ tables: 2, policies: 0, converted: 0 });
+    expect(report.failures).toEqual([
+      expect.objectContaining({ table: 'public.a', policy: '', stage: 'record', sqlstate: null, detail: expect.stringMatching(/no policy/) }),
+      expect.objectContaining({ table: 'public.b', policy: '', stage: 'record', sqlstate: null, detail: expect.stringMatching(/no policy/) }),
+    ]);
   });
 
   it('reports an error that is not a server error by its class and code only', async () => {

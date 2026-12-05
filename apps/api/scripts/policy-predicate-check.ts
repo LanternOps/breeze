@@ -13,6 +13,10 @@
  *   POLICY_CHECK_DATABASE_URL=postgresql://... npx tsx scripts/policy-predicate-check.ts \
  *     --round-trip --allow-table-locks [--tables a,b]
  *
+ * On a freshly restored copy autovacuum can hold a table briefly: a failure
+ * entry with SQLSTATE 55P03 for a table means re-run that table (--tables)
+ * once it is idle.
+ *
  * Connect as the owner of the tenant tables. Prints the report as JSON. Exit
  * codes and output rules: runPolicyPredicateCheck in
  * ./policy-predicate-check.lib.ts.
