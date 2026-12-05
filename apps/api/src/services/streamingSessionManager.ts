@@ -16,6 +16,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { unknownToolArgsHooks } from './aiSdkToolArgGuard';
 import type { Query, SDKResultMessage, SDKUserMessage, McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { db, withDbAccessContext, withSystemDbAccessContext, runOutsideDbContext } from '../db';
+import { runDetachedFromRequest } from '../db/requestStatementBudget';
 import { dbWriteExpectingRows } from '../db/dbWriteExpectingRows';
 import { aiSessions, aiMessages } from '../db/schema';
 import { eq, and, inArray } from 'drizzle-orm';
@@ -930,7 +931,10 @@ export class StreamingSessionManager {
     // the sweep starts clean. `markSessionsExpired` still re-enters the escape
     // per statement — that is what actually guarantees the write's context,
     // and it does not depend on this construction-order accident holding.
-    this.evictionTimer = setInterval(() => this.evictStaleSessions(), EVICTION_INTERVAL_MS);
+    // Created detached from any request statement budget for the same reason:
+    // eviction is background work, whoever constructs the manager.
+    this.evictionTimer = runDetachedFromRequest(() =>
+      setInterval(() => this.evictStaleSessions(), EVICTION_INTERVAL_MS));
   }
 
   /**
@@ -1538,8 +1542,11 @@ export class StreamingSessionManager {
     try {
       // #11004: query() spawns the CLI subprocess synchronously on the main
       // thread. Detached from the request's timer so the long-lived
-      // background processor never retains it.
-      timePreStreamPhase('spawn', () => exitPreStreamTiming(() => runOutsideDbContextSafe(() => {
+      // background processor never retains it. Detached from the request's
+      // statement budget too: the processor is reused by later turns from
+      // other callers, so the tool calls it runs carry no request limit
+      // (requestStatementBudget.ts).
+      timePreStreamPhase('spawn', () => exitPreStreamTiming(() => runOutsideDbContextSafe(() => runDetachedFromRequest(() => {
         const childEnv = child.env;
         const toolSearchPolicy = resolveToolSearchPolicy({
           surfaceSearch: options?.toolSearch === true,
@@ -1596,7 +1603,7 @@ export class StreamingSessionManager {
           captureException(err);
           console.error('[StreamingSessionManager] Background processor error:', err);
         }).finally(() => stderrLog.flush());
-      })));
+      }))));
     } catch (err) {
       // The subprocess never started (a rejected child env, a query() throw).
       // Release the egress grant here — the session was never registered in
@@ -2995,7 +3002,8 @@ export class StreamingSessionManager {
    */
   private markSessionsExpired(sessionIdsByOrg: Map<string, string[]>): void {
     if (sessionIdsByOrg.size === 0) return;
-    void (async () => {
+    // Background work: never bounded by a request's statement budget.
+    void runDetachedFromRequest(() => (async () => {
       // One org per statement, one statement at a time. A single tick can
       // retire a whole cohort that idled out together, and a transaction per
       // session would put up to MAX_ACTIVE_SESSIONS (200) of them against a
@@ -3046,7 +3054,7 @@ export class StreamingSessionManager {
           );
         }
       }
-    })().catch((err) => {
+    })()).catch((err) => {
       // The loop body is fully guarded, so arriving here means the guard itself
       // threw. Terminate the promise regardless: this helper's whole purpose is
       // that an eviction never silently leaves a row 'active'.

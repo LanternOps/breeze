@@ -48,6 +48,9 @@ export type InvoiceServiceErrorCode =
   // money stays recorded — so the payments come off first, through the
   // audited voidPayment path, and the void is retried after.
   | 'INVOICE_HAS_PAYMENTS'
+  // #3792: the invoice was fully refunded, a terminal state. It cannot be
+  // paid, voided or sent again; re-billing is a new invoice.
+  | 'INVOICE_REFUNDED'
   | 'INVALID_CURSOR'
   | 'CURRENCY_MISMATCH'
   | 'STRIPE_PAYMENT_MANAGED_EXTERNALLY'

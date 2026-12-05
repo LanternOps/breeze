@@ -122,3 +122,52 @@ export function hasHypervStagingDir(payload: unknown): boolean {
 export function isHypervStagingHelperUpdateRequiredError(error: string | null | undefined): boolean {
   return error === HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE;
 }
+
+// ── Hyper-V checkpoint method (#13125 W05a) ──────────────────────────────────
+//
+// A hyperv_backup with `backupMethod: "checkpoint"` or a hyperv_restore with
+// `backupKind: "hyperv_checkpoint"` needs a helper reporting the checkpoint
+// capability (its own heartbeat field, `devices.backup_hyperv_checkpoint_
+// protocol_version`; the write protocol stays 2). A helper without it would
+// run an export instead, or fail to read a checkpoint manifest. Every other
+// payload, including today's export, is never refused here. No local-
+// destination exemption: the capability is about the helper, not the storage.
+
+/** The checkpoint capability a helper must report. */
+export const MIN_HYPERV_CHECKPOINT_PROTOCOL_VERSION = 1;
+
+/** Shown to the operator (route response, backup job, command result). Leads with the action. */
+export const HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE =
+  'Update the Breeze agent on this device, then try again. This Hyper-V backup uses the checkpoint method, '
+  + 'and the backup component on this device does not support it yet.';
+
+/** Whether a command is a checkpoint-method Hyper-V backup or a restore of a checkpoint snapshot. */
+export function isHypervCheckpointPayload(type: string, payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  const p = payload as Record<string, unknown>;
+  if (type === CommandTypes.HYPERV_BACKUP) return p.backupMethod === 'checkpoint';
+  if (type === CommandTypes.HYPERV_RESTORE) return p.backupKind === 'hyperv_checkpoint';
+  return false;
+}
+
+/**
+ * The request-time refusal for a checkpoint payload to a helper reporting
+ * `capability`, or null when it may proceed. `null` (stored "not reported
+ * yet") is not refused: delivery decides from the beat that carries the
+ * command. `undefined` (no value at all) is refused like 0.
+ */
+export function hypervCheckpointHelperRefusal(
+  type: string,
+  payload: unknown,
+  capability: number | null | undefined,
+): string | null {
+  if (!isHypervCheckpointPayload(type, payload)) return null;
+  if (capability === null) return null;
+  if ((capability ?? 0) >= MIN_HYPERV_CHECKPOINT_PROTOCOL_VERSION) return null;
+  return HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE;
+}
+
+/** True for exactly the refusal above, so routes can answer it as a conflict, not a dispatch failure. */
+export function isHypervCheckpointHelperUpdateRequiredError(error: string | null | undefined): boolean {
+  return error === HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE;
+}

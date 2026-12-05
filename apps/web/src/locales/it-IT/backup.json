@@ -1034,6 +1034,13 @@
     "hypervConsistencyLabel": "Coerenza",
     "hypervConsistencyApp": "Coerente con l'applicazione (VSS)",
     "hypervConsistencyCrash": "Coerente dopo arresto anomalo",
+    "hypervMethodLabel": "Metodo di backup",
+    "hypervMethodExport": "Esportazione (copia prima la VM in locale)",
+    "hypervMethodCheckpoint": "Checkpoint (nessuna copia locale)",
+    "hypervMethodHelp": "Il checkpoint crea un checkpoint di produzione e carica i dischi della VM dalla posizione in cui si trovano. Alcune VM non possono usarlo (dischi pass-through o condivisi, Hyper-V Replica); questi backup falliscono indicando il motivo.",
+    "hypervMethodOffNote": "È impostato il metodo checkpoint, ma il server lo ha disattivato per questa organizzazione. L'impostazione viene conservata e i backup Hyper-V usano il metodo di esportazione finché non viene attivato.",
+    "hypervMethodCheckFailedNote": "Impossibile verificare se il metodo checkpoint è disponibile. L'impostazione salvata viene conservata; riapri questa pagina per riprovare.",
+    "hypervConsistencyCheckpointNote": "Il metodo checkpoint tenta sempre per primo un checkpoint coerente con le applicazioni.",
     "hypervExcludeVmsLabel": "Escludi VM",
     "hypervExcludeVmsPlaceholder": "VM-Dev-01",
     "noExcludedVms": "Nessuna VM esclusa.",
@@ -1136,6 +1143,7 @@
       "history": "Ultimi 28 giorni",
       "errors": "Errori",
       "verifiedBootable": "Avviabilità verificata",
+      "lastTestRestore": "Ultimo ripristino di prova",
       "agent": "Agente"
     },
     "verifiedBootable": {
@@ -1143,6 +1151,14 @@
       "failed": "Non riuscito",
       "never_run": "Mai eseguito",
       "not_applicable": "n.d."
+    },
+    "testRestore": {
+      "passed": "Superato",
+      "failed": "Non riuscito",
+      "partial": "Parziale",
+      "pending": "In attesa",
+      "running": "In corso",
+      "never": "Mai"
     },
     "dataSource": {
       "files": "File e cartelle",

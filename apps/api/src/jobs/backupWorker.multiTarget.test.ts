@@ -112,7 +112,10 @@ vi.mock('../services/agentCommandRelay', () => ({
 // Must import AFTER the mocks so the module-level `const { db } = dbModule`
 // destructure picks up the mock.
 const { __testOnly } = await import('./backupWorker');
-const { HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE } = await import('../services/backupWriteHelperGate');
+const {
+  HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
+  HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+} = await import('../services/backupWriteHelperGate');
 
 const DATA = {
   type: 'dispatch-backup' as const,
@@ -132,6 +135,10 @@ const S3_CONFIG_ROW = {
 let CONFIG_ROW: Record<string, unknown> = LOCAL_CONFIG_ROW;
 /** Write protocol the device's helper reported (0 = an older helper). */
 let writeProtocol: number | null = 0;
+/** Hyper-V checkpoint capability the device's helper reported (#13125 W05a). */
+let checkpointCapability: number | null = 0;
+/** The columns the agent lookup selected (pins that the capability is loaded). */
+let agentLookupKeys: string[] = [];
 
 /** Discovered Hyper-V VMs for this run — one dispatch target each. */
 let vmRows: Array<{ vmName: string }> = [];
@@ -203,7 +210,15 @@ function wireDb() {
       return selectResult([{ status: cancelled ? 'cancelled' : 'pending' }]);
     }
     // device -> agent lookup + the helper protocols it reported (an older helper)
-    if (keys[0] === 'agentId') return selectResult([{ agentId: 'agent-1', backupWriteProtocolVersion: writeProtocol, backupIntegrityProtocolVersion: 0 }]);
+    if (keys[0] === 'agentId') {
+      agentLookupKeys = keys;
+      return selectResult([{
+        agentId: 'agent-1',
+        backupWriteProtocolVersion: writeProtocol,
+        backupIntegrityProtocolVersion: 0,
+        backupHypervCheckpointProtocolVersion: checkpointCapability,
+      }]);
+    }
     if (keys.includes('featureLinkId')) {
       return selectResult([{ featureLinkId: 'link-1', backupMode: 'hyperv', modeTargets: jobModeTargets }]);
     }
@@ -250,6 +265,7 @@ describe('processDispatchBackup — multi-target dispatch (#4137)', () => {
     currentConfigGeneration = 1;
     CONFIG_ROW = LOCAL_CONFIG_ROW;
     writeProtocol = 0;
+    checkpointCapability = 0;
     jobModeTargets = {};
     wireDb();
     agentRelayMock.isAgentConnectedAnywhere.mockResolvedValue(true);
@@ -529,6 +545,43 @@ describe('processDispatchBackup — multi-target dispatch (#4137)', () => {
       writeProtocol = 1;
       vmRows = [{ vmName: 'vm-a' }];
       expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: true });
+    });
+  });
+
+  describe('Hyper-V checkpoint method gate (#13125 W05a)', () => {
+    const checkpointTarget = { vmName: 'vm-a', consistencyType: 'application', backupMethod: 'checkpoint' };
+
+    // The target builder emits `backupMethod` only from W07a on, so the gate
+    // is pinned at the per-target refusal the dispatch loop applies (the same
+    // loop path as the staging refusal above: row failed, nothing sent).
+    it('fails a checkpoint-method hyperv target for a helper without the capability', () => {
+      const refuse = __testOnly.hypervTargetHelperRefusal;
+      expect(refuse('hyperv_backup', checkpointTarget, { backupWriteProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 0 }))
+        .toEqual({ message: HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE, reason: 'helper_checkpoint_unsupported' });
+      expect(refuse('hyperv_backup', checkpointTarget, { backupWriteProtocolVersion: 2, backupHypervCheckpointProtocolVersion: 1 }))
+        .toBeNull();
+      // Not reported yet: delivery decides from the carrying beat.
+      expect(refuse('hyperv_backup', checkpointTarget, { backupWriteProtocolVersion: 2, backupHypervCheckpointProtocolVersion: null }))
+        .toBeNull();
+      // An export target is never refused for the capability.
+      expect(refuse('hyperv_backup', { vmName: 'vm-a' }, { backupWriteProtocolVersion: 1, backupHypervCheckpointProtocolVersion: 0 }))
+        .toBeNull();
+      // The staging refusal keeps its own reason.
+      expect(refuse('hyperv_backup', { ...checkpointTarget, stagingDir: 'D:\\S' }, { backupWriteProtocolVersion: 1, backupHypervCheckpointProtocolVersion: 0 }))
+        .toEqual({ message: HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE, reason: 'helper_staging_unsupported' });
+    });
+
+    it('still sends an export target to a helper reporting capability 0, without a method', async () => {
+      writeProtocol = 1;
+      checkpointCapability = 0;
+      vmRows = [{ vmName: 'vm-a' }, { vmName: 'vm-b' }];
+      expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: true });
+      expect(agentLookupKeys).toContain('backupHypervCheckpointProtocolVersion');
+      expect(agentRelayMock.dispatchCommandToAgent).toHaveBeenCalledTimes(2);
+      for (const call of agentRelayMock.dispatchCommandToAgent.mock.calls) {
+        const sent = call[1] as unknown as { payload: Record<string, unknown> };
+        expect(Object.hasOwn(sent.payload, 'backupMethod')).toBe(false);
+      }
     });
   });
 

@@ -140,6 +140,7 @@ import { authMiddleware, computeAccessibleOrgIds, requireScope, requirePermissio
 import { verifyToken } from '../services/jwt';
 import { isTokenIssuedBeforePasswordChange, isUserTokenRevoked } from '../services/tokenRevocation';
 import { db, withDbAccessContext, withRequestDbAccessContext } from '../db';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import { userRateLimit } from './userRateLimit';
 import { getUserPermissions, hasPermission, canAccessOrg, canAccessSite } from '../services/permissions';
 import { assertActiveTenantContext, TenantInactiveError } from '../services/tenantStatus';
@@ -529,6 +530,64 @@ describe('authMiddleware', () => {
     expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
     // Neither request-transaction opener ran.
     expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
+  });
+
+  describe('request statement budget', () => {
+    const KNOB = 'DB_REQUEST_STATEMENT_TIMEOUT_MS';
+    const original = process.env[KNOB];
+    const restore = () => {
+      if (original === undefined) delete process.env[KNOB];
+      else process.env[KNOB] = original;
+    };
+
+    it('the handler runs with DB_REQUEST_STATEMENT_TIMEOUT_MS as the budget inside the request-long wrap', async () => {
+      process.env[KNOB] = '4321';
+      try {
+        let seen: number | undefined;
+        const app = new Hono();
+        app.use(authMiddleware);
+        app.get('/budget', (c) => {
+          seen = getRequestStatementBudgetMs();
+          return c.json({ ok: true });
+        });
+        vi.mocked(verifyToken).mockResolvedValue(basePayload);
+        mockUserSelect([activeUser]);
+
+        const res = await app.request('/budget', { headers: { Authorization: 'Bearer token' } });
+
+        expect(res.status).toBe(200);
+        expect(vi.mocked(withRequestDbAccessContext)).toHaveBeenCalledOnce();
+        expect(seen).toBe(4321);
+      } finally {
+        restore();
+      }
+    });
+
+    it('a self-managed handler (no request-long wrap) runs with the same budget', async () => {
+      process.env[KNOB] = '4321';
+      try {
+        let seen: number | undefined;
+        const app = new Hono();
+        app.use(authMiddleware);
+        app.post('/api/v1/invoices/:id/pay-link', (c) => {
+          seen = getRequestStatementBudgetMs();
+          return c.json({ ok: true });
+        });
+        vi.mocked(verifyToken).mockResolvedValue(basePayload);
+        mockUserSelect([activeUser]);
+
+        const res = await app.request('/api/v1/invoices/invoice-1/pay-link', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer token' },
+        });
+
+        expect(res.status).toBe(200);
+        expect(vi.mocked(withRequestDbAccessContext)).not.toHaveBeenCalled();
+        expect(seen).toBe(4321);
+      } finally {
+        restore();
+      }
+    });
   });
 
   it('uses the live owning partner for an organization token whose authorization partnerId is null', async () => {

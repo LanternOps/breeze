@@ -123,6 +123,80 @@ If the staging folder cannot be removed straight away (Hyper-V can hold the file
 
 ---
 
+## Checkpoint method (preview)
+
+<Aside type="caution">
+  The checkpoint method is a preview and is **not available yet**. It is off by default, and a policy set to `checkpoint` runs the export method until the rollout switch is turned on for the organization (see [Availability](#availability)). Export remains the default method.
+</Aside>
+
+The export method described above copies the whole VM into a staging folder on the host before it uploads anything. The checkpoint method avoids that local copy:
+
+1. The agent creates a **production checkpoint** of the VM.
+2. It uploads the VM's virtual disks from where they sit, without first copying them to a staging folder. The disks Hyper-V freezes at the checkpoint are read in place, and the VM keeps writing to new differencing disks.
+3. When the upload ends, it deletes the checkpoint, and Hyper-V merges the changes back into the VM's disks.
+
+The checkpoint method always tries an **application-consistent** (production) checkpoint first, whatever the consistency setting says. The export method's consistency type does not apply to it. An application-consistent export captures the VM's memory today (issue #13218); a production checkpoint does not.
+
+### VMs the checkpoint method refuses
+
+The agent checks the VM before it creates anything and refuses a backup with `hyperv_checkpoint_unsupported` when the VM:
+
+- has **pass-through disks**, which a checkpoint cannot include;
+- has a **shared virtual hard disk** (shared VHDX or VHD Set);
+- takes part in **Hyper-V Replica**, as primary or replica;
+- has **checkpoints disabled** (enable production checkpoints for it in Hyper-V Manager);
+- is in any state other than **Running** or **Off**;
+- uses a configuration version below 6.2, which stores its configuration as XML.
+
+The job message says which rule applied. Back such a VM up with the export method.
+
+### Linux guests
+
+A production checkpoint of a Linux VM needs the Hyper-V VSS daemon (`hv_vss_daemon`) running in the guest. Without it Hyper-V cannot take a production checkpoint, and the backup fails with a message that names the cause.
+
+A policy can allow a **crash-consistent fallback** (`crashConsistentFallback`): when the production checkpoint is refused, the agent takes a standard checkpoint instead. It saves no memory to the backup. This option sits behind a switch on the agent and may not be offered on your agents yet.
+
+### Free space
+
+A checkpoint makes the VM write to new differencing disks on the volume that holds the VM's disks, and they grow while the upload runs. The checkpoint method does not use the staging location. Before it starts, the agent estimates the space needed on each volume holding one of the VM's disks (the changes expected while the upload runs, based on the disks' recent write rate, plus headroom) and refuses the backup if the volume does not have it.
+
+While the backup runs, the agent keeps watching free space on those volumes. If it falls below the floor, the agent stops the upload, deletes the checkpoint so Hyper-V can merge it back, and fails the job with `staging_volume_low`. The message says whether the checkpoint was deleted and merged, or could not be deleted. If it could not be deleted, delete it in Hyper-V Manager; the agent also retries.
+
+### Checkpoints it did not create
+
+The agent only deletes the checkpoint it created for the backup, which it records when it makes it. It never deletes a checkpoint it did not create, including your own checkpoints and a backup checkpoint another run left. Checkpoints that a crashed run left behind are cleaned up the next time the backup component starts.
+
+### Restoring a checkpoint backup
+
+A checkpoint backup holds the VM's disk chain as it was at the checkpoint, plus the VM's configuration.
+
+- The backup's **ancestor disks** are written straight into the new VM's folder on the target host. The staging folder holds only the leaf disks and the configuration, so the staging volume needs far less room than for an export restore.
+- Each drive is bound to its disk by its controller slot, and the imported chain is checked against the backup before staging is removed.
+- **User checkpoints are not restored.** The restored VM has no checkpoints.
+- **vTPM:** restoring a VM with a virtual TPM (or one whose backup did not record whether it has one) onto a different host returns a warning, which is also written to the audit log. The VM starts only if the target host trusts the source host's guardian key. This case is not certified yet.
+
+### Availability
+
+The method needs both of these:
+
+- **The server switch.** Self-hosters set `BACKUP_HYPERV_CHECKPOINT` to `off` (default), `canary` or `on`. With `canary`, only the organizations listed in `BACKUP_HYPERV_CHECKPOINT_ORG_IDS` have the method. See [Environment Variables](/deploy/environment/).
+- **An updated agent.** The device's backup helper must report checkpoint support. If it does not, the backup is refused with a message to update the Breeze agent, and nothing runs on the host.
+
+With the switch off for an organization, a policy set to `checkpoint` runs the **export** method instead of failing. Restores of either kind are never blocked by the switch.
+
+### Choosing the method
+
+In a backup policy (see [Configuration Policies](/features/configuration-policies/#backup)) or a backup profile's Hyper-V selection, set `method` to `export` (default) or `checkpoint`, and optionally `crashConsistentFallback`.
+
+For on-demand use the API accepts the same choice:
+
+- `POST /backup/hyperv/backup` takes an optional `method` of `export` or `checkpoint`; without it the device policy's method applies. An explicit `checkpoint` request for an organization without the method answers `409` with the code `hyperv_checkpoint_disabled`. The crash-consistent fallback is allowed only when the device policy itself uses the checkpoint method with the fallback on.
+- The AI assistant's Hyper-V backup always uses the device policy's method.
+- `GET /backup/hyperv/checkpoint-availability?orgId=<org>` answers `{ "data": { "available": true | false } }`.
+- `GET /backup/snapshots` returns `backupKind` (`hyperv_export` or `hyperv_checkpoint`), `vmName` and `vmId` on Hyper-V snapshots. Each is `null` when the snapshot's metadata does not carry it; `vmId` is `null` unless it is a GUID.
+
+---
+
 ## Viewing Checkpoints
 
 Expand a VM row to see its checkpoint (snapshot) tree. Each checkpoint shows its name and creation timestamp, arranged in a hierarchy that reflects the checkpoint chain.

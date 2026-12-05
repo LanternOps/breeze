@@ -2823,6 +2823,16 @@ describe('validateConfig', () => {
       expect(calls.join('\n')).toMatch(/TURN_TLS_DIR is set but TURN_TLS_HOST is not/);
     });
 
+    it('names the configured TURN_TLS_PORT in the warnings, not a fixed 5349 (#11838)', () => {
+      const hostOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com', TURN_TLS_PORT: '443' });
+      expect(hostOnly.join('\n')).toMatch(/will not bind 443\b/);
+      expect(hostOnly.join('\n')).not.toContain('5349');
+      const dirOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_DIR: '/opt/breeze/coturn-tls', TURN_TLS_PORT: '443' });
+      expect(dirOnly.join('\n')).toMatch(/serve TURNS on 443\b/);
+      const defaults = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com' });
+      expect(defaults.join('\n')).toMatch(/will not bind 5349\b/);
+    });
+
     it('warns when TURN_TLS_HOST is set but TURN_HOST is empty (no TURN advertised at all)', () => {
       const calls = turnWarnings({
         TURN_HOST: '',
@@ -4512,6 +4522,30 @@ describe('execution-plane env (W01): BREEZE_REGION / BREEZE_AI_WORKSPACE_ENABLED
       TUNNEL_ORIGIN_TEMPLATE: 'https://{id}.us.breezetunnel.test', TUNNEL_FRAME_ANCESTOR: 'https://us.breeze-app.test',
     }, () => {
       expect(() => validateConfig()).not.toThrow();
+    });
+  });
+
+  describe('tunnel origin separation with a desktop app origin in CORS_ALLOWED_ORIGINS', () => {
+    const tunnelProdEnv = {
+      ...validEnv,
+      NODE_ENV: 'production',
+      TRUST_PROXY_HEADERS: 'true',
+      EVENT_PERMISSION_EPOCH_MODE: 'enforce',
+      PUBLIC_APP_URL: 'https://app.example.com',
+      TUNNEL_ORIGIN_TEMPLATE: 'https://{id}.tunnel.example.net',
+      TUNNEL_FRAME_ANCESTOR: 'https://app.example.com',
+    };
+
+    it('boots in production with tauri://localhost in CORS_ALLOWED_ORIGINS', () => {
+      withEnv({ ...tunnelProdEnv, CORS_ALLOWED_ORIGINS: 'https://app.example.com,tauri://localhost' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+
+    it('still refuses boot in production with http://localhost in CORS_ALLOWED_ORIGINS', () => {
+      withEnv({ ...tunnelProdEnv, CORS_ALLOWED_ORIGINS: 'https://app.example.com,http://localhost:4321' }, () => {
+        expect(() => validateConfig()).toThrow(/cannot verify separation from CORS_ALLOWED_ORIGINS entry "http:\/\/localhost:4321"/);
+      });
     });
   });
 });

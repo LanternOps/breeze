@@ -43,6 +43,7 @@ import {
 import { createAbandonedSlotReclaimScheduler } from './abandonedSlotReclaim';
 import { getDbPoolMax } from './poolSize';
 import { getDbRequestStatementTimeoutMs } from './requestStatementTimeout';
+import { getRequestStatementBudgetMs, runDetachedFromRequest } from './requestStatementBudget';
 
 const requestDatabaseConfig = resolveRequestDatabaseConfig();
 logRequestDatabaseConfigSource(requestDatabaseConfig);
@@ -525,8 +526,10 @@ interface GucExecutor {
  * failure mode that turns "RLS denies" into "RLS returns zero rows".
  *
  * `statementTimeoutMs` (positive integer only) adds a transaction-local
- * `statement_timeout` to the same statement. Only `withDbAccessContext`
- * opening a new top-level transaction passes it.
+ * `statement_timeout` to the same statement. Only the openers of a new
+ * top-level transaction (`withDbAccessContext`, `withArchivedOrgReadContext`)
+ * pass it, resolved by `effectiveStatementTimeoutMs`; this function never
+ * looks up a default itself.
  */
 async function applyAccessContextGucs(
   executor: GucExecutor,
@@ -826,7 +829,12 @@ function reportAfterContextExitFailure(label: string, err: unknown): void {
 function startAfterContextExitTask(task: AfterContextExitTask): void {
   runOutsideDbContext(() => {
     try {
-      Promise.resolve(task.run()).catch((err: unknown) => reportAfterContextExitFailure(task.label, err));
+      // Deferred work is not part of the request's response, so it does not
+      // carry the request statement budget (immediate, post-commit and
+      // post-rollback starts alike). Only the budget store is exited here: the
+      // pool-slot store keeps its live-parent behaviour.
+      Promise.resolve(runDetachedFromRequest(() => task.run()))
+        .catch((err: unknown) => reportAfterContextExitFailure(task.label, err));
     } catch (err) {
       reportAfterContextExitFailure(task.label, err);
     }
@@ -916,14 +924,35 @@ export interface DbAccessContextOptions {
    * cancelled by Postgres (57014). Ignored unless it is a positive integer, and
    * ignored entirely when a context is already held: the call then joins that
    * context and keeps whatever limit it has.
+   *
+   * When omitted, a new non-system transaction opened inside a user-facing
+   * request takes the request's default limit (`./requestStatementBudget`).
+   * An explicit value, `0` included, replaces that default.
    */
   statementTimeoutMs?: number;
+}
+
+/**
+ * The limit a NEW top-level transaction opens with: the caller's explicit
+ * `statementTimeoutMs` if given (`0` included), otherwise, for a non-system
+ * context, the default limit of the user-facing request this runs in (none
+ * outside one). System-scope transactions are exempt from that default.
+ *
+ * Only the openers of a fresh transaction call this, never
+ * `applyAccessContextGucs`, which also re-applies GUCs mid-transaction
+ * (narrowing, scope restoration) where no limit may be added.
+ */
+function effectiveStatementTimeoutMs(context: DbAccessContext, explicitMs: number | undefined): number | undefined {
+  if (explicitMs !== undefined) return explicitMs;
+  return context.scope !== 'system' ? getRequestStatementBudgetMs() : undefined;
 }
 
 /**
  * Runs `fn` in a transaction carrying `context`'s RLS GUCs. When a DB context
  * is already held, `fn` runs in it and `options.statementTimeoutMs` is ignored
  * (`options.isolationLevel` is refused instead; see assertIsolationNotNested).
+ * A new non-system transaction opened inside a user-facing request carries
+ * that request's default per-statement limit unless `options` gives one.
  */
 export async function withDbAccessContext<T>(
   context: DbAccessContext,
@@ -942,7 +971,7 @@ export async function withDbAccessContext<T>(
   if (dbContextStorage.getStore()) {
     return fn();
   }
-  const statementTimeoutMs = options?.statementTimeoutMs;
+  const statementTimeoutMs = effectiveStatementTimeoutMs(context, options?.statementTimeoutMs);
 
   const warnMs = getHeldContextWarnMs();
   // Capture the OPENER's stack HERE — at function entry, before any await and
@@ -1017,7 +1046,9 @@ export async function withDbAccessContext<T>(
  * portal (the partner API's read requests use
  * `withResolvedRequestDbAccessContext`). Background jobs, device
  * check-ins and `withSystemDbAccessContext` are deliberately not bounded by
- * it. A route that needs a longer limit for one statement can raise it locally
+ * it. Transactions a request opens for itself carry the same limit through the
+ * request statement budget (`./requestStatementBudget`), which the same
+ * middlewares enter. A route that needs a longer limit for one statement can raise it locally
  * with `set_config('statement_timeout', …, true)` inside its transaction.
  * Joining an already-held context leaves that context's limit as it is.
  */
@@ -1250,6 +1281,9 @@ export async function withArchivedOrgReadContext<T>(
     label: 'archivedOrgRead',
   };
 
+  // Partner scope, so it carries the request's default limit when opened
+  // inside a user-facing request, like withDbAccessContext without options.
+  const statementTimeoutMs = effectiveStatementTimeoutMs(context, undefined);
   const warnMs = getHeldContextWarnMs();
   // Captured at entry, before any await — see withDbAccessContext for why.
   const opener = warnMs > 0 ? new Error('withArchivedOrgReadContext opened here') : undefined;
@@ -1265,7 +1299,7 @@ export async function withArchivedOrgReadContext<T>(
       // transaction — a GUC write is not a data write).
       deadline.throwIfAborted();
       await executor.execute(sql`SET TRANSACTION READ ONLY`);
-      await applyAccessContextGucs(executor, context, deadline);
+      await applyAccessContextGucs(executor, context, deadline, statementTimeoutMs);
       deadline.disarm();
 
       const startedAt = warnMs > 0 ? Date.now() : 0;

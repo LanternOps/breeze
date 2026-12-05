@@ -159,7 +159,7 @@ func runHypervBackupWithin(t *testing.T, ctx context.Context, mgr *backup.Backup
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		r := execHypervBackup(ctx, hypervBackupPayload(t), mgr)
+		r := execHypervBackup(ctx, hypervBackupPayloadJSON(t), mgr)
 		done <- outcome{r.Stderr, r.Success}
 	}()
 	select {

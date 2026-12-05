@@ -89,6 +89,7 @@ vi.mock('./ipAllowlistGuard', () => ({ ipAllowlistGuard: ipAllowlistGuardMock })
 
 import { officeAddinTechAuthMiddleware, requireAddinCapability } from './officeAddinTechAuth';
 import { PERMISSIONS } from '../services/permissions';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -315,6 +316,24 @@ describe('officeAddinTechAuthMiddleware', () => {
       userId: USER_ID,
       currentPartnerId: PARTNER_ID,
     });
+  });
+
+  it('runs the rest of the request with DB_REQUEST_STATEMENT_TIMEOUT_MS as the budget (its only branch: the request-long wrap)', async () => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      const res = await buildApp((app) => {
+        app.get('/budget', (c) => c.json({ budget: getRequestStatementBudgetMs() ?? null }));
+      }).request(authed('/budget'));
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ budget: 4321 });
+      expect(withDbAccessContextMock).toHaveBeenCalledOnce();
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
   });
 
   it('exposes working canAccessOrg / canAccessSite closures', async () => {

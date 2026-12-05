@@ -3082,6 +3082,8 @@
       "supervisedActionKeysFailed": "Não foi possível carregar a lista de ações decidíveis por política, então a autorização não supervisionada não pode ser alterada agora.",
       "ticketAutonomousWrites": "Gravações autônomas de chamados",
       "ticketAutonomousWritesHint": "Somente substituição da organização — gravações autônomas de chamados exigem o modo de ação e a ativação neste nível de organização",
+      "ticketWorkRuns": "Diagnosticar dispositivos dos chamados",
+      "ticketWorkRunsHint": "Somente substituição da organização. Quando o dispositivo de um chamado é confirmado, o agente de helpdesk lê esse dispositivo e adiciona uma nota privada com as conclusões. Ele não altera nada sem uma aprovação.",
       "alertCategories": "Categorias de alertas",
       "alertCategoriesHint": "Somente alertas cuja categoria de modelo esteja listada aqui acionam este agente. Deixe vazio para qualquer categoria. Alertas de correção trazem \"patching\".",
       "alertCategoriesPlaceholder": "ex.: patching, monitor",
@@ -5168,9 +5170,14 @@
       "operationsCount_other": "{{selected}} de {{total}} operações",
       "capabilityCount_one": "{{count}} capacidade",
       "capabilityCount_other": "{{count}} capacidades",
-      "allowlistCount": "{{selected}} de {{max}} permissões de ferramentas selecionadas",
       "allowlistCapRefused_one": "Isso adicionaria {{count}} permissão de ferramenta, e este agente só tem espaço para mais {{left}}. Um agente pode ter no máximo {{max}} permissões de ferramentas. Desmarque primeiro as capacidades de que ele não precisa.",
       "allowlistCapRefused_other": "Isso adicionaria {{count}} permissões de ferramentas, e este agente só tem espaço para mais {{left}}. Um agente pode ter no máximo {{max}} permissões de ferramentas. Desmarque primeiro as capacidades de que ele não precisa.",
+      "highImpactConfirm": {
+        "title": "Conceder operações de {{capability}}?",
+        "message_one": "{{capability}} é uma capacidade de alto impacto. Isso adiciona {{count}} operação que este agente pode usar.",
+        "message_other": "{{capability}} é uma capacidade de alto impacto. Isso adiciona {{count}} operações que este agente pode usar.",
+        "confirm": "Conceder"
+      },
       "summary": {
         "shadow_one": "Lê dados de dispositivos, alertas e da frota; pode propor {{operations}} operação em {{capabilityPhrase}} ({{breakdown}}); não executa nada sem supervisão.",
         "shadow_other": "Lê dados de dispositivos, alertas e da frota; pode propor {{operations}} operações em {{capabilityPhrase}} ({{breakdown}}); não executa nada sem supervisão.",

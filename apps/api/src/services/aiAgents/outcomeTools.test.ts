@@ -15,6 +15,7 @@ import { aiTools } from '../aiTools';
 import { TOOL_TIERS, createBreezeMcpServer } from '../aiAgentSdkTools';
 import { verdictToolAllowlist } from './verdictProfile';
 import { analysisToolAllowlist } from './analysisProfile';
+import { ticketWorkToolAllowlist } from './ticketWorkProfile';
 import { sweepToolAllowlist } from './sweepProfile';
 import { narrativeToolAllowlist } from './narrativeProfile';
 import { triageToolAllowlist } from './triageProfile';
@@ -85,6 +86,26 @@ describe('outcome tools', () => {
     const result = await tool.handler({ classification: 'actionable', confidence: 0.9, rationale: 'disk 98%' }, {});
     expect(JSON.stringify(result)).toContain('recorded');
     expect(OUTCOME_MCP_TOOL_NAMES.submit_alert_verdict).toBe('mcp__breeze__submit_alert_verdict');
+  });
+});
+
+// AI-run helpdesk loop W04 (#4176) — the ticket_work outcome tool.
+describe('submit_ticket_findings outcome tool (#4176 W04)', () => {
+  const FINDINGS = { summary: 'Spooler stopped.', checked: ['service state'], findings: [{ claim: 'Spooler is stopped', basis: 'observed', evidenceTool: 'get_device_health' }] };
+  it('ticket_work owns exactly submit_ticket_findings', () => {
+    expect(outcomeToolsForProfile('ticket_work')).toEqual(['submit_ticket_findings']);
+    expect(OUTCOME_MCP_TOOL_NAMES.submit_ticket_findings).toBe('mcp__breeze__submit_ticket_findings');
+  });
+  it('validates with the strict shared schema: an unknown key is refused', () => {
+    expect(validateOutcomeToolInput('submit_ticket_findings', FINDINGS)).toEqual(FINDINGS);
+    expect(() => validateOutcomeToolInput('submit_ticket_findings', { ...FINDINGS, to: 'x@y.example' })).toThrow();
+    expect(() => validateOutcomeToolInput('submit_ticket_findings', { ...FINDINGS, findings: [{ claim: 'c', basis: 'certain' }] })).toThrow();
+  });
+  it('builds an SDK tool that only records', async () => {
+    const tool = buildOutcomeSdkTools(['submit_ticket_findings'])[0]!;
+    expect(tool.name).toBe('submit_ticket_findings');
+    expect(JSON.stringify(await tool.handler(FINDINGS, {}))).toContain('recorded');
+    await expect(tool.handler({ ...FINDINGS, isPublic: true }, {})).rejects.toThrow();
   });
 });
 
@@ -251,6 +272,8 @@ describe('submit_sweep_findings outcome tool (P2-2)', () => {
       assessment: assessmentToolAllowlist(['manage_services', 'run_script']),
       // Wisp delegation W1 (#11084) — reads plus proposable tools, no outcome tool.
       device_troubleshooting: troubleshootToolAllowlist(['manage_services', 'run_script']),
+      // AI-run helpdesk loop W04 (#4176) — reads, the agent's proposable tools, then the outcome tool.
+      ticket_work: ticketWorkToolAllowlist(['manage_services', 'run_script']),
     };
 
     for (const profile of AI_AGENT_RUN_PROFILES) {

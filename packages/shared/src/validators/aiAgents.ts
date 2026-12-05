@@ -16,12 +16,33 @@ import { WISP_RESTART_SERVICE_NAMES_MAX, isWispLiteralServiceName } from '../typ
 const TOOL_REF = /^[a-z0-9_]+(:[a-z0-9_]+)?$/;
 
 /**
- * The most entries an agent's `toolAllowlist` may hold, on create and update.
- * The web capability picker (`CapabilityPicker.tsx`) refuses a selection past
- * this number and the save-error mapping (`agentErrors.ts`) quotes it, so the
- * three always agree (#13113).
+ * The most entries an agent's `toolAllowlist` may hold, on create, update and
+ * preview. A payload bound, not a policy: it stops a hand-written client from
+ * storing an unbounded list. `agentToolGrants.contract.test.ts` (API) keeps it
+ * above everything the capability picker can select, with 25% headroom, so the
+ * catalog outgrowing it fails CI in the wave that grows it. The picker
+ * (`CapabilityPicker.tsx`) refuses growth past it and the save-error mapping
+ * (`agentErrors.ts`) quotes it when the API refuses (#13113, #13236).
  */
-export const AI_AGENT_TOOL_ALLOWLIST_MAX = 300;
+export const AI_AGENT_TOOL_ALLOWLIST_MAX = 1024;
+
+/**
+ * The longest a single `toolAllowlist` entry may be. With the entry count this
+ * bounds a stored list's bytes; without it only the request body limit did.
+ * The longest flow tool name is 54 characters (`flow__` plus a 48-character
+ * slug); the API contract test asserts every catalog key fits.
+ */
+export const AI_AGENT_TOOL_REF_MAX_LENGTH = 128;
+
+/**
+ * The most enabled manual flows the capability picker offers as selectable
+ * `flow__<slug>` entries (`useAgentToolCatalog.ts`). This is the picker's
+ * selectable-entry limit, which the allowlist bound must hold; a run exposes
+ * fewer (`MAX_AGENT_FLOW_TOOLS` in the API's flow tool resolver).
+ */
+export const AGENT_PICKER_FLOW_ENTRIES_MAX = 100;
+
+const toolAllowlistEntry = z.string().max(AI_AGENT_TOOL_REF_MAX_LENGTH).regex(TOOL_REF);
 
 // Every nested policy object is declared ONCE as a defaults-free "fields"
 // schema, from which two variants are derived:
@@ -311,7 +332,7 @@ export const aiAgentPolicyFieldsSchema = z.object({
   // clear → the ai_agents assignment default). No default: absent means the
   // write does not choose by offering.
   offeringId: z.string().uuid().nullable().optional(),
-  toolAllowlist: z.array(z.string().regex(TOOL_REF)).max(AI_AGENT_TOOL_ALLOWLIST_MAX).default([]),
+  toolAllowlist: z.array(toolAllowlistEntry).max(AI_AGENT_TOOL_ALLOWLIST_MAX).default([]),
   protectedResources: aiAgentProtectedResourcesSchema.prefault({}),
   limits: aiAgentLimitsSchema.prefault({}),
   triggers: aiAgentTriggersSchema.prefault({}),
@@ -370,7 +391,7 @@ export const updateAiAgentSchema = z.object({
   // Retired (W08, #7606): rejected with 400 naming offeringId, never stripped.
   model: retiredAiModelField('model'),
   offeringId: z.string().uuid().nullable().optional(),
-  toolAllowlist: z.array(z.string().regex(TOOL_REF)).max(AI_AGENT_TOOL_ALLOWLIST_MAX).optional(),
+  toolAllowlist: z.array(toolAllowlistEntry).max(AI_AGENT_TOOL_ALLOWLIST_MAX).optional(),
   protectedResources: aiAgentProtectedResourcesPatchSchema.optional(),
   limits: aiAgentLimitsPatchSchema.optional(),
   triggers: aiAgentTriggersUpdateSchema.optional(),
