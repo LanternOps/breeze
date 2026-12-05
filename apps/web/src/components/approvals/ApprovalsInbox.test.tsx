@@ -2263,3 +2263,20 @@ describe('ApprovalsInbox deny reason disclosure (#8928)', () => {
     expect(screen.queryByTestId('approval-deny-reason-hint-approval-1')).toBeNull();
   });
 });
+
+describe('ApprovalsInbox long unbroken text', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it('wraps the action label and the impact text instead of cutting them at the card edge', async () => {
+    const longLabel = `Create dynamic device group ${'x'.repeat(300)}`;
+    const longSummary = `Its members are the devices that match this rule: Hostname matches pattern "${'^a'.repeat(400)}"`;
+    routeFetch([{ ...pendingApproval, actionLabel: longLabel, riskSummary: longSummary }]);
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+
+    expect(screen.getByText(longLabel)).toHaveClass('break-words');
+    expect(screen.getByText(longSummary)).toHaveClass('break-words');
+  });
+});
