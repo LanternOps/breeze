@@ -51,7 +51,7 @@ TUNNEL_SITE_ADDRESS="*.us.tunnel.example.net, *.*.us.tunnel.example.net"
 TUNNEL_HOST_SUFFIX=us.tunnel.example.net
 ```
 
-Keep the double quotes around `TUNNEL_SITE_ADDRESS` and `TUNNEL_TLS_DIRECTIVE`. Their values contain spaces (and `*`), so a shell that sources `.env` would split or expand them unquoted. Docker Compose removes the quotes when it reads `.env`.
+Keep the double quotes around `TUNNEL_SITE_ADDRESS` and `TUNNEL_TLS_DIRECTIVE`. Their values contain spaces, so a shell that sources `.env` would split them unquoted. Docker Compose removes the quotes when it reads `.env`.
 
 | Variable | Used by | What it does |
 |---|---|---|
@@ -120,7 +120,7 @@ The API refuses to boot if `TUNNEL_ORIGIN_TEMPLATE` is malformed or unsafe, in e
   ```
 
   The comparison covers `PUBLIC_APP_URL`, `DASHBOARD_URL`, `PUBLIC_API_URL`, `PUBLIC_PORTAL_URL`, `PUBLIC_WEB_URL`, `PUBLIC_URL`, `API_URL`, `TUNNEL_FRAME_ANCESTOR`, `WEBAUTHN_ORIGIN` and `CORS_ALLOWED_ORIGINS`. The name in the message tells you which one collided.
-- An app origin that can't be checked: `TUNNEL_ORIGIN_TEMPLATE cannot verify separation from <SOURCE> entry "<value>": not a parseable origin` (or `host has no registrable domain`). Fix or remove that entry. For example, a portal URL with no hostname fails here. App origins with a non-web scheme, such as the Breeze Viewer's `tauri://localhost`, are skipped by this check, because a browser never treats them as the same site as an `https://` tunnel host. Entries such as `http://localhost:4321` or a container name like `http://api:3001` are still checked, and still fail in production.
+- An app origin that can't be checked: `TUNNEL_ORIGIN_TEMPLATE cannot verify separation from <SOURCE> entry "<value>": not a parseable origin` (or `host has no registrable domain`). Fix or remove that entry. For example, a portal URL with no hostname fails here. `CORS_ALLOWED_ORIGINS` entries with a non-web scheme, such as the Breeze Viewer's `tauri://localhost`, are skipped by this check, because a browser never treats them as the same site as an `https://` tunnel host. Entries such as `http://localhost:4321` or a container name like `http://api:3001` are still checked, and still fail in production.
 - Scheme and port:
   - `TUNNEL_ORIGIN_TEMPLATE must use https:// (http is accepted only for *.localhost outside production)`
   - `TUNNEL_ORIGIN_TEMPLATE must not contain a port (accepted only for *.localhost outside production)`

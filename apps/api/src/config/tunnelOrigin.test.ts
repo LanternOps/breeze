@@ -142,9 +142,22 @@ describe('parseTunnelOriginConfig', () => {
       })).toMatch(/shares a registrable domain with CORS_ALLOWED_ORIGINS origin https:\/\/portal\.tunnel\.example\.net/);
     });
 
-    it('still compares ws:/wss: entries by registrable domain', () => {
-      expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: 'https://app.example.com,wss://x.tunnel.example.net' }))
-        .toMatch(/shares a registrable domain/);
+    it.each(['ws://x.tunnel.example.net', 'wss://x.tunnel.example.net'])(
+      'still compares the %s entry by registrable domain', (entry) => {
+        expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: `https://app.example.com,${entry}` }))
+          .toMatch(/shares a registrable domain/);
+      });
+
+    // Only CORS_ALLOWED_ORIGINS legitimately holds app-shell origins; a wrong
+    // scheme on a single-valued app URL is a typo and must still be compared.
+    it.each([
+      ['PUBLIC_APP_URL', 'htps://app.tunnel.example.net'],
+      ['PUBLIC_PORTAL_URL', 'ftp://portal.tunnel.example.net'],
+      ['WEBAUTHN_ORIGIN', 'tauri://login.tunnel.example.net'],
+    ] as const)('still compares a non-web-scheme %s by registrable domain', (key, value) => {
+      expect(issueText({
+        ...APP, TUNNEL_FRAME_ANCESTOR: 'https://app.example.com', CORS_ALLOWED_ORIGINS: 'https://app.example.com', [key]: value,
+      })).toMatch(new RegExp(`shares a registrable domain with ${key} origin`));
     });
   });
 
