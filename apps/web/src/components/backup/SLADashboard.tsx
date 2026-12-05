@@ -47,6 +47,11 @@ type SLADashboardData = {
   // null when the caller's site ceiling is empty — no visible device means no
   // compliance or RPO/RTO figure to report. Rendered via `?? 0` below.
   compliancePercent?: number | null;
+  // Active configs that target at least one device/group, and those that
+  // target nothing (never measured, never compliant). #12335
+  activeConfigs?: number;
+  measuredConfigs?: number;
+  unscopedConfigs?: number;
   activeBreaches?: number;
   avgRpoMinutes?: number | null;
   avgRtoMinutes?: number | null;
@@ -139,10 +144,17 @@ export default function SLADashboard() {
     if (saved) fetchData();
   }, [fetchData]);
 
-  const compliance = dashboard.compliancePercent ?? 0;
+  // null means "nothing measured": render that, never a 100% / 0 min figure (#12095).
+  const compliance = typeof dashboard.compliancePercent === 'number' ? dashboard.compliancePercent : null;
   const activeBreaches = dashboard.activeBreaches ?? 0;
-  const avgRpo = dashboard.avgRpoMinutes ?? 0;
-  const avgRto = dashboard.avgRtoMinutes ?? 0;
+  const avgRpo = typeof dashboard.avgRpoMinutes === 'number' ? dashboard.avgRpoMinutes : null;
+  const avgRto = typeof dashboard.avgRtoMinutes === 'number' ? dashboard.avgRtoMinutes : null;
+  const unscopedConfigs = dashboard.unscopedConfigs ?? 0;
+  const notMeasuredPrompt = compliance !== null
+    ? null
+    : (dashboard.activeConfigs ?? 0) > 0
+      ? t('sLADashboard.noTargetedConfigsPrompt')
+      : t('sLADashboard.noSlaConfiguredPrompt');
 
   if (loading) {
     return (
@@ -171,12 +183,18 @@ export default function SLADashboard() {
             <ShieldCheck className="h-4 w-4 text-success" />
             <p className="text-xs font-medium text-muted-foreground">{t('sLADashboard.compliance')}</p>
           </div>
-          <p className={cn(
-            'mt-1 text-2xl font-bold',
-            compliance >= 95 ? 'text-success' : compliance >= 80 ? 'text-warning' : 'text-destructive'
-          )}>
-            {formatPercent(compliance / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-          </p>
+          {compliance === null ? (
+            <p data-testid="sla-compliance-value" className="mt-1 text-2xl font-bold text-muted-foreground">
+              {t('sLADashboard.notMeasured')}
+            </p>
+          ) : (
+            <p data-testid="sla-compliance-value" className={cn(
+              'mt-1 text-2xl font-bold',
+              compliance >= 95 ? 'text-success' : compliance >= 80 ? 'text-warning' : 'text-destructive'
+            )}>
+              {formatPercent(compliance / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+            </p>
+          )}
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-2">
@@ -192,16 +210,34 @@ export default function SLADashboard() {
             <Clock className="h-4 w-4 text-primary" />
             <p className="text-xs font-medium text-muted-foreground">{t('sLADashboard.avgRpo')}</p>
           </div>
-          <p className="mt-1 text-2xl font-bold text-foreground">{avgRpo} {t('sLADashboard.min')}</p>
+          <p data-testid="sla-avg-rpo-value" className={cn('mt-1 text-2xl font-bold', avgRpo === null ? 'text-muted-foreground' : 'text-foreground')}>
+            {avgRpo === null ? t('sLADashboard.notMeasured') : `${avgRpo} ${t('sLADashboard.min')}`}
+          </p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-primary" />
             <p className="text-xs font-medium text-muted-foreground">{t('sLADashboard.avgRto')}</p>
           </div>
-          <p className="mt-1 text-2xl font-bold text-foreground">{avgRto} {t('sLADashboard.min')}</p>
+          <p data-testid="sla-avg-rto-value" className={cn('mt-1 text-2xl font-bold', avgRto === null ? 'text-muted-foreground' : 'text-foreground')}>
+            {avgRto === null ? t('sLADashboard.notMeasured') : `${avgRto} ${t('sLADashboard.min')}`}
+          </p>
         </div>
       </div>
+
+      {notMeasuredPrompt && (
+        <p data-testid="sla-not-measured-prompt" className="text-sm text-muted-foreground">{notMeasuredPrompt}</p>
+      )}
+      {unscopedConfigs > 0 && (
+        <div
+          role="alert"
+          data-testid="sla-unscoped-warning"
+          className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{t('sLADashboard.unscopedConfigsWarning', { count: unscopedConfigs })}</span>
+        </div>
+      )}
 
       {/* SLA Configs */}
       <div className="rounded-lg border bg-card p-5 shadow-xs">
@@ -236,7 +272,13 @@ export default function SLADashboard() {
                     <td className="py-2.5 pr-4 font-medium text-foreground">{cfg.name}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rpoTargetMinutes} {t('sLADashboard.min')}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rtoTargetMinutes} {t('sLADashboard.min')}</td>
-                    <td className="py-2.5 pr-4 text-muted-foreground">{cfg.targetDevices?.length ?? 0}</td>
+                    <td className="py-2.5 pr-4 text-muted-foreground">
+                      {(cfg.targetDevices?.length ?? 0) + (cfg.targetGroups?.length ?? 0) === 0
+                        ? <span className="text-warning">{t('sLADashboard.noTargets')}</span>
+                        : (cfg.targetDevices?.length ?? 0) > 0
+                          ? cfg.targetDevices!.length
+                          : `${cfg.targetGroups!.length} ${t('sLAConfigDialog.deviceGroups')}`}
+                    </td>
                     <td className="py-2.5 pr-4">
                       <button
                         type="button"

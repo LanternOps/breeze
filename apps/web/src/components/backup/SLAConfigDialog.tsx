@@ -93,6 +93,11 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
       setError('RTO target must be at least 1 minute');
       return;
     }
+    if ((scopeMode === 'devices' ? selectedDeviceIds : selectedGroupIds).length === 0) {
+      // The API refuses an empty scope (#12335); catch it before the round trip.
+      setError(t('sLAConfigDialog.scopeRequired'));
+      return;
+    }
     if (scopeMode === 'devices' && !deviceOptions.canSubmit) {
       setError('Device choices are not ready. Retry or finish loading devices before saving.');
       return;
@@ -129,7 +134,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
     } finally {
       setSaving(false);
     }
-  }, [active, alertOnBreach, config?.id, deviceOptions.canSubmit, isEdit, name, onClose, rpoMinutes, rtoMinutes, scopeMode, selectedDeviceIds, selectedGroupIds]);
+  }, [t, active, alertOnBreach, config?.id, deviceOptions.canSubmit, isEdit, name, onClose, rpoMinutes, rtoMinutes, scopeMode, selectedDeviceIds, selectedGroupIds]);
 
   const toggleGroup = (id: string) => {
     setSelectedGroupIds((prev) =>

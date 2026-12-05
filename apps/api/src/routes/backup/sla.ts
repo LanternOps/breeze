@@ -9,6 +9,7 @@ import { requireMfa, requirePermission, requireScope } from '../../middleware/au
 import { writeRouteAudit } from '../../services/auditEvents';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { resolveScopedOrgId } from './helpers';
+import { hasSlaTarget, summarizeSlaCompliance, SLA_EMPTY_SCOPE_MESSAGE } from '../../services/backupSlaSummary';
 import {
   slaConfigCreateSchema,
   slaConfigUpdateSchema,
@@ -130,6 +131,18 @@ slaRoutes.patch(
 
     if (!existing) {
       return c.json({ error: 'SLA config not found' }, 404);
+    }
+
+    // The refusal applies to the scope the row would END UP with, so a partial
+    // PATCH (clear devices, keep groups) is judged against the stored value.
+    // A PATCH that does not touch targets is never refused: legacy empty-scope
+    // rows stay editable (rename, deactivate) and are not mutated.
+    if (payload.targetDevices !== undefined || payload.targetGroups !== undefined) {
+      const nextDevices = payload.targetDevices ?? existing.targetDevices;
+      const nextGroups = payload.targetGroups ?? existing.targetGroups;
+      if (!hasSlaTarget(nextDevices, nextGroups)) {
+        return c.json({ error: SLA_EMPTY_SCOPE_MESSAGE }, 400);
+      }
     }
 
     const updateData: Record<string, unknown> = { updatedAt: new Date() };
@@ -276,6 +289,8 @@ slaRoutes.get(
 function emptySlaDashboard() {
   return {
     activeConfigs: 0,
+    measuredConfigs: 0,
+    unscopedConfigs: 0,
     compliancePercent: null,
     compliantConfigs: 0,
     activeBreaches: 0,
@@ -319,13 +334,17 @@ slaRoutes.get('/dashboard', requirePermission(PERMISSIONS.ORGS_READ.resource, PE
     ? inArray(recoveryReadiness.deviceId, allowedDeviceIds)
     : undefined;
 
-  const [configs, activeBreaches, totalEvents, avgReadiness] = await Promise.all([
-    // Total active SLA configs
+  const [activeConfigRows, activeBreaches, totalEvents, avgReadiness, breachedConfigRows] = await Promise.all([
+    // Active SLA configs with their scope: a config that targets nothing
+    // measures nothing and must not count as compliant (#12335).
     db
-      .select({ count: sql<number>`count(*)::int` })
+      .select({
+        id: backupSlaConfigs.id,
+        targetDevices: backupSlaConfigs.targetDevices,
+        targetGroups: backupSlaConfigs.targetGroups,
+      })
       .from(backupSlaConfigs)
-      .where(and(eq(backupSlaConfigs.orgId, orgId), eq(backupSlaConfigs.isActive, true)))
-      .then((r) => r[0]?.count ?? 0),
+      .where(and(eq(backupSlaConfigs.orgId, orgId), eq(backupSlaConfigs.isActive, true))),
 
     // Active breaches (unresolved events)
     db
@@ -347,40 +366,42 @@ slaRoutes.get('/dashboard', requirePermission(PERMISSIONS.ORGS_READ.resource, PE
       )
       .then((r) => r[0]?.count ?? 0),
 
-    // Average RPO/RTO from recovery readiness
+    // Average RPO/RTO from recovery readiness. No rows -> NULL, never 0.
     db
       .select({
-        avgRpo: sql<number>`coalesce(avg(${recoveryReadiness.estimatedRpoMinutes}), 0)::int`,
-        avgRto: sql<number>`coalesce(avg(${recoveryReadiness.estimatedRtoMinutes}), 0)::int`,
+        avgRpo: sql<number | null>`round(avg(${recoveryReadiness.estimatedRpoMinutes}))::int`,
+        avgRto: sql<number | null>`round(avg(${recoveryReadiness.estimatedRtoMinutes}))::int`,
       })
       .from(recoveryReadiness)
       .where(and(eq(recoveryReadiness.orgId, orgId), readinessSiteCondition))
-      .then((r) => r[0] ?? { avgRpo: 0, avgRto: 0 }),
+      .then((r) => r[0] ?? { avgRpo: null, avgRto: null }),
+
+    // Configs that currently have an unresolved breach.
+    db
+      .selectDistinct({ slaConfigId: backupSlaEvents.slaConfigId })
+      .from(backupSlaEvents)
+      .where(and(eq(backupSlaEvents.orgId, orgId), isNull(backupSlaEvents.resolvedAt), eventSiteCondition)),
   ]);
 
-  // Compliance %: configs with zero active breaches / total active configs
-  const configsWithBreaches = activeBreaches > 0
-    ? await db
-        .select({ count: sql<number>`count(distinct ${backupSlaEvents.slaConfigId})::int` })
-        .from(backupSlaEvents)
-        .where(and(eq(backupSlaEvents.orgId, orgId), isNull(backupSlaEvents.resolvedAt), eventSiteCondition))
-        .then((r) => r[0]?.count ?? 0)
-    : 0;
-
-  const compliantConfigs = Math.max(0, configs - configsWithBreaches);
-  const compliancePercent = configs > 0
-    ? Math.round((compliantConfigs / configs) * 100)
-    : 100;
+  const summary = summarizeSlaCompliance(
+    activeConfigRows,
+    breachedConfigRows.map((r) => r.slaConfigId).filter((id): id is string => typeof id === 'string'),
+  );
+  // RPO/RTO averages come from recovery_readiness, which is org/device wide,
+  // not per SLA. With no measured config they are not an SLA result.
+  const hasMeasurement = summary.measuredConfigs > 0;
 
   return c.json({
     data: {
-      activeConfigs: configs,
-      compliancePercent,
-      compliantConfigs,
+      activeConfigs: summary.activeConfigs,
+      measuredConfigs: summary.measuredConfigs,
+      unscopedConfigs: summary.unscopedConfigs,
+      compliancePercent: summary.compliancePercent,
+      compliantConfigs: summary.compliantConfigs,
       activeBreaches,
       totalEventsLast30d: totalEvents,
-      avgRpoMinutes: avgReadiness.avgRpo,
-      avgRtoMinutes: avgReadiness.avgRto,
+      avgRpoMinutes: hasMeasurement ? (avgReadiness.avgRpo ?? null) : null,
+      avgRtoMinutes: hasMeasurement ? (avgReadiness.avgRto ?? null) : null,
     },
   });
 });
