@@ -3083,7 +3083,7 @@
       "ticketAutonomousWrites": "Écritures autonomes de tickets",
       "ticketAutonomousWritesHint": "Dérogation d'organisation uniquement — les écritures autonomes de tickets nécessitent le mode action et cette activation au niveau de l'organisation",
       "ticketWorkRuns": "Diagnostiquer les appareils des tickets",
-      "ticketWorkRunsHint": "Dérogation d'organisation uniquement. Lorsque l'appareil d'un ticket est confirmé, l'agent de support lit cet appareil et ajoute une note privée de constatations. Il ne modifie rien sans approbation.",
+      "ticketWorkRunsHint": "Dérogation d'organisation uniquement. Lorsque l'appareil d'un ticket est confirmé, l'agent de support lit cet appareil et ajoute une note privée de constatations. Il ne modifie rien sans approbation. Ses notes sont visibles par toute personne pouvant lire les notes privées du ticket.",
       "alertCategories": "Catégories d'alertes",
       "alertCategoriesHint": "Seules les alertes dont la catégorie de modèle est listée ici réveillent cet agent. Laisser vide pour toute catégorie. Les alertes de correctifs portent « patching ».",
       "alertCategoriesPlaceholder": "p. ex. patching, monitor",

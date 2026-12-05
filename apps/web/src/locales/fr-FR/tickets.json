@@ -968,5 +968,23 @@
       "linkCount_other": "{{count}} liés",
       "approvals": "Approbations"
     }
+  },
+  "ticketWork": {
+    "title": "Diagnostic par IA",
+    "diagnose": "Diagnostiquer",
+    "tryAgain": "Réessayer",
+    "limitReached": "Ce ticket a utilisé ses 3 exécutions de diagnostic.",
+    "refused": {
+      "device_link_untrusted": "Confirmez d'abord l'appareil de ce ticket.",
+      "no_device": "Associez d'abord un appareil à ce ticket.",
+      "stage_disabled": "Le diagnostic par IA n'est pas activé pour cette organisation.",
+      "agent_off": "L'agent de support est désactivé pour cette organisation.",
+      "run_active": "Un diagnostic est déjà en cours.",
+      "ticket_run_ceiling": "Ce ticket a utilisé ses 3 exécutions de diagnostic.",
+      "ticket_closed": "Ce ticket est résolu ou clos.",
+      "ticket_work_run_active": "Un diagnostic est déjà en cours.",
+      "ticket_work_ceiling": "Ce ticket a utilisé ses 3 exécutions de diagnostic.",
+      "other": "Le diagnostic par IA n’a pas pu démarrer."
+    }
   }
 }

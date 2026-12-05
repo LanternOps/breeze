@@ -63,6 +63,22 @@ vi.mock('./runService', () => ({ createAndEnqueueAgentRun }));
 // that a proposal failure never blocks admission.
 const proposeTimeEntryFromOutboxClaim = vi.hoisted(() => vi.fn(async () => null));
 vi.mock('../aiTimeEntryProposal', () => ({ proposeTimeEntryFromOutboxClaim }));
+// #4176 W05 (#12388): the requester-reply continuation lane and card expiry.
+// Mocked wholesale — the rule is ticketWorkRequester.test.ts, the launcher is
+// ticketWorkLauncher.test.ts, the SQL is ticketWorkCards.test.ts and the
+// integration suites; here we pin only that the subscriber wires them.
+const w05 = vi.hoisted(() => ({
+  loadRequesterCommentFacts: vi.fn(async (..._a: unknown[]): Promise<unknown> => null),
+  isRequesterComment: vi.fn((..._a: unknown[]) => false),
+  launchTicketWorkRun: vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ launched: false, reason: 'no_prior_work' })),
+  expireTicketWorkCards: vi.fn(async (..._a: unknown[]): Promise<string[]> => []),
+}));
+vi.mock('./ticketWorkRequester', () => ({
+  loadRequesterCommentFacts: w05.loadRequesterCommentFacts,
+  isRequesterComment: w05.isRequesterComment,
+}));
+vi.mock('./ticketWorkLauncher', () => ({ launchTicketWorkRun: w05.launchTicketWorkRun }));
+vi.mock('./ticketWorkCards', () => ({ expireTicketWorkCards: w05.expireTicketWorkCards }));
 
 import { db, withSystemDbAccessContext } from '../../db';
 import type { BreezeEvent } from '../eventBus';
@@ -242,6 +258,10 @@ beforeEach(() => {
   });
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  w05.loadRequesterCommentFacts.mockReset().mockResolvedValue(null);
+  w05.isRequesterComment.mockReset().mockReturnValue(false);
+  w05.launchTicketWorkRun.mockReset().mockResolvedValue({ launched: false, reason: 'no_prior_work' });
+  w05.expireTicketWorkCards.mockReset().mockResolvedValue([]);
 });
 
 describe('handleTicketCreatedEvent', () => {
@@ -873,5 +893,103 @@ describe('AI time-entry proposal claim forwarding (#4177, W04)', () => {
   it('a malformed event (no ticketId) is dropped before the claim is ever forwarded', async () => {
     await handleTicketCommentedEvent(ticketCommentedEvent({ payload: { commentId: COMMENT_ID, aiDraft: claim } }));
     expect(proposeTimeEntryFromOutboxClaim).not.toHaveBeenCalled();
+  });
+});
+
+describe('requester-reply continuation lane (#4176 W05)', () => {
+  const FACTS = { comment: { senderContactId: 'c-cc' }, ticket: {} };
+
+  it('a Cc participant\'s reply re-triages but never launches ticket work', async () => {
+    mockCommentVerification([{ createdAt: new Date('2026-09-10T11:00:00Z') }]);
+    mockCleanTicket();
+    w05.loadRequesterCommentFacts.mockResolvedValue(FACTS);
+    w05.isRequesterComment.mockReturnValue(false);
+
+    await handleTicketCommentedEvent(ticketCommentedEvent());
+
+    expect(createAndEnqueueAgentRun).toHaveBeenCalledTimes(1);
+    expect(createAndEnqueueAgentRun).toHaveBeenCalledWith(expect.objectContaining({ profile: 'triage' }));
+    expect(w05.loadRequesterCommentFacts).toHaveBeenCalledWith({ orgId: ORG_ID, ticketId: TICKET_ID, commentId: COMMENT_ID });
+    expect(w05.isRequesterComment).toHaveBeenCalledWith(FACTS);
+    expect(w05.launchTicketWorkRun).not.toHaveBeenCalled();
+  });
+
+  it('the verified requester\'s reply launches a requester_reply continuation', async () => {
+    mockCommentVerification([{ createdAt: new Date('2026-09-10T11:00:00Z') }]);
+    mockCleanTicket();
+    w05.loadRequesterCommentFacts.mockResolvedValue(FACTS);
+    w05.isRequesterComment.mockReturnValue(true);
+
+    await handleTicketCommentedEvent(ticketCommentedEvent());
+
+    expect(w05.launchTicketWorkRun).toHaveBeenCalledWith({
+      orgId: ORG_ID, ticketId: TICKET_ID, trigger: { kind: 'requester_reply', commentId: COMMENT_ID },
+    });
+  });
+
+  it('a comment that fails the human/public verification is never considered', async () => {
+    mockCommentVerification([]);
+
+    await handleTicketCommentedEvent(ticketCommentedEvent());
+
+    expect(w05.loadRequesterCommentFacts).not.toHaveBeenCalled();
+    expect(w05.launchTicketWorkRun).not.toHaveBeenCalled();
+  });
+
+  it('a comment whose facts no longer load (moved ticket) launches nothing', async () => {
+    mockCommentVerification([{ createdAt: new Date('2026-09-10T11:00:00Z') }]);
+    mockCleanTicket();
+    w05.loadRequesterCommentFacts.mockResolvedValue(null);
+
+    await handleTicketCommentedEvent(ticketCommentedEvent());
+
+    expect(w05.isRequesterComment).not.toHaveBeenCalled();
+    expect(w05.launchTicketWorkRun).not.toHaveBeenCalled();
+  });
+
+  it('an infrastructure error in the continuation lane rethrows (retry is safe: both admissions dedupe)', async () => {
+    mockCommentVerification([{ createdAt: new Date('2026-09-10T11:00:00Z') }]);
+    mockCleanTicket();
+    w05.loadRequesterCommentFacts.mockRejectedValue(new Error('facts boom'));
+
+    await expect(handleTicketCommentedEvent(ticketCommentedEvent())).rejects.toThrow('facts boom');
+    // The triage run was admitted before the continuation lane ran.
+    expect(createAndEnqueueAgentRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('a ticket deleted before the launch (404) is dropped, not retried', async () => {
+    mockCommentVerification([{ createdAt: new Date('2026-09-10T11:00:00Z') }]);
+    mockCleanTicket();
+    w05.loadRequesterCommentFacts.mockResolvedValue(FACTS);
+    w05.isRequesterComment.mockReturnValue(true);
+    w05.launchTicketWorkRun.mockRejectedValue(Object.assign(new Error('Ticket not found'), { status: 404 }));
+
+    await expect(handleTicketCommentedEvent(ticketCommentedEvent())).resolves.toBeUndefined();
+  });
+});
+
+describe('ticket-work cards expire when the ticket resolves or closes (#4176 W05)', () => {
+  it.each(['resolved', 'closed'])('a status change to %s expires the ticket\'s pending cards', async (to) => {
+    if (to === 'resolved') {
+      mockResolvedTicketRead([{ status: 'resolved', resolutionNote: 'done' }]);
+    }
+
+    await handleTicketStatusChangedEvent(ticketStatusChangedEvent({ payload: { ticketId: TICKET_ID, from: 'open', to } }));
+
+    expect(w05.expireTicketWorkCards).toHaveBeenCalledWith({ orgId: ORG_ID, ticketId: TICKET_ID, cause: 'ticket_resolved' });
+  });
+
+  it('any other status change expires nothing and reads nothing', async () => {
+    await handleTicketStatusChangedEvent(ticketStatusChangedEvent({ payload: { ticketId: TICKET_ID, from: 'new', to: 'open' } }));
+
+    expect(w05.expireTicketWorkCards).not.toHaveBeenCalled();
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('an expiry failure rethrows for the queue retry', async () => {
+    w05.expireTicketWorkCards.mockRejectedValue(new Error('expire boom'));
+
+    await expect(handleTicketStatusChangedEvent(ticketStatusChangedEvent({ payload: { ticketId: TICKET_ID, from: 'open', to: 'closed' } })))
+      .rejects.toThrow('expire boom');
   });
 });

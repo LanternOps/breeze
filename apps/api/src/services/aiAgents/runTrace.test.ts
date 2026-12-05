@@ -7,6 +7,7 @@ import {
   mapWorkspaceSteps,
   projectAnalysisScope,
   projectRunChain,
+  projectRunTraceIntents,
   type RunTraceChainRowInput,
   type RunTraceRunInput,
 } from './runTrace';
@@ -1276,5 +1277,23 @@ describe('mapTicketProposal across proposal versions (W01, #12384)', () => {
       deviceWork: { warranted: true, goal: 'Check spooler' },
     }, [], [], undefined);
     expect(dto).toMatchObject({ version: 2, draftReplyClass: 'status_update', deviceWork: { warranted: true, goal: 'Check spooler' } });
+  });
+});
+
+describe('projectRunTraceIntents (#4176 W05)', () => {
+  it('projects exactly the run page\'s intent fields, including the caller\'s approval row', () => {
+    const rows = [{
+      id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null,
+      actionLabel: 'Restart Spooler', approvalRequestId: 'ar-1', arguments: { secret: 'x' },
+    }];
+    expect(projectRunTraceIntents(rows as never)).toEqual([{
+      id: 'i-1', status: 'pending_approval', actionName: 'manage_services', approvalScope: null, decidedVia: null,
+      actionLabel: 'Restart Spooler', approvalRequestId: 'ar-1',
+    }]);
+  });
+
+  it('missing label and approval row project as null', () => {
+    const [dto] = projectRunTraceIntents([{ id: 'i-2', status: 'completed', actionName: 'x', approvalScope: null, decidedVia: 'session_tap' }] as never);
+    expect(dto).toMatchObject({ actionLabel: null, approvalRequestId: null });
   });
 });
