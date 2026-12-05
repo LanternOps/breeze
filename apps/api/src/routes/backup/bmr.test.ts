@@ -2177,13 +2177,6 @@ describe('bmr routes', () => {
     expect(res.headers.get('Retry-After')).toBeTruthy();
   });
 
-  // D13: a bare-metal recovery fetches one object PER FILE
-  // (getAuthenticatedRecoveryDownloadTarget is called once per download
-  // request), so a legitimate 10,000+ file recovery must not be throttled by
-  // the per-token limit. Pin the raised constants directly rather than only
-  // asserting the 429 shape above, so a regression back toward the old
-  // 100/minute limit fails loudly here instead of silently reappearing in
-  // production telemetry.
   it.each([
     ['a missing object or intermediate directory (ENOENT)', Object.assign(new Error("ENOENT: no such file or directory, open '/srv/internal/path'"), { code: 'ENOENT' })],
     ['an intermediate path component that is a file (ENOTDIR)', Object.assign(new Error("ENOTDIR: not a directory, open '/srv/internal/path'"), { code: 'ENOTDIR' })],
@@ -2238,6 +2231,13 @@ describe('bmr routes', () => {
     expect(res.status).toBe(500);
   });
 
+  // D13: a bare-metal recovery fetches one object PER FILE
+  // (getAuthenticatedRecoveryDownloadTarget is called once per download
+  // request), so a legitimate 10,000+ file recovery must not be throttled by
+  // the per-token limit. Pin the raised constants directly rather than only
+  // asserting the 429 shape above, so a regression back toward the old
+  // 100/minute limit fails loudly here instead of silently reappearing in
+  // production telemetry.
   it('sizes the per-token download rate limit for a large bare-metal recovery, not a 100-object window', async () => {
     rateLimiterMock.mockResolvedValueOnce({
       allowed: true,
