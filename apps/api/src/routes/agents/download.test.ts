@@ -1169,8 +1169,10 @@ describe('GET /install.sh — generated installer script', () => {
     expect(script).toContain(
       'warn "breeze-backup helper could not be installed; backups will not run until it is present"',
     );
-    expect(script).toContain('mv "$BACKUP_TMPFILE" "$INSTALL_DIR/breeze-backup"');
-    expect(script).toContain('chmod 755 "$INSTALL_DIR/breeze-backup"');
+    // Staged beside the target and renamed over it (#13359).
+    expect(script).toContain('BACKUP_STAGED="$(mktemp "$INSTALL_DIR/.breeze-backup.XXXXXX")"');
+    expect(script).toContain('chmod 755 "$BACKUP_STAGED"');
+    expect(script).toContain('mv -f "$BACKUP_STAGED" "$INSTALL_DIR/breeze-backup"');
     expect(script).toMatch(/restorecon -v "\$INSTALL_DIR\/breeze-backup"/);
     // Must appear after the agent binary is confirmed installed.
     const agentInstalledIdx = script.indexOf('success "Installed $INSTALL_DIR/$BINARY_NAME"');
@@ -1521,7 +1523,7 @@ describe('install.sh — Linux data dir, breeze group and agent version floor (#
     async function runFloor(versionOutput: string | null): Promise<{ code: number; output: string }> {
       const script = await fetchScript();
       const start = script.indexOf('MIN_AGENT_VERSION="0.118.0"');
-      const end = script.indexOf('# ----- Stop existing service');
+      const end = script.indexOf('# ----- Stage the new binary beside the target');
       const block = script.slice(start, end);
       const bin = join(tmp, 'agent');
       writeFileSync(

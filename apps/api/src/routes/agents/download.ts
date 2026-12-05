@@ -1456,26 +1456,58 @@ if [[ -n "\$DOWNLOADED_VERSION" ]]; then
   fi
 fi
 
-# ----- Stop existing service before replacing binary (safe for upgrades) -----
-if command -v systemctl &>/dev/null && systemctl is-active --quiet breeze-agent 2>/dev/null; then
-  info "Stopping existing Breeze Agent service..."
-  if ! systemctl stop breeze-agent 2>&1; then
-    warn "Failed to stop existing service cleanly — continuing anyway"
+# ----- Stage the new binary beside the target (#13359) -----
+# The running agent is deliberately NOT stopped. The download above lives in
+# the system temp dir, often another filesystem, where \`mv\` unlinks the old
+# file and then copies, leaving a window with no binary at all. Instead the
+# verified download is copied to a temporary file in \$INSTALL_DIR itself (same
+# filesystem) and renamed over the target, which is atomic and works while the
+# old agent is executing it (it keeps the old inode). The old agent keeps
+# running until the single \`systemctl restart\` at the very end, so a failure
+# anywhere before the rename exits with nothing changed, and a failure after
+# it still leaves the previous agent running.
+STAGED_AGENT=""
+cleanup_linux_install() {
+  rm -f "\$TMPFILE" "\$METADATA_FILE"
+  if [[ -n "\$STAGED_AGENT" ]]; then
+    rm -f "\$STAGED_AGENT"
   fi
+}
+trap cleanup_linux_install EXIT
+# Make an interrupt run the EXIT trap too, so no staged copy is left behind.
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+NOTHING_CHANGED="Nothing was changed; the existing agent (if any) keeps running."
+info "Staging the new agent binary in \$INSTALL_DIR..."
+if ! STAGED_AGENT="\$(mktemp "\$INSTALL_DIR/.\$BINARY_NAME.XXXXXX")"; then
+  STAGED_AGENT=""
+  fatal "Could not create a temporary file in \$INSTALL_DIR. \$NOTHING_CHANGED"
+fi
+if ! cp "\$TMPFILE" "\$STAGED_AGENT" || ! chmod 755 "\$STAGED_AGENT"; then
+  fatal "Could not stage the new agent binary in \$INSTALL_DIR (is the disk full?). \$NOTHING_CHANGED"
+fi
+# Re-verify the copy that will actually be renamed into place.
+if [[ "\$(sha256_file "\$STAGED_AGENT" | tr 'A-F' 'a-f')" != "\$EXPECTED_SHA256" ]]; then
+  fatal "The staged agent binary in \$INSTALL_DIR does not match the release checksum (is the disk full?). \$NOTHING_CHANGED"
 fi
 
 # ----- Install binary -----
 info "Installing to \$INSTALL_DIR/\$BINARY_NAME..."
-mv "\$TMPFILE" "\$INSTALL_DIR/\$BINARY_NAME"
-chmod 755 "\$INSTALL_DIR/\$BINARY_NAME"
-# On SELinux-enforcing hosts (Fedora family) the binary inherits the mktemp
-# file's user_tmp_t label through the mv, so systemd/init is denied execute
-# (203/EXEC) after a reboot. Restore the default context for the install path.
-# Guarded by command existence so it is a no-op on non-SELinux systems.
+if ! mv -f "\$STAGED_AGENT" "\$INSTALL_DIR/\$BINARY_NAME"; then
+  fatal "Could not move the new agent binary into place at \$INSTALL_DIR/\$BINARY_NAME. \$NOTHING_CHANGED"
+fi
+STAGED_AGENT=""
+# The staged file was created in the target's own directory, so it already
+# carries that directory's default SELinux type; restore the path's context
+# anyway so systemd/init is never denied execute (203/EXEC) on an
+# SELinux-enforcing host (Fedora family, issue #1389). Guarded by command
+# existence so it is a no-op on non-SELinux systems.
 if command -v restorecon &>/dev/null; then
   restorecon -v "\$INSTALL_DIR/\$BINARY_NAME" 2>/dev/null || true
 fi
-trap - EXIT
+cleanup_linux_install
+trap - EXIT INT TERM
 success "Installed \$INSTALL_DIR/\$BINARY_NAME"
 
 # ----- Install breeze-backup (non-fatal) -----
@@ -1500,7 +1532,8 @@ if (
   fi
 
   BACKUP_TMPFILE="$(mktemp)"
-  trap 'rm -f "\$BACKUP_TMPFILE" "\$BACKUP_METADATA_FILE"' EXIT
+  BACKUP_STAGED=""
+  trap 'rm -f "\$BACKUP_TMPFILE" "\$BACKUP_METADATA_FILE"; if [[ -n "\$BACKUP_STAGED" ]]; then rm -f "\$BACKUP_STAGED"; fi' EXIT
 
   BACKUP_HTTP_CODE="$(curl -fsSL -w '%{http_code}' -o "\$BACKUP_TMPFILE" "\$BACKUP_DOWNLOAD_URL" 2>/dev/null)" || true
   if [[ "\$BACKUP_HTTP_CODE" != "200" ]]; then
@@ -1517,12 +1550,24 @@ if (
   # the subshell's exit status. Check each explicitly and route through fatal
   # (an unconditional \`exit\`, unaffected by -e) so a real failure here is
   # reported as "could not be installed", not a false success.
-  if ! mv "\$BACKUP_TMPFILE" "\$INSTALL_DIR/breeze-backup"; then
+  #
+  # Same staging as the agent binary (#13359): copy beside the target, then
+  # rename over it, so a running backup job keeps its inode and a failure
+  # leaves the previous breeze-backup in place.
+  if ! BACKUP_STAGED="\$(mktemp "\$INSTALL_DIR/.breeze-backup.XXXXXX")"; then
+    BACKUP_STAGED=""
+    fatal "Could not create a temporary file in \$INSTALL_DIR for breeze-backup."
+  fi
+  if ! cp "\$BACKUP_TMPFILE" "\$BACKUP_STAGED" || ! chmod 755 "\$BACKUP_STAGED"; then
+    fatal "Failed to stage breeze-backup in \$INSTALL_DIR."
+  fi
+  if [[ "\$(sha256_file "\$BACKUP_STAGED" | tr 'A-F' 'a-f')" != "\$BACKUP_EXPECTED_SHA256" ]]; then
+    fatal "The staged breeze-backup does not match the release checksum."
+  fi
+  if ! mv -f "\$BACKUP_STAGED" "\$INSTALL_DIR/breeze-backup"; then
     fatal "Failed to install breeze-backup binary to \$INSTALL_DIR/breeze-backup."
   fi
-  if ! chmod 755 "\$INSTALL_DIR/breeze-backup"; then
-    fatal "Failed to set permissions on \$INSTALL_DIR/breeze-backup."
-  fi
+  BACKUP_STAGED=""
   if command -v restorecon &>/dev/null; then
     restorecon -v "\$INSTALL_DIR/breeze-backup" 2>/dev/null || true
   fi
@@ -1564,7 +1609,7 @@ fi
 # applies to this one invocation, never exported into this shell.
 if ! BREEZE_AGENT_ENROLLMENT_KEY="\$BREEZE_ENROLL_TOKEN" BREEZE_AGENT_ENROLLMENT_SECRET="\$BREEZE_ENROLLMENT_SECRET" \
     "\$INSTALL_DIR/\$BINARY_NAME" "\${ENROLL_ARGS[@]}"; then
-  fatal "Enrollment failed. Check the server URL and that the enrollment token is valid and not expired (plus the enrollment secret, if your server requires one)."
+  fatal "Enrollment failed. Check the server URL and that the enrollment token is valid and not expired (plus the enrollment secret, if your server requires one). The new agent binary is installed; the agent service was not restarted, so an agent that was already running keeps running."
 fi
 success "Agent enrolled successfully"
 
@@ -1597,9 +1642,23 @@ ReadWritePaths=$CONFIG_DIR
 WantedBy=multi-user.target
 SERVICEEOF
 
-  systemctl daemon-reload
-  systemctl enable breeze-agent
-  systemctl start breeze-agent
+  if ! systemctl daemon-reload; then
+    fatal "systemctl daemon-reload failed. The new agent binary is installed but the service was not restarted. Recover with: sudo systemctl daemon-reload && sudo systemctl restart breeze-agent"
+  fi
+  if ! systemctl enable breeze-agent; then
+    warn "Could not enable breeze-agent at boot. Fix with: sudo systemctl enable breeze-agent"
+  fi
+  # The one and only restart (#13359): stops the old agent, which kept running
+  # the previous binary until now, and starts the new one. \`restart\` also
+  # starts a service that was not running (fresh install).
+  info "Restarting the Breeze Agent service on the new binary..."
+  if ! systemctl restart breeze-agent; then
+    error "The Breeze Agent service could NOT be started on the new version."
+    error "This host is not being managed until it starts. Recover with:"
+    error "  sudo systemctl start breeze-agent"
+    error "  sudo journalctl -u breeze-agent -n 100 --no-pager"
+    exit 1
+  fi
   success "systemd service installed and started"
 else
   warn "systemd not found. Please configure the agent to start on boot manually."
