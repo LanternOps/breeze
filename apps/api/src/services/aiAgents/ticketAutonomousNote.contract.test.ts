@@ -212,18 +212,30 @@ describe('autonomous private-note lane contract (#4209)', () => {
     expect(src).toMatch(/error:\s*'agent_principal_unsupported_action'/);
   });
 
-  it('the migration carries the database-level private CHECK', () => {
+  it('the AI-public backstop is narrowed, not dropped', () => {
+    // The shipped file is history (content-hash immutable): it still carries
+    // the original, validating private CHECK.
     const sql = readFileSync(
       resolve(MIGRATIONS_DIR, '2026-10-16-183100-ticket-comment-agent-note-private-chk.sql'),
       'utf8',
     );
     expect(sql).toContain('ticket_comments_agent_note_private_chk');
     expect(sql).toMatch(/origin_principal_kind\s*<>\s*'ai_agent'\s*OR\s*is_public\s*=\s*false/);
-    // A NOT VALID constraint would not check the rows already in the table.
     // Comment lines are stripped first — the file's own header explains why
     // NOT VALID was rejected, and that prose must not satisfy the assertion.
-    const statements = sql.split('\n').filter((line) => !line.trim().startsWith('--')).join('\n');
-    expect(statements).not.toMatch(/NOT\s+VALID/i);
+    const strip = (s: string) => s.split('\n').filter((line) => !line.trim().startsWith('--')).join('\n');
+    expect(strip(sql)).not.toMatch(/NOT\s+VALID/i);
+
+    // AI-run helpdesk loop W06 (#4176): the successor admits an AI-origin
+    // public row only with a reply intent (whose trigger guard checks it),
+    // and the old CHECK goes only after the successor is validated.
+    const w06 = strip(readFileSync(resolve(MIGRATIONS_DIR, '2027-02-09-100600-ticket-reply-intent.sql'), 'utf8'));
+    expect(w06).toMatch(/ticket_comments_agent_public_needs_reply_intent_chk[\s\S]*origin_principal_kind\s*<>\s*'ai_agent'\s*OR\s*is_public\s*=\s*false\s*OR\s*reply_intent_id\s+IS\s+NOT\s+NULL/);
+    const validate = strip(readFileSync(resolve(MIGRATIONS_DIR, '2027-02-09-100620-ticket-reply-intent-validate.sql'), 'utf8'));
+    expect(validate.indexOf('VALIDATE CONSTRAINT ticket_comments_agent_public_needs_reply_intent_chk'))
+      .toBeGreaterThan(-1);
+    expect(validate.indexOf('VALIDATE CONSTRAINT ticket_comments_agent_public_needs_reply_intent_chk'))
+      .toBeLessThan(validate.indexOf('DROP CONSTRAINT IF EXISTS ticket_comments_agent_note_private_chk'));
   });
 
   it('evaluateTicketAutonomy grants only when all five gates hold', async () => {

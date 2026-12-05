@@ -58,13 +58,16 @@ vi.mock('../services/tenantStatus', () => ({
   TenantInactiveError: TenantInactiveErrorClass,
 }));
 
-vi.mock('../db', () => ({
-  // `db` is unused by the middleware but imported (at module load) by the real
-  // officeAddinBindings module pulled in for vetBinding above.
-  db: {},
-  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
-  withDbAccessContext: withDbAccessContextMock,
-}));
+vi.mock('../db', () => {
+  const dbMock = {
+    // `db` is unused by the middleware but imported (at module load) by the real
+    // officeAddinBindings module pulled in for vetBinding above.
+    db: {},
+    withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
+    withDbAccessContext: withDbAccessContextMock,
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 vi.mock('./auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./auth')>();

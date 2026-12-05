@@ -554,6 +554,19 @@ export const ticketComments = pgTable('ticket_comments', {
   // ticketDrafts.ts imports `tickets` from this file, the same circular-import
   // reason as agentRunId above.
   sourceDraftId: uuid('source_draft_id'),
+  // AI-run helpdesk loop W06 (#4176, W00 C8, 2027-02-09-100600): the approved
+  // `ticket_ai_reply` intent this AI reply consumed. Set only on an AI-origin
+  // public row (CHECK ticket_comments_reply_intent_shape_chk), and required
+  // there (ticket_comments_agent_public_needs_reply_intent_chk). A bare uuid
+  // with NO foreign key: the intent stays with its org on a ticket move,
+  // ticket merge or org merge while the comment follows its ticket, so every
+  // FK action fails one lifecycle (SET NULL breaks the CHECK, RESTRICT blocks
+  // erasure, CASCADE deletes a sent reply). The trigger
+  // ticket_comments_ai_reply_guard checks the intent at INSERT and freezes
+  // the row on UPDATE; same no-FK precedent as action_intents.tool_source_tool_id.
+  // The partial unique index ticket_comments_reply_intent_uq (built
+  // CONCURRENTLY by 2027-02-09-100610) is SQL-only, like the others above.
+  replyIntentId: uuid('reply_intent_id'),
 });
 
 export const assetCheckouts = pgTable('asset_checkouts', {

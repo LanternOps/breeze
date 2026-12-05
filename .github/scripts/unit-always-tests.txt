@@ -325,6 +325,7 @@ apps/api/src/db/securityQuarantineExecutionAuthorityMigration.integration.test.t
 apps/api/src/db/seed.test.ts
 apps/api/src/db/siteLocationColumnsMigration.test.ts
 apps/api/src/db/ticketCommentsSourceDraftUqMigration.test.ts
+apps/api/src/db/ticketReplyIntent.migration.test.ts
 apps/api/src/db/ticketTypeMigration.test.ts
 apps/api/src/db/ticketsEmailReviewPermissionMigration.test.ts
 apps/api/src/db/ticketsRecordApprovalPermissionMigration.test.ts
@@ -370,6 +371,7 @@ apps/api/src/jobs/workspaceReaper.test.ts
 apps/api/src/middleware/agentAuth.test.ts
 apps/api/src/middleware/automationPrincipal.contract.test.ts
 apps/api/src/middleware/bodyLimit.test.ts
+apps/api/src/middleware/requestStatementTimeoutCoverage.test.ts
 apps/api/src/middleware/routeReferrerPolicy.test.ts
 apps/api/src/middleware/sameOriginFrame.test.ts
 apps/api/src/middleware/trustCrossOrigin.test.ts
@@ -519,6 +521,7 @@ apps/api/src/services/aiToolsIncident.releaseContainment.test.ts
 apps/api/src/services/aiToolsPam.test.ts
 apps/api/src/services/aiToolsQuoteStatusParity.test.ts
 apps/api/src/services/aiToolsSiteScope.contract.test.ts
+apps/api/src/services/aiToolsTicketReply.registration.test.ts
 apps/api/src/services/aiToolsTopologyOps.permissions.contract.test.ts
 apps/api/src/services/aiToolsWisp.registration.test.ts
 apps/api/src/services/aiWorkspaceMetrics.test.ts

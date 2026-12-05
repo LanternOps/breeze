@@ -1171,6 +1171,11 @@ export const TIER3_SUPERVISED_TOOLS = new Set<string>([
   // the approver). launch_specialist is NOT here: its base tier is 2, and its
   // tier-3 kinds are classified by TIER3_SUPERVISED_ACTIONS above.
   'wisp_specialist_request',
+  // AI-run helpdesk loop W06 (#4176, W00 C8): the AI reply carrier — one
+  // approver, the same tier a customer-visible AI-composed comment already has
+  // (manage_tickets comment escalation below). The ticket_comments guard pins
+  // the exact text by digest, so no effect-digest pin is needed here.
+  'ticket_ai_reply',
   // Full-control W16 PR A (#6786), Decision 1: a RECORDED EXCEPTION to the class rule. A launch cannot be undone
   // (credits) and it can notify people, which the rule would make four-eyes. Supervised instead, because what each
   // launches is findings or per-effect approvals: a patch run executes nothing (patchLimits pins the run loop to 0
@@ -2015,6 +2020,9 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // human — not tool gates.
   launch_specialist: { resource: 'ai_sessions', action: 'use' },
   wisp_specialist_request: { resource: 'ai_sessions', action: 'use' },
+  // AI-run helpdesk loop W06 (#4176, W00 C8): the reply carrier is approved by
+  // whoever may write the ticket — the same permission as "Send as me".
+  ticket_ai_reply: { resource: 'tickets', action: 'write' },
   // Full-control W16 PR A (#6786): = requirePermission on POST /ai/patch-plan/runs and POST /ai/operator/tasks.
   run_patch_plan: { resource: 'ai_agents', action: 'write' },
   create_operator_task: { resource: 'ai_agents', action: 'write' },
@@ -4717,6 +4725,11 @@ export function buildApprovalDescription(
     case 'wisp_specialist_request':
     case 'launch_specialist': {
       parts.push(describeSpecialistRequest(input));
+      break;
+    }
+    // AI-run helpdesk loop W06 (#4176): the AI reply approval card.
+    case 'ticket_ai_reply': {
+      parts.push(`Send an AI reply (${String(input.replyClass ?? 'other')}) to ${String(input.recipientEmail ?? 'the requester')}`);
       break;
     }
     case 'execute_command': {

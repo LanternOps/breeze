@@ -51,19 +51,22 @@ vi.mock('../../services/portal/sessionRevocation', async (importOriginal) => ({
   revokePortalSessionDurably,
 }));
 
-vi.mock('../../db', () => ({
-  db: {
-    update: () => ({ set: () => ({ where: () => Promise.resolve([]) }) }),
-    select: (columns: Record<string, unknown>) => ({
-      from: () => ({
-        where: (w: unknown) => { whereSpy(w); return { limit: (n: number) => { limitSpy(n); return Promise.resolve(project(columns)); } }; },
+vi.mock('../../db', () => {
+  const dbMock = {
+    db: {
+      update: () => ({ set: () => ({ where: () => Promise.resolve([]) }) }),
+      select: (columns: Record<string, unknown>) => ({
+        from: () => ({
+          where: (w: unknown) => { whereSpy(w); return { limit: (n: number) => { limitSpy(n); return Promise.resolve(project(columns)); } }; },
+        }),
       }),
-    }),
-  },
-  withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
-  withSystemDbAccessContext: (fn: () => unknown) => fn(),
-  runOutsideDbContext: <T,>(fn: () => T) => fn(),
-}));
+    },
+    withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
+    withSystemDbAccessContext: (fn: () => unknown) => fn(),
+    runOutsideDbContext: <T,>(fn: () => T) => fn(),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 vi.mock('../../db/schema', () => ({
   discoveredAssetTypeEnum: { enumValues: [] },
   portalUsers: {
