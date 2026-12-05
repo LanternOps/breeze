@@ -11,7 +11,8 @@
  * It also pins the Beta nav placements and the Beta label's locale keys.
  */
 import { describe, expect, it } from 'vitest';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -55,49 +56,105 @@ const stripApiPrefix = (route: string) => route.replace(/^\/api\/v1(?=\/|$)/, ''
 
 // ── API call sites (fetchWithAuth request arguments, not bare strings) ────────
 
-/** Template literal → path with every `${…}` as `:p`; query and hash dropped. */
-function renderTemplate(node: ts.TemplateExpression): string {
-  let out = node.head.text;
-  for (const span of node.templateSpans) out += ':p' + span.literal.text;
-  return out;
+interface ScanCtx {
+  sf: ts.SourceFile;
+  /** Real path of the file, for resolving imported constants; undefined for inline sources. */
+  fileName?: string;
 }
 
-/** The literal paths an argument can evaluate to, following same-file `const x = …` and ternaries. */
-function pathsOf(expr: ts.Expression, sf: ts.SourceFile, depth = 0): string[] {
-  if (depth > 4) return [];
-  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return [expr.text];
-  if (ts.isTemplateExpression(expr)) return [renderTemplate(expr)];
-  if (ts.isParenthesizedExpression(expr)) return pathsOf(expr.expression, sf, depth + 1);
-  if (ts.isConditionalExpression(expr)) {
-    return [...pathsOf(expr.whenTrue, sf, depth + 1), ...pathsOf(expr.whenFalse, sf, depth + 1)];
-  }
-  if (ts.isIdentifier(expr)) {
-    const found: string[] = [];
-    const visit = (node: ts.Node): void => {
-      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === expr.text && node.initializer) {
-        found.push(...pathsOf(node.initializer, sf, depth + 1));
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sf);
-    return found;
+const MAX_DEPTH = 4;
+const MAX_ALTERNATIVES = 32;
+
+function sourceFor(fileName: string): ts.SourceFile | undefined {
+  if (!existsSync(fileName)) return undefined;
+  return ts.createSourceFile(fileName, readFileSync(fileName, 'utf-8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+}
+
+/** Resolve an import specifier to a file: relative paths and the `@/` alias only (bounded on purpose). */
+function resolveImport(specifier: string, fromFile: string): string | undefined {
+  let base: string;
+  if (specifier.startsWith('./') || specifier.startsWith('../')) base = resolve(dirname(fromFile), specifier);
+  else if (specifier.startsWith('@/')) base = join(WEB_SRC, specifier.slice(2));
+  else return undefined;
+  return ['', '.ts', '.tsx', '/index.ts', '/index.tsx']
+    .map((ext) => base + ext)
+    .find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
+}
+
+/** String values of a `const <name> = …` declared in this file, or imported by name from a local module. */
+function identifierStrings(name: string, ctx: ScanCtx, depth: number): string[] {
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name && node.initializer) {
+      found.push(...pathsOf(node.initializer, ctx, depth + 1));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ctx.sf);
+  if (found.length > 0 || !ctx.fileName) return found;
+  for (const stmt of ctx.sf.statements) {
+    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    const bindings = stmt.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    const el = bindings.elements.find((e) => e.name.text === name);
+    if (!el) continue;
+    const target = resolveImport(stmt.moduleSpecifier.text, ctx.fileName);
+    const sf = target ? sourceFor(target) : undefined;
+    if (!sf) return [];
+    return identifierStrings((el.propertyName ?? el.name).text, { sf, fileName: target }, depth + 1);
   }
   return [];
 }
 
-/** Every path a file passes to `fetchWithAuth` (runAction requests call it too). */
-function apiCallPaths(source: string, fileName = 'x.tsx'): string[] {
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+/**
+ * The literal paths an expression can evaluate to: string and template literals, ternaries, and
+ * identifiers bound to such values (same file, or a named import from a local module). A template
+ * span that resolves is inlined; one that does not becomes `:p`. Not a general evaluator.
+ */
+function pathsOf(expr: ts.Expression, ctx: ScanCtx, depth = 0): string[] {
+  if (depth > MAX_DEPTH) return [];
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return [expr.text];
+  if (ts.isParenthesizedExpression(expr)) return pathsOf(expr.expression, ctx, depth + 1);
+  if (ts.isConditionalExpression(expr)) {
+    return [...pathsOf(expr.whenTrue, ctx, depth + 1), ...pathsOf(expr.whenFalse, ctx, depth + 1)];
+  }
+  if (ts.isIdentifier(expr)) return identifierStrings(expr.text, ctx, depth);
+  if (ts.isTemplateExpression(expr)) {
+    let acc = [expr.head.text];
+    for (const span of expr.templateSpans) {
+      const values = pathsOf(span.expression, ctx, depth + 1);
+      const parts = values.length > 0 ? values : [':p'];
+      acc = acc.flatMap((prefix) => parts.map((v) => prefix + v + span.literal.text)).slice(0, MAX_ALTERNATIVES);
+    }
+    return acc;
+  }
+  return [];
+}
+
+/**
+ * Paths a file passes to `fetchWithAuth` (runAction requests call it too), and the calls whose
+ * route the scanner cannot determine (no value, or a value that starts with an unknown segment).
+ */
+function scanApiCalls(source: string, fileName?: string): { paths: string[]; unresolved: string[] } {
+  const sf = ts.createSourceFile(fileName ?? 'inline.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const ctx: ScanCtx = { sf, fileName };
   const paths: string[] = [];
+  const unresolved: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'fetchWithAuth') {
       const arg = node.arguments[0];
-      if (arg) paths.push(...pathsOf(arg, sf).map((p) => stripApiPrefix(p.split(/[?#]/, 1)[0] ?? '')));
+      const values = arg ? pathsOf(arg, ctx).map((p) => stripApiPrefix(p.split(/[?#]/, 1)[0] ?? '')) : [];
+      const known = values.filter((v) => !v.startsWith(':p') && !v.startsWith('/:p'));
+      if (known.length === 0) {
+        const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+        unresolved.push(`${line}: ${node.getText(sf).slice(0, 80)}`);
+      }
+      paths.push(...known);
     }
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return paths;
+  return { paths, unresolved };
 }
 
 /** Hidden keys whose API routes a file calls. */
@@ -106,14 +163,64 @@ function hiddenKeysCalled(
   manifests: readonly Pick<HiddenFeatureOwnership, 'key' | 'apiRoutes'>[],
   fileName?: string,
 ): HiddenFeatureKey[] {
-  const calls = apiCallPaths(source, fileName);
+  const calls = scanApiCalls(source, fileName).paths;
   return manifests
     .filter((m) => m.apiRoutes.some((route) => calls.some((call) => underPattern(call, stripApiPrefix(route)))))
     .map((m) => m.key);
 }
 
-const gateIn = (source: string, key: string) =>
-  source.includes(`feature="${key}"`) || source.includes(`useFeatureAvailable('${key}')`);
+function jsxStringAttr(el: ts.JsxOpeningLikeElement, name: string): string | undefined {
+  for (const prop of el.attributes.properties) {
+    if (ts.isJsxAttribute(prop) && prop.name.getText() === name && prop.initializer && ts.isStringLiteral(prop.initializer)) {
+      return prop.initializer.text;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * An effective gate for `key`: a `<FeatureGate feature="key">` element that wraps children
+ * (`mode="page"` required for pages), or, outside page mode, a `useFeatureAvailable('key')` result
+ * that the file reads. A badge, a comment or a self-closing gate does not count.
+ */
+function hasEffectiveGate(source: string, key: string, opts: { page?: boolean } = {}): boolean {
+  const sf = ts.createSourceFile('gate.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const boundNames: string[] = [];
+  const identifierCounts = new Map<string, number>();
+  let wrapped = false;
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxElement(node)) {
+      const open = node.openingElement;
+      if (
+        open.tagName.getText(sf) === 'FeatureGate' &&
+        jsxStringAttr(open, 'feature') === key &&
+        (!opts.page || jsxStringAttr(open, 'mode') === 'page') &&
+        node.children.some((c) => !ts.isJsxText(c) || c.text.trim() !== '')
+      ) {
+        wrapped = true;
+      }
+    }
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'useFeatureAvailable' &&
+      node.arguments[0] &&
+      ts.isStringLiteral(node.arguments[0]) &&
+      node.arguments[0].text === key &&
+      ts.isVariableDeclaration(node.parent)
+    ) {
+      const name = node.parent.name;
+      if (ts.isIdentifier(name)) boundNames.push(name.text);
+      else if (ts.isObjectBindingPattern(name)) for (const el of name.elements) if (ts.isIdentifier(el.name)) boundNames.push(el.name.text);
+    }
+    if (ts.isIdentifier(node)) identifierCounts.set(node.text, (identifierCounts.get(node.text) ?? 0) + 1);
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  if (wrapped) return true;
+  if (opts.page) return false;
+  return boundNames.some((name) => (identifierCounts.get(name) ?? 0) > 1);
+}
 
 function walk(dir: string, accept: (file: string) => boolean, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -159,6 +266,40 @@ describe('feature maturity contract — scanners', () => {
     expect(hiddenKeysCalled("fetchWithAuth('/c2cx/configs')", manifests)).toEqual([]);
   });
 
+  it('resolves a leading same-file constant instead of dropping the route prefix', () => {
+    expect(hiddenKeysCalled("const BASE = '/c2c/configs'; fetchWithAuth(`${BASE}/${id}`);", manifests)).toEqual(['c2c_backup']);
+    expect(hiddenKeysCalled("const BASE = '/devices'; fetchWithAuth(`${BASE}/${id}`);", manifests)).toEqual([]);
+  });
+
+  it('resolves a leading constant imported from another file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'maturity-scan-'));
+    writeFileSync(join(dir, 'paths.ts'), "export const C2C_BASE = '/c2c';\n");
+    const caller = join(dir, 'caller.ts');
+    const source = "import { C2C_BASE as BASE } from './paths';\nfetchWithAuth(`${BASE}/jobs`);\n";
+    writeFileSync(caller, source);
+    expect(hiddenKeysCalled(source, manifests, caller)).toEqual(['c2c_backup']);
+  });
+
+  it('reports call forms it cannot resolve instead of skipping them silently', () => {
+    expect(scanApiCalls("fetchWithAuth(buildPath(id));").unresolved).toHaveLength(1);
+    expect(scanApiCalls('fetchWithAuth(`${base()}/x`);').unresolved).toHaveLength(1);
+    expect(scanApiCalls("fetchWithAuth('/c2c'); fetchWithAuth(`/devices/${id}`);").unresolved).toEqual([]);
+  });
+
+  it('counts only an effective gate: a FeatureGate wrapping children, or a used useFeatureAvailable result', () => {
+    const key = 'asset_circuits';
+    expect(hasEffectiveGate(`<FeatureGate feature="${key}"><Body /></FeatureGate>`, key)).toBe(true);
+    expect(hasEffectiveGate(`const { available } = useFeatureAvailable('${key}'); if (!available) return null;`, key)).toBe(true);
+    expect(hasEffectiveGate(`<MaturityBadge feature="${key}" />`, key)).toBe(false);
+    expect(hasEffectiveGate(`// <FeatureGate feature="${key}"><Body /></FeatureGate>\nconst x = 1;`, key)).toBe(false);
+    expect(hasEffectiveGate(`<FeatureGate feature="${key}" />`, key)).toBe(false);
+    expect(hasEffectiveGate(`useFeatureAvailable('${key}');`, key)).toBe(false);
+    expect(hasEffectiveGate(`<FeatureGate feature="pam"><Body /></FeatureGate>`, key)).toBe(false);
+    // Page mode needs mode="page".
+    expect(hasEffectiveGate(`<FeatureGate feature="${key}"><Body /></FeatureGate>`, key, { page: true })).toBe(false);
+    expect(hasEffectiveGate(`<FeatureGate feature="${key}" mode="page"><Body /></FeatureGate>`, key, { page: true })).toBe(true);
+  });
+
   it('maps Astro page files to routes', () => {
     expect(astroFileToRoute('devices/compare.astro')).toBe('/devices/compare');
     expect(astroFileToRoute('devices/[id].astro')).toBe('/devices/:id');
@@ -196,25 +337,26 @@ describe('feature maturity contract — hidden features (enforced manifests)', (
     expect(problems).toEqual([]);
   });
 
-  it('pages under a hidden web path render an island wrapped in <FeatureGate mode="page">', () => {
+  it('every island on a page under a hidden web path is wrapped in <FeatureGate mode="page">', () => {
     const pagesDir = join(WEB_SRC, 'pages');
+    const pages = walk(pagesDir, (f) => f.endsWith('.astro')).map((file) => ({ file, route: astroFileToRoute(relative(pagesDir, file)) }));
     const problems: string[] = [];
-    for (const file of walk(pagesDir, (f) => f.endsWith('.astro'))) {
-      const route = astroFileToRoute(relative(pagesDir, file));
-      for (const m of ENFORCED) {
-        if (!m.webPaths.some((p) => underPattern(route, p))) continue;
+    for (const m of ENFORCED) {
+      const matched = pages.filter((pg) => m.webPaths.some((p) => underPattern(pg.route, p)));
+      if (m.webPaths.length > 0 && matched.length === 0) {
+        problems.push(`${m.key} declares web paths ${m.webPaths.join(', ')} but no page matches them`);
+      }
+      for (const { file, route } of matched) {
         const src = readFileSync(file, 'utf-8');
         const islands = [...src.matchAll(/<([A-Z]\w*)[^>]*\bclient:\w+/g)].map((x) => x[1]!);
-        const gated = islands.some((name) => {
+        if (islands.length === 0) problems.push(`${relative(WEB_SRC, file)} (${route}) is under ${m.key} but renders no island to gate`);
+        for (const name of islands) {
           const imp = new RegExp(`import\\s+(?:${name}|\\{[^}]*\\b${name}\\b[^}]*\\})\\s+from\\s+['"]([^'"]+)['"]`).exec(src);
-          if (!imp) return false;
-          const base = resolve(dirname(file), imp[1]!);
-          const target = ['', '.tsx', '.ts', '/index.tsx'].map((ext) => base + ext).find((p) => existsSync(p) && statSync(p).isFile());
-          if (!target) return false;
-          const body = readFileSync(target, 'utf-8');
-          return body.includes(`<FeatureGate feature="${m.key}"`) && /mode="page"/.test(body);
-        });
-        if (!gated) problems.push(`${relative(WEB_SRC, file)} (${route}) is under ${m.key} but no island is page-gated`);
+          const target = imp ? resolveImport(imp[1]!.startsWith('.') || imp[1]!.startsWith('@/') ? imp[1]! : `./${imp[1]!}`, file) : undefined;
+          if (!target || !hasEffectiveGate(readFileSync(target, 'utf-8'), m.key, { page: true })) {
+            problems.push(`${relative(WEB_SRC, file)} (${route}): island <${name}> is not wrapped in <FeatureGate feature="${m.key}" mode="page">`);
+          }
+        }
       }
     }
     expect(problems).toEqual([]);
@@ -228,7 +370,7 @@ describe('feature maturity contract — hidden features (enforced manifests)', (
       const rel = relative(REPO_ROOT, file).split(sep).join('/');
       for (const key of hiddenKeysCalled(src, ENFORCED, file)) {
         const listed = HIDDEN_FEATURE_OWNERSHIP[key].webComponents.includes(rel);
-        if (!listed && !gateIn(src, key)) problems.push(`${rel} calls ${key} API routes ungated`);
+        if (!listed && !hasEffectiveGate(src, key)) problems.push(`${rel} calls ${key} API routes ungated`);
       }
     }
     expect(problems).toEqual([]);
@@ -239,13 +381,29 @@ describe('feature maturity contract — hidden features (enforced manifests)', (
     expect(hiddenKeysCalled(src, [HIDDEN_FEATURE_OWNERSHIP.asset_circuits])).toEqual(['asset_circuits']);
   });
 
+  it('every API call in a hidden feature\'s listed components is one the scanner can resolve', () => {
+    const problems: string[] = [];
+    for (const m of ENFORCED) {
+      for (const rel of m.webComponents) {
+        const full = join(REPO_ROOT, rel);
+        if (!existsSync(full)) continue;
+        for (const call of scanApiCalls(readFileSync(full, 'utf-8'), full).unresolved) {
+          problems.push(
+            `${m.key}: ${rel}:${call} — the route cannot be determined; pass a literal or a const path, or list the route in the manifest`,
+          );
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
   it('every listed component exists and carries its feature gate', () => {
     const problems: string[] = [];
     for (const m of ENFORCED) {
       for (const rel of m.webComponents) {
         const full = join(REPO_ROOT, rel);
         if (!existsSync(full)) problems.push(`${m.key}: ${rel} does not exist`);
-        else if (!gateIn(readFileSync(full, 'utf-8'), m.key)) problems.push(`${m.key}: ${rel} has no gate`);
+        else if (!hasEffectiveGate(readFileSync(full, 'utf-8'), m.key)) problems.push(`${m.key}: ${rel} has no gate`);
       }
     }
     expect(problems).toEqual([]);
