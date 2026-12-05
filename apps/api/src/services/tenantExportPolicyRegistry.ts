@@ -1074,7 +1074,9 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   // ticket_comments' own content column. W01 (#4176): reply_class, outcome,
   // outcome_by, outcome_at, edit_similarity are plain scalars (a label, a
   // lifecycle value, a user id, a time, a 0..1 number) -> included.
-  "ticket_drafts": tablePolicy("org_id", {"included":["id","org_id","ticket_id","run_id","intent_id","kind","content","state","superseded_by","consumed_by","consumed_at","created_at","reply_class","outcome","outcome_by","outcome_at","edit_similarity"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
+  // W07 (#4176): edited_body is the technician's edited reply text, plain
+  // customer-facing text like content -> included.
+  "ticket_drafts": tablePolicy("org_id", {"included":["id","org_id","ticket_id","run_id","intent_id","kind","content","state","superseded_by","consumed_by","consumed_at","created_at","reply_class","outcome","outcome_by","outcome_at","edit_similarity","edited_body"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   "ticket_email_links": tablePolicy("org_id", {
     included: ["id", "ticket_id", "org_id", "partner_id", "message_id", "comment_id", "origin", "visibility", "linked_by", "created_at"],
     reviewedIncluded: [],

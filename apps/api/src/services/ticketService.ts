@@ -26,7 +26,7 @@ import { detachHumanWorkLinksForTicket } from './aiOperator/humanWorkService';
 import { ServiceManagementOffError, assertTicketCreationAllowed } from './serviceManagement';
 import { isEligibleTicketRecipient } from './ticketPush';
 import type { AiDraftOutboxClaim } from './aiTimeEntryProposal';
-import type { AddinTicketSummary, AiNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
+import type { AddinTicketSummary, AiPrivateNotePurpose, DeviceLinkSource, RequesterVerification, TicketReplyClass, TicketType } from '@breeze/shared';
 import { defaultTicketTypeForSource } from './ticketType';
 import { fromMinorUnits, TICKET_ATTACHMENT_LIMITS, toMinorUnits } from '@breeze/shared';
 import { markRequestAuditWritten } from './auditRequestTracking';
@@ -3159,7 +3159,7 @@ export async function addAiTicketNote(input: {
   runId: string;
   orgId: string;
   content: string;
-  purpose: AiNotePurpose;
+  purpose: AiPrivateNotePurpose;
   agentName?: string;
   agentId?: string | null;
 }): Promise<{ comment: { id: string }; created: boolean }> {

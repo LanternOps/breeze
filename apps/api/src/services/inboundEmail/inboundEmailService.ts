@@ -41,6 +41,7 @@ function isPolledProvider(p: string): p is PolledMailboxProvider {
 import { stripTicketTokens, findTicketInPartner, findClosedTicketInPartner, type SenderResolver } from './threadMatcher';
 import { claimMessageLink, findLinkByMessageId, normalizeMessageId } from '../ticketEmailLinks';
 import { ownOutboundReason, ticketCreationLoopReason } from './loopPrevention';
+import { loopFactsOf } from './loopFacts';
 import { TicketMergedError } from '../ticketMerge/errors';
 
 // Synthetic actor for the inbound pipeline. Its userId is only ever written to
@@ -81,7 +82,8 @@ async function logInbound(
     parseStatus,
     ticketId,
     error: error ?? null,
-    raw: n.raw
+    raw: n.raw,
+    loopHeaders: loopFactsOf(n)
   });
 }
 
@@ -126,7 +128,8 @@ async function logInboundFailedDurable(
           parseStatus: 'failed' as InboundParseStatus,
           ticketId: null,
           error: message,
-          raw: n.raw
+          raw: n.raw,
+          loopHeaders: loopFactsOf(n)
         })
       )
     );
