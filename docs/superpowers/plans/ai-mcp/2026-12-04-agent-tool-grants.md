@@ -1,5 +1,5 @@
 ---
-tracking_issue:
+tracking_issue: LanternOps/breeze#13236
 wave_issues: []
 source_issues: "#13181"
 spec: docs/superpowers/specs/ai-mcp/2026-12-04-agent-tool-grants-spec.md
@@ -60,12 +60,14 @@ branch_pattern: feature/<parent#>-agent-tool-grants/wave-<subissue#>
 9. **(W2) Unknown capability ids** are refused by the service with a new `UnknownToolCapabilityError` (`code: 'unknown_tool_capability'`), mapped to `400 { error, code, unknown: string[] }`. Stored ids are de-duplicated and sorted.
 10. **(both) Pre-existing, not fixed here:** the picker labels a Tier-1 flow read-only and so never offers it as a selectable mutating entry (`useAgentToolCatalog.ts:81,87`, `capabilityModel.ts` `mutating`), while the runtime exposes only Tier-1 flows and refuses higher tiers (`agentFlowTools.ts:75,114-116`). This plan does not change it; it needs its own issue.
 
-## Decision the owner should make before W2 is dispatched
+## Owner decision for W2 (decided 2026-12-04: option (b))
+
+The plan was approved on 2026-12-04 with the recommended option. **W2 implements (b):** the choice stands until the operator acts on that capability, and the review row has a **Stop tracking** button. The options are kept below for the record; where a W2 task says "option (a)" / "option (b)", build (b).
 
 1. **What an unrelated save does to a pending review row.** The review row says "N ungranted operations to review" for a capability the operator chose in full. The copy is factual on purpose: the row cannot tell how the gap arose. It may be catalog growth, a wider partner ceiling, an allowlist-only PATCH from an older client or the API (the update schema makes every field optional, `validators/aiAgents.ts:361-375`), the drawer's plain-text fallback editor when the catalog fails to load (`WhatItDoesStep.tsx:159-166`), or a client that sends a chosen id with a narrower grant. The question is only when the row goes away.
    - (a) **The save is the review.** On every save the chosen list is recomputed as "header is all" (spec §5.4 as first written). A save for any reason, say an instructions edit, drops a capability with ungranted operations from the record, and its row and badge disappear even if the operator never opened it (it may be collapsed under "More capabilities").
    - (b) **The choice stands until the operator acts on that capability.** The chosen list changes only when the operator, in the picker, unticks an operation or the header of that capability (removes it), makes it "all" (adds it), or presses **Stop tracking** on its review row (removes it without granting anything). An unrelated save sends the list unchanged.
-   - The code difference is the value the forms send (Task W2.6) plus the Stop tracking button and one locale key. **Recommend (b):** the badge exists to be acted on, (a) clears it as a side effect of unrelated edits, and with factual copy a row that persists is never wrong. Task W2.6 and T2.12 are written for both; the worker implements the one chosen.
+   - The code difference is the value the forms send (Task W2.6) plus the Stop tracking button and one locale key. **Decided: (b).** the badge exists to be acted on, (a) clears it as a side effect of unrelated edits, and with factual copy a row that persists is never wrong. Task W2.6 and T2.12 are written for both; the worker implements the one chosen.
 
 ---
 
