@@ -114,7 +114,7 @@
         { "endpoint": "PUT /api/v1/integrations/psa", "fields": [] },
         { "endpoint": "POST /api/v1/integrations/psa/test", "fields": [] }
       ],
-      "replacement": "Alert delivery: notification channels, GET and POST /api/v1/alerts/channels (Alerts -> Channels). PSA: /api/v1/psa/connections. Metrics: the API's Prometheus metrics endpoint (see the monitoring documentation).",
+      "replacement": "Alert delivery: notification channels, GET and POST /api/v1/alerts/channels (Alerts -> Delivery -> Channels). Channel types include Slack, Teams, PagerDuty and webhook; there is no Discord or Opsgenie channel type. PSA and ticketing: /api/v1/psa/connections. Metrics: the API's Prometheus metrics endpoint (see the monitoring documentation).",
       "deprecatedIn": "0.132.0",
       "deprecationBehaviour": "Unchanged: settings are kept in API process memory only. The web app no longer calls these endpoints. Responses carry Deprecation and Sunset headers.",
       "earliestRemovalDate": "2026-12-22",
@@ -205,7 +205,7 @@
       ],
       "replacement": "No direct replacement. Browser applications remain covered by software inventory and software policies.",
       "deprecatedIn": "0.132.0",
-      "deprecationBehaviour": "Unchanged. Responses carry Deprecation and Sunset headers.",
+      "deprecationBehaviour": "Unchanged. Responses carry Deprecation and Sunset headers. The AI/MCP tools get_browser_security and manage_browser_policy keep working until removal, and are removed with these endpoints.",
       "earliestRemovalDate": "2026-12-22",
       "removedIn": null,
       "removalBehaviour": "Every listed request returns 404. The AI/MCP tools get_browser_security and manage_browser_policy are removed in the same release.",
@@ -218,7 +218,7 @@
       "surfaces": [
         { "endpoint": "POST /api/v1/psa/connections/:id/sync", "fields": [] }
       ],
-      "replacement": "Company import: POST /api/v1/psa/connections/:id/import (preview with POST /api/v1/psa/connections/:id/import/preview).",
+      "replacement": "No replacement: the endpoint has always answered 501 and syncs nothing. To import PSA companies as organizations (partner or system scope): POST /api/v1/psa/connections/:id/import, after previewing with POST /api/v1/psa/connections/:id/import/preview.",
       "deprecatedIn": "0.132.0",
       "deprecationBehaviour": "Returns 501, as before. Responses carry Deprecation and Sunset headers.",
       "earliestRemovalDate": "2026-12-22",
@@ -237,7 +237,7 @@
       "replacement": "Configure the identity provider as an OIDC provider (type \"oidc\").",
       "deprecatedIn": "0.132.0",
       "deprecationBehaviour": "No notice period: the value is rejected from the version that announces it.",
-      "earliestRemovalDate": "2026-12-08",
+      "earliestRemovalDate": "2026-12-05",
       "removedIn": "0.132.0",
       "removalBehaviour": "A request with type \"saml\" is rejected with HTTP 400. Stored SAML providers stay readable and deletable.",
       "references": ["#13312", "#13306", "#13318"]
