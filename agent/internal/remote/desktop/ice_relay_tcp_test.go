@@ -175,7 +175,11 @@ func connectThroughRelay(t *testing.T, agent, viewer *webrtc.PeerConnection) str
 	if err := viewer.SetLocalDescription(offer); err != nil {
 		t.Fatal(err)
 	}
-	<-viewerGathered
+	select {
+	case <-viewerGathered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("viewer ICE gathering did not complete")
+	}
 	if err := agent.SetRemoteDescription(*viewer.LocalDescription()); err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +280,13 @@ func TestDesktopICEUDPOnlyRelayGathersNothingWhenUDPBlocked(t *testing.T) {
 		Username:   username,
 		Credential: credential,
 	}}
-	agent := newAgentPeer(t, servers)
+	requireNoRelayCandidate(t, newAgentPeer(t, servers))
+}
+
+// requireNoRelayCandidate runs full gathering on the agent peer and fails if
+// any relay candidate was produced.
+func requireNoRelayCandidate(t *testing.T, agent *webrtc.PeerConnection) {
+	t.Helper()
 	if _, err := agent.CreateDataChannel("control", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +304,7 @@ func TestDesktopICEUDPOnlyRelayGathersNothingWhenUDPBlocked(t *testing.T) {
 		t.Fatal("gathering did not complete")
 	}
 	if sdp := agent.LocalDescription().SDP; strings.Contains(sdp, "typ relay") {
-		t.Fatalf("expected no relay candidate with UDP blocked and no TCP URL; SDP:\n%s", sdp)
+		t.Fatalf("expected no relay candidate; SDP:\n%s", sdp)
 	}
 }
 
@@ -307,7 +317,10 @@ func TestDesktopICEUDPOnlyRelayGathersNothingWhenUDPBlocked(t *testing.T) {
 // Linux (the CI agent runner) but not on macOS or Windows, where the platform
 // verifier is used, so the TLS proof runs on Linux only.
 
-const turnsChildEnv = "BREEZE_TEST_TURNS_CHILD_DIR"
+const (
+	turnsChildEnv     = "BREEZE_TEST_TURNS_CHILD_DIR"
+	turnsChildModeEnv = "BREEZE_TEST_TURNS_CHILD_MODE" // "trusted" or "untrusted"
+)
 
 func TestDesktopICERelayOverTURNSConnectsWhenOnlyTLSReachable(t *testing.T) {
 	if runtime.GOOS != "linux" {
@@ -323,12 +336,27 @@ func TestDesktopICERelayOverTURNSConnectsWhenOnlyTLSReachable(t *testing.T) {
 	}
 	writeTestCAAndLeaf(t, filepath.Join(caDir, "ca.pem"), filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
 
-	cmd := exec.Command(os.Args[0], "-test.run", "^TestDesktopICERelayOverTURNSChild$", "-test.v", "-test.timeout", "3m")
-	cmd.Env = append(os.Environ(), "SSL_CERT_DIR="+caDir, "SSL_CERT_FILE=/nonexistent", turnsChildEnv+"="+dir)
-	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "--- PASS: TestDesktopICERelayOverTURNSChild") {
-		t.Fatalf("TLS relay child failed (err=%v):\n%s", err, out)
+	emptyDir := filepath.Join(dir, "no-ca")
+	if err := os.MkdirAll(emptyDir, 0o755); err != nil {
+		t.Fatal(err)
 	}
+
+	runChild := func(mode, certDir string) {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run", "^TestDesktopICERelayOverTURNSChild$", "-test.v", "-test.timeout", "3m")
+		cmd.Env = append(os.Environ(),
+			"SSL_CERT_DIR="+certDir, "SSL_CERT_FILE=/nonexistent",
+			turnsChildEnv+"="+dir, turnsChildModeEnv+"="+mode)
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "--- PASS: TestDesktopICERelayOverTURNSChild") {
+			t.Fatalf("TLS relay child (%s) failed (err=%v):\n%s", mode, err, out)
+		}
+	}
+	// With the CA trusted, the agent connects through the TLS relay.
+	runChild("trusted", caDir)
+	// Control: the same relay with the CA NOT trusted gathers no relay
+	// candidate, so the pass above depends on real certificate verification.
+	runChild("untrusted", emptyDir)
 }
 
 func TestDesktopICERelayOverTURNSChild(t *testing.T) {
@@ -361,6 +389,10 @@ func TestDesktopICERelayOverTURNSChild(t *testing.T) {
 		Credential: credential,
 	}}
 
+	if os.Getenv(turnsChildModeEnv) == "untrusted" {
+		requireNoRelayCandidate(t, newAgentPeer(t, servers))
+		return
+	}
 	proto := connectThroughRelay(t, newAgentPeer(t, servers), newViewerPeer(t))
 	if proto != "tls" {
 		t.Fatalf("agent relay protocol = %q, want tls", proto)
