@@ -225,7 +225,21 @@ Each member record includes:
 
 Such a group is skipped as a target of scripts, automations, software policies and update rings. It is also skipped by the automation, software, remote-access, PAM, maintenance, OneDrive and Assist policy features. Patch and backup assignments still resolve through it, and so does every non-execution use: listing members, filters, views and reports.
 
-Each skip is recorded in the audit log with the fields that caused it. Where you target a group interactively, for example from an update ring or a deployment, the response also shows a warning naming the group.
+**Unreleased.** Breeze also skips a group as an execution target in these cases. The same checks apply to an inline filter target that references a group.
+
+| The group is skipped when | `reason` in the audit entry | What to do |
+|---|---|---|
+| Its rules match on a field the device reports about itself, in its saved rules or in the field list stored with them | `refused_fields` | Rebuild the rules on fields Breeze accepts for targeting (below). |
+| Its rules reference another group (**Device Group** with **is**, **is not**, **is one of** or **is not one of**) that is skipped for any reason in this table, at any depth | the referenced group's reason | Fix the referenced group, or remove the reference. |
+| Its rules cannot be read | `unreadable_rules` | Open the group and save its rules again. |
+| Its rules reference a group that no longer exists or belongs to another organization | `unavailable` | Remove the reference, or point it at a group of the same organization. |
+| Its references lead back to a group already in the chain | `cycle` | Remove one of the references. |
+| Its references reach more than 50 groups, the group itself included | `limit` | Reduce how deeply groups reference each other. |
+| It is a static group, or a dynamic group with no rules, and holds members that were not added by hand, or that were pinned and later unpinned | `unexplained_members` | Save a dynamic group with no rules again; on a static group, remove the devices and add them again. |
+
+For a dynamic group with rules, Breeze uses the members from the group's last evaluation. Changing a group's rules evaluates it again, together with the groups that reference it.
+
+Each skip is recorded in the audit log with the fields that caused it. The entry's details also carry `reason`, from the table above, and `causeGroupId`: the group that decided the skip, which is either the targeted group or a group its rules reference. Where you target a group interactively, for example from an update ring or a deployment, the response also shows a warning naming the group, the cause and what to do.
 
 To target these devices, build the group on fields Breeze accepts for targeting, such as organization, site, OS, hardware, network facts or metrics. Or use a static group.
 
