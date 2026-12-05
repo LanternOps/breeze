@@ -180,7 +180,9 @@ function report(op: string, err: unknown, orgId: string, captureId?: string): vo
 /**
  * Fire-and-forget work once a Wisp turn has ended (spend check, standing
  * instruction capture). Independent of any response, so it runs detached from
- * a request statement budget (requestStatementBudget.ts).
+ * a request statement budget (requestStatementBudget.ts). Today its only caller
+ * already runs detached, so this changes no limit; it is kept so the work stays
+ * independent of the request if the call site ever moves.
  */
 export function scheduleWispTurnEndAfterDone(session: Session, extras: WispDoneExtras): void {
   runDetachedFromRequest(() => scheduleDetached(session, extras));

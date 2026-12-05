@@ -64,7 +64,9 @@ export function scheduleServingSetRebuild(reason: string): void {
   if (rebuildInFlight) return;
   rebuildInFlight = new Promise<void>((resolve) => {
     // Detached from the request's statement budget too: the rebuild is not
-    // part of the response that noticed the missing set.
+    // part of the response that noticed the missing set. Its read is system
+    // scope, so this changes no limit today; it is kept so the work stays
+    // independent of the request if the call site ever moves.
     setImmediate(() => {
       void runDetachedFromRequest(() => runOutsideDbContext(async () => {
         try {
