@@ -84,4 +84,14 @@ describe('PartnerSettingsPage — a hidden feature\'s tab (feature maturity regi
     render(<PartnerSettingsPage />);
     expect(await screen.findByTestId('stub-known-guests')).toBeInTheDocument();
   });
+
+  it('a hashchange to a hidden tab after mount keeps the panel unmounted', async () => {
+    render(<PartnerSettingsPage />);
+    await screen.findByTestId('partner-settings-panel-heading');
+    window.location.hash = '#known-guests';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByTestId('stub-known-guests')).toBeNull();
+    expect(screen.getByTestId('partner-settings-tab-company')).toHaveAttribute('aria-current', 'page');
+  });
 });

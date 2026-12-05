@@ -117,7 +117,12 @@ function pathsOf(expr: ts.Expression, ctx: ScanCtx, depth = 0): string[] {
   if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return [expr.text];
   if (ts.isParenthesizedExpression(expr)) return pathsOf(expr.expression, ctx, depth + 1);
   if (ts.isConditionalExpression(expr)) {
-    return [...pathsOf(expr.whenTrue, ctx, depth + 1), ...pathsOf(expr.whenFalse, ctx, depth + 1)];
+    // A branch the scanner cannot read stays visible as ':p' (never dropped).
+    const branch = (e: ts.Expression) => {
+      const values = pathsOf(e, ctx, depth + 1);
+      return values.length > 0 ? values : [':p'];
+    };
+    return [...branch(expr.whenTrue), ...branch(expr.whenFalse)];
   }
   if (ts.isIdentifier(expr)) return identifierStrings(expr.text, ctx, depth);
   if (ts.isTemplateExpression(expr)) {
@@ -125,12 +130,18 @@ function pathsOf(expr: ts.Expression, ctx: ScanCtx, depth = 0): string[] {
     for (const span of expr.templateSpans) {
       const values = pathsOf(span.expression, ctx, depth + 1);
       const parts = values.length > 0 ? values : [':p'];
-      acc = acc.flatMap((prefix) => parts.map((v) => prefix + v + span.literal.text)).slice(0, MAX_ALTERNATIVES);
+      acc = acc.flatMap((prefix) => parts.map((v) => prefix + v + span.literal.text));
+      // Too many alternatives: keep a bounded set and mark the rest unknown.
+      if (acc.length > MAX_ALTERNATIVES) acc = [...acc.slice(0, MAX_ALTERNATIVES), ':p'];
     }
     return acc;
   }
   return [];
 }
+
+/** A path with an unknown part at its start or glued to a segment (`/circuits:p`). */
+const UNKNOWN_START = /^\/?:p/;
+const UNKNOWN_GLUED = /[^/]:p/;
 
 /**
  * Paths a file passes to `fetchWithAuth` (runAction requests call it too), and the calls whose
@@ -144,13 +155,28 @@ function scanApiCalls(source: string, fileName?: string): { paths: string[]; unr
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'fetchWithAuth') {
       const arg = node.arguments[0];
-      const values = arg ? pathsOf(arg, ctx).map((p) => stripApiPrefix(p.split(/[?#]/, 1)[0] ?? '')) : [];
-      const known = values.filter((v) => !v.startsWith(':p') && !v.startsWith('/:p'));
-      if (known.length === 0) {
+      const raw = arg ? pathsOf(arg, ctx) : [];
+      const values = raw.length > 0 ? raw.map((p) => stripApiPrefix(p.split(/[?#]/, 1)[0] ?? '')) : [':p'];
+      let partial = false;
+      for (const v of values) {
+        if (UNKNOWN_START.test(v) || /^\/api\/v1:p/.test(v)) {
+          partial = true;
+          continue;
+        }
+        const glued = UNKNOWN_GLUED.exec(v);
+        if (glued) {
+          partial = true;
+          // Keep the known prefix up to the last whole segment, so route matching still fires.
+          const cut = v.slice(0, glued.index + 1);
+          paths.push(cut.slice(0, cut.lastIndexOf('/')) || '/', cut);
+          continue;
+        }
+        paths.push(v);
+      }
+      if (partial) {
         const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
         unresolved.push(`${line}: ${node.getText(sf).slice(0, 80)}`);
       }
-      paths.push(...known);
     }
     ts.forEachChild(node, visit);
   };
@@ -179,26 +205,56 @@ function jsxStringAttr(el: ts.JsxOpeningLikeElement, name: string): string | und
   return undefined;
 }
 
+const isFunctionLike = (n: ts.Node): n is ts.FunctionLikeDeclaration =>
+  ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n);
+
+/** An identifier in a value position (not `obj.name`, a `{ name: … }` key, or a declaration name). */
+function isValueReference(id: ts.Identifier): boolean {
+  const parent = id.parent;
+  if (ts.isPropertyAccessExpression(parent) && parent.name === id) return false;
+  if ((ts.isPropertyAssignment(parent) || ts.isMethodDeclaration(parent)) && parent.name === id) return false;
+  if ((ts.isVariableDeclaration(parent) || ts.isBindingElement(parent) || ts.isParameter(parent)) && parent.name === id) return false;
+  if (ts.isBindingElement(parent) && parent.propertyName === id) return false;
+  if (ts.isJsxAttribute(parent)) return false;
+  return true;
+}
+
+function containsNode(outer: ts.Node, inner: ts.Node): boolean {
+  return inner.getStart() >= outer.getStart() && inner.getEnd() <= outer.getEnd();
+}
+
 /**
- * An effective gate for `key`: a `<FeatureGate feature="key">` element that wraps children
- * (`mode="page"` required for pages), or, outside page mode, a `useFeatureAvailable('key')` result
- * that the file reads. A badge, a comment or a self-closing gate does not count.
+ * An effective gate for `key`, judged against the file's own `fetchWithAuth` calls:
+ * - a `<FeatureGate feature="key">` element that wraps a real child (`mode="page"` required for
+ *   pages), rendered by a function that does not itself fetch (the wrapper/body split); or
+ * - outside page mode, a `useFeatureAvailable('key')` result that every fetching function reads
+ *   (an early return after the hooks does not stop an effect that already ran).
+ * A badge, a comment or a self-closing gate does not count. A bounded heuristic, not a proof.
  */
 function hasEffectiveGate(source: string, key: string, opts: { page?: boolean } = {}): boolean {
   const sf = ts.createSourceFile('gate.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const boundNames: string[] = [];
-  const identifierCounts = new Map<string, number>();
-  let wrapped = false;
+  const fetches: ts.CallExpression[] = [];
+  const gates: ts.JsxElement[] = [];
+  const boundNames = new Set<string>();
   const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'fetchWithAuth') {
+      fetches.push(node);
+    }
     if (ts.isJsxElement(node)) {
       const open = node.openingElement;
+      const realChild = node.children.some(
+        (c) =>
+          ts.isJsxElement(c) || ts.isJsxSelfClosingElement(c) || ts.isJsxFragment(c) ||
+          (ts.isJsxExpression(c) && c.expression !== undefined) ||
+          (ts.isJsxText(c) && c.text.trim() !== ''),
+      );
       if (
         open.tagName.getText(sf) === 'FeatureGate' &&
         jsxStringAttr(open, 'feature') === key &&
         (!opts.page || jsxStringAttr(open, 'mode') === 'page') &&
-        node.children.some((c) => !ts.isJsxText(c) || c.text.trim() !== '')
+        realChild
       ) {
-        wrapped = true;
+        gates.push(node);
       }
     }
     if (
@@ -211,16 +267,40 @@ function hasEffectiveGate(source: string, key: string, opts: { page?: boolean } 
       ts.isVariableDeclaration(node.parent)
     ) {
       const name = node.parent.name;
-      if (ts.isIdentifier(name)) boundNames.push(name.text);
-      else if (ts.isObjectBindingPattern(name)) for (const el of name.elements) if (ts.isIdentifier(el.name)) boundNames.push(el.name.text);
+      if (ts.isIdentifier(name)) boundNames.add(name.text);
+      else if (ts.isObjectBindingPattern(name)) for (const el of name.elements) if (ts.isIdentifier(el.name)) boundNames.add(el.name.text);
     }
-    if (ts.isIdentifier(node)) identifierCounts.set(node.text, (identifierCounts.get(node.text) ?? 0) + 1);
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  if (wrapped) return true;
-  if (opts.page) return false;
-  return boundNames.some((name) => (identifierCounts.get(name) ?? 0) > 1);
+
+  const enclosingFunction = (n: ts.Node): ts.Node => {
+    for (let p = n.parent; p; p = p.parent) if (isFunctionLike(p)) return p;
+    return sf;
+  };
+
+  // FeatureGate: the function rendering the gate must not contain a fetch.
+  const gateOk = gates.some((gate) => {
+    const owner = enclosingFunction(gate);
+    return !fetches.some((call) => containsNode(owner, call));
+  });
+  if (gateOk) return true;
+  if (opts.page || boundNames.size === 0) return false;
+
+  const reads = (scope: ts.Node): boolean => {
+    let found = false;
+    const walkScope = (n: ts.Node): void => {
+      if (found) return;
+      if (ts.isIdentifier(n) && boundNames.has(n.text) && isValueReference(n)) found = true;
+      ts.forEachChild(n, walkScope);
+    };
+    walkScope(scope);
+    return found;
+  };
+  // No fetch in the file: the result must at least be read somewhere.
+  if (fetches.length === 0) return reads(sf);
+  // Every fetching function reads the hook result.
+  return fetches.every((call) => reads(enclosingFunction(call)));
 }
 
 function walk(dir: string, accept: (file: string) => boolean, out: string[] = []): string[] {
@@ -244,6 +324,32 @@ function astroFileToRoute(relFromPages: string): string {
   const noExt = relFromPages.replace(/\\/g, '/').replace(/\.astro$/, '');
   const parts = noExt.split('/').filter((p) => p !== 'index');
   return '/' + parts.map((p) => p.replace(/^\[(?:\.\.\.)?(.+)\]$/, ':$1')).join('/');
+}
+
+/** Problems with the pages under the given manifests' web paths (every island page-gated). */
+function pageGateProblems(
+  manifests: readonly Pick<HiddenFeatureOwnership, 'key' | 'webPaths'>[],
+  pages: readonly { file: string; route: string; src: string }[],
+): string[] {
+  const problems: string[] = [];
+  for (const m of manifests) {
+    const matched = pages.filter((pg) => m.webPaths.some((p) => underPattern(pg.route, p)));
+    if (m.webPaths.length > 0 && matched.length === 0) {
+      problems.push(`${m.key} declares web paths ${m.webPaths.join(', ')} but no page matches them`);
+    }
+    for (const { file, route, src } of matched) {
+      const islands = [...src.matchAll(/<([A-Z]\w*)[^>]*\bclient:\w+/g)].map((x) => x[1]!);
+      if (islands.length === 0) problems.push(`${relative(WEB_SRC, file)} (${route}) is under ${m.key} but renders no island to gate`);
+      for (const name of islands) {
+        const imp = new RegExp(`import\\s+(?:${name}|\\{[^}]*\\b${name}\\b[^}]*\\})\\s+from\\s+['"]([^'"]+)['"]`).exec(src);
+        const target = imp ? resolveImport(imp[1]!.startsWith('.') || imp[1]!.startsWith('@/') ? imp[1]! : `./${imp[1]!}`, file) : undefined;
+        if (!target || !hasEffectiveGate(readFileSync(target, 'utf-8'), m.key, { page: true })) {
+          problems.push(`${relative(WEB_SRC, file)} (${route}): island <${name}> is not wrapped in <FeatureGate feature="${m.key}" mode="page">`);
+        }
+      }
+    }
+  }
+  return problems;
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -287,10 +393,64 @@ describe('feature maturity contract — scanners', () => {
     expect(scanApiCalls("fetchWithAuth('/c2c'); fetchWithAuth(`/devices/${id}`);").unresolved).toEqual([]);
   });
 
+  it('treats a partly resolved path as unresolved, and still matches its known prefix', () => {
+    // An unknown value glued to a segment (`/circuits${query}` with `query` a parameter).
+    const glued = scanApiCalls('function f(query) { return fetchWithAuth(`/c2c${query}`); }');
+    expect(glued.unresolved).toHaveLength(1);
+    expect(hiddenKeysCalled('function f(query) { return fetchWithAuth(`/c2c${query}`); }', manifests)).toEqual(['c2c_backup']);
+    // `/api/v1${p}`: the whole route is unknown.
+    expect(scanApiCalls('function f(p) { return fetchWithAuth(`/api/v1${p}`); }').unresolved).toHaveLength(1);
+    // A ternary with one branch the scanner cannot read.
+    expect(scanApiCalls("fetchWithAuth(cond ? build(id) : '/devices/x');").unresolved).toHaveLength(1);
+    // A query string from a local const still resolves.
+    expect(scanApiCalls("const qs = a ? '?x=1' : ''; fetchWithAuth(`/devices${qs}`);").unresolved).toEqual([]);
+  });
+
+  it('resolves the @/ alias to the web source root', () => {
+    expect(resolveImport('@/lib/featureMaturity', join(WEB_SRC, 'components/x.tsx'))).toBe(join(WEB_SRC, 'lib/featureMaturity.ts'));
+    expect(resolveImport('react', join(WEB_SRC, 'components/x.tsx'))).toBeUndefined();
+  });
+
   it('counts only an effective gate: a FeatureGate wrapping children, or a used useFeatureAvailable result', () => {
     const key = 'asset_circuits';
     expect(hasEffectiveGate(`<FeatureGate feature="${key}"><Body /></FeatureGate>`, key)).toBe(true);
-    expect(hasEffectiveGate(`const { available } = useFeatureAvailable('${key}'); if (!available) return null;`, key)).toBe(true);
+    // A hook result guards only if the code that fetches reads it.
+    expect(
+      hasEffectiveGate(
+        `const { available } = useFeatureAvailable('${key}');\nuseEffect(() => { if (!available) return; fetchWithAuth('/x'); }, [available]);`,
+        key,
+      ),
+    ).toBe(true);
+    // Early return after the hooks: the effect still fetches on mount.
+    expect(
+      hasEffectiveGate(
+        `const { available } = useFeatureAvailable('${key}');\nuseEffect(() => { fetchWithAuth('/x'); }, []);\nif (!available) return null;`,
+        key,
+      ),
+    ).toBe(false);
+    // A same-named property elsewhere is not a read of the hook result.
+    expect(
+      hasEffectiveGate(
+        `const { available } = useFeatureAvailable('${key}');\nuseEffect(() => { if (item.available) fetchWithAuth('/x'); }, []);`,
+        key,
+      ),
+    ).toBe(false);
+    // A FeatureGate in the same component that fetches gates nothing that matters.
+    expect(
+      hasEffectiveGate(
+        `function Card() { useEffect(() => { fetchWithAuth('/x'); }, []); return <FeatureGate feature="${key}"><Badge /></FeatureGate>; }`,
+        key,
+      ),
+    ).toBe(false);
+    // The wrapper/body split: the gate's component does not fetch.
+    expect(
+      hasEffectiveGate(
+        `export default function Card(p) { return <FeatureGate feature="${key}"><Body {...p} /></FeatureGate>; }\nfunction Body() { useEffect(() => { fetchWithAuth('/x'); }, []); return null; }`,
+        key,
+      ),
+    ).toBe(true);
+    // A comment is not a child.
+    expect(hasEffectiveGate(`<FeatureGate feature="${key}">{/* later */}</FeatureGate>`, key)).toBe(false);
     expect(hasEffectiveGate(`<MaturityBadge feature="${key}" />`, key)).toBe(false);
     expect(hasEffectiveGate(`// <FeatureGate feature="${key}"><Body /></FeatureGate>\nconst x = 1;`, key)).toBe(false);
     expect(hasEffectiveGate(`<FeatureGate feature="${key}" />`, key)).toBe(false);
@@ -299,6 +459,19 @@ describe('feature maturity contract — scanners', () => {
     // Page mode needs mode="page".
     expect(hasEffectiveGate(`<FeatureGate feature="${key}"><Body /></FeatureGate>`, key, { page: true })).toBe(false);
     expect(hasEffectiveGate(`<FeatureGate feature="${key}" mode="page"><Body /></FeatureGate>`, key, { page: true })).toBe(true);
+  });
+
+  it('page rule: an enforced key whose web paths match no page fails, and so does a page with no island', () => {
+    const manifests = [{ key: 'device_compare' as const, webPaths: ['/devices/compare'] }];
+    expect(pageGateProblems(manifests, [{ file: join(WEB_SRC, 'pages/devices/index.astro'), route: '/devices', src: '' }])).toEqual([
+      'device_compare declares web paths /devices/compare but no page matches them',
+    ]);
+    const noIsland = pageGateProblems(manifests, [
+      { file: join(WEB_SRC, 'pages/devices/compare.astro'), route: '/devices/compare', src: '<Layout><p>static</p></Layout>' },
+    ]);
+    expect(noIsland).toHaveLength(1);
+    expect(noIsland[0]).toContain('renders no island to gate');
+    expect(pageGateProblems([{ key: 'device_compare' as const, webPaths: [] }], [])).toEqual([]);
   });
 
   it('maps Astro page files to routes', () => {
@@ -340,30 +513,18 @@ describe('feature maturity contract — hidden features (enforced manifests)', (
 
   it('every island on a page under a hidden web path is wrapped in <FeatureGate mode="page">', () => {
     const pagesDir = join(WEB_SRC, 'pages');
-    const pages = walk(pagesDir, (f) => f.endsWith('.astro')).map((file) => ({ file, route: astroFileToRoute(relative(pagesDir, file)) }));
-    const problems: string[] = [];
-    for (const m of ENFORCED) {
-      const matched = pages.filter((pg) => m.webPaths.some((p) => underPattern(pg.route, p)));
-      if (m.webPaths.length > 0 && matched.length === 0) {
-        problems.push(`${m.key} declares web paths ${m.webPaths.join(', ')} but no page matches them`);
-      }
-      for (const { file, route } of matched) {
-        const src = readFileSync(file, 'utf-8');
-        const islands = [...src.matchAll(/<([A-Z]\w*)[^>]*\bclient:\w+/g)].map((x) => x[1]!);
-        if (islands.length === 0) problems.push(`${relative(WEB_SRC, file)} (${route}) is under ${m.key} but renders no island to gate`);
-        for (const name of islands) {
-          const imp = new RegExp(`import\\s+(?:${name}|\\{[^}]*\\b${name}\\b[^}]*\\})\\s+from\\s+['"]([^'"]+)['"]`).exec(src);
-          const target = imp ? resolveImport(imp[1]!.startsWith('.') || imp[1]!.startsWith('@/') ? imp[1]! : `./${imp[1]!}`, file) : undefined;
-          if (!target || !hasEffectiveGate(readFileSync(target, 'utf-8'), m.key, { page: true })) {
-            problems.push(`${relative(WEB_SRC, file)} (${route}): island <${name}> is not wrapped in <FeatureGate feature="${m.key}" mode="page">`);
-          }
-        }
-      }
-    }
-    expect(problems).toEqual([]);
+    const pages = walk(pagesDir, (f) => f.endsWith('.astro')).map((file) => ({
+      file,
+      route: astroFileToRoute(relative(pagesDir, file)),
+      src: readFileSync(file, 'utf-8'),
+    }));
+    expect(pageGateProblems(ENFORCED, pages)).toEqual([]);
   });
 
-  it('every web file that calls a hidden feature\'s API is a listed component or carries the gate', () => {
+  // Unlisted files are checked on the calls the scanner can resolve. Calls it cannot resolve are
+  // enforced only in a hidden feature's listed components (next tests): failing every unresolved
+  // call in the app would block unrelated code, and a hide change lists its feature's components.
+  it('every web file that calls a hidden feature\'s API is a listed component or carries the gate', { timeout: 60_000 }, () => {
     const problems: string[] = [];
     for (const file of SOURCE_FILES) {
       const src = readFileSync(file, 'utf-8');
