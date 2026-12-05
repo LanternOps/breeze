@@ -74,6 +74,9 @@ vi.mock('../services/actionIntents/intentService', () => ({
   RELEASE_LEASE_MS: 10 * 60 * 1000,
 }));
 
+const ticketReplyDetailMock = vi.hoisted(() => ({ ticketReplyApprovalDetail: vi.fn() }));
+vi.mock('../services/ticketReply/approvalDetail', () => ticketReplyDetailMock);
+
 vi.mock('../services/actionIntents/metrics', () => ({
   recordActionIntentEvent: vi.fn(),
 }));
@@ -1083,6 +1086,62 @@ describe('GET /approvals/:id', () => {
     expect(body.approval.approvalScope).toBeNull();
     // No intent link → no second (intent) select at all.
     expect(vi.mocked(db.select)).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GET /approvals/:id/ticket-reply (W07 #4176)', () => {
+  const replyApproval = {
+    id: 'a1',
+    userId: TEST_USER.id,
+    actionToolName: 'ticket_ai_reply',
+    actionArguments: {},
+    riskTier: 'high',
+    status: 'pending',
+    expiresAt: new Date(Date.now() + 60_000),
+    intentId: 'intent-42',
+    createdAt: new Date(),
+  };
+  const replyIntent = {
+    id: 'intent-42',
+    orgId: 'org-9',
+    actionName: 'ticket_ai_reply',
+    status: 'pending_approval',
+    approvalScope: 'four_eyes',
+    requestedByUserId: 'requester-9',
+  };
+  function mockRowAndIntent(intent: unknown | null) {
+    vi.mocked(db.select)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([replyApproval]) }),
+      } as any)
+      .mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(intent ? [intent] : []) }),
+      } as any);
+  }
+
+  it('ticket-reply detail 404s for a row the user cannot decide', async () => {
+    mockRowAndIntent(replyIntent);
+    vi.mocked(userCanDecideApprovals).mockReturnValueOnce(false);
+    const res = await buildApp().request('/approvals/a1/ticket-reply');
+    expect(res.status).toBe(404);
+    expect(ticketReplyDetailMock.ticketReplyApprovalDetail).not.toHaveBeenCalled();
+  });
+
+  it('ticket-reply detail 404s for an intent that is not a ticket reply', async () => {
+    mockRowAndIntent({ ...replyIntent, actionName: 'run_script' });
+    const res = await buildApp().request('/approvals/a1/ticket-reply');
+    expect(res.status).toBe(404);
+    expect(ticketReplyDetailMock.ticketReplyApprovalDetail).not.toHaveBeenCalled();
+  });
+
+  it('ticket-reply detail returns the readable text', async () => {
+    mockRowAndIntent(replyIntent);
+    const detail = { readable: true, content: 'Hi', recipient: 'r@example.com', ticketNumber: 'TKT-1', replyClass: 'info_request' };
+    ticketReplyDetailMock.ticketReplyApprovalDetail.mockResolvedValue(detail);
+    const res = await buildApp().request('/approvals/a1/ticket-reply');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: detail });
+    expect(ticketReplyDetailMock.ticketReplyApprovalDetail).toHaveBeenCalledWith('intent-42', 'org-9');
   });
 });
 
