@@ -119,7 +119,10 @@ The record (`<data>/restartsuspend/restart-suspend.json`, atomic writes) holds:
 - the last observation (time, boot number, remaining count).
 
 **Consistent** means: still suspended, the remaining count equals 2 minus the boots since suspension,
-and the clock is not earlier than the last observation.
+and the clock is not earlier than the last observation. After at least one boot the count may also
+read one higher, because Windows lowers it about a minute after a boot, not during it (64 s on the
+Windows 11 test VM), and the agent checks within seconds of starting. On the boot of the suspension it
+must match exactly, and it may never rise.
 
 - **Read failures keep the record.** A failed read retries at the next check (every 5 minutes and at
   agent start). An unavailable boot number is not a reason to release.

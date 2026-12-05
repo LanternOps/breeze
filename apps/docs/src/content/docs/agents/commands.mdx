@@ -334,9 +334,11 @@ Afterwards the agent switches protection back on once the PC is up again, has se
 
 Each outcome is an event sent on the heartbeat (`restartBitLockerEvents`) and kept on the device until the server acknowledges it, so a suspension and its switch-back are both reported even across the restart. `self_uninstall` switches an own suspension back on before it removes the agent.
 
+While protection is suspended, Windows shows its own notification that BitLocker is suspended. Breeze does not hide it. Administrators who want it hidden can manage Windows notifications with their own policy.
+
 Known limits:
 - An uninstall that does not go through `self_uninstall` leaves an open suspension to Windows' count (at most two restarts).
-- Fast Startup shutdowns, hibernation and a boot into the recovery environment are not assumed to count as restarts; when the agent cannot account for the count, it leaves protection to Windows.
+- A Fast Startup shutdown followed by a start counts as a restart, both for Windows' count and for the agent (seen on Windows 11 24H2). Hibernation and a boot into the recovery environment are not assumed to count; when the agent cannot account for the count, it leaves protection to Windows.
 
 ### `set_auto_update`
 
