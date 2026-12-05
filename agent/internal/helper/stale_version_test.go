@@ -152,7 +152,7 @@ func TestDisabledWithDeletedInstallIsNotReportedAsMissing(t *testing.T) {
 	mgr, downloads := newReinstallTestManager(t, tmpDir)
 	mgr.sessions["100"] = newSessionState("100", tmpDir)
 
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		mgr.CheckUpdate("0.116.0")
 		mgr.Apply(&Settings{Enabled: false})
 	}
