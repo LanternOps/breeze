@@ -13,6 +13,7 @@ import { gateRestoreCommand, restoreIntegrityResponse } from './restoreIntegrity
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
 
 import { resolveScopedOrgId } from './helpers';
+import { hypervCheckpointEnabledForOrg } from '../../services/backupHypervCheckpointFlag';
 import {
   resolveAllBackupAssignedDevices,
   resolveBackupConfigForDevice,
@@ -134,6 +135,36 @@ hypervRoutes.get(
       );
 
     return c.json({ vms, total: vms.length });
+  }
+);
+
+// ── GET /hyperv/checkpoint-availability — checkpoint method rollout ────────
+// Answers whether the checkpoint backup method may be chosen for one
+// organization the caller can access (#13125 W07a). Never part of the public
+// /config route: during a canary the answer differs per organization. With no
+// orgId (a partner-level policy) it is true only when the flag is `on`.
+
+const checkpointAvailabilityQuerySchema = z.object({
+  orgId: z.string().guid().optional(),
+});
+
+hypervRoutes.get(
+  '/checkpoint-availability',
+  requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action),
+  zValidator('query', checkpointAvailabilityQuerySchema),
+  (c) => {
+    const auth = c.get('auth');
+    if (!auth) {
+      return c.json({ error: 'Not authenticated' }, 401);
+    }
+    const { orgId } = c.req.valid('query');
+    if (orgId === undefined) {
+      return c.json({ data: { available: hypervCheckpointEnabledForOrg(null) } });
+    }
+    if (resolveScopedOrgId(auth, orgId) !== orgId) {
+      return c.json({ error: 'Access to this organization denied' }, 403);
+    }
+    return c.json({ data: { available: hypervCheckpointEnabledForOrg(orgId) } });
   }
 );
 

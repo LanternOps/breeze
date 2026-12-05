@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { hypervRoutes } from './hyperv';
 
@@ -1012,5 +1012,87 @@ describe('hyperv routes', () => {
       },
       expect.objectContaining({ userId: 'user-123' })
     );
+  });
+});
+
+describe('GET /backup/hyperv/checkpoint-availability (#13229)', () => {
+  const ORG_LISTED = '11111111-1111-4111-8111-111111111111';
+  const ORG_OTHER = '22222222-2222-4222-8222-222222222222';
+  const ORG_FOREIGN = '33333333-3333-4333-8333-333333333333';
+  let app: Hono;
+
+  function partnerAuth() {
+    return {
+      principal: { kind: 'user_session' },
+      user: { id: 'user-123', email: 'test@example.com', name: 'Test User' },
+      scope: 'partner',
+      partnerId: '44444444-4444-4444-8444-444444444444',
+      orgId: null,
+      accessibleOrgIds: [ORG_LISTED, ORG_OTHER],
+      canAccessOrg: (id: string) => id === ORG_LISTED || id === ORG_OTHER,
+      token: { sub: 'user-123' },
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'canary');
+    vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', ORG_LISTED);
+    vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+      c.set('auth', partnerAuth());
+      return next();
+    });
+    app = new Hono();
+    app.use('*', authMiddleware);
+    app.route('/backup/hyperv', hypervRoutes);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function availability(orgId?: string, target: Hono = app) {
+    const qs = orgId ? `?orgId=${orgId}` : '';
+    const res = await target.request(`/backup/hyperv/checkpoint-availability${qs}`, {
+      headers: { Authorization: 'Bearer token' },
+    });
+    return { status: res.status, body: await res.json() };
+  }
+
+  it('answers per org during canary', async () => {
+    expect(await availability(ORG_LISTED)).toEqual({ status: 200, body: { data: { available: true } } });
+    expect(await availability(ORG_OTHER)).toEqual({ status: 200, body: { data: { available: false } } });
+  });
+
+  it('answers false for the partner scope during canary and true when the flag is on', async () => {
+    expect((await availability()).body).toEqual({ data: { available: false } });
+    vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
+    expect((await availability()).body).toEqual({ data: { available: true } });
+    expect((await availability(ORG_OTHER)).body).toEqual({ data: { available: true } });
+  });
+
+  it('answers false for every org while the flag is off (the default)', async () => {
+    vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', undefined);
+    expect((await availability(ORG_LISTED)).body).toEqual({ data: { available: false } });
+    expect((await availability()).body).toEqual({ data: { available: false } });
+  });
+
+  it("answers 403 for an org outside the caller's access", async () => {
+    vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', `${ORG_LISTED},${ORG_FOREIGN}`);
+    const { status, body } = await availability(ORG_FOREIGN);
+    expect(status).toBe(403);
+    expect(body).not.toHaveProperty('data');
+  });
+
+  it('rejects an orgId that is not a UUID', async () => {
+    expect((await availability('not-a-uuid')).status).toBe(400);
+  });
+
+  it('requires authentication', async () => {
+    const bare = new Hono();
+    bare.route('/backup/hyperv', hypervRoutes);
+    const { status, body } = await availability(ORG_LISTED, bare);
+    expect(status).toBe(401);
+    expect(body).not.toHaveProperty('data');
   });
 });

@@ -1235,6 +1235,8 @@ export {
   backupExcludePatternsSchema,
   fileTargetsSchema,
   hypervTargetsSchema,
+  HYPERV_BACKUP_METHODS,
+  type HypervBackupMethod,
   hypervStagingDirSchema,
   isValidHypervStagingDir,
   HYPERV_STAGING_DIR_MAX_LENGTH,
