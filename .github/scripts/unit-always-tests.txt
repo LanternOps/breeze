@@ -794,6 +794,7 @@ apps/web/src/lib/__tests__/aiVocabulary.decisions.test.ts
 apps/web/src/lib/__tests__/aiVocabulary.tasks.test.ts
 apps/web/src/lib/__tests__/alertTemplatesRetired.test.ts
 apps/web/src/lib/__tests__/alertingVerification.test.ts
+apps/web/src/lib/__tests__/legacyPoliciesRedirect.test.ts
 apps/web/src/lib/__tests__/network-asset-single-writer.test.ts
 apps/web/src/lib/__tests__/no-bare-hash-anchor.test.ts
 apps/web/src/lib/__tests__/no-clipped-tables.test.ts

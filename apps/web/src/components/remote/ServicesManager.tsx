@@ -609,29 +609,40 @@ export default function ServicesManager({
                             </div>
                           </div>
 
-                          {/* Change Startup Type */}
-                          <div className="sm:col-span-2">
-                            <h4 className="text-xs font-semibold uppercase text-muted-foreground">
-                              {t('servicesManager.changeStartupType')}
-                            </h4>
-                            <div className="mt-2 flex items-center gap-2">
-                              <select
-                                value={service.startupType}
-                                onChange={e => handleStartupTypeChange(service.name, e.target.value)}
-                                disabled={actionLoading === service.name}
-                                className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                              >
-                                {startupTypeOptions.map(option => (
-                                  <option key={option} value={option}>
-                                    {option}
-                                  </option>
-                                ))}
-                              </select>
-                              {actionLoading === service.name && (
-                                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                              )}
+                          {/* Change Startup Type: a select only when a handler is wired */}
+                          {onChangeStartupType ? (
+                            <div className="sm:col-span-2">
+                              <h4 className="text-xs font-semibold uppercase text-muted-foreground">
+                                {t('servicesManager.changeStartupType')}
+                              </h4>
+                              <div className="mt-2 flex items-center gap-2">
+                                <select
+                                  value={service.startupType}
+                                  onChange={e => handleStartupTypeChange(service.name, e.target.value)}
+                                  disabled={actionLoading === service.name}
+                                  className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {startupTypeOptions.map(option => (
+                                    <option key={option} value={option}>
+                                      {option}
+                                    </option>
+                                  ))}
+                                </select>
+                                {actionLoading === service.name && (
+                                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                                )}
+                              </div>
                             </div>
-                          </div>
+                          ) : (
+                            <div className="sm:col-span-2">
+                              <h4 className="text-xs font-semibold uppercase text-muted-foreground">
+                                {t('servicesManager.startup')}
+                              </h4>
+                              <p className="mt-2 text-sm" data-testid="service-startup-type">
+                                {service.startupType}
+                              </p>
+                            </div>
+                          )}
                         </div>
                       </td>
                     </tr>

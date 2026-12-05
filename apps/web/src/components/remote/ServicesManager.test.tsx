@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ServicesManager from './ServicesManager';
 
@@ -47,5 +47,36 @@ describe('ServicesManager headings', () => {
     expect(stop).toBeDisabled();
     fireEvent.click(stop);
     expect(onStop).not.toHaveBeenCalled();
+  });
+
+  const expandedRow = (os: 'windows' | 'macos' | 'linux', onChange?: () => Promise<void>) => {
+    render(
+      <ServicesManager
+        deviceId="d1"
+        deviceOs={os}
+        onChangeStartupType={onChange}
+        services={[{ name: 'svc', displayName: 'svc-display', status: 'Running', startupType: 'Manual', account: '' }]}
+      />,
+    );
+    fireEvent.click(screen.getByText('svc-display'));
+    // The status filter is also a select, so match on the startup type options.
+    return screen
+      .queryAllByRole('combobox')
+      .filter((el) => within(el).queryByRole('option', { name: 'Automatic (Delayed)' }));
+  };
+
+  it.each(['windows', 'macos', 'linux'] as const)(
+    'on %s, shows the startup type as read-only text when no change handler is wired',
+    (os) => {
+      expect(expandedRow(os)).toHaveLength(0);
+      expect(screen.queryByRole('heading', { name: 'Change Startup Type' })).not.toBeInTheDocument();
+      expect(screen.getByTestId('service-startup-type').textContent).toBe('Manual');
+    },
+  );
+
+  it('offers the startup type select when a change handler is wired', () => {
+    expect(expandedRow('windows', vi.fn().mockResolvedValue(undefined))).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Change Startup Type' })).toBeInTheDocument();
+    expect(screen.queryByTestId('service-startup-type')).not.toBeInTheDocument();
   });
 });
