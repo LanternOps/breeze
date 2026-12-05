@@ -8,6 +8,7 @@ import { ticketMoveOrgRoutes } from './moveOrg';
 import { ticketMergeRoutes } from './merge';
 import { ticketAttachmentRoutes } from './attachments';
 import { ticketAiDraftsRoutes } from './aiDrafts';
+import { ticketAiWorkRoutes } from './aiWork';
 import { ticketChecklistRoutes } from './checklist';
 import { ticketLinkRoutes } from './links';
 import { ticketDeviceLinkRoutes } from './deviceLink';
@@ -37,6 +38,8 @@ ticketsRoutes.route('/', ticketAttachmentRoutes);
 // segment count doesn't collide with bare /:id, but registration order stays
 // consistent with the rest of this file's mount ordering rule.
 ticketsRoutes.route('/', ticketAiDraftsRoutes);
+// ai-work (the Diagnose button, #4176 W04) BEFORE the generic /:id routes, same rule.
+ticketsRoutes.route('/', ticketAiWorkRoutes);
 // checklist BEFORE core /:id routes so /checklist/:itemId is not captured by
 // the generic /:id param matcher, and /:id/checklist/reorder is not captured by
 // a shorter /:id route (#5783 W01).

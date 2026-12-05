@@ -166,6 +166,11 @@ export interface Draft {
    *  merge semantics as `anomalyEnabled` (never itself surfaced on this
    *  form). See `AiAgentTriggers.ticketAutonomousWrites`'s docstring. */
   ticketAutonomousWrites: boolean;
+  /** Org-row-only opt-in: when a ticket's device is confirmed, the helpdesk
+   *  agent reads that device and adds a private findings note. Same "reads
+   *  ONLY the org's own override" semantics as `ticketAutonomousWrites`. See
+   *  `AiAgentTriggers.ticketWorkRuns`. */
+  ticketWorkRuns: boolean;
   /** W05: the policy model, by registry offering. null = follow the
    *  `ai_agents` default. */
   offeringId: string | null;
@@ -215,6 +220,7 @@ export function draftFrom(
     supervisedActionKeys: agent?.actAssets?.supervisedActionKeys ?? [],
     scriptIds: agent?.actAssets?.scriptIds ?? [],
     ticketAutonomousWrites: agent?.triggers?.ticketAutonomousWrites ?? false,
+    ticketWorkRuns: agent?.triggers?.ticketWorkRuns ?? false,
     offeringId: agent?.offeringId ?? null,
     offeringIdTouched: false,
   };
@@ -330,6 +336,7 @@ export function buildAgentSaveBody(
           : {}),
       respectMaintenanceWindows: draft.respectMaintenanceWindows,
       ticketAutonomousWrites: draft.ticketAutonomousWrites,
+      ticketWorkRuns: draft.ticketWorkRuns,
     },
     toolAllowlist: lines(draft.toolAllowlist),
     protectedResources: {

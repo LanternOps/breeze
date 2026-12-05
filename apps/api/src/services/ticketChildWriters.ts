@@ -190,7 +190,7 @@ export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
   'services/ticketService.ts::addTicketComment': TF(['ticket_comments', 'ticket_attachments']),
   'services/ticketService.ts::editTicketComment': TF(['ticket_comments']),
   'services/ticketService.ts::deleteTicketComment': TF(['ticket_comments']),
-  'services/ticketService.ts::addAiTriageNote': TF(['ticket_comments']),
+  'services/ticketService.ts::addAiTicketNote': TF(['ticket_comments']),
   'services/ticketService.ts::postProposalNote': TF(['ticket_comments']),
   'services/ticketService.ts::addCallerVerificationSystemComment': TF(['ticket_comments'], {
     tombstoneGuard: false,
