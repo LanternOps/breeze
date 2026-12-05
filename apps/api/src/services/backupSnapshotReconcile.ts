@@ -318,8 +318,9 @@ export const reconcileManifestFieldsSchema = z.object({
   size: z.number().nonnegative().optional(),
   formatVersion: z.number().optional(),
   baseSnapshotId: z.string().optional(),
-  // A malformed value is dropped, never a parse failure: it must not strand
-  // the snapshot (the same rule as the fields above have by being optional).
+  // Unlike the fields above (a bare `.optional()` still rejects a wrong
+  // type), a malformed value here is dropped rather than failing the parse
+  // and stranding the snapshot.
   backupKind: z.string().optional().catch(undefined),
   vmId: z.string().optional().catch(undefined),
   vmName: z.string().optional().catch(undefined),
@@ -333,11 +334,14 @@ type ReconcileManifestFields = z.infer<typeof reconcileManifestFieldsSchema>;
 /**
  * The Hyper-V kind and identity a stored manifest records, or null for any
  * other manifest. A checkpoint manifest names its kind; an export manifest
- * (written before kinds were recorded in it) is recognised by `exportRoot`
- * and `vmName` together. Nothing else is inferred.
+ * (the agent writes no `backupKind` into it) is recognised by `exportRoot`
+ * and `vmName` together, only when the manifest carries no `backupKind` key
+ * at all (`backupKindPresent`: a malformed kind the projection dropped is
+ * never read as an export). Nothing else is inferred.
  */
 export function reconciledHypervIdentity(
   fields: Pick<ReconcileManifestFields, 'backupKind' | 'vmId' | 'vmName' | 'exportRoot' | 'checkpointSchemaVersion' | 'vtpm'>,
+  backupKindPresent = fields.backupKind !== undefined,
 ): {
   backupKind: HypervBackupKind;
   vmName: string;
@@ -357,7 +361,7 @@ export function reconciledHypervIdentity(
         : {}),
     };
   }
-  if (fields.backupKind === undefined && typeof fields.exportRoot === 'string' && fields.exportRoot.length > 0) {
+  if (!backupKindPresent && typeof fields.exportRoot === 'string' && fields.exportRoot.length > 0) {
     return { backupKind: 'hyperv_export', vmName: fields.vmName };
   }
   return null;
@@ -806,7 +810,7 @@ export async function manifestToCommandResult(params: {
   // A Hyper-V snapshot keeps its kind and VM identity on adoption (#13125
   // W05a): restore routing chooses by kind, and the agent reports it as an
   // application backup.
-  const hyperv = reconciledHypervIdentity(fields);
+  const hyperv = reconciledHypervIdentity(fields, Object.hasOwn(scanned.fields ?? {}, 'backupKind'));
 
   return {
     snapshotId: params.snapshotId,

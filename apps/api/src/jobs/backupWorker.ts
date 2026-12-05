@@ -1451,12 +1451,6 @@ async function stampDispatchPinAndIdentity(params: {
 }
 
 /**
- * Phase 3: resolve the backup mode/targets, build every target's command
- * payload and record its dispatch expectation — all inside ONE short system
- * DB context (#1105). Nothing here calls `dispatchCommandToAgent`; that send
- * happens in Phase 4, after this context has closed.
- */
-/**
  * The per-target helper refusal for a Hyper-V target, with its metric reason,
  * or null. A stored NULL (not reported yet) is never refused here: delivery
  * decides from the beat that carries the command.
@@ -1473,6 +1467,12 @@ function hypervTargetHelperRefusal(
   return null;
 }
 
+/**
+ * Phase 3: resolve the backup mode/targets, build every target's command
+ * payload and record its dispatch expectation — all inside ONE short system
+ * DB context (#1105). Nothing here calls `dispatchCommandToAgent`; that send
+ * happens in Phase 4, after this context has closed.
+ */
 async function prepareBackupDispatchTargets(
   data: DispatchBackupJobData,
   config: typeof backupConfigs.$inferSelect,

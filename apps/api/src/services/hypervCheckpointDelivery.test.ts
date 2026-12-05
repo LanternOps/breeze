@@ -1,12 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../db', () => ({
-  db: {},
-  hasDbAccessContext: () => false,
-  withSystemDbAccessContext: vi.fn(),
+const dbm = vi.hoisted(() => ({
+  rows: [] as unknown[],
+  hasContext: false,
+  orgContexts: [] as unknown[],
+  systemContexts: 0,
 }));
 
-import { assertHypervCheckpointDeliverable } from './hypervCheckpointDelivery';
+vi.mock('../db', () => ({
+  db: {
+    select: () => ({ from: () => ({ where: () => ({ limit: async () => dbm.rows }) }) }),
+  },
+  hasDbAccessContext: () => dbm.hasContext,
+  withDbAccessContext: async (ctx: unknown, fn: () => Promise<unknown>) => {
+    dbm.orgContexts.push(ctx);
+    return fn();
+  },
+  withSystemDbAccessContext: async (fn: () => Promise<unknown>) => {
+    dbm.systemContexts += 1;
+    return fn();
+  },
+}));
+
+import { assertHypervCheckpointDeliverable, loadDeviceHypervCheckpointCapability } from './hypervCheckpointDelivery';
 import { HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupWriteHelperGate';
 import { BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE } from './backupHelperProtocols';
 import {
@@ -113,5 +129,46 @@ describe('assertHypervCheckpointDeliverable (#13125 W05a)', () => {
     }
     expect(d.loadStoredCapability).not.toHaveBeenCalled();
     expect(d.record).not.toHaveBeenCalled();
+  });
+});
+
+describe('loadDeviceHypervCheckpointCapability (#13125 W05a)', () => {
+  function reset(rows: unknown[], hasContext = false) {
+    dbm.rows = rows;
+    dbm.hasContext = hasContext;
+    dbm.orgContexts = [];
+    dbm.systemContexts = 0;
+  }
+
+  it('reads a stored NULL as not reported (null), never as missing', async () => {
+    reset([{ capability: null }]);
+    await expect(loadDeviceHypervCheckpointCapability('dev-1')).resolves.toBeNull();
+  });
+
+  it('reads a stored value as it is', async () => {
+    reset([{ capability: 1 }]);
+    await expect(loadDeviceHypervCheckpointCapability('dev-1')).resolves.toBe(1);
+  });
+
+  it('reads a missing device as undefined (refused, never deferred forever)', async () => {
+    reset([]);
+    await expect(loadDeviceHypervCheckpointCapability('dev-1')).resolves.toBeUndefined();
+  });
+
+  it('joins a held context, else reads in the given org, else in a system context', async () => {
+    reset([{ capability: 1 }], true);
+    await loadDeviceHypervCheckpointCapability('dev-1', 'org-1');
+    expect(dbm.orgContexts).toEqual([]);
+    expect(dbm.systemContexts).toBe(0);
+
+    reset([{ capability: 1 }]);
+    await loadDeviceHypervCheckpointCapability('dev-1', 'org-1');
+    expect(dbm.orgContexts).toEqual([expect.objectContaining({ scope: 'organization', orgId: 'org-1', accessibleOrgIds: ['org-1'] })]);
+    expect(dbm.systemContexts).toBe(0);
+
+    reset([{ capability: 1 }]);
+    await loadDeviceHypervCheckpointCapability('dev-1');
+    expect(dbm.orgContexts).toEqual([]);
+    expect(dbm.systemContexts).toBe(1);
   });
 });

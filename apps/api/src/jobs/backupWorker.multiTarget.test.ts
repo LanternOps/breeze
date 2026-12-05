@@ -137,6 +137,8 @@ let CONFIG_ROW: Record<string, unknown> = LOCAL_CONFIG_ROW;
 let writeProtocol: number | null = 0;
 /** Hyper-V checkpoint capability the device's helper reported (#13125 W05a). */
 let checkpointCapability: number | null = 0;
+/** The columns the agent lookup selected (pins that the capability is loaded). */
+let agentLookupKeys: string[] = [];
 
 /** Discovered Hyper-V VMs for this run — one dispatch target each. */
 let vmRows: Array<{ vmName: string }> = [];
@@ -209,6 +211,7 @@ function wireDb() {
     }
     // device -> agent lookup + the helper protocols it reported (an older helper)
     if (keys[0] === 'agentId') {
+      agentLookupKeys = keys;
       return selectResult([{
         agentId: 'agent-1',
         backupWriteProtocolVersion: writeProtocol,
@@ -573,6 +576,7 @@ describe('processDispatchBackup — multi-target dispatch (#4137)', () => {
       checkpointCapability = 0;
       vmRows = [{ vmName: 'vm-a' }, { vmName: 'vm-b' }];
       expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: true });
+      expect(agentLookupKeys).toContain('backupHypervCheckpointProtocolVersion');
       expect(agentRelayMock.dispatchCommandToAgent).toHaveBeenCalledTimes(2);
       for (const call of agentRelayMock.dispatchCommandToAgent.mock.calls) {
         const sent = call[1] as unknown as { payload: Record<string, unknown> };

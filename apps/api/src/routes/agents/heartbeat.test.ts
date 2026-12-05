@@ -7956,6 +7956,76 @@ describe('POST /agents/:id/heartbeat — agentRuntime gauges (#2389)', () => {
   });
 });
 
+describe('POST /agents/:id/heartbeat — the carrying beat hands its Hyper-V checkpoint capability to delivery (#13125 W05a)', () => {
+  const claimedAt = new Date('2026-07-13T00:00:00Z');
+  const checkpointBackup = {
+    id: 'cmd-hv',
+    type: 'hyperv_backup',
+    payload: { vmName: 'vm-a', backupMethod: 'checkpoint' },
+    executedAt: claimedAt,
+  };
+  let seen: Array<Record<string, unknown>> = [];
+  let original: Record<string, unknown>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    seen = [];
+    const { deliveryRefreshers } = await import('../../services/commandDelivery');
+    original = { ...deliveryRefreshers };
+    deliveryRefreshers.hyperv_backup = async (p, ctx) => {
+      seen.push(ctx as unknown as Record<string, unknown>);
+      return p;
+    };
+    getActiveTrustKeysetMock.mockResolvedValue([]);
+    updateMock.mockReturnValue({
+      set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })),
+    });
+    insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+  });
+
+  afterEach(async () => {
+    const { deliveryRefreshers } = await import('../../services/commandDelivery');
+    for (const key of Object.keys(deliveryRefreshers)) delete deliveryRefreshers[key];
+    Object.assign(deliveryRefreshers, original);
+  });
+
+  it.each([
+    { name: 'reported 1', extra: { backupHypervCheckpointProtocolVersion: 1 }, expected: 1 },
+    { name: 'reported null (probe got no answer)', extra: { backupHypervCheckpointProtocolVersion: null }, expected: null },
+    { name: 'absent (older agent)', extra: {}, expected: 0 },
+  ])('$name', async ({ extra, expected }) => {
+    selectMock.mockReturnValueOnce(
+      selectChainResolving([
+        {
+          id: 'device-1',
+          orgId: 'org-1',
+          siteId: 'site-1',
+          hostname: 'host-1',
+          osType: 'windows',
+          architecture: 'amd64',
+          agentVersion: '0.65.10',
+          agentTokenHash: 'hash',
+          tokenIssuedAt: new Date(),
+          backupHypervCheckpointProtocolVersion: 1,
+        },
+      ]),
+    );
+    selectMock.mockReturnValue(selectChainResolving([]));
+    claimPendingCommandsForDeviceMock.mockResolvedValueOnce([checkpointBackup]);
+
+    const resp = await buildApp().request('/agents/device-1/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...minimalHeartbeatBody, ...extra }),
+    });
+
+    expect(resp.status).toBe(200);
+    expect(seen).toHaveLength(1);
+    expect(Object.hasOwn(seen[0]!, 'reportedBackupHypervCheckpointProtocolVersion')).toBe(true);
+    expect(seen[0]!.reportedBackupHypervCheckpointProtocolVersion).toBe(expected);
+  });
+});
+
 describe('POST /agents/:id/heartbeat — undecryptable claimed commands are released, siblings deliver (#2414)', () => {
   const claimedAt = new Date('2026-07-13T00:00:00Z');
   const goodCommand = {

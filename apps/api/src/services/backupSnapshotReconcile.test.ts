@@ -1786,6 +1786,24 @@ describe('manifestToCommandResult — Hyper-V kinds (#13125 W05a)', () => {
     );
   });
 
+  it('never reads a manifest with a malformed backupKind as an export', async () => {
+    const { manifestToCommandResult } = await import('./backupSnapshotReconcile');
+    const id = 'snapshot-20260909T191735Z-cccccccc';
+    const manifest = {
+      id,
+      backupKind: 7,
+      vmName: 'APP02',
+      exportRoot: 'APP02',
+      timestamp: '2026-09-09T19:17:35Z',
+      size: 10,
+      files: [{ sourcePath: 'APP02/a.vhdx', backupPath: `snapshots/${id}/files/APP02/a.vhdx`, size: 10, modTime: '2026-09-09T19:17:35Z' }],
+    };
+    const result = await manifestToCommandResult({ snapshotId: id, manifest: JSON.stringify(manifest), matchedBy: 'job-snapshot-id' });
+    expect(result.backupType).toBeUndefined();
+    expect(result.metadata).not.toHaveProperty('backupKind');
+    expect(result.metadata).not.toHaveProperty('vmName');
+  });
+
   it('does not take a vmName alone for a Hyper-V kind', async () => {
     const { reconciledHypervIdentity } = await import('./backupSnapshotReconcile');
     expect(reconciledHypervIdentity({ vmName: 'APP01' })).toBeNull();

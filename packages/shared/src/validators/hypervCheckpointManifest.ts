@@ -3,8 +3,8 @@ import { z } from 'zod';
 /**
  * Hyper-V checkpoint backup manifest, version 1 (#13125).
  *
- * The contract is owned here and mirrored by the Go agent
- * (`agent/internal/backup/hyperv`), which validates the same golden fixture
+ * The contract is owned here. The Go agent (`agent/internal/backup/hyperv`,
+ * W05b #13227) mirrors it and validates the same golden fixture
  * (`__fixtures__/hyperv-checkpoint-manifest.v1.json`). The single source for
  * the fields, path rules and graph invariants is the "Shared contract" section
  * of `docs/superpowers/plans/backup/2026-12-04-hyperv-checkpoint-backup-overview.md`;
