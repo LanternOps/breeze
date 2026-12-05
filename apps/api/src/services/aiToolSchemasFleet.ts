@@ -70,6 +70,13 @@ function measureRule(node: unknown, depth: number, size: RuleSize): void {
  * the approval text shows them as sent, the filter engine compares them as
  * dates, and the schema can be stated as JSON Schema for the assistant.
  */
+/**
+ * A software name or version the filter engine reads as sent: the engine
+ * trims both, so text with leading or trailing spaces is refused instead of
+ * being stored in one form and run in another.
+ */
+const softwareText = (max: number) => z.string().min(1).max(max)
+  .refine((text) => text === text.trim(), { message: 'A software name or version may not start or end with spaces' });
 const dateText = z.string().trim().min(1).max(100)
   .refine((text) => !Number.isNaN(Date.parse(text)), { message: 'A date range end must be a date' });
 
@@ -82,7 +89,7 @@ const toolFilterValueSchema = z.union([
   z.strictObject({ from: z.number(), to: z.number() }),
   z.strictObject({ from: dateText, to: dateText }),
   z.strictObject({ amount: z.number().positive(), unit: z.enum(['minutes', 'hours', 'days', 'weeks', 'months']) }),
-  z.strictObject({ name: z.string().trim().min(1).max(500), version: z.string().trim().min(1).max(100) }),
+  z.strictObject({ name: softwareText(500), version: softwareText(100) }),
 ]);
 
 const toolFilterConditionSchema = filterConditionSchema.extend({ value: toolFilterValueSchema.optional() });

@@ -9,6 +9,7 @@
  * longer than `MAX_GROUP_RULE_TEXT`.
  */
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared/types/filters';
+import { softwareVersionValueSchema } from '@breeze/shared/validators';
 import { getFieldDefinition, validateFilterDefinition } from './filterFieldCatalog';
 import { parseGroupFilterShape } from './deviceGroupFilterShape';
 
@@ -63,26 +64,31 @@ function quoted(text: string): string {
 }
 
 /**
- * The keys of an object value the filter engine reads, by operator
- * (`filterEngine.ts` `applyOperator`; the software version operators read the
- * shared software version value). No other operator reads an object value.
+ * The keys of an object value the filter engine reads by operator, on any
+ * field the engine compares with `applyOperator` (`filterEngine.ts`). No other
+ * operator reads an object value there.
  */
-export const OBJECT_VALUE_KEYS: Readonly<Record<string, readonly string[]>> = {
+export const OPERATOR_OBJECT_VALUE_KEYS: Readonly<Record<string, readonly string[]>> = {
   between: ['from', 'to'],
   withinLast: ['amount', 'unit'],
   notWithinLast: ['amount', 'unit'],
-  below: ['name', 'version'],
-  atLeast: ['name', 'version'],
 };
 
-/** How each operator's object value reads, from exactly the keys in `OBJECT_VALUE_KEYS`. */
-const OBJECT_VALUE_WORDS: Readonly<Record<string, (parts: Record<string, string>) => string>> = {
-  between: ({ from, to }) => `${from} and ${to}`,
-  withinLast: ({ amount, unit }) => `${amount} ${unit}`,
-  notWithinLast: ({ amount, unit }) => `${amount} ${unit}`,
-  below: ({ name, version }) => `${name} version ${version}`,
-  atLeast: ({ name, version }) => `${name} version ${version}`,
+/**
+ * Fields the engine compares with their own code, reading an object value for
+ * every operator the field takes: a software version is the shared software
+ * version value, `{ name, version }`.
+ */
+export const FIELD_OBJECT_VALUE_KEYS: Readonly<Record<string, readonly string[]>> = {
+  'software.version': ['name', 'version'],
 };
+
+/** The keys the engine reads from this condition's object value, or null when it reads none. */
+export function objectValueKeys(field: string, operator: string): readonly string[] | null {
+  const byField = FIELD_OBJECT_VALUE_KEYS[field];
+  if (byField) return getFieldDefinition(field)?.operators.includes(operator as never) ? byField : null;
+  return OPERATOR_OBJECT_VALUE_KEYS[operator] ?? null;
+}
 
 /** A scalar in words, or null for anything else. */
 function scalarText(value: unknown): string | null {
@@ -91,30 +97,37 @@ function scalarText(value: unknown): string | null {
   return null;
 }
 
+/** An object value in words, from exactly the keys the engine reads, as it reads them. */
+function objectValueText(field: string, operator: string, record: Record<string, unknown>): string | null {
+  const keys = objectValueKeys(field, operator);
+  if (!keys) return null;
+  const parts: Record<string, string> = {};
+  for (const key of keys) {
+    const part = Object.prototype.hasOwnProperty.call(record, key) ? scalarText(record[key]) : null;
+    if (part === null) return null;
+    parts[key] = part;
+  }
+  if (FIELD_OBJECT_VALUE_KEYS[field]) {
+    // The engine reads the software version value through this schema, which trims both.
+    const parsed = softwareVersionValueSchema.safeParse(record);
+    if (!parsed.success) return null;
+    return `${quoted(parsed.data.name)} version ${quoted(parsed.data.version)}`;
+  }
+  return operator === 'between' ? `${parts.from} and ${parts.to}` : `${parts.amount} ${parts.unit}`;
+}
+
 /**
  * The value in words, or null when it cannot be shown as the engine reads it:
- * an object value for an operator that reads none, an object value missing a
- * key the operator reads, or a nested object or list.
+ * an object value where the engine reads none, an object value missing a key
+ * the engine reads, or a nested object or list.
  */
-function valueText(operator: string, value: unknown): string | null {
+function valueText(field: string, operator: string, value: unknown): string | null {
   if (value === null || value === undefined) return 'nothing';
   if (Array.isArray(value)) {
     const items = value.map(scalarText);
     return items.every((item): item is string => item !== null) ? `[${items.join(', ')}]` : null;
   }
-  if (typeof value === 'object') {
-    const keys = OBJECT_VALUE_KEYS[operator];
-    const words = OBJECT_VALUE_WORDS[operator];
-    if (!keys || !words) return null;
-    const record = value as Record<string, unknown>;
-    const parts: Record<string, string> = {};
-    for (const key of keys) {
-      const part = Object.prototype.hasOwnProperty.call(record, key) ? scalarText(record[key]) : null;
-      if (part === null) return null;
-      parts[key] = part;
-    }
-    return words(parts);
-  }
+  if (typeof value === 'object') return objectValueText(field, operator, value as Record<string, unknown>);
   return scalarText(value) ?? quoted(String(value));
 }
 
@@ -130,7 +143,7 @@ function conditionText(condition: FilterCondition, unshown: { count: number }): 
   const words = OPERATOR_WORDS[condition.operator] ?? `(operator ${quoted(String(condition.operator))})`;
   const head = `${fieldLabel(condition.field)} ${words}`;
   if (VALUELESS.has(condition.operator)) return head;
-  const value = valueText(String(condition.operator), condition.value);
+  const value = valueText(String(condition.field), String(condition.operator), condition.value);
   if (value === null) unshown.count += 1;
   return `${head} ${value ?? UNSHOWN_VALUE}`;
 }

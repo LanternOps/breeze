@@ -358,6 +358,20 @@ describe('manage_groups rule values: object values are strict', () => {
     expect(parse('manage_groups', rule('lastSeenAt', 'between', { from: 'yesterday', to: 'today' })).success).toBe(false);
   });
 
+  it('accepts a software version equals with its name and version, and refuses an extra key', () => {
+    expect(parse('manage_groups', rule('software.version', 'equals', { name: '7-Zip', version: '23.1' })).success).toBe(true);
+    expect(parse('manage_groups', rule('software.version', 'equals', { name: '7-Zip', version: '23.1', from: 1 })).success).toBe(false);
+  });
+
+  it('refuses a software name or version with leading or trailing spaces, so the stored rule is the one shown', () => {
+    expect(parse('manage_groups', rule('software.version', 'equals', { name: ' 7-Zip', version: '23.1' })).success).toBe(false);
+    expect(parse('manage_groups', rule('software.version', 'atLeast', { name: '7-Zip', version: '23.1 ' })).success).toBe(false);
+  });
+
+  it('refuses a software version value on a field that does not read one', () => {
+    expect(parse('manage_groups', rule('hostname', 'equals', { name: '7-Zip', version: '23.1' })).success).toBe(false);
+  });
+
   it('can be stated as JSON Schema, which is how the assistant is shown it', () => {
     expect(() => z.toJSONSchema(fleetToolInputSchemas.manage_groups!)).not.toThrow();
   });

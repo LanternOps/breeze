@@ -1,17 +1,22 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { filterOperatorSchema, softwareVersionValueSchema } from '@breeze/shared/validators';
-import { describeGroupRule, OBJECT_VALUE_KEYS } from './deviceGroupRuleText';
+import { softwareVersionValueSchema } from '@breeze/shared/validators';
+import { describeGroupRule, FIELD_OBJECT_VALUE_KEYS, objectValueKeys, OPERATOR_OBJECT_VALUE_KEYS } from './deviceGroupRuleText';
+import { FILTER_FIELDS, getFieldDefinition } from './filterFieldCatalog';
 
 const one = (field: string, operator: string, value?: unknown) => ({
   operator: 'AND' as const,
   conditions: [value === undefined ? { field, operator } : { field, operator, value }],
 });
 
+function engineSource(): string {
+  return readFileSync(join(__dirname, 'filterEngine.ts'), 'utf8');
+}
+
 /** The source of the filter engine's `applyOperator`, split by `case '<operator>':`. */
 function engineCases(): Map<string, string> {
-  const source = readFileSync(join(__dirname, 'filterEngine.ts'), 'utf8');
+  const source = engineSource();
   const start = source.indexOf('function applyOperator(');
   const body = source.slice(start, source.indexOf('\nfunction ', start + 1));
   const cases = new Map<string, string>();
@@ -20,22 +25,45 @@ function engineCases(): Map<string, string> {
   return cases;
 }
 
+/** The operators of the engine's own software version comparison. */
+function engineSoftwareVersionOperators(): string[] {
+  const source = engineSource();
+  const start = source.indexOf("if (field === 'software.version') {");
+  const block = source.slice(start, source.indexOf("if (field === 'software.vendor')", start));
+  return [...block.matchAll(/case '(\w+)':/g)].map((match) => match[1]!).sort();
+}
+
 describe('the keys of an object value the approval text shows', () => {
-  it('are the keys the filter engine reads, for every operator that reads an object value', () => {
-    const cases = engineCases();
-    for (const [operator, block] of cases) {
+  it('are the keys applyOperator reads, for every operator that reads an object value', () => {
+    for (const [operator, block] of engineCases()) {
       // `length` is an array's, not a key of an object value.
       const read = [...new Set([...block.matchAll(/\bvalue\.(\w+)/g)].map((match) => match[1]!))].filter((key) => key !== 'length').sort();
       if (read.length === 0) {
-        expect(OBJECT_VALUE_KEYS[operator], operator).toBeUndefined();
+        expect(OPERATOR_OBJECT_VALUE_KEYS[operator], operator).toBeUndefined();
       } else {
-        expect([...(OBJECT_VALUE_KEYS[operator] ?? [])].sort(), operator).toEqual(read);
+        expect([...(OPERATOR_OBJECT_VALUE_KEYS[operator] ?? [])].sort(), operator).toEqual(read);
       }
     }
-    // The software version operators read the shared software version value.
+  });
+
+  it('are the software version value for every operator the engine compares software versions with', () => {
     const software = Object.keys(softwareVersionValueSchema.shape).sort();
-    expect([...OBJECT_VALUE_KEYS.below!].sort()).toEqual(software);
-    expect([...OBJECT_VALUE_KEYS.atLeast!].sort()).toEqual(software);
+    expect([...FIELD_OBJECT_VALUE_KEYS['software.version']!].sort()).toEqual(software);
+    const operators = engineSoftwareVersionOperators();
+    expect([...getFieldDefinition('software.version')!.operators].sort()).toEqual(operators);
+    for (const operator of operators) expect(objectValueKeys('software.version', operator), operator).toEqual(FIELD_OBJECT_VALUE_KEYS['software.version']);
+  });
+
+  it('show a software version equals with its name and version', () => {
+    const rule = describeGroupRule(one('software.version', 'equals', { name: '7-Zip', version: '23.1' }));
+    expect(rule.renderable).toBe(true);
+    expect(rule.text).toContain('"7-Zip" version "23.1"');
+  });
+
+  it('show the software name and version as the engine reads them, trimmed', () => {
+    const rule = describeGroupRule(one('software.version', 'atLeast', { name: '  7-Zip ', version: ' 23.1 ' }));
+    expect(rule.renderable).toBe(true);
+    expect(rule.text).toContain('"7-Zip" version "23.1"');
   });
 
   it('show the values the engine uses for a relative time and a range', () => {
@@ -58,15 +86,18 @@ describe('the keys of an object value the approval text shows', () => {
     expect(between.text).not.toContain('"x"');
   });
 
-  it('are not renderable when the operator reads no object value, or a key it reads is missing', () => {
+  it('are not renderable where the engine reads no object value, or a key it reads is missing', () => {
     expect(describeGroupRule(one('hostname', 'equals', { from: 1, to: 2 })).renderable).toBe(false);
+    expect(describeGroupRule(one('hostname', 'equals', { name: '7-Zip', version: '23.1' })).renderable).toBe(false);
+    expect(describeGroupRule(one('software.version', 'between', { from: 1, to: 2 })).renderable).toBe(false);
+    expect(describeGroupRule(one('software.version', 'equals', { name: '7-Zip' })).renderable).toBe(false);
     expect(describeGroupRule(one('lastSeenAt', 'withinLast', { from: 1, to: 2 })).renderable).toBe(false);
     expect(describeGroupRule(one('hostname', 'in', [{ a: 1 }])).renderable).toBe(false);
     expect(describeGroupRule(one('metrics.cpuPercent', 'between', { from: { a: 1 }, to: 2 })).renderable).toBe(false);
   });
 });
 
-describe('every operator in the catalog', () => {
+describe('every field and operator in the catalog', () => {
   const ARRAY_OPERATORS = new Set(['in', 'notIn', 'hasAny', 'hasAll']);
   const VALUELESS = new Set(['isEmpty', 'isNotEmpty', 'isNull', 'isNotNull']);
   const SAMPLE_KEY_VALUES: Record<string, unknown> = {
@@ -74,25 +105,26 @@ describe('every operator in the catalog', () => {
   };
   const token = (value: unknown) => (typeof value === 'string' ? JSON.stringify(value) : String(value));
 
-  for (const operator of filterOperatorSchema.options) {
-    it(`${operator}: the text contains every value the engine reads`, () => {
-      let value: unknown;
-      let read: unknown[];
-      if (VALUELESS.has(operator)) {
-        value = undefined; read = [];
-      } else if (ARRAY_OPERATORS.has(operator)) {
-        value = ['alpha-1', 'beta-2']; read = value as unknown[];
-      } else if (OBJECT_VALUE_KEYS[operator]) {
-        const keys = OBJECT_VALUE_KEYS[operator]!;
-        value = Object.fromEntries(keys.map((key) => [key, SAMPLE_KEY_VALUES[key]]));
-        read = keys.map((key) => SAMPLE_KEY_VALUES[key]);
-      } else {
-        value = 'gamma-3'; read = [value];
-      }
-      const field = OBJECT_VALUE_KEYS[operator]?.includes('name') ? 'software.version' : 'hostname';
-      const rule = describeGroupRule(one(field, operator, value));
-      expect(rule.renderable).toBe(true);
-      for (const item of read) expect(rule.text).toContain(token(item));
-    });
+  for (const definition of FILTER_FIELDS) {
+    for (const operator of definition.operators) {
+      it(`${definition.key} ${operator}: the text contains every value the engine reads`, () => {
+        let value: unknown;
+        let read: unknown[];
+        const keys = objectValueKeys(definition.key, operator);
+        if (VALUELESS.has(operator)) {
+          value = undefined; read = [];
+        } else if (keys) {
+          value = Object.fromEntries(keys.map((key) => [key, SAMPLE_KEY_VALUES[key]]));
+          read = keys.map((key) => SAMPLE_KEY_VALUES[key]);
+        } else if (ARRAY_OPERATORS.has(operator)) {
+          value = ['alpha-1', 'beta-2']; read = value as unknown[];
+        } else {
+          value = 'gamma-3'; read = [value];
+        }
+        const rule = describeGroupRule(one(definition.key, operator, value));
+        expect(rule.renderable).toBe(true);
+        for (const item of read) expect(rule.text).toContain(token(item));
+      });
+    }
   }
 });
