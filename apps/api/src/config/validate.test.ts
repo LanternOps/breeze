@@ -58,7 +58,7 @@ const validEnv = {
 
 describe('validateConfig', () => {
   describe('BREEZE_PREVIEW_FEATURES (feature maturity registry)', () => {
-    const previewWarnings = (spy: ReturnType<typeof vi.spyOn>) =>
+    const previewWarnings = (spy: { mock: { calls: unknown[][] } }): string[] =>
       spy.mock.calls
         .flat()
         .filter((m): m is string => typeof m === 'string' && m.includes('BREEZE_PREVIEW_FEATURES'));

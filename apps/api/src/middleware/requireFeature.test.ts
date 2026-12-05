@@ -9,7 +9,8 @@ afterEach(() => {
 function appWith(...chain: MiddlewareHandler[]) {
   const handler = vi.fn((c) => c.json({ ok: true }, 200));
   const app = new Hono();
-  app.get('/x', ...chain, handler);
+  for (const middleware of chain) app.use('/x', middleware);
+  app.get('/x', handler);
   return { app, handler };
 }
 
