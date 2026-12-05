@@ -286,7 +286,7 @@ func TestBuildCheckpointFinishScript_VerifiesEachChainAgainstTheGraph(t *testing
 	rethrow := mustIndex(t, s, "if (-not $msg.StartsWith($mm)) { throw ('slot ' + $label + ': ' + $msg) }")
 	verdict := mustIndex(t, s, "[pscustomobject]@{ verdict = 'mismatch'; reasons = ($mismatch -join '; '); state = [string]$vm.State; checkpoints = @(Get-VMSnapshot -VM $vm).Count } | ConvertTo-Json -Compress")
 	setType := strings.Index(s, "Set-VM -VM $vm -CheckpointType")
-	if !(rethrow < verdict && (setType < 0 || verdict < setType)) {
+	if rethrow > verdict || (setType >= 0 && verdict > setType) {
 		t.Fatalf("the verdict must follow the checks and precede any change: rethrow %d verdict %d Set-VM %d", rethrow, verdict, setType)
 	}
 	if strings.Contains(s, "throw ('the restored VM ' + $vm.Id.Guid + ' keeps files at '") {
