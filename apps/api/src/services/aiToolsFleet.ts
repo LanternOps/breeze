@@ -79,7 +79,13 @@ async function scheduleAiGroupPeripheralReconciliation(deviceIds: readonly strin
 import type { AiTool } from './aiTools';
 import type { ToolExecutionContext } from './toolExecutionContext';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from './siteCeilingAccess';
-import { createDraftDeployment, ForeignTargetDeviceIdsError, foreignTargetDeviceRefusal } from './deploymentWrites';
+import {
+  createDraftDeployment,
+  ForeignTargetDeviceIdsError,
+  foreignTargetDeviceRefusal,
+  TooManyTargetDeviceIdsError,
+  tooManyTargetDeviceIdsRefusal,
+} from './deploymentWrites';
 import { type UserPermissions } from './permissions';
 import { aiCallerPermissions } from './aiToolCallerPermissions';
 import {
@@ -1045,6 +1051,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // persisted. The refusal is returned verbatim instead of thrown: a
         // thrown error would reach sanitizeThrownToolError, whose generic
         // message would leave the model blind to the offending ids.
+        // The over-cap refusal is mapped the same way, so the model sees
+        // the limit instead of a generic error.
         let dep: Awaited<ReturnType<typeof createDraftDeployment>>;
         try {
           dep = await createDraftDeployment(auth, {
@@ -1061,6 +1069,9 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         } catch (err) {
           if (err instanceof ForeignTargetDeviceIdsError) {
             return JSON.stringify(foreignTargetDeviceRefusal(err.deviceIds));
+          }
+          if (err instanceof TooManyTargetDeviceIdsError) {
+            return JSON.stringify(tooManyTargetDeviceIdsRefusal(err.limit));
           }
           throw err;
         }
