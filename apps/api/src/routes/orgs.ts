@@ -85,7 +85,7 @@ import { syncBillingContactRow, syncSiteContactRow } from '../services/contacts/
 import { escapeLike } from '../utils/sql';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { isPgUniqueViolation } from '../utils/pgErrors';
-import { isAllowedLauncherScheme, isValidIanaTimezone, canonicalizeTimezone, isValidMaintenanceWindow, MAINTENANCE_WINDOW_ERROR_MESSAGE, normalizeVersionPin, PINNABLE_COMPONENTS, agentVersionPinsSchema, enrollmentDefaultsSchema, aiApprovalSettingsSchema, httpUrlField, keptSecretOrHttpUrlValue, SUPPORTED_LOCALES, ticketingInboundSettingsSchema, timeTrackingSessionSuggestionsSchema, EMAIL_TEMPLATE_IDS, isBlankEmailTemplateHtml, securityLimitSchemas, portalCustomCssSchema } from '@breeze/shared';
+import { isAllowedLauncherScheme, isValidIanaTimezone, canonicalizeTimezone, isValidMaintenanceWindow, MAINTENANCE_WINDOW_ERROR_MESSAGE, normalizeVersionPin, PINNABLE_COMPONENTS, agentVersionPinsSchema, enrollmentDefaultsSchema, aiApprovalSettingsSchema, httpUrlField, keptSecretOrHttpUrlValue, SUPPORTED_LOCALES, ticketingInboundSettingsSchema, timeTrackingSessionSuggestionsSchema, EMAIL_TEMPLATE_IDS, isBlankEmailTemplateHtml, securityLimitSchemas, portalCustomCssSchema, PORTAL_PRIMARY_COLOR_PATTERN, isPortalLogoUrl } from '@breeze/shared';
 import type { IpAllowlistStatus, ResolvedEnrollmentDefaults, SupportedLocale } from '@breeze/shared';
 import { ERROR_CODES, siteLocationFieldsShape, siteLocationPairIsConsistent, SITE_LOCATION_PAIR_MESSAGE, DEFAULT_SIGNUP_INTENT } from '@breeze/shared';
 import { siteLocationRoutes } from './siteLocation';
@@ -936,9 +936,12 @@ const partnerSettingsSchema = z.object({
     ...enrollmentDefaultsSchema.shape,
   }).optional(),
   branding: z.object({
+    // #11823: shape only here; the colour/logo rules (shared portal validators) run in the
+    // PATCH handler against the STORED value, so a legacy value the form re-sends
+    // unchanged on an unrelated tab save is not rejected. See `invalidBrandingChanges`.
     logoUrl: z.string().max(400_000, 'Logo data exceeds maximum size (400 KB)').optional(),
-    primaryColor: z.string().optional(),
-    secondaryColor: z.string().optional(),
+    primaryColor: z.string().max(100).optional(),
+    secondaryColor: z.string().max(100).optional(),
     theme: z.enum(['light', 'dark', 'system']).optional(),
     // #9674: layered ahead of each child org's own CSS on the portal
     // (routes/portal/portalCustomCss.ts), so it gets the org path's rules.
@@ -1076,6 +1079,27 @@ const PARTNER_SECURITY_CLEARABLE_KEYS = [
   'maxSessions',
 ] as const;
 
+// #11823: brand colour / logo rules, enforced only on a value that CHANGES. Existing stored
+// values (free-text colours, jpeg/webp or http logos from before validation) are never
+// rewritten and must not block an unrelated settings save that re-sends them.
+const BRANDING_FIELD_RULES = {
+  primaryColor: { ok: (v: string) => PORTAL_PRIMARY_COLOR_PATTERN.test(v), message: 'Primary color must be a hex colour such as #2563eb' },
+  secondaryColor: { ok: (v: string) => PORTAL_PRIMARY_COLOR_PATTERN.test(v), message: 'Secondary color must be a hex colour such as #0f766e' },
+  logoUrl: { ok: isPortalLogoUrl, message: 'Logo must be a PNG image of at most 400 KB, or an https URL' },
+} as const;
+
+function invalidBrandingChanges(incoming: unknown, stored: unknown) {
+  const next = (incoming ?? {}) as Record<string, unknown>;
+  const prev = (stored ?? {}) as Record<string, unknown>;
+  const issues: Array<{ path: string[]; message: string }> = [];
+  for (const [field, rule] of Object.entries(BRANDING_FIELD_RULES)) {
+    const value = next[field];
+    if (typeof value !== 'string' || value === '' || value === prev[field]) continue;
+    if (!rule.ok(value)) issues.push({ path: ['settings', 'branding', field], message: rule.message });
+  }
+  return issues;
+}
+
 const updatePartnerSettingsSchema = z.object({
   settings: partnerSettingsSchema.optional(),
   name: refuseReservedBrandName(z.string().min(1)).optional(),
@@ -1210,6 +1234,10 @@ orgRoutes.patch(
 
   // Merge settings (top-level shallow merge, except `security` and `ticketing` below)
   const currentSettings = (current.settings as Record<string, unknown>) || {};
+  const brandingIssues = invalidBrandingChanges(body.settings?.branding, currentSettings.branding);
+  if (brandingIssues.length > 0) {
+    return c.json({ error: brandingIssues[0]!.message, details: brandingIssues }, 400);
+  }
   if (body.settings) {
     const resolvedSecrets = resolveIncomingSettingsSecrets(body.settings, currentSettings);
     if (!resolvedSecrets.ok) {

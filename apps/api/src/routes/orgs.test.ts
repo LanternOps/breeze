@@ -2679,6 +2679,58 @@ describe('org routes', () => {
       expect(getCaptured()).toBeUndefined();
     });
 
+    // #11823: the colour and logo were `z.string()`, so a bad value saved "successfully".
+    it.each([
+      ['primaryColor', 'notacolor'],
+      ['primaryColor', 'red'],
+      ['primaryColor', '#12345'],
+      ['primaryColor', 'url(javascript:alert(1))'],
+      ['secondaryColor', '#gggggg'],
+      ['logoUrl', 'javascript:alert(1)'],
+      ['logoUrl', 'http://insecure.example/logo.png'],
+      ['logoUrl', 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='],
+    ])('rejects an invalid branding %s (%s) with 400, a field message and no write (#11823)', async (field, value) => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { branding: { [field]: value } } });
+
+      expect(res.status).toBe(400);
+      const body = await res.json() as { error: string; details: Array<{ path: string[] }> };
+      expect(body.details[0]!.path).toEqual(['settings', 'branding', field]);
+      expect(body.error).toBeTruthy();
+      expect(getCaptured()).toBeUndefined();
+    });
+
+    it('does not reject a legacy stored value that is re-sent unchanged, but still rejects a changed bad one (#11823)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({ branding: { primaryColor: 'red', logoUrl: 'http://old.example/l.jpg' } });
+      const getCaptured = mockUpdateCapture();
+
+      const same = await patchMe({ settings: { branding: { primaryColor: 'red', logoUrl: 'http://old.example/l.jpg' } } });
+      expect(same.status).toBe(200);
+      expect(getCaptured().settings.branding).toEqual({ primaryColor: 'red', logoUrl: 'http://old.example/l.jpg' });
+
+      const changed = await patchMe({ settings: { branding: { primaryColor: 'blue', logoUrl: 'http://old.example/l.jpg' } } });
+      expect(changed.status).toBe(400);
+      const body = await changed.json() as { details: Array<{ path: string[] }> };
+      expect(body.details.map((d) => d.path.join('.'))).toEqual(['settings.branding.primaryColor']);
+    });
+
+    it('accepts #rgb / #rrggbb colours and an https or PNG data-URI logo (#11823)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { branding: {
+        primaryColor: '#abc', secondaryColor: '#0F766E', logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      } } });
+
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.branding).toMatchObject({ primaryColor: '#abc', secondaryColor: '#0F766E' });
+    });
+
     it('rejects Custom CSS over the portal size cap with 400', async () => {
       setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
       mockCurrentPartnerSelect({});

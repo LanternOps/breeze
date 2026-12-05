@@ -313,4 +313,25 @@ describe('PartnerBrandingTab — low-resolution logo warning (#12041)', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId('logo-low-res-warning')).toBeNull();
   });
+
+  // #11823: a non-hex colour used to show nothing and still save "successfully".
+  it('shows an inline error for an invalid brand colour and none for a valid one', () => {
+    const { rerender } = render(<PartnerBrandingTab data={{ primaryColor: 'notacolor', secondaryColor: '#0f766e' }} onChange={vi.fn()} />);
+    const input = screen.getByLabelText('Primary Color', { selector: 'input[type="text"]' });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByTestId('partner-branding-primary-color-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('partner-branding-secondary-color-error')).not.toBeInTheDocument();
+    rerender(<PartnerBrandingTab data={{ primaryColor: '#abc' }} onChange={vi.fn()} />);
+    expect(screen.queryByTestId('partner-branding-primary-color-error')).not.toBeInTheDocument();
+  });
+
+  it('refuses an http logo URL on blur with the inline error and does not set it', async () => {
+    const onChange = vi.fn();
+    render(<PartnerBrandingTab data={{}} onChange={onChange} />);
+    const input = screen.getByLabelText(/paste/i);
+    fireEvent.change(input, { target: { value: 'http://insecure.example/logo.png' } });
+    fireEvent.blur(input);
+    expect(await screen.findByText(/URL not supported/i)).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });

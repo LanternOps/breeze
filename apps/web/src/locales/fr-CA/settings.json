@@ -1014,6 +1014,7 @@
     "readError": "Impossible de lire l’image. Veuillez essayer un autre fichier.",
     "blobError": "Les URL blob sont temporaires et ne peuvent pas être enregistrées. Téléversez plutôt le fichier.",
     "urlError": "URL non prise en charge. Utilisez une URL https:// ou téléversez un fichier.",
+    "colorError": "Saisissez une couleur hexadécimale comme #2563eb (3 ou 6 chiffres) ou videz le champ.",
     "primaryColor": "Couleur primaire",
     "secondaryColor": "Couleur secondaire",
     "theme": "Thème",
