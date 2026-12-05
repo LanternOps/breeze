@@ -2520,7 +2520,7 @@ async function resolveDevicesForAssignmentTarget(
   level: string,
   targetId: string,
   // Shared by every due check of one scan, so each group's member check runs once.
-  scan: ExecutionTargetScan,
+  scan: ExecutionTargetScan = createExecutionTargetScan(),
 ): Promise<string[]> {
   switch (level) {
     case 'device': {
