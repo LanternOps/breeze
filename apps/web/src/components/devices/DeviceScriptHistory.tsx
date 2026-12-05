@@ -438,7 +438,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
         name: item.scriptName ?? item.name ?? t('deviceScriptHistory.unnamedScript'),
         status,
         executionStatus,
-        startedAt: formatDateTime(item.startedAt ?? item.createdAt, effectiveTimezone),
+        startedAt: isCancelledBeforeDelivery(status, item.cancelPrevStatus) ? '—' : formatDateTime(item.startedAt ?? item.createdAt, effectiveTimezone),
         completedAt: formatDateTime(item.completedAt, effectiveTimezone),
         duration: isCancelledBeforeDelivery(status, item.cancelPrevStatus)
           ? tScripts('executionDetails.fields.durationNotRun')
