@@ -38,7 +38,8 @@ import { escapeHtml, renderButton, renderLayout, renderParagraph } from '../serv
 import { renderPartnerEmail, type PartnerEmailCustom } from '../services/emailTemplates/renderPartnerEmail';
 import { resolveCommentNotificationPortalHref } from '../services/inboundEmail/commentNotificationPortalHref';
 import { buildThreadingHeaders, partnerInboundAddress, ticketThreadAnchor } from '../services/inboundEmail/outboundThreading';
-import { customerReplyRecipient } from '../services/ticketMailbox/customerReplyRecipient';
+import { customerReplyRecipient, GRAPH_REPLY_RECIPIENTS_PINNED } from '../services/ticketMailbox/customerReplyRecipient';
+import { collectAiReplyEmail } from './ticketAiReplyMail';
 import { resolveOutboundMailbox } from '../services/ticketMailbox/resolveOutboundMailbox';
 import { sendThreadedReply, sendNewMail } from '../services/ticketMailbox/graphReplySender';
 import { getBullMQConnection } from '../services/redis';
@@ -105,6 +106,8 @@ interface EmailPayloadBase {
   // autoresponse sets it: its template subject carries the ticket token (#12200).
   // Technician replies deliberately keep `RE:`.
   threadedReplyUsesSubject?: boolean;
+  /** W07 (#4176): a published AI reply; it may never use an unpinned Graph lane. */
+  aiReply?: boolean;
 }
 
 /**
@@ -285,6 +288,7 @@ function asPartnerEmailCustom(raw: unknown): PartnerEmailCustom | null {
 async function composeLaidOutRequesterMail(
   ticket: TicketRow,
   id: 'ticket_comment_notification' | 'ticket_resolved',
+  opts: { bodyBeforeCta?: string } = {},
 ): Promise<{ html: string; subject: string; replyTo: string | undefined; fullMessageReply: boolean; partnerName: string | null }> {
   let href = '';
   let hasPortalUser = false;
@@ -319,6 +323,8 @@ async function composeLaidOutRequesterMail(
     brandName: partner.name,
     ticketNumber: customerTicketNumber(ticket),
     ticketSubject: ticket.subject,
+    // W07 (#4176): the locked AI reply disclosure block.
+    ...(opts.bodyBeforeCta ? { bodyBeforeCta: opts.bodyBeforeCta } : {}),
   });
   return {
     html: rendered.html,
@@ -1003,6 +1009,22 @@ export async function handleTicketEvent(event: TicketEvent, jobId?: string, opts
         // outbound body/subject stays content-free (see ticketNotifyWorker.leak.test.ts).
         // Skip requester email for inbound comments — the comment originated FROM the
         // requester's email, so echoing it back would create a mail loop.
+        // W07 (#4176): a published AI reply goes to the intent's pinned
+        // recipient with the disclosure, never through the lane default.
+        if (event.payload.aiReplyIntentId) {
+          if (event.payload.isPublic && !event.payload.inbound) {
+            emailPayloads = await collectAiReplyEmail(event, {
+              getTicket,
+              compose: (ticket, opts) => composeLaidOutRequesterMail(ticket, 'ticket_comment_notification', opts),
+              appendFullReplyBody,
+              threadingHeaders: (ticketId, commentId) => {
+                const built = buildThreadingHeaders({ ticketId, commentId });
+                return Object.keys(built).length > 0 ? built : undefined;
+              },
+            });
+          }
+          return;
+        }
         if (event.payload.isPublic && !event.payload.inbound) {
           emailPayloads = await collectRequesterEmail(event, event.payload.commentId);
         }
@@ -1197,6 +1219,11 @@ async function sendEmailPayloads(
 
   for (const payload of emailPayloads) {
     const send = async (): Promise<boolean> => {
+      // W07 (#4176): last line of defence. collectAiReplyEmail withholds an AI
+      // reply on an unpinned Graph lane, so this never fires in practice.
+      if (payload.aiReply && payload.graphMailbox && !GRAPH_REPLY_RECIPIENTS_PINNED) {
+        throw new Error('AI reply refused on a Graph lane whose recipients are not pinned');
+      }
       // Customer-facing reply via the partner's connected M365 mailbox (Graph).
       if (payload.graphMailbox) {
         const { tenantId, mailbox, originalMessageId } = payload.graphMailbox;
