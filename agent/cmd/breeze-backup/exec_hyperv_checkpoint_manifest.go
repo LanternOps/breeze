@@ -104,6 +104,12 @@ func buildCheckpointUploadPlan(vmName, snapshotID, checkpointID string, c hyperv
 			if err := hyperv.ValidDiskFileName(name); err != nil {
 				return plan, nil, fmt.Errorf("the backup checkpoint of VM %q includes a virtual disk file whose name cannot be stored, so nothing was uploaded: %w", vmName, err)
 			}
+			// The probe refused a VM with checkpoints, but one can appear
+			// before the backup's own: its configuration then names a parent
+			// checkpoint the restore cannot recreate (W06 lab).
+			if hyperv.IsCheckpointDiskName(name) {
+				return plan, nil, fmt.Errorf("hyperv_checkpoint_unsupported: the backup checkpoint of VM %q includes the checkpoint disk file %q: a checkpoint was created for this VM after the backup checked it. A snapshot of it could not be restored, so nothing was uploaded. Delete the VM's checkpoints and run the backup again, or back it up with the export method.", vmName, name)
+			}
 			id := fmt.Sprintf("d%d", len(plan.Disks))
 			plan.Disks = append(plan.Disks, hyperv.CheckpointDisk{
 				NodeID: id, ParentNodeID: parent, DiskFormat: v.VHDFormat, DiskType: v.VHDType, VirtualSize: v.Size,
