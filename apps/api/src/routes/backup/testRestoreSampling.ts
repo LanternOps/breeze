@@ -13,8 +13,10 @@
  *   ceil(n / 28) per organization per day, where n is the organization's
  *   devices with a restorable backup. That drains a whole organization within
  *   `TEST_RESTORE_COVERAGE_DAYS` (28), inside the 30-day target.
- * - A device that could not be reached stays the least recently tested, so
- *   the next pass picks it again.
+ * - A device whose dispatch could not start stays due, but is ordered by the
+ *   later of its last test restore and that failed attempt
+ *   (`testRestoreAttempts.ts`), so it moves behind the other due devices
+ *   instead of taking its organization's slot every day.
  *
  * Load bound: a standard device is tested at most once per 21 days and a
  * critical one at most once per 7, so the platform runs on average at most
@@ -46,6 +48,11 @@ export interface TestRestoreCandidate {
   backupJobId: string;
   /** Epoch ms of the last non-simulated test restore, any outcome; null if never. */
   lastTestRestoreAt: number | null;
+  /**
+   * Epoch ms of the last scheduled dispatch that could not start, if recent.
+   * Orders the device behind the other due devices; never decides due-ness.
+   */
+  lastFailedAttemptAt?: number | null;
   critical: boolean;
 }
 
@@ -71,9 +78,16 @@ export function standardDailyQuota(orgDeviceCount: number): number {
   return orgDeviceCount <= 0 ? 0 : Math.ceil(orgDeviceCount / TEST_RESTORE_COVERAGE_DAYS);
 }
 
+function orderingAt(candidate: TestRestoreCandidate): number {
+  return Math.max(
+    candidate.lastTestRestoreAt ?? Number.NEGATIVE_INFINITY,
+    candidate.lastFailedAttemptAt ?? Number.NEGATIVE_INFINITY,
+  );
+}
+
 function stalestFirst(a: TestRestoreCandidate, b: TestRestoreCandidate): number {
-  const aAt = a.lastTestRestoreAt ?? Number.NEGATIVE_INFINITY;
-  const bAt = b.lastTestRestoreAt ?? Number.NEGATIVE_INFINITY;
+  const aAt = orderingAt(a);
+  const bAt = orderingAt(b);
   if (aAt !== bAt) return aAt < bAt ? -1 : 1;
   return a.deviceId.localeCompare(b.deviceId);
 }

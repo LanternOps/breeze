@@ -98,8 +98,10 @@ async function enqueueScheduledTestRestores(): Promise<Record<string, number>> {
         opts: {
           jobId: `test-restore-dispatch-${target.deviceId}-${dayKey}`,
           delay: testRestoreDispatchDelayMs(target.deviceId, dayKey),
-          removeOnComplete: { count: 500 },
-          removeOnFail: { count: 500 },
+          // Kept by age, not count, so the per-day jobId still dedupes a
+          // retried pass after a busy day's dispatches have completed.
+          removeOnComplete: { age: 2 * 24 * 60 * 60 },
+          removeOnFail: { age: 2 * 24 * 60 * 60 },
         },
       };
     }));

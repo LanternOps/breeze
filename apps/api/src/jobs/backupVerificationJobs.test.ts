@@ -104,6 +104,7 @@ describe('backup verification jobs: scheduled test restore', () => {
     });
     for (const job of jobs) {
       expect(job.opts.jobId).not.toContain(':');
+      expect(job.opts.removeOnComplete).toEqual({ age: expect.any(Number) });
       expect(job.opts.delay).toBeGreaterThanOrEqual(0);
       expect(job.opts.delay).toBeLessThan(TEST_RESTORE_DISPATCH_WINDOW_MS);
     }

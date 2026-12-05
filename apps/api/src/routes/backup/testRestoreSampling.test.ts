@@ -133,6 +133,24 @@ describe('selectTestRestoreTargets', () => {
     expect(targets.some((t) => t.orgId === 'org-b')).toBe(true);
   });
 
+  it('a device whose dispatch keeps failing goes behind the other due devices instead of taking the slot every day', () => {
+    // 5 devices -> quota 1. 'aaa-stuck' sorts first by id and never succeeds.
+    const candidates = [
+      { ...candidate('org', 'aaa-stuck', null), lastFailedAttemptAt: NOW - DAY },
+      candidate('org', 'bbb', null),
+      candidate('org', 'ccc', NOW - 30 * DAY),
+    ];
+    expect(selectTestRestoreTargets(candidates, NOW).map((t) => t.deviceId)).toEqual(['bbb']);
+  });
+
+  it('a failed attempt does not make a device not-due: once the others are covered it is retried', () => {
+    const candidates = [
+      { ...candidate('org', 'stuck', null), lastFailedAttemptAt: NOW - DAY },
+      candidate('org', 'fresh', NOW - DAY),
+    ];
+    expect(selectTestRestoreTargets(candidates, NOW).map((t) => t.deviceId)).toEqual(['stuck']);
+  });
+
   it('is deterministic for ties, so repeated passes agree', () => {
     const candidates = fleet('org', 60);
     const a = selectTestRestoreTargets([...candidates].reverse(), NOW).map((t) => t.deviceId);

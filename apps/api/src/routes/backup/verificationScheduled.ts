@@ -47,6 +47,7 @@ import {
   selectTestRestoreTargets,
   type TestRestoreCandidate,
 } from './testRestoreSampling';
+import { loadFailedTestRestoreAttempts, recordFailedTestRestoreAttempt } from './testRestoreAttempts';
 import { backupVerificationStructuredResultSchema } from '../../services/agentCommandResultValidation';
 
 import { terminalPayloadErasureSet } from '../../services/sensitiveCommandPayload';
@@ -727,7 +728,7 @@ async function listLastTestRestoresFromDb(orgId?: string): Promise<Map<string, n
     }
     return map;
   } catch (error) {
-    console.error('[backupVerification] Last test restore read failed; planning no test restores this pass', error);
+    reportBackupDbFallback('[backupVerification] Last test restore read failed; planning no test restores this pass', error);
     return null;
   }
 }
@@ -779,15 +780,20 @@ export async function planScheduledTestRestores(
     : listLastTestRestoresFromMemory(orgId);
   if (!lastTestRestores) return empty;
 
+  const failedAttempts = await loadFailedTestRestoreAttempts(
+    [...new Set([...latestByDevice.values()].map((job) => job.deviceId))],
+  );
+
   const candidates: TestRestoreCandidate[] = [];
   for (const [key, job] of latestByDevice) {
     const lastTestRestoreAt = lastTestRestores.get(key) ?? null;
+    const lastFailedAttemptAt = failedAttempts.get(job.deviceId) ?? null;
     // Sequential on purpose: a criticality lookup resolves backup config, and
     // a fleet-sized Promise.all would open that many lookups at once.
     const critical = needsCriticalityCheck(lastTestRestoreAt, now)
       ? await isCriticalBackupDevice(job.orgId, job.deviceId)
       : false;
-    candidates.push({ orgId: job.orgId, deviceId: job.deviceId, backupJobId: job.id, lastTestRestoreAt, critical });
+    candidates.push({ orgId: job.orgId, deviceId: job.deviceId, backupJobId: job.id, lastTestRestoreAt, lastFailedAttemptAt, critical });
   }
 
   const selected = selectTestRestoreTargets(candidates, now);
@@ -805,8 +811,8 @@ export async function planScheduledTestRestores(
 
 /**
  * Dispatch one planned test restore. Returns false, without throwing, when it
- * was covered since planning or could not start (device offline): the device
- * stays the least recently tested, so the next pass picks it again.
+ * was covered since planning or could not start (device offline). A failed
+ * start is recorded, so the next pass tries the other due devices first.
  */
 export async function dispatchScheduledTestRestore(target: ScheduledTestRestoreTarget): Promise<boolean> {
   const plannedAt = toEpoch(target.plannedAt);
@@ -840,6 +846,7 @@ export async function dispatchScheduledTestRestore(target: ScheduledTestRestoreT
     } else {
       console.warn('[backupVerification] Scheduled restore test failed:', error);
     }
+    await recordFailedTestRestoreAttempt(target.deviceId, Date.now());
     return false;
   }
 }

@@ -76,7 +76,7 @@ Test restores are scheduled per organization, so every organization with backups
 - **Every device with a completed backup is test-restored about every 28 days.** A device is due again 21 days after its last test restore. Each day, each organization tests at most one twenty-eighth of its devices (rounded up), least recently tested first.
 - **Critical devices are test-restored about weekly**, ahead of the daily share. A device is critical when it carries the `critical`, `tier0` or `tier1` tag, or its backup configuration marks it critical.
 - **Each day's test restores are spread over about 20 hours** instead of starting at once, and the start time for a device changes from day to day.
-- **A device that was offline stays first in line.** Breeze tries it again the next day, at a different time.
+- **A device that could not be reached is tried again.** It stays due, moves behind the organization's other due devices, and is tried at a different time on a later day.
 - Manual test restores count. A device you test-restored yourself is not tested again until it is due.
 
 The **Verification** tab lists each device's test restores. The backup dashboard device table and the backup status report show each device's last test restore and its result.

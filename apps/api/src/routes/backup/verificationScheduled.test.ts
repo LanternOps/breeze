@@ -79,6 +79,13 @@ vi.mock('./criticality', () => ({
   isCriticalBackupDevice: (...args: unknown[]) => isCriticalBackupDeviceMock(...(args as [string, string])),
 }));
 
+const loadFailedTestRestoreAttemptsMock = vi.fn(async (_ids: string[]) => new Map<string, number>());
+const recordFailedTestRestoreAttemptMock = vi.fn(async (_deviceId: string, _at: number) => undefined);
+vi.mock('./testRestoreAttempts', () => ({
+  loadFailedTestRestoreAttempts: (...args: unknown[]) => loadFailedTestRestoreAttemptsMock(...(args as [string[]])),
+  recordFailedTestRestoreAttempt: (...args: unknown[]) => recordFailedTestRestoreAttemptMock(...(args as [string, number])),
+}));
+
 vi.mock('./readinessCalculator', () => ({
   recomputeRecoveryReadinessForDevice: (...args: unknown[]) => recomputeRecoveryReadinessForDeviceMock(...(args as [])),
 }));
@@ -1286,6 +1293,22 @@ describe('scheduled test restore planning (#13262)', () => {
     vi.clearAllMocks();
     selectMock.mockReturnValue(selectChain([]));
     isCriticalBackupDeviceMock.mockResolvedValue(false);
+    loadFailedTestRestoreAttemptsMock.mockResolvedValue(new Map());
+  });
+
+  it('orders a device with a recent failed dispatch behind the other due devices', async () => {
+    const orgId = uuid(0xa8, 1);
+    const stuck = uuid(0xd8, 1);
+    const other = uuid(0xd8, 2);
+    selectMock
+      .mockReturnValueOnce(selectChain([jobRow(orgId, stuck, 1), jobRow(orgId, other, 2)]))
+      .mockReturnValueOnce(selectChain([]));
+    loadFailedTestRestoreAttemptsMock.mockResolvedValueOnce(new Map([[stuck, NOW - DAY]]));
+
+    const { targets } = await planScheduledTestRestores(orgId, NOW);
+
+    expect(loadFailedTestRestoreAttemptsMock).toHaveBeenCalledWith(expect.arrayContaining([stuck, other]));
+    expect(targets.map((t) => t.deviceId)).toEqual([other]);
   });
 
   it('plans every organization with backups, not one platform-wide sample of 10', async () => {
@@ -1403,5 +1426,22 @@ describe('scheduled test restore planning (#13262)', () => {
     runScheduledBackupVerificationMock.mockRejectedValueOnce(new BackupVerificationDispatchError('Device is offline', 409));
 
     await expect(dispatchScheduledTestRestore(target)).resolves.toBe(false);
+    expect(recordFailedTestRestoreAttemptMock).toHaveBeenCalledWith(target.deviceId, expect.any(Number));
+  });
+
+  it('dispatch records a failed attempt for a non-dispatch error too', async () => {
+    const target = { orgId: uuid(0xa9, 1), deviceId: uuid(0xd9, 1), backupJobId: uuid(0xb9, 1), plannedAt: new Date(NOW).toISOString() };
+    listBackupVerificationsMock.mockResolvedValueOnce([]);
+    runScheduledBackupVerificationMock.mockRejectedValueOnce(new Error('no destination configured'));
+
+    await expect(dispatchScheduledTestRestore(target)).resolves.toBe(false);
+    expect(recordFailedTestRestoreAttemptMock).toHaveBeenCalledWith(target.deviceId, expect.any(Number));
+  });
+
+  it('a successful dispatch records no failed attempt', async () => {
+    const target = { orgId: uuid(0xaa, 1), deviceId: uuid(0xda, 1), backupJobId: uuid(0xba, 1), plannedAt: new Date(NOW).toISOString() };
+    listBackupVerificationsMock.mockResolvedValueOnce([]);
+    await dispatchScheduledTestRestore(target);
+    expect(recordFailedTestRestoreAttemptMock).not.toHaveBeenCalled();
   });
 });
