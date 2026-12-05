@@ -535,6 +535,36 @@ export async function evaluateGroupMembership(groupId: string): Promise<Membersh
 
 type GroupOwner = Pick<typeof deviceGroups.$inferSelect, 'id' | 'orgId'>;
 
+/**
+ * Removes every unpinned membership of an org group, for a save whose new
+ * definition admits only pinned devices: a dynamic group whose rule is
+ * cleared, a group that becomes dynamic with no rule, or a dynamic group
+ * converted to static (its unpinned members came from the rule). Pinned rows
+ * stay. Logged as `removed` / `filter_unmatch`, as rule-driven removals are.
+ */
+export async function removeRuleDerivedMemberships(
+  group: GroupOwner,
+  database: GroupMembershipDatabase = db,
+): Promise<string[]> {
+  const orgId = await requireOrgOwnedGroup(group.id, database, group);
+  const unpinned = and(
+    eq(deviceGroupMemberships.groupId, group.id),
+    eq(deviceGroupMemberships.orgId, orgId),
+    eq(deviceGroupMemberships.isPinned, false),
+  );
+  const [any] = await database.select({ deviceId: deviceGroupMemberships.deviceId })
+    .from(deviceGroupMemberships).where(unpinned).limit(1);
+  if (!any) return [];
+  // Export admission before the first membership row (see evaluateGroupMembership).
+  await acquireMembershipExportOrgLock(orgId, database);
+  const deleted = await database.delete(deviceGroupMemberships).where(unpinned)
+    .returning({ deviceId: deviceGroupMemberships.deviceId });
+  const deviceIds = deleted.map((row) => row.deviceId);
+  await logMembershipChanges(group.id, deviceIds, 'removed', 'filter_unmatch', orgId, database);
+  if (deviceIds.length > 0) await schedulePeripheralMembershipChanges(deviceIds, 'dynamic_membership_changed');
+  return deviceIds;
+}
+
 /** Defense in depth for internal callers; routes reject partner writes earlier. */
 async function requireOrgOwnedGroup(
   groupId: string,

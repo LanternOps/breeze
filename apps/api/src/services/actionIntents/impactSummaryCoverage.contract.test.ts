@@ -108,7 +108,7 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
   manage_device_warranty: ['refresh'],
   manage_dr_plan: ['delete_group'],
   manage_fleet_designs: ['apply', 'document', 'rollback', 'run'],
-  manage_groups: ['add_devices', 'create', 'delete', 'remove_devices', 'update'],
+  manage_groups: ['add_devices', 'delete', 'remove_devices'],
   manage_hyperv_checkpoints: ['apply', 'create', 'delete'],
   manage_hyperv_vm: ['force_stop', 'pause', 'resume', 'save', 'start', 'stop'],
   manage_maintenance_windows: ['create', 'delete', 'update'],
@@ -171,7 +171,7 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
  * this number that a reviewer sees. When you remove entries, lower it to the
  * new count. Never raise it: write an impact line for the new action instead.
  */
-const IMPACT_SUMMARY_BASELINE_MAX = 256;
+const IMPACT_SUMMARY_BASELINE_MAX = 254;
 const BASELINE_KEYS: ReadonlySet<string> = new Set(
   Object.entries(IMPACT_SUMMARY_BASELINE).flatMap(([toolName, actions]) => actions.map((a) => `${toolName}:${a}`)),
 );

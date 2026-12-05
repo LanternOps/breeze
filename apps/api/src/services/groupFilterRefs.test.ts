@@ -1,5 +1,5 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { collectGroupRefs, findGroupFilterCycle, partnerGroupFilterRefusal, findPartnerGroupRefs } from './groupFilterRefs';
+import { collectGroupRefs, findGroupFilterCycle, partnerGroupFilterRefusal, findPartnerGroupRefs, orderDependentGroups, MAX_DEPENDENT_GROUP_WALK } from './groupFilterRefs';
 
 const { findPartnerOwnedGroupIds, getCurrentDbAccessContext } = vi.hoisted(() => ({
   findPartnerOwnedGroupIds: vi.fn(),
@@ -86,5 +86,36 @@ describe('partner group filter references', () => {
     findPartnerOwnedGroupIds.mockResolvedValue([]);
     expect(await findPartnerGroupRefs(cond('equals', B))).toEqual([]);
     expect(await findPartnerGroupRefs(cond('equals', C))).toEqual([]);
+  });
+});
+
+describe('orderDependentGroups', () => {
+  const graph = (edges: Record<string, string[]>) => new Map(Object.entries(edges).map(([id, refs]) => [id, new Set(refs)]));
+
+  it('finds the groups that reference a group, transitively, each after the groups it references', () => {
+    // P references C; G references P; D references both C and P.
+    const walk = orderDependentGroups('C', graph({ P: ['C'], G: ['P'], D: ['P', 'C'], X: ['Y'] }));
+    expect(new Set(walk.groupIds)).toEqual(new Set(['P', 'G', 'D']));
+    expect(walk.groupIds.indexOf('P')).toBeLessThan(walk.groupIds.indexOf('G'));
+    expect(walk.groupIds.indexOf('P')).toBeLessThan(walk.groupIds.indexOf('D'));
+    expect(walk).toMatchObject({ reachable: 3, truncated: false });
+  });
+
+  it('returns nothing for a group no other group references', () => {
+    expect(orderDependentGroups('C', graph({ P: ['X'] }))).toEqual({ groupIds: [], reachable: 0, truncated: false });
+  });
+
+  it('terminates on a stored cycle and lists each group once', () => {
+    const walk = orderDependentGroups('C', graph({ A: ['C', 'B'], B: ['A'], C: ['A'] }));
+    expect([...walk.groupIds].sort()).toEqual(['A', 'B']);
+  });
+
+  it('stops at the bound and reports how many groups were reachable', () => {
+    const edges: Record<string, string[]> = {};
+    for (let i = 0; i < 60; i++) edges[`g${i}`] = [i === 0 ? 'C' : `g${i - 1}`];
+    const walk = orderDependentGroups('C', graph(edges));
+    expect(walk.groupIds).toHaveLength(MAX_DEPENDENT_GROUP_WALK);
+    expect(walk.groupIds.slice(0, 3)).toEqual(['g0', 'g1', 'g2']);
+    expect(walk).toMatchObject({ reachable: 60, truncated: true });
   });
 });

@@ -5,10 +5,27 @@
  */
 
 import { z } from 'zod';
+import { filterConditionGroupSchema } from '@breeze/shared/validators';
 import { pageZodShape } from './aiToolPagination';
 import { GENERATE_REPORT_TYPES } from './aiReportTypes';
 
 const uuid = z.string().guid();
+
+/** Most conditions a device group rule may hold through the assistant. */
+export const MAX_GROUP_RULE_CONDITIONS = 50;
+
+function countRuleConditions(node: unknown): number {
+  if (!node || typeof node !== 'object') return 0;
+  const conditions = (node as { conditions?: unknown }).conditions;
+  return Array.isArray(conditions) ? conditions.reduce((sum: number, child) => sum + countRuleConditions(child), 0) : 1;
+}
+
+/** A device group rule: an AND/OR group of conditions and nested groups. */
+const groupRuleSchema = filterConditionGroupSchema.superRefine((rule, ctx) => {
+  if (countRuleConditions(rule) > MAX_GROUP_RULE_CONDITIONS) {
+    ctx.addIssue({ code: 'custom', message: `A rule may hold at most ${MAX_GROUP_RULE_CONDITIONS} conditions` });
+  }
+});
 
 export const fleetToolInputSchemas: Record<string, z.ZodType> = {
   manage_deployments: z.object({
@@ -98,7 +115,10 @@ export const fleetToolInputSchemas: Record<string, z.ZodType> = {
     name: z.string().min(1).max(255).optional(),
     type: z.enum(['static', 'dynamic']).optional(),
     siteId: uuid.optional(),
-    filterConditions: z.record(z.string(), z.unknown()).optional(),
+    // A group (AND/OR) of conditions and nested groups, as the group routes
+    // take it; null (update) clears the rule. Fields, operators and values are
+    // checked by the save path (validateFilter), which names what is wrong.
+    filterConditions: groupRuleSchema.nullable().optional(),
     deviceIds: z.array(uuid).max(100).optional(),
     limit: z.number().int().min(1).max(200).optional(),
     orgId: uuid.optional(),

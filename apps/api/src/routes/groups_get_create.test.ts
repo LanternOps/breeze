@@ -83,6 +83,9 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // The create path evaluates a new dynamic group in a savepoint when a
+  // context is held; there is none here, so it runs directly.
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   // groupMembership schedules peripheral reconciliation after commit (#10521 W2b);
   // there is no transaction here, so run it immediately.
   runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
@@ -716,7 +719,10 @@ describe('groups routes', () => {
       expect(body.data.deviceCount).toBe(3);
     });
 
-    it('still returns 201 (and logs) when materialization fails', async () => {
+    // The group and its evaluated membership commit together: a failed
+    // evaluation fails the create (the request's savepoint undoes the row), so
+    // a group is never stored with a rule whose membership was not evaluated.
+    it('fails the create when materialization fails', async () => {
       const created = makeGroup({
         type: 'dynamic',
         filterConditions: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] }
@@ -726,7 +732,6 @@ describe('groups routes', () => {
       } as any);
       vi.mocked(db.select).mockReset();
       vi.mocked(evaluateGroupMembership).mockRejectedValueOnce(new Error('boom'));
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const res = await app.request('/groups', {
         method: 'POST',
@@ -738,10 +743,8 @@ describe('groups routes', () => {
         })
       });
 
-      expect(res.status).toBe(201);
-      expect(errorSpy).toHaveBeenCalled();
-      expect(String(errorSpy.mock.calls[0]?.[0])).toContain(GROUP_ID);
-      errorSpy.mockRestore();
+      expect(res.status).toBe(500);
+      expect(evaluateGroupMembership).toHaveBeenCalledWith(GROUP_ID);
     });
 
     it('should validate parent group exists and belongs to same org', async () => {

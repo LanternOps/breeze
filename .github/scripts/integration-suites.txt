@@ -199,6 +199,7 @@ suite device sources apps/api/src/services/agentPresence.ts
 suite device sources apps/api/src/services/aiAgents/alertVerdictSubscriber.ts
 suite device sources apps/api/src/services/aiAgents/runService.ts
 suite device sources apps/api/src/services/aiAgents/skipVisibility.ts
+suite device sources apps/api/src/services/aiTools.ts
 suite device sources apps/api/src/services/alertService.ts
 suite device sources apps/api/src/services/contractCoverage.ts
 suite device sources apps/api/src/services/contractQuantities.ts

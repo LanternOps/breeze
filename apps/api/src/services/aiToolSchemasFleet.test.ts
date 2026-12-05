@@ -210,8 +210,45 @@ describe('manage_groups schema', () => {
   it('accepts preview with filterConditions', () => {
     expect(parse('manage_groups', {
       action: 'preview',
-      filterConditions: { os: 'windows' },
+      filterConditions: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] },
     }).success).toBe(true);
+  });
+
+  it('accepts a rule of conditions and nested groups for create and update', () => {
+    const filterConditions = {
+      operator: 'AND',
+      conditions: [
+        { field: 'osType', operator: 'equals', value: 'windows' },
+        { operator: 'OR', conditions: [{ field: 'tags', operator: 'hasAny', value: ['a', 'b'] }, { field: 'hostname', operator: 'isNotNull' }] },
+      ],
+    };
+    expect(parse('manage_groups', { action: 'create', name: 'G', type: 'dynamic', filterConditions }).success).toBe(true);
+    expect(parse('manage_groups', { action: 'update', groupId: TEST_UUID, filterConditions }).success).toBe(true);
+  });
+
+  it('rejects a filter that is not a group of conditions', () => {
+    for (const filterConditions of [
+      { os: 'windows' },
+      { operator: 'AND', conditions: [] },
+      { operator: 'XOR', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] },
+      { operator: 'AND', conditions: [{ field: 'osType', operator: 'is', value: 'windows' }] },
+    ]) {
+      expect(parse('manage_groups', { action: 'create', name: 'G', type: 'dynamic', filterConditions }).success, JSON.stringify(filterConditions)).toBe(false);
+    }
+  });
+
+  it('accepts a null filter on update, which clears the rule', () => {
+    expect(parse('manage_groups', { action: 'update', groupId: TEST_UUID, filterConditions: null }).success).toBe(true);
+  });
+
+  it('rejects a null filter for preview', () => {
+    expect(parse('manage_groups', { action: 'preview', filterConditions: null }).success).toBe(false);
+  });
+
+  it('caps the number of conditions in a rule', () => {
+    const conditions = (n: number) => Array.from({ length: n }, (_, i) => ({ field: 'hostname', operator: 'equals', value: `h${i}` }));
+    expect(parse('manage_groups', { action: 'create', name: 'G', type: 'dynamic', filterConditions: { operator: 'OR', conditions: conditions(50) } }).success).toBe(true);
+    expect(parse('manage_groups', { action: 'create', name: 'G', type: 'dynamic', filterConditions: { operator: 'OR', conditions: conditions(51) } }).success).toBe(false);
   });
 });
 

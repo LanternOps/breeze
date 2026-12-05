@@ -78,6 +78,9 @@ vi.mock('../db', () => {
     runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
     withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+    // The save path runs the write and its membership in a savepoint when a
+    // context is held; there is none here, so it runs directly.
+    withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   };
 });
 
@@ -428,6 +431,13 @@ describe('groups routes', () => {
             where: vi.fn().mockReturnValue({
               limit: vi.fn().mockResolvedValue([{ id: SITE_ID }])
             })
+          })
+        } as any)
+        // The org's dynamic groups, read to re-evaluate those that reference
+        // this one: none here.
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([])
           })
         } as any)
         .mockReturnValueOnce({

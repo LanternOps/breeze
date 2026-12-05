@@ -64,6 +64,7 @@ const API_SRC = resolve(__dirname, '..');
 const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'routes/devices/groups.ts': 'legacy org-only API; refuses partner-owned groups (#10521 W2a)',
   'services/deviceGroupDelete.ts': 'data access; gate in routes/groups.ts',
+  'services/deviceGroupSave.ts': 'data access; partner-owned saves are gated in routes/groups.ts, and the assistant tool and legacy route save org-owned groups only',
   'services/fleetDesign/apply.ts': 'org-scoped fleet design; never touches org_id IS NULL rows',
   'services/groupMembership.ts': 'system-context evaluator; partner memberships derive from the device organization and eligible partner ownership',
   'services/partnerGroupEvaluation.ts': 'system-context evaluator; materializes partner-group memberships one eligible organization per fresh transaction',
