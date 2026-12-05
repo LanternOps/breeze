@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -127,7 +128,7 @@ func execHypervCheckpointRestore(ctx context.Context, p hypervRestoreParams, m *
 	if err != nil {
 		return fail(err.Error())
 	}
-	restoreDir, err := os.MkdirTemp(staging.Base, restoreStagingPrefix+"*")
+	restoreDir, err := os.MkdirTemp(filepath.Clean(staging.Base), restoreStagingPrefix+"*")
 	if err != nil {
 		return fail("failed to create Hyper-V restore staging dir: " + err.Error())
 	}
@@ -184,21 +185,27 @@ func execHypervCheckpointRestore(ctx context.Context, p hypervRestoreParams, m *
 		return r.importFailed(ictx, err)
 	}
 	r.entry.State, r.entry.VMID = restoreStateImported, vmID
-	r.journal()
+	_ = r.journal() // the prepared entry on disk already pins both folders
 	result, err := finishCheckpointImport(ictx, vmID, plan.Import)
 	if err != nil {
 		return r.removeAfterFailure(ictx, vmID, "Hyper-V restore: the imported VM failed verification: "+err.Error())
 	}
 	r.entry.State = restoreStateVerified
-	r.journal()
 	r.stopHeartbeat()
-	if err := removeRestoreFolder(restoreDir); err != nil {
+	var cleanupWarnings []string
+	if err := r.journal(); err != nil {
+		// The journal still says imported, which pins staging: keep it, so
+		// no cleaner acts on a state the journal does not show.
+		cleanupWarnings = append(cleanupWarnings, fmt.Sprintf("The restored VM is verified, but the agent could not record that in its restore journal; the staging folder %s is kept until its backup component next starts.", restoreDir))
+	} else if err := removeRestoreFolder(restoreDir); err != nil {
 		slog.Warn("hyperv: restore staging not removed; the start-up sweep removes it", "dir", restoreDir, "error", err.Error())
+		cleanupWarnings = append(cleanupWarnings, fmt.Sprintf("The staging folder %s could not be removed yet; the agent removes it when its backup component next starts.", restoreDir))
 	} else if err := restoreJournalRemove(plan.Dest); err != nil {
 		slog.Warn("hyperv: restore journal entry not dropped", "dest", plan.Dest, "error", err.Error())
 	}
 
 	extra := append(append([]string(nil), staging.Warnings...), withUnattestedWarning(append(warnings, fileWarnings...), expect)...)
+	extra = append(extra, cleanupWarnings...)
 	if m.VTPM {
 		extra = append(extra, checkpointRestoreVTPMWarning)
 	}
@@ -216,12 +223,14 @@ type checkpointRestoreRun struct {
 	stopHeartbeat                  func()
 }
 
-// journal records r.entry; a failure is logged (the entry already on disk
-// still pins both folders).
-func (r *checkpointRestoreRun) journal() {
-	if err := restoreJournalPut(r.entry); err != nil {
+// journal records r.entry. A failure is logged and returned; the entry
+// already on disk still pins both folders.
+func (r *checkpointRestoreRun) journal() error {
+	err := restoreJournalPut(r.entry)
+	if err != nil {
 		slog.Warn("hyperv: restore journal not updated", "dest", r.entry.Dest, "state", r.entry.State, "error", err.Error())
 	}
+	return err
 }
 
 func (r *checkpointRestoreRun) stopBeat() {
@@ -273,48 +282,51 @@ func (r *checkpointRestoreRun) importFailed(ctx context.Context, importErr error
 	if len(ids) == 0 {
 		return r.abandon(cause + "; nothing was restored")
 	}
-	for _, id := range ids {
-		if res, done := r.tryRemove(ctx, id, cause); !done {
-			return res
-		}
-	}
-	return r.abandon(cause + "; the partly imported VM was removed")
+	return r.removeVMs(ctx, ids, cause)
 }
 
 // removeAfterFailure removes the imported VM vmID after a failed
 // verification. Removed with its folder: staging is removed and the entry
 // dropped. Otherwise the entry is pinned and both folders kept.
 func (r *checkpointRestoreRun) removeAfterFailure(ctx context.Context, vmID, cause string) backupipc.BackupCommandResult {
-	if res, done := r.tryRemove(ctx, vmID, cause); !done {
-		return res
-	}
-	return r.abandon(cause + "; the imported VM was removed")
+	return r.removeVMs(ctx, []string{vmID}, cause)
 }
 
-// tryRemove removes VM vmID and the destination. done is true when both are
-// gone (the caller then abandons); otherwise res is the pinned failure, cause
-// followed by what was left.
-func (r *checkpointRestoreRun) tryRemove(ctx context.Context, vmID, cause string) (res backupipc.BackupCommandResult, done bool) {
-	vmRemoved, destRemoved, err := removeImportedVM(ctx, vmID, r.plan.Dest)
-	if err == nil && vmRemoved && destRemoved {
-		r.destCreated = false // already removed with the VM
-		return backupipc.BackupCommandResult{}, true
-	}
-	if err == nil && vmRemoved {
-		// The VM is gone, so staging is no longer depended on; the folder
-		// stays pinned until recovery finds no VM there and removes it.
-		r.stopBeat()
-		if rerr := removeRestoreFolder(r.restoreDir); rerr != nil {
-			slog.Warn("hyperv: restore staging not removed", "dir", r.restoreDir, "error", rerr.Error())
+// removeVMs removes every VM in ids (with the destination once no VM uses
+// it) and only then judges staging: every VM gone and the folder gone →
+// abandon; every VM gone, folder kept → staging removed, entry pinned for the
+// folder; any VM whose removal was not confirmed → entry pinned, both
+// folders kept.
+func (r *checkpointRestoreRun) removeVMs(ctx context.Context, ids []string, cause string) backupipc.BackupCommandResult {
+	allGone, destGone := true, false
+	var unconfirmed []string
+	for _, id := range ids {
+		vmRemoved, destRemoved, err := removeImportedVM(ctx, id, r.plan.Dest)
+		if destRemoved {
+			destGone = true
 		}
-		return r.pinned(fmt.Sprintf("%s; the imported VM was removed, but its folder %s could not be removed yet; the agent removes it when its backup component next starts.", cause, r.plan.Dest)), false
+		if err != nil || !vmRemoved {
+			allGone = false
+			detail := id
+			if err != nil {
+				detail += " (" + firstMeaningfulLine(err.Error()) + ")"
+			}
+			unconfirmed = append(unconfirmed, detail)
+		}
 	}
-	detail := ""
-	if err != nil {
-		detail = " (" + firstMeaningfulLine(err.Error()) + ")"
+	switch {
+	case allGone && destGone:
+		r.destCreated = false // removed with the VM
+		return r.abandon(cause + "; the imported VM was removed")
+	case allGone:
+		r.stopBeat()
+		if err := removeRestoreFolder(r.restoreDir); err != nil {
+			slog.Warn("hyperv: restore staging not removed", "dir", r.restoreDir, "error", err.Error())
+		}
+		return r.pinned(fmt.Sprintf("%s; the imported VM was removed, but its folder %s could not be removed yet; the agent removes it when its backup component next starts.", cause, r.plan.Dest))
 	}
-	return r.pin(fmt.Sprintf("%s; the imported VM %q (%s) could not be removed%s and still uses files in %s and %s. Remove it in Hyper-V Manager; the agent then cleans up both folders.",
-		cause, r.vmName, vmID, detail, r.plan.Dest, r.restoreDir)), false
+	return r.pin(fmt.Sprintf("%s; the removal of the imported VM %q (%s) was not confirmed, so it may still use files in %s and %s. Check Hyper-V Manager and remove it if it is there; the agent then cleans up both folders.",
+		cause, r.vmName, strings.Join(unconfirmed, ", "), r.plan.Dest, r.restoreDir))
 }
 
 // pin marks the entry pinned and fails with msg, keeping both folders.
@@ -325,7 +337,7 @@ func (r *checkpointRestoreRun) pin(msg string) backupipc.BackupCommandResult {
 
 func (r *checkpointRestoreRun) pinned(msg string) backupipc.BackupCommandResult {
 	r.entry.State = restoreStatePinned
-	r.journal()
+	_ = r.journal() // the earlier entry on disk still pins both folders
 	return fail(msg)
 }
 

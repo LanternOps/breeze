@@ -265,7 +265,7 @@ func TestRecoverRestoreJournal_ImportedButUnverified(t *testing.T) {
 			name: "the VM fails verification and is removed", state: restoreStateImported,
 			find: func(context.Context, string) ([]string, error) { return []string{foundID}, nil },
 			finish: func(context.Context, string, hyperv.CheckpointImportParams) (*hyperv.RestoreResult, error) {
-				return nil, errors.New("chain mismatch")
+				return nil, &hyperv.CheckpointMismatchError{VMID: foundID, Reasons: "x", State: "Off", Checkpoints: 0}
 			},
 			remove:    removeDest,
 			wantCalls: []string{"find", "finish", "remove"}, wantN: 1,
@@ -274,12 +274,55 @@ func TestRecoverRestoreJournal_ImportedButUnverified(t *testing.T) {
 			name: "the VM fails verification and cannot be removed: pinned", state: restoreStateImported,
 			find: func(context.Context, string) ([]string, error) { return []string{foundID}, nil },
 			finish: func(context.Context, string, hyperv.CheckpointImportParams) (*hyperv.RestoreResult, error) {
-				return nil, errors.New("chain mismatch")
+				return nil, &hyperv.CheckpointMismatchError{VMID: foundID, Reasons: "x", State: "Off", Checkpoints: 0}
 			},
 			remove: func(context.Context, string, string) (bool, bool, error) {
 				return false, false, errors.New("Remove-VM : in use")
 			},
 			wantCalls: []string{"find", "finish", "remove"}, wantErr: true, wantDest: true, wantStage: true, wantState: restoreStatePinned,
+		},
+		{
+			name: "a plain finish error pins and never removes", state: restoreStateImported,
+			find: func(context.Context, string) ([]string, error) { return []string{foundID}, nil },
+			finish: func(context.Context, string, hyperv.CheckpointImportParams) (*hyperv.RestoreResult, error) {
+				return nil, errors.New("timed out")
+			},
+			wantCalls: []string{"find", "finish"}, wantErr: true, wantDest: true, wantStage: true, wantState: restoreStatePinned,
+		},
+		{
+			name: "a mismatch on a running VM pins and never removes", state: restoreStateImported,
+			find: func(context.Context, string) ([]string, error) { return []string{foundID}, nil },
+			finish: func(context.Context, string, hyperv.CheckpointImportParams) (*hyperv.RestoreResult, error) {
+				return nil, &hyperv.CheckpointMismatchError{VMID: foundID, Reasons: "x", State: "Running", Checkpoints: 0}
+			},
+			wantCalls: []string{"find", "finish"}, wantErr: true, wantDest: true, wantStage: true, wantState: restoreStatePinned,
+		},
+		{
+			name: "a mismatch on a VM with a checkpoint pins and never removes", state: restoreStateImported,
+			find: func(context.Context, string) ([]string, error) { return []string{foundID}, nil },
+			finish: func(context.Context, string, hyperv.CheckpointImportParams) (*hyperv.RestoreResult, error) {
+				return nil, &hyperv.CheckpointMismatchError{VMID: foundID, Reasons: "x", State: "Off", Checkpoints: 1}
+			},
+			wantCalls: []string{"find", "finish"}, wantErr: true, wantDest: true, wantStage: true, wantState: restoreStatePinned,
+		},
+		{
+			name: "the VM is removed but its folder is not: staging removed, entry pinned", state: restoreStateImported,
+			find: func(context.Context, string) ([]string, error) { return []string{foundID}, nil },
+			finish: func(context.Context, string, hyperv.CheckpointImportParams) (*hyperv.RestoreResult, error) {
+				return nil, &hyperv.CheckpointMismatchError{VMID: foundID, Reasons: "x", State: "Off", Checkpoints: 0}
+			},
+			remove:    func(context.Context, string, string) (bool, bool, error) { return true, false, nil },
+			wantCalls: []string{"find", "finish", "remove"}, wantErr: true, wantDest: true, wantStage: false, wantState: restoreStatePinned,
+		},
+		{
+			name: "a pinned entry whose VM is still there is never re-verified", state: restoreStatePinned,
+			find:      func(context.Context, string) ([]string, error) { return []string{foundID}, nil },
+			wantCalls: []string{"find"}, wantErr: true, wantDest: true, wantStage: true, wantState: restoreStatePinned,
+		},
+		{
+			name: "a pinned entry whose VM is gone: both folders removed", state: restoreStatePinned,
+			find:      func(context.Context, string) ([]string, error) { return []string{}, nil },
+			wantCalls: []string{"find"}, wantN: 1,
 		},
 		{
 			name: "the lookup fails: pinned", state: restoreStateImported,

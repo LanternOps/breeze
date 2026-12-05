@@ -267,10 +267,14 @@ var removeRestoreFolder = removeHypervStagingDir
 // entry whose per-restore lock it obtains (a busy lock is a live run):
 //   - verified: remove staging, drop the entry.
 //   - no VM keeps a file under the destination: remove both folders, drop.
-//   - exactly one VM there: re-run the finish verification. It passes:
-//     keep the VM (a restore completed but was never reported), remove
-//     staging, drop. It fails: remove the VM; removed with its folder:
-//     remove staging, drop; otherwise mark the entry pinned.
+//   - exactly one VM there and the entry is pinned: keep waiting (never
+//     re-judged; the operator was told to remove it).
+//   - exactly one VM there otherwise: re-run the finish verification. It
+//     passes: keep the VM (a restore completed but was never reported),
+//     remove staging, drop. It returns a mismatch verdict on a VM that is
+//     Off with no checkpoints: remove the VM; removed with its folder:
+//     remove staging, drop; otherwise pin. Anything else (a failed command,
+//     a timeout, a started or protected VM): pin, keep everything.
 //   - several VMs there, or the lookup fails: keep and pin.
 //
 // It returns how many entries it dropped. Errors are joined; an entry that
@@ -336,18 +340,38 @@ func recoverRestoreEntry(ctx context.Context, e restoreJournalEntry) (dropped bo
 		return pin(fmt.Errorf("%d VMs keep files under %s; remove the ones that are not the restored VM in Hyper-V Manager", len(ids), e.Dest))
 	}
 	vmID := ids[0]
+	// A pinned entry's VM already failed (or could not be checked) and the
+	// operator was told to remove it: it is never re-judged, only waited for.
+	if e.State == restoreStatePinned {
+		return false, fmt.Errorf("the restored VM %s still uses files in %s; remove it in Hyper-V Manager and the agent removes both folders when its backup component next starts", vmID, e.Dest)
+	}
 	_, verr := finishCheckpointImport(ctx, vmID, e.Import)
 	if verr == nil {
 		slog.Warn("hyperv: a checkpoint restore completed but was not reported (the helper stopped); the restored VM is kept",
 			"vmId", vmID, "vmName", e.VMName, "snapshotId", e.SnapshotID, "dest", e.Dest)
 		return drop(false)
 	}
-	vmRemoved, destRemoved, rerr := removeImportedVM(ctx, vmID, e.Dest)
-	if rerr == nil && vmRemoved && destRemoved {
-		slog.Warn("hyperv: removed a restored VM that a stopped helper left unverified", "vmId", vmID, "dest", e.Dest, "reason", verr.Error())
-		return drop(false)
+	// Only a verdict on a VM nobody has touched (Off, no checkpoints) removes
+	// it. A failed command, a timeout, or a VM that was started or protected
+	// since is kept with both folders: it may already be in use.
+	mismatch, ok := errors.AsType[*hyperv.CheckpointMismatchError](verr)
+	if !ok || !mismatch.Untouched() {
+		return pin(fmt.Errorf("the restored VM %s could not be verified (%v); it is kept with both folders, because the agent removes a restored VM automatically only when it is Off, has no checkpoints and does not match the backup", vmID, verr))
 	}
-	return pin(errors.Join(fmt.Errorf("the restored VM %s failed verification (%v) and could not be removed", vmID, verr), rerr))
+	vmRemoved, destRemoved, rerr := removeImportedVM(ctx, vmID, e.Dest)
+	switch {
+	case rerr == nil && vmRemoved && destRemoved:
+		slog.Warn("hyperv: removed a restored VM that a stopped helper left and that does not match the backup", "vmId", vmID, "dest", e.Dest, "reason", verr.Error())
+		return drop(false)
+	case rerr == nil && vmRemoved:
+		// The VM is gone, so staging is no longer depended on; the folder
+		// stays pinned until a later recovery finds no VM there.
+		if err := removeRestoreFolder(e.Staging); err != nil {
+			slog.Warn("hyperv: restore staging not removed", "dir", e.Staging, "error", err.Error())
+		}
+		return pin(fmt.Errorf("the restored VM %s did not match the backup and was removed, but its folder %s could not be removed yet", vmID, e.Dest))
+	}
+	return pin(errors.Join(fmt.Errorf("the restored VM %s does not match the backup (%v) and its removal was not confirmed", vmID, verr), rerr))
 }
 
 // hypervRestoreStartupRecoveryTimeout bounds start-up recovery of the

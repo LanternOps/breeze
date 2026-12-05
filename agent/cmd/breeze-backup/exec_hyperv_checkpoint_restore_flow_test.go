@@ -252,7 +252,7 @@ func TestExecHypervCheckpointRestore_RemoveVMFailurePinsEverything(t *testing.T)
 	if res.Success {
 		t.Fatal("a VM that cannot be removed must fail the restore")
 	}
-	for _, want := range []string{cpFlowVMName, cpFlowVMID, dest, staging, "could not be removed"} {
+	for _, want := range []string{cpFlowVMName, cpFlowVMID, dest, staging, "was not confirmed"} {
 		if !strings.Contains(res.Stderr, want) {
 			t.Fatalf("Stderr %q must name %q", res.Stderr, want)
 		}
@@ -271,6 +271,33 @@ func TestExecHypervCheckpointRestore_RemoveVMFailurePinsEverything(t *testing.T)
 	finishRes := backupipc.BackupCommandResult{}
 	finishHypervStaging(&finishRes, staging)
 	assertCPExists(t, "staging after finishHypervStaging", staging)
+}
+
+func TestExecHypervCheckpointRestore_RemovedVMButFolderKept(t *testing.T) {
+	f := newCPFlow(t, "hv-cpflow-folderkept", nil)
+	f.seams.importFn = func(_ context.Context, p hyperv.CheckpointImportParams) (string, error) {
+		f.capture(p)
+		return cpFlowVMID, nil
+	}
+	f.seams.finishFn = func(context.Context, string, hyperv.CheckpointImportParams) (*hyperv.RestoreResult, error) {
+		return nil, errors.New("chain of SCSI 0:0 does not match")
+	}
+	f.seams.removeFn = func(context.Context, string, string) (bool, bool, error) { return true, false, nil }
+
+	res := f.restore(t)
+	plan := f.planOf()
+	if res.Success {
+		t.Fatal("a failed verification must fail the restore")
+	}
+	if !strings.Contains(res.Stderr, "could not be removed yet") {
+		t.Fatalf("Stderr %q must say the folder could not be removed yet", res.Stderr)
+	}
+	assertCPCalls(t, f.seams, "import", "finish", "remove")
+	assertCPGone(t, "staging", cpStagingOf(plan))
+	assertCPExists(t, "destination", plan.Dest)
+	if entries := cpJournal(t); len(entries) != 1 || entries[0].State != restoreStatePinned {
+		t.Fatalf("journal must hold one pinned entry, got %+v", entries)
+	}
 }
 
 func TestExecHypervCheckpointRestore_ImportFailure(t *testing.T) {
@@ -292,14 +319,41 @@ func TestExecHypervCheckpointRestore_ImportFailure(t *testing.T) {
 			wantSuffix:  "; nothing was restored",
 		},
 		{
-			name: "partly imported VM is removed",
+			name: "imported VM is removed",
 			find: func(context.Context, string) ([]string, error) { return []string{otherID}, nil },
 			remove: func(_ context.Context, _, dest string) (bool, bool, error) {
 				return true, true, os.RemoveAll(dest)
 			},
 			wantCalls:   []string{"import", "find", "remove"},
 			wantContain: []string{"importing the VM failed"},
-			wantSuffix:  "; the partly imported VM was removed",
+			wantSuffix:  "; the imported VM was removed",
+		},
+		{
+			name: "a VM whose removal fails pins both folders",
+			find: func(context.Context, string) ([]string, error) { return []string{otherID}, nil },
+			remove: func(context.Context, string, string) (bool, bool, error) {
+				return false, false, errors.New("Remove-VM : the VM is in use")
+			},
+			wantCalls:   []string{"import", "find", "remove"},
+			wantContain: []string{"importing the VM failed", "was not confirmed", otherID},
+			pinned:      true,
+		},
+		{
+			name: "every VM is removed even when the first removal leaves its folder",
+			find: func(context.Context, string) ([]string, error) { return []string{otherID, cpFlowVMID}, nil },
+			remove: func() func(context.Context, string, string) (bool, bool, error) {
+				n := 0
+				return func(_ context.Context, _, dest string) (bool, bool, error) {
+					n++
+					if n == 1 {
+						return true, false, nil
+					}
+					return true, true, os.RemoveAll(dest)
+				}
+			}(),
+			wantCalls:   []string{"import", "find", "remove", "remove"},
+			wantContain: []string{"importing the VM failed"},
+			wantSuffix:  "; the imported VM was removed",
 		},
 		{
 			name:        "lookup failure pins both folders",
@@ -414,6 +468,94 @@ func TestExecHypervCheckpointRestore_StopDuringDownloadReportsBackupStopped(t *t
 	res := restoreWithin(t, f, ctx, 10*time.Second)
 	if res.Success || !strings.HasPrefix(res.Stderr, "backup stopped:") {
 		t.Fatalf("want a failure starting %q, got success=%t stderr=%q", "backup stopped:", res.Success, res.Stderr)
+	}
+	assertCPAbandoned(t, f)
+}
+
+// A stop that arrives once the import has started must not reach the import,
+// the verification or the removal: each seam gets a live context.
+func TestExecHypervCheckpointRestore_StopDoesNotReachImportVerifyOrRemove(t *testing.T) {
+	f := newCPFlow(t, "hv-cpflow-stopimport", nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	seen := map[string]error{}
+	note := func(seam string, c context.Context) {
+		mu.Lock()
+		seen[seam] = c.Err()
+		mu.Unlock()
+	}
+	f.seams.importFn = func(c context.Context, p hyperv.CheckpointImportParams) (string, error) {
+		f.capture(p)
+		cancel() // the stop lands while the import runs
+		note("import", c)
+		return cpFlowVMID, nil
+	}
+	f.seams.finishFn = func(c context.Context, _ string, _ hyperv.CheckpointImportParams) (*hyperv.RestoreResult, error) {
+		note("finish", c)
+		return nil, errors.New("chain of SCSI 0:0 does not match")
+	}
+	f.seams.removeFn = func(c context.Context, _, dest string) (bool, bool, error) {
+		note("remove", c)
+		return true, true, os.RemoveAll(dest)
+	}
+
+	res := execHypervRestore(ctx, f.payload(t), f.mgr)
+	if res.Success || !strings.HasSuffix(res.Stderr, "; the imported VM was removed") {
+		t.Fatalf("want the failed verification removed, got success=%t stderr=%q", res.Success, res.Stderr)
+	}
+	assertCPCalls(t, f.seams, "import", "finish", "remove")
+	mu.Lock()
+	defer mu.Unlock()
+	for _, seam := range []string{"import", "finish", "remove"} {
+		if err, ok := seen[seam]; !ok || err != nil {
+			t.Fatalf("the %s seam must get a context that is not cancelled, got err %v (called %t)", seam, err, ok)
+		}
+	}
+	assertNoCPStaging(t, f.stagingBase)
+	assertCPJournalEmpty(t)
+}
+
+// cpCancelAfterLastProvider cancels the run once every file has downloaded.
+type cpCancelAfterLastProvider struct {
+	*downloadRecorder
+	total  int
+	done   int
+	mu     sync.Mutex
+	cancel context.CancelFunc
+}
+
+func (p *cpCancelAfterLastProvider) DownloadContext(ctx context.Context, remote, local string) error {
+	err := p.downloadRecorder.DownloadContext(ctx, remote, local)
+	if err == nil && !strings.HasSuffix(remote, "/manifest.json") {
+		p.mu.Lock()
+		p.done++
+		last := p.done == p.total
+		p.mu.Unlock()
+		if last {
+			p.cancel()
+		}
+	}
+	return err
+}
+
+func TestExecHypervCheckpointRestore_StopAfterLastFileKeepsImportFromStarting(t *testing.T) {
+	f := newCPFlow(t, "hv-cpflow-stoplast", nil)
+	fastHypervGuard(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	bp := &cpCancelAfterLastProvider{downloadRecorder: f.store, total: len(f.m.Files), cancel: cancel}
+	f.mgr = backup.NewBackupManager(backup.BackupConfig{Provider: bp, StagingDir: f.stagingBase, AgentID: "agent-1"})
+
+	res := restoreWithin(t, f, ctx, 10*time.Second)
+	if res.Success || !strings.HasPrefix(res.Stderr, "backup stopped:") {
+		t.Fatalf("want a failure starting %q, got success=%t stderr=%q", "backup stopped:", res.Success, res.Stderr)
+	}
+	bp.mu.Lock()
+	done := bp.done
+	bp.mu.Unlock()
+	if done != len(f.m.Files) {
+		t.Fatalf("test setup: %d of %d files downloaded before the stop", done, len(f.m.Files))
 	}
 	assertCPAbandoned(t, f)
 }

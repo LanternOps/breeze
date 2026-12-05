@@ -279,8 +279,19 @@ func TestBuildCheckpointFinishScript_VerifiesEachChainAgainstTheGraph(t *testing
 	if !ascending(loop, walk, length, elem, under, underParents, test, seen) {
 		t.Fatalf("order: loop %d walk %d length %d elem %d under %d test %d seen %d", loop, walk, length, elem, under, test, seen)
 	}
-	// A failure names the slot.
-	mustIndex(t, s, "throw ('slot ' + $label + ': ' + $_.Exception.Message)")
+	// An explicit comparison is a verdict (collected, then printed as a
+	// mismatch); any other failure (a command) still fails the script.
+	mustIndex(t, s, "$mm = "+psQuote(psMismatchMarker)+"\n")
+	mustIndex(t, s, "throw ($mm + 'disk ' + $i + ' of its chain is '")
+	rethrow := mustIndex(t, s, "if (-not $msg.StartsWith($mm)) { throw ('slot ' + $label + ': ' + $msg) }")
+	verdict := mustIndex(t, s, "[pscustomobject]@{ verdict = 'mismatch'; reasons = ($mismatch -join '; '); state = [string]$vm.State; checkpoints = @(Get-VMSnapshot -VM $vm).Count } | ConvertTo-Json -Compress")
+	setType := strings.Index(s, "Set-VM -VM $vm -CheckpointType")
+	if !(rethrow < verdict && (setType < 0 || verdict < setType)) {
+		t.Fatalf("the verdict must follow the checks and precede any change: rethrow %d verdict %d Set-VM %d", rethrow, verdict, setType)
+	}
+	if strings.Contains(s, "throw ('the restored VM ' + $vm.Id.Guid + ' keeps files at '") {
+		t.Fatal("a VM file outside the folder must be a verdict, not a thrown error")
+	}
 	// The VM's own files sit in the new folder, never in staging.
 	for _, loc := range []string{"$vm.Path", "$vm.ConfigurationLocation", "$vm.SnapshotFileLocation", "$vm.SmartPagingFilePath"} {
 		if mustIndex(t, s, loc) > loop {
@@ -777,4 +788,42 @@ func ascending(offsets ...int) bool {
 		}
 	}
 	return true
+}
+
+// Only the finish script's printed verdict is a mismatch; a failed command
+// (or a timeout) never is, so recovery never removes a VM on one.
+func TestFinishCheckpointImport_VerdictIsDistinctFromAFailedCommand(t *testing.T) {
+	ctx := context.Background()
+	p := fixtureImportParams(t)
+	verdict := `{"verdict":"mismatch","reasons":"slot SCSI 0:0: disk 0 of its chain is X","state":"Off","checkpoints":0}`
+	_, err := finishCheckpointImportWith(ctx, (&scriptRecorder{out: "WARNING: x\n" + verdict}).run, ciVMID, p)
+	var m *CheckpointMismatchError
+	if !errors.As(err, &m) || !errors.Is(err, ErrCheckpointChainMismatch) || !errors.Is(err, ErrImportFailed) {
+		t.Fatalf("verdict output: err = %v, want a CheckpointMismatchError (chain mismatch and import failed)", err)
+	}
+	if !m.Untouched() || !strings.Contains(m.Reasons, "disk 0 of its chain") {
+		t.Fatalf("verdict = %+v, want untouched with the reason", m)
+	}
+	for _, tc := range []struct{ name, out string }{
+		{"running", `{"verdict":"mismatch","reasons":"r","state":"Running","checkpoints":0}`},
+		{"has checkpoints", `{"verdict":"mismatch","reasons":"r","state":"Off","checkpoints":1}`},
+	} {
+		_, err := finishCheckpointImportWith(ctx, (&scriptRecorder{out: tc.out}).run, ciVMID, p)
+		if !errors.As(err, &m) || m.Untouched() {
+			t.Fatalf("%s: err = %v, want a mismatch that is not untouched", tc.name, err)
+		}
+	}
+	boom := errors.New("timed out")
+	if _, err := finishCheckpointImportWith(ctx, (&scriptRecorder{err: boom}).run, ciVMID, p); errors.Is(err, ErrCheckpointChainMismatch) {
+		t.Fatalf("a failed command must not be a verdict: %v", err)
+	}
+	for _, bad := range []string{
+		`{"verdict":"mismatch","reasons":"r"}`,
+		`{"verdict":"other","reasons":"r","state":"Off","checkpoints":0}`,
+	} {
+		_, err := finishCheckpointImportWith(ctx, (&scriptRecorder{out: bad}).run, ciVMID, p)
+		if err == nil || errors.Is(err, ErrCheckpointChainMismatch) {
+			t.Fatalf("incomplete verdict %s: err = %v, want a failure that is not a verdict", bad, err)
+		}
+	}
 }

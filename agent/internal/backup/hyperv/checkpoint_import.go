@@ -21,6 +21,7 @@ package hyperv
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -434,12 +435,20 @@ if ($imported.Count -ne 1) { throw ('Import-VM returned ' + $imported.Count + ' 
 	return sb.String(), nil
 }
 
+// psMismatchMarker prefixes a finish-script failure that is a verdict (the
+// VM does not match the plan), as opposed to a command that failed.
+const psMismatchMarker = "BREEZE-MISMATCH: "
+
 // buildCheckpointFinishScript renames the imported VM vmID to p.VMName (when
 // no other VM has that name), proves the VM's own files are in p.Dest and
 // that every drive's chain is exactly its slot's ExpectedChain under
-// p.VHDDest with Test-VHD true, puts the checkpoint type back and prints
-// {"Id","Name","Path"}. Start-up recovery re-runs it on a VM a killed helper
-// imported, so every step is safe to repeat.
+// p.VHDDest/p.ParentsDir with Test-VHD true, puts the checkpoint type back
+// and prints {"Id","Name","Path"}. When the VM does not match it prints a
+// verdict instead, {"verdict":"mismatch","reasons","state","checkpoints"},
+// and changes nothing more; a command that fails (Get-VM, Get-VHD, a
+// timeout) fails the script, which is never a verdict. Start-up recovery
+// re-runs it on a VM a killed helper imported, so every step is safe to
+// repeat.
 func buildCheckpointFinishScript(vmID string, p CheckpointImportParams) (string, error) {
 	sel, err := vmByID(vmID)
 	if err != nil {
@@ -451,6 +460,7 @@ func buildCheckpointFinishScript(vmID string, p CheckpointImportParams) (string,
 	var sb strings.Builder
 	psImportHeader(&sb, p)
 	fmt.Fprintf(&sb, "$vm = %s\n", sel)
+	fmt.Fprintf(&sb, "$mm = %s\n", psQuote(psMismatchMarker))
 	fmt.Fprintf(&sb, `if ($vm.Name -cne $name) {
   if (@(Get-VM | Where-Object { $_.Name -eq $name -and $_.Id.Guid -ne $vm.Id.Guid }).Count -gt 0) {
     throw ('A VM named ' + $name + ' already exists on this host; the restored VM ' + $vm.Id.Guid + ' was not renamed')
@@ -458,11 +468,12 @@ func buildCheckpointFinishScript(vmID string, p CheckpointImportParams) (string,
   Rename-VM -VM $vm -NewName $name
   $vm = %s
 }
+$mismatch = @()
 foreach ($loc in @([string]$vm.Path, [string]$vm.ConfigurationLocation, [string]$vm.SnapshotFileLocation, [string]$vm.SmartPagingFilePath)) {
   if ([string]::IsNullOrEmpty($loc)) { continue }
   $t = $loc.TrimEnd('\')
   if (-not ([string]::Equals($t, $dest, [System.StringComparison]::OrdinalIgnoreCase) -or $t.StartsWith($dest + '\', [System.StringComparison]::OrdinalIgnoreCase))) {
-    throw ('the restored VM ' + $vm.Id.Guid + ' keeps files at ' + $loc + ', outside ' + $dest)
+    $mismatch += ('the restored VM ' + $vm.Id.Guid + ' keeps files at ' + $loc + ', outside ' + $dest)
   }
 }
 `, sel)
@@ -480,30 +491,37 @@ foreach ($loc in @([string]$vm.Path, [string]$vm.ConfigurationLocation, [string]
 	sb.WriteString("foreach ($d in @(Get-VMHardDiskDrive -VM $vm)) {\n")
 	sb.WriteString(psSlotMatch)
 	fmt.Fprintf(&sb, `  try {
-    if ($slot.Count -ne 1) { throw ('the restored VM has a hard disk drive here that the backup manifest does not list') }
+    if ($slot.Count -ne 1) { throw ($mm + 'the restored VM has a hard disk drive here that the backup manifest does not list') }
     $s = $slot[0]
     $s.Seen = $s.Seen + 1
     $walk = @()
     $p = [string]$d.Path
     while (-not [string]::IsNullOrEmpty($p)) {
-      if ($walk.Count -ge %d) { throw ('its disk chain is longer than %d files') }
+      if ($walk.Count -ge %d) { throw ($mm + 'its disk chain is longer than %d files') }
       $walk += $p
       $p = [string](Get-VHD -Path $p).ParentPath
     }
-    if ($walk.Count -ne $s.Chain.Count) { throw ('its disk chain has ' + $walk.Count + ' files (' + ($walk -join ' <- ') + '), the backup has ' + $s.Chain.Count + ' (' + ($s.Chain -join ' <- ') + ')') }
+    if ($walk.Count -ne $s.Chain.Count) { throw ($mm + 'its disk chain has ' + $walk.Count + ' files (' + ($walk -join ' <- ') + '), the backup has ' + $s.Chain.Count + ' (' + ($s.Chain -join ' <- ') + ')') }
     for ($i = 0; $i -lt $walk.Count; $i++) {
-      if (-not [string]::Equals($walk[$i], [string]$s.Chain[$i], [System.StringComparison]::OrdinalIgnoreCase)) { throw ('disk ' + $i + ' of its chain is ' + $walk[$i] + ', the backup expects ' + $s.Chain[$i]) }
+      if (-not [string]::Equals($walk[$i], [string]$s.Chain[$i], [System.StringComparison]::OrdinalIgnoreCase)) { throw ($mm + 'disk ' + $i + ' of its chain is ' + $walk[$i] + ', the backup expects ' + $s.Chain[$i]) }
       if ($i -eq 0) {
-        if (-not $walk[$i].StartsWith($vhdDest + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw ('disk ' + $walk[$i] + ' is outside ' + $vhdDest) }
-      } elseif (-not $walk[$i].StartsWith($parentsDir + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw ('disk ' + $walk[$i] + ' is outside ' + $parentsDir) }
-      if (-not (Test-VHD -Path $walk[$i])) { throw ('Test-VHD reports ' + $walk[$i] + ' as not usable') }
+        if (-not $walk[$i].StartsWith($vhdDest + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw ($mm + 'disk ' + $walk[$i] + ' is outside ' + $vhdDest) }
+      } elseif (-not $walk[$i].StartsWith($parentsDir + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw ($mm + 'disk ' + $walk[$i] + ' is outside ' + $parentsDir) }
+      if (-not (Test-VHD -Path $walk[$i])) { throw ($mm + 'Test-VHD reports ' + $walk[$i] + ' as not usable') }
     }
   } catch {
-    throw ('slot ' + $label + ': ' + $_.Exception.Message)
+    $msg = [string]$_.Exception.Message
+    # Only an explicit comparison is a verdict; a failed command fails the script.
+    if (-not $msg.StartsWith($mm)) { throw ('slot ' + $label + ': ' + $msg) }
+    $mismatch += ('slot ' + $label + ': ' + $msg.Substring($mm.Length))
   }
 }
 foreach ($s in $slots) {
-  if ($s.Seen -ne 1) { throw ('slot ' + $s.Type + ' ' + $s.Number + ':' + $s.Location + ': the restored VM has ' + $s.Seen + ' hard disk drives there, expected exactly one') }
+  if ($s.Seen -ne 1) { $mismatch += ('slot ' + $s.Type + ' ' + $s.Number + ':' + $s.Location + ': the restored VM has ' + $s.Seen + ' hard disk drives there, expected exactly one') }
+}
+if ($mismatch.Count -gt 0) {
+  [pscustomobject]@{ verdict = 'mismatch'; reasons = ($mismatch -join '; '); state = [string]$vm.State; checkpoints = @(Get-VMSnapshot -VM $vm).Count } | ConvertTo-Json -Compress
+  return
 }
 `, maxCheckpointChainWalk, maxCheckpointChainWalk)
 
@@ -606,6 +624,57 @@ func parseCheckpointImportOutput(out string) (string, error) {
 	return raw.ID, nil
 }
 
+// ErrCheckpointChainMismatch is a finish verification verdict: the VM does
+// not match the restore plan. Only a verdict may justify removing a VM that
+// recovery found; a failed command never does.
+var ErrCheckpointChainMismatch = errors.New("the restored VM does not match the backup")
+
+// CheckpointMismatchError is the finish script's mismatch verdict, with the
+// VM's state and checkpoint count when it was judged.
+type CheckpointMismatchError struct {
+	VMID, Reasons, State string
+	Checkpoints          int
+}
+
+func (e *CheckpointMismatchError) Error() string {
+	return fmt.Sprintf("restored VM %s does not match the backup: %s", e.VMID, e.Reasons)
+}
+
+// Unwrap makes the verdict both an ErrCheckpointChainMismatch and an
+// ErrImportFailed.
+func (e *CheckpointMismatchError) Unwrap() []error {
+	return []error{ErrCheckpointChainMismatch, ErrImportFailed}
+}
+
+// Untouched reports whether the VM was Off with no checkpoints when judged:
+// nobody has started or protected it, so removing it loses nothing but the
+// restore itself.
+func (e *CheckpointMismatchError) Untouched() bool {
+	return strings.EqualFold(e.State, "Off") && e.Checkpoints == 0
+}
+
+// parseCheckpointMismatch returns the verdict when the finish script's last
+// JSON line is one, nil when it is not.
+func parseCheckpointMismatch(out, vmID string) (*CheckpointMismatchError, error) {
+	line, err := lastJSONObjectLine(out, "checkpoint finish")
+	if err != nil {
+		return nil, nil // parseImportVMOutput reports the missing result
+	}
+	var raw struct {
+		Verdict     *string `json:"verdict"`
+		Reasons     string  `json:"reasons"`
+		State       string  `json:"state"`
+		Checkpoints *int    `json:"checkpoints"`
+	}
+	if err := json.Unmarshal(line, &raw); err != nil || raw.Verdict == nil {
+		return nil, nil
+	}
+	if *raw.Verdict != "mismatch" || raw.Checkpoints == nil || strings.TrimSpace(raw.State) == "" {
+		return nil, fmt.Errorf("unreadable finish verdict: %s", line)
+	}
+	return &CheckpointMismatchError{VMID: vmID, Reasons: raw.Reasons, State: raw.State, Checkpoints: *raw.Checkpoints}, nil
+}
+
 type removeImportedVMReport struct {
 	VMRemoved   *bool  `json:"vmRemoved"`
 	DestRemoved *bool  `json:"destRemoved"`
@@ -690,6 +759,12 @@ func finishCheckpointImportWith(ctx context.Context, run psContextRunner, vmID s
 	out, err := runUncancelled(ctx, run, script, checkpointFinishTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("%w: verify restored VM %s in %s: %w", ErrImportFailed, vmID, p.Dest, err)
+	}
+	if m, err := parseCheckpointMismatch(out, vmID); err != nil || m != nil {
+		if err != nil {
+			return nil, fmt.Errorf("%w: verify restored VM %s: %w", ErrImportFailed, vmID, err)
+		}
+		return nil, m
 	}
 	parsed, err := parseImportVMOutput(out)
 	if err != nil {
