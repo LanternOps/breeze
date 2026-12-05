@@ -22,24 +22,29 @@ import (
 const (
 	cpRestoreVMID       = "9c5b1f7a-2d3e-4b6c-8a9f-0e1d2c3b4a59"
 	cpRestoreCheckpoint = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
-	cpRestoreAVHDX      = "APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx"
+	// cpRestoreChild is the VM's own disk, a differencing child of the base
+	// image APP01-base.vhdx (no checkpoint: the W06 lab's supported shape).
+	cpRestoreChild = "APP01.vhdx"
+	cpRestoreBase  = "APP01-base.vhdx"
 )
 
 // cpRestoreContent is the stored bytes of each file of the test manifest,
 // keyed by sourcePath.
 type cpRestoreContent map[string][]byte
 
-// newCheckpointRestoreManifest returns a valid manifest v1 shaped like the
-// shared golden fixture (APP01.vhdx <- APP01_<guid>.avhdx on SCSI 0:0,
-// data.vhdx on SCSI 0:1, a second data.vhdx stored as data~3.vhdx on SCSI
-// 0:2, and the checkpoint's vmcx, vmgs and VMRS), with small real contents
-// whose checksums and sizes match.
+// newCheckpointRestoreManifest returns a valid, restorable manifest v1
+// shaped like the shared golden fixture but without a user checkpoint
+// (APP01-base.vhdx <- APP01.vhdx on SCSI 0:0, data.vhdx on SCSI 0:1, a
+// second data.vhdx stored as data~3.vhdx on SCSI 0:2, and the checkpoint's
+// vmcx, vmgs and VMRS), with small real contents whose checksums and sizes
+// match. The golden fixture's own chain ends in an .avhdx, which the restore
+// refuses (TestExecHypervRestore_CheckpointRefusedBeforeAnyIO).
 func newCheckpointRestoreManifest(id string) (*hyperv.CheckpointManifest, cpRestoreContent) {
 	ts := time.Date(2026, 12, 4, 16, 50, 0, 0, time.UTC)
 	parent := "d0"
 	disks := []hyperv.CheckpointDisk{
-		{NodeID: "d0", DiskFormat: "VHDX", DiskType: "Dynamic", RestorePath: "Virtual Hard Disks/APP01.vhdx", VirtualSize: 64 << 30},
-		{NodeID: "d1", ParentNodeID: &parent, DiskFormat: "VHDX", DiskType: "Differencing", RestorePath: "Virtual Hard Disks/" + cpRestoreAVHDX, VirtualSize: 64 << 30},
+		{NodeID: "d0", DiskFormat: "VHDX", DiskType: "Dynamic", RestorePath: "Virtual Hard Disks/" + cpRestoreBase, VirtualSize: 64 << 30},
+		{NodeID: "d1", ParentNodeID: &parent, DiskFormat: "VHDX", DiskType: "Differencing", RestorePath: "Virtual Hard Disks/" + cpRestoreChild, VirtualSize: 64 << 30},
 		{NodeID: "d2", DiskFormat: "VHDX", DiskType: "Dynamic", RestorePath: "Virtual Hard Disks/data.vhdx", VirtualSize: 32 << 30},
 		{NodeID: "d3", DiskFormat: "VHDX", DiskType: "Fixed", RestorePath: "Virtual Hard Disks/data~3.vhdx", VirtualSize: 8 << 30},
 	}
@@ -59,7 +64,7 @@ func newCheckpointRestoreManifest(id string) (*hyperv.CheckpointManifest, cpRest
 		ConfigurationVersion:    "10.0",
 		Timestamp:               ts,
 		Attachments: []hyperv.CheckpointAttachment{
-			{ControllerType: "SCSI", ControllerNumber: 0, ControllerLocation: 0, ConfigDiskPath: `D:\Hyper-V\APP01\Virtual Hard Disks\` + cpRestoreAVHDX, LeafNodeID: "d1"},
+			{ControllerType: "SCSI", ControllerNumber: 0, ControllerLocation: 0, ConfigDiskPath: `D:\Hyper-V\APP01\Virtual Hard Disks\` + cpRestoreChild, LeafNodeID: "d1"},
 			{ControllerType: "SCSI", ControllerNumber: 0, ControllerLocation: 1, ConfigDiskPath: `D:\Hyper-V\APP01\Virtual Hard Disks\data.vhdx`, LeafNodeID: "d2"},
 			{ControllerType: "SCSI", ControllerNumber: 0, ControllerLocation: 2, ConfigDiskPath: `E:\Data\APP01\data.vhdx`, LeafNodeID: "d3"},
 		},
@@ -299,7 +304,7 @@ func TestExecHypervRestore_CheckpointManifestValidatedBeforeAnyIO(t *testing.T) 
 		want    string // substring of the validation error
 	}{
 		{name: "traversal in a disk restorePath", mutate: func(m *hyperv.CheckpointManifest) {
-			m.Disks[0].RestorePath = "Virtual Hard Disks/../APP01.vhdx"
+			m.Disks[0].RestorePath = "Virtual Hard Disks/../" + cpRestoreBase
 			m.Files[0].SourcePath = m.Disks[0].RestorePath
 			m.Files[0].BackupPath = "snapshots/" + id + "/files/" + m.Files[0].SourcePath
 		}, want: "restorePath"},
@@ -364,5 +369,76 @@ func TestExecHypervRestore_CheckpointManifestValidatedBeforeAnyIO(t *testing.T) 
 			assertCPDirEmpty(t, "staging base", h.stagingBase)
 			assertCPDirEmpty(t, "destination root", h.destRoot)
 		})
+	}
+}
+
+// A snapshot the restore cannot rebuild is refused from its manifest alone,
+// before any download, folder or script (W06 lab, Step 0): a crash-consistent
+// checkpoint (Compare-VM refuses its configuration without the .VMRS), and a
+// snapshot of a VM that had its own checkpoints (its configuration names a
+// parent checkpoint).
+func TestExecHypervRestore_CheckpointRefusedBeforeAnyIO(t *testing.T) {
+	const id = "hv-cp-refuse"
+	cases := []struct {
+		name   string
+		mutate func(m *hyperv.CheckpointManifest)
+		want   string
+	}{
+		{name: "crash-consistent", mutate: func(m *hyperv.CheckpointManifest) {
+			m.CheckpointType = "Standard"
+			m.ConsistencyType = "crash"
+			var kept []hyperv.CheckpointFile
+			m.Size = 0
+			for _, f := range m.Files {
+				if f.Role == hyperv.RoleVMRS {
+					continue
+				}
+				kept = append(kept, f)
+				m.Size += f.Size
+			}
+			m.Files = kept
+		}, want: "Hyper-V restore: snapshot " + id + " is crash-consistent (a Standard checkpoint taken without the VM's memory), and this agent cannot restore crash-consistent checkpoint snapshots; nothing was restored. Restore an application-consistent or export-method backup of this VM."},
+		{name: "leaf is a checkpoint disk", mutate: func(m *hyperv.CheckpointManifest) {
+			renameCPRestoreDisk(m, 1, "APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx")
+		}, want: `Hyper-V restore: snapshot ` + id + ` was taken of a VM that had its own checkpoints (disk file "APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx"), and this agent cannot restore such snapshots; nothing was restored. Restore an export-method backup of this VM.`},
+		{name: "ancestor is a checkpoint disk", mutate: func(m *hyperv.CheckpointManifest) {
+			renameCPRestoreDisk(m, 0, "APP01_OLD.AVHD")
+		}, want: `Hyper-V restore: snapshot ` + id + ` was taken of a VM that had its own checkpoints (disk file "APP01_OLD.AVHD"), and this agent cannot restore such snapshots; nothing was restored. Restore an export-method backup of this VM.`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCPRestoreHarness(t)
+			m, content := newCheckpointRestoreManifest(id)
+			tc.mutate(m)
+			if err := m.Validate(id); err != nil {
+				t.Fatalf("test manifest must be valid, so only the restorability rule refuses it: %v", err)
+			}
+			publishCheckpointRestoreSnapshot(t, h.store, id, m, content, m.Files)
+			res := execHypervRestore(context.Background(),
+				cpRestorePayload(t, map[string]any{"snapshotId": id, "backupKind": "hyperv_checkpoint"}), h.mgr)
+			if res.Success || res.Stderr != tc.want {
+				t.Fatalf("got success=%t\n got %q\nwant %q", res.Success, res.Stderr, tc.want)
+			}
+			if d := h.store.downloads(); len(d) != 0 {
+				t.Fatalf("downloads before the refusal: %v", d)
+			}
+			if h.rec.importCalls != 0 {
+				t.Fatalf("Import-VM seam called %d times", h.rec.importCalls)
+			}
+			assertCPDirEmpty(t, "staging base", h.stagingBase)
+			assertCPDirEmpty(t, "destination root", h.destRoot)
+		})
+	}
+}
+
+// renameCPRestoreDisk renames disk node i (and its file) to name, keeping
+// the manifest valid.
+func renameCPRestoreDisk(m *hyperv.CheckpointManifest, i int, name string) {
+	m.Disks[i].RestorePath = "Virtual Hard Disks/" + name
+	for j := range m.Files {
+		if m.Files[j].NodeID == m.Disks[i].NodeID {
+			m.Files[j].SourcePath = m.Disks[i].RestorePath
+			m.Files[j].BackupPath = "snapshots/" + m.ID + "/files/" + m.Files[j].SourcePath
+		}
 	}
 }

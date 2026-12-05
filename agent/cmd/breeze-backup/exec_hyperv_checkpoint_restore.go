@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup"
@@ -57,10 +58,35 @@ func checkpointManifestRefusal(err error) string {
 	return fmt.Sprintf("Hyper-V restore: the snapshot manifest is not valid: %s; nothing was restored", msg)
 }
 
+// checkpointNotRestorable returns why a valid checkpoint manifest describes a
+// snapshot this agent cannot rebuild, or "". Both rules come from the W06 lab
+// (Step 0) and read only the manifest, so they refuse before any download:
+//   - consistencyType crash: Compare-VM refuses a Standard checkpoint's
+//     configuration whose saved-state file (.VMRS) was not uploaded.
+//   - a checkpoint disk file (.avhdx/.avhd) anywhere in the graph: the VM had
+//     its own checkpoints, and the backed-up configuration names a parent
+//     checkpoint that an import can only drop through undocumented
+//     behaviour. Current backups refuse such VMs; this catches snapshots
+//     written before that refusal.
+func checkpointNotRestorable(m *hyperv.CheckpointManifest) string {
+	if m.ConsistencyType == "crash" {
+		return fmt.Sprintf("Hyper-V restore: snapshot %s is crash-consistent (a Standard checkpoint taken without the VM's memory), and this agent cannot restore crash-consistent checkpoint snapshots; nothing was restored. Restore an application-consistent or export-method backup of this VM.", m.ID)
+	}
+	for _, d := range m.Disks {
+		if name := path.Base(d.RestorePath); hyperv.IsCheckpointDiskName(name) {
+			return fmt.Sprintf("Hyper-V restore: snapshot %s was taken of a VM that had its own checkpoints (disk file %q), and this agent cannot restore such snapshots; nothing was restored. Restore an export-method backup of this VM.", m.ID, name)
+		}
+	}
+	return ""
+}
+
 // execHypervCheckpointRestore restores a hyperv_checkpoint snapshot.
 func execHypervCheckpointRestore(ctx context.Context, p hypervRestoreParams, m *hyperv.CheckpointManifest, provider providers.BackupProvider, mgr *backup.BackupManager, expect *integrity.Expectation, warnings []string) backupipc.BackupCommandResult {
 	if err := m.Validate(p.SnapshotID); err != nil {
 		return fail(checkpointManifestRefusal(err))
+	}
+	if msg := checkpointNotRestorable(m); msg != "" {
+		return fail(msg)
 	}
 	return fail("Hyper-V restore: restoring checkpoint snapshots is not available in this build; nothing was restored")
 }
