@@ -118,7 +118,7 @@ export async function requestInvoiceControl(tx: Tx, input: {
   if (input.kind === 'skip' && schedule?.state === 'skipped_by_client') return { status: 'skipped' };
   const alreadyExcluded = input.kind === 'exclude' && invoice.autopayExcluded
     && (!schedule || !isControllableSchedule(schedule.state));
-  if (!alreadyExcluded && ['void', 'paid'].includes(invoice.status)) throw new InvoiceServiceError('Invoice is closed', 409, 'INVALID_STATE');
+  if (!alreadyExcluded && ['void', 'paid', 'refunded'].includes(invoice.status)) throw new InvoiceServiceError('Invoice is closed', 409, 'INVALID_STATE');
   if (input.kind === 'skip' && (!schedule?.enrollmentId || !['awaiting_notice', 'scheduled', 'retry_scheduled', 'collecting', 'action_required'].includes(schedule.state))) {
     throw new InvoiceServiceError('Invoice cannot be skipped', 409, 'INVALID_STATE');
   }
