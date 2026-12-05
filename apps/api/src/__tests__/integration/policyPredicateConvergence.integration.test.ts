@@ -24,7 +24,7 @@ const PPC_TREE = ['public.ppc_part', 'public.ppc_part_p1', 'public.ppc_part_p2',
 // Every table this file creates, by the name the ledger records.
 const LEDGER_NAMES = [
   'ppc_a', 'ppc_b', 'ppc_c', 'ppc_part', 'ppc_part_p1', 'ppc_part_p2', 'ppc_part_p3', 'ppc_late',
-  'ppc_unsupported', 'ppc_mixed', 'ppc_ref', 'ppc_refd',
+  'ppc_unsupported', 'ppc_mixed', 'ppc_ref', 'ppc_refd', 'ppc_gone',
 ];
 // ppc_a, ppc_b and ppc_c have two policies each, the partition tree one per table.
 const FIXTURE_POLICIES = 9;
@@ -56,8 +56,9 @@ const ISOLATION_NOTICE =
 const DROP_FIXTURES = `
   DROP EVENT TRIGGER IF EXISTS ppc_tamper;
   DROP FUNCTION IF EXISTS public.ppc_tamper();
+  DROP VIEW IF EXISTS public.ppc_view;
   DROP TABLE IF EXISTS public.ppc_a, public.ppc_b, public.ppc_c, public.ppc_part, public.ppc_late,
-    public.ppc_unsupported, public.ppc_mixed, public.ppc_ref, public.ppc_refd CASCADE;
+    public.ppc_unsupported, public.ppc_mixed, public.ppc_ref, public.ppc_refd, public.ppc_gone CASCADE;
   DROP SCHEMA IF EXISTS ppc_shadow CASCADE;
 `;
 
@@ -854,7 +855,7 @@ describe('converge procedure', () => {
       expect(seen).toEqual({ converted: FIXTURES.length, skipped: 1, remaining: 1 });
       expect(seen.converted + seen.skipped).toBe(FIXTURES.length + 1);
       expect(notices).toContain(
-        'breeze_policy_predicates_converge: skipped public.ppc_unsupported; it changed no policy',
+        'breeze_policy_predicates_converge: skipped public.ppc_unsupported; the rewriter changed no policy',
       );
       expect((await ledgerStates('ppc_unsupported')).map((r) => r.state)).toEqual(['unsupported_argument']);
     } finally {
@@ -958,6 +959,10 @@ describe('converge procedure', () => {
     // call is cancelled during that wait.
     await call(['public.ppc_a']);
     await call(['public.ppc_a'], { form: 'per_row' });
+    const stateAndAttempts = async () =>
+      (await ledgerStates('ppc_a')).map((r) => [r.policy_name, r.state, r.attempts]);
+    const ledgerBefore = await stateAndAttempts();
+    expect(ledgerBefore).toHaveLength(2);
     const tableHold = await holdLock('public.ppc_a', 'ACCESS SHARE');
     const rowHolder = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
     let releaseRows!: () => void;
@@ -965,6 +970,7 @@ describe('converge procedure', () => {
     let rowsLocked!: () => void;
     const rowsAreLocked = new Promise<void>((resolve) => { rowsLocked = resolve; });
     const holdingRows = rowHolder.unsafe(`SET idle_in_transaction_session_timeout = '15s'`).then(() => rowHolder.begin(async (tx) => {
+      await tx.unsafe(`SET LOCAL lock_timeout = '2s'`);
       await tx`SELECT set_config('breeze.scope', 'system', true)`;
       await tx`
         SELECT 1 FROM public.breeze_policy_predicate_ledger
@@ -1007,6 +1013,11 @@ describe('converge procedure', () => {
       ]);
       expect(summary(notices)).toEqual({ converted: 0, skipped: 1, remaining: FIXTURES.length });
       expect(await remaining(FIXTURES)).toBe(FIXTURE_POLICIES);
+      // The cancelled ledger write left ppc_a's rows as they were, and its
+      // policies are still in the source form.
+      expect(await stateAndAttempts()).toEqual(ledgerBefore);
+      expect(await convertedCount(['public.ppc_a'])).toBe(0);
+      expect(await storedText(['public.ppc_a'])).toEqual(originalText.filter((p) => p.tbl === 'public.ppc_a'));
     } finally {
       releaseRows();
       await holdingRows.catch(() => undefined);
@@ -1014,6 +1025,106 @@ describe('converge procedure', () => {
       await tableHold.release();
       await running?.catch(() => undefined);
     }
+  });
+
+  it('skips a table dropped after it was selected and goes on to the next table', async () => {
+    await owner.unsafe(`
+      CREATE TABLE public.ppc_gone (id integer, org_id uuid);
+      ALTER TABLE public.ppc_gone ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppc_gone USING (breeze_has_org_access(org_id));
+    `);
+    const [{ oid }] = await owner<{ oid: number }[]>`SELECT 'public.ppc_gone'::regclass::oid::int AS oid`;
+    // The drop holds the table from before the call starts and commits while
+    // the call waits for its lock, so the call has already selected it.
+    const dropper = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+    let commitDrop!: () => void;
+    const dropMayCommit = new Promise<void>((resolve) => { commitDrop = resolve; });
+    let dropped!: () => void;
+    const isDropped = new Promise<void>((resolve) => { dropped = resolve; });
+    const dropping = dropper.unsafe(`SET idle_in_transaction_session_timeout = '15s'`).then(() => dropper.begin(async (tx) => {
+      await tx.unsafe(`SET LOCAL lock_timeout = '2s'`);
+      await tx.unsafe('DROP TABLE public.ppc_gone');
+      dropped();
+      await dropMayCommit;
+    }));
+    let pid: number | undefined;
+    let running: Promise<string[]> | undefined;
+    let sawWait = false;
+    try {
+      await Promise.race([isDropped, dropping]);
+      running = call(['public.ppc_gone', ...FIXTURES], {
+        beforeCall: async (client) => {
+          pid = (await client<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid;
+        },
+      });
+      const deadline = Date.now() + 5_000;
+      while (!sawWait && Date.now() < deadline) {
+        if (pid !== undefined) {
+          const rows = await owner`
+            SELECT 1 FROM pg_locks WHERE pid = ${pid} AND relation = ${oid} AND NOT granted
+          `;
+          if (rows.length > 0) sawWait = true;
+        }
+        if (!sawWait) await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      expect(sawWait, 'the call never queued for the dropped table').toBe(true);
+      commitDrop();
+      await dropping;
+      const notices = await running;
+      expect(notices).toEqual([
+        expect.stringMatching(new RegExp(
+          `^breeze_policy_predicates_converge: skipped ${oid} \\(SQLSTATE 42P01: .+\\); a later pass retries it$`,
+        )),
+        expect.stringMatching(SUMMARY),
+      ]);
+      expect(summary(notices)).toEqual({ converted: FIXTURES.length, skipped: 1, remaining: 0 });
+      expect(await ledgerStates('ppc_gone')).toEqual([]);
+    } finally {
+      commitDrop();
+      await dropping.catch(() => undefined);
+      await dropper.end();
+      await running?.catch(() => undefined);
+      await owner.unsafe('DROP TABLE IF EXISTS public.ppc_gone');
+    }
+  });
+
+  it('attempts a table listed twice only once', async () => {
+    await deleteLedgerRows(['ppc_a']);
+    const notices = await call(['public.ppc_a', 'public.ppc_a']);
+    expect(notices).toEqual([expect.stringMatching(SUMMARY)]);
+    expect(summary(notices)).toEqual({ converted: 1, skipped: 0, remaining: 0 });
+    expect((await ledgerStates('ppc_a')).map((r) => [r.policy_name, r.state, r.attempts])).toEqual([
+      ['p_select', 'per_statement', 1], ['p_update', 'per_statement', 1],
+    ]);
+  });
+
+  it('passes over a view in the list without an error', async () => {
+    try {
+      await owner.unsafe('CREATE VIEW public.ppc_view AS SELECT * FROM public.ppc_a');
+      const notices = await call(['public.ppc_view']);
+      expect(notices).toEqual([expect.stringMatching(SUMMARY)]);
+      expect(summary(notices)).toEqual({ converted: 0, skipped: 0, remaining: 0 });
+      expect(await remaining(FIXTURES)).toBe(FIXTURE_POLICIES);
+    } finally {
+      await owner.unsafe('DROP VIEW IF EXISTS public.ppc_view');
+    }
+  });
+
+  it('inside an outer transaction block with nothing to do it returns without an error', async () => {
+    const ledgerBefore = await ledgerRows(LEDGER_NAMES);
+    const notices: string[] = [];
+    const client = postgres(DATABASE_URL, { max: 1, onnotice: (n) => { notices.push(n.message); } });
+    try {
+      await client.begin(async (tx) => {
+        await tx.unsafe(callSql(FIXTURES, { form: 'per_row' }));
+      });
+    } finally {
+      await client.end();
+    }
+    expect(notices).toEqual([expect.stringMatching(SUMMARY)]);
+    expect(summary(notices)).toEqual({ converted: 0, skipped: 0, remaining: 0 });
+    expect(await remaining(FIXTURES)).toBe(FIXTURE_POLICIES);
+    expect(await ledgerRows(LEDGER_NAMES)).toEqual(ledgerBefore);
   });
 
   it('is invoker-rights, has no SET clause, and grants no execute to the request role', async () => {

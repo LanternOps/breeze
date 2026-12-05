@@ -835,7 +835,7 @@ BEGIN
     ELSIF failed_code IS NULL THEN
       -- The rewriter changed no policy on the table.
       skipped := skipped + 1;
-      RAISE NOTICE 'breeze_policy_predicates_converge: skipped %; it changed no policy', t;
+      RAISE NOTICE 'breeze_policy_predicates_converge: skipped %; the rewriter changed no policy', t;
     ELSE
       skipped := skipped + 1;
       failed_state := CASE failed_code
