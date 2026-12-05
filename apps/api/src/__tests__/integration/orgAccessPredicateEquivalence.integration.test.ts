@@ -51,15 +51,13 @@ interface PlanShape {
 }
 
 // PostgreSQL 16 prints `InitPlan 1 (returns $0)` and refers to `$0`; later
-// versions print `InitPlan 1` and refer to `(InitPlan 1).col1`.
-async function planShape(client: Sql, table: string): Promise<PlanShape> {
-  const rows = await client.unsafe<Array<Record<string, string>>>(
-    `EXPLAIN (VERBOSE, COSTS OFF) SELECT count(*) FROM public.${table}`,
-  );
-  const lines = rows.map((r) => r['QUERY PLAN']!);
+// versions print `InitPlan 1` and refer to `(InitPlan 1).col1`. Only a plan
+// node line (one that starts with `InitPlan`) counts as an InitPlan; on 17
+// and later the Filter line names them too.
+function parsePlan(lines: string[]): PlanShape {
   const initPlans: PlanShape['initPlans'] = [];
   lines.forEach((line, i) => {
-    const m = /InitPlan (\d+)(?: \(returns (\$\d+)\))?/.exec(line);
+    const m = /^\s*InitPlan (\d+)(?: \(returns (\$\d+)\))?\s*$/.exec(line);
     if (!m) return;
     const output = lines.slice(i + 1).find((l) => l.trim().startsWith('Output:')) ?? '';
     initPlans.push({ param: m[2] ?? `(InitPlan ${m[1]}).col1`, output });
@@ -67,9 +65,142 @@ async function planShape(client: Sql, table: string): Promise<PlanShape> {
   return { filterLine: lines.find((l) => l.trim().startsWith('Filter:')) ?? '', initPlans };
 }
 
+async function planShape(client: Sql, table: string): Promise<PlanShape> {
+  const rows = await client.unsafe<Array<Record<string, string>>>(
+    `EXPLAIN (VERBOSE, COSTS OFF) SELECT count(*) FROM public.${table}`,
+  );
+  return parsePlan(rows.map((r) => r['QUERY PLAN']!));
+}
+
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+// The Filter reads the scope and the org list from the two InitPlans, and
+// calls neither the helper nor the list function itself.
+function expectInlined({ filterLine, initPlans }: PlanShape): void {
+  expect(filterLine).not.toMatch(/breeze_has_org_access/);
+  expect(filterLine).not.toMatch(/breeze_accessible_org_ids\(/);
+  expect(filterLine).toMatch(/= ANY/);
+  expect(initPlans).toHaveLength(2);
+  const scopePlan = initPlans.find((p) => /breeze\.scope|breeze_current_scope\(/.test(p.output));
+  const listPlan = initPlans.find((p) => /breeze_accessible_org_ids\(/.test(p.output));
+  expect(scopePlan, `no InitPlan computes the scope: ${JSON.stringify(initPlans)}`).toBeDefined();
+  expect(listPlan, `no InitPlan computes the org list: ${JSON.stringify(initPlans)}`).toBeDefined();
+  for (const plan of [scopePlan!, listPlan!]) {
+    expect(filterLine).toMatch(new RegExp(`${escapeRegExp(plan.param)}(?!\\d)`));
+  }
+}
+
+// The Filter calls the helper with both InitPlan outputs.
+function expectNotInlined({ filterLine, initPlans }: PlanShape, helper: string): void {
+  expect(filterLine).toMatch(new RegExp(`${escapeRegExp(helper)}\\(`));
+  expect(initPlans).toHaveLength(2);
+  for (const plan of initPlans) {
+    expect(filterLine).toMatch(new RegExp(`${escapeRegExp(plan.param)}(?!\\d)`));
+  }
+}
+
+// EXPLAIN (VERBOSE, COSTS OFF) SELECT count(*) of the fixtures below, as the
+// application role, captured from PostgreSQL 16 and 18.
+const PLANS = {
+  16: {
+    inlined: [
+      'Aggregate',
+      '  Output: count(*)',
+      '  InitPlan 1 (returns $0)',
+      '    ->  Result',
+      "          Output: COALESCE(NULLIF(current_setting('breeze.scope'::text, true), ''::text), 'none'::text)",
+      '  InitPlan 2 (returns $1)',
+      '    ->  Result',
+      '          Output: breeze_accessible_org_ids()',
+      '  ->  Seq Scan on public.ppe_fixture',
+      '        Output: ppe_fixture.id, ppe_fixture.org_id',
+      "        Filter: (($0 = 'system'::text) OR COALESCE((ppe_fixture.org_id = ANY ($1)), false))",
+    ],
+    opaque: [
+      'Aggregate',
+      '  Output: count(*)',
+      '  InitPlan 1 (returns $0)',
+      '    ->  Result',
+      "          Output: COALESCE(NULLIF(current_setting('breeze.scope'::text, true), ''::text), 'none'::text)",
+      '  InitPlan 2 (returns $1)',
+      '    ->  Result',
+      '          Output: breeze_accessible_org_ids()',
+      '  ->  Seq Scan on public.ppe_fixture_opaque',
+      '        Output: ppe_fixture_opaque.id, ppe_fixture_opaque.org_id',
+      '        Filter: ppe_opaque_org_access(ppe_fixture_opaque.org_id, $0, $1)',
+    ],
+  },
+  18: {
+    inlined: [
+      'Aggregate',
+      '  Output: count(*)',
+      '  InitPlan 1',
+      '    ->  Result',
+      "          Output: COALESCE(NULLIF(current_setting('breeze.scope'::text, true), ''::text), 'none'::text)",
+      '  InitPlan 2',
+      '    ->  Result',
+      '          Output: breeze_accessible_org_ids()',
+      '  ->  Seq Scan on public.ppe_fixture',
+      '        Output: ppe_fixture.id, ppe_fixture.org_id',
+      "        Filter: (((InitPlan 1).col1 = 'system'::text) OR COALESCE((ppe_fixture.org_id = ANY ((InitPlan 2).col1)), false))",
+    ],
+    opaque: [
+      'Aggregate',
+      '  Output: count(*)',
+      '  InitPlan 1',
+      '    ->  Result',
+      "          Output: COALESCE(NULLIF(current_setting('breeze.scope'::text, true), ''::text), 'none'::text)",
+      '  InitPlan 2',
+      '    ->  Result',
+      '          Output: breeze_accessible_org_ids()',
+      '  ->  Seq Scan on public.ppe_fixture_opaque',
+      '        Output: ppe_fixture_opaque.id, ppe_fixture_opaque.org_id',
+      '        Filter: ppe_opaque_org_access(ppe_fixture_opaque.org_id, (InitPlan 1).col1, (InitPlan 2).col1)',
+    ],
+  },
+} as const;
+
+describe('plan text parser', () => {
+  it('reads the two InitPlans and their output names on PostgreSQL 16', () => {
+    const shape = parsePlan([...PLANS[16].inlined]);
+    expect(shape.initPlans.map((p) => p.param)).toEqual(['$0', '$1']);
+    expect(shape.filterLine).toBe(PLANS[16].inlined.at(-1));
+  });
+
+  it('reads the two InitPlans and their output names on PostgreSQL 17 and later', () => {
+    const shape = parsePlan([...PLANS[18].inlined]);
+    expect(shape.initPlans.map((p) => p.param)).toEqual(['(InitPlan 1).col1', '(InitPlan 2).col1']);
+    expect(shape.filterLine).toBe(PLANS[18].inlined.at(-1));
+  });
+
+  it.each([16, 18] as const)('accepts the inlined and the opaque plan of PostgreSQL %s', (version) => {
+    expectInlined(parsePlan([...PLANS[version].inlined]));
+    expectNotInlined(parsePlan([...PLANS[version].opaque]), 'ppe_opaque_org_access');
+  });
+
+  it.each([16, 18] as const)('on PostgreSQL %s, rejects a Filter that does not refer to both outputs', (version) => {
+    const [scopeParam, listParam] = version === 16 ? ['$0', '$1'] : ['(InitPlan 1).col1', '(InitPlan 2).col1'];
+    for (const [param, other] of [[scopeParam, "'system'::text"], [listParam, "'{}'::uuid[]"]]) {
+      const inlined = PLANS[version].inlined.map((l) => (l.trim().startsWith('Filter:') ? l.replace(param, other) : l));
+      expect(() => expectInlined(parsePlan(inlined))).toThrow();
+      const opaque = PLANS[version].opaque.map((l) => (l.trim().startsWith('Filter:') ? l.replace(param, other) : l));
+      expect(() => expectNotInlined(parsePlan(opaque), 'ppe_opaque_org_access')).toThrow();
+    }
+  });
+
+  it.each([16, 18] as const)('on PostgreSQL %s, rejects a Filter that calls the helper or the list function', (version) => {
+    const filter = PLANS[version].inlined.at(-1)!;
+    for (const replacement of [
+      '        Filter: breeze_has_org_access(ppe_fixture.org_id)',
+      `${filter} AND (breeze_accessible_org_ids() IS NOT NULL)`,
+    ]) {
+      const lines = [...PLANS[version].inlined.slice(0, -1), replacement];
+      expect(() => expectInlined(parsePlan(lines))).toThrow();
+    }
+  });
+});
 
 const CONTEXTS: Array<{ name: string; gucs: Gucs; visible: Array<string | null> }> = [
   {
@@ -222,24 +353,11 @@ describeIf('three-argument org-access predicate', () => {
   it('is inlined: the plan filters on the two lookups and never calls the helper', async () => {
     const [who] = await appClient<{ u: string }[]>`SELECT current_user AS u`;
     expect(who!.u).toBe('breeze_app');
-    const { filterLine, initPlans } = await planShape(appClient, 'ppe_fixture');
-    expect(filterLine).not.toMatch(/breeze_has_org_access/);
-    expect(filterLine).not.toMatch(/breeze_accessible_org_ids\(/);
-    expect(filterLine).toMatch(/= ANY/);
-    expect(initPlans).toHaveLength(2);
-    const scopePlan = initPlans.find((p) => /breeze\.scope|breeze_current_scope\(/.test(p.output));
-    const listPlan = initPlans.find((p) => /breeze_accessible_org_ids\(/.test(p.output));
-    expect(scopePlan, `no InitPlan computes the scope: ${JSON.stringify(initPlans)}`).toBeDefined();
-    expect(listPlan, `no InitPlan computes the org list: ${JSON.stringify(initPlans)}`).toBeDefined();
-    for (const plan of [scopePlan!, listPlan!]) {
-      expect(filterLine).toMatch(new RegExp(`${escapeRegExp(plan.param)}(?!\\d)`));
-    }
+    expectInlined(await planShape(appClient, 'ppe_fixture'));
   });
 
   it('a policy over a helper the planner cannot inline calls it in the Filter', async () => {
-    const { filterLine, initPlans } = await planShape(appClient, 'ppe_fixture_opaque');
-    expect(filterLine).toMatch(/ppe_opaque_org_access\(/);
-    expect(initPlans).toHaveLength(2);
+    expectNotInlined(await planShape(appClient, 'ppe_fixture_opaque'), 'ppe_opaque_org_access');
   });
 
   it.each(CONTEXTS)('as the application role, $name sees exactly its rows', async ({ gucs, visible }) => {
