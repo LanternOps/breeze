@@ -48,7 +48,7 @@ describe('preverifiedAssurance callers (W07 #4176, W00 C8)', () => {
     // The row's action is checked before any decide.
     expect(before).toMatch(/row\.toolName !== TICKET_REPLY_INTENT_ACTION\) throw/);
     // The one-click flag requires: not enforcing, no proof, no grant.
-    expect(before).toMatch(/const oneClick = !enforcing && ceremony\.proof === undefined && ceremony\.stepUpGrantId === undefined;/);
+    expect(before).toMatch(/const oneClick = !enforcing && ceremony\.proof === undefined && ceremony\.stepUpGrantId === undefined\s*&& row\.approvalScope === 'supervised';/);
     // And it is the guard of the very expression that passes it.
     expect(text.slice(at - 200, at)).toMatch(/oneClick\s*\n?\s*\?\s*\{ auth, id: row\.id, status: 'approved', $/m);
   });

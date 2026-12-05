@@ -68,7 +68,7 @@ function arrangeDraft(over: { intentId?: string | null; intentStatus?: string; e
   if (intentId) h.selects.push([{ status: over.intentStatus ?? 'pending_approval' }]);
 }
 function arrangeRow(id = VIEWER_ROW) {
-  h.selects.push([{ id, riskTier: 'high', toolName: 'ticket_ai_reply' }]);
+  h.selects.push([{ id, riskTier: 'high', toolName: 'ticket_ai_reply', approvalScope: 'supervised' }]);
 }
 
 beforeEach(() => {
@@ -119,6 +119,14 @@ describe('sendDraftAsAi (W07 #4176, W00 C8)', () => {
     expect(h.decide).toHaveBeenCalledWith(expect.objectContaining({ auth: techAuth, id: VIEWER_ROW, proof: L3_PROOF }));
     expect(h.decide.mock.calls[0]![0]).not.toHaveProperty('preverifiedAssurance');
     expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ details: expect.objectContaining({ ceremony: 'step_up' }) }));
+  });
+
+  it('a four_eyes row never takes the one-click path', async () => {
+    arrangeDraft();
+    h.selects.push([{ id: VIEWER_ROW, riskTier: 'high', toolName: 'ticket_ai_reply', approvalScope: 'four_eyes' }]);
+    h.decide.mockResolvedValue({ httpStatus: 403, body: { error: 'step_up_required', requiredLevel: 3 } });
+    expect(await sendDraftAsAi(techAuth, T, D, undefined)).toMatchObject({ stepUpRequired: true });
+    expect(h.decide.mock.calls[0]![0]).not.toHaveProperty('preverifiedAssurance');
   });
 
   it('a presented proof always takes the real ladder, even when not enforcing', async () => {

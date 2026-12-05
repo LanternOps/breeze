@@ -191,7 +191,7 @@ export async function sendDraftAsAi(
   // The viewer's own pending fan-out row for that intent.
   const row = await system(async () => {
     const [found] = await db
-      .select({ id: approvalRequests.id, riskTier: approvalRequests.riskTier, toolName: actionIntents.actionName })
+      .select({ id: approvalRequests.id, riskTier: approvalRequests.riskTier, toolName: actionIntents.actionName, approvalScope: actionIntents.approvalScope })
       .from(approvalRequests)
       .innerJoin(actionIntents, eq(actionIntents.id, approvalRequests.intentId))
       .where(and(
@@ -210,7 +210,10 @@ export async function sendDraftAsAi(
   // Floor first: the session partner's policy and the ticket org owner's.
   const policySet = await loadApprovalPolicySet({ sessionPartnerId: auth.partnerId ?? null, rowOrgIds: [ticket.orgId] });
   const enforcing = explicitPolicyEnforces(policySet, new Date(), riskTier);
-  const oneClick = !enforcing && ceremony.proof === undefined && ceremony.stepUpGrantId === undefined;
+  // One click only for a supervised (single-decider) row: a four_eyes row
+  // always takes the core's own ladder, so its sole-operator check runs.
+  const oneClick = !enforcing && ceremony.proof === undefined && ceremony.stepUpGrantId === undefined
+    && row.approvalScope === 'supervised';
 
   const decided = await withDbAccessContext(dbAccessContextFromAuth(auth), () => decideApprovalRequest(oneClick
     ? { auth, id: row.id, status: 'approved', preverifiedAssurance: oneClickAssurance(riskTier, policySet) }
