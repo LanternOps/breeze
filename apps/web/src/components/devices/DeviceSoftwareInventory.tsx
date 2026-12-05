@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
-import { outcomeFromCommand, uninstallKey, type UninstallOutcome } from './softwareUninstallOutcome';
+import { outcomeFromCommand, uninstallKey, unreadableOutcome, UNINSTALL_POLL_MAX_MS, type UninstallOutcome } from './softwareUninstallOutcome';
 
 // Uninstalls can run for many minutes (server timeout is 30), so poll gently.
 const UNINSTALL_POLL_MS = 5_000;
@@ -171,7 +171,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
 
   const fetchSoftware = useCallback(async (silent?: boolean) => {
     if (silent !== true) setLoading(true);
-    setError(undefined);
+    if (silent !== true) setError(undefined);
     try {
       // Fetch all software (use high limit since we're doing client-side filtering)
       const response = await fetchWithAuth(`/devices/${deviceId}/software?limit=1000`);
@@ -185,7 +185,8 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
         setSiteTimezone(json.timezone ?? json.siteTimezone);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch software inventory');
+      // A background refresh must not replace a table the user is looking at.
+      if (silent !== true) setError(err instanceof Error ? err.message : 'Failed to fetch software inventory');
     } finally {
       setLoading(false);
     }
@@ -196,10 +197,10 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
   }, [fetchSoftware]);
 
   // Restore in-flight uninstalls after a reload from the stored command queue.
-  const restored = useRef(false);
+  const restored = useRef<string | null>(null);
   useEffect(() => {
-    if (loading || restored.current) return;
-    restored.current = true;
+    if (loading || restored.current === deviceId) return;
+    restored.current = deviceId;
     void (async () => {
       const found: Record<string, UninstallOutcome> = {};
       for (const status of ['pending', 'sent']) {
@@ -225,13 +226,24 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
   useEffect(() => {
     if (!hasRunning) return;
     let cancelled = false;
+    let inFlight = false;
+    const startedAt = Date.now();
     const tick = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
       for (const [key, current] of Object.entries(uninstallsRef.current)) {
         if (current.state !== 'running') continue;
         try {
           const res = await fetchWithAuth(`/devices/${deviceId}/commands/${current.commandId}`);
-          if (cancelled || !res?.ok) continue;
-          const next = outcomeFromCommand((await res.json())?.data);
+          if (cancelled) return;
+          let next = null;
+          if (res?.ok) {
+            next = outcomeFromCommand((await res.json())?.data);
+          } else if (res && (res.status === 404 || res.status === 403)) {
+            next = unreadableOutcome(current.commandId);
+          }
+          if (!next && Date.now() - startedAt > UNINSTALL_POLL_MAX_MS) next = unreadableOutcome(current.commandId);
           if (cancelled || !next || next.state === 'running') continue;
           setUninstalls((prev) => ({ ...prev, [key]: next }));
           const name = key.split('\u0001')[0];
@@ -244,6 +256,9 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
         } catch (err) {
           console.error('[DeviceSoftwareInventory] failed to read uninstall result', err);
         }
+      }
+      } finally {
+        inFlight = false;
       }
     };
     const timer = setInterval(() => void tick(), UNINSTALL_POLL_MS);

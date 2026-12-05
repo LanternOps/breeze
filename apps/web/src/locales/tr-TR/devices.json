@@ -2614,6 +2614,7 @@
     "updatesAvailable_one": "{{count}} güncellemesi mevcut",
     "updatesAvailable_other": "{{count}} güncellemeler mevcut",
     "failureHints": {
+      "anotherInstall": "Cihazda başka bir yükleme zaten devam ediyor. Bitmesini bekleyip yeniden deneyin.",
       "cancelledOrInUse": "Yükleyici iptal edildi veya uygulama kullanımdaydı. Uygulamayı kapatıp yeniden deneyin.",
       "noSilentMode": "Bu kaldırıcının sessiz modu yok, bu yüzden çalıştırılmadı.",
       "perUser": "Makine genelinde bir kaldırma girdisi bulunamadı. Uygulama yalnızca tek bir kullanıcı için yüklenmiş olabilir.",

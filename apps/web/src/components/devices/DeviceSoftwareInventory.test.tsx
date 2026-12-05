@@ -347,4 +347,25 @@ describe('DeviceSoftwareInventory uninstall outcome', () => {
     expect(await screen.findByTestId('software-uninstall-status-sw-chrome')).toHaveTextContent('Uninstalling');
     expect(screen.getByTestId('software-uninstall-sw-chrome')).toBeDisabled();
   });
+
+  it('stops showing Uninstalling when the stored command can no longer be read (404)', async () => {
+    let n = 0;
+    fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (init?.method === 'POST') return makeJsonResponse({ success: true, commandId: 'cmd-9', action: 'uninstall' });
+      if (u.includes('/commands?status=')) return makeJsonResponse({ data: [] });
+      if (u.includes('/commands/cmd-9')) { n++; return makeJsonResponse({ error: 'Command not found' }, false, 404); }
+      return makeJsonResponse(SOFTWARE_FIXTURE);
+    });
+    await startUninstall();
+    await screen.findByTestId('software-uninstall-status-sw-chrome');
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    await waitFor(() =>
+      expect(screen.getByTestId('software-uninstall-status-sw-chrome')).toHaveTextContent('Uninstall failed')
+    );
+    // polling stopped once the state became terminal
+    const seen = n;
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(n).toBe(seen);
+  });
 });

@@ -2614,6 +2614,7 @@
     "updatesAvailable_one": "mise à jour {{count}} disponible",
     "updatesAvailable_other": "{{count}} mises à jour disponibles",
     "failureHints": {
+      "anotherInstall": "Une autre installation est déjà en cours sur l'appareil. Attendez qu'elle se termine, puis réessayez.",
       "cancelledOrInUse": "Le programme d'installation a été annulé ou l'application était en cours d'utilisation. Fermez-la et réessayez.",
       "noSilentMode": "Ce programme de désinstallation n'a pas de mode silencieux ; il n'a pas été exécuté.",
       "perUser": "Aucune entrée de désinstallation pour tout l'ordinateur n'a été trouvée. L'application est peut-être installée pour un seul utilisateur.",

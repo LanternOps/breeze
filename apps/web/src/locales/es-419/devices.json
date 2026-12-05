@@ -2614,6 +2614,7 @@
     "updatesAvailable_one": "Actualización {{count}} disponible",
     "updatesAvailable_other": "{{count}} actualizaciones disponibles",
     "failureHints": {
+      "anotherInstall": "Ya hay otra instalación en curso en el dispositivo. Espere a que termine e inténtelo de nuevo.",
       "cancelledOrInUse": "Se canceló el instalador o la aplicación estaba en uso. Ciérrela e inténtelo de nuevo.",
       "noSilentMode": "Este desinstalador no tiene modo silencioso, por lo que no se ejecutó.",
       "perUser": "No se encontró una entrada de desinstalación para todo el equipo. Es posible que la aplicación esté instalada solo para un usuario.",

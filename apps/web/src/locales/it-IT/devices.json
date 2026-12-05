@@ -2614,6 +2614,7 @@
     "updatesAvailable_one": "{{count}} aggiornamento disponibile",
     "updatesAvailable_other": "{{count}} aggiornamenti disponibili",
     "failureHints": {
+      "anotherInstall": "Un'altra installazione è già in corso sul dispositivo. Attendi che termini e riprova.",
       "cancelledOrInUse": "Il programma di installazione è stato annullato oppure l'app era in uso. Chiudila e riprova.",
       "noSilentMode": "Questo programma di disinstallazione non ha una modalità silenziosa, quindi non è stato eseguito.",
       "perUser": "Non è stata trovata una voce di disinstallazione per l'intero computer. L'app potrebbe essere installata per un solo utente.",
