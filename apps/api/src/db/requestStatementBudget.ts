@@ -16,7 +16,9 @@
  * What does NOT carry it:
  * - device and helper check-ins (their middlewares never enter it) and
  *   background jobs (nothing enters it);
- * - system-scope transactions opened without an explicit limit;
+ * - system-scope transactions a request opens beside its own transaction
+ *   without an explicit limit (the request-long transaction carries the limit
+ *   explicitly, whatever its scope);
  * - work deferred with `runAfterDbContextExit` / `runAfterDbContextCommit`
  *   (`./index` exits the store when that work starts);
  * - work started through `runDetachedFromRequest`, such as the AI chat turn

@@ -18,9 +18,12 @@
  * partner service principals, the partner API (reads and writes), the client
  * AI, the Office add-ins and the customer portal.
  *
- * Not limited: device and helper check-ins, background jobs, work deferred
- * until after the response, system-scope transactions and AI chat turn tool
- * calls.
+ * Not limited: device and helper check-ins, background jobs, background work a
+ * request queues or defers to run after it (after-commit and after-exit tasks,
+ * detached background processing), system-scope transactions a request opens
+ * beside its own transaction, and AI chat turn tool calls. A streamed response
+ * body and anything else the handler itself starts are part of the request and
+ * are limited, and the request's own transaction is limited whatever its scope.
  */
 
 export const DEFAULT_DB_REQUEST_STATEMENT_TIMEOUT_MS = 60_000;
