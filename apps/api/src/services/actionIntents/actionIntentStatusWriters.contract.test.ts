@@ -230,6 +230,13 @@ const WRITERS: Record<string, Entry> = {
   'apps/api/src/services/callerVerification/dispatch.ts::markDispatch': {
     c1: 'non-status writer: dispatch_started_at', from: 'any', sites: 1, writes: ['dispatchStartedAt'],
   },
+  // #12388 (#4176 W05): a resolved ticket or a superseded run pulls its pending
+  // cards' approval deadline to now(); the predicate is `a.status =
+  // 'pending_approval'`, so a decided or terminal card is never touched. The
+  // status change stays the expiry reaper's (row 16, closeOutUndecidedIntent).
+  'apps/api/src/services/aiAgents/ticketWorkCards.ts::expireTicketWorkCards': {
+    c1: 'non-status writer: approval_expires_at', from: 'any', sites: 1, writes: ['approval_expires_at'],
+  },
 };
 
 const STATUS_COLUMNS = new Set(['status', 'errorCode', 'error_code']);

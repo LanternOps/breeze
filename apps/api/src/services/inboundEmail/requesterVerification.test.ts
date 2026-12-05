@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inboundRequesterVerification, type EmailTicketRequester } from './requesterVerification';
+import { inboundRequesterVerification, senderAuthNamesSender, type EmailTicketRequester } from './requesterVerification';
 import type { SenderAuth } from './types';
 
 const v = (requester: EmailTicketRequester, senderAuthSource?: SenderAuth['source']) =>
@@ -42,5 +42,19 @@ describe('inboundRequesterVerification (W03, W00 C5)', () => {
   it('no requester is none', () => {
     expect(v(null)).toBe('none');
     expect(v(null, 'exchange-online')).toBe('none');
+  });
+});
+
+// #12388: the reply contact stamp (inboundEmailService senderContactIdFor)
+// and rule 3 above share this predicate, so they cannot drift apart.
+describe('senderAuthNamesSender', () => {
+  it('a provider verdict, Exchange Online DMARC and a trusted ARC sealer name the From domain', () => {
+    expect(senderAuthNamesSender(undefined)).toBe(true);
+    expect(senderAuthNamesSender('exchange-online')).toBe(true);
+    expect(senderAuthNamesSender('trusted-arc-sealer')).toBe(true);
+  });
+
+  it('an exchange-internal verdict proves tenant origin only, never the sender', () => {
+    expect(senderAuthNamesSender('exchange-internal')).toBe(false);
   });
 });

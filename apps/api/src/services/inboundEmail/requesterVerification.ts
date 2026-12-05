@@ -27,6 +27,19 @@ export type EmailTicketRequester =
   | null;
 
 /**
+ * Whether a verified sender-auth verdict of this source authenticates the From
+ * address's own domain, and so may identify the person behind it. An
+ * `exchange-internal` verdict (#8299) only proves the message came from inside
+ * the mailbox's Microsoft 365 tenant: a tenant user or connector allowed to
+ * send as another address passes it, and the normalizer copies its
+ * authenticated domain from the From address. Shared by rule 3 below and the
+ * reply contact stamp (`senderContactIdFor`, #12388) so the two never drift.
+ */
+export function senderAuthNamesSender(source: SenderAuth['source']): boolean {
+  return source !== 'exchange-internal';
+}
+
+/**
  * Rules, in order:
  *  0. the sender is not verified for the From domain -> none (defence in
  *     depth: every create path sits behind the sender gate today)
@@ -50,7 +63,7 @@ export function inboundRequesterVerification(input: {
   if (!senderVerified) return 'none';
   if (requester === null) return 'none';
   if (requester.kind === 'contact' && requester.created) return 'created_contact';
-  if (senderAuthSource === 'exchange-internal') return 'none';
+  if (!senderAuthNamesSender(senderAuthSource)) return 'none';
   if (requester.kind === 'contact' && !requester.trustedOrigin) return 'created_contact';
   if (requester.kind === 'portal' && !requester.hasContact) return 'none';
   return 'matched_contact';

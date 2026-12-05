@@ -2952,6 +2952,38 @@ describe('reply sender contact stamp (#4176 W05)', () => {
     expect(commentRows()).toHaveLength(0);
   });
 
+  // An `exchange-internal` verdict only proves the mail came from inside the
+  // mailbox's Microsoft 365 tenant; its authenticatedDomain is the From
+  // address's own domain, so it can never name the sender. The stamp must rest
+  // on the same evidence the requester rule (requesterVerification rule 3) does.
+  it('a verified exchange-internal reply whose From names a known contact stamps nothing', async () => {
+    replyFixture();
+    matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+    await processInboundEmail(email({
+      inReplyTo: '<msg-1@tickets.example.com>',
+      senderAuth: { spf: 'none', dkim: 'none', dmarc: 'none', verified: true, authenticatedDomain: 'customer.com', source: 'exchange-internal' },
+    }));
+
+    expect(matchContactByEmailMock).not.toHaveBeenCalled();
+    expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: null })]);
+  });
+
+  it.each(['exchange-online', 'trusted-arc-sealer'] as const)(
+    'a verified %s reply (a verdict for the From domain itself) still stamps the contact',
+    async (source) => {
+      replyFixture();
+      matchContactByEmailMock.mockResolvedValue({ kind: 'contact', contactId: C1 });
+
+      await processInboundEmail(email({
+        inReplyTo: '<msg-1@tickets.example.com>',
+        senderAuth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'customer.com', source },
+      }));
+
+      expect(commentRows()).toEqual([expect.objectContaining({ senderContactId: C1 })]);
+    },
+  );
+
   it('never creates a contact on the reply path', async () => {
     replyFixture();
     matchContactByEmailMock.mockResolvedValue({ kind: 'no-match' });

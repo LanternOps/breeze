@@ -27,7 +27,7 @@ import { captureException, captureMessage } from '../sentry';
 import { getConfig } from '../../config/validate';
 import { portalLoginEmailEquals, soleCaseInsensitiveMatch } from '../portalLoginEmail';
 import type { NormalizedInboundEmail, InboundParseStatus } from './types';
-import { inboundRequesterVerification, type EmailTicketRequester } from './requesterVerification';
+import { inboundRequesterVerification, senderAuthNamesSender, type EmailTicketRequester } from './requesterVerification';
 import {
   POLLED_MAILBOX_PROVIDERS,
   type MailboxGenerationContext,
@@ -1111,11 +1111,16 @@ function warnLostClaim(
  * matched ticket's org, or null. Read-only: a reply never creates a contact
  * (so never `resolveEmailRequester`). Only a `verified` verdict is stamped; the
  * caller is already past the R4 gate, and this re-checks it so the stamp can
- * never ride on an unauthenticated From. One exact contact only: a shared
+ * never ride on an unauthenticated From, nor on an `exchange-internal` verdict
+ * that names no sender (`senderAuthNamesSender`). One exact contact only: a shared
  * mailbox, no match or an unusable address stamps null.
  */
 async function senderContactIdFor(n: NormalizedInboundEmail, ticketOrgId: string): Promise<string | null> {
   if (senderVerdictFor(n) !== 'verified') return null;
+  // The R4 gate admits an `exchange-internal` verdict, but it proves only that
+  // the mail came from inside the tenant, not who sent it: never a requester
+  // identity (the same rule the ticket's requester verification applies).
+  if (!senderAuthNamesSender(n.senderAuth?.source)) return null;
   const match = await matchContactByEmail(db, ticketOrgId, n.from);
   return match.kind === 'contact' ? match.contactId : null;
 }
