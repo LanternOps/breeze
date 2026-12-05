@@ -44,9 +44,6 @@ vi.mock("../../stores/orgStore", () => ({
 vi.mock("../webhooks/WebhooksPage", () => ({
   default: () => <div data-testid="stub-webhooks" />,
 }));
-vi.mock("./CommunicationIntegrations", () => ({
-  default: () => <div data-testid="stub-notifications" />,
-}));
 vi.mock("../psa/PsaConnectionsPage", () => ({
   default: () => <div data-testid="stub-psa" />,
 }));
@@ -55,9 +52,6 @@ vi.mock("./SecurityIntegration", () => ({
 }));
 vi.mock("./HuntressIntegration", () => ({
   default: () => <div data-testid="stub-huntress" />,
-}));
-vi.mock("./MonitoringIntegration", () => ({
-  default: () => <div data-testid="stub-monitoring" />,
 }));
 vi.mock("./GoogleWorkspaceIntegration", () => ({
   default: () => <div data-testid="stub-google" />,
@@ -584,7 +578,7 @@ describe("IntegrationsPage — Distributors tab", () => {
 });
 
 // The 5 legacy /settings/integrations/* routes 301-redirect here with a hash
-// (#psa, #security, #monitoring, #huntress). This is the contract that makes
+// (#psa, #security, #huntress). This is the contract that makes
 // those redirects land on the right tab — guard it so a refactor of `tabs` or
 // the hash initializer doesn't silently send every old bookmark to Webhooks.
 describe("IntegrationsPage — URL hash deep-linking", () => {
@@ -600,19 +594,6 @@ describe("IntegrationsPage — URL hash deep-linking", () => {
     window.location.hash = "#psa";
     render(<IntegrationsPage />);
     expect(screen.getByTestId("stub-psa")).toBeTruthy();
-    expect(screen.queryByTestId("stub-webhooks")).toBeNull();
-  });
-
-  it("selects the Monitoring tab from #monitoring", () => {
-    window.location.hash = "#monitoring";
-    render(<IntegrationsPage />);
-    expect(screen.getByTestId("stub-monitoring")).toBeTruthy();
-  });
-
-  it("selects the Notifications tab from #notifications", () => {
-    window.location.hash = "#notifications";
-    render(<IntegrationsPage />);
-    expect(screen.getByTestId("stub-notifications")).toBeTruthy();
     expect(screen.queryByTestId("stub-webhooks")).toBeNull();
   });
 
@@ -683,10 +664,10 @@ describe("IntegrationsPage — URL hash deep-linking", () => {
   });
 
   it("lets a valid hash override the initialTab prop", () => {
-    window.location.hash = "#monitoring";
-    render(<IntegrationsPage initialTab="psa" />);
-    expect(screen.getByTestId("stub-monitoring")).toBeTruthy();
-    expect(screen.queryByTestId("stub-psa")).toBeNull();
+    window.location.hash = "#psa";
+    render(<IntegrationsPage initialTab="security" />);
+    expect(screen.getByTestId("stub-psa")).toBeTruthy();
+    expect(screen.queryByTestId("stub-security")).toBeNull();
   });
 });
 
@@ -704,9 +685,9 @@ describe("IntegrationsPage — writing & syncing the URL hash", () => {
 
   it("writes the tab id to the hash when a top-level tab is clicked", () => {
     render(<IntegrationsPage />);
-    fireEvent.click(navLink(/Monitoring/i));
-    expect(window.location.hash).toBe("#monitoring");
-    expect(navLink(/Monitoring/i)).toHaveAttribute("aria-current", "page");
+    fireEvent.click(navLink("PSA"));
+    expect(window.location.hash).toBe("#psa");
+    expect(navLink("PSA")).toHaveAttribute("aria-current", "page");
   });
 
   it("writes #google when Google Workspace is selected and keeps the Cloud tenants docs page", () => {
