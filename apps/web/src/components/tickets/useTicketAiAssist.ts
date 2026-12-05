@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import type { AiAgentRunTicketProposalDto } from '@breeze/shared';
+import type { AiAgentRunTicketProposalDto, TicketReplyHoldCode } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { getApprovalAssertion } from '../../stores/authenticator';
+import { isNoApproverDeviceError } from '../../lib/intentApprovals';
+import { showToast } from '../shared/Toast';
 import type { TicketDetail } from './ticketConfig';
 import type { TFunction, TicketAiDraft, TicketTriageSuggestion } from './ticketWorkbenchTypes';
+
+/** What a "Send as AI assistant" attempt left on the card (kept per draft id). */
+export type AiSendOutcome =
+  | { kind: 'confirming' }
+  | { kind: 'pending' }
+  | { kind: 'hold'; code: TicketReplyHoldCode }
+  | { kind: 'needs_device' }
+  | { kind: 'failed' };
 
 interface Args {
   ticket: TicketDetail | null;
@@ -36,6 +47,8 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
   const [draftContent, setDraftContent] = useState<Record<string, string>>({});
   const [sendingDraftId, setSendingDraftId] = useState<string | null>(null);
   const [discardingDraftId, setDiscardingDraftId] = useState<string | null>(null);
+  const [sendingAsAiId, setSendingAsAiId] = useState<string | null>(null);
+  const [aiSendOutcome, setAiSendOutcome] = useState<Record<string, AiSendOutcome>>({});
   // Read by openResolveForm via a ref (not a direct closure/dependency) so
   // that helper's identity stays stable across ai-drafts refetches — see the
   // comment above openResolveForm for why that stability matters.
@@ -156,6 +169,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
   useEffect(() => {
     setAiDrafts([]);
     setDraftContent({});
+    setAiSendOutcome({});
     setAiProposal(null);
   }, [ticketId]);
 
@@ -272,6 +286,97 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
     }
   }, [afterMutation, discardingDraftId, draftContent, refetchAiDrafts, sendingDraftId, ticketId, t]);
 
+  // "Send as AI assistant" (W07, reviewed AI replies). The first POST carries
+  // no proof and runs OUTSIDE runAction so a 403 `step_up_required` can be
+  // answered with the approval ceremony instead of an error toast (the
+  // decideIntentApproval pattern). Every other first response is handed to
+  // runAction untouched, so toasts and error mapping live in one place. A hold
+  // is an outcome (200 `{ hold }`), not an error: it is returned, never toasted.
+  const sendAiDraftAsAi = useCallback(async (draft: TicketAiDraft, editedBody?: string): Promise<AiSendOutcome | null> => {
+    if (sendingAsAiId === draft.id || sendingDraftId === draft.id || discardingDraftId === draft.id) return null;
+    const url = `/tickets/${ticketId}/ai-drafts/${draft.id}/send-as-ai`;
+    const body: { editedBody?: string } = {};
+    if (editedBody !== undefined) body.editedBody = editedBody;
+    const setOutcome = (outcome: AiSendOutcome | null) =>
+      setAiSendOutcome((prev) => {
+        const next = { ...prev };
+        if (outcome) next[draft.id] = outcome; else delete next[draft.id];
+        return next;
+      });
+
+    setSendingAsAiId(draft.id);
+    setOutcome(null);
+    try {
+      let first: Response;
+      try {
+        // runaction-exempt: the proofless first attempt. runAction toasts every
+        // failure it sees, and a 403 `step_up_required` here is answered with
+        // the approval ceremony and ONE retry, so toasting it would report a
+        // failure a beat before the send succeeds. Nothing is swallowed: any
+        // other response is handed to the runAction call below untouched, and
+        // the catch reproduces runAction's own transport-error toast.
+        first = await fetchWithAuth(url, { method: 'POST', body: JSON.stringify(body), skipUnauthorizedRetry: true });
+      } catch {
+        showToast({ message: t('tickets:ticketWorkbench.aiDraft.sendFailed'), type: 'error' });
+        setOutcome({ kind: 'failed' });
+        return { kind: 'failed' };
+      }
+
+      // Set only after a successful ceremony: the second POST, carrying the proof.
+      let withProof: { editedBody?: string; proof: unknown } | null = null;
+      if (first.status === 403) {
+        const stepUp = await first.clone().json().catch(() => null) as { error?: unknown; approvalRequestId?: unknown } | null;
+        if (stepUp?.error === 'step_up_required' && typeof stepUp.approvalRequestId === 'string') {
+          setOutcome({ kind: 'confirming' });
+          let proof: unknown;
+          try {
+            proof = await getApprovalAssertion('/mobile/approvals', stepUp.approvalRequestId);
+          } catch (err) {
+            if (isNoApproverDeviceError(err)) {
+              setOutcome({ kind: 'needs_device' });
+              return { kind: 'needs_device' };
+            }
+            // Cancelled or failed ceremony: nothing was sent; the card is as it was.
+            setOutcome(null);
+            return null;
+          }
+          withProof = { ...body, proof };
+        }
+      }
+      const proofBody = withProof;
+
+      const data = await runAction<{ data?: { sent?: boolean; pending?: boolean; hold?: TicketReplyHoldCode } } | null>({
+        request: () => proofBody
+          ? fetchWithAuth(url, { method: 'POST', body: JSON.stringify(proofBody) })
+          : Promise.resolve(first),
+        errorFallback: t('tickets:ticketWorkbench.aiDraft.sendFailed'),
+        // A 401 here can be a rejected assertion rather than an expired session.
+        treatUnauthorizedAsError: (b) => (b as { error?: unknown } | null)?.error === 'assertion_failed',
+        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true }),
+      });
+      const result = data?.data;
+      if (result?.hold) {
+        const held: AiSendOutcome = { kind: 'hold', code: result.hold };
+        setOutcome(held);
+        void refetchAiDrafts(ticketId);
+        return held;
+      }
+      setOutcome({ kind: 'pending' });
+      showToast({ message: t('tickets:ticketWorkbench.aiDraft.pendingSent'), type: 'success' });
+      void refetchAiDrafts(ticketId);
+      afterMutation();
+      return { kind: 'pending' };
+    } catch (err) {
+      if (!(err instanceof ActionError)) throw err;
+      setOutcome(null);
+      // A 409 (no longer active) or similar leaves a stale card: reload the list.
+      if (err.status !== 401) void refetchAiDrafts(ticketId);
+      return null;
+    } finally {
+      setSendingAsAiId(null);
+    }
+  }, [afterMutation, discardingDraftId, refetchAiDrafts, sendingAsAiId, sendingDraftId, ticketId, t]);
+
   // Discards a draft (either kind) without acting on it.
   const discardAiDraft = useCallback(async (draft: TicketAiDraft) => {
     // Scoped to this draft's own id — see sendAiDraft above (#4469).
@@ -314,6 +419,9 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, resolveDraf
     sendingDraftId,
     discardingDraftId,
     sendAiDraft,
+    sendAiDraftAsAi,
+    sendingAsAiId,
+    aiSendOutcome,
     discardAiDraft,
     refetchAiDrafts,
     aiProposal,

@@ -133,7 +133,13 @@ export default function TicketComposerZone({
       {ai.aiProposal && (
         <TicketProposalCard proposal={ai.aiProposal.proposal} t={t} onPostNote={ai.postAiProposalNote} posting={ai.postingProposal} />
       )}
-      {aiDrafts.map((draft) => (
+      {aiDrafts.map((draft) => {
+        const reviewState = draft.kind === 'reply' && draft.replyState?.mode === 'review' ? draft.replyState : null;
+        const sendOutcome = ai.aiSendOutcome[draft.id];
+        const heldCode = reviewState ? (sendOutcome?.kind === 'hold' ? sendOutcome.code : reviewState.lastHold) : null;
+        const currentText = draftContent[draft.id] ?? draft.content;
+        const sendingAsAi = ai.sendingAsAiId === draft.id;
+        return (
         // At most one `reply` + one `resolution_note` draft can be active at
         // once (ticket_drafts_active_uq) — testids are keyed per kind (not per
         // draft id) so both cards are independently addressable.
@@ -148,12 +154,35 @@ export default function TicketComposerZone({
             )}
           </div>
           <textarea
-            value={draftContent[draft.id] ?? draft.content}
+            value={currentText}
             onChange={(e) => setDraftContent((prev) => ({ ...prev, [draft.id]: e.target.value }))}
             rows={3}
             className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
             data-testid={`ticket-ai-draft-${draft.kind}-content`}
           />
+          {reviewState && (
+            <div className="mt-1.5 space-y-0.5 text-xs text-muted-foreground">
+              {reviewState.recipient && (
+                <p data-testid="ticket-ai-draft-reply-recipient">{t('ticketWorkbench.aiDraft.recipient', { recipient: reviewState.recipient })}</p>
+              )}
+              {reviewState.disclosureLine && (
+                <p className="italic" data-testid="ticket-ai-draft-reply-disclosure">{reviewState.disclosureLine}</p>
+              )}
+              <p>{t('ticketWorkbench.aiDraft.reviewHint')}</p>
+              {!reviewState.canSendAsAi && <p>{t('ticketWorkbench.aiDraft.notApprover')}</p>}
+              {sendOutcome?.kind === 'confirming' && <p>{t('ticketWorkbench.aiDraft.stepUpHint')}</p>}
+              {sendOutcome?.kind === 'pending' && <p>{t('ticketWorkbench.aiDraft.pendingSent')}</p>}
+              {sendOutcome?.kind === 'needs_device' && (
+                <p className="text-warning" data-testid="ticket-ai-draft-reply-step-up-needs-device">{t('ticketWorkbench.aiDraft.stepUpNeedsDevice')}</p>
+              )}
+              {heldCode && (
+                <div className="rounded-md border border-warning/40 bg-warning/10 p-1.5 text-foreground" data-testid="ticket-ai-draft-reply-hold">
+                  <p className="font-medium">{t('ticketWorkbench.aiDraft.heldTitle')}</p>
+                  <p>{t(/* i18n-dynamic */ `ticketWorkbench.aiDraft.hold.${heldCode}`)}</p>
+                </div>
+              )}
+            </div>
+          )}
           <div className="mt-1.5 flex justify-end gap-2">
             <button
               type="button"
@@ -168,16 +197,30 @@ export default function TicketComposerZone({
               <button
                 type="button"
                 onClick={() => void ai.sendAiDraft(draft)}
-                disabled={sendingDraftId === draft.id || discardingDraftId === draft.id || !(draftContent[draft.id] ?? draft.content).trim()}
-                className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
+                disabled={sendingDraftId === draft.id || discardingDraftId === draft.id || sendingAsAi || !currentText.trim()}
+                className={reviewState
+                  ? 'rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50'
+                  : 'rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50'}
                 data-testid={`ticket-ai-draft-${draft.kind}-send`}
               >
                 {sendingDraftId === draft.id ? t('ticketWorkbench.aiDraft.sending') : t('ticketWorkbench.aiDraft.sendAsMe')}
               </button>
             )}
+            {reviewState && (
+              <button
+                type="button"
+                onClick={() => void ai.sendAiDraftAsAi(draft, currentText !== draft.content ? currentText : undefined)}
+                disabled={!reviewState.canSendAsAi || sendingAsAi || sendingDraftId === draft.id || discardingDraftId === draft.id || !currentText.trim()}
+                className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
+                data-testid="ticket-ai-draft-reply-send-as-ai"
+              >
+                {sendingAsAi ? t('ticketWorkbench.aiDraft.sendingAsAi') : t('ticketWorkbench.aiDraft.sendAsAi')}
+              </button>
+            )}
           </div>
         </div>
-      ))}
+        );
+      })}
       {checklistConfirm && checklistCounts && (
         <div className="rounded-md border border-warning/40 bg-warning/10 p-2" data-testid="ticket-checklist-resolve-confirm">
           <p className="text-xs font-medium">{t('checklists:resolveConfirm.title')}</p>
