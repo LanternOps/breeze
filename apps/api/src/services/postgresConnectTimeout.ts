@@ -2,9 +2,9 @@
  * Tells apart the two very different things postgres.js reports with the same
  * `CONNECT_TIMEOUT` error (#3022).
  *
- * The driver arms `connect_timeout` with a plain `setTimeout`
- * (`postgres/src/connection.js:1042-1054`), starts it in `connect()` right after
- * the socket is created (`:343`), and cancels it only on ReadyForQuery (`:552`).
+ * The driver arms `connect_timeout` with a plain `setTimeout` in
+ * `attempt()` (postgres@4.2.0 `src/startup.js`) before the socket is created,
+ * and cancels it only once startup settles, after ReadyForQuery.
  * So the budget covers socket create → TCP → SSL → auth → ReadyForQuery, and
  * every one of those steps needs the event loop to run a socket callback. Two
  * unrelated conditions therefore produce a byte-identical error:

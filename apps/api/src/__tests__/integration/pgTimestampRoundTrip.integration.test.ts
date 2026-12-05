@@ -1,7 +1,7 @@
 /**
- * postgres.js 4 reads a `timestamp` (no time zone) column as UTC and Drizzle
- * relies on the driver's parsers, so a value written through the ORM must come
- * back as the same instant on the request path.
+ * Guards that Drizzle's `timestamp` parser override, installed through
+ * `client.options.parsers`, still takes effect under postgres.js 4: a value
+ * written through the ORM must come back as the same instant on the request path.
  */
 import './setup';
 

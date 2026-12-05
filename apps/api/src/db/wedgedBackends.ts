@@ -23,10 +23,11 @@
  *     that RETURN to the idle pool. One stuck awaiting a query result never
  *     does, so its slot is lost for the life of the process.
  *
- * WHY A SIDE CONNECTION AND NOT A LOCAL SOCKET DESTROY. postgres.js 3.4.9 keeps
- * its `connections` array, and every per-connection `terminate()`, in closure
- * scope. The object it returns exposes only `parameters, largeObject, subscribe,
- * CLOSE, END, PostgresError, options, reserve, listen, begin, close, end` —
+ * WHY A SIDE CONNECTION AND NOT A LOCAL SOCKET DESTROY. postgres.js 4.2.0 keeps
+ * its `connections` set, and every per-connection `destroy()`, in the pool's
+ * closure (`src/pool.js`). The object it returns exposes only `parameters, stats,
+ * largeObject, subscribe, CLOSE, END, PostgresError, options, reserve, listen,
+ * begin, close, end` —
  * `sql.reserve()` yields a reserved handle with `release()` and no destroy, and
  * the only teardown reachable from application code is `sql.end()`, which is
  * WHOLE-POOL. Drizzle adds nothing: `drizzle-orm/postgres-js` delegates
