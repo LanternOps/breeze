@@ -11,10 +11,13 @@ import './setup';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import postgres, { type Sql } from 'postgres';
 import {
+  PLAN_SWEEP_ORG_ID,
   planOnlySweep,
   planSweepRegressions,
+  unexpectedPlanErrors,
   type PlanSweepRow,
 } from '../../db/policyPredicatePlanSweep';
+import { PolicyPredicateCheckError } from '../../db/policyPredicateChecks';
 import { catalogState, dependentRelations, ONE_ARG, THREE_ARG, type Relation } from './policyPredicateCatalog';
 
 const DATABASE_URL = process.env.DATABASE_URL!;
@@ -25,7 +28,28 @@ const APP_ROLE = 'breeze_app';
 const LOOP_A = 'pprs_loop_a';
 const LOOP_B = 'pprs_loop_b';
 const PLAIN = 'pprs_plain';
-const FIXTURES = [LOOP_A, LOOP_B, PLAIN];
+// No privilege for the application role: one policy reads its own table,
+// the other reads nothing else.
+const NO_RIGHTS_LOOP = 'pprs_no_rights_loop';
+const NO_RIGHTS_PLAIN = 'pprs_no_rights_plain';
+// Held by another session while it is swept.
+const LOCKED = 'pprs_locked';
+// Owned by the application role.
+const OWNED = 'pprs_owned';
+// Its policy calls CONTEXT_PROBE, which the planner evaluates and which
+// raises an error naming the role and tenant context it sees.
+const PROBED = 'pprs_context_probed';
+const CONTEXT_PROBE = 'public.pprs_context_probe()';
+const FIXTURES = [LOOP_A, LOOP_B, PLAIN, NO_RIGHTS_LOOP, NO_RIGHTS_PLAIN, LOCKED, OWNED, PROBED];
+const qualify = (tables: string[]) => tables.map((t) => `public.${t}`);
+
+// Policies for a role other than the application role, which the sweep never
+// applies. An exact list: each entry reads no table, so it cannot recurse.
+// The catalog search function's owner reads the price table through this one
+// and applies the tenant predicate itself.
+const KNOWN_OTHER_ROLE_POLICIES = [
+  'public.td_synnex_price_availability td_synnex_pa_search_fn {breeze_search} USING (true)',
+];
 
 const COMMANDS = ['SELECT', 'INSERT', 'UPDATE', 'DELETE'] as const;
 const CONTEXTS = ['organization', 'system'] as const;
@@ -38,7 +62,7 @@ async function converge(tables: string, form: 'per_statement' | 'per_row'): Prom
   const client = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
   try {
     await client.unsafe(
-      `CALL public.breeze_policy_predicates_converge(${tables}, '${form}', interval '10 minutes')`,
+      `CALL public.breeze_policy_predicates_converge(${tables}, '${form}', interval '2 minutes')`,
     );
   } finally {
     await client.end();
@@ -74,7 +98,8 @@ async function deleteLedgerRowsExcept(client: Sql, keep: LedgerKey[]): Promise<n
 }
 
 async function dropFixtures(client: Sql): Promise<void> {
-  await client.unsafe(`DROP TABLE IF EXISTS ${FIXTURES.map((t) => `public.${t}`).join(', ')}`);
+  await client.unsafe(`DROP TABLE IF EXISTS ${qualify(FIXTURES).join(', ')}`);
+  await client.unsafe(`DROP FUNCTION IF EXISTS ${CONTEXT_PROBE}`);
   await client.begin(async (tx) => {
     await tx`SELECT set_config('breeze.scope', 'system', true)`;
     await tx`
@@ -83,6 +108,21 @@ async function dropFixtures(client: Sql): Promise<void> {
     `;
   });
 }
+
+// Every row whose error is not a missing privilege, as
+// "table command context sqlstate".
+const unexpectedErrorList = (rows: PlanSweepRow[]) =>
+  unexpectedPlanErrors(rows).map((r) => `${r.table} ${r.command} ${r.context} ${r.sqlstate}`);
+
+const unplannedList = (rows: PlanSweepRow[]) =>
+  rows.filter((r) => r.unplanned !== null).map((r) => `${r.table} ${r.command} ${r.context} ${r.unplanned}`);
+
+const outcome = (r: PlanSweepRow) => [r.table, r.command, r.context, r.sqlstate, r.unplanned];
+
+// One expected outcome per command and context for each table.
+const everyRow = (tables: string[], sqlstate: (table: string) => string | null, unplanned: string | null = null) =>
+  tables.flatMap((t) => COMMANDS.flatMap((command) => CONTEXTS.map((context) =>
+    [`public.${t}`, command, context, sqlstate(t), unplanned])));
 
 const seconds = (since: number) => Number(((performance.now() - since) / 1000).toFixed(1));
 
@@ -124,21 +164,132 @@ describe('plan-only sweep of every command on every table with row security', ()
         CREATE POLICY own_org ON public.${PLAIN} USING (public.breeze_has_org_access(org_id));
         GRANT SELECT, INSERT, UPDATE, DELETE ON public.${LOOP_A}, public.${LOOP_B}, public.${PLAIN} TO ${APP_ROLE};
       `);
-      await converge(`ARRAY[${FIXTURES.map((t) => `'public.${t}'::regclass`).join(', ')}]`, 'per_statement');
+      await converge(`ARRAY[${qualify([LOOP_A, LOOP_B, PLAIN]).map((t) => `'${t}'::regclass`).join(', ')}]`, 'per_statement');
       const converted = (await dependentRelations(owner, THREE_ARG)).map((r) => r.name);
-      expect(converted).toEqual(expect.arrayContaining(FIXTURES.map((t) => `public.${t}`)));
+      expect(converted).toEqual(expect.arrayContaining(qualify([LOOP_A, LOOP_B, PLAIN])));
 
-      const rows = await planOnlySweep(owner, { appRole: APP_ROLE, tables: FIXTURES.map((t) => `public.${t}`) });
+      const rows = await planOnlySweep(owner, { appRole: APP_ROLE, tables: qualify([LOOP_A, LOOP_B, PLAIN]) });
 
-      const outcome = (r: PlanSweepRow) => [r.table, r.command, r.context, r.sqlstate, r.unplanned];
-      const expected = [LOOP_A, LOOP_B, PLAIN].flatMap((t) => COMMANDS.flatMap((command) => CONTEXTS.map((context) =>
-        [`public.${t}`, command, context, t === PLAIN ? null : '42P17', null])));
+      const expected = everyRow([LOOP_A, LOOP_B, PLAIN], (t) => (t === PLAIN ? null : '42P17'));
       expect(rows.map(outcome).sort()).toEqual(expected.sort());
       expect(rows.filter((r) => r.sqlstate === '42P17').every((r) => /infinite recursion/.test(r.message ?? '')))
         .toBe(true);
     } finally {
       await dropFixtures(owner);
     }
+  });
+
+  it('reports a recursion, not the missing privilege, on a table the application role may not use', async () => {
+    try {
+      await owner.unsafe(`
+        CREATE TABLE public.${NO_RIGHTS_LOOP} (id integer, org_id uuid);
+        CREATE TABLE public.${NO_RIGHTS_PLAIN} (id integer, org_id uuid);
+        ALTER TABLE public.${NO_RIGHTS_LOOP} ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE public.${NO_RIGHTS_PLAIN} ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY reads_itself ON public.${NO_RIGHTS_LOOP}
+          USING (public.breeze_has_org_access(org_id) AND EXISTS (SELECT 1 FROM public.${NO_RIGHTS_LOOP}));
+        CREATE POLICY own_org ON public.${NO_RIGHTS_PLAIN} USING (public.breeze_has_org_access(org_id));
+        REVOKE ALL ON public.${NO_RIGHTS_LOOP}, public.${NO_RIGHTS_PLAIN} FROM PUBLIC, ${APP_ROLE};
+      `);
+      await converge(`ARRAY[${qualify([NO_RIGHTS_LOOP, NO_RIGHTS_PLAIN]).map((t) => `'${t}'::regclass`).join(', ')}]`, 'per_statement');
+      const converted = (await dependentRelations(owner, THREE_ARG)).map((r) => r.name);
+      expect(converted).toEqual(expect.arrayContaining(qualify([NO_RIGHTS_LOOP, NO_RIGHTS_PLAIN])));
+
+      const rows = await planOnlySweep(owner, { appRole: APP_ROLE, tables: qualify([NO_RIGHTS_LOOP, NO_RIGHTS_PLAIN]) });
+
+      const expected = everyRow([NO_RIGHTS_LOOP, NO_RIGHTS_PLAIN], (t) => (t === NO_RIGHTS_LOOP ? '42P17' : '42501'));
+      expect(rows.map(outcome).sort()).toEqual(expected.sort());
+    } finally {
+      await dropFixtures(owner);
+    }
+  });
+
+  it('a table another session holds is an error the whole-catalog check does not accept', async () => {
+    await owner.unsafe(`
+      CREATE TABLE public.${LOCKED} (id integer, org_id uuid);
+      ALTER TABLE public.${LOCKED} ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY own_org ON public.${LOCKED} USING (public.breeze_has_org_access(org_id));
+      GRANT SELECT, INSERT, UPDATE, DELETE ON public.${LOCKED} TO ${APP_ROLE};
+    `);
+    const holder = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+    const holding = holder.begin(async (tx) => {
+      await tx.unsafe(`LOCK TABLE ONLY public.${LOCKED} IN ACCESS EXCLUSIVE MODE`);
+      locked();
+      await released;
+    });
+    try {
+      await isLocked;
+      const rows = await planOnlySweep(owner, { appRole: APP_ROLE, tables: qualify([LOCKED]) });
+      expect(rows.map(outcome).sort()).toEqual(everyRow([LOCKED], () => '55P03').sort());
+      // The same rows in two sweeps are no regression; the check of the
+      // whole-catalog test lists them.
+      expect(planSweepRegressions(rows, rows)).toEqual([]);
+      expect(unexpectedErrorList(rows)).toHaveLength(COMMANDS.length * CONTEXTS.length);
+      expect(unexpectedErrorList(rows)).toContain(`public.${LOCKED} SELECT organization 55P03`);
+    } finally {
+      release();
+      await holding;
+      await holder.end();
+      await dropFixtures(owner);
+    }
+  }, 60_000);
+
+  it('marks a table the application role owns without forced row security, and plans it once forced', async () => {
+    try {
+      await owner.unsafe(`
+        CREATE TABLE public.${OWNED} (id integer, org_id uuid);
+        ALTER TABLE public.${OWNED} ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY own_org ON public.${OWNED} USING (public.breeze_has_org_access(org_id));
+        ALTER TABLE public.${OWNED} OWNER TO ${APP_ROLE};
+      `);
+      const unforced = await planOnlySweep(owner, { appRole: APP_ROLE, tables: qualify([OWNED]) });
+      expect(unforced.map(outcome).sort()).toEqual(everyRow([OWNED], () => null, 'owner_without_force').sort());
+
+      await owner.unsafe(`ALTER TABLE public.${OWNED} FORCE ROW LEVEL SECURITY`);
+      const forced = await planOnlySweep(owner, { appRole: APP_ROLE, tables: qualify([OWNED]) });
+      expect(forced.map(outcome).sort()).toEqual(everyRow([OWNED], () => null).sort());
+    } finally {
+      await dropFixtures(owner);
+    }
+  });
+
+  it('plans each row as the application role under the tenant context the row names', async () => {
+    try {
+      // IMMUTABLE with no argument, so the planner evaluates it while it
+      // plans; it never returns.
+      await owner.unsafe(`
+        CREATE FUNCTION ${CONTEXT_PROBE} RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $fn$
+        BEGIN
+          RAISE EXCEPTION USING ERRCODE = 'PPX01', MESSAGE = format('role=%s scope=%s orgs=%s',
+            current_user, current_setting('breeze.scope', true), current_setting('breeze.accessible_org_ids', true));
+        END
+        $fn$;
+        CREATE TABLE public.${PROBED} (id integer, org_id uuid);
+        ALTER TABLE public.${PROBED} ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY probe ON public.${PROBED} USING (${CONTEXT_PROBE});
+        GRANT SELECT, INSERT, UPDATE, DELETE ON public.${PROBED} TO ${APP_ROLE};
+      `);
+      const rows = await planOnlySweep(owner, { appRole: APP_ROLE, tables: qualify([PROBED]) });
+      const seen = rows.map((r) => [r.command, r.context, r.sqlstate, r.message]);
+      const expected = COMMANDS.flatMap((command) => [
+        [command, 'organization', 'PPX01', `role=${APP_ROLE} scope=organization orgs=${PLAN_SWEEP_ORG_ID}`],
+        [command, 'system', 'PPX01', `role=${APP_ROLE} scope=system orgs=*`],
+      ]);
+      expect(seen).toEqual(expected);
+    } finally {
+      await dropFixtures(owner);
+    }
+  });
+
+  it('refuses a role that row security does not apply to', async () => {
+    const [me] = await owner<{ name: string }[]>`SELECT current_user AS name`;
+    const refusal = planOnlySweep(owner, { appRole: me!.name, tables: ['public.devices'] });
+    await expect(refusal).rejects.toBeInstanceOf(PolicyPredicateCheckError);
+    await expect(refusal).rejects.toThrow(/row security does not apply/);
   });
 
   it('no command on any protected table fails to plan after conversion that planned before', async ({ task }) => {
@@ -183,6 +334,26 @@ describe('plan-only sweep of every command on every table with row security', ()
       const after = await planOnlySweep(owner, { appRole: APP_ROLE });
       timings.sweepAfter = seconds(started);
 
+      // Every table with row security is in schema public, and every policy
+      // applies to the application role (directly or through PUBLIC), so
+      // the sweep plans what that role sees.
+      const elsewhere = await owner<{ relation: string }[]>`
+        SELECT format('%I.%I', n.nspname, c.relname) AS relation
+          FROM pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.relrowsecurity AND n.nspname <> 'public'
+         ORDER BY 1
+      `;
+      const otherRoles = await owner<{ policy: string }[]>`
+        SELECT format('%I.%I %I %s USING (%s)', n.nspname, c.relname, p.polname, p.polroles::regrole[]::text,
+                      coalesce(pg_get_expr(p.polqual, p.polrelid), '')) AS policy
+          FROM pg_catalog.pg_policy p
+          JOIN pg_catalog.pg_class c ON c.oid = p.polrelid
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE NOT (p.polroles = ARRAY[0]::oid[] OR p.polroles = ARRAY[${APP_ROLE}::regrole::oid])
+         ORDER BY 1
+      `;
+
       const regressions = planSweepRegressions(before, after);
       const recursion = after.filter((r) => r.sqlstate === '42P17')
         .map((r) => ({ table: r.table, command: r.command, context: r.context, message: r.message }));
@@ -204,6 +375,15 @@ describe('plan-only sweep of every command on every table with row security', ()
       expect(notConverted).toEqual([]);
       expect(converted.length).toBeGreaterThan(500);
       expect(tally(before).planned).toBeGreaterThan(expectedTables * 4);
+      expect(elsewhere.map((r) => r.relation)).toEqual([]);
+      expect(otherRoles.map((r) => r.policy)).toEqual(KNOWN_OTHER_ROLE_POLICIES);
+      // Every row reached the policy rewrite: none was left unplanned, and
+      // the only error either sweep accepts is a missing privilege (raised
+      // after the policies are applied).
+      expect(unplannedList(before)).toEqual([]);
+      expect(unplannedList(after)).toEqual([]);
+      expect(unexpectedErrorList(before)).toEqual([]);
+      expect(unexpectedErrorList(after)).toEqual([]);
 
       expect(regressions).toEqual([]);
       expect(recursion).toEqual([]);

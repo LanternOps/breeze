@@ -19,15 +19,19 @@
  * sets them: one organization (not system scope), and system scope. The
  * organization need not exist: planning reads no row.
  *
- * A command for which no statement can be formed is recorded with the
- * unplanned marker and a null SQLSTATE, and nothing is planned for it:
- * 'no_updatable_column' for UPDATE on a relation whose columns are all
- * generated (or identity GENERATED ALWAYS, which cannot be set to itself),
- * and 'not_a_table' for every command on a relation that is neither a table
- * nor a partitioned table.
+ * A command that is not planned is recorded with the unplanned marker and a
+ * null SQLSTATE: 'no_updatable_column' for UPDATE on a relation whose columns
+ * are all generated (or identity GENERATED ALWAYS, which cannot be set to
+ * itself), 'not_a_table' for every command on a relation that is neither a
+ * table nor a partitioned table, and 'owner_without_force' for every command
+ * on a relation the application role owns (or has the rights of its owner
+ * through membership) without FORCE ROW LEVEL SECURITY, where its policies
+ * would not apply. unexpectedPlanErrors lists the rows whose error is
+ * anything but a missing privilege.
  *
  * Needs a connection that may SET ROLE to the application role (its owner or
- * a superuser). It takes only the locks EXPLAIN takes, each for one short
+ * a superuser). A role that is a superuser or has BYPASSRLS is refused: row
+ * security never applies to it. It takes only the locks EXPLAIN takes, each for one short
  * transaction.
  */
 import type postgres from 'postgres';
@@ -40,7 +44,7 @@ import {
 
 export type PlanCommand = 'SELECT' | 'INSERT' | 'UPDATE' | 'DELETE';
 export type PlanContext = 'organization' | 'system';
-export type PlanUnplanned = 'no_updatable_column' | 'not_a_table';
+export type PlanUnplanned = 'no_updatable_column' | 'not_a_table' | 'owner_without_force';
 
 export interface PlanSweepRow {
   table: string;
@@ -70,15 +74,15 @@ export interface PlanSweepRegression {
 const COMMANDS: PlanCommand[] = ['SELECT', 'INSERT', 'UPDATE', 'DELETE'];
 const ALL_CONTEXTS: PlanContext[] = ['organization', 'system'];
 
-// The organization the organization context grants.
-const CONTEXT_ORG_ID = '00000000-0000-4000-8000-000000000001';
+/** The organization the organization context grants. */
+export const PLAN_SWEEP_ORG_ID = '00000000-0000-4000-8000-000000000001';
 
 // The tenant settings a request transaction sets, per context.
 const CONTEXT_SETTINGS: Record<PlanContext, Array<[string, string]>> = {
   organization: [
     ['breeze.scope', 'organization'],
-    ['breeze.org_id', CONTEXT_ORG_ID],
-    ['breeze.accessible_org_ids', CONTEXT_ORG_ID],
+    ['breeze.org_id', PLAN_SWEEP_ORG_ID],
+    ['breeze.accessible_org_ids', PLAN_SWEEP_ORG_ID],
     ['breeze.accessible_partner_ids', ''],
     ['breeze.user_id', ''],
     ['breeze.current_partner_id', ''],
@@ -95,8 +99,8 @@ const CONTEXT_SETTINGS: Record<PlanContext, Array<[string, string]>> = {
   ],
 };
 
-// Set in every transaction, so a table another session holds or a slow plan
-// is recorded (55P03, 57014) instead of holding up the sweep.
+// Set in every transaction, so a table another session holds or a plan that
+// does not finish is recorded (55P03, 57014) instead of holding up the sweep.
 const TRANSACTION_SETTINGS: Array<[string, string]> = [
   ['lock_timeout', '1s'],
   ['statement_timeout', '5s'],
@@ -113,9 +117,12 @@ interface Target {
   kind: string;
   // quote_ident of the first column UPDATE can set to itself, or null.
   column: string | null;
+  // The application role has its owner's rights and row security is not
+  // forced, so the role's statements bypass the policies.
+  bypassed: boolean;
 }
 
-async function listTargets(sql: postgres.Sql, tables: string[] | undefined): Promise<Target[]> {
+async function listTargets(sql: postgres.Sql, appRole: string, tables: string[] | undefined): Promise<Target[]> {
   const requested = new Map<number, string>();
   if (tables !== undefined) {
     for (const name of tables) {
@@ -134,7 +141,8 @@ async function listTargets(sql: postgres.Sql, tables: string[] | undefined): Pro
              WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
                AND a.attgenerated = '' AND a.attidentity <> 'a'
              ORDER BY a.attnum
-             LIMIT 1) AS column
+             LIMIT 1) AS column,
+           (pg_catalog.pg_has_role(${appRole}, c.relowner, 'USAGE') AND NOT c.relforcerowsecurity) AS bypassed
       FROM pg_catalog.pg_class c
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'public'
@@ -153,6 +161,7 @@ async function listTargets(sql: postgres.Sql, tables: string[] | undefined): Pro
 
 function statementFor(target: Target, command: PlanCommand): string | PlanUnplanned {
   if (target.kind !== 'r' && target.kind !== 'p') return 'not_a_table';
+  if (target.bypassed) return 'owner_without_force';
   switch (command) {
     case 'SELECT':
       return `EXPLAIN (COSTS OFF) SELECT 1 FROM ${target.name}`;
@@ -176,7 +185,7 @@ async function planOne(
 ): Promise<PlanSweepRow> {
   const row: PlanSweepRow = { table: target.name, command, context, sqlstate: null, unplanned: null, message: null };
   const statement = statementFor(target, command);
-  if (statement === 'no_updatable_column' || statement === 'not_a_table') {
+  if (statement === 'no_updatable_column' || statement === 'not_a_table' || statement === 'owner_without_force') {
     row.unplanned = statement;
     return row;
   }
@@ -214,12 +223,17 @@ export async function planOnlySweep(
   const contexts = opts.contexts ?? ALL_CONTEXTS;
   if (contexts.length === 0) throw new PolicyPredicateCheckError('no tenant context to plan under');
 
-  const [role] = await sql<{ found: boolean }[]>`SELECT pg_catalog.to_regrole(${opts.appRole}) IS NOT NULL AS found`;
-  if (!role?.found) throw new PolicyPredicateCheckError(`no role named ${JSON.stringify(opts.appRole)}`);
+  const [role] = await sql<{ exempt: boolean }[]>`
+    SELECT r.rolsuper OR r.rolbypassrls AS exempt FROM pg_catalog.pg_roles r WHERE r.rolname = ${opts.appRole}
+  `;
+  if (role === undefined) throw new PolicyPredicateCheckError(`no role named ${JSON.stringify(opts.appRole)}`);
+  if (role.exempt) {
+    throw new PolicyPredicateCheckError(`row security does not apply to ${opts.appRole} (superuser or BYPASSRLS)`);
+  }
   const quotedRole = `"${opts.appRole}"`;
 
   const rows: PlanSweepRow[] = [];
-  for (const target of await listTargets(sql, opts.tables)) {
+  for (const target of await listTargets(sql, opts.appRole, opts.tables)) {
     for (const command of COMMANDS) {
       for (const context of contexts) {
         rows.push(await planOne(sql, quotedRole, target, command, context));
@@ -227,6 +241,16 @@ export async function planOnlySweep(
     }
   }
   return rows;
+}
+
+/**
+ * Rows whose planning raised an error other than 42501 (no privilege, raised
+ * only after the policies are applied). Any other error, such as a lock
+ * timeout or a parse error, can stop planning before the policies are
+ * applied, so the row says nothing about them, even when both sweeps agree.
+ */
+export function unexpectedPlanErrors(rows: PlanSweepRow[]): PlanSweepRow[] {
+  return rows.filter((r) => r.sqlstate !== null && r.sqlstate !== '42501');
 }
 
 function outcome(row: PlanSweepRow | undefined): string {

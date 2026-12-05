@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import type postgres from 'postgres';
-import { planOnlySweep, planSweepRegressions, type PlanSweepRow } from './policyPredicatePlanSweep';
+import {
+  planOnlySweep,
+  planSweepRegressions,
+  unexpectedPlanErrors,
+  type PlanSweepRow,
+} from './policyPredicatePlanSweep';
 import { PolicyPredicateCheckError } from './policyPredicateChecks';
 
 function row(over: Partial<PlanSweepRow> = {}): PlanSweepRow {
@@ -54,6 +59,23 @@ describe('planSweepRegressions', () => {
       { table: 'public.t', command: 'UPDATE', context: 'organization', before: 'unplanned: no_updatable_column', after: 'planned' },
       { table: 'public.u', command: 'SELECT', context: 'organization', before: 'absent', after: 'planned' },
     ]);
+  });
+});
+
+describe('unexpectedPlanErrors', () => {
+  it('passes rows that planned, rows without privilege and unplanned rows', () => {
+    expect(unexpectedPlanErrors([
+      row(),
+      row({ command: 'INSERT', sqlstate: '42501', message: 'permission denied' }),
+      row({ command: 'UPDATE', unplanned: 'no_updatable_column' }),
+    ])).toEqual([]);
+  });
+
+  it('lists every other SQLSTATE, whatever the other sweep holds', () => {
+    const locked = row({ sqlstate: '55P03', message: 'lock timeout' });
+    const recursion = row({ table: 'public.u', context: 'system', sqlstate: '42P17', message: 'infinite recursion' });
+    expect(unexpectedPlanErrors([row({ command: 'DELETE', sqlstate: '42501' }), locked, recursion]))
+      .toEqual([locked, recursion]);
   });
 });
 
