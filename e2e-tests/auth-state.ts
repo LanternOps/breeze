@@ -205,7 +205,7 @@ export async function loginAndSaveState(browser: Browser, baseURL: string, state
 
     const remedy =
       'Set MFA_FORCE_FOR_PARTNER_ADMIN=false in the stack env and restart the api container ' +
-      '(`pnpm wt-stack up` pins this for you — a stack brought up any other way does not), ' +
+      '(`pnpm wt-stack up` and docker-compose.override.yml.dev pin this for you; other stacks do not), ' +
       'or enrol TOTP for that account once. ' +
       'See e2e-tests/README.md ("Seeded admin and forced MFA").';
 

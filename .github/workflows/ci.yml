@@ -4614,6 +4614,41 @@ jobs:
             exit 1
           fi
 
+      - name: Assert first-boot partner requires MFA, then relax it for this stack
+        run: |
+          # This stack boots with NODE_ENV=production, so the first-boot seed
+          # gives the Default Partner the standard new-partner defaults:
+          # Require MFA is on, like every other new partner. Assert that, then
+          # turn it off on THIS disposable stack only. The sweep below tests
+          # endpoint reachability, not enrolment, and settings-driven Require
+          # MFA is enforced regardless of MFA_FORCE_FOR_PARTNER_ADMIN; the
+          # enrolment path is covered by the real-Postgres suites. `partners`
+          # is under forced RLS, so the session elects system scope first
+          # (apps/api/migrations/README.md). The MFA policy reads partner
+          # settings straight from the row (services/mfaPolicy.ts), so there is
+          # no cache to clear before the login below.
+          partner_sql() {
+            docker compose -f docker-compose.yml -f docker-compose.override.yml.ci \
+              exec -T postgres psql -v ON_ERROR_STOP=1 -U breeze -d breeze -qtA <<SQL
+          \o /dev/null
+          SELECT set_config('breeze.scope', 'system', false);
+          \o
+          $1
+          SQL
+          }
+          STORED=$(partner_sql "SELECT settings -> 'security' ->> 'requireMfa' FROM partners WHERE slug = 'default-partner';")
+          echo "default-partner security.requireMfa after first boot: '${STORED}'"
+          if [ "${STORED}" != "true" ]; then
+            echo "ERROR: fresh-stack seed stored security.requireMfa='${STORED}' on default-partner (expected 'true')"
+            exit 1
+          fi
+          RELAXED=$(partner_sql "UPDATE partners SET settings = jsonb_set(settings, '{security,requireMfa}', 'false'::jsonb) WHERE slug = 'default-partner' RETURNING settings -> 'security' ->> 'requireMfa';")
+          if [ "${RELAXED}" != "false" ]; then
+            echo "ERROR: relaxing Require MFA on default-partner returned '${RELAXED}' (expected 'false')"
+            exit 1
+          fi
+          echo "Require MFA relaxed on this disposable stack."
+
       - name: Login and export token
         id: login
         run: |
@@ -4645,12 +4680,13 @@ jobs:
           # RMM-QA-164 (D6): the behavioural mfaEnrollmentRequired assertion
           # below only discriminates a compose-wiring regression when the
           # container's resolved value actually differs from the code
-          # default. mfaForcePartnerAdmin() now defaults to false (#4491),
-          # matching this stack's .env, so an UNMAPPED variable would produce
-          # the identical container-resolved value and this assertion would
-          # pass on a broken mapping too. Read the container's own env
-          # directly first so a dropped mapping is still caught regardless of
-          # which way the code default points.
+          # default AND that default would change the login verdict.
+          # mfaForcePartnerAdmin() defaults to true, but a fresh bootstrap
+          # admin with no factor is inside its enrolment grace window, so an
+          # UNMAPPED variable would still log in with
+          # mfaEnrollmentRequired=false and this assertion would pass on a
+          # broken mapping too. Read the container's own env directly first so
+          # a dropped mapping is still caught regardless of the default.
           RESOLVED=$(docker compose -f docker-compose.yml -f docker-compose.override.yml.ci \
             exec -T api printenv MFA_FORCE_FOR_PARTNER_ADMIN || true)
           echo "api container MFA_FORCE_FOR_PARTNER_ADMIN='${RESOLVED}' (expected 'false': set in .env)"

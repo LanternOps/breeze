@@ -66,7 +66,7 @@ TUNNEL_PORT="${GUIDED_SMOKE_TUNNEL_PORT:-8443}"
 # throwaway local registry, pushes the three built images to it, and hands
 # the installer the registry's own manifest digest for each — the same shape
 # of reference a real GHCR-published image would get.
-# Not "breeze-*": step [11] asserts no breeze-* container survives `systemctl stop`, and this
+# Not "breeze-*": the reboot-path step asserts no breeze-* container survives `systemctl stop`, and this
 # registry is smoke scaffolding, not part of the installed stack.
 SMOKE_REGISTRY_NAME="guided-smoke-registry"
 SMOKE_REGISTRY_HOST="127.0.0.1:5000"
@@ -364,6 +364,8 @@ sed -i \
 # This smoke covers installer/reboot, session cookies and partner trust, not
 # enrollment. Persist the documented role-only valve through the systemd reboot;
 # the stored role flag and default forced-MFA behavior are tested separately.
+# The valve does not cover the first partner's own Require MFA setting, which
+# a production first boot now seeds on; see the step before the first login.
 printf '\nMFA_FORCE_FOR_PARTNER_ADMIN=false\n' >> "${WORK_DIR}/.env"
 echo "  OK  staged"
 
@@ -452,6 +454,34 @@ for pair_file in release-artifact-manifest.json release-artifact-manifest.json.e
     || fail "${WORK_DIR}/release-manifest/${pair_file} is missing or differs from the verified ${pair_file}"
 done
 echo "  OK  the verified pair is kept in ${WORK_DIR}/release-manifest and mounted at /data/binaries"
+
+step "Assert the first-boot partner requires MFA, then relax it for this disposable stack"
+# A production first boot seeds the Default Partner with the standard
+# new-partner defaults, so Require MFA is on, like every other new partner.
+# Assert that, then turn it off on THIS throwaway stack only: the steps below
+# test installer reachability, cookies and the reboot path, not enrolment, and
+# settings-driven Require MFA is enforced regardless of
+# MFA_FORCE_FOR_PARTNER_ADMIN. The enrolment path is covered by the API's
+# real-Postgres suites. `partners` is under forced RLS, so the session elects
+# system scope first (apps/api/migrations/README.md); the MFA policy reads
+# partner settings straight from the row, so no cache needs clearing.
+partner_sql() {
+  docker exec -i breeze-postgres psql -v ON_ERROR_STOP=1 -U breeze -d breeze -qtA <<SQL
+\o /dev/null
+SELECT set_config('breeze.scope', 'system', false);
+\o
+$1
+SQL
+}
+stored_require_mfa="$(partner_sql "SELECT settings -> 'security' ->> 'requireMfa' FROM partners WHERE slug = 'default-partner';")" \
+  || fail "could not read the default-partner settings"
+[[ "${stored_require_mfa}" == "true" ]] \
+  || fail "fresh-stack seed stored security.requireMfa='${stored_require_mfa}' on default-partner (expected 'true')"
+echo "  OK  default-partner stores security.requireMfa=true"
+relaxed="$(partner_sql "UPDATE partners SET settings = jsonb_set(settings, '{security,requireMfa}', 'false'::jsonb) WHERE slug = 'default-partner' RETURNING settings -> 'security' ->> 'requireMfa';")" \
+  || fail "could not relax Require MFA on default-partner"
+[[ "${relaxed}" == "false" ]] || fail "relaxing Require MFA on default-partner returned '${relaxed}' (expected 'false')"
+echo "  OK  Require MFA relaxed on this disposable stack"
 
 step "Bootstrap admin login at the configured origin (${BASE})"
 jar_direct="$(mktemp)"
