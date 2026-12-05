@@ -479,6 +479,23 @@ describe('aiToolsHyperv handlers', () => {
       expect(sent).not.toHaveProperty('allowCrashConsistent');
     });
 
+    it('trigger_hyperv_backup sends the export method for an org outside the canary list', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'canary');
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', '99999999-9999-4999-8999-999999999999');
+      prepareHandlerMocks('trigger_hyperv_backup');
+      resolveBackupConfigForDeviceMock.mockResolvedValue({
+        configId: CONFIG_ID,
+        featureLinkId: '55555555-5555-4555-8555-555555555555',
+        settings: { featureLinkId: '55555555-5555-4555-8555-555555555555', backupProfileId: 'profile-1', targets: {} },
+        selectionSpecs: [{ backupMode: 'hyperv', targets: { method: 'checkpoint', crashConsistentFallback: true } }],
+      });
+      await toolMap.get('trigger_hyperv_backup')!.handler({ vmId: VM_ID }, makeAuth());
+      const sent = vi.mocked(aiQueueCommandForExecution).mock.lastCall?.[4];
+      expect(sent).toMatchObject({ jobId: 'backup-job-1' });
+      expect(sent).not.toHaveProperty('backupMethod');
+      expect(sent).not.toHaveProperty('allowCrashConsistent');
+    });
+
     it('trigger_hyperv_backup ignores a method in the tool input', async () => {
       vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
       prepareHandlerMocks('trigger_hyperv_backup');

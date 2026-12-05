@@ -753,6 +753,20 @@ describe('hyperv routes', () => {
       expect(insertMock).not.toHaveBeenCalled();
     });
 
+    it('sends the export method for a checkpoint policy or profile in an org outside the canary list', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'canary');
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', '11111111-1111-4111-8111-111111111111');
+      withCustomLinkTargets({ method: 'checkpoint', crashConsistentFallback: true });
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'x' });
+      await postBackup();
+      expect(executeCommandMock.mock.lastCall?.[2]).not.toHaveProperty('backupMethod');
+      withProfileHypervSelection({ method: 'checkpoint', crashConsistentFallback: true });
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'x' });
+      await postBackup();
+      expect(executeCommandMock.mock.lastCall?.[2]).not.toHaveProperty('backupMethod');
+      expect(executeCommandMock.mock.lastCall?.[2]).not.toHaveProperty('allowCrashConsistent');
+    });
+
     it('answers 409 hyperv_checkpoint_disabled for an org outside the canary list', async () => {
       vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'canary');
       vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', '11111111-1111-4111-8111-111111111111');
