@@ -593,6 +593,10 @@ export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
   // The default per-statement limit applies on both branches: the
   // request-long transaction below, and every context the self-managed tool
   // call opens for itself (requestStatementBudget.ts).
+  // Captured here: TypeScript drops the narrowing of `payload` (a `let`)
+  // inside the closure below.
+  const tokenUserId = payload.sub;
+  const tokenPartnerId = payload.partner_id;
   await runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), async () => {
     if (c.get(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY) === true) {
       await next();
@@ -612,7 +616,7 @@ export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
             // rows — leaking sibling-org data to a single-org caller. [] confines
             // the token to its own org axis.
             accessiblePartnerIds: [],
-            userId: payload.sub,
+            userId: tokenUserId,
             // Own partner — enables read-only visibility of the partner's
             // partner-wide rows on every table carrying a
             // `breeze_current_partner_id()` RLS SELECT branch: the CATALOG tables
@@ -622,7 +626,7 @@ export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
             // narrower than the partner-axis capability above: currentPartnerId
             // grants READS only — every WRITE still goes through
             // breeze_has_partner_access, which an org token never holds.
-            currentPartnerId: payload.partner_id,
+            currentPartnerId: tokenPartnerId,
           }
         : {
             scope: 'partner',
@@ -633,10 +637,10 @@ export async function bearerTokenAuthMiddleware(c: Context, next: Next) {
             accessibleOrgIds: partnerAccessibleOrgIds ?? [],
             // Partner axis only while the user is still a partner member —
             // a removed member gets neither axis, matching the empty org list.
-            accessiblePartnerIds: partnerAccess?.isMember ? [payload.partner_id] : [],
-            userId: payload.sub,
+            accessiblePartnerIds: partnerAccess?.isMember ? [tokenPartnerId] : [],
+            userId: tokenUserId,
             // Own partner — read-visibility of partner-wide catalog rows.
-            currentPartnerId: payload.partner_id,
+            currentPartnerId: tokenPartnerId,
           },
       async () => {
         await next();
