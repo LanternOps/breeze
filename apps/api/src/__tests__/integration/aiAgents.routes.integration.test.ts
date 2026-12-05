@@ -464,6 +464,15 @@ describe('/api/v1/ai/agents', () => {
     const orgListed = await orgAdmin.get('/api/v1/ai/agents');
     const orgRows = (await orgListed.json() as { data: Array<{ id: string; ungrantedOperationCount: number | null }> }).data;
     expect(orgRows.find((r) => r.id === overrideId)?.ungrantedOperationCount).toBe(1);
+
+    // A disabled baseline is no ceiling: with no live baseline for its
+    // (partner, kind), the org row's count is null (not computed), never a
+    // count against the disabled row or the whole catalog.
+    const disabled = await partnerAdmin.delete(`/api/v1/ai/agents/${baselineId}`);
+    expect(disabled.status).toBe(200);
+    const afterDisable = await partnerAdmin.get('/api/v1/ai/agents');
+    const afterRows = (await afterDisable.json() as { data: Array<{ id: string; ungrantedOperationCount: number | null }> }).data;
+    expect(afterRows.find((r) => r.id === overrideId)?.ungrantedOperationCount).toBeNull();
   });
 
   it('answers 404 (never 500) for a non-uuid path id', async () => {

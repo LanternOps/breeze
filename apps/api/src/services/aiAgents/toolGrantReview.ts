@@ -9,8 +9,8 @@
  *
  * The ceiling of an organization row is ITS OWN partner's live baseline for
  * its kind — never the caller's partner (planning decision 8): a system caller
- * has no partner of its own, and a partner caller lists only its own rows
- * anyway, so keying on the row is the only answer that is right for both.
+ * has no partner of its own, and an organization row's partner is not always
+ * the caller's, so keying on the row is the only answer that is right for all.
  * Partner rows have no ceiling.
  *
  * Display only. Nothing here grants anything or is read by the guardrail,

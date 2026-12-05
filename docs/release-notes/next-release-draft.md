@@ -58,7 +58,7 @@ Lab checks owed before the next tag:
 
 - **API clients: AI agents gain `toolCapabilitiesChosen`** (#13236 W02; `string[]`, capability ids) on every agent response, and list rows gain `ungrantedOperationCount` (`number | null`). `POST /ai/agents` and `PATCH /ai/agents/:id` accept an optional `toolCapabilitiesChosen`; an id that is not a capability answers `400 unknown_tool_capability`. A client that never sends it is unaffected: create stores `[]` and update leaves the stored value alone. It records which capabilities the operator chose in full, so Settings → AI Agents can show "N ungranted operations to review" when such a capability has operations the agent does not hold. It grants nothing and has no effect on what an agent may do; `toolAllowlist` is still the agent's grant. Research and troubleshoot agent edits refuse the field like any other non-editable field.
 
-- **Self-hosters: one migration adds `ai_agents.tool_capabilities_chosen`** (#13236 W02) with a constant default (no table rewrite on supported Postgres versions). The column is excluded from tenant data exports. If you roll the API back after this migration, keep the `tool_capabilities_chosen` entry in the tenant export policy registry, or tenant export refuses to run.
+- **Self-hosters: one migration adds `ai_agents.tool_capabilities_chosen`** (#13236 W02) with a constant default (no table rewrite on supported Postgres versions). The column is excluded from tenant data exports. If you roll the API back to an earlier release after this migration, the column stays, and tenant export on that earlier build refuses to run because the column is not classified there; stay on this release or later if you rely on tenant export.
 
 ## Features / API
 

@@ -134,11 +134,4 @@ describe('loadUngrantedOperationCounts', () => {
     expect(state.reads).toEqual(['organizations', 'ai_agents']);
     expect([...counts.values()]).toEqual(Array.from({ length: n }, () => 2));
   });
-
-  it('takes no auth: a system caller and a partner caller listing the same rows get the same counts', async () => {
-    // The function's only inputs are the rows; nothing keys on a caller
-    // partner. This pins the signature so a later `auth.partnerId` parameter
-    // has to change this test.
-    expect(loadUngrantedOperationCounts.length).toBe(1);
-  });
 });

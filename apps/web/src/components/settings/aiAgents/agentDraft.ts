@@ -234,7 +234,7 @@ export function draftFrom(
 }
 
 /**
- * #13236 W2 (option b, decided 2026-12-04): the value a save sends as
+ * #13236 W2: the value a save sends as
  * `toolCapabilitiesChosen` — the draft's live chosen set, which changes only
  * when the operator acts on a capability in the picker, so an unrelated save
  * sends the stored list unchanged. Sent only when the picker could judge it:

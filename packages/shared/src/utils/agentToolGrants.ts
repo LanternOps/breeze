@@ -1,7 +1,7 @@
 /**
  * Agent tool grants (#13236 W2) — the picker's selection rules, shared by the
  * web capability picker (`apps/web/src/components/settings/aiAgents/capabilityModel.ts`
- * re-exports them unchanged) and the API agents list
+ * re-exports the four selection helpers unchanged) and the API agents list
  * (`apps/api/src/services/aiAgents/toolGrantReview.ts`), so the drawer's
  * "N ungranted operations to review" row and the list badge are computed by
  * one implementation.
