@@ -169,9 +169,9 @@ func TestAptScanRefreshFreshness(t *testing.T) {
 		wantRefresh bool
 	}{
 		{"never refreshed", nil, true},
-		{"refreshed recently", ptrTime(aptTestNow.Add(-10 * time.Minute)), false},
-		{"refreshed too long ago", ptrTime(aptTestNow.Add(-aptIndexMaxAge - time.Minute)), true},
-		{"refresh time in the future", ptrTime(aptTestNow.Add(time.Hour)), true},
+		{"refreshed recently", new(aptTestNow.Add(-10 * time.Minute)), false},
+		{"refreshed too long ago", new(aptTestNow.Add(-aptIndexMaxAge - time.Minute)), true},
+		{"refresh time in the future", new(aptTestNow.Add(time.Hour)), true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -190,7 +190,7 @@ func TestAptScanRefreshFreshness(t *testing.T) {
 func TestAptScanReusesOwnRecentRefresh(t *testing.T) {
 	f := &fakeApt{responses: map[string]fakeAptResponse{"list": {out: []byte(aptUpgradableOutput)}}}
 	a := newTestApt(f, nil)
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if _, err := a.Scan(); err != nil {
 			t.Fatalf("Scan() #%d error = %v", i, err)
 		}
@@ -297,11 +297,9 @@ func TestParseAptUpgradable(t *testing.T) {
 	}
 }
 
-func ptrTime(t time.Time) *time.Time { return &t }
-
 func TestAptUpdateErrorKeepsTheReasonFromTheTail(t *testing.T) {
 	var b strings.Builder
-	for i := 0; i < 2000; i++ {
+	for i := range 2000 {
 		fmt.Fprintf(&b, "Hit:%d http://archive.example.invalid/repo%d jammy InRelease\n", i, i)
 	}
 	b.WriteString("E: Could not get lock /var/lib/apt/lists/lock. It is held by process 4242 (apt-get)\n")
