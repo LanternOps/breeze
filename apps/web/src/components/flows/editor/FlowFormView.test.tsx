@@ -113,6 +113,11 @@ describe('FlowFormView', () => {
     errSpy.mockRestore();
   });
 
+  it('requests the script list with built-in scripts included', async () => {
+    render(<Harness initial={base} onValues={() => {}} />);
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => /^\/scripts\?.*includeSystem=true/.test(u))).toBe(true));
+  });
+
   it('read-only renders every field disabled', () => {
     render(<FlowFormView values={{ ...base, name: 'x' }} onChange={vi.fn()} partnerWide={false} issues={[]} readOnly />);
     expect(screen.getByTestId('flow-form-name')).toBeDisabled();

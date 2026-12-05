@@ -182,6 +182,19 @@ describe('FlowStepList names instead of ids', () => {
     expect(screen.getByTitle(SCRIPT_ID)).toBeTruthy();
   });
 
+  it('resolves a built-in script name by asking for system scripts', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) =>
+      url.startsWith('/scripts') && url.includes('includeSystem=true') ? json({ data: [{ id: SCRIPT_ID, name: 'Flush DNS Cache' }] }) : json({ data: [] }),
+    );
+    render(
+      <FlowStepList
+        steps={[step('run', 'run_script_on_targets', { scriptId: SCRIPT_ID, target: { type: 'all' } })]}
+        summaries={[summary('run', 'run_script_on_targets', 3)]}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Flush DNS Cache'));
+  });
+
   it('shows the channel name, keeping the id on hover', async () => {
     lists();
     render(
