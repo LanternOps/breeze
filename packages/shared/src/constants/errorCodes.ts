@@ -55,6 +55,9 @@ export const ERROR_CODES = {
   // reference it than one save re-evaluates.
   GROUP_REFERENCE_EVALUATION_FAILED: 'GROUP_REFERENCE_EVALUATION_FAILED',
   GROUP_REFERENCE_LIMIT: 'GROUP_REFERENCE_LIMIT',
+  // A device group save ran into a concurrent membership change; nothing was
+  // saved, and the same save may be sent again.
+  GROUP_SAVE_RETRY: 'GROUP_SAVE_RETRY',
   // Deployment drafts store `targetConfig.deviceIds` verbatim; ids the
   // organization does not own are rejected at create/update time instead of
   // being silently dropped when the deployment is initialized.

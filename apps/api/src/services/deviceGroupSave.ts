@@ -32,11 +32,14 @@
  *
  * Locks (READ COMMITTED, the request transaction's level): before the first
  * write, the saved group's row and every referencing group's row are locked
- * FOR UPDATE in id order, and stale field lists on the referencing groups are
- * brought up to date while those locks are held. Membership writers then take
- * the org's export lock, then membership rows. Two saves that share a
+ * FOR NO KEY UPDATE in id order, and stale field lists on the referencing
+ * groups are brought up to date while those locks are held. Membership writers
+ * then take the org's export lock, then membership rows. Two saves that share a
  * referencing group therefore queue on its row instead of each holding a lock
- * the other needs.
+ * the other needs, and a membership writer that already holds the export lock
+ * can still insert into a locked group (its foreign key check needs only a
+ * key-share lock). A save that still loses a lock race answers 409
+ * GROUP_SAVE_RETRY with nothing written.
  *
  * A partner-owned group is evaluated after commit, per organization; its
  * stored field list keeps the fields of every rule its members may still come
@@ -71,6 +74,7 @@ import { parseGroupFilterShape } from './deviceGroupFilterShape';
 import { requestPartnerGroupEvaluationAfterCommit } from '../jobs/partnerGroupEvaluationJobs';
 import { schedulePeripheralPolicyDevice } from '../jobs/peripheralJobs';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from './partnerWideAccess';
+import { pgErrorCode } from '../utils/pgErrors';
 import type { AuthContext } from '../middleware/auth';
 
 export type DeviceGroupRow = typeof deviceGroups.$inferSelect;
@@ -369,6 +373,9 @@ class ReferenceLimitError extends Error {
   }
 }
 
+/** 40P01 deadlock_detected, 40001 serialization_failure. */
+const LOCK_RACE_SQLSTATES: ReadonlySet<string> = new Set(['40P01', '40001']);
+
 /**
  * Runs a save's transaction and turns the failures that have an answer into
  * refusals. The catch is outside the savepoint, so the write is undone first.
@@ -381,6 +388,15 @@ async function answerSaveFailure<T>(
   try {
     return await save();
   } catch (error) {
+    // A deadlock or serialization failure, here or while a referencing group
+    // was evaluated: the savepoint is rolled back and the save can be sent again.
+    if (LOCK_RACE_SQLSTATES.has(pgErrorCode(error) ?? '')) {
+      console.warn('[groups] a group save lost a lock race; nothing was saved', { code: pgErrorCode(error) });
+      return refused(409, {
+        error: 'Another change to these groups\' members ran at the same time, so nothing was saved. Save again.',
+        code: ERROR_CODES.GROUP_SAVE_RETRY,
+      });
+    }
     if (error instanceof FilterQueryTimeoutError) {
       reportFilterPreviewTimeout(orgId);
       return refused(FILTER_PREVIEW_TIMEOUT_STATUS, { ...FILTER_PREVIEW_TIMEOUT_BODY });
@@ -401,13 +417,18 @@ async function answerSaveFailure<T>(
   }
 }
 
-/** Locks the given group rows FOR UPDATE in id order and returns them. */
+/**
+ * Locks the given group rows FOR NO KEY UPDATE in id order and returns them.
+ * This serializes two saves of the same groups, and still lets a membership
+ * writer that holds the org's export lock insert a membership row (its
+ * foreign key check takes a key-share lock on the group row).
+ */
 async function lockGroupRows(ids: string[]) {
   return db.select({ id: deviceGroups.id, filterConditions: deviceGroups.filterConditions, filterFieldsUsed: deviceGroups.filterFieldsUsed })
     .from(deviceGroups)
     .where(inArray(deviceGroups.id, ids))
     .orderBy(asc(deviceGroups.id))
-    .for('update');
+    .for('no key update');
 }
 
 function sameFields(left: readonly string[], right: readonly string[]): boolean {
@@ -604,7 +625,7 @@ export async function updatePartnerDeviceGroup(
     // reaches their organization, so the stored list keeps the old rule's
     // fields as well; a finalize of a complete evaluation narrows it.
     const [current] = await db.select({ filterConditions: deviceGroups.filterConditions, filterFieldsUsed: deviceGroups.filterFieldsUsed })
-      .from(deviceGroups).where(eq(deviceGroups.id, group.id)).for('update');
+      .from(deviceGroups).where(eq(deviceGroups.id, group.id)).for('no key update');
     updates.filterFieldsUsed = partnerRuleChangeFieldList(current, rule.filter);
   }
   const [updated] = await db.update(deviceGroups).set(updates).where(eq(deviceGroups.id, group.id)).returning();

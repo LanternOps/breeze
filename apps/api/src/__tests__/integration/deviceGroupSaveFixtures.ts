@@ -111,7 +111,12 @@ export async function call(f: Fixture, method: string, path: string, body?: unkn
     headers: { Authorization: `Bearer ${f.token}`, 'Content-Type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  return { status: res.status, body: await res.json() };
+  const text = await res.text();
+  try {
+    return { status: res.status, body: JSON.parse(text) };
+  } catch {
+    return { status: res.status, body: { text } };
+  }
 }
 
 export async function groupRow(id: string) {
