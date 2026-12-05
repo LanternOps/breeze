@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   pendingRows: [] as Array<{ id: string }>,
-  state: { orgId: 'org', summary: null as string | null, outcome: null as unknown, steps: [] as Array<Record<string, unknown>> },
+  state: { orgId: 'org' as string | null, summary: null as string | null, outcome: null as unknown, steps: [] as Array<Record<string, unknown>> },
   whereArgs: [] as unknown[],
 }));
 
