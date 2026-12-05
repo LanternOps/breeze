@@ -26,7 +26,47 @@ const files = [...productionFiles(apiSrc), ...productionFiles(join(repoRoot, 'ee
 const rel = (path: string) => relative(repoRoot, path);
 const filesMatching = (pattern: RegExp) => files.filter((path) => pattern.test(readFileSync(path, 'utf8'))).map(rel).sort();
 
+/** The member scope named in each call's arguments, in source order. */
+function judgeCallScopes(source: string): string[] {
+  const scopes: string[] = [];
+  const call = /(?<!function )\bresolveExecutionSafeGroupIds\s*\(/g;
+  for (let match = call.exec(source); match; match = call.exec(source)) {
+    let depth = 1;
+    let end = call.lastIndex;
+    while (depth > 0 && end < source.length) {
+      const ch = source[end++];
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth -= 1;
+    }
+    const args = source.slice(call.lastIndex, end);
+    const scope = /scope:\s*'(device|group)'/.exec(args)?.[1] ?? 'unstated';
+    scopes.push(scope === 'group' && /\bscan\b/.test(args) ? 'group+scan' : scope);
+  }
+  return scopes;
+}
+
 describe('device group target judging', () => {
+  it('each caller states the member scope it judges with: one device, a whole group, or a whole group once per scan', () => {
+    const byFile = Object.fromEntries(files
+      .map((path) => [rel(path), judgeCallScopes(readFileSync(path, 'utf8'))] as const)
+      .filter(([, scopes]) => scopes.length > 0));
+    expect(byFile).toEqual({
+      // One device: only that device's membership rows are read.
+      'apps/api/src/services/helperPermissions.ts': ['device'],
+      'apps/api/src/services/maintenanceService.ts': ['device'],
+      'apps/api/src/services/configurationPolicy.ts': ['device'],
+      'apps/api/src/services/featureConfigResolver.ts': ['device', 'group+scan', 'device'],
+      // Whole groups, read once per scan of many devices or assignments.
+      'apps/api/src/jobs/automationWorker.ts': ['group+scan'],
+      'apps/api/src/services/policyEvaluationService.ts': ['group', 'group+scan'],
+      'apps/api/src/services/configPolicyAssignmentDevices.ts': ['group+scan'],
+      // Whole groups, for an action on all their members.
+      'apps/api/src/services/configPolicyPrecedence.ts': ['group'],
+      'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group'],
+    });
+  });
+
+
   it('scans the API sources', () => {
     expect(files.map(rel)).toContain('apps/api/src/services/deviceGroupTargetJudge.ts');
   });

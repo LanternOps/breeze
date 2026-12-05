@@ -33,6 +33,7 @@ import { deviceGroupMemberships, deviceGroups, devices, organizations } from '..
 import {
   auditRefusedExecutionGroups,
   resolveExecutionSafeGroupIds,
+  type ExecutionTargetScan,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
 import { matchesRoleOsFilter, type RoleOsFilterable } from './featureConfigResolver';
@@ -94,6 +95,8 @@ export interface AssignmentExpansionOptions {
    * judged at all and `refusedGroups` is empty.
    */
   auditAction: string | null;
+  /** Shared by every expansion of one scan, so each group's member check runs once. */
+  scan?: ExecutionTargetScan;
 }
 
 export interface ExpandedAssignment {
@@ -182,7 +185,7 @@ async function selectCandidates(
       // Judged on its rules and the groups they reference (one read, plus one
       // per level of references), unless nothing would use the verdict.
       const judge = options.refusedGroups === 'exclude' || options.auditAction !== null;
-      const { refusedGroups } = judge ? await resolveExecutionSafeGroupIds([targetId]) : { refusedGroups: [] };
+      const { refusedGroups } = judge ? await resolveExecutionSafeGroupIds([targetId], { members: { scope: 'group', scan: options.scan } }) : { refusedGroups: [] };
       if (refusedGroups.length > 0) {
         if (options.auditAction !== null) {
           auditRefusedExecutionGroups(scope.policyOrgId, options.auditAction, refusedGroups);

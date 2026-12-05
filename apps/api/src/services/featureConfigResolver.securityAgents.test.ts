@@ -13,6 +13,7 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('./executionTargetGating', () => ({
+  createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set() }),
   resolveExecutionSafeGroupIds: vi.fn(async (ids: string[]) => ({ allowedGroupIds: ids, refusedGroups: [] })),
 }));
 
@@ -81,7 +82,7 @@ describe('resolveSecurityAgentsLinkForDevice (#6960)', () => {
       refusedGroups: [{ id: 'grp-self-reported', refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: 'grp-self-reported' }],
     });
     await resolveSecurityAgentsLinkForDevice('dev-1');
-    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith(['grp-self-reported']);
+    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith(['grp-self-reported'], { members: { scope: 'device', deviceId: 'dev-1' } });
   });
 
   it('returns null when no security_agents link reaches the device', async () => {

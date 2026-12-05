@@ -15,10 +15,12 @@ import './setup';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 
-import { withDbAccessContext, type DbAccessContext } from '../../db';
+import { withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { resolveScriptRunTargets } from '../../services/scriptRunTargets';
 import { resolveAssignmentDevices } from '../../services/configPolicyAssignmentDevices';
+import { resolveDeploymentTargetsWithWarnings } from '../../services/deploymentTargetResolver';
 import { resolveExecutionSafeGroupIds } from '../../services/executionTargetGating';
+import { resolveHelperPermissionLevelForDevice } from '../../services/helperPermissions';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -32,6 +34,8 @@ function orgContext(orgId: string): DbAccessContext {
 type Member = { deviceId: string; addedBy?: 'manual' | 'dynamic_rule'; pinned?: boolean };
 
 interface GroupSeed {
+  /** Another org's group; defaults to the test org. */
+  org?: { orgId: string; siteId: string };
   type?: 'static' | 'dynamic';
   filter?: unknown;
   fieldsUsed?: string[];
@@ -52,14 +56,14 @@ async function seedGroup(seed: GroupSeed): Promise<string> {
   const filter = seed.filter === undefined || seed.filter === null ? null : JSON.stringify(seed.filter);
   const [row] = await getTestDb().execute<{ id: string }>(sql`
     INSERT INTO device_groups (org_id, site_id, name, type, filter_conditions, filter_fields_used)
-    VALUES (${orgId}, ${siteId}, ${`judge-${Math.random().toString(36).slice(2, 10)}`}, ${seed.type ?? 'dynamic'},
+    VALUES (${seed.org?.orgId ?? orgId}, ${seed.org?.siteId ?? siteId}, ${`judge-${Math.random().toString(36).slice(2, 10)}`}, ${seed.type ?? 'dynamic'},
             ${filter}::jsonb, ${fields}::text[])
     RETURNING id
   `);
   for (const member of seed.members ?? []) {
     await getTestDb().execute(sql`
       INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by, is_pinned)
-      VALUES (${member.deviceId}, ${row!.id}, ${orgId}, ${member.addedBy ?? 'dynamic_rule'}, ${member.pinned ?? false})
+      VALUES (${member.deviceId}, ${row!.id}, ${seed.org?.orgId ?? orgId}, ${member.addedBy ?? 'dynamic_rule'}, ${member.pinned ?? false})
     `);
   }
   return row!.id;
@@ -277,8 +281,133 @@ describe('a group is judged on whether its current definition explains its membe
     const leftover = await seedGroup({ filter: null, members: ruleMembers(d1) });
     const b = await referencing('equals', leftover);
 
-    const verdict = await withDbAccessContext(orgContext(orgId), () => resolveExecutionSafeGroupIds([b]));
+    const verdict = await withDbAccessContext(orgContext(orgId), () => resolveExecutionSafeGroupIds([b], { members: { scope: 'group' } }));
     expect(verdict.allowedGroupIds).toEqual([]);
     expect(verdict.refusedGroups).toEqual([expect.objectContaining({ id: b, reason: 'unexplained_members', causeGroupId: leftover })]);
+  });
+});
+
+/** A membership log entry for `deviceId` in `groupId`, `offsetMs` from the membership's added_at. */
+async function logMembership(groupId: string, deviceId: string, reason: 'pinned' | 'manual', offsetMs: number) {
+  await getTestDb().execute(sql`
+    INSERT INTO group_membership_log (group_id, device_id, org_id, action, reason, created_at)
+    SELECT m.group_id, m.device_id, m.org_id, 'added', ${reason}, m.added_at + (${offsetMs} * interval '1 millisecond')
+    FROM device_group_memberships m WHERE m.group_id = ${groupId} AND m.device_id = ${deviceId}
+  `);
+}
+
+const judgeAsGroup = (ids: string[]) =>
+  withDbAccessContext(orgContext(orgId), () => resolveExecutionSafeGroupIds(ids, { members: { scope: 'group' } }));
+const judgeForDevice = (ids: string[], deviceId: string) =>
+  withDbAccessContext(orgContext(orgId), () => resolveExecutionSafeGroupIds(ids, { members: { scope: 'device', deviceId } }));
+
+describe('members are explained the same way for a static group and a dynamic group with no rules', () => {
+  it('a member pinned after it was added and then unpinned is unexplained; a pin logged before it was added is not', async () => {
+    const g = await seedGroup({ type: 'static', members: manualMembers(d1, d2, d3) });
+    await logMembership(g, d1, 'pinned', 1_000);
+    await logMembership(g, d3, 'pinned', -60_000);
+
+    expect((await judgeAsGroup([g])).refusedGroups).toEqual([expect.objectContaining({ id: g, reason: 'unexplained_members' })]);
+    expect((await judgeForDevice([g], d1)).refusedGroups).toEqual([expect.objectContaining({ id: g, reason: 'unexplained_members' })]);
+    expect(await judgeForDevice([g], d2)).toEqual({ allowedGroupIds: [g], refusedGroups: [] });
+    expect(await judgeForDevice([g], d3)).toEqual({ allowedGroupIds: [g], refusedGroups: [] });
+  });
+
+  it('a dynamic group with no rules accepts members added by hand, and refuses one a rule added or one kept after a pin', async () => {
+    const byHand = await seedGroup({ filter: null, members: manualMembers(d1, d2) });
+    const ruleAdded = await seedGroup({ filter: null, members: [...manualMembers(d1), ...ruleMembers(d2)] });
+    const keptAfterPin = await seedGroup({ filter: null, members: manualMembers(d1) });
+    await logMembership(keptAfterPin, d1, 'pinned', 0);
+
+    const result = await runScript([byHand]);
+    expect(result.ok && new Set(result.deviceIds)).toEqual(new Set([d1, d2]));
+    expect((await judgeAsGroup([ruleAdded, keptAfterPin])).refusedGroups).toEqual([
+      expect.objectContaining({ id: ruleAdded, reason: 'unexplained_members' }),
+      expect.objectContaining({ id: keptAfterPin, reason: 'unexplained_members' }),
+    ]);
+  });
+});
+
+describe('the member check for one device looks only at that device', () => {
+  it('judges the device\'s own rows in the requested group and in the groups it references', async () => {
+    const mixed = await seedGroup({ type: 'static', members: [...manualMembers(d1), ...ruleMembers(d2)] });
+    const outer = await referencing('equals', mixed, ruleMembers(d1, d2));
+
+    expect((await judgeAsGroup([outer])).refusedGroups).toEqual([expect.objectContaining({ id: outer, causeGroupId: mixed })]);
+    expect(await judgeForDevice([outer], d1)).toEqual({ allowedGroupIds: [outer], refusedGroups: [] });
+    expect((await judgeForDevice([outer], d2)).refusedGroups).toEqual([
+      expect.objectContaining({ id: outer, reason: 'unexplained_members', causeGroupId: mixed }),
+    ]);
+  });
+});
+
+describe('a reference to a group of another organization', () => {
+  it('is refused under the request context and under system context, naming that group', async () => {
+    const otherOrg = await createOrganization({ partnerId: (await createPartner()).id });
+    const otherSite = await createSite({ orgId: otherOrg.id });
+    const foreign = await seedGroup({ org: { orgId: otherOrg.id, siteId: otherSite!.id }, type: 'static' });
+    const b = await referencing('in', [foreign]);
+    const expected = [expect.objectContaining({ id: b, reason: 'unavailable', causeGroupId: foreign })];
+
+    expect((await judgeAsGroup([b])).refusedGroups).toEqual(expected);
+    expect((await withSystemDbAccessContext(() =>
+      resolveExecutionSafeGroupIds([b], { members: { scope: 'group' } }))).refusedGroups).toEqual(expected);
+  });
+});
+
+describe('an inline filter target that references a refused group', () => {
+  it('resolves no devices, warns, and audits the reason and the cause group', async () => {
+    const a = await hostnameGroup();
+    const result = await withDbAccessContext(orgContext(orgId), () => resolveDeploymentTargetsWithWarnings({
+      orgId,
+      targetConfig: { type: 'filter', filter: all(cond('osType', 'equals', 'windows'), cond('groupId', 'notIn', [a])) as never },
+    }));
+
+    expect(result.deviceIds).toEqual([]);
+    expect(result.warnings).toEqual([expect.stringContaining(`device group ${a}`)]);
+    await vi.waitFor(async () => {
+      const rows = await getTestDb().execute<{ details: Record<string, unknown> }>(sql`
+        SELECT details FROM audit_logs WHERE action = 'deployment_target.filter_refused_agent_reported_fields' AND org_id = ${orgId}
+      `);
+      expect(rows.map((row) => row.details)).toEqual([expect.objectContaining({ reason: 'refused_fields', causeGroupId: a })]);
+    }, { timeout: 5_000, interval: 50 });
+  });
+});
+
+describe('a per-device consumer (helper permissions)', () => {
+  async function assignHelperPolicy(groupId: string) {
+    const [policy] = await getTestDb().execute<{ id: string }>(sql`
+      INSERT INTO configuration_policies (org_id, name, status) VALUES (${orgId}, 'Helper elevated', 'active') RETURNING id
+    `);
+    await getTestDb().execute(sql`
+      INSERT INTO config_policy_feature_links (config_policy_id, feature_type, inline_settings)
+      VALUES (${policy!.id}, 'helper', ${JSON.stringify({ permissionLevel: 'extended' })}::jsonb)
+    `);
+    await getTestDb().execute(sql`
+      INSERT INTO config_policy_assignments (config_policy_id, level, target_id, priority)
+      VALUES (${policy!.id}, 'device_group', ${groupId}, 0)
+    `);
+  }
+  const helperLevel = (deviceId: string) =>
+    withSystemDbAccessContext(() => resolveHelperPermissionLevelForDevice(deviceId, 'basic'));
+
+  it('does not take a policy from a group whose referenced group is refused', async () => {
+    const a = await hostnameGroup();
+    const refused = await referencing('equals', a, ruleMembers(d1));
+    await assignHelperPolicy(refused);
+    const l = await siteGroup();
+    const allowed = await referencing('equals', l, ruleMembers(d3));
+    await assignHelperPolicy(allowed);
+
+    expect(await helperLevel(d1)).toBe('basic');
+    expect(await helperLevel(d3)).toBe('extended');
+  });
+
+  it('judges the members of the device it resolves for', async () => {
+    const mixed = await seedGroup({ type: 'static', members: [...manualMembers(d1), ...ruleMembers(d2)] });
+    await assignHelperPolicy(mixed);
+
+    expect(await helperLevel(d1)).toBe('extended');
+    expect(await helperLevel(d2)).toBe('basic');
   });
 });

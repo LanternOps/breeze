@@ -31,7 +31,7 @@ import {
   type CollectedPolicyStateProbes,
 } from './policyStateProbes';
 import { canReadPartnerWideRows, type PartnerWideReadAuth } from './partnerWideAccess';
-import { resolveExecutionSafeGroupIds, auditRefusedExecutionGroups } from './executionTargetGating';
+import { createExecutionTargetScan, resolveExecutionSafeGroupIds, auditRefusedExecutionGroups, type ExecutionTargetScan } from './executionTargetGating';
 import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
 import { sqlTextArray } from '../db/sqlValues';
 import { pgErrorCode } from '../utils/pgErrors';
@@ -1564,7 +1564,7 @@ async function resolveTargetDevices(policy: PolicyRow, options: ResolveTargetDev
     // remediation, so refused groups are dropped before membership is
     // resolved — same gate as the deployment-target resolver, update-ring
     // expansion, patch scheduling and automation scheduling.
-    const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds(targets.groupIds);
+    const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds(targets.groupIds, { members: { scope: 'group' } });
     if (refusedGroups.length > 0 && options.auditRefusedGroups !== false) {
       auditRefusedExecutionGroups(policy.orgId, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups);
     }
@@ -2518,7 +2518,9 @@ async function triggerConfigPolicyRemediation(
  */
 async function resolveDevicesForAssignmentTarget(
   level: string,
-  targetId: string
+  targetId: string,
+  // Shared by every due check of one scan, so each group's member check runs once.
+  scan: ExecutionTargetScan,
 ): Promise<string[]> {
   switch (level) {
     case 'device': {
@@ -2530,7 +2532,7 @@ async function resolveDevicesForAssignmentTarget(
       // remediation-automation dispatch on a non-compliant match. Gate
       // before resolving membership, same as the auto-remediation policy
       // groupIds branch above and the sibling execution paths elsewhere.
-      const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds([targetId]);
+      const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds([targetId], { members: { scope: 'group', scan } });
       if (refusedGroups.length > 0) {
         auditRefusedExecutionGroups(null, 'policy_evaluation.execution_target_refused_agent_reported_fields', refusedGroups);
       }
@@ -2618,10 +2620,12 @@ export async function scanAndEvaluateConfigPolicyCompliance(
   const nowMs = Date.now();
   const dueRuleIdsByDeviceId = new Map<string, Set<string>>();
 
+  const scan = createExecutionTargetScan();
   for (const check of dueChecks) {
     const deviceIds = await resolveDevicesForAssignmentTarget(
       check.assignmentLevel,
-      check.assignmentTargetId
+      check.assignmentTargetId,
+      scan,
     );
     if (deviceIds.length === 0) {
       continue;

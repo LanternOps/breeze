@@ -3291,7 +3291,7 @@ async function resolveEffectiveConfigWithExecutor(
   // only the execution-gated rows sourced from a refused group are dropped,
   // after the query, once each row's own featureType is known (see the
   // filter after `sorted` is computed).
-  const { refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds);
+  const { refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds, { members: { scope: 'device', deviceId } });
   const refusedGroupFieldsById = new Map(refusedGroups.map((g) => [g.id, g.refusedFields]));
   if (refusedGroups.length > 0) {
     auditRefusedExecutionGroups(device.orgId, 'config_policy.execution_target_refused_agent_reported_fields', refusedGroups);

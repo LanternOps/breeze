@@ -17,6 +17,7 @@ const mockResolveExecutionSafeGroupIds = vi.fn(async (groupIds: string[]) => ({
 }));
 const mockAuditRefusedExecutionGroups = vi.fn();
 vi.mock('./executionTargetGating', () => ({
+  createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set() }),
   resolveExecutionSafeGroupIds: (...args: [string[]]) => mockResolveExecutionSafeGroupIds(...args),
   auditRefusedExecutionGroups: (...args: unknown[]) => mockAuditRefusedExecutionGroups(...args),
 }));
@@ -56,7 +57,7 @@ describe('policyEvaluationService — device_group compliance/remediation target
 
       await __resolveTargetDevices(policy);
 
-      expect(mockResolveExecutionSafeGroupIds).toHaveBeenCalledWith(['grp-1']);
+      expect(mockResolveExecutionSafeGroupIds).toHaveBeenCalledWith(['grp-1'], { members: { scope: 'group' } });
     });
 
     it('refuses a group whose rules reference an execution-refused field — no devices, no membership query', async () => {

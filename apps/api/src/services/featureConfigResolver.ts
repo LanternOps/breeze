@@ -64,7 +64,7 @@ import type { TokenPayload } from './jwt';
 import type { DbExecutor } from './monitors/monitorCompiler';
 import type { AutomationAssignmentLevel } from '../jobs/queueSchemas';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
-import { resolveExecutionSafeGroupIds, type RefusedExecutionGroup } from './executionTargetGating';
+import { createExecutionTargetScan, resolveExecutionSafeGroupIds, type ExecutionTargetScan, type RefusedExecutionGroup } from './executionTargetGating';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 
 // ============================================
@@ -1467,7 +1467,7 @@ export async function resolveSecurityAgentsLinkForDevice(
 ): Promise<ResolvedSecurityAgentsLink | null> {
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return null;
-  const { allowedGroupIds } = await resolveExecutionSafeGroupIds(loaded.groupIds);
+  const { allowedGroupIds } = await resolveExecutionSafeGroupIds(loaded.groupIds, { members: { scope: 'device', deviceId } });
   const hierarchy: DeviceHierarchy = { ...loaded, groupIds: allowedGroupIds };
 
   const targetConditions = buildTargetConditions(hierarchy);
@@ -1558,9 +1558,10 @@ export async function resolveSecurityAgentsLinksForDevices(
   const winners = new Map<string, string | null>();
   const unique = Array.from(new Set(deviceIds));
   const CHUNK = 500;
+  const scan = createExecutionTargetScan();
   for (let i = 0; i < unique.length; i += CHUNK) {
     const chunk = unique.slice(i, i + CHUNK);
-    const chunkWinners = await resolveFeatureLinkWinnerChunk('security_agents', chunk, { groups: 'executionSafe' });
+    const chunkWinners = await resolveFeatureLinkWinnerChunk('security_agents', chunk, { groups: 'executionSafe', scan });
     for (const [deviceId, winner] of chunkWinners) winners.set(deviceId, winner?.linkId ?? null);
   }
   return winners;
@@ -1585,7 +1586,8 @@ type FeatureLinkWinner = {
 async function resolveFeatureLinkWinnerChunk(
   featureType: ConfigFeatureType,
   deviceIds: string[],
-  opts: { groups: 'executionSafe' | 'all' },
+  // executionSafe: a group's member check runs once for the whole scan (`scan`), not per chunk.
+  opts: { groups: 'all' } | { groups: 'executionSafe'; scan: ExecutionTargetScan },
 ): Promise<Map<string, FeatureLinkWinner | null>> {
   const result = new Map<string, FeatureLinkWinner | null>(deviceIds.map((id) => [id, null] as const));
   if (deviceIds.length === 0) return result;
@@ -1613,7 +1615,7 @@ async function resolveFeatureLinkWinnerChunk(
   const safeGroups = new Set(
     opts.groups === 'all'
       ? allGroupIds
-      : allGroupIds.length > 0 ? (await resolveExecutionSafeGroupIds(allGroupIds)).allowedGroupIds : [],
+      : allGroupIds.length > 0 ? (await resolveExecutionSafeGroupIds(allGroupIds, { members: { scope: 'group', scan: opts.scan } })).allowedGroupIds : [],
   );
   const groupsByDevice = new Map<string, string[]>();
   for (const m of membershipRows) {
@@ -3601,7 +3603,7 @@ export async function resolveContainmentPolicy(
 ): Promise<ContainmentPolicy & { revision: string }> {
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return containmentPlatformDefault();
-  const { allowedGroupIds, refusedGroups: refusedMemberships } = await resolveExecutionSafeGroupIds(loaded.groupIds);
+  const { allowedGroupIds, refusedGroups: refusedMemberships } = await resolveExecutionSafeGroupIds(loaded.groupIds, { members: { scope: 'device', deviceId } });
   const hierarchy: DeviceHierarchy = { ...loaded, groupIds: allowedGroupIds };
   const targetConditions = buildTargetConditions(hierarchy);
   const roleOsConditions = buildRoleOsFilterConditions(hierarchy);

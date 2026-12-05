@@ -1,22 +1,30 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { whereMock } = vi.hoisted(() => ({ whereMock: vi.fn() }));
+const { whereMock, selectMock } = vi.hoisted(() => ({ whereMock: vi.fn(), selectMock: vi.fn() }));
 vi.mock('../db', () => ({
-  db: { select: () => ({ from: () => ({ where: whereMock }) }) },
+  db: { select: (fields: unknown) => { selectMock(fields); return { from: () => ({ where: whereMock }) }; } },
 }));
 const { writeAuditEventMock } = vi.hoisted(() => ({ writeAuditEventMock: vi.fn() }));
 vi.mock('./auditEvents', () => ({
   writeAuditEvent: writeAuditEventMock,
   requestLikeFromSnapshot: () => ({}),
 }));
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import {
   auditRefusedExecutionGroups,
-  resolveExecutionSafeGroupIds,
+  createExecutionTargetScan,
+  resolveExecutionSafeGroupIds as resolveWithScope,
   inlineFilterHasExecutionRefusedFields,
   warningForRefusedInlineFilter,
   warningsForRefusedExecutionGroups,
   type RefusedExecutionGroup,
 } from './executionTargetGating';
+
+const GROUP_SCOPE = { members: { scope: 'group' } } as const;
+/** Group scope unless the test says otherwise. */
+const resolveExecutionSafeGroupIds = (ids: string[], options: { orgId?: string } = {}) =>
+  resolveWithScope(ids, { ...GROUP_SCOPE, ...options });
 
 const G = (n: number) => `cccccccc-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -33,6 +41,7 @@ function serve(...rows: ReturnType<typeof row>[]) {
 
 beforeEach(() => {
   whereMock.mockReset();
+  selectMock.mockReset();
   writeAuditEventMock.mockReset();
 });
 
@@ -110,6 +119,42 @@ describe('resolveExecutionSafeGroupIds (denylist option)', () => {
     expect(whereMock).toHaveBeenCalledTimes(1);
   });
 
+  it('with a scan, reads each group once however many resolutions ask for it', async () => {
+    whereMock.mockResolvedValueOnce([row(1)]).mockResolvedValueOnce([row(2)]);
+    const scan = createExecutionTargetScan();
+    const members = { scope: 'group' as const, scan };
+    await resolveWithScope([G(1)], { members });
+    await resolveWithScope([G(1), G(2)], { members });
+    await resolveWithScope([G(2), G(1)], { members });
+    expect(whereMock).toHaveBeenCalledTimes(2);
+
+    whereMock.mockReset();
+    whereMock.mockResolvedValue([]);
+    expect((await resolveWithScope([G(9)], { members })).refusedGroups).toEqual([
+      { id: G(9), refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: G(9) },
+    ]);
+    await resolveWithScope([G(9)], { members });
+    expect(whereMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks only the given device\'s membership rows with device scope, and every row with group scope', async () => {
+    const DEVICE = 'dddddddd-0000-4000-8000-000000000001';
+    serve(row(1));
+    const memberSql = () => new PgDialect().sqlToQuery((selectMock.mock.calls.at(-1)![0] as { hasRuleMembers: SQL }).hasRuleMembers);
+
+    await resolveWithScope([G(1)], { members: { scope: 'device', deviceId: DEVICE } });
+    const device = memberSql();
+    expect(device.params).toEqual([DEVICE, DEVICE]);
+    expect(device.sql.match(/m\.device_id = \$\d/g)).toHaveLength(2);
+
+    await resolveWithScope([G(1)], GROUP_SCOPE);
+    const group = memberSql();
+    expect(group.params).toEqual([]);
+    expect(group.sql).not.toContain('m.device_id =');
+    // A dynamic group with no rules is explained as a static group is.
+    expect(group.sql).toMatch(/type = 'static' OR device_groups\.filter_conditions IS NULL/);
+  });
+
   it('makes no read for no groups', async () => {
     expect(await resolveExecutionSafeGroupIds([])).toEqual({ allowedGroupIds: [], refusedGroups: [] });
     expect(whereMock).not.toHaveBeenCalled();
@@ -144,14 +189,21 @@ describe('warningsForRefusedExecutionGroups', () => {
   });
 
   it.each([
-    ['cycle', 'leads back'],
-    ['limit', 'more device groups'],
-    ['unexplained_members', 'members its current rules do not explain'],
-    ['unreadable_rules', 'cannot be read'],
-  ] as const)('words a %s refusal without naming agent-reported fields', (reason, text) => {
+    ['cycle', 'leads back', 'remove one of the references'],
+    ['limit', 'more device groups', 'reduce how deeply groups reference each other'],
+    ['unexplained_members', 'members its definition does not explain',
+      'save a dynamic group with no rules again, or remove the devices from a static group and add them again'],
+    ['unreadable_rules', 'cannot be read', 'open the group and save its rules again'],
+  ] as const)('words a %s refusal with what to do, without naming agent-reported fields', (reason, text, action) => {
     const [warning] = warningsForRefusedExecutionGroups([{ id: 'g1', refusedFields: [], reason, causeGroupId: 'g1' }]);
     expect(warning).toContain(text);
+    expect(warning).toContain(action);
     expect(warning).not.toContain('agent-reported');
+  });
+
+  it('tells how to fix a reference that cannot be resolved', () => {
+    const [warning] = warningsForRefusedExecutionGroups([{ id: 'outer', refusedFields: ['unresolvable'], reason: 'unavailable', causeGroupId: 'inner' }]);
+    expect(warning).toContain('remove the reference, or point it at a group of the same organization');
   });
 
   it('returns an empty array for no refused groups', () => {

@@ -131,7 +131,7 @@ export async function resolveDeploymentTargetsWithWarnings(
       // not found included, refuses the whole filter.
       const referenced = [...collectGroupRefs(filter)];
       if (referenced.length > 0) {
-        const { refusedGroups } = await resolveExecutionSafeGroupIds(referenced, { orgId });
+        const { refusedGroups } = await resolveExecutionSafeGroupIds(referenced, { orgId, members: { scope: 'group' } });
         const refused = refusedGroups[0];
         if (refused) {
           auditRefusedInlineFilter(orgId, { refusedFields: refused.refusedFields, reason: refused.reason, causeGroupId: refused.causeGroupId });
@@ -223,7 +223,7 @@ async function filterOutExecutionRefusedGroups(
   // org simply won't be found and is dropped, matching the pre-existing
   // behavior of this resolver. A group they reference that is not found
   // refuses the group that references it.
-  const judged = await resolveExecutionSafeGroupIds(requestedGroupIds, { orgId });
+  const judged = await resolveExecutionSafeGroupIds(requestedGroupIds, { orgId, members: { scope: 'group' } });
   const refusedGroups = judged.refusedGroups.filter((group) => !isMissingRequestedGroup(group));
 
   auditRefusedExecutionGroups(orgId, 'device_group.execution_target_refused_agent_reported_fields', refusedGroups);

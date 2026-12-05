@@ -57,7 +57,7 @@ import { recordEpisodeResponse } from '../services/monitors/episodeService';
 import { admitSubjectResponse, drainSubjectResponseOutbox } from '../services/subjectResponseOutbox';
 import { getUserPermissions, canAccessSite } from '../services/permissions';
 import { writeAuditEvent, requestLikeFromSnapshot } from '../services/auditEvents';
-import { resolveExecutionSafeGroupIds, auditRefusedExecutionGroups } from '../services/executionTargetGating';
+import { createExecutionTargetScan, resolveExecutionSafeGroupIds, auditRefusedExecutionGroups, type ExecutionTargetScan } from '../services/executionTargetGating';
 import { notHoldingOrgCondition } from '../services/unassignedPool/selectorPredicate';
 import { isUnassignedPoolOrgType } from '../services/unassignedPool/orgType';
 import { occurrenceKey } from '@breeze/shared';
@@ -1074,6 +1074,8 @@ export async function resolveDeviceIdsForAssignment(
   // switch for why this exists (#2286, mirroring the patch-scheduler fix in
   // PR #2285).
   policyPartnerId: string | null,
+  // Shared by every assignment of one run, so each group's member check runs once.
+  scan: ExecutionTargetScan = createExecutionTargetScan(),
 ): Promise<string[]> {
   if (assignmentLevel === 'partner') {
     // A partner-wide policy (policyOrgId null, #1724) resolves EVERY device
@@ -1140,7 +1142,7 @@ export async function resolveDeviceIdsForAssignment(
       // config-policy resolver's per-feature-type tiering. Gate before
       // resolving membership, same as the deployment-target resolver,
       // update-ring expansion and patch scheduling.
-      const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds([assignmentTargetId]);
+      const { allowedGroupIds, refusedGroups } = await resolveExecutionSafeGroupIds([assignmentTargetId], { members: { scope: 'group', scan } });
       if (refusedGroups.length > 0) {
         auditRefusedExecutionGroups(policyOrgId, 'automation_schedule.execution_target_refused_agent_reported_fields', refusedGroups);
       }
@@ -1337,12 +1339,14 @@ async function processTriggerConfigPolicySchedule(
 
   // Resolve target devices across all assignment targets, then deduplicate.
   const allDeviceIdSet = new Set<string>();
+  const scan = createExecutionTargetScan();
   for (const target of assignmentTargets) {
     const ids = await resolveDeviceIdsForAssignment(
       target.level,
       target.targetId,
       policyOwner.orgId,
       policyOwner.partnerId,
+      scan,
     );
     for (const id of ids) {
       allDeviceIdSet.add(id);

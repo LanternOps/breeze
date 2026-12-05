@@ -7,6 +7,7 @@ import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
 import {
   isGroupId,
   judgeGroupGraph,
+  MAX_JUDGED_GROUPS,
   type GatedGroup,
   type GroupTargetRefusalReason,
 } from './deviceGroupTargetJudge';
@@ -23,10 +24,11 @@ import {
  * an execution target, the device's own report would decide whether it is
  * in the group and receives whatever that group's assignment grants.
  *
- * The decision itself is made in one place, `deviceGroupTargetJudge.ts`: a
- * group is judged on its current rules, on every group those rules reference,
- * and on whether its members are the ones its current definition explains.
- * This module reads groups for it, and words and audits its refusals.
+ * The decision is made in `deviceGroupTargetJudge.ts`: a group is judged on
+ * its stored and current rule fields, on the groups those rules reference, and,
+ * for a static group or a dynamic group with no rules, on whether its stored
+ * members are ones its definition explains. This module reads groups for it,
+ * and words and audits its refusals.
  */
 
 export const UNRESOLVABLE_EXECUTION_GROUP_FIELD = 'unresolvable';
@@ -52,16 +54,66 @@ export function isMissingRequestedGroup(group: RefusedExecutionGroup): boolean {
 }
 
 /**
- * The groups among `ids` the ambient DB context can see, as the judge reads
- * them, in ONE statement. Members are the materialized
- * `device_group_memberships`, so a group holds members its definition does not
- * explain when:
- *  - static: a member was not added by hand, or was pinned after it was added
- *    (it was then a member for another reason);
- *  - dynamic with no rules: a member is not pinned.
- * The member checks run only for those two kinds of group.
+ * Whose membership rows the member check reads.
+ *  - `device`: only the given device's rows, in the requested groups and in
+ *    every group they reference. Each lookup is an index probe. For a caller
+ *    that decides what applies to that one device.
+ *  - `group`: every row of each judged group. For a caller that acts on all of
+ *    a group's members, which it reads anyway. With `scan`, each group is read
+ *    once for the whole scan, however many resolutions ask for it.
  */
-async function loadExecutionTargetGroups(ids: string[]): Promise<GatedGroup[]> {
+export type ExecutionTargetMembers =
+  | { scope: 'device'; deviceId: string }
+  | { scope: 'group'; scan?: ExecutionTargetScan };
+
+/**
+ * The group rows read during one scan of many devices or assignments, so each
+ * group is read once. Create one per scan, inside one DB access context, and
+ * let it go when the scan ends; it is never shared between scans or contexts.
+ */
+export interface ExecutionTargetScan {
+  readonly rows: Map<string, GatedGroup>;
+  readonly notFound: Set<string>;
+}
+
+export function createExecutionTargetScan(): ExecutionTargetScan {
+  return { rows: new Map(), notFound: new Set() };
+}
+
+/**
+ * Whether a group holds a member its definition does not explain. Members are
+ * the materialized `device_group_memberships`. A static group, and a dynamic
+ * group with no rules, holds only members added by hand or pinned, so a member
+ * is unexplained when its row was not added by hand (`added_by` is not
+ * `manual`), or when it is not pinned now but a pin was logged at or after it
+ * was added (pinning rewrites `added_by` to `manual`; unpinning keeps it).
+ *
+ * A dynamic group with rules is not checked here: its stored members are the
+ * result of its last evaluation, which the judge does not repeat. The write
+ * side keeps them current: the request that changes a group's rules evaluates
+ * its membership in the same transaction, and the groups that reference a
+ * changed group are evaluated again.
+ *
+ * Outer columns are written qualified: in a single-table select drizzle renders
+ * an interpolated column bare, and a bare "id" would bind to the log's own id
+ * inside the subquery.
+ */
+function unexplainedMembers(members: ExecutionTargetMembers) {
+  const onDevice = members.scope === 'device' ? sql` AND m.device_id = ${members.deviceId}` : sql``;
+  return sql<boolean>`CASE
+    WHEN device_groups.type = 'static' OR device_groups.filter_conditions IS NULL OR device_groups.filter_conditions = 'null'::jsonb THEN (
+      EXISTS (SELECT 1 FROM device_group_memberships m
+              WHERE m.group_id = device_groups.id${onDevice} AND m.added_by <> 'manual')
+      OR EXISTS (SELECT 1 FROM device_group_memberships m
+                 JOIN group_membership_log l
+                   ON l.group_id = m.group_id AND l.device_id = m.device_id AND l.created_at >= m.added_at
+                 WHERE m.group_id = device_groups.id${onDevice} AND m.is_pinned = false AND l.reason = 'pinned'))
+    ELSE false
+  END`;
+}
+
+/** The groups among `ids` the ambient DB context can see, as the judge reads them, in ONE statement. */
+async function loadExecutionTargetGroups(ids: string[], members: ExecutionTargetMembers): Promise<GatedGroup[]> {
   const wanted = ids.filter(isGroupId);
   if (wanted.length === 0) return [];
   return db
@@ -72,25 +124,26 @@ async function loadExecutionTargetGroups(ids: string[]): Promise<GatedGroup[]> {
       siteId: deviceGroups.siteId,
       filterFieldsUsed: deviceGroups.filterFieldsUsed,
       filterConditions: deviceGroups.filterConditions,
-      // Outer columns are written qualified: in a single-table select drizzle
-      // renders an interpolated column bare, and a bare "id" would bind to the
-      // log's own id inside the subquery.
-      hasRuleMembers: sql<boolean>`CASE
-        WHEN device_groups.type = 'static' THEN (
-          EXISTS (SELECT 1 FROM device_group_memberships m
-                  WHERE m.group_id = device_groups.id AND m.added_by <> 'manual')
-          OR EXISTS (SELECT 1 FROM device_group_memberships m
-                     JOIN group_membership_log l
-                       ON l.group_id = m.group_id AND l.device_id = m.device_id AND l.created_at >= m.added_at
-                     WHERE m.group_id = device_groups.id AND m.is_pinned = false AND l.reason = 'pinned'))
-        WHEN device_groups.filter_conditions IS NULL OR device_groups.filter_conditions = 'null'::jsonb THEN
-          EXISTS (SELECT 1 FROM device_group_memberships m
-                  WHERE m.group_id = device_groups.id AND m.is_pinned = false)
-        ELSE false
-      END`,
+      hasRuleMembers: unexplainedMembers(members),
     })
     .from(deviceGroups)
     .where(inArray(deviceGroups.id, wanted)) as Promise<GatedGroup[]>;
+}
+
+/** `load` for the judge: the scan's rows first, then one statement for the rest. */
+function groupReader(members: ExecutionTargetMembers): (ids: string[]) => Promise<GatedGroup[]> {
+  const scan = members.scope === 'group' ? members.scan : undefined;
+  if (!scan) return (ids) => loadExecutionTargetGroups(ids, members);
+  return async (ids) => {
+    const keys = [...new Set(ids.map((id) => id.toLowerCase()))];
+    const unread = keys.filter((key) => !scan.rows.has(key) && !scan.notFound.has(key));
+    if (unread.length > 0) {
+      const rows = await loadExecutionTargetGroups(unread, members);
+      for (const row of rows) scan.rows.set(row.id.toLowerCase(), row);
+      for (const key of unread) if (!scan.rows.has(key)) scan.notFound.add(key);
+    }
+    return keys.flatMap((key) => scan.rows.get(key) ?? []);
+  };
 }
 
 /**
@@ -104,18 +157,19 @@ async function loadExecutionTargetGroups(ids: string[]): Promise<GatedGroup[]> {
  * its execution-gated drop on `refusedGroups`.
  *
  * Reads: one statement for the requested groups, plus one per level of
- * references when any group references another.
+ * references when any group references another; with a scan, none for a group
+ * the scan has already read.
  */
 export async function resolveExecutionSafeGroupIds(
   groupIds: string[],
-  options: { orgId?: string } = {},
+  options: { members: ExecutionTargetMembers; orgId?: string },
 ): Promise<ExecutionSafeGroupsResult> {
   const requested = new Map<string, string>();
   for (const id of groupIds) if (!requested.has(id.toLowerCase())) requested.set(id.toLowerCase(), id);
   if (requested.size === 0) return { allowedGroupIds: [], refusedGroups: [] };
 
   const { verdicts } = await judgeGroupGraph(requested.keys(), {
-    load: loadExecutionTargetGroups,
+    load: groupReader(options.members),
     rootOrgId: options.orgId,
   });
   const allowedGroupIds: string[] = [];
@@ -158,7 +212,9 @@ export function auditRefusedExecutionGroups(
   }
 }
 
-/** Why a group, or an inline filter, was refused: the clause after "because". */
+const UNEXPLAINED_MEMBERS_FIX = 'save a dynamic group with no rules again, or remove the devices from a static group and add them again';
+
+/** Why a group, or an inline filter, was refused, and what to do: the clause after "because". */
 function refusalCause(group: RefusedExecutionGroup): string {
   const self = group.causeGroupId.toLowerCase() === group.id.toLowerCase();
   const where = self ? 'its rules' : `the rules of device group ${group.causeGroupId}, which its rules reference,`;
@@ -168,17 +224,15 @@ function refusalCause(group: RefusedExecutionGroup): string {
     case 'unavailable':
       return self
         ? 'it could not be resolved (it no longer exists or is not visible here)'
-        : `device group ${group.causeGroupId}, which its rules reference, could not be resolved (it no longer exists or is not in the same organization)`;
+        : `device group ${group.causeGroupId}, which its rules reference, could not be resolved (it no longer exists or is not in the same organization); remove the reference, or point it at a group of the same organization`;
     case 'cycle':
-      return `its rules reference device group ${group.causeGroupId} in a chain that leads back to that group`;
+      return `its rules reference device group ${group.causeGroupId} in a chain that leads back to that group; remove one of the references`;
     case 'limit':
-      return 'its rules reference more device groups, directly or through other groups, than an execution target may';
+      return `its rules reference more device groups, directly or through other groups, than an execution target may (${MAX_JUDGED_GROUPS}); reduce how deeply groups reference each other`;
     case 'unexplained_members':
-      return self
-        ? 'it holds members its current rules do not explain'
-        : `device group ${group.causeGroupId}, which its rules reference, holds members its current rules do not explain`;
+      return `${self ? 'it holds' : `device group ${group.causeGroupId}, which its rules reference, holds`} members its definition does not explain; ${UNEXPLAINED_MEMBERS_FIX}`;
     case 'unreadable_rules':
-      return self ? 'its rules cannot be read' : `the rules of device group ${group.causeGroupId}, which its rules reference, cannot be read`;
+      return `${self ? 'its rules' : `the rules of device group ${group.causeGroupId}, which its rules reference,`} cannot be read; open the group and save its rules again`;
   }
 }
 

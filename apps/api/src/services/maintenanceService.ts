@@ -129,7 +129,7 @@ async function checkStandaloneMaintenanceWindows(
   // must not be reachable by a device that self-selected into a group via an
   // agent-reported filter field. Gate before the group is used to match a
   // window, same as the other execution paths.
-  const { allowedGroupIds: groupIds, refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds);
+  const { allowedGroupIds: groupIds, refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds, { members: { scope: 'device', deviceId } });
   if (refusedGroups.length > 0) {
     auditRefusedExecutionGroups(device.orgId, 'maintenance_window.execution_target_refused_agent_reported_fields', refusedGroups);
   }

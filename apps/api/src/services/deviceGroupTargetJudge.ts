@@ -1,9 +1,10 @@
 /**
- * May a device group select execution targets? One judge for every caller:
- * the deployment-target resolver (scripts, software, automations),
- * `resolveExecutionSafeGroupIds` (config-policy features, patching, helper
- * permissions, maintenance windows, policy evaluation) and the flows
- * `fleetFilter.groupId` gate.
+ * May a device group select execution targets? The judge shared by the
+ * deployment-target resolver (scripts, software deployments, automation
+ * targets), `resolveExecutionSafeGroupIds` (execution-gated config-policy
+ * features, patch and automation scheduling, helper permissions, maintenance
+ * windows, policy evaluation, update rings) and the flows `fleetFilter.groupId`
+ * gate.
  *
  * A group may not when a field a device reports about itself decides who is in
  * it. Judged per requested group (the root), on:
@@ -13,9 +14,11 @@
  *    `notEquals`, `in`, `notIn`), to any depth, judged the same way: a group
  *    that includes or excludes another group's members is decided by that
  *    group's rules too;
- *  - its members: a group holding members its current definition does not
- *    explain (`hasRuleMembers`, set by the loader for the way its caller reads
- *    members) is refused;
+ *  - for a static group or a dynamic group with no rules, whether its stored
+ *    members are ones its definition explains (`hasRuleMembers`, set by the
+ *    loader for the way its caller reads members). The judge does not
+ *    re-derive the members of a dynamic group with rules: a caller that reads
+ *    stored members gets the result of the group's last evaluation;
  *  - rules it can read: a dynamic group's rules must be ones the group routes
  *    would accept.
  *

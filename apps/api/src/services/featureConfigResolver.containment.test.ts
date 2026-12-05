@@ -99,6 +99,7 @@ vi.mock('drizzle-orm', () => {
 });
 
 vi.mock('./executionTargetGating', () => ({
+  createExecutionTargetScan: () => ({ rows: new Map(), notFound: new Set() }),
   resolveExecutionSafeGroupIds: vi.fn(async (ids: string[]) => ({ allowedGroupIds: ids, refusedGroups: [] })),
 }));
 
@@ -202,7 +203,7 @@ describe('resolveContainmentPolicy', () => {
       .mockReturnValueOnce(makeChain([]));
     vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [] });
     await resolveContainmentPolicy('device-1');
-    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith(['self-selected-group']);
+    expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith(['self-selected-group'], { members: { scope: 'device', deviceId: 'device-1' } });
     const query = selectMock.mock.results[3]!.value;
     expect(JSON.stringify(query.where.mock.calls)).not.toContain('self-selected-group');
   });
