@@ -328,7 +328,7 @@ interface NavSection {
 // Exported for structural nav tests (see Sidebar.nav.test.tsx).
 // Feature maturity keys for runtime-extension nav links, by extension name
 // (`/extensions/<name>/…`). Unlisted extensions carry no key.
-const EXTENSION_NAV_FEATURE: Partial<Record<string, FeatureKey>> = { workspace: 'knowledge_sources' };
+export const EXTENSION_NAV_FEATURE: Partial<Record<string, FeatureKey>> = { workspace: 'knowledge_sources' };
 
 export const navSections: NavSection[] = [
   {
