@@ -103,6 +103,7 @@ export function auditRefusedExecutionGroups(
   action: string,
   refusedGroups: RefusedExecutionGroup[],
 ): void {
+  if (refusedGroups.length === 0) return;
   const now = Date.now();
   for (const [key, at] of recordedRefusals) {
     if (now - at >= REFUSED_GROUP_AUDIT_WINDOW_MS) recordedRefusals.delete(key);

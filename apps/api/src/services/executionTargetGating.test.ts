@@ -147,4 +147,12 @@ describe('auditRefusedExecutionGroups throttle (#13266)', () => {
     expect(auditMock).toHaveBeenCalledTimes(2);
     expect(auditMock.mock.calls[1][1].resourceId).toBe('g2');
   });
+
+  it('ignores refused-field order, handles a null org, and no-ops on an empty list', () => {
+    auditRefusedExecutionGroups(null, action, [{ id: 'g1', refusedFields: ['a', 'b'] }]);
+    auditRefusedExecutionGroups(null, action, [{ id: 'g1', refusedFields: ['b', 'a'] }]);
+    auditRefusedExecutionGroups(null, action, []);
+    expect(auditMock).toHaveBeenCalledTimes(1);
+    expect(auditMock.mock.calls[0][1].details).toEqual({ refusedFields: ['a', 'b'] });
+  });
 });
