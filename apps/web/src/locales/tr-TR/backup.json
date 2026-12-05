@@ -389,7 +389,7 @@
     "selective": "Seçici",
     "expiresInHours": "Süresi birkaç saat içinde doluyor",
     "optionalTargetConfigJson": "İsteğe bağlı hedef yapılandırması JSON",
-    "targetpathsNotesOptional": "{\"hedefYollar\":[...],\"notlar\":\"isteğe bağlı\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"isteğe bağlı\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Kurtarma aracısı için belirteçte saklanır. Geçersiz kılmaya ihtiyacınız yoksa boş bırakın.",
     "createToken": "Jeton oluştur",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "Düz metin belirteci yalnızca bir kez döndürülür; bu nedenle, oluşturulduktan hemen sonra komutu kopyalayın.",
@@ -1149,6 +1149,7 @@
       "history": "Son 28 gün",
       "errors": "Hatalar",
       "verifiedBootable": "Önyükleme doğrulandı",
+      "lastTestRestore": "Son test geri yükleme",
       "agent": "Aracı"
     },
     "verifiedBootable": {
@@ -1156,6 +1157,14 @@
       "failed": "Başarısız",
       "never_run": "Hiç çalıştırılmadı",
       "not_applicable": "Yok"
+    },
+    "testRestore": {
+      "passed": "Başarılı",
+      "failed": "Başarısız",
+      "partial": "Kısmi",
+      "pending": "Beklemede",
+      "running": "Çalışıyor",
+      "never": "Hiç"
     },
     "dataSource": {
       "files": "Dosyalar ve klasörler",

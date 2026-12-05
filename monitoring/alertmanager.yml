@@ -24,7 +24,9 @@ route:
   receiver: 'default'
 
   # Group alerts by these labels
-  group_by: ['alertname', 'severity', 'job']
+  # `region` (#11732): the database storage alerts aggregate by region and
+  # carry no `job`, so without it both regions would share one notification.
+  group_by: ['alertname', 'severity', 'job', 'region']
 
   # Wait this long to buffer alerts of the same group before sending notification
   group_wait: 30s
@@ -62,6 +64,24 @@ inhibit_rules:
     target_match:
       severity: 'warning'
     equal: ['alertname', 'job']
+
+  # #11732: the critical tier of a pair with distinct names suppresses its
+  # warning tier for the same region / volume.
+  - source_match:
+      alertname: 'BreezeDbStorageCritical'
+    target_match:
+      alertname: 'BreezeDbStorageHigh'
+    equal: ['region']
+  - source_match:
+      alertname: 'BreezeDbStorageFullImminent'
+    target_match:
+      alertname: 'BreezeDbStorageFullSoon'
+    equal: ['region']
+  - source_match:
+      alertname: 'DiskSpaceCritical'
+    target_match:
+      alertname: 'DiskSpaceLow'
+    equal: ['instance', 'mountpoint']
 
   # If API is down, suppress individual endpoint alerts
   - source_match:

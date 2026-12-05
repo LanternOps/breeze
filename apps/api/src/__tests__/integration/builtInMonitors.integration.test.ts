@@ -142,7 +142,7 @@ describe('ensureBuiltInMonitorsForPartner', () => {
     const resolution = await withDbAccessContext(SYSTEM_CTX, () => resolveMonitorsForDevice(device.id));
     expect(resolution).toEqual({ kind: 'resolved', monitors: [] });
 
-    expect(await marker(partner.id)).toMatchObject({ version: 6 });
+    expect(await marker(partner.id)).toMatchObject({ version: 7 });
   });
 
   it('is a no-op on the second call', async () => {
@@ -171,7 +171,7 @@ describe('ensureBuiltInMonitorsForPartner', () => {
   // The production shape every existing partner is in: marker at version 2
   // with legacy rows (one deleted, one edited) gains the eight later defaults,
   // keeps surviving rows and edits, never resurrects the deleted one, and moves
-  // the marker to version 6 with provisionedAt kept.
+  // the marker to the current version with provisionedAt kept.
   it('upgrades version 2 without restoring deleted defaults or overwriting edits', async () => {
     const partner = await newPartner();
     await withDbAccessContext(SYSTEM_CTX, () =>
@@ -235,7 +235,7 @@ describe('ensureBuiltInMonitorsForPartner', () => {
     for (const row of before)
       expect(after.find((next) => next.id === row.id)).toEqual(row);
     expect(await marker(partner.id)).toMatchObject({
-      version: 6,
+      version: 7,
       provisionedAt: '2026-01-01T00:00:00.000Z',
     });
     expect(
@@ -297,7 +297,7 @@ describe('ensureBuiltInMonitorsForPartner', () => {
     for (const row of before)
       expect(after.find((r) => r.id === row.id)).toEqual(row);
     expect(await marker(partner.id)).toMatchObject({
-      version: 6,
+      version: 7,
       provisionedAt: '2026-01-01T00:00:00.000Z',
     });
     expect(
@@ -340,7 +340,7 @@ describe('ensureBuiltInMonitorsForPartner', () => {
     expect(
       rows.filter((row) => row.builtinKey === 'time_policy_not_applied'),
     ).toHaveLength(1);
-    expect(await marker(partner.id)).toMatchObject({ version: 6 });
+    expect(await marker(partner.id)).toMatchObject({ version: 7 });
     expect(
       await withDbAccessContext(SYSTEM_CTX, () =>
         db
@@ -371,7 +371,7 @@ describe('ensureBuiltInMonitorsForPartner', () => {
     const image = (await builtInsFor(partner.id)).filter((r) => r.builtinKey === 'container_image_out_of_date');
     expect(image).toHaveLength(1);
     expect(image[0]).toMatchObject({ kind: 'container_image_currency', orgId: null, partnerId: partner.id, condition: { minDaysBehind: 7 } });
-    expect(await marker(partner.id)).toMatchObject({ version: 6 });
+    expect(await marker(partner.id)).toMatchObject({ version: 7 });
 
     await deleteImageDefault();
     expect(await withDbAccessContext(SYSTEM_CTX, () => ensureBuiltInMonitorsForPartner(partner.id)))
@@ -428,7 +428,7 @@ describe('createPartner() hook', () => {
     const rows = await builtInsFor(created.partnerId);
     expect(rows).toHaveLength(BUILT_IN_MONITOR_DEFAULTS.length);
     expect(rows.every((r) => r.createdBy === created.adminUserId)).toBe(true);
-    expect(await marker(created.partnerId)).toMatchObject({ version: 6 });
+    expect(await marker(created.partnerId)).toMatchObject({ version: 7 });
   });
 });
 

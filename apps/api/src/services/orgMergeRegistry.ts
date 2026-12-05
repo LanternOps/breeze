@@ -1173,6 +1173,7 @@ const REPOINT_TABLES: readonly string[] = [
   "invoice_line_devices",
   "invoice_lines",
   "invoice_payments",
+  "invoice_refunds",
   "invoice_stripe_payments",
   "invoices",
   // Learned networks (#12369 W01a): colliding fingerprints are already gone after the learned_networks resolve

@@ -389,7 +389,7 @@
     "selective": "Selettivo",
     "expiresInHours": "Scade tra ore",
     "optionalTargetConfigJson": "JSON configurazione destinazione opzionale",
-    "targetpathsNotesOptional": "{\"targetPaths\":[...],\"notes\":\"optional\"}",
+    "targetpathsNotesOptional": "{\"targetPaths\":{\"/home\":\"/restore/home\",\"C:\\\\Users\":\"D:\\\\Restored\\\\Users\"},\"notes\":\"facoltativo\"}",
     "storedOnTheTokenForTheRecoveryAgent": "Archiviato nel token per l'agente di ripristino. Lascia vuoto se non servono override.",
     "createToken": "Crea token",
     "thePlaintextTokenIsOnlyReturnedOnceSo": "Il token in chiaro viene restituito una sola volta, quindi copia il comando subito dopo la creazione.",
@@ -1149,6 +1149,7 @@
       "history": "Ultimi 28 giorni",
       "errors": "Errori",
       "verifiedBootable": "Avviabilità verificata",
+      "lastTestRestore": "Ultimo ripristino di prova",
       "agent": "Agente"
     },
     "verifiedBootable": {
@@ -1156,6 +1157,14 @@
       "failed": "Non riuscito",
       "never_run": "Mai eseguito",
       "not_applicable": "n.d."
+    },
+    "testRestore": {
+      "passed": "Superato",
+      "failed": "Non riuscito",
+      "partial": "Parziale",
+      "pending": "In attesa",
+      "running": "In corso",
+      "never": "Mai"
     },
     "dataSource": {
       "files": "File e cartelle",

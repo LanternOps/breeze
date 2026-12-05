@@ -1927,7 +1927,8 @@
       "partially_paid": "Teilweise bezahlt",
       "overdue": "Überfällig",
       "paid": "Bezahlt",
-      "void": "Storniert"
+      "void": "Storniert",
+      "refunded": "Erstattet"
     }
   },
   "invoiceEditor": {

@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ENV_SCHEMA_KEYS, buildEnvParseInput, validateConfig } from './validate';
+import { ENV_SCHEMA_KEYS, RETENTION_ENFORCE_BY_DEFAULT_FLAGS, buildEnvParseInput, validateConfig } from './validate';
 
 function withEnv(overrides: Record<string, string>, fn: () => void) {
   const original: Record<string, string | undefined> = {};
@@ -1437,6 +1437,72 @@ describe('validateConfig', () => {
     warnSpy.mockRestore();
   });
 
+  // Retention enforce-by-default (the four operational-telemetry jobs): the boot
+  // log must say what the unset default now does, and how to opt out.
+  const ENFORCE_BY_DEFAULT_RETENTION = [
+    'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
+    'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
+    'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
+    'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+  ];
+  const retentionLines = (warnSpy: { mock: { calls: unknown[][] } }) =>
+    warnSpy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('RETENTION_ENFORCE'));
+
+  it('states at boot, naming each variable, that unset retention flags ENFORCE by default and how to opt out', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv }, () => {
+      validateConfig();
+      const lines = retentionLines(warnSpy);
+      expect(lines).toHaveLength(1);
+      for (const name of ENFORCE_BY_DEFAULT_RETENTION) expect(lines[0]).toContain(name);
+      expect(lines[0]).toContain('ENFORCE by default');
+      expect(lines[0]).toContain('<NAME>=false');
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('lists only the retention flags still on the enforcing default', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    withEnv({ ...validEnv, FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: 'false', USER_NOTIFICATION_READ_RETENTION_ENFORCE: '1' }, () => {
+      validateConfig();
+      const lines = retentionLines(warnSpy);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE');
+      expect(lines[0]).not.toContain('FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE');
+      expect(lines[0]).not.toContain('USER_NOTIFICATION_READ_RETENTION_ENFORCE');
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('is silent when every enforcing-default retention flag is set explicitly', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const explicit = Object.fromEntries(ENFORCE_BY_DEFAULT_RETENTION.map((name) => [name, 'false']));
+    withEnv({ ...validEnv, ...explicit }, () => {
+      validateConfig();
+      expect(retentionLines(warnSpy)).toHaveLength(0);
+    });
+    warnSpy.mockRestore();
+  });
+
+  it('names the same four flags the code enforces by default', () => {
+    expect([...RETENTION_ENFORCE_BY_DEFAULT_FLAGS]).toEqual(ENFORCE_BY_DEFAULT_RETENTION);
+  });
+
+  it.each(ENFORCE_BY_DEFAULT_RETENTION.flatMap((name) => ['yes', 'on', 'no'].map((value) => [name, value])))(
+    'warns that %s=%j runs report-only despite the enforcing default',
+    (name, value) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, [name]: value }, () => {
+        validateConfig();
+        const lines = retentionLines(warnSpy).filter((l) => l.includes(`"${value}"`));
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain(name);
+        expect(lines[0]).toContain('report-only');
+      });
+      warnSpy.mockRestore();
+    },
+  );
+
   it.each(['2147483648', '52428800', ''])('does not warn about TICKET_IMPORT_MAX_BYTES_PER_HOUR=%j', (value) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     withEnv({ ...validEnv, TICKET_IMPORT_MAX_BYTES_PER_HOUR: value }, () => {
@@ -2821,6 +2887,16 @@ describe('validateConfig', () => {
     it('warns when TURN_TLS_DIR is set without TURN_TLS_HOST (listener nobody is told about)', () => {
       const calls = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_DIR: '/opt/breeze/coturn-tls' });
       expect(calls.join('\n')).toMatch(/TURN_TLS_DIR is set but TURN_TLS_HOST is not/);
+    });
+
+    it('names the configured TURN_TLS_PORT in the warnings, not a fixed 5349 (#11838)', () => {
+      const hostOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com', TURN_TLS_PORT: '443' });
+      expect(hostOnly.join('\n')).toMatch(/will not bind 443\b/);
+      expect(hostOnly.join('\n')).not.toContain('5349');
+      const dirOnly = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_DIR: '/opt/breeze/coturn-tls', TURN_TLS_PORT: '443' });
+      expect(dirOnly.join('\n')).toMatch(/serve TURNS on 443\b/);
+      const defaults = turnWarnings({ TURN_HOST: '203.0.113.10', TURN_TLS_HOST: 'turn.example.com' });
+      expect(defaults.join('\n')).toMatch(/will not bind 5349\b/);
     });
 
     it('warns when TURN_TLS_HOST is set but TURN_HOST is empty (no TURN advertised at all)', () => {

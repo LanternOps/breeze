@@ -334,6 +334,12 @@ const ORG_ID_COLUMN_UPDATE_REPOINT_TABLES: Readonly<Record<string, string>> = {
 
 /** BENIGN = fires on the repoint but does not obstruct it. Reason per entry. */
 const ORG_ID_BENIGN_TRIGGERS: Readonly<Record<string, string>> = {
+  // #3792 (2027-02-10-100510-invoice-refunds-terminal-guards.sql): refunded-terminal guards.
+  // Each RAISEs only on a status move off 'refunded', a payment amount/invoice change on a
+  // refunded invoice, or a payment re-linked to a refunded mapping. A repoint writes org_id only.
+  'invoices.invoices_refunded_terminal_guard': 'fires only on UPDATE OF status and raises only when status leaves refunded; a repoint does not write status',
+  'invoice_payments.invoice_payments_not_refunded_guard': 'fires only on UPDATE OF invoice_id, amount; a repoint writes org_id only',
+  'invoice_stripe_payments.invoice_stripe_payments_refunded_terminal_guard': 'raises only when a refunded mapping changes status or gains invoice_payment_id; a repoint writes neither',
   // AI-run helpdesk loop W03 (#4176, 2027-02-08-100300-ticket-link-provenance.sql):
   // reads only device_id, the device-link columns and the requester columns. It
   // RAISEs only on a device_link_source change with the device unchanged or a

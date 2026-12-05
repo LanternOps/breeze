@@ -1,6 +1,6 @@
 /**
- * device_filesystem_snapshots retention (#4342 W1). REPORT-ONLY until
- * FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE=true (see retentionTarget.ts).
+ * device_filesystem_snapshots retention (#4342 W1). ENFORCING by default;
+ * FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE=false makes it report-only (see retentionTarget.ts).
  *
  * One row per disk-usage scan (largest files/dirs, temp and download
  * findings as jsonb, ~200 KB a row), never removed. A daily sweep deletes
@@ -42,7 +42,7 @@ const DEFAULT_RETENTION_DAYS = resolveRetentionDays(
 );
 const BATCH_SIZE = parsePositiveIntEnv(LOG_PREFIX, 'FILESYSTEM_SNAPSHOT_RETENTION_BATCH_SIZE', 100);
 const MAX_BATCHES = parsePositiveIntEnv(LOG_PREFIX, 'FILESYSTEM_SNAPSHOT_RETENTION_MAX_BATCHES', 50);
-const ENFORCE = retentionEnforceFromEnv(LOG_PREFIX, 'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE', false);
+const ENFORCE = retentionEnforceFromEnv(LOG_PREFIX, 'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE', true);
 
 export const FILESYSTEM_SNAPSHOT_RETENTION_TARGET: RetentionTarget = {
   metricName: 'filesystem_snapshot_retention',

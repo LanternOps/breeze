@@ -541,7 +541,7 @@ const envObjectSchema = z
     TURN_TLS_PORT: z
       .string()
       .optional()
-      .describe('Port for the advertised turns: URL. Defaults to 5349.'),
+      .describe('Port for the advertised turns: URL, and the TLS port the bundled coturn listens on. Defaults to 5349; use 443 for sites that allow only 80/443.'),
 
     BREEZE_APP_DB_PASSWORD: z
       .string()
@@ -661,6 +661,13 @@ const envObjectSchema = z
       .string()
       .optional()
       .describe('Set to true to let directory deprovisioning disable customer-portal sign-ins; unset = report only.'),
+    // Retention jobs that ENFORCE by default (retentionEnforceFromEnv with a
+    // true code default): operational telemetry only. Declared so
+    // collectWarnings() can tell the operator at boot what an unset flag does.
+    AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE: z.string().optional(),
+    SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: z.string().optional(),
+    FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: z.string().optional(),
+    USER_NOTIFICATION_READ_RETENTION_ENFORCE: z.string().optional(),
     TICKET_IMPORT_MAX_BYTES_PER_HOUR: z
       .string()
       .optional()
@@ -3030,6 +3037,19 @@ const envSchema = envObjectSchema
 // Inferred config type from the schema
 export type AppConfig = z.infer<typeof envSchema>;
 
+/**
+ * The only `<NAME>_RETENTION_ENFORCE` flags whose code default is `true`
+ * (retentionEnforceFromEnv(..., true)): operational telemetry. Every other
+ * retention flag defaults to report-only. `jobs/retentionEnforceDefaults.test.ts`
+ * scans every call site and fails if this list and the code disagree.
+ */
+export const RETENTION_ENFORCE_BY_DEFAULT_FLAGS = [
+  'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
+  'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
+  'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
+  'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+] as const;
+
 // ---------------------------------------------------------------------------
 // Parse input
 // ---------------------------------------------------------------------------
@@ -3251,21 +3271,23 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
     });
   }
 
-  // #6163 — TURN over TLS needs BOTH halves: the bundled coturn only binds 5349
-  // when TURN_TLS_DIR holds a readable certificate, and the API only advertises
+  // #6163 — TURN over TLS needs BOTH halves: the bundled coturn only binds
+  // TURN_TLS_PORT (default 5349; 443 for 80/443-only sites, #11838) when
+  // TURN_TLS_DIR holds a readable certificate, and the API only advertises
   // `turns:` when TURN_TLS_HOST is set. Setting one without the other is silent
   // in production — either a listener nobody is told about, or a `turns:` URL
   // pointing at a port that never came up. coturn cannot warn about the API's
   // half and the API cannot see coturn's, so warn here, where both are visible.
   const turnTlsHost = (env.TURN_TLS_HOST ?? '').trim();
   const turnTlsDir = (env.TURN_TLS_DIR ?? '').trim();
+  const turnTlsPort = String(env.TURN_TLS_PORT ?? '').trim() || '5349';
   if (turnTlsHost && !turnTlsDir) {
     warnings.push({
       key: 'TURN_TLS_HOST',
       message:
         'TURN_TLS_HOST is set but TURN_TLS_DIR is not. The API will advertise a ' +
         'turns: URL, but the bundled coturn has no certificate and will not bind ' +
-        '5349 — clients get a TURN candidate that never completes a TLS handshake. ' +
+        `${turnTlsPort} — clients get a TURN candidate that never completes a TLS handshake. ` +
         'Set TURN_TLS_DIR, or unset TURN_TLS_HOST. (Ignore this if TLS is ' +
         'terminated by an EXTERNAL TURN server.)',
     });
@@ -3275,7 +3297,7 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
       key: 'TURN_TLS_DIR',
       message:
         'TURN_TLS_DIR is set but TURN_TLS_HOST is not. coturn will serve TURNS on ' +
-        '5349, but the API never advertises a turns: URL, so no client will ever ' +
+        `${turnTlsPort}, but the API never advertises a turns: URL, so no client will ever ` +
         'use it. Set TURN_TLS_HOST to the hostname on the certificate.',
     });
   }
@@ -3330,6 +3352,34 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
       message:
         `"${env.PORTAL_DIRECTORY_DEPROVISION_ENFORCE}" is not true/1 or false/0; directory deprovisioning ` +
         'runs report-only (nothing is disabled).',
+    });
+  }
+
+  // Retention jobs that ENFORCE by default. Each reads its flag through
+  // retentionEnforceFromEnv(..., true): unset or empty enforces, false/0 opts
+  // out, and any other value runs report-only (deletion cannot be undone, so an
+  // ambiguous value fails toward counting). Say so once at boot.
+  const retentionOnDefault: string[] = [];
+  for (const key of RETENTION_ENFORCE_BY_DEFAULT_FLAGS) {
+    const raw = (env[key] ?? '').trim();
+    const value = raw.toLowerCase();
+    if (value === '') {
+      retentionOnDefault.push(key);
+    } else if (!['true', '1', 'false', '0'].includes(value)) {
+      warnings.push({
+        key,
+        message:
+          `"${raw}" is not true/1 or false/0; this retention job runs report-only ` +
+          '(it counts what it would delete and deletes nothing) although its default is to enforce.',
+      });
+    }
+  }
+  if (retentionOnDefault.length > 0) {
+    warnings.push({
+      key: 'RETENTION_ENFORCE_DEFAULTS',
+      message:
+        `${retentionOnDefault.join(', ')} not set: these retention jobs ENFORCE by default and delete rows past ` +
+        'their retention window (operational telemetry only). Set <NAME>=false to keep that job report-only.',
     });
   }
 
