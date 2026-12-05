@@ -90,6 +90,7 @@ export function createExecutionTargetScan(): ExecutionTargetScan {
  * is unexplained when its row was not added by hand (`added_by` is not
  * `manual`), or when it is not pinned now but a pin was logged at or after it
  * was added (pinning rewrites `added_by` to `manual`; unpinning keeps it).
+ * The pin check relies on `group_membership_log` keeping a member's rows for as long as the member stays.
  *
  * A dynamic group with rules is not checked here: its stored members are the
  * result of its last evaluation, which the judge does not repeat. The write
