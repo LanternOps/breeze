@@ -76,6 +76,7 @@ export default function BackupHealthDeviceTable({ rows }: { rows: BackupHealthRo
             <th className="pb-2 pr-3">{t('common:labels.status')}</th>
             <th className="pb-2 pr-3">{t('backupHealth.table.errors')}</th>
             <th className="pb-2 pr-3">{t('backupHealth.table.verifiedBootable')}</th>
+            <th className="pb-2 pr-3">{t('backupHealth.table.lastTestRestore')}</th>
             <th className="pb-2">{t('backupHealth.table.agent')}</th>
           </tr>
         </thead>
@@ -139,6 +140,16 @@ export default function BackupHealthDeviceTable({ rows }: { rows: BackupHealthRo
                     <div className="text-xs">
                       {formatDateTime(row.verifiedBootableAt, { fallback: '', month: 'short', day: 'numeric', year: 'numeric' })}
                     </div>
+                  )}
+                </td>
+                <td data-testid={`backup-health-test-restore-${row.key}`} className="py-2 pr-3 text-muted-foreground">
+                  {row.source !== 'breeze' ? '--' : !row.lastTestRestoreAt ? t('backupHealth.testRestore.never') : (
+                    <>
+                      {t(/* i18n-dynamic */ `backupHealth.testRestore.${row.lastTestRestoreStatus ?? 'unknown'}`, { defaultValue: row.lastTestRestoreStatus ?? '' })}
+                      <div className="text-xs">
+                        {formatDateTime(row.lastTestRestoreAt, { fallback: '', month: 'short', day: 'numeric', year: 'numeric' })}
+                      </div>
+                    </>
                   )}
                 </td>
                 <td className="py-2 text-muted-foreground">

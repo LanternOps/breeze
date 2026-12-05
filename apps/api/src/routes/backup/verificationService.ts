@@ -865,4 +865,11 @@ async function runBackupVerificationInternal(
 export { recomputeRecoveryReadinessForDevice } from './readinessCalculator';
 export { listRecoveryReadiness, getBackupHealthSummary } from './readinessCalculator';
 export { processBackupVerificationResult, timeoutStaleVerifications } from './verificationScheduled';
-export { ensurePostBackupIntegrityChecks, runWeeklyTestRestore, recalculateReadinessScores } from './verificationScheduled';
+export {
+  dispatchScheduledTestRestore,
+  ensurePostBackupIntegrityChecks,
+  planScheduledTestRestores,
+  recalculateReadinessScores,
+  runScheduledTestRestores,
+} from './verificationScheduled';
+export type { ScheduledTestRestoreTarget } from './verificationScheduled';
