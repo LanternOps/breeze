@@ -6,7 +6,7 @@
 
 import { z } from 'zod';
 import { filterConditionSchema } from '@breeze/shared/validators';
-import { describeGroupRule, MAX_GROUP_RULE_TEXT } from './deviceGroupRuleText';
+import { describeGroupRule, FULLY_COMPARED_SOFTWARE_VERSION, MAX_GROUP_RULE_TEXT } from './deviceGroupRuleText';
 import { pageZodShape } from './aiToolPagination';
 import { GENERATE_REPORT_TYPES } from './aiReportTypes';
 
@@ -60,6 +60,13 @@ function measureRule(node: unknown, depth: number, size: RuleSize): void {
   measureValue(record.value, size);
 }
 
+/**
+ * A software name: the engine trims it, so a name with leading or trailing
+ * spaces is refused instead of being stored in one form and run in another.
+ */
+const softwareName = z.string().min(1).max(500)
+  .refine((text) => text === text.trim(), { message: 'A software name may not start or end with spaces' });
+
 /*
  * The rule's value, as the shared filter schema accepts it, except that an
  * object value is strict: a key the value's shape does not have is refused
@@ -70,13 +77,6 @@ function measureRule(node: unknown, depth: number, size: RuleSize): void {
  * the approval text shows them as sent, the filter engine compares them as
  * dates, and the schema can be stated as JSON Schema for the assistant.
  */
-/**
- * A software name or version the filter engine reads as sent: the engine
- * trims both, so text with leading or trailing spaces is refused instead of
- * being stored in one form and run in another.
- */
-const softwareText = (max: number) => z.string().min(1).max(max)
-  .refine((text) => text === text.trim(), { message: 'A software name or version may not start or end with spaces' });
 const dateText = z.string().trim().min(1).max(100)
   .refine((text) => !Number.isNaN(Date.parse(text)), { message: 'A date range end must be a date' });
 
@@ -89,7 +89,12 @@ const toolFilterValueSchema = z.union([
   z.strictObject({ from: z.number(), to: z.number() }),
   z.strictObject({ from: dateText, to: dateText }),
   z.strictObject({ amount: z.number().positive(), unit: z.enum(['minutes', 'hours', 'days', 'weeks', 'months']) }),
-  z.strictObject({ name: softwareText(500), version: softwareText(100) }),
+  z.strictObject({
+    name: softwareName,
+    version: z.string().max(100).regex(FULLY_COMPARED_SOFTWARE_VERSION, {
+      message: 'A software version must be numbers separated by dots, such as 23.1 or 10.0.5, with an optional leading v',
+    }),
+  }),
 ]);
 
 const toolFilterConditionSchema = filterConditionSchema.extend({ value: toolFilterValueSchema.optional() });
@@ -120,7 +125,8 @@ const groupRuleSchema = toolFilterGroupSchema.superRefine((rule, ctx) => {
   if (!text.renderable) {
     ctx.addIssue({
       code: 'custom',
-      message: 'This rule has a value its operator does not read (for example a range under "within the last"), '
+      message: 'This rule has a value the filter would not read as written (for example a range under "within the last", '
+        + 'or a software version with a suffix), '
         + `so it cannot be shown for approval as it would run. ${MAKE_IT_IN_THE_WEB_APP}`,
     });
     return;

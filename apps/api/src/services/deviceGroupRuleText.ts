@@ -83,6 +83,18 @@ export const FIELD_OBJECT_VALUE_KEYS: Readonly<Record<string, readonly string[]>
   'software.version': ['name', 'version'],
 };
 
+/**
+ * A software version the engine compares in full: numbers separated by dots,
+ * with an optional leading `v` that it drops (`normalizeSoftwareVersion` and
+ * `softwareVersionKeySql` compare only this leading part of a version).
+ */
+export const FULLY_COMPARED_SOFTWARE_VERSION = /^[vV]?(\d+(?:\.\d+)*)$/;
+
+/** The version as the engine compares it, or null when it would compare only part of it. */
+export function comparedSoftwareVersion(version: string): string | null {
+  return FULLY_COMPARED_SOFTWARE_VERSION.exec(version)?.[1] ?? null;
+}
+
 /** The keys the engine reads from this condition's object value, or null when it reads none. */
 export function objectValueKeys(field: string, operator: string): readonly string[] | null {
   const byField = FIELD_OBJECT_VALUE_KEYS[field];
@@ -110,8 +122,9 @@ function objectValueText(field: string, operator: string, record: Record<string,
   if (FIELD_OBJECT_VALUE_KEYS[field]) {
     // The engine reads the software version value through this schema, which trims both.
     const parsed = softwareVersionValueSchema.safeParse(record);
-    if (!parsed.success) return null;
-    return `${quoted(parsed.data.name)} version ${quoted(parsed.data.version)}`;
+    const version = parsed.success ? comparedSoftwareVersion(parsed.data.version) : null;
+    if (!parsed.success || version === null) return null;
+    return `${quoted(parsed.data.name)} version ${quoted(version)}`;
   }
   return operator === 'between' ? `${parts.from} and ${parts.to}` : `${parts.amount} ${parts.unit}`;
 }

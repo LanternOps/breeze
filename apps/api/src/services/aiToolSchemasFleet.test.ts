@@ -368,6 +368,22 @@ describe('manage_groups rule values: object values are strict', () => {
     expect(parse('manage_groups', rule('software.version', 'atLeast', { name: '7-Zip', version: '23.1 ' })).success).toBe(false);
   });
 
+  it('refuses a software version the engine does not compare in full', () => {
+    for (const version of ['23.1-rc9', 'latest', '', '1..2']) {
+      for (const operator of ['below', 'atLeast', 'equals']) {
+        expect(parse('manage_groups', rule('software.version', operator, { name: '7-Zip', version })).success, `${operator} ${version}`).toBe(false);
+      }
+    }
+  });
+
+  it('accepts a software version of numbers and dots, with or without a leading v', () => {
+    for (const version of ['23.1', '10', '1.2.3.4', 'v23.1', 'V10']) {
+      for (const operator of ['below', 'atLeast', 'equals']) {
+        expect(parse('manage_groups', rule('software.version', operator, { name: '7-Zip', version })).success, `${operator} ${version}`).toBe(true);
+      }
+    }
+  });
+
   it('refuses a software version value on a field that does not read one', () => {
     expect(parse('manage_groups', rule('hostname', 'equals', { name: '7-Zip', version: '23.1' })).success).toBe(false);
   });

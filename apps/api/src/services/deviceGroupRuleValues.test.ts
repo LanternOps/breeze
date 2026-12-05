@@ -66,6 +66,22 @@ describe('the keys of an object value the approval text shows', () => {
     expect(rule.text).toContain('"7-Zip" version "23.1"');
   });
 
+  it('show a software version as the engine compares it', () => {
+    const shown = (version: string) => describeGroupRule(one('software.version', 'atLeast', { name: '7-Zip', version }));
+    expect(shown('23.1').text).toContain('"7-Zip" version "23.1"');
+    expect(shown('10').text).toContain('"7-Zip" version "10"');
+    expect(shown('1.2.3.4').text).toContain('"7-Zip" version "1.2.3.4"');
+    expect(shown('v23.1').text).toContain('"7-Zip" version "23.1"');
+    expect(shown('v23.1').text).not.toContain('v23.1');
+    for (const version of ['23.1', '10', '1.2.3.4', 'v23.1']) expect(shown(version).renderable, version).toBe(true);
+  });
+
+  it('are not renderable when the engine compares only part of the software version', () => {
+    for (const version of ['23.1-rc9', 'latest', '1..2']) {
+      expect(describeGroupRule(one('software.version', 'equals', { name: '7-Zip', version })).renderable, version).toBe(false);
+    }
+  });
+
   it('show the values the engine uses for a relative time and a range', () => {
     const recent = describeGroupRule(one('lastSeenAt', 'withinLast', { amount: 3650, unit: 'days' }));
     expect(recent.renderable).toBe(true);
