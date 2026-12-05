@@ -11,10 +11,13 @@
  *  - one prepared statement, executed again under a new context with its
  *    cached plan, follows each new context in both forms (reads, a bind
  *    parameter, and an update);
- *  - a cursor's later fetches, and the rest of a statement after a function
- *    it calls has changed the context, use the context the statement started
- *    with in the statement-context form and the current context in the
- *    one-argument form. dbCursorUsage.test.ts keeps cursors out of the source
+ *  - in the statement-context form a statement reads the context when one of
+ *    its policy checks is first evaluated and keeps it for the rest of the
+ *    statement: a cursor's later fetches keep the context of its first fetch,
+ *    and after a function the statement calls changes the context, the
+ *    statement's later rows are still checked against the context read at
+ *    its first check. The one-argument form reads the current context for
+ *    every row. dbCursorUsage.test.ts keeps cursors out of the source
  *    and tenantContextRestore.test.ts requires every shipped function that
  *    changes the context to restore it before returning.
  *
@@ -384,7 +387,7 @@ describe('when org-access policies read the caller context', () => {
     }
   });
 
-  it('a cursor fetches with its opening context in the statement-context form and the current context in the one-argument form', async () => {
+  it('a cursor keeps the context of its first fetch in the statement-context form and follows the current context in the one-argument form', async () => {
     // The statement-context form reads the context when the cursor's first
     // row is fetched (that is when its subqueries run), not at DECLARE.
     const oldForm = await runCursor('per_row');
@@ -402,7 +405,7 @@ describe('when org-access policies read the caller context', () => {
     expect(newForm.rest).toEqual(A_ROWS.slice(1));
   });
 
-  it('a statement whose function changes the context uses its starting context in the statement-context form and the changed context in the one-argument form', async () => {
+  it('after a function changes the context mid-statement, the statement-context form keeps the context of its first policy check and the one-argument form follows the change', async () => {
     const oldForm = await runContextSwitch('per_row');
     const newForm = await runContextSwitch('per_statement');
     for (const run of [oldForm, newForm]) {
@@ -412,9 +415,10 @@ describe('when org-access policies read the caller context', () => {
       expect(run.orgIdsAfter).toBe(ORG.B);
       expect(run.next).toEqual(B_ROWS);
     }
-    // The first row passes under org A and the function switches the list to
-    // org B: the one-argument form checks every later row against org B, the
-    // statement-context form against org A.
+    // The first row's policy check runs under org A, before the function
+    // switches the list to org B: the one-argument form checks every later
+    // row against org B, the statement-context form keeps org A, read at that
+    // first check.
     expect(oldForm.rows).toEqual([A_ROWS[0], ...B_ROWS]);
     expect(newForm.rows).toEqual(A_ROWS);
   });

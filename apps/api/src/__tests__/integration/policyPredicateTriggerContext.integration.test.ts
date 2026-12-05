@@ -3,12 +3,13 @@
  * same outcome in both org-access policy forms.
  *
  * In the form that evaluates the caller's tenant context once per statement,
- * a policy reads the context when the statement starts; in the one-argument
- * form it reads it for every row. A trigger that elects system scope, reads
- * protected tables and restores the caller's context before it returns runs
- * between the caller's own row checks, so both forms agree only if the
- * restore happens and the trigger's own reads see system scope. These tests
- * drive such triggers as breeze_app in both forms and compare every outcome:
+ * a statement reads the context when one of its policy checks is first
+ * evaluated and keeps it for the rest of the statement; in the one-argument
+ * form every row's check reads the context as it is then. A row trigger that
+ * elects system scope, reads protected tables and restores the caller's
+ * context before it returns runs between the caller's own row checks, so both
+ * forms agree when the restore happens. These tests drive such triggers as
+ * breeze_app in both forms and compare every outcome:
  *
  *  - a fixture SECURITY INVOKER trigger on a multi-row statement, counting
  *    two protected fixture tables in system scope for each row;
@@ -17,6 +18,14 @@
  *    system scope for each row;
  *  - the shipped device-group membership trigger (SECURITY DEFINER; its
  *    owner bypasses row security in the test database).
+ *
+ * A variant of the fixture trigger that does not restore the scope pins what
+ * each form does when the context changes inside a statement: an INSERT's
+ * first WITH CHECK is evaluated after the first row's BEFORE trigger, so both
+ * forms check every row in the changed scope; an UPDATE's USING is evaluated
+ * at the scan, before the first row's trigger, so the statement-context form
+ * keeps the organization context for the whole scan while the one-argument
+ * form reads the changed scope for every later row.
  *
  * Each run is one transaction on one owner connection, always rolled back:
  * the owner brings the tables to the form with
@@ -113,6 +122,8 @@ const ORG_A_GUCS: Gucs = {
   scope: 'organization', orgId: ORG.A, accessibleOrgIds: ORG.A, accessiblePartnerIds: '', currentPartnerId: '', ...NO_USER,
 };
 
+const CONTEXT_SQL = `SELECT public.breeze_current_scope() AS scope, current_setting('breeze.accessible_org_ids', true) AS org_ids`;
+
 const markValues = (rows: Array<[number, Tenant]>) =>
   rows.map(([n, k]) => `('${MARK(n)}', '${ORG[k]}', 'new')`).join(', ');
 const MARK_COLS = 'id, org_id, scope_seen, rows_seen, other_seen';
@@ -121,20 +132,14 @@ const MARK_STEPS: Step[] = [
   { name: 'insert three org A rows', sql: `INSERT INTO public.pptc_marks (id, org_id, label) VALUES ${markValues([[5, 'A'], [6, 'A'], [7, 'A']])} RETURNING ${MARK_COLS}` },
   { name: 'insert with an org B row between org A rows', sql: `INSERT INTO public.pptc_marks (id, org_id, label) VALUES ${markValues([[8, 'A'], [9, 'B'], [10, 'A']])} RETURNING ${MARK_COLS}` },
   { name: 'update every visible row', sql: `WITH u AS (UPDATE public.pptc_marks SET label = 'updated' RETURNING ${MARK_COLS}) SELECT * FROM u ORDER BY id` },
-  {
-    name: 'context after the statements',
-    sql: `SELECT public.breeze_current_scope() AS scope, current_setting('breeze.accessible_org_ids', true) AS org_ids`,
-  },
+  { name: 'context after the statements', sql: CONTEXT_SQL },
   { name: 'counts as the caller', sql: 'SELECT (SELECT count(*)::int FROM public.pptc_rows) AS rows, (SELECT count(*)::int FROM public.pptc_other) AS other' },
   { name: 'read visible rows', sql: `SELECT id, label FROM public.pptc_marks ORDER BY id` },
 ];
 
-interface MarksOptions { control?: 'trigger does not restore' }
-
-async function runMarks(form: Form, opts: MarksOptions = {}): Promise<StepOutcome[]> {
+async function runMarks(form: Form): Promise<StepOutcome[]> {
   const outcomes = await rolledBack(owner, async (tx) => {
     await setTablesForm(tx, FIXTURE_POLICIES, form);
-    if (opts.control) await tx.unsafe(COUNT_AS_SYSTEM(false));
     // Seeded as the owner, in scan order A, B, A, B.
     await tx.unsafe(`INSERT INTO public.pptc_marks (id, org_id, label) VALUES ${markValues([[1, 'A'], [2, 'B'], [3, 'A'], [4, 'B']])}`);
     await applyContext(tx, ORG_A_GUCS);
@@ -143,7 +148,39 @@ async function runMarks(form: Form, opts: MarksOptions = {}): Promise<StepOutcom
     for (const step of MARK_STEPS) out.push(await runStep(tx, step));
     return out;
   });
-  expectOnlyAllowedErrors(`marks, ${form}${opts.control ? `, ${opts.control}` : ''}`, outcomes, []);
+  expectOnlyAllowedErrors(`marks, ${form}`, outcomes, []);
+  return outcomes;
+}
+
+// A trigger that elects system scope and does NOT restore it. Each case is
+// its own rolled-back run: the statement starts in the org A context, and the
+// only change of scope is the one the trigger makes inside that statement.
+const LEAK_CASES = {
+  'insert: org A row, then org B row': `INSERT INTO public.pptc_marks (id, org_id, label) VALUES ${markValues([[5, 'A'], [6, 'B']])} RETURNING ${MARK_COLS}`,
+  'insert: org B row first, then org A row': `INSERT INTO public.pptc_marks (id, org_id, label) VALUES ${markValues([[5, 'B'], [6, 'A']])} RETURNING ${MARK_COLS}`,
+  'update: scan reaches org A, B, A, B rows': `WITH u AS (UPDATE public.pptc_marks SET label = 'updated' RETURNING ${MARK_COLS}) SELECT * FROM u ORDER BY id`,
+} as const;
+type LeakCase = keyof typeof LEAK_CASES;
+const LEAK_CASE_NAMES = Object.keys(LEAK_CASES) as LeakCase[];
+
+async function runLeak(form: Form, leakCase: LeakCase): Promise<StepOutcome[]> {
+  const outcomes = await rolledBack(owner, async (tx) => {
+    await setTablesForm(tx, FIXTURE_POLICIES, form);
+    await tx.unsafe(COUNT_AS_SYSTEM(false));
+    await tx.unsafe(`INSERT INTO public.pptc_marks (id, org_id, label) VALUES ${markValues([[1, 'A'], [2, 'B'], [3, 'A'], [4, 'B']])}`);
+    await applyContext(tx, ORG_A_GUCS);
+    await becomeApp(tx);
+    const steps: Step[] = [
+      { name: 'context before the statement', sql: CONTEXT_SQL },
+      { name: leakCase, sql: LEAK_CASES[leakCase] },
+      { name: 'context seen by the next statement', sql: CONTEXT_SQL },
+      { name: 'rows the next statement sees', sql: `SELECT id FROM public.pptc_marks ORDER BY id` },
+    ];
+    const out: StepOutcome[] = [];
+    for (const step of steps) out.push(await runStep(tx, step));
+    return out;
+  });
+  expectOnlyAllowedErrors(`leak, ${form}, ${leakCase}`, outcomes, []);
   return outcomes;
 }
 
@@ -399,15 +436,36 @@ describe('triggers that switch scope inside the caller statement', () => {
     expect(newRun).toEqual(oldRun);
   });
 
-  it('the comparison detects a trigger that does not restore the scope', async () => {
-    const restoring = await runMarks('per_row');
-    const leaking = await runMarks('per_row', { control: 'trigger does not restore' });
-    // The org B row of the multi-row insert is checked in system scope and
-    // accepted; the update reaches the org B rows; the scope stays system.
-    expect(leaking[1]).toMatchObject({ sqlstate: null, rowCount: 3 });
-    expect(leaking[2]!.rowCount).toBe(10);
-    expect(leaking[3]!.rows).toEqual([{ scope: 'system', org_ids: ORG.A }]);
-    expect(leaking).not.toEqual(restoring);
+  it.each(LEAK_CASE_NAMES)('a trigger that does not restore the scope, per policy form: %s', async (leakCase) => {
+    const seen = { scope_seen: 'system', rows_seen: 6, other_seen: 5 };
+    const mark = (n: number, k: Tenant) => ({ id: MARK(n), org_id: ORG[k], ...seen });
+    const orgA = succeeded('context before the statement', [{ scope: 'organization', org_ids: ORG.A }]);
+    const leaked = succeeded('context seen by the next statement', [{ scope: 'system', org_ids: ORG.A }]);
+    const all = (extra: Array<[number, Tenant]>) =>
+      succeeded('rows the next statement sees', [1, 2, 3, 4, ...extra.map(([n]) => n)].sort((x, y) => x - y).map((n) => ({ id: MARK(n) })));
+    const expected: Record<LeakCase, Record<Form, StepOutcome[]>> = {
+      'insert: org A row, then org B row': {
+        per_row: [orgA, succeeded('insert: org A row, then org B row', [mark(5, 'A'), mark(6, 'B')]), leaked, all([[5, 'A'], [6, 'B']])],
+        per_statement: [orgA, succeeded('insert: org A row, then org B row', [mark(5, 'A'), mark(6, 'B')]), leaked, all([[5, 'A'], [6, 'B']])],
+      },
+      'insert: org B row first, then org A row': {
+        per_row: [orgA, succeeded('insert: org B row first, then org A row', [mark(5, 'B'), mark(6, 'A')]), leaked, all([[5, 'B'], [6, 'A']])],
+        per_statement: [orgA, succeeded('insert: org B row first, then org A row', [mark(5, 'B'), mark(6, 'A')]), leaked, all([[5, 'B'], [6, 'A']])],
+      },
+      'update: scan reaches org A, B, A, B rows': {
+        per_row: [orgA, succeeded('update: scan reaches org A, B, A, B rows', [mark(1, 'A'), mark(2, 'B'), mark(3, 'A'), mark(4, 'B')]), leaked, all([])],
+        per_statement: [orgA, succeeded('update: scan reaches org A, B, A, B rows', [mark(1, 'A'), mark(3, 'A')]), leaked, all([])],
+      },
+    };
+    // Inserts: each row's BEFORE trigger runs before that row's WITH CHECK, and
+    // the statement-context form reads the context at the first WITH CHECK, so
+    // both forms check every row (the first one included) in system scope.
+    // Update: USING is evaluated at the scan, before the first row's trigger;
+    // the statement-context form keeps org A for the whole scan, the
+    // one-argument form reads system scope from the second row on.
+    // In every case the next statement starts in the leaked system scope.
+    const runs = { per_row: await runLeak('per_row', leakCase), per_statement: await runLeak('per_statement', leakCase) };
+    expect(runs).toEqual(expected[leakCase]);
   });
 
   it('the shipped custom field value trigger gives the same outcome in both policy forms', async () => {
