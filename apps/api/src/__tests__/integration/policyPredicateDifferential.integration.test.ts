@@ -46,6 +46,8 @@ interface StepOutcome {
 interface RunResult {
   caller: { role: string; scope: string; orgIds: string[] | null };
   steps: StepOutcome[];
+  // Every target as seeded, before the caller's script runs.
+  initial: Record<string, Row[]>;
   state: Record<string, Row[]>;
 }
 
@@ -407,6 +409,27 @@ async function runStep(tx: TransactionSql, target: Target, step: Step): Promise<
   }
 }
 
+// The full state of every target, read as the owner with system scope
+// elected for this read. The owner bypasses row security (asserted once per
+// file), so the read is complete whatever the caller's settings were.
+async function readState(tx: TransactionSql): Promise<Record<string, Row[]>> {
+  await tx`SELECT set_config('breeze.scope', 'system', true)`;
+  const state: Record<string, Row[]> = {};
+  for (const target of TARGETS) state[target.table] = await tableState(tx, target.table);
+  return state;
+}
+
+// Only a row-security refusal is an expected error. Any other SQLSTATE means
+// the step failed for a reason that has nothing to do with the policies, and
+// an identical failure in both runs would otherwise compare as equal.
+function unexpectedErrors(name: ContextName, opts: RunOptions, steps: StepOutcome[]): string[] {
+  const run = `${name}, ${opts.convert ? 'statement-context form' : 'one-argument form'}${opts.control ? `, ${opts.control}` : ''}`;
+  return steps
+    .filter((s) => s.sqlstate !== null && s.sqlstate !== '42501')
+    .map((s) => `${run}: ${s.target} "${s.step}" ${s.sqlstate} ${s.message}`
+      + (s.sqlstate === '25P02' ? ' (25P02 means a step ran in an aborted transaction: step isolation was lost)' : ''));
+}
+
 type Form = 'per_row' | 'per_statement';
 interface RunOptions { convert: boolean; control?: 'wrong ppd_direct policy' }
 
@@ -442,6 +465,7 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
       // independent of the generated organization ids.
       await tx`SELECT public.breeze_partner_export_lock_orgs_exclusive(${[t.org.A, t.org.B, t.org.C]}::uuid[])`;
       for (const target of TARGETS) for (const s of target.seed(t)) await tx.unsafe(s);
+      const initial = await readState(tx);
 
       await applyContext(tx, gucsFor(name, t));
       await tx.unsafe(`SET LOCAL ROLE ${APP_ROLE}`);
@@ -456,17 +480,22 @@ async function runScript(name: ContextName, opts: RunOptions): Promise<RunResult
         for (const step of script(target, t)) steps.push(await runStep(tx, target, step));
       }
 
+      const [still] = await tx<{ role: string }[]>`SELECT current_user::text AS role`;
+      expect(still!.role).toBe(APP_ROLE);
       await tx`RESET ROLE`;
-      const state: Record<string, Row[]> = {};
-      for (const target of TARGETS) state[target.table] = await tableState(tx, target.table);
+      const state = await readState(tx);
 
-      result = { caller: { role: caller!.role, scope: caller!.scope, orgIds: caller!.org_ids }, steps, state };
+      result = { caller: { role: caller!.role, scope: caller!.scope, orgIds: caller!.org_ids }, steps, initial, state };
       throw ROLLED_BACK;
     });
   } catch (err) {
     if (err !== ROLLED_BACK) throw err;
   }
   if (!result) throw new Error('the run produced no result');
+  const unexpected = unexpectedErrors(name, opts, result.steps);
+  if (unexpected.length > 0) {
+    throw new Error(`steps failed with a SQLSTATE other than 42501 (25P02 must never appear):\n${unexpected.join('\n')}`);
+  }
   return result;
 }
 
@@ -506,6 +535,23 @@ describe('org-access policy forms on two tenants', () => {
     baseline = await catalogState(owner);
     await owner.unsafe(CREATE_FIXTURES);
     withFixtures = await catalogState(owner);
+
+    // The owner's state reads are complete only if it bypasses row security;
+    // the script means something only if breeze_app does not.
+    const [ownerRole] = await owner<{ bypasses: boolean }[]>`
+      SELECT (rolsuper OR rolbypassrls) AS bypasses FROM pg_catalog.pg_roles WHERE rolname = current_user
+    `;
+    expect(ownerRole!.bypasses).toBe(true);
+    const [app] = await owner<{ super: boolean; bypass: boolean }[]>`
+      SELECT rolsuper AS super, rolbypassrls AS bypass FROM pg_catalog.pg_roles WHERE rolname = ${APP_ROLE}
+    `;
+    expect(app).toEqual({ super: false, bypass: false });
+    const owned = await owner<{ tbl: string }[]>`
+      SELECT c.relname AS tbl FROM pg_catalog.pg_class c
+       WHERE c.oid = ANY (${TARGETS.map((x) => x.table)}::regclass[])
+         AND pg_catalog.pg_has_role(${APP_ROLE}::name, c.relowner, 'USAGE')
+    `;
+    expect(owned).toEqual([]);
   });
 
   // The shared setup truncates the tenant tables before every test, so the
@@ -608,18 +654,19 @@ describe('org-access policy forms on two tenants', () => {
 
   it.each(REFUSE_ALL)('%s sees nothing and every write is refused', async (ctx) => {
     const run = await runScript(ctx, { convert: false });
-    const system = await runScript('system', { convert: false });
     for (const s of run.steps) {
-      if (s.kind === 'read') expect(s.rows, `${s.target} ${s.step}`).toEqual([]);
-      else expect(s.rowCount ?? 0, `${s.target} ${s.step}`).toBe(0);
-      if (s.kind === 'insert' || s.kind === 'upsert') expect(s.sqlstate, `${s.target} ${s.step}`).toBe('42501');
+      const label = `${s.target} ${s.step}`;
+      if (s.kind === 'read') {
+        expect({ sqlstate: s.sqlstate, rows: s.rows }, label).toEqual({ sqlstate: null, rows: [] });
+      } else if (s.kind === 'insert' || s.kind === 'upsert') {
+        expect(s.sqlstate, label).toBe('42501');
+      } else {
+        // Row security refuses an update or delete by matching no row.
+        expect({ sqlstate: s.sqlstate, rowCount: s.rowCount }, label).toEqual({ sqlstate: null, rowCount: 0 });
+      }
     }
-    // Nothing changed: the state equals the seeded rows, which system scope
-    // reads before it writes anything.
-    for (const target of TARGETS) {
-      const seededIds = stepOf(system, target, 'read before').rows.map((r) => r.id);
-      expect(run.state[target.table]!.map((r) => r.id), target.table).toEqual(seededIds);
-    }
+    // Nothing changed: every column of every row is as seeded.
+    expect(run.state).toEqual(run.initial);
   });
 
   it('the one-argument form isolates org A from org B on every target', async () => {
@@ -636,6 +683,8 @@ describe('org-access policy forms on two tenants', () => {
       expect(at('move B row to A'), target.table).toMatchObject({ sqlstate: null, rowCount: 0 });
       expect(at('update A row in place'), target.table).toMatchObject({ sqlstate: null, rowCount: 1 });
       expect(at('update B row in place'), target.table).toMatchObject({ sqlstate: null, rowCount: 0 });
+      expect(at('delete A row'), target.table).toMatchObject({ sqlstate: null, rowCount: 1 });
+      expect(stateTenant(run, target, idOf(target, tenants, 'A', 'delete')), target.table).toBe('absent');
       expect(at('delete B row'), target.table).toMatchObject({ sqlstate: null, rowCount: 0 });
       expect(stateTenant(run, target, idOf(target, tenants, 'B', 'delete')), target.table).toBe('B');
     }
