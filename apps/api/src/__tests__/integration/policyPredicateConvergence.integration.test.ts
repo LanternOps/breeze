@@ -1,0 +1,667 @@
+/**
+ * public.breeze_policy_predicates_converge switches the org-access calls in
+ * tenant policies between the two forms, one table per transaction, so that
+ * policies can evaluate the caller's tenant context once per statement. A
+ * table it cannot lock or convert is skipped and recorded in the ledger, and
+ * a later pass picks it up.
+ */
+import './setup';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import postgres, { type Sql } from 'postgres';
+import {
+  MIGRATION_SESSION_RESET_SQL,
+  hasNoTransactionDirective,
+  migrationSessionSql,
+  splitSqlStatements,
+} from '../../db/autoMigrate';
+
+const DATABASE_URL = process.env.DATABASE_URL!;
+
+const FIXTURES = [
+  'public.ppc_a', 'public.ppc_b', 'public.ppc_c', 'public.ppc_part', 'public.ppc_part_p1', 'public.ppc_part_p2',
+];
+const PPC_TREE = ['public.ppc_part', 'public.ppc_part_p1', 'public.ppc_part_p2', 'public.ppc_part_p3'];
+// Every table this file creates, by the name the ledger records.
+const LEDGER_NAMES = ['ppc_a', 'ppc_b', 'ppc_c', 'ppc_part', 'ppc_part_p1', 'ppc_part_p2', 'ppc_part_p3', 'ppc_late'];
+// ppc_a, ppc_b and ppc_c have two policies each, the partition tree one per table.
+const FIXTURE_POLICIES = 9;
+
+const ONE_ARG = 'public.breeze_has_org_access(uuid)';
+const THREE_ARG = 'public.breeze_has_org_access(uuid,text,uuid[])';
+const OWNER_ROLE = 'ppc_migration_owner';
+const ROUTINES_FOR_ROLE = [
+  'PROCEDURE public.breeze_policy_predicates_converge(regclass[], text, interval, integer)',
+  'FUNCTION public.breeze_policy_predicates_set(regclass, text)',
+  'FUNCTION public.breeze_policy_expr_rewrite(text, text)',
+  'FUNCTION public.breeze_policy_predicates_remaining(regclass[])',
+];
+
+const SUMMARY =
+  /^breeze_policy_predicates_converge: (\d+) tables converted, (\d+) tables skipped, (\d+) tables remaining$/;
+const ISOLATION_NOTICE =
+  'breeze_policy_predicates_converge must run in a read committed session; no table was converted';
+
+const DROP_FIXTURES = `
+  DROP EVENT TRIGGER IF EXISTS ppc_tamper;
+  DROP FUNCTION IF EXISTS public.ppc_tamper();
+  DROP TABLE IF EXISTS public.ppc_a, public.ppc_b, public.ppc_c, public.ppc_part, public.ppc_late CASCADE;
+`;
+
+const CREATE_FIXTURES = `
+  CREATE TABLE public.ppc_a (id integer, org_id uuid);
+  CREATE TABLE public.ppc_b (id integer, org_id uuid);
+  CREATE TABLE public.ppc_c (id integer, org_id uuid);
+  ALTER TABLE public.ppc_a ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE public.ppc_b ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE public.ppc_c ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY p_select ON public.ppc_a FOR SELECT USING (breeze_has_org_access(org_id));
+  CREATE POLICY p_update ON public.ppc_a FOR UPDATE
+    USING (breeze_has_org_access(org_id)) WITH CHECK (breeze_has_org_access(org_id));
+  CREATE POLICY p_select ON public.ppc_b FOR SELECT USING (breeze_has_org_access(org_id));
+  CREATE POLICY p_update ON public.ppc_b FOR UPDATE
+    USING (breeze_has_org_access(org_id)) WITH CHECK (breeze_has_org_access(org_id));
+  CREATE POLICY p_select ON public.ppc_c FOR SELECT USING (breeze_has_org_access(org_id));
+  CREATE POLICY p_update ON public.ppc_c FOR UPDATE
+    USING (breeze_has_org_access(org_id)) WITH CHECK (breeze_has_org_access(org_id));
+
+  CREATE TABLE public.ppc_part (id integer, org_id uuid) PARTITION BY LIST (id);
+  CREATE TABLE public.ppc_part_p1 PARTITION OF public.ppc_part FOR VALUES IN (1);
+  CREATE TABLE public.ppc_part_p2 PARTITION OF public.ppc_part FOR VALUES IN (2);
+  ALTER TABLE public.ppc_part ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE public.ppc_part_p1 ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE public.ppc_part_p2 ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY p ON public.ppc_part USING (breeze_has_org_access(org_id));
+  CREATE POLICY p ON public.ppc_part_p1 USING (breeze_has_org_access(org_id));
+  CREATE POLICY p ON public.ppc_part_p2 USING (breeze_has_org_access(org_id));
+
+  -- Stands in for a failure while the rewriter alters a policy on the table
+  -- named by the session setting ppc.tamper_table. ppc.tamper_mode 'verify'
+  -- stores other text once (the rewriter's verification then fails); any
+  -- other value is raised as that SQLSTATE.
+  CREATE FUNCTION public.ppc_tamper() RETURNS event_trigger LANGUAGE plpgsql AS $f$
+  DECLARE
+    mode text := pg_catalog.current_setting('ppc.tamper_mode', true);
+    target regclass := pg_catalog.to_regclass(coalesce(pg_catalog.current_setting('ppc.tamper_table', true), ''));
+    cmd record;
+    pol name;
+  BEGIN
+    IF coalesce(mode, '') = '' OR target IS NULL THEN RETURN; END IF;
+    FOR cmd IN SELECT * FROM pg_catalog.pg_event_trigger_ddl_commands() LOOP
+      SELECT p.polname INTO pol FROM pg_catalog.pg_policy p WHERE p.oid = cmd.objid AND p.polrelid = target;
+      IF cmd.object_type = 'policy' AND pol IS NOT NULL THEN
+        IF mode = 'verify' THEN
+          PERFORM pg_catalog.set_config('ppc.tamper_mode', '', true);
+          EXECUTE pg_catalog.format('ALTER POLICY %I ON %s USING (org_id IS NOT NULL)', pol, target);
+        ELSE
+          RAISE EXCEPTION USING ERRCODE = mode, MESSAGE = 'test trigger refuses this policy change';
+        END IF;
+      END IF;
+    END LOOP;
+  END
+  $f$;
+`;
+
+type CallOptions = { form?: 'per_statement' | 'per_row' | string; budget?: string; maxTables?: number; session?: string[] };
+type LedgerRow = {
+  table_name: string; policy_name: string; state: string; original_qual: string | null;
+  original_with_check: string | null; installed_hash: string | null; attempts: number;
+  last_sqlstate: string | null; updated_at: string;
+};
+type StoredPolicy = { tbl: string; name: string; qual: string | null; with_check: string | null };
+
+const qualified = (t: string) => (t.includes('.') ? t : `public.${t}`);
+const regclassArray = (tables: string[]) => `ARRAY[${tables.map((t) => `'${qualified(t)}'::regclass`).join(', ')}]`;
+
+function callSql(tables: string[], o: CallOptions = {}): string {
+  const args = [`p_tables => ${regclassArray(tables)}`];
+  if (o.form !== undefined) args.push(`p_form => '${o.form}'`);
+  if (o.budget !== undefined) args.push(`p_budget => interval '${o.budget}'`);
+  if (o.maxTables !== undefined) args.push(`p_max_tables => ${o.maxTables}`);
+  return `CALL public.breeze_policy_predicates_converge(${args.join(', ')})`;
+}
+
+// Runs the procedure on its own session, as a top-level simple-protocol
+// statement, and returns the notices it sent.
+async function call(tables: string[], o: CallOptions = {}): Promise<string[]> {
+  const notices: string[] = [];
+  const client = postgres(DATABASE_URL, { max: 1, onnotice: (n) => { notices.push(n.message); } });
+  try {
+    for (const statement of o.session ?? []) await client.unsafe(statement);
+    await client.unsafe(callSql(tables, o));
+  } finally {
+    await client.end();
+  }
+  return notices;
+}
+
+function summary(notices: string[]) {
+  const last = notices.at(-1) ?? '';
+  const m = SUMMARY.exec(last);
+  if (!m) throw new Error(`no summary notice in ${JSON.stringify(notices)}`);
+  return { converted: Number(m[1]), skipped: Number(m[2]), remaining: Number(m[3]) };
+}
+
+describe('converge procedure', () => {
+  let owner: Sql;
+
+  async function remaining(tables: string[]): Promise<number> {
+    const rows = await owner<{ n: number }[]>`
+      SELECT public.breeze_policy_predicates_remaining(
+        (SELECT array_agg(t::regclass) FROM unnest(${tables.map(qualified)}::text[]) AS t)) AS n
+    `;
+    return rows[0]!.n;
+  }
+  async function dependent(tables: string[], fn: string, per: 'policy' | 'table'): Promise<number> {
+    const rows = await owner<{ policies: number; tables: number }[]>`
+      SELECT count(DISTINCT p.oid)::int AS policies, count(DISTINCT p.polrelid)::int AS tables
+        FROM pg_policy p
+        JOIN pg_depend d ON d.classid = 'pg_policy'::regclass AND d.objid = p.oid
+       WHERE d.refclassid = 'pg_proc'::regclass AND d.refobjid = ${fn}::regprocedure
+         AND p.polrelid IN (SELECT t::regclass FROM unnest(${tables.map(qualified)}::text[]) AS t)
+    `;
+    return per === 'policy' ? rows[0]!.policies : rows[0]!.tables;
+  }
+  // Policies in the statement-context (three-argument) form.
+  const convertedCount = (tables: string[]) => dependent(tables, THREE_ARG, 'policy');
+
+  async function storedText(tables: string[]): Promise<StoredPolicy[]> {
+    return owner.begin(async (tx) => {
+      await tx`SET LOCAL search_path = pg_catalog, pg_temp`;
+      return tx<StoredPolicy[]>`
+        SELECT c.oid::regclass::text AS tbl, p.polname AS name,
+               pg_get_expr(p.polqual, p.polrelid) AS qual,
+               pg_get_expr(p.polwithcheck, p.polrelid) AS with_check
+          FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+         WHERE p.polrelid IN (SELECT t::regclass FROM unnest(${tables}::text[]) AS t)
+         ORDER BY 1, 2
+      `;
+    });
+  }
+
+  async function ledgerRows(names: string[]): Promise<LedgerRow[]> {
+    return owner.begin(async (tx) => {
+      await tx`SELECT set_config('breeze.scope', 'system', true)`;
+      return tx<LedgerRow[]>`
+        SELECT table_name, policy_name, state, original_qual, original_with_check, installed_hash,
+               attempts, last_sqlstate, updated_at::text AS updated_at
+          FROM public.breeze_policy_predicate_ledger
+         WHERE table_schema = 'public' AND table_name = ANY (${names}::text[])
+         ORDER BY table_name, policy_name
+      `;
+    });
+  }
+  const ledgerStates = (name: string) => ledgerRows([name]);
+
+  async function asSystem(statement: string) {
+    await owner.begin(async (tx) => {
+      await tx`SELECT set_config('breeze.scope', 'system', true)`;
+      await tx.unsafe(statement);
+    });
+  }
+  const deleteLedgerRows = (names: string[]) =>
+    asSystem(`
+      DELETE FROM public.breeze_policy_predicate_ledger
+       WHERE table_schema = 'public' AND table_name IN (${names.map((n) => `'${n}'`).join(', ')})
+    `);
+
+  // Holds `mode` on one table from another session until released. The
+  // connection is closed on release, and also when the LOCK itself fails.
+  async function holdLock(table: string, mode: string): Promise<{ release: () => Promise<void> }> {
+    const holder = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+    const holding = holder.begin(async (tx) => {
+      await tx.unsafe(`LOCK TABLE ONLY ${qualified(table)} IN ${mode} MODE`);
+      locked();
+      await released;
+    });
+    try {
+      await Promise.race([isLocked, holding]);
+    } catch (err) {
+      await holder.end();
+      throw err;
+    }
+    return {
+      release: async () => {
+        release();
+        try { await holding; } finally { await holder.end(); }
+      },
+    };
+  }
+
+  async function withTamperTrigger<T>(fn: () => Promise<T>): Promise<T> {
+    await owner.unsafe(`
+      CREATE EVENT TRIGGER ppc_tamper ON ddl_command_end
+        WHEN TAG IN ('ALTER POLICY') EXECUTE FUNCTION public.ppc_tamper()
+    `);
+    try {
+      return await fn();
+    } finally {
+      await owner.unsafe('DROP EVENT TRIGGER IF EXISTS ppc_tamper');
+    }
+  }
+  async function tamperTriggerCount(): Promise<number> {
+    const rows = await owner<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_event_trigger WHERE evtname = 'ppc_tamper'`;
+    return rows[0]!.n;
+  }
+
+  async function createOldFormTable(name: string) {
+    await owner.unsafe(`
+      CREATE TABLE public.${name} (id integer, org_id uuid);
+      ALTER TABLE public.${name} ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.${name} USING (breeze_has_org_access(org_id));
+    `);
+  }
+  async function createPartitionWithOldPolicies(name: string) {
+    await owner.unsafe(`
+      CREATE TABLE public.${name} PARTITION OF public.ppc_part FOR VALUES IN (3);
+      ALTER TABLE public.${name} ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.${name} USING (breeze_has_org_access(org_id));
+    `);
+  }
+
+  // The role is cluster-wide: drop it whenever it exists, so a run that
+  // stopped half-way cannot break the next one.
+  async function dropOwnerRole() {
+    await owner.unsafe(`
+      DO $d$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${OWNER_ROLE}') THEN
+          REASSIGN OWNED BY ${OWNER_ROLE} TO CURRENT_USER;
+          DROP OWNED BY ${OWNER_ROLE};
+          DROP ROLE ${OWNER_ROLE};
+        END IF;
+      END $d$
+    `);
+  }
+
+  let originalText: StoredPolicy[];
+
+  beforeAll(async () => {
+    owner = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+    await dropOwnerRole();
+    await owner.unsafe(DROP_FIXTURES);
+    await deleteLedgerRows(LEDGER_NAMES);
+    await owner.unsafe(CREATE_FIXTURES);
+    await owner.unsafe(`CREATE ROLE ${OWNER_ROLE} NOSUPERUSER NOBYPASSRLS NOLOGIN`);
+    originalText = await storedText(FIXTURES);
+  });
+
+  afterEach(async () => {
+    await call(FIXTURES, { form: 'per_row', budget: '10 minutes' });
+    expect(await convertedCount(FIXTURES)).toBe(0);
+    expect(await remaining(FIXTURES)).toBe(FIXTURE_POLICIES);
+  });
+
+  afterAll(async () => {
+    // Independent steps: one failing step must not skip the others.
+    const errors: unknown[] = [];
+    const step = async (fn: () => Promise<unknown>) => {
+      try { await fn(); } catch (err) { errors.push(err); }
+    };
+    await step(() => owner.unsafe('DROP EVENT TRIGGER IF EXISTS ppc_tamper'));
+    await step(() => dropOwnerRole());
+    await step(() => owner.unsafe(DROP_FIXTURES));
+    await step(() => deleteLedgerRows(LEDGER_NAMES));
+    await owner.end();
+    expect(errors).toEqual([]);
+  });
+
+  it('converges every listed table in one pass', async () => {
+    const notices = await call(FIXTURES);
+    expect(await remaining(FIXTURES)).toBe(0);
+    expect(await convertedCount(FIXTURES)).toBe(FIXTURE_POLICIES);
+    expect(summary(notices)).toEqual({ converted: FIXTURES.length, skipped: 0, remaining: 0 });
+    expect(notices).toHaveLength(1);
+  });
+
+  it('per_row over the same tables restores every policy to its original text', async () => {
+    await call(FIXTURES);
+    expect(await remaining(FIXTURES)).toBe(0);
+    const notices = await call(FIXTURES, { form: 'per_row' });
+    expect(summary(notices)).toEqual({ converted: FIXTURES.length, skipped: 0, remaining: 0 });
+    expect(await convertedCount(FIXTURES)).toBe(0);
+    expect(await storedText(FIXTURES)).toEqual(originalText);
+  });
+
+  it('skips a locked table, records why, and finishes it on the next pass', async () => {
+    const hold = await holdLock('public.ppc_b', 'ACCESS SHARE');
+    let ms: number;
+    let notices: string[];
+    try {
+      const t0 = Date.now();
+      notices = await call(FIXTURES);
+      ms = Date.now() - t0;
+      expect(ms).toBeLessThan(2_000);
+      expect(await remaining(['ppc_b'])).toBeGreaterThan(0);
+      expect(await remaining(['ppc_a', 'ppc_c'])).toBe(0);
+      expect(await ledgerStates('ppc_b')).toEqual(expect.arrayContaining([
+        expect.objectContaining({ state: 'lock_skipped', last_sqlstate: '55P03' }),
+      ]));
+    } finally {
+      await hold.release();
+    }
+    // It retried under the back-off before it gave up.
+    expect(ms).toBeGreaterThanOrEqual(500);
+    expect(summary(notices)).toEqual({ converted: FIXTURES.length - 1, skipped: 1, remaining: 1 });
+    expect(notices).toContain('breeze_policy_predicates_converge: skipped ppc_b (SQLSTATE 55P03); a later pass retries it');
+    await call(FIXTURES);
+    expect(await remaining(FIXTURES)).toBe(0);
+    expect(await ledgerStates('ppc_b')).toEqual([
+      expect.objectContaining({ policy_name: 'p_select', state: 'per_statement', last_sqlstate: null }),
+      expect.objectContaining({ policy_name: 'p_update', state: 'per_statement', last_sqlstate: null }),
+    ]);
+  });
+
+  it('records a skip on every policy still in the source form, with no original text', async () => {
+    await deleteLedgerRows(['ppc_b']);
+    const hold = await holdLock('public.ppc_b', 'ACCESS SHARE');
+    try {
+      await call(['public.ppc_b']);
+      await call(['public.ppc_b']);
+    } finally {
+      await hold.release();
+    }
+    const rows = await ledgerStates('ppc_b');
+    expect(rows.map(({ updated_at: _u, ...r }) => r)).toEqual(['p_select', 'p_update'].map((policy_name) => ({
+      table_name: 'ppc_b',
+      policy_name,
+      state: 'lock_skipped',
+      original_qual: null,
+      original_with_check: null,
+      installed_hash: null,
+      attempts: 2,
+      last_sqlstate: '55P03',
+    })));
+  });
+
+  it('returns within budget when every table is held', async () => {
+    const holds: Array<{ release: () => Promise<void> }> = [];
+    try {
+      for (const t of FIXTURES) holds.push(await holdLock(t, 'ACCESS SHARE'));
+      const t0 = Date.now();
+      const notices = await call(FIXTURES);
+      expect(Date.now() - t0).toBeLessThan(FIXTURES.length * 1_000 + 1_000);
+      expect(summary(notices)).toEqual({ converted: 0, skipped: FIXTURES.length, remaining: FIXTURES.length });
+    } finally {
+      for (const h of holds) await h.release();
+    }
+    expect(await remaining(FIXTURES)).toBe(FIXTURE_POLICIES);
+  });
+
+  it('a pass stopped between tables keeps what it committed and the next pass finishes', async () => {
+    const notices = await call(FIXTURES, { maxTables: 1 });
+    expect(await remaining(FIXTURES)).toBeGreaterThan(0);
+    expect(await convertedCount(FIXTURES)).toBeGreaterThan(0);
+    expect(summary(notices)).toEqual({ converted: 1, skipped: 0, remaining: FIXTURES.length - 1 });
+    await call(FIXTURES);
+    expect(await remaining(FIXTURES)).toBe(0);
+  });
+
+  it('stops when its time budget is spent, keeps what it committed and reports what remains', async () => {
+    const notices = await call(FIXTURES, { budget: '1 microsecond' });
+    const seen = summary(notices);
+    const remainingTables = await dependent(FIXTURES, ONE_ARG, 'table');
+    const convertedTables = await dependent(FIXTURES, THREE_ARG, 'table');
+    expect(seen).toEqual({ converted: 1, skipped: 0, remaining: FIXTURES.length - 1 });
+    expect({ converted: convertedTables, remaining: remainingTables })
+      .toEqual({ converted: seen.converted, remaining: seen.remaining });
+    await call(FIXTURES);
+    expect(await remaining(FIXTURES)).toBe(0);
+  });
+
+  it('a table created with the old form after a pass is converted by the next pass', async () => {
+    try {
+      await call(FIXTURES);
+      await createOldFormTable('ppc_late'); // stands in for a late-enabled extension
+      await call([...FIXTURES, 'ppc_late']);
+      expect(await remaining([...FIXTURES, 'ppc_late'])).toBe(0);
+    } finally {
+      await owner.unsafe('DROP TABLE IF EXISTS public.ppc_late');
+    }
+  });
+
+  it('a partition created between passes is converted by the next pass', async () => {
+    try {
+      await call(FIXTURES);
+      await createPartitionWithOldPolicies('ppc_part_p3');
+      expect(await remaining(PPC_TREE)).toBe(1);
+      await call(PPC_TREE);
+      expect(await remaining(PPC_TREE)).toBe(0);
+    } finally {
+      await owner.unsafe('DROP TABLE IF EXISTS public.ppc_part_p3');
+    }
+  });
+
+  it('records a verification failure and still converts the tables after it in the same pass', async () => {
+    // A converted and restored table has ledger rows with original text.
+    await call(['public.ppc_a']);
+    await call(['public.ppc_a'], { form: 'per_row' });
+    const before = await ledgerStates('ppc_a');
+    expect(before.map((r) => r.state)).toEqual(['per_row', 'per_row']);
+
+    const notices = await withTamperTrigger(() => call(FIXTURES, {
+      session: [`SET ppc.tamper_mode = 'verify'`, `SET ppc.tamper_table = 'public.ppc_a'`],
+    }));
+    expect(await tamperTriggerCount()).toBe(0);
+
+    expect(await remaining(['ppc_a'])).toBe(2);
+    expect(await remaining(FIXTURES.filter((t) => t !== 'public.ppc_a'))).toBe(0);
+    expect(summary(notices)).toEqual({ converted: FIXTURES.length - 1, skipped: 1, remaining: 1 });
+    const after = await ledgerStates('ppc_a');
+    expect(after.map(({ updated_at: _u, ...r }) => r)).toEqual(before.map(({ updated_at: _u, ...r }) => ({
+      ...r, state: 'verify_failed', attempts: r.attempts + 1, last_sqlstate: 'PPV01',
+    })));
+    for (const [i, row] of after.entries()) expect(row.updated_at > before[i]!.updated_at).toBe(true);
+  });
+
+  it('records any other error with its SQLSTATE and still converts the tables after it in the same pass', async () => {
+    await deleteLedgerRows(['ppc_a']);
+    const notices = await withTamperTrigger(() => call(FIXTURES, {
+      session: [`SET ppc.tamper_mode = '22012'`, `SET ppc.tamper_table = 'public.ppc_a'`],
+    }));
+    expect(await tamperTriggerCount()).toBe(0);
+
+    expect(await remaining(['ppc_a'])).toBe(2);
+    expect(await remaining(FIXTURES.filter((t) => t !== 'public.ppc_a'))).toBe(0);
+    expect(summary(notices)).toEqual({ converted: FIXTURES.length - 1, skipped: 1, remaining: 1 });
+    expect(notices).toContain('breeze_policy_predicates_converge: skipped ppc_a (SQLSTATE 22012); a later pass retries it');
+    expect((await ledgerStates('ppc_a')).map(({ updated_at: _u, ...r }) => r)).toEqual(
+      ['p_select', 'p_update'].map((policy_name) => ({
+        table_name: 'ppc_a', policy_name, state: 'error', original_qual: null, original_with_check: null,
+        installed_hash: null, attempts: 1, last_sqlstate: '22012',
+      })),
+    );
+  });
+
+  it('records a restore conflict and leaves the recorded text and hash alone', async () => {
+    try {
+      await call(['public.ppc_c']);
+      await asSystem(`
+        UPDATE public.breeze_policy_predicate_ledger SET installed_hash = 'x'
+         WHERE table_schema = 'public' AND table_name = 'ppc_c' AND policy_name = 'p_select'
+      `);
+      const before = await ledgerStates('ppc_c');
+      const text = await storedText(['public.ppc_c']);
+
+      const notices = await call(FIXTURES, { form: 'per_row' });
+      expect(summary(notices)).toEqual({ converted: 0, skipped: 1, remaining: 1 });
+      expect(await storedText(['public.ppc_c'])).toEqual(text);
+      const after = await ledgerStates('ppc_c');
+      expect(after.map(({ updated_at: _u, ...r }) => r)).toEqual(before.map(({ updated_at: _u, ...r }) => ({
+        ...r, state: 'conflict', attempts: r.attempts + 1, last_sqlstate: 'PPC01',
+      })));
+      expect(after.find((r) => r.policy_name === 'p_select')!.installed_hash).toBe('x');
+    } finally {
+      // Without the tampered rows the restore in afterEach goes through.
+      await deleteLedgerRows(['ppc_c']);
+    }
+  });
+
+  it.each(['repeatable read', 'serializable'])(
+    'in a %s session it attempts no table, writes no ledger row and sends one notice',
+    async (level) => {
+      const ledgerBefore = await ledgerRows(LEDGER_NAMES);
+      const notices = await call(FIXTURES, { session: [`SET default_transaction_isolation = '${level}'`] });
+      expect(notices).toEqual([ISOLATION_NOTICE]);
+      expect(await remaining(FIXTURES)).toBe(FIXTURE_POLICIES);
+      expect(await ledgerRows(LEDGER_NAMES)).toEqual(ledgerBefore);
+    },
+  );
+
+  it('inside an outer transaction block it fails with PostgreSQL\'s own error and changes nothing', async () => {
+    const ledgerBefore = await ledgerRows(LEDGER_NAMES);
+    const client = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+    let outcome: unknown = 'succeeded';
+    try {
+      await client.begin(async (tx) => { await tx.unsafe(callSql(FIXTURES)); });
+    } catch (err) {
+      const e = err as { code?: string; message: string };
+      outcome = { code: e.code, message: e.message };
+    } finally {
+      await client.end();
+    }
+    expect(outcome).toEqual({ code: '2D000', message: 'invalid transaction termination' });
+    expect(await remaining(FIXTURES)).toBe(FIXTURE_POLICIES);
+    expect(await ledgerRows(LEDGER_NAMES)).toEqual(ledgerBefore);
+  });
+
+  it('leaves the caller\'s scope and lock_timeout as they were when it commits nothing', async () => {
+    const client = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+    try {
+      const seen = await client.begin(async (tx) => {
+        await tx.unsafe(`SET LOCAL breeze.scope = 'organization'`);
+        await tx.unsafe(`SET LOCAL lock_timeout = '5s'`);
+        await tx.unsafe(callSql(FIXTURES, { maxTables: 0 }));
+        const [row] = await tx<{ scope: string; lock_timeout: string }[]>`
+          SELECT current_setting('breeze.scope') AS scope, current_setting('lock_timeout') AS lock_timeout
+        `;
+        return row;
+      });
+      expect(seen).toEqual({ scope: 'organization', lock_timeout: '5s' });
+    } finally {
+      await client.end();
+    }
+  });
+
+  it('refuses an unknown form or a missing budget before it attempts any table', async () => {
+    const ledgerBefore = await ledgerRows(LEDGER_NAMES);
+    await expect(call(FIXTURES, { form: 'sideways' })).rejects.toMatchObject({ code: '22023' });
+    const client = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+    try {
+      await expect(client.unsafe(
+        `CALL public.breeze_policy_predicates_converge(${regclassArray(FIXTURES)}, 'per_statement', NULL)`,
+      )).rejects.toMatchObject({ code: '22023' });
+    } finally {
+      await client.end();
+    }
+    expect(await remaining(FIXTURES)).toBe(FIXTURE_POLICIES);
+    expect(await ledgerRows(LEDGER_NAMES)).toEqual(ledgerBefore);
+  });
+
+  it('runs through the migration runner path: simple protocol, pinned connection, session scope', async () => {
+    const file = "-- @no-transaction\nCALL public.breeze_policy_predicates_converge(ARRAY['public.ppc_a'::regclass]);\n";
+    expect(hasNoTransactionDirective(file)).toBe(true);
+    const statements = splitSqlStatements(file);
+    expect(statements).toHaveLength(1);
+    const notices: string[] = [];
+    const client = postgres(DATABASE_URL, { max: 1, max_lifetime: 0, onnotice: (n) => { notices.push(n.message); } });
+    try {
+      await client.unsafe(migrationSessionSql('session'));
+      for (const statement of statements) await client.unsafe(statement);
+      await client.unsafe(MIGRATION_SESSION_RESET_SQL);
+    } finally {
+      await client.end();
+    }
+    expect(await remaining(['ppc_a'])).toBe(0);
+    expect(summary(notices)).toEqual({ converted: 1, skipped: 0, remaining: 0 });
+  });
+
+  describe('as a non-superuser owner of the tables', () => {
+    const OWNED = ['public.ppc_a', 'public.ppc_c'];
+
+    async function asRoleSetup(statements: string[]) {
+      for (const s of statements) await owner.unsafe(s);
+    }
+    async function undo(statements: string[]) {
+      const errors: unknown[] = [];
+      for (const s of statements) {
+        try { await owner.unsafe(s); } catch (err) { errors.push(err); }
+      }
+      return errors;
+    }
+    const roleSession = [`SET breeze.scope = 'organization'`, `SET ROLE ${OWNER_ROLE}`];
+    const ownTables = OWNED.map((t) => `ALTER TABLE ${t} OWNER TO ${OWNER_ROLE}`);
+    const giveBack = OWNED.map((t) => `ALTER TABLE ${t} OWNER TO CURRENT_USER`);
+    const grantRoutines = ROUTINES_FOR_ROLE.map((r) => `GRANT EXECUTE ON ${r} TO ${OWNER_ROLE}`);
+    const revokeRoutines = ROUTINES_FOR_ROLE.map((r) => `REVOKE ALL ON ${r} FROM ${OWNER_ROLE}`);
+    const grantLedger = `GRANT SELECT, INSERT, UPDATE, DELETE ON public.breeze_policy_predicate_ledger TO ${OWNER_ROLE}`;
+    const revokeLedger = `REVOKE ALL ON public.breeze_policy_predicate_ledger FROM ${OWNER_ROLE}`;
+
+    it('elects system scope again after each commit for its ledger writes under forced row security', async () => {
+      await deleteLedgerRows(['ppc_a', 'ppc_c']);
+      let cleanupErrors: unknown[] = [];
+      try {
+        await asRoleSetup([...ownTables, ...grantRoutines, grantLedger]);
+        // ppc_a converts and commits first; the skip of ppc_c is written in
+        // the next transaction.
+        const hold = await holdLock('public.ppc_c', 'ACCESS SHARE');
+        let notices: string[];
+        try {
+          notices = await call(OWNED, { session: roleSession });
+        } finally {
+          await hold.release();
+        }
+        expect(summary(notices)).toEqual({ converted: 1, skipped: 1, remaining: 1 });
+        expect(await remaining(['ppc_a'])).toBe(0);
+        expect(await remaining(['ppc_c'])).toBe(2);
+        expect((await ledgerStates('ppc_a')).map((r) => r.state)).toEqual(['per_statement', 'per_statement']);
+        expect((await ledgerStates('ppc_c')).map((r) => [r.state, r.last_sqlstate, r.attempts])).toEqual([
+          ['lock_skipped', '55P03', 1], ['lock_skipped', '55P03', 1],
+        ]);
+
+        const second = await call(OWNED, { session: roleSession });
+        expect(summary(second)).toEqual({ converted: 1, skipped: 0, remaining: 0 });
+        expect((await ledgerStates('ppc_c')).map((r) => [r.state, r.last_sqlstate, r.attempts])).toEqual([
+          ['per_statement', null, 2], ['per_statement', null, 2],
+        ]);
+      } finally {
+        cleanupErrors = await undo([revokeLedger, ...revokeRoutines, ...giveBack]);
+      }
+      expect(cleanupErrors).toEqual([]);
+    });
+
+    it('reports a skip it cannot record and still finishes the pass', async () => {
+      await deleteLedgerRows(['ppc_a', 'ppc_c']);
+      let cleanupErrors: unknown[] = [];
+      try {
+        // No privilege on the ledger: the rewriter's ledger write fails, and
+        // so does the record of the skip.
+        await asRoleSetup([...ownTables, ...grantRoutines]);
+        const notices = await call(OWNED, { session: roleSession });
+        expect(summary(notices)).toEqual({ converted: 0, skipped: 2, remaining: 2 });
+        expect(notices).toEqual(expect.arrayContaining([
+          'breeze_policy_predicates_converge: could not record the skip of ppc_a in the ledger (SQLSTATE 42501)',
+          'breeze_policy_predicates_converge: could not record the skip of ppc_c in the ledger (SQLSTATE 42501)',
+        ]));
+        expect(await remaining(OWNED)).toBe(4);
+        expect(await ledgerRows(['ppc_a', 'ppc_c'])).toEqual([]);
+      } finally {
+        cleanupErrors = await undo([...revokeRoutines, ...giveBack]);
+      }
+      expect(cleanupErrors).toEqual([]);
+    });
+  });
+
+  it('is invoker-rights, has no SET clause, and grants no execute to the request role', async () => {
+    const rows = await owner<{ kind: string; definer: boolean; config: string[] | null; app: boolean; pub: boolean }[]>`
+      SELECT p.prokind::text AS kind, p.prosecdef AS definer, p.proconfig AS config,
+             has_function_privilege('breeze_app', p.oid, 'EXECUTE') AS app,
+             COALESCE(p.proacl::text[] && ARRAY['=X/' || pg_get_userbyid(p.proowner)], true) AS pub
+        FROM pg_proc p
+       WHERE p.oid = 'public.breeze_policy_predicates_converge(regclass[],text,interval,integer)'::regprocedure
+    `;
+    expect(rows).toEqual([{ kind: 'p', definer: false, config: null, app: false, pub: false }]);
+  });
+});
