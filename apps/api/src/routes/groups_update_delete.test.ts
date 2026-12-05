@@ -496,6 +496,10 @@ describe('groups routes', () => {
             })
           })
         } as any);
+      // The org's dynamic groups with a rule, read once for the referencing groups.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) })
+      } as any);
       vi.mocked(db.update).mockReturnValueOnce({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({

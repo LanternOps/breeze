@@ -7,6 +7,7 @@
  */
 
 import { createOrgDeviceGroup, updateOrgDeviceGroup } from './deviceGroupSave';
+import { STATIC_GROUP_RULE_REFUSAL } from './aiToolSchemasFleet';
 import type { FilterConditionGroup } from './filterEngine';
 import { acquireMembershipExportOrgLock, findPartnerOwnedGroupIds, partnerGroupTargetRefusal, PARTNER_GROUP_AI_READ_ONLY_BODY } from './deviceGroupOwnership';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
@@ -2113,6 +2114,12 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           return JSON.stringify({ error: DEVICE_SCOPE_FLEET_DENIED_MESSAGE });
         }
 
+        // The assistant does not change a group's type, so a rule for a static
+        // group would never be in effect: refused, as on create.
+        if (existing.type !== 'dynamic' && input.filterConditions !== undefined && input.filterConditions !== null) {
+          return JSON.stringify({ error: STATIC_GROUP_RULE_REFUSAL });
+        }
+
         // The API's save path: `filterConditions: null` clears the rule, and the
         // field list and membership follow the saved rule as `PATCH /groups/:id`.
         const saved = await updateOrgDeviceGroup({ ...existing, orgId: existing.orgId }, {
@@ -2120,7 +2127,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           ...(input.filterConditions !== undefined
             ? { filterConditions: input.filterConditions as FilterConditionGroup | null }
             : {}),
-        });
+        }, { groupVisible: (group) => !deviceSiteDenied(auth, group.siteId) });
         if (!saved.ok) return JSON.stringify(saved.refusal.body);
         return JSON.stringify({ success: true, message: `Group "${existing.name}" updated`, deviceCount: saved.deviceCount });
       }

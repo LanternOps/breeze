@@ -642,7 +642,7 @@ groupRoutes.post(
       if (!auth.partnerId) return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
       if (payload.orgId !== undefined || payload.siteId !== undefined || payload.parentId !== undefined || payload.deviceIds !== undefined || payload.rules !== undefined || payload.type !== 'dynamic' || !payload.filterConditions)
         return c.json({ error: 'Partner-wide groups require a dynamic filter and cannot have an organization, site, parent, rules or manual devices' }, 400);
-      const saved = await createPartnerDeviceGroup(auth.partnerId, { name: payload.name, filterConditions: payload.filterConditions });
+      const saved = await createPartnerDeviceGroup(auth, { name: payload.name, filterConditions: payload.filterConditions });
       if (!saved.ok) return refusalResponse(c, saved.refusal);
       const group = saved.group;
       writeRouteAudit(c, { orgId: null, action: 'device_group.create', resourceType: 'device_group', resourceId: group.id, resourceName: group.name });
@@ -773,7 +773,7 @@ groupRoutes.patch(
     if (group.orgId === null) {
       if (payload.siteId != null || payload.parentId != null || payload.type === 'static' || payload.filterConditions === null || payload.rules !== undefined)
         return c.json({ error: 'Partner-wide groups require a dynamic filter and cannot have a site, parent or rules' }, 400);
-      const saved = await updatePartnerDeviceGroup(group, {
+      const saved = await updatePartnerDeviceGroup(auth, group, {
         name: payload.name,
         filterConditions: payload.filterConditions ?? undefined,
       }, { scope: auth.scope, partnerId: auth.partnerId });
@@ -814,6 +814,7 @@ groupRoutes.patch(
         }
         return null;
       },
+      groupVisible: (referencing) => groupSiteAllowed(referencing, perms),
     });
     if (!saved.ok) return refusalResponse(c, saved.refusal);
     const updated = saved.group;

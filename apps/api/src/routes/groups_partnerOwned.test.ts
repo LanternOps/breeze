@@ -191,10 +191,10 @@ function makeGroup(overrides: Record<string, unknown> = {}) {
 
 function query(rows: unknown[]) {
   const chain = {
-    from: vi.fn(), where: vi.fn(), innerJoin: vi.fn(), leftJoin: vi.fn(), groupBy: vi.fn(), offset: vi.fn(), orderBy: vi.fn(), limit: vi.fn(),
+    from: vi.fn(), where: vi.fn(), innerJoin: vi.fn(), leftJoin: vi.fn(), groupBy: vi.fn(), offset: vi.fn(), orderBy: vi.fn(), limit: vi.fn(), for: vi.fn(),
     then: (resolve: (rows: unknown[]) => unknown) => Promise.resolve(rows).then(resolve),
   };
-  for (const method of ['from', 'where', 'innerJoin', 'leftJoin', 'groupBy', 'offset', 'orderBy', 'limit'] as const) chain[method].mockReturnValue(chain);
+  for (const method of ['from', 'where', 'innerJoin', 'leftJoin', 'groupBy', 'offset', 'orderBy', 'limit', 'for'] as const) chain[method].mockReturnValue(chain);
   return chain;
 }
 
@@ -283,6 +283,8 @@ describe('partner-owned groups W3', () => {
   });
   it.each([false,true])('PATCH filter changed=%s bumps only filter edits', async changed => {
     vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
+    // A rule change reads the stored rule and field list under a row lock.
+    if (changed) vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
     const set=vi.fn().mockReturnValue({where:vi.fn().mockReturnValue({returning:vi.fn().mockResolvedValue([makeGroup()])})});
     vi.mocked(db.update).mockReturnValue({set} as never);
     const res=await request('PATCH','/'+GROUP_ID,{name:'New',ownerScope:'organization',...(changed?{filterConditions:makeGroup().filterConditions}:{})});

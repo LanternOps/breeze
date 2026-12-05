@@ -6,7 +6,9 @@
  * ending the request's transaction with an error, so a save whose membership
  * evaluation fails must undo its own write. Proven for each caller of the save
  * path: the group routes (create and update), the legacy `/devices/groups`
- * update and the assistant's `manage_groups` update.
+ * update and the assistant's `manage_groups` update. A filter that runs out
+ * of time anywhere in a save answers the filter preview's timeout response
+ * (`FILTER_PREVIEW_TIMEOUT_STATUS`), and nothing is written.
  */
 import './setup';
 
@@ -15,7 +17,7 @@ import { randomUUID } from 'crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 
-const evaluation = vi.hoisted(() => ({ fail: false }));
+const evaluation = vi.hoisted(() => ({ fail: false, timeout: false }));
 
 vi.mock('../../services/groupMembership', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/groupMembership')>();
@@ -23,6 +25,10 @@ vi.mock('../../services/groupMembership', async (importOriginal) => {
     ...actual,
     evaluateGroupMembership: async (...args: Parameters<typeof actual.evaluateGroupMembership>) => {
       if (evaluation.fail) throw new Error('membership evaluation failed');
+      if (evaluation.timeout) {
+        const { FilterQueryTimeoutError } = await import('../../services/filterEngine');
+        throw new FilterQueryTimeoutError();
+      }
       return actual.evaluateGroupMembership(...args);
     },
   };
@@ -36,6 +42,7 @@ import { executeTool } from '../../services/aiTools';
 import { buildDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import { setupTestEnvironment, type TestEnvironment } from './db-utils';
+import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS } from '../../services/filterPreviewTimeout';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -46,6 +53,7 @@ interface Fixture { env: TestEnvironment; token: string; app: Hono; deviceIds: s
 
 async function setup(): Promise<Fixture> {
   evaluation.fail = false;
+  evaluation.timeout = false;
   const env = await setupTestEnvironment();
   const app = new Hono();
   // As the API's own error handler: a thrown error becomes a 500 response.
@@ -160,5 +168,42 @@ describe('device group save path: a save and its membership commit together', ()
     const row = await groupRow(id);
     expect(row!.type).toBe('static');
     expect(row!.filterFieldsUsed).toEqual([]);
+  });
+
+  runDb('a filter that runs out of time answers the timeout response and writes nothing, on create and update', async () => {
+    const f = await setup();
+    const name = `timeout ${randomUUID().slice(0, 8)}`;
+    evaluation.timeout = true;
+    const created = await call(f, 'POST', '/groups', { name, type: 'dynamic', filterConditions: WEB_RULE });
+    evaluation.timeout = false;
+    expect(created.status).toBe(FILTER_PREVIEW_TIMEOUT_STATUS);
+    expect(created.body).toEqual(FILTER_PREVIEW_TIMEOUT_BODY);
+    const rows = await withSystemDbAccessContext(() => db.select().from(deviceGroups)
+      .where(and(eq(deviceGroups.orgId, f.env.organization.id), eq(deviceGroups.name, name))));
+    expect(rows).toHaveLength(0);
+
+    const existing = await call(f, 'POST', '/groups', { name: `g ${randomUUID().slice(0, 8)}`, type: 'dynamic', filterConditions: WINDOWS_RULE });
+    const id = existing.body.data.id as string;
+    evaluation.timeout = true;
+    const viaRoute = await call(f, 'PATCH', `/groups/${id}`, { filterConditions: WEB_RULE });
+    const viaTool = await runTool(toolAuth(f.env), { action: 'update', groupId: id, filterConditions: WEB_RULE });
+    evaluation.timeout = false;
+    expect(viaRoute.status).toBe(FILTER_PREVIEW_TIMEOUT_STATUS);
+    expect(viaRoute.body).toEqual(FILTER_PREVIEW_TIMEOUT_BODY);
+    expect(viaTool.code).toBe(FILTER_PREVIEW_TIMEOUT_BODY.code);
+    expect((await groupRow(id))!.filterConditions).toEqual(WINDOWS_RULE);
+    expect(await memberCount(id)).toBe(2);
+
+    // The legacy route takes no rule; a type change puts a stored rule into effect.
+    const flat = await call(f, 'POST', '/groups', { name: `s ${randomUUID().slice(0, 8)}`, type: 'static' });
+    const staticId = flat.body.data.id as string;
+    await withSystemDbAccessContext(() => db.update(deviceGroups).set({ filterConditions: WEB_RULE }).where(eq(deviceGroups.id, staticId)));
+    evaluation.timeout = true;
+    const viaLegacy = await call(f, 'PATCH', `/devices/groups/${staticId}`, { type: 'dynamic' });
+    evaluation.timeout = false;
+    expect(viaLegacy.status).toBe(FILTER_PREVIEW_TIMEOUT_STATUS);
+    expect(viaLegacy.body).toEqual(FILTER_PREVIEW_TIMEOUT_BODY);
+    expect((await groupRow(staticId))!.type).toBe('static');
+    expect(await memberCount(staticId)).toBe(0);
   });
 });

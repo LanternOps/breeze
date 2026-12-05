@@ -53,51 +53,61 @@ export function findGroupFilterCycle(
   return null;
 }
 
-/** Returns the cycle path if saving `filter` on `groupId` would create one. */
-export async function findCycleForSave(
-  orgId: string,
+/** An org's dynamic group with a rule, as one save reads them. */
+export interface OrgRuleGroup {
+  id: string;
+  name: string;
+  siteId: string | null;
+  filterConditions: unknown;
+}
+
+/**
+ * The org's dynamic groups that have a rule, read once per save and shared by
+ * the cycle check and the referencing-group walk.
+ */
+export async function readOrgRuleGroups(orgId: string): Promise<OrgRuleGroup[]> {
+  return db
+    .select({ id: deviceGroups.id, name: deviceGroups.name, siteId: deviceGroups.siteId, filterConditions: deviceGroups.filterConditions })
+    .from(deviceGroups)
+    .where(and(eq(deviceGroups.orgId, orgId), eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions)));
+}
+
+/** Each group to the groups its rule references, for the groups that reference any. */
+export function groupReferenceGraph(groups: readonly OrgRuleGroup[]): Map<string, Set<string>> {
+  const graph = new Map<string, Set<string>>();
+  for (const group of groups) {
+    const refs = collectGroupRefs(group.filterConditions);
+    if (refs.size > 0) graph.set(group.id, refs);
+  }
+  return graph;
+}
+
+/** The cycle path if saving `filter` on `groupId` would create one, over the org's rules in `graph`. */
+export function findCycleInGraph(
   groupId: string,
   filter: unknown,
-): Promise<string[] | null> {
+  graph: ReadonlyMap<string, ReadonlySet<string>>,
+): string[] | null {
   const refs = collectGroupRefs(filter);
   if (refs.size === 0) return null;
   if (refs.has(groupId)) return [groupId, groupId];
-  const rows = await db
-    .select({ id: deviceGroups.id, filterConditions: deviceGroups.filterConditions })
-    .from(deviceGroups)
-    .where(and(eq(deviceGroups.orgId, orgId), eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions)));
-  const graph = new Map<string, Set<string>>();
-  for (const r of rows) graph.set(r.id, collectGroupRefs(r.filterConditions));
   return findGroupFilterCycle(groupId, refs, graph);
 }
 
-
-/**
- * Most referencing groups one save re-evaluates: the same bound as the flows
- * judge's walk over group references (`MAX_GATED_GROUPS`).
- */
+/** Most referencing groups one save re-evaluates; a save with more is refused. */
 export const MAX_DEPENDENT_GROUP_WALK = 50;
 
-export interface DependentGroupWalk {
-  /** Groups to re-evaluate, each after the groups it references among them. */
-  groupIds: string[];
-  /** Every group that references the saved group, directly or transitively. */
-  reachable: number;
-  /** True when `reachable` exceeds the bound and only the nearest were kept. */
-  truncated: boolean;
-}
-
 /**
- * The groups whose rules reference `groupId` through a group condition,
- * transitively: nearest first up to `limit`, then ordered so a group comes
- * after the groups it references within the set. `graph` maps each group to
- * the groups its rule references. Terminates on stored reference cycles.
+ * Every group whose rule references `groupId` through a group condition,
+ * transitively, ordered so a group comes after the groups it references
+ * within the set. `graph` maps each group to the groups its rule references.
+ * Terminates on stored reference cycles; their members are appended in walk
+ * order.
  */
 export function orderDependentGroups(
   groupId: string,
   graph: ReadonlyMap<string, ReadonlySet<string>>,
-  limit: number = MAX_DEPENDENT_GROUP_WALK,
-): DependentGroupWalk {
+): string[] {
   const referencedBy = new Map<string, string[]>();
   for (const [id, refs] of graph) {
     for (const ref of refs) {
@@ -107,47 +117,31 @@ export function orderDependentGroups(
     }
   }
   const seen = new Set<string>([groupId]);
-  const nearest: string[] = [];
+  const reachable: string[] = [];
   const queue = [groupId];
   for (let i = 0; i < queue.length; i++) {
     for (const next of referencedBy.get(queue[i]!) ?? []) {
       if (seen.has(next)) continue;
       seen.add(next);
-      nearest.push(next);
+      reachable.push(next);
       queue.push(next);
     }
   }
-  const kept = nearest.slice(0, limit);
-  const keptSet = new Set(kept);
+  const inSet = new Set(reachable);
   const ordered: string[] = [];
   const placed = new Set<string>();
   // Place a group once every group it references within the set is placed.
-  // A cycle never frees its members, so they are appended in walk order.
   let progress = true;
   while (progress) {
     progress = false;
-    for (const id of kept) {
+    for (const id of reachable) {
       if (placed.has(id)) continue;
-      const waiting = [...(graph.get(id) ?? [])].some((ref) => keptSet.has(ref) && !placed.has(ref) && ref !== id);
+      const waiting = [...(graph.get(id) ?? [])].some((ref) => inSet.has(ref) && !placed.has(ref) && ref !== id);
       if (!waiting) { ordered.push(id); placed.add(id); progress = true; }
     }
   }
-  for (const id of kept) if (!placed.has(id)) ordered.push(id);
-  return { groupIds: ordered, reachable: nearest.length, truncated: nearest.length > kept.length };
-}
-
-/** The org's dynamic groups that reference `groupId`, as `orderDependentGroups` orders them. */
-export async function findDependentGroups(orgId: string, groupId: string): Promise<DependentGroupWalk> {
-  const rows = await db
-    .select({ id: deviceGroups.id, filterConditions: deviceGroups.filterConditions })
-    .from(deviceGroups)
-    .where(and(eq(deviceGroups.orgId, orgId), eq(deviceGroups.type, 'dynamic'), isNotNull(deviceGroups.filterConditions)));
-  const graph = new Map<string, Set<string>>();
-  for (const r of rows) {
-    const refs = collectGroupRefs(r.filterConditions);
-    if (refs.size > 0) graph.set(r.id, refs);
-  }
-  return orderDependentGroups(groupId, graph);
+  for (const id of reachable) if (!placed.has(id)) ordered.push(id);
+  return ordered;
 }
 
 /** Partner filters cannot carry cross-group dependencies or hard-coded org ids. */

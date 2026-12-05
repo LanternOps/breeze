@@ -26,6 +26,10 @@ export const MAX_GROUP_RULE_VALUE_LENGTH = 500;
 /** Most items in a list value. */
 export const MAX_GROUP_RULE_LIST_ITEMS = 50;
 
+/** The assistant's refusal of a rule for a static group. */
+export const STATIC_GROUP_RULE_REFUSAL =
+  'A static group has no rule. Create it with type "dynamic" to use filterConditions, or leave filterConditions out.';
+
 const MAKE_IT_IN_THE_WEB_APP = 'Ask the user to create or edit this group in the Breeze web app instead.';
 
 interface RuleSize { conditions: number; depth: number; problems: Set<string> }
@@ -189,7 +193,7 @@ export const fleetToolInputSchemas: Record<string, z.ZodType> = {
     { message: 'filterConditions is required for preview' },
   ).refine(
     (d) => d.action !== 'create' || d.type === 'dynamic' || d.filterConditions === undefined || d.filterConditions === null,
-    { message: 'A static group has no rule. Create it with type "dynamic" to use filterConditions, or leave filterConditions out.' },
+    { message: STATIC_GROUP_RULE_REFUSAL },
   ),
 
   manage_maintenance_windows: z.object({

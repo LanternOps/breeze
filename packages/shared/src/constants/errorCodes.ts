@@ -50,6 +50,11 @@ export const ERROR_CODES = {
   PARTNER_GROUP_TARGET_UNSUPPORTED: 'PARTNER_GROUP_TARGET_UNSUPPORTED',
   PARTNER_GROUP_READ_ONLY: 'PARTNER_GROUP_READ_ONLY',
   PARTNER_GROUP_FILTER_UNSUPPORTED: 'PARTNER_GROUP_FILTER_UNSUPPORTED',
+  // A device group save re-evaluates the groups whose rules reference the saved
+  // group; it is refused when one of them cannot be evaluated, or when more
+  // reference it than one save re-evaluates.
+  GROUP_REFERENCE_EVALUATION_FAILED: 'GROUP_REFERENCE_EVALUATION_FAILED',
+  GROUP_REFERENCE_LIMIT: 'GROUP_REFERENCE_LIMIT',
   // Deployment drafts store `targetConfig.deviceIds` verbatim; ids the
   // organization does not own are rejected at create/update time instead of
   // being silently dropped when the deployment is initialized.

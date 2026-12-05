@@ -265,19 +265,23 @@ groupsRoutes.patch(
 
     // The save path's definition checks and membership (services/deviceGroupSave.ts):
     // a type change that puts the stored rule into effect checks and evaluates
-    // it, a change to static keeps only pinned devices, and a site change
+    // it, a change to static keeps pinned and hand-added devices, and a site change
     // prunes members outside the new site.
     const orgGroup = { ...group, orgId: group.orgId };
     const planned = await planOrgGroupUpdate(orgGroup, data);
     if (!planned.ok) return c.json(planned.refusal.body, planned.refusal.status);
-    const updated = (await applyOrgGroupUpdate(orgGroup, planned.plan)) ?? undefined;
+    const applied = await applyOrgGroupUpdate(orgGroup, planned.plan, {
+      groupVisible: (referencing) => groupSiteAllowed(referencing, perms),
+    });
+    if (!applied.ok) return c.json(applied.refusal.body, applied.refusal.status);
+    const updated = applied.group;
 
     writeRouteAudit(c, {
       orgId: group.orgId,
       action: 'device_group.update',
       resourceType: 'device_group',
-      resourceId: updated?.id ?? groupId,
-      resourceName: updated?.name ?? group.name,
+      resourceId: updated.id,
+      resourceName: updated.name,
       details: { changedFields: Object.keys(data) }
     });
 
