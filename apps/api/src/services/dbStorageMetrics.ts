@@ -155,16 +155,26 @@ export function registerDbStorageMetrics(registry: Registry, source: DbStorageSo
   });
 }
 
-async function queryDatabaseSize(): Promise<DbSizeSample> {
-  const result = await withSystemDbAccessContext(async () =>
-    db.execute(sql`select current_database() as datname, pg_database_size(current_database())::text as bytes`),
-  );
+/**
+ * The size query's row, from drizzle's bare array or a `{ rows }` wrapper.
+ * An unexpected shape yields an empty name or NaN, which the sampler rejects
+ * and reports instead of publishing. Exported for tests.
+ */
+export function parseDatabaseSizeResult(result: unknown): DbSizeSample {
   const rows = Array.isArray(result) ? result : (result as { rows?: unknown[] } | null)?.rows;
   const row = (Array.isArray(rows) ? rows[0] : undefined) as { datname?: unknown; bytes?: unknown } | undefined;
   return {
     datname: typeof row?.datname === 'string' ? row.datname : '',
     bytes: typeof row?.bytes === 'string' ? Number(row.bytes) : Number.NaN,
   };
+}
+
+async function queryDatabaseSize(): Promise<DbSizeSample> {
+  return parseDatabaseSizeResult(
+    await withSystemDbAccessContext(async () =>
+      db.execute(sql`select current_database() as datname, pg_database_size(current_database())::text as bytes`),
+    ),
+  );
 }
 
 function describeLimit(limit: DbStorageLimit): string {

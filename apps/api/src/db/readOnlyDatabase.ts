@@ -107,11 +107,14 @@ export function isDiskFullSqlError(error: unknown): boolean {
 let diskFullErrorsLogged = 0;
 
 /**
- * Counted by the console throttle (readOnlyLogThrottle.ts), the one place every
- * worker, route and ingest error path already goes through, and published as
- * `breeze_db_disk_full_errors_total` (metricsRuntime.ts). One per console call
- * that carries such an error, so a failure logged twice counts twice: the alert
- * only asks whether the count moved.
+ * Counted by the console throttle (readOnlyLogThrottle.ts) and published as
+ * `breeze_db_disk_full_errors_total` (metricsRuntime.ts). It sees a console call
+ * that passes the error object itself (or one wrapping it on `cause`) as an
+ * argument, which is how worker, route and ingest handlers log failures. It
+ * does NOT see an error logged only as its message string, nested inside
+ * another object, or sent only to Sentry, and it restarts at 0 with the
+ * process. A failure logged twice counts twice: the alert only asks whether
+ * the count moved. The read-only and headroom alerts do not depend on it.
  */
 export function noteDiskFullErrorLogged(): void {
   diskFullErrorsLogged += 1;

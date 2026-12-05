@@ -9,6 +9,7 @@ vi.mock('../db', () => ({
 import {
   createDbStorageSampler,
   dbStorageLimitGaugeValue,
+  parseDatabaseSizeResult,
   parseDbStorageLimit,
   registerDbStorageMetrics,
 } from './dbStorageMetrics';
@@ -124,4 +125,69 @@ describe('db storage sampler + series (#11732)', () => {
     expect(text).toMatch(/^breeze_db_storage_last_sample_timestamp_seconds 0$/m);
     expect(warn).toHaveBeenCalled();
   });
+});
+
+describe('db storage sampler recovery and result parsing (#11732)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('logs one warning per distinct failure, a recovery line, and advances the timestamp on recovery', async () => {
+    let now = 1_000_000;
+    const querySize = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('connection refused'))
+      .mockRejectedValueOnce(new Error('connection refused'))
+      .mockResolvedValueOnce({ datname: 'breeze', bytes: 7 })
+      .mockRejectedValueOnce(new Error('connection refused'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const sampler = createDbStorageSampler({ querySize, limit: { kind: 'host' }, now: () => now });
+
+    await sampler.sample();
+    expect(sampler.lastSize()).toBeNull();
+    expect(sampler.lastSampleAt()).toBe(0);
+    now += 1000;
+    await sampler.sample();
+    now += 1000;
+    await sampler.sample();
+    expect(sampler.lastSampleAt()).toBe(1_002_000);
+    now += 1000;
+    await sampler.sample();
+
+    const warnings = warn.mock.calls.filter((call) => String(call[0]).startsWith('[db-storage]'));
+    expect(warnings).toHaveLength(2); // first failure, then the one after recovery
+    expect(log.mock.calls.filter((call) => String(call[0]).includes('recovered'))).toHaveLength(1);
+    expect(sampler.lastSize()).toEqual({ datname: 'breeze', bytes: 7 });
+  });
+
+  it.each([
+    [{ datname: 'breeze', bytes: -1 }],
+    [{ datname: 'breeze', bytes: Number.POSITIVE_INFINITY }],
+    [{ datname: '', bytes: 10 }],
+  ])('rejects %j', async (result) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const sampler = createDbStorageSampler({
+      querySize: vi.fn().mockResolvedValue(result),
+      limit: { kind: 'host' },
+      now: () => 5_000,
+    });
+    await sampler.sample();
+    expect(sampler.lastSize()).toBeNull();
+    expect(sampler.lastSampleAt()).toBe(0);
+  });
+
+  it('reads the bare row array and the { rows } wrapper, bigint size as text', () => {
+    expect(parseDatabaseSizeResult([{ datname: 'breeze', bytes: '123456789012' }])).toEqual({
+      datname: 'breeze',
+      bytes: 123456789012,
+    });
+    expect(parseDatabaseSizeResult({ rows: [{ datname: 'b2', bytes: '5' }] })).toEqual({ datname: 'b2', bytes: 5 });
+  });
+
+  it.each([[[]], [null], [{ rows: null }], [[{ datname: 'breeze', bytes: 5 }]]])(
+    'turns an unexpected shape (%j) into a sample the sampler rejects',
+    (result) => {
+      const parsed = parseDatabaseSizeResult(result);
+      expect(parsed.datname === '' || Number.isNaN(parsed.bytes)).toBe(true);
+    },
+  );
 });

@@ -21,6 +21,11 @@ describe('runtime database storage series (#11732)', () => {
     const expected = getDiskFullErrorsLogged();
     expect(expected).toBeGreaterThanOrEqual(2);
     metricsRegistry.resetMetrics();
-    expect(await metricsRegistry.metrics()).toMatch(new RegExp(`^breeze_db_disk_full_errors_total ${expected}$`, 'm'));
+    const line = (n: number) => new RegExp(`^breeze_db_disk_full_errors_total ${n}$`, 'm');
+    expect(await metricsRegistry.metrics()).toMatch(line(expected));
+    // A second scrape with nothing new must not double-count.
+    expect(await metricsRegistry.metrics()).toMatch(line(expected));
+    noteDiskFullErrorLogged();
+    expect(await metricsRegistry.metrics()).toMatch(line(expected + 1));
   });
 });

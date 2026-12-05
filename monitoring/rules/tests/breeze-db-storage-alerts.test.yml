@@ -287,3 +287,165 @@ tests:
             exp_annotations:
               summary: "Database grew 8GiB in the last day in region b"
               description: "The Breeze database grew more than 2 GiB in 24 hours. A growth rate is not headroom: the storage alerts (BreezeDbStorage*) fire on how close the database is to its limit. Check which tables grew and whether retention jobs are running."
+
+  # ------------------------------------------------ single host (no region label)
+  # The recording-rule chain and the "this deployment" wording without `region`:
+  # size 90 GiB of a 100 GiB limit, plus an API replica whose sampler never ran.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_size_bytes{job="breeze-api",instance="api",datname="breeze"}'
+        values: '96636764160x40'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api",instance="api"}'
+        values: '107374182400x40'
+      - series: 'breeze_db_storage_last_sample_timestamp_seconds{job="breeze-api",instance="api"}'
+        values: '0x40'
+    promql_expr_test:
+      - expr: breeze:db_storage_used:ratio_region
+        eval_time: 1m
+        exp_samples:
+          - labels: 'breeze:db_storage_used:ratio_region'
+            value: 0.9
+    alert_rule_test:
+      - alertname: BreezeDbStorageCritical
+        eval_time: 6m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Database storage is 90% used in this deployment"
+              description: "The Breeze database is above 85% of its storage limit. A managed provider switches the database to read-only when storage fills, which stops every write. Resize storage now; see the Database storage runbook."
+      - alertname: BreezeDbStorageSampleStale
+        eval_time: 35m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Database size has not been sampled in this deployment"
+              description: "The Breeze API has not measured the database size for over 15 minutes, so the storage headroom alerts are blind. Look for [db-storage] lines in the API log."
+
+  # Single host, limit unset, no legacy rule: LimitUnknown fires.
+  - interval: 5m
+    input_series:
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api",instance="api"}'
+        values: '0x20'
+    alert_rule_test:
+      - alertname: BreezeDbStorageLimitUnknown
+        eval_time: 70m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Database storage headroom is not monitored in this deployment"
+              description: "DB_STORAGE_LIMIT_GB is not set (or not a number) on the Breeze API, so no alert can fire before the database runs out of storage. Set it to the database's provisioned storage in GB, or to \"host\" when Postgres runs on a host whose disk node-exporter watches; see the Database storage runbook."
+
+  # --------------------------------------------- precedence: API over fallbacks
+  # us: API says 50 GiB of 100 GiB; the exporter and the legacy rule disagree
+  # (90 GiB / 95 GiB) and must lose. hs: "host" (-1) beats a leftover legacy
+  # limit, so no ratio is computed.
+  - interval: 1m
+    input_series:
+      - series: 'breeze_db_size_bytes{job="breeze-api-us",region="us",instance="a",datname="breeze"}'
+        values: '53687091200x5'
+      - series: 'pg_database_size_bytes{job="postgres-us",region="us",datname="breeze"}'
+        values: '96636764160x5'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-us",region="us",instance="a"}'
+        values: '107374182400x5'
+      - series: 'breeze_db_provisioned_storage_bytes{region="us"}'
+        values: '102005473280x5'
+      - series: 'breeze_db_size_bytes{job="breeze-api-hs",region="hs",instance="b",datname="breeze"}'
+        values: '53687091200x5'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-hs",region="hs",instance="b"}'
+        values: '-1x5'
+      - series: 'breeze_db_provisioned_storage_bytes{region="hs"}'
+        values: '60000000000x5'
+    promql_expr_test:
+      - expr: breeze:db_storage_used:ratio_region
+        eval_time: 1m
+        exp_samples:
+          - labels: 'breeze:db_storage_used:ratio_region{region="us"}'
+            value: 0.5
+
+  # ------------------------------------------------------------ disk critical
+  # a: 4% free on a data volume (fires); b: 6% (silent); a squashfs snap and a
+  # read-only mount at 0% (silent).
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{instance="db",device="/dev/sda1",mountpoint="/var/lib/postgresql",fstype="ext4"}'
+        values: '4x10'
+      - series: 'node_filesystem_size_bytes{instance="db",device="/dev/sda1",mountpoint="/var/lib/postgresql",fstype="ext4"}'
+        values: '100x10'
+      - series: 'node_filesystem_readonly{instance="db",device="/dev/sda1",mountpoint="/var/lib/postgresql",fstype="ext4"}'
+        values: '0x10'
+      - series: 'node_filesystem_avail_bytes{instance="db",device="/dev/sdb1",mountpoint="/data",fstype="xfs"}'
+        values: '6x10'
+      - series: 'node_filesystem_size_bytes{instance="db",device="/dev/sdb1",mountpoint="/data",fstype="xfs"}'
+        values: '100x10'
+      - series: 'node_filesystem_avail_bytes{instance="db",device="/dev/loop0",mountpoint="/snap/core/1",fstype="squashfs"}'
+        values: '0x10'
+      - series: 'node_filesystem_size_bytes{instance="db",device="/dev/loop0",mountpoint="/snap/core/1",fstype="squashfs"}'
+        values: '100x10'
+      - series: 'node_filesystem_avail_bytes{instance="db",device="/dev/sdc1",mountpoint="/mnt/ro",fstype="ext4"}'
+        values: '0x10'
+      - series: 'node_filesystem_size_bytes{instance="db",device="/dev/sdc1",mountpoint="/mnt/ro",fstype="ext4"}'
+        values: '100x10'
+      - series: 'node_filesystem_readonly{instance="db",device="/dev/sdc1",mountpoint="/mnt/ro",fstype="ext4"}'
+        values: '1x10'
+    alert_rule_test:
+      - alertname: DiskSpaceCritical
+        eval_time: 7m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: db
+              device: /dev/sda1
+              mountpoint: /var/lib/postgresql
+              fstype: ext4
+            exp_annotations:
+              summary: "Disk almost full on /var/lib/postgresql"
+              description: "Only 4% of disk space remaining. A database on this volume stops accepting writes when it fills."
+
+  # ------------------------------------------------------- metrics absent / host
+  # api-old is scraped but predates the storage series (fires); api-new has them
+  # (silent). The hs API says "host" and Prometheus has no node-exporter series.
+  - interval: 5m
+    input_series:
+      - series: 'up{job="breeze-api-old",instance="old"}'
+        values: '1x12'
+      - series: 'up{job="breeze-api-hs",instance="new"}'
+        values: '1x12'
+      - series: 'breeze_db_storage_last_sample_timestamp_seconds{job="breeze-api-hs",region="hs",instance="new"}'
+        values: '0+300x12'
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-hs",region="hs",instance="new"}'
+        values: '-1x12'
+    alert_rule_test:
+      - alertname: BreezeDbStorageMetricsAbsent
+        eval_time: 40m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: breeze-api-old
+              instance: old
+            exp_annotations:
+              summary: "Breeze API old publishes no database storage metrics"
+              description: "breeze-api-old is scraped but has no breeze_db_storage_last_sample_timestamp_seconds, so the database storage alerts cannot fire for it. Upgrade the API, or check that the scrape job name matches breeze-api.*."
+      - alertname: BreezeDbStorageHostDiskUnwatched
+        eval_time: 60m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              region: hs
+            exp_annotations:
+              summary: "Database disk is not watched in region hs"
+              description: "DB_STORAGE_LIMIT_GB is \"host\", which relies on node-exporter's disk alerts, but Prometheus has no node_filesystem_avail_bytes series. Scrape node-exporter on the database host, or set DB_STORAGE_LIMIT_GB to the storage size in GB; see the Database storage runbook."
+
+  # host mode with node-exporter present: silent.
+  - interval: 5m
+    input_series:
+      - series: 'breeze_db_storage_limit_bytes{job="breeze-api-hs",region="hs",instance="new"}'
+        values: '-1x20'
+      - series: 'node_filesystem_avail_bytes{instance="db",device="/dev/sda1",mountpoint="/",fstype="ext4"}'
+        values: '50x20'
+    alert_rule_test:
+      - alertname: BreezeDbStorageHostDiskUnwatched
+        eval_time: 90m
+        exp_alerts: []

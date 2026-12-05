@@ -229,10 +229,13 @@ groups:
 
       # #11732: a self-hosted Postgres on this host stops accepting writes when
       # its volume fills. alertmanager.yml inhibits DiskSpaceLow while this fires.
+      # Read-only and image mounts (squashfs snaps, ISOs) sit at 0% free by
+      # design; excluded so this page cannot latch on them.
       - alert: DiskSpaceCritical
         expr: |
-          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}
-           / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) < 0.05
+          (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|iso9660|devtmpfs"}
+           / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|iso9660|devtmpfs"}) < 0.05
+            unless on (instance, device, mountpoint) node_filesystem_readonly == 1
         for: 5m
         labels:
           severity: critical
@@ -278,7 +281,11 @@ groups:
         expr: |
           max by (region) (breeze_db_storage_limit_bytes{job=~"breeze-api.*"} > 0)
             or
-          max by (region) (breeze_db_provisioned_storage_bytes)
+          (
+            max by (region) (breeze_db_provisioned_storage_bytes)
+              unless on (region)
+            (max by (region) (breeze_db_storage_limit_bytes{job=~"breeze-api.*"}) == -1)
+          )
 
       - record: breeze:db_storage_used:ratio_region
         expr: breeze:db_size_bytes:region / breeze:db_storage_limit_bytes:region
@@ -363,7 +370,7 @@ groups:
       # Degrade loudly: without a limit no headroom alert can fire.
       - alert: BreezeDbStorageLimitUnknown
         expr: |
-          (max by (region) (breeze_db_storage_limit_bytes{job=~"breeze-api.*"}) == 0)
+          (min by (region) (breeze_db_storage_limit_bytes{job=~"breeze-api.*"}) == 0)
             unless on (region)
           breeze_db_provisioned_storage_bytes
         for: 1h
@@ -381,6 +388,32 @@ groups:
         annotations:
           summary: "Database size has not been sampled in {{ with $labels.region }}region {{ . }}{{ else }}this deployment{{ end }}"
           description: "The Breeze API has not measured the database size for over 15 minutes, so the storage headroom alerts are blind. Look for [db-storage] lines in the API log."
+
+      # A scraped API that publishes none of the storage series (an image older
+      # than #11732, or a job name the rules do not match) leaves every rule in
+      # this group empty, and an empty rule never fires.
+      - alert: BreezeDbStorageMetricsAbsent
+        expr: (up{job=~"breeze-api.*"} == 1) unless on (job, instance) breeze_db_storage_last_sample_timestamp_seconds
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Breeze API {{ $labels.instance }} publishes no database storage metrics"
+          description: "{{ $labels.job }} is scraped but has no breeze_db_storage_last_sample_timestamp_seconds, so the database storage alerts cannot fire for it. Upgrade the API, or check that the scrape job name matches breeze-api.*."
+
+      # DB_STORAGE_LIMIT_GB=host hands headroom to node-exporter's DiskSpace*
+      # rules; with no node-exporter series at all, nothing watches the disk.
+      - alert: BreezeDbStorageHostDiskUnwatched
+        expr: |
+          (max by (region) (breeze_db_storage_limit_bytes{job=~"breeze-api.*"}) == -1)
+            unless on ()
+          count(node_filesystem_avail_bytes)
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Database disk is not watched in {{ with $labels.region }}region {{ . }}{{ else }}this deployment{{ end }}"
+          description: "DB_STORAGE_LIMIT_GB is \"host\", which relies on node-exporter's disk alerts, but Prometheus has no node_filesystem_avail_bytes series. Scrape node-exporter on the database host, or set DB_STORAGE_LIMIT_GB to the storage size in GB; see the Database storage runbook."
 
   - name: breeze-business-alerts
     interval: 1m

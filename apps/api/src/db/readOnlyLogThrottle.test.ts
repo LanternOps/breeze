@@ -352,6 +352,15 @@ describe('disk-full error counting (#11732)', () => {
     expect(lines[0]!.args[0]).toBe('[W] Job 1 failed:');
   });
 
+  it('still counts while read-only lines are being throttled, and once per call', () => {
+    const { sink } = fakeConsole();
+    const onDiskFullError = vi.fn();
+    const throttle = createReadOnlyLogThrottle(sink, { poolReadOnly: () => true, onDiskFullError });
+    throttle.console.error('[W] a', diskFullError(), diskFullError());
+    throttle.console.error('[W] b', { code: '53100', message: 'plain object' });
+    expect(onDiskFullError).toHaveBeenCalledTimes(2);
+  });
+
   it('defaults to the process-wide counter', () => {
     const { sink } = fakeConsole();
     const before = getDiskFullErrorsLogged();

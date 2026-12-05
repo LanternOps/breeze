@@ -40,9 +40,10 @@ import { isDiskFullSqlError, isPoolObservedReadOnly, isReadOnlySqlError, noteDis
  * (`file:function`, relative, library frames skipped), else on its own message
  * normalized the same way, so different callers stay distinct.
  *
- * #11732: the same chokepoint also counts calls carrying a SQLSTATE 53100
- * (disk_full) error for breeze_db_disk_full_errors_total. That only counts; it
- * never throttles or rewrites the line.
+ * #11732: the same chokepoint also counts calls that pass a SQLSTATE 53100
+ * (disk_full) error object as an argument, for breeze_db_disk_full_errors_total
+ * (scope and blind spots: readOnlyDatabase.ts). That only counts; it never
+ * throttles or rewrites the line.
  */
 
 export interface ConsoleLike {
