@@ -46,11 +46,11 @@ describe('isVolumeRootRestoreTarget (#12638)', () => {
 // Strix on #12654: the trailing dot/space trim was an end-anchored regex that
 // retried at every offset, quadratic on a long run followed by another character.
 describe('isVolumeRootRestoreTarget cost (#12654)', () => {
-  // Best of three: one GC pause or scheduler stall on a loaded runner must
+  // Best of nine: one GC pause or scheduler stall on a loaded runner must
   // not read as superlinear growth.
   const time = (target: string): number => {
     let best = Infinity;
-    for (let run = 0; run < 3; run++) {
+    for (let run = 0; run < 9; run++) {
       const start = performance.now();
       isVolumeRootRestoreTarget(target);
       best = Math.min(best, performance.now() - start);
