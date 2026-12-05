@@ -6,8 +6,12 @@ import { and, eq } from 'drizzle-orm';
 import { assertionProofSchema, mobileHwKeyProofSchema } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { ticketDrafts } from '../../db/schema/ticketDrafts';
-import { cancelOfferedReplyIntent } from '../../services/ticketReply/cancelOfferedReply';
-import { loadTicketReplyStates, SendAsAiError, sendDraftAsAi } from '../../services/ticketReply/sendAsAi';
+// W07: the send-as-AI services load on first use. They pull in the approvals
+// decide core, which suites that partially mock the schema barrel for the
+// sibling ticket routes cannot satisfy at import time.
+const sendAsAiModule = () => import('../../services/ticketReply/sendAsAi');
+const cancelOfferedReplyIntent = async (intentId: string) =>
+  (await import('../../services/ticketReply/cancelOfferedReply')).cancelOfferedReplyIntent(intentId);
 import { PERMISSIONS } from '../../services/permissions';
 import { listActiveTicketDrafts, sendTicketDraft, discardTicketDraft, postProposalNote } from '../../services/ticketService';
 import { getLatestTicketProposal } from '../../services/aiTicketProposal';
@@ -49,7 +53,9 @@ ticketAiDraftsRoutes.get(
     const drafts = await listActiveTicketDrafts(id);
     // W07 (#4176): each reply draft carries its "Send as AI assistant" state.
     const replyDraftIds = drafts.filter((d) => d.kind === 'reply').map((d) => d.id);
-    const states = await runOutsideDbContext(() => loadTicketReplyStates(auth, { id, orgId: found.orgId }, replyDraftIds));
+    const states = replyDraftIds.length === 0
+      ? {}
+      : await runOutsideDbContext(async () => (await sendAsAiModule()).loadTicketReplyStates(auth, { id, orgId: found.orgId }, replyDraftIds));
     return c.json({ data: drafts.map((d) => (d.kind === 'reply' && states[d.id] ? { ...d, replyState: states[d.id] } : d)) });
   }
 );
@@ -144,6 +150,7 @@ ticketAiDraftsRoutes.post(
     const found = await getScopedTicketOr404(auth, id);
     if (!found) return c.json({ error: 'Ticket not found', code: ERROR_CODES.NOT_FOUND }, 404);
 
+    const { SendAsAiError, sendDraftAsAi } = await sendAsAiModule();
     try {
       // Outside the request transaction: minting fans out approval rows owned
       // by other users (42501 inside an org-scoped request context).

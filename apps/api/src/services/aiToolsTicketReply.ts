@@ -18,7 +18,6 @@
 import { TICKET_REPLY_INTENT_ACTION } from '@breeze/shared';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool, ToolHandlerContext } from './aiTools';
-import { releaseTicketReply } from './ticketReply/releaseReply';
 import { ticketReplyIntentSchema } from './ticketReply/replyIntentSchema';
 import { z } from 'zod';
 
@@ -39,6 +38,9 @@ export async function ticketAiReplyReleaseHandler(
 ): Promise<string> {
   const intentId = context?.actionIntentId;
   if (!intentId) return JSON.stringify({ error: 'reply_intent_invalid: not an approved intent release' });
+  // Loaded on first release: the release chain (gate, approver checks) would
+  // otherwise load with every import of the tool registry.
+  const { releaseTicketReply } = await import('./ticketReply/releaseReply');
   return releaseTicketReply(intentId);
 }
 

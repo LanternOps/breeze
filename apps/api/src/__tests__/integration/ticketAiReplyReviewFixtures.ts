@@ -227,6 +227,9 @@ export async function composedContent(orgId: string, body: string): Promise<{ co
  * (replication role "replica"; the test role is a superuser). The rows are
  * what the daily cap counts: it reads `reply_intent_id IS NOT NULL`.
  */
+/** The AI-origin author/principal kind of a seeded published reply. */
+const AI_ORIGIN = 'ai_agent' satisfies string;
+
 export async function seedPublishedAiReplies(w: ReviewWorld, ticketId: string, n: number): Promise<void> {
   await (getTestDb() as any).transaction(async (tx: any) => {
     await tx.execute(sql`SET LOCAL session_replication_role = 'replica'`);
@@ -234,8 +237,8 @@ export async function seedPublishedAiReplies(w: ReviewWorld, ticketId: string, n
       INSERT INTO ticket_comments
         (ticket_id, author_name, author_type, comment_type, content, is_public,
          origin_principal_kind, origin_principal_id, reply_intent_id, created_at)
-      SELECT ${ticketId}::uuid, 'Helpdesk', 'ai_agent', 'comment', 'seeded AI reply ' || g, true,
-             'ai_agent', ${w.baseline.id}, gen_random_uuid(), now() - interval '1 hour' - (g || ' seconds')::interval
+      SELECT ${ticketId}::uuid, 'Helpdesk', ${AI_ORIGIN}, 'comment', 'seeded AI reply ' || g, true,
+             ${AI_ORIGIN}, ${w.baseline.id}, gen_random_uuid(), now() - interval '1 hour' - (g || ' seconds')::interval
         FROM generate_series(1, ${n}) AS g`);
   });
 }

@@ -67,9 +67,12 @@ const w07 = vi.hoisted(() => ({
   runOutside: vi.fn(),
   draftIntentRows: [] as unknown[],
 }));
-vi.mock('../../services/ticketReply/sendAsAi', async () => {
-  const actual = await vi.importActual<typeof import('../../services/ticketReply/sendAsAi')>('../../services/ticketReply/sendAsAi');
-  return { SendAsAiError: actual.SendAsAiError, loadTicketReplyStates: w07.loadTicketReplyStates, sendDraftAsAi: w07.sendDraftAsAi };
+vi.mock('../../services/ticketReply/sendAsAi', () => {
+  // A local stand-in: importing the real module pulls in the approvals decide core.
+  class SendAsAiError extends Error {
+    constructor(readonly status: number, readonly body: Record<string, unknown>) { super(String(body.error)); }
+  }
+  return { SendAsAiError, loadTicketReplyStates: w07.loadTicketReplyStates, sendDraftAsAi: w07.sendDraftAsAi };
 });
 vi.mock('../../services/ticketReply/cancelOfferedReply', () => ({ cancelOfferedReplyIntent: w07.cancelOfferedReplyIntent }));
 
