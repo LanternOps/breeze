@@ -70,11 +70,24 @@ func lookPathOrSkip(t *testing.T, name string) string {
 	return p
 }
 
-// startRunning starts target and returns once the kernel reports it is
-// executing target (so a write would hit ETXTBSY).
-func startRunning(t *testing.T, target string, dir string, args ...string) *exec.Cmd {
+// startRunning runs `target script` in dir, where target is a copy of bash and
+// script is a file named script that blocks opening a FIFO, so the process
+// stays up with argv[1] == script and /proc/<pid>/exe == target. It returns
+// once the kernel reports the process executing target and still running.
+//
+// bash, not a coreutils program: multi-call coreutils builds (uutils on
+// Ubuntu 26.04, busybox) choose the utility from the executable's own name,
+// so a copy named breeze-agent exits at once.
+func startRunning(t *testing.T, target, dir, script string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.Command(target, args...)
+	fifo := filepath.Join(dir, script+".wait")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, script), []byte("read -r _ < "+shellQuote(fifo)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(target, script)
 	cmd.Dir = dir
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start %s: %v", target, err)
@@ -87,6 +100,12 @@ func startRunning(t *testing.T, target string, dir string, args ...string) *exec
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if got, err := os.Readlink(exeLink); err == nil && got == target {
+			// A process that exits right away is briefly visible too; make
+			// sure this one stays up (a zombie's exe link is unreadable).
+			time.Sleep(200 * time.Millisecond)
+			if got, err := os.Readlink(exeLink); err != nil || got != target {
+				t.Fatalf("%s %v exited right after starting (exe now %q, %v)", target, cmd.Args, got, err)
+			}
 			return cmd
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -118,8 +137,8 @@ func TestInstallLinuxScriptReplacesARunningBinary(t *testing.T) {
 	block := scriptBlock(t, binaryInstallBegin, binaryInstallEnd)
 	dir := t.TempDir()
 	target := filepath.Join(dir, "breeze-agent")
-	copyExecutable(t, lookPathOrSkip(t, "sleep"), target)
-	running := startRunning(t, target, dir, "600")
+	copyExecutable(t, lookPathOrSkip(t, "bash"), target)
+	running := startRunning(t, target, t.TempDir(), "600")
 
 	src := filepath.Join(t.TempDir(), "breeze-agent")
 	copyExecutable(t, lookPathOrSkip(t, "true"), src)
@@ -212,20 +231,11 @@ func TestInstallLinuxScriptFindsUserHelpersRunningTheReplacedBinary(t *testing.T
 	scan := scriptBlock(t, helperScanBegin, helperScanEnd)
 	dir := t.TempDir()
 	target := filepath.Join(dir, "breeze-agent")
-	// A stand-in for `breeze-agent user-helper` that stays alive with
-	// argv[1] == "user-helper": cat blocks opening a FIFO of that name.
-	copyExecutable(t, lookPathOrSkip(t, "cat"), target)
-	if err := syscall.Mkfifo(filepath.Join(dir, "user-helper"), 0o600); err != nil {
-		t.Skipf("mkfifo: %v", err)
-	}
-	helper := startRunning(t, target, dir, "user-helper")
-	// Same binary, other subcommand: never a user helper. It blocks on a FIFO
-	// too, so it is still running when the scan looks at it.
-	otherDir := t.TempDir()
-	if err := syscall.Mkfifo(filepath.Join(otherDir, "other"), 0o600); err != nil {
-		t.Skipf("mkfifo: %v", err)
-	}
-	startRunning(t, target, otherDir, "other")
+	// A stand-in for `breeze-agent user-helper`: argv[1] == "user-helper".
+	copyExecutable(t, lookPathOrSkip(t, "bash"), target)
+	helper := startRunning(t, target, t.TempDir(), "user-helper")
+	// Same binary, other first argument: never a user helper.
+	startRunning(t, target, t.TempDir(), "other")
 
 	scanCall := "stale_user_helper_pids " + shellQuote(target)
 	out, err := runScriptBlock(t, scan, scanCall)
