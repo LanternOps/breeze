@@ -8,7 +8,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 Integrations connect Breeze to the tools your team already uses -- PSA platforms, accounting, distributors, and network controllers. Most integrations are scoped to an organization and configured independently, so MSPs can tailor connections per customer without cross-tenant interference; PSA connections can also be owned **partner-wide**, so one connection serves every organization under the partner (see [PSA Integrations](/features/psa-integrations/#connection-ownership)). PSA credentials are encrypted at rest using AES-256-GCM, and every configuration change is recorded in the audit log.
 
 <Aside type="caution">
-  The `/api/v1/integrations/*` settings endpoints are deprecated and will be removed in the next release; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
+  The `/api/v1/integrations/*` settings endpoints are deprecated and will not be removed before 22 December 2026; see [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires).
 </Aside>
 
 ---
@@ -26,7 +26,7 @@ Breeze supports the following categories of integrations.
 | **Network** | UniFi (Ubiquiti Site Manager cloud, or a self-hosted controller) | Discover UniFi fleet inventory and WAN health via the cloud, or connect a self-hosted controller directly through a Breeze agent -- with optional agent-collected deep telemetry either way (see [UniFi Network Integration](/features/unifi-integration/)) |
 
 <Aside>
-  PSA connections use the dedicated `/psa` routes, which provide full CRUD, credential encryption, ticket mapping, and sync management.
+  PSA connections use the dedicated `/psa` routes, which provide full CRUD, credential encryption, and ticket mapping.
 </Aside>
 
 <Aside type="note">
@@ -45,7 +45,7 @@ The **Health notifications** card on the same page decides whether the admins of
 
 ## PSA Integrations
 
-PSA (Professional Services Automation) integrations are backed by a dedicated database table (`psa_connections`) with encrypted credential storage, sync tracking, and ticket mapping. Use the `/psa` routes for all PSA operations.
+PSA (Professional Services Automation) integrations are backed by a dedicated database table (`psa_connections`) with encrypted credential storage and ticket mapping. Use the `/psa` routes for all PSA operations.
 
 ### Supported PSA Providers
 

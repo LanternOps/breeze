@@ -18,13 +18,16 @@ import { pluginRoutes } from '../routes/plugins';
 import { psaRoutes } from '../routes/psa';
 import { scriptLibraryRoutes } from '../routes/scriptLibrary';
 import { deprecatedRoute } from './deprecatedRoute';
+import { BREAKING_CHANGES_MANIFEST } from '../upgrade/breakingChangesManifest';
 
 const SUNSET = 'Tue, 22 Dec 2026 00:00:00 GMT';
+const sunsetOf = (id: string) =>
+  new Date(`${BREAKING_CHANGES_MANIFEST.entries.find((e) => e.id === id)!.earliestRemovalDate}T00:00:00Z`).toUTCString();
 const LINK = '<https://docs.breezermm.com/deploy/upgrades/#check-what-an-upgrade-retires>; rel="deprecation"';
 
-function expectDeprecated(res: Response) {
+function expectDeprecated(res: Response, sunset = SUNSET) {
   expect(res.headers.get('Deprecation')).toBe('true');
-  expect(res.headers.get('Sunset')).toBe(SUNSET);
+  expect(res.headers.get('Sunset')).toBe(sunset);
   expect(res.headers.get('Link')).toBe(LINK);
 }
 
@@ -41,18 +44,46 @@ describe('deprecatedRoute', () => {
   it('refuses an id the manifest does not have, at registration time', () => {
     expect(() => deprecatedRoute('no-such-entry')).toThrow(/no-such-entry/);
   });
+
+  it('refuses an entry that is already removed or is not an endpoint', () => {
+    expect(() => deprecatedRoute('sso-provider-saml-type')).toThrow(/sso-provider-saml-type/);
+    expect(() => deprecatedRoute('ticket-labour-pricing-fields')).toThrow(/ticket-labour-pricing-fields/);
+  });
+
+  it('passes requests through, without throwing, when the bundled manifest failed validation', async () => {
+    vi.resetModules();
+    vi.doMock('../upgrade/breakingChangesManifest', () => ({
+      BREAKING_CHANGES_MANIFEST: { schemaVersion: 1, entries: [] },
+      BREAKING_CHANGES_MANIFEST_ERROR: 'breaking-changes.json failed validation',
+    }));
+    try {
+      const { deprecatedRoute: fresh } = await import('./deprecatedRoute');
+      const app = new Hono();
+      app.use('*', fresh('plugins-endpoints'));
+      app.get('/x', (c) => c.json({ ok: true }));
+      const res = await app.request('/x');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Deprecation')).toBeNull();
+    } finally {
+      vi.doUnmock('../upgrade/breakingChangesManifest');
+      vi.resetModules();
+    }
+  });
 });
 
 describe('announced routers answer with deprecation headers', () => {
+  // Each router's Sunset must come from its OWN entry, not just any entry.
   it.each([
-    ['/integrations', integrationRoutes, '/communication'],
-    ['/script-library', scriptLibraryRoutes, '/categories'],
-    ['/patch-policies', patchPolicyRoutes, ''],
-    ['/plugins', pluginRoutes, '/catalog'],
-    ['/browser-security', browserSecurityRoutes, '/extensions'],
-  ] as const)('%s', async (mount, router, path) => {
+    ['/integrations', integrationRoutes, '/communication', 'integrations-settings-endpoints'],
+    ['/script-library', scriptLibraryRoutes, '/categories', 'script-library-endpoints'],
+    ['/patch-policies', patchPolicyRoutes, '', 'patch-policies-endpoints'],
+    ['/plugins', pluginRoutes, '/catalog', 'plugins-endpoints'],
+    ['/browser-security', browserSecurityRoutes, '/extensions', 'browser-security-endpoints'],
+  ] as const)('%s', async (mount, router, path, entryId) => {
     const app = new Hono().route(mount, router);
-    expectDeprecated(await app.request(`${mount}${path}`));
+    const res = await app.request(`${mount}${path}`);
+    expect(res.status).toBe(403);
+    expectDeprecated(res, sunsetOf(entryId));
   });
 
   it('marks the PSA sync route only', async () => {
