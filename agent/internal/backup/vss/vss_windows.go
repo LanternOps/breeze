@@ -1010,23 +1010,47 @@ func querySnapshotDeviceName(bc uintptr, snapID windows.GUID) (string, error) {
 		return "", fmt.Errorf("vss: query snapshots: %w", err)
 	}
 	defer callVtable(enum, vtblRelease) //nolint:errcheck
-	for {
-		var obj vssObjectProp
+	next := func(obj *vssObjectProp) (bool, error) {
 		var fetched uint32
 		// Next returns S_FALSE (1) with fetched == 0 at the end.
 		if _, err := callVtable(enum, vtblEnumNext, 1,
-			uintptr(unsafe.Pointer(&obj)), uintptr(unsafe.Pointer(&fetched)),
+			uintptr(unsafe.Pointer(obj)), uintptr(unsafe.Pointer(&fetched)),
 		); err != nil {
+			return false, err
+		}
+		return fetched == 1, nil
+	}
+	name, err := findSnapshotDevice(snapID, next, freeSnapshotProperties)
+	if err != nil {
+		return "", err
+	}
+	// Leave a trace of which path resolved the device: it is the only way to
+	// tell from an agent log that a host needs the #12295 fallback.
+	slog.Info("vss: snapshot device resolved via Query; GetSnapshotProperties returned no device (#12295)",
+		"snapshotId", snapID.String(), "device", name)
+	return name, nil
+}
+
+// findSnapshotDevice walks a snapshot enumeration until it finds snapID with a
+// usable device name. next fills obj and reports false at the end of the
+// enumeration; free releases the strings of every property set next returned.
+// Split from querySnapshotDeviceName so the matching and freeing rules can be
+// tested without a live VSS service.
+func findSnapshotDevice(snapID windows.GUID, next func(obj *vssObjectProp) (bool, error), free func(*vssSnapshotProp)) (string, error) {
+	for {
+		var obj vssObjectProp
+		ok, err := next(&obj)
+		if err != nil {
 			return "", fmt.Errorf("vss: enumerate snapshots: %w", err)
 		}
-		if fetched != 1 {
+		if !ok {
 			return "", fmt.Errorf("vss: snapshot %s has no device name in GetSnapshotProperties or Query", snapID.String())
 		}
 		name := ""
 		if obj.Type == vssObjectSnapshot && obj.Snap.SnapshotID == snapID {
 			name = utf16PtrToString(obj.Snap.SnapshotDeviceObject)
 		}
-		freeSnapshotProperties(&obj.Snap)
+		free(&obj.Snap)
 		if name != "" {
 			return name, nil
 		}
