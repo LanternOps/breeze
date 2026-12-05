@@ -1046,7 +1046,9 @@ export async function withDbAccessContext<T>(
  * portal (the partner API's read requests use
  * `withResolvedRequestDbAccessContext`). Background jobs, device
  * check-ins and `withSystemDbAccessContext` are deliberately not bounded by
- * it. A route that needs a longer limit for one statement can raise it locally
+ * it. Transactions a request opens for itself carry the same limit through the
+ * request statement budget (`./requestStatementBudget`), which the same
+ * middlewares enter. A route that needs a longer limit for one statement can raise it locally
  * with `set_config('statement_timeout', …, true)` inside its transaction.
  * Joining an already-held context leaves that context's limit as it is.
  */

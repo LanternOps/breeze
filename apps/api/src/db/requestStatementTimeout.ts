@@ -1,19 +1,26 @@
 /**
- * A default per-statement limit for user-facing request transactions.
+ * A default per-statement limit for user-facing requests.
  *
- * PostgreSQL's own default is no `statement_timeout`, so a single SQL statement
- * inside a request transaction (or one waiting on a lock) could otherwise keep
- * its pooled connection long after the client has given up. The middlewares
- * that wrap a whole user-facing request in one transaction
- * (`withRequestDbAccessContext` / `withResolvedRequestDbAccessContext` in
- * `./index`) apply this limit transaction-locally in the RLS prologue, so a
- * statement that runs longer than it is cancelled by Postgres and the
- * connection is returned. Those requests are: web app sessions, API keys, OAuth
- * and MCP connections, partner service principals, the partner API (read
- * requests), the client AI, the Office add-ins and the customer portal.
+ * PostgreSQL's own default is no `statement_timeout`. With this limit, a
+ * statement that runs or waits on a lock longer than it is cancelled so the
+ * request stops holding a pooled connection. It is applied transaction-locally
+ * in the RLS prologue:
  *
- * Background jobs, device check-ins and `withSystemDbAccessContext` are not
- * bounded by it.
+ * - by the middlewares that wrap a whole user-facing request in one
+ *   transaction (`withRequestDbAccessContext` /
+ *   `withResolvedRequestDbAccessContext` in `./index`), and
+ * - through the request statement budget (`./requestStatementBudget`), which
+ *   the same middlewares enter, to every fresh non-system transaction the
+ *   request opens for itself (routes and MCP tool calls that manage their own
+ *   database context, partner API writes).
+ *
+ * Those requests are: web app sessions, API keys, OAuth and MCP connections,
+ * partner service principals, the partner API (reads and writes), the client
+ * AI, the Office add-ins and the customer portal.
+ *
+ * Not limited: device and helper check-ins, background jobs, work deferred
+ * until after the response, system-scope transactions and AI chat turn tool
+ * calls.
  */
 
 export const DEFAULT_DB_REQUEST_STATEMENT_TIMEOUT_MS = 60_000;
