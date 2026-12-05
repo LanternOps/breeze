@@ -165,6 +165,7 @@ export function reenrollDeviceSet(input: {
     backupReadProtocolVersion: null,
     backupIntegrityProtocolVersion: null,
     backupWriteProtocolVersion: null,
+    backupHypervCheckpointProtocolVersion: null,
     // #8318 §6.4 / §5.7 (review of wave 1b-1): the claims the previous
     // install stamped belong to it, as at a reattach confirm's
     // boundary (deviceInstallBoundary/handlers/deviceRow.ts). Left

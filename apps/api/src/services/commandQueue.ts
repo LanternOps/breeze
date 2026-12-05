@@ -41,7 +41,11 @@ import {
 } from './restartSuspendFence';
 import { backupReadHelperRefusal } from './backupReadHelperGate';
 import { restoreIntegrityHelperRefusal } from './backupRestoreGate';
-import { backupWriteHelperRefusal, hypervStagingHelperRefusal } from './backupWriteHelperGate';
+import {
+  backupWriteHelperRefusal,
+  hypervCheckpointHelperRefusal,
+  hypervStagingHelperRefusal,
+} from './backupWriteHelperGate';
 import {
   assertCommandDeliverable,
   isParkedDeliverableCommandType,
@@ -1475,6 +1479,7 @@ async function precheckCommandExecution(
       backupReadProtocolVersion: devices.backupReadProtocolVersion,
       backupWriteProtocolVersion: devices.backupWriteProtocolVersion,
       backupIntegrityProtocolVersion: devices.backupIntegrityProtocolVersion,
+      backupHypervCheckpointProtocolVersion: devices.backupHypervCheckpointProtocolVersion,
     })
     .from(devices)
     .where(eq(devices.id, deviceId))
@@ -1580,7 +1585,8 @@ async function precheckCommandExecution(
   const helperRefusal = backupReadHelperRefusal(type, payload, device.backupReadProtocolVersion)
     ?? backupWriteHelperRefusal(type, payload, device.backupWriteProtocolVersion)
     ?? restoreIntegrityHelperRefusal(type, device.backupIntegrityProtocolVersion)
-    ?? hypervStagingHelperRefusal(type, payload, device.backupWriteProtocolVersion);
+    ?? hypervStagingHelperRefusal(type, payload, device.backupWriteProtocolVersion)
+    ?? hypervCheckpointHelperRefusal(type, payload, device.backupHypervCheckpointProtocolVersion);
   if (helperRefusal) {
     return { ok: false, result: { status: 'failed', error: helperRefusal } };
   }
