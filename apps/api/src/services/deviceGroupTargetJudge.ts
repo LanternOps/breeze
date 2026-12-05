@@ -141,6 +141,18 @@ function readCondition(node: unknown): RuleNode {
   };
 }
 
+/**
+ * A node that carries both a condition's `field` and a group's `conditions`.
+ * Readers that tell the two apart differently (by `conditions`, or by the
+ * operator) would read it differently, so it is unreadable wherever it is
+ * judged, in stored rules and in an inline filter alike.
+ */
+export function hasAmbiguousRuleNode(node: unknown): boolean {
+  if (!isRecord(node)) return false;
+  if (Object.hasOwn(node, 'field') && Object.hasOwn(node, 'conditions')) return true;
+  return Array.isArray(node.conditions) && node.conditions.some(hasAmbiguousRuleNode);
+}
+
 function fieldsOf(node: RuleNode): string[] {
   if (node.kind === 'group') return node.nodes.flatMap(fieldsOf);
   return [node.kind === 'condition' ? node.condition.field : 'groupId'];

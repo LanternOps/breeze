@@ -14,6 +14,7 @@ import {
   type RefusedExecutionGroup,
 } from './executionTargetGating';
 import { collectGroupRefs } from './groupFilterRefs';
+import { hasAmbiguousRuleNode } from './deviceGroupTargetJudge';
 import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
 
 export type DeploymentTargetConfig = SharedDeploymentTargetConfig;
@@ -109,6 +110,17 @@ export async function resolveDeploymentTargetsWithWarnings(
     case 'filter': {
       if (!targetConfig.filter) return { deviceIds: [], warnings: [], refusedGroups: NONE_REFUSED };
       const filter = targetConfig.filter as FilterConditionGroup;
+
+      // A node that is both a condition and a group reads differently to the
+      // field and reference collectors below than to the engine: unreadable.
+      if (hasAmbiguousRuleNode(filter)) {
+        auditRefusedInlineFilter(orgId, { refusedFields: [], reason: 'unreadable_rules' });
+        return {
+          deviceIds: [],
+          warnings: ['This inline filter target was refused because its rules cannot be read; edit the filter and save it again.'],
+          refusedGroups: NONE_REFUSED,
+        };
+      }
 
       // Same field-provenance gate as the `groups` case, applied to an inline filter
       // attached directly to a deployment/automation/script run instead of a

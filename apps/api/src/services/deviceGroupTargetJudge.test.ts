@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { judgeGroupGraph, MAX_JUDGED_GROUPS, type GatedGroup } from './deviceGroupTargetJudge';
+import { hasAmbiguousRuleNode, judgeGroupGraph, MAX_JUDGED_GROUPS, type GatedGroup } from './deviceGroupTargetJudge';
 
 const G = (n: number) => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -152,5 +152,19 @@ describe('judgeGroupGraph', () => {
       expect([...verdicts.values()].map((v) => (v.allowed ? 'allowed' : v.reason)))
         .toEqual(['cycle', 'unavailable', 'unreadable_rules', 'unexplained_members']);
     });
+  });
+});
+
+describe('a node that is both a condition and a group', () => {
+  const ambiguous = { field: 'osType', operator: 'OR', value: 'linux', conditions: [{ field: 'hostname', operator: 'contains', value: 'pos' }] };
+
+  it('is found at any depth of a filter', () => {
+    expect(hasAmbiguousRuleNode(all(rule('osType'), all(ambiguous)))).toBe(true);
+    expect(hasAmbiguousRuleNode(all(rule('osType'), all(rule('siteId'))))).toBe(false);
+  });
+
+  it('makes stored rules unreadable', async () => {
+    const { verdicts } = await judgeGroupGraph([G(1)], { load: async () => [group(1, { filterConditions: all(ambiguous) })] });
+    expect(verdicts.get(G(1))).toMatchObject({ allowed: false, reason: 'unreadable_rules' });
   });
 });

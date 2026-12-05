@@ -388,6 +388,28 @@ describe('resolveDeploymentTargets', () => {
       );
     });
 
+    it('refuses an inline filter with a node that is both a condition and a group, without evaluating it', async () => {
+      const filterCondition = {
+        operator: 'AND' as const,
+        conditions: [
+          { field: 'osType', operator: 'OR', value: 'windows', conditions: [{ field: 'hostname', operator: 'contains', value: 'pos' }] },
+        ],
+      };
+
+      const result = await resolveDeploymentTargetsWithWarnings({
+        orgId: ORG_ID,
+        targetConfig: { type: 'filter', filter: filterCondition as never },
+      });
+
+      expect(result.deviceIds).toEqual([]);
+      expect(result.warnings).toEqual([expect.stringContaining('cannot be read')]);
+      expect(mockEvaluateFilter).not.toHaveBeenCalled();
+      expect(mockWriteAuditEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'deployment_target.filter_refused_agent_reported_fields',
+        details: { refusedFields: [], reason: 'unreadable_rules' },
+      }));
+    });
+
     it('refuses an inline filter that references a group the org does not hold', async () => {
       (db.select as any).mockImplementationOnce(() => chainMockWith([]));
       const result = await resolveDeploymentTargetsWithWarnings({
