@@ -1014,6 +1014,7 @@
     "readError": "Bild konnte nicht gelesen werden. Bitte versuchen Sie es mit einer anderen Datei.",
     "blobError": "Blob-URLs sind temporär und können nicht gespeichert werden. Laden Sie stattdessen die Datei hoch.",
     "urlError": "URL nicht unterstützt. Verwenden Sie ein https:// URL oder laden Sie eine Datei hoch.",
+    "colorError": "Geben Sie eine Hex-Farbe wie #2563eb ein (3 oder 6 Ziffern) oder leeren Sie das Feld.",
     "primaryColor": "Primärfarbe",
     "secondaryColor": "Sekundärfarbe",
     "theme": "Thema",
