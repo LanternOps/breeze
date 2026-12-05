@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -79,14 +81,29 @@ func TestProviderFromAuthenticatedConfig_InfersOnlyLocalAndS3(t *testing.T) {
 
 // TestProviderFromAuthenticatedConfig_S3CompatibleEndpoint pins Backblaze B2
 // (and any other S3-compatible service) reached through the S3 provider with
-// a custom endpoint.
+// a custom endpoint: the configured endpoint must be the one the provider
+// talks to, not AWS.
 func TestProviderFromAuthenticatedConfig_S3CompatibleEndpoint(t *testing.T) {
+	var (
+		mu    sync.Mutex
+		paths []string
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code><Message>missing</Message></Error>`))
+	}))
+	defer server.Close()
+
 	provider, err := providerFromAuthenticatedConfig(map[string]any{
 		"provider": "s3",
 		"providerConfig": map[string]any{
 			"bucket":    "bucket-1",
 			"region":    "us-west-004",
-			"endpoint":  "https://s3.us-west-004.backblazeb2.com",
+			"endpoint":  server.URL,
 			"accessKey": "abc",
 			"secretKey": "def",
 		},
@@ -96,6 +113,18 @@ func TestProviderFromAuthenticatedConfig_S3CompatibleEndpoint(t *testing.T) {
 	}
 	if provider == nil {
 		t.Fatal("expected provider")
+	}
+	if err := provider.Download("snapshots/s/manifest.json", filepath.Join(t.TempDir(), "manifest.json")); err == nil {
+		t.Fatal("expected the fake endpoint's NoSuchKey to surface as an error")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(paths) == 0 {
+		t.Fatal("the configured S3-compatible endpoint received no request")
+	}
+	if want := "/bucket-1/snapshots/s/manifest.json"; paths[0] != want {
+		t.Fatalf("endpoint request path = %q, want %q", paths[0], want)
 	}
 }
 

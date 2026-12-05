@@ -2630,7 +2630,7 @@ jobs:
       #   internal/agentapp   - TestStaticUnitMatchesEmbedded
       #   internal/config     - TestPersistedServerURLProviderFollowsPromotion
       #   also red under ./... : internal/backup{,/providers,/systemstate},
-      #                          peripheral, procoutput, remote/{desktop,filedrop,tools},
+      #                          peripheral, procoutput, remote/{desktop,tools},
       #                          updater
       #
       # Those packages are excluded so this gate reports on code that is actually

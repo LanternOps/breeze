@@ -72,8 +72,8 @@ type uploadProgressKey struct{}
 // and the S3 multipart uploader reads parts concurrently through ReaderAt, so
 // the values are NOT monotonic: callers should keep the maximum seen. Bytes
 // read are bytes handed to the SDK, which may run ahead of bytes on the wire
-// by the SDK's buffering (one multipart part per worker, blazer's ~10 MB
-// chunk); that is fine for a progress bar. fn may be called from several
+// by the SDK's buffering (one multipart part per worker); that is fine for
+// a progress bar. fn may be called from several
 // goroutines at once and must be safe for concurrent use.
 func WithUploadProgress(ctx context.Context, fn func(offset int64)) context.Context {
 	if fn == nil {
