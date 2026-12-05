@@ -241,10 +241,6 @@
     },
     "help": "À l’aide",
     "more": "Plus",
-    "alpha": {
-      "label": "Alpha",
-      "disclaimer": "Cette fonctionnalité est en accès anticipé. Les fonctionnalités peuvent changer, et certaines opérations peuvent ne pas fonctionner comme prévu. Pas recommandé pour une utilisation en production sans test."
-    },
     "mcp": {
       "connecting": "Connecter un agent IA ?",
       "title": "Adressez votre agent IA ici",

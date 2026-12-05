@@ -160,12 +160,14 @@ export default function PartnerSettingsPage() {
 
   const callerVerificationVisible = useCallerVerificationEnabled();
   const callerVerificationSettled = useFeaturesStore(s => s.loaded);
+  // Hidden features the server previews: their tabs (if any) stay off the rail otherwise.
+  const previewFeatures = useFeaturesStore(s => s.previewFeatures);
 
   // Registry hash resolution is independent of visibility, so `#sending-domains`
   // and `#caller-verification` keep resolving; visibility trims the rendered nav.
   const visibleGroups = useMemo(
-    () => visibleTabGroups({ sendingDomains: sendingDomainsVisible, callerVerification: callerVerificationVisible }),
-    [sendingDomainsVisible, callerVerificationVisible]
+    () => visibleTabGroups({ sendingDomains: sendingDomainsVisible, callerVerification: callerVerificationVisible, previewFeatures }),
+    [sendingDomainsVisible, callerVerificationVisible, previewFeatures]
   );
 
   // A bookmark to a tab this instance hides falls back to Company — but only
