@@ -81,7 +81,11 @@ describe('history retention worker (#4342 W5)', () => {
       .toEqual([...EXPECTED, ...EXPECTED_REPORT_ONLY].map(([, m]) => m));
     expect(opts).toMatchObject({ logPrefix: '[HistoryRetention]', label: 'historyRetention' });
     for (const e of entries.slice(0, EXPECTED.length)) {
-      expect(e.knobs).toMatchObject({ batchSize: 1000, maxBatches: 100, enforce: false });
+      expect(e.knobs).toMatchObject({
+        batchSize: 1000,
+        maxBatches: 100,
+        enforce: e.enforceVar === 'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+      });
       expect(e.enforceVar).toMatch(/^[A-Z_]+_RETENTION_ENFORCE$/);
     }
   });
@@ -112,6 +116,7 @@ describe('history retention worker (#4342 W5)', () => {
   });
 
   it('a payload overrides batch shape only, never a window or a flag', async () => {
+    vi.stubEnv('USER_NOTIFICATION_READ_RETENTION_ENFORCE', 'false');
     const { runHistoryRetention, HISTORY_RETENTION_TARGETS } = await load();
     await runHistoryRetention({ batchSize: 7, maxBatches: 3, retentionDays: 1, enforce: true } as never);
     const { HISTORY_REPORT_ONLY_TARGETS } = await load();
@@ -123,19 +128,24 @@ describe('history retention worker (#4342 W5)', () => {
     });
   });
 
-  it('enforces only the targets whose own flag is set, and forceReport turns every one off', async () => {
-    vi.stubEnv('AUTH_SESSION_RETENTION_ENFORCE', 'true');
-    vi.stubEnv('USER_NOTIFICATION_READ_RETENTION_ENFORCE', '1');
-    const { runHistoryRetention } = await load();
-
-    await runHistoryRetention();
-    const enforced = runTargetsMock.mock.calls[0]![0]
+  it('enforces only the read-notification target by default, an explicit true adds one, and forceReport turns every one off', async () => {
+    const names = (call: number) => runTargetsMock.mock.calls[call]![0]
       .filter((e: { knobs: { enforce: boolean } }) => e.knobs.enforce)
       .map((e: { target: { metricName: string } }) => e.target.metricName);
-    expect(enforced).toEqual(['user_notification_read_retention', 'auth_session_retention']);
+
+    const byDefault = await load();
+    await byDefault.runHistoryRetention();
+    expect(names(0)).toEqual(['user_notification_read_retention']);
+
+    vi.resetModules();
+    vi.stubEnv('AUTH_SESSION_RETENTION_ENFORCE', 'true');
+    vi.stubEnv('USER_NOTIFICATION_READ_RETENTION_ENFORCE', 'false');
+    const { runHistoryRetention } = await load();
+    await runHistoryRetention();
+    expect(names(1)).toEqual(['auth_session_retention']);
 
     await runHistoryRetention({ forceReport: true });
-    expect(runTargetsMock.mock.calls[1]![0].some((e: { knobs: { enforce: boolean } }) => e.knobs.enforce)).toBe(false);
+    expect(runTargetsMock.mock.calls[2]![0].some((e: { knobs: { enforce: boolean } }) => e.knobs.enforce)).toBe(false);
   });
 
   it('fails the job, naming the tables, when any target failed, after all targets ran', async () => {
