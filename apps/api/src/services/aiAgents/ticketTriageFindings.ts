@@ -99,6 +99,7 @@
 import { and, eq } from 'drizzle-orm';
 import {
   TICKET_TRIAGE_CONFIDENCE_FLOOR,
+  isTicketReplyClass,
   type AiAgentPolicySnapshot,
   type TicketTriageFieldProposal,
   type TicketTriagePriority,
@@ -109,6 +110,11 @@ import {
 } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { tickets } from '../../db/schema/portal';
+import { ticketDrafts } from '../../db/schema/ticketDrafts';
+import { insertTicketDraft } from '../ticketDraftInsert';
+import { cancelOfferedReplyIntent } from '../ticketReply/cancelOfferedReply';
+import { offerReviewReply } from '../ticketReply/offerReviewReply';
+import { resolveTicketReplyMode } from './ticketReplyMode';
 import type { AuthContext } from '../../middleware/auth';
 import { readAiKillState } from '../aiKillState';
 import { createActionIntent } from '../actionIntents/intentService';
@@ -276,6 +282,45 @@ async function determineAutonomyAdvisory(run: TicketTriagePersistRunInput): Prom
   }
 }
 
+async function isReviewModeFor(run: TicketTriagePersistRunInput): Promise<boolean> {
+  const mode = await resolveTicketReplyMode(run.orgId);
+  return mode.mode === 'review' && mode.agentId === run.agentId;
+}
+
+/**
+ * W07: write the reply draft in its own committed system transaction, then
+ * offer it. Idempotent per run: a redelivered finalize finds the run's reply
+ * draft and only re-offers it (the offer is idempotent per draft). Returns the
+ * offered intent id, or null when the draft stays an ordinary technician draft
+ * (a hold, or the mode changed).
+ */
+async function writeAndOfferReviewDraft(
+  run: TicketTriagePersistRunInput,
+  toolInput: Record<string, unknown>,
+): Promise<string | null> {
+  const written = await inSystemDbContext(async (): Promise<{ id: string; supersededIntentId: string | null } | null> => {
+    const [existing] = await db
+      .select({ id: ticketDrafts.id, state: ticketDrafts.state })
+      .from(ticketDrafts)
+      .where(and(eq(ticketDrafts.runId, run.id), eq(ticketDrafts.orgId, run.orgId), eq(ticketDrafts.kind, 'reply')))
+      .limit(1);
+    if (existing) return existing.state === 'active' ? { id: existing.id, supersededIntentId: null } : null;
+    const inserted = await insertTicketDraft({
+      orgId: run.orgId,
+      ticketId: run.ticketId,
+      runId: run.id,
+      kind: 'reply',
+      content: String(toolInput.content),
+      replyClass: isTicketReplyClass(toolInput.replyClass) ? toolInput.replyClass : 'other',
+    });
+    return { id: inserted.id, supersededIntentId: inserted.superseded?.intentId ?? null };
+  });
+  if (!written) return null;
+  if (written.supersededIntentId) await cancelOfferedReplyIntent(written.supersededIntentId);
+  const offer = await offerReviewReply({ draftId: written.id });
+  return offer.offered ? offer.intentId : null;
+}
+
 /**
  * PRECONDITION (inherited from `createActionIntent`, same as
  * `persistSweepFindings`/`persistAlertVerdict`): must NOT be called from
@@ -409,12 +454,33 @@ export async function persistTicketTriage(
   const approvedIntentIds: string[] = [];
   let created = 0;
 
+  // W07 (#4176, W00 C7): in `review` mode the reply draft is written directly
+  // and offered as a "Send as AI assistant" card, so the reply intent is the
+  // only approval (spec §4.7). In `draft` mode the slot mints its
+  // manage_tickets:draft intent exactly as before.
+  const reviewMode = proposal.draftReply ? await isReviewModeFor(run) : false;
+
   for (const candidate of candidates) {
     if (created >= run.maxActionsPerRun) {
       console.warn('[ticketTriageFindings] candidate not converted — the run\'s action cap is spent', {
         runId: run.id, agentId: run.agentId, slot: candidate.slot, maxActionsPerRun: run.maxActionsPerRun,
       });
       skipped.push({ item: candidate.slot, reason: 'max_actions_per_run' });
+      continue;
+    }
+    if (candidate.slot === 'draft-reply' && reviewMode) {
+      try {
+        const offered = await writeAndOfferReviewDraft(run, candidate.toolInput);
+        if (offered) {
+          intentIds.push(offered);
+          created += 1;
+        }
+      } catch (error) {
+        console.warn('[ticketTriageFindings] review-mode reply draft not written', {
+          runId: run.id, error: (error as Error).message,
+        });
+        skipped.push({ item: candidate.slot, reason: 'intent_error' });
+      }
       continue;
     }
 
