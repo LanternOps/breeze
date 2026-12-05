@@ -642,9 +642,10 @@ describe('user routes', () => {
         vi.unstubAllEnvs();
       });
 
-      it('reports not_required (never overdue) for a role-forced user when the kill switch is off (MFA_FORCE_FOR_PARTNER_ADMIN unset)', async () => {
-        // No vi.stubEnv here — mfaForcePartnerAdmin() defaults to false, which
-        // suppresses the ROLE axis entirely (mfaPolicy.ts: killSwitchOff).
+      it('reports not_required (never overdue) for a role-forced user when the kill switch is off (MFA_FORCE_FOR_PARTNER_ADMIN=false)', async () => {
+        // Pinned explicitly: the flag defaults ON, and =false suppresses the
+        // ROLE axis entirely (mfaPolicy.ts: killSwitchOff).
+        vi.stubEnv('MFA_FORCE_FOR_PARTNER_ADMIN', 'false');
         vi.mocked(db.select)
           .mockReturnValueOnce(mockTenantList([{
             id: OVERDUE, email: 'killswitch@example.com', name: 'Kill Switch User', status: 'active',
@@ -657,6 +658,7 @@ describe('user routes', () => {
         const body = await res.json();
 
         expect(body.data[0]).toMatchObject({ mfaStatus: 'not_required', mfaEnrollmentDeadline: null });
+        vi.unstubAllEnvs();
       });
 
       it('org scope: reports overdue immediately for a role-forced, previously-enrolled user (mfa_epoch !== 1) with no persisted deadline', async () => {

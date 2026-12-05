@@ -139,16 +139,19 @@ describe('config env', () => {
   });
 
   // mfaForcePartnerAdmin is the kill-switch for the role-level MFA gate
-  // introduced in Task 8 of the launch-readiness sprint. Defaults OFF for
-  // this release (#4491): the reconcile migration
-  // (2026-10-11-170000-partner-admin-force-mfa-reconcile.sql) flips
-  // force_mfa on every EXISTING Partner Admin role, so enforcing on
-  // upgrade with no warning would lock admins into enrolment with zero
-  // notice. Enforcement returns to default ON once the notification-period
-  // feature (#5306) ships; MFA_FORCE_FOR_PARTNER_ADMIN=true opts in now.
-  it('defaults mfaForcePartnerAdmin to false when unset', async () => {
+  // introduced in Task 8 of the launch-readiness sprint. Defaults ON now that
+  // the enrolment grace window (#5306, services/mfaEnrollmentGrace.ts) gives
+  // an unenrolled force_mfa role holder time to enrol before the role force
+  // applies. MFA_FORCE_FOR_PARTNER_ADMIN=false remains the relief valve.
+  it('defaults mfaForcePartnerAdmin to true when unset', async () => {
     const mod = await loadEnv();
-    expect(mod.mfaForcePartnerAdmin()).toBe(false);
+    expect(mod.mfaForcePartnerAdmin()).toBe(true);
+  });
+
+  it('treats an empty MFA_FORCE_FOR_PARTNER_ADMIN as unset (default on)', async () => {
+    process.env.MFA_FORCE_FOR_PARTNER_ADMIN = '';
+    const mod = await loadEnv();
+    expect(mod.mfaForcePartnerAdmin()).toBe(true);
   });
 
   it('returns false when MFA_FORCE_FOR_PARTNER_ADMIN is explicitly disabled', async () => {
