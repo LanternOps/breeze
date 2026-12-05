@@ -543,7 +543,13 @@ describe('rewriter', () => {
       locked();
       await released;
     });
-    await Promise.race([isLocked, holding]);
+    try {
+      await Promise.race([isLocked, holding]);
+    } catch (err) {
+      // The LOCK failed: end the connection before reporting it.
+      await holder.end();
+      throw err;
+    }
     return async () => {
       release();
       await holding;
@@ -733,13 +739,16 @@ describe('rewriter', () => {
   });
 
   afterAll(async () => {
-    try {
-      await dropOwnerRole();
-      await owner.unsafe(DROP_FIXTURES);
-      await deleteFixtureLedgerRows();
-    } finally {
-      await owner.end();
-    }
+    // Independent steps: one failing step must not skip the others.
+    const errors: unknown[] = [];
+    const step = async (fn: () => Promise<unknown>) => {
+      try { await fn(); } catch (err) { errors.push(err); }
+    };
+    await step(() => dropOwnerRole());
+    await step(() => owner.unsafe(DROP_FIXTURES));
+    await step(() => deleteFixtureLedgerRows());
+    await owner.end();
+    expect(errors).toEqual([]);
   });
 
   it('counts each dependent policy once', async () => {
@@ -1138,20 +1147,23 @@ describe('rewriter', () => {
   it('refuses per_row as a conflict when the scanner cannot read the current text', async () => {
     const t = 'public.ppr_unreadable';
     await set(t, 'per_row');
-    expect(await set(t, 'per_statement')).toBe(1);
-    // Only the current text is unreadable: the recorded original drops the marker.
-    await asOwnerSystem(`
-      UPDATE public.breeze_policy_predicate_ledger SET original_qual = 'public.breeze_has_org_access(org_id)'
-       WHERE table_schema = 'public' AND table_name = 'ppr_unreadable'
-    `);
-    const before = await storedText([t]);
-    const seen = await withRefusingScanner('per_row', 'PPU01', (tx) => outcomeIn(tx, t, 'per_row'));
-    expect(seen).toEqual({ code: 'PPC01', detail: 'test scanner refuses this text' });
-    expect(await storedText([t])).toEqual(before);
-    await asOwnerSystem(`
-      DELETE FROM public.breeze_policy_predicate_ledger
-       WHERE table_schema = 'public' AND table_name = 'ppr_unreadable'
-    `);
+    try {
+      expect(await set(t, 'per_statement')).toBe(1);
+      // Only the current text is unreadable: the recorded original drops the marker.
+      await asOwnerSystem(`
+        UPDATE public.breeze_policy_predicate_ledger SET original_qual = 'public.breeze_has_org_access(org_id)'
+         WHERE table_schema = 'public' AND table_name = 'ppr_unreadable'
+      `);
+      const before = await storedText([t]);
+      const seen = await withRefusingScanner('per_row', 'PPU01', (tx) => outcomeIn(tx, t, 'per_row'));
+      expect(seen).toEqual({ code: 'PPC01', detail: 'test scanner refuses this text' });
+      expect(await storedText([t])).toEqual(before);
+    } finally {
+      await asOwnerSystem(`
+        DELETE FROM public.breeze_policy_predicate_ledger
+         WHERE table_schema = 'public' AND table_name = 'ppr_unreadable'
+      `);
+    }
   });
 
   it('reports a stored text the scanner cannot read back as a verification failure', async () => {
