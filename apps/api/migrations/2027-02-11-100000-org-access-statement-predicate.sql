@@ -682,15 +682,28 @@ REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FRO
 -- COMMIT), re-reads the catalog for the next table in regclass text order
 -- that still has a dependent policy, lies in tables and was not attempted in
 -- this pass, and then, inside its own exception block:
+--   0. without the table lock, reads the USING and WITH CHECK text of each
+--      dependent policy with pg_get_expr (which opens the table in ACCESS
+--      SHARE mode for the moment of the read, so it waits only behind an
+--      ACCESS EXCLUSIVE holder) and runs the scanner on it for form, as the
+--      rewriter would, catching only its PPU01 per policy. A table dropped
+--      meanwhile reads back as no text. If no policy would get a changed
+--      text, the table is not locked: each
+--      policy the scanner refused gets ledger state unsupported_argument
+--      with SQLSTATE PPU01 (a new row with attempts 1; a row already in that
+--      state keeps its attempts; original text and hash are never written
+--      here), and steps 1 to 4 are left out. The table can change between
+--      this read and the lock; the rewriter reads it again under the lock;
 --   1. LOCK TABLE ONLY ... IN ACCESS EXCLUSIVE MODE NOWAIT;
 --   2. on SQLSTATE 55P03, sleeps 0.1 s and tries once more under the 250 ms
 --      lock_timeout;
 --   3. on 55P03 again, sleeps 0.2 s and makes one last 250 ms attempt;
 --   4. calls breeze_policy_predicates_set(table, form).
 -- Every attempted table is counted once: converted when the call changed at
--- least one policy, otherwise skipped (a table on which it changed no policy
--- gets a NOTICE and no ledger write from here). An error in those steps,
--- including a cancelled statement (57014), undoes the table's changes and is
+-- least one policy, otherwise skipped, with a NOTICE (a table on which the
+-- rewriter changed no policy gets no ledger write from here). An error in
+-- those steps, including a cancelled statement (57014), undoes the table's
+-- changes and is
 -- recorded: each policy on the table still depending on the source function
 -- gets ledger state lock_skipped (55P03), verify_failed (PPV01), conflict (PPC01)
 -- or error (anything else), attempts + 1 and the SQLSTATE. Only those columns
@@ -746,6 +759,11 @@ DECLARE
   failed_message pg_catalog.text;
   failed_state   pg_catalog.text;
   cancelled      boolean := false;
+  pol            record;
+  new_qual       pg_catalog.text;
+  new_check      pg_catalog.text;
+  can_change     boolean;
+  refused        pg_catalog.name[];
 BEGIN
   PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true);
 
@@ -804,22 +822,68 @@ BEGIN
     attempted := pg_catalog.array_append(attempted, t::pg_catalog.oid);
 
     changed := 0;
+    can_change := false;
+    refused := '{}';
     failed_code := NULL;
     failed_message := NULL;
     BEGIN
-      BEGIN
-        EXECUTE pg_catalog.format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE NOWAIT', t);
-      EXCEPTION WHEN lock_not_available THEN
-        PERFORM pg_catalog.pg_sleep(0.1);
-        PERFORM pg_catalog.set_config('lock_timeout', '250ms', true);
+      -- 0. Read without the table lock: would the scanner change any policy?
+      FOR pol IN
+        SELECT p.polname,
+               pg_catalog.pg_get_expr(p.polqual, p.polrelid) AS qual,
+               pg_catalog.pg_get_expr(p.polwithcheck, p.polrelid) AS with_check
+          FROM pg_catalog.pg_policy p
+         WHERE p.polrelid = t
+           AND EXISTS (
+             SELECT 1 FROM pg_catalog.pg_depend d
+              WHERE d.classid = 'pg_catalog.pg_policy'::pg_catalog.regclass AND d.objid = p.oid
+                AND d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                AND d.refobjid = source_fn)
+         ORDER BY p.polname
+      LOOP
         BEGIN
-          EXECUTE pg_catalog.format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE', t);
-        EXCEPTION WHEN lock_not_available THEN
-          PERFORM pg_catalog.pg_sleep(0.2);
-          EXECUTE pg_catalog.format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE', t);
+          new_qual := public.breeze_policy_expr_rewrite(pol.qual, p_form);
+          new_check := public.breeze_policy_expr_rewrite(pol.with_check, p_form);
+          IF new_qual IS NOT NULL OR new_check IS NOT NULL THEN
+            can_change := true;
+          END IF;
+        EXCEPTION WHEN SQLSTATE 'PPU01' THEN
+          refused := pg_catalog.array_append(refused, pol.polname);
         END;
-      END;
-      changed := public.breeze_policy_predicates_set(t, p_form);
+        EXIT WHEN can_change;
+      END LOOP;
+
+      IF can_change THEN
+        BEGIN
+          EXECUTE pg_catalog.format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE NOWAIT', t);
+        EXCEPTION WHEN lock_not_available THEN
+          PERFORM pg_catalog.pg_sleep(0.1);
+          PERFORM pg_catalog.set_config('lock_timeout', '250ms', true);
+          BEGIN
+            EXECUTE pg_catalog.format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE', t);
+          EXCEPTION WHEN lock_not_available THEN
+            PERFORM pg_catalog.pg_sleep(0.2);
+            EXECUTE pg_catalog.format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE', t);
+          END;
+        END;
+        changed := public.breeze_policy_predicates_set(t, p_form);
+      ELSE
+        -- A row already recorded as unsupported_argument keeps its attempts.
+        INSERT INTO public.breeze_policy_predicate_ledger AS l
+          (table_schema, table_name, policy_name, state, attempts, last_sqlstate, updated_at)
+        SELECT n.nspname, c.relname, r.polname, 'unsupported_argument', 1, 'PPU01', pg_catalog.now()
+          FROM pg_catalog.unnest(refused) AS r(polname)
+          CROSS JOIN pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.oid = t
+        ON CONFLICT (table_schema, table_name, policy_name) DO UPDATE
+          SET state = EXCLUDED.state,
+              attempts = CASE WHEN l.state = 'unsupported_argument' THEN l.attempts ELSE l.attempts + 1 END,
+              last_sqlstate = EXCLUDED.last_sqlstate,
+              updated_at = EXCLUDED.updated_at
+          WHERE l.state IS DISTINCT FROM 'unsupported_argument'
+             OR l.last_sqlstate IS DISTINCT FROM 'PPU01';
+      END IF;
     EXCEPTION
       WHEN query_canceled THEN
         failed_code := SQLSTATE;
@@ -832,6 +896,9 @@ BEGIN
 
     IF failed_code IS NULL AND changed > 0 THEN
       converted := converted + 1;
+    ELSIF failed_code IS NULL AND NOT can_change THEN
+      skipped := skipped + 1;
+      RAISE NOTICE 'breeze_policy_predicates_converge: skipped %; no policy on it can be changed', t;
     ELSIF failed_code IS NULL THEN
       -- The rewriter changed no policy on the table.
       skipped := skipped + 1;

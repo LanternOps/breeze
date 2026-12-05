@@ -24,7 +24,7 @@ const PPC_TREE = ['public.ppc_part', 'public.ppc_part_p1', 'public.ppc_part_p2',
 // Every table this file creates, by the name the ledger records.
 const LEDGER_NAMES = [
   'ppc_a', 'ppc_b', 'ppc_c', 'ppc_part', 'ppc_part_p1', 'ppc_part_p2', 'ppc_part_p3', 'ppc_late',
-  'ppc_unsupported', 'ppc_mixed', 'ppc_ref', 'ppc_refd', 'ppc_gone',
+  'ppc_unsupported', 'ppc_mixed', 'ppc_ref', 'ppc_refd', 'ppc_gone', 'ppc_nochange', 'ppc_mixed_unsupported',
 ];
 // ppc_a, ppc_b and ppc_c have two policies each, the partition tree one per table.
 const FIXTURE_POLICIES = 9;
@@ -58,7 +58,8 @@ const DROP_FIXTURES = `
   DROP FUNCTION IF EXISTS public.ppc_tamper();
   DROP VIEW IF EXISTS public.ppc_view;
   DROP TABLE IF EXISTS public.ppc_a, public.ppc_b, public.ppc_c, public.ppc_part, public.ppc_late,
-    public.ppc_unsupported, public.ppc_mixed, public.ppc_ref, public.ppc_refd, public.ppc_gone CASCADE;
+    public.ppc_unsupported, public.ppc_mixed, public.ppc_ref, public.ppc_refd, public.ppc_gone,
+    public.ppc_nochange, public.ppc_mixed_unsupported CASCADE;
   DROP SCHEMA IF EXISTS ppc_shadow CASCADE;
 `;
 
@@ -240,6 +241,50 @@ describe('converge procedure', () => {
       DELETE FROM public.breeze_policy_predicate_ledger
        WHERE table_schema = 'public' AND table_name IN (${names.map((n) => `'${n}'`).join(', ')})
     `);
+  // Runs the call and, until the CALL statement returns, records every lock
+  // request of the calling session that is queued, or stronger than ACCESS
+  // SHARE, on the relations in `watch.oids` (which the caller may fill in
+  // from beforeCall), as "oid mode granted". Reading a policy's text with
+  // pg_get_expr opens its table in ACCESS SHARE mode for a moment, which
+  // conflicts with nothing but ACCESS EXCLUSIVE.
+  async function callWatchingLocks(
+    tables: string[], o: CallOptions, watch: { oids: number[] },
+  ): Promise<{ notices: string[]; locks: string[] }> {
+    let pid: number | undefined;
+    // Set when the CALL returns, before the session runs anything else.
+    let callDone = false;
+    const locks = new Set<string>();
+    const running = call(tables, {
+      ...o,
+      beforeCall: async (client) => {
+        await o.beforeCall?.(client);
+        pid = (await client<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid;
+      },
+      afterCall: async (client) => {
+        callDone = true;
+        await o.afterCall?.(client);
+      },
+    }).finally(() => { callDone = true; });
+    try {
+      while (!callDone) {
+        if (pid !== undefined && watch.oids.length > 0) {
+          const rows = await owner<{ lock: string }[]>`
+            SELECT relation::int8::text || ' ' || mode || ' ' || granted::text AS lock
+              FROM pg_locks
+             WHERE pid = ${pid} AND relation::int8 = ANY (${watch.oids}::int8[])
+               AND (NOT granted OR mode <> 'AccessShareLock')
+          `;
+          // A row read after the CALL returned may belong to what the session
+          // does next.
+          if (!callDone) for (const r of rows) locks.add(r.lock);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    } finally {
+      await running.catch(() => undefined);
+    }
+    return { notices: await running, locks: [...locks] };
+  }
 
   // Holds `mode` on one table from another session until released. The
   // connection is closed on release, and also when the LOCK itself fails.
@@ -863,11 +908,78 @@ describe('converge procedure', () => {
       expect(seen).toEqual({ converted: FIXTURES.length, skipped: 1, remaining: 1 });
       expect(seen.converted + seen.skipped).toBe(FIXTURES.length + 1);
       expect(notices).toContain(
-        'breeze_policy_predicates_converge: skipped public.ppc_unsupported; the rewriter changed no policy',
+        'breeze_policy_predicates_converge: skipped public.ppc_unsupported; no policy on it can be changed',
       );
       expect((await ledgerStates('ppc_unsupported')).map((r) => r.state)).toEqual(['unsupported_argument']);
     } finally {
       await owner.unsafe('DROP TABLE IF EXISTS public.ppc_unsupported');
+    }
+  });
+
+  it('does not lock a table on which no policy can be changed, and records it once', async () => {
+    let hold: { release: () => Promise<void> } | undefined;
+    try {
+      await deleteLedgerRows(['ppc_nochange']);
+      await owner.unsafe(`
+        CREATE TABLE public.ppc_nochange (id integer, org_text text);
+        ALTER TABLE public.ppc_nochange ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY p ON public.ppc_nochange USING (breeze_has_org_access(org_text::uuid));
+      `);
+      const [row] = await owner<{ oid: number }[]>`SELECT 'public.ppc_nochange'::regclass::oid::int8::float8 AS oid`;
+      // Any lock request for the table would queue behind this hold.
+      hold = await holdLock('public.ppc_nochange', 'ACCESS SHARE');
+      const watch = { oids: [row!.oid] };
+      const first = await callWatchingLocks(['public.ppc_nochange'], {}, watch);
+      const afterFirst = await ledgerStates('ppc_nochange');
+      const second = await callWatchingLocks(['public.ppc_nochange'], {}, watch);
+
+      expect(first.locks).toEqual([]);
+      expect(second.locks).toEqual([]);
+      for (const notices of [first.notices, second.notices]) {
+        expect(notices).toEqual([
+          'breeze_policy_predicates_converge: skipped public.ppc_nochange; no policy on it can be changed',
+          expect.stringMatching(SUMMARY),
+        ]);
+        expect(summary(notices)).toEqual({ converted: 0, skipped: 1, remaining: 1 });
+      }
+      expect(afterFirst.map(({ updated_at: _u, ...r }) => r)).toEqual([{
+        table_name: 'ppc_nochange', policy_name: 'p', state: 'unsupported_argument',
+        original_qual: null, original_with_check: null, installed_hash: null, attempts: 1, last_sqlstate: 'PPU01',
+      }]);
+      // A repeated pass leaves the row as it was.
+      expect(await ledgerStates('ppc_nochange')).toEqual(afterFirst);
+    } finally {
+      await hold?.release();
+      await owner.unsafe('DROP TABLE IF EXISTS public.ppc_nochange');
+    }
+  });
+
+  it('still locks and converts a table with one policy it can change and one it cannot', async () => {
+    let hold: { release: () => Promise<void> } | undefined;
+    try {
+      await deleteLedgerRows(['ppc_mixed_unsupported']);
+      await owner.unsafe(`
+        CREATE TABLE public.ppc_mixed_unsupported (id integer, org_id uuid, org_text text);
+        ALTER TABLE public.ppc_mixed_unsupported ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY p_bad ON public.ppc_mixed_unsupported FOR SELECT USING (breeze_has_org_access(org_text::uuid));
+        CREATE POLICY p_ok ON public.ppc_mixed_unsupported FOR UPDATE USING (breeze_has_org_access(org_id));
+      `);
+      hold = await holdLock('public.ppc_mixed_unsupported', 'ACCESS SHARE');
+      const held = await call(['public.ppc_mixed_unsupported']);
+      await hold.release();
+      hold = undefined;
+      expect(summary(held)).toEqual({ converted: 0, skipped: 1, remaining: 1 });
+      expect(held).toContainEqual(skipNotice('public.ppc_mixed_unsupported', '55P03'));
+
+      const notices = await call(['public.ppc_mixed_unsupported']);
+      expect(summary(notices)).toEqual({ converted: 1, skipped: 0, remaining: 1 });
+      expect(await dependent(['ppc_mixed_unsupported'], THREE_ARG, 'policy')).toBe(1);
+      expect(await dependent(['ppc_mixed_unsupported'], ONE_ARG, 'policy')).toBe(1);
+      expect((await ledgerStates('ppc_mixed_unsupported')).map((r) => [r.policy_name, r.state, r.last_sqlstate, r.attempts]))
+        .toEqual([['p_bad', 'unsupported_argument', 'PPU01', 2], ['p_ok', 'per_statement', null, 2]]);
+    } finally {
+      await hold?.release();
+      await owner.unsafe('DROP TABLE IF EXISTS public.ppc_mixed_unsupported');
     }
   });
 
@@ -1044,7 +1156,9 @@ describe('converge procedure', () => {
     const [row] = await owner<{ oid: number }[]>`SELECT 'public.ppc_gone'::regclass::oid::int AS oid`;
     const oid = row!.oid;
     // The drop holds the table from before the call starts and commits while
-    // the call waits for its lock, so the call has already selected it.
+    // the call waits to read its policy text, so the call has already
+    // selected it. The text reads back as nothing, so there is nothing to
+    // change and nothing to lock.
     const dropper = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
     let commitDrop!: () => void;
     const dropMayCommit = new Promise<void>((resolve) => { commitDrop = resolve; });
@@ -1081,9 +1195,7 @@ describe('converge procedure', () => {
       await dropping;
       const notices = await running;
       expect(notices).toEqual([
-        expect.stringMatching(new RegExp(
-          `^breeze_policy_predicates_converge: skipped ${oid} \\(SQLSTATE 42P01: .+\\); a later pass retries it$`,
-        )),
+        `breeze_policy_predicates_converge: skipped ${oid}; no policy on it can be changed`,
         expect.stringMatching(SUMMARY),
       ]);
       expect(summary(notices)).toEqual({ converted: FIXTURES.length, skipped: 1, remaining: 0 });
