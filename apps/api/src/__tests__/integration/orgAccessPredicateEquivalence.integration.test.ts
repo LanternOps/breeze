@@ -182,7 +182,8 @@ describe('plan text parser', () => {
 
   it.each([16, 18] as const)('on PostgreSQL %s, rejects a Filter that does not refer to both outputs', (version) => {
     const [scopeParam, listParam] = version === 16 ? ['$0', '$1'] : ['(InitPlan 1).col1', '(InitPlan 2).col1'];
-    for (const [param, other] of [[scopeParam, "'system'::text"], [listParam, "'{}'::uuid[]"]]) {
+    const replacements: Array<[string, string]> = [[scopeParam, "'system'::text"], [listParam, "'{}'::uuid[]"]];
+    for (const [param, other] of replacements) {
       const inlined = PLANS[version].inlined.map((l) => (l.trim().startsWith('Filter:') ? l.replace(param, other) : l));
       expect(() => expectInlined(parsePlan(inlined))).toThrow();
       const opaque = PLANS[version].opaque.map((l) => (l.trim().startsWith('Filter:') ? l.replace(param, other) : l));
