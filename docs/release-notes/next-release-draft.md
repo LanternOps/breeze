@@ -172,7 +172,7 @@ Lab checks owed before the next tag:
 
 ## Migrations
 
-- `2027-02-09-110000-ai-agents-tool-capabilities-chosen.sql` (#13236 W02): adds `ai_agents.tool_capabilities_chosen text[] NOT NULL DEFAULT '{}'`. DDL only, writes no rows, idempotent. Excluded from tenant data exports.
+- `2027-02-10-110000-ai-agents-tool-capabilities-chosen.sql` (#13236 W02): adds `ai_agents.tool_capabilities_chosen text[] NOT NULL DEFAULT '{}'`. DDL only, writes no rows, idempotent. Excluded from tenant data exports.
 
 - Disk space over time (#13090), each DDL only and writing no rows: `2027-02-03-110000-device-volume-history.sql` (creates `device_volumes` and `device_volume_usage_daily` with RLS), `2027-02-06-100000-device-volume-forecast.sql` (nine nullable forecast columns and a partial index on `device_volumes`), `2027-02-06-110000-monitor-kind-disk-runway.sql` (adds `disk_runway` to `monitor_kind`), `2027-02-07-100000-device-volumes-gathering-idx.sql` (a partial index on `device_volumes (org_id)` for volumes still gathering history; a brief write lock on `device_volumes`, well under a second).
 - `2027-02-02-135000-fix-watch-device-move.sql` (#13033): a device with an AI fix watch can be moved to another org and its org can be merged (both failed with a foreign-key error). Excludes `ai_agent_fix_watches` from the generic device-move restamp and adds an `AFTER UPDATE OF org_id` trigger on `devices` that ends a moved device's live watches as inconclusive. `CREATE TRIGGER` takes `SHARE ROW EXCLUSIVE` on `devices` (`lock_timeout` 5 s). Repair (counts in `WARNING`s): ends live watches whose device or run is in another org, and returns act-run watches an earlier move re-stamped away from their run.
