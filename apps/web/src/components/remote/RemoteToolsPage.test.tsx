@@ -154,6 +154,19 @@ describe('RemoteToolsPage tab hash persistence (#4512)', () => {
     });
     expect(screen.queryByRole('button', { name: 'Registry' })).not.toBeInTheDocument();
   });
+
+  it('lets a disabled-at-boot Linux service be started', async () => {
+    window.location.hash = '#services';
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith('/system-tools/devices/device-1/services')
+        ? makeResponse({ data: [{ name: 'svc', displayName: 'svc', status: 'stopped', startType: 'disabled' }] }, true)
+        : makeResponse(),
+    );
+
+    render(<RemoteToolsPage deviceId="device-1" deviceName="host-1" deviceOs="linux" />);
+
+    expect(await screen.findByTitle('Start Service')).toBeEnabled();
+  });
 });
 
 // #4935: on an offline device the API answers 503 for the process list, and

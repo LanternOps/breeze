@@ -34,7 +34,6 @@ export type WindowsService = {
 export type ServicesManagerProps = {
   deviceId: string;
   deviceName?: string;
-  /** Accepted for callers; the view is the same on every OS. */
   deviceOs?: 'windows' | 'macos' | 'linux';
   services?: WindowsService[];
   loading?: boolean;
@@ -86,6 +85,7 @@ export function isAgentService(name: string): boolean {
 export default function ServicesManager({
   deviceId,
   deviceName = 'Unknown Device',
+  deviceOs = 'windows',
   services = [],
   loading = false,
   loadError,
@@ -96,6 +96,10 @@ export default function ServicesManager({
   onChangeStartupType
 }: ServicesManagerProps) {
   const { t } = useTranslation('remote');
+  // On systemd, "Disabled" only means "not started at boot", so a manual start
+  // still works; Windows refuses to start a disabled service.
+  const startBlocked = (service: WindowsService) =>
+    deviceOs === 'windows' && service.startupType === 'Disabled';
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'Running' | 'Stopped'>('all');
   const [sortField, setSortField] = useState<SortField>('displayName');
@@ -488,7 +492,7 @@ export default function ServicesManager({
                                   serviceDisplayName: service.displayName
                                 })
                               }
-                              disabled={service.status === 'Running' || service.startupType === 'Disabled'}
+                              disabled={service.status === 'Running' || startBlocked(service)}
                               title={t('servicesManager.startService')}
                               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
                             >
@@ -522,7 +526,7 @@ export default function ServicesManager({
                                   serviceDisplayName: service.displayName
                                 })
                               }
-                              disabled={service.status === 'Stopped' || service.startupType === 'Disabled'}
+                              disabled={service.status === 'Stopped' || startBlocked(service)}
                               title={t('servicesManager.restartService')}
                               className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
                             >

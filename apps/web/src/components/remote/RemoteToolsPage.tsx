@@ -1123,6 +1123,7 @@ export default function RemoteToolsPage({
           <ServicesManager
             deviceId={deviceId}
             deviceName={resolvedDeviceName}
+            deviceOs={resolvedDeviceOs}
             services={services}
             loading={serviceLoading}
             loadError={serviceError}

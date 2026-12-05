@@ -13,4 +13,20 @@ describe('ServicesManager headings', () => {
     expect(screen.getByRole('heading', { name: 'Services' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Windows only' })).not.toBeInTheDocument();
   });
+
+  // On systemd, "disabled" only means "not started at boot"; a manual start is
+  // fine. On Windows a disabled service cannot be started.
+  const disabledService = (status: 'Running' | 'Stopped') => [
+    { name: 'svc', displayName: 'svc', status, startupType: 'Disabled' as const, account: '' },
+  ];
+
+  it.each([
+    ['linux', false],
+    ['windows', true],
+  ] as const)('on %s, a disabled startup type blocks Start and Restart: %s', (os, blocked) => {
+    const { rerender } = render(<ServicesManager deviceId="d1" deviceOs={os} services={disabledService('Stopped')} />);
+    expect(screen.getByTitle('Start Service').hasAttribute('disabled')).toBe(blocked);
+    rerender(<ServicesManager deviceId="d1" deviceOs={os} services={disabledService('Running')} />);
+    expect(screen.getByTitle('Restart Service').hasAttribute('disabled')).toBe(blocked);
+  });
 });
