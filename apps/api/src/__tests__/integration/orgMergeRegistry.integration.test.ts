@@ -958,6 +958,73 @@ describe('Org merge policy registry contract', () => {
   });
 
   /**
+   * The third way a policy can be physically impossible (#13217).
+   *
+   * A row the merge leaves with the loser (`leave-for-erasure`,
+   * `epoch-frozen`) keeps its `org_id`. If it also holds a composite
+   * `(x_id, org_id) -> parent(id, org_id)` FK, and the merge moves that parent
+   * to the survivor, the pair can never match again. Deferral only moves the
+   * 23503 to COMMIT. Something has to clear or restamp the pointer first.
+   *
+   * `action_intents_scope_ticket_org_fk` was this shape: intents stay, tickets
+   * repoint, and any merge of an org with a single ticket-scoped intent
+   * aborted. The two guards above look at one table at a time, so neither
+   * could see it.
+   *
+   * Parents that are `devices` are exempt. `breeze_cascade_device_org_id()`
+   * restamps every `(device_id, org_id)` child with its device, whatever the
+   * child's registry policy says.
+   *
+   * A new FK of this shape fails here until it names what discharges it.
+   */
+  it('every composite org FK from a stay-behind row into a moving parent is discharged', async () => {
+    const STAYS = new Set(['leave-for-erasure', 'epoch-frozen']);
+    const MOVES = new Set(['repoint', 'repoint-dedupe', 'keep-survivor']);
+    const DISCHARGED: Record<string, string> = {
+      'action_intents.action_intents_scope_ticket_org_fk':
+        'detachLoserTicketScopedIntents (orgMergeIntentScope.ts) clears scope_ticket_id before the walk (#13217)',
+      'agent_rollback_events.agent_rollback_events_rollback_identity_fk':
+        'the key includes device_id: the device cascade restamps the event and the directive repoints, so both sides land on the survivor',
+      'ai_operator_task_target_accounts.ai_operator_task_target_accounts_m365_conn_org_fk':
+        'fenceAiOperatorTasks nulls m365_connection_id in the resolve phase',
+      'ai_operator_task_target_accounts.ai_operator_task_target_accounts_google_conn_org_fk':
+        'fenceAiOperatorTasks nulls google_connection_id in the resolve phase',
+    };
+
+    const rows = (await db.execute(sql`
+      SELECT child.relname AS child_table, parent.relname AS parent_table, c.conname AS constraint_name
+        FROM pg_constraint c
+        JOIN pg_class child  ON child.oid  = c.conrelid
+        JOIN pg_class parent ON parent.oid = c.confrelid
+       WHERE c.contype = 'f'
+         AND c.conrelid <> c.confrelid
+         AND EXISTS (SELECT 1 FROM unnest(c.conkey) k
+                       JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k
+                      WHERE a.attname = 'org_id')
+         AND EXISTS (SELECT 1 FROM unnest(c.confkey) k
+                       JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k
+                      WHERE a.attname = 'org_id')
+       ORDER BY 1, 3`)) as unknown as Array<{ child_table: string; parent_table: string; constraint_name: string }>;
+
+    const shaped = rows
+      .filter((r) => r.parent_table !== 'devices')
+      .filter((r) => STAYS.has(policies.get(r.child_table)?.kind ?? '')
+        && MOVES.has(policies.get(r.parent_table)?.kind ?? ''))
+      .map((r) => `${r.child_table}.${r.constraint_name}`);
+
+    // The query must actually reach the known cases, or an empty result proves nothing.
+    expect(shaped).toContain('action_intents.action_intents_scope_ticket_org_fk');
+    expect(
+      shaped.filter((k) => !(k in DISCHARGED)),
+      'these FKs tie a row the merge leaves with the loser to a parent the merge moves. The merge will abort with 23503 at COMMIT unless something clears or restamps the pointer before the walk. Add that step, then list it here',
+    ).toEqual([]);
+    expect(
+      Object.keys(DISCHARGED).filter((k) => !shaped.includes(k)),
+      'stale DISCHARGED entries: the FK or the classification changed — remove or update them',
+    ).toEqual([]);
+  });
+
+  /**
    * A `repoint`/`repoint-dedupe` policy issues a direct
    * `UPDATE <table> SET org_id = survivor WHERE org_id = loser` as
    * `breeze_app` (buildRepoint / buildRepointDedupe, orgMergeExecutors.ts).
