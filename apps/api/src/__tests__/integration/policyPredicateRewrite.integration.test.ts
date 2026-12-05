@@ -42,14 +42,22 @@ async function appWriteOutcome(
   return 'succeeded';
 }
 
-async function appPrivileges(client: Sql) {
-  const rows = await client<{ select: boolean; insert: boolean; update: boolean; delete: boolean; truncate: boolean }[]>`
+type LedgerPrivileges = Record<'select' | 'insert' | 'update' | 'delete' | 'truncate' | 'references' | 'trigger', boolean>;
+
+const NO_LEDGER_PRIVILEGES: LedgerPrivileges = {
+  select: false, insert: false, update: false, delete: false, truncate: false, references: false, trigger: false,
+};
+
+async function appPrivileges(client: Sql): Promise<LedgerPrivileges> {
+  const rows = await client<LedgerPrivileges[]>`
     SELECT
       has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'SELECT') AS select,
       has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'INSERT') AS insert,
       has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'UPDATE') AS update,
       has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'DELETE') AS delete,
-      has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'TRUNCATE') AS truncate
+      has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'TRUNCATE') AS truncate,
+      has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'REFERENCES') AS references,
+      has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'TRIGGER') AS trigger
   `;
   return { ...rows[0]! };
 }
@@ -58,15 +66,12 @@ describe('policy predicate ledger', () => {
   it('the policy ledger is owner-only after the boot grants run', async () => {
     await ensureAppRole();
 
-    const privRows = (await db.execute(sql`
-      SELECT
-        has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'SELECT') AS select,
-        has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'INSERT') AS insert,
-        has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'UPDATE') AS update,
-        has_table_privilege('breeze_app', 'public.breeze_policy_predicate_ledger', 'DELETE') AS delete
-    `)) as unknown as Array<{ select: boolean; insert: boolean; update: boolean; delete: boolean }>;
-    const privs = privRows[0];
-    expect(privs).toEqual({ select: false, insert: false, update: false, delete: false });
+    const owner = postgres(DATABASE_URL!, { max: 1, onnotice: () => {} });
+    try {
+      expect(await appPrivileges(owner)).toEqual(NO_LEDGER_PRIVILEGES);
+    } finally {
+      await owner.end();
+    }
 
     const rlsRows = (await db.execute(sql`
       SELECT relrowsecurity AS enabled, relforcerowsecurity AS forced
@@ -88,8 +93,11 @@ describe('policy predicate ledger', () => {
            ON public.breeze_policy_predicate_ledger TO breeze_app
       `;
 
-      // The owner writes the ledger in system scope. The row also gives the
-      // row-level UPDATE and DELETE attempts below something to hit.
+      // The guard does not stop the table owner. This connection is a
+      // superuser, so it shows only that; the owner's path through the
+      // forced row policy is covered by the non-superuser-owner tests. The row
+      // also gives the row-level UPDATE and DELETE attempts below something
+      // to hit.
       const ownerInserted = await owner.begin(async (tx) => {
         await tx`SELECT set_config('breeze.scope', 'system', true)`;
         return tx`
@@ -117,15 +125,22 @@ describe('policy predicate ledger', () => {
       const refused = { code: '42501', message: LEDGER_GUARD_MESSAGE };
       expect(outcomes).toEqual({ insert: refused, update: refused, delete: refused, truncate: refused });
     } finally {
-      await owner.begin(async (tx) => {
-        await tx`SELECT set_config('breeze.scope', 'system', true)`;
-        await tx`DELETE FROM public.breeze_policy_predicate_ledger WHERE table_name = ${PROBE_TABLE}`;
-      });
-      await owner`REVOKE ALL ON public.breeze_policy_predicate_ledger FROM breeze_app`;
-      const privsAfter = await appPrivileges(owner);
-      await app.end();
-      await owner.end();
-      expect(privsAfter).toEqual({ select: false, insert: false, update: false, delete: false, truncate: false });
+      try {
+        // Take the temporary grants back first, so nothing below can leave
+        // them in place.
+        await owner`REVOKE ALL ON public.breeze_policy_predicate_ledger FROM breeze_app`;
+        await owner.begin(async (tx) => {
+          await tx`SELECT set_config('breeze.scope', 'system', true)`;
+          await tx`DELETE FROM public.breeze_policy_predicate_ledger WHERE table_name = ${PROBE_TABLE}`;
+        });
+        expect(await appPrivileges(owner)).toEqual(NO_LEDGER_PRIVILEGES);
+      } finally {
+        try {
+          await app.end();
+        } finally {
+          await owner.end();
+        }
+      }
     }
   });
 });
