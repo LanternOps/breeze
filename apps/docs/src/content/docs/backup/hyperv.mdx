@@ -173,7 +173,7 @@ A checkpoint backup holds the VM's disk chain as it was at the checkpoint, plus 
 - The backup's **ancestor disks** are written straight into the new VM's folder on the target host. The staging folder holds only the leaf disks and the configuration, so the staging volume needs far less room than for an export restore.
 - Each drive is bound to its disk by its controller slot, and the imported chain is checked against the backup before staging is removed.
 - **User checkpoints are not restored.** The restored VM has no checkpoints.
-- **vTPM:** restoring a VM with a virtual TPM onto a different host returns a warning. The VM starts only if the target host trusts the source host's guardian key. This case is not certified yet.
+- **vTPM:** restoring a VM with a virtual TPM (or one whose backup did not record whether it has one) onto a different host returns a warning, which is also written to the audit log. The VM starts only if the target host trusts the source host's guardian key. This case is not certified yet.
 
 ### Availability
 

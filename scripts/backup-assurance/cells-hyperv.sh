@@ -4,7 +4,7 @@
 # that with the checkpoint method (skipped when the rollout flag is off for the org). Any failed assertion
 # exits non-zero.
 #
-#   LAB_HV_SSH=user@host VM=<vm name> cells-hyperv.sh
+#   LAB_HV_SSH=user@host VM=<vm name> [REQUIRE_CHECKPOINT=1] cells-hyperv.sh
 # Expects lab-state.json with devKit (the host's device id) and the host reachable over SSH (PowerShell).
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
@@ -75,12 +75,19 @@ restore_cell H2 "${VM}-restored" "$SNAP"
 
 say "H3 on-demand backup of $VM (checkpoint method)"
 AVAIL=$($L api GET /backup/hyperv/checkpoint-availability) || fail "H3: availability route failed: $AVAIL"
-if [ "$(echo "$AVAIL" | jq -r '.data.available')" = true ]; then
+AVAILABLE=$(echo "$AVAIL" | jq -r '.data.available | if type == "boolean" then tostring else "invalid" end')
+[ "$AVAILABLE" != invalid ] || fail "H3: availability route gave no boolean data.available: $AVAIL"
+# REQUIRE_CHECKPOINT=1 (a certification run) turns the skip into a failure.
+if [ "$AVAILABLE" = false ] && [ "${REQUIRE_CHECKPOINT:-0}" = 1 ]; then
+  fail "H3: REQUIRE_CHECKPOINT=1 but the checkpoint method is not available for this org: $AVAIL"
+fi
+if [ "$AVAILABLE" = true ]; then
   backup_cell H3 checkpoint hyperv_checkpoint
   H3_SNAP=$SNAP
   say "H4 restore the checkpoint snapshot as ${VM}-cp-restored"
   restore_cell H4 "${VM}-cp-restored" "$H3_SNAP"
 else
   echo "SKIP H3/H4: checkpoint method is not available for this device's org (rollout flag off); availability=$AVAIL"
+  CP_RESULT=SKIPPED
 fi
-echo; echo "### DONE hyperv"
+echo; echo "### DONE hyperv (H1/H2 passed; H3/H4: ${CP_RESULT:-passed})"

@@ -61,11 +61,25 @@ export function hypervMethodFromResolvedConfig(
  * `checkpoint` and the rollout flag allows `orgId` (`null` = no organization,
  * allowed only when the flag is `on`).
  */
+const loggedDowngradedOrgs = new Set<string>();
+
 export function hypervMethodPayload(
   fields: HypervMethodFields,
   orgId: string | null,
 ): HypervMethodPayload | Record<string, never> {
-  if (fields.method !== 'checkpoint' || !hypervCheckpointEnabledForOrg(orgId)) return {};
+  if (fields.method !== 'checkpoint') return {};
+  if (!hypervCheckpointEnabledForOrg(orgId)) {
+    // By design the export method runs instead (no failed job), but say so
+    // once per organization and process so the downgrade is visible.
+    const key = orgId ?? '(no organization)';
+    if (!loggedDowngradedOrgs.has(key)) {
+      loggedDowngradedOrgs.add(key);
+      console.info(
+        `[backup-hyperv] A backup policy for org ${key} asks for the checkpoint method, but BACKUP_HYPERV_CHECKPOINT does not allow it; running the export method`,
+      );
+    }
+    return {};
+  }
   return fields.crashConsistentFallback
     ? { backupMethod: 'checkpoint', allowCrashConsistent: true }
     : { backupMethod: 'checkpoint' };

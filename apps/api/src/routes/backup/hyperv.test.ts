@@ -767,6 +767,15 @@ describe('hyperv routes', () => {
       expect(executeCommandMock.mock.lastCall?.[2]).not.toHaveProperty('allowCrashConsistent');
     });
 
+    it('sends the checkpoint method for a canary-listed org', async () => {
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'canary');
+      vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', ORG_ID);
+      withCustomLinkTargets({ method: 'checkpoint' });
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'x' });
+      await postBackup();
+      expect(executeCommandMock.mock.lastCall?.[2]).toMatchObject({ backupMethod: 'checkpoint' });
+    });
+
     it('answers 409 hyperv_checkpoint_disabled for an org outside the canary list', async () => {
       vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'canary');
       vi.stubEnv('BACKUP_HYPERV_CHECKPOINT_ORG_IDS', '11111111-1111-4111-8111-111111111111');
@@ -1094,6 +1103,29 @@ describe('hyperv routes', () => {
       expect(sentPayload()).toMatchObject({ backupKind: 'hyperv_checkpoint' });
     });
 
+    it('warns for an adopted vTPM snapshot attributed to another device, and audits the warning', async () => {
+      const res = await postRestore(snapshotRow({
+        backupKind: 'hyperv_checkpoint', vmName: 'APP01', vtpm: true, reconciledFromStorage: true,
+      }, SOURCE_DEVICE_ID));
+      expect((await res.json()).data.warnings).toEqual([VTPM_WARNING]);
+      expect(writeRouteAuditMock.mock.lastCall?.[1]).toMatchObject({
+        details: { backupKind: 'hyperv_checkpoint', warnings: [VTPM_WARNING] },
+      });
+    });
+
+    it.each([
+      ['absent', {}],
+      ['not a boolean', { vtpm: 'yes' }],
+    ])('warns when the vTPM state is %s on a cross-host checkpoint restore', async (_label, extra) => {
+      const res = await postRestore(snapshotRow({ backupKind: 'hyperv_checkpoint', vmName: 'APP01', ...extra }, SOURCE_DEVICE_ID));
+      expect((await res.json()).data.warnings).toEqual([VTPM_WARNING]);
+    });
+
+    it('does not warn for a cross-host checkpoint restore of a VM without a vTPM', async () => {
+      const res = await postRestore(snapshotRow({ backupKind: 'hyperv_checkpoint', vmName: 'APP01', vtpm: false }, SOURCE_DEVICE_ID));
+      expect((await res.json()).data).not.toHaveProperty('warnings');
+    });
+
     it('does not warn for a vTPM checkpoint snapshot restored to its own host', async () => {
       const res = await postRestore(snapshotRow({ backupKind: 'hyperv_checkpoint', vmName: 'APP01', vtpm: true }));
       expect((await res.json()).data).not.toHaveProperty('warnings');
@@ -1364,6 +1396,21 @@ describe('GET /backup/hyperv/checkpoint-availability (#13229)', () => {
     const { status, body } = await availability(ORG_FOREIGN);
     expect(status).toBe(403);
     expect(body).not.toHaveProperty('data');
+  });
+
+  it("answers for an org-scoped caller's own org when orgId is omitted", async () => {
+    vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+      c.set('auth', {
+        ...partnerAuth(),
+        scope: 'organization',
+        partnerId: null,
+        orgId: ORG_LISTED,
+        accessibleOrgIds: [ORG_LISTED],
+        canAccessOrg: (id: string) => id === ORG_LISTED,
+      });
+      return next();
+    });
+    expect((await availability()).body).toEqual({ data: { available: true } });
   });
 
   it('rejects an orgId that is not a UUID', async () => {

@@ -85,6 +85,19 @@ describe('hypervMethodPayload', () => {
     expect(hypervMethodPayload({ method: 'checkpoint', crashConsistentFallback: true }, ORG_LISTED)).toEqual({});
   });
 
+  it('logs the downgrade to export once per organization', () => {
+    vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'off');
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const ORG_DOWNGRADE = '33333333-3333-4333-8333-333333333333';
+    const fields = { method: 'checkpoint', crashConsistentFallback: false } as const;
+    hypervMethodPayload(fields, ORG_DOWNGRADE);
+    hypervMethodPayload(fields, ORG_DOWNGRADE);
+    hypervMethodPayload({ method: 'export', crashConsistentFallback: false }, ORG_DOWNGRADE);
+    const lines = info.mock.calls.filter((call: unknown[]) => String(call[0]).includes(ORG_DOWNGRADE));
+    expect(lines).toHaveLength(1);
+    expect(String(lines[0]?.[0])).toContain('running the export method');
+  });
+
   it('is empty for the export method with the flag on', () => {
     vi.stubEnv('BACKUP_HYPERV_CHECKPOINT', 'on');
     expect(hypervMethodPayload({ method: 'export', crashConsistentFallback: true }, ORG_LISTED)).toEqual({});

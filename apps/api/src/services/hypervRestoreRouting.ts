@@ -8,10 +8,10 @@
  *   helper capability gate (backupWriteHelperGate) reads to refuse a helper
  *   that cannot restore it, and which a capable helper checks against the
  *   manifest. A `hyperv_export` payload is left exactly as before.
- * - A checkpoint snapshot of a VM with a virtual TPM restored to another
- *   device (or one whose source device is unknown, as for a snapshot adopted
- *   by reconciliation) is allowed with a warning until cross-host vTPM
- *   restores are certified.
+ * - A checkpoint snapshot of a VM with a virtual TPM (or whose vTPM state was
+ *   not recorded) restored to another device, or with an unknown source
+ *   device, is allowed with a warning until cross-host vTPM restores are
+ *   certified.
  */
 import { isHypervBackupKind } from '@breeze/shared';
 
@@ -43,7 +43,9 @@ export function hypervRestoreRouting(
   if (kind === 'hyperv_export') {
     return { ok: true, backupKind: kind, kindPayload: {}, warnings: [] };
   }
+  // Only a recorded `vtpm: false` rules the vTPM out: an absent or malformed
+  // value (an older helper, a hand-edited row) is treated as possibly vTPM.
   const warnings =
-    metadata.vtpm === true && snapshot.deviceId !== targetDeviceId ? [HYPERV_VTPM_CROSS_HOST_WARNING] : [];
+    metadata.vtpm !== false && snapshot.deviceId !== targetDeviceId ? [HYPERV_VTPM_CROSS_HOST_WARNING] : [];
   return { ok: true, backupKind: kind, kindPayload: { backupKind: 'hyperv_checkpoint' }, warnings };
 }
