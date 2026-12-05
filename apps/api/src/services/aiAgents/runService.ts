@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { withHonestRunVerdict } from './runVerdict';
 import { and, count, eq, gte, inArray, isNotNull, isNull, lt, or, sql, sum } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { AI_AGENT_LIMIT_DEFAULTS, dailyBudgetShareBucket, isAtDailyBudgetShare } from '@breeze/shared';
@@ -2623,7 +2624,12 @@ export async function transitionRunStatus(
   const moved = await inSystemDbContext(async () => {
     const rows = await db
       .update(aiAgentRuns)
-      .set({ ...patch, status: to })
+      // #13285: a run that did not finish its review never keeps `no_action`.
+      .set({
+        ...patch,
+        ...(patch.outcome ? { outcome: withHonestRunVerdict(to, patch.outcome as Record<string, unknown>) } : {}),
+        status: to,
+      })
       .where(and(eq(aiAgentRuns.id, runId), inArray(aiAgentRuns.status, fromStatuses), guard))
       .returning({
         id: aiAgentRuns.id,

@@ -1,4 +1,5 @@
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../services/deviceGroupOwnership';
+import { runVerdictSql } from '../services/aiAgents/runVerdict';
 import { randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
@@ -1398,7 +1399,7 @@ aiAgentsRoutes.get(
         // full outcome (which is where the SAFE-projection risk lives) has
         // no business leaving Postgres for a row that isn't the one the
         // caller asked to see in detail.
-        runVerdict: sql<string | null>`${aiAgentRuns.outcome}->>'runVerdict'`,
+        runVerdict: runVerdictSql(aiAgentRuns.outcome, aiAgentRuns.status),
         // Same posture, one step further: `runVerdict` alone UNDERSTATES the
         // run (a sweep that found six problems and was allowed to execute
         // none of them still rolls up `no_action`), so the list needs the
@@ -2248,7 +2249,7 @@ aiAgentsRoutes.get(
         status: aiAgentRuns.status,
         triggerKind: aiAgentRuns.triggerKind,
         profile: aiAgentRuns.profile,
-        runVerdict: sql<string | null>`${aiAgentRuns.outcome}->>'runVerdict'`,
+        runVerdict: runVerdictSql(aiAgentRuns.outcome, aiAgentRuns.status),
         // Shares `mapRunListItem` with the org-wide list above, so it shares
         // its wire shape too — including the findings count and the summary
         // excerpt. Counted in Postgres for the same reason: never select the

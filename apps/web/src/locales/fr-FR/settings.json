@@ -3155,6 +3155,7 @@
         "needs_attention": "Nécessite une attention",
         "partial": "Partiel",
         "no_action": "Aucune action requise",
+        "none": "Aucun verdict",
         "pending": "En attente"
       },
       "triggers": {

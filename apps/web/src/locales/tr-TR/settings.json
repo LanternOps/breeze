@@ -3155,6 +3155,7 @@
         "needs_attention": "Dikkat gerektiriyor",
         "partial": "Kısmi",
         "no_action": "Eylem gerekmiyor",
+        "none": "Karar yok",
         "pending": "Bekliyor"
       },
       "triggers": {
