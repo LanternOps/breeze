@@ -6,7 +6,8 @@ import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { aiAgentsRoutes } from '../../routes/aiAgents';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
-import { partnerUsers } from '../../db/schema';
+import { aiAgents, partnerUsers } from '../../db/schema';
+import { buildAgentToolCatalog } from '../../services/aiAgents/agentToolCatalog';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
 import {
   assignUserToOrganization,
@@ -385,6 +386,84 @@ describe('/api/v1/ai/agents', () => {
     expect(row.triggers.deviceTags).toEqual(['prod']);
     expect(row.protectedResources.deviceTags).toEqual(['db']);
     expect(row.recipients.userIds).toEqual([recipientUserId]);
+  });
+
+  // Agent tool grants W2 (#13236), T2.8: the text[] binding through
+  // postgres.js, which a Drizzle mock cannot prove.
+  it('round-trips toolCapabilitiesChosen: stored sorted and de-duplicated, PATCH without it leaves it, [] clears', async () => {
+    const app = buildApp();
+    const { partnerAdmin } = await createSamePartnerClients(app);
+
+    const created = await partnerAdmin.post('/api/v1/ai/agents', {
+      ownerScope: 'partner', kind: 'triage', name: 'Chosen', mode: 'shadow',
+      toolCapabilitiesChosen: ['tickets', 'alerts_monitoring', 'tickets'],
+    });
+    expect(created.status).toBe(201);
+    const createdBody = await created.json() as { data: { id: string; toolCapabilitiesChosen: string[] } };
+    expect(createdBody.data.toolCapabilitiesChosen).toEqual(['alerts_monitoring', 'tickets']);
+    const agentId = createdBody.data.id;
+
+    const stored = async () => {
+      const [row] = await withDbAccessContext(SYSTEM_CTX, () =>
+        db.select({ chosen: aiAgents.toolCapabilitiesChosen }).from(aiAgents).where(eq(aiAgents.id, agentId)));
+      return row?.chosen;
+    };
+    expect(await stored()).toEqual(['alerts_monitoring', 'tickets']);
+
+    const renamed = await partnerAdmin.patch(`/api/v1/ai/agents/${agentId}`, { name: 'Renamed' });
+    expect(renamed.status).toBe(200);
+    expect(await stored()).toEqual(['alerts_monitoring', 'tickets']);
+    const reread = await partnerAdmin.get(`/api/v1/ai/agents/${agentId}`);
+    expect((await reread.json() as { data: { toolCapabilitiesChosen: string[] } }).data.toolCapabilitiesChosen)
+      .toEqual(['alerts_monitoring', 'tickets']);
+
+    const cleared = await partnerAdmin.patch(`/api/v1/ai/agents/${agentId}`, { toolCapabilitiesChosen: [] });
+    expect(cleared.status).toBe(200);
+    expect(await stored()).toEqual([]);
+
+    const refused = await partnerAdmin.patch(`/api/v1/ai/agents/${agentId}`, { toolCapabilitiesChosen: ['no_such_capability'] });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: 'unknown_tool_capability', unknown: ['no_such_capability'] });
+    expect(await stored()).toEqual([]);
+  });
+
+  it('lists ungrantedOperationCount: a partner row against the catalog, an org row against its own partner baseline', async () => {
+    const app = buildApp();
+    const { partnerAdmin, orgAdmin } = await createSamePartnerClients(app);
+    const ticketOps = buildAgentToolCatalog().tools
+      .filter((t) => t.capability === 'tickets')
+      .flatMap((t) => t.operations.filter((op) => !op.readOnly).map((op) => op.key));
+    expect(ticketOps.length).toBeGreaterThan(2);
+    const [missing, ...held] = ticketOps;
+
+    // Partner baseline: every tickets operation but one, tickets chosen → 1.
+    const baseline = await partnerAdmin.post('/api/v1/ai/agents', {
+      ownerScope: 'partner', kind: 'triage', name: 'Baseline', mode: 'shadow',
+      toolAllowlist: held, toolCapabilitiesChosen: ['tickets'],
+    });
+    expect(baseline.status).toBe(201);
+    const baselineId = (await baseline.json() as { data: { id: string } }).data.id;
+
+    // Org override holding one fewer than its ceiling (the baseline), tickets
+    // chosen → counted against the baseline: 1, never the catalog's 2.
+    const override = await orgAdmin.post('/api/v1/ai/agents', {
+      kind: 'triage', name: 'Override', mode: 'shadow',
+      toolAllowlist: held.slice(1), toolCapabilitiesChosen: ['tickets'],
+    });
+    expect(override.status).toBe(201);
+    const overrideId = (await override.json() as { data: { id: string } }).data.id;
+
+    const listed = await partnerAdmin.get('/api/v1/ai/agents');
+    expect(listed.status).toBe(200);
+    const rows = (await listed.json() as { data: Array<{ id: string; ungrantedOperationCount: number | null }> }).data;
+    expect(rows.find((r) => r.id === baselineId)?.ungrantedOperationCount).toBe(1);
+    expect(rows.find((r) => r.id === overrideId)?.ungrantedOperationCount).toBe(1);
+    expect(missing).toBeDefined();
+
+    // The org admin listing its own row reads the same baseline ceiling.
+    const orgListed = await orgAdmin.get('/api/v1/ai/agents');
+    const orgRows = (await orgListed.json() as { data: Array<{ id: string; ungrantedOperationCount: number | null }> }).data;
+    expect(orgRows.find((r) => r.id === overrideId)?.ungrantedOperationCount).toBe(1);
   });
 
   it('answers 404 (never 500) for a non-uuid path id', async () => {
