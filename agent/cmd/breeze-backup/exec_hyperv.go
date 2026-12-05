@@ -249,18 +249,28 @@ func execHypervDiscover() backupipc.BackupCommandResult {
 	return marshalResult(vms, err)
 }
 
+// hypervBackupPayload is the hyperv_backup command's payload.
+type hypervBackupPayload struct {
+	JobID           string `json:"jobId"`
+	VMName          string `json:"vmName"`
+	ConsistencyType string `json:"consistencyType"`
+	// The device policy's staging location (#13125 W03); wins over
+	// agent.yaml and the default. The checkpoint method ignores it.
+	StagingDir string `json:"stagingDir"`
+	// BackupMethod selects the engine: "checkpoint" runs
+	// execHypervCheckpointBackup; "" or "export" runs the export below.
+	BackupMethod string `json:"backupMethod"`
+	// AllowCrashConsistent permits the checkpoint method's Standard
+	// checkpoint fallback, which also needs checkpointCrashConsistentRestorable.
+	AllowCrashConsistent bool `json:"allowCrashConsistent"`
+}
+
 // execHypervBackup exports a VM into staging and uploads it. Cancelling ctx
 // stops the run (backup_stop); a staging volume that runs low while it
-// exports or uploads stops it too (watchStagingSpace).
+// exports or uploads stops it too (watchStagingSpace). backupMethod
+// "checkpoint" runs the checkpoint engine instead.
 func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.BackupManager) (res backupipc.BackupCommandResult) {
-	var p struct {
-		JobID           string `json:"jobId"`
-		VMName          string `json:"vmName"`
-		ConsistencyType string `json:"consistencyType"`
-		// The device policy's staging location (#13125 W03); wins over
-		// agent.yaml and the default.
-		StagingDir string `json:"stagingDir"`
-	}
+	var p hypervBackupPayload
 	if err := json.Unmarshal(payload, &p); err != nil {
 		return fail("invalid Hyper-V backup payload: " + err.Error())
 	}
@@ -273,6 +283,13 @@ func execHypervBackup(ctx context.Context, payload json.RawMessage, mgr *backup.
 	}
 	if err := applyCommandStorageEncryption(provider, payload); err != nil {
 		return fail(err.Error())
+	}
+	switch p.BackupMethod {
+	case "checkpoint":
+		return execHypervCheckpointBackup(ctx, p, payload, mgr, provider)
+	case "", "export":
+	default:
+		return fail(fmt.Sprintf("unknown Hyper-V backup method %q", p.BackupMethod))
 	}
 
 	// #5460: Export-VM writes the whole VM into staging before a byte is
@@ -593,6 +610,13 @@ type hypervSnapshotManifestFile struct {
 // uploadHypervSnapshotManifest publishes manifest as the snapshot's
 // manifest.json and returns it with the digest of the uploaded bytes.
 func uploadHypervSnapshotManifest(provider providers.BackupProvider, stagingDir string, manifest hypervSnapshotManifest) (backup.PublishedObject, error) {
+	return publishHypervManifestJSON(context.Background(), provider, stagingDir, manifest.ID, manifest)
+}
+
+// publishHypervManifestJSON publishes manifest, JSON-encoded, as snapshot
+// snapshotID's manifest.json (the key attestation and restore read) and
+// returns it with the digest of the uploaded bytes.
+func publishHypervManifestJSON(ctx context.Context, provider providers.BackupProvider, stagingDir, snapshotID string, manifest any) (backup.PublishedObject, error) {
 	tempFile, err := os.CreateTemp("", "hyperv-manifest-*.json")
 	if err != nil {
 		return backup.PublishedObject{}, err
@@ -610,7 +634,7 @@ func uploadHypervSnapshotManifest(provider providers.BackupProvider, stagingDir 
 	}
 	defer os.Remove(tempPath)
 
-	return backup.PublishControlObject(context.Background(), provider, stagingDir, backup.AttestationRoleManifest, manifest.ID, tempPath)
+	return backup.PublishControlObject(ctx, provider, stagingDir, backup.AttestationRoleManifest, snapshotID, tempPath)
 }
 
 func downloadHypervSnapshotManifest(snapshotID string, provider providers.BackupProvider) (*hypervSnapshotManifest, error) {
@@ -731,16 +755,33 @@ func hypervImportRoot(manifest *hypervSnapshotManifest, restoreDir string) (stri
 }
 
 func cleanupHypervSnapshot(provider providers.BackupProvider, snapshotID string) {
+	_ = removeHypervSnapshotObjects(provider, snapshotID)
+}
+
+// removeHypervSnapshotObjects is cleanupHypervSnapshot (the same calls and
+// log lines) returning an error when the listing or any delete failed, so a
+// caller can say whether the uploaded objects are gone.
+func removeHypervSnapshotObjects(provider providers.BackupProvider, snapshotID string) error {
 	items, err := provider.List(path.Join("snapshots", snapshotID))
 	if err != nil {
 		slog.Warn("failed to list Hyper-V snapshot for cleanup", "snapshotId", snapshotID, "error", err.Error())
-		return
+		return fmt.Errorf("could not list the uploaded objects: %w", err)
 	}
+	failed := 0
+	var first error
 	for _, item := range items {
 		if err := provider.Delete(item); err != nil {
 			slog.Warn("failed to delete Hyper-V snapshot item", "item", item, "error", err.Error())
+			failed++
+			if first == nil {
+				first = err
+			}
 		}
 	}
+	if failed > 0 {
+		return fmt.Errorf("could not delete %d of %d uploaded objects: %w", failed, len(items), first)
+	}
+	return nil
 }
 
 // uploadMssqlSnapshotManifest publishes snapshot as its manifest.json and

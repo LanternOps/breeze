@@ -13,11 +13,11 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/hyperv"
 	"github.com/breeze-rmm/agent/internal/backupipc"
+	"github.com/breeze-rmm/agent/internal/volinfo"
 )
 
 // hypervStagingGuardInterval is how often the guard samples the staging
@@ -97,54 +97,16 @@ func hypervDiskFullLine(msg string) string {
 // with %s for the volume. stop is idempotent and returns once sampling has
 // ended.
 func watchStagingSpace(parent context.Context, dir, operation string, need int64, remedy string) (ctx context.Context, stop func()) {
-	ctx, cancel := context.WithCancelCause(parent)
-	interval := hypervStagingGuardInterval
-	done := make(chan struct{})
-	finished := make(chan struct{})
-	go func() {
-		defer close(finished)
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		var lastErr string
-		for {
-			select {
-			case <-done:
-				return
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
+	return watchVolumesSpace(parent, []guardTarget{{
+		Dir: dir, Operation: operation, Need: need,
+		Low: func(info volinfo.Info, floor int64) error {
+			return &stagingVolumeLowError{
+				Operation: operation, Dir: dir, Root: info.Root,
+				Free: info.Free, Floor: floor, Need: need,
+				Remedy: fmt.Sprintf(remedy, info.Root),
 			}
-			info, err := hypervVolumeSpace(dir)
-			if err != nil {
-				if msg := err.Error(); msg != lastErr {
-					lastErr = msg
-					slog.Warn("hyperv: staging free-space guard cannot read free space; still watching",
-						"dir", dir, "operation", operation, "error", msg)
-				}
-				continue
-			}
-			floor := hypervGuardFloor(info.Total)
-			if info.Free < floor {
-				low := &stagingVolumeLowError{
-					Operation: operation, Dir: dir, Root: info.Root,
-					Free: info.Free, Floor: floor, Need: need,
-					Remedy: fmt.Sprintf(remedy, info.Root),
-				}
-				slog.Error("hyperv: staging volume low, stopping", "dir", dir, "root", info.Root,
-					"free", info.Free, "floor", floor, "operation", operation)
-				cancel(low)
-				return
-			}
-		}
-	}()
-	var once sync.Once
-	return ctx, func() {
-		once.Do(func() {
-			close(done)
-			<-finished
-			cancel(nil)
-		})
-	}
+		},
+	}})
 }
 
 // hypervStagingRemoveRetry: a just-stopped export can hold its files open
