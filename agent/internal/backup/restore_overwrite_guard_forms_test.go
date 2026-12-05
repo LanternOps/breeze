@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -49,10 +50,8 @@ func windowsVolumeNameLen(p string) int {
 	}
 	// A volume with a `..` component is no volume (validVolumeNameLen).
 	valid := func(n int) int {
-		for _, part := range strings.FieldsFunc(p[:n], func(r rune) bool { return r == '\\' || r == '/' }) {
-			if part == ".." {
-				return 0
-			}
+		if slices.Contains(strings.FieldsFunc(p[:n], func(r rune) bool { return r == '\\' || r == '/' }), "..") {
+			return 0
 		}
 		return n
 	}
