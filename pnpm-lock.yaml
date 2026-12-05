@@ -117,8 +117,8 @@ importers:
         specifier: ^3.1100.0
         version: 3.1132.0(@aws-sdk/client-s3@3.1100.0)
       '@aws-sdk/s3-request-presigner':
-        specifier: ^3.1178.0
-        version: 3.1178.0
+        specifier: ^3.1179.0
+        version: 3.1179.0
       '@breeze/ext-workspace':
         specifier: workspace:*
         version: link:../../ee/workspace
@@ -1879,8 +1879,8 @@ packages:
     resolution: {integrity: sha512-wU5NPnj62Sb7A8xn/Zb+xThe05P3otNtDl37iOIi5DDMeCesNeCckaG+eXWGUs12Z9R34I8CD05TaTe6SIa61g==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/s3-request-presigner@3.1178.0':
-    resolution: {integrity: sha512-l/1ccLxet5/qWVVA8wavGhKahsn8cDY1jE7Lzz26sEssgP3ObvxZGsB2Oi6BvtdnFd/ymHyb+3QWZNO02cBRPw==}
+  '@aws-sdk/s3-request-presigner@3.1179.0':
+    resolution: {integrity: sha512-OUqvPvN8TqllEhMuvglfxvTm9hgIR2WQX17aZsZUVZCwgt6xkZP2WsnYHrGB737+k5DDAZ/nPXJtT5Rt8chBjg==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/signature-v4-multi-region@3.996.43':
@@ -12080,7 +12080,7 @@ packages:
       '@vitest/ui': 4.1.12
       happy-dom: '>=21.0.4 <22.0.0'
       jsdom: '*'
-      vite: '>=6.4.2'
+      vite: '>=8.3.3'
     peerDependenciesMeta:
       '@edge-runtime/vm':
         optional: true
@@ -13013,7 +13013,7 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.9.1
 
-  '@aws-sdk/s3-request-presigner@3.1178.0':
+  '@aws-sdk/s3-request-presigner@3.1179.0':
     dependencies:
       '@aws-sdk/core': 3.981.2
       '@aws-sdk/signature-v4-multi-region': 3.996.52
