@@ -1069,6 +1069,16 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		r.mu.Unlock()
 		t, _, stepErr := before(context.Background(), owner, "schedule_reboot", grace)
 		r.mu.Lock()
+		// The step ran outside the lock: the schedule may have been cancelled or
+		// replaced meanwhile. Checked before the refusal, so a refusal never
+		// clears a replacement schedule whose timer is still armed.
+		if r.stopped || gen != r.generation {
+			r.mu.Unlock()
+			if stepErr == nil {
+				t.Failed(context.Background())
+			}
+			return
+		}
 		if stepErr != nil {
 			r.state.RebootScheduled = false
 			r.state.LastError = "restart refused: " + stepErr.Error()
@@ -1080,13 +1090,7 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 			return
 		}
 		ticket = t
-		// The step ran outside the lock: the schedule may have been cancelled,
-		// replaced, or (for a hold) run past its window meanwhile.
-		if r.stopped || gen != r.generation {
-			r.mu.Unlock()
-			ticket.Failed(context.Background())
-			return
-		}
+		// A hold may also have run past its window while the step ran.
 		if stepNow := r.nowFn(); r.holdOverdueLocked(stepNow.Add(grace)) {
 			held := r.dropHeldLocked(stepNow)
 			r.mu.Unlock()

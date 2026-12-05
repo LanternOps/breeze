@@ -226,6 +226,35 @@ func TestCancelDuringStepRollsBack(t *testing.T) {
 	}
 }
 
+// Review finding (Strix, PR #13259): a refusal from a step whose schedule was
+// replaced while the step ran must not clear the replacement. Otherwise the
+// state says nothing is scheduled while the new timer still restarts the PC.
+func TestRefusalAfterReplacementKeepsTheNewSchedule(t *testing.T) {
+	rm, _, _, osCalls := newTestManager(t, 3)
+	rm.beforeRestart = func(context.Context, string, string, time.Duration) (*restartsuspend.Ticket, restartsuspend.Event, error) {
+		if err := rm.Cancel(); err != nil {
+			t.Errorf("Cancel: %v", err)
+		}
+		if err := rm.Schedule(30*time.Minute, time.Time{}, "Patch again", "patch_job"); err != nil {
+			t.Errorf("Schedule: %v", err)
+		}
+		return nil, restartsuspend.Event{}, errors.New("BitLocker could not be suspended: access denied")
+	}
+	if err := rm.ScheduleWithOptions(10*time.Minute, time.Time{}, "Patch", "patch_job", suspendOpts("cmd-7")); err != nil {
+		t.Fatal(err)
+	}
+	fire(rm) // the first schedule's restart step: replaced meanwhile, then refused
+	st := rm.State()
+	if !st.RebootScheduled || strings.HasPrefix(st.LastError, "restart refused") {
+		t.Fatalf("state=%+v: the replacement schedule must survive the old step's refusal", st)
+	}
+	rm.beforeRestart = nil
+	fire(rm) // the replacement's own restart
+	if len(*osCalls) != 1 {
+		t.Fatalf("osCalls=%v, want the replacement schedule to restart once", *osCalls)
+	}
+}
+
 func TestMaintenanceDeadlinePassingDuringStepRollsBack(t *testing.T) {
 	rm, _, _, osCalls := newTestManager(t, 3)
 	clock := &fakeClock{t: time.Now()}
