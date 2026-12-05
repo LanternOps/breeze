@@ -4,6 +4,7 @@
  * public.breeze_policy_predicate_ledger, which only the table owner may touch.
  */
 import './setup';
+import { createHash } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import postgres, { type Sql, type TransactionSql } from 'postgres';
@@ -314,5 +315,589 @@ describe('expression scanner', () => {
        WHERE p.oid = 'public.breeze_policy_expr_rewrite(text,text)'::regprocedure
     `;
     expect(rows[0]).toEqual({ volatile: 'i', config: ['search_path=pg_catalog, pg_temp'], app: false, pub: false });
+  });
+});
+
+describe('rewriter', () => {
+  let owner: Sql;
+
+  const THREE_ARG = 'public.breeze_has_org_access(uuid,text,uuid[])';
+  const LOOKUPS = '(SELECT public.breeze_current_scope()), (SELECT public.breeze_accessible_org_ids())';
+
+  const CONVERTIBLE = [
+    'public.ppr_plain',
+    'public."Ppr Quoted"',
+    'public.ppr_child',
+    'public.ppr_or',
+    'public.ppr_restrictive',
+    'public.ppr_other',
+    'public.ppr_rowref',
+    'public.ppr_all_using_only',
+  ];
+  // Every table this block creates, by the name the ledger records.
+  const FIXTURE_NAMES = [
+    'ppr_plain', 'Ppr Quoted', 'ppr_child', 'ppr_or', 'ppr_restrictive', 'ppr_other', 'ppr_rowref',
+    'ppr_all_using_only', 'ppr_cast', 'ppr_cast_mixed', 'ppr_part', 'ppr_part_p1', 'ppr_verify', 'ppr_owned',
+  ];
+  const OWNER_ROLE = 'ppr_migration_owner';
+
+  const DROP_FIXTURES = `
+    DROP EVENT TRIGGER IF EXISTS ppr_verify_tamper;
+    DROP FUNCTION IF EXISTS public.ppr_verify_tamper();
+    DROP TABLE IF EXISTS public.ppr_child, public.ppr_plain, public."Ppr Quoted", public.ppr_or,
+      public.ppr_restrictive, public.ppr_other, public.ppr_rowref, public.ppr_all_using_only,
+      public.ppr_cast, public.ppr_cast_mixed, public.ppr_part, public.ppr_verify, public.ppr_owned CASCADE;
+    DROP SCHEMA IF EXISTS ppr_schema CASCADE;
+  `;
+
+  async function deleteFixtureLedgerRows() {
+    await owner.begin(async (tx) => {
+      await tx`SELECT set_config('breeze.scope', 'system', true)`;
+      await tx`
+        DELETE FROM public.breeze_policy_predicate_ledger
+         WHERE table_schema = 'public' AND table_name = ANY (${FIXTURE_NAMES}::text[])
+      `;
+    });
+  }
+
+  type StoredPolicy = { tbl: string; name: string; qual: string | null; with_check: string | null };
+  type PolicyShape = { tbl: string; name: string; cmd: string; permissive: boolean; roles: string[] };
+
+  async function policies(tables: string[]) {
+    return owner.begin(async (tx) => {
+      await tx`SET LOCAL search_path = pg_catalog, pg_temp`;
+      return tx<(StoredPolicy & PolicyShape)[]>`
+        SELECT c.oid::regclass::text AS tbl,
+               p.polname AS name,
+               pg_get_expr(p.polqual, p.polrelid) AS qual,
+               pg_get_expr(p.polwithcheck, p.polrelid) AS with_check,
+               p.polcmd::text AS cmd,
+               p.polpermissive AS permissive,
+               p.polroles::regrole[]::text[] AS roles
+          FROM pg_policy p
+          JOIN pg_class c ON c.oid = p.polrelid
+         WHERE p.polrelid IN (SELECT t::regclass FROM unnest(${tables}::text[]) AS t)
+         ORDER BY 1, 2
+      `;
+    });
+  }
+  async function storedText(tables: string[]): Promise<StoredPolicy[]> {
+    return (await policies(tables)).map(({ tbl, name, qual, with_check }) => ({ tbl, name, qual, with_check }));
+  }
+  async function rolesCmdPermissive(tables: string[]): Promise<PolicyShape[]> {
+    return (await policies(tables)).map(({ tbl, name, cmd, permissive, roles }) => ({ tbl, name, cmd, permissive, roles }));
+  }
+  async function qualOf(table: string, policy: string) {
+    const row = (await storedText([table])).find((p) => p.name === policy);
+    return row?.qual ?? null;
+  }
+  async function withCheckOf(table: string, policy = 'p') {
+    const row = (await storedText([table])).find((p) => p.name === policy);
+    return row?.with_check ?? null;
+  }
+
+  async function set(table: string, form: string): Promise<number> {
+    const rows = await owner<{ changed: number }[]>`
+      SELECT public.breeze_policy_predicates_set(${table}::regclass, ${form}::text) AS changed
+    `;
+    return rows[0]!.changed;
+  }
+  async function remaining(tables: string[] | null): Promise<number> {
+    const rows = await owner<{ n: number }[]>`
+      SELECT public.breeze_policy_predicates_remaining(
+        CASE WHEN ${tables}::text[] IS NULL THEN NULL
+             ELSE (SELECT array_agg(t::regclass) FROM unnest(${tables}::text[]) AS t) END
+      ) AS n
+    `;
+    return rows[0]!.n;
+  }
+  async function dependsOnThreeArg(tables: string[]): Promise<boolean> {
+    const rows = await owner<{ all: boolean | null }[]>`
+      SELECT bool_and(EXISTS (
+               SELECT 1 FROM pg_depend d
+                WHERE d.classid = 'pg_policy'::regclass AND d.objid = p.oid
+                  AND d.refclassid = 'pg_proc'::regclass
+                  AND d.refobjid = ${THREE_ARG}::regprocedure)) AS all
+        FROM pg_policy p
+       WHERE p.polrelid IN (SELECT t::regclass FROM unnest(${tables}::text[]) AS t)
+    `;
+    return rows[0]!.all === true;
+  }
+  type LedgerRow = {
+    policy_name: string; state: string; original_qual: string | null; original_with_check: string | null;
+    installed_hash: string | null; attempts: number; last_sqlstate: string | null;
+  };
+  async function ledger(tableName: string): Promise<LedgerRow[]> {
+    return owner.begin(async (tx) => {
+      await tx`SELECT set_config('breeze.scope', 'system', true)`;
+      return tx<LedgerRow[]>`
+        SELECT policy_name, state, original_qual, original_with_check, installed_hash, attempts, last_sqlstate
+          FROM public.breeze_policy_predicate_ledger
+         WHERE table_schema = 'public' AND table_name = ${tableName}
+         ORDER BY policy_name
+      `;
+    });
+  }
+  async function asOwnerSystem(statement: string) {
+    await owner.begin(async (tx) => {
+      await tx`SELECT set_config('breeze.scope', 'system', true)`;
+      await tx.unsafe(statement);
+    });
+  }
+  async function setInTxAndLockModes(table: string, form: string, lockTable = table) {
+    return owner.begin(async (tx) => {
+      const [row] = await tx<{ changed: number }[]>`
+        SELECT public.breeze_policy_predicates_set(${table}::regclass, ${form}::text) AS changed
+      `;
+      const locks = await tx<{ mode: string }[]>`
+        SELECT mode FROM pg_locks
+         WHERE pid = pg_backend_pid() AND locktype = 'relation' AND relation = ${lockTable}::regclass
+         ORDER BY mode
+      `;
+      return { changed: row!.changed, modes: locks.map((l) => l.mode) };
+    });
+  }
+  async function reverse(text: string | null): Promise<string | null> {
+    const rows = await owner<{ r: string | null }[]>`
+      SELECT coalesce(public.breeze_policy_expr_rewrite(${text}::text, 'per_row'), ${text}::text) AS r
+    `;
+    return rows[0]!.r;
+  }
+  const hashOf = (p: { qual: string | null; with_check: string | null }) =>
+    createHash('sha256').update(`${p.qual ?? ''}\u001f${p.with_check ?? ''}`, 'utf8').digest('hex');
+
+  let originalText: StoredPolicy[];
+  let originalShape: PolicyShape[];
+
+  beforeAll(async () => {
+    owner = postgres(DATABASE_URL!, { max: 1, onnotice: () => {} });
+    await owner.unsafe(DROP_FIXTURES);
+    await deleteFixtureLedgerRows();
+    await owner.unsafe(`
+      CREATE SCHEMA ppr_schema;
+      CREATE FUNCTION ppr_schema.breeze_has_org_access(uuid) RETURNS boolean
+        LANGUAGE sql IMMUTABLE AS $f$ SELECT $1 IS NOT NULL $f$;
+
+      CREATE TABLE public.ppr_plain (id uuid PRIMARY KEY, org_id uuid NOT NULL);
+      ALTER TABLE public.ppr_plain ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY ppr_plain_select ON public.ppr_plain FOR SELECT USING (breeze_has_org_access(org_id));
+      CREATE POLICY ppr_plain_insert ON public.ppr_plain FOR INSERT WITH CHECK (breeze_has_org_access(org_id));
+      CREATE POLICY ppr_plain_update ON public.ppr_plain FOR UPDATE
+        USING (breeze_has_org_access(org_id)) WITH CHECK (breeze_has_org_access(org_id));
+      CREATE POLICY ppr_plain_delete ON public.ppr_plain FOR DELETE USING (breeze_has_org_access(org_id));
+
+      CREATE TABLE public."Ppr Quoted" (id uuid, "Org Id" uuid);
+      ALTER TABLE public."Ppr Quoted" ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY "Ppr Quoted Policy" ON public."Ppr Quoted"
+        USING (breeze_has_org_access("Org Id")) WITH CHECK (breeze_has_org_access("Org Id"));
+
+      CREATE TABLE public.ppr_child (id uuid, parent_id uuid, org_id uuid);
+      ALTER TABLE public.ppr_child ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_child USING (
+        EXISTS (SELECT 1 FROM public.ppr_plain pp
+                 WHERE pp.id = ppr_child.parent_id AND breeze_has_org_access(pp.org_id))
+        AND breeze_has_org_access(org_id));
+
+      CREATE TABLE public.ppr_or (id integer, org_id uuid, shared boolean);
+      ALTER TABLE public.ppr_or ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_or USING (breeze_has_org_access(org_id) OR shared);
+
+      CREATE TABLE public.ppr_restrictive (id integer, org_id uuid);
+      ALTER TABLE public.ppr_restrictive ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_restrictive AS RESTRICTIVE FOR SELECT TO breeze_app
+        USING (NOT breeze_has_org_access(org_id));
+
+      CREATE TABLE public.ppr_cast (id integer, org_text text);
+      ALTER TABLE public.ppr_cast ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_cast USING (breeze_has_org_access(org_text::uuid));
+
+      CREATE TABLE public.ppr_cast_mixed (id integer, org_id uuid, org_text text);
+      ALTER TABLE public.ppr_cast_mixed ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY a_cast ON public.ppr_cast_mixed FOR SELECT USING (breeze_has_org_access(org_text::uuid));
+      CREATE POLICY b_plain ON public.ppr_cast_mixed FOR DELETE USING (breeze_has_org_access(org_id));
+
+      CREATE TABLE public.ppr_other (id integer, org_id uuid);
+      ALTER TABLE public.ppr_other ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_other
+        USING (ppr_schema.breeze_has_org_access(org_id) AND breeze_has_org_access(org_id));
+
+      CREATE TABLE public.ppr_rowref (id integer, org_id uuid);
+      ALTER TABLE public.ppr_rowref ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_rowref
+        USING ((row_to_json(ppr_rowref.*) IS NOT NULL) AND breeze_has_org_access(org_id));
+
+      CREATE TABLE public.ppr_all_using_only (id integer, org_id uuid);
+      ALTER TABLE public.ppr_all_using_only ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_all_using_only FOR ALL USING (breeze_has_org_access(org_id));
+
+      CREATE TABLE public.ppr_part (id integer, org_id uuid) PARTITION BY LIST (id);
+      CREATE TABLE public.ppr_part_p1 PARTITION OF public.ppr_part FOR VALUES IN (1);
+      ALTER TABLE public.ppr_part ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE public.ppr_part_p1 ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_part USING (breeze_has_org_access(org_id));
+      CREATE POLICY p ON public.ppr_part_p1 USING (breeze_has_org_access(org_id));
+
+      CREATE TABLE public.ppr_verify (id integer, org_id uuid);
+      ALTER TABLE public.ppr_verify ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY a_clean ON public.ppr_verify USING (breeze_has_org_access(org_id));
+      CREATE POLICY b_tampered ON public.ppr_verify
+        USING (breeze_has_org_access(org_id) AND breeze_has_org_access(org_id));
+
+      CREATE TABLE public.ppr_owned (id integer, org_id uuid);
+      ALTER TABLE public.ppr_owned ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppr_owned USING (breeze_has_org_access(org_id));
+
+      -- Stands in for another actor that changes a policy while the rewriter
+      -- alters it: on the ALTER of ppr_verify.b_tampered it stores different
+      -- text, chosen by ppr.tamper_mode, once.
+      CREATE FUNCTION public.ppr_verify_tamper() RETURNS event_trigger LANGUAGE plpgsql AS $f$
+      DECLARE
+        mode text := pg_catalog.current_setting('ppr.tamper_mode', true);
+        cmd record;
+        call3 constant text := 'public.breeze_has_org_access(org_id, ${LOOKUPS})';
+      BEGIN
+        IF coalesce(mode, '') = '' THEN RETURN; END IF;
+        FOR cmd IN SELECT * FROM pg_catalog.pg_event_trigger_ddl_commands() LOOP
+          IF cmd.object_type = 'policy' AND cmd.objid = (
+               SELECT p.oid FROM pg_catalog.pg_policy p
+                WHERE p.polname = 'b_tampered' AND p.polrelid = 'public.ppr_verify'::pg_catalog.regclass) THEN
+            PERFORM pg_catalog.set_config('ppr.tamper_mode', '', true);
+            IF mode = 'source' THEN
+              -- Reverses to the original text and calls the three-argument
+              -- helper, but one call is still the one-argument form.
+              EXECUTE 'ALTER POLICY b_tampered ON public.ppr_verify USING ('
+                || call3 || ' AND public.breeze_has_org_access(org_id))';
+            ELSIF mode = 'target' THEN
+              EXECUTE 'ALTER POLICY b_tampered ON public.ppr_verify USING (org_id IS NOT NULL)';
+            ELSE
+              EXECUTE 'ALTER POLICY b_tampered ON public.ppr_verify USING (' || call3 || ' AND (id > 0))';
+            END IF;
+          END IF;
+        END LOOP;
+      END
+      $f$;
+    `);
+    originalText = await storedText(CONVERTIBLE);
+    originalShape = await rolesCmdPermissive(CONVERTIBLE);
+  });
+
+  afterAll(async () => {
+    try {
+      await owner.unsafe(DROP_FIXTURES);
+      await deleteFixtureLedgerRows();
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('counts each dependent policy once', async () => {
+    // ppr_plain_update calls the helper in both slots: still one policy.
+    expect(await remaining(['public.ppr_plain'])).toBe(4);
+    expect(await remaining(null)).toBeGreaterThanOrEqual(await remaining(CONVERTIBLE));
+  });
+
+  it('converts every dependent policy and verifies what was stored', async () => {
+    for (const t of CONVERTIBLE) expect(await set(t, 'per_statement'), t).toBeGreaterThan(0);
+    expect(await remaining(CONVERTIBLE)).toBe(0);
+    expect(await dependsOnThreeArg(CONVERTIBLE)).toBe(true);
+    expect(await withCheckOf('public.ppr_all_using_only')).toBeNull(); // absent slot stays absent
+    expect(await withCheckOf('public.ppr_plain', 'ppr_plain_select')).toBeNull();
+    expect(await qualOf('public.ppr_plain', 'ppr_plain_insert')).toBeNull();
+    expect(await rolesCmdPermissive(CONVERTIBLE)).toEqual(originalShape); // names, commands, roles, permissive untouched
+    expect(await qualOf('public.ppr_other', 'p')).toContain('ppr_schema.breeze_has_org_access(org_id)'); // other schema untouched
+    expect(await qualOf('public.ppr_or', 'p')).toBe(
+      '(public.breeze_has_org_access(org_id, ( SELECT public.breeze_current_scope() AS breeze_current_scope), '
+      + '( SELECT public.breeze_accessible_org_ids() AS breeze_accessible_org_ids)) OR shared)',
+    );
+
+    const stored = (await storedText(['public.ppr_plain'])).find((p) => p.name === 'ppr_plain_update')!;
+    const original = originalText.find((p) => p.tbl === 'public.ppr_plain' && p.name === 'ppr_plain_update')!;
+    const rows = await ledger('ppr_plain');
+    expect(rows.map((r) => r.policy_name)).toEqual(['ppr_plain_delete', 'ppr_plain_insert', 'ppr_plain_select', 'ppr_plain_update']);
+    expect(rows.find((r) => r.policy_name === 'ppr_plain_update')).toEqual({
+      policy_name: 'ppr_plain_update',
+      state: 'per_statement',
+      original_qual: original.qual,
+      original_with_check: original.with_check,
+      installed_hash: hashOf(stored),
+      attempts: 1,
+      last_sqlstate: null,
+    });
+  });
+
+  it('round-trips byte for byte', async () => {
+    for (const t of CONVERTIBLE) await set(t, 'per_statement');
+    for (const t of CONVERTIBLE) expect(await set(t, 'per_row'), t).toBeGreaterThan(0);
+    expect(await storedText(CONVERTIBLE)).toEqual(originalText);
+    expect(await rolesCmdPermissive(CONVERTIBLE)).toEqual(originalShape);
+
+    const row = (await ledger('ppr_plain')).find((r) => r.policy_name === 'ppr_plain_update')!;
+    const original = originalText.find((p) => p.tbl === 'public.ppr_plain' && p.name === 'ppr_plain_update')!;
+    expect(row).toMatchObject({
+      state: 'per_row',
+      original_qual: original.qual,
+      original_with_check: original.with_check,
+      installed_hash: hashOf(original),
+    });
+    expect(row.attempts).toBeGreaterThanOrEqual(2);
+  });
+
+  it('skips and records an unsupported argument without failing the table', async () => {
+    const before = await storedText(['public.ppr_cast']);
+    // The table is locked before its policies are read, even when none converts.
+    expect(await setInTxAndLockModes('public.ppr_cast', 'per_statement')).toEqual({ changed: 0, modes: ['AccessExclusiveLock'] });
+    expect(await storedText(['public.ppr_cast'])).toEqual(before);
+    expect(await ledger('ppr_cast')).toEqual([
+      expect.objectContaining({ policy_name: 'p', state: 'unsupported_argument', last_sqlstate: 'PPU01', attempts: 1 }),
+    ]);
+  });
+
+  it('converts the other policies on a table that has an unsupported one', async () => {
+    const before = await storedText(['public.ppr_cast_mixed']);
+    expect(await set('public.ppr_cast_mixed', 'per_statement')).toBe(1);
+    const after = await storedText(['public.ppr_cast_mixed']);
+    expect(after.find((p) => p.name === 'a_cast')).toEqual(before.find((p) => p.name === 'a_cast'));
+    expect(after.find((p) => p.name === 'b_plain')!.qual).toContain('breeze_accessible_org_ids');
+    expect(await ledger('ppr_cast_mixed')).toEqual([
+      expect.objectContaining({ policy_name: 'a_cast', state: 'unsupported_argument', last_sqlstate: 'PPU01' }),
+      expect.objectContaining({ policy_name: 'b_plain', state: 'per_statement', last_sqlstate: null }),
+    ]);
+  });
+
+  it('is idempotent and takes no lock when nothing depends on the helper', async () => {
+    await set('public.ppr_plain', 'per_statement');
+    expect(await setInTxAndLockModes('public.ppr_plain', 'per_statement')).toEqual({ changed: 0, modes: [] });
+  });
+
+  it('holds ACCESS EXCLUSIVE on the target while it alters', async () => {
+    await set('public.ppr_or', 'per_row');
+    expect(await setInTxAndLockModes('public.ppr_or', 'per_statement')).toMatchObject({
+      changed: 1,
+      modes: expect.arrayContaining(['AccessExclusiveLock']),
+    });
+  });
+
+  it('waits for the lock no longer than the caller\'s lock_timeout and changes nothing', async () => {
+    await set('public.ppr_rowref', 'per_row');
+    const before = await storedText(['public.ppr_rowref']);
+    const holder = postgres(DATABASE_URL!, { max: 1, onnotice: () => {} });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+    const holding = holder.begin(async (tx) => {
+      await tx`LOCK TABLE public.ppr_rowref IN ACCESS SHARE MODE`;
+      locked();
+      await released;
+    });
+    try {
+      await isLocked;
+      const started = Date.now();
+      const outcome = await owner.begin(async (tx) => {
+        await tx`SET LOCAL lock_timeout = '200ms'`;
+        await tx`SELECT public.breeze_policy_predicates_set('public.ppr_rowref'::regclass, 'per_statement')`;
+      }).then(() => 'succeeded', (err: { code?: string }) => ({ code: err.code }));
+      expect(outcome).toEqual({ code: '55P03' });
+      expect(Date.now() - started).toBeLessThan(5_000);
+    } finally {
+      release();
+      await holding;
+      await holder.end();
+    }
+    expect(await storedText(['public.ppr_rowref'])).toEqual(before);
+  });
+
+  it('counts partitioned parents and partitions and converts each as its own target', async () => {
+    const tree = ['public.ppr_part', 'public.ppr_part_p1'];
+    expect(await remaining(tree)).toBe(2);
+    // The parent's conversion neither locks nor converts the partition.
+    expect(await setInTxAndLockModes('public.ppr_part', 'per_statement', 'public.ppr_part_p1')).toEqual({ changed: 1, modes: [] });
+    expect(await remaining(['public.ppr_part'])).toBe(0);
+    expect(await remaining(['public.ppr_part_p1'])).toBe(1);
+    expect(await set('public.ppr_part_p1', 'per_statement')).toBe(1);
+    expect(await remaining(tree)).toBe(0);
+  });
+
+  const verifyFailures: Array<[string, string]> = [
+    ['a stored policy that still calls the one-argument helper', 'source'],
+    ['a stored policy that no longer calls the three-argument helper', 'target'],
+    ['stored text that does not reverse to the original', 'text'],
+  ];
+  it.each(verifyFailures)('undoes the whole table when verification finds %s', async (_name, mode) => {
+    const before = await storedText(['public.ppr_verify']);
+    await owner.unsafe(`
+      CREATE EVENT TRIGGER ppr_verify_tamper ON ddl_command_end
+        WHEN TAG IN ('ALTER POLICY') EXECUTE FUNCTION public.ppr_verify_tamper()
+    `);
+    try {
+      // The savepoint stands where a caller's per-table exception block
+      // would; the state is read back inside the same transaction.
+      const seen = await owner.begin(async (tx) => {
+        await tx`SELECT set_config('ppr.tamper_mode', ${mode}, true)`;
+        const outcome = await tx
+          .savepoint((sp) => sp`SELECT public.breeze_policy_predicates_set('public.ppr_verify'::regclass, 'per_statement')`)
+          .then(() => 'succeeded' as const, (err: { code?: string }) => ({ code: err.code }));
+        const ledgerRows = await tx<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM public.breeze_policy_predicate_ledger WHERE table_name = 'ppr_verify'
+        `;
+        return { outcome, ledgerRows: ledgerRows[0]!.n };
+      });
+      expect(seen).toEqual({ outcome: { code: 'PPV01' }, ledgerRows: 0 });
+    } finally {
+      await owner.unsafe('DROP EVENT TRIGGER IF EXISTS ppr_verify_tamper');
+    }
+    // a_clean was altered and verified before b_tampered failed: undone too.
+    expect(await storedText(['public.ppr_verify'])).toEqual(before);
+    expect(await remaining(['public.ppr_verify'])).toBe(2);
+    expect(await ledger('ppr_verify')).toEqual([]);
+  });
+
+  it('refuses per_row when the ledger holds different original text, and installs nothing from it', async () => {
+    await set('public.ppr_plain', 'per_row');
+    expect(await set('public.ppr_plain', 'per_statement')).toBe(4);
+    const orText = originalText.find((p) => p.tbl === 'public.ppr_or')!.qual!;
+    await asOwnerSystem(`
+      UPDATE public.breeze_policy_predicate_ledger
+         SET original_qual = ${'$t$' + orText + '$t$'}
+       WHERE table_schema = 'public' AND table_name = 'ppr_plain' AND policy_name = 'ppr_plain_select'
+    `);
+    const before = await storedText(['public.ppr_plain']);
+    await expect(set('public.ppr_plain', 'per_row')).rejects.toMatchObject({ code: 'PPC01' });
+    const after = await storedText(['public.ppr_plain']);
+    expect(after).toEqual(before);
+    expect(after.map((p) => p.qual)).not.toContain(orText);
+    expect(await dependsOnThreeArg(['public.ppr_plain'])).toBe(true);
+  });
+
+  it('refuses per_row after someone edited the converted policy', async () => {
+    await set('public.ppr_or', 'per_row');
+    expect(await set('public.ppr_or', 'per_statement')).toBe(1);
+    await owner.unsafe(`
+      ALTER POLICY p ON public.ppr_or
+        USING (public.breeze_has_org_access(org_id, ${LOOKUPS}) OR shared OR (id = 1))
+    `);
+    const edited = await storedText(['public.ppr_or']);
+    await expect(set('public.ppr_or', 'per_row')).rejects.toMatchObject({ code: 'PPC01' });
+    expect(await storedText(['public.ppr_or'])).toEqual(edited);
+  });
+
+  it('refuses per_row when a converted call was put back by hand', async () => {
+    await set('public.ppr_child', 'per_row');
+    expect(await set('public.ppr_child', 'per_statement')).toBe(1);
+    await owner.unsafe(`
+      ALTER POLICY p ON public.ppr_child USING (
+        EXISTS (SELECT 1 FROM public.ppr_plain pp
+                 WHERE pp.id = ppr_child.parent_id AND public.breeze_has_org_access(pp.org_id))
+        AND public.breeze_has_org_access(org_id, ${LOOKUPS}))
+    `);
+    const edited = await storedText(['public.ppr_child']);
+    // The edit reverses to the original text, so only the installed hash
+    // can tell that the stored text changed.
+    expect(await reverse(edited[0]!.qual)).toBe(originalText.find((p) => p.tbl === 'public.ppr_child')!.qual);
+    await expect(set('public.ppr_child', 'per_row')).rejects.toMatchObject({ code: 'PPC01' });
+    expect(await storedText(['public.ppr_child'])).toEqual(edited);
+  });
+
+  it('restores the caller scope after its ledger write', async () => {
+    const seen = await owner.begin(async (tx) => {
+      await tx`SELECT public.breeze_policy_predicates_set('public.ppr_all_using_only'::regclass, 'per_row')`;
+      await tx`SELECT set_config('breeze.scope', 'organization', true)`;
+      const [row] = await tx<{ changed: number }[]>`
+        SELECT public.breeze_policy_predicates_set('public.ppr_all_using_only'::regclass, 'per_statement') AS changed
+      `;
+      const [scope] = await tx<{ scope: string }[]>`SELECT current_setting('breeze.scope') AS scope`;
+      return { changed: row!.changed, scope: scope!.scope };
+    });
+    expect(seen).toEqual({ changed: 1, scope: 'organization' });
+    expect((await ledger('ppr_all_using_only'))[0]).toMatchObject({ state: 'per_statement' });
+  });
+
+  it('writes the ledger as a non-superuser owner under its forced row security', async () => {
+    const original = (await storedText(['public.ppr_owned']))[0]!;
+    const fns = [
+      'public.breeze_policy_predicates_set(regclass,text)',
+      'public.breeze_policy_expr_rewrite(text,text)',
+      'public.breeze_policy_predicates_remaining(regclass[])',
+    ];
+    const cleanupErrors: unknown[] = [];
+    const step = async (statement: string) => {
+      try { await owner.unsafe(statement); } catch (err) { cleanupErrors.push(err); }
+    };
+    await owner.unsafe(`DROP ROLE IF EXISTS ${OWNER_ROLE}`);
+    try {
+      await owner.unsafe(`CREATE ROLE ${OWNER_ROLE} NOSUPERUSER NOBYPASSRLS NOLOGIN`);
+      await owner.unsafe(`ALTER TABLE public.ppr_owned OWNER TO ${OWNER_ROLE}`);
+      await owner.unsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON public.breeze_policy_predicate_ledger TO ${OWNER_ROLE}`);
+      for (const f of fns) await owner.unsafe(`GRANT EXECUTE ON FUNCTION ${f} TO ${OWNER_ROLE}`);
+
+      const asRole = async <T>(fn: (tx: TransactionSql) => Promise<T>) =>
+        owner.begin(async (tx) => {
+          await tx.unsafe(`SET LOCAL ROLE ${OWNER_ROLE}`);
+          await tx`SELECT set_config('breeze.scope', 'organization', true)`;
+          return fn(tx);
+        });
+
+      const seen = await asRole(async (tx) => {
+        const [row] = await tx<{ changed: number }[]>`
+          SELECT public.breeze_policy_predicates_set('public.ppr_owned'::regclass, 'per_statement') AS changed
+        `;
+        const [after] = await tx<{ scope: string; who: string }[]>`
+          SELECT current_setting('breeze.scope') AS scope, current_user::text AS who
+        `;
+        return { changed: row!.changed, ...after! };
+      });
+      expect(seen).toEqual({ changed: 1, scope: 'organization', who: OWNER_ROLE });
+      expect(await dependsOnThreeArg(['public.ppr_owned'])).toBe(true);
+      expect(await ledger('ppr_owned')).toEqual([
+        expect.objectContaining({ policy_name: 'p', state: 'per_statement', original_qual: original.qual, attempts: 1 }),
+      ]);
+
+      // The role's own ledger read sees the row: a changed hash is refused.
+      await asOwnerSystem(`
+        UPDATE public.breeze_policy_predicate_ledger SET installed_hash = 'x'
+         WHERE table_schema = 'public' AND table_name = 'ppr_owned'
+      `);
+      await expect(asRole((tx) => tx`
+        SELECT public.breeze_policy_predicates_set('public.ppr_owned'::regclass, 'per_row')
+      `)).rejects.toMatchObject({ code: 'PPC01' });
+      expect(await dependsOnThreeArg(['public.ppr_owned'])).toBe(true);
+    } finally {
+      await step(`REVOKE ALL ON public.breeze_policy_predicate_ledger FROM ${OWNER_ROLE}`);
+      for (const f of fns) await step(`REVOKE ALL ON FUNCTION ${f} FROM ${OWNER_ROLE}`);
+      await step('ALTER TABLE public.ppr_owned OWNER TO CURRENT_USER');
+      await step(`
+        DO $d$ BEGIN
+          PERFORM set_config('breeze.scope', 'system', true);
+          DELETE FROM public.breeze_policy_predicate_ledger
+           WHERE table_schema = 'public' AND table_name = 'ppr_owned';
+        END $d$
+      `);
+      await step(`DROP ROLE IF EXISTS ${OWNER_ROLE}`);
+    }
+    expect(cleanupErrors).toEqual([]);
+  });
+
+  it('is owner-only', async () => {
+    const rows = await owner<{ fn: string; app: boolean; pub: boolean; definer: boolean; config: string[] | null; volatile: string }[]>`
+      SELECT p.oid::regprocedure::text AS fn,
+             has_function_privilege('breeze_app', p.oid, 'EXECUTE') AS app,
+             COALESCE(p.proacl::text[] && ARRAY['=X/' || pg_get_userbyid(p.proowner)], true) AS pub,
+             p.prosecdef AS definer,
+             p.proconfig AS config,
+             p.provolatile::text AS volatile
+        FROM pg_proc p
+       WHERE p.oid IN ('public.breeze_policy_predicates_set(regclass,text)'::regprocedure,
+                       'public.breeze_policy_expr_rewrite(text,text)'::regprocedure,
+                       'public.breeze_policy_predicates_remaining(regclass[])'::regprocedure)
+       ORDER BY 1
+    `;
+    expect(rows.map(({ fn, app, pub, definer }) => ({ fn, app, pub, definer }))).toEqual([
+      { fn: 'breeze_policy_expr_rewrite(text,text)', app: false, pub: false, definer: false },
+      { fn: 'breeze_policy_predicates_remaining(regclass[])', app: false, pub: false, definer: false },
+      { fn: 'breeze_policy_predicates_set(regclass,text)', app: false, pub: false, definer: false },
+    ]);
+    const setFn = rows.find((r) => r.fn.startsWith('breeze_policy_predicates_set'))!;
+    expect(setFn).toMatchObject({ config: ['search_path=pg_catalog, pg_temp'], volatile: 'v' });
+    expect(rows.find((r) => r.fn.startsWith('breeze_policy_predicates_remaining'))).toMatchObject({ volatile: 's' });
   });
 });

@@ -10,7 +10,10 @@
 --
 -- Also creates the owner-only ledger that records each change to a policy's
 -- stored text (section 2) and the scanner that switches a policy expression's
--- text between the two call forms (section 3).
+-- text between the two call forms (section 3), and the owner-only function
+-- that applies the scanner to a table's policies and verifies the stored
+-- result, with a count of the policies left in the one-argument form
+-- (section 4). Nothing here converts a policy when the file is applied.
 --
 -- Idempotent. Safe to re-apply.
 
@@ -342,3 +345,260 @@ END;
 $fn$;
 
 REVOKE ALL ON FUNCTION public.breeze_policy_expr_rewrite(text, text) FROM PUBLIC;
+
+-- ---------------------------------------------------------------------------
+-- 4. Policy rewriter and remaining count
+--
+-- breeze_policy_predicates_set(target, form) switches the policies on one
+-- table between the two call forms and returns how many policies it changed.
+-- 'per_statement' converts policies that depend on the one-argument helper;
+-- 'per_row' converts policies that depend on the three-argument one. It
+-- commits nothing and is not called when this file is applied.
+--
+--   1. No policy on target depends on the source function: return 0 without
+--      taking a lock.
+--   2. LOCK TABLE ONLY target IN ACCESS EXCLUSIVE MODE, under the caller's
+--      lock_timeout. A partition or a partitioned parent is its own target.
+--   3. Re-read the dependent policies under the lock, with pg_get_expr under
+--      search_path pg_catalog, pg_temp.
+--   4. Rewrite USING and WITH CHECK separately with the scanner above. Only
+--      a slot whose text changed is sent to ALTER POLICY; an absent slot
+--      stays absent. A policy the scanner refuses (PPU01) is left as it is
+--      and recorded as unsupported_argument; the others still convert.
+--   5. Read the stored text back and require that the policy no longer
+--      depends on the source function, does depend on the target function,
+--      and that reverse(stored) equals reverse(original), where reverse(x) is
+--      coalesce(breeze_policy_expr_rewrite(x, 'per_row'), x). Otherwise raise
+--      PPV01, which undoes every change made to the table by this call.
+--   6. Record the policy in the ledger. original_* is written only by the
+--      first per_statement conversion of a policy.
+--
+-- 'per_row' installs the reverse of the text stored now and never text read
+-- from the ledger. When the ledger has a row for a policy, the reverse of the
+-- current text must equal its original_* and the hash of the current text
+-- must equal installed_hash; otherwise it raises PPC01 and changes nothing.
+--
+-- The ledger is owner-only with forced row security, so the function elects
+-- system scope for its ledger reads and writes and restores the caller's
+-- value before it returns.
+--
+-- breeze_policy_predicates_remaining(tables) counts the policies, on any
+-- kind of relation, that still depend on the one-argument helper.
+-- ---------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.breeze_policy_predicates_set(target regclass, form text)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  one_arg     constant oid := 'public.breeze_has_org_access(uuid)'::regprocedure;
+  three_arg   constant oid := 'public.breeze_has_org_access(uuid,text,uuid[])'::regprocedure;
+  source_fn   oid;
+  target_fn   oid;
+  prev_scope  text := current_setting('breeze.scope', true);
+  rel_schema  text;
+  rel_name    text;
+  pol         record;
+  led         record;
+  new_qual    text;
+  new_check   text;
+  stored      record;
+  unsupported boolean;
+  changed     integer := 0;
+BEGIN
+  IF form IS NULL OR form NOT IN ('per_statement', 'per_row') THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '22023',
+      MESSAGE = format('breeze_policy_predicates_set: form must be per_statement or per_row, not %L', form);
+  END IF;
+  IF target IS NULL THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '22023',
+      MESSAGE = 'breeze_policy_predicates_set: target must not be NULL';
+  END IF;
+
+  IF form = 'per_statement' THEN
+    source_fn := one_arg;
+    target_fn := three_arg;
+  ELSE
+    source_fn := three_arg;
+    target_fn := one_arg;
+  END IF;
+
+  -- 1. Catalog rows only: nothing here opens or locks the table.
+  IF NOT EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_policy p
+      JOIN pg_catalog.pg_depend d
+        ON d.classid = 'pg_catalog.pg_policy'::regclass AND d.objid = p.oid
+     WHERE p.polrelid = target
+       AND d.refclassid = 'pg_catalog.pg_proc'::regclass
+       AND d.refobjid = source_fn
+  ) THEN
+    RETURN 0;
+  END IF;
+
+  -- 2.
+  EXECUTE format('LOCK TABLE ONLY %s IN ACCESS EXCLUSIVE MODE', target);
+
+  SELECT n.nspname, c.relname INTO rel_schema, rel_name
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+   WHERE c.oid = target;
+
+  PERFORM set_config('breeze.scope', 'system', true);
+
+  -- 3. The ledger checks for per_row run over every dependent policy before
+  -- any policy is altered.
+  IF form = 'per_row' THEN
+    FOR pol IN
+      SELECT p.polname,
+             pg_get_expr(p.polqual, p.polrelid) AS qual,
+             pg_get_expr(p.polwithcheck, p.polrelid) AS with_check
+        FROM pg_catalog.pg_policy p
+       WHERE p.polrelid = target
+         AND EXISTS (
+           SELECT 1 FROM pg_catalog.pg_depend d
+            WHERE d.classid = 'pg_catalog.pg_policy'::regclass AND d.objid = p.oid
+              AND d.refclassid = 'pg_catalog.pg_proc'::regclass AND d.refobjid = source_fn)
+       ORDER BY p.polname
+    LOOP
+      SELECT l.original_qual, l.original_with_check, l.installed_hash INTO led
+        FROM public.breeze_policy_predicate_ledger l
+       WHERE l.table_schema = rel_schema AND l.table_name = rel_name AND l.policy_name = pol.polname;
+      IF FOUND AND (
+           coalesce(public.breeze_policy_expr_rewrite(pol.qual, 'per_row'), pol.qual)
+             IS DISTINCT FROM led.original_qual
+        OR coalesce(public.breeze_policy_expr_rewrite(pol.with_check, 'per_row'), pol.with_check)
+             IS DISTINCT FROM led.original_with_check
+        OR encode(sha256(convert_to(coalesce(pol.qual, '') || chr(31) || coalesce(pol.with_check, ''), 'UTF8')), 'hex')
+             IS DISTINCT FROM led.installed_hash
+      ) THEN
+        RAISE EXCEPTION USING
+          ERRCODE = 'PPC01',
+          MESSAGE = format('breeze_policy_predicates_set: policy %I on %s changed since it was converted; it was not restored',
+                           pol.polname, target);
+      END IF;
+    END LOOP;
+  END IF;
+
+  FOR pol IN
+    SELECT p.oid AS policy_oid,
+           p.polname,
+           pg_get_expr(p.polqual, p.polrelid) AS qual,
+           pg_get_expr(p.polwithcheck, p.polrelid) AS with_check
+      FROM pg_catalog.pg_policy p
+     WHERE p.polrelid = target
+       AND EXISTS (
+         SELECT 1 FROM pg_catalog.pg_depend d
+          WHERE d.classid = 'pg_catalog.pg_policy'::regclass AND d.objid = p.oid
+            AND d.refclassid = 'pg_catalog.pg_proc'::regclass AND d.refobjid = source_fn)
+     ORDER BY p.polname
+  LOOP
+    -- 4.
+    unsupported := false;
+    BEGIN
+      new_qual := public.breeze_policy_expr_rewrite(pol.qual, form);
+      new_check := public.breeze_policy_expr_rewrite(pol.with_check, form);
+    EXCEPTION WHEN SQLSTATE 'PPU01' THEN
+      unsupported := true;
+    END;
+
+    IF unsupported OR (new_qual IS NULL AND new_check IS NULL) THEN
+      -- Nothing the scanner can change. The policy keeps its text.
+      INSERT INTO public.breeze_policy_predicate_ledger AS l
+        (table_schema, table_name, policy_name, state, attempts, last_sqlstate, updated_at)
+      VALUES (rel_schema, rel_name, pol.polname, 'unsupported_argument', 1,
+              CASE WHEN unsupported THEN 'PPU01' END, now())
+      ON CONFLICT (table_schema, table_name, policy_name) DO UPDATE
+        SET state = EXCLUDED.state,
+            attempts = l.attempts + 1,
+            last_sqlstate = EXCLUDED.last_sqlstate,
+            updated_at = EXCLUDED.updated_at;
+      CONTINUE;
+    END IF;
+
+    IF new_qual IS NOT NULL AND new_check IS NOT NULL THEN
+      EXECUTE format('ALTER POLICY %I ON %s USING (%s) WITH CHECK (%s)', pol.polname, target, new_qual, new_check);
+    ELSIF new_qual IS NOT NULL THEN
+      EXECUTE format('ALTER POLICY %I ON %s USING (%s)', pol.polname, target, new_qual);
+    ELSE
+      EXECUTE format('ALTER POLICY %I ON %s WITH CHECK (%s)', pol.polname, target, new_check);
+    END IF;
+
+    -- 5.
+    SELECT pg_get_expr(p.polqual, p.polrelid) AS qual,
+           pg_get_expr(p.polwithcheck, p.polrelid) AS with_check,
+           EXISTS (
+             SELECT 1 FROM pg_catalog.pg_depend d
+              WHERE d.classid = 'pg_catalog.pg_policy'::regclass AND d.objid = p.oid
+                AND d.refclassid = 'pg_catalog.pg_proc'::regclass AND d.refobjid = source_fn) AS on_source,
+           EXISTS (
+             SELECT 1 FROM pg_catalog.pg_depend d
+              WHERE d.classid = 'pg_catalog.pg_policy'::regclass AND d.objid = p.oid
+                AND d.refclassid = 'pg_catalog.pg_proc'::regclass AND d.refobjid = target_fn) AS on_target
+      INTO stored
+      FROM pg_catalog.pg_policy p
+     WHERE p.oid = pol.policy_oid;
+
+    IF NOT FOUND
+       OR stored.on_source
+       OR NOT stored.on_target
+       OR coalesce(public.breeze_policy_expr_rewrite(stored.qual, 'per_row'), stored.qual)
+            IS DISTINCT FROM coalesce(public.breeze_policy_expr_rewrite(pol.qual, 'per_row'), pol.qual)
+       OR coalesce(public.breeze_policy_expr_rewrite(stored.with_check, 'per_row'), stored.with_check)
+            IS DISTINCT FROM coalesce(public.breeze_policy_expr_rewrite(pol.with_check, 'per_row'), pol.with_check)
+    THEN
+      RAISE EXCEPTION USING
+        ERRCODE = 'PPV01',
+        MESSAGE = format('breeze_policy_predicates_set: stored text of policy %I on %s did not verify; no policy on the table was changed',
+                         pol.polname, target);
+    END IF;
+
+    -- 6.
+    INSERT INTO public.breeze_policy_predicate_ledger AS l
+      (table_schema, table_name, policy_name, state, original_qual, original_with_check,
+       installed_hash, attempts, last_sqlstate, updated_at)
+    VALUES (rel_schema, rel_name, pol.polname, form,
+            CASE WHEN form = 'per_statement' THEN pol.qual END,
+            CASE WHEN form = 'per_statement' THEN pol.with_check END,
+            encode(sha256(convert_to(coalesce(stored.qual, '') || chr(31) || coalesce(stored.with_check, ''), 'UTF8')), 'hex'),
+            1, NULL, now())
+    ON CONFLICT (table_schema, table_name, policy_name) DO UPDATE
+      SET state = EXCLUDED.state,
+          original_qual = CASE WHEN l.original_qual IS NULL AND l.original_with_check IS NULL
+                               THEN EXCLUDED.original_qual ELSE l.original_qual END,
+          original_with_check = CASE WHEN l.original_qual IS NULL AND l.original_with_check IS NULL
+                                     THEN EXCLUDED.original_with_check ELSE l.original_with_check END,
+          installed_hash = EXCLUDED.installed_hash,
+          attempts = l.attempts + 1,
+          last_sqlstate = NULL,
+          updated_at = EXCLUDED.updated_at;
+
+    changed := changed + 1;
+  END LOOP;
+
+  PERFORM set_config('breeze.scope', coalesce(prev_scope, ''), true);
+  RETURN changed;
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION public.breeze_policy_predicates_set(regclass, text) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION public.breeze_policy_predicates_remaining(p_tables regclass[] DEFAULT NULL)
+RETURNS integer
+LANGUAGE sql
+STABLE
+AS $fn$
+  SELECT count(DISTINCT p.oid)::integer
+    FROM pg_catalog.pg_policy p
+    JOIN pg_catalog.pg_depend d
+      ON d.classid = 'pg_catalog.pg_policy'::pg_catalog.regclass AND d.objid = p.oid
+   WHERE d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+     AND d.refobjid = 'public.breeze_has_org_access(pg_catalog.uuid)'::pg_catalog.regprocedure
+     AND (p_tables IS NULL OR p.polrelid = ANY (p_tables::pg_catalog.oid[]))
+$fn$;
+
+REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FROM PUBLIC;
