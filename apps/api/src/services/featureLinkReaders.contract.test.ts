@@ -57,6 +57,12 @@ const DIRECT_READ_ALLOWLIST = new Set([
   // read that authored row; an inherited projection would write a parent's
   // settings back onto the child.
   'services/monitors/monitorAttachments.ts',
+  // #13261 — the v7 upgrade finds every policy that ALREADY authors a backup
+  // link so the built-in backup monitors attach to that policy's own monitors
+  // link. An inherited backup link is not this policy's backup (the parent
+  // gets the attachment, and the child inherits it cumulatively), so the
+  // effective view would attach to the wrong rows.
+  'services/monitors/builtInBackupMonitorAttach.ts',
 
   // Auto-quarantine stored authority: reads the execution_authority_* columns
   // of ONE link by id — the link the effective view already chose as winner
