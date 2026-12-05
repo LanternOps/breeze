@@ -161,6 +161,7 @@ export * from './ticketApproval';
 export * from './billingProfiles';
 export * from './invoices';
 export * from './stripePayments';
+export * from './invoiceRefunds';
 export * from './llmProviderCatalog';
 export * from './aiPlatformModels';
 export * from './llmEgressEvents';

@@ -127,6 +127,7 @@ function row(partial: Partial<BackupHealthRow> & { key: string; name: string }):
     lastSuccessAt: null, lastSessionAt: null, selectedBytes: null, usedBytes: null, errorsCount: 0,
     dataSources: [], history28d: [], agentOnline: null,
     verifiedBootableAt: null, verifiedBootable: null, verifiedBootableFailedChecks: null,
+    lastTestRestoreAt: null, lastTestRestoreStatus: null,
     ...partial,
   } as BackupHealthRow;
 }
