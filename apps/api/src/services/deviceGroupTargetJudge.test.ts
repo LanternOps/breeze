@@ -168,3 +168,51 @@ describe('a node that is both a condition and a group', () => {
     expect(verdicts.get(G(1))).toMatchObject({ allowed: false, reason: 'unreadable_rules' });
   });
 });
+
+describe('groups reached through an exclusion', () => {
+  /** A load spy recording each call's ids as numbers, over rows that may differ per loader. */
+  const recording = (calls: number[][], ...groups: GatedGroup[]) => vi.fn(async (ids: string[]) => {
+    calls.push(ids.map((id) => Number(id.slice(-12))).sort((a, b) => a - b));
+    return groups.filter((g) => ids.includes(g.id));
+  });
+  const refs = (n: number, ...to: Array<[number, string]>) =>
+    group(n, { filterConditions: all(...to.map(([id, operator]) => rule('groupId', operator === 'in' || operator === 'notIn' ? [G(id)] : G(id), operator))) });
+
+  it('reads groups reached only through `equals` or `in` with `load`, and any below a `notEquals` or `notIn` with `loadExcluded`', async () => {
+    const graph = [refs(1, [2, 'equals'], [5, 'in']), refs(2, [3, 'notEquals']), refs(3, [4, 'in']), group(4, { type: 'static' }), group(5, { type: 'static' })];
+    const plain: number[][] = [];
+    const excluded: number[][] = [];
+    const { verdicts } = await judgeGroupGraph([G(1)], { load: recording(plain, ...graph), loadExcluded: recording(excluded, ...graph) });
+    expect(verdicts.get(G(1))).toEqual({ allowed: true });
+    expect(plain).toEqual([[1], [2, 5]]);
+    expect(excluded).toEqual([[3], [4]]);
+  });
+
+  it('a group reached both ways is read as excluded, and so is every group below it', async () => {
+    const graph = [refs(1, [2, 'in'], [3, 'notIn']), refs(3, [2, 'equals']), refs(2, [4, 'equals'])];
+    const plain: number[][] = [];
+    const excluded: number[][] = [];
+    const { verdicts } = await judgeGroupGraph([G(1)], {
+      load: recording(plain, ...graph, group(4, { type: 'static' })),
+      loadExcluded: recording(excluded, ...graph, group(4, { type: 'static', hasRuleMembers: true })),
+    });
+    expect(excluded.flat().sort()).toEqual([2, 3, 4]);
+    expect(verdicts.get(G(1))).toEqual({ allowed: false, reason: 'unexplained_members', fields: [], causeGroupId: G(4) });
+  });
+
+  it('judges an excluded group on its excluded read', async () => {
+    const outer = refs(1, [2, 'notIn']);
+    const { verdicts } = await judgeGroupGraph([G(1)], {
+      load: loader(outer, group(2, { type: 'static' })),
+      loadExcluded: loader(group(2, { type: 'static', hasRuleMembers: true })),
+    });
+    expect(verdicts.get(G(1))).toEqual({ allowed: false, reason: 'unexplained_members', fields: [], causeGroupId: G(2) });
+  });
+
+  it('without `loadExcluded`, reads every group once with `load`', async () => {
+    const load = loader(refs(1, [2, 'notIn']), refs(2, [3, 'equals']), group(3, { type: 'static' }));
+    const { verdicts } = await judgeGroupGraph([G(1)], { load });
+    expect(verdicts.get(G(1))).toEqual({ allowed: true });
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+});

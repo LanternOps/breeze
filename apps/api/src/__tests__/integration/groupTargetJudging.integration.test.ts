@@ -341,6 +341,41 @@ describe('the member check for one device looks only at that device', () => {
   });
 });
 
+describe('the member check for one device reads the whole group behind an exclusion', () => {
+  const excludedGroups = {
+    'a dynamic group with no rules': (members: Member[]) => seedGroup({ filter: null, members }),
+    'a static group': (members: Member[]) => seedGroup({ type: 'static', members }),
+  };
+
+  it.each([
+    ['notIn', 'a dynamic group with no rules'],
+    ['notEquals', 'a static group'],
+  ] as const)('`%s` over %s: a row a rule added for another device refuses it; rows added by hand do not', async (operator, kind) => {
+    const value = (id: string) => (operator === 'notIn' ? [id] : id);
+    const leftover = await excludedGroups[kind]([...manualMembers(d3), ...ruleMembers(d2)]);
+    const byHand = await excludedGroups[kind](manualMembers(d2, d3));
+    const overLeftover = await referencing(operator, value(leftover), ruleMembers(d1));
+    const overByHand = await referencing(operator, value(byHand), ruleMembers(d1));
+
+    // d1 has no row in the excluded group: it is in the outer group because of
+    // who else is in the excluded group, so every row there is evidence.
+    expect((await judgeForDevice([overLeftover], d1)).refusedGroups).toEqual([
+      expect.objectContaining({ id: overLeftover, reason: 'unexplained_members', causeGroupId: leftover }),
+    ]);
+    expect(await judgeForDevice([overByHand], d1)).toEqual({ allowedGroupIds: [overByHand], refusedGroups: [] });
+  });
+
+  it('an exclusion anywhere on the path counts: `equals` then `notEquals`', async () => {
+    const leftover = await seedGroup({ type: 'static', members: [...manualMembers(d3), ...ruleMembers(d2)] });
+    const middle = await referencing('notEquals', leftover, ruleMembers(d1));
+    const outer = await referencing('equals', middle, ruleMembers(d1));
+
+    expect((await judgeForDevice([outer], d1)).refusedGroups).toEqual([
+      expect.objectContaining({ id: outer, reason: 'unexplained_members', causeGroupId: leftover }),
+    ]);
+  });
+});
+
 describe('a reference to a group of another organization', () => {
   it('is refused under the request context and under system context, naming that group', async () => {
     const otherOrg = await createOrganization({ partnerId: (await createPartner()).id });

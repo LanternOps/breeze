@@ -82,6 +82,14 @@ export interface JudgedGroup { group: GatedGroup; rules: RuleNode | null }
 export interface GroupGraphReads {
   /** The groups among `ids` the caller may judge. An id not returned is not found. */
   load: (ids: string[]) => Promise<GatedGroup[]>;
+  /**
+   * Reads the groups reached through an exclusion: a path from the requested
+   * group that passes a `notEquals` or `notIn` reference. A device is in the
+   * referencing group because it is NOT in such a group, so a caller that
+   * judges one device's own rows must judge every row of these. A group reached
+   * both ways counts as excluded. Without it, `load` reads every group.
+   */
+  loadExcluded?: (ids: string[]) => Promise<GatedGroup[]>;
   /** Called for each row read, before it is judged. May throw to end the judgement. */
   onRow?: () => void;
   /** Every requested group must belong to this org; one that does not is not found. */
@@ -158,13 +166,23 @@ function fieldsOf(node: RuleNode): string[] {
   return [node.kind === 'condition' ? node.condition.field : 'groupId'];
 }
 
-function referencesOf(node: RuleNode): string[] {
+/** A group the rules reference, and whether through `notEquals` or `notIn`. */
+interface Reference { id: string; negated: boolean }
+
+function referencesOf(node: RuleNode): Reference[] {
   if (node.kind === 'group') return node.nodes.flatMap(referencesOf);
-  return node.kind === 'reference' ? node.groupIds : [];
+  return node.kind === 'reference' ? node.groupIds.map((id) => ({ id, negated: node.negated })) : [];
+}
+
+/** One entry per referenced group; negated when any of its references is. */
+function distinctReferences(rules: RuleNode): Reference[] {
+  const byId = new Map<string, boolean>();
+  for (const ref of referencesOf(rules)) byId.set(ref.id, (byId.get(ref.id) ?? false) || ref.negated);
+  return [...byId].map(([id, negated]) => ({ id, negated }));
 }
 
 type RowJudgement =
-  | { ok: true; group: GatedGroup; rules: RuleNode | null; refs: string[] }
+  | { ok: true; group: GatedGroup; rules: RuleNode | null; refs: Reference[] }
   | { ok: false; group: GatedGroup; reason: GroupTargetRefusalReason; fields: string[] };
 
 /** The group on its own row: its members, its rules and its fields. */
@@ -182,16 +200,22 @@ function judgeRow(group: GatedGroup): RowJudgement {
   }
   const fields = getExecutionRefusedFieldsUsed([...new Set([...(group.filterFieldsUsed ?? []), ...(rules ? fieldsOf(rules) : [])])]);
   if (fields.length > 0) return { ok: false, group, reason: 'refused_fields', fields };
-  return { ok: true, group, rules, refs: rules ? [...new Set(referencesOf(rules))] : [] };
+  return { ok: true, group, rules, refs: rules ? distinctReferences(rules) : [] };
 }
 
 type Refusal = Extract<GroupTargetVerdict, { allowed: false }>;
 const refuse = (reason: GroupTargetRefusalReason, causeGroupId: string, fields: string[] = []): Refusal =>
   ({ allowed: false, reason, fields, causeGroupId });
 
+/** A group to read on a walk, and whether a path to it passes an exclusion. */
+interface Visit { id: string; excluded: boolean }
+
 type GroupWalk =
-  | { root: string; seen: Set<string>; frontier: string[] }
+  | { root: string; seen: Map<string, boolean>; frontier: Visit[] }
   | { root: string; verdict: Refusal };
+
+/** Where a visit's row is kept: an excluded read apart from a plain one, when the two differ. */
+type RowKey = (visit: Visit) => string;
 
 /** Same owner as the root, when the rows say who owns them. */
 function sameOwner(root: GatedGroup, group: GatedGroup): boolean {
@@ -200,37 +224,46 @@ function sameOwner(root: GatedGroup, group: GatedGroup): boolean {
 }
 
 /** One level of one walk over the rows read so far. */
-function stepWalk(walk: Extract<GroupWalk, { frontier: string[] }>, rows: ReadonlyMap<string, RowJudgement>): GroupWalk {
-  const missing = walk.frontier.find((id) => !rows.has(id));
-  if (missing) return { root: walk.root, verdict: refuse('unavailable', missing) };
+function stepWalk(
+  walk: Extract<GroupWalk, { frontier: Visit[] }>,
+  rows: ReadonlyMap<string, RowJudgement>,
+  keyOf: RowKey,
+): GroupWalk {
+  const missing = walk.frontier.find((visit) => !rows.has(keyOf(visit)));
+  if (missing) return { root: walk.root, verdict: refuse('unavailable', missing.id) };
   const root = rows.get(walk.root)!.group;
-  const next: string[] = [];
+  const next = new Map<string, boolean>();
   let pastBound: string | null = null;
-  for (const id of walk.frontier) {
-    const entry = rows.get(id)!;
+  for (const visit of walk.frontier) {
+    const { id } = visit;
+    const entry = rows.get(keyOf(visit))!;
     if (id !== walk.root && !sameOwner(root, entry.group)) return { root: walk.root, verdict: refuse('unavailable', id) };
     if (!entry.ok) return { root: walk.root, verdict: refuse(entry.reason, id, entry.fields) };
     for (const ref of entry.refs) {
-      if (walk.seen.has(ref)) continue;
-      walk.seen.add(ref);
-      next.push(ref);
+      const excluded = visit.excluded || ref.negated;
+      const before = walk.seen.get(ref.id);
+      // Visited again only to be read as excluded, once.
+      if (before === true || (before === false && !excluded)) continue;
+      walk.seen.set(ref.id, excluded);
+      next.set(ref.id, (next.get(ref.id) ?? false) || excluded);
       if (pastBound === null && walk.seen.size > MAX_JUDGED_GROUPS) pastBound = id;
     }
   }
   if (pastBound !== null) return { root: walk.root, verdict: refuse('limit', pastBound) };
-  return { ...walk, frontier: next };
+  return { ...walk, frontier: [...next].map(([id, excluded]) => ({ id, excluded })) };
 }
 
 /** The group that closes the first chain of references from `root` back onto itself, or null. */
-function findCycle(root: string, rows: ReadonlyMap<string, RowJudgement>): string | null {
+function findCycle(root: string, rows: ReadonlyMap<string, RowJudgement>, keyOf: RowKey): string | null {
   const onPath = new Set<string>();
   const done = new Set<string>();
   const visit = (id: string): string | null => {
     if (onPath.has(id)) return id;
     if (done.has(id)) return null;
     onPath.add(id);
-    const entry = rows.get(id);
-    for (const ref of entry?.ok ? entry.refs : []) {
+    // Both reads of a group carry the same rules.
+    const entry = rows.get(keyOf({ id, excluded: false })) ?? rows.get(keyOf({ id, excluded: true }));
+    for (const { id: ref } of entry?.ok ? entry.refs : []) {
       const hit = visit(ref);
       if (hit) return hit;
     }
@@ -247,27 +280,37 @@ function findCycle(root: string, rows: ReadonlyMap<string, RowJudgement>): strin
  * whatever names it.
  */
 export async function judgeGroupGraph(rootIds: Iterable<string>, reads: GroupGraphReads): Promise<GroupGraphJudgement> {
-  const { load, onRow, rootOrgId } = reads;
+  const { load, loadExcluded, onRow, rootOrgId } = reads;
+  const keyOf: RowKey = (visit) => (visit.excluded && loadExcluded ? `excluded:${visit.id}` : visit.id);
   const roots = [...new Set([...rootIds].map((id) => id.toLowerCase()))];
   const rows = new Map<string, RowJudgement>();
   const notFound = new Set<string>();
-  let walks: GroupWalk[] = roots.map((id) => ({ root: id, seen: new Set([id]), frontier: [id] }));
-  for (;;) {
-    const unread = [...new Set(walks.flatMap((w) => ('frontier' in w ? w.frontier : [])))]
-      .filter((id) => !rows.has(id) && !notFound.has(id));
-    if (unread.length > 0) {
-      for (const row of await load(unread)) {
-        onRow?.();
-        const id = row.id.toLowerCase();
-        // Requested groups outside the required org are not found; a referenced
-        // group must share its root's org, so it is never in another one either.
-        if (rootOrgId !== undefined && row.orgId !== rootOrgId) continue;
-        rows.set(id, judgeRow(row));
-      }
-      for (const id of unread) if (!rows.has(id)) notFound.add(id);
+  let walks: GroupWalk[] = roots.map((id) => ({ root: id, seen: new Map([[id, false]]), frontier: [{ id, excluded: false }] }));
+  const read = async (ids: string[], loader: (ids: string[]) => Promise<GatedGroup[]>, excluded: boolean) => {
+    if (ids.length === 0) return;
+    for (const row of await loader(ids)) {
+      onRow?.();
+      // Requested groups outside the required org are not found; a referenced
+      // group must share its root's org, so it is never in another one either.
+      if (rootOrgId !== undefined && row.orgId !== rootOrgId) continue;
+      rows.set(keyOf({ id: row.id.toLowerCase(), excluded }), judgeRow(row));
     }
+    for (const id of ids) if (!rows.has(keyOf({ id, excluded }))) notFound.add(keyOf({ id, excluded }));
+  };
+  for (;;) {
+    const unread = new Map<string, Visit>();
+    for (const walk of walks) {
+      if (!('frontier' in walk)) continue;
+      for (const visit of walk.frontier) {
+        const key = keyOf(visit);
+        if (!rows.has(key) && !notFound.has(key)) unread.set(key, visit);
+      }
+    }
+    const visits = [...unread.values()];
+    await read(visits.filter((v) => !v.excluded || !loadExcluded).map((v) => v.id), load, false);
+    if (loadExcluded) await read(visits.filter((v) => v.excluded).map((v) => v.id), loadExcluded, true);
     if (!walks.some((w) => 'frontier' in w && w.frontier.length > 0)) break;
-    walks = walks.map((w) => ('frontier' in w ? stepWalk(w, rows) : w));
+    walks = walks.map((w) => ('frontier' in w ? stepWalk(w, rows, keyOf) : w));
   }
 
   const verdicts = new Map<string, GroupTargetVerdict>();
@@ -276,10 +319,10 @@ export async function judgeGroupGraph(rootIds: Iterable<string>, reads: GroupGra
       verdicts.set(walk.root, walk.verdict);
       continue;
     }
-    const closing = findCycle(walk.root, rows);
+    const closing = findCycle(walk.root, rows, keyOf);
     verdicts.set(walk.root, closing ? refuse('cycle', closing) : { allowed: true });
   }
   const judged = new Map<string, JudgedGroup>();
-  for (const [id, entry] of rows) if (entry.ok) judged.set(id, { group: entry.group, rules: entry.rules });
+  for (const entry of rows.values()) if (entry.ok) judged.set(entry.group.id.toLowerCase(), { group: entry.group, rules: entry.rules });
   return { verdicts, judged };
 }

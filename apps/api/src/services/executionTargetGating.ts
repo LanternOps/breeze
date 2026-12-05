@@ -56,8 +56,11 @@ export function isMissingRequestedGroup(group: RefusedExecutionGroup): boolean {
 /**
  * Whose membership rows the member check reads.
  *  - `device`: only the given device's rows, in the requested groups and in
- *    every group they reference. Each lookup is an index probe. For a caller
- *    that decides what applies to that one device.
+ *    the groups they reach through `equals` or `in`. Each lookup is an index
+ *    probe. A group reached through `notEquals` or `notIn` is read whole: the
+ *    device is in the referencing group for having no row there, so the other
+ *    rows are what decide. For a caller that decides what applies to that one
+ *    device.
  *  - `group`: every row of each judged group. For a caller that acts on all of
  *    a group's members, which it reads anyway. With `scan`, each group is read
  *    once for the whole scan, however many resolutions ask for it.
@@ -170,6 +173,7 @@ export async function resolveExecutionSafeGroupIds(
 
   const { verdicts } = await judgeGroupGraph(requested.keys(), {
     load: groupReader(options.members),
+    loadExcluded: options.members.scope === 'device' ? groupReader({ scope: 'group' }) : undefined,
     rootOrgId: options.orgId,
   });
   const allowedGroupIds: string[] = [];

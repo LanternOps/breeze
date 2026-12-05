@@ -155,6 +155,19 @@ describe('resolveExecutionSafeGroupIds (denylist option)', () => {
     expect(group.sql).toMatch(/type = 'static' OR device_groups\.filter_conditions IS NULL/);
   });
 
+  it('with device scope, reads every row of a group reached through `notIn` or `notEquals`', async () => {
+    const DEVICE = 'dddddddd-0000-4000-8000-000000000001';
+    const outer = row(1, { filterConditions: all(cond('groupId', 'equals', G(2))), filterFieldsUsed: ['groupId'] });
+    const middle = row(2, { filterConditions: all(cond('groupId', 'notIn', [G(3)])), filterFieldsUsed: ['groupId'] });
+    whereMock.mockResolvedValueOnce([outer]).mockResolvedValueOnce([middle]).mockResolvedValueOnce([row(3, { type: 'static' })]);
+
+    expect(await resolveWithScope([G(1)], { members: { scope: 'device', deviceId: DEVICE } }))
+      .toEqual({ allowedGroupIds: [G(1)], refusedGroups: [] });
+    const params = selectMock.mock.calls.map(([fields]) =>
+      new PgDialect().sqlToQuery((fields as { hasRuleMembers: SQL }).hasRuleMembers).params);
+    expect(params).toEqual([[DEVICE, DEVICE], [DEVICE, DEVICE], []]);
+  });
+
   it('makes no read for no groups', async () => {
     expect(await resolveExecutionSafeGroupIds([])).toEqual({ allowedGroupIds: [], refusedGroups: [] });
     expect(whereMock).not.toHaveBeenCalled();
