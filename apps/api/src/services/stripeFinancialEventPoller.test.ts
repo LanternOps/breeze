@@ -47,7 +47,7 @@ describe('normalizeStripeFinancialEvent', () => {
       id: 'evt_refund', type: 'charge.refunded', account: null, livemode: false, created: 100,
       data: { object: { id: 'ch_1', payment_intent: 'pi_1', amount: 10000, amount_refunded: 4000, currency: 'usd' } },
     } as any });
-    expect(list).toHaveBeenCalledWith({ charge: 'ch_1', limit: 10 });
+    expect(list).toHaveBeenCalledWith({ charge: 'ch_1', limit: 10 }, expect.objectContaining({ timeout: 5_000, maxNetworkRetries: 0 }));
     expect(result).toMatchObject({ refundId: 're_this', refundReason: 'requested_by_customer', refundAmountMinor: 4000, refundedAmountMinor: 4000 });
   });
 

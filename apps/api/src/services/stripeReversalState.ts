@@ -535,8 +535,15 @@ export async function applyStripeFinancialEvent(stripeEventId: string): Promise<
       const deltaGross = refunded - priorRefunded;
       // The event's refund lookup is attributed only when it is exactly this
       // delta — a cumulative jump can cover several refunds.
-      const attributed = event.refundId != null && event.refundAmountMinor != null
+      let attributed = event.refundId != null && event.refundAmountMinor != null
         && Number(event.refundAmountMinor) === deltaGross;
+      if (attributed) {
+        // Two equal refunds in the same second can both look "newest" to the
+        // lookup; an id already on record is never attributed twice.
+        const [taken] = await db.select({ id: invoiceRefunds.id }).from(invoiceRefunds)
+          .where(eq(invoiceRefunds.stripeRefundId, event.refundId!)).limit(1);
+        if (taken) attributed = false;
+      }
       await db.insert(invoiceRefunds).values({
         orgId: mapping.orgId, invoiceId: mapping.invoiceId, invoiceStripePaymentId: mapping.id,
         amount: fromMinorUnits(Math.max(0, refundPrincipal(refunded) - refundPrincipal(priorRefunded)), mapping.currency),
@@ -547,23 +554,15 @@ export async function applyStripeFinancialEvent(stripeEventId: string): Promise<
     }
     // #3792 decision (2026-12-04): a FULL refund puts the invoice in the
     // terminal `refunded` state — never payable again; nothing reopens it.
-    // Full = this capture is refunded in full, no payment of any kind is left on
-    // the invoice (markInvoiceRefunded checks), and no other Stripe payment on it
-    // is under a dispute that could still be won and restored (a restore into a
-    // refunded invoice would be refused by the database). Partial refunds fall
-    // through to recomputeInvoiceStatus above: reduced payment, partially paid.
-    if (nextStatus === 'refunded') {
-      const [openDispute] = await db.select({ id: invoiceStripePayments.id }).from(invoiceStripePayments)
-        .where(and(
-          eq(invoiceStripePayments.invoiceId, mapping.invoiceId),
-          inArray(invoiceStripePayments.status, ['disputed', 'partially_disputed']),
-        )).limit(1);
-      if (!openDispute && invoice.status !== 'refunded' && await markInvoiceRefunded(mapping.invoiceId)) {
-        // Any Checkout session still open on the invoice is a charge waiting to
-        // happen against a closed invoice. Same transaction-bound intent the
-        // capture path stamps; the sweep makes the provider call.
-        await markSiblingRevocationIntentInTx(mapping.invoiceId, mapping.stripeObjectId, db);
-      }
+    // markInvoiceRefunded judges "full" on the whole invoice (no payment left,
+    // refunded captures cover the total, no dispute that could be restored).
+    // Anything less falls through to recomputeInvoiceStatus above: reduced
+    // payment, partially paid or reopened — today's partial-refund behaviour.
+    if (nextStatus === 'refunded' && invoice.status !== 'refunded' && await markInvoiceRefunded(mapping.invoiceId)) {
+      // Any Checkout session still open on the invoice is a charge waiting to
+      // happen against a closed invoice. Same transaction-bound intent the
+      // capture path stamps; the sweep makes the provider call.
+      await markSiblingRevocationIntentInTx(mapping.invoiceId, mapping.stripeObjectId, db);
     }
     // A won dispute (or reinstated funds) leaves nothing reversed: the schedule must stop
     // reporting payment_reversed for this payment (#7897).

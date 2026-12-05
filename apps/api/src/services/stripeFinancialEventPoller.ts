@@ -60,9 +60,12 @@ async function newestRefund(
     const embedded = charge.refunds?.data;
     const list = embedded && embedded.length > 0
       ? embedded
-      : (await runOutsideDbContext(() => (requestOptions
-        ? stripe.refunds.list({ charge: charge.id, limit: 10 }, requestOptions)
-        : stripe.refunds.list({ charge: charge.id, limit: 10 })))).data;
+      // Bounded: this runs before the webhook is acknowledged and in the
+      // poller's serial page loop, and the answer is only history.
+      : (await runOutsideDbContext(() => stripe.refunds.list(
+        { charge: charge.id, limit: 10 },
+        { ...requestOptions, timeout: 5_000, maxNetworkRetries: 0 },
+      ))).data;
     const candidates = list
       .filter((r) => r.status !== 'failed' && r.status !== 'canceled' && r.created <= event.created)
       .sort((a, b) => b.created - a.created);
@@ -72,6 +75,8 @@ async function newestRefund(
     console.warn('[stripeFinancialEvents] refund lookup failed; recording the refund without its Stripe id', {
       stripeEventId: event.id, chargeId: charge.id, err: err instanceof Error ? err.message : String(err),
     });
+    // The refund record keeps stripe_charge_id and stripe_event_id, so the id
+    // stays recoverable from Stripe; the warning above names both.
     captureException(err instanceof Error ? err : new Error(String(err)));
     return null;
   }

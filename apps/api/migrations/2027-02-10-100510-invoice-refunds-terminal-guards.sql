@@ -80,7 +80,9 @@ ALTER TABLE stripe_financial_events
 -- the mapping's own amount. Partial refunds before this release get no
 -- backfilled record (their per-refund principal split was never stored).
 -- An autopay capture refunded before it was ever applied (no received/captured
--- stamp) never credited the invoice and is excluded.
+-- stamp) never credited the invoice and is excluded. A Checkout capture is
+-- always applied when it settles, so a refunded one counts even without the
+-- stamps (rows older than those columns).
 DO $$
 DECLARE n bigint;
 BEGIN
@@ -91,16 +93,18 @@ BEGIN
     FROM invoice_stripe_payments m
    WHERE m.status = 'refunded'
      AND m.refunded_amount_minor > 0
-     AND (m.payment_captured_at IS NOT NULL OR m.payment_received_at IS NOT NULL)
+     AND (m.payment_captured_at IS NOT NULL OR m.payment_received_at IS NOT NULL OR m.source = 'checkout')
      AND NOT EXISTS (SELECT 1 FROM invoice_refunds r WHERE r.invoice_stripe_payment_id = m.id);
   GET DIAGNOSTICS n = ROW_COUNT;
   IF n > 0 THEN RAISE WARNING 'backfilled % invoice_refunds rows from fully refunded Stripe payments', n; END IF;
 END $$;
 
--- Invoices those refunds left with no payment at all are what #3792 reports:
--- payable again. Same rule the reversal path applies from now on — every
--- payment is gone and no Stripe payment on the invoice is under a dispute that
--- could still be won and restored.
+-- Invoices refunded in full are what #3792 reports: payable again. Same rule
+-- the reversal path applies from now on (invoiceService.markInvoiceRefunded):
+-- no payment is left, the applied, fully refunded Stripe captures cover the
+-- invoice total (a refunded deposit or part-payment stays open, as today), and
+-- no Stripe payment on the invoice is under a dispute that could still be won
+-- and restored.
 DO $$
 DECLARE n bigint;
 BEGIN
@@ -110,11 +114,16 @@ BEGIN
      AND i.voided_at IS NULL
      AND i.invoice_number IS NOT NULL
      AND i.amount_paid = 0
+     AND i.total > 0
      AND NOT EXISTS (SELECT 1 FROM invoice_payments p WHERE p.invoice_id = i.id)
-     AND EXISTS (SELECT 1 FROM invoice_refunds r WHERE r.invoice_id = i.id)
      AND NOT EXISTS (SELECT 1 FROM invoice_stripe_payments m
                       WHERE m.invoice_id = i.id
-                        AND m.status IN ('succeeded', 'partially_refunded', 'disputed', 'partially_disputed'));
+                        AND m.status IN ('succeeded', 'partially_refunded', 'disputed', 'partially_disputed'))
+     AND (SELECT COALESCE(sum(m.amount), 0) FROM invoice_stripe_payments m
+           WHERE m.invoice_id = i.id
+             AND m.status = 'refunded'
+             AND (m.payment_captured_at IS NOT NULL OR m.payment_received_at IS NOT NULL OR m.source = 'checkout'))
+         >= i.total;
   GET DIAGNOSTICS n = ROW_COUNT;
   IF n > 0 THEN RAISE WARNING 'marked % fully refunded invoices refunded (were payable again)', n; END IF;
 END $$;
@@ -166,12 +175,16 @@ FOR EACH ROW EXECUTE FUNCTION breeze_guard_invoice_payment_not_refunded();
 
 -- (c) Settle-replay guard: a fully refunded Stripe payment is final. Refunds
 -- only ever grow (the reversal path keeps a high-water mark), so no legitimate
--- write moves a mapping off `refunded` or links a payment to it again.
+-- write moves a mapping off `refunded` or links a payment to it again. Only a
+-- CHANGE of invoice_payment_id is refused, so an unrelated write (fee journal,
+-- revocation sweep, org-merge repoint) to a legacy row still passes.
 CREATE OR REPLACE FUNCTION breeze_guard_stripe_payment_refunded_terminal() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF OLD.status = 'refunded'
-     AND (NEW.status IS DISTINCT FROM 'refunded' OR NEW.invoice_payment_id IS NOT NULL) THEN
+     AND (NEW.status IS DISTINCT FROM 'refunded'
+          OR (NEW.invoice_payment_id IS NOT NULL
+              AND NEW.invoice_payment_id IS DISTINCT FROM OLD.invoice_payment_id)) THEN
     RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'STRIPE_PAYMENT_REFUNDED_TERMINAL',
       DETAIL = format('Stripe payment mapping %s is refunded; it cannot be settled again', OLD.id);
   END IF;

@@ -2010,16 +2010,22 @@ export function invoiceRefundedError(action: string): InvoiceServiceError {
 }
 
 /**
- * #3792: put an invoice whose payments were all refunded into the terminal
- * `refunded` state. Called by the Stripe reversal path, inside its transaction
- * and under the invoice row lock it already holds, AFTER the payment change and
- * recomputeInvoiceStatus.
+ * #3792: put a fully refunded invoice into the terminal `refunded` state.
+ * Called by the Stripe reversal path when a capture has just been refunded in
+ * full, inside its transaction and under the invoice row lock it already
+ * holds, AFTER the payment change and recomputeInvoiceStatus.
  *
- * Only when every payment is gone: a manual payment that survives a Stripe
- * refund leaves the invoice partially paid (decision: partial refunds keep
- * today's behaviour). The caller decides that this event was a full refund and
- * that no Stripe payment on the invoice is under a dispute that could still be
- * won and restored. Returns whether the invoice is now refunded.
+ * "Fully refunded" is judged on the invoice, not the one capture — the
+ * decision makes a FULL refund terminal and keeps partial refunds as they are:
+ *   - no payment of any kind is left (a manual payment that survives a Stripe
+ *     refund leaves the invoice partially paid);
+ *   - fully refunded Stripe captures cover the invoice total, so a refunded
+ *     deposit or part-payment reopens the balance (today's behaviour) instead
+ *     of stranding the rest of the receivable in a state nothing reopens;
+ *   - no Stripe payment on it is under a dispute that could still be won and
+ *     restored (the restore would be refused on a refunded invoice).
+ * Mirrored by the backfill in 2027-02-10-100510-invoice-refunds-terminal-guards.sql.
+ * Returns whether the invoice is now refunded.
  */
 export async function markInvoiceRefunded(invoiceId: string, dbc: DbExecutor = db): Promise<boolean> {
   const inv = await getOwnedInvoiceOr404(invoiceId, dbc);
@@ -2028,6 +2034,18 @@ export async function markInvoiceRefunded(invoiceId: string, dbc: DbExecutor = d
   const [remaining] = await dbc.select({ id: invoicePayments.id }).from(invoicePayments)
     .where(eq(invoicePayments.invoiceId, invoiceId)).limit(1);
   if (remaining) return false;
+  const mappings = await dbc.select({
+    status: invoiceStripePayments.status, amount: invoiceStripePayments.amount, source: invoiceStripePayments.source,
+    paymentReceivedAt: invoiceStripePayments.paymentReceivedAt, paymentCapturedAt: invoiceStripePayments.paymentCapturedAt,
+  }).from(invoiceStripePayments).where(eq(invoiceStripePayments.invoiceId, invoiceId));
+  if (mappings.some((m) => m.status === 'disputed' || m.status === 'partially_disputed')) return false;
+  const refundedPrincipalCents = mappings
+    // Only captures that were applied to the invoice: an autopay charge refunded
+    // before it was ever applied (no received/captured stamp) never paid it.
+    .filter((m) => m.status === 'refunded'
+      && (m.paymentReceivedAt !== null || m.paymentCapturedAt !== null || m.source === 'checkout'))
+    .reduce((sum, m) => sum + toCents(m.amount), 0);
+  if (refundedPrincipalCents < toCents(inv.total) || toCents(inv.total) <= 0) return false;
   await dbc.update(invoices).set({
     status: 'refunded', amountPaid: '0.00', balance: '0.00', paidAt: null, updatedAt: new Date(),
   }).where(eq(invoices.id, invoiceId));
