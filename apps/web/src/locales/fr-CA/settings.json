@@ -2916,6 +2916,8 @@
       "label": "Inactif",
       "hint": "Aucune référence à l’échelle du partenaire n’existe encore pour ce type. Un agent propre à l’organisation ne fait que remplacer une référence : il n’a donc aucun effet tant qu’aucune n’est créée."
     },
+    "ungrantedOperationsBadge_one": "{{count}} opération non accordée à examiner",
+    "ungrantedOperationsBadge_other": "{{count}} opérations non accordées à examiner",
     "lastRun": {
       "never": "Jamais exécuté",
       "at": "Dernière exécution {{at}}"
@@ -5170,6 +5172,12 @@
       "capabilityCount_other": "{{count}} capacités",
       "allowlistCapRefused_one": "Cela ajouterait {{count}} autorisation d'outil, et cet agent n'a de place que pour {{left}} de plus. Un agent peut avoir au plus {{max}} autorisations d'outils. Décochez d'abord les capacités dont il n'a pas besoin.",
       "allowlistCapRefused_other": "Cela ajouterait {{count}} autorisations d'outils, et cet agent n'a de place que pour {{left}} de plus. Un agent peut avoir au plus {{max}} autorisations d'outils. Décochez d'abord les capacités dont il n'a pas besoin.",
+      "ungrantedOperations_one": "{{count}} opération non accordée à examiner",
+      "ungrantedOperations_other": "{{count}} opérations non accordées à examiner",
+      "ungrantedOperationsReview": "Examiner",
+      "ungrantedOperationsHint": "Cette capacité a été choisie en entier, mais cet agent n’a pas ces opérations. Cochez celles qu’il doit avoir, puis enregistrez. « Ne plus suivre » retire cette mention et n’accorde rien.",
+      "ungrantedOperationTag": "Non accordée",
+      "ungrantedOperationsStopTracking": "Ne plus suivre",
       "highImpactConfirm": {
         "title": "Accorder les opérations de {{capability}}?",
         "message_one": "{{capability}} est une capacité à impact élevé. Cela ajoute {{count}} opération que cet agent peut utiliser.",

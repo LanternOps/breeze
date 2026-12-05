@@ -2916,6 +2916,8 @@
       "label": "Inattivo",
       "hint": "Per questo tipo non esiste ancora una configurazione di base a livello di partner. Un agente esclusivo dell’organizzazione si limita a sovrascrivere una configurazione di base, quindi non ha alcun effetto finché non ne viene creata una."
     },
+    "ungrantedOperationsBadge_one": "{{count}} operazione non concessa da rivedere",
+    "ungrantedOperationsBadge_other": "{{count}} operazioni non concesse da rivedere",
     "lastRun": {
       "never": "Mai eseguito",
       "at": "Ultima esecuzione {{at}}"
@@ -5170,6 +5172,12 @@
       "capabilityCount_other": "{{count}} capacità",
       "allowlistCapRefused_one": "Verrebbe aggiunta {{count}} autorizzazione per strumenti, ma questo agente ha spazio solo per altre {{left}}. Un agente può avere al massimo {{max}} autorizzazioni per strumenti. Deseleziona prima le capacità che non gli servono.",
       "allowlistCapRefused_other": "Verrebbero aggiunte {{count}} autorizzazioni per strumenti, ma questo agente ha spazio solo per altre {{left}}. Un agente può avere al massimo {{max}} autorizzazioni per strumenti. Deseleziona prima le capacità che non gli servono.",
+      "ungrantedOperations_one": "{{count}} operazione non concessa da rivedere",
+      "ungrantedOperations_other": "{{count}} operazioni non concesse da rivedere",
+      "ungrantedOperationsReview": "Rivedi",
+      "ungrantedOperationsHint": "Questa capacità è stata scelta per intero, ma questo agente non ha queste operazioni. Seleziona quelle che deve avere, poi salva. «Smetti di monitorare» rimuove questo avviso e non concede nulla.",
+      "ungrantedOperationTag": "Non concessa",
+      "ungrantedOperationsStopTracking": "Smetti di monitorare",
       "highImpactConfirm": {
         "title": "Concedere le operazioni di {{capability}}?",
         "message_one": "{{capability}} è una capacità a impatto elevato. Così si aggiunge {{count}} operazione che questo agente può usare.",

@@ -2916,6 +2916,8 @@
       "label": "Inactivo",
       "hint": "Aún no existe una línea base de todo el partner para este tipo. Un agente exclusivo de la organización solo anula una línea base, por lo que no tiene efecto hasta que se cree una."
     },
+    "ungrantedOperationsBadge_one": "{{count}} operación no concedida para revisar",
+    "ungrantedOperationsBadge_other": "{{count}} operaciones no concedidas para revisar",
     "lastRun": {
       "never": "Nunca se ejecutó",
       "at": "Última ejecución {{at}}"
@@ -5170,6 +5172,12 @@
       "capabilityCount_other": "{{count}} capacidades",
       "allowlistCapRefused_one": "Esto agregaría {{count}} permiso de herramienta, y a este agente solo le quedan {{left}} lugares. Un agente puede tener como máximo {{max}} permisos de herramientas. Primero desmarca las capacidades que no necesita.",
       "allowlistCapRefused_other": "Esto agregaría {{count}} permisos de herramientas, y a este agente solo le quedan {{left}} lugares. Un agente puede tener como máximo {{max}} permisos de herramientas. Primero desmarca las capacidades que no necesita.",
+      "ungrantedOperations_one": "{{count}} operación no concedida para revisar",
+      "ungrantedOperations_other": "{{count}} operaciones no concedidas para revisar",
+      "ungrantedOperationsReview": "Revisar",
+      "ungrantedOperationsHint": "Esta capacidad se eligió completa, pero este agente no tiene estas operaciones. Marca las que debe tener y luego guarda. «Dejar de seguir» quita este aviso y no concede nada.",
+      "ungrantedOperationTag": "No concedida",
+      "ungrantedOperationsStopTracking": "Dejar de seguir",
       "highImpactConfirm": {
         "title": "¿Conceder operaciones de {{capability}}?",
         "message_one": "{{capability}} es una capacidad de alto impacto. Esto agrega {{count}} operación que este agente puede usar.",

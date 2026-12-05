@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AgentCeilingDto, type AgentToolCatalogDto, type AiAgentKind } from '@breeze/shared';
 import CapabilityPicker from './CapabilityPicker';
 import { buildCapFixtureCatalog, CAP_FIXTURE_OPS_PER_CAPABILITY, capFixtureKeys, capFixtureOpKey } from './allowlistCap.fixtures';
+import type { AgentCeilingState } from './useAgentToolCatalog';
 
 // Same fixture as capabilityModel.test.ts (Task 7) — kept identical so both
 // suites exercise the same catalog shape.
@@ -851,5 +852,318 @@ describe('CapabilityPicker — high-impact confirmation against the current sele
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0]![0]).toEqual(expected);
     expect([...expected].sort()).toEqual([...held].sort());
+  });
+});
+
+// #13236 W2 (T2.10) — the review row: a capability the operator chose in full
+// that has in-ceiling operations the agent does not hold says so, and only
+// once the ceiling question is settled. Fixture: `services_startup` has two
+// mutating operations (restart, stop); `scripts_commands` has one (run_script)
+// and sits collapsed under "More capabilities" for a triage agent.
+describe('CapabilityPicker — ungranted operations review row (#13236 W2, T2.10)', () => {
+  const ceilingOf = (toolAllowlist: string[]): AgentCeilingDto => ({ toolAllowlist, supervisedActionKeys: [], scriptIds: [] });
+  const row = (capId: string) => screen.queryByTestId(`capability-ungranted-ops-${capId}`);
+
+  function renderReview(props: {
+    entries: string[];
+    chosen: string[];
+    ceiling?: AgentCeilingDto | null;
+    ceilingState: AgentCeilingState;
+  }) {
+    const onChange = vi.fn();
+    const onChosenChange = vi.fn();
+    const element = (entries: string[]) => (
+      <CapabilityPicker
+        catalog={catalog}
+        ceiling={props.ceiling ?? null}
+        ceilingState={props.ceilingState}
+        kind="triage"
+        mode="shadow"
+        entries={entries}
+        onChange={onChange}
+        chosenCapabilities={props.chosen}
+        onChosenChange={onChosenChange}
+      />
+    );
+    const utils = render(element(props.entries));
+    return { ...utils, onChange, onChosenChange, rerenderWith: (entries: string[]) => utils.rerender(element(entries)) };
+  }
+
+  it('partner draft: a chosen capability missing one operation reads exactly "1 ungranted operation to review" and offers Review', () => {
+    renderReview({ entries: ['manage_services:restart'], chosen: ['services_startup'], ceilingState: 'not_applicable' });
+
+    expect(row('services_startup')?.textContent).toBe('1 ungranted operation to review');
+    const capRow = within(screen.getByTestId('capability-row-services_startup'));
+    expect(capRow.getByTestId('capability-ungranted-ops-review-services_startup').textContent).toBe('Review');
+    expect(capRow.getByTestId('capability-ungranted-ops-stop-services_startup').textContent).toBe('Stop tracking');
+  });
+
+  it('pluralises the count', () => {
+    renderReview({ entries: [], chosen: ['services_startup'], ceilingState: 'not_applicable' });
+    expect(row('services_startup')?.textContent).toBe('2 ungranted operations to review');
+  });
+
+  it('Review expands a collapsed capability and marks the ungranted operation; ticking it is an ordinary edit and the row goes', () => {
+    const { onChange, onChosenChange, rerenderWith } = renderReview({
+      entries: [],
+      chosen: ['scripts_commands'],
+      ceilingState: 'not_applicable',
+    });
+    expect(row('scripts_commands')?.textContent).toBe('1 ungranted operation to review');
+    // Collapsed (not in the triage preset): its operations are not rendered yet.
+    expect(screen.queryByTestId('operation-row-run_script')).toBeNull();
+    expect(screen.queryByTestId('capability-ungranted-op-run_script')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('capability-ungranted-ops-review-scripts_commands'));
+
+    const opRow = screen.getByTestId('operation-row-run_script');
+    expect(within(opRow).getByTestId('capability-ungranted-op-run_script').textContent).toBe('Not granted');
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('operation-checkbox-run_script'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith(['run_script']);
+    // Already chosen, and the commit made it "all": the live set keeps it.
+    expect(onChosenChange).not.toHaveBeenCalled();
+
+    rerenderWith(['run_script']);
+    expect(row('scripts_commands')).toBeNull();
+    expect(screen.queryByTestId('capability-ungranted-op-run_script')).toBeNull();
+  });
+
+  it('marks the ungranted operation with an id-safe test id, and only that one', () => {
+    renderReview({ entries: ['manage_services:restart'], chosen: ['services_startup'], ceilingState: 'not_applicable' });
+    expect(screen.queryByTestId('capability-ungranted-op-manage_services-stop')).toBeNull();
+    fireEvent.click(screen.getByTestId('capability-ungranted-ops-review-services_startup'));
+    expect(screen.getByTestId('capability-ungranted-op-manage_services-stop').textContent).toBe('Not granted');
+    expect(screen.queryByTestId('capability-ungranted-op-manage_services-restart')).toBeNull();
+  });
+
+  it('no row for a capability that is not chosen', () => {
+    renderReview({ entries: ['manage_services:restart'], chosen: [], ceilingState: 'not_applicable' });
+    expect(row('services_startup')).toBeNull();
+  });
+
+  it('organization draft, resolved: no row when the ceiling lacks the missing operation, a row when it holds it', () => {
+    const lacks = renderReview({
+      entries: ['manage_services:restart'],
+      chosen: ['services_startup'],
+      ceiling: ceilingOf(['manage_services:restart', 'run_script']),
+      ceilingState: 'resolved',
+    });
+    expect(row('services_startup')).toBeNull();
+    lacks.unmount();
+
+    renderReview({
+      entries: ['manage_services:restart'],
+      chosen: ['services_startup'],
+      ceiling: ceilingOf(['manage_services', 'run_script']),
+      ceilingState: 'resolved',
+    });
+    expect(row('services_startup')?.textContent).toBe('1 ungranted operation to review');
+  });
+
+  it.each(['loading', 'failed'] as const)('organization draft, %s: no row, whatever the ceiling holds', (ceilingState) => {
+    const holds = renderReview({
+      entries: ['manage_services:restart'],
+      chosen: ['services_startup'],
+      ceiling: ceilingOf(['manage_services', 'run_script']),
+      ceilingState,
+    });
+    expect(row('services_startup')).toBeNull();
+    holds.unmount();
+    renderReview({ entries: ['manage_services:restart'], chosen: ['services_startup'], ceiling: null, ceilingState });
+    expect(row('services_startup')).toBeNull();
+  });
+
+  it('organization draft, resolved with no baseline (ceiling null, the row is inert): no row', () => {
+    renderReview({ entries: ['manage_services:restart'], chosen: ['services_startup'], ceiling: null, ceilingState: 'resolved' });
+    expect(row('services_startup')).toBeNull();
+  });
+});
+
+// #13236 W2 (T2.11) — the live chosen set. After a commit that goes through,
+// each capability the commit touched is judged again over the whole capability
+// (no search filter, in-ceiling, flows excluded): made "all" → added; an
+// operation or the header unticked → removed. Anything else leaves it alone.
+describe('CapabilityPicker — the live chosen set (#13236 W2, T2.11)', () => {
+  /** Controlled like the real forms: both callbacks are fed back. */
+  function ChosenHarness({
+    initialEntries,
+    initialChosen,
+    onChange,
+    onChosenChange,
+    catalog: harnessCatalog = catalog,
+  }: {
+    initialEntries: string[];
+    initialChosen: string[];
+    onChange: (entries: string[]) => void;
+    onChosenChange: (next: string[]) => void;
+    catalog?: AgentToolCatalogDto;
+  }) {
+    const [entries, setEntries] = useState(initialEntries);
+    const [chosen, setChosen] = useState(initialChosen);
+    return (
+      <CapabilityPicker
+        catalog={harnessCatalog}
+        ceiling={null}
+        ceilingState="not_applicable"
+        kind="triage"
+        mode="shadow"
+        entries={entries}
+        onChange={(next) => {
+          onChange(next);
+          setEntries(next);
+        }}
+        chosenCapabilities={chosen}
+        onChosenChange={(next) => {
+          onChosenChange(next);
+          setChosen(next);
+        }}
+      />
+    );
+  }
+
+  function renderChosen(initialEntries: string[], initialChosen: string[], harnessCatalog?: AgentToolCatalogDto) {
+    const onChange = vi.fn();
+    const onChosenChange = vi.fn();
+    render(
+      <ChosenHarness
+        initialEntries={initialEntries}
+        initialChosen={initialChosen}
+        onChange={onChange}
+        onChosenChange={onChosenChange}
+        catalog={harnessCatalog}
+      />,
+    );
+    return { onChange, onChosenChange };
+  }
+
+  it('ticking a header to "all" with no search adds the id', () => {
+    const { onChange, onChosenChange } = renderChosen([], ['scripts_commands']);
+    fireEvent.click(screen.getByTestId('capability-checkbox-services_startup'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChosenChange).toHaveBeenCalledTimes(1);
+    expect(onChosenChange).toHaveBeenLastCalledWith(['scripts_commands', 'services_startup']);
+  });
+
+  it('under a search, a header tick that leaves the whole capability short of "all" does not add it', () => {
+    const { onChange, onChosenChange } = renderChosen([], []);
+    fireEvent.change(screen.getByTestId('capability-picker-search'), { target: { value: 'restart' } });
+    fireEvent.click(screen.getByTestId('capability-checkbox-services_startup'));
+    expect(onChange).toHaveBeenLastCalledWith(['manage_services:restart']);
+    expect(onChosenChange).not.toHaveBeenCalled();
+  });
+
+  it('under a search, a header tick that completes the whole capability adds it', () => {
+    const { onChange, onChosenChange } = renderChosen(['manage_services:stop'], []);
+    fireEvent.change(screen.getByTestId('capability-picker-search'), { target: { value: 'restart' } });
+    fireEvent.click(screen.getByTestId('capability-checkbox-services_startup'));
+    expect(onChange).toHaveBeenLastCalledWith(['manage_services:restart', 'manage_services:stop']);
+    expect(onChosenChange).toHaveBeenCalledTimes(1);
+    expect(onChosenChange).toHaveBeenLastCalledWith(['services_startup']);
+  });
+
+  it('a commit the payload bound refuses changes nothing', () => {
+    const fourFull = [...capFixtureKeys('cap_a'), ...capFixtureKeys('cap_b'), ...capFixtureKeys('cap_c'), ...capFixtureKeys('cap_d')];
+    expect(fourFull).toHaveLength(AI_AGENT_TOOL_ALLOWLIST_MAX);
+    const { onChange, onChosenChange } = renderChosen(fourFull, ['cap_a'], buildCapFixtureCatalog());
+    fireEvent.click(screen.getByTestId('capability-checkbox-cap_e'));
+    expect(screen.getByTestId('capability-picker-allowlist-refused')).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onChosenChange).not.toHaveBeenCalled();
+  });
+
+  it('a Recommended click that completes a capability adds it', () => {
+    const { onChange, onChosenChange } = renderChosen(['manage_services:stop'], []);
+    fireEvent.click(screen.getByTestId('capability-picker-recommended-apply'));
+    expect(onChange).toHaveBeenLastCalledWith(['manage_services:restart', 'manage_services:stop']);
+    expect(onChosenChange).toHaveBeenCalledTimes(1);
+    expect(onChosenChange).toHaveBeenLastCalledWith(['services_startup']);
+  });
+
+  it('a Recommended click that does not complete a capability does not add it', () => {
+    const { onChange, onChosenChange } = renderChosen([], []);
+    fireEvent.click(screen.getByTestId('capability-picker-recommended-apply'));
+    expect(onChange).toHaveBeenLastCalledWith(['manage_services:restart']);
+    expect(onChosenChange).not.toHaveBeenCalled();
+  });
+
+  it('ticking the last missing operation individually adds it', () => {
+    const { onChosenChange } = renderChosen(['manage_services:restart'], []);
+    fireEvent.click(screen.getByTestId('operation-checkbox-manage_services:stop'));
+    expect(onChosenChange).toHaveBeenCalledTimes(1);
+    expect(onChosenChange).toHaveBeenLastCalledWith(['services_startup']);
+  });
+
+  it('ticking one of several missing operations of a chosen capability keeps it chosen', () => {
+    const { onChange, onChosenChange } = renderChosen([], ['services_startup']);
+    fireEvent.click(screen.getByTestId('operation-checkbox-manage_services:stop'));
+    expect(onChange).toHaveBeenLastCalledWith(['manage_services:stop']);
+    expect(onChosenChange).not.toHaveBeenCalled();
+  });
+
+  it('unticking an operation of a chosen capability removes it', () => {
+    const { onChosenChange } = renderChosen(['manage_services:restart', 'manage_services:stop'], ['scripts_commands', 'services_startup']);
+    fireEvent.click(screen.getByTestId('operation-checkbox-manage_services:stop'));
+    expect(onChosenChange).toHaveBeenCalledTimes(1);
+    expect(onChosenChange).toHaveBeenLastCalledWith(['scripts_commands']);
+  });
+
+  it('unticking the header of a chosen capability removes it', () => {
+    const { onChange, onChosenChange } = renderChosen(['manage_services:restart', 'manage_services:stop'], ['services_startup']);
+    fireEvent.click(screen.getByTestId('capability-checkbox-services_startup'));
+    expect(onChange).toHaveBeenLastCalledWith([]);
+    expect(onChosenChange).toHaveBeenCalledTimes(1);
+    expect(onChosenChange).toHaveBeenLastCalledWith([]);
+  });
+
+  it('a high-impact header adds the id after Confirm, never on Cancel', () => {
+    const highCatalog: AgentToolCatalogDto = {
+      ...catalog,
+      capabilities: catalog.capabilities.map((c) => (c.id === 'services_startup' ? { ...c, tone: 'high' as const } : c)),
+    };
+    const { onChange, onChosenChange } = renderChosen([], [], highCatalog);
+
+    fireEvent.click(screen.getByTestId('capability-checkbox-services_startup'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onChosenChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('capability-checkbox-services_startup'));
+    expect(onChosenChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('capability-high-impact-confirm-grant'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChosenChange).toHaveBeenCalledTimes(1);
+    expect(onChosenChange).toHaveBeenLastCalledWith(['services_startup']);
+  });
+
+  it('a flow entry ticked in a capability does not change the chosen set', () => {
+    const withFlow: AgentToolCatalogDto = {
+      ...catalog,
+      tools: [
+        ...catalog.tools,
+        {
+          name: 'flow__x',
+          capability: 'services_startup',
+          tier: 3,
+          readOnly: false,
+          operations: [{ key: 'flow__x', action: null, tier: 3, readOnly: false, policyDecidable: false, actEligible: false, actRequiresAuthorizedScripts: false }],
+        },
+      ],
+    };
+    const { onChange, onChosenChange } = renderChosen(['manage_services:restart', 'manage_services:stop'], [], withFlow);
+    fireEvent.click(screen.getByTestId('operation-checkbox-flow__x'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChosenChange).not.toHaveBeenCalled();
+  });
+
+  it('Stop tracking on the review row removes the id and does not touch the grant', () => {
+    const { onChange, onChosenChange } = renderChosen(['manage_services:restart'], ['scripts_commands', 'services_startup']);
+    fireEvent.click(screen.getByTestId('capability-ungranted-ops-stop-services_startup'));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onChosenChange).toHaveBeenCalledTimes(1);
+    expect(onChosenChange).toHaveBeenLastCalledWith(['scripts_commands']);
+    expect(screen.queryByTestId('capability-ungranted-ops-services_startup')).toBeNull();
   });
 });
