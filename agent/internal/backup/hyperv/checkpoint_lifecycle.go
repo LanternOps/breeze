@@ -145,7 +145,7 @@ $vm = Get-VM -Id $vmId
 func lifecycleScript(vmID string, lines ...string) string {
 	var sb strings.Builder
 	sb.WriteString(psLifecycleHeader)
-	fmt.Fprintf(&sb, "$vmId = '%s'\n", strings.ToLower(vmID))
+	fmt.Fprintf(&sb, "$vmId = %s\n", psQuote(strings.ToLower(vmID)))
 	for _, l := range lines {
 		sb.WriteString(l)
 	}
@@ -552,7 +552,7 @@ func buildCaptureCheckpointScript(vmID, checkpointID string) (string, error) {
 		return "", err
 	}
 	return lifecycleScript(vmID,
-		fmt.Sprintf("$cpId = '%s'\n", strings.ToLower(checkpointID)),
+		fmt.Sprintf("$cpId = %s\n", psQuote(strings.ToLower(checkpointID))),
 		psCaptureCheckpointBody,
 	), nil
 }
@@ -705,7 +705,7 @@ func buildDeleteBackupCheckpointScript(vmID, checkpointID string) (string, error
 		return "", err
 	}
 	return lifecycleScript(vmID,
-		fmt.Sprintf("$cpId = '%s'\n", strings.ToLower(checkpointID)),
+		fmt.Sprintf("$cpId = %s\n", psQuote(strings.ToLower(checkpointID))),
 		psVMOrReport("deleted = $false; absent = $true; vmFound = $false"),
 		`if (@(Get-VMSnapshot -VM $vm | Where-Object { $_.Id.Guid -eq $cpId }).Count -eq 0) { [pscustomobject]@{ deleted = $false; absent = $true; vmFound = $true } | ConvertTo-Json -Compress; return }
 $cp = @(Get-VMSnapshot -Id $cpId)
@@ -815,7 +815,7 @@ func buildRestoreCheckpointTypeScript(vmID, checkpointType string) (string, erro
 		return "", fmt.Errorf("invalid checkpoint type %q to restore", checkpointType)
 	}
 	return lifecycleScript(vmID,
-		fmt.Sprintf("$want = '%s'\n", checkpointType),
+		fmt.Sprintf("$want = %s\n", psQuote(checkpointType)),
 		psVMOrReport("vmFound = $false; changed = $false; previous = $null"),
 		`$current = [string]$vm.CheckpointType
 $changed = $false
