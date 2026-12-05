@@ -4514,6 +4514,30 @@ describe('execution-plane env (W01): BREEZE_REGION / BREEZE_AI_WORKSPACE_ENABLED
       expect(() => validateConfig()).not.toThrow();
     });
   });
+
+  describe('tunnel origin separation with a desktop app origin in CORS_ALLOWED_ORIGINS', () => {
+    const tunnelProdEnv = {
+      ...validEnv,
+      NODE_ENV: 'production',
+      TRUST_PROXY_HEADERS: 'true',
+      EVENT_PERMISSION_EPOCH_MODE: 'enforce',
+      PUBLIC_APP_URL: 'https://app.example.com',
+      TUNNEL_ORIGIN_TEMPLATE: 'https://{id}.tunnel.example.net',
+      TUNNEL_FRAME_ANCESTOR: 'https://app.example.com',
+    };
+
+    it('boots in production with tauri://localhost in CORS_ALLOWED_ORIGINS', () => {
+      withEnv({ ...tunnelProdEnv, CORS_ALLOWED_ORIGINS: 'https://app.example.com,tauri://localhost' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+
+    it('still refuses boot in production with http://localhost in CORS_ALLOWED_ORIGINS', () => {
+      withEnv({ ...tunnelProdEnv, CORS_ALLOWED_ORIGINS: 'https://app.example.com,http://localhost:4321' }, () => {
+        expect(() => validateConfig()).toThrow(/cannot verify separation from CORS_ALLOWED_ORIGINS entry "http:\/\/localhost:4321"/);
+      });
+    });
+  });
 });
 
 // #7640: compose maps these as `${VAR:-}`, so the key is always injected, as ''
