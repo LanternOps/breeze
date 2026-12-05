@@ -52,6 +52,8 @@ const WRITERS: Record<string, Classification> = {
   'services/aiOperator/planApproval.ts': { kind: 'wakes' },
   'services/scriptProposals/intentLink.ts': { kind: 'wakes' },
   'services/flows/versions.ts': { kind: 'wakes' },
+  // W07 (#4176): withdrawing an AI reply card publishes intent_cancelled.
+  'services/ticketReply/cancelOfferedReply.ts': { kind: 'wakes' },
   'services/aiAgentSdk.ts': { kind: 'wakes' },
   'services/flows/intentClaimStore.ts': { kind: 'delegated', publishedBy: 'services/flows/intentClaim.ts' },
   'services/actionIntents/policyDecide.ts': {

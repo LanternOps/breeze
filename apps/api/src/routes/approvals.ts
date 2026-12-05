@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { ticketReplyApprovalDetail } from '../services/ticketReply/approvalDetail';
 import { reportSuspiciousMcpOrigin } from '../services/mcpIntentCreation';
 import { z } from 'zod';
 import { zValidator } from '../lib/validation';
@@ -72,6 +73,7 @@ import {
   loadHomogeneousBatch,
 } from '../services/approvals/batchDecide';
 import {
+  TICKET_REPLY_INTENT_ACTION,
   WISP_UNATTENDED_AUTHORIZED,
   acknowledgedPatternsSchema,
   assertionProofSchema,
@@ -483,10 +485,11 @@ async function resolveRowLiveAuthorization(
   approvalScope: ActionIntentApprovalScope | null;
   attribution: IntentAttribution;
   targetRef: IntentTargetRef | null;
+  actionName: string | null;
 }> {
   if (!row.intentId) {
     const authorized = await (await makeIntentlessRowAuthorizer(userId, [row]))(row);
-    return { authorized, approvalScope: null, attribution: null, targetRef: null };
+    return { authorized, approvalScope: null, attribution: null, targetRef: null, actionName: null };
   }
   const intentId = row.intentId;
   const intent = await runOutsideDbContext(() =>
@@ -509,6 +512,7 @@ async function resolveRowLiveAuthorization(
     approvalScope: intent?.approvalScope ?? null,
     attribution: toIntentAttribution(intent),
     targetRef: toIntentTargetRef(intent),
+    actionName: intent?.actionName ?? null,
   };
 }
 
@@ -1111,6 +1115,29 @@ approvalRoutes.get('/:id', async (c) => {
       live.targetRef?.orgId ?? null,
     ),
   });
+});
+
+// W07 (#4176): the exact text of an AI reply card, for the approver to read
+// before deciding. Same ownership + live-authorization rule as GET /:id; a row
+// the caller cannot see, or one that is not a ticket reply, is an
+// indistinguishable 404.
+approvalRoutes.get('/:id/ticket-reply', async (c) => {
+  const userId = c.get('auth').user.id;
+  const id = c.req.param('id');
+  if (!id) return c.json({ error: 'Bad request' }, 400);
+  const [row] = await db
+    .select()
+    .from(approvalRequests)
+    .where(and(eq(approvalRequests.id, id), eq(approvalRequests.userId, userId)));
+  if (!row || !row.intentId) return c.json({ error: 'Not found' }, 404);
+
+  const live = await resolveRowLiveAuthorization(row, userId);
+  if (!live.authorized || live.actionName !== TICKET_REPLY_INTENT_ACTION) {
+    return c.json({ error: 'Not found' }, 404);
+  }
+  const orgId = live.targetRef?.orgId;
+  if (!orgId) return c.json({ error: 'Not found' }, 404);
+  return c.json({ data: await ticketReplyApprovalDetail(row.intentId, orgId) });
 });
 
 // Phase 2: issue a short-lived (120s) WebAuthn assertion challenge bound to

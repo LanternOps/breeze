@@ -534,6 +534,20 @@ describe('processInboundEmail', () => {
     expect(state.inserts.filter((i) => i.table === 'ticket_comments')).toHaveLength(0);
   });
 
+  // W07 (#4176): an AI reply is refused for automatic mail, so intake keeps the
+  // normalized loop signals on BOTH insert sites (logInbound and the durable
+  // failed row). A row without them reads as unknown, never as a pass.
+  it('loop facts round-trip through logInbound', async () => {
+    resolveMock.mockResolvedValue('p-1');
+    state.selectRows['ticket_email_inbound'] = [];
+    await processInboundEmail(email({ autoSubmitted: 'auto-replied', xLoop: 'gw', precedence: 'bulk', returnPath: '<>' }));
+    const rows = inboundOf();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.loopHeaders).toEqual(expect.objectContaining({
+      v: 1, autoSubmitted: 'auto-replied', xLoop: 'gw', precedence: 'bulk', returnPath: '<>', outboundMarker: null, from: 'jane@customer.com', truncated: false,
+    }));
+  });
+
   it('appends a public comment + reopens a resolved ticket on a threaded reply', async () => {
     resolveMock.mockResolvedValue('p-1');
     state.selectRows['ticket_email_inbound'] = []; // no dup
@@ -1137,6 +1151,8 @@ describe('processInboundEmail', () => {
     expect(failedRows[0]!.parseStatus).toBe('failed');
     expect(failedRows[0]!.partnerId).toBe('p-1');
     expect(String(failedRows[0]!.error)).toContain('deadlock');
+    // W07 (#4176): the durable failed row keeps the loop facts too.
+    expect(failedRows[0]!.loopHeaders).toEqual(expect.objectContaining({ v: 1, from: 'jane@customer.com', autoSubmitted: null }));
 
     // (b) captureException was called with the error.
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);

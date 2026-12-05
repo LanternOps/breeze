@@ -3084,6 +3084,10 @@
       "ticketAutonomousWritesHint": "Org override only — autonomous ticket writes require act mode and this org-level opt-in",
       "ticketWorkRuns": "Diagnose ticket devices",
       "ticketWorkRunsHint": "Org override only. When a ticket's device is confirmed, the helpdesk agent reads that device and adds a private findings note. It changes nothing without an approval.",
+      "ticketReplyMode": "Customer replies",
+      "ticketReplyModeDraft": "Draft for a technician to send",
+      "ticketReplyModeReview": "Send as the AI assistant after a technician approves",
+      "ticketReplyModeHint": "Org only. A technician approves every reply. The customer is told an AI assistant wrote it.",
       "alertCategories": "Alert categories",
       "alertCategoriesHint": "Only alerts whose template category is listed here wake this agent. Leave empty for any category. Patch alerts carry \"patching\".",
       "alertCategoriesPlaceholder": "e.g. patching, monitor",
@@ -5222,7 +5226,8 @@
         "patch": "Runs on a schedule, or when triggered manually, to review missing patches.",
         "helpdesk": "Runs when a ticket is created, gets its first reply, or is marked resolved.",
         "maintenanceWindows": "Waits out maintenance windows.",
-        "ticketWrites": "Writes ticket updates without waiting for a technician."
+        "ticketWrites": "Writes ticket updates without waiting for a technician.",
+        "ticketReplyReview": "Customer replies are sent as the AI assistant after a technician approves"
       },
       "canRead": "Device, alert and fleet data for {{scope}}: inventory, metrics, logs, patches, backups, tickets and audit history ({{count}} read-only tools, always on).",
       "mayProposeNone": "This agent does not propose any operations yet.",
@@ -9308,6 +9313,21 @@
       "tenantNotProven": "Prove this organization's Microsoft tenant before you create a provisioning token.",
       "limit": "This organization already has two active provisioning tokens. Revoke one first.",
       "notFound": "That provisioning token no longer exists."
+    }
+  },
+  "ticketing": {
+    "aiReplyDisclosure": {
+      "title": "AI reply disclosure",
+      "description": "Every reply sent as the AI assistant ends with this line. The prefix is fixed so customers always know an AI assistant wrote it.",
+      "label": "Disclosure sentence",
+      "placeholder": "Your company uses an AI assistant to answer routine requests. Reply to this message to reach our team.",
+      "orgNote": "Applies to every organization",
+      "save": "Save",
+      "lockedPrefix": "AI assistant ·",
+      "invalid": "Enter one plain sentence of 20 to 250 characters, with no links or {{ }} placeholders.",
+      "saved": "Disclosure saved",
+      "saveError": "Failed to save the disclosure",
+      "loadFailed": "Failed to load the disclosure"
     }
   }
 }

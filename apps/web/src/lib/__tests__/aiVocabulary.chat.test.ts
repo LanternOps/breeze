@@ -17,6 +17,26 @@ const ALLOW = new Set<string>([
   'ai:aiForOfficePage.description',
   'ai:policyEditor.assistant',
   'ai:policyEditor.whoCanUse',
+  // Customer-facing disclosure: the required wording says "AI assistant" on purpose.
+  'settings:aiAgentsPage.fields.ticketReplyModeReview',
+  'settings:aiAgentsPage.fields.ticketReplyModeHint',
+  'settings:aiAgentsPage.summary.runsWhen.ticketReplyReview',
+  'settings:ticketing.aiReplyDisclosure.description',
+  'settings:ticketing.aiReplyDisclosure.placeholder',
+  'settings:ticketing.aiReplyDisclosure.lockedPrefix',
+  // Staff-feed badge on a reviewed AI reply: the same required disclosure wording.
+  'tickets:ticketFeed.aiReplyBadge',
+  // Reviewed-reply card: the buttons, hints and hold sentences name the sender
+  // exactly as the customer sees it ("the AI assistant").
+  'tickets:ticketWorkbench.aiDraft.sendAsAi',
+  'tickets:ticketWorkbench.aiDraft.reviewHint',
+  'tickets:ticketWorkbench.aiDraft.heldTitle',
+  'tickets:ticketWorkbench.aiDraft.stepUpNeedsDevice',
+  'tickets:ticketWorkbench.aiDraft.hold.reply_class_not_allowed',
+  'tickets:ticketWorkbench.aiDraft.hold.reply_consecutive_limit',
+  'tickets:ticketWorkbench.aiDraft.hold.reply_daily_cap',
+  'tickets:ticketWorkbench.aiDraft.hold.reply_mode_inactive',
+  'tickets:ticketWorkbench.aiDraft.hold.reply_channel_unpinned',
 ]);
 
 describe('AI vocabulary — chat family', () => {

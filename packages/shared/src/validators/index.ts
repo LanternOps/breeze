@@ -1221,6 +1221,7 @@ export * from './ticketConfig';
 export * from './retiredLabourPricing';
 export * from './retiredAiModelFields';
 export * from './partnerTicketingSettings';
+export * from './aiReplyDisclosure';
 export * from './ticketApproval';
 export * from './siteLocation';
 export * from './auditRetention';

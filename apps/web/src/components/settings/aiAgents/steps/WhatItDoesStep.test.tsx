@@ -32,3 +32,18 @@ describe('WhatItDoesStep — ticketWorkRuns', () => {
     expect(screen.queryByTestId('ai-agent-ticket-work-runs')).toBeNull();
   });
 });
+
+describe('WhatItDoesStep — ticketReplyMode', () => {
+  it('patches review when chosen on an org row', () => {
+    const { patch } = setup();
+    expect(screen.getByTestId('ai-agent-ticket-reply-mode-draft')).toBeChecked();
+    fireEvent.click(screen.getByTestId('ai-agent-ticket-reply-mode-review'));
+    expect(patch).toHaveBeenCalledWith({ ticketReplyMode: 'review' });
+  });
+
+  it('is disabled on a partner-wide row', () => {
+    setup({ ownerScope: 'partner' });
+    expect(screen.getByTestId('ai-agent-ticket-reply-mode-draft')).toBeDisabled();
+    expect(screen.getByTestId('ai-agent-ticket-reply-mode-review')).toBeDisabled();
+  });
+});
