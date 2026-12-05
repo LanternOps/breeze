@@ -30,6 +30,11 @@ API connects to Postgres as unprivileged `breeze_app`. Every tenant-scoped table
 - **Do not add a savepoint where the rollback is the safety.** If a failed write means the action must not stand (an approval mirror, a PAM audit row, a payload erasure, a credential record), the commit failing is what keeps it fail-closed, even when the catch only logs. A savepoint would let the action commit without the write. These sites carry a "Deliberately no savepoint" comment and `caughtQueryKeptFailClosed.integration.test.ts` pins them. Also read a loop before converting its catch: surviving a failed write can turn a batch that re-selects its unfinished rows into an endless one (`c2cSecrets`).
 - **Mocked-Drizzle unit tests cannot see any of this.** Prove a degraded path or a mapped 4xx through the real router on real Postgres: `caughtQueryRequestTransaction.integration.test.ts`, `caughtQueryAgentPaths.integration.test.ts`, `caughtQueryHeldOrNot.integration.test.ts`, `tunnel-allowlist-duplicate-savepoint.integration.test.ts`. `caughtQueryFaults.ts` forces real statement failures for these.
 
+**Tenant context inside a statement.** Policies may evaluate the caller's tenant context once per statement, so a context changed partway through a statement, or a cursor held across a context change, would not be seen by that statement. Two source contracts follow:
+
+- A database function that changes a tenant context setting (`breeze.scope`, `breeze.org_id`, `breeze.accessible_org_ids`, `breeze.accessible_partner_ids`) sets it transaction-locally (`set_config(…, true)`) and restores the saved value before every return. `apps/api/src/db/tenantContextRestore.test.ts` pins the set of such functions (`TENANT_CONTEXT_SETTERS`); add a new one there.
+- API and extension code does not open database cursors. `apps/api/src/db/dbCursorUsage.test.ts` enforces it.
+
 **Intentionally system-scoped:** `device_commands` (agent WS path). Anything else flagged `INTENTIONAL_UNSCOPED` in a plan doc.
 
 **Workflow for a new tenant-scoped table:**
