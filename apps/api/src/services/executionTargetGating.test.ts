@@ -114,7 +114,7 @@ describe('auditRefusedExecutionGroups throttle (#13266)', () => {
   it('writes the first occurrence immediately with unchanged content', () => {
     auditRefusedExecutionGroups('org1', action, refused);
     expect(auditMock).toHaveBeenCalledTimes(1);
-    expect(auditMock.mock.calls[0][1]).toMatchObject({
+    expect(auditMock.mock.calls[0]![1]).toMatchObject({
       orgId: 'org1', action, resourceType: 'device_group', resourceId: 'g1',
       result: 'success', actorType: 'system', details: { refusedFields: ['hostname'] },
     });
@@ -145,7 +145,7 @@ describe('auditRefusedExecutionGroups throttle (#13266)', () => {
     auditRefusedExecutionGroups('org1', action, refused);
     auditRefusedExecutionGroups('org1', action, [...refused, { id: 'g2', refusedFields: ['unresolvable'] }]);
     expect(auditMock).toHaveBeenCalledTimes(2);
-    expect(auditMock.mock.calls[1][1].resourceId).toBe('g2');
+    expect(auditMock.mock.calls[1]![1].resourceId).toBe('g2');
   });
 
   it('ignores refused-field order, handles a null org, and no-ops on an empty list', () => {
@@ -153,6 +153,6 @@ describe('auditRefusedExecutionGroups throttle (#13266)', () => {
     auditRefusedExecutionGroups(null, action, [{ id: 'g1', refusedFields: ['b', 'a'] }]);
     auditRefusedExecutionGroups(null, action, []);
     expect(auditMock).toHaveBeenCalledTimes(1);
-    expect(auditMock.mock.calls[0][1].details).toEqual({ refusedFields: ['a', 'b'] });
+    expect(auditMock.mock.calls[0]![1].details).toEqual({ refusedFields: ['a', 'b'] });
   });
 });
