@@ -22,6 +22,7 @@
  * caller can cancel that intent once this commits.
  */
 import type { TicketReplyClass } from '@breeze/shared';
+import { isPgUniqueViolation } from '@breeze/shared/pgErrors';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { ticketDrafts } from '../db/schema/ticketDrafts';
@@ -41,12 +42,6 @@ export interface InsertTicketDraftInput {
 export interface InsertedTicketDraft {
   id: string;
   superseded: { id: string; intentId: string | null } | null;
-}
-
-function isUniqueViolation(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  if ((err as { code?: unknown }).code === '23505') return true;
-  return isUniqueViolation((err as { cause?: unknown }).cause);
 }
 
 async function insertTicketDraftOnce(input: InsertTicketDraftInput): Promise<InsertedTicketDraft> {
@@ -93,7 +88,7 @@ export async function insertTicketDraft(input: InsertTicketDraftInput): Promise<
   try {
     return await insertTicketDraftOnce(input);
   } catch (err) {
-    if (isUniqueViolation(err)) return insertTicketDraftOnce(input);
+    if (isPgUniqueViolation(err)) return insertTicketDraftOnce(input);
     throw err;
   }
 }

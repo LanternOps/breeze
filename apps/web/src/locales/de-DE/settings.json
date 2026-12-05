@@ -9324,7 +9324,7 @@
       "orgNote": "Gilt für jede Organisation",
       "save": "Speichern",
       "lockedPrefix": "KI-Assistent ·",
-      "invalid": "Geben Sie einen einfachen Satz mit 20 bis 250 Zeichen ein, ohne Links oder {{ }}-Platzhalter.",
+      "invalid": "Geben Sie einen einfachen Satz mit 20 bis 250 Zeichen ein, ohne Links oder doppelte geschweifte Klammern.",
       "saved": "Hinweis gespeichert",
       "saveError": "Hinweis konnte nicht gespeichert werden",
       "loadFailed": "Hinweis konnte nicht geladen werden"

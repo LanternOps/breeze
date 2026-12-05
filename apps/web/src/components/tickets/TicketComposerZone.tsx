@@ -173,7 +173,7 @@ export default function TicketComposerZone({
               {sendOutcome?.kind === 'confirming' && <p>{t('ticketWorkbench.aiDraft.stepUpHint')}</p>}
               {sendOutcome?.kind === 'pending' && <p>{t('ticketWorkbench.aiDraft.pendingSent')}</p>}
               {sendOutcome?.kind === 'needs_device' && (
-                <p className="text-warning" data-testid="ticket-ai-draft-reply-step-up-needs-device">{t('ticketWorkbench.aiDraft.stepUpNeedsDevice')}</p>
+                <p className="text-warning-ink" data-testid="ticket-ai-draft-reply-step-up-needs-device">{t('ticketWorkbench.aiDraft.stepUpNeedsDevice')}</p>
               )}
               {heldCode && (
                 <div className="rounded-md border border-warning/40 bg-warning/10 p-1.5 text-foreground" data-testid="ticket-ai-draft-reply-hold">

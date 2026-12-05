@@ -9324,7 +9324,7 @@
       "orgNote": "Her organizasyon için geçerlidir",
       "save": "Kaydet",
       "lockedPrefix": "Yapay zekâ asistanı ·",
-      "invalid": "Bağlantı veya {{ }} yer tutucusu içermeyen, 20 ile 250 karakter arasında tek bir düz cümle girin.",
+      "invalid": "Bağlantı veya çift süslü parantez içermeyen, 20 ile 250 karakter arasında tek bir düz cümle girin.",
       "saved": "Bildirim kaydedildi",
       "saveError": "Bildirim kaydedilemedi",
       "loadFailed": "Bildirim yüklenemedi"

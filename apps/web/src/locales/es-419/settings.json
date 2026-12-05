@@ -9324,7 +9324,7 @@
       "orgNote": "Se aplica a todas las organizaciones",
       "save": "Guardar",
       "lockedPrefix": "Asistente de IA ·",
-      "invalid": "Ingrese una oración simple de 20 a 250 caracteres, sin enlaces ni marcadores {{ }}.",
+      "invalid": "Ingrese una oración simple de 20 a 250 caracteres, sin enlaces ni llaves dobles.",
       "saved": "Aviso guardado",
       "saveError": "No se pudo guardar el aviso",
       "loadFailed": "No se pudo cargar el aviso"

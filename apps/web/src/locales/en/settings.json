@@ -9324,7 +9324,7 @@
       "orgNote": "Applies to every organization",
       "save": "Save",
       "lockedPrefix": "AI assistant ·",
-      "invalid": "Enter one plain sentence of 20 to 250 characters, with no links or {{ }} placeholders.",
+      "invalid": "Enter one plain sentence of 20 to 250 characters, with no links or double curly braces.",
       "saved": "Disclosure saved",
       "saveError": "Failed to save the disclosure",
       "loadFailed": "Failed to load the disclosure"

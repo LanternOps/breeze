@@ -24,6 +24,7 @@
  * `reply_intent_invalid: intent_used`.
  */
 import { TICKET_REPLY_INTENT_ACTION, type TicketReplyClass, type TicketReplyIntentArguments } from '@breeze/shared';
+import { isPgUniqueViolation } from '@breeze/shared/pgErrors';
 import { and, eq } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { actionIntents, type ActionIntent } from '../../db/schema/actionIntents';
@@ -49,12 +50,15 @@ function holdResult(code: string, detail: string): ReleaseOutcome {
 }
 
 /** A unique violation, or the W06 guard's intent_used, however the driver wraps it. */
-export function isConcurrentReplyLoss(err: unknown, depth = 0): boolean {
-  if (!err || typeof err !== 'object' || depth > 5) return false;
-  const e = err as { code?: unknown; message?: unknown; cause?: unknown };
-  if (e.code === '23505') return true;
-  if (typeof e.message === 'string' && e.message.includes('ticket_comments_ai_reply_guard: intent_used')) return true;
-  return isConcurrentReplyLoss(e.cause, depth + 1);
+export function isConcurrentReplyLoss(err: unknown): boolean {
+  if (isPgUniqueViolation(err)) return true;
+  let cur: unknown = err;
+  for (let depth = 0; cur && typeof cur === 'object' && depth <= 5; depth++) {
+    const message = (cur as { message?: unknown }).message;
+    if (typeof message === 'string' && message.includes('ticket_comments_ai_reply_guard: intent_used')) return true;
+    cur = (cur as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 async function auditHold(intent: ActionIntent, runId: string | null, ticketId: string | null, hold: string, replyClass: string | null): Promise<void> {

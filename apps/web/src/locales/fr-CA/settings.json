@@ -9324,7 +9324,7 @@
       "orgNote": "S'applique à toutes les organisations",
       "save": "Enregistrer",
       "lockedPrefix": "Assistant IA ·",
-      "invalid": "Saisissez une phrase simple de 20 à 250 caractères, sans lien ni espace réservé {{ }}.",
+      "invalid": "Saisissez une phrase simple de 20 à 250 caractères, sans lien ni accolades doubles.",
       "saved": "Mention enregistrée",
       "saveError": "Échec de l'enregistrement de la mention",
       "loadFailed": "Échec du chargement de la mention"

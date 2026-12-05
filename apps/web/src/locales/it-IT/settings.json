@@ -9324,7 +9324,7 @@
       "orgNote": "Si applica a ogni organizzazione",
       "save": "Salva",
       "lockedPrefix": "Assistente IA ·",
-      "invalid": "Inserisci una frase semplice di 20-250 caratteri, senza link né segnaposto {{ }}.",
+      "invalid": "Inserisci una frase semplice di 20-250 caratteri, senza link né parentesi graffe doppie.",
       "saved": "Informativa salvata",
       "saveError": "Impossibile salvare l'informativa",
       "loadFailed": "Impossibile caricare l'informativa"
