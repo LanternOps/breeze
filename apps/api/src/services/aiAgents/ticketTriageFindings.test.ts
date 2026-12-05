@@ -72,7 +72,7 @@ vi.mock('./effectivePolicy', () => ({ resolveEffectiveAgentSystem }));
 const readAiKillState = vi.hoisted(() => vi.fn<() => Promise<{ killed: boolean; epoch: number }>>());
 vi.mock('../aiKillState', () => ({ readAiKillState }));
 
-import { persistTicketTriage, type TicketTriagePersistRunInput } from './ticketTriageFindings';
+import { noteContent, persistTicketTriage, type TicketTriagePersistRunInput } from './ticketTriageFindings';
 import { checkGuardrails } from '../aiGuardrails';
 
 const agentAuth = {
@@ -375,5 +375,15 @@ describe('persistTicketTriage', () => {
     expect(createActionIntent).not.toHaveBeenCalled();
     expect(result.skipped.every((s) => s.reason === 'ticket_not_found')).toBe(true);
     expect(result.skipped).toHaveLength(5);
+  });
+});
+
+describe('noteContent diagnosis line (#4176 W04)', () => {
+  const p = { version: 2 as const, summary: 'Printer offline.', notes: ['Queue stuck.'] };
+  it('appends the fixed line after the notes when present, and nothing otherwise', () => {
+    expect(noteContent(p, 'Device diagnosis started on the linked device.')).toBe(
+      'Printer offline.\n\nNotes:\n- Queue stuck.\n\nDevice diagnosis started on the linked device.');
+    expect(noteContent(p, null)).toBe('Printer offline.\n\nNotes:\n- Queue stuck.');
+    expect(noteContent(p)).toBe('Printer offline.\n\nNotes:\n- Queue stuck.');
   });
 });

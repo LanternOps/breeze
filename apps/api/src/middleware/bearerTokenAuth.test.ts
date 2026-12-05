@@ -119,6 +119,7 @@ vi.mock('jose', async () => {
 
 import { errors, importJWK, jwtVerify, type JWK } from 'jose';
 import { db, withRequestDbAccessContext, withSystemDbAccessContext } from '../db';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import { MCP_SKIP_AMBIENT_DB_CONTEXT_KEY } from './mcpTenantToolSelfManagedContext';
 import { oauthGrants } from '../db/schema';
 import { isGrantRevoked, isJtiRevoked } from '../oauth/revocationCache';
@@ -1229,6 +1230,36 @@ describe('bearerTokenAuthMiddleware', () => {
 
     expect(next).toHaveBeenCalled();
     expect(withRequestDbAccessContext).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the request-long wrap', false],
+    ['the MCP self-managed tool call (no wrap)', true],
+  ])('runs the rest of the request with DB_REQUEST_STATEMENT_TIMEOUT_MS as the budget: %s', async (_label, skip) => {
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      const token = await mintToken({
+        sub: userId,
+        partner_id: partnerId,
+        org_id: orgId,
+        jti: `org-token-budget-${skip ? 'skip' : 'wrap'}-jti`,
+      });
+      const c = createContext({ Authorization: `Bearer ${token}` });
+      if (skip) c.set(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY, true);
+      let seen: number | undefined;
+      const next = vi.fn(async () => { seen = getRequestStatementBudgetMs(); });
+
+      await bearerTokenAuthMiddleware(c, next);
+
+      expect(next).toHaveBeenCalledOnce();
+      expect(withRequestDbAccessContext).toHaveBeenCalledTimes(skip ? 0 : 1);
+      expect(seen).toBe(4321);
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
   });
 });
 

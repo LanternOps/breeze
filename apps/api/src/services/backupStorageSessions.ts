@@ -95,6 +95,7 @@ import {
 } from './commandDeliveryRefusal';
 import { BACKUP_HELPER_UNREPORTED_DEFERRAL_MESSAGE, effectiveHelperProtocol } from './backupHelperProtocols';
 import { assertHypervStagingDeliverable, loadDeviceBackupWriteProtocol } from './hypervStagingDelivery';
+import { assertHypervCheckpointDeliverable, loadDeviceHypervCheckpointCapability } from './hypervCheckpointDelivery';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE, MIN_BACKUP_READ_PROTOCOL_VERSION } from './backupReadHelperGate';
 import { getCommandTimeoutMs } from './commandTimeouts';
 import { CommandTypes } from './commandTypes';
@@ -309,6 +310,12 @@ export interface BrokeredReadDeps {
    * helper yet, undefined when the device is not found.
    */
   lookupDeviceWriteProtocol(deviceId: string): Promise<number | null | undefined>;
+  /**
+   * The device's stored Hyper-V checkpoint capability (gates a restore of a
+   * hyperv_checkpoint snapshot, #13125 W05a): NULL when not reported yet,
+   * undefined when the device is not found.
+   */
+  lookupDeviceHypervCheckpointCapability(deviceId: string): Promise<number | null | undefined>;
   /** The restore authorization bound to a command id (services/backupRestoreAuthorization.ts), in the delivery path's context. */
   findCommandAuthorization(commandId: string): Promise<StoredRestoreAuthorization | null>;
 }
@@ -383,6 +390,7 @@ export const defaultBrokeredReadDeps: BrokeredReadDeps = {
   lookupDeviceOrg: (deviceId) => defaultLookupDeviceOrg(deviceId),
   lookupDeviceIntegrityProtocol: (deviceId) => defaultLookupDeviceIntegrityProtocol(deviceId),
   lookupDeviceWriteProtocol: (deviceId) => loadDeviceBackupWriteProtocol(deviceId),
+  lookupDeviceHypervCheckpointCapability: (deviceId) => loadDeviceHypervCheckpointCapability(deviceId),
   findCommandAuthorization: (commandId) => defaultFindCommandAuthorization(commandId),
 };
 
@@ -552,6 +560,12 @@ export async function deliverBrokeredReadCommand(
   // below write protocol 2 is refused, before anything is resolved or issued.
   await assertHypervStagingDeliverable(payload, ctx, {
     loadStoredWriteProtocol: (deviceId) => deps.lookupDeviceWriteProtocol(deviceId),
+    record: (outcome, reason) => deps.recordDispatch(ctx.type, outcome, reason),
+  });
+  // A restore of a hyperv_checkpoint snapshot (#13125 W05a) needs a helper
+  // reporting the checkpoint capability, decided from the carrying beat.
+  await assertHypervCheckpointDeliverable(payload, ctx, {
+    loadStoredCapability: (deviceId) => deps.lookupDeviceHypervCheckpointCapability(deviceId),
     record: (outcome, reason) => deps.recordDispatch(ctx.type, outcome, reason),
   });
 

@@ -51,6 +51,34 @@ export function normalizeBackupWriteProtocolVersion(value: unknown): BackupWrite
 }
 
 /**
+ * Hyper-V checkpoint backup capability (#13125 W05a): 1 = the helper backs up
+ * with `backupMethod: "checkpoint"` and restores `hyperv_checkpoint`
+ * snapshots. It is its own heartbeat field and device column, NOT write
+ * protocol 3: an API that predates a write protocol reads it as 0 and refuses
+ * every S3 backup from that helper, so `BACKUP_WRITE_PROTOCOL` stays at 2.
+ * Only 1 is recorded; anything else reads as 0.
+ */
+export function normalizeHypervCheckpointProtocolVersion(value: unknown): 0 | 1 {
+  return value === 1 ? 1 : 0;
+}
+
+/**
+ * The column value one heartbeat writes for the checkpoint capability. Always
+ * written (never `undefined`):
+ *   - a number: normalized (1, else 0);
+ *   - an explicit null (the agent's probe got no answer): NULL. Unlike the
+ *     other helper protocols (backupHelperProtocolColumnWrite) a stored
+ *     positive value is NEVER kept across a null beat: a helper downgraded
+ *     after reporting 1 whose probe then fails must not keep the capability.
+ *     Delivery defers on NULL until a real report arrives;
+ *   - absent (an agent or helper that predates the field): 0.
+ */
+export function hypervCheckpointProtocolColumnWrite(reported: unknown): 0 | 1 | null {
+  if (reported === null) return null;
+  return normalizeHypervCheckpointProtocolVersion(reported);
+}
+
+/**
  * First breeze-backup helper release implementing each protocol's version 1,
  * by heartbeat field. A helper older than this does not implement it.
  */

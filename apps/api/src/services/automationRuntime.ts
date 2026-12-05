@@ -1683,6 +1683,15 @@ const AI_TRIAGE_SKIP_IS_FAILURE: Readonly<Record<AgentRunSkipReason, boolean>> =
   max_concurrent_troubleshoot_runs: false,
   troubleshoot_rate: false,
   troubleshoot_requires_grant: false,
+  // AI-run helpdesk loop W04 (#4176): ticket_work volume guards, its pairing
+  // and the per-ticket checks. Unreachable — automations never admit that
+  // profile (ticketWorkLauncher.ts is its only caller).
+  max_concurrent_ticket_work_runs: false,
+  ticket_work_rate: false,
+  ticket_work_requires_ticket_device: false,
+  ticket_work_run_active: false,
+  ticket_work_ceiling: false,
+  ticket_work_device_changed: false,
 });
 
 // Exported for direct unit coverage of the script_executions correlation

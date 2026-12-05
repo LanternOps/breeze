@@ -2,6 +2,8 @@ import type { Context, Next } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { eq } from 'drizzle-orm';
 import { db, runOutsideDbContext, withRequestDbAccessContext, withSystemDbAccessContext } from '../db';
+import { runWithRequestStatementBudget } from '../db/requestStatementBudget';
+import { getDbRequestStatementTimeoutMs } from '../db/requestStatementTimeout';
 import { partnerServicePrincipalKeys } from '../db/schema';
 import { getRedis } from '../services/redis';
 import { rateLimiter } from '../services/rate-limit';
@@ -147,26 +149,31 @@ export async function partnerServicePrincipalMcpAuthMiddleware(c: Context, next:
   // API-key and OAuth bearer middlewares).
   // Every permission read for the owner in the rest of this request (per-tool
   // RBAC included) is uncached, matching the owner gate above.
-  if (c.get(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY) === true) {
-    await runWithUncachedPermissionsFor(ownerUserId, () => next());
-    return;
-  }
-
-  await withRequestDbAccessContext(
-    {
-      scope: 'partner',
-      orgId: null,
-      // Resolved list (possibly []), never null: [] means "no rows match".
-      accessibleOrgIds: orgIds,
-      accessiblePartnerIds: [credential.partnerId],
-      // A machine principal has no user-owned rows (sessions, passkeys,
-      // approval requests). Like an org API key, it runs with no user id in
-      // the RLS context, so it can never read its owner's private rows.
-      userId: null,
-      currentPartnerId: credential.partnerId,
-    },
-    async () => {
+  // The default per-statement limit applies on both branches: the
+  // request-long transaction below, and every context the self-managed
+  // path opens for itself (requestStatementBudget.ts).
+  await runWithRequestStatementBudget(getDbRequestStatementTimeoutMs(), async () => {
+    if (c.get(MCP_SKIP_AMBIENT_DB_CONTEXT_KEY) === true) {
       await runWithUncachedPermissionsFor(ownerUserId, () => next());
-    },
-  );
+      return;
+    }
+
+    await withRequestDbAccessContext(
+      {
+        scope: 'partner',
+        orgId: null,
+        // Resolved list (possibly []), never null: [] means "no rows match".
+        accessibleOrgIds: orgIds,
+        accessiblePartnerIds: [credential.partnerId],
+        // A machine principal has no user-owned rows (sessions, passkeys,
+        // approval requests). Like an org API key, it runs with no user id in
+        // the RLS context, so it can never read its owner's private rows.
+        userId: null,
+        currentPartnerId: credential.partnerId,
+      },
+      async () => {
+        await runWithUncachedPermissionsFor(ownerUserId, () => next());
+      },
+    );
+  });
 }

@@ -1366,10 +1366,18 @@ export type AgentRunVerdict = 'remediated' | 'needs_attention' | 'partial' | 'no
  * executes nothing (`maxActionsPerRun` pinned to 0). Admission requires a
  * grant and is counted against the constants in
  * `apps/api/src/services/aiAgents/assessmentProfile.ts`, not policy limits.
+ *
+ * AI-run helpdesk loop W04 (#4176) added `ticket_work`: a device-and-ticket-
+ * bound run of the org's `helpdesk`-kind agent that reads the one device a
+ * ticket is linked to and reports through `submit_ticket_findings`. It is
+ * always started in shadow (no `ticketAutonomousWrites` lift), any change it
+ * wants becomes an approval card, and it is admitted only through
+ * `apps/api/src/services/aiAgents/ticketWorkLauncher.ts`. Caps are the
+ * constants in `ticketWorkProfile.ts`, not policy limits.
  */
 export const AI_AGENT_RUN_PROFILES = [
   'full', 'verdict', 'sweep', 'narrative', 'triage', 'design', 'patch', 'analysis', 'remediation_research',
-  'assessment', 'device_troubleshooting',
+  'assessment', 'device_troubleshooting', 'ticket_work',
 ] as const;
 export type AiAgentRunProfile = (typeof AI_AGENT_RUN_PROFILES)[number];
 
