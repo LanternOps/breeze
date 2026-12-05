@@ -335,7 +335,7 @@ describe('ApprovalsInbox', () => {
         'four_eyes',
         // The inbox shows its own "Approved {action} for {org}" toast, so the
         // helper's generic one must be suppressed (#9658: two toasts per click).
-        { silentSuccess: true, mfaRequiredMessage: expect.any(String) },
+        { silentSuccess: true, mfaRequiredMessage: expect.any(String), reauthRequiredMessage: expect.any(String) },
       ),
     );
   });
@@ -1318,7 +1318,9 @@ describe('ApprovalsInbox — "Approve and always allow"', () => {
     await waitFor(() => expect(promoteCalls()).toHaveLength(1));
     // The row's scope rides along: a supervised card must not be pushed onto
     // the four-eyes passkey path by the always-allow flow.
-    expect(intentApprovalsMock.decide).toHaveBeenCalledWith('ap-a', 'approve', undefined, 'supervised');
+    expect(intentApprovalsMock.decide).toHaveBeenCalledWith('ap-a', 'approve', undefined, 'supervised', {
+      reauthRequiredMessage: expect.any(String),
+    });
 
     const decideOrder = intentApprovalsMock.decide.mock.invocationCallOrder[0];
     const promoteCallIndex = fetchMock.mock.calls.findIndex(([url]) =>
