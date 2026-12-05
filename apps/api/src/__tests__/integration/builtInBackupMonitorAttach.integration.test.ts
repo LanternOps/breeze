@@ -232,8 +232,22 @@ describe('v7 upgrade attaches the backup defaults to policies that already back 
       ]);
     });
 
+    // Another MSP's backup policies (org-owned and partner-wide) must never be
+    // touched by this partner's upgrade.
+    const other = await tenant();
+    const otherOrgBackup = await sys(() => createConfigPolicy({ orgId: other.org.id }, { name: 'Other org backup' }, null));
+    const otherPartnerBackup = await sys(() => createConfigPolicy({ partnerId: other.partner.id }, { name: 'Other MSP backup' }, null));
+    await sys(async () => {
+      await db.insert(configPolicyFeatureLinks).values([
+        { configPolicyId: otherOrgBackup.id, featureType: 'backup', inlineSettings: {} },
+        { configPolicyId: otherPartnerBackup.id, featureType: 'backup', inlineSettings: {} },
+      ]);
+    });
+
     const result = await sys(() => ensureBuiltInMonitorsForPartner(partner.id));
     expect(result.monitorIds).toHaveLength(2);
+    expect(await monitorsLink(otherOrgBackup.id)).toBeNull();
+    expect(await monitorsLink(otherPartnerBackup.id)).toBeNull();
     const backupIds = await backupBuiltInIds(partner.id);
     expect(backupIds).toHaveLength(2);
 
