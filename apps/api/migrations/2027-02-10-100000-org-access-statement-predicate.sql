@@ -41,7 +41,8 @@ $$;
 --
 -- Owner-only. No tenant column. breeze_app holds no privilege on it: a
 -- breeze_app session can claim system scope, so the grant, not RLS, is the
--- barrier. ensureAppRole.ts re-revokes it after its blanket boot grant.
+-- barrier. ensureAppRole.ts re-revokes it after its blanket boot grant, and a
+-- trigger refuses writes from breeze_app in the moment between the two.
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS public.breeze_policy_predicate_ledger (
@@ -76,3 +77,36 @@ BEGIN
   END IF;
 END $$;
 REVOKE ALL ON public.breeze_policy_predicate_ledger FROM PUBLIC;
+
+-- Second barrier: ensureAppRole.ts grants every public table to breeze_app at
+-- boot and re-revokes this one in a later statement, so for a few
+-- milliseconds per boot the privilege alone does not hold. A write by any
+-- session that logged in as, or has SET ROLE to, breeze_app is refused
+-- regardless of grants. session_user is checked too, so a breeze_app session
+-- that SET ROLEs to a role it is a member of is still refused.
+CREATE OR REPLACE FUNCTION public.breeze_policy_predicate_ledger_write_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+  IF session_user::text = 'breeze_app' OR current_user::text = 'breeze_app' THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '42501',
+      MESSAGE = 'breeze_policy_predicate_ledger is owner-managed; the request role cannot write it';
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.breeze_policy_predicate_ledger_write_guard() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS breeze_policy_predicate_ledger_write_guard ON public.breeze_policy_predicate_ledger;
+CREATE TRIGGER breeze_policy_predicate_ledger_write_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.breeze_policy_predicate_ledger
+  FOR EACH ROW EXECUTE FUNCTION public.breeze_policy_predicate_ledger_write_guard();
+
+DROP TRIGGER IF EXISTS breeze_policy_predicate_ledger_truncate_guard ON public.breeze_policy_predicate_ledger;
+CREATE TRIGGER breeze_policy_predicate_ledger_truncate_guard
+  BEFORE TRUNCATE ON public.breeze_policy_predicate_ledger
+  FOR EACH STATEMENT EXECUTE FUNCTION public.breeze_policy_predicate_ledger_write_guard();
