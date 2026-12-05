@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import type { HypervBackupKind } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { backupConfigs, backupJobs, backupSnapshots, backupSnapshotRetirements } from '../db/schema';
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
@@ -296,14 +297,71 @@ type AdoptableJob = {
  * per-file below, because a single bad OS mtime among 100k files must not cost
  * the restore point.
  */
-const RECONCILE_MANIFEST_FIELDS = ['timestamp', 'size', 'formatVersion', 'baseSnapshotId'] as const;
+const RECONCILE_MANIFEST_FIELDS = [
+  'timestamp',
+  'size',
+  'formatVersion',
+  'baseSnapshotId',
+  // Hyper-V kind and VM identity (#13125 W05a). Listed here AND in the schema
+  // below: the scanner only reads listed keys, and the schema strips any key
+  // it does not name.
+  'backupKind',
+  'vmId',
+  'vmName',
+  'exportRoot',
+  'checkpointSchemaVersion',
+  'vtpm',
+] as const;
 
-const reconcileManifestFieldsSchema = z.object({
+export const reconcileManifestFieldsSchema = z.object({
   timestamp: z.string().optional(),
   size: z.number().nonnegative().optional(),
   formatVersion: z.number().optional(),
   baseSnapshotId: z.string().optional(),
+  // A malformed value is dropped, never a parse failure: it must not strand
+  // the snapshot (the same rule as the fields above have by being optional).
+  backupKind: z.string().optional().catch(undefined),
+  vmId: z.string().optional().catch(undefined),
+  vmName: z.string().optional().catch(undefined),
+  exportRoot: z.string().optional().catch(undefined),
+  checkpointSchemaVersion: z.number().optional().catch(undefined),
+  vtpm: z.boolean().optional().catch(undefined),
 });
+
+type ReconcileManifestFields = z.infer<typeof reconcileManifestFieldsSchema>;
+
+/**
+ * The Hyper-V kind and identity a stored manifest records, or null for any
+ * other manifest. A checkpoint manifest names its kind; an export manifest
+ * (written before kinds were recorded in it) is recognised by `exportRoot`
+ * and `vmName` together. Nothing else is inferred.
+ */
+export function reconciledHypervIdentity(
+  fields: Pick<ReconcileManifestFields, 'backupKind' | 'vmId' | 'vmName' | 'exportRoot' | 'checkpointSchemaVersion' | 'vtpm'>,
+): {
+  backupKind: HypervBackupKind;
+  vmName: string;
+  vmId?: string;
+  vtpm?: boolean;
+  checkpointSchemaVersion?: number;
+} | null {
+  if (typeof fields.vmName !== 'string' || fields.vmName.length === 0) return null;
+  if (fields.backupKind === 'hyperv_checkpoint') {
+    return {
+      backupKind: 'hyperv_checkpoint',
+      vmName: fields.vmName,
+      ...(typeof fields.vmId === 'string' ? { vmId: fields.vmId } : {}),
+      ...(typeof fields.vtpm === 'boolean' ? { vtpm: fields.vtpm } : {}),
+      ...(typeof fields.checkpointSchemaVersion === 'number'
+        ? { checkpointSchemaVersion: fields.checkpointSchemaVersion }
+        : {}),
+    };
+  }
+  if (fields.backupKind === undefined && typeof fields.exportRoot === 'string' && fields.exportRoot.length > 0) {
+    return { backupKind: 'hyperv_export', vmName: fields.vmName };
+  }
+  return null;
+}
 
 const reconcileManifestFileSchema = z
   .object({
@@ -745,10 +803,16 @@ export async function manifestToCommandResult(params: {
   const timestamp =
     fields.timestamp && Number.isFinite(Date.parse(fields.timestamp)) ? fields.timestamp : undefined;
 
+  // A Hyper-V snapshot keeps its kind and VM identity on adoption (#13125
+  // W05a): restore routing chooses by kind, and the agent reports it as an
+  // application backup.
+  const hyperv = reconciledHypervIdentity(fields);
+
   return {
     snapshotId: params.snapshotId,
     filesBackedUp: scanned.entries,
     bytesBackedUp: size,
+    ...(hyperv ? { backupType: 'application' as const } : {}),
     ...dedup,
     snapshot: {
       id: params.snapshotId,
@@ -772,6 +836,7 @@ export async function manifestToCommandResult(params: {
       // (backupResultPersistence, #11026); the inline_dropped metric is
       // recorded once the adoption is written.
       ...(inlineDroppedEntries !== null ? { fileIndexInlineDroppedEntries: inlineDroppedEntries } : {}),
+      ...(hyperv ?? {}),
       reconciledFromStorage: true,
       reconciledAt: new Date().toISOString(),
       reconcileMatchedBy: params.matchedBy,
