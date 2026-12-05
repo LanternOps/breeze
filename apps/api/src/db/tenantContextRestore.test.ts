@@ -24,9 +24,9 @@
  *     body, the last value set for each of those settings is a restore: an
  *     expression that names a variable saved from current_setting of the same
  *     setting before the body first sets it.
- * Setting names are compared case-insensitively. `--` comments are removed
- * only outside single-quoted literals, and text inside literals is never read
- * as code.
+ * Setting names are compared case-insensitively. Line comments and block
+ * comments are removed only outside single-quoted literals, and text inside
+ * literals or comments is never read as code.
  *
  * Limits: text order is not control flow. A body that restores in one branch
  * and returns from another branch written later is judged by text position
@@ -49,9 +49,11 @@ const TENANT_SETTINGS = ['breeze.scope', 'breeze.org_id', 'breeze.accessible_org
 
 interface FunctionDef { key: string; file: string; body: string }
 
-// Removes `--` comments that are not inside a single-quoted literal. A
-// dollar-quoted string (a function body) is processed on its own, so its
-// quotes and comments are read in its own context. Line breaks are kept.
+// Removes line comments and block comments (nested, as PostgreSQL reads them) that
+// are not inside a single-quoted literal, so a quote inside a comment never
+// opens a literal. A dollar-quoted string (a function body) is processed on
+// its own, so its quotes and comments are read in its own context. Line
+// breaks are kept.
 function stripLineComments(text: string): string {
   let out = '';
   let i = 0;
@@ -66,6 +68,16 @@ function stripLineComments(text: string): string {
       const nl = text.indexOf('\n', i);
       if (nl < 0) break;
       i = nl;
+    } else if (ch === '/' && text[i + 1] === '*') {
+      let depth = 0;
+      let j = i;
+      while (j < text.length) {
+        if (text[j] === '/' && text[j + 1] === '*') { depth++; j += 2; continue; }
+        if (text[j] === '*' && text[j + 1] === '/') { depth--; j += 2; if (depth === 0) break; continue; }
+        j++;
+      }
+      out += text.slice(i, j).replace(/[^\n]/g, '');
+      i = j;
     } else if (ch === '$' && !/\w/.test(text[i - 1] ?? '')) {
       const tag = /^\$(?:[A-Za-z_]\w*)?\$/.exec(text.slice(i, i + 80));
       const close = tag ? text.indexOf(tag[0], i + tag[0].length) : -1;
@@ -453,17 +465,28 @@ END`),
   PERFORM set_config('Breeze.Scope', 'system', true);
   RETURN true;
 END`),
+      fn('ctl_block_comment', `BEGIN
+  /* the caller's scope is not saved */
+  PERFORM set_config('breeze.scope', 'system', true);
+  RETURN true;
+END`),
+      fn('ctl_commented_call', `BEGIN
+  /* set_config('breeze.scope', 'system', false) */
+  RETURN true;
+END`),
       'DROP FUNCTION IF EXISTS public.ctl_dropped(uuid);',
     ].join('\n');
     const local = new Map<string, FunctionDef>();
     applyMigration(local, 'controls.sql', source);
     expect([...local.keys()].sort()).toEqual([
-      'ctl_case/1', 'ctl_dash_literal/1', 'ctl_hint/1', 'ctl_no_restore/1', 'ctl_one_path/1', 'ctl_other_setting/1',
-      'ctl_other_value/1', 'ctl_restores/1', 'ctl_saved_late/1', 'ctl_session/1',
+      'ctl_block_comment/1', 'ctl_case/1', 'ctl_commented_call/1', 'ctl_dash_literal/1', 'ctl_hint/1', 'ctl_no_restore/1',
+      'ctl_one_path/1', 'ctl_other_setting/1', 'ctl_other_value/1', 'ctl_restores/1', 'ctl_saved_late/1', 'ctl_session/1',
     ]);
-    // A set_config quoted inside a string literal is not a call.
+    // A set_config quoted inside a string literal or a block comment is not a call.
     expect(changesTenantContext(local.get('ctl_hint/1')!.body)).toBe(false);
+    expect(changesTenantContext(local.get('ctl_commented_call/1')!.body)).toBe(false);
     local.delete('ctl_hint/1');
+    local.delete('ctl_commented_call/1');
     const findings = Object.fromEntries([...local.values()].map((d) => [d.key, bodyFindings(d.key, d.body)]));
     expect(findings).toEqual({
       'ctl_restores/1': [],
@@ -494,6 +517,11 @@ END`),
       'ctl_dash_literal/1': [
         'ctl_dash_literal/1: RETURN at body line 6 with breeze.scope still as set at body line 5',
         'ctl_dash_literal/1: the end of the body with breeze.scope still as set at body line 5',
+      ],
+      // An apostrophe inside a block comment does not open a string literal.
+      'ctl_block_comment/1': [
+        'ctl_block_comment/1: RETURN at body line 5 with breeze.scope still as set at body line 4',
+        'ctl_block_comment/1: the end of the body with breeze.scope still as set at body line 4',
       ],
       // Setting names are case-insensitive.
       'ctl_case/1': [

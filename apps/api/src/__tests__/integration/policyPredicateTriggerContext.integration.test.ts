@@ -1,6 +1,7 @@
 /**
- * Triggers that switch to system scope inside the caller's statement give the
- * same outcome in both org-access policy forms.
+ * Triggers that switch to system scope inside the caller's statement and
+ * restore the scope before they return give the same outcome in both
+ * org-access policy forms.
  *
  * In the form that evaluates the caller's tenant context once per statement,
  * a statement reads the context when one of its policy checks is first
@@ -163,13 +164,38 @@ const LEAK_CASES = {
 type LeakCase = keyof typeof LEAK_CASES;
 const LEAK_CASE_NAMES = Object.keys(LEAK_CASES) as LeakCase[];
 
+// The one-argument UPDATE expectation depends on the scan meeting the seeded
+// rows in insertion order (A, B, A, B) through a plain sequential scan. These
+// fail with a clear message when either does not hold. The order is read as
+// the owner, who sees every row; the plan as the caller.
+async function expectInsertionOrder(tx: TransactionSql): Promise<void> {
+  const order = await tx<{ id: string }[]>`SELECT id::text AS id FROM public.pptc_marks ORDER BY ctid`;
+  const expectedOrder = [1, 2, 3, 4].map(MARK);
+  if (JSON.stringify(order.map((r) => r.id)) !== JSON.stringify(expectedOrder)) {
+    throw new Error(`the UPDATE case assumes the seeded rows lie in insertion order ${JSON.stringify(expectedOrder)}; ctid order is ${JSON.stringify(order.map((r) => r.id))}`);
+  }
+}
+
+async function expectSeqScan(tx: TransactionSql): Promise<void> {
+  const plan = (await tx.unsafe<Array<Record<string, string>>>(
+    `EXPLAIN (COSTS OFF) UPDATE public.pptc_marks SET label = 'updated'`,
+  )).map((r) => r['QUERY PLAN']!);
+  const scans = plan.filter((l) => /Scan/.test(l));
+  if (scans.length !== 1 || !/Seq Scan on pptc_marks\b/.test(scans[0]!) || plan.some((l) => /Sort/.test(l))) {
+    throw new Error(`the UPDATE case assumes a plain sequential scan of pptc_marks; the plan is:\n${plan.join('\n')}`);
+  }
+}
+
 async function runLeak(form: Form, leakCase: LeakCase): Promise<StepOutcome[]> {
   const outcomes = await rolledBack(owner, async (tx) => {
     await setTablesForm(tx, FIXTURE_POLICIES, form);
     await tx.unsafe(COUNT_AS_SYSTEM(false));
     await tx.unsafe(`INSERT INTO public.pptc_marks (id, org_id, label) VALUES ${markValues([[1, 'A'], [2, 'B'], [3, 'A'], [4, 'B']])}`);
+    const isUpdate = leakCase === 'update: scan reaches org A, B, A, B rows';
+    if (isUpdate) await expectInsertionOrder(tx);
     await applyContext(tx, ORG_A_GUCS);
     await becomeApp(tx);
+    if (isUpdate) await expectSeqScan(tx);
     const steps: Step[] = [
       { name: 'context before the statement', sql: CONTEXT_SQL },
       { name: leakCase, sql: LEAK_CASES[leakCase] },
