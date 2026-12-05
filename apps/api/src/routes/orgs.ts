@@ -85,7 +85,7 @@ import { syncBillingContactRow, syncSiteContactRow } from '../services/contacts/
 import { escapeLike } from '../utils/sql';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { isPgUniqueViolation } from '../utils/pgErrors';
-import { isAllowedLauncherScheme, isValidIanaTimezone, canonicalizeTimezone, isValidMaintenanceWindow, MAINTENANCE_WINDOW_ERROR_MESSAGE, normalizeVersionPin, PINNABLE_COMPONENTS, agentVersionPinsSchema, enrollmentDefaultsSchema, aiApprovalSettingsSchema, httpUrlField, keptSecretOrHttpUrlValue, SUPPORTED_LOCALES, ticketingInboundSettingsSchema, timeTrackingSessionSuggestionsSchema, EMAIL_TEMPLATE_IDS, isBlankEmailTemplateHtml, securityLimitSchemas, portalCustomCssSchema } from '@breeze/shared';
+import { isAllowedLauncherScheme, isValidIanaTimezone, canonicalizeTimezone, isValidMaintenanceWindow, MAINTENANCE_WINDOW_ERROR_MESSAGE, normalizeVersionPin, PINNABLE_COMPONENTS, agentVersionPinsSchema, enrollmentDefaultsSchema, aiApprovalSettingsSchema, httpUrlField, keptSecretOrHttpUrlValue, SUPPORTED_LOCALES, ticketingInboundSettingsSchema, timeTrackingSessionSuggestionsSchema, EMAIL_TEMPLATE_IDS, isBlankEmailTemplateHtml, securityLimitSchemas, portalCustomCssSchema, PORTAL_PRIMARY_COLOR_PATTERN, isPortalLogoUrl } from '@breeze/shared';
 import type { IpAllowlistStatus, ResolvedEnrollmentDefaults, SupportedLocale } from '@breeze/shared';
 import { ERROR_CODES, siteLocationFieldsShape, siteLocationPairIsConsistent, SITE_LOCATION_PAIR_MESSAGE, DEFAULT_SIGNUP_INTENT } from '@breeze/shared';
 import { siteLocationRoutes } from './siteLocation';
@@ -936,9 +936,18 @@ const partnerSettingsSchema = z.object({
     ...enrollmentDefaultsSchema.shape,
   }).optional(),
   branding: z.object({
-    logoUrl: z.string().max(400_000, 'Logo data exceeds maximum size (400 KB)').optional(),
-    primaryColor: z.string().optional(),
-    secondaryColor: z.string().optional(),
+    // #11823: the same validators the org portal branding uses (shared/portal.ts), so a
+    // bad colour or logo is a 400 with a field message instead of a silent "saved".
+    logoUrl: z.string()
+      .max(400_000, 'Logo data exceeds maximum size (400 KB)')
+      .refine(isPortalLogoUrl, 'Logo must be a PNG image of at most 400 KB, or an https URL')
+      .optional(),
+    primaryColor: z.string()
+      .regex(PORTAL_PRIMARY_COLOR_PATTERN, 'Primary color must be a hex colour such as #2563eb')
+      .optional(),
+    secondaryColor: z.string()
+      .regex(PORTAL_PRIMARY_COLOR_PATTERN, 'Secondary color must be a hex colour such as #0f766e')
+      .optional(),
     theme: z.enum(['light', 'dark', 'system']).optional(),
     // #9674: layered ahead of each child org's own CSS on the portal
     // (routes/portal/portalCustomCss.ts), so it gets the org path's rules.

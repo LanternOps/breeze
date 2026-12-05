@@ -2679,6 +2679,41 @@ describe('org routes', () => {
       expect(getCaptured()).toBeUndefined();
     });
 
+    // #11823: the colour and logo were `z.string()`, so a bad value saved "successfully".
+    it.each([
+      ['primaryColor', 'notacolor'],
+      ['primaryColor', 'red'],
+      ['primaryColor', '#12345'],
+      ['primaryColor', 'url(javascript:alert(1))'],
+      ['secondaryColor', '#gggggg'],
+      ['logoUrl', 'javascript:alert(1)'],
+      ['logoUrl', 'http://insecure.example/logo.png'],
+      ['logoUrl', 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='],
+    ])('rejects an invalid branding %s (%s) with 400, a field message and no write (#11823)', async (field, value) => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { branding: { [field]: value } } });
+
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain(field);
+      expect(getCaptured()).toBeUndefined();
+    });
+
+    it('accepts #rgb / #rrggbb colours and an https or PNG data-URI logo (#11823)', async () => {
+      setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
+      mockCurrentPartnerSelect({});
+      const getCaptured = mockUpdateCapture();
+
+      const res = await patchMe({ settings: { branding: {
+        primaryColor: '#abc', secondaryColor: '#0F766E', logoUrl: 'https://cdn.example/logo.png',
+      } } });
+
+      expect(res.status).toBe(200);
+      expect(getCaptured().settings.branding).toMatchObject({ primaryColor: '#abc', secondaryColor: '#0F766E' });
+    });
+
     it('rejects Custom CSS over the portal size cap with 400', async () => {
       setAuthContext({ scope: 'partner', partnerId: 'partner-123' });
       mockCurrentPartnerSelect({});

@@ -49,6 +49,17 @@ describe('partners/me unit', () => {
     expect(v.aiBudgets).toEqual({ isValid: false, invalidCount: 1, firstInvalidFieldId: 'partner-ai-budget-thresholds' });
   });
 
+  it('flags an invalid brand colour or logo URL on the branding tab (#11823)', () => {
+    const base = fixtureState();
+    const bad = { ...base, branding: { primaryColor: 'notacolor', secondaryColor: '#12', logoUrl: 'javascript:alert(1)' } };
+    expect(partnersMeValidity(bad).branding).toEqual({
+      isValid: false, invalidCount: 3, firstInvalidFieldId: 'partner-branding-primary-color',
+    });
+    const good = { ...base, branding: { primaryColor: '#2563eb', secondaryColor: '#abc', logoUrl: 'https://cdn.example/l.png' } };
+    expect(partnersMeValidity(good).branding?.isValid).toBe(true);
+    expect(partnersMeValidity({ ...base, branding: {} }).branding?.isValid).toBe(true);
+  });
+
   it('unparseable threshold text makes the AI budgets tab dirty without touching the ladder', () => {
     const base = fixtureState();
     const edited = { ...base, aiBudgetsThresholdsRaw: '50,abc' };

@@ -17,7 +17,7 @@ import type {
   SendingDomainsCapabilityDto,
   SecurityLimitKey,
 } from '@breeze/shared';
-import { isValidMaintenanceWindow, isHttpUrl, SECURITY_LIMIT_KEYS } from '@breeze/shared';
+import { isValidMaintenanceWindow, isHttpUrl, SECURITY_LIMIT_KEYS, PORTAL_PRIMARY_COLOR_PATTERN, isPortalLogoUrl } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
 import { i18n } from '@/lib/i18n';
@@ -89,6 +89,9 @@ export const PARTNERS_ME_FIELD_IDS = {
   website: 'contact-website',
   maintenanceWindow: 'partner-defaults-maintenance-window',
   aiBudgetThresholds: 'partner-ai-budget-thresholds',
+  brandingPrimaryColor: 'partner-branding-primary-color',
+  brandingSecondaryColor: 'partner-branding-secondary-color',
+  brandingLogoUrl: 'logo-url-input',
 } as const;
 
 export function stateFromPartner(data: Partner): PartnersMeState {
@@ -271,7 +274,15 @@ export function partnersMeValidity(
   const raw = state.aiBudgetsThresholdsRaw;
   const rejected = activeSecurityServerErrors(state.security, serverErrors);
   const invalidLimits = new Set([...invalidSecurityLimits(state.security), ...(Object.keys(rejected) as SecurityLimitKey[])]);
+  // #11823: same rules as the API (shared portal validators); empty = not set.
+  const b = state.branding;
+  const brandingInvalid = [
+    ...(b.primaryColor && !PORTAL_PRIMARY_COLOR_PATTERN.test(b.primaryColor) ? [PARTNERS_ME_FIELD_IDS.brandingPrimaryColor] : []),
+    ...(b.secondaryColor && !PORTAL_PRIMARY_COLOR_PATTERN.test(b.secondaryColor) ? [PARTNERS_ME_FIELD_IDS.brandingSecondaryColor] : []),
+    ...(b.logoUrl && !isPortalLogoUrl(b.logoUrl) ? [PARTNERS_ME_FIELD_IDS.brandingLogoUrl] : []),
+  ];
   return {
+    branding: tabValidity(brandingInvalid),
     company: tabValidity(website !== '' && !isHttpUrl(website) ? [PARTNERS_ME_FIELD_IDS.website] : []),
     defaults: tabValidity(typeof mw === 'string' && mw.trim() !== '' && !isValidMaintenanceWindow(mw) ? [PARTNERS_ME_FIELD_IDS.maintenanceWindow] : []),
     // The box always renders (#9666: the caps no longer hide behind the AI switch).
