@@ -151,4 +151,19 @@ describe('Sidebar feature maturity', () => {
     expect(container.querySelector('a[href="/extensions/demo/dashboard"] [data-testid^="maturity-badge-"]')).toBeNull();
     await act(async () => {});
   });
+
+  it('an extension named like an Object prototype member gets no Beta tag', async () => {
+    useExtensionNavigationMock.mockReturnValue([{ name: 'Ctor', href: '/extensions/constructor/home' }]);
+    const { container } = render(<Sidebar currentPath="/" />);
+    await waitFor(() => expect(container.querySelector('a[href="/extensions/constructor/home"]')).not.toBeNull());
+    expect(container.querySelector('a[href="/extensions/constructor/home"] [data-testid^="maturity-badge-"]')).toBeNull();
+  });
+
+  it('the collapsed rail names the Extensions section trigger with " (Beta)"', async () => {
+    localStorage.setItem('sidebar-mode', 'collapsed');
+    useExtensionNavigationMock.mockReturnValue([{ name: 'Demo', href: '/extensions/demo/dashboard' }]);
+    const { container } = render(<Sidebar currentPath="/" />);
+    await waitFor(() => expect(container.querySelector('[data-testid="nav-section-rail-extensions"]')).not.toBeNull());
+    expect(container.querySelector('[data-testid="nav-section-rail-extensions"]')).toHaveAttribute('aria-label', 'Extensions (Beta)');
+  });
 });

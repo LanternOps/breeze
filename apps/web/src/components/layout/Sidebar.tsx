@@ -331,6 +331,13 @@ interface NavSection {
 // (`/extensions/<name>/…`). Unlisted extensions carry no key.
 export const EXTENSION_NAV_FEATURE: Partial<Record<string, FeatureKey>> = { workspace: 'knowledge_sources' };
 
+/** Own keys only: an extension named `constructor` must not pick up an inherited member. */
+function extensionNavFeature(name: string | undefined): FeatureKey | undefined {
+  return name !== undefined && Object.prototype.hasOwnProperty.call(EXTENSION_NAV_FEATURE, name)
+    ? EXTENSION_NAV_FEATURE[name]
+    : undefined;
+}
+
 // Exported for structural nav tests (see Sidebar.nav.test.tsx).
 export const navSections: NavSection[] = [
   {
@@ -789,7 +796,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             name: link.name,
             href: link.href,
             icon: Puzzle,
-            feature: EXTENSION_NAV_FEATURE[link.href.split('/')[2] ?? ''],
+            feature: extensionNavFeature(link.href.split('/')[2]),
           })),
         }
       : null;
@@ -1377,7 +1384,8 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         {!labels ? (
           <RailSectionFlyout
             sectionId={section.id}
-            label={sectionLabel}
+            // A section key is a Beta key: the rail trigger and the flyout heading carry it.
+            label={section.feature ? `${sectionLabel} (${t('pages:maturity.beta')})` : sectionLabel}
             icon={section.icon}
             active={section.id === activeSectionId}
             renderLinks={() => renderSectionItems(section, 'flyout')}
