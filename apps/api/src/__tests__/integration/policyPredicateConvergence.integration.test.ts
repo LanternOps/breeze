@@ -1234,22 +1234,110 @@ describe('converge procedure', () => {
       expect(await remaining(['ppc_a', 'ppc_unlogged'])).toBe(0);
     });
 
+    // Public relations outside this file's fixtures whose policies are in the
+    // statement-context form already, for example a partition created after
+    // the partition functions began writing that form.
+    const preexistingStatementContext = async () =>
+      (await dependentPublicTables(THREE_ARG)).filter((t) => !t.startsWith('public.ppc_'));
+    const bareName = (t: string) => t.replace(/^public\./, '');
+    const ledgerKey = (r: LedgerRow) => `${r.table_name}.${r.policy_name}`;
+
     it('with no list attempts an unlogged table and never a temporary or other-schema one', async () => {
-      // With no list the call visits every table in the source form. per_row
-      // visits the statement-context form, which no table outside this test
-      // is in.
-      const others = (await dependentPublicTables(THREE_ARG)).filter((t) => !t.startsWith('public.ppc_'));
-      expect(others, 'a table outside this test is in the statement-context form').toEqual([]);
-      const run = await callBesideOutsideTables(null, 'per_row');
-      expect(run.locks).toEqual([]);
-      expect(run.notices).toEqual([expect.stringMatching(SUMMARY)]);
-      expect(summary(run.notices)).toEqual({ converted: 1, skipped: 0, remaining: 0 });
-      expect(run.tempPolicies).toEqual([THREE_ARG]);
-      expect(run.otherStillInSourceForm).toBe(true);
-      expect(run.unloggedStillInSourceForm).toBe(false);
-      expect(await outsideLedgerRows()).toEqual([]);
-      expect((await ledgerStates('ppc_unlogged')).map((r) => r.state)).toEqual(['per_row']);
-    });
+      // With no list the call visits every public table in the source form,
+      // which for per_row is the statement-context form: the unlogged fixture
+      // and every table already in that form. Those tables are recorded first
+      // and put back as they were afterwards.
+      const preexisting = await preexistingStatementContext();
+      const preexistingText = await storedText(preexisting);
+      const preexistingLedger = await ledgerRows(preexisting.map(bareName));
+
+      let failure: unknown;
+      try {
+        const run = await callBesideOutsideTables(null, 'per_row');
+        expect(run.locks).toEqual([]);
+        expect(run.notices).toEqual([expect.stringMatching(SUMMARY)]);
+        expect(summary(run.notices)).toEqual({ converted: 1 + preexisting.length, skipped: 0, remaining: 0 });
+        expect(run.tempPolicies).toEqual([THREE_ARG]);
+        expect(run.otherStillInSourceForm).toBe(true);
+        expect(run.unloggedStillInSourceForm).toBe(false);
+        expect(await outsideLedgerRows()).toEqual([]);
+        expect((await ledgerStates('ppc_unlogged')).map((r) => r.state)).toEqual(['per_row']);
+        expect(await dependent(preexisting, THREE_ARG, 'table')).toBe(0);
+      } catch (err) {
+        failure = err;
+      }
+
+      // Put the tables that were already in the statement-context form back
+      // exactly. Independent steps: one failing step does not skip the others.
+      const problems: string[] = [];
+      const step = async (what: string, fn: () => Promise<unknown>) => {
+        try { await fn(); } catch (err) { problems.push(`${what}: ${err instanceof Error ? err.message : String(err)}`); }
+      };
+      if (preexisting.length > 0) {
+        const differing = async () => {
+          const now = await storedText(preexisting);
+          return preexisting.filter((t) => {
+            const pick = (rows: StoredPolicy[]) => JSON.stringify(rows.filter((r) => r.tbl === t));
+            return pick(now) !== pick(preexistingText);
+          });
+        };
+        const restore = (tables: string[]) =>
+          call(tables, { form: 'per_statement', budget: '2 minutes', session: [`SET statement_timeout = '180s'`] });
+        await step('restore', () => restore(preexisting));
+        await step('restore what the first pass left', async () => {
+          const left = await differing();
+          if (left.length > 0) await restore(left);
+        });
+        await step('delete the ledger rows this test created', async () => {
+          const before = new Set(preexistingLedger.map(ledgerKey));
+          const created = (await ledgerRows(preexisting.map(bareName))).filter((r) => !before.has(ledgerKey(r)));
+          for (const r of created) {
+            await owner.begin(async (tx) => {
+              await tx`SELECT set_config('breeze.scope', 'system', true)`;
+              await tx`
+                DELETE FROM public.breeze_policy_predicate_ledger
+                 WHERE table_schema = 'public' AND table_name = ${r.table_name} AND policy_name = ${r.policy_name}
+              `;
+            });
+          }
+        });
+        await step('write back the ledger rows that existed before', async () => {
+          if (preexistingLedger.length === 0) return;
+          await owner.begin(async (tx) => {
+            await tx`SELECT set_config('breeze.scope', 'system', true)`;
+            await tx`
+              UPDATE public.breeze_policy_predicate_ledger l
+                 SET state = r.state, original_qual = r.original_qual, original_with_check = r.original_with_check,
+                     installed_hash = r.installed_hash, attempts = r.attempts, last_sqlstate = r.last_sqlstate,
+                     updated_at = r.updated_at::timestamptz
+                FROM jsonb_to_recordset(${JSON.stringify(preexistingLedger)}::jsonb) AS r(
+                       table_name text, policy_name text, state text, original_qual text, original_with_check text,
+                       installed_hash text, attempts integer, last_sqlstate text, updated_at text)
+               WHERE l.table_schema = 'public' AND l.table_name = r.table_name AND l.policy_name = r.policy_name
+            `;
+          });
+        });
+        await step('compare with the record', async () => {
+          const textLeft = await differing();
+          if (textLeft.length > 0) problems.push(`stored policy text differs on ${textLeft.join(', ')}`);
+          const ledgerNow = await ledgerRows(preexisting.map(bareName));
+          if (JSON.stringify(ledgerNow) !== JSON.stringify(preexistingLedger)) {
+            problems.push(`ledger rows differ: was ${JSON.stringify(preexistingLedger)}, now ${JSON.stringify(ledgerNow)}`);
+          }
+          const setNow = await preexistingStatementContext();
+          if (JSON.stringify(setNow) !== JSON.stringify(preexisting)) {
+            problems.push(`statement-context tables were ${preexisting.join(', ')}, now ${setNow.join(', ')}`);
+          }
+        });
+      }
+      if (problems.length > 0) {
+        throw new Error(
+          `the tables already in the statement-context form were not put back:\n${problems.join('\n')}`
+          + (failure === undefined ? '' : `\n(the test itself also failed: ${String(failure)})`),
+        );
+      }
+      if (failure !== undefined) throw failure;
+    }, 600_000);
   });
 
   it('reports the rewriter changing no policy when the policy changed after the pre-check', async () => {
