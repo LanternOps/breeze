@@ -373,11 +373,20 @@ function assertModeAllowedForKind(
 type AiAgentKindLike = (typeof AI_AGENT_KINDS)[number];
 type AiAgentModeLike = (typeof AI_AGENT_MODES)[number];
 
+// Agent tool grants W2 (#13236): capability ids the operator chose in full in
+// the picker. A picker record with NO effect on authority (never merged,
+// snapshotted or read by the guardrail), so it lives on the create object, not
+// in `aiAgentPolicyFieldsSchema`. Shape only here; the API checks each id
+// against `AGENT_CAPABILITIES`, de-duplicates and sorts.
+export const AI_AGENT_TOOL_CAPABILITIES_CHOSEN_MAX = 64;
+const toolCapabilitiesChosenField = z.array(z.string().regex(/^[a-z_]+$/)).max(AI_AGENT_TOOL_CAPABILITIES_CHOSEN_MAX);
+
 const createAiAgentObjectSchema = aiAgentPolicyFieldsSchema.extend({
   ownerScope: z.enum(['organization', 'partner']).optional(),
   orgId: z.string().guid().optional(),
   kind: z.enum(AI_AGENT_KINDS),
   name: z.string().trim().min(1).max(120),
+  toolCapabilitiesChosen: toolCapabilitiesChosenField.default([]),
 });
 
 export const createAiAgentSchema = createAiAgentObjectSchema.superRefine(assertModeAllowedForKind);
@@ -399,6 +408,7 @@ export const updateAiAgentSchema = z.object({
   actAssets: aiAgentActAssetsPatchSchema.optional(),
   instructions: z.string().max(2000).nullable().optional(),
   cooldownSeconds: z.number().int().min(0).max(86400).optional(),
+  toolCapabilitiesChosen: toolCapabilitiesChosenField.optional(),
 });
 
 /**
