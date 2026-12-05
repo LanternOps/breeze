@@ -201,6 +201,10 @@ export const JOB_SCHEDULES = {
   // expired more than 30 days ago (the general purge above skips orgs without
   // a lifecycle policy). Hour 9 in the daily (≡3 mod 5) lane: :23 was free.
   'parked-device-purge': '23 9 * * *',
+  // #8318 wave D-2 — daily warning before a holding-area deploy key expires
+  // (spec 2026-10-12 §10.5). A cheap indexed read of active keys; hour 9 in
+  // the daily (≡3 mod 5) lane beside the parked purge: :43 was free.
+  'deploy-key-expiry-warning': '43 9 * * *',
   // #5329 (M365 tenant sync, spec §3.7) — daily prune of stale M365 snapshot
   // rows (30 days past stale_since) and of Secure Score control_scores past
   // 90 days, both via partial indexes so the sweep never rescans pruned
