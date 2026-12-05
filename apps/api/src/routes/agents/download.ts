@@ -457,6 +457,7 @@ function registerComponentDownloadRoute(config: ComponentDownloadConfig): void {
     if (isS3Configured()) {
       const served = await serveFromObjectStorage(c, config, filename, binaryS3Key(config.store, filename));
       if (served) return served;
+      console.warn(`[${config.logTag}] S3 object missing for ${filename}, falling back to disk`);
     }
 
     // Local mode: serve from disk

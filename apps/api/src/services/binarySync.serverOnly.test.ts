@@ -580,6 +580,38 @@ describe("server-only releases", () => {
       );
     });
 
+    it("syncs kept copies without evicting an existing copy on failure, and alerts when the directory cannot be read (#12843)", async () => {
+      localEnv("0.118.0");
+      process.env.BREEZE_VERSION = "0.118.2";
+      process.env.BREEZE_BINARIES_VERSION = "0.118.0";
+      registrationRows(complete);
+      s3Mocks.isS3Configured.mockReturnValue(true);
+      s3Mocks.syncDirectory.mockImplementation(async (_dir: string, prefix: string) =>
+        prefix === "viewer/versions/0.118.0"
+          ? { uploaded: 0, skipped: 0, errors: ["Failed to read directory /x: ENOENT"], failedKeys: [], readFailed: true }
+          : { uploaded: 0, skipped: 1, errors: [], failedKeys: [] },
+      );
+      vi.stubGlobal("fetch", vi.fn());
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const { captureException } = await import("./sentry");
+
+      await syncBinaries();
+
+      const keptCalls = s3Mocks.syncDirectory.mock.calls.filter((c) => String(c[1]).includes("/versions/"));
+      expect(keptCalls.length).toBeGreaterThan(0);
+      for (const call of keptCalls) expect(call[2]).toEqual(expect.objectContaining({ evictOnFailure: false }));
+      // The current-release mirror keeps its eviction default.
+      const currentCalls = s3Mocks.syncDirectory.mock.calls.filter((c) => !String(c[1]).includes("/versions/"));
+      for (const call of currentCalls) expect(call[2]?.evictOnFailure).not.toBe(false);
+      expect(vi.mocked(captureException)).toHaveBeenCalledWith(
+        expect.any(Error),
+        undefined,
+        expect.objectContaining({ binary_s3_sync: "versioned_copy_failed", binary_s3_prefix: "viewer/versions/0.118.0" }),
+      );
+    });
+
     it("keeps no versioned copy, and says why, when the volume version is not a release version (#12843)", async () => {
       // A volume with no readable VERSION: binarySync falls back to "unknown".
       localEnv("unknown");

@@ -654,6 +654,23 @@ describe('component downloads honour an explicit ?version= pin (issue #5159)', (
       }
     });
 
+    it('409s a stream-delivery component whose kept copy is missing', async () => {
+      vi.mocked(getObjectStream).mockResolvedValue({ body: null, contentLength: null });
+
+      const res = await downloadRoutes.request(`/download/watchdog/linux/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(409);
+      expect(getObjectStream).toHaveBeenCalledWith(`agent/versions/${PROMOTED}/breeze-watchdog-linux-amd64`);
+    });
+
+    it('500s a stream-delivery kept copy on an object-storage fault', async () => {
+      vi.mocked(getObjectStream).mockRejectedValue(new Error('socket hang up'));
+
+      const res = await downloadRoutes.request(`/download/watchdog/linux/amd64?version=${PROMOTED}`);
+
+      expect(res.status).toBe(500);
+    });
+
     it('409s an unregistered version without touching object storage', async () => {
       vi.mocked(getRegisteredComponentVersion).mockResolvedValue(null);
 

@@ -162,6 +162,8 @@ done
 # promote the deployed release, or roll back, before new installs are attempted.
 ```
 
+The loop probes the agent component only, because that is what the install command downloads. Watchdog, backup and user-helper are kept the same way. A pinned download of one of them 409s only when the agent's does too.
+
 **The proxy config is not part of the image roll — check it for drift on every deploy (#11647).** The droplets run their own copy of `Caddyfile.prod`, not the repo file, so a route added in the repo never reaches production unless someone carries it over. `@webBillingAutopay` (added in v0.122.0) was missing from both regions for weeks, and `/billing/autopay` served the billing sidecar instead of the Autopay page. Run from a repo checkout (the script is pinned to the release's file by `--repo`):
 
 ```bash

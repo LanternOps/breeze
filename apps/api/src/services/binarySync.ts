@@ -1132,6 +1132,11 @@ async function syncBinaryDirsToS3(version: string): Promise<void> {
       `[binarySync] not keeping a versioned S3 copy of the binaries: volume version ${JSON.stringify(version)} is not a release version (set BINARY_VERSION_FILE to the volume's VERSION file). ` +
         "Until it is, a download pinned to an earlier promoted release (the Windows install command always pins) fails after the next deploy until that deploy is promoted (#12843).",
     );
+    captureException(
+      new Error("binary S3 kept-copy sync skipped: the binaries volume version is not a release version"),
+      undefined,
+      { binary_s3_sync: "versioned_copy_skipped" },
+    );
   }
   for (const { dir, s3Prefix } of s3SyncTargets()) {
     const result = await syncDirectory(dir, s3Prefix);
@@ -1168,11 +1173,12 @@ async function syncBinaryDirsToS3(version: string): Promise<void> {
 }
 
 // The kept copy is a second, independent mirror: a failure here never touches
-// the unversioned keys the current release serves. A key that could not be
-// written is tombstoned and deleted by syncDirectory, so a pinned download of
-// this release 409s (as before #12843) rather than serving a partial object.
+// the unversioned keys the current release serves. A key whose upload failed
+// keeps whatever object it already had (evictOnFailure: false): a versioned key
+// only ever holds that release's bytes, so the existing object is the only
+// copy and a transient fault on a restart must not delete it.
 async function syncVersionedCopy(dir: string, prefix: string): Promise<void> {
-  const result = await syncDirectory(dir, prefix);
+  const result = await syncDirectory(dir, prefix, { evictOnFailure: false });
   console.log(
     `[binarySync] S3 ${prefix} (kept copy) sync: ${result.uploaded} uploaded, ${result.skipped} skipped` +
       (result.errors.length > 0 ? `, ${result.errors.length} errors` : ""),
@@ -1180,13 +1186,18 @@ async function syncVersionedCopy(dir: string, prefix: string): Promise<void> {
   for (const err of result.errors) {
     console.error(`[binarySync] S3 ${prefix} sync error: ${err}`);
   }
-  if (result.failedKeys.length > 0) {
+  if (result.failedKeys.length > 0 || result.readFailed) {
+    const what = result.readFailed ? "directory unreadable" : `keys=${result.failedKeys.join(",")}`;
     console.error(
-      `[binarySync] S3_VERSIONED_COPY_FAILED prefix=${prefix} keys=${result.failedKeys.join(",")} — ` +
+      `[binarySync] S3_VERSIONED_COPY_FAILED prefix=${prefix} ${what} — ` +
         "a download pinned to this release fails after the next deploy until that deploy is promoted",
     );
     captureException(
-      new Error(`binary S3 kept-copy sync: ${result.failedKeys.length} upload(s) failed under ${prefix}/`),
+      new Error(
+        result.readFailed
+          ? `binary S3 kept-copy sync: could not read the directory for ${prefix}/`
+          : `binary S3 kept-copy sync: ${result.failedKeys.length} upload(s) failed under ${prefix}/`,
+      ),
       undefined,
       { binary_s3_sync: "versioned_copy_failed", binary_s3_prefix: prefix },
     );
