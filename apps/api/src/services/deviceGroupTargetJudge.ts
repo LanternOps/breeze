@@ -15,8 +15,7 @@
  *    group's rules too;
  *  - its members: a group holding members its current definition does not
  *    explain (`hasRuleMembers`, set by the loader for the way its caller reads
- *    members) is refused, and so is one whose stored members have not yet been
- *    evaluated against its current rules (`evaluationPending`);
+ *    members) is refused;
  *  - rules it can read: a dynamic group's rules must be ones the group routes
  *    would accept.
  *
@@ -47,12 +46,6 @@ export interface GatedGroup {
   filterConditions: unknown;
   /** The group holds a member its current definition does not explain, as its caller reads members. */
   hasRuleMembers: boolean;
-  /**
-   * Its stored members have not been evaluated, in every organization, against
-   * its current rules. Set only by a loader that reads groups whose evaluation
-   * is recorded on the row; absent is not pending.
-   */
-  evaluationPending?: boolean;
 }
 
 /** The requested group and every group its rules reach, at most. */
@@ -70,9 +63,7 @@ export type GroupTargetRefusalReason =
   /** It holds members its current definition does not explain. */
   | 'unexplained_members'
   /** Its rules cannot be read. */
-  | 'unreadable_rules'
-  /** Its stored members are not yet evaluated against its current rules. */
-  | 'evaluation_pending';
+  | 'unreadable_rules';
 
 export type GroupTargetVerdict =
   | { allowed: true }
@@ -164,7 +155,6 @@ type RowJudgement =
 /** The group on its own row: its members, its rules and its fields. */
 function judgeRow(group: GatedGroup): RowJudgement {
   if (group.hasRuleMembers) return { ok: false, group, reason: 'unexplained_members', fields: [] };
-  if (group.evaluationPending) return { ok: false, group, reason: 'evaluation_pending', fields: [] };
   let rules: RuleNode | null;
   try {
     // A static group's leftover rules decide nothing.
