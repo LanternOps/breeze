@@ -1,4 +1,6 @@
-import type { AssuranceLevel, StepUpRefusalReason } from './authenticatorAssurance';
+import type { StepUpRequiredError, StepUpRefusalReason } from './authenticatorAssurance';
+
+type AssuranceLevel = StepUpRequiredError['requiredLevel'];
 
 /**
  * The 403 body for a step-up refusal (#13278). `reason` is additive and only
