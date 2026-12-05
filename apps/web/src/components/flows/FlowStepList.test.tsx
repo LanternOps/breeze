@@ -4,9 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FlowStepList } from './FlowStepList';
 import { resetFlowLookups } from './flowLookups';
 import { runLogoutHooks } from '../../stores/logoutHooks';
+import { useOrgStore } from '../../stores/orgStore';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth, registerOrgIdProvider: vi.fn() }));
 
 const SCRIPT_ID = '22222222-2222-4222-8222-222222222222';
 const CHANNEL_ID = '11111111-1111-4111-8111-111111111111';
@@ -304,6 +305,17 @@ describe('FlowStepList names instead of ids', () => {
     await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Clear temp files'));
     first.unmount();
     runLogoutHooks();
+    render(runStep());
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(2));
+  });
+
+  it('drops cached names when the organization changes', async () => {
+    lists();
+    const first = render(runStep());
+    await waitFor(() => expect(screen.getByTestId('flow-step-builtin-run').textContent).toContain('Clear temp files'));
+    first.unmount();
+    await vi.dynamicImportSettled();
+    useOrgStore.setState({ currentOrgId: 'org-b' });
     render(runStep());
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(2));
   });

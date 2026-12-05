@@ -68,8 +68,16 @@ export function resetFlowLookups(): void {
   entries.clear();
 }
 
-// Names are tenant data: a logout (which an org switch goes through) must not leak them to the next session.
+// Names are tenant data: neither the next session nor another org's scope may see them.
 registerLogoutHook(resetFlowLookups);
+// Lazy, as customFieldDefinitions does, so this module does not pull orgStore into every importer.
+void import('../../stores/orgStore')
+  .then(({ useOrgStore }) =>
+    useOrgStore.subscribe((state, prev) => {
+      if (state.currentOrgId !== prev.currentOrgId || state.currentPartnerId !== prev.currentPartnerId || state.allOrgs !== prev.allOrgs) resetFlowLookups();
+    }),
+  )
+  .catch((err) => console.error('Failed to subscribe flow lookups to org scope changes:', err));
 
 /** 401/403 is an expected state for a viewer without read access to the list. */
 export const isDenied = (reason: unknown) => reason instanceof FlowLookupError && (reason.status === 401 || reason.status === 403);
