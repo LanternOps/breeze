@@ -13,7 +13,8 @@ import type { FilterConditionGroup } from '@breeze/shared/types/filters';
 const groupFilterConditionSchema = z.object({
   field: z.string(),
   operator: z.string(),
-  value: z.any(),
+  // Absent for the operators that take no value (isNull, isNotNull, isEmpty, isNotEmpty).
+  value: z.any().optional(),
 });
 
 export const groupFilterConditionGroupSchema: z.ZodType<FilterConditionGroup> = z.lazy(() =>

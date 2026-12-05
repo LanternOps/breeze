@@ -6,24 +6,73 @@
 
 import { z } from 'zod';
 import { filterConditionGroupSchema } from '@breeze/shared/validators';
+import { describeGroupRule, MAX_GROUP_RULE_TEXT } from './deviceGroupRuleText';
 import { pageZodShape } from './aiToolPagination';
 import { GENERATE_REPORT_TYPES } from './aiReportTypes';
 
 const uuid = z.string().guid();
 
+/*
+ * Bounds on a device group rule sent by the assistant. A person approves the
+ * rule from its full text (`deviceGroupRuleText.ts`), so the rule must stay
+ * small enough to read in full; a longer one is made in the web app instead.
+ */
 /** Most conditions a device group rule may hold through the assistant. */
-export const MAX_GROUP_RULE_CONDITIONS = 50;
+export const MAX_GROUP_RULE_CONDITIONS = 25;
+/** Most levels of groups of conditions, counting the outer group. */
+export const MAX_GROUP_RULE_DEPTH = 3;
+/** Longest text value, list item or field name in a rule. */
+export const MAX_GROUP_RULE_VALUE_LENGTH = 500;
+/** Most items in a list value. */
+export const MAX_GROUP_RULE_LIST_ITEMS = 50;
 
-function countRuleConditions(node: unknown): number {
-  if (!node || typeof node !== 'object') return 0;
-  const conditions = (node as { conditions?: unknown }).conditions;
-  return Array.isArray(conditions) ? conditions.reduce((sum: number, child) => sum + countRuleConditions(child), 0) : 1;
+const MAKE_IT_IN_THE_WEB_APP = 'Ask the user to create or edit this group in the Breeze web app instead.';
+
+interface RuleSize { conditions: number; depth: number; problems: Set<string> }
+
+function measureValue(value: unknown, size: RuleSize): void {
+  if (typeof value === 'string') {
+    if (value.length > MAX_GROUP_RULE_VALUE_LENGTH) {
+      size.problems.add(`A rule value may hold at most ${MAX_GROUP_RULE_VALUE_LENGTH} characters`);
+    }
+  } else if (Array.isArray(value)) {
+    if (value.length > MAX_GROUP_RULE_LIST_ITEMS) size.problems.add(`A rule list may hold at most ${MAX_GROUP_RULE_LIST_ITEMS} items`);
+    for (const item of value) measureValue(item, size);
+  } else if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) measureValue(item, size);
+  }
 }
 
-/** A device group rule: an AND/OR group of conditions and nested groups. */
+function measureRule(node: unknown, depth: number, size: RuleSize): void {
+  if (!node || typeof node !== 'object') return;
+  const record = node as { conditions?: unknown; field?: unknown; value?: unknown };
+  if (Array.isArray(record.conditions)) {
+    size.depth = Math.max(size.depth, depth);
+    for (const child of record.conditions) measureRule(child, depth + 1, size);
+    return;
+  }
+  size.conditions += 1;
+  measureValue(record.field, size);
+  measureValue(record.value, size);
+}
+
+/** A device group rule: an AND/OR group of conditions and nested groups, within the bounds above. */
 const groupRuleSchema = filterConditionGroupSchema.superRefine((rule, ctx) => {
-  if (countRuleConditions(rule) > MAX_GROUP_RULE_CONDITIONS) {
-    ctx.addIssue({ code: 'custom', message: `A rule may hold at most ${MAX_GROUP_RULE_CONDITIONS} conditions` });
+  const size: RuleSize = { conditions: 0, depth: 0, problems: new Set() };
+  measureRule(rule, 1, size);
+  if (size.conditions > MAX_GROUP_RULE_CONDITIONS) {
+    size.problems.add(`A rule may hold at most ${MAX_GROUP_RULE_CONDITIONS} conditions`);
+  }
+  if (size.depth > MAX_GROUP_RULE_DEPTH) {
+    size.problems.add(`Groups of conditions may nest at most ${MAX_GROUP_RULE_DEPTH} levels deep`);
+  }
+  for (const problem of size.problems) ctx.addIssue({ code: 'custom', message: `${problem}. ${MAKE_IT_IN_THE_WEB_APP}` });
+  if (size.problems.size > 0) return;
+  if (describeGroupRule(rule).text.length > MAX_GROUP_RULE_TEXT) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `This rule is too long to show in full for approval. ${MAKE_IT_IN_THE_WEB_APP}`,
+    });
   }
 });
 
@@ -116,8 +165,9 @@ export const fleetToolInputSchemas: Record<string, z.ZodType> = {
     type: z.enum(['static', 'dynamic']).optional(),
     siteId: uuid.optional(),
     // A group (AND/OR) of conditions and nested groups, as the group routes
-    // take it; null (update) clears the rule. Fields, operators and values are
-    // checked by the save path (validateFilter), which names what is wrong.
+    // take it, within the bounds above; null (update) clears the rule. Fields,
+    // operators and values are checked by the save path (validateFilter),
+    // which names what is wrong. A static group create takes no rule.
     filterConditions: groupRuleSchema.nullable().optional(),
     deviceIds: z.array(uuid).max(100).optional(),
     limit: z.number().int().min(1).max(200).optional(),
@@ -137,6 +187,9 @@ export const fleetToolInputSchemas: Record<string, z.ZodType> = {
   ).refine(
     (d) => d.action !== 'preview' || !!d.filterConditions,
     { message: 'filterConditions is required for preview' },
+  ).refine(
+    (d) => d.action !== 'create' || d.type === 'dynamic' || d.filterConditions === undefined || d.filterConditions === null,
+    { message: 'A static group has no rule. Create it with type "dynamic" to use filterConditions, or leave filterConditions out.' },
   ),
 
   manage_maintenance_windows: z.object({

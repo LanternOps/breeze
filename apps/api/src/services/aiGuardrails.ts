@@ -4917,7 +4917,7 @@ export function buildApprovalDescription(
       break;
 
     case 'manage_groups':
-      // The rule in words (grouping, field labels, operators, quoted values), bounded.
+      // The action and the group; the rule is in the impact text and on the chat card.
       if (action === 'create' || action === 'update') parts.push(describeGroupSaveHeadline(action, input));
       else if (action === 'delete') parts.push(`Delete device group ${(input.groupId as string)?.slice(0, 8)}...`);
       else if (action === 'add_devices' || action === 'remove_devices') {

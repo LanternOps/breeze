@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { fleetToolInputSchemas } from './aiToolSchemasFleet';
+import {
+  fleetToolInputSchemas,
+  MAX_GROUP_RULE_CONDITIONS,
+  MAX_GROUP_RULE_DEPTH,
+  MAX_GROUP_RULE_LIST_ITEMS,
+  MAX_GROUP_RULE_VALUE_LENGTH,
+} from './aiToolSchemasFleet';
 
 const TEST_UUID = '00000000-0000-0000-0000-000000000001';
 const TEST_UUID2 = '00000000-0000-0000-0000-000000000002';
@@ -245,10 +251,66 @@ describe('manage_groups schema', () => {
     expect(parse('manage_groups', { action: 'preview', filterConditions: null }).success).toBe(false);
   });
 
+  const rule = (conditions: unknown[]) => ({ operator: 'OR', conditions });
+  const create = (filterConditions: unknown) => ({ action: 'create', name: 'G', type: 'dynamic', filterConditions });
+  const hostnames = (n: number) => Array.from({ length: n }, (_, i) => ({ field: 'hostname', operator: 'equals', value: `h${i}` }));
+  const messages = (input: unknown): string => {
+    const result = parse('manage_groups', input);
+    return result.success ? '' : result.error.issues.map((issue) => issue.message).join(' | ');
+  };
+
   it('caps the number of conditions in a rule', () => {
-    const conditions = (n: number) => Array.from({ length: n }, (_, i) => ({ field: 'hostname', operator: 'equals', value: `h${i}` }));
-    expect(parse('manage_groups', { action: 'create', name: 'G', type: 'dynamic', filterConditions: { operator: 'OR', conditions: conditions(50) } }).success).toBe(true);
-    expect(parse('manage_groups', { action: 'create', name: 'G', type: 'dynamic', filterConditions: { operator: 'OR', conditions: conditions(51) } }).success).toBe(false);
+    expect(parse('manage_groups', create(rule(hostnames(MAX_GROUP_RULE_CONDITIONS)))).success).toBe(true);
+    expect(messages(create(rule(hostnames(MAX_GROUP_RULE_CONDITIONS + 1))))).toMatch(/at most \d+ conditions/);
+  });
+
+  it('caps how deeply groups of conditions nest', () => {
+    const nest = (depth: number): unknown => depth === 1
+      ? rule(hostnames(1))
+      : { operator: 'AND', conditions: [nest(depth - 1)] };
+    expect(parse('manage_groups', create(nest(MAX_GROUP_RULE_DEPTH))).success).toBe(true);
+    expect(messages(create(nest(MAX_GROUP_RULE_DEPTH + 1)))).toMatch(/nest/);
+  });
+
+  it('caps the length of a text value', () => {
+    const value = (n: number) => rule([{ field: 'hostname', operator: 'matches', value: 'a'.repeat(n) }]);
+    expect(parse('manage_groups', create(value(MAX_GROUP_RULE_VALUE_LENGTH))).success).toBe(true);
+    expect(messages(create(value(MAX_GROUP_RULE_VALUE_LENGTH + 1)))).toMatch(/characters/);
+  });
+
+  it('caps the length of a list value and of each item', () => {
+    const list = (items: string[]) => rule([{ field: 'tags', operator: 'hasAny', value: items }]);
+    const tags = (n: number) => Array.from({ length: n }, (_, i) => `t${i}`);
+    expect(parse('manage_groups', create(list(tags(MAX_GROUP_RULE_LIST_ITEMS)))).success).toBe(true);
+    expect(messages(create(list(tags(MAX_GROUP_RULE_LIST_ITEMS + 1))))).toMatch(/items/);
+    expect(messages(create(list(['a'.repeat(MAX_GROUP_RULE_VALUE_LENGTH + 1)])))).toMatch(/characters/);
+  });
+
+  it('refuses a rule too long to show in full for approval, and says where to make it instead', () => {
+    // Within every other bound, but the whole rule in words is longer than an approver is shown.
+    const long = rule(Array.from({ length: MAX_GROUP_RULE_CONDITIONS }, (_, i) => ({
+      field: 'hostname', operator: 'equals', value: `${i}-${'x'.repeat(MAX_GROUP_RULE_VALUE_LENGTH - 4)}`,
+    })));
+    expect(messages(create(long))).toMatch(/too long to show in full for approval.*web app/);
+    expect(messages({ action: 'update', groupId: TEST_UUID, filterConditions: long })).toMatch(/web app/);
+  });
+
+  it('refuses a rule on a static group create', () => {
+    const filterConditions = rule(hostnames(1));
+    expect(messages({ action: 'create', name: 'G', type: 'static', filterConditions })).toMatch(/static group has no rule/);
+    expect(messages({ action: 'create', name: 'G', filterConditions })).toMatch(/static group has no rule/);
+    expect(parse('manage_groups', { action: 'create', name: 'G', type: 'static' }).success).toBe(true);
+    expect(parse('manage_groups', { action: 'create', name: 'G', type: 'static', filterConditions: null }).success).toBe(true);
+  });
+
+  it('accepts conditions with no value for the valueless operators', () => {
+    const valueless = rule([
+      { field: 'hostname', operator: 'isNull' },
+      { field: 'hostname', operator: 'isNotNull' },
+      { field: 'tags', operator: 'isEmpty' },
+      { field: 'tags', operator: 'isNotEmpty' },
+    ]);
+    expect(parse('manage_groups', create(valueless)).success).toBe(true);
   });
 });
 
