@@ -85,7 +85,7 @@ import { syncBillingContactRow, syncSiteContactRow } from '../services/contacts/
 import { escapeLike } from '../utils/sql';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { isPgUniqueViolation } from '../utils/pgErrors';
-import { isAllowedLauncherScheme, isValidIanaTimezone, canonicalizeTimezone, isValidMaintenanceWindow, MAINTENANCE_WINDOW_ERROR_MESSAGE, normalizeVersionPin, PINNABLE_COMPONENTS, agentVersionPinsSchema, enrollmentDefaultsSchema, aiApprovalSettingsSchema, httpUrlField, keptSecretOrHttpUrlValue, SUPPORTED_LOCALES, ticketingInboundSettingsSchema, timeTrackingSessionSuggestionsSchema, EMAIL_TEMPLATE_IDS, isBlankEmailTemplateHtml, securityLimitSchemas, portalCustomCssSchema } from '@breeze/shared';
+import { isAllowedLauncherScheme, isValidIanaTimezone, canonicalizeTimezone, isValidMaintenanceWindow, MAINTENANCE_WINDOW_ERROR_MESSAGE, normalizeVersionPin, PINNABLE_COMPONENTS, agentVersionPinsSchema, enrollmentDefaultsSchema, aiApprovalSettingsSchema, httpUrlField, keptSecretOrHttpUrlValue, SUPPORTED_LOCALES, ticketingInboundSettingsSchema, aiReplyDisclosureSettingsSchema, readAiReplyDisclosureSettings, timeTrackingSessionSuggestionsSchema, EMAIL_TEMPLATE_IDS, isBlankEmailTemplateHtml, securityLimitSchemas, portalCustomCssSchema } from '@breeze/shared';
 import type { IpAllowlistStatus, ResolvedEnrollmentDefaults, SupportedLocale } from '@breeze/shared';
 import { ERROR_CODES, siteLocationFieldsShape, siteLocationPairIsConsistent, SITE_LOCATION_PAIR_MESSAGE, DEFAULT_SIGNUP_INTENT } from '@breeze/shared';
 import { siteLocationRoutes } from './siteLocation';
@@ -1046,6 +1046,10 @@ const partnerSettingsSchema = z.object({
     // Schema promoted to @breeze/shared (W02-API / M14) so the three read
     // sites validate against the same contract this write boundary enforces.
     inbound: ticketingInboundSettingsSchema.optional(),
+    // W07 (#4176): the partner's AI reply disclosure wording. The client sends
+    // only `line`; the handler below stores `{ line, revision }` and bumps
+    // `revision` whenever the line changes (it versions offered reply intents).
+    aiReplies: aiReplyDisclosureSettingsSchema.optional(),
   }).optional(),
   // #6475 — partner DEFAULT for the interactive AI approval timeout (5-60 min).
   // Replaced wholesale (one field); `{}` clears it back to the product default.
@@ -1250,6 +1254,17 @@ orgRoutes.patch(
       ...((currentSettings.ticketing as Record<string, unknown> | undefined) ?? {}),
       ...body.settings.ticketing,
     };
+  }
+
+  // W07 (#4176): `ticketing.aiReplies` is stored as `{ line, revision }`. The
+  // revision is server-owned: it bumps whenever the stored line changes, so a
+  // reply offered under the old wording carries a version the release can no
+  // longer rebuild, and it holds instead of sending the old text.
+  if (body.settings?.ticketing?.aiReplies) {
+    const previous = readAiReplyDisclosureSettings(currentSettings);
+    const nextLine = body.settings.ticketing.aiReplies.line ?? null;
+    const revision = nextLine === previous.line ? previous.revision : previous.revision + 1;
+    (newSettings.ticketing as Record<string, unknown>).aiReplies = { line: nextLine, revision };
   }
 
   // Deep-merge `timeTracking` one level for the same reason (W06 #3900): the
