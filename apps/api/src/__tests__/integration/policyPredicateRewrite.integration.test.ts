@@ -572,7 +572,12 @@ describe('rewriter', () => {
   // holds SEAM_MARKER under `form` and otherwise calls the real scanner.
   // Text PostgreSQL deparses never holds the dollar quoting or comments the
   // real scanner refuses, so this is how a refusal reaches those paths.
-  async function withRefusingScanner<T>(form: string, code: string, fn: (tx: TransactionSql) => Promise<T>): Promise<T> {
+  // With passFirst, the first passFirst such texts go to the real scanner
+  // and only the later ones are refused (counted in the transaction setting
+  // ppr.seam_calls).
+  async function withRefusingScanner<T>(
+    form: string, code: string, fn: (tx: TransactionSql) => Promise<T>, passFirst = 0,
+  ): Promise<T> {
     const client = postgres(DATABASE_URL!, { max: 1, onnotice: () => {} });
     const rolledBack = new Error('roll back');
     let result!: T;
@@ -582,9 +587,15 @@ describe('rewriter', () => {
           ALTER FUNCTION public.breeze_policy_expr_rewrite(text, text) RENAME TO ppr_real_expr_rewrite;
           CREATE FUNCTION public.breeze_policy_expr_rewrite(expr text, form text) RETURNS text
             LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $f$
+          DECLARE
+            n integer;
           BEGIN
             IF form = '${form}' AND strpos(expr, '${SEAM_MARKER}') > 0 THEN
-              RAISE EXCEPTION USING ERRCODE = '${code}', MESSAGE = 'test scanner refuses this text';
+              n := coalesce(nullif(current_setting('ppr.seam_calls', true), ''), '0')::integer + 1;
+              PERFORM set_config('ppr.seam_calls', n::text, true);
+              IF n > ${passFirst} THEN
+                RAISE EXCEPTION USING ERRCODE = '${code}', MESSAGE = 'test scanner refuses this text';
+              END IF;
             END IF;
             RETURN public.ppr_real_expr_rewrite(expr, form);
           END
@@ -1191,6 +1202,46 @@ describe('rewriter', () => {
     expect(await withRefusingScanner('per_row', '22000', (tx) => outcomeIn(tx, t, 'per_row')))
       .toEqual({ code: '22000' });
     expect((await ledger('ppr_unreadable'))[0]).toMatchObject({ state: 'per_statement', last_sqlstate: null });
+  });
+
+  it('per_row leaves a conversion row alone when the scanner refuses the policy after the ledger check', async () => {
+    const t = 'public.ppr_unreadable';
+    await set(t, 'per_row');
+    try {
+      expect(await set(t, 'per_statement')).toBe(1);
+      const before = await ledger('ppr_unreadable');
+      expect(before.map((r) => [r.state, r.installed_hash !== null])).toEqual([['per_statement', true]]);
+      const text = await storedText([t]);
+      // The ledger check reads the current text and the recorded original
+      // (two texts with the marker), which pass; the rewrite of the policy
+      // that follows is refused, so the policy is recorded as one the
+      // scanner cannot change.
+      const seen = await withRefusingScanner('per_row', 'PPU01', async (tx) => {
+        const [row] = await tx<{ changed: number }[]>`
+          SELECT public.breeze_policy_predicates_set(${t}::regclass, 'per_row') AS changed
+        `;
+        await tx`SELECT set_config('breeze.scope', 'system', true)`;
+        await tx`SET LOCAL search_path = pg_catalog, pg_temp`;
+        const rows = await tx<LedgerRow[]>`
+          SELECT policy_name, state, original_qual, original_with_check, installed_hash, attempts, last_sqlstate
+            FROM public.breeze_policy_predicate_ledger
+           WHERE table_schema = 'public' AND table_name = 'ppr_unreadable'
+           ORDER BY policy_name
+        `;
+        const [stored] = await tx<{ qual: string | null }[]>`
+          SELECT pg_get_expr(p.polqual, p.polrelid) AS qual FROM pg_policy p
+           WHERE p.polrelid = ${t}::regclass AND p.polname = 'p'
+        `;
+        return { changed: row!.changed, ledger: [...rows], qual: stored!.qual };
+      }, 2);
+      expect(seen).toEqual({ changed: 0, ledger: before, qual: text[0]!.qual });
+    } finally {
+      await set(t, 'per_row');
+      await asOwnerSystem(`
+        DELETE FROM public.breeze_policy_predicate_ledger
+         WHERE table_schema = 'public' AND table_name = 'ppr_unreadable'
+      `);
+    }
   });
 
   it('restores a policy written by hand in the three-argument form and records it', async () => {

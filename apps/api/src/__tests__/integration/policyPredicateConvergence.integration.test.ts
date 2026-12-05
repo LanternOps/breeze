@@ -25,10 +25,11 @@ const PPC_TREE = ['public.ppc_part', 'public.ppc_part_p1', 'public.ppc_part_p2',
 const LEDGER_NAMES = [
   'ppc_a', 'ppc_b', 'ppc_c', 'ppc_part', 'ppc_part_p1', 'ppc_part_p2', 'ppc_part_p3', 'ppc_late',
   'ppc_unsupported', 'ppc_mixed', 'ppc_ref', 'ppc_refd', 'ppc_gone', 'ppc_nochange', 'ppc_mixed_unsupported',
-  'ppc_unlogged',
+  'ppc_unlogged', 'ppc_gone2',
 ];
 // Tables the procedure must never attempt: a temporary table of the calling
-// session, a table in another schema, and an unlogged table in schema public.
+// session and a table in another schema. An unlogged table in schema public
+// is attempted like any other.
 const TEMP_TABLE = 'ppc_tmp';
 const OTHER_SCHEMA = 'ppc_other';
 const OTHER_TABLE = 'ppc_t';
@@ -65,7 +66,7 @@ const DROP_FIXTURES = `
   DROP VIEW IF EXISTS public.ppc_view;
   DROP TABLE IF EXISTS public.ppc_a, public.ppc_b, public.ppc_c, public.ppc_part, public.ppc_late,
     public.ppc_unsupported, public.ppc_mixed, public.ppc_ref, public.ppc_refd, public.ppc_gone,
-    public.ppc_nochange, public.ppc_mixed_unsupported, public.ppc_unlogged CASCADE;
+    public.ppc_nochange, public.ppc_mixed_unsupported, public.ppc_unlogged, public.ppc_gone2 CASCADE;
   DROP SCHEMA IF EXISTS ppc_shadow CASCADE;
   DROP SCHEMA IF EXISTS ppc_other CASCADE;
 `;
@@ -329,12 +330,14 @@ describe('converge procedure', () => {
   // connection is closed on release, and also when the LOCK itself fails.
   // With autoReleaseMs the lock is also let go after that long, so a call
   // that waits on it without a bound ends instead of hanging the run.
+  // commitWith(statement) runs the statement in the holding transaction and
+  // then commits it.
   async function holdLock(
     table: string, mode: string, autoReleaseMs?: number,
-  ): Promise<{ release: () => Promise<void> }> {
+  ): Promise<{ release: () => Promise<void>; commitWith: (statement: string) => Promise<void> }> {
     const holder = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => { release = resolve; });
+    let release!: (statement?: string) => void;
+    const released = new Promise<string | undefined>((resolve) => { release = resolve; });
     let locked!: () => void;
     const isLocked = new Promise<void>((resolve) => { locked = resolve; });
     // The server ends the hold itself if this process stops before releasing
@@ -343,7 +346,8 @@ describe('converge procedure', () => {
       await tx.unsafe(`SET LOCAL lock_timeout = '2s'`);
       await tx.unsafe(`LOCK TABLE ONLY ${qualified(table)} IN ${mode} MODE`);
       locked();
-      await released;
+      const statement = await released;
+      if (statement !== undefined) await tx.unsafe(statement);
     }));
     try {
       await Promise.race([isLocked, holding]);
@@ -351,14 +355,33 @@ describe('converge procedure', () => {
       await holder.end();
       throw err;
     }
-    const timer = autoReleaseMs === undefined ? undefined : setTimeout(release, autoReleaseMs);
-    return {
-      release: async () => {
+    const timer = autoReleaseMs === undefined ? undefined : setTimeout(() => release(), autoReleaseMs);
+    let ended: Promise<void> | undefined;
+    const end = (statement?: string) => {
+      ended ??= (async () => {
         clearTimeout(timer);
-        release();
+        release(statement);
         try { await holding; } finally { await holder.end(); }
-      },
+      })();
+      return ended;
     };
+    return { release: () => end(), commitWith: (statement: string) => end(statement) };
+  }
+
+  // Waits until the session `pid()` names is in pg_sleep (the procedure's
+  // back-off between two lock attempts) and returns true, or returns false
+  // once `done()` is true or 5 s have passed.
+  async function waitForBackOffSleep(pid: () => number | undefined, done: () => boolean): Promise<boolean> {
+    const deadline = Date.now() + 5_000;
+    while (!done() && Date.now() < deadline) {
+      const p = pid();
+      if (p !== undefined) {
+        const rows = await owner`SELECT 1 FROM pg_stat_activity WHERE pid = ${p} AND wait_event = 'PgSleep'`;
+        if (rows.length > 0) return true;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    return false;
   }
 
   // Releases every holder, even when one release fails, then reports the
@@ -382,6 +405,59 @@ describe('converge procedure', () => {
       await owner.unsafe('DROP EVENT TRIGGER IF EXISTS ppc_tamper');
     }
   }
+  // The scanner function as the migration installed it: oid and a hash of
+  // its source, recorded in beforeAll.
+  type ScannerIdentity = { oid: number; src: string; stand_in: boolean };
+  async function scannerIdentity(): Promise<ScannerIdentity> {
+    const [row] = await owner<ScannerIdentity[]>`
+      SELECT p.oid::int8::float8 AS oid, md5(p.prosrc) AS src,
+             to_regprocedure('public.ppc_real_expr_rewrite(text,text)') IS NOT NULL AS stand_in
+        FROM pg_proc p
+       WHERE p.oid = 'public.breeze_policy_expr_rewrite(text,text)'::regprocedure
+    `;
+    return row!;
+  }
+  let shippedScanner: ScannerIdentity;
+  async function scannerIsTheShippedOne(): Promise<boolean> {
+    const now = await scannerIdentity();
+    return now.oid === shippedScanner.oid && now.src === shippedScanner.src && !now.stand_in;
+  }
+  // Puts the shipped scanner back if a committed stand-in is in its place
+  // (a run that stopped inside withCommittedRefusingScanner).
+  const RESTORE_SCANNER = `
+    DO $d$ BEGIN
+      IF to_regprocedure('public.ppc_real_expr_rewrite(text,text)') IS NOT NULL THEN
+        DROP FUNCTION public.breeze_policy_expr_rewrite(text, text);
+        ALTER FUNCTION public.ppc_real_expr_rewrite(text, text) RENAME TO breeze_policy_expr_rewrite;
+      END IF;
+    END $d$
+  `;
+  // Commits a stand-in for the scanner that refuses (PPU01) every text under
+  // `form` and otherwise calls the shipped scanner, runs fn, and always puts
+  // the shipped scanner back. The procedure commits per table, so the
+  // stand-in has to be committed to be seen by it.
+  async function withCommittedRefusingScanner<T>(form: string, fn: () => Promise<T>): Promise<T> {
+    await owner.begin(async (tx) => {
+      await tx.unsafe(`
+        ALTER FUNCTION public.breeze_policy_expr_rewrite(text, text) RENAME TO ppc_real_expr_rewrite;
+        CREATE FUNCTION public.breeze_policy_expr_rewrite(expr text, form text) RETURNS text
+          LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF form = '${form}' AND expr IS NOT NULL THEN
+            RAISE EXCEPTION USING ERRCODE = 'PPU01', MESSAGE = 'test scanner refuses this text';
+          END IF;
+          RETURN public.ppc_real_expr_rewrite(expr, form);
+        END
+        $f$;
+      `);
+    });
+    try {
+      return await fn();
+    } finally {
+      await owner.unsafe(RESTORE_SCANNER);
+    }
+  }
+
   async function tamperTriggerCount(): Promise<number> {
     const rows = await owner<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_event_trigger WHERE evtname = 'ppc_tamper'`;
     return rows[0]!.n;
@@ -420,6 +496,8 @@ describe('converge procedure', () => {
 
   beforeAll(async () => {
     owner = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+    await owner.unsafe(RESTORE_SCANNER);
+    shippedScanner = await scannerIdentity();
     await dropOwnerRole();
     await owner.unsafe(DROP_FIXTURES);
     await deleteLedgerRows(LEDGER_NAMES);
@@ -442,6 +520,10 @@ describe('converge procedure', () => {
       try { await fn(); } catch (err) { errors.push(err); }
     };
     await step(() => owner.unsafe('DROP EVENT TRIGGER IF EXISTS ppc_tamper'));
+    await step(async () => {
+      await owner.unsafe(RESTORE_SCANNER);
+      if (!(await scannerIsTheShippedOne())) throw new Error('the scanner function is not the shipped one');
+    });
     await step(() => dropOwnerRole());
     await step(() => owner.unsafe(DROP_FIXTURES));
     await step(() => deleteLedgerRows(LEDGER_NAMES));
@@ -1050,15 +1132,16 @@ describe('converge procedure', () => {
     }
   });
 
-  describe('considers only permanent tables in schema public', () => {
+  describe('considers only tables in schema public that are not temporary', () => {
     const UNLOGGED = 'public.ppc_unlogged';
     const THREE_ARG_CALL =
       'public.breeze_has_org_access(org_id, (SELECT public.breeze_current_scope()), (SELECT public.breeze_accessible_org_ids()))';
 
     // Creates the temporary table on the calling session, the table in the
     // other schema and the unlogged table, each with a policy in the source
-    // form for `form`, holds ACCESS SHARE on each from other sessions, and
-    // runs the call.
+    // form for `form`, holds ACCESS SHARE on the temporary table and the
+    // other-schema table from other sessions, and runs the call with those
+    // two added to `tables`. `locks` covers those two tables only.
     async function callBesideOutsideTables(tables: string[] | null, form: 'per_statement' | 'per_row') {
       const expr = form === 'per_statement' ? 'breeze_has_org_access(org_id)' : THREE_ARG_CALL;
       await owner.unsafe(`
@@ -1077,14 +1160,11 @@ describe('converge procedure', () => {
       const watch = { oids: [] as number[] };
       let tempPolicies: string[] = [];
       try {
-        for (const table of [`${OTHER_SCHEMA}.${OTHER_TABLE}`, UNLOGGED]) {
-          holds.push(await holdLock(table, 'ACCESS SHARE'));
-          const [rel] = await owner<{ oid: number }[]>`SELECT ${table}::regclass::oid::int8::float8 AS oid`;
-          watch.oids.push(rel!.oid);
-        }
-        const tableList = tables === null
-          ? null
-          : [...tables, `pg_temp.${TEMP_TABLE}`, `${OTHER_SCHEMA}.${OTHER_TABLE}`, UNLOGGED];
+        const otherTable = `${OTHER_SCHEMA}.${OTHER_TABLE}`;
+        holds.push(await holdLock(otherTable, 'ACCESS SHARE'));
+        const [rel] = await owner<{ oid: number }[]>`SELECT ${otherTable}::regclass::oid::int8::float8 AS oid`;
+        watch.oids.push(rel!.oid);
+        const tableList = tables === null ? null : [...tables, `pg_temp.${TEMP_TABLE}`, otherTable];
         const run = await callWatchingLocks(tableList, {
           form,
           beforeCall: async (client) => {
@@ -1141,21 +1221,20 @@ describe('converge procedure', () => {
       await deleteLedgerRows(['ppc_unlogged']);
     });
 
-    it('never attempts them when they are named in the list', async () => {
-      const run = await callBesideOutsideTables(['public.ppc_a'], 'per_statement');
+    it('attempts an unlogged table and never a temporary or other-schema one; remaining counts only what it can visit', async () => {
+      const run = await callBesideOutsideTables(['public.ppc_a', UNLOGGED], 'per_statement');
       expect(run.locks).toEqual([]);
       expect(run.notices).toEqual([expect.stringMatching(SUMMARY)]);
-      expect(summary(run.notices).converted).toBe(1);
-      expect(summary(run.notices).skipped).toBe(0);
+      expect(summary(run.notices)).toEqual({ converted: 2, skipped: 0, remaining: 0 });
       expect(run.tempPolicies).toEqual([ONE_ARG]);
       expect(run.otherStillInSourceForm).toBe(true);
-      expect(run.unloggedStillInSourceForm).toBe(true);
+      expect(run.unloggedStillInSourceForm).toBe(false);
       expect(await outsideLedgerRows()).toEqual([]);
-      expect(await ledgerStates('ppc_unlogged')).toEqual([]);
-      expect(await remaining(['ppc_a'])).toBe(0);
+      expect((await ledgerStates('ppc_unlogged')).map((r) => r.state)).toEqual(['per_statement']);
+      expect(await remaining(['ppc_a', 'ppc_unlogged'])).toBe(0);
     });
 
-    it('never attempts them when no list is given', async () => {
+    it('with no list attempts an unlogged table and never a temporary or other-schema one', async () => {
       // With no list the call visits every table in the source form. per_row
       // visits the statement-context form, which no table outside this test
       // is in.
@@ -1164,14 +1243,113 @@ describe('converge procedure', () => {
       const run = await callBesideOutsideTables(null, 'per_row');
       expect(run.locks).toEqual([]);
       expect(run.notices).toEqual([expect.stringMatching(SUMMARY)]);
-      expect(summary(run.notices).converted).toBe(0);
-      expect(summary(run.notices).skipped).toBe(0);
+      expect(summary(run.notices)).toEqual({ converted: 1, skipped: 0, remaining: 0 });
       expect(run.tempPolicies).toEqual([THREE_ARG]);
       expect(run.otherStillInSourceForm).toBe(true);
-      expect(run.unloggedStillInSourceForm).toBe(true);
+      expect(run.unloggedStillInSourceForm).toBe(false);
       expect(await outsideLedgerRows()).toEqual([]);
-      expect(await ledgerStates('ppc_unlogged')).toEqual([]);
+      expect((await ledgerStates('ppc_unlogged')).map((r) => r.state)).toEqual(['per_row']);
     });
+  });
+
+  it('reports the rewriter changing no policy when the policy changed after the pre-check', async () => {
+    await deleteLedgerRows(['ppc_b']);
+    // The call reads ppc_b's policies, cannot lock the table, and sleeps
+    // before its next attempt; during that sleep the holder changes both
+    // policies so that neither calls the helper, and commits.
+    const hold = await holdLock('public.ppc_b', 'ACCESS SHARE');
+    let pid: number | undefined;
+    let finished = false;
+    let running: Promise<string[]> | undefined;
+    let sawSleep = false;
+    try {
+      running = call(['public.ppc_b'], {
+        beforeCall: async (client) => {
+          pid = (await client<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid;
+        },
+      }).finally(() => { finished = true; });
+      sawSleep = await waitForBackOffSleep(() => pid, () => finished);
+      if (sawSleep) {
+        await hold.commitWith(`
+          ALTER POLICY p_select ON public.ppc_b USING (org_id IS NOT NULL);
+          ALTER POLICY p_update ON public.ppc_b USING (org_id IS NOT NULL) WITH CHECK (org_id IS NOT NULL);
+        `);
+      }
+      const notices = await running;
+      expect(sawSleep, 'the call was not seen in its back-off sleep, so the policies were not changed in the window')
+        .toBe(true);
+      expect(notices).toEqual([
+        'breeze_policy_predicates_converge: skipped public.ppc_b; the rewriter changed no policy',
+        expect.stringMatching(SUMMARY),
+      ]);
+      expect(summary(notices)).toEqual({ converted: 0, skipped: 1, remaining: 0 });
+      expect(await ledgerStates('ppc_b')).toEqual([]);
+    } finally {
+      await hold.release();
+      await running?.catch(() => undefined);
+      await owner.unsafe(`
+        ALTER POLICY p_select ON public.ppc_b USING (breeze_has_org_access(org_id));
+        ALTER POLICY p_update ON public.ppc_b
+          USING (breeze_has_org_access(org_id)) WITH CHECK (breeze_has_org_access(org_id));
+      `);
+    }
+    expect(await storedText(['public.ppc_b'])).toEqual(originalText.filter((p) => p.tbl === 'public.ppc_b'));
+  });
+
+  it('skips a table dropped between the pre-check and the lock and converts the next table', async () => {
+    await owner.unsafe(`
+      CREATE TABLE public.ppc_gone2 (id integer, org_id uuid);
+      ALTER TABLE public.ppc_gone2 ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppc_gone2 USING (breeze_has_org_access(org_id));
+    `);
+    const [row] = await owner<{ oid: number }[]>`SELECT 'public.ppc_gone2'::regclass::oid::int AS oid`;
+    const oid = row!.oid;
+    // The call reads ppc_gone2's policy, cannot lock the table, and sleeps
+    // before its next attempt; during that sleep the holder drops the table
+    // and commits.
+    const hold = await holdLock('public.ppc_gone2', 'ACCESS SHARE');
+    let pid: number | undefined;
+    let finished = false;
+    let running: Promise<string[]> | undefined;
+    let sawSleep = false;
+    try {
+      running = call(['public.ppc_gone2', ...FIXTURES], {
+        beforeCall: async (client) => {
+          pid = (await client<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid;
+        },
+      }).finally(() => { finished = true; });
+      sawSleep = await waitForBackOffSleep(() => pid, () => finished);
+      if (sawSleep) await hold.commitWith('DROP TABLE public.ppc_gone2');
+      const notices = await running;
+      expect(sawSleep, 'the call was not seen in its back-off sleep, so the table was not dropped in the window')
+        .toBe(true);
+      expect(notices).toHaveLength(2);
+      expect(notices[0]).toMatch(new RegExp(
+        `^breeze_policy_predicates_converge: skipped ${oid} \\(SQLSTATE (42601|42P01): .+\\); a later pass retries it$`,
+      ));
+      expect(summary(notices)).toEqual({ converted: FIXTURES.length, skipped: 1, remaining: 0 });
+      expect(await ledgerStates('ppc_gone2')).toEqual([]);
+    } finally {
+      await hold.release();
+      await running?.catch(() => undefined);
+      await owner.unsafe('DROP TABLE IF EXISTS public.ppc_gone2');
+    }
+  });
+
+  it('a per_row pass leaves a conversion row alone when the reverse refuses the policy', async () => {
+    await deleteLedgerRows(['ppc_a']);
+    await call(['public.ppc_a']);
+    const before = await ledgerStates('ppc_a');
+    expect(before.map((r) => [r.state, r.installed_hash !== null])).toEqual([
+      ['per_statement', true], ['per_statement', true],
+    ]);
+    const notices = await withCommittedRefusingScanner('per_row', () => call(['public.ppc_a'], { form: 'per_row' }));
+    expect(notices).toEqual([
+      'breeze_policy_predicates_converge: skipped public.ppc_a; no policy on it can be changed',
+      expect.stringMatching(SUMMARY),
+    ]);
+    expect(await ledgerStates('ppc_a')).toEqual(before);
+    expect(await scannerIsTheShippedOne()).toBe(true);
   });
 
   it('records a skip only on the policies still in the source form', async () => {

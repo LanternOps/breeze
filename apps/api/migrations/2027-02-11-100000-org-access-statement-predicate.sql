@@ -373,7 +373,9 @@ REVOKE ALL ON FUNCTION public.breeze_policy_expr_rewrite(text, text) FROM PUBLIC
 --   4. Rewrite USING and WITH CHECK separately with the scanner above. Only
 --      a slot whose text changed is sent to ALTER POLICY; an absent slot
 --      stays absent. A policy the scanner refuses (PPU01) is left as it is
---      and recorded as unsupported_argument; the others still convert.
+--      and recorded as unsupported_argument (under per_row, a ledger row
+--      that records a conversion, one with a hash, is left as it is); the
+--      others still convert.
 --   5. Read the stored text back and require that the policy no longer
 --      depends on the source function, does depend on the target function,
 --      and that reverse(stored) equals reverse(original), where reverse(x) is
@@ -563,7 +565,8 @@ BEGIN
         SET state = EXCLUDED.state,
             attempts = l.attempts + 1,
             last_sqlstate = EXCLUDED.last_sqlstate,
-            updated_at = EXCLUDED.updated_at;
+            updated_at = EXCLUDED.updated_at
+        WHERE form <> 'per_row' OR l.installed_hash IS NULL;
       CONTINUE;
     END IF;
 
@@ -680,20 +683,24 @@ REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FRO
 -- Each iteration sets that search_path, system scope and a 250 ms
 -- lock_timeout (all transaction-local, so they are set again after every
 -- COMMIT), re-reads the catalog for the next table in regclass text order
--- that still has a dependent policy, is a permanent relation in schema
--- public, lies in tables and was not attempted in this pass, and then,
--- inside its own exception block:
+-- that still has a dependent policy, is in schema public and is not a
+-- temporary relation (an unlogged one is attempted), lies in tables and was
+-- not attempted in this pass, and then, inside its own exception block:
 --   0. without the table lock, reads the USING and WITH CHECK text of each
 --      dependent policy with pg_get_expr (which opens the table in ACCESS
---      SHARE mode for the moment of the read, so it waits only behind an
---      ACCESS EXCLUSIVE holder) and runs the scanner on it for form, as the
---      rewriter would, catching only its PPU01 per policy. A table dropped
---      meanwhile reads back as no text. If no policy would get a changed
---      text, the table is not locked: each policy the scanner refused gets
---      ledger state unsupported_argument with SQLSTATE PPU01 (a new row with
---      attempts 1, a row in another state attempts + 1, a row already in
---      that state keeps its attempts; original text and hash are never
---      written here), and steps 1 to 4 are left out. The table can change
+--      SHARE mode for the moment of the read; that can wait, up to the
+--      iteration's 250 ms lock_timeout, behind an ACCESS EXCLUSIVE holder
+--      and also behind a queued ACCESS EXCLUSIVE request, and a wait that
+--      ends in 55P03 is recorded as lock_skipped like the lock steps below)
+--      and runs the scanner on it for form, as the rewriter would, catching
+--      only its PPU01 per policy. A table dropped meanwhile reads back as no
+--      text. If no policy would get a changed text, the table is not locked:
+--      each policy the scanner refused gets ledger state
+--      unsupported_argument with SQLSTATE PPU01 (a new row with attempts 1,
+--      a row in another state attempts + 1, a row already in that state
+--      keeps its attempts; original text and hash are never written here;
+--      under per_row a row that records a conversion, one with a hash, is
+--      left as it is), and steps 1 to 4 are left out. The table can change
 --      between this read and the lock; the rewriter reads it again under the
 --      lock;
 --   1. LOCK TABLE ONLY ... IN ACCESS EXCLUSIVE MODE NOWAIT;
@@ -727,13 +734,14 @@ REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FRO
 -- as a NOTICE), or, after at least one table, when more than p_budget has
 -- passed since the call began. It ends with a NOTICE
 -- giving the number of tables converted, skipped and still holding a
--- dependent policy (or saying that last number could not be read), then
+-- dependent policy among those the next-table read can visit (or saying
+-- that last number could not be read), then
 -- puts the caller's search_path, scope and lock_timeout back. No error in
 -- that work leaves the CALL.
 --
 -- A statement cancel, or a statement_timeout set for the whole CALL, that
--- lands outside those handled blocks (between a COMMIT and the next
--- iteration's first statement, during a COMMIT, or during the final
+-- lands outside those handled blocks (for example between a COMMIT and the
+-- next iteration's first statement, during a COMMIT, or during the final
 -- restores) does raise out of the CALL. The tables already committed stay
 -- converted. A caller that must not fail on it has to allow for that
 -- itself.
@@ -817,7 +825,7 @@ BEGIN
       SELECT c.oid::pg_catalog.regclass INTO t
         FROM pg_catalog.pg_class c
        WHERE (p_tables IS NULL OR c.oid = ANY (p_tables::pg_catalog.oid[]))
-         AND c.relpersistence = 'p'
+         AND c.relpersistence <> 't'
          AND c.relnamespace = 'public'::pg_catalog.regnamespace::pg_catalog.oid
          AND NOT (c.oid = ANY (attempted))
          AND EXISTS (
@@ -898,8 +906,9 @@ BEGIN
               attempts = CASE WHEN l.state = 'unsupported_argument' THEN l.attempts ELSE l.attempts + 1 END,
               last_sqlstate = EXCLUDED.last_sqlstate,
               updated_at = EXCLUDED.updated_at
-          WHERE l.state IS DISTINCT FROM 'unsupported_argument'
-             OR l.last_sqlstate IS DISTINCT FROM 'PPU01';
+          WHERE (l.state IS DISTINCT FROM 'unsupported_argument'
+                 OR l.last_sqlstate IS DISTINCT FROM 'PPU01')
+            AND (p_form <> 'per_row' OR l.installed_hash IS NULL);
       END IF;
     EXCEPTION
       WHEN query_canceled THEN
@@ -967,13 +976,17 @@ BEGIN
   PERFORM pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true);
   PERFORM pg_catalog.set_config('lock_timeout', '250ms', true);
   BEGIN
+    -- The same tables the next-table read above can visit.
     SELECT pg_catalog.count(DISTINCT p.polrelid)::pg_catalog.int4 INTO left_over
       FROM pg_catalog.pg_policy p
+      JOIN pg_catalog.pg_class c ON c.oid = p.polrelid
       JOIN pg_catalog.pg_depend d
         ON d.classid = 'pg_catalog.pg_policy'::pg_catalog.regclass AND d.objid = p.oid
      WHERE d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
        AND d.refobjid = source_fn
-       AND (p_tables IS NULL OR p.polrelid = ANY (p_tables::pg_catalog.oid[]));
+       AND (p_tables IS NULL OR c.oid = ANY (p_tables::pg_catalog.oid[]))
+       AND c.relpersistence <> 't'
+       AND c.relnamespace = 'public'::pg_catalog.regnamespace::pg_catalog.oid;
   EXCEPTION WHEN query_canceled OR OTHERS THEN
     count_code := SQLSTATE;
     count_message := SQLERRM;
