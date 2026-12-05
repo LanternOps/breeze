@@ -44,6 +44,7 @@ describe('backup status report dates (#12048)', () => {
       lastSuccessAt: '2026-03-23T12:00:00.000Z', lastSessionAt: null, selectedBytes: null, usedBytes: null, errorsCount: 0,
       dataSources: [], history28d: [], agentOnline: null,
       verifiedBootableAt: null, verifiedBootable: null, verifiedBootableFailedChecks: null,
+      lastTestRestoreAt: null, lastTestRestoreStatus: null,
     }],
     truncated: false,
     options: { includeDevicesWithoutBackup: true, sources: ['breeze'] },

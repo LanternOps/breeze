@@ -35,6 +35,8 @@ function makeRow(overrides: Partial<BackupHealthRow> = {}): BackupHealthRow {
     verifiedBootableAt: null,
     verifiedBootable: null,
     verifiedBootableFailedChecks: null,
+    lastTestRestoreAt: null,
+    lastTestRestoreStatus: null,
     ...overrides,
   };
 }
@@ -144,5 +146,37 @@ describe('BackupHealthDeviceTable — Verified bootable column', () => {
       formatDateTime(at, { fallback: '', month: 'short', day: 'numeric', year: 'numeric' }),
     );
     expect(screen.getByTestId('backup-health-verified-provider:new').textContent).toBe('Never run');
+  });
+});
+
+describe('BackupHealthDeviceTable — Last test restore column', () => {
+  it('shows the status and date of the last test restore on a Breeze row', () => {
+    const at = '2026-11-20T04:00:00.000Z';
+    render(<BackupHealthDeviceTable rows={[
+      makeRow({ key: 'breeze:ok', lastTestRestoreAt: at, lastTestRestoreStatus: 'passed' }),
+      makeRow({ key: 'breeze:bad', lastTestRestoreAt: at, lastTestRestoreStatus: 'failed' }),
+    ]} />);
+    expect(screen.getByRole('columnheader', { name: 'Last test restore' })).toBeInTheDocument();
+    const ok = screen.getByTestId('backup-health-test-restore-breeze:ok');
+    expect(ok).toHaveTextContent('Passed');
+    expect(ok).toHaveTextContent(formatDateTime(at, { fallback: '', month: 'short', day: 'numeric', year: 'numeric' }));
+    expect(screen.getByTestId('backup-health-test-restore-breeze:bad')).toHaveTextContent('Failed');
+  });
+
+  it('shows "Never" for a Breeze device never test-restored and a dash for provider rows', () => {
+    render(<BackupHealthDeviceTable rows={[
+      makeRow({ key: 'breeze:new' }),
+      makeRow({ key: 'provider:cove', source: 'provider', providerKey: 'cove', providerLabel: 'Cove Data Protection' }),
+    ]} />);
+    expect(screen.getByTestId('backup-health-test-restore-breeze:new').textContent).toBe('Never');
+    expect(screen.getByTestId('backup-health-test-restore-provider:cove').textContent).toBe('--');
+  });
+
+  it('treats a saved row that omits the fields as never tested', () => {
+    const legacy = makeRow({ key: 'breeze:old' }) as Partial<BackupHealthRow>;
+    delete legacy.lastTestRestoreAt;
+    delete legacy.lastTestRestoreStatus;
+    render(<BackupHealthDeviceTable rows={[legacy as BackupHealthRow]} />);
+    expect(screen.getByTestId('backup-health-test-restore-breeze:old').textContent).toBe('Never');
   });
 });

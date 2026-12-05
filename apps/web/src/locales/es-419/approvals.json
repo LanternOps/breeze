@@ -90,6 +90,11 @@
     "codeThrottled": "Se probaron demasiados códigos. Espera unos minutos e inténtalo de nuevo.",
     "codeUnavailable": "Por ahora no se pueden verificar códigos. Inténtalo de nuevo en un momento.",
     "codeNotPermitted": "Tu organización no permite códigos de autenticación para esto. Cierra sesión, vuelve a iniciar sesión con tu segundo factor y luego aprueba.",
+    "reauthRequired": "Esta es una solicitud crítica. Confirma que eres tú con tu contraseña o con un código de tu app de autenticación y luego aprueba de nuevo.",
+    "reauthElsewhere": "Esta es una solicitud crítica. Apruébala desde la página de Aprobaciones, donde puedes confirmar tu contraseña o un código de tu app de autenticación.",
+    "passwordRejected": "No se aceptó esa contraseña. Revísala e inténtalo de nuevo.",
+    "passwordThrottled": "Demasiados intentos de contraseña. Espera unos minutos e inténtalo de nuevo.",
+    "passwordUnavailable": "Por ahora no se puede verificar tu contraseña. Inténtalo de nuevo en un momento.",
     "batchMfaRequired": "Para aprobar estas solicitudes en conjunto se necesita una sesión iniciada con autenticación multifactor. Aprueba cada solicitud por separado con un código de tu app de autenticación, o cierra sesión y vuelve a iniciarla con tu segundo factor.",
     "approverScopeRequired": "Esta aprobación afecta a todas las organizaciones del partner, así que requiere un aprobador a nivel de partner con acceso a todas las organizaciones.",
     "verificationFailed": "La verificación se canceló o falló. Inténtalo de nuevo.",
@@ -107,6 +112,15 @@
     "label": "Código de tu app de autenticación",
     "hint": "Cada código sirve una sola vez y se verifica solo para esta aprobación.",
     "spent": "El código que ingresaste ya se usó. Para aprobar de nuevo, ingresa el siguiente código de tu app de autenticación."
+  },
+  "reauth": {
+    "passwordLabel": "Tu contraseña, para aprobar una solicitud crítica",
+    "codeLabel": "Código de tu app de autenticación, para aprobar una solicitud crítica",
+    "usePassword": "Usar tu contraseña en su lugar",
+    "useCode": "Usar un código de autenticación en su lugar",
+    "hint": "Se verifica solo para esta aprobación y no se guarda.",
+    "unavailable": "Las solicitudes críticas requieren tu contraseña o un código de una app de autenticación, y esta cuenta no tiene ninguno de los dos. Configura una app de autenticación en tu perfil y aprueba de nuevo.",
+    "openProfile": "Abrir perfil"
   },
   "registerDevice": "Registrar dispositivo",
   "alwaysAllow": {

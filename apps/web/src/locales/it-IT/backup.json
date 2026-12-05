@@ -1143,6 +1143,7 @@
       "history": "Ultimi 28 giorni",
       "errors": "Errori",
       "verifiedBootable": "Avviabilità verificata",
+      "lastTestRestore": "Ultimo ripristino di prova",
       "agent": "Agente"
     },
     "verifiedBootable": {
@@ -1150,6 +1151,14 @@
       "failed": "Non riuscito",
       "never_run": "Mai eseguito",
       "not_applicable": "n.d."
+    },
+    "testRestore": {
+      "passed": "Superato",
+      "failed": "Non riuscito",
+      "partial": "Parziale",
+      "pending": "In attesa",
+      "running": "In corso",
+      "never": "Mai"
     },
     "dataSource": {
       "files": "File e cartelle",

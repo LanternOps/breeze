@@ -90,6 +90,11 @@
     "codeThrottled": "Sono stati provati troppi codici. Attendi qualche minuto e riprova.",
     "codeUnavailable": "Al momento non è possibile verificare i codici. Riprova tra un attimo.",
     "codeNotPermitted": "La tua organizzazione non consente i codici dell'app di autenticazione per questa operazione. Esci, accedi di nuovo con il secondo fattore, quindi approva.",
+    "reauthRequired": "Questa è una richiesta critica. Conferma la tua identità con la password o con un codice della tua app di autenticazione, poi approva di nuovo.",
+    "reauthElsewhere": "Questa è una richiesta critica. Approvala dalla pagina Approvazioni, dove puoi confermare la password o un codice della tua app di autenticazione.",
+    "passwordRejected": "La password non è stata accettata. Controllala e riprova.",
+    "passwordThrottled": "Troppi tentativi di password. Attendi qualche minuto e riprova.",
+    "passwordUnavailable": "Al momento non è possibile verificare la password. Riprova tra un attimo.",
     "batchMfaRequired": "L'approvazione congiunta di queste richieste richiede una sessione avviata con l'autenticazione a più fattori. Approva ogni richiesta singolarmente con un codice della tua app di autenticazione, oppure esci e accedi di nuovo con il secondo fattore.",
     "approverScopeRequired": "Questa approvazione riguarda tutte le organizzazioni del partner, quindi richiede un approvatore a livello di partner con accesso a tutte le organizzazioni.",
     "verificationFailed": "La verifica è stata annullata o non è riuscita. Riprova.",
@@ -107,6 +112,15 @@
     "label": "Codice della tua app di autenticazione",
     "hint": "Ogni codice funziona una sola volta e viene verificato solo per questa approvazione.",
     "spent": "Il codice inserito è già stato usato. Per approvare di nuovo, inserisci il codice successivo della tua app di autenticazione."
+  },
+  "reauth": {
+    "passwordLabel": "La tua password, per approvare una richiesta critica",
+    "codeLabel": "Codice della tua app di autenticazione, per approvare una richiesta critica",
+    "usePassword": "Usa invece la password",
+    "useCode": "Usa invece un codice di autenticazione",
+    "hint": "Verificato solo per questa approvazione e non salvato.",
+    "unavailable": "Le richieste critiche richiedono la password o un codice di un'app di autenticazione, e questo account non ha né l'una né l'altro. Configura un'app di autenticazione nel profilo, poi approva di nuovo.",
+    "openProfile": "Apri profilo"
   },
   "registerDevice": "Registra dispositivo",
   "alwaysAllow": {

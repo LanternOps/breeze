@@ -27,7 +27,7 @@ import { parseBackupObjectKey } from './backupObjectKey';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { indexMatchesAttestation } from './backupRestoreIntegrity';
 import { physicalKeyFor, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from './backupKeyLayout';
-import { recordSnapshotFileIndex } from './backupMetrics';
+import { recordSnapshotFileIndex, recordSnapshotIndexDeltaRatio } from './backupMetrics';
 import { refreshCheckpointEntriesStatistics, refreshSnapshotFileIndexStatistics } from './backupSnapshotFileIndexStatistics';
 import { resolveDeltaPublishMode } from './backupIndexDeltaFlag';
 import {
@@ -65,6 +65,10 @@ export type HydrationOutcome =
       rowsWritten: number;
       /** Entries written to a new checkpoint by this publish; 0 when none was written. */
       checkpointEntriesWritten: number;
+      /** What this publish wrote, for telemetry (#12741): `checkpoint` is a delta publish that wrote a new checkpoint. */
+      publishKind: 'rows' | 'delta' | 'checkpoint';
+      /** `(adds + tombstones) / checkpoint entries` of a delta publish against an existing checkpoint; null otherwise or for an empty checkpoint. */
+      deltaRatio: number | null;
       externalCount: number;
       originSnapshotIds: string[];
     }
@@ -922,6 +926,10 @@ async function verifyOriginsAndWrite(
         entryCount: inserted,
         rowsWritten: published ? published.adds + published.tombstones : inserted,
         checkpointEntriesWritten: published?.checkpointWritten ? published.checkpointEntries : 0,
+        publishKind: !published ? 'rows' : published.checkpointWritten ? 'checkpoint' : 'delta',
+        deltaRatio: published && !published.checkpointWritten && published.checkpointEntries > 0
+          ? (published.adds + published.tombstones) / published.checkpointEntries
+          : null,
         externalCount,
         originSnapshotIds: [...originCounts.keys()],
       };
@@ -956,7 +964,26 @@ export async function hydrateSnapshotFileIndex(
     'hydration',
     outcome.status === 'failed' ? outcome.failure : outcome.status === 'skipped' ? outcome.reason : outcome.status,
   );
+  if (outcome.status === 'complete') recordPublishTelemetry(outcome);
   return outcome;
+}
+
+/**
+ * Called after the publish transaction has committed. A metric must never
+ * fail a publish that is already durable, so a recorder that throws is logged.
+ */
+function recordPublishTelemetry(outcome: Extract<HydrationOutcome, { status: 'complete' }>): void {
+  try {
+    // A new checkpoint's rows are its entries; any other publish's are its own rows.
+    recordSnapshotFileIndex(
+      'publish',
+      outcome.publishKind,
+      outcome.publishKind === 'checkpoint' ? outcome.checkpointEntriesWritten : outcome.rowsWritten,
+    );
+    if (outcome.deltaRatio !== null) recordSnapshotIndexDeltaRatio(outcome.deltaRatio);
+  } catch (err) {
+    console.error('[backupSnapshotFileIndex] Could not record publish telemetry:', err);
+  }
 }
 
 async function runHydration(

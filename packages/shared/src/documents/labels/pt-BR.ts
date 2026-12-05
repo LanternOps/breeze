@@ -56,6 +56,7 @@ export const DOCUMENT_LABELS_PT_BR: DocumentLabels = Object.freeze({
     overdue: 'Vencida',
     paid: 'Paga',
     void: 'Anulada',
+    refunded: 'Reembolsada',
   }),
   perMonth: Object.freeze({ text: '/mês', srText: 'por mês' }),
   perYear: Object.freeze({ text: '/ano', srText: 'por ano' }),
@@ -64,6 +65,7 @@ export const DOCUMENT_LABELS_PT_BR: DocumentLabels = Object.freeze({
     from: 'De',
     taxId: (id: string) => `ID fiscal: ${id}`,
     payOnline: 'Pagar on-line:',
+    refundedNotice: 'Esta fatura foi reembolsada integralmente. Nenhum pagamento é devido.',
     category: (name: string) => `Categoria: ${name}`,
   }),
   // ---- W2a (#9418) / W2b (#9419): quote document ----

@@ -277,6 +277,26 @@ function buildBreezeLeg(
       totalSize: latest.totalSize,
       errorsCount: latest.errorCount,
       hasJobs: sql<boolean>`(${latest.deviceId} is not null)`.as('hasJobs'),
+      // Newest REAL test restore (a simulated run proves nothing). Correlated
+      // on org_id + device_id so backup_verify_org_device_idx serves it.
+      lastTestRestoreAt: sql<Date | null>`(
+        select max(coalesce(bv.completed_at, bv.started_at))
+        from backup_verifications bv
+        where bv.org_id = ${devices.orgId}
+          and bv.device_id = ${devices.id}
+          and bv.verification_type = 'test_restore'
+          and coalesce(bv.details->>'simulated', 'false') <> 'true'
+      )`.as('lastTestRestoreAt'),
+      lastTestRestoreStatus: sql<string | null>`(
+        select bv.status
+        from backup_verifications bv
+        where bv.org_id = ${devices.orgId}
+          and bv.device_id = ${devices.id}
+          and bv.verification_type = 'test_restore'
+          and coalesce(bv.details->>'simulated', 'false') <> 'true'
+        order by coalesce(bv.completed_at, bv.started_at) desc nulls last
+        limit 1
+      )`.as('lastTestRestoreStatus'),
     })
     .from(devices)
     .innerJoin(organizations, eq(organizations.id, devices.orgId))
@@ -648,6 +668,8 @@ export async function getFirstPartyCoverageForDevices(
         totalSize: null,
         errorsCount: row.errorsCount,
         hasJobs: row.jobStatus != null,
+        lastTestRestoreAt: null,
+        lastTestRestoreStatus: null,
       },
       { now },
     );

@@ -1143,6 +1143,7 @@
       "history": "Letzte 28 Tage",
       "errors": "Fehler",
       "verifiedBootable": "Startfähigkeit geprüft",
+      "lastTestRestore": "Letzte Testwiederherstellung",
       "agent": "Agent"
     },
     "verifiedBootable": {
@@ -1150,6 +1151,14 @@
       "failed": "Fehlgeschlagen",
       "never_run": "Nie ausgeführt",
       "not_applicable": "k. A."
+    },
+    "testRestore": {
+      "passed": "Bestanden",
+      "failed": "Fehlgeschlagen",
+      "partial": "Teilweise",
+      "pending": "Ausstehend",
+      "running": "Läuft",
+      "never": "Nie"
     },
     "dataSource": {
       "files": "Dateien & Ordner",
