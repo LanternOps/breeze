@@ -191,7 +191,7 @@ export function deployKeyAlertText(alert: DeployKeyAlert, key: KeyFacts, now: Da
         priority: 'normal',
         title: 'A deploy key expires soon',
         message: `Deploy key ${quoted(key)} expires in ${days} ${days === 1 ? 'day' : 'days'} `
-          + `(${alert.expiresAt.toISOString().slice(0, 10)}). Machines imaged with it will stop enrolling then. `
+          + `(${alert.expiresAt.toISOString().slice(0, 10)} UTC). Machines imaged with it will stop enrolling then. `
           + 'Rotate it and rebuild the image with the new key.',
       };
     }

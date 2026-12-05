@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Claves de implementación",
-    "description": "Esta es la configuración de claves de imagen del área de espera. Una clave de implementación va dentro de una imagen de equipo. Un equipo creado con ella se inscribe con `breeze-agent enroll <key>` y espera aquí hasta que lo asignes. Trata toda clave como pública: quien tiene la imagen tiene la clave.",
+    "description": "Esta es la configuración de claves de imagen del área de espera. Una clave de implementación va dentro de una imagen de equipo. Un equipo creado con ella se inscribe con <cmd>{{command}}</cmd> y espera aquí hasta que lo asignes. Trata toda clave como pública: quien tiene la imagen tiene la clave.",
     "usage": "{{active}} de {{maxActive}} claves activas · {{parked}} de {{cap}} dispositivos en espera",
     "loading": "Cargando claves de implementación…",
     "loadFailed": "No se pudieron cargar las claves de implementación.",
@@ -4368,6 +4368,7 @@
     "revoke": {
       "title": "¿Revocar {{name}}?",
       "retryTitle": "¿Vencer los dispositivos que {{name}} aún retiene?",
+      "messageNone": "La clave deja de funcionar de inmediato. Ningún dispositivo que estacionó está en espera ahora. Los equipos creados con esta imagen ya no podrán inscribirse. No se puede deshacer.",
       "message_one": "La clave deja de funcionar de inmediato, y el dispositivo que estacionó y sigue en espera se vence y recibe la orden de desinstalar el agente. Los equipos creados con esta imagen ya no podrán inscribirse. No se puede deshacer.",
       "message_other": "La clave deja de funcionar de inmediato, y los {{count}} dispositivos que estacionó y siguen en espera se vencen y reciben la orden de desinstalar el agente. Los equipos creados con esta imagen ya no podrán inscribirse. No se puede deshacer.",
       "done_one": "{{name}} revocada; {{count}} dispositivo en espera vencido.",

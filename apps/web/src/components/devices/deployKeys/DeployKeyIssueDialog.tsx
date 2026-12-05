@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, KeyRound } from 'lucide-react';
 import { Dialog } from '../../shared/Dialog';
@@ -65,20 +65,28 @@ export default function DeployKeyIssueDialog({ open, partnerId, limits, rotateFr
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
 
+  // Reset the form when the dialog opens or targets another key, and only
+  // then. Issuing a key reloads the list, which hands this dialog new
+  // `limits` and `rotateFrom` objects; resetting on those would drop the key
+  // shown once before the admin could copy it.
+  const latest = useRef({ rotateFrom, limits });
+  latest.current = { rotateFrom, limits };
+  const rotateFromId = rotateFrom?.id ?? null;
   useEffect(() => {
     if (!open) return;
-    setName(rotateFrom?.name ?? '');
-    setImageLabel(rotateFrom?.imageLabel ?? '');
-    setExpiresInDays(clamp(DEPLOY_KEY_DEFAULT_TERMS.expiresInDays, limits.maxTtlDays));
-    setMaxUsage(clamp(rotateFrom?.maxUsage ?? DEPLOY_KEY_DEFAULT_TERMS.maxUsage, limits.maxUsage));
-    setMaxParked(clamp(rotateFrom?.maxParked ?? DEPLOY_KEY_DEFAULT_TERMS.maxParked, limits.maxParked));
-    setSourceText((rotateFrom?.sourceCidrs ?? []).join('\n'));
+    const { rotateFrom: from, limits: lim } = latest.current;
+    setName(from?.name ?? '');
+    setImageLabel(from?.imageLabel ?? '');
+    setExpiresInDays(clamp(DEPLOY_KEY_DEFAULT_TERMS.expiresInDays, lim.maxTtlDays));
+    setMaxUsage(clamp(from?.maxUsage ?? DEPLOY_KEY_DEFAULT_TERMS.maxUsage, lim.maxUsage));
+    setMaxParked(clamp(from?.maxParked ?? DEPLOY_KEY_DEFAULT_TERMS.maxParked, lim.maxParked));
+    setSourceText((from?.sourceCidrs ?? []).join('\n'));
     setSubmitting(false);
     setError(null);
     setIssued(null);
     setCopied(false);
     setCopyFailed(false);
-  }, [open, rotateFrom, limits]);
+  }, [open, rotateFromId]);
 
   const terms: DeployKeyTerms = useMemo(() => ({
     expiresInDays,

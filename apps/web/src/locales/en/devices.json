@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Deploy keys",
-    "description": "These are the holding area's image-key settings. A deploy key goes inside a machine image. A machine imaged with it enrolls with `breeze-agent enroll <key>` and waits here until you assign it. Treat every key as public: anyone with the image has it.",
+    "description": "These are the holding area's image-key settings. A deploy key goes inside a machine image. A machine imaged with it enrolls with <cmd>{{command}}</cmd> and waits here until you assign it. Treat every key as public: anyone with the image has it.",
     "usage": "{{active}} of {{maxActive}} active keys · {{parked}} of {{cap}} devices waiting",
     "loading": "Loading deploy keys…",
     "loadFailed": "Could not load deploy keys.",
@@ -4368,6 +4368,7 @@
     "revoke": {
       "title": "Revoke {{name}}?",
       "retryTitle": "Expire the devices {{name}} still holds?",
+      "messageNone": "The key stops working at once. No device it parked is waiting now. Machines imaged with this key can no longer enroll. This cannot be undone.",
       "message_one": "The key stops working at once, and the device it parked that is still waiting is expired and told to uninstall the agent. Machines imaged with this key can no longer enroll. This cannot be undone.",
       "message_other": "The key stops working at once, and the {{count}} devices it parked that are still waiting are expired and told to uninstall the agent. Machines imaged with this key can no longer enroll. This cannot be undone.",
       "done_one": "{{name}} revoked; {{count}} waiting device expired.",

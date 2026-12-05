@@ -109,7 +109,7 @@ describe('deployKeyAlertText', () => {
 
     const expiring = deployKeyAlertText({ kind: 'expiring', partnerId: PARTNER, deployKeyId: KEY, expiresAt: facts.expiresAt }, facts, NOW);
     expect(expiring).toMatchObject({ type: 'system', priority: 'normal' });
-    expect(expiring.message).toContain('expires in 16 days (2026-12-20)');
+    expect(expiring.message).toContain('expires in 16 days (2026-12-20 UTC)');
     expect(expiring.message).toMatch(/Rotate it/);
   });
 });

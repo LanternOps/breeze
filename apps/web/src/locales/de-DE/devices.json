@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Bereitstellungsschlüssel",
-    "description": "Dies sind die Image-Schlüssel-Einstellungen des Wartebereichs. Ein Bereitstellungsschlüssel steckt in einem Maschinen-Image. Eine damit installierte Maschine registriert sich mit `breeze-agent enroll <key>` und wartet hier, bis Sie sie zuweisen. Behandeln Sie jeden Schlüssel als öffentlich: Wer das Image hat, hat den Schlüssel.",
+    "description": "Dies sind die Image-Schlüssel-Einstellungen des Wartebereichs. Ein Bereitstellungsschlüssel steckt in einem Maschinen-Image. Eine damit installierte Maschine registriert sich mit <cmd>{{command}}</cmd> und wartet hier, bis Sie sie zuweisen. Behandeln Sie jeden Schlüssel als öffentlich: Wer das Image hat, hat den Schlüssel.",
     "usage": "{{active}} von {{maxActive}} aktiven Schlüsseln · {{parked}} von {{cap}} Geräten wartend",
     "loading": "Bereitstellungsschlüssel werden geladen…",
     "loadFailed": "Bereitstellungsschlüssel konnten nicht geladen werden.",
@@ -4368,6 +4368,7 @@
     "revoke": {
       "title": "{{name}} widerrufen?",
       "retryTitle": "Die Geräte ablaufen lassen, die {{name}} noch hält?",
+      "messageNone": "Der Schlüssel funktioniert sofort nicht mehr. Derzeit wartet kein von ihm geparktes Gerät. Maschinen mit diesem Image können sich nicht mehr registrieren. Dies kann nicht rückgängig gemacht werden.",
       "message_one": "Der Schlüssel funktioniert sofort nicht mehr, und das von ihm geparkte, noch wartende Gerät läuft ab und erhält den Auftrag, den Agenten zu deinstallieren. Maschinen mit diesem Image können sich nicht mehr registrieren. Dies kann nicht rückgängig gemacht werden.",
       "message_other": "Der Schlüssel funktioniert sofort nicht mehr, und die {{count}} von ihm geparkten, noch wartenden Geräte laufen ab und erhalten den Auftrag, den Agenten zu deinstallieren. Maschinen mit diesem Image können sich nicht mehr registrieren. Dies kann nicht rückgängig gemacht werden.",
       "done_one": "{{name}} widerrufen; {{count}} wartendes Gerät abgelaufen.",

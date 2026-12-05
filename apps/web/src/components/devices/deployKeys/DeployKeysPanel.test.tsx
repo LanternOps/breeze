@@ -226,6 +226,18 @@ describe('DeployKeysPanel — revoke', () => {
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringMatching(/3 waiting devices expired/) }));
   });
 
+  it('says so when the key holds no waiting device', async () => {
+    const user = userEvent.setup();
+    routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, listing({ deployKeys: [keyRow({ parkedCount: 0 })] })) });
+    render(<DeployKeysPanel />);
+    await screen.findByTestId(`deploy-key-row-${KEY}`);
+    await openMenu(user);
+    await user.click(screen.getByTestId(`deploy-key-revoke-${KEY}`));
+    const dialog = screen.getByTestId('deploy-key-revoke-dialog');
+    expect(dialog.textContent).toMatch(/No device it parked is waiting now/);
+    expect(dialog.textContent).not.toMatch(/0 devices/);
+  });
+
   it('warns when some devices could not be expired, and offers to expire the rest of a revoked key', async () => {
     const user = userEvent.setup();
     let listed = 0;

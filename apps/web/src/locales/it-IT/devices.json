@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Chiavi di distribuzione",
-    "description": "Queste sono le impostazioni delle chiavi immagine dell'area di attesa. Una chiave di distribuzione si inserisce in un'immagine macchina. Una macchina installata con essa si registra con `breeze-agent enroll <key>` e attende qui finché non la assegni. Considera ogni chiave pubblica: chi ha l'immagine ha la chiave.",
+    "description": "Queste sono le impostazioni delle chiavi immagine dell'area di attesa. Una chiave di distribuzione si inserisce in un'immagine macchina. Una macchina installata con essa si registra con <cmd>{{command}}</cmd> e attende qui finché non la assegni. Considera ogni chiave pubblica: chi ha l'immagine ha la chiave.",
     "usage": "{{active}} chiavi attive su {{maxActive}} · {{parked}} dispositivi in attesa su {{cap}}",
     "loading": "Caricamento delle chiavi di distribuzione…",
     "loadFailed": "Impossibile caricare le chiavi di distribuzione.",
@@ -4368,6 +4368,7 @@
     "revoke": {
       "title": "Revocare {{name}}?",
       "retryTitle": "Far scadere i dispositivi che {{name}} trattiene ancora?",
+      "messageNone": "La chiave smette subito di funzionare. Nessun dispositivo che ha parcheggiato è in attesa ora. Le macchine installate con questa immagine non potranno più registrarsi. L'operazione è irreversibile.",
       "message_one": "La chiave smette subito di funzionare e il dispositivo che ha parcheggiato ed è ancora in attesa scade e riceve l'ordine di disinstallare l'agente. Le macchine installate con questa immagine non potranno più registrarsi. L'operazione è irreversibile.",
       "message_other": "La chiave smette subito di funzionare e i {{count}} dispositivi che ha parcheggiato e sono ancora in attesa scadono e ricevono l'ordine di disinstallare l'agente. Le macchine installate con questa immagine non potranno più registrarsi. L'operazione è irreversibile.",
       "done_one": "{{name}} revocata; {{count}} dispositivo in attesa scaduto.",

@@ -111,6 +111,23 @@ describe('DeployKeyIssueDialog — mint', () => {
     expect(screen.getByTestId('deploy-key-reveal-copy').textContent).toBe('Copied');
   });
 
+  it('keeps showing the key when the list reloads and hands the dialog new props (found in the browser)', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(json(201, { deployKey: { id: KEY }, key: PLAINTEXT }));
+    const onIssued = vi.fn();
+    const { rerender } = render(
+      <DeployKeyIssueDialog open partnerId={PARTNER} limits={LIMITS} onClose={vi.fn()} onIssued={onIssued} />,
+    );
+    await fillMint(user);
+    await user.click(screen.getByTestId('deploy-key-issue-submit'));
+    await screen.findByTestId('deploy-key-reveal-value');
+    // What DeployKeysPanel does on onIssued: reload, then render with new objects.
+    rerender(
+      <DeployKeyIssueDialog open partnerId={PARTNER} limits={{ ...LIMITS }} rotateFrom={null} onClose={vi.fn()} onIssued={onIssued} />,
+    );
+    expect(screen.getByTestId('deploy-key-reveal-value').textContent).toBe(PLAINTEXT);
+  });
+
   it('asks for the second factor and mints a grant bound to exactly the label and limits it then sends', async () => {
     const user = userEvent.setup();
     fetchMock

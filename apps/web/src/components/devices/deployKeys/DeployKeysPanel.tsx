@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { KeyRound, Plus, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../../stores/auth';
 import { ActionError, runAction } from '../../../lib/runAction';
@@ -245,7 +245,14 @@ export default function DeployKeysPanel() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold">{t('deployKeys.title')}</h2>
-              <p className="mt-1 max-w-prose text-sm text-muted-foreground">{t('deployKeys.description')}</p>
+              <p className="mt-1 max-w-prose text-sm text-muted-foreground" data-testid="deploy-keys-description">
+                <Trans
+                  t={t}
+                  i18nKey="deployKeys.description"
+                  values={{ command: 'breeze-agent enroll <key>' }}
+                  components={{ cmd: <code className="rounded-sm bg-muted px-1 font-mono text-xs" /> }}
+                />
+              </p>
               <p className="mt-1 text-xs text-muted-foreground" data-testid="deploy-keys-usage">
                 {t('deployKeys.usage', {
                   active: formatNumber(activeCount),
@@ -365,7 +372,9 @@ export default function DeployKeysPanel() {
             title={revoking?.status === 'revoked'
               ? t('deployKeys.revoke.retryTitle', { name: revoking?.name ?? '' })
               : t('deployKeys.revoke.title', { name: revoking?.name ?? '' })}
-            message={t('deployKeys.revoke.message', { count: revoking?.parkedCount ?? 0 })}
+            message={(revoking?.parkedCount ?? 0) > 0
+              ? t('deployKeys.revoke.message', { count: revoking?.parkedCount ?? 0 })
+              : t('deployKeys.revoke.messageNone')}
             confirmLabel={revoking?.status === 'revoked' ? t('deployKeys.actions.expireRemaining') : t('deployKeys.actions.revoke')}
             variant="destructive"
             isLoading={revokeBusy}

@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Clés de déploiement",
-    "description": "Voici les paramètres des clés d'image de la zone d'attente. Une clé de déploiement est intégrée à une image de machine. Une machine installée avec elle s'inscrit avec `breeze-agent enroll <key>` et attend ici que vous l'attribuiez. Considérez chaque clé comme publique : quiconque a l'image a la clé.",
+    "description": "Voici les paramètres des clés d'image de la zone d'attente. Une clé de déploiement est intégrée à une image de machine. Une machine installée avec elle s'inscrit avec <cmd>{{command}}</cmd> et attend ici que vous l'attribuiez. Considérez chaque clé comme publique : quiconque a l'image a la clé.",
     "usage": "{{active}} clés actives sur {{maxActive}} · {{parked}} appareils en attente sur {{cap}}",
     "loading": "Chargement des clés de déploiement…",
     "loadFailed": "Impossible de charger les clés de déploiement.",
@@ -4368,6 +4368,7 @@
     "revoke": {
       "title": "Révoquer {{name}} ?",
       "retryTitle": "Faire expirer les appareils que {{name}} retient encore ?",
+      "messageNone": "La clé cesse de fonctionner immédiatement. Aucun appareil qu'elle a mis en attente n'attend actuellement. Les machines installées avec cette image ne pourront plus s'inscrire. Cette action est irréversible.",
       "message_one": "La clé cesse de fonctionner immédiatement, et l'appareil qu'elle a mis en attente expire et reçoit l'ordre de désinstaller l'agent. Les machines installées avec cette image ne pourront plus s'inscrire. Cette action est irréversible.",
       "message_other": "La clé cesse de fonctionner immédiatement, et les {{count}} appareils qu'elle a mis en attente expirent et reçoivent l'ordre de désinstaller l'agent. Les machines installées avec cette image ne pourront plus s'inscrire. Cette action est irréversible.",
       "done_one": "{{name}} révoquée ; {{count}} appareil en attente a expiré.",

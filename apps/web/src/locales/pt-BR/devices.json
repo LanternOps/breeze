@@ -4319,7 +4319,7 @@
   },
   "deployKeys": {
     "title": "Chaves de implantação",
-    "description": "Estas são as configurações de chaves de imagem da área de espera. Uma chave de implantação vai dentro de uma imagem de máquina. Uma máquina criada com ela se registra com `breeze-agent enroll <key>` e espera aqui até você atribuí-la. Trate toda chave como pública: quem tem a imagem tem a chave.",
+    "description": "Estas são as configurações de chaves de imagem da área de espera. Uma chave de implantação vai dentro de uma imagem de máquina. Uma máquina criada com ela se registra com <cmd>{{command}}</cmd> e espera aqui até você atribuí-la. Trate toda chave como pública: quem tem a imagem tem a chave.",
     "usage": "{{active}} de {{maxActive}} chaves ativas · {{parked}} de {{cap}} dispositivos em espera",
     "loading": "Carregando chaves de implantação…",
     "loadFailed": "Não foi possível carregar as chaves de implantação.",
@@ -4368,6 +4368,7 @@
     "revoke": {
       "title": "Revogar {{name}}?",
       "retryTitle": "Expirar os dispositivos que {{name}} ainda mantém?",
+      "messageNone": "A chave para de funcionar na hora. Nenhum dispositivo estacionado por ela está em espera agora. Máquinas criadas com esta imagem não poderão mais se registrar. Não é possível desfazer.",
       "message_one": "A chave para de funcionar na hora, e o dispositivo que ela estacionou e ainda está em espera é expirado e recebe a ordem de desinstalar o agente. Máquinas criadas com esta imagem não poderão mais se registrar. Não é possível desfazer.",
       "message_other": "A chave para de funcionar na hora, e os {{count}} dispositivos que ela estacionou e ainda estão em espera são expirados e recebem a ordem de desinstalar o agente. Máquinas criadas com esta imagem não poderão mais se registrar. Não é possível desfazer.",
       "done_one": "{{name}} revogada; {{count}} dispositivo em espera expirado.",
