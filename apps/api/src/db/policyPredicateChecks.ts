@@ -103,20 +103,22 @@ class RollBack<T> {
 }
 
 /**
- * Runs body in a READ COMMITTED transaction that is always rolled back: the
- * callback handed to sql.begin never returns normally (it ends by throwing a
- * private RollBack, or with body's own error), so postgres.js can only end
- * the transaction with ROLLBACK. Returns body's result. If sql.begin ever
- * resolves, the transaction may have committed: RoundTripCommittedError.
+ * Runs body in a READ COMMITTED transaction (opened with the given mode) that
+ * is always rolled back: the callback handed to sql.begin never returns
+ * normally (it ends by throwing a private RollBack, or with body's own error),
+ * so postgres.js can only end the transaction with ROLLBACK. Returns body's
+ * result. If sql.begin ever resolves, the transaction may have committed:
+ * RoundTripCommittedError.
  */
-async function inRolledBackTransaction<T>(
+export async function inRolledBackTransaction<T>(
   sql: postgres.Sql,
   label: string,
   body: (tx: postgres.TransactionSql) => Promise<T>,
+  mode: 'isolation level read committed' | 'isolation level read committed read only' = 'isolation level read committed',
 ): Promise<T> {
   let rollBack: RollBack<T> | undefined;
   try {
-    await sql.begin('isolation level read committed', async (tx) => {
+    await sql.begin(mode, async (tx) => {
       rollBack = new RollBack(await body(tx));
       throw rollBack;
     });
@@ -137,7 +139,7 @@ function isServerError(err: unknown): boolean {
  * connection, a socket error) can carry connection details, so only its class
  * and code are kept.
  */
-function describeError(err: unknown): { sqlstate: string | null; detail: string } {
+export function describeError(err: unknown): { sqlstate: string | null; detail: string } {
   const e = err as { name?: unknown; code?: unknown; message?: unknown };
   if (isServerError(err)) return { sqlstate: e.code as string, detail: String(e.message) };
   const name = typeof e.name === 'string' ? e.name : 'Error';
