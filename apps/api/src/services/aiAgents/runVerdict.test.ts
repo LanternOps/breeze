@@ -90,6 +90,7 @@ describe('runVerdictSql (the list-path read guard for pre-existing rows)', () =>
     expect(text).toContain(`'no_action'`);
     expect(text).toContain(`'completed'`);
     expect(text).toContain(`'awaiting_approval'`);
-    expect(text.toLowerCase()).toContain('case when');
+    // Branch ORDER matters: unfinished + no_action -> null, otherwise the stored value.
+    expect(text).toMatch(/case when .*->>'runVerdict' = 'no_action' and .*::text not in \('completed', 'awaiting_approval'\) then null else .*->>'runVerdict' end/);
   });
 });
