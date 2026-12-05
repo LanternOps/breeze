@@ -1,0 +1,217 @@
+//go:build linux
+
+package agentapp
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// These tests run blocks of install-linux.sh for real against a temp
+// directory. #13234: the installer copied the new agent over
+// /usr/local/bin/breeze-agent in place while a signed-in user's autostarted
+// `breeze-agent user-helper` was still executing it. Linux refuses to open a
+// running executable for writing (ETXTBSY, "Text file busy"), so `cp` failed
+// and `set -e` aborted the upgrade part-way. Only a rename onto the path works
+// while the old file is running: the process keeps its inode.
+
+const (
+	binaryInstallBegin = "# BEGIN BREEZE BINARY INSTALL\n"
+	binaryInstallEnd   = "# END BREEZE BINARY INSTALL\n"
+	helperScanBegin    = "# BEGIN BREEZE STALE USER HELPER SCAN\n"
+	helperScanEnd      = "# END BREEZE STALE USER HELPER SCAN\n"
+)
+
+func scriptBlock(t *testing.T, begin, end string) string {
+	t.Helper()
+	text := readInstallScript(t)
+	from, to := strings.Index(text, begin), strings.Index(text, end)
+	if from < 0 || to < 0 || to < from {
+		t.Fatalf("%s lacks the block %q", installLinuxScript, strings.TrimSpace(begin))
+	}
+	return text[from:to]
+}
+
+// runScriptBlock runs one block of the installer under bash (the script's own
+// shebang) with errexit on, the way the installer runs it.
+func runScriptBlock(t *testing.T, block, call string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("bash", "-c", "set -euo pipefail\n"+block+"\n"+call+"\n")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func copyExecutable(t *testing.T, src, dst string) {
+	t.Helper()
+	data, err := os.ReadFile(src)
+	if err != nil {
+		t.Skipf("%s unavailable: %v", src, err)
+	}
+	if err := os.WriteFile(dst, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func lookPathOrSkip(t *testing.T, name string) string {
+	t.Helper()
+	p, err := exec.LookPath(name)
+	if err != nil {
+		t.Skipf("%s not on PATH: %v", name, err)
+	}
+	return p
+}
+
+// startRunning starts target and returns once the kernel reports it is
+// executing target (so a write would hit ETXTBSY).
+func startRunning(t *testing.T, target string, dir string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command(target, args...)
+	cmd.Dir = dir
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start %s: %v", target, err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+	})
+	exeLink := "/proc/" + strconv.Itoa(cmd.Process.Pid) + "/exe"
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if got, err := os.Readlink(exeLink); err == nil && got == target {
+			return cmd
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("%s never started executing %s", exeLink, target)
+	return nil
+}
+
+func leftoverEntries(t *testing.T, dir string, keep ...string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := map[string]bool{}
+	for _, k := range keep {
+		kept[k] = true
+	}
+	var extra []string
+	for _, e := range entries {
+		if !kept[e.Name()] {
+			extra = append(extra, e.Name())
+		}
+	}
+	return extra
+}
+
+func TestInstallLinuxScriptReplacesARunningBinary(t *testing.T) {
+	block := scriptBlock(t, binaryInstallBegin, binaryInstallEnd)
+	dir := t.TempDir()
+	target := filepath.Join(dir, "breeze-agent")
+	copyExecutable(t, lookPathOrSkip(t, "sleep"), target)
+	running := startRunning(t, target, dir, "600")
+
+	src := filepath.Join(t.TempDir(), "breeze-agent")
+	copyExecutable(t, lookPathOrSkip(t, "true"), src)
+	want, _ := os.ReadFile(src)
+
+	call := "stage_binary " + shellQuote(src) + " " + shellQuote(target) +
+		"\ncommit_staged_binary \"$STAGED_PATH\" " + shellQuote(target)
+	if out, err := runScriptBlock(t, block, call); err != nil {
+		t.Fatalf("replacing a running binary failed (#13234): %v\n%s", err, out)
+	}
+
+	got, err := os.ReadFile(target)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("target does not hold the new binary (err=%v)", err)
+	}
+	info, err := os.Stat(target)
+	if err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("target mode = %v, %v; want 0755", info.Mode(), err)
+	}
+	// The running process keeps its old inode and is untouched.
+	if err := running.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Fatalf("the running process did not survive the replace: %v", err)
+	}
+	exe, _ := os.Readlink("/proc/" + strconv.Itoa(running.Process.Pid) + "/exe")
+	if exe != target+" (deleted)" {
+		t.Fatalf("running process exe = %q; want the replaced inode %q", exe, target+" (deleted)")
+	}
+	if extra := leftoverEntries(t, dir, "breeze-agent"); len(extra) != 0 {
+		t.Fatalf("temporary files left beside the target: %v", extra)
+	}
+}
+
+func TestInstallLinuxScriptFailedStageLeavesTargetAndNoTempFile(t *testing.T) {
+	block := scriptBlock(t, binaryInstallBegin, binaryInstallEnd)
+	dir := t.TempDir()
+	target := filepath.Join(dir, "breeze-agent")
+	if err := os.WriteFile(target, []byte("#!/bin/sh\n# old\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "absent")
+
+	// The installer's EXIT trap calls cleanup_staged_binaries; do the same.
+	call := "trap cleanup_staged_binaries EXIT\nstage_binary " + shellQuote(missing) + " " + shellQuote(target)
+	if out, err := runScriptBlock(t, block, call); err == nil {
+		t.Fatalf("staging a missing source must fail: %s", out)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "#!/bin/sh\n# old\n" {
+		t.Fatalf("a failed stage touched the installed binary: %q", got)
+	}
+	if extra := leftoverEntries(t, dir, "breeze-agent"); len(extra) != 0 {
+		t.Fatalf("a failed stage left temporary files: %v", extra)
+	}
+}
+
+func TestInstallLinuxScriptFindsUserHelpersRunningTheReplacedBinary(t *testing.T) {
+	install := scriptBlock(t, binaryInstallBegin, binaryInstallEnd)
+	scan := scriptBlock(t, helperScanBegin, helperScanEnd)
+	dir := t.TempDir()
+	target := filepath.Join(dir, "breeze-agent")
+	// A stand-in for `breeze-agent user-helper` that stays alive with
+	// argv[1] == "user-helper": cat blocks opening a FIFO of that name.
+	copyExecutable(t, lookPathOrSkip(t, "cat"), target)
+	if err := syscall.Mkfifo(filepath.Join(dir, "user-helper"), 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	helper := startRunning(t, target, dir, "user-helper")
+	// Same binary, other subcommand: never a user helper.
+	other := startRunning(t, target, t.TempDir(), "600")
+	_ = other
+
+	scanCall := "stale_user_helper_pids " + shellQuote(target)
+	out, err := runScriptBlock(t, scan, scanCall)
+	if err != nil {
+		t.Fatalf("scan: %v\n%s", err, out)
+	}
+	if strings.TrimSpace(out) != "" {
+		t.Fatalf("a helper running the CURRENT binary is not stale; scan printed %q", out)
+	}
+
+	src := filepath.Join(t.TempDir(), "new")
+	copyExecutable(t, lookPathOrSkip(t, "true"), src)
+	replace := "stage_binary " + shellQuote(src) + " " + shellQuote(target) +
+		"\ncommit_staged_binary \"$STAGED_PATH\" " + shellQuote(target)
+	if out, err := runScriptBlock(t, install, replace); err != nil {
+		t.Fatalf("replace: %v\n%s", err, out)
+	}
+
+	out, err = runScriptBlock(t, scan, scanCall)
+	if err != nil {
+		t.Fatalf("scan: %v\n%s", err, out)
+	}
+	if got, want := strings.Fields(out), []string{strconv.Itoa(helper.Process.Pid)}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("stale helpers = %v; want %v", got, want)
+	}
+}
