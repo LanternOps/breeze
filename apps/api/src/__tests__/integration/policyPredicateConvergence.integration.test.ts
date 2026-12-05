@@ -25,7 +25,13 @@ const PPC_TREE = ['public.ppc_part', 'public.ppc_part_p1', 'public.ppc_part_p2',
 const LEDGER_NAMES = [
   'ppc_a', 'ppc_b', 'ppc_c', 'ppc_part', 'ppc_part_p1', 'ppc_part_p2', 'ppc_part_p3', 'ppc_late',
   'ppc_unsupported', 'ppc_mixed', 'ppc_ref', 'ppc_refd', 'ppc_gone', 'ppc_nochange', 'ppc_mixed_unsupported',
+  'ppc_unlogged',
 ];
+// Tables the procedure must never attempt: a temporary table of the calling
+// session, a table in another schema, and an unlogged table in schema public.
+const TEMP_TABLE = 'ppc_tmp';
+const OTHER_SCHEMA = 'ppc_other';
+const OTHER_TABLE = 'ppc_t';
 // ppc_a, ppc_b and ppc_c have two policies each, the partition tree one per table.
 const FIXTURE_POLICIES = 9;
 
@@ -59,8 +65,9 @@ const DROP_FIXTURES = `
   DROP VIEW IF EXISTS public.ppc_view;
   DROP TABLE IF EXISTS public.ppc_a, public.ppc_b, public.ppc_c, public.ppc_part, public.ppc_late,
     public.ppc_unsupported, public.ppc_mixed, public.ppc_ref, public.ppc_refd, public.ppc_gone,
-    public.ppc_nochange, public.ppc_mixed_unsupported CASCADE;
+    public.ppc_nochange, public.ppc_mixed_unsupported, public.ppc_unlogged CASCADE;
   DROP SCHEMA IF EXISTS ppc_shadow CASCADE;
+  DROP SCHEMA IF EXISTS ppc_other CASCADE;
 `;
 
 const CREATE_FIXTURES = `
@@ -138,8 +145,9 @@ type StoredPolicy = { tbl: string; name: string; qual: string | null; with_check
 const qualified = (t: string) => (t.includes('.') ? t : `public.${t}`);
 const regclassArray = (tables: string[]) => `ARRAY[${tables.map((t) => `'${qualified(t)}'::regclass`).join(', ')}]`;
 
-function callSql(tables: string[], o: CallOptions = {}): string {
-  const args = [`p_tables => ${regclassArray(tables)}`];
+// tables null passes NULL: every table in the source form.
+function callSql(tables: string[] | null, o: CallOptions = {}): string {
+  const args = [`p_tables => ${tables === null ? 'NULL' : regclassArray(tables)}`];
   if (o.form !== undefined) args.push(`p_form => '${o.form}'`);
   if (o.budget !== undefined) args.push(`p_budget => interval '${o.budget}'`);
   if (o.maxTables !== undefined) args.push(`p_max_tables => ${o.maxTables}`);
@@ -156,7 +164,7 @@ const collectNotices = (notices: string[]) => (n: postgres.Notice) => {
 
 // Runs the procedure on its own session, as a top-level simple-protocol
 // statement, and returns the notices it sent.
-async function call(tables: string[], o: CallOptions = {}): Promise<string[]> {
+async function call(tables: string[] | null, o: CallOptions = {}): Promise<string[]> {
   const notices: string[] = [];
   const client = postgres(DATABASE_URL, { max: 1, onnotice: collectNotices(notices) });
   try {
@@ -198,6 +206,19 @@ describe('converge procedure', () => {
          AND p.polrelid IN (SELECT t::regclass FROM unnest(${tables.map(qualified)}::text[]) AS t)
     `;
     return per === 'policy' ? rows[0]!.policies : rows[0]!.tables;
+  }
+  // Relations in schema public with a policy that depends on fn.
+  async function dependentPublicTables(fn: string): Promise<string[]> {
+    const rows = await owner<{ name: string }[]>`
+      SELECT DISTINCT format('%I.%I', n.nspname, c.relname) AS name
+        FROM pg_policy p
+        JOIN pg_depend d ON d.classid = 'pg_policy'::regclass AND d.objid = p.oid
+        JOIN pg_class c ON c.oid = p.polrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE d.refclassid = 'pg_proc'::regclass AND d.refobjid = ${fn}::regprocedure AND n.nspname = 'public'
+       ORDER BY 1
+    `;
+    return rows.map((r) => r.name);
   }
   // Policies in the statement-context (three-argument) form.
   const convertedCount = (tables: string[]) => dependent(tables, THREE_ARG, 'policy');
@@ -241,6 +262,23 @@ describe('converge procedure', () => {
       DELETE FROM public.breeze_policy_predicate_ledger
        WHERE table_schema = 'public' AND table_name IN (${names.map((n) => `'${n}'`).join(', ')})
     `);
+  // Ledger rows of the tables outside schema public, in any schema.
+  async function outsideLedgerRows(): Promise<Array<{ table_schema: string; table_name: string }>> {
+    return owner.begin(async (tx) => {
+      await tx`SELECT set_config('breeze.scope', 'system', true)`;
+      return tx<Array<{ table_schema: string; table_name: string }>>`
+        SELECT table_schema, table_name FROM public.breeze_policy_predicate_ledger
+         WHERE table_schema <> 'public' AND table_name IN (${TEMP_TABLE}, ${OTHER_TABLE})
+         ORDER BY 1, 2
+      `;
+    });
+  }
+  const deleteOutsideLedgerRows = () =>
+    asSystem(`
+      DELETE FROM public.breeze_policy_predicate_ledger
+       WHERE table_schema <> 'public' AND table_name IN ('${TEMP_TABLE}', '${OTHER_TABLE}')
+    `);
+
   // Runs the call and, until the CALL statement returns, records every lock
   // request of the calling session that is queued, or stronger than ACCESS
   // SHARE, on the relations in `watch.oids` (which the caller may fill in
@@ -248,10 +286,11 @@ describe('converge procedure', () => {
   // pg_get_expr opens its table in ACCESS SHARE mode for a moment, which
   // conflicts with nothing but ACCESS EXCLUSIVE.
   async function callWatchingLocks(
-    tables: string[], o: CallOptions, watch: { oids: number[] },
+    tables: string[] | null, o: CallOptions, watch: { oids: number[] },
   ): Promise<{ notices: string[]; locks: string[] }> {
     let pid: number | undefined;
-    // Set when the CALL returns, before the session runs anything else.
+    // Set when the CALL returns, before the session runs anything else (its
+    // end drops a temporary table, which takes ACCESS EXCLUSIVE).
     let callDone = false;
     const locks = new Set<string>();
     const running = call(tables, {
@@ -384,6 +423,7 @@ describe('converge procedure', () => {
     await dropOwnerRole();
     await owner.unsafe(DROP_FIXTURES);
     await deleteLedgerRows(LEDGER_NAMES);
+    await deleteOutsideLedgerRows();
     await owner.unsafe(CREATE_FIXTURES);
     await owner.unsafe(`CREATE ROLE ${OWNER_ROLE} NOSUPERUSER NOBYPASSRLS NOLOGIN`);
     originalText = await storedText(FIXTURES);
@@ -405,6 +445,7 @@ describe('converge procedure', () => {
     await step(() => dropOwnerRole());
     await step(() => owner.unsafe(DROP_FIXTURES));
     await step(() => deleteLedgerRows(LEDGER_NAMES));
+    await step(() => deleteOutsideLedgerRows());
     await owner.end();
     expect(errors).toEqual([]);
   });
@@ -981,6 +1022,130 @@ describe('converge procedure', () => {
       await hold?.release();
       await owner.unsafe('DROP TABLE IF EXISTS public.ppc_mixed_unsupported');
     }
+  });
+
+  describe('considers only permanent tables in schema public', () => {
+    const UNLOGGED = 'public.ppc_unlogged';
+    const THREE_ARG_CALL =
+      'public.breeze_has_org_access(org_id, (SELECT public.breeze_current_scope()), (SELECT public.breeze_accessible_org_ids()))';
+
+    // Creates the temporary table on the calling session, the table in the
+    // other schema and the unlogged table, each with a policy in the source
+    // form for `form`, holds ACCESS SHARE on each from other sessions, and
+    // runs the call.
+    async function callBesideOutsideTables(tables: string[] | null, form: 'per_statement' | 'per_row') {
+      const expr = form === 'per_statement' ? 'breeze_has_org_access(org_id)' : THREE_ARG_CALL;
+      await owner.unsafe(`
+        CREATE SCHEMA ${OTHER_SCHEMA};
+        CREATE TABLE ${OTHER_SCHEMA}.${OTHER_TABLE} (id integer, org_id uuid);
+        ALTER TABLE ${OTHER_SCHEMA}.${OTHER_TABLE} ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY p ON ${OTHER_SCHEMA}.${OTHER_TABLE} USING (${expr});
+        CREATE UNLOGGED TABLE ${UNLOGGED} (id integer, org_id uuid);
+        ALTER TABLE ${UNLOGGED} ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY p ON ${UNLOGGED} USING (${expr});
+      `);
+      const holds: Array<{ release: () => Promise<void> }> = [];
+      // Released before the calling session ends, which drops its
+      // temporary table and would otherwise wait for the hold.
+      let tempHold: { release: () => Promise<void> } | undefined;
+      const watch = { oids: [] as number[] };
+      let tempPolicies: string[] = [];
+      try {
+        for (const table of [`${OTHER_SCHEMA}.${OTHER_TABLE}`, UNLOGGED]) {
+          holds.push(await holdLock(table, 'ACCESS SHARE'));
+          const [rel] = await owner<{ oid: number }[]>`SELECT ${table}::regclass::oid::int8::float8 AS oid`;
+          watch.oids.push(rel!.oid);
+        }
+        const tableList = tables === null
+          ? null
+          : [...tables, `pg_temp.${TEMP_TABLE}`, `${OTHER_SCHEMA}.${OTHER_TABLE}`, UNLOGGED];
+        const run = await callWatchingLocks(tableList, {
+          form,
+          beforeCall: async (client) => {
+            await client.unsafe(`
+              CREATE TEMP TABLE ${TEMP_TABLE} (id integer, org_id uuid);
+              ALTER TABLE ${TEMP_TABLE} ENABLE ROW LEVEL SECURITY;
+              CREATE POLICY p ON ${TEMP_TABLE} USING (${expr});
+            `);
+            const [temp] = await client<{ oid: number; schema: string }[]>`
+              SELECT c.oid::int8::float8 AS oid, n.nspname AS schema
+                FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE c.oid = ${`pg_temp.${TEMP_TABLE}`}::regclass
+            `;
+            tempHold = await holdLock(`${temp!.schema}.${TEMP_TABLE}`, 'ACCESS SHARE');
+            watch.oids.push(temp!.oid);
+          },
+          afterCall: async (client) => {
+            tempPolicies = (await client<{ fn: string }[]>`
+              SELECT CASE WHEN d.refobjid = ${ONE_ARG}::regprocedure THEN ${ONE_ARG} ELSE ${THREE_ARG} END AS fn
+                FROM pg_policy p
+                JOIN pg_depend d ON d.classid = 'pg_policy'::regclass AND d.objid = p.oid
+                                AND d.refclassid = 'pg_proc'::regclass
+               WHERE p.polrelid = ${`pg_temp.${TEMP_TABLE}`}::regclass
+                 AND d.refobjid IN (${ONE_ARG}::regprocedure, ${THREE_ARG}::regprocedure)
+            `).map((r) => r.fn);
+            const h = tempHold;
+            tempHold = undefined;
+            await h?.release();
+          },
+        }, watch);
+        const [inSource] = await owner<{ other: number; unlogged: number }[]>`
+          SELECT count(*) FILTER (WHERE p.polrelid = ${`${OTHER_SCHEMA}.${OTHER_TABLE}`}::regclass)::int AS other,
+                 count(*) FILTER (WHERE p.polrelid = ${UNLOGGED}::regclass)::int AS unlogged
+            FROM pg_policy p
+            JOIN pg_depend d ON d.classid = 'pg_policy'::regclass AND d.objid = p.oid
+           WHERE d.refclassid = 'pg_proc'::regclass
+             AND d.refobjid = ${form === 'per_statement' ? ONE_ARG : THREE_ARG}::regprocedure
+        `;
+        return {
+          ...run,
+          tempPolicies,
+          otherStillInSourceForm: inSource!.other === 1,
+          unloggedStillInSourceForm: inSource!.unlogged === 1,
+        };
+      } finally {
+        await releaseAll(tempHold === undefined ? holds : [tempHold, ...holds]);
+      }
+    }
+
+    afterEach(async () => {
+      await owner.unsafe(`DROP SCHEMA IF EXISTS ${OTHER_SCHEMA} CASCADE`);
+      await owner.unsafe(`DROP TABLE IF EXISTS ${UNLOGGED}`);
+      await deleteOutsideLedgerRows();
+      await deleteLedgerRows(['ppc_unlogged']);
+    });
+
+    it('never attempts them when they are named in the list', async () => {
+      const run = await callBesideOutsideTables(['public.ppc_a'], 'per_statement');
+      expect(run.locks).toEqual([]);
+      expect(run.notices).toEqual([expect.stringMatching(SUMMARY)]);
+      expect(summary(run.notices).converted).toBe(1);
+      expect(summary(run.notices).skipped).toBe(0);
+      expect(run.tempPolicies).toEqual([ONE_ARG]);
+      expect(run.otherStillInSourceForm).toBe(true);
+      expect(run.unloggedStillInSourceForm).toBe(true);
+      expect(await outsideLedgerRows()).toEqual([]);
+      expect(await ledgerStates('ppc_unlogged')).toEqual([]);
+      expect(await remaining(['ppc_a'])).toBe(0);
+    });
+
+    it('never attempts them when no list is given', async () => {
+      // With no list the call visits every table in the source form. per_row
+      // visits the statement-context form, which no table outside this test
+      // is in.
+      const others = (await dependentPublicTables(THREE_ARG)).filter((t) => !t.startsWith('public.ppc_'));
+      expect(others, 'a table outside this test is in the statement-context form').toEqual([]);
+      const run = await callBesideOutsideTables(null, 'per_row');
+      expect(run.locks).toEqual([]);
+      expect(run.notices).toEqual([expect.stringMatching(SUMMARY)]);
+      expect(summary(run.notices).converted).toBe(0);
+      expect(summary(run.notices).skipped).toBe(0);
+      expect(run.tempPolicies).toEqual([THREE_ARG]);
+      expect(run.otherStillInSourceForm).toBe(true);
+      expect(run.unloggedStillInSourceForm).toBe(true);
+      expect(await outsideLedgerRows()).toEqual([]);
+      expect(await ledgerStates('ppc_unlogged')).toEqual([]);
+    });
   });
 
   it('records a skip only on the policies still in the source form', async () => {

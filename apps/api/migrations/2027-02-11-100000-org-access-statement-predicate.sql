@@ -680,8 +680,9 @@ REVOKE ALL ON FUNCTION public.breeze_policy_predicates_remaining(regclass[]) FRO
 -- Each iteration sets that search_path, system scope and a 250 ms
 -- lock_timeout (all transaction-local, so they are set again after every
 -- COMMIT), re-reads the catalog for the next table in regclass text order
--- that still has a dependent policy, lies in tables and was not attempted in
--- this pass, and then, inside its own exception block:
+-- that still has a dependent policy, is a permanent relation in schema
+-- public, lies in tables and was not attempted in this pass, and then,
+-- inside its own exception block:
 --   0. without the table lock, reads the USING and WITH CHECK text of each
 --      dependent policy with pg_get_expr (which opens the table in ACCESS
 --      SHARE mode for the moment of the read, so it waits only behind an
@@ -802,6 +803,8 @@ BEGIN
       SELECT c.oid::pg_catalog.regclass INTO t
         FROM pg_catalog.pg_class c
        WHERE (p_tables IS NULL OR c.oid = ANY (p_tables::pg_catalog.oid[]))
+         AND c.relpersistence = 'p'
+         AND c.relnamespace = 'public'::pg_catalog.regnamespace::pg_catalog.oid
          AND NOT (c.oid = ANY (attempted))
          AND EXISTS (
            SELECT 1
