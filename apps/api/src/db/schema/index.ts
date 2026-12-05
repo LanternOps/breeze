@@ -245,6 +245,7 @@ export * from './autopay';
 export * from './autopaySetupAttempts';
 export * from './deviceOwnershipEpochs';
 export * from './pamEpochTransferConfig';
+export * from './policyPredicateLedger';
 export * from './assetPhysicalPlacements';
 export * from './serviceCatalogs';
 export * from './connectionHealth';
