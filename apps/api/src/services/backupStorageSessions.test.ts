@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { AGENT_STORAGE_SESSION_RATE_LIMIT } from './agentStorageSessionRateLimit';
 import { STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1582,6 +1583,61 @@ describe('Hyper-V checkpoint restore at delivery (#13125 W05a)', () => {
       deps,
     )).resolves.toBeDefined();
     expect(lookup).not.toHaveBeenCalled();
+  });
+});
+
+// #13226 (W05a Task 3): a checkpoint restore reads every disk of the chain,
+// bases included, though no attachment names a base. Each is a `files[]` entry
+// of the manifest, so the file index is what authorizes the read.
+describe('hyperv_checkpoint brokered reads through the file index (#13226)', () => {
+  const CHECKPOINT_SNAPSHOT_ID = 'hyperv-app01-1764867000-a1b2c3d4';
+  const EXPECTED_CHECKPOINT_KEYS = [
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data~3.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmcx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmgs',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.VMRS',
+  ];
+  const BASE_DISK_KEY = 'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01.vhdx';
+
+  it('grants a brokered read of an ancestor disk through the file index', async () => {
+    // The index rows are the fixture's backupPaths, as hydration writes them.
+    const fixture = JSON.parse(readFileSync(
+      new URL('../../../../packages/shared/src/validators/__fixtures__/hyperv-checkpoint-manifest.v1.json', import.meta.url),
+      'utf8',
+    )) as { id: string; files: Array<{ backupPath: string; nodeId?: string }> };
+    expect(fixture.id).toBe(CHECKPOINT_SNAPSHOT_ID);
+    expect(fixture.files.map((f) => f.backupPath)).toEqual(EXPECTED_CHECKPOINT_KEYS);
+    expect(fixture.files.find((f) => f.nodeId === 'd0')?.backupPath).toBe(BASE_DISK_KEY);
+
+    const state = makeState();
+    state.snapshots = [makeSnapshot({ snapshotId: CHECKPOINT_SNAPSHOT_ID })];
+    state.indexed = new Map([[SNAPSHOT_DB_ID, fixture.files.map((f) => f.backupPath)]]);
+    const deps = makeDeps(state);
+    const out = await deliverBrokeredReadCommand(
+      { ...restorePayload(), snapshotId: CHECKPOINT_SNAPSHOT_ID, vmName: 'APP01', backupKind: 'hyperv_checkpoint' },
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 1 }),
+      deps,
+    );
+    const row = state.sessions.get((out.storageSession as SessionDescriptor).sessionId)!;
+    expect(row.useFileIndex).toBe(true);
+
+    const notIndexed = 'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/other.vhdx';
+    const result = await resolveStorageSessionObjects(row, [BASE_DISK_KEY, notIndexed], deps);
+    expect(result.status).toBe(200);
+    if (result.status !== 200) return;
+    expect(result.body.objects.map((o) => o.key)).toEqual([BASE_DISK_KEY]);
+    expect(result.body.denied).toEqual([notIndexed]);
+    expect(deps.store.filterIndexedKeys).toHaveBeenCalledWith(SNAPSHOT_DB_ID, [BASE_DISK_KEY, notIndexed], MANIFEST_SHA);
+
+    // Every file of the chain is readable the same way.
+    const all = await resolveStorageSessionObjects(row, EXPECTED_CHECKPOINT_KEYS, deps);
+    expect(all.status).toBe(200);
+    if (all.status !== 200) return;
+    expect(all.body.objects.map((o) => o.key)).toEqual(EXPECTED_CHECKPOINT_KEYS);
+    expect(all.body.denied).toEqual([]);
   });
 });
 
