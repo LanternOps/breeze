@@ -5,7 +5,7 @@
  * dispatches straight from `aiTools`, so a factory-only gate would leave a
  * disabled tool reachable there (Tool Catalog W03 quorum P3).
  *
- * A leaf module: env getters + name lists only, no registry import.
+ * A leaf module: env getters + name lists only, no import of the tool registry (`aiTools`).
  */
 import type { HiddenFeatureKey } from '@breeze/shared';
 import { AI_TOOL_FEATURE } from '@breeze/shared/featureOwnership';
@@ -23,6 +23,11 @@ let aiToolFeatureIndexGeneration = 0;
 export function isToolMaturityHidden(name: string): boolean {
   const feature = aiToolFeatureIndex.get(name);
   return feature !== undefined && !isFeatureVisible(feature);
+}
+
+/** The hidden feature that owns `name`, if any (visible or not). For server-side logs. */
+export function toolMaturityFeature(name: string): HiddenFeatureKey | undefined {
+  return aiToolFeatureIndex.get(name);
 }
 
 /**

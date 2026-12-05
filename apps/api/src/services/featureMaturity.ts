@@ -12,7 +12,7 @@
  * - route: `requireFeature(key)` (middleware/requireFeature.ts);
  * - BullMQ processor / scheduler tick / event subscriber: first statement
  *   `if (!isFeatureVisible(key)) return { skipped: 'feature_hidden' as const };`
- *   (workers stay registered: the readiness manifest counts their consumers);
+ *   (workers stay registered: jobs/workerReadinessManifest.ts counts their consumers);
  * - shared service that starts work: `assertFeatureVisible(key)`.
  */
 import {

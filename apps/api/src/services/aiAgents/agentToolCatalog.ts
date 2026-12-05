@@ -642,7 +642,9 @@ export function listAgentReachableTools(): string[] {
  */
 export function listUnreachableRegisteredTools(): string[] {
   const reachable = new Set(listAgentReachableTools());
-  return [...aiTools.keys()].filter((name) => !reachable.has(name)).sort();
+  // A hidden feature's tool is neither reachable nor reported as existing: it reads as
+  // `unknown_tool`, like an unregistered name (feature maturity registry, no existence oracle).
+  return [...aiTools.keys()].filter((name) => !reachable.has(name) && !isToolMaturityHidden(name)).sort();
 }
 
 /**

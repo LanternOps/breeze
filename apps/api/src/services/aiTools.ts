@@ -430,7 +430,7 @@ export { resolveWritableToolOrgId } from './aiToolWriteOrg';
 export { aiTools, hasCoreAiToolName } from './aiToolNames';
 import { aiTools, hasCoreAiToolName, isAlwaysLoadedToolName, registerReservedAiToolNamePredicate } from './aiToolNames';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
-import { isToolMaturityHidden } from './aiToolEnvGates';
+import { isToolMaturityHidden, toolMaturityFeature } from './aiToolEnvGates';
 
 // Register all domain modules
 registerAgentLogTools(aiTools);
@@ -842,8 +842,14 @@ export async function executeTool(
   const tool = coreTool ?? extensionTool;
   if (!tool) throw new Error(`Unknown tool: ${toolName}`);
   // Feature maturity registry: a hidden, un-previewed feature's tool answers exactly like an
-  // unregistered one (no existence oracle), before the scope gate, the handler or any approval.
-  if (isToolMaturityHidden(toolName)) throw new Error(`Unknown tool: ${toolName}`);
+  // unregistered one (no existence oracle), before the scope gate and the handler. Upstream
+  // surfaces (MCP tools/call, the chat template) drop the tool before any approval; an approval
+  // released after the feature became hidden is refused here.
+  // Logged server-side so a refusal after BREEZE_PREVIEW_FEATURES changes is not mistaken for a typo.
+  if (isToolMaturityHidden(toolName)) {
+    console.warn(`[featureMaturity] refused ${toolName}: ${toolMaturityFeature(toolName)} is hidden (not in BREEZE_PREVIEW_FEATURES)`);
+    throw new Error(`Unknown tool: ${toolName}`);
+  }
 
   // Cross-replica ENABLED gate for extension-contributed tools, mirroring the
   // HTTP gateway's per-request check (enabledGate.ts). The registry's

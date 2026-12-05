@@ -95,9 +95,37 @@ describe('validateConfig', () => {
       warnSpy.mockRestore();
     });
 
-    it('still boots and warns on a hosted deployment', () => {
+    it('emits no preview warning when the variable is absent', () => {
+      const saved = process.env.BREEZE_PREVIEW_FEATURES;
+      delete process.env.BREEZE_PREVIEW_FEATURES;
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      withEnv({ ...validEnv, IS_HOSTED: 'true', BREEZE_PREVIEW_FEATURES: 'asset_circuits,nope' }, () => {
+      try {
+        withEnv({ ...validEnv }, () => {
+          expect(() => validateConfig()).not.toThrow();
+          expect(previewWarnings(warnSpy)).toHaveLength(0);
+        });
+      } finally {
+        warnSpy.mockRestore();
+        if (saved !== undefined) process.env.BREEZE_PREVIEW_FEATURES = saved;
+      }
+    });
+
+    // A graduated or mistyped key left in an operator's .env must never fail an upgrade, in any
+    // deployment shape (production is where the boot refusals live).
+    it.each([
+      { shape: 'production, hosted', NODE_ENV: 'production', IS_HOSTED: 'true' },
+      { shape: 'production, self-hosted', NODE_ENV: 'production', IS_HOSTED: 'false' },
+      { shape: 'development, self-hosted', NODE_ENV: 'development', IS_HOSTED: 'false' },
+    ])('still boots and warns ($shape)', ({ NODE_ENV, IS_HOSTED }) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({
+        ...validEnv,
+        NODE_ENV,
+        IS_HOSTED,
+        CORS_ALLOWED_ORIGINS: 'https://app.breeze.io',
+        TRUST_PROXY_HEADERS: 'true',
+        BREEZE_PREVIEW_FEATURES: 'asset_circuits,graduated_key,*',
+      }, () => {
         expect(() => validateConfig()).not.toThrow();
         expect(previewWarnings(warnSpy)).toHaveLength(2);
       });

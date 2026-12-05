@@ -17,7 +17,9 @@ export function featureGateKey(middleware: unknown): FeatureKey | undefined {
 
 /**
  * 404 `{ error: 'Not found' }` (the same body as the Flows kill switch) when `key` is hidden and
- * not previewed; otherwise next(). Never consults permissions: those run after it.
+ * not previewed; otherwise next(). Never consults permissions. Place it after authentication and
+ * before any permission gate, so a hidden feature never shows up as a 403
+ * (featureMaturityRoutes.contract.test.ts enforces this).
  *
  * On a router mounted at a shared prefix (or at '/' of a parent router), attach this inline on
  * each route, never with `use('*')`: Hono copies a sub-router's `use('*')` onto the parent

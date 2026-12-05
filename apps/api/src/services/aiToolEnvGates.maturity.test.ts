@@ -15,8 +15,9 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (importOriginal) => {
 
 import { _setAiToolFeatureIndexForTest, isToolEnvGatedOff, isToolMaturityHidden } from './aiToolEnvGates';
 import { createBreezeMcpServer, listChatSurfaceToolNames } from './aiAgentSdkTools';
-import { listAgentReachableTools } from './aiAgents/agentToolCatalog';
+import { listAgentReachableTools, listUnreachableRegisteredTools } from './aiAgents/agentToolCatalog';
 import { aiTools, executeTool } from './aiTools';
+import { isRegisteredCoreTool } from './flows/catalog';
 import type { AuthContext } from '../middleware/auth';
 
 /** An organizations read: core, tier 1, declared on every chat surface and agent-reachable. */
@@ -67,8 +68,21 @@ describe('a tool owned by a hidden feature', () => {
   it('is refused on direct execution as an unknown tool, before its handler runs', async () => {
     const tool = aiTools.get(REAL_TOOL)!;
     const handler = vi.spyOn(tool, 'handler');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await expect(executeTool(REAL_TOOL, {}, auth)).rejects.toThrow(`Unknown tool: ${REAL_TOOL}`);
     expect(handler).not.toHaveBeenCalled();
+    // The caller sees an unknown tool; the server log says why.
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`[featureMaturity] refused ${REAL_TOOL}: asset_circuits is hidden`));
+  });
+
+  it('is not reported as a real-but-unreachable tool to the agent builder (no existence oracle)', () => {
+    expect(listUnreachableRegisteredTools()).not.toContain(REAL_TOOL);
+  });
+
+  it('reads as unregistered to the flow validator (no existence oracle)', () => {
+    expect(isRegisteredCoreTool(REAL_TOOL)).toBe(false);
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits');
+    expect(isRegisteredCoreTool(REAL_TOOL)).toBe(true);
   });
 
   it('comes back on every surface when the feature is previewed', () => {

@@ -1,8 +1,8 @@
 /**
  * CONTRACT TEST — API routes of a hidden feature are gated, and only those.
  *
- * The feature maturity registry (`@breeze/shared` featureMaturity.ts) hides
- * unfinished features unless the operator lists them in
+ * The feature maturity registry (`@breeze/shared` featureMaturity.ts) keeps
+ * features marked hidden unavailable unless the operator lists them in
  * BREEZE_PREVIEW_FEATURES. Each hidden feature has an ownership manifest
  * (`@breeze/shared/featureOwnership`) naming the API paths it owns. Once a
  * manifest is `enforced`, every route under those paths must answer
@@ -206,15 +206,16 @@ describe('feature maturity route ownership contract', () => {
 
   it('keeps asset_circuits enforced (meta)', () => {
     expect(HIDDEN_FEATURE_OWNERSHIP.asset_circuits.enforced).toBe(true);
-    // 8 circuit routes, the device sub-resource and the discovered-asset sub-resource.
-    expect((ownedByKey.get('asset_circuits') ?? []).length).toBeGreaterThanOrEqual(10);
+    // 8 circuit routes, the device and discovered-asset sub-resources, and the topology
+    // interface WAN role.
+    expect((ownedByKey.get('asset_circuits') ?? []).length).toBeGreaterThanOrEqual(11);
   });
 
   it('gates every route an enforced feature owns', () => {
     expect(
       ungated,
       'these routes sit under an enforced feature\'s apiRoutes but run no requireFeature(key) for it: '
-        + 'add requireFeature(key) inline on each route (after scope, before permission)',
+        + 'add requireFeature(key) inline on each route (after authentication, before any permission gate)',
     ).toEqual([]);
   });
 

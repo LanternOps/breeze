@@ -1,17 +1,17 @@
 ---
 title: Beta and preview features
-description: What the Beta label means, why some features are not shown yet, and how to turn one on for testing with BREEZE_PREVIEW_FEATURES.
+description: What the Beta label means, what a hidden feature is, and how to turn one on for testing with BREEZE_PREVIEW_FEATURES.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
 ## The Beta label
 
-A feature marked **Beta** works and is supported, but it may still change, and it has not been tested on every configuration. The label appears beside the feature in the sidebar, in settings, on tabs, in page headers and in these docs.
+A feature marked **Beta** works and is supported, but it may still change, and it has not been tested on every configuration. The label appears beside the feature in the sidebar, in settings, on tabs, and in page headers.
 
-## Features that are not shown yet
+## Hidden features
 
-Some features are not shown until they are ready. While a feature is hidden:
+The feature maturity registry can mark a feature hidden. Each hidden feature has an ownership manifest in `packages/shared/src/featureOwnership/` that lists the surfaces it owns. Once that manifest is enforced, while the feature is hidden:
 
 - Its pages and navigation entries are absent.
 - Its API routes answer 404.
@@ -25,9 +25,9 @@ Set `BREEZE_PREVIEW_FEATURES` to a comma-separated list of feature keys:
 BREEZE_PREVIEW_FEATURES=first_key,second_key
 ```
 
-The keys are defined in the feature maturity registry, `packages/shared/src/featureMaturity.ts`. Use the entries marked `'hidden'`.
+The keys are defined in the feature maturity registry, `packages/shared/src/featureMaturity.ts`. Use the entries marked `'hidden'`. A key whose ownership manifest is not enforced changes nothing.
 
-For Docker Compose, put the variable in `.env`. Compose passes it to the API and the worker. Restart both for the change to take effect. The web app reads the list from the server's `/config`, so a prebuilt web image follows it with no rebuild.
+For Docker Compose, put the variable in `.env`. Compose passes it to the API and the worker. Restart both for the change to take effect. The web app reads the list from `GET /api/v1/config` (`previewFeatures`), so a prebuilt web image follows it with no rebuild.
 
 <Aside type="caution">
 Previewing a hidden feature is unsupported. No help is offered for problems with a previewed feature.
