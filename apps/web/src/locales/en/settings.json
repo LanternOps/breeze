@@ -5168,9 +5168,14 @@
       "operationsCount_other": "{{selected}} of {{total}} operations",
       "capabilityCount_one": "{{count}} capability",
       "capabilityCount_other": "{{count}} capabilities",
-      "allowlistCount": "{{selected}} of {{max}} tool permissions selected",
       "allowlistCapRefused_one": "That would add {{count}} tool permission, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
       "allowlistCapRefused_other": "That would add {{count}} tool permissions, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
+      "highImpactConfirm": {
+        "title": "Grant {{capability}} operations?",
+        "message_one": "{{capability}} is a high-impact capability. This adds {{count}} operation this agent can use.",
+        "message_other": "{{capability}} is a high-impact capability. This adds {{count}} operations this agent can use.",
+        "confirm": "Grant"
+      },
       "summary": {
         "shadow_one": "Reads device, alert and fleet data; may propose {{operations}} operation across {{capabilityPhrase}} ({{breakdown}}); executes nothing unattended.",
         "shadow_other": "Reads device, alert and fleet data; may propose {{operations}} operations across {{capabilityPhrase}} ({{breakdown}}); executes nothing unattended.",

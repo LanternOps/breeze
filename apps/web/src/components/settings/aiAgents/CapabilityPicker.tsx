@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AgentCeilingDto, type AgentToolCatalogDto, type AiAgentKind } from '@breeze/shared';
 import { badgeClass } from '../../aiAgents/statusBadge';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { resolvedFormattingLocale } from '@/lib/i18n/format';
 import {
   capabilityState,
@@ -101,14 +102,22 @@ export default function CapabilityPicker({
    * next change that goes through.
    */
   const [refused, setRefused] = useState<{ origin: string; added: number; left: number } | null>(null);
+  /**
+   * #13237: a high-impact capability's header tick held for confirmation.
+   * `next` is the selection the tick would commit, computed exactly as an
+   * unconfirmed tick computes it; Confirm commits it, Cancel drops it.
+   */
+  const [pendingHighImpact, setPendingHighImpact] = useState<{ capabilityId: string; next: Set<string>; added: number } | null>(null);
   // A refusal describes the list as it stood when it was clicked; once the
   // entries or the kind change from outside (a draft reset, a kind switch)
   // its numbers are stale. A refused click never changes `entries`, so this
   // cannot clear a refusal the moment it is shown. Keyed on the entries'
-  // CONTENT: the guided flow passes a fresh array on every render.
+  // CONTENT: the guided flow passes a fresh array on every render. A held
+  // high-impact tick is computed from the same entries, so it goes too.
   const entriesKey = entries.join('\n');
   useEffect(() => {
     setRefused(null);
+    setPendingHighImpact(null);
   }, [entriesKey, kind]);
 
   const { selected, unrecognised } = useMemo(() => entriesToSelection(entries, catalog), [entries, catalog]);
@@ -130,7 +139,7 @@ export default function CapabilityPicker({
    * effect is already always-on — so those are carried over verbatim on an
    * unrelated change; only the explicit Remove button drops them.
    */
-  const commit = (next: Set<string>, origin: string) => {
+  const measure = (next: Set<string>) => {
     const preserved = unrecognised.filter((u) => u.reason !== 'bare_multi_op').map((u) => u.entry);
     const nextEntries = [...selectionToEntries(next, catalog), ...preserved];
     // Measured against the CURRENT selection written out the same way, not the
@@ -139,13 +148,18 @@ export default function CapabilityPicker({
     // the raw count would read that expansion as an addition and refuse an
     // untick.
     const baseline = selectionToEntries(selected, catalog).length + preserved.length;
-    // #13113: the API refuses a toolAllowlist longer than the cap, so a change
-    // that would GROW the list past it is refused here, before save, and says
-    // how many it would add and how much room is left. A change that keeps or
-    // shrinks the count always goes through, so an agent saved over the cap
-    // (before it existed, or by an older client) can still be opened and
-    // reduced.
-    if (nextEntries.length > AI_AGENT_TOOL_ALLOWLIST_MAX && nextEntries.length > baseline) {
+    // #13113: the API refuses a toolAllowlist longer than the bound, so a
+    // change that would GROW the list past it is refused here, before save,
+    // and says how many it would add and how much room is left. A change that
+    // keeps or shrinks the count always goes through, so an agent saved over
+    // the bound (by an older client, say) can still be opened and reduced.
+    const overBound = nextEntries.length > AI_AGENT_TOOL_ALLOWLIST_MAX && nextEntries.length > baseline;
+    return { nextEntries, baseline, overBound };
+  };
+
+  const commit = (next: Set<string>, origin: string) => {
+    const { nextEntries, baseline, overBound } = measure(next);
+    if (overBound) {
       setRefused({
         origin,
         added: nextEntries.length - baseline,
@@ -223,12 +237,27 @@ export default function CapabilityPicker({
     const ops = visibleOpsFor(capabilityId);
     const state = stateFor(capabilityId);
     const next = new Set(selected);
-    if (state.checked === 'all') {
+    const ticking = state.checked !== 'all';
+    if (!ticking) {
       for (const op of ops) next.delete(op.key);
     } else {
       for (const op of ops) if (isWithinCeiling(op.key, ceiling)) next.add(op.key);
     }
+    // #13237: ticking a high-impact header asks first. A tick the payload
+    // bound refuses goes straight to `commit`, which shows the refusal; a
+    // tick that would add nothing has nothing to confirm.
+    const isHighImpact = catalog.capabilities.find((c) => c.id === capabilityId)?.tone === 'high';
+    if (ticking && isHighImpact && next.size > selected.size && !measure(next).overBound) {
+      setPendingHighImpact({ capabilityId, next, added: next.size - selected.size });
+      return;
+    }
     commit(next, capabilityId);
+  };
+
+  const confirmHighImpact = () => {
+    if (!pendingHighImpact) return;
+    setPendingHighImpact(null);
+    commit(pendingHighImpact.next, pendingHighImpact.capabilityId);
   };
 
   const toggleExpanded = (capabilityId: string) => {
@@ -512,13 +541,6 @@ export default function CapabilityPicker({
         </details>
       )}
 
-      <p
-        className={`text-xs font-medium ${entries.length >= AI_AGENT_TOOL_ALLOWLIST_MAX ? 'text-warning-ink' : 'text-muted-foreground'}`}
-        data-testid="capability-picker-allowlist-count"
-      >
-        {t('aiAgentsPage.catalog.allowlistCount', { selected: entries.length, max: AI_AGENT_TOOL_ALLOWLIST_MAX })}
-      </p>
-
       <ul className="divide-y rounded-lg border" data-testid="capability-picker-list">
         {primaryCapabilities.map((cap) => renderCapability(cap.id))}
       </ul>
@@ -573,6 +595,23 @@ export default function CapabilityPicker({
           breakdown,
         })}
       </p>
+
+      <ConfirmDialog
+        open={pendingHighImpact !== null}
+        onClose={() => setPendingHighImpact(null)}
+        onConfirm={confirmHighImpact}
+        variant="warning"
+        title={t('aiAgentsPage.catalog.highImpactConfirm.title', {
+          capability: pendingHighImpact ? capabilityLabel(pendingHighImpact.capabilityId) : '',
+        })}
+        message={t('aiAgentsPage.catalog.highImpactConfirm.message', {
+          capability: pendingHighImpact ? capabilityLabel(pendingHighImpact.capabilityId) : '',
+          count: pendingHighImpact?.added ?? 0,
+        })}
+        confirmLabel={t('aiAgentsPage.catalog.highImpactConfirm.confirm')}
+        dialogTestId="capability-high-impact-confirm"
+        confirmTestId="capability-high-impact-confirm-grant"
+      />
     </div>
   );
 }

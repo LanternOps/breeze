@@ -2,15 +2,19 @@ import { BREEZE_MCP_TOOL_NAMES, listChatSurfaceToolNames } from '../../aiAgentSd
 import { getHelperAllowedMcpToolNames, getHelperAllowedTools, type HelperPermissionLevel } from '../../helperToolFilter';
 import { resolveRunProfileLimits, resolveRunToolExposure } from '../../aiAgents/runLoop';
 import { outcomeToolsForRun, type OutcomeToolName } from '../../aiAgents/outcomeTools';
+import { buildAgentToolCatalog } from '../../aiAgents/agentToolCatalog';
 import { SCRIPT_BUILDER_MCP_TOOL_NAMES } from '../../scriptBuilderTools';
 import { AI_AGENT_LIMIT_DEFAULTS, type AiAgentRunProfile } from '@breeze/shared';
 
 export type CaptureSurfaceId =
   | 'chat' | 'helper-basic' | 'helper-standard' | 'helper-extended' | 'agent-full' | 'script-builder'
-  | 'agent-full-remediation' | 'agent-analysis';
+  | 'agent-full-remediation' | 'agent-analysis' | 'agent-full-whole-catalog';
 
 /** The agent-profile surfaces the agent golden set (#7428) runs on. */
 export type AgentCaptureSurfaceId = 'agent-full-remediation' | 'agent-analysis';
+
+/** Every agent-profile capture surface: the golden-set ones plus the whole-catalog grant (#13236). */
+export type AgentProfileCaptureSurfaceId = AgentCaptureSurfaceId | 'agent-full-whole-catalog';
 
 export interface CaptureSurface {
   id: CaptureSurfaceId;
@@ -80,9 +84,15 @@ export const REPRESENTATIVE_REMEDIATION_ALLOWLIST: readonly string[] = [
  * declared names so an env-gated profile tool cannot throw in the harness. `toolSearch`
  * mirrors runLoop's opt-in; the eval's `--surface-search on` arm measures a
  * hypothetical opt-in without changing it.
+ *
+ * Exported (#13236 W1) so a contract test can build the surface of an agent
+ * with a given allowlist, e.g. the whole catalog
+ * (`runLoop.wholeCatalogExposure.contract.test.ts`). `id` selects the system
+ * prompt (`getCaptureSystemPrompt`); only `CAPTURE_SURFACES` rows are
+ * measured into the `PROFILE_PREFIX_TOKENS` pins.
  */
-function agentSurface(
-  id: AgentCaptureSurfaceId,
+export function agentCaptureSurface(
+  id: AgentProfileCaptureSurfaceId,
   profile: AiAgentRunProfile,
   agentAllowlist: readonly string[],
   source: string,
@@ -101,6 +111,18 @@ function agentSurface(
     includePartialMessages: false,
     source,
   };
+}
+
+/**
+ * #13236 W1: every mutating operation in the agent tool catalog, in catalog
+ * order — exactly what the capability picker writes when every capability is
+ * ticked (the largest grant the picker can save, flows aside). A `full` run
+ * with this grant advertises far more tool schemas than the representative
+ * remediation agent, so it is one of the `ai_agents` prefix variants
+ * (`PREFIX_SURFACE_SOURCES`) and the `auto` pin covers it.
+ */
+export function wholeCatalogAgentAllowlist(): string[] {
+  return buildAgentToolCatalog().tools.flatMap((tool) => tool.operations.filter((op) => !op.readOnly).map((op) => op.key));
 }
 
 /**
@@ -129,9 +151,11 @@ export const CAPTURE_SURFACES: Readonly<Record<CaptureSurfaceId, CaptureSurface>
     server: 'breeze', mcpServerName: 'breeze',
     includePartialMessages: false, source: 'services/aiAgents/runLoop.ts:1667,1714 (declaredFullRunToolExposure via resolveRunToolExposure → exposedNames/onlyTools)',
   },
-  'agent-full-remediation': agentSurface('agent-full-remediation', 'full', REPRESENTATIVE_REMEDIATION_ALLOWLIST,
+  'agent-full-remediation': agentCaptureSurface('agent-full-remediation', 'full', REPRESENTATIVE_REMEDIATION_ALLOWLIST,
     'services/aiAgents/runLoop.ts:1680,1714 (resolveRunProfileLimits/resolveRunToolExposure, full + REPRESENTATIVE_REMEDIATION_ALLOWLIST)'),
-  'agent-analysis': agentSurface('agent-analysis', 'analysis', [],
+  'agent-full-whole-catalog': agentCaptureSurface('agent-full-whole-catalog', 'full', wholeCatalogAgentAllowlist(),
+    'services/aiAgents/runLoop.ts:2891 (resolveRunToolExposure, full + every catalog operation); services/aiAgents/agentToolCatalog.ts:708 (buildAgentToolCatalog)'),
+  'agent-analysis': agentCaptureSurface('agent-analysis', 'analysis', [],
     'services/aiAgents/runLoop.ts:1680,1714 (resolveRunProfileLimits/resolveRunToolExposure); aiAgents/analysisProfile.ts:26'),
   'script-builder': {
     id: 'script-builder', allowedTools: SCRIPT_BUILDER_MCP_TOOL_NAMES, toolSearch: false, server: 'script_builder', mcpServerName: 'script_builder',

@@ -5168,9 +5168,14 @@
       "operationsCount_other": "{{total}} işlemden {{selected}} tanesi",
       "capabilityCount_one": "{{count}} yetenek",
       "capabilityCount_other": "{{count}} yetenek",
-      "allowlistCount": "{{max}} araç izninden {{selected}} tanesi seçildi",
       "allowlistCapRefused_one": "Bu, {{count}} araç izni ekler; bu aracının yalnızca {{left}} izinlik yeri kaldı. Bir aracı en fazla {{max}} araç iznine sahip olabilir. Önce ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
       "allowlistCapRefused_other": "Bu, {{count}} araç izni ekler; bu aracının yalnızca {{left}} izinlik yeri kaldı. Bir aracı en fazla {{max}} araç iznine sahip olabilir. Önce ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
+      "highImpactConfirm": {
+        "title": "“{{capability}}” yeteneğindeki işlemlere izin verilsin mi?",
+        "message_one": "“{{capability}}” yüksek etkili bir yetenektir. Bu, bu aracının kullanabileceği {{count}} işlem ekler.",
+        "message_other": "“{{capability}}” yüksek etkili bir yetenektir. Bu, bu aracının kullanabileceği {{count}} işlem ekler.",
+        "confirm": "İzin ver"
+      },
       "summary": {
         "shadow_one": "Cihaz, uyarı ve filo verilerini okur; {{capabilityPhrase}} kapsamında {{operations}} işlem önerebilir ({{breakdown}}); hiçbir şeyi gözetimsiz çalıştırmaz.",
         "shadow_other": "Cihaz, uyarı ve filo verilerini okur; {{capabilityPhrase}} kapsamında {{operations}} işlem önerebilir ({{breakdown}}); hiçbir şeyi gözetimsiz çalıştırmaz.",

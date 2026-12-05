@@ -5168,9 +5168,14 @@
       "operationsCount_other": "{{selected}} von {{total}} Vorgängen",
       "capabilityCount_one": "{{count}} Fähigkeit",
       "capabilityCount_other": "{{count}} Fähigkeiten",
-      "allowlistCount": "{{selected}} von {{max}} Werkzeugberechtigungen ausgewählt",
       "allowlistCapRefused_one": "Damit käme {{count}} Werkzeugberechtigung hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
       "allowlistCapRefused_other": "Damit kämen {{count}} Werkzeugberechtigungen hinzu, dieser Agent hat aber nur noch Platz für {{left}}. Ein Agent kann höchstens {{max}} Werkzeugberechtigungen haben. Entfernen Sie zuerst Fähigkeiten, die er nicht braucht.",
+      "highImpactConfirm": {
+        "title": "Vorgänge aus „{{capability}}“ gewähren?",
+        "message_one": "„{{capability}}“ ist eine Fähigkeit mit hoher Auswirkung. Damit kommt {{count}} Vorgang hinzu, den dieser Agent ausführen kann.",
+        "message_other": "„{{capability}}“ ist eine Fähigkeit mit hoher Auswirkung. Damit kommen {{count}} Vorgänge hinzu, die dieser Agent ausführen kann.",
+        "confirm": "Gewähren"
+      },
       "summary": {
         "shadow_one": "Liest Geräte-, Warnungs- und Flottendaten; schlägt möglicherweise {{operations}} Vorgang in {{capabilityPhrase}} vor ({{breakdown}}); führt nichts unbeaufsichtigt aus.",
         "shadow_other": "Liest Geräte-, Warnungs- und Flottendaten; schlägt möglicherweise {{operations}} Vorgänge in {{capabilityPhrase}} vor ({{breakdown}}); führt nichts unbeaufsichtigt aus.",

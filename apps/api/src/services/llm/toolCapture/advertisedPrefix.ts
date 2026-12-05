@@ -50,7 +50,8 @@ export const PREFIX_SURFACE_SOURCES: Readonly<Partial<Record<ProfiledSurface, re
   chat: ['chat'],
   helper: ['helper-basic', 'helper-standard', 'helper-extended'],
   script_builder: ['script-builder'],
-  ai_agents: ['agent-full-remediation', 'agent-analysis'],
+  // #13236 W1: the whole-catalog grant is the largest `full` agent variant.
+  ai_agents: ['agent-full-remediation', 'agent-full-whole-catalog', 'agent-analysis'],
 });
 
 const deny = (): never => { throw new Error('advertisedPrefix: handlers never run'); };

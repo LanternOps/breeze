@@ -198,6 +198,8 @@ export const PROFILE_PREFIX_TOKENS: ProfilePrefixTokens = Object.freeze({
   chat: { minimal: 3344, standard: 11037, full: 128300 },
   helper: { minimal: 2789, standard: 4600, full: 8562 },
   script_builder: { minimal: 3419, standard: 4238, full: 6372 },
-  ai_agents: { minimal: 2995, standard: 10292, full: 79071 },
+  // Re-measured 2026-12-04 (#13236 W1): the whole-catalog grant
+  // (`agent-full-whole-catalog`) is now one of the variants; its `full` is the largest.
+  ai_agents: { minimal: 3268, standard: 10680, full: 106223 },
   office_chat: { minimal: null, standard: null, full: null },
 });
