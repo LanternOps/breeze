@@ -17,7 +17,6 @@ import {
 import type { BackupJob, BackupVerification, BackupVerificationStatus } from './types';
 import { recomputeRecoveryReadinessForDevice } from './readinessCalculator';
 import {
-  BACKUP_MAX_RECENT_VERIFICATIONS,
   BackupVerificationDispatchError,
   listBackupVerifications,
   persistVerificationToDb,
@@ -42,10 +41,16 @@ import {
   verificationTimeoutReason,
 } from './verificationTimeout';
 import { isCriticalBackupDevice } from './criticality';
+import {
+  isTestRestoreDue,
+  needsCriticalityCheck,
+  selectTestRestoreTargets,
+  type TestRestoreCandidate,
+} from './testRestoreSampling';
+import { loadFailedTestRestoreAttempts, recordFailedTestRestoreAttempt } from './testRestoreAttempts';
 import { backupVerificationStructuredResultSchema } from '../../services/agentCommandResultValidation';
 
 import { terminalPayloadErasureSet } from '../../services/sensitiveCommandPayload';
-const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function toEpoch(value?: string | Date | null): number {
@@ -57,13 +62,6 @@ function toEpoch(value?: string | Date | null): number {
 
 function isUuid(value?: string | null): value is string {
   return typeof value === 'string' && UUID_RE.test(value);
-}
-
-function pickRotatingWindow<T>(items: T[], windowSize: number, bucket: number): T[] {
-  if (items.length <= windowSize) return items;
-  const start = (bucket * windowSize) % items.length;
-  const rotated = items.slice(start).concat(items.slice(0, start));
-  return rotated.slice(0, windowSize);
 }
 
 function normalizeDbVerificationRow(row: typeof backupVerificationsTable.$inferSelect): BackupVerification {
@@ -688,80 +686,182 @@ export async function ensurePostBackupIntegrityChecks(orgId?: string): Promise<n
   return created;
 }
 
-export async function runWeeklyTestRestore(orgId?: string): Promise<number> {
-  const now = Date.now();
-  const latestByDevice = new Map<string, BackupJob>();
+/** One device chosen for a scheduled test restore, as the dispatch job carries it. */
+export interface ScheduledTestRestoreTarget {
+  orgId: string;
+  deviceId: string;
+  backupJobId: string;
+  /** When the pass chose it: a test restore that starts after this already covers it. */
+  plannedAt: string;
+}
+
+export interface ScheduledTestRestorePlan {
+  targets: ScheduledTestRestoreTarget[];
+  stats: { organizations: number; devices: number; due: number; selected: number };
+}
+
+/**
+ * Last non-simulated test restore per device, any outcome, in one grouped
+ * read. `null` means the read failed: the caller plans nothing rather than
+ * treating every device as never tested (which would test the whole fleet).
+ */
+async function listLastTestRestoresFromDb(orgId?: string): Promise<Map<string, number> | null> {
+  try {
+    const rows = await withSystemDbAccessContextIsolated(() => db
+      .select({
+        orgId: backupVerificationsTable.orgId,
+        deviceId: backupVerificationsTable.deviceId,
+        lastAt: sql<Date | string | null>`max(coalesce(${backupVerificationsTable.completedAt}, ${backupVerificationsTable.startedAt}))`,
+      })
+      .from(backupVerificationsTable)
+      .where(and(
+        eq(backupVerificationsTable.verificationType, 'test_restore'),
+        sql`coalesce(${backupVerificationsTable.details}->>'simulated', 'false') <> 'true'`,
+        orgId ? eq(backupVerificationsTable.orgId, orgId) : undefined,
+      ))
+      .groupBy(backupVerificationsTable.orgId, backupVerificationsTable.deviceId));
+
+    const map = new Map<string, number>();
+    for (const row of rows) {
+      const at = toEpoch(row.lastAt);
+      if (at > 0) map.set(`${row.orgId}:${row.deviceId}`, at);
+    }
+    return map;
+  } catch (error) {
+    reportBackupDbFallback('[backupVerification] Last test restore read failed; planning no test restores this pass', error);
+    return null;
+  }
+}
+
+function listLastTestRestoresFromMemory(orgId?: string): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const row of backupVerifications) {
+    if (row.verificationType !== 'test_restore') continue;
+    if ((row.details as Record<string, unknown> | null)?.simulated === true) continue;
+    const rowOrg = verificationOrgById.get(row.id) ?? row.orgId;
+    if (!rowOrg || (orgId && rowOrg !== orgId)) continue;
+    const key = `${rowOrg}:${row.deviceId}`;
+    const at = toEpoch(row.completedAt ?? row.startedAt);
+    if (at > (map.get(key) ?? 0)) map.set(key, at);
+  }
+  return map;
+}
+
+/**
+ * Choose today's test restores (#13262): per organization, every due critical
+ * device plus a quota of the least recently tested standard devices. The rule
+ * and its load bound are in `testRestoreSampling.ts`. Selection only: nothing
+ * is dispatched here.
+ */
+export async function planScheduledTestRestores(
+  orgId?: string,
+  now: number = Date.now(),
+): Promise<ScheduledTestRestorePlan> {
+  const empty: ScheduledTestRestorePlan = { targets: [], stats: { organizations: 0, devices: 0, due: 0, selected: 0 } };
+  const latestByDevice = new Map<string, BackupJob & { orgId: string }>();
 
   const dbCandidates = await listCompletedJobsFromDb(orgId);
   const jobsToScan = dbCandidates ?? backupJobs;
 
   for (const job of jobsToScan) {
     if (!(RESTORABLE_BACKUP_JOB_STATUSES as readonly string[]).includes(job.status) || !job.snapshotId) continue;
-    if (!dbCandidates && orgId && jobOrgById.get(job.id) !== orgId) continue;
-    const current = latestByDevice.get(job.deviceId);
+    const jobOrg = (job as BackupJob & { orgId?: string }).orgId ?? jobOrgById.get(job.id);
+    if (!jobOrg || (orgId && jobOrg !== orgId)) continue;
+    const key = `${jobOrg}:${job.deviceId}`;
+    const current = latestByDevice.get(key);
     const jobTime = toEpoch(job.completedAt ?? job.startedAt ?? job.updatedAt);
     const currentTime = current ? toEpoch(current.completedAt ?? current.startedAt ?? current.updatedAt) : 0;
-    if (!current || jobTime > currentTime) latestByDevice.set(job.deviceId, job);
+    if (!current || jobTime > currentTime) latestByDevice.set(key, { ...job, orgId: jobOrg });
   }
+  if (latestByDevice.size === 0) return empty;
 
-  const allCandidates = Array.from(latestByDevice.values())
-    .sort((a, b) => a.deviceId.localeCompare(b.deviceId));
-  const criticalCandidates = allCandidates.filter((job) => {
-    const targetOrg = (job as BackupJob & { orgId?: string }).orgId ?? orgId ?? jobOrgById.get(job.id);
-    return !!targetOrg && (!orgId || targetOrg === orgId);
-  });
-  const criticalFlags = await Promise.all(
-    criticalCandidates.map((job) => {
-      const targetOrg = (job as BackupJob & { orgId?: string }).orgId ?? orgId ?? jobOrgById.get(job.id);
-      return targetOrg ? isCriticalBackupDevice(targetOrg, job.deviceId) : Promise.resolve(false);
-    })
+  const lastTestRestores = dbCandidates
+    ? await listLastTestRestoresFromDb(orgId)
+    : listLastTestRestoresFromMemory(orgId);
+  if (!lastTestRestores) return empty;
+
+  const failedAttempts = await loadFailedTestRestoreAttempts(
+    [...new Set([...latestByDevice.values()].map((job) => job.deviceId))],
   );
-  const prioritizedCritical = criticalCandidates.filter((_job, index) => criticalFlags[index]);
-  const rotationBucket = Math.floor(now / (7 * DAY_MS));
-  const candidates = prioritizedCritical.length > 0
-    ? prioritizedCritical
-    : pickRotatingWindow(allCandidates, 10, rotationBucket);
 
-  let queued = 0;
-  for (const job of candidates) {
-    const targetOrg = (job as BackupJob & { orgId?: string }).orgId ?? orgId ?? jobOrgById.get(job.id);
-    if (!targetOrg) continue;
-
-    const recent = await listBackupVerifications(targetOrg, {
-      deviceId: job.deviceId,
-      limit: BACKUP_MAX_RECENT_VERIFICATIONS,
-      excludeSimulated: true,
-    });
-    const hasRecentRestoreTest = recent.some((row) => (
-      row.verificationType === 'test_restore'
-      && (now - toEpoch(row.completedAt ?? row.startedAt)) <= (7 * DAY_MS)
-    ));
-    if (hasRecentRestoreTest) continue;
-
-    try {
-      await runScheduledBackupVerification({
-        orgId: targetOrg,
-        deviceId: job.deviceId,
-        verificationType: 'test_restore',
-        backupJobId: job.id,
-        source: 'weekly-test-restore'
-      });
-      queued += 1;
-    } catch (error) {
-      if (error instanceof BackupVerificationDispatchError) {
-        recordBackupVerificationSkip('test_restore', error.message.startsWith('Device is ') ? 'device_offline' : 'dispatch_failed');
-        console.info('[backupVerification] Skipping weekly restore test because dispatch could not start', {
-          orgId: targetOrg,
-          deviceId: job.deviceId,
-          backupJobId: job.id,
-          error: error.message,
-        });
-      } else {
-        console.warn('[backupVerification] Weekly restore test failed:', error);
-      }
-    }
+  const candidates: TestRestoreCandidate[] = [];
+  for (const [key, job] of latestByDevice) {
+    const lastTestRestoreAt = lastTestRestores.get(key) ?? null;
+    const lastFailedAttemptAt = failedAttempts.get(job.deviceId) ?? null;
+    // Sequential on purpose: a criticality lookup resolves backup config, and
+    // a fleet-sized Promise.all would open that many lookups at once.
+    const critical = needsCriticalityCheck(lastTestRestoreAt, now)
+      ? await isCriticalBackupDevice(job.orgId, job.deviceId)
+      : false;
+    candidates.push({ orgId: job.orgId, deviceId: job.deviceId, backupJobId: job.id, lastTestRestoreAt, lastFailedAttemptAt, critical });
   }
 
+  const selected = selectTestRestoreTargets(candidates, now);
+  const plannedAt = new Date(now).toISOString();
+  return {
+    targets: selected.map(({ orgId: targetOrg, deviceId, backupJobId }) => ({ orgId: targetOrg, deviceId, backupJobId, plannedAt })),
+    stats: {
+      organizations: new Set(candidates.map((c) => c.orgId)).size,
+      devices: candidates.length,
+      due: candidates.filter((c) => isTestRestoreDue(c, now)).length,
+      selected: selected.length,
+    },
+  };
+}
+
+/**
+ * Dispatch one planned test restore. Returns false, without throwing, when it
+ * was covered since planning or could not start (device offline). A failed
+ * start is recorded, so the next pass tries the other due devices first.
+ */
+export async function dispatchScheduledTestRestore(target: ScheduledTestRestoreTarget): Promise<boolean> {
+  const plannedAt = toEpoch(target.plannedAt);
+  const since = await listBackupVerifications(target.orgId, {
+    deviceId: target.deviceId,
+    verificationType: 'test_restore',
+    from: plannedAt,
+    excludeSimulated: true,
+    limit: 1,
+  });
+  if (since.length > 0) return false;
+
+  try {
+    await runScheduledBackupVerification({
+      orgId: target.orgId,
+      deviceId: target.deviceId,
+      verificationType: 'test_restore',
+      backupJobId: target.backupJobId,
+      source: 'weekly-test-restore',
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof BackupVerificationDispatchError) {
+      recordBackupVerificationSkip('test_restore', error.message.startsWith('Device is ') ? 'device_offline' : 'dispatch_failed');
+      console.info('[backupVerification] Skipping scheduled restore test because dispatch could not start', {
+        orgId: target.orgId,
+        deviceId: target.deviceId,
+        backupJobId: target.backupJobId,
+        error: error.message,
+      });
+    } else {
+      console.warn('[backupVerification] Scheduled restore test failed:', error);
+    }
+    await recordFailedTestRestoreAttempt(target.deviceId, Date.now());
+    return false;
+  }
+}
+
+/**
+ * Plan and dispatch in one call, without the worker's spread. For an
+ * org-scoped or test caller; the scheduled job plans, then enqueues each
+ * target with a delay (`backupVerificationJobs.ts`).
+ */
+export async function runScheduledTestRestores(orgId?: string): Promise<number> {
+  const { targets } = await planScheduledTestRestores(orgId);
+  let queued = 0;
+  for (const target of targets) {
+    if (await dispatchScheduledTestRestore(target)) queued += 1;
+  }
   return queued;
 }
 
