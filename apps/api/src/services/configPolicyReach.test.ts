@@ -36,7 +36,7 @@ const { selectMock, state, mockResolveSafe, mockAudit, mockAccessCondition } = v
   },
   mockResolveSafe: vi.fn(async (groupIds: string[]) => ({
     allowedGroupIds: groupIds,
-    refusedGroups: [] as Array<{ id: string; refusedFields: string[] }>,
+    refusedGroups: [] as Array<{ id: string; refusedFields: string[]; reason: 'refused_fields'; causeGroupId: string }>,
   })),
   mockAudit: vi.fn(),
   mockAccessCondition: vi.fn((): unknown => undefined),
@@ -268,7 +268,7 @@ describe('computePolicyReach', () => {
 
   it('reach never writes an audit row', async () => {
     // A group keyed on an agent-reported field: the scheduler audits it; reach must not.
-    mockResolveSafe.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: 'g1' }] });
+    mockResolveSafe.mockResolvedValue({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: 'g1' }] });
     state.devices = [device('d1', { groups: ['g1'] })];
     state.policies = [{ id: 'p1', orgId: ORG_A, partnerId: null }];
     state.assignments = [row('p1', 'device_group', 'g1')];
@@ -674,7 +674,7 @@ describe('computeAssignmentDelta (the staged Apply dry run, #12466)', () => {
 
   it('never writes an audit row', async () => {
     state.devices = [device('d1', { groups: ['g1'] })];
-    mockResolveSafe.mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['x'] }] });
+    mockResolveSafe.mockResolvedValueOnce({ allowedGroupIds: [], refusedGroups: [{ id: 'g1', refusedFields: ['x'], reason: 'refused_fields' as const, causeGroupId: 'g1' }] });
 
     await computeAssignmentDelta(auth, owner, [], [r('device_group', 'g1')]);
 

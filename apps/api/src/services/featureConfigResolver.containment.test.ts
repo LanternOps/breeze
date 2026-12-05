@@ -209,8 +209,8 @@ describe('resolveContainmentPolicy', () => {
 
   describe('refused groups (#10100)', () => {
     const refused = [
-      { id: 'carries-policy', refusedFields: ['os_version'] },
-      { id: 'no-policy-here', refusedFields: ['hostname'] },
+      { id: 'carries-policy', refusedFields: ['os_version'], reason: 'refused_fields' as const, causeGroupId: 'carries-policy' },
+      { id: 'no-policy-here', refusedFields: ['hostname'], reason: 'refused_fields' as const, causeGroupId: 'no-policy-here' },
     ];
     const reads = (assignments: unknown[], memberships = [{ groupId: 'carries-policy' }, { groupId: 'no-policy-here' }]) => {
       selectMock.mockReturnValueOnce(makeChain([DEVICE]))

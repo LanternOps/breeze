@@ -60,6 +60,10 @@ export function isMissingRequestedGroup(group: RefusedExecutionGroup): boolean {
  *    (it was then a member for another reason);
  *  - dynamic with no rules: a member is not pinned.
  * The member checks run only for those two kinds of group.
+ *
+ * A partner-owned dynamic group records its evaluation on the row: its
+ * evaluation is pending while `evaluated_revision` is behind `filter_revision`,
+ * or while the last evaluation failed in any organization.
  */
 async function loadExecutionTargetGroups(ids: string[]): Promise<GatedGroup[]> {
   const wanted = ids.filter(isGroupId);
@@ -75,6 +79,13 @@ async function loadExecutionTargetGroups(ids: string[]): Promise<GatedGroup[]> {
       // Outer columns are written qualified: in a single-table select drizzle
       // renders an interpolated column bare, and a bare "id" would bind to the
       // log's own id inside the subquery.
+      //
+      // ELSE: a dynamic group with rules. A partner-owned one is checked by
+      // `evaluationPending`. For an org-owned one the stored members are
+      // taken as those of its current rules; the write side keeps that true: a
+      // request that changes a group's rules evaluates its membership in the
+      // same transaction, and the groups that reference a changed group are
+      // evaluated again.
       hasRuleMembers: sql<boolean>`CASE
         WHEN device_groups.type = 'static' THEN (
           EXISTS (SELECT 1 FROM device_group_memberships m
@@ -88,6 +99,9 @@ async function loadExecutionTargetGroups(ids: string[]): Promise<GatedGroup[]> {
                   WHERE m.group_id = device_groups.id AND m.is_pinned = false)
         ELSE false
       END`,
+      evaluationPending: sql<boolean>`(device_groups.org_id IS NULL AND device_groups.type = 'dynamic'
+        AND (device_groups.evaluated_revision < device_groups.filter_revision
+             OR device_groups.evaluation_failed_orgs > 0))`,
     })
     .from(deviceGroups)
     .where(inArray(deviceGroups.id, wanted)) as Promise<GatedGroup[]>;
@@ -179,6 +193,10 @@ function refusalCause(group: RefusedExecutionGroup): string {
         : `device group ${group.causeGroupId}, which its rules reference, holds members its current rules do not explain`;
     case 'unreadable_rules':
       return self ? 'its rules cannot be read' : `the rules of device group ${group.causeGroupId}, which its rules reference, cannot be read`;
+    case 'evaluation_pending':
+      return self
+        ? 'its members have not yet been evaluated against its current rules'
+        : `the members of device group ${group.causeGroupId}, which its rules reference, have not yet been evaluated against its current rules`;
   }
 }
 

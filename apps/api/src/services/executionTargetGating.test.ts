@@ -148,6 +148,7 @@ describe('warningsForRefusedExecutionGroups', () => {
     ['limit', 'more device groups'],
     ['unexplained_members', 'members its current rules do not explain'],
     ['unreadable_rules', 'cannot be read'],
+    ['evaluation_pending', 'not yet been evaluated against its current rules'],
   ] as const)('words a %s refusal without naming agent-reported fields', (reason, text) => {
     const [warning] = warningsForRefusedExecutionGroups([{ id: 'g1', refusedFields: [], reason, causeGroupId: 'g1' }]);
     expect(warning).toContain(text);

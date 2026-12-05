@@ -78,7 +78,7 @@ describe('resolveSecurityAgentsLinkForDevice (#6960)', () => {
     queue([DEVICE], [{ partnerId: 'ptr-1' }], [{ groupId: 'grp-self-reported' }], []);
     vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
       allowedGroupIds: [],
-      refusedGroups: [{ id: 'grp-self-reported', refusedFields: ['hostname'] }],
+      refusedGroups: [{ id: 'grp-self-reported', refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: 'grp-self-reported' }],
     });
     await resolveSecurityAgentsLinkForDevice('dev-1');
     expect(resolveExecutionSafeGroupIds).toHaveBeenCalledWith(['grp-self-reported']);

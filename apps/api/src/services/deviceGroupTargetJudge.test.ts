@@ -154,3 +154,18 @@ describe('judgeGroupGraph', () => {
     });
   });
 });
+
+describe('a group whose evaluation is pending', () => {
+  const pendingRow = {
+    id: 'cccccccc-0000-4000-8000-000000000099', type: 'dynamic' as const, siteId: null,
+    filterFieldsUsed: ['osType'], filterConditions: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'linux' }] },
+    hasRuleMembers: false, evaluationPending: true,
+  };
+
+  it('is refused until its members are evaluated against its current rules', async () => {
+    const { verdicts } = await judgeGroupGraph([pendingRow.id], { load: async () => [pendingRow] });
+    expect(verdicts.get(pendingRow.id)).toEqual({ allowed: false, reason: 'evaluation_pending', fields: [], causeGroupId: pendingRow.id });
+    const { verdicts: settled } = await judgeGroupGraph([pendingRow.id], { load: async () => [{ ...pendingRow, evaluationPending: false }] });
+    expect(settled.get(pendingRow.id)).toEqual({ allowed: true });
+  });
+});
