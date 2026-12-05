@@ -1,5 +1,5 @@
 /**
- * No API or extension code opens a database cursor.
+ * No API or extension code, and no migration, opens a database cursor.
  *
  * A tenant policy can evaluate the caller's tenant context once per statement.
  * A cursor's query is one statement that stays open while the transaction
@@ -11,7 +11,15 @@
  * reaches a caller.
  *
  * Source-level on purpose: it reads every file under the scanned trees, so a
- * new cursor anywhere fails it, whatever imports it.
+ * new cursor anywhere fails it, whatever imports it. Comments are removed
+ * before matching (`--` in SQL; `//` and comment-block lines in TypeScript
+ * and JavaScript); the whole remaining text is matched, so a form split
+ * across lines is still found.
+ *
+ * What it cannot see: a statement assembled at run time so that no keyword
+ * sequence below appears in the source, a method reached through bracket
+ * access (`q['cursor'](…)`), SQL in other apps or packages, and functions
+ * created outside the repository.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -20,33 +28,29 @@ import { describe, expect, it } from 'vitest';
 
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 
-// `sql\`…\`.cursor(…)` is how the postgres driver opens a cursor; DECLARE …
-// CURSOR is the SQL form, with every option PostgreSQL accepts before CURSOR.
-const SOURCE_CURSOR = /\.cursor\s*\(|\bDECLARE\s+\w+\s+(?:BINARY\s+)?(?:(?:A|IN)SENSITIVE\s+)?(?:NO\s+)?(?:SCROLL\s+)?CURSOR\b/i;
+// A cursor or statement name: an interpolated TypeScript value, a quoted
+// identifier, or a bare word.
+const NAME = String.raw`(?:\$\{[^}]*\}|"[^"]+"|[^\s;]+)`;
+const QUERY = String.raw`(?:SELECT|WITH|VALUES|TABLE|EXECUTE)\b`;
 
-// In a migration a cursor can also be a PL/pgSQL cursor variable: a bound
-// declaration (`name CURSOR FOR …`, `name CURSOR (…) FOR …`, `name CURSOR IS
-// …`), an unbound `refcursor`, or `OPEN name FOR …`. A `FOR row IN query
-// LOOP` reads its query inside one statement and is not matched.
-const MIGRATION_CURSOR = new RegExp(
-  [
-    SOURCE_CURSOR.source,
-    String.raw`\brefcursor\b`,
-    String.raw`\b\w+\s+(?:NO\s+)?(?:SCROLL\s+)?CURSOR\s*(?:\(|FOR\b|IS\b)`,
-    String.raw`\bOPEN\s+\w+\s+(?:NO\s+)?(?:SCROLL\s+)?FOR\b`,
-  ].join('|'),
-  'i',
-);
+const CURSOR_FORMS = [
+  // postgres driver: sql`…`.cursor(…)
+  String.raw`\.cursor\s*\(`,
+  // SQL DECLARE … CURSOR, with the options PostgreSQL accepts in any order
+  String.raw`\bDECLARE\s+${NAME}\s+(?:(?:BINARY|ASENSITIVE|INSENSITIVE|NO|SCROLL)\s+)*CURSOR\b`,
+  // other clients that expose cursors or query streams
+  String.raw`['"\x60](?:pg-cursor|pg-query-stream)['"\x60]`,
+  String.raw`\bnew\s+(?:Cursor|QueryStream)\s*\(`,
+  // PL/pgSQL cursor variables: unbound, bound, and OPEN … FOR
+  String.raw`\brefcursor\b`,
+  String.raw`\bCURSOR\s*(?:\([^)]*\)\s*)?(?:FOR|IS)\s+${QUERY}`,
+  String.raw`\bOPEN\s+${NAME}\s+(?:(?:NO\s+)?SCROLL\s+)?FOR\s+${QUERY}`,
+];
+const CURSOR_USE = new RegExp(CURSOR_FORMS.join('|'), 'gi');
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.turbo', 'coverage']);
 const SCANNED = /\.(?:[cm]?[jt]sx?|sql)$/;
-
-interface ScanOptions {
-  skip?: RegExp;
-  // Remove SQL line comments before matching (migration headers talk about
-  // pagination "cursors").
-  stripSqlComments?: boolean;
-}
+const SKIP_FILES = /\.test\.ts$/;
 
 function filesUnder(dir: string): string[] {
   const out: string[] = [];
@@ -67,27 +71,34 @@ function filesUnder(dir: string): string[] {
   return out;
 }
 
-function scannedFiles(roots: string[], options: ScanOptions = {}): string[] {
+function scannedFiles(roots: string[]): string[] {
   return roots
     .flatMap((root) => filesUnder(join(REPO, root)))
     .map((file) => relative(REPO, file).split('\\').join('/'))
-    .filter((file) => !options.skip?.test(file))
+    .filter((file) => !SKIP_FILES.test(file))
     .sort();
 }
 
-function hitsIn(file: string, text: string, pattern: RegExp, options: ScanOptions = {}): string[] {
-  const hits: string[] = [];
-  text.split('\n').forEach((raw, index) => {
-    const line = options.stripSqlComments ? raw.replace(/--.*$/, '') : raw;
-    if (pattern.test(line)) hits.push(`${file}:${index + 1}: ${raw.trim()}`);
-  });
-  return hits;
+// Comments blanked line by line, so line numbers stay true.
+function withoutComments(file: string, text: string): string {
+  const sql = file.endsWith('.sql');
+  return text
+    .split('\n')
+    .map((line) => {
+      if (sql) return line.replace(/--.*$/, '');
+      if (/^\s*(?:\/\*|\*)/.test(line)) return '';
+      return line.replace(/(?<![:'"`\\])\/\/.*$/, '');
+    })
+    .join('\n');
 }
 
-function scan(roots: string[], pattern: RegExp, options: ScanOptions = {}): string[] {
-  return scannedFiles(roots, options).flatMap((file) =>
-    hitsIn(file, readFileSync(join(REPO, file), 'utf8'), pattern, options),
-  );
+function findCursorUses(file: string, text: string): string[] {
+  const code = withoutComments(file, text);
+  return [...code.matchAll(CURSOR_USE)].map((m) => `${file}:${code.slice(0, m.index).split('\n').length}: ${m[0]}`);
+}
+
+function scan(roots: string[]): string[] {
+  return scannedFiles(roots).flatMap((file) => findCursorUses(file, readFileSync(join(REPO, file), 'utf8')));
 }
 
 function migrationRoots(): string[] {
@@ -97,59 +108,70 @@ function migrationRoots(): string[] {
   return ['apps/api/migrations', ...extensionRoots];
 }
 
+const matches = (file: string, source: string) => findCursorUses(file, source).length > 0;
+
 describe('database cursors', () => {
   it('no API or extension code opens a database cursor', () => {
     const roots = ['apps/api/src', 'ee'];
-    const files = scannedFiles(roots, { skip: /\.test\.ts$/ });
+    const files = scannedFiles(roots);
     // The scan reads the trees it names.
     expect(files).toContain('apps/api/src/db/index.ts');
     expect(files.some((file) => file.startsWith('ee/'))).toBe(true);
-
-    const hits = scan(roots, SOURCE_CURSOR, { skip: /\.test\.ts$/ });
-    expect(hits).toEqual([]);
+    expect(scan(roots)).toEqual([]);
   });
 
   it('no migration declares or opens a server-side cursor', () => {
     const roots = migrationRoots();
-    const files = scannedFiles(roots).filter((file) => file.endsWith('.sql'));
-    expect(files.length).toBeGreaterThan(100);
-
-    const hits = scan(roots, MIGRATION_CURSOR, { stripSqlComments: true });
-    expect(hits).toEqual([]);
+    expect(scannedFiles(roots).filter((file) => file.endsWith('.sql')).length).toBeGreaterThan(100);
+    expect(scan(roots)).toEqual([]);
   });
 
-  it('the patterns match each cursor form and not pagination wording', () => {
+  it('the scan matches each cursor form and not the word cursor used for pagination', () => {
     for (const source of [
       'const rows = sql`SELECT id FROM devices`.cursor(100);',
       'await tx`SELECT 1`.cursor(async (rows) => {});',
       'DECLARE c CURSOR FOR SELECT 1',
       'declare report_rows no scroll cursor for select 1',
       'DECLARE c BINARY INSENSITIVE SCROLL CURSOR WITH HOLD FOR SELECT 1',
-    ]) {
-      expect(SOURCE_CURSOR.test(source), source).toBe(true);
-      expect(MIGRATION_CURSOR.test(source), source).toBe(true);
-    }
-    for (const source of [
+      'DECLARE c NO SCROLL INSENSITIVE CURSOR FOR SELECT 1',
+      'DECLARE c SCROLL BINARY CURSOR FOR SELECT 1',
+      'DECLARE "c" CURSOR FOR SELECT 1',
+      'await tx.unsafe(`DECLARE ${name} CURSOR FOR SELECT id FROM devices`);',
+      'await tx.unsafe(`DECLARE ${quote(name)}\n  NO SCROLL CURSOR FOR SELECT 1`);',
+      "import Cursor from 'pg-cursor';",
+      "const QueryStream = require('pg-query-stream');",
+      'const c = client.query(new Cursor(text, values));',
+      'const s = client.query(new QueryStream(text));',
       '  pending CURSOR FOR SELECT id FROM public.devices;',
       '  pending CURSOR (p_org uuid) FOR SELECT id FROM public.devices WHERE org_id = p_org;',
+      '  pending CURSOR IS\n    SELECT id FROM public.devices;',
       '  pending refcursor;',
       '  OPEN pending FOR SELECT id FROM public.devices;',
       '  OPEN pending SCROLL FOR EXECUTE q;',
+      '  OPEN pending NO SCROLL FOR\n    WITH x AS (SELECT 1) SELECT * FROM x;',
     ]) {
-      expect(MIGRATION_CURSOR.test(source), source).toBe(true);
+      expect(matches('a.ts', source), source).toBe(true);
+      expect(matches('a.sql', source), source).toBe(true);
     }
     for (const source of [
       'const cursor = encodeCursor(lastId);',
       'nextCursor: page.cursor,',
+      "throw new Error('export cursor is not readable');",
+      "const message = 'The partner export cursor is invalid or expired.';",
+      'console.error(`Failed to refresh trigger cursor for alert ${alertId}`);',
+      "'CDC cursor is older than the lookback floor'",
+      "'open checkouts for restricted partner'",
+      "'The data is attached as CSV; open Breeze for the report.'",
       '  FOR r IN SELECT id FROM public.devices LOOP',
+      'WHERE id > $1 -- keyset cursor (last id)',
+      '// declare a cursor for each page: no',
+      ' * DECLARE c CURSOR FOR SELECT 1 (a comment)',
     ]) {
-      expect(SOURCE_CURSOR.test(source), source).toBe(false);
-      expect(MIGRATION_CURSOR.test(source), source).toBe(false);
+      expect(matches('a.ts', source), source).toBe(false);
     }
-    expect(
-      hitsIn('m.sql', 'visited with a keyset cursor (last id)\n-- keyset cursor (last id), so', MIGRATION_CURSOR, {
-        stripSqlComments: true,
-      }),
-    ).toEqual(['m.sql:1: visited with a keyset cursor (last id)']);
+    expect(matches('m.sql', '-- DECLARE c CURSOR FOR SELECT 1')).toBe(false);
+    expect(findCursorUses('m.sql', 'SELECT 1;\n-- c CURSOR FOR SELECT 1\nOPEN c FOR SELECT 1;')).toEqual([
+      'm.sql:3: OPEN c FOR SELECT',
+    ]);
   });
 });

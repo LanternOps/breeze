@@ -325,6 +325,7 @@ apps/api/src/db/securityAgentStatusVendorBitdefender.migration.test.ts
 apps/api/src/db/securityQuarantineExecutionAuthorityMigration.integration.test.ts
 apps/api/src/db/seed.test.ts
 apps/api/src/db/siteLocationColumnsMigration.test.ts
+apps/api/src/db/tenantContextRestore.test.ts
 apps/api/src/db/ticketCommentsSourceDraftUqMigration.test.ts
 apps/api/src/db/ticketReplyIntent.migration.test.ts
 apps/api/src/db/ticketTypeMigration.test.ts
