@@ -7,10 +7,11 @@
  *  - the gateway's per-request tool limit, through the real request
  *    translation, with the most flow tools a run can resolve;
  *  - what each model tool profile keeps of it;
- *  - whether the advertised prefix still fits the `auto` pin for `full`.
+ *  - whether the advertised prefix, with the most flow tools, stays within
+ *    10% of the `ai_agents` `full` pin (the pin is measured without flows).
  *
  * A tool wave that pushes a whole-catalog run past the gateway's tool limit,
- * or outgrows the `ai_agents` `full` prefix pin, goes red here.
+ * or more than 10% past the `ai_agents` `full` prefix pin, goes red here.
  */
 import { describe, expect, it } from 'vitest';
 import '../aiTools'; // populates the registry
@@ -94,7 +95,7 @@ describe('whole-catalog full-run exposure (#13236 W1, T1.5)', () => {
     expect(new Set(flowNames).size).toBe(MAX_AGENT_FLOW_TOOLS);
   });
 
-  it('the pinned whole-catalog capture surface is this grant (decision 5: it is an ai_agents prefix variant)', () => {
+  it('the pinned whole-catalog capture surface is this grant (plan decision 5, 2026-12-04-agent-tool-grants.md: it is an ai_agents prefix variant)', () => {
     expect(wholeCatalogAgentAllowlist()).toEqual(ALL);
     const pinned = CAPTURE_SURFACES['agent-full-whole-catalog'];
     expect(pinned.agentProfile).toBe('full');
@@ -135,7 +136,7 @@ describe('whole-catalog full-run exposure (#13236 W1, T1.5)', () => {
     expect(() => translate(padded)).toThrow(/Too many tools/);
   });
 
-  describe('tool profiles on a triage full run with the whole-catalog grant and the most flow tools', () => {
+  describe('tool profiles on a full run with the whole-catalog grant and the most flow tools', () => {
     const run = { profile: 'full' as const };
     const { exposedNames: registryExposedNames, onlyTools } = resolveRunToolExposure(run, [...ALL, ...flowNames]);
     const exposedNames = [...registryExposedNames, ...flowNames.map((name) => `mcp__breeze__${name}`)];
@@ -190,10 +191,11 @@ describe('whole-catalog full-run exposure (#13236 W1, T1.5)', () => {
 });
 
 /**
- * The flow tools a constrained profile keeps, measured on the first run. Flow
- * tools ride as `scripts`-domain extra tools (`runToolProfile.ts`), but under
- * `minimal` and `standard` an extra tool survives only when the curated list
- * names it (`toolExposure.ts`; the domain counts only under `custom`), and no
+ * The flow tools a constrained profile keeps, frozen from the first
+ * measurement. Flow tools ride as `scripts`-domain extra tools
+ * (`runToolProfile.ts`), but under `minimal` and `standard` a flow tool (an
+ * extra tool without `alwaysKeep`) survives only when the curated list names
+ * it (`toolExposure.ts`; the domain counts only under `custom`), and no
  * curated list names a `flow__` tool. So both profiles drop every flow tool.
  */
 const FLOWS_KEPT: Record<'standard' | 'minimal', string[]> = {

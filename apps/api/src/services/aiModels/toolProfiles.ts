@@ -180,14 +180,14 @@ export const STALE_WINDOW_AUTO_FLOOR: Readonly<Record<ProfiledSurface, Constrain
  * on a gateway connection, the transport `auto` is live on: the translated
  * upstream request, compacted when the exposure says so
  * (llm/toolCapture/advertisedPrefix.ts `measureProfilePrefixes`). A surface
- * with variants (helper level, agent run profile) pins its largest.
+ * with variants (helper level, agent run profile, agent grant) pins its largest.
  * toolProfiles.prefix.contract.test.ts re-measures every pin and fails when
  * one drifts by more than 10 %: re-measure and update the numbers then.
  *
  * `null` means "not measured": if ANY of a surface's three prefixes is null,
  * `pickAutoProfile` answers `full` for it (nothing is constrained on a
  * guess). Office is not measured yet. Measured 2026-11-11 on origin/main
- * 0616d40358 + W03.
+ * 0616d40358 + W03 (`ai_agents` re-measured 2026-12-04, below).
  *
  * Note for W02: chat `full` is ~128k tokens on a gateway (tool search is off
  * there, so every schema is inline), so a 131,072-token window resolves to

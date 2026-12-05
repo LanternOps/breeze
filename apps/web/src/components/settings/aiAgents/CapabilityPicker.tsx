@@ -104,10 +104,11 @@ export default function CapabilityPicker({
   const [refused, setRefused] = useState<{ origin: string; added: number; left: number } | null>(null);
   /**
    * #13237: a high-impact capability's header tick held for confirmation.
-   * `next` is the selection the tick would commit, computed exactly as an
-   * unconfirmed tick computes it; Confirm commits it, Cancel drops it.
+   * `added` is the operation keys the dialog says the tick adds; Confirm
+   * recomputes the tick and commits only if it still adds exactly these
+   * (`confirmHighImpact`), Cancel drops it.
    */
-  const [pendingHighImpact, setPendingHighImpact] = useState<{ capabilityId: string; next: Set<string>; added: number } | null>(null);
+  const [pendingHighImpact, setPendingHighImpact] = useState<{ capabilityId: string; added: string[] } | null>(null);
   // A refusal describes the list as it stood when it was clicked; once the
   // entries or the kind change from outside (a draft reset, a kind switch)
   // its numbers are stale. A refused click never changes `entries`, so this
@@ -233,31 +234,65 @@ export default function CapabilityPicker({
   const stateFor = (capabilityId: string) =>
     capabilityState(capabilityId, selected, catalog, ceiling, visibleOpKeysByCapability.get(capabilityId) ?? null);
 
-  const toggleCapability = (capabilityId: string) => {
+  /**
+   * What a click on `capabilityId`'s header does to the CURRENT selection:
+   * unticks every visible operation when the header reads "all", otherwise
+   * ticks every visible in-ceiling one. `added` is the keys the tick adds.
+   * Read again at Confirm, so a held tick never commits a stale selection.
+   */
+  const headerTick = (capabilityId: string) => {
     const ops = visibleOpsFor(capabilityId);
-    const state = stateFor(capabilityId);
+    const ticking = stateFor(capabilityId).checked !== 'all';
     const next = new Set(selected);
-    const ticking = state.checked !== 'all';
     if (!ticking) {
       for (const op of ops) next.delete(op.key);
     } else {
       for (const op of ops) if (isWithinCeiling(op.key, ceiling)) next.add(op.key);
     }
-    // #13237: ticking a high-impact header asks first. A tick the payload
-    // bound refuses goes straight to `commit`, which shows the refusal; a
-    // tick that would add nothing has nothing to confirm.
-    const isHighImpact = catalog.capabilities.find((c) => c.id === capabilityId)?.tone === 'high';
-    if (ticking && isHighImpact && next.size > selected.size && !measure(next).overBound) {
-      setPendingHighImpact({ capabilityId, next, added: next.size - selected.size });
-      return;
-    }
-    commit(next, capabilityId);
+    const added = [...next].filter((key) => !selected.has(key));
+    return { ticking, next, added };
   };
 
+  /** #13237: ticking a high-impact header asks first; nothing else does. A
+   *  tick the payload bound refuses goes straight to `commit`, which shows the
+   *  refusal, and a tick that adds nothing has nothing to confirm. */
+  const asksFirst = (capabilityId: string, tick: ReturnType<typeof headerTick>) =>
+    tick.ticking &&
+    catalog.capabilities.find((c) => c.id === capabilityId)?.tone === 'high' &&
+    tick.added.length > 0 &&
+    !measure(tick.next).overBound;
+
+  const toggleCapability = (capabilityId: string) => {
+    const tick = headerTick(capabilityId);
+    if (asksFirst(capabilityId, tick)) {
+      setPendingHighImpact({ capabilityId, added: tick.added });
+      return;
+    }
+    commit(tick.next, capabilityId);
+  };
+
+  /**
+   * The catalog (flow tools arrive after the base catalog) or the ceiling (an
+   * organization row's baseline resolves after mount) can change while the
+   * dialog is open, so the tick is computed again from the current selection.
+   * Same additions as the dialog showed: commit. Different additions: keep the
+   * dialog open with the new count. Nothing to add any more, or the bound now
+   * refuses: close it and run the tick the ordinary way. A tick that became an
+   * untick is dropped: the operator confirmed a grant, not a removal.
+   */
   const confirmHighImpact = () => {
     if (!pendingHighImpact) return;
+    const { capabilityId, added: shown } = pendingHighImpact;
+    const tick = headerTick(capabilityId);
+    if (asksFirst(capabilityId, tick)) {
+      const same = tick.added.length === shown.length && tick.added.every((key) => shown.includes(key));
+      if (!same) {
+        setPendingHighImpact({ capabilityId, added: tick.added });
+        return;
+      }
+    }
     setPendingHighImpact(null);
-    commit(pendingHighImpact.next, pendingHighImpact.capabilityId);
+    if (tick.ticking) commit(tick.next, capabilityId);
   };
 
   const toggleExpanded = (capabilityId: string) => {
@@ -597,6 +632,9 @@ export default function CapabilityPicker({
       </p>
 
       <ConfirmDialog
+        // A changed question is a new dialog: ConfirmDialog latches Confirm
+        // until it closes, so keeping it open with a new count needs a fresh one.
+        key={pendingHighImpact?.added.join('\n') ?? ''}
         open={pendingHighImpact !== null}
         onClose={() => setPendingHighImpact(null)}
         onConfirm={confirmHighImpact}
@@ -606,7 +644,7 @@ export default function CapabilityPicker({
         })}
         message={t('aiAgentsPage.catalog.highImpactConfirm.message', {
           capability: pendingHighImpact ? capabilityLabel(pendingHighImpact.capabilityId) : '',
-          count: pendingHighImpact?.added ?? 0,
+          count: pendingHighImpact?.added.length ?? 0,
         })}
         confirmLabel={t('aiAgentsPage.catalog.highImpactConfirm.confirm')}
         dialogTestId="capability-high-impact-confirm"

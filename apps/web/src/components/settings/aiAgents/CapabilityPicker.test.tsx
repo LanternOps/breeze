@@ -362,6 +362,7 @@ describe('CapabilityPicker — tool permission bound (#13113)', () => {
   it('shows no allowlist counter', () => {
     render(<CappedHarness initial={fourFull()} onChange={vi.fn()} />);
     expect(screen.queryByTestId('capability-picker-allowlist-count')).toBeNull();
+    expect(screen.queryByText(/tool permissions selected/i)).toBeNull();
   });
 
   it('ticks four capabilities up to the bound, then refuses the fifth and says why', () => {
@@ -680,5 +681,175 @@ describe('CapabilityPicker — high-impact header confirmation (#13237)', () => 
     expect(dialog()).toBeNull();
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0]![0]).toEqual(preset);
+  });
+});
+
+// #13252 review — the held high-impact tick must describe the selection as it
+// stands when Grant is pressed, not as it stood when the header was clicked:
+// the catalog (flow tools load after the base catalog) and the ceiling (an org
+// row's baseline resolves after mount) can both change while the dialog is open.
+describe('CapabilityPicker — high-impact confirmation against the current selection (#13252 review)', () => {
+  type Ceiling = AgentCeilingDto | null;
+  // The file's fixture with one capability raised to high, and a third
+  // mutating operation on it so a ceiling can exclude some of them.
+  const highCatalog: AgentToolCatalogDto = {
+    ...catalog,
+    capabilities: catalog.capabilities.map((c) => (c.id === 'services_startup' ? { ...c, tone: 'high' as const } : c)),
+    tools: catalog.tools.map((tool) =>
+      tool.name === 'manage_services'
+        ? {
+            ...tool,
+            operations: [
+              ...tool.operations,
+              { key: 'manage_services:start', action: 'start', tier: 3, readOnly: false, policyDecidable: true, actEligible: false, actRequiresAuthorizedScripts: false },
+            ],
+          }
+        : tool,
+    ),
+  };
+  const standardTwin: AgentToolCatalogDto = {
+    ...highCatalog,
+    capabilities: highCatalog.capabilities.map((c) => ({ ...c, tone: 'standard' as const })),
+  };
+  const highCap = highCatalog.capabilities.find((c) => c.tone === 'high')!.id;
+  const standardCap = highCatalog.capabilities.find((c) => c.tone === 'standard')!.id;
+  const opsOf = (cat: AgentToolCatalogDto, capabilityId: string) =>
+    cat.tools.filter((t) => t.capability === capabilityId).flatMap((t) => t.operations.filter((op) => !op.readOnly).map((op) => op.key));
+  const highOps = opsOf(highCatalog, highCap);
+  const standardOp = opsOf(highCatalog, standardCap)[0]!;
+  // A manual flow the base catalog does not know yet; useAgentToolCatalog
+  // appends it once the flows list loads.
+  const FLOW = 'flow__x';
+  const withFlow: AgentToolCatalogDto = {
+    ...highCatalog,
+    tools: [
+      ...highCatalog.tools,
+      {
+        name: FLOW,
+        capability: standardCap,
+        tier: 3,
+        readOnly: false,
+        operations: [{ key: FLOW, action: null, tier: 3, readOnly: false, policyDecidable: false, actEligible: false, actRequiresAuthorizedScripts: false }],
+      },
+    ],
+  };
+  const ceilingOf = (toolAllowlist: string[]): AgentCeilingDto => ({ toolAllowlist, supervisedActionKeys: [], scriptIds: [] });
+
+  const dialog = () => screen.queryByTestId('capability-high-impact-confirm');
+  const grant = () => screen.getByTestId('capability-high-impact-confirm-grant');
+  const message = (count: number) =>
+    count === 1
+      ? 'Services and startup items is a high-impact capability. This adds 1 operation this agent can use.'
+      : `Services and startup items is a high-impact capability. This adds ${count} operations this agent can use.`;
+
+  function picker(props: { catalog: AgentToolCatalogDto; ceiling?: Ceiling; entries: string[]; onChange: (e: string[]) => void }) {
+    return (
+      <CapabilityPicker
+        catalog={props.catalog}
+        ceiling={props.ceiling ?? null}
+        kind="triage"
+        mode="shadow"
+        entries={props.entries}
+        onChange={props.onChange}
+      />
+    );
+  }
+
+  /** What ticking the header does on the all-standard twin, where nothing asks. */
+  function ordinaryTick(entries: string[], ceiling: Ceiling): string[] {
+    const onChange = vi.fn();
+    const { unmount } = render(picker({ catalog: standardTwin, ceiling, entries, onChange }));
+    fireEvent.click(screen.getByTestId(`capability-checkbox-${highCap}`));
+    expect(dialog()).toBeNull();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    unmount();
+    return onChange.mock.calls[0]![0] as string[];
+  }
+
+  it('a flow entry the catalog learns about while the dialog is open survives Grant', () => {
+    const entries = [FLOW, standardOp];
+    const onChange = vi.fn();
+    const { rerender } = render(picker({ catalog: highCatalog, entries, onChange }));
+    // Before the flows load, the flow entry is unrecognised but kept.
+    expect(screen.getByTestId('capability-picker-unrecognised')).toHaveTextContent(FLOW);
+
+    fireEvent.click(screen.getByTestId(`capability-checkbox-${highCap}`));
+    expect(within(screen.getByRole('dialog')).getByText(message(highOps.length))).toBeInTheDocument();
+
+    rerender(picker({ catalog: withFlow, entries, onChange }));
+    expect(screen.queryByTestId('capability-picker-unrecognised')).toBeNull();
+    fireEvent.click(grant());
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const sent = onChange.mock.calls[0]![0] as string[];
+    expect(sent).toContain(FLOW);
+    expect([...sent].sort()).toEqual([...highOps, standardOp, FLOW].sort());
+    expect(dialog()).toBeNull();
+  });
+
+  it('a ceiling change while the dialog is open that changes what the tick adds keeps it open with the new count, and commits nothing', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(picker({ catalog: highCatalog, ceiling: null, entries: [], onChange }));
+    fireEvent.click(screen.getByTestId(`capability-checkbox-${highCap}`));
+    expect(within(screen.getByRole('dialog')).getByText(message(highOps.length))).toBeInTheDocument();
+
+    const ceiling = ceilingOf(['manage_services:restart']);
+    rerender(picker({ catalog: highCatalog, ceiling, entries: [], onChange }));
+    fireEvent.click(grant());
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(dialog()).not.toBeNull();
+    expect(within(screen.getByRole('dialog')).getByText(message(1))).toBeInTheDocument();
+
+    // The second Grant agrees with what the dialog now shows, so it commits.
+    fireEvent.click(grant());
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0]![0]).toEqual(['manage_services:restart']);
+    expect(dialog()).toBeNull();
+  });
+
+  it('entries changing from outside while the dialog is open cancel it', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(picker({ catalog: highCatalog, entries: [], onChange }));
+    fireEvent.click(screen.getByTestId(`capability-checkbox-${highCap}`));
+    expect(dialog()).not.toBeNull();
+
+    rerender(picker({ catalog: highCatalog, entries: [standardOp], onChange }));
+    expect(dialog()).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('with a ceiling, the count is exactly the in-ceiling operations not yet held', () => {
+    const ceiling = ceilingOf(['manage_services:restart', 'manage_services:start']);
+    const held = ['manage_services:restart'];
+    const expected = ordinaryTick(held, ceiling);
+    expect([...expected].sort()).toEqual(['manage_services:restart', 'manage_services:start']);
+
+    const onChange = vi.fn();
+    render(picker({ catalog: highCatalog, ceiling, entries: held, onChange }));
+    fireEvent.click(screen.getByTestId(`capability-checkbox-${highCap}`));
+    expect(within(screen.getByRole('dialog')).getByText(message(1))).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.click(grant());
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0]![0]).toEqual(expected);
+  });
+
+  it('every in-ceiling operation already held (header "some" through a stale out-of-ceiling grant): no dialog, the ordinary tick runs', () => {
+    const ceiling = ceilingOf(['manage_services:restart', 'manage_services:start']);
+    const held = ['manage_services:restart', 'manage_services:start', 'manage_services:stop'];
+    const expected = ordinaryTick(held, ceiling);
+
+    const onChange = vi.fn();
+    render(picker({ catalog: highCatalog, ceiling, entries: held, onChange }));
+    const box = screen.getByTestId(`capability-checkbox-${highCap}`) as HTMLInputElement;
+    expect(box.indeterminate).toBe(true);
+    fireEvent.click(box);
+
+    expect(dialog()).toBeNull();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0]![0]).toEqual(expected);
+    expect([...expected].sort()).toEqual([...held].sort());
   });
 });

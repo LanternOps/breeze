@@ -13,7 +13,8 @@
  *     agent that holds the bare name (spec §5.5).
  *  3. An operation the agent was not given is denied by the allowlist, and by
  *     nothing else, in every partner/organization combination — the
- *     end-to-end "an operation added later is not granted" pin (spec §3.6).
+ *     merge-plus-guardrail "an operation added later is not granted" pin
+ *     (spec §3.6), through `mergeAgentPolicies` and `checkAgentGuardrails`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -109,7 +110,10 @@ describe('the allowlist bound holds everything the picker can select (#13236 W1,
     expect(longest.length).toBeLessThanOrEqual(AI_AGENT_TOOL_REF_MAX_LENGTH);
   });
 
-  it('a maximal create body serializes to less than the 1 MiB request body limit', () => {
+  // ASCII filler: zod counts characters, not bytes, so the same limits filled
+  // with multi-byte characters (or long `supervisedActionKeys`, which carry no
+  // per-entry bound) can still exceed 1 MiB. This pins the ASCII case only.
+  it('a maximal ASCII create body serializes to less than the 1 MiB request body limit', () => {
     const guid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
     const guids = (n: number) => Array.from({ length: n }, (_, i) => guid(i));
     const strings = (n: number, len: number, seed: string) =>
@@ -334,10 +338,11 @@ function sixCases(op: CatalogOperation) {
 }
 
 /**
- * Operations a fully granted agent is still denied BEFORE the allowlist is
- * read (an input this fixture cannot carry, a ticket-only path). They are
- * outside what this pin claims. A new entry fails the pin, so a newly gated
- * operation is a deliberate edit.
+ * Operations a fully granted agent would be denied BEFORE the allowlist is
+ * read (for example an input this fixture cannot carry, or a ticket-only
+ * path). They would be outside what this pin claims. Empty today: every
+ * mutating operation reaches the allowlist. A new entry fails the pin, so a
+ * newly gated operation is a deliberate edit.
  */
 const GATED_BEFORE_ALLOWLIST: Readonly<Record<string, string>> = {};
 
@@ -405,7 +410,12 @@ describe('an operation the agent was not given is denied by the allowlist, in ev
     // A bare partner entry admits the operation with no organization row.
     expect(check(op, [...L, tool!.name], null)).toEqual(GRANTED(op));
     // A bare partner entry against a scoped organization row: the
-    // intersection keeps only the organization's scoped entries.
+    // intersection keeps only the organization's scoped entries — so X is
+    // denied while another operation of the same tool in L is still granted.
     expect(check(op, [tool!.name], L)).toEqual(DENY(op));
+    const sibling = tool!.operations.find((o) => !o.readOnly && o.key !== op.key)!;
+    const siblingOp: CatalogOperation = { tool: tool!, key: sibling.key, action: sibling.action };
+    expect(L).toContain(sibling.key);
+    expect(check(siblingOp, [tool!.name], L)).toEqual(GRANTED(siblingOp));
   });
 });
