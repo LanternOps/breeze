@@ -27,6 +27,7 @@ vi.mock('../modules/mcpInvites', () => ({ initMcpBootstrap: () => ({ unauthTools
 import { mcpServerRoutes } from './mcpServer';
 import { createMcpHarness, harnessState, resetHarnessState } from './__tests__/mcpServerToolList.testHarness';
 import { _setAiToolFeatureIndexForTest } from '../services/aiToolEnvGates';
+import { resolveDeprecatedToolAlias } from '../services/aiToolAliases';
 
 const mcp = createMcpHarness(mcpServerRoutes, harnessState.writeAuditEvent);
 const ALIAS = 'get_fleet_status';
@@ -46,7 +47,32 @@ afterEach(() => {
   delete process.env.MCP_STATELESS_ENABLED;
 });
 
+const auditDetails = (res: { requestAudits: Array<Record<string, any>> }) => {
+  expect(res.requestAudits).toHaveLength(1);
+  return res.requestAudits[0]!.details as Record<string, unknown>;
+};
+
 describe('deprecated alias of a hidden tool', () => {
+  it('uses a real alias (guards the fixture: a removed alias would make these tests vacuous)', () => {
+    expect(resolveDeprecatedToolAlias(ALIAS)).toBe(CANONICAL);
+  });
+
+  it('call_tool writes the same audit names as for an unknown name (no canonical name recorded)', async () => {
+    const hidden = auditDetails(await mcp.legacy('tools/call', wrap(ALIAS)));
+    const unknown = auditDetails(await mcp.legacy('tools/call', wrap('no_such_tool_x')));
+    expect(hidden).not.toHaveProperty('requestedToolName');
+    expect(JSON.stringify(hidden)).not.toContain(CANONICAL);
+    expect(hidden.toolName).toBe(ALIAS);
+    expect(Object.keys(hidden).sort()).toEqual(Object.keys(unknown).sort());
+  });
+
+  it('dispatches as the canonical tool when the feature is previewed', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits');
+    await mcp.legacy('tools/call', { name: ALIAS, arguments: {} });
+    expect(harnessState.executeTool).toHaveBeenCalled();
+    expect(vi.mocked(harnessState.executeTool).mock.calls[0]![0]).toBe(CANONICAL);
+  });
+
   it('direct tools/call answers like an unknown name, echoing the alias', async () => {
     const res = await mcp.legacy('tools/call', { name: ALIAS, arguments: {} });
     expect(res.body.error).toEqual({ code: -32602, message: `Unknown tool: ${ALIAS}` });

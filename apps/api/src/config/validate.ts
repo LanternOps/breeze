@@ -3124,13 +3124,8 @@ interface ConfigWarning {
 }
 
 const MAX_LOGGED_PREVIEW_TOKENS = 5;
-const MAX_LOGGED_PREVIEW_TOKEN_CHARS = 32;
-
-/** A BREEZE_PREVIEW_FEATURES token made safe for a boot log line. */
-function loggablePreviewToken(token: string): string {
-  const clean = token.replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
-  return clean.length > MAX_LOGGED_PREVIEW_TOKEN_CHARS ? `${clean.slice(0, MAX_LOGGED_PREVIEW_TOKEN_CHARS)}…` : clean;
-}
+/** Shaped like a feature key (or the `*` some operators try). Anything else is counted, never echoed. */
+const LOGGABLE_PREVIEW_TOKEN = /^(?:[a-z0-9_]{1,40}|\*)$/;
 
 function collectWarnings(env: Record<string, string | undefined>): ConfigWarning[] {
   const warnings: ConfigWarning[] = [];
@@ -3149,13 +3144,14 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
       });
     }
     if (preview.ignored.length > 0) {
-      // The tokens are operator input that could be anything (a pasted secret): strip control
-      // characters, truncate each, and cap how many are listed.
-      const shown = preview.ignored.slice(0, MAX_LOGGED_PREVIEW_TOKENS).map(loggablePreviewToken);
+      // The tokens are operator input that could be anything (a pasted secret): only tokens
+      // shaped like a key are echoed, at most a few; the rest are counted.
+      const shown = preview.ignored.filter((t) => LOGGABLE_PREVIEW_TOKEN.test(t)).slice(0, MAX_LOGGED_PREVIEW_TOKENS);
       const more = preview.ignored.length - shown.length;
+      const listed = shown.length > 0 ? shown.join(', ') : 'none shown';
       warnings.push({
         key: 'BREEZE_PREVIEW_FEATURES',
-        message: `BREEZE_PREVIEW_FEATURES ignored unknown or non-hidden keys: ${shown.join(', ')}${more > 0 ? ` (${more} more)` : ''}.`,
+        message: `BREEZE_PREVIEW_FEATURES ignored unknown or non-hidden keys: ${listed}${more > 0 ? ` (${more} more)` : ''}.`,
       });
     }
   }

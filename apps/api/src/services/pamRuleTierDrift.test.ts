@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { HIDDEN_FEATURE_KEYS } from '@breeze/shared';
 import {
   describePamRuleTierDrift,
   reachableRiskTiersForAnyTool,
@@ -153,6 +154,11 @@ describe('describePamRuleTierDrift', () => {
 });
 
 describe('reachable-tier contract with checkGuardrails', () => {
+  // Every hidden feature previewed: a hidden tool reads as unknown by design, and this contract
+  // is about the tier resolver, not maturity (aiToolMaturityConsumers.test.ts covers that).
+  beforeEach(() => vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(',')));
+  afterEach(() => vi.unstubAllEnvs());
+
   it('covers every tier checkGuardrails can actually return for every registered tool', () => {
     // The bug in #3128 is a hand-maintained mirror drifting from the real
     // resolver. This asserts the drift detector is DERIVED from checkGuardrails

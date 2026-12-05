@@ -105,6 +105,10 @@ describe('validateConfig', () => {
         expect(w).toHaveLength(1);
         expect(w[0]).not.toContain(secret);
         expect(w[0]).not.toContain('x'.repeat(40));
+        // Not even a prefix of something that is not shaped like a key.
+        expect(w[0]).not.toContain('sk_live');
+        expect(w[0]).not.toContain('bad');
+        expect(w[0]).toContain('nope0');
         expect(w[0]).not.toMatch(/[\u0000-\u001f\u007f]/);
         expect(w[0]).toMatch(/\(\d+ more\)/);
         expect(w[0]!.length).toBeLessThan(600);

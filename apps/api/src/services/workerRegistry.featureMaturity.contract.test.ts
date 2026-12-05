@@ -72,7 +72,9 @@ function isGuardStatement(stmt: ts.Statement, key: string): boolean {
   if (!(ts.isPrefixUnaryExpression(cond) && cond.operator === ts.SyntaxKind.ExclamationToken)) return false;
   if (!isKeyCall(cond.operand, 'isFeatureVisible')) return false;
   const then = stmt.thenStatement;
-  return ts.isReturnStatement(then) || (ts.isBlock(then) && then.statements.some(ts.isReturnStatement));
+  // The hidden branch does nothing but return: no work may run while the feature is hidden.
+  return ts.isReturnStatement(then)
+    || (ts.isBlock(then) && then.statements.length === 1 && ts.isReturnStatement(then.statements[0]!));
 }
 
 type FunctionLike = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration;
@@ -214,6 +216,11 @@ describe('checker fixtures', () => {
     // Expression-bodied processor: delegates before any check.
     'apps/api/src/jobs/delegates.ts': "new Worker('q', (job) => processJob(job));",
     'apps/api/src/jobs/noWorker.ts': `export async function run() {\n  ${GUARD}\n}`,
+    // Work inside the hidden branch itself, and a branch that can fall through.
+    'apps/api/src/jobs/workWhenHidden.ts': "new Worker('q', async (job) => { if (!isFeatureVisible('c2c_backup')) { await sideEffect(job); return; } await doWork(job); });",
+    'apps/api/src/jobs/fallsThrough.ts': "new Worker('q', async (job) => { if (!isFeatureVisible('c2c_backup')) { if (job.data.x) return; } await doWork(job); });",
+    // A block containing only the return is fine.
+    'apps/api/src/jobs/blockReturn.ts': "new Worker('q', async (job) => { if (!isFeatureVisible('c2c_backup')) { return { skipped: 'feature_hidden' as const }; } await doWork(job); });",
     // Event subscriber handler modules.
     'apps/api/src/services/subscriberGated.ts': `export async function handleThing(event) {\n  ${GUARD}\n  await notify(event);\n}`,
     'apps/api/src/services/subscriberUngated.ts': 'export async function handleThing(event) { await notify(event); }',
@@ -232,7 +239,7 @@ describe('checker fixtures', () => {
   };
   const withWorker = (module: string): HiddenFeatureOwnership => ({ ...base, workers: [{ name: 'cloudThingSyncWorker', module }] });
 
-  it.each(['gated', 'asserted', 'arrowConst'])('accepts a processor whose first statement is the check (%s)', (name) => {
+  it.each(['gated', 'asserted', 'arrowConst', 'blockReturn'])('accepts a processor whose first statement is the check (%s)', (name) => {
     const manifest = withWorker(`apps/api/src/jobs/${name}.ts`);
     expect(structuralViolations(manifest, fixtureRegistries)).toEqual([]);
     expect(gatingViolations(manifest, fixtureRegistries)).toEqual([]);
@@ -246,6 +253,8 @@ describe('checker fixtures', () => {
     ['commentOnly', 'mentions the check only in a comment'],
     ['inverted', 'inverts the check'],
     ['delegates', 'delegates before any check'],
+    ['workWhenHidden', 'does work inside the hidden branch'],
+    ['fallsThrough', 'has a hidden branch that can fall through'],
   ])('flags a processor that %s (%s)', (name) => {
     const module = `apps/api/src/jobs/${name}.ts`;
     expect(gatingViolations(withWorker(module), fixtureRegistries)).toEqual([
