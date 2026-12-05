@@ -422,7 +422,6 @@ The [v0.131.0 Compose files](https://github.com/LanternOps/breeze/blob/v0.131.0/
 | `MCP_TOOL_LIST_DEFAULT` (unset = `full`). | Nothing. Unset keeps today's full tool list. See [Tool list modes](/features/mcp-server/#tool-list-modes). |
 | `LEARNED_NETWORKS_INGEST_ENABLED` (unset = on). | Nothing. Set `false` to stop recording the network attachments agents report. A value that is not a boolean stops the API at boot. |
 | `AI_TOOL_DISCOVERY_RETENTION_ENFORCE` (unset = report-only). | Nothing. Until you set `true`, the nightly AI tool-output job only counts the tool-discovery rows and stored tool-search queries it would remove. See [Environment Variables](/deploy/environment/). |
-| `AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE`, `SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE`, `FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE` and `USER_NOTIFICATION_READ_RETENTION_ENFORCE` (unset = **enforce**). | These four operational-telemetry retention jobs now delete rows past their window on the first run after the upgrade (agent health observations 30 days, software inventory observations 90 days, older filesystem snapshots 7 days, read notifications 90 days). To keep one report-only, set its flag to `false` before upgrading. See [Environment Variables](/deploy/environment/). |
 | `AI_TOOL_EXAMPLES`, `BACKUP_INDEX_DELTA_PUBLISH` (`off`), `BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS` and `BREEZE_BROWSER_DESKTOP_ENABLED` (`false`). | Nothing. Leave them unset; they are not available yet. A value that is not a boolean for `BREEZE_BROWSER_DESKTOP_ENABLED` stops the API at boot. |
 | `docker-compose.monitoring.yml` moves `postgres-exporter` to v0.21.1. | Nothing unless you run the monitoring overlay; then pull it with the rest. |
 
@@ -680,6 +679,21 @@ Changing an existing network's IPAM/subnet requires recreating that network duri
 Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify that `TRUSTED_PROXY_CIDRS` matches the proxy that directly connects to the API. That release's TRANSPORT-001 enforcement only honors forwarded HTTPS headers from trusted peers; a stale address can cause repeated `308` redirects for the UI and agents while `/health` still returns `200`. After restarting, check public sign-in and agent check-ins as well as API logs for `[proxy-trust]` or `[force-https]` warnings (available from v0.104.0).
 
 ## Version-specific notes
+
+### Unreleased — four retention jobs delete by default
+
+**This release deletes data on upgrade, and deletion cannot be undone.** Four operational-telemetry retention jobs that shipped report-only now delete by default. Their `_ENFORCE` variables are already mapped in the Compose files since v0.130.0; unset or empty now means **enforce**.
+
+| Job (variable) | Runs | Deletes | Always kept |
+|---|---|---|---|
+| Agent health observations (`AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE`) | Hourly at :41 | Heartbeat self-health rows received more than 30 days ago | The row each device's health view currently shows |
+| Software inventory observations (`SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE`) | Hourly at :41 | Software inventory reports received more than 90 days ago | Any report the device's current inventory, its software list or a resolved vulnerability still points at |
+| Filesystem snapshots (`FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE`) | Nightly at 11:18 UTC | Disk-usage scans older than 7 days that have a newer scan of the same device and path | The newest scan of each device and path, whatever its age |
+| Read notifications (`USER_NOTIFICATION_READ_RETENTION_ENFORCE`) | Nightly at 16:08 UTC | In-app notifications read more than 90 days ago | Every unread notification |
+
+- **To keep a job's data, set its variable to `false` (or `0`) in `.env` before you upgrade.** The two observation jobs first run within an hour of the new API starting, so setting the flag after the upgrade is too late for them. With `false`, the job only counts what it would delete, logs a `REPORT-ONLY` line and deletes nothing.
+- Any value other than `true`/`1`/`false`/`0` logs a warning and runs report-only. While a variable is unset, the API logs a `RETENTION_ENFORCE_DEFAULTS` warning at boot naming it.
+- Each run deletes in capped batches, so a large backlog drains over several runs. The windows are unchanged and still set by each job's `_DAYS` variable. Every other retention job stays report-only. See [Environment Variables](/deploy/environment/#report-only-retention-jobs).
 
 ### v0.131.0 — configuration policy redesign, endpoint messages and live chat, flow editor, EDR disconnect
 

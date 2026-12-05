@@ -3037,6 +3037,19 @@ const envSchema = envObjectSchema
 // Inferred config type from the schema
 export type AppConfig = z.infer<typeof envSchema>;
 
+/**
+ * The only `<NAME>_RETENTION_ENFORCE` flags whose code default is `true`
+ * (retentionEnforceFromEnv(..., true)): operational telemetry. Every other
+ * retention flag defaults to report-only. `jobs/retentionEnforceDefaults.test.ts`
+ * scans every call site and fails if this list and the code disagree.
+ */
+export const RETENTION_ENFORCE_BY_DEFAULT_FLAGS = [
+  'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
+  'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
+  'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
+  'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
+] as const;
+
 // ---------------------------------------------------------------------------
 // Parse input
 // ---------------------------------------------------------------------------
@@ -3344,14 +3357,8 @@ function collectWarnings(env: Record<string, string | undefined>): ConfigWarning
   // retentionEnforceFromEnv(..., true): unset or empty enforces, false/0 opts
   // out, and any other value runs report-only (deletion cannot be undone, so an
   // ambiguous value fails toward counting). Say so once at boot.
-  const enforcingRetentionFlags = [
-    'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE',
-    'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE',
-    'FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE',
-    'USER_NOTIFICATION_READ_RETENTION_ENFORCE',
-  ] as const;
   const retentionOnDefault: string[] = [];
-  for (const key of enforcingRetentionFlags) {
+  for (const key of RETENTION_ENFORCE_BY_DEFAULT_FLAGS) {
     const raw = (env[key] ?? '').trim();
     const value = raw.toLowerCase();
     if (value === '') {

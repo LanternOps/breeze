@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ENV_SCHEMA_KEYS, buildEnvParseInput, validateConfig } from './validate';
+import { ENV_SCHEMA_KEYS, RETENTION_ENFORCE_BY_DEFAULT_FLAGS, buildEnvParseInput, validateConfig } from './validate';
 
 function withEnv(overrides: Record<string, string>, fn: () => void) {
   const original: Record<string, string | undefined> = {};
@@ -1484,16 +1484,24 @@ describe('validateConfig', () => {
     warnSpy.mockRestore();
   });
 
-  it.each(['yes', 'on', 'no'])('warns that SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE=%j runs report-only despite the enforcing default', (value) => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    withEnv({ ...validEnv, SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: value }, () => {
-      validateConfig();
-      const lines = retentionLines(warnSpy).filter((l) => l.includes(`"${value}"`));
-      expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain('report-only');
-    });
-    warnSpy.mockRestore();
+  it('names the same four flags the code enforces by default', () => {
+    expect([...RETENTION_ENFORCE_BY_DEFAULT_FLAGS]).toEqual(ENFORCE_BY_DEFAULT_RETENTION);
   });
+
+  it.each(ENFORCE_BY_DEFAULT_RETENTION.flatMap((name) => ['yes', 'on', 'no'].map((value) => [name, value])))(
+    'warns that %s=%j runs report-only despite the enforcing default',
+    (name, value) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, [name]: value }, () => {
+        validateConfig();
+        const lines = retentionLines(warnSpy).filter((l) => l.includes(`"${value}"`));
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain(name);
+        expect(lines[0]).toContain('report-only');
+      });
+      warnSpy.mockRestore();
+    },
+  );
 
   it.each(['2147483648', '52428800', ''])('does not warn about TICKET_IMPORT_MAX_BYTES_PER_HOUR=%j', (value) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
