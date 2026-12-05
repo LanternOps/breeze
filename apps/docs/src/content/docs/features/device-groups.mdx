@@ -436,6 +436,7 @@ A create whose membership evaluation fails writes no group and answers the error
 | `403` | | A partner-wide group create or update by a user without access to every organization of the partner. |
 | `409` | `GROUP_REFERENCE_LIMIT` | More than 50 groups reference the saved group. |
 | `409` | `GROUP_REFERENCE_EVALUATION_FAILED` | A group that references the saved group cannot be evaluated. |
+| `409` | `GROUP_SAVE_RETRY` | Another change to the same groups' members ran at the same time. Nothing was saved; send the same save again. |
 | `422` | `filter_query_timeout` | A filter in the save ran out of time. |
 
 Conditions with `isNull`, `isNotNull`, `isEmpty` or `isNotEmpty` take no `value`.
