@@ -1494,6 +1494,7 @@
     "cadence": "every {{minutes}} min",
     "lastSync": "Last sync {{relative}}",
     "neverSynced": "Never synced",
+    "lastSyncFailedSuffix": " — failed",
     "never": "Never",
     "tenants": "Tenants",
     "unmappedTenants": "Unmapped tenants",

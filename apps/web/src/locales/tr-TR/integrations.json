@@ -1515,6 +1515,7 @@
     "cadence": "her {{minutes}} dk",
     "lastSync": "Son eşitleme {{relative}}",
     "neverSynced": "Hiç eşitlenmedi",
+    "lastSyncFailedSuffix": " — başarısız oldu",
     "never": "Hiç",
     "tenants": "Kiracılar",
     "unmappedTenants": "Eşlenmemiş kiracılar",
