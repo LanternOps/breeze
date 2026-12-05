@@ -465,8 +465,11 @@ async function applyInsideTransaction(
   // voided, and `deriveInvoiceStatus` short-circuits on `voided`, so the row
   // would silently disagree with its own status with no operator signal. The
   // marker is the same invoice-mapping path the currency mismatch uses.
-  if (inv.status === 'void') {
-    const message = `Payment received in ${accountingProviderDisplayName(conn.provider)} against a voided invoice`;
+  // #3792: a refunded invoice is terminal the same way — its money was returned
+  // and the database refuses any payment on it (invoice_payments_not_refunded_guard),
+  // so it is marked for the operator instead of failing the whole pull.
+  if (inv.status === 'void' || inv.status === 'refunded') {
+    const message = `Payment received in ${accountingProviderDisplayName(conn.provider)} against a ${inv.status === 'void' ? 'voided' : 'refunded'} invoice`;
     await markInvoiceMappingError(conn, invoiceMapping.id, `${PAYMENT_PULL_ERROR_PREFIX}${message}`);
     captureException(
       new Error(`${message} (remotePaymentId=${line.remotePaymentId}, invoiceId=${inv.id})`),

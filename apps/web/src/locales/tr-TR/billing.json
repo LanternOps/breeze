@@ -1927,7 +1927,8 @@
       "partially_paid": "Kısmen ödendi",
       "overdue": "Gecikmiş",
       "paid": "Ücretli",
-      "void": "Geçersiz"
+      "void": "Geçersiz",
+      "refunded": "İade edildi"
     }
   },
   "invoiceEditor": {
